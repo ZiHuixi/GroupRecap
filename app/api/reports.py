@@ -209,6 +209,21 @@ def _save_upload(upload: UploadFile, target: Path) -> int:
     return written
 
 
+def _lexicon_words(request: Request) -> Tuple[str, ...]:
+    """从 SQLite 词表里取用户自己加过的词，交给分词器当自定义词典。
+
+    `/report/{id}/words/merge` 只是把词写进库里；这里才是它**生效**的地方 ——
+    不做这一步，用户加的词要等到有人手工去改配置才会被用上（等于白加）。
+    读库失败不该挡住分析：词表只是「多认识几个词」，不是必需条件。
+    """
+
+    try:
+        words = _database(request).words_of()
+    except Exception:  # noqa: BLE001 - 词表读不出来就按没有处理
+        return ()
+    return tuple(word for word in words if word)
+
+
 def _check_upload(upload: Optional[UploadFile], expected: str, message: str) -> bool:
     """先校验后缀再落盘；返回「是否真的带了这个文件」。"""
 
@@ -273,6 +288,7 @@ async def create_report(
         end_ms=end_ms,
         avatars_path=avatar_path,
         title="",
+        extra_words=_lexicon_words(request),
     )
     #: ai_enabled 目前只影响前端是否带上 key，后端不预生成文案（省调用费）
     _ = _bool(ai_enabled, False)
@@ -330,6 +346,7 @@ async def create_report_sync(
                 start_ms=start_ms,
                 end_ms=end_ms,
                 avatars_path=avatar_path,
+                extra_words=_lexicon_words(request),
             ),
             report_id=report_id,
             output_path=str(data_paths.reports / (report_id + ".json")),

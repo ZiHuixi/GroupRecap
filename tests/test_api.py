@@ -590,6 +590,45 @@ def test_合并词_weight_非数字应为_4xx(api):
     assert resp.status_code in (400, 422)
 
 
+def test_合并词_weight_零要保留而不是被兜底成_1000(api):
+    """weight=0 是有意义的（最低权重），不能被 `or 1000` 吞掉。"""
+
+    api.client.post("/api/report/x/words/merge", json={"word": "零权重", "group_id": "g-5", "weight": 0})
+    rows = db_module.get().list_lexicon("g-5")
+    assert [row["weight"] for row in rows if row["word"] == "零权重"] == [0]
+
+
+def test_合并进去的词会变成下一次分析的自定义词典(api):
+    """`/words/merge` 写的是 SQLite，必须真的喂给分词器，否则等于白加。"""
+
+    from app.api import reports as reports_module
+
+    api.client.post(
+        "/api/report/x/words/merge", json={"word": "绛云鲸栖港", "group_id": ""}
+    )
+
+    # 同步分析一次，从外面看 AnalyzeOptions 拿到了什么（AnalyzeOptions 是
+    # frozen+slots，没有 __dict__，只能按名字取字段）
+    seen: dict = {}
+    original = reports_module.run_analysis
+
+    def spy(export_path, **kwargs):
+        seen["extra_words"] = kwargs["options"].extra_words
+        return original(export_path, **kwargs)
+
+    reports_module.run_analysis = spy
+    try:
+        resp = api.client.post(
+            "/api/report/sync",
+            files={"file": ("e.json", _export_bytes(api.src), "application/json")},
+        )
+    finally:
+        reports_module.run_analysis = original
+
+    assert resp.status_code == 200, resp.text
+    assert "绛云鲸栖港" in seen["extra_words"]
+
+
 # ============================================================ 8. AI 文案
 
 
