@@ -12,7 +12,7 @@ import threading
 import time
 import traceback
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from ..pipeline import AnalyzeOptions, run_analysis
 
@@ -103,8 +103,14 @@ def start_job(
     export_path: str,
     options: AnalyzeOptions,
     output_path: str,
+    on_success: Optional[Callable[[Any], None]] = None,
 ) -> Job:
-    """起一个后台线程跑分析，立刻返回 job 供 SSE 订阅。"""
+    """起一个后台线程跑分析，立刻返回 job 供 SSE 订阅。
+
+    on_success 在分析成功后、线程内调用（参数是 AnalysisResult）。它用来把报告
+    写进 SQLite 索引 —— 写库是「锦上添花」的旁路，所以这里刻意用 try/except 兜住：
+    索引写失败不能把一次成功的分析变成失败任务。
+    """
 
     job = REGISTRY.create(report_id)
 
@@ -128,6 +134,11 @@ def start_job(
             job.json_bytes = result.json_bytes
             job.word_pairs = list(result.word_pairs)
             job.seconds = result.seconds
+            if on_success is not None:
+                try:
+                    on_success(result)
+                except Exception:  # noqa: BLE001 - 索引失败不影响报告本身
+                    traceback.print_exc()
             job.progress = 1.0
             job.stage = "done"
             job.message = "报告已生成"
