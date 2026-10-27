@@ -23,6 +23,7 @@ xfailed（不算失败）；将来实现修好后会变成 xpass，也不会让�
 from __future__ import annotations
 
 import json
+import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
 from itertools import count
@@ -855,3 +856,74 @@ def test_报告_id_里带扩展名不会命中(api, report):
     report_id, _ = report
     resp = api.client.get("/api/report/%s.json" % report_id)
     assert resp.status_code == 404
+
+# ============================================================ 13. 报告索引（reports 表）
+
+
+def test_同步分析会把报告写进索引表(api):
+    """upsert_report 之前全仓零调用，索引表因此永远是空的。
+
+    现在同步路径在返回前登记一次；这里校验 meta 里的字段真的搬进了表。
+    """
+
+    payload = _sync_report(api)
+    report_id = payload["report_id"]
+    rows = {row["id"]: row for row in db_module.get().list_reports()}
+    assert report_id in rows
+    row = rows[report_id]
+    assert row["group_name"] == "测试群"
+    assert row["total_messages"] == payload["meta"]["total_messages"]
+    assert row["analyzed_messages"] == payload["meta"]["analyzed_messages"]
+    assert row["source_bytes"] == payload["meta"]["source_bytes"]
+    assert row["generated_at"] == payload["meta"]["generated_at"]
+    assert row["json_bytes"] > 0
+    assert Path(row["json_path"]).exists()
+    assert row["created_ts"] > 0
+
+
+def test_异步分析会把报告写进索引表(api):
+    """后台线程的 on_success 钩子同样要落索引，且不能把分析搞失败。"""
+
+    raw = _export_bytes(api.src)
+    resp = api.client.post(
+        "/api/report", files={"file": ("export.json", raw, "application/json")}
+    )
+    assert resp.status_code == 200
+    report_id = resp.json()["report_id"]
+    snapshot = _wait_done(api.client, report_id)
+    assert snapshot["done"] is True
+    assert not snapshot.get("error")
+
+    rows = {row["id"]: row for row in db_module.get().list_reports()}
+    assert report_id in rows
+    assert rows[report_id]["json_bytes"] > 0
+
+
+def test_健康检查的_reports_以磁盘文件为准_并单列_indexed(api):
+    """索引是旁路：老报告不在表里但文件在，用户仍应看到它。
+
+    所以 reports 数磁盘 json，indexed 数表 —— 两者不等说明索引漂移。
+    """
+
+    body = api.client.get("/api/health").json()
+    assert body["reports"] == 0
+    assert body["indexed"] == 0
+
+    payload = _sync_report(api)
+    body = api.client.get("/api/health").json()
+    assert body["reports"] == 1
+    assert body["indexed"] == 1
+    assert (Path(body["reports_dir"]) / (payload["report_id"] + ".json")).exists()
+
+
+def test_索引写失败不影响分析结果(api, monkeypatch):
+    """写索引是锦上添花：upsert_report 抛异常时接口仍要 200。"""
+
+    def boom(self, report):  # noqa: ANN001 - 只为替换签名
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(db_module.Database, "upsert_report", boom)
+    payload = _sync_report(api)
+    assert payload["report_id"]
+    assert payload["meta"]["group_name"] == "测试群"
+
