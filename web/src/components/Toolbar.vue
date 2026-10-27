@@ -20,7 +20,6 @@ const emit = defineEmits<{
 }>()
 
 const themeError = ref('')
-const hovering = ref(false)
 
 const current = computed(() => themes.value.find((t) => t.id === activeThemeId.value))
 const currentDesc = computed(() => current.value?.description ?? '内置主题')

@@ -12,8 +12,13 @@ export interface BotInfo {
   key?: string
   uin?: string
   name?: string
+  /** 后端 filter.bots[].messages 才是真实键名；另两个是历史兼容写法 */
+  messages?: number
   message_count?: number
   count?: number
+  nameHits?: number
+  templateHits?: number
+  hitRatio?: number
   reasons?: string[]
 }
 
@@ -32,6 +37,27 @@ export interface IdentityInfo {
   multi_card_count?: number
   merged_identities?: unknown[]
   raw_multi_card_uins?: string[]
+  renamed_nicknames?: string[]
+  null_uin_messages?: number
+  name_backfilled?: number
+  no_identity_messages?: number
+}
+
+export interface ResourceStats {
+  files?: number
+  images?: number
+  bytes?: number
+  [key: string]: unknown
+}
+
+export interface PrivacyInfo {
+  mode?: string
+  hidden?: string[]
+  anonymized_senders?: number
+  stripped_avatars?: number
+  stripped_urls?: number
+  stripped_filenames?: number
+  coarsened_times?: number
 }
 
 export interface Meta {
@@ -52,7 +78,12 @@ export interface Meta {
   identity?: IdentityInfo
   timings?: Record<string, number>
   generated_at?: string
+  top_n?: number
   warnings?: string[]
+  resourceStats?: ResourceStats
+  avatar_bytes?: number
+  avatar_source_bytes?: number
+  privacy?: PrivacyInfo
 }
 
 export interface BoardEntry {
@@ -150,6 +181,23 @@ export interface Report {
   avatars?: Record<string, string>
   senders?: Sender[]
   [key: string]: unknown
+}
+
+/** 拼词建议：两个 token 总挨在一起，可能该合成一个词（/report/{id}/words 的 pairs）。 */
+export interface WordPair {
+  a?: string
+  b?: string
+  ab?: string
+  freq?: number
+  pmi?: number
+  h_left?: number
+  h_right?: number
+  len_a?: number
+  len_b?: number
+  both_multi?: boolean
+  func_risk?: boolean
+  examples?: string[]
+  score?: number
 }
 
 export interface Theme {

@@ -2,7 +2,7 @@
 // 说明：report.json 是唯一的数据契约；其余接口都是「拿报告 / 出 HTML / 拉主题 / 跑分析」。
 // 所有地址都以 /api 开头，开发期由 vite proxy 转到 http://127.0.0.1:8765。
 
-import type { Report, Theme } from './types'
+import type { Report, Theme, TopWord, WordPair } from './types'
 
 export const API_BASE = '/api'
 
@@ -75,18 +75,6 @@ export function readFileText(file: File): Promise<string> {
     reader.onerror = () => reject(new ApiError('读取文件失败：' + file.name))
     reader.readAsText(file, 'utf-8')
   })
-}
-
-export async function parseReportFile(file: File): Promise<Report | null> {
-  const text = await readFileText(file)
-  let data: unknown
-  try {
-    data = JSON.parse(text)
-  } catch (err) {
-    throw new ApiError('这不是合法的 JSON 文件：' + file.name)
-  }
-  if (looksLikeReport(data)) return data as Report
-  return null
 }
 
 export interface UploadHandle {
@@ -220,12 +208,6 @@ export async function fetchReport(id: string): Promise<Report> {
   throw new ApiError('后端返回的不是 report.json')
 }
 
-export async function fetchReportStatus(id: string): Promise<ProgressEvent> {
-  const res = await fetch(API_BASE + '/report/' + encodeURIComponent(id) + '/status')
-  if (!res.ok) throw new ApiError(await readError(res), res.status)
-  return (await res.json()) as ProgressEvent
-}
-
 /** 自包含单文件 HTML 的下载地址。 */
 export function reportHtmlUrl(id: string): string {
   return API_BASE + '/report/' + encodeURIComponent(id) + '/html'
@@ -240,6 +222,12 @@ export async function downloadReportHtml(id: string, filename: string): Promise<
     throw new ApiError('连不上后端服务')
   }
   if (!res.ok) throw new ApiError(await readError(res), res.status)
+  //: 后端在找不到 standalone.html 时会退化成下载 report.json（application/json），
+  //: 但文件名还是 .html —— 不拦下来用户会得到一个「打不开的网页」。见 4.7。
+  const type = (res.headers.get('content-type') || '').toLowerCase()
+  if (type.includes('application/json')) {
+    throw new ApiError('后端没有可用的 HTML 模板（standalone.html 缺失），请先运行 npm run build:standalone')
+  }
   const blob = await res.blob()
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -253,7 +241,7 @@ export async function downloadReportHtml(id: string, filename: string): Promise<
 
 export async function fetchThemes(): Promise<Theme[]> {
   const res = await fetch(API_BASE + '/themes')
-  if (!res.ok) throw new ApiError('主题接口不可用', res.status)
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
   const text = await res.text()
   let data: unknown
   try {
@@ -274,6 +262,36 @@ export async function fetchThemes(): Promise<Theme[]> {
       builtin: Boolean(x.builtin)
     }))
     .filter((t) => t.id)
+}
+
+export interface ReportWords {
+  words: TopWord[]
+  pairs: WordPair[]
+}
+
+/** 热词 + 拼词建议（拼词微调面板的数据源）。pairs 只在本进程分析过该报告时才有。 */
+export async function fetchReportWords(id: string): Promise<ReportWords> {
+  const res = await fetch(API_BASE + '/report/' + encodeURIComponent(id) + '/words')
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  const data = (await res.json()) as Record<string, unknown>
+  const words = Array.isArray(data.words) ? (data.words as TopWord[]) : []
+  const pairs = Array.isArray(data.pairs) ? (data.pairs as WordPair[]) : []
+  return { words, pairs }
+}
+
+/** 把两个词合成一个写进本机词表（下次分析生效，不改旧报告）。 */
+export async function mergeWords(
+  id: string,
+  payload: { word: string; groupId?: string; weight?: number }
+): Promise<{ ok: boolean; id: number; word: string }> {
+  const res = await fetch(API_BASE + '/report/' + encodeURIComponent(id) + '/words/merge', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ word: payload.word, group_id: payload.groupId ?? '', weight: payload.weight })
+  })
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  const data = (await res.json()) as Record<string, unknown>
+  return { ok: Boolean(data.ok), id: Number(data.id) || 0, word: String(data.word ?? payload.word) }
 }
 
 /** AI 文案：后端可选能力，失败时前端回退到规则文案。 */

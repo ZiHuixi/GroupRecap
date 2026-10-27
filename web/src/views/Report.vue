@@ -1,10 +1,9 @@
 <script setup lang="ts">
 // 报告页：总览 / 榜单 / 热词 / 成员 四个 tab + 顶部工具条（主题 / PNG / HTML / 打印）
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   analyzedMessages,
-  avatarFor,
   bots,
   boards,
   dataSource,
@@ -21,12 +20,14 @@ import {
   senderCount,
   senders,
   setReport,
+  settings,
   totalMessages,
   weekdays,
   words
 } from '../store'
-import { fetchReport, downloadReportHtml } from '../api'
-import { daysBetween, num, pct, dateRange, bytes, WEEKDAYS, MONTHS, hourLabel, compactNum } from '../lib/format'
+import { fetchReport, downloadReportHtml, fetchReportWords, generateCopy, mergeWords } from '../api'
+import type { WordPair } from '../types'
+import { daysBetween, num, pct, dateRange, bytes, WEEKDAYS, MONTHS } from '../lib/format'
 import { exportNodeToPng, safeFilename } from '../lib/png'
 import BarChart from '../components/BarChart.vue'
 import StatTile from '../components/StatTile.vue'
@@ -61,11 +62,19 @@ const pageRef = ref<HTMLElement | null>(null)
 
 const routeId = computed(() => String(route.params.id ?? reportId.value ?? ''))
 
+//: 已经加载的报告 id。不能只看「report 有没有值」：从 /report/A 跳到
+//: /report/B 时 store 里仍有 A 的报告，`if (report.value) return` 会把这次切换吃掉，
+//: 页面继续显示 A 且没有任何提示。见 docs/audit/frontend-api-check.md 4.3。
+const loadedId = ref('')
+
 async function ensureReport() {
-  if (report.value) return
   const id = routeId.value
   if (!id) {
     router.replace('/')
+    return
+  }
+  if (report.value && loadedId.value === id) {
+    void loadExtras()
     return
   }
   loading.value = true
@@ -73,6 +82,8 @@ async function ensureReport() {
   try {
     const data = await fetchReport(id)
     setReport(data, 'api', id)
+    loadedId.value = id
+    void loadExtras()
   } catch (err) {
     loadError.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -120,7 +131,6 @@ const weekdayLabels = WEEKDAYS
 
 const topBoardPreview = computed(() => boards.value.find((b) => b.key === 'talkative'))
 const topTalker = computed(() => topBoardPreview.value?.entries?.[0])
-const topTalkerCount = computed(() => Number(topTalker.value?.value) || 0)
 
 const wordsForCloud = ref<'raw' | 'dedup'>('raw')
 const includeEmoji = ref(true)
@@ -162,7 +172,91 @@ const wordRows = computed(() => {
 
 const wordsEmpty = computed(() => !visibleWords.value.length)
 
-const memberTabCount = computed(() => senders.value.length)
+/* ---------------------------------------------------- 拼词微调 */
+
+// 后端 /report/{id}/words 的 pairs 来自内存里的 job.word_pairs，
+// JobRegistry 只留最近 32 个任务：进程重启、或这条任务被挤掉以后，
+// 对已经落盘的报告就恒为空。所以这里要区分「确实没有建议」和「建议随进程丢了」。
+const wordPairs = ref<WordPair[]>([])
+const pairsState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
+const pairsError = ref('')
+const applyingPair = ref('')
+const appliedPairs = ref<string[]>([])
+const pairMessage = ref('')
+
+const pairKey = (p: WordPair) => String(p.ab ?? `${p.a ?? ''}${p.b ?? ''}`)
+const pairWords = (p: WordPair) => `${p.a ?? ''}+${p.b ?? ''}` + (p.ab ? ' → ' + p.ab : '')
+const joinPair = (p: WordPair) => String(p.ab ?? `${p.a ?? ''}${p.b ?? ''}`)
+
+async function loadWordPairs() {
+  if (dataSource.value !== 'api' || !reportId.value) {
+    pairsState.value = 'idle'
+    return
+  }
+  pairsState.value = 'loading'
+  pairsError.value = ''
+  try {
+    const data = await fetchReportWords(reportId.value)
+    wordPairs.value = data.pairs
+    pairsState.value = 'ready'
+  } catch (err) {
+    pairsError.value = err instanceof Error ? err.message : String(err)
+    pairsState.value = 'error'
+  }
+}
+
+async function applyPair(pair: WordPair) {
+  const key = pairKey(pair)
+  if (applyingPair.value || appliedPairs.value.includes(key)) return
+  if (!reportId.value) return
+  applyingPair.value = key
+  pairMessage.value = ''
+  try {
+    const word = joinPair(pair)
+    await mergeWords(reportId.value, { word, groupId: String(meta.value.group_id ?? '') })
+    appliedPairs.value = [...appliedPairs.value, key]
+    pairMessage.value = `已把「${word}」写进本机词表，下次分析生效（当前报告不变）`
+  } catch (err) {
+    pairMessage.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    applyingPair.value = ''
+  }
+}
+
+/* ---------------------------------------------------- AI 文案 */
+
+const aiCopy = ref('')
+const aiState = ref<'idle' | 'loading' | 'ready' | 'error' | 'off'>('idle')
+const aiError = ref('')
+
+const canUseAi = computed(
+  () => dataSource.value === 'api' && !!reportId.value && settings.aiEnabled && !!settings.apiKey
+)
+
+async function loadAiCopy() {
+  if (!canUseAi.value) {
+    aiState.value = 'off'
+    aiCopy.value = ''
+    return
+  }
+  aiState.value = 'loading'
+  aiError.value = ''
+  try {
+    aiCopy.value = await generateCopy({ report_id: reportId.value, scope: 'overview', apiKey: settings.apiKey })
+    aiState.value = 'ready'
+  } catch (err) {
+    aiError.value = err instanceof Error ? err.message : String(err)
+    aiState.value = 'error'
+  }
+}
+
+async function loadExtras() {
+  appliedPairs.value = []
+  pairMessage.value = ''
+  wordPairs.value = []
+  aiCopy.value = ''
+  await Promise.all([loadWordPairs(), loadAiCopy()])
+}
 
 /* ---------------------------------------------------- 工具条动作 */
 
@@ -278,6 +372,26 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
             </div>
           </dl>
         </header>
+
+        <!-- AI 文案：只有「设置里开了 AI 文案 + 填了 key + 报告来自后端」才会去请求 -->
+        <article v-if="dataSource === 'api' && reportId" class="card card-lg ai-card">
+          <div class="section-title">
+            <span class="dot"></span>
+            <h2>AI 说两句</h2>
+            <span v-if="aiState === 'ready'" class="pill pill-accent">模型生成</span>
+            <span v-else-if="aiState === 'off'" class="pill">未开启</span>
+          </div>
+
+          <p v-if="aiState === 'off'" class="tiny muted">
+            设置页里打开「启用 AI 文案」并填好 API Key 后，这里会显示一段由模型写的开场。关掉时报告其余部分完全不受影响。
+          </p>
+          <p v-else-if="aiState === 'loading'" class="tiny muted">正在请模型写一段…（失败会自动降级，不影响报告）</p>
+          <p v-else-if="aiState === 'error'" class="tiny muted">
+            模型没有返回可用的文案：{{ aiError }}
+            <button class="btn btn-sm btn-ghost" type="button" @click="loadAiCopy">重试</button>
+          </p>
+          <blockquote v-else class="ai-copy">{{ aiCopy }}</blockquote>
+        </article>
 
         <TabBar v-model="tab" :tabs="TABS" class="report-tabs" />
 
@@ -447,6 +561,45 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
           <template v-else>
             <article class="card card-lg cloud-card">
               <WordCloud :words="visibleWords" :width="960" :height="420" :max-words="60" />
+            </article>
+
+            <!-- 拼词微调：后端 /words 的 pairs，选中就写进本机词表（下次分析生效） -->
+            <article class="card card-lg pairs-card">
+              <div class="section-title">
+                <span class="dot"></span>
+                <h2>拼词建议</h2>
+                <span v-if="pairsState === 'ready'" class="pill">{{ num(wordPairs.length) }} 条</span>
+                <button class="btn btn-sm btn-ghost" type="button" :disabled="pairsState === 'loading'" @click="loadWordPairs">
+                  {{ pairsState === 'loading' ? '读取中…' : '重新读取' }}
+                </button>
+              </div>
+              <p class="tiny muted">
+                这些是「两个词总黏在一起」的候选，可能该合成一个词。点一下写进本机词表，<b>下次分析</b>才会生效，当前这份报告不会被改动。
+              </p>
+              <p v-if="pairsState === 'idle'" class="tiny muted">
+                本地打开的报告没有后端 id，拼词微调只对「上传分析」出来的报告可用。
+              </p>
+              <p v-else-if="pairsState === 'error'" class="tiny muted">读取失败：{{ pairsError }}</p>
+              <p v-else-if="pairsState === 'ready' && !wordPairs.length" class="tiny muted">
+                没有拼词建议（也可能是这份报告的分析任务已不在内存里，后端重启后会这样）。
+              </p>
+              <ul v-else-if="wordPairs.length" class="pair-list">
+                <li v-for="pair in wordPairs" :key="pairKey(pair)" class="pair-item">
+                  <span class="pair-words">{{ pairWords(pair) }}</span>
+                  <span class="tiny muted">
+                    共现 {{ num(pair.freq) }} 次 · PMI {{ Number(pair.pmi ?? 0).toFixed(2) }} · 得分 {{ Number(pair.score ?? 0).toFixed(2) }}
+                  </span>
+                  <button
+                    class="btn btn-sm"
+                    type="button"
+                    :disabled="applyingPair === pairKey(pair) || appliedPairs.includes(pairKey(pair))"
+                    @click="applyPair(pair)"
+                  >
+                    {{ appliedPairs.includes(pairKey(pair)) ? '已加入' : applyingPair === pairKey(pair) ? '写入中…' : '合并成一个词' }}
+                  </button>
+                </li>
+              </ul>
+              <p v-if="pairMessage" class="tiny muted">{{ pairMessage }}</p>
             </article>
 
             <article class="card card-lg words-table-card">
@@ -660,6 +813,65 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
 
 .report-tabs {
   align-self: flex-start;
+}
+
+/* ---------------------------------------------------- AI 文案 */
+
+.ai-card {
+  margin-bottom: 14px;
+}
+
+.ai-copy {
+  margin: 0;
+  padding: 14px 16px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--accent-soft);
+  font-size: 14.5px;
+  line-height: 1.85;
+  white-space: pre-wrap;
+}
+
+/* ---------------------------------------------------- 拼词建议 */
+
+.pairs-card .section-title {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.pairs-card .section-title .btn {
+  margin-left: auto;
+}
+
+.pair-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.pair-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+}
+
+.pair-words {
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.pair-item .btn {
+  margin-left: auto;
 }
 
 .tab-body {

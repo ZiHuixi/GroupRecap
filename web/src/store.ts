@@ -54,7 +54,7 @@ export const BUILTIN_THEMES: Theme[] = [
       '--accent-2': '#7aa2f7',
       '--border': 'rgba(255,255,255,0.09)',
       '--radius': '18px',
-      '--font': '"Inter", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif'
+      '--font': '"Inter", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", sans-serif'
     }
   },
   {
@@ -73,7 +73,7 @@ export const BUILTIN_THEMES: Theme[] = [
       '--accent-2': '#b06bff',
       '--border': 'rgba(120,220,255,0.16)',
       '--radius': '10px',
-      '--font': '"JetBrains Mono", "Sarasa Mono SC", "PingFang SC", "Microsoft YaHei", ui-monospace, monospace'
+      '--font': '"JetBrains Mono", "Sarasa Mono SC", "Cascadia Code", "PingFang SC", "Microsoft YaHei", ui-monospace, monospace'
     }
   },
   {
@@ -92,7 +92,7 @@ export const BUILTIN_THEMES: Theme[] = [
       '--accent-2': '#4b6b52',
       '--border': 'rgba(43,38,32,0.14)',
       '--radius': '6px',
-      '--font': '"Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif'
+      '--font': '"Songti SC", "Noto Serif SC", "Source Han Serif SC", "STSong", Georgia, serif'
     }
   },
   {
@@ -130,13 +130,12 @@ export interface Settings {
   aiEnabled: boolean
   apiKey: string
   themeId: string
-  showChrome: boolean
 }
 
 const SETTINGS_KEY = 'qqreport.settings.v1'
 
 function loadSettings(): Settings {
-  const fallback: Settings = { aiEnabled: false, apiKey: '', themeId: 'classic', showChrome: true }
+  const fallback: Settings = { aiEnabled: false, apiKey: '', themeId: 'classic' }
   try {
     const raw = localStorage.getItem(SETTINGS_KEY)
     if (!raw) return fallback
@@ -144,8 +143,7 @@ function loadSettings(): Settings {
     return {
       aiEnabled: Boolean(parsed.aiEnabled),
       apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
-      themeId: typeof parsed.themeId === 'string' && parsed.themeId ? parsed.themeId : 'classic',
-      showChrome: parsed.showChrome === undefined ? true : Boolean(parsed.showChrome)
+      themeId: typeof parsed.themeId === 'string' && parsed.themeId ? parsed.themeId : 'classic'
     }
   } catch {
     return fallback
@@ -245,8 +243,10 @@ export function buildBots(report: Report | null): BotInfo[] {
         key: String(b.key ?? b.uin ?? b.name ?? ''),
         uin: String(b.uin ?? ''),
         name: String(b.name ?? b.uin ?? '未知'),
-        message_count: Number(b.message_count ?? b.count ?? 0) || 0,
-        count: Number(b.count ?? b.message_count ?? 0) || 0,
+        //: 后端 filter.bots[] 的真实键名是 messages（app/ingest/filters.py:140），
+        //: 只读 message_count/count 会让每个 bot 都显示「0 条」。
+        message_count: Number(b.messages ?? b.message_count ?? b.count ?? 0) || 0,
+        count: Number(b.messages ?? b.count ?? b.message_count ?? 0) || 0,
         reasons: Array.isArray(b.reasons) ? b.reasons.map(String) : []
       }))
       .sort((a, b) => (b.message_count || 0) - (a.message_count || 0))
@@ -406,13 +406,22 @@ export async function loadThemes(fetcher: () => Promise<Theme[]>): Promise<{ ok:
     if (!list.length) throw new Error('主题列表为空')
     const merged: Theme[] = []
     for (const t of list) {
+      //: 内置 4 套的 name/description/变量一律以**前端**为准。
+      //: 后端 app/render/themes.py 里有一份同 id 的副本，但两边的数值与文案并不相同
+      //: （比如 classic 的 --radius 是 14px vs 18px、--fg 是 #e8eaef vs #f2f4f8），
+      //: 过去这里是「后端优先」，结果同一套主题在「后端在线 / 静态托管」两种状态下
+      //: 长得不一样。后端只负责提供用户自定义主题（data/themes/*.json）。
       const fallback = BUILTIN_THEMES.find((b) => b.id === t.id)
+      if (fallback) {
+        merged.push({ ...fallback })
+        continue
+      }
       merged.push({
         id: t.id,
-        name: t.name || fallback?.name || t.id,
-        description: t.description || fallback?.description || '',
-        vars: { ...(fallback?.vars ?? {}), ...(t.vars ?? {}) },
-        builtin: false
+        name: t.name || t.id,
+        description: t.description || '',
+        vars: { ...(t.vars ?? {}) },
+        builtin: Boolean(t.builtin)
       })
     }
     // 内置主题始终保留在列表里（后端只给 1 套时也不至于没得选）
@@ -429,13 +438,4 @@ export async function loadThemes(fetcher: () => Promise<Theme[]>): Promise<{ ok:
   }
 }
 
-export function themeVarSnapshot(): Record<string, string> {
-  const style = getComputedStyle(document.documentElement)
-  const keys = ['--bg', '--bg-soft', '--panel', '--panel-2', '--fg', '--muted', '--accent', '--accent-2', '--border', '--radius', '--font']
-  const out: Record<string, string> = {}
-  for (const k of keys) {
-    const v = style.getPropertyValue(k).trim()
-    if (v) out[k] = v
-  }
-  return out
-}
+
