@@ -290,9 +290,20 @@ async def create_report(
         title="",
         extra_words=_lexicon_words(request),
     )
-    #: ai_enabled 目前只影响前端是否带上 key，后端不预生成文案（省调用费）
+    #: ai_enabled 有意不在分析期预生成文案：模型调用按次计费，而用户可能只是想看数字。
+    #: 真正的消费点在 POST /api/ai/copy —— 前端在报告页按需请求一次（带 X-API-Key），
+    #: 失败就降级成「不显示 AI 段落」，不影响报告本身。
     _ = _bool(ai_enabled, False)
-    start_job(report_id, str(export_path), options, str(data_paths.reports / (report_id + ".json")))
+    report_path = data_paths.reports / (report_id + ".json")
+    start_job(
+        report_id,
+        str(export_path),
+        options,
+        str(report_path),
+        on_success=lambda result: _index_report(
+            result.report, report_id, result.json_path, result.json_bytes, request
+        ),
+    )
     return {
         "report_id": report_id,
         "stage": "queued",
@@ -355,9 +366,50 @@ async def create_report_sync(
         #: 内部异常原文（含解析器行列号、真实路径）只进日志，不回显给客户端
         _log_failure(report_id, exc)
         raise _bad("分析失败，请确认这是一份完整的 QCE 导出文件", 500) from exc
+    _index_report(result.report, report_id, result.json_path, result.json_bytes, request)
     payload = dict(result.report)
     payload["report_id"] = report_id
     return payload
+
+
+def _index_report(
+    report: Dict[str, Any],
+    report_id: str,
+    json_path: Path,
+    json_bytes: int,
+    request: Optional[Request] = None,
+) -> None:
+    """把刚生成的报告登记进 SQLite 索引（首页「历史报告」与 /health 都读它）。
+
+    索引是旁路：任何异常都吞掉并写日志，绝不能让一次已经成功的分析因为写库
+    失败而变成失败。表字段全部从 report["meta"] 里取，取不到的给空串/0。
+    """
+
+    try:
+        meta = report.get("meta") or {}
+        source_file = str(meta.get("source_file") or "")
+        _database(request).upsert_report(
+            {
+                "id": report_id,
+                "file_name": Path(source_file).name if source_file else "",
+                "group_name": str(meta.get("group_name") or ""),
+                "group_id": str(meta.get("group_id") or ""),
+                "title": str(meta.get("title") or ""),
+                "source_bytes": int(meta.get("source_bytes") or 0),
+                "total_messages": int(meta.get("total_messages") or 0),
+                "analyzed_messages": int(meta.get("analyzed_messages") or 0),
+                "json_path": str(json_path),
+                "json_bytes": int(json_bytes or 0),
+                "generated_at": str(meta.get("generated_at") or ""),
+            }
+        )
+    except Exception:  # noqa: BLE001 - 索引失败不影响报告
+        try:
+            from ..infra import log as log_module
+
+            log_module.get("api").exception("报告 %s 写索引失败", report_id)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _log_failure(report_id: str, exc: BaseException) -> None:
@@ -590,19 +642,29 @@ async def ai_copy(request: Request) -> Dict[str, Any]:
 
 @router.get("/health")
 async def health(request: Request) -> Dict[str, Any]:
-    """健康检查。reports 是已有报告的数量，reports_dir 才是目录路径。"""
+    """健康检查。reports 是已有报告的数量，reports_dir 才是目录路径。
+
+    reports 以**磁盘上的 json 为准**，不以索引表为准：索引是后加的旁路，
+    老报告（以及索引写失败的那几次）不在表里，但文件在，用户就还能打开。
+    indexed 单独给出，用来发现「文件有、索引没有」的漂移。
+    """
 
     data_paths = _paths(request)
     try:
-        report_count = len(_database(request).list_reports(limit=1000))
-    except Exception:  # noqa: BLE001 - 健康检查绝不能因为数据库问题而 500
         report_count = len(list(data_paths.reports.glob("*.json")))
+    except OSError:  # noqa: BLE001 - 健康检查绝不能因为磁盘问题而 500
+        report_count = 0
+    try:
+        indexed = len(_database(request).list_reports(limit=1000))
+    except Exception:  # noqa: BLE001
+        indexed = 0
     return {
         "ok": True,
         "version": _version(),
         "data_root": str(data_paths.root),
         "portable": data_paths.portable,
         "reports": report_count,
+        "indexed": indexed,
         "reports_dir": str(data_paths.reports),
     }
 
