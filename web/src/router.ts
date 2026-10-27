@@ -34,7 +34,7 @@ export const router = createRouter({
     },
     { path: '/:pathMatch(.*)*', redirect: '/' }
   ],
-  scrollBehavior(to, from, saved) {
+  scrollBehavior(to, _from, saved) {
     if (saved) return saved
     if (to.hash) return { el: to.hash, behavior: 'smooth' }
     return { top: 0 }

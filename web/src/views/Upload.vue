@@ -8,15 +8,13 @@ import { useRouter } from 'vue-router'
 import {
   fetchReport,
   looksLikeReport,
-  parseReportFile,
   readFileText,
   streamProgress,
   uploadExport,
   type ProgressEvent
 } from '../api'
-import { settings, setReport, groupName, dataSource } from '../store'
+import { settings, setReport, groupName, dataSource, totalMessages } from '../store'
 import { bytes, num } from '../lib/format'
-import Avatar from '../components/Avatar.vue'
 
 const router = useRouter()
 
@@ -34,13 +32,21 @@ const reportId = ref('')
 
 const autoSelect = ref(true)
 const useStopwords = ref(false)
+//: 时间窗是「第二道闸门」：后端 AnalyzeOptions.start_ms/end_ms 早就支持，
+//: 但 UI 一直没有入口（见 docs/audit/frontend-api-check.md 4.5）。留空 = 不限。
+const startDate = ref('')
+const endDate = ref('')
+
+const dateRangeInvalid = computed(
+  () => !!startDate.value && !!endDate.value && startDate.value > endDate.value
+)
 
 let cancelStream: (() => void) | null = null
 
 const jsonSize = computed(() => (jsonFile.value ? bytes(jsonFile.value.size) : ''))
 const zipSize = computed(() => (zipFile.value ? bytes(zipFile.value.size) : ''))
 
-const canStart = computed(() => !!jsonFile.value && !busy.value)
+const canStart = computed(() => !!jsonFile.value && !busy.value && !dateRangeInvalid.value)
 const pctText = computed(() => Math.round(progress.value * 100) + '%')
 
 function pickJson() {
@@ -167,6 +173,8 @@ async function start() {
       avatarZip: zipFile.value,
       autoSelect: autoSelect.value,
       useStopwords: useStopwords.value,
+      startDate: startDate.value,
+      endDate: endDate.value,
       aiEnabled: settings.aiEnabled,
       apiKey: settings.apiKey
     })
@@ -314,6 +322,29 @@ const hasLast = computed(() => dataSource.value !== 'none')
         </span>
       </div>
 
+      <!-- 时间窗：只统计这段时间内的消息（后端第二道闸门） -->
+      <div class="date-row">
+        <label class="date-field">
+          <span>起始日期</span>
+          <input v-model="startDate" class="input" type="date" :disabled="busy" />
+        </label>
+        <label class="date-field">
+          <span>结束日期</span>
+          <input v-model="endDate" class="input" type="date" :disabled="busy" />
+        </label>
+        <button
+          v-if="startDate || endDate"
+          class="btn btn-sm btn-ghost"
+          type="button"
+          :disabled="busy"
+          @click="startDate = ''; endDate = ''"
+        >
+          清除
+        </button>
+        <span class="tiny muted">留空表示统计整份导出；填写后只保留这段时间内的消息。</span>
+      </div>
+      <p v-if="dateRangeInvalid" class="tiny muted">起始日期晚于结束日期，已自动交换后再提交。</p>
+
       <p v-if="errorMsg" class="alert" role="alert">{{ errorMsg }}</p>
       <p v-for="(w, i) in warnings" :key="i" class="notice">{{ w }}</p>
 
@@ -339,7 +370,9 @@ const hasLast = computed(() => dataSource.value !== 'none')
         <button v-if="hasLast && !busy" class="btn btn-ghost" type="button" @click="openLast">
           打开上次的报告
         </button>
-        <span v-if="hasLast && !busy" class="tiny muted">当前：{{ groupName }} · {{ num(0) || '' }}</span>
+        <span v-if="hasLast && !busy" class="tiny muted">
+          当前：{{ groupName }}<template v-if="totalMessages"> · {{ num(totalMessages) }} 条</template>
+        </span>
       </div>
     </section>
 
@@ -507,6 +540,26 @@ const hasLast = computed(() => dataSource.value !== 'none')
   accent-color: var(--accent);
   width: 15px;
   height: 15px;
+}
+
+.date-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.date-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.date-field .input {
+  width: 168px;
 }
 
 .alert {

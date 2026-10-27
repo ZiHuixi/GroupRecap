@@ -3,7 +3,6 @@
 import { computed, ref } from 'vue'
 import type { BoardView } from '../types'
 import { boardHint } from '../store'
-import { num } from '../lib/format'
 import RankList from './RankList.vue'
 import ChainBoard from './ChainBoard.vue'
 import MemeBoard from './MemeBoard.vue'
