@@ -1,0 +1,240 @@
+# -*- coding: utf-8 -*-
+"""QQReport v2 打包脚本（PyInstaller onedir）。
+
+用法（在本文件所在目录的上一级，也就是 qqreport/ 下执行）：
+
+    python tools/build.py                # 正式构建（windowed，双击不弹黑框）
+    python tools/build.py --console      # 调试构建（带控制台，能看到 traceback）
+    python tools/build.py --no-zip       # 只出目录，不压 zip
+    python tools/build.py --keep         # 不清 dist/build，增量重打
+
+产物：
+    dist/QQReport/QQReport.exe           可双击的主程序
+    dist/QQReport/web/dist/              前端静态资源（必须在 exe 同级，见下方说明）
+    dist/QQReport-v<version>-win64.zip   整个 QQReport 目录的压缩包
+
+为什么 web/dist 要单独摆到 exe 同级：
+    app/infra/paths.py 的 program_dir() 打包后返回 **exe 所在目录**，
+    app/server.py 的 _web_dist() 就在 program_dir()/web/dist 找 index.html。
+    而 PyInstaller 6.x 的 onedir 默认把数据文件塞进 _internal/ 子目录，
+    所以 web/dist 必须在构建完成后额外拷一份到 exe 同级，
+    否则打包出来的程序打开是空白的 404 页。
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]          # qqreport/
+DIST = ROOT / "dist"
+BUILD = ROOT / "build"
+NAME = "QQReport"
+ENTRY = ROOT / "tools" / "entry.py"
+
+#: 本机装了但这份程序一行都没用到的重依赖。
+#: 不排的话光 paddle+cv2 就能把产物撑到 190 MiB 以上。
+EXCLUDES = [
+    "paddleocr", "paddle", "paddlepaddle", "paddlex",
+    "cv2", "matplotlib", "pandas", "scipy",
+    "IPython", "tkinter", "PyQt5", "PySide6", "PyQt6",
+    "playwright", "patchright", "selenium",
+    "notebook", "jupyter", "jupyterlab", "nbformat",
+    "pytest", "_pytest",
+    "torch", "transformers", "sklearn", "numba", "llvmlite", "sympy",
+    "tensorflow", "chromadb", "onnxruntime", "modelscope",
+    "numpy", "pandas", "imageio", "imageio_ffmpeg", "nltk", "babel",
+    "Crypto", "cryptography", "lxml", "grpc", "kubernetes", "sqlalchemy",
+    # ---- 第二轮瘦身：以下都是「被别的库顺带拖进来、本程序从不走那一步」的 ----
+    # segment.py 只在 jieba_fast 缺失时才回退到纯 Python 的 jieba，
+    # 而 jieba_fast 一定在包里，所以纯 Python jieba 那 29.6 MiB 可以整包排掉。
+    "jieba",
+    # openai._extras 是 openai 0.x 里给 pandas/numpy/sounddevice 打桩的兼容层，
+    # 本程序只用 chat.completions / responses，碰不到它（sounddevice 由它引入）。
+    "openai._extras", "sounddevice", "_sounddevice_data",
+    # uvicorn 只在 --reload 时用 watchfiles，只在读 .yml 配置时用 yaml，本程序都不走。
+    "watchfiles", "yaml",
+    # pywin32.pth 会把 Pythonwin / win32com 挂进 site-packages，PyInstaller 的
+    # pywin32 hook 顺手带进来，本程序一个 Win32 COM 接口都没调用。
+    "Pythonwin", "pythonwin", "win32com", "pywintypes", "pywin32_bootstrap",
+    "pythonnet", "clr_loader", "clr",
+    # PIL 的 AVIF 编解码器单文件 7.5 MiB，头像只可能是 jpg/png/webp。
+    "PIL.AvifImagePlugin", "PIL._avif",
+    # tzdata 是 zoneinfo 的后备数据，本程序零处用 zoneinfo/pytz（报告里的
+    # 时间全部按本地时间算）；zstandard 是 httpx 的可选解码器，服务端不请求外网。
+    "tzdata", "zstandard",
+]
+
+#: uvicorn 靠字符串动态 import 的模块，静态分析看不到，必须显式声明。
+HIDDEN = [
+    "uvicorn.logging",
+    "uvicorn.loops", "uvicorn.loops.auto", "uvicorn.loops.asyncio",
+    "uvicorn.protocols", "uvicorn.protocols.http",
+    "uvicorn.protocols.http.auto", "uvicorn.protocols.http.h11_impl",
+    "uvicorn.protocols.websockets", "uvicorn.protocols.websockets.auto",
+    "uvicorn.lifespan", "uvicorn.lifespan.on", "uvicorn.lifespan.off",
+    "email.mime.text", "email.mime.multipart",
+    "pydantic", "pydantic.deprecated.decorator",
+    "ijson.backends", "ijson.backends.python", "ijson.backends.yajl2_c",
+    "PIL.Image", "PIL.ImageOps", "orjson",
+    "app.main", "app.server", "app.api", "app.api.reports", "app.api.jobs",
+]
+
+
+def version() -> str:
+    """从 app/__init__.py 读版本号，避免两处写死。"""
+
+    text = (ROOT / "app" / "__init__.py").read_text(encoding="utf-8")
+    for line in text.splitlines():
+        if line.strip().startswith("__version__"):
+            return line.split("=", 1)[1].strip().strip("'\"")
+    return "0.0.0"
+
+
+def jieba_fast_dir() -> Path:
+    """jieba_fast 的安装目录（要手工把 dict.txt 打进去）。"""
+
+    import jieba_fast  # noqa: PLC0415 - 只在构建期需要
+
+    return Path(jieba_fast.__file__).resolve().parent
+
+
+def pyinstaller_args(*, windowed: bool) -> list[str]:
+    ver = version()
+    args = [
+        "--noconfirm",
+        "--clean",
+        "--onedir",                     # 不用 onefile：实测每次启动多解压 4–6 秒
+        "--name", NAME,
+        "--distpath", str(DIST),
+        "--workpath", str(BUILD),
+        "--specpath", str(BUILD),
+        # 入口桩在 tools/ 下，PyInstaller 默认只把入口脚本所在目录加进
+        # 分析期 sys.path，于是 "app" 包找不到、运行时报
+        # ModuleNotFoundError: No module named 'app.main'。必须显式给 --paths。
+        "--paths", str(ROOT),
+        "--collect-submodules", "app",  # app/ 自己的子包全部收全，免得漏路由
+        "--add-data", f"{ROOT / 'app' / 'core' / 'resources' / 'baidu_stopwords.txt'}{os.pathsep}app/core/resources",
+        "--add-data", f"{ROOT / 'web' / 'dist'}{os.pathsep}web/dist",
+        # jieba_fast 的词典不在包里自带 hook（PyInstaller 只认识 jieba），
+        # 不加这一条，冻结后第一次分词就会 FileNotFoundError。
+        "--add-data", f"{jieba_fast_dir() / 'dict.txt'}{os.pathsep}jieba_fast",
+    ]
+    for mod in EXCLUDES:
+        args += ["--exclude-module", mod]
+    for mod in HIDDEN:
+        args += ["--hidden-import", mod]
+    args += ["--noupx"]
+    if windowed:
+        args += ["--windowed"]           # 双击不弹黑框
+    else:
+        args += ["--console"]
+    args.append(str(ENTRY))
+    print(f"[build] version={ver}")
+    return args
+
+
+def run_pyinstaller(args: list[str]) -> int:
+    from PyInstaller.__main__ import run as pyi_run  # noqa: PLC0415
+
+    started = time.time()
+    try:
+        pyi_run(args)
+    except SystemExit as exc:            # PyInstaller 出错时抛 SystemExit
+        code = exc.code if isinstance(exc.code, int) else 1
+        if code:
+            return code
+    print(f"[build] pyinstaller 用时 {time.time() - started:.1f}s")
+    return 0
+
+
+def copy_web_dist() -> None:
+    """把 web/dist 复制到 exe 同级（program_dir()/web/dist）。"""
+
+    src = ROOT / "web" / "dist"
+    dst = DIST / NAME / "web" / "dist"
+    if not (src / "index.html").exists():
+        raise SystemExit(f"[build] 前端产物不存在：{src / 'index.html'}，先构建前端")
+    if dst.exists():
+        shutil.rmtree(dst)
+    shutil.copytree(src, dst)
+    total = sum(f.stat().st_size for f in dst.rglob("*") if f.is_file())
+    print(f"[build] 已复制 web/dist -> {dst}（{total / 1024:.1f} KiB）")
+
+
+def dir_size(path: Path) -> tuple[int, int]:
+    files = [f for f in path.rglob("*") if f.is_file()]
+    return sum(f.stat().st_size for f in files), len(files)
+
+
+def make_zip(ver: str) -> Path:
+    target = DIST / f"{NAME}-v{ver}-win64.zip"
+    src = DIST / NAME
+    if target.exists():
+        target.unlink()
+    started = time.time()
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for file in sorted(src.rglob("*")):
+            if file.is_file():
+                zf.write(file, arcname=str(Path(NAME) / file.relative_to(src)))
+    print(f"[build] zip 用时 {time.time() - started:.1f}s")
+    return target
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="QQReport 打包脚本")
+    parser.add_argument("--console", action="store_true", help="带控制台的调试构建")
+    parser.add_argument("--no-zip", action="store_true", help="不生成 zip")
+    parser.add_argument("--keep", action="store_true", help="不清 dist/build，增量构建")
+    ns = parser.parse_args(argv)
+
+    if not ENTRY.exists():
+        raise SystemExit(f"[build] 入口桩不存在：{ENTRY}")
+    if not (ROOT / "web" / "dist" / "index.html").exists():
+        raise SystemExit("[build] web/dist/index.html 不存在，先构建前端")
+
+    if not ns.keep:
+        for path in (DIST, BUILD):
+            if path.exists():
+                shutil.rmtree(path)
+                print(f"[build] 已清理 {path}")
+    BUILD.mkdir(parents=True, exist_ok=True)
+
+    code = run_pyinstaller(pyinstaller_args(windowed=not ns.console))
+    if code:
+        print(f"[build] PyInstaller 失败，退出码 {code}", file=sys.stderr)
+        return code
+
+    exe = DIST / NAME / f"{NAME}.exe"
+    if not exe.exists():
+        raise SystemExit(f"[build] 没找到产物 {exe}")
+
+    copy_web_dist()
+
+    ver = version()
+    size, count = dir_size(DIST / NAME)
+    print(f"[build] 目录：{DIST / NAME}  {size} B = {size / 1048576:.2f} MiB / {count} 个文件")
+
+    # 把 PyInstaller 生成的 spec 收进 tools/ 留档（便于复现，但不作为唯一构建路径）
+    generated_spec = BUILD / f"{NAME}.spec"
+    if generated_spec.exists():
+        shutil.copy2(generated_spec, ROOT / "tools" / "build.spec")
+        print("[build] 已留档 tools/build.spec")
+
+    if not ns.no_zip:
+        target = make_zip(ver)
+        zsize = target.stat().st_size
+        print(f"[build] zip：{target}  {zsize} B = {zsize / 1048576:.2f} MiB")
+
+    print("[build] OK")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

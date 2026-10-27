@@ -1,0 +1,300 @@
+# -*- coding: utf-8 -*-
+"""三层过滤 + bot 识别。
+
+层 1（消息级）：系统消息 / 撤回消息 / bot 发言
+层 2（内容级）：卡片 / 合并转发 / 纯图片 / 纯表情包
+层 3（身份级）：exclude_uins / only_uins / 最短文本
+
+bot 识别**不能只看重复率**：实测真人复读率也能到 20-30%。这里用多信号：
+
+* 名字信号：display name / 任一别名命中 bot 词表（bot / 机器人 / 管家 / 助手 …）
+* 模板信号：正文命中 B 站推送卡片、固定欢迎语、「第 N 个起床」等模板句
+
+判定规则（宁缺毋滥）：
+  - 名字信号命中 -> 判 bot（哪怕只有 1 条）
+  - 仅模板信号命中 -> 需要 >= bot_min_hits 条且占比 >= bot_min_ratio
+
+名称提示与消息模板共同用于筛选机器人。
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Dict, FrozenSet, List, Optional, Sequence, Tuple
+
+from .identity import IdentityIndex
+from .models import MessageKind, NormalizedMessage, Sender
+
+#: 名字里出现这些词就高度可疑。
+BOT_NAME_PATTERN = re.compile(
+    r"(?i)(?:bot|机器人|管家|助手|小助手|喵娘|猫娘|自动回复|auto[_-]?reply)"
+)
+#: 固定模板句 / 推送卡片文案。命中任一条即算一次模板命中。
+BOT_TEMPLATE_PATTERNS: Tuple[re.Pattern, ...] = (
+    re.compile(r"UP主[:：].*点赞[:：]"),
+    re.compile(r"点赞[:：]\s*\d+.*投币[:：]"),
+    re.compile(r"第\s*\d+\s*个起床"),
+    re.compile(r"正在为你找好吃的"),
+    re.compile(r"思考中[，,]\s*请再等"),
+    re.compile(r"欢迎大佬加入群聊"),
+    re.compile(r"BiliBili\s*返回错误代码"),
+    re.compile(r"欢迎新人积极水群"),
+    re.compile(r"^\s*欢迎加入本群"),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class BotCandidate:
+    """一个被判为 bot 的身份。"""
+
+    key: str
+    display_name: str
+    uin: Optional[str]
+    message_count: int
+    name_hits: int
+    template_hits: int
+    reasons: Tuple[str, ...]
+
+    @property
+    def hit_ratio(self) -> float:
+        return self.template_hits / self.message_count if self.message_count else 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class FilterRules:
+    """过滤开关。全部有默认值，构造后不可变。"""
+
+    drop_bots: bool = True
+    drop_system: bool = True
+    drop_recalled: bool = True
+    drop_cards: bool = False
+    drop_pure_image: bool = False
+    drop_forward: bool = False
+    drop_sticker: bool = False
+    exclude_uins: FrozenSet[str] = frozenset()
+    only_uins: FrozenSet[str] = frozenset()
+    #: 丢弃完全没有正文的消息（默认 **关**：纯图/表情包消息要靠 image_count
+    #: 等计数进「图片狂魔」「表情帝」榜，丢了这些榜就空了）
+    drop_empty_text: bool = False
+    #: 文本短于该长度的消息不参与分词（0 = 不过滤）
+    min_text_length: int = 0
+    #: 仅模板信号时的判 bot 门槛
+    bot_min_hits: int = 5
+    bot_min_ratio: float = 0.10
+
+
+@dataclass(slots=True)
+class FilterStats:
+    """过滤统计。字段名直接进 report.json。"""
+
+    total_input: int = 0
+    kept: int = 0
+    dropped_system: int = 0
+    dropped_recalled: int = 0
+    dropped_bot: int = 0
+    dropped_card: int = 0
+    dropped_forward: int = 0
+    dropped_pure_image: int = 0
+    dropped_sticker: int = 0
+    dropped_excluded: int = 0
+    dropped_not_only: int = 0
+    dropped_short: int = 0
+    dropped_empty: int = 0
+    #: 保留但没有任何正文的消息数（不参与分词，但参与图片/表情榜）
+    textless_kept: int = 0
+    #: 保留且有正文的消息数（分词语料）
+    text_messages: int = 0
+    bots: List[BotCandidate] = field(default_factory=list)
+
+    @property
+    def dropped_total(self) -> int:
+        return self.total_input - self.kept
+
+    def as_dict(self) -> Dict[str, object]:
+        return {
+            "totalInput": self.total_input,
+            "kept": self.kept,
+            "textMessages": self.text_messages,
+            "textlessKept": self.textless_kept,
+            "droppedTotal": self.dropped_total,
+            "dropped": {
+                "system": self.dropped_system,
+                "recalled": self.dropped_recalled,
+                "bot": self.dropped_bot,
+                "card": self.dropped_card,
+                "forward": self.dropped_forward,
+                "pureImage": self.dropped_pure_image,
+                "sticker": self.dropped_sticker,
+                "excluded": self.dropped_excluded,
+                "notOnly": self.dropped_not_only,
+                "short": self.dropped_short,
+                "empty": self.dropped_empty,
+            },
+            "bots": [
+                {
+                    "key": b.key,
+                    "uin": b.uin,
+                    "name": b.display_name,
+                    "messages": b.message_count,
+                    "nameHits": b.name_hits,
+                    "templateHits": b.template_hits,
+                    "hitRatio": round(b.hit_ratio, 4),
+                    "reasons": list(b.reasons),
+                }
+                for b in self.bots
+            ],
+        }
+
+
+def _looks_like_bot_name(sender: Sender) -> bool:
+    for value in (sender.display_name,) + tuple(sender.aliases):
+        if value and BOT_NAME_PATTERN.search(value):
+            return True
+    return False
+
+
+def _template_hit(text: str) -> bool:
+    if not text:
+        return False
+    for pattern in BOT_TEMPLATE_PATTERNS:
+        if pattern.search(text):
+            return True
+    return False
+
+
+def detect_bots(
+    messages: Sequence[NormalizedMessage],
+    identity: IdentityIndex,
+    rules: Optional[FilterRules] = None,
+) -> Tuple[BotCandidate, ...]:
+    """扫描全部消息，返回判为 bot 的身份列表（按发言数降序）。"""
+
+    rule_set = rules or FilterRules()
+    counts: Dict[str, int] = {}
+    template_hits: Dict[str, int] = {}
+    for message in messages:
+        key = identity.key_of(message.sender)
+        if key not in identity.senders:
+            continue
+        counts[key] = counts.get(key, 0) + 1
+        if _template_hit(message.text):
+            template_hits[key] = template_hits.get(key, 0) + 1
+
+    found: List[BotCandidate] = []
+    for key, sender in identity.senders.items():
+        total = counts.get(key, 0)
+        if not total:
+            continue
+        hits = template_hits.get(key, 0)
+        name_hit = _looks_like_bot_name(sender)
+        reasons: List[str] = []
+        if name_hit:
+            haystack = " ".join([sender.display_name] + list(sender.aliases))
+            match = BOT_NAME_PATTERN.search(haystack)
+            reasons.append("name:" + (match.group(0) if match else "?"))
+        if hits >= rule_set.bot_min_hits and (hits / total) >= rule_set.bot_min_ratio:
+            reasons.append("template:" + str(hits) + "/" + str(total))
+        if not reasons:
+            continue
+        found.append(
+            BotCandidate(
+                key=key,
+                display_name=sender.display_name,
+                uin=sender.uin,
+                message_count=total,
+                name_hits=total if name_hit else 0,
+                template_hits=hits,
+                reasons=tuple(reasons),
+            )
+        )
+    found.sort(key=lambda b: (-b.message_count, b.key))
+    return tuple(found)
+
+
+def _drop_reason(
+    message: NormalizedMessage,
+    sender_key: str,
+    rules: FilterRules,
+    bot_keys: FrozenSet[str],
+) -> Optional[str]:
+    """返回丢弃原因；None 表示保留。顺序即优先级（统计只记第一个原因）。"""
+
+    # ---- 层 1：消息级 ----
+    if rules.drop_system and (message.is_system or message.kind is MessageKind.SYSTEM):
+        return "system"
+    if rules.drop_recalled and message.is_recalled:
+        return "recalled"
+    if rules.drop_bots and sender_key in bot_keys:
+        return "bot"
+
+    # ---- 层 2：内容级 ----
+    if rules.drop_forward and message.kind is MessageKind.FORWARD:
+        return "forward"
+    if rules.drop_cards and message.kind is MessageKind.CARD:
+        return "card"
+    if rules.drop_sticker and message.sticker_count and not message.text:
+        return "sticker"
+    if rules.drop_pure_image and message.kind is MessageKind.IMAGE:
+        return "pureImage"
+
+    # ---- 层 3：身份级 ----
+    if rules.exclude_uins and (message.sender.uin or "") in rules.exclude_uins:
+        return "excluded"
+    if rules.only_uins and (message.sender.uin or "") not in rules.only_uins:
+        return "notOnly"
+
+    if rules.drop_empty_text and not message.text:
+        return "empty"
+    if rules.min_text_length and message.text and len(message.text) < rules.min_text_length:
+        return "short"
+    return None
+
+
+_ATTR_BY_REASON = {
+    "system": "dropped_system",
+    "recalled": "dropped_recalled",
+    "bot": "dropped_bot",
+    "forward": "dropped_forward",
+    "card": "dropped_card",
+    "sticker": "dropped_sticker",
+    "pureImage": "dropped_pure_image",
+    "excluded": "dropped_excluded",
+    "notOnly": "dropped_not_only",
+    "short": "dropped_short",
+    "empty": "dropped_empty",
+}
+
+
+def apply_filters(
+    messages: Sequence[NormalizedMessage],
+    identity: IdentityIndex,
+    rules: Optional[FilterRules] = None,
+    *,
+    sender_keys: Optional[Sequence[str]] = None,
+) -> Tuple[List[NormalizedMessage], FilterStats]:
+    """三层过滤。返回 (保留的消息, 统计)。
+
+    注意：kept 里的消息仍保留 image_count / sticker_count 等计数，
+    所以榜单统计可以只跑在 kept 上，不会因为「纯图消息被丢」而失真
+    （默认也不丢纯图，见 FilterRules.drop_pure_image）。
+    """
+
+    rule_set = rules or FilterRules()
+    bots = detect_bots(messages, identity, rule_set) if rule_set.drop_bots else ()
+    bot_keys = frozenset(b.key for b in bots)
+
+    stats = FilterStats(total_input=len(messages), bots=list(bots))
+    keys = sender_keys if sender_keys is not None else [identity.key_of(m.sender) for m in messages]
+    kept: List[NormalizedMessage] = []
+    for message, sender_key in zip(messages, keys):
+        reason = _drop_reason(message, sender_key, rule_set, bot_keys)
+        if reason is None:
+            kept.append(message)
+            continue
+        attr = _ATTR_BY_REASON[reason]
+        setattr(stats, attr, getattr(stats, attr) + 1)
+    stats.kept = len(kept)
+    stats.text_messages = sum(1 for m in kept if m.text)
+    stats.textless_kept = stats.kept - stats.text_messages
+    return kept, stats

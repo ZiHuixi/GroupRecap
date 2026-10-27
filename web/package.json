@@ -1,0 +1,27 @@
+{
+  "name": "qqreport-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "QQ 群聊年度报告 · 纯前端渲染层（Vue 3 + Vite）",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build && node scripts/build-standalone.mjs",
+    "build:only": "vite build",
+    "build:standalone": "node scripts/build-standalone.mjs",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit",
+    "mock": "node scripts/make-mock.mjs",
+    "serve": "node scripts/serve.mjs"
+  },
+  "dependencies": {
+    "vue": "^3.5.44",
+    "vue-router": "^4.6.4"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.10",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.7",
+    "vue-tsc": "^3.3.13"
+  }
+}

@@ -1,0 +1,294 @@
+// 后端契约层。
+// 说明：report.json 是唯一的数据契约；其余接口都是「拿报告 / 出 HTML / 拉主题 / 跑分析」。
+// 所有地址都以 /api 开头，开发期由 vite proxy 转到 http://127.0.0.1:8765。
+
+import type { Report, Theme } from './types'
+
+export const API_BASE = '/api'
+
+export interface ProgressEvent {
+  stage?: string
+  progress?: number
+  message?: string
+  done?: boolean
+  error?: string
+  report_id?: string
+  reportId?: string
+}
+
+export interface UploadOptions {
+  avatarZip?: File | null
+  autoSelect?: boolean
+  useStopwords?: boolean
+  startDate?: string
+  endDate?: string
+  aiEnabled?: boolean
+  apiKey?: string
+}
+
+export class ApiError extends Error {
+  status: number
+  constructor(message: string, status = 0) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+function withKey(headers: Record<string, string>, apiKey?: string): Record<string, string> {
+  if (apiKey) headers['X-API-Key'] = apiKey
+  return headers
+}
+
+async function readError(res: Response): Promise<string> {
+  try {
+    const data = await res.json()
+    if (data && typeof data === 'object') {
+      return String((data as Record<string, unknown>).error ?? (data as Record<string, unknown>).message ?? JSON.stringify(data))
+    }
+    return String(data)
+  } catch {
+    try {
+      const text = await res.text()
+      return text.slice(0, 300)
+    } catch {
+      return 'HTTP ' + res.status
+    }
+  }
+}
+
+/** 是否是「已经生成的 report.json」（而不是 QCE 原始导出）。 */
+export function looksLikeReport(value: unknown): value is Report {
+  if (!value || typeof value !== 'object') return false
+  const obj = value as Record<string, unknown>
+  return typeof obj.leaderboards === 'object' && obj.leaderboards !== null
+}
+
+/** 读取本地文件为文本（带 BOM 兼容）。 */
+export function readFileText(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const text = String(reader.result ?? '').replace(/^\uFEFF/, '')
+      resolve(text)
+    }
+    reader.onerror = () => reject(new ApiError('读取文件失败：' + file.name))
+    reader.readAsText(file, 'utf-8')
+  })
+}
+
+export async function parseReportFile(file: File): Promise<Report | null> {
+  const text = await readFileText(file)
+  let data: unknown
+  try {
+    data = JSON.parse(text)
+  } catch (err) {
+    throw new ApiError('这不是合法的 JSON 文件：' + file.name)
+  }
+  if (looksLikeReport(data)) return data as Report
+  return null
+}
+
+export interface UploadHandle {
+  id: string
+  report?: Report
+}
+
+/**
+ * 上传 QCE 导出，后端分析。返回 report_id（或后端直接回传的报告）。
+ * 上传成功后由 streamProgress 订阅 SSE 进度。
+ */
+export async function uploadExport(file: File, options: UploadOptions = {}): Promise<UploadHandle> {
+  const form = new FormData()
+  form.append('file', file, file.name)
+  if (options.avatarZip) form.append('avatars', options.avatarZip, options.avatarZip.name)
+  if (options.autoSelect !== undefined) form.append('auto_select', String(options.autoSelect))
+  if (options.useStopwords !== undefined) form.append('use_stopwords', String(options.useStopwords))
+  if (options.startDate) form.append('start_date', options.startDate)
+  if (options.endDate) form.append('end_date', options.endDate)
+  if (options.aiEnabled) form.append('ai_enabled', 'true')
+
+  let res: Response
+  try {
+    res = await fetch(API_BASE + '/report', {
+      method: 'POST',
+      body: form,
+      headers: withKey({}, options.aiEnabled ? options.apiKey : undefined)
+    })
+  } catch {
+    throw new ApiError('连不上后端服务（请确认它已在本机运行）')
+  }
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+
+  const data = (await res.json()) as Record<string, unknown>
+  if (looksLikeReport(data)) {
+    const id = String(data.report_id ?? (data.meta as Record<string, unknown> | undefined)?.report_id ?? '')
+    return { id, report: data as Report }
+  }
+  const id = String(data.id ?? data.report_id ?? data.reportId ?? '')
+  if (!id) throw new ApiError('后端没有返回 report_id')
+  return { id, report: looksLikeReport(data.report) ? (data.report as Report) : undefined }
+}
+
+/**
+ * 订阅解析进度（SSE）。返回取消函数。
+ * 后端事件形如：event: progress / data: {"stage":"...","progress":0.4,"message":"..."}
+ * 结束后会收到 event: done（或 progress 里 done:true）。
+ */
+export function streamProgress(
+  id: string,
+  onEvent: (evt: ProgressEvent) => void,
+  onError: (err: Error) => void
+): () => void {
+  const url = API_BASE + '/report/' + encodeURIComponent(id) + '/events'
+  let source: EventSource | null = null
+  let closed = false
+  let lastBeat = Date.now()
+  let pollTimer: number | undefined
+
+  const finish = () => {
+    if (closed) return
+    closed = true
+    if (source) source.close()
+    if (pollTimer !== undefined) window.clearInterval(pollTimer)
+  }
+
+  const handle = (raw: string) => {
+    lastBeat = Date.now()
+    if (!raw) return
+    try {
+      const data = JSON.parse(raw) as ProgressEvent
+      onEvent(data)
+      if (data.done || data.error) finish()
+    } catch {
+      onEvent({ message: raw })
+    }
+  }
+
+  try {
+    source = new EventSource(url)
+    source.onmessage = (ev) => handle(ev.data)
+    source.addEventListener('progress', (ev) => handle((ev as MessageEvent).data))
+    source.addEventListener('stage', (ev) => handle((ev as MessageEvent).data))
+    source.addEventListener('done', (ev) => {
+      let payload: ProgressEvent = { done: true, progress: 1 }
+      try {
+        payload = { ...(JSON.parse((ev as MessageEvent).data) as ProgressEvent), done: true, progress: 1 }
+      } catch {
+        /* 空 data 也当作完成 */
+      }
+      onEvent(payload)
+      finish()
+    })
+    source.addEventListener('error', (ev) => {
+      const payload = (ev as MessageEvent).data
+      if (payload) {
+        onEvent({ error: String(payload) })
+        finish()
+        return
+      }
+      // 网络层错误：EventSource 会自动重连；连续 3 次无心跳才判定失败
+      if (Date.now() - lastBeat > 20000) {
+        finish()
+        onError(new ApiError('进度连接中断，请重试或直接打开报告'))
+      }
+    })
+  } catch {
+    // 环境不支持 EventSource 时退化为轮询
+    pollTimer = window.setInterval(async () => {
+      try {
+        const res = await fetch(API_BASE + '/report/' + encodeURIComponent(id) + '/status')
+        if (!res.ok) return
+        const data = (await res.json()) as ProgressEvent
+        onEvent(data)
+        if (data.done || data.error) finish()
+      } catch {
+        /* 下一拍再试 */
+      }
+    }, 1200)
+  }
+
+  return finish
+}
+
+export async function fetchReport(id: string): Promise<Report> {
+  const res = await fetch(API_BASE + '/report/' + encodeURIComponent(id))
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  const data = (await res.json()) as Record<string, unknown>
+  if (looksLikeReport(data)) return data as Report
+  if (looksLikeReport(data.report)) return data.report as Report
+  throw new ApiError('后端返回的不是 report.json')
+}
+
+export async function fetchReportStatus(id: string): Promise<ProgressEvent> {
+  const res = await fetch(API_BASE + '/report/' + encodeURIComponent(id) + '/status')
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  return (await res.json()) as ProgressEvent
+}
+
+/** 自包含单文件 HTML 的下载地址。 */
+export function reportHtmlUrl(id: string): string {
+  return API_BASE + '/report/' + encodeURIComponent(id) + '/html'
+}
+
+/** 触发浏览器下载（fetch + blob，失败时回退到 <a download>）。 */
+export async function downloadReportHtml(id: string, filename: string): Promise<void> {
+  let res: Response
+  try {
+    res = await fetch(reportHtmlUrl(id))
+  } catch {
+    throw new ApiError('连不上后端服务')
+  }
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 4000)
+}
+
+export async function fetchThemes(): Promise<Theme[]> {
+  const res = await fetch(API_BASE + '/themes')
+  if (!res.ok) throw new ApiError('主题接口不可用', res.status)
+  const text = await res.text()
+  let data: unknown
+  try {
+    data = JSON.parse(text)
+  } catch {
+    // 静态托管把 /api/themes 回退成 index.html 时会走到这里
+    throw new ApiError('主题接口不可用')
+  }
+  const list = Array.isArray(data) ? data : ((data as Record<string, unknown>).themes as unknown[])
+  if (!Array.isArray(list)) throw new ApiError('主题接口返回格式不对')
+  return list
+    .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
+    .map((x) => ({
+      id: String(x.id ?? x.name ?? ''),
+      name: String(x.name ?? x.id ?? '未命名主题'),
+      description: x.description ? String(x.description) : '',
+      vars: (x.vars as Record<string, string>) ?? {},
+      builtin: Boolean(x.builtin)
+    }))
+    .filter((t) => t.id)
+}
+
+/** AI 文案：后端可选能力，失败时前端回退到规则文案。 */
+export async function generateCopy(payload: {
+  report_id?: string
+  scope: 'overview' | 'boards'
+  prompt?: string
+  apiKey?: string
+}): Promise<string> {
+  const res = await fetch(API_BASE + '/ai/copy', {
+    method: 'POST',
+    headers: withKey({ 'Content-Type': 'application/json' }, payload.apiKey),
+    body: JSON.stringify({ report_id: payload.report_id, scope: payload.scope, prompt: payload.prompt })
+  })
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  const data = (await res.json()) as Record<string, unknown>
+  return String(data.text ?? data.copy ?? '')
+}

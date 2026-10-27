@@ -1,0 +1,147 @@
+# -*- coding: utf-8 -*-
+"""后台任务登记表：一次上传对应一个 job，SSE 与轮询都读它。
+
+为什么不用 Celery / Redis：这是**单机单用户**的桌面程序，一个进程里同时最多
+跑一两个分析。用线程 + 一个字典足够，还能避免「用户双击两次生成两个后台服务」
+这种更麻烦的问题。
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+import traceback
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
+
+from ..pipeline import AnalyzeOptions, run_analysis
+
+
+@dataclass(slots=True)
+class Job:
+    """一次分析的运行状态。SSE 直接从 events 里读增量。"""
+
+    report_id: str
+    stage: str = "queued"
+    message: str = "排队中"
+    progress: float = 0.0
+    done: bool = False
+    error: str = ""
+    #: 已完成的分析结果（report 字典）
+    report: Optional[Dict[str, Any]] = None
+    #: 事件流：[(event_name, payload_dict)]，SSE 用它补齐错过的中间状态
+    events: List[Any] = field(default_factory=list)
+    started_at: float = field(default_factory=time.time)
+    finished_at: float = 0.0
+    seconds: float = 0.0
+    json_path: str = ""
+    json_bytes: int = 0
+    #: 拼词建议（前端「拼词微调」面板读它）
+    word_pairs: List[Dict[str, Any]] = field(default_factory=list)
+
+    def push(self, event: str, payload: Dict[str, Any]) -> None:
+        self.events.append((event, payload))
+
+    def snapshot(self) -> Dict[str, Any]:
+        """给 /status 用的完整快照。"""
+
+        data: Dict[str, Any] = {
+            "report_id": self.report_id,
+            "stage": self.stage,
+            "message": self.message,
+            "progress": round(self.progress, 4),
+            "done": self.done,
+            "seconds": round(self.seconds, 2),
+            "json_bytes": self.json_bytes,
+        }
+        if self.error:
+            data["error"] = self.error
+        return data
+
+
+class JobRegistry:
+    """线程安全的任务表。"""
+
+    __slots__ = ("_lock", "_jobs", "_max")
+
+    def __init__(self, max_jobs: int = 32) -> None:
+        self._lock = threading.Lock()
+        self._jobs: Dict[str, Job] = {}
+        #: 只保留最近 N 个，避免长期运行后内存里堆满旧报告
+        self._max = max_jobs
+
+    def create(self, report_id: str) -> Job:
+        job = Job(report_id=report_id)
+        with self._lock:
+            self._jobs[report_id] = job
+            if len(self._jobs) > self._max:
+                for key in sorted(self._jobs, key=lambda k: self._jobs[k].started_at)[
+                    : len(self._jobs) - self._max
+                ]:
+                    if self._jobs[key].done or self._jobs[key].error:
+                        self._jobs.pop(key, None)
+        return job
+
+    def get(self, report_id: str) -> Optional[Job]:
+        with self._lock:
+            return self._jobs.get(report_id)
+
+    def put(self, job: Job) -> None:
+        with self._lock:
+            self._jobs[job.report_id] = job
+
+    def all(self) -> List[Job]:
+        with self._lock:
+            return list(self._jobs.values())
+
+
+REGISTRY = JobRegistry()
+
+
+def start_job(
+    report_id: str,
+    export_path: str,
+    options: AnalyzeOptions,
+    output_path: str,
+) -> Job:
+    """起一个后台线程跑分析，立刻返回 job 供 SSE 订阅。"""
+
+    job = REGISTRY.create(report_id)
+
+    def on_progress(stage: str, message: str, ratio: float) -> None:
+        job.stage = stage
+        job.message = message
+        job.progress = ratio
+        job.push("progress", {"stage": stage, "message": message, "progress": round(ratio, 4)})
+
+    def worker() -> None:
+        try:
+            result = run_analysis(
+                export_path,
+                options=options,
+                report_id=report_id,
+                output_path=output_path,
+                progress=on_progress,
+            )
+            job.report = result.report
+            job.json_path = str(result.json_path)
+            job.json_bytes = result.json_bytes
+            job.word_pairs = list(result.word_pairs)
+            job.seconds = result.seconds
+            job.progress = 1.0
+            job.stage = "done"
+            job.message = "报告已生成"
+            job.done = True
+            job.finished_at = time.time()
+            job.push("done", job.snapshot())
+        except Exception as exc:  # noqa: BLE001 - 后台线程必须自己兜住所有异常
+            job.error = "%s: %s" % (type(exc).__name__, exc)
+            job.message = job.error
+            job.stage = "error"
+            job.done = True
+            job.finished_at = time.time()
+            job.push("error", {"message": job.error, "traceback": traceback.format_exc()})
+
+    thread = threading.Thread(target=worker, name="qqreport-" + report_id, daemon=True)
+    thread.start()
+    return job

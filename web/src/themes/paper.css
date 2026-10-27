@@ -1,0 +1,43 @@
+/* 纸感：米白纸面 + 墨色 —— 文艺群 */
+:root[data-theme="paper"] {
+  --bg: #f3ede1;
+  --bg-soft: #ebe3d3;
+  --panel: #fbf7ef;
+  --panel-2: #f0e8d9;
+  --fg: #2b2620;
+  --muted: #8b8172;
+  --accent: #b4552d;
+  --accent-2: #4b6b52;
+  --border: rgba(43, 38, 32, 0.14);
+  --radius: 6px;
+  --font: "Songti SC", "Noto Serif SC", "Source Han Serif SC", "STSong", Georgia, serif;
+  --shadow: 0 2px 0 rgba(43, 38, 32, 0.05), 0 18px 40px -34px rgba(43, 38, 32, 0.5);
+}
+
+:root[data-theme="paper"] body::before {
+  background:
+    radial-gradient(60rem 40rem at 10% -10%, rgba(180, 85, 45, 0.1), transparent 60%),
+    radial-gradient(50rem 34rem at 96% 2%, rgba(75, 107, 82, 0.1), transparent 58%),
+    linear-gradient(180deg, #f6f0e5, #efe7d8);
+}
+
+:root[data-theme="paper"] body::after {
+  opacity: 0.6;
+  background-image:
+    repeating-linear-gradient(0deg, rgba(43, 38, 32, 0.035) 0 1px, transparent 1px 28px);
+  mask-image: none;
+}
+
+:root[data-theme="paper"] .card {
+  border-color: rgba(43, 38, 32, 0.16);
+}
+
+:root[data-theme="paper"] .hero-title {
+  font-style: italic;
+  letter-spacing: 0.01em;
+  color: #2b2620;
+}
+
+:root[data-theme="paper"] .btn-primary {
+  color: #fdf8ee;
+}

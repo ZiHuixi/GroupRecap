@@ -1,0 +1,65 @@
+name: tests
+
+on:
+  push:
+    branches: [main, v2]
+  pull_request:
+    branches: [main, v2]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: py${{ matrix.python-version }} · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+        os: [ubuntu-latest, windows-latest]
+
+    env:
+      # 用例里的中文断言信息走 stdout，Windows runner 默认 cp1252 会直接抛
+      # UnicodeEncodeError，必须在作业级别钉死 UTF-8。
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,lint]"
+
+      # 前端没构建时 tests/test_api.py 与 tests/test_render.py 会自动 skip
+      # SPA 相关用例（它们用 DIST_DIR / "index.html" 判断），所以这里不装
+      # Node、不跑 npm build —— CI 只保证后端逻辑与接口契约，不为几分钟的
+      # vue-tsc 类型检查付出翻倍的时间预算。要跑前端请另开 workflow。
+      - name: 确认版本号可读
+        run: python -m app.main --version
+
+      - name: 运行单元测试
+        run: python -m pytest tests/ -q
+
+      - name: Ruff 致命规则检查（可选，失败不阻塞）
+        # 只跑 E9/F63/F7/F82 这四条「一定是 Bug」的规则，见 pyproject.toml 注释。
+        # 本机装不上 ruff 无法实测基线，因此这里不作为门禁。
+        continue-on-error: true
+        run: python -m ruff check app/ --output-format=concise

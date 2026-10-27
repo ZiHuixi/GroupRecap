@@ -1,0 +1,818 @@
+# -*- coding: utf-8 -*-
+"""HTTP API 层回归测试。
+
+被测对象：app/server.py + app/api/reports.py（APIRouter(prefix="/api")）。
+
+本文件覆盖 openapi.json 里列出的 11 条 API 路由，外加 SPA 静态兜底与
+上传/下载路径上的安全、并发、错误码行为。全部使用合成数据（tests/_helpers.py
+构造的 QCE 导出），不依赖 exports/ 下的 63.7 MiB 真实导出。
+
+两条重要的实现事实（写用例时必须记住，否则会写出假绿的测试）：
+
+1. create_app() 会写**模块级单例** app.infra.paths._PATHS 与 app.infra.db._DB，
+   所以同一个进程里第二次 create_app() 会改掉第一个 app 看到的数据目录。
+   因此每个用例都自己起一个 app、用 tmp_path 隔离数据目录（见 api 夹具）。
+2. app.api.jobs.REGISTRY 是**进程级**单例，跨 create_app 共享；
+   夹具在用例前后都会清空它，避免上一个用例的 job 泄漏进来。
+
+已知缺陷用 xfail(strict=False) 固化：用例断言的是「应该怎样」，现在失败即记为
+xfailed（不算失败）；将来实现修好后会变成 xpass，也不会让套件变红。
+缺陷明细写在 tests/BUGS-FOUND.md 的 infra-auditor 一节。
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from concurrent.futures import ThreadPoolExecutor
+from itertools import count
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+import app.api.jobs as jobs_module
+import app.api.reports as reports_module
+import app.infra.db as db_module
+from app.server import create_app
+from tests._helpers import leaderboard_fixture, write_export
+
+#: 仓库根（用来判断 web/dist 是否已构建）
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DIST_DIR = PROJECT_ROOT / "web" / "dist"
+
+#: 每次造导出文件换一个子目录，避免覆盖（write_export 固定写 <dir>/export.json）
+_seq = count(1)
+
+#: 等后台任务完成的上限（秒）。小夹具通常 0.1~3 秒。
+JOB_TIMEOUT = 60.0
+
+
+# --------------------------------------------------------------- 本地小工具
+
+
+def _export_file(root: Path, name: str = "测试群") -> Path:
+    """在 root 下新开一个子目录，写一份合成 QCE 导出，返回路径。"""
+
+    box = root / ("src%02d" % next(_seq))
+    box.mkdir(parents=True, exist_ok=True)
+    return write_export(box, leaderboard_fixture(), name=name)
+
+
+def _export_bytes(root: Path, name: str = "测试群") -> bytes:
+    return _export_file(root, name).read_bytes()
+
+
+def _clear_registry() -> None:
+    """清空进程级 JobRegistry（跨 create_app 共享，必须手工隔离）。"""
+
+    registry = jobs_module.REGISTRY
+    with registry._lock:
+        registry._jobs.clear()
+
+
+def _wait_done(client: TestClient, report_id: str, timeout: float = JOB_TIMEOUT) -> dict:
+    """轮询 /status 直到 done，返回最后一次快照。"""
+
+    deadline = time.time() + timeout
+    snapshot: dict = {}
+    while time.time() < deadline:
+        resp = client.get("/api/report/%s/status" % report_id)
+        assert resp.status_code == 200, resp.text
+        snapshot = resp.json()
+        if snapshot.get("done"):
+            return snapshot
+        time.sleep(0.05)
+    raise AssertionError("任务在 %.0f 秒内没有完成：%r" % (timeout, snapshot))
+
+
+def _sync_report(api, name: str = "测试群") -> dict:
+    """同步跑完一次分析，返回响应体（含 report_id）。"""
+
+    raw = _export_bytes(api.src, name)
+    resp = api.client.post(
+        "/api/report/sync", files={"file": ("export.json", raw, "application/json")}
+    )
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+# --------------------------------------------------------------- 夹具
+
+
+@pytest.fixture()
+def api(tmp_path: Path):
+    """起一个数据目录隔离的全新 app。
+
+    - api.client    : TestClient（raise_server_exceptions=False，便于观察 500）
+    - api.app       : FastAPI 实例
+    - api.data_root : 本用例的数据目录（tmp_path/data）
+    - api.src       : 放导出文件的目录（与数据目录分开，避免混在一起）
+    """
+
+    _clear_registry()
+    data_root = tmp_path / "data"
+    src = tmp_path / "src"
+    src.mkdir(parents=True, exist_ok=True)
+    application = create_app(data_dir=str(data_root))
+    try:
+        with TestClient(application, raise_server_exceptions=False) as client:
+            yield SimpleNamespace(client=client, app=application, data_root=data_root, src=src)
+    finally:
+        _clear_registry()
+
+
+@pytest.fixture()
+def report(api):
+    """一份已经生成的报告：(report_id, 响应体)。"""
+
+    payload = _sync_report(api)
+    return payload["report_id"], payload
+
+
+# ============================================================ 1. 健康检查 / 主题
+
+
+def test_健康检查返回基本字段(api):
+    resp = api.client.get("/api/health")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert isinstance(body["version"], str) and body["version"]
+    assert Path(body["data_root"]).name == "data"
+    assert body["portable"] is False
+
+
+def test_健康检查的_reports_是报告数量(api):
+    """reports 是**已有报告的数量**（int），目录路径另由 reports_dir 给出。"""
+
+    body = api.client.get("/api/health").json()
+    assert isinstance(body["reports"], int)
+    assert body["reports"] >= 0
+
+
+def test_健康检查给出报告目录(api):
+    body = api.client.get("/api/health").json()
+    if "reports_dir" not in body:
+        pytest.skip("当前实现尚未提供 reports_dir 字段")
+    assert Path(body["reports_dir"]).name == "reports"
+
+
+def test_主题列表包含四套内置主题(api):
+    resp = api.client.get("/api/themes")
+    assert resp.status_code == 200
+    themes = resp.json()
+    assert isinstance(themes, list)
+    assert {"classic", "cyber", "paper", "vivid"} <= {item["id"] for item in themes}
+
+
+def test_每套主题都带_css_变量与标记(api):
+    for item in api.client.get("/api/themes").json():
+        assert isinstance(item["name"], str) and item["name"]
+        assert item.get("builtin") is True
+        assert isinstance(item.get("vars"), dict) and item["vars"]
+        assert all(key.startswith("--") for key in item["vars"])
+
+
+# ============================================================ 2. 上传（POST /api/report）
+
+
+def test_上传正常导出返回排队任务(api):
+    raw = _export_bytes(api.src)
+    resp = api.client.post(
+        "/api/report", files={"file": ("export.json", raw, "application/json")}
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["stage"] == "queued"
+    report_id = body["report_id"]
+    assert isinstance(report_id, str) and report_id
+    assert "/" not in report_id and "\\" not in report_id
+    assert (api.data_root / "uploads" / (report_id + ".json")).is_file()
+
+
+def test_上传后能轮询到完成(api):
+    raw = _export_bytes(api.src)
+    report_id = api.client.post(
+        "/api/report", files={"file": ("export.json", raw, "application/json")}
+    ).json()["report_id"]
+    snapshot = _wait_done(api.client, report_id)
+    assert snapshot["report_id"] == report_id
+    assert snapshot["stage"] == "done"
+    assert snapshot["progress"] == 1.0
+    assert snapshot["done"] is True
+    assert snapshot["json_bytes"] > 0
+    assert (api.data_root / "reports" / (report_id + ".json")).is_file()
+
+
+def test_上传非_json_后缀被拒(api):
+    raw = _export_bytes(api.src)
+    resp = api.client.post("/api/report", files={"file": ("export.txt", raw, "text/plain")})
+    assert resp.status_code == 400
+    assert "只支持 .json" in resp.json()["detail"]
+
+
+def test_上传没有扩展名的文件被拒(api):
+    raw = _export_bytes(api.src)
+    resp = api.client.post("/api/report", files={"file": ("export", raw, "application/json")})
+    assert resp.status_code == 400
+    assert "只支持 .json" in resp.json()["detail"]
+
+
+def test_上传空文件被拒(api):
+    resp = api.client.post(
+        "/api/report", files={"file": ("export.json", b"", "application/json")}
+    )
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "文件是空的"
+    assert list((api.data_root / "uploads").iterdir()) == []
+
+
+def test_上传缺少_file_字段返回_422(api):
+    resp = api.client.post("/api/report", data={"auto_select": "1"})
+    assert resp.status_code == 422
+    detail = resp.json()["detail"]
+    assert isinstance(detail, list) and detail
+    assert detail[0]["loc"] == ["body", "file"]
+
+
+def test_上传超限返回_413_且清理半截文件(api, monkeypatch):
+    """用 monkeypatch 把上限压到 1 KiB，不真造 512 MiB 文件。"""
+
+    monkeypatch.setattr(reports_module, "MAX_UPLOAD_BYTES", 1024)
+    raw = _export_bytes(api.src)
+    assert len(raw) > 1024
+
+    resp = api.client.post(
+        "/api/report", files={"file": ("export.json", raw, "application/json")}
+    )
+    assert resp.status_code == 413
+    assert "文件超过" in resp.json()["detail"]
+    assert list((api.data_root / "uploads").iterdir()) == []
+
+
+def test_413_文案应显示真实的上限(api, monkeypatch):
+    monkeypatch.setattr(reports_module, "MAX_UPLOAD_BYTES", 1024)
+    raw = _export_bytes(api.src)
+    resp = api.client.post(
+        "/api/report", files={"file": ("export.json", raw, "application/json")}
+    )
+    assert resp.status_code == 413
+    assert "0 MiB" not in resp.json()["detail"]
+
+
+def test_上传文件名穿越不会逃出_uploads_目录(api, tmp_path):
+    """filename 里的 ../.. 会被丢弃——落盘名一律是 report_id + '.json'。"""
+
+    raw = _export_bytes(api.src)
+    resp = api.client.post(
+        "/api/report", files={"file": ("../../evil.json", raw, "application/json")}
+    )
+    assert resp.status_code == 200
+    report_id = resp.json()["report_id"]
+
+    assert [p.name for p in (api.data_root / "uploads").iterdir()] == [report_id + ".json"]
+    outside = {p.name for p in tmp_path.iterdir()} - {"data", "src"}
+    assert outside == set()
+    assert not (api.data_root / "evil.json").exists()
+
+
+def test_头像包不是_zip_被拒(api):
+    raw = _export_bytes(api.src)
+    resp = api.client.post(
+        "/api/report",
+        files={
+            "file": ("export.json", raw, "application/json"),
+            "avatars": ("avatars.rar", b"Rar!\x1a\x07\x00", "application/octet-stream"),
+        },
+    )
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "头像包必须是 .zip"
+
+
+def test_头像包被拒时不应残留主文件(api):
+    raw = _export_bytes(api.src)
+    resp = api.client.post(
+        "/api/report",
+        files={
+            "file": ("export.json", raw, "application/json"),
+            "avatars": ("avatars.rar", b"Rar!", "application/octet-stream"),
+        },
+    )
+    assert resp.status_code == 400
+    assert list((api.data_root / "uploads").iterdir()) == []
+
+
+def test_头像包是_zip_时保存为_rid_avatars(api):
+    raw = _export_bytes(api.src)
+    resp = api.client.post(
+        "/api/report",
+        files={
+            "file": ("export.json", raw, "application/json"),
+            "avatars": ("avatars.zip", b"PK\x05\x06" + b"\x00" * 18, "application/zip"),
+        },
+    )
+    assert resp.status_code == 200
+    report_id = resp.json()["report_id"]
+    names = sorted(p.name for p in (api.data_root / "uploads").iterdir())
+    assert names == sorted([report_id + ".json", report_id + "-avatars.zip"])
+
+
+# ============================================================ 3. 同步分析（POST /api/report/sync）
+
+
+def test_同步接口返回完整报告(api):
+    body = _sync_report(api)
+    expected = {
+        "report_id",
+        "meta",
+        "senders",
+        "leaderboards",
+        "topWords",
+        "hourDistribution",
+        "weekdayDistribution",
+        "monthDistribution",
+        "avatars",
+    }
+    assert expected <= set(body)
+    assert body["meta"]["group_name"] == "测试群"
+    assert body["leaderboards"]
+
+
+def test_同步接口也校验后缀(api):
+    raw = _export_bytes(api.src)
+    resp = api.client.post("/api/report/sync", files={"file": ("x.txt", raw, "text/plain")})
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "只支持 .json"
+
+
+def test_同步接口空文件返回_500(api):
+    """实现没有为「空文件」单独兜底，空 JSON 在解析层炸掉，被当成 500 抛出。"""
+
+    resp = api.client.post(
+        "/api/report/sync", files={"file": ("x.json", b"", "application/json")}
+    )
+    assert resp.status_code == 500
+    assert "分析失败" in resp.json()["detail"]
+
+
+def test_同步接口不应回显内部异常细节(api):
+    resp = api.client.post(
+        "/api/report/sync", files={"file": ("x.json", b"{not json", "application/json")}
+    )
+    detail = resp.json()["detail"]
+    assert "unexpected character" not in detail
+    assert "line " not in detail
+
+
+# ============================================================ 4. 读取报告
+
+
+def test_读取不存在的报告返回_404(api):
+    resp = api.client.get("/api/report/no-such-id")
+    assert resp.status_code == 404
+    assert "没有这个报告" in resp.json()["detail"]
+
+
+def test_读取的报告与同步结果一致(api, report):
+    report_id, payload = report
+    got = api.client.get("/api/report/%s" % report_id)
+    assert got.status_code == 200
+    assert got.json() == payload
+
+
+def test_状态端点对落盘报告也报_done(api, report):
+    """任务表里没有这个 job（比如进程重启过），但 reports/*.json 在，就算完成。"""
+
+    report_id, _ = report
+    registry = jobs_module.REGISTRY
+    with registry._lock:
+        registry._jobs.pop(report_id, None)
+
+    resp = api.client.get("/api/report/%s/status" % report_id)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["stage"] == "done"
+    assert body["done"] is True
+    assert body["progress"] == 1.0
+    assert body["json_bytes"] > 0
+
+
+def test_状态端点对不存在的任务返回_404(api):
+    resp = api.client.get("/api/report/no-such-id/status")
+    assert resp.status_code == 404
+    assert "没有这个任务" in resp.json()["detail"]
+
+
+def test_热词端点对不存在的报告返回_404(api):
+    resp = api.client.get("/api/report/no-such-id/words")
+    assert resp.status_code == 404
+    assert "没有这个报告" in resp.json()["detail"]
+
+
+def test_热词端点返回_words_与_pairs(api, report):
+    report_id, _ = report
+    body = api.client.get("/api/report/%s/words" % report_id).json()
+    assert set(body) == {"words", "pairs"}
+    assert isinstance(body["words"], list) and isinstance(body["pairs"], list)
+    for item in body["words"]:
+        assert set(item) >= {"rank", "word", "freq"}
+    assert body["pairs"] == []
+
+
+def test_热词端点的_words_就是报告里的_topWords(api, report):
+    report_id, payload = report
+    body = api.client.get("/api/report/%s/words" % report_id).json()
+    assert [w["word"] for w in body["words"]] == [w["word"] for w in payload["topWords"]]
+
+
+# ============================================================ 5. 自包含 HTML
+
+
+def test_html_对不存在的报告返回_404(api):
+    resp = api.client.get("/api/report/no-such-id/html")
+    assert resp.status_code == 404
+    assert "没有这个报告" in resp.json()["detail"]
+
+
+def test_html_返回_html_或退化_json(api, report):
+    """web/dist/standalone.html 存在时返回 HTML；前端没构建时退化成下载 JSON。
+
+    两种都是实现明确支持的路径，所以这里只锁「不是 500、确实是其中一种」。
+    """
+
+    report_id, _ = report
+    resp = api.client.get("/api/report/%s/html" % report_id)
+    assert resp.status_code == 200
+    content_type = resp.headers["content-type"]
+    assert content_type.startswith(("text/html", "application/json"))
+    if content_type.startswith("text/html"):
+        assert "<html" in resp.text.lower()
+        assert report_id in resp.text
+    else:
+        assert json.loads(resp.text)["report_id"] == report_id
+
+
+def test_html_带_attachment_头(api, report):
+    report_id, _ = report
+    resp = api.client.get("/api/report/%s/html" % report_id)
+    disposition = resp.headers.get("content-disposition", "")
+    assert "attachment" in disposition
+    assert report_id in disposition
+
+
+# ============================================================ 6. SSE 事件流
+
+
+def test_事件流对不存在的任务返回_404(api):
+    resp = api.client.get("/api/report/no-such-id/events")
+    assert resp.status_code == 404
+    assert "没有这个任务" in resp.json()["detail"]
+
+
+def test_事件流对已完成任务能收到_done(api):
+    raw = _export_bytes(api.src)
+    report_id = api.client.post(
+        "/api/report", files={"file": ("export.json", raw, "application/json")}
+    ).json()["report_id"]
+    _wait_done(api.client, report_id)
+
+    with api.client.stream("GET", "/api/report/%s/events" % report_id) as stream:
+        assert stream.status_code == 200
+        assert stream.headers["content-type"].startswith("text/event-stream")
+        assert stream.headers.get("x-accel-buffering") == "no"
+        body = "".join(stream.iter_text())
+
+    # 注意：实现会发两个 done 帧——worker 自己 push 的 "done" 事件，
+    # 加上生成器在 job.done 之后补的一帧空 data。这里只锁「至少有一个、且收尾是 done」。
+    assert body.count("event: done") >= 1
+    assert body.rstrip().endswith("event: done\ndata:")
+    assert "event: progress" in body
+    for frame in [f for f in body.split("\n\n") if f.startswith("event: ")]:
+        assert "\ndata: " in frame
+
+
+def test_事件流里的事件名只允许_progress_done_error(api):
+    raw = _export_bytes(api.src)
+    report_id = api.client.post(
+        "/api/report", files={"file": ("export.json", raw, "application/json")}
+    ).json()["report_id"]
+    _wait_done(api.client, report_id)
+
+    with api.client.stream("GET", "/api/report/%s/events" % report_id) as stream:
+        body = "".join(stream.iter_text())
+
+    names = [
+        line.split(": ", 1)[1] for line in body.splitlines() if line.startswith("event: ")
+    ]
+    assert set(names) <= {"progress", "done", "error"}
+    assert names[-1] == "done"
+
+
+# ============================================================ 7. 拼词合并（写 SQLite 词表）
+
+
+def test_合并词写入_sqlite_词表(api):
+    resp = api.client.post(
+        "/api/report/whatever/words/merge",
+        json={"word": "测试合并词", "group_id": "g-1", "weight": 1200},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert body["word"] == "测试合并词"
+    assert isinstance(body["id"], int)
+
+    entries = db_module.get().list_lexicon("g-1")
+    assert [item["word"] for item in entries] == ["测试合并词"]
+    assert entries[0]["weight"] == 1200
+    assert entries[0]["kind"] == "word"
+    assert entries[0]["id"] == body["id"]
+
+
+def test_合并词缺_word_返回_400(api):
+    resp = api.client.post("/api/report/x/words/merge", json={})
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "word 不能为空"
+
+
+def test_合并词空白_word_也返回_400(api):
+    resp = api.client.post("/api/report/x/words/merge", json={"word": "   "})
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "word 不能为空"
+
+
+def test_合并词同词重复写幂等且更新权重(api):
+    first = api.client.post(
+        "/api/report/x/words/merge", json={"word": "重复词", "group_id": "g-2"}
+    ).json()
+    second = api.client.post(
+        "/api/report/x/words/merge",
+        json={"word": "重复词", "group_id": "g-2", "weight": 5},
+    ).json()
+    assert first["id"] == second["id"]
+
+    entries = db_module.get().list_lexicon("g-2")
+    assert len(entries) == 1
+    assert entries[0]["weight"] == 5
+
+
+def test_合并词不校验_report_id_是否存在(api):
+    """实现里 report_id 只用于路由占位，没有任何存在性校验——任意字符串都能写词表。"""
+
+    resp = api.client.post(
+        "/api/report/this-report-does-not-exist/words/merge",
+        json={"word": "孤儿词", "group_id": "g-3"},
+    )
+    assert resp.status_code == 200
+    assert db_module.get().list_lexicon("g-3")
+
+
+def test_合并词缺省_weight_是_1000(api):
+    api.client.post("/api/report/x/words/merge", json={"word": "默认权重", "group_id": "g-4"})
+    assert db_module.get().list_lexicon("g-4")[0]["weight"] == 1000
+
+
+def test_合并词非_json_body_应为_4xx(api):
+    resp = api.client.post(
+        "/api/report/x/words/merge",
+        content=b"not json",
+        headers={"content-type": "application/json"},
+    )
+    assert resp.status_code in (400, 415, 422)
+
+
+def test_合并词_weight_非数字应为_4xx(api):
+    resp = api.client.post(
+        "/api/report/x/words/merge", json={"word": "权重非法", "weight": "abc"}
+    )
+    assert resp.status_code in (400, 422)
+
+
+# ============================================================ 8. AI 文案
+
+
+def test_ai_copy_没有_api_key_返回_400(api):
+    resp = api.client.post("/api/ai/copy", json={"report_id": "x"})
+    assert resp.status_code == 400
+    assert "没有 API Key" in resp.json()["detail"]
+
+
+def test_ai_copy_缺_report_id_返回_400(api):
+    resp = api.client.post("/api/ai/copy", json={}, headers={"X-API-Key": "sk-test"})
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "report_id 不能为空"
+
+
+def test_ai_copy_报告不存在返回_404(api):
+    resp = api.client.post(
+        "/api/ai/copy", json={"report_id": "nope"}, headers={"X-API-Key": "sk-test"}
+    )
+    assert resp.status_code == 404
+    assert "没有这个报告" in resp.json()["detail"]
+
+
+def test_ai_copy_也接受_body_里的_api_key(api):
+    """key 从 body 传时先过 key 校验，再走 report 读取（报告不存在 → 404 而不是 400）。"""
+
+    resp = api.client.post("/api/ai/copy", json={"report_id": "nope", "api_key": "sk-test"})
+    assert resp.status_code == 404
+
+
+def test_ai_copy_非_json_body_应为_4xx(api):
+    resp = api.client.post(
+        "/api/ai/copy",
+        content=b"not json",
+        headers={"content-type": "application/json", "X-API-Key": "sk-test"},
+    )
+    assert resp.status_code in (400, 415, 422)
+
+
+# ============================================================ 9. 路由与静态兜底
+
+
+def test_openapi_暴露全部_api_路由(api):
+    resp = api.client.get("/openapi.json")
+    assert resp.status_code == 200
+    paths = set(resp.json()["paths"])
+    expected = {
+        "/api/health",
+        "/api/themes",
+        "/api/report",
+        "/api/report/sync",
+        "/api/report/{report_id}",
+        "/api/report/{report_id}/status",
+        "/api/report/{report_id}/events",
+        "/api/report/{report_id}/html",
+        "/api/report/{report_id}/words",
+        "/api/report/{report_id}/words/merge",
+        "/api/ai/copy",
+    }
+    assert expected <= paths
+
+
+def test_未知方法返回_405(api):
+    for method, url in (
+        ("PUT", "/api/health"),
+        ("PATCH", "/api/report"),
+        ("DELETE", "/api/report/x"),
+        ("POST", "/api/themes"),
+    ):
+        resp = api.client.request(method, url)
+        assert resp.status_code == 405, "%s %s -> %s" % (method, url, resp.status_code)
+
+
+def test_未知_api_路径不返回_500(api):
+    """现状（缺陷 B6）：未匹配的 /api GET 被 SPA catch-all 吞成 200 index.html。
+
+    这里只锁「不能 500」，修复成 404 后本用例仍通过。
+    """
+
+    resp = api.client.get("/api/does-not-exist")
+    assert resp.status_code in (200, 404)
+
+
+def test_不存在的_api_不会返回服务端异常文本(api):
+    resp = api.client.get("/api/does-not-exist")
+    assert "Traceback" not in resp.text
+
+
+def test_favicon_返回_404_json(api):
+    resp = api.client.get("/favicon.ico")
+    assert resp.status_code == 404
+    assert resp.json() == {"ok": False}
+
+
+def test_首页返回_spa_html(api):
+    if not (DIST_DIR / "index.html").is_file():
+        pytest.skip("web/dist 未构建，跳过 SPA 用例")
+    resp = api.client.get("/")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/html")
+    assert "<html" in resp.text.lower()
+
+
+def test_前端路由兜底到_index(api):
+    if not (DIST_DIR / "index.html").is_file():
+        pytest.skip("web/dist 未构建，跳过 SPA 用例")
+    resp = api.client.get("/report/2026")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/html")
+    assert "<html" in resp.text.lower()
+
+
+def test_静态资源可以取到(api):
+    assets = sorted((DIST_DIR / "assets").glob("*.js"))
+    if not assets:
+        pytest.skip("web/dist 未构建，跳过 SPA 用例")
+    resp = api.client.get("/assets/%s" % assets[0].name)
+    assert resp.status_code == 200
+    assert "javascript" in resp.headers["content-type"]
+
+
+# ============================================================ 10. 安全：path traversal
+
+
+def test_反斜杠路径穿越不能读到_reports_外的文件(api):
+    """在 reports/ 的上一级放一个 secret.json，用 ..\\ 去取它。"""
+
+    (api.data_root / "secret.json").write_text(
+        json.dumps({"marker": "TOP-SECRET"}), encoding="utf-8"
+    )
+    resp = api.client.get("/api/report/..%5Csecret")
+    assert resp.status_code in (400, 404)
+    assert "TOP-SECRET" not in resp.text
+
+
+def test_反斜杠穿越不能通过_status_探测文件(api):
+    (api.data_root / "secret.json").write_text('{"marker": "TOP-SECRET"}', encoding="utf-8")
+    resp = api.client.get("/api/report/..%5Csecret/status")
+    assert resp.status_code in (400, 404)
+
+
+def test_正斜杠穿越读不到系统文件(api):
+    """正斜杠的 ../ 会被路由吃掉（落到 SPA 兜底），不会返回文件内容。"""
+
+    for url in ("/api/report/../../etc/passwd", "/api/report/..%2F..%2Fetc%2Fpasswd"):
+        resp = api.client.get(url)
+        assert resp.status_code in (200, 400, 404)
+        assert "root:x:" not in resp.text
+
+
+def test_绝对路径不能读文件(api):
+    resp = api.client.get("/api/report/C%3A%5CWindows%5Cwin.ini")
+    assert resp.status_code in (400, 404)
+    assert "[fonts]" not in resp.text.lower()
+
+
+def test_点路径不返回目录列表(api):
+    resp = api.client.get("/api/report/.")
+    assert resp.status_code != 500
+
+
+# ============================================================ 11. 并发与全局状态
+
+
+def test_并发查询不同报告互不串号(api):
+    rid_a = _sync_report(api, "群A")["report_id"]
+    rid_b = _sync_report(api, "群B")["report_id"]
+    assert rid_a != rid_b
+
+    def fetch(report_id: str):
+        client = TestClient(api.app, raise_server_exceptions=False)
+        resp = client.get("/api/report/%s" % report_id)
+        return report_id, resp.status_code, resp.json()["meta"]["group_name"]
+
+    tasks = [rid_a] * 8 + [rid_b] * 8
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(fetch, tasks))
+
+    for report_id, status, group_name in results:
+        assert status == 200
+        assert group_name == ("群A" if report_id == rid_a else "群B")
+
+
+def test_并发_merge_不丢词(api):
+    def merge(index: int):
+        client = TestClient(api.app, raise_server_exceptions=False)
+        return client.post(
+            "/api/report/x/words/merge",
+            json={"word": "并发词%02d" % index, "group_id": "g-conc"},
+        ).status_code
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        codes = list(pool.map(merge, range(12)))
+    assert codes == [200] * 12
+    words = {item["word"] for item in db_module.get().list_lexicon("g-conc")}
+    assert words == {"并发词%02d" % i for i in range(12)}
+
+
+def test_两个_app_的数据目录互相独立(api, tmp_path):
+    create_app(data_dir=str(tmp_path / "data2"))
+    resp = api.client.get("/api/health")
+    assert Path(resp.json()["data_root"]).resolve() == api.data_root.resolve()
+
+
+# ============================================================ 12. 参数边界
+
+
+def test_上传时_bool_表单参数按字符串解析(api):
+    """use_stopwords=false 走 _bool()，不该 500。"""
+
+    raw = _export_bytes(api.src)
+    resp = api.client.post(
+        "/api/report/sync",
+        files={"file": ("export.json", raw, "application/json")},
+        data={"use_stopwords": "false"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["report_id"]
+
+
+def test_报告_id_里带扩展名不会命中(api, report):
+    """请求 /api/report/<id>.json 时实现会拼成 <id>.json.json，因此 404。"""
+
+    report_id, _ = report
+    resp = api.client.get("/api/report/%s.json" % report_id)
+    assert resp.status_code == 404

@@ -1,0 +1,47 @@
+// hash 模式：既能被本地服务器打开，也能被后端生成的自包含 HTML / file:// 直接打开。
+import { createRouter, createWebHashHistory } from 'vue-router'
+import Upload from './views/Upload.vue'
+
+export const router = createRouter({
+  history: createWebHashHistory(),
+  routes: [
+    {
+      path: '/',
+      name: 'upload',
+      component: Upload,
+      meta: { title: '上传导出文件' }
+    },
+    {
+      path: '/report/:id?',
+      name: 'report',
+      // 报告页较大，按需加载
+      component: () => import('./views/Report.vue'),
+      props: true,
+      meta: { title: '年度报告' }
+    },
+    {
+      path: '/members/:id?',
+      name: 'members',
+      component: () => import('./views/Members.vue'),
+      props: true,
+      meta: { title: '成员' }
+    },
+    {
+      path: '/settings',
+      name: 'settings',
+      component: () => import('./views/Settings.vue'),
+      meta: { title: '设置' }
+    },
+    { path: '/:pathMatch(.*)*', redirect: '/' }
+  ],
+  scrollBehavior(to, from, saved) {
+    if (saved) return saved
+    if (to.hash) return { el: to.hash, behavior: 'smooth' }
+    return { top: 0 }
+  }
+})
+
+router.afterEach((to) => {
+  const title = (to.meta.title as string) || '年度报告'
+  document.title = title + ' · QQ 群聊年度报告'
+})

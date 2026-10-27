@@ -1,0 +1,132 @@
+# -*- coding: utf-8 -*-
+"""FastAPI 应用装配：只做 wiring，不写业务。
+
+启动顺序：解析数据目录 -> 建目录 -> 迁移 SQLite -> 挂路由 -> 挂静态资源。
+前端构建产物在 web/dist/，单文件版在 web/dist/standalone.html。
+
+**每个 app 一份数据目录与数据库**。二者既写进 app.state（请求期按 app 取，
+互不干扰），也写回模块级单例（兼容 python -m app.main 与命令行调用）。
+同一个进程里建多个 app 不会互相踩：同进程多实例只发生在测试与「一键对比
+两份数据目录」的场景，这里显式支持它。
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Optional
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from . import __version__
+from .api.reports import RESERVED_PREFIXES, router as api_router
+from .infra import db as db_module
+from .infra import log as log_module
+from .infra import paths as paths_module
+
+
+def create_app(data_dir: Optional[str] = None) -> FastAPI:
+    """构造应用。测试里可以传 data_dir 把数据写进临时目录。"""
+
+    data_paths = paths_module.init(override=data_dir)
+    data_paths.ensure()
+    log_module.setup(data_paths.logs)
+    database = db_module.init(data_paths.db)
+    database.migrate()
+
+    app = FastAPI(title="QQReport", version=__version__, docs_url=None, redoc_url=None)
+    #: 本 app 自己的数据目录与数据库；接口层优先用它（见 api/reports.py 的 _paths）
+    app.state.paths = data_paths
+    app.state.db = database
+
+    #: 桌面版只服务本机，但开发时前端在 5173 端口，需要放行
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    _install_error_handlers(app)
+    app.include_router(api_router)
+
+    dist = _web_dist()
+    if dist is not None:
+        assets = dist / "assets"
+        if assets.is_dir():
+            app.mount("/assets", StaticFiles(directory=str(assets)), name="assets")
+
+        @app.get("/", include_in_schema=False)
+        async def index() -> FileResponse:
+            return FileResponse(str(dist / "index.html"))
+
+        @app.get("/favicon.ico", include_in_schema=False)
+        async def favicon() -> JSONResponse:
+            return JSONResponse({"ok": False}, status_code=404)
+
+        @app.get("/{path:path}", include_in_schema=False)
+        async def spa(path: str):  # noqa: ANN202 - FastAPI 路由
+            """其余路径全交给前端路由（hash 模式下其实很少命中）。
+
+            /api 下的路径必须在这里被挡住并给 404：否则拼错的接口地址会拿到
+            200 + index.html，前端读出来是一段 HTML 而不是 JSON 错误。
+            """
+
+            head = path.split("/", 1)[0]
+            if head in RESERVED_PREFIXES:
+                return JSONResponse(
+                    {"ok": False, "message": "没有这个接口: /%s" % path}, status_code=404
+                )
+            candidate = dist / path
+            try:
+                resolved = candidate.resolve()
+                inside = resolved == dist.resolve() or dist.resolve() in resolved.parents
+            except OSError:  # pragma: no cover - 极端文件系统错误
+                inside = False
+            if candidate.is_file() and inside:
+                return FileResponse(str(candidate))
+            return FileResponse(str(dist / "index.html"))
+
+    return app
+
+
+def _install_error_handlers(app: FastAPI) -> None:
+    """把所有错误统一成前端读得懂的形状。
+
+    FastAPI 默认返回 {"detail": "..."}，而前端 readError 只认 error 与 message，
+    会退化成把整个 JSON 当错误文案显示。这里补上 message，同时保留 detail
+    不破坏既有调用方与测试。
+    """
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
+        detail = exc.detail
+        if isinstance(detail, (dict, list)):
+            message = json.dumps(detail, ensure_ascii=False)
+        else:
+            message = str(detail)
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"ok": False, "message": message, "detail": detail},
+            headers=getattr(exc, "headers", None) or None,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+        message = "请求参数不合法：%s" % json.dumps(exc.errors(), ensure_ascii=False, default=str)
+        return JSONResponse(
+            status_code=422,
+            content={"ok": False, "message": message, "detail": exc.errors()},
+        )
+
+
+def _web_dist() -> Optional[Path]:
+    root = paths_module.program_dir()
+    for candidate in (root / "web" / "dist", root / "web" / "dist-single"):
+        if (candidate / "index.html").exists():
+            return candidate
+    return None
