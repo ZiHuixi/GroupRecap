@@ -31,7 +31,12 @@ THEME_VARS = (
     "--font",
 )
 
-#: 4 套内置主题（与前端 BUILTIN_THEMES 保持一致，后端这里是权威副本）
+#: 4 套内置主题的**服务端副本**。
+#:
+#: 权威源在前端 `web/src/store.ts` 的 BUILTIN_THEMES：用户看到的 name/description 与
+#: 真正生效的 CSS 变量都由它决定（`loadThemes` 遇到同 id 会直接用前端那份）。
+#: 这里保留一份是为了「只有后端、没有前端产物」的场合（比如 GET /api/themes 被
+#: 别的客户端消费）仍有完整数据，数值允许与前端不同步 —— 改了这里不会改变界面。
 BUILTIN: List[Dict[str, Any]] = [
     {
         "id": "classic",

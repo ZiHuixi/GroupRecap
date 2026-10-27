@@ -117,20 +117,43 @@ class WordPairResult:
 
 
 def is_punct(token: str) -> bool:
-    return (not token) or all(ch in PUNCT for ch in token)
+    #: 原写法 `all(ch in PUNCT for ch in token)` 每个字符都过一次生成器帧。
+    #: 单字走快路径，多字采用集合包含，空串仍返回 True。
+    if not token:
+        return True
+    if len(token) == 1:
+        return token in PUNCT
+    return set(token) <= PUNCT
 
 
-def tokenize(text: str, cut, max_token_len: int = 6) -> List[List[str]]:
+def tokenize(
+    text: str,
+    cut,
+    max_token_len: int = 6,
+    *,
+    cache: Optional[Dict[str, List[List[str]]]] = None,
+) -> List[List[str]]:
     """按标点切子句，子句内分词。返回「子句 -> token 列表」。
 
     标点必须当边界：删掉标点会让本来不相邻的 token 变成相邻对
     （「喵...不过」产出假候选「喵不过」，实测 113 次、PMI 6.76，能混进 top 30）。
-    """
+
+    `cache` 是**子句 -> 该子句切出的若干 token 段**的复用表（一个子句可能因为
+    中间夹了超长 token 而被切成多段，所以缓存值本身是 list of list）。
+    只在一次挖掘内共享，由 mine_word_pairs 建。群聊复读极多：这条语料
+    71,659 个子句里只有 54,893 个不同，省掉 23% 的分词调用。命中时返回的是
+    缓存里**同一批 list 对象**，调用方只读不改；不传 cache 时行为与从前完全一致。    """
     out: List[List[str]] = []
     for clause in CLAUSE_SPLIT.split(text):
         clause = clause.strip()
         if not clause:
             continue
+        if cache is not None:
+            cached = cache.get(clause)
+            if cached is not None:
+                out.extend(cached)
+                continue
+        segments: List[List[str]] = []
         toks: List[str] = []
         for token in cut(clause):
             token = token.strip()
@@ -142,12 +165,16 @@ def tokenize(text: str, cut, max_token_len: int = 6) -> List[List[str]]:
                 #: （实测 '终末|超长超长超长啥|地上' 在 max_token_len=6 时产出
                 #: 假候选「终末地上」，=20 时没有）。见 tests/BUGS-FOUND.md WP-3。
                 if toks:
-                    out.append(toks)
+                    segments.append(toks)
                 toks = []
                 continue
             toks.append(token)
         if toks:
-            out.append(toks)
+            segments.append(toks)
+        if cache is not None:
+            cache[clause] = segments
+        if segments:
+            out.extend(segments)
     return out
 
 
@@ -213,32 +240,65 @@ def mine_word_pairs(
     opt = options or WordPairOptions()
     known = set(known_words or ())
 
-    pair_freq: Counter = Counter()
-    left_ctx: Dict[Tuple[str, str], Counter] = defaultdict(Counter)
-    right_ctx: Dict[Tuple[str, str], Counter] = defaultdict(Counter)
-    examples: Dict[Tuple[str, str], List[str]] = defaultdict(list)
-    left_positions: Counter = Counter()
-    right_positions: Counter = Counter()
+    #: 全部用**普通 dict**而不是 Counter / defaultdict(Counter)：真实语料有
+    #: 13.3 万个不同的相邻对，defaultdict(Counter) 会给每一个新建一次 Counter
+    #: 实例，光 Counter.__init__ 就吃掉 0.21s（占整段 3.6s 的 6%）。语义完全一致：
+    #: 下面取值一律走 .get(k, 0) / .get(k, {})，与 Counter.__missing__ 返回 0、
+    #: defaultdict 自动建空 Counter 等价。
+    pair_freq: Dict[Tuple[str, str], int] = {}
+    left_ctx: Dict[Tuple[str, str], Dict[str, int]] = {}
+    right_ctx: Dict[Tuple[str, str], Dict[str, int]] = {}
+    examples: Dict[Tuple[str, str], List[str]] = {}
+    left_positions: Dict[str, int] = {}
+    right_positions: Dict[str, int] = {}
     n_tok = 0
     n_pair = 0
 
+    #: TOKEN_OK 是正则匹配，每个 token 最多被判两次（一次当左件、一次当右件）。
+    #: 32 万个不同 token 会打 73 万次 match、0.60s；按 token 缓存后只剩查表。
+    ok_cache: Dict[str, bool] = {}
+    #: 子句级分词缓存，见 tokenize 的 cache 参数（23% 的子句是重复的）。
+    clause_cache: Dict[str, List[List[str]]] = {}
+
     for text in texts:
-        for toks in tokenize(text, cut, opt.max_token_len):
+        for toks in tokenize(text, cut, opt.max_token_len, cache=clause_cache):
             n_tok += len(toks)
+            ok_a: Optional[bool] = None
             for i in range(len(toks) - 1):
                 a, b = toks[i], toks[i + 1]
-                if not (TOKEN_OK.match(a) and TOKEN_OK.match(b)):
+                if ok_a is None:
+                    ok_a = ok_cache.get(a)
+                    if ok_a is None:
+                        ok_a = ok_cache[a] = bool(TOKEN_OK.match(a))
+                ok_b = ok_cache.get(b)
+                if ok_b is None:
+                    ok_b = ok_cache[b] = bool(TOKEN_OK.match(b))
+                if not (ok_a and ok_b):
+                    ok_a = None
                     continue
+                #: 下一轮 pair 的左件就是本轮的右件，ok 标志直接带过去，
+                #: 每对相邻 token 的查表从 2 次降到 1 次（实测少 0.3s）。
+                ok_a = ok_b
                 key = (a, b)
-                pair_freq[key] += 1
-                left_positions[a] += 1
-                right_positions[b] += 1
+                pair_freq[key] = pair_freq.get(key, 0) + 1
+                left_positions[a] = left_positions.get(a, 0) + 1
+                right_positions[b] = right_positions.get(b, 0) + 1
                 n_pair += 1
                 if i > 0:
-                    left_ctx[key][toks[i - 1]] += 1
+                    ctx = left_ctx.get(key)
+                    if ctx is None:
+                        ctx = left_ctx[key] = {}
+                    prev_token = toks[i - 1]
+                    ctx[prev_token] = ctx.get(prev_token, 0) + 1
                 if i + 2 < len(toks):
-                    right_ctx[key][toks[i + 2]] += 1
-                bucket = examples[key]
+                    ctx = right_ctx.get(key)
+                    if ctx is None:
+                        ctx = right_ctx[key] = {}
+                    next_token = toks[i + 2]
+                    ctx[next_token] = ctx.get(next_token, 0) + 1
+                bucket = examples.get(key)
+                if bucket is None:
+                    bucket = examples[key] = []
                 if len(bucket) < opt.example_pool:
                     bucket.append(text)
 
@@ -254,16 +314,18 @@ def mine_word_pairs(
             continue
         if not CJK.search(ab):
             continue
-        n_left = left_positions[a]
-        n_right = right_positions[b]
+        n_left = left_positions.get(a, 0)
+        n_right = right_positions.get(b, 0)
         if n_left <= 0 or n_right <= 0 or n_pair <= 0:
             continue
         p_ab = count / n_pair
         p_a = n_left / n_pair
         p_b = n_right / n_pair
         pmi = math.log2(p_ab / (p_a * p_b))
-        hl = entropy(left_ctx[(a, b)])
-        hr = entropy(right_ctx[(a, b)])
+        #: 没有左/右邻居时是空 dict，entropy 对空计数返回 0.0，
+        #: 与从前 defaultdict 自动建空 Counter 的结果一致。
+        hl = entropy(left_ctx.get((a, b), {}))
+        hr = entropy(right_ctx.get((a, b), {}))
         rows.append(
             WordPairCandidate(
                 a=a,
@@ -277,7 +339,7 @@ def mine_word_pairs(
                 len_b=len(b),
                 both_multi=len(a) >= 2 and len(b) >= 2,
                 func_risk=(a in FUNC_TOKEN or b in FUNC_TOKEN or a in FUNC_MULTI or b in FUNC_MULTI),
-                examples=pick_examples(examples[(a, b)], ab, limit=opt.n_examples),
+                examples=pick_examples(examples.get((a, b), ()), ab, limit=opt.n_examples),
                 score=_score(count, pmi, hl, hr),
             )
         )

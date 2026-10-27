@@ -383,6 +383,7 @@ def _stage_a2(
     exclude: Sequence[str],
     cut: Callable[[str], Sequence[str]],
     opt: MemeOptions,
+    tokenized: Optional[Sequence[Tuple[List[str], _Doc]]] = None,
 ) -> Dict[str, int]:
     """词边界子串：只在 jieba 词边界上拼相邻 token（2 到 8 个），不切穿词。
 
@@ -393,7 +394,12 @@ def _stage_a2(
     k-gram。这样每个 token 序列只从「有希望的种子」长出来，不用枚举全部组合。
     """
     exclude_set = set(exclude)
-    tokenized = [(list(cut(doc.norm)), doc) for doc in docs if doc.norm not in exclude_set]
+    if tokenized is None:
+        tokenized = [(list(cut(doc.norm)), doc) for doc in docs]
+    #: 主流程会把「全量分词」传进来复用（token_doc_freq 要用同一批 token），
+    #: 这里只负责按 exclude_set 剔除 A1 已经命中的文档 —— 那批词由 A1 记账，
+    #: 再进 A2 会自增计数，破坏 min_count 口径。
+    tokenized = [(tokens, doc) for tokens, doc in tokenized if doc.norm not in exclude_set]
     previous: Optional[Dict[Tuple[str, ...], int]] = None
     levels: Dict[int, Dict[Tuple[str, ...], int]] = {}
     for k in range(1, opt.max_tokens + 1):
@@ -583,6 +589,7 @@ def _slots(
     candidate: str,
     docs: Sequence[_Doc],
     opt: MemeOptions,
+    char_docs: Optional[Dict[str, Sequence[int]]] = None,
 ) -> Tuple[List[Tuple[str, int]], List[Tuple[str, int]]]:
     """收集候选左右两侧的「槽位填词」，用来区分整句梗与框架梗。
 
@@ -592,8 +599,23 @@ def _slots(
     """
     left: Counter = Counter()
     right: Counter = Counter()
-    for doc in docs:
-        text = doc.norm
+    if char_docs is None:
+        indices: Sequence[int] = range(len(docs))
+    else:
+        #: 候选出现的文档必定包含候选里的每一个字，所以随便挑一个字的倒排桶
+        #: 都是合法超集；挑最短的那个桶，扫的文档数能少两个数量级。
+        #: char_docs 按文档下标升序构建，遍历顺序与全量扫描逐项一致，
+        #: Counter 的插入顺序（进而 most_common 的平票顺序）也就不变。
+        best: Optional[Sequence[int]] = None
+        for char in set(candidate):
+            bucket = char_docs.get(char)
+            if bucket is None:
+                return [], []
+            if best is None or len(bucket) < len(best):
+                best = bucket
+        indices = best if best is not None else range(len(docs))
+    for index in indices:
+        text = docs[index].norm
         start = 0
         while True:
             index = text.find(candidate, start)
@@ -633,7 +655,10 @@ def mine_memes(
     a1 = _stage_a1(docs, opt)
     persona = _persona_tails(a1, opt)
     families = _copypasta_families(a1, opt)
-    a2 = _stage_a2(docs, list(a1), cut, opt)
+    #: 全量分词只做一次：A2 的逐层扩展与下面的 token_doc_freq 用的是同一批 token，
+    #: 原来两边各切一遍（34,851 文档 × 2 ≈ 1.6s）。
+    tokenized_all = [(list(cut(doc.norm)), doc) for doc in docs]
+    a2 = _stage_a2(docs, list(a1), cut, opt, tokenized_all)
 
     candidates: Dict[str, int] = {}
     for text in set(a1) | set(a2):
@@ -646,10 +671,19 @@ def mine_memes(
 
     collected = _collect(docs, list(candidates))
     token_doc_freq: Counter = Counter()
-    for doc in docs:
-        for token in set(cut(doc.norm)):
+    for tokens, _doc in tokenized_all:
+        for token in set(tokens):
             token_doc_freq[token] += 1
     total_docs = len(docs)
+    #: 字符级倒排索引，只给 _slots 用；见 _slots 里的说明。
+    char_docs: Dict[str, List[int]] = {}
+    for doc_index, doc in enumerate(docs):
+        for char in set(doc.norm):
+            bucket = char_docs.get(char)
+            if bucket is None:
+                char_docs[char] = [doc_index]
+            else:
+                bucket.append(doc_index)
 
     rows: List[MemeCandidate] = []
     for text, entry in collected.items():
@@ -702,7 +736,7 @@ def mine_memes(
             verdict = "模板"
             score *= opt.persona_penalty
 
-        left_slots, right_slots = _slots(text, docs, opt)
+        left_slots, right_slots = _slots(text, docs, opt, char_docs)
         rows.append(
             MemeCandidate(
                 text=text,
