@@ -83,6 +83,10 @@ config.local.py
 !docs/**/*.jpg
 !web/scripts/_smoke/**/*.png
 
+# ---- jieba 的词典缓存（运行时生成，9 MB 二进制）----
+jieba.cache
+*.cache
+
 # ---- 文件工具的临时锁 ----
 .dsh-ops/
 .dsh-ops-update-*.lock

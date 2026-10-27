@@ -55,37 +55,6 @@ def _as_int(value: Any, default: int = 0) -> int:
         return default
 
 
-def _join_text_parts(parts: Sequence[Tuple[str, str]]) -> str:
-    """把 (kind, text) 序列拼成正文。
-
-    * 连续 text 元素直接相连（QQ 会把一句话拆成多个 text 元素）。
-    * 非 text 元素（image / json / forward / video …）两侧插换行。
-    * at / reply 元素**不进入正文**：@名字 是别人，回复引用是别人的话。
-    """
-
-    chunks: List[str] = []
-    buffer: List[str] = []
-
-    def flush() -> None:
-        if buffer:
-            joined = "".join(buffer).strip()
-            if joined:
-                chunks.append(joined)
-            buffer.clear()
-
-    for kind, text in parts:
-        if kind == "text":
-            if text:
-                buffer.append(text)
-            continue
-        if kind in ("at", "reply"):
-            # 内联元素：不打断句子，也不贡献正文。
-            continue
-        flush()
-    flush()
-    return _TEXT_GAP.join(chunks)
-
-
 def _clean(text: str) -> str:
     """去链接、压缩空白。链接本身由 has_link 记录。"""
 
@@ -127,7 +96,42 @@ def summarize_elements(
 ) -> ElementSummary:
     """把元素数组压成 ElementSummary。"""
 
-    parts: List[Tuple[str, str]] = []
+    # 快路径：单元素纯文本（实测 81016 条里占 61.7%）。
+    # 走完整循环时这条消息要建 4 个 list、拼一次、判一次类型；这里直接算，
+    # 结果与通用路径逐字段相同（空元素、非 dict、多元素都不进这条）。
+    if elements:
+        if len(elements) == 1:
+            only = elements[0]
+            if isinstance(only, dict) and (only.get("type") or "") == "text":
+                piece = (only.get("data") or {}).get("text") or ""
+                raw_text = piece.strip()
+                text = _clean(raw_text)
+                return ElementSummary(
+                    kind=_classify(
+                        is_system=is_system,
+                        declared_type=declared_type,
+                        text=text,
+                        image_count=0,
+                        sticker_count=0,
+                        face_count=0,
+                        forward_count=0,
+                        card_title="",
+                        has_video=False,
+                        has_audio=False,
+                        has_file=False,
+                        has_wallet=False,
+                        has_reply=False,
+                    ),
+                    text=text,
+                    has_link=bool(_URL_RE.search(raw_text)),
+                )
+
+    # 正文按「连续 text 攒成一段」处理：buf 攒当前这段，chunks 是已完成的段落。
+    # 规则：连续 text 直接相连；at / reply 不打断句子也不贡献正文；其余元素
+    # 两侧插换行。旧版先把 (kind, text) 全塞进一个列表、再跑一遍带内嵌闭包的
+    # 拼接函数（每条消息 4 个 list + 10 万次闭包调用），这里就地攒，语义不变。
+    buf: List[str] = []
+    chunks: List[str] = []
     mentions: List[Mention] = []
     resources: List[Resource] = []
     reply_to: Optional[ReplyRef] = None
@@ -149,8 +153,11 @@ def summarize_elements(
         data = element.get("data") or {}
 
         if etype == "text":
-            parts.append(("text", data.get("text") or ""))
-        elif etype == "at":
+            piece = data.get("text") or ""
+            if piece:
+                buf.append(piece)
+            continue
+        if etype == "at":
             uin = data.get("uin")
             mentions.append(
                 Mention(
@@ -160,7 +167,8 @@ def summarize_elements(
                     at_type=_as_int(data.get("atType")),
                 )
             )
-        elif etype == "reply":
+            continue
+        if etype == "reply":
             message_id = str(data.get("messageId") or data.get("referencedMessageId") or "")
             sender_uin = data.get("senderUin")
             reply_to = ReplyRef(
@@ -169,8 +177,24 @@ def summarize_elements(
                 sender_name=str(data.get("senderName") or ""),
                 preview=str(data.get("content") or ""),
             )
-            parts.append(("reply", ""))
-        elif etype == "image":
+            continue
+        # 表情（face / market_face）只计数、不占正文位置，因此**不打断**
+        # 前后的连续文本：它们与 at / reply 一样属于「内联元素」，不触发下面的
+        # flush。这两支必须先于 flush 处理，否则「文字 + 表情 + 文字」会被
+        # 拆成两段（实测 81106 条里会有 11 条多出换行）。
+        if etype == "face" or etype == "market_face":
+            face_count += 1
+            continue
+
+        # 其余元素（image / json / forward / video …）在正文两侧插换行：
+        # 先把攒着的连续 text 收成一段，再记录本元素的信息。
+        if buf:
+            joined = "".join(buf).strip()
+            if joined:
+                chunks.append(joined)
+            buf.clear()
+
+        if etype == "image":
             subtype = str(data.get("subType") or "")
             if subtype == "sticker":
                 sticker_count += 1
@@ -188,46 +212,38 @@ def summarize_elements(
                     subtype=subtype,
                 )
             )
-            parts.append(("image", ""))
-        elif etype == "face":
-            face_count += 1
-        elif etype == "market_face":
-            face_count += 1
         elif etype == "json":
             card_title = str(data.get("title") or "")
             # 卡片链接藏在 data.url / data.preview 里，正文里没有裸 URL
             card_url = str(data.get("url") or "")
             if not card_url:
                 card_url = str(data.get("preview") or "")
-            parts.append(("json", ""))
         elif etype == "forward":
             forward_count += 1
             forward_message_count += _as_int(data.get("messageCount"))
-            parts.append(("forward", ""))
         elif etype == "video":
             has_video = True
             resources.append(_media_resource("video", data))
-            parts.append(("video", ""))
         elif etype == "audio":
             has_audio = True
             resources.append(_media_resource("audio", data))
-            parts.append(("audio", ""))
         elif etype == "file":
             has_file = True
             resources.append(_media_resource("file", data))
-            parts.append(("file", ""))
         elif etype == "wallet":
             has_wallet = True
-            parts.append(("wallet", ""))
         elif etype == "system":
             system_subtype = _as_int(data.get("subType"), -1)
             system_text = str(data.get("text") or "")
-            parts.append(("system", ""))
 
     # 链接必须在清洗**之前**判：_clean 会把 URL 替换成空格，
     # 在清洗后的文本上搜 http 永远是 False（第一版就是这个 bug，
     # 导致「链接分享王」整榜为空）。
-    raw_text = _join_text_parts(parts)
+    if buf:
+        joined = "".join(buf).strip()
+        if joined:
+            chunks.append(joined)
+    raw_text = _TEXT_GAP.join(chunks)
     has_link = bool(_URL_RE.search(raw_text))
     if not has_link and card_url:
         has_link = True
