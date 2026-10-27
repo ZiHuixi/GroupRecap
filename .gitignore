@@ -1,87 +1,100 @@
-# Python
+# ---- Python ----
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
 .Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
+# 打包用的入口脚本不是模块，别被 import 规则误伤
+!tools/entry.py
+
+# 虚拟环境（项目约定用 .venv；venv/ 是历史遗留写法，一起忽略）
+.venv/
 venv/
 ENV/
 env/
 
-# IDEs
+# ---- 测试与检查工具缓存 ----
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# ---- 构建产物 ----
+build/
+dist/
+dist-*/
+release/
+*.egg-info/
+*.egg
+.eggs/
+*.spec
+# PyInstaller 的 spec 是仓库里要维护的源文件，不能被上面那条通配吃掉
+!tools/build.spec
+
+# ---- 前端 ----
+node_modules/
+web/node_modules/
+# web/dist/ 是 Vite 构建产物，CI 里由 npm run build 现场生成，不入库；
+# 本地要跑桌面版请先 cd web && npm install && npm run build
+web/dist/
+web/dist-single/
+# 前端自检留下的截图/文本（web/scripts/_smoke/）
+web/scripts/_smoke/
+
+# ---- 运行时数据（绝不上传任何群聊数据）----
+data/
+exports/
+fixtures/
+runtime_outputs/
+.tmp_probe/
+*.db
+*.db-wal
+*.db-shm
+*.qqreport
+*.bundle
+*.zip
+
+# ---- 配置与密钥 ----
+.env
+.env.*
+!.env.example
+config.py
+config.local.py
+# 主题等需要入库的 JSON 放开，别被通用 json 规则误伤
+*.json
+!package.json
+!package-lock.json
+!tsconfig*.json
+!app/themes/**/*.json
+!data/themes/**/*.json
+!web/scripts/mock.json
+
+# ---- 图片：主题资源与文档配图入库，其余忽略 ----
+*.png
+*.jpg
+*.jpeg
+*.webp
+!app/themes/**/*.png
+!app/themes/**/*.jpg
+!docs/**/*.png
+!docs/**/*.jpg
+!web/scripts/_smoke/**/*.png
+
+# ---- 文件工具的临时锁 ----
+.dsh-ops/
+.dsh-ops-update-*.lock
+
+# ---- 日志与编辑器 ----
+*.log
+logs/
 .vscode/
 .idea/
 *.swp
-*.swo
-*~
 
-# 项目特定
-config.py
-runtime_outputs/
-*.html
-!templates/*.html
-# 随手截的图不入库；主题缩略图是产品资源，必须入库
-*.png
-!app/themes/**/*.png
-!docs/**/*.png
-
-# 环境变量
-.env
-backend/.env
-frontend/.env
-
-# 前端
-frontend/node_modules/
-frontend/dist/
-frontend/.DS_Store
-
-# 数据文件
-*.json
-!package*.json
-!tsconfig*.json
-!.vscode/*.json
-!app/themes/**/*.json
-
-# 日志
-*.log
-logs/
-
-# 系统文件
+# ---- 操作系统 ----
 .DS_Store
 Thumbs.db
-
-# 临时文件
-*.tmp
-*.temp
-*.zip
-*.tar.gz
-
-# 启动脚本生成的文件
-.backend.pid
-.frontend.pid
-
-# 用户数据（绝不入库：真实群聊导出、头像、分析产物、测试夹具）
-exports/
-data/
-fixtures/
-*.bundle
-*.qqreport
-
-# 打包产物
-dist-*/
-release/
+desktop.ini

@@ -1,0 +1,1049 @@
+<script setup lang="ts">
+// 报告页：总览 / 榜单 / 热词 / 成员 四个 tab + 顶部工具条（主题 / PNG / HTML / 打印）
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  analyzedMessages,
+  avatarFor,
+  bots,
+  boards,
+  dataSource,
+  dedupWords,
+  groupName,
+  hasHourData,
+  hasMonthData,
+  hasWeekdayData,
+  hours,
+  meta,
+  months,
+  report,
+  reportId,
+  senderCount,
+  senders,
+  setReport,
+  totalMessages,
+  weekdays,
+  words
+} from '../store'
+import { fetchReport, downloadReportHtml } from '../api'
+import { daysBetween, num, pct, dateRange, bytes, WEEKDAYS, MONTHS, hourLabel, compactNum } from '../lib/format'
+import { exportNodeToPng, safeFilename } from '../lib/png'
+import BarChart from '../components/BarChart.vue'
+import StatTile from '../components/StatTile.vue'
+import Avatar from '../components/Avatar.vue'
+import EmptyState from '../components/EmptyState.vue'
+import TabBar from '../components/TabBar.vue'
+import Toolbar from '../components/Toolbar.vue'
+import BoardCard from '../components/BoardCard.vue'
+import WordCloud from '../components/WordCloud.vue'
+import MembersTable from '../components/MembersTable.vue'
+
+const route = useRoute()
+const router = useRouter()
+
+const TABS = [
+  { id: 'overview', label: '总览' },
+  { id: 'boards', label: '榜单' },
+  { id: 'words', label: '热词' },
+  { id: 'members', label: '成员' }
+]
+
+const tab = ref<string>('overview')
+const loading = ref(false)
+const loadError = ref('')
+const busyPng = ref(false)
+const busyHtml = ref(false)
+const pngError = ref('')
+const pngOk = ref('')
+const pageRef = ref<HTMLElement | null>(null)
+
+/* ---------------------------------------------------- 远程报告（/report/:id） */
+
+const routeId = computed(() => String(route.params.id ?? reportId.value ?? ''))
+
+async function ensureReport() {
+  if (report.value) return
+  const id = routeId.value
+  if (!id) {
+    router.replace('/')
+    return
+  }
+  loading.value = true
+  loadError.value = ''
+  try {
+    const data = await fetchReport(id)
+    setReport(data, 'api', id)
+  } catch (err) {
+    loadError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(ensureReport)
+watch(() => route.params.id, ensureReport)
+
+/* ---------------------------------------------------- 派生数据 */
+
+const timeRange = computed(() => meta.value.time_range ?? {})
+const rangeText = computed(() => {
+  const text = dateRange(timeRange.value.start, timeRange.value.end)
+  return text || '时间范围未知'
+})
+const daysText = computed(() => {
+  const d = timeRange.value.days ?? meta.value.days
+  return d ? `跨度 ${Number(d).toFixed(0)} 天` : daysBetween(timeRange.value.start, timeRange.value.end)
+})
+
+const filter = computed(() => meta.value.filter ?? {})
+const keptRatio = computed(() => pct(filter.value.kept, filter.value.totalInput, 1))
+const botList = computed(() => bots.value)
+const botMessages = computed(() => {
+  const explicit = Number(filter.value.dropped?.bot)
+  if (Number.isFinite(explicit) && explicit > 0) return explicit
+  return botList.value.reduce((a, b) => a + (Number(b.message_count) || 0), 0)
+})
+const systemDropped = computed(() => Number(filter.value.dropped?.system ?? 0) || 0)
+
+const hourLabels = computed(() => hours.value.map((_, i) => String(i)))
+const hourPeak = computed(() => {
+  if (!hasHourData.value) return null
+  let idx = 0
+  hours.value.forEach((v, i) => {
+    if (v > hours.value[idx]) idx = i
+  })
+  return { index: idx, value: hours.value[idx], label: `${idx}:00 – ${idx}:59` }
+})
+
+const monthLabels = MONTHS
+const weekdayLabels = WEEKDAYS
+
+const topBoardPreview = computed(() => boards.value.find((b) => b.key === 'talkative'))
+const topTalker = computed(() => topBoardPreview.value?.entries?.[0])
+const topTalkerCount = computed(() => Number(topTalker.value?.value) || 0)
+
+const wordsForCloud = ref<'raw' | 'dedup'>('raw')
+const includeEmoji = ref(true)
+
+const canToggleDedup = computed(() => !!dedupWords.value && dedupWords.value.length > 0)
+watch(canToggleDedup, (ok) => {
+  if (!ok) wordsForCloud.value = 'raw'
+})
+
+const baseWords = computed(() => (wordsForCloud.value === 'dedup' && dedupWords.value ? dedupWords.value : words.value))
+
+const visibleWords = computed(() => {
+  const list = baseWords.value.map((w) => ({
+    ...w,
+    isEmoji: w.isEmoji === undefined ? false : Boolean(w.isEmoji)
+  }))
+  return includeEmoji.value ? list : list.filter((w) => !w.isEmoji)
+})
+
+const emojiWordCount = computed(() => baseWords.value.filter((w) => w.isEmoji).length)
+
+const wordRows = computed(() => {
+  const nameOf = (uin?: string, fallbackName?: string) => {
+    if (fallbackName) return fallbackName
+    if (!uin) return '—'
+    const sender = senders.value.find((s) => s.uin === uin || s.key === uin)
+    return sender?.name || uin
+  }
+  return visibleWords.value.map((w, i) => ({
+    rank: Number(w.rank) || i + 1,
+    word: w.word || '',
+    freq: Number(w.freq) || 0,
+    length: Number(w.length) || Array.from(String(w.word ?? '')).length,
+    isEmoji: Boolean(w.isEmoji),
+    user: nameOf(w.topSender, w.topSenderName),
+    sample: w.sample || ''
+  }))
+})
+
+const wordsEmpty = computed(() => !visibleWords.value.length)
+
+const memberTabCount = computed(() => senders.value.length)
+
+/* ---------------------------------------------------- 工具条动作 */
+
+async function exportPng() {
+  if (!pageRef.value || busyPng.value) return
+  busyPng.value = true
+  pngError.value = ''
+  pngOk.value = ''
+  const prevTab = tab.value
+  try {
+    // 导出时把当前 tab 内的内容都保留；这里只导出当前 tab 所在的整块报告，稳妥且不会太长
+    const node = pageRef.value
+    const name = safeFilename(`${groupName.value}-年度报告-${prevTab}`)
+    await exportNodeToPng(node, { filename: name, scale: 2, padding: 0 })
+    pngOk.value = '长图已开始下载'
+    setTimeout(() => (pngOk.value = ''), 4000)
+  } catch (err) {
+    pngError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    busyPng.value = false
+  }
+}
+
+async function exportHtml() {
+  if (busyHtml.value) return
+  if (dataSource.value === 'local' || !reportId.value) {
+    // 本地文件模式没有后端，给出明确解释而不是静默失败
+    pngError.value = '本地打开的报告没有后端 id，导出 HTML 需要先通过上传页让后端分析一次。'
+    setTimeout(() => (pngError.value = ''), 6000)
+    return
+  }
+  busyHtml.value = true
+  pngError.value = ''
+  try {
+    await downloadReportHtml(reportId.value, safeFilename(groupName.value + '-年度报告', '年度报告') + '.html')
+  } catch (err) {
+    pngError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    busyHtml.value = false
+  }
+}
+
+function printPage() {
+  window.print()
+}
+
+const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.value)
+</script>
+
+<template>
+  <div class="wrap report-page">
+    <div v-if="loading" class="loading card">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>正在取回报告…</p>
+    </div>
+
+    <div v-else-if="loadError" class="loading card">
+      <p class="err-title">报告打不开</p>
+      <p class="muted">{{ loadError }}</p>
+      <div class="row">
+        <button class="btn" type="button" @click="ensureReport">重试</button>
+        <RouterLink class="btn btn-ghost" to="/">回到上传页</RouterLink>
+      </div>
+    </div>
+
+    <template v-else-if="report">
+      <!-- 工具条 -->
+      <div class="report-bar">
+        <Toolbar :busy-png="busyPng" :busy-html="busyHtml" :html-enabled="htmlEnabled" @png="exportPng" @html="exportHtml" @print="printPage" />
+        <p v-if="pngError" class="bar-msg err">{{ pngError }}</p>
+        <p v-else-if="pngOk" class="bar-msg ok">{{ pngOk }}</p>
+      </div>
+
+      <!-- 报告主体（PNG 导出目标） -->
+      <div ref="pageRef" class="report-body">
+        <header class="cover card">
+          <div class="cover-glow" aria-hidden="true"></div>
+          <div class="cover-inner">
+            <div class="cover-left">
+              <p class="eyebrow">ANNUAL REPORT · {{ new Date().getFullYear() }}</p>
+              <h1 class="hero-title cover-title">{{ meta.title || groupName + ' · 年度报告' }}</h1>
+              <p class="cover-range">{{ rangeText }}<span v-if="daysText"> · {{ daysText }}</span></p>
+              <div class="cover-badges">
+                <span class="pill pill-accent">{{ num(totalMessages) }} 条消息</span>
+                <span class="pill">{{ num(senderCount) }} 位成员</span>
+                <span v-if="meta.exporter" class="pill">导出自 {{ meta.exporter }}</span>
+              </div>
+            </div>
+            <div class="cover-avatar">
+              <Avatar :src="meta.group_avatar || ''" :name="groupName" :size="86" :radius="24" ring />
+            </div>
+          </div>
+
+          <dl class="cover-stats">
+            <div>
+              <dt>总消息</dt>
+              <dd class="num">{{ num(totalMessages) }}</dd>
+            </div>
+            <div>
+              <dt>纳入分析</dt>
+              <dd class="num">{{ num(analyzedMessages) }}</dd>
+            </div>
+            <div>
+              <dt>参与人数</dt>
+              <dd class="num">{{ num(senderCount) }}</dd>
+            </div>
+            <div>
+              <dt>最活跃</dt>
+              <dd class="cover-top">
+                <span v-if="topTalker" class="cover-top-name" :title="String(topTalker.name ?? '')">{{ topTalker.name }}</span>
+                <span v-else class="muted">—</span>
+              </dd>
+            </div>
+          </dl>
+        </header>
+
+        <TabBar v-model="tab" :tabs="TABS" class="report-tabs" />
+
+        <!-- ============================================ 总览 -->
+        <section v-if="tab === 'overview'" class="tab-body tab-overview">
+          <div class="stat-grid">
+            <StatTile label="消息总量" :value="num(totalMessages)" :hint="filter.totalInput ? '原始 ' + num(filter.totalInput) + ' 条' : '导出内全部消息'" accent />
+            <StatTile label="纳入分析" :value="num(analyzedMessages)" :hint="filter.kept ? '保留率 ' + keptRatio : '可用于统计的消息'" />
+            <StatTile label="发言成员" :value="num(senderCount)" :hint="meta.identity?.multi_card_count ? '多开小号 ' + num(meta.identity.multi_card_count) + ' 个' : '按 QQ 号去重'" />
+            <StatTile label="日均消息" :value="num(Math.round(totalMessages / Math.max(1, Number(timeRange.days ?? meta.days ?? 1))))" hint="按统计跨度平均" />
+          </div>
+
+          <!-- 小时分布 -->
+          <article class="card card-lg chart-card">
+            <div class="section-title">
+              <span class="dot"></span>
+              <h2>一天里的 24 小时</h2>
+              <span v-if="hourPeak" class="pill pill-accent2">最热闹 {{ hourPeak.label }}</span>
+            </div>
+            <BarChart
+              v-if="hasHourData"
+              :data="hours"
+              :labels="hourLabels"
+              :height="200"
+              aria-label="24 小时消息分布"
+            />
+            <EmptyState v-else text="本群没有这类数据（缺少小时分布）" compact />
+            <p v-if="hourPeak" class="chart-note">
+              高峰出现在 <b>{{ hourPeak.label }}</b>，一共 {{ num(hourPeak.value) }} 条，占全天的 {{ pct(hourPeak.value, totalMessages, 1) }}。
+            </p>
+          </article>
+
+          <div class="chart-row">
+            <!-- 月分布 -->
+            <article class="card card-lg chart-card">
+              <div class="section-title">
+                <span class="dot"></span>
+                <h2>月度节奏</h2>
+              </div>
+              <BarChart v-if="hasMonthData" :data="months" :labels="monthLabels" :height="170" aria-label="月度消息分布" />
+              <EmptyState v-else text="后端没有提供月度分布" compact />
+            </article>
+
+            <!-- 周分布 -->
+            <article class="card card-lg chart-card">
+              <div class="section-title">
+                <span class="dot"></span>
+                <h2>一周里的哪几天</h2>
+              </div>
+              <BarChart v-if="hasWeekdayData" :data="weekdays" :labels="weekdayLabels" :height="170" aria-label="星期分布" />
+              <EmptyState v-else text="后端没有提供星期分布" compact />
+            </article>
+          </div>
+
+          <!-- 过滤明细 -->
+          <article class="card card-lg">
+            <div class="section-title">
+              <span class="dot"></span>
+              <h2>哪些内容被过滤了</h2>
+            </div>
+            <div class="filter-grid">
+              <div class="filter-item">
+                <span class="fi-label">原始输入</span>
+                <b class="num">{{ num(filter.totalInput ?? totalMessages) }}</b>
+              </div>
+              <div class="filter-item good">
+                <span class="fi-label">保留</span>
+                <b class="num">{{ num(filter.kept ?? analyzedMessages) }}</b>
+              </div>
+              <div class="filter-item">
+                <span class="fi-label">系统消息</span>
+                <b class="num">{{ num(systemDropped) }}</b>
+              </div>
+              <div class="filter-item warn">
+                <span class="fi-label">判定为 bot</span>
+                <b class="num">{{ num(botMessages) }}</b>
+              </div>
+              <div class="filter-item">
+                <span class="fi-label">纯文本</span>
+                <b class="num">{{ num(filter.textMessages ?? 0) }}</b>
+              </div>
+              <div class="filter-item">
+                <span class="fi-label">无文字但保留</span>
+                <b class="num">{{ num(filter.textlessKept ?? 0) }}</b>
+              </div>
+            </div>
+
+            <div class="bot-block">
+              <div class="bot-head">
+                <h3>被当成 bot 过滤掉的账号</h3>
+                <span class="pill">{{ num(botList.length) }} 个</span>
+              </div>
+              <p class="bot-tip tiny muted">
+                这些账号的消息不参与榜单与热词统计。判定依据来自发送频率、内容重复度等启发式规则。
+              </p>
+
+              <EmptyState v-if="!botList.length" text="本群没有账号被判定为 bot" glyph="✓" compact />
+              <ul v-else class="bot-list">
+                <li v-for="(bot, i) in botList" :key="bot.key || bot.uin || i" class="bot-item">
+                  <Avatar :src="report.avatars?.[bot.uin || ''] || ''" :name="bot.name || bot.uin" :size="26" />
+                  <div class="bot-main">
+                    <span class="bot-name">{{ bot.name || bot.uin || '未知账号' }}</span>
+                    <span v-if="bot.reasons?.length" class="bot-reasons tiny muted">{{ bot.reasons.join(' · ') }}</span>
+                  </div>
+                  <span class="bot-count num">{{ num(bot.message_count) }} 条</span>
+                </li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- 元信息 -->
+          <article class="card card-lg meta-card">
+            <div class="section-title">
+              <span class="dot"></span>
+              <h2>这份报告是怎么来的</h2>
+            </div>
+            <dl class="meta-list">
+              <div><dt>群号</dt><dd>{{ meta.group_id || '—' }}</dd></div>
+              <div><dt>导出工具</dt><dd>{{ meta.exporter || '—' }}<template v-if="meta.qce_version"> {{ meta.qce_version }}</template></dd></div>
+              <div><dt>源文件</dt><dd class="ellipsis" :title="meta.source_file">{{ meta.source_file || '—' }}</dd></div>
+              <div><dt>文件大小</dt><dd>{{ meta.source_bytes ? bytes(meta.source_bytes) : '—' }}</dd></div>
+              <div><dt>生成时间</dt><dd>{{ meta.generated_at || '—' }}</dd></div>
+              <div v-if="meta.timings?.total"><dt>解析耗时</dt><dd class="num">{{ Number(meta.timings.total).toFixed(1) }} 秒</dd></div>
+            </dl>
+            <p v-if="meta.streamed" class="tiny muted">流式解析：大文件边读边算，未整体载入内存。</p>
+            <ul v-if="meta.warnings?.length" class="warn-list">
+              <li v-for="(w, i) in meta.warnings" :key="i">{{ w }}</li>
+            </ul>
+          </article>
+        </section>
+
+        <!-- ============================================ 榜单 -->
+        <section v-else-if="tab === 'boards'" class="tab-body">
+          <div class="tab-head">
+            <h2 class="tab-title">20 个榜单</h2>
+            <p class="tiny muted">点击卡片标题可收起；空榜会明确告诉你「本群没有这类数据」。</p>
+          </div>
+          <EmptyState v-if="!boards.length" text="后端没有返回任何榜单" />
+          <div v-else class="board-grid">
+            <BoardCard v-for="board in boards" :key="board.key" :board="board" />
+          </div>
+        </section>
+
+        <!-- ============================================ 热词 -->
+        <section v-else-if="tab === 'words'" class="tab-body">
+          <div class="words-head">
+            <div class="tab-head">
+              <h2 class="tab-title">大家都在说什么</h2>
+              <p class="tiny muted">词频统计来自纳入分析的文本消息，已按停用词过滤。</p>
+            </div>
+            <div class="words-switches">
+              <label class="switch" :title="'数据里已有 isEmoji 标记，这里按标记过滤'">
+                <input v-model="includeEmoji" type="checkbox" />
+                <span class="switch-track" aria-hidden="true"><i></i></span>
+                <span class="switch-label">表情也计入<template v-if="emojiWordCount">（{{ num(emojiWordCount) }} 个）</template></span>
+              </label>
+              <label v-if="canToggleDedup" class="switch">
+                <input v-model="wordsForCloud" type="checkbox" true-value="dedup" false-value="raw" />
+                <span class="switch-track" aria-hidden="true"><i></i></span>
+                <span class="switch-label">剔除复读内容</span>
+              </label>
+            </div>
+          </div>
+
+          <EmptyState v-if="wordsEmpty" text="本群没有这类数据（没有可统计的热词）" />
+
+          <template v-else>
+            <article class="card card-lg cloud-card">
+              <WordCloud :words="visibleWords" :width="960" :height="420" :max-words="60" />
+            </article>
+
+            <article class="card card-lg words-table-card">
+              <div class="section-title">
+                <span class="dot"></span>
+                <h2>热词明细</h2>
+                <span class="pill">{{ num(wordRows.length) }} 个词</span>
+              </div>
+              <div class="table-wrap">
+                <table class="word-table">
+                  <thead>
+                    <tr>
+                      <th class="c-rank">#</th>
+                      <th class="c-word">词</th>
+                      <th class="c-freq">次数</th>
+                      <th class="c-user">最长使用者</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="row in wordRows" :key="row.rank + row.word">
+                      <td class="c-rank num">{{ row.rank }}</td>
+                      <td class="c-word">
+                        <span class="word-chip" :class="{ emoji: row.isEmoji }">{{ row.word }}</span>
+                        <span v-if="row.isEmoji" class="tiny muted">表情</span>
+                      </td>
+                      <td class="c-freq num">{{ num(row.freq) }}</td>
+                      <td class="c-user" :title="row.sample">{{ row.user }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </article>
+          </template>
+        </section>
+
+        <!-- ============================================ 成员 -->
+        <section v-else-if="tab === 'members'" class="tab-body">
+          <MembersTable />
+        </section>
+
+        <footer class="report-foot">
+          <span>由 QQ 群聊年度报告生成器渲染</span>
+          <span v-if="meta.generated_at">· {{ meta.generated_at }}</span>
+        </footer>
+      </div>
+    </template>
+
+    <div v-else class="loading card">
+      <p class="muted">还没有载入报告。</p>
+      <RouterLink class="btn" to="/">去上传</RouterLink>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.report-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 60px 20px;
+  text-align: center;
+}
+
+.err-title {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.spinner {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2.5px solid color-mix(in srgb, var(--fg) 15%, transparent);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.report-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: sticky;
+  top: 74px;
+  z-index: 20;
+}
+
+.bar-msg {
+  font-size: 12.5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+
+.bar-msg.err {
+  color: #ff9aa2;
+  border-color: color-mix(in srgb, #f0616d 40%, transparent);
+}
+
+.bar-msg.ok {
+  color: var(--accent);
+}
+
+.report-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 4px 0 8px;
+  /* 导出 PNG 时给一点内边距，避免内容贴边 */
+  background: transparent;
+}
+
+/* ---------------------------------------------------- 封面 */
+
+.cover {
+  position: relative;
+  overflow: hidden;
+  padding: 30px 30px 22px;
+}
+
+.cover-glow {
+  position: absolute;
+  inset: -40% -10% auto auto;
+  width: 460px;
+  height: 460px;
+  pointer-events: none;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 26%, transparent), transparent 62%);
+  filter: blur(6px);
+}
+
+.cover-inner {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.cover-left {
+  min-width: 0;
+}
+
+.cover-title {
+  font-size: clamp(26px, 4vw, 40px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.16;
+  margin: 10px 0 10px;
+  word-break: break-word;
+}
+
+.cover-range {
+  color: var(--muted);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cover-badges {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.cover-avatar {
+  flex: none;
+}
+
+.cover-stats {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin: 24px 0 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.cover-stats dt {
+  font-size: 11.5px;
+  color: var(--muted);
+  letter-spacing: 0.06em;
+}
+
+.cover-stats dd {
+  margin: 3px 0 0;
+  font-size: clamp(17px, 2.2vw, 24px);
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cover-top-name {
+  font-size: clamp(15px, 1.8vw, 20px);
+}
+
+.report-tabs {
+  align-self: flex-start;
+}
+
+.tab-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.chart-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.chart-note {
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.chart-note b {
+  color: var(--fg);
+}
+
+.chart-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+}
+
+/* ---------------------------------------------------- 过滤 */
+
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.filter-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 11px 13px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+}
+
+.filter-item b {
+  font-size: 18px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.filter-item .fi-label {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.filter-item.good b {
+  color: var(--accent-2);
+}
+
+.filter-item.warn b {
+  color: #e2707d;
+}
+
+.bot-block {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.bot-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bot-head h3 {
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.bot-tip {
+  margin: 4px 0 12px;
+  line-height: 1.6;
+}
+
+.bot-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.bot-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+}
+
+.bot-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.35;
+}
+
+.bot-name {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot-reasons {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot-count {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ---------------------------------------------------- 元信息 */
+
+.meta-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px 22px;
+  margin: 0;
+}
+
+.meta-list dt {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.meta-list dd {
+  margin: 1px 0 0;
+  font-size: 13px;
+}
+
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.warn-list {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+
+/* ---------------------------------------------------- 榜单 */
+
+.tab-head h2 {
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.tab-head p {
+  margin-top: 2px;
+}
+
+.board-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+/* ---------------------------------------------------- 热词 */
+
+.words-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.words-switches {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
+  user-select: none;
+}
+
+.switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.switch-track {
+  position: relative;
+  display: inline-block;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 14%, transparent);
+  border: 1px solid var(--border);
+  transition: background 0.18s var(--ease);
+  flex: none;
+}
+
+.switch-track i {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--fg);
+  transition: transform 0.18s var(--ease), background 0.18s var(--ease);
+}
+
+.switch input:checked + .switch-track {
+  background: var(--accent);
+}
+
+.switch input:checked + .switch-track i {
+  transform: translateX(16px);
+  background: var(--bg);
+}
+
+.switch input:focus-visible + .switch-track {
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+.switch-label {
+  font-weight: 600;
+}
+
+.cloud-card {
+  padding: 12px 16px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+}
+
+.word-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.word-table thead th {
+  text-align: left;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  font-weight: 650;
+  padding: 8px 12px;
+  background: var(--bg-soft);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+}
+
+.word-table td {
+  padding: 7px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+}
+
+.word-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.word-table tbody tr:hover {
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+
+.c-rank {
+  width: 50px;
+  color: var(--muted);
+}
+
+.c-word {
+  font-weight: 650;
+}
+
+.c-freq {
+  text-align: right;
+  width: 90px;
+  font-weight: 700;
+}
+
+.c-user {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.word-chip {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+
+.word-chip.emoji {
+  font-size: 15px;
+}
+
+.report-foot {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  padding: 20px 0 4px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+@media (max-width: 760px) {
+  .report-bar {
+    position: static;
+  }
+
+  .cover {
+    padding: 22px 18px 18px;
+  }
+
+  .cover-inner {
+    flex-direction: column-reverse;
+    align-items: flex-start;
+  }
+
+  .cover-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .board-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media print {
+  .report-bar,
+  .report-tabs {
+    display: none !important;
+  }
+
+  .report-page {
+    width: 100%;
+  }
+}
+</style>

@@ -1,383 +1,344 @@
-# QQ群年度报告分析器
+# QQReport · QQ 群年度报告生成器
 
-QQ 群聊天记录分析工具，可以生成精美的年度报告。
+把一份 QQ 群聊天记录（QQ Chat Exporter 导出的 JSON）变成一份可翻阅、可分享的年度报告：
+20 个排行榜、词云与新词、复读接龙、长梗挖掘、梗变体归并，最后导出成一个**单文件 HTML**。
 
-version 2.0 已上线，添加了个人报告生成功能，欢迎大家使用并反馈！
-个人报告目前暂时没添加ai分析，后续会更新
+**本地优先，隐私优先，零上传。** 解析、统计、渲染全部在这台机器上完成；
+不配置 AI 也完全可用，配了 AI 也只是把「已经算好的榜单」发给模型写一段点评。
 
-该项目目前已上线在线网站！！！
+> 截图占位：<!-- TODO: 截图 --> `docs/screenshot-overview.png`、`docs/screenshot-words.png`、`docs/screenshot-export.png`
 
-请访问 qqreport.xyz
+---
 
-请注意在线版速度较慢且存在限流，为获得更好体验，推荐在github仓库下载在本地部署。
+## 1. 功能特性
 
-支持自己获取对应的api后开启ai分析，ai选词，也可以默认前十个词或者自主选词
+### 数据接入
 
-#### ❗本项目代码基于vibe coding开发，ai含量高，请酌情使用。
-#### ❗该项目仍处于开发阶段，某些迭代中可能存在Bug，稳定版会稍后发布release.
-#### ❗根据issue反馈，提醒大家遇到报错先检查一下前端监听端口和后端开启端口是否一致，可以解决大部分问题
+- 直接吃 [qq-chat-exporter](https://github.com/shuakami/qq-chat-exporter) 导出的 QQ 群 JSON（含 `messages` / `chatInfo` / 头像 zip）。
+- 小于 80MB 走标准库 `json.load`（实测 2.13s / 63.7MB），更大自动切 `ijson` 流式解析（峰值 RSS 51MiB，对比一次性加载 541MiB）。
+- 装了 `orjson` 再快一档：同一份 63.7MiB 导出 **0.94s vs 1.86s**。
+- 同一人的多个群名片（改昵称、加后缀、换头像）会被自动归并成一个成员，报告里显示别名列表。
+- 系统消息、机器人、纯表情、撤回提示按规则剔除，剔除条数写进报告的「过滤统计」。
 
+### 分析内核（纯本地，无网络）
 
-## ✨ 核心特性
+- **20 个排行榜**：话痨、字数、长文王、复读机、图片狂魔、合并转发王、回复狂、被回复最多、艾特狂、被艾特最多、表情帝、链接分享王、深夜党、早起鸟（14 个常规榜）+ 手滑榜、文件大户、图片最多、单文件最大（4 个文件/手滑类）+ 接龙榜 + 梗榜。
+- **词频与词云**：`jieba_fast` 分词 + 停用词表；「剔除复读内容」后会另出一套 `topWordsNoRepeat`。
+- **新词发现**：n-gram 频次 + 左右邻接熵 + PMI，专抓群里的黑话与新人名，而不是把词典词再数一遍。词频重算那一步做过优化：**6.028s → 0.389s（15.5×）**。
+- **接龙检测**：识别「A 说一句、B 原样跟一句」的复读链。
+- **长梗挖掘**：扫描多词表达并抑制重复的子串候选，区分梗、接龙、通用短语和模板。
+- **梗变体归并**：把「破防 / 破房」「yyds / 永远的神」「拉胯 / 拉跨」这类同梗不同写法聚成一簇（三路信号：拼音编辑距离 + 字面 Dice + 左右邻接分布 JS 散度，union-find 聚类）。**它是辅助聚类，边界案例会在报告里标注为「待确认」**，不替你下判断。
+- **头像内嵌**：从导出附带的头像 zip 里按 uin 取图，压成 96×96 WebP（q82，单张 ≤16KB）。
 
-- 📊 **智能词频统计**：基于 jieba 分词的高级文本分析
-- 🔍 **新词发现**：自动识别群聊专属新词
-- 📈 **多维度排行榜**：发言量、活跃度、表情包、夜猫子等多个维度
-- 🎨 **精美可视化报告**：自动生成 HTML/PNG 格式年度报告
-- 🤖 **AI 智能点评**：集成 OpenAI API，提供 AI 年度总结（可选）
-- 🎯 **交互式选词**：Web 界面支持从热词列表中自主选择展示词汇
-- 💾 **数据持久化**：支持 JSON 文件或 MySQL 数据库存储
-- 📜 **历史记录管理**：随时查看、搜索、删除历史报告
-- 📱 **响应式设计**：完美适配各种设备
-- ⚙️ **高度可定制**：丰富的配置参数，满足不同需求
+### 可视化
 
-## 🚀 快速开始（3步启动）
+- Vue 3 + Vite + TypeScript 前端，深浅两套基调。
+- **4 套内置主题**：`classic`（深色金）、`cyber`（霓虹紫青）、`paper`（米白纸）、`vivid`（高饱和）；11 个 CSS 变量驱动，支持在 `data/themes/` 放自定义 JSON 扩展。
+- 榜单、词云、时段分布、成员卡片都是响应式布局。
+- **单文件 HTML 导出**：JS/CSS/数据/头像全部内联，产出一个可以直接双击打开的 `.html`，不需要服务器、不需要联网。
 
-### 📋 第1步：安装必需软件
+### 隐私与分发
 
-请确保已安装以下软件：
+- **三档隐私模式**（`private` / `share` / `public`），在**数据层**裁剪，不是前端遮一遮：
+  - `private`（默认）：什么都不隐藏。报告只在本机看，藏起来只会让自己看不懂。
+  - `share`：隐藏群号、QQ 号、资源 URL、文件名。
+  - `public`：在 `share` 基础上再隐藏群名、精确时间、头像，并把 QQ 号换成「群友 01」这样的**稳定假名**（同一个人在同一份报告里始终是同一个代号）。
+- **数据目录有明确规则**：优先用程序目录下的 `data/`（绿色版，拷贝即走）；不可写时退到 `%LOCALAPPDATA%\QQReport`；**绝不写临时目录、当前工作目录或用户主目录**。可用 `--data-dir` 或环境变量 `QQREPORT_DATA_DIR` 覆盖。
+- **零上传**：除「AI 点评」这一个可选功能外，程序不发任何网络请求；AI 点评默认关闭，只有你自己填了 API Key 才会调用，且只发送榜单摘要，不发送原始聊天记录。
 
-1. **Python 3.8+** （必需）
-   - 下载：[python.org](https://www.python.org/downloads/)
-   - 安装时勾选"Add Python to PATH"
+---
 
-2. **Node.js 16+** （必需）
-   - 下载：[nodejs.org](https://nodejs.org/)
+## 2. 快速开始
 
-3. **MySQL 5.7+** （可选）
-   - 下载：[mysql.com](https://dev.mysql.com/downloads/mysql/)
-   - ⚡ 默认使用 JSON 文件存储，**无需安装 MySQL**
-
-4. **qq-chat-exporter** （必需）
-   - 下载：[qq-chat-exporter](https://github.com/shuakami/qq-chat-exporter)
-   - 使用该项目导出 QQ 群聊天记录为 JSON
-
-### 🎯 第2步：启动服务
-
-#### Windows 用户（推荐使用一键启动）
-
-**首次运行：**
-
-1. 双击运行 `start.bat`
-2. 脚本会自动创建配置文件并提示你配置
-3. 编辑配置文件（默认配置即可用，无需 MySQL）
-（也自己获取对应的api后开启ai分析，ai选词，默认关闭，可以在这里配置也可以开启后在backend\envs配置，配置后重启后端即可）
-4. 再次运行 `start.bat` 即可启动
-
-**后续运行：**
-
-直接双击 `start.bat` 即可启动所有服务。
-
-#### macOS / Linux 用户
-mac默认可能5000端口被占用的话换一个端口
-
-**方式 A：手动启动前后端**
-
-1. **启动后端**（新开一个终端）：
-   ```bash
-   cd backend
-   pip install -r requirements.txt
-   PORT=5000 python app.py
-   # 如果 5000 端口被占用，会自动尝试 5001
-   ```
-
-2. **启动前端**（再开一个终端）：
-   ```bash
-   cd frontend
-   npm install
-   npm run dev
-   ```
-
-3. **配置前端代理**（如果后端不是 5000 端口）：
-   - 编辑 `frontend/vite.config.js`
-   - 修改 `proxy.target` 为实际后端地址（如 `http://localhost:5001`）
-
-**方式 B：使用 Docker 部署**
-
-详见 [DOCKER.md](DOCKER.md) 文件，或执行：
+### 2.1 源码运行（开发/自用）
 
 ```bash
-# 构建并启动
-docker-compose up -d --build
-
-# 查看日志
-docker-compose logs -f
-
-# 访问 http://localhost:5001
+git clone https://github.com/ZiHuixi/QQgroup-annual-report-analyzer.git
+cd QQgroup-annual-report-analyzer
+python -m pip install -e ".[dev]"
+python -m app.main
 ```
 
-### ✅ 第3步：访问应用
+浏览器会自动打开 `http://127.0.0.1:<port>`（`--port 0` 表示自动挑空端口）。
+只要后端接口、不想要界面时加 `--no-browser`。
 
-启动成功后，浏览器访问：
+常用参数：
 
-- **前端界面**：http://localhost:5173
-- **后端API**：http://localhost:5000（或你配置的端口）
-- **Docker 部署**：http://localhost:5001
+| 参数 | 说明 |
+| --- | --- |
+| `--port PORT` | 指定端口，`0`（默认）= 自动挑一个空闲端口 |
+| `--no-browser` | 只起服务，不自动开浏览器 |
+| `--plain-browser` | 用普通标签页打开，不用 Edge/Chrome 的 `--app` 窗口模式 |
+| `--data-dir DIR` | 数据目录（默认：程序目录下的 `data/`） |
+| `--version` | 打印版本号后退出（当前 `2.0.0`） |
 
-就是这么简单！🎉
+可选依赖（按需装，不装也能跑）：
 
-## ⚙️ 配置说明
-
-首次运行时会自动创建两个配置文件：
-
-### backend/.env（Web 模式配置）
-
-```env
-# 存储模式（默认使用 JSON 文件存储，无需 MySQL）
-STORAGE_MODE=json
-
-# Flask 配置
-FLASK_SECRET_KEY=your_secret_key
-FLASK_PORT=5000
-DEBUG=false
-
-# CORS 配置
-ALLOWED_ORIGINS=http://localhost:5173,http://localhost:5000
-
-# OpenAI API（用于AI功能，可选）
-OPENAI_API_KEY=sk-...
-OPENAI_BASE_URL=https://api.openai.com/v1
-OPENAI_MODEL=gpt-3.5-turbo
+```bash
+pip install -e ".[avatars]"   # Pillow：报告内嵌压缩头像，不装则无头像
+pip install -e ".[pinyin]"    # pypinyin：梗变体归并的拼音通道，不装退回内置同音字表
+pip install -e ".[fastjson]"  # ijson + orjson：超大导出流式解析、更快的 JSON
 ```
 
-**存储模式说明：**
+### 2.2 前端构建（要改界面时才需要）
 
-- `STORAGE_MODE=json`（默认）：
-  - ✅ 无需安装 MySQL
-  - ✅ 数据存储在 `runtime_outputs/reports_db/` 目录
-  - ✅ 适合个人本地使用
-  
-- `STORAGE_MODE=mysql`（可选）：
-  - 适合多用户环境或生产部署
-  - 需要安装 MySQL 并配置：
-    ```env
-    MYSQL_HOST=localhost
-    MYSQL_PORT=3306
-    MYSQL_USER=root
-    MYSQL_PASSWORD=your_password
-    MYSQL_DATABASE=qq_reports
-    ```
-
-### config.py（命令行模式配置，可选）
-
-仅在使用命令行模式（`python main.py`）时需要配置。大多数用户使用 Web 模式即可。
-
-## 📖 使用方式
-
-本项目提供两种使用方式：
-
-### 方式一：Web 界面模式（推荐）⭐
-
-通过浏览器访问可视化界面，提供最友好的交互体验。
-
-**使用步骤：**
-
-**Windows 用户：**
-1. 双击运行 `start.bat` 启动服务
-2. 浏览器访问 http://localhost:5173
-3. 上传 QQ 群聊天记录 JSON 文件
-4. 选择想要展示的热词
-5. 生成并查看精美报告
-
-**macOS / Linux 用户：**
-1. 按照"第2步"中的说明启动前后端服务
-2. 浏览器访问 http://localhost:5173
-3. 上传 QQ 群聊天记录 JSON 文件
-4. 选择想要展示的热词
-5. 生成并查看精美报告
-
-### 方式二：命令行模式（高级用户）
-
-直接通过终端运行分析脚本，适合批量处理或自动化场景。
-
-
-**使用步骤：**
-
-1. 准备聊天记录
-
-2. 编辑 `config.py`：
-   ```python
-   INPUT_FILE = "path/to/your/chat.json"
-   ```
-
-3. 运行分析：
-   ```bash
-   python main.py
-   ```
-
-4. 查看结果：生成的报告在 `runtime_outputs` 目录
-
-### 方式三：Docker 部署（推荐用于生产环境）
-
-适合想要一键部署或部署到服务器的用户。
-
-**使用步骤：**
-
-1. **确保已安装 Docker 和 Docker Compose**
-   - macOS: `brew install --cask docker`
-   - Linux: 参考 [Docker 官方文档](https://docs.docker.com/get-docker/)
-
-2. **构建并启动容器**：
-   ```bash
-   docker-compose up -d --build
-   ```
-
-3. **访问应用**：
-   - 浏览器访问：http://localhost:5001
-
-4. **查看日志**：
-   ```bash
-   docker-compose logs -f
-   ```
-
-5. **停止服务**：
-   ```bash
-   docker-compose down
-   ```
-
-**注意事项：**
-- 首次构建需要下载依赖，可能需要 5-10 分钟
-- 如果端口 5001 被占用，可修改 `docker-compose.yml` 中的端口映射
-- 详细说明请参考 [DOCKER.md](DOCKER.md)
-
-## 📊 生成的报告包含
-
-- 📈 **基础统计**：消息总数
-- 🔥 **年度热词**：群聊最热门的词汇（可自定义选择）
-- 👑 **多维度排行榜**：
-  - 发言量排行
-  - 表情包达人
-  - 夜猫子/早起人
-  - 图片分享达人
-- 📅 **时间分析**：活跃时段分布
-- 🎭 **趣味统计**：最长发言、撤回次数等
-- 🤖 **AI 点评**：对热词进行锐评（可选）
-
-## 🛠️ 技术栈
-
-- **后端**：Flask, Python 3.8+
-- **前端**：Vue 3, Vite
-- **分析引擎**：jieba（中文分词）
-- **图片生成**：Playwright
-- **数据存储**：JSON 文件 / MySQL（可选）
-- **AI 功能**：OpenAI API（可选）
-
-## 💾 数据存储
-
-### JSON 文件存储（默认，推荐）
-
-- 数据保存在 `runtime_outputs/reports_db/` 目录
-- 每个报告一个 JSON 文件
-- 自动创建索引文件用于快速查询
-- 易于备份和迁移
-
-### MySQL 数据库存储（可选）
-
-- 适合多用户环境
-- 支持高效查询
-- 需要额外配置
-
-## 📁 项目结构
-
-```
-QQgroup-annual-report-analyzer/
-├── start.bat              # 一键启动脚本
-├── README.md              # 本文档
-├── config.example.py      # 命令行模式配置模板
-├── main.py                # 命令行模式入口
-├── requirements.txt       # Python 依赖（命令行模式）
-├── analyzer.py            # 分析核心逻辑
-├── report_generator.py    # 报告生成器
-├── image_generator.py     # 图片导出功能
-├── utils.py               # 工具函数
-├── backend/               # Web 后端
-│   ├── app.py            # Flask 应用
-│   ├── db_service.py     # 数据库服务
-│   ├── json_storage.py   # JSON 存储服务
-│   ├── init_db.py        # 数据库初始化
-│   ├── .env.example      # 环境变量模板
-│   └── requirements.txt  # Python 依赖（Web 模式）
-├── frontend/              # Web 前端
-│   ├── src/              # 源代码
-│   ├── package.json      # NPM 配置
-│   └── vite.config.js    # Vite 配置
-└── templates/             # HTML 模板
-    └── report_template.html
+```bash
+cd web
+npm install
+npm run build        # vue-tsc 类型检查 + vite build + 生成单文件版
 ```
 
-## 🎯 使用建议
+产物在 `web/dist/`，后端启动时自动挂载。**仓库不提交 `web/dist/`**（见 `.gitignore`），
+所以源码运行时如果没有构建过前端，`/` 会是 404 —— 先跑一次 `npm run build`，
+或者直接用下面的桌面版。
 
-1. **首次使用**
-   - 推荐使用 Web 模式（更直观）
-   - 默认配置即可使用，无需复杂设置
-   - 如需 AI 功能，配置 OpenAI API Key
+### 2.3 桌面版（推荐给非开发者）
 
-2. **日常使用**
-   - **Windows**：双击 `start.bat` 启动
-   - **macOS/Linux**：手动启动前后端或使用 Docker
-   - 在浏览器中上传聊天记录
-   - 关闭服务窗口即停止服务
+到 Releases 下载 `QQReport-v2.0.0-win64.zip`，解压到任意目录，双击 `QQReport.exe` 即可。
+绿色版：整个目录拷走就能用，数据在 `QQReport/data/`。
 
-3. **高级用法**
-   - 使用命令行模式批量处理
-   - 自定义分析参数（编辑 `config.py`）
-   - 部署到服务器供多人使用
+自己打包：
 
-## 🤝 贡献
+```bash
+python tools/build.py              # 正式构建（windowed，双击不弹黑框）
+python tools/build.py --console    # 调试构建（带控制台，看得到 traceback）
+python tools/build.py --no-zip     # 只出目录，不压 zip
+```
 
-欢迎提交 Issue 和 Pull Request！
+产物 `dist/QQReport/QQReport.exe` + 同级 `web/dist/`，另有一个 `dist/QQReport-v2.0.0-win64.zip`。
 
-## 📄 版权声明
+---
 
-**作者**：Huixi & Jingkun
+## 3. 从 v1 升级
 
-**开源协议**：AGPL-3.0 License
+**v2 是一次重写，不是改造；v1 的代码已经从仓库里删掉了。**
 
-本项目采用 GNU Affero General Public License v3.0 开源协议。
+| | v1（旧） | v2（当前） |
+| --- | --- | --- |
+| 后端 | Flask + `backend/app.py` | FastAPI + `app/server.py` |
+| 前端 | `frontend/`（旧脚手架） | `web/`（Vue 3 + Vite + TS） |
+| 存储 | MySQL（可选 JSON） | SQLite（`data/qqreport.db`），无需外部服务 |
+| 启动 | `start.bat` 拉起前后端两个进程 | `python -m app.main`，单进程 |
+| 报告 | Jinja2 模板服务器渲染 | 后端算数据、前端渲染、可导出单文件 HTML |
+| 解析 | 读 `content.text`（渲染结果） | 读 `elements`（真实零件） |
 
-### ⚠️ 重要声明
+- **v1 全部代码已删除**：`analyzer.py` / `personal_analyzer.py` / `report_generator.py` /
+  `image_generator.py` / `utils.py` / `logger.py` / `main.py` / `config.example.py` /
+  `start.bat` / `backend/` / `frontend/` / `templates/` / `resources/` /
+  `Dockerfile` / `docker-compose.yml` / `DOCKER.md` / `requirements.txt`。
+  不留兼容层、不留 `if old_version`、不留 deprecated 分支。
+- **要看旧实现**：完整归档在 git tag `upstream-base`，`git checkout upstream-base` 即可。
+- **数据目录**：v1 把产物写到 `runtime_outputs/` 和 `exports/`；v2 统一在 `data/`
+  （`uploads/` / `reports/` / `cache/` / `logs/` + `qqreport.db`）。
+  升级不需要迁移旧数据，两边互不干扰；旧目录留着不影响运行。
+- **v1 的 Docker 部署没有了**。v2 是桌面应用（`QQReport.exe`），不以服务端形态分发；
+  `upstream-base` 里的 Dockerfile 随时可以拿回来，但它跑的是 v1 的代码。
 
-1. **禁止商业用途**：本软件为开源软件，**严禁用于任何商业用途**。未经作者书面许可，不得将本软件用于商业目的，包括但不限于：
-   - 作为商业产品的一部分
-   - 提供商业服务
-   - 收取费用或盈利
-   - 其他任何形式的商业行为
+---
 
-2. **开源义务**：如果您修改本软件并通过网络提供服务，必须向用户提供修改后的完整源代码。
+## 4. 目录结构
 
-3. **个人使用**：本软件仅供个人学习、研究和非商业用途使用。
+```text
+qqreport/
+├─ app/                     # v2 主程序（Python 包）
+│  ├─ main.py               # 入口：解析参数、起服务、开窗口
+│  ├─ launcher.py           # uvicorn 启动器（挑端口 / 等就绪 / 打开浏览器）
+│  ├─ server.py             # FastAPI 装配：/api 路由 + web/dist 静态资源 + SPA catch-all
+│  ├─ pipeline.py           # 12 段流水线（见下）
+│  ├─ api/                  # HTTP 层
+│  │  ├─ jobs.py            #   上传与任务：建任务、跑流水线、SSE 进度
+│  │  └─ reports.py         #   报告读取 / 列表 / 删除 / 导出
+│  ├─ core/                 # 分析内核（纯计算，不碰 IO）
+│  │  ├─ segment.py         #   分词封装（jieba_fast，回退 jieba）+ 停用词
+│  │  ├─ words.py           #   词频、新词发现（PMI + 邻接熵）、词频重算
+│  │  ├─ stats.py           #   14 个常规榜
+│  │  ├─ extra.py           #   手滑榜 + 文件三榜
+│  │  ├─ chains.py          #   复读接龙检测
+│  │  ├─ memes.py           #   长梗挖掘与分类
+│  │  ├─ wordpair.py        #   拼词候选（两个字粘成一个词）
+│  │  ├─ variants.py        #   梗变体归并（拼音/字面/上下文三路 + union-find）
+│  │  └─ resources/         #   随包分发的停用词表
+│  ├─ ingest/               # 读入与清洗
+│  │  ├─ qce.py             #   QCE 导出解析（json / ijson / orjson）
+│  │  ├─ elements.py        #   消息元素（文本/图片/文件/合并转发）提取
+│  │  ├─ filters.py         #   系统消息、机器人、空消息过滤
+│  │  ├─ identity.py        #   同一人多个群名片归并
+│  │  ├─ models.py          #   NormalizedMessage 等中间结构
+│  │  └─ privacy.py         #   三档隐私裁剪
+│  ├─ render/               # 报告组装
+│  │  ├─ report.py          #   report.json 结构
+│  │  ├─ themes.py          #   4 套主题 + 自定义主题加载
+│  │  ├─ avatars.py         #   头像压缩与 data URI 内嵌
+│  │  └─ ai.py              #   OpenAI 点评（可选、默认关闭）
+│  └─ infra/                # 基础设施
+│     ├─ paths.py           #   数据目录解析（绿色版 / LOCALAPPDATA）
+│     ├─ db.py              #   SQLite 存取
+│     └─ log.py             #   日志
+├─ web/                     # 前端（Vue 3 + Vite + TS）
+│  ├─ src/                  #   源码（views / components / themes / store）
+│  └─ scripts/              #   构建辅助（单文件打包、自检、mock）
+├─ tests/                   # pytest 用例（18 个 test_*.py + 夹具）
+├─ tools/
+│  ├─ build.py              # PyInstaller 打包脚本
+│  ├─ build.spec            # 打包配置
+│  └─ entry.py              # 打包入口（调 app.main:main）
+├─ pyproject.toml           # 打包配置、依赖、pytest/ruff 设置
+└─ LICENSE                  # AGPL-3.0
+```
 
-4. **免责声明**：本软件按"现状"提供，不提供任何明示或暗示的担保。使用本软件产生的任何后果由使用者自行承担。
+### 流水线 12 段
 
-5. **数据安全**：请妥善保管您的聊天记录数据，作者不对数据泄露或丢失承担责任。
+| # | 阶段 | 做什么 |
+| --- | --- | --- |
+| 1 | `load` | 读导出文件、解头像 zip |
+| 2 | `identity` | 合并同一人的多个群名片 |
+| 3 | `filter` | 剔除系统消息与机器人 |
+| 4 | `segment` | 分词 |
+| 5 | `words` | 发现新词与热词 |
+| 6 | `stats` | 计算 14 个常规榜 |
+| 7 | `memes` | 挖长梗 |
+| 8 | `chains` | 找接龙 |
+| 9 | `avatars` | 处理头像 |
+| 10 | `render` | 组装报告 |
+| 11 | `privacy` | 隐私裁剪 |
+| 12 | `save` | 写入报告文件 |
 
-## 🙏 致谢
+---
 
-- [qq-chat-exporter](https://github.com/shuakami/qq-chat-exporter) - QQ 聊天记录导出工具
-- [jieba](https://github.com/fxsjy/jieba) - 中文分词库
+## 5. 开发
 
-## 📮 联系方式
+### 5.1 环境
 
-- GitHub: [@ZiHuixi](https://github.com/ZiHuixi) & [@Jingkun Yu](https://github.com/yujingkun1)
-- 项目地址: https://github.com/ZiHuixi/QQgroup-annual-report-analyzer
+- Python **3.10+**（实测 3.11.5）
+- Node **18+**（只在改前端时需要；实测 22.22.0）
+
+### 5.2 装依赖
+
+```bash
+python -m pip install -e ".[dev]"
+```
+
+`[dev]` 里有 `pytest`、`httpx`（FastAPI TestClient 需要）、`pyinstaller`；
+代码检查用的 `ruff` 单独放在 `[lint]` 里（离线环境装不上 ruff 时不该拖垮开发环境）：
+
+```bash
+python -m pip install -e ".[dev,lint]"   # 需要跑 ruff 时
+```
+**依赖只有一个来源：`pyproject.toml`。** v1 那份扁平 `requirements.txt`
+（还带着 jinja2 / playwright / python-dotenv / pymysql）已经随 v1 一起删掉了，
+别再`pip install -r requirements.txt`。
+
+### 5.3 跑测试
+
+```bash
+python -m pytest tests/ -q
+```
+
+Windows 上中文断言信息需要 UTF-8 输出，否则 pytest 自己会抛 `UnicodeEncodeError`：
+
+```bash
+# PowerShell
+$env:PYTHONIOENCODING = "utf-8"; python -m pytest tests/ -q
+# cmd
+set PYTHONIOENCODING=utf-8 && python -m pytest tests/ -q
+# bash
+PYTHONIOENCODING=utf-8 python -m pytest tests/ -q
+```
+
+其中 P0 / P1 级的**全部已修**并补了回归用例，剩下的都是「不影响正确性、但值得记一笔」的行为说明。
+
+需要真数据的用例统一打 `@pytest.mark.real`，并靠环境变量 `QQREPORT_REAL_EXPORT` 指向真实导出文件后才会跑：
+
+```bash
+QQREPORT_REAL_EXPORT=/path/to/export.json python -m pytest tests/ -q -m real
+```
+
+### 5.4 代码检查
+
+```bash
+python -m ruff check app/          # 需先 pip install -e ".[lint]"
+```
+
+`pyproject.toml` 里只开了 **E9 / F63 / F7 / F82** 四条「一定是 Bug」的规则
+（未定义名、语法错误、`==` 写成 `=`、`__future__` 位置错）。
+没有开全量 E/F/W：现有 `app/` 上大约有 90 条风格问题（长行 24 条、未用 import 约 41 条、空 f-string 27 条），
+强推风格门禁只会让 PR 全红。想收紧就改 `[tool.ruff.lint] select`，然后一次性格式化。
+
+### 5.5 前端
+
+```bash
+cd web
+npm install
+npm run dev        # 开发服务器（5173，后端已放行这个源的 CORS）
+npm run build      # 构建到 web/dist/
+npm run typecheck  # 只跑 vue-tsc
+```
+
+后端 `app/server.py` 只从 `<program_dir>/web/dist`（或 `dist-single`）读静态资源；
+开发时请让 Vite 的 dev server 代理 `/api` 到后端端口。
+
+### 5.6 持续集成
+
+`.github/workflows/ci.yml`：push / PR 到 `main`、`v2` 时触发，
+Python **3.10 / 3.11 / 3.12** × **ubuntu-latest / windows-latest** 六格矩阵，
+每格 15 分钟超时。步骤是「装依赖 → `python -m app.main --version` 冒烟 → `pytest tests/ -q` → 可选 ruff」。
+CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会自动 skip，不影响后端逻辑的验证。
+
+---
+
+## 6. 隐私说明
+
+这是本项目的核心设计，值得单独讲清楚。
+
+**默认 `private` 模式什么都不隐藏。** 这不是偷懒，而是刻意的：报告只在你本机打开，
+把群名和昵称涂黑只会让自己看不懂。**隐私是导出分享时的事，不是分析时的事。**
+
+只有当你把报告发给别人（`share`）或公开发布（`public`）时，才需要脱敏，此时：
+
+| 字段 | `private` | `share` | `public` |
+| --- | --- | --- | --- |
+| 群号 `group_id` | 原样 | 隐藏 | 隐藏 |
+| QQ 号 `uin` | 原样 | 隐藏 | 隐藏（换成「群友 01」稳定假名） |
+| 资源 URL `resource_url` | 原样 | 隐藏 | 隐藏 |
+| 文件名 `filename` | 原样 | 隐藏 | 隐藏 |
+| 群名 `group_name` | 原样 | 原样 | 隐藏 |
+| 精确时间 `precise_time` | 原样 | 原样 | 隐藏 |
+| 头像 `avatar` | 原样 | 原样 | 隐藏 |
+
+「稳定假名」的意思是：同一个 uin 在同一份报告里永远是同一个「群友 NN」，
+跨榜单能对上号，但看不出是谁。
+
+裁剪发生在 `app/ingest/privacy.py`，是**数据层**的：被裁掉的字段根本不会进入
+`report.json`，也就不会出现在导出的 HTML 里。前端拿不到就渲染不出来，不存在「藏起来但还在 DOM 里」的问题。
+
+**其他几条边界：**
+
+- 除了可选的「AI 点评」，程序不发起任何外部网络请求。
+- AI 点评默认关闭；开启需要你自己填 API Key（存在本机设置里），且只发送**已经算好的榜单摘要**，不发送原始聊天记录。
+- 数据目录只写 `<程序目录>/data` 或 `%LOCALAPPDATA%\QQReport`，**不写临时目录、不写当前工作目录、不写用户主目录**。
+- 上传的原始导出文件不会被自动删除，需要你自己在界面上清理（`data/uploads/`）。
+
+---
+
+## 7. 许可证
+
+[GNU Affero General Public License v3.0](LICENSE)（AGPL-3.0）。
+
+Copyright (C) 2025 ZiHuixi & yujingkun1。
+
+简单说：你可以自由使用、修改、分发，但**如果你把它做成网络服务供他人使用，必须公开修改后的源码**。
+这是一份个人项目，选 AGPL 是为了防止有人拿它做闭源的付费群报告服务。
+
+---
+
+## 8. 致谢
 
 
 
 ---
 
-## ⚖️ 法律声明
+## 9. 免责声明
 
-**版权所有 © 2025 Huixi & Jingkun**
-
-本项目为开源软件，采用 AGPL-3.0 协议。**严禁用于任何商业用途**。
-
-- 本项目仅供个人学习、研究和非商业用途使用
-- 未经作者书面许可，不得将本软件用于任何商业目的
-- 使用本软件即表示您同意遵守上述条款
-- 请遵守相关法律法规和平台服务条款
-
-如有任何问题或建议，欢迎通过 GitHub Issues 联系我们。
-
-## Star History
-
-[![Star History Chart](https://api.star-history.com/svg?repos=QQgroup-annual-report-analyzer/QQgroup-annual-report-analyzer&type=date&legend=top-left)](https://www.star-history.com/#QQgroup-annual-report-analyzer/QQgroup-annual-report-analyzer&type=date&legend=top-left)
+本项目仅用于**自己所在的群、且已获得群成员知情同意**的聊天记录分析。
+请勿用于分析他人聊天记录、请勿公开传播包含他人隐私的报告。
+导出与使用数据前请遵守当地法律法规与群规。

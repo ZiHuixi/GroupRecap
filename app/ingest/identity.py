@@ -1,0 +1,327 @@
+# -*- coding: utf-8 -*-
+"""身份归并：把 13 种 sender key 组合收敛成「一个人」。
+
+实测结论（真实 63.7 MiB 导出）：
+
+* sender 的 key 组合共 13 种，uin 缺失的 3870 条**全部**是系统消息。
+* name == groupCard 的 54177 条完全一致、0 条不等，26839 条无 groupCard
+  —— 开了 preferGroupMemberName 后 name 就是群名片。
+* uin 3131352968 有 6 种群名片。
+* uin 会退化成字符串 "0"（16 条，全是撤回系统消息），同一个 uid 的真实 uin
+  不变 —— 所以必须先建 uid -> 真实 uin 的映射，否则同一个人的消息会被拆开。
+
+归并分三遍：
+
+1. uid -> uin 回填：同一 uid 取出现最多的真实 uin。
+2. name -> uin 回填：只处理仍然没有 uin 的消息，且该名字在全量数据里
+   只能对应**唯一**一个真实 uin（宁缺毋滥，避免同名误并）。
+3. 聚合别名与展示名。
+
+归并主键优先级：真实 uin > uid:<uid> > unknown。
+"""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+
+from .models import NormalizedMessage, Sender, SenderRef
+
+#: uin 为这些值时视为「没有 uin」。
+NULL_UINS = frozenset({"", "0", "None", "none", "null"})
+#: 完全没有身份时的占位键。
+UNKNOWN_KEY = "unknown"
+
+
+def _norm(value: Optional[str]) -> str:
+    if value is None:
+        return ""
+    text = str(value).strip()
+    if text in NULL_UINS:
+        return ""
+    return text
+
+
+def _dedupe(values: Iterable[str]) -> Tuple[str, ...]:
+    seen: Dict[str, None] = {}
+    for value in values:
+        text = (value or "").strip()
+        if text and text not in seen:
+            seen[text] = None
+    return tuple(seen)
+
+
+def _key_for(uin: str, uid: str) -> str:
+    if uin:
+        return uin
+    if uid:
+        return "uid:" + uid
+    return UNKNOWN_KEY
+
+
+@dataclass(frozen=True, slots=True)
+class IdentityIndex:
+    """一次归并的结果。"""
+
+    senders: Dict[str, Sender]
+    #: uid -> 真实 uin（回填用）
+    uid_to_uin: Dict[str, str]
+    #: name / groupCard / nickname -> 真实 uin（唯一匹配时才有）
+    name_to_uin: Dict[str, str]
+    #: uid -> 归并后的 sender key
+    uid_to_key: Dict[str, str]
+    #: uin -> 归并后的 sender key
+    uin_to_key: Dict[str, str]
+    #: 回填后仍出现 >1 种群名片的身份（真正「改过名片的人」）
+    merged_keys: Tuple[str, ...]
+    #: 原始 sender.uin 维度上出现 >1 种群名片的个数（含 "0" 伪身份，= 11）
+    raw_multi_card_uins: Tuple[str, ...]
+    #: 出现过 >1 个昵称的身份
+    renamed_nicknames: Tuple[str, ...]
+    #: uin 退化为 "0" 的消息数
+    null_uin_messages: int
+    #: 靠 name 回填成功合并的消息数
+    name_backfilled: int
+    #: 缺 uin 且缺 uid 的消息数
+    no_identity_messages: int
+
+    def get(self, key: str) -> Optional[Sender]:
+        return self.senders.get(key)
+
+    def name_of(self, key: str) -> str:
+        sender = self.senders.get(key)
+        return sender.display_name if sender else key
+
+    def key_of(self, ref: SenderRef) -> str:
+        """单条消息的 sender -> 归并主键。"""
+
+        uid = (ref.uid or "").strip()
+        uin = _norm(ref.uin) or self.uid_to_uin.get(uid, "")
+        if not uin:
+            for candidate in (ref.group_card, ref.name, ref.nickname):
+                text = (candidate or "").strip()
+                if text:
+                    resolved = self.name_to_uin.get(text, "")
+                    if resolved:
+                        uin = resolved
+                        break
+        return _key_for(uin, uid)
+
+    def key_of_uin(self, uin: Optional[str]) -> Optional[str]:
+        """uin -> 归并主键；未登记返回 None（例如 @ 了一个已退群的人）。"""
+
+        text = _norm(uin)
+        if not text:
+            return None
+        return self.uin_to_key.get(text)
+
+    def key_of_mention(self, mention) -> Optional[str]:
+        """@ 元素 -> 归并主键。先按 uin，再按 uid，最后按名字。"""
+
+        key = self.key_of_uin(getattr(mention, "uin", None))
+        if key:
+            return key
+        uid = (getattr(mention, "uid", "") or "").strip()
+        if uid:
+            resolved = self.uid_to_key.get(uid)
+            if resolved:
+                return resolved
+        name = (getattr(mention, "name", "") or "").strip()
+        if name:
+            uin = self.name_to_uin.get(name)
+            if uin:
+                return self.uin_to_key.get(uin)
+        return None
+
+    def sort_key(self, key: str) -> str:
+        """稳定排序键：优先按 uin 的数值序，其次按 key 字面。
+
+        同分榜单必须可复现，不能依赖 dict 插入顺序。
+        """
+
+        sender = self.senders.get(key)
+        uin = sender.uin if sender and sender.uin else ""
+        if uin.isdigit():
+            return "0" + uin.zfill(12)
+        return "1" + key
+
+
+def build_identity_index(messages: Sequence[NormalizedMessage]) -> IdentityIndex:
+    """三遍扫描完成归并，见模块 docstring。"""
+
+    # ---- pass 1: uid -> 真实 uin（取出现次数最多的那个） ----
+    uid_uin_counter: Dict[str, Counter] = defaultdict(Counter)
+    null_uin_messages = 0
+    no_identity_messages = 0
+
+    for message in messages:
+        ref = message.sender
+        uin = _norm(ref.uin)
+        uid = (ref.uid or "").strip()
+        if ref.uin is not None and not uin:
+            null_uin_messages += 1
+        if not uin and not uid:
+            no_identity_messages += 1
+        if uid and uin:
+            uid_uin_counter[uid][uin] += 1
+
+    uid_to_uin: Dict[str, str] = {
+        uid: counter.most_common(1)[0][0] for uid, counter in uid_uin_counter.items()
+    }
+
+    # ---- pass 2: name -> 唯一真实 uin ----
+    name_candidates: Dict[str, set] = defaultdict(set)
+    for message in messages:
+        ref = message.sender
+        uin = _norm(ref.uin) or uid_to_uin.get((ref.uid or "").strip(), "")
+        if not uin:
+            continue
+        for candidate in (ref.group_card, ref.name, ref.nickname):
+            text = (candidate or "").strip()
+            if text:
+                name_candidates[text].add(uin)
+    name_to_uin: Dict[str, str] = {
+        name: next(iter(uins)) for name, uins in name_candidates.items() if len(uins) == 1
+    }
+
+    # ---- pass 3: 聚合 ----
+    group_cards: Dict[str, List[str]] = defaultdict(list)
+    nicknames: Dict[str, List[str]] = defaultdict(list)
+    remarks: Dict[str, List[str]] = defaultdict(list)
+    names: Dict[str, List[str]] = defaultdict(list)
+    titles: Dict[str, List[str]] = defaultdict(list)
+    card_counter: Dict[str, Counter] = defaultdict(Counter)
+    name_counter: Dict[str, Counter] = defaultdict(Counter)
+    counts: Counter = Counter()
+    uid_of_key: Dict[str, str] = {}
+    uin_of_key: Dict[str, str] = {}
+    name_backfilled = 0
+    raw_card_map: Dict[str, set] = defaultdict(set)
+
+    for message in messages:
+        ref: SenderRef = message.sender
+        raw_uid = (ref.uid or "").strip()
+        uin = _norm(ref.uin) or uid_to_uin.get(raw_uid, "")
+        if not uin:
+            for candidate in (ref.group_card, ref.name, ref.nickname):
+                text = (candidate or "").strip()
+                if text:
+                    resolved = name_to_uin.get(text, "")
+                    if resolved:
+                        uin = resolved
+                        name_backfilled += 1
+                        break
+        key = _key_for(uin, raw_uid)
+        counts[key] += 1
+        if raw_uid and key not in uid_of_key:
+            uid_of_key[key] = raw_uid
+        if uin:
+            uin_of_key[key] = uin
+        if ref.group_card:
+            group_cards[key].append(ref.group_card.strip())
+            card_counter[key][ref.group_card.strip()] += 1
+        if ref.title:
+            titles[key].append(ref.title.strip())
+        if ref.nickname:
+            nicknames[key].append(ref.nickname.strip())
+        if ref.remark:
+            remarks[key].append(ref.remark.strip())
+        if ref.name:
+            names[key].append(ref.name.strip())
+            name_counter[key][ref.name.strip()] += 1
+        if ref.group_card:
+            raw_card_map[_norm(ref.uin) or "0"].add(ref.group_card.strip())
+
+    senders: Dict[str, Sender] = {}
+    for key, count in counts.items():
+        cards = _dedupe(group_cards[key])
+        nicks = _dedupe(nicknames[key])
+        rems = _dedupe(remarks[key])
+        other_names = _dedupe(names[key])
+        aliases = _dedupe(list(cards) + list(nicks) + list(rems) + list(other_names))
+        display = _pick_display_name(
+            cards, card_counter[key], _dedupe(names[key]), name_counter[key], nicks, rems, key
+        )
+        senders[key] = Sender(
+            key=key,
+            uin=uin_of_key.get(key),
+            uid=uid_of_key.get(key),
+            display_name=display,
+            aliases=aliases,
+            group_cards=cards,
+            nicknames=nicks,
+            remarks=rems,
+            message_count=count,
+            is_bot=False,
+            title=_pick_title(titles[key]),
+        )
+
+    merged = tuple(sorted(k for k, s in senders.items() if len(s.group_cards) > 1))
+    renamed = tuple(sorted(k for k, s in senders.items() if len(s.nicknames) > 1))
+    raw_multi = tuple(sorted(k for k, v in raw_card_map.items() if len(v) > 1))
+
+    uin_to_key = {s.uin: k for k, s in senders.items() if s.uin}
+    return IdentityIndex(
+        senders=senders,
+        uid_to_uin=uid_to_uin,
+        name_to_uin=name_to_uin,
+        uid_to_key={uid: _key_for(uid_to_uin.get(uid, ""), uid) for uid in uid_uin_counter},
+        uin_to_key=uin_to_key,
+        merged_keys=merged,
+        raw_multi_card_uins=raw_multi,
+        renamed_nicknames=renamed,
+        null_uin_messages=null_uin_messages,
+        name_backfilled=name_backfilled,
+        no_identity_messages=no_identity_messages,
+    )
+
+
+def _pick_display_name(
+    cards: Sequence[str],
+    card_counts: Counter,
+    names: Sequence[str],
+    name_counts: Counter,
+    nicknames: Sequence[str],
+    remarks: Sequence[str],
+    key: str,
+) -> str:
+    """展示名选择策略。
+
+    1. 出现次数最多的群名片（同票取最后出现的）—— 年度报告里「他在这个群
+       最常用的名字」比「最后一次改名」更有代表性
+    2. 出现次数最多的 sender.name —— preferGroupMemberName 下 name 就是群名片，
+       两者 54177 条完全一致；没有 groupCard 的 26839 条里 name 仍有值
+    3. 昵称
+    4. 备注
+    5. uin:<uin> / uid:<uid> / unknown
+    """
+
+    if cards:
+        order = {name: index for index, name in enumerate(cards)}
+        return max(cards, key=lambda name: (card_counts[name], order[name]))
+    if names:
+        order = {name: index for index, name in enumerate(names)}
+        return max(names, key=lambda name: (name_counts[name], order[name]))
+    if nicknames:
+        return nicknames[-1]
+    if remarks:
+        return remarks[-1]
+    return key
+
+
+def _pick_title(titles: Sequence[str]) -> str:
+    """群头衔取众数。
+
+    实测同一 uin 的头衔恒定（既带又不带 title 的 uin = 0 个），所以这里只是
+    为了稳妥：真出现多个取出现次数最多的，同票取最后出现的那个。
+    """
+    if not titles:
+        return ""
+    counter = Counter(titles)
+    top = max(counter.values())
+    for value in reversed(titles):
+        if counter[value] == top:
+            return value
+    return titles[-1]
+

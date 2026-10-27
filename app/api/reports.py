@@ -1,0 +1,596 @@
+# -*- coding: utf-8 -*-
+"""HTTP 接口层：把 app/pipeline.py 包成前端认的那几个 endpoint。
+
+路由清单（与 web/src/api.ts 一一对应）：
+
+* POST /api/report                 上传导出文件，起一个后台分析，回 report_id
+* GET  /api/report/{id}            取完整 report.json
+* GET  /api/report/{id}/status     轮询进度（SSE 不可用时的退路）
+* GET  /api/report/{id}/events     SSE 进度流
+* GET  /api/report/{id}/html       自包含 HTML
+* GET  /api/report/{id}/words      热词（给「拼词微调」面板用）
+* POST /api/report/{id}/words/merge  手工合并两个词
+* GET  /api/themes                 主题列表
+* POST /api/ai/copy                AI 文案（用户自填 key）
+* GET  /api/health                 健康检查（桌面壳用它判断服务起来了没）
+
+设计上的三条硬规矩：
+
+1. **接口层不写业务逻辑**。所有计算在 pipeline / core 里，这里只做参数解析、
+   错误转 HTTP 状态、以及把结果换个形状。
+2. **上传的文件必须落到 data/uploads/ 而不是系统临时目录**。用户可能在分析
+   到一半的时候关掉程序，落到临时目录会被系统清理，重跑时找不到源文件。
+3. **不信任 URL 里的 report_id**。它会被拼进文件路径，必须先过白名单正则，
+   再解析成绝对路径做一次「仍在 reports/ 之内」的包含性检查——Windows 上
+   反斜杠的父目录写法靠前者挡，符号链接与 8.3 短名靠后者挡。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+
+from ..infra import db as db_module
+from ..infra import paths as paths_module
+from ..pipeline import AnalyzeOptions, new_report_id, run_analysis
+from .jobs import REGISTRY, start_job
+
+router = APIRouter(prefix="/api")
+
+#: 上传大小上限。QCE 导出的 8 万条群聊约 64 MiB；给到 512 MiB 足够容纳
+#: 百万条的超大群，同时挡住「手滑选了整个磁盘镜像」。
+MAX_UPLOAD_BYTES = 512 * 1024 * 1024
+
+#: 允许的扩展名。QCE 导出的报告是 .json；.zip 不在这里收（头像包单独传）。
+ALLOWED_SUFFIXES = {".json"}
+
+#: report_id 的白名单。new_report_id() 产出 20261027-143012-a1b2c3 这种形状，
+#: 只含数字/字母/短线。**这个正则就是路径穿越的第一道闸门**：点、斜杠、反斜杠、
+#: 冒号一律进不来，所以父目录写法与绝对路径在拼路径之前就被拒。
+_REPORT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+#: 这些一级路径永远不该被 SPA 兜底吞掉（server.py 用它）。
+RESERVED_PREFIXES = frozenset({"api", "docs", "redoc", "openapi.json"})
+
+
+# ------------------------------------------------------------------ 小工具
+
+
+def _paths(request: Optional[Request] = None):
+    """取本次请求所属 app 的数据目录。
+
+    优先用 app.state.paths（每个 create_app 一份，互不干扰），取不到才回退到
+    模块级单例。后者只为兼容 python -m app.main 与直接调用 paths_module.get()。
+    """
+
+    if request is not None:
+        holder = getattr(request.app.state, "paths", None)
+        if holder is not None:
+            return holder
+    return paths_module.get()
+
+
+def _database(request: Optional[Request] = None):
+    """取本次请求所属 app 的数据库（取法与 _paths 相同的两级回退）。"""
+
+    if request is not None:
+        holder = getattr(request.app.state, "db", None)
+        if holder is not None:
+            return holder
+    return db_module.get()
+
+
+def _bad(message: str, status: int = 400) -> HTTPException:
+    return HTTPException(status_code=status, detail=message)
+
+
+def _bool(value: Optional[str], default: bool = False) -> bool:
+    if value is None:
+        return default
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _unlink_quietly(path: Path) -> None:
+    try:
+        path.unlink()
+    except OSError:
+        pass
+
+
+def _report_path(report_id: str, request: Optional[Request] = None) -> Path:
+    """把 URL 里的 report_id 变成 reports/<id>.json，越界一律 404。
+
+    两道检查：① 白名单正则（挡住所有路径分隔符与父目录）；② 解析成绝对路径后
+    必须仍在 reports/ 之内（挡住软链与 Windows 8.3 短名之类的旁路）。失败统一
+    抛 404——对攻击者不透露「格式不对」与「文件不存在」的区别。
+    """
+
+    if not _REPORT_ID_RE.match(str(report_id or "")):
+        raise _bad("没有这个报告: %s" % report_id, 404)
+    root = _paths(request).reports
+    path = root / (report_id + ".json")
+    try:
+        resolved = path.resolve()
+        root_resolved = root.resolve()
+    except OSError as exc:  # pragma: no cover - 极端文件系统错误
+        raise _bad("没有这个报告: %s" % report_id, 404) from exc
+    if resolved != root_resolved and root_resolved not in resolved.parents:
+        raise _bad("没有这个报告: %s" % report_id, 404)
+    return path
+
+
+async def _json_body(request: Request) -> Dict[str, Any]:
+    """读 JSON 请求体，非法一律 400（而不是让解析异常冒成 500）。"""
+
+    try:
+        body = await request.json()
+    except Exception as exc:  # noqa: BLE001 - 任何解析失败都算客户端错误
+        raise _bad("请求体必须是合法的 JSON") from exc
+    if not isinstance(body, dict):
+        raise _bad("请求体必须是一个 JSON 对象")
+    return body
+
+
+def _limit_text(limit: int) -> str:
+    """把字节上限说成人话（小于 1 MiB 时不要显示成「0 MiB」）。"""
+
+    if limit >= 1024 * 1024:
+        value = limit / (1024 * 1024)
+        if abs(value - round(value)) < 1e-9:
+            return "%d MiB" % int(round(value))
+        return "%.1f MiB" % value
+    if limit >= 1024:
+        return "%.1f KiB" % (limit / 1024.0)
+    return "%d 字节" % limit
+
+
+#: 13 位毫秒时间戳的合理下界（2001-09-09）。用户把日期填错成 20260 年时用它兜底。
+_MIN_DATE_MS = 1_000_000_000_000
+
+
+def _parse_date_to_ms(value: Optional[str], *, end_of_day: bool = False) -> int:
+    """把前端的 YYYY-MM-DD 解析成毫秒时间戳，失败返回 0（= 不限）。
+
+    只认 ISO 日期与 YYYY/MM/DD 两种写法；空串、非法值一律当「不限」，
+    不报错——上传页的时间范围是可选的辅助条件，填错不该挡住分析。
+    """
+
+    if not value:
+        return 0
+    text = str(value).strip().replace("/", "-")
+    if not text:
+        return 0
+    try:
+        parsed = date.fromisoformat(text[:10])
+    except ValueError:
+        return 0
+    base = datetime(parsed.year, parsed.month, parsed.day, tzinfo=timezone.utc)
+    ms = int(base.timestamp() * 1000)
+    if ms < _MIN_DATE_MS:
+        return 0
+    if end_of_day:
+        ms += 86_400_000 - 1
+    return ms
+
+
+def _date_range(start_date: Optional[str], end_date: Optional[str]) -> Tuple[int, int]:
+    """把两个日期字符串换成 AnalyzeOptions 要的毫秒区间；起止颠倒时自动交换。"""
+
+    start_ms = _parse_date_to_ms(start_date)
+    end_ms = _parse_date_to_ms(end_date, end_of_day=True)
+    if start_ms and end_ms and start_ms > end_ms:
+        start_ms, end_ms = _parse_date_to_ms(end_date), _parse_date_to_ms(start_date, end_of_day=True)
+    return start_ms, end_ms
+
+
+def _save_upload(upload: UploadFile, target: Path) -> int:
+    """把上传的文件写到 target，返回字节数。超限立刻中断并删掉半截文件。"""
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    written = 0
+    with target.open("wb") as handle:
+        while True:
+            chunk = upload.file.read(1024 * 1024)
+            if not chunk:
+                break
+            written += len(chunk)
+            if written > MAX_UPLOAD_BYTES:
+                handle.close()
+                _unlink_quietly(target)
+                raise _bad("文件超过 %s 上限" % _limit_text(MAX_UPLOAD_BYTES), 413)
+            handle.write(chunk)
+    return written
+
+
+def _check_upload(upload: Optional[UploadFile], expected: str, message: str) -> bool:
+    """先校验后缀再落盘；返回「是否真的带了这个文件」。"""
+
+    if upload is None or not upload.filename:
+        return False
+    if Path(upload.filename).suffix.lower() != expected:
+        raise _bad(message)
+    return True
+
+
+# ------------------------------------------------------------------ 上传与分析
+
+
+@router.post("/report")
+async def create_report(
+    request: Request,
+    file: UploadFile = File(...),
+    avatars: Optional[UploadFile] = File(None),
+    auto_select: Optional[str] = Form(None),
+    use_stopwords: Optional[str] = Form(None),
+    start_date: Optional[str] = Form(None),
+    end_date: Optional[str] = Form(None),
+    ai_enabled: Optional[str] = Form(None),
+) -> Dict[str, Any]:
+    """收下导出文件，起一个后台分析任务。"""
+
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in ALLOWED_SUFFIXES:
+        raise _bad("只支持 .json（QQ Chat Exporter 导出的报告）")
+
+    #: 头像包的后缀必须先校验：否则主文件已经落盘才报 400，会留下孤儿的 upload
+    has_avatars = _check_upload(avatars, ".zip", "头像包必须是 .zip")
+
+    report_id = new_report_id()
+    data_paths = _paths(request)
+    data_paths.ensure()
+
+    export_path = data_paths.uploads / (report_id + ".json")
+    size = _save_upload(file, export_path)
+    if size == 0:
+        _unlink_quietly(export_path)
+        raise _bad("文件是空的")
+
+    avatar_path = ""
+    if has_avatars:
+        target = data_paths.uploads / (report_id + "-avatars.zip")
+        try:
+            _save_upload(avatars, target)
+        except HTTPException:
+            #: 头像包超限时主文件也不该孤零零留着
+            _unlink_quietly(export_path)
+            raise
+        avatar_path = str(target)
+
+    #: auto_select=True 表示「自动剔机器人」；关掉它就把过滤权全交给用户
+    auto = _bool(auto_select, True)
+    start_ms, end_ms = _date_range(start_date, end_date)
+    options = AnalyzeOptions(
+        use_stopwords=_bool(use_stopwords, True),
+        drop_bots=auto,
+        start_ms=start_ms,
+        end_ms=end_ms,
+        avatars_path=avatar_path,
+        title="",
+    )
+    #: ai_enabled 目前只影响前端是否带上 key，后端不预生成文案（省调用费）
+    _ = _bool(ai_enabled, False)
+    start_job(report_id, str(export_path), options, str(data_paths.reports / (report_id + ".json")))
+    return {
+        "report_id": report_id,
+        "stage": "queued",
+        "auto_select": auto,
+        "start_ms": start_ms,
+        "end_ms": end_ms,
+    }
+
+
+@router.post("/report/sync")
+async def create_report_sync(
+    request: Request,
+    file: UploadFile = File(...),
+    avatars: Optional[UploadFile] = File(None),
+    auto_select: Optional[str] = Form(None),
+    use_stopwords: Optional[str] = Form(None),
+    start_date: Optional[str] = Form(None),
+    end_date: Optional[str] = Form(None),
+) -> Dict[str, Any]:
+    """同步分析（给命令行/测试用，网页不用这个：8 万条要等 20 秒）。"""
+
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in ALLOWED_SUFFIXES:
+        raise _bad("只支持 .json")
+
+    has_avatars = _check_upload(avatars, ".zip", "头像包必须是 .zip")
+
+    report_id = new_report_id()
+    data_paths = _paths(request)
+    data_paths.ensure()
+    export_path = data_paths.uploads / (report_id + ".json")
+    _save_upload(file, export_path)
+
+    avatar_path = ""
+    if has_avatars:
+        target = data_paths.uploads / (report_id + "-avatars.zip")
+        try:
+            _save_upload(avatars, target)
+        except HTTPException:
+            _unlink_quietly(export_path)
+            raise
+        avatar_path = str(target)
+
+    start_ms, end_ms = _date_range(start_date, end_date)
+    try:
+        result = run_analysis(
+            str(export_path),
+            options=AnalyzeOptions(
+                use_stopwords=_bool(use_stopwords, True),
+                drop_bots=_bool(auto_select, True),
+                start_ms=start_ms,
+                end_ms=end_ms,
+                avatars_path=avatar_path,
+            ),
+            report_id=report_id,
+            output_path=str(data_paths.reports / (report_id + ".json")),
+        )
+    except Exception as exc:  # noqa: BLE001
+        #: 内部异常原文（含解析器行列号、真实路径）只进日志，不回显给客户端
+        _log_failure(report_id, exc)
+        raise _bad("分析失败，请确认这是一份完整的 QCE 导出文件", 500) from exc
+    payload = dict(result.report)
+    payload["report_id"] = report_id
+    return payload
+
+
+def _log_failure(report_id: str, exc: BaseException) -> None:
+    """把同步分析的真实异常写进日志；客户端只看到一句人话。"""
+
+    try:
+        from ..infra import log as log_module
+
+        log_module.get("api").exception("报告 %s 分析失败: %s", report_id, exc)
+    except Exception:  # noqa: BLE001 - 日志写不进去也不能影响响应
+        pass
+
+
+# ------------------------------------------------------------------ 读取
+
+
+@router.get("/report/{report_id}")
+async def get_report(report_id: str, request: Request) -> Dict[str, Any]:
+    job = REGISTRY.get(report_id)
+    if job is not None and job.report is not None:
+        return job.report
+    path = _report_path(report_id, request)
+    if not path.exists():
+        raise _bad("没有这个报告: %s" % report_id, 404)
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise _bad("报告文件损坏: %s" % report_id, 500) from exc
+
+
+@router.get("/report/{report_id}/status")
+async def get_status(report_id: str, request: Request) -> Dict[str, Any]:
+    job = REGISTRY.get(report_id)
+    if job is None:
+        # 可能是上次运行时落盘的报告：当成已完成
+        path = _report_path(report_id, request)
+        if path.exists():
+            return {
+                "report_id": report_id,
+                "stage": "done",
+                "message": "报告已生成",
+                "progress": 1.0,
+                "done": True,
+                "json_bytes": path.stat().st_size,
+            }
+        raise _bad("没有这个任务: %s" % report_id, 404)
+    return job.snapshot()
+
+
+def _sse(event: str, payload: Dict[str, Any]) -> str:
+    body = json.dumps(payload, ensure_ascii=False)
+    return "event: %s\ndata: %s\n\n" % (event, body)
+
+
+@router.get("/report/{report_id}/events")
+async def stream_events(report_id: str) -> StreamingResponse:
+    """SSE 进度流：先补齐已经发生过的事件，再等后续。"""
+
+    job = REGISTRY.get(report_id)
+    if job is None:
+        raise _bad("没有这个任务: %s" % report_id, 404)
+
+    async def generator():
+        cursor = 0
+        idle = 0
+        while True:
+            while cursor < len(job.events):
+                event, payload = job.events[cursor]
+                cursor += 1
+                yield _sse(event, payload)
+                idle = 0
+            if job.done or job.error:
+                if job.error:
+                    yield _sse("error", {"message": job.error})
+                # done 允许空 data：前端解析失败也当完成
+                yield "event: done\ndata: \n\n"
+                return
+            idle += 1
+            # 每 0.15 秒看一眼，20 秒没有任何新事件就发一个心跳注释帧，
+            # 避免中间的代理/浏览器把长连接掐掉
+            if idle % 133 == 0:
+                yield ": ping\n\n"
+            await asyncio.sleep(0.15)
+
+    return StreamingResponse(
+        generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get("/report/{report_id}/html")
+async def get_html(report_id: str, request: Request) -> Response:
+    """自包含 HTML：把报告 JSON 塞进前端构建产物，单文件可离线打开。"""
+
+    job = REGISTRY.get(report_id)
+    report: Optional[Dict[str, Any]] = None
+    if job is not None and job.report is not None:
+        report = job.report
+    else:
+        path = _report_path(report_id, request)
+        if not path.exists():
+            raise _bad("没有这个报告: %s" % report_id, 404)
+        try:
+            report = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise _bad("报告文件损坏: %s" % report_id, 500) from exc
+
+    shell = _standalone_shell()
+    if shell is None:
+        # 前端还没构建：退化成「下载 JSON」，比报 500 有用
+        return Response(
+            content=json.dumps(report, ensure_ascii=False),
+            media_type="application/json",
+            headers={"Content-Disposition": 'attachment; filename="%s.json"' % report_id},
+        )
+    payload = json.dumps(report, ensure_ascii=False, separators=(",", ":"))
+    # </script> 必须转义，否则报告正文里出现这个字符串会把页面截断
+    payload = payload.replace("</", "<\\/")
+    html = shell.replace('"__QQREPORT_DATA__"', payload)
+    return Response(
+        content=html,
+        media_type="text/html; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="%s.html"' % report_id},
+    )
+
+
+def _standalone_shell() -> Optional[str]:
+    """读前端构建出来的 standalone.html 模板。
+
+    构建脚本会把它放在 web/dist/standalone.html，并用 __QQREPORT_DATA__
+    占位符表示「报告 JSON 插这里」。找不到就返回 None。
+    """
+
+    root = paths_module.program_dir()
+    for candidate in (
+        root / "web" / "dist" / "standalone.html",
+        root / "web" / "dist-standalone" / "standalone.html",
+    ):
+        if candidate.exists():
+            return candidate.read_text(encoding="utf-8")
+    return None
+
+
+# ------------------------------------------------------------------ 热词微调
+
+
+@router.get("/report/{report_id}/words")
+async def get_words(report_id: str, request: Request) -> Dict[str, Any]:
+    """返回热词表 + 拼词建议（拼词微调面板的数据源）。"""
+
+    report = await get_report(report_id, request)
+    words = report.get("topWords") or []
+    job = REGISTRY.get(report_id)
+    pairs: List[Dict[str, Any]] = []
+    if job is not None and getattr(job, "word_pairs", None):
+        pairs = job.word_pairs
+    return {"words": words, "pairs": pairs}
+
+
+@router.post("/report/{report_id}/words/merge")
+async def merge_words(report_id: str, request: Request) -> Dict[str, Any]:
+    """把两个词合成一个（用户手工微调），结果记进 SQLite 的词表。
+
+    这里只写词表、不动已有的 report.json：合并是「下次生成时生效」的事，
+    当场改旧报告会让同一份文件前后不一致。
+    """
+
+    body = await _json_body(request)
+    word = str(body.get("word") or "").strip()
+    if not word:
+        raise _bad("word 不能为空")
+    group_id = str(body.get("group_id") or "")
+
+    raw_weight = body.get("weight", 1000)
+    if raw_weight is None or raw_weight == "":
+        raw_weight = 1000
+    try:
+        weight = int(raw_weight)
+    except (TypeError, ValueError) as exc:
+        raise _bad("weight 必须是整数") from exc
+
+    database = _database(request)
+    entry_id = database.add_lexicon(word, group_id=group_id, kind="word", weight=weight)
+    return {"ok": True, "id": entry_id, "word": word}
+
+
+# ------------------------------------------------------------------ 主题与 AI
+
+
+@router.get("/themes")
+async def get_themes(request: Request) -> List[Dict[str, Any]]:
+    """主题列表。内置 4 套写在 Python 里，用户主题从 data/themes/ 读。"""
+
+    from ..render.themes import builtin_themes, user_themes
+
+    themes = list(builtin_themes())
+    themes.extend(user_themes(_paths(request).root / "themes"))
+    return themes
+
+
+@router.post("/ai/copy")
+async def ai_copy(request: Request) -> Dict[str, Any]:
+    """AI 文案：用户自己填 key，我们不内置也没有默认 key。"""
+
+    body = await _json_body(request)
+    api_key = request.headers.get("X-API-Key") or str(body.get("api_key") or "")
+    if not api_key:
+        raise _bad("没有 API Key：请在设置里填一个（本程序不内置 key）", 400)
+    report_id = str(body.get("report_id") or "")
+    scope = str(body.get("scope") or "overview")
+    prompt = str(body.get("prompt") or "")
+    if not report_id:
+        raise _bad("report_id 不能为空")
+    report = await get_report(report_id, request)
+    from ..render.ai import compose_copy
+
+    text = compose_copy(
+        report,
+        scope=scope,
+        prompt=prompt,
+        api_key=api_key,
+        base_url=str(body.get("base_url") or ""),
+    )
+    return {"text": text}
+
+
+# ------------------------------------------------------------------ 杂项
+
+
+@router.get("/health")
+async def health(request: Request) -> Dict[str, Any]:
+    """健康检查。reports 是已有报告的数量，reports_dir 才是目录路径。"""
+
+    data_paths = _paths(request)
+    try:
+        report_count = len(_database(request).list_reports(limit=1000))
+    except Exception:  # noqa: BLE001 - 健康检查绝不能因为数据库问题而 500
+        report_count = len(list(data_paths.reports.glob("*.json")))
+    return {
+        "ok": True,
+        "version": _version(),
+        "data_root": str(data_paths.root),
+        "portable": data_paths.portable,
+        "reports": report_count,
+        "reports_dir": str(data_paths.reports),
+    }
+
+
+def _version() -> str:
+    from .. import __version__
+
+    return __version__

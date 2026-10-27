@@ -1,0 +1,165 @@
+# -*- coding: utf-8 -*-
+"""归一化数据模型。
+
+设计约束（Phase A）：
+
+* 全部为 frozen dataclass + slots —— 8 万条消息常驻内存时，属性字典是主要开销。
+* 不引用任何配置模块；所有可调参数都由调用方显式传入。
+* MessageKind 由 content.elements 推导，**不**使用 msg.type——
+  实测纯图消息的 msg.type 仍然是 "text"（16287 条）。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+from typing import Optional, Tuple
+
+#: 东八区相对 UTC 的固定偏移（秒）。中国大陆 1991 年后无夏令时。
+SHANGHAI_OFFSET_SECONDS = 8 * 3600
+_MS_PER_HOUR = 3_600_000
+
+
+class MessageKind(str, Enum):
+    """消息主类型（按优先级从高到低判定，见 ingest.elements）。"""
+
+    SYSTEM = "system"
+    FORWARD = "forward"
+    CARD = "card"
+    TEXT = "text"
+    STICKER = "sticker"
+    IMAGE = "image"
+    VIDEO = "video"
+    AUDIO = "audio"
+    FILE = "file"
+    FACE = "face"
+    WALLET = "wallet"
+    EMPTY = "empty"
+
+
+@dataclass(frozen=True, slots=True)
+class Resource:
+    """content.resources / 图片元素里的一个附件。"""
+
+    kind: str
+    filename: str = ""
+    size: int = 0
+    width: int = 0
+    height: int = 0
+    url: str = ""
+    md5: str = ""
+    subtype: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class SenderRef:
+    """单条消息上携带的发送者原始字段（可能只出现一部分）。
+
+    实测 sender 的 key 组合共 13 种，uin 缺失的 3870 条全部是系统消息。
+    """
+
+    uin: Optional[str] = None
+    uid: Optional[str] = None
+    name: str = ""
+    nickname: str = ""
+    group_card: str = ""
+    remark: str = ""
+    title: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Sender:
+    """身份归并后的一个人。
+
+    key 是归并主键：真实 uin 优先，否则 uid:<uid>，否则 unknown。
+    aliases 依次是群名片 / 昵称 / 备注 / 其余出现过的 name（去重、保序）。
+    """
+
+    key: str
+    uin: Optional[str]
+    uid: Optional[str]
+    display_name: str
+    aliases: Tuple[str, ...]
+    group_cards: Tuple[str, ...] = ()
+    nicknames: Tuple[str, ...] = ()
+    remarks: Tuple[str, ...] = ()
+    message_count: int = 0
+    is_bot: bool = False
+    #: 群头衔（QQ 群里的「专属头衔」）。同一 uin 的头衔实测恒定，所以是静态属性。
+    title: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Mention:
+    """一个 @ 元素。at_type 1 = @全体成员，2 = @某人。"""
+
+    uid: str = ""
+    uin: Optional[str] = None
+    name: str = ""
+    at_type: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class ReplyRef:
+    """回复元素的引用目标。"""
+
+    message_id: str = ""
+    sender_uin: Optional[str] = None
+    sender_name: str = ""
+    preview: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class NormalizedMessage:
+    """一条被归一化后的消息。
+
+    text 是**只由 text 元素拼出来的**正文：content.text 里含
+    "[图片:xxx]" / "@名字" 之类的占位符，实测比 text 元素多出 1,042,665 字符，
+    因此不能拿 content.text 再正则剥占位符。
+    """
+
+    index: int
+    message_id: str
+    seq: str
+    timestamp_ms: int
+    hour: int
+    kind: MessageKind
+    text: str
+    sender: SenderRef
+    mentions: Tuple[Mention, ...] = ()
+    reply_to: Optional[ReplyRef] = None
+    resources: Tuple[Resource, ...] = ()
+    has_link: bool = False
+    is_system: bool = False
+    is_recalled: bool = False
+    system_subtype: Optional[int] = None
+    image_count: int = 0
+    sticker_count: int = 0
+    face_count: int = 0
+    forward_count: int = 0
+    forward_message_count: int = 0
+    card_title: str = ""
+    has_video: bool = False
+    has_audio: bool = False
+    has_file: bool = False
+    has_wallet: bool = False
+
+    @property
+    def char_count(self) -> int:
+        return len(self.text)
+
+    @property
+    def sender_key_hint(self) -> str:
+        """未归并前的临时键，仅用于给 build_identity_index 参考。"""
+
+        if self.sender.uin and self.sender.uin not in ("", "0"):
+            return self.sender.uin
+        if self.sender.uid:
+            return "uid:" + self.sender.uid
+        return "unknown"
+
+
+def hour_from_ms(timestamp_ms: int) -> int:
+    """毫秒时间戳 → 东八区小时（0-23），整数运算，不构造 datetime。"""
+
+    return ((timestamp_ms // _MS_PER_HOUR) + 8) % 24

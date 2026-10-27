@@ -1,0 +1,21 @@
+# web/ 自己的忽略规则
+# 注意：仓库根的 .gitignore 里有 `*.html` 与 `*.json` 两条全局规则（为的是不把导出的
+# 聊天记录与单文件产物带进仓库）。这里逐条把 web/ 真正需要入库的源码文件放回来，
+# 否则 index.html 会被忽略、构建直接跑不起来。
+
+node_modules/
+dist/
+dist-standalone/
+dist-single/
+.vite/
+
+# 自检产物（截图 / DOM 文本快照）
+scripts/_smoke/
+
+# 文件工具的临时锁（0 字节，别入库）
+.dsh-ops-update-*.lock
+
+# 以下三个是源码或夹具，必须入库（覆盖根 .gitignore 的 *.html / *.json）
+!index.html
+!preview.html
+!scripts/mock.json

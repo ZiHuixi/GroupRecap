@@ -1,0 +1,9 @@
+/* 主题索引：index.css 由 main.ts 引入，一次性装好四套内置主题。
+   切换到某个主题时，store.applyTheme() 会把对应变量写进 :root 的行内样式
+   （优先级高于这里的规则），因此后端下发的主题也能覆盖内置值。 */
+
+@import "./base.css";
+@import "./classic.css";
+@import "./cyber.css";
+@import "./paper.css";
+@import "./vivid.css";

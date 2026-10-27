@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>预览 · QQ 群聊年度报告</title>
+    <style>
+      :root { color-scheme: dark; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: #0d1017;
+        color: #f2f4f8;
+        font: 14px/1.7 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      }
+      .box { max-width: 600px; padding: 32px; }
+      h1 { font-size: 18px; margin: 0 0 12px; }
+      p { color: #8c94a6; margin: 0 0 8px; }
+      code { color: #e8b34b; }
+      a { color: #7aa2f7; }
+    </style>
+  </head>
+  <body>
+    <!--
+      本地预览壳：不起后端、也不需要 vite dev server。
+      它把 dist/index.html 的构建产物搬到当前文档，并注入 scripts/mock.json 当报告数据。
+
+          npm run build && npm run mock && npm run serve
+          http://127.0.0.1:4173/preview.html
+
+      两种挂载方式都支持：
+        · serve.mjs 把 dist/ 当根（./index.html + ./mock.json）
+        · 其他静态服务器把 web/ 当根（./dist/index.html + ./scripts/mock.json）
+    -->
+    <div class="box" id="box">
+      <h1>正在装载构建产物…</h1>
+      <p>读取 <code>dist/index.html</code> 与 <code>scripts/mock.json</code>，注入后直接打开报告页。</p>
+      <p>如果一直停在这里，说明还没构建：先跑 <code>npm run build &amp;&amp; npm run mock</code>。</p>
+    </div>
+    <script type="module">
+      const box = document.getElementById('box')
+
+      function fail(msg) {
+        box.innerHTML =
+          '<h1>装载失败</h1><p>' + msg + '</p>' +
+          '<p>也可以直接打开 <a href="./mock.html">/mock.html</a>（serve.mjs 提供）。</p>'
+      }
+
+      // 依次尝试「dist 当根」与「web 当根」两种布局
+      const LAYOUTS = ['', 'dist/']
+
+      function withPrefix(prefix, path) {
+        return './' + prefix + path
+      }
+
+      async function pick(prefix, path) {
+        const res = await fetch(withPrefix(prefix, path), { cache: 'no-store' })
+        if (!res.ok) throw new Error(withPrefix(prefix, path) + ' → HTTP ' + res.status)
+        return res
+      }
+
+      async function load() {
+        let prefix = null
+        let htmlRes = null
+        let mockRes = null
+        for (const p of LAYOUTS) {
+          try {
+            htmlRes = await pick(p, 'index.html')
+            mockRes = await pick(p, 'mock.json')
+            prefix = p
+            break
+          } catch {
+            /* 换下一种布局 */
+          }
+        }
+        if (prefix === null) {
+          throw new Error('找不到 index.html / mock.json，请先 npm run build && npm run mock')
+        }
+
+        const html = await htmlRes.text()
+        const mock = await mockRes.json()
+        const doc = new DOMParser().parseFromString(html, 'text/html')
+
+        // 1) 用构建产物的 body 结构替换壳（里面是 <div id="app"></div>）
+        document.body.innerHTML = doc.body.innerHTML
+        document.body.className = doc.body.className
+
+        // 2) 搬样式表
+        for (const link of doc.querySelectorAll('link[rel="stylesheet"]')) {
+          const href = (link.getAttribute('href') || '').replace(/^\.\//, '')
+          const tag = document.createElement('link')
+          tag.rel = 'stylesheet'
+          tag.href = './' + prefix + href
+          document.head.appendChild(tag)
+        }
+
+        // 3) 先注入 mock，再执行入口脚本（顺序不能反）
+        window.__REPORT_MOCK__ = mock
+        window.__REPORT_MOCK_CLAIMED__ = false
+        window.dispatchEvent(new Event('report-mock-ready'))
+
+        for (const script of doc.querySelectorAll('script[src]')) {
+          const src = (script.getAttribute('src') || '').replace(/^\.\//, '')
+          const tag = document.createElement('script')
+          tag.type = 'module'
+          tag.src = './' + prefix + src
+          document.body.appendChild(tag)
+        }
+
+        if (location.hash.length <= 1) location.hash = '#/report'
+      }
+
+      load().catch((err) => fail(String((err && err.message) || err)))
+    </script>
+  </body>
+</html>

@@ -1,0 +1,3025 @@
+{
+  "meta": {
+    "group_name": "摆烂研究所",
+    "group_id": "123456789",
+    "group_avatar": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "title": "摆烂研究所 · 2026 年度报告",
+    "exporter": "QCE",
+    "qce_version": "4.2.1",
+    "source_file": "群聊导出_2026.json",
+    "source_bytes": 128450112,
+    "streamed": true,
+    "time_range": {
+      "start": "2025-12-24T13:36:00.000+08:00",
+      "end": "2026-10-20T04:00:00.000+08:00",
+      "days": 299.6
+    },
+    "total_messages": 81016,
+    "analyzed_messages": 66131,
+    "filter": {
+      "totalInput": 81016,
+      "kept": 66131,
+      "textMessages": 49833,
+      "textlessKept": 16298,
+      "droppedTotal": 14885,
+      "dropped": {
+        "system": 4456,
+        "bot": 10429
+      },
+      "bots": [
+        {
+          "key": "bot0",
+          "name": "QQ群助手",
+          "uin": "10001",
+          "message_count": 8921,
+          "reasons": [
+            "消息频率稳定到毫秒",
+            "内容 100% 重复模板",
+            "无互动行为"
+          ]
+        },
+        {
+          "key": "bot1",
+          "name": "签到机器人",
+          "uin": "10002",
+          "message_count": 1508,
+          "reasons": [
+            "每日固定时间点触发",
+            "只发送签到卡片"
+          ]
+        }
+      ]
+    },
+    "identity": {
+      "senders": 30,
+      "multi_card_count": 11,
+      "merged_identities": []
+    },
+    "timings": {
+      "load": 2.9,
+      "total": 12.3
+    },
+    "generated_at": "2026-10-20 12:00:03",
+    "warnings": [
+      "部分消息缺少时间戳，已按文件顺序推断"
+    ]
+  },
+  "leaderboards": {
+    "talkative": {
+      "title": "话痨榜",
+      "unit": "条",
+      "entries": [
+        {
+          "rank": 1,
+          "name": "永雏晦夕",
+          "uin": "3131352968",
+          "sender_key": "u0",
+          "value": 4363,
+          "display": "4,363 条",
+          "message_count": 4363
+        },
+        {
+          "rank": 2,
+          "name": "三分钟热度",
+          "uin": "3131353927",
+          "sender_key": "u7",
+          "value": 3992,
+          "display": "3,992 条",
+          "message_count": 3992
+        },
+        {
+          "rank": 3,
+          "name": "摆烂研究所",
+          "uin": "3131354886",
+          "sender_key": "u14",
+          "value": 3621,
+          "display": "3,621 条",
+          "message_count": 3621
+        },
+        {
+          "rank": 4,
+          "name": "路过的假面",
+          "uin": "3131355845",
+          "sender_key": "u21",
+          "value": 3250,
+          "display": "3,250 条",
+          "message_count": 3250
+        },
+        {
+          "rank": 5,
+          "name": "柠檬精",
+          "uin": "3131356804",
+          "sender_key": "u28",
+          "value": 2880,
+          "display": "2,880 条",
+          "message_count": 2880
+        },
+        {
+          "rank": 6,
+          "name": "差不多得了",
+          "uin": "3131353653",
+          "sender_key": "u5",
+          "value": 2509,
+          "display": "2,509 条",
+          "message_count": 2509
+        },
+        {
+          "rank": 7,
+          "name": "咖啡因依赖",
+          "uin": "3131354612",
+          "sender_key": "u12",
+          "value": 2138,
+          "display": "2,138 条",
+          "message_count": 2138
+        },
+        {
+          "rank": 8,
+          "name": "透明的雨",
+          "uin": "3131355571",
+          "sender_key": "u19",
+          "value": 1767,
+          "display": "1,767 条",
+          "message_count": 1767
+        },
+        {
+          "rank": 9,
+          "name": "秃头小宝贝",
+          "uin": "3131356530",
+          "sender_key": "u26",
+          "value": 1396,
+          "display": "1,396 条",
+          "message_count": 1396
+        },
+        {
+          "rank": 10,
+          "name": "图书馆战神",
+          "uin": "3131353379",
+          "sender_key": "u3",
+          "value": 1025,
+          "display": "1,025 条",
+          "message_count": 1025
+        }
+      ]
+    },
+    "characters": {
+      "title": "字数榜",
+      "unit": "字",
+      "entries": [
+        {
+          "rank": 1,
+          "name": "永雏晦夕",
+          "uin": "3131352968",
+          "sender_key": "u0",
+          "value": 1284000,
+          "display": "1,284,000 字",
+          "message_count": 1284000
+        },
+        {
+          "rank": 2,
+          "name": "三分钟热度",
+          "uin": "3131353927",
+          "sender_key": "u7",
+          "value": 1174860,
+          "display": "1,174,860 字",
+          "message_count": 1174860
+        },
+        {
+          "rank": 3,
+          "name": "摆烂研究所",
+          "uin": "3131354886",
+          "sender_key": "u14",
+          "value": 1065720,
+          "display": "1,065,720 字",
+          "message_count": 1065720
+        },
+        {
+          "rank": 4,
+          "name": "路过的假面",
+          "uin": "3131355845",
+          "sender_key": "u21",
+          "value": 956580,
+          "display": "956,580 字",
+          "message_count": 956580
+        },
+        {
+          "rank": 5,
+          "name": "柠檬精",
+          "uin": "3131356804",
+          "sender_key": "u28",
+          "value": 847440,
+          "display": "847,440 字",
+          "message_count": 847440
+        },
+        {
+          "rank": 6,
+          "name": "差不多得了",
+          "uin": "3131353653",
+          "sender_key": "u5",
+          "value": 738300,
+          "display": "738,300 字",
+          "message_count": 738300
+        },
+        {
+          "rank": 7,
+          "name": "咖啡因依赖",
+          "uin": "3131354612",
+          "sender_key": "u12",
+          "value": 629160,
+          "display": "629,160 字",
+          "message_count": 629160
+        },
+        {
+          "rank": 8,
+          "name": "透明的雨",
+          "uin": "3131355571",
+          "sender_key": "u19",
+          "value": 520020,
+          "display": "520,020 字",
+          "message_count": 520020
+        },
+        {
+          "rank": 9,
+          "name": "秃头小宝贝",
+          "uin": "3131356530",
+          "sender_key": "u26",
+          "value": 410880,
+          "display": "410,880 字",
+          "message_count": 410880
+        },
+        {
+          "rank": 10,
+          "name": "图书馆战神",
+          "uin": "3131353379",
+          "sender_key": "u3",
+          "value": 301740,
+          "display": "301,740 字",
+          "message_count": 301740
+        }
+      ]
+    },
+    "long_winded": {
+      "title": "长文王",
+      "unit": "字",
+      "entries": [
+        {
+          "rank": 1,
+          "name": "永雏晦夕",
+          "uin": "3131352968",
+          "sender_key": "u0",
+          "value": 4820,
+          "display": "4,820 字",
+          "message_count": 4820
+        },
+        {
+          "rank": 2,
+          "name": "三分钟热度",
+          "uin": "3131353927",
+          "sender_key": "u7",
+          "value": 4410,
+          "display": "4,410 字",
+          "message_count": 4410
+        },
+        {
+          "rank": 3,
+          "name": "摆烂研究所",
+          "uin": "3131354886",
+          "sender_key": "u14",
+          "value": 4001,
+          "display": "4,001 字",
+          "message_count": 4001
+        },
+        {
+          "rank": 4,
+          "name": "路过的假面",
+          "uin": "3131355845",
+          "sender_key": "u21",
+          "value": 3591,
+          "display": "3,591 字",
+          "message_count": 3591
+        },
+        {
+          "rank": 5,
+          "name": "柠檬精",
+          "uin": "3131356804",
+          "sender_key": "u28",
+          "value": 3181,
+          "display": "3,181 字",
+          "message_count": 3181
+        },
+        {
+          "rank": 6,
+          "name": "差不多得了",
+          "uin": "3131353653",
+          "sender_key": "u5",
+          "value": 2772,
+          "display": "2,772 字",
+          "message_count": 2772
+        },
+        {
+          "rank": 7,
+          "name": "咖啡因依赖",
+          "uin": "3131354612",
+          "sender_key": "u12",
+          "value": 2362,
+          "display": "2,362 字",
+          "message_count": 2362
+        },
+        {
+          "rank": 8,
+          "name": "透明的雨",
+          "uin": "3131355571",
+          "sender_key": "u19",
+          "value": 1952,
+          "display": "1,952 字",
+          "message_count": 1952
+        },
+        {
+          "rank": 9,
+          "name": "秃头小宝贝",
+          "uin": "3131356530",
+          "sender_key": "u26",
+          "value": 1542,
+          "display": "1,542 字",
+          "message_count": 1542
+        },
+        {
+          "rank": 10,
+          "name": "图书馆战神",
+          "uin": "3131353379",
+          "sender_key": "u3",
+          "value": 1133,
+          "display": "1,133 字",
+          "message_count": 1133
+        }
+      ]
+    },
+    "repeater": {
+      "title": "复读机",
+      "unit": "次",
+      "entries": [
+        {
+          "rank": 1,
+          "name": "永雏晦夕",
+          "uin": "3131352968",
+          "sender_key": "u0",
+          "value": 512,
+          "display": "512 次",
+          "message_count": 512
+        },
+        {
+          "rank": 2,
+          "name": "三分钟热度",
+          "uin": "3131353927",
+          "sender_key": "u7",
+          "value": 468,
+          "display": "468 次",
+          "message_count": 468
+        },
+        {
+          "rank": 3,
+          "name": "摆烂研究所",
+          "uin": "3131354886",
+          "sender_key": "u14",
+          "value": 425,
+          "display": "425 次",
+          "message_count": 425
+        },
+        {
+          "rank": 4,
+          "name": "路过的假面",
+          "uin": "3131355845",
+          "sender_key": "u21",
+          "value": 381,
+          "display": "381 次",
+          "message_count": 381
+        },
+        {
+          "rank": 5,
+          "name": "柠檬精",
+          "uin": "3131356804",
+          "sender_key": "u28",
+          "value": 338,
+          "display": "338 次",
+          "message_count": 338
+        },
+        {
+          "rank": 6,
+          "name": "差不多得了",
+          "uin": "3131353653",
+          "sender_key": "u5",
+          "value": 294,
+          "display": "294 次",
+          "message_count": 294
+        },
+        {
+          "rank": 7,
+          "name": "咖啡因依赖",
+          "uin": "3131354612",
+          "sender_key": "u12",
+          "value": 251,
+          "display": "251 次",
+          "message_count": 251
+        },
+        {
+          "rank": 8,
+          "name": "透明的雨",
+          "uin": "3131355571",
+          "sender_key": "u19",
+          "value": 207,
+          "display": "207 次",
+          "message_count": 207
+        },
+        {
+          "rank": 9,
+          "name": "秃头小宝贝",
+          "uin": "3131356530",
+          "sender_key": "u26",
+          "value": 164,
+          "display": "164 次",
+          "message_count": 164
+        },
+        {
+          "rank": 10,
+          "name": "图书馆战神",
+          "uin": "3131353379",
+          "sender_key": "u3",
+          "value": 120,
+          "display": "120 次",
+          "message_count": 120
+        }
+      ]
+    },
+    "image_lover": {
+      "title": "图片狂魔",
+      "unit": "张",
+      "entries": [
+        {
+          "rank": 1,
+          "name": "永雏晦夕",
+          "uin": "3131352968",
+          "sender_key": "u0",
+          "value": 2876,
+          "display": "2,876 张",
+          "message_count": 2876
+        },
+        {
+          "rank": 2,
+          "name": "三分钟热度",
+          "uin": "3131353927",
+          "sender_key": "u7",
+          "value": 2632,
+          "display": "2,632 张",
+          "message_count": 2632
+        },
+        {
+          "rank": 3,
+          "name": "摆烂研究所",
+          "uin": "3131354886",
+          "sender_key": "u14",
+          "value": 2387,
+          "display": "2,387 张",
+          "message_count": 2387
+        },
+        {
+          "rank": 4,
+          "name": "路过的假面",
+          "uin": "3131355845",
+          "sender_key": "u21",
+          "value": 2143,
+          "display": "2,143 张",
+          "message_count": 2143
+        },
+        {
+          "rank": 5,
+          "name": "柠檬精",
+          "uin": "3131356804",
+          "sender_key": "u28",
+          "value": 1898,
+          "display": "1,898 张",
+          "message_count": 1898
+        },
+        {
+          "rank": 6,
+          "name": "差不多得了",
+          "uin": "3131353653",
+          "sender_key": "u5",
+          "value": 1654,
+          "display": "1,654 张",
+          "message_count": 1654
+        },
+        {
+          "rank": 7,
+          "name": "咖啡因依赖",
+          "uin": "3131354612",
+          "sender_key": "u12",
+          "value": 1409,
+          "display": "1,409 张",
+          "message_count": 1409
+        },
+        {
+          "rank": 8,
+          "name": "透明的雨",
+          "uin": "3131355571",
+          "sender_key": "u19",
+          "value": 1165,
+          "display": "1,165 张",
+          "message_count": 1165
+        },
+        {
+          "rank": 9,
+          "name": "秃头小宝贝",
+          "uin": "3131356530",
+          "sender_key": "u26",
+          "value": 920,
+          "display": "920 张",
+          "message_count": 920
+        },
+        {
+          "rank": 10,
+          "name": "图书馆战神",
+          "uin": "3131353379",
+          "sender_key": "u3",
+          "value": 676,
+          "display": "676 张",
+          "message_count": 676
+        }
+      ]
+    },
+    "forward_king": {
+      "title": "合并转发王",
+      "unit": "次",
+      "entries": [
+        {
+          "rank": 1,
+          "name": "永雏晦夕",
+          "uin": "3131352968",
+          "sender_key": "u0",
+          "value": 344,
+          "display": "344 次",
+          "message_count": 344
+        },
+        {
+          "rank": 2,
+          "name": "三分钟热度",
+          "uin": "3131353927",
+          "sender_key": "u7",
+          "value": 315,
+          "display": "315 次",
+          "message_count": 315
+        },
+        {
+          "rank": 3,
+          "name": "摆烂研究所",
+          "uin": "3131354886",
+          "sender_key": "u14",
+          "value": 286,
+          "display": "286 次",
+          "message_count": 286
+        },
+        {
+          "rank": 4,
+          "name": "路过的假面",
+          "uin": "3131355845",
+          "sender_key": "u21",
+          "value": 256,
+          "display": "256 次",
+          "message_count": 256
+        },
+        {
+          "rank": 5,
+          "name": "柠檬精",
+          "uin": "3131356804",
+          "sender_key": "u28",
+          "value": 227,
+          "display": "227 次",
+          "message_count": 227
+        },
+        {
+          "rank": 6,
+          "name": "差不多得了",
+          "uin": "3131353653",
+          "sender_key": "u5",
+          "value": 198,
+          "display": "198 次",
+          "message_count": 198
+        },
+        {
+          "rank": 7,
+          "name": "咖啡因依赖",
+          "uin": "3131354612",
+          "sender_key": "u12",
+          "value": 169,
+          "display": "169 次",
+          "message_count": 169
+        },
+        {
+          "rank": 8,
+          "name": "透明的雨",
+          "uin": "3131355571",
+          "sender_key": "u19",
+          "value": 139,
+          "display": "139 次",
+          "message_count": 139
+        },
+        {
+          "rank": 9,
+          "name": "秃头小宝贝",
+          "uin": "3131356530",
+          "sender_key": "u26",
+          "value": 110,
+          "display": "110 次",
+          "message_count": 110
+        },
+        {
+          "rank": 10,
+          "name": "图书馆战神",
+          "uin": "3131353379",
+          "sender_key": "u3",
+          "value": 81,
+          "display": "81 次",
+          "message_count": 81
+        }
+      ]
+    },
+    "replier": {
+      "title": "回复狂",
+      "unit": "次",
+      "entries": [
+        {
+          "rank": 1,
+          "name": "永雏晦夕",
+          "uin": "3131352968",
+          "sender_key": "u0",
+          "value": 6210,
+          "display": "6,210 次",
+          "message_count": 6210
+        },
+        {
+          "rank": 2,
+          "name": "三分钟热度",
+          "uin": "3131353927",
+          "sender_key": "u7",
+          "value": 5682,
+          "display": "5,682 次",
+          "message_count": 5682
+        },
+        {
+          "rank": 3,
+          "name": "摆烂研究所",
+          "uin": "3131354886",
+          "sender_key": "u14",
+          "value": 5154,
+          "display": "5,154 次",
+          "message_count": 5154
+        },
+        {
+          "rank": 4,
+          "name": "路过的假面",
+          "uin": "3131355845",
+          "sender_key": "u21",
+          "value": 4626,
+          "display": "4,626 次",
+          "message_count": 4626
+        },
+        {
+          "rank": 5,
+          "name": "柠檬精",
+          "uin": "3131356804",
+          "sender_key": "u28",
+          "value": 4099,
+          "display": "4,099 次",
+          "message_count": 4099
+        },
+        {
+          "rank": 6,
+          "name": "差不多得了",
+          "uin": "3131353653",
+          "sender_key": "u5",
+          "value": 3571,
+          "display": "3,571 次",
+          "message_count": 3571
+        },
+        {
+          "rank": 7,
+          "name": "咖啡因依赖",
+          "uin": "3131354612",
+          "sender_key": "u12",
+          "value": 3043,
+          "display": "3,043 次",
+          "message_count": 3043
+        },
+        {
+          "rank": 8,
+          "name": "透明的雨",
+          "uin": "3131355571",
+          "sender_key": "u19",
+          "value": 2515,
+          "display": "2,515 次",
+          "message_count": 2515
+        },
+        {
+          "rank": 9,
+          "name": "秃头小宝贝",
+          "uin": "3131356530",
+          "sender_key": "u26",
+          "value": 1987,
+          "display": "1,987 次",
+          "message_count": 1987
+        },
+        {
+          "rank": 10,
+          "name": "图书馆战神",
+          "uin": "3131353379",
+          "sender_key": "u3",
+          "value": 1459,
+          "display": "1,459 次",
+          "message_count": 1459
+        }
+      ]
+    },
+    "replied": {
+      "title": "被回复最多",
+      "unit": "次",
+      "entries": [
+        {
+          "rank": 1,
+          "name": "永雏晦夕",
+          "uin": "3131352968",
+          "sender_key": "u0",
+          "value": 5980,
+          "display": "5,980 次",
+          "message_count": 5980
+        },
+        {
+          "rank": 2,
+          "name": "三分钟热度",
+          "uin": "3131353927",
+          "sender_key": "u7",
+          "value": 5472,
+          "display": "5,472 次",
+          "message_count": 5472
+        },
+        {
+          "rank": 3,
+          "name": "摆烂研究所",
+          "uin": "3131354886",
+          "sender_key": "u14",
+          "value": 4963,
+          "display": "4,963 次",
+          "message_count": 4963
+        },
+        {
+          "rank": 4,
+          "name": "路过的假面",
+          "uin": "3131355845",
+          "sender_key": "u21",
+          "value": 4455,
+          "display": "4,455 次",
+          "message_count": 4455
+        },
+        {
+          "rank": 5,
+          "name": "柠檬精",
+          "uin": "3131356804",
+          "sender_key": "u28",
+          "value": 3947,
+          "display": "3,947 次",
+          "message_count": 3947
+        },
+        {
+          "rank": 6,
+          "name": "差不多得了",
+          "uin": "3131353653",
+          "sender_key": "u5",
+          "value": 3438,
+          "display": "3,438 次",
+          "message_count": 3438
+        },
+        {
+          "rank": 7,
+          "name": "咖啡因依赖",
+          "uin": "3131354612",
+          "sender_key": "u12",
+          "value": 2930,
+          "display": "2,930 次",
+          "message_count": 2930
+        },
+        {
+          "rank": 8,
+          "name": "透明的雨",
+          "uin": "3131355571",
+          "sender_key": "u19",
+          "value": 2422,
+          "display": "2,422 次",
+          "message_count": 2422
+        },
+        {
+          "rank": 9,
+          "name": "秃头小宝贝",
+          "uin": "3131356530",
+          "sender_key": "u26",
+          "value": 1914,
+          "display": "1,914 次",
+          "message_count": 1914
+        },
+        {
+          "rank": 10,
+          "name": "图书馆战神",
+          "uin": "3131353379",
+          "sender_key": "u3",
+          "value": 1405,
+          "display": "1,405 次",
+          "message_count": 1405
+        }
+      ]
+    },
+    "at_sender": {
+      "title": "艾特狂",
+      "unit": "次",
+      "entries": [
+        {
+          "rank": 1,
+          "name": "永雏晦夕",
+          "uin": "3131352968",
+          "sender_key": "u0",
+          "value": 2103,
+          "display": "2,103 次",
+          "message_count": 2103
+        },
+        {
+          "rank": 2,
+          "name": "三分钟热度",
+          "uin": "3131353927",
+          "sender_key": "u7",
+          "value": 1924,
+          "display": "1,924 次",
+          "message_count": 1924
+        },
+        {
+          "rank": 3,
+          "name": "摆烂研究所",
+          "uin": "3131354886",
+          "sender_key": "u14",
+          "value": 1745,
+          "display": "1,745 次",
+          "message_count": 1745
+        },
+        {
+          "rank": 4,
+          "name": "路过的假面",
+          "uin": "3131355845",
+          "sender_key": "u21",
+          "value": 1567,
+          "display": "1,567 次",
+          "message_count": 1567
+        },
+        {
+          "rank": 5,
+          "name": "柠檬精",
+          "uin": "3131356804",
+          "sender_key": "u28",
+          "value": 1388,
+          "display": "1,388 次",
+          "message_count": 1388
+        },
+        {
+          "rank": 6,
+          "name": "差不多得了",
+          "uin": "3131353653",
+          "sender_key": "u5",
+          "value": 1209,
+          "display": "1,209 次",
+          "message_count": 1209
+        },
+        {
+          "rank": 7,
+          "name": "咖啡因依赖",
+          "uin": "3131354612",
+          "sender_key": "u12",
+          "value": 1030,
+          "display": "1,030 次",
+          "message_count": 1030
+        },
+        {
+          "rank": 8,
+          "name": "透明的雨",
+          "uin": "3131355571",
+          "sender_key": "u19",
+          "value": 852,
+          "display": "852 次",
+          "message_count": 852
+        },
+        {
+          "rank": 9,
+          "name": "秃头小宝贝",
+          "uin": "3131356530",
+          "sender_key": "u26",
+          "value": 673,
+          "display": "673 次",
+          "message_count": 673
+        },
+        {
+          "rank": 10,
+          "name": "图书馆战神",
+          "uin": "3131353379",
+          "sender_key": "u3",
+          "value": 494,
+          "display": "494 次",
+          "message_count": 494
+        }
+      ]
+    },
+    "at_received": {
+      "title": "被艾特最多",
+      "unit": "次",
+      "entries": [
+        {
+          "rank": 1,
+          "name": "永雏晦夕",
+          "uin": "3131352968",
+          "sender_key": "u0",
+          "value": 1888,
+          "display": "1,888 次",
+          "message_count": 1888
+        },
+        {
+          "rank": 2,
+          "name": "三分钟热度",
+          "uin": "3131353927",
+          "sender_key": "u7",
+          "value": 1728,
+          "display": "1,728 次",
+          "message_count": 1728
+        },
+        {
+          "rank": 3,
+          "name": "摆烂研究所",
+          "uin": "3131354886",
+          "sender_key": "u14",
+          "value": 1567,
+          "display": "1,567 次",
+          "message_count": 1567
+        },
+        {
+          "rank": 4,
+          "name": "路过的假面",
+          "uin": "3131355845",
+          "sender_key": "u21",
+          "value": 1407,
+          "display": "1,407 次",
+          "message_count": 1407
+        },
+        {
+          "rank": 5,
+          "name": "柠檬精",
+          "uin": "3131356804",
+          "sender_key": "u28",
+          "value": 1246,
+          "display": "1,246 次",
+          "message_count": 1246
+        },
+        {
+          "rank": 6,
+          "name": "差不多得了",
+          "uin": "3131353653",
+          "sender_key": "u5",
+          "value": 1086,
+          "display": "1,086 次",
+          "message_count": 1086
+        },
+        {
+          "rank": 7,
+          "name": "咖啡因依赖",
+          "uin": "3131354612",
+          "sender_key": "u12",
+          "value": 925,
+          "display": "925 次",
+          "message_count": 925
+        },
+        {
+          "rank": 8,
+          "name": "透明的雨",
+          "uin": "3131355571",
+          "sender_key": "u19",
+          "value": 765,
+          "display": "765 次",
+          "message_count": 765
+        },
+        {
+          "rank": 9,
+          "name": "秃头小宝贝",
+          "uin": "3131356530",
+          "sender_key": "u26",
+          "value": 604,
+          "display": "604 次",
+          "message_count": 604
+        },
+        {
+          "rank": 10,
+          "name": "图书馆战神",
+          "uin": "3131353379",
+          "sender_key": "u3",
+          "value": 444,
+          "display": "444 次",
+          "message_count": 444
+        }
+      ]
+    },
+    "emoji_king": {
+      "title": "表情帝",
+      "unit": "个",
+      "entries": [
+        {
+          "rank": 1,
+          "name": "永雏晦夕",
+          "uin": "3131352968",
+          "sender_key": "u0",
+          "value": 9420,
+          "display": "9,420 个",
+          "message_count": 9420
+        },
+        {
+          "rank": 2,
+          "name": "三分钟热度",
+          "uin": "3131353927",
+          "sender_key": "u7",
+          "value": 8619,
+          "display": "8,619 个",
+          "message_count": 8619
+        },
+        {
+          "rank": 3,
+          "name": "摆烂研究所",
+          "uin": "3131354886",
+          "sender_key": "u14",
+          "value": 7819,
+          "display": "7,819 个",
+          "message_count": 7819
+        },
+        {
+          "rank": 4,
+          "name": "路过的假面",
+          "uin": "3131355845",
+          "sender_key": "u21",
+          "value": 7018,
+          "display": "7,018 个",
+          "message_count": 7018
+        },
+        {
+          "rank": 5,
+          "name": "柠檬精",
+          "uin": "3131356804",
+          "sender_key": "u28",
+          "value": 6217,
+          "display": "6,217 个",
+          "message_count": 6217
+        },
+        {
+          "rank": 6,
+          "name": "差不多得了",
+          "uin": "3131353653",
+          "sender_key": "u5",
+          "value": 5417,
+          "display": "5,417 个",
+          "message_count": 5417
+        },
+        {
+          "rank": 7,
+          "name": "咖啡因依赖",
+          "uin": "3131354612",
+          "sender_key": "u12",
+          "value": 4616,
+          "display": "4,616 个",
+          "message_count": 4616
+        },
+        {
+          "rank": 8,
+          "name": "透明的雨",
+          "uin": "3131355571",
+          "sender_key": "u19",
+          "value": 3815,
+          "display": "3,815 个",
+          "message_count": 3815
+        },
+        {
+          "rank": 9,
+          "name": "秃头小宝贝",
+          "uin": "3131356530",
+          "sender_key": "u26",
+          "value": 3014,
+          "display": "3,014 个",
+          "message_count": 3014
+        },
+        {
+          "rank": 10,
+          "name": "图书馆战神",
+          "uin": "3131353379",
+          "sender_key": "u3",
+          "value": 2214,
+          "display": "2,214 个",
+          "message_count": 2214
+        }
+      ]
+    },
+    "link_sharer": {
+      "title": "链接分享王",
+      "unit": "条",
+      "entries": [
+        {
+          "rank": 1,
+          "name": "永雏晦夕",
+          "uin": "3131352968",
+          "sender_key": "u0",
+          "value": 421,
+          "display": "421 条",
+          "message_count": 421
+        },
+        {
+          "rank": 2,
+          "name": "三分钟热度",
+          "uin": "3131353927",
+          "sender_key": "u7",
+          "value": 385,
+          "display": "385 条",
+          "message_count": 385
+        },
+        {
+          "rank": 3,
+          "name": "摆烂研究所",
+          "uin": "3131354886",
+          "sender_key": "u14",
+          "value": 349,
+          "display": "349 条",
+          "message_count": 349
+        },
+        {
+          "rank": 4,
+          "name": "路过的假面",
+          "uin": "3131355845",
+          "sender_key": "u21",
+          "value": 314,
+          "display": "314 条",
+          "message_count": 314
+        },
+        {
+          "rank": 5,
+          "name": "柠檬精",
+          "uin": "3131356804",
+          "sender_key": "u28",
+          "value": 278,
+          "display": "278 条",
+          "message_count": 278
+        },
+        {
+          "rank": 6,
+          "name": "差不多得了",
+          "uin": "3131353653",
+          "sender_key": "u5",
+          "value": 242,
+          "display": "242 条",
+          "message_count": 242
+        },
+        {
+          "rank": 7,
+          "name": "咖啡因依赖",
+          "uin": "3131354612",
+          "sender_key": "u12",
+          "value": 206,
+          "display": "206 条",
+          "message_count": 206
+        },
+        {
+          "rank": 8,
+          "name": "透明的雨",
+          "uin": "3131355571",
+          "sender_key": "u19",
+          "value": 171,
+          "display": "171 条",
+          "message_count": 171
+        },
+        {
+          "rank": 9,
+          "name": "秃头小宝贝",
+          "uin": "3131356530",
+          "sender_key": "u26",
+          "value": 135,
+          "display": "135 条",
+          "message_count": 135
+        },
+        {
+          "rank": 10,
+          "name": "图书馆战神",
+          "uin": "3131353379",
+          "sender_key": "u3",
+          "value": 99,
+          "display": "99 条",
+          "message_count": 99
+        }
+      ]
+    },
+    "night_owl": {
+      "title": "深夜党",
+      "unit": "条",
+      "entries": [
+        {
+          "rank": 1,
+          "name": "永雏晦夕",
+          "uin": "3131352968",
+          "sender_key": "u0",
+          "value": 1206,
+          "display": "1,206 条",
+          "message_count": 1206
+        },
+        {
+          "rank": 2,
+          "name": "三分钟热度",
+          "uin": "3131353927",
+          "sender_key": "u7",
+          "value": 1103,
+          "display": "1,103 条",
+          "message_count": 1103
+        },
+        {
+          "rank": 3,
+          "name": "摆烂研究所",
+          "uin": "3131354886",
+          "sender_key": "u14",
+          "value": 1001,
+          "display": "1,001 条",
+          "message_count": 1001
+        },
+        {
+          "rank": 4,
+          "name": "路过的假面",
+          "uin": "3131355845",
+          "sender_key": "u21",
+          "value": 898,
+          "display": "898 条",
+          "message_count": 898
+        },
+        {
+          "rank": 5,
+          "name": "柠檬精",
+          "uin": "3131356804",
+          "sender_key": "u28",
+          "value": 796,
+          "display": "796 条",
+          "message_count": 796
+        },
+        {
+          "rank": 6,
+          "name": "差不多得了",
+          "uin": "3131353653",
+          "sender_key": "u5",
+          "value": 693,
+          "display": "693 条",
+          "message_count": 693
+        },
+        {
+          "rank": 7,
+          "name": "咖啡因依赖",
+          "uin": "3131354612",
+          "sender_key": "u12",
+          "value": 591,
+          "display": "591 条",
+          "message_count": 591
+        },
+        {
+          "rank": 8,
+          "name": "透明的雨",
+          "uin": "3131355571",
+          "sender_key": "u19",
+          "value": 488,
+          "display": "488 条",
+          "message_count": 488
+        },
+        {
+          "rank": 9,
+          "name": "秃头小宝贝",
+          "uin": "3131356530",
+          "sender_key": "u26",
+          "value": 386,
+          "display": "386 条",
+          "message_count": 386
+        },
+        {
+          "rank": 10,
+          "name": "图书馆战神",
+          "uin": "3131353379",
+          "sender_key": "u3",
+          "value": 283,
+          "display": "283 条",
+          "message_count": 283
+        }
+      ]
+    },
+    "early_bird": {
+      "title": "早起鸟",
+      "unit": "条",
+      "entries": [
+        {
+          "rank": 1,
+          "name": "永雏晦夕",
+          "uin": "3131352968",
+          "sender_key": "u0",
+          "value": 733,
+          "display": "733 条",
+          "message_count": 733
+        },
+        {
+          "rank": 2,
+          "name": "三分钟热度",
+          "uin": "3131353927",
+          "sender_key": "u7",
+          "value": 671,
+          "display": "671 条",
+          "message_count": 671
+        },
+        {
+          "rank": 3,
+          "name": "摆烂研究所",
+          "uin": "3131354886",
+          "sender_key": "u14",
+          "value": 608,
+          "display": "608 条",
+          "message_count": 608
+        },
+        {
+          "rank": 4,
+          "name": "路过的假面",
+          "uin": "3131355845",
+          "sender_key": "u21",
+          "value": 546,
+          "display": "546 条",
+          "message_count": 546
+        },
+        {
+          "rank": 5,
+          "name": "柠檬精",
+          "uin": "3131356804",
+          "sender_key": "u28",
+          "value": 484,
+          "display": "484 条",
+          "message_count": 484
+        },
+        {
+          "rank": 6,
+          "name": "差不多得了",
+          "uin": "3131353653",
+          "sender_key": "u5",
+          "value": 421,
+          "display": "421 条",
+          "message_count": 421
+        },
+        {
+          "rank": 7,
+          "name": "咖啡因依赖",
+          "uin": "3131354612",
+          "sender_key": "u12",
+          "value": 359,
+          "display": "359 条",
+          "message_count": 359
+        },
+        {
+          "rank": 8,
+          "name": "透明的雨",
+          "uin": "3131355571",
+          "sender_key": "u19",
+          "value": 297,
+          "display": "297 条",
+          "message_count": 297
+        },
+        {
+          "rank": 9,
+          "name": "秃头小宝贝",
+          "uin": "3131356530",
+          "sender_key": "u26",
+          "value": 235,
+          "display": "235 条",
+          "message_count": 235
+        },
+        {
+          "rank": 10,
+          "name": "图书馆战神",
+          "uin": "3131353379",
+          "sender_key": "u3",
+          "value": 172,
+          "display": "172 条",
+          "message_count": 172
+        }
+      ]
+    },
+    "recall": {
+      "title": "手滑榜",
+      "unit": "次",
+      "entries": [
+        {
+          "rank": 1,
+          "name": "永雏晦夕",
+          "uin": "3131352968",
+          "sender_key": "u0",
+          "value": 96,
+          "display": "96 次",
+          "message_count": 96
+        },
+        {
+          "rank": 2,
+          "name": "三分钟热度",
+          "uin": "3131353927",
+          "sender_key": "u7",
+          "value": 88,
+          "display": "88 次",
+          "message_count": 88
+        },
+        {
+          "rank": 3,
+          "name": "摆烂研究所",
+          "uin": "3131354886",
+          "sender_key": "u14",
+          "value": 80,
+          "display": "80 次",
+          "message_count": 80
+        },
+        {
+          "rank": 4,
+          "name": "路过的假面",
+          "uin": "3131355845",
+          "sender_key": "u21",
+          "value": 72,
+          "display": "72 次",
+          "message_count": 72
+        },
+        {
+          "rank": 5,
+          "name": "柠檬精",
+          "uin": "3131356804",
+          "sender_key": "u28",
+          "value": 63,
+          "display": "63 次",
+          "message_count": 63
+        },
+        {
+          "rank": 6,
+          "name": "差不多得了",
+          "uin": "3131353653",
+          "sender_key": "u5",
+          "value": 55,
+          "display": "55 次",
+          "message_count": 55
+        },
+        {
+          "rank": 7,
+          "name": "咖啡因依赖",
+          "uin": "3131354612",
+          "sender_key": "u12",
+          "value": 47,
+          "display": "47 次",
+          "message_count": 47
+        },
+        {
+          "rank": 8,
+          "name": "透明的雨",
+          "uin": "3131355571",
+          "sender_key": "u19",
+          "value": 39,
+          "display": "39 次",
+          "message_count": 39
+        },
+        {
+          "rank": 9,
+          "name": "秃头小宝贝",
+          "uin": "3131356530",
+          "sender_key": "u26",
+          "value": 31,
+          "display": "31 次",
+          "message_count": 31
+        },
+        {
+          "rank": 10,
+          "name": "图书馆战神",
+          "uin": "3131353379",
+          "sender_key": "u3",
+          "value": 23,
+          "display": "23 次",
+          "message_count": 23
+        }
+      ]
+    },
+    "storage": {
+      "title": "文件大户",
+      "unit": "MB",
+      "entries": [
+        {
+          "rank": 1,
+          "name": "永雏晦夕",
+          "uin": "3131352968",
+          "sender_key": "u0",
+          "value": 15421,
+          "display": "15,421 MB",
+          "message_count": 15421
+        },
+        {
+          "rank": 2,
+          "name": "三分钟热度",
+          "uin": "3131353927",
+          "sender_key": "u7",
+          "value": 14110,
+          "display": "14,110 MB",
+          "message_count": 14110
+        },
+        {
+          "rank": 3,
+          "name": "摆烂研究所",
+          "uin": "3131354886",
+          "sender_key": "u14",
+          "value": 12799,
+          "display": "12,799 MB",
+          "message_count": 12799
+        },
+        {
+          "rank": 4,
+          "name": "路过的假面",
+          "uin": "3131355845",
+          "sender_key": "u21",
+          "value": 11488,
+          "display": "11,488 MB",
+          "message_count": 11488
+        },
+        {
+          "rank": 5,
+          "name": "柠檬精",
+          "uin": "3131356804",
+          "sender_key": "u28",
+          "value": 10178,
+          "display": "10,178 MB",
+          "message_count": 10178
+        },
+        {
+          "rank": 6,
+          "name": "差不多得了",
+          "uin": "3131353653",
+          "sender_key": "u5",
+          "value": 8867,
+          "display": "8,867 MB",
+          "message_count": 8867
+        },
+        {
+          "rank": 7,
+          "name": "咖啡因依赖",
+          "uin": "3131354612",
+          "sender_key": "u12",
+          "value": 7556,
+          "display": "7,556 MB",
+          "message_count": 7556
+        },
+        {
+          "rank": 8,
+          "name": "透明的雨",
+          "uin": "3131355571",
+          "sender_key": "u19",
+          "value": 6245,
+          "display": "6,245 MB",
+          "message_count": 6245
+        },
+        {
+          "rank": 9,
+          "name": "秃头小宝贝",
+          "uin": "3131356530",
+          "sender_key": "u26",
+          "value": 4935,
+          "display": "4,935 MB",
+          "message_count": 4935
+        },
+        {
+          "rank": 10,
+          "name": "图书馆战神",
+          "uin": "3131353379",
+          "sender_key": "u3",
+          "value": 3624,
+          "display": "3,624 MB",
+          "message_count": 3624
+        }
+      ]
+    },
+    "image_count": {
+      "title": "图片最多",
+      "unit": "张",
+      "entries": [
+        {
+          "rank": 1,
+          "name": "永雏晦夕",
+          "uin": "3131352968",
+          "sender_key": "u0",
+          "value": 3102,
+          "display": "3,102 张",
+          "message_count": 3102
+        },
+        {
+          "rank": 2,
+          "name": "三分钟热度",
+          "uin": "3131353927",
+          "sender_key": "u7",
+          "value": 2838,
+          "display": "2,838 张",
+          "message_count": 2838
+        },
+        {
+          "rank": 3,
+          "name": "摆烂研究所",
+          "uin": "3131354886",
+          "sender_key": "u14",
+          "value": 2575,
+          "display": "2,575 张",
+          "message_count": 2575
+        },
+        {
+          "rank": 4,
+          "name": "路过的假面",
+          "uin": "3131355845",
+          "sender_key": "u21",
+          "value": 2311,
+          "display": "2,311 张",
+          "message_count": 2311
+        },
+        {
+          "rank": 5,
+          "name": "柠檬精",
+          "uin": "3131356804",
+          "sender_key": "u28",
+          "value": 2047,
+          "display": "2,047 张",
+          "message_count": 2047
+        },
+        {
+          "rank": 6,
+          "name": "差不多得了",
+          "uin": "3131353653",
+          "sender_key": "u5",
+          "value": 1784,
+          "display": "1,784 张",
+          "message_count": 1784
+        },
+        {
+          "rank": 7,
+          "name": "咖啡因依赖",
+          "uin": "3131354612",
+          "sender_key": "u12",
+          "value": 1520,
+          "display": "1,520 张",
+          "message_count": 1520
+        },
+        {
+          "rank": 8,
+          "name": "透明的雨",
+          "uin": "3131355571",
+          "sender_key": "u19",
+          "value": 1256,
+          "display": "1,256 张",
+          "message_count": 1256
+        },
+        {
+          "rank": 9,
+          "name": "秃头小宝贝",
+          "uin": "3131356530",
+          "sender_key": "u26",
+          "value": 993,
+          "display": "993 张",
+          "message_count": 993
+        },
+        {
+          "rank": 10,
+          "name": "图书馆战神",
+          "uin": "3131353379",
+          "sender_key": "u3",
+          "value": 729,
+          "display": "729 张",
+          "message_count": 729
+        }
+      ]
+    },
+    "chain": {
+      "title": "接龙榜",
+      "unit": "次",
+      "items": [
+        {
+          "text": "新年快乐",
+          "count": 21,
+          "senders": 20,
+          "duration_s": 1701,
+          "start": "2026-01-01 12:00",
+          "initiator": "B服 琴柳我老婆",
+          "initiator_uin": "3131353105",
+          "participants": [
+            "3131352968",
+            "3131353105",
+            "3131353242",
+            "3131353379",
+            "3131353516",
+            "3131353653",
+            "3131353790",
+            "3131353927",
+            "3131354064",
+            "3131354201",
+            "3131354338",
+            "3131354475",
+            "3131354612",
+            "3131354749",
+            "3131354886",
+            "3131355023",
+            "3131355160",
+            "3131355297",
+            "3131355434",
+            "3131355571"
+          ]
+        },
+        {
+          "text": "收到",
+          "count": 18,
+          "senders": 17,
+          "duration_s": 9,
+          "start": "2026-06-22 12:00",
+          "initiator": "夜班司机",
+          "initiator_uin": "3131353516",
+          "participants": [
+            "3131352968",
+            "3131353105",
+            "3131353242",
+            "3131353379",
+            "3131353516",
+            "3131353653",
+            "3131353790",
+            "3131353927",
+            "3131354064",
+            "3131354201",
+            "3131354338",
+            "3131354475",
+            "3131354612",
+            "3131354749",
+            "3131354886",
+            "3131355023",
+            "3131355160"
+          ]
+        },
+        {
+          "text": "有内鬼，停止交易",
+          "count": 14,
+          "senders": 13,
+          "duration_s": 240,
+          "start": "2026-08-23 12:00",
+          "initiator": "大脸猫",
+          "initiator_uin": "3131354201",
+          "participants": [
+            "3131352968",
+            "3131353105",
+            "3131353242",
+            "3131353379",
+            "3131353516",
+            "3131353653",
+            "3131353790",
+            "3131353927",
+            "3131354064",
+            "3131354201",
+            "3131354338",
+            "3131354475",
+            "3131354612"
+          ]
+        }
+      ]
+    },
+    "meme": {
+      "title": "梗榜",
+      "unit": "条",
+      "items": [
+        {
+          "text": "我去不早说",
+          "count": 30,
+          "senders": 20,
+          "span_h": 6286,
+          "days": 16,
+          "score": 123.9,
+          "verdict": "梗",
+          "first": "2026-07-24 12:00",
+          "last": "2026-10-18 12:00",
+          "slots": {
+            "left": [
+              "我去",
+              "不早知道啊"
+            ],
+            "right": [
+              "早说啊",
+              ""
+            ]
+          }
+        },
+        {
+          "text": "差不多得了",
+          "count": 24,
+          "senders": 15,
+          "span_h": 3024,
+          "days": 9,
+          "score": 88.4,
+          "verdict": "口头禅",
+          "first": "2026-09-09 12:00",
+          "last": "2026-10-19 12:00",
+          "slots": {
+            "left": [
+              "差不多"
+            ],
+            "right": [
+              "得了"
+            ]
+          }
+        },
+        {
+          "text": "这不是巧了吗",
+          "count": 11,
+          "senders": 9,
+          "span_h": 210,
+          "days": 3,
+          "score": 31.2,
+          "verdict": "待定",
+          "first": "2026-10-08 12:00",
+          "last": "2026-10-17 12:00",
+          "slots": {
+            "left": [],
+            "right": []
+          }
+        }
+      ]
+    },
+    "biggest_file": {
+      "title": "单文件最大",
+      "unit": "MB",
+      "items": [
+        {
+          "name": "青柠气泡水",
+          "uin": "3131353242",
+          "filename": "《牛来》.mp4",
+          "mb": 1560.6,
+          "ts": "2026-08-11 12:00"
+        },
+        {
+          "name": "不吃香菜",
+          "uin": "3131354475",
+          "filename": "年会录像_final_final.mp4",
+          "mb": 842.1,
+          "ts": "2026-04-03 12:00"
+        },
+        {
+          "name": "铁皮罐头",
+          "uin": "3131355297",
+          "filename": "全家桶.zip",
+          "mb": 388.4,
+          "ts": "2026-09-17 12:00"
+        }
+      ]
+    }
+  },
+  "topWords": [
+    {
+      "rank": 1,
+      "word": "一个",
+      "freq": 1137,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131352968",
+      "topSenderName": "永雏晦夕",
+      "sample": "…一个…一个…"
+    },
+    {
+      "rank": 2,
+      "word": "就是",
+      "freq": 988,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131353379",
+      "topSenderName": "图书馆战神",
+      "sample": "…就是…就是…"
+    },
+    {
+      "rank": 3,
+      "word": "真的",
+      "freq": 921,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131353790",
+      "topSenderName": "海盐芝士",
+      "sample": "…真的…真的…"
+    },
+    {
+      "rank": 4,
+      "word": "这个",
+      "freq": 874,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131354201",
+      "topSenderName": "大脸猫",
+      "sample": "…这个…这个…"
+    },
+    {
+      "rank": 5,
+      "word": "哈哈",
+      "freq": 812,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131354612",
+      "topSenderName": "咖啡因依赖",
+      "sample": "…哈哈…哈哈…"
+    },
+    {
+      "rank": 6,
+      "word": "没事",
+      "freq": 733,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131355023",
+      "topSenderName": "一颗土豆",
+      "sample": "…没事…没事…"
+    },
+    {
+      "rank": 7,
+      "word": "感觉",
+      "freq": 690,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131355434",
+      "topSenderName": "小天才",
+      "sample": "…感觉…感觉…"
+    },
+    {
+      "rank": 8,
+      "word": "可以",
+      "freq": 655,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131355845",
+      "topSenderName": "路过的假面",
+      "sample": "…可以…可以…"
+    },
+    {
+      "rank": 9,
+      "word": "确实",
+      "freq": 611,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131356256",
+      "topSenderName": "白噪音",
+      "sample": "…确实…确实…"
+    },
+    {
+      "rank": 10,
+      "word": "没有",
+      "freq": 588,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131356667",
+      "topSenderName": "半糖去冰",
+      "sample": "…没有…没有…"
+    },
+    {
+      "rank": 11,
+      "word": "今天",
+      "freq": 542,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131352968",
+      "topSenderName": "永雏晦夕",
+      "sample": "…今天…今天…"
+    },
+    {
+      "rank": 12,
+      "word": "什么",
+      "freq": 511,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131353379",
+      "topSenderName": "图书馆战神",
+      "sample": "…什么…什么…"
+    },
+    {
+      "rank": 13,
+      "word": "我们",
+      "freq": 486,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131353790",
+      "topSenderName": "海盐芝士",
+      "sample": "…我们…我们…"
+    },
+    {
+      "rank": 14,
+      "word": "还是",
+      "freq": 442,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131354201",
+      "topSenderName": "大脸猫",
+      "sample": "…还是…还是…"
+    },
+    {
+      "rank": 15,
+      "word": "已经",
+      "freq": 401,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131354612",
+      "topSenderName": "咖啡因依赖",
+      "sample": "…已经…已经…"
+    },
+    {
+      "rank": 16,
+      "word": "这样",
+      "freq": 388,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131355023",
+      "topSenderName": "一颗土豆",
+      "sample": "…这样…这样…"
+    },
+    {
+      "rank": 17,
+      "word": "然后",
+      "freq": 355,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131355434",
+      "topSenderName": "小天才",
+      "sample": "…然后…然后…"
+    },
+    {
+      "rank": 18,
+      "word": "知道",
+      "freq": 330,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131355845",
+      "topSenderName": "路过的假面",
+      "sample": "…知道…知道…"
+    },
+    {
+      "rank": 19,
+      "word": "有点",
+      "freq": 312,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131356256",
+      "topSenderName": "白噪音",
+      "sample": "…有点…有点…"
+    },
+    {
+      "rank": 20,
+      "word": "直接",
+      "freq": 298,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131356667",
+      "topSenderName": "半糖去冰",
+      "sample": "…直接…直接…"
+    },
+    {
+      "rank": 21,
+      "word": "笑死",
+      "freq": 271,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131352968",
+      "topSenderName": "永雏晦夕",
+      "sample": "…笑死…笑死…"
+    },
+    {
+      "rank": 22,
+      "word": "收到",
+      "freq": 244,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131353379",
+      "topSenderName": "图书馆战神",
+      "sample": "…收到…收到…"
+    },
+    {
+      "rank": 23,
+      "word": "晚安",
+      "freq": 221,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131353790",
+      "topSenderName": "海盐芝士",
+      "sample": "…晚安…晚安…"
+    },
+    {
+      "rank": 24,
+      "word": "早八",
+      "freq": 198,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131354201",
+      "topSenderName": "大脸猫",
+      "sample": "…早八…早八…"
+    },
+    {
+      "rank": 25,
+      "word": "摸鱼",
+      "freq": 176,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131354612",
+      "topSenderName": "咖啡因依赖",
+      "sample": "…摸鱼…摸鱼…"
+    },
+    {
+      "rank": 26,
+      "word": "冲",
+      "freq": 158,
+      "length": 1,
+      "isSingleChar": true,
+      "isEmoji": false,
+      "topSender": "3131355023",
+      "topSenderName": "一颗土豆",
+      "sample": "…冲…冲…"
+    },
+    {
+      "rank": 27,
+      "word": "卷",
+      "freq": 141,
+      "length": 1,
+      "isSingleChar": true,
+      "isEmoji": false,
+      "topSender": "3131355434",
+      "topSenderName": "小天才",
+      "sample": "…卷…卷…"
+    },
+    {
+      "rank": 28,
+      "word": "摆烂",
+      "freq": 129,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131355845",
+      "topSenderName": "路过的假面",
+      "sample": "…摆烂…摆烂…"
+    },
+    {
+      "rank": 29,
+      "word": "[旺柴]",
+      "freq": 118,
+      "length": 4,
+      "isSingleChar": false,
+      "isEmoji": true,
+      "topSender": "3131356256",
+      "topSenderName": "白噪音",
+      "sample": "…[旺柴]…[旺柴]…"
+    },
+    {
+      "rank": 30,
+      "word": "[捂脸]",
+      "freq": 96,
+      "length": 4,
+      "isSingleChar": false,
+      "isEmoji": true,
+      "topSender": "3131356667",
+      "topSenderName": "半糖去冰",
+      "sample": "…[捂脸]…[捂脸]…"
+    },
+    {
+      "rank": 31,
+      "word": "[裂开]",
+      "freq": 74,
+      "length": 4,
+      "isSingleChar": false,
+      "isEmoji": true,
+      "topSender": "3131352968",
+      "topSenderName": "永雏晦夕",
+      "sample": "…[裂开]…[裂开]…"
+    },
+    {
+      "rank": 32,
+      "word": "[吃瓜]",
+      "freq": 61,
+      "length": 4,
+      "isSingleChar": false,
+      "isEmoji": true,
+      "topSender": "3131353379",
+      "topSenderName": "图书馆战神",
+      "sample": "…[吃瓜]…[吃瓜]…"
+    }
+  ],
+  "topWordsNoRepeat": [
+    {
+      "rank": 1,
+      "word": "一个",
+      "freq": 1137,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131353379",
+      "topSenderName": "图书馆战神",
+      "sample": "…一个…一个…"
+    },
+    {
+      "rank": 2,
+      "word": "真的",
+      "freq": 921,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131353790",
+      "topSenderName": "海盐芝士",
+      "sample": "…真的…真的…"
+    },
+    {
+      "rank": 3,
+      "word": "哈哈",
+      "freq": 812,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131354201",
+      "topSenderName": "大脸猫",
+      "sample": "…哈哈…哈哈…"
+    },
+    {
+      "rank": 4,
+      "word": "感觉",
+      "freq": 690,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131354612",
+      "topSenderName": "咖啡因依赖",
+      "sample": "…感觉…感觉…"
+    },
+    {
+      "rank": 5,
+      "word": "确实",
+      "freq": 611,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131355023",
+      "topSenderName": "一颗土豆",
+      "sample": "…确实…确实…"
+    },
+    {
+      "rank": 6,
+      "word": "今天",
+      "freq": 542,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131355434",
+      "topSenderName": "小天才",
+      "sample": "…今天…今天…"
+    },
+    {
+      "rank": 7,
+      "word": "我们",
+      "freq": 486,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131355845",
+      "topSenderName": "路过的假面",
+      "sample": "…我们…我们…"
+    },
+    {
+      "rank": 8,
+      "word": "已经",
+      "freq": 401,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131356256",
+      "topSenderName": "白噪音",
+      "sample": "…已经…已经…"
+    },
+    {
+      "rank": 9,
+      "word": "然后",
+      "freq": 355,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131356667",
+      "topSenderName": "半糖去冰",
+      "sample": "…然后…然后…"
+    },
+    {
+      "rank": 10,
+      "word": "有点",
+      "freq": 312,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131352968",
+      "topSenderName": "永雏晦夕",
+      "sample": "…有点…有点…"
+    },
+    {
+      "rank": 11,
+      "word": "笑死",
+      "freq": 271,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131353379",
+      "topSenderName": "图书馆战神",
+      "sample": "…笑死…笑死…"
+    },
+    {
+      "rank": 12,
+      "word": "晚安",
+      "freq": 221,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131353790",
+      "topSenderName": "海盐芝士",
+      "sample": "…晚安…晚安…"
+    },
+    {
+      "rank": 13,
+      "word": "摸鱼",
+      "freq": 176,
+      "length": 2,
+      "isSingleChar": false,
+      "isEmoji": false,
+      "topSender": "3131354201",
+      "topSenderName": "大脸猫",
+      "sample": "…摸鱼…摸鱼…"
+    },
+    {
+      "rank": 14,
+      "word": "卷",
+      "freq": 141,
+      "length": 1,
+      "isSingleChar": true,
+      "isEmoji": false,
+      "topSender": "3131354612",
+      "topSenderName": "咖啡因依赖",
+      "sample": "…卷…卷…"
+    },
+    {
+      "rank": 15,
+      "word": "[旺柴]",
+      "freq": 118,
+      "length": 4,
+      "isSingleChar": false,
+      "isEmoji": true,
+      "topSender": "3131355023",
+      "topSenderName": "一颗土豆",
+      "sample": "…[旺柴]…[旺柴]…"
+    },
+    {
+      "rank": 16,
+      "word": "[裂开]",
+      "freq": 74,
+      "length": 4,
+      "isSingleChar": false,
+      "isEmoji": true,
+      "topSender": "3131355434",
+      "topSenderName": "小天才",
+      "sample": "…[裂开]…[裂开]…"
+    }
+  ],
+  "hourDistribution": [
+    120,
+    64,
+    38,
+    22,
+    18,
+    26,
+    88,
+    240,
+    520,
+    780,
+    960,
+    1180,
+    1420,
+    1560,
+    1380,
+    1200,
+    1105,
+    980,
+    1240,
+    1620,
+    2080,
+    1960,
+    1240,
+    620
+  ],
+  "monthDistribution": [
+    4200,
+    5100,
+    6400,
+    5200,
+    7300,
+    8100,
+    9200,
+    8800,
+    6900,
+    5400,
+    6100,
+    5800
+  ],
+  "weekdayDistribution": [
+    11200,
+    10800,
+    11400,
+    11900,
+    12600,
+    13200,
+    10100
+  ],
+  "avatars": {
+    "3131352968": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131353105": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131353242": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131353379": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131353516": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131353653": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131353790": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131353927": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131354064": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131354201": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131354338": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131354475": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131354612": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131354749": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131354886": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131355023": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131355160": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131355297": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131355434": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131355571": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131355708": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131355845": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131355982": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131356119": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131356256": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131356393": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131356530": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131356667": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131356804": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC",
+    "3131356941": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4sdkbAARtAedRr5TNAAAAAElFTkSuQmCC"
+  },
+  "senders": [
+    {
+      "key": "u0",
+      "uin": "3131352968",
+      "name": "永雏晦夕",
+      "title": "龙王",
+      "aliases": [
+        "永雏酱",
+        "老永"
+      ],
+      "group_cards": [
+        "永雏晦夕"
+      ],
+      "nicknames": [],
+      "remarks": [],
+      "message_count": 4363,
+      "analyzed_messages": 3600,
+      "is_bot": false
+    },
+    {
+      "key": "u1",
+      "uin": "3131353105",
+      "name": "B服 琴柳我老婆",
+      "title": "",
+      "aliases": [],
+      "group_cards": [
+        "B服 琴柳我老婆"
+      ],
+      "nicknames": [
+        "B服 琴柳我老婆（小号）"
+      ],
+      "remarks": [],
+      "message_count": 4245,
+      "analyzed_messages": 3508,
+      "is_bot": false
+    },
+    {
+      "key": "u2",
+      "uin": "3131353242",
+      "name": "青柠气泡水",
+      "title": "",
+      "aliases": [],
+      "group_cards": [
+        "青柠气泡水"
+      ],
+      "nicknames": [],
+      "remarks": [
+        "群友备注：青柠气泡水"
+      ],
+      "message_count": 4127,
+      "analyzed_messages": 3416,
+      "is_bot": false
+    },
+    {
+      "key": "u3",
+      "uin": "3131353379",
+      "name": "图书馆战神",
+      "title": "",
+      "aliases": [
+        "图书酱",
+        "老图"
+      ],
+      "group_cards": [
+        "图书馆战神"
+      ],
+      "nicknames": [],
+      "remarks": [],
+      "message_count": 4009,
+      "analyzed_messages": 3324,
+      "is_bot": false
+    },
+    {
+      "key": "u4",
+      "uin": "3131353516",
+      "name": "夜班司机",
+      "title": "",
+      "aliases": [],
+      "group_cards": [
+        "夜班司机"
+      ],
+      "nicknames": [],
+      "remarks": [],
+      "message_count": 3891,
+      "analyzed_messages": 3232,
+      "is_bot": false
+    },
+    {
+      "key": "u5",
+      "uin": "3131353653",
+      "name": "差不多得了",
+      "title": "首席摸鱼官",
+      "aliases": [],
+      "group_cards": [
+        "差不多得了"
+      ],
+      "nicknames": [
+        "差不多得了（小号）"
+      ],
+      "remarks": [],
+      "message_count": 3773,
+      "analyzed_messages": 3140,
+      "is_bot": false
+    },
+    {
+      "key": "u6",
+      "uin": "3131353790",
+      "name": "海盐芝士",
+      "title": "",
+      "aliases": [
+        "海盐酱",
+        "老海"
+      ],
+      "group_cards": [
+        "海盐芝士"
+      ],
+      "nicknames": [],
+      "remarks": [],
+      "message_count": 3655,
+      "analyzed_messages": 3048,
+      "is_bot": false
+    },
+    {
+      "key": "u7",
+      "uin": "3131353927",
+      "name": "三分钟热度",
+      "title": "",
+      "aliases": [],
+      "group_cards": [
+        "三分钟热度"
+      ],
+      "nicknames": [],
+      "remarks": [],
+      "message_count": 3537,
+      "analyzed_messages": 2956,
+      "is_bot": false
+    },
+    {
+      "key": "u8",
+      "uin": "3131354064",
+      "name": "凌晨三点半",
+      "title": "",
+      "aliases": [],
+      "group_cards": [
+        "凌晨三点半"
+      ],
+      "nicknames": [],
+      "remarks": [
+        "群友备注：凌晨三点半"
+      ],
+      "message_count": 3419,
+      "analyzed_messages": 2864,
+      "is_bot": false
+    },
+    {
+      "key": "u9",
+      "uin": "3131354201",
+      "name": "大脸猫",
+      "title": "",
+      "aliases": [
+        "大脸酱",
+        "老大"
+      ],
+      "group_cards": [
+        "大脸猫"
+      ],
+      "nicknames": [
+        "大脸猫（小号）"
+      ],
+      "remarks": [],
+      "message_count": 3301,
+      "analyzed_messages": 2772,
+      "is_bot": false
+    },
+    {
+      "key": "u10",
+      "uin": "3131354338",
+      "name": "风蚀蘑菇",
+      "title": "夜话主持",
+      "aliases": [],
+      "group_cards": [
+        "风蚀蘑菇"
+      ],
+      "nicknames": [],
+      "remarks": [],
+      "message_count": 3183,
+      "analyzed_messages": 2680,
+      "is_bot": false
+    },
+    {
+      "key": "u11",
+      "uin": "3131354475",
+      "name": "不吃香菜",
+      "title": "",
+      "aliases": [],
+      "group_cards": [
+        "不吃香菜"
+      ],
+      "nicknames": [],
+      "remarks": [],
+      "message_count": 3065,
+      "analyzed_messages": 2588,
+      "is_bot": false
+    },
+    {
+      "key": "u12",
+      "uin": "3131354612",
+      "name": "咖啡因依赖",
+      "title": "",
+      "aliases": [
+        "咖啡酱",
+        "老咖"
+      ],
+      "group_cards": [
+        "咖啡因依赖"
+      ],
+      "nicknames": [],
+      "remarks": [],
+      "message_count": 2947,
+      "analyzed_messages": 2496,
+      "is_bot": false
+    },
+    {
+      "key": "u13",
+      "uin": "3131354749",
+      "name": "键盘侠本侠",
+      "title": "",
+      "aliases": [],
+      "group_cards": [
+        "键盘侠本侠"
+      ],
+      "nicknames": [
+        "键盘侠本侠（小号）"
+      ],
+      "remarks": [],
+      "message_count": 2829,
+      "analyzed_messages": 2404,
+      "is_bot": false
+    },
+    {
+      "key": "u14",
+      "uin": "3131354886",
+      "name": "摆烂研究所",
+      "title": "",
+      "aliases": [],
+      "group_cards": [
+        "摆烂研究所"
+      ],
+      "nicknames": [],
+      "remarks": [
+        "群友备注：摆烂研究所"
+      ],
+      "message_count": 2711,
+      "analyzed_messages": 2312,
+      "is_bot": false
+    },
+    {
+      "key": "u15",
+      "uin": "3131355023",
+      "name": "一颗土豆",
+      "title": "梗王",
+      "aliases": [
+        "一颗酱",
+        "老一"
+      ],
+      "group_cards": [
+        "一颗土豆"
+      ],
+      "nicknames": [],
+      "remarks": [],
+      "message_count": 2593,
+      "analyzed_messages": 2220,
+      "is_bot": false
+    },
+    {
+      "key": "u16",
+      "uin": "3131355160",
+      "name": "月亮不睡我不睡",
+      "title": "",
+      "aliases": [],
+      "group_cards": [
+        "月亮不睡我不睡"
+      ],
+      "nicknames": [],
+      "remarks": [],
+      "message_count": 2475,
+      "analyzed_messages": 2128,
+      "is_bot": false
+    },
+    {
+      "key": "u17",
+      "uin": "3131355297",
+      "name": "铁皮罐头",
+      "title": "",
+      "aliases": [],
+      "group_cards": [
+        "铁皮罐头"
+      ],
+      "nicknames": [
+        "铁皮罐头（小号）"
+      ],
+      "remarks": [],
+      "message_count": 2357,
+      "analyzed_messages": 2036,
+      "is_bot": false
+    },
+    {
+      "key": "u18",
+      "uin": "3131355434",
+      "name": "小天才",
+      "title": "",
+      "aliases": [
+        "小天酱",
+        "老小"
+      ],
+      "group_cards": [
+        "小天才"
+      ],
+      "nicknames": [],
+      "remarks": [],
+      "message_count": 2239,
+      "analyzed_messages": 1944,
+      "is_bot": false
+    },
+    {
+      "key": "u19",
+      "uin": "3131355571",
+      "name": "透明的雨",
+      "title": "",
+      "aliases": [],
+      "group_cards": [
+        "透明的雨"
+      ],
+      "nicknames": [],
+      "remarks": [],
+      "message_count": 2121,
+      "analyzed_messages": 1852,
+      "is_bot": false
+    },
+    {
+      "key": "u20",
+      "uin": "3131355708",
+      "name": "芒果糯米饭",
+      "title": "图库管理员",
+      "aliases": [],
+      "group_cards": [
+        "芒果糯米饭"
+      ],
+      "nicknames": [],
+      "remarks": [
+        "群友备注：芒果糯米饭"
+      ],
+      "message_count": 2003,
+      "analyzed_messages": 1760,
+      "is_bot": false
+    },
+    {
+      "key": "u21",
+      "uin": "3131355845",
+      "name": "路过的假面",
+      "title": "",
+      "aliases": [
+        "路过酱",
+        "老路"
+      ],
+      "group_cards": [
+        "路过的假面"
+      ],
+      "nicknames": [
+        "路过的假面（小号）"
+      ],
+      "remarks": [],
+      "message_count": 1885,
+      "analyzed_messages": 1668,
+      "is_bot": false
+    },
+    {
+      "key": "u22",
+      "uin": "3131355982",
+      "name": "打工人007",
+      "title": "",
+      "aliases": [],
+      "group_cards": [
+        "打工人007"
+      ],
+      "nicknames": [],
+      "remarks": [],
+      "message_count": 1767,
+      "analyzed_messages": 1576,
+      "is_bot": false
+    },
+    {
+      "key": "u23",
+      "uin": "3131356119",
+      "name": "晚风与你",
+      "title": "",
+      "aliases": [],
+      "group_cards": [
+        "晚风与你"
+      ],
+      "nicknames": [],
+      "remarks": [],
+      "message_count": 1649,
+      "analyzed_messages": 1484,
+      "is_bot": false
+    },
+    {
+      "key": "u24",
+      "uin": "3131356256",
+      "name": "白噪音",
+      "title": "",
+      "aliases": [
+        "白噪酱",
+        "老白"
+      ],
+      "group_cards": [
+        "白噪音"
+      ],
+      "nicknames": [],
+      "remarks": [],
+      "message_count": 1531,
+      "analyzed_messages": 1392,
+      "is_bot": false
+    },
+    {
+      "key": "u25",
+      "uin": "3131356393",
+      "name": "会飞的鱼",
+      "title": "龙王",
+      "aliases": [],
+      "group_cards": [
+        "会飞的鱼"
+      ],
+      "nicknames": [
+        "会飞的鱼（小号）"
+      ],
+      "remarks": [],
+      "message_count": 1413,
+      "analyzed_messages": 1300,
+      "is_bot": false
+    },
+    {
+      "key": "u26",
+      "uin": "3131356530",
+      "name": "秃头小宝贝",
+      "title": "",
+      "aliases": [],
+      "group_cards": [
+        "秃头小宝贝"
+      ],
+      "nicknames": [],
+      "remarks": [
+        "群友备注：秃头小宝贝"
+      ],
+      "message_count": 1295,
+      "analyzed_messages": 1208,
+      "is_bot": false
+    },
+    {
+      "key": "u27",
+      "uin": "3131356667",
+      "name": "半糖去冰",
+      "title": "",
+      "aliases": [
+        "半糖酱",
+        "老半"
+      ],
+      "group_cards": [
+        "半糖去冰"
+      ],
+      "nicknames": [],
+      "remarks": [],
+      "message_count": 1177,
+      "analyzed_messages": 1116,
+      "is_bot": false
+    },
+    {
+      "key": "u28",
+      "uin": "3131356804",
+      "name": "柠檬精",
+      "title": "",
+      "aliases": [],
+      "group_cards": [
+        "柠檬精"
+      ],
+      "nicknames": [],
+      "remarks": [],
+      "message_count": 1059,
+      "analyzed_messages": 1024,
+      "is_bot": false
+    },
+    {
+      "key": "u29",
+      "uin": "3131356941",
+      "name": "废柴联盟",
+      "title": "",
+      "aliases": [],
+      "group_cards": [
+        "废柴联盟"
+      ],
+      "nicknames": [
+        "废柴联盟（小号）"
+      ],
+      "remarks": [],
+      "message_count": 941,
+      "analyzed_messages": 932,
+      "is_bot": false
+    },
+    {
+      "key": "bot0",
+      "uin": "10001",
+      "name": "QQ群助手",
+      "title": "",
+      "aliases": [],
+      "group_cards": [],
+      "nicknames": [],
+      "remarks": [],
+      "message_count": 8921,
+      "analyzed_messages": 0,
+      "is_bot": true
+    },
+    {
+      "key": "bot1",
+      "uin": "10002",
+      "name": "签到机器人",
+      "title": "",
+      "aliases": [],
+      "group_cards": [],
+      "nicknames": [],
+      "remarks": [],
+      "message_count": 1508,
+      "analyzed_messages": 0,
+      "is_bot": true
+    }
+  ]
+}
