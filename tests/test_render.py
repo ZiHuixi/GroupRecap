@@ -174,17 +174,20 @@ def test_report_is_json_serializable(parts) -> None:
     assert json.loads(text)["meta"]["group_name"] == "测试群"
 
 
-def test_leaderboards_contain_fourteen_plus_three_items(parts) -> None:
-    """14 个 entries 型榜 + chain/meme/biggest_file 三个 items 型榜。"""
+def test_leaderboards_contain_thirteen_plus_four_items(parts) -> None:
+    """13 个 entries 型榜 + chain/repeat/meme/biggest_file 四个 items 型榜。"""
 
     report = _report(parts)
     boards = report["leaderboards"]
-    assert {"talkative", "characters", "long_winded", "repeater"} <= set(boards)
-    # 三个 items 型榜固定在最后，前端按顺序渲染
-    assert list(boards)[-3:] == ["chain", "meme", "biggest_file"]
-    assert boards["chain"]["title"] == "接龙榜"
-    assert boards["meme"]["title"] == "梗榜"
-    assert boards["biggest_file"]["title"] == "单文件最大"
+    assert {"talkative", "characters", "long_winded"} <= set(boards)
+    assert "repeater" not in boards, "repeater 已被 repeat 三榜取代"
+    # 四个 items 型榜固定在最后，前端按顺序渲染
+    assert list(boards)[-4:] == ["chain", "repeat", "meme", "biggest_file"]
+    # title 是中性 label：趣味名（「接龙榜」「梗榜」）在前端 store.ts 的 BOARD_ORDER
+    assert boards["chain"]["title"] == "按接龙次数"
+    assert boards["repeat"]["title"] == "按复读条数"
+    assert boards["meme"]["title"] == "按长梗出现次数"
+    assert boards["biggest_file"]["title"] == "按单文件体积"
     assert len(boards) == 17
 
 
@@ -364,7 +367,7 @@ def test_meme_payload_keeps_only_meme_and_phrase() -> None:
     ])
     payload = _meme_payload(memes, 10)
     assert [item["text"] for item in payload["items"]] == ["梗一", "短语一"]
-    assert payload["title"] == "梗榜"
+    assert payload["title"] == "按长梗出现次数"
     assert payload["unit"] == "条"
     assert "verdictCounts" in payload and "stats" in payload
 
@@ -406,7 +409,7 @@ def test_chain_payload_formats_start_time() -> None:
         initiator_key="k", first_index=1,
     )
     payload = _chain_payload([chain], 10)
-    assert payload["title"] == "接龙榜"
+    assert payload["title"] == "按接龙次数"
     assert payload["items"][0]["start"] == "2026-10-27T14:00:00+08:00"
     assert payload["items"][0]["text"] == "青黑你们太坏了"
 
@@ -439,7 +442,7 @@ def test_extras_leaderboards_are_merged_and_counted(parts) -> None:
 
     extra_board = Leaderboard(
         key="storage",
-        title="文件大户",
+        title="按文件体积",
         unit="MB",
         entries=(
             LeaderboardEntry(rank=1, sender_key="k", uin="10001", name="甲", value=1.0, display="1.0 MB", message_count=3),
@@ -447,9 +450,9 @@ def test_extras_leaderboards_are_merged_and_counted(parts) -> None:
     )
     extras = ExtraBoards(leaderboards={"storage": extra_board}, resource_stats={"total": {"kb": 1}})
     report = _report(parts, extras=extras)
-    assert report["leaderboards"]["storage"]["title"] == "文件大户"
+    assert report["leaderboards"]["storage"]["title"] == "按文件体积"
     assert report["meta"]["resourceStats"] == {"total": {"kb": 1}}
-    # 14 + 1 额外 + chain/meme/biggest_file = 18
+    # 13 + 1 额外 + chain/repeat/meme/biggest_file = 18
     assert len(report["leaderboards"]) == 18
 
 

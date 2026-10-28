@@ -1004,6 +1004,57 @@ def test_删除报告会同时清掉文件_索引和上传原件(api, report):
     assert api.client.get("/api/reports").json()["reports"] == []
 
 
+def test_同步分析会写出候选包(api, report):
+    """同步接口也要落候选包 —— 老前端不会用，但取舍界面靠它。"""
+
+    report_id, _ = report
+    folder = api.data_root / "candidates" / report_id
+    assert (folder / "candidates.json").is_file()
+    body = json.loads((folder / "candidates.json").read_text(encoding="utf-8"))
+    assert body["report_id"] == report_id
+    assert body["meta"]["candidate"] is True
+
+
+def test_读头像接口返回_webp(api, report):
+    """头像从 candidates/<rid>/avatars/ 读，Content-Type 是 image/webp。"""
+
+    report_id, _ = report
+    folder = api.data_root / "candidates" / report_id / "avatars"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "a0001.webp").write_bytes(b"RIFFxxxxWEBP")
+
+    resp = api.client.get("/api/avatar/%s/a0001.webp" % report_id)
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "image/webp"
+    assert resp.content == b"RIFFxxxxWEBP"
+
+
+def test_读头像拒绝非法文件名(api, report):
+    report_id, _ = report
+    for name in ("a0001.png", "b0001.webp", "..%2F..%2Fetc%2Fpasswd", "a0001.webp"):
+        resp = api.client.get("/api/avatar/%s/%s" % (report_id, name))
+        if name == "a0001.webp":
+            continue  # 不存在的合法名也是 404，单独在下一个用例里断言
+        assert resp.status_code == 404
+
+
+def test_读不存在的头像返回_404(api, report):
+    report_id, _ = report
+    resp = api.client.get("/api/avatar/%s/a9999.webp" % report_id)
+    assert resp.status_code == 404
+    assert resp.json()["ok"] is False
+
+
+def test_删除报告会连候选包一起清(api, report):
+    report_id, _ = report
+    folder = api.data_root / "candidates" / report_id
+    assert folder.is_dir()
+
+    resp = api.client.delete("/api/reports/%s" % report_id)
+    assert resp.status_code == 200
+    assert not folder.exists()
+
+
 def test_删除不存在的报告返回_404(api):
     resp = api.client.delete("/api/reports/20260101-000000-abcdef")
     assert resp.status_code == 404

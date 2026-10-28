@@ -134,21 +134,22 @@ def test_calendar_distribution_totals_match_input() -> None:
     assert sum(months) == sum(weekdays) == len(normalized)
 
 
-# ------------------------------------------------------------ 14 个榜
+# ------------------------------------------------------------ 13 个榜
 
 
 def test_leaderboard_titles_are_unique_and_ordered() -> None:
     keys = [key for key, _title, _unit in LEADERBOARD_TITLES]
-    assert len(keys) == 14
-    assert len(set(keys)) == 14
+    assert len(keys) == 13
+    assert len(set(keys)) == 13
+    assert "repeater" not in keys, "repeater 已删：相邻两条相同不等于复读"
     assert keys[0] == "talkative"
 
 
-def test_all_14_leaderboards_have_data() -> None:
+def test_all_13_leaderboards_have_data() -> None:
     normalized, identity = build(leaderboard_fixture())
     boards = compute_leaderboards(normalized, identity)
 
-    assert len(boards.as_list()) == 14
+    assert len(boards.as_list()) == 13
     assert boards.empty_boards == [], "有榜单为空: %s" % boards.empty_boards
     assert boards.get("night_owl").top(1)[0].sender_key == "10001"
     assert boards.get("early_bird").top(1)[0].sender_key == "10002"

@@ -41,9 +41,11 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from ..infra import db as db_module
+from ..infra import log as log_module
 from ..infra import paths as paths_module
 from ..ingest.privacy import MODE_FIELDS
-from ..pipeline import AnalyzeOptions, new_report_id, run_analysis
+from ..pipeline import AnalysisResult, AnalyzeOptions, new_report_id, run_analysis
+from ..render import candidates as candidates_module
 from .jobs import REGISTRY, start_job
 
 router = APIRouter(prefix="/api")
@@ -328,8 +330,9 @@ async def create_report(
         str(export_path),
         options,
         str(report_path),
-        on_success=lambda result: _index_report(
-            result.report, report_id, result.json_path, result.json_bytes, request
+        on_success=lambda result: (
+            _write_candidates(result, request),
+            _index_report(result.report, report_id, result.json_path, result.json_bytes, request),
         ),
     )
     return {
@@ -398,6 +401,7 @@ async def create_report_sync(
         #: 内部异常原文（含解析器行列号、真实路径）只进日志，不回显给客户端
         _log_failure(report_id, exc)
         raise _bad("分析失败，请确认这是一份完整的 QCE 导出文件", 500) from exc
+    _write_candidates(result, request)
     _index_report(result.report, report_id, result.json_path, result.json_bytes, request)
     payload = dict(result.report)
     payload["report_id"] = report_id
@@ -442,6 +446,30 @@ def _index_report(
             log_module.get("api").exception("报告 %s 写索引失败", report_id)
         except Exception:  # noqa: BLE001
             pass
+
+
+def _write_candidates(result: AnalysisResult, request: Optional[Request] = None) -> None:
+    """把候选包写盘。跟 _index_report 一样是旁路：失败只记日志，不让分析失败。
+
+    候选包含头像（avatar 字节单独传，落成 avatars/*.webp），所以这里必须把
+    result.candidate_avatars 一起交给写盘函数 —— 两者是同一次分析产出的，
+    分开写会留下「有 JSON 没头像」的半份状态。
+    """
+
+    payload = result.candidates
+    if payload:
+        try:
+            candidates_module.write_candidates(
+                _paths(request).candidates,
+                result.report_id,
+                payload,
+                result.candidate_avatars,
+            )
+        except Exception:  # noqa: BLE001
+            try:
+                log_module.get("api").exception("候选包 %s 落盘失败", result.report_id)
+            except Exception:  # noqa: BLE001
+                pass
 
 
 def _log_failure(report_id: str, exc: BaseException) -> None:
@@ -578,6 +606,10 @@ async def delete_report(report_id: str, request: Request) -> Dict[str, Any]:
     #: 但 uploads/ 会越积越大 —— 一份 64 MiB 的导出留着纯属浪费）
     _unlink_quietly(_paths(request).uploads / (report_id + ".json"))
     _unlink_quietly(_paths(request).uploads / (report_id + "-avatars.zip"))
+    #: 候选包与取舍方案一起清：它们是这次分析的派生物，报告没了就没人再读得懂
+    #: 里面的 sender_key（plan 里存的就是那些 key）。
+    candidates_module.remove_candidates(_paths(request).candidates, report_id)
+    _unlink_quietly(_paths(request).plans / (report_id + ".json"))
 
     if not file_removed and not index_removed:
         raise _bad("没有这个报告: %s" % report_id, 404)
@@ -608,6 +640,29 @@ async def cancel_report(report_id: str, request: Request) -> Dict[str, Any]:
 
 
 # ------------------------------------------------------------------ 读取
+
+
+@router.get("/avatar/{report_id}/{name}")
+async def get_avatar(report_id: str, name: str, request: Request) -> Response:
+    """候选包外置的头像（取舍界面按需取，导出时再内联回 report.json）。
+
+    头像名是程序生成的 a0001.webp，所以在 candidates.avatar_path 里过一遍
+    白名单，任何别的东西（包括 uin）都拿不到文件，也不必担心路径穿越。
+    """
+
+    path = candidates_module.avatar_path(_paths(request).candidates, report_id, name)
+    if path is None or not path.is_file():
+        raise _bad("没有这张头像: %s" % name, 404)
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        raise _bad("读不到这张头像: %s" % name, 500) from exc
+    #: 头像是不可变的（分析期生成，重新分析会整个目录重建），所以可以放心长缓存。
+    return Response(
+        content=data,
+        media_type="image/webp",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 @router.get("/report/{report_id}")

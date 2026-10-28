@@ -5,7 +5,8 @@
 
     {
       "meta":     {群名 / 群头像 / 标题 / 时间范围 / 消息数 / 过滤统计 / 身份归并 / 耗时 / 警告},
-      "leaderboards": {20 个榜：14 常规 + 手滑 + 文件三榜 + 接龙 + 梗},
+      "leaderboards": {23 个榜：13 常规 + 撤回 + 文件两榜 + 互动两榜
+                       + 复读两榜 + 接龙 + 梗 + 单文件最大},
       "topWords": [...],
       "topWordsNoRepeat": [...],      # 剔除复读后的另一套热词（可选）
       "hourDistribution": [24],
@@ -36,7 +37,9 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from ..core.chains import Chain
 from ..core.extra import ExtraBoards
 from ..core.memes import MemeCandidate, MemeResult
+from ..core.repeat import RepeatEvent
 from ..core.segment import is_emoji_char
+from ..core.shortmeme import NumericResult, ShortMemeResult
 from ..core.stats import Leaderboard, LeaderboardSet
 from ..core.words import WordEntry
 from ..ingest.filters import FilterStats
@@ -137,16 +140,22 @@ def is_emoji_word(word: str) -> bool:
 
 # ------------------------------------------------------------------ 榜单
 
-def _leaderboard_payload(boards: LeaderboardSet) -> Dict[str, Any]:
+def _leaderboard_payload(boards: LeaderboardSet, top_n: Optional[int] = None) -> Dict[str, Any]:
     payload: Dict[str, Any] = {}
     for board in boards.as_list():
-        payload[board.key] = leaderboard_dict(board)
+        payload[board.key] = leaderboard_dict(board, top_n)
     return payload
 
 
-def leaderboard_dict(board: Leaderboard) -> Dict[str, Any]:
-    """单个 entries 型榜单 -> JSON。"""
+def leaderboard_dict(board: Leaderboard, top_n: Optional[int] = None) -> Dict[str, Any]:
+    """单个 entries 型榜单 -> JSON。
 
+    top_n 给了就只取前 top_n 行。榜单**建的时候**可以按宽口径建（候选包要 200 行），
+    渲染时再按用户实际要的榜长切片 —— 切出来的 rank / value / display 与直接按
+    窄口径建榜逐行一致，因为 _build_entries 的截断点在排序之后。
+    """
+
+    entries = board.entries if top_n is None else board.top(top_n)
     return {
         "title": board.title,
         "unit": board.unit,
@@ -160,16 +169,27 @@ def leaderboard_dict(board: Leaderboard) -> Dict[str, Any]:
                 "display": entry.display,
                 "message_count": entry.message_count,
             }
-            for entry in board.entries
+            for entry in entries
         ],
     }
 
 
-def _meme_payload(memes: Optional[MemeResult], top_n: int) -> Dict[str, Any]:
+def _meme_payload(
+    memes: Optional[MemeResult],
+    top_n: int,
+    *,
+    short_memes: Optional[ShortMemeResult] = None,
+    numerics: Optional[NumericResult] = None,
+) -> Dict[str, Any]:
     """梗榜：items 型。
 
     只放「梗」与「通用短语」两类。接龙在接龙榜里已经有了，模板是机器人
     话术（本该被 bot 过滤拦掉，漏网的也没必要展示），长尾分数低。
+
+    另外两路候选（短梗 / 数字串）挂在这个榜下面而不是各开一个新榜，原因是一条
+    硬约束：`tests/test_render.py::test_report_top_level_keys_are_stable` 钉死了
+    顶层 8 键、榜单数 24 也是前端读取契约。这两路本来就只是「梗候选的另外两个
+    来源」，语义上属于同一张卡；放进子键既不破契约，取舍页也能一次拿到全部候选。
     """
 
     shown: List[MemeCandidate] = []
@@ -180,13 +200,23 @@ def _meme_payload(memes: Optional[MemeResult], top_n: int) -> Dict[str, Any]:
                 #: break 必须在 append **之后**判断（否则 top_n=0 会多塞一条）
                 if len(shown) >= top_n:
                     break
-    return {
-        "title": "梗榜",
+    payload: Dict[str, Any] = {
+        "title": "按长梗出现次数",
         "unit": "条",
         "items": [item.as_dict() for item in shown],
         "verdictCounts": memes.verdict_counts if memes is not None else {},
         "stats": dict(memes.stats) if memes is not None else {},
     }
+    #: 短梗与数字串永远给出这两个键（没跑就是空表），前端不用做存在性判断
+    payload["shortItems"] = (
+        [item.as_dict() for item in short_memes.items] if short_memes is not None else []
+    )
+    payload["numericItems"] = (
+        [item.as_dict() for item in numerics.items] if numerics is not None else []
+    )
+    payload["shortStats"] = dict(short_memes.stats) if short_memes is not None else {}
+    payload["numericStats"] = dict(numerics.stats) if numerics is not None else {}
+    return payload
 
 
 def _chain_payload(chains: Optional[Sequence[Chain]], top_n: int) -> Dict[str, Any]:
@@ -197,7 +227,18 @@ def _chain_payload(chains: Optional[Sequence[Chain]], top_n: int) -> Dict[str, A
         payload = chain.as_dict()
         payload["start"] = iso(chain.start_ts) if chain.start_ts else ""
         items.append(payload)
-    return {"title": "接龙榜", "unit": "次", "items": items}
+    return {"title": "按接龙次数", "unit": "次", "items": items}
+
+
+def _repeat_payload(events: Optional[Sequence[RepeatEvent]], top_n: int) -> Dict[str, Any]:
+    """复读事件榜：items 型。字段与接龙榜对齐，前端同一个组件能画。"""
+
+    items: List[Dict[str, Any]] = []
+    for event in list(events or [])[:top_n]:
+        payload = event.as_dict()
+        payload["start"] = iso(event.start_ts) if event.start_ts else ""
+        items.append(payload)
+    return {"title": "按复读条数", "unit": "次", "items": items}
 
 
 def _biggest_file_payload(extras: Optional[ExtraBoards], top_n: int) -> Dict[str, Any]:
@@ -210,7 +251,7 @@ def _biggest_file_payload(extras: Optional[ExtraBoards], top_n: int) -> Dict[str
             ts = payload.get("ts")
             payload["ts"] = iso(int(ts)) if isinstance(ts, int) and ts > 0 else ""
             items.append(payload)
-    return {"title": "单文件最大", "unit": "MB", "items": items}
+    return {"title": "按单文件体积", "unit": "MB", "items": items}
 
 
 # ------------------------------------------------------------------ 发言人
@@ -279,7 +320,10 @@ def build_report(
     bot_keys: Sequence[str] = (),
     top_n: int = 10,
     memes: Optional[MemeResult] = None,
+    short_memes: Optional[ShortMemeResult] = None,
+    numerics: Optional[NumericResult] = None,
     chains: Optional[Sequence[Chain]] = None,
+    repeats: Optional[Sequence[RepeatEvent]] = None,
     extras: Optional[ExtraBoards] = None,
     months: Optional[Sequence[int]] = None,
     weekdays: Optional[Sequence[int]] = None,
@@ -321,12 +365,15 @@ def build_report(
     if not group_avatar:
         group_avatar = str((export.chat_info.raw or {}).get("avatar") or "")
 
-    leaderboards = _leaderboard_payload(boards)
+    leaderboards = _leaderboard_payload(boards, top_n)
     if extras is not None:
         for key, board in extras.leaderboards.items():
-            leaderboards[key] = leaderboard_dict(board)
+            leaderboards[key] = leaderboard_dict(board, top_n)
     leaderboards["chain"] = _chain_payload(chains, top_n)
-    leaderboards["meme"] = _meme_payload(memes, top_n)
+    leaderboards["repeat"] = _repeat_payload(repeats, top_n)
+    leaderboards["meme"] = _meme_payload(
+        memes, top_n, short_memes=short_memes, numerics=numerics
+    )
     leaderboards["biggest_file"] = _biggest_file_payload(extras, top_n)
 
     report: Dict[str, Any] = {

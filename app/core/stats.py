@@ -1,28 +1,38 @@
 # -*- coding: utf-8 -*-
-"""14 个榜单。
+"""13 个常规榜单。
 
 所有榜单都是「按发言人聚合 + 排序 + 取前 N」，共享同一份聚合结果，
 避免每榜各扫一遍消息。原始实现把 14 个榜散落在 get_fun_rankings 里、
 每个榜单独建 dict，真实数据下多扫了十几遍。
 
-榜单口径（与原实现对齐，差异处已注明）：
+原来的 `repeater`（复读机：与上一条文本相同且非同一人）**已经删掉**：
+它的口径「只看相邻两条」名不副实，而且它想抓的东西已经被
+`app/core/repeat.py` 的「复读者榜」完整覆盖（那边按时间窗 + 跳过数判定，
+包含只有两个人的情形）。见 docs/UX-UPGRADE-PLAN.md §1.4。
 
-| key            | 名称       | 口径                                          |
-|----------------|------------|-----------------------------------------------|
-| talkative      | 话痨榜     | 消息条数                                      |
-| characters     | 字数榜     | 文本总字数（不含标点占位符）                  |
-| long_winded    | 长文王     | 平均每条字数，仅统计 >= 10 条者               |
-| repeater       | 复读机     | 与上一条文本完全相同且非同一人                |
-| image_lover    | 图片狂魔   | 图片元素数（**不含 sticker**）                |
-| forward_king   | 合并转发王 | 合并转发消息条数                              |
-| replier        | 回复狂     | 带 reply 元素的消息条数                       |
-| replied        | 被回复最多 | 被他人 reply 引用的次数                       |
-| at_sender      | 艾特狂     | 发出的 @ 次数（按 at 元素计）                 |
-| at_received    | 被艾特最多 | 被 @ 的次数                                   |
-| emoji_king     | 表情帝     | face + market_face 元素数 + sticker 数        |
-| link_sharer    | 链接分享王 | 含链接的消息条数                              |
-| night_owl      | 深夜党     | 0-5 点消息条数（Asia/Shanghai）               |
-| early_bird     | 早起鸟     | 6-8 点消息条数（Asia/Shanghai）               |
+榜单口径：
+
+| key            | 中性 label（后端） | 口径                                          |
+|----------------|--------------------|-----------------------------------------------|
+| talkative      | 按消息条数         | 消息条数                                      |
+| characters     | 按文本字数         | 文本总字数（不含标点占位符）                  |
+| long_winded    | 按平均每条字数     | 平均每条字数，仅统计 >= 10 条者               |
+| image_lover    | 按图片张数         | 图片元素数（**不含 sticker**）                |
+| forward_king   | 按合并转发条数     | 合并转发消息条数                              |
+| replier        | 按回复条数         | 带 reply 元素的消息条数                       |
+| replied        | 按被回复次数       | 被他人 reply 引用的次数                       |
+| at_sender      | 按发出 @ 次数      | 发出的 @ 次数（按 at 元素计）                 |
+| at_received    | 按被 @ 次数        | 被 @ 的次数                                   |
+| emoji_king     | 按表情个数         | face + market_face 元素数 + sticker 数        |
+| link_sharer    | 按带链接消息数     | 含链接的消息条数                              |
+| night_owl      | 按深夜消息数       | 0-5 点消息条数（Asia/Shanghai）               |
+| early_bird     | 按清晨消息数       | 6-8 点消息条数（Asia/Shanghai）               |
+
+**title 只放中性 label**：趣味名（「话痨榜」「图片狂魔」）是模板层的事，
+存在前端 `web/src/store.ts` 的 `BOARD_ORDER` 里。同一套中文名以前有 4
+份副本（本模块的表 + 本模块 docstring + extra/report 的常量 + 前端），
+改一个名要动 4 处；现在只有 2 处，而且职责清楚：后端说「这一栏算的是什么」，
+前端说「这一栏叫什么好听」。
 """
 
 from __future__ import annotations
@@ -42,20 +52,19 @@ MORNING_HOURS = tuple(range(6, 9))
 LONG_WINDED_MIN_MESSAGES = 10
 
 LEADERBOARD_TITLES: Tuple[Tuple[str, str, str], ...] = (
-    ("talkative", "话痨榜", "条"),
-    ("characters", "字数榜", "字"),
-    ("long_winded", "长文王", "字/条"),
-    ("repeater", "复读机", "次"),
-    ("image_lover", "图片狂魔", "张"),
-    ("forward_king", "合并转发王", "条"),
-    ("replier", "回复狂", "条"),
-    ("replied", "被回复最多", "次"),
-    ("at_sender", "艾特狂", "次"),
-    ("at_received", "被艾特最多", "次"),
-    ("emoji_king", "表情帝", "个"),
-    ("link_sharer", "链接分享王", "条"),
-    ("night_owl", "深夜党", "条"),
-    ("early_bird", "早起鸟", "条"),
+    ("talkative", "按消息条数", "条"),
+    ("characters", "按文本字数", "字"),
+    ("long_winded", "按平均每条字数", "字/条"),
+    ("image_lover", "按图片张数", "张"),
+    ("forward_king", "按合并转发条数", "条"),
+    ("replier", "按回复条数", "条"),
+    ("replied", "按被回复次数", "次"),
+    ("at_sender", "按发出 @ 次数", "次"),
+    ("at_received", "按被 @ 次数", "次"),
+    ("emoji_king", "按表情个数", "个"),
+    ("link_sharer", "按带链接消息数", "条"),
+    ("night_owl", "按深夜消息数", "条"),
+    ("early_bird", "按清晨消息数", "条"),
 )
 
 
@@ -96,7 +105,6 @@ class _Bucket:
     message_count: int = 0
     char_count: int = 0
     text_messages: int = 0
-    repeat_count: int = 0
     image_count: int = 0
     sticker_count: int = 0
     forward_count: int = 0
@@ -112,7 +120,7 @@ class _Bucket:
 
 @dataclass(slots=True)
 class LeaderboardSet:
-    """14 榜集合。"""
+    """13 个常规榜 + 小时分布 + 每人聚合桶。"""
 
     leaderboards: Dict[str, Leaderboard]
     hour_distribution: Tuple[int, ...]
@@ -232,7 +240,7 @@ def compute_leaderboards(
     min_messages_for_average: int = LONG_WINDED_MIN_MESSAGES,
     exclude_keys: FrozenSet[str] = frozenset(),
 ) -> LeaderboardSet:
-    """一次扫描算出全部 14 个榜。
+    """一次扫描算出全部 13 个常规榜。
 
     exclude_keys 用来把机器人挡在**所有**榜外面。注意不能只靠「bot 的消息
     被过滤掉了」——被回复最多 / 被艾特最多 两个榜统计的是**别人**的消息里
@@ -242,8 +250,6 @@ def compute_leaderboards(
 
     buckets: Dict[str, _Bucket] = defaultdict(_Bucket)
     hours = [0] * 24
-    prev_text: Optional[str] = None
-    prev_key: Optional[str] = None
 
     key_of = identity.key_of
     for msg in messages:
@@ -258,10 +264,6 @@ def compute_leaderboards(
         if text:
             bucket.char_count += len(text)
             bucket.text_messages += 1
-            if prev_text is not None and text == prev_text and prev_key != key:
-                bucket.repeat_count += 1
-            prev_text = text
-            prev_key = key
 
         bucket.image_count += msg.image_count
         bucket.sticker_count += msg.sticker_count
@@ -308,8 +310,6 @@ def _metric(board_key: str, bucket: _Bucket) -> float:
         if bucket.message_count < LONG_WINDED_MIN_MESSAGES:
             return 0.0
         return bucket.char_count / bucket.message_count
-    if board_key == "repeater":
-        return float(bucket.repeat_count)
     if board_key == "image_lover":
         return float(bucket.image_count)
     if board_key == "forward_king":

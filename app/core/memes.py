@@ -311,6 +311,88 @@ def build_documents(
     return docs
 
 
+# ------------------------------------------------------------------ 阶段 1 缓存
+
+#: 阶段 1 缓存能覆盖的最小长度 = 取舍页滑块的下端点（4~10，见 docs/UX-UPGRADE-PLAN.md
+#: §1.1）。为什么不一路压到 2：实测 min_len=2 的文档集比 4 多 7 千篇、光多切这些
+#: 就要多花 1.2 秒，而滑块根本调不到 3 以下（3 字档抽样几乎全是跨词碎片）。
+#: 真传了更小的 min_len 会直接报错，而不是悄悄少文档。
+STAGE1_MIN_LEN = 4
+
+
+@dataclass(slots=True)
+class MemeStage1:
+    """阶段 1 的昂贵产物：文档集 + 每篇 token。可跨多次参数重跑复用。
+
+    为什么只缓存这一层：四版实现实测，缓存「中间候选」都会改变结果（A1 的排除集、
+    `_collect` 的文档集、子串抑制的邻居全都随参数变），只有「最宽文档集 + 每篇 token」
+    这一层能让重跑与全新计算逐条一致（8 组参数全部等价，见 docs/UX-UPGRADE-PLAN.md §1.1）。
+    代价是阶段 1 之后每次都要重跑 A1/A2/收集/打分/子串抑制，省下来的是 1.6 秒分词与归一化。
+    """
+
+    docs: List[_Doc] = field(default_factory=list)
+    tokens: List[List[str]] = field(default_factory=list)
+    messages: int = 0
+    pure_text_only: bool = True
+
+    def narrow(self, opt: MemeOptions) -> Tuple[List[_Doc], List[List[str]]]:
+        """按当前 min_len / doc_cap 取子集（tokens 与 docs 一一对应）。"""
+
+        if opt.pure_text_only != self.pure_text_only:
+            raise ValueError(
+                "MemeStage1 是按 pure_text_only=%r 建的，不能按 %r 重跑：语料口径不同，"
+                "重跑出来的结果与全新计算没有可比性" % (self.pure_text_only, opt.pure_text_only)
+            )
+        if opt.min_len < STAGE1_MIN_LEN:
+            raise ValueError(
+                "MemeStage1 只缓存 len >= %d 的文档，min_len=%d 需要重新建阶段 1"
+                % (STAGE1_MIN_LEN, opt.min_len)
+            )
+        docs: List[_Doc] = []
+        tokens: List[List[str]] = []
+        for doc, token in zip(self.docs, self.tokens):
+            size = len(doc.norm)
+            if size < opt.min_len or size > opt.doc_cap:
+                continue
+            docs.append(doc)
+            tokens.append(token)
+        return docs, tokens
+
+
+def build_stage1(
+    messages: Sequence,
+    *,
+    key_of: Callable[[object], str],
+    cut: Callable[[str], Sequence[str]],
+    options: Optional[MemeOptions] = None,
+) -> MemeStage1:
+    """建阶段 1 缓存：归一化 + 纯文本筛选 + 全量分词（7.4 万条约 1.6 秒）。
+
+    和 build_documents 的差别只有一处：这里**不按长度截断**（只丢 len < 2），
+    这样 min_len / doc_cap 怎么调都能从同一份缓存里精确取子集。
+    """
+
+    opt = options or MemeOptions()
+    docs: List[_Doc] = []
+    for msg in messages:
+        text = msg.text or ""
+        if not text:
+            continue
+        if opt.pure_text_only and not _is_pure_text(msg):
+            continue
+        norm = normalize_text(clean_text(text))
+        if len(norm) < STAGE1_MIN_LEN:
+            continue
+        docs.append(_Doc(norm=norm, sender=key_of(msg.sender), ts=msg.timestamp_ms))
+    tokens = [list(cut(doc.norm)) for doc in docs]
+    return MemeStage1(
+        docs=docs,
+        tokens=tokens,
+        messages=len(messages),
+        pure_text_only=opt.pure_text_only,
+    )
+
+
 # ------------------------------------------------------------------ 阶段 A1
 
 
@@ -647,17 +729,62 @@ def mine_memes(
     key_of    把 sender 映射成稳定身份 key（同一人多个群名片要归并成一个人）。
     cut       分词函数（主流程注入，保证与热词榜用同一份词典）。
     format_ts 时间戳 → 展示字符串，缺省用 +8 本地时间的 MM-DD HH:MM。
+
+    只有一次分析（取舍页还没建起来的路径）走这里。要在同一份语料上反复换参数，
+    先用 build_stage1 建一次缓存，再对每套参数调 mine_memes_cached —— 两条路
+    最终都落到同一个 `_run_stage2`，所以结果逐条一致。
     """
     opt = options or MemeOptions()
-    fmt = format_ts or _default_format_ts
-
     docs = build_documents(messages, key_of=key_of, options=opt)
+    tokens = [list(cut(doc.norm)) for doc in docs]
+    return _run_stage2(
+        docs, tokens, opt, cut=cut, format_ts=format_ts, message_count=len(messages)
+    )
+
+
+def mine_memes_cached(
+    stage1: "MemeStage1",
+    *,
+    cut: Callable[[str], Sequence[str]],
+    options: Optional[MemeOptions] = None,
+    format_ts: Optional[Callable[[int], str]] = None,
+) -> MemeResult:
+    """用阶段 1 缓存重跑：同一份语料、换一组参数，省下重建文档与分词（35–50%）。
+
+    与 `mine_memes` 的唯一差别是文档集与 token 从缓存里取（按当前 min_len / doc_cap
+    取子集），后面的 A1 / A2 / 收集 / 打分 / 子串抑制**完全照跑**——不缓存中间候选，
+    这是四版实现里唯一能保证「重跑结果 == 全新计算」的口径。
+    """
+    opt = options or MemeOptions()
+    docs, tokens = stage1.narrow(opt)
+    return _run_stage2(
+        docs,
+        tokens,
+        opt,
+        cut=cut,
+        format_ts=format_ts,
+        message_count=stage1.messages,
+    )
+
+
+def _run_stage2(
+    docs: List["_Doc"],
+    tokenized_all: List[List[str]],
+    opt: MemeOptions,
+    *,
+    cut: Callable[[str], Sequence[str]],
+    format_ts: Optional[Callable[[int], str]],
+    message_count: int,
+) -> MemeResult:
+    """阶段 2：拿着（文档集, 每篇 token）把候选重算一遍。
+
+    `mine_memes` 与 `mine_memes_cached` 都走这里，参数相同则结果逐条相同。
+    """
+    fmt = format_ts or _default_format_ts
+    tokenized_all = list(zip(tokenized_all, docs))
     a1 = _stage_a1(docs, opt)
     persona = _persona_tails(a1, opt)
     families = _copypasta_families(a1, opt)
-    #: 全量分词只做一次：A2 的逐层扩展与下面的 token_doc_freq 用的是同一批 token，
-    #: 原来两边各切一遍（34,851 文档 × 2 ≈ 1.6s）。
-    tokenized_all = [(list(cut(doc.norm)), doc) for doc in docs]
     a2 = _stage_a2(docs, list(a1), cut, opt, tokenized_all)
 
     candidates: Dict[str, int] = {}
@@ -788,7 +915,7 @@ def mine_memes(
         suppressed.append(row)
 
     stats: Dict[str, object] = {
-        "messages": len(messages),
+        "messages": message_count,
         "documents": len(docs),
         "stageA1": len(a1),
         "stageA2": len(a2),

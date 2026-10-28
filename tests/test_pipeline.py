@@ -46,12 +46,16 @@ from tests._helpers import (
     write_export,
 )
 
-#: 20 个榜的固定顺序（前端按这个顺序渲染，改顺序等于改版面）
+#: 24 个榜的固定顺序（前端按这个顺序渲染，改顺序等于改版面）
+#:
+#: 顺序按「数据来源」分三段，与 pipeline.py 的组装顺序严格一致：
+#:   13 个常规榜（吃 kept）-> 吃全量/元数据的 5 个 -> items 型 4 个
+#: repeater 已删（「与上一条文本相同」不是复读），换成 repeat / repeat_followers /
+#: repeat_initiators 三个，见 app/core/repeat.py。
 BOARD_ORDER = [
     "talkative",
     "characters",
     "long_winded",
-    "repeater",
     "image_lover",
     "forward_king",
     "replier",
@@ -65,7 +69,12 @@ BOARD_ORDER = [
     "recall",
     "storage",
     "image_count",
+    "interact_sent",
+    "interact_recv",
+    "repeat_followers",
+    "repeat_initiators",
     "chain",
+    "repeat",
     "meme",
     "biggest_file",
 ]
@@ -271,8 +280,8 @@ def test_report_structure_keys(tmp_path: Path) -> None:
     assert report["meta"]["top_n"] == 10
 
 
-def test_leaderboards_have_twenty_boards_in_order(tmp_path: Path) -> None:
-    """20 个榜齐全且顺序固定；常规榜用 entries，资源/梗/接龙榜用 items。"""
+def test_leaderboards_have_twenty_four_boards_in_order(tmp_path: Path) -> None:
+    """24 个榜齐全且顺序固定；常规榜用 entries，资源/梗/接龙/复读榜用 items。"""
 
     report = _run(tmp_path, "boards").report
     boards = report["leaderboards"]
@@ -284,9 +293,18 @@ def test_leaderboards_have_twenty_boards_in_order(tmp_path: Path) -> None:
         assert "unit" in boards[key]
         assert boards[key].get("entries") is not None or boards[key].get("items") is not None
 
-    for key in ("recall", "storage", "image_count", "talkative"):
+    for key in (
+        "recall",
+        "storage",
+        "image_count",
+        "interact_sent",
+        "interact_recv",
+        "repeat_followers",
+        "repeat_initiators",
+        "talkative",
+    ):
         assert isinstance(boards[key]["entries"], list)
-    for key in ("chain", "meme", "biggest_file"):
+    for key in ("chain", "repeat", "meme", "biggest_file"):
         assert isinstance(boards[key]["items"], list)
     assert isinstance(boards["meme"].get("verdictCounts"), dict)
 
@@ -561,21 +579,27 @@ def test_force_stream_marks_report_as_streamed(tmp_path: Path) -> None:
 
 
 def test_bot_messages_are_dropped_and_reported(tmp_path: Path) -> None:
-    """机器人消息默认被剔除，名单与条数写进 meta。"""
+    """机器人消息默认被剔除，名单与条数写进 meta。
+
+    判据是「硬名字词 + 模板证据」（filters.py 的 bot_min_hits），所以这里给 6
+    条模板消息 —— 真群里的机器人不可能只发一句就被判出来，这也正是修
+    NuanFuBot 误判时定下的口径：光看名字会误伤真人，名字必须配上模板才算数。
+    """
 
     messages = leaderboard_fixture() + [
         msg(
-            msg_id="bot1",
-            seq=999,
-            ts=TS_2026_10_27_0600Z + 9000,
-            sender=user("99999", "机器人"),
-            elements=[text_element("签到")],
+            msg_id="bot%d" % index,
+            seq=990 + index,
+            ts=TS_2026_10_27_0600Z + 9000 + index * 1000,
+            sender=user("99999", "签到机器人"),
+            elements=[text_element("第 %d 个起床" % index)],
         )
+        for index in range(6)
     ]
 
     report = _run(tmp_path, "bots", messages=messages).report
     assert report["meta"]["bots"] == ["99999"]
-    assert report["meta"]["filter"]["dropped"]["bot"] == 1
+    assert report["meta"]["filter"]["dropped"]["bot"] == 6
     assert any("机器人" in item for item in report["meta"]["warnings"])
     # 机器人仍然留在 senders 里（标记 is_bot，分析条数归零），只是不进榜
     bot_rows = [row for row in report["senders"] if row["uin"] == "99999"]
@@ -590,7 +614,7 @@ def test_bot_messages_are_dropped_and_reported(tmp_path: Path) -> None:
     assert kept["meta"]["filter"]["dropped"]["bot"] == 0
     assert len(kept["senders"]) == 8
     kept_bot = [row for row in kept["senders"] if row["uin"] == "99999"]
-    assert kept_bot and kept_bot[0]["analyzed_messages"] == 1
+    assert kept_bot and kept_bot[0]["analyzed_messages"] == 6
 
 
 # ------------------------------------------------------------------ 头像

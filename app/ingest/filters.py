@@ -7,12 +7,21 @@
 
 bot 识别**不能只看重复率**：实测真人复读率也能到 20-30%。这里用多信号：
 
-* 名字信号：display name / 任一别名命中 bot 词表（bot / 机器人 / 管家 / 助手 …）
+* 名字信号（硬）：display name / 任一别名命中 机器人 / 管家 / 助手 / 喵娘 / 自动回复 …
+* 名字信号（软）：命中 bot 这一个词
 * 模板信号：正文命中 B 站推送卡片、固定欢迎语、「第 N 个起床」等模板句
 
-判定规则（宁缺毋滥）：
-  - 名字信号命中 -> 判 bot（哪怕只有 1 条）
+判定规则（宁缺毋滥，但**名字不再单独定罪**）：
+
+  - 硬名字命中 **且** 模板证据达标（>= bot_min_hits 条 或 占比 >= bot_min_ratio）
+  - 软名字命中 **且** 模板占比 >= bot_min_ratio
   - 仅模板信号命中 -> 需要 >= bot_min_hits 条且占比 >= bot_min_ratio
+
+为什么软词不单独定罪：bot 是英文常用子串。真实导出里有个用户昵称叫
+NuanFuBot_9178，7,577 条里 4,786 条带文本、**4,192 条各不相同**、平均
+10.3 字（「能吃苦就一直吃」「赌书消得泼茶香，当时只道是寻常。」），而他的
+模板命中是 **0 条**——它 100% 是人在说话。旧规则靠一条正则把它 7,577 条
+全剔掉了，于是话痨榜冠军、字数榜冠军都挂错了人。
 
 名称提示与消息模板共同用于筛选机器人。
 """
@@ -26,10 +35,13 @@ from typing import Dict, FrozenSet, List, Optional, Sequence, Tuple
 from .identity import IdentityIndex
 from .models import MessageKind, NormalizedMessage, Sender
 
-#: 名字里出现这些词就高度可疑。
-BOT_NAME_PATTERN = re.compile(
-    r"(?i)(?:bot|机器人|管家|助手|小助手|喵娘|猫娘|自动回复|auto[_-]?reply)"
+#: 硬名字词：出现即可疑，但**还要模板证据**才定罪。
+BOT_NAME_HARD_PATTERN = re.compile(
+    r"(?i)(?:机器人|管家|助手|小助手|喵娘|猫娘|自动回复|auto[_-]?reply)"
 )
+#: 软名字词：最弱的一档，单独命中时只在模板占比达标时才算 bot。
+#: 不能把 bot 并进硬词表——实测会误杀昵称里带 Bot 的真人（见模块 docstring）。
+BOT_NAME_SOFT_PATTERN = re.compile(r"(?i)bot")
 #: 固定模板句 / 推送卡片文案。命中任一条即算一次模板命中。
 BOT_TEMPLATE_PATTERNS: Tuple[re.Pattern, ...] = (
     re.compile(r"UP主[:：].*点赞[:：]"),
@@ -147,11 +159,20 @@ class FilterStats:
         }
 
 
-def _looks_like_bot_name(sender: Sender) -> bool:
-    for value in (sender.display_name,) + tuple(sender.aliases):
-        if value and BOT_NAME_PATTERN.search(value):
-            return True
-    return False
+def _bot_name_hits(sender: Sender) -> Tuple[str, str]:
+    """返回 (硬词命中, 软词命中)——各自是命中的那个词，没命中是空串。
+
+    硬词优先：同一个名字里既有「管家」又有 Bot 时只报硬词，不重复计数。
+    """
+
+    haystack = " ".join([sender.display_name] + list(sender.aliases))
+    hard = BOT_NAME_HARD_PATTERN.search(haystack)
+    if hard:
+        return hard.group(0), ""
+    soft = BOT_NAME_SOFT_PATTERN.search(haystack)
+    if soft:
+        return "", soft.group(0)
+    return "", ""
 
 
 def _template_hit(text: str) -> bool:
@@ -187,13 +208,19 @@ def detect_bots(
         if not total:
             continue
         hits = template_hits.get(key, 0)
-        name_hit = _looks_like_bot_name(sender)
+        hard_word, soft_word = _bot_name_hits(sender)
+        ratio = hits / total
+        enough_hits = hits >= rule_set.bot_min_hits
+        enough_ratio = ratio >= rule_set.bot_min_ratio
         reasons: List[str] = []
-        if name_hit:
-            haystack = " ".join([sender.display_name] + list(sender.aliases))
-            match = BOT_NAME_PATTERN.search(haystack)
-            reasons.append("name:" + (match.group(0) if match else "?"))
-        if hits >= rule_set.bot_min_hits and (hits / total) >= rule_set.bot_min_ratio:
+        if hard_word and (enough_hits or enough_ratio):
+            # 硬词是强证据，模板侧**或**的关系就够（管家类 bot 往往只发几条）
+            reasons.append("name-hard:" + hard_word)
+        elif soft_word and enough_ratio:
+            # 软词只认比例，不认绝对条数：昵称里带 Bot 的真人发得多，
+            # 用 5 条绝对门槛反而会让「发得多的真人」更容易被误判。
+            reasons.append("name-soft:" + soft_word)
+        if enough_hits and enough_ratio:
             reasons.append("template:" + str(hits) + "/" + str(total))
         if not reasons:
             continue
@@ -203,7 +230,7 @@ def detect_bots(
                 display_name=sender.display_name,
                 uin=sender.uin,
                 message_count=total,
-                name_hits=total if name_hit else 0,
+                name_hits=total if (hard_word or soft_word) else 0,
                 template_hits=hits,
                 reasons=tuple(reasons),
             )
