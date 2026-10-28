@@ -25,7 +25,7 @@ import {
   weekdays,
   words
 } from '../store'
-import { fetchReport, downloadReportHtml, fetchReportWords, generateCopy, mergeWords } from '../api'
+import { fetchReport, fetchReports, downloadReportHtml, fetchReportWords, generateCopy, mergeWords } from '../api'
 import type { WordPair } from '../types'
 import { daysBetween, num, pct, dateRange, bytes, WEEKDAYS, MONTHS } from '../lib/format'
 import { exportNodeToPng, safeFilename } from '../lib/png'
@@ -50,7 +50,9 @@ const TABS = [
 ]
 
 const tab = ref<string>('overview')
-const loading = ref(false)
+//: 初值就是 true：onMounted 里的取数发生在首帧之后，若初始为 false，
+//: 刷新 /report 时先闪一下「还没有载入报告」再变报告，观感像出错。
+const loading = ref(true)
 const loadError = ref('')
 const busyPng = ref(false)
 const busyHtml = ref(false)
@@ -60,32 +62,114 @@ const pageRef = ref<HTMLElement | null>(null)
 
 /* ---------------------------------------------------- 远程报告（/report/:id） */
 
-const routeId = computed(() => String(route.params.id ?? reportId.value ?? ''))
+//: URL 里的报告 id。注意：`/report` 命中 `/report/:id?` 时 route.params.id 是空字符串
+//: 而不是 undefined，所以这里不能再拿 reportId.value 兜底 —— 兜底会把「地址里没有 id」
+//: 变成「有 id」，下面的三级降级就判断不出来了。
+const routeId = computed(() => String(route.params.id ?? '').trim())
 
 //: 已经加载的报告 id。不能只看「report 有没有值」：从 /report/A 跳到
 //: /report/B 时 store 里仍有 A 的报告，`if (report.value) return` 会把这次切换吃掉，
 //: 页面继续显示 A 且没有任何提示。见 docs/audit/frontend-api-check.md 4.3。
 const loadedId = ref('')
 
+//: 三级降级全失败时要说的那句人话。replace('/') 会把本页的 DOM 一起换掉，光写进
+//: loadError 用户根本看不见，所以顺手放一份到 sessionStorage 交给上传页接手显示。
+const NOTICE_KEY = 'qqreport.notice.v1'
+
+/** 后端最近一份「文件还在」的报告 id；读不出来就返回空串。 */
+async function latestSavedId(): Promise<string> {
+  const list = await fetchReports(20)
+  //: 索引与磁盘会漂移（app/api/reports.py:list_reports 逐行给 exists），
+  //: 挑第一份文件真的还在的，否则会 404 到一个只剩索引的空壳。
+  return list.reports.find((item) => item.exists)?.id ?? ''
+}
+
+/**
+ * 报告页取数。四条路，按「地址里有没有 id」分成两组：
+ *
+ * **地址里有 id** —— 用户指名要这一份（点历史、或刷新时地址里带着）：
+ *   ① 内存里正好是这一份（刚分析完从上传页跳过来）→ 直接渲染，不打接口；
+ *   ② 否则按 id 取；取不到就**停在原页显示原因**。
+ * 刻意不从 ②继续降级到别的报告：用户点的是「上周的群」，给他看另一份等于
+ * 骗人。想看别的，页面上有回上传页的入口。
+ *
+ * **地址里没有 id** —— 只能是两种来路：拖进来的本地 report.json（数据在内存
+ * 里、后端从没参与），或者刷新/直接访问（内存是空的）：
+ *   ③ 内存里有 → 渲染，并把地址补成带 id 的形式（后端来的一份才有 id）；
+ *   ④ 内存也没有 → 取后端最近一份已落盘的，补上地址；
+ *   ⑤ 都没有 → 回上传页，并把原因带过去（sessionStorage，因为 replace 会把
+ *      本页 DOM 一起换掉，光写进 loadError 用户看不见）。
+ */
 async function ensureReport() {
   const id = routeId.value
-  if (!id) {
-    router.replace('/')
-    return
-  }
-  if (report.value && loadedId.value === id) {
-    void loadExtras()
-    return
-  }
-  loading.value = true
   loadError.value = ''
+
+  //: 同一次挂载里已经落到这份就不重复拉（loadedId 非空才算「落过」，否则刚挂载
+  //: 时它是空串，会和「地址里没有 id」误判成同一件事）
+  if (loadedId.value && report.value && loadedId.value === id) {
+    //: loading 初值是 true，任何短路分支都必须把它落回 false，否则停在转圈上
+    loading.value = false
+    return
+  }
+
+  loading.value = true
   try {
-    const data = await fetchReport(id)
-    setReport(data, 'api', id)
-    loadedId.value = id
-    void loadExtras()
+    if (id) {
+      // ① 内存里就是这一份（刚分析完跳过来）：省掉一次 90 KB 的重复请求
+      if (report.value && dataSource.value === 'api' && reportId.value === id) {
+        loadedId.value = id
+        void loadExtras()
+        return
+      }
+      // ② 按 id 取。失败就留在本页报错，不换一份来糊弄
+      const data = await fetchReport(id)
+      setReport(data, 'api', id)
+      loadedId.value = id
+      void loadExtras()
+      return
+    }
+
+    // ③ 没有 id 但内存里有：本地 report.json，地址保持不带 id（它没有后端 id）
+    if (report.value && dataSource.value !== 'none') {
+      loadedId.value = reportId.value || loadedId.value
+      if (reportId.value) {
+        void router.replace('/report/' + encodeURIComponent(reportId.value))
+      }
+      void loadExtras()
+      return
+    }
+
+    // ④ 刷新 / 直接访问：落到后端最近一份
+    const latest = await latestSavedId()
+    if (latest) {
+      const data = await fetchReport(latest)
+      //: 先落 store 再改地址：地址一变会再触发一次 ensureReport，那时 loadedId
+      //: 已等于 latest，走最上面的短路分支，不会再拉第二遍
+      setReport(data, 'api', latest)
+      loadedId.value = latest
+      void router.replace('/report/' + encodeURIComponent(latest))
+      void loadExtras()
+      return
+    }
+
+    // ⑤ 真的什么都没有
+    throw new Error('后端还没有保存过任何报告')
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : String(err)
+    const reason = err instanceof Error ? err.message : String(err)
+    loading.value = false
+    if (id) {
+      //: 有明确目标却打不开：留在本页，把原因写在错误卡上（模板里已有这个分支）
+      loadError.value = '这份报告打不开：' + reason
+      return
+    }
+    loadError.value = '报告没能打开：' + reason + '，已回到上传页'
+    try {
+      sessionStorage.setItem(NOTICE_KEY, loadError.value)
+    } catch {
+      /* 隐私模式禁用了存储：提示送不过去，但不能因为送提示把跳转也搞挂 */
+    }
+    void router.replace('/')
+    return
   } finally {
     loading.value = false
   }
