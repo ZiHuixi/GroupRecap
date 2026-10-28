@@ -157,7 +157,7 @@ web/
 - 榜单缺 `entries` 与 `items` → 卡片内显示「本群没有这类数据」，不会留白。
 - 分布数组缺失或长度不足 → 自动补 0 到 24 / 12 / 7；整组为 0 时改显示「后端没有提供月度分布」。
 - `meta.filter` 缺失 → 过滤区块整体隐藏。
-- 20 个榜单按固定顺序渲染（`store.ts` 的 `BOARD_ORDER`），后端多给的榜单追加在最后，少给的跳过。
+- 24 个榜单按固定顺序渲染（`store.ts` 的 `BOARD_ORDER`），后端多给的榜单追加在最后，少给的跳过。
 
 ---
 
@@ -237,7 +237,7 @@ dist-standalone/app.js      176.52 kB │ gzip: 66.37 kB
 ### 2. 静态服务器 + curl
 
 ```bash
-npm run mock            # 生成 scripts/mock.json（20 个榜单 / 32 位成员 / 24 小时）
+npm run mock            # 生成 scripts/mock.json（24 个榜单 / 32 位成员 / 24 小时）
 npm run serve           # 另开一个终端，http://127.0.0.1:4173
 ```
 
@@ -299,7 +299,7 @@ node scripts/_file-probe.mjs "./web/dist/standalone.html"
 #app 内容: "<div data-v-f39a6ec5="" class="app-shell">…"
 body 文本长度: 455
 文本含: 年度报告 / QQ 群聊 · 本地渲染 / 这一年的群聊，值得被认真翻一遍。 / 把 .json 导出文件拖到这里
-        / 离线可用  20 个榜单  4 套主题  一键出长图
+        / 离线可用  24 个榜单  4 套主题  一键出长图
 控制台无错误
 ```
 
