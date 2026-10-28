@@ -177,7 +177,7 @@ qqreport/
 ├─ web/                     # 前端（Vue 3 + Vite + TS）
 │  ├─ src/                  #   源码（views / components / themes / store）
 │  └─ scripts/              #   构建辅助（单文件打包、自检、mock）
-├─ tests/                   # pytest 用例（14 个 test_*.py / 477 条 + 夹具）
+├─ tests/                   # pytest 用例（14 个 test_*.py / 487 条 + 夹具）
 ├─ tools/
 │  ├─ build.py              # PyInstaller 打包脚本
 │  ├─ build.spec            # 打包配置
