@@ -22,7 +22,10 @@
 
 ### 分析内核（纯本地，无网络）
 
-- **20 个排行榜**：话痨、字数、长文王、复读机、图片狂魔、合并转发王、回复狂、被回复最多、艾特狂、被艾特最多、表情帝、链接分享王、深夜党、早起鸟（14 个常规榜）+ 手滑榜、文件大户、图片最多、单文件最大（4 个文件/手滑类）+ 接龙榜 + 梗榜。
+- **24 个排行榜**：话痨、字数、长文王、图片狂魔、合并转发王、回复狂、被回复最多、艾特狂、被艾特最多、表情帝、链接分享王、深夜党、早起鸟（13 个常规榜）+ 手滑榜、文件大户、图片最多（3 个资源类）+ 发出/被互动（2 个拍一拍类）+ 被复读/首发（2 个复读类）+ 接龙榜 + 复读榜 + 梗榜 + 单文件最大。**榜的标题是中性 label**（「按消息条数」「按复读条数」），趣味名（「话痨榜」「复读机」）留在前端 `store.ts` 的 `BOARD_ORDER` 里 —— 报告本身可以被别处复用，不该把玩梗写死在数据层。
+- **互动动作**：「拍了拍」「踢了踢」「戳了戳」这类 `subType=17` 消息单独抽出来（`NormalizedMessage.interact`），动词取群里用得最多的那一个，出一进一出两个榜。
+- **复读三榜**：放宽到「同一个人隔几条重复也算」的口径，出**事件榜**（哪句话被反复刷）、**被复读榜**（谁最爱跟着说）、**首发榜**（谁是复读的源头）。
+- **短梗与数字串**：短梗通道抓 1–3 个 token 的短梗，数字串清单单列「666 / 233 / 799」这类纯数字梗并算裸发率。
 - **词频与词云**：`jieba_fast` 分词 + 停用词表；「剔除复读内容」后会另出一套 `topWordsNoRepeat`。
 - **新词发现**：n-gram 频次 + 左右邻接熵 + PMI，专抓群里的黑话与新人名，而不是把词典词再数一遍。词频重算那一步做过优化：**6.028s → 0.389s（15.5×）**。
 - **接龙检测**：识别「A 说一句、B 原样跟一句」的复读链。
@@ -132,7 +135,7 @@ python tools/build.py --no-zip     # 只出目录，不压 zip
   不留兼容层、不留 `if old_version`、不留 deprecated 分支。
 - **要看旧实现**：完整归档在 git tag `upstream-base`，`git checkout upstream-base` 即可。
 - **数据目录**：v1 把产物写到 `runtime_outputs/` 和 `exports/`；v2 统一在 `data/`
-  （`uploads/` / `reports/` / `cache/` / `logs/` + `qqreport.db`）。
+  （`uploads/` / `reports/` / `candidates/` / `plans/` / `cache/` / `logs/` + `qqreport.db`）。
   升级不需要迁移旧数据，两边互不干扰；旧目录留着不影响运行。
 - **v1 的 Docker 部署没有了**。v2 是桌面应用（`QQReport.exe`），不以服务端形态分发；
   `upstream-base` 里的 Dockerfile 随时可以拿回来，但它跑的是 v1 的代码。
@@ -154,10 +157,12 @@ qqreport/
 │  ├─ core/                 # 分析内核（纯计算，不碰 IO）
 │  │  ├─ segment.py         #   分词封装（jieba_fast，回退 jieba）+ 停用词
 │  │  ├─ words.py           #   词频、新词发现（PMI + 邻接熵）、词频重算
-│  │  ├─ stats.py           #   14 个常规榜
-│  │  ├─ extra.py           #   手滑榜 + 文件三榜
+│  │  ├─ stats.py           #   13 个常规榜
+│  │  ├─ extra.py           #   手滑榜 + 文件三榜 + 互动两榜 + 复读两榜
 │  │  ├─ chains.py          #   复读接龙检测
-│  │  ├─ memes.py           #   长梗挖掘与分类
+│  │  ├─ repeat.py          #   复读三榜（事件 / 被复读者 / 首发者）
+│  │  ├─ shortmeme.py       #   短梗通道 + 数字串清单
+│  │  ├─ memes.py           #   长梗挖掘与分类（含阶段 1 缓存）
 │  │  ├─ wordpair.py        #   拼词候选（两个字粘成一个词）
 │  │  ├─ variants.py        #   梗变体归并（实验模块，未接进流水线）
 │  │  └─ resources/         #   随包分发的停用词表
@@ -172,6 +177,7 @@ qqreport/
 │  │  ├─ report.py          #   report.json 结构
 │  │  ├─ themes.py          #   4 套主题 + 自定义主题加载
 │  │  ├─ avatars.py         #   头像压缩与 data URI 内嵌
+│  │  ├─ candidates.py      #   候选包落盘（candidates/<rid>/ + avatars/*.webp）
 │  │  └─ ai.py              #   OpenAI 点评（可选、默认关闭）
 │  └─ infra/                # 基础设施
 │     ├─ paths.py           #   数据目录解析（绿色版 / LOCALAPPDATA）
@@ -180,7 +186,7 @@ qqreport/
 ├─ web/                     # 前端（Vue 3 + Vite + TS）
 │  ├─ src/                  #   源码（views / components / themes / store）
 │  └─ scripts/              #   构建辅助（单文件打包、自检、mock）
-├─ tests/                   # pytest 用例（14 个 test_*.py / 506 条 + 夹具）
+├─ tests/                   # pytest 用例（15 个 test_*.py / 538 条 + 夹具）
 ├─ tools/
 │  ├─ build.py              # PyInstaller 打包脚本
 │  ├─ build.spec            # 打包配置
@@ -198,12 +204,12 @@ qqreport/
 | 3 | `filter` | 剔除系统消息与机器人 |
 | 4 | `segment` | 分词 |
 | 5 | `words` | 发现新词与热词 |
-| 6 | `stats` | 计算 14 个常规榜 |
-| 7 | `memes` | 挖长梗 |
-| 8 | `chains` | 找接龙 |
+| 6 | `stats` | 计算 13 个常规榜（候选包里按 `candidate_top_n` 宽口径建，渲染时再切） |
+| 7 | `memes` | 挖长梗 + 短梗 + 数字串 |
+| 8 | `chains` | 找接龙与复读 |
 | 9 | `avatars` | 处理头像 |
 | 10 | `render` | 组装报告 |
-| 11 | `privacy` | 隐私裁剪 |
+| 11 | `privacy` | 隐私裁剪（段内顺带组装候选包，不单独占一段） |
 | 12 | `save` | 写入报告文件 |
 
 ---
@@ -289,7 +295,7 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 
 ### 5.7 HTTP 接口
 
-14 条 `/api` 路由，全部在 `app/api/reports.py` 的同一个 `APIRouter(prefix="/api")` 里。没有 OpenAPI 页面
+15 条 `/api` 路由，全部在 `app/api/reports.py` 的同一个 `APIRouter(prefix="/api")` 里。没有 OpenAPI 页面
 （`docs_url=None`），要看结构就读 `app/api/reports.py` 里的路由声明。
 
 | 方法 | 路径 | 作用 |
@@ -303,6 +309,7 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 | GET | `/api/report/{id}/events` | SSE 进度流（`progress` / `done` / `error` / `cancelled`） |
 | POST | `/api/report/{id}/cancel` | 请求取消（段边界生效，不立刻杀线程） |
 | GET | `/api/report/{id}/html` | 单文件 HTML（把数据内联进 `standalone.html`） |
+| GET | `/api/avatar/{id}/{name}` | 候选包里的头像（`candidates/<id>/avatars/a0001.webp`，白名单校验文件名） |
 | GET | `/api/report/{id}/words` | 热词 + 拼词建议 |
 | POST | `/api/report/{id}/words/merge` | 把拼词候选写进本机词表（下次分析生效） |
 | GET | `/api/themes` | 4 套内置主题 + `data/themes/` 里的自定义主题 |
