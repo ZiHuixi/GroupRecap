@@ -58,9 +58,9 @@ STAGES: Tuple[Tuple[str, str, float], ...] = (
     ("filter", "剔除系统消息与机器人", 0.03),
     ("segment", "分词", 0.16),
     ("words", "发现新词与热词", 0.22),
-    ("stats", "计算 14 个常规榜", 0.04),
-    ("memes", "挖长梗", 0.12),
-    ("chains", "找接龙", 0.05),
+    ("stats", "计算 13 个常规榜", 0.04),
+    ("memes", "挖长梗与短梗", 0.12),
+    ("chains", "找接龙与复读", 0.05),
     ("avatars", "处理头像", 0.05),
     ("render", "组装报告", 0.09),
     ("privacy", "隐私裁剪", 0.02),
@@ -387,7 +387,7 @@ def run_analysis(
     timings.words = time.perf_counter() - mark
     tick("words", 1.0, "热词 %d 个、拼词建议 %d 条" % (len(word_entries), len(pair_rows)))
 
-    # ---- 6. 14 个常规榜
+    # ---- 6. 13 个常规榜
     #: 榜单的建造宽度。只给 top_n=10 的话，用户想在取舍页把榜长拉到 200 就得重新
     #: 分析一遍；按 200 建榜只多 0.16 秒（8 万条语料），却能把「榜长」从分析参数
     #: 降级成纯渲染参数 —— 报告里仍按 top_n 切片，切出来的 rank / value 与窄口径

@@ -526,7 +526,7 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
         <!-- ============================================ 榜单 -->
         <section v-else-if="tab === 'boards'" class="tab-body">
           <div class="tab-head">
-            <h2 class="tab-title">20 个榜单</h2>
+            <h2 class="tab-title">{{ boards.length }} 个榜单</h2>
             <p class="tiny muted">点击卡片标题可收起；空榜会明确告诉你「本群没有这类数据」。</p>
           </div>
           <EmptyState v-if="!boards.length" text="后端没有返回任何榜单" />

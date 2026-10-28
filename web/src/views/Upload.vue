@@ -387,7 +387,7 @@ const hasLast = computed(() => dataSource.value !== 'none')
       </p>
       <div class="hero-badges">
         <span class="pill pill-accent">离线可用</span>
-        <span class="pill">20 个榜单</span>
+        <span class="pill">24 个榜单</span>
         <span class="pill">4 套主题</span>
         <span class="pill">一键出长图</span>
       </div>

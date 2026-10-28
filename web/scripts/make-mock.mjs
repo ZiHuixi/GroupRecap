@@ -1,4 +1,4 @@
-// 生成 scripts/mock.json：一份覆盖全部 20 个榜单 + 24 小时 + 30 位成员的假报告。
+// 生成 scripts/mock.json：一份覆盖前端 BOARD_ORDER 全部 24 个榜单 + 24 小时 + 30 位成员的假报告。
 // 用途：本地预览 / 回归自检（web/serve.mjs 会把它挂到 /mock.json）。
 //
 //   node scripts/make-mock.mjs
