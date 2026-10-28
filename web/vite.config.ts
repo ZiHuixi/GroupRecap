@@ -16,6 +16,10 @@ export default defineConfig({
   base: './',
   server: {
     port: 5173,
+    //: 后端 CORS 只放行 5173（app/server.py:50）。vite 默认遇占用会自己 +1，
+    //: 那样 dev 服务器跑到 5174 而 CORS 还认 5173，浏览器里每个请求都被拦。
+    //: 宁可启动直接报错，也不要悄悄换端口。
+    strictPort: true,
     host: true,
     proxy: {
       '/api': {
