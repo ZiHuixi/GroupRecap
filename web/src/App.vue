@@ -6,10 +6,13 @@ import { dataSource, groupName, report } from './store'
 const route = useRoute()
 const router = useRouter()
 
+// 「报告 / 成员」永远指向 /report 与 /members（不带 id）：刷新后 store 是空的，
+// 但路由不该因此把人踢回主页 —— 真正的数据解析交给 Report.vue / Members.vue
+// （没有内存态时它们会去后端拉最近一份已持久化的报告）。
 const nav = computed(() => [
   { name: 'upload', label: '上传', to: '/' },
-  { name: 'report', label: '报告', to: report.value ? '/report' : '/' },
-  { name: 'members', label: '成员', to: report.value ? '/members' : '/' },
+  { name: 'report', label: '报告', to: '/report' },
+  { name: 'members', label: '成员', to: '/members' },
   { name: 'settings', label: '设置', to: '/settings' }
 ])
 
@@ -20,11 +23,7 @@ const activeName = computed(() => {
 
 const hasData = computed(() => dataSource.value !== 'none' && !!report.value)
 
-function go(name: string, to: string) {
-  if (!hasData.value && (name === 'report' || name === 'members')) {
-    router.push('/')
-    return
-  }
+function go(to: string) {
   router.push(to)
 }
 </script>
@@ -58,9 +57,9 @@ function go(name: string, to: string) {
             v-for="item in nav"
             :key="item.name"
             class="nav-item"
-            :class="{ active: activeName === item.name, disabled: !hasData && (item.name === 'report' || item.name === 'members') }"
+            :class="{ active: activeName === item.name }"
             type="button"
-            @click="go(item.name, item.to)"
+            @click="go(item.to)"
           >
             {{ item.label }}
           </button>

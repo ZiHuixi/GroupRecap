@@ -12,6 +12,10 @@ export const router = createRouter({
       meta: { title: '上传导出文件' }
     },
     {
+      // id 可选是刻意保留的：用户直接拖进来的 report.json 没有后端 id，
+      // 只能靠内存态渲染，地址里就是裸的 /report。
+      // 已实测：裸 /report 命中本路由，params.id 是**空字符串**（不是 undefined），
+      // 因此不会被下面的 :pathMatch 兜底吃掉，Report.vue 也据此区分「有没有 id」。
       path: '/report/:id?',
       name: 'report',
       // 报告页较大，按需加载

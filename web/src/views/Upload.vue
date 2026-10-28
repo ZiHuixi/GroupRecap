@@ -18,7 +18,9 @@ import {
   type ProgressEvent,
   type ReportSummary
 } from '../api'
-import { settings, setReport, groupName, dataSource, totalMessages } from '../store'
+//: reportId 特意跟本地的同名 ref 区分开：本地那个只记「这次上传产生的 id」，
+//: 而「打开上次的报告」要看 store 里当前真正载入的那份（可能来自历史列表 / 本地文件）。
+import { settings, setReport, groupName, dataSource, totalMessages, reportId as storeReportId } from '../store'
 import { bytes, num } from '../lib/format'
 
 const router = useRouter()
@@ -234,7 +236,10 @@ async function openReport(report: any, source: 'upload' | 'api' | 'local', id = 
   setReport(report, source, id)
   progress.value = 1
   stage.value = '完成'
-  await router.push('/report')
+  //: 有 id 就把 id 带进地址：刷新后 Report.vue 能凭这一个 id 直接回后端取。
+  //: 没有 id 的是用户直接拖进来的本地 report.json（后端从没参与过），
+  //: 只能保持不带 id，交给 Report.vue 用内存态渲染。
+  await router.push(id ? '/report/' + encodeURIComponent(id) : '/report')
 }
 
 async function start() {
@@ -361,10 +366,28 @@ async function cancel() {
 }
 
 function openLast() {
-  router.push('/report')
+  //: 内存里那份报告如果来自后端就带上 id（刷新后退回同一份），本地文件则不带
+  const id = dataSource.value === 'api' ? storeReportId.value : ''
+  void router.push(id ? '/report/' + encodeURIComponent(id) : '/report')
+}
+
+//: Report.vue 三级降级全失败时会 replace('/') 回来，并在 sessionStorage 里留一句话；
+//: 由上传页接手显示（前端只有 hash 路由，不往地址里拼 query）。
+const NOTICE_KEY = 'qqreport.notice.v1'
+
+function takeNotice() {
+  try {
+    const text = sessionStorage.getItem(NOTICE_KEY)
+    if (!text) return
+    sessionStorage.removeItem(NOTICE_KEY)
+    warnings.value = [text]
+  } catch {
+    /* 隐私模式禁用了存储：没有提示可读，忽略即可 */
+  }
 }
 
 onMounted(() => {
+  takeNotice()
   void loadHistory()
 })
 
