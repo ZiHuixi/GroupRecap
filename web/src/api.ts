@@ -12,9 +12,15 @@ export interface ProgressEvent {
   message?: string
   done?: boolean
   error?: string
+  /** 用户点了取消：cancelling = 已请求未停下，cancelled = 已确认停下 */
+  cancelled?: boolean
+  cancelling?: boolean
   report_id?: string
   reportId?: string
 }
+
+/** 隐私档：private = 不脱敏（默认）／share／public。生成时生效，不是渲染时打码。 */
+export type PrivacyMode = 'private' | 'share' | 'public'
 
 export interface UploadOptions {
   avatarZip?: File | null
@@ -24,6 +30,7 @@ export interface UploadOptions {
   endDate?: string
   aiEnabled?: boolean
   apiKey?: string
+  privacyMode?: PrivacyMode
 }
 
 export class ApiError extends Error {
@@ -95,6 +102,7 @@ export async function uploadExport(file: File, options: UploadOptions = {}): Pro
   if (options.startDate) form.append('start_date', options.startDate)
   if (options.endDate) form.append('end_date', options.endDate)
   if (options.aiEnabled) form.append('ai_enabled', 'true')
+  if (options.privacyMode) form.append('privacy_mode', options.privacyMode)
 
   let res: Response
   try {
@@ -168,6 +176,10 @@ export function streamProgress(
       onEvent(payload)
       finish()
     })
+    source.addEventListener('cancelled', () => {
+      //: 后端在段边界停下后发这个事件，之后还会补一个 done 帧
+      onEvent({ cancelled: true, message: '已取消' })
+    })
     source.addEventListener('error', (ev) => {
       const payload = (ev as MessageEvent).data
       if (payload) {
@@ -197,6 +209,78 @@ export function streamProgress(
   }
 
   return finish
+}
+
+/** 历史报告条目（后端 /api/reports 的一行，字段已转成 camelCase）。 */
+export interface ReportSummary {
+  id: string
+  groupName: string
+  groupId: string
+  title: string
+  totalMessages: number
+  analyzedMessages: number
+  jsonBytes: number
+  generatedAt: string
+  createdTs: number
+  /** false = 索引里有、磁盘上的 json 已经没了 */
+  exists: boolean
+}
+
+export interface ReportList {
+  reports: ReportSummary[]
+  /** 索引表里的行数 */
+  indexed: number
+  /** 磁盘上的 json 数量。与 indexed 不等说明有漂移 */
+  onDisk: number
+}
+
+/**
+ * 历史报告列表。数据源是后端 SQLite 索引 + 磁盘补漏，
+ * 所以老报告（索引是后加的那几次）也会出现在这里。
+ */
+export async function fetchReports(limit = 50): Promise<ReportList> {
+  const res = await fetch(API_BASE + '/reports?limit=' + encodeURIComponent(String(limit)))
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  const data = (await res.json()) as Record<string, unknown>
+  const raw = Array.isArray(data.reports) ? data.reports : []
+  const reports = raw
+    .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
+    .map((x) => ({
+      id: String(x.id ?? ''),
+      groupName: String(x.group_name ?? ''),
+      groupId: String(x.group_id ?? ''),
+      title: String(x.title ?? ''),
+      totalMessages: Number(x.total_messages ?? 0) || 0,
+      analyzedMessages: Number(x.analyzed_messages ?? 0) || 0,
+      jsonBytes: Number(x.json_bytes ?? 0) || 0,
+      generatedAt: String(x.generated_at ?? ''),
+      createdTs: Number(x.created_ts ?? 0) || 0,
+      exists: x.exists !== false
+    }))
+    .filter((x) => x.id)
+  return {
+    reports,
+    indexed: Number(data.indexed ?? 0) || 0,
+    onDisk: Number(data.on_disk ?? 0) || 0
+  }
+}
+
+/** 删掉一份报告（json 文件 + 索引行 + 上传的原文件）。 */
+export async function deleteReport(id: string): Promise<void> {
+  const res = await fetch(API_BASE + '/reports/' + encodeURIComponent(id), { method: 'DELETE' })
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+}
+
+/**
+ * 请求取消一个后台任务。
+ * 返回 true = 取消标志已置上（后台会在段边界停下，最长等一段）；
+ * 返回 false = 任务已经结束了，没什么可取消的。
+ */
+export async function cancelReport(id: string): Promise<boolean> {
+  const res = await fetch(API_BASE + '/report/' + encodeURIComponent(id) + '/cancel', { method: 'POST' })
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  const data = (await res.json()) as Record<string, unknown>
+  return Boolean(data.cancelled)
 }
 
 export async function fetchReport(id: string): Promise<Report> {

@@ -14,7 +14,7 @@ import traceback
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
-from ..pipeline import AnalyzeOptions, run_analysis
+from ..pipeline import AnalysisCancelled, AnalyzeOptions, run_analysis
 
 
 @dataclass(slots=True)
@@ -38,6 +38,20 @@ class Job:
     json_bytes: int = 0
     #: 拼词建议（前端「拼词微调」面板读它）
     word_pairs: List[Dict[str, Any]] = field(default_factory=list)
+    #: 用户点了取消。流水线在**段边界**读它（见 pipeline._Progress），
+    #: 所以从「点取消」到「真的停下」最多差一段（实测最长一段约 2.2 秒）。
+    cancel_flag: threading.Event = field(default_factory=threading.Event, repr=False)
+    #: 已经确认停下（线程走完了取消分支）。取消请求刚发出时这里是 False。
+    cancelled: bool = False
+
+    def request_cancel(self) -> None:
+        self.cancel_flag.set()
+
+    @property
+    def cancelling(self) -> bool:
+        """已请求取消但还没停：前端用它把按钮换成「正在取消…」。"""
+
+        return self.cancel_flag.is_set() and not self.done
 
     def push(self, event: str, payload: Dict[str, Any]) -> None:
         self.events.append((event, payload))
@@ -56,6 +70,9 @@ class Job:
         }
         if self.error:
             data["error"] = self.error
+        if self.cancelled or self.cancelling:
+            data["cancelled"] = self.cancelled
+            data["cancelling"] = self.cancelling
         return data
 
 
@@ -128,6 +145,7 @@ def start_job(
                 report_id=report_id,
                 output_path=output_path,
                 progress=on_progress,
+                should_stop=job.cancel_flag.is_set,
             )
             job.report = result.report
             job.json_path = str(result.json_path)
@@ -145,6 +163,15 @@ def start_job(
             job.done = True
             job.finished_at = time.time()
             job.push("done", job.snapshot())
+        except AnalysisCancelled:
+            #: 取消不是错误：stage 用 cancelled 而不是 error，前端据此显示灰条
+            #: 而不是红色报错。磁盘上此时没有报告文件（落盘是最后一段）。
+            job.cancelled = True
+            job.stage = "cancelled"
+            job.message = "已取消"
+            job.done = True
+            job.finished_at = time.time()
+            job.push("cancelled", {"report_id": report_id})
         except Exception as exc:  # noqa: BLE001 - 后台线程必须自己兜住所有异常
             job.error = "%s: %s" % (type(exc).__name__, exc)
             job.message = job.error

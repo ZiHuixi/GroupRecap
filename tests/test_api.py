@@ -3,7 +3,7 @@
 
 被测对象：app/server.py + app/api/reports.py（APIRouter(prefix="/api")）。
 
-本文件覆盖 openapi.json 里列出的 11 条 API 路由，外加 SPA 静态兜底与
+本文件覆盖 openapi.json 里列出的 14 条 API 路由，外加 SPA 静态兜底与
 上传/下载路径上的安全、并发、错误码行为。全部使用合成数据（tests/_helpers.py
 构造的 QCE 导出），不依赖 exports/ 下的 63.7 MiB 真实导出。
 
@@ -36,6 +36,7 @@ from fastapi.testclient import TestClient
 import app.api.jobs as jobs_module
 import app.api.reports as reports_module
 import app.infra.db as db_module
+from app.pipeline import AnalysisCancelled, AnalyzeOptions, run_analysis
 from app.server import create_app
 from tests._helpers import leaderboard_fixture, write_export
 
@@ -927,3 +928,283 @@ def test_索引写失败不影响分析结果(api, monkeypatch):
     assert payload["report_id"]
     assert payload["meta"]["group_name"] == "测试群"
 
+
+
+# ============================================================ 14. 历史报告 / 取消 / 隐私档
+
+
+def test_历史报告列表一开始是空的(api):
+    body = api.client.get("/api/reports").json()
+    assert body["reports"] == []
+    assert body["indexed"] == 0
+    assert body["on_disk"] == 0
+
+
+def test_分析完的报告会出现在历史列表里(api):
+    payload = _sync_report(api)
+    body = api.client.get("/api/reports").json()
+    assert body["indexed"] == 1
+    assert body["on_disk"] == 1
+    row = body["reports"][0]
+    assert row["id"] == payload["report_id"]
+    assert row["group_name"] == "测试群"
+    assert row["total_messages"] == payload["meta"]["total_messages"]
+    assert row["json_bytes"] > 0
+    assert row["exists"] is True
+    assert row["created_ts"] > 0
+
+
+def test_历史列表会把磁盘上有但索引里没有的报告补进来(api, report):
+    """索引是后加的旁路：老报告的 json 在、表里没行，用户仍要能打开。
+
+    这里模拟「索引丢了」：清空 reports 表，列表必须靠磁盘扫描把它列出来。
+    """
+
+    report_id, _ = report
+    with db_module.get().connect() as conn:
+        conn.execute("DELETE FROM reports")
+
+    body = api.client.get("/api/reports").json()
+    assert body["indexed"] == 0
+    assert body["on_disk"] == 1
+    rows = [row for row in body["reports"] if row["id"] == report_id]
+    assert len(rows) == 1
+    assert rows[0]["exists"] is True
+    #: 补出来的半行拿不到群名（那在 json 里，扫目录不读文件）
+    assert rows[0]["group_name"] == ""
+    assert rows[0]["json_bytes"] > 0
+
+
+def test_历史列表标出文件已丢失的行(api, report):
+    report_id, _ = report
+    (api.data_root / "reports" / (report_id + ".json")).unlink()
+
+    body = api.client.get("/api/reports").json()
+    assert body["indexed"] == 1
+    assert body["on_disk"] == 0
+    row = body["reports"][0]
+    assert row["id"] == report_id
+    assert row["exists"] is False
+
+
+def test_删除报告会同时清掉文件_索引和上传原件(api, report):
+    report_id, _ = report
+    upload = api.data_root / "uploads" / (report_id + ".json")
+    assert upload.is_file()
+
+    resp = api.client.delete("/api/reports/%s" % report_id)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True and body["deleted"] is True
+    assert body["file"] is True and body["index"] is True
+
+    assert not (api.data_root / "reports" / (report_id + ".json")).exists()
+    assert not upload.exists()
+    assert db_module.get().get_report(report_id) is None
+    assert api.client.get("/api/reports").json()["reports"] == []
+
+
+def test_删除不存在的报告返回_404(api):
+    resp = api.client.delete("/api/reports/20260101-000000-abcdef")
+    assert resp.status_code == 404
+    assert resp.json()["ok"] is False
+
+
+def test_删除报告拒绝路径穿越(api):
+    """编码过的 ../ 会被 Starlette 解成多段路径，落到 405/404 —— 总之不删文件。"""
+
+    for url in (
+        "/api/reports/..%2F..%2Fetc%2Fpasswd",
+        "/api/reports/..%5C..%5Cwindows%5Cwin.ini",
+        "/api/reports/....//x",
+    ):
+        resp = api.client.delete(url)
+        assert resp.status_code in (400, 404, 405)
+    #: 越界的删除不能把数据目录里的东西清掉
+    assert api.client.get("/api/reports").json()["reports"] == []
+
+
+def test_隐私档_private_什么都不隐藏(api):
+    raw = _export_bytes(api.src)
+    resp = api.client.post(
+        "/api/report/sync", files={"file": ("export.json", raw, "application/json")}
+    )
+    assert resp.status_code == 200
+    privacy = resp.json()["meta"]["privacy"]
+    assert privacy["mode"] == "private"
+    assert privacy["hidden"] == []
+    assert privacy["anonymized_senders"] == 0
+
+
+def test_隐私档_share_隐藏_uin_并计入统计(api):
+    raw = _export_bytes(api.src)
+    resp = api.client.post(
+        "/api/report/sync",
+        files={"file": ("export.json", raw, "application/json")},
+        data={"privacy_mode": "share"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    privacy = body["meta"]["privacy"]
+    assert privacy["mode"] == "share"
+    assert "uin" in privacy["hidden"]
+    assert privacy["anonymized_senders"] > 0
+    #: 群名在 share 档要留着（那是「分享前先脱敏」，不是「匿名发布」）
+    assert body["meta"]["group_name"] == "测试群"
+    assert all(not row["uin"] for row in body["senders"])
+
+
+def test_隐私档_public_连群名一起隐藏(api):
+    raw = _export_bytes(api.src)
+    resp = api.client.post(
+        "/api/report/sync",
+        files={"file": ("export.json", raw, "application/json")},
+        data={"privacy_mode": "public"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["meta"]["group_name"] == ""
+    assert "avatar" in body["meta"]["privacy"]["hidden"]
+
+
+def test_隐私档_非法值直接_400_不静默回落(api):
+    """隐私意图不能悄悄改档：写错必须报错，否则用户以为发了匿名版。"""
+
+    raw = _export_bytes(api.src)
+    resp = api.client.post(
+        "/api/report/sync",
+        files={"file": ("export.json", raw, "application/json")},
+        data={"privacy_mode": "publik"},
+    )
+    assert resp.status_code == 400
+    assert "privacy_mode" in resp.json()["message"]
+    #: 没有被静默当成 private 跑完一次分析
+    assert api.client.get("/api/reports").json()["reports"] == []
+
+
+def test_异步接口把隐私档原样回显(api):
+    raw = _export_bytes(api.src)
+    resp = api.client.post(
+        "/api/report",
+        files={"file": ("export.json", raw, "application/json")},
+        data={"privacy_mode": "share"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["privacy_mode"] == "share"
+    snapshot = _wait_done(api.client, body["report_id"])
+    assert snapshot["done"] is True
+
+
+def test_取消不存在的任务返回_404(api):
+    resp = api.client.post("/api/report/20260101-000000-abcdef/cancel")
+    assert resp.status_code == 404
+
+
+def test_取消同步生成的报告返回_404(api, report):
+    """同步接口在请求内跑完，不登记 job —— 没有「在跑的任务」可取消。"""
+
+    report_id, _ = report
+    resp = api.client.post("/api/report/%s/cancel" % report_id)
+    assert resp.status_code == 404
+    assert "没有这个任务" in resp.json()["message"]
+
+
+def test_取消已经跑完的任务是幂等的_不报错(api):
+    """点取消的时候正好跑完是正常情况，不该变成红色错误。"""
+
+    raw = _export_bytes(api.src)
+    created = api.client.post(
+        "/api/report", files={"file": ("export.json", raw, "application/json")}
+    ).json()
+    _wait_done(api.client, created["report_id"])
+    resp = api.client.post("/api/report/%s/cancel" % created["report_id"])
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert body["cancelled"] is False
+    assert "已经结束" in body["reason"]
+
+
+def test_取消正在跑的任务会把标志置上(api, monkeypatch):
+    """不真的等 8 万条：拦在 run_analysis 上，确认 worker 传了 should_stop。"""
+
+    seen: dict = {}
+    import app.api.jobs as jobs_mod
+
+    def fake_run(export_path, *, options, report_id, output_path, progress=None, should_stop=None):
+        seen["has_stop"] = should_stop is not None
+        #: 模拟段边界：像真流水线一样在那里等，直到取消标志被置上。
+        #: 直接 raise 会和 /cancel 请求赛跑（线程通常先跑完），测试就变成偶发失败。
+        deadline = time.time() + 10.0
+        while time.time() < deadline:
+            if should_stop is not None and should_stop():
+                seen["stopped"] = True
+                raise AnalysisCancelled("用户已取消")
+            time.sleep(0.02)
+        raise AssertionError("取消标志一直没有置上")
+
+    monkeypatch.setattr(jobs_mod, "run_analysis", fake_run)
+    raw = _export_bytes(api.src)
+    created = api.client.post(
+        "/api/report", files={"file": ("export.json", raw, "application/json")}
+    ).json()
+    report_id = created["report_id"]
+
+    resp = api.client.post("/api/report/%s/cancel" % report_id)
+    assert resp.status_code == 200
+    snapshot = _wait_done(api.client, report_id)
+    assert snapshot["cancelled"] is True
+    assert snapshot["stage"] == "cancelled"
+    assert snapshot["progress"] < 1.0
+    assert seen["has_stop"] is True
+    #: 关键：worker 拿到的是 job.cancel_flag.is_set，/cancel 置的就是它
+    assert seen.get("stopped") is True
+    #: 取消不留半份报告
+    assert not (api.data_root / "reports" / (report_id + ".json")).exists()
+
+
+def test_取消之后不会写出报告文件(api, tmp_path):
+    """直接测流水线层：should_stop 一上来就为真，run_analysis 立刻抛。"""
+
+    src = tmp_path / "cancel_src"
+    src.mkdir(parents=True, exist_ok=True)
+    export = write_export(src, leaderboard_fixture(), name="取消群")
+    out = tmp_path / "cancel_out" / "x.json"
+
+    with pytest.raises(AnalysisCancelled):
+        run_analysis(
+            str(export),
+            options=AnalyzeOptions(with_wordpairs=False, with_memes=False, with_chains=False),
+            output_path=str(out),
+            should_stop=lambda: True,
+        )
+    assert not out.exists()
+
+
+def test_取消标志未置上时正常运行(api, tmp_path):
+    src = tmp_path / "ok_src"
+    src.mkdir(parents=True, exist_ok=True)
+    export = write_export(src, leaderboard_fixture(), name="正常群")
+    out = tmp_path / "ok_out" / "x.json"
+
+    result = run_analysis(
+        str(export),
+        options=AnalyzeOptions(with_wordpairs=False, with_memes=False, with_chains=False),
+        output_path=str(out),
+        should_stop=lambda: False,
+    )
+    assert out.is_file()
+    assert result.report["meta"]["group_name"] == "正常群"
+
+
+def test_job_快照在取消中途会带_cancelling(api):
+    """cancelling=已请求但还没停；cancelled=真的停了。前端据此显示两种文案。"""
+
+    job = jobs_module.Job(report_id="x1")
+    assert "cancelling" not in job.snapshot()
+    job.request_cancel()
+    assert job.snapshot()["cancelling"] is True
+    assert job.snapshot()["cancelled"] is False
+    job.done = True
+    assert "cancelling" not in job.snapshot()

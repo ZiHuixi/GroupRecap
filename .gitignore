@@ -87,6 +87,9 @@ config.local.py
 jieba.cache
 *.cache
 
+# ---- 本地探针/基准脚本（不属于包，也不入库）----
+scratch_t/
+
 # ---- 文件工具的临时锁 ----
 .dsh-ops/
 .dsh-ops-update-*.lock

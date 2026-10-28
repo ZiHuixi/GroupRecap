@@ -1,7 +1,7 @@
 # QQReport · QQ 群年度报告生成器
 
 把一份 QQ 群聊天记录（QQ Chat Exporter 导出的 JSON）变成一份可翻阅、可分享的年度报告：
-20 个排行榜、词云与新词、复读接龙、长梗挖掘、梗变体归并，最后导出成一个**单文件 HTML**。
+20 个排行榜、词云与新词、复读接龙、长梗挖掘，最后导出成一个**单文件 HTML**。
 
 **本地优先，隐私优先，零上传。** 解析、统计、渲染全部在这台机器上完成；
 不配置 AI 也完全可用，配了 AI 也只是把「已经算好的榜单」发给模型写一段点评。
@@ -27,7 +27,7 @@
 - **新词发现**：n-gram 频次 + 左右邻接熵 + PMI，专抓群里的黑话与新人名，而不是把词典词再数一遍。词频重算那一步做过优化：**6.028s → 0.389s（15.5×）**。
 - **接龙检测**：识别「A 说一句、B 原样跟一句」的复读链。
 - **长梗挖掘**：扫描多词表达并抑制重复的子串候选，区分梗、接龙、通用短语和模板。
-- **梗变体归并**：把「破防 / 破房」「yyds / 永远的神」「拉胯 / 拉跨」这类同梗不同写法聚成一簇（三路信号：拼音编辑距离 + 字面 Dice + 左右邻接分布 JS 散度，union-find 聚类）。**它是辅助聚类，边界案例会在报告里标注为「待确认」**，不替你下判断。
+- **梗变体归并（实验模块，未接进报告）**：`app/core/variants.py` 已实现三路信号聚类（拼音编辑距离 + 字面 Dice + 左右邻接分布 JS 散度，union-find）和 11 条单元测试，但**它不在 12 段流水线里**，报告里不会出现变体簇。
 - **头像内嵌**：从导出附带的头像 zip 里按 uin 取图，压成 96×96 WebP（q82，单张 ≤16KB）。
 
 ### 可视化
@@ -76,7 +76,7 @@ python -m app.main
 
 ```bash
 pip install -e ".[avatars]"   # Pillow：报告内嵌压缩头像，不装则无头像
-pip install -e ".[pinyin]"    # pypinyin：梗变体归并的拼音通道，不装退回内置同音字表
+pip install -e ".[pinyin]"    # pypinyin：实验模块 variants.py 的拼音通道，不装退回内置同音字表
 pip install -e ".[fastjson]"  # ijson + orjson：超大导出流式解析、更快的 JSON
 ```
 
@@ -156,7 +156,7 @@ qqreport/
 │  │  ├─ chains.py          #   复读接龙检测
 │  │  ├─ memes.py           #   长梗挖掘与分类
 │  │  ├─ wordpair.py        #   拼词候选（两个字粘成一个词）
-│  │  ├─ variants.py        #   梗变体归并（拼音/字面/上下文三路 + union-find）
+│  │  ├─ variants.py        #   梗变体归并（实验模块，未接进流水线）
 │  │  └─ resources/         #   随包分发的停用词表
 │  ├─ ingest/               # 读入与清洗
 │  │  ├─ qce.py             #   QCE 导出解析（json / ijson / orjson）
@@ -177,7 +177,7 @@ qqreport/
 ├─ web/                     # 前端（Vue 3 + Vite + TS）
 │  ├─ src/                  #   源码（views / components / themes / store）
 │  └─ scripts/              #   构建辅助（单文件打包、自检、mock）
-├─ tests/                   # pytest 用例（14 个 test_*.py / 487 条 + 夹具）
+├─ tests/                   # pytest 用例（14 个 test_*.py / 505 条 + 夹具）
 ├─ tools/
 │  ├─ build.py              # PyInstaller 打包脚本
 │  ├─ build.spec            # 打包配置
@@ -284,6 +284,33 @@ Python **3.10 / 3.11 / 3.12** × **ubuntu-latest / windows-latest** 六格矩阵
 每格 15 分钟超时。步骤是「装依赖 → `python -m app.main --version` 冒烟 → `pytest tests/ -q` → 可选 ruff」。
 CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会自动 skip，不影响后端逻辑的验证。
 
+### 5.7 HTTP 接口
+
+14 条 `/api` 路由，全部在 `app/api/reports.py` 的同一个 `APIRouter(prefix="/api")` 里。没有 OpenAPI 页面
+（`docs_url=None`），要看结构就读 `app/api/reports.py` 里的路由声明。
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| POST | `/api/report` | 上传导出，起后台分析，返回 `report_id` |
+| POST | `/api/report/sync` | 同步分析（命令行/测试用，8 万条要等约 10s） |
+| GET | `/api/reports` | 历史报告列表（`?limit=50`），每行带 `exists` |
+| DELETE | `/api/reports/{id}` | 删报告：json + 索引行 + 上传原件 |
+| GET | `/api/report/{id}` | 取整份报告 JSON |
+| GET | `/api/report/{id}/status` | 任务快照（stage / progress / done / cancelled） |
+| GET | `/api/report/{id}/events` | SSE 进度流（`progress` / `done` / `error` / `cancelled`） |
+| POST | `/api/report/{id}/cancel` | 请求取消（段边界生效，不立刻杀线程） |
+| GET | `/api/report/{id}/html` | 单文件 HTML（把数据内联进 `standalone.html`） |
+| GET | `/api/report/{id}/words` | 热词 + 拼词建议 |
+| POST | `/api/report/{id}/words/merge` | 把拼词候选写进本机词表（下次分析生效） |
+| GET | `/api/themes` | 4 套内置主题 + `data/themes/` 里的自定义主题 |
+| POST | `/api/ai/copy` | AI 点评（要带 `X-API-Key`，失败即降级） |
+| GET | `/api/health` | `{ok, version, data_root, portable, reports, indexed}` |
+
+取消的语义值得单独说一句：它是**请求**不是**命令**。接口立刻返回 `cancelled: true`
+表示标志已置上，真正的停止发生在下一个段边界（最长一段 `words` 约 2.2 秒，`memes`
+约 1.8 秒），前端要等 SSE 的 `cancelled` 事件才算确认。换来的是「报告要么完整、要么不存在」：
+落盘是最后一段，中途停下不会留下半份 json。
+
 ---
 
 ## 6. 隐私说明
@@ -316,7 +343,8 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 - 除了可选的「AI 点评」，程序不发起任何外部网络请求。
 - AI 点评默认关闭；开启需要你自己填 API Key（存在本机设置里），且只发送**已经算好的榜单摘要**，不发送原始聊天记录。
 - 数据目录只写 `<程序目录>/data` 或 `%LOCALAPPDATA%\QQReport`，**不写临时目录、不写当前工作目录、不写用户主目录**。
-- 上传的原始导出文件不会被自动删除，需要你自己在界面上清理（`data/uploads/`）。
+- 上传的原始导出文件在你**删除报告**时会一起清掉（`DELETE /api/reports/{id}` 顺手删 `data/uploads/<id>.json`）；
+  只删除报告文件、不删索引的情况不会发生 —— 反过来「索引删不掉但文件删掉了」是允许的，文件没了就算没了。
 
 ---
 
