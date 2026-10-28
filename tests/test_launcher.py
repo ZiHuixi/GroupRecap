@@ -26,6 +26,10 @@ class _Proc:
     def poll(self):
         return None if self.alive else 0
 
+    @property
+    def returncode(self):
+        return None if self.alive else 0
+
 
 @pytest.fixture(autouse=True)
 def _clean_heartbeat():
@@ -94,6 +98,18 @@ def test_build_args_carries_app_mode_profile_and_suppression_flags(tmp_path: Pat
     assert "EdgeSyncConfirmation" in joined
 
 
+def test_build_args_adds_no_sandbox_only_when_asked(tmp_path: Path):
+    """--no-sandbox 是真实的安全降级，不能默认带上。"""
+
+    plain = launcher._build_args(r"C:\x\chrome.exe", "http://127.0.0.1:8765", tmp_path)
+    assert "--no-sandbox" not in plain
+    downgraded = launcher._build_args(
+        r"C:\x\chrome.exe", "http://127.0.0.1:8765", tmp_path, no_sandbox=True
+    )
+    assert downgraded[-1] == "--no-sandbox"
+    assert downgraded[:-1] == plain
+
+
 def test_seed_profile_prefs_writes_only_when_missing(tmp_path: Path):
     launcher._seed_profile_prefs(tmp_path)
     prefs = tmp_path / "Default" / "Preferences"
@@ -108,6 +124,158 @@ def test_seed_profile_prefs_writes_only_when_missing(tmp_path: Path):
     prefs.write_text('{"keep": 1}', encoding="utf-8")
     launcher._seed_profile_prefs(tmp_path)
     assert json.loads(prefs.read_text(encoding="utf-8")) == {"keep": 1}
+
+
+# ------------------------------------------------- 起窗口时的候选降级（真实事故）
+
+
+def test_open_window_gives_a_candidate_time_before_falling_back(tmp_path: Path, monkeypatch):
+    """进程刚起来就退出 → 换下一个候选，而不是当场断言「浏览器都在」。
+
+    真实事故：打包成 exe（--windowed、没有控制台）后，默认浏览器明明是
+    Chrome，窗口却由 Edge 打开。原因是判定窗口只有 0.25 秒，而 Chrome 在
+    那个环境里会先起一个引导进程再自己退掉，父进程的 poll() 立刻就有值，
+    于是被误判成「这台机器上的 Chrome 不接受 --app」，直接降级到 Edge。
+    这里把「等够时间再看」这个判据钉死。
+    """
+
+    started: list[str] = []
+
+    def _popen(args, **_kwargs):
+        started.append(args[0])
+        return _Proc(alive=len(started) > 1)  # 第一个（chrome）立刻退出
+
+    monkeypatch.setattr(launcher.subprocess, "Popen", _popen)
+    monkeypatch.setattr(launcher, "_seed_profile_prefs", lambda _p: None)
+    monkeypatch.setattr(
+        launcher,
+        "_browser_candidates",
+        lambda: [("chrome", r"C:\x\chrome.exe"), ("edge", r"C:\x\msedge.exe")],
+    )
+    now = [0.0]
+    monkeypatch.setattr(launcher.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(launcher.time, "sleep", lambda s: now.__setitem__(0, now[0] + s))
+    logs = _capture_logs()
+
+    proc = launcher.open_window("http://127.0.0.1:1", tmp_path, logger=logs)
+
+    assert proc is not None and proc.poll() is None
+    assert [Path(p).name for p in started] == ["chrome.exe", "msedge.exe"]
+    assert "窗口进程立刻退出了" in logs.text
+    # 第一个候选必须真的被等过：不能是 0 秒就下结论
+    assert now[0] >= launcher._WINDOW_SETTLE_SECONDS
+
+
+def test_open_window_keeps_the_first_candidate_that_survives(tmp_path: Path, monkeypatch):
+    """第一个候选立住了就不再往下试（否则会开出两个窗口）。"""
+
+    started: list[str] = []
+
+    def _popen(args, **_kwargs):
+        started.append(args[0])
+        return _Proc(alive=True)
+
+    monkeypatch.setattr(launcher.subprocess, "Popen", _popen)
+    monkeypatch.setattr(launcher, "_seed_profile_prefs", lambda _p: None)
+    monkeypatch.setattr(
+        launcher,
+        "_browser_candidates",
+        lambda: [("chrome", r"C:\x\chrome.exe"), ("edge", r"C:\x\msedge.exe")],
+    )
+    now = [0.0]
+    monkeypatch.setattr(launcher.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(launcher.time, "sleep", lambda s: now.__setitem__(0, now[0] + s))
+    logs = _capture_logs()
+
+    proc = launcher.open_window("http://127.0.0.1:1", tmp_path, logger=logs)
+
+    assert proc is not None and proc.poll() is None
+    assert [Path(p).name for p in started] == ["chrome.exe"]
+    assert "窗口已打开" in logs.text
+
+
+def test_open_window_retries_with_no_sandbox_only_when_frozen(tmp_path: Path, monkeypatch):
+    """打包后的 exe 里 chrome 会以 0x80000003 死掉，唯一解是 --no-sandbox 重试。
+
+    真实事故：Chrome 明明是默认浏览器，打出来的 QQReport.exe 却总用 Edge 开窗。
+    日志里是 exit=2147483651（0x80000003 / STATUS_BREAKPOINT），profile 目录只
+    落了 7 个文件 —— chrome 死在进 main 之前。四组独立实验（同参数同 profile、
+    干净环境变量、chrome 自己写 --log-file、换工作目录）都只有 --no-sandbox 能
+    把它翻成活，且同一个 profile 目录直接重试就成功，不用换目录。
+    """
+
+    calls: list[list[str]] = []
+
+    def _popen(args, **_kwargs):
+        calls.append(list(args))
+        # 第一次（不带 --no-sandbox）立刻死，带上了就立住
+        return _Proc(alive="--no-sandbox" in args)
+
+    monkeypatch.setattr(launcher.subprocess, "Popen", _popen)
+    monkeypatch.setattr(launcher, "_seed_profile_prefs", lambda _p: None)
+    monkeypatch.setattr(launcher, "_browser_candidates", lambda: [("chrome", r"C:\x\chrome.exe")])
+    monkeypatch.setattr(launcher, "_is_frozen", lambda: True)
+    now = [0.0]
+    monkeypatch.setattr(launcher.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(launcher.time, "sleep", lambda s: now.__setitem__(0, now[0] + s))
+    logs = _capture_logs()
+
+    proc = launcher.open_window("http://127.0.0.1:1", tmp_path, logger=logs)
+
+    assert proc is not None and proc.poll() is None
+    assert len(calls) == 2
+    assert "--no-sandbox" not in calls[0]
+    assert "--no-sandbox" in calls[1]
+    assert "已降级沙箱" in logs.text
+    # 两次的 --user-data-dir 必须一致：实测同一个 profile 可以直接重试成功，
+    # 换目录反而会多留一份垃圾 profile
+    dirs = [a for a in calls[0] if a.startswith("--user-data-dir=")]
+    dirs2 = [a for a in calls[1] if a.startswith("--user-data-dir=")]
+    assert dirs and dirs == dirs2
+
+
+def test_open_window_never_adds_no_sandbox_when_not_frozen(tmp_path: Path, monkeypatch):
+    """开发态（python 直接跑）本来就没有这个毛病，不该无谓降级沙箱。"""
+
+    calls: list[list[str]] = []
+
+    def _popen(args, **_kwargs):
+        calls.append(list(args))
+        return _Proc(alive=False)
+
+    monkeypatch.setattr(launcher.subprocess, "Popen", _popen)
+    monkeypatch.setattr(launcher, "_seed_profile_prefs", lambda _p: None)
+    monkeypatch.setattr(launcher, "_browser_candidates", lambda: [("chrome", r"C:\x\chrome.exe")])
+    monkeypatch.setattr(launcher, "_is_frozen", lambda: False)
+    monkeypatch.setattr(launcher.time, "sleep", lambda _s: None)
+    opened: list[str] = []
+    monkeypatch.setattr(launcher.webbrowser, "open", lambda url: opened.append(url))
+    logs = _capture_logs()
+
+    proc = launcher.open_window("http://127.0.0.1:1", tmp_path, logger=logs)
+
+    assert proc is None
+    assert len(calls) == 1
+    assert "--no-sandbox" not in calls[0]
+    assert opened == ["http://127.0.0.1:1"]
+
+
+def test_open_window_falls_back_to_plain_tab_when_nothing_works(tmp_path: Path, monkeypatch):
+    """一个都起不来 → 退回系统默认浏览器的普通标签页（有总比没有强）。"""
+
+    monkeypatch.setattr(launcher.subprocess, "Popen", lambda *a, **k: _Proc(alive=False))
+    monkeypatch.setattr(launcher, "_seed_profile_prefs", lambda _p: None)
+    monkeypatch.setattr(launcher, "_browser_candidates", lambda: [("chrome", r"C:\x\chrome.exe")])
+    monkeypatch.setattr(launcher.time, "sleep", lambda _s: None)
+    opened: list[str] = []
+    monkeypatch.setattr(launcher.webbrowser, "open", lambda url: opened.append(url))
+    logs = _capture_logs()
+
+    proc = launcher.open_window("http://127.0.0.1:1", tmp_path, logger=logs)
+
+    assert proc is None
+    assert opened == ["http://127.0.0.1:1"]
+    assert "降级到系统默认的普通标签页" in logs.text
 
 
 # ------------------------------------------------------------------ 退出判据

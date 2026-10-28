@@ -16,6 +16,18 @@ Chrome/Edge 的 --app= 能开一个没有地址栏的窗口，视觉上和桌面
 3. 都没有（或用户强制普通浏览器）→ webbrowser.open()，开成普通标签页；
 4. --app 起来后自己退出了（用户关了窗口）→ 服务跟着退出。
 
+**打包成 exe 后 Chrome 必须加 --no-sandbox 才起得来**（2026-10-29 查明）：
+同一个进程、同一份参数，PyInstaller 打出来的 exe 里 Popen 起 chrome 会在 0.2 秒内
+以 0x80000003（STATUS_BREAKPOINT）死掉，profile 目录只落 7 个文件就停；而
+python.exe 直接跑同一段代码则一切正常。让 chrome 自己写 --log-file 一个字都收不到，
+说明它死在进 main 之前、且与沙箱初始化强相关 —— 关掉沙箱立刻活（profile 488 个文件、
+窗口真的画出来）。以下五条**实测都是死的、别再试**：cmd.exe /c start（命令返回 0 但
+没有 chrome 起来，之前那句「能起」是看错了，看到的是用户本来就开着的 chrome）、
+explorer.exe 直起、ShellExecuteExW、explorer 的 Shell.Application.ShellExecute（VBS）、
+WMI Win32_Process.Create（PermissionDenied）。所以：**冻结环境里第一次起不来就用
+--no-sandbox 重试同一个候选**（同一个 profile 目录能直接重试成功，不用换目录）。
+这是真实的安全降级，只在前一次真的失败后才做，并且写进日志。
+
 为什么固定用一个独立 profile（data/cache/browser-profile/<exe 名>）：
 直接复用用户默认 profile 会和已经开着的浏览器抢单实例锁，--app 的参数
 会被已运行实例忽略，窗口就带着地址栏跳出来；而且我们不该往用户 profile
@@ -55,6 +67,16 @@ _SILENCE_SECONDS = 300.0
 #: 一次心跳都没收到时的宽限期：页面压根没加载起来（或用户换了个不跑 JS 的
 #: 浏览器）时，没进程可等就不能无限挂着。
 _GRACE_SECONDS = 90.0
+
+#: 起一个浏览器后观察多久再判定「窗口立住了」。
+#: 0.25 秒会误判：PyInstaller 的 --windowed 环境里 Chrome 会先起一个引导进程
+#: 再自己退掉，父进程不是它，poll() 立刻就不为 None，于是默认浏览器是 Chrome
+#: 的机器降级到了 Edge。
+_WINDOW_SETTLE_SECONDS = 2.0
+
+#: chrome 在冻结环境里被拒绝启动时的退出码：0x80000003 = STATUS_BREAKPOINT。
+#: 只用来把日志写得明确些（判据是「进程没立住」，不是死抠这个码）。
+_CHROME_BREAKPOINT_EXIT = 0x80000003
 
 
 def _free_port(start: int = BASE_PORT, tries: int = PORT_PROBES) -> int:
@@ -265,22 +287,101 @@ def _seed_profile_prefs(profile_dir: Path) -> None:
         pass
 
 
-def _build_args(exe: str, url: str, profile_dir: Path) -> List[str]:
+def _build_args(
+    exe: str,
+    url: str,
+    profile_dir: Path,
+    *,
+    no_sandbox: bool = False,
+) -> List[str]:
+    """拼命令行。no_sandbox 只在冻结环境里上一次启动失败后才置 True（见模块 docstring）。"""
+
     name = _exe_name(exe)
     args = [exe, "--app=" + url, "--user-data-dir=" + str(profile_dir)]
     args.extend(_COMMON_FLAGS)
     args.extend(_EXTRA_FLAGS.get(name, ()))
+    if no_sandbox:
+        args.append("--no-sandbox")
     return args
 
 
-def open_window(url: str, profile_root: Path, *, prefer_plain: bool = False) -> Optional[subprocess.Popen]:
+def _is_frozen() -> bool:
+    """是不是 PyInstaller 打出来的 exe。冻结环境里 chrome 才需要 --no-sandbox。"""
+
+    return bool(getattr(sys, "frozen", False))
+
+
+def _launch_once(
+    exe: str,
+    url: str,
+    profile_dir: Path,
+    *,
+    no_sandbox: bool,
+    logger,
+) -> Optional[subprocess.Popen]:
+    """起一次窗口，等它立住。立住返回进程对象，否则（含 Popen 抛错）返回 None。"""
+
+    try:
+        proc = subprocess.Popen(
+            _build_args(exe, url, profile_dir, no_sandbox=no_sandbox),
+            close_fds=True,
+        )
+    except OSError as exc:
+        if logger is not None:
+            logger.warning(
+                "起不了窗口（%s）：%s（%s）",
+                "已降级沙箱" if no_sandbox else "默认",
+                exe,
+                exc,
+            )
+        return None
+
+    # 给浏览器 2 秒：正常情况下 0.25 秒就够它立住，但实测在 PyInstaller 的
+    # --windowed 环境里 Chrome 会先起一个引导进程再自己退掉（父进程不是它），
+    # 只看 0.25 秒会把它误判成「参数被拒」，于是明明默认浏览器是 Chrome 却
+    # 降级到了 Edge —— 用户看到的就是「凭什么不是我的 Chrome」。所以这里等到
+    # 2 秒，并且把真实退出码写进日志，下次再猜错时日志里有据可查。
+    deadline = time.monotonic() + _WINDOW_SETTLE_SECONDS
+    while time.monotonic() < deadline:
+        time.sleep(0.1)
+        if proc.poll() is not None:
+            break
+    if proc.poll() is None:
+        return proc
+
+    if logger is not None:
+        detail = ""
+        if proc.returncode == _CHROME_BREAKPOINT_EXIT:
+            detail = "，0x%X = STATUS_BREAKPOINT（冻结环境里被沙箱初始化拒绝的特征）" % _CHROME_BREAKPOINT_EXIT
+        logger.warning(
+            "窗口进程立刻退出了（exit=%s%s，profile=%s）：%s",
+            proc.returncode,
+            detail,
+            profile_dir,
+            exe,
+        )
+    return None
+
+
+def open_window(
+    url: str,
+    profile_root: Path,
+    *,
+    prefer_plain: bool = False,
+    logger=None,
+) -> Optional[subprocess.Popen]:
     """开一个无地址栏窗口。返回进程对象；降级到普通浏览器时返回 None。
 
     profile_root 是**根目录**，每个浏览器在下面用自己的子目录（见 _profile_for）：
     直接用用户默认 profile 会和已经开着的浏览器抢单实例锁，--app 的参数会被
     已运行的实例忽略，窗口就带着地址栏跳出来。
+
+    每个候选都是「先按默认参数起一次；打包成 exe 时有且仅有这一次失败才用
+    --no-sandbox 重试同一个 profile」。为什么只能在冻结环境里重试、以及为什么
+    非重试不可，见模块 docstring 的实测记录。
     """
 
+    frozen = _is_frozen()
     if not prefer_plain:
         for _name, exe in _browser_candidates():
             profile_dir = _profile_for(profile_root, exe)
@@ -289,14 +390,30 @@ def open_window(url: str, profile_root: Path, *, prefer_plain: bool = False) -> 
             except OSError:
                 continue
             _seed_profile_prefs(profile_dir)
-            try:
-                proc = subprocess.Popen(_build_args(exe, url, profile_dir), close_fds=True)
-            except OSError:
-                continue
-            # 给窗口 0.25 秒；进程立刻没了说明参数被拒（例如 exe 其实是别的壳），降级下一档
-            time.sleep(0.25)
-            if proc.poll() is None:
+
+            proc = _launch_once(exe, url, profile_dir, no_sandbox=False, logger=logger)
+            if proc is not None:
+                if logger is not None:
+                    logger.info("窗口已打开：%s（pid %s）", exe, proc.pid)
                 return proc
+
+            if frozen:
+                if logger is not None:
+                    logger.warning(
+                        "打包环境里第一次没起来，用 --no-sandbox 重试同一个 profile（已降级沙箱）：%s",
+                        exe,
+                    )
+                proc = _launch_once(exe, url, profile_dir, no_sandbox=True, logger=logger)
+                if proc is not None:
+                    if logger is not None:
+                        logger.warning(
+                            "窗口已打开（已降级沙箱，仅本机页面）：%s（pid %s）", exe, proc.pid
+                        )
+                    return proc
+            if logger is not None:
+                logger.warning("换下一个浏览器：%s", exe)
+    if logger is not None:
+        logger.warning("没有可用的 Chromium 系浏览器，降级到系统默认的普通标签页")
     webbrowser.open(url)
     return None
 
@@ -336,7 +453,7 @@ def run(
     proc: Optional[subprocess.Popen] = None
     if open_browser:
         profile = data_paths.cache / "browser-profile"
-        proc = open_window(url, profile, prefer_plain=prefer_plain)
+        proc = open_window(url, profile, prefer_plain=prefer_plain, logger=logger)
 
     try:
         if open_browser:
