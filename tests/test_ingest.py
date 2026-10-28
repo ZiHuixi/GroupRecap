@@ -284,7 +284,8 @@ def test_bot_detected_by_name_signal() -> None:
     normalized, identity = build(messages)
     bots = detect_bots(normalized, identity)
     assert [b.uin for b in bots] == ["10033"]
-    assert "name:管家" in bots[0].reasons
+    # 改名之后 reason 带硬/软分层，不再是笼统的 name:
+    assert "name-hard:管家" in bots[0].reasons
 
 
 def test_bot_detected_by_template_ratio() -> None:
@@ -348,6 +349,61 @@ def test_low_ratio_template_hits_do_not_flag_bot() -> None:
     assert detect_bots(normalized, identity) == ()
 
 
+def test_昵称里带_bot_的真人不会被误判成机器人() -> None:
+    """回归：TestBotReader 是真人（模板命中 0），旧规则靠一条正则剔掉了他 7,577 条。"""
+
+    messages = [
+        msg(
+            msg_id="m%d" % i,
+            seq=i,
+            ts=TS_2026_10_27_0600Z + i * 1000,
+            sender=user("10032", "TestBotReader"),
+            elements=[text_element("测试正文例句 %d" % i)],
+        )
+        for i in range(40)
+    ]
+    normalized, identity = build(messages)
+    assert detect_bots(normalized, identity) == ()
+
+
+def test_软名字词叠加高模板占比才定罪() -> None:
+    """昵称带 Bot 且模板占 40% -> 判 bot；同样是真人名字但模板 0% -> 不判。"""
+
+    messages = []
+    for i in range(20):
+        body = "【战鹰】二创 UP主：某某 点赞：12 投币：3" if i < 8 else "普通聊天 %d" % i
+        messages.append(
+            msg(
+                msg_id="m%d" % i,
+                seq=i,
+                ts=TS_2026_10_27_0600Z + i * 1000,
+                sender=user("9001", "SomeBotHelper"),
+                elements=[text_element(body)],
+            )
+        )
+    normalized, identity = build(messages)
+    bots = detect_bots(normalized, identity)
+    assert [b.uin for b in bots] == ["9001"]
+    assert "name-soft:Bot" in bots[0].reasons
+
+
+def test_硬名字词命中但零模板时仍不判() -> None:
+    """硬词也要模板证据：光叫「小助手」但从不发模板句的可以是真人。"""
+
+    messages = [
+        msg(
+            msg_id="m%d" % i,
+            seq=i,
+            ts=TS_2026_10_27_0600Z + i * 1000,
+            sender=user("9002", "群友的小助手"),
+            elements=[text_element("今天吃啥 %d" % i)],
+        )
+        for i in range(30)
+    ]
+    normalized, identity = build(messages)
+    assert detect_bots(normalized, identity) == ()
+
+
 # ------------------------------------------------------------------ 过滤
 
 
@@ -357,8 +413,8 @@ def test_filters_drop_system_and_bots_with_stats() -> None:
             msg_id="m1",
             seq=1,
             ts=TS_2026_10_27_0600Z,
-            sender=user("10032", "TestBotReader"),
-            elements=[text_element("推送")],
+            sender=user("10033", "Q群管家"),
+            elements=[text_element("欢迎加入本群")],
         ),
         msg(
             msg_id="m2",
@@ -387,7 +443,7 @@ def test_filters_drop_system_and_bots_with_stats() -> None:
     assert stats.dropped_system == 1
     assert stats.dropped_total == 2
     assert stats.text_messages == 1
-    assert [b.uin for b in stats.bots] == ["10032"]
+    assert [b.uin for b in stats.bots] == ["10033"]
 
 
 def test_filter_rules_are_independent_switches() -> None:
@@ -420,11 +476,11 @@ def test_filter_rules_are_independent_switches() -> None:
     assert [m.message_id for m in kept] == ["m2"]
 
 
-# ------------------------------------------------------------------ 14 榜
+# ------------------------------------------------------------------ 13 榜
 
 
-def test_all_14_leaderboards_have_data() -> None:
-    """14 个榜都不能空——这是硬验收 1 的合成数据版。"""
+def test_all_13_leaderboards_have_data() -> None:
+    """13 个榜都不能空——这是硬验收 1 的合成数据版。"""
 
     base = TS_2026_10_27_0600Z
     messages = [
@@ -509,8 +565,8 @@ def test_all_14_leaderboards_have_data() -> None:
     normalized, identity = build(messages)
     boards = compute_leaderboards(normalized, identity)
 
-    assert len(boards.as_list()) == 14
-    assert len(LEADERBOARD_TITLES) == 14
+    assert len(boards.as_list()) == 13
+    assert len(LEADERBOARD_TITLES) == 13
     assert boards.empty_boards == [], "有榜单为空: %s" % boards.empty_boards
     assert boards.get("night_owl").top(1)[0].sender_key == "10001"
     assert boards.get("early_bird").top(1)[0].sender_key == "10002"

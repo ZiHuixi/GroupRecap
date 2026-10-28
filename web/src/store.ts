@@ -6,7 +6,7 @@ import type { Board, BoardEntry, BoardItem, BoardView, BotInfo, Report, Sender, 
 
 /* ------------------------------------------------------------------ 常量 */
 
-/** 20 个榜的固定顺序与元信息（后端新增榜会自动追加在末尾）。 */
+/** 24 个榜的固定顺序与元信息（后端新增榜会自动追加在末尾）。 */
 export const BOARD_ORDER: {
   key: string
   title: string
@@ -15,25 +15,29 @@ export const BOARD_ORDER: {
   hint: string
 }[] = [
   { key: 'talkative', title: '话痨榜', unit: '条', kind: 'entries', hint: '谁最能说' },
-  { key: 'characters', title: '字数榜', unit: '字', kind: 'entries', hint: '谁的字最多' },
+  { key: 'characters', title: '字数榜', unit: '字', kind: 'entries', hint: '打了多少字' },
   { key: 'long_winded', title: '长文王', unit: '字', kind: 'entries', hint: '单条最长' },
-  { key: 'repeater', title: '复读机', unit: '次', kind: 'entries', hint: '紧跟上一句的复读' },
   { key: 'image_lover', title: '图片狂魔', unit: '张', kind: 'entries', hint: '发了多少图' },
-  { key: 'forward_king', title: '合并转发王', unit: '次', kind: 'entries', hint: '搬了多少瓜' },
-  { key: 'replier', title: '回复狂', unit: '次', kind: 'entries', hint: '回复别人' },
-  { key: 'replied', title: '被回复最多', unit: '次', kind: 'entries', hint: '被点名回应' },
-  { key: 'at_sender', title: '艾特狂', unit: '次', kind: 'entries', hint: '@ 人最多' },
-  { key: 'at_received', title: '被艾特最多', unit: '次', kind: 'entries', hint: '被 @ 最多' },
-  { key: 'emoji_king', title: '表情帝', unit: '个', kind: 'entries', hint: 'QQ 表情 + emoji' },
-  { key: 'link_sharer', title: '链接分享王', unit: '条', kind: 'entries', hint: '带网址的消息' },
+  { key: 'forward_king', title: '合并转发王', unit: '次', kind: 'entries', hint: '转发了多少次' },
+  { key: 'replier', title: '回复狂', unit: '次', kind: 'entries', hint: '主动回复了多少条' },
+  { key: 'replied', title: '被回复最多', unit: '次', kind: 'entries', hint: '被多少人回复' },
+  { key: 'at_sender', title: '艾特狂', unit: '次', kind: 'entries', hint: '发出多少 @' },
+  { key: 'at_received', title: '被艾特最多', unit: '次', kind: 'entries', hint: '被 @ 了多少次' },
+  { key: 'emoji_king', title: '表情帝', unit: '个', kind: 'entries', hint: '发了多少表情' },
+  { key: 'link_sharer', title: '链接分享王', unit: '条', kind: 'entries', hint: '分享了多少链接' },
   { key: 'night_owl', title: '深夜党', unit: '条', kind: 'entries', hint: '0–5 点还在说话' },
   { key: 'early_bird', title: '早起鸟', unit: '条', kind: 'entries', hint: '6–8 点先开口' },
-  { key: 'recall', title: '手滑榜', unit: '次', kind: 'entries', hint: '撤回次数（撤回了什么导出里没有）' },
-  { key: 'storage', title: '文件大户', unit: 'MB', kind: 'entries', hint: '按文件体积统计，不含内容' },
-  { key: 'image_count', title: '图片最多', unit: '张', kind: 'entries', hint: '发图张数与总体积' },
-  { key: 'chain', title: '接龙榜', unit: '次', kind: 'chain', hint: '同一句话被一群人接力' },
-  { key: 'meme', title: '梗榜', unit: '条', kind: 'meme', hint: '被反复玩起来的固定句式' },
-  { key: 'biggest_file', title: '单文件最大', unit: 'MB', kind: 'biggest_file', hint: '一个文件顶别人一个月' }
+  { key: 'recall', title: '手滑榜', unit: '次', kind: 'entries', hint: '撤回了多少条' },
+  { key: 'storage', title: '文件大户', unit: 'MB', kind: 'entries', hint: '发的文件总共多大' },
+  { key: 'image_count', title: '图片最多', unit: '张', kind: 'entries', hint: '发了多少张图' },
+  { key: 'interact_sent', title: '爱互动', unit: '次', kind: 'entries', hint: '发出了多少次互动动作' },
+  { key: 'interact_recv', title: '被互动', unit: '次', kind: 'entries', hint: '被互动了多少次' },
+  { key: 'repeat_followers', title: '复读机', unit: '次', kind: 'entries', hint: '跟着别人复读了多少次' },
+  { key: 'repeat_initiators', title: '首发王', unit: '次', kind: 'entries', hint: '一句话被多少人跟着复读' },
+  { key: 'chain', title: '接龙榜', unit: '次', kind: 'chain', hint: '多人接龙最多的话题' },
+  { key: 'repeat', title: '复读榜', unit: '次', kind: 'chain', hint: '同一句话被刷屏最多' },
+  { key: 'meme', title: '梗榜', unit: '条', kind: 'meme', hint: '群里出现次数最多的梗' },
+  { key: 'biggest_file', title: '单文件最大', unit: 'MB', kind: 'biggest_file', hint: '群里传过的最大文件' }
 ]
 
 /** 内置 4 套主题的默认值：即使 /api/themes 挂了也有完整视觉。 */

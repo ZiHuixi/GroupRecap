@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from .models import MessageKind, Mention, ReplyRef, Resource
+from .models import Interact, MessageKind, Mention, ReplyRef, Resource
 
 #: 正文里出现这些就算「分享了链接」。json 卡片（小程序/分享）单独判。
 _URL_RE = re.compile(r"https?://|www\.", re.IGNORECASE)
@@ -46,6 +46,7 @@ class ElementSummary:
     has_audio: bool = False
     has_file: bool = False
     has_wallet: bool = False
+    interact: Optional[Interact] = None
 
 
 def _as_int(value: Any, default: int = 0) -> int:
@@ -85,6 +86,78 @@ def _media_resource(kind: str, data: Dict[str, Any]) -> Resource:
         size=_as_int(data.get("size")),
         md5=str(data.get("md5") or ""),
         subtype=str(data.get("duration") or ""),
+    )
+
+
+#: 互动动作的图标标记。真实导出 3,821 条 subType=17 里 3,803 条带它；
+#: 剩下 18 条是「被设为了精华」「红包运气王」这类**长得像**的系统灰条。
+_NUDGE_MARK = "nudgeaction"
+
+
+def _parse_interact(items: Any) -> Optional[Interact]:
+    """items 数组 → Interact。不是互动动作就返回 None。
+
+    真实结构（5 项，占 3,180/3,821）：
+
+        [0] qq  发起者 {text, uid}
+        [1] img nudge 图标 {src}
+        [2] nor 动词 {text:"踢了踢"}
+        [3] qq  受者 {text, uid}
+        [4] nor 尾巴 {text:"的尸体，噫，恶心"}
+
+    还有 4 项（没有尾巴，612 条）、以及 4 项但 qq 顺序打乱（11 条，
+    「的电子木鱼」）——所以按类型找位置，不按下标取。
+    """
+
+    if not isinstance(items, list) or not items:
+        return None
+    icon_at = -1
+    for pos, item in enumerate(items):
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") == "img" and _NUDGE_MARK in str(item.get("src") or ""):
+            icon_at = pos
+            break
+    if icon_at < 0:
+        return None
+
+    verb = ""
+    verb_at = -1
+    for pos in range(icon_at + 1, len(items)):
+        item = items[pos]
+        if isinstance(item, dict) and item.get("type") == "nor":
+            verb = str(item.get("text") or "").strip()
+            verb_at = pos
+            break
+    if not verb or verb_at < 0:
+        return None
+
+    def _qq_in(indices) -> Optional[Dict[str, Any]]:
+        for pos in indices:
+            item = items[pos]
+            if isinstance(item, dict) and item.get("type") == "qq":
+                return item
+        return None
+
+    source = _qq_in(range(icon_at - 1, -1, -1))
+    target = _qq_in(range(verb_at + 1, len(items)))
+    if source is None or target is None:
+        return None
+
+    tail = ""
+    for pos in range(verb_at + 1, len(items)):
+        item = items[pos]
+        if isinstance(item, dict) and item.get("type") == "nor":
+            tail = str(item.get("text") or "").strip()
+            break
+
+    return Interact(
+        verb=verb,
+        from_uid=str(source.get("uid") or ""),
+        from_name=str(source.get("text") or ""),
+        to_uid=str(target.get("uid") or ""),
+        to_name=str(target.get("text") or ""),
+        tail=tail,
     )
 
 
@@ -145,6 +218,7 @@ def summarize_elements(
     system_subtype: Optional[int] = None
     has_video = has_audio = has_file = has_wallet = False
     system_text = ""
+    interact: Optional[Interact] = None
 
     for element in elements or ():
         if not isinstance(element, dict):
@@ -235,6 +309,12 @@ def summarize_elements(
         elif etype == "system":
             system_subtype = _as_int(data.get("subType"), -1)
             system_text = str(data.get("text") or "")
+            # 互动动作（拍/戳/踢那一类）只在 subType=17 里出现。
+            # 判「是不是互动」用**结构**：items 里必须有一个 nudge 图标，
+            # 图标后面第一个 nor 是动词，动词前面最近的 qq 是发起者、
+            # 后面最近的 qq 是受者。不用动词白名单 —— 换群可能多出新手势。
+            if interact is None and system_subtype == 17:
+                interact = _parse_interact(data.get("items"))
 
     # 链接必须在清洗**之前**判：_clean 会把 URL 替换成空格，
     # 在清洗后的文本上搜 http 永远是 False（第一版就是这个 bug，
@@ -280,6 +360,7 @@ def summarize_elements(
         forward_message_count=forward_message_count,
         card_title=card_title,
         system_subtype=system_subtype,
+        interact=interact,
         has_video=has_video,
         has_audio=has_audio,
         has_file=has_file,

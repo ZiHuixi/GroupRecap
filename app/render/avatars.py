@@ -40,6 +40,9 @@ class AvatarAsset:
     bytes: int
     #: data URI，直接可塞进 img src
     data_uri: str
+    #: 压好的 webp 原始字节。候选包要把头像落成独立文件（avatars/<key>.webp），
+    #: 有了它就免去从 data_uri 反解 base64 —— 那份解码纯属浪费。
+    payload: bytes = b""
 
 
 @dataclass(slots=True)
@@ -155,6 +158,7 @@ def load_avatars(
             height=height,
             bytes=len(payload),
             data_uri="data:image/webp;base64," + base64.b64encode(payload).decode("ascii"),
+            payload=payload,
         )
 
     bundle.matched_uins = len(bundle.assets)

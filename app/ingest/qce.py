@@ -151,6 +151,7 @@ def normalize_message(raw: Dict[str, Any], index: int) -> NormalizedMessage:
         is_system=is_system,
         is_recalled=bool(raw.get("recalled")),
         system_subtype=summary.system_subtype,
+        interact=summary.interact,
         image_count=summary.image_count,
         sticker_count=summary.sticker_count,
         face_count=summary.face_count,

@@ -51,11 +51,24 @@ class DataPaths:
     reports: Path
     cache: Path
     logs: Path
+    #: 候选包根目录：每次分析写 candidates/<report_id>/（candidates.json +
+    #: avatars/<file>）。取舍界面读它，导出时再按 plan 收窄。
+    candidates: Path
+    #: 取舍方案根目录：plans/<report_id>.json，用户在取舍界面每改一次就写一次。
+    plans: Path
     db: Path
     portable: bool
 
     def ensure(self) -> "DataPaths":
-        for folder in (self.root, self.uploads, self.reports, self.cache, self.logs):
+        for folder in (
+            self.root,
+            self.uploads,
+            self.reports,
+            self.candidates,
+            self.plans,
+            self.cache,
+            self.logs,
+        ):
             folder.mkdir(parents=True, exist_ok=True)
         return self
 
@@ -64,6 +77,8 @@ class DataPaths:
             "root": str(self.root),
             "uploads": str(self.uploads),
             "reports": str(self.reports),
+            "candidates": str(self.candidates),
+            "plans": str(self.plans),
             "cache": str(self.cache),
             "logs": str(self.logs),
             "db": str(self.db),
@@ -78,6 +93,8 @@ def _build(root: Path, portable: bool) -> DataPaths:
         reports=root / "reports",
         cache=root / "cache",
         logs=root / "logs",
+        candidates=root / "candidates",
+        plans=root / "plans",
         db=root / "qqreport.db",
         portable=portable,
     )
