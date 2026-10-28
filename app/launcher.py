@@ -134,7 +134,8 @@ def run(
     from .server import create_app
 
     _use_stable_event_loop()
-    data_paths = paths_module.init()
+    #: 用 get() 而不是 init()：main.py 可能已经用 --data-dir 初始化过了
+    data_paths = paths_module.get()
     data_paths.ensure()
     logger = log_module.setup(data_paths.logs)
     bind_port = port or _free_port()

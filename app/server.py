@@ -33,7 +33,9 @@ from .infra import paths as paths_module
 def create_app(data_dir: Optional[str] = None) -> FastAPI:
     """构造应用。测试里可以传 data_dir 把数据写进临时目录。"""
 
-    data_paths = paths_module.init(override=data_dir)
+    #: 显式传了就用它；没传就沿用进程级单例 —— main.py 的 --data-dir 已经在启动时
+    #: 落到那里了，这里再调一次 init() 会把命令行指定的目录悄悄覆盖回「程序目录/data」。
+    data_paths = paths_module.init(override=data_dir) if data_dir else paths_module.get()
     data_paths.ensure()
     log_module.setup(data_paths.logs)
     database = db_module.init(data_paths.db)
