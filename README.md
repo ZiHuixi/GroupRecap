@@ -15,8 +15,8 @@
 ### 数据接入
 
 - 直接吃 [qq-chat-exporter](https://github.com/shuakami/qq-chat-exporter) 导出的 QQ 群 JSON（含 `messages` / `chatInfo` / 头像 zip）。
-- 小于 80MB 走标准库 `json.load`（实测 2.13s / 63.7MB），更大自动切 `ijson` 流式解析（峰值 RSS 51MiB，对比一次性加载 541MiB）。
-- 装了 `orjson` 再快一档：同一份 63.7MiB 导出 **0.94s vs 1.86s**。
+- 小于 80MB 整份解析，更大自动切 `ijson` 流式（峰值 RSS 51MiB，对比一次性加载 541MiB）。
+- 整份解析优先用 `orjson`：同一份 63.7MiB 导出同进程交替实测 **1.14s vs 标准库 1.72s**（约 1.5 倍），没装则静默回退。
 - 同一人的多个群名片（改昵称、加后缀、换头像）会被自动归并成一个成员，报告里显示别名列表。
 - 系统消息、机器人、纯表情、撤回提示按规则剔除，剔除条数写进报告的「过滤统计」。
 
