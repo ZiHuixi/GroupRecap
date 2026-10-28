@@ -16,6 +16,7 @@
 * GET  /api/themes                 主题列表
 * POST /api/ai/copy                AI 文案（用户自填 key）
 * GET  /api/health                 健康检查（桌面壳用它判断服务起来了没）
+* GET  /api/alive                  前端心跳（桌面壳据此判断窗口还开着没）
 
 设计上的三条硬规矩：
 
@@ -41,6 +42,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from ..infra import db as db_module
+from ..infra import heartbeat
 from ..infra import log as log_module
 from ..infra import paths as paths_module
 from ..ingest.privacy import MODE_FIELDS
@@ -663,6 +665,23 @@ async def get_avatar(report_id: str, name: str, request: Request) -> Response:
         media_type="image/webp",
         headers={"Cache-Control": "public, max-age=86400"},
     )
+
+
+@router.get("/alive")
+async def alive() -> Dict[str, Any]:
+    """前端心跳。页面每 10 秒敲一次，桌面壳据此判断窗口还开着。
+
+    刻意极简：只写一个进程内的 monotonic 时间戳，无 IO、无锁竞争（一把
+    几乎不争用的 Lock）、不写日志。它会被调用得很频繁，任何多余的动作都
+    是自找麻烦。
+
+    浏览器在后台会节流定时器（Chrome 隐藏标签页最低 1 分钟一次，隐藏超过
+    5 分钟后还有 intensive throttling），所以 launcher 那边的静默阈值取
+    300 秒 —— 这里不需要知道阈值，只负责如实回答「最后一次是几时」。
+    """
+
+    heartbeat.touch()
+    return {"ok": True}
 
 
 @router.get("/report/{report_id}")

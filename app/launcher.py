@@ -9,10 +9,20 @@
 Chrome/Edge 的 --app= 能开一个没有地址栏的窗口，视觉上和桌面应用一样。
 实测 Chrome 1.09 秒、Edge 1.37 秒出现窗口。
 
-三档降级（用户第 14 条：不一定非要用 Edge）：
-1. 找 Chrome / Edge，用 --app= 开无边框窗口（最好）
-2. 都没有（或用户强制普通浏览器）→ webbrowser.open()，开成普通标签页
-3. --app 起来后自己退出了（用户关了窗口）→ 服务跟着退出
+四档降级（用户第 14 条：不一定非要用 Edge；实测教训：要用**系统默认浏览器**）：
+1. 读注册表拿系统默认浏览器，若它是 Chromium 系（Chrome / Edge / Brave /
+   Vivaldi / Opera / Thorium …）就用它自己的 exe 开 --app 窗口；
+2. 默认浏览器不是 Chromium 系（比如 Firefox）→ 退到本机装着的 Chrome / Edge；
+3. 都没有（或用户强制普通浏览器）→ webbrowser.open()，开成普通标签页；
+4. --app 起来后自己退出了（用户关了窗口）→ 服务跟着退出。
+
+为什么固定用一个独立 profile（data/cache/browser-profile/<exe 名>）：
+直接复用用户默认 profile 会和已经开着的浏览器抢单实例锁，--app 的参数
+会被已运行实例忽略，窗口就带着地址栏跳出来；而且我们不该往用户 profile
+里塞任何东西。代价是「全新 profile 的首次启动引导」—— 详见
+_SUPPRESS_FLAGS 与 _seed_profile_prefs()：实测 Edge 会在全新 profile 上
+弹出「在所有设备上同步你的浏览数据」确认页，把 --app 窗口顶掉，
+用户看到的就是一个纯白空窗（本文件 2026-10-29 修复的就是这个）。
 """
 
 from __future__ import annotations
@@ -27,14 +37,24 @@ import time
 import urllib.request
 import webbrowser
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
+from .infra import heartbeat
 from .infra import log as log_module
 from .infra import paths as paths_module
 
 #: 端口从 8765 往上试，最多试 20 个。写死一个端口会和用户其它软件打架。
 BASE_PORT = 8765
 PORT_PROBES = 20
+
+#: 前端心跳（/api/alive）多久没来就认定窗口已关。
+#: 必须显著大于浏览器的后台节流上限：Chrome 对隐藏页面会压到 1 分钟一次，
+#: 对「隐藏超过 5 分钟」的页面还有 intensive throttling，所以取 300 秒。
+_SILENCE_SECONDS = 300.0
+
+#: 一次心跳都没收到时的宽限期：页面压根没加载起来（或用户换了个不跑 JS 的
+#: 浏览器）时，没进程可等就不能无限挂着。
+_GRACE_SECONDS = 90.0
 
 
 def _free_port(start: int = BASE_PORT, tries: int = PORT_PROBES) -> int:
@@ -68,51 +88,212 @@ def _wait_ready(url: str, timeout: float = 20.0) -> bool:
     return False
 
 
+#: Chromium 系浏览器的可执行文件名（小写）。只有这一类才认 --app= 参数。
+_CHROMIUM_EXES = frozenset(
+    {
+        "chrome.exe",
+        "chrome_proxy.exe",
+        "msedge.exe",
+        "msedge_proxy.exe",
+        "brave.exe",
+        "vivaldi.exe",
+        "thorium.exe",
+        "opera.exe",
+        "opera_gx.exe",
+        "chromium.exe",
+        "yandex.exe",
+        "360chrome.exe",  # 360 极速浏览器
+        "qqbrowser.exe",  # QQ 浏览器（Chromium 内核）
+    }
+)
+
+#: 已知安装位置，按 (浏览器名, [相对 Program Files 的路径]) 排列。
+#: 只在「默认浏览器不是 Chromium 系」或读不到默认浏览器时才用得上。
+_KNOWN_LOCATIONS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
+    ("chrome", (r"Google\Chrome\Application\chrome.exe",)),
+    ("edge", (r"Microsoft\Edge\Application\msedge.exe",)),
+    ("brave", (r"BraveSoftware\Brave-Browser\Application\brave.exe",)),
+    ("vivaldi", (r"Vivaldi\Application\vivaldi.exe",)),
+)
+
+#: 关掉一切「首次运行」打扰。逐条都对应实测见过的坑：
+#: * no-first-run / no-default-browser-check：导入书签、设为默认的引导页；
+#: * disable-sync：Edge 在全新 profile 上会弹「在所有设备上同步你的浏览数据」
+#:   确认页，它会把 --app 窗口顶掉，用户看到的就是纯白空窗；
+#: * disable-background-mode：不加这条，关掉窗口后浏览器进程仍在后台活着，
+#:   proc.wait() 不返回，服务就跟着挂住（用户报的「关了窗口服务还在」）。
+_COMMON_FLAGS: Tuple[str, ...] = (
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-sync",
+    "--disable-background-mode",
+    "--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding",
+    "--window-size=1180,820",
+)
+
+#: 按浏览器追加的抑制项。Edge 那几个 feature 名字是实测从 edge://version
+#: 与同步弹窗 URL（edge://sync-confirmation-dialog/）反推出来的。
+_EXTRA_FLAGS: Dict[str, Tuple[str, ...]] = {
+    "msedge.exe": (
+        "--disable-features=msEdgeSyncPromo,EdgeSyncConfirmation,msImplicitSignin,"
+        "EdgeCollectionsInstantAnswers,msEdgeIdentityExperience",
+    ),
+    "chrome.exe": ("--disable-features=SigninPromo,SignInProfileCreation,ChromeSignin",),
+}
+
+
+def _exe_name(path: str) -> str:
+    return os.path.basename(path).strip().lower()
+
+
+def is_chromium(path: str) -> bool:
+    """这个 exe 能不能吃 --app=（只有 Chromium 系认）。"""
+
+    return _exe_name(path) in _CHROMIUM_EXES
+
+
+def default_browser() -> str:
+    """系统默认浏览器（http 协议）的 exe 绝对路径；读不到返回空串。
+
+    走的是 Windows 自己的关联查询 AssocQueryStringW，比自己拼注册表键可靠：
+    UserChoice 的 ProgId 可能是 ChromeHTML / MSEdgeHTM / 各种厂牌拼法，
+    层层 desc 下去容易漏。ctypes 直连 shlwapi，失败就安静返回空串。
+    """
+
+    if sys.platform != "win32":
+        return ""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        shlwapi = ctypes.WinDLL("shlwapi", use_last_error=True)
+        assoc_query = shlwapi.AssocQueryStringW
+        assoc_query.argtypes = [
+            wintypes.DWORD,  # flags
+            ctypes.c_int,  # str
+            wintypes.LPCWSTR,  # pszAssoc
+            wintypes.LPCWSTR,  # pszExtra
+            wintypes.LPWSTR,  # pszOut
+            ctypes.POINTER(wintypes.DWORD),  # pcchOut
+        ]
+        assoc_query.restype = ctypes.c_long
+
+        ASSCF_NONE = 0
+        ASSOCSTR_EXECUTABLE = 2
+        S_OK = 0
+        size = wintypes.DWORD(1024)
+        buffer = ctypes.create_unicode_buffer(size.value)
+        code = assoc_query(ASSCF_NONE, ASSOCSTR_EXECUTABLE, "http", "open", buffer, ctypes.byref(size))
+        if code != S_OK:
+            return ""
+        candidate = (buffer.value or "").strip().strip('"')
+        return candidate if candidate and Path(candidate).exists() else ""
+    except Exception:  # noqa: BLE001 - 读不到默认浏览器不是错误，走候选列表
+        return ""
+
+
 def _browser_candidates() -> List[Tuple[str, str]]:
-    """按优先级返回 (名字, 可执行文件路径)。"""
+    """按优先级返回 (名字, 可执行文件路径)，**系统默认浏览器排第一**。
+
+    以前这里是写死的 Chrome -> Edge 顺序，于是「默认浏览器是 Chrome 的机器
+    却拉起 Edge」—— 用户明确要求以系统默认浏览器为准。
+    """
 
     out: List[Tuple[str, str]] = []
+    seen: set = set()
+
+    preferred = default_browser()
+    if preferred and is_chromium(preferred):
+        name = Path(preferred).stem.lower()
+        out.append((name, preferred))
+        seen.add(os.path.normcase(str(Path(preferred))))
+
     local = os.environ.get("LOCALAPPDATA") or ""
     program_files = os.environ.get("ProgramFiles") or r"C:\Program Files"
     program_files_x86 = os.environ.get("ProgramFiles(x86)") or r"C:\Program Files (x86)"
-    for name, rels in (
-        ("chrome", [r"Google\Chrome\Application\chrome.exe"]),
-        ("edge", [r"Microsoft\Edge\Application\msedge.exe"]),
-    ):
+    for name, rels in _KNOWN_LOCATIONS:
         for base in (local, program_files, program_files_x86):
             if not base:
                 continue
             for rel in rels:
                 candidate = Path(base) / rel
-                if candidate.exists():
+                key = os.path.normcase(str(candidate))
+                if candidate.exists() and key not in seen:
                     out.append((name, str(candidate)))
+                    seen.add(key)
                     break
     return out
 
 
-def open_window(url: str, profile_dir: Path, *, prefer_plain: bool = False) -> Optional[subprocess.Popen]:
+def _profile_for(profile_root: Path, exe: str) -> Path:
+    """每个浏览器一个独立 profile 目录。
+
+    不能共用一个：profile 里有浏览器自己的单实例锁与状态文件，Chrome 与 Edge
+    的格式也并不通用，换浏览器时复用同一个目录会把两者都搞坏。
+    """
+
+    return profile_root / (Path(exe).stem.lower() or "browser")
+
+
+def _seed_profile_prefs(profile_dir: Path) -> None:
+    """给全新 profile 预置一份 Preferences，把同步/登录/后台运行都关掉。
+
+    命令行开关能挡掉大部分引导页，但 Edge 的同步确认页是由 profile 里的
+    账号状态触发的，光靠 flag 不保险 —— 预置 Preferences 才是确定性的。
+    已存在就**一个字都不改**（用户可能已经在这个 profile 里积累了点东西，
+    而重复启动也不该每次重写文件）。
+    """
+
+    import json as json_module
+
+    default_dir = profile_dir / "Default"
+    prefs = default_dir / "Preferences"
+    if prefs.exists():
+        return
+    try:
+        default_dir.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "browser": {"has_seen_welcome_page": True, "check_default_browser": False},
+            "signin": {"allowed": False, "allowed_on_next_startup": False},
+            "sync": {"disabled": True, "suppress_start": True},
+            "profile": {"exit_type": "Normal", "exited_cleanly": True},
+        }
+        prefs.write_text(json_module.dumps(payload), encoding="utf-8")
+    except OSError:
+        # 写不进去就算了：flag 已经在挡，这里只是加固
+        pass
+
+
+def _build_args(exe: str, url: str, profile_dir: Path) -> List[str]:
+    name = _exe_name(exe)
+    args = [exe, "--app=" + url, "--user-data-dir=" + str(profile_dir)]
+    args.extend(_COMMON_FLAGS)
+    args.extend(_EXTRA_FLAGS.get(name, ()))
+    return args
+
+
+def open_window(url: str, profile_root: Path, *, prefer_plain: bool = False) -> Optional[subprocess.Popen]:
     """开一个无地址栏窗口。返回进程对象；降级到普通浏览器时返回 None。
 
-    profile_dir 单独给一个目录：直接用用户默认 profile 会和已经开着的浏览器
-    抢单实例锁，--app 的参数会被已运行的实例忽略，窗口就带着地址栏跳出来。
+    profile_root 是**根目录**，每个浏览器在下面用自己的子目录（见 _profile_for）：
+    直接用用户默认 profile 会和已经开着的浏览器抢单实例锁，--app 的参数会被
+    已运行的实例忽略，窗口就带着地址栏跳出来。
     """
 
     if not prefer_plain:
-        profile_dir.mkdir(parents=True, exist_ok=True)
-        for name, exe in _browser_candidates():
-            args = [
-                exe,
-                "--app=" + url,
-                "--user-data-dir=" + str(profile_dir),
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--window-size=1180,820",
-            ]
+        for _name, exe in _browser_candidates():
+            profile_dir = _profile_for(profile_root, exe)
             try:
-                proc = subprocess.Popen(args, close_fds=True)
+                profile_dir.mkdir(parents=True, exist_ok=True)
             except OSError:
                 continue
-            # 给窗口 2 秒；如果进程立刻没了（参数被拒），降级到下一档
+            _seed_profile_prefs(profile_dir)
+            try:
+                proc = subprocess.Popen(_build_args(exe, url, profile_dir), close_fds=True)
+            except OSError:
+                continue
+            # 给窗口 0.25 秒；进程立刻没了说明参数被拒（例如 exe 其实是别的壳），降级下一档
             time.sleep(0.25)
             if proc.poll() is None:
                 return proc
@@ -158,12 +339,12 @@ def run(
         proc = open_window(url, profile, prefer_plain=prefer_plain)
 
     try:
-        if proc is not None:
-            # 用户关掉那个窗口 -> 直接退出。这是「一个窗口、关了就没了」的关键：
+        if open_browser:
+            # 用户关掉窗口 -> 直接退出。这是「一个窗口、关了就没了」的关键：
             # 否则服务在后台挂着，用户下次双击会起第二个实例。
-            proc.wait()
+            _wait_for_window(proc, logger, alive=thread.is_alive)
         else:
-            # 普通浏览器模式下没有「窗口进程」可等，只能等服务被 Ctrl+C 打断
+            # --no-browser：只起服务，靠 Ctrl+C 结束
             while thread.is_alive():
                 time.sleep(0.5)
     except KeyboardInterrupt:
@@ -172,6 +353,64 @@ def run(
         server.should_exit = True
         thread.join(timeout=5.0)
     return 0
+
+
+def _wait_for_window(
+    proc: Optional[subprocess.Popen],
+    logger,
+    *,
+    alive: Optional[Callable[[], bool]] = None,
+    silence: float = _SILENCE_SECONDS,
+    grace: float = _GRACE_SECONDS,
+    poll: float = 0.5,
+) -> None:
+    """等到「窗口没了」为止。
+
+    两条判据同时用，谁先成立谁赢：
+
+    1. **浏览器进程退出**（proc.wait）。--app 窗口是我们自己起的独立进程
+       （独立 --user-data-dir，不和用户已开的浏览器合并实例），关掉窗口它就退出。
+       但有些情况进程会赖着不走——加了扩展、后台任务、或者用户装了会驻留的
+       浏览器——所以还有第 2 条兜底。
+    2. **前端心跳停了**。页面里每 10 秒 GET 一次 /api/alive，服务端只记一个
+       时间戳；连着 silence 秒没人敲门就认定窗口已关。这条对「普通标签页」
+       模式是唯一的判据（那种模式下根本拿不到进程对象），对 --app 则用来
+       收尸赖着不走的进程。
+
+    注意 silence 必须显著大于浏览器对后台标签页的定时器节流上限（Chrome 对
+    隐藏超过 5 分钟的页面会节流到 5 分钟一次）—— 所以取 300 秒。窗口在前台时
+    心跳是 10 秒一次，进程退出那条判据会先把我们叫醒，用户感知是「秒退」。
+    """
+
+    beat = heartbeat.last
+    #: 心跳时间戳是 time.monotonic()，这里必须用同一个时钟比 —— 混用
+    #: time.time() 会让差值变成「墙钟减开机时长」，正负都毫无意义。
+    started = time.monotonic()
+    seen_beat = False
+
+    while True:
+        if not seen_beat and beat() > 0.0:
+            seen_beat = True
+        last = beat()
+
+        if proc is not None and proc.poll() is not None:
+            logger.info("浏览器窗口已关闭，服务退出")
+            return
+
+        now = time.monotonic()
+        if seen_beat and now - last >= silence:
+            logger.info("前端心跳已停 %.0f 秒，认定窗口关闭，服务退出", now - last)
+            return
+        if not seen_beat and now - started >= grace:
+            # 一次心跳都没收到：可能是浏览器不支持 / 页面没加载出来。
+            # 没有进程可等时不能无限挂住，给一次明确的放弃；有进程则继续等它。
+            if proc is None:
+                logger.warning("前端 %0.f 秒内没有心跳，且没有窗口进程可等，服务退出", grace)
+                return
+        if alive is not None and not alive():
+            logger.info("服务线程已结束，退出")
+            return
+        time.sleep(poll)
 
 
 def _start_warm_up(logger) -> None:

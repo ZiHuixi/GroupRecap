@@ -689,8 +689,32 @@ def test_openapi_暴露全部_api_路由(api):
         "/api/report/{report_id}/words",
         "/api/report/{report_id}/words/merge",
         "/api/ai/copy",
+        "/api/alive",
     }
     assert expected <= paths
+
+
+def test_心跳接口只记一个时间戳(api):
+    """前端每 10 秒敲一次 /api/alive，桌面壳靠它判断窗口关没关。
+
+    这里锁三件事：① 返回 ok；② 真的把 heartbeat 的时间戳推进了；
+    ③ 不需要登录 / 不返回任何数据（它会被调得非常频繁，响应越小越好）。
+    """
+
+    import app.infra.heartbeat as heartbeat_module
+
+    heartbeat_module.reset()
+    assert heartbeat_module.last() == 0.0
+
+    resp = api.client.get("/api/alive")
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": True}
+    first = heartbeat_module.last()
+    assert first > 0.0
+
+    api.client.get("/api/alive")
+    assert heartbeat_module.last() >= first
+    heartbeat_module.reset()
 
 
 def test_未知方法返回_405(api):
