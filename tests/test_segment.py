@@ -314,3 +314,74 @@ def test_load_stopwords_reads_custom_file(tmp_path: Path) -> None:
     path = tmp_path / "stop.txt"
     path.write_text("\ufeff# 注释\n\n甲\n乙\n", encoding="utf-8")
     assert load_stopwords(str(path)) == frozenset({"甲", "乙"})
+
+# ------------------------------------------------------------------ 切词缓存
+#: 缓存是纯优化，但它有两条必须钉住的语义：返回的 list 归调用方所有（改了不能
+#: 影响下一次），以及到上限必须真的清空（否则就是内存泄漏）。
+
+
+def test_cut_cache_returns_fresh_list_each_time() -> None:
+    segmenter = Segmenter(SegmentOptions())
+    first = segmenter.cut("今天版本真的很好玩")
+    assert first, "先确认这句确实切得出来"
+    first.append("调用方塞进去的脏数据")
+    second = segmenter.cut("今天版本真的很好玩")
+    assert second == [t for t in second if t != "调用方塞进去的脏数据"], (
+        "缓存存的必须是 tuple，命中时要复制成新 list；"
+        "否则调用方就地修改会把缓存污染掉"
+    )
+
+
+def test_cut_cache_hit_and_miss_agree() -> None:
+    segmenter = Segmenter(SegmentOptions())
+    text = "破防了兄弟们，这个版本真的顶"
+    cold = segmenter.cut(text)
+    warm = segmenter.cut(text)
+    assert cold == warm
+
+
+def test_cut_cache_skips_very_long_text() -> None:
+    """超过 CACHE_MAX_TEXT 的文本不进缓存：长文极少重复，缓存只占内存。"""
+
+    segmenter = Segmenter(SegmentOptions())
+    long_text = "内卷" * (Segmenter.CACHE_MAX_TEXT // 2 + 10)
+    assert len(long_text) > Segmenter.CACHE_MAX_TEXT
+    segmenter.cut(long_text)
+    assert not segmenter._cache, "超长文本不该进缓存"
+
+
+def test_cut_cache_clears_when_full() -> None:
+    """到条数上限时整体清空（不做逐条 LRU），语义是「装不下就重来」。
+
+    上限改在**子类**上而不是实例上：Segmenter 用了 __slots__，实例属性塞不进去，
+    而这正是我们要的 —— 缓存上限是类级策略，不该被某个实例临时改掉。
+    """
+
+    class TinyCacheSegmenter(Segmenter):
+        CACHE_MAX_ENTRIES = 3
+
+    segmenter = TinyCacheSegmenter(SegmentOptions())
+    for index in range(3):
+        segmenter.cut("第%d条测试文本" % index)
+    assert len(segmenter._cache) == 3
+    segmenter.cut("第四条测试文本")
+    assert len(segmenter._cache) == 1, "到上限必须清空后重来，不能无限增长"
+
+
+def test_clear_cache_empties_it() -> None:
+    segmenter = Segmenter(SegmentOptions())
+    segmenter.cut("清空我")
+    assert segmenter._cache
+    segmenter.clear_cache()
+    assert not segmenter._cache
+    assert segmenter._cache_chars == 0
+
+
+def test_warm_up_returns_seconds_and_does_not_raise() -> None:
+    """预热只提速，不许因为它失败而让服务起不来。"""
+
+    from app.core.segment import warm_up
+
+    seconds = warm_up()
+    assert seconds >= 0.0
+
