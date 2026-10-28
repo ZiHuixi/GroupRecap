@@ -3,8 +3,9 @@
 
 策略（实测 63.7 MiB / 81016 条）：
 
-* 文件 < STREAM_THRESHOLD_BYTES（80 MB）时用 json.load：实测 2.13s，
-  一次性拿到 chatInfo / statistics / metadata，最省事。
+* 文件 < STREAM_THRESHOLD_BYTES（80 MB）时整份解析：有 orjson 就用 orjson
+  （实测 1.14s），没有则回退标准库 json.load（实测 1.72-2.13s）。一次性拿到
+  chatInfo / statistics / metadata，最省事。
 * 更大时用 ijson 流式：ijson.items(f, "messages.item") 逐条产出，
   RSS 峰值 51 MiB（vs json.load 541 MiB），耗时反而更快。
 
@@ -166,9 +167,11 @@ def normalize_message(raw: Dict[str, Any], index: int) -> NormalizedMessage:
 def _read_json(path: str) -> Dict[str, Any]:
     """读整份 JSON。
 
-    优先 orjson：实测 63.7 MiB 真实导出 0.94s vs 标准库 1.86s（2x），
-    且解析结果的字符串类型与标准库一致。orjson 不在时静默回退——
-    导入层不应该因为可选依赖缺失而拒绝工作。
+    优先 orjson：同一份 63.7 MiB 真实导出同进程交替实测 1.14s vs 标准库
+    1.72s（约 1.5x），且解析结果的字符串类型与标准库一致。orjson 不在时
+    静默回退——导入层不应该因为可选依赖缺失而拒绝工作。
+
+    比较解析器性能时，应在同一进程内交替测量。
     """
 
     with open(path, "rb") as handle:
