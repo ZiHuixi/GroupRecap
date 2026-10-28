@@ -4,9 +4,12 @@
 路由清单（与 web/src/api.ts 一一对应）：
 
 * POST /api/report                 上传导出文件，起一个后台分析，回 report_id
+* GET  /api/reports                历史报告列表（首页「历史报告」）
+* DELETE /api/reports/{id}         删掉一份报告（json 文件 + 索引行）
 * GET  /api/report/{id}            取完整 report.json
 * GET  /api/report/{id}/status     轮询进度（SSE 不可用时的退路）
 * GET  /api/report/{id}/events     SSE 进度流
+* POST /api/report/{id}/cancel     取消一个还在跑的任务
 * GET  /api/report/{id}/html       自包含 HTML
 * GET  /api/report/{id}/words      热词（给「拼词微调」面板用）
 * POST /api/report/{id}/words/merge  手工合并两个词
@@ -39,6 +42,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from ..infra import db as db_module
 from ..infra import paths as paths_module
+from ..ingest.privacy import MODE_FIELDS
 from ..pipeline import AnalyzeOptions, new_report_id, run_analysis
 from .jobs import REGISTRY, start_job
 
@@ -224,6 +228,25 @@ def _lexicon_words(request: Request) -> Tuple[str, ...]:
     return tuple(word for word in words if word)
 
 
+#: 隐私档位的合法取值，直接取后端隐私模块的键集（三处写死容易漂）。
+PRIVACY_MODES = tuple(sorted(MODE_FIELDS))
+
+
+def _privacy_mode(value: Optional[str]) -> str:
+    """把表单里的 privacy_mode 收成合法值，空串/缺省都当 private。
+
+    非法值**报 400 而不是静默回落**：隐私是用户明确表达过的意图，把它悄悄
+    改回默认档（或悄悄降级成更松的档）比直接拒绝更危险。
+    """
+
+    text = str(value or "").strip().lower()
+    if not text:
+        return "private"
+    if text not in MODE_FIELDS:
+        raise _bad("privacy_mode 只能是 %s" % " / ".join(PRIVACY_MODES))
+    return text
+
+
 def _check_upload(upload: Optional[UploadFile], expected: str, message: str) -> bool:
     """先校验后缀再落盘；返回「是否真的带了这个文件」。"""
 
@@ -247,6 +270,7 @@ async def create_report(
     start_date: Optional[str] = Form(None),
     end_date: Optional[str] = Form(None),
     ai_enabled: Optional[str] = Form(None),
+    privacy_mode: Optional[str] = Form(None),
 ) -> Dict[str, Any]:
     """收下导出文件，起一个后台分析任务。"""
 
@@ -281,6 +305,9 @@ async def create_report(
     #: auto_select=True 表示「自动剔机器人」；关掉它就把过滤权全交给用户
     auto = _bool(auto_select, True)
     start_ms, end_ms = _date_range(start_date, end_date)
+    #: 隐私档在**生成时**生效：被隐藏的字段根本不会写进 report.json，
+    #: 而不是渲染时再打码（那样 JSON 里仍有原始数据，发给别人就露了）。
+    mode = _privacy_mode(privacy_mode)
     options = AnalyzeOptions(
         use_stopwords=_bool(use_stopwords, True),
         drop_bots=auto,
@@ -288,6 +315,7 @@ async def create_report(
         end_ms=end_ms,
         avatars_path=avatar_path,
         title="",
+        privacy_mode=mode,
         extra_words=_lexicon_words(request),
     )
     #: ai_enabled 有意不在分析期预生成文案：模型调用按次计费，而用户可能只是想看数字。
@@ -310,6 +338,7 @@ async def create_report(
         "auto_select": auto,
         "start_ms": start_ms,
         "end_ms": end_ms,
+        "privacy_mode": mode,
     }
 
 
@@ -322,6 +351,7 @@ async def create_report_sync(
     use_stopwords: Optional[str] = Form(None),
     start_date: Optional[str] = Form(None),
     end_date: Optional[str] = Form(None),
+    privacy_mode: Optional[str] = Form(None),
 ) -> Dict[str, Any]:
     """同步分析（给命令行/测试用，网页不用这个：8 万条要等 20 秒）。"""
 
@@ -348,6 +378,7 @@ async def create_report_sync(
         avatar_path = str(target)
 
     start_ms, end_ms = _date_range(start_date, end_date)
+    mode = _privacy_mode(privacy_mode)
     try:
         result = run_analysis(
             str(export_path),
@@ -357,6 +388,7 @@ async def create_report_sync(
                 start_ms=start_ms,
                 end_ms=end_ms,
                 avatars_path=avatar_path,
+                privacy_mode=mode,
                 extra_words=_lexicon_words(request),
             ),
             report_id=report_id,
@@ -421,6 +453,158 @@ def _log_failure(report_id: str, exc: BaseException) -> None:
         log_module.get("api").exception("报告 %s 分析失败: %s", report_id, exc)
     except Exception:  # noqa: BLE001 - 日志写不进去也不能影响响应
         pass
+
+
+# ------------------------------------------------------------------ 历史报告
+
+
+@router.get("/reports")
+async def list_reports(request: Request, limit: int = 50) -> Dict[str, Any]:
+    """历史报告列表。数据源是 SQLite 索引，但每行会标出「文件还在不在」。
+
+    索引与磁盘会漂移：老报告（索引是后加的）、用户手工删了 json、索引写失败
+    的那几次，都会让两者对不上。所以这里不隐藏漂移，而是逐行给 exists 字段，
+    并把两个数一起返回（indexed / on_disk），让前端能如实告诉用户
+    「这一份只剩索引了」。
+
+    还要把「索引里没有、但磁盘上有」的 json 补进来：那种报告用户明明能打开，
+    列表里却没有，比多一行脏数据更糟。
+    """
+
+    data_paths = _paths(request)
+    limit = max(1, min(int(limit or 50), 500))
+
+    rows: List[Dict[str, Any]] = []
+    try:
+        rows = _database(request).list_reports(limit=limit)
+    except Exception:  # noqa: BLE001 - 索引读不出来就让磁盘兜底
+        rows = []
+
+    known = {str(row.get("id") or "") for row in rows}
+    try:
+        on_disk = len(list(data_paths.reports.glob("*.json")))
+    except OSError:
+        on_disk = 0
+
+    #: 磁盘上有、索引里没有的 -> 补成「半行」，字段能给多少给多少
+    if len(rows) < limit:
+        try:
+            extra = sorted(
+                (p for p in data_paths.reports.glob("*.json") if p.stem not in known),
+                key=lambda item: item.stat().st_mtime,
+                reverse=True,
+            )[: limit - len(rows)]
+        except OSError:
+            extra = []
+        for path in extra:
+            try:
+                stat = path.stat()
+            except OSError:  # pragma: no cover - 竞态：列目录后被删
+                continue
+            rows.append(
+                {
+                    "id": path.stem,
+                    "file_name": "",
+                    "group_name": "",
+                    "group_id": "",
+                    "title": "",
+                    "source_bytes": 0,
+                    "total_messages": 0,
+                    "analyzed_messages": 0,
+                    "json_path": str(path),
+                    "json_bytes": stat.st_size,
+                    "generated_at": "",
+                    "created_ts": int(stat.st_mtime),
+                }
+            )
+
+    items: List[Dict[str, Any]] = []
+    for row in rows:
+        report_id = str(row.get("id") or "")
+        path = data_paths.reports / (report_id + ".json")
+        try:
+            exists = path.is_file()
+        except OSError:  # pragma: no cover
+            exists = False
+        items.append(
+            {
+                "id": report_id,
+                "file_name": str(row.get("file_name") or ""),
+                "group_name": str(row.get("group_name") or ""),
+                "group_id": str(row.get("group_id") or ""),
+                "title": str(row.get("title") or ""),
+                "source_bytes": int(row.get("source_bytes") or 0),
+                "total_messages": int(row.get("total_messages") or 0),
+                "analyzed_messages": int(row.get("analyzed_messages") or 0),
+                "json_bytes": int(row.get("json_bytes") or 0),
+                "generated_at": str(row.get("generated_at") or ""),
+                "created_ts": int(row.get("created_ts") or 0),
+                "exists": exists,
+            }
+        )
+    return {"reports": items, "indexed": len(known), "on_disk": on_disk}
+
+
+@router.delete("/reports/{report_id}")
+async def delete_report(report_id: str, request: Request) -> Dict[str, Any]:
+    """删掉一份报告：json 文件 + 索引行 + 上传的原文件。
+
+    索引行删失败不算失败（文件已经没了，用户看到的就是没了）；反过来，**文件
+    删失败必须报出来**，否则用户以为删干净了、下次启动列表里又冒出来。
+    """
+
+    path = _report_path(report_id, request)
+
+    file_removed = False
+    try:
+        if path.is_file():
+            path.unlink()
+            file_removed = True
+    except OSError as exc:
+        raise _bad("删不掉报告文件（可能正被占用）：%s" % exc, 500) from exc
+
+    index_removed = False
+    try:
+        index_removed = bool(_database(request).delete_report(report_id))
+    except Exception:  # noqa: BLE001 - 索引是旁路
+        try:
+            from ..infra import log as log_module
+
+            log_module.get("api").exception("删索引行失败: %s", report_id)
+        except Exception:  # noqa: BLE001
+            pass
+
+    #: 上传的原文件按 report_id 命名，顺手一起清（不删也不影响正确性，
+    #: 但 uploads/ 会越积越大 —— 一份 64 MiB 的导出留着纯属浪费）
+    _unlink_quietly(_paths(request).uploads / (report_id + ".json"))
+    _unlink_quietly(_paths(request).uploads / (report_id + "-avatars.zip"))
+
+    if not file_removed and not index_removed:
+        raise _bad("没有这个报告: %s" % report_id, 404)
+    return {"ok": True, "deleted": True, "file": file_removed, "index": index_removed}
+
+
+@router.post("/report/{report_id}/cancel")
+async def cancel_report(report_id: str, request: Request) -> Dict[str, Any]:
+    """请求取消一个还在跑的任务。
+
+    语义是「**请求**」不是「立刻停」：流水线在段边界检查取消标志（见
+    pipeline._Progress），所以这里立刻返回、后台线程自己收尾。前端拿
+    cancelled: true 表示标志已置上，之后仍要听 SSE 的 cancelled 事件
+    才能确认真的停了。
+
+    任务已经跑完 / 不存在都返回 200 且 cancelled=false —— 用户点取消的
+    时候正好跑完是正常情况，不该变成一个红色错误。
+    """
+
+    job = REGISTRY.get(report_id)
+    if job is None:
+        #: 也许它是上一次运行落盘的报告：那不是「在跑的任务」，没什么可取消
+        raise _bad("没有这个任务: %s" % report_id, 404)
+    if job.done:
+        return {"ok": True, "cancelled": False, "reason": "任务已经结束"}
+    job.request_cancel()
+    return {"ok": True, "cancelled": True}
 
 
 # ------------------------------------------------------------------ 读取

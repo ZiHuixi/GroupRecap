@@ -55,15 +55,30 @@ STAGES: Tuple[Tuple[str, str, float], ...] = (
 #: 进度回调的签名：stage key / 中文说明 / 0~1 的总进度
 ProgressFn = Callable[[str, str, float], None]
 
+#: 「还要不要继续跑」的探针。返回 True 表示用户已经点了取消。
+StopFn = Callable[[], bool]
+
+
+class AnalysisCancelled(Exception):
+    """用户主动取消（不是失败）。只在段边界抛出，见 _Progress.__call__。"""
+
 
 class _Progress:
-    """把「第几段、段内进度」换算成 0~1 的总进度。"""
+    """把「第几段、段内进度」换算成 0~1 的总进度，顺便当取消点的哨兵。
 
-    __slots__ = ("_fn", "_done", "_marks")
+    取消只在**段边界**生效：每段的实现是纯函数、内部没有埋检查点，硬要中断
+    只能靠线程 kill（Python 里不可控，且会把写了一半的 json 留在磁盘上）。
+    12 段的实测耗时里最长一段（words）约 2.2 秒、memes 约 1.8 秒，所以点了
+    取消到真的停下来最多等一段——这个延迟换来的是「报告要么完整、要么不存在」，
+    比「取消后留下半份文件」更值得。
+    """
 
-    def __init__(self, fn: Optional[ProgressFn]) -> None:
+    __slots__ = ("_fn", "_done", "_marks", "_should_stop")
+
+    def __init__(self, fn: Optional[ProgressFn], should_stop: Optional[StopFn] = None) -> None:
         self._fn = fn
         self._done = 0.0
+        self._should_stop = should_stop
         self._marks: Dict[str, Tuple[float, float, str]] = {}
         cursor = 0.0
         for key, label, weight in STAGES:
@@ -71,6 +86,9 @@ class _Progress:
             cursor += weight
 
     def __call__(self, stage: str, ratio: float = 1.0, message: str = "") -> None:
+        #: 放在最前面：即使调用方没给 progress 回调，取消也必须生效
+        if self._should_stop is not None and self._should_stop():
+            raise AnalysisCancelled("用户已取消")
         if self._fn is None:
             return
         start, weight, label = self._marks.get(stage, (self._done, 0.0, stage))
@@ -185,11 +203,16 @@ def run_analysis(
     report_id: str = "",
     output_path: Optional[str] = None,
     progress: Optional[ProgressFn] = None,
+    should_stop: Optional[StopFn] = None,
 ) -> AnalysisResult:
-    """跑完整流程并把 report.json 写到 output_path（缺省写到内存不落盘）。"""
+    """跑完整流程并把 report.json 写到 output_path（缺省写到内存不落盘）。
+
+    should_stop 是一个「取消探针」：每个段边界问一次，返回 True 就抛
+    AnalysisCancelled，此时**磁盘上不会留下任何文件**（落盘是最后一段）。
+    """
 
     opt = options or AnalyzeOptions()
-    tick = _Progress(progress)
+    tick = _Progress(progress, should_stop)
     timings = TimingBreakdown()
     wall = time.perf_counter()
     path = Path(export_path).resolve()

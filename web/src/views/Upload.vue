@@ -3,15 +3,20 @@
 // 两条路径：
 //   1) 文件已经是 report.json（有 leaderboards）→ 本地直接解析，零后端，file:// 也能用；
 //   2) 原始 QCE 导出 → POST /api/report，订阅 SSE 进度，完成后拉报告。
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
+  cancelReport,
+  deleteReport,
   fetchReport,
+  fetchReports,
   looksLikeReport,
   readFileText,
   streamProgress,
   uploadExport,
-  type ProgressEvent
+  type PrivacyMode,
+  type ProgressEvent,
+  type ReportSummary
 } from '../api'
 import { settings, setReport, groupName, dataSource, totalMessages } from '../store'
 import { bytes, num } from '../lib/format'
@@ -40,6 +45,35 @@ const endDate = ref('')
 const dateRangeInvalid = computed(
   () => !!startDate.value && !!endDate.value && startDate.value > endDate.value
 )
+
+//: 隐私档在**生成时**生效：被隐藏的字段根本不会写进 report.json。
+//: 所以这个是「一次性选择」，改它必须重新分析，不存在「切个开关看效果」。
+const privacyMode = ref<PrivacyMode>('private')
+const PRIVACY_OPTIONS: { value: PrivacyMode; label: string; hint: string }[] = [
+  {
+    value: 'private',
+    label: '自己看',
+    hint: '不做脱敏：群名、群号、QQ 号、头像都保留'
+  },
+  {
+    value: 'share',
+    label: '分享',
+    hint: '隐藏群号、QQ 号、资源链接、文件名'
+  },
+  {
+    value: 'public',
+    label: '公开',
+    hint: '再隐藏群名、精确时间和头像'
+  }
+]
+
+//: 历史报告：索引读不出来也要让用户能手动刷新，所以状态拆三份
+const history = ref<ReportSummary[]>([])
+const historyError = ref('')
+const historyLoading = ref(false)
+const historyTotal = ref(0)
+const deletingId = ref('')
+const HISTORY_LIMIT = 20
 
 let cancelStream: (() => void) | null = null
 
@@ -115,6 +149,75 @@ function log(text: string) {
   stageLog.value = [...stageLog.value.slice(-6), { text, at: Date.now() }]
 }
 
+async function loadHistory() {
+  historyLoading.value = true
+  historyError.value = ''
+  try {
+    const data = await fetchReports(HISTORY_LIMIT)
+    history.value = data.reports
+    //: 用两个数的较大者做「共 N 份」：索引与磁盘会漂移，只报其中一个都会让用户
+    //: 数不上账（比如索引写失败的那次，磁盘上有、索引里没有）
+    historyTotal.value = Math.max(data.indexed, data.onDisk)
+  } catch (err) {
+    historyError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    historyLoading.value = false
+  }
+}
+
+async function openHistory(item: ReportSummary) {
+  if (busy.value) return
+  if (!item.exists) {
+    errorMsg.value = '这份报告的文件已经不在了（只剩索引），建议点右侧按钮移除'
+    return
+  }
+  busy.value = true
+  errorMsg.value = ''
+  try {
+    const report = await fetchReport(item.id)
+    await openReport(report, 'api', item.id)
+  } catch (err) {
+    errorMsg.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function removeHistory(item: ReportSummary) {
+  const name = item.groupName || item.title || item.id
+  const ok = window.confirm('删除「' + name + '」？\n\n报告文件会一起删掉，不能恢复。')
+  if (!ok) return
+  deletingId.value = item.id
+  errorMsg.value = ''
+  try {
+    await deleteReport(item.id)
+    history.value = history.value.filter((x) => x.id !== item.id)
+    historyTotal.value = Math.max(0, historyTotal.value - 1)
+    //: 删的正好是当前打开的那份：清掉「打开上次的报告」入口，避免点进去 404
+    if (reportId.value === item.id) reportId.value = ''
+  } catch (err) {
+    errorMsg.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    deletingId.value = ''
+  }
+}
+
+function historyTitle(item: ReportSummary): string {
+  return item.groupName || item.title || item.id
+}
+
+function historyTime(item: ReportSummary): string {
+  const raw = item.generatedAt || ''
+  if (raw) return raw.replace('T', ' ').slice(0, 16)
+  if (item.createdTs) {
+    const d = new Date(item.createdTs * 1000)
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+      ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes())
+  }
+  return '未知时间'
+}
+
 function onProgress(evt: ProgressEvent) {
   if (typeof evt.progress === 'number' && Number.isFinite(evt.progress)) {
     progress.value = Math.max(progress.value, Math.min(1, evt.progress))
@@ -176,7 +279,8 @@ async function start() {
       startDate: startDate.value,
       endDate: endDate.value,
       aiEnabled: settings.aiEnabled,
-      apiKey: settings.apiKey
+      apiKey: settings.apiKey,
+      privacyMode: privacyMode.value
     })
     id = handle.id
     reportId.value = id
@@ -198,6 +302,17 @@ async function start() {
     id,
     async (evt) => {
       onProgress(evt)
+      if (evt.cancelled) {
+        //: 后端已确认停下：没有报告可拉，把 UI 复位并留一句提示
+        cancelStream = null
+        busy.value = false
+        progress.value = 0
+        stage.value = ''
+        errorMsg.value = ''
+        warnings.value = ['已取消这次分析（没有生成报告文件）']
+        void loadHistory()
+        return
+      }
       if (evt.error) {
         cancelStream = null
         return
@@ -224,18 +339,34 @@ async function start() {
   )
 }
 
-function cancel() {
+async function cancel() {
+  const id = reportId.value
+  if (id) {
+    //: 先告诉后端（它会在段边界停下），再断开 SSE。反过来做的话，断了流
+    //: 后台还在跑，下一次上传会和上一个任务抢同一份 64 MiB 导出的内存。
+    try {
+      await cancelReport(id)
+    } catch {
+      //: 任务可能刚好跑完、或后端重启过（404）——都不该挡住用户关掉界面
+    }
+  }
   if (cancelStream) cancelStream()
   cancelStream = null
   busy.value = false
   stage.value = ''
   errorMsg.value = ''
   progress.value = 0
+  warnings.value = ['已请求取消，后台会在当前阶段结束时停下']
+  reportId.value = ''
 }
 
 function openLast() {
   router.push('/report')
 }
+
+onMounted(() => {
+  void loadHistory()
+})
 
 onBeforeUnmount(() => {
   if (cancelStream) cancelStream()
@@ -345,6 +476,29 @@ const hasLast = computed(() => dataSource.value !== 'none')
       </div>
       <p v-if="dateRangeInvalid" class="tiny muted">起始日期晚于结束日期，已自动交换后再提交。</p>
 
+      <!-- 隐私档：生成时生效，不是渲染时打码 -->
+      <div class="privacy-box">
+        <div class="privacy-head">
+          <span class="privacy-label">隐私档</span>
+          <span class="tiny muted">选它就决定了 report.json 里有没有原始数据，改它要重新分析</span>
+        </div>
+        <div class="privacy-options">
+          <label
+            v-for="opt in PRIVACY_OPTIONS"
+            :key="opt.value"
+            class="privacy-option"
+            :class="{ active: privacyMode === opt.value }"
+          >
+            <input v-model="privacyMode" type="radio" :value="opt.value" :disabled="busy" />
+            <span class="privacy-name">{{ opt.label }}</span>
+            <span class="privacy-hint">{{ opt.hint }}</span>
+          </label>
+        </div>
+        <p v-if="privacyMode !== 'private'" class="tiny muted privacy-warn">
+          隐私在生成时就生效：被隐藏的字段不会写进报告文件，而不是渲染时再打码。
+        </p>
+      </div>
+
       <p v-if="errorMsg" class="alert" role="alert">{{ errorMsg }}</p>
       <p v-for="(w, i) in warnings" :key="i" class="notice">{{ w }}</p>
 
@@ -374,6 +528,62 @@ const hasLast = computed(() => dataSource.value !== 'none')
           当前：{{ groupName }}<template v-if="totalMessages"> · {{ num(totalMessages) }} 条</template>
         </span>
       </div>
+    </section>
+
+    <!-- 历史报告 -->
+    <section class="card history-card rise">
+      <div class="history-head">
+        <h3>历史报告</h3>
+        <div class="row">
+          <span v-if="historyTotal > history.length" class="tiny muted">
+            共 {{ historyTotal }} 份，只显示最近 {{ history.length }} 份
+          </span>
+          <button class="btn btn-sm btn-ghost" type="button" :disabled="historyLoading || busy" @click="loadHistory">
+            {{ historyLoading ? '加载中…' : '刷新' }}
+          </button>
+        </div>
+      </div>
+
+      <p v-if="historyError" class="alert" role="alert">
+        {{ historyError }}
+        <button class="btn btn-sm btn-ghost" type="button" @click="loadHistory">重试</button>
+      </p>
+
+      <p v-else-if="historyLoading && !history.length" class="tiny muted">加载中…</p>
+      <p v-else-if="!history.length" class="tiny muted">还没有生成过报告。</p>
+
+      <ul v-else class="history-list">
+        <li
+          v-for="item in history"
+          :key="item.id"
+          class="history-item"
+          :class="{ gone: !item.exists }"
+        >
+          <button
+            class="history-main"
+            type="button"
+            :disabled="busy || !item.exists"
+            :title="item.exists ? '打开这份报告' : '文件已经不在了'"
+            @click="openHistory(item)"
+          >
+            <span class="history-name">{{ historyTitle(item) }}</span>
+            <span class="history-meta">
+              {{ historyTime(item) }}
+              <template v-if="item.totalMessages"> · {{ num(item.totalMessages) }} 条</template>
+              <template v-if="item.jsonBytes"> · {{ bytes(item.jsonBytes) }}</template>
+              <template v-if="!item.exists"> · 文件已丢失</template>
+            </span>
+          </button>
+          <button
+            class="btn btn-sm btn-ghost history-del"
+            type="button"
+            :disabled="deletingId === item.id"
+            @click="removeHistory(item)"
+          >
+            {{ deletingId === item.id ? '删除中…' : item.exists ? '删除' : '移除索引' }}
+          </button>
+        </li>
+      </ul>
     </section>
 
     <!-- 说明 -->
@@ -656,6 +866,169 @@ const hasLast = computed(() => dataSource.value !== 'none')
   font-size: 12.5px;
   color: var(--muted);
   line-height: 1.65;
+}
+
+.privacy-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+}
+
+.privacy-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.privacy-label {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.privacy-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+}
+
+.privacy-option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas: 'dot name' 'dot hint';
+  align-items: center;
+  gap: 0 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: border-color 0.16s var(--ease), background 0.16s var(--ease);
+}
+
+.privacy-option:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.privacy-option.active {
+  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  background: var(--accent-soft);
+}
+
+.privacy-option input {
+  grid-area: dot;
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+}
+
+.privacy-name {
+  grid-area: name;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--fg);
+}
+
+.privacy-hint {
+  grid-area: hint;
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.privacy-warn {
+  color: var(--accent);
+}
+
+.history-card {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.history-head h3 {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.history-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.history-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  padding: 2px 6px 2px 2px;
+}
+
+.history-item.gone {
+  opacity: 0.62;
+}
+
+.history-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+  text-align: left;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.history-main:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.history-main:disabled {
+  cursor: default;
+}
+
+.history-name {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--fg);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-meta {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.history-del {
+  flex: none;
 }
 
 @media (max-width: 560px) {
