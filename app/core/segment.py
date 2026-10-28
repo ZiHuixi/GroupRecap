@@ -17,10 +17,12 @@
 from __future__ import annotations
 
 import re
+import threading
+import time
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Iterable, List, Mapping, Optional, Sequence, Set, Union
+from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 #: 句读切分（新词发现的「句子」粒度）。
 SENTENCE_SPLIT_RE = re.compile(r"[，。！？、；：""''（）\s\n\r,\.!?\(\)]")
@@ -109,6 +111,72 @@ class SegmentOptions:
     max_token_length: int = 20
 
 
+#: 词典初始化的互斥锁。见 Segmenter.__init__ 里的说明。
+_INIT_LOCK = threading.Lock()
+#: 预热是否已经做过（只是给日志/测试用，不影响正确性）。
+_WARMED = False
+
+
+def _load_jieba() -> Tuple[object, str]:
+    """导入分词库：优先 jieba_fast（实测快 3 倍），缺失时回退 jieba。
+
+    为什么要自己写这段 import：jieba_fast 的 `_compat.py` 为了拿 dict.txt 做了
+    一次 `import pkg_resources`，而 pkg_resources 首次 import 时会扫遍所有已安装
+    发行版的元数据 —— 实测 1,740 次 isdir + 870 次读 metadata，**1.3s**，比 jieba
+    自己的词典加载还慢。jieba_fast 只用到它的 `resource_stream()` 一个函数。
+
+    这里在 import 期间临时塞一个只实现 `resource_stream` 的桩，import 完立刻还原
+    `sys.modules`（不把桩留给后面的代码）。桩里的路径解析与 jieba_fast 的
+    ImportError 兜底分支完全一致，实测 dict.txt 正常读到、FREQ 498,113 条、
+    分词结果逐 token 相同，import 从 1.32s 降到 0.05s。
+
+    pkg_resources 已经被别的库导入过时直接走普通 import：那时钱已经花掉了，
+    再插桩没有收益，反而多一次 sys.modules 改写。任何一步出意外也走普通 import ——
+    这段只是省时间，绝不能因为它失败而让分词不可用。
+    """
+
+    import sys
+
+    #: 已经导入过就只是一次 dict 查找，不必再走下面的 find_spec。
+    cached = sys.modules.get("jieba_fast")
+    if cached is not None:
+        return cached, "jieba_fast"
+
+    if "pkg_resources" not in sys.modules:
+        try:
+            import importlib.util
+            import os
+            import types
+
+            spec = importlib.util.find_spec("jieba_fast")
+            if spec is not None and spec.origin:
+                package_dir = os.path.dirname(spec.origin)
+
+                def _resource_stream(package: str, resource: str):
+                    return open(os.path.join(package_dir, resource), "rb")
+
+                shim = types.ModuleType("pkg_resources")
+                shim.resource_stream = _resource_stream  # type: ignore[attr-defined]
+                sys.modules["pkg_resources"] = shim
+                try:
+                    import jieba_fast as _jieba_fast  # type: ignore
+
+                    return _jieba_fast, "jieba_fast"
+                finally:
+                    sys.modules.pop("pkg_resources", None)
+        except Exception:  # pragma: no cover - 省时间失败不影响可用性
+            sys.modules.pop("pkg_resources", None)
+
+    try:
+        import jieba_fast as _jieba_fast  # type: ignore
+
+        return _jieba_fast, "jieba_fast"
+    except ImportError:  # pragma: no cover - 环境相关
+        import jieba as _jieba  # type: ignore
+
+        return _jieba, "jieba"
+
+
 class Segmenter:
     """jieba 封装。
 
@@ -116,33 +184,61 @@ class Segmenter:
     Segmenter 互不影响（jieba 自己的全局词典只读）。
     """
 
-    __slots__ = ("_jieba", "_backend", "_options", "_stopwords", "_tokenizer")
+    __slots__ = (
+        "_jieba",
+        "_backend",
+        "_options",
+        "_stopwords",
+        "_tokenizer",
+        "_cache",
+        "_cache_chars",
+    )
+
+    #: 整段文本 -> token 元组的复用表上限（条数）。
+    #:
+    #: 为什么要缓存：一次分析里同一批文本会被切三遍 —— 热词（cut_filtered
+    #: 全量）、拼词（wordpair.tokenize 按子句）、长梗（memes 的 doc.norm）。
+    #: 实测三段合计 156,339 次 cut，只有 69,617 个不同的字符串（55.5% 重复），
+    #: 因为群聊复读极多、子句又常与整条消息重合。
+    #:
+    #: 为什么必须有界：缓存是**实例**上的，一份 8 万条导出的不同文本约 7 万个，
+    #: 但极端语料（刷屏、机器翻译）可能几十万个不同串。无界缓存 = 内存泄漏。
+    CACHE_MAX_ENTRIES = 80_000
+    #: 缓存值总字符上限，防止「每条都是长文」的语料把内存吃光。
+    CACHE_MAX_CHARS = 4_000_000
+    #: 超过这个长度的文本不进缓存：长文极少重复，缓存它只占内存不省时间。
+    CACHE_MAX_TEXT = 512
 
     def __init__(self, options: Optional[SegmentOptions] = None, stopwords: Optional[Set[str]] = None) -> None:
         self._options = options or SegmentOptions()
-        try:
-            import jieba_fast as _jieba  # type: ignore
-
-            self._backend = "jieba_fast"
-        except ImportError:  # pragma: no cover - 环境相关
-            import jieba as _jieba  # type: ignore
-
-            self._backend = "jieba"
-        self._jieba = _jieba
+        self._jieba, self._backend = _load_jieba()
         self._stopwords = stopwords if stopwords is not None else set()
 
         # 自定义词典必须落在**私有** Tokenizer 上：模块级的 jieba.dt 是进程
         # 共享的，往里加词等于给同一进程里后续所有报告偷偷改词典。
         # 没有自定义词典时走模块级共享实例（省掉约 0.5s 的词典加载）。
         self._tokenizer = None
-        if self._options.user_dict_paths or self._options.extra_words:
-            tokenizer = self._jieba.Tokenizer()
-            tokenizer.initialize()
-            for path in self._options.user_dict_paths:
-                tokenizer.load_userdict(path)
-            for word in self._options.extra_words:
-                tokenizer.add_word(word)
-            self._tokenizer = tokenizer
+        #: 词典加载是进程级一次性开销（实测 0.5s，冷启动还要读 9 MB 的
+        #: dict.txt）。用一把模块级锁串起来：启动期的预热线程与第一次分析
+        #: 可能同时走到这里，两个线程一起建词典会抢同一份 jieba.cache 文件。
+        #: 初始化完成之后这把锁就只剩一次无竞争的 acquire，代价可以忽略。
+        with _INIT_LOCK:
+            if self._options.user_dict_paths or self._options.extra_words:
+                tokenizer = self._jieba.Tokenizer()
+                tokenizer.initialize()
+                for path in self._options.user_dict_paths:
+                    tokenizer.load_userdict(path)
+                for word in self._options.extra_words:
+                    tokenizer.add_word(word)
+                self._tokenizer = tokenizer
+            else:
+                #: 走模块级共享实例也要在这里显式初始化：不预热的话这 0.5s
+                #: 会落在「点开始分析」之后，而不是用户挑文件的那几秒里。
+                self._jieba.initialize()
+
+        #: 惰性建：不做分词的分析（比如只读 meta）不必付这份内存。
+        self._cache: Optional[Dict[str, Tuple[str, ...]]] = None
+        self._cache_chars = 0
 
     @property
     def backend(self) -> str:
@@ -159,7 +255,8 @@ class Segmenter:
         tokenizer = self._tokenizer
         if tokenizer is not None:
             return tokenizer.FREQ
-        self._jieba.initialize()
+        with _INIT_LOCK:
+            self._jieba.initialize()
         return self._jieba.dt.FREQ
 
     def cut(self, text: str) -> List[str]:
@@ -168,10 +265,24 @@ class Segmenter:
         用 lcut 而不是 cut：cut 返回生成器，逐 token 的 Python 层迭代 +
         strip 调用在 5 万条消息上是 0.7s 的纯开销（实测 2.29s -> 1.55s）。
         这里改成 lcut + 一个列表推导，白名单式地只挡空白和超长 token。
+
+        结果按整段文本缓存在**实例**上（见 CACHE_MAX_ENTRIES 的说明）。
+        返回的是新 list，调用方随便改；缓存里存的是 tuple，不会被改到。
         """
 
         if not text:
             return []
+        cache = self._cache
+        if cache is not None:
+            cached = cache.get(text)
+            if cached is not None:
+                return list(cached)
+        tokens = self._cut_uncached(text)
+        if len(text) <= self.CACHE_MAX_TEXT:
+            self._remember(text, tokens)
+        return tokens
+
+    def _cut_uncached(self, text: str) -> List[str]:
         tokenizer = self._tokenizer
         if tokenizer is None:
             tokens = self._jieba.lcut(text, HMM=self._options.use_hmm)
@@ -181,6 +292,35 @@ class Segmenter:
         if limit <= 0:
             return [t for t in tokens if t and not t.isspace()]
         return [t for t in tokens if t and not t.isspace() and len(t) <= limit]
+
+    def _remember(self, text: str, tokens: List[str]) -> None:
+        """把一次切词结果放进缓存；到上限就整体清空而不是逐条淘汰。
+
+        逐条 LRU 需要 OrderedDict + move_to_end，每次命中都多一次方法调用；
+        而这里的访问是「同一批文本连切三遍」的块状模式，不是长尾分布 ——
+        实测 5 万 / 2 万 / 4 万条的分档命中率只有 14%/16%/21%，而 8 万条
+        （装得下全部）是 55.5%。既然收益全在「装得下」，就按装得下设计：
+        超限清空，语义简单、没有淘汰开销。
+        """
+
+        cost = len(text)
+        if cost > self.CACHE_MAX_TEXT:
+            return
+        cache = self._cache
+        if cache is None:
+            cache = self._cache = {}
+        elif len(cache) >= self.CACHE_MAX_ENTRIES or self._cache_chars + cost > self.CACHE_MAX_CHARS:
+            cache.clear()
+            self._cache_chars = 0
+        cache[text] = tuple(tokens)
+        self._cache_chars += cost
+
+    def clear_cache(self) -> None:
+        """丢掉切词缓存。分析结束或换语料时调用，把内存还给系统。"""
+
+        if self._cache is not None:
+            self._cache.clear()
+        self._cache_chars = 0
 
     def cut_clean(self, text: str) -> List[str]:
         """清洗 + 切词。"""
@@ -205,6 +345,31 @@ class Segmenter:
 
 #: 随包分发的默认停用词表（百度停用词 1395 条，已去重去注释）。
 DEFAULT_STOPWORDS_PATH = Path(__file__).resolve().parent / "resources" / "baidu_stopwords.txt"
+
+
+def warm_up(stopwords: Optional[Set[str]] = None) -> float:
+    """预热分词器：把词典加载与一次切词的开销挪到服务启动期。
+
+    启动时预热可缩短首次分析的分词等待时间。
+
+    返回预热耗时（秒），调用方可以拿去打日志。任何异常都吞掉：预热只是提速，
+    真失败了第一次分析自己会再加载一遍，不该让服务起不来。
+    """
+
+    global _WARMED
+    start = time.perf_counter()
+    try:
+        segmenter = Segmenter(SegmentOptions(use_stopwords=bool(stopwords)), stopwords)
+        #: 真切一句：只 initialize() 不切词的话，jieba 的 DAG 缓存与 finalseg
+        #: 的 HMM 模型仍然是冷的（实测差 0.2s）。
+        segmenter.cut("预热")
+        segmenter.clear_cache()
+        _WARMED = True
+    except Exception:  # pragma: no cover - 环境相关
+        import logging
+
+        logging.getLogger("qqreport").warning("分词器预热失败，第一次分析会稍慢", exc_info=True)
+    return time.perf_counter() - start
 
 
 @lru_cache(maxsize=4)

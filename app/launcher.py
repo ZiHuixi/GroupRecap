@@ -139,6 +139,7 @@ def run(
     logger = log_module.setup(data_paths.logs)
     bind_port = port or _free_port()
     url = "http://%s:%d" % (host, bind_port)
+    _start_warm_up(logger)
     app = create_app()
     config = uvicorn.Config(app, host=host, port=bind_port, log_level="warning", access_log=False)
     server = uvicorn.Server(config)
@@ -170,6 +171,27 @@ def run(
         server.should_exit = True
         thread.join(timeout=5.0)
     return 0
+
+
+def _start_warm_up(logger) -> None:
+    """在后台线程里预热分词器，别挡住服务就绪。
+
+    实测冷启动的第一次分析 12.7s，其中 1.7s 花在 jieba 词典加载与首次切词上；
+    预热过的同一份数据 10.8s。这 1.7s 完全可以和 uvicorn 起服务、用户挑文件
+    并行掉 —— 所以放到守护线程里，谁也不用等谁。预热与真正的分析如果撞上，
+    由 segment 模块里的 _INIT_LOCK 串行化，不会两个线程一起建词典。
+    """
+
+    def _worker() -> None:
+        try:
+            from .core import segment
+
+            seconds = segment.warm_up(set(segment.load_stopwords()))
+            logger.info("分词器预热完成，用时 %.2fs", seconds)
+        except Exception:  # pragma: no cover - 预热失败不影响可用性
+            logger.warning("分词器预热失败，第一次分析会稍慢", exc_info=True)
+
+    threading.Thread(target=_worker, name="warm-up", daemon=True).start()
 
 
 def _use_stable_event_loop() -> None:

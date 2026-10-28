@@ -337,6 +337,10 @@ def run_analysis(
         tick("chains", 1.0, "接龙 %d 条" % len(chains))
     timings.chains = time.perf_counter() - mark
 
+    #: 分词到此为止（后面只剩榜单组装与落盘）。切词缓存装的是全量原文，
+    #: 一份 8 万条导出约 400 万字符，早一步还掉，别拖到函数返回才由 GC 收。
+    segmenter.clear_cache()
+
     # ---- 9. 头像
     tick("avatars", 0.2)
     mark = time.perf_counter()
