@@ -835,6 +835,23 @@ def test_两个_app_的数据目录互相独立(api, tmp_path):
     assert Path(resp.json()["data_root"]).resolve() == api.data_root.resolve()
 
 
+def test_没传_data_dir_时沿用进程级单例(tmp_path):
+    """--data-dir 先由 main.py 初始化，create_app() 不能再把它覆盖回程序目录。
+
+    这是个真实缺陷：launcher.run() 与 create_app() 都无条件调 paths.init()，
+    桌面版 --data-dir 指定的目录被悄悄丢弃，所有数据写到 exe 同级 data/。
+    """
+
+    import app.infra.paths as paths_module
+
+    override = tmp_path / "chosen"
+    paths_module.init(override=str(override))
+    application = create_app()
+    resp = TestClient(application, raise_server_exceptions=False).get("/api/health")
+    assert Path(resp.json()["data_root"]).resolve() == override.resolve()
+    assert (override / "candidates").is_dir()
+
+
 # ============================================================ 12. 参数边界
 
 
