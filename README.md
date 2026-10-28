@@ -36,6 +36,9 @@
 - **4 套内置主题**：`classic`（深色金）、`cyber`（霓虹紫青）、`paper`（米白纸）、`vivid`（高饱和）；11 个 CSS 变量驱动，支持在 `data/themes/` 放自定义 JSON 扩展。
 - 榜单、词云、时段分布、成员卡片都是响应式布局。
 - **单文件 HTML 导出**：JS/CSS/数据/头像全部内联，产出一个可以直接双击打开的 `.html`，不需要服务器、不需要联网。
+- **历史报告**：分析过的报告留在 `data/reports/` 并在上传页列出最近 20 份，点一下直接翻；
+  删除会连报告 json、索引行和上传的原始导出一起清掉（`data/uploads/<id>.json` 也删）。
+- **可取消**：分析中途点取消，会在下一个段边界停下，**磁盘上不留半份报告**（落盘是最后一段）。
 
 ### 隐私与分发
 
@@ -146,8 +149,8 @@ qqreport/
 │  ├─ server.py             # FastAPI 装配：/api 路由 + web/dist 静态资源 + SPA catch-all
 │  ├─ pipeline.py           # 12 段流水线（见下）
 │  ├─ api/                  # HTTP 层
-│  │  ├─ jobs.py            #   上传与任务：建任务、跑流水线、SSE 进度
-│  │  └─ reports.py         #   报告读取 / 列表 / 删除 / 导出
+│  │  ├─ jobs.py            #   任务登记表：建任务、跑流水线、SSE 进度、取消标志
+│  │  └─ reports.py         #   上传 / 列表 / 读取 / 取消 / 删除 / HTML / 词表 / 主题 / AI
 │  ├─ core/                 # 分析内核（纯计算，不碰 IO）
 │  │  ├─ segment.py         #   分词封装（jieba_fast，回退 jieba）+ 停用词
 │  │  ├─ words.py           #   词频、新词发现（PMI + 邻接熵）、词频重算
