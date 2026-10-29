@@ -164,8 +164,13 @@ def normalize_plan(
             result.append(entry)
 
     #: 显式给过 order 的按它排在最前，没给过的按候选包顺序跟在后面 —— 这样
-    #: 「拖动一个榜到第一位」不会把所有没拖过的榜挤成随机顺序。最后统一编号
-    #: 成 1..n，前端拿到的永远是连续序号。
+    #: 「拖动一个榜到第一位」不会把所有没拖过的榜挤成随机顺序。
+    #:
+    #: 关键：**只有显式 order 才写进 plan**。曾经这里给没排序的榜也补一个
+    #: 序号并统一重编号成 1..n，结果是「只改了一个榜的标题」也会带着 order=1
+    #: 落盘，导出时 apply_plan 把它当成「用户要它排第一」拽到榜单一最前面
+    #: （24 个榜里改了第 4 个，导出后它跑到第 1 位）。没排序就是没排序，
+    #: 不替用户发明顺序。
     base_index = {key: index for index, key in enumerate(known)}
     explicit: List[Dict[str, object]] = []
     implicit: List[Dict[str, object]] = []
@@ -177,8 +182,6 @@ def normalize_plan(
     explicit.sort(key=lambda item: (int(item["order"]), base_index.get(str(item["key"]), 0)))
     implicit.sort(key=lambda item: base_index.get(str(item["key"]), len(base_index)))
     ordered = explicit + implicit
-    for index, item in enumerate(ordered):
-        item["order"] = index + 1
     return {"version": PLAN_VERSION, "boards": ordered}
 
 
@@ -321,7 +324,12 @@ def _apply_board(
 
 
 def _order_keys(keys: Sequence[str], boards_plan: Sequence[object]) -> List[str]:
-    """按 plan 的 order 重排榜；没进 plan 的榜按原顺序跟在后面。"""
+    """按 plan 的**显式** order 重排榜；其余榜保持它们在报告里的原顺序。
+
+    只有带数值 order 的 spec 才参与重排。没写 order 的 spec（比如只改了标题、
+    只删了一行）一律留在原位 —— 旧实现会给它补一个 len(order)+1 塞进 head，
+    于是「改个标题」会把这个榜拽到第一位。
+    """
     order: Dict[str, float] = {}
     for spec in boards_plan:
         if not isinstance(spec, dict):
@@ -330,8 +338,12 @@ def _order_keys(keys: Sequence[str], boards_plan: Sequence[object]) -> List[str]
         if not key:
             continue
         raw = spec.get("order")
-        value = raw if isinstance(raw, (int, float)) and not isinstance(raw, bool) else len(order) + 1
-        order.setdefault(key, float(value))
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            continue
+        order.setdefault(key, float(raw))
+    if not order:
+        #: 一条显式 order 都没有：原顺序就是最终顺序。
+        return list(keys)
     tail = [key for key in keys if key not in order]
     head = sorted([key for key in keys if key in order], key=lambda key: (order[key], key))
     return head + tail
@@ -379,10 +391,9 @@ def _normalize_board(
     if enabled and not explicit and not title and not unit and not drop and not pin and not cells:
         #: 什么都没覆写：不必存（显式 order 本身也算一条覆写）。
         return None
-    return {
+    entry: Dict[str, object] = {
         "key": key,
         "on": enabled,
-        "order": int(order),
         "title": title,
         "unit": unit,
         "drop": drop,
@@ -390,6 +401,10 @@ def _normalize_board(
         "cells": cells,
         "_explicit": explicit,
     }
+    if explicit:
+        #: 没排过序的榜**不写** order（见 normalize_plan 的说明）。
+        entry["order"] = int(order)
+    return entry
 
 
 def _clean_text(value: object, limit: int) -> str:

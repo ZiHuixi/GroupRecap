@@ -158,7 +158,6 @@ def test_normalize_accepts_versioned_shape() -> None:
         {
             "key": "talkative",
             "on": True,
-            "order": 1,
             "title": "话痨",
             "unit": "",
             "drop": [],
@@ -257,7 +256,11 @@ def test_normalize_drop_single_string() -> None:
 
 
 def test_normalize_orders_are_deterministic() -> None:
-    """显式 order 优先，其余按候选包顺序补，最后 1..n 连续。"""
+    """显式 order 排最前，其余按候选包顺序跟在后面。
+
+    order 只在**显式给过**时才落进 plan —— 给没排序的榜补序号会让
+    「只改个标题」的榜在导出时被拽到第一位。
+    """
     plan = normalize_plan(
         {
             "boards": [
@@ -268,7 +271,39 @@ def test_normalize_orders_are_deterministic() -> None:
         ["talkative", "night_owl"],
     )
     assert [item["key"] for item in plan["boards"]] == ["night_owl", "talkative"]
-    assert [item["order"] for item in plan["boards"]] == [1, 2]
+    assert plan["boards"][0]["order"] == 1
+    assert "order" not in plan["boards"][1]
+
+
+def test_normalize_never_invents_order_for_unsorted_boards() -> None:
+    """没排过序的榜不写 order，否则导出会把它拽到第一位。"""
+    plan = normalize_plan(
+        {"boards": [{"key": "night_owl", "title": "夜猫子"}]},
+        ["talkative", "night_owl", "chain"],
+    )
+    assert plan["boards"] == [
+        {
+            "key": "night_owl",
+            "on": True,
+            "title": "夜猫子",
+            "unit": "",
+            "drop": [],
+            "pin": [],
+            "cells": {},
+        }
+    ]
+
+
+def test_apply_keeps_board_order_when_plan_only_retitles() -> None:
+    """只改标题时榜序原样不动 —— 这是那条 bug 的回归用例。"""
+    report = _report()
+    plan = normalize_plan(
+        {"boards": [{"key": "night_owl", "title": "夜猫子"}]},
+        list(report["leaderboards"]),
+    )
+    out = apply_plan(report, plan)
+    assert list(out["leaderboards"]) == list(report["leaderboards"])
+    assert out["leaderboards"]["night_owl"]["title"] == "夜猫子"
 
 
 def test_normalize_duplicate_key_last_wins() -> None:
