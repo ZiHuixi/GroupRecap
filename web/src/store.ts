@@ -6,7 +6,8 @@ import type { Board, BoardEntry, BoardItem, BoardView, BotInfo, Report, Sender, 
 
 /* ------------------------------------------------------------------ 常量 */
 
-/** 24 个榜的固定顺序与元信息（后端新增榜会自动追加在末尾）。 */
+/** 24 个榜的元信息（标题/单位/说明）。**这里不决定顺序** —— 顺序以报告文件里的
+ * leaderboards 键序为准，取舍页拖动才能生效；这张表只负责给已知的 key 配文案。 */
 export const BOARD_ORDER: {
   key: string
   title: string
