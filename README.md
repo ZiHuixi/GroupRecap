@@ -223,7 +223,7 @@ qqreport/
 │  │  ├─ views/             #    Upload / Analyze / Select / Report / Members / Settings
 │  │  └─ lib/plan.ts        #    取舍方案的本地镜像（applyPlanView 与后端逐条对齐）
 │  └─ scripts/              #   构建辅助（单文件打包、自检、mock）
-├─ tests/                   # pytest 用例（18 个 test_*.py / 652 条 + 夹具）
+├─ tests/                   # pytest 用例（20 个 test_*.py / 686 条 + 夹具）
 ├─ tools/
 │  ├─ build.py              # PyInstaller 打包脚本
 │  ├─ build.spec            # 打包配置
@@ -332,8 +332,10 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 
 ### 5.7 HTTP 接口
 
-24 条 `/api` 路由，全部在 `app/api/reports.py` 的同一个 `APIRouter(prefix="/api")` 里。没有 OpenAPI 页面
+31 条 `/api` 路由，全部在 `app/api/reports.py` 的同一个 `APIRouter(prefix="/api")` 里。没有 OpenAPI 页面
 （`docs_url=None`），要看结构就读 `app/api/reports.py` 里的路由声明。
+
+> `/`、`/favicon.ico`、`/{path:path}` 三条在 `app/server.py`，是静态资源与 SPA 兜底，不在这张表里。
 
 | 方法 | 路径 | 作用 |
 | --- | --- | --- |
@@ -359,6 +361,10 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 | POST | `/api/report/{id}/words/merge` | 把拼词候选写进本机词表（下次分析生效） |
 | GET | `/api/themes` | 4 套内置主题 + `data/themes/` 里的自定义主题 |
 | POST | `/api/ai/copy` | AI 点评（要带 `X-API-Key`，失败即降级） |
+| GET | `/api/params` | 参数注册表（11 组 / 126 个参数的默认值、范围、说明、重跑层）+ 我的默认值 |
+| GET | `/api/params/{id}` | 这份报告当前用的那一组参数（读 `candidates/<id>/params.json`） |
+| POST | `/api/params/defaults` | 把我的默认参数存进 SQLite `meta` 表（key `params.defaults`） |
+| POST | `/api/reanalyze/{id}` | 只重跑脏层：body 带整份参数快照，服务端自己 diff；没变返回 `stage: "unchanged"` |
 | GET | `/api/health` | `{ok, version, data_root, portable, reports, indexed}` |
 
 取消的语义值得单独说一句：它是**请求**不是**命令**。接口立刻返回 `cancelled: true`
