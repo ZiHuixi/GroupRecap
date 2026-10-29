@@ -690,6 +690,9 @@ def test_openapi_暴露全部_api_路由(api):
         "/api/report/{report_id}/words/merge",
         "/api/ai/copy",
         "/api/alive",
+        "/api/candidates/{report_id}",
+        "/api/plan/{report_id}",
+        "/api/export/{report_id}",
     }
     assert expected <= paths
 
@@ -1300,3 +1303,173 @@ def test_job_快照在取消中途会带_cancelling(api):
     assert job.snapshot()["cancelled"] is False
     job.done = True
     assert "cancelling" not in job.snapshot()
+
+
+# ============================================================ 16. 取舍（plan）
+
+def test_读候选包返回与报告同形的数据(api, report):
+    """候选包就是取舍界面的素材：榜 200 行、热词全量、头像名。"""
+
+    report_id, _ = report
+    resp = api.client.get("/api/candidates/%s" % report_id)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["report_id"] == report_id
+    assert body["meta"]["candidate"] is True
+    assert body["meta"]["candidateTopN"] == 200
+    # 与正式报告同形 —— 顶层都是那 8 个键（外加 report_id）
+    official = api.client.get("/api/report/%s" % report_id).json()
+    assert set(body) - {"report_id"} == set(official) - {"report_id"}
+
+
+def test_读候选包不存在返回_404(api):
+    resp = api.client.get("/api/candidates/20260101-nope")
+    assert resp.status_code == 404
+    assert resp.json()["ok"] is False
+
+
+def test_读候选包拒绝非法_id(api):
+    for bad in ("..%2F..%2Fetc", "x" * 80, "a.b"):
+        assert api.client.get("/api/candidates/%s" % bad).status_code == 404
+
+
+def test_没改过时_plan_返回_null_而不是_404(api, report):
+    """没改过不是错误 —— 前端据此决定「默认全选」。"""
+
+    report_id, _ = report
+    resp = api.client.get("/api/plan/%s" % report_id)
+    assert resp.status_code == 200
+    assert resp.json() == {"report_id": report_id, "plan": None}
+
+
+def test_保存_plan_之后能读回来(api, report):
+    report_id, _ = report
+    plan = {"boards": [{"key": "talkative", "title": "话痨", "on": True, "order": 1}]}
+    resp = api.client.post("/api/plan/%s" % report_id, json={"plan": plan})
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+    assert (api.data_root / "plans" / (report_id + ".json")).is_file()
+
+    back = api.client.get("/api/plan/%s" % report_id).json()["plan"]
+    assert back["version"] == 1
+    assert back["boards"][0]["key"] == "talkative"
+    assert back["boards"][0]["title"] == "话痨"
+
+
+def test_保存_plan_也接受裸对象(api, report):
+    """前端可以不套 {"plan": ...} 那一层。"""
+
+    report_id, _ = report
+    resp = api.client.post(
+        "/api/plan/%s" % report_id, json={"boards": [{"key": "night_owl", "on": False}]}
+    )
+    assert resp.status_code == 200
+    assert resp.json()["plan"]["boards"][0]["key"] == "night_owl"
+    assert resp.json()["plan"]["boards"][0]["on"] is False
+
+
+def test_保存_plan_按候选包的榜顺序归一(api, report):
+    """候选包给的白名单决定「未知榜」被丢掉、顺序被补齐。"""
+
+    report_id, _ = report
+    body = api.client.post(
+        "/api/plan/%s" % report_id,
+        json={"boards": [{"key": "no_such_board", "title": "幽灵榜"}]},
+    ).json()
+    assert body["plan"]["boards"] == []
+
+
+def test_保存_plan_传_null_等于清空(api, report):
+    report_id, _ = report
+    api.client.post("/api/plan/%s" % report_id, json={"boards": [{"key": "talkative"}]})
+    assert (api.data_root / "plans" / (report_id + ".json")).is_file()
+
+    resp = api.client.post("/api/plan/%s" % report_id, json={"plan": None})
+    assert resp.status_code == 200
+    assert resp.json()["path"] == ""
+    assert resp.json()["plan"]["boards"] == []
+    assert not (api.data_root / "plans" / (report_id + ".json")).exists()
+
+
+def test_导出会落盘并改写_top_n(api, report):
+    """导出的报告不再是候选包：去掉 candidate/candidateTopN，top_n 换成真实行数。"""
+
+    report_id, _ = report
+    resp = api.client.post("/api/export/%s" % report_id)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert body["report_id"] == report_id
+    assert (api.data_root / "reports" / (report_id + ".json")).is_file()
+
+    payload = json.loads((api.data_root / "reports" / (report_id + ".json")).read_text("utf-8"))
+    assert "candidate" not in payload["meta"]
+    assert "candidateTopN" not in payload["meta"]
+    assert payload["meta"]["top_n"] == 200
+    assert body["topN"] == 200
+
+
+def test_导出会套用_plan(api, report):
+    report_id, _ = report
+    api.client.post(
+        "/api/plan/%s" % report_id,
+        json={"boards": [{"key": "talkative", "on": False}, {"key": "night_owl", "title": "夜猫子"}]},
+    )
+    api.client.post("/api/export/%s" % report_id)
+
+    payload = json.loads((api.data_root / "reports" / (report_id + ".json")).read_text("utf-8"))
+    assert "talkative" not in payload["leaderboards"]
+    assert payload["leaderboards"]["night_owl"]["title"] == "夜猫子"
+
+
+def test_导出没有_plan_时是全量(api, report):
+    """plan 缺失 = 什么都不改，等价 v2 行为。"""
+
+    report_id, _ = report
+    before = api.client.get("/api/candidates/%s" % report_id).json()
+    api.client.post("/api/export/%s" % report_id)
+    exported = json.loads((api.data_root / "reports" / (report_id + ".json")).read_text("utf-8"))
+    #: 一个榜都没少、一个都没多，顺序也一样 —— 候选包原样渲染成最终报告。
+    assert list(exported["leaderboards"]) == list(before["leaderboards"])
+
+
+def test_导出把头像换回_data_uri(api, report):
+    """候选包存的是文件名，导出的报告必须自包含。"""
+
+    report_id, _ = report
+    #: 合成导出里没有头像包，所以直接给候选包补一张 —— 这里测的是导出时的内联，
+    #: 不是头像抽取本身（后者在 tests/test_candidates.py 里）。
+    folder = api.data_root / "candidates" / report_id / "avatars"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "a0001.webp").write_bytes(b"RIFFxxxxWEBP")
+
+    path = api.data_root / "candidates" / report_id / "candidates.json"
+    candidates = json.loads(path.read_text(encoding="utf-8"))
+    uin = "10001"
+    candidates["avatars"] = {uin: "a0001.webp"}
+    path.write_text(json.dumps(candidates, ensure_ascii=False), encoding="utf-8")
+
+    api.client.post("/api/export/%s" % report_id)
+    payload = json.loads((api.data_root / "reports" / (report_id + ".json")).read_text("utf-8"))
+    assert payload["avatars"][uin].startswith("data:image/webp;base64,")
+
+
+def test_导出不存在的候选包返回_404(api):
+    assert api.client.post("/api/export/20260101-nope").status_code == 404
+
+
+def test_导出拒绝非法_id(api):
+    """id 必须过 _REPORT_ID_RE（1–64 位字母数字下划线连字符），否则 404。"""
+
+    assert api.client.post("/api/export/%s" % ("x" * 80)).status_code == 404
+    assert api.client.post("/api/export/%E4%B8%AD%E6%96%87").status_code == 404
+
+
+def test_删除报告会连_plan_一起清(api, report):
+    report_id, _ = report
+    api.client.post("/api/plan/%s" % report_id, json={"boards": [{"key": "talkative"}]})
+    assert (api.data_root / "plans" / (report_id + ".json")).is_file()
+
+    assert api.client.delete("/api/reports/%s" % report_id).status_code == 200
+    assert not (api.data_root / "plans" / (report_id + ".json")).exists()
+

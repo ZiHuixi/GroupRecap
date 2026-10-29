@@ -14,6 +14,10 @@
 * POST /api/report/{id}/export     导出产物**写到服务端** data/exports/（HTML / PNG）
 * GET  /api/report/{id}/exports    这份报告已经导出过哪些文件
 * POST /api/export/reveal          在系统文件管理器里定位一个导出文件
+* GET  /api/candidates/{id}        取舍界面的素材（候选包原样返回）
+* GET  /api/plan/{id}              读取舍方案（没有就返回 null）
+* POST /api/plan/{id}              保存取舍方案（幂等整体覆盖）
+* POST /api/export/{id}            按取舍渲染出最终报告，写 reports/<id>.json
 * GET  /api/report/{id}/words      热词（给「拼词微调」面板用）
 * POST /api/report/{id}/words/merge  手工合并两个词
 * GET  /api/themes                 主题列表
@@ -38,10 +42,11 @@ import asyncio
 import base64
 import binascii
 import json
+import os
 import re
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -54,6 +59,7 @@ from ..ingest.privacy import MODE_FIELDS
 from ..pipeline import AnalysisResult, AnalyzeOptions, new_report_id, run_analysis
 from ..render import candidates as candidates_module
 from ..render import exports as exports_module
+from ..render import plans as plans_module
 from .jobs import REGISTRY, start_job
 
 router = APIRouter(prefix="/api")
@@ -1122,3 +1128,181 @@ def _version() -> str:
     from .. import __version__
 
     return __version__
+
+# ------------------------------------------------------------------ 取舍（plan）
+
+#: 候选包 / plan / 导出三段流水线的接口。设计见 docs/UX-UPGRADE-PLAN.md §1.2：
+#: analyze 写 candidates/，select 写 plans/，render（本组的 export）才写 reports/。
+#:
+#: 为什么导出要重新写一份 reports/<rid>.json：分析时直接产出的那份是全量版本，
+#: 用户取舍之后它就不是「最终产物」了。覆盖它才能保证后面所有读
+#: reports/<rid>.json 的地方（HTML 导出、历史列表）看到的是同一份。
+#:
+#: 注意路由顺序：POST /export/reveal 在本文件前面就声明了，所以这里的
+#: POST /export/{report_id} 不会把它吃掉 —— FastAPI 按声明顺序匹配。
+
+
+def _load_candidates(report_id: str, request: Optional[Request] = None) -> Dict[str, Any]:
+    """读候选包；找不到 404。"""
+
+    if not _REPORT_ID_RE.match(str(report_id or "")):
+        raise _bad("没有这个报告: %s" % report_id, 404)
+    try:
+        return candidates_module.read_candidate(_paths(request).candidates, report_id)
+    except FileNotFoundError as exc:
+        raise _bad("没有这份候选包（可能已删除，或还没分析完）: %s" % report_id, 404) from exc
+    except (OSError, json.JSONDecodeError) as exc:
+        raise _bad("候选包损坏: %s" % report_id, 500) from exc
+
+
+@router.get("/candidates/{report_id}")
+async def get_candidates(report_id: str, request: Request) -> Dict[str, Any]:
+    """取舍界面的素材：榜单 200 行、热词全量、头像名（图片另走 /api/avatar）。
+
+    返回的就是候选包本身 —— 它与正式报告同形，前端一套类型能用两次。
+    """
+
+    return _load_candidates(report_id, request)
+
+
+@router.get("/plan/{report_id}")
+async def get_plan(report_id: str, request: Request) -> Dict[str, Any]:
+    """读取舍方案。没有 plan 不算错误（用户还没改过任何东西），返回 null。"""
+
+    if not _REPORT_ID_RE.match(str(report_id or "")):
+        raise _bad("没有这个报告: %s" % report_id, 404)
+    plan = plans_module.read_plan(_paths(request).plans, report_id)
+    return {"report_id": report_id, "plan": plan}
+
+
+@router.post("/plan/{report_id}")
+async def save_plan(report_id: str, request: Request) -> Dict[str, Any]:
+    """保存取舍方案。取舍界面每改一次就调一次，所以这里是**幂等整体覆盖**。
+
+    请求体可以是 {"plan": {...}}，也可以直接是一份 plan。传 null 等于清空
+    （删掉 plan 文件，回到全量导出）。
+    """
+
+    if not _REPORT_ID_RE.match(str(report_id or "")):
+        raise _bad("没有这个报告: %s" % report_id, 404)
+    body = await _json_body(request)
+    payload: object = body.get("plan") if "plan" in body else body
+
+    plans_root = _paths(request).plans
+    if payload is None:
+        plans_module.remove_plan(plans_root, report_id)
+        empty = {"version": plans_module.PLAN_VERSION, "boards": []}
+        return {"ok": True, "report_id": report_id, "plan": empty, "path": ""}
+
+    #: 从候选包取榜的 key 顺序：它决定「推荐顺序」，也是未知榜的过滤器。
+    #: 候选包读不到就退化成只做形状裁剪 —— 保存偏好本身不该因为读不到候选包失败。
+    try:
+        board_keys = plans_module.board_keys_from(_load_candidates(report_id, request))
+    except HTTPException:
+        board_keys = []
+
+    plan = plans_module.normalize_plan(payload, board_keys)
+    path = plans_module.write_plan(plans_root, report_id, plan)
+    return {"ok": True, "report_id": report_id, "plan": plan, "path": str(path)}
+
+
+def _inline_avatars(
+    report: Mapping[str, Any],
+    report_id: str,
+    request: Optional[Request] = None,
+) -> Dict[str, Any]:
+    """把候选包里的头像文件名换回 data URI。
+
+    候选包的 avatars 是 {uin: "a0001.webp"}（浏览器按需拿、能缓存）；导出的报告
+    必须是自包含的，所以这里读回文件再 base64 一遍。同一张头像只读一次。
+    """
+
+    mapping = report.get("avatars")
+    if not isinstance(mapping, dict) or not mapping:
+        return dict(report)
+
+    root = _paths(request).candidates
+    cache: Dict[str, str] = {}
+    inline: Dict[str, str] = {}
+    for key, value in mapping.items():
+        name = str(value or "")
+        uri = cache.get(name)
+        if uri is None:
+            uri = ""
+            path = candidates_module.avatar_path(root, report_id, name) if name else None
+            if path is not None and path.is_file():
+                try:
+                    data = path.read_bytes()
+                except OSError:
+                    data = b""
+                if data:
+                    uri = "data:image/webp;base64," + base64.b64encode(data).decode("ascii")
+            cache[name] = uri
+        if uri:
+            inline[str(key)] = uri
+
+    out = dict(report)
+    out["avatars"] = inline
+    return out
+
+
+def _finalize_meta(report: Mapping[str, Any]) -> Dict[str, Any]:
+    """把候选包专属的 meta 标记摘掉，换成最终口径。
+
+    候选包的 meta 里有两个只对取舍界面有意义的键：candidate（这是候选包）与
+    candidateTopN（榜里留了多少行）。最终报告不能带着它们 —— 别的程序看到
+    candidate=true 会以为手上是一份半成品；而 top_n 必须换成真实行数，否则
+    meta 会声称「只保留 10 行」而实际有 200 行。
+    """
+
+    meta = report.get("meta")
+    if not isinstance(meta, dict):
+        return dict(report)
+    out = dict(meta)
+    top_n = out.pop("candidateTopN", None)
+    out.pop("candidate", None)
+    if isinstance(top_n, int) and top_n > 0:
+        out["top_n"] = top_n
+    result = dict(report)
+    result["meta"] = out
+    return result
+
+
+@router.post("/export/{report_id}")
+async def export_plan(report_id: str, request: Request) -> Dict[str, Any]:
+    """把候选包 + plan 渲染成最终报告，落到 reports/<rid>.json。
+
+    这是三段里的第三段。与 POST /report/{id}/export 不同：那个是「把已经渲染好
+    的报告导成 HTML / PNG」，这个是「按用户的取舍**生成**这份报告」。
+    """
+
+    if not _REPORT_ID_RE.match(str(report_id or "")):
+        raise _bad("没有这个报告: %s" % report_id, 404)
+
+    candidates = _load_candidates(report_id, request)
+    plan = plans_module.read_plan(_paths(request).plans, report_id)
+    report = plans_module.apply_plan(candidates, plan)
+    report = _inline_avatars(report, report_id, request)
+    report = _finalize_meta(report)
+
+    text = json.dumps(report, ensure_ascii=False, separators=(",", ":"))
+    target = _report_path(report_id, request)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temp = target.with_name(target.name + ".tmp")
+        temp.write_text(text, encoding="utf-8")
+        os.replace(temp, target)
+    except OSError as exc:
+        raise _bad("导出写盘失败：%s" % exc, 500) from exc
+
+    boards = report.get("leaderboards")
+    meta = report.get("meta")
+    return {
+        "ok": True,
+        "report_id": report_id,
+        "path": str(target),
+        "bytes": len(text.encode("utf-8")),
+        "topN": int(meta.get("top_n") or 0) if isinstance(meta, dict) else 0,
+        "boards": len(boards) if isinstance(boards, dict) else 0,
+    }
+
