@@ -136,6 +136,8 @@ export type BoardItem = Record<string, unknown>
 export interface Board {
   title?: string
   unit?: string
+  /** 后端在用户真的改过标题时置 true —— 前端据此决定用 plan 里的标题还是回退到趣味名 */
+  customTitle?: boolean
   entries?: BoardEntry[]
   items?: BoardItem[]
 }

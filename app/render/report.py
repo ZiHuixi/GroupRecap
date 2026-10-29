@@ -430,4 +430,8 @@ def build_report(
     report["meta"]["timings"] = timings.as_dict()
     report["meta"]["avatar_bytes"] = avatar_bytes
     report["meta"]["avatar_source_bytes"] = avatar_source_bytes
+
+    #: 取舍偏好（app/render/plans.py 的 plan）不在这里套 —— 它必须等
+    #: apply_privacy 跑完才能套（匿名档的行主键是「群友 07」这种假名，
+    #: 裁之前套上去行级/值级会静默失配）。套用点在 app/pipeline.py。
     return report

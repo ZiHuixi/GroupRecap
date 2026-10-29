@@ -36,7 +36,7 @@ import {
   revealExport
 } from '../api'
 import type { ExportResult } from '../api'
-import type { WordPair } from '../types'
+import type { MemeItem, WordPair } from '../types'
 import { daysBetween, num, pct, dateRange, bytes, WEEKDAYS, MONTHS } from '../lib/format'
 import { dataUrlToBlob, domToPngDataUrl, exportNodeToPng, safeFilename } from '../lib/png'
 import BarChart from '../components/BarChart.vue'
@@ -249,6 +249,35 @@ const visibleWords = computed(() => {
 
 const emojiWordCount = computed(() => baseWords.value.filter((w) => w.isEmoji).length)
 
+/* ------------------------------------------- 梗 ↔ 热词的双份归属 */
+
+//: 热词表（**原始 topWords**，不受 raw/dedup 与 emoji 开关影响）：
+//: 一个词在不在热词表里是分析结果，不该跟着展示开关变。
+const hotWords = computed(() => new Set(words.value.map((w) => String(w.word ?? '')).filter(Boolean)))
+
+//: 反向：每个热词分别出现在几条梗的左右搭配里。
+//: 只数 topWords 里的词，别的搭配词不进表 —— 否则明细表会长出一堆长尾。
+const wordMemeHits = computed(() => {
+  const hot = hotWords.value
+  const hits = new Map<string, number>()
+  for (const board of boards.value) {
+    if (board.kind !== 'meme') continue
+    for (const raw of board.items) {
+      const item = raw as MemeItem
+      const seen = new Set<string>()
+      const slots = item.slots
+      for (const word of [...(slots?.left ?? []), ...(slots?.right ?? [])]) {
+        const text = String(word ?? '')
+        //: 一条梗里同一个词出现两次只算一次
+        if (!text || seen.has(text)) continue
+        seen.add(text)
+        if (hot.has(text)) hits.set(text, (hits.get(text) ?? 0) + 1)
+      }
+    }
+  }
+  return hits
+})
+
 const wordRows = computed(() => {
   const nameOf = (uin?: string, fallbackName?: string) => {
     if (fallbackName) return fallbackName
@@ -263,7 +292,8 @@ const wordRows = computed(() => {
     length: Number(w.length) || Array.from(String(w.word ?? '')).length,
     isEmoji: Boolean(w.isEmoji),
     user: nameOf(w.topSender, w.topSenderName),
-    sample: w.sample || ''
+    sample: w.sample || '',
+    memeHits: wordMemeHits.value.get(String(w.word ?? '')) ?? 0
   }))
 })
 
@@ -668,7 +698,7 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
           </div>
           <EmptyState v-if="!boards.length" text="后端没有返回任何榜单" />
           <div v-else class="board-grid">
-            <BoardCard v-for="board in boards" :key="board.key" :board="board" />
+            <BoardCard v-for="board in boards" :key="board.key" :board="board" :hot-words="hotWords" />
           </div>
         </section>
 
@@ -753,6 +783,7 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
                       <th class="c-word">词</th>
                       <th class="c-freq">次数</th>
                       <th class="c-user">最长使用者</th>
+                      <th class="c-meme">出现在梗里</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -764,6 +795,10 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
                       </td>
                       <td class="c-freq num">{{ num(row.freq) }}</td>
                       <td class="c-user" :title="row.sample">{{ row.user }}</td>
+                      <td class="c-meme">
+                        <span v-if="row.memeHits" class="pill tiny">{{ row.memeHits }} 条</span>
+                        <span v-else class="muted tiny">—</span>
+                      </td>
                     </tr>
                   </tbody>
                 </table>
@@ -1357,6 +1392,11 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.c-meme {
+  width: 108px;
+  text-align: right;
 }
 
 .word-chip {

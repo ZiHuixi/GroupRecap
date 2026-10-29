@@ -261,6 +261,10 @@ def _apply_board(
     title = _clean_text(spec.get("title"), MAX_TITLE_CHARS)
     if title:
         out["title"] = title
+        #: 只有「用户真的改过标题」才打这个标记：前端据此决定显示 plan 里的标题，
+        #: 还是回退到自己的趣味名（话痨榜 / 长文王）。后端出的 title 现在是中性
+        #: label（「按消息条数」），拿去当展示名太素了。
+        out["customTitle"] = True
     unit = _clean_text(spec.get("unit"), MAX_TITLE_CHARS)
     if unit:
         out["unit"] = unit
