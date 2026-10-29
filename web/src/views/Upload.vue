@@ -8,6 +8,7 @@ import { useRouter } from 'vue-router'
 import {
   cancelReport,
   deleteReport,
+  fetchParamSchema,
   fetchReport,
   fetchReports,
   looksLikeReport,
@@ -18,10 +19,12 @@ import {
   type ProgressEvent,
   type ReportSummary
 } from '../api'
+import ParamPanel from '../components/ParamPanel.vue'
 //: reportId 特意跟本地的同名 ref 区分开：本地那个只记「这次上传产生的 id」，
 //: 而「打开上次的报告」要看 store 里当前真正载入的那份（可能来自历史列表 / 本地文件）。
 import { settings, setReport, groupName, dataSource, totalMessages, reportId as storeReportId } from '../store'
 import { bytes, num } from '../lib/format'
+import type { ParamGroup, ParamLayer } from '../types'
 
 const router = useRouter()
 
@@ -39,6 +42,17 @@ const reportId = ref('')
 
 const autoSelect = ref(true)
 const useStopwords = ref(false)
+
+/* ---------------------------------------------------------------- 参数（§1.6） */
+// 注册表由后端出：126 个参数、每个自带重跑层。上传页只做一件事 ——
+// 分析**之前**就把这些旋钮摆出来，不用先跑一遍再改。
+const paramGroups = ref<ParamGroup[]>([])
+const paramValues = ref<Record<string, unknown>>({})
+const paramDefaults = ref<Record<string, unknown>>({})
+const paramLayers = ref<ParamLayer[]>([])
+const paramsLoading = ref(false)
+const paramsError = ref('')
+const showParams = ref(false)
 //: 时间窗是「第二道闸门」：后端 AnalyzeOptions.start_ms/end_ms 早就支持，
 //: 但 UI 一直没有入口（见 docs/audit/frontend-api-check.md 4.5）。留空 = 不限。
 const startDate = ref('')
@@ -268,6 +282,64 @@ async function openSelect(item: ReportSummary) {
   await router.push('/select/' + encodeURIComponent(item.id))
 }
 
+/** 拉注册表 + 我的默认。失败不挡上传：只是没有面板，分析照旧用后端默认。 */
+async function loadParams() {
+  if (paramsLoading.value || paramGroups.value.length) return
+  paramsLoading.value = true
+  paramsError.value = ''
+  try {
+    const payload = await fetchParamSchema()
+    paramGroups.value = payload.groups
+    paramValues.value = { ...payload.defaults, ...payload.saved }
+    paramDefaults.value = { ...payload.defaults }
+    paramLayers.value = payload.layers
+  } catch (err) {
+    paramsError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    paramsLoading.value = false
+  }
+}
+
+function onParams(next: Record<string, unknown>) {
+  paramValues.value = next
+  showParams.value = true
+}
+
+/** 「恢复默认」按组：把这一组里所有可写参数改回默认值。 */
+function resetGroup(group: string) {
+  const keys = new Set<string>()
+  for (const item of paramGroups.value) {
+    if (item.key !== group) continue
+    for (const spec of item.params) if (!spec.derived) keys.add(spec.key)
+  }
+  if (!keys.size) return
+  const next = { ...paramValues.value }
+  for (const key of keys) next[key] = paramDefaults.value[key]
+  onParams(next)
+}
+
+/** 只提交与默认不同的项：后端按注册表校验，没提到的项沿用默认。 */
+function paramOverrides(): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  const defaults = paramDefaults.value
+  for (const [key, value] of Object.entries(paramValues.value)) {
+    const base = defaults[key]
+    if (Array.isArray(value) || Array.isArray(base)) {
+      const left = Array.isArray(value) ? value.map(String) : []
+      const right = Array.isArray(base) ? base.map(String) : []
+      const same = left.length === right.length && left.every((item, i) => item === right[i])
+      if (!same) out[key] = value
+    } else if (typeof value === 'number' || typeof base === 'number') {
+      if (Number(value ?? 0) !== Number(base ?? 0)) out[key] = value
+    } else if ((value ?? '') !== (base ?? '')) {
+      out[key] = value
+    }
+  }
+  return out
+}
+
+const paramCount = computed(() => Object.keys(paramOverrides()).length)
+
 async function start() {
   if (!jsonFile.value || busy.value) return
   busy.value = true
@@ -311,7 +383,8 @@ async function start() {
       endDate: endDate.value,
       aiEnabled: settings.aiEnabled,
       apiKey: settings.apiKey,
-      privacyMode: privacyMode.value
+      privacyMode: privacyMode.value,
+      params: paramOverrides()
     })
     id = handle.id
     reportId.value = id
@@ -413,6 +486,7 @@ function takeNotice() {
 }
 
 onMounted(() => {
+  void loadParams()
   takeNotice()
   void loadHistory()
 })
@@ -548,6 +622,34 @@ const hasLast = computed(() => dataSource.value !== 'none')
         </p>
       </div>
 
+      <!-- 参数（§1.6）：分析之前就能摆旋钮，不用先跑一遍再改 -->
+      <details class="params-box" :open="showParams" @toggle="(e) => { showParams = (e.target as HTMLDetailsElement).open; void loadParams() }">
+        <summary class="params-head">
+          <span class="params-title">分析参数</span>
+          <span class="tiny muted">
+            {{ paramCount ? paramCount + ' 项与默认不同' : '默认设置就够用；想调梗/热词/接龙的口径再来' }}
+          </span>
+          <span v-if="paramsLoading" class="tiny muted">正在读注册表…</span>
+        </summary>
+        <div class="params-body">
+          <p v-if="paramsError" class="alert" role="alert">{{ paramsError }}</p>
+          <p v-else-if="!paramGroups.length && !paramsLoading" class="tiny muted">还没有读到参数注册表。</p>
+          <ParamPanel
+            v-else
+            :groups="paramGroups"
+            :values="paramValues"
+            :defaults="paramDefaults"
+            :layers="paramLayers"
+            :disabled="busy"
+            @update:values="onParams"
+            @reset-group="resetGroup"
+          />
+          <p class="tiny muted params-note">
+            这些参数只影响<strong>这一次分析</strong>；报告生成后也能在取舍页改（那里只重跑受影响的那几层）。
+          </p>
+        </div>
+      </details>
+
       <p v-if="errorMsg" class="alert" role="alert">{{ errorMsg }}</p>
       <p v-for="(w, i) in warnings" :key="i" class="notice">{{ w }}</p>
 
@@ -663,6 +765,55 @@ const hasLast = computed(() => dataSource.value !== 'none')
 </template>
 
 <style scoped>
+.params-box {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-2);
+  padding: 0 14px;
+}
+
+.params-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 11px 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.params-head::-webkit-details-marker {
+  display: none;
+}
+
+.params-head::before {
+  content: '▸';
+  opacity: 0.6;
+  transition: transform 0.16s var(--ease);
+}
+
+.params-box[open] .params-head::before {
+  transform: rotate(90deg);
+}
+
+.params-title {
+  font-weight: 700;
+  font-size: 13.5px;
+}
+
+.params-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 0 14px;
+}
+
+.params-note {
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 0;
+}
+
 .upload-page {
   display: flex;
   flex-direction: column;

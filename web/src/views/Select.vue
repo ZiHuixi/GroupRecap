@@ -12,6 +12,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Avatar from '../components/Avatar.vue'
 import BoardCard from '../components/BoardCard.vue'
+import ReanalyzeBox from '../components/ReanalyzeBox.vue'
 import { avatarUrl, exportPlan, fetchCandidates, fetchPlan, fetchReport, savePlan } from '../api'
 import { boardHint, buildBoards, setReport } from '../store'
 import {
@@ -41,6 +42,11 @@ const savedAt = ref('')
 const saveError = ref('')
 const exporting = ref(false)
 const exportError = ref('')
+//: 参数改动还没重跑就去导出 —— 这时导出的仍是上一次分析的结果。
+//: 不直接拦死：用旧结果导出也是一个真实需求（只是必须先讲清楚）。
+const dirtyParams = ref<string[]>([])
+const askDirty = ref(false)
+const reanalyzeRef = ref<{ expand: () => void } | null>(null)
 const showPreview = ref(false)
 const opened = ref<Record<string, boolean>>({})
 const limits = ref<Record<string, number>>({})
@@ -204,6 +210,17 @@ async function load() {
 
 onMounted(load)
 watch(() => props.id, load)
+
+/**
+ * 重新分析跑完：候选包整个换了（榜数、行数、头像都可能变）。
+ * 顺序很要紧 —— 先把手上这份取舍存下去（防抖窗口里可能还没落盘），
+ * 再重新拉候选包，让 seed() 按新的榜集合重新种一遍；旧 plan 里指到已消失的榜
+ * 会在后端 normalize_plan 里被丢掉，不会把界面卡住。
+ */
+async function onReanalyzed() {
+  await flushSave()
+  await load()
+}
 
 /* ---------------------------------------------------------------- 存取舍 */
 
@@ -402,13 +419,31 @@ function onUnit(key: string, event: Event) {
 
 /* ---------------------------------------------------------------- 导出 */
 
+/** 「先重跑」：把参数盒子展开，让用户自己点那一下（代价写在按钮上）。 */
+function goReanalyze() {
+  askDirty.value = false
+  reanalyzeRef.value?.expand()
+}
+
+/** 「就用旧结果导出」：明知参数没重跑，仍然按现在这份候选包出报告。 */
+async function exportAnyway() {
+  askDirty.value = false
+  await doExport(true)
+}
+
 async function backToReport() {
   await flushSave()
   await router.push('/report/' + encodeURIComponent(reportId.value))
 }
 
-async function doExport() {
+async function doExport(force = false) {
   if (exporting.value || loading.value) return
+  //: 参数改了却没重跑：先问一句，别让人以为导出的就是新参数的结果。
+  if (!force && dirtyParams.value.length) {
+    askDirty.value = true
+    return
+  }
+  askDirty.value = false
   exporting.value = true
   exportError.value = ''
   try {
@@ -462,6 +497,19 @@ async function doExport() {
         <span class="tiny muted">{{ saveLabel }}</span>
       </div>
     </section>
+
+    <!-- 重新分析（§1.6）：改参数只重跑脏的那几层，不用回上传页重来一遍。
+         这里刻意不用 v-if="!loading && candidates" —— 重跑完 onReanalyzed 会把 loading
+         翻成 true 去重新拉候选包，带上 loading 条件就会把整个盒子卸载再挂回来：
+         折叠状态被重置（用户刚展开的参数列表当场合上）、「重新分析完成」也来不及显示。 -->
+    <ReanalyzeBox
+      ref="reanalyzeRef"
+      v-if="candidates"
+      :report-id="reportId"
+      :disabled="exporting"
+      @done="onReanalyzed"
+      @dirty="dirtyParams = $event"
+    />
 
     <p v-if="error" class="sel-alert" role="alert">
       {{ error }}
@@ -612,6 +660,16 @@ async function doExport() {
 
       <p v-if="exportError" class="sel-alert" role="alert">{{ exportError }}</p>
 
+      <!-- 参数改了但还没重跑：导出的仍是上一次分析的结果，先问一句 -->
+      <div v-if="askDirty" class="sel-alert sel-dirty" role="alert">
+        <span>
+          有 {{ dirtyParams.length }} 个参数改了还没重新分析。现在导出，用的仍是上一次分析的结果。
+        </span>
+        <button class="btn btn-sm btn-ghost" type="button" @click="goReanalyze">先重跑</button>
+        <button class="btn btn-sm btn-ghost" type="button" @click="exportAnyway">就用旧结果导出</button>
+        <button class="mini" type="button" title="关掉这句提示" @click="askDirty = false">×</button>
+      </div>
+
       <!-- 底部操作条 -->
       <div class="select-bar">
         <div class="bar-info">
@@ -622,7 +680,7 @@ async function doExport() {
           <button class="btn btn-sm btn-ghost" type="button" :disabled="exporting" @click="backToReport">
             先看现在的报告
           </button>
-          <button class="btn btn-primary" type="button" :disabled="exporting || loading" @click="doExport">
+          <button class="btn btn-primary" type="button" :disabled="exporting || loading" @click="doExport()">
             {{ exporting ? '正在导出…' : '导出成正式报告' }}
           </button>
         </div>
@@ -660,6 +718,20 @@ async function doExport() {
   align-items: center;
   gap: 8px;
   margin-top: 14px;
+}
+
+.sel-dirty {
+  border-color: color-mix(in srgb, #f0b429 50%, var(--border));
+  background: color-mix(in srgb, #f0b429 12%, var(--panel));
+}
+
+.sel-dirty > span {
+  flex: 1 1 320px;
+}
+
+.sel-dirty .mini {
+  margin-left: auto;
+  padding: 5px 9px;
 }
 
 .sel-alert {

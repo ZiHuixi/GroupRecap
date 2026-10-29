@@ -112,6 +112,22 @@ def test_registry_range_errors_are_human_readable():
     assert "top_n" in str(excinfo.value)
 
 
+def test_changed_keys_ignores_list_tuple_difference():
+    """快照过一遍 JSON 之后数组变成 list，校验出来又是 tuple —— 不能算成改动。
+
+    真实现场：取舍页把 GET /api/params/{id} 的 values 原封不动贴回来，服务端
+    却报 analyze.exclude_uins / analyze.only_uins / analyze.extra_words 都变了，
+    于是 l1 被拖进重跑集合，一次「什么都没改」白烧 20 秒。
+    """
+
+    before = params_module.public_values(AnalyzeOptions())
+    after = json.loads(json.dumps(before))
+    assert params_module.changed_keys(before, after) == []
+
+    after["analyze.top_n"] = 20
+    assert params_module.changed_keys(before, after) == ["analyze.top_n"]
+
+
 def test_apply_keeps_frozen_options_hashable():
     """AnalyzeOptions 是 frozen 的，会被当不可变快照传线程 —— 必须能 hash。"""
 
@@ -126,6 +142,9 @@ def test_layers_for_maps_parameter_to_minimum_rerun():
     assert params_module.layers_for(["analyze.top_n"]) == ["render"]
     assert params_module.layers_for(["analyze.meme_min_len"]) == ["memes2", "render"]
     assert params_module.layers_for(["analyze.top_words"]) == ["finalize", "render"]
+    #: 拼词自己一层：它是唯一真正慢的一步（实测 4.1s），不该跟着热词条数一起重算
+    assert params_module.layers_for(["wordpair.min_freq"]) == ["wordpairs", "render"]
+    assert params_module.layers_for(["analyze.with_wordpairs"]) == ["wordpairs", "render"]
     #: 过滤开关动的是 L1，L1 脏就等于整条重跑
     assert params_module.layers_for(["analyze.drop_bots"]) == list(params_module.LAYER_KEYS)
 
@@ -178,6 +197,49 @@ def test_cached_rerun_after_meme_parameter_matches_fresh(tmp_path: Path):
     assert _stable(cached.report) == _stable(fresh.report)
 
 
+def test_wordpairs_layer_can_be_reused_on_its_own(tmp_path: Path):
+    """只改拼词参数：拼词层重跑，但 l1 / mining / finalize 都不该动。
+
+    拼词原来是塞在 finalize 里的（一起算、一起丢），于是改一次热词条数
+    要白等 4.1 秒重算 PMI —— 这条钉住它已经被拆成独立的层。
+    """
+
+    export = write_export(_case_dir(tmp_path, "pairs"), leaderboard_fixture(), name="测试群")
+    base = AnalyzeOptions()
+
+    cache = RunCache()
+    _run(export, _case_dir(tmp_path, "pairs"), options=base, cache=cache)
+    assert cache.wordpairs_done is True
+
+    bumped = params_module.apply(base, {"wordpair.min_freq": 30})
+    cache.prepare(params_module.layers_for(["wordpair.min_freq"]))
+    cached = _run(export, _case_dir(tmp_path, "pairs"), options=bumped, cache=cache)
+    assert cached.layers == ["wordpairs", "render"]
+
+    fresh = _run(export, _case_dir(tmp_path, "pairs_fresh"), options=bumped)
+    assert _stable(cached.report) == _stable(fresh.report)
+
+
+def test_word_count_change_does_not_recompute_wordpairs(tmp_path: Path):
+    """热词条数变了一切照旧，只是拼词产物原样从缓存里搬过来。"""
+
+    export = write_export(_case_dir(tmp_path, "words"), leaderboard_fixture(), name="测试群")
+    base = AnalyzeOptions()
+
+    cache = RunCache()
+    first = _run(export, _case_dir(tmp_path, "words"), options=base, cache=cache)
+    first_pairs = [dict(row) for row in first.word_pairs]
+
+    bumped = params_module.apply(base, {"analyze.top_words": 50})
+    cache.prepare(params_module.layers_for(["analyze.top_words"]))
+    cached = _run(export, _case_dir(tmp_path, "words"), options=bumped, cache=cache)
+    assert cached.layers == ["finalize", "render"]
+    assert [dict(row) for row in cached.word_pairs] == first_pairs
+
+    fresh = _run(export, _case_dir(tmp_path, "words_fresh"), options=bumped)
+    assert _stable(cached.report) == _stable(fresh.report)
+
+
 def test_cache_prepare_without_layers_reruns_everything():
     """prepare(None) 等于「什么都不复用」，用来兜住拿不准的调用方。"""
 
@@ -226,3 +288,45 @@ def test_incomplete_cache_falls_back_to_full_run(tmp_path: Path):
     )
     assert result.layers == list(params_module.LAYER_KEYS)
     assert not any("复用" in message for message in messages)
+
+
+def test_every_param_has_its_own_label():
+    """每个参数都要有自己的中文标签。
+
+    原来 _LABELS 只覆盖了一部分，剩下的直接拿字段名当标签（界面上就是
+    「min_freq」「max_skipped」这种），中文用户根本认不出来。这条钉住
+    「标签 != 字段名」，也就是「没有漏配」。
+    """
+
+    missing = [
+        key
+        for key, spec in params_module.specs().items()
+        if spec.label == spec.field
+    ]
+    assert missing == []
+
+
+def test_every_param_has_its_own_hint():
+    """提示不能退化成那一句组级说明。
+
+    组级说明（「过滤规则的细节。」）对 126 个参数里的 102 个都是同一句，
+    等于没有提示。这里要求每一条的 hint 都不是它所在组的那句，且非空。
+    """
+
+    group_hints = set(params_module._GROUP_HINTS.values())
+    leaked = [
+        key
+        for key, spec in params_module.specs().items()
+        if not spec.hint or spec.hint in group_hints
+    ]
+    assert leaked == []
+
+
+def test_param_hint_explains_the_actual_field():
+    """抽查几条：提示要说人话，而不是复述字段名。"""
+
+    specs = params_module.specs()
+    assert "候选包" in specs["analyze.candidate_top_n"].hint
+    assert "把接龙里的重复消息" in specs["analyze.collapse_repeats"].hint
+    assert "只读" in specs["memes.min_len"].hint
+    assert specs["analyze.candidate_top_n"].label == "候选包榜长"
