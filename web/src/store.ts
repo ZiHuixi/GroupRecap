@@ -207,13 +207,13 @@ export function buildBoards(report: Report | null): BoardView[] {
   const out: BoardView[] = []
   const seen = new Set<string>()
 
-  const push = (key: string, board: Board, meta?: (typeof BOARD_ORDER)[number]) => {
+  const push = (key: string, board: Board) => {
     if (seen.has(key)) return
     seen.add(key)
     const entries: BoardEntry[] = Array.isArray(board.entries) ? board.entries.filter(Boolean) : []
     const items: BoardItem[] = Array.isArray(board.items) ? board.items.filter(Boolean) : []
     const kind = detectBoardKind(key, board)
-    const known = meta ?? BOARD_ORDER.find((b) => b.key === key)
+    const known = BOARD_ORDER.find((b) => b.key === key)
     out.push({
       key,
       title: board.title || known?.title || key,
