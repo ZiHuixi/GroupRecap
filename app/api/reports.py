@@ -862,16 +862,7 @@ async def alive() -> Dict[str, Any]:
 
 @router.get("/report/{report_id}")
 async def get_report(report_id: str, request: Request) -> Dict[str, Any]:
-    job = REGISTRY.get(report_id)
-    if job is not None and job.report is not None:
-        return job.report
-    path = _report_path(report_id, request)
-    if not path.exists():
-        raise _bad("没有这个报告: %s" % report_id, 404)
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise _bad("报告文件损坏: %s" % report_id, 500) from exc
+    return _load_report(report_id, request)
 
 
 @router.get("/report/{report_id}/status")
@@ -936,22 +927,26 @@ async def stream_events(report_id: str) -> StreamingResponse:
 
 
 def _load_report(report_id: str, request: Request) -> Dict[str, Any]:
-    """取一份报告：内存里在跑的任务优先，否则读落盘的 reports/<id>.json。
+    """取一份报告：**落盘的 reports/<id>.json 优先**，内存里的任务报告兜底。
 
-    抽出来是因为「出 HTML」现在有两条路（直接下载 / 服务端写盘），两条都必须
-    拿同一份数据 —— 复制一遍读盘逻辑，迟早会出现两条路给出不同内容的怪事。
+    为什么是盘优先而不是内存优先：分析跑完就已经把 json 写下去了（pipeline 里
+    先 write_text 再返回），所以内存里的那份永远不比盘上更新；而 POST
+    /api/export/{id} 会把用户取舍后的版本**覆盖写**回同一个文件 —— 如果这里
+    还优先取内存，用户刚点完导出、刷新页面看到的仍是取舍前的全量版本。
+
+    内存兜底覆盖的是「任务刚跑完、json 还在写」那个窗口。
     """
 
+    path = _report_path(report_id, request)
+    if path.exists():
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise _bad("报告文件损坏: %s" % report_id, 500) from exc
     job = REGISTRY.get(report_id)
     if job is not None and job.report is not None:
         return job.report
-    path = _report_path(report_id, request)
-    if not path.exists():
-        raise _bad("没有这个报告: %s" % report_id, 404)
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise _bad("报告文件损坏: %s" % report_id, 500) from exc
+    raise _bad("没有这个报告: %s" % report_id, 404)
 
 
 def _standalone_html(report: Dict[str, Any]) -> Optional[str]:

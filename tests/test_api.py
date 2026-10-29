@@ -1473,3 +1473,38 @@ def test_删除报告会连_plan_一起清(api, report):
     assert api.client.delete("/api/reports/%s" % report_id).status_code == 200
     assert not (api.data_root / "plans" / (report_id + ".json")).exists()
 
+
+
+def test_导出之后读报告拿到的是取舍后的版本(api, report):
+    """导出覆盖了 reports/<rid>.json，GET /api/report 必须跟着变。
+
+    内存里还挂着分析期的全量报告（REGISTRY 里的 job.report）—— 如果读接口
+    优先取内存，用户刚点完导出、刷新页面看到的还是旧的。
+    """
+
+    report_id, _ = report
+    before = api.client.get("/api/report/%s" % report_id).json()
+    assert "talkative" in before["leaderboards"]
+
+    api.client.post("/api/plan/%s" % report_id, json={"boards": [{"key": "talkative", "on": False}]})
+    api.client.post("/api/export/%s" % report_id)
+
+    after = api.client.get("/api/report/%s" % report_id).json()
+    assert "talkative" not in after["leaderboards"]
+
+
+def test_导出会覆盖旧报告文件(api, report):
+    """exports 之前那份是全量版本，导出之后必须被替换掉（不是并排多一份）。"""
+
+    report_id, _ = report
+    path = api.data_root / "reports" / (report_id + ".json")
+    before = json.loads(path.read_text(encoding="utf-8"))
+    api.client.post("/api/plan/%s" % report_id, json={"boards": [{"key": "night_owl", "on": False}]})
+    api.client.post("/api/export/%s" % report_id)
+    after = json.loads(path.read_text(encoding="utf-8"))
+
+    assert len(after["leaderboards"]) == len(before["leaderboards"]) - 1
+    assert "night_owl" not in after["leaderboards"]
+    #: 覆盖写也不会留下 .tmp 残骸
+    assert not (api.data_root / "reports" / (report_id + ".json.tmp")).exists()
+
