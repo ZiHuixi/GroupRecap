@@ -216,6 +216,16 @@ function loadSvgImage(url: string): Promise<HTMLImageElement> {
   })
 }
 
+/** dataURL → Blob（导出 PNG 改成「浏览器画、后端存」时需要它）。 */
+export function dataUrlToBlob(dataUrl: string): Blob {
+  const [header, payload = ''] = dataUrl.split(',')
+  const mime = /data:([^;]+)/.exec(header)?.[1] ?? 'application/octet-stream'
+  const binary = atob(payload)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
+  return new Blob([bytes], { type: mime })
+}
+
 export function downloadDataUrl(dataUrl: string, filename: string): void {
   const a = document.createElement('a')
   a.href = dataUrl
