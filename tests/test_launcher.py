@@ -109,6 +109,30 @@ def test_build_args_adds_no_sandbox_only_when_asked(tmp_path: Path):
     assert downgraded[-1] == "--no-sandbox"
     assert downgraded[:-1] == plain
 
+def test_common_flags_里带着_test_type(tmp_path: Path):
+    """--test-type 治的是 --no-sandbox 引发的顶部黄色警告条。
+
+    冻结环境里 Chrome 必须 --no-sandbox 才起得来（见模块 docstring），而 Chrome
+    一旦看到 --no-sandbox 就会在窗口顶上挂一条「您使用的是不受支持的命令行标记」，
+    把 --app 窗口压得很难看。--test-type 让 Chrome 按测试模式放行这类提示。
+
+    实测（PrintWindow 逐像素对比）：只有 --no-sandbox 时顶部 20 行差异，
+    再加 --test-type 后与「没有任何降级标记」的基线 diff_rows=0；单独加
+    --test-type 没有任何视觉变化，所以可以无条件常带。
+
+    必须挂在 _COMMON_FLAGS 里而不是 _build_args 末尾：上面那条用例钉住了
+    downgraded[-1] == "--no-sandbox"，追加到末尾会直接破它。
+    """
+
+    assert "--test-type" in launcher._COMMON_FLAGS
+    for name in ("chrome.exe", "msedge.exe"):
+        args = launcher._build_args(name, "http://127.0.0.1:8765", tmp_path)
+        assert "--test-type" in args
+        #: 降级后它仍然在 --no-sandbox 之前
+        downgraded = launcher._build_args(name, "http://127.0.0.1:8765", tmp_path, no_sandbox=True)
+        assert downgraded[-1] == "--no-sandbox"
+        assert downgraded.index("--test-type") < len(downgraded) - 1
+
 
 def test_seed_profile_prefs_writes_only_when_missing(tmp_path: Path):
     launcher._seed_profile_prefs(tmp_path)

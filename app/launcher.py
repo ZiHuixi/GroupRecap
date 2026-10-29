@@ -144,6 +144,14 @@ _KNOWN_LOCATIONS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
 #:   确认页，它会把 --app 窗口顶掉，用户看到的就是纯白空窗；
 #: * disable-background-mode：不加这条，关掉窗口后浏览器进程仍在后台活着，
 #:   proc.wait() 不返回，服务就跟着挂住（用户报的「关了窗口服务还在」）。
+#: * test-type：**这条专治顶部那条「您使用的是不受支持的命令行标记：
+#:   --no-sandbox」的黄色警告条**。冻结环境里 Chrome 必须 --no-sandbox 才起得来
+#:   （见模块 docstring），而 Chrome 一旦看到 --no-sandbox 就会在窗口顶上挂一条
+#:   警告条，把 --app 窗口压得很难看。--test-type 是 Chromium 官方认的「测试模式」
+#:   标记，它会把这类「不推荐使用的标记」提示全部按测试模式放行。
+#:   实测（PrintWindow 逐像素对比）：只有 --no-sandbox 时顶部 20 行差异，
+#:   再加 --test-type 后与「没有任何降级标记」的基线 diff_rows=0；
+#:   单独用 --test-type 不产生任何视觉变化，所以可以无条件常带。
 _COMMON_FLAGS: Tuple[str, ...] = (
     "--no-first-run",
     "--no-default-browser-check",
@@ -152,6 +160,7 @@ _COMMON_FLAGS: Tuple[str, ...] = (
     "--disable-backgrounding-occluded-windows",
     "--disable-renderer-backgrounding",
     "--window-size=1180,820",
+    "--test-type",
 )
 
 #: 按浏览器追加的抑制项。Edge 那几个 feature 名字是实测从 edge://version
