@@ -263,11 +263,14 @@ class RunCache:
     d_mining: Any = None
     collapsed: int = 0
 
-    # ---- finalize：热词汇总 / 拼词
+    # ---- finalize：热词汇总（只依赖 mining，改榜长 / 热词条数只需重跑这一层）
     word_entries: List[Any] = field(default_factory=list)
     dedup_entries: List[Any] = field(default_factory=list)
     candidate_words: List[Any] = field(default_factory=list)
+
+    # ---- wordpairs：拼词建议（唯一真正慢的一步，实测 4.1s，所以单独一层）
     pair_rows: List[Dict[str, object]] = field(default_factory=list)
+    wordpairs_done: bool = False
 
     # ---- stats：常规榜 + 互动榜
     boards: Any = None
@@ -334,6 +337,7 @@ class RunCache:
         self.dedup_entries = []
         self.candidate_words = []
         self.pair_rows = []
+        self.wordpairs_done = False
         self.boards = None
         self.months = None
         self.weekdays = None
@@ -419,7 +423,7 @@ _LAYER_READY: Dict[str, Any] = {
     "memes1": lambda c: c.stage1 is not None,
     "memes2": lambda c: c.memes is not None,
     "chains": lambda c: c.repeats is not None,
-    "wordpairs": lambda c: True,
+    "wordpairs": lambda c: c.wordpairs_done,
     "avatars": lambda c: c.avatar_done,
     "render": lambda c: True,
 }
@@ -606,23 +610,11 @@ def run_analysis(
         word_entries = cache.word_entries
         dedup_entries = cache.dedup_entries
         candidate_words = cache.candidate_words
-        pair_rows = cache.pair_rows
     else:
         word_entries = finalize_word_frequency(mining, word_options, identity=identity)
         dedup_entries = []
         if opt.collapse_repeats and d_mining is not None:
             dedup_entries = finalize_word_frequency(d_mining, word_options, identity=identity)
-        # 5c. 拼词建议：两个 token 总挨在一起，可能该是一个词
-        pair_rows = []
-        if opt.with_wordpairs:
-            tick("words", 0.8, "正在找拼词候选…")
-            pair_result = mine_word_pairs(
-                texts,
-                segmenter.cut,
-                options=param_registry.build_word_pair_options(opt),
-                known_words=segmenter.known_words,
-            )
-            pair_rows = [row.as_dict() for row in pair_result.suggested]
         #: 候选包要一份更宽的热词表（freq>=5 的全量，取舍页才有的可剔）：finalize 是纯
         #: 函数，二次调用只多重排一次序，成本可忽略。
         #: 上限给 3000 而不是全量：候选包实测 5000 词要 1.16 MB（占整包的 62%），
@@ -638,7 +630,26 @@ def run_analysis(
             cache.word_entries = word_entries
             cache.dedup_entries = dedup_entries
             cache.candidate_words = candidate_words
+
+    # 5c. 拼词建议：两个 token 总挨在一起，可能该是一个词。
+    #: 单独一层缓存：它实测 4.1s（wordpair.mine_word_pairs 要跑 PMI + 左右熵），
+    #: 而 top_words 之类只影响 finalize 的改动不该连带把它重算一遍。
+    if "wordpairs" in reused and cache is not None and cache.wordpairs_done:
+        pair_rows = cache.pair_rows
+    else:
+        pair_rows = []
+        if opt.with_wordpairs:
+            tick("words", 0.8, "正在找拼词候选…")
+            pair_result = mine_word_pairs(
+                texts,
+                segmenter.cut,
+                options=param_registry.build_word_pair_options(opt),
+                known_words=segmenter.known_words,
+            )
+            pair_rows = [row.as_dict() for row in pair_result.suggested]
+        if cache is not None:
             cache.pair_rows = pair_rows
+            cache.wordpairs_done = True
     timings.words = time.perf_counter() - mark
     tick("words", 1.0, "热词 %d 个、拼词建议 %d 条" % (len(word_entries), len(pair_rows)))
 

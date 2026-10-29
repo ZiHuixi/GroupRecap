@@ -251,3 +251,70 @@ export interface Plan {
   version: number
   boards: PlanBoard[]
 }
+
+
+/* ------------------------------------------------- 参数注册表（§1.6 参数全开放） */
+// 契约在 app/core/params.py。界面上的一行 = 一个 ParamSpec；改了哪个参数，
+// 就由它的 layer 决定要重跑哪几层（见 web/src/lib/params.ts 的 expandLayers）。
+
+export type ParamKind = 'bool' | 'int' | 'float' | 'str' | 'strings'
+
+export interface ParamSpec {
+  key: string
+  group: string
+  field: string
+  label: string
+  kind: ParamKind
+  /** 1 = 常显 / 2 = 折叠在「更多参数」里 / 3 = 高级 */
+  level: number
+  /** 改了它要重跑哪一层：l1 / mining / finalize / stats / memes1 / memes2 / chains / wordpairs / avatars / render */
+  layer: string
+  unit?: string
+  /** 界面显示值 = 原值 / scale（接龙窗口按小时显示就是 3600） */
+  scale?: number
+  hint?: string
+  /** 只读项：规范位置在别处（derivedFrom），改它会报错 */
+  derived?: boolean
+  derivedFrom?: string
+  min?: number
+  max?: number
+  step?: number
+  default?: unknown
+  value?: unknown
+}
+
+export interface ParamGroup {
+  key: string
+  label: string
+  hint: string
+  params: ParamSpec[]
+}
+
+export interface ParamLayer {
+  key: string
+  label: string
+  /** 实测代价（秒），用来在按钮上写「重新分析（约 10 秒）」 */
+  cost: number
+}
+
+export interface ParamsPayload {
+  groups: ParamGroup[]
+  values: Record<string, unknown>
+  defaults: Record<string, unknown>
+  /** 存过的「我的默认」 */
+  saved: Record<string, unknown>
+  levels: Record<string, number>
+  layers: ParamLayer[]
+  total: number
+}
+
+export interface ReanalyzeResult {
+  reportId: string
+  /** unchanged = 一个参数都没改，服务端没重跑 */
+  stage: string
+  message?: string
+  changed: string[]
+  layers: string[]
+  estimate: number
+  values: Record<string, unknown>
+}

@@ -1254,7 +1254,7 @@ def _param_payload(current: Mapping[str, Any], saved: Mapping[str, Any]) -> Dict
     }
 
 
-def _checked_values(payload: Any, known: Mapping[str, Any]) -> Dict[str, Any]:
+def _checked_values(payload: Any, known: Mapping[str, Any], *, allow_derived: bool = False) -> Dict[str, Any]:
     """把前端传来的一组值过一遍注册表。认不出的键只警告，不整单作废。
 
     为什么不直接 params_module.validate 一刀切：界面上可能还留着上一版前端的
@@ -1265,6 +1265,16 @@ def _checked_values(payload: Any, known: Mapping[str, Any]) -> Dict[str, Any]:
     if not isinstance(payload, Mapping):
         raise _bad("参数要一个对象（key -> value）")
     usable = {str(key): value for key, value in payload.items() if str(key) in known}
+    if allow_derived:
+        #: 重新分析允许整份快照贴回来：快照里天然带着 filters.drop_bots 这类
+        #: 跟着 analyze.drop_bots 走的只读项（params.public_values 不会把它们删掉）。
+        #: 把这些项当错误，等于要求调用方自己拆两半 —— 它们本来就是派生值，丢掉最安全。
+        specs = params_module.specs()
+        usable = {
+            key: value
+            for key, value in usable.items()
+            if not (key in specs and specs[key].derived)
+        }
     return params_module.validate(usable)
 
 
@@ -1394,7 +1404,7 @@ async def reanalyze(report_id: str, request: Request) -> Dict[str, Any]:
 
     before = _current_params(report_id, request)
     try:
-        checked = _checked_values(payload, before)
+        checked = _checked_values(payload, before, allow_derived=True)
     except params_module.ParamError as exc:
         raise _bad(str(exc)) from exc
 

@@ -1672,6 +1672,41 @@ def test_重新分析只重跑脏的那几层(api, report):
     assert len(payload["leaderboards"]["talkative"]["entries"]) <= 5
 
 
+def test_重新分析允许把整份快照原样贴回来(api, report):
+    """取舍页提交的是 GET /api/params/{id} 的整份 values。
+
+    那份快照天然带着 filters.drop_bots 这类只读同义项，接口必须自己丢掉它们，
+    否则用户点一次「重新分析」只会收到「「filters.drop_bots」是只读的」。
+    """
+
+    report_id, _ = report
+    values = api.client.get("/api/params/%s" % report_id).json()["values"]
+    assert "filters.drop_bots" in values
+
+    resp = api.client.post("/api/reanalyze/%s" % report_id, json={"values": values})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["stage"] == "unchanged"
+    assert resp.json()["layers"] == []
+
+
+def test_重新分析只按真正改动的项算脏层(api, report):
+    """整份快照贴回来、只动一项时，脏层只能有那一项涉及的层。"""
+
+    report_id, _ = report
+    first = api.client.get("/api/params/%s" % report_id).json()["values"]
+    api.client.post("/api/reanalyze/%s" % report_id, json={"values": {"analyze.top_words": 120}})
+    _wait_done(api.client, report_id)
+
+    values = api.client.get("/api/params/%s" % report_id).json()["values"]
+    values["analyze.top_n"] = 6
+    resp = api.client.post("/api/reanalyze/%s" % report_id, json={"values": values})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["changed"] == ["analyze.top_n"]
+    assert resp.json()["layers"] == ["render"]
+    _wait_done(api.client, report_id)
+    assert first is not None
+
+
 def test_重新分析会保留取舍方案(api, report):
     """重新分析走的是同一份 plan，不能把用户在取舍页改的东西冲掉。"""
 

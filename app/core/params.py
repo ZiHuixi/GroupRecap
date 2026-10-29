@@ -353,6 +353,31 @@ _LABELS: Dict[str, str] = {
     "wordpair.top_n": "拼词建议上限",
     "words.max_ngram": "最大 n-gram",
     "words.min_freq": "词最少出现",
+    "analyze.use_stopwords": "停用词",
+    "analyze.drop_system": "系统消息",
+    "analyze.exclude_uins": "排除的人",
+    "analyze.only_uins": "只算这些人",
+    "analyze.start_ms": "起始时间",
+    "analyze.end_ms": "结束时间",
+    "analyze.extra_words": "自定义词",
+    "filters.drop_bots": "剔除机器人",
+    "filters.drop_system": "剔除系统消息",
+    "filters.drop_cards": "剔除卡片消息",
+    "filters.drop_pure_image": "剔除纯图片",
+    "filters.drop_forward": "剔除合并转发",
+    "filters.drop_sticker": "剔除表情包",
+    "filters.exclude_uins": "排除的人",
+    "filters.only_uins": "只算这些人",
+    "segment.use_stopwords": "停用词",
+    "segment.extra_words": "自定义词",
+    "words.top_n": "热词条数",
+    "memes.min_count": "梗最少出现次数",
+    "memes.min_len": "梗最小长度",
+    "memes.min_cjk_ratio": "梗中文占比",
+    "memes.top_n": "长梗候选上限",
+    "numeric.min_bare_ratio": "数字串裸发率",
+    "chains.top_n": "接龙栏上限",
+    "repeat.top_n": "复读事件上限",
 }
 
 #: 每组的一行说明。
@@ -368,6 +393,113 @@ _GROUP_HINTS: Dict[str, str] = {
     "chains": "接龙与复读：同一句话被多人在窗口内重复。",
     "collapse": "折叠复读：把接龙里的重复消息折掉，另算一套热词。",
     "repeat": "复读三榜：事件 / 复读者 / 首发者。",
+}
+
+#: 每个参数自己的说明。原来所有字段共用一句组级说明（「过滤规则的细节。」），
+#: 界面上 126 行有 102 行的提示是同一句话 —— 等于没有提示。这里逐条写。
+_FIELD_HINTS: Dict[str, str] = {
+    "words.top_n": "只读：等于 analyze.top_words",
+    "memes.min_len": "只读：等于 analyze.meme_min_len",
+    "memes.min_count": "只读：等于 analyze.meme_min_count",
+    "memes.min_cjk_ratio": "只读：等于 analyze.meme_min_cjk_ratio",
+    "memes.top_n": "只读：候选池比展示条数宽，内部按 200 建榜",
+    "numeric.min_bare_ratio": "只读：等于 analyze.numeric_min_bare_ratio",
+    "chains.top_n": "只读：接龙先算全量再截断，不按条数省时间",
+    "repeat.top_n": "只读：复读事件先算全量再截断，不按条数省时间",
+    "filters.drop_bots": "只读：等于 analyze.drop_bots",
+    "filters.drop_system": "只读：等于 analyze.drop_system",
+    "filters.drop_cards": "只读：等于 analyze.drop_cards",
+    "filters.drop_pure_image": "只读：等于 analyze.drop_pure_image",
+    "filters.drop_forward": "只读：等于 analyze.drop_forward",
+    "filters.drop_sticker": "只读：等于 analyze.drop_sticker",
+    "filters.exclude_uins": "只读：等于 analyze.exclude_uins",
+    "filters.only_uins": "只读：等于 analyze.only_uins",
+    "segment.use_stopwords": "只读：等于 analyze.use_stopwords",
+    "segment.extra_words": "只读：等于 analyze.extra_words",
+    "analyze.use_stopwords": "关掉会把「的」「了」这类虚词也当候选词；改了要重切 7.4 万条",
+    "analyze.drop_system": "入群提示、撤回提示这类系统消息算不算数",
+    "analyze.exclude_uins": "这些 QQ 号的消息一条都不统计（精确匹配 uin）",
+    "analyze.only_uins": "只统计这些 QQ 号；留空 = 全群",
+    "analyze.start_ms": "只算这个时刻之后的消息（毫秒时间戳）；0 = 不限",
+    "analyze.end_ms": "只算这个时刻之前的消息（毫秒时间戳）；0 = 不限",
+    "analyze.candidate_top_n": "候选包里每个榜留几行给取舍页挑；正式报告的行数另由「榜单行数」决定",
+    "analyze.with_candidates": "关掉就不写 data/candidates/，取舍页与「重新分析」都用不了了",
+    "analyze.with_wordpairs": "跑「两个字总挨在一起」的拼词建议，约 1.9 秒",
+    "analyze.with_memes": "挖长梗：4 字以上、多次出现、用法固定",
+    "analyze.with_chains": "找接龙：同一句话被几个人在窗口内轮着发",
+    "analyze.with_numeric": "单独列 666 / 325 这类纯数字串 —— 梗的字符闸门会挡掉它们",
+    "analyze.with_repeats": "复读三榜：事件 / 复读者 / 首发者",
+    "analyze.with_avatars": "从头像 zip 抽 96px 的 webp；关掉之后榜上只有首字占位",
+    "analyze.avatars_path": "本机路径，不进参数快照（换台机器就失效）",
+    "analyze.collapse_repeats": "把接龙里的重复消息从热词统计里折掉，另出一份「不含复读」的热词",
+    "analyze.privacy_mode": "private 什么都不隐藏 / share 藏 uin 与链接 / public 连时间也打粗",
+    "analyze.title": "报告顶部的大标题；留空 = 群名 + 年度报告",
+    "analyze.force_stream": "导出很大时强制流式解析，平时不用动",
+    "analyze.extra_words": "想让分词器额外认识的自造词，一行一个",
+    "filters.drop_recalled": "撤回提示这条灰字消息算不算一条消息",
+    "filters.drop_empty_text": "正文为空的纯图片 / 纯表情消息算不算数",
+    "filters.min_text_length": "正文短于这个字数的消息不进分词与热词",
+    "filters.bot_min_hits": "名字像机器人时，要有几条模板消息才真的判成机器人",
+    "filters.bot_min_ratio": "名字像机器人时，模板消息占比到多少才判成机器人",
+    "segment.user_dict_paths": "额外的词典文件（一行一个词）；一般不用动",
+    "segment.use_hmm": "HMM 负责把没见过的连续字猜成一个词；关掉更保守",
+    "segment.max_token_length": "单个词最多几十个字，超了就在这个长度剪断",
+    "words.new_word_min_freq": "新词发现阶段，一个候选至少要出现几次",
+    "words.merge_min_freq": "两个词合并成一个，合并体至少出现几次",
+    "words.merge_min_prob": "合并体里「总是连在一起」的比例下限",
+    "words.merge_max_len": "合并之后最长几个字",
+    "words.max_ngram": "最长按几个 token 拼候选",
+    "words.min_word_len": "最终热词表里词的最短长度",
+    "words.max_word_len": "最终热词表里词的最长长度",
+    "words.min_freq": "最终热词表的最低出现次数",
+    "words.single_min_solo_count": "单字要单独上榜，得单独出现几次以上",
+    "wordpair.min_freq": "两个 token 至少一起出现几次",
+    "wordpair.min_pmi": "拼起来的凝聚度下限，越高越保守",
+    "wordpair.min_entropy": "左右邻居的丰富度下限",
+    "wordpair.max_token_len": "参与拼词的 token 最长几个字",
+    "wordpair.n_examples": "每对拼词给几个例句",
+    "wordpair.example_pool": "从句池里抽多少条来选例句",
+    "wordpair.top_n": "拼词建议最多列几条",
+    "wordpair.score_cutoff": "综合分低于它的不列出来",
+    "memes.max_len": "一条消息最长多少字还能当梗的上下文",
+    "memes.max_tokens": "梗最多由几个 token 组成",
+    "memes.cohesion_min": "凝聚度低于它的不进候选池",
+    "memes.cohesion_full": "凝聚度到这个值就打满分，再高不加分",
+    "memes.meme_cohesion_min": "判成「梗」而不是「通用短语」的凝聚度门槛",
+    "memes.burst_gap_h": "间隔超过这么久就算另一次爆发",
+    "memes.burst_share_max": "单次爆发占全部分布的比例上限，超了当异常",
+    "memes.burst_dur_max_h": "一次爆发最多持续几小时",
+    "memes.burst_nb_max": "最多允许几次爆发",
+    "memes.meme_burst_share_max": "判梗时更严的爆发占比上限",
+    "memes.meme_burst_nb_max": "判梗时允许的爆发次数",
+    "memes.persona_min_clusters": "「我是 xxx」这类人设句要聚成几簇才算套路",
+    "memes.persona_min_senders": "人设句至少几个人用过",
+    "memes.persona_min_len": "人设句最短多少字才判",
+    "memes.copy_len": "超过这个长度且高度重合，判成复制粘贴",
+    "memes.copy_overlap": "相邻两条重合多少字算复制粘贴",
+    "memes.pure_text_only": "只要纯文本消息（带图带表情的整条跳过）；改了要重建梗阶段1",
+    "memes.slots_top": "每条梗展示左右各几个搭配词",
+    "shortmeme.min_freq": "短梗候选的最少出现次数",
+    "shortmeme.min_occ": "短梗候选的最少出现条数（与出现次数分开算）",
+    "shortmeme.min_senders": "至少几个人用过",
+    "shortmeme.min_frame_share": "同一个框架占比要到多少，才说明它不是随口一说",
+    "shortmeme.max_link_ratio": "带链接的比例超过它就不算梗（多半是转发文案）",
+    "shortmeme.max_span_tokens": "短梗最多由几个 token 组成",
+    "shortmeme.top_n": "短梗候选最多列几条",
+    "numeric.top_n": "数字串候选最多列几条",
+    "chains.max_skipped": "中间允许被几个人打断，还算同一条接龙",
+    "chains.min_count": "同一条接龙至少几条消息",
+    "chains.min_participants": "同一条接龙至少几个人参与",
+    "chains.min_chars": "参与接龙的消息最短几个字",
+    "chains.max_chars": "参与接龙的消息最长几个字",
+    "collapse.window_seconds": "多久之内的重复算同一次折叠",
+    "collapse.max_skipped": "折叠时中间允许被几个人打断",
+    "collapse.min_count": "重复几次才折",
+    "collapse.min_chars": "被折掉的消息最短几个字",
+    "collapse.max_chars": "被折掉的消息最长几个字",
+    "repeat.max_skipped": "复读中间允许被几个人打断",
+    "repeat.min_chars": "算复读的消息最短几个字",
+    "repeat.max_chars": "算复读的消息最长几个字",
 }
 
 #: 值类型推断不出来时的兜底。
@@ -458,7 +590,7 @@ def _build() -> Tuple[Dict[str, ParamSpec], List[str]]:
                 "kind": _kind_of(field, default),
                 "default": default,
                 "layer": _FIELD_LAYER.get(key, _GROUP_LAYER.get(group, "render")),
-                "hint": _GROUP_HINTS.get(group, ""),
+                "hint": _FIELD_HINTS.get(key) or _GROUP_HINTS.get(group, ""),
                 "level": 3,
             }
             if key in decorations:
@@ -467,7 +599,8 @@ def _build() -> Tuple[Dict[str, ParamSpec], List[str]]:
                 spec_kwargs.update(extra)
                 spec_kwargs["label"] = label
                 spec_kwargs["level"] = level
-                if hint:
+                #: 字段级说明优先（_FIELD_HINTS 是逐字段维护的），装饰项那句只兜空
+                if hint and not _FIELD_HINTS.get(key):
                     spec_kwargs["hint"] = hint
             if key in _DERIVED:
                 spec_kwargs["derived"] = True
@@ -657,11 +790,16 @@ def apply_snapshot(options: Any, snapshot: Mapping[str, Any]) -> Any:
     return apply(options, usable)
 
 def changed_keys(before: Mapping[str, Any], after: Mapping[str, Any]) -> List[str]:
-    """两份 values() 之间真正变了的键（顺序按注册表）。"""
+    """两份 values() 之间真正变了的键（顺序按注册表）。
+
+    比较前两边都过一遍 ``_jsonable``：快照从 JSON 读回来时数组是 list，而
+    ``validate`` 校验出来的字符串数组是 tuple —— 直接比会把「一个都没改」判成
+    「改了 exclude_uins / only_uins / extra_words」，进而把 l1 拖进重跑集合。
+    """
 
     out: List[str] = []
     for key in order():
-        if before.get(key) != after.get(key):
+        if _jsonable(before.get(key)) != _jsonable(after.get(key)):
             out.append(key)
     return out
 

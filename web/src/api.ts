@@ -2,7 +2,9 @@
 // 说明：report.json 是唯一的数据契约；其余接口都是「拿报告 / 出 HTML / 拉主题 / 跑分析」。
 // 所有地址都以 /api 开头，开发期由 vite proxy 转到 http://127.0.0.1:8765。
 
-import type { Plan, Report, Theme, TopWord, WordPair } from './types'
+import type {
+  ParamsPayload, Plan, ReanalyzeResult, Report, Theme, TopWord, WordPair
+} from './types'
 
 export const API_BASE = '/api'
 
@@ -17,6 +19,8 @@ export interface ProgressEvent {
   cancelling?: boolean
   report_id?: string
   reportId?: string
+  /** 重新分析时后端报告这次实际重跑了哪几层（job.layers） */
+  layers?: string[]
 }
 
 /** 隐私档：private = 不脱敏（默认）／share／public。生成时生效，不是渲染时打码。 */
@@ -31,6 +35,8 @@ export interface UploadOptions {
   aiEnabled?: boolean
   apiKey?: string
   privacyMode?: PrivacyMode
+  /** 参数面板挑的那一组（key -> value）。后端按注册表校验，认不出的键会被丢掉。 */
+  params?: Record<string, unknown>
 }
 
 export class ApiError extends Error {
@@ -103,6 +109,11 @@ export async function uploadExport(file: File, options: UploadOptions = {}): Pro
   if (options.endDate) form.append('end_date', options.endDate)
   if (options.aiEnabled) form.append('ai_enabled', 'true')
   if (options.privacyMode) form.append('privacy_mode', options.privacyMode)
+  //: 参数走一个 JSON 串而不是一百多个 Form 字段：注册表随时加参数，逐个列出来每加
+  //: 一个都得改签名、改前端、改用例。后端 _params_form 负责解析与校验。
+  if (options.params && Object.keys(options.params).length) {
+    form.append('params', JSON.stringify(options.params))
+  }
 
   let res: Response
   try {
@@ -535,4 +546,93 @@ export async function exportPlan(id: string): Promise<PlanExportResult> {
 /** 候选包里的头像地址。name 是候选包 avatars 里的文件名（形如 a0001.webp）。 */
 export function avatarUrl(id: string, name: string): string {
   return API_BASE + '/avatar/' + encodeURIComponent(id) + '/' + encodeURIComponent(name)
+}
+
+
+/* ------------------------------------------------- 参数注册表（§1.6 参数全开放） */
+// 注册表由后端 app/core/params.py 出：126 个参数、每组一行说明、每个参数自带重跑层。
+// 前端不做任何「哪些参数要重跑」的判断，只按 layer 显示代价。
+
+/** 上传前的参数面板：只要注册表 + 我的默认（不需要 report_id）。 */
+export async function fetchParamSchema(): Promise<ParamsPayload> {
+  const res = await fetch(API_BASE + '/params')
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  return normalizeParams(await res.json())
+}
+
+/** 这份报告的参数：注册表 + 它自己当前用的那一组 + 我的默认。 */
+export async function fetchParams(id: string): Promise<ParamsPayload> {
+  let res: Response
+  try {
+    res = await fetch(API_BASE + '/params/' + encodeURIComponent(id))
+  } catch {
+    throw new ApiError('连不上后端服务')
+  }
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  return normalizeParams(await res.json())
+}
+
+function normalizeParams(raw: unknown): ParamsPayload {
+  const data = (raw ?? {}) as Record<string, unknown>
+  const groups = Array.isArray(data.groups) ? (data.groups as ParamsPayload['groups']) : []
+  return {
+    groups,
+    values: asRecord(data.values),
+    defaults: asRecord(data.defaults),
+    saved: asRecord(data.saved),
+    levels: asRecord(data.levels) as Record<string, number>,
+    layers: Array.isArray(data.layers) ? (data.layers as ParamsPayload['layers']) : [],
+    total: Number(data.total) || 0
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
+}
+
+/** 把一组参数存成「我的默认」；clear = true 清空。 */
+export async function saveParamDefaults(
+  values: Record<string, unknown> | null
+): Promise<Record<string, unknown>> {
+  let res: Response
+  try {
+    res = await fetch(API_BASE + '/params/defaults', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(values === null ? { clear: true } : { values })
+    })
+  } catch {
+    throw new ApiError('连不上后端服务')
+  }
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  const data = (await res.json()) as Record<string, unknown>
+  return asRecord(data.values)
+}
+
+/**
+ * 带新参数重新分析这份报告。只传改动过的项，服务端自己 diff 出脏集合。
+ * 返回 stage='unchanged' 表示一个参数都没变、没有重跑。
+ */
+export async function reanalyze(id: string, values: Record<string, unknown>): Promise<ReanalyzeResult> {
+  let res: Response
+  try {
+    res = await fetch(API_BASE + '/reanalyze/' + encodeURIComponent(id), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ values })
+    })
+  } catch {
+    throw new ApiError('连不上后端服务')
+  }
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  const data = (await res.json()) as Record<string, unknown>
+  return {
+    reportId: String(data.report_id ?? id),
+    stage: String(data.stage ?? ''),
+    message: data.message === undefined ? undefined : String(data.message),
+    changed: Array.isArray(data.changed) ? (data.changed as string[]) : [],
+    layers: Array.isArray(data.layers) ? (data.layers as string[]) : [],
+    estimate: Number(data.estimate) || 0,
+    values: asRecord(data.values)
+  }
 }
