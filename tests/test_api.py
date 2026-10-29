@@ -22,9 +22,11 @@ xfailed（不算失败）；将来实现修好后会变成 xpass，也不会让�
 
 from __future__ import annotations
 
+import io
 import json
 import sqlite3
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from itertools import count
 from pathlib import Path
@@ -98,6 +100,19 @@ def _sync_report(api, name: str = "测试群") -> dict:
     )
     assert resp.status_code == 200, resp.text
     return resp.json()
+
+
+def _avatar_zip(uin: str = "10001", name: str = "夜猫") -> bytes:
+    """造一份只有一个头像的 zip，文件名格式与 QCE 导出一致（<昵称>_<uin>.png）。"""
+
+    from PIL import Image  # noqa: PLC0415  (只有这一个用例需要它)
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (120, 120), (10, 20, 30)).save(buffer, format="PNG")
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("%s_%s.png" % (name, uin), buffer.getvalue())
+    return archive.getvalue()
 
 
 # --------------------------------------------------------------- 夹具
@@ -1719,6 +1734,74 @@ def test_重新分析会保留取舍方案(api, report):
 
     payload = api.client.get("/api/report/%s" % report_id).json()
     assert "night_owl" not in payload["leaderboards"]
+
+
+def test_重新分析之后头像还在(api):
+    """重新分析不许把头像丢掉。
+
+    真实现场：上传时带头像包的报告，点一次「重新分析」，头像全没了。
+    根因是头像包在 uploads/ 里被改名成 `<rid>-avatars.zip`，而 pipeline 的
+    find_avatar_zip 只按 `group_avatars_<群名>_<群号>_<ts>.zip` 匹配同目录，
+    于是重新分析重建 options 时 avatars_path 是空的 —— 不报错，只是产出一份
+    没有头像的报告，用户分享出去才发现。
+    """
+
+    pytest.importorskip("PIL")
+
+    raw = _export_bytes(api.src, "带头像")
+    resp = api.client.post(
+        "/api/report/sync",
+        files={
+            "file": ("export.json", raw, "application/json"),
+            "avatars": ("avatars.zip", _avatar_zip(), "application/zip"),
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    report_id = resp.json()["report_id"]
+    assert report_id
+
+    before = api.client.get("/api/report/%s" % report_id).json()
+    assert before["avatars"].get("10001", "").startswith("data:image/webp;base64,")
+
+    again = api.client.post("/api/reanalyze/%s" % report_id, json={"values": {"analyze.top_n": 5}})
+    assert again.status_code == 200, again.text
+    assert again.json()["changed"] == ["analyze.top_n"]
+    _wait_done(api.client, report_id)
+
+    after = api.client.get("/api/report/%s" % report_id).json()
+    assert after["avatars"].get("10001", "").startswith("data:image/webp;base64,")
+
+    #: 候选包那边的头像也得在：取舍页读的就是这份
+    candidates = api.client.get("/api/candidates/%s" % report_id).json()
+    assert candidates["avatars"].get("10001")
+    avatar_file = api.data_root / "candidates" / report_id / "avatars" / candidates["avatars"]["10001"]
+    assert avatar_file.exists()
+    assert avatar_file.read_bytes()[:4] == b"RIFF"
+
+
+def test_重新分析时头像包被删掉就不该再报有头像(api):
+    """头像包物理不在时不要把路径填回去，否则 pipeline 会当它有。"""
+
+    pytest.importorskip("PIL")
+
+    raw = _export_bytes(api.src, "删头像包")
+    resp = api.client.post(
+        "/api/report/sync",
+        files={
+            "file": ("export.json", raw, "application/json"),
+            "avatars": ("avatars.zip", _avatar_zip(), "application/zip"),
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    report_id = resp.json()["report_id"]
+
+    (api.data_root / "uploads" / (report_id + "-avatars.zip")).unlink()
+    again = api.client.post("/api/reanalyze/%s" % report_id, json={"values": {"analyze.top_n": 5}})
+    assert again.status_code == 200, again.text
+    _wait_done(api.client, report_id)
+
+    after = api.client.get("/api/report/%s" % report_id).json()
+    assert after["avatars"] == {}
 
 
 def test_重新分析拒绝没有源文件的报告(api, report):
