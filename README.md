@@ -43,6 +43,25 @@
   删除会连报告 json、索引行和上传的原始导出一起清掉（`data/uploads/<id>.json` 也删）。
 - **可取消**：分析中途点取消，会在下一个段边界停下，**磁盘上不留半份报告**（落盘是最后一段）。
 
+#### 三段式：候选 → 取舍 → 报告
+
+分析完不直接出报告，中间多了一层可以改的东西：
+
+1. **候选页**（`#/analyze/<id>`）—— 只读。看看这一轮算出了什么：消息数 / 成员数 / 榜数 /
+   候选行数，每个榜最多 200 行（正式报告默认只留 10 行）。
+2. **取舍页**（`#/select/<id>`）—— 三级可调：
+   - **榜级**：24 个榜要不要、谁先谁后、标题与单位叫什么。
+   - **行级**：删掉不想露脸的行，或把某个人顶到前面。
+   - **值级**：直接改任何一格的显示名与那句说明。**数值本身永远不许改** —— "4,363 条"
+     可以改成 "老王：四千多条"，但 4,363 这个数不会跟着变。
+3. **报告页**（`#/report/<id>`）—— 导出的正式报告，和以前完全一样。
+
+两个出口保证不比以前麻烦：**进来默认全选**（什么都不改直接导出 = 老样子），以及
+**记住上次选择**（挂在 localStorage，只记"哪些榜关掉了 / 标题单位改成什么"，人名不跨报告复用）。
+
+取舍方案只存**覆写字段**（`data/plans/<id>.json`），原始值永远在候选包里；导出时才把两者
+合起来写成 `data/reports/<id>.json`（头像从 `/api/avatar` 的独立文件回填成 data URI）。
+
 ### 隐私与分发
 
 - **三档隐私模式**（`private` / `share` / `public`），在**数据层**裁剪，不是前端遮一遮：
@@ -178,6 +197,7 @@ qqreport/
 │  │  ├─ themes.py          #   4 套主题 + 自定义主题加载
 │  │  ├─ avatars.py         #   头像压缩与 data URI 内嵌
 │  │  ├─ candidates.py      #   候选包落盘（candidates/<rid>/ + avatars/*.webp）
+│  │  ├─ plans.py           #   取舍方案：归一化 normalize_plan / 套用 apply_plan
 │  │  └─ ai.py              #   OpenAI 点评（可选、默认关闭）
 │  └─ infra/                # 基础设施
 │     ├─ paths.py           #   数据目录解析（绿色版 / LOCALAPPDATA）
@@ -185,8 +205,10 @@ qqreport/
 │     └─ log.py             #   日志
 ├─ web/                     # 前端（Vue 3 + Vite + TS）
 │  ├─ src/                  #   源码（views / components / themes / store）
+│  │  ├─ views/             #    Upload / Analyze / Select / Report / Members / Settings
+│  │  └─ lib/plan.ts        #    取舍方案的本地镜像（applyPlanView 与后端逐条对齐）
 │  └─ scripts/              #   构建辅助（单文件打包、自检、mock）
-├─ tests/                   # pytest 用例（15 个 test_*.py / 538 条 + 夹具）
+├─ tests/                   # pytest 用例（18 个 test_*.py / 650 条 + 夹具）
 ├─ tools/
 │  ├─ build.py              # PyInstaller 打包脚本
 │  ├─ build.spec            # 打包配置
@@ -295,7 +317,7 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 
 ### 5.7 HTTP 接口
 
-21 条 `/api` 路由，全部在 `app/api/reports.py` 的同一个 `APIRouter(prefix="/api")` 里。没有 OpenAPI 页面
+24 条 `/api` 路由，全部在 `app/api/reports.py` 的同一个 `APIRouter(prefix="/api")` 里。没有 OpenAPI 页面
 （`docs_url=None`），要看结构就读 `app/api/reports.py` 里的路由声明。
 
 | 方法 | 路径 | 作用 |
@@ -314,6 +336,10 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 | GET | `/api/report/{id}/exports` | 这份报告已经导出过哪些文件 |
 | POST | `/api/export/reveal` | 在资源管理器里定位一个导出文件（路径必须落在 `data/exports/` 内） |
 | GET | `/api/avatar/{id}/{name}` | 候选包里的头像（`candidates/<id>/avatars/a0001.webp`，白名单校验文件名） |
+| GET | `/api/candidates/{id}` | 候选包（与正式报告同形，榜单 200 行、24 个榜、头像给文件名） |
+| GET | `/api/plan/{id}` | 这份报告的取舍方案；没改过返回 `{"plan": null}`（**不是 404**） |
+| POST | `/api/plan/{id}` | 存取舍方案（归一化后落 `data/plans/<id>.json`；传 `null` = 清空） |
+| POST | `/api/export/{id}` | 把候选包套上 plan，写成正式报告（覆盖 `data/reports/<id>.json`） |
 | GET | `/api/report/{id}/words` | 热词 + 拼词建议 |
 | POST | `/api/report/{id}/words/merge` | 把拼词候选写进本机词表（下次分析生效） |
 | GET | `/api/themes` | 4 套内置主题 + `data/themes/` 里的自定义主题 |
