@@ -232,14 +232,40 @@ function onProgress(evt: ProgressEvent) {
   }
 }
 
-async function openReport(report: any, source: 'upload' | 'api' | 'local', id = '') {
+type Destination = 'report' | 'analyze'
+
+//: dest 决定分析完之后落到哪一页：
+//: 「analyze」= 刚跑完分析的这次（去看这一轮全量算出了什么，然后去取舍）；
+//: 「report」= 打开一份既有报告（历史列表 / 本地 report.json），直接看成品。
+async function openReport(
+  report: any,
+  source: 'upload' | 'api' | 'local',
+  id = '',
+  dest: Destination = 'report'
+) {
   setReport(report, source, id)
   progress.value = 1
   stage.value = '完成'
-  //: 有 id 就把 id 带进地址：刷新后 Report.vue 能凭这一个 id 直接回后端取。
+  //: 有 id 就把 id 带进地址：刷新后能凭这一个 id 直接回后端取。
   //: 没有 id 的是用户直接拖进来的本地 report.json（后端从没参与过），
   //: 只能保持不带 id，交给 Report.vue 用内存态渲染。
-  await router.push(id ? '/report/' + encodeURIComponent(id) : '/report')
+  if (!id) {
+    await router.push('/report')
+    return
+  }
+  const encoded = encodeURIComponent(id)
+  await router.push((dest === 'analyze' ? '/analyze/' : '/report/') + encoded)
+}
+
+//: 历史列表里的「取舍」入口：不重新分析，直接进取舍页。
+async function openSelect(item: ReportSummary) {
+  if (busy.value) return
+  if (!item.exists) {
+    errorMsg.value = '这份报告的文件已经不在了（只剩索引），建议点右侧按钮移除'
+    return
+  }
+  errorMsg.value = ''
+  await router.push('/select/' + encodeURIComponent(item.id))
 }
 
 async function start() {
@@ -292,7 +318,7 @@ async function start() {
     log('已上传，等待后端解析')
     progress.value = 0.08
     if (handle.report) {
-      await openReport(handle.report, 'api', id)
+      await openReport(handle.report, 'api', id, 'analyze')
       busy.value = false
       return
     }
@@ -328,7 +354,7 @@ async function start() {
         try {
           const report = await fetchReport(id)
           cancelStream = null
-          await openReport(report, 'api', id)
+          await openReport(report, 'api', id, 'analyze')
         } catch (err) {
           errorMsg.value = err instanceof Error ? err.message : String(err)
         } finally {
@@ -596,6 +622,15 @@ const hasLast = computed(() => dataSource.value !== 'none')
               <template v-if="item.jsonBytes"> · {{ bytes(item.jsonBytes) }}</template>
               <template v-if="!item.exists"> · 文件已丢失</template>
             </span>
+          </button>
+          <button
+            class="btn btn-sm btn-ghost history-select"
+            type="button"
+            :disabled="busy || !item.exists"
+            title="不重新分析，直接去挑这次要放进报告的东西"
+            @click="openSelect(item)"
+          >
+            取舍
           </button>
           <button
             class="btn btn-sm btn-ghost history-del"

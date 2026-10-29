@@ -216,3 +216,36 @@ export interface BoardView {
   entries: BoardEntry[]
   items: BoardItem[]
 }
+
+/* ------------------------------------------------------- 取舍（plan）数据契约 */
+// 契约在 app/render/plans.py。三条铁律：
+// ① plan 只存覆写字段，原始值永远在候选包里；
+// ② 值级只放行 name 与 display —— value 永远不许被 plan 碰到；
+// ③ items 型四榜（接龙 / 复读 / 梗 / 单文件最大）v1 只支持榜级。
+
+/** 一行的可改字段。只改展示，不动 value。 */
+export interface PlanCell {
+  name?: string
+  display?: string
+}
+
+/** 一个榜的取舍覆写。缺省 = 全用候选包原值。 */
+export interface PlanBoard {
+  key: string
+  /** false = 整榜不出现在报告里；缺省 true */
+  on?: boolean
+  /** 1-based 排位，越小越靠前 */
+  order?: number
+  title?: string
+  unit?: string
+  /** 要删的行：按 sender_key → uin → name 逐级退化寻址（与后端 _row_key 同链） */
+  drop?: string[]
+  /** 要提到最前的行，数组顺序即最终顺序 */
+  pin?: string[]
+  cells?: Record<string, PlanCell>
+}
+
+export interface Plan {
+  version: number
+  boards: PlanBoard[]
+}

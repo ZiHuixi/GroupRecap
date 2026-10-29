@@ -2,7 +2,7 @@
 // 说明：report.json 是唯一的数据契约；其余接口都是「拿报告 / 出 HTML / 拉主题 / 跑分析」。
 // 所有地址都以 /api 开头，开发期由 vite proxy 转到 http://127.0.0.1:8765。
 
-import type { Report, Theme, TopWord, WordPair } from './types'
+import type { Plan, Report, Theme, TopWord, WordPair } from './types'
 
 export const API_BASE = '/api'
 
@@ -453,4 +453,86 @@ export async function generateCopy(payload: {
   if (!res.ok) throw new ApiError(await readError(res), res.status)
   const data = (await res.json()) as Record<string, unknown>
   return String(data.text ?? data.copy ?? '')
+}
+
+/* --------------------------------------------------------------- 取舍（plan） */
+// 三段流水线：POST /report 分析 → GET /candidates/{id} 浏览候选（top_n=200、头像外置）
+// → POST /plan/{id} 存取舍 → POST /export/{id} 落盘成正式报告。
+// plan 只存覆写字段，原始值永远在候选包里；值级只有 name 与 display。
+
+/** 取候选包：与正式报告同形，差别只有 top_n=200 和 avatars 是文件名（走 avatarUrl）。 */
+export async function fetchCandidates(id: string): Promise<Report> {
+  const res = await fetch(API_BASE + '/candidates/' + encodeURIComponent(id))
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  let data: unknown
+  try {
+    data = await res.json()
+  } catch {
+    //: 静态托管会把 404 兜成 index.html，JSON.parse 在这里就炸了 —— 报同一句话。
+    throw new ApiError('候选包不存在（可能已经删除，或者分析还没跑完）')
+  }
+  if (looksLikeReport(data)) return data as Report
+  throw new ApiError('候选包不存在（可能已经删除，或者分析还没跑完）')
+}
+
+/** 读已存的取舍。没改过时返回 null（不是 404）。 */
+export async function fetchPlan(id: string): Promise<Plan | null> {
+  const res = await fetch(API_BASE + '/plan/' + encodeURIComponent(id))
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  const data = (await res.json()) as Record<string, unknown>
+  const plan = data.plan
+  if (!plan || typeof plan !== 'object') return null
+  const boards = (plan as Record<string, unknown>).boards
+  if (!Array.isArray(boards)) return null
+  return plan as Plan
+}
+
+/** 存取舍。传 null 等于清空（回到全量）。返回后端归一化后的 plan。 */
+export async function savePlan(id: string, plan: Plan | null): Promise<Plan> {
+  let res: Response
+  try {
+    res = await fetch(API_BASE + '/plan/' + encodeURIComponent(id), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan })
+    })
+  } catch {
+    throw new ApiError('连不上后端服务')
+  }
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  const data = (await res.json()) as Record<string, unknown>
+  const saved = data.plan as Plan | undefined
+  return saved && Array.isArray(saved.boards) ? saved : { version: 1, boards: [] }
+}
+
+export interface PlanExportResult {
+  reportId: string
+  path: string
+  bytes: number
+  topN: number
+  boards: number
+}
+
+/** 按当前 plan 导出：覆盖写成正式 report.json，之后报告页看到的就是取舍后的版本。 */
+export async function exportPlan(id: string): Promise<PlanExportResult> {
+  let res: Response
+  try {
+    res = await fetch(API_BASE + '/export/' + encodeURIComponent(id), { method: 'POST' })
+  } catch {
+    throw new ApiError('连不上后端服务')
+  }
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  const data = (await res.json()) as Record<string, unknown>
+  return {
+    reportId: String(data.report_id ?? id),
+    path: String(data.path ?? ''),
+    bytes: Number(data.bytes) || 0,
+    topN: Number(data.topN) || 0,
+    boards: Number(data.boards) || 0
+  }
+}
+
+/** 候选包里的头像地址。name 是候选包 avatars 里的文件名（形如 a0001.webp）。 */
+export function avatarUrl(id: string, name: string): string {
+  return API_BASE + '/avatar/' + encodeURIComponent(id) + '/' + encodeURIComponent(name)
 }

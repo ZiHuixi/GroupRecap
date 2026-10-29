@@ -24,6 +24,22 @@ export const router = createRouter({
       meta: { title: '年度报告' }
     },
     {
+      // 分析完之后先落到候选页：这一轮全量算出了什么，只读不做取舍。
+      path: '/analyze/:id',
+      name: 'analyze',
+      component: () => import('./views/Analyze.vue'),
+      props: true,
+      meta: { title: '候选' }
+    },
+    {
+      // 取舍页（Phase B）：勾选 + 调参 + 改值，导出前把 plan 存到后端。
+      path: '/select/:id',
+      name: 'select',
+      component: () => import('./views/Select.vue'),
+      props: true,
+      meta: { title: '取舍' }
+    },
+    {
       path: '/members/:id?',
       name: 'members',
       component: () => import('./views/Members.vue'),

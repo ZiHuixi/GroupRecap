@@ -15,8 +15,13 @@ const props = withDefaults(
     limit?: number
     /** 数值单位换算（如 MB → GB），默认原样 */
     format?: (value: number) => string
+    /**
+     * 头像地址。默认不传 = 用名字首字占位。
+     * 取舍页 / 候选页要传：那里的头像在候选包里是文件名，得走 /api/avatar。
+     */
+    avatar?: (row: BoardEntry) => string
   }>(),
-  { unit: '', limit: 8, format: undefined }
+  { unit: '', limit: 8, format: undefined, avatar: undefined }
 )
 
 const rows = computed(() => {
@@ -30,6 +35,7 @@ const rows = computed(() => {
       name: String(entry.name ?? entry.uin ?? '未知'),
       uin: String(entry.uin ?? ''),
       display: entry.display || (props.format ? props.format(value) : num(value) + (props.unit ? ' ' + props.unit : '')),
+      avatarSrc: props.avatar ? props.avatar(entry) : '',
       value,
       ratio: value / max
     }
@@ -48,7 +54,7 @@ function medal(rank: number): string {
   <ol v-else class="rank-list">
     <li v-for="row in rows" :key="row.key" class="rank-row" :class="medal(row.rank)">
       <span class="rank-no num">{{ row.rank }}</span>
-      <Avatar :name="row.name" :size="26" />
+      <Avatar :src="row.avatarSrc" :name="row.name" :size="26" />
       <div class="rank-main">
         <div class="rank-line">
           <span class="rank-name" :title="row.name">{{ row.name }}</span>

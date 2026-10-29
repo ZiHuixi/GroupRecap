@@ -16,8 +16,12 @@ const nav = computed(() => [
   { name: 'settings', label: '设置', to: '/settings' }
 ])
 
+//: 候选页与取舍页都属于「报告」这条线（同一份报告的不同阶段），
+//: 高亮跟着报告走，否则点进去顶部导航一个亮项都没有。
+const REPORT_ROUTES = new Set(['report', 'members', 'analyze', 'select'])
+
 const activeName = computed(() => {
-  if (route.name === 'report' || route.name === 'members') return 'report'
+  if (REPORT_ROUTES.has(String(route.name ?? ''))) return 'report'
   return String(route.name ?? '')
 })
 
