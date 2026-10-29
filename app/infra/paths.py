@@ -56,6 +56,11 @@ class DataPaths:
     candidates: Path
     #: 取舍方案根目录：plans/<report_id>.json，用户在取舍界面每改一次就写一次。
     plans: Path
+    #: 导出产物目录：exports/<report_id>-<名字>.html / .png。
+    #: 存在的唯一理由：**由服务端写盘**，不依赖浏览器把 blob 存到哪个目录 ——
+    #: 受限环境下浏览器落盘会被拒（用户报的「没有权限在此位置保存文件」），
+    #: 而后端进程本来就有这个目录的写权限。
+    exports: Path
     db: Path
     portable: bool
 
@@ -66,6 +71,7 @@ class DataPaths:
             self.reports,
             self.candidates,
             self.plans,
+            self.exports,
             self.cache,
             self.logs,
         ):
@@ -79,6 +85,7 @@ class DataPaths:
             "reports": str(self.reports),
             "candidates": str(self.candidates),
             "plans": str(self.plans),
+            "exports": str(self.exports),
             "cache": str(self.cache),
             "logs": str(self.logs),
             "db": str(self.db),
@@ -95,6 +102,7 @@ def _build(root: Path, portable: bool) -> DataPaths:
         logs=root / "logs",
         candidates=root / "candidates",
         plans=root / "plans",
+        exports=root / "exports",
         db=root / "qqreport.db",
         portable=portable,
     )

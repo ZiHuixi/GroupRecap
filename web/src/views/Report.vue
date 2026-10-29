@@ -25,10 +25,20 @@ import {
   weekdays,
   words
 } from '../store'
-import { fetchReport, fetchReports, downloadReportHtml, fetchReportWords, generateCopy, mergeWords } from '../api'
+import {
+  exportReportHtml,
+  exportReportPng,
+  fetchReport,
+  fetchReports,
+  fetchReportWords,
+  generateCopy,
+  mergeWords,
+  revealExport
+} from '../api'
+import type { ExportResult } from '../api'
 import type { WordPair } from '../types'
 import { daysBetween, num, pct, dateRange, bytes, WEEKDAYS, MONTHS } from '../lib/format'
-import { exportNodeToPng, safeFilename } from '../lib/png'
+import { dataUrlToBlob, domToPngDataUrl, exportNodeToPng, safeFilename } from '../lib/png'
 import BarChart from '../components/BarChart.vue'
 import StatTile from '../components/StatTile.vue'
 import Avatar from '../components/Avatar.vue'
@@ -59,6 +69,9 @@ const busyHtml = ref(false)
 const pngError = ref('')
 const pngOk = ref('')
 const pageRef = ref<HTMLElement | null>(null)
+//: 最近一次成功导出的绝对路径。有它就在提示条上多给一个「打开所在文件夹」——
+//: 这是「后端写盘」相对「浏览器下载」唯一少掉的东西（没有下载栏气泡）。
+const lastExport = ref<{ path: string; name: string } | null>(null)
 
 /* ---------------------------------------------------- 远程报告（/report/:id） */
 
@@ -344,19 +357,42 @@ async function loadExtras() {
 
 /* ---------------------------------------------------- 工具条动作 */
 
+/** 统一处理「导出成功」：记住路径、给一句带位置的话、几秒后自己清掉。 */
+function markExported(result: ExportResult, seconds = 8000) {
+  lastExport.value = { path: result.path, name: result.name }
+  pngOk.value = `已保存到 ${result.dir}`
+  setTimeout(() => (pngOk.value = ''), seconds)
+}
+
+/**
+ * 导出 PNG。
+ *
+ * 两条路，按「有没有后端 id」分：
+ *
+ *   * 有 id（后端报告）→ 浏览器画图，**字节交给后端写盘**。这条路是用户报的
+ *     「没有权限在此位置保存文件」的正解：落盘在服务端，浏览器全程不碰磁盘。
+ *   * 没有 id（本地拖进来的 report.json）→ 只能走浏览器下载，没有后端可用；
+ *     那条路失败时浏览器自己弹窗，我们拦不住，所以提示语里写一句。
+ */
 async function exportPng() {
   if (!pageRef.value || busyPng.value) return
   busyPng.value = true
   pngError.value = ''
   pngOk.value = ''
+  lastExport.value = null
   const prevTab = tab.value
   try {
-    // 导出时把当前 tab 内的内容都保留；这里只导出当前 tab 所在的整块报告，稳妥且不会太长
     const node = pageRef.value
     const name = safeFilename(`${groupName.value}-年度报告-${prevTab}`)
-    await exportNodeToPng(node, { filename: name, scale: 2, padding: 0 })
-    pngOk.value = '长图已开始下载'
-    setTimeout(() => (pngOk.value = ''), 4000)
+    if (dataSource.value === 'api' && reportId.value) {
+      const dataUrl = await domToPngDataUrl(node, { scale: 2, padding: 0 })
+      const blob = dataUrlToBlob(dataUrl)
+      markExported(await exportReportPng(reportId.value, blob, name))
+    } else {
+      await exportNodeToPng(node, { filename: name, scale: 2, padding: 0 })
+      pngOk.value = '长图已交给浏览器下载（本地文件模式没有后端，存到哪由浏览器决定）'
+      setTimeout(() => (pngOk.value = ''), 8000)
+    }
   } catch (err) {
     pngError.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -364,6 +400,7 @@ async function exportPng() {
   }
 }
 
+/** 导出 HTML。后端拼好的 standalone 页面由后端自己写盘，前端只拿路径。 */
 async function exportHtml() {
   if (busyHtml.value) return
   if (dataSource.value === 'local' || !reportId.value) {
@@ -374,12 +411,25 @@ async function exportHtml() {
   }
   busyHtml.value = true
   pngError.value = ''
+  pngOk.value = ''
+  lastExport.value = null
   try {
-    await downloadReportHtml(reportId.value, safeFilename(groupName.value + '-年度报告', '年度报告') + '.html')
+    markExported(await exportReportHtml(reportId.value, safeFilename(groupName.value + '-年度报告', '年度报告')))
   } catch (err) {
     pngError.value = err instanceof Error ? err.message : String(err)
   } finally {
     busyHtml.value = false
+  }
+}
+
+/** 在资源管理器里定位刚导出的文件。 */
+async function revealLastExport() {
+  if (!lastExport.value) return
+  try {
+    await revealExport(lastExport.value.path)
+  } catch (err) {
+    pngOk.value = ''
+    pngError.value = err instanceof Error ? err.message : String(err)
   }
 }
 
@@ -411,7 +461,10 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
       <div class="report-bar">
         <Toolbar :busy-png="busyPng" :busy-html="busyHtml" :html-enabled="htmlEnabled" @png="exportPng" @html="exportHtml" @print="printPage" />
         <p v-if="pngError" class="bar-msg err">{{ pngError }}</p>
-        <p v-else-if="pngOk" class="bar-msg ok">{{ pngOk }}</p>
+        <p v-else-if="pngOk" class="bar-msg ok">
+          {{ pngOk }}
+          <button v-if="lastExport" class="bar-link" type="button" @click="revealLastExport">打开所在文件夹</button>
+        </p>
       </div>
 
       <!-- 报告主体（PNG 导出目标） -->
@@ -798,6 +851,23 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
 
 .bar-msg.ok {
   color: var(--accent);
+}
+
+.bar-link {
+  margin-left: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  opacity: 0.85;
+}
+
+.bar-link:hover {
+  opacity: 1;
 }
 
 .report-body {

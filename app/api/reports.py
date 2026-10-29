@@ -10,7 +10,10 @@
 * GET  /api/report/{id}/status     轮询进度（SSE 不可用时的退路）
 * GET  /api/report/{id}/events     SSE 进度流
 * POST /api/report/{id}/cancel     取消一个还在跑的任务
-* GET  /api/report/{id}/html       自包含 HTML
+* GET  /api/report/{id}/html       自包含 HTML（浏览器下载，保留兼容）
+* POST /api/report/{id}/export     导出产物**写到服务端** data/exports/（HTML / PNG）
+* GET  /api/report/{id}/exports    这份报告已经导出过哪些文件
+* POST /api/export/reveal          在系统文件管理器里定位一个导出文件
 * GET  /api/report/{id}/words      热词（给「拼词微调」面板用）
 * POST /api/report/{id}/words/merge  手工合并两个词
 * GET  /api/themes                 主题列表
@@ -32,13 +35,15 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import json
 import re
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from ..infra import db as db_module
@@ -48,6 +53,7 @@ from ..infra import paths as paths_module
 from ..ingest.privacy import MODE_FIELDS
 from ..pipeline import AnalysisResult, AnalyzeOptions, new_report_id, run_analysis
 from ..render import candidates as candidates_module
+from ..render import exports as exports_module
 from .jobs import REGISTRY, start_job
 
 router = APIRouter(prefix="/api")
@@ -612,6 +618,8 @@ async def delete_report(report_id: str, request: Request) -> Dict[str, Any]:
     #: 里面的 sender_key（plan 里存的就是那些 key）。
     candidates_module.remove_candidates(_paths(request).candidates, report_id)
     _unlink_quietly(_paths(request).plans / (report_id + ".json"))
+    #: 导出产物里嵌着完整报告 JSON，报告删了它们就是没人认领的数据副本
+    exports_module.remove_exports(_paths(request).exports, report_id)
 
     if not file_removed and not index_removed:
         raise _bad("没有这个报告: %s" % report_id, 404)
@@ -665,6 +673,168 @@ async def get_avatar(report_id: str, name: str, request: Request) -> Response:
         media_type="image/webp",
         headers={"Cache-Control": "public, max-age=86400"},
     )
+
+
+def _data_url_suffix(header: str) -> str:
+    """从 `data:image/png;base64` 这样的头部判出后缀；判不出来抛 400。
+
+    只认 PNG 与 HTML 两种 —— 这个接口是导出用的，不是通用文件上传。
+    """
+
+    head = header.lower()
+    if "image/png" in head:
+        return ".png"
+    if "text/html" in head:
+        return ".html"
+    raise _bad("只支持导出 PNG 或 HTML，收到的是 %s" % (header.split(";")[0] or "空类型"))
+
+
+async def _export_body(request: Request) -> Tuple[str, str, bytes]:
+    """把导出请求体解开成 (后缀, 名字, 字节)。
+
+    两种形态都收：
+
+    * JSON：`{"name": "...", "dataUrl": "data:image/png;base64,..."}`
+    * 裸字节：`Content-Type: image/png`（或 `text/html`）+ `?name=...`
+
+    为什么要收裸字节：PNG 长图在 scale=2 下常到 10–20 MB，base64 会再胀 33%，
+    而前端本来就已经有一份 Blob 了 —— 直接把 blob 当请求体发，少一次编解码。
+    """
+
+    content_type = (request.headers.get("content-type") or "").lower()
+    if "application/json" in content_type:
+        body = await _json_body(request)
+        data_url = str(body.get("dataUrl") or "").strip()
+        if not data_url:
+            raise _bad("请求体里缺 dataUrl")
+        header, sep, payload = data_url.partition(",")
+        if not sep or ";base64" not in header.lower():
+            raise _bad("dataUrl 必须是 base64 编码的 data URL")
+        suffix = _data_url_suffix(header)
+        try:
+            data = base64.b64decode(payload, validate=True)
+        except (ValueError, binascii.Error) as exc:
+            raise _bad("dataUrl 不是合法的 base64") from exc
+        return suffix, str(body.get("name") or "").strip(), data
+
+    #: 裸字节的形态下类型由 Content-Type 决定，不猜后缀
+    head = content_type.split(";")[0].strip()
+    suffix = ""
+    if head == "image/png":
+        suffix = ".png"
+    elif head in {"text/html", "application/xhtml+xml"}:
+        suffix = ".html"
+    data = await request.body()
+    if not suffix:
+        raise _bad("裸字节导出必须在 Content-Type 里写明 image/png 或 text/html")
+    if not data:
+        raise _bad("请求体是空的")
+    return suffix, str(request.query_params.get("name") or "").strip(), data
+
+
+@router.post("/report/{report_id}/export")
+async def create_export(report_id: str, request: Request) -> Dict[str, Any]:
+    """把导出产物写到服务端 data/exports/，返回绝对路径。
+
+    **这是本程序唯一推荐的导出方式**。走浏览器 `<a download>` 的那条路（
+    `GET /report/{id}/html`）保留着兼容，但它把落盘交给浏览器，在受限环境里
+    会弹「没有权限在此位置保存文件」—— 失败发生在浏览器内部，我们既拿不到
+    异常也写不进日志。后端写盘则是确定性的：写成功了就一定有这个文件。
+    """
+
+    if not _REPORT_ID_RE.match(str(report_id or "")):
+        raise _bad("没有这个报告: %s" % report_id, 404)
+    suffix, name, data = await _export_body(request)
+    try:
+        path = exports_module.write_export(
+            _paths(request).exports, report_id, name, suffix, data
+        )
+    except ValueError as exc:
+        raise _bad(str(exc)) from exc
+    except OSError as exc:
+        #: 磁盘满 / 目录被占用 / 杀软锁文件：这是真失败，必须说出来
+        raise _bad("导出写盘失败：%s" % exc, 500) from exc
+    return {
+        "ok": True,
+        "name": path.name,
+        "path": str(path),
+        "dir": str(path.parent),
+        "suffix": suffix,
+        "bytes": len(data),
+    }
+
+
+@router.post("/report/{report_id}/export/html")
+async def create_html_export(report_id: str, request: Request, name: str = Query("")) -> Dict[str, Any]:
+    """把自包含 HTML 直接写到服务端的 data/exports/，返回绝对路径。
+
+    为什么不复用 `POST /report/{id}/export`：那条要前端把整份 HTML（一份报告
+    的 standalone 通常是 1–3 MiB，带头像的报告能到 10 MiB 以上）先 fetch 下来
+    再上传回去 —— 白白多走两趟本机 HTTP。HTML 本来就是后端拼的，在这里写完
+    路径回给前端最省事。
+    """
+
+    if not _REPORT_ID_RE.match(str(report_id or "")):
+        raise _bad("没有这个报告: %s" % report_id, 404)
+    report = _load_report(report_id, request)
+    html = _standalone_html(report)
+    if html is None:
+        raise _bad(
+            "前端还没构建 standalone.html，导不出自包含 HTML；请先运行 npm run build:standalone",
+            503,
+        )
+    data = html.encode("utf-8")
+    try:
+        path = exports_module.write_export(
+            _paths(request).exports, report_id, name, ".html", data
+        )
+    except ValueError as exc:
+        raise _bad(str(exc)) from exc
+    except OSError as exc:
+        raise _bad("导出写盘失败：%s" % exc, 500) from exc
+    return {
+        "ok": True,
+        "name": path.name,
+        "path": str(path),
+        "dir": str(path.parent),
+        "suffix": ".html",
+        "bytes": len(data),
+    }
+
+
+@router.get("/report/{report_id}/exports")
+async def list_report_exports(report_id: str, request: Request) -> Dict[str, Any]:
+    """这份报告已经导出过哪些文件（修改时间新的在前）。"""
+
+    if not _REPORT_ID_RE.match(str(report_id or "")):
+        raise _bad("没有这个报告: %s" % report_id, 404)
+    rows = exports_module.list_exports(_paths(request).exports, report_id)
+    return {"exports": rows, "dir": str(_paths(request).exports)}
+
+
+@router.post("/export/reveal")
+async def reveal_export(request: Request) -> Dict[str, Any]:
+    """在文件管理器里选中刚导出的文件。
+
+    **只接受 data/exports/ 之内的路径**：这个接口会拿前端给的字符串去起
+    explorer 子进程，不做包含性检查的话它就是个「打开任意路径」的开关。
+    """
+
+    body = await _json_body(request)
+    raw = str(body.get("path") or "").strip()
+    if not raw:
+        raise _bad("缺 path")
+    root = _paths(request).exports
+    try:
+        target = Path(raw).resolve()
+        base = root.resolve()
+    except OSError as exc:
+        raise _bad("路径不合法：%s" % exc) from exc
+    if target != base and base not in target.parents:
+        raise _bad("只能定位 data/exports 下的文件", 403)
+    if not exports_module.reveal_in_explorer(target):
+        raise _bad("文件不在了，或者系统文件管理器打不开", 404)
+    return {"ok": True, "path": str(target)}
 
 
 @router.get("/alive")
@@ -759,35 +929,56 @@ async def stream_events(report_id: str) -> StreamingResponse:
     )
 
 
-@router.get("/report/{report_id}/html")
-async def get_html(report_id: str, request: Request) -> Response:
-    """自包含 HTML：把报告 JSON 塞进前端构建产物，单文件可离线打开。"""
+def _load_report(report_id: str, request: Request) -> Dict[str, Any]:
+    """取一份报告：内存里在跑的任务优先，否则读落盘的 reports/<id>.json。
+
+    抽出来是因为「出 HTML」现在有两条路（直接下载 / 服务端写盘），两条都必须
+    拿同一份数据 —— 复制一遍读盘逻辑，迟早会出现两条路给出不同内容的怪事。
+    """
 
     job = REGISTRY.get(report_id)
-    report: Optional[Dict[str, Any]] = None
     if job is not None and job.report is not None:
-        report = job.report
-    else:
-        path = _report_path(report_id, request)
-        if not path.exists():
-            raise _bad("没有这个报告: %s" % report_id, 404)
-        try:
-            report = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise _bad("报告文件损坏: %s" % report_id, 500) from exc
+        return job.report
+    path = _report_path(report_id, request)
+    if not path.exists():
+        raise _bad("没有这个报告: %s" % report_id, 404)
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise _bad("报告文件损坏: %s" % report_id, 500) from exc
+
+
+def _standalone_html(report: Dict[str, Any]) -> Optional[str]:
+    """把报告塞进 standalone.html 模板；模板缺失时返回 None。"""
 
     shell = _standalone_shell()
     if shell is None:
+        return None
+    payload = json.dumps(report, ensure_ascii=False, separators=(",", ":"))
+    # </script> 必须转义，否则报告正文里出现这个字符串会把页面截断
+    payload = payload.replace("</", "<\\/")
+    return shell.replace('"__QQREPORT_DATA__"', payload)
+
+
+@router.get("/report/{report_id}/html")
+async def get_html(report_id: str, request: Request) -> Response:
+    """自包含 HTML：把报告 JSON 塞进前端构建产物，单文件可离线打开。
+
+    **这是旧路**（交给浏览器下载，落盘发生在浏览器内部）。前端现在默认走
+    `POST /report/{id}/export/html`，那条路由把文件写在服务的 data/exports/ 里。
+    这条保留着，因为「另存为」的浏览器行为对某些用户仍然顺手，而且它是唯一
+    不依赖后端写权限的兜底。
+    """
+
+    report = _load_report(report_id, request)
+    html = _standalone_html(report)
+    if html is None:
         # 前端还没构建：退化成「下载 JSON」，比报 500 有用
         return Response(
             content=json.dumps(report, ensure_ascii=False),
             media_type="application/json",
             headers={"Content-Disposition": 'attachment; filename="%s.json"' % report_id},
         )
-    payload = json.dumps(report, ensure_ascii=False, separators=(",", ":"))
-    # </script> 必须转义，否则报告正文里出现这个字符串会把页面截断
-    payload = payload.replace("</", "<\\/")
-    html = shell.replace('"__QQREPORT_DATA__"', payload)
     return Response(
         content=html,
         media_type="text/html; charset=utf-8",
