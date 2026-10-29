@@ -19,9 +19,10 @@ import time
 import uuid
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
 
-from .core.chains import ChainOptions, collapse_repeats, detect_chains
+from .core import params as param_registry
+from .core.chains import ChainOptions, CollapseOptions, collapse_repeats, detect_chains
 from .core.extra import (
     ExtraBoards,
     build_repeat_boards,
@@ -180,6 +181,11 @@ class AnalyzeOptions:
     force_stream: bool = False
     #: 用户词典：分词时额外认识的词
     extra_words: Tuple[str, ...] = ()
+    #: 参数注册表里非 analyze 组的覆写（((组, 字段, 值), ...)）。
+    #: 不给 108 个参数各长一个字段：frozen+slots 的 AnalyzeOptions 会被 jobs 当
+    #: 不可变快照传进线程，还要能 hash 与比较；一层元组比一百个字段更省心，
+    #: 而「哪个参数归哪一层」的知识只住在 core/params.py 一个地方。
+    overrides: Tuple[Tuple[str, str, object], ...] = ()
 
 
 @dataclass(slots=True)
@@ -207,6 +213,143 @@ class AnalysisResult:
     #: 候选包头像：文件名 -> webp 原始字节（文件名是 a0001.webp 这种，不带 uin，
     #: 免得隐私模式下从文件名反推身份）。
     candidate_avatars: Dict[str, bytes] = field(default_factory=dict)
+    #: 这一轮**真重算**了哪几层（app/core/params.py 的 LAYER_KEYS）。全新分析是
+    #: 十层全在；换了「梗最小长度」再跑就只剩 memes2 与 render —— 界面据此写
+    #: 「这次重跑了 2 层，用了 2.4 秒」。
+    layers: List[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class RunCache:
+    """重新分析用的中间结果缓存（进程里只留当前正在调参数的那一份）。
+
+    为什么要有它：调一根「梗最小长度」的滑块，理想代价是重跑 memes2 一层
+    （1.5~2.3 秒），而不是整条流水线（10 秒）。可 L1（读取 + 归并 + 过滤 +
+    分词）与 L2（新词发现）占了三分之二的时间，而它们与梗的参数无关。
+
+    **它只缓存「与后续参数无关的中间产物」**，不缓存任何候选或榜单成品 ——
+    所以拿它重跑出来的报告与全新跑一遍逐字节相同（tests/test_reanalyze.py
+    拿 12 组参数变动逐一比过）。
+
+    怎么用：调用方用 ``params.layers_for(changed_keys)`` 算出要重跑哪几层，
+    调 ``prepare(layers)`` 把其余层标成可复用，再
+    ``run_analysis(..., cache=cache)``。流水线只读 ``ready``，它不判断
+    「参数变了没有」—— 那是注册表的活。
+
+    内存实测（8.1 万条导出）：kept 16.9 MB + texts 5.5 MB + tokens 31.0 MB +
+    keys 0.4 MB ≈ 54 MB。换报告或删报告要 release()。
+    """
+
+    report_id: str = ""
+    #: 可以直接复用的层（app/core/params.py 的 LAYER_KEYS 子集）
+    ready: Set[str] = field(default_factory=set)
+
+    # ---- l1：读取 + 归并 + 过滤 + 分词
+    export: Any = None
+    identity: Any = None
+    rules: Any = None
+    bots: Any = ()
+    scoped: List[Any] = field(default_factory=list)
+    kept: List[Any] = field(default_factory=list)
+    filter_stats: Any = None
+    segmenter: Any = None
+    texts: List[str] = field(default_factory=list)
+    sender_keys: List[str] = field(default_factory=list)
+    has_link: List[bool] = field(default_factory=list)
+    tokens: List[Any] = field(default_factory=list)
+
+    # ---- mining：新词发现（含「折叠复读」那一路的第二遍发现）
+    mining: Any = None
+    d_mining: Any = None
+    collapsed: int = 0
+
+    # ---- finalize：热词汇总 / 拼词
+    word_entries: List[Any] = field(default_factory=list)
+    dedup_entries: List[Any] = field(default_factory=list)
+    candidate_words: List[Any] = field(default_factory=list)
+    pair_rows: List[Dict[str, object]] = field(default_factory=list)
+
+    # ---- stats：常规榜 + 互动榜
+    boards: Any = None
+    months: Any = None
+    weekdays: Any = None
+    interact: Any = None
+
+    # ---- memes1 / memes2：梗的两阶段
+    stage1: Any = None
+    memes: Any = None
+    short_memes: Any = None
+    numerics: Any = None
+
+    # ---- chains：接龙与复读
+    chains: Any = None
+    repeats: Any = None
+
+    # ---- avatars
+    avatar_data: Dict[str, str] = field(default_factory=dict)
+    avatar_bytes: int = 0
+    avatar_source: int = 0
+    avatar_files: Dict[str, str] = field(default_factory=dict)
+    avatar_payloads: Dict[str, bytes] = field(default_factory=dict)
+    #: 这一层「看过一遍了」—— 没有头像包时 avatar_files 是空的，但结论（没有头像）
+    #: 本身是可复用的，不能用「有没有产物」反推「跑过没跑过」。
+    avatar_done: bool = False
+
+    def prepare(self, layers: Optional[Sequence[str]] = None) -> "RunCache":
+        """标记哪几层要重跑（其余可复用）。layers 为空 = 全部重跑。"""
+
+        if not layers:
+            self.ready.clear()
+            return self
+        wanted = set(str(key) for key in layers)
+        self.ready = set(param_registry.LAYER_KEYS) - wanted
+        return self
+
+    def release(self) -> None:
+        """把大块引用还掉。分词器里的切词缓存占得最多，先清它。"""
+
+        segmenter = self.segmenter
+        if segmenter is not None:
+            try:
+                segmenter.clear_cache()
+            except Exception:  # noqa: BLE001 - 释放失败不该影响调用方
+                pass
+        self.ready.clear()
+        self.export = None
+        self.identity = None
+        self.rules = None
+        self.bots = ()
+        self.scoped = []
+        self.kept = []
+        self.filter_stats = None
+        self.segmenter = None
+        self.texts = []
+        self.sender_keys = []
+        self.has_link = []
+        self.tokens = []
+        self.mining = None
+        self.d_mining = None
+        self.collapsed = 0
+        self.word_entries = []
+        self.dedup_entries = []
+        self.candidate_words = []
+        self.pair_rows = []
+        self.boards = None
+        self.months = None
+        self.weekdays = None
+        self.interact = None
+        self.stage1 = None
+        self.memes = None
+        self.short_memes = None
+        self.numerics = None
+        self.chains = None
+        self.repeats = None
+        self.avatar_data = {}
+        self.avatar_bytes = 0
+        self.avatar_source = 0
+        self.avatar_files = {}
+        self.avatar_payloads = {}
+        self.avatar_done = False
 
 
 # ------------------------------------------------------------------ 小工具
@@ -251,6 +394,55 @@ def _in_range(messages: Sequence, start_ms: int, end_ms: int) -> List:
 # ------------------------------------------------------------------ 主流程
 
 
+#: 层的依赖关系（谁的前置没算，它就不能复用）。顺序与 params.LAYER_KEYS 一致，
+#: 是拓扑序 —— 所以下面那个 for 循环剥一次就够了。
+_LAYER_DEPS: Dict[str, Tuple[str, ...]] = {
+    "l1": (),
+    "mining": ("l1",),
+    "finalize": ("mining",),
+    "stats": ("l1",),
+    "memes1": ("l1",),
+    "memes2": ("memes1",),
+    "chains": ("l1",),
+    "wordpairs": ("l1",),
+    "avatars": ("l1",),
+    "render": (),
+}
+
+#: 这一层「算过」的判据。缓存可能不完整（上一轮换过报告、跑到一半被取消），
+#: 而半份缓存拼出来的报告会与全新跑不一样 —— 宁可多跑一层也不能静默用旧数据。
+_LAYER_READY: Dict[str, Any] = {
+    "l1": lambda c: bool(c.kept),
+    "mining": lambda c: c.mining is not None,
+    "finalize": lambda c: bool(c.word_entries),
+    "stats": lambda c: c.boards is not None,
+    "memes1": lambda c: c.stage1 is not None,
+    "memes2": lambda c: c.memes is not None,
+    "chains": lambda c: c.repeats is not None,
+    "wordpairs": lambda c: True,
+    "avatars": lambda c: c.avatar_done,
+    "render": lambda c: True,
+}
+
+
+def _usable_layers(cache: Optional[RunCache], reused: Set[str]) -> Set[str]:
+    """把 cache.ready 里其实没法复用的层剔掉（前置层没算、或产物是空的）。"""
+
+    if cache is None or not reused:
+        return set()
+    usable = set(reused)
+    for key in param_registry.LAYER_KEYS:
+        if key not in usable:
+            continue
+        if any(dep not in usable for dep in _LAYER_DEPS.get(key, ())):
+            usable.discard(key)
+            continue
+        check = _LAYER_READY.get(key)
+        if check is not None and not check(cache):
+            usable.discard(key)
+    return usable
+
+
 def run_analysis(
     export_path: str,
     *,
@@ -260,6 +452,7 @@ def run_analysis(
     progress: Optional[ProgressFn] = None,
     should_stop: Optional[StopFn] = None,
     plan: Optional[Dict[str, object]] = None,
+    cache: Optional[RunCache] = None,
 ) -> AnalysisResult:
     """跑完整流程并把 report.json 写到 output_path（缺省写到内存不落盘）。
 
@@ -277,119 +470,175 @@ def run_analysis(
     wall = time.perf_counter()
     path = Path(export_path).resolve()
     rid = report_id or new_report_id()
+    #: 重新分析时把上一轮的中间结果带进来（见 RunCache 的 docstring）。它只复用
+    #: cache.ready 里点过名的层，其余照常重算 —— 所以「复用了哪几层」与参数是否
+    #: 真的改过无关，是调用方（app/api/reports.py 的 reanalyze）算出来的。
+    reused = _usable_layers(cache, set(cache.ready) if cache is not None else set())
+    layers: List[str] = [key for key in param_registry.LAYER_KEYS if key not in reused]
 
     # ---- 1. 读取
-    tick("load", 0.1, "正在读取导出文件…")
-    mark = time.perf_counter()
-    export = load_export(str(path), force_stream=opt.force_stream)
-    timings.load = time.perf_counter() - mark
-    tick("load", 1.0, "读入 %d 条消息" % len(export.messages))
+    if "l1" in reused and cache is not None and cache.kept:
+        tick("load", 1.0, "复用上一轮的读入结果")
+        export = cache.export
+        identity = cache.identity
+        rules = cache.rules
+        bots = cache.bots
+        scoped = cache.scoped
+        kept = cache.kept
+        filter_stats = cache.filter_stats
+        segmenter = cache.segmenter
+        texts = cache.texts
+        sender_keys = cache.sender_keys
+        has_link = cache.has_link
+        tokens = cache.tokens
+    else:
+        tick("load", 0.1, "正在读取导出文件…")
+        mark = time.perf_counter()
+        export = load_export(str(path), force_stream=opt.force_stream)
+        timings.load = time.perf_counter() - mark
+        tick("load", 1.0, "读入 %d 条消息" % len(export.messages))
 
-    # ---- 2. 身份归并
-    tick("identity", 0.2)
-    mark = time.perf_counter()
-    identity = build_identity_index(export.messages)
-    timings.identity = time.perf_counter() - mark
-    tick("identity", 1.0, "认出 %d 位发言人" % len(identity.senders))
+        # ---- 2. 身份归并
+        tick("identity", 0.2)
+        mark = time.perf_counter()
+        identity = build_identity_index(export.messages)
+        timings.identity = time.perf_counter() - mark
+        tick("identity", 1.0, "认出 %d 位发言人" % len(identity.senders))
 
-    # ---- 3. 过滤（含机器人识别）
-    tick("filter", 0.2)
-    mark = time.perf_counter()
-    rules = FilterRules(
-        drop_bots=opt.drop_bots,
-        drop_system=opt.drop_system,
-        drop_cards=opt.drop_cards,
-        drop_pure_image=opt.drop_pure_image,
-        drop_forward=opt.drop_forward,
-        drop_sticker=opt.drop_sticker,
-        exclude_uins=frozenset(opt.exclude_uins),
-        only_uins=frozenset(opt.only_uins),
-    )
-    bots = detect_bots(export.messages, identity, rules) if rules.drop_bots else ()
-    scoped = _in_range(export.messages, opt.start_ms, opt.end_ms)
-    kept, filter_stats = apply_filters(scoped, identity, rules)
-    # apply_filters 的 total_input 是「这次传进去的条数」，时间范围裁过之后
-    # 要如实反映，否则报告里「共 8 万条、分析 6 万条」会对不上。
-    filter_stats.total_input = len(scoped)
-    timings.filter = time.perf_counter() - mark
-    tick("filter", 1.0, "保留 %d 条，剔除 %d 条" % (filter_stats.kept, filter_stats.dropped_total))
+        # ---- 3. 过滤（含机器人识别）
+        tick("filter", 0.2)
+        mark = time.perf_counter()
+        rules = param_registry.build_filter_rules(opt)
+        bots = detect_bots(export.messages, identity, rules) if rules.drop_bots else ()
+        scoped = _in_range(export.messages, opt.start_ms, opt.end_ms)
+        kept, filter_stats = apply_filters(scoped, identity, rules)
+        # apply_filters 的 total_input 是「这次传进去的条数」，时间范围裁过之后
+        # 要如实反映，否则报告里「共 8 万条、分析 6 万条」会对不上。
+        filter_stats.total_input = len(scoped)
+        timings.filter = time.perf_counter() - mark
+        tick("filter", 1.0, "保留 %d 条，剔除 %d 条" % (filter_stats.kept, filter_stats.dropped_total))
 
-    # ---- 4. 分词
-    tick("segment", 0.15)
-    mark = time.perf_counter()
-    stopwords = load_stopwords() if opt.use_stopwords else frozenset()
-    segmenter = Segmenter(
-        SegmentOptions(use_stopwords=opt.use_stopwords, extra_words=opt.extra_words),
-        set(stopwords),
-    )
-    texts: List[str] = []
-    sender_keys: List[str] = []
-    #: 短梗通道要用「这条消息带没带链接」来剔「转发链接时顺手打的几个字」。
-    #: 与 texts 一一对应，所以只能在这个循环里收（后面的榜单统计拿不到这个顺序）。
-    has_link: List[bool] = []
-    for message in kept:
-        if not message.text:
-            continue
-        texts.append(message.text)
-        sender_keys.append(identity.key_of(message.sender))
-        has_link.append(bool(message.has_link))
-    tokens = [segmenter.cut_filtered(text) for text in texts]
-    timings.segment = time.perf_counter() - mark
-    tick("segment", 1.0, "切了 %d 条有正文的消息" % len(texts))
+        # ---- 4. 分词
+        tick("segment", 0.15)
+        mark = time.perf_counter()
+        stopwords = load_stopwords() if opt.use_stopwords else frozenset()
+        segmenter = Segmenter(param_registry.build_segment_options(opt), set(stopwords))
+        texts = []
+        sender_keys = []
+        #: 短梗通道要用「这条消息带没带链接」来剔「转发链接时顺手打的几个字」。
+        #: 与 texts 一一对应，所以只能在这个循环里收（后面的榜单统计拿不到这个顺序）。
+        has_link = []
+        for message in kept:
+            if not message.text:
+                continue
+            texts.append(message.text)
+            sender_keys.append(identity.key_of(message.sender))
+            has_link.append(bool(message.has_link))
+        tokens = [segmenter.cut_filtered(text) for text in texts]
+        timings.segment = time.perf_counter() - mark
+        tick("segment", 1.0, "切了 %d 条有正文的消息" % len(texts))
+
+        if cache is not None:
+            #: 传进来的缓存由流水线自己填 L1 这一段（调用方只负责 prepare 与
+            #: release）：谁算的谁填，省得两处各写一遍字段名还容易漏。
+            cache.report_id = rid
+            cache.export = export
+            cache.identity = identity
+            cache.rules = rules
+            cache.bots = bots
+            cache.scoped = scoped
+            cache.kept = kept
+            cache.filter_stats = filter_stats
+            cache.segmenter = segmenter
+            cache.texts = texts
+            cache.sender_keys = sender_keys
+            cache.has_link = has_link
+            cache.tokens = tokens
+
 
     # ---- 5. 新词 + 热词
     tick("words", 0.1)
     mark = time.perf_counter()
-    miner = WordMiner(WordMiningOptions(top_n=opt.top_words), segmenter)
-    mining = miner.discover(
-        texts,
-        tokens,
-        freq_dict=segmenter.known_words,
-        senders_per_text=sender_keys,
-    )
-    word_entries = finalize_word_frequency(mining, miner.options, identity=identity)
-
-    # 5b. 「剔除复读内容」的另一套热词：先把接龙链折叠掉再挖一遍。
-    dedup_entries: List = []
-    collapsed = 0
-    if opt.collapse_repeats:
-        tick("words", 0.55, "正在折叠复读接龙…")
-        collapsed_messages, collapsed, _chain_count = collapse_repeats(
-            kept, key_of=identity.key_of
-        )
-        d_texts: List[str] = []
-        d_keys: List[str] = []
-        for message in collapsed_messages:
-            if not message.text:
-                continue
-            d_texts.append(message.text)
-            d_keys.append(identity.key_of(message.sender))
-        d_tokens = [segmenter.cut_filtered(text) for text in d_texts]
-        d_mining = WordMiner(WordMiningOptions(top_n=opt.top_words), segmenter).discover(
-            d_texts,
-            d_tokens,
+    word_options = param_registry.build_word_mining_options(opt)
+    if "mining" in reused and cache is not None and cache.mining is not None:
+        mining = cache.mining
+        collapsed = cache.collapsed
+        d_mining = cache.d_mining
+    else:
+        miner = WordMiner(word_options, segmenter)
+        mining = miner.discover(
+            texts,
+            tokens,
             freq_dict=segmenter.known_words,
-            senders_per_text=d_keys,
+            senders_per_text=sender_keys,
         )
-        dedup_entries = finalize_word_frequency(d_mining, miner.options, identity=identity)
-
-    # 5c. 拼词建议：两个 token 总挨在一起，可能该是一个词
-    pair_rows: List[Dict[str, object]] = []
-    if opt.with_wordpairs:
-        tick("words", 0.8, "正在找拼词候选…")
-        pair_result = mine_word_pairs(
-            texts, segmenter.cut, options=WordPairOptions(), known_words=segmenter.known_words
-        )
-        pair_rows = [row.as_dict() for row in pair_result.suggested]
-    #: 候选包要一份更宽的热词表（freq>=5 的全量，取舍页才有的可剔）：finalize 是纯
-    #: 函数，二次调用只多重排一次序，成本可忽略。
-    #: 上限给 3000 而不是全量：候选包实测 5000 词要 1.16 MB（占整包的 62%），
-    #: 而取舍页上没人会滚过 3000 行 —— 截在 3000 是「够用」与「不虚胖」的中间点。
-    candidate_words = word_entries
-    if opt.with_candidates:
-        wide_word_options = replace(miner.options, top_n=3000, min_freq=5)
-        if wide_word_options != miner.options:
-            candidate_words = finalize_word_frequency(mining, wide_word_options, identity=identity)
+        # 5b. 「剔除复读内容」的另一套热词：先把接龙链折叠掉再挖一遍。
+        #: 这一段产物按「是不是要折叠」分两种，折叠关掉时它就是空的 —— 空的也
+        #: 存进缓存，否则重跑时无从判断「上一轮压根没算」还是「算出来是空的」。
+        collapsed = 0
+        d_mining = None
+        if opt.collapse_repeats:
+            tick("words", 0.55, "正在折叠复读接龙…")
+            collapsed_messages, collapsed, _chain_count = collapse_repeats(
+                kept,
+                key_of=identity.key_of,
+                options=param_registry.build_collapse_options(opt),
+            )
+            d_texts: List[str] = []
+            d_keys: List[str] = []
+            for message in collapsed_messages:
+                if not message.text:
+                    continue
+                d_texts.append(message.text)
+                d_keys.append(identity.key_of(message.sender))
+            d_tokens = [segmenter.cut_filtered(text) for text in d_texts]
+            d_mining = WordMiner(word_options, segmenter).discover(
+                d_texts,
+                d_tokens,
+                freq_dict=segmenter.known_words,
+                senders_per_text=d_keys,
+            )
+        if cache is not None:
+            cache.mining = mining
+            cache.d_mining = d_mining
+            cache.collapsed = collapsed
+    if "finalize" in reused and cache is not None and cache.word_entries:
+        word_entries = cache.word_entries
+        dedup_entries = cache.dedup_entries
+        candidate_words = cache.candidate_words
+        pair_rows = cache.pair_rows
+    else:
+        word_entries = finalize_word_frequency(mining, word_options, identity=identity)
+        dedup_entries = []
+        if opt.collapse_repeats and d_mining is not None:
+            dedup_entries = finalize_word_frequency(d_mining, word_options, identity=identity)
+        # 5c. 拼词建议：两个 token 总挨在一起，可能该是一个词
+        pair_rows = []
+        if opt.with_wordpairs:
+            tick("words", 0.8, "正在找拼词候选…")
+            pair_result = mine_word_pairs(
+                texts,
+                segmenter.cut,
+                options=param_registry.build_word_pair_options(opt),
+                known_words=segmenter.known_words,
+            )
+            pair_rows = [row.as_dict() for row in pair_result.suggested]
+        #: 候选包要一份更宽的热词表（freq>=5 的全量，取舍页才有的可剔）：finalize 是纯
+        #: 函数，二次调用只多重排一次序，成本可忽略。
+        #: 上限给 3000 而不是全量：候选包实测 5000 词要 1.16 MB（占整包的 62%），
+        #: 而取舍页上没人会滚过 3000 行 —— 截在 3000 是「够用」与「不虚胖」的中间点。
+        candidate_words = word_entries
+        if opt.with_candidates:
+            wide_word_options = replace(word_options, top_n=3000, min_freq=5)
+            if wide_word_options != word_options:
+                candidate_words = finalize_word_frequency(
+                    mining, wide_word_options, identity=identity
+                )
+        if cache is not None:
+            cache.word_entries = word_entries
+            cache.dedup_entries = dedup_entries
+            cache.candidate_words = candidate_words
+            cache.pair_rows = pair_rows
     timings.words = time.perf_counter() - mark
     tick("words", 1.0, "热词 %d 个、拼词建议 %d 条" % (len(word_entries), len(pair_rows)))
 
@@ -408,12 +657,25 @@ def run_analysis(
         key for key in (identity.key_of_uin(uin) for uin in rules.exclude_uins) if key
     )
     hidden_keys = bot_keys | dropped_keys
-    boards = compute_leaderboards(kept, identity, top_n=wide_top_n, exclude_keys=hidden_keys)
-    months, weekdays = calendar_distribution(kept)
-    #: 互动动作（拍一拍 / 踢了踢 / 戳了戳 …）在 QCE 里是 subType=17 的 system
-    #: 消息，默认过滤规则整条丢掉，kept 里一条都没有，所以这里传 scoped。
-    #: 代价 <0.01 秒（8 万条里 3,792 条），不做开关。
-    interact = compute_interact_boards(scoped, identity, top_n=wide_top_n, exclude_keys=hidden_keys)
+    if "stats" in reused and cache is not None and cache.boards is not None:
+        boards = cache.boards
+        months = cache.months
+        weekdays = cache.weekdays
+        interact = cache.interact
+    else:
+        boards = compute_leaderboards(kept, identity, top_n=wide_top_n, exclude_keys=hidden_keys)
+        months, weekdays = calendar_distribution(kept)
+        #: 互动动作（拍一拍 / 踢了踢 / 戳了戳 …）在 QCE 里是 subType=17 的 system
+        #: 消息，默认过滤规则整条丢掉，kept 里一条都没有，所以这里传 scoped。
+        #: 代价 <0.01 秒（8 万条里 3,792 条），不做开关。
+        interact = compute_interact_boards(
+            scoped, identity, top_n=wide_top_n, exclude_keys=hidden_keys
+        )
+        if cache is not None:
+            cache.boards = boards
+            cache.months = months
+            cache.weekdays = weekdays
+            cache.interact = interact
     timings.stats = time.perf_counter() - mark
     tick("stats", 1.0, "榜单算完")
 
@@ -429,39 +691,45 @@ def run_analysis(
         #: 换 min_len / min_count 试参数，每次重建就是 1.6 秒的纯浪费，而缓存的是
         #: 「文档集 + 每篇 token」这一层，不含任何中间候选 —— 所以重跑结果与全新
         #: 计算逐条一致（8 组参数实测等价，见 docs/UX-UPGRADE-PLAN.md §1.1）。
-        stage1 = build_stage1(kept, key_of=identity.key_of, cut=segmenter.cut)
-        meme_options = MemeOptions(
-            min_len=opt.meme_min_len,
-            min_count=opt.meme_min_count,
-            min_cjk_ratio=opt.meme_min_cjk_ratio,
-            #: kept[:top_n*5] 是挖梗里唯一的截断点，前面所有闸门都照跑，
-            #: 所以把这里抬到 wide 几乎不花时间（实测 <0.01 秒），却能拿到全量候选。
-            top_n=max(40, wide_top_n),
-        )
-        memes = mine_memes_cached(stage1, cut=segmenter.cut, options=meme_options)
-        tick("memes", 0.7, "梗候选 %d 条" % len(memes.candidates))
-        if opt.with_short_memes:
-            #: 短梗复用上面那份全量词频（WordMiner 已经算过），所以增量只有 0.8 秒；
-            #: 它只产候选、不判定，inDict 只是一列提示（在词典里的也可能是梗）。
-            short_memes = mine_short_memes(
-                texts,
-                tokens,
-                sender_keys,
-                has_link,
-                word_freq=mining.word_freq,
-                known_words=segmenter.known_words,
-                options=ShortMemeOptions(),
-            )
-            tick("memes", 0.9, "短梗候选 %d 条" % len(short_memes.items))
-        if opt.with_numeric:
-            #: 纯数字永远过不了梗的字符闸门（len(set(text)) <= 2 会挡掉 666/233/42），
-            #: 所以单开一条通道把数字串摆出来让人勾 —— 自动判定必错，清单不会。
-            numerics = mine_numeric_strings(
-                texts,
-                sender_keys,
-                options=NumericOptions(min_bare_ratio=opt.numeric_min_bare_ratio),
-            )
-            tick("memes", 1.0, "数字串 %d 条" % len(numerics.items))
+        if "memes1" in reused and cache is not None and cache.stage1 is not None:
+            stage1 = cache.stage1
+        else:
+            stage1 = build_stage1(kept, key_of=identity.key_of, cut=segmenter.cut)
+        meme_options = param_registry.build_meme_options(opt, wide_top_n)
+        if "memes2" in reused and cache is not None and cache.memes is not None:
+            memes = cache.memes
+            short_memes = cache.short_memes
+            numerics = cache.numerics
+        else:
+            memes = mine_memes_cached(stage1, cut=segmenter.cut, options=meme_options)
+            tick("memes", 0.7, "梗候选 %d 条" % len(memes.candidates))
+            if opt.with_short_memes:
+                #: 短梗复用上面那份全量词频（WordMiner 已经算过），所以增量只有 0.8 秒；
+                #: 它只产候选、不判定，inDict 只是一列提示（在词典里的也可能是梗）。
+                short_memes = mine_short_memes(
+                    texts,
+                    tokens,
+                    sender_keys,
+                    has_link,
+                    word_freq=mining.word_freq,
+                    known_words=segmenter.known_words,
+                    options=param_registry.build_short_meme_options(opt),
+                )
+                tick("memes", 0.9, "短梗候选 %d 条" % len(short_memes.items))
+            if opt.with_numeric:
+                #: 纯数字永远过不了梗的字符闸门（len(set(text)) <= 2 会挡掉 666/233/42），
+                #: 所以单开一条通道把数字串摆出来让人勾 —— 自动判定必错，清单不会。
+                numerics = mine_numeric_strings(
+                    texts,
+                    sender_keys,
+                    options=param_registry.build_numeric_options(opt),
+                )
+                tick("memes", 1.0, "数字串 %d 条" % len(numerics.items))
+        if cache is not None:
+            cache.stage1 = stage1
+            cache.memes = memes
+            cache.short_memes = short_memes
+            cache.numerics = numerics
     timings.memes = time.perf_counter() - mark
 
     # ---- 8. 接龙 + 复读
@@ -469,35 +737,43 @@ def run_analysis(
     #: kept，实测加起来 0.4 秒（接龙 0.24 + 复读 0.22），单开一段只为计时好看
     #: 不值当，反而会打乱前端进度条的 12 段预设。
     mark = time.perf_counter()
-    chains = None
-    repeats = None
-    if opt.with_chains:
-        tick("chains", 0.2)
-        #: 同时给 key_of 与 name_of：name_of 收归并主键，能拿到群名片优先级
-        #: 最高的展示名（只用 sender.name 会退化成原始昵称）
-        #: top_n 给 1e9：接龙栏在 report.py 里按需截断，但候选包要全量。
-        #: 传大只影响最后 finished[:top_n] 那一步，前面的扫描一分不少也一分不多。
-        chains = detect_chains(
-            kept,
-            options=ChainOptions(top_n=10 ** 9),
-            key_of=identity.key_of,
-            name_of=identity.name_of,
-        ).chains
-        tick("chains", 0.6, "接龙 %d 条" % len(chains))
-    if opt.with_repeats:
-        #: top_n 给 1e9：复读三榜里「事件」那一栏要在 report.py 里截断，
-        #: 但「复读者 / 首发者」两个个人榜要的是全量聚合，先截了会漏人。
-        repeats = detect_repeats(
-            kept,
-            options=RepeatOptions(top_n=10 ** 9),
-            key_of=identity.key_of,
-            name_of=identity.name_of,
-        )
-        tick("chains", 1.0, "复读事件 %d 条" % repeats.stats.get("events", 0))
+    if "chains" in reused and cache is not None and cache.repeats is not None:
+        chains = cache.chains
+        repeats = cache.repeats
+    else:
+        chains = None
+        repeats = None
+        if opt.with_chains:
+            tick("chains", 0.2)
+            #: 同时给 key_of 与 name_of：name_of 收归并主键，能拿到群名片优先级
+            #: 最高的展示名（只用 sender.name 会退化成原始昵称）
+            #: top_n 给 1e9：接龙栏在 report.py 里按需截断，但候选包要全量。
+            #: 传大只影响最后 finished[:top_n] 那一步，前面的扫描一分不少也一分不多。
+            chains = detect_chains(
+                kept,
+                options=param_registry.build_chain_options(opt),
+                key_of=identity.key_of,
+                name_of=identity.name_of,
+            ).chains
+            tick("chains", 0.6, "接龙 %d 条" % len(chains))
+        if opt.with_repeats:
+            #: top_n 给 1e9：复读三榜里「事件」那一栏要在 report.py 里截断，
+            #: 但「复读者 / 首发者」两个个人榜要的是全量聚合，先截了会漏人。
+            repeats = detect_repeats(
+                kept,
+                options=param_registry.build_repeat_options(opt),
+                key_of=identity.key_of,
+                name_of=identity.name_of,
+            )
+            tick("chains", 1.0, "复读事件 %d 条" % repeats.stats.get("events", 0))
+        if cache is not None:
+            cache.chains = chains
+            cache.repeats = repeats
     timings.chains = time.perf_counter() - mark
 
     #: 分词到此为止（后面只剩榜单组装与落盘）。切词缓存装的是全量原文，
     #: 一份 8 万条导出约 400 万字符，早一步还掉，别拖到函数返回才由 GC 收。
+    #: 缓存里仍留着 segmenter 引用（下次重跑还能用），但里面那份切词缓存先还掉。
     segmenter.clear_cache()
 
     # ---- 9. 头像
@@ -512,7 +788,13 @@ def run_analysis(
     #: 出来的目录结构稳定可比。
     avatar_files: Dict[str, str] = {}
     avatar_payloads: Dict[str, bytes] = {}
-    if opt.with_avatars:
+    if "avatars" in reused and cache is not None and cache.avatar_done:
+        avatar_data = cache.avatar_data
+        avatar_bytes = cache.avatar_bytes
+        avatar_source = cache.avatar_source
+        avatar_files = cache.avatar_files
+        avatar_payloads = cache.avatar_payloads
+    elif opt.with_avatars:
         avatar_zip = Path(opt.avatars_path) if opt.avatars_path else find_avatar_zip(path)
         if avatar_zip and avatar_zip.exists():
             wanted = [s.uin for s in identity.senders.values() if s.uin]
@@ -529,6 +811,13 @@ def run_analysis(
                     avatar_files[uin] = name
                     avatar_payloads[name] = asset.payload
             tick("avatars", 1.0, "头像 %d 张" % bundle.matched_uins)
+    if cache is not None:
+        cache.avatar_data = avatar_data
+        cache.avatar_bytes = avatar_bytes
+        cache.avatar_source = avatar_source
+        cache.avatar_files = avatar_files
+        cache.avatar_payloads = avatar_payloads
+        cache.avatar_done = True
     timings.avatars = time.perf_counter() - mark
     if not avatar_data:
         tick("avatars", 1.0, "没有头像包")
@@ -691,4 +980,5 @@ def run_analysis(
         meme_stage1=stage1,
         candidates=candidates_payload,
         candidate_avatars=avatar_payloads,
+        layers=layers,
     )

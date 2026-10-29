@@ -1,0 +1,228 @@
+# -*- coding: utf-8 -*-
+"""参数全开放：注册表 + 重新分析（只重跑脏的那几层）。
+
+§1.6 的核心承诺有两条，这组用例就是钉它们的：
+
+1. **改参数只重跑受影响的层，但结果必须与全新跑一遍逐字节一样**。
+   RunCache 只缓存「与后续参数无关的中间产物」，不接受任何候选/榜单成品 ——
+   所以本文件的主用例拿同一组参数做两次分析（一次带缓存、一次不带），
+   把两份报告里的时间戳摘掉之后逐字段比。
+2. **一个参数都没改就不该重跑**。用户点两下按钮不该白烧 10 秒，接口要
+   直接回 stage=unchanged。
+
+另有几条边界：源文件被清理过就没法重跑、参数越界要报人话、重新分析不能
+把取舍页（plan）的改动冲掉。
+
+全部合成数据，绝不读 exports/ 下的真实导出。
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from app.core import params as params_module
+from app.pipeline import AnalyzeOptions, RunCache, run_analysis
+from tests._helpers import leaderboard_fixture, write_export
+
+
+# --------------------------------------------------------------- 本文件自用工具
+
+
+def _case_dir(tmp_path: Path, name: str) -> Path:
+    folder = tmp_path / name
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def _run(export: Path, folder: Path, *, options: AnalyzeOptions, cache=None, report_id="rid-fixed"):
+    return run_analysis(
+        str(export),
+        options=options,
+        report_id=report_id,
+        output_path=str(folder / "report.json"),
+        cache=cache,
+    )
+
+
+def _stable(report: dict) -> dict:
+    """摘掉「每次跑都会变」的字段，剩下的部分应当逐字段可复现。"""
+
+    clone = json.loads(json.dumps(report))
+    meta = clone.get("meta") or {}
+    meta.pop("timings", None)
+    meta.pop("generated_at", None)
+    return clone
+
+
+# ------------------------------------------------------------- 注册表本身
+
+
+def test_registry_covers_every_dataclass_field():
+    """注册表要覆盖全部选项 dataclass 的字段 —— 漏一个就等于那个参数改不了。"""
+
+    total = len(params_module.order())
+    assert total == 126
+    assert len(set(params_module.order())) == total
+    #: 分组顺序固定，前端按这个顺序铺折叠面板
+    assert [key for key, _label in params_module.GROUPS] == [
+        "analyze",
+        "filters",
+        "segment",
+        "words",
+        "wordpair",
+        "memes",
+        "shortmeme",
+        "numeric",
+        "chains",
+        "collapse",
+        "repeat",
+    ]
+
+
+def test_registry_hides_bookkeeping_field():
+    """overrides 是簿记字段（存非 analyze 组的覆写），不该冒充一个参数。"""
+
+    assert "analyze.overrides" not in params_module.specs()
+    assert all(not key.endswith(".overrides") for key in params_module.order())
+
+
+def test_registry_marks_duplicates_read_only():
+    """同一个概念只有一个规范位置，别处的同义项登记成只读。"""
+
+    spec = params_module.specs()["memes.min_len"]
+    assert spec.derived is True
+    assert spec.derived_from == "analyze.meme_min_len"
+    with pytest.raises(params_module.ParamError) as excinfo:
+        params_module.validate({"memes.min_len": 6})
+    assert "只读" in str(excinfo.value)
+
+
+def test_registry_rejects_unknown_key():
+    with pytest.raises(params_module.ParamError) as excinfo:
+        params_module.validate({"analyze.no_such_thing": 1})
+    assert "没有这个参数" in str(excinfo.value)
+
+
+def test_registry_range_errors_are_human_readable():
+    with pytest.raises(params_module.ParamError) as excinfo:
+        params_module.validate({"analyze.top_n": 999})
+    assert "top_n" in str(excinfo.value)
+
+
+def test_apply_keeps_frozen_options_hashable():
+    """AnalyzeOptions 是 frozen 的，会被当不可变快照传线程 —— 必须能 hash。"""
+
+    options = params_module.apply(AnalyzeOptions(), {"analyze.extra_words": ["嘿嘿", "哈哈"]})
+    assert options.extra_words == ("嘿嘿", "哈哈")
+    assert isinstance(hash(options), int)
+
+
+def test_layers_for_maps_parameter_to_minimum_rerun():
+    """一根滑块该重跑几层，由参数自己说了算（不是界面猜的）。"""
+
+    assert params_module.layers_for(["analyze.top_n"]) == ["render"]
+    assert params_module.layers_for(["analyze.meme_min_len"]) == ["memes2", "render"]
+    assert params_module.layers_for(["analyze.top_words"]) == ["finalize", "render"]
+    #: 过滤开关动的是 L1，L1 脏就等于整条重跑
+    assert params_module.layers_for(["analyze.drop_bots"]) == list(params_module.LAYER_KEYS)
+
+
+# -------------------------------------------------- 缓存重跑 == 全新跑（核心）
+
+
+def test_cached_rerun_matches_fresh_run(tmp_path: Path):
+    """只重跑 render 之后，报告必须与全新跑一遍逐字段相同。"""
+
+    export = write_export(_case_dir(tmp_path, "cached"), leaderboard_fixture(), name="测试群")
+    base = AnalyzeOptions()
+
+    #: 第一次就得挂上 cache —— 缓存里装的是「这一次算出来的中间产物」，
+    #: 拿一个全新的空 RunCache 去 prepare 只会得到一个空壳（见 _usable_layers）。
+    cache = RunCache()
+    first = _run(export, _case_dir(tmp_path, "cached"), options=base, cache=cache)
+    assert first.layers == list(params_module.LAYER_KEYS)
+
+    #: 换成一个「只影响 render」的参数：榜单条数
+    bumped = params_module.apply(base, {"analyze.top_n": 5})
+    cache.prepare(params_module.layers_for(["analyze.top_n"]))
+    cached = _run(export, _case_dir(tmp_path, "cached"), options=bumped, cache=cache)
+    assert cached.layers == ["render"]
+
+    fresh = _run(export, _case_dir(tmp_path, "fresh"), options=bumped)
+
+    assert _stable(cached.report) == _stable(fresh.report)
+    #: 榜长真的变了（不是复用了上一轮那份 top_n=10 的榜单）
+    for key, board in cached.report["leaderboards"].items():
+        if key in ("meme", "chain", "repeat", "biggest_file"):
+            continue
+        assert len(board.get("entries", [])) <= 5
+
+
+def test_cached_rerun_after_meme_parameter_matches_fresh(tmp_path: Path):
+    """梗参数只脏 memes2，重跑出来的梗榜要与全新跑一样。"""
+
+    export = write_export(_case_dir(tmp_path, "memes"), leaderboard_fixture(), name="测试群")
+    base = AnalyzeOptions()
+
+    cache = RunCache()
+    _run(export, _case_dir(tmp_path, "memes"), options=base, cache=cache)
+    bumped = params_module.apply(base, {"analyze.meme_min_len": 6})
+    cache.prepare(params_module.layers_for(["analyze.meme_min_len"]))
+    cached = _run(export, _case_dir(tmp_path, "memes"), options=bumped, cache=cache)
+    assert cached.layers == ["memes2", "render"]
+
+    fresh = _run(export, _case_dir(tmp_path, "memes_fresh"), options=bumped)
+    assert _stable(cached.report) == _stable(fresh.report)
+
+
+def test_cache_prepare_without_layers_reruns_everything():
+    """prepare(None) 等于「什么都不复用」，用来兜住拿不准的调用方。"""
+
+    cache = RunCache().prepare(["render"])
+    assert "render" not in cache.ready
+    assert "l1" in cache.ready
+
+    cache.prepare()
+    assert cache.ready == set()
+
+
+def test_cache_release_drops_big_objects(tmp_path: Path):
+    export = write_export(_case_dir(tmp_path, "release"), leaderboard_fixture(), name="测试群")
+    cache = RunCache()
+    result = _run(export, _case_dir(tmp_path, "release"), options=AnalyzeOptions(), cache=cache)
+    assert cache.kept and cache.identity is not None
+
+    cache.release()
+    assert cache.kept == []
+    assert cache.identity is None
+    assert cache.ready == set()
+    assert result.report["meta"]["analyzed_messages"] > 0
+
+
+def test_incomplete_cache_falls_back_to_full_run(tmp_path: Path):
+    """缓存里没有 kept 就老老实实全跑 —— 半份缓存不能当完整用。"""
+
+    export = write_export(_case_dir(tmp_path, "partial"), leaderboard_fixture(), name="测试群")
+
+    cache = RunCache().prepare(["render"])
+    cache.report_id = "rid-fixed"
+    cache.kept = []
+
+    messages: list[str] = []
+
+    def progress(stage: str, message: str, ratio: float) -> None:
+        messages.append(message)
+
+    result = run_analysis(
+        str(export),
+        options=AnalyzeOptions(),
+        report_id="rid-fixed",
+        output_path=str(_case_dir(tmp_path, "partial") / "report.json"),
+        progress=progress,
+        cache=cache,
+    )
+    assert result.layers == list(params_module.LAYER_KEYS)
+    assert not any("复用" in message for message in messages)
