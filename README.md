@@ -135,7 +135,7 @@ python tools/build.py --no-zip     # 只出目录，不压 zip
   不留兼容层、不留 `if old_version`、不留 deprecated 分支。
 - **要看旧实现**：完整归档在 git tag `upstream-base`，`git checkout upstream-base` 即可。
 - **数据目录**：v1 把产物写到 `runtime_outputs/` 和 `exports/`；v2 统一在 `data/`
-  （`uploads/` / `reports/` / `candidates/` / `plans/` / `cache/` / `logs/` + `qqreport.db`）。
+  （`uploads/` / `reports/` / `candidates/` / `plans/` / `exports/` / `cache/` / `logs/` + `qqreport.db`）。
   升级不需要迁移旧数据，两边互不干扰；旧目录留着不影响运行。
 - **v1 的 Docker 部署没有了**。v2 是桌面应用（`QQReport.exe`），不以服务端形态分发；
   `upstream-base` 里的 Dockerfile 随时可以拿回来，但它跑的是 v1 的代码。
@@ -295,7 +295,7 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 
 ### 5.7 HTTP 接口
 
-15 条 `/api` 路由，全部在 `app/api/reports.py` 的同一个 `APIRouter(prefix="/api")` 里。没有 OpenAPI 页面
+21 条 `/api` 路由，全部在 `app/api/reports.py` 的同一个 `APIRouter(prefix="/api")` 里。没有 OpenAPI 页面
 （`docs_url=None`），要看结构就读 `app/api/reports.py` 里的路由声明。
 
 | 方法 | 路径 | 作用 |
@@ -308,7 +308,11 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 | GET | `/api/report/{id}/status` | 任务快照（stage / progress / done / cancelled） |
 | GET | `/api/report/{id}/events` | SSE 进度流（`progress` / `done` / `error` / `cancelled`） |
 | POST | `/api/report/{id}/cancel` | 请求取消（段边界生效，不立刻杀线程） |
-| GET | `/api/report/{id}/html` | 单文件 HTML（把数据内联进 `standalone.html`） |
+| GET | `/api/report/{id}/html` | 单文件 HTML（把数据内联进 `standalone.html`），交给浏览器下载 |
+| POST | `/api/report/{id}/export` | 导出 PNG / HTML **写到服务端 `data/exports/`**，返回绝对路径 |
+| POST | `/api/report/{id}/export/html` | 同上，HTML 由后端自己拼、自己写（不经过浏览器） |
+| GET | `/api/report/{id}/exports` | 这份报告已经导出过哪些文件 |
+| POST | `/api/export/reveal` | 在资源管理器里定位一个导出文件（路径必须落在 `data/exports/` 内） |
 | GET | `/api/avatar/{id}/{name}` | 候选包里的头像（`candidates/<id>/avatars/a0001.webp`，白名单校验文件名） |
 | GET | `/api/report/{id}/words` | 热词 + 拼词建议 |
 | POST | `/api/report/{id}/words/merge` | 把拼词候选写进本机词表（下次分析生效） |
@@ -355,6 +359,20 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 - 数据目录只写 `<程序目录>/data` 或 `%LOCALAPPDATA%\QQReport`，**不写临时目录、不写当前工作目录、不写用户主目录**。
 - 上传的原始导出文件在你**删除报告**时会一起清掉（`DELETE /api/reports/{id}` 顺手删 `data/uploads/<id>.json`）；
   只删除报告文件、不删索引的情况不会发生 —— 反过来「索引删不掉但文件删掉了」是允许的，文件没了就算没了。
+  `data/candidates/<id>/`（候选包）与 `data/exports/<id>-*`（导出产物）也一起清除：前者是分析中间产物，
+  后者里嵌着完整报告 JSON，留着就是没人认领的数据副本。
+
+### 6.1 导出为什么是「后端写盘」
+
+点「导出 PNG / 导出 HTML」时，文件**不由浏览器保存**，而是后端写到 `data/exports/`，
+再把绝对路径回给界面，提示条上显示「已保存到 `<目录>`」，旁边给一个「打开所在文件夹」。
+
+这不是随意选择。早先的版本把落盘交给浏览器原生 `<a download>`，在受限环境里 Chrome 会弹
+「没有权限在此位置保存文件」—— 失败发生在浏览器进程内部，程序既拿不到异常也写不进日志，
+用户只能看到一句系统对话框。改成后端写盘是确定性的：接口返回 200 就一定有这个文件。
+
+本地文件模式（直接把 `report.json` 拖进网页、没有后端 id）没有后端可用，仍走浏览器下载，
+提示语里会写明「存到哪由浏览器决定」。
 
 ---
 
