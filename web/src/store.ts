@@ -223,10 +223,10 @@ export function buildBoards(report: Report | null): BoardView[] {
     })
   }
 
-  for (const meta of BOARD_ORDER) {
-    const board = raw[meta.key]
-    if (board && typeof board === 'object') push(meta.key, board, meta)
-  }
+  //: 顺序**以报告文件里的键序为准**，BOARD_ORDER 只提供标题/单位/说明这些元信息。
+  //: 曾经这里先遍历 BOARD_ORDER 再追加未知榜 —— 于是取舍页里拖过的顺序在报告
+  //: 页上被这张常量表整个覆盖掉（导出的 json 是对的，界面不认）。
+  //: 老报告、本地打开的 report.json 也都是按后端生成顺序序列化的，直接照抄即可。
   for (const [key, board] of Object.entries(raw)) {
     if (board && typeof board === 'object') push(key, board as Board)
   }
