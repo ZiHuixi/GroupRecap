@@ -20,6 +20,10 @@
 * POST /api/export/{id}            按取舍渲染出最终报告，写 reports/<id>.json
 * GET  /api/report/{id}/words      热词（给「拼词微调」面板用）
 * POST /api/report/{id}/words/merge  手工合并两个词
+* GET  /api/params                 参数注册表 + 「我的默认」
+* GET  /api/params/{id}            这份报告的参数注册表 + 当前值
+* POST /api/params/defaults        把一组参数存成「我的默认」
+* POST /api/reanalyze/{id}         带新参数重新分析（只重跑脏的那几层）
 * GET  /api/themes                 主题列表
 * POST /api/ai/copy                AI 文案（用户自填 key）
 * GET  /api/health                 健康检查（桌面壳用它判断服务起来了没）
@@ -44,6 +48,7 @@ import binascii
 import json
 import os
 import re
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
@@ -56,7 +61,14 @@ from ..infra import heartbeat
 from ..infra import log as log_module
 from ..infra import paths as paths_module
 from ..ingest.privacy import MODE_FIELDS
-from ..pipeline import AnalysisResult, AnalyzeOptions, new_report_id, run_analysis
+from ..core import params as params_module
+from ..pipeline import (
+    AnalysisResult,
+    AnalyzeOptions,
+    RunCache,
+    new_report_id,
+    run_analysis,
+)
 from ..render import candidates as candidates_module
 from ..render import exports as exports_module
 from ..render import plans as plans_module
@@ -287,8 +299,13 @@ async def create_report(
     end_date: Optional[str] = Form(None),
     ai_enabled: Optional[str] = Form(None),
     privacy_mode: Optional[str] = Form(None),
+    params: Optional[str] = Form(None),
 ) -> Dict[str, Any]:
-    """收下导出文件，起一个后台分析任务。"""
+    """收下导出文件，起一个后台分析任务。
+
+    params 是一段可选的 JSON（key -> value），形状与 POST /api/reanalyze 一致；
+    不带就沿用「我的默认」。
+    """
 
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in ALLOWED_SUFFIXES:
@@ -324,13 +341,17 @@ async def create_report(
     #: 隐私档在**生成时**生效：被隐藏的字段根本不会写进 report.json，
     #: 而不是渲染时再打码（那样 JSON 里仍有原始数据，发给别人就露了）。
     mode = _privacy_mode(privacy_mode)
-    options = AnalyzeOptions(
-        use_stopwords=_bool(use_stopwords, True),
-        drop_bots=auto,
+    #: 参数面板来的那组先铺底，再用这一页上显式勾的东西盖上去（见 _with_form_fields）。
+    chosen = _params_form(params)
+    base = params_module.apply(AnalyzeOptions(), _saved_defaults(request))
+    base = params_module.apply(base, chosen) if chosen else base
+    options = _with_form_fields(
+        base,
+        use_stopwords=use_stopwords,
+        auto_select=auto_select,
         start_ms=start_ms,
         end_ms=end_ms,
         avatars_path=avatar_path,
-        title="",
         privacy_mode=mode,
         extra_words=_lexicon_words(request),
     )
@@ -338,6 +359,7 @@ async def create_report(
     #: 真正的消费点在 POST /api/ai/copy —— 前端在报告页按需请求一次（带 X-API-Key），
     #: 失败就降级成「不显示 AI 段落」，不影响报告本身。
     _ = _bool(ai_enabled, False)
+    _write_params_snapshot(data_paths, report_id, options)
     report_path = data_paths.reports / (report_id + ".json")
     start_job(
         report_id,
@@ -369,6 +391,7 @@ async def create_report_sync(
     start_date: Optional[str] = Form(None),
     end_date: Optional[str] = Form(None),
     privacy_mode: Optional[str] = Form(None),
+    params: Optional[str] = Form(None),
 ) -> Dict[str, Any]:
     """同步分析（给命令行/测试用，网页不用这个：8 万条要等 20 秒）。"""
 
@@ -396,18 +419,24 @@ async def create_report_sync(
 
     start_ms, end_ms = _date_range(start_date, end_date)
     mode = _privacy_mode(privacy_mode)
+    chosen = _params_form(params)
+    base = params_module.apply(AnalyzeOptions(), _saved_defaults(request))
+    base = params_module.apply(base, chosen) if chosen else base
+    options = _with_form_fields(
+        base,
+        use_stopwords=use_stopwords,
+        auto_select=auto_select,
+        start_ms=start_ms,
+        end_ms=end_ms,
+        avatars_path=avatar_path,
+        privacy_mode=mode,
+        extra_words=_lexicon_words(request),
+    )
+    _write_params_snapshot(data_paths, report_id, options)
     try:
         result = run_analysis(
             str(export_path),
-            options=AnalyzeOptions(
-                use_stopwords=_bool(use_stopwords, True),
-                drop_bots=_bool(auto_select, True),
-                start_ms=start_ms,
-                end_ms=end_ms,
-                avatars_path=avatar_path,
-                privacy_mode=mode,
-                extra_words=_lexicon_words(request),
-            ),
+            options=options,
             report_id=report_id,
             output_path=str(data_paths.reports / (report_id + ".json")),
         )
@@ -495,6 +524,26 @@ def _log_failure(report_id: str, exc: BaseException) -> None:
         log_module.get("api").exception("报告 %s 分析失败: %s", report_id, exc)
     except Exception:  # noqa: BLE001 - 日志写不进去也不能影响响应
         pass
+
+
+def _write_params_snapshot(
+    data_paths: Any, report_id: str, options: AnalyzeOptions
+) -> None:
+    """把这次分析用的那一组参数落在候选包旁边（旁路，失败只记日志）。
+
+    必须在**起任务前**写：任务一跑完前端就可能读 /api/params/{id}，那时快照
+    必须已经是这一轮的，否则界面会把刚改的参数画回上一组。
+    """
+
+    try:
+        candidates_module.write_params(
+            data_paths.candidates, report_id, params_module.public_values(options)
+        )
+    except OSError:
+        try:
+            log_module.get("api").exception("参数快照 %s 落盘失败", report_id)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 # ------------------------------------------------------------------ 历史报告
@@ -1136,6 +1185,286 @@ def _version() -> str:
 #: 注意路由顺序：POST /export/reveal 在本文件前面就声明了，所以这里的
 #: POST /export/{report_id} 不会把它吃掉 —— FastAPI 按声明顺序匹配。
 
+
+
+# ---------------------------------------------------------------- 参数（§1.6）
+
+#: 「我的默认」存在 SQLite 的 meta 表里（db.set_setting）。存一份 key -> value
+#: 的扁平字典，而不是另开一张表：就一组设置，用不着为它加 schema 迁移。
+DEFAULT_PARAMS_KEY = "params.defaults"
+
+
+def _params_root(request: Optional[Request] = None) -> Path:
+    """参数快照跟候选包放同一个目录（candidates/<rid>/params.json）。"""
+
+    return _paths(request).candidates
+
+
+def _default_values() -> Dict[str, Any]:
+    """全默认的那一组参数（去掉本机路径）。"""
+
+    return dict(params_module.public_values(AnalyzeOptions()))
+
+
+def _saved_defaults(request: Optional[Request] = None) -> Dict[str, Any]:
+    """读「我的默认」。读不出来就当没存过 —— 一份坏 JSON 不该让参数面板打不开。"""
+
+    try:
+        stored = _database(request).get_setting(DEFAULT_PARAMS_KEY, {})
+    except Exception:  # noqa: BLE001
+        return {}
+    if not isinstance(stored, Mapping):
+        return {}
+    known = _default_values()
+    return {str(key): value for key, value in stored.items() if str(key) in known}
+
+
+def _current_params(report_id: str, request: Optional[Request] = None) -> Dict[str, Any]:
+    """这份报告当前用的那一组参数。
+
+    优先级：候选包旁边那份快照（这次分析真的用了什么）→ 全默认。快照存的是
+    完整的一组而不是只记改动：重新分析时前端要能显示每一个滑块的当前位置，
+    缺项会让界面把用户改过的值画回默认值。
+    """
+
+    current = _default_values()
+    snapshot = candidates_module.read_params(_params_root(request), report_id)
+    if not snapshot:
+        return current
+    for key, value in snapshot.items():
+        if key in current:
+            current[key] = value
+    return current
+
+
+def _param_payload(current: Mapping[str, Any], saved: Mapping[str, Any]) -> Dict[str, Any]:
+    """参数接口的统一响应形状。前端只认这一份，注册表变了也不用改解析。"""
+
+    return {
+        "groups": params_module.describe(current),
+        "values": dict(current),
+        "defaults": _default_values(),
+        "saved": dict(saved),
+        "levels": params_module.levels(),
+        "layers": [
+            {"key": key, "label": label, "cost": params_module.LAYER_COST.get(key, 0.0)}
+            for key, label in params_module.LAYERS
+        ],
+        "total": len(params_module.order()),
+    }
+
+
+def _checked_values(payload: Any, known: Mapping[str, Any]) -> Dict[str, Any]:
+    """把前端传来的一组值过一遍注册表。认不出的键只警告，不整单作废。
+
+    为什么不直接 params_module.validate 一刀切：界面上可能还留着上一版前端的
+    键名（比如换了个字段名），一个陌生键让整次提交 400，用户只会看到「保存失败」
+    而不知道该删哪一行。真正的类型/范围错误仍然抛 ParamError —— 那个必须报。
+    """
+
+    if not isinstance(payload, Mapping):
+        raise _bad("参数要一个对象（key -> value）")
+    usable = {str(key): value for key, value in payload.items() if str(key) in known}
+    return params_module.validate(usable)
+
+
+def _params_form(value: Optional[str]) -> Dict[str, Any]:
+    """解析上传时一起带上来的参数 JSON（可选）。
+
+    为什么用 Form 里一个 JSON 字符串而不是一百多个 Form 字段：注册表会随时加
+    参数，一条一条列成 Form 字段的话每加一个都得改签名、改前端、改测试；而
+    JSON 串让上传页与取舍页共用同一套「key -> value」的形状。
+    """
+    text = (value or "").strip()
+    if not text:
+        return {}
+    try:
+        payload = json.loads(text)
+    except ValueError as exc:
+        raise _bad("params 必须是一段 JSON：%s" % exc)
+    try:
+        return _checked_values(payload, _default_values())
+    except params_module.ParamError as exc:
+        raise _bad(str(exc)) from exc
+
+
+def _with_form_fields(
+    options: AnalyzeOptions,
+    *,
+    use_stopwords: Optional[str],
+    auto_select: Optional[str],
+    start_ms: int,
+    end_ms: int,
+    avatars_path: str,
+    privacy_mode: Optional[str],
+    extra_words: Tuple[str, ...],
+) -> AnalyzeOptions:
+    """把「这一次上传的物理选择」盖在参数之上。
+
+    顺序有意如此：参数面板里的一组是**默认值**（下次分析还用它们），而这一页上
+    显式勾的东西（选哪天、勾了哪份头像包）只对这一次有效 —— 后者必须赢。
+    没给的项保持参数里那一份，不会把用户调过的值悄悄复位成默认。
+    """
+    return replace(
+        options,
+        use_stopwords=_bool(use_stopwords, options.use_stopwords),
+        drop_bots=_bool(auto_select, options.drop_bots),
+        start_ms=start_ms or options.start_ms,
+        end_ms=end_ms or options.end_ms,
+        avatars_path=avatars_path,
+        privacy_mode=_privacy_mode(privacy_mode) if privacy_mode else options.privacy_mode,
+        extra_words=extra_words or options.extra_words,
+    )
+
+@router.get("/params")
+async def get_param_schema(request: Request) -> Dict[str, Any]:
+    """不带 report_id 时只出注册表 + 我的默认（上传页在分析前就要画控件）。"""
+
+    saved = _saved_defaults(request)
+    current = _default_values()
+    current.update(saved)
+    return _param_payload(current, saved)
+
+
+@router.get("/params/{report_id}")
+async def get_report_params(report_id: str, request: Request) -> Dict[str, Any]:
+    """这份报告的参数：注册表 + 它自己的当前值 + 我的默认。"""
+
+    if not _REPORT_ID_RE.match(str(report_id or "")):
+        raise _bad("没有这个报告: %s" % report_id, 404)
+    known = _report_path(report_id, request).exists() or candidates_module.candidate_dir(
+        _params_root(request), report_id
+    ).exists()
+    if not known:
+        raise _bad("没有这个报告: %s" % report_id, 404)
+    return _param_payload(_current_params(report_id, request), _saved_defaults(request))
+
+
+@router.post("/params/defaults")
+async def save_param_defaults(request: Request) -> Dict[str, Any]:
+    """把一组参数存成「我的默认」。body 只带想改的那些项，服务端按同一套规则校验。
+
+    body: {"values": {...}} 或直接把参数对象放顶层；{"clear": true} 清空。
+    """
+
+    body = await _json_body(request)
+    if body.get("clear") is True:
+        values: Dict[str, Any] = {}
+    else:
+        payload = body.get("values") if isinstance(body.get("values"), Mapping) else body
+        try:
+            checked = _checked_values(payload, _default_values())
+        except params_module.ParamError as exc:
+            raise _bad(str(exc)) from exc
+        values = dict(_saved_defaults(request))
+        values.update({key: value for key, value in checked.items()})
+    try:
+        _database(request).set_setting(DEFAULT_PARAMS_KEY, values)
+    except Exception as exc:  # noqa: BLE001
+        raise _bad("存不下这组默认参数：%s" % exc, 500) from exc
+    current = _default_values()
+    current.update(values)
+    return {"ok": True, "count": len(values), "values": current}
+
+
+@router.post("/reanalyze/{report_id}")
+async def reanalyze(report_id: str, request: Request) -> Dict[str, Any]:
+    """带新参数重新分析这份报告。
+
+    body: {"values": {key: value, ...}} —— **只带改动过的项**，没带的沿用这份
+    报告当前那一组。服务端自己 diff 出脏集合，再由 params.layers_for 决定重跑
+    哪几层；中间结果留在 job.cache 里，下一轮继续复用。
+    """
+
+    if not _REPORT_ID_RE.match(str(report_id or "")):
+        raise _bad("没有这个报告: %s" % report_id, 404)
+
+    data_paths = _paths(request)
+    export_path = data_paths.uploads / (report_id + ".json")
+    if not export_path.exists():
+        #: 源文件被清理过（用户手动删了 data/uploads），就再也跑不出同样的报告了
+        raise _bad("这份报告的源文件已经不在 data/uploads 里了，没法重新分析", 404)
+
+    job = REGISTRY.get(report_id)
+    if job is not None and not job.done:
+        raise _bad("这份报告正在分析中，等它跑完再改参数")
+
+    body = await _json_body(request)
+    payload = body.get("values") if isinstance(body.get("values"), Mapping) else body
+
+    before = _current_params(report_id, request)
+    try:
+        checked = _checked_values(payload, before)
+    except params_module.ParamError as exc:
+        raise _bad(str(exc)) from exc
+
+    after = dict(before)
+    after.update(checked)
+    changed = params_module.changed_keys(before, after)
+    if not changed:
+        #: 一个都没变就不该重跑：用户点两下按钮不该白烧 10 秒
+        return {
+            "report_id": report_id,
+            "stage": "unchanged",
+            "message": "参数没有变化，不用重跑",
+            "changed": [],
+            "layers": [],
+            "estimate": 0.0,
+            "values": before,
+        }
+
+    #: before 是一份完整快照（含 derived 只读项），所以走 apply_snapshot 而不是 apply
+    base = params_module.apply_snapshot(AnalyzeOptions(), before)
+    options = params_module.apply(base, checked)
+    layers = params_module.layers_for(changed)
+    estimate = params_module.estimate_seconds(layers)
+
+    #: 复用同一个 job：SSE 不用重连，前端那根进度条接着跑就行。中间结果留在
+    #: job.cache 上，所以第二次改参数只重跑真正脏的那几层。
+    cache = job.cache if job is not None and job.cache is not None else RunCache()
+    cache.prepare(layers)
+    cache.report_id = report_id
+    if job is not None:
+        job.cache = cache
+    else:
+        job = REGISTRY.create(report_id)
+        job.cache = cache
+
+    #: 参数快照在**起任务前**写：任务一跑完前端就可能立刻读 /api/params/{id}，
+    #: 那时快照必须已经是这一轮的。写失败只记日志（跟候选包同一级别）。
+    try:
+        candidates_module.write_params(
+            data_paths.candidates, report_id, params_module.public_values(options)
+        )
+    except OSError:
+        try:
+            log_module.get("api").exception("参数快照 %s 落盘失败", report_id)
+        except Exception:  # noqa: BLE001
+            pass
+
+    report_path = data_paths.reports / (report_id + ".json")
+    start_job(
+        report_id,
+        str(export_path),
+        options,
+        str(report_path),
+        on_success=lambda result: (
+            _write_candidates(result, request),
+            _index_report(result.report, report_id, result.json_path, result.json_bytes, request),
+        ),
+        plan=plans_module.read_plan(data_paths.plans, report_id),
+        cache=cache,
+        job=job,
+    )
+
+    return {
+        "report_id": report_id,
+        "stage": "queued",
+        "changed": list(changed),
+        "layers": list(layers),
+        "estimate": estimate,
+        "values": params_module.public_values(options),
+    }
 
 def _load_candidates(report_id: str, request: Optional[Request] = None) -> Dict[str, Any]:
     """读候选包；找不到 404。"""

@@ -79,6 +79,44 @@ def write_candidates(
     return path
 
 
+PARAMS_FILE = "params.json"
+
+
+def write_params(root: Path, report_id: str, values: Mapping[str, object]) -> Path:
+    """把这份报告实际用的参数快照写到候选包旁边。
+
+    为什么跟候选包放一起而不是放 reports/：reports/ 目录会被 list_reports 用
+    glob("*.json") 数一遍，多出来的 .params.json 会被当成一份报告；而
+    candidates/<rid>/ 会被删除报告时整目录带走，不需要另写清理。
+
+    快照是「这次分析真的用了什么」的唯一记录 —— 参数注册表只知道默认值，
+    而重新分析必须从「上次那一组」出发，否则用户改一个参数会把其余十几个
+    悄悄复位成默认。
+    """
+    target_dir = candidate_dir(root, report_id)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(values, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    path = target_dir / PARAMS_FILE
+    temp = path.with_name(PARAMS_FILE + ".tmp")
+    temp.write_text(text, encoding="utf-8")
+    os.replace(temp, path)
+    return path
+
+
+def read_params(root: Path, report_id: str) -> Optional[Dict[str, object]]:
+    """读回参数快照。没有、读不动、不是对象 —— 一律当「没存过」，返回 None。
+
+    刻意不抛异常：这份文件只用来还原界面上的滑块位置，丢了就当全默认，
+    不值得让整个参数接口 500（那是「一份读不出来的偏好」而不是「报告坏了」）。
+    """
+    path = candidate_dir(root, report_id) / PARAMS_FILE
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
 def read_candidate(root: Path, report_id: str) -> Dict[str, object]:
     """读回候选包。找不到就抛 FileNotFoundError，由 API 层翻成 404。"""
     path = candidate_dir(root, report_id) / CANDIDATES_FILE

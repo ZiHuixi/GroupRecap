@@ -14,7 +14,7 @@ import traceback
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
-from ..pipeline import AnalysisCancelled, AnalyzeOptions, run_analysis
+from ..pipeline import AnalysisCancelled, AnalyzeOptions, RunCache, run_analysis
 
 
 @dataclass(slots=True)
@@ -43,6 +43,11 @@ class Job:
     cancel_flag: threading.Event = field(default_factory=threading.Event, repr=False)
     #: 已经确认停下（线程走完了取消分支）。取消请求刚发出时这里是 False。
     cancelled: bool = False
+    #: 这一轮真重算了哪几层（重新分析时前端要显示「只跑了 2 层」）。
+    layers: List[str] = field(default_factory=list)
+    #: 分析完把中间结果留在缓存里，下一次「重新分析」就能直接复用。
+    #: 只有单用户桌面程序才敢这么干（一份 8 万条导出约 54 MB）。
+    cache: Optional[RunCache] = None
 
     def request_cancel(self) -> None:
         self.cancel_flag.set()
@@ -73,6 +78,8 @@ class Job:
         if self.cancelled or self.cancelling:
             data["cancelled"] = self.cancelled
             data["cancelling"] = self.cancelling
+        if self.layers:
+            data["layers"] = list(self.layers)
         return data
 
 
@@ -121,15 +128,32 @@ def start_job(
     options: AnalyzeOptions,
     output_path: str,
     on_success: Optional[Callable[[Any], None]] = None,
+    plan: Optional[Dict[str, Any]] = None,
+    cache: Optional[RunCache] = None,
+    job: Optional[Job] = None,
 ) -> Job:
     """起一个后台线程跑分析，立刻返回 job 供 SSE 订阅。
 
     on_success 在分析成功后、线程内调用（参数是 AnalysisResult）。它用来把报告
     写进 SQLite 索引 —— 写库是「锦上添花」的旁路，所以这里刻意用 try/except 兜住：
     索引写失败不能把一次成功的分析变成失败任务。
+
+    plan 是取舍偏好（重新分析时把用户在取舍页改的那份带上，让流水线直出成品）；
+    cache 是上一轮的中间结果，配合 ``RunCache.prepare()`` 只重跑真正变了的那几层。
+    job 传进来就复用它（重新分析沿用同一个 job，SSE 不用重连）。
     """
 
-    job = REGISTRY.create(report_id)
+    if job is None:
+        job = REGISTRY.create(report_id)
+    else:
+        REGISTRY.put(job)
+        job.stage = "queued"
+        job.message = "排队中"
+        job.done = False
+        job.error = ""
+        job.cancelled = False
+        job.progress = 0.0
+        job.cancel_flag.clear()
 
     def on_progress(stage: str, message: str, ratio: float) -> None:
         job.stage = stage
@@ -146,12 +170,15 @@ def start_job(
                 output_path=output_path,
                 progress=on_progress,
                 should_stop=job.cancel_flag.is_set,
+                plan=plan,
+                cache=cache,
             )
             job.report = result.report
             job.json_path = str(result.json_path)
             job.json_bytes = result.json_bytes
             job.word_pairs = list(result.word_pairs)
             job.seconds = result.seconds
+            job.layers = list(result.layers)
             if on_success is not None:
                 try:
                     on_success(result)

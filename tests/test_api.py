@@ -693,6 +693,10 @@ def test_openapi_暴露全部_api_路由(api):
         "/api/candidates/{report_id}",
         "/api/plan/{report_id}",
         "/api/export/{report_id}",
+        "/api/params",
+        "/api/params/{report_id}",
+        "/api/params/defaults",
+        "/api/reanalyze/{report_id}",
     }
     assert expected <= paths
 
@@ -1227,7 +1231,17 @@ def test_取消正在跑的任务会把标志置上(api, monkeypatch):
     seen: dict = {}
     import app.api.jobs as jobs_mod
 
-    def fake_run(export_path, *, options, report_id, output_path, progress=None, should_stop=None):
+    def fake_run(
+        export_path,
+        *,
+        options,
+        report_id,
+        output_path,
+        progress=None,
+        should_stop=None,
+        plan=None,
+        cache=None,
+    ):
         seen["has_stop"] = should_stop is not None
         #: 模拟段边界：像真流水线一样在那里等，直到取消标志被置上。
         #: 直接 raise 会和 /cancel 请求赛跑（线程通常先跑完），测试就变成偶发失败。
@@ -1508,3 +1522,184 @@ def test_导出会覆盖旧报告文件(api, report):
     #: 覆盖写也不会留下 .tmp 残骸
     assert not (api.data_root / "reports" / (report_id + ".json.tmp")).exists()
 
+
+# ============================================================ 17. 参数（§1.6）
+
+
+def test_参数注册表带分组与层级(api):
+    """GET /api/params 是参数面板的唯一数据源：分组、层级、层代价都在里面。"""
+
+    resp = api.client.get("/api/params")
+    assert resp.status_code == 200
+    body = resp.json()
+
+    assert body["total"] > 100
+    assert len(body["groups"]) == 11
+    assert [group["key"] for group in body["groups"]][:3] == ["analyze", "filters", "segment"]
+    assert set(body["levels"]) == {"1", "2", "3"}
+    #: 十层重跑代价表，前端据此写「这次大约 10 秒」
+    assert [layer["key"] for layer in body["layers"]][:2] == ["l1", "mining"]
+    assert all(isinstance(layer["cost"], float) for layer in body["layers"])
+
+    first = body["groups"][0]["params"][0]
+    assert {"key", "label", "kind", "level", "layer", "value"} <= set(first)
+
+
+def test_参数注册表不暴露本机路径(api):
+    """avatars_path 是这台机器上的绝对路径，不该跟着参数面板发给前端。"""
+
+    body = api.client.get("/api/params").json()
+    assert "analyze.avatars_path" not in body["values"]
+    assert all("avatars_path" not in group["key"] for group in body["groups"])
+
+
+def test_读这份报告的参数会带回快照(api, report):
+    """分析时写了一行参数快照，读参数时当前值要跟着它走。"""
+
+    report_id, _ = report
+    resp = api.client.get("/api/params/%s" % report_id)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["values"]["analyze.top_n"] == 10
+    assert body["values"]["analyze.privacy_mode"] == "private"
+    assert body["defaults"]["analyze.top_n"] == 10
+
+
+def test_读不存在的报告的参数返回_404(api):
+    assert api.client.get("/api/params/20260101-nope").status_code == 404
+    assert api.client.get("/api/params/%s" % ("x" * 80)).status_code == 404
+
+
+def test_存我的默认之后_新报告继承它(api):
+    """「我的默认」影响的是**下一次分析**，所以直接看上传接口拿到的那一组。"""
+
+    resp = api.client.post("/api/params/defaults", json={"values": {"analyze.top_n": 20}})
+    assert resp.status_code == 200
+    assert resp.json()["values"]["analyze.top_n"] == 20
+
+    body = api.client.get("/api/params").json()
+    assert body["saved"]["analyze.top_n"] == 20
+    assert body["values"]["analyze.top_n"] == 20
+
+    #: 清空要真的清掉，不能留一个空壳
+    assert api.client.post("/api/params/defaults", json={"clear": True}).status_code == 200
+    assert api.client.get("/api/params").json()["saved"] == {}
+
+
+def test_存我的默认会拒绝越界与只读项(api):
+    assert api.client.post("/api/params/defaults", json={"values": {"analyze.top_n": 999}}).status_code == 400
+    only_read = api.client.post("/api/params/defaults", json={"values": {"memes.min_len": 6}})
+    assert only_read.status_code == 400
+    assert "只读" in only_read.json()["message"]
+
+
+def test_存我的默认会忽略陌生键(api):
+    """上一版前端的键名不该让整次保存失败。"""
+
+    resp = api.client.post(
+        "/api/params/defaults",
+        json={"values": {"analyze.no_such_thing": 1, "analyze.top_n": 12}},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["values"]["analyze.top_n"] == 12
+    assert "analyze.no_such_thing" not in resp.json()["values"]
+
+
+def test_上传时可以带一组参数(api):
+    """params 是上传 Form 里的一个 JSON 串，能覆盖「我的默认」。"""
+
+    raw = _export_bytes(api.src, "带参数")
+    resp = api.client.post(
+        "/api/report/sync",
+        files={"file": ("export.json", raw, "application/json")},
+        data={"params": json.dumps({"analyze.top_n": 5})},
+    )
+    assert resp.status_code == 200, resp.text
+    report_id = resp.json()["report_id"]
+
+    body = api.client.get("/api/params/%s" % report_id).json()
+    assert body["values"]["analyze.top_n"] == 5
+    #: 榜长真的按 5 行了
+    payload = api.client.get("/api/report/%s" % report_id).json()
+    assert len(payload["leaderboards"]["talkative"]["entries"]) <= 5
+
+
+def test_上传时参数不是合法_JSON_要报人话(api):
+    raw = _export_bytes(api.src, "坏参数")
+    resp = api.client.post(
+        "/api/report/sync",
+        files={"file": ("export.json", raw, "application/json")},
+        data={"params": "{不是 json"},
+    )
+    assert resp.status_code == 400
+    assert "JSON" in resp.json()["message"]
+
+
+def test_重新分析一个参数都没改时不重跑(api, report):
+    """点两下按钮不该白烧 10 秒。"""
+
+    report_id, _ = report
+    resp = api.client.post("/api/reanalyze/%s" % report_id, json={"values": {"analyze.top_n": 10}})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["stage"] == "unchanged"
+    assert body["changed"] == []
+    assert body["layers"] == []
+
+
+def test_重新分析只重跑脏的那几层(api, report):
+    """榜单条数改的是 render，所以只该跑 render。"""
+
+    report_id, _ = report
+
+    #: 先给这份报告挂一份缓存：同步分析那次没有 cache，重新分析的第一次必须全跑
+    first = api.client.post("/api/reanalyze/%s" % report_id, json={"values": {"analyze.top_words": 120}})
+    assert first.status_code == 200, first.text
+    assert first.json()["changed"] == ["analyze.top_words"]
+    assert first.json()["layers"] == ["finalize", "render"]
+    _wait_done(api.client, report_id)
+
+    second = api.client.post("/api/reanalyze/%s" % report_id, json={"values": {"analyze.top_n": 5}})
+    assert second.status_code == 200, second.text
+    body = second.json()
+    assert body["changed"] == ["analyze.top_n"]
+    assert body["layers"] == ["render"]
+    assert body["estimate"] == 0.3
+    snapshot = _wait_done(api.client, report_id)
+    assert snapshot["layers"] == ["render"]
+
+    payload = api.client.get("/api/report/%s" % report_id).json()
+    assert len(payload["leaderboards"]["talkative"]["entries"]) <= 5
+
+
+def test_重新分析会保留取舍方案(api, report):
+    """重新分析走的是同一份 plan，不能把用户在取舍页改的东西冲掉。"""
+
+    report_id, _ = report
+    api.client.post("/api/plan/%s" % report_id, json={"boards": [{"key": "night_owl", "on": False}]})
+
+    resp = api.client.post("/api/reanalyze/%s" % report_id, json={"values": {"analyze.top_n": 6}})
+    assert resp.status_code == 200, resp.text
+    _wait_done(api.client, report_id)
+
+    payload = api.client.get("/api/report/%s" % report_id).json()
+    assert "night_owl" not in payload["leaderboards"]
+
+
+def test_重新分析拒绝没有源文件的报告(api, report):
+    """data/uploads 里那份被删掉之后就再也跑不出同样的报告了。"""
+
+    report_id, _ = report
+    (api.data_root / "uploads" / (report_id + ".json")).unlink()
+    resp = api.client.post("/api/reanalyze/%s" % report_id, json={"values": {"analyze.top_n": 5}})
+    assert resp.status_code == 404
+    assert "源文件" in resp.json()["message"]
+
+
+def test_重新分析拒绝非法_id_与越界值(api, report):
+    assert api.client.post("/api/reanalyze/%s" % ("x" * 80), json={}).status_code == 404
+
+    report_id, _ = report
+    bad = api.client.post("/api/reanalyze/%s" % report_id, json={"values": {"analyze.top_n": 999}})
+    assert bad.status_code == 400
+    assert "top_n" in bad.json()["message"]
