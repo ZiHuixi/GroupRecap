@@ -1298,6 +1298,24 @@ def _params_form(value: Optional[str]) -> Dict[str, Any]:
         raise _bad(str(exc)) from exc
 
 
+def _remembered_avatar_zip(report_id: str, request: Optional[Request] = None) -> str:
+    """上传时带头像包，它的路径要跟着这份报告走一辈子。
+
+    为什么必须记回来：头像包在 uploads/ 里被改名成 `<report_id>-avatars.zip`，
+    而 pipeline 的 `find_avatar_zip` 只在导出文件**同级**的 avatars/ 目录里按
+    `group_avatars_<群名>_<群号>_<ts>.zip` 匹配 —— 改名之后永远匹配不上。
+    于是任何一次「重新分析」只要 options.avatars_path 是空的，头像就会全丢，
+    而且不报错（前端只是把头像换成首字占位），用户点了才知道。
+
+    返回 "" 表示这份报告本来就没有头像包，或者文件已经被清掉了。
+    """
+
+    if not _REPORT_ID_RE.match(str(report_id or "")):
+        return ""
+    target = _paths(request).uploads / (report_id + "-avatars.zip")
+    return str(target) if target.exists() else ""
+
+
 def _with_form_fields(
     options: AnalyzeOptions,
     *,
@@ -1426,6 +1444,12 @@ async def reanalyze(report_id: str, request: Request) -> Dict[str, Any]:
     #: before 是一份完整快照（含 derived 只读项），所以走 apply_snapshot 而不是 apply
     base = params_module.apply_snapshot(AnalyzeOptions(), before)
     options = params_module.apply(base, checked)
+    #: 头像包路径不进参数快照（`params.public_values` 特意把它剔掉，本机路径跟着
+    #: 报告外流没有意义），所以这里必须自己补回来。不补的后果是「点过一次重新
+    #: 分析，头像就永久消失」—— pipeline 找不到头像包时什么都不报，只是产出空头像。
+    #: 只认这份报告上传时那一份（uploads/<rid>-avatars.zip），用户后来换头像包要
+    #: 重新上传，不能靠路径猜测去捞别人的。
+    options = replace(options, avatars_path=_remembered_avatar_zip(report_id, request))
     layers = params_module.layers_for(changed)
     estimate = params_module.estimate_seconds(layers)
 
