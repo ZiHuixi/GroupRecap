@@ -9,7 +9,10 @@ import MemeBoard from './MemeBoard.vue'
 import FileBoard from './FileBoard.vue'
 import EmptyState from './EmptyState.vue'
 
-const props = withDefaults(defineProps<{ board: BoardView; collapsed?: boolean }>(), { collapsed: false })
+const props = withDefaults(
+  defineProps<{ board: BoardView; collapsed?: boolean; hotWords?: Set<string> }>(),
+  { collapsed: false, hotWords: () => new Set<string>() }
+)
 
 const open = ref(!props.collapsed)
 
@@ -52,7 +55,7 @@ const hint = computed(() => boardHint(props.board.key))
       <template v-if="!isEmpty">
         <RankList v-if="board.kind === 'entries'" :entries="board.entries" :unit="board.unit" :limit="10" />
         <ChainBoard v-else-if="board.kind === 'chain'" :items="board.items as any" />
-        <MemeBoard v-else-if="board.kind === 'meme'" :items="board.items as any" />
+        <MemeBoard v-else-if="board.kind === 'meme'" :items="board.items as any" :hot-words="hotWords" />
         <FileBoard v-else-if="board.kind === 'biggest_file'" :items="board.items as any" />
         <EmptyState v-else text="这个榜单的展示方式还没适配" glyph="?" compact />
       </template>

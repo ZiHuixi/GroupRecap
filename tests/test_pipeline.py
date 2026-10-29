@@ -309,6 +309,74 @@ def test_leaderboards_have_twenty_four_boards_in_order(tmp_path: Path) -> None:
     assert isinstance(boards["meme"].get("verdictCounts"), dict)
 
 
+def test_plan_rows_match_anonymised_candidate_keys(tmp_path: Path) -> None:
+    """匿名档下 plan 的行主键是假名（「群友 07」），套用必须在隐私裁剪之后。"""
+
+    folder = _case_dir(tmp_path, "plan_anon")
+    export = write_export(folder, leaderboard_fixture(), name="测试群")
+    #: 先跑一次拿候选包，照着它的假名行主键勾一个值级覆写 + 一次删行
+    probe = run_analysis(
+        str(export),
+        options=AnalyzeOptions(privacy_mode="share"),
+        output_path=str(folder / "probe.json"),
+    )
+    assert probe.candidates is not None
+    rows = probe.candidates["leaderboards"]["talkative"]["entries"]
+    assert rows, "夹具里应该有可上榜的人"
+    alias = str(rows[0]["name"])
+    assert rows[0]["sender_key"] == "", "匿名档不许留 sender_key"
+
+    plan = {
+        "version": 1,
+        "boards": [
+            {"key": "talkative", "cells": {alias: {"display": "改过的说明"}}},
+            {"key": "characters", "drop": [str(rows[-1]["name"])]},
+        ],
+    }
+    result = run_analysis(
+        str(export),
+        options=AnalyzeOptions(privacy_mode="share"),
+        output_path=str(folder / "report.json"),
+        plan=plan,
+    )
+    out = result.report["leaderboards"]["talkative"]["entries"]
+    assert out[0]["name"] == alias
+    assert out[0]["display"] == "改过的说明", "匿名档下行级/值级覆写必须能命中"
+    characters = result.report["leaderboards"]["characters"]["entries"]
+    assert all(row["name"] != str(rows[-1]["name"]) for row in characters)
+
+
+def test_plan_is_applied_to_official_report_only(tmp_path: Path) -> None:
+    """plan 套在正式报告上；**候选包永远是全量** —— 取舍页要能撤回。"""
+
+    full = _run(tmp_path, "plan-none")
+    default = _run(tmp_path, "plan-default")
+    #: 显式传 None 与不传必须一模一样（老调用方一个字都不用改）
+    assert list(full.report["leaderboards"]) == list(default.report["leaderboards"])
+
+    folder = _case_dir(tmp_path, "plan-on")
+    export = write_export(folder, leaderboard_fixture(), name="测试群")
+    plan = {
+        "version": 1,
+        "boards": [{"key": "night_owl", "title": "夜猫子"}, {"key": "talkative", "on": False}],
+    }
+    result = run_analysis(
+        str(export),
+        options=AnalyzeOptions(),
+        output_path=str(folder / "report.json"),
+        plan=plan,
+    )
+    boards = result.report["leaderboards"]
+    assert boards["night_owl"]["title"] == "夜猫子"
+    assert "talkative" not in boards
+    #: 候选包不受 plan 影响：24 个榜一个不少、标题还是后端中性 label
+    assert result.candidates is not None
+    candidate_boards = result.candidates["leaderboards"]
+    assert "talkative" in candidate_boards
+    assert candidate_boards["night_owl"]["title"] == "按深夜消息数"
+    assert list(candidate_boards) == BOARD_ORDER
+
+
 def test_filter_stats_shape(tmp_path: Path) -> None:
     """meta.filter 的计数自洽：kept + droppedTotal == totalInput。"""
 

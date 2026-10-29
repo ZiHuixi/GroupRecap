@@ -4,7 +4,15 @@ import type { MemeItem } from '../types'
 import { num } from '../lib/format'
 import EmptyState from './EmptyState.vue'
 
-defineProps<{ items: MemeItem[] }>()
+const props = withDefaults(defineProps<{ items: MemeItem[]; hotWords?: Set<string> }>(), {
+  hotWords: () => new Set<string>()
+})
+
+//: 梗里嵌着的词里，哪些本身也在热词表里 —— 按热度打标记，让人一眼看出这不是
+//: 孤立的搭配，而是群里真正常用的词。判据只看词面，不看位置。
+function isHot(word: unknown): boolean {
+  return props.hotWords.has(String(word ?? ''))
+}
 
 function verdictClass(verdict?: string): string {
   const v = String(verdict ?? '')
@@ -42,9 +50,19 @@ function spanText(item: MemeItem): string {
         {{ item.first || '?' }} → {{ item.last || '?' }}
       </p>
       <div v-if="item.slots && (item.slots.left?.length || item.slots.right?.length)" class="meme-slots">
-        <span v-for="(s, k) in (item.slots.left ?? []).slice(0, 3)" :key="'l' + k" class="slot">{{ s }}</span>
+        <span
+          v-for="(s, k) in (item.slots.left ?? []).slice(0, 3)"
+          :key="'l' + k"
+          class="slot"
+          :class="{ 'is-hot': isHot(s) }"
+        >{{ s }}</span>
         <span class="slot-dot" aria-hidden="true">·</span>
-        <span v-for="(s, k) in (item.slots.right ?? []).slice(0, 3)" :key="'r' + k" class="slot">{{ s }}</span>
+        <span
+          v-for="(s, k) in (item.slots.right ?? []).slice(0, 3)"
+          :key="'r' + k"
+          class="slot"
+          :class="{ 'is-hot': isHot(s) }"
+        >{{ s }}</span>
       </div>
     </li>
   </ul>
@@ -140,6 +158,13 @@ function spanText(item: MemeItem): string {
   background: var(--panel-2);
   border: 1px solid var(--border);
   color: var(--muted);
+}
+
+.slot.is-hot {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-soft);
+  font-weight: 650;
 }
 
 .slot-dot {

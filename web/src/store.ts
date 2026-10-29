@@ -216,7 +216,10 @@ export function buildBoards(report: Report | null): BoardView[] {
     const known = BOARD_ORDER.find((b) => b.key === key)
     out.push({
       key,
-      title: board.title || known?.title || key,
+      //: 后端出的 title 是**中性 label**（「按消息条数」），拿去当展示名太素。
+      //: 只有用户真的改过标题（plan 里给了 title，后端打上 customTitle）才用它；
+      //: 否则回退到 BOARD_ORDER 里的趣味名（话痨榜 / 长文王 / 手滑榜）。
+      title: board.customTitle ? board.title || key : known?.title || board.title || key,
       unit: board.unit || known?.unit || '',
       kind,
       entries,
