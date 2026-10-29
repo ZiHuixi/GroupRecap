@@ -62,6 +62,21 @@
 取舍方案只存**覆写字段**（`data/plans/<id>.json`），原始值永远在候选包里；导出时才把两者
 合起来写成 `data/reports/<id>.json`（头像从 `/api/avatar` 的独立文件回填成 data URI）。
 
+三条容易踩的实现约束：
+
+- **plan 套在隐私裁剪之后**。候选包本身已经过 `apply_privacy`，匿名档（`share` / `public`）里
+  行主键是「群友 07」这种假名、`sender_key` 被清空。套用点在 `app/pipeline.py` 的隐私段之后，
+  不在 `build_report` 里 —— 否则行级删行/置顶与值级覆写会**一个都命中不了**（榜级开关照旧生效，
+  所以这个错很难在界面上看出来）。
+- **候选包永远不套 plan**。它要能让你一路撤回到"什么都没改"，被上一轮的取舍污染就退不回去了。
+- **榜标题分两层**。后端算出来的标题是中性 label（「按消息条数」），只有你**真的改过**标题，
+  导出的 json 才会在这一榜上带 `customTitle: true`；前端见到它才用你改的名字，否则回退到
+  趣味名（话痨榜 / 长文王 / 手滑榜）。
+
+**梗与热词的双份归属**：梗榜里每条梗的左右搭配（"喵"、"依旧"这种）如果本身也在热词表里，
+会在界面上高亮成 `.is-hot`；反过来热词明细表多一列「出现在梗里」，告诉你有几条梗用了这个词。
+两边都只看词面、不看位置。真数据实测：200 条梗里 77 条的搭配命中热词表。
+
 ### 隐私与分发
 
 - **三档隐私模式**（`private` / `share` / `public`），在**数据层**裁剪，不是前端遮一遮：
@@ -208,7 +223,7 @@ qqreport/
 │  │  ├─ views/             #    Upload / Analyze / Select / Report / Members / Settings
 │  │  └─ lib/plan.ts        #    取舍方案的本地镜像（applyPlanView 与后端逐条对齐）
 │  └─ scripts/              #   构建辅助（单文件打包、自检、mock）
-├─ tests/                   # pytest 用例（18 个 test_*.py / 650 条 + 夹具）
+├─ tests/                   # pytest 用例（18 个 test_*.py / 652 条 + 夹具）
 ├─ tools/
 │  ├─ build.py              # PyInstaller 打包脚本
 │  ├─ build.spec            # 打包配置
