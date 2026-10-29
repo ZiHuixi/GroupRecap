@@ -223,7 +223,7 @@ qqreport/
 │  │  ├─ views/             #    Upload / Analyze / Select / Report / Members / Settings
 │  │  └─ lib/plan.ts        #    取舍方案的本地镜像（applyPlanView 与后端逐条对齐）
 │  └─ scripts/              #   构建辅助（单文件打包、自检、mock）
-├─ tests/                   # pytest 用例（20 个 test_*.py / 686 条 + 夹具）
+├─ tests/                   # pytest 用例（20 个 test_*.py / 688 条 + 夹具）
 ├─ tools/
 │  ├─ build.py              # PyInstaller 打包脚本
 │  ├─ build.spec            # 打包配置
