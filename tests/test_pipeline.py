@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """端到端流水线测试：一份 QCE 导出 -> 一份 report.json。
 
-覆盖 app/pipeline.py 的十二段流水线：STAGES 权重、进度回调、AnalyzeOptions
+覆盖 app/pipeline.py 的十三段流水线：STAGES 权重、进度回调、AnalyzeOptions
 每个开关的真实效果、报告结构、落盘与异常路径。
 
 约定（与 tests/ 其它文件一致）：
@@ -179,10 +179,10 @@ def _board_rows(board: Dict[str, object]) -> List[object]:
 # ------------------------------------------------------------------ 常量与结构
 
 
-def test_stages_are_twelve_weighted_segments_in_fixed_order() -> None:
-    """STAGES 是 12 段、权重和为 1、key 不重复且顺序固定。"""
+def test_stages_are_thirteen_weighted_segments_in_fixed_order() -> None:
+    """STAGES 是 13 段、权重和为 1、key 不重复且顺序固定。"""
 
-    assert len(STAGES) == 12
+    assert len(STAGES) == 13
     assert [key for key, _label, _weight in STAGES] == [
         "load",
         "identity",
@@ -190,6 +190,7 @@ def test_stages_are_twelve_weighted_segments_in_fixed_order() -> None:
         "segment",
         "words",
         "stats",
+        "emoji",
         "memes",
         "chains",
         "avatars",

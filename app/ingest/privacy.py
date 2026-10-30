@@ -26,7 +26,18 @@ import copy
 import hashlib
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import (
+    Any,
+    Dict,
+    FrozenSet,
+    Iterable,
+    Iterator,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Tuple,
+)
 
 #: 可隐藏字段 -> 三种模式各自是否隐藏。
 #: 键名与 report.json 的结构无关，纯粹是「概念字段」。
@@ -144,6 +155,72 @@ def _strip_url(resource: Mapping[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def _emoji_name_slots(emoji: Mapping[str, Any]) -> Iterator[Tuple[Any, Any]]:
+    """遍历 emoji 块里**每一个人名位置**，产出 (容器, 键)。
+
+    清单见 docs/EMOJI-PAYLOAD.md「隐私裁剪」：people[].name、multi.repeatTop[].2[].0 /
+    mixTop[].2[].0 / peopleTop[].0 / repeatPeople[].0 / mixPeople[].0、bare.top[].0、
+    solo[].who、contagion[].from / .to、champion.users[].name、extremes.latest.who。
+    容器既可能是 dict 也可能是 list，统一按 container[key] 读写，所以裁剪与自检共用
+    这一份遍历 —— 两处各写一遍迟早会漏掉新加的那一个。
+    """
+
+    def rows(value: Any) -> List[Any]:
+        return list(value) if isinstance(value, list) else []
+
+    for person in rows(emoji.get("people")):
+        if isinstance(person, dict):
+            yield person, "name"
+    #: 契约的清单里没列 flat[].name，但它同样是**人名**（表情浓度榜）。隐私只能
+    #: 收窄不能放宽（docs/DATA-CATALOG.md §0 第四条），所以一并换掉；assert_clean
+    #: 用同一份遍历，不换就会自检报「emoji 人名仍在」。
+    for person in rows(emoji.get("flat")):
+        if isinstance(person, dict):
+            yield person, "name"
+
+    multi = emoji.get("multi")
+    multi = multi if isinstance(multi, dict) else {}
+    for key in ("repeatTop", "mixTop"):
+        for row in rows(multi.get(key)):
+            pairs = row[2] if isinstance(row, list) and len(row) > 2 else []
+            for pair in rows(pairs):
+                if isinstance(pair, list) and pair:
+                    yield pair, 0
+    for key in ("peopleTop", "repeatPeople", "mixPeople"):
+        for row in rows(multi.get(key)):
+            if isinstance(row, list) and row:
+                yield row, 0
+
+    bare = emoji.get("bare")
+    bare = bare if isinstance(bare, dict) else {}
+    for row in rows(bare.get("top")):
+        if isinstance(row, list) and row:
+            yield row, 0
+
+    solo = emoji.get("solo")
+    solo = solo if isinstance(solo, dict) else {}
+    for row in rows(solo.get("solo")):
+        if isinstance(row, dict):
+            yield row, "who"
+
+    for row in rows(emoji.get("contagion")):
+        if isinstance(row, dict):
+            yield row, "from"
+            yield row, "to"
+
+    champion = emoji.get("champion")
+    champion = champion if isinstance(champion, dict) else {}
+    for row in rows(champion.get("users")):
+        if isinstance(row, dict):
+            yield row, "name"
+
+    extremes = emoji.get("extremes")
+    extremes = extremes if isinstance(extremes, dict) else {}
+    latest = extremes.get("latest")
+    if isinstance(latest, dict) and latest:
+        yield latest, "who"
+
+
 def _coarsen_iso(value: str) -> str:
     """把 ISO 时间戳粗化到「日」。解析不了就原样返回，不假装成功。"""
 
@@ -184,6 +261,17 @@ def apply_privacy(
             name = alias.get(str(row.get("key") or ""))
             if uin and name:
                 alias.setdefault(uin, name)
+
+    #: 表情块里只带**人名**（不带 key/uin，契约见 docs/EMOJI-PAYLOAD.md），所以裁剪
+    #: 只能按显示名换。名字必须从**裁剪前**的 senders 里取：下面那个循环会把
+    #: row["name"] 就地改成假名，晚一步就只剩假名了。
+    name_alias: Dict[str, str] = {}
+    if hide_uin:
+        for row in senders:
+            display = str(row.get("name") or "")
+            pseudo = alias.get(str(row.get("key") or ""))
+            if display and pseudo:
+                name_alias.setdefault(display, pseudo)
 
     # ---- 顶层 chatInfo 派生字段
     if policy.hides("group_name"):
@@ -295,6 +383,19 @@ def apply_privacy(
             row["key"] = alias.get(str(row.get("key") or ""), "")
             row["name"] = alias.get(str(row.get("key") or ""), row.get("name"))
 
+    # ---- 表情维度：人名全换假名，people[].uin 清空
+    #: 这一块是新增的第十个顶层键，早先没走裁剪等于把「谁最爱用 😭」直接点名。
+    #: 遍历位置由 _emoji_name_slots 统一给出，裁剪与 assert_clean 共用同一份清单。
+    emoji_block = data.get("emoji")
+    if hide_uin and isinstance(emoji_block, dict):
+        for person in emoji_block.get("people") or []:
+            if isinstance(person, dict):
+                person["uin"] = ""
+        for holder, slot in _emoji_name_slots(emoji_block):
+            value = holder[slot]
+            if isinstance(value, str) and value:
+                holder[slot] = name_alias.get(value, value)
+
     meta["privacy"] = stats.as_dict()
     return data, stats
 
@@ -334,4 +435,24 @@ def assert_clean(report: Mapping[str, Any], policy: PrivacyPolicy) -> List[str]:
                     break
     if policy.hides("avatar") and (report.get("avatars") or {}):
         problems.append("avatars 非空")
+    if policy.hides("uin"):
+        emoji_block = report.get("emoji")
+        if isinstance(emoji_block, dict):
+            for person in emoji_block.get("people") or []:
+                if isinstance(person, dict) and person.get("uin"):
+                    problems.append("emoji.people[].uin 仍在")
+                    break
+            #: 真名集合只从**还带 uin** 的 senders 里取：裁剪后的 senders 只剩假名，
+            #: 拿假名当「真名」去比对会把干净的报告误判成脏的。
+            raw_names = {
+                str(row.get("name") or "")
+                for row in report.get("senders") or []
+                if row.get("uin") and row.get("name")
+            }
+            if raw_names:
+                for holder, slot in _emoji_name_slots(emoji_block):
+                    value = holder[slot]
+                    if isinstance(value, str) and value in raw_names:
+                        problems.append("emoji 人名仍在: %s" % value)
+                        break
     return problems

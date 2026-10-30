@@ -8,7 +8,7 @@
 * 命令行（tools/bench.py 直接调它做基准）
 * 测试（tests/ 里用真实导出或夹具调它，不用起服务）
 
-分十二段计时，每段的秒数都写进 report.json 的 meta.timings。
+分十三段计时，每段的秒数都写进 report.json 的 meta.timings。
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 from .core import params as param_registry
 from .core.chains import ChainOptions, CollapseOptions, collapse_repeats, detect_chains
+from .core.emoji import mine_emoji
 from .core.extra import (
     ExtraBoards,
     build_repeat_boards,
@@ -52,7 +53,7 @@ from .render.avatars import load_avatars
 from .render.plans import apply_plan
 from .render.report import TimingBreakdown, build_report
 
-#: 十二段的顺序与「预估占比」。占比只用来把进度条做得像回事：
+#: 十三段的顺序与「预估占比」。占比只用来把进度条做得像回事：
 #: 真实耗时与语料相关（词多则 words 段长），这里取的是 8 万条语料的实测比例。
 STAGES: Tuple[Tuple[str, str, float], ...] = (
     ("load", "读取导出文件", 0.12),
@@ -61,10 +62,11 @@ STAGES: Tuple[Tuple[str, str, float], ...] = (
     ("segment", "分词", 0.16),
     ("words", "发现新词与热词", 0.22),
     ("stats", "计算 13 个常规榜", 0.04),
+    ("emoji", "扫表情维度", 0.03),
     ("memes", "挖长梗与短梗", 0.12),
     ("chains", "找接龙与复读", 0.05),
     ("avatars", "处理头像", 0.05),
-    ("render", "组装报告", 0.09),
+    ("render", "组装报告", 0.06),
     ("privacy", "隐私裁剪", 0.02),
     ("save", "写入报告文件", 0.08),
 )
@@ -85,7 +87,7 @@ class _Progress:
 
     取消只在**段边界**生效：每段的实现是纯函数、内部没有埋检查点，硬要中断
     只能靠线程 kill（Python 里不可控，且会把写了一半的 json 留在磁盘上）。
-    12 段的实测耗时里最长一段（words）约 2.2 秒、memes 约 1.8 秒，所以点了
+    13 段的实测耗时里最长一段（words）约 2.2 秒、memes 约 1.8 秒，所以点了
     取消到真的停下来最多等一段——这个延迟换来的是「报告要么完整、要么不存在」，
     比「取消后留下半份文件」更值得。
     """
@@ -168,6 +170,9 @@ class AnalyzeOptions:
     #: 比接龙还便宜，所以不跟 with_chains 绑在一起：接龙要 5 人以上才算事件，
     #: 复读两个人就算一次，两者判据不同，用户可能只想要其中一个。
     with_repeats: bool = True
+    #: 表情维度（字形 / 时段 / 情绪分类 / 传染链 / 年度表情 / 个人画像）。
+    #: 实测 7.4 万条语料约 0.8 秒（单遍扫描 + 冠军第二遍），关掉就没有 emoji 键。
+    with_emoji: bool = True
     #: 头像：不给 zip 时按导出文件同级的 avatars 目录自动找
     with_avatars: bool = True
     avatars_path: str = ""
@@ -217,6 +222,9 @@ class AnalysisResult:
     #: 十层全在；换了「梗最小长度」再跑就只剩 memes2 与 render —— 界面据此写
     #: 「这次重跑了 2 层，用了 2.4 秒」。
     layers: List[str] = field(default_factory=list)
+    #: 表情维度那一整块（契约见 docs/EMOJI-PAYLOAD.md）。None = 没算，或群里一条表情
+    #: 都没有 —— 两种情况都不该写进报告顶层，前端与模板按「块不可用」处理。
+    emoji: Optional[Dict[str, object]] = None
 
 
 @dataclass(slots=True)
@@ -277,6 +285,12 @@ class RunCache:
     months: Any = None
     weekdays: Any = None
     interact: Any = None
+
+    # ---- emoji：表情维度（只依赖 l1 的 kept + identity）
+    emoji: Optional[Dict[str, object]] = None
+    #: 与 avatar_done 同理：群里一条表情都没有时产物是 None，但「算过了」这个结论
+    #: 本身可复用，不能用「有没有产物」反推「跑过没跑过」。
+    emoji_done: bool = False
 
     # ---- memes1 / memes2：梗的两阶段
     stage1: Any = None
@@ -342,6 +356,8 @@ class RunCache:
         self.months = None
         self.weekdays = None
         self.interact = None
+        self.emoji = None
+        self.emoji_done = False
         self.stage1 = None
         self.memes = None
         self.short_memes = None
@@ -405,6 +421,7 @@ _LAYER_DEPS: Dict[str, Tuple[str, ...]] = {
     "mining": ("l1",),
     "finalize": ("mining",),
     "stats": ("l1",),
+    "emoji": ("l1",),
     "memes1": ("l1",),
     "memes2": ("memes1",),
     "chains": ("l1",),
@@ -420,6 +437,7 @@ _LAYER_READY: Dict[str, Any] = {
     "mining": lambda c: c.mining is not None,
     "finalize": lambda c: bool(c.word_entries),
     "stats": lambda c: c.boards is not None,
+    "emoji": lambda c: c.emoji_done,
     "memes1": lambda c: c.stage1 is not None,
     "memes2": lambda c: c.memes is not None,
     "chains": lambda c: c.repeats is not None,
@@ -690,7 +708,36 @@ def run_analysis(
     timings.stats = time.perf_counter() - mark
     tick("stats", 1.0, "榜单算完")
 
-    # ---- 7. 长梗 + 短梗 + 数字串
+    # ---- 7. 表情维度
+    #: 扫的是 kept（不是 scoped）：互动动作是系统消息，没有正文也就没有表情。
+    #: 一条表情都没有时 mine_emoji 返回 None —— 报告顶层就不写 emoji 这个键，
+    #: 模板按「块不可用」处理，而不是画出一片 0。
+    mark = time.perf_counter()
+    emoji_payload: Optional[Dict[str, object]] = None
+    if opt.with_emoji:
+        tick("emoji", 0.1)
+        if "emoji" in reused and cache is not None and cache.emoji_done:
+            emoji_payload = cache.emoji
+        else:
+            #: 丝带的起止必须与 meta.time_range 同源（build_report 用的是 export.messages
+            #: 的首末，不是 kept 的首末 —— 过滤掉头尾几条消息时天数才对得上）。
+            export_messages = export.messages
+            start_ms = min((m.timestamp_ms for m in export_messages), default=0)
+            end_ms = max((m.timestamp_ms for m in export_messages), default=0)
+            emoji_payload = mine_emoji(
+                kept,
+                identity,
+                options=param_registry.build_emoji_options(opt),
+                start_ms=start_ms,
+                end_ms=end_ms,
+            )
+            if cache is not None:
+                cache.emoji = emoji_payload
+                cache.emoji_done = True
+        tick("emoji", 1.0, "表情 %d 种" % (len(emoji_payload["overview"]["all"]) if emoji_payload else 0))
+    timings.emoji = time.perf_counter() - mark
+
+    # ---- 8. 长梗 + 短梗 + 数字串
     mark = time.perf_counter()
     memes = None
     short_memes = ShortMemeResult([], {})
@@ -743,7 +790,7 @@ def run_analysis(
             cache.numerics = numerics
     timings.memes = time.perf_counter() - mark
 
-    # ---- 8. 接龙 + 复读
+    # ---- 9. 接龙 + 复读
     #: 两件事放在同一段计时里：都是「同一句话被多人重复」的扫描，输入同一份
     #: kept，实测加起来 0.4 秒（接龙 0.24 + 复读 0.22），单开一段只为计时好看
     #: 不值当，反而会打乱前端进度条的 12 段预设。
@@ -787,7 +834,7 @@ def run_analysis(
     #: 缓存里仍留着 segmenter 引用（下次重跑还能用），但里面那份切词缓存先还掉。
     segmenter.clear_cache()
 
-    # ---- 9. 头像
+    # ---- 10. 头像
     tick("avatars", 0.2)
     mark = time.perf_counter()
     avatar_data: Dict[str, str] = {}
@@ -833,7 +880,7 @@ def run_analysis(
     if not avatar_data:
         tick("avatars", 1.0, "没有头像包")
 
-    # ---- 10. 兜底三榜（手滑 / 文件 / 图片）
+    # ---- 11. 兜底三榜（手滑 / 文件 / 图片）
     tick("render", 0.2)
     #: 传 scoped（时间窗过滤后、但**尚未**按过滤规则裁过的全量）：撤回提示本身就是
     #: system 消息，apply_filters 默认会把它丢掉，所以不能传 kept；但也不能传
@@ -863,7 +910,7 @@ def run_analysis(
         resource_stats=resource_stats,
     )
 
-    # ---- 11. 组装
+    # ---- 12. 组装
     warnings: List[str] = []
     if opt.with_avatars and not avatar_data:
         warnings.append("没有找到头像包：报告里不会显示头像（可在上传时手动选一个 zip）")
@@ -902,9 +949,10 @@ def run_analysis(
         dedup_words=dedup_entries,
         title=opt.title,
         warnings=warnings,
+        emoji=emoji_payload,
     )
 
-    # ---- 12. 隐私裁剪
+    # ---- 13. 隐私裁剪
     tick("privacy", 0.3)
     policy = PrivacyPolicy.from_mode(opt.privacy_mode)
     report, privacy_stats = apply_privacy(report, policy, avatar_by_uin=avatar_data)
@@ -917,7 +965,7 @@ def run_analysis(
     if plan:
         report = apply_plan(report, plan)
 
-    # ---- 12.5 候选包（宽口径的第二份 report，头像换成文件名）
+    # ---- 13.5 候选包（宽口径的第二份 report，头像换成文件名）
     #: 取舍界面要的是「还没剪的素材」：榜单 200 行、热词 freq>=5 全量、接龙与复读
     #: 不截断。它跟 report 同形（前端复用同一套类型），只是 top_n 更大、头像换成
     #: 文件名 —— 头像字节单独给，落盘时写成 avatars/*.webp，导出时再内联回去。
@@ -950,6 +998,7 @@ def run_analysis(
             dedup_words=dedup_entries,
             title=opt.title,
             warnings=warnings,
+            emoji=emoji_payload,
         )
         candidate_report, _ = apply_privacy(candidate_report, policy, avatar_by_uin=avatar_files)
         #: 热词的例句截到 30 字。候选包是给取舍界面看的，例句只是「这词什么意思」的
@@ -964,7 +1013,7 @@ def run_analysis(
         candidates_payload = candidate_report
     tick("privacy", 1.0)
 
-    # ---- 13. 落盘
+    # ---- 14. 落盘
     tick("save", 0.2)
     mark = time.perf_counter()
     timings.render = max(timings.render, 0.0)
@@ -992,4 +1041,5 @@ def run_analysis(
         candidates=candidates_payload,
         candidate_avatars=avatar_payloads,
         layers=layers,
+        emoji=emoji_payload,
     )

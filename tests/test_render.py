@@ -69,6 +69,20 @@ def _report(parts, **kwargs):
     return build_report(export, identity, boards, [], stats, **kwargs)
 
 
+def _emoji_stub() -> dict:
+    """一份最小的 emoji 块：只保证「是个 dict」且带几个模板必读的键。
+
+    这里**不**重算真实数据 —— emoji 的形状由 app/core/emoji.py 与
+    tests/test_emoji.py 负责，report.py 只关心「传了非 None 就写进顶层」。
+    """
+
+    return {
+        "overview": {"occ": 3, "msgs": 2, "pct": 50.0, "distinct": 2, "people": 1, "all": []},
+        "cats": {},
+        "champion": {"e": "😭", "n": 2},
+    }
+
+
 def _meme(text: str, verdict: str, **overrides) -> MemeCandidate:
     fields = dict(
         text=text,
@@ -117,14 +131,14 @@ def test_is_emoji_word_only_accepts_pure_emoji() -> None:
     assert is_emoji_word("\u200d") is False            # 只剩零宽连接符 -> 空
 
 
-def test_timing_breakdown_as_dict_sums_ten_phases() -> None:
-    """10 个阶段各自 round(3) 之后 total 仍是和，不额外取整误差。"""
+def test_timing_breakdown_as_dict_sums_eleven_phases() -> None:
+    """11 个阶段各自 round(3) 之后 total 仍是和，不额外取整误差。"""
 
     timing = TimingBreakdown(load=1.0, identity=2.0, filter=3.0)
     data = timing.as_dict()
     assert set(data) == {
         "load", "identity", "filter", "segment", "words",
-        "stats", "memes", "chains", "avatars", "render", "total",
+        "stats", "emoji", "memes", "chains", "avatars", "render", "total",
     }
     assert data["total"] == pytest.approx(timing.total)
     assert data["total"] == pytest.approx(6.0)
@@ -141,7 +155,7 @@ def test_render_timing_is_measured_by_build_report(parts) -> None:
     timings = report["meta"]["timings"]
     assert timings["render"] >= 0.0
     assert timings["render"] < 99.0, "render 必须被重新测量"
-    # 9 个真实分量之和 == total（render 也在这 9 个里）
+    # 10 个真实分量之和 == total（render 也在这 10 个里）
     parts_sum = sum(v for k, v in timings.items() if k != "total")
     assert timings["total"] == pytest.approx(parts_sum)
 
@@ -150,9 +164,9 @@ def test_render_timing_is_measured_by_build_report(parts) -> None:
 
 
 def test_report_top_level_keys_are_stable(parts) -> None:
-    """顶层 8 个键是前端读取契约；多一个少一个都会让前端取值落空。"""
+    """顶层 8 个必需键 + 2 个可选键是前端读取契约；多一个少一个都会让前端取值落空。"""
 
-    report = _report(parts)
+    report = _report(parts, emoji=_emoji_stub())
     assert {
         "meta",
         "leaderboards",
@@ -162,8 +176,17 @@ def test_report_top_level_keys_are_stable(parts) -> None:
         "weekdayDistribution",
         "avatars",
         "senders",
+        "emoji",
     } <= set(report)
-    assert len(report) == 8  # 可选键只有 topWordsNoRepeat，这里没传 dedup_words
+    assert len(report) == 9  # 另一个可选键 topWordsNoRepeat 这里没传 dedup_words
+
+
+def test_report_omits_emoji_key_when_payload_is_none(parts) -> None:
+    """emoji 是可选键：没算出来（或群里一条表情都没有）就不写，模板按「块不可用」处理。"""
+
+    report = _report(parts)
+    assert "emoji" not in report
+    assert len(report) == 8
 
 
 def test_report_is_json_serializable(parts) -> None:

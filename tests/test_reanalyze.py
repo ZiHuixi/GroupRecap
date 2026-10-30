@@ -64,7 +64,7 @@ def test_registry_covers_every_dataclass_field():
     """注册表要覆盖全部选项 dataclass 的字段 —— 漏一个就等于那个参数改不了。"""
 
     total = len(params_module.order())
-    assert total == 126
+    assert total == 143
     assert len(set(params_module.order())) == total
     #: 分组顺序固定，前端按这个顺序铺折叠面板
     assert [key for key, _label in params_module.GROUPS] == [
@@ -76,6 +76,7 @@ def test_registry_covers_every_dataclass_field():
         "memes",
         "shortmeme",
         "numeric",
+        "emoji",
         "chains",
         "collapse",
         "repeat",
@@ -288,6 +289,64 @@ def test_incomplete_cache_falls_back_to_full_run(tmp_path: Path):
     )
     assert result.layers == list(params_module.LAYER_KEYS)
     assert not any("复用" in message for message in messages)
+
+
+def test_emoji_layer_can_be_reused_on_its_own(tmp_path: Path):
+    """只改表情参数：只有表情层重跑，l1 / stats / 梗全都不动。
+
+    表情维度只依赖 l1 的 kept + identity，与热词、梗、接龙全都无关 ——
+    这条钉住它没有被塞进别的层里一起算（塞进去改一次表情榜长就要白等 8 秒）。
+    """
+
+    export = write_export(_case_dir(tmp_path, "emoji"), leaderboard_fixture(), name="测试群")
+    base = AnalyzeOptions()
+
+    cache = RunCache()
+    _run(export, _case_dir(tmp_path, "emoji"), options=base, cache=cache)
+    assert cache.emoji_done is True
+
+    bumped = params_module.apply(base, {"emoji.top_glyphs": 60})
+    cache.prepare(params_module.layers_for(["emoji.top_glyphs"]))
+    cached = _run(export, _case_dir(tmp_path, "emoji"), options=bumped, cache=cache)
+    assert cached.layers == ["emoji", "render"]
+
+    fresh = _run(export, _case_dir(tmp_path, "emoji_fresh"), options=bumped)
+    assert _stable(cached.report) == _stable(fresh.report)
+
+
+def test_emoji_switch_off_leaves_no_top_level_key(tmp_path: Path):
+    """关掉 with_emoji 之后报告顶层就没有 emoji 这个键（不是写一个空壳）。
+
+    契约要求「一块不可用」与「一块是 0」在模板层可区分，所以这里钉的是
+    「键在不在」，不是「值是不是 0」。
+    """
+
+    export = write_export(_case_dir(tmp_path, "noemoji"), leaderboard_fixture(), name="测试群")
+    result = _run(
+        export,
+        _case_dir(tmp_path, "noemoji"),
+        options=params_module.apply(AnalyzeOptions(), {"analyze.with_emoji": False}),
+    )
+    assert "emoji" not in result.report
+    assert result.emoji is None
+
+
+def test_emoji_survives_the_render_only_rerun(tmp_path: Path):
+    """只重跑 render 时表情维度要从缓存里原样搬过来，不能悄悄消失。"""
+
+    export = write_export(_case_dir(tmp_path, "emoji_keep"), leaderboard_fixture(), name="测试群")
+    base = AnalyzeOptions()
+
+    cache = RunCache()
+    _run(export, _case_dir(tmp_path, "emoji_keep"), options=base, cache=cache)
+
+    bumped = params_module.apply(base, {"analyze.top_n": 5})
+    cache.prepare(params_module.layers_for(["analyze.top_n"]))
+    cached = _run(export, _case_dir(tmp_path, "emoji_keep"), options=bumped, cache=cache)
+    assert cached.layers == ["render"]
+    #: 合成夹具里一条表情都没有 -> 缓存里存的是 None，报告里就不该冒出这个键
+    assert cached.emoji is None
+    assert "emoji" not in cached.report
 
 
 def test_every_param_has_its_own_label():
