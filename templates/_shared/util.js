@@ -1,0 +1,124 @@
+/* 共享工具：DOM 构造 + 数字/单位格式化 + 头像文件名解析。
+ * 铁律：整个模板体系里不许出现 innerHTML。所有文本一律走 createTextNode，
+ *       因为用户的原话（群名、昵称、梗文本、文件名）会原样进 DOM。
+ */
+(function () {
+  "use strict";
+
+  function s(v) {
+    if (v === null || v === undefined) return "";
+    if (typeof v === "string") return v;
+    if (typeof v === "number" || typeof v === "boolean") return String(v);
+    if (Array.isArray(v)) return v.map(s).join(" · ");
+    // 对象兜底：优先 text / name，绝不输出 [object Object]
+    if (typeof v === "object") return s(v.text || v.name || v.label || "");
+    return "";
+  }
+
+  function num(v) {
+    var n = Number(v);
+    if (!isFinite(n)) return "0";
+    return n.toLocaleString("zh-CN");
+  }
+
+  function mb(v) {
+    var n = Number(v);
+    if (!isFinite(n) || n <= 0) return "0 MB";
+    if (n < 1024) return n.toFixed(1) + " KB";
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+    if (n < 1024 * 1024 * 1024) return (n / 1048576).toFixed(1) + " MB";
+    return (n / 1073741824).toFixed(2) + " GB";
+  }
+
+  function dur(sec) {
+    var n = Number(sec);
+    if (!isFinite(n) || n <= 0) return "—";
+    if (n < 60) return Math.round(n) + " 秒";
+    if (n < 3600) return (n / 60).toFixed(1) + " 分钟";
+    return (n / 3600).toFixed(1) + " 小时";
+  }
+
+  function max(arr) {
+    var m = -Infinity;
+    for (var i = 0; i < (arr || []).length; i++) {
+      var v = Number(arr[i]);
+      if (isFinite(v) && v > m) m = v;
+    }
+    return m === -Infinity ? 0 : m;
+  }
+
+  function argmax(arr) {
+    var m = -Infinity, at = 0;
+    for (var i = 0; i < (arr || []).length; i++) {
+      var v = Number(arr[i]);
+      if (isFinite(v) && v > m) { m = v; at = i; }
+    }
+    return at;
+  }
+
+  function sum(arr) {
+    var t = 0;
+    for (var i = 0; i < (arr || []).length; i++) {
+      var v = Number(arr[i]);
+      if (isFinite(v)) t += v;
+    }
+    return t;
+  }
+
+  // 头像：avatars 是 {uin | sender_key | name → "a0001.webp"}。
+  // 三级回退 uin → sender_key → name；隐私档下前两者会被清空，只剩 name。
+  function avatarFile(avatars, row) {
+    if (!avatars || !row) return "";
+    var uin = s(row.uin), key = s(row.sender_key), name = s(row.name);
+    if (uin && avatars[uin]) return s(avatars[uin]);
+    if (key && avatars[key]) return s(avatars[key]);
+    if (name && avatars[name]) return s(avatars[name]);
+    return "";
+  }
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.appendChild(document.createTextNode(s(text)));
+    return n;
+  }
+
+  function add(parent, /* ...nodes */) {
+    for (var i = 1; i < arguments.length; i++) {
+      var c = arguments[i];
+      if (!c) continue;
+      if (Array.isArray(c)) { add.apply(null, [parent].concat(c)); continue; }
+      if (typeof c === "string" || typeof c === "number") {
+        parent.appendChild(document.createTextNode(s(c)));
+      } else if (c.nodeType) {
+        parent.appendChild(c);
+      }
+    }
+    return parent;
+  }
+
+  function clear(n) {
+    while (n && n.firstChild) n.removeChild(n.firstChild);
+    return n;
+  }
+
+  function clamp(v, lo, hi) {
+    var n = Number(v);
+    if (!isFinite(n)) return lo;
+    return n < lo ? lo : (n > hi ? hi : n);
+  }
+
+  // 颜色：把 #rrggbb 与 alpha 组合成 rgba，供色块/渐变使用
+  function alpha(hex, a) {
+    var h = s(hex).replace("#", "");
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    if (h.length !== 6) return "rgba(255,255,255," + a + ")";
+    var r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16);
+    return "rgba(" + r + "," + g + "," + b + "," + a + ")";
+  }
+
+  window.QQ_UTIL = {
+    s: s, num: num, mb: mb, dur: dur, max: max, argmax: argmax, sum: sum,
+    avatarFile: avatarFile, el: el, add: add, clear: clear, clamp: clamp, alpha: alpha
+  };
+})();
