@@ -71,6 +71,9 @@ config.local.py
 !app/themes/**/*.json
 !data/themes/**/*.json
 !web/scripts/mock.json
+# 报告模板的清单（templates/<id>/manifest.json）是仓库里要维护的源文件，
+# 和 package.json 一样不能被上面那条通用规则吃掉。
+!templates/**/*.json
 
 # ---- 图片：主题资源与文档配图入库，其余忽略 ----
 *.png

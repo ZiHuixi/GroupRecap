@@ -11,14 +11,16 @@
 产物：
     dist/QQReport/QQReport.exe           可双击的主程序
     dist/QQReport/web/dist/              前端静态资源（必须在 exe 同级，见下方说明）
+    dist/QQReport/templates/             报告模板（同上，必须在 exe 同级）
     dist/QQReport-v<version>-win64.zip   整个 QQReport 目录的压缩包
 
-为什么 web/dist 要单独摆到 exe 同级：
+为什么 web/dist 与 templates 要单独摆到 exe 同级：
     app/infra/paths.py 的 program_dir() 打包后返回 **exe 所在目录**，
-    app/server.py 的 _web_dist() 就在 program_dir()/web/dist 找 index.html。
+    app/server.py 的 _web_dist() 就在 program_dir()/web/dist 找 index.html，
+    app/render/templates.py 的 template_root() 就在 program_dir()/templates 找模板。
     而 PyInstaller 6.x 的 onedir 默认把数据文件塞进 _internal/ 子目录，
-    所以 web/dist 必须在构建完成后额外拷一份到 exe 同级，
-    否则打包出来的程序打开是空白的 404 页。
+    所以这两份都必须在构建完成后额外拷一份到 exe 同级，
+    否则打包出来的程序打开是空白的 404 页、导出单文件 HTML 直接 503。
 """
 
 from __future__ import annotations
@@ -122,6 +124,10 @@ def pyinstaller_args(*, windowed: bool) -> list[str]:
         "--collect-submodules", "app",  # app/ 自己的子包全部收全，免得漏路由
         "--add-data", f"{ROOT / 'app' / 'core' / 'resources' / 'baidu_stopwords.txt'}{os.pathsep}app/core/resources",
         "--add-data", f"{ROOT / 'web' / 'dist'}{os.pathsep}web/dist",
+        # 报告模板（templates/<id>/ + templates/_shared/）同样要在 exe 同级，
+        # 理由与 web/dist 一样：app/render/templates.py 的 template_root() 走
+        # program_dir()，打包后那是 exe 目录，不是 _internal/。
+        "--add-data", f"{ROOT / 'templates'}{os.pathsep}templates",
         # jieba_fast 的词典不在包里自带 hook（PyInstaller 只认识 jieba），
         # 不加这一条，冻结后第一次分词就会 FileNotFoundError。
         "--add-data", f"{jieba_fast_dir() / 'dict.txt'}{os.pathsep}jieba_fast",
@@ -166,6 +172,25 @@ def copy_web_dist() -> None:
     shutil.copytree(src, dst)
     total = sum(f.stat().st_size for f in dst.rglob("*") if f.is_file())
     print(f"[build] 已复制 web/dist -> {dst}（{total / 1024:.1f} KiB）")
+
+
+def copy_templates() -> None:
+    """把 templates/ 复制到 exe 同级（program_dir()/templates）。
+
+    与 copy_web_dist() 同一个原因：PyInstaller 的 onedir 把 --add-data 的内容
+    塞进 _internal/，而 program_dir() 打包后返回 exe 所在目录。
+    少了这一步，打包版一调「导出单文件 HTML」就会 503「模板渲染不出来」。
+    """
+
+    src = ROOT / "templates"
+    dst = DIST / NAME / "templates"
+    if not (src / "emoji" / "index.html").exists():
+        raise SystemExit(f"[build] 模板不存在：{src / 'emoji' / 'index.html'}")
+    if dst.exists():
+        shutil.rmtree(dst)
+    shutil.copytree(src, dst)
+    total = sum(f.stat().st_size for f in dst.rglob("*") if f.is_file())
+    print(f"[build] 已复制 templates -> {dst}（{total / 1024:.1f} KiB）")
 
 
 def dir_size(path: Path) -> tuple[int, int]:
@@ -216,6 +241,7 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"[build] 没找到产物 {exe}")
 
     copy_web_dist()
+    copy_templates()
 
     ver = version()
     size, count = dir_size(DIST / NAME)

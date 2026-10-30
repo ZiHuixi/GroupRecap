@@ -1,0 +1,313 @@
+# -*- coding: utf-8 -*-
+"""模板渲染：把「报告 JSON + 模板目录」拼成一份可离线打开的单文件 HTML。
+
+为什么由后端拼，而不是让浏览器拼
+--------------------------------
+模板是纯静态的（index.html + style.css + 若干 js + manifest.json）。用户点导出
+时如果让前端去 fetch 五六个脚本再拼字符串，任何一次 fetch 失败都会变成一个
+「只有半份内容」的 HTML —— 而半份 HTML 打开是白屏，用户根本不知道断在哪。
+后端拼是一次确定性的字符串替换：读不到模板就直接报错，绝不会写出一个看起来
+正常其实是空壳的文件。而且 data/exports 本来就是后端写的（见 exports.py 的
+模块注释：浏览器落盘在受限环境里会被拒）。
+
+为什么用「锚点替换」而不是模板引擎
+--------------------------------
+模板里的锚点是固定的几类：
+
+    <link rel="stylesheet" href="./style.css">
+    <script src="../_shared/<name>.js"></script>
+    <script src="./data.js"></script>
+    <script src="./plan.js"></script>
+    <script src="./app.js"></script>
+    一个设置 __REPORT_BOOT_MANUAL__ 的 <script> 块
+
+这里按「锚点存在且唯一」做字符串替换（indexOf + 切片），**不是 replace()**：
+payload 是 JSON，里面会出现 $&、$' 这类字符，Python 的 str.replace 虽然不吃
+替换模式，但正则替换（re.sub）会 —— 仓库里已经因为这件事踩过一次坑
+（design/build-single.js 的注释）。所以这里一律切片拼接，不用正则做替换。
+
+单文件版与网页版的唯一差别
+--------------------------
+网页版 manifest.json 走 XHR；单文件版内联成 window.__REPORT_TEMPLATE__，并把
+__REPORT_BOOT_MANUAL__ 保持为 true，只让模板自己的 app.js 启动一次 —— 否则
+engine.js 的自动 boot 与 app.js 的 boot 会渲染两遍，屏幕上出现两份封面。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional
+
+#: 模板 id 的形状。它会被拼进文件路径，必须比任何用户输入都严格。
+TEMPLATE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+
+#: 模板根目录的名字（与 web/dist 同级，由打包脚本拷到 exe 旁边）。
+TEMPLATES_DIRNAME = "templates"
+
+#: 模板目录里的固定文件名。
+INDEX_NAME = "index.html"
+STYLE_NAME = "style.css"
+APP_NAME = "app.js"
+MANIFEST_NAME = "manifest.json"
+SHARED_DIRNAME = "_shared"
+
+#: index.html 里共享层的引用形状。顺序即依赖（util → catalog → manifest →
+#: blocks → engine），所以这里按**出现顺序**收集，不排序。
+_SHARED_REF = re.compile(r'<script src="\.\./_shared/([A-Za-z0-9_.-]+\.js)"></script>')
+
+#: 组装完之后还残留这些，说明有一处锚点没换掉 —— 单文件打开会是半截页面。
+_EXTERNAL_REF = re.compile(r'<script\s[^>]*\bsrc=|<link\b[^>]*\bhref=')
+
+
+class TemplateError(Exception):
+    """模板缺失、损坏或锚点对不上。接口层把它翻成 503 / 500。"""
+
+
+# ------------------------------------------------------------------ 定位
+
+
+def template_root() -> Path:
+    """模板根目录：打包后是 exe 同级的 templates/，源码运行时是仓库的 templates/。
+
+    刻意与 web/dist 同一种摆法（见 tools/build.py 的模块注释）：PyInstaller 6.x
+    的 onedir 会把 --add-data 塞进 _internal/，而 program_dir() 返回的是 exe
+    目录，所以数据目录一律由构建脚本额外拷一份到 exe 同级。
+    """
+
+    from ..infra import paths as paths_module
+
+    return paths_module.program_dir() / TEMPLATES_DIRNAME
+
+
+def template_dir(template_id: object, root: Optional[Path] = None) -> Path:
+    """把模板 id 变成一个目录，并确认它仍在模板根目录之内。"""
+
+    name = str(template_id or "")
+    if not TEMPLATE_ID_RE.match(name):
+        raise TemplateError("没有这个模板: %s" % name)
+    base = Path(root or template_root())
+    target = base / name
+    try:
+        resolved = target.resolve()
+        root_resolved = base.resolve()
+    except OSError as exc:  # pragma: no cover - 极端文件系统错误
+        raise TemplateError("模板目录读不出来: %s" % name) from exc
+    if resolved != root_resolved and root_resolved not in resolved.parents:
+        raise TemplateError("没有这个模板: %s" % name)
+    if not (resolved / INDEX_NAME).is_file():
+        raise TemplateError("模板 %s 缺 %s" % (name, INDEX_NAME))
+    return target
+
+
+# ------------------------------------------------------------------ 清单
+
+
+def read_manifest(base: Path) -> Dict[str, Any]:
+    """读 manifest.json。坏 JSON 与缺文件都算模板损坏，不吞。"""
+
+    path = base / MANIFEST_NAME
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise TemplateError("模板缺 %s：%s" % (MANIFEST_NAME, path)) from exc
+    try:
+        manifest = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise TemplateError("%s 不是合法 JSON：%s" % (MANIFEST_NAME, exc)) from exc
+    if not isinstance(manifest, dict):
+        raise TemplateError("%s 必须是一个 JSON 对象" % MANIFEST_NAME)
+    return manifest
+
+
+def list_templates(root: Optional[Path] = None) -> List[Dict[str, Any]]:
+    """列出可用的模板（按目录名排序）。
+
+    只读 manifest 的几个门面字段：前端用它们画「选模板」的下拉，不该为了这
+    件事把 30 屏的 layout 全传过去。读不出 manifest 的目录直接跳过 —— 一个坏
+    模板不该让整个模板列表 500。
+    """
+
+    base = Path(root or template_root())
+    if not base.is_dir():
+        return []
+    rows: List[Dict[str, Any]] = []
+    try:
+        entries = sorted(base.iterdir())
+    except OSError:  # pragma: no cover - 极端文件系统错误
+        return []
+    for entry in entries:
+        try:
+            if not entry.is_dir() or entry.name.startswith(("_", ".")):
+                continue
+            if not TEMPLATE_ID_RE.match(entry.name):
+                continue
+            if not (entry / INDEX_NAME).is_file():
+                continue
+            manifest = read_manifest(entry)
+        except (TemplateError, OSError):
+            continue
+        theme = manifest.get("theme") if isinstance(manifest.get("theme"), dict) else {}
+        layout = manifest.get("layout") if isinstance(manifest.get("layout"), list) else []
+        supports = manifest.get("supports") if isinstance(manifest.get("supports"), list) else []
+        rows.append(
+            {
+                "id": entry.name,
+                "name": str(manifest.get("name") or entry.name),
+                "tagline": str(manifest.get("tagline") or ""),
+                "version": str(manifest.get("version") or ""),
+                "standard": str(manifest.get("standard") or ""),
+                "scenes": len(layout),
+                "supports": len(supports),
+                "accent": str(theme.get("accent") or ""),
+                "accent2": str(theme.get("accent2") or ""),
+            }
+        )
+    return rows
+
+
+def default_template(root: Optional[Path] = None) -> str:
+    """没指定模板时用哪个：列表里第一个。一个都没有就抛，让接口层报 503。"""
+
+    rows = list_templates(root)
+    if not rows:
+        raise TemplateError(
+            "一个模板都没找到（模板目录里需要有 <id>/index.html 与 manifest.json）"
+        )
+    return str(rows[0]["id"])
+
+
+# ------------------------------------------------------------------ 组装
+
+
+def _swap(source: str, needle: str, payload: str) -> str:
+    """把 needle 换成 payload，且要求 needle **恰好出现一次**。
+
+    出现零次 = 模板被改过、锚点对不上，必须立刻报错而不是安静地少内联一段
+    代码（那种失败只会在用户打开文件时表现为「某个块没渲染」）。
+    出现两次以上 = 没法判断该换哪一处，同样报错。
+    """
+
+    at = source.find(needle)
+    if at < 0:
+        raise TemplateError("模板里找不到锚点: %s" % needle[:60])
+    if source.find(needle, at + 1) >= 0:
+        raise TemplateError("模板里锚点不唯一: %s" % needle[:60])
+    return source[:at] + payload + source[at + len(needle):]
+
+
+def _embed(value: object) -> str:
+    """把一个 Python 对象变成能安全塞进 <script> 里的 JSON 字面量。
+
+    三件事：
+      1. </ 必须转成 <\\/ —— 否则数据里出现 "</script>" 会把页面当场截断
+         （用户群名、文件名里真的可能带斜杠）。
+      2. U+2028 / U+2029 是 JS 里的换行符，裸着出现在字符串字面量里会让整段
+         脚本解析失败，转成 \\u2028 更稳。
+      3. 不转义非 ASCII（ensure_ascii=False）：中文群名在内联后仍然是中文，
+         否则一份报告会凭空胖出三分之一。
+    """
+
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    text = text.replace("</", "<\\/")
+    return text.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+
+
+def _boot_block(manifest: Mapping[str, Any]) -> str:
+    """单文件版的启动块：内联 manifest，并保持「手动启动」。
+
+    必须保持 __REPORT_BOOT_MANUAL__ = true：engine.js 看到它就不会自己 boot，
+    只剩模板的 app.js 会 boot 一次。若置 false，两份 boot 会渲染两遍封面。
+    """
+
+    return (
+        "<script>\n"
+        "  window.__REPORT_BOOT_MANUAL__ = true;\n"
+        "  window.__REPORT_AVATAR_INLINE__ = true;\n"
+        "  window.__REPORT_TEMPLATE__ = %s;\n"
+        "</script>" % _embed(manifest)
+    )
+
+
+def _replace_boot_block(html: str, manifest: Mapping[str, Any]) -> str:
+    """把 index.html 里那个设置 __REPORT_BOOT_MANUAL__ 的 <script> 块整块换掉。
+
+    锚点用「标记名」而不是注释文本：注释会被模板作者顺手改，标记名是引擎的
+    契约（engine.js 真的读它），改不动。
+    """
+
+    marker = "__REPORT_BOOT_MANUAL__"
+    at = html.find(marker)
+    if at < 0:
+        raise TemplateError("模板里找不到 %s 启动块" % marker)
+    start = html.rfind("<script>", 0, at)
+    if start < 0:
+        raise TemplateError("%s 不在任何 <script> 里" % marker)
+    end = html.find("</script>", at)
+    if end < 0:
+        raise TemplateError("%s 所在的 <script> 没有闭合" % marker)
+    return html[:start] + _boot_block(manifest) + html[end + len("</script>"):]
+
+
+def render(
+    template_id: object,
+    data: Mapping[str, Any],
+    *,
+    plan: Optional[Mapping[str, Any]] = None,
+    root: Optional[Path] = None,
+) -> str:
+    """把报告数据 + 模板拼成一份自包含 HTML（头像走 data URI，可 file:// 直开）。
+
+    data 必须是**已经过隐私裁剪、已经套过 plan**的最终报告：模板只负责呈现，
+    它不认得 privacy，也不该知道哪些昵称被换成了假名。
+    """
+
+    base = template_dir(template_id, root)
+    try:
+        html = (base / INDEX_NAME).read_text(encoding="utf-8")
+        style = (base / STYLE_NAME).read_text(encoding="utf-8")
+        app = (base / APP_NAME).read_text(encoding="utf-8")
+    except OSError as exc:
+        raise TemplateError("模板文件读不出来: %s" % exc) from exc
+    manifest = read_manifest(base)
+
+    html = _swap(
+        html,
+        '<link rel="stylesheet" href="./%s">' % STYLE_NAME,
+        "<style>\n%s\n</style>" % style,
+    )
+
+    #: 共享层按 index.html 里的书写顺序内联（顺序即依赖，不能重排）
+    for name in _SHARED_REF.findall(html):
+        path = base.parent / SHARED_DIRNAME / name
+        try:
+            source = path.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise TemplateError("共享层缺文件: %s" % path) from exc
+        html = _swap(
+            html,
+            '<script src="../_shared/%s"></script>' % name,
+            "<script>\n%s\n</script>" % source,
+        )
+
+    html = _swap(
+        html,
+        '<script src="./data.js"></script>',
+        "<script>\n  window.__REPORT_DATA__ = %s;\n</script>" % _embed(data),
+    )
+    html = _swap(
+        html,
+        '<script src="./plan.js"></script>',
+        "<script>\n  window.__REPORT_PLAN__ = %s;\n</script>"
+        % ("null" if plan is None else _embed(plan)),
+    )
+    html = _swap(html, '<script src="./%s"></script>' % APP_NAME, "<script>\n%s\n</script>" % app)
+    html = _replace_boot_block(html, manifest)
+
+    if _EXTERNAL_REF.search(html):
+        leftover = _EXTERNAL_REF.search(html)
+        raise TemplateError(
+            "单文件版里还有外部引用没内联掉：%s" % (leftover.group(0) if leftover else "")
+        )
+    return html

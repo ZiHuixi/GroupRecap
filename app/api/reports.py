@@ -18,6 +18,8 @@
 * GET  /api/plan/{id}              读取舍方案（没有就返回 null）
 * POST /api/plan/{id}              保存取舍方案（幂等整体覆盖）
 * POST /api/export/{id}            按取舍渲染出最终报告，写 reports/<id>.json
+* POST /api/export/{id}/html       按取舍渲染出单文件 HTML（模板 30 屏，可离线直开）
+* GET  /api/templates              可用的报告模板列表（前端「选模板」用）
 * GET  /api/report/{id}/words      热词（给「拼词微调」面板用）
 * POST /api/report/{id}/words/merge  手工合并两个词
 * GET  /api/params                 参数注册表 + 「我的默认」
@@ -72,6 +74,7 @@ from ..pipeline import (
 from ..render import candidates as candidates_module
 from ..render import exports as exports_module
 from ..render import plans as plans_module
+from ..render import templates as templates_module
 from .jobs import REGISTRY, start_job
 
 router = APIRouter(prefix="/api")
@@ -1626,6 +1629,58 @@ def _finalize_meta(report: Mapping[str, Any]) -> Dict[str, Any]:
     return result
 
 
+def _build_final_report(
+    report_id: str, request: Optional[Request] = None
+) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
+    """把候选包 + plan 套成最终报告（不写盘）。
+
+    三段里的第三段。返回 (报告, plan)：plan 原样带回是为了让模板渲染用**同一份**
+    取舍 —— 模板自己也会按 plan 删榜/改标题，两份 plan 不一致的话，导出的报告
+    JSON 与导出的 HTML 会显示不同的内容。
+    """
+
+    candidates = _load_candidates(report_id, request)
+    plan = plans_module.read_plan(_paths(request).plans, report_id)
+    report = plans_module.apply_plan(candidates, plan)
+    report = _inline_avatars(report, report_id, request)
+    report = _finalize_meta(report)
+    return report, plan
+
+
+def _write_final_report(
+    report_id: str, report: Mapping[str, Any], request: Optional[Request] = None
+) -> Tuple[Path, str]:
+    """把最终报告写到 reports/<rid>.json（原子写），返回 (路径, 文本)。
+
+    **盘优先**的读接口（_load_report）就是靠这一步：导出之后 GET /api/report
+    必须跟着变，不能还读内存里那份分析期的全量报告。
+    """
+
+    text = json.dumps(report, ensure_ascii=False, separators=(",", ":"))
+    target = _report_path(report_id, request)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temp = target.with_name(target.name + ".tmp")
+        temp.write_text(text, encoding="utf-8")
+        os.replace(temp, target)
+    except OSError as exc:
+        raise _bad("导出写盘失败：%s" % exc, 500) from exc
+    return target, text
+
+
+def _export_summary(report_id: str, target: Path, text: str, report: Mapping[str, Any]) -> Dict[str, Any]:
+    boards = report.get("leaderboards")
+    meta = report.get("meta")
+    return {
+        "ok": True,
+        "report_id": report_id,
+        "path": str(target),
+        "bytes": len(text.encode("utf-8")),
+        "topN": int(meta.get("top_n") or 0) if isinstance(meta, dict) else 0,
+        "boards": len(boards) if isinstance(boards, dict) else 0,
+    }
+
+
 @router.post("/export/{report_id}")
 async def export_plan(report_id: str, request: Request) -> Dict[str, Any]:
     """把候选包 + plan 渲染成最终报告，落到 reports/<rid>.json。
@@ -1637,30 +1692,80 @@ async def export_plan(report_id: str, request: Request) -> Dict[str, Any]:
     if not _REPORT_ID_RE.match(str(report_id or "")):
         raise _bad("没有这个报告: %s" % report_id, 404)
 
-    candidates = _load_candidates(report_id, request)
-    plan = plans_module.read_plan(_paths(request).plans, report_id)
-    report = plans_module.apply_plan(candidates, plan)
-    report = _inline_avatars(report, report_id, request)
-    report = _finalize_meta(report)
+    report, _plan = _build_final_report(report_id, request)
+    target, text = _write_final_report(report_id, report, request)
+    return _export_summary(report_id, target, text, report)
 
-    text = json.dumps(report, ensure_ascii=False, separators=(",", ":"))
-    target = _report_path(report_id, request)
+
+@router.get("/templates")
+async def list_templates(request: Request) -> Dict[str, Any]:
+    """可用的报告模板（前端「选模板」下拉用）。
+
+    读不出 manifest 的模板目录会被跳过 —— 一个坏模板不该让整个列表 500，也不该
+    出现在下拉里让用户点进去看白屏。
+    """
+
+    rows = templates_module.list_templates()
+    default = rows[0]["id"] if rows else ""
+    return {"templates": rows, "default": default}
+
+
+@router.post("/export/{report_id}/html")
+async def export_plan_html(
+    report_id: str,
+    request: Request,
+    template: str = Query(""),
+    name: str = Query(""),
+) -> Dict[str, Any]:
+    """按取舍渲染出一份**单文件 HTML**（模板 30 屏），写到 data/exports/。
+
+    与 POST /export/{id} 的区别：那条只写 reports/<rid>.json（给网页版报告页
+    读），这条额外产出一份能拷走、能 file:// 直开的成品。两条都写 reports/<rid>.json，
+    因为「导出了成品」就等于「这份报告的最终形态确定了」。
+
+    单文件里三样东西被内联掉：模板的 css/js（否则拷出去就散架）、报告数据、
+    头像（data URI）。plan 也一起内联 —— 模板渲染时会再套一次，保证 HTML 里
+    的榜序/标题与导出的 JSON 逐格一致。
+    """
+
+    if not _REPORT_ID_RE.match(str(report_id or "")):
+        raise _bad("没有这个报告: %s" % report_id, 404)
+
+    report, plan = _build_final_report(report_id, request)
+    target, text = _write_final_report(report_id, report, request)
+
+    wanted = str(template or "").strip()
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        temp = target.with_name(target.name + ".tmp")
-        temp.write_text(text, encoding="utf-8")
-        os.replace(temp, target)
+        if not wanted:
+            wanted = templates_module.default_template()
+        html = templates_module.render(wanted, report, plan=plan)
+    except templates_module.TemplateError as exc:
+        #: 模板缺失/损坏/锚点对不上：这是「没装好」，不是用户请求错，用 503
+        raise _bad("模板渲染不出来：%s" % exc, 503) from exc
+
+    data = html.encode("utf-8")
+    if not name:
+        meta = report.get("meta")
+        group = str(meta.get("group") or "") if isinstance(meta, dict) else ""
+        name = ("%s-%s" % (group, wanted)).strip("-")
+    try:
+        path = exports_module.write_export(
+            _paths(request).exports, report_id, name, ".html", data
+        )
+    except ValueError as exc:
+        raise _bad(str(exc)) from exc
     except OSError as exc:
         raise _bad("导出写盘失败：%s" % exc, 500) from exc
 
-    boards = report.get("leaderboards")
-    meta = report.get("meta")
-    return {
-        "ok": True,
-        "report_id": report_id,
-        "path": str(target),
-        "bytes": len(text.encode("utf-8")),
-        "topN": int(meta.get("top_n") or 0) if isinstance(meta, dict) else 0,
-        "boards": len(boards) if isinstance(boards, dict) else 0,
-    }
+    summary = _export_summary(report_id, target, text, report)
+    summary.update(
+        {
+            "template": wanted,
+            "name": path.name,
+            "htmlPath": str(path),
+            "htmlDir": str(path.parent),
+            "htmlBytes": len(data),
+        }
+    )
+    return summary
 
