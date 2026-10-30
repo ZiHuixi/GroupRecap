@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""参数注册表：把散在 11 个 dataclass 里的调参项收成一张表。
+"""参数注册表：把散在 12 个 dataclass 里的调参项收成一张表。
 
 为什么要有这张表（docs/UX-UPGRADE-PLAN.md §1.6）：
 
@@ -29,6 +29,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from .chains import ChainOptions, CollapseOptions
+from .emoji import EmojiOptions
 from .memes import MemeOptions
 from .repeat import RepeatOptions
 from .segment import SegmentOptions
@@ -58,6 +59,7 @@ GROUPS: Tuple[Tuple[str, str], ...] = (
     ("memes", "长梗"),
     ("shortmeme", "短梗"),
     ("numeric", "数字串"),
+    ("emoji", "表情"),
     ("chains", "接龙"),
     ("collapse", "折叠复读"),
     ("repeat", "复读"),
@@ -69,6 +71,7 @@ LAYERS: Tuple[Tuple[str, str], ...] = (
     ("mining", "新词发现"),
     ("finalize", "热词汇总"),
     ("stats", "常规榜"),
+    ("emoji", "表情维度"),
     ("memes1", "梗阶段 1"),
     ("memes2", "梗阶段 2"),
     ("chains", "接龙与复读"),
@@ -84,6 +87,7 @@ LAYER_COST: Dict[str, float] = {
     "mining": 3.9,
     "finalize": 0.3,
     "stats": 0.6,
+    "emoji": 0.6,
     "memes1": 1.1,
     "memes2": 2.1,
     "chains": 0.5,
@@ -147,7 +151,7 @@ class ParamSpec:
         return data
 
 
-#: 一级参数（常显，18 个）。键 -> (标签, 附加约束, 提示)。
+#: 一级参数（常显，21 个）。键 -> (标签, 附加约束, 提示)。
 _LEVEL1: Tuple[Tuple[str, str, Dict[str, Any], str], ...] = (
     ("analyze.top_n", "榜单行数", {"minimum": 5, "maximum": 50, "step": 1},
      "每个榜最多显示几行；候选包里永远有 200 行可挑"),
@@ -173,6 +177,14 @@ _LEVEL1: Tuple[Tuple[str, str, Dict[str, Any], str], ...] = (
      "两个人之间隔多久还算同一个接龙"),
     ("chains.min_count", "接龙最少条数", {"minimum": 3, "maximum": 20, "step": 1}, ""),
     ("chains.min_participants", "接龙最少人数", {"minimum": 2, "maximum": 20, "step": 1}, ""),
+    ("emoji.contagion_window_seconds", "传染时间窗", {"minimum": 30, "maximum": 1800, "step": 30,
+                                                   "scale": 60, "unit": "分钟"},
+     "同一表情上一条是别人发的、间隔不超过它，才算「被传染」"),
+    ("emoji.solo_min_count", "独占表情最少次数", {"minimum": 1, "maximum": 30, "step": 1},
+     "全群只有一个人用过，且至少这么多次，才算他的独占表情"),
+    ("emoji.top_glyphs", "字形榜长", {"minimum": 20, "maximum": 200, "step": 10},
+     "overview.all 留多少个字形；候选包与报告用的是同一份"),
+
     ("analyze.with_short_memes", "短梗通道", {}, "抓「不在词典但用法固定」的 2–4 字词"),
     ("analyze.drop_bots", "自动剔机器人", {}, "判据：名字像机器人 ∧ 有模板证据"),
     ("analyze.drop_forward", "合并转发", {}, "改这个会重跑整条流水线（约 10 秒）"),
@@ -181,7 +193,7 @@ _LEVEL1: Tuple[Tuple[str, str, Dict[str, Any], str], ...] = (
     ("analyze.drop_sticker", "表情包", {}, "商城表情与贴纸"),
 )
 
-#: 二级参数（折叠在「更多参数」里，24 个）。
+#: 二级参数（折叠在「更多参数」里，33 个）。
 _LEVEL2: Tuple[Tuple[str, str, Dict[str, Any], str], ...] = (
     ("words.pmi_threshold", "新词 PMI 阈值", {"minimum": 0.0, "maximum": 10.0, "step": 0.1},
      "两人成词的最低凝聚度"),
@@ -215,6 +227,24 @@ _LEVEL2: Tuple[Tuple[str, str, Dict[str, Any], str], ...] = (
     ("memes.doc_cap", "文档长度上限", {"minimum": 50, "maximum": 2000, "step": 10},
      "超过这个字数的消息不进梗挖掘"),
     ("memes.max_tokens", "梗最大 token 数", {"minimum": 2, "maximum": 20, "step": 1}, ""),
+    ("emoji.contagion_top", "传染链条数", {"minimum": 1, "maximum": 30, "step": 1},
+     "最多列几条「谁传给谁」的传染链"),
+    ("emoji.person_top", "个人榜取几人", {"minimum": 1, "maximum": 20, "step": 1},
+     "个人画像里的 top / 多表情 / 裸发三处都按它取人"),
+    ("emoji.flat_top", "浓度榜条数", {"minimum": 1, "maximum": 20, "step": 1},
+     "「谁最爱发表情」留几行"),
+    ("emoji.multi_top", "多表情串条数", {"minimum": 1, "maximum": 40, "step": 1},
+     "同字重复 / 混合两种多表情串各留几条"),
+    ("emoji.cat_top", "每类代表个数", {"minimum": 1, "maximum": 20, "step": 1},
+     "哭 / 笑 / 怒 … 每一类各留几个代表字形"),
+    ("emoji.champion_users", "年度表情带几人", {"minimum": 1, "maximum": 20, "step": 1},
+     "年度表情下面列几个用得最多的人"),
+    ("emoji.fresh_from_month", "新表情起算月", {"minimum": 1, "maximum": 12, "step": 1},
+     "从这个月起才第一次出现的表情算「新表情」，默认 7 = 下半年"),
+    ("emoji.night_start_hour", "夜猫起点", {"minimum": 0, "maximum": 23, "step": 1},
+     "几点之后算深夜（含本小时）"),
+    ("emoji.night_end_hour", "夜猫终点", {"minimum": 0, "maximum": 23, "step": 1},
+     "几点之前算深夜（不含本小时）"),
 )
 
 #: 其余参数的默认重跑层（组级默认，个别字段单独覆盖）。
@@ -227,6 +257,7 @@ _GROUP_LAYER: Dict[str, str] = {
     "memes": "memes2",
     "shortmeme": "memes2",
     "numeric": "memes2",
+    "emoji": "emoji",
     "chains": "chains",
     "collapse": "finalize",
     "repeat": "chains",
@@ -240,6 +271,7 @@ _FIELD_LAYER: Dict[str, str] = {
     "analyze.with_memes": "memes2",
     "analyze.with_chains": "chains",
     "analyze.with_repeats": "chains",
+    "analyze.with_emoji": "emoji",
     "analyze.with_short_memes": "memes2",
     "analyze.with_numeric": "memes2",
     "analyze.numeric_min_bare_ratio": "memes2",
@@ -270,7 +302,7 @@ _FIELD_LAYER: Dict[str, str] = {
     "words.single_min_solo_count": "finalize",
 }
 
-#: 只读参数：规范位置在别处，这里只是「完整列出 126 个」的账。
+#: 只读参数：规范位置在别处，这里只是「完整列出 143 个」的账。
 _DERIVED: Dict[str, str] = {
     "filters.drop_bots": "analyze.drop_bots",
     "filters.drop_system": "analyze.drop_system",
@@ -299,6 +331,7 @@ _LABELS: Dict[str, str] = {
     "analyze.with_memes": "挖长梗",
     "analyze.with_chains": "找接龙",
     "analyze.with_repeats": "复读三榜",
+    "analyze.with_emoji": "表情维度",
     "analyze.with_numeric": "数字串清单",
     "analyze.with_avatars": "加载头像",
     "analyze.avatars_path": "头像包路径",
@@ -378,6 +411,10 @@ _LABELS: Dict[str, str] = {
     "numeric.min_bare_ratio": "数字串裸发率",
     "chains.top_n": "接龙栏上限",
     "repeat.top_n": "复读事件上限",
+    "emoji.bare_top": "裸发表情榜长",
+    "emoji.solo_top": "独占表情榜长",
+    "emoji.fresh_top": "新表情榜长",
+    "emoji.persona_top": "人格标签给几人",
 }
 
 #: 每组的一行说明。
@@ -393,10 +430,11 @@ _GROUP_HINTS: Dict[str, str] = {
     "chains": "接龙与复读：同一句话被多人在窗口内重复。",
     "collapse": "折叠复读：把接龙里的重复消息折掉，另算一套热词。",
     "repeat": "复读三榜：事件 / 复读者 / 首发者。",
+    "emoji": "表情维度：字形 / 时段 / 情绪分类 / 传染链 / 年度表情 / 个人画像。",
 }
 
 #: 每个参数自己的说明。原来所有字段共用一句组级说明（「过滤规则的细节。」），
-#: 界面上 126 行有 102 行的提示是同一句话 —— 等于没有提示。这里逐条写。
+#: 界面上 143 行有 102 行的提示是同一句话 —— 等于没有提示。这里逐条写。
 _FIELD_HINTS: Dict[str, str] = {
     "words.top_n": "只读：等于 analyze.top_words",
     "memes.min_len": "只读：等于 analyze.meme_min_len",
@@ -429,6 +467,7 @@ _FIELD_HINTS: Dict[str, str] = {
     "analyze.with_chains": "找接龙：同一句话被几个人在窗口内轮着发",
     "analyze.with_numeric": "单独列 666 / 325 这类纯数字串 —— 梗的字符闸门会挡掉它们",
     "analyze.with_repeats": "复读三榜：事件 / 复读者 / 首发者",
+    "analyze.with_emoji": "统计表情：字形榜 / 时段热力 / 九类情绪 / 传染链 / 年度表情；关掉顶层就没有 emoji 键",
     "analyze.with_avatars": "从头像 zip 抽 96px 的 webp；关掉之后榜上只有首字占位",
     "analyze.avatars_path": "本机路径，不进参数快照（换台机器就失效）",
     "analyze.collapse_repeats": "把接龙里的重复消息从热词统计里折掉，另出一份「不含复读」的热词",
@@ -500,6 +539,22 @@ _FIELD_HINTS: Dict[str, str] = {
     "repeat.max_skipped": "复读中间允许被几个人打断",
     "repeat.min_chars": "算复读的消息最短几个字",
     "repeat.max_chars": "算复读的消息最长几个字",
+    "emoji.top_glyphs": "overview.all 留多少个字形；候选包与正式报告都按它截断",
+    "emoji.solo_min_count": "全群只有一个人用过，还要出现这么多次，才算他的「独占表情」",
+    "emoji.contagion_window_seconds": "上一条同款表情是别人发的、且间隔在窗口内，就算一次「被传染」",
+    "emoji.contagion_top": "传染链先按 (表情, 发起人, 接棒人) 次数排序，再截到这个条数",
+    "emoji.person_top": "个人画像的 top 字形、多表情人数、裸发人数三处共用这一个条数",
+    "emoji.flat_top": "只在发言量前 30 的人里排，再按「每百条消息里的表情数」截前几名",
+    "emoji.fresh_from_month": "该表情全年第一次出现不早于这个月，且出现至少两次，才算「新表情」",
+    "emoji.night_start_hour": "深夜档的起点（含）：这个小时及之后发的表情算夜猫",
+    "emoji.night_end_hour": "深夜档的终点（不含）：这个小时之前发的表情算夜猫",
+    "emoji.champion_users": "年度表情下面「谁用得最多」列几个人；无表情时这一格是空的",
+    "emoji.multi_top": "同字重复（😂😂😂）与混合（😭❤️）两种串各自留几条",
+    "emoji.cat_top": "哭 / 笑 / 怒 / 惊 / 爱 / 赞 / 食 / 兽 / 物 / 杂 每类留几个代表字形",
+    "emoji.bare_top": "整条消息只有一个表情时算「裸发」，这一榜留几个字形",
+    "emoji.solo_top": "独占表情榜最多列几条（soloCount 仍是全量计数，不受它影响）",
+    "emoji.fresh_top": "「下半年才第一次出现」的新表情榜留几条",
+    "emoji.persona_top": "四维人格标签只给表情用得最多的前几个人算，后面的 people[] 不带 persona",
 }
 
 #: 值类型推断不出来时的兜底。
@@ -534,6 +589,7 @@ def _group_classes() -> Dict[str, Any]:
             "memes": MemeOptions,
             "shortmeme": ShortMemeOptions,
             "numeric": NumericOptions,
+            "emoji": EmojiOptions,
             "chains": ChainOptions,
             "collapse": CollapseOptions,
             "repeat": RepeatOptions,
@@ -612,7 +668,7 @@ def _build() -> Tuple[Dict[str, ParamSpec], List[str]]:
 
 
 def specs() -> Dict[str, ParamSpec]:
-    """全部 126 个参数（含 18 个 derived 只读项）。"""
+    """全部 143 个参数（含 18 个 derived 只读项）。"""
 
     if "table" not in _CACHE:
         table, order_list = _build()
@@ -896,6 +952,10 @@ def build_collapse_options(options: Any) -> CollapseOptions:
 def build_repeat_options(options: Any) -> RepeatOptions:
     base = RepeatOptions(top_n=10 ** 9)
     return replace(base, **_group_kwargs(options, "repeat"))
+
+
+def build_emoji_options(options: Any) -> EmojiOptions:
+    return replace(EmojiOptions(), **_group_kwargs(options, "emoji"))
 
 
 def build_short_meme_options(options: Any) -> ShortMemeOptions:

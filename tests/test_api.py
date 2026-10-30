@@ -1549,10 +1549,10 @@ def test_参数注册表带分组与层级(api):
     body = resp.json()
 
     assert body["total"] > 100
-    assert len(body["groups"]) == 11
+    assert len(body["groups"]) == 12
     assert [group["key"] for group in body["groups"]][:3] == ["analyze", "filters", "segment"]
     assert set(body["levels"]) == {"1", "2", "3"}
-    #: 十层重跑代价表，前端据此写「这次大约 10 秒」
+    #: 十一层重跑代价表，前端据此写「这次大约 10 秒」
     assert [layer["key"] for layer in body["layers"]][:2] == ["l1", "mining"]
     assert all(isinstance(layer["cost"], float) for layer in body["layers"])
 

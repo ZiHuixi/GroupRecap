@@ -14,8 +14,14 @@
       "monthDistribution": [12],
       "weekdayDistribution": [7],
       "avatars":  {uin: "data:image/webp;base64,..."},
-      "senders":  [{key, uin, name, title, aliases, message_count, is_bot}]
+      "senders":  [{key, uin, name, title, aliases, message_count, is_bot}],
+      "emoji":    {overview / byHour / cats / champion / ribbon / ...}   # 可选
     }
+
+可选键（算出来了才写，没算就不出现，前端必须容忍缺键）：
+
+* @@topWordsNoRepeat@@ —— 剔除复读后的另一套热词；
+* @@emoji@@ —— 表情维度（契约见 docs/EMOJI-PAYLOAD.md，一条表情都没有时整个键不出现）。
 
 三条约定：
 
@@ -66,6 +72,7 @@ class TimingBreakdown:
     segment: float = 0.0
     words: float = 0.0
     stats: float = 0.0
+    emoji: float = 0.0
     memes: float = 0.0
     chains: float = 0.0
     avatars: float = 0.0
@@ -80,6 +87,7 @@ class TimingBreakdown:
             + self.segment
             + self.words
             + self.stats
+            + self.emoji
             + self.memes
             + self.chains
             + self.avatars
@@ -94,6 +102,7 @@ class TimingBreakdown:
             "segment": round(self.segment, 3),
             "words": round(self.words, 3),
             "stats": round(self.stats, 3),
+            "emoji": round(self.emoji, 3),
             "memes": round(self.memes, 3),
             "chains": round(self.chains, 3),
             "avatars": round(self.avatars, 3),
@@ -332,12 +341,17 @@ def build_report(
     title: str = "",
     warnings: Optional[Sequence[str]] = None,
     group_avatar: str = "",
+    emoji: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """组装最终 report.json。
 
     参数里只有前六个是必需的，其余都是「算出来了就传、没算就是空」：
     这样 Phase A（只要 14 个榜）与 Phase B（加梗与接龙）能用同一个函数，
     不用维护两份组装逻辑。
+
+    @@emoji@@ 由 app/core/emoji.py 的 mine_emoji 产出（契约见
+    docs/EMOJI-PAYLOAD.md）；传 None 表示这一轮没算或群里没有表情，
+    此时顶层不写这个键 —— 前端与模板必须把「缺键」当成「块不可用」。
     """
 
     started = time.perf_counter()
@@ -425,6 +439,9 @@ def build_report(
         report["topWordsNoRepeat"] = _word_payload(dedup_words)
     if extras is not None and extras.resource_stats:
         report["meta"]["resourceStats"] = dict(extras.resource_stats)
+    # 表情维度：契约要求「一条表情都没有时整个键不出现」，所以只在非 None 时写
+    if emoji is not None:
+        report["emoji"] = emoji
 
     timings.render = time.perf_counter() - started
     report["meta"]["timings"] = timings.as_dict()

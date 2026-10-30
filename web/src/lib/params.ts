@@ -8,7 +8,7 @@ import type { ParamLayer, ParamSpec } from '../types'
 
 /** 层顺序即依赖顺序（与 params.LAYER_KEYS 一致）。展开后按这个顺序返回。 */
 export const LAYER_ORDER = [
-  'l1', 'mining', 'finalize', 'stats', 'memes1', 'memes2', 'chains', 'wordpairs', 'avatars', 'render'
+  'l1', 'mining', 'finalize', 'stats', 'emoji', 'memes1', 'memes2', 'chains', 'wordpairs', 'avatars', 'render'
 ] as const
 
 /** 拖着调的参数（代价低于这个就当「松手就跑」，不弹按钮）。 */
