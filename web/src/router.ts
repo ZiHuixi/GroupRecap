@@ -1,6 +1,7 @@
 // hash 模式：既能被本地服务器打开，也能被后端生成的自包含 HTML / file:// 直接打开。
 import { createRouter, createWebHashHistory } from 'vue-router'
 import Upload from './views/Upload.vue'
+import { setSurface } from './store'
 
 export const router = createRouter({
   history: createWebHashHistory(),
@@ -21,7 +22,7 @@ export const router = createRouter({
       // 报告页较大，按需加载
       component: () => import('./views/Report.vue'),
       props: true,
-      meta: { title: '年度报告' }
+      meta: { title: '年度报告', surface: 'report' }
     },
     {
       // 分析完之后先落到候选页：这一轮全量算出了什么，只读不做取舍。
@@ -40,11 +41,12 @@ export const router = createRouter({
       meta: { title: '取舍' }
     },
     {
+      // 成员页属于报告线的延伸：它按成员展开报告里的数据，所以同样吃报告主题。
       path: '/members/:id?',
       name: 'members',
       component: () => import('./views/Members.vue'),
       props: true,
-      meta: { title: '成员' }
+      meta: { title: '成员', surface: 'report' }
     },
     {
       path: '/settings',
@@ -59,6 +61,14 @@ export const router = createRouter({
     if (to.hash) return { el: to.hash, behavior: 'smooth' }
     return { top: 0 }
   }
+})
+
+//: 主题只作用于报告页：每次路由变化先把「表面」设好，再渲染目标页。
+//: 默认（没有 meta.surface）一律 workspace —— 操作页面白色简约。
+//: 这个钩子在首屏导航时也会跑一次，所以 main.ts 不需要再单独设一次。
+router.beforeEach((to) => {
+  setSurface(to.meta.surface === 'report' ? 'report' : 'workspace')
+  return true
 })
 
 router.afterEach((to) => {

@@ -57,6 +57,7 @@ export const BUILTIN_THEMES: Theme[] = [
       '--muted': '#8c94a6',
       '--accent': '#e8b34b',
       '--accent-2': '#7aa2f7',
+      '--accent-contrast': '#10131a',
       '--border': 'rgba(255,255,255,0.09)',
       '--radius': '18px',
       '--font': '"Inter", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", sans-serif'
@@ -76,6 +77,7 @@ export const BUILTIN_THEMES: Theme[] = [
       '--muted': '#8e86b8',
       '--accent': '#31e5e0',
       '--accent-2': '#b06bff',
+      '--accent-contrast': '#04141a',
       '--border': 'rgba(120,220,255,0.16)',
       '--radius': '10px',
       '--font': '"JetBrains Mono", "Sarasa Mono SC", "Cascadia Code", "PingFang SC", "Microsoft YaHei", ui-monospace, monospace'
@@ -95,6 +97,7 @@ export const BUILTIN_THEMES: Theme[] = [
       '--muted': '#8b8172',
       '--accent': '#b4552d',
       '--accent-2': '#4b6b52',
+      '--accent-contrast': '#fdf8ee',
       '--border': 'rgba(43,38,32,0.14)',
       '--radius': '6px',
       '--font': '"Songti SC", "Noto Serif SC", "Source Han Serif SC", "STSong", Georgia, serif'
@@ -114,6 +117,7 @@ export const BUILTIN_THEMES: Theme[] = [
       '--muted': '#7d7189',
       '--accent': '#ff5a5f',
       '--accent-2': '#3f7bff',
+      '--accent-contrast': '#ffffff',
       '--border': 'rgba(35,26,46,0.10)',
       '--radius': '24px',
       '--font': '"PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif'
@@ -378,18 +382,54 @@ export function setReport(next: Report | null, source: typeof dataSource.value =
 
 /* ------------------------------------------------------------------ 主题 */
 
+/**
+ * 页面「表面」：报告页吃主题（四套内置 + 用户自定义），其余页面一律白色简约。
+ *
+ * 为什么要有这一层：过去 applyTheme() 把变量写进 :root 的行内样式，于是
+ * 「报告页换个配色」会把上传页 / 取舍页 / 设置页一起换掉 —— 用户的原话是
+ * 「模板仅仅作用于报告即可，操作页面只需要白色简约风格」。
+ * 现在主题变量写进一份只匹配 :root[data-surface="report"] 的样式表：
+ * 离开报告页，这些声明根本不生效，workspace.css 里的浅色令牌接管。
+ */
+export type Surface = 'report' | 'workspace'
+
+export const surface = ref<Surface>('workspace')
+
+export function setSurface(next: Surface) {
+  if (surface.value === next && document.documentElement.dataset.surface === next) return
+  surface.value = next
+  document.documentElement.dataset.surface = next
+}
+
+const THEME_STYLE_ID = 'qqreport-theme-vars'
+
+/** 主题变量只作用于报告页 —— 选择器写死在这里，别在别处另开一套。 */
+const THEME_SCOPE = ':root[data-surface="report"]'
+
+function themeStyleElement(): HTMLStyleElement {
+  let el = document.getElementById(THEME_STYLE_ID) as HTMLStyleElement | null
+  if (!el) {
+    el = document.createElement('style')
+    el.id = THEME_STYLE_ID
+    document.head.appendChild(el)
+  }
+  return el
+}
+
 function applyVars(vars: Record<string, string> | undefined) {
   const root = document.documentElement
   if (!vars) return
+  const decls: string[] = []
   for (const [rawKey, rawValue] of Object.entries(vars)) {
     if (!rawKey || rawValue === undefined || rawValue === null) continue
     const key = rawKey.startsWith('--') ? rawKey : '--' + rawKey
     const canonical = VAR_ALIAS[key] ?? key
-    root.style.setProperty(canonical, String(rawValue))
+    decls.push(canonical + ': ' + String(rawValue) + ';')
     // 同时写一份别名，兼容只认 --accent2 的老样式
-    if (canonical === '--accent-2') root.style.setProperty('--accent2', String(rawValue))
-    if (canonical === '--accent') root.style.setProperty('--accent1', String(rawValue))
+    if (canonical === '--accent-2') decls.push('--accent2: ' + String(rawValue) + ';')
+    if (canonical === '--accent') decls.push('--accent1: ' + String(rawValue) + ';')
   }
+  themeStyleElement().textContent = THEME_SCOPE + ' { ' + decls.join(' ') + ' }'
   // 供 png.ts 内联样式时读取当前主题的变量快照
   root.dataset.theme = activeThemeId.value
 }

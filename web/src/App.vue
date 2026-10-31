@@ -123,7 +123,7 @@ function go(to: string) {
   width: 34px;
   height: 34px;
   border-radius: 11px;
-  color: #10131a;
+  color: var(--accent-contrast, #fff);
   background: linear-gradient(140deg, var(--accent), color-mix(in srgb, var(--accent-2) 60%, var(--accent)));
   box-shadow: 0 8px 22px -14px color-mix(in srgb, var(--accent) 90%, transparent);
 }
@@ -174,7 +174,7 @@ function go(to: string) {
 }
 
 .nav-item.active {
-  color: var(--bg);
+  color: var(--accent-contrast, #fff);
   background: var(--accent);
 }
 

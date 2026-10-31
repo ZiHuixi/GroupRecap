@@ -24,6 +24,8 @@ import {
   rowKey, saveRemembered
 } from '../lib/plan'
 import { dateRange, num } from '../lib/format'
+import { boardSummary } from '../lib/summary'
+import type { BoardSummary } from '../lib/summary'
 import type { BoardEntry, BoardView, Plan, PlanBoard, PlanCell, Report } from '../types'
 
 const props = defineProps<{ id: string }>()
@@ -95,6 +97,20 @@ const plan = computed<Plan>(() => buildPlan(order.value, defaultKeys.value, spec
 const changed = computed(() => !isFullPlan(plan.value))
 /** 导出后的样子：与后端 apply_plan 同一套规则，本地先算一遍。 */
 const preview = computed<BoardView[]>(() => applyPlanView(allBoards.value, plan.value))
+
+/**
+ * 每个榜的只读摘要：榜首三行 + 几个聚合数字。
+ * 折叠状态下也要能看出「这个榜装的是什么」，否则 24 个榜得挨个展开才敢取舍。
+ * 只依赖候选包与顺序，改标题/删行都不会重算。
+ */
+const summaries = computed(() => {
+  const map = new Map<string, BoardSummary>()
+  for (const key of order.value) map.set(key, boardSummary(boardOf(key)))
+  return map
+})
+function summaryOf(key: string): BoardSummary {
+  return summaries.value.get(key) ?? { rows: 0, top: [], stats: [] }
+}
 
 const meta = computed(() => candidates.value?.meta ?? {})
 const groupLabel = computed(() => String(meta.value.group_name || '本群'))
@@ -646,6 +662,20 @@ async function doExport(force = false) {
           </button>
         </header>
 
+        <!-- 详细数据摘要：折叠着也要能一眼看出这个榜装了什么、值不值得留。
+             数据全部来自候选包（只读），与 plan 无关，改标题/删行都不会动它。 -->
+        <div v-if="summaryOf(key).stats.length" class="bc-glance">
+          <div class="glance-stats">
+            <span v-for="item in summaryOf(key).stats" :key="item.label" class="glance-stat">
+              <span class="glance-label">{{ item.label }}</span>
+              <b class="glance-value num">{{ item.value }}</b>
+            </span>
+          </div>
+          <ol v-if="summaryOf(key).top.length" class="glance-top">
+            <li v-for="line in summaryOf(key).top" :key="line" :title="line">{{ line }}</li>
+          </ol>
+        </div>
+
         <div v-if="isOpen(key)" class="bc-body">
           <div class="bc-fields">
             <label class="field">
@@ -930,6 +960,60 @@ async function doExport(force = false) {
   font-weight: 700;
 }
 
+/* 折叠态的详细数据：一行聚合数字 + 最多三行榜首，信息密度优先 */
+.bc-glance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 18px;
+  margin: 10px 0 2px 34px;
+}
+
+.glance-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.glance-stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.glance-label {
+  color: var(--muted);
+}
+
+.glance-value {
+  color: var(--fg);
+  font-weight: 700;
+}
+
+.glance-top {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  flex: 1 1 260px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.glance-top li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .bc-body {
   margin-top: 14px;
   padding-top: 14px;
@@ -1042,6 +1126,14 @@ async function doExport(force = false) {
 }
 
 @media (max-width: 760px) {
+  .bc-glance {
+    margin-left: 0;
+  }
+
+  .glance-top {
+    flex-basis: 100%;
+  }
+
   .bc-fields {
     grid-template-columns: 1fr;
     align-items: stretch;

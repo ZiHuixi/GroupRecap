@@ -91,7 +91,10 @@ const masked = computed(() => {
         <h2>主题</h2>
         <span class="pill">{{ num(themeList.length) }} 套</span>
       </div>
-      <p class="block-desc muted">主题变量会写到 <code>:root</code> 上，报告页与导出图片同步生效。</p>
+      <p class="block-desc muted">
+        主题<strong>只影响报告页</strong>的配色与质感；上传、取舍、成员、设置这些操作页始终是白色简约风格。
+        导出图片用的是报告页当前主题。
+      </p>
       <div class="theme-grid">
         <button
           v-for="t in themeList"
