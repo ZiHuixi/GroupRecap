@@ -218,9 +218,10 @@
     var list = Array.isArray(data.senders) ? data.senders : [];
     if (!list.length) return { node: null, filled: false };
     var box = U.el("div", "blk-roster");
+    var cap = lim(ctx, "maxPeople", 12);
     var top = list.slice().sort(function (a, b) {
       return (b.analyzed_messages || 0) - (a.analyzed_messages || 0);
-    }).slice(0, lim(ctx, "maxPeople", 12));
+    }).slice(0, cap);
     var grid = U.el("div", "ro-grid");
     top.forEach(function (s) {
       var c = U.el("div", "ro-cell");
@@ -229,6 +230,10 @@
       U.add(grid, c);
     });
     U.add(box, grid);
+    // §9：截断了就必须写出来
+    if (list.length > top.length) {
+      U.add(box, U.el("div", "av-note", "显示前 " + top.length + " 人，共 " + list.length + " 人"));
+    }
     return { node: box, filled: true };
   }
 
@@ -239,7 +244,9 @@
     var box = U.el("div", "blk-avatars");
     var grid = U.el("div", "av-grid");
     var senders = Array.isArray(data.senders) ? data.senders : [];
-    var limit = Math.min(keys.length, 16);
+    // 头像墙是最容易把一屏顶出视口的块（手机上 4 列 × 4 行 = 370px），
+    // 所以它必须跟别的块一样听 limits（TEMPLATE-STANDARD §9：渲染器自己截断）。
+    var limit = Math.min(keys.length, lim(ctx, "maxAvatars", 16));
     var shown = 0;
     senders.forEach(function (s) {
       if (shown >= limit) return;
@@ -253,7 +260,11 @@
       shown++;
     });
     if (!shown) return { node: null, filled: false };
-    U.add(box, grid, U.el("div", "av-note", "共 " + keys.length + " 张头像"));
+    // §9：截断了就必须写出来，静默截断等于骗人
+    var avNote = shown < keys.length
+      ? "显示前 " + shown + " 张头像，共 " + keys.length + " 张"
+      : "共 " + keys.length + " 张头像";
+    U.add(box, grid, U.el("div", "av-note", avNote));
     return { node: box, filled: true };
   }
 

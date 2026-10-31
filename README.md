@@ -30,7 +30,7 @@
 - **新词发现**：n-gram 频次 + 左右邻接熵 + PMI，专抓群里的黑话与新人名，而不是把词典词再数一遍。词频重算那一步做过优化：**6.028s → 0.389s（15.5×）**。
 - **接龙检测**：识别「A 说一句、B 原样跟一句」的复读链。
 - **长梗挖掘**：扫描多词表达并抑制重复的子串候选，区分梗、接龙、通用短语和模板。
-- **梗变体归并（实验模块，未接进报告）**：`app/core/variants.py` 已实现三路信号聚类（拼音编辑距离 + 字面 Dice + 左右邻接分布 JS 散度，union-find）和 11 条单元测试，但**它不在 12 段流水线里**，报告里不会出现变体簇。
+- **梗变体归并（实验模块，未接进报告）**：`app/core/variants.py` 已实现三路信号聚类（拼音编辑距离 + 字面 Dice + 左右邻接分布 JS 散度，union-find）和 11 条单元测试，但**它不在 13 段流水线里**，报告里不会出现变体簇。
 - **头像内嵌**：从导出附带的头像 zip 里按 uin 取图，压成 96×96 WebP（q82，单张 ≤16KB）。
 
 ### 可视化
@@ -39,6 +39,7 @@
 - **4 套内置主题**：`classic`（深色金）、`cyber`（霓虹紫青）、`paper`（米白纸）、`vivid`（高饱和）；11 个 CSS 变量驱动，支持在 `data/themes/` 放自定义 JSON 扩展。
 - 榜单、词云、时段分布、成员卡片都是响应式布局。
 - **单文件 HTML 导出**：JS/CSS/数据/头像全部内联，产出一个可以直接双击打开的 `.html`，不需要服务器、不需要联网。
+- **报告模板**（`templates/<id>/`）：把「有哪些数据」与「怎么排版」拆开。模板只读候选包 + plan，按自己的 `manifest.json` 决定屏序、字号、配色、动效强度（`theme.weights` 高 = 更靠前更大）。内置 `emoji` 模板（30 屏、以表情为设计主题、手机优先），`POST /api/export/{id}/html` 一步出单文件。写新模板只看 `docs/TEMPLATE-STANDARD.md`，不用碰后端。
 - **历史报告**：分析过的报告留在 `data/reports/` 并在上传页列出最近 20 份，点一下直接翻；
   删除会连报告 json、索引行和上传的原始导出一起清掉（`data/uploads/<id>.json` 也删）。
 - **可取消**：分析中途点取消，会在下一个段边界停下，**磁盘上不留半份报告**（落盘是最后一段）。
@@ -184,7 +185,7 @@ qqreport/
 │  ├─ main.py               # 入口：解析参数、起服务、开窗口
 │  ├─ launcher.py           # uvicorn 启动器（挑端口 / 等就绪 / 打开浏览器）
 │  ├─ server.py             # FastAPI 装配：/api 路由 + web/dist 静态资源 + SPA catch-all
-│  ├─ pipeline.py           # 12 段流水线（见下）
+│  ├─ pipeline.py           # 13 段流水线（见下）
 │  ├─ api/                  # HTTP 层
 │  │  ├─ jobs.py            #   任务登记表：建任务、跑流水线、SSE 进度、取消标志
 │  │  └─ reports.py         #   上传 / 列表 / 读取 / 取消 / 删除 / HTML / 词表 / 主题 / AI
@@ -195,6 +196,7 @@ qqreport/
 │  │  ├─ extra.py           #   手滑榜 + 文件三榜 + 互动两榜 + 复读两榜
 │  │  ├─ chains.py          #   复读接龙检测
 │  │  ├─ repeat.py          #   复读三榜（事件 / 被复读者 / 首发者）
+│  │  ├─ emoji.py           #   表情维度 12 块（总览 / 之最 / 分布 / 冷门 / 传染 / 分类 / 复读 / 混搭 / 裸发 / 彩带 / 极端）
 │  │  ├─ shortmeme.py       #   短梗通道 + 数字串清单
 │  │  ├─ memes.py           #   长梗挖掘与分类（含阶段 1 缓存）
 │  │  ├─ wordpair.py        #   拼词候选（两个字粘成一个词）
@@ -213,6 +215,7 @@ qqreport/
 │  │  ├─ avatars.py         #   头像压缩与 data URI 内嵌
 │  │  ├─ candidates.py      #   候选包落盘（candidates/<rid>/ + avatars/*.webp）
 │  │  ├─ plans.py           #   取舍方案：归一化 normalize_plan / 套用 apply_plan
+│  │  ├─ templates.py       #   模板单文件渲染（内联 css / js / data / manifest / 头像）
 │  │  └─ ai.py              #   OpenAI 点评（可选、默认关闭）
 │  └─ infra/                # 基础设施
 │     ├─ paths.py           #   数据目录解析（绿色版 / LOCALAPPDATA）
@@ -223,7 +226,10 @@ qqreport/
 │  │  ├─ views/             #    Upload / Analyze / Select / Report / Members / Settings
 │  │  └─ lib/plan.ts        #    取舍方案的本地镜像（applyPlanView 与后端逐条对齐）
 │  └─ scripts/              #   构建辅助（单文件打包、自检、mock）
-├─ tests/                   # pytest 用例（20 个 test_*.py / 688 条 + 夹具）
+├─ templates/               # 报告模板（design/templates/ 的仓库副本，打包时拷到 exe 同级）
+│  ├─ _shared/              #   共享渲染层：util → catalog → manifest → blocks-core → blocks-emoji → engine
+│  └─ emoji/                #   内置「表情年报」模板（manifest.json + index.html + style.css + app.js）
+├─ tests/                   # pytest 用例（21 个 test_*.py / 758 条 + 夹具）
 ├─ tools/
 │  ├─ build.py              # PyInstaller 打包脚本
 │  ├─ build.spec            # 打包配置
@@ -232,7 +238,7 @@ qqreport/
 └─ LICENSE                  # AGPL-3.0
 ```
 
-### 流水线 12 段
+### 流水线 13 段
 
 | # | 阶段 | 做什么 |
 | --- | --- | --- |
@@ -242,12 +248,13 @@ qqreport/
 | 4 | `segment` | 分词 |
 | 5 | `words` | 发现新词与热词 |
 | 6 | `stats` | 计算 13 个常规榜（候选包里按 `candidate_top_n` 宽口径建，渲染时再切） |
-| 7 | `memes` | 挖长梗 + 短梗 + 数字串 |
-| 8 | `chains` | 找接龙与复读 |
-| 9 | `avatars` | 处理头像 |
-| 10 | `render` | 组装报告 |
-| 11 | `privacy` | 隐私裁剪（段内顺带组装候选包，不单独占一段） |
-| 12 | `save` | 写入报告文件 |
+| 7 | `emoji` | 扫表情维度（12 块：总览 / 之最 / 分布 / 冷门 / 传染 / 分类 / 复读 / 混搭 / 裸发 / 彩带 / 极端） |
+| 8 | `memes` | 挖长梗 + 短梗 + 数字串 |
+| 9 | `chains` | 找接龙与复读 |
+| 10 | `avatars` | 处理头像 |
+| 11 | `render` | 组装报告 |
+| 12 | `privacy` | 隐私裁剪（段内顺带组装候选包，不单独占一段） |
+| 13 | `save` | 写入报告文件 |
 
 ---
 
@@ -332,7 +339,7 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 
 ### 5.7 HTTP 接口
 
-31 条 `/api` 路由，全部在 `app/api/reports.py` 的同一个 `APIRouter(prefix="/api")` 里。没有 OpenAPI 页面
+30 条 `/api` 路由，全部在 `app/api/reports.py` 的同一个 `APIRouter(prefix="/api")` 里。没有 OpenAPI 页面
 （`docs_url=None`），要看结构就读 `app/api/reports.py` 里的路由声明。
 
 > `/`、`/favicon.ico`、`/{path:path}` 三条在 `app/server.py`，是静态资源与 SPA 兜底，不在这张表里。
@@ -357,6 +364,8 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 | GET | `/api/plan/{id}` | 这份报告的取舍方案；没改过返回 `{"plan": null}`（**不是 404**） |
 | POST | `/api/plan/{id}` | 存取舍方案（归一化后落 `data/plans/<id>.json`；传 `null` = 清空） |
 | POST | `/api/export/{id}` | 把候选包套上 plan，写成正式报告（覆盖 `data/reports/<id>.json`） |
+| GET | `/api/templates` | 可用报告模板列表（`templates/<id>/manifest.json` 摘要）+ 默认模板 id |
+| POST | `/api/export/{id}/html` | 套 plan 后按模板渲染成**单文件 HTML**（数据/样式/脚本/头像全内联，`file://` 直开），写进 `data/exports/` |
 | GET | `/api/report/{id}/words` | 热词 + 拼词建议 |
 | POST | `/api/report/{id}/words/merge` | 把拼词候选写进本机词表（下次分析生效） |
 | GET | `/api/themes` | 4 套内置主题 + `data/themes/` 里的自定义主题 |
@@ -365,6 +374,7 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 | GET | `/api/params/{id}` | 这份报告当前用的那一组参数（读 `candidates/<id>/params.json`） |
 | POST | `/api/params/defaults` | 把我的默认参数存进 SQLite `meta` 表（key `params.defaults`） |
 | POST | `/api/reanalyze/{id}` | 只重跑脏层：body 带整份参数快照，服务端自己 diff；没变返回 `stage: "unchanged"` |
+| GET | `/api/alive` | 前端心跳（桌面壳据此判断窗口还开着；无 IO、无锁竞争） |
 | GET | `/api/health` | `{ok, version, data_root, portable, reports, indexed}` |
 
 取消的语义值得单独说一句：它是**请求**不是**命令**。接口立刻返回 `cancelled: true`

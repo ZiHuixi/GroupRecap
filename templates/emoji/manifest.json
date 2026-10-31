@@ -587,8 +587,9 @@
       ],
       "columns": 2,
       "limits": {
-        "maxPeople": 8,
-        "maxRowsPerBoard": 5
+        "maxPeople": 6,
+        "maxAvatars": 6,
+        "maxRowsPerBoard": 4
       }
     },
     {

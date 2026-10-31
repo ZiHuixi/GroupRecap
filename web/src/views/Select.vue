@@ -13,7 +13,11 @@ import { useRouter } from 'vue-router'
 import Avatar from '../components/Avatar.vue'
 import BoardCard from '../components/BoardCard.vue'
 import ReanalyzeBox from '../components/ReanalyzeBox.vue'
-import { avatarUrl, exportPlan, fetchCandidates, fetchPlan, fetchReport, savePlan } from '../api'
+import {
+  avatarUrl, exportPlan, exportTemplateHtml, fetchCandidates, fetchPlan, fetchReport,
+  fetchTemplates, savePlan
+} from '../api'
+import type { TemplateInfo } from '../api'
 import { boardHint, buildBoards, setReport } from '../store'
 import {
   applyPlanView, buildPlan, isBlankSpec, isFullPlan, loadRemembered, mergeRemembered,
@@ -46,7 +50,18 @@ const exportError = ref('')
 //: 不直接拦死：用旧结果导出也是一个真实需求（只是必须先讲清楚）。
 const dirtyParams = ref<string[]>([])
 const askDirty = ref(false)
+//: 脏参数提示条上点「就用旧结果导出」时该走哪条导出路：'report' | 'template'。
+const dirtyIntent = ref<'report' | 'template'>('report')
 const reanalyzeRef = ref<{ expand: () => void } | null>(null)
+//: 导出「单文件」用的报告模板。取舍页才是取舍的源头，所以这里也放一个入口：
+//: 用户调完榜序/标题后可以直接出成品，不必先绕回报告页。
+const templates = ref<TemplateInfo[]>([])
+const templateId = ref('')
+const templateError = ref('')
+const busyTemplate = ref(false)
+const templateOk = ref('')
+const templateReady = computed(() => templates.value.length > 0)
+
 const showPreview = ref(false)
 const opened = ref<Record<string, boolean>>({})
 const limits = ref<Record<string, number>>({})
@@ -187,10 +202,25 @@ function seed(saved: Plan | null, keys: string[]) {
   specs.value = specsOut
 }
 
+/** 模板清单：读不出来就只禁用「导出单文件」，取舍页本身照常工作。 */
+async function loadTemplates() {
+  try {
+    const result = await fetchTemplates()
+    templates.value = result.templates
+    templateId.value = result.fallback || result.templates[0]?.id || ''
+    templateError.value = ''
+  } catch (err) {
+    templates.value = []
+    templateId.value = ''
+    templateError.value = '报告模板不可用：' + (err instanceof Error ? err.message : String(err))
+  }
+}
+
 async function load() {
   const id = reportId.value
   error.value = ''
   loading.value = true
+  void loadTemplates()
   try {
     if (!id) throw new Error('地址里没有报告 id')
     const [data, saved] = await Promise.all([
@@ -417,6 +447,10 @@ function onUnit(key: string, event: Event) {
   setSpec(key, { unit: target ? target.value.trim().slice(0, 60) : '' })
 }
 
+function onTemplateChange(event: Event) {
+  templateId.value = (event.target as HTMLSelectElement | null)?.value ?? ''
+}
+
 /* ---------------------------------------------------------------- 导出 */
 
 /** 「先重跑」：把参数盒子展开，让用户自己点那一下（代价写在按钮上）。 */
@@ -425,10 +459,17 @@ function goReanalyze() {
   reanalyzeRef.value?.expand()
 }
 
-/** 「就用旧结果导出」：明知参数没重跑，仍然按现在这份候选包出报告。 */
+/**
+ * 用户点导出时参数是脏的 —— 记住他点的是哪一个导出，等他在提示条上选完
+ * 「先重跑 / 就用旧结果」再回到同一条路上。不记的话「就用旧结果导出」会把
+ * 点「导出单文件」的人带去「导出成正式报告」，出来的是另一个文件。
+ */
 async function exportAnyway() {
   askDirty.value = false
-  await doExport(true)
+  const wanted = dirtyIntent.value
+  dirtyIntent.value = 'report'
+  if (wanted === 'template') await doExportTemplate(true)
+  else await doExport(true)
 }
 
 async function backToReport() {
@@ -436,10 +477,48 @@ async function backToReport() {
   await router.push('/report/' + encodeURIComponent(reportId.value))
 }
 
+/**
+ * 导出「报告模板」单文件 HTML —— 取舍 + 模板 → 一份可离线打开的成品。
+ *
+ * 与 doExport 的关系：后端这条路由**同时**会重写 reports/<id>.json（同源同逻辑），
+ * 所以它就是「导出成正式报告 + 多给一份单文件」。这里不跳转报告页 —— 用户要的
+ * 是拿走那个文件，跳页反而把「已保存到 …」这句提示盖掉了。
+ *
+ * 参数脏着没重跑时同样先问一句：单文件里印的是**这一次分析**的结果。
+ */
+async function doExportTemplate(force = false) {
+  if (busyTemplate.value || exporting.value || loading.value) return
+  if (!force && dirtyParams.value.length) {
+    dirtyIntent.value = 'template'
+    askDirty.value = true
+    return
+  }
+  askDirty.value = false
+  busyTemplate.value = true
+  templateOk.value = ''
+  exportError.value = ''
+  try {
+    await flushSave()
+    if (saveError.value) throw new Error(saveError.value)
+    const result = await exportTemplateHtml(reportId.value, templateId.value, '')
+    saveRemembered(plan.value, order.value)
+    const size = result.htmlBytes >= 1024 * 1024
+      ? (result.htmlBytes / 1024 / 1024).toFixed(1) + ' MB'
+      : Math.round(result.htmlBytes / 1024) + ' KB'
+    templateOk.value = `已导出 ${result.name}（${size}）到 ${result.htmlDir}`
+    setTimeout(() => (templateOk.value = ''), 10000)
+  } catch (err) {
+    exportError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    busyTemplate.value = false
+  }
+}
+
 async function doExport(force = false) {
   if (exporting.value || loading.value) return
   //: 参数改了却没重跑：先问一句，别让人以为导出的就是新参数的结果。
   if (!force && dirtyParams.value.length) {
+    dirtyIntent.value = 'report'
     askDirty.value = true
     return
   }
@@ -659,6 +738,7 @@ async function doExport(force = false) {
       </section>
 
       <p v-if="exportError" class="sel-alert" role="alert">{{ exportError }}</p>
+      <p v-if="templateOk" class="sel-alert sel-ok" role="status">{{ templateOk }}</p>
 
       <!-- 参数改了但还没重跑：导出的仍是上一次分析的结果，先问一句 -->
       <div v-if="askDirty" class="sel-alert sel-dirty" role="alert">
@@ -680,7 +760,31 @@ async function doExport(force = false) {
           <button class="btn btn-sm btn-ghost" type="button" :disabled="exporting" @click="backToReport">
             先看现在的报告
           </button>
-          <button class="btn btn-primary" type="button" :disabled="exporting || loading" @click="doExport()">
+
+          <!-- 导出单文件：选模板 → 一份可离线打开的成品（后端同时也会定稿正式报告） -->
+          <label class="bar-template" :title="templateError || '按取舍导出选中的报告模板（单文件，可离线打开）'">
+            <select
+              class="select select-sm"
+              :value="templateId"
+              aria-label="报告模板"
+              :disabled="!templateReady || busyTemplate"
+              @change="onTemplateChange"
+            >
+              <option v-if="!templateReady" value="">（没有可用模板）</option>
+              <option v-for="t in templates" :key="t.id" :value="t.id">{{ t.name }}</option>
+            </select>
+          </label>
+          <button
+            class="btn btn-sm"
+            type="button"
+            :disabled="busyTemplate || exporting || loading || !templateReady"
+            :title="templateReady ? '导出成单文件 HTML，可拷走后直接打开' : templateError || '没有可用的报告模板'"
+            @click="doExportTemplate()"
+          >
+            {{ busyTemplate ? '正在生成…' : '导出单文件' }}
+          </button>
+
+          <button class="btn btn-primary" type="button" :disabled="exporting || busyTemplate || loading" @click="doExport()">
             {{ exporting ? '正在导出…' : '导出成正式报告' }}
           </button>
         </div>
@@ -744,6 +848,12 @@ async function doExport(force = false) {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+}
+
+/* 「已导出 …」是成功提示，别跟着报错那条红色走 */
+.sel-alert.sel-ok {
+  border-color: color-mix(in srgb, #3ddc97 45%, var(--border));
+  background: color-mix(in srgb, #3ddc97 12%, var(--panel));
 }
 
 .preview-grid {
@@ -920,6 +1030,15 @@ async function doExport(force = false) {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
+}
+
+/*: 底部条上的模板下拉比别处窄一点 —— 操作条一行里已经挤了四个控件 */
+.bar-template .select-sm {
+  padding: 5px 26px 5px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  max-width: 15ch;
 }
 
 @media (max-width: 760px) {
