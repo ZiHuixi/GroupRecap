@@ -1,6 +1,8 @@
 /* 主题索引：index.css 由 main.ts 引入，一次性装好四套内置主题。
-   切换到某个主题时，store.applyTheme() 会把对应变量写进 :root 的行内样式
-   （优先级高于这里的规则），因此后端下发的主题也能覆盖内置值。 */
+   ★ 四套主题的选择器都是 :root[data-surface="report"][data-theme="X"]，
+   而 store.applyTheme() 写出的变量规则作用域同样限定在 data-surface="report"。
+   于是：报告页吃主题，上传/取舍/成员/设置页一律走 base.css 的白色简约令牌。
+   后端下发的自定义主题也能覆盖内置值（它写的是同一条作用域规则）。 */
 
 @import "./base.css";
 @import "./classic.css";

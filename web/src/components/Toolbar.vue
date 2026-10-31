@@ -86,15 +86,15 @@ function onTemplateChange(e: Event) {
 <template>
   <div class="toolbar card">
     <div class="toolbar-left">
-      <label class="theme-select" title="模板 / 主题切换">
-        <span class="theme-label">模板</span>
-        <select class="select" :value="activeThemeId" aria-label="模板 / 主题切换" @change="onThemeChange">
+      <label class="theme-select" title="页面主题：只影响报告页的配色与质感，不影响上传/取舍/设置页">
+        <span class="theme-label">页面主题</span>
+        <select class="select" :value="activeThemeId" aria-label="页面主题" @change="onThemeChange">
           <option v-for="t in themes" :key="t.id" :value="t.id">{{ t.name }}</option>
         </select>
       </label>
       <span class="theme-desc" :title="themeError || currentDesc">{{ statusText }}</span>
 
-      <label class="theme-select" title="报告模板（导出单文件时用哪一套页面）">
+      <label class="theme-select" title="报告模板（导出单文件时用哪一套页面结构）">
         <span class="theme-label">报告模板</span>
         <select
           class="select"
