@@ -55,6 +55,21 @@ def _mb(size: int) -> float:
     return round(size / MB, 1)
 
 
+def _size_text(size: float) -> str:
+    """字节 → 人读的大小，单位自适应。
+
+    小于 1 MB 一律走 KB，小于 1 KB 走 B。
+    """
+
+    if size >= MB:
+        return "%.1f MB" % (size / MB)
+    if size >= 1024.0:
+        # 保留一位小数：取整会让 1,048,575 字节显示成「1024 KB」，
+        # 看着像已经进了 MB 档。
+        return "%.1f KB" % (size / 1024.0)
+    return "%d B" % int(size)
+
+
 def _entries(
     scored: Sequence[Tuple[float, str]],
     identity: IdentityIndex,
@@ -78,7 +93,10 @@ def _entries(
         if display_of is not None:
             display = display_of(value, key)
         elif unit == "MB":
-            display = "%.1f MB" % value
+            # unit="MB" 的榜传进来的 value 一律是**字节**（排序用原值，
+            # 保证 1,048,575 与 1,048,576 字节不会因为四舍五入并列），
+            # 只在这里换算成人读的大小。
+            display = _size_text(value)
         else:
             display = "%d %s" % (int(value), unit)
         rows.append(
@@ -136,6 +154,9 @@ def compute_resource_boards(
                 uin = sender.uin if sender and sender.uin else ""
                 biggest.append((size, msg.timestamp_ms, name, res.filename, uin))
 
+    # total_bytes 里累计的是**字节**，直接交给 _entries：unit="MB" 的格式化
+    # 分支会自己换算。早先这里把字节原样传进去、分支又不换算，真实数据里
+    # 2,356,911,371 字节被印成「2356911371.0 MB」（正确值 2247.7 MB）。
     storage_board = Leaderboard(
         key="storage",
         title="按文件体积",
@@ -146,8 +167,13 @@ def compute_resource_boards(
     )
 
     def _image_display(value: float, key: str) -> str:
-        count = image_count.get(key, 0)
-        return "%d 张 · %.1f MB" % (count, value)
+        # value 是**张数**（这个榜按张数排序），体积要另取 image_bytes。
+        # 早先写成 "%.1f MB" % value 会把张数当体积，输出「2527 张 · 2527.0 MB」。
+        count = int(image_count.get(key, 0))
+        total = image_bytes.get(key, 0.0)
+        if total <= 0:            # 上游没给 size 的图，宁可不写体积
+            return "%d 张" % count
+        return "%d 张 · %s" % (count, _size_text(total))
 
     image_board = Leaderboard(
         key="image_count",
