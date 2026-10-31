@@ -370,7 +370,7 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 | POST | `/api/report/{id}/words/merge` | 把拼词候选写进本机词表（下次分析生效） |
 | GET | `/api/themes` | 4 套内置主题 + `data/themes/` 里的自定义主题 |
 | POST | `/api/ai/copy` | AI 点评（要带 `X-API-Key`，失败即降级） |
-| GET | `/api/params` | 参数注册表（11 组 / 126 个参数的默认值、范围、说明、重跑层）+ 我的默认值 |
+| GET | `/api/params` | 参数注册表（12 组 / 143 个参数的默认值、范围、说明、重跑层）+ 我的默认值 |
 | GET | `/api/params/{id}` | 这份报告当前用的那一组参数（读 `candidates/<id>/params.json`） |
 | POST | `/api/params/defaults` | 把我的默认参数存进 SQLite `meta` 表（key `params.defaults`） |
 | POST | `/api/reanalyze/{id}` | 只重跑脏层：body 带整份参数快照，服务端自己 diff；没变返回 `stage: "unchanged"` |
