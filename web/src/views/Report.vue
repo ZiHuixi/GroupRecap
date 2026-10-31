@@ -28,6 +28,7 @@ import {
 import {
   exportReportHtml,
   exportReportPng,
+  exportTemplateHtml,
   fetchReport,
   fetchReports,
   fetchReportWords,
@@ -66,6 +67,9 @@ const loading = ref(true)
 const loadError = ref('')
 const busyPng = ref(false)
 const busyHtml = ref(false)
+//: 导出单文件（报告模板）与「导出 HTML」（Vue 报告页的壳）是两条独立的路，
+//: 各自一个 busy 位：两条都慢（后端要拼一两 MB 的字符串），不能共用。
+const busyTemplate = ref(false)
 const pngError = ref('')
 const pngOk = ref('')
 const pageRef = ref<HTMLElement | null>(null)
@@ -452,6 +456,53 @@ async function exportHtml() {
   }
 }
 
+/**
+ * 导出「报告模板」单文件 HTML（design/templates/<id>/ 那套 30 屏页面）。
+ *
+ * 与 exportHtml 的区别：那条导的是**本页这个 Vue 报告**的壳（standalone.html），
+ * 长图和它一个内容；这条导的是完全另一套设计好的页面，它只吃报告 JSON + 取舍，
+ * 不吃本页的主题与 DOM。两条都写 data/exports/，返回体里都有 path 与 dir。
+ *
+ * 后端这条路由同时会重写 reports/<id>.json（与取舍页的「导出成正式报告」同源），
+ * 所以导完顺手刷新一次内存态，免得本页还显示定稿前的内容。
+ */
+async function exportTemplate(templateId: string) {
+  if (busyTemplate.value) return
+  if (dataSource.value === 'local' || !reportId.value) {
+    pngError.value = '本地打开的报告没有后端 id，导出单文件需要先通过上传页让后端分析一次。'
+    setTimeout(() => (pngError.value = ''), 6000)
+    return
+  }
+  busyTemplate.value = true
+  pngError.value = ''
+  pngOk.value = ''
+  lastExport.value = null
+  try {
+    const result = await exportTemplateHtml(
+      reportId.value,
+      templateId,
+      safeFilename(groupName.value + '-年度报告', '年度报告')
+    )
+    lastExport.value = { path: result.htmlPath, name: result.name }
+    const size = result.htmlBytes >= 1024 * 1024
+      ? (result.htmlBytes / 1024 / 1024).toFixed(1) + ' MB'
+      : Math.round(result.htmlBytes / 1024) + ' KB'
+    pngOk.value = `已保存到 ${result.htmlDir}（${result.name}，${size}，可离线打开）`
+    setTimeout(() => (pngOk.value = ''), 8000)
+    //: 后端已把取舍后的版本写回 reports/<id>.json，本页拿的还是定稿前的内存态
+    try {
+      const fresh = await fetchReport(reportId.value)
+      setReport(fresh, 'api', reportId.value)
+    } catch {
+      /* 刷新失败不影响「文件已经导出去了」这个事实，不覆盖成功提示 */
+    }
+  } catch (err) {
+    pngError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    busyTemplate.value = false
+  }
+}
+
 /** 在资源管理器里定位刚导出的文件。 */
 async function revealLastExport() {
   if (!lastExport.value) return
@@ -489,7 +540,16 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
     <template v-else-if="report">
       <!-- 工具条 -->
       <div class="report-bar">
-        <Toolbar :busy-png="busyPng" :busy-html="busyHtml" :html-enabled="htmlEnabled" @png="exportPng" @html="exportHtml" @print="printPage" />
+        <Toolbar
+          :busy-png="busyPng"
+          :busy-html="busyHtml"
+          :busy-template="busyTemplate"
+          :html-enabled="htmlEnabled"
+          @png="exportPng"
+          @html="exportHtml"
+          @template="exportTemplate"
+          @print="printPage"
+        />
         <p v-if="pngError" class="bar-msg err">{{ pngError }}</p>
         <p v-else-if="pngOk" class="bar-msg ok">
           {{ pngOk }}

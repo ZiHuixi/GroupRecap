@@ -543,6 +543,106 @@ export async function exportPlan(id: string): Promise<PlanExportResult> {
   }
 }
 
+/* ------------------------------------------------------- 报告模板（单文件 HTML） */
+// 模板是 design/templates/<id>/ 下的一整套静态文件，由后端拼成单文件 HTML
+// （app/render/templates.py）：css / js / 数据 / 头像 / 取舍全部内联，可以拷走后
+// file:// 直开。与上面的 exportReportHtml 不是一回事 —— 那个导出的是 Vue 报告页的壳。
+
+/** 一个可用的报告模板（GET /api/templates 的 templates 数组里的一项）。 */
+export interface TemplateInfo {
+  id: string
+  name: string
+  tagline?: string
+  version?: string
+  standard?: string
+  scenes?: number
+  supports?: number
+  accent?: string
+  accent2?: string
+}
+
+export interface TemplateListResult {
+  templates: TemplateInfo[]
+  /** 后端建议的默认模板 id；一个模板都没有时是空串。 */
+  fallback: string
+}
+
+/** 列出可用模板。读不出 manifest 的坏模板后端已经跳过了，这里不会再撞上白屏目录。 */
+export async function fetchTemplates(): Promise<TemplateListResult> {
+  let res: Response
+  try {
+    res = await fetch(API_BASE + '/templates')
+  } catch {
+    throw new ApiError('连不上后端服务')
+  }
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  const data = (await res.json()) as Record<string, unknown>
+  const rows = Array.isArray(data.templates) ? data.templates : []
+  const templates = rows
+    .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
+    .map((x) => ({
+      id: String(x.id ?? ''),
+      name: String(x.name ?? x.id ?? '未命名模板'),
+      tagline: String(x.tagline ?? ''),
+      version: String(x.version ?? ''),
+      standard: String(x.standard ?? ''),
+      scenes: Number(x.scenes) || 0,
+      supports: Number(x.supports) || 0,
+      accent: String(x.accent ?? ''),
+      accent2: String(x.accent2 ?? '')
+    }))
+    .filter((t) => t.id)
+  const fallback = String(data.default ?? '') || (templates[0]?.id ?? '')
+  return { templates, fallback }
+}
+
+/** 单文件 HTML 的导出结果：在 PlanExportResult 之上多给模板名与落盘路径。 */
+export interface TemplateExportResult extends PlanExportResult {
+  template: string
+  /** 写进 data/exports/ 的文件名（已做非法字符清洗）。 */
+  name: string
+  htmlPath: string
+  htmlDir: string
+  htmlBytes: number
+}
+
+/**
+ * 按当前取舍渲染出一份**单文件 HTML**，由后端写到 data/exports/。
+ *
+ * 这条路由同时会重写 reports/<id>.json（与 exportPlan 同源同逻辑），所以调用它的
+ * 效果是「导出成品 + 顺带把正式报告定稿」。模板名留空则用后端默认模板。
+ */
+export async function exportTemplateHtml(
+  id: string,
+  template = '',
+  name = ''
+): Promise<TemplateExportResult> {
+  const query: string[] = []
+  if (template) query.push('template=' + encodeURIComponent(template))
+  if (name) query.push('name=' + encodeURIComponent(name))
+  const url = API_BASE + '/export/' + encodeURIComponent(id) + '/html' + (query.length ? '?' + query.join('&') : '')
+  let res: Response
+  try {
+    res = await fetch(url, { method: 'POST' })
+  } catch {
+    throw new ApiError('连不上后端服务')
+  }
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  const data = (await res.json()) as Record<string, unknown>
+  return {
+    reportId: String(data.report_id ?? id),
+    path: String(data.path ?? ''),
+    bytes: Number(data.bytes) || 0,
+    topN: Number(data.topN) || 0,
+    boards: Number(data.boards) || 0,
+    template: String(data.template ?? template),
+    name: String(data.name ?? ''),
+    htmlPath: String(data.htmlPath ?? ''),
+    htmlDir: String(data.htmlDir ?? ''),
+    htmlBytes: Number(data.htmlBytes) || 0
+  }
+}
+
 /** 候选包里的头像地址。name 是候选包 avatars 里的文件名（形如 a0001.webp）。 */
 export function avatarUrl(id: string, name: string): string {
   return API_BASE + '/avatar/' + encodeURIComponent(id) + '/' + encodeURIComponent(name)
