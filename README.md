@@ -229,7 +229,7 @@ qqreport/
 ├─ templates/               # 报告模板（design/templates/ 的仓库副本，打包时拷到 exe 同级）
 │  ├─ _shared/              #   共享渲染层：util → catalog → manifest → blocks-core → blocks-emoji → engine
 │  └─ emoji/                #   内置「表情年报」模板（manifest.json + index.html + style.css + app.js）
-├─ tests/                   # pytest 用例（21 个 test_*.py / 758 条 + 夹具）
+├─ tests/                   # pytest 用例（21 个 test_*.py / 762 条 + 夹具）
 ├─ tools/
 │  ├─ build.py              # PyInstaller 打包脚本
 │  ├─ build.spec            # 打包配置
