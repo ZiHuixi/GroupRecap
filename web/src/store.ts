@@ -1,8 +1,13 @@
-// 全局状态：一份 report + 主题 + 本地设置。
+// 全局状态：一份 report + 本地设置 + 令牌作用域。
 // 设计原则：所有「后端字段可能缺省」的容错都集中在这里，视图层只读规整后的数据。
+//
+// 这里曾经还有四套「页面主题」（BUILTIN_THEMES / applyTheme / loadThemes），
+// 按 §1.11 整体下架：「主题」一词从此只指报告模板（templates/<id>/）。
+// 保留下来的只有 surface 令牌分层 —— base.css 靠 data-surface 决定报告页吃深色
+// 兜底令牌、操作页吃白色令牌。这一层与「换主题」无关，删了报告页会退回白底。
 
 import { computed, reactive, ref, watch } from 'vue'
-import type { Board, BoardEntry, BoardItem, BoardView, BotInfo, Report, Sender, Theme, TopWord } from './types'
+import type { Board, BoardEntry, BoardItem, BoardView, BotInfo, Report, Sender, TopWord } from './types'
 import { API_BASE } from './api'
 
 /* ------------------------------------------------------------------ 常量 */
@@ -42,98 +47,6 @@ export const BOARD_ORDER: {
   { key: 'biggest_file', title: '单文件最大', unit: 'MB', kind: 'biggest_file', hint: '群里传过的最大文件' }
 ]
 
-/** 内置 4 套主题的默认值：即使 /api/themes 挂了也有完整视觉。 */
-export const BUILTIN_THEMES: Theme[] = [
-  {
-    id: 'classic',
-    name: '经典',
-    description: '深色底 + 金色描边，像一场年度颁奖礼',
-    builtin: true,
-    vars: {
-      '--bg': '#0d1017',
-      '--bg-soft': '#12161f',
-      '--panel': '#161b26',
-      '--panel-2': '#1c2331',
-      '--fg': '#f2f4f8',
-      '--muted': '#8c94a6',
-      '--accent': '#e8b34b',
-      '--accent-2': '#7aa2f7',
-      '--accent-contrast': '#10131a',
-      '--border': 'rgba(255,255,255,0.09)',
-      '--radius': '18px',
-      '--font': '"Inter", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", sans-serif'
-    }
-  },
-  {
-    id: 'cyber',
-    name: '赛博',
-    description: '霓虹紫青 + 网格底纹，适合游戏群',
-    builtin: true,
-    vars: {
-      '--bg': '#07060f',
-      '--bg-soft': '#0b0918',
-      '--panel': '#120f22',
-      '--panel-2': '#1a1533',
-      '--fg': '#eaf6ff',
-      '--muted': '#8e86b8',
-      '--accent': '#31e5e0',
-      '--accent-2': '#b06bff',
-      '--accent-contrast': '#04141a',
-      '--border': 'rgba(120,220,255,0.16)',
-      '--radius': '10px',
-      '--font': '"JetBrains Mono", "Sarasa Mono SC", "Cascadia Code", "PingFang SC", "Microsoft YaHei", ui-monospace, monospace'
-    }
-  },
-  {
-    id: 'paper',
-    name: '纸感',
-    description: '米白纸面 + 墨色字，像一本手工年鉴',
-    builtin: true,
-    vars: {
-      '--bg': '#f3ede1',
-      '--bg-soft': '#ebe3d3',
-      '--panel': '#fbf7ef',
-      '--panel-2': '#f0e8d9',
-      '--fg': '#2b2620',
-      '--muted': '#8b8172',
-      '--accent': '#b4552d',
-      '--accent-2': '#4b6b52',
-      '--accent-contrast': '#fdf8ee',
-      '--border': 'rgba(43,38,32,0.14)',
-      '--radius': '6px',
-      '--font': '"Songti SC", "Noto Serif SC", "Source Han Serif SC", "STSong", Georgia, serif'
-    }
-  },
-  {
-    id: 'vivid',
-    name: '鲜活',
-    description: '高饱和撞色 + 大圆角，适合学生群',
-    builtin: true,
-    vars: {
-      '--bg': '#fdf7f2',
-      '--bg-soft': '#fff1e6',
-      '--panel': '#ffffff',
-      '--panel-2': '#fff4ec',
-      '--fg': '#231a2e',
-      '--muted': '#7d7189',
-      '--accent': '#ff5a5f',
-      '--accent-2': '#3f7bff',
-      '--accent-contrast': '#ffffff',
-      '--border': 'rgba(35,26,46,0.10)',
-      '--radius': '24px',
-      '--font': '"PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif'
-    }
-  }
-]
-
-/** 已废弃 alias：老代码里可能叫 accent2，统一映射到 --accent-2。 */
-const VAR_ALIAS: Record<string, string> = {
-  '--accent2': '--accent-2',
-  '--accent-1': '--accent',
-  '--text': '--fg',
-  '--card': '--panel'
-}
-
 /* ------------------------------------------------------------------ 设置 */
 
 /** 头像来源。api = 只走腾讯接口（默认）；zip = 只用上传的头像包；auto = 有包用包、没包走接口。
@@ -144,14 +57,13 @@ export type AvatarSource = "api" | "zip" | "auto" | "none"
 export interface Settings {
   aiEnabled: boolean
   apiKey: string
-  themeId: string
   avatarSource: AvatarSource
 }
 
 const SETTINGS_KEY = 'qqreport.settings.v1'
 
 function loadSettings(): Settings {
-  const fallback: Settings = { aiEnabled: false, apiKey: '', themeId: 'classic', avatarSource: 'api' }
+  const fallback: Settings = { aiEnabled: false, apiKey: '', avatarSource: 'api' }
   try {
     const raw = localStorage.getItem(SETTINGS_KEY)
     if (!raw) return fallback
@@ -159,7 +71,6 @@ function loadSettings(): Settings {
     return {
       aiEnabled: Boolean(parsed.aiEnabled),
       apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
-      themeId: typeof parsed.themeId === 'string' && parsed.themeId ? parsed.themeId : 'classic',
       avatarSource:
         parsed.avatarSource === 'zip' || parsed.avatarSource === 'auto' || parsed.avatarSource === 'none'
           ? parsed.avatarSource
@@ -345,11 +256,6 @@ export const report = ref<Report | null>(null)
 export const reportId = ref('')
 export const dataSource = ref<'upload' | 'api' | 'local' | 'none'>('none')
 
-export const themes = ref<Theme[]>([...BUILTIN_THEMES])
-export const themesLoaded = ref(false)
-
-export const activeThemeId = ref<string>(settings.themeId || 'classic')
-
 export const boards = computed<BoardView[]>(() => buildBoards(report.value))
 export const bots = computed<BotInfo[]>(() => buildBots(report.value))
 export const senders = computed<Sender[]>(() => normalizeSenders(report.value))
@@ -406,16 +312,20 @@ export function setReport(next: Report | null, source: typeof dataSource.value =
   reportId.value = id
 }
 
-/* ------------------------------------------------------------------ 主题 */
+/* ---------------------------------------------------------------- 令牌作用域 */
 
 /**
- * 页面「表面」：报告页吃主题（四套内置 + 用户自定义），其余页面一律白色简约。
+ * 页面「表面」：报告页吃深色兜底令牌，其余页面一律白色简约。
  *
- * 为什么要有这一层：过去 applyTheme() 把变量写进 :root 的行内样式，于是
- * 「报告页换个配色」会把上传页 / 取舍页 / 设置页一起换掉 —— 用户的原话是
+ * 为什么要有这一层：过去主题变量写进 :root 的行内样式，于是「报告页换个配色」
+ * 会把上传页 / 取舍页 / 设置页一起换掉 —— 用户的原话是
  * 「模板仅仅作用于报告即可，操作页面只需要白色简约风格」。
- * 现在主题变量写进一份只匹配 :root[data-surface="report"] 的样式表：
- * 离开报告页，这些声明根本不生效，workspace.css 里的浅色令牌接管。
+ * 现在变量写进一份只匹配 :root[data-surface="report"] 的样式表：
+ * 离开报告页，这些声明根本不生效，base.css 里的浅色令牌接管。
+ *
+ * 注意：四套「页面主题」已经按 §1.11 下架，所以这份样式表平时是空的 ——
+ * 它只在前端确实要覆盖某些报告页变量时才被写入，保留这个作用域是为了
+ * 以后报告页自己调色时不再污染操作页。data-theme 也不再需要。
  */
 export type Surface = 'report' | 'workspace'
 
@@ -427,89 +337,35 @@ export function setSurface(next: Surface) {
   document.documentElement.dataset.surface = next
 }
 
-const THEME_STYLE_ID = 'qqreport-theme-vars'
+const TOKEN_STYLE_ID = 'qqreport-surface-vars'
 
-/** 主题变量只作用于报告页 —— 选择器写死在这里，别在别处另开一套。 */
-const THEME_SCOPE = ':root[data-surface="report"]'
+/** 变量只作用于报告页 —— 选择器写死在这里，别在别处另开一套。 */
+const TOKEN_SCOPE = ':root[data-surface="report"]'
 
-function themeStyleElement(): HTMLStyleElement {
-  let el = document.getElementById(THEME_STYLE_ID) as HTMLStyleElement | null
+function surfaceStyleElement(): HTMLStyleElement {
+  let el = document.getElementById(TOKEN_STYLE_ID) as HTMLStyleElement | null
   if (!el) {
     el = document.createElement('style')
-    el.id = THEME_STYLE_ID
+    el.id = TOKEN_STYLE_ID
     document.head.appendChild(el)
   }
   return el
 }
 
-function applyVars(vars: Record<string, string> | undefined) {
-  const root = document.documentElement
-  if (!vars) return
+/** 覆盖报告页令牌。传 undefined 表示清空覆盖，回到 base.css 的兜底深色。 */
+export function applySurfaceVars(vars: Record<string, string> | undefined) {
+  const el = surfaceStyleElement()
+  if (!vars) {
+    el.textContent = ''
+    return
+  }
   const decls: string[] = []
   for (const [rawKey, rawValue] of Object.entries(vars)) {
     if (!rawKey || rawValue === undefined || rawValue === null) continue
     const key = rawKey.startsWith('--') ? rawKey : '--' + rawKey
-    const canonical = VAR_ALIAS[key] ?? key
-    decls.push(canonical + ': ' + String(rawValue) + ';')
-    // 同时写一份别名，兼容只认 --accent2 的老样式
-    if (canonical === '--accent-2') decls.push('--accent2: ' + String(rawValue) + ';')
-    if (canonical === '--accent') decls.push('--accent1: ' + String(rawValue) + ';')
+    decls.push(key + ': ' + String(rawValue) + ';')
+    if (key === '--accent-2') decls.push('--accent2: ' + String(rawValue) + ';')
+    if (key === '--accent') decls.push('--accent1: ' + String(rawValue) + ';')
   }
-  themeStyleElement().textContent = THEME_SCOPE + ' { ' + decls.join(' ') + ' }'
-  // 供 png.ts 内联样式时读取当前主题的变量快照
-  root.dataset.theme = activeThemeId.value
+  el.textContent = TOKEN_SCOPE + ' { ' + decls.join(' ') + ' }'
 }
-
-export function resolveTheme(id: string): Theme {
-  return themes.value.find((t) => t.id === id) ?? BUILTIN_THEMES.find((t) => t.id === id) ?? BUILTIN_THEMES[0]
-}
-
-export function applyTheme(id: string) {
-  const theme = resolveTheme(id)
-  activeThemeId.value = theme.id
-  settings.themeId = theme.id
-  applyVars(theme.vars)
-  document.documentElement.dataset.themeId = theme.id
-  document.documentElement.dataset.theme = theme.id
-}
-
-/** 主题接口失败时也要有一套可用的默认值。 */
-export async function loadThemes(fetcher: () => Promise<Theme[]>): Promise<{ ok: boolean; error?: string }> {
-  try {
-    const list = await fetcher()
-    if (!list.length) throw new Error('主题列表为空')
-    const merged: Theme[] = []
-    for (const t of list) {
-      //: 内置 4 套的 name/description/变量一律以**前端**为准。
-      //: 后端 app/render/themes.py 里有一份同 id 的副本，但两边的数值与文案并不相同
-      //: （比如 classic 的 --radius 是 14px vs 18px、--fg 是 #e8eaef vs #f2f4f8），
-      //: 过去这里是「后端优先」，结果同一套主题在「后端在线 / 静态托管」两种状态下
-      //: 长得不一样。后端只负责提供用户自定义主题（data/themes/*.json）。
-      const fallback = BUILTIN_THEMES.find((b) => b.id === t.id)
-      if (fallback) {
-        merged.push({ ...fallback })
-        continue
-      }
-      merged.push({
-        id: t.id,
-        name: t.name || t.id,
-        description: t.description || '',
-        vars: { ...(t.vars ?? {}) },
-        builtin: Boolean(t.builtin)
-      })
-    }
-    // 内置主题始终保留在列表里（后端只给 1 套时也不至于没得选）
-    for (const b of BUILTIN_THEMES) {
-      if (!merged.some((t) => t.id === b.id)) merged.push({ ...b })
-    }
-    themes.value = merged
-    themesLoaded.value = true
-    return { ok: true }
-  } catch (err) {
-    themes.value = [...BUILTIN_THEMES]
-    themesLoaded.value = false
-    return { ok: false, error: err instanceof Error ? err.message : String(err) }
-  }
-}
-
-

@@ -1,5 +1,7 @@
 <script setup lang="ts">
-// 报告页：总览 / 榜单 / 热词 / 成员 四个 tab + 顶部工具条（主题 / PNG / HTML / 打印）
+// 报告页（校对视图）：总览 / 榜单 / 热词 / 成员 四个 tab + 顶部工具条（报告模板 / 导出）。
+// 按 §1.11 方案 A：这一页降级成「导出前最后校对一遍」的只读视图，不再产出交付物——
+// 曾经的 PNG / HTML / 打印三个按钮都删了，交付物只有模板能出（走 Toolbar 的「导出报告」）。
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -27,8 +29,6 @@ import {
   words
 } from '../store'
 import {
-  exportReportHtml,
-  exportReportPng,
   exportTemplateHtml,
   fetchReport,
   fetchReports,
@@ -37,10 +37,9 @@ import {
   mergeWords,
   revealExport
 } from '../api'
-import type { ExportResult } from '../api'
 import type { MemeItem, WordPair } from '../types'
 import { daysBetween, num, pct, dateRange, bytes, WEEKDAYS, MONTHS } from '../lib/format'
-import { dataUrlToBlob, domToPngDataUrl, exportNodeToPng, safeFilename } from '../lib/png'
+import { safeFilename } from '../lib/png'
 import BarChart from '../components/BarChart.vue'
 import StatTile from '../components/StatTile.vue'
 import Avatar from '../components/Avatar.vue'
@@ -66,14 +65,10 @@ const tab = ref<string>('overview')
 //: 刷新 /report 时先闪一下「还没有载入报告」再变报告，观感像出错。
 const loading = ref(true)
 const loadError = ref('')
-const busyPng = ref(false)
-const busyHtml = ref(false)
-//: 导出单文件（报告模板）与「导出 HTML」（Vue 报告页的壳）是两条独立的路，
-//: 各自一个 busy 位：两条都慢（后端要拼一两 MB 的字符串），不能共用。
+//: 导出单文件（报告模板）很慢（后端要拼一两 MB 的字符串），占一个 busy 位。
 const busyTemplate = ref(false)
 const pngError = ref('')
 const pngOk = ref('')
-const pageRef = ref<HTMLElement | null>(null)
 //: 最近一次成功导出的绝对路径。有它就在提示条上多给一个「打开所在文件夹」——
 //: 这是「后端写盘」相对「浏览器下载」唯一少掉的东西（没有下载栏气泡）。
 const lastExport = ref<{ path: string; name: string } | null>(null)
@@ -392,77 +387,12 @@ async function loadExtras() {
 
 /* ---------------------------------------------------- 工具条动作 */
 
-/** 统一处理「导出成功」：记住路径、给一句带位置的话、几秒后自己清掉。 */
-function markExported(result: ExportResult, seconds = 8000) {
-  lastExport.value = { path: result.path, name: result.name }
-  pngOk.value = `已保存到 ${result.dir}`
-  setTimeout(() => (pngOk.value = ''), seconds)
-}
-
 /**
- * 导出 PNG。
+ * 导出「报告模板」单文件 HTML（templates/<id>/ 那套页面）。
  *
- * 两条路，按「有没有后端 id」分：
- *
- *   * 有 id（后端报告）→ 浏览器画图，**字节交给后端写盘**。这条路是用户报的
- *     「没有权限在此位置保存文件」的正解：落盘在服务端，浏览器全程不碰磁盘。
- *   * 没有 id（本地拖进来的 report.json）→ 只能走浏览器下载，没有后端可用；
- *     那条路失败时浏览器自己弹窗，我们拦不住，所以提示语里写一句。
- */
-async function exportPng() {
-  if (!pageRef.value || busyPng.value) return
-  busyPng.value = true
-  pngError.value = ''
-  pngOk.value = ''
-  lastExport.value = null
-  const prevTab = tab.value
-  try {
-    const node = pageRef.value
-    const name = safeFilename(`${groupName.value}-年度报告-${prevTab}`)
-    if (dataSource.value === 'api' && reportId.value) {
-      const dataUrl = await domToPngDataUrl(node, { scale: 2, padding: 0 })
-      const blob = dataUrlToBlob(dataUrl)
-      markExported(await exportReportPng(reportId.value, blob, name))
-    } else {
-      await exportNodeToPng(node, { filename: name, scale: 2, padding: 0 })
-      pngOk.value = '长图已交给浏览器下载（本地文件模式没有后端，存到哪由浏览器决定）'
-      setTimeout(() => (pngOk.value = ''), 8000)
-    }
-  } catch (err) {
-    pngError.value = err instanceof Error ? err.message : String(err)
-  } finally {
-    busyPng.value = false
-  }
-}
-
-/** 导出 HTML。后端拼好的 standalone 页面由后端自己写盘，前端只拿路径。 */
-async function exportHtml() {
-  if (busyHtml.value) return
-  if (dataSource.value === 'local' || !reportId.value) {
-    // 本地文件模式没有后端，给出明确解释而不是静默失败
-    pngError.value = '本地打开的报告没有后端 id，导出 HTML 需要先通过上传页让后端分析一次。'
-    setTimeout(() => (pngError.value = ''), 6000)
-    return
-  }
-  busyHtml.value = true
-  pngError.value = ''
-  pngOk.value = ''
-  lastExport.value = null
-  try {
-    markExported(await exportReportHtml(reportId.value, safeFilename(groupName.value + '-年度报告', '年度报告')))
-  } catch (err) {
-    pngError.value = err instanceof Error ? err.message : String(err)
-  } finally {
-    busyHtml.value = false
-  }
-}
-
-/**
- * 导出「报告模板」单文件 HTML（design/templates/<id>/ 那套 30 屏页面）。
- *
- * 与 exportHtml 的区别：那条导的是**本页这个 Vue 报告**的壳（standalone.html），
- * 长图和它一个内容；这条导的是完全另一套设计好的页面，它只吃报告 JSON + 取舍，
- * 不吃本页的主题与 DOM。两条都写 data/exports/，返回体里都有 path 与 dir。
+ * 这是本页**唯一**的交付动作。按 §1.11 方案 A，报告页只负责校对：
+ * 曾经的「导出 PNG（截图本页）」「导出 HTML（本页的壳）」「打印」都删了，
+ * 因为同一个导出背后挂着两个渲染器，用户拿到的东西说不清是谁出的。
  *
  * 后端这条路由同时会重写 reports/<id>.json（与取舍页的「导出成正式报告」同源），
  * 所以导完顺手刷新一次内存态，免得本页还显示定稿前的内容。
@@ -470,7 +400,7 @@ async function exportHtml() {
 async function exportTemplate(templateId: string) {
   if (busyTemplate.value) return
   if (dataSource.value === 'local' || !reportId.value) {
-    pngError.value = '本地打开的报告没有后端 id，导出单文件需要先通过上传页让后端分析一次。'
+    pngError.value = '本地打开的报告没有后端 id，导出报告需要先通过上传页让后端分析一次。'
     setTimeout(() => (pngError.value = ''), 6000)
     return
   }
@@ -515,10 +445,6 @@ async function revealLastExport() {
   }
 }
 
-function printPage() {
-  window.print()
-}
-
 const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.value)
 </script>
 
@@ -542,14 +468,9 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
       <!-- 工具条 -->
       <div class="report-bar">
         <Toolbar
-          :busy-png="busyPng"
-          :busy-html="busyHtml"
           :busy-template="busyTemplate"
           :html-enabled="htmlEnabled"
-          @png="exportPng"
-          @html="exportHtml"
           @template="exportTemplate"
-          @print="printPage"
         />
         <p v-if="pngError" class="bar-msg err">{{ pngError }}</p>
         <p v-else-if="pngOk" class="bar-msg ok">
@@ -558,8 +479,8 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
         </p>
       </div>
 
-      <!-- 报告主体（PNG 导出目标） -->
-      <div ref="pageRef" class="report-body">
+      <!-- 报告主体 -->
+      <div class="report-body">
         <header class="cover card">
           <div class="cover-glow" aria-hidden="true"></div>
           <div class="cover-inner">
@@ -1500,17 +1421,6 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
 
   .board-grid {
     grid-template-columns: 1fr;
-  }
-}
-
-@media print {
-  .report-bar,
-  .report-tabs {
-    display: none !important;
-  }
-
-  .report-page {
-    width: 100%;
   }
 }
 </style>

@@ -1,13 +1,12 @@
 <script setup lang="ts">
-// 设置页：AI 文案开关 + API Key（只存 localStorage，请求时带给后端）+ 主题预览
+// 设置页：AI 文案开关 + API Key（只存 localStorage，请求时带给后端）+ 头像来源。
+// 曾经这里还有一张「主题」卡（四套页面配色），按 §1.11 整体下架了：
+// 「主题」一词从此只指报告模板（templates/<id>/），设置页不再管它。
 import { computed, ref } from 'vue'
-import { applyTheme, settings, themes, BUILTIN_THEMES, type AvatarSource } from '../store'
-import { num } from '../lib/format'
+import { settings, type AvatarSource } from '../store'
 
 const saved = ref(false)
 const reveal = ref(false)
-
-const themeList = computed(() => (themes.value.length ? themes.value : BUILTIN_THEMES))
 
 //: 头像来源三档。这里不放进参数面板：它是「这台机器上的用户偏好」，
 //: 不是这份报告的统计口径；放参数里会跟着报告一起被保存、被重新分析继承。
@@ -119,37 +118,6 @@ const masked = computed(() => {
         选「头像包」或「自动」时，上传页会多出一个「头像包（可选）」的选择框；
         选「不取头像」时报告里所有头像位置都显示昵称首字。
       </p>
-    </article>
-
-    <article class="card card-lg block">
-      <div class="section-title">
-        <span class="dot"></span>
-        <h2>主题</h2>
-        <span class="pill">{{ num(themeList.length) }} 套</span>
-      </div>
-      <p class="block-desc muted">
-        主题<strong>只影响报告页</strong>的配色与质感；上传、取舍、成员、设置这些操作页始终是白色简约风格。
-        导出图片用的是报告页当前主题。
-      </p>
-      <div class="theme-grid">
-        <button
-          v-for="t in themeList"
-          :key="t.id"
-          class="theme-card"
-          :class="{ active: settings.themeId === t.id }"
-          type="button"
-          @click="applyTheme(t.id); save()"
-        >
-          <span class="swatches" aria-hidden="true">
-            <i :style="{ background: t.vars?.['--bg'] || '#111' }"></i>
-            <i :style="{ background: t.vars?.['--panel'] || '#222' }"></i>
-            <i :style="{ background: t.vars?.['--accent'] || '#e8b34b' }"></i>
-            <i :style="{ background: t.vars?.['--accent-2'] || '#7aa2f7' }"></i>
-          </span>
-          <span class="theme-name">{{ t.name }}</span>
-          <span class="theme-desc tiny muted">{{ t.description || '—' }}</span>
-        </button>
-      </div>
     </article>
 
     <p v-if="saved" class="saved-tip">已保存</p>
@@ -300,56 +268,6 @@ const masked = computed(() => {
 }
 
 .avatar-src-desc {
-  line-height: 1.4;
-}
-
-.theme-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 10px;
-}
-
-.theme-card {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--bg-soft);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.16s var(--ease), transform 0.16s var(--ease);
-}
-
-.theme-card:hover {
-  transform: translateY(-1px);
-}
-
-.theme-card.active {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--ring);
-}
-
-.swatches {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 3px;
-}
-
-.swatches i {
-  width: 18px;
-  height: 18px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-}
-
-.theme-name {
-  font-size: 13.5px;
-  font-weight: 700;
-}
-
-.theme-desc {
   line-height: 1.4;
 }
 

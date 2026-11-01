@@ -35,8 +35,10 @@
 
 ### 可视化
 
-- Vue 3 + Vite + TypeScript 前端，深浅两套基调。
-- **4 套内置主题**：`classic`（深色金）、`cyber`（霓虹紫青）、`paper`（米白纸）、`vivid`（高饱和）；11 个 CSS 变量驱动，支持在 `data/themes/` 放自定义 JSON 扩展。
+- Vue 3 + Vite + TypeScript 前端，操作页白色简约、报告页深色兜底（靠 `data-surface` 令牌分层）。
+- **页面主题已下架**（§1.11）：报告页只吃 `web/src/themes/base.css` 的兜底深色令牌。
+  「主题」一词现在只指**报告模板**（`templates/<id>/`）。后端 `GET /api/themes` 与
+  `data/themes/*.json` 的自定义主题加载保留着（暂时没有前端消费者），要复活页面主题从这里接回去。
 - 榜单、词云、时段分布、成员卡片都是响应式布局。
 - **单文件 HTML 导出**：JS/CSS/数据全部内联，产出一个可以直接双击打开的 `.html`，不需要服务器。**头像不内联**：能连网时直连 `q1.qlogo.cn` 现取，断网就退成昵称首字占位（这样单文件从 2.2 MB 降到 1.4 MB 左右）。
 - **报告模板**（`templates/<id>/`）：把「有哪些数据」与「怎么排版」拆开。模板只读候选包 + plan，按自己的 `manifest.json` 决定屏序、字号、配色、动效强度（`theme.weights` 高 = 更靠前更大）。内置 `emoji` 模板（30 屏、以表情为设计主题、手机优先），`POST /api/export/{id}/html` 一步出单文件。写新模板只看 `docs/TEMPLATE-STANDARD.md`，不用碰后端。
@@ -211,7 +213,7 @@ qqreport/
 │  │  └─ privacy.py         #   三档隐私裁剪
 │  ├─ render/               # 报告组装
 │  │  ├─ report.py          #   report.json 结构
-│  │  ├─ themes.py          #   4 套主题 + 自定义主题加载
+│  │  ├─ themes.py          #   主题变量清单 + 自定义主题加载（前端已无消费者，保留接口）
 │  │  ├─ avatars.py         #   头像压缩与 data URI 内嵌
 │  │  ├─ candidates.py      #   候选包落盘（candidates/<rid>/ + avatars/*.webp）
 │  │  ├─ plans.py           #   取舍方案：归一化 normalize_plan / 套用 apply_plan
@@ -222,7 +224,7 @@ qqreport/
 │     ├─ db.py              #   SQLite 存取
 │     └─ log.py             #   日志
 ├─ web/                     # 前端（Vue 3 + Vite + TS）
-│  ├─ src/                  #   源码（views / components / themes / store）
+│  ├─ src/                  #   源码（views / components / themes(令牌) / store）
 │  │  ├─ views/             #    Upload / Analyze / Select / Report / Members / Settings
 │  │  └─ lib/plan.ts        #    取舍方案的本地镜像（applyPlanView 与后端逐条对齐）
 │  └─ scripts/              #   构建辅助（单文件打包、自检、mock）
@@ -368,7 +370,7 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 | POST | `/api/export/{id}/html` | 套 plan 后按模板渲染成**单文件 HTML**（数据/样式/脚本全内联，`file://` 直开；头像不内联，能联网就现取、断网用首字），写进 `data/exports/` |
 | GET | `/api/report/{id}/words` | 热词 + 拼词建议 |
 | POST | `/api/report/{id}/words/merge` | 把拼词候选写进本机词表（下次分析生效） |
-| GET | `/api/themes` | 4 套内置主题 + `data/themes/` 里的自定义主题 |
+| GET | `/api/themes` | 4 套内置主题 + `data/themes/` 里的自定义主题（**前端已无消费者**，页面主题已下架） |
 | POST | `/api/ai/copy` | AI 点评（要带 `X-API-Key`，失败即降级） |
 | GET | `/api/params` | 参数注册表（12 组 / 145 个参数的默认值、范围、说明、重跑层）+ 我的默认值 |
 | GET | `/api/params/{id}` | 这份报告当前用的那一组参数（读 `candidates/<id>/params.json`） |
