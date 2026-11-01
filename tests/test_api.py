@@ -115,6 +115,10 @@ def _avatar_zip(uin: str = "10001", name: str = "夜猫") -> bytes:
     return archive.getvalue()
 
 
+#: 本机服务地址（与 launcher 的 BASE_PORT 一致）。
+_TEST_BASE_URL = "http://127.0.0.1:8765"
+
+
 # --------------------------------------------------------------- 夹具
 
 
@@ -134,7 +138,9 @@ def api(tmp_path: Path):
     src.mkdir(parents=True, exist_ok=True)
     application = create_app(data_dir=str(data_root))
     try:
-        with TestClient(application, raise_server_exceptions=False) as client:
+        #: base_url 必须是本机地址：`/api/shutdown` 会校验 Host 头挡 DNS rebinding，
+        #: TestClient 默认的 testserver 会被判成外站。真实服务绑的也是 127.0.0.1。
+        with TestClient(application, base_url=_TEST_BASE_URL, raise_server_exceptions=False) as client:
             yield SimpleNamespace(client=client, app=application, data_root=data_root, src=src)
     finally:
         _clear_registry()
@@ -705,6 +711,7 @@ def test_openapi_暴露全部_api_路由(api):
         "/api/report/{report_id}/words/merge",
         "/api/ai/copy",
         "/api/alive",
+        "/api/shutdown",
         "/api/candidates/{report_id}",
         "/api/plan/{report_id}",
         "/api/export/{report_id}",
@@ -737,6 +744,51 @@ def test_心跳接口只记一个时间戳(api):
     api.client.get("/api/alive")
     assert heartbeat_module.last() >= first
     heartbeat_module.reset()
+
+
+def test_退出接口置位进程内的退出信号(api):
+    """页面上那个「退出程序」按钮打的就是它。
+
+    锁三件事：① 返回 ok；② 真的置位了 lifecycle 的 Event；③ **不直接 kill
+    自己** —— 它只是发信号，真正的退出由桌面壳 orderly 地收尾（server.should_exit
+    + join uvicorn 线程），这样正在跑的分析与 SQLite 都有机会收尾。
+    """
+
+    import app.infra.lifecycle as lifecycle_module
+
+    lifecycle_module.reset()
+    assert lifecycle_module.shutdown_requested() is False
+
+    resp = api.client.post("/api/shutdown")
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": True}
+    assert lifecycle_module.shutdown_requested() is True
+    lifecycle_module.reset()
+
+
+def test_退出接口拒绝跨站来源(api):
+    """浏览器里的任意网页都能对着 localhost 发请求 —— 这条接口不能给它们留口子。
+
+    Origin 不是本机 -> 403 且**不置位**；Host 被 DNS rebinding 改成外域名 -> 403。
+    """
+
+    import app.infra.lifecycle as lifecycle_module
+
+    lifecycle_module.reset()
+
+    evil = api.client.post("/api/shutdown", headers={"Origin": "https://evil.example.com"})
+    assert evil.status_code == 403
+    assert lifecycle_module.shutdown_requested() is False
+
+    rebound = api.client.post("/api/shutdown", headers={"Host": "evil.example.com"})
+    assert rebound.status_code == 403
+    assert lifecycle_module.shutdown_requested() is False
+
+    #: 本机来源必须放行（前端自己发的就是这种）
+    ok = api.client.post("/api/shutdown", headers={"Origin": "http://127.0.0.1:8765"})
+    assert ok.status_code == 200
+    assert lifecycle_module.shutdown_requested() is True
+    lifecycle_module.reset()
 
 
 def test_未知方法返回_405(api):
@@ -847,7 +899,7 @@ def test_并发查询不同报告互不串号(api):
     assert rid_a != rid_b
 
     def fetch(report_id: str):
-        client = TestClient(api.app, raise_server_exceptions=False)
+        client = TestClient(api.app, base_url=_TEST_BASE_URL, raise_server_exceptions=False)
         resp = client.get("/api/report/%s" % report_id)
         return report_id, resp.status_code, resp.json()["meta"]["group_name"]
 
@@ -862,7 +914,7 @@ def test_并发查询不同报告互不串号(api):
 
 def test_并发_merge_不丢词(api):
     def merge(index: int):
-        client = TestClient(api.app, raise_server_exceptions=False)
+        client = TestClient(api.app, base_url=_TEST_BASE_URL, raise_server_exceptions=False)
         return client.post(
             "/api/report/x/words/merge",
             json={"word": "并发词%02d" % index, "group_id": "g-conc"},
@@ -893,7 +945,7 @@ def test_没传_data_dir_时沿用进程级单例(tmp_path):
     override = tmp_path / "chosen"
     paths_module.init(override=str(override))
     application = create_app()
-    resp = TestClient(application, raise_server_exceptions=False).get("/api/health")
+    resp = TestClient(application, base_url=_TEST_BASE_URL, raise_server_exceptions=False).get("/api/health")
     assert Path(resp.json()["data_root"]).resolve() == override.resolve()
     assert (override / "candidates").is_dir()
 

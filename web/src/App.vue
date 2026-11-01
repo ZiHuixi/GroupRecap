@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { shutdownApp } from './api'
 import { dataSource, groupName, report } from './store'
 
 const route = useRoute()
@@ -30,6 +31,33 @@ const hasData = computed(() => dataSource.value !== 'none' && !!report.value)
 function go(to: string) {
   router.push(to)
 }
+
+/* ------------------------------------------------------------ 退出程序 */
+
+//: 普通标签页模式下没有「窗口进程」可等（见 app/launcher.py 的模块说明），
+//: 所以页面上必须留一个明确的出口 —— 否则用户只能关标签页，然后等 5 分钟
+//: 心跳静默，进程才自己收工。
+const exiting = ref(false)
+const exited = ref(false)
+const exitError = ref('')
+
+async function quit() {
+  if (exiting.value || exited.value) return
+  const ok = window.confirm(
+    '退出后本地服务会关闭，这个页面也会失效。\n已经生成的报告都留在磁盘上，下次打开程序还在。'
+  )
+  if (!ok) return
+  exiting.value = true
+  exitError.value = ''
+  try {
+    await shutdownApp()
+    exited.value = true
+  } catch (err) {
+    exitError.value = err instanceof Error ? err.message : '退出失败'
+  } finally {
+    exiting.value = false
+  }
+}
 </script>
 
 <template>
@@ -56,18 +84,47 @@ function go(to: string) {
           </span>
         </RouterLink>
 
-        <nav class="nav" aria-label="主导航">
+        <div class="topbar-right">
+          <nav class="nav" aria-label="主导航">
+            <button
+              v-for="item in nav"
+              :key="item.name"
+              class="nav-item"
+              :class="{ active: activeName === item.name }"
+              type="button"
+              @click="go(item.to)"
+            >
+              {{ item.label }}
+            </button>
+          </nav>
+
           <button
-            v-for="item in nav"
-            :key="item.name"
-            class="nav-item"
-            :class="{ active: activeName === item.name }"
+            class="quit"
             type="button"
-            @click="go(item.to)"
+            :disabled="exiting || exited"
+            :title="exitError || '关闭本地服务并退出程序'"
+            @click="quit"
           >
-            {{ item.label }}
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" aria-hidden="true">
+              <path d="M12 4v8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              <path
+                d="M7.5 6.5a7 7 0 1 0 9 0"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+            </svg>
+            <span>{{ exited ? '已退出' : exiting ? '正在退出' : '退出程序' }}</span>
           </button>
-        </nav>
+        </div>
+      </div>
+
+      <div v-if="exited" class="quit-banner">
+        <strong>本地服务已退出。</strong>
+        这个页面现在没有后端了，可以直接关掉标签页；下次从桌面图标重新打开即可。
+      </div>
+      <div v-else-if="exitError" class="quit-banner quit-banner-bad">
+        <strong>退出失败：</strong>{{ exitError }}
       </div>
     </header>
 
@@ -183,6 +240,56 @@ function go(to: string) {
   cursor: default;
 }
 
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* 退出按钮刻意做得「不抢眼但找得到」：它是破坏性动作，不能和导航一样醒目，
+   但普通标签页模式下用户没有别的出口（关标签页要等 5 分钟心跳静默）。 */
+.quit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.16s var(--ease), border-color 0.16s var(--ease), background 0.16s var(--ease);
+}
+
+.quit:hover:not(:disabled) {
+  color: var(--fg);
+  border-color: color-mix(in srgb, var(--fg) 26%, var(--border));
+  background: var(--panel);
+}
+
+.quit:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.quit-banner {
+  border-top: 1px solid var(--border);
+  padding: 10px 0;
+  font-size: 13px;
+  color: var(--muted);
+  background: var(--panel);
+}
+
+.quit-banner strong {
+  color: var(--fg);
+}
+
+.quit-banner-bad strong {
+  color: #c0392b;
+}
+
 .app-main {
   flex: 1;
   padding: 30px 0 70px;
@@ -210,6 +317,15 @@ function go(to: string) {
   .nav-item {
     padding: 6px 11px;
     font-size: 13px;
+  }
+
+  /* 窄屏只留图标，文字藏起来 —— 顶栏得给导航留地方 */
+  .quit span {
+    display: none;
+  }
+
+  .quit {
+    padding: 7px 9px;
   }
 }
 </style>

@@ -29,7 +29,8 @@
 * GET  /api/themes                 主题列表
 * POST /api/ai/copy                AI 文案（用户自填 key）
 * GET  /api/health                 健康检查（桌面壳用它判断服务起来了没）
-* GET  /api/alive                  前端心跳（桌面壳据此判断窗口还开着没）
+* GET  /api/alive                  前端心跳（桌面壳据此判断页面还开着没）
+* POST /api/shutdown               请桌面壳退出（页面上「退出程序」按钮打的就是它）
 
 设计上的三条硬规矩：
 
@@ -62,6 +63,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from ..infra import db as db_module
 from ..infra import heartbeat
+from ..infra import lifecycle
 from ..infra import log as log_module
 from ..infra import paths as paths_module
 from ..ingest.privacy import MODE_FIELDS
@@ -127,6 +129,48 @@ def _database(request: Optional[Request] = None):
 
 def _bad(message: str, status: int = 400) -> HTTPException:
     return HTTPException(status_code=status, detail=message)
+
+
+#: 只允许这些主机来源打「请退出」这种有副作用的本地接口。
+_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
+
+
+def _host_of(value: str) -> str:
+    """把 Host / Origin 里的主机名抠出来（去掉端口与协议）。"""
+
+    text = (value or "").strip().lower()
+    if "://" in text:
+        text = text.split("://", 1)[1]
+    for sep in ("/", "?"):
+        if sep in text:
+            text = text.split(sep, 1)[0]
+    if "@" in text:
+        text = text.rsplit("@", 1)[1]
+    if text.startswith("[") and "]" in text:
+        return text[: text.index("]") + 1]
+    if ":" in text:
+        text = text.split(":", 1)[0]
+    return text
+
+
+def _require_local_origin(request: Request) -> None:
+    """挡住跨站请求打本地有副作用的接口。
+
+    服务只绑 127.0.0.1，但**浏览器里的任意网页都能对着 localhost 发请求** ——
+    一个「能关掉别人程序」的接口不该给它们留口子。两条判据：
+
+    1. 有 `Origin` 头（浏览器发的跨站请求一定带）时，它的主机必须是本机；
+       命令行工具（curl / 测试客户端）不带 Origin，放行。
+    2. `Host` 头必须是本机 —— 挡 DNS rebinding（把 evil.com 解析到 127.0.0.1，
+       这时 Host 头是 evil.com）。
+    """
+
+    origin = request.headers.get("origin") or ""
+    if origin and _host_of(origin) not in _LOCAL_HOSTS:
+        raise _bad("只接受本机页面的退出请求", 403)
+    host = _host_of(request.headers.get("host") or "")
+    if host and host not in _LOCAL_HOSTS:
+        raise _bad("只接受本机页面的退出请求", 403)
 
 
 def _bool(value: Optional[str], default: bool = False) -> bool:
@@ -987,6 +1031,28 @@ async def alive() -> Dict[str, Any]:
     """
 
     heartbeat.touch()
+    return {"ok": True}
+
+
+@router.post("/shutdown")
+async def shutdown(request: Request) -> Dict[str, Any]:
+    """请桌面壳退出。
+
+    页面上那个「退出程序」按钮打的就是它。它只置一个进程内的 Event，**不直接
+    kill 自己**：桌面壳的等待循环（launcher._wait_for_exit）在下一个 0.5 秒
+    的 poll 里看到它，才会 orderly 地 `server.should_exit = True` 并 join
+    uvicorn 线程。这样正在跑的分析有机会被 SSE 通知、SQLite 有机会收尾，
+    不会留下半个文件。
+
+    安全性：只允许**本机**来源（127.0.0.1 / localhost / ::1）。服务本来就只绑
+    127.0.0.1，但浏览器里的任意网页都可能对着 localhost 发 POST —— 一个
+    「能关掉别人程序」的接口不该给跨站请求留口子。Origin / Host 头校验失败
+    一律 403，并且不置位。
+    """
+
+    _require_local_origin(request)
+    lifecycle.request_shutdown()
+    log_module.get("api").info("收到退出请求（来自 %s），桌面壳将在下一次轮询时退出", request.client)
     return {"ok": True}
 
 
