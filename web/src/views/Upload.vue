@@ -516,14 +516,14 @@ const hasLast = computed(() => dataSource.value !== 'none')
       <p class="eyebrow">QQ GROUP ANNUAL REPORT</p>
       <h1 class="hero-title">这一年的群聊，<br />值得被认真翻一遍。</h1>
       <p class="hero-sub">
-        把 QQ 群聊导出文件拖进来，本地生成一份可以翻阅、可以截图、可以打印的年度报告。
+        把 QQ 群聊导出文件拖进来，本地生成一份可以翻阅、可以取舍、可以导出的年度报告。
         <br class="pc" />所有分析都在你自己的电脑上完成。
       </p>
       <div class="hero-badges">
         <span class="pill pill-accent">离线可用</span>
         <span class="pill">24 个榜单</span>
-        <span class="pill">4 套主题</span>
-        <span class="pill">一键出长图</span>
+        <span class="pill">多套报告模板</span>
+        <span class="pill">一键导出</span>
       </div>
     </section>
 
@@ -768,8 +768,8 @@ const hasLast = computed(() => dataSource.value !== 'none')
         <p>解析在本地后端进程里跑，大群通常十几秒；进度会实时显示在这里。</p>
       </div>
       <div class="hint card">
-        <h4>3 · 挑一套主题</h4>
-        <p>报告页右上角可以换主题、导出 PNG 长图或自包含 HTML，随时发给群友。</p>
+        <h4>3 · 取舍与导出</h4>
+        <p>分析完先进取舍页挑要哪些分析项，再选一套报告模板导出单文件，随时发给群友。</p>
       </div>
     </section>
   </div>

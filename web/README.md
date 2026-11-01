@@ -1,11 +1,13 @@
 # qqreport-web · QQ 群聊年度报告前端
 
 Vue 3 + Vite + TypeScript（`<script setup>`）的纯前端渲染层。它吃后端产出的 `report.json`，
-把一年的群聊数据渲染成带主题切换的年度报告页，并能导出 PNG / 自包含 HTML。
+把一年的群聊数据渲染成一份**校对用**的年度报告页。交付物（单文件 HTML）由报告模板产出，
+这一页只负责看与校对。
 
 - 零 UI 框架依赖：图表（柱状图、词云）全部手写 SVG，不引入 echarts / element-plus / tailwind / html2canvas。
 - 零外部资源：不加载任何 CDN、不下载网络字体，断网可用，`file://` 直接打开也能跑（hash 路由 + `base:'./'`）。
-- 四套内置主题，全部由 CSS 变量驱动；运行时还能从 `/api/themes` 拉后端主题。
+- 令牌分层：操作页（上传 / 取舍 / 成员 / 设置）白色简约，报告页深色兜底，靠 `data-surface` 切换。
+  四套「页面主题」已按 §1.11 下架，「主题」一词只指报告模板。
 
 ---
 
@@ -43,7 +45,7 @@ npm run build:standalone
   单文件版才是「发给别人直接看」的形态。
 
 后端不启动时，也可以直接把一份 `report.json` 拖进上传页 —— 前端识别出它已经是报告结构，
-就会跳过上传、直接进报告页（导出 HTML 按钮此时会置灰，因为后端没有对应的 report id）。
+就会跳过上传、直接进报告页（「导出报告」按钮此时会置灰，因为后端没有对应的 report id）。
 
 ---
 
@@ -61,29 +63,25 @@ web/
 │   ├── build-standalone.mjs    # 把 dist-standalone 的 JS/CSS 内联成 dist/standalone.html
 │   ├── make-mock.mjs           # 生成 scripts/mock.json（含 1x1 PNG 头像，纯 Node）
 │   ├── serve.mjs               # 静态预览服务器（/mock.json · /mock.html · /preview.html · /health）
-│   ├── smoke.mjs               # headless Chrome 冒烟：4 个 tab + PNG 导出 + 三个页面
+│   ├── smoke.mjs               # headless Chrome 冒烟：4 个 tab + 三个页面
 │   ├── preview-smoke.mjs       # headless Chrome 冒烟：只验 preview.html 能挂载
-│   ├── probe.mjs               # 响应式溢出 / 主题切换 / 打印规则探针
+│   ├── probe.mjs               # 响应式溢出 / 令牌分层 / 工具条探针
 │   └── _file-probe.mjs         # file:// 打开验证（headless，检查 #app 是否真的挂载）
 └── src/
-    ├── main.ts                 # createApp + router + 初始主题
+    ├── main.ts                 # createApp + router
     ├── App.vue                 # 顶栏（品牌 + 导航胶囊）
     ├── router.ts               # hash 路由：/ · /report/:id? · /members/:id? · /settings
-    ├── api.ts                  # 后端契约（上传 / SSE 进度 / 报告 / 主题 / 导出 HTML）
-    ├── store.ts                # 全局响应式 store（报告、榜单顺序、主题、设置、派生数据）
+    ├── api.ts                  # 后端契约（上传 / SSE 进度 / 报告 / 导出 HTML）
+    ├── store.ts                # 全局响应式 store（报告、榜单顺序、设置、令牌作用域、派生数据）
     ├── types.ts                # report.json 的完整 TS 接口
     ├── env.d.ts
     ├── lib/
-    │   ├── png.ts              # 纯浏览器 DOM → PNG（foreignObject 方案）
+    │   ├── png.ts              # 纯浏览器 DOM → PNG（foreignObject 方案，当前无消费者）
     │   ├── wordcloud.ts        # 词云布局（阿基米德螺线 + 矩形碰撞）
     │   └── format.ts           # 数字/时间/体积格式化（zh-CN）
     ├── themes/
-    │   ├── index.css           # @import 汇总
-    │   ├── base.css            # :root 兜底变量 + 全局组件类
-    │   ├── classic.css         # 经典（金 + 深蓝）
-    │   ├── cyber.css           # 赛博（青 + 紫）
-    │   ├── paper.css           # 纸感（米白 + 砖红）
-    │   └── vivid.css           # 鲜明（红 + 蓝）
+    │   ├── index.css           # @import 汇总（现在只引 base.css）
+    │   └── base.css            # 两层令牌 + 全局重置 + 版式组件类
     ├── components/
     │   ├── Avatar.vue          # 头像（失败降级为首字色块）
     │   ├── BarChart.vue        # 纯 SVG 柱状图
@@ -96,7 +94,7 @@ web/
     │   ├── RankList.vue        # 普通榜单排名列表
     │   ├── StatTile.vue        # 指标块
     │   ├── TabBar.vue          # 顶部 tab
-    │   ├── Toolbar.vue         # 模板（主题）下拉 + 导出 PNG/HTML + 打印
+    │   ├── Toolbar.vue         # 报告模板下拉 + 导出报告（单文件 HTML）
     │   └── WordCloud.vue       # SVG 词云
     └── views/
         ├── Upload.vue          # 上传页（拖拽 + SSE 进度）
@@ -116,7 +114,7 @@ web/
 | `GET` | `/api/report/{id}/status` | 轮询兜底（SSE 不可用时） |
 | `GET` | `/api/report/{id}` | 取最终 `report.json` |
 | `GET` | `/api/report/{id}/html` | 下载后端生成的自包含单文件 HTML |
-| `GET` | `/api/themes` | `[{id,name,description,vars}]`，可选；失败则用内置四套 |
+| `GET` | `/api/themes` | `[{id,name,description,vars}]`，**前端已无消费者**（页面主题下架） |
 | `POST` | `/api/ai/copy` | AI 文案（带 `X-API-Key`，Key 只存 localStorage） |
 
 进度流：SSE 打开后 20 秒没有心跳会自动降级为 `/status` 轮询（1200ms 一次），
@@ -161,39 +159,33 @@ web/
 
 ---
 
-## 主题机制
+## 令牌分层（原「主题机制」）
 
-1. 启动时 `main.ts` 调 `applyTheme(settings.themeId || 'classic')`。
-2. `store.applyTheme(id)` 先取内置主题（4 套，硬编码在 `store.ts`），再用 `themeVarSnapshot()` 覆盖；
-   若 `/api/themes` 返回了同 id 的主题，则用后端的 `vars`。每个变量通过
-   `document.documentElement.style.setProperty(name, value)` 逐条写入，同时设置 `data-theme` 属性。
-3. 变量名兼容：后端若给 `--accent2` / `--text` / `--card`，会被映射到 `--accent-2` / `--fg` / `--panel`。
-4. 必备变量（`base.css` 里都有默认值兜底）：`--bg --panel --fg --muted --accent --accent2 --border --radius --font`。
-5. 主题选择持久化在 `localStorage['qqreport.settings.v1']`。
+四套页面主题（classic / cyber / paper / vivid）已按 §1.11 整体下架，「主题」一词从此只指报告模板。
 
----
+现在只剩一层**令牌作用域**，写在 `themes/base.css`：
 
-## 导出 PNG（`src/lib/png.ts`）
-
-完全手写，不用 html2canvas 或任何截图库：
-
-1. `cloneNode(true)` 克隆目标节点，套上固定宽度与主题变量的容器；
-2. 遍历 `document.styleSheets`，把 `cssRules` 拼成一段 `<style>` 内联（跨域样式表按 `cssRules` 异常跳过）；
-3. 所有 `<img>` 的 `src` 用 `canvas.drawImage` 重画一遍再 `toDataURL` 转 data URI（跨域污染时降级为占位块，不炸整张图）；
-4. 包成 `<svg xmlns><foreignObject>` → `new Image()` → `canvas.drawImage` → `toDataURL('image/png')`；
-5. 生成 `<a download>` 触发下载。
-
-默认 `scale: 2`（长图上限按 2400px 宽计算），canvas 面积超过浏览器上限（约 134M 像素）时自动降 scale 重试。
-
-## 导出 HTML
-
-前端不自己拼 HTML —— 点「导出 HTML」走 `GET /api/report/{id}/html`，
-用 `fetch` + `blob` 拿后端生成的自包含单文件再触发下载。没有后端 id（`file://` 直接打开本地 json）时按钮置灰并给出提示。
-
-前端自己构建出的 `dist/standalone.html` 是另一回事：那只是**这个前端**的单文件打包（JS + CSS 内联），
-不含报告数据，双击打开后仍然要你选 / 拖一份 `report.json`。后端生成的 `/html` 才是**数据也内联**的成品报告。
+1. `:root` —— 操作页（上传 / 取舍 / 成员 / 设置）的白色简约令牌。
+2. `:root[data-surface="report"]` —— 报告页的深色兜底令牌。
+3. `store.setSurface()` 由 `router.ts` 的 `beforeEach` 按路由 meta 写入 `data-surface`，
+   报告 / 成员 / 候选 / 取舍四个页面是 `report`，其余是 `workspace`。
+4. 需要临时覆盖报告页变量时用 `store.applySurfaceVars({...})`（写进只匹配报告页的
+   `<style id="qqreport-surface-vars">`）；传 `undefined` 清空，回到兜底深色。
+5. `localStorage['qqreport.settings.v1']` 现在只存 `aiEnabled` / `apiKey` / `avatarSource`。
 
 ---
+
+## 导出
+
+报告页已按 §1.11 方案 A 降级成**校对视图**：它不再产出交付物，页面上的
+「导出 PNG（截图本页）」「导出 HTML（本页的壳）」「打印」三个按钮都删了。
+
+现在唯一的交付动作是工具条上的「导出报告」→ `POST /api/export/{id}/html`，
+由后端按**报告模板**（`templates/<id>/`）拼成单文件 HTML 写进 `data/exports/`，
+前端只拿路径并给一个「打开所在文件夹」。
+
+`src/lib/png.ts`（纯浏览器 DOM → PNG，foreignObject 方案）**目前没有消费者**，
+但保留着 —— 模板预览、截图自测这类工具还会用到它；它没被 import，所以不会进构建产物。
 
 ## 自检
 
@@ -260,7 +252,7 @@ GET /health                          -> 200 text/plain              2
 GET /api/themes                      -> 404 application/json       60   ← 无后端时的预期行为
 ```
 
-`/api/*` 在无后端时明确回 404 JSON（绝不回退成 index.html），前端据此回落到内置四套主题。
+`/api/*` 在无后端时明确回 404 JSON（绝不回退成 index.html），前端据此给出提示而不是静默失败。
 `/nope` 这类未知路径回 200 + index.html（SPA 回退，hash 路由靠前端自己消化）。
 
 ### 3. 浏览器冒烟（headless Chrome，无后端）
@@ -306,21 +298,22 @@ body 文本长度: 455
 对照组：同样用 `file://` 打开 `dist/index.html` 时 `#app` 是空的（`<script type="module" src="./assets/…">`
 在 `file://` 下被 CORS 拦掉），所以对外分发请用 `dist/standalone.html`。
 
-### 5. 布局 / 主题探针
+### 5. 布局 / 令牌探针
 
 ```bash
 node scripts/probe.mjs   # 需要 serve.mjs 已在 4173 跑着
 ```
 
-实测（exit 0）——四种宽度 × 四个 tab 均无横向溢出，主题变量确实落到了 `:root`：
+它检查三件事：四种宽度 × 四个 tab 的横向溢出、`data-surface` 令牌分层是否真的切换、
+以及工具条上「页面主题」下拉与打印按钮是不是确实没了。实测输出示例：
 
 ```
 1440px / 1024px / 768px / 390px  ×  总览 / 榜单 / 热词 / 成员
     每一项 scrollWidth == clientWidth ✔
-主题切换: {"before":"#e8b34b","after":"#31e5e0","bg":"#07060f","radius":"10px","attr":"cyber",
-          "opts":"classic,cyber,paper,vivid"}
-打印规则: ["@media print { .report-bar, .report-tabs { display: none !important; } … }"]
+令牌分层: {"surface":"report","bg":"#0d1017","accent":"#e8b34b","radius":"18px",
+          "workspaceBg":"#ffffff","workspaceAccent":"#111827"}
+工具条: {"templateSelect":true,"printBtn":false,"pngBtn":false,"exportBtn":true}
 ```
 
-`before/after` 是 `--accent` 在切换前后的实测值（`getComputedStyle(document.documentElement)
-.getPropertyValue('--accent')`），说明 `setProperty` 真的生效而不是只改了 select。
+`bg` 是报告页的深色兜底、`workspaceBg` 是切到操作页后的白色令牌 —— 两者不同即说明
+`:root[data-surface="report"]` 那一层真的在起作用，而不是所有页面共用一套变量。

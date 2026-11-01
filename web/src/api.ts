@@ -1,5 +1,5 @@
 // 后端契约层。
-// 说明：report.json 是唯一的数据契约；其余接口都是「拿报告 / 出 HTML / 拉主题 / 跑分析」。
+// 说明：report.json 是唯一的数据契约；其余接口都是「拿报告 / 出 HTML / 跑分析 / 导出」。
 // 所有地址都以 /api 开头，开发期由 vite proxy 转到 http://127.0.0.1:8765。
 
 import type {
@@ -394,6 +394,12 @@ export async function downloadReportHtml(id: string, filename: string): Promise<
   setTimeout(() => URL.revokeObjectURL(url), 4000)
 }
 
+/**
+ * 主题列表。**前端已经没有消费者了** —— 四套「页面主题」按 §1.11 整体下架，
+ * 「主题」一词从此只指报告模板。这里保留它是因为后端 GET /api/themes 还在
+ * （它同时给 data/themes/*.json 里的自定义主题留了口子），删掉会让契约层与
+ * 后端路由对不上。要复活页面主题时从这里接回去即可。
+ */
 export async function fetchThemes(): Promise<Theme[]> {
   const res = await fetch(API_BASE + '/themes')
   if (!res.ok) throw new ApiError(await readError(res), res.status)

@@ -2,15 +2,9 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import { startHeartbeat } from './alive'
 import { router } from './router'
-import { applyTheme, setReport, settings } from './store'
+import { setReport } from './store'
 import { looksLikeReport } from './api'
 import './themes/index.css'
-
-// 启动即落主题：settings 里存的优先，否则用 classic。
-// 注意：主题变量现在只写进 :root[data-surface="report"] 作用域（见 store.applyVars），
-// 所以这里「提前落主题」不会再污染上传页/设置页 —— 那些页面由 router 的
-// beforeEach 设成 workspace 表面，吃 base.css 的白色令牌。
-applyTheme(settings.themeId || 'classic')
 
 createApp(App).use(router).mount('#app')
 

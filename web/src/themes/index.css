@@ -1,11 +1,11 @@
-/* 主题索引：index.css 由 main.ts 引入，一次性装好四套内置主题。
-   ★ 四套主题的选择器都是 :root[data-surface="report"][data-theme="X"]，
-   而 store.applyTheme() 写出的变量规则作用域同样限定在 data-surface="report"。
-   于是：报告页吃主题，上传/取舍/成员/设置页一律走 base.css 的白色简约令牌。
-   后端下发的自定义主题也能覆盖内置值（它写的是同一条作用域规则）。 */
+/* 令牌索引：由 main.ts 引入。
+
+   base.css 里有两层令牌，靠 data-surface 决定谁生效：
+     * :root                          → 操作页面（上传 / 取舍 / 成员 / 设置）白色简约
+     * :root[data-surface="report"]   → 报告页兜底深色
+
+   四套「页面主题」（classic / cyber / paper / vivid）已按 §1.11 整体下架，
+   「主题」一词从此只指报告模板（templates/<id>/ 那一整套独立页面）。
+   报告页现在只吃 base.css 的兜底深色令牌。 */
 
 @import "./base.css";
-@import "./classic.css";
-@import "./cyber.css";
-@import "./paper.css";
-@import "./vivid.css";

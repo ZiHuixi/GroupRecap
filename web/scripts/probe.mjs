@@ -1,4 +1,5 @@
-// 布局/主题探针：检查横向溢出、主题变量是否真的落到 :root、打印样式是否生效。
+// 布局/令牌探针：检查横向溢出、data-surface 令牌分层是否真的生效。
+// （四套页面主题与打印规则都已按 §1.11 删掉，不再探。）
 //   node scripts/probe.mjs
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -68,45 +69,40 @@ async function main() {
     }
   }
 
-  // 主题：切到 cyber 看 :root 变量
+  // 令牌分层：操作页 vs 报告页的 --bg 必须不同
   await rpc(ws, 'Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
   await rpc(ws, 'Page.navigate', { url: BASE + '/mock.html' })
   await sleep(2500)
-  const themeProbe = await rpc(ws, 'Runtime.evaluate', {
+  const tokenProbe = await rpc(ws, 'Runtime.evaluate', {
     expression: `(() => {
-      const sel = document.querySelector('.theme-select select')
-      if (!sel) return 'no-select'
-      const before = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
-      sel.value = 'cyber'
-      sel.dispatchEvent(new Event('change', { bubbles: true }))
-      const after = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
-      const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
-      const radius = getComputedStyle(document.documentElement).getPropertyValue('--radius').trim()
-      const font = getComputedStyle(document.documentElement).getPropertyValue('--font').trim()
-      const attr = document.documentElement.dataset.theme
-      const opts = [...sel.options].map(o => o.value).join(',')
-      return JSON.stringify({ before, after, bg, radius, font: font.slice(0, 24), attr, opts })
+      const root = document.documentElement
+      const surface = root.dataset.surface
+      const bg = getComputedStyle(root).getPropertyValue('--bg').trim()
+      const accent = getComputedStyle(root).getPropertyValue('--accent').trim()
+      const radius = getComputedStyle(root).getPropertyValue('--radius').trim()
+      // 换到操作页再看一眼，令牌必须跟着 data-surface 变
+      root.dataset.surface = 'workspace'
+      const wsBg = getComputedStyle(root).getPropertyValue('--bg').trim()
+      const wsAccent = getComputedStyle(root).getPropertyValue('--accent').trim()
+      root.dataset.surface = surface
+      return JSON.stringify({ surface, bg, accent, radius, workspaceBg: wsBg, workspaceAccent: wsAccent })
     })()`,
     returnByValue: true
   })
-  out.push('主题切换: ' + themeProbe.result.value)
+  out.push('令牌分层: ' + tokenProbe.result.value)
 
-  // 打印样式
-  const printCss = await rpc(ws, 'Runtime.evaluate', {
+  // 报告页不该再有「页面主题」下拉与打印按钮
+  const goneProbe = await rpc(ws, 'Runtime.evaluate', {
     expression: `(() => {
-      let found = []
-      for (const sheet of document.styleSheets) {
-        try {
-          for (const rule of sheet.cssRules) {
-            if (rule.conditionText && /print/.test(rule.conditionText)) found.push(rule.cssText.slice(0, 120))
-          }
-        } catch {}
-      }
-      return JSON.stringify(found)
+      const hasThemeSelect = !!document.querySelector('.tpl-select') && !!document.querySelector('select[aria-label="报告模板"]')
+      const printBtn = [...document.querySelectorAll('button')].some(b => b.textContent.trim() === '打印')
+      const pngBtn = [...document.querySelectorAll('button')].some(b => b.textContent.includes('导出 PNG'))
+      const tplBtn = [...document.querySelectorAll('button')].some(b => b.textContent.includes('导出报告'))
+      return JSON.stringify({ templateSelect: hasThemeSelect, printBtn, pngBtn, exportBtn: tplBtn })
     })()`,
     returnByValue: true
   })
-  out.push('打印规则: ' + printCss.result.value)
+  out.push('工具条: ' + goneProbe.result.value)
 
   writeFileSync(join(outDir, 'probe.txt'), out.join('\n'), 'utf8')
   console.log(out.join('\n'))

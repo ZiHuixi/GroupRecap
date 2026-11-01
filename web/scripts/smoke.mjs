@@ -1,4 +1,5 @@
 // 无后端冒烟测试：headless Chrome 打开 /mock.html，逐个 tab 抓 DOM 与截图。
+// 注意：报告页已按 §1.11 降级成校对视图，PNG 导出按钮没了，所以这里不再点它。
 // 需要本机有 Chrome 或 Edge；只用于开发自检，不参与构建。
 //
 //   node scripts/serve.mjs 4173          # 另一个终端
@@ -134,26 +135,6 @@ async function main() {
     report[tab] = text.result.value
   }
 
-  // 导出 PNG：拦下 <a download> 的点击，确认真的产出了 image/png 的 data URI
-  await rpc(ws, 'Runtime.evaluate', {
-    expression: `(() => {
-      window.__dl = null
-      const orig = HTMLAnchorElement.prototype.click
-      HTMLAnchorElement.prototype.click = function () {
-        if (this.download) window.__dl = { name: this.download, href: String(this.href), bytes: String(this.href).length }
-        else orig.call(this)
-      }
-      return true
-    })()`,
-    returnByValue: true
-  })
-  await rpc(ws, 'Runtime.evaluate', {
-    expression: `(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('导出 PNG')); if (b) b.click(); return !!b })()`,
-    returnByValue: true
-  })
-  await sleep(6000)
-  const dl = await rpc(ws, 'Runtime.evaluate', { expression: 'window.__dl', returnByValue: true })
-
   const height = await rpc(ws, 'Runtime.evaluate', {
     expression: 'document.documentElement.scrollHeight',
     returnByValue: true
@@ -175,7 +156,7 @@ async function main() {
 
   const checks = {
     membersPage: /识别为 bot/.test(pages.membersPage) && /永雏晦夕/.test(pages.membersPage),
-    settingsPage: /API Key/.test(pages.settingsPage) && /经典/.test(pages.settingsPage),
+    settingsPage: /API Key/.test(pages.settingsPage) && /头像来源/.test(pages.settingsPage),
     uploadPage: /拖入|拖拽|开始分析/.test(pages.uploadPage),
     groupName: /摆烂研究所/.test(report.overview),
     hourChart: /高峰出现在/.test(report.overview),
@@ -188,18 +169,6 @@ async function main() {
     memberTable: /永雏晦夕/.test(report.members)
   }
 
-  const png = dl.result.value
-  console.log('页面高度:', height.result.value)
-  if (png && /^data:image\/png;base64,/.test(png.href)) {
-    const buf = Buffer.from(png.href.split(',')[1], 'base64')
-    writeFileSync(join(outDir, 'export.png'), buf)
-    const w = buf.readUInt32BE(16)
-    const h = buf.readUInt32BE(20)
-    console.log('✔ png   ' + png.name + ' · ' + Math.round(buf.length / 1024) + ' KB · ' + w + '×' + h)
-  } else {
-    console.log('✘ png   没有拿到 data:image/png 的下载: ' + JSON.stringify(png))
-    errors.push('png export failed')
-  }
   for (const [k, v] of Object.entries(checks)) console.log((v ? '✔' : '✘') + ' ' + k)
   if (errors.length) {
     console.log('\n控制台错误:')
