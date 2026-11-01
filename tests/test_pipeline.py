@@ -564,13 +564,38 @@ def test_with_avatars_false_yields_no_avatars_and_no_warning(tmp_path: Path) -> 
     assert not any("头像包" in item for item in report["meta"]["warnings"])
 
 
-def test_with_avatars_true_without_zip_warns(tmp_path: Path) -> None:
-    """默认开头像但目录里没有 zip：给出可读的警告，不报错。"""
+def test_with_avatars_true_without_zip_uses_api(tmp_path: Path) -> None:
+    """默认开头像但目录里没有 zip：auto 档退到接口档，只记 uin 不下载。
+
+    这条用例原先断言「没 zip 就 avatars 为空 + 报警告」。Phase F 把默认口径改成
+    avatar_source="auto"（有包用包、没包走接口），于是没 zip 时 avatars 变成
+    {uin: uin} —— 值是裸 uin，前端/模板看到裸数字才去 /api/avatar 现取。
+    真正「一个头像都没有」的情形现在只剩显式 none 档与 zip 档缺包两种。
+    """
 
     report = _run(tmp_path, "nozip").report
 
+    assert report["avatars"], "auto 档没 zip 时应该退到接口档"
+    assert all(key == value for key, value in report["avatars"].items())
+    assert not any("没有找到头像包" in item for item in report["meta"]["warnings"])
+
+
+def test_avatar_source_zip_without_zip_warns(tmp_path: Path) -> None:
+    """显式 zip 档但目录里没有 zip：这才是「真的没头像」，要给警告。"""
+
+    report = _run(tmp_path, "ziponly", avatar_source="zip").report
+
     assert report["avatars"] == {}
     assert any("没有找到头像包" in item for item in report["meta"]["warnings"])
+
+
+def test_avatar_source_none_yields_no_avatars(tmp_path: Path) -> None:
+    """显式 none 档：一个都不取，也不报警告（用户自己关的）。"""
+
+    report = _run(tmp_path, "noneavatar", avatar_source="none").report
+
+    assert report["avatars"] == {}
+    assert not any("头像包" in item for item in report["meta"]["warnings"])
 
 
 def test_time_window_filters_messages(tmp_path: Path) -> None:

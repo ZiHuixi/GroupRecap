@@ -210,7 +210,7 @@ def test_单文件里注入了数据_清单_头像标记() -> None:
     html = render("emoji", {"meta": {"report_id": "r1"}, "leaderboards": {}})
     assert "window.__REPORT_DATA__ = " in html
     assert "window.__REPORT_TEMPLATE__ = " in html
-    assert "window.__REPORT_AVATAR_INLINE__ = true" in html
+    assert "window.__REPORT_STANDALONE__ = true" in html
     #: 必须保持手动启动，否则 engine 自动 boot 与 app.js 会渲染两遍
     assert "window.__REPORT_BOOT_MANUAL__ = true" in html
 
@@ -244,8 +244,8 @@ def test_样式表被内联进_style_标签() -> None:
     assert "--acc" in html or "scroll-snap" in html
 
 
-def test_单文件里打开头像内联开关() -> None:
-    """单文件版没有后端：必须把 avatarUrl 切成「原样返回」模式。
+def test_单文件里打开单文件开关() -> None:
+    """单文件版没有本机后端：avatarUrl 不能再拼 /api/avatar（会 404）。
 
     注意这里断言的是**开关**，不是「文本里没有 /api/avatar 这几个字」——
     engine.js 里那段回退分支本来就要拼这个前缀（网页版走它），源码在单文件里
@@ -254,9 +254,9 @@ def test_单文件里打开头像内联开关() -> None:
     """
 
     html = render("emoji", {"meta": {"report_id": "r1"}})
-    assert "window.__REPORT_AVATAR_INLINE__ = true" in html
+    assert "window.__REPORT_STANDALONE__ = true" in html
     #: 开关在 engine.js 之前落盘（engine 在 boot 时才读它）
-    assert html.find("__REPORT_AVATAR_INLINE__") < html.find("QQ_ENGINE =")
+    assert html.find("__REPORT_STANDALONE__") < html.find("QQ_ENGINE =")
 
 
 def _data_payload(html: str) -> str:
@@ -271,7 +271,7 @@ def _data_payload(html: str) -> str:
 
 
 def test_单文件的数据段里没有头像链接() -> None:
-    """头像在数据里就是文件名（a0001.webp），不该被后端拼成 /api/avatar 链接。"""
+    """头像在数据里原样存着（a0001.webp 或裸 uin），不该被后端拼成 /api/avatar 链接。"""
 
     data = {"meta": {"report_id": "r1"}, "avatars": {"10001": "a0001.webp"}}
     html = render("emoji", data)

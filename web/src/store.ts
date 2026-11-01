@@ -3,6 +3,7 @@
 
 import { computed, reactive, ref, watch } from 'vue'
 import type { Board, BoardEntry, BoardItem, BoardView, BotInfo, Report, Sender, Theme, TopWord } from './types'
+import { API_BASE } from './api'
 
 /* ------------------------------------------------------------------ 常量 */
 
@@ -135,16 +136,22 @@ const VAR_ALIAS: Record<string, string> = {
 
 /* ------------------------------------------------------------------ 设置 */
 
+/** 头像来源。api = 只走腾讯接口（默认）；zip = 只用上传的头像包；auto = 有包用包、没包走接口。
+ *  放在设置里而不是参数面板里：它是「这台机器上的用户偏好」，不是这份报告的统计口径。
+ *  注意 zip 那一档不是默认：绝大多数群根本没导过头像包。 */
+export type AvatarSource = "api" | "zip" | "auto" | "none"
+
 export interface Settings {
   aiEnabled: boolean
   apiKey: string
   themeId: string
+  avatarSource: AvatarSource
 }
 
 const SETTINGS_KEY = 'qqreport.settings.v1'
 
 function loadSettings(): Settings {
-  const fallback: Settings = { aiEnabled: false, apiKey: '', themeId: 'classic' }
+  const fallback: Settings = { aiEnabled: false, apiKey: '', themeId: 'classic', avatarSource: 'api' }
   try {
     const raw = localStorage.getItem(SETTINGS_KEY)
     if (!raw) return fallback
@@ -152,7 +159,11 @@ function loadSettings(): Settings {
     return {
       aiEnabled: Boolean(parsed.aiEnabled),
       apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
-      themeId: typeof parsed.themeId === 'string' && parsed.themeId ? parsed.themeId : 'classic'
+      themeId: typeof parsed.themeId === 'string' && parsed.themeId ? parsed.themeId : 'classic',
+      avatarSource:
+        parsed.avatarSource === 'zip' || parsed.avatarSource === 'auto' || parsed.avatarSource === 'none'
+          ? parsed.avatarSource
+          : 'api'
     }
   } catch {
     return fallback
@@ -360,10 +371,25 @@ export const senderCount = computed(
   () => Number(meta.value.identity?.senders ?? senders.value.length ?? 0) || senders.value.length
 )
 
-export function avatarFor(sender?: { uin?: string; key?: string } | null): string {
+//: 头像地址的三条来源（Phase F 之后 avatars 的值可能是三种东西）：
+//:   data:...        → 已内嵌，原样用
+//:   纯数字（uin）    → 接口档。必须包成 /api/avatar/<rid>/<uin>：四个 qlogo 域名都没有
+//:                    CORS，浏览器直连取不到，只能让后端同源代理。
+//:   a0001.webp      → 候选包里的头像文件，同样要走 /api/avatar。
+//: 取不到（后端 404 / 断网）由 Avatar.vue 的 @error 退成昵称首字，所以这里不用兜底。
+export function avatarUrlFor(value: string): string {
+  const name = String(value || '')
+  if (!name) return ''
+  if (name.startsWith('data:')) return name
+  if (/^https?:/i.test(name)) return name
+  return API_BASE + '/avatar/' + encodeURIComponent(reportId.value) + '/' + encodeURIComponent(name)
+}
+
+export function avatarFor(sender?: { uin?: string; key?: string; name?: string } | null): string {
   if (!sender) return ''
   const map = report.value?.avatars ?? {}
-  return map[String(sender.uin ?? '')] || map[String(sender.key ?? '')] || ''
+  const raw = map[String(sender.uin ?? '')] || map[String(sender.key ?? '')] || map[String(sender.name ?? '')] || ''
+  return avatarUrlFor(raw)
 }
 
 export function findSender(query: string): Sender | undefined {

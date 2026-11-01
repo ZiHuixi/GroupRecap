@@ -1780,7 +1780,12 @@ def test_重新分析之后头像还在(api):
 
 
 def test_重新分析时头像包被删掉就不该再报有头像(api):
-    """头像包物理不在时不要把路径填回去，否则 pipeline 会当它有。"""
+    """头像包物理不在时不要把路径填回去，否则 pipeline 会当它有。
+
+    Phase F 之后默认是 auto 档：zip 不在就退到接口档，所以 avatars 不再是空，
+    而是变成 {uin: uin}（裸 uin，前端按需去 /api/avatar 现取）。判据随之改成
+    「一个 data URI 都不许剩」——剩一个就说明它还在当 zip 存在。
+    """
 
     pytest.importorskip("PIL")
 
@@ -1801,7 +1806,9 @@ def test_重新分析时头像包被删掉就不该再报有头像(api):
     _wait_done(api.client, report_id)
 
     after = api.client.get("/api/report/%s" % report_id).json()
-    assert after["avatars"] == {}
+    assert after["avatars"], "auto 档应该退到接口档"
+    assert not any(uri.startswith("data:") for uri in after["avatars"].values())
+    assert all(key == uri for key, uri in after["avatars"].items())
 
 
 def test_重新分析拒绝没有源文件的报告(api, report):

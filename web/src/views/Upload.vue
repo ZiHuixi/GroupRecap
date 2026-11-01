@@ -97,7 +97,18 @@ const jsonSize = computed(() => (jsonFile.value ? bytes(jsonFile.value.size) : '
 const zipSize = computed(() => (zipFile.value ? bytes(zipFile.value.size) : ''))
 
 const canStart = computed(() => !!jsonFile.value && !busy.value && !dateRangeInvalid.value)
-const pctText = computed(() => Math.round(progress.value * 100) + '%')
+
+//: 头像包这一行只在设置里选了「头像包」或「自动」时才出现 —— 接口档下它没有意义，
+//: 「不取头像」档下更不该诱导用户上传一个不会被用的文件。
+const showZipRow = computed(() => settings.avatarSource === 'zip' || settings.avatarSource === 'auto')
+
+//: 上传时真正告诉后端的口径：手里有 zip 就按 zip 走（用户刚选了文件，意图最明确），
+//: 否则照设置来。这一步必须显式传，不能靠后端默认 auto —— 用户在设置里选了「不取头像」
+//: 时后端默认 auto 会照样去取接口，等于设置没生效。
+function avatarSourceForUpload(): string {
+  if (zipFile.value) return 'zip'
+  return settings.avatarSource
+}const pctText = computed(() => Math.round(progress.value * 100) + '%')
 
 function pickJson() {
   const input = document.createElement('input')
@@ -384,7 +395,7 @@ async function start() {
       aiEnabled: settings.aiEnabled,
       apiKey: settings.apiKey,
       privacyMode: privacyMode.value,
-      params: paramOverrides()
+      params: { ...paramOverrides(), 'analyze.avatar_source': avatarSourceForUpload() }
     })
     id = handle.id
     reportId.value = id
@@ -549,11 +560,11 @@ const hasLast = computed(() => dataSource.value !== 'none')
         />
       </div>
 
-      <!-- 头像包 -->
-      <div class="zip-row">
+      <!-- 头像包：只在设置里选了「头像包」或「自动」时出现（见 showZipRow） -->
+      <div v-if="showZipRow" class="zip-row">
         <div class="zip-info">
           <span class="zip-label">头像包（可选）</span>
-          <span class="zip-value">{{ zipFile ? zipFile.name + ' · ' + zipSize : '不提供也能生成，只是头像会是首字占位' }}</span>
+          <span class="zip-value">{{ zipFile ? zipFile.name + ' · ' + zipSize : '不提供就走接口现取；接口取不到的用昵称首字' }}</span>
         </div>
         <div class="row">
           <button class="btn btn-sm" type="button" :disabled="busy" @click="pickZip">选择 zip</button>

@@ -4,6 +4,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   analyzedMessages,
+  avatarFor,
   bots,
   boards,
   dataSource,
@@ -718,7 +719,7 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
               <EmptyState v-if="!botList.length" text="本群没有账号被判定为 bot" glyph="✓" compact />
               <ul v-else class="bot-list">
                 <li v-for="(bot, i) in botList" :key="bot.key || bot.uin || i" class="bot-item">
-                  <Avatar :src="report.avatars?.[bot.uin || ''] || ''" :name="bot.name || bot.uin" :size="26" />
+                  <Avatar :src="avatarFor(bot)" :name="bot.name || bot.uin" :size="26" />
                   <div class="bot-main">
                     <span class="bot-name">{{ bot.name || bot.uin || '未知账号' }}</span>
                     <span v-if="bot.reasons?.length" class="bot-reasons tiny muted">{{ bot.reasons.join(' · ') }}</span>

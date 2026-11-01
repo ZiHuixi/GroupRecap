@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 设置页：AI 文案开关 + API Key（只存 localStorage，请求时带给后端）+ 主题预览
 import { computed, ref } from 'vue'
-import { applyTheme, settings, themes, BUILTIN_THEMES } from '../store'
+import { applyTheme, settings, themes, BUILTIN_THEMES, type AvatarSource } from '../store'
 import { num } from '../lib/format'
 
 const saved = ref(false)
@@ -9,6 +9,14 @@ const reveal = ref(false)
 
 const themeList = computed(() => (themes.value.length ? themes.value : BUILTIN_THEMES))
 
+//: 头像来源三档。这里不放进参数面板：它是「这台机器上的用户偏好」，
+//: 不是这份报告的统计口径；放参数里会跟着报告一起被保存、被重新分析继承。
+const avatarSources: { id: AvatarSource; name: string; desc: string }[] = [
+  { id: "api", name: "接口现取", desc: "默认。分析期不下载，打开报告时按需取" },
+  { id: "zip", name: "头像包", desc: "用 QCE 导出的 avatars.zip，可离线、可分享" },
+  { id: "auto", name: "自动", desc: "有头像包就用包，没有就走接口" },
+  { id: "none", name: "不取头像", desc: "一律显示昵称首字，不发任何请求" }
+]
 function save() {
   // settings 是 reactive 且已 watch → 自动写 localStorage，这里只给个反馈
   saved.value = true
@@ -83,6 +91,34 @@ const masked = computed(() => {
           注意：密钥以明文形式保存在浏览器 localStorage 中，公用电脑上请勿填写。
         </p>
       </div>
+    </article>
+
+    <article class="card card-lg block">
+      <div class="section-title">
+        <span class="dot"></span>
+        <h2>头像来源</h2>
+      </div>
+      <p class="block-desc muted">
+        默认从腾讯的头像接口按 QQ 号现取 —— 分析期一个字节都不下载，报告体积也小。
+        <strong>接口会把 QQ 号明文发给腾讯</strong>；介意的话就关掉，报告里用昵称首字占位。
+      </p>
+      <div class="avatar-src">
+        <button
+          v-for="item in avatarSources"
+          :key="item.id"
+          class="avatar-src-card"
+          :class="{ active: settings.avatarSource === item.id }"
+          type="button"
+          @click="settings.avatarSource = item.id; save()"
+        >
+          <span class="avatar-src-name">{{ item.name }}</span>
+          <span class="avatar-src-desc tiny muted">{{ item.desc }}</span>
+        </button>
+      </div>
+      <p class="tiny muted">
+        选「头像包」或「自动」时，上传页会多出一个「头像包（可选）」的选择框；
+        选「不取头像」时报告里所有头像位置都显示昵称首字。
+      </p>
     </article>
 
     <article class="card card-lg block">
@@ -231,6 +267,40 @@ const masked = computed(() => {
 
 .mono {
   font-family: ui-monospace, monospace;
+}
+
+.avatar-src {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.avatar-src-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s var(--ease);
+}
+
+.avatar-src-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+.avatar-src-name {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.avatar-src-desc {
+  line-height: 1.4;
 }
 
 .theme-grid {
