@@ -50,6 +50,8 @@ import binascii
 import json
 import os
 import re
+import threading
+import time
 from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -71,6 +73,7 @@ from ..pipeline import (
     new_report_id,
     run_analysis,
 )
+from ..render import avatars as avatars_module
 from ..render import candidates as candidates_module
 from ..render import exports as exports_module
 from ..render import plans as plans_module
@@ -719,16 +722,91 @@ async def get_avatar(report_id: str, name: str, request: Request) -> Response:
     """
 
     path = candidates_module.avatar_path(_paths(request).candidates, report_id, name)
-    if path is None or not path.is_file():
-        raise _bad("没有这张头像: %s" % name, 404)
-    try:
-        data = path.read_bytes()
-    except OSError as exc:
-        raise _bad("读不到这张头像: %s" % name, 500) from exc
-    #: 头像是不可变的（分析期生成，重新分析会整个目录重建），所以可以放心长缓存。
+    if path is not None and path.is_file():
+        try:
+            data = path.read_bytes()
+        except OSError as exc:
+            raise _bad("读不到这张头像: %s" % name, 500) from exc
+        #: 头像是不可变的（分析期生成，重新分析会整个目录重建），所以可以放心长缓存。
+        return Response(
+            content=data,
+            media_type="image/webp",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+    #: 接口档：候选包里没有头像文件，name 直接就是 uin（分析期只记了 uin 没下载）。
+    #: 这里由后端同源代理腾讯 —— 四个 qlogo 域名都没有 CORS 头，浏览器直连取不到。
+    fetched = _proxy_avatar(name, request)
+    if fetched is not None:
+        return fetched
+    raise _bad("没有这张头像: %s" % name, 404)
+
+
+#: 接口档头像的后端缓存。键是 uin，值是 (字节, media_type, 取回时刻)。
+#: 为什么要在后端缓存：模板一屏就能挂几十张头像，用户翻页/导出会反复请求同一个 uin；
+#: 腾讯那边虽然给了 30 天 Cache-Control，但浏览器能缓的只有我们自己这一层（无 CORS 直连不了）。
+_AVATAR_CACHE: Dict[str, Tuple[bytes, str, float]] = {}
+_AVATAR_CACHE_LOCK = threading.Lock()
+#: 缓存条数上限。2000 人的群也就 2000 条、每条 7 KB 左右，这里取 512 条足够翻完一个报告。
+_AVATAR_CACHE_MAX = 512
+#: 缓存有效期（秒）。30 天太长（用户中途换了头像就永远看不到新的），1 天足够。
+_AVATAR_CACHE_TTL = 86400.0
+#: 只允许纯数字的 QQ 号，长度按真实范围收窄（5–12 位）。
+_UIN_ONLY_RE = re.compile("^[0-9]{5,12}$")
+#: PNG / JPEG / GIF / WEBP 的魔数。用 fromhex 而不是转义字面量，省得编辑器与 linter 互相打架。
+_PNG_MAGIC = bytes.fromhex("89504e470d0a1a0a")
+
+
+def _sniff_image_type(data: bytes) -> str:
+    """按魔数判图片类型。判不出来返回空串（调用方据此决定是不是要 404）。"""
+
+    if data[:8] == _PNG_MAGIC:
+        return "image/png"
+    if data[:3] == bytes.fromhex("ffd8ff"):
+        return "image/jpeg"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return ""
+
+
+def _proxy_avatar(name: str, request: Request) -> Optional[Response]:
+    """把 /api/avatar/<rid>/<uin> 代理到腾讯头像接口。
+
+    只对纯数字 uin 生效；候选包里真有 a0001.webp 这种文件名的走上面那条路径，
+    两条路径不会互相抢。取不到（网络失败 / 这张是腾讯的默认灰头像）一律返回 None，
+    让调用方 404 —— 前端 Avatar.vue 与模板的 en-av-blank 都会退成昵称首字，
+    这正是「断网就用昵称占位」的设计。
+    """
+
+    uin = str(name or "").strip()
+    if not _UIN_ONLY_RE.match(uin):
+        return None
+
+    now = time.time()
+    with _AVATAR_CACHE_LOCK:
+        hit = _AVATAR_CACHE.get(uin)
+    if hit is not None and now - hit[2] < _AVATAR_CACHE_TTL:
+        return Response(
+            content=hit[0],
+            media_type=hit[1],
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
+    raw = avatars_module._fetch_one(uin, avatars_module.AVATAR_API_DEFAULT_SIZE, avatars_module.AVATAR_API_TIMEOUT)
+    if not raw or avatars_module._is_default_avatar(raw):
+        return None
+    media_type = _sniff_image_type(raw)
+    if not media_type:
+        return None
+
+    with _AVATAR_CACHE_LOCK:
+        if len(_AVATAR_CACHE) >= _AVATAR_CACHE_MAX:
+            _AVATAR_CACHE.clear()
+        _AVATAR_CACHE[uin] = (raw, media_type, now)
     return Response(
-        content=data,
-        media_type="image/webp",
+        content=raw,
+        media_type=media_type,
         headers={"Cache-Control": "public, max-age=86400"},
     )
 
@@ -1587,6 +1665,12 @@ def _inline_avatars(
     inline: Dict[str, str] = {}
     for key, value in mapping.items():
         name = str(value or "")
+        if _UIN_ONLY_RE.match(name):
+            #: 接口档：值是裸 uin 而不是文件名。这里刻意不下载、不内联 ——
+            #: 单文件 HTML 的定案是「头像由 /api/avatar 现取，取不到就用昵称首字」，
+            #: 内联 222 张头像会给报告再加 814 KB，换来的却只是离线也能看到头像。
+            inline[str(key)] = name
+            continue
         uri = cache.get(name)
         if uri is None:
             uri = ""

@@ -64,7 +64,7 @@ def test_registry_covers_every_dataclass_field():
     """注册表要覆盖全部选项 dataclass 的字段 —— 漏一个就等于那个参数改不了。"""
 
     total = len(params_module.order())
-    assert total == 143
+    assert total == 145
     assert len(set(params_module.order())) == total
     #: 分组顺序固定，前端按这个顺序铺折叠面板
     assert [key for key, _label in params_module.GROUPS] == [

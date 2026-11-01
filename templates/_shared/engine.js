@@ -138,14 +138,23 @@
 
   // ------------------------------------------------------- 渲染
 
+  // 头像地址解析。三种取值形状对应三条来源，不靠全局开关猜：
+  //   data:...         → 已经是内嵌图片（用户选了「头像包」档，导出时内联好了）
+  //   纯数字（uin）     → 头像走腾讯接口。开发态走后端同源代理（那边没 CORS，浏览器
+  //                     直连取不到）；单文件 HTML 直接取腾讯 —— img 不受 CORS 限制，
+  //                     而且那份文件通常被放到用户自己的服务器上，没有我们的后端。
+  //   a0001.webp 之类  → 候选包里的头像文件，只有本机后端有；单文件版返回空串，
+  //                     模板会退成昵称首字占位（这也是「断网也能看」的兜底）。
+  var UIN_RE = /^[0-9]{5,12}$/;
+
   function avatarUrlFn(rid) {
-    // 单文件版（导出的 HTML）里 avatars 已经是 data URI：直接返回，拼 /api/avatar
-    // 会 404（那份文件可能被拷到任何地方、也可能压根没有后端在跑）。
-    var inline = !!window.__REPORT_AVATAR_INLINE__;
+    var standalone = !!window.__REPORT_STANDALONE__;
     return function (file) {
       if (!file) return "";
       var name = U.s(file);
-      if (inline || name.slice(0, 5) === "data:") return name;
+      if (name.slice(0, 5) === "data:") return name;
+      if (UIN_RE.test(name)) return "https://q1.qlogo.cn/g?b=qq&nk=" + name + "&s=140";
+      if (standalone) return "";
       return "/api/avatar/" + encodeURIComponent(rid || "") + "/" + encodeURIComponent(name);
     };
   }

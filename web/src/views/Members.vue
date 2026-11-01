@@ -2,7 +2,7 @@
 // 独立的「成员」页（路由 /members）。报告页里也有一个成员 tab，
 // 这个页面给需要专注翻名单的场景，额外展示 bot 汇总与统计。
 import { computed } from 'vue'
-import { bots, groupName, report, senderCount, senders, totalMessages } from '../store'
+import { avatarFor, bots, groupName, senderCount, senders, totalMessages } from '../store'
 import { num } from '../lib/format'
 import MembersTable from '../components/MembersTable.vue'
 import StatTile from '../components/StatTile.vue'
@@ -53,7 +53,7 @@ const top = computed(() => [...senders.value].sort((a, b) => (b.message_count ??
             <ol class="top-list">
               <li v-for="(s, i) in top" :key="s.key || s.uin || s.name">
                 <span class="top-no num">{{ i + 1 }}</span>
-                <Avatar :src="report?.avatars?.[s.uin || ''] || ''" :name="s.name" :size="26" />
+                <Avatar :src="avatarFor(s)" :name="s.name" :size="26" />
                 <span class="top-name">{{ s.name }}</span>
                 <span class="top-count num">{{ num(s.message_count) }}</span>
               </li>

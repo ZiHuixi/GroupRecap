@@ -176,6 +176,13 @@ class AnalyzeOptions:
     #: 头像：不给 zip 时按导出文件同级的 avatars 目录自动找
     with_avatars: bool = True
     avatars_path: str = ""
+    #: 头像从哪儿来。auto = 有 zip 就用 zip、没有就走腾讯接口；
+    #: zip = 只用 zip（用户明确提供了头像包）；api = 只用接口（不读 zip）；
+    #: none = 一个都不取（隐私档 private 的默认，别把 uin 悄悄发给腾讯）。
+    #: 之所以把 auto 留成默认：老用户的 avatars 目录里还躺着 zip，行为不变。
+    avatar_source: str = "auto"
+    #: 走接口时的档位（100 / 140 / 640）。140 实测平均 6,780 B，够看清脸。
+    avatar_api_size: int = 140
     #: 「剔除复读内容」：接龙链只留第一条，另一套热词写进 topWordsNoRepeat
     collapse_repeats: bool = False
     #: 隐私口径：private / share / public
@@ -846,15 +853,28 @@ def run_analysis(
     #: 出来的目录结构稳定可比。
     avatar_files: Dict[str, str] = {}
     avatar_payloads: Dict[str, bytes] = {}
+    #: 走接口时「候选包头像」不落文件：候选包只记 uin，前端拿 /api/avatar/<rid>/<uin>
+    #: 现取（后端同源代理腾讯，见 api/reports.py 的 get_avatar）。这样分析期一个字节都不下载，
+    #: 报告体积也从「头像占 9.6%」变成 0。
+    avatar_source_mode = (opt.avatar_source or "auto").strip().lower()
+    if avatar_source_mode not in ("auto", "zip", "api", "none"):
+        avatar_source_mode = "auto"
+    if avatar_source_mode == "none":
+        opt_with_avatars = False
+    else:
+        opt_with_avatars = opt.with_avatars
     if "avatars" in reused and cache is not None and cache.avatar_done:
         avatar_data = cache.avatar_data
         avatar_bytes = cache.avatar_bytes
         avatar_source = cache.avatar_source
         avatar_files = cache.avatar_files
         avatar_payloads = cache.avatar_payloads
-    elif opt.with_avatars:
+    elif opt_with_avatars:
         avatar_zip = Path(opt.avatars_path) if opt.avatars_path else find_avatar_zip(path)
-        if avatar_zip and avatar_zip.exists():
+        use_zip = avatar_source_mode in ("auto", "zip") and bool(avatar_zip and avatar_zip.exists())
+        if avatar_source_mode == "api":
+            use_zip = False
+        if use_zip:
             wanted = [s.uin for s in identity.senders.values() if s.uin]
             bundle = load_avatars(str(avatar_zip), wanted)
             avatar_data = bundle.as_data_uris()
@@ -869,6 +889,13 @@ def run_analysis(
                     avatar_files[uin] = name
                     avatar_payloads[name] = asset.payload
             tick("avatars", 1.0, "头像 %d 张" % bundle.matched_uins)
+        elif avatar_source_mode in ("auto", "api"):
+            #: 接口档：只收集 uin，不下载、不落文件。报告里的 avatars 记成 uin -> uin，
+            #: 前端/模板看到裸数字就拼 /api/avatar/<rid>/<uin>；取不到自然退回首字占位。
+            avatar_data = {s.uin: s.uin for s in identity.senders.values() if s.uin}
+            avatar_bytes = 0
+            avatar_source = 0
+            tick("avatars", 1.0, "头像 %d 人走接口" % len(avatar_data))
     if cache is not None:
         cache.avatar_data = avatar_data
         cache.avatar_bytes = avatar_bytes
@@ -912,8 +939,10 @@ def run_analysis(
 
     # ---- 12. 组装
     warnings: List[str] = []
-    if opt.with_avatars and not avatar_data:
-        warnings.append("没有找到头像包：报告里不会显示头像（可在上传时手动选一个 zip）")
+    #: 只有「本来想要头像、结果一个都没弄到」才值得提醒。接口档 avatar_data 是 uin 列表，
+    #: 不会为空；zip 档找不到包、或 none 档用户主动关掉，都不该再报「没找到头像包」。
+    if opt_with_avatars and not avatar_data:
+        warnings.append("没有找到头像包：报告里不会显示头像（可在设置里切到接口头像，或上传时手动选一个 zip）")
     if filter_stats.dropped_bot and bots:
         warnings.append(
             "已剔除 %d 个机器人共 %d 条消息：%s"

@@ -31,14 +31,14 @@
 - **接龙检测**：识别「A 说一句、B 原样跟一句」的复读链。
 - **长梗挖掘**：扫描多词表达并抑制重复的子串候选，区分梗、接龙、通用短语和模板。
 - **梗变体归并（实验模块，未接进报告）**：`app/core/variants.py` 已实现三路信号聚类（拼音编辑距离 + 字面 Dice + 左右邻接分布 JS 散度，union-find）和 11 条单元测试，但**它不在 13 段流水线里**，报告里不会出现变体簇。
-- **头像内嵌**：从导出附带的头像 zip 里按 uin 取图，压成 96×96 WebP（q82，单张 ≤16KB）。
+- **头像走接口**：默认不再把头像塞进报告 —— 分析期只记下 uin，界面和模板按 `/api/avatar/<id>/<uin>` 现取（后端同源代理 `q1.qlogo.cn`，**四个 qlogo 域名都没有 CORS，浏览器不能直连**）。实测 234 人覆盖 234/234、8 并发 1.97s。报告里头像体积 0、覆盖率 100%。仍支持头像 zip（设置里切「头像包」档，压成 96×96 WebP q82，单张 ≤16KB），但**默认关闭**；`none` 档完全不取，全部退成昵称首字。⚠️ 接口档会把 QQ 号明文发给腾讯，界面里有这句提示。
 
 ### 可视化
 
 - Vue 3 + Vite + TypeScript 前端，深浅两套基调。
 - **4 套内置主题**：`classic`（深色金）、`cyber`（霓虹紫青）、`paper`（米白纸）、`vivid`（高饱和）；11 个 CSS 变量驱动，支持在 `data/themes/` 放自定义 JSON 扩展。
 - 榜单、词云、时段分布、成员卡片都是响应式布局。
-- **单文件 HTML 导出**：JS/CSS/数据/头像全部内联，产出一个可以直接双击打开的 `.html`，不需要服务器、不需要联网。
+- **单文件 HTML 导出**：JS/CSS/数据全部内联，产出一个可以直接双击打开的 `.html`，不需要服务器。**头像不内联**：能连网时直连 `q1.qlogo.cn` 现取，断网就退成昵称首字占位（这样单文件从 2.2 MB 降到 1.4 MB 左右）。
 - **报告模板**（`templates/<id>/`）：把「有哪些数据」与「怎么排版」拆开。模板只读候选包 + plan，按自己的 `manifest.json` 决定屏序、字号、配色、动效强度（`theme.weights` 高 = 更靠前更大）。内置 `emoji` 模板（30 屏、以表情为设计主题、手机优先），`POST /api/export/{id}/html` 一步出单文件。写新模板只看 `docs/TEMPLATE-STANDARD.md`，不用碰后端。
 - **历史报告**：分析过的报告留在 `data/reports/` 并在上传页列出最近 20 份，点一下直接翻；
   删除会连报告 json、索引行和上传的原始导出一起清掉（`data/uploads/<id>.json` 也删）。
@@ -61,7 +61,7 @@
 **记住上次选择**（挂在 localStorage，只记"哪些榜关掉了 / 标题单位改成什么"，人名不跨报告复用）。
 
 取舍方案只存**覆写字段**（`data/plans/<id>.json`），原始值永远在候选包里；导出时才把两者
-合起来写成 `data/reports/<id>.json`（头像从 `/api/avatar` 的独立文件回填成 data URI）。
+合起来写成 `data/reports/<id>.json`（zip 档才把头像从 `/api/avatar` 的独立文件回填成 data URI；接口档保留 uin，由前端拼 `/api/avatar/<id>/<uin>`）。
 
 三条容易踩的实现约束：
 
@@ -359,18 +359,18 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 | POST | `/api/report/{id}/export/html` | 同上，HTML 由后端自己拼、自己写（不经过浏览器） |
 | GET | `/api/report/{id}/exports` | 这份报告已经导出过哪些文件 |
 | POST | `/api/export/reveal` | 在资源管理器里定位一个导出文件（路径必须落在 `data/exports/` 内） |
-| GET | `/api/avatar/{id}/{name}` | 候选包里的头像（`candidates/<id>/avatars/a0001.webp`，白名单校验文件名） |
+| GET | `/api/avatar/{id}/{name}` | 头像。`name` 是 `a0001.webp` 时读候选包文件；是纯数字 uin 时现取腾讯接口（服务端代理 + 内存缓存 512 条 / 24h，腾讯默认灰头像 md5 命中则 404 走首字占位） |
 | GET | `/api/candidates/{id}` | 候选包（与正式报告同形，榜单 200 行、24 个榜、头像给文件名） |
 | GET | `/api/plan/{id}` | 这份报告的取舍方案；没改过返回 `{"plan": null}`（**不是 404**） |
 | POST | `/api/plan/{id}` | 存取舍方案（归一化后落 `data/plans/<id>.json`；传 `null` = 清空） |
 | POST | `/api/export/{id}` | 把候选包套上 plan，写成正式报告（覆盖 `data/reports/<id>.json`） |
 | GET | `/api/templates` | 可用报告模板列表（`templates/<id>/manifest.json` 摘要）+ 默认模板 id |
-| POST | `/api/export/{id}/html` | 套 plan 后按模板渲染成**单文件 HTML**（数据/样式/脚本/头像全内联，`file://` 直开），写进 `data/exports/` |
+| POST | `/api/export/{id}/html` | 套 plan 后按模板渲染成**单文件 HTML**（数据/样式/脚本全内联，`file://` 直开；头像不内联，能联网就现取、断网用首字），写进 `data/exports/` |
 | GET | `/api/report/{id}/words` | 热词 + 拼词建议 |
 | POST | `/api/report/{id}/words/merge` | 把拼词候选写进本机词表（下次分析生效） |
 | GET | `/api/themes` | 4 套内置主题 + `data/themes/` 里的自定义主题 |
 | POST | `/api/ai/copy` | AI 点评（要带 `X-API-Key`，失败即降级） |
-| GET | `/api/params` | 参数注册表（12 组 / 143 个参数的默认值、范围、说明、重跑层）+ 我的默认值 |
+| GET | `/api/params` | 参数注册表（12 组 / 145 个参数的默认值、范围、说明、重跑层）+ 我的默认值 |
 | GET | `/api/params/{id}` | 这份报告当前用的那一组参数（读 `candidates/<id>/params.json`） |
 | POST | `/api/params/defaults` | 把我的默认参数存进 SQLite `meta` 表（key `params.defaults`） |
 | POST | `/api/reanalyze/{id}` | 只重跑脏层：body 带整份参数快照，服务端自己 diff；没变返回 `stage: "unchanged"` |

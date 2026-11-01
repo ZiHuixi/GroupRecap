@@ -153,6 +153,8 @@ class ParamSpec:
 
 #: 一级参数（常显，21 个）。键 -> (标签, 附加约束, 提示)。
 _LEVEL1: Tuple[Tuple[str, str, Dict[str, Any], str], ...] = (
+    ("analyze.avatar_source", "头像来源", {},
+     "auto=有头像包就用、没有就取接口；api=只走接口；zip=只用头像包；none=不取"),
     ("analyze.top_n", "榜单行数", {"minimum": 5, "maximum": 50, "step": 1},
      "每个榜最多显示几行；候选包里永远有 200 行可挑"),
     ("analyze.top_words", "热词条数", {"minimum": 50, "maximum": 1000, "step": 10},
@@ -280,6 +282,8 @@ _FIELD_LAYER: Dict[str, str] = {
     "analyze.meme_min_cjk_ratio": "memes2",
     "analyze.with_avatars": "avatars",
     "analyze.avatars_path": "avatars",
+    "analyze.avatar_source": "avatars",
+    "analyze.avatar_api_size": "avatars",
     "analyze.collapse_repeats": "finalize",
     "analyze.use_stopwords": "l1",
     "analyze.extra_words": "l1",
@@ -335,6 +339,8 @@ _LABELS: Dict[str, str] = {
     "analyze.with_numeric": "数字串清单",
     "analyze.with_avatars": "加载头像",
     "analyze.avatars_path": "头像包路径",
+    "analyze.avatar_source": "头像来源",
+    "analyze.avatar_api_size": "头像清晰度",
     "analyze.collapse_repeats": "剔除复读内容",
     "analyze.candidate_top_n": "候选包榜长",
     "analyze.force_stream": "强制流式解析",
@@ -437,6 +443,8 @@ _GROUP_HINTS: Dict[str, str] = {
 #: 界面上 143 行有 102 行的提示是同一句话 —— 等于没有提示。这里逐条写。
 _FIELD_HINTS: Dict[str, str] = {
     "words.top_n": "只读：等于 analyze.top_words",
+    "analyze.avatar_source": "auto=有头像包就用、没有就取接口；api=只走接口；zip=只用头像包；none=不取",
+    "analyze.avatar_api_size": "接口档的清晰度，只认 100 / 140 / 640（140 实测均 6.8 KB）",
     "memes.min_len": "只读：等于 analyze.meme_min_len",
     "memes.min_count": "只读：等于 analyze.meme_min_count",
     "memes.min_cjk_ratio": "只读：等于 analyze.meme_min_cjk_ratio",
@@ -668,7 +676,7 @@ def _build() -> Tuple[Dict[str, ParamSpec], List[str]]:
 
 
 def specs() -> Dict[str, ParamSpec]:
-    """全部 143 个参数（含 18 个 derived 只读项）。"""
+    """全部 145 个参数（含 18 个 derived 只读项）。"""
 
     if "table" not in _CACHE:
         table, order_list = _build()

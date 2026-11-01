@@ -219,12 +219,16 @@ def _boot_block(manifest: Mapping[str, Any]) -> str:
 
     必须保持 __REPORT_BOOT_MANUAL__ = true：engine.js 看到它就不会自己 boot，
     只剩模板的 app.js 会 boot 一次。若置 false，两份 boot 会渲染两遍封面。
+
+    __REPORT_STANDALONE__ = true 告诉 engine.js：这是导出的单文件 HTML，可能被放到
+    任何地方、后面没有本机后端。头像因此不能再拼 /api/avatar（会 404）：裸 uin 直接
+    取腾讯接口，候选包里的 a0001.webp 则退成昵称首字占位。
     """
 
     return (
         "<script>\n"
         "  window.__REPORT_BOOT_MANUAL__ = true;\n"
-        "  window.__REPORT_AVATAR_INLINE__ = true;\n"
+        "  window.__REPORT_STANDALONE__ = true;\n"
         "  window.__REPORT_TEMPLATE__ = %s;\n"
         "</script>" % _embed(manifest)
     )
