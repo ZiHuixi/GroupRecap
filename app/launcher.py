@@ -1,57 +1,53 @@
 # -*- coding: utf-8 -*-
-"""桌面壳：起本地服务 -> 开浏览器窗口 -> 等用户关掉。
+"""桌面壳：起本地服务 -> 用系统默认浏览器打开一个普通标签页 -> 等它退出。
 
 为什么不是 pywebview / Electron：
 * pywebview 打包后 pythonnet 加载 .NET 运行时失败（RuntimeError: Failed to
   resolve Python.Runtime.Loader.Initialize），且要多背 31.6 MiB；
 * Electron 直接 100 MiB 起步。
-所以这里走「本地 HTTP 服务 + 系统浏览器的 --app 模式」：
-Chrome/Edge 的 --app= 能开一个没有地址栏的窗口，视觉上和桌面应用一样。
-实测 Chrome 1.09 秒、Edge 1.37 秒出现窗口。
 
-四档降级（用户第 14 条：不一定非要用 Edge；实测教训：要用**系统默认浏览器**）：
-1. 读注册表拿系统默认浏览器，若它是 Chromium 系（Chrome / Edge / Brave /
-   Vivaldi / Opera / Thorium …）就用它自己的 exe 开 --app 窗口；
-2. 默认浏览器不是 Chromium 系（比如 Firefox）→ 退到本机装着的 Chrome / Edge；
-3. 都没有（或用户强制普通浏览器）→ webbrowser.open()，开成普通标签页；
-4. --app 起来后自己退出了（用户关了窗口）→ 服务跟着退出。
+**为什么不再用 Chromium 的 --app 无边框窗口**（2026-11-02 撤掉，依据见
+docs/UX-UPGRADE-PLAN.md §1.11 第 7 条「exe 不要单独窗口，用默认浏览器当普通
+标签页」）：--app 那套曾经为了「看起来像个桌面应用」付出了四笔代价，每一笔
+都是真实事故换来的 ——
 
-**打包成 exe 后 Chrome 必须加 --no-sandbox 才起得来**（2026-10-29 查明）：
-同一个进程、同一份参数，PyInstaller 打出来的 exe 里 Popen 起 chrome 会在 0.2 秒内
-以 0x80000003（STATUS_BREAKPOINT）死掉，profile 目录只落 7 个文件就停；而
-python.exe 直接跑同一段代码则一切正常。让 chrome 自己写 --log-file 一个字都收不到，
-说明它死在进 main 之前、且与沙箱初始化强相关 —— 关掉沙箱立刻活（profile 488 个文件、
-窗口真的画出来）。以下五条**实测都是死的、别再试**：cmd.exe /c start（命令返回 0 但
-没有 chrome 起来，之前那句「能起」是看错了，看到的是用户本来就开着的 chrome）、
-explorer.exe 直起、ShellExecuteExW、explorer 的 Shell.Application.ShellExecute（VBS）、
-WMI Win32_Process.Create（PermissionDenied）。所以：**冻结环境里第一次起不来就用
---no-sandbox 重试同一个候选**（同一个 profile 目录能直接重试成功，不用换目录）。
-这是真实的安全降级，只在前一次真的失败后才做，并且写进日志。
+1. 打包成 exe 后 Chrome 会以 0x80000003（STATUS_BREAKPOINT）在进 main 之前
+   死掉，唯一解是加 --no-sandbox（真实的安全降级）；
+2. 加了 --no-sandbox 之后 Chrome 会在窗口顶上挂一条「您使用的是不受支持的
+   命令行标记」黄色警告条，还得再补一个 --test-type 把它压掉；
+3. 不能复用用户默认 profile（会和已开着的浏览器抢单实例锁，--app 参数被
+   忽略），于是每个浏览器都得维护一份独立 profile，还要预置 Preferences
+   挡掉 Edge 的同步确认页（它会顶掉 --app 窗口，用户看到纯白空窗）；
+4. 系统默认浏览器不是 Chromium 系（Firefox 等）时整套逻辑直接失效。
 
-为什么固定用一个独立 profile（data/cache/browser-profile/<exe 名>）：
-直接复用用户默认 profile 会和已经开着的浏览器抢单实例锁，--app 的参数
-会被已运行实例忽略，窗口就带着地址栏跳出来；而且我们不该往用户 profile
-里塞任何东西。代价是「全新 profile 的首次启动引导」—— 详见
-_SUPPRESS_FLAGS 与 _seed_profile_prefs()：实测 Edge 会在全新 profile 上
-弹出「在所有设备上同步你的浏览数据」确认页，把 --app 窗口顶掉，
-用户看到的就是一个纯白空窗（本文件 2026-10-29 修复的就是这个）。
+普通标签页把这些全部抹平：不认浏览器、不要 profile、不要 --no-sandbox、
+不会有警告条，用户在哪个浏览器里看都行。
+
+**退出机制（普通标签页没有「窗口进程」可等）**：两条判据，谁先成立谁赢 ——
+
+1. 页面上点「退出程序」-> `POST /api/shutdown` -> 服务端置一个进程内的
+   Event -> 这里立刻收工（用户感知是「秒退」）；
+2. 前端心跳停了。页面每 10 秒 GET 一次 /api/alive，服务端只记一个
+   monotonic 时间戳；连着 _SILENCE_SECONDS 秒没人敲门就认定页面已关。
+   这条覆盖「用户直接把标签页关掉」这种最自然的退出方式。
+
+心跳时间戳只活在进程内存里：刻意不持久化、不写文件、不引依赖。
 """
 
 from __future__ import annotations
 
 import asyncio
-import os
 import socket
-import subprocess
 import sys
 import threading
 import time
 import urllib.request
 import webbrowser
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Optional
 
 from .infra import heartbeat
+from .infra import lifecycle
 from .infra import log as log_module
 from .infra import paths as paths_module
 
@@ -59,24 +55,15 @@ from .infra import paths as paths_module
 BASE_PORT = 8765
 PORT_PROBES = 20
 
-#: 前端心跳（/api/alive）多久没来就认定窗口已关。
-#: 必须显著大于浏览器的后台节流上限：Chrome 对隐藏页面会压到 1 分钟一次，
-#: 对「隐藏超过 5 分钟」的页面还有 intensive throttling，所以取 300 秒。
+#: 前端心跳（/api/alive）多久没来就认定页面已关。
+#: 必须显著大于浏览器的后台节流上限：Chrome 对隐藏页面会把定时器压到一分钟
+#: 甚至更久一次，所以取 300 秒。用户主动点「退出程序」不受这个阈值影响。
 _SILENCE_SECONDS = 300.0
 
-#: 一次心跳都没收到时的宽限期：页面压根没加载起来（或用户换了个不跑 JS 的
-#: 浏览器）时，没进程可等就不能无限挂着。
-_GRACE_SECONDS = 90.0
-
-#: 起一个浏览器后观察多久再判定「窗口立住了」。
-#: 0.25 秒会误判：PyInstaller 的 --windowed 环境里 Chrome 会先起一个引导进程
-#: 再自己退掉，父进程不是它，poll() 立刻就不为 None，于是默认浏览器是 Chrome
-#: 的机器降级到了 Edge。
-_WINDOW_SETTLE_SECONDS = 2.0
-
-#: chrome 在冻结环境里被拒绝启动时的退出码：0x80000003 = STATUS_BREAKPOINT。
-#: 只用来把日志写得明确些（判据是「进程没立住」，不是死抠这个码）。
-_CHROME_BREAKPOINT_EXIT = 0x80000003
+#: 一次心跳都没收到时的宽限期：页面压根没加载起来（浏览器没起来、用户把
+#: 地址栏关了、或者换了个不跑 JS 的浏览器）时不能无限挂着。给到 3 分钟是因为
+#: webbrowser.open() 失败时我们只能把地址打进日志，用户手敲地址需要时间。
+_GRACE_SECONDS = 180.0
 
 
 def _free_port(start: int = BASE_PORT, tries: int = PORT_PROBES) -> int:
@@ -110,328 +97,32 @@ def _wait_ready(url: str, timeout: float = 20.0) -> bool:
     return False
 
 
-#: Chromium 系浏览器的可执行文件名（小写）。只有这一类才认 --app= 参数。
-_CHROMIUM_EXES = frozenset(
-    {
-        "chrome.exe",
-        "chrome_proxy.exe",
-        "msedge.exe",
-        "msedge_proxy.exe",
-        "brave.exe",
-        "vivaldi.exe",
-        "thorium.exe",
-        "opera.exe",
-        "opera_gx.exe",
-        "chromium.exe",
-        "yandex.exe",
-        "360chrome.exe",  # 360 极速浏览器
-        "qqbrowser.exe",  # QQ 浏览器（Chromium 内核）
-    }
-)
+def open_page(url: str, logger=None) -> bool:
+    """用系统默认浏览器打开一个普通标签页。返回浏览器是否接受了这次请求。
 
-#: 已知安装位置，按 (浏览器名, [相对 Program Files 的路径]) 排列。
-#: 只在「默认浏览器不是 Chromium 系」或读不到默认浏览器时才用得上。
-_KNOWN_LOCATIONS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
-    ("chrome", (r"Google\Chrome\Application\chrome.exe",)),
-    ("edge", (r"Microsoft\Edge\Application\msedge.exe",)),
-    ("brave", (r"BraveSoftware\Brave-Browser\Application\brave.exe",)),
-    ("vivaldi", (r"Vivaldi\Application\vivaldi.exe",)),
-)
-
-#: 关掉一切「首次运行」打扰。逐条都对应实测见过的坑：
-#: * no-first-run / no-default-browser-check：导入书签、设为默认的引导页；
-#: * disable-sync：Edge 在全新 profile 上会弹「在所有设备上同步你的浏览数据」
-#:   确认页，它会把 --app 窗口顶掉，用户看到的就是纯白空窗；
-#: * disable-background-mode：不加这条，关掉窗口后浏览器进程仍在后台活着，
-#:   proc.wait() 不返回，服务就跟着挂住（用户报的「关了窗口服务还在」）。
-#: * test-type：**这条专治顶部那条「您使用的是不受支持的命令行标记：
-#:   --no-sandbox」的黄色警告条**。冻结环境里 Chrome 必须 --no-sandbox 才起得来
-#:   （见模块 docstring），而 Chrome 一旦看到 --no-sandbox 就会在窗口顶上挂一条
-#:   警告条，把 --app 窗口压得很难看。--test-type 是 Chromium 官方认的「测试模式」
-#:   标记，它会把这类「不推荐使用的标记」提示全部按测试模式放行。
-#:   实测（PrintWindow 逐像素对比）：只有 --no-sandbox 时顶部 20 行差异，
-#:   再加 --test-type 后与「没有任何降级标记」的基线 diff_rows=0；
-#:   单独用 --test-type 不产生任何视觉变化，所以可以无条件常带。
-_COMMON_FLAGS: Tuple[str, ...] = (
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--disable-sync",
-    "--disable-background-mode",
-    "--disable-backgrounding-occluded-windows",
-    "--disable-renderer-backgrounding",
-    "--window-size=1180,820",
-    "--test-type",
-)
-
-#: 按浏览器追加的抑制项。Edge 那几个 feature 名字是实测从 edge://version
-#: 与同步弹窗 URL（edge://sync-confirmation-dialog/）反推出来的。
-_EXTRA_FLAGS: Dict[str, Tuple[str, ...]] = {
-    "msedge.exe": (
-        "--disable-features=msEdgeSyncPromo,EdgeSyncConfirmation,msImplicitSignin,"
-        "EdgeCollectionsInstantAnswers,msEdgeIdentityExperience",
-    ),
-    "chrome.exe": ("--disable-features=SigninPromo,SignInProfileCreation,ChromeSignin",),
-}
-
-
-def _exe_name(path: str) -> str:
-    return os.path.basename(path).strip().lower()
-
-
-def is_chromium(path: str) -> bool:
-    """这个 exe 能不能吃 --app=（只有 Chromium 系认）。"""
-
-    return _exe_name(path) in _CHROMIUM_EXES
-
-
-def default_browser() -> str:
-    """系统默认浏览器（http 协议）的 exe 绝对路径；读不到返回空串。
-
-    走的是 Windows 自己的关联查询 AssocQueryStringW，比自己拼注册表键可靠：
-    UserChoice 的 ProgId 可能是 ChromeHTML / MSEdgeHTM / 各种厂牌拼法，
-    层层 desc 下去容易漏。ctypes 直连 shlwapi，失败就安静返回空串。
+    webbrowser.open() 只是「把 URL 交给操作系统」，返回 False 通常意味着这台
+    机器没有任何注册的浏览器。失败不致命：地址会写进日志，用户手动打开即可，
+    _wait_for_exit 那边的宽限期会替他留住服务。
     """
 
-    if sys.platform != "win32":
-        return ""
+    opened = False
     try:
-        import ctypes
-        from ctypes import wintypes
-
-        shlwapi = ctypes.WinDLL("shlwapi", use_last_error=True)
-        assoc_query = shlwapi.AssocQueryStringW
-        assoc_query.argtypes = [
-            wintypes.DWORD,  # flags
-            ctypes.c_int,  # str
-            wintypes.LPCWSTR,  # pszAssoc
-            wintypes.LPCWSTR,  # pszExtra
-            wintypes.LPWSTR,  # pszOut
-            ctypes.POINTER(wintypes.DWORD),  # pcchOut
-        ]
-        assoc_query.restype = ctypes.c_long
-
-        ASSCF_NONE = 0
-        ASSOCSTR_EXECUTABLE = 2
-        S_OK = 0
-        size = wintypes.DWORD(1024)
-        buffer = ctypes.create_unicode_buffer(size.value)
-        code = assoc_query(ASSCF_NONE, ASSOCSTR_EXECUTABLE, "http", "open", buffer, ctypes.byref(size))
-        if code != S_OK:
-            return ""
-        candidate = (buffer.value or "").strip().strip('"')
-        return candidate if candidate and Path(candidate).exists() else ""
-    except Exception:  # noqa: BLE001 - 读不到默认浏览器不是错误，走候选列表
-        return ""
-
-
-def _browser_candidates() -> List[Tuple[str, str]]:
-    """按优先级返回 (名字, 可执行文件路径)，**系统默认浏览器排第一**。
-
-    以前这里是写死的 Chrome -> Edge 顺序，于是「默认浏览器是 Chrome 的机器
-    却拉起 Edge」—— 用户明确要求以系统默认浏览器为准。
-    """
-
-    out: List[Tuple[str, str]] = []
-    seen: set = set()
-
-    preferred = default_browser()
-    if preferred and is_chromium(preferred):
-        name = Path(preferred).stem.lower()
-        out.append((name, preferred))
-        seen.add(os.path.normcase(str(Path(preferred))))
-
-    local = os.environ.get("LOCALAPPDATA") or ""
-    program_files = os.environ.get("ProgramFiles") or r"C:\Program Files"
-    program_files_x86 = os.environ.get("ProgramFiles(x86)") or r"C:\Program Files (x86)"
-    for name, rels in _KNOWN_LOCATIONS:
-        for base in (local, program_files, program_files_x86):
-            if not base:
-                continue
-            for rel in rels:
-                candidate = Path(base) / rel
-                key = os.path.normcase(str(candidate))
-                if candidate.exists() and key not in seen:
-                    out.append((name, str(candidate)))
-                    seen.add(key)
-                    break
-    return out
-
-
-def _profile_for(profile_root: Path, exe: str) -> Path:
-    """每个浏览器一个独立 profile 目录。
-
-    不能共用一个：profile 里有浏览器自己的单实例锁与状态文件，Chrome 与 Edge
-    的格式也并不通用，换浏览器时复用同一个目录会把两者都搞坏。
-    """
-
-    return profile_root / (Path(exe).stem.lower() or "browser")
-
-
-def _seed_profile_prefs(profile_dir: Path) -> None:
-    """给全新 profile 预置一份 Preferences，把同步/登录/后台运行都关掉。
-
-    命令行开关能挡掉大部分引导页，但 Edge 的同步确认页是由 profile 里的
-    账号状态触发的，光靠 flag 不保险 —— 预置 Preferences 才是确定性的。
-    已存在就**一个字都不改**（用户可能已经在这个 profile 里积累了点东西，
-    而重复启动也不该每次重写文件）。
-    """
-
-    import json as json_module
-
-    default_dir = profile_dir / "Default"
-    prefs = default_dir / "Preferences"
-    if prefs.exists():
-        return
-    try:
-        default_dir.mkdir(parents=True, exist_ok=True)
-        payload = {
-            "browser": {"has_seen_welcome_page": True, "check_default_browser": False},
-            "signin": {"allowed": False, "allowed_on_next_startup": False},
-            "sync": {"disabled": True, "suppress_start": True},
-            "profile": {"exit_type": "Normal", "exited_cleanly": True},
-        }
-        prefs.write_text(json_module.dumps(payload), encoding="utf-8")
-    except OSError:
-        # 写不进去就算了：flag 已经在挡，这里只是加固
-        pass
-
-
-def _build_args(
-    exe: str,
-    url: str,
-    profile_dir: Path,
-    *,
-    no_sandbox: bool = False,
-) -> List[str]:
-    """拼命令行。no_sandbox 只在冻结环境里上一次启动失败后才置 True（见模块 docstring）。"""
-
-    name = _exe_name(exe)
-    args = [exe, "--app=" + url, "--user-data-dir=" + str(profile_dir)]
-    args.extend(_COMMON_FLAGS)
-    args.extend(_EXTRA_FLAGS.get(name, ()))
-    if no_sandbox:
-        args.append("--no-sandbox")
-    return args
-
-
-def _is_frozen() -> bool:
-    """是不是 PyInstaller 打出来的 exe。冻结环境里 chrome 才需要 --no-sandbox。"""
-
-    return bool(getattr(sys, "frozen", False))
-
-
-def _launch_once(
-    exe: str,
-    url: str,
-    profile_dir: Path,
-    *,
-    no_sandbox: bool,
-    logger,
-) -> Optional[subprocess.Popen]:
-    """起一次窗口，等它立住。立住返回进程对象，否则（含 Popen 抛错）返回 None。"""
-
-    try:
-        proc = subprocess.Popen(
-            _build_args(exe, url, profile_dir, no_sandbox=no_sandbox),
-            close_fds=True,
-        )
-    except OSError as exc:
-        if logger is not None:
-            logger.warning(
-                "起不了窗口（%s）：%s（%s）",
-                "已降级沙箱" if no_sandbox else "默认",
-                exe,
-                exc,
-            )
-        return None
-
-    # 给浏览器 2 秒：正常情况下 0.25 秒就够它立住，但实测在 PyInstaller 的
-    # --windowed 环境里 Chrome 会先起一个引导进程再自己退掉（父进程不是它），
-    # 只看 0.25 秒会把它误判成「参数被拒」，于是明明默认浏览器是 Chrome 却
-    # 降级到了 Edge —— 用户看到的就是「凭什么不是我的 Chrome」。所以这里等到
-    # 2 秒，并且把真实退出码写进日志，下次再猜错时日志里有据可查。
-    deadline = time.monotonic() + _WINDOW_SETTLE_SECONDS
-    while time.monotonic() < deadline:
-        time.sleep(0.1)
-        if proc.poll() is not None:
-            break
-    if proc.poll() is None:
-        return proc
+        opened = bool(webbrowser.open(url))
+    except Exception:  # noqa: BLE001 - 浏览器注册表坏了也不该让程序起不来
+        opened = False
 
     if logger is not None:
-        detail = ""
-        if proc.returncode == _CHROME_BREAKPOINT_EXIT:
-            detail = "，0x%X = STATUS_BREAKPOINT（冻结环境里被沙箱初始化拒绝的特征）" % _CHROME_BREAKPOINT_EXIT
-        logger.warning(
-            "窗口进程立刻退出了（exit=%s%s，profile=%s）：%s",
-            proc.returncode,
-            detail,
-            profile_dir,
-            exe,
-        )
-    return None
-
-
-def open_window(
-    url: str,
-    profile_root: Path,
-    *,
-    prefer_plain: bool = False,
-    logger=None,
-) -> Optional[subprocess.Popen]:
-    """开一个无地址栏窗口。返回进程对象；降级到普通浏览器时返回 None。
-
-    profile_root 是**根目录**，每个浏览器在下面用自己的子目录（见 _profile_for）：
-    直接用用户默认 profile 会和已经开着的浏览器抢单实例锁，--app 的参数会被
-    已运行的实例忽略，窗口就带着地址栏跳出来。
-
-    每个候选都是「先按默认参数起一次；打包成 exe 时有且仅有这一次失败才用
-    --no-sandbox 重试同一个 profile」。为什么只能在冻结环境里重试、以及为什么
-    非重试不可，见模块 docstring 的实测记录。
-    """
-
-    frozen = _is_frozen()
-    if not prefer_plain:
-        for _name, exe in _browser_candidates():
-            profile_dir = _profile_for(profile_root, exe)
-            try:
-                profile_dir.mkdir(parents=True, exist_ok=True)
-            except OSError:
-                continue
-            _seed_profile_prefs(profile_dir)
-
-            proc = _launch_once(exe, url, profile_dir, no_sandbox=False, logger=logger)
-            if proc is not None:
-                if logger is not None:
-                    logger.info("窗口已打开：%s（pid %s）", exe, proc.pid)
-                return proc
-
-            if frozen:
-                if logger is not None:
-                    logger.warning(
-                        "打包环境里第一次没起来，用 --no-sandbox 重试同一个 profile（已降级沙箱）：%s",
-                        exe,
-                    )
-                proc = _launch_once(exe, url, profile_dir, no_sandbox=True, logger=logger)
-                if proc is not None:
-                    if logger is not None:
-                        logger.warning(
-                            "窗口已打开（已降级沙箱，仅本机页面）：%s（pid %s）", exe, proc.pid
-                        )
-                    return proc
-            if logger is not None:
-                logger.warning("换下一个浏览器：%s", exe)
-    if logger is not None:
-        logger.warning("没有可用的 Chromium 系浏览器，降级到系统默认的普通标签页")
-    webbrowser.open(url)
-    return None
+        if opened:
+            logger.info("已在默认浏览器打开：%s", url)
+        else:
+            logger.warning("没能自动打开浏览器，请手动访问：%s", url)
+    return opened
 
 
 def run(
     *,
     host: str = "127.0.0.1",
     port: int = 0,
-    prefer_plain: bool = False,
     open_browser: bool = True,
 ) -> int:
     """起服务并进入主循环。返回值是进程退出码。"""
@@ -459,19 +150,18 @@ def run(
         return 1
     logger.info("服务已就绪：%s", url)
 
-    proc: Optional[subprocess.Popen] = None
     if open_browser:
-        profile = data_paths.cache / "browser-profile"
-        proc = open_window(url, profile, prefer_plain=prefer_plain, logger=logger)
+        open_page(url, logger)
 
     try:
         if open_browser:
-            # 用户关掉窗口 -> 直接退出。这是「一个窗口、关了就没了」的关键：
-            # 否则服务在后台挂着，用户下次双击会起第二个实例。
-            _wait_for_window(proc, logger, alive=thread.is_alive)
+            # 页面点「退出」或心跳停了 -> 直接退出。否则服务会在后台挂着，
+            # 用户下次双击会起第二个实例（端口会被 _free_port 顺延，多开无害
+            # 但会留下好几个进程）。
+            _wait_for_exit(logger, alive=thread.is_alive)
         else:
-            # --no-browser：只起服务，靠 Ctrl+C 结束
-            while thread.is_alive():
+            # --no-browser：只起服务，靠 Ctrl+C 或 /api/shutdown 结束
+            while thread.is_alive() and not lifecycle.shutdown_requested():
                 time.sleep(0.5)
     except KeyboardInterrupt:
         pass
@@ -481,8 +171,7 @@ def run(
     return 0
 
 
-def _wait_for_window(
-    proc: Optional[subprocess.Popen],
+def _wait_for_exit(
     logger,
     *,
     alive: Optional[Callable[[], bool]] = None,
@@ -490,22 +179,19 @@ def _wait_for_window(
     grace: float = _GRACE_SECONDS,
     poll: float = 0.5,
 ) -> None:
-    """等到「窗口没了」为止。
+    """等到「用户不要了」为止。
 
     两条判据同时用，谁先成立谁赢：
 
-    1. **浏览器进程退出**（proc.wait）。--app 窗口是我们自己起的独立进程
-       （独立 --user-data-dir，不和用户已开的浏览器合并实例），关掉窗口它就退出。
-       但有些情况进程会赖着不走——加了扩展、后台任务、或者用户装了会驻留的
-       浏览器——所以还有第 2 条兜底。
-    2. **前端心跳停了**。页面里每 10 秒 GET 一次 /api/alive，服务端只记一个
-       时间戳；连着 silence 秒没人敲门就认定窗口已关。这条对「普通标签页」
-       模式是唯一的判据（那种模式下根本拿不到进程对象），对 --app 则用来
-       收尸赖着不走的进程。
+    1. **显式退出**（`POST /api/shutdown`）。页面上那个「退出程序」按钮打的
+       就是它，服务端只置一个进程内的 Event。这是唯一「秒退」的路径。
+    2. **前端心跳停了**。页面每 10 秒 GET 一次 /api/alive，服务端只记一个
+       时间戳；连着 silence 秒没人敲门就认定页面已关。普通标签页模式下这是
+       覆盖「用户直接把标签页关掉」的唯一判据 —— 我们拿不到浏览器进程。
 
-    注意 silence 必须显著大于浏览器对后台标签页的定时器节流上限（Chrome 对
-    隐藏超过 5 分钟的页面会节流到 5 分钟一次）—— 所以取 300 秒。窗口在前台时
-    心跳是 10 秒一次，进程退出那条判据会先把我们叫醒，用户感知是「秒退」。
+    注意 silence 必须显著大于浏览器对后台标签页的定时器节流上限（隐藏久了
+    Chrome 会压到一分钟甚至更久一次），所以取 300 秒。页面在前台时心跳是
+    10 秒一次；用户主动退出走第 1 条，感知是「秒退」。
     """
 
     beat = heartbeat.last
@@ -515,24 +201,23 @@ def _wait_for_window(
     seen_beat = False
 
     while True:
+        if lifecycle.shutdown_requested():
+            logger.info("收到退出请求，服务退出")
+            return
+
         if not seen_beat and beat() > 0.0:
             seen_beat = True
         last = beat()
 
-        if proc is not None and proc.poll() is not None:
-            logger.info("浏览器窗口已关闭，服务退出")
-            return
-
         now = time.monotonic()
         if seen_beat and now - last >= silence:
-            logger.info("前端心跳已停 %.0f 秒，认定窗口关闭，服务退出", now - last)
+            logger.info("前端心跳已停 %.0f 秒，认定页面已关，服务退出", now - last)
             return
         if not seen_beat and now - started >= grace:
-            # 一次心跳都没收到：可能是浏览器不支持 / 页面没加载出来。
-            # 没有进程可等时不能无限挂住，给一次明确的放弃；有进程则继续等它。
-            if proc is None:
-                logger.warning("前端 %0.f 秒内没有心跳，且没有窗口进程可等，服务退出", grace)
-                return
+            # 一次心跳都没收到：可能是浏览器没起来 / 页面没加载出来。
+            # 没有进程可等，不能无限挂住，给一次明确的放弃。
+            logger.warning("前端 %.0f 秒内没有心跳，服务退出", grace)
+            return
         if alive is not None and not alive():
             logger.info("服务线程已结束，退出")
             return

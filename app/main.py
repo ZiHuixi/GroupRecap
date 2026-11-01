@@ -44,7 +44,6 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="QQReport", description="群聊年度报告生成器")
     parser.add_argument("--port", type=int, default=0, help="服务端口（0 = 自动挑一个空闲的）")
     parser.add_argument("--no-browser", action="store_true", help="只起服务，不开窗口")
-    parser.add_argument("--plain-browser", action="store_true", help="用普通标签页打开，不用 --app 窗口")
     parser.add_argument("--data-dir", default="", help="数据目录（默认：程序目录下的 data）")
     parser.add_argument("--version", action="store_true", help="打印版本号后退出")
     args = parser.parse_args(argv)
@@ -71,7 +70,7 @@ def main(argv=None) -> int:
 
     from .launcher import run
 
-    return run(port=args.port, open_browser=not args.no_browser, prefer_plain=args.plain_browser)
+    return run(port=args.port, open_browser=not args.no_browser)
 
 
 if __name__ == "__main__":
