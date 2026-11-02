@@ -554,6 +554,18 @@ export async function exportPlan(id: string): Promise<PlanExportResult> {
 // （app/render/templates.py）：css / js / 数据 / 头像 / 取舍全部内联，可以拷走后
 // file:// 直开。与上面的 exportReportHtml 不是一回事 —— 那个导出的是 Vue 报告页的壳。
 
+/** 模板声明的出图方案（manifest 里 imagePlan 的摘要，GET /api/templates 带出来的）。 */
+export interface ImagePlanSummary {
+  /** 出几张。 */
+  count: number
+  /** 比例，如 3:4。 */
+  ratio: string
+  /** 画布像素尺寸，由 ratio 与 width 推出来，模板不自己写 height。 */
+  width: number
+  height: number
+  cards: { id: string; kind: string; title: string }[]
+}
+
 /** 一个可用的报告模板（GET /api/templates 的 templates 数组里的一项）。 */
 export interface TemplateInfo {
   id: string
@@ -565,12 +577,36 @@ export interface TemplateInfo {
   supports?: number
   accent?: string
   accent2?: string
+  /** 出图方案；模板没声明 imagePlan（或声明是坏的）时是 null —— 这种模板不出图。 */
+  images?: ImagePlanSummary | null
 }
 
 export interface TemplateListResult {
   templates: TemplateInfo[]
   /** 后端建议的默认模板 id；一个模板都没有时是空串。 */
   fallback: string
+}
+
+/** 把接口给的出图摘要收成强类型；坏数据当「不出图」，不抛（列模板不该因此失败）。 */
+function readImagePlan(raw: unknown): ImagePlanSummary | null {
+  if (!raw || typeof raw !== 'object') return null
+  const box = raw as Record<string, unknown>
+  const count = Number(box.count) || 0
+  if (count <= 0) return null
+  const cards = Array.isArray(box.cards) ? box.cards : []
+  return {
+    count,
+    ratio: String(box.ratio ?? ''),
+    width: Number(box.width) || 0,
+    height: Number(box.height) || 0,
+    cards: cards
+      .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
+      .map((x) => ({
+        id: String(x.id ?? ''),
+        kind: String(x.kind ?? ''),
+        title: String(x.title ?? '')
+      }))
+  }
 }
 
 /** 列出可用模板。读不出 manifest 的坏模板后端已经跳过了，这里不会再撞上白屏目录。 */
@@ -595,7 +631,8 @@ export async function fetchTemplates(): Promise<TemplateListResult> {
       scenes: Number(x.scenes) || 0,
       supports: Number(x.supports) || 0,
       accent: String(x.accent ?? ''),
-      accent2: String(x.accent2 ?? '')
+      accent2: String(x.accent2 ?? ''),
+      images: readImagePlan(x.images)
     }))
     .filter((t) => t.id)
   const fallback = String(data.default ?? '') || (templates[0]?.id ?? '')
@@ -610,6 +647,61 @@ export interface TemplateExportResult extends PlanExportResult {
   htmlPath: string
   htmlDir: string
   htmlBytes: number
+}
+
+/** 按模板 imagePlan 出的一批图片（POST /export/{id}/images 的结果）。 */
+export interface ImageExportResult {
+  reportId: string
+  template: string
+  ratio: string
+  width: number
+  height: number
+  count: number
+  /** 逐张落盘结果（文件名 + 绝对路径 + 字节数）。 */
+  images: { name: string; path: string; bytes: number }[]
+  /** 写入目录（data/exports/）。 */
+  dir: string
+}
+
+/**
+ * 按模板声明的 imagePlan 出一批 PNG。
+ *
+ * 与出 HTML 的区别：HTML 是把模板页面拼成单文件；图片是模板**自己定义**的版面
+ * （几张、什么比例、每张取哪些块），不是截图，所以这条路完全不启浏览器。
+ * 后端同样会重写 reports/<id>.json，效果是「导出成品 + 顺带把正式报告定稿」。
+ */
+export async function exportImages(id: string, template = ''): Promise<ImageExportResult> {
+  const url =
+    API_BASE +
+    '/export/' +
+    encodeURIComponent(id) +
+    '/images' +
+    (template ? '?template=' + encodeURIComponent(template) : '')
+  let res: Response
+  try {
+    res = await fetch(url, { method: 'POST' })
+  } catch {
+    throw new ApiError('连不上后端服务')
+  }
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  const data = (await res.json()) as Record<string, unknown>
+  const rows = Array.isArray(data.images) ? data.images : []
+  return {
+    reportId: String(data.report_id ?? id),
+    template: String(data.template ?? template),
+    ratio: String(data.ratio ?? ''),
+    width: Number(data.width) || 0,
+    height: Number(data.height) || 0,
+    count: Number(data.count) || rows.length,
+    images: rows
+      .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
+      .map((x) => ({
+        name: String(x.name ?? ''),
+        path: String(x.path ?? ''),
+        bytes: Number(x.bytes) || 0
+      })),
+    dir: String(data.dir ?? '')
+  }
 }
 
 /**

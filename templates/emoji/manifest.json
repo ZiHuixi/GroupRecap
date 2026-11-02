@@ -493,6 +493,163 @@
     },
     "cells": {}
   },
+  "imagePlan": {
+    "ratio": "3:4",
+    "width": 1080,
+    "count": 12,
+    "cards": [
+      {
+        "id": "cover",
+        "kind": "cover",
+        "label": "封面",
+        "title": "年度表情报告",
+        "lede": "这一年，我们用表情说话。",
+        "glyph": "😭",
+        "blocks": [
+          "group.profile",
+          "group.span",
+          "group.volume"
+        ]
+      },
+      {
+        "id": "overview",
+        "kind": "feature",
+        "label": "表情总览",
+        "title": "这一年，我们发了多少表情",
+        "lede": "每一次按下表情键，都是一句话的替身。",
+        "glyph": "😭",
+        "blocks": [
+          "emoji.overview",
+          "emoji.cats"
+        ]
+      },
+      {
+        "id": "champion",
+        "kind": "feature",
+        "label": "年度表情",
+        "title": "全群共用一张脸",
+        "lede": "用得最多的那个，就是这个群的共同表情。",
+        "glyph": "😡",
+        "blocks": [
+          "emoji.champion",
+          "emoji.multi"
+        ]
+      },
+      {
+        "id": "heat",
+        "kind": "heat",
+        "label": "热力图",
+        "title": "什么时候最想发表情",
+        "lede": "星期与小时的交叉，颜色越深说明越多。",
+        "glyph": "🔥",
+        "blocks": [
+          "emoji.heat",
+          "emoji.byHour",
+          "time.weekday"
+        ]
+      },
+      {
+        "id": "people",
+        "kind": "people",
+        "label": "人物",
+        "title": "谁在用表情说话",
+        "lede": "表情榜上的前几名，通常是群里最会接话的人。",
+        "glyph": "🙋",
+        "blocks": [
+          "board.talkative",
+          "board.emoji_king",
+          "board.interact_sent"
+        ]
+      },
+      {
+        "id": "meme",
+        "kind": "boards",
+        "label": "梗",
+        "title": "只有这个群懂的梗",
+        "lede": "被反复搬用的整句，就是群里的暗号。",
+        "glyph": "😂",
+        "blocks": [
+          "board.meme",
+          "meme.verdicts"
+        ]
+      },
+      {
+        "id": "meme2",
+        "kind": "boards",
+        "label": "短梗与数字串",
+        "title": "两个字也算梗",
+        "lede": "短梗靠框架，数字梗靠裸发。",
+        "glyph": "🤣",
+        "blocks": [
+          "meme.short",
+          "meme.numeric"
+        ]
+      },
+      {
+        "id": "words",
+        "kind": "boards",
+        "label": "用词",
+        "title": "最高频的那几个字",
+        "lede": "把口头禅抽出来，就看见了这个群的语气。",
+        "glyph": "💬",
+        "blocks": [
+          "word.frequency",
+          "meme.long"
+        ]
+      },
+      {
+        "id": "chain",
+        "kind": "boards",
+        "label": "接龙与复读",
+        "title": "谁起的头，谁跟到底",
+        "lede": "复读是一种集体默契，起头的人往往只发一次。",
+        "glyph": "🔁",
+        "blocks": [
+          "board.chain",
+          "board.repeat",
+          "board.repeat_initiators"
+        ]
+      },
+      {
+        "id": "time",
+        "kind": "bars",
+        "label": "作息",
+        "title": "这个群什么时候醒着",
+        "lede": "按小时、按月、按星期，三条曲线说清作息。",
+        "glyph": "🕐",
+        "blocks": [
+          "time.hour",
+          "time.month",
+          "time.weekday"
+        ]
+      },
+      {
+        "id": "files",
+        "kind": "boards",
+        "label": "文件与撤回",
+        "title": "这个群到底存了多少东西",
+        "lede": "最大的那份、最多的那个、以及没说完就收回的。",
+        "glyph": "📦",
+        "blocks": [
+          "board.storage",
+          "board.biggest_file",
+          "board.recall"
+        ]
+      },
+      {
+        "id": "end",
+        "kind": "ending",
+        "label": "结尾",
+        "title": "明年见",
+        "lede": "这是我们一起走过的又一年。",
+        "glyph": "💛",
+        "blocks": [
+          "group.span",
+          "group.notices"
+        ]
+      }
+    ]
+  },
   "layout": [
     {
       "id": "cover",

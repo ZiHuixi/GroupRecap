@@ -433,3 +433,94 @@ def test_导出单文件_HTML_名字可自定义(api, report) -> None:
     assert resp.status_code == 200, resp.text
     saved = Path(resp.json()["htmlPath"])
     assert saved.name == report_id + "-群名.html"
+
+
+# --------------------------------------------------------------- 出图（imagePlan）
+
+
+def test_模板列表带出图摘要(api) -> None:
+    """前端靠这一行决定「导出图片」按钮能不能点。"""
+
+    body = api.client.get("/api/templates").json()
+    row = body["templates"][0]
+    images = row["images"]
+    assert images is not None
+    assert images["count"] == 12
+    assert images["ratio"] == "3:4"
+    assert images["width"] == 1080 and images["height"] == 1440
+    #: 只暴露画下拉要的字段，整份 manifest 不进接口
+    assert set(images["cards"][0]) == {"id", "kind", "title"}
+
+
+def test_导出图片出一批_PNG(api, report) -> None:
+    """图片由模板定义版面，不是截图 —— 这条路上完全不启浏览器。"""
+
+    pytest.importorskip("PIL")
+    report_id, _ = report
+    resp = api.client.post("/api/export/%s/images" % report_id)
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["ok"] is True
+    assert body["template"] == "emoji"
+    assert body["ratio"] == "3:4"
+    assert body["count"] == len(body["images"]) == 12
+    for row in body["images"]:
+        saved = Path(row["path"])
+        assert saved.is_file(), row
+        assert saved.suffix == ".png"
+        assert saved.name.startswith(report_id + "-emoji-")
+        assert saved.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+        assert row["bytes"] > 1000
+
+
+def test_导出图片跟着_plan_走(api, report) -> None:
+    """取舍页关掉的榜，图片里也不该出现 —— 与 HTML 用同一份最终报告。"""
+
+    pytest.importorskip("PIL")
+    report_id, _ = report
+    api.client.post(
+        "/api/plan/%s" % report_id,
+        json={"boards": [{"key": "talkative", "on": False}]},
+    )
+    resp = api.client.post("/api/export/%s/images" % report_id)
+    assert resp.status_code == 200, resp.text
+    payload = json.loads(
+        (api.data_root / "reports" / (report_id + ".json")).read_text(encoding="utf-8")
+    )
+    assert "talkative" not in payload["leaderboards"]
+
+
+def test_导出图片_拒绝非法_id(api) -> None:
+    resp = api.client.post("/api/export/%s/images" % ("x" * 80))
+    assert resp.status_code == 404
+    assert list((api.data_root / "exports").iterdir()) == []
+
+
+def test_导出图片_候选包不存在时_404(api) -> None:
+    assert api.client.post("/api/export/20260101-nope/images").status_code == 404
+
+
+def test_模板没声明_imagePlan_时_503(api, report, tmp_path, monkeypatch) -> None:
+    """「这个模板不出图」是模板的性质，不是用户请求错，所以是 503 不是 400。"""
+
+    box = tmp_path / "plain"
+    box.mkdir(parents=True)
+    (box / "manifest.json").write_text(
+        json.dumps({"id": "plain", "name": "素模板", "supports": ["group.profile"]}),
+        encoding="utf-8",
+    )
+    (box / "index.html").write_text("<html></html>", encoding="utf-8")
+
+    real_dir = templates_module.template_dir
+
+    def fake_dir(template_id, root=None):
+        if template_id == "plain":
+            return box
+        return real_dir(template_id, root)
+
+    monkeypatch.setattr(templates_module, "template_dir", fake_dir)
+    report_id, _ = report
+    resp = api.client.post("/api/export/%s/images?template=plain" % report_id)
+    assert resp.status_code == 503, resp.text
+    assert "imagePlan" in resp.json()["detail"]
+    assert list((api.data_root / "exports").iterdir()) == []
