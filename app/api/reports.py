@@ -19,6 +19,7 @@
 * POST /api/plan/{id}              保存取舍方案（幂等整体覆盖）
 * POST /api/export/{id}            按取舍渲染出最终报告，写 reports/<id>.json
 * POST /api/export/{id}/html       按取舍渲染出单文件 HTML（模板 30 屏，可离线直开）
+* POST /api/export/{id}/images     按模板的 imagePlan 出一批 PNG（不是截图，模板自己定义版面）
 * GET  /api/templates              可用的报告模板列表（前端「选模板」用）
 * GET  /api/report/{id}/words      热词（给「拼词微调」面板用）
 * POST /api/report/{id}/words/merge  手工合并两个词
@@ -78,6 +79,7 @@ from ..pipeline import (
 from ..render import avatars as avatars_module
 from ..render import candidates as candidates_module
 from ..render import exports as exports_module
+from ..render import images as images_module
 from ..render import plans as plans_module
 from ..render import templates as templates_module
 from .jobs import REGISTRY, start_job
@@ -1919,3 +1921,77 @@ async def export_plan_html(
     )
     return summary
 
+
+@router.post("/export/{report_id}/images")
+async def export_plan_images(
+    report_id: str,
+    request: Request,
+    template: str = Query(""),
+) -> Dict[str, Any]:
+    """按模板的 imagePlan 出**一批 PNG**，写到 data/exports/。
+
+    与出 HTML 的区别：HTML 是「把网页打印出来」，图片是模板**自己定义**的版面
+    （几张、什么比例、每张从哪些块取素材），不是截图 —— 所以这条路完全不启浏览器。
+
+    report 取**取舍之后**的版本（_build_final_report 已经套过 plan、内联过头像），
+    这里只按「有没有数据」决定画不画。模板没声明 imagePlan 时给 503：这是「模板
+    不提供图片」，不是用户请求错。
+    """
+
+    if not _REPORT_ID_RE.match(str(report_id or "")):
+        raise _bad("没有这个报告: %s" % report_id, 404)
+
+    wanted = str(template or "").strip()
+    try:
+        if not wanted:
+            wanted = templates_module.default_template()
+        manifest = templates_module.read_manifest(
+            templates_module.template_dir(wanted)
+        )
+    except templates_module.TemplateError as exc:
+        raise _bad("模板读不出来：%s" % exc, 503) from exc
+
+    try:
+        plan = images_module.normalize_plan(manifest)
+    except images_module.ImageError as exc:
+        raise _bad("模板的出图声明有问题：%s" % exc, 503) from exc
+    if not plan:
+        raise _bad("模板「%s」没有声明 imagePlan，不出图" % wanted, 503)
+
+    report, _plan = _build_final_report(report_id, request)
+    #: 与出 HTML 同一条规矩：导出了成品 = 这份报告的最终形态确定了，
+    #: reports/<rid>.json 必须一起更新，否则刷新页面看到的还是取舍前的内容。
+    _write_final_report(report_id, report, request)
+    candidates_dir = _paths(request).candidates / report_id / "avatars"
+    try:
+        files = images_module.render_images(
+            manifest,
+            report,
+            avatars_dir=str(candidates_dir) if candidates_dir.is_dir() else None,
+        )
+    except images_module.ImageError as exc:
+        raise _bad("出图失败：%s" % exc, 503) from exc
+
+    written: List[Dict[str, Any]] = []
+    try:
+        for file_name, data in files:
+            target = exports_module.write_export(
+                _paths(request).exports, report_id, "%s-%s" % (wanted, file_name[:-4]), ".png", data
+            )
+            written.append({"name": target.name, "path": str(target), "bytes": len(data)})
+    except ValueError as exc:
+        raise _bad(str(exc)) from exc
+    except OSError as exc:
+        raise _bad("导出写盘失败：%s" % exc, 500) from exc
+
+    return {
+        "ok": True,
+        "report_id": report_id,
+        "template": wanted,
+        "ratio": plan["ratio"],
+        "width": plan["width"],
+        "height": plan["height"],
+        "count": len(written),
+        "images": written,
+        "dir": str(_paths(request).exports),
+    }

@@ -162,9 +162,27 @@ def list_templates(root: Optional[Path] = None) -> List[Dict[str, Any]]:
                 "supports": len(supports),
                 "accent": str(theme.get("accent") or ""),
                 "accent2": str(theme.get("accent2") or ""),
+                "images": _image_summary(manifest),
             }
         )
     return rows
+
+
+def _image_summary(manifest: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """模板声明的出图计划（几张、什么比例）。没声明就是 None —— 这个模板不出图。
+
+    惰性导入 images：它会拖进 canvas（进而拖进 Pillow 的惰性导入），而「列模板」
+    这件事不该为了一个下拉框把出图那套东西全拉起来。
+    """
+
+    try:
+        from . import images as images_module
+    except Exception:  # noqa: BLE001 - 出图模块有问题不该拖垮模板列表
+        return None
+    try:
+        return images_module.plan_for_api(manifest)
+    except Exception:  # noqa: BLE001 - 坏声明在出图那一刻再报，列表里如实给 None
+        return None
 
 
 def default_template(root: Optional[Path] = None) -> str:

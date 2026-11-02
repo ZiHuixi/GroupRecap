@@ -14,7 +14,7 @@ import Avatar from '../components/Avatar.vue'
 import BoardCard from '../components/BoardCard.vue'
 import ReanalyzeBox from '../components/ReanalyzeBox.vue'
 import {
-  avatarUrl, exportPlan, exportTemplateHtml, fetchCandidates, fetchPlan, fetchReport,
+  avatarUrl, exportImages, exportPlan, exportTemplateHtml, fetchCandidates, fetchPlan, fetchReport,
   fetchTemplates, savePlan
 } from '../api'
 import type { TemplateInfo } from '../api'
@@ -52,8 +52,8 @@ const exportError = ref('')
 //: 不直接拦死：用旧结果导出也是一个真实需求（只是必须先讲清楚）。
 const dirtyParams = ref<string[]>([])
 const askDirty = ref(false)
-//: 脏参数提示条上点「就用旧结果导出」时该走哪条导出路：'report' | 'template'。
-const dirtyIntent = ref<'report' | 'template'>('report')
+//: 脏参数提示条上点「就用旧结果导出」时该走哪条导出路：'report' | 'template' | 'images'。
+const dirtyIntent = ref<'report' | 'template' | 'images'>('report')
 const reanalyzeRef = ref<{ expand: () => void } | null>(null)
 //: 导出「单文件」用的报告模板。取舍页才是取舍的源头，所以这里也放一个入口：
 //: 用户调完榜序/标题后可以直接出成品，不必先绕回报告页。
@@ -63,6 +63,9 @@ const templateError = ref('')
 const busyTemplate = ref(false)
 const templateOk = ref('')
 const templateReady = computed(() => templates.value.length > 0)
+//: 当前选中的模板声明了 imagePlan 才出得了图；null = 这个模板不出图。
+const imagePlan = computed(() => templates.value.find((t) => t.id === templateId.value)?.images ?? null)
+const imagesReady = computed(() => !!imagePlan.value)
 
 const showPreview = ref(false)
 const opened = ref<Record<string, boolean>>({})
@@ -485,6 +488,7 @@ async function exportAnyway() {
   const wanted = dirtyIntent.value
   dirtyIntent.value = 'report'
   if (wanted === 'template') await doExportTemplate(true)
+  else if (wanted === 'images') await doExportImages(true)
   else await doExport(true)
 }
 
@@ -522,6 +526,42 @@ async function doExportTemplate(force = false) {
       ? (result.htmlBytes / 1024 / 1024).toFixed(1) + ' MB'
       : Math.round(result.htmlBytes / 1024) + ' KB'
     templateOk.value = `已导出 ${result.name}（${size}）到 ${result.htmlDir}`
+    setTimeout(() => (templateOk.value = ''), 10000)
+  } catch (err) {
+    exportError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    busyTemplate.value = false
+  }
+}
+
+/**
+ * 按模板的出图方案出一批 PNG（POST /export/{id}/images）。
+ *
+ * 与 doExportTemplate 并列：那条出的是单文件 HTML（浏览器里看），这条出的是
+ * 模板自己定义的版面（几张、什么比例、每张取哪些块），不是截图。两者都先把
+ * 脏参数问一遍，因为它们印的都是**这一次分析**的结果。
+ */
+async function doExportImages(force = false) {
+  if (busyTemplate.value || exporting.value || loading.value) return
+  if (!force && dirtyParams.value.length) {
+    dirtyIntent.value = 'images'
+    askDirty.value = true
+    return
+  }
+  askDirty.value = false
+  busyTemplate.value = true
+  templateOk.value = ''
+  exportError.value = ''
+  try {
+    await flushSave()
+    if (saveError.value) throw new Error(saveError.value)
+    const result = await exportImages(reportId.value, templateId.value)
+    saveRemembered(plan.value, order.value)
+    const total = result.images.reduce((sum, row) => sum + row.bytes, 0)
+    const size = total >= 1024 * 1024
+      ? (total / 1024 / 1024).toFixed(1) + ' MB'
+      : Math.round(total / 1024) + ' KB'
+    templateOk.value = `已导出 ${result.count} 张图（${result.width}×${result.height}，共 ${size}）到 ${result.dir}`
     setTimeout(() => (templateOk.value = ''), 10000)
   } catch (err) {
     exportError.value = err instanceof Error ? err.message : String(err)
@@ -812,6 +852,25 @@ async function doExport(force = false) {
             @click="doExportTemplate()"
           >
             {{ busyTemplate ? '正在生成…' : '导出单文件' }}
+          </button>
+          <button
+            class="btn btn-sm"
+            type="button"
+            :disabled="busyTemplate || exporting || loading || !imagesReady"
+            :title="
+              !templateReady
+                ? templateError || '没有可用的报告模板'
+                : !imagesReady
+                  ? '这个模板没有声明出图方案（imagePlan）'
+                  : '按这个模板的版式出一批 PNG（' +
+                    (imagePlan?.count ?? 0) +
+                    ' 张，' +
+                    (imagePlan?.ratio ?? '') +
+                    '）'
+            "
+            @click="doExportImages()"
+          >
+            {{ busyTemplate ? '正在生成…' : '导出图片' }}
           </button>
 
           <button class="btn btn-primary" type="button" :disabled="exporting || busyTemplate || loading" @click="doExport()">
