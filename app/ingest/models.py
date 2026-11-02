@@ -160,7 +160,11 @@ class NormalizedMessage:
     system_subtype: Optional[int] = None
     image_count: int = 0
     sticker_count: int = 0
+    #: QQ 自带表情个数（face 元素）。
     face_count: int = 0
+    #: QQ 表情商城表情个数（market_face 元素）。与 face 分开：两者是不同的
+    #: 表情来源，混成一个数就再也拆不开。
+    market_face_count: int = 0
     forward_count: int = 0
     forward_message_count: int = 0
     card_title: str = ""

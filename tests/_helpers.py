@@ -76,7 +76,22 @@ def forward_element(title: str = "聊天记录", message_count: int = 3) -> Dict
 
 
 def face_element(face_id: str = "1", name: str = "[微笑]") -> Dict[str, Any]:
+    """QQ 自带表情（face 元素）。"""
+
     return {"type": "face", "data": {"id": face_id, "name": name}}
+
+
+def market_face_element(name: str = "[聪明]", pack: str = "小黄脸") -> Dict[str, Any]:
+    """QQ 表情商城表情（market_face 元素）。与 face 是两种元素。"""
+
+    return {
+        "type": "market_face",
+        "data": {
+            "name": name,
+            "packName": pack,
+            "url": "https://gxh.vip.qq.com/club/item/parcel/item/%s.png" % name,
+        },
+    }
 
 
 # ------------------------------------------------------------- 消息构造器

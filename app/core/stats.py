@@ -23,7 +23,7 @@
 | replied        | 按被回复次数       | 被他人 reply 引用的次数                       |
 | at_sender      | 按发出 @ 次数      | 发出的 @ 次数（按 at 元素计）                 |
 | at_received    | 按被 @ 次数        | 被 @ 的次数                                   |
-| emoji_king     | 按表情个数         | face + market_face 元素数 + sticker 数        |
+| emoji_king     | 按贴纸个数         | 收藏表情包（sticker）张数，不含 QQ 自带表情    |
 | link_sharer    | 按带链接消息数     | 含链接的消息条数                              |
 | night_owl      | 按深夜消息数       | 0-5 点消息条数（Asia/Shanghai）               |
 | early_bird     | 按清晨消息数       | 6-8 点消息条数（Asia/Shanghai）               |
@@ -61,7 +61,7 @@ LEADERBOARD_TITLES: Tuple[Tuple[str, str, str], ...] = (
     ("replied", "按被回复次数", "次"),
     ("at_sender", "按发出 @ 次数", "次"),
     ("at_received", "按被 @ 次数", "次"),
-    ("emoji_king", "按表情个数", "个"),
+    ("emoji_king", "按贴纸个数", "个"),
     ("link_sharer", "按带链接消息数", "条"),
     ("night_owl", "按深夜消息数", "条"),
     ("early_bird", "按清晨消息数", "条"),
@@ -113,6 +113,7 @@ class _Bucket:
     at_sent: int = 0
     at_received: int = 0
     face_count: int = 0
+    market_face_count: int = 0
     link_count: int = 0
     night_count: int = 0
     morning_count: int = 0
@@ -268,6 +269,7 @@ def compute_leaderboards(
         bucket.image_count += msg.image_count
         bucket.sticker_count += msg.sticker_count
         bucket.face_count += msg.face_count
+        bucket.market_face_count += msg.market_face_count
         bucket.forward_count += msg.forward_count
         if msg.reply_to is not None:
             bucket.reply_count += 1
@@ -323,7 +325,9 @@ def _metric(board_key: str, bucket: _Bucket) -> float:
     if board_key == "at_received":
         return float(bucket.at_received)
     if board_key == "emoji_king":
-        return float(bucket.face_count + bucket.sticker_count)
+        # 口径：只数贴纸（收藏表情包）。QQ 自带表情与商城表情属于 E 组
+        # 的独立分析项（H-4），不再混进「表情之王」。
+        return float(bucket.sticker_count)
     if board_key == "link_sharer":
         return float(bucket.link_count)
     if board_key == "night_owl":

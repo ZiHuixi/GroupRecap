@@ -155,6 +155,7 @@ def normalize_message(raw: Dict[str, Any], index: int) -> NormalizedMessage:
         image_count=summary.image_count,
         sticker_count=summary.sticker_count,
         face_count=summary.face_count,
+        market_face_count=summary.market_face_count,
         forward_count=summary.forward_count,
         forward_message_count=summary.forward_message_count,
         card_title=summary.card_title,
