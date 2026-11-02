@@ -36,6 +36,7 @@ from tests._helpers import (
     forward_element,
     image_element,
     leaderboard_fixture,
+    market_face_element,
     msg,
     reply_element,
     system_element,
@@ -110,6 +111,37 @@ def test_sticker_is_not_counted_as_image() -> None:
     assert message.kind is MessageKind.STICKER
     assert message.image_count == 0
     assert message.sticker_count == 1
+
+
+def test_face_and_market_face_are_counted_separately() -> None:
+    """H-0：QQ 自带表情与商城表情是两种元素，必须分开计数。
+
+    旧版把两者合成一个 face_count（实测 kept 里合计 987 = 800 + 187），
+    导致「自带表情用了多少」根本拿不到。
+    """
+
+    raw = msg(
+        msg_id="m1",
+        seq=1,
+        ts=TS_2026_10_27_0600Z,
+        sender=user("10001", "甲"),
+        elements=[face_element(), face_element("2", "[撇嘴]"), market_face_element()],
+    )
+    message = normalize_message(raw, 0)
+    assert message.kind is MessageKind.FACE
+    assert message.face_count == 2
+    assert message.market_face_count == 1
+
+
+def test_market_face_alone_still_classifies_as_face() -> None:
+    """只有商城表情时也要判成 FACE（不能掉进「其它」）。"""
+
+    summary = summarize_elements(
+        [market_face_element()], is_system=False, declared_type="text"
+    )
+    assert summary.kind is MessageKind.FACE
+    assert summary.face_count == 0
+    assert summary.market_face_count == 1
 
 
 def test_text_element_wins_over_declared_type() -> None:

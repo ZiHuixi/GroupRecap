@@ -108,3 +108,7 @@ logs/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# 本地服务日志（开发时 nohup 起服务用）
+_srv.err
+_srv.log

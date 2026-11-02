@@ -37,7 +37,11 @@ class ElementSummary:
     resources: Tuple[Resource, ...] = ()
     image_count: int = 0
     sticker_count: int = 0
+    #: QQ 自带表情（face 元素）。与 market_face 分开计数：这两类在导出里是
+    #: 两种元素，混在一起就再也分不出「自带表情用了多少」。
     face_count: int = 0
+    #: QQ 表情商城（market_face 元素）。表情包的包名与名字都在这个元素里。
+    market_face_count: int = 0
     forward_count: int = 0
     forward_message_count: int = 0
     card_title: str = ""
@@ -187,6 +191,7 @@ def summarize_elements(
                         image_count=0,
                         sticker_count=0,
                         face_count=0,
+                        market_face_count=0,
                         forward_count=0,
                         card_title="",
                         has_video=False,
@@ -211,6 +216,7 @@ def summarize_elements(
     image_count = 0
     sticker_count = 0
     face_count = 0
+    market_face_count = 0
     forward_count = 0
     forward_message_count = 0
     card_title = ""
@@ -256,8 +262,11 @@ def summarize_elements(
         # 前后的连续文本：它们与 at / reply 一样属于「内联元素」，不触发下面的
         # flush。这两支必须先于 flush 处理，否则「文字 + 表情 + 文字」会被
         # 拆成两段（实测 81106 条里会有 11 条多出换行）。
-        if etype == "face" or etype == "market_face":
+        if etype == "face":
             face_count += 1
+            continue
+        if etype == "market_face":
+            market_face_count += 1
             continue
 
         # 其余元素（image / json / forward / video …）在正文两侧插换行：
@@ -338,6 +347,7 @@ def summarize_elements(
         image_count=image_count,
         sticker_count=sticker_count,
         face_count=face_count,
+        market_face_count=market_face_count,
         forward_count=forward_count,
         card_title=card_title,
         has_video=has_video,
@@ -356,6 +366,7 @@ def summarize_elements(
         image_count=image_count,
         sticker_count=sticker_count,
         face_count=face_count,
+        market_face_count=market_face_count,
         forward_count=forward_count,
         forward_message_count=forward_message_count,
         card_title=card_title,
@@ -376,6 +387,7 @@ def _classify(
     image_count: int,
     sticker_count: int,
     face_count: int,
+    market_face_count: int,
     forward_count: int,
     card_title: str,
     has_video: bool,
@@ -402,7 +414,7 @@ def _classify(
         return MessageKind.STICKER
     if image_count:
         return MessageKind.IMAGE
-    if face_count:
+    if face_count or market_face_count:
         return MessageKind.FACE
     if has_video:
         return MessageKind.VIDEO
