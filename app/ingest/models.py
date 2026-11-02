@@ -168,6 +168,8 @@ class NormalizedMessage:
     forward_count: int = 0
     forward_message_count: int = 0
     card_title: str = ""
+    #: 卡片链接（json 卡片才有），用于「链接域名」「卡片来源」两类分析项。
+    card_url: str = ""
     has_video: bool = False
     has_audio: bool = False
     has_file: bool = False

@@ -15,6 +15,7 @@
 * GET  /api/report/{id}/exports    这份报告已经导出过哪些文件
 * POST /api/export/reveal          在系统文件管理器里定位一个导出文件
 * GET  /api/candidates/{id}        取舍界面的素材（候选包原样返回）
+* GET  /api/blocks                 分析项目录（133 项的域名/名称/原语/默认开关）
 * GET  /api/plan/{id}              读取舍方案（没有就返回 null）
 * POST /api/plan/{id}              保存取舍方案（幂等整体覆盖）
 * POST /api/export/{id}            按取舍渲染出最终报告，写 reports/<id>.json
@@ -77,6 +78,7 @@ from ..pipeline import (
     run_analysis,
 )
 from ..render import avatars as avatars_module
+from ..render import blocks as blocks_module
 from ..render import candidates as candidates_module
 from ..render import exports as exports_module
 from ..render import images as images_module
@@ -1672,6 +1674,16 @@ async def get_candidates(report_id: str, request: Request) -> Dict[str, Any]:
     return _load_candidates(report_id, request)
 
 
+@router.get("/blocks")
+async def get_blocks() -> Dict[str, Any]:
+    """分析项目录：133 项的域 / 名称 / 原语 / 默认开关。
+
+    取舍页只靠这一份渲染，前端不硬编码任何分析项 —— 加一项只改
+    app/core/insights/meta.py 与对应域模块，接口自动跟上。
+    """
+
+    return blocks_module.describe()
+
 @router.get("/plan/{report_id}")
 async def get_plan(report_id: str, request: Request) -> Dict[str, Any]:
     """读取舍方案。没有 plan 不算错误（用户还没改过任何东西），返回 null。"""
@@ -1704,11 +1716,15 @@ async def save_plan(report_id: str, request: Request) -> Dict[str, Any]:
     #: 从候选包取榜的 key 顺序：它决定「推荐顺序」，也是未知榜的过滤器。
     #: 候选包读不到就退化成只做形状裁剪 —— 保存偏好本身不该因为读不到候选包失败。
     try:
-        board_keys = plans_module.board_keys_from(_load_candidates(report_id, request))
+        candidate = _load_candidates(report_id, request)
     except HTTPException:
-        board_keys = []
+        board_keys: List[str] = []
+        block_keys: List[str] = []
+    else:
+        board_keys = plans_module.board_keys_from(candidate)
+        block_keys = blocks_module.block_keys_from(candidate)
 
-    plan = plans_module.normalize_plan(payload, board_keys)
+    plan = plans_module.normalize_plan(payload, board_keys, block_keys)
     path = plans_module.write_plan(plans_root, report_id, plan)
     return {"ok": True, "report_id": report_id, "plan": plan, "path": str(path)}
 

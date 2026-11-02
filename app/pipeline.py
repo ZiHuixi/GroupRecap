@@ -45,6 +45,7 @@ from .core.shortmeme import (
 from .core.wordpair import WordPairOptions, mine_word_pairs
 from .core.stats import calendar_distribution, compute_leaderboards
 from .core.words import WordMiner, WordMiningOptions, finalize_word_frequency
+from .core.insights import build_insights as build_insights_report
 from .ingest.filters import FilterRules, apply_filters, detect_bots
 from .ingest.identity import build_identity_index
 from .ingest.privacy import PrivacyPolicy, apply_privacy
@@ -53,22 +54,23 @@ from .render.avatars import load_avatars
 from .render.plans import apply_plan
 from .render.report import TimingBreakdown, build_report
 
-#: 十三段的顺序与「预估占比」。占比只用来把进度条做得像回事：
+#: 十四段的顺序与「预估占比」。占比只用来把进度条做得像回事：
 #: 真实耗时与语料相关（词多则 words 段长），这里取的是 8 万条语料的实测比例。
 STAGES: Tuple[Tuple[str, str, float], ...] = (
-    ("load", "读取导出文件", 0.12),
-    ("identity", "合并同一人的多个群名片", 0.02),
-    ("filter", "剔除系统消息与机器人", 0.03),
-    ("segment", "分词", 0.16),
-    ("words", "发现新词与热词", 0.22),
-    ("stats", "计算 13 个常规榜", 0.04),
-    ("emoji", "扫表情维度", 0.03),
-    ("memes", "挖长梗与短梗", 0.12),
-    ("chains", "找接龙与复读", 0.05),
-    ("avatars", "处理头像", 0.05),
-    ("render", "组装报告", 0.06),
-    ("privacy", "隐私裁剪", 0.02),
-    ("save", "写入报告文件", 0.08),
+    ("load", "读取导出文件", 0.09),
+    ("identity", "合并同一人的多个群名片", 0.01),
+    ("filter", "剔除系统消息与机器人", 0.015),
+    ("segment", "分词", 0.12),
+    ("words", "发现新词与热词", 0.30),
+    ("stats", "计算 13 个常规榜", 0.005),
+    ("emoji", "扫表情维度", 0.01),
+    ("memes", "挖长梗与短梗", 0.175),
+    ("chains", "找接龙与复读", 0.025),
+    ("insights", "计算分析项", 0.22),
+    ("avatars", "处理头像", 0.015),
+    ("render", "组装报告", 0.005),
+    ("privacy", "隐私裁剪", 0.005),
+    ("save", "写入报告文件", 0.005),
 )
 
 #: 进度回调的签名：stage key / 中文说明 / 0~1 的总进度
@@ -87,7 +89,7 @@ class _Progress:
 
     取消只在**段边界**生效：每段的实现是纯函数、内部没有埋检查点，硬要中断
     只能靠线程 kill（Python 里不可控，且会把写了一半的 json 留在磁盘上）。
-    13 段的实测耗时里最长一段（words）约 2.2 秒、memes 约 1.8 秒，所以点了
+    14 段的实测耗时里最长一段（words）约 8 秒、insights 约 6 秒，所以点了
     取消到真的停下来最多等一段——这个延迟换来的是「报告要么完整、要么不存在」，
     比「取消后留下半份文件」更值得。
     """
@@ -309,6 +311,11 @@ class RunCache:
     chains: Any = None
     repeats: Any = None
 
+    # ---- insights：133 个分析项（只依赖 l1 的 kept + identity + texts/tokens）
+    blocks: Any = None
+    #: 与 emoji_done 同理：分析项一条都产不出时产物是空的，但「算过了」可复用。
+    insights_done: bool = False
+
     # ---- avatars
     avatar_data: Dict[str, str] = field(default_factory=dict)
     avatar_bytes: int = 0
@@ -371,6 +378,8 @@ class RunCache:
         self.numerics = None
         self.chains = None
         self.repeats = None
+        self.blocks = None
+        self.insights_done = False
         self.avatar_data = {}
         self.avatar_bytes = 0
         self.avatar_source = 0
@@ -432,6 +441,7 @@ _LAYER_DEPS: Dict[str, Tuple[str, ...]] = {
     "memes1": ("l1",),
     "memes2": ("memes1",),
     "chains": ("l1",),
+    "insights": ("l1",),
     "wordpairs": ("l1",),
     "avatars": ("l1",),
     "render": (),
@@ -448,6 +458,7 @@ _LAYER_READY: Dict[str, Any] = {
     "memes1": lambda c: c.stage1 is not None,
     "memes2": lambda c: c.memes is not None,
     "chains": lambda c: c.repeats is not None,
+    "insights": lambda c: c.insights_done,
     "wordpairs": lambda c: c.wordpairs_done,
     "avatars": lambda c: c.avatar_done,
     "render": lambda c: True,
@@ -841,6 +852,42 @@ def run_analysis(
     #: 缓存里仍留着 segmenter 引用（下次重跑还能用），但里面那份切词缓存先还掉。
     segmenter.clear_cache()
 
+    # ---- 9b. 分析项（133 条，进报告的新顶层键 blocks）
+    #: 它只依赖 l1 的 kept / identity 与 words 段的 texts / tokens / 词频，所以放在
+    #: 这里：分词缓存已经还掉（分析项不碰 segmenter），榜单与梗也都算完了（少数项
+    #: 要读 repeats，见 base.repeat_events）。
+    #: 只算一次，正式报告与候选包共用同一份 —— 两份 build_report 各算一遍会白烧 6 秒。
+    mark = time.perf_counter()
+    blocks_payload: Optional[Dict[str, object]] = None
+    if "insights" in reused and cache is not None and cache.insights_done:
+        blocks_payload = cache.blocks
+    else:
+        tick("insights", 0.1, "正在计算分析项…")
+        #: 起止与 meta.time_range 同源：取 export.messages 的首末，不是 kept 的首末。
+        export_messages = export.messages
+        insight_start = min((m.timestamp_ms for m in export_messages), default=0)
+        insight_end = max((m.timestamp_ms for m in export_messages), default=0)
+        insight_result = build_insights_report(
+            kept,
+            identity,
+            texts=texts,
+            tokens=tokens,
+            word_freq=mining.word_freq,
+            repeats=repeats.events if repeats is not None else None,
+            all_messages=export_messages,
+            known_words=segmenter.known_words,
+            start_ms=insight_start,
+            end_ms=insight_end,
+            bot_keys=[bot.key for bot in filter_stats.bots],
+            bot_senders=list(filter_stats.bots),
+        )
+        blocks_payload = insight_result.as_report()
+        if cache is not None:
+            cache.blocks = blocks_payload
+            cache.insights_done = True
+        tick("insights", 1.0, "分析项 %d 条" % len(insight_result.blocks))
+    timings.insights = time.perf_counter() - mark
+
     # ---- 10. 头像
     tick("avatars", 0.2)
     mark = time.perf_counter()
@@ -979,6 +1026,7 @@ def run_analysis(
         title=opt.title,
         warnings=warnings,
         emoji=emoji_payload,
+        blocks=blocks_payload,
     )
 
     # ---- 13. 隐私裁剪
@@ -991,8 +1039,9 @@ def run_analysis(
     #: 取舍偏好要**在隐私裁剪之后**才套：plan 是照着候选包勾出来的，而候选包
     #: 已经过同一条 apply_privacy —— 匿名档里行主键是「群友 07」这种假名，
     #: 裁之前套上去会一个都命中不了（榜级开关照旧生效，行级/值级会静默失效）。
-    if plan:
-        report = apply_plan(report, plan)
+    #: 无条件套一遍（plan 可能是 None）：项级默认值属于规格 —— struct / cross /
+    #: qa 三组「试验档」默认关，没给 plan 也不等于 133 项全上。
+    report = apply_plan(report, plan)
 
     # ---- 13.5 候选包（宽口径的第二份 report，头像换成文件名）
     #: 取舍界面要的是「还没剪的素材」：榜单 200 行、热词 freq>=5 全量、接龙与复读
@@ -1028,6 +1077,7 @@ def run_analysis(
             title=opt.title,
             warnings=warnings,
             emoji=emoji_payload,
+            blocks=blocks_payload,
         )
         candidate_report, _ = apply_privacy(candidate_report, policy, avatar_by_uin=avatar_files)
         #: 热词的例句截到 30 字。候选包是给取舍界面看的，例句只是「这词什么意思」的

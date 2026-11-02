@@ -1,0 +1,372 @@
+# -*- coding: utf-8 -*-
+"""K 对比排名（9 项）。"""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from typing import Any, Dict, List, Optional, Tuple
+
+from .base import (
+    InsightContext,
+    _day_of_month,
+    _month_of_day,
+    calendar_payload,
+    compare_payload,
+    date_label,
+    day_start_ms,
+    fmt_num,
+    is_question,
+    pairs_payload,
+    rank_payload,
+    rank_rows,
+    ratio,
+    record_payload,
+    register_item,
+    sample_min,
+    series_payload,
+    weekday_of,
+)
+
+#: 环比变化：上月至少这么多条才参与比较（太少的月份波动没意义）。
+CHANGE_MIN_MONTH = 20
+
+#: 环比变化：两个月合计至少这么多条。
+CHANGE_MIN_TOTAL = 100
+
+#: 榜单稳定度：看每个月的前几名。
+STABILITY_TOP = 10
+
+
+def _month_champions(ctx: InsightContext) -> List[Tuple[int, str, int]]:
+    """「(月份, 冠军 key, 条数)」按月份升序。"""
+
+    by_month: Dict[int, Counter] = defaultdict(Counter)
+    for index, day in enumerate(ctx.days):
+        key = ctx.keys[index]
+        if key:
+            by_month[_month_of_day(day)][key] += 1
+    champions: List[Tuple[int, str, int]] = []
+    for month, counts in sorted(by_month.items()):
+        if not counts:
+            continue
+        key, value = max(counts.items(), key=lambda kv: (kv[1], ctx.sort_key(kv[0])))
+        champions.append((month, key, value))
+    return champions
+
+
+@register_item("cmp.stability", layer="stats")
+def _stability(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """每个月的前几名换了几拨人。"""
+
+    by_month: Dict[int, Counter] = defaultdict(Counter)
+    for index, day in enumerate(ctx.days):
+        key = ctx.keys[index]
+        if key:
+            by_month[_month_of_day(day)][key] += 1
+    if not by_month:
+        return None
+    appearances: Counter = Counter()
+    months = 0
+    for month, counts in sorted(by_month.items()):
+        ordered = sorted(counts.items(), key=lambda kv: (-kv[1], ctx.sort_key(kv[0])))[:STABILITY_TOP]
+        if not ordered:
+            continue
+        months += 1
+        for key, _value in ordered:
+            appearances[key] += 1
+    if not appearances:
+        return None
+    rows = rank_rows(ctx, dict(appearances), unit="个月", top=20)
+    full = sum(1 for value in appearances.values() if value == months)
+    note = "每月前 %d 名：%d 个月里出现过 %d 人，其中 %d 人月月上榜" % (
+        STABILITY_TOP,
+        months,
+        len(appearances),
+        full,
+    )
+    return rank_payload(rows, unit="个月", note=note, total=months)
+
+
+@register_item("cmp.oneDayKing", layer="stats", attach=True)
+def _one_day_king(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """某一天发得特别多的人。"""
+
+    best_count = 0
+    best_key = ""
+    best_day = 0
+    for key, counts in ctx.day_count_by_key.items():
+        for day, value in counts.items():
+            if value > best_count:
+                best_count = value
+                best_key = key
+                best_day = day
+    if not best_key:
+        return None
+    #: 这一项是**纪录**：只报全年最高的那一次「单人单日」。
+    #: 具体到某一天的明细本来就不该摊成一张榜（同一个人会重复上榜，读者也记不住）。
+    pairs = len(ctx.day_count_by_key)
+    days = sum(len(counts) for counts in ctx.day_count_by_key.values())
+    note = "全年单人单日条数的最高纪录；一共统计了 %d 个人、%d 个「人 × 天」组合" % (pairs, days)
+    return record_payload(
+        best_count,
+        "%s 在 %s 发了 %d 条" % (ctx.name_of(best_key), date_label(best_day), best_count),
+        who=ctx.name_of(best_key),
+        ts=day_start_ms(best_day),
+        text=date_label(best_day),
+        unit="条",
+        note=note,
+    )
+
+
+@register_item("cmp.imageTextRatio", layer="stats", attach=True)
+def _image_text_ratio(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """图多还是字多。"""
+
+    floor = max(5, sample_min(ctx))
+    scored: Dict[str, float] = {}
+    for key, bucket in ctx.per.items():
+        if bucket.count < floor:
+            continue
+        visual = bucket.images + bucket.stickers + bucket.faces + bucket.market_faces
+        scored[key] = ratio(visual, bucket.count)
+    if not scored:
+        return None
+    rows = rank_rows(ctx, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), top=20)
+    overall = ratio(
+        sum(
+            bucket.images + bucket.stickers + bucket.faces + bucket.market_faces
+            for bucket in ctx.per.values()
+        ),
+        ctx.total,
+    )
+    note = "带图（含贴纸与 QQ 表情）的消息 ÷ 总条数；全群 %.1f%%" % (overall * 100.0)
+    return rank_payload(rows, unit="%", note=note, total=len(scored))
+
+
+@register_item("cmp.dayNight", layer="stats", attach=True)
+def _day_night(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """白天说话多还是夜里多。"""
+
+    floor = max(5, sample_min(ctx))
+    scored: Dict[str, float] = {}
+    for key, bucket in ctx.per.items():
+        if bucket.count < floor:
+            continue
+        scored[key] = ratio(bucket.nights, bucket.count)
+    if not scored:
+        return None
+    rows = rank_rows(ctx, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), top=20)
+    nights = sum(bucket.nights for bucket in ctx.per.values())
+    note = "0–5 点发言 ÷ 总条数；全群 %.1f%%" % (ratio(nights, ctx.total) * 100.0)
+    return rank_payload(rows, unit="%", note=note, total=len(scored))
+
+
+@register_item("cmp.monthlyChampion", layer="stats")
+def _monthly_champion(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """每个月的发言冠军。"""
+
+    champions = _month_champions(ctx)
+    if not champions:
+        return None
+    cells = [
+        {
+            "x": "%02d 月" % (month + 1),
+            "label": ctx.name_of(key),
+            "value": value,
+            "display": "%d 条" % value,
+            "key": key,
+        }
+        for month, key, value in champions
+    ]
+    distinct = len({key for _month, key, _value in champions})
+    note = "%d 个月的冠军一共换过 %d 个人" % (len(champions), distinct)
+    return calendar_payload(cells, unit="条", note=note)
+
+
+@register_item("cmp.monthOverMonth", layer="stats")
+def _month_over_month(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """这个月比上个月多了还是少了。"""
+
+    by_month: Counter = Counter()
+    for day in ctx.days:
+        by_month[_month_of_day(day)] += 1
+    months = sorted(by_month.items())
+    if len(months) < 2:
+        return None
+    rows: List[Dict[str, Any]] = []
+    for index in range(1, len(months)):
+        previous_month, previous = months[index - 1]
+        month, current = months[index]
+        if previous < CHANGE_MIN_MONTH or previous + current < CHANGE_MIN_TOTAL:
+            continue
+        change = ratio(current - previous, previous)
+        rows.append(
+            {
+                "from": "%02d 月" % (previous_month + 1),
+                "fromName": "%02d 月" % (previous_month + 1),
+                "to": "%02d 月" % (month + 1),
+                "toName": "%02d 月" % (month + 1),
+                "value": round(change * 100.0, 1),
+                "display": "%d → %d 条（%+.1f%%）" % (previous, current, change * 100.0),
+            }
+        )
+    if not rows:
+        return None
+    note = "上月 ≥%d 条、两月合计 ≥%d 条才比较" % (CHANGE_MIN_MONTH, CHANGE_MIN_TOTAL)
+    return pairs_payload(rows, unit="%", note=note)
+
+
+@register_item("cmp.halfYear", layer="stats")
+def _half_year(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """上半年和下半年差多少。"""
+
+    if ctx.day_count <= 1:
+        return None
+    middle = ctx.start_day + ctx.day_count // 2
+    first: Counter = Counter()
+    second: Counter = Counter()
+    first_people: Counter = Counter()
+    second_people: Counter = Counter()
+    for index, day in enumerate(ctx.days):
+        key = ctx.keys[index]
+        target = first if day < middle else second
+        target["__total__"] += 1
+        if key:
+            (first_people if day < middle else second_people)[key] += 1
+    left_total = first.get("__total__", 0)
+    right_total = second.get("__total__", 0)
+    if not left_total or not right_total:
+        return None
+    left_chars = sum(ctx.chars[index] for index, day in enumerate(ctx.days) if day < middle)
+    right_chars = sum(ctx.chars[index] for index, day in enumerate(ctx.days) if day >= middle)
+    #: 这一项是**配对**：一行一个指标，左边前半段、右边后半段，value 是后半段相对前半段的比值。
+    #: 用配对而不是对比，是因为要逐指标看涨跌——对比原语只画两根柱子，装不下四五个指标。
+    metrics: List[Tuple[str, float, float, str]] = [
+        ("消息条数", float(left_total), float(right_total), "条"),
+        ("活跃人数", float(len(first_people)), float(len(second_people)), "人"),
+        (
+            "人均条数",
+            round(ratio(left_total, max(len(first_people), 1)), 1),
+            round(ratio(right_total, max(len(second_people), 1)), 1),
+            "条",
+        ),
+        (
+            "平均字数",
+            round(ratio(left_chars, left_total), 1),
+            round(ratio(right_chars, right_total), 1),
+            "字",
+        ),
+    ]
+    rows: List[Dict[str, Any]] = []
+    for index, (label, before, after, unit) in enumerate(metrics):
+        change = ratio(after - before, before) * 100.0 if before else 0.0
+        rows.append(
+            {
+                "rank": index + 1,
+                "from": label,
+                "fromName": fmt_num(before, unit),
+                "to": fmt_num(after, unit),
+                "toName": fmt_num(after, unit),
+                "value": round(change, 1),
+                "display": "%s → %s（%+.1f%%）" % (fmt_num(before, unit), fmt_num(after, unit), change),
+                "metric": label,
+                "before": before,
+                "after": after,
+                "unit": unit,
+            }
+        )
+    note = "按时间轴对半分：前 %d 天 vs 后 %d 天；value 是后半段相对前半段的变化百分比" % (
+        middle - ctx.start_day,
+        ctx.end_day - middle + 1,
+    )
+    return pairs_payload(rows, unit="%", note=note)
+
+
+@register_item("cmp.qaRole", layer="stats", attach=True)
+def _qa_role(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """谁专门问、谁专门答。"""
+
+    asked: Counter = Counter()
+    answered: Counter = Counter()
+    for index, msg in enumerate(ctx.messages):
+        key = ctx.keys[index]
+        if not key:
+            continue
+        if is_question(msg.text):
+            asked[key] += 1
+        #: 「答」= 这条消息是对别人的提问的回复。
+        reply = msg.reply_to
+        if reply is None:
+            continue
+        ref = ctx.msg_by_id.get(reply.message_id) if reply.message_id else None
+        if ref is None:
+            continue
+        source = ctx.keys[ref]
+        if source and source != key and is_question(ctx.messages[ref].text):
+            answered[key] += 1
+    #: 这一项是**配对**：提问者 ↔ 回答者。
+    #: 只出「最爱提问 / 最爱回答」两张单人榜看不出谁答谁，配对才能读出群里的答疑关系。
+    pairs: Counter = Counter()
+    for index, msg in enumerate(ctx.messages):
+        key = ctx.keys[index]
+        if not key:
+            continue
+        reply = msg.reply_to
+        if reply is None:
+            continue
+        ref = ctx.msg_by_id.get(reply.message_id) if reply.message_id else None
+        if ref is None:
+            continue
+        source = ctx.keys[ref]
+        if source and source != key and is_question(ctx.messages[ref].text):
+            pairs[(source, key)] += 1
+    if not pairs:
+        return None
+    floor = max(2, sample_min(ctx) // 4)
+    scored = {pair: value for pair, value in pairs.items() if value >= floor}
+    if not scored:
+        scored = dict(pairs)
+    rows: List[Dict[str, Any]] = []
+    ordered = sorted(scored.items(), key=lambda kv: (-kv[1], kv[0]))
+    for index, ((source, target), value) in enumerate(ordered[:20]):
+        rows.append(
+            {
+                "rank": index + 1,
+                "from": source,
+                "fromName": ctx.name_of(source),
+                "to": target,
+                "toName": ctx.name_of(target),
+                "value": value,
+                "display": "%d 次" % value,
+                "asker": ctx.name_of(source),
+                "answerer": ctx.name_of(target),
+            }
+        )
+    note = "提问 = 含问号或句首/句尾疑问词；回答 = 回复别人的提问；同一对 ≥%d 次才上榜" % floor
+    return pairs_payload(rows, unit="次", note=note)
+
+
+@register_item("cmp.weekly", layer="stats")
+def _weekly(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """按周看群的活跃度。"""
+
+    by_week: Counter = Counter()
+    people: Dict[int, set] = defaultdict(set)
+    for index, day in enumerate(ctx.days):
+        week = day // 7
+        by_week[week] += 1
+        key = ctx.keys[index]
+        if key:
+            people[week].add(key)
+    if not by_week:
+        return None
+    points = [
+        {
+            "x": "第 %d 周" % (week - min(by_week) + 1),
+            "y": value,
+            "label": "%d 人" % len(people.get(week) or ()),
+        }
+        for week, value in sorted(by_week.items())
+    ]
+    note = "共 %d 周；条数最多的一周 %d 条" % (len(by_week), max(by_week.values()))
+    return series_payload(points, unit="条", note=note, axis="x")

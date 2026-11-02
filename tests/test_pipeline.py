@@ -179,10 +179,10 @@ def _board_rows(board: Dict[str, object]) -> List[object]:
 # ------------------------------------------------------------------ 常量与结构
 
 
-def test_stages_are_thirteen_weighted_segments_in_fixed_order() -> None:
-    """STAGES 是 13 段、权重和为 1、key 不重复且顺序固定。"""
+def test_stages_are_fourteen_weighted_segments_in_fixed_order() -> None:
+    """STAGES 是 14 段、权重和为 1、key 不重复且顺序固定。"""
 
-    assert len(STAGES) == 13
+    assert len(STAGES) == 14
     assert [key for key, _label, _weight in STAGES] == [
         "load",
         "identity",
@@ -193,6 +193,7 @@ def test_stages_are_thirteen_weighted_segments_in_fixed_order() -> None:
         "emoji",
         "memes",
         "chains",
+        "insights",
         "avatars",
         "render",
         "privacy",
@@ -258,7 +259,8 @@ def test_progress_helper_ignores_unknown_stage_and_clamps_ratio() -> None:
     assert events[-1][2] == pytest.approx(first)  # 未知段权重 0，进度不动
     assert events[-1][1] == "no-such-stage"  # label 回落成 stage 名
     tick("load", 5.0)
-    assert events[-1][2] == pytest.approx(0.12)
+    #: 权重来自 STAGES 的第一段（load），改权重时这里要跟着改
+    assert events[-1][2] == pytest.approx(dict((k, w) for k, _l, w in STAGES)["load"])
     assert events[-1][2] <= 1.0
 
     tick = _Progress(None)  # 不传回调也不能炸

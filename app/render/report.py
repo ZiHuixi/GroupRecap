@@ -75,6 +75,7 @@ class TimingBreakdown:
     emoji: float = 0.0
     memes: float = 0.0
     chains: float = 0.0
+    insights: float = 0.0
     avatars: float = 0.0
     render: float = 0.0
 
@@ -90,6 +91,7 @@ class TimingBreakdown:
             + self.emoji
             + self.memes
             + self.chains
+            + self.insights
             + self.avatars
             + self.render
         )
@@ -105,6 +107,7 @@ class TimingBreakdown:
             "emoji": round(self.emoji, 3),
             "memes": round(self.memes, 3),
             "chains": round(self.chains, 3),
+            "insights": round(self.insights, 3),
             "avatars": round(self.avatars, 3),
             "render": round(self.render, 3),
         }
@@ -342,6 +345,7 @@ def build_report(
     warnings: Optional[Sequence[str]] = None,
     group_avatar: str = "",
     emoji: Optional[Dict[str, Any]] = None,
+    blocks: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """组装最终 report.json。
 
@@ -352,6 +356,11 @@ def build_report(
     @@emoji@@ 由 app/core/emoji.py 的 mine_emoji 产出（契约见
     docs/EMOJI-PAYLOAD.md）；传 None 表示这一轮没算或群里没有表情，
     此时顶层不写这个键 —— 前端与模板必须把「缺键」当成「块不可用」。
+
+    @@blocks@@ 由 app/core/insights.py 的 build_insights(...).as_report() 产出，
+    形状 ``{version, order, items, errors}``，一项一条（133 项）。同样只在非 None
+    时写这个顶层键；项级取舍（app/render/blocks.py 的 apply）在 pipeline 里
+    等 apply_privacy 跑完才套，理由同 plan。
     """
 
     started = time.perf_counter()
@@ -442,6 +451,9 @@ def build_report(
     # 表情维度：契约要求「一条表情都没有时整个键不出现」，所以只在非 None 时写
     if emoji is not None:
         report["emoji"] = emoji
+    # 分析项（133 项）：同样是「算出来了才给」，没算就不放这个键
+    if blocks is not None:
+        report["blocks"] = blocks
 
     timings.render = time.perf_counter() - started
     report["meta"]["timings"] = timings.as_dict()
