@@ -1,0 +1,320 @@
+# -*- coding: utf-8 -*-
+"""J 极端纪录（10 项）。"""
+
+from __future__ import annotations
+
+import hashlib
+from collections import Counter, defaultdict
+from typing import Any, Dict, List, Optional, Tuple
+
+from ...core.emoji import clusters
+from .base import (
+    InsightContext,
+    fmt_num,
+    hour_text,
+    keyed_rows,
+    rank_payload,
+    rank_rows,
+    ratio,
+    record_payload,
+    register_item,
+    sample_min,
+)
+
+#: 复制粘贴：正文至少这么长才参与去重（短句撞车是正常现象）。
+COPY_MIN_CHARS = 40
+
+#: 复制粘贴：同一段正文至少出现这么多次才算一组。
+COPY_MIN_HITS = 2
+
+#: 刷屏：单人连续这么多条算一段（不限间隔，与 msg.flood 不同）。
+FLOOD_KING_MIN_RUN = 3
+
+#: 图片连发：这么短时间内连续发这么多张图算一次。
+BURST_WINDOW_SECONDS = 60
+BURST_MIN_IMAGES = 5
+
+
+def _digest(text: str) -> str:
+    return hashlib.md5(text.encode("utf-8")).hexdigest()
+
+
+@register_item("rec.longest", layer="stats", attach=True)
+def _longest(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """全年最长的一条消息。"""
+
+    best_chars = 0
+    best_index = -1
+    for index, msg in enumerate(ctx.messages):
+        chars = msg.char_count
+        if chars > best_chars:
+            best_chars = chars
+            best_index = index
+    if best_index < 0 or not best_chars:
+        return None
+    msg = ctx.messages[best_index]
+    key = ctx.keys[best_index]
+    preview = msg.text.strip().replace("\n", " ")[:160]
+    note = "全群一共 %d 条消息，最长这条 %d 字" % (ctx.n, best_chars)
+    return record_payload(
+        best_chars,
+        "%d 字" % best_chars,
+        who=ctx.name_of(key),
+        ts=msg.timestamp_ms,
+        text=preview,
+        unit="字",
+        note=note,
+    )
+
+
+@register_item("rec.busiestMinute", layer="stats")
+def _busiest_minute(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """最热闹的一分钟。"""
+
+    if not ctx.minute_counts:
+        return None
+    minute, value = max(ctx.minute_counts.items(), key=lambda kv: (kv[1], -kv[0]))
+    timestamp = minute * 60_000
+    people = ctx.second_people
+    distinct = len({key for (second, keys) in people.items() if second // 60 == minute for key in keys if key})
+    note = "这一分钟里有 %d 个人同时说话" % distinct
+    return record_payload(
+        value,
+        "%d 条" % value,
+        who="%d 人" % distinct,
+        ts=timestamp,
+        text=hour_text(timestamp),
+        unit="条",
+        note=note,
+    )
+
+
+@register_item("rec.sameSecond", layer="stats")
+def _same_second(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """同一秒里有几个人同时说话。"""
+
+    if not ctx.second_people:
+        return None
+    best_second = 0
+    best_people: List[str] = []
+    for second, keys in ctx.second_people.items():
+        real = [key for key in keys if key]
+        if len(real) > len(best_people):
+            best_people = real
+            best_second = second
+    if len(best_people) < 2:
+        return None
+    names = [ctx.name_of(key) for key in best_people][:6]
+    note = "同一秒里不同发送者的最大人数；共 %d 秒出现过多人同秒" % sum(
+        1 for keys in ctx.second_people.values() if len([key for key in keys if key]) >= 2
+    )
+    return record_payload(
+        len(best_people),
+        "%d 人" % len(best_people),
+        who="、".join(names),
+        ts=best_second * 1000,
+        text=hour_text(best_second * 1000),
+        unit="人",
+        note=note,
+    )
+
+
+@register_item("rec.copyPaste", layer="stats", attach=True)
+def _copy_paste(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """把同一段话反复发的人。"""
+
+    groups: Dict[str, List[int]] = defaultdict(list)
+    for index, msg in enumerate(ctx.messages):
+        text = msg.text.strip()
+        if len(text) < COPY_MIN_CHARS:
+            continue
+        groups[_digest(text)].append(index)
+    repeats = {digest: indexes for digest, indexes in groups.items() if len(indexes) >= COPY_MIN_HITS}
+    if not repeats:
+        return None
+    per_sender: Counter = Counter()
+    for digest, indexes in repeats.items():
+        for index in indexes:
+            key = ctx.keys[index]
+            if key:
+                per_sender[key] += 1
+    if not per_sender:
+        return None
+    rows = rank_rows(ctx, dict(per_sender), unit="条", top=20)
+    biggest = max(repeats.items(), key=lambda kv: (len(kv[1]), kv[0]))
+    note = "正文 ≥%d 字且被发过 ≥%d 次的段子：%d 组；最大一组 %d 条「%s」" % (
+        COPY_MIN_CHARS,
+        COPY_MIN_HITS,
+        len(repeats),
+        len(biggest[1]),
+        ctx.messages[biggest[1][0]].text.strip()[:40],
+    )
+    return rank_payload(rows, unit="条", note=note, total=len(repeats))
+
+
+@register_item("rec.repetitive", layer="stats", attach=True)
+def _repetitive(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """重复内容占比最高的人。"""
+
+    unique: Dict[str, set] = defaultdict(set)
+    for index, msg in enumerate(ctx.messages):
+        key = ctx.keys[index]
+        if not key:
+            continue
+        unique[key].add(_digest(msg.text.strip()))
+    floor = max(5, sample_min(ctx))
+    scored: Dict[str, float] = {}
+    for key, bucket in ctx.per.items():
+        if bucket.count < floor:
+            continue
+        distinct = len(unique.get(key) or ())
+        scored[key] = 1.0 - ratio(distinct, bucket.count)
+    if not scored:
+        return None
+    rows = rank_rows(ctx, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), top=20)
+    note = "重复率 = 1 − 不同正文条数 ÷ 总条数；只算发言 ≥%d 条的人" % floor
+    return rank_payload(rows, unit="%", note=note, total=len(scored))
+
+
+@register_item("rec.topText", layer="stats")
+def _top_text(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """被发过最多遍的同一段文字。"""
+
+    counts: Counter = Counter()
+    for msg in ctx.messages:
+        text = msg.text.strip()
+        if text:
+            counts[text] += 1
+    repeated = {text: value for text, value in counts.items() if value > 1}
+    if not repeated:
+        return None
+    rows = keyed_rows(ctx, repeated, unit="次", top=30, label_of=lambda text: text[:40])
+    note = "完全相同（去掉首尾空白）的正文：%d 种被发过不止一次" % len(repeated)
+    return rank_payload(rows, unit="次", note=note, total=len(repeated))
+
+
+@register_item("rec.emojiBomb", layer="stats", attach=True)
+def _emoji_bomb(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """一条消息里塞了多少表情。"""
+
+    #: 这一项是**榜单**：一个人一条消息里最多塞过多少表情，按人取他自己的最高纪录。
+    #: 全群最猛的那一条挂在 payload["best"] 上，卡片想单独高亮它可以直接取。
+    best_by_key: Dict[str, int] = {}
+    best = 0
+    best_index = -1
+    for index, msg in enumerate(ctx.messages):
+        text = msg.text
+        if not text:
+            continue
+        count = len(clusters(text))
+        if count <= 0:
+            continue
+        key = ctx.keys[index]
+        if key and count > best_by_key.get(key, 0):
+            best_by_key[key] = count
+        if count > best:
+            best = count
+            best_index = index
+    if best_index < 0 or best < 2 or not best_by_key:
+        return None
+    rows = rank_rows(ctx, best_by_key, unit="个", top=20)
+    note = "一个人一条消息里最多塞过多少表情；只算 Unicode 表情字符，不含贴纸与 QQ 表情"
+    payload = rank_payload(rows, unit="个", note=note, total=len(best_by_key))
+    msg = ctx.messages[best_index]
+    key = ctx.keys[best_index]
+    payload["best"] = {
+        "who": ctx.name_of(key) if key else "",
+        "count": best,
+        "text": msg.text.strip()[:60],
+        "ts": msg.timestamp_ms,
+    }
+    return payload
+
+
+@register_item("rec.imageBurst", layer="stats", attach=True)
+def _image_burst(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """连续发图最多的人。"""
+
+    bursts: Counter = Counter()
+    best_run = 0
+    best_key = ""
+    for index, msg in enumerate(ctx.messages):
+        key = ctx.keys[index]
+        if not key or msg.image_count <= 0:
+            continue
+        #: 以当前这条图为起点，往后 %d 秒内同一个人发的图累计。
+        total = 0
+        cursor = index
+        limit = ctx.ts[index] + BURST_WINDOW_SECONDS
+        while cursor < ctx.n and ctx.ts[cursor] <= limit:
+            if ctx.keys[cursor] == key:
+                total += ctx.messages[cursor].image_count
+            cursor += 1
+        if total >= BURST_MIN_IMAGES:
+            bursts[key] += 1
+            if total > best_run:
+                best_run = total
+                best_key = key
+    if not bursts:
+        return None
+    rows = rank_rows(ctx, dict(bursts), unit="次", top=20)
+    note = "%d 秒内连发 ≥%d 张图算一次；最猛的一次 %d 张（%s）" % (
+        BURST_WINDOW_SECONDS,
+        BURST_MIN_IMAGES,
+        best_run,
+        ctx.name_of(best_key),
+    )
+    return rank_payload(rows, unit="次", note=note, total=sum(bursts.values()))
+
+
+@register_item("rec.floodKing", layer="stats", attach=True)
+def _flood_king(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """一口气连发最多条的人。"""
+
+    best_run = 0
+    best_key = ""
+    runs: Counter = Counter()
+    current_key = ""
+    current_run = 0
+    for index in range(ctx.n):
+        key = ctx.keys[index]
+        if key and key == current_key:
+            current_run += 1
+        else:
+            if current_run >= FLOOD_KING_MIN_RUN:
+                runs[current_key] += 1
+            current_key = key
+            current_run = 1 if key else 0
+        if current_run > best_run:
+            best_run = current_run
+            best_key = current_key
+    if current_run >= FLOOD_KING_MIN_RUN and current_key:
+        runs[current_key] += 1
+    if not runs:
+        return None
+    rows = rank_rows(ctx, dict(runs), unit="段", top=20)
+    note = "单人连续发言 ≥%d 条算一段（不限间隔）；最长一段 %d 连（%s）" % (
+        FLOOD_KING_MIN_RUN,
+        best_run,
+        ctx.name_of(best_key),
+    )
+    return rank_payload(rows, unit="段", note=note, total=sum(runs.values()))
+
+
+@register_item("rec.sameMillisecond", layer="stats")
+def _same_millisecond(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """相邻两条时间戳一模一样。"""
+
+    counts: Counter = Counter()
+    total = 0
+    for index in range(1, ctx.n):
+        if ctx.ts[index] == ctx.ts[index - 1]:
+            total += 1
+            key = ctx.keys[index]
+            if key:
+                counts[key] += 1
+    if not total:
+        return None
+    rows = rank_rows(ctx, dict(counts), unit="次", top=20)
+    note = "相邻两条消息时间戳完全相同：共 %d 次（导出精度可能影响这个数）" % total
+    return rank_payload(rows, unit="次", note=note, total=total)

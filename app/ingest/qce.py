@@ -159,6 +159,7 @@ def normalize_message(raw: Dict[str, Any], index: int) -> NormalizedMessage:
         forward_count=summary.forward_count,
         forward_message_count=summary.forward_message_count,
         card_title=summary.card_title,
+        card_url=summary.card_url,
         has_video=summary.has_video,
         has_audio=summary.has_audio,
         has_file=summary.has_file,

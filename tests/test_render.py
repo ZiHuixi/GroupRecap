@@ -131,14 +131,14 @@ def test_is_emoji_word_only_accepts_pure_emoji() -> None:
     assert is_emoji_word("\u200d") is False            # 只剩零宽连接符 -> 空
 
 
-def test_timing_breakdown_as_dict_sums_eleven_phases() -> None:
-    """11 个阶段各自 round(3) 之后 total 仍是和，不额外取整误差。"""
+def test_timing_breakdown_as_dict_sums_twelve_phases() -> None:
+    """12 个阶段各自 round(3) 之后 total 仍是和，不额外取整误差。"""
 
     timing = TimingBreakdown(load=1.0, identity=2.0, filter=3.0)
     data = timing.as_dict()
     assert set(data) == {
         "load", "identity", "filter", "segment", "words",
-        "stats", "emoji", "memes", "chains", "avatars", "render", "total",
+        "stats", "emoji", "memes", "chains", "insights", "avatars", "render", "total",
     }
     assert data["total"] == pytest.approx(timing.total)
     assert data["total"] == pytest.approx(6.0)

@@ -1,0 +1,475 @@
+# -*- coding: utf-8 -*-
+"""C 社交网络（12 项）。"""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from typing import Any, Dict, List, Optional, Tuple
+
+from .base import (
+    InsightContext,
+    fmt_num,
+    graph_payload,
+    gini,
+    pct,
+    pairs_payload,
+    person_row,
+    rank_payload,
+    rank_rows,
+    ratio,
+    register_item,
+    repeat_events,
+    sample_min,
+    stat_payload,
+)
+
+#: PageRank 参数（§1.12 第 022 项：30 轮、阻尼 0.85）。
+PAGERANK_DAMPING = 0.85
+PAGERANK_ROUNDS = 30
+
+
+def _graph(ctx: InsightContext, edges: Counter) -> Tuple[List[str], Dict[Tuple[str, str], int]]:
+    nodes: List[str] = []
+    seen: Dict[str, None] = {}
+    merged: Counter = Counter()
+    for (source, target), value in edges.items():
+        if source == target:
+            continue
+        if source not in seen:
+            seen[source] = None
+            nodes.append(source)
+        if target not in seen:
+            seen[target] = None
+            nodes.append(target)
+        merged[(source, target)] = value
+    return nodes, merged
+
+
+def _pagerank(nodes: List[str], edges: Dict[Tuple[str, str], int]) -> Dict[str, float]:
+    if not nodes:
+        return {}
+    out_weight: Dict[str, float] = defaultdict(float)
+    for (source, target), value in edges.items():
+        out_weight[source] += value
+    scores = {node: 1.0 / len(nodes) for node in nodes}
+    for _round in range(PAGERANK_ROUNDS):
+        nxt = {node: (1.0 - PAGERANK_DAMPING) / len(nodes) for node in nodes}
+        for (source, target), value in edges.items():
+            weight = out_weight[source]
+            if weight <= 0:
+                continue
+            nxt[target] += PAGERANK_DAMPING * value / weight * scores[source]
+        scores = nxt
+    return scores
+
+
+@register_item("social.pagerank", layer="stats")
+def _pagerank_item(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """影响力 PageRank：在 @ 有向图上跑 30 轮。"""
+
+    nodes, edges = _graph(ctx, ctx.at_edges)
+    if not edges:
+        return None
+    scores = _pagerank(nodes, edges)
+    rows = rank_rows(ctx, scores, unit="", fmt=lambda v: "%.4f" % v, top=30)
+    if not rows:
+        return None
+    return rank_payload(
+        rows,
+        unit="",
+        note="@ 有向图（%d 人 / %d 条边）上的 PageRank，阻尼 %.2f、%d 轮；分高说明「被重要的人 @」"
+        % (len(nodes), len(edges), PAGERANK_DAMPING, PAGERANK_ROUNDS),
+        total=len(nodes),
+    )
+
+
+@register_item("social.focus", layer="stats", attach=True)
+def _focus(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """专注度：最大出边占全部互动的比例。"""
+
+    out_total: Counter = Counter()
+    out_max: Counter = Counter()
+    out_top: Dict[str, str] = {}
+    for (source, target), value in ctx.pair_edges.items():
+        if source == target:
+            continue
+        out_total[source] += value
+        if value > out_max[source]:
+            out_max[source] = value
+            out_top[source] = target
+    floor = sample_min(ctx)
+    scored: Dict[str, Any] = {}
+    for key, total in out_total.items():
+        if ctx.count_of(key) < floor or total <= 0:
+            continue
+        scored[key] = ratio(out_max.get(key, 0), total)
+    rows = []
+    ordered = sorted(scored.items(), key=lambda kv: (-kv[1], ctx.sort_key(kv[0])))
+    for index, (key, value) in enumerate(ordered[:30]):
+        rows.append(
+            {
+                "rank": index + 1,
+                "key": key,
+                "name": ctx.name_of(key),
+                "uin": ctx.uin_of(key),
+                "value": round(value, 3),
+                "display": "%.1f%% · 主要找 %s" % (value * 100.0, ctx.name_of(out_top.get(key, ""))),
+                "target": out_top.get(key, ""),
+            }
+        )
+    if not rows:
+        return None
+    focused = sum(1 for value in scored.values() if value >= 0.5)
+    return rank_payload(
+        rows,
+        unit="",
+        note="最大出边占全部互动的比例；≥50%% 的「专一型」有 %d 人" % focused,
+        total=len(rows),
+    )
+
+
+@register_item("social.cited", layer="stats", attach=True)
+def _cited(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """被引用率：被回复数 ÷ 发言数。"""
+
+    floor = sample_min(ctx)
+    scored: Dict[str, Any] = {}
+    for key, bucket in ctx.per.items():
+        if bucket.count < floor:
+            continue
+        scored[key] = ratio(bucket.replied, bucket.count)
+    rows = rank_rows(ctx, scored, unit="", fmt=pct, top=30)
+    if not rows:
+        return None
+    overall = ratio(sum(b.replied for b in ctx.per.values()), ctx.total)
+    return rank_payload(
+        rows,
+        unit="",
+        note="被回复次数 ÷ 发言条数；全群平均 %.1f%%（每条消息有这么大比例被人回复）" % (overall * 100.0),
+        total=len(rows),
+    )
+
+
+@register_item("social.triad", layer="stats")
+def _triad(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """三元环：无向图里三点闭环的个数。"""
+
+    adjacency: Dict[str, set] = defaultdict(set)
+    for (source, target) in ctx.pair_edges:
+        if source == target:
+            continue
+        adjacency[source].add(target)
+        adjacency[target].add(source)
+    if not adjacency:
+        return None
+    triad = 0
+    for node, neighbours in adjacency.items():
+        ordered = sorted(neighbours)
+        for pos, left in enumerate(ordered):
+            left_set = adjacency[left]
+            for right in ordered[pos + 1:]:
+                if right in left_set:
+                    triad += 1
+    edges = sum(len(value) for value in adjacency.values()) // 2
+    nodes = len(adjacency)
+    possible = nodes * (nodes - 1) * (nodes - 2) / 6.0
+    return stat_payload(
+        triad,
+        fmt_num(triad, " 个"),
+        note="把 @ 与回复合并成无向图：%d 人 / %d 条边 / %d 个三点闭环（理论上限 %.0f）" % (nodes, edges, triad, possible),
+    )
+
+
+@register_item("social.balance", layer="stats")
+def _balance(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """双向对等度：min(A→B,B→A) / max(...) ≥0.8 算强关系。"""
+
+    directed: Counter = Counter()
+    for (source, target), value in ctx.pair_edges.items():
+        if source == target:
+            continue
+        directed[(source, target)] += value
+    pairs: List[Dict[str, Any]] = []
+    seen: Dict[Tuple[str, str], None] = {}
+    for (source, target), value in directed.items():
+        if (target, source) in seen:
+            continue
+        seen[(source, target)] = None
+        back = directed.get((target, source), 0)
+        if back <= 0:
+            continue
+        low, high = (value, back) if value < back else (back, value)
+        score = ratio(low, high)
+        if score < 0.8:
+            continue
+        pairs.append(
+            {
+                "a": source,
+                "a_name": ctx.name_of(source),
+                "b": target,
+                "b_name": ctx.name_of(target),
+                "value": value + back,
+                "display": "对等 %.0f%%（%d ↔ %d）" % (score * 100.0, value, back),
+                "balance": round(score, 3),
+            }
+        )
+    if not pairs:
+        return None
+    pairs.sort(key=lambda row: (-row["value"], row["a"], row["b"]))
+    for index, row in enumerate(pairs[:30]):
+        row["rank"] = index + 1
+    return pairs_payload(
+        pairs[:30],
+        unit="次",
+        note="双向互动量之比 ≥80%% 算对等关系；共 %d 对" % len(pairs),
+    )
+
+
+@register_item("social.arrow", layer="stats")
+def _arrow(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """纯单箭头：A→B ≥10 次且 B→A 一次都没有。"""
+
+    directed: Counter = Counter()
+    for (source, target), value in ctx.pair_edges.items():
+        if source != target:
+            directed[(source, target)] += value
+    rows: List[Dict[str, Any]] = []
+    for (source, target), value in directed.items():
+        if value < 10 or directed.get((target, source), 0) > 0:
+            continue
+        rows.append(
+            {
+                "a": source,
+                "a_name": ctx.name_of(source),
+                "b": target,
+                "b_name": ctx.name_of(target),
+                "value": value,
+                "display": "%d 次 · 对方一次没回" % value,
+            }
+        )
+    if not rows:
+        return None
+    rows.sort(key=lambda row: (-row["value"], row["a"], row["b"]))
+    for index, row in enumerate(rows[:30]):
+        row["rank"] = index + 1
+    return pairs_payload(rows[:30], unit="次", note="单向 ≥10 次、反向 0 次；共 %d 对" % len(rows))
+
+
+@register_item("social.repeatFaction", layer="stats")
+def _repeat_faction(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """复读派系：在复读事件里同时出现的人，两两计一次。"""
+
+    events = repeat_events(ctx)
+    if not events:
+        return None
+    pair: Counter = Counter()
+    members: Counter = Counter()
+    for event in events:
+        keys = list(dict.fromkeys(event.participants)) if hasattr(event, "participants") else []
+        if not keys:
+            keys = list(dict.fromkeys(getattr(event, "followers", ()) or ()))
+        for key in keys:
+            members[key] += 1
+        for pos, left in enumerate(keys):
+            for right in keys[pos + 1:]:
+                pair[(left, right) if left < right else (right, left)] += 1
+    if not pair:
+        return None
+    rows = ctx.pair_rows(pair, top=30, unit="次")
+    return pairs_payload(
+        rows,
+        unit="次",
+        note="同一段复读里出现过的两个人计一次；共 %d 组、%d 人参与" % (len(pair), len(members)),
+    )
+
+
+@register_item("social.at", layer="stats")
+def _at_graph(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """@ 有向图。"""
+
+    nodes, edges = _graph(ctx, ctx.at_edges)
+    if not edges:
+        return None
+    top = sorted(edges.items(), key=lambda kv: (-kv[1], kv[0]))[:40]
+    node_rows = []
+    for key in nodes[:60]:
+        node_rows.append(
+            {
+                "key": key,
+                "name": ctx.name_of(key),
+                "uin": ctx.uin_of(key),
+                "value": ctx.count_of(key),
+            }
+        )
+    edge_rows = [
+        {
+            "source": source,
+            "source_name": ctx.name_of(source),
+            "target": target,
+            "target_name": ctx.name_of(target),
+            "value": value,
+        }
+        for (source, target), value in top
+    ]
+    return graph_payload(
+        node_rows,
+        edge_rows,
+        note="@ 元素建的有向边：%d 人 / %d 条边 / %d 次 @" % (len(nodes), len(edges), sum(edges.values())),
+    )
+
+
+@register_item("social.reply", layer="stats")
+def _reply_graph(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """回复网络。"""
+
+    nodes, edges = _graph(ctx, ctx.reply_edges)
+    if not edges:
+        return None
+    top = sorted(edges.items(), key=lambda kv: (-kv[1], kv[0]))[:40]
+    node_rows = []
+    for key in nodes[:60]:
+        node_rows.append(
+            {
+                "key": key,
+                "name": ctx.name_of(key),
+                "uin": ctx.uin_of(key),
+                "value": ctx.count_of(key),
+            }
+        )
+    edge_rows = [
+        {
+            "source": source,
+            "source_name": ctx.name_of(source),
+            "target": target,
+            "target_name": ctx.name_of(target),
+            "value": value,
+        }
+        for (source, target), value in top
+    ]
+    return graph_payload(
+        node_rows,
+        edge_rows,
+        note="回复元素反查原消息建的边：%d 人 / %d 条边 / %d 次回复" % (len(nodes), len(edges), sum(edges.values())),
+    )
+
+
+@register_item("social.isolated", layer="stats")
+def _isolated(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """孤立者：互动度数 ≤ 全群 p10。"""
+
+    from .base import quantile
+
+    degree: Counter = Counter()
+    for (source, target) in ctx.pair_edges:
+        if source == target:
+            continue
+        degree[source] += 1
+        degree[target] += 1
+    values = [degree.get(key, 0) for key in ctx.per]
+    if not values:
+        return None
+    threshold = quantile(values, 0.10)
+    #: 不能用 `rank_rows`：它按 `value > min_value`（默认 0）过滤，而孤立者的度数
+    #: 恰恰是 0——整项会永远空。这里手工造行，0 度也要上榜（那正是「孤立」的意思）。
+    picked = [key for key in ctx.per if degree.get(key, 0) <= threshold]
+    if not picked:
+        return None
+    picked.sort(key=lambda key: (degree.get(key, 0), -ctx.count_of(key), ctx.identity.sort_key(key)))
+    rows: List[Dict[str, Any]] = []
+    for index, key in enumerate(picked[:30]):
+        value = degree.get(key, 0)
+        rows.append(
+            person_row(
+                ctx,
+                key,
+                value,
+                "%d 个对手 · 发言 %d 条" % (value, ctx.count_of(key)),
+                rank=index + 1,
+            )
+        )
+    note = "互动度数（@ + 回复的对手数）≤ 全群 10%% 分位（%.0f）的人，共 %d 人；按度数升序" % (
+        threshold,
+        len(picked),
+    )
+    return rank_payload(rows, unit="个", note=note, total=len(picked))
+
+
+@register_item("social.bridge", layer="stats")
+def _bridge(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """桥接者：用「度数 × 邻居数」近似（真正的介数中心性在 200 人规模上不划算）。"""
+
+    adjacency: Dict[str, set] = defaultdict(set)
+    for (source, target) in ctx.pair_edges:
+        if source == target:
+            continue
+        adjacency[source].add(target)
+        adjacency[target].add(source)
+    if not adjacency:
+        return None
+    scored: Dict[str, Any] = {}
+    for key, neighbours in adjacency.items():
+        reach = set()
+        for neighbour in neighbours:
+            reach |= adjacency[neighbour]
+        reach.discard(key)
+        scored[key] = len(neighbours) * len(reach - neighbours)
+    rows = rank_rows(ctx, scored, unit="", top=30)
+    if not rows:
+        return None
+    return rank_payload(
+        rows,
+        unit="",
+        note="近似介数：互动对手数 × 二跳能碰到的新面孔数（真介数中心性在 200 人规模上不划算）",
+        total=len(rows),
+    )
+
+
+@register_item("social.community", layer="stats")
+def _community(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """小团体：标签传播（权重 = @ + 回复，10 轮）。"""
+
+    adjacency: Dict[str, Counter] = defaultdict(Counter)
+    for (source, target), value in ctx.pair_edges.items():
+        if source == target:
+            continue
+        adjacency[source][target] += value
+        adjacency[target][source] += value
+    if not adjacency:
+        return None
+    labels: Dict[str, str] = {key: key for key in adjacency}
+    for _round in range(10):
+        changed = False
+        for key in adjacency:
+            weights: Counter = Counter()
+            for neighbour, value in adjacency[key].items():
+                weights[labels[neighbour]] += value
+            if not weights:
+                continue
+            best = max(weights.items(), key=lambda kv: (kv[1], kv[0]))[0]
+            if best != labels[key]:
+                labels[key] = best
+                changed = True
+        if not changed:
+            break
+    groups: Dict[str, List[str]] = defaultdict(list)
+    for key, label in labels.items():
+        groups[label].append(key)
+    sizes = sorted((len(value) for value in groups.values()), reverse=True)
+    node_rows = []
+    for label, members in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:20]:
+        members.sort(key=lambda key: (-ctx.count_of(key), ctx.sort_key(key)))
+        node_rows.append(
+            {
+                "key": label,
+                "name": "、".join(ctx.name_of(key) for key in members[:5]) + ("…" if len(members) > 5 else ""),
+                "value": len(members),
+                "display": "%d 人" % len(members),
+            }
+        )
+    edge_rows: List[Dict[str, Any]] = []
+    return graph_payload(
+        node_rows,
+        edge_rows,
+        note="标签传播 10 轮：%d 个社区，最大 %d 人、次大 %d 人"
+        % (len(groups), sizes[0] if sizes else 0, sizes[1] if len(sizes) > 1 else 0),
+    )

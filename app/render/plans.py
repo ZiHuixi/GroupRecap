@@ -25,6 +25,9 @@ plan 的结构（version 1）：
          "cells": {                   # 值级：直接改那一格显示什么
            "10001": {"name": "老王", "display": "4,363 条"}
          }}
+      ],
+      "blocks": [                   # 项级：这一项分析项要不要（v1 只有开与关）
+        {"key": "time.rhythm", "on": false}
       ]
     }
 
@@ -42,6 +45,8 @@ import json
 import os
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence
+
+from . import blocks as blocks_module
 
 #: plan 文件名后缀。plan 是「一个 report 一份」，所以是 <rid>.json 而不是目录。
 PLAN_FILE_SUFFIX = ".json"
@@ -130,6 +135,7 @@ def board_keys_from(report: Mapping[str, object]) -> List[str]:
 def normalize_plan(
     payload: object,
     board_keys: Sequence[str] = (),
+    block_keys: Sequence[str] = (),
 ) -> Dict[str, object]:
     """把前端送进来的任意形状裁成 v1 plan。
 
@@ -182,7 +188,21 @@ def normalize_plan(
     explicit.sort(key=lambda item: (int(item["order"]), base_index.get(str(item["key"]), 0)))
     implicit.sort(key=lambda item: base_index.get(str(item["key"]), len(base_index)))
     ordered = explicit + implicit
-    return {"version": PLAN_VERSION, "boards": ordered}
+
+    result_plan: Dict[str, object] = {"version": PLAN_VERSION, "boards": ordered}
+    #: 与榜同一套「认不出来的就丢」：候选包里没有的项（这一轮没算出来）不该被
+    #: plan 重新发明出来。block_keys 为空（读不到候选包）时退化成只做形状裁剪。
+    known_blocks = set(str(key) for key in block_keys)
+    blocks_plan = [
+        entry
+        for entry in blocks_module.normalize_blocks(payload)
+        if not known_blocks or entry["key"] in known_blocks
+    ]
+    if blocks_plan:
+        #: 没有项级取舍就不写这个键 —— 空 plan 的规范形状是 {"version","boards"}，
+        #: 测试拿它做等值断言（tests/test_plans.py）。
+        result_plan["blocks"] = blocks_plan
+    return result_plan
 
 
 def apply_plan(
@@ -193,16 +213,32 @@ def apply_plan(
 
     纯函数：不抛异常、不改入参。plan 为空就原样返回入参本身（等价 v2 全量）。
     不新增顶层键、不动 meta.top_n —— 顶层 8 键是钉死在测试里的契约。
-    """
-    if not plan:
-        return report  # type: ignore[return-value]
-    boards_plan = plan.get("boards")
-    if not isinstance(boards_plan, list) or not boards_plan:
-        return report  # type: ignore[return-value]
 
+    两段各自可缺省：只给 ``boards``（榜级取舍）、只给 ``blocks``（项级取舍）、
+    两段都给、都不给。**哪一段都没改动就返回入参本身（同对象）** —— 调用方与
+    测试都靠 ``is`` 判断「这份 plan 有没有真的动过东西」。
+
+    项级那一层即使 plan 为空也要走一遍：``struct`` / ``cross`` / ``qa`` 三组
+    「试验档」的默认值是关，默认值属于规格、不属于 plan（见 app/render/blocks.py）。
+    所以「没给 plan」不等于「133 项全上」。
+    """
+
+    result: Mapping[str, object] = report
+    boards_plan = plan.get("boards") if isinstance(plan, Mapping) else None
+    if isinstance(boards_plan, list) and boards_plan:
+        result = _apply_boards(result, boards_plan)
+    result = blocks_module.apply(result, plan)
+    return result  # type: ignore[return-value]
+
+
+def _apply_boards(
+    report: Mapping[str, object],
+    boards_plan: Sequence[object],
+) -> Mapping[str, object]:
+    """榜级 / 行级 / 值级取舍。没有可套的东西就返回入参本身。"""
     source = report.get("leaderboards")
     if not isinstance(source, dict):
-        return report  # type: ignore[return-value]
+        return report
 
     spec_by_key: Dict[str, Mapping[str, object]] = {}
     for spec in boards_plan:
@@ -211,7 +247,7 @@ def apply_plan(
             if key:
                 spec_by_key[key] = spec
     if not spec_by_key:
-        return report  # type: ignore[return-value]
+        return report
 
     out: Dict[str, object] = {}
     for key, board in source.items():

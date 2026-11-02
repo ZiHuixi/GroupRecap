@@ -119,6 +119,7 @@ class PrivacyStats:
     stripped_urls: int = 0
     stripped_filenames: int = 0
     coarsened_times: int = 0
+    anonymized_blocks: int = 0
 
     def as_dict(self) -> Dict[str, Any]:
         return {
@@ -129,6 +130,7 @@ class PrivacyStats:
             "stripped_urls": self.stripped_urls,
             "stripped_filenames": self.stripped_filenames,
             "coarsened_times": self.coarsened_times,
+            "anonymized_blocks": self.anonymized_blocks,
         }
 
 
@@ -219,6 +221,105 @@ def _emoji_name_slots(emoji: Mapping[str, Any]) -> Iterator[Tuple[Any, Any]]:
     latest = extremes.get("latest")
     if isinstance(latest, dict) and latest:
         yield latest, "who"
+
+
+def _payload_slots(payload: Mapping[str, Any]) -> Iterator[Tuple[Any, Any, str]]:
+    """遍历一条分析项载荷里的**人名 / uin 位置**，产出 (容器, 键, 种类)。
+
+    种类只有三种，决定「换不掉时怎么收尾」：
+
+    * ``"uin"``：这里放的是 QQ 号或 sender_key。换不掉又是纯数字，就清空。
+    * ``"name"``：这里放的是显示名。换不掉就留着（多半本来就不是人名）。
+    * ``"auto"``：同一格里有时是 uin 有时是名字（graph 的边、pairs 的 a/b），
+      两种都试，最后按纯数字兜底清空。
+
+    为什么按字段名逐个列出来、而不是递归扫所有字符串：载荷里同名不同义的字段
+    太多了 —— ``life.revival`` 的 ``to`` 是时长（"29.5 小时"）、``cmp.halfYear``
+    的 ``from`` 是指标名（"消息条数"）、``topic.migration`` 的 ``transitions[].from``
+    是月份。递归扫会把它们一起当人名换掉。列出来之后，替换本身仍然只认
+    「已知 uin / 已知显示名」的精确匹配，所以列多了一两个无害，列漏了才是事故。
+
+    裁剪（apply_privacy）与自检（assert_clean）共用这一份遍历，与
+    ``_emoji_name_slots`` 同一个道理：两处各写一遍迟早漏掉新加的那一个。
+    """
+
+    def dict_rows(value: Any) -> List[Mapping[str, Any]]:
+        return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
+
+    def name_list(holder: Mapping[str, Any], key: str) -> Iterator[Tuple[Any, Any, str]]:
+        rows = holder.get(key)
+        if isinstance(rows, list):
+            for index, value in enumerate(rows):
+                if isinstance(value, str) and value:
+                    yield rows, index, "name"
+
+    for row in dict_rows(payload.get("rows")):
+        yield row, "key", "uin"
+        yield row, "uin", "uin"
+        yield row, "name", "name"
+        yield row, "topSender", "uin"
+        yield row, "topSenderName", "name"
+        yield row, "target", "auto"
+        yield from name_list(row, "names")
+
+    for row in dict_rows(payload.get("pairs")):
+        yield row, "from", "uin"
+        yield row, "to", "auto"
+        yield row, "fromName", "name"
+        yield row, "toName", "name"
+        yield row, "a", "auto"
+        yield row, "b", "auto"
+        yield row, "a_name", "name"
+        yield row, "b_name", "name"
+        yield row, "asker", "name"
+        yield row, "answerer", "name"
+        yield from name_list(row, "shared")
+
+    for row in dict_rows(payload.get("nodes")):
+        yield row, "key", "uin"
+        yield row, "uin", "uin"
+        yield row, "name", "name"
+        yield row, "id", "auto"
+        yield row, "label", "auto"
+
+    for row in dict_rows(payload.get("edges")):
+        yield row, "source", "auto"
+        yield row, "target", "auto"
+        yield row, "source_name", "name"
+        yield row, "target_name", "name"
+
+    for row in dict_rows(payload.get("cells")):
+        yield row, "key", "uin"
+        yield row, "label", "auto"
+
+    for side in ("left", "right"):
+        block = payload.get(side)
+        if not isinstance(block, dict):
+            continue
+        for row in dict_rows(block.get("rows")):
+            yield row, "from", "uin"
+            yield row, "to", "auto"
+            yield row, "fromName", "name"
+            yield row, "toName", "name"
+
+    for holder, key in ((payload, "who"), (payload.get("record"), "who"), (payload.get("best"), "who")):
+        if isinstance(holder, dict) and holder.get(key):
+            yield holder, key, "auto"
+
+
+def _block_slots(block: Mapping[str, Any]) -> Iterator[Tuple[Any, Any, str]]:
+    """遍历 blocks 顶层键里每一个分析项载荷的人名 / uin 位置。"""
+
+    items = block.get("items")
+    if not isinstance(items, dict):
+        return
+    for entry in items.values():
+        if not isinstance(entry, dict):
+            continue
+        payload = entry.get("payload")
+        if isinstance(payload, dict):
+            for holder, key, kind in _payload_slots(payload):
+                yield holder, key, kind
 
 
 def _coarsen_iso(value: str) -> str:
@@ -396,6 +497,34 @@ def apply_privacy(
             if isinstance(value, str) and value:
                 holder[slot] = name_alias.get(value, value)
 
+    # ---- 分析项（133 项）：载荷里同样带 uin 与显示名
+    #: 这一块是后加的顶层键，载荷形状有 12 种原语、同名不同义的字段很多
+    #: （``life.revival`` 的 to 是时长、``cmp.halfYear`` 的 from 是指标名），
+    #: 所以位置清单由 ``_payload_slots`` 逐个列出来，替换本身只认「已知 uin /
+    #: 已知显示名」的精确匹配 —— 认不出来的一律不动，只有纯数字才当泄露清掉。
+    if hide_uin:
+        block = data.get("blocks")
+        if isinstance(block, dict):
+            touched = 0
+            for holder, slot, kind in _block_slots(block):
+                #: 位置清单是「可能出现在这里」的清单，不是「一定存在」：
+                #: 一张榜的行只有 topSender 没有 target，缺键就跳过。
+                if slot not in holder:
+                    continue
+                value = holder[slot]
+                if not isinstance(value, str) or not value:
+                    continue
+                if kind == "name":
+                    replacement = name_alias.get(value, value)
+                else:
+                    replacement = alias.get(value) or name_alias.get(value) or ""
+                    if not replacement and kind == "auto" and not _RAW_UIN_RE.match(value):
+                        replacement = value
+                if replacement != value:
+                    holder[slot] = replacement
+                    touched += 1
+            stats.anonymized_blocks = touched
+
     meta["privacy"] = stats.as_dict()
     return data, stats
 
@@ -455,4 +584,29 @@ def assert_clean(report: Mapping[str, Any], policy: PrivacyPolicy) -> List[str]:
                     if isinstance(value, str) and value in raw_names:
                         problems.append("emoji 人名仍在: %s" % value)
                         break
+    if policy.hides("uin"):
+        block = report.get("blocks")
+        if isinstance(block, dict):
+            raw_uins = {
+                str(row.get("uin") or "")
+                for row in report.get("senders") or []
+                if row.get("uin")
+            }
+            raw_names = {
+                str(row.get("name") or "")
+                for row in report.get("senders") or []
+                if row.get("uin") and row.get("name")
+            }
+            for holder, slot, kind in _block_slots(block):
+                if slot not in holder:
+                    continue
+                value = holder[slot]
+                if not isinstance(value, str) or not value:
+                    continue
+                if kind != "name" and value in raw_uins:
+                    problems.append("blocks 载荷里 uin 仍在: %s" % value)
+                    break
+                if kind != "uin" and value in raw_names:
+                    problems.append("blocks 载荷里人名仍在: %s" % value)
+                    break
     return problems

@@ -45,6 +45,9 @@ class ElementSummary:
     forward_count: int = 0
     forward_message_count: int = 0
     card_title: str = ""
+    #: 卡片链接（json 元素的 data.url / data.preview）。正文里的裸 URL 已被剥掉，
+    #: 所以「链接指向哪个域名」「卡片来自哪个 App」只能靠这个字段。
+    card_url: str = ""
     system_subtype: Optional[int] = None
     has_video: bool = False
     has_audio: bool = False
@@ -370,6 +373,7 @@ def summarize_elements(
         forward_count=forward_count,
         forward_message_count=forward_message_count,
         card_title=card_title,
+        card_url=card_url,
         system_subtype=system_subtype,
         interact=interact,
         has_video=has_video,
