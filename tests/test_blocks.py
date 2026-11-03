@@ -3,7 +3,7 @@
 
 三层取舍里的最上一层 —— 一个分析项要不要出现在报告里。这组用例盯六件事：
 
-* 规格表**一项不多一项不少**：133 项全在，域分组覆盖每一项，key 不重复；
+* 规格表**一项不多一项不少**：TOTAL 项全在，域分组覆盖每一项，key 不重复；
 * 默认值：struct / cross / qa 三组「试验档」默认关，其余默认开；
 * normalize_blocks 三种输入写法都认，认不出来的 key 丢，重复 key 以后来的为准；
 * apply 只动 blocks.items / blocks.order，不新增顶层键、不碰 meta；
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import pytest
 
+from app.core.insights.registry import ITEMS
 from app.render.blocks import (
     BLOCK_KEYS,
     BLOCK_SPECS,
@@ -34,23 +35,26 @@ from app.render.blocks import (
 )
 from app.render.plans import apply_plan, normalize_plan
 
+#: 清单条目数 —— 从唯一真源读，新增一项时测试自动跟着走，不用改断言。
+TOTAL = len(ITEMS)
+
 
 # --------------------------------------------------------------- 规格表
 
 
 def test_block_specs_cover_every_registered_insight_once() -> None:
-    """133 项一项不多一项不少，且 key 不重复。"""
+    """TOTAL 项一项不多一项不少，且 key 不重复。"""
 
-    assert len(BLOCK_SPECS) == 133
-    assert len(BLOCK_KEYS) == 133
-    assert len(set(BLOCK_KEYS)) == 133
+    assert len(BLOCK_SPECS) == TOTAL
+    assert len(BLOCK_KEYS) == TOTAL
+    assert len(set(BLOCK_KEYS)) == TOTAL
     assert set(SPEC_BY_KEY) == set(BLOCK_KEYS)
 
 
 def test_every_block_belongs_to_a_known_domain() -> None:
-    """域分组把 133 项全覆盖、不重不漏。"""
+    """域分组把 TOTAL 项全覆盖、不重不漏。"""
 
-    assert sum(group["count"] for group in domains()) == 133
+    assert sum(group["count"] for group in domains()) == TOTAL
 
 
 def test_domain_names_are_chinese_and_unique() -> None:
@@ -83,14 +87,14 @@ def test_describe_carries_the_whole_spec_table() -> None:
 
     payload = describe()
     assert payload["version"] == 1
-    assert len(payload["items"]) == 133
+    assert len(payload["items"]) == TOTAL
     assert set(payload["domains"][0]) >= {"key", "name", "defaultOn", "count"}
     for row in payload["items"]:
         assert set(row) >= {
             "key", "domain", "domainName", "name", "prim",
             "desc", "tier", "order", "scope", "attach", "layer", "cost", "defaultOn",
         }
-    assert sum(group["count"] for group in payload["domains"]) == 133
+    assert sum(group["count"] for group in payload["domains"]) == TOTAL
 
 
 def test_block_keys_returns_a_copy() -> None:
@@ -169,9 +173,9 @@ def test_normalize_caps_the_number_of_entries() -> None:
     """最多记 MAX_BLOCKS 条 —— 防一份手改坏的 plan 撑爆内存。"""
 
     payload = [{"key": key, "on": True} for key in BLOCK_KEYS]
-    assert len(payload) == 133
-    assert len(normalize_blocks(payload)) == 133
-    assert MAX_BLOCKS >= 133
+    assert len(payload) == TOTAL
+    assert len(normalize_blocks(payload)) == TOTAL
+    assert MAX_BLOCKS >= TOTAL
 
 
 # --------------------------------------------------------------- block_keys_from

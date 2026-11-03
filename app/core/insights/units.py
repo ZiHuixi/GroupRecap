@@ -18,6 +18,8 @@
 
 from typing import Dict, Sequence, Tuple
 
+from . import registry as _registry
+
 #: (id, prim, 名字, 展示形态, 一句话)
 DESIGN_UNITS: Tuple[Tuple[str, str, str, str, str], ...] = (
     ("rank.person", "rank", "人物正榜", "竖排名次条，前 3 放大、4–10 紧凑、11 后折叠", "人越多越好，榜首是「最」"),
@@ -48,153 +50,20 @@ UNIT_BY_ID: Dict[str, Tuple[str, str, str, str]] = {
     row[0]: (row[1], row[2], row[3], row[4]) for row in DESIGN_UNITS
 }
 
-#: 133 个分析项 -> 设计单元。表是手写的（不是从 prim 推出来的），因为 `rank` 的
-#: 六种形态只能靠语义判：`msg.deadAir` 与 `msg.longPost` 都是 rank，但一个是负榜、
-#: 一个是正榜，机器推不出来。
-ITEM_UNIT: Dict[str, str] = {
-    "time.rhythm": "rank.group",
-    "time.night": "rank.ratio",
-    "time.weekend": "rank.ratio",
-    "time.golden": "record",
-    "msg.latency": "rank.ratio",
-    "msg.deadAir": "rank.negative",
-    "msg.flood": "rank.person",
-    "msg.longPost": "rank.person",
-    "msg.short": "rank.ratio",
-    "msg.punct": "rank.ratio",
-    "msg.typing": "rank.ratio",
-    "social.pagerank": "rank.person",
-    "social.focus": "rank.ratio",
-    "social.cited": "rank.ratio",
-    "word.density": "rank.ratio",
-    "word.repeatInMsg": "rank.person",
-    "word.punctOnly": "rank.text",
-    "media.hotImage": "rank.event",
-    "media.space": "rank.person",
-    "media.cards": "rank.text",
-    "media.links": "rank.text",
-    "media.biggest": "record",
-    "topic.surge": "record",
-    "topic.question": "rank.person",
-    "life.silence": "record",
-    "rel.ignored": "rank.negative",
-    "rel.chain": "rank.person",
-    "rel.selfReply": "rank.person",
-    "rel.pet": "rank.person",
-    "rel.replyTendency": "rank.ratio",
-    "rec.longest": "record",
-    "rec.busiestMinute": "record",
-    "rec.sameSecond": "record",
-    "rec.copyPaste": "rank.negative",
-    "rec.repetitive": "rank.ratio",
-    "rec.topText": "rank.text",
-    "rec.emojiBomb": "rank.person",
-    "rec.imageBurst": "rank.person",
-    "cmp.stability": "rank.record",
-    "cmp.oneDayKing": "record",
-    "cmp.imageTextRatio": "rank.ratio",
-    "cmp.dayNight": "rank.ratio",
-    "person.ghost": "rank.negative",
-    "play.undercover": "rank.ratio",
-    "play.stickerCup": "rank.event",
-    "time.lunch": "stat",
-    "msg.particle": "cloud",
-    "social.triad": "stat",
-    "word.cloud": "cloud",
-    "word.abbrev": "cloud",
-    "media.dedup": "stat",
-    "media.shareTitles": "cloud",
-    "topic.answerRate": "stat",
-    "topic.proper": "cloud",
-    "struct.gini": "stat",
-    "struct.pareto": "stat",
-    "struct.entropy": "stat",
-    "struct.hhi": "stat",
-    "struct.density": "stat",
-    "struct.lengthEntropy": "stat",
-    "struct.textEntropy": "stat",
-    "cmp.monthlyChampion": "calendar",
-    "msg.lengthDist": "rank.ratio",
-    "social.balance": "pairs",
-    "social.arrow": "pairs",
-    "social.repeatFaction": "pairs",
-    "word.habit": "person",
-    "word.punctPersona": "person",
-    "topic.cooccur": "pairs",
-    "life.revival": "pairs",
-    "rel.closest": "pairs",
-    "rel.oneArrow": "pairs",
-    "rel.intimate": "pairs",
-    "rel.interact": "pairs",
-    "rel.hobby": "pairs",
-    "rec.floodKing": "rank.negative",
-    "rec.sameMillisecond": "rank.person",
-    "cmp.monthOverMonth": "pairs",
-    "cmp.halfYear": "pairs",
-    "cmp.qaRole": "pairs",
-    "person.twin": "pairs",
-    "person.robotLike": "rank.negative",
-    "person.rename": "person",
-    "hist.necro": "record",
-    "play.mbti": "person",
-    "cross.cardCrowd": "pairs",
-    "time.allNight": "compare",
-    "topic.migration": "compare",
-    "life.cohort": "compare",
-    "cross.replyBond": "compare",
-    "cross.lengthCrowd": "compare",
-    "cross.titleBehavior": "compare",
-    "cross.botHuman": "compare",
-    "cross.deadAirBond": "compare",
-    "time.drift": "series",
-    "msg.lengthHour": "dist",
-    "social.at": "graph",
-    "social.reply": "graph",
-    "word.emojiPos": "dist",
-    "media.spaceTrend": "series",
-    "media.fileTypes": "dist",
-    "topic.sentiment": "series",
-    "topic.linkType": "dist",
-    "life.curve": "series",
-    "life.activePeople": "series",
-    "life.concentration": "series",
-    "life.span": "dist",
-    "life.halfLife": "dist",
-    "life.monthlyPeople": "series",
-    "struct.zipf": "dist",
-    "struct.repeatPower": "dist",
-    "cmp.weekly": "series",
-    "hist.types": "series",
-    "hist.system": "dist",
-    "cross.timeCrowd": "dist",
-    "cross.emojiHour": "dist",
-    "cross.imageHour": "dist",
-    "cross.repeatNet": "graph",
-    "cross.typeHour": "dist",
-    "social.isolated": "rank.negative",
-    "social.bridge": "rank.person",
-    "rel.cold": "rank.negative",
-    "word.kaomoji": "cloud",
-    "social.community": "graph",
-    "qa.seqGap": "meta",
-    "qa.emptyRef": "meta",
-    "qa.cardParse": "meta",
-    "qa.missingField": "meta",
-    "qa.videoDuration": "meta",
-    "qa.systemShare": "meta",
-    "person.air": "person",
-    "topic.cluster": "graph",
-    "life.phase": "series",
-}
+#: 133 个分析项 -> 设计单元。**已从 registry.ITEMS 派生**（不再手写第二份）。
+#: 手写那份与 ITEMS 的 design_unit 字段重复，改一处漏一处就是 KeyError。
+ITEM_UNIT: Dict[str, str] = dict(_registry.ITEM_UNIT)
 
 
 def unit_of(insight_id: str) -> str:
-    """分析项 -> 设计单元。表里没有就抛 ``KeyError``（新增分析项必须同时登记）。"""
+    """分析项 -> 设计单元。表里没有就抛 KeyError（新增分析项必须同时登记）。"""
 
     try:
         return ITEM_UNIT[insight_id]
     except KeyError:
-        raise KeyError("分析项 %r 没有登记设计单元，去 app/core/insights/units.py 补一行" % insight_id) from None
+        raise KeyError(
+            "分析项 %r 没有登记设计单元，去 app/core/insights/registry.py 补一行" % insight_id
+        ) from None
 
 
 def units_for_prim(prim: str) -> Tuple[str, ...]:
