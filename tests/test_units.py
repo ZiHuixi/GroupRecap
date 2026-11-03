@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""设计单元（design unit）：原语 × 展示形态，18 个，覆盖 133 项分析项。
+"""设计单元（design unit）：原语 × 展示形态，18 个，覆盖 TOTAL 项分析项。
 
 这组用例盯五件事（对应 docs/TEMPLATE-STANDARD.md §9.5.3 / §9.5.4）：
 
 * 18 个设计单元的 id 唯一、原语合法、名字与形态非空；
-* 133 项**每一项**都登记了设计单元，一项不多一项不少，且单元的原语与该项的原语一致；
+* TOTAL 项**每一项**都登记了设计单元，一项不多一项不少，且单元的原语与该项的原语一致；
 * 设计单元随规格走：InsightSpec、GET /api/blocks 的 items 与 units 段、分析项产出块里都有；
 * 模板的 featured / accepts 能从 GET /api/templates 读出来，形状收敛不抛；
 * featured ⊆ accepts —— 模板不接受的东西不许声称「单独设计过」。
@@ -20,6 +20,7 @@ import pytest
 
 from app.core.insights import base as insights_base
 from app.core.insights import units as units_module
+from app.core.insights.registry import ITEMS
 from app.core.insights.units import (
     DESIGN_UNITS,
     ITEM_UNIT,
@@ -29,8 +30,12 @@ from app.core.insights.units import (
     unit_of,
     units_for_prim,
 )
+
 from app.render import blocks as blocks_module
 from app.render import templates as templates_module
+
+#: 清单条目数 —— 从唯一真源读，新增一项时测试自动跟着走。
+TOTAL = len(ITEMS)
 
 
 # --------------------------------------------------------------- 表本身
@@ -74,14 +79,14 @@ def test_rank_拆成六个形态_其余原语一个单元() -> None:
         assert [unit for unit in UNIT_IDS if UNIT_BY_ID[unit][0] == prim] == [prim], prim
 
 
-# --------------------------------------------------------------- 133 项登记
+# --------------------------------------------------------------- TOTAL 项登记
 
 
 def test_每一项分析项都登记了设计单元() -> None:
-    """133 项全覆盖，不重不漏 —— 漏一项 unit_of 就会在 import 期抛 KeyError。"""
+    """TOTAL 项全覆盖，不重不漏 —— 漏一项 unit_of 就会在 import 期抛 KeyError。"""
 
     registered: Set[str] = set(insights_base.REGISTRY)
-    assert len(registered) == 133
+    assert len(registered) == TOTAL
     assert set(ITEM_UNIT) == registered
 
 
@@ -114,7 +119,7 @@ def test_unit_of_读不出的分析项会抛并给出可操作的提示() -> Non
 
     with pytest.raises(KeyError) as caught:
         unit_of("no.such.item")
-    assert "units.py" in str(caught.value)
+    assert "registry.py" in str(caught.value)
 
 
 def test_units_for_prim_只回该原语的单元() -> None:
@@ -171,7 +176,7 @@ def test_describe_带出十八个设计单元() -> None:
     payload = blocks_module.describe()
     assert set(payload) == {"version", "domains", "units", "items"}
     assert len(payload["units"]) == 18
-    assert len(payload["items"]) == 133
+    assert len(payload["items"]) == TOTAL
     assert set(payload["units"][0]) == {"id", "prim", "name", "form", "why"}
 
 

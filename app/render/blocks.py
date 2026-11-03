@@ -23,37 +23,8 @@ from __future__ import annotations
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from ..core.insights import REGISTRY, spec_of
-from ..core.insights.meta import DOMAIN_IDS
+from ..core.insights.registry import DEFAULT_OFF_DOMAINS, DOMAIN_IDS, DOMAIN_NAMES, ITEM_BY_ID
 from ..core.insights.units import UNIT_BY_ID, UNIT_IDS, as_dicts as _unit_rows
-
-#: 域 -> 中文名。取舍页按这个分组显示（顺序就是 DOMAIN_IDS 的顺序）。
-DOMAIN_NAMES: Dict[str, str] = {
-    "time": "时间作息",
-    "msg": "消息行为",
-    "social": "社交网络",
-    "word": "语言文本",
-    "media": "媒体文件",
-    "topic": "话题语义",
-    "life": "生命周期",
-    "rel": "关系情感",
-    "rec": "极端纪录",
-    "cmp": "对比排名",
-    "person": "行为画像",
-    "play": "可玩性",
-    "struct": "结构统计",
-    "hist": "群史考古",
-    "cross": "跨维度",
-    "qa": "数据质量",
-}
-
-#: 默认不进报告的域（§1.12.6 的 K / P / Q 三组「试验档」）。
-#:
-#: * struct（结构统计 9 项）：基尼 / 帕累托 / 熵这类结构指标，看的人少，
-#:   但取舍页要能看到并手动打开。
-#: * cross（跨维度 11 项）：交叉分析，结论多但证据链长。
-#: * qa（数据质量 6 项）：这些是给「这份导出有没有问题」用的检查项，
-#:   不是群友想看的年报告内容。
-DEFAULT_OFF_DOMAINS: Tuple[str, ...] = ("struct", "cross", "qa")
 
 #: plan 里最多记多少条（133 项 × 余量）。防一份手改坏的 plan 撑爆内存。
 MAX_BLOCKS = 400

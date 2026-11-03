@@ -25,8 +25,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from ...ingest.models import NormalizedMessage, SHANGHAI_OFFSET_SECONDS
-from . import units
-from .meta import ITEM_META
+from . import registry, units
 
 #: 12 原语。顺序只用于文档与校验，不决定产出顺序。
 PRIMITIVES: Tuple[str, ...] = (
@@ -108,26 +107,27 @@ def register_item(
 ) -> Callable[[Callable[["InsightContext"], Optional[Dict[str, Any]]]], Callable[["InsightContext"], Optional[Dict[str, Any]]]]:
     """把一个计算函数登记成分析项。
 
-    名称 / 原语 / 一句话 / 档位 / 序号 / 成本都从 :mod:`meta` 的 ITEM_META 取，
+    名称 / 原语 / 一句话 / 档位 / 序号 / 成本 / 设计单元都从 :mod:`registry` 的 ITEMS 取，
     不在算法文件里重复写一遍 —— 两处写就会漂。清单里没有的 id、重复的 id、
     原语或层不认识，一律在这里抛 ``ValueError``：命名空间冲突必须在 import
     期炸出来，而不是等出报告时静默少一项。
     """
 
-    if insight_id not in ITEM_META:
-        raise ValueError("分析项 %r 不在 133 项清单里" % insight_id)
+    decl = registry.ITEM_BY_ID.get(insight_id)
+    if decl is None:
+        raise ValueError("分析项 %r 不在清单里（见 app/core/insights/registry.py）" % insight_id)
     if insight_id in REGISTRY:
         raise ValueError("分析项 id 重复：%s" % insight_id)
-    name, prim, desc, tier, order, cost = ITEM_META[insight_id]
+    name, prim, desc, tier, order, cost = decl.name, decl.prim, decl.desc, decl.tier, decl.order, decl.cost
     if prim not in PRIMITIVES:
         raise ValueError("未知原语 %r，只认 %s" % (prim, "/".join(PRIMITIVES)))
     if layer not in LAYERS:
         raise ValueError("未知层 %r，只认 %s" % (layer, "/".join(LAYERS)))
     if scope not in ("group", "person", "both"):
         raise ValueError("未知 scope %r，只认 group/person/both" % scope)
-    #: 设计单元来自 units.py 的手写表（不是从 prim 推的：同一个 rank 有 6 种形态）。
+    #: 设计单元与条目在同一行声明（不是从 prim 推的：同一个 rank 有 7 种形态）。
     #: 表里没有这一项就当场炸 —— 新增分析项必须同时登记「它属于哪个设计单元」。
-    design_unit = units.unit_of(insight_id)
+    design_unit = decl.design_unit
     if design_unit not in units.UNIT_BY_ID:
         raise ValueError("未知设计单元 %r" % design_unit)
 
