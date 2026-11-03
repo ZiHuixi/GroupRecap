@@ -547,3 +547,679 @@ body{
   .blk,.eo-chip,.ec-card,.so-card,.ct-card,.pe-card{animation:none!important}
   .sc-glyph,.eo-glyph,.ch-g{animation:none!important}
 }
+
+/* ---------------------------------------------------------------- 原语默认设计（pr-）
+ * primitives.js 的 12 种分析项兜底样式（rank / pairs / dist / series / stat / record /
+ * compare / meta / graph / cloud / person / calendar）。只吃文件里已有的变量：
+ * --acc / --acc2 / --paper / --ink / --dim / --faint / --ghost / --line / --r。
+ *
+ * 三条铁律照守：
+ *   1. 含 emoji 的容器（名字、行标、标签、词云、摘句）不用 line-height:1；
+ *      需要截断的一律 line-height≥1.4 再 overflow:hidden，墨迹才不会切边。
+ *   2. 所有网格列一律 minmax(0,1fr)（或 minmax(min(100%,Npx),1fr) 自适应），
+ *      320px 宽不横向溢出；长文本走 overflow-wrap:anywhere，不靠 nowrap 硬撑。
+ *   3. 无入场动画、无外部资源。
+ */
+
+/* ---- 容器与公共件 */
+
+.pr-rank,.pr-pairs,.pr-dist,.pr-series,.pr-stat,.pr-record,.pr-compare,.pr-meta,
+.pr-graph,.pr-cloud,.pr-person,.pr-calendar{
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  gap:clamp(8px,2vw,12px);
+}
+
+.pr-no{
+  font-size:11px;
+  line-height:1.5;
+  color:var(--faint);
+  font-variant-numeric:tabular-nums;
+  text-align:right;
+}
+
+.pr-name{
+  min-width:0;
+  font-size:clamp(12px,3.2vw,14px);
+  font-weight:600;
+  line-height:1.4;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+
+.pr-val{
+  min-width:0;
+  font-size:clamp(11px,2.9vw,13px);
+  line-height:1.5;
+  color:var(--acc);
+  font-variant-numeric:tabular-nums;
+  text-align:right;
+  overflow-wrap:anywhere;
+}
+
+.pr-av{
+  width:20px;
+  height:20px;
+  flex:0 0 auto;
+  border-radius:50%;
+  border:1px solid var(--line);
+  background:var(--ghost);
+  object-fit:cover;
+}
+
+.pr-av-blank{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:10px;
+  line-height:1.4;
+  color:var(--faint);
+  text-align:center;
+}
+
+.pr-more{
+  margin-top:2px;
+  font-size:11px;
+  line-height:1.6;
+  color:var(--faint);
+  text-align:right;
+}
+
+/* 脚注：只在本段原语容器内生效，不动 blocks-emoji 里既有的 .pr-note 规则 */
+.pr-rank>.pr-note,.pr-pairs>.pr-note,.pr-dist>.pr-note,.pr-series>.pr-note,
+.pr-stat>.pr-note,.pr-record>.pr-note,.pr-compare>.pr-note,.pr-meta>.pr-note,
+.pr-graph>.pr-note,.pr-cloud>.pr-note,.pr-person>.pr-note,.pr-calendar>.pr-note{
+  margin-top:2px;
+  font-size:11px;
+  line-height:1.7;
+  color:var(--faint);
+}
+
+/* ---- 1. rank：名次 / 头像 / 名字 / 数值 */
+
+.pr-rows{
+  display:flex;
+  flex-direction:column;
+  gap:clamp(3px,1vw,6px);
+  min-width:0;
+}
+
+.pr-row{
+  display:grid;
+  grid-template-columns:2.2em 20px minmax(0,1fr) minmax(0,auto);
+  align-items:center;
+  gap:clamp(6px,1.8vw,10px);
+  min-width:0;
+  padding:3px 0;
+}
+
+.pr-rows>.pr-row{border-bottom:1px dashed var(--line)}
+.pr-rows>.pr-row:last-child{border-bottom:0}
+.pr-rows>.pr-row:nth-child(-n+3) .pr-no{color:var(--acc);font-weight:800}
+
+/* rank 附带的「冠军详情」整行卡：谁 / 字数 · 时间 / 摘句 */
+.pr-rank-hl{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:2px 10px;
+  min-width:0;
+  margin-top:4px;
+  padding:clamp(8px,2vw,12px);
+  border:1px solid var(--line);
+  border-left:2px solid var(--acc);
+  border-radius:calc(var(--r) * .8);
+  background:rgba(255,255,255,.035);
+}
+.pr-rank-hl-who{
+  min-width:0;
+  font-size:clamp(12px,3.2vw,14px);
+  font-weight:700;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+}
+.pr-rank-hl-meta{
+  font-size:11px;
+  line-height:1.6;
+  color:var(--faint);
+  font-variant-numeric:tabular-nums;
+}
+.pr-rank-hl>.pr-rec-text{flex:1 1 100%}
+
+/* ---- 2. pairs：A ↔ B 双人卡 */
+
+.pr-pairs-list{
+  display:flex;
+  flex-direction:column;
+  gap:clamp(4px,1.2vw,7px);
+  min-width:0;
+}
+
+.pr-pair{
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr) minmax(0,auto);
+  align-items:center;
+  gap:clamp(4px,1.4vw,8px);
+  min-width:0;
+  padding:clamp(6px,1.8vw,10px) clamp(8px,2.2vw,12px);
+  border:1px solid var(--line);
+  border-radius:calc(var(--r) * .7);
+  background:rgba(255,255,255,.035);
+}
+.pr-pair-no{
+  font-size:10px;
+  line-height:1.5;
+  color:var(--faint);
+  font-variant-numeric:tabular-nums;
+}
+.pr-pair-a,.pr-pair-b{
+  min-width:0;
+  font-size:clamp(12px,3.1vw,14px);
+  font-weight:600;
+  line-height:1.4;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.pr-pair-a{text-align:right}
+.pr-pair-b{text-align:left}
+.pr-pair-mid{
+  font-size:12px;
+  line-height:1.4;
+  color:var(--acc);
+}
+.pr-pair>.pr-val{font-size:11px}
+
+/* ---- 3. dist：横向条形（长尾型标签收窄） */
+
+.pr-bars{
+  display:flex;
+  flex-direction:column;
+  gap:clamp(4px,1.2vw,7px);
+  min-width:0;
+}
+
+.pr-row.pr-bar-row{grid-template-columns:minmax(0,6.2em) minmax(0,1fr) minmax(0,auto)}
+
+.pr-bin{
+  min-width:0;
+  font-size:clamp(11px,2.9vw,13px);
+  line-height:1.5;
+  color:var(--dim);
+  overflow-wrap:anywhere;
+}
+
+.pr-track{
+  min-width:0;
+  height:8px;
+  border-radius:99px;
+  background:var(--ghost);
+  overflow:hidden;
+}
+
+.pr-bar{
+  height:100%;
+  min-width:0;
+  border-radius:99px;
+  background:linear-gradient(90deg,var(--acc),var(--acc2));
+}
+
+.pr-dist-long .pr-row.pr-bar-row{grid-template-columns:minmax(0,4.4em) minmax(0,1fr) minmax(0,auto)}
+.pr-dist-long .pr-bin{font-size:11px;letter-spacing:-.01em}
+.pr-dist-cat .pr-bin{color:var(--paper)}
+
+.pr-dist-fit{
+  margin-top:2px;
+  font-size:11px;
+  line-height:1.6;
+  color:var(--faint);
+  font-variant-numeric:tabular-nums;
+}
+
+/* ---- 4. series：内联 SVG 折线 + 三等分横轴 */
+
+.pr-series{gap:clamp(6px,1.6vw,10px)}
+
+.pr-svg{
+  display:block;
+  width:100%;
+  height:clamp(96px,26vw,170px);
+  overflow:visible;
+}
+.pr-base{
+  stroke:var(--line);
+  stroke-width:1;
+}
+.pr-line{
+  fill:none;
+  stroke:var(--acc);
+  stroke-width:1.6;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
+.pr-dot{
+  fill:color-mix(in srgb, var(--acc) 72%, transparent);
+  stroke:none;
+}
+.pr-peak-dot{
+  fill:var(--acc2);
+  stroke:var(--acc);
+  stroke-width:1;
+}
+
+.pr-axis{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);
+  gap:8px;
+  font-size:10px;
+  line-height:1.5;
+  color:var(--faint);
+  font-variant-numeric:tabular-nums;
+}
+.pr-axis-l{min-width:0;text-align:left;overflow-wrap:anywhere}
+.pr-axis-c{min-width:0;text-align:center;color:var(--dim);overflow-wrap:anywhere}
+.pr-axis-r{min-width:0;text-align:right;overflow-wrap:anywhere}
+
+.pr-peak-note{
+  font-size:11px;
+  line-height:1.7;
+  color:var(--dim);
+  overflow-wrap:anywhere;
+}
+
+/* ---- 5. stat：大数字 + 单位 + 明细格 */
+
+.pr-stat{gap:clamp(8px,2vw,12px)}
+
+.pr-stat-v{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:2px 8px;
+  min-width:0;
+}
+.pr-stat-n{
+  min-width:0;
+  font-size:clamp(34px,10.5vw,72px);
+  font-weight:900;
+  line-height:1.12;
+  letter-spacing:-.02em;
+  color:var(--acc);
+  font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
+}
+.pr-stat-u{
+  font-size:clamp(12px,3.2vw,14px);
+  line-height:1.5;
+  color:var(--dim);
+  letter-spacing:.06em;
+}
+
+.pr-details{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,110px),1fr));
+  gap:clamp(6px,1.8vw,10px);
+  min-width:0;
+}
+.pr-detail{
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+  min-width:0;
+  padding:8px 10px;
+  border:1px solid var(--line);
+  border-radius:calc(var(--r) * .7);
+}
+.pr-detail-k{
+  font-size:10px;
+  line-height:1.5;
+  color:var(--faint);
+  letter-spacing:.06em;
+  overflow-wrap:anywhere;
+}
+.pr-detail-v{
+  font-size:13px;
+  line-height:1.5;
+  font-weight:700;
+  font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
+}
+.pr-detail-line{
+  font-size:12px;
+  line-height:1.7;
+  color:var(--dim);
+  overflow-wrap:anywhere;
+}
+
+/* ---- 6. record：纪录卡 */
+
+.pr-record{
+  gap:6px;
+  min-width:0;
+  padding:clamp(10px,2.6vw,16px);
+  border:1px solid var(--line);
+  border-left:2px solid var(--acc);
+  border-radius:calc(var(--r) * .85);
+  background:rgba(255,255,255,.035);
+}
+.pr-rec-top{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:2px 10px;
+  min-width:0;
+}
+.pr-rec-who{
+  min-width:0;
+  font-size:clamp(12px,3.2vw,14px);
+  font-weight:700;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+}
+.pr-rec-time{
+  font-size:10px;
+  line-height:1.5;
+  color:var(--faint);
+  font-variant-numeric:tabular-nums;
+}
+.pr-rec-v{
+  min-width:0;
+  font-size:clamp(26px,8vw,46px);
+  font-weight:900;
+  line-height:1.14;
+  color:var(--acc);
+  font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
+}
+.pr-rec-text{
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+  overflow:hidden;
+  min-width:0;
+  font-size:12px;
+  line-height:1.75;
+  color:var(--dim);
+  overflow-wrap:anywhere;
+}
+
+/* ---- 7. compare：左右两栏 + 差值 */
+
+.pr-compare{gap:6px}
+
+.pr-cmp-row{
+  display:grid;
+  grid-template-columns:minmax(0,5em) minmax(0,1fr) minmax(0,auto);
+  align-items:center;
+  gap:clamp(6px,2vw,10px);
+  min-width:0;
+}
+.pr-cmp-k{
+  min-width:0;
+  font-size:clamp(11px,3vw,13px);
+  line-height:1.5;
+  color:var(--dim);
+  overflow-wrap:anywhere;
+}
+.pr-cmp-a .pr-cmp-k{color:var(--paper)}
+.pr-cmp-a .pr-bar{background:linear-gradient(90deg,var(--acc),color-mix(in srgb, var(--acc) 70%, transparent))}
+.pr-cmp-b .pr-bar{background:linear-gradient(90deg,var(--acc2),color-mix(in srgb, var(--acc2) 70%, transparent))}
+
+.pr-cmp-rows{
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+  min-width:0;
+  margin-top:2px;
+  padding-left:clamp(0px,2vw,12px);
+}
+.pr-cmp-row-sub{
+  min-width:0;
+  font-size:11px;
+  line-height:1.7;
+  color:var(--faint);
+  overflow-wrap:anywhere;
+}
+
+.pr-cmp-delta{
+  align-self:flex-start;
+  max-width:100%;
+  margin-top:2px;
+  padding:2px 9px;
+  border:1px solid color-mix(in srgb, var(--acc) 45%, transparent);
+  border-radius:99px;
+  font-size:11px;
+  line-height:1.6;
+  color:var(--acc);
+  font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
+}
+.pr-cmp-trans{
+  min-width:0;
+  font-size:11px;
+  line-height:1.7;
+  color:var(--faint);
+  overflow-wrap:anywhere;
+}
+
+/* ---- 8. meta：检查项清单 */
+
+.pr-checks{
+  display:flex;
+  flex-direction:column;
+  gap:clamp(4px,1.2vw,7px);
+  min-width:0;
+}
+
+.pr-check{
+  display:grid;
+  grid-template-columns:1.1em minmax(0,1fr) minmax(0,auto);
+  align-items:center;
+  gap:clamp(6px,2vw,10px);
+  min-width:0;
+  padding:3px 0;
+  font-size:clamp(12px,3.1vw,13px);
+}
+.pr-check-ic{
+  font-size:12px;
+  line-height:1.4;
+  text-align:center;
+  color:var(--acc);
+}
+.pr-check-k{
+  min-width:0;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+}
+.pr-check-bad{color:var(--acc2)}
+.pr-check-bad .pr-check-ic,
+.pr-check-bad .pr-val{color:var(--acc2)}
+.pr-check-hint{
+  padding-left:calc(1.1em + clamp(6px,2vw,10px));
+  font-size:11px;
+  line-height:1.65;
+  color:var(--faint);
+  overflow-wrap:anywhere;
+}
+
+/* ---- 9. graph：邻接矩阵热力（行 = 起点，列 = 终点） */
+
+.pr-matrix{
+  display:grid;
+  gap:2px;
+  width:100%;
+  min-width:0;
+}
+.pr-mx-h{
+  min-width:0;
+  font-size:clamp(8px,2.4vw,10px);
+  line-height:1.4;
+  color:var(--faint);
+  text-align:center;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.pr-mx-lab{
+  min-width:0;
+  max-width:6.5em;
+  padding-right:4px;
+  font-size:clamp(9px,2.6vw,11px);
+  line-height:1.4;
+  color:var(--dim);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.pr-mx-cell{
+  min-width:0;
+  aspect-ratio:1;
+  border:1px solid var(--line);
+  border-radius:3px;
+  background:rgba(255,255,255,.04);
+}
+.pr-graph-none{
+  font-size:11px;
+  line-height:1.7;
+  color:var(--faint);
+}
+
+/* ---- 10. cloud：定宽标签墙（字号由 JS 按三档写内联） */
+
+.pr-words{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:clamp(4px,1.4vw,10px) clamp(8px,2.4vw,16px);
+  min-width:0;
+  line-height:1.7;
+}
+.pr-word{
+  max-width:100%;
+  line-height:1.7;
+  font-weight:600;
+  color:var(--acc);
+  overflow-wrap:anywhere;
+}
+.pr-w1{color:var(--acc);font-weight:800}
+.pr-w2{color:color-mix(in srgb, var(--acc) 78%, var(--dim))}
+.pr-w3{color:var(--dim);font-weight:600}
+
+/* ---- 11. person：竖排字段卡 */
+
+.pr-person{gap:clamp(6px,1.8vw,10px)}
+
+.pr-person-row{
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+  min-width:0;
+  padding:clamp(8px,2.2vw,12px);
+  border:1px solid var(--line);
+  border-radius:calc(var(--r) * .8);
+  background:rgba(255,255,255,.035);
+}
+.pr-person-head{
+  display:flex;
+  align-items:center;
+  gap:clamp(6px,1.8vw,10px);
+  min-width:0;
+}
+.pr-person-head .pr-name{flex:1 1 auto}
+.pr-person-head .pr-val{flex:0 0 auto}
+.pr-person-meta{
+  font-size:11px;
+  line-height:1.7;
+  color:var(--dim);
+  overflow-wrap:anywhere;
+}
+.pr-tags{
+  display:flex;
+  flex-wrap:wrap;
+  gap:4px;
+  min-width:0;
+}
+.pr-tag{
+  max-width:100%;
+  padding:1px 8px;
+  border:1px solid var(--line);
+  border-radius:99px;
+  background:rgba(255,255,255,.04);
+  font-size:10px;
+  line-height:1.6;
+  color:var(--dim);
+  overflow-wrap:anywhere;
+}
+.pr-tag-more{background:transparent;color:var(--faint)}
+.pr-person-extra{
+  margin-top:2px;
+  padding-left:10px;
+  border-left:2px solid var(--acc2);
+  font-size:11px;
+  line-height:1.7;
+  color:var(--dim);
+  overflow-wrap:anywhere;
+}
+
+/* ---- 12. calendar：月历格子（组数由数据决定，自动换行不横撑） */
+
+.pr-cal-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,72px),1fr));
+  gap:clamp(4px,1.4vw,8px);
+  min-width:0;
+}
+.pr-cal-col{
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+  min-width:0;
+}
+.pr-cal-x{
+  font-size:10px;
+  line-height:1.5;
+  color:var(--faint);
+  text-align:center;
+  font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
+}
+.pr-cal-cell{
+  display:flex;
+  flex-direction:column;
+  gap:1px;
+  min-width:0;
+  padding:6px;
+  border:1px solid var(--line);
+  border-radius:calc(var(--r) * .6);
+  background:rgba(255,255,255,.035);
+  text-align:center;
+}
+.pr-cal-name{
+  min-width:0;
+  font-size:10px;
+  line-height:1.5;
+  color:var(--dim);
+  overflow-wrap:anywhere;
+}
+.pr-cal-cell .pr-val{
+  font-size:11px;
+  text-align:center;
+}
+
+/* ---- 窄屏微调（320 / 390）：只收紧列宽与字号，不改结构 */
+
+@media (max-width:420px){
+  .pr-row{grid-template-columns:1.9em 18px minmax(0,1fr) minmax(0,auto);gap:6px}
+  .pr-av{width:18px;height:18px}
+  .pr-row.pr-bar-row{grid-template-columns:minmax(0,5.2em) minmax(0,1fr) minmax(0,auto)}
+  .pr-dist-long .pr-row.pr-bar-row{grid-template-columns:minmax(0,3.8em) minmax(0,1fr) minmax(0,auto)}
+  .pr-pair{gap:4px;padding:6px 8px}
+  .pr-cmp-row{grid-template-columns:minmax(0,4em) minmax(0,1fr) minmax(0,auto)}
+  .pr-mx-h,.pr-mx-lab{font-size:9px}
+  .pr-stat-n{font-size:clamp(30px,10vw,44px)}
+  .pr-rec-v{font-size:clamp(24px,7.6vw,34px)}
+}
+

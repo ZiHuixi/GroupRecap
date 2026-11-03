@@ -16,11 +16,43 @@
   var MAN = window.QQ_MANIFEST;
   var CORE = window.QQ_BLOCKS_CORE;
   var EMOJI = window.QQ_BLOCKS_EMOJI;
+  // 12 原语的默认设计（TEMPLATE-STANDARD §9.5）。目录块（catalog 的 60 个）走 CORE / EMOJI，
+  // 分析项（report.blocks 的 133 项）一律走 PRIM —— 模板只认原语，不认具体 id。
+  var PRIM = window.QQ_BLOCKS_PRIM;
 
   function rendererFor(kind) {
     if (CORE && CORE[kind]) return CORE[kind];
     if (EMOJI && EMOJI[kind]) return EMOJI[kind];
+    if (PRIM && PRIM[kind]) return PRIM[kind];
     return null;
+  }
+
+  // 一个 blockId 在屏的 layout 里出现时，它到底是「目录块」还是「分析项」，
+  // 只能靠数据本身回答：目录块恒在，分析项得看 report.blocks.items 里还有没有它
+  // （取舍页关掉的项、以及后端 apply_plan 已经摘掉的项，在这里都查不到）。
+  // 排版阶段就用它过滤屏内块，这样「整屏的块全被关掉」的屏会在排屏序时直接消失，
+  // 屏号不会跳号 —— 只靠 buildScene 事后返回 null 会留下一串空号。
+  function blockAvailable(data, id) {
+    if (CAT && CAT.byId && CAT.byId[id]) return true;
+    var items = (data && data.blocks && data.blocks.items) || null;
+    return !!(items && items[id]);
+  }
+
+  // 一个 blockId 可能是目录块（catalog），也可能是分析项（report.blocks.items）。
+  // 分析项没有目录条目，所以现场造一个：kind = 它自己声明的原语，渲染器据此分派。
+  function resolveBlock(data, id) {
+    if (CAT && CAT.byId && CAT.byId[id]) return CAT.byId[id];
+    var items = (data && data.blocks && data.blocks.items) || null;
+    var item = items ? items[id] : null;
+    if (!item) return null;
+    return {
+      id: item.id || id,
+      name: U.s(item.name) || id,
+      domain: "insight",
+      kind: U.s(item.prim),
+      levels: ["board"],
+      insight: item
+    };
   }
 
   // ------------------------------------------------------- plan 本地镜像
@@ -54,7 +86,49 @@
     return head.concat(keys.filter(function (k) { return order[k] === undefined; }));
   }
 
+  // plan.blocks → {key: on}。只认显式写了的项：没写 = 交给数据本身（后端已按规格默认值裁过）。
+  function planBlocks(plan) {
+    var out = {};
+    (plan && Array.isArray(plan.blocks) ? plan.blocks : []).forEach(function (b) {
+      if (b && typeof b.key === "string" && b.key) out[b.key] = b.on !== false;
+    });
+    return out;
+  }
+
   function applyPlan(data, plan) {
+    var out = applyBoards(data, plan);
+    return applyBlocks(out, plan);
+  }
+
+  // 项级：把用户关掉的分析项从 items 与 order 一起摘掉（不新增顶层键，不碰别的段）。
+  // 幂等 —— 后端 apply_plan 已经裁过一遍时，这里找不到可摘的项，直接返回入参本身。
+  function applyBlocks(data, plan) {
+    var spec = planBlocks(plan);
+    var block = data && data.blocks;
+    if (!block || typeof block !== "object") return data;
+    var items = block.items;
+    if (!items || typeof items !== "object") return data;
+    var order = Array.isArray(block.order) ? block.order : Object.keys(items);
+    var kept = {};
+    var keptOrder = [];
+    order.forEach(function (key) {
+      if (spec[key] === false) return;
+      if (items[key] === undefined) return;
+      kept[key] = items[key];
+      keptOrder.push(key);
+    });
+    if (keptOrder.length === order.filter(function (k) { return items[k] !== undefined; }).length) return data;
+    var copy = {};
+    Object.keys(data).forEach(function (k) { copy[k] = data[k]; });
+    var next = {};
+    Object.keys(block).forEach(function (k) { next[k] = block[k]; });
+    next.items = kept;
+    next.order = keptOrder;
+    copy.blocks = next;
+    return copy;
+  }
+
+  function applyBoards(data, plan) {
     if (!plan || !Array.isArray(plan.boards) || !plan.boards.length) return data;
     var out = {};
     Object.keys(data).forEach(function (k) { out[k] = data[k]; });
@@ -159,7 +233,16 @@
     };
   }
 
-  // 小屏（矮于 700px）自动收紧模板自定的行数上限，保证一屏一屏地翻
+  // 小屏（矮于 700px）自动收紧模板自定的行数上限，保证一屏一屏地翻。
+  //
+  // 模板的 limits 用的是 §9 的 6 个键（maxRowsPerBoard / maxItems / …），原语渲染器读的是
+  // §9.5 的 9 个键（maxRank / maxPairs / maxBins / …）。两张表不同名，这里做一次映射 ——
+  // 模板作者只需要写他认识的键，原语照样能跟着屏幕收缩。
+  var LIMIT_ALIAS = {
+    maxRank: "maxItems", maxPairs: "maxItems", maxNodes: "maxItems",
+    maxWords: "maxItems", maxChecks: "maxItems", maxBins: "maxRowsPerBoard"
+  };
+
   function fitLimits(limits) {
     var src = limits || {};
     var vh = (window.innerHeight || 800);
@@ -169,6 +252,12 @@
       var v = src[k];
       if (typeof v !== "number" || v < 0) return;
       out[k] = v === 0 ? 0 : Math.max(1, Math.floor(v * f));
+    });
+    Object.keys(LIMIT_ALIAS).forEach(function (k) {
+      if (out[k] !== undefined) return;
+      var src2 = LIMIT_ALIAS[k];
+      if (out[src2] === undefined) return;
+      out[k] = out[src2];
     });
     return out;
   }
@@ -200,15 +289,19 @@
     var filledCount = 0;
     var missing = [];
     (scene.blocks || []).forEach(function (blockId, i) {
-      var block = CAT.byId[blockId];
+      var block = resolveBlock(data, blockId);
       if (!block) { missing.push(blockId); return; }
       var render = rendererFor(block.kind);
       if (!render) { missing.push(blockId); return; }
       var spec = (scene.specs || {})[blockId] || null;
-      var res = render(data, {
+      // 目录块吃整份报告数据（blocks-core 自己知道去 leaderboards / topWords 取）；
+      // 分析项吃它自己那一条（primitives 的 payload() 会再解一层 payload）。
+      var input = block.insight ? block.insight : data;
+      var res = render(input, {
         block: block, spec: spec, theme: theme,
         avatarUrl: avatarUrl, sceneId: scene.id,
-        manifest: manifest, limits: fitLimits(scene.limits)
+        manifest: manifest, avatars: (data && data.avatars) || {},
+        limits: fitLimits(scene.limits)
       });
       if (!res || !res.node || res.filled === false) return;
       var holder = U.el("div", "blk");
@@ -233,7 +326,13 @@
     var rid = U.s((data.meta || {}).report_id) || "";
     var avatarUrl = avatarUrlFn(rid);
 
-    var scenes = MAN.planScenes(manifest, plan, { data: data, catalog: CAT });
+    // onSet 让「被关掉的分析项」在排屏序阶段就退出，而不是等 buildScene 画不出来再跳过。
+    // 判据与 resolveBlock 同一套（见 blockAvailable），所以预览与导出不会各说各话。
+    var scenes = MAN.planScenes(manifest, plan, {
+      data: data,
+      catalog: CAT,
+      onSet: function (id) { return blockAvailable(data, id); }
+    });
     var built = [];
     scenes.forEach(function (scene) {
       var node = buildScene(scene, data, manifest, theme, avatarUrl);

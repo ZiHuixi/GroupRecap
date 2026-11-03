@@ -3,7 +3,7 @@
 // 所有地址都以 /api 开头，开发期由 vite proxy 转到 http://127.0.0.1:8765。
 
 import type {
-  ParamsPayload, Plan, ReanalyzeResult, Report, Theme, TopWord, WordPair
+  BlocksPayload, ParamsPayload, Plan, ReanalyzeResult, Report, Theme, TopWord, WordPair
 } from './types'
 
 export const API_BASE = '/api'
@@ -492,6 +492,83 @@ export async function fetchCandidates(id: string): Promise<Report> {
   throw new ApiError('候选包不存在（可能已经删除，或者分析还没跑完）')
 }
 
+/**
+ * 分析项目录（133 项 / 16 域）。取舍页的项级开关全靠这一份渲染，
+ * 前端不硬编码任何分析项 —— 加一项只改 Python 清单（app/core/insights/meta.py）。
+ *
+ * 坏数据一律按空处理而不是抛：这项能力缺了，取舍页只把「分析项」区藏起来，
+ * 榜级取舍照常工作。
+ */
+export async function fetchBlocks(): Promise<BlocksPayload> {
+  let res: Response
+  try {
+    res = await fetch(API_BASE + '/blocks')
+  } catch {
+    throw new ApiError('连不上后端服务')
+  }
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  let data: unknown
+  try {
+    data = await res.json()
+  } catch {
+    //: 静态托管把 /api/blocks 兜成 index.html 时 JSON.parse 在这里就炸
+    throw new ApiError('分析项目录接口不可用')
+  }
+  return normalizeBlocks(data)
+}
+
+function normalizeBlocks(raw: unknown): BlocksPayload {
+  const data = (raw ?? {}) as Record<string, unknown>
+  const domainRows = Array.isArray(data.domains) ? data.domains : []
+  const itemRows = Array.isArray(data.items) ? data.items : []
+  const domains = domainRows
+    .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
+    .map((x) => ({
+      key: String(x.key ?? ''),
+      name: String(x.name ?? x.key ?? ''),
+      defaultOn: x.defaultOn !== false,
+      count: Number(x.count) || 0
+    }))
+    .filter((x) => x.key)
+  const items = itemRows
+    .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
+    .map((x) => ({
+      key: String(x.key ?? ''),
+      domain: String(x.domain ?? ''),
+      domainName: String(x.domainName ?? x.domain ?? ''),
+      name: String(x.name ?? x.key ?? ''),
+      prim: String(x.prim ?? ''),
+      desc: String(x.desc ?? ''),
+      tier: String(x.tier ?? ''),
+      order: Number(x.order) || 0,
+      scope: String(x.scope ?? ''),
+      attach: Boolean(x.attach),
+      layer: String(x.layer ?? ''),
+      cost: String(x.cost ?? ''),
+      designUnit: String(x.designUnit ?? ''),
+      defaultOn: x.defaultOn !== false
+    }))
+    .filter((x) => x.key)
+  //: 设计单元目录：老后端没有这一段时给空数组（取舍页据此判断「能不能判兼容」）。
+  const unitRows = Array.isArray(data.units) ? data.units : []
+  const units = unitRows
+    .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
+    .map((x) => ({
+      id: String(x.id ?? ''),
+      prim: String(x.prim ?? ''),
+      name: String(x.name ?? x.id ?? ''),
+      form: String(x.form ?? ''),
+      why: String(x.why ?? '')
+    }))
+    .filter((x) => x.id)
+  return {
+    version: Number(data.version) || 1,
+    domains,
+    units,
+    items
+  }
+}
+
 /** 读已存的取舍。没改过时返回 null（不是 404）。 */
 export async function fetchPlan(id: string): Promise<Plan | null> {
   const res = await fetch(API_BASE + '/plan/' + encodeURIComponent(id))
@@ -577,6 +654,10 @@ export interface TemplateInfo {
   supports?: number
   accent?: string
   accent2?: string
+  /** 单独设计过的设计单元（招牌版式）；这些项走模板自己的版式 */
+  featured?: string[]
+  /** 接受哪些设计单元；不在这个列表里的分析项在取舍页置灰 */
+  accepts?: string[]
   /** 出图方案；模板没声明 imagePlan（或声明是坏的）时是 null —— 这种模板不出图。 */
   images?: ImagePlanSummary | null
 }
@@ -585,6 +666,17 @@ export interface TemplateListResult {
   templates: TemplateInfo[]
   /** 后端建议的默认模板 id；一个模板都没有时是空串。 */
   fallback: string
+}
+
+/** 收一串字符串 id（featured / accepts）：非数组给空、空串丢掉、不校验语义。 */
+function readStrings(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const out: string[] = []
+  for (const item of raw) {
+    const text = String(item ?? '').trim()
+    if (text && !out.includes(text)) out.push(text)
+  }
+  return out
 }
 
 /** 把接口给的出图摘要收成强类型；坏数据当「不出图」，不抛（列模板不该因此失败）。 */
@@ -632,6 +724,8 @@ export async function fetchTemplates(): Promise<TemplateListResult> {
       supports: Number(x.supports) || 0,
       accent: String(x.accent ?? ''),
       accent2: String(x.accent2 ?? ''),
+      featured: readStrings(x.featured),
+      accepts: readStrings(x.accepts),
       images: readImagePlan(x.images)
     }))
     .filter((t) => t.id)

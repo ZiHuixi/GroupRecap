@@ -164,6 +164,39 @@
       }
     }
 
+    // ---- featured / accepts（§9.5.4）：可选键，老模板没有这两个键也合法。
+    // 这里只校验形状与「featured ⊆ accepts」，**不校验单元 id 存不存在** ——
+    // 18 个设计单元的唯一事实源是 Python 的 app/core/insights/units.py，
+    // 前端再抄一份就等于两份真相，迟早会分叉。
+    var accepts = null, featured = null;
+    if ("accepts" in man) {
+      if (!isArr(man.accepts)) errs.push("accepts 必须是数组");
+      else {
+        accepts = [];
+        man.accepts.forEach(function (u) {
+          if (typeof u !== "string" || !u.trim()) errs.push("accepts 里有非字符串的设计单元 id");
+          else if (accepts.indexOf(u) < 0) accepts.push(u);
+        });
+      }
+    }
+    if ("featured" in man) {
+      if (!isArr(man.featured)) errs.push("featured 必须是数组");
+      else {
+        featured = [];
+        man.featured.forEach(function (u) {
+          if (typeof u !== "string" || !u.trim()) errs.push("featured 里有非字符串的设计单元 id");
+          else if (featured.indexOf(u) < 0) featured.push(u);
+        });
+      }
+    }
+    if (featured && accepts) {
+      var extra = featured.filter(function (u) { return accepts.indexOf(u) < 0; });
+      if (extra.length) errs.push("featured 不是 accepts 的子集：" + extra.join("、"));
+    }
+    if (featured && !accepts) {
+      errs.push("声明了 featured 就必须同时声明 accepts（featured ⊆ accepts）");
+    }
+
     // ---- theme
     var th = isObj(man.theme) ? man.theme : null;
     if (!isObj(man.theme)) errs.push("theme 必须是对象");
