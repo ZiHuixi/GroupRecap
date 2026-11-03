@@ -151,6 +151,11 @@ def list_templates(root: Optional[Path] = None) -> List[Dict[str, Any]]:
         theme = manifest.get("theme") if isinstance(manifest.get("theme"), dict) else {}
         layout = manifest.get("layout") if isinstance(manifest.get("layout"), list) else []
         supports = manifest.get("supports") if isinstance(manifest.get("supports"), list) else []
+        #: 设计单元层面的兼容声明（§9.5.4）：featured = 单独设计过，accepts = 接受。
+        #: 没声明的模板（老模板）按「全都不接受」处理 —— 取舍页据此把分析项置灰，
+        #: 而不是让用户勾了一堆、导出时才发现模板画不出来。
+        featured = _unit_list(manifest.get("featured"))
+        accepts = _unit_list(manifest.get("accepts"))
         rows.append(
             {
                 "id": entry.name,
@@ -162,10 +167,29 @@ def list_templates(root: Optional[Path] = None) -> List[Dict[str, Any]]:
                 "supports": len(supports),
                 "accent": str(theme.get("accent") or ""),
                 "accent2": str(theme.get("accent2") or ""),
+                "featured": featured,
+                "accepts": accepts,
                 "images": _image_summary(manifest),
             }
         )
     return rows
+
+
+def _unit_list(value: Any) -> List[str]:
+    """把 manifest 里的 featured / accepts 收成去重后的设计单元 id 列表。
+
+    只做形状收敛，不做语义校验：认不出来的 id 在引擎侧 `validate` 里报，
+    这里静默保留 —— 列模板这件事不该因为一个拼错的单元名就 500。
+    """
+
+    if not isinstance(value, list):
+        return []
+    out: List[str] = []
+    for item in value:
+        text = str(item or "").strip()
+        if text and text not in out:
+            out.append(text)
+    return out
 
 
 def _image_summary(manifest: Dict[str, Any]) -> Optional[Dict[str, Any]]:

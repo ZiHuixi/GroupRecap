@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from ..core.insights import REGISTRY, spec_of
 from ..core.insights.meta import DOMAIN_IDS
+from ..core.insights.units import UNIT_BY_ID, UNIT_IDS, as_dicts as _unit_rows
 
 #: 域 -> 中文名。取舍页按这个分组显示（顺序就是 DOMAIN_IDS 的顺序）。
 DOMAIN_NAMES: Dict[str, str] = {
@@ -86,6 +87,9 @@ def _spec_rows() -> List[Dict[str, Any]]:
                     "attach": bool(spec.attach),
                     "layer": spec.layer,
                     "cost": spec.cost,
+                    #: 设计单元（原语 × 展示形态，18 个之一）。模板的 featured/accepts
+                    #: 认的是它，不是原语 —— 同一个 rank 有 6 种形态，只认原语区分不出来。
+                    "designUnit": spec.design_unit,
                     "defaultOn": domain not in DEFAULT_OFF_DOMAINS,
                 }
             )
@@ -161,6 +165,9 @@ def describe() -> Dict[str, Any]:
     return {
         "version": 1,
         "domains": domains(),
+        #: 18 个设计单元的全集 —— 取舍页据此判断「当前模板吃不吃这一项」，
+        #: 模板 manifest 的 featured / accepts 用的就是这里的 id。
+        "units": [dict(row) for row in _unit_rows()],
         "items": [dict(row) for row in BLOCK_SPECS],
     }
 

@@ -247,9 +247,75 @@ export interface PlanBoard {
   cells?: Record<string, PlanCell>
 }
 
+/** 项级开关：只存用户**明确表过态**的项（与 defaultOn 不同的那些）。 */
+export interface PlanBlock {
+  key: string
+  /** false = 这一项不进报告；缺省按规格里的 defaultOn 走 */
+  on?: boolean
+}
+
 export interface Plan {
   version: number
   boards: PlanBoard[]
+  /** 项级取舍。**空数组等价于不写这个键** —— 没记录的一项按 defaultOn 走。 */
+  blocks?: PlanBlock[]
+}
+
+/* ----------------------------------------------------- 分析项目录（GET /api/blocks） */
+// 契约在 app/render/blocks.py：133 项 / 16 域，前端不硬编码任何一项。
+// defaultOn 属于**规格**（不属于 plan）：没被 plan 记录过的项永远按它走，
+// 所以将来改默认值不会把用户表过态的选择悄悄改掉。
+
+/** 一个分析项的规格行。 */
+export interface BlockSpec {
+  key: string
+  domain: string
+  domainName: string
+  name: string
+  /** 12 原语之一（rank / record / …），决定怎么算、怎么画 */
+  prim: string
+  desc: string
+  /** 一档 / 二档 / 三档（只用于取舍页默认排序） */
+  tier: string
+  /** 域内序号 */
+  order: number
+  scope: string
+  /** true = 要挂在某个榜上才能画 */
+  attach: boolean
+  /** 改了它要重跑哪一层 */
+  layer: string
+  /** 实测成本（人读的字符串） */
+  cost: string
+  /** 设计单元（18 个之一）：原语 × 展示形态，模板按它决定「单独设计」还是「默认设计」 */
+  designUnit: string
+  /** 默认是否进报告；试验档（struct / cross / qa 三组）默认 false */
+  defaultOn: boolean
+}
+
+/** 一个设计单元（GET /api/blocks 的 units 段里的一项）。 */
+export interface DesignUnit {
+  id: string
+  prim: string
+  name: string
+  /** 展示形态的一句话描述（取舍页拿来做 title 提示） */
+  form: string
+  why: string
+}
+
+/** 一个域（取舍页的分组头）。 */
+export interface BlockDomain {
+  key: string
+  name: string
+  defaultOn: boolean
+  count: number
+}
+
+export interface BlocksPayload {
+  version: number
+  domains: BlockDomain[]
+  /** 18 个设计单元；老后端没有这一段时是空数组 */
+  units: DesignUnit[]
+  items: BlockSpec[]
 }
 
 

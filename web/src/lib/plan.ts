@@ -4,7 +4,7 @@
 // ② 值级只有 name 与 display，value 永远不许碰；
 // ③ items 型四榜（接龙 / 复读 / 梗 / 单文件最大）v1 只支持榜级。
 
-import type { BoardEntry, BoardView, Plan, PlanBoard, PlanCell } from '../types'
+import type { BoardEntry, BoardView, Plan, PlanBlock, PlanBoard, PlanCell } from '../types'
 
 /** 「记住上次选择」的本地键：按 board key 匹配，新榜默认勾上。 */
 export const REMEMBER_KEY = 'qqreport.plan.last.v1'
@@ -12,6 +12,9 @@ export const REMEMBER_KEY = 'qqreport.plan.last.v1'
 export interface Remembered {
   keys: string[]
   boards: PlanBoard[]
+  //: 项级开关也一起记住：133 项的 id 跨报告是稳定的，下次分析同一群人时
+  //: 「关掉哪几项」多半还是那几项。老存档没有这一段，读出来按空数组处理。
+  blocks: PlanBlock[]
 }
 
 /** 一行的 plan 地址：sender_key → uin → name，与后端 _row_key 同一条退化链。 */
@@ -49,8 +52,19 @@ export function isBlankSpec(spec: PlanBoard | undefined): boolean {
   return true
 }
 
-/** 把界面上的一份状态拼成 plan。keys 是用户排定后的榜顺序。 */
-export function buildPlan(keys: string[], defaultKeys: string[], specs: Record<string, PlanBoard>): Plan {
+/**
+ * 把界面上的一份状态拼成 plan。keys 是用户排定后的榜顺序。
+ *
+ * blocks 是项级开关：调用方只传「与 defaultOn 不同」的那些项（见 diffBlocks），
+ * 没传 / 传空数组时 **不写这个键** —— 空 plan 的规范形状是 {version, boards}，
+ * 后端与测试都拿它做等值断言（app/render/plans.py 的 normalize_plan）。
+ */
+export function buildPlan(
+  keys: string[],
+  defaultKeys: string[],
+  specs: Record<string, PlanBoard>,
+  blocks?: PlanBlock[]
+): Plan {
   const moved = keys.some((key, index) => key !== defaultKeys[index])
   const boards: PlanBoard[] = []
   for (let index = 0; index < keys.length; index += 1) {
@@ -77,12 +91,62 @@ export function buildPlan(keys: string[], defaultKeys: string[], specs: Record<s
     }
     boards.push(out)
   }
-  return { version: 1, boards }
+  const plan: Plan = { version: 1, boards }
+  //: 空数组不写：后端 normalize_blocks 会把空段裁成空、normalize_plan 再丢掉这个键，
+  //: 与其让「存了一趟又读回来」的 JSON 变个形状，不如在这里就不写。
+  const blockList = normalizeBlockList(blocks)
+  if (blockList.length) plan.blocks = blockList
+  return plan
+}
+
+/** 项级开关的落盘形状：只留 key 与显式的 on，同一 key 后者覆盖前者。 */
+export function normalizeBlockList(blocks?: PlanBlock[]): PlanBlock[] {
+  if (!blocks || !blocks.length) return []
+  const out: PlanBlock[] = []
+  const at = new Map<string, number>()
+  for (const item of blocks) {
+    if (!item || typeof item.key !== 'string' || !item.key) continue
+    const entry: PlanBlock = { key: item.key }
+    if (typeof item.on === 'boolean') entry.on = item.on
+    if (at.has(item.key)) out[at.get(item.key) as number] = entry
+    else {
+      at.set(item.key, out.length)
+      out.push(entry)
+    }
+  }
+  return out
+}
+
+/**
+ * 界面上的开关状态 → plan 的 blocks 段。
+ *
+ * 只写「与规格默认值不同」的项：plan 记的是用户**表过态**的选择，
+ * 不是把 133 项抄一遍。defaults 缺失的 key 按 true 处理（与后端 default_on 一致：
+ * 认不出来的项默认开）。
+ */
+export function diffBlocks(
+  on: Record<string, boolean>,
+  defaults: Record<string, boolean>
+): PlanBlock[] {
+  const out: PlanBlock[] = []
+  for (const key of Object.keys(on)) {
+    const value = on[key] !== false
+    const base = defaults[key] !== false
+    if (value === base) continue
+    out.push({ key, on: value })
+  }
+  return out
+}
+
+/** 项级改动的条数（只用于底部条那句「分析项 N 项已改」）。 */
+export function countBlockChanges(blocks?: PlanBlock[]): number {
+  return blocks && blocks.length ? blocks.length : 0
 }
 
 /** plan 是不是「什么都没改」——是的话直接存 null（后端会删掉旧 plan，回到全量）。 */
 export function isFullPlan(plan: Plan): boolean {
-  return !plan.boards.length
+  //: 项级开关也算改动：只调了分析项、榜一个没动时，plan 同样不该被当成空。
+  return !plan.boards.length && !countBlockChanges(plan.blocks)
 }
 
 /* ------------------------------------------------------------------ 本地预览 */
@@ -181,7 +245,9 @@ export function loadRemembered(): Remembered | null {
     if (!parsed || !Array.isArray(parsed.boards)) return null
     return {
       keys: Array.isArray(parsed.keys) ? parsed.keys.filter((key) => typeof key === 'string' && key) : [],
-      boards: parsed.boards.filter((spec) => spec && typeof spec.key === 'string' && spec.key)
+      boards: parsed.boards.filter((spec) => spec && typeof spec.key === 'string' && spec.key),
+      //: 老存档（H-3 之前）没有 blocks 段 —— 读出来是空数组，不影响榜那部分。
+      blocks: normalizeBlockList(Array.isArray(parsed.blocks) ? (parsed.blocks as PlanBlock[]) : [])
     }
   } catch {
     return null
@@ -190,7 +256,11 @@ export function loadRemembered(): Remembered | null {
 
 export function saveRemembered(plan: Plan, keys: string[]): void {
   try {
-    localStorage.setItem(REMEMBER_KEY, JSON.stringify({ keys, boards: plan.boards }))
+    //: blocks 一起记：项级开关的 key 是稳定的分析项 id，下次分析同一群人时多半还是那几项。
+    localStorage.setItem(
+      REMEMBER_KEY,
+      JSON.stringify({ keys, boards: plan.boards, blocks: normalizeBlockList(plan.blocks) })
+    )
   } catch {
     /* 隐私模式 / 配额满：忽略，不影响使用 */
   }
@@ -211,8 +281,8 @@ export function clearRemembered(): void {
 export function mergeRemembered(
   defaultKeys: string[],
   remembered: Remembered | null
-): { keys: string[]; specs: Record<string, PlanBoard> } {
-  if (!remembered) return { keys: [...defaultKeys], specs: {} }
+): { keys: string[]; specs: Record<string, PlanBoard>; blocks: PlanBlock[] } {
+  if (!remembered) return { keys: [...defaultKeys], specs: {}, blocks: [] }
   const known = new Set(defaultKeys)
   const keys = remembered.keys.filter((key) => known.has(key))
   for (const key of defaultKeys) {
@@ -230,5 +300,5 @@ export function mergeRemembered(
       }
     }
   }
-  return { keys, specs }
+  return { keys, specs, blocks: normalizeBlockList(remembered.blocks) }
 }

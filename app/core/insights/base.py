@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from ...ingest.models import NormalizedMessage, SHANGHAI_OFFSET_SECONDS
+from . import units
 from .meta import ITEM_META
 
 #: 12 原语。顺序只用于文档与校验，不决定产出顺序。
@@ -76,6 +77,7 @@ class InsightSpec:
     tier: str = "二档"
     order: int = 0
     cost: str = "<10ms"
+    design_unit: str = ""
 
     def as_dict(self) -> Dict[str, Any]:
         return {
@@ -89,6 +91,7 @@ class InsightSpec:
             "tier": self.tier,
             "order": self.order,
             "cost": self.cost,
+            "designUnit": self.design_unit,
         }
 
 
@@ -122,6 +125,11 @@ def register_item(
         raise ValueError("未知层 %r，只认 %s" % (layer, "/".join(LAYERS)))
     if scope not in ("group", "person", "both"):
         raise ValueError("未知 scope %r，只认 group/person/both" % scope)
+    #: 设计单元来自 units.py 的手写表（不是从 prim 推的：同一个 rank 有 6 种形态）。
+    #: 表里没有这一项就当场炸 —— 新增分析项必须同时登记「它属于哪个设计单元」。
+    design_unit = units.unit_of(insight_id)
+    if design_unit not in units.UNIT_BY_ID:
+        raise ValueError("未知设计单元 %r" % design_unit)
 
     spec = InsightSpec(
         id=insight_id,
@@ -134,6 +142,7 @@ def register_item(
         tier=tier,
         order=order,
         cost=cost,
+        design_unit=design_unit,
     )
 
     def wrap(fn):
@@ -1188,6 +1197,8 @@ def build_insights(
             "scope": spec.scope,
             "attach": spec.attach,
             "tier": spec.tier,
+            #: 设计单元随块走 —— 模板/引擎不必再去查一张表就能知道这一项该怎么画。
+            "designUnit": spec.design_unit,
             "payload": payload,
         }
         result.blocks[insight_id] = block
