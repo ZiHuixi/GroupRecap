@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from .models import Interact, MessageKind, Mention, ReplyRef, Resource
+from .models import Face, Interact, MarketFace, MessageKind, Mention, ReplyRef, Resource
 
 #: 正文里出现这些就算「分享了链接」。json 卡片（小程序/分享）单独判。
 _URL_RE = re.compile(r"https?://|www\.", re.IGNORECASE)
@@ -54,6 +54,12 @@ class ElementSummary:
     has_file: bool = False
     has_wallet: bool = False
     interact: Optional[Interact] = None
+    #: 自带表情明细（name / id / faceType）。计数留 face_count，明细走这里 ——
+    #: 「最常用小黄脸」要的是名字，不是个数。
+    faces: Tuple[Face, ...] = ()
+    #: 商城表情明细（name / emojiId / emojiPackageId）。包号只在元素里，
+    #: 只留计数的话「这些表情来自哪些包」就永远算不出来。
+    market_faces: Tuple[MarketFace, ...] = ()
 
 
 def _as_int(value: Any, default: int = 0) -> int:
@@ -228,6 +234,8 @@ def summarize_elements(
     has_video = has_audio = has_file = has_wallet = False
     system_text = ""
     interact: Optional[Interact] = None
+    faces: List[Face] = []
+    market_faces: List[MarketFace] = []
 
     for element in elements or ():
         if not isinstance(element, dict):
@@ -267,9 +275,25 @@ def summarize_elements(
         # 拆成两段（实测 81106 条里会有 11 条多出换行）。
         if etype == "face":
             face_count += 1
+            faces.append(
+                Face(
+                    name=str(data.get("name") or ""),
+                    face_id=str(data.get("id") or ""),
+                    face_type=_as_int(data.get("faceType")),
+                    pack_id=_as_int(data.get("packId")),
+                )
+            )
             continue
         if etype == "market_face":
             market_face_count += 1
+            market_faces.append(
+                MarketFace(
+                    name=str(data.get("name") or ""),
+                    emoji_id=str(data.get("emojiId") or ""),
+                    package_id=_as_int(data.get("emojiPackageId")),
+                    url=str(data.get("url") or ""),
+                )
+            )
             continue
 
         # 其余元素（image / json / forward / video …）在正文两侧插换行：
@@ -376,6 +400,8 @@ def summarize_elements(
         card_url=card_url,
         system_subtype=system_subtype,
         interact=interact,
+        faces=tuple(faces),
+        market_faces=tuple(market_faces),
         has_video=has_video,
         has_audio=has_audio,
         has_file=has_file,

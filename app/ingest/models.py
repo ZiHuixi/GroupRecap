@@ -125,6 +125,37 @@ class Interact:
 
 
 @dataclass(frozen=True, slots=True)
+class Face:
+    """一个 QQ 自带表情（face 元素）。
+
+    实测 800 条 face 元素的字段：id / name / faceType 三条恒在，
+    另有 66 条带 packId / stickerId / sourceType / stickerType / randomType /
+    chainCount（那是「表情连发」的扩展字段，这里只留包号，别的用不上）。
+    """
+
+    name: str = ""
+    face_id: str = ""
+    face_type: int = 0
+    #: 少数 face 属于某个表情包（66/800），没有就是 0。
+    pack_id: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class MarketFace:
+    """一个 QQ 表情商城表情（market_face 元素）。
+
+    实测 187 条的字段：name / tabName / key / emojiId / emojiPackageId /
+    url / fallbackUrl。**名字与包号都在元素里**，所以「最常用商城表情」与
+    「表情来自哪些包」都不用去猜 —— 早期版本只计数，这两件信息就丢了。
+    """
+
+    name: str = ""
+    emoji_id: str = ""
+    package_id: int = 0
+    url: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class ReplyRef:
     """回复元素的引用目标。"""
 
@@ -176,6 +207,11 @@ class NormalizedMessage:
     has_wallet: bool = False
     #: 互动动作（拍/戳/踢那一类）。非互动消息为 None。
     interact: Optional[Interact] = None
+    #: QQ 自带表情逐个（name / id / faceType）。face_count 是条数，这里是明细 ——
+    #: 「最常用小黄脸」「自带表情情绪分类」要的是名字，不是个数。
+    faces: Tuple[Face, ...] = ()
+    #: 商城表情逐个（name / emojiId / emojiPackageId）。同理：计数拆不出包。
+    market_faces: Tuple[MarketFace, ...] = ()
 
     @property
     def char_count(self) -> int:

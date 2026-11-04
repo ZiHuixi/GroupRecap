@@ -678,6 +678,7 @@ class InsightContext:
         "short_memes",
         "numerics",
         "word_pairs",
+        "_cache",
     )
 
     def __init__(
@@ -738,6 +739,10 @@ class InsightContext:
         self.numerics = numerics
         #: 拼词建议（`mine_word_pairs` 的行）。word.pairs 直接用。
         self.word_pairs = word_pairs
+        #: 域内记忆：一次扫描能被同一域多项复用的中间结果（例如 pack 的
+        #: 「每条表情包资源 + 发送人 + 时间」）。只在**一个 ctx 的生命周期**内有效，
+        #: 用完即弃；键名带域名前缀避免撞车。不用 @lru_cache，因为 ctx 每轮都是新对象。
+        self._cache: Dict[str, Any] = {}
         self.n = len(messages)
 
         key_of = identity.key_of
