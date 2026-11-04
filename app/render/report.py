@@ -5,9 +5,7 @@
 
     {
       "meta":     {群名 / 群头像 / 标题 / 时间范围 / 消息数 / 过滤统计 / 身份归并 / 耗时 / 警告},
-      "leaderboards": {24 个榜：13 常规 + 撤回 + 文件两榜 + 互动两榜
-                       + 复读三榜（事件 / 被复读者 / 首发者）+ 接龙 + 梗
-                       + 单文件最大},
+      "blocks":   {version, order, items, errors}   # 分析项（189 项），可选
       "topWords": [...],
       "topWordsNoRepeat": [...],      # 剔除复读后的另一套热词（可选）
       "hourDistribution": [24],
@@ -27,9 +25,9 @@
 
 1. **只依赖 dataclass 与标准库**。渲染层不 import flask / config，
    report.json 是纯数据，前端怎么画是前端的事。
-2. **榜单有两种形态**：多数榜是 @@entries@@（同一套名字/数值结构），
-   接龙榜 / 梗榜 / 单文件最大是 @@items@@（每条候选字段各不相同）。
-   前端按 key 决定用哪个组件渲染。
+2. **榜单只有一个来源**：@@blocks@@ 里的分析项。每一项带 prim（12 原语之一）
+   与 payload，前端按 prim 决定用哪个原语渲染器 —— 不再有 entries / items 两套
+   并存的旧榜结构（那套已随 leaderboards 一起下架）。
 3. **隐私裁剪在数据层做**（见 ingest/privacy.py），所以这里出现的所有
    字段都会原样进入最终文件。新加字段时要想一下「它会不会泄露身份」。
 """
@@ -41,13 +39,9 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from ..core.chains import Chain
 from ..core.extra import ExtraBoards
-from ..core.memes import MemeCandidate, MemeResult
-from ..core.repeat import RepeatEvent
 from ..core.segment import is_emoji_char
-from ..core.shortmeme import NumericResult, ShortMemeResult
-from ..core.stats import Leaderboard, LeaderboardSet
+from ..core.stats import LeaderboardSet
 from ..core.words import WordEntry
 from ..ingest.filters import FilterStats
 from ..ingest.identity import IdentityIndex
@@ -151,122 +145,6 @@ def is_emoji_word(word: str) -> bool:
     return all(is_emoji_char(ch) for ch in stripped)
 
 
-# ------------------------------------------------------------------ 榜单
-
-def _leaderboard_payload(boards: LeaderboardSet, top_n: Optional[int] = None) -> Dict[str, Any]:
-    payload: Dict[str, Any] = {}
-    for board in boards.as_list():
-        payload[board.key] = leaderboard_dict(board, top_n)
-    return payload
-
-
-def leaderboard_dict(board: Leaderboard, top_n: Optional[int] = None) -> Dict[str, Any]:
-    """单个 entries 型榜单 -> JSON。
-
-    top_n 给了就只取前 top_n 行。榜单**建的时候**可以按宽口径建（候选包要 200 行），
-    渲染时再按用户实际要的榜长切片 —— 切出来的 rank / value / display 与直接按
-    窄口径建榜逐行一致，因为 _build_entries 的截断点在排序之后。
-    """
-
-    entries = board.entries if top_n is None else board.top(top_n)
-    return {
-        "title": board.title,
-        "unit": board.unit,
-        "entries": [
-            {
-                "rank": entry.rank,
-                "name": entry.name,
-                "uin": entry.uin,
-                "sender_key": entry.sender_key,
-                "value": entry.value,
-                "display": entry.display,
-                "message_count": entry.message_count,
-            }
-            for entry in entries
-        ],
-    }
-
-
-def _meme_payload(
-    memes: Optional[MemeResult],
-    top_n: int,
-    *,
-    short_memes: Optional[ShortMemeResult] = None,
-    numerics: Optional[NumericResult] = None,
-) -> Dict[str, Any]:
-    """梗榜：items 型。
-
-    只放「梗」与「通用短语」两类。接龙在接龙榜里已经有了，模板是机器人
-    话术（本该被 bot 过滤拦掉，漏网的也没必要展示），长尾分数低。
-
-    另外两路候选（短梗 / 数字串）挂在这个榜下面而不是各开一个新榜，原因是一条
-    硬约束：`tests/test_render.py::test_report_top_level_keys_are_stable` 钉死了
-    顶层 8 键、榜单数 24 也是前端读取契约。这两路本来就只是「梗候选的另外两个
-    来源」，语义上属于同一张卡；放进子键既不破契约，取舍页也能一次拿到全部候选。
-    """
-
-    shown: List[MemeCandidate] = []
-    if memes is not None and top_n > 0:
-        for candidate in memes.candidates:
-            if candidate.verdict in ("梗", "通用短语"):
-                shown.append(candidate)
-                #: break 必须在 append **之后**判断（否则 top_n=0 会多塞一条）
-                if len(shown) >= top_n:
-                    break
-    payload: Dict[str, Any] = {
-        "title": "按长梗出现次数",
-        "unit": "条",
-        "items": [item.as_dict() for item in shown],
-        "verdictCounts": memes.verdict_counts if memes is not None else {},
-        "stats": dict(memes.stats) if memes is not None else {},
-    }
-    #: 短梗与数字串永远给出这两个键（没跑就是空表），前端不用做存在性判断
-    payload["shortItems"] = (
-        [item.as_dict() for item in short_memes.items] if short_memes is not None else []
-    )
-    payload["numericItems"] = (
-        [item.as_dict() for item in numerics.items] if numerics is not None else []
-    )
-    payload["shortStats"] = dict(short_memes.stats) if short_memes is not None else {}
-    payload["numericStats"] = dict(numerics.stats) if numerics is not None else {}
-    return payload
-
-
-def _chain_payload(chains: Optional[Sequence[Chain]], top_n: int) -> Dict[str, Any]:
-    """接龙榜：items 型。前端要 item.start 是字符串时间，所以这里补一次格式化。"""
-
-    items: List[Dict[str, Any]] = []
-    for chain in list(chains or [])[:top_n]:
-        payload = chain.as_dict()
-        payload["start"] = iso(chain.start_ts) if chain.start_ts else ""
-        items.append(payload)
-    return {"title": "按接龙次数", "unit": "次", "items": items}
-
-
-def _repeat_payload(events: Optional[Sequence[RepeatEvent]], top_n: int) -> Dict[str, Any]:
-    """复读事件榜：items 型。字段与接龙榜对齐，前端同一个组件能画。"""
-
-    items: List[Dict[str, Any]] = []
-    for event in list(events or [])[:top_n]:
-        payload = event.as_dict()
-        payload["start"] = iso(event.start_ts) if event.start_ts else ""
-        items.append(payload)
-    return {"title": "按复读条数", "unit": "次", "items": items}
-
-
-def _biggest_file_payload(extras: Optional[ExtraBoards], top_n: int) -> Dict[str, Any]:
-    """单文件最大：items 型。ts 转成字符串时间，前端不用自己判断是秒还是毫秒。"""
-
-    items: List[Dict[str, Any]] = []
-    if extras is not None:
-        for row in extras.biggest_file[:top_n]:
-            payload = dict(row)
-            ts = payload.get("ts")
-            payload["ts"] = iso(int(ts)) if isinstance(ts, int) and ts > 0 else ""
-            items.append(payload)
-    return {"title": "按单文件体积", "unit": "MB", "items": items}
-
-
 # ------------------------------------------------------------------ 发言人
 
 def _sender_payload(
@@ -332,11 +210,6 @@ def build_report(
     avatar_source_bytes: int = 0,
     bot_keys: Sequence[str] = (),
     top_n: int = 10,
-    memes: Optional[MemeResult] = None,
-    short_memes: Optional[ShortMemeResult] = None,
-    numerics: Optional[NumericResult] = None,
-    chains: Optional[Sequence[Chain]] = None,
-    repeats: Optional[Sequence[RepeatEvent]] = None,
     extras: Optional[ExtraBoards] = None,
     months: Optional[Sequence[int]] = None,
     weekdays: Optional[Sequence[int]] = None,
@@ -358,7 +231,7 @@ def build_report(
     此时顶层不写这个键 —— 前端与模板必须把「缺键」当成「块不可用」。
 
     @@blocks@@ 由 app/core/insights.py 的 build_insights(...).as_report() 产出，
-    形状 ``{version, order, items, errors}``，一项一条（133 项）。同样只在非 None
+    形状 ``{version, order, items, errors}``，一项一条（189 项）。同样只在非 None
     时写这个顶层键；项级取舍（app/render/blocks.py 的 apply）在 pipeline 里
     等 apply_privacy 跑完才套，理由同 plan。
     """
@@ -388,17 +261,6 @@ def build_report(
         title = fallback + " · 年度报告"
     if not group_avatar:
         group_avatar = str((export.chat_info.raw or {}).get("avatar") or "")
-
-    leaderboards = _leaderboard_payload(boards, top_n)
-    if extras is not None:
-        for key, board in extras.leaderboards.items():
-            leaderboards[key] = leaderboard_dict(board, top_n)
-    leaderboards["chain"] = _chain_payload(chains, top_n)
-    leaderboards["repeat"] = _repeat_payload(repeats, top_n)
-    leaderboards["meme"] = _meme_payload(
-        memes, top_n, short_memes=short_memes, numerics=numerics
-    )
-    leaderboards["biggest_file"] = _biggest_file_payload(extras, top_n)
 
     report: Dict[str, Any] = {
         "meta": {
@@ -434,7 +296,6 @@ def build_report(
             "top_n": top_n,
             "warnings": warning_list,
         },
-        "leaderboards": leaderboards,
         "topWords": _word_payload(words),
         "hourDistribution": list(boards.hour_distribution),
         "monthDistribution": list(months) if months is not None else [0] * 12,
@@ -451,7 +312,7 @@ def build_report(
     # 表情维度：契约要求「一条表情都没有时整个键不出现」，所以只在非 None 时写
     if emoji is not None:
         report["emoji"] = emoji
-    # 分析项（133 项）：同样是「算出来了才给」，没算就不放这个键
+    # 分析项（189 项）：同样是「算出来了才给」，没算就不放这个键
     if blocks is not None:
         report["blocks"] = blocks
 

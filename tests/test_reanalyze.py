@@ -174,11 +174,9 @@ def test_cached_rerun_matches_fresh_run(tmp_path: Path):
     fresh = _run(export, _case_dir(tmp_path, "fresh"), options=bumped)
 
     assert _stable(cached.report) == _stable(fresh.report)
-    #: 榜长真的变了（不是复用了上一轮那份 top_n=10 的榜单）
-    for key, board in cached.report["leaderboards"].items():
-        if key in ("meme", "chain", "repeat", "biggest_file"):
-            continue
-        assert len(board.get("entries", [])) <= 5
+    #: top_n 真的换了（不是复用了上一轮那份 top_n=10 的 meta）。
+    #: 注意它只改 meta —— 分析项的行由分析项自己定长，不受 top_n 截断。
+    assert cached.report["meta"]["top_n"] == 5
 
 
 def test_cached_rerun_after_meme_parameter_matches_fresh(tmp_path: Path):

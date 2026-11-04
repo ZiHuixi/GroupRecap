@@ -179,24 +179,34 @@ def test_candidate_pack_is_wider_but_same_shape(tmp_path: Path) -> None:
 
     report, cand = result.report, result.candidates
     assert set(report) <= set(cand)
-    assert set(report["leaderboards"]) == set(cand["leaderboards"])
+    #: 候选包是**全量**（含默认关的试验档 struct/cross/qa），正式报告按默认值裁过
+    #: 一遍 —— 所以正式报告是候选包的子集，顺序也保持候选包的相对次序。
+    cand_order = list(cand["blocks"]["order"])
+    assert set(report["blocks"]["items"]) <= set(cand["blocks"]["items"])
+    assert set(report["blocks"]["order"]) <= set(cand_order)
+    assert [key for key in cand_order if key in set(report["blocks"]["order"])] == list(
+        report["blocks"]["order"]
+    )
     assert cand["meta"]["top_n"] == 50
     assert report["meta"]["top_n"] == 2
 
 
-def test_candidate_board_is_not_truncated_by_report_top_n(tmp_path: Path) -> None:
-    """report 按 top_n 切，候选包保留宽口径的行 —— 取舍界面拉榜长不用重跑。"""
+def test_candidate_rows_are_not_truncated_by_report_top_n(tmp_path: Path) -> None:
+    """分析项不按 meta.top_n 截断 —— top_n 只切旧榜，新体系的行由分析项自己定长。
+
+    这条用例钉住的是「候选包与正式报告的行完全一致」：取舍界面拖榜长不该
+    需要重新分析，也不该因为 top_n 小而丢掉一半行。
+    """
 
     folder = _case_dir(tmp_path, "cand_width")
     export = write_export(folder, leaderboard_fixture())
 
     result = _run(export, folder, top_n=1, candidate_top_n=3)
 
-    report_rows = result.report["leaderboards"]["talkative"]["entries"]
-    cand_rows = result.candidates["leaderboards"]["talkative"]["entries"]
-    assert len(report_rows) == 1
-    assert len(cand_rows) >= len(report_rows)
-    assert cand_rows[0] == report_rows[0]  # 排名与文案逐字一致
+    report_rows = result.report["blocks"]["items"]["msg.count"]["payload"]["rows"]
+    cand_rows = result.candidates["blocks"]["items"]["msg.count"]["payload"]["rows"]
+    assert report_rows
+    assert cand_rows == report_rows
 
 
 def test_candidate_words_are_wider_than_report_words(tmp_path: Path) -> None:

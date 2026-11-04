@@ -5,43 +5,36 @@
  *   window.__REPORT_PLAN__     plan（可缺省 = 全选默认）
  *   window.__REPORT_TEMPLATE__ manifest（由 index.html 的 <script> 注入或 fetch）
  *
- * 分工（§12）：后端算数 / 目录决定有哪些数据 / plan 决定取舍 / 模板决定排序大小颜色动效。
- * 引擎不发明数据，也不发明哪个块影响什么 —— 一切以 catalog + manifest 为准。
+ * 分工（§12）：后端算数 / 分析项决定有哪些数据 / plan 决定取舍 / 模板决定排序大小颜色动效。
+ * 引擎不发明数据 —— 只认 report.blocks.items 里的分析项，按它自己声明的原语（prim）分派渲染器。
+ * 旧的「目录块」体系（catalog + blocks-core + blocks-emoji）已随 PLAN-207 退场。
  */
 (function () {
   "use strict";
 
   var U = window.QQ_UTIL;
-  var CAT = window.QQ_CATALOG;
   var MAN = window.QQ_MANIFEST;
-  var CORE = window.QQ_BLOCKS_CORE;
-  var EMOJI = window.QQ_BLOCKS_EMOJI;
-  // 12 原语的默认设计（TEMPLATE-STANDARD §9.5）。目录块（catalog 的 60 个）走 CORE / EMOJI，
-  // 分析项（report.blocks 的 133 项）一律走 PRIM —— 模板只认原语，不认具体 id。
+  // 12 原语的默认设计（TEMPLATE-STANDARD §9.5）。分析项（report.blocks 的 189 项）一律走 PRIM ——
+  // 模板只认原语，不认具体 id：每个分析项自己声明 prim，渲染器据此分派。
   var PRIM = window.QQ_BLOCKS_PRIM;
 
   function rendererFor(kind) {
-    if (CORE && CORE[kind]) return CORE[kind];
-    if (EMOJI && EMOJI[kind]) return EMOJI[kind];
     if (PRIM && PRIM[kind]) return PRIM[kind];
     return null;
   }
 
-  // 一个 blockId 在屏的 layout 里出现时，它到底是「目录块」还是「分析项」，
-  // 只能靠数据本身回答：目录块恒在，分析项得看 report.blocks.items 里还有没有它
+  // 一个 blockId 在屏的 layout 里出现时，它到底有没有东西可画，
+  // 只能靠数据本身回答：看 report.blocks.items 里还有没有它
   // （取舍页关掉的项、以及后端 apply_plan 已经摘掉的项，在这里都查不到）。
   // 排版阶段就用它过滤屏内块，这样「整屏的块全被关掉」的屏会在排屏序时直接消失，
   // 屏号不会跳号 —— 只靠 buildScene 事后返回 null 会留下一串空号。
   function blockAvailable(data, id) {
-    if (CAT && CAT.byId && CAT.byId[id]) return true;
     var items = (data && data.blocks && data.blocks.items) || null;
     return !!(items && items[id]);
   }
 
-  // 一个 blockId 可能是目录块（catalog），也可能是分析项（report.blocks.items）。
   // 分析项没有目录条目，所以现场造一个：kind = 它自己声明的原语，渲染器据此分派。
   function resolveBlock(data, id) {
-    if (CAT && CAT.byId && CAT.byId[id]) return CAT.byId[id];
     var items = (data && data.blocks && data.blocks.items) || null;
     var item = items ? items[id] : null;
     if (!item) return null;
@@ -59,155 +52,173 @@
   // 必须与 app/render/plans.py 的 apply_plan 逐格一致，否则预览与导出会对不上。
   // 铁律：value 永远不被 plan 碰到；只改 name / display / title / unit / 顺序 / 显隐。
 
+  // 一行的「plan 地址」，与 blocks.py 的 _row_key 同一套退化链。
+  var ROW_KEY_FIELDS = ["key", "sender_key", "uin", "name", "label", "word", "x"];
+  // 每种原语的行槽位，与 blocks.py 的 ROW_SLOTS 同名同序。
+  var ROW_SLOTS = {
+    rank: ["rows"], person: ["rows"], dist: ["bins"], series: ["points"],
+    calendar: ["cells"], cloud: ["words"], graph: ["nodes"]
+  };
+
   function rowKey(row) {
-    var k = U.s(row && row.sender_key);
-    if (k) return k;
-    var u = U.s(row && row.uin);
-    if (u) return u;
-    return U.s(row && row.name);
+    if (!row || typeof row !== "object") return "";
+    for (var i = 0; i < ROW_KEY_FIELDS.length; i += 1) {
+      var v = row[ROW_KEY_FIELDS[i]];
+      if (typeof v === "string" && v) return v;
+    }
+    return "";
   }
 
-  function orderKeys(keys, boards) {
+  // plan.blocks -> {key: spec}。只认显式写了的项：没写 = 交给数据本身（后端已按规格默认值裁过）。
+  function planSpecs(plan) {
+    var out = {};
+    (plan && Array.isArray(plan.blocks) ? plan.blocks : []).forEach(function (b) {
+      if (b && typeof b.key === "string" && b.key) out[b.key] = b;
+    });
+    return out;
+  }
+
+  // 显式 order 的项排前，其余保持报告原顺序。与 blocks.py 的 _order_keys 同一套规矩。
+  function orderKeys(keys, specs) {
     var order = {};
     var has = false;
-    (boards || []).forEach(function (b) {
-      var raw = b && b.order;
-      if (typeof raw === "number" && isFinite(raw) && typeof raw !== "boolean") {
-        order[b.key] = raw;
-        has = true;
-      }
+    Object.keys(specs || {}).forEach(function (key) {
+      var raw = specs[key] && specs[key].order;
+      if (typeof raw === "number" && isFinite(raw)) { order[key] = raw; has = true; }
     });
     if (!has) return keys.slice();
     var head = keys.filter(function (k) { return order[k] !== undefined; });
     head.sort(function (a, b) {
       if (order[a] !== order[b]) return order[a] - order[b];
-      return keys.indexOf(a) - keys.indexOf(b);
+      return a < b ? -1 : (a > b ? 1 : 0);
     });
     return head.concat(keys.filter(function (k) { return order[k] === undefined; }));
   }
 
-  // plan.blocks → {key: on}。只认显式写了的项：没写 = 交给数据本身（后端已按规格默认值裁过）。
-  function planBlocks(plan) {
-    var out = {};
-    (plan && Array.isArray(plan.blocks) ? plan.blocks : []).forEach(function (b) {
-      if (b && typeof b.key === "string" && b.key) out[b.key] = b.on !== false;
+  // 行级 + 值级：删行 / 置顶 / 改格。返回是否真的改过（payload 会被就地改写）。
+  function applyRows(payload, prim, spec) {
+    var drop = Array.isArray(spec.drop) ? spec.drop : [];
+    var pin = Array.isArray(spec.pin) ? spec.pin : [];
+    var cells = spec.cells && typeof spec.cells === "object" ? spec.cells : {};
+    if (!drop.length && !pin.length && !Object.keys(cells).length) return false;
+
+    var slots = ROW_SLOTS[prim] || [];
+    var slot = null;
+    for (var i = 0; i < slots.length; i += 1) {
+      if (Array.isArray(payload[slots[i]])) { slot = slots[i]; break; }
+    }
+    if (!slot) return false;
+    var rows = payload[slot];
+
+    var dropSet = {};
+    drop.forEach(function (k) { dropSet[U.s(k)] = true; });
+
+    var kept = [];
+    var pinned = {};
+    rows.forEach(function (row) {
+      if (!row || typeof row !== "object") { kept.push(row); return; }
+      var k = rowKey(row);
+      if (k && dropSet[k]) return;
+      var cell = k ? cells[k] : null;
+      if (cell && typeof cell === "object") {
+        // 值级只放行这三个字段：value 永远不许被 plan 碰到。
+        var merged = {};
+        Object.keys(row).forEach(function (f) { merged[f] = row[f]; });
+        ["name", "label", "display"].forEach(function (f) {
+          if (typeof cell[f] === "string" && cell[f]) merged[f] = cell[f];
+        });
+        row = merged;
+      }
+      if (k && pin.indexOf(k) >= 0) { pinned[k] = row; return; }
+      kept.push(row);
     });
-    return out;
+
+    // 置顶按 plan 里给的先后排（不是按原来的名次），否则「拖到前面」等于没拖。
+    var head = [];
+    pin.forEach(function (k) { if (pinned[U.s(k)]) head.push(pinned[U.s(k)]); });
+    var next = head.concat(kept);
+
+    var same = next.length === rows.length;
+    if (same) {
+      for (var j = 0; j < rows.length; j += 1) {
+        if (next[j] !== rows[j]) { same = false; break; }
+      }
+    }
+    if (same) return false;
+
+    // 重排名次：删行会让后面的人往前挪，名次是派生值不是原始值。
+    // 逐行复制 —— 只复制列表不复制元素的话，原地写 rank 会改掉调用方报告里的名次。
+    payload[slot] = next.map(function (row, index) {
+      if (!row || typeof row !== "object") return row;
+      var copy = {};
+      Object.keys(row).forEach(function (f) { copy[f] = row[f]; });
+      if ("rank" in copy) copy.rank = index + 1;
+      return copy;
+    });
+    return true;
   }
 
-  function applyPlan(data, plan) {
-    var out = applyBoards(data, plan);
-    return applyBlocks(out, plan);
-  }
-
-  // 项级：把用户关掉的分析项从 items 与 order 一起摘掉（不新增顶层键，不碰别的段）。
-  // 幂等 —— 后端 apply_plan 已经裁过一遍时，这里找不到可摘的项，直接返回入参本身。
+  // 项级 + 行级 + 值级，整份套用。不新增顶层键，不碰别的段。
   function applyBlocks(data, plan) {
-    var spec = planBlocks(plan);
     var block = data && data.blocks;
     if (!block || typeof block !== "object") return data;
     var items = block.items;
     if (!items || typeof items !== "object") return data;
+    var specs = planSpecs(plan);
     var order = Array.isArray(block.order) ? block.order : Object.keys(items);
-    var kept = {};
-    var keptOrder = [];
-    order.forEach(function (key) {
-      if (spec[key] === false) return;
-      if (items[key] === undefined) return;
-      kept[key] = items[key];
-      keptOrder.push(key);
-    });
-    if (keptOrder.length === order.filter(function (k) { return items[k] !== undefined; }).length) return data;
-    var copy = {};
-    Object.keys(data).forEach(function (k) { copy[k] = data[k]; });
-    var next = {};
-    Object.keys(block).forEach(function (k) { next[k] = block[k]; });
-    next.items = kept;
-    next.order = keptOrder;
-    copy.blocks = next;
-    return copy;
-  }
 
-  function applyBoards(data, plan) {
-    if (!plan || !Array.isArray(plan.boards) || !plan.boards.length) return data;
+    var kept = {};
+    var changed = false;
+    Object.keys(items).forEach(function (key) {
+      var spec = specs[key];
+      var entry = items[key];
+      if (spec && spec.on === false) { changed = true; return; }
+      if (!spec || !entry || typeof entry !== "object") { kept[key] = entry; return; }
+      var fresh = {};
+      Object.keys(entry).forEach(function (f) { fresh[f] = entry[f]; });
+      var touched = false;
+      if (typeof spec.title === "string" && spec.title) {
+        fresh.title = spec.title.slice(0, MAN.MAX_TITLE);
+        touched = true;
+      }
+      if (typeof spec.unit === "string" && spec.unit) {
+        fresh.unit = spec.unit.slice(0, MAN.MAX_TITLE);
+        touched = true;
+      }
+      var payload = fresh.payload;
+      if (payload && typeof payload === "object") {
+        var prim = U.s(payload.prim) || U.s(fresh.prim);
+        var copy = {};
+        Object.keys(payload).forEach(function (f) { copy[f] = payload[f]; });
+        if (applyRows(copy, prim, spec)) { fresh.payload = copy; touched = true; }
+      }
+      kept[key] = fresh;
+      if (touched) changed = true;
+    });
+
+    var keptOrder = order.filter(function (k) { return Object.prototype.hasOwnProperty.call(kept, k); });
+    var nextOrder = orderKeys(keptOrder, specs);
+    if (nextOrder.length !== order.length) {
+      changed = true;
+    } else {
+      for (var i = 0; i < order.length; i += 1) {
+        if (nextOrder[i] !== order[i]) { changed = true; break; }
+      }
+    }
+    if (!changed) return data;
+
     var out = {};
     Object.keys(data).forEach(function (k) { out[k] = data[k]; });
-    var boards = data.leaderboards || {};
-    var specs = {};
-    plan.boards.forEach(function (b) { if (b && b.key) specs[b.key] = b; });
-
-    var kept = {};
-    Object.keys(boards).forEach(function (key) {
-      var spec = specs[key];
-      if (spec && spec.on === false) return;      // 关掉的榜整个剔除
-      var board = boards[key];
-      var copy = {};
-      Object.keys(board).forEach(function (k) { copy[k] = board[k]; });
-      if (spec) copy = applyBoard(copy, spec);
-      kept[key] = copy;
-    });
-
-    var ordered = {};
-    orderKeys(Object.keys(kept), plan.boards).forEach(function (k) { ordered[k] = kept[k]; });
-    out.leaderboards = ordered;
+    var nextBlock = {};
+    Object.keys(block).forEach(function (k) { nextBlock[k] = block[k]; });
+    nextBlock.items = kept;
+    nextBlock.order = nextOrder;
+    out.blocks = nextBlock;
     return out;
   }
 
-  function applyBoard(board, spec) {
-    var out = {};
-    Object.keys(board).forEach(function (k) { out[k] = board[k]; });
-    if (typeof spec.title === "string" && spec.title) {
-      out.title = spec.title.slice(0, MAN.MAX_TITLE);
-      out.customTitle = true;
-    }
-    if (typeof spec.unit === "string" && spec.unit) out.unit = spec.unit.slice(0, 12);
-
-    var isEntries = Array.isArray(board.entries);
-    var rows = isEntries ? board.entries.slice() : (Array.isArray(board.items) ? board.items.slice() : []);
-    if (!rows.length) return out;
-
-    var drop = {};
-    (Array.isArray(spec.drop) ? spec.drop : []).forEach(function (k) { drop[U.s(k)] = true; });
-    var pin = Array.isArray(spec.pin) ? spec.pin : [];
-    var cells = {};
-    (Array.isArray(spec.cells) ? spec.cells : []).forEach(function (c) {
-      if (!c || !c.key) return;
-      var clean = {};
-      if (typeof c.name === "string") clean.name = c.name.slice(0, MAN.MAX_CELL);
-      if (typeof c.display === "string") clean.display = c.display.slice(0, MAN.MAX_CELL);
-      if (Object.keys(clean).length) cells[U.s(c.key)] = clean;
-    });
-
-    var kept = rows.filter(function (r) { return !drop[rowKey(r)]; });
-    // pin：置顶。pin 里越靠前的越靠上，其余保持原序。
-    if (pin.length) {
-      var weight = {};
-      pin.forEach(function (k, i) { weight[U.s(k)] = i; });
-      var head = [], rest = [];
-      kept.forEach(function (r, i) {
-        var k = rowKey(r);
-        if (weight[k] !== undefined) head.push({ r: r, w: weight[k], i: i });
-        else rest.push(r);
-      });
-      head.sort(function (a, b) { return a.w - b.w || a.i - b.i; });
-      kept = head.map(function (x) { return x.r; }).concat(rest);
-    }
-
-    kept = kept.map(function (r, i) {
-      var k = rowKey(r);
-      var copy = {};
-      Object.keys(r).forEach(function (f) { copy[f] = r[f]; });
-      if (cells[k]) {
-        if (cells[k].name !== undefined) copy.name = cells[k].name;
-        if (cells[k].display !== undefined) copy.display = cells[k].display;
-      }
-      copy.rank = i + 1;
-      return copy;
-    });
-
-    if (isEntries) out.entries = kept;
-    else out.items = kept;
-    return out;
+  function applyPlan(data, plan) {
+    return applyBlocks(data, plan);
   }
 
   // ------------------------------------------------------- 渲染
@@ -294,9 +305,9 @@
       var render = rendererFor(block.kind);
       if (!render) { missing.push(blockId); return; }
       var spec = (scene.specs || {})[blockId] || null;
-      // 目录块吃整份报告数据（blocks-core 自己知道去 leaderboards / topWords 取）；
-      // 分析项吃它自己那一条（primitives 的 payload() 会再解一层 payload）。
-      var input = block.insight ? block.insight : data;
+      // 分析项恒吃它自己那一条（primitives 的 payload() 会再解一层 payload）。
+      // 没有「吃整份报告数据」的目录块了，所以这里不再有 data 这个分支。
+      var input = block.insight;
       var res = render(input, {
         block: block, spec: spec, theme: theme,
         avatarUrl: avatarUrl, sceneId: scene.id,
@@ -330,7 +341,6 @@
     // 判据与 resolveBlock 同一套（见 blockAvailable），所以预览与导出不会各说各话。
     var scenes = MAN.planScenes(manifest, plan, {
       data: data,
-      catalog: CAT,
       onSet: function (id) { return blockAvailable(data, id); }
     });
     var built = [];
@@ -449,12 +459,13 @@
     }
 
     var avail = MAN.availability(manifest, data);
-    if (avail.blocked) {
+    if (!avail.ok) {
       var bb = U.el("div", "boot-error");
       U.add(bb, U.el("div", "be-t", "这份数据缺了模板声明的必需内容"));
-      avail.missing.forEach(function (id) {
-        var blk = CAT.byId[id];
-        U.add(bb, U.el("div", "be-row", (blk ? blk.name : id) + "（" + id + "）"));
+      avail.missing.forEach(function (m) {
+        var id = m && m.id ? m.id : String(m);
+        var nm = m && m.name ? m.name : id;
+        U.add(bb, U.el("div", "be-row", nm + "（" + id + "）"));
       });
       document.body.appendChild(bb);
       return;

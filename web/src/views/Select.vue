@@ -2,10 +2,11 @@
 // 取舍页（Phase B）：把分析产出的候选包挑成一份正式报告。
 // 三段流水线的第二段：/api/candidates/{id} → 本页 → /api/plan/{id} → /api/export/{id}。
 //
-// 三条铁律（与 app/render/plans.py 一致）：
-// ① plan 只存覆写字段：没改的榜不进 plan，什么都不改直接导出 = 老样子；
-// ② 值级只放开名字与那行说明，value 永远不许碰；
-// ③ 条目型四榜（接龙 / 复读 / 梗 / 单文件最大）只做榜级。
+// 三条铁律（与 app/render/plans.py + app/render/blocks.py 一致）：
+// ① plan 只存覆写字段：没改的项不进 plan，什么都不改直接导出 = 老样子；
+// ② 值级只放开名字 / 标签 / 那行说明，value 永远不许碰；
+// ③ 行级操作（删行 / 置顶 / 改格）只对「有行槽位」的项开放；单文件最大这类
+//    记录型条目只做榜级（要不要、放第几位、标题与单位）。
 //
 // 每次改动 500ms 后自动存一次 plan，导出前再强存一次 —— 用户关掉页面也不至于丢。
 import { computed, onMounted, ref, watch } from 'vue'
@@ -42,7 +43,8 @@ const error = ref('')
 const candidates = ref<Report | null>(null)
 
 /* ---------------------------------------------------------------- plan 状态 */
-// defaultKeys 是后端给的推荐顺序（= 候选包 leaderboards 的键序），order 是用户排出来的顺序。
+// defaultKeys 是后端给的推荐顺序（= 候选包 blocks.order 里画得出卡片的那部分），
+// order 是用户排出来的顺序。项级开关与榜级覆写现在都落在 plan.blocks 同一张表里。
 const defaultKeys = ref<string[]>([])
 const order = ref<string[]>([])
 const specs = ref<Record<string, PlanBoard>>({})
@@ -94,8 +96,21 @@ function specOf(key: string): PlanBoard {
 function hasSpec(key: string): boolean {
   return !isBlankSpec(specs.value[key])
 }
+/**
+ * 这一项现在到底开没开：卡片覆写优先，其次项级开关，都没表过态 = 开。
+ *
+ * 两处开关（榜单卡片的「关掉」与分析项列表里的勾选）指向的是同一件事，
+ * 必须合成一个有效状态 —— 否则在分析项区关掉「话痨榜」，卡片区还亮着，
+ * 底部那条「保留 N 个榜」也会跟着算错。
+ */
+function isOn(key: string): boolean {
+  const spec = specs.value[key]
+  if (spec && typeof spec.on === 'boolean') return spec.on
+  if (key in blockOn.value) return blockOn.value[key] !== false
+  return true
+}
 function isOff(key: string): boolean {
-  return specs.value[key]?.on === false
+  return !isOn(key)
 }
 
 /* ---------------------------------------------------------------- 分析项 */
@@ -199,6 +214,14 @@ function setBlock(key: string, on: boolean) {
   if (!(key in blockOn.value)) return
   if ((blockOn.value[key] !== false) === on) return
   blockOn.value = { ...blockOn.value, [key]: on }
+  //: 这一项如果已经做成榜单卡片，把卡片那边的覆写一并跟上：两处开关是同一件事。
+  if (order.value.includes(key)) {
+    if (on) {
+      if (specs.value[key]?.on === false) setSpec(key, { on: undefined })
+    } else if (specs.value[key]?.on !== false) {
+      setSpec(key, { on: false })
+    }
+  }
   scheduleSave()
 }
 
@@ -343,8 +366,8 @@ const rangeText = computed(() => dateRange(meta.value.time_range?.start, meta.va
 const keptBoardCount = computed(() => order.value.filter((key) => !isOff(key)).length)
 /**
  * 真正改了内容的榜：关掉 / 改标题单位 / 删行 / 置顶 / 改值。
- * 不能拿 plan.boards.length 充数 —— buildPlan 只要发现顺序与推荐顺序不同，
- * 就会给每个榜都写一条 order，24 个榜全算进去，用户明明只关了 1 个榜却显示「24 个榜有改动」。
+ * 不能拿 plan.blocks.length 充数 —— buildPlan 只要发现顺序与推荐顺序不同，
+ * 就会给每个卡片都写一条 order，几十个榜全算进去，用户明明只关了 1 个却显示「几十个有改动」。
  */
 const contentCount = computed(() => Object.values(specs.value).filter((spec) => !isBlankSpec(spec)).length)
 /** 顺序有没被调过（含「上次选择」带过来的顺序）。顺序确实会写进 plan，但和「改内容」是两回事。 */
@@ -402,23 +425,32 @@ function avatarSrc(row: BoardEntry): string {
 
 /* ---------------------------------------------------------------- 取数 */
 
+/**
+ * 候选包 → 取舍页的卡片键序。
+ *
+ * 与 buildBoards 用同一套过滤（只有 rank / person / 单文件最大画得出卡片），
+ * 顺序照抄 blocks.order —— 若把 blocks 里的 130+ 项全列进来，其中一大半
+ * 根本没有渲染器，卡片会是一排空的「展示方式还没适配」。
+ */
 function keysOf(report: Report): string[] {
-  const boards = report.leaderboards ?? {}
-  return Object.keys(boards)
+  return buildBoards(report).map((board) => board.key)
 }
 
 /** 存档的 plan 优先，其次才是「上次的选择」。 */
 function seed(saved: Plan | null, keys: string[], remembered: Remembered | null = null) {
   const specsOut: Record<string, PlanBoard> = {}
   const ordered: string[] = []
-  if (saved && saved.boards.length) {
-    const withOrder = saved.boards
+  //: v2 的 plan 只有 blocks 一段：卡片级覆写（order/title/unit/drop/pin/cells）
+  //: 与项级开关（只写 on）都在里面，这里按 key 是否属于本轮的卡片集合分流。
+  const rows = saved && Array.isArray(saved.blocks) ? saved.blocks : []
+  if (rows.length) {
+    const withOrder = rows
       .filter((item) => item && typeof item.key === 'string' && typeof item.order === 'number')
       .sort((a, b) => Number(a.order) - Number(b.order))
     for (const item of withOrder) {
       if (keys.includes(item.key) && !ordered.includes(item.key)) ordered.push(item.key)
     }
-    for (const item of saved.boards) {
+    for (const item of rows) {
       if (!item || typeof item.key !== 'string' || !keys.includes(item.key)) continue
       const spec: PlanBoard = { key: item.key }
       if (item.on === false) spec.on = false
@@ -429,7 +461,9 @@ function seed(saved: Plan | null, keys: string[], remembered: Remembered | null 
       if (item.cells && Object.keys(item.cells).length) {
         const cells: Record<string, PlanCell> = {}
         for (const [key, value] of Object.entries(item.cells)) {
-          if (value && (value.name !== undefined || value.display !== undefined)) cells[key] = { ...value }
+          if (value && (value.name !== undefined || value.label !== undefined || value.display !== undefined)) {
+            cells[key] = { ...value }
+          }
         }
         if (Object.keys(cells).length) spec.cells = cells
       }
@@ -588,13 +622,21 @@ function resetAll() {
 
 function selectAll() {
   for (const key of order.value) {
-    const spec = specs.value[key]
-    if (spec && spec.on === false) setSpec(key, { on: undefined })
+    if (!isOff(key)) continue
+    setSpec(key, { on: undefined })
+    if (key in blockOn.value && blockOn.value[key] === false) {
+      blockOn.value = { ...blockOn.value, [key]: true }
+    }
   }
 }
 
 function toggleBoard(key: string) {
-  setSpec(key, { on: isOff(key) ? undefined : false })
+  const on = isOff(key)
+  setSpec(key, { on: on ? undefined : false })
+  //: 与分析项区同步：那边勾着的项，这里关掉之后也应该是关的。
+  if (key in blockOn.value && (blockOn.value[key] !== false) !== on) {
+    blockOn.value = { ...blockOn.value, [key]: on }
+  }
 }
 
 function moveBoard(key: string, delta: number) {
@@ -1053,7 +1095,7 @@ async function doExport(force = false) {
           </div>
 
           <p v-else-if="boardOf(key).kind !== 'entries'" class="tiny muted bc-note">
-            这个榜是条目型（接龙 / 复读 / 梗 / 单文件最大），v1 只支持上面的榜级调整：要不要、放第几位、标题与单位。
+            这一项是记录型（例如单文件最大），只支持上面的榜级调整：要不要、放第几位、标题与单位。
           </p>
           <p v-else class="tiny muted bc-note">这个榜候选包里没有行数据。</p>
         </div>

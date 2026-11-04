@@ -678,6 +678,8 @@ class InsightContext:
         "short_memes",
         "numerics",
         "word_pairs",
+        "scoped",
+        "hidden_keys",
         "_cache",
     )
 
@@ -706,6 +708,8 @@ class InsightContext:
         short_memes: Any = None,
         numerics: Any = None,
         word_pairs: Any = None,
+        scoped: Optional[Sequence[NormalizedMessage]] = None,
+        hidden_keys: Sequence[str] = (),
     ) -> None:
         self.messages = messages
         #: 全量消息（含 system）。互动动作 / 撤回 / 系统事件 / 序号缺口都在里面，
@@ -739,6 +743,13 @@ class InsightContext:
         self.numerics = numerics
         #: 拼词建议（`mine_word_pairs` 的行）。word.pairs 直接用。
         self.word_pairs = word_pairs
+        #: 时间窗内、但**尚未**按过滤规则裁过的全量消息（app/pipeline.py 的 scoped）。
+        #: 撤回提示 / 互动动作 / 系统事件都是 system 消息，kept 里一条都没有，
+        #: 但它们必须与正文吃同一个时间窗与剔除名单 —— 扫 all_messages 会让窗口外
+        #: 的人照样上榜（旧「手滑榜」修过一次的 bug）。
+        self.scoped = list(scoped) if scoped is not None else list(self.all_messages)
+        #: 已被剔除的人（机器人 + exclude_uins），吃全量消息的项要按它过滤。
+        self.hidden_keys = frozenset(str(k) for k in hidden_keys if k)
         #: 域内记忆：一次扫描能被同一域多项复用的中间结果（例如 pack 的
         #: 「每条表情包资源 + 发送人 + 时间」）。只在**一个 ctx 的生命周期**内有效，
         #: 用完即弃；键名带域名前缀避免撞车。不用 @lru_cache，因为 ctx 每轮都是新对象。
@@ -1207,6 +1218,8 @@ def build_insights(
     short_memes: Any = None,
     numerics: Any = None,
     word_pairs: Any = None,
+    scoped: Optional[Sequence[NormalizedMessage]] = None,
+    hidden_keys: Sequence[str] = (),
     only: Optional[Iterable[str]] = None,
     changed: Optional[Iterable[str]] = None,
     reuse: Optional[Mapping[str, Mapping[str, Any]]] = None,
@@ -1246,6 +1259,8 @@ def build_insights(
         short_memes=short_memes,
         numerics=numerics,
         word_pairs=word_pairs,
+        scoped=scoped,
+        hidden_keys=hidden_keys,
     )
 
     wanted = set(only) if only is not None else None

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 上传页：拖入 QCE 导出（.json）+ 可选头像 zip。
 // 两条路径：
-//   1) 文件已经是 report.json（有 leaderboards）→ 本地直接解析，零后端，file:// 也能用；
+//   1) 文件已经是 report.json（有 meta 与 senders）→ 本地直接解析，零后端，file:// 也能用；
 //   2) 原始 QCE 导出 → POST /api/report，订阅 SSE 进度，完成后拉报告。
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -521,7 +521,7 @@ const hasLast = computed(() => dataSource.value !== 'none')
       </p>
       <div class="hero-badges">
         <span class="pill pill-accent">离线可用</span>
-        <span class="pill">24 个榜单</span>
+        <span class="pill">一百多项分析</span>
         <span class="pill">多套报告模板</span>
         <span class="pill">一键导出</span>
       </div>

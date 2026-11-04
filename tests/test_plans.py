@@ -2,14 +2,18 @@
 """取舍计划（plan）：读写、归一化、套用、以及「plan 丢了等于没改过」。
 
 plan 是 analyze / select / render 三段流水线中间那一段的产物 —— 用户选了什
-么、删了什么、把哪个人名改成了外号，全在这里。这组用例盯五件事：
+么、删了什么、把哪个人名改成了外号，全在这里。旧榜体系退场后 plan 只剩一
+层 blocks（v2），榜级 / 行级 / 值级 / 项级开关全部落在同一个条目里。
+
+这组用例盯五件事：
 
 * 写读回环，且原子写不留 .tmp；
 * 读不到 / 坏 JSON / 不是 dict 一律返回 None（**不抛**）—— 一份读不出来的
   取舍偏好不该让报告打不开；
-* normalize 把任意形状裁成 v1，未知榜丢弃、order 确定、值截断；
+* normalize 把任意形状裁成 v2：未知 key 丢弃、order 只在显式给过时落盘、
+  值截断、值级只放行 name / label / display；
 * apply 只改**显示层**：title / unit / name / display / 顺序，绝不动 value；
-* plan 为空时原样返回入参（等价 v2 全量），顶层 8 键一个不多一个不少。
+* plan 为空时原样返回入参（同一个对象），顶层键一个不多一个不少。
 
 全部合成数据，不读 exports/ 下的真实导出。
 """
@@ -21,11 +25,13 @@ from pathlib import Path
 
 import pytest
 
+from app.render.blocks import _row_key
 from app.render.plans import (
     CELL_FIELDS,
     PLAN_VERSION,
     apply_plan,
     board_keys_from,
+    block_keys_from,
     normalize_plan,
     plan_path,
     read_plan,
@@ -36,45 +42,65 @@ from app.render.plans import (
 
 # --------------------------------------------------------------- 本文件自用工具
 
+#: 这几个 id 都是真的注册过的分析项（见 app/core/insights/registry.py），
+#: normalize 会用 SPEC_BY_KEY 过滤，编造的 key 一律进不来。
+COUNT = "msg.count"
+NIGHT = "time.night"
+CHAIN = "meme.chain"
+BIGGEST = "media.biggest"
 
-def _board(title: str, unit: str, rows: int = 3) -> dict:
-    """一个 entries 型榜：sender_key 用 10001、10002…"""
+
+def _rows(count: int = 3) -> list:
+    """人物榜的行：sender_key 用 10001、10002…"""
+    return [
+        {
+            "rank": index + 1,
+            "key": str(10001 + index),
+            "name": "群友%d" % (index + 1),
+            "uin": str(10001 + index),
+            "sender_key": str(10001 + index),
+            "value": 100.0 - index,
+            "display": "%.1f 条" % (100.0 - index),
+        }
+        for index in range(count)
+    ]
+
+
+def _block(key: str, name: str, unit: str = "条", rows: int = 3, prim: str = "rank") -> dict:
+    """一个分析项条目：与 app/render/blocks.py 产出的形状一致。"""
+    payload = {"prim": prim, "unit": unit, "note": ""}
+    if prim == "rank":
+        payload["rows"] = _rows(rows)
+    elif prim == "stat":
+        payload["value"] = 3
+        payload["display"] = "3 条"
     return {
-        "title": title,
-        "unit": unit,
-        "entries": [
-            {
-                "rank": index + 1,
-                "name": "群友%d" % (index + 1),
-                "uin": str(10001 + index),
-                "sender_key": str(10001 + index),
-                "value": 100.0 - index,
-                "display": "%.1f %s" % (100.0 - index, unit),
-                "message_count": 10 - index,
-            }
-            for index in range(rows)
-        ],
-    }
-
-
-def _items_board(title: str) -> dict:
-    """一个 items 型榜（接龙 / 复读 / 梗 / 单文件最大）：行里没有 sender_key。"""
-    return {
-        "title": title,
-        "unit": "次",
-        "items": [{"text": "哈哈哈", "count": 9, "senders": 4}],
+        "id": key,
+        "name": name,
+        "prim": prim,
+        "desc": "",
+        "scope": "group",
+        "attach": True,
+        "tier": "一档",
+        "designUnit": "rank.person" if prim == "rank" else "stat",
+        "payload": payload,
     }
 
 
 def _report() -> dict:
-    """一份最小的、结构等同正式报告的字典（顶层 8 键）。"""
+    """一份最小的、结构等同正式报告的字典（只带 blocks 那一层）。"""
     return {
         "meta": {"top_n": 10, "group_name": "测试群"},
-        "leaderboards": {
-            "talkative": _board("按发言条数", "条"),
-            "night_owl": _board("按深夜活跃度", "分", rows=2),
-            "chain": _items_board("按接龙次数"),
-            "biggest_file": _items_board("按单文件体积"),
+        "blocks": {
+            "version": 1,
+            "order": [COUNT, NIGHT, CHAIN, BIGGEST],
+            "items": {
+                COUNT: _block(COUNT, "按消息条数"),
+                NIGHT: _block(NIGHT, "按深夜梯度", rows=2),
+                CHAIN: _block(CHAIN, "按接龙次数", unit="次", prim="stat"),
+                BIGGEST: _block(BIGGEST, "按单文件体积", unit="MB", prim="stat"),
+            },
+            "errors": {},
         },
         "topWords": [],
         "hourDistribution": [],
@@ -85,12 +111,20 @@ def _report() -> dict:
     }
 
 
+def _items(out: dict) -> dict:
+    return out["blocks"]["items"]
+
+
+def _rows_of(out: dict, key: str) -> list:
+    return _items(out)[key]["payload"]["rows"]
+
+
 # ============================================================ 1. 读写
 
 
 def test_write_and_read_roundtrip(tmp_path: Path) -> None:
     root = tmp_path / "plans"
-    payload = {"version": PLAN_VERSION, "boards": [{"key": "话痨", "on": True}]}
+    payload = {"version": PLAN_VERSION, "blocks": [{"key": COUNT, "on": True}]}
     path = write_plan(root, "rid", payload)
 
     assert path == root / "rid.json"
@@ -100,14 +134,14 @@ def test_write_and_read_roundtrip(tmp_path: Path) -> None:
 
 def test_write_leaves_no_tmp_file(tmp_path: Path) -> None:
     root = tmp_path / "plans"
-    write_plan(root, "rid", {"version": PLAN_VERSION, "boards": []})
+    write_plan(root, "rid", {"version": PLAN_VERSION, "blocks": []})
     names = sorted(item.name for item in root.iterdir())
     assert names == ["rid.json"]
 
 
 def test_write_creates_parent_dirs(tmp_path: Path) -> None:
     root = tmp_path / "a" / "b" / "plans"
-    write_plan(root, "rid", {"boards": []})
+    write_plan(root, "rid", {"version": PLAN_VERSION})
     assert (root / "rid.json").is_file()
 
 
@@ -138,7 +172,7 @@ def test_plan_path_matches_delete_report(tmp_path: Path) -> None:
 
 def test_remove_plan(tmp_path: Path) -> None:
     root = tmp_path / "plans"
-    write_plan(root, "rid", {"boards": []})
+    write_plan(root, "rid", {"version": PLAN_VERSION})
     assert remove_plan(root, "rid") is True
     assert read_plan(root, "rid") is None
     #: 已经没了：返回 False 而不是抛。
@@ -150,73 +184,66 @@ def test_remove_plan(tmp_path: Path) -> None:
 
 def test_normalize_accepts_versioned_shape() -> None:
     plan = normalize_plan(
-        {"version": 99, "boards": [{"key": "talkative", "title": " 话痨 "}]},
-        ["talkative"],
+        {"version": 99, "blocks": [{"key": COUNT, "title": " 话痨 "}]},
+        [COUNT],
     )
     assert plan["version"] == PLAN_VERSION
-    assert plan["boards"] == [
-        {
-            "key": "talkative",
-            "on": True,
-            "title": "话痨",
-            "unit": "",
-            "drop": [],
-            "pin": [],
-            "cells": {},
-        }
-    ]
+    #: 只写了 title 的条目：其余覆写字段（unit / drop / pin / cells）不许被补空值，
+    #: 否则「只改个标题」会把顺序与行集合一起固定下来。
+    assert plan["blocks"] == [{"key": COUNT, "on": True, "title": "话痨"}]
 
 
 def test_normalize_accepts_bare_list() -> None:
-    plan = normalize_plan([{"key": "talkative", "unit": "条"}], ["talkative"])
-    assert len(plan["boards"]) == 1
-    assert plan["boards"][0]["unit"] == "条"
+    plan = normalize_plan([{"key": COUNT, "unit": "句"}], [COUNT])
+    assert len(plan["blocks"]) == 1
+    assert plan["blocks"][0]["unit"] == "句"
 
 
 def test_normalize_accepts_key_indexed_dict() -> None:
     plan = normalize_plan(
-        {"talkative": {"title": "话痨"}, "night_owl": {"on": False}},
-        ["talkative", "night_owl"],
+        {COUNT: {"title": "话痨"}, NIGHT: {"on": False}},
+        [COUNT, NIGHT],
     )
-    titles = {item["key"]: item["title"] for item in plan["boards"]}
-    assert titles == {"talkative": "话痨", "night_owl": ""}
+    titles = {item["key"]: item.get("title", "") for item in plan["blocks"]}
+    assert titles == {COUNT: "话痨", NIGHT: ""}
 
 
-def test_normalize_drops_unknown_board_keys() -> None:
-    """上一轮有这个榜、这一轮没了 —— 记住选择不能变成崩。"""
+def test_normalize_drops_unknown_keys() -> None:
+    """上一轮有这个项、这一轮没了 —— 记住选择不能变成崩。"""
     plan = normalize_plan(
-        {"boards": [{"key": "talkative", "title": "话痨"}, {"key": "已经不存在了", "title": "x"}]},
-        ["talkative"],
+        {"blocks": [{"key": COUNT, "title": "话痨"}, {"key": "已经不存在了", "title": "x"}]},
+        [COUNT],
     )
-    assert [item["key"] for item in plan["boards"]] == ["talkative"]
+    assert [item["key"] for item in plan["blocks"]] == [COUNT]
 
 
-def test_normalize_keeps_unknown_keys_when_no_whitelist() -> None:
-    """不给 board_keys 就只做形状裁剪（接口层读不到候选包时的退路）。"""
-    plan = normalize_plan({"boards": [{"key": "whatever", "title": "x"}]})
-    assert [item["key"] for item in plan["boards"]] == ["whatever"]
+def test_normalize_always_drops_unregistered_keys() -> None:
+    """不在注册表里的 key 连形状都进不来（normalize_blocks 拿 SPEC_BY_KEY 过滤）。"""
+    plan = normalize_plan({"blocks": [{"key": "no.such.item", "title": "x"}]})
+    #: 空 plan 的规范形状只有 version 一个键（连 blocks 都不写）。
+    assert plan == {"version": PLAN_VERSION}
 
 
 def test_normalize_drops_empty_specs() -> None:
-    """一条都不覆写的榜不进 plan —— 别存空壳。"""
-    plan = normalize_plan({"boards": [{"key": "talkative"}, {"key": "night_owl", "on": True}]})
-    assert plan["boards"] == []
+    """一条都不覆写的项不进 plan —— 别存空壳。"""
+    plan = normalize_plan({"blocks": [{"key": COUNT}, {"key": NIGHT, "on": True}]})
+    assert "blocks" not in plan
 
 
-def test_normalize_keeps_disabled_board() -> None:
+def test_normalize_keeps_disabled_item() -> None:
     """on=False 本身就是一个覆写，必须留下来。"""
-    plan = normalize_plan({"boards": [{"key": "talkative", "on": False}]})
-    assert len(plan["boards"]) == 1
-    assert plan["boards"][0]["on"] is False
+    plan = normalize_plan({"blocks": [{"key": COUNT, "on": False}]})
+    assert len(plan["blocks"]) == 1
+    assert plan["blocks"][0]["on"] is False
 
 
 def test_normalize_cells_whitelist() -> None:
-    """值级只放行 name / display：value 不许进来。"""
+    """值级只放行 name / label / display：value 不许进来。"""
     plan = normalize_plan(
         {
-            "boards": [
+            "blocks": [
                 {
-                    "key": "talkative",
+                    "key": COUNT,
                     "cells": {
                         "10001": {"name": "老王", "display": "4,363 条", "value": 99999},
                     },
@@ -224,181 +251,174 @@ def test_normalize_cells_whitelist() -> None:
             ]
         }
     )
-    cell = plan["boards"][0]["cells"]["10001"]
+    cell = plan["blocks"][0]["cells"]["10001"]
     assert cell == {"name": "老王", "display": "4,363 条"}
     assert "value" not in cell
-    assert set(CELL_FIELDS) == {"name", "display"}
+    assert set(CELL_FIELDS) == {"name", "label", "display"}
 
 
 def test_normalize_cells_drops_empty_cells() -> None:
-    plan = normalize_plan({"boards": [{"key": "talkative", "cells": {"10001": {}, "10002": {"name": "   "}}}]})
-    assert plan["boards"] == []
+    plan = normalize_plan({"blocks": [{"key": COUNT, "cells": {"10001": {}, "10002": {"name": "   "}}}]})
+    assert "blocks" not in plan
 
 
 def test_normalize_truncates_long_text() -> None:
-    plan = normalize_plan({"boards": [{"key": "talkative", "title": "字" * 500}]})
-    assert len(plan["boards"][0]["title"]) < 500
-    assert plan["boards"][0]["title"].startswith("字")
+    plan = normalize_plan({"blocks": [{"key": COUNT, "title": "字" * 500}]})
+    assert len(plan["blocks"][0]["title"]) < 500
+    assert plan["blocks"][0]["title"].startswith("字")
 
 
 def test_normalize_dedupe_pin_and_drop() -> None:
     plan = normalize_plan(
-        {"boards": [{"key": "talkative", "drop": ["a", "a", "b"], "pin": ["c", "c"]}]},
+        {"blocks": [{"key": COUNT, "drop": ["a", "a", "b"], "pin": ["c", "c"]}]},
     )
-    assert plan["boards"][0]["drop"] == ["a", "b"]
-    assert plan["boards"][0]["pin"] == ["c"]
+    assert plan["blocks"][0]["drop"] == ["a", "b"]
+    assert plan["blocks"][0]["pin"] == ["c"]
 
 
 def test_normalize_drop_single_string() -> None:
     """前端只勾了一个人时可能直接给字符串，不该整条丢掉。"""
-    plan = normalize_plan({"boards": [{"key": "talkative", "drop": "10001"}]})
-    assert plan["boards"][0]["drop"] == ["10001"]
+    plan = normalize_plan({"blocks": [{"key": COUNT, "drop": "10001"}]})
+    assert plan["blocks"][0]["drop"] == ["10001"]
 
 
 def test_normalize_orders_are_deterministic() -> None:
-    """显式 order 排最前，其余按候选包顺序跟在后面。
+    """显式 order 落进 plan；没给 order 的项不许被补序号。
 
-    order 只在**显式给过**时才落进 plan —— 给没排序的榜补序号会让
-    「只改个标题」的榜在导出时被拽到第一位。
+    order 只在**显式给过**时才落盘 —— 给没排序的项补序号会让「只改个标题」
+    的项在导出时被拽到第一位（真踩过的 bug）。
     """
     plan = normalize_plan(
         {
-            "boards": [
-                {"key": "night_owl", "title": "夜猫子", "order": 1},
-                {"key": "talkative", "title": "话痨"},
+            "blocks": [
+                {"key": NIGHT, "title": "夜猫子", "order": 1},
+                {"key": COUNT, "title": "话痨"},
             ]
         },
-        ["talkative", "night_owl"],
+        [COUNT, NIGHT],
     )
-    assert [item["key"] for item in plan["boards"]] == ["night_owl", "talkative"]
-    assert plan["boards"][0]["order"] == 1
-    assert "order" not in plan["boards"][1]
+    assert [item["key"] for item in plan["blocks"]] == [NIGHT, COUNT]
+    assert plan["blocks"][0]["order"] == 1
+    assert "order" not in plan["blocks"][1]
 
 
-def test_normalize_never_invents_order_for_unsorted_boards() -> None:
-    """没排过序的榜不写 order，否则导出会把它拽到第一位。"""
+def test_normalize_never_invents_order_for_unsorted_items() -> None:
+    """没排过序的项不写 order，否则导出会把它拽到第一位。"""
     plan = normalize_plan(
-        {"boards": [{"key": "night_owl", "title": "夜猫子"}]},
-        ["talkative", "night_owl", "chain"],
+        {"blocks": [{"key": NIGHT, "title": "夜猫子"}]},
+        [COUNT, NIGHT, CHAIN],
     )
-    assert plan["boards"] == [
-        {
-            "key": "night_owl",
-            "on": True,
-            "title": "夜猫子",
-            "unit": "",
-            "drop": [],
-            "pin": [],
-            "cells": {},
-        }
-    ]
+    assert plan["blocks"] == [{"key": NIGHT, "on": True, "title": "夜猫子"}]
 
 
-def test_apply_keeps_board_order_when_plan_only_retitles() -> None:
-    """只改标题时榜序原样不动 —— 这是那条 bug 的回归用例。"""
+def test_apply_keeps_order_when_plan_only_retitles() -> None:
+    """只改标题时项序原样不动 —— 这是那条 bug 的回归用例。"""
     report = _report()
     plan = normalize_plan(
-        {"boards": [{"key": "night_owl", "title": "夜猫子"}]},
-        list(report["leaderboards"]),
+        {"blocks": [{"key": NIGHT, "title": "夜猫子"}]},
+        list(report["blocks"]["order"]),
     )
     out = apply_plan(report, plan)
-    assert list(out["leaderboards"]) == list(report["leaderboards"])
-    assert out["leaderboards"]["night_owl"]["title"] == "夜猫子"
+    assert list(out["blocks"]["order"]) == list(report["blocks"]["order"])
+    assert _items(out)[NIGHT]["title"] == "夜猫子"
 
 
 def test_normalize_duplicate_key_last_wins() -> None:
     plan = normalize_plan(
-        {"boards": [{"key": "talkative", "title": "甲"}, {"key": "talkative", "title": "乙"}]}
+        {"blocks": [{"key": COUNT, "title": "甲"}, {"key": COUNT, "title": "乙"}]}
     )
-    assert len(plan["boards"]) == 1
-    assert plan["boards"][0]["title"] == "乙"
+    assert len(plan["blocks"]) == 1
+    assert plan["blocks"][0]["title"] == "乙"
 
 
 def test_normalize_garbage_returns_empty_plan() -> None:
-    for payload in (None, 3, "x", {}, {"boards": "nope"}):
-        assert normalize_plan(payload) == {"version": PLAN_VERSION, "boards": []}
+    """认不出来就返回空 plan —— 规范形状只有 version 一个键。"""
+    for payload in (None, 3, "x", {}, {"blocks": "nope"}):
+        assert normalize_plan(payload) == {"version": PLAN_VERSION}
 
 
 # ============================================================ 3. 套用
 
 
 def test_apply_none_returns_same_object() -> None:
-    """plan 缺失 = 全量导出 = v2 的行为：**同一个对象**，不是复制品。"""
+    """plan 缺失 = 全量导出：**同一个对象**，不是复制品。"""
     report = _report()
     assert apply_plan(report, None) is report
     assert apply_plan(report, {}) is report
-    assert apply_plan(report, {"boards": []}) is report
+    assert apply_plan(report, {"blocks": []}) is report
 
 
 def test_apply_does_not_mutate_input() -> None:
     report = _report()
     before = json.dumps(report, sort_keys=True)
-    plan = normalize_plan({"boards": [{"key": "talkative", "title": "话痨"}]})
+    plan = normalize_plan({"blocks": [{"key": COUNT, "title": "话痨"}]})
     apply_plan(report, plan)
     assert json.dumps(report, sort_keys=True) == before
 
 
 def test_apply_top_level_keys_unchanged() -> None:
-    """顶层 8 键是钉死的契约，plan 不许往里加东西。"""
+    """顶层键是钉死的契约，plan 不许往里加东西。"""
     report = _report()
-    plan = normalize_plan({"boards": [{"key": "talkative", "title": "话痨"}]})
+    plan = normalize_plan({"blocks": [{"key": COUNT, "title": "话痨"}]})
     out = apply_plan(report, plan)
     assert set(out) == set(report)
     assert out["meta"]["top_n"] == 10
+    assert out["meta"] is report["meta"]
 
 
 def test_apply_overrides_title_and_unit() -> None:
-    plan = normalize_plan({"boards": [{"key": "talkative", "title": "话痨", "unit": "句"}]})
+    plan = normalize_plan({"blocks": [{"key": COUNT, "title": "话痨", "unit": "句"}]})
     out = apply_plan(_report(), plan)
-    assert out["leaderboards"]["talkative"]["title"] == "话痨"
-    assert out["leaderboards"]["talkative"]["unit"] == "句"
+    assert _items(out)[COUNT]["title"] == "话痨"
+    assert _items(out)[COUNT]["unit"] == "句"
 
 
 def test_apply_empty_title_keeps_default() -> None:
     """空串 = 不改。别把用户没填的输入框当成「清空标题」。"""
-    plan = normalize_plan({"boards": [{"key": "talkative", "cells": {"10002": {"name": "老王"}}}]})
+    plan = normalize_plan({"blocks": [{"key": COUNT, "cells": {"10002": {"name": "老王"}}}]})
     out = apply_plan(_report(), plan)
-    assert out["leaderboards"]["talkative"]["title"] == "按发言条数"
+    assert "title" not in _items(out)[COUNT]
+    assert _items(out)[COUNT]["name"] == "按消息条数"
 
 
 def test_apply_drop_removes_rows() -> None:
-    plan = normalize_plan({"boards": [{"key": "talkative", "drop": ["10002"]}]})
-    rows = apply_plan(_report(), plan)["leaderboards"]["talkative"]["entries"]
+    plan = normalize_plan({"blocks": [{"key": COUNT, "drop": ["10002"]}]})
+    rows = _rows_of(apply_plan(_report(), plan), COUNT)
     assert [row["sender_key"] for row in rows] == ["10001", "10003"]
 
 
 def test_apply_drop_renumbers_rank() -> None:
-    plan = normalize_plan({"boards": [{"key": "talkative", "drop": ["10001"]}]})
-    rows = apply_plan(_report(), plan)["leaderboards"]["talkative"]["entries"]
+    plan = normalize_plan({"blocks": [{"key": COUNT, "drop": ["10001"]}]})
+    rows = _rows_of(apply_plan(_report(), plan), COUNT)
     assert [row["rank"] for row in rows] == [1, 2]
 
 
 def test_apply_pin_moves_rows_to_front() -> None:
-    plan = normalize_plan({"boards": [{"key": "talkative", "pin": ["10003", "10001"]}]})
-    rows = apply_plan(_report(), plan)["leaderboards"]["talkative"]["entries"]
+    plan = normalize_plan({"blocks": [{"key": COUNT, "pin": ["10003", "10001"]}]})
+    rows = _rows_of(apply_plan(_report(), plan), COUNT)
     assert [row["sender_key"] for row in rows] == ["10003", "10001", "10002"]
     assert [row["rank"] for row in rows] == [1, 2, 3]
 
 
 def test_apply_pin_then_drop() -> None:
     """同时置顶又被删：删优先。"""
-    plan = normalize_plan({"boards": [{"key": "talkative", "drop": ["10003"], "pin": ["10003"]}]})
-    rows = apply_plan(_report(), plan)["leaderboards"]["talkative"]["entries"]
+    plan = normalize_plan({"blocks": [{"key": COUNT, "drop": ["10003"], "pin": ["10003"]}]})
+    rows = _rows_of(apply_plan(_report(), plan), COUNT)
     assert [row["sender_key"] for row in rows] == ["10001", "10002"]
 
 
 def test_apply_cells_override_name_and_display() -> None:
     plan = normalize_plan(
         {
-            "boards": [
+            "blocks": [
                 {
-                    "key": "talkative",
+                    "key": COUNT,
                     "cells": {"10002": {"name": "老王", "display": "4,363 条"}},
                 }
             ]
         }
     )
-    rows = apply_plan(_report(), plan)["leaderboards"]["talkative"]["entries"]
+    rows = _rows_of(apply_plan(_report(), plan), COUNT)
     row = [item for item in rows if item["sender_key"] == "10002"][0]
     assert row["name"] == "老王"
     assert row["display"] == "4,363 条"
@@ -408,95 +428,97 @@ def test_apply_cells_override_name_and_display() -> None:
 
 def test_apply_never_touches_value() -> None:
     """就算 plan 里硬塞了 value，也进不来（normalize 已经拦掉了）。"""
-    raw = {"boards": [{"key": "talkative", "cells": {"10001": {"value": 1.0}}}]}
+    raw = {"blocks": [{"key": COUNT, "cells": {"10001": {"value": 1.0}}}]}
     plan = normalize_plan(raw)
     out = apply_plan(_report(), plan)
-    assert out["leaderboards"]["talkative"]["entries"][0]["value"] == 100.0
+    assert _rows_of(out, COUNT)[0]["value"] == 100.0
 
 
-def test_apply_hides_board() -> None:
-    plan = normalize_plan({"boards": [{"key": "night_owl", "on": False}]})
-    boards = apply_plan(_report(), plan)["leaderboards"]
-    assert "night_owl" not in boards
-    assert "talkative" in boards
-
-
-def test_apply_reorders_boards() -> None:
-    plan = normalize_plan(
-        {"boards": [{"key": "biggest_file", "order": 1}, {"key": "talkative", "order": 2}]}
-    )
-    out = apply_plan(_report(), plan)["leaderboards"]
-    #: plan 里的两个排前面，没进 plan 的按原顺序跟在后面。
-    assert list(out) == ["biggest_file", "talkative", "night_owl", "chain"]
-
-
-def test_apply_items_board_supports_title() -> None:
-    """items 型四个榜只到榜级：标题能改，行不许动。"""
-    plan = normalize_plan({"boards": [{"key": "chain", "title": "接力", "drop": ["x"]}]})
-    board = apply_plan(_report(), plan)["leaderboards"]["chain"]
-    assert board["title"] == "接力"
-    assert board["items"] == _items_board("按接龙次数")["items"]
-
-
-def test_apply_unknown_board_key_is_noop() -> None:
-    plan = {"version": PLAN_VERSION, "boards": [{"key": "no_such_board", "title": "x", "on": False}]}
+def test_apply_hides_item() -> None:
+    plan = normalize_plan({"blocks": [{"key": NIGHT, "on": False}]})
     out = apply_plan(_report(), plan)
-    assert list(out["leaderboards"]) == ["talkative", "night_owl", "chain", "biggest_file"]
+    assert NIGHT not in _items(out)
+    assert NIGHT not in out["blocks"]["order"]
+    assert COUNT in _items(out)
+
+
+def test_apply_reorders_items() -> None:
+    plan = normalize_plan(
+        {"blocks": [{"key": BIGGEST, "order": 1}, {"key": COUNT, "order": 2}]}
+    )
+    out = apply_plan(_report(), plan)["blocks"]["order"]
+    #: plan 里的两个排前面，没进 plan 的按原顺序跟在后面。
+    assert list(out) == [BIGGEST, COUNT, NIGHT, CHAIN]
+
+
+def test_apply_non_row_primitive_ignores_row_ops() -> None:
+    """stat 型（没有行数组）只到项级：标题能改，drop / cells 无处可落，忽略。"""
+    plan = normalize_plan({"blocks": [{"key": CHAIN, "title": "接力", "drop": ["x"]}]})
+    out = apply_plan(_report(), plan)
+    assert _items(out)[CHAIN]["title"] == "接力"
+    assert _items(out)[CHAIN]["payload"] == _report()["blocks"]["items"][CHAIN]["payload"]
+
+
+def test_apply_unknown_key_is_noop() -> None:
+    plan = {"version": PLAN_VERSION, "blocks": [{"key": "no.such.item", "title": "x", "on": False}]}
+    report = _report()
+    assert apply_plan(report, plan) is report
 
 
 def test_apply_garbage_plan_returns_input() -> None:
     report = _report()
-    for plan in ({"boards": "nope"}, {"boards": [1, 2]}, [], {"version": 1}):
+    for plan in ({"blocks": "nope"}, {"blocks": [1, 2]}, [], {"version": 1}):
         assert apply_plan(report, plan) is report
 
 
-def test_apply_board_not_a_dict_is_preserved() -> None:
-    report = {"leaderboards": {"talkative": "坏数据"}, "meta": {}}
-    plan = normalize_plan({"boards": [{"key": "talkative", "title": "话痨"}]})
-    assert apply_plan(report, plan)["leaderboards"]["talkative"] == "坏数据"
-
-
-def test_apply_cells_on_missing_sender_key_ignored() -> None:
-    plan = normalize_plan({"boards": [{"key": "talkative", "cells": {"99999": {"name": "查无此人"}}}]})
-    rows = apply_plan(_report(), plan)["leaderboards"]["talkative"]["entries"]
+def test_apply_cells_on_missing_key_ignored() -> None:
+    plan = normalize_plan({"blocks": [{"key": COUNT, "cells": {"99999": {"name": "查无此人"}}}]})
+    rows = _rows_of(apply_plan(_report(), plan), COUNT)
     assert [row["name"] for row in rows] == ["群友1", "群友2", "群友3"]
 
 
 # ============================================================ 4. 与报告契约
 
 
-def test_board_keys_from_reads_order() -> None:
-    assert board_keys_from(_report()) == ["talkative", "night_owl", "chain", "biggest_file"]
+def test_block_keys_from_reads_order() -> None:
+    assert block_keys_from(_report()) == [COUNT, NIGHT, CHAIN, BIGGEST]
 
 
-def test_board_keys_from_garbage() -> None:
-    assert board_keys_from({}) == []
-    assert board_keys_from({"leaderboards": "nope"}) == []
+def test_board_keys_from_is_an_alias() -> None:
+    """老名字保留，行为与 block_keys_from 一致。"""
+    assert board_keys_from(_report()) == block_keys_from(_report())
 
 
-def test_apply_keeps_non_leaderboard_content() -> None:
-    """plan 只碰 leaderboards，别的键原样带过去。"""
+def test_block_keys_from_garbage() -> None:
+    assert block_keys_from({}) == []
+    assert block_keys_from({"blocks": "nope"}) == []
+
+
+def test_apply_keeps_non_block_content() -> None:
+    """plan 只碰 blocks，别的键原样带过去。"""
     report = _report()
     report["meta"]["group_name"] = "某个群"
-    out = apply_plan(report, normalize_plan({"boards": [{"key": "talkative", "title": "话痨"}]}))
+    out = apply_plan(report, normalize_plan({"blocks": [{"key": COUNT, "title": "话痨"}]}))
     assert out["meta"]["group_name"] == "某个群"
     assert out["senders"] == report["senders"]
 
 
-def test_row_key_prefers_sender_key_then_uin_then_name() -> None:
-    """plan 的寻址键：sender_key → uin → name 依次退化。
+def test_row_key_prefers_key_then_sender_key_then_uin_then_name() -> None:
+    """plan 的寻址键：key → sender_key → uin → name 依次退化。
 
     隐私档 share/public 下 apply_privacy 会把 uin 与 sender_key 一起清空
     （tests/test_privacy.py:133 钉住了这条），行上还能用来寻址的只剩假名。
     """
 
-    from app.render.plans import _row_key
-
+    assert _row_key({"key": "10001", "sender_key": "10001", "uin": "999", "name": "甲"}) == "10001"
     assert _row_key({"sender_key": "10001", "uin": "999", "name": "甲"}) == "10001"
     assert _row_key({"sender_key": "", "uin": "10001", "name": "甲"}) == "10001"
     assert _row_key({"sender_key": "", "uin": "", "name": "群友 01"}) == "群友 01"
     assert _row_key({}) == ""
     assert _row_key({"sender_key": 123, "name": "甲"}) == "甲"
+    #: 非人物行：分布桶用 x、词云用 word、日历格用 label。
+    assert _row_key({"x": "03 点"}) == "03 点"
+    assert _row_key({"word": "梗"}) == "梗"
 
 
 def test_apply_cells_work_on_anonymised_rows() -> None:
@@ -504,19 +526,29 @@ def test_apply_cells_work_on_anonymised_rows() -> None:
 
     report = {
         "meta": {},
-        "leaderboards": {
-            "talkative": {
-                "title": "按发言条数",
-                "unit": "条",
-                "entries": [
-                    {"rank": 1, "sender_key": "", "uin": "", "name": "群友 01", "value": 9},
-                    {"rank": 2, "sender_key": "", "uin": "", "name": "群友 02", "value": 5},
-                ],
-            }
+        "blocks": {
+            "version": 1,
+            "order": [COUNT],
+            "items": {
+                COUNT: {
+                    "id": COUNT,
+                    "name": "按消息条数",
+                    "prim": "rank",
+                    "payload": {
+                        "prim": "rank",
+                        "unit": "条",
+                        "rows": [
+                            {"rank": 1, "key": "群友 01", "sender_key": "", "uin": "", "name": "群友 01", "value": 9},
+                            {"rank": 2, "key": "群友 02", "sender_key": "", "uin": "", "name": "群友 02", "value": 5},
+                        ],
+                    },
+                }
+            },
+            "errors": {},
         },
     }
-    plan = normalize_plan({"boards": [{"key": "talkative", "cells": {"群友 02": {"name": "老王"}}}]})
-    rows = apply_plan(report, plan)["leaderboards"]["talkative"]["entries"]
+    plan = normalize_plan({"blocks": [{"key": COUNT, "cells": {"群友 02": {"name": "老王"}}}]})
+    rows = _rows_of(apply_plan(report, plan), COUNT)
     assert rows[1]["name"] == "老王"
     assert rows[0]["name"] == "群友 01"
 
@@ -524,22 +556,31 @@ def test_apply_cells_work_on_anonymised_rows() -> None:
 def test_apply_drop_and_pin_work_on_anonymised_rows() -> None:
     report = {
         "meta": {},
-        "leaderboards": {
-            "talkative": {
-                "title": "按发言条数",
-                "unit": "条",
-                "entries": [
-                    {"rank": 1, "sender_key": "", "uin": "", "name": "群友 01"},
-                    {"rank": 2, "sender_key": "", "uin": "", "name": "群友 02"},
-                    {"rank": 3, "sender_key": "", "uin": "", "name": "群友 03"},
-                ],
-            }
+        "blocks": {
+            "version": 1,
+            "order": [COUNT],
+            "items": {
+                COUNT: {
+                    "id": COUNT,
+                    "name": "按消息条数",
+                    "prim": "rank",
+                    "payload": {
+                        "prim": "rank",
+                        "unit": "条",
+                        "rows": [
+                            {"rank": 1, "key": "群友 01", "sender_key": "", "uin": "", "name": "群友 01"},
+                            {"rank": 2, "key": "群友 02", "sender_key": "", "uin": "", "name": "群友 02"},
+                            {"rank": 3, "key": "群友 03", "sender_key": "", "uin": "", "name": "群友 03"},
+                        ],
+                    },
+                }
+            },
+            "errors": {},
         },
     }
     plan = normalize_plan(
-        {"boards": [{"key": "talkative", "drop": ["群友 01"], "pin": ["群友 03"]}]}
+        {"blocks": [{"key": COUNT, "drop": ["群友 01"], "pin": ["群友 03"]}]}
     )
-    rows = apply_plan(report, plan)["leaderboards"]["talkative"]["entries"]
+    rows = _rows_of(apply_plan(report, plan), COUNT)
     assert [row["name"] for row in rows] == ["群友 03", "群友 02"]
     assert [row["rank"] for row in rows] == [1, 2]
-

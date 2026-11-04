@@ -1,6 +1,135 @@
 {
   "standard": 1,
   "id": "emoji",
+  "future": "accept",
+  "standard_items": [
+    "group.profile",
+    "group.span",
+    "group.volume",
+    "group.filter",
+    "group.identity",
+    "group.resources",
+    "group.notices",
+    "msg.count",
+    "msg.chars",
+    "msg.longPost",
+    "media.hotImage",
+    "social.forward",
+    "social.replySent",
+    "social.replyRecv",
+    "social.atSent",
+    "social.atRecv",
+    "emote.count",
+    "social.linkCount",
+    "time.night",
+    "time.early",
+    "msg.recall",
+    "media.fileSize",
+    "media.imageCount",
+    "social.interactSent",
+    "social.interactRecv",
+    "meme.repeatFollowers",
+    "meme.repeatInitiators",
+    "meme.chain",
+    "meme.repeat",
+    "meme.hot",
+    "media.biggest",
+    "word.cloud",
+    "time.hour",
+    "time.month",
+    "time.weekday",
+    "person.roster",
+    "person.avatar",
+    "meme.long",
+    "meme.verdicts",
+    "meme.short",
+    "meme.numeric",
+    "meme.stats",
+    "meme.shortStats",
+    "meme.numericStats",
+    "emote.overview",
+    "emote.byHour",
+    "emote.byMonth",
+    "emote.byWeek",
+    "emote.heat",
+    "emoji.mood",
+    "emote.multi",
+    "emote.bare",
+    "pack.solo",
+    "pack.spread",
+    "emoji.top",
+    "emote.ribbon"
+  ],
+  "adapted": [],
+  "unsupported": [
+    {
+      "block": "word.pairs",
+      "reason": "拼词建议要整轮二档扫描，本模板不做专属设计"
+    }
+  ],
+  "fallback": {
+    "rank": {
+      "glyph": "🏅",
+      "layout": "board",
+      "rows": 10,
+      "showBar": true
+    },
+    "pairs": {
+      "glyph": "🔗",
+      "layout": "board",
+      "rows": 6
+    },
+    "dist": {
+      "glyph": "📊",
+      "layout": "board",
+      "bars": 12
+    },
+    "person": {
+      "glyph": "🙋",
+      "layout": "board",
+      "avatars": true
+    },
+    "stat": {
+      "glyph": "🔢",
+      "layout": "board",
+      "big": true
+    },
+    "record": {
+      "glyph": "🥇",
+      "layout": "board",
+      "single": true
+    },
+    "series": {
+      "glyph": "📈",
+      "layout": "board",
+      "points": 30
+    },
+    "compare": {
+      "glyph": "⚖️",
+      "layout": "board",
+      "axes": 2
+    },
+    "meta": {
+      "glyph": "📄",
+      "layout": "board",
+      "lines": 6
+    },
+    "graph": {
+      "glyph": "🕸️",
+      "layout": "board",
+      "nodes": 12
+    },
+    "cloud": {
+      "glyph": "☁️",
+      "layout": "board",
+      "words": 40
+    },
+    "calendar": {
+      "glyph": "🗓️",
+      "layout": "board",
+      "cells": 31
+    }
+  },
   "name": "表情年报",
   "tagline": "以表情为设计主题的年度报告",
   "version": "1.0.0",
@@ -41,21 +170,21 @@
       "group.identity": 44,
       "group.resources": 36,
       "group.notices": 20,
-      "emoji.overview": 100,
-      "emoji.champion": 98,
-      "emoji.cats": 88,
-      "emoji.heat": 92,
-      "emoji.ribbon": 74,
-      "emoji.solo": 80,
-      "emoji.bare": 78,
-      "emoji.multi": 84,
-      "emoji.contagion": 72,
-      "emoji.byHour": 62,
-      "emoji.byMonth": 66,
-      "emoji.byWeek": 58,
+      "emote.overview": 100,
+      "emoji.top": 98,
+      "emoji.mood": 88,
+      "emote.heat": 92,
+      "emote.ribbon": 74,
+      "pack.solo": 80,
+      "emote.bare": 78,
+      "emote.multi": 84,
+      "pack.spread": 72,
+      "emote.byHour": 62,
+      "emote.byMonth": 66,
+      "emote.byWeek": 58,
       "person.roster": 68,
       "person.avatar": 60,
-      "word.frequency": 56,
+      "word.cloud": 56,
       "time.hour": 50,
       "time.month": 48,
       "time.weekday": 46,
@@ -66,30 +195,30 @@
       "meme.stats": 30,
       "meme.shortStats": 28,
       "meme.numericStats": 26,
-      "board.talkative": 90,
-      "board.characters": 50,
-      "board.long_winded": 50,
-      "board.image_lover": 50,
-      "board.forward_king": 50,
-      "board.replier": 50,
-      "board.replied": 50,
-      "board.at_sender": 50,
-      "board.at_received": 50,
-      "board.emoji_king": 50,
-      "board.link_sharer": 50,
-      "board.night_owl": 50,
-      "board.early_bird": 50,
-      "board.recall": 50,
-      "board.storage": 50,
-      "board.image_count": 50,
-      "board.interact_sent": 50,
-      "board.interact_recv": 50,
-      "board.repeat_followers": 50,
-      "board.repeat_initiators": 50,
-      "board.chain": 70,
-      "board.repeat": 50,
-      "board.meme": 76,
-      "board.biggest_file": 50
+      "msg.count": 90,
+      "msg.chars": 50,
+      "msg.longPost": 50,
+      "media.hotImage": 50,
+      "social.forward": 50,
+      "social.replySent": 50,
+      "social.replyRecv": 50,
+      "social.atSent": 50,
+      "social.atRecv": 50,
+      "emote.count": 50,
+      "social.linkCount": 50,
+      "time.night": 50,
+      "time.early": 50,
+      "msg.recall": 50,
+      "media.fileSize": 50,
+      "media.imageCount": 50,
+      "social.interactSent": 50,
+      "social.interactRecv": 50,
+      "meme.repeatFollowers": 50,
+      "meme.repeatInitiators": 50,
+      "meme.chain": 70,
+      "meme.repeat": 50,
+      "meme.hot": 76,
+      "media.biggest": 50
     },
     "accents": {
       "yolk": [
@@ -130,31 +259,31 @@
     "group.identity",
     "group.resources",
     "group.notices",
-    "board.talkative",
-    "board.characters",
-    "board.long_winded",
-    "board.image_lover",
-    "board.forward_king",
-    "board.replier",
-    "board.replied",
-    "board.at_sender",
-    "board.at_received",
-    "board.emoji_king",
-    "board.link_sharer",
-    "board.night_owl",
-    "board.early_bird",
-    "board.recall",
-    "board.storage",
-    "board.image_count",
-    "board.interact_sent",
-    "board.interact_recv",
-    "board.repeat_followers",
-    "board.repeat_initiators",
-    "board.chain",
-    "board.repeat",
-    "board.meme",
-    "board.biggest_file",
-    "word.frequency",
+    "msg.count",
+    "msg.chars",
+    "msg.longPost",
+    "media.hotImage",
+    "social.forward",
+    "social.replySent",
+    "social.replyRecv",
+    "social.atSent",
+    "social.atRecv",
+    "emote.count",
+    "social.linkCount",
+    "time.night",
+    "time.early",
+    "msg.recall",
+    "media.fileSize",
+    "media.imageCount",
+    "social.interactSent",
+    "social.interactRecv",
+    "meme.repeatFollowers",
+    "meme.repeatInitiators",
+    "meme.chain",
+    "meme.repeat",
+    "meme.hot",
+    "media.biggest",
+    "word.cloud",
     "time.hour",
     "time.month",
     "time.weekday",
@@ -167,153 +296,135 @@
     "meme.stats",
     "meme.shortStats",
     "meme.numericStats",
-    "emoji.overview",
-    "emoji.byHour",
-    "emoji.byMonth",
-    "emoji.byWeek",
-    "emoji.heat",
-    "emoji.cats",
-    "emoji.multi",
-    "emoji.bare",
-    "emoji.solo",
-    "emoji.contagion",
-    "emoji.champion",
-    "emoji.ribbon"
+    "emote.overview",
+    "emote.byHour",
+    "emote.byMonth",
+    "emote.byWeek",
+    "emote.heat",
+    "emoji.mood",
+    "emote.multi",
+    "emote.bare",
+    "pack.solo",
+    "pack.spread",
+    "emoji.top",
+    "emote.ribbon"
   ],
   "requires": [
     "group.profile",
     "group.volume",
-    "emoji.overview"
-  ],
-  "unsupported": [
-    {
-      "block": "word.pairs",
-      "reason": "拼词建议只在分析进程内存里，候选包不落盘"
-    },
-    {
-      "block": "person.persona",
-      "reason": "人格四维还没并入候选包"
-    },
-    {
-      "block": "extra.interactVerbs",
-      "reason": "只有总数，没有动词分布"
-    },
-    {
-      "block": "extra.timeline",
-      "reason": "与表情丝带同源，不单独出块"
-    }
+    "emote.overview"
   ],
   "levels": {
-    "board.talkative": [
+    "msg.count": [
       "board",
       "row",
       "cell"
     ],
-    "board.characters": [
+    "msg.chars": [
       "board",
       "row",
       "cell"
     ],
-    "board.long_winded": [
+    "msg.longPost": [
       "board",
       "row",
       "cell"
     ],
-    "board.image_lover": [
+    "media.hotImage": [
       "board",
       "row",
       "cell"
     ],
-    "board.forward_king": [
+    "social.forward": [
       "board",
       "row",
       "cell"
     ],
-    "board.replier": [
+    "social.replySent": [
       "board",
       "row",
       "cell"
     ],
-    "board.replied": [
+    "social.replyRecv": [
       "board",
       "row",
       "cell"
     ],
-    "board.at_sender": [
+    "social.atSent": [
       "board",
       "row",
       "cell"
     ],
-    "board.at_received": [
+    "social.atRecv": [
       "board",
       "row",
       "cell"
     ],
-    "board.emoji_king": [
+    "emote.count": [
       "board",
       "row",
       "cell"
     ],
-    "board.link_sharer": [
+    "social.linkCount": [
       "board",
       "row",
       "cell"
     ],
-    "board.night_owl": [
+    "time.night": [
       "board",
       "row",
       "cell"
     ],
-    "board.early_bird": [
+    "time.early": [
       "board",
       "row",
       "cell"
     ],
-    "board.recall": [
+    "msg.recall": [
       "board",
       "row",
       "cell"
     ],
-    "board.storage": [
+    "media.fileSize": [
       "board",
       "row",
       "cell"
     ],
-    "board.image_count": [
+    "media.imageCount": [
       "board",
       "row",
       "cell"
     ],
-    "board.interact_sent": [
+    "social.interactSent": [
       "board",
       "row",
       "cell"
     ],
-    "board.interact_recv": [
+    "social.interactRecv": [
       "board",
       "row",
       "cell"
     ],
-    "board.repeat_followers": [
+    "meme.repeatFollowers": [
       "board",
       "row",
       "cell"
     ],
-    "board.repeat_initiators": [
+    "meme.repeatInitiators": [
       "board",
       "row",
       "cell"
     ],
-    "board.chain": [
+    "meme.chain": [
       "board"
     ],
-    "board.repeat": [
+    "meme.repeat": [
       "board"
     ],
-    "board.meme": [
+    "meme.hot": [
       "board"
     ],
-    "board.biggest_file": [
+    "media.biggest": [
       "board"
     ]
   },
@@ -340,103 +451,103 @@
       "group.notices": {
         "on": true
       },
-      "board.talkative": {
+      "msg.count": {
         "on": true,
         "title": "话痨榜"
       },
-      "board.characters": {
+      "msg.chars": {
         "on": true,
         "title": "字数榜"
       },
-      "board.long_winded": {
+      "msg.longPost": {
         "on": true,
         "title": "长文王"
       },
-      "board.image_lover": {
+      "media.hotImage": {
         "on": true,
         "title": "图片狂魔"
       },
-      "board.forward_king": {
+      "social.forward": {
         "on": true,
         "title": "转发王"
       },
-      "board.replier": {
+      "social.replySent": {
         "on": true,
         "title": "回复狂"
       },
-      "board.replied": {
+      "social.replyRecv": {
         "on": true,
         "title": "被回复最多"
       },
-      "board.at_sender": {
+      "social.atSent": {
         "on": true,
         "title": "艾特狂"
       },
-      "board.at_received": {
+      "social.atRecv": {
         "on": true,
         "title": "被艾特最多"
       },
-      "board.emoji_king": {
+      "emote.count": {
         "on": true,
         "title": "表情帝"
       },
-      "board.link_sharer": {
+      "social.linkCount": {
         "on": true,
         "title": "链接分享王"
       },
-      "board.night_owl": {
+      "time.night": {
         "on": true,
         "title": "深夜党"
       },
-      "board.early_bird": {
+      "time.early": {
         "on": true,
         "title": "早起鸟"
       },
-      "board.recall": {
+      "msg.recall": {
         "on": true,
         "title": "手滑榜"
       },
-      "board.storage": {
+      "media.fileSize": {
         "on": true,
         "title": "文件大户"
       },
-      "board.image_count": {
+      "media.imageCount": {
         "on": true,
         "title": "图片最多"
       },
-      "board.interact_sent": {
+      "social.interactSent": {
         "on": true,
         "title": "爱互动"
       },
-      "board.interact_recv": {
+      "social.interactRecv": {
         "on": true,
         "title": "被互动"
       },
-      "board.repeat_followers": {
+      "meme.repeatFollowers": {
         "on": true,
         "title": "复读机"
       },
-      "board.repeat_initiators": {
+      "meme.repeatInitiators": {
         "on": true,
         "title": "首发王"
       },
-      "board.chain": {
+      "meme.chain": {
         "on": true,
         "title": "接龙榜"
       },
-      "board.repeat": {
+      "meme.repeat": {
         "on": true,
         "title": "复读榜"
       },
-      "board.meme": {
+      "meme.hot": {
         "on": true,
         "title": "梗榜"
       },
-      "board.biggest_file": {
+      "media.biggest": {
         "on": true,
         "title": "单文件最大"
       },
-      "word.frequency": {
+      "word.cloud": {
         "on": true
       },
       "time.hour": {
@@ -475,40 +586,40 @@
       "meme.numericStats": {
         "on": true
       },
-      "emoji.overview": {
+      "emote.overview": {
         "on": true
       },
-      "emoji.byHour": {
+      "emote.byHour": {
         "on": true
       },
-      "emoji.byMonth": {
+      "emote.byMonth": {
         "on": true
       },
-      "emoji.byWeek": {
+      "emote.byWeek": {
         "on": true
       },
-      "emoji.heat": {
+      "emote.heat": {
         "on": true
       },
-      "emoji.cats": {
+      "emoji.mood": {
         "on": true
       },
-      "emoji.multi": {
+      "emote.multi": {
         "on": true
       },
-      "emoji.bare": {
+      "emote.bare": {
         "on": true
       },
-      "emoji.solo": {
+      "pack.solo": {
         "on": true
       },
-      "emoji.contagion": {
+      "pack.spread": {
         "on": true
       },
-      "emoji.champion": {
+      "emoji.top": {
         "on": true
       },
-      "emoji.ribbon": {
+      "emote.ribbon": {
         "on": true
       }
     },
@@ -540,8 +651,8 @@
         "lede": "每一次按下表情键，都是一句话的替身。",
         "glyph": "😭",
         "blocks": [
-          "emoji.overview",
-          "emoji.cats"
+          "emote.overview",
+          "emoji.mood"
         ]
       },
       {
@@ -552,8 +663,8 @@
         "lede": "用得最多的那个，就是这个群的共同表情。",
         "glyph": "😡",
         "blocks": [
-          "emoji.champion",
-          "emoji.multi"
+          "emoji.top",
+          "emote.multi"
         ]
       },
       {
@@ -564,8 +675,8 @@
         "lede": "星期与小时的交叉，颜色越深说明越多。",
         "glyph": "🔥",
         "blocks": [
-          "emoji.heat",
-          "emoji.byHour",
+          "emote.heat",
+          "emote.byHour",
           "time.weekday"
         ]
       },
@@ -577,9 +688,9 @@
         "lede": "表情榜上的前几名，通常是群里最会接话的人。",
         "glyph": "🙋",
         "blocks": [
-          "board.talkative",
-          "board.emoji_king",
-          "board.interact_sent"
+          "msg.count",
+          "emote.count",
+          "social.interactSent"
         ]
       },
       {
@@ -590,7 +701,7 @@
         "lede": "被反复搬用的整句，就是群里的暗号。",
         "glyph": "😂",
         "blocks": [
-          "board.meme",
+          "meme.hot",
           "meme.verdicts"
         ]
       },
@@ -614,7 +725,7 @@
         "lede": "把口头禅抽出来，就看见了这个群的语气。",
         "glyph": "💬",
         "blocks": [
-          "word.frequency",
+          "word.cloud",
           "meme.long"
         ]
       },
@@ -626,9 +737,9 @@
         "lede": "复读是一种集体默契，起头的人往往只发一次。",
         "glyph": "🔁",
         "blocks": [
-          "board.chain",
-          "board.repeat",
-          "board.repeat_initiators"
+          "meme.chain",
+          "meme.repeat",
+          "meme.repeatInitiators"
         ]
       },
       {
@@ -652,9 +763,9 @@
         "lede": "最大的那份、最多的那个、以及没说完就收回的。",
         "glyph": "📦",
         "blocks": [
-          "board.storage",
-          "board.biggest_file",
-          "board.recall"
+          "media.fileSize",
+          "media.biggest",
+          "msg.recall"
         ]
       },
       {
@@ -693,7 +804,7 @@
       "glyph": "🥹",
       "weight": 98,
       "blocks": [
-        "emoji.overview"
+        "emote.overview"
       ],
       "limits": {
         "maxChips": 20
@@ -707,7 +818,7 @@
       "glyph": "😭",
       "weight": 96,
       "blocks": [
-        "emoji.champion"
+        "emoji.top"
       ]
     },
     {
@@ -718,8 +829,8 @@
       "glyph": "🤔",
       "weight": 92,
       "blocks": [
-        "emoji.heat",
-        "emoji.byHour",
+        "emote.heat",
+        "emote.byHour",
         "time.weekday"
       ],
       "columns": 2
@@ -732,7 +843,7 @@
       "glyph": "😡",
       "weight": 90,
       "blocks": [
-        "emoji.cats"
+        "emoji.mood"
       ]
     },
     {
@@ -743,7 +854,7 @@
       "glyph": "🤡",
       "weight": 90,
       "blocks": [
-        "board.meme",
+        "meme.hot",
         "meme.verdicts"
       ],
       "columns": 2,
@@ -760,7 +871,7 @@
       "weight": 88,
       "blocks": [
         "person.roster",
-        "board.emoji_king",
+        "emote.count",
         "person.avatar"
       ],
       "columns": 2,
@@ -778,8 +889,8 @@
       "glyph": "🗣️",
       "weight": 86,
       "blocks": [
-        "board.talkative",
-        "board.characters"
+        "msg.count",
+        "msg.chars"
       ],
       "columns": 2,
       "limits": {
@@ -794,7 +905,7 @@
       "glyph": "😂😂",
       "weight": 84,
       "blocks": [
-        "emoji.multi"
+        "emote.multi"
       ],
       "columns": 2,
       "limits": {
@@ -810,8 +921,8 @@
       "glyph": "💬",
       "weight": 82,
       "blocks": [
-        "board.replier",
-        "board.replied"
+        "social.replySent",
+        "social.replyRecv"
       ],
       "columns": 2,
       "limits": {
@@ -826,7 +937,7 @@
       "glyph": "🫥",
       "weight": 80,
       "blocks": [
-        "emoji.solo"
+        "pack.solo"
       ],
       "columns": 2,
       "limits": {
@@ -843,8 +954,8 @@
       "glyph": "🫥",
       "weight": 79,
       "blocks": [
-        "emoji.solo",
-        "emoji.bare"
+        "pack.solo",
+        "emote.bare"
       ],
       "columns": 2,
       "limits": {
@@ -862,8 +973,8 @@
       "glyph": "📝",
       "weight": 78,
       "blocks": [
-        "board.long_winded",
-        "board.image_lover"
+        "msg.longPost",
+        "media.hotImage"
       ],
       "columns": 2,
       "limits": {
@@ -878,7 +989,7 @@
       "glyph": "🕰️",
       "weight": 76,
       "blocks": [
-        "emoji.ribbon",
+        "emote.ribbon",
         "time.hour",
         "time.month"
       ],
@@ -892,8 +1003,8 @@
       "glyph": "🐉",
       "weight": 74,
       "blocks": [
-        "board.chain",
-        "board.repeat_initiators"
+        "meme.chain",
+        "meme.repeatInitiators"
       ],
       "columns": 2,
       "limits": {
@@ -908,8 +1019,8 @@
       "glyph": "📣",
       "weight": 73,
       "blocks": [
-        "board.at_sender",
-        "board.at_received"
+        "social.atSent",
+        "social.atRecv"
       ],
       "columns": 2,
       "limits": {
@@ -924,8 +1035,8 @@
       "glyph": "🫠",
       "weight": 72,
       "blocks": [
-        "emoji.byMonth",
-        "emoji.byWeek"
+        "emote.byMonth",
+        "emote.byWeek"
       ],
       "columns": 2
     },
@@ -937,8 +1048,8 @@
       "glyph": "👋",
       "weight": 71,
       "blocks": [
-        "board.interact_sent",
-        "board.interact_recv"
+        "social.interactSent",
+        "social.interactRecv"
       ],
       "columns": 2,
       "limits": {
@@ -953,7 +1064,7 @@
       "glyph": "🦠",
       "weight": 70,
       "blocks": [
-        "emoji.contagion"
+        "pack.spread"
       ],
       "columns": 2,
       "limits": {
@@ -968,8 +1079,8 @@
       "glyph": "🙈",
       "weight": 69,
       "blocks": [
-        "board.recall",
-        "board.forward_king"
+        "msg.recall",
+        "social.forward"
       ],
       "columns": 2,
       "limits": {
@@ -1000,8 +1111,8 @@
       "glyph": "🌙",
       "weight": 66,
       "blocks": [
-        "board.night_owl",
-        "board.early_bird"
+        "time.night",
+        "time.early"
       ],
       "columns": 2,
       "limits": {
@@ -1016,8 +1127,8 @@
       "glyph": "📦",
       "weight": 64,
       "blocks": [
-        "board.storage",
-        "board.image_count"
+        "media.fileSize",
+        "media.imageCount"
       ],
       "columns": 2,
       "limits": {
@@ -1032,8 +1143,8 @@
       "glyph": "🎬",
       "weight": 62,
       "blocks": [
-        "board.biggest_file",
-        "board.link_sharer"
+        "media.biggest",
+        "social.linkCount"
       ],
       "columns": 2,
       "limits": {
@@ -1048,7 +1159,7 @@
       "glyph": "字",
       "weight": 60,
       "blocks": [
-        "word.frequency"
+        "word.cloud"
       ],
       "columns": 1
     },
@@ -1075,8 +1186,8 @@
       "glyph": "🔁",
       "weight": 56,
       "blocks": [
-        "board.repeat",
-        "board.repeat_followers"
+        "meme.repeat",
+        "meme.repeatFollowers"
       ],
       "columns": 2,
       "limits": {

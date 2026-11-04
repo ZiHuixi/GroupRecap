@@ -3,7 +3,7 @@
 // 所有地址都以 /api 开头，开发期由 vite proxy 转到 http://127.0.0.1:8765。
 
 import type {
-  BlocksPayload, ParamsPayload, Plan, ReanalyzeResult, Report, Theme, TopWord, WordPair
+  BlockCatalog, ParamsPayload, Plan, ReanalyzeResult, Report, Theme, TopWord, WordPair
 } from './types'
 
 export const API_BASE = '/api'
@@ -70,11 +70,18 @@ async function readError(res: Response): Promise<string> {
   }
 }
 
-/** 是否是「已经生成的 report.json」（而不是 QCE 原始导出）。 */
+/**
+ * 是否是「已经生成的 report.json」（而不是 QCE 原始导出）。
+ *
+ * 判据从 leaderboards 换成了 meta + senders：旧的 24 榜已整体退场，一份新报告
+ * 顶层可能连 blocks 都没有（项级没算过），但 meta 与 senders 是 7 个必需键里
+ * 最先出现、最不会缺的两个 —— 拿它们认报告，比拿一个已经不存在的键稳。
+ */
 export function looksLikeReport(value: unknown): value is Report {
   if (!value || typeof value !== 'object') return false
   const obj = value as Record<string, unknown>
-  return typeof obj.leaderboards === 'object' && obj.leaderboards !== null
+  const meta = obj.meta
+  return typeof meta === 'object' && meta !== null && Array.isArray(obj.senders)
 }
 
 /** 读取本地文件为文本（带 BOM 兼容）。 */
@@ -499,7 +506,7 @@ export async function fetchCandidates(id: string): Promise<Report> {
  * 坏数据一律按空处理而不是抛：这项能力缺了，取舍页只把「分析项」区藏起来，
  * 榜级取舍照常工作。
  */
-export async function fetchBlocks(): Promise<BlocksPayload> {
+export async function fetchBlocks(): Promise<BlockCatalog> {
   let res: Response
   try {
     res = await fetch(API_BASE + '/blocks')
@@ -517,7 +524,7 @@ export async function fetchBlocks(): Promise<BlocksPayload> {
   return normalizeBlocks(data)
 }
 
-function normalizeBlocks(raw: unknown): BlocksPayload {
+function normalizeBlocks(raw: unknown): BlockCatalog {
   const data = (raw ?? {}) as Record<string, unknown>
   const domainRows = Array.isArray(data.domains) ? data.domains : []
   const itemRows = Array.isArray(data.items) ? data.items : []
@@ -569,15 +576,21 @@ function normalizeBlocks(raw: unknown): BlocksPayload {
   }
 }
 
-/** 读已存的取舍。没改过时返回 null（不是 404）。 */
+/**
+ * 读已存的取舍。没改过时返回 null（不是 404）。
+ *
+ * v2 的 plan 只有 blocks 段（v1 的 boards 段已废弃）：没有 blocks 数组的旧 plan
+ * 一律当「没改过」—— 后端 normalize_plan 也会把它归一成 {"version":2}，
+ * 与其把一份读不懂的旧档塞给取舍页，不如回退到默认全量。
+ */
 export async function fetchPlan(id: string): Promise<Plan | null> {
   const res = await fetch(API_BASE + '/plan/' + encodeURIComponent(id))
   if (!res.ok) throw new ApiError(await readError(res), res.status)
   const data = (await res.json()) as Record<string, unknown>
   const plan = data.plan
   if (!plan || typeof plan !== 'object') return null
-  const boards = (plan as Record<string, unknown>).boards
-  if (!Array.isArray(boards)) return null
+  const blocks = (plan as Record<string, unknown>).blocks
+  if (!Array.isArray(blocks)) return null
   return plan as Plan
 }
 
@@ -596,7 +609,7 @@ export async function savePlan(id: string, plan: Plan | null): Promise<Plan> {
   if (!res.ok) throw new ApiError(await readError(res), res.status)
   const data = (await res.json()) as Record<string, unknown>
   const saved = data.plan as Plan | undefined
-  return saved && Array.isArray(saved.boards) ? saved : { version: 1, boards: [] }
+  return saved && Array.isArray(saved.blocks) ? saved : { version: 2 }
 }
 
 export interface PlanExportResult {

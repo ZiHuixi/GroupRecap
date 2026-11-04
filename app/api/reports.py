@@ -1710,7 +1710,7 @@ async def save_plan(report_id: str, request: Request) -> Dict[str, Any]:
     plans_root = _paths(request).plans
     if payload is None:
         plans_module.remove_plan(plans_root, report_id)
-        empty = {"version": plans_module.PLAN_VERSION, "boards": []}
+        empty = {"version": plans_module.PLAN_VERSION}
         return {"ok": True, "report_id": report_id, "plan": empty, "path": ""}
 
     #: 从候选包取榜的 key 顺序：它决定「推荐顺序」，也是未知榜的过滤器。
@@ -1837,7 +1837,7 @@ def _write_final_report(
 
 
 def _export_summary(report_id: str, target: Path, text: str, report: Mapping[str, Any]) -> Dict[str, Any]:
-    boards = report.get("leaderboards")
+    blocks = report.get("blocks")
     meta = report.get("meta")
     return {
         "ok": True,
@@ -1845,7 +1845,7 @@ def _export_summary(report_id: str, target: Path, text: str, report: Mapping[str
         "path": str(target),
         "bytes": len(text.encode("utf-8")),
         "topN": int(meta.get("top_n") or 0) if isinstance(meta, dict) else 0,
-        "boards": len(boards) if isinstance(boards, dict) else 0,
+        "boards": len(blocks.get("items") or {}) if isinstance(blocks, dict) else 0,
     }
 
 

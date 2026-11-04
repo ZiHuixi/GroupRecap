@@ -7,45 +7,9 @@
 // 兜底令牌、操作页吃白色令牌。这一层与「换主题」无关，删了报告页会退回白底。
 
 import { computed, reactive, ref, watch } from 'vue'
-import type { Board, BoardEntry, BoardItem, BoardView, BotInfo, Report, Sender, TopWord } from './types'
+import type { BoardEntry, BoardItem, BoardView, BlockItem, BotInfo, Report, Sender, TopWord } from './types'
 import { API_BASE } from './api'
-
-/* ------------------------------------------------------------------ 常量 */
-
-/** 24 个榜的元信息（标题/单位/说明）。**这里不决定顺序** —— 顺序以报告文件里的
- * leaderboards 键序为准，取舍页拖动才能生效；这张表只负责给已知的 key 配文案。 */
-export const BOARD_ORDER: {
-  key: string
-  title: string
-  unit: string
-  kind: BoardView['kind']
-  hint: string
-}[] = [
-  { key: 'talkative', title: '话痨榜', unit: '条', kind: 'entries', hint: '谁最能说' },
-  { key: 'characters', title: '字数榜', unit: '字', kind: 'entries', hint: '打了多少字' },
-  { key: 'long_winded', title: '长文王', unit: '字', kind: 'entries', hint: '单条最长' },
-  { key: 'image_lover', title: '图片狂魔', unit: '张', kind: 'entries', hint: '发了多少图' },
-  { key: 'forward_king', title: '合并转发王', unit: '次', kind: 'entries', hint: '转发了多少次' },
-  { key: 'replier', title: '回复狂', unit: '次', kind: 'entries', hint: '主动回复了多少条' },
-  { key: 'replied', title: '被回复最多', unit: '次', kind: 'entries', hint: '被多少人回复' },
-  { key: 'at_sender', title: '艾特狂', unit: '次', kind: 'entries', hint: '发出多少 @' },
-  { key: 'at_received', title: '被艾特最多', unit: '次', kind: 'entries', hint: '被 @ 了多少次' },
-  { key: 'emoji_king', title: '表情帝', unit: '个', kind: 'entries', hint: '发了多少表情' },
-  { key: 'link_sharer', title: '链接分享王', unit: '条', kind: 'entries', hint: '分享了多少链接' },
-  { key: 'night_owl', title: '深夜党', unit: '条', kind: 'entries', hint: '0–5 点还在说话' },
-  { key: 'early_bird', title: '早起鸟', unit: '条', kind: 'entries', hint: '6–8 点先开口' },
-  { key: 'recall', title: '手滑榜', unit: '次', kind: 'entries', hint: '撤回了多少条' },
-  { key: 'storage', title: '文件大户', unit: 'MB', kind: 'entries', hint: '发的文件总共多大' },
-  { key: 'image_count', title: '图片最多', unit: '张', kind: 'entries', hint: '发了多少张图' },
-  { key: 'interact_sent', title: '爱互动', unit: '次', kind: 'entries', hint: '发出了多少次互动动作' },
-  { key: 'interact_recv', title: '被互动', unit: '次', kind: 'entries', hint: '被互动了多少次' },
-  { key: 'repeat_followers', title: '复读机', unit: '次', kind: 'entries', hint: '跟着别人复读了多少次' },
-  { key: 'repeat_initiators', title: '首发王', unit: '次', kind: 'entries', hint: '一句话被多少人跟着复读' },
-  { key: 'chain', title: '接龙榜', unit: '次', kind: 'chain', hint: '多人接龙最多的话题' },
-  { key: 'repeat', title: '复读榜', unit: '次', kind: 'chain', hint: '同一句话被刷屏最多' },
-  { key: 'meme', title: '梗榜', unit: '条', kind: 'meme', hint: '群里出现次数最多的梗' },
-  { key: 'biggest_file', title: '单文件最大', unit: 'MB', kind: 'biggest_file', hint: '群里传过的最大文件' }
-]
+import { blockHint, blockTitle, blockUnit, hasBlockName } from './lib/blockNames'
 
 /* ------------------------------------------------------------------ 设置 */
 
@@ -116,55 +80,94 @@ function toNumberArray(input: unknown, length: number): number[] {
   return out
 }
 
-export function detectBoardKind(key: string, board: Board): BoardView['kind'] {
-  const meta = BOARD_ORDER.find((b) => b.key === key)
-  if (board.items && board.items.length) {
-    if (key === 'chain') return 'chain'
-    if (key === 'meme') return 'meme'
-    if (key === 'biggest_file') return 'biggest_file'
-    return meta?.kind && meta.kind !== 'entries' ? meta.kind : 'unknown'
-  }
-  if (meta && meta.kind !== 'entries') return meta.kind
-  return 'entries'
+/* ------------------------------------------------ report.blocks → BoardView */
+// 榜单只有一个来源：report.blocks。每个条目按 prim 决定行数据放在 payload 的哪个
+// 槽位（后端 ROW_SLOTS：rank/person→rows、dist→bins、series→points、calendar→cells、
+// cloud→words、graph→nodes、pairs→pairs）。
+//
+// **这里只收「前端画得出来」的原语**：rank / person 走行榜（RankList），
+// record 且单位是 MB 的走单文件卡片（FileBoard）。dist / pairs / cloud / graph /
+// series / calendar / stat / compare / meta 目前没有渲染器 —— 把它们塞进「榜单」
+// tab 只会得到一排「展示方式还没适配」的空卡片，所以留在取舍页的「分析项」区
+// 开关，不进榜单区。加渲染器时把 prim 加进下面的分支即可。
+
+/** 有行槽位、能渲染成行榜的原语。 */
+const ROW_PRIMS = new Set(['rank', 'person'])
+
+/** 一行候选 → BoardEntry。人名优先 name，退化 label → key（与后端 ROW_KEY_FIELDS 同序）。 */
+function rowToEntry(raw: unknown): BoardEntry | null {
+  if (!raw || typeof raw !== 'object') return null
+  const row = raw as Record<string, unknown>
+  const pick = (field: string): string => (typeof row[field] === 'string' ? (row[field] as string).trim() : '')
+  const name = pick('name') || pick('label') || pick('key')
+  const entry = { ...row } as BoardEntry
+  if (!entry.name && name) entry.name = name
+  return entry
 }
 
-export function buildBoards(report: Report | null): BoardView[] {
-  const raw = report?.leaderboards ?? {}
-  const out: BoardView[] = []
-  const seen = new Set<string>()
+/** 一个分析项条目 → BoardView。画不出来（没有槽位 / 没适配）时返回 null。 */
+function toBoardView(key: string, entry: BlockItem): BoardView | null {
+  const payload = entry.payload && typeof entry.payload === 'object' ? (entry.payload as Record<string, unknown>) : null
+  if (!payload) return null
+  const prim = String(payload['prim'] ?? entry.prim ?? '')
+  const title = blockTitle(key, entry)
+  const unit = blockUnit(key, entry)
 
-  const push = (key: string, board: Board) => {
-    if (seen.has(key)) return
-    seen.add(key)
-    const entries: BoardEntry[] = Array.isArray(board.entries) ? board.entries.filter(Boolean) : []
-    const items: BoardItem[] = Array.isArray(board.items) ? board.items.filter(Boolean) : []
-    const kind = detectBoardKind(key, board)
-    const known = BOARD_ORDER.find((b) => b.key === key)
-    out.push({
-      key,
-      //: 后端出的 title 是**中性 label**（「按消息条数」），拿去当展示名太素。
-      //: 只有用户真的改过标题（plan 里给了 title，后端打上 customTitle）才用它；
-      //: 否则回退到 BOARD_ORDER 里的趣味名（话痨榜 / 长文王 / 手滑榜）。
-      title: board.customTitle ? board.title || key : known?.title || board.title || key,
-      unit: board.unit || known?.unit || '',
-      kind,
-      entries,
-      items
-    })
+  if (ROW_PRIMS.has(prim)) {
+    const rows = payload['rows']
+    if (!Array.isArray(rows)) return null
+    const entries = rows.map(rowToEntry).filter((row): row is BoardEntry => row !== null)
+    return { key, title, unit, kind: 'entries', entries, items: [] }
   }
 
-  //: 顺序**以报告文件里的键序为准**，BOARD_ORDER 只提供标题/单位/说明这些元信息。
-  //: 曾经这里先遍历 BOARD_ORDER 再追加未知榜 —— 于是取舍页里拖过的顺序在报告
-  //: 页上被这张常量表整个覆盖掉（导出的 json 是对的，界面不认）。
-  //: 老报告、本地打开的 report.json 也都是按后端生成顺序序列化的，直接照抄即可。
-  for (const [key, board] of Object.entries(raw)) {
-    if (board && typeof board === 'object') push(key, board as Board)
+  if (prim === 'record') {
+    //: 只有「单文件最大」这类体积记录能塞进 FileBoard；别的 record（最长一条、
+    //: 一日之王）字段形状不同，硬套会把字数当 MB 显示。
+    if (String(payload['unit'] ?? '') !== 'MB') return null
+    const item: BoardItem = {
+      filename: String(payload['text'] ?? ''),
+      name: String(payload['who'] ?? ''),
+      ts: payload['ts'],
+      mb: Number(payload['value']) || 0
+    }
+    return { key, title, unit, kind: 'biggest_file', entries: [], items: [item] }
+  }
+
+  return null
+}
+
+/**
+ * 报告 → 榜单视图。顺序**以 blocks.order 为准**（后端已按 plan 排过序），
+ * 缺 items 或没有 blocks 键时返回空数组 —— 老报告没有这一段，那是「没有榜单」
+ * 而不是故障。
+ */
+export function buildBoards(report: Report | null): BoardView[] {
+  const blocks = report?.blocks
+  if (!blocks || typeof blocks !== 'object') return []
+  const items = blocks.items && typeof blocks.items === 'object' ? blocks.items : {}
+  const order = Array.isArray(blocks.order) ? blocks.order.map(String) : Object.keys(items)
+  const out: BoardView[] = []
+  const seen = new Set<string>()
+  for (const key of order) {
+    if (seen.has(key)) continue
+    const entry = items[key] as BlockItem | undefined
+    if (!entry || typeof entry !== 'object') continue
+    const view = toBoardView(key, entry)
+    if (!view) continue
+    seen.add(key)
+    out.push(view)
   }
   return out
 }
 
+/** 卡片标题下面那行小字。没配趣味名的项给空串（后端 desc 更适合放取舍页）。 */
 export function boardHint(key: string): string {
-  return BOARD_ORDER.find((b) => b.key === key)?.hint ?? ''
+  return blockHint(key)
+}
+
+/** 这一项有没有配趣味名 —— 取舍页据此决定要不要显示「恢复默认标题」。 */
+export function boardHasName(key: string): boolean {
+  return hasBlockName(key)
 }
 
 /** 被过滤成 bot 的名单：优先用 filter.bots，其次回退 senders.is_bot。 */

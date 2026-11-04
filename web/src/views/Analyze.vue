@@ -120,7 +120,7 @@ function goReport() {
       <h1 class="head-title">这一轮都算出来了什么</h1>
       <p class="head-sub">
         候选包是<strong>全量</strong>：每个榜都留着最前面那些行，不只是报告里那 10 行。
-        先翻一遍，再去取舍页决定谁进报告。
+        先翻一遍，再去取舍页决定谁进报告（关掉哪项、删掉哪行、改成什么名字都在那儿）。
       </p>
     </section>
 
@@ -198,7 +198,7 @@ function goReport() {
         </div>
       </section>
 
-      <EmptyState v-if="!boards.length" text="候选包里没有任何榜" glyph="∅" />
+      <EmptyState v-if="!boards.length" text="候选包里没有可展示的榜单：可能分析项还没算过" glyph="∅" />
 
       <div class="ana-tail">
         <button class="btn btn-primary" type="button" @click="goSelect">去取舍 →</button>
