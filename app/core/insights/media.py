@@ -316,3 +316,56 @@ def _file_types(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     top_ext = "、".join("%s %d" % (ext, value) for ext, value in by_ext.most_common(6))
     note = "扩展名前六：%s" % top_ext
     return dist_payload(bins, unit="个", note=note)
+
+
+@register_item("media.imageCount", layer="stats", attach=True)
+def _image_count(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """谁发的图最多。"""
+
+    scored: Dict[str, Any] = {}
+    for key, bucket in ctx.per.items():
+        if bucket.images <= 0:
+            continue
+        scored[key] = float(bucket.images)
+    rows = rank_rows(ctx, scored, unit="张", top=30)
+    if not rows:
+        return None
+    total = _image_total(ctx)
+    return rank_payload(
+        rows,
+        unit="张",
+        note="全群 %d 张图（按 md5 去重后 %d 张，见「同一张图被反复发」）" % (total, len({r.md5 for _i, r in _iter_resources(ctx) if r.kind == "image" and r.md5})),
+        total=len(rows),
+    )
+
+
+@register_item("media.fileSize", layer="stats", attach=True)
+def _file_size(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """谁发的单个文件最大（只算「文件」类，不算图片/视频/语音）。"""
+
+    biggest: Dict[str, int] = {}
+    names: Dict[str, str] = {}
+    for index, resource in _iter_resources(ctx):
+        if resource.kind != "file" or resource.size <= 0:
+            continue
+        key = ctx.keys[index]
+        if not key:
+            continue
+        if resource.size > biggest.get(key, 0):
+            biggest[key] = resource.size
+            names[key] = resource.filename or "（无名文件）"
+    if not biggest:
+        return None
+    scored = {key: float(value) for key, value in biggest.items()}
+    rows: List[Dict[str, Any]] = []
+    for row in rank_rows(ctx, scored, unit="B", fmt=human_bytes, top=30):
+        row["display"] = "%s · %s" % (row["display"], names.get(row["key"], ""))
+        rows.append(row)
+    if not rows:
+        return None
+    return rank_payload(
+        rows,
+        unit="B",
+        note="每人取自己发过的最大一个文件（全群最大 %s）" % human_bytes(max(biggest.values())),
+        total=len(rows),
+    )

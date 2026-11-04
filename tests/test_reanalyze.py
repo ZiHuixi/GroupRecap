@@ -389,3 +389,78 @@ def test_param_hint_explains_the_actual_field():
     assert "把接龙里的重复消息" in specs["analyze.collapse_repeats"].hint
     assert "只读" in specs["memes.min_len"].hint
     assert specs["analyze.candidate_top_n"].label == "候选包榜长"
+
+# --------------------------------------------------------- 项级复用（189 项）
+
+#: 只有这几项读梗产物。改一个梗参数，它们必须重算，其余项应当原样搬过来。
+_MEME_ITEMS = {"meme.hot", "meme.long", "meme.verdicts", "meme.stats"}
+
+
+def test_item_level_reuse_skips_unaffected_items(tmp_path: Path):
+    """改梗参数时，只有读梗的那几项重算，别的项从上一轮原样搬过来。
+
+    189 项全跑实测 5.08 秒（8.1 万条导出），而改一根滑块本来只需要重跑 memes2。
+    项级复用靠 ItemDecl.sources 声明：这一轮重算的数据源与某项的来源没有交集，
+    就直接搬旧块、连函数都不调。
+    """
+
+    export = write_export(_case_dir(tmp_path, "reuse"), leaderboard_fixture(), name="测试群")
+    base = AnalyzeOptions()
+
+    cache = RunCache()
+    first = _run(export, _case_dir(tmp_path, "reuse"), options=base, cache=cache)
+    #: 第一次分析没有上一轮 blocks，全部项都得算。
+    assert first.insight_reused == 0
+
+    bumped = params_module.apply(base, {"analyze.meme_min_len": 6})
+    cache.prepare(params_module.layers_for(["analyze.meme_min_len"]))
+    cached = _run(export, _case_dir(tmp_path, "reuse"), options=bumped, cache=cache)
+    assert cached.insight_reused > 0
+
+    fresh = _run(export, _case_dir(tmp_path, "reuse_fresh"), options=bumped)
+    assert _stable(cached.report) == _stable(fresh.report)
+
+    #: 读梗的项必须真跑（不能搬旧块），否则报告里的梗榜就是过期的。
+    moved = {
+        key
+        for key in cached.report["blocks"]["items"]
+        if cached.report["blocks"]["items"][key]
+        != fresh.report["blocks"]["items"][key]
+    }
+    assert moved <= _MEME_ITEMS, "有没读梗的项被重算并改了结果：%s" % (moved - _MEME_ITEMS)
+
+
+def test_item_level_reuse_reports_every_item(tmp_path: Path):
+    """复用之后项数不能少 —— 搬过来的块与重算的块要拼成完整的一份。"""
+
+    export = write_export(_case_dir(tmp_path, "reuse_all"), leaderboard_fixture(), name="测试群")
+    base = AnalyzeOptions()
+
+    cache = RunCache()
+    first = _run(export, _case_dir(tmp_path, "reuse_all"), options=base, cache=cache)
+
+    bumped = params_module.apply(base, {"analyze.top_n": 5})
+    cache.prepare(params_module.layers_for(["analyze.top_n"]))
+    cached = _run(export, _case_dir(tmp_path, "reuse_all"), options=bumped, cache=cache)
+
+    assert sorted(cached.report["blocks"]["items"]) == sorted(first.report["blocks"]["items"])
+    assert sorted(cached.report["blocks"]["order"]) == sorted(first.report["blocks"]["order"])
+
+
+def test_no_source_changed_reuses_the_whole_insight_layer(tmp_path: Path):
+    """一层都没重跑时，分析项整层搬走（连 ctx 构造的 0.47 秒都不该白付）。"""
+
+    export = write_export(_case_dir(tmp_path, "reuse_whole"), leaderboard_fixture(), name="测试群")
+    base = AnalyzeOptions()
+
+    cache = RunCache()
+    first = _run(export, _case_dir(tmp_path, "reuse_whole"), options=base, cache=cache)
+
+    bumped = params_module.apply(base, {"analyze.top_n": 5})
+    cache.prepare(params_module.layers_for(["analyze.top_n"]))
+    cached = _run(export, _case_dir(tmp_path, "reuse_whole"), options=bumped, cache=cache)
+
+    assert cached.layers == ["render"]
+    #: 整层搬走时 reused 计数为 0（一个函数都没调），但 blocks 必须一模一样。
+    assert cached.report["blocks"]["items"] == first.report["blocks"]["items"]
+

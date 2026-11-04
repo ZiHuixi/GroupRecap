@@ -11,6 +11,7 @@ from .base import (
     compare_payload,
     cosine,
     day_label,
+    dist_payload,
     fmt_num,
     hour_text,
     js_divergence,
@@ -24,6 +25,7 @@ from .base import (
     sample_min,
     series_payload,
     stat_payload,
+    weekday_of,
 )
 
 #: 作息原型曲线（24 维，人工给的 5 条）。归一化后与个人小时分布做余弦相似度。
@@ -279,4 +281,106 @@ def _drift(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         unit="",
         note="JS 散度：0 表示两个月作息一模一样，越大越漂；实测 0.14–0.62",
         axis="x",
+    )
+
+
+@register_item("time.hour", layer="stats")
+def _hour_dist(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """24 小时分布：哪个小时最吵、哪个最静。"""
+
+    hours = [0] * 24
+    for hour in ctx.hours:
+        hours[hour] += 1
+    if not sum(hours):
+        return None
+    peak = max(range(24), key=lambda h: (hours[h], -h))
+    quiet = min(range(24), key=lambda h: (hours[h], h))
+    points = []
+    for hour, count in enumerate(hours):
+        points.append(
+            {
+                "x": "%02d 点" % hour,
+                "value": count,
+                "display": "%d 条" % count,
+            }
+        )
+    return dist_payload(
+        points,
+        unit="条",
+        note="最吵 %02d 点（%d 条），最静 %02d 点（%d 条）" % (peak, hours[peak], quiet, hours[quiet]),
+    )
+
+
+@register_item("time.weekday", layer="stats")
+def _weekday_dist(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """7 星期分布：一周里哪天最吵。"""
+
+    names = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+    counts = [0] * 7
+    for day in ctx.days:
+        counts[weekday_of(day)] += 1
+    if not sum(counts):
+        return None
+    peak = max(range(7), key=lambda w: (counts[w], -w))
+    points = [
+        {"x": names[index], "value": count, "display": "%d 条" % count}
+        for index, count in enumerate(counts)
+    ]
+    return dist_payload(
+        points,
+        unit="条",
+        note="最吵 %s（%d 条）" % (names[peak], counts[peak]),
+    )
+
+
+@register_item("time.month", layer="stats")
+def _month_dist(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """12 月分布：一年里哪个月最吵。"""
+
+    from .base import _month_of_day
+
+    counts = [0] * 12
+    for day in ctx.days:
+        counts[_month_of_day(day)] += 1
+    if not sum(counts):
+        return None
+    used = [index for index, count in enumerate(counts) if count]
+    if len(used) < 2:
+        return None
+    peak = max(range(12), key=lambda m: (counts[m], -m))
+    points = [
+        {"x": "%02d 月" % (index + 1), "value": counts[index], "display": "%d 条" % counts[index]}
+        for index in used
+    ]
+    return dist_payload(
+        points,
+        unit="条",
+        note="最吵 %02d 月（%d 条）" % (peak + 1, counts[peak]),
+    )
+
+
+@register_item("time.early", layer="stats", attach=True)
+def _early(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """5–8 点发言占比：看谁起得早。"""
+
+    floor = sample_min(ctx)
+    scored: Dict[str, Any] = {}
+    for key, bucket in ctx.per.items():
+        if bucket.count < floor:
+            continue
+        vector = ctx.hour_vector(key)
+        if not vector:
+            continue
+        early = sum(vector[5:8])
+        scored[key] = ratio(early, bucket.count)
+    rows = rank_rows(ctx, scored, unit="", fmt=lambda v: pct(v), top=30)
+    if not rows:
+        return None
+    total_early = sum(sum(ctx.hour_vector(key)[5:8]) for key in ctx.per)
+    share = ratio(total_early, ctx.total)
+    return rank_payload(
+        rows,
+        unit="",
+        note="全群 5–8 点的消息占 %.1f%%（发言少于 %d 条的人不判定）" % (share * 100.0, floor),
+        total=len(rows),
     )

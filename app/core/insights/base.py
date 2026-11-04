@@ -77,6 +77,9 @@ class InsightSpec:
     order: int = 0
     cost: str = "<10ms"
     design_unit: str = ""
+    #: 这一项读了哪些**可能变**的数据源（ctx 字段名）。重跑时只有来源被重算过的项
+    #: 才真跑，其余从上一轮的块原样搬过来 —— 见 build_insights 的 changed / reuse。
+    sources: Tuple[str, ...] = ()
 
     def as_dict(self) -> Dict[str, Any]:
         return {
@@ -91,6 +94,8 @@ class InsightSpec:
             "order": self.order,
             "cost": self.cost,
             "designUnit": self.design_unit,
+            #: 只给测试与自检用：界面上不需要知道某项读了哪些数据源。
+            "sources": list(self.sources),
         }
 
 
@@ -143,6 +148,7 @@ def register_item(
         order=order,
         cost=cost,
         design_unit=design_unit,
+        sources=decl.sources,
     )
 
     def wrap(fn):
@@ -666,6 +672,12 @@ class InsightContext:
         "day_key_counts",
         "bot_keys",
         "bot_senders",
+        "export",
+        "filter_stats",
+        "memes",
+        "short_memes",
+        "numerics",
+        "word_pairs",
     )
 
     def __init__(
@@ -687,6 +699,12 @@ class InsightContext:
         end_ms: int = 0,
         bot_keys: Sequence[str] = (),
         bot_senders: Sequence[Any] = (),
+        export: Any = None,
+        filter_stats: Any = None,
+        memes: Any = None,
+        short_memes: Any = None,
+        numerics: Any = None,
+        word_pairs: Any = None,
     ) -> None:
         self.messages = messages
         #: 全量消息（含 system）。互动动作 / 撤回 / 系统事件 / 序号缺口都在里面，
@@ -709,6 +727,17 @@ class InsightContext:
         #: 机器人的完整记录（`FilterStats.bots` 的 `BotCandidate`，带 `message_count`）。
         #: 它们不在 `ctx.per` 里，所以条数只能从这份名单读。
         self.bot_senders = tuple(bot_senders)
+        #: 原始导出（chat_info / meta / statistics / 源文件大小）。群级元信息项要用
+        #: 群名、群号、导出时间这些「消息以外」的事实。
+        self.export = export
+        #: 过滤统计（FilterStats）。群级元信息项要报「剔了多少、为什么剔」。
+        self.filter_stats = filter_stats
+        #: 梗三个来源。它们都是流水线里已经算过的对象，这里只读不重算。
+        self.memes = memes
+        self.short_memes = short_memes
+        self.numerics = numerics
+        #: 拼词建议（`mine_word_pairs` 的行）。word.pairs 直接用。
+        self.word_pairs = word_pairs
         self.n = len(messages)
 
         key_of = identity.key_of
@@ -1096,6 +1125,24 @@ def repeat_events(ctx: "InsightContext") -> List[Any]:
     return list(events or ())
 
 
+def chain_events(ctx: "InsightContext") -> List[Any]:
+    """接龙事件列表。
+
+    ``ctx.chains`` 也有两种形态：pipeline 传的是 **``detect_chains(...).chains``
+    这个 list**，而 ``ChainResult`` 整份对象是另一条路径（``app/pipeline.py`` 第 9
+    段就是取 `.chains` 再传下来的）。只认 ``.chains`` 会让 list 形态静默返回空 ——
+    这正是 ``meme.chain`` 在真实数据上不出产出的原因，与 repeat_events 同一个坑。
+    """
+
+    chains = ctx.chains
+    if chains is None:
+        return []
+    events = getattr(chains, "chains", None)
+    if events is None and isinstance(chains, (list, tuple)):
+        events = chains
+    return list(events or ())
+
+
 def top_people(ctx: "InsightContext", *, limit: int = 0, min_count: int = 0) -> List[str]:
     """按发言条数降序的人（可只取前 limit 个、可要求至少 min_count 条）。"""
 
@@ -1117,6 +1164,8 @@ class InsightsResult:
     timings: Dict[str, float] = field(default_factory=dict)
     errors: Dict[str, str] = field(default_factory=dict)
     seconds: float = 0.0
+    #: 项级复用的条数（从上一轮原样搬过来、没有重算的项）。
+    reused: int = 0
 
     def as_report(self) -> Dict[str, Any]:
         """报告里的 ``blocks`` 载荷（键序 = 产出顺序）。"""
@@ -1147,11 +1196,25 @@ def build_insights(
     end_ms: int = 0,
     bot_keys: Sequence[str] = (),
     bot_senders: Sequence[Any] = (),
+    export: Any = None,
+    filter_stats: Any = None,
+    memes: Any = None,
+    short_memes: Any = None,
+    numerics: Any = None,
+    word_pairs: Any = None,
     only: Optional[Iterable[str]] = None,
+    changed: Optional[Iterable[str]] = None,
+    reuse: Optional[Mapping[str, Mapping[str, Any]]] = None,
 ) -> InsightsResult:
     """跑全部已注册的分析项。
 
     ``only`` 只跑指定 id（调试 / 单测用）。单项失败只记 ``errors``，不抛。
+
+    ``changed`` 与 ``reuse`` 一起做**项级复用**：``changed`` 是这一轮重算过的数据源
+    名（ctx 字段名，如 ``"emoji"`` / ``"memes"``），``reuse`` 是上一轮的 blocks。
+    某项若声明过 ``sources`` 且与 changed 没有交集，就把旧块原样搬过来、跳过执行。
+    ``changed=None`` 表示不做项级复用（全量跑）。``changed=空集`` 表示什么都没变，
+    此时所有声明过 sources 的项都会复用 —— 这两者的区别很重要，别写成同一个默认值。
     """
 
     started = time.perf_counter()
@@ -1172,14 +1235,30 @@ def build_insights(
         end_ms=end_ms,
         bot_keys=bot_keys,
         bot_senders=bot_senders,
+        export=export,
+        filter_stats=filter_stats,
+        memes=memes,
+        short_memes=short_memes,
+        numerics=numerics,
+        word_pairs=word_pairs,
     )
 
     wanted = set(only) if only is not None else None
     result = InsightsResult()
+    changed_set = set(str(key) for key in changed) if changed is not None else set()
+    reuse_map: Mapping[str, Mapping[str, Any]] = reuse or {}
     for insight_id in sorted(REGISTRY, key=lambda key: (REGISTRY[key][0].order, key)):
         if wanted is not None and insight_id not in wanted:
             continue
         spec, fn = REGISTRY[insight_id]
+        #: 项级复用：这一项读的来源都没重算，就搬上一轮那一块，连函数都不必调。
+        #: 只认「声明过 sources」的项 —— 没声明的（空元组）只读消息本身，同样可以搬。
+        if changed is not None and reuse_map.get(insight_id) is not None:
+            if not (set(spec.sources) & changed_set):
+                result.blocks[insight_id] = dict(reuse_map[insight_id])
+                result.order.append(insight_id)
+                result.reused += 1
+                continue
         tick = time.perf_counter()
         try:
             payload = fn(ctx)

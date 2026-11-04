@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .base import (
     InsightContext,
+    date_label,
     fmt_num,
     local_day,
     pairs_payload,
@@ -227,3 +228,66 @@ def _air(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         row["rank"] = index + 1
     note = "发言 ≤%d 条、被 @ 与被回复都是 0；共 %d 人" % (AIR_MAX_MESSAGES, len(rows))
     return person_payload(rows, note=note)
+
+
+@register_item("person.roster", layer="stats")
+def _roster(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """成员名册：每个成员的名字、号、发言量、首次出现。"""
+
+    rows: List[Dict[str, Any]] = []
+    for key, bucket in sorted(ctx.per.items(), key=lambda kv: -kv[1].count):
+        sender = ctx.identity.get(key)
+        if sender is None:
+            continue
+        rows.append(
+            {
+                "key": key,
+                "name": ctx.name_of(key),
+                "uin": ctx.uin_of(key),
+                "value": bucket.count,
+                "display": "%d 条 · 首次 %s" % (bucket.count, _first_day(ctx, bucket.first_ts)),
+                "chars": bucket.chars,
+                "days": ctx.active_days(key),
+                "aliases": list(getattr(sender, "aliases", ()) or ()),
+                "title": getattr(sender, "title", "") or "",
+            }
+        )
+    if not rows:
+        return None
+    return person_payload(rows, note="共 %d 人（按发言条数降序；aliases 是导出里出现过的全部名字）" % len(rows))
+
+
+def _first_day(ctx: InsightContext, ts: int) -> str:
+    """毫秒时间戳 → 「MM-DD」。"""
+
+    if not ts:
+        return ""
+    return date_label(local_day(ts))
+
+
+@register_item("person.avatar", layer="stats")
+def _avatar(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """头像映射：成员和头像的对应关系。"""
+
+    rows: List[Dict[str, Any]] = []
+    for key in sorted(ctx.per, key=lambda item: -ctx.per[item].count):
+        sender = ctx.identity.get(key)
+        if sender is None:
+            continue
+        uin = ctx.uin_of(key)
+        rows.append(
+            {
+                "key": key,
+                "name": ctx.name_of(key),
+                "uin": uin,
+                "value": 1 if uin else 0,
+                "display": ("号 %s" % uin) if uin else "（无号，只有 uid）",
+            }
+        )
+    if not rows:
+        return None
+    with_uin = sum(1 for row in rows if row["value"])
+    return person_payload(
+        rows,
+        note="%d 人里 %d 个能对上号（头像接口按号取图，没有号的走首字占位）" % (len(rows), with_uin),
+    )

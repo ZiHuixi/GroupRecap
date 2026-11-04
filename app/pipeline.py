@@ -234,6 +234,9 @@ class AnalysisResult:
     #: 表情维度那一整块（契约见 docs/EMOJI-PAYLOAD.md）。None = 没算，或群里一条表情
     #: 都没有 —— 两种情况都不该写进报告顶层，前端与模板按「块不可用」处理。
     emoji: Optional[Dict[str, object]] = None
+    #: 这一轮分析项里有多少条是**从上一轮原样搬过来**的（没重算）。0 = 全量跑过。
+    #: 界面据此写「189 项里复用了 165 项」，也是 tests/test_reanalyze.py 的观测点。
+    insight_reused: int = 0
 
 
 @dataclass(slots=True)
@@ -311,10 +314,14 @@ class RunCache:
     chains: Any = None
     repeats: Any = None
 
-    # ---- insights：133 个分析项（只依赖 l1 的 kept + identity + texts/tokens）
+    # ---- insights：189 个分析项（只依赖 l1 的 kept + identity + texts/tokens）
     blocks: Any = None
     #: 与 emoji_done 同理：分析项一条都产不出时产物是空的，但「算过了」可复用。
     insights_done: bool = False
+    #: 上一轮算分析项时，哪些数据源是**新算的**（ctx 字段名，如 "emoji" / "memes"）。
+    #: 项级复用靠它：这一轮重算的数据源若与某项声明的 sources 没有交集，那一项就
+    #: 原样搬过来（见 base.build_insights 的 changed / reuse 参数）。
+    insights_changed: Set[str] = field(default_factory=set)
 
     # ---- avatars
     avatar_data: Dict[str, str] = field(default_factory=dict)
@@ -380,6 +387,7 @@ class RunCache:
         self.repeats = None
         self.blocks = None
         self.insights_done = False
+        self.insights_changed = set()
         self.avatar_data = {}
         self.avatar_bytes = 0
         self.avatar_source = 0
@@ -441,6 +449,11 @@ _LAYER_DEPS: Dict[str, Tuple[str, ...]] = {
     "memes1": ("l1",),
     "memes2": ("memes1",),
     "chains": ("l1",),
+    #: 分析项读的是**已经算好的中间产物**（emoji / memes / chains / word_pairs /
+    #: extras），但这些依赖**不进层依赖表**：整层重算会让「改一个表情参数」从
+    #: 0.3 秒变成重算全部分析项。层依赖这里只留 l1（最粗的那道闸门），真正的
+    #: 取舍交给项级复用 —— 每项在 registry 里声明自己读哪些来源（ItemDecl.sources），
+    #: 只有「来源被重算过」的那几项才真跑，其余从上一轮 blocks 原样搬过来。
     "insights": ("l1",),
     "wordpairs": ("l1",),
     "avatars": ("l1",),
@@ -481,6 +494,84 @@ def _usable_layers(cache: Optional[RunCache], reused: Set[str]) -> Set[str]:
         if check is not None and not check(cache):
             usable.discard(key)
     return usable
+
+
+def _reusable_blocks(cache: Optional[RunCache]) -> Optional[Dict[str, Any]]:
+    """上一轮的分析项块（id -> 块），供项级复用。没有就返回 None。
+
+    ``cache.blocks`` 存的是 as_report() 的整份结构（version / order / items / errors），
+    而 build_insights 的 ``reuse`` 要的是里面 items 那一层。
+    """
+
+    if cache is None or not cache.insights_done or not isinstance(cache.blocks, dict):
+        return None
+    items = cache.blocks.get("items")
+    return items if isinstance(items, dict) else None
+
+
+def _insights_changed(
+    cache: Optional[RunCache],
+    reused: Set[str],
+    *,
+    emoji_payload: Any,
+    memes: Any,
+    short_memes: Any,
+    numerics: Any,
+    chains: Any,
+    repeats: Any,
+    word_pairs: Any,
+    extras: Any,
+) -> Set[str]:
+    """算出「这一轮有哪些数据源是重算的」，供项级复用用。
+
+    判据是**层是否被重跑**，而不是「产物是不是同一个对象」：层没被重跑时它的
+    产物就是从 cache 里取出来的旧对象，重跑过的才是新对象。两者对不上会很危险 ——
+    「产物相同」在空数据时会误判（没表情的群 emoji_payload 恒 None），所以宁可
+    按层算。l1 没复用等于 kept/texts/tokens 全换了，所有项都要重算。
+
+    extras 没有独立层，它跟着 stats / chains / emoji / l1 一起变：只要其中任何
+    一层重跑过就当作变了。
+    """
+
+    if cache is None:
+        #: 没有缓存 = 全新跑，所有项都要算。
+        return set(_INSIGHT_SOURCES)
+
+    if "l1" not in reused:
+        return set(_INSIGHT_SOURCES)
+
+    changed: Set[str] = set()
+    if "emoji" not in reused:
+        changed.add("emoji")
+    if "memes2" not in reused:
+        changed.update(("memes", "short_memes", "numerics"))
+    if "chains" not in reused:
+        changed.update(("chains", "repeats"))
+    if "wordpairs" not in reused:
+        changed.add("word_pairs")
+    if not reused & {"stats", "chains", "emoji"}:
+        #: extras 由 stats 的互动榜 / chains 的复读榜 / l1 的资源统计拼成，
+        #: 三者都没重跑时它才是旧的那一份。
+        changed.add("extras")
+    return changed
+
+
+#: 分析项可能读的全部可选数据源（ctx 字段名）。没被重算的那些不会进 changed。
+_INSIGHT_SOURCES: Tuple[str, ...] = (
+    "emoji",
+    "memes",
+    "short_memes",
+    "numerics",
+    "chains",
+    "repeats",
+    "word_pairs",
+    "extras",
+    "export",
+    "filter_stats",
+    "texts",
+    "tokens",
+    "word_freq",
+)
 
 
 def run_analysis(
@@ -852,6 +943,37 @@ def run_analysis(
     #: 缓存里仍留着 segmenter 引用（下次重跑还能用），但里面那份切词缓存先还掉。
     segmenter.clear_cache()
 
+    # ---- 9a. 兜底三榜（手滑 / 文件 / 图片）
+    #: 前移到分析项之前：emote 与 media 的十几项要读 `extras.resource_stats` 与
+    #: `extras.biggest_file`，而分析项只算一次、算完不再回填。
+    #: 传 scoped（时间窗过滤后、但**尚未**按过滤规则裁过的全量）：撤回提示本身就是
+    #: system 消息，apply_filters 默认会把它丢掉，所以不能传 kept；但也不能传
+    #: export.messages，那会让 start_ms/end_ms 在「手滑榜」上失效（BUGS-FOUND recall 条）。
+    extras_recall = compute_recall_board(scoped, identity, top_n=wide_top_n, exclude_keys=hidden_keys)
+    storage_board, image_board, biggest_rows, resource_stats = compute_resource_boards(
+        kept, identity, top_n=wide_top_n, exclude_keys=hidden_keys
+    )
+
+    extras_leaderboards = {
+        "recall": extras_recall,
+        "storage": storage_board,
+        "image_count": image_board,
+        "interact_sent": interact.sent,
+        "interact_recv": interact.received,
+    }
+    if repeats is not None:
+        extras_leaderboards.update(
+            build_repeat_boards(
+                repeats, identity, top_n=wide_top_n, exclude_keys=hidden_keys
+            )
+        )
+
+    extras = ExtraBoards(
+        leaderboards=extras_leaderboards,
+        biggest_file=biggest_rows,
+        resource_stats=resource_stats,
+    )
+
     # ---- 9b. 分析项（133 条，进报告的新顶层键 blocks）
     #: 它只依赖 l1 的 kept / identity 与 words 段的 texts / tokens / 词频，所以放在
     #: 这里：分词缓存已经还掉（分析项不碰 segmenter），榜单与梗也都算完了（少数项
@@ -859,7 +981,26 @@ def run_analysis(
     #: 只算一次，正式报告与候选包共用同一份 —— 两份 build_report 各算一遍会白烧 6 秒。
     mark = time.perf_counter()
     blocks_payload: Optional[Dict[str, object]] = None
-    if "insights" in reused and cache is not None and cache.insights_done:
+    insight_reused = 0
+    #: 项级复用：把「这一轮有哪些数据源是新算的」算出来。声明过 sources 的项
+    #: 若与 changed 没有交集，就直接搬上一轮那一块，连函数都不调 —— 改一个表情
+    #: 参数不该让 189 项全跑一遍。
+    #: 注意这里**不能**只看「insights 层在不在 reused 里」：改一个梗参数时 insights
+    #: 自己没被点名重跑，但它读的 memes 变了，整层搬旧块会端出一份过期的梗榜
+    #: （tests/test_reanalyze.py 的 meme 用例钉的就是这条）。
+    insight_changed = _insights_changed(
+        cache, reused, emoji_payload=emoji_payload, memes=memes,
+        short_memes=short_memes, numerics=numerics, chains=chains,
+        repeats=repeats, word_pairs=pair_rows, extras=extras,
+    )
+    if (
+        "insights" in reused
+        and cache is not None
+        and cache.insights_done
+        and not insight_changed
+    ):
+        #: 一条数据源都没变（连 l1 都没重跑）才整层搬走：此时项级复用本来也会
+        #: 全命，但那样还得白付 ctx 构造的 0.47 秒。
         blocks_payload = cache.blocks
     else:
         tick("insights", 0.1, "正在计算分析项…")
@@ -873,19 +1014,47 @@ def run_analysis(
             texts=texts,
             tokens=tokens,
             word_freq=mining.word_freq,
-            repeats=repeats.events if repeats is not None else None,
+            emoji=emoji_payload,
+            chains=chains,
+            repeats=repeats,
             all_messages=export_messages,
             known_words=segmenter.known_words,
             start_ms=insight_start,
             end_ms=insight_end,
             bot_keys=[bot.key for bot in filter_stats.bots],
             bot_senders=list(filter_stats.bots),
+            #: 群级元信息（群名/群号/导出时间）与剔除明细要读这两份。
+            export=export,
+            filter_stats=filter_stats,
+            #: 梗三源 + 拼词建议：流水线已经算过，这里只读不重算。
+            memes=memes,
+            short_memes=short_memes,
+            numerics=numerics,
+            word_pairs=pair_rows,
+            extras=extras,
+            boards=boards,
+            #: changed=None 会退化成全量跑（第一次分析、没有上一轮缓存时就是这条路径）；
+            #: 有上一轮 blocks 才做项级复用。
+            changed=insight_changed if cache is not None and cache.insights_done else None,
+            #: 传的是 items（id -> 块）那一层，不是 as_report() 的整份结构 ——
+            #: 后者外面还套着 version / order / errors，拿它当 reuse 会一条都命不中。
+            reuse=_reusable_blocks(cache),
         )
         blocks_payload = insight_result.as_report()
+        insight_reused = insight_result.reused
         if cache is not None:
             cache.blocks = blocks_payload
             cache.insights_done = True
-        tick("insights", 1.0, "分析项 %d 条" % len(insight_result.blocks))
+            cache.insights_changed = insight_changed
+        #: 只有真有复用条数时才提「复用」——全量跑（第一次分析）不该出现这两个字。
+        tick(
+            "insights",
+            1.0,
+            "分析项 %d 条" % len(insight_result.blocks)
+            if not insight_result.reused
+            else "分析项 %d 条（复用 %d 条）"
+            % (len(insight_result.blocks), insight_result.reused),
+        )
     timings.insights = time.perf_counter() - mark
 
     # ---- 10. 头像
@@ -956,33 +1125,7 @@ def run_analysis(
 
     # ---- 11. 兜底三榜（手滑 / 文件 / 图片）
     tick("render", 0.2)
-    #: 传 scoped（时间窗过滤后、但**尚未**按过滤规则裁过的全量）：撤回提示本身就是
-    #: system 消息，apply_filters 默认会把它丢掉，所以不能传 kept；但也不能传
-    #: export.messages，那会让 start_ms/end_ms 在「手滑榜」上失效（BUGS-FOUND recall 条）。
-    extras_recall = compute_recall_board(scoped, identity, top_n=wide_top_n, exclude_keys=hidden_keys)
-    storage_board, image_board, biggest_rows, resource_stats = compute_resource_boards(
-        kept, identity, top_n=wide_top_n, exclude_keys=hidden_keys
-    )
-
-    extras_leaderboards = {
-        "recall": extras_recall,
-        "storage": storage_board,
-        "image_count": image_board,
-        "interact_sent": interact.sent,
-        "interact_recv": interact.received,
-    }
-    if repeats is not None:
-        extras_leaderboards.update(
-            build_repeat_boards(
-                repeats, identity, top_n=wide_top_n, exclude_keys=hidden_keys
-            )
-        )
-
-    extras = ExtraBoards(
-        leaderboards=extras_leaderboards,
-        biggest_file=biggest_rows,
-        resource_stats=resource_stats,
-    )
+    #: 已前移到 9b 之前（见上），这里只留占位说明，不再重复构造。
 
     # ---- 12. 组装
     warnings: List[str] = []
@@ -1121,4 +1264,5 @@ def run_analysis(
         candidate_avatars=avatar_payloads,
         layers=layers,
         emoji=emoji_payload,
+        insight_reused=insight_reused,
     )

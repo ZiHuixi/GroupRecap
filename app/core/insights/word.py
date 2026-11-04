@@ -16,6 +16,7 @@ from .base import (
     fmt_num,
     is_punct_only,
     kaomoji_of,
+    pairs_payload,
     person_payload,
     rank_payload,
     rank_rows,
@@ -380,3 +381,41 @@ def _punct_persona(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         floor,
     )
     return person_payload(rows[:40], note=note)
+
+
+@register_item("word.pairs", layer="wordpairs")
+def _pairs(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """拼词建议：哪两个词老挨在一起。
+
+    数据源 ``ctx.word_pairs`` 是流水线里 ``mine_word_pairs`` 产出的行（每行
+    ``{a, b, ab, freq, pmi, h_left, h_right, len_a, len_b, both_multi,
+    ``func_risk, examples, score}``），这里只做「行 → pairs 原语」的转换。
+    """
+
+    rows = list(ctx.word_pairs or [])
+    if not rows:
+        return None
+    pairs: List[Dict[str, Any]] = []
+    for row in rows[:30]:
+        left = str(row.get("a", ""))
+        right = str(row.get("b", ""))
+        joined = str(row.get("ab", "")) or (left + right)
+        freq = int(row.get("freq", 0) or 0)
+        pmi = float(row.get("pmi", 0.0) or 0.0)
+        pairs.append(
+            {
+                "a": left,
+                "b": right,
+                "ab": joined,
+                "value": freq,
+                "display": "%d 次 · PMI %.2f · 合并后「%s」" % (freq, pmi, joined),
+                "score": float(row.get("score", 0.0) or 0.0),
+            }
+        )
+    if not pairs:
+        return None
+    return pairs_payload(
+        pairs,
+        unit="次",
+        note="按 PMI + 左右熵筛出的拼词建议；合并后词表里就会多出这个词",
+    )
