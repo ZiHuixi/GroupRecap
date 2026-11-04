@@ -462,3 +462,89 @@ def _length_hour(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         unit="字",
         note="各时段消息字数中位数（极差 %.1f 字；差异很小就说明「写多长」与几点写无关）" % spread,
     )
+
+
+@register_item("msg.count", layer="stats", attach=True)
+def _count(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """谁发得最多。"""
+
+    scored = {key: float(bucket.count) for key, bucket in ctx.per.items()}
+    rows = rank_rows(ctx, scored, unit="条", top=30)
+    if not rows:
+        return None
+    return rank_payload(
+        rows,
+        unit="条",
+        note="全群 %d 条；人均 %.1f 条" % (ctx.total, ratio(ctx.total, max(len(ctx.per), 1))),
+        total=len(rows),
+    )
+
+
+@register_item("msg.chars", layer="stats", attach=True)
+def _chars(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """谁打的总字数最多。"""
+
+    scored = {key: float(bucket.chars) for key, bucket in ctx.per.items()}
+    rows = rank_rows(ctx, scored, unit="字", top=30)
+    if not rows:
+        return None
+    return rank_payload(
+        rows,
+        unit="字",
+        note="全群 %d 字" % sum(ctx.chars),
+        total=len(rows),
+    )
+
+
+@register_item("msg.avgChars", layer="stats", attach=True)
+def _avg_chars(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """谁一条平均最长。"""
+
+    floor = sample_min(ctx)
+    scored: Dict[str, Any] = {}
+    for key, bucket in ctx.per.items():
+        if bucket.count < floor:
+            continue
+        scored[key] = ratio(bucket.chars, bucket.count)
+    rows = rank_rows(ctx, scored, unit="字/条", fmt=lambda v: "%.1f 字/条" % v, top=30)
+    if not rows:
+        return None
+    return rank_payload(
+        rows,
+        unit="字/条",
+        note="发言少于 %d 条的人不判定（否则 1 条 200 字会霸榜）" % floor,
+        total=len(rows),
+    )
+
+
+@register_item("msg.recall", layer="stats", attach=True)
+def _recall(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """谁最爱撤回。
+
+    口径：撤回提示是 system 消息，``kept`` 里一条都没有（默认过滤规则会丢掉
+    全部 system），所以这里扫 ``ctx.all_messages`` 并读 ``system_subtype == 1``。
+    """
+
+    counts: Dict[str, int] = {}
+    for msg in ctx.all_messages:
+        if not msg.is_system:
+            continue
+        if int(getattr(msg, "system_subtype", 0) or 0) != 1:
+            continue
+        key = ctx.identity.key_of(msg.sender)
+        if not key:
+            continue
+        counts[key] = counts.get(key, 0) + 1
+    if not counts:
+        return None
+    scored = {key: float(value) for key, value in counts.items()}
+    rows = rank_rows(ctx, scored, unit="次", top=30)
+    if not rows:
+        return None
+    total = sum(counts.values())
+    return rank_payload(
+        rows,
+        unit="次",
+        note="全群撤回 %d 次（撤回提示是系统消息，不进正文统计）" % total,
+        total=len(rows),
+    )

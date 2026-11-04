@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .base import (
     InsightContext,
+    dist_payload,
     fmt_num,
     graph_payload,
     gini,
@@ -472,4 +473,160 @@ def _community(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         edge_rows,
         note="标签传播 10 轮：%d 个社区，最大 %d 人、次大 %d 人"
         % (len(groups), sizes[0] if sizes else 0, sizes[1] if len(sizes) > 1 else 0),
+    )
+
+
+@register_item("social.forward", layer="stats", attach=True)
+def _forward(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """谁合并转发得最多。"""
+
+    scored = {key: float(bucket.forwards) for key, bucket in ctx.per.items() if bucket.forwards > 0}
+    rows = rank_rows(ctx, scored, unit="条", top=30)
+    if not rows:
+        return None
+    total = sum(bucket.forwards for bucket in ctx.per.values())
+    return rank_payload(rows, unit="条", note="全群合并转发 %d 条" % total, total=len(rows))
+
+
+@register_item("social.replySent", layer="stats", attach=True)
+def _reply_sent(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """谁最爱回复别人。"""
+
+    scored = {key: float(bucket.replies_sent) for key, bucket in ctx.per.items() if bucket.replies_sent > 0}
+    rows = rank_rows(ctx, scored, unit="条", top=30)
+    if not rows:
+        return None
+    total = sum(bucket.replies_sent for bucket in ctx.per.values())
+    return rank_payload(rows, unit="条", note="全群回复 %d 条" % total, total=len(rows))
+
+
+@register_item("social.replyRecv", layer="stats", attach=True)
+def _reply_recv(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """谁最常被回复。"""
+
+    scored = {key: float(bucket.replied) for key, bucket in ctx.per.items() if bucket.replied > 0}
+    rows = rank_rows(ctx, scored, unit="次", top=30)
+    if not rows:
+        return None
+    total = sum(bucket.replied for bucket in ctx.per.values())
+    return rank_payload(rows, unit="次", note="全群被回复 %d 次" % total, total=len(rows))
+
+
+@register_item("social.atSent", layer="stats", attach=True)
+def _at_sent(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """谁最爱 @ 人。"""
+
+    scored = {key: float(bucket.at_sent) for key, bucket in ctx.per.items() if bucket.at_sent > 0}
+    rows = rank_rows(ctx, scored, unit="次", top=30)
+    if not rows:
+        return None
+    total = sum(bucket.at_sent for bucket in ctx.per.values())
+    return rank_payload(rows, unit="次", note="全群 @ 了 %d 次" % total, total=len(rows))
+
+
+@register_item("social.atRecv", layer="stats", attach=True)
+def _at_recv(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """谁最常被 @。"""
+
+    scored = {key: float(bucket.at_received) for key, bucket in ctx.per.items() if bucket.at_received > 0}
+    rows = rank_rows(ctx, scored, unit="次", top=30)
+    if not rows:
+        return None
+    total = sum(bucket.at_received for bucket in ctx.per.values())
+    return rank_payload(rows, unit="次", note="全群被 @ 了 %d 次" % total, total=len(rows))
+
+
+@register_item("social.linkCount", layer="stats", attach=True)
+def _link_count(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """谁最爱发链接。"""
+
+    scored = {key: float(bucket.links) for key, bucket in ctx.per.items() if bucket.links > 0}
+    rows = rank_rows(ctx, scored, unit="条", top=30)
+    if not rows:
+        return None
+    total = sum(bucket.links for bucket in ctx.per.values())
+    return rank_payload(rows, unit="条", note="全群带链接的消息 %d 条" % total, total=len(rows))
+
+
+def _interact_counts(ctx: InsightContext, field: str) -> Dict[str, int]:
+    """数互动动作：``field`` 取 ``sent`` / ``recv``。
+
+    互动动作是 subType=17 的 system 消息，kept 里一条都没有，所以扫
+    ``ctx.all_messages`` 并读 ``msg.interact``；身份走 ``uid_to_key``。
+    """
+
+    counts: Dict[str, int] = {}
+    for msg in ctx.all_messages:
+        act = getattr(msg, "interact", None)
+        if act is None:
+            continue
+        uid = act.from_uid if field == "sent" else act.to_uid
+        if not uid:
+            continue
+        key = ctx.identity.uid_to_key.get(uid)
+        if not key:
+            continue
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+@register_item("social.interactSent", layer="stats", attach=True)
+def _interact_sent(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """谁最爱戳别人。"""
+
+    counts = _interact_counts(ctx, "sent")
+    if not counts:
+        return None
+    scored = {key: float(value) for key, value in counts.items()}
+    rows = rank_rows(ctx, scored, unit="次", top=30)
+    if not rows:
+        return None
+    return rank_payload(
+        rows,
+        unit="次",
+        note="全群发出互动 %d 次" % sum(counts.values()),
+        total=len(rows),
+    )
+
+
+@register_item("social.interactRecv", layer="stats", attach=True)
+def _interact_recv(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """谁最常被戳。"""
+
+    counts = _interact_counts(ctx, "recv")
+    if not counts:
+        return None
+    scored = {key: float(value) for key, value in counts.items()}
+    rows = rank_rows(ctx, scored, unit="次", top=30)
+    if not rows:
+        return None
+    return rank_payload(
+        rows,
+        unit="次",
+        note="全群被互动 %d 次" % sum(counts.values()),
+        total=len(rows),
+    )
+
+
+@register_item("social.interactVerbs", layer="stats")
+def _interact_verbs(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+    """互动动词分布：踢了踢 / 拍了拍 / 戳了戳 各用了多少次。"""
+
+    verbs: Counter = Counter()
+    for msg in ctx.all_messages:
+        act = getattr(msg, "interact", None)
+        if act is None or not act.verb:
+            continue
+        verbs[act.verb] += 1
+    if not verbs:
+        return None
+    total = sum(verbs.values())
+    points = [
+        {"x": verb, "value": value, "display": "%d 次 · %.1f%%" % (value, ratio(value, total) * 100.0)}
+        for verb, value in verbs.most_common()
+    ]
+    return dist_payload(
+        points,
+        unit="次",
+        note="共 %d 次互动，%d 种动词（动词由 QQ 随机分配，名字取最多那个）" % (total, len(verbs)),
     )
