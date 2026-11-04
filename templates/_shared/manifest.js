@@ -1,19 +1,74 @@
-/* 模板 manifest 的加载与校验 —— 逐条实现 docs/TEMPLATE-STANDARD.md §2.1 的十条规则。
+/* 模板 manifest 的加载与校验 —— PLAN-207 §5.1 的白名单式契约。
+ *
+ * 白名单式的含义：manifest 只写它**特别对待**的项，没提到的项一律走兜底。
+ *
+ *   standard_items  标准模式的项（逐项可带模板自己的设计）
+ *   adapted         常见项的单独适配（默认关）
+ *   unsupported     明确不支持的项 + 原因
+ *   fallback        兜底设计（12 原语各一套，模板自己定义）
+ *   future          后来新增的项是否自动可选（"accept" / "reject" / "ask"）
+ *
+ * 不在三张表里的项 = 走 fallback —— 所以**新增项永远不会让老模板校验失败**。
+ * 旧契约里那条「supports ∪ unsupported 必须覆盖目录全集」的硬校验已经删掉：
+ * 它把「目录有多少块」写进了模板的合法性，目录一长就得改所有模板。
+ *
  * 任何一条失败都返回 {ok:false, errors:[...]}，调用方据此拒绝渲染并给出可操作提示，
  * 绝不允许「静默用默认值」蒙混过去。 */
 (function () {
   "use strict";
 
-  var C = window.QQ_CATALOG;
+  // 12 原语（TEMPLATE-STANDARD §9.5）。fallback 只能按这 12 个键写。
+  var PRIMS = ["rank", "pairs", "dist", "person", "stat", "record",
+               "series", "compare", "meta", "graph", "cloud", "calendar"];
 
-  var REQUIRED_KEYS = ["standard", "id", "name", "tagline", "version", "theme",
-                       "supports", "requires", "unsupported", "levels", "recommended", "layout"];
+  // 必填只剩「这份 manifest 自己是谁 + 怎么排」；supports / requires / levels /
+  // recommended / unsupported / standard_items / adapted / fallback / future 全部可选。
+  var REQUIRED_KEYS = ["standard", "id", "name", "tagline", "version", "theme", "layout"];
   var ID_RE = /^[a-z][a-z0-9-]{1,31}$/;
   var SCENE_RE = /^[a-z][a-z0-9-]*$/;
   var MAX_TITLE = 60, MAX_CELL = 120, MAX_REASON = 40;
 
   function isArr(v) { return Array.isArray(v); }
   function isObj(v) { return v !== null && typeof v === "object" && !isArr(v); }
+
+  // 一张白名单表 → 扁平 id 数组。元素可以是字符串 id，也可以是 {id, ...设计} 对象。
+  function tableIds(list, label, errs) {
+    var ids = [];
+    list.forEach(function (entry) {
+      if (typeof entry === "string") {
+        var s = entry.trim();
+        if (!s) { errs.push(label + " 里有空字符串"); return; }
+        ids.push(s);
+        return;
+      }
+      if (isObj(entry) && typeof entry.id === "string" && entry.id.trim()) {
+        ids.push(entry.id.trim());
+        return;
+      }
+      errs.push(label + " 的元素必须是 id 字符串或带 id 的对象");
+    });
+    return ids;
+  }
+
+  // 模板「声明过」的项：三张表 + supports（旧键，保留兼容）。layout 与 levels
+  // 都对着这个集合检查 —— 它不再等于「目录全集」，只是这份模板自己点过名的那些。
+  function declaredIds(man) {
+    var out = [];
+    var push = function (id) { if (out.indexOf(id) < 0) out.push(id); };
+    (isArr(man.supports) ? man.supports : []).forEach(function (id) {
+      if (typeof id === "string" && id) push(id);
+    });
+    [man.standard_items, man.adapted].forEach(function (list) {
+      (isArr(list) ? list : []).forEach(function (entry) {
+        var id = typeof entry === "string" ? entry : (isObj(entry) ? entry.id : null);
+        if (typeof id === "string" && id) push(id);
+      });
+    });
+    (isArr(man.unsupported) ? man.unsupported : []).forEach(function (u) {
+      if (isObj(u) && typeof u.block === "string" && u.block) push(u.block);
+    });
+    return out;
+  }
 
   function validate(man, dirName) {
     var errs = [];
@@ -34,26 +89,35 @@
     if (String(man.name || "").length > 12) errs.push("name 超过 12 字");
     if (String(man.tagline || "").length > 24) errs.push("tagline 超过 24 字");
 
-    // ---- supports / requires / unsupported
-    var supports = isArr(man.supports) ? man.supports : [];
-    if (!isArr(man.supports)) errs.push("supports 必须是数组");
-    if (supports.length < 3) errs.push("supports 少于 3 个块，它不是一个报告模板");
-    var unknown = supports.filter(function (id) { return !C.byId[id]; });
-    if (unknown.length) errs.push("supports 里有目录里不存在的块：" + unknown.join("、"));
-    var dup = supports.filter(function (id, i) { return supports.indexOf(id) !== i; });
-    if (dup.length) errs.push("supports 里有重复块：" + dup.join("、"));
+    // ---- future：新增项自动可选吗（白名单式里唯一一个「对未来表态」的键）
+    if ("future" in man && ["accept", "reject", "ask"].indexOf(man.future) < 0) {
+      errs.push("future 只能是 accept / reject / ask，收到了 " + man.future);
+    }
 
-    var requires = isArr(man.requires) ? man.requires : [];
-    var badReq = requires.filter(function (id) { return supports.indexOf(id) < 0; });
-    if (badReq.length) errs.push("requires 不是 supports 的子集：" + badReq.join("、"));
+    // ---- 三张白名单表：形状 + 去重 + 互斥。**不再**对着目录全集做覆盖校验。
+    var standardIds = [], adaptedIds = [];
+    if ("standard_items" in man) {
+      if (!isArr(man.standard_items)) errs.push("standard_items 必须是数组");
+      else standardIds = tableIds(man.standard_items, "standard_items", errs);
+    }
+    if ("adapted" in man) {
+      if (!isArr(man.adapted)) errs.push("adapted 必须是数组");
+      else adaptedIds = tableIds(man.adapted, "adapted", errs);
+    }
+
+    var supports = isArr(man.supports) ? man.supports : [];
+    if ("supports" in man && !isArr(man.supports)) errs.push("supports 必须是数组");
+    var badSup = supports.filter(function (id) { return typeof id !== "string" || !id.trim(); });
+    if (badSup.length) errs.push("supports 里有非字符串或空 id");
+    var dupSup = supports.filter(function (id, i) { return supports.indexOf(id) !== i; });
+    if (dupSup.length) errs.push("supports 里有重复块：" + dupSup.join("、"));
 
     var unsup = isArr(man.unsupported) ? man.unsupported : [];
-    if (!isArr(man.unsupported)) errs.push("unsupported 必须是数组");
+    if ("unsupported" in man && !isArr(man.unsupported)) errs.push("unsupported 必须是数组");
     var unsupIds = [];
     unsup.forEach(function (u) {
-      if (isObj(u) && typeof u.block === "string") {
+      if (isObj(u) && typeof u.block === "string" && u.block) {
         unsupIds.push(u.block);
-        if (!C.byId[u.block]) errs.push("unsupported 里有目录里不存在的块：" + u.block);
         if (!u.reason || !String(u.reason).trim()) {
           errs.push("unsupported 的 " + u.block + " 缺 reason");
         } else if (String(u.reason).length > MAX_REASON) {
@@ -63,32 +127,47 @@
         errs.push("unsupported 的元素必须是 {block, reason} 对象");
       }
     });
-    var overlap = unsupIds.filter(function (id) { return supports.indexOf(id) >= 0; });
+    // 同一项不许既在标准/适配里、又被声明为不支持。
+    var declaredOk = supports.concat(standardIds, adaptedIds);
+    var overlap = unsupIds.filter(function (id) { return declaredOk.indexOf(id) >= 0; });
     if (overlap.length) errs.push("同一块既支持又不支持：" + overlap.join("、"));
+    // 标准项与适配项不许重复（它们的语义是「默认开」与「默认关」）。
+    var cross = adaptedIds.filter(function (id) { return standardIds.indexOf(id) >= 0; });
+    if (cross.length) errs.push("同一块同时出现在 standard_items 与 adapted：" + cross.join("、"));
 
-    // 全覆盖：supports ∪ unsupported = 目录全集
-    var declared = supports.concat(unsupIds);
-    var missing = C.ids.filter(function (id) { return declared.indexOf(id) < 0; });
-    if (missing.length) {
-      errs.push("模板没有声明对 " + missing.length + " 个块的态度：" + missing.slice(0, 6).join("、") +
-                (missing.length > 6 ? " 等" : ""));
+    // ---- fallback：12 原语各一套（键只能取这 12 个；缺的由引擎的默认设计兜底）
+    if ("fallback" in man) {
+      if (!isObj(man.fallback)) errs.push("fallback 必须是对象");
+      else {
+        Object.keys(man.fallback).forEach(function (prim) {
+          if (PRIMS.indexOf(prim) < 0) {
+            errs.push("fallback 里的 " + prim + " 不是 12 原语之一");
+          } else if (man.fallback[prim] === null || man.fallback[prim] === undefined) {
+            errs.push("fallback." + prim + " 是空的");
+          }
+        });
+      }
     }
 
-    // ---- levels：键必须在 supports 里，粒度不能超过目录允许的
-    var levels = isObj(man.levels) ? man.levels : {};
-    if (!isObj(man.levels)) errs.push("levels 必须是对象");
-    Object.keys(levels).forEach(function (id) {
-      if (supports.indexOf(id) < 0) { errs.push("levels 里的 " + id + " 不在 supports 里"); return; }
-      var allowed = C.byId[id] ? C.byId[id].levels : ["board"];
-      var got = isArr(levels[id]) ? levels[id] : [];
-      if (!isArr(levels[id])) { errs.push("levels[" + id + "] 必须是数组"); return; }
-      got.forEach(function (lv) {
-        if (["board", "row", "cell"].indexOf(lv) < 0) errs.push("levels[" + id + "] 有未知粒度 " + lv);
-        else if (allowed.indexOf(lv) < 0) {
-          errs.push("levels[" + id + "] 声明了数据层不支持的粒度 " + lv);
-        }
+    // ---- requires：必须是模板自己点过名的项的子集
+    var requires = isArr(man.requires) ? man.requires : [];
+    var declared = declaredIds(man);
+    var badReq = requires.filter(function (id) { return declared.indexOf(id) < 0; });
+    if (badReq.length) errs.push("requires 不是白名单的子集：" + badReq.join("、"));
+
+    // ---- levels：键必须在白名单里；粒度只能是 board / row / cell
+    if ("levels" in man) {
+      var levels = isObj(man.levels) ? man.levels : {};
+      if (!isObj(man.levels)) errs.push("levels 必须是对象");
+      Object.keys(levels).forEach(function (id) {
+        if (declared.indexOf(id) < 0) { errs.push("levels 里的 " + id + " 不在白名单里"); return; }
+        var got = isArr(levels[id]) ? levels[id] : [];
+        if (!isArr(levels[id])) { errs.push("levels[" + id + "] 必须是数组"); return; }
+        got.forEach(function (lv) {
+          if (["board", "row", "cell"].indexOf(lv) < 0) errs.push("levels[" + id + "] 有未知粒度 " + lv);
+        });
       });
-    });
+    }
 
     // ---- layout
     var layout = isArr(man.layout) ? man.layout : [];
@@ -102,7 +181,13 @@
       var bs = isArr(sc.blocks) ? sc.blocks : [];
       if (!isArr(sc.blocks) || bs.length === 0) errs.push("layout[" + i + "] 没有 blocks");
       bs.forEach(function (id) {
-        if (supports.indexOf(id) < 0) errs.push("layout[" + i + "] 引用了 supports 之外的块 " + id);
+        if (typeof id !== "string" || !id.trim()) { errs.push("layout[" + i + "] 里有非字符串块 id"); return; }
+        // 白名单式：future=accept 的模板允许直接排「还没写进三张表」的新项（它走 fallback）；
+        // 其余模板排了没声明过的项 = 拼错或漏声明，照旧报错。
+        if (man.future === "accept") return;
+        if (declared.length && declared.indexOf(id) < 0) {
+          errs.push("layout[" + i + "] 引用了白名单之外的块 " + id);
+        }
       });
       if (sc.columns !== undefined) {
         if (typeof sc.columns !== "number" || sc.columns < 1 || sc.columns > 4) {
@@ -124,50 +209,49 @@
     if (layout.length && layout[0].id !== "cover") errs.push("第一屏必须是 cover");
     if (layout.length && layout[layout.length - 1].id !== "end") errs.push("最后一屏必须是 end");
 
-    // ---- recommended：必须覆盖 supports 全集
-    var rec = isObj(man.recommended) ? man.recommended : null;
-    if (!isObj(man.recommended)) errs.push("recommended 必须是对象");
-    if (rec) {
-      var rb = isObj(rec.boards) ? rec.boards : {};
-      if (!isObj(rec.boards)) errs.push("recommended.boards 必须是对象");
-      var notCovered = supports.filter(function (id) { return !(id in rb); });
-      if (notCovered.length) {
-        errs.push("recommended.boards 没有覆盖 supports：" + notCovered.join("、"));
-      }
-      Object.keys(rb).forEach(function (id) {
-        if (supports.indexOf(id) < 0) errs.push("recommended.boards 里的 " + id + " 不在 supports 里");
-        var spec = rb[id];
-        if (!isObj(spec)) { errs.push("recommended.boards[" + id + "] 不是对象"); return; }
-        if (typeof spec.title === "string" && spec.title.length > MAX_TITLE) {
-          errs.push("recommended.boards[" + id + "] 的 title 超过 " + MAX_TITLE + " 字");
-        }
-      });
-      if (isObj(rec.cells)) {
-        Object.keys(rec.cells).forEach(function (id) {
-          var cs = rec.cells[id];
-          if (!isObj(cs)) return;
-          Object.keys(cs).forEach(function (rowKey) {
-            var c = cs[rowKey];
-            if (!isObj(c)) return;
-            ["name", "display"].forEach(function (f) {
-              if (typeof c[f] === "string" && c[f].length > MAX_CELL) {
-                errs.push("recommended.cells[" + id + "][" + rowKey + "]." + f + " 超过 " + MAX_CELL + " 字");
-              }
-            });
-            Object.keys(c).forEach(function (f) {
-              if (f !== "name" && f !== "display") {
-                errs.push("recommended.cells 只能改 name/display，发现了 " + f);
-              }
+    // ---- recommended：可选。键必须在白名单里，**不再要求覆盖 supports 全集**。
+    if ("recommended" in man) {
+      var rec = isObj(man.recommended) ? man.recommended : null;
+      if (!isObj(man.recommended)) errs.push("recommended 必须是对象");
+      if (rec) {
+        var rb = isObj(rec.boards) ? rec.boards : {};
+        if (rec.boards !== undefined && !isObj(rec.boards)) errs.push("recommended.boards 必须是对象");
+        Object.keys(rb).forEach(function (id) {
+          if (declared.length && declared.indexOf(id) < 0) {
+            errs.push("recommended.boards 里的 " + id + " 不在白名单里");
+          }
+          var spec = rb[id];
+          if (!isObj(spec)) { errs.push("recommended.boards[" + id + "] 不是对象"); return; }
+          if (typeof spec.title === "string" && spec.title.length > MAX_TITLE) {
+            errs.push("recommended.boards[" + id + "] 的 title 超过 " + MAX_TITLE + " 字");
+          }
+        });
+        if (isObj(rec.cells)) {
+          Object.keys(rec.cells).forEach(function (id) {
+            var cs = rec.cells[id];
+            if (!isObj(cs)) return;
+            Object.keys(cs).forEach(function (rowKey) {
+              var c = cs[rowKey];
+              if (!isObj(c)) return;
+              ["name", "display"].forEach(function (f) {
+                if (typeof c[f] === "string" && c[f].length > MAX_CELL) {
+                  errs.push("recommended.cells[" + id + "][" + rowKey + "]." + f + " 超过 " + MAX_CELL + " 字");
+                }
+              });
+              Object.keys(c).forEach(function (f) {
+                if (f !== "name" && f !== "display") {
+                  errs.push("recommended.cells 只能改 name/display，发现了 " + f);
+                }
+              });
             });
           });
-        });
+        }
       }
     }
 
-    // ---- featured / accepts（§9.5.4）：可选键，老模板没有这两个键也合法。
-    // 这里只校验形状与「featured ⊆ accepts」，**不校验单元 id 存不存在** ——
-    // 18 个设计单元的唯一事实源是 Python 的 app/core/insights/units.py，
-    // 前端再抄一份就等于两份真相，迟早会分叉。
+    // ---- featured / accepts（§9.5.4）：可选键，只校验形状与「featured ⊆ accepts」，
+    // **不校验单元 id 存不存在** —— 18 个设计单元的唯一事实源是 Python 的
+    // app/core/insights/units.py，前端再抄一份就等于两份真相，迟早会分叉。
     var accepts = null, featured = null;
     if ("accepts" in man) {
       if (!isArr(man.accepts)) errs.push("accepts 必须是数组");
@@ -213,82 +297,37 @@
     return { ok: true, manifest: man };
   }
 
-  /* 数据可用性检查：requires 里声明了「待产」块，或者候选包里根本缺这块 → 不可渲染。
-   * 返回 {ok, missing:[{id, name, why}]}。 */
+  /* 数据可用性检查：requires 里声明了、但候选包里根本没有那一条 → 不可渲染。
+   * 返回 {ok, missing:[{id, name, why}]}。
+   * 旧实现还会读目录的 avail 标记（「后端还没产出」）；目录退场之后这件事由
+   * 候选包自己回答 —— 没这一项就是没这一项。 */
   function availability(man, data) {
     var missing = [];
-    (man.requires || []).forEach(function (id) {
-      var blk = C.byId[id];
-      if (!blk) return;
-      if (blk.avail !== "live") {
-        missing.push({ id: id, name: blk.name, why: "这块数据后端还没产出（目录标记为待产）" });
-        return;
-      }
-      if (!hasBlock(data, id)) {
-        missing.push({ id: id, name: blk.name, why: "候选包里没有这块数据" });
-      }
+    var items = (isObj(data) && isObj(data.blocks) && isObj(data.blocks.items)) ? data.blocks.items : {};
+    (isArr(man.requires) ? man.requires : []).forEach(function (id) {
+      if (hasBlock(data, id)) return;
+      var item = items[id];
+      var name = (isObj(item) && typeof item.name === "string" && item.name) ? item.name : id;
+      missing.push({ id: id, name: name, why: "候选包里没有这项数据" });
     });
     return { ok: missing.length === 0, missing: missing };
   }
 
-  /* 块在候选包里到底有没有东西 —— 空数组 / 空对象都算没有。 */
+  /* 一项在候选包里到底有没有东西 —— 没有这一项、或者 payload 是空的，都算没有。
+   * 分析项的载荷形状是 {id, name, prim, desc, payload}（见 app/core/insights/base.py
+   * 的 InsightsResult），所以「有没有数据」只看 payload。 */
   function hasBlock(data, id) {
-    if (!isObj(data)) return false;
-    var dom = id.split(".")[0];
-    var key = id.slice(dom.length + 1);
-    if (dom === "group") {
-      var meta = data.meta || {};
-      if (key === "profile") return !!meta.group_name;
-      if (key === "span") return !!meta.time_range;
-      if (key === "volume") return typeof meta.analyzed_messages === "number";
-      if (key === "filter") return !!meta.filter;
-      if (key === "identity") return !!meta.identity;
-      if (key === "resources") return !!meta.resourceStats;
-      if (key === "notices") return isArr(meta.warnings) && meta.warnings.length > 0;
-      return false;
-    }
-    if (dom === "board") {
-      var b = (data.leaderboards || {})[key];
-      if (!b) return false;
-      return isArr(b.entries) ? b.entries.length > 0 : isArr(b.items) && b.items.length > 0;
-    }
-    if (dom === "word") {
-      if (key === "frequency") return isArr(data.topWords) && data.topWords.length > 0;
-      return false;   // word.pairs 不在候选包里
-    }
-    if (dom === "time") {
-      var arr = { hour: data.hourDistribution, month: data.monthDistribution, weekday: data.weekdayDistribution }[key];
-      return isArr(arr) && arr.some(function (v) { return v > 0; });
-    }
-    if (dom === "person") {
-      if (key === "roster") return isArr(data.senders) && data.senders.length > 0;
-      if (key === "avatar") return isObj(data.avatars) && Object.keys(data.avatars).length > 0;
-      return false;
-    }
-    if (dom === "meme") {
-      var mm = (data.leaderboards || {}).meme;
-      if (!mm) return false;
-      if (key === "long") return isArr(mm.items) && mm.items.length > 0;
-      if (key === "verdicts") return isObj(mm.verdictCounts);
-      if (key === "short") return isArr(mm.shortItems) && mm.shortItems.length > 0;
-      if (key === "numeric") return isArr(mm.numericItems) && mm.numericItems.length > 0;
-      if (key === "stats") return isObj(mm.stats);
-      if (key === "shortStats") return isObj(mm.shortStats);
-      if (key === "numericStats") return isObj(mm.numericStats);
-      return false;
-    }
-    if (dom === "emoji") {
-      var em = data.emoji;
-      if (!isObj(em)) return false;
-      var v = em[key];
-      if (key === "ribbon") return isObj(v) && isArr(v.day) && v.day.length > 0;
-      if (key === "champion") return isObj(v) && typeof v.e === "string" && v.e.length > 0;
-      if (isArr(v)) return v.length > 0;
-      if (isObj(v)) return Object.keys(v).length > 0;
-      return typeof v === "number" && v > 0;
-    }
-    if (dom === "extra") return false;   // 两块都待产
-    return false;
+    if (!isObj(data) || typeof id !== "string" || !id) return false;
+    var items = (isObj(data.blocks) && isObj(data.blocks.items)) ? data.blocks.items : null;
+    if (!items) return false;
+    var item = items[id];
+    if (!isObj(item)) return false;
+    var payload = item.payload;
+    if (payload === null || payload === undefined) return false;
+    if (isArr(payload)) return payload.length > 0;
+    if (isObj(payload)) return Object.keys(payload).length > 0;
+    if (typeof payload === "string") return payload.length > 0;
+    return true;
   }
 
   /* 按 manifest 的 layout + theme.weights 排出实际要画的屏与块（§8 五条规则）。
@@ -346,9 +385,11 @@
 
   window.QQ_MANIFEST = {
     REQUIRED_KEYS: REQUIRED_KEYS,
+    PRIMS: PRIMS,
     validate: validate,
     availability: availability,
     hasBlock: hasBlock,
+    declaredIds: declaredIds,
     planScenes: planScenes,
     MAX_TITLE: MAX_TITLE,
     MAX_CELL: MAX_CELL,

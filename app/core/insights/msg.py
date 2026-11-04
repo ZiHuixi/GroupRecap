@@ -521,18 +521,30 @@ def _avg_chars(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _recall(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """谁最爱撤回。
 
-    口径：撤回提示是 system 消息，``kept`` 里一条都没有（默认过滤规则会丢掉
-    全部 system），所以这里扫 ``ctx.all_messages`` 并读 ``system_subtype == 1``。
-    """
+    口径：撤回提示是 system 消息，kept 里一条都没有（默认过滤规则会丢掉全部
+    system），所以这里扫 ctx.scoped（时间窗内、尚未按规则裁剪的全量）并读
+    system_subtype == 1。
 
+    为什么不是 ctx.all_messages：那个是整份导出的全量，既不受 start_ms /
+    end_ms 约束、也不知道 exclude_uins 剔了谁 —— 用它会得到「窗口外的人照样
+    上榜、被剔除的人也照样出现」。旧的手滑榜为这个 bug 修过一次
+    （tests/test_pipeline.py 的 test_recall_board_respects_time_window_and_excludes）。
+    """
     counts: Dict[str, int] = {}
-    for msg in ctx.all_messages:
-        if not msg.is_system:
+    for msg in ctx.scoped:
+        #: 撤回提示有两种形态：system 消息（system_subtype == 1），或原消息上
+        #: 直接挂 recalled=True（合成导出 / 部分版本就是这么标的）。两者都算。
+        is_recall = (
+            msg.is_system and int(getattr(msg, "system_subtype", 0) or 0) == 1
+        ) or bool(getattr(msg, "is_recalled", False))
+        if not is_recall:
             continue
-        if int(getattr(msg, "system_subtype", 0) or 0) != 1:
+        if ctx.start_ms and msg.timestamp_ms < ctx.start_ms:
+            continue
+        if ctx.end_ms and msg.timestamp_ms > ctx.end_ms:
             continue
         key = ctx.identity.key_of(msg.sender)
-        if not key:
+        if not key or key in ctx.hidden_keys:
             continue
         counts[key] = counts.get(key, 0) + 1
     if not counts:

@@ -46,43 +46,9 @@ from tests._helpers import (
     write_export,
 )
 
-#: 24 个榜的固定顺序（前端按这个顺序渲染，改顺序等于改版面）
-#:
-#: 顺序按「数据来源」分三段，与 pipeline.py 的组装顺序严格一致：
-#:   13 个常规榜（吃 kept）-> 吃全量/元数据的 5 个 -> items 型 4 个
-#: repeater 已删（「与上一条文本相同」不是复读），换成 repeat / repeat_followers /
-#: repeat_initiators 三个，见 app/core/repeat.py。
-BOARD_ORDER = [
-    "talkative",
-    "characters",
-    "long_winded",
-    "image_lover",
-    "forward_king",
-    "replier",
-    "replied",
-    "at_sender",
-    "at_received",
-    "emoji_king",
-    "link_sharer",
-    "night_owl",
-    "early_bird",
-    "recall",
-    "storage",
-    "image_count",
-    "interact_sent",
-    "interact_recv",
-    "repeat_followers",
-    "repeat_initiators",
-    "chain",
-    "repeat",
-    "meme",
-    "biggest_file",
-]
-
 #: report 顶层必须有的键
 REPORT_KEYS = {
     "meta",
-    "leaderboards",
     "topWords",
     "hourDistribution",
     "monthDistribution",
@@ -170,10 +136,37 @@ def _png_bytes(size: int = 120) -> bytes:
     return buffer.getvalue()
 
 
-def _board_rows(board: Dict[str, object]) -> List[object]:
-    """常规榜用 entries、资源/梗/接龙榜用 items，取到哪個算哪个。"""
+#: 分析项载荷里「放行数组」的槽位名（与 app/render/blocks.py 的 ROW_SLOTS 同源）。
+#: 报告里不再有 leaderboards 段，所有榜都是 blocks 里的一个分析项。
+ROW_SLOTS = ("rows", "pairs", "bins", "points", "cells", "words", "nodes")
 
-    return list(board.get("entries") or board.get("items") or [])
+
+def _block(report: Dict[str, object], key: str) -> Dict[str, object]:
+    """取一个分析项条目；不存在时抛 KeyError（测试要的是明确失败）。"""
+
+    return report["blocks"]["items"][key]
+
+
+def _rows(report: Dict[str, object], key: str) -> List[object]:
+    """取一个分析项的行数组（rank/pairs/dist/series/calendar/cloud/graph 各有槽位）。"""
+
+    payload = _block(report, key).get("payload") or {}
+    for slot in ROW_SLOTS:
+        value = payload.get(slot)
+        if isinstance(value, list):
+            return list(value)
+    return []
+
+
+def _rank_blocks(report: Dict[str, object]) -> Dict[str, object]:
+    """所有 rank 型分析项，按 id 索引 —— 「每个榜都该有行」这类断言用。"""
+
+    items = (report.get("blocks") or {}).get("items") or {}
+    return {
+        key: item
+        for key, item in items.items()
+        if str((item.get("payload") or {}).get("prim") or item.get("prim") or "") == "rank"
+    }
 
 
 # ------------------------------------------------------------------ 常量与结构
@@ -283,33 +276,25 @@ def test_report_structure_keys(tmp_path: Path) -> None:
     assert report["meta"]["top_n"] == 10
 
 
-def test_leaderboards_have_twenty_four_boards_in_order(tmp_path: Path) -> None:
-    """24 个榜齐全且顺序固定；常规榜用 entries，资源/梗/接龙/复读榜用 items。"""
+def test_blocks_hold_every_registered_item_in_order(tmp_path: Path) -> None:
+    """候选包里的 blocks 装着全部已注册分析项，顺序与清单一致。"""
+
+    from app.core.insights.registry import ids
 
     report = _run(tmp_path, "boards").report
-    boards = report["leaderboards"]
+    block = report["blocks"]
 
-    assert list(boards) == BOARD_ORDER
-    for key in BOARD_ORDER:
-        assert isinstance(boards[key], dict)
-        assert boards[key]["title"]
-        assert "unit" in boards[key]
-        assert boards[key].get("entries") is not None or boards[key].get("items") is not None
-
-    for key in (
-        "recall",
-        "storage",
-        "image_count",
-        "interact_sent",
-        "interact_recv",
-        "repeat_followers",
-        "repeat_initiators",
-        "talkative",
-    ):
-        assert isinstance(boards[key]["entries"], list)
-    for key in ("chain", "repeat", "meme", "biggest_file"):
-        assert isinstance(boards[key]["items"], list)
-    assert isinstance(boards["meme"].get("verdictCounts"), dict)
+    assert set(block) == {"version", "order", "items", "errors"}
+    #: 报告里的项是**产出的那部分**（数据不够的项不会凭空造一行），
+    #: 但它们的相对次序必须与清单一致。
+    declared = [key for key in ids() if key in set(block["order"])]
+    assert list(block["order"]) == declared
+    assert set(block["items"]) == set(block["order"])
+    assert block["errors"] == {}
+    for key, item in block["items"].items():
+        assert item["name"], key
+        assert item["prim"], key
+        assert isinstance(item["payload"], dict), key
 
 
 def test_plan_rows_match_anonymised_candidate_keys(tmp_path: Path) -> None:
@@ -324,16 +309,20 @@ def test_plan_rows_match_anonymised_candidate_keys(tmp_path: Path) -> None:
         output_path=str(folder / "probe.json"),
     )
     assert probe.candidates is not None
-    rows = probe.candidates["leaderboards"]["talkative"]["entries"]
+    rows = _rows(probe.candidates, "msg.count")
     assert rows, "夹具里应该有可上榜的人"
     alias = str(rows[0]["name"])
-    assert rows[0]["sender_key"] == "", "匿名档不许留 sender_key"
+    #: 分析项的行主键是 key（匿名档里它就是「群友 07」这种假名）；
+    #: sender_key 只属于旧榜，新体系的行上没有这个字段。
+    assert rows[0]["key"] == alias
+    #: 匿名档下行上不留真实 uin（key 与 name 都换成了假名）。
+    assert rows[0].get("uin") in (None, "", alias), "匿名档不许留真实 uin"
 
     plan = {
-        "version": 1,
-        "boards": [
-            {"key": "talkative", "cells": {alias: {"display": "改过的说明"}}},
-            {"key": "characters", "drop": [str(rows[-1]["name"])]},
+        "version": 2,
+        "blocks": [
+            {"key": "msg.count", "cells": {alias: {"display": "改过的说明"}}},
+            {"key": "msg.chars", "drop": [str(rows[-1]["name"])]},
         ],
     }
     result = run_analysis(
@@ -342,10 +331,10 @@ def test_plan_rows_match_anonymised_candidate_keys(tmp_path: Path) -> None:
         output_path=str(folder / "report.json"),
         plan=plan,
     )
-    out = result.report["leaderboards"]["talkative"]["entries"]
+    out = _rows(result.report, "msg.count")
     assert out[0]["name"] == alias
     assert out[0]["display"] == "改过的说明", "匿名档下行级/值级覆写必须能命中"
-    characters = result.report["leaderboards"]["characters"]["entries"]
+    characters = _rows(result.report, "msg.chars")
     assert all(row["name"] != str(rows[-1]["name"]) for row in characters)
 
 
@@ -355,13 +344,13 @@ def test_plan_is_applied_to_official_report_only(tmp_path: Path) -> None:
     full = _run(tmp_path, "plan-none")
     default = _run(tmp_path, "plan-default")
     #: 显式传 None 与不传必须一模一样（老调用方一个字都不用改）
-    assert list(full.report["leaderboards"]) == list(default.report["leaderboards"])
+    assert list(full.report["blocks"]["order"]) == list(default.report["blocks"]["order"])
 
     folder = _case_dir(tmp_path, "plan-on")
     export = write_export(folder, leaderboard_fixture(), name="测试群")
     plan = {
-        "version": 1,
-        "boards": [{"key": "night_owl", "title": "夜猫子"}, {"key": "talkative", "on": False}],
+        "version": 2,
+        "blocks": [{"key": "msg.count", "title": "话痨榜（改过）"}, {"key": "msg.chars", "on": False}],
     }
     result = run_analysis(
         str(export),
@@ -369,15 +358,15 @@ def test_plan_is_applied_to_official_report_only(tmp_path: Path) -> None:
         output_path=str(folder / "report.json"),
         plan=plan,
     )
-    boards = result.report["leaderboards"]
-    assert boards["night_owl"]["title"] == "夜猫子"
-    assert "talkative" not in boards
-    #: 候选包不受 plan 影响：24 个榜一个不少、标题还是后端中性 label
+    items = result.report["blocks"]["items"]
+    assert items["msg.count"]["title"] == "话痨榜（改过）"
+    assert "msg.chars" not in items
+    assert "msg.chars" not in result.report["blocks"]["order"]
+    #: 候选包不受 plan 影响：关掉的项还在、标题还是清单里的中性名
     assert result.candidates is not None
-    candidate_boards = result.candidates["leaderboards"]
-    assert "talkative" in candidate_boards
-    assert candidate_boards["night_owl"]["title"] == "按深夜消息数"
-    assert list(candidate_boards) == BOARD_ORDER
+    candidate_items = result.candidates["blocks"]["items"]
+    assert "msg.chars" in candidate_items
+    assert candidate_items["msg.count"]["name"] == "按消息条数"
 
 
 def test_filter_stats_shape(tmp_path: Path) -> None:
@@ -520,14 +509,18 @@ def test_seconds_and_timings_are_recorded(tmp_path: Path) -> None:
 # ------------------------------------------------------------------ 选项开关
 
 
-def test_top_n_limits_every_board(tmp_path: Path) -> None:
-    """top_n 对**所有**榜生效，并写进 meta.top_n。"""
+def test_top_n_is_recorded_but_does_not_truncate_insights(tmp_path: Path) -> None:
+    """top_n 只写进 meta；分析项的行由分析项自己定长，不按它截断。
+
+    旧榜按 top_n 切，新体系不是 —— 取舍界面要能拖榜长而不重新分析，
+    所以候选包按宽口径建、正式报告也只是少了被关掉的项。
+    """
 
     report = _run(tmp_path, "topn", top_n=3).report
 
     assert report["meta"]["top_n"] == 3
-    for key in BOARD_ORDER:
-        assert len(_board_rows(report["leaderboards"][key])) <= 3, key
+    #: 至少有一个 rank 项的行数超过 3 —— 证明它没有被 top_n 截断
+    assert any(len(_rows(report, key)) > 3 for key in _rank_blocks(report))
 
 
 def test_top_words_limit(tmp_path: Path) -> None:
@@ -540,12 +533,12 @@ def test_with_memes_false_only_empties_meme_board(tmp_path: Path) -> None:
     """关掉长梗：meme 榜还在，但 items/verdictCounts/stats 全空。"""
 
     report = _run(tmp_path, "nomemes", with_memes=False).report
-    meme = report["leaderboards"]["meme"]
 
-    assert meme["items"] == []
-    assert meme["verdictCounts"] == {}
-    assert meme["stats"] == {}
-    assert report["leaderboards"]["talkative"]["entries"], "关长梗不该影响常规榜"
+    #: 关掉长梗：梗相关的分析项不再产出（没数据就不进 blocks），
+    #: 但常规榜不受影响。
+    for key in ("meme.hot", "meme.long", "meme.verdicts", "meme.stats"):
+        assert key not in report["blocks"]["items"], key
+    assert _rows(report, "msg.count"), "关长梗不该影响常规榜"
 
 
 def test_with_chains_false_empties_chain_board(tmp_path: Path) -> None:
@@ -553,7 +546,7 @@ def test_with_chains_false_empties_chain_board(tmp_path: Path) -> None:
 
     report = _run(tmp_path, "nochains", with_chains=False).report
 
-    assert report["leaderboards"]["chain"]["items"] == []
+    assert "meme.chain" not in report["blocks"]["items"]
 
 
 def test_with_avatars_false_yields_no_avatars_and_no_warning(tmp_path: Path) -> None:
@@ -639,8 +632,8 @@ def test_exclude_uins_drops_from_boards_but_keeps_sender_row(tmp_path: Path) -> 
     assert excluded[0]["message_count"] == 12
     assert excluded[0]["analyzed_messages"] == 0
 
-    for key in BOARD_ORDER:
-        assert all(row.get("uin") != "10007" for row in _board_rows(report["leaderboards"][key]))
+    for key in _rank_blocks(report):
+        assert all(row.get("uin") != "10007" for row in _rows(report, key)), key
 
 
 def test_only_uins_keeps_only_selected(tmp_path: Path) -> None:
@@ -671,7 +664,7 @@ def test_force_stream_marks_report_as_streamed(tmp_path: Path) -> None:
 
     assert report["meta"]["streamed"] is True
     assert report["meta"]["total_messages"] == 21
-    assert report["leaderboards"]["talkative"]["entries"]
+    assert _rows(report, "msg.count")
 
 
 def test_bot_messages_are_dropped_and_reported(tmp_path: Path) -> None:
@@ -702,8 +695,8 @@ def test_bot_messages_are_dropped_and_reported(tmp_path: Path) -> None:
     assert len(bot_rows) == 1
     assert bot_rows[0]["is_bot"] is True
     assert bot_rows[0]["analyzed_messages"] == 0
-    for key in BOARD_ORDER:
-        assert all(row.get("uin") != "99999" for row in _board_rows(report["leaderboards"][key]))
+    for key in _rank_blocks(report):
+        assert all(row.get("uin") != "99999" for row in _rows(report, key)), key
 
     kept = _run(tmp_path, "bots_off", messages=messages, drop_bots=False).report
     assert kept["meta"]["bots"] == []
@@ -886,12 +879,13 @@ def test_recall_board_respects_time_window_and_excludes(tmp_path: Path) -> None:
 
     report = _run(tmp_path, "recall_window", messages=messages, start_ms=base - 1000, end_ms=base + 1000).report
     assert report["meta"]["filter"]["totalInput"] == 1  # 时间窗本身生效了
-    #: 只有窗口内的 10002 该上榜
-    assert {row["uin"] for row in report["leaderboards"]["recall"]["entries"]} == {"10002"}
+    #: 只有窗口内的 10002 该上榜（分析项吃的是 scoped，与旧榜同一个窗口）
+    assert {row["key"] for row in _rows(report, "msg.recall")} == {"10002"}
 
     report2 = _run(tmp_path, "recall_ex", messages=messages, exclude_uins=("10001", "10002")).report
     assert report2["meta"]["filter"]["kept"] == 0
-    assert report2["leaderboards"]["recall"]["entries"] == []
+    #: 两个人都被剔除 → 一项都产不出，所以整个分析项不出现（而不是空榜）。
+    assert "msg.recall" not in report2["blocks"]["items"]
 
 
 def test_public_mode_scrubs_topword_sender(tmp_path: Path) -> None:
@@ -923,8 +917,8 @@ def test_empty_export_produces_empty_but_valid_report(tmp_path: Path) -> None:
     assert report["topWords"] == []
     assert report["senders"] == []
     assert sum(report["hourDistribution"]) == 0
-    for key in BOARD_ORDER:
-        assert _board_rows(report["leaderboards"][key]) == []
+    for key in _rank_blocks(report):
+        assert _rows(report, key) == [], key
 
 
 def test_two_runs_with_same_report_id_are_deterministic(tmp_path: Path) -> None:
@@ -936,7 +930,7 @@ def test_two_runs_with_same_report_id_are_deterministic(tmp_path: Path) -> None:
     first = run_analysis(str(export), options=AnalyzeOptions(), report_id="det-1", output_path=str(folder / "1.json"))
     second = run_analysis(str(export), options=AnalyzeOptions(), report_id="det-1", output_path=str(folder / "2.json"))
 
-    for key in ("leaderboards", "topWords", "hourDistribution", "monthDistribution", "weekdayDistribution", "senders"):
+    for key in ("blocks", "topWords", "hourDistribution", "monthDistribution", "weekdayDistribution", "senders"):
         assert first.report[key] == second.report[key], key
     assert first.report["report_id"] == second.report["report_id"] == "det-1"
 

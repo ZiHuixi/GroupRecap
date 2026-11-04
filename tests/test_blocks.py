@@ -33,7 +33,7 @@ from app.render.blocks import (
     domains,
     normalize_blocks,
 )
-from app.render.plans import apply_plan, normalize_plan
+from app.render.plans import PLAN_VERSION, apply_plan, normalize_plan
 
 #: 清单条目数 —— 从唯一真源读，新增一项时测试自动跟着走，不用改断言。
 TOTAL = len(ITEMS)
@@ -201,16 +201,14 @@ def test_block_keys_from_falls_back_to_items_and_tolerates_junk() -> None:
 
 
 def _report(keys: list) -> dict:
-    """一份最小报告：顶层 8 键 + blocks 载荷。"""
+    """一份最小报告：顶层必需键 + blocks 载荷。"""
 
     return {
         "version": 1,
         "meta": {"total": 10, "top_n": 10},
         "senders": [],
-        "leaderboards": {},
         "topWords": [],
         "emoji": {},
-        "chains": {},
         "blocks": {
             "version": 1,
             "order": list(keys),
@@ -304,12 +302,16 @@ def test_apply_ignores_unknown_keys_in_the_plan() -> None:
 # --------------------------------------------------------------- 与 plans 合体
 
 
-def test_plan_without_blocks_keeps_the_old_shape() -> None:
-    """没有项级取舍就不写 blocks 键 —— 空 plan 的规范形状是 version + boards。"""
+def test_plan_without_overrides_is_only_a_version() -> None:
+    """没有任何取舍时 plan 只有一个 version —— 连 blocks 键都不写。
 
-    plan = normalize_plan({"boards": []}, [], [])
-    assert set(plan) == {"version", "boards"}
-    assert plan["boards"] == []
+    写成 {"version":2,"blocks":[]} 也能跑，但「空」有两种写法就会让前端与
+    后端各记一套，判「用户改过没有」时会得出不同答案。
+    """
+
+    plan = normalize_plan({"blocks": []}, [], [])
+    assert set(plan) == {"version"}
+    assert plan["version"] == PLAN_VERSION
 
 
 def test_normalize_plan_drops_blocks_missing_from_the_candidate() -> None:
@@ -330,21 +332,28 @@ def test_normalize_plan_keeps_blocks_when_keys_are_unknown() -> None:
     assert plan["blocks"] == [{"key": "msg.latency", "on": False}]
 
 
-def test_apply_plan_runs_boards_then_blocks() -> None:
-    """两段都能套：榜级与项级互不干扰，各自只动自己那块。"""
+def test_apply_plan_runs_item_level_and_row_level() -> None:
+    """项级（on=false）与行级（drop）在同一次 apply 里各自只动自己那块。"""
 
     report = _report(["time.rhythm", "msg.latency"])
-    report["leaderboards"] = {
-        "talkative": {"title": "按消息条数", "unit": "条", "entries": []},
+    report["blocks"]["items"]["time.rhythm"]["payload"] = {
+        "prim": "rank",
+        "rows": [
+            {"key": "10001", "name": "甲", "value": 3.0, "display": "3条", "rank": 1},
+            {"key": "10002", "name": "乙", "value": 1.0, "display": "1条", "rank": 2},
+        ],
+        "unit": "条",
     }
     plan = {
-        "version": 1,
-        "boards": [{"key": "talkative", "on": False}],
-        "blocks": [{"key": "msg.latency", "on": False}],
+        "version": 2,
+        "blocks": [
+            {"key": "msg.latency", "on": False},
+            {"key": "time.rhythm", "drop": ["10002"]},
+        ],
     }
     out = apply_plan(report, plan)
-    assert out["leaderboards"] == {}
     assert list(out["blocks"]["items"]) == ["time.rhythm"]
+    assert [row["key"] for row in out["blocks"]["items"]["time.rhythm"]["payload"]["rows"]] == ["10001"]
     assert set(out) == set(report)
 
 

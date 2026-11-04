@@ -221,7 +221,7 @@ def test_单文件里没有_plan_时注入_null() -> None:
 
 
 def test_单文件里带_plan_时注入_plan() -> None:
-    plan = {"version": 1, "boards": [{"key": "talkative", "title": "自定义"}]}
+    plan = {"version": 2, "blocks": [{"key": "msg.count", "title": "自定义"}]}
     html = render("emoji", {"meta": {}}, plan=plan)
     assert "window.__REPORT_PLAN__ = " in html
     assert "自定义" in html
@@ -229,10 +229,10 @@ def test_单文件里带_plan_时注入_plan() -> None:
 
 
 def test_共享层按出现顺序内联() -> None:
-    """顺序即依赖（util → catalog → manifest → blocks → engine），不能重排。"""
+    """顺序即依赖（util → manifest → primitives → engine），不能重排。"""
 
     html = render("emoji", {"meta": {}})
-    marks = ["QQ_UTIL", "QQ_CATALOG", "QQ_MANIFEST", "QQ_BLOCKS_CORE", "QQ_BLOCKS_EMOJI", "QQ_ENGINE"]
+    marks = ["QQ_UTIL", "QQ_MANIFEST", "QQ_BLOCKS_PRIM", "QQ_ENGINE"]
     positions = [html.find(m) for m in marks]
     assert all(p >= 0 for p in positions), positions
     assert positions == sorted(positions), positions
@@ -370,7 +370,7 @@ def test_导出单文件_HTML_套用_plan(api, report) -> None:
     report_id, _ = report
     api.client.post(
         "/api/plan/%s" % report_id,
-        json={"boards": [{"key": "talkative", "on": False}, {"key": "night_owl", "title": "夜猫子"}]},
+        json={"blocks": [{"key": "msg.chars", "on": False}, {"key": "msg.count", "title": "话痨榜"}]},
     )
     resp = api.client.post("/api/export/%s/html" % report_id)
     assert resp.status_code == 200, resp.text
@@ -378,10 +378,10 @@ def test_导出单文件_HTML_套用_plan(api, report) -> None:
     payload = json.loads(
         (api.data_root / "reports" / (report_id + ".json")).read_text(encoding="utf-8")
     )
-    assert "talkative" not in payload["leaderboards"]
-    assert payload["leaderboards"]["night_owl"]["title"] == "夜猫子"
-    #: 数据里已经删掉的榜，模板不该还画得出来
-    assert "talkative" not in text.split("window.__REPORT_DATA__ = ", 1)[1].split(";", 1)[0]
+    assert "msg.chars" not in payload["blocks"]["items"]
+    assert payload["blocks"]["items"]["msg.count"]["title"] == "话痨榜"
+    #: 数据里已经删掉的项，模板不该还画得出来
+    assert "msg.chars" not in text.split("window.__REPORT_DATA__ = ", 1)[1].split(";", 1)[0]
 
 
 def test_导出单文件_HTML_头像内联成_data_URI(api, report) -> None:
@@ -480,14 +480,14 @@ def test_导出图片跟着_plan_走(api, report) -> None:
     report_id, _ = report
     api.client.post(
         "/api/plan/%s" % report_id,
-        json={"boards": [{"key": "talkative", "on": False}]},
+        json={"blocks": [{"key": "msg.chars", "on": False}]},
     )
     resp = api.client.post("/api/export/%s/images" % report_id)
     assert resp.status_code == 200, resp.text
     payload = json.loads(
         (api.data_root / "reports" / (report_id + ".json")).read_text(encoding="utf-8")
     )
-    assert "talkative" not in payload["leaderboards"]
+    assert "msg.chars" not in payload["blocks"]["items"]
 
 
 def test_导出图片_拒绝非法_id(api) -> None:

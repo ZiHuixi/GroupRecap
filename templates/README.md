@@ -17,12 +17,10 @@
 
 ```
 templates/
-  _shared/                  # 六层共享代码，顺序即依赖
+  _shared/                  # 四层共享代码，顺序即依赖
     util.js                 #   DOM 构造（零 innerHTML）/ 数字单位 / 头像文件名解析
-    catalog.js              #   60 个块 ID 的运行时目录（56 现有 + 4 待产）
-    manifest.js             #   manifest 校验（§2.1 十条）+ planScenes（§8 五条规则）
-    blocks-core.js          #   通用渲染器：roster / avatar / entries / items / ...
-    blocks-emoji.js         #   表情专属渲染器：champion / heat / cats / ribbon / ...
+    manifest.js             #   白名单式 manifest 校验（PLAN-207 §5.1）+ planScenes
+    primitives.js           #   12 原语的默认设计（模板没有专属设计时走这里）
     engine.js               #   装配：applyPlan → planScenes → 逐屏渲染 + 翻页导航
   emoji/                    # 内置模板（表情年报，30 屏）
     manifest.json
@@ -34,9 +32,13 @@ templates/
 ```
 
 `index.html` 的引用顺序不能改：
-`style.css` → `data.js` → `plan.js` → `util` → `catalog` → `manifest` → `blocks-core` → `blocks-emoji` →
+`style.css` → `data.js` → `plan.js` → `util` → `manifest` → `primitives` →
 （一段设 `__REPORT_BOOT_MANUAL__` 的启动块）→ `engine` → `app.js`。
-**`engine.js` 必须排在五个数据/渲染层之后**，它一加载就去取 `window.QQ_UTIL` 等五个全局。
+**`engine.js` 必须排在数据/渲染层之后**，它一加载就去取 `window.QQ_UTIL` / `QQ_MANIFEST` / `QQ_BLOCKS_PRIM`。
+
+旧的目录块体系（`catalog.js` 60 个块 + `blocks-core.js` + `blocks-emoji.js`）已随 PLAN-207 退场：
+现在模板**只认 12 原语**（rank / pairs / dist / person / stat / record / series / compare / meta / graph /
+cloud / calendar），`engine.js:rendererFor(kind)` 只查 `QQ_BLOCKS_PRIM[kind]`，没有任何目录块回退。
 
 ---
 
@@ -44,9 +46,12 @@ templates/
 
 1. 复制 `emoji/` 成 `templates/<新 id>/`，`id` 必须匹配 `^[a-z][a-z0-9-]{1,31}$` 且**等于目录名**
    （`manifest.json` 里写错 id，加载器会直接拒绝，见 §2.1 第二条）。
-2. 改 `manifest.json` 的 `name` / `tagline` / `theme` / `supports` / `requires` / `unsupported` /
-   `levels` / `recommended` / `layout`。**`supports ∪ unsupported` 必须等于 `catalog.js` 的 60 块全集**，
-   两边不相交 —— 少写一块，取舍页就会认为这份模板「没交代清楚」。
+2. 改 `manifest.json` 的 `name` / `tagline` / `theme` / `layout`，以及白名单三张表
+   `standard_items` / `adapted` / `unsupported`。**白名单式（PLAN-207 §5.1）：没提到的项自动走 `fallback`，
+   新增项永远不会让老模板校验失败。** 必填键只有 `standard` / `id` / `name` / `tagline` / `version` /
+   `theme` / `layout` 七个；`supports` / `requires` / `levels` / `recommended` 都变可选。
+   `supports` 仍然保留 —— 后端 `app/render/templates.py` 用它报「N 屏 · 支持 M 项」计数，
+   `app/render/images.py` 校验 `imagePlan.cards[].blocks` 必须 ⊆ `supports`。
 3. `app.js` 里的 `PRESETS` / `applyPreset` 是**这一份模板自己的预设**，新模板要重写（别留着 emoji 的权重表）。
 4. 改完把 `index.html` 拖进浏览器（或 `python -m app.main --port 8899` 后访问 `/templates/<id>/`）验一遍：
    控制台零报错、`window.__TEMPLATE_READY__ === true`、`window.__TEMPLATE_SCENES__` 的屏序符合预期。
@@ -147,7 +152,7 @@ templates/
 
 | 文件 | 讲什么 |
 |---|---|
-| [`docs/TEMPLATE-STANDARD.md`](../docs/TEMPLATE-STANDARD.md) | 标准全文：manifest 七必填键、十条校验、theme 语义、supports/unsupported、三级取舍、limits |
-| [`docs/DATA-CATALOG.md`](../docs/DATA-CATALOG.md) | 59/60 个块 ID 的唯一依据（含「现有 / 待产」） |
+| [`docs/PLAN-207.md`](../docs/PLAN-207.md) | 207 项分析项 + 12 原语 + 模板白名单式契约（§4 旧体系退场 / §5.1 白名单式） |
+| [`docs/TEMPLATE-STANDARD.md`](../docs/TEMPLATE-STANDARD.md) | 标准全文：theme 语义、三级取舍、limits（**块 ID 与 manifest 校验已改按 PLAN-207**） |
 | [`docs/EMOJI-PAYLOAD.md`](../docs/EMOJI-PAYLOAD.md) | 表情层 12 块的真实数据结构 |
 | [`README.md`](../README.md) | 项目总览、13 段流水线、30 条路由、测试基线 |

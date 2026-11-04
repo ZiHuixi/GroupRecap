@@ -5,12 +5,12 @@
  * 也就是说 —— 任何分析项（133 项 insight）只要声明里写了 prim，模板就调这里的
  * 同名渲染器把它画出来；模板只认原语，不认具体 id。
  *
- * 签名与 blocks-core.js 完全一致：(data, ctx) -> {node, filled}
+ * 签名：(data, ctx) -> {node, filled}（旧目录块渲染器退场后，这是模板层唯一的渲染器族）
  *   data = 原语 payload（{prim, rows|pairs|bins|points|checks|words|nodes|cells, unit, note}）；
  *          也接受外层包了一层的分析项对象（data.payload 优先）。
  *   ctx  = { block, spec, theme, avatarUrl, sceneId, manifest, limits }
  *
- * 铁律（与 blocks-core.js 同源）：
+ * 铁律（沿用旧目录块渲染器那套，XSS 与静默截断的约束不变）：
  *   1. 绝不写 innerHTML / insertAdjacentHTML —— 全部 U.el / U.add / createTextNode
  *      （群名、昵称、梗文本、文件名全是用户原话，拼 HTML 就是 XSS）
  *   2. 空数据返回 {node:null, filled:false}，引擎据此不画空框

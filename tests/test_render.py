@@ -21,21 +21,16 @@ import pytest
 
 from app.core.chains import Chain
 from app.core.extra import ExtraBoards
-from app.core.memes import MemeCandidate, MemeResult
-from app.core.stats import Leaderboard, LeaderboardEntry, compute_leaderboards
+from app.core.stats import compute_leaderboards
 from app.core.words import WordEntry
 from app.ingest.filters import apply_filters
 from app.ingest.identity import build_identity_index
 from app.ingest.qce import ChatInfo, ExportMeta, QceExport, load_export
 from app.render.report import (
     TimingBreakdown,
-    _biggest_file_payload,
-    _chain_payload,
-    _meme_payload,
     build_report,
     is_emoji_word,
     iso,
-    leaderboard_dict,
 )
 from tests._helpers import leaderboard_fixture
 
@@ -81,34 +76,6 @@ def _emoji_stub() -> dict:
         "cats": {},
         "champion": {"e": "😭", "n": 2},
     }
-
-
-def _meme(text: str, verdict: str, **overrides) -> MemeCandidate:
-    fields = dict(
-        text=text,
-        count=10,
-        senders=5,
-        span_hours=10.0,
-        days=2,
-        top_share=0.3,
-        self_ratio=0.9,
-        end_ratio=0.9,
-        cohesion=10.0,
-        fixedness=0.9,
-        bursts=3,
-        burst_share=0.3,
-        burst_duration_h=1.0,
-        score=50.0,
-        verdict=verdict,
-        source="a1",
-        first_ts=1,
-        last_ts=2,
-    )
-    fields.update(overrides)
-    return MemeCandidate(**fields)
-
-
-# ------------------------------------------------------------- 小工具函数
 
 
 def test_iso_renders_shanghai_offset() -> None:
@@ -169,7 +136,6 @@ def test_report_top_level_keys_are_stable(parts) -> None:
     report = _report(parts, emoji=_emoji_stub())
     assert {
         "meta",
-        "leaderboards",
         "topWords",
         "hourDistribution",
         "monthDistribution",
@@ -178,7 +144,7 @@ def test_report_top_level_keys_are_stable(parts) -> None:
         "senders",
         "emoji",
     } <= set(report)
-    assert len(report) == 9  # 另一个可选键 topWordsNoRepeat 这里没传 dedup_words
+    assert len(report) == 8  # 另一个可选键 topWordsNoRepeat 这里没传 dedup_words
 
 
 def test_report_omits_emoji_key_when_payload_is_none(parts) -> None:
@@ -186,7 +152,7 @@ def test_report_omits_emoji_key_when_payload_is_none(parts) -> None:
 
     report = _report(parts)
     assert "emoji" not in report
-    assert len(report) == 8
+    assert len(report) == 7
 
 
 def test_report_is_json_serializable(parts) -> None:
@@ -195,45 +161,6 @@ def test_report_is_json_serializable(parts) -> None:
     report = _report(parts, top_n=3)
     text = json.dumps(report, ensure_ascii=False)
     assert json.loads(text)["meta"]["group_name"] == "测试群"
-
-
-def test_leaderboards_contain_thirteen_plus_four_items(parts) -> None:
-    """13 个 entries 型榜 + chain/repeat/meme/biggest_file 四个 items 型榜。"""
-
-    report = _report(parts)
-    boards = report["leaderboards"]
-    assert {"talkative", "characters", "long_winded"} <= set(boards)
-    assert "repeater" not in boards, "repeater 已被 repeat 三榜取代"
-    # 四个 items 型榜固定在最后，前端按顺序渲染
-    assert list(boards)[-4:] == ["chain", "repeat", "meme", "biggest_file"]
-    # title 是中性 label：趣味名（「接龙榜」「梗榜」）在前端 store.ts 的 BOARD_ORDER
-    assert boards["chain"]["title"] == "按接龙次数"
-    assert boards["repeat"]["title"] == "按复读条数"
-    assert boards["meme"]["title"] == "按长梗出现次数"
-    assert boards["biggest_file"]["title"] == "按单文件体积"
-    assert len(boards) == 17
-
-
-def test_leaderboard_dict_exposes_rank_and_identity(parts) -> None:
-    """entries 型榜的每一行都要带 rank/uin/sender_key，前端才能点进名片。"""
-
-    report = _report(parts)
-    board = report["leaderboards"]["talkative"]
-    assert board["title"]
-    assert board["unit"]
-    for entry in board["entries"]:
-        assert set(entry) == {
-            "rank", "name", "uin", "sender_key", "value", "display", "message_count",
-        }
-        assert entry["rank"] >= 1
-
-
-def test_leaderboard_dict_handles_empty_board() -> None:
-    """空榜不能抛异常，entries 是空列表而不是 None（前端 .map 会炸）。"""
-
-    board = Leaderboard(key="k", title="空榜", unit="条", entries=())
-    payload = leaderboard_dict(board)
-    assert payload == {"title": "空榜", "unit": "条", "entries": []}
 
 
 # -------------------------------------------------------------------- meta
@@ -377,106 +304,6 @@ def test_dedup_words_adds_optional_key(parts) -> None:
     assert "topWordsNoRepeat" not in empty
     with_dedup = build_report(export, identity, boards, [word], stats, TimingBreakdown(), dedup_words=[word])
     assert with_dedup["topWordsNoRepeat"][0]["word"] == "梗"
-
-
-def test_meme_payload_keeps_only_meme_and_phrase() -> None:
-    """接龙与模板不进梗榜（接龙榜已有、模板是机器人话术）。"""
-
-    memes = MemeResult(candidates=[
-        _meme("梗一", "梗"),
-        _meme("接龙一", "接龙"),
-        _meme("模板一", "模板"),
-        _meme("短语一", "通用短语"),
-    ])
-    payload = _meme_payload(memes, 10)
-    assert [item["text"] for item in payload["items"]] == ["梗一", "短语一"]
-    assert payload["title"] == "按长梗出现次数"
-    assert payload["unit"] == "条"
-    assert "verdictCounts" in payload and "stats" in payload
-
-
-def test_meme_payload_respects_top_n() -> None:
-    memes = MemeResult(candidates=[_meme("梗一", "梗"), _meme("接龙", "接龙"), _meme("梗二", "梗")])
-    assert [i["text"] for i in _meme_payload(memes, 1)["items"]] == ["梗一"]
-    assert [i["text"] for i in _meme_payload(memes, 2)["items"]] == ["梗一", "梗二"]
-
-
-def test_meme_payload_handles_none() -> None:
-    payload = _meme_payload(None, 10)
-    assert payload["items"] == []
-    assert payload["verdictCounts"] == {}
-    assert payload["stats"] == {}
-
-
-def test_meme_payload_top_n_zero_should_be_empty() -> None:
-    """top_n=0 的语义是「不要梗榜」，返回值必须是空列表。"""
-
-    memes = MemeResult(candidates=[_meme("梗一", "梗")])
-    assert _meme_payload(memes, 0)["items"] == []
-
-
-def test_meme_item_shape() -> None:
-    memes = MemeResult(candidates=[_meme("我去不早说", "梗", count=36, senders=22)])
-    item = _meme_payload(memes, 5)["items"][0]
-    assert set(item) == {"text", "count", "senders", "span_h", "days", "score", "verdict", "first", "last", "slots"}
-    assert item["text"] == "我去不早说"
-    assert item["count"] == 36
-
-
-def test_chain_payload_formats_start_time() -> None:
-    """前端把 item.start 直接当字符串渲染，所以这里必须先转成 ISO。"""
-
-    chain = Chain(
-        text="青黑你们太坏了", count=19, participants=["a", "b"], duration_seconds=60.0,
-        start_ts=1793080800000, initiator="甲", initiator_uin="10001",
-        initiator_key="k", first_index=1,
-    )
-    payload = _chain_payload([chain], 10)
-    assert payload["title"] == "按接龙次数"
-    assert payload["items"][0]["start"] == "2026-10-27T14:00:00+08:00"
-    assert payload["items"][0]["text"] == "青黑你们太坏了"
-
-
-def test_chain_payload_zero_start_becomes_empty_string() -> None:
-    chain = Chain(
-        text="x", count=1, participants=[], duration_seconds=0.0, start_ts=0,
-        initiator="", initiator_uin="", initiator_key="", first_index=0,
-    )
-    assert _chain_payload([chain], 10)["items"][0]["start"] == ""
-
-
-def test_biggest_file_payload_converts_int_ts_only() -> None:
-    """ts 只在「是 int 且 > 0」时才转时间串；0/None 一律空串，前端不用判断单位。"""
-
-    extras = ExtraBoards(biggest_file=[
-        {"name": "a.zip", "mb": 12.5, "ts": 1793080800000},
-        {"name": "b.zip", "mb": 1.0, "ts": 0},
-        {"name": "c.zip", "mb": 2.0, "ts": None},
-    ])
-    items = _biggest_file_payload(extras, 10)["items"]
-    assert items[0]["ts"] == "2026-10-27T14:00:00+08:00"
-    assert items[1]["ts"] == ""
-    assert items[2]["ts"] == ""
-    assert _biggest_file_payload(None, 10)["items"] == []
-
-
-def test_extras_leaderboards_are_merged_and_counted(parts) -> None:
-    """额外资源榜并进 leaderboards（不覆盖同名），resourceStats 才进 meta。"""
-
-    extra_board = Leaderboard(
-        key="storage",
-        title="按文件体积",
-        unit="MB",
-        entries=(
-            LeaderboardEntry(rank=1, sender_key="k", uin="10001", name="甲", value=1.0, display="1.0 MB", message_count=3),
-        ),
-    )
-    extras = ExtraBoards(leaderboards={"storage": extra_board}, resource_stats={"total": {"kb": 1}})
-    report = _report(parts, extras=extras)
-    assert report["leaderboards"]["storage"]["title"] == "按文件体积"
-    assert report["meta"]["resourceStats"] == {"total": {"kb": 1}}
-    # 13 + 1 额外 + chain/repeat/meme/biggest_file = 18
-    assert len(report["leaderboards"]) == 18
 
 
 def test_resource_stats_absent_when_empty(parts) -> None:

@@ -227,7 +227,9 @@ const hourPeak = computed(() => {
 const monthLabels = MONTHS
 const weekdayLabels = WEEKDAYS
 
-const topBoardPreview = computed(() => boards.value.find((b) => b.key === 'talkative'))
+//: 「话痨榜」的键现在是 insight id msg.count（旧的 talkative 已随 leaderboards 退场）。
+//: 找不到时封面就不写名字，不报错 —— 用户可能把这一项关掉了。
+const topBoardPreview = computed(() => boards.value.find((b) => b.key === 'msg.count'))
 const topTalker = computed(() => topBoardPreview.value?.entries?.[0])
 
 const wordsForCloud = ref<'raw' | 'dedup'>('raw')
@@ -258,12 +260,26 @@ const hotWords = computed(() => new Set(words.value.map((w) => String(w.word ?? 
 
 //: 反向：每个热词分别出现在几条梗的左右搭配里。
 //: 只数 topWords 里的词，别的搭配词不进表 —— 否则明细表会长出一堆长尾。
+//:
+//: 数据来源是 report.blocks 里的梗项（meme.hot / meme.long / …）：旧体系的 meme 榜
+//: 把左右搭配放在 payload 的 slots 上，v2 的 rank 行没有这个字段，所以这里直接读
+//: 条目的 payload.slots —— 拿不到就退化成空表（明细表不显示「N 条」，而不是显示一堆 0）。
 const wordMemeHits = computed(() => {
   const hot = hotWords.value
   const hits = new Map<string, number>()
-  for (const board of boards.value) {
-    if (board.kind !== 'meme') continue
-    for (const raw of board.items) {
+  const blocks = report.value?.blocks
+  const items = blocks?.items
+  if (!items || typeof items !== 'object') return hits
+  for (const [key, entry] of Object.entries(items)) {
+    if (!key.startsWith('meme.')) continue
+    const payload = entry?.payload
+    if (!payload || typeof payload !== 'object') continue
+    const data = payload as Record<string, unknown>
+    const rows = data['rows']
+    const pairs = data['pairs']
+    const list = Array.isArray(rows) ? rows : Array.isArray(pairs) ? pairs : []
+    for (const raw of list) {
+      if (!raw || typeof raw !== 'object') continue
       const item = raw as MemeItem
       const seen = new Set<string>()
       const slots = item.slots
@@ -719,9 +735,9 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
         <section v-else-if="tab === 'boards'" class="tab-body">
           <div class="tab-head">
             <h2 class="tab-title">{{ boards.length }} 个榜单</h2>
-            <p class="tiny muted">点击卡片标题可收起；空榜会明确告诉你「本群没有这类数据」。</p>
+            <p class="tiny muted">榜单来自报告里的分析项；点卡片标题可收起，空榜会明确告诉你「本群没有这类数据」。</p>
           </div>
-          <EmptyState v-if="!boards.length" text="后端没有返回任何榜单" />
+          <EmptyState v-if="!boards.length" text="这份报告没有可展示的榜单：可能分析项还没算过，或都被关掉了" />
           <div v-else class="board-grid">
             <BoardCard v-for="board in boards" :key="board.key" :board="board" :hot-words="hotWords" />
           </div>

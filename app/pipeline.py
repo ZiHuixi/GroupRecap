@@ -1033,6 +1033,10 @@ def run_analysis(
             word_pairs=pair_rows,
             extras=extras,
             boards=boards,
+            #: 吃全量消息的项（撤回 / 互动动作 / 系统事件）必须与正文吃同一个时间窗
+            #: 与剔除名单，否则窗口外的人照样上榜（旧手滑榜修过一次的 bug）。
+            scoped=scoped,
+            hidden_keys=hidden_keys,
             #: changed=None 会退化成全量跑（第一次分析、没有上一轮缓存时就是这条路径）；
             #: 有上一轮 blocks 才做项级复用。
             changed=insight_changed if cache is not None and cache.insights_done else None,
@@ -1157,11 +1161,6 @@ def run_analysis(
         avatar_source_bytes=avatar_source,
         bot_keys=[bot.key for bot in bots],
         top_n=opt.top_n,
-        memes=memes,
-        short_memes=short_memes,
-        numerics=numerics,
-        chains=chains,
-        repeats=repeats.events if repeats is not None else None,
         extras=extras,
         months=months,
         weekdays=weekdays,
@@ -1208,11 +1207,6 @@ def run_analysis(
             avatar_source_bytes=avatar_source,
             bot_keys=[bot.key for bot in bots],
             top_n=opt.candidate_top_n,
-            memes=memes,
-            short_memes=short_memes,
-            numerics=numerics,
-            chains=chains,
-            repeats=repeats.events if repeats is not None else None,
             extras=extras,
             months=months,
             weekdays=weekdays,

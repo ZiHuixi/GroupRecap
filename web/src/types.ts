@@ -170,7 +170,14 @@ export interface Sender {
 
 export interface Report {
   meta?: Meta
-  leaderboards?: Record<string, Board>
+  /**
+   * 分析项（133 项，键序 = 后端产出顺序）。**可选键** —— 老报告 / 没算过项级的
+   * 报告里根本没有这一段，缺键必须当成「没有榜单」而不是故障。
+   *
+   * 旧体系里的 `leaderboards`（24 个榜）已随 PLAN-207 整体下架：榜单只有一个
+   * 来源，就是这里每个 entry 的 payload。
+   */
+  blocks?: BlocksPayload
   topWords?: TopWord[]
   topWordsNoRepeat?: TopWord[]
   topWordsNoRepeats?: TopWord[]
@@ -210,6 +217,44 @@ export interface Theme {
   builtin?: boolean
 }
 
+/* --------------------------------------------- 报告里的分析项（report.blocks） */
+// 契约在 app/render/blocks.py。报告顶层键 `blocks` = {version, order, items, errors}：
+// `order` 是展示顺序（**唯一真源**，别自己排序），`items` 是 id → 条目。
+// 每个条目的行数据放在 payload 里，槽位由 prim 决定（后端 ROW_SLOTS）：
+// rank/person → rows、dist → bins、series → points、calendar → cells、
+// cloud → words、graph → nodes、pairs → pairs。
+
+/** 一个分析项条目。title / unit 只在**用户改过**时才出现（后端落在条目上）。 */
+export interface BlockItem {
+  id: string
+  /** 后端的中性 label（「按消息条数」）—— 没配趣味名时直接拿它当标题 */
+  name: string
+  /** 12 原语之一 */
+  prim: string
+  desc?: string
+  /** group / person / both */
+  scope?: string
+  /** 这一项要不要挂进「榜单」区（后端声明字段，原样透传） */
+  attach?: boolean
+  tier?: string
+  /** 18 个设计单元之一 */
+  designUnit?: string
+  /** 用户改过的标题（plan 里有 title 才有） */
+  title?: string
+  /** 用户改过的单位 */
+  unit?: string
+  payload?: Record<string, unknown>
+}
+
+/** report.blocks 的整份载荷。**缺这个键 = 这份报告没算过项级**，不是故障。 */
+export interface BlocksPayload {
+  version: number
+  order: string[]
+  items: Record<string, BlockItem>
+  /** 单项失败只记在这里，不拖垮整份报告 */
+  errors?: Record<string, string>
+}
+
 export interface BoardView {
   key: string
   title: string
@@ -220,44 +265,44 @@ export interface BoardView {
 }
 
 /* ------------------------------------------------------- 取舍（plan）数据契约 */
-// 契约在 app/render/plans.py。三条铁律：
+// 契约在 app/render/plans.py（v2）。三条铁律：
 // ① plan 只存覆写字段，原始值永远在候选包里；
-// ② 值级只放行 name 与 display —— value 永远不许被 plan 碰到；
-// ③ items 型四榜（接龙 / 复读 / 梗 / 单文件最大）v1 只支持榜级。
+// ② 值级只放行 name / label / display —— value 永远不许被 plan 碰到；
+// ③ v2 起没有 `boards` 段：榜级/行级/值级三层覆写**全部收进 `blocks` 条目**，
+//    一条 = 一个分析项的全部覆写。
 
 /** 一行的可改字段。只改展示，不动 value。 */
 export interface PlanCell {
   name?: string
+  label?: string
   display?: string
 }
 
-/** 一个榜的取舍覆写。缺省 = 全用候选包原值。 */
-export interface PlanBoard {
+/**
+ * 一个分析项的取舍覆写（plan v2 的唯一条目形态）。
+ * 缺省 = 全用候选包原值；**没写的字段一个都不落盘**（后端 normalize 只留显式给的）。
+ */
+export interface PlanBlock {
   key: string
-  /** false = 整榜不出现在报告里；缺省 true */
+  /** false = 这一项不进报告；缺省按规格里的 defaultOn 走 */
   on?: boolean
-  /** 1-based 排位，越小越靠前 */
+  /** 1-based 排位，越小越靠前。**没写 = 留在原位**（后端只重排写了 order 的项） */
   order?: number
   title?: string
   unit?: string
-  /** 要删的行：按 sender_key → uin → name 逐级退化寻址（与后端 _row_key 同链） */
+  /** 要删的行：按 key → sender_key → uin → name → label → word → x 逐级退化寻址 */
   drop?: string[]
   /** 要提到最前的行，数组顺序即最终顺序 */
   pin?: string[]
   cells?: Record<string, PlanCell>
 }
 
-/** 项级开关：只存用户**明确表过态**的项（与 defaultOn 不同的那些）。 */
-export interface PlanBlock {
-  key: string
-  /** false = 这一项不进报告；缺省按规格里的 defaultOn 走 */
-  on?: boolean
-}
+/** v1 时代的旧名（一个榜的覆写）。v2 里它与 PlanBlock 是同一个东西。 */
+export type PlanBoard = PlanBlock
 
 export interface Plan {
   version: number
-  boards: PlanBoard[]
-  /** 项级取舍。**空数组等价于不写这个键** —— 没记录的一项按 defaultOn 走。 */
+  /** 全部覆写。**空数组等价于不写这个键** —— 没记录的项按 defaultOn 走。 */
   blocks?: PlanBlock[]
 }
 
@@ -310,7 +355,8 @@ export interface BlockDomain {
   count: number
 }
 
-export interface BlocksPayload {
+/** GET /api/blocks 的目录（133 项 / 16 域 / 18 设计单元）。**不是** report.blocks。 */
+export interface BlockCatalog {
   version: number
   domains: BlockDomain[]
   /** 18 个设计单元；老后端没有这一段时是空数组 */

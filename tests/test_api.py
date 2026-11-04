@@ -351,7 +351,7 @@ def test_同步接口返回完整报告(api):
         "report_id",
         "meta",
         "senders",
-        "leaderboards",
+        "blocks",
         "topWords",
         "hourDistribution",
         "weekdayDistribution",
@@ -360,7 +360,7 @@ def test_同步接口返回完整报告(api):
     }
     assert expected <= set(body)
     assert body["meta"]["group_name"] == "测试群"
-    assert body["leaderboards"]
+    assert body["blocks"]["items"]
 
 
 def test_同步接口也校验后缀(api):
@@ -1428,16 +1428,16 @@ def test_没改过时_plan_返回_null_而不是_404(api, report):
 
 def test_保存_plan_之后能读回来(api, report):
     report_id, _ = report
-    plan = {"boards": [{"key": "talkative", "title": "话痨", "on": True, "order": 1}]}
+    plan = {"blocks": [{"key": "msg.count", "title": "话痨", "on": True, "order": 1}]}
     resp = api.client.post("/api/plan/%s" % report_id, json={"plan": plan})
     assert resp.status_code == 200
     assert resp.json()["ok"] is True
     assert (api.data_root / "plans" / (report_id + ".json")).is_file()
 
     back = api.client.get("/api/plan/%s" % report_id).json()["plan"]
-    assert back["version"] == 1
-    assert back["boards"][0]["key"] == "talkative"
-    assert back["boards"][0]["title"] == "话痨"
+    assert back["version"] == 2
+    assert back["blocks"][0]["key"] == "msg.count"
+    assert back["blocks"][0]["title"] == "话痨"
 
 
 def test_保存_plan_也接受裸对象(api, report):
@@ -1445,11 +1445,11 @@ def test_保存_plan_也接受裸对象(api, report):
 
     report_id, _ = report
     resp = api.client.post(
-        "/api/plan/%s" % report_id, json={"boards": [{"key": "night_owl", "on": False}]}
+        "/api/plan/%s" % report_id, json={"blocks": [{"key": "msg.count", "on": False}]}
     )
     assert resp.status_code == 200
-    assert resp.json()["plan"]["boards"][0]["key"] == "night_owl"
-    assert resp.json()["plan"]["boards"][0]["on"] is False
+    assert resp.json()["plan"]["blocks"][0]["key"] == "msg.count"
+    assert resp.json()["plan"]["blocks"][0]["on"] is False
 
 
 def test_保存_plan_按候选包的榜顺序归一(api, report):
@@ -1458,20 +1458,21 @@ def test_保存_plan_按候选包的榜顺序归一(api, report):
     report_id, _ = report
     body = api.client.post(
         "/api/plan/%s" % report_id,
-        json={"boards": [{"key": "no_such_board", "title": "幽灵榜"}]},
+        json={"blocks": [{"key": "no_such_item", "title": "幽灵项"}]},
     ).json()
-    assert body["plan"]["boards"] == []
+    assert body["plan"] == {"version": 2}
 
 
 def test_保存_plan_传_null_等于清空(api, report):
     report_id, _ = report
-    api.client.post("/api/plan/%s" % report_id, json={"boards": [{"key": "talkative"}]})
+    api.client.post("/api/plan/%s" % report_id, json={"blocks": [{"key": "msg.count", "title": "话痨榜"}]})
     assert (api.data_root / "plans" / (report_id + ".json")).is_file()
 
     resp = api.client.post("/api/plan/%s" % report_id, json={"plan": None})
     assert resp.status_code == 200
     assert resp.json()["path"] == ""
-    assert resp.json()["plan"]["boards"] == []
+    #: 清空之后回到规范空形状：只有 version，没有 blocks 键。
+    assert resp.json()["plan"] == {"version": 2}
     assert not (api.data_root / "plans" / (report_id + ".json")).exists()
 
 
@@ -1497,13 +1498,13 @@ def test_导出会套用_plan(api, report):
     report_id, _ = report
     api.client.post(
         "/api/plan/%s" % report_id,
-        json={"boards": [{"key": "talkative", "on": False}, {"key": "night_owl", "title": "夜猫子"}]},
+        json={"blocks": [{"key": "msg.chars", "on": False}, {"key": "msg.count", "title": "话痨榜"}]},
     )
     api.client.post("/api/export/%s" % report_id)
 
     payload = json.loads((api.data_root / "reports" / (report_id + ".json")).read_text("utf-8"))
-    assert "talkative" not in payload["leaderboards"]
-    assert payload["leaderboards"]["night_owl"]["title"] == "夜猫子"
+    assert "msg.chars" not in payload["blocks"]["items"]
+    assert payload["blocks"]["items"]["msg.count"]["title"] == "话痨榜"
 
 
 def test_导出没有_plan_时是全量(api, report):
@@ -1513,8 +1514,12 @@ def test_导出没有_plan_时是全量(api, report):
     before = api.client.get("/api/candidates/%s" % report_id).json()
     api.client.post("/api/export/%s" % report_id)
     exported = json.loads((api.data_root / "reports" / (report_id + ".json")).read_text("utf-8"))
-    #: 一个榜都没少、一个都没多，顺序也一样 —— 候选包原样渲染成最终报告。
-    assert list(exported["leaderboards"]) == list(before["leaderboards"])
+    #: 候选包是宽口径（含默认关的 struct/cross/qa 三组试验档），正式报告按
+    #: 规格默认裁过一遍 —— 所以顺序只能比「两边都有的那些项」的相对次序。
+    exported_items = set(exported["blocks"]["items"])
+    cand_order = [key for key in before["blocks"]["order"] if key in exported_items]
+    assert list(exported["blocks"]["order"]) == cand_order
+    assert len(exported_items) < len(before["blocks"]["items"])
 
 
 def test_导出把头像换回_data_uri(api, report):
@@ -1568,13 +1573,13 @@ def test_导出之后读报告拿到的是取舍后的版本(api, report):
 
     report_id, _ = report
     before = api.client.get("/api/report/%s" % report_id).json()
-    assert "talkative" in before["leaderboards"]
+    assert "msg.count" in before["blocks"]["items"]
 
-    api.client.post("/api/plan/%s" % report_id, json={"boards": [{"key": "talkative", "on": False}]})
+    api.client.post("/api/plan/%s" % report_id, json={"blocks": [{"key": "msg.count", "on": False}]})
     api.client.post("/api/export/%s" % report_id)
 
     after = api.client.get("/api/report/%s" % report_id).json()
-    assert "talkative" not in after["leaderboards"]
+    assert "msg.count" not in after["blocks"]["items"]
 
 
 def test_导出会覆盖旧报告文件(api, report):
@@ -1583,12 +1588,12 @@ def test_导出会覆盖旧报告文件(api, report):
     report_id, _ = report
     path = api.data_root / "reports" / (report_id + ".json")
     before = json.loads(path.read_text(encoding="utf-8"))
-    api.client.post("/api/plan/%s" % report_id, json={"boards": [{"key": "night_owl", "on": False}]})
+    api.client.post("/api/plan/%s" % report_id, json={"blocks": [{"key": "msg.count", "on": False}]})
     api.client.post("/api/export/%s" % report_id)
     after = json.loads(path.read_text(encoding="utf-8"))
 
-    assert len(after["leaderboards"]) == len(before["leaderboards"]) - 1
-    assert "night_owl" not in after["leaderboards"]
+    assert len(after["blocks"]["items"]) == len(before["blocks"]["items"]) - 1
+    assert "msg.count" not in after["blocks"]["items"]
     #: 覆盖写也不会留下 .tmp 残骸
     assert not (api.data_root / "reports" / (report_id + ".json.tmp")).exists()
 
@@ -1689,9 +1694,9 @@ def test_上传时可以带一组参数(api):
 
     body = api.client.get("/api/params/%s" % report_id).json()
     assert body["values"]["analyze.top_n"] == 5
-    #: 榜长真的按 5 行了
+    #: top_n 真的写进 meta 了（分析项的行不按它截断）
     payload = api.client.get("/api/report/%s" % report_id).json()
-    assert len(payload["leaderboards"]["talkative"]["entries"]) <= 5
+    assert payload["meta"]["top_n"] == 5
 
 
 def test_上传时参数不是合法_JSON_要报人话(api):
@@ -1739,7 +1744,7 @@ def test_重新分析只重跑脏的那几层(api, report):
     assert snapshot["layers"] == ["render"]
 
     payload = api.client.get("/api/report/%s" % report_id).json()
-    assert len(payload["leaderboards"]["talkative"]["entries"]) <= 5
+    assert payload["meta"]["top_n"] == 5
 
 
 def test_重新分析允许把整份快照原样贴回来(api, report):
@@ -1781,14 +1786,14 @@ def test_重新分析会保留取舍方案(api, report):
     """重新分析走的是同一份 plan，不能把用户在取舍页改的东西冲掉。"""
 
     report_id, _ = report
-    api.client.post("/api/plan/%s" % report_id, json={"boards": [{"key": "night_owl", "on": False}]})
+    api.client.post("/api/plan/%s" % report_id, json={"blocks": [{"key": "msg.count", "on": False}]})
 
     resp = api.client.post("/api/reanalyze/%s" % report_id, json={"values": {"analyze.top_n": 6}})
     assert resp.status_code == 200, resp.text
     _wait_done(api.client, report_id)
 
     payload = api.client.get("/api/report/%s" % report_id).json()
-    assert "night_owl" not in payload["leaderboards"]
+    assert "msg.count" not in payload["blocks"]["items"]
 
 
 def test_重新分析之后头像还在(api):
