@@ -53,12 +53,25 @@ v2 与 v1 的差别：v1 有一层 ``boards``（24 个旧榜）与一层 ``block
 
 没有 ``mode``（老 plan / 从没进过取舍页）时走 v2 原本的规矩：逐项覆写，
 没覆写的按规格默认值。这样「不打开取舍页直接导出」与 v2 行为完全一致。
+
+模块化编辑器（PLAN-207 §5.3）
+----------------------------
+编辑器允许用户重排分屏，所以 plan 多一个 ``pages`` 段：
+
+    {"version": 2, "template": "emoji", "mode": "standard",
+     "blocks": [...],
+     "pages": [{"id": "cover", "blocks": ["group.profile"], "columns": 1}, ...]}
+
+``pages`` 只描述**排版**（哪几屏、每屏放哪些块、一屏几列、排序权重），
+不描述内容 —— 内容永远来自候选包 + blocks 段。没有 ``pages`` = 照模板
+manifest 的 layout 排（老行为，一个字节都不变）。
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence
 
@@ -79,6 +92,18 @@ CELL_FIELDS = blocks_module.CELL_FIELDS
 MODE_STANDARD = "standard"
 MODE_CUSTOM = "custom"
 PLAN_MODES: tuple = (MODE_STANDARD, MODE_CUSTOM)
+
+#: 模块化编辑器的分屏上限。30 屏是模板的默认量，留一倍余量给用户加屏。
+MAX_PAGES = 60
+
+#: 一屏最多放几个块（与 manifest.js 的 columns 校验同源）。
+MAX_PAGE_BLOCKS = 12
+
+#: 一屏最多几列。
+MAX_PAGE_COLUMNS = 4
+
+#: 屏 id 的形状 —— 与 templates/_shared/manifest.js 的 SCENE_RE 同源。
+PAGE_ID_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
 
 
 def plan_path(root: Path, report_id: str) -> Path:
@@ -252,6 +277,54 @@ def expand_plan(
     out["blocks"] = merged
     return out
 
+def plan_pages(payload: Optional[Mapping[str, object]]) -> List[Dict[str, object]]:
+    """把 plan 里的 ``pages`` 段裁成规范形状。
+
+    只认四个字段：屏 id / 块清单 / 列数 / 权重。块清单里认不出来的块**保留原文**
+    （这里是纯排版，编辑器在改屏、候选包可能还没读到；真正的「这块有没有数据」
+    由渲染端按 blockAvailable 判）。但 id 必须合形状 —— 它会被拼进 DOM id。
+
+    空数组是合法结果（= 用户把所有屏都删了），与「没写 pages」不是一回事：
+    前者要盖掉模板 layout，后者照模板排。
+    """
+
+    raw = payload.get("pages") if isinstance(payload, Mapping) else None
+    if not isinstance(raw, (list, tuple)):
+        return []
+    out: List[Dict[str, object]] = []
+    seen = set()
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        scene_id = str(item.get("id") or "").strip()
+        if not PAGE_ID_RE.match(scene_id) or scene_id in seen:
+            continue
+        blocks: List[str] = []
+        for value in item.get("blocks") or []:
+            text = str(value or "").strip()
+            if not text or text in blocks:
+                continue
+            blocks.append(text)
+            if len(blocks) >= MAX_PAGE_BLOCKS:
+                break
+        columns = item.get("columns")
+        weight = item.get("weight")
+        row: Dict[str, object] = {"id": scene_id, "blocks": blocks}
+        if isinstance(columns, int) and not isinstance(columns, bool) and 1 <= columns <= MAX_PAGE_COLUMNS:
+            row["columns"] = columns
+        if isinstance(weight, (int, float)) and not isinstance(weight, bool):
+            row["weight"] = int(weight)
+        for field in ("label", "title", "lede", "glyph", "accent"):
+            text = str(item.get(field) or "").strip()
+            if text:
+                row[field] = text[:80]
+        out.append(row)
+        seen.add(scene_id)
+        if len(out) >= MAX_PAGES:
+            break
+    return out
+
+
 def normalize_plan(
     payload: object,
     board_keys: Sequence[str] = (),
@@ -304,6 +377,10 @@ def normalize_plan(
         plan["mode"] = mode
     if result:
         plan["blocks"] = result
+    #: 分屏只在用户真的动过排版时才写。空数组 = 用户把屏全删了，是**显式**状态，
+    #: 与「没写」不同 —— 所以这里按「有没有给这个键」判，不按长度判。
+    if isinstance(raw, Mapping) and "pages" in raw:
+        plan["pages"] = plan_pages(raw)
     return plan
 
 def apply_plan(

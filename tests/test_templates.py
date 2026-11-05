@@ -32,12 +32,15 @@ from fastapi.testclient import TestClient
 import app.api.jobs as jobs_module
 from app.render import templates as templates_module
 from app.render.templates import (
+    MAX_COLUMNS,
     TemplateError,
     default_template,
     list_templates,
     read_manifest,
     render,
+    template_detail,
     template_dir,
+    template_pages,
     template_root,
 )
 from app.server import create_app
@@ -126,6 +129,64 @@ def test_跳过下划线开头与读不出清单的目录(tmp_path: Path) -> Non
 
     rows = list_templates(base)
     assert [r["id"] for r in rows] == ["ok"]
+
+
+# --------------------------------------------------------------- 分屏（§5.3）
+
+
+def test_模板分屏按清单原序返回全部屏() -> None:
+    """模板分屏就是 manifest.layout 的逐屏投影，顺序与屏数都要对得上。"""
+
+    manifest = read_manifest(template_dir("emoji"))
+    pages = template_pages("emoji")
+    assert len(pages) == len(manifest["layout"])
+    assert [page["id"] for page in pages] == [scene["id"] for scene in manifest["layout"]]
+
+
+def test_模板分屏每行给出编辑器要的字段() -> None:
+    """十个字段齐备；weight 缺省 50、columns 落在 1–MAX_COLUMNS。"""
+
+    page = template_pages("emoji")[0]
+    for field in ("id", "label", "title", "lede", "glyph", "accent", "weight", "columns", "blocks", "limits"):
+        assert field in page, field
+    assert page["id"] == "cover"
+    assert isinstance(page["weight"], int)
+    assert 1 <= page["columns"] <= MAX_COLUMNS
+    assert isinstance(page["blocks"], list)
+
+
+def test_模板分屏把越界的列数收成_1(tmp_path: Path) -> None:
+    """清单里写 columns=7 也不能原样透出去 —— 渲染端只认 1–4。"""
+
+    base = tmp_path / "templates"
+    base.mkdir()
+    ok = base / "ok"
+    ok.mkdir()
+    (ok / "index.html").write_text("<html></html>", encoding="utf-8")
+    layout = [
+        {"id": "cover", "blocks": [], "columns": 7},
+        {"id": "end", "blocks": [], "columns": "3"},
+    ]
+    (ok / "manifest.json").write_text(
+        json.dumps({"name": "好模板", "layout": layout}), encoding="utf-8"
+    )
+    pages = template_pages("ok", base)
+    assert [page["columns"] for page in pages] == [1, 1]
+
+
+def test_模板详情带出分屏而列表不带() -> None:
+    """列表是给下拉框用的轻量行，分屏只在详情里 —— 否则每打开一次下拉就要搬 30 屏。"""
+
+    assert "pages" not in list_templates()[0]
+    detail = template_detail("emoji")
+    assert isinstance(detail["pages"], list) and detail["pages"]
+
+
+def test_模板分屏读不到清单时抛_TemplateError() -> None:
+    """模板目录不在 / 清单坏了 → 报错，不返回空列表（空列表会被当成「这个模板没分屏」）。"""
+
+    with pytest.raises(TemplateError):
+        template_pages("不存在的模板")
 
 
 # --------------------------------------------------------------- 路径安全

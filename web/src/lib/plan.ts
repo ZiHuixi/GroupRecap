@@ -4,7 +4,7 @@
 // ② 值级只有 name / label / display，value 永远不许碰；
 // ③ plan 只有 blocks 一段（v1 的 boards 段已整体废弃）。
 
-import type { BoardEntry, BoardView, Plan, PlanBlock, PlanBoard, PlanCell, PlanMode } from '../types'
+import type { BoardEntry, BoardView, Plan, PlanBlock, PlanBoard, PlanCell, PlanMode, PlanPage } from '../types'
 
 /** 「记住上次选择」的本地键。 */
 export const REMEMBER_KEY = 'qqreport.plan.last.v1'
@@ -13,6 +13,11 @@ export const REMEMBER_KEY = 'qqreport.plan.last.v1'
 const MAX_TITLE_CHARS = 60
 const MAX_CELL_CHARS = 120
 const MAX_KEY_CHARS = 64
+//: 与后端 plans.py 的 MAX_PAGES / MAX_PAGE_BLOCKS / MAX_PAGE_COLUMNS 逐字对齐。
+const MAX_PAGES = 60
+const MAX_PAGE_BLOCKS = 12
+const MAX_PAGE_COLUMNS = 4
+const PAGE_ID_RE = /^[a-z][a-z0-9-]{0,31}$/
 
 export interface Remembered {
   keys: string[]
@@ -107,7 +112,12 @@ export function buildPlan(
   /** 本次选中的模板 id；空串 = 不写进 plan（沿用后端默认） */
   template = '',
   /** 取舍模式；空串 = 不写 mode（走逐项覆写的老规矩） */
-  mode: PlanMode | '' = ''
+  mode: PlanMode | '' = '',
+  /**
+   * 模块化编辑器排出来的分屏。**undefined = 没动过排版**（不写进 plan，
+   * 照模板 layout 排）；空数组 = 用户把屏全删了，是显式状态。
+   */
+  pages?: PlanPage[]
 ): Plan {
   const moved = keys.some((key, index) => key !== defaultKeys[index])
   const extra = new Map<string, PlanBlock>()
@@ -156,6 +166,7 @@ export function buildPlan(
   const wanted = template.trim()
   if (wanted) plan.template = wanted
   if (mode) plan.mode = mode
+  if (pages) plan.pages = normalizePages(pages)
   return plan
 }
 
@@ -224,8 +235,107 @@ export function countBlockChanges(blocks?: PlanBlock[]): number {
   return blocks && blocks.length ? blocks.length : 0
 }
 
-/** plan 是不是「什么都没改」——是的话直接存 null（后端会删掉旧 plan，回到全量）。 */
+/* ------------------------------------------------------- 模块化编辑器（§5.3） */
+// 与后端 plans.py 的 plan_pages 逐条对齐：字段白名单、上限、去重、id 形状。
+// 铁律：**pages 只描述排版**，不描述内容 —— 内容永远来自候选包 + blocks 段。
+
+/** 屏 id 是否合形状（它会被拼进 DOM id）。 */
+export function isValidPageId(value: unknown): boolean {
+  return typeof value === 'string' && PAGE_ID_RE.test(value)
+}
+
+/** 把一屏裁成规范形状（与后端 plan_pages 的单条逻辑同款）。 */
+function normalizePage(raw: PlanPage): PlanPage | null {
+  const id = String(raw?.id ?? '').trim()
+  if (!isValidPageId(id)) return null
+  const blocks: string[] = []
+  const seen = new Set<string>()
+  for (const value of raw.blocks ?? []) {
+    const text = String(value ?? '').trim()
+    if (!text || seen.has(text)) continue
+    seen.add(text)
+    blocks.push(text)
+    if (blocks.length >= MAX_PAGE_BLOCKS) break
+  }
+  const page: PlanPage = { id, blocks }
+  if (typeof raw.columns === 'number' && raw.columns >= 1 && raw.columns <= MAX_PAGE_COLUMNS) {
+    page.columns = Math.floor(raw.columns)
+  }
+  if (typeof raw.weight === 'number' && Number.isFinite(raw.weight)) page.weight = Math.floor(raw.weight)
+  for (const field of ['label', 'title', 'lede', 'glyph', 'accent'] as const) {
+    const text = String(raw[field] ?? '').trim()
+    if (text) page[field] = text.slice(0, 80)
+  }
+  return page
+}
+
+/** 把整段 pages 裁成规范形状：id 去重、上限 60 屏、认不出来的屏丢掉。 */
+export function normalizePages(pages?: PlanPage[]): PlanPage[] {
+  if (!Array.isArray(pages)) return []
+  const out: PlanPage[] = []
+  const seen = new Set<string>()
+  for (const raw of pages) {
+    if (!raw || typeof raw !== 'object') continue
+    const page = normalizePage(raw)
+    if (!page || seen.has(page.id)) continue
+    seen.add(page.id)
+    out.push(page)
+    if (out.length >= MAX_PAGES) break
+  }
+  return out
+}
+
+/**
+ * 模板 layout → 编辑器初始分屏（照抄后端 template_pages 的形状）。
+ * 模板读不出来时返回空数组，调用方应报错而不是把编辑器静默清空。
+ */
+export function pagesFromTemplate(raw: unknown): PlanPage[] {
+  if (!Array.isArray(raw)) return []
+  const out: PlanPage[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const row = item as Record<string, unknown>
+    const page: PlanPage = {
+      id: String(row.id ?? '').trim(),
+      blocks: Array.isArray(row.blocks) ? row.blocks.map((v) => String(v)).filter(Boolean) : []
+    }
+    if (!isValidPageId(page.id)) continue
+    if (typeof row.columns === 'number' && row.columns >= 1 && row.columns <= MAX_PAGE_COLUMNS) {
+      page.columns = Math.floor(row.columns)
+    }
+    if (typeof row.weight === 'number') page.weight = Math.floor(row.weight)
+    for (const field of ['label', 'title', 'lede', 'glyph', 'accent'] as const) {
+      const text = String(row[field] ?? '').trim()
+      if (text) page[field] = text
+    }
+    out.push(page)
+    if (out.length >= MAX_PAGES) break
+  }
+  return out
+}
+
+/** 从 plan 里读分屏。返回 null = plan 没写 pages（照模板 layout 排）。 */
+export function planPages(plan: Plan | null): PlanPage[] | null {
+  if (!plan || !Array.isArray(plan.pages)) return null
+  return normalizePages(plan.pages)
+}
+
+/** 生成一个模板里没出现过的新屏 id（用户点「加一屏」时用）。 */
+export function nextPageId(pages: PlanPage[]): string {
+  const taken = new Set(pages.map((page) => page.id))
+  for (let index = pages.length + 1; index < pages.length + 200; index += 1) {
+    const id = `page-${index}`
+    if (!taken.has(id)) return id
+  }
+  return `page-${Date.now()}`
+}
+
+/**
+ * plan 是不是「什么都没改」——是的话直接存 null（后端会删掉旧 plan，回到全量）。
+ * 只要写了 pages 就不算全量：那是用户真的排过版，哪怕一项都没开关过。
+ */
 export function isFullPlan(plan: Plan): boolean {
+  if (Array.isArray(plan.pages)) return false
   return countBlockChanges(plan.blocks) === 0
 }
 

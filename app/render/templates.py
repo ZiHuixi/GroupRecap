@@ -295,7 +295,54 @@ def template_detail(template_id: object, root: Optional[Path] = None) -> Dict[st
         "images": _image_summary(manifest),
     }
     row.update(whitelist(manifest))
+    row["pages"] = template_pages(template_id, root)
     return row
+
+#: 一屏能装几个块。与 templates/_shared/manifest.js 的 columns 校验同一口径。
+MAX_COLUMNS = 4
+
+
+def _scene_row(scene: Mapping[str, Any], index: int) -> Dict[str, Any]:
+    """把 manifest 里的一屏裁成前端编辑器认的形状。
+
+    只取画得出东西的字段：屏 id / 标签 / 标题 / 副题 / 图标 / 配色 / 权重 /
+    列数 / 块清单 / 限额。manifest 里其余字段（比如模板自己塞的私有键）一律
+    不透传 —— 编辑器不该看到它画不出来的东西。
+    """
+
+    blocks = [str(item) for item in scene.get("blocks") or [] if isinstance(item, str)]
+    columns = scene.get("columns")
+    limits = scene.get("limits") if isinstance(scene.get("limits"), dict) else {}
+    return {
+        "id": str(scene.get("id") or ("scene-%d" % (index + 1))),
+        "label": str(scene.get("label") or ""),
+        "title": str(scene.get("title") or ""),
+        "lede": str(scene.get("lede") or ""),
+        "glyph": str(scene.get("glyph") or ""),
+        "accent": str(scene.get("accent") or ""),
+        "weight": int(scene["weight"]) if isinstance(scene.get("weight"), (int, float)) else 50,
+        "columns": int(columns) if isinstance(columns, int) and 1 <= columns <= MAX_COLUMNS else 1,
+        "blocks": blocks,
+        "limits": {str(k): v for k, v in limits.items()},
+    }
+
+
+def template_pages(template_id: object, root: Optional[Path] = None) -> List[Dict[str, Any]]:
+    """模板自己的分屏（manifest.layout）—— 模块化编辑器的初始页。
+
+    §5.3 的编辑器是「左半屏模块库、右半屏成品页预览」：右半屏一开始就得是
+    模板推荐的那一套，所以这里把 layout 按引擎认的形状交出去。
+    """
+
+    base = template_dir(template_id, root)
+    manifest = read_manifest(base)
+    layout = manifest.get("layout") if isinstance(manifest.get("layout"), list) else []
+    return [
+        _scene_row(scene, index)
+        for index, scene in enumerate(layout)
+        if isinstance(scene, Mapping)
+    ]
+
 
 def default_template(root: Optional[Path] = None) -> str:
     """没指定模板时用哪个：列表里第一个。一个都没有就抛，让接口层报 503。"""
