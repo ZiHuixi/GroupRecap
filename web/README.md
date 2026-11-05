@@ -135,10 +135,7 @@ web/
 | `meta.identity.{senders,multi_card_count}` | 封面参与人数、总览成员数 |
 | `meta.timings` / `generated_at` / `source_file` / `source_bytes` / `qce_version` / `streamed` | 总览底部「元信息」卡 |
 | `meta.warnings[]` | 元信息卡里的告警条 |
-| `leaderboards[].entries[]` | 榜单 tab 普通卡（`RankList`，前 10 名 + 数值条） |
-| `leaderboards.chain.items[]` | 榜单 tab「接龙榜」（文本 / 次数 / 人数 / 时长 / 发起人 / 开始时间） |
-| `leaderboards.meme.items[]` | 榜单 tab「梗榜」（文本 / 次数 / 人数 / 跨度 / 判定徽章 / 首末时间 / 左右槽） |
-| `leaderboards.biggest_file.items[]` | 榜单 tab「单文件最大」（文件名 / 体积 / 发送者 / 时间） |
+| `blocks.order[]` + `blocks.items{}` | 榜单 tab：按这份报告真算出来的项顺序渲染，每项一张卡（`RankList` / 表格 / 图表，由 `prim` 决定）。旧 `leaderboards` 段已随 PLAN-207 并进 207 个分析项，不再存在 |
 | `topWords[]` | 热词 tab：词云（字号 ∝ `freq`）+ 明细表（词 / 次数 / 最长使用者 / `sample` 提示） |
 | `topWords[].isEmoji` | 热词「表情也计入」开关的过滤依据 |
 | `topWordsNoRepeat`（或 `topWordsDedup` 等别名） | 热词「剔除复读内容」开关；**字段不存在时该开关自动隐藏** |
