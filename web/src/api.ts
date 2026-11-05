@@ -580,9 +580,11 @@ function normalizeBlocks(raw: unknown): BlockCatalog {
 /**
  * 读已存的取舍。没改过时返回 null（不是 404）。
  *
- * v2 的 plan 只有 blocks 段（v1 的 boards 段已废弃）：没有 blocks 数组的旧 plan
- * 一律当「没改过」—— 后端 normalize_plan 也会把它归一成 {"version":2}，
- * 与其把一份读不懂的旧档塞给取舍页，不如回退到默认全量。
+ * v2 的 plan 有 blocks / template / mode / pages 四段（v1 的 boards 段已废弃）。
+ * 判断「改没改过」不能只看 blocks：只调过排版、没动任何开关时，plan 里只有
+ * {"version":2,"template":...,"pages":[...]} —— 那份**必须**读回来，否则重开
+ * 取舍页排版就没了（2026-11-06 实测踩到：存得进、读不回）。
+ * 四个键一个都没有才当「没改过」，回退到默认全量。
  */
 export async function fetchPlan(id: string): Promise<Plan | null> {
   const res = await fetch(API_BASE + '/plan/' + encodeURIComponent(id))
@@ -590,8 +592,13 @@ export async function fetchPlan(id: string): Promise<Plan | null> {
   const data = (await res.json()) as Record<string, unknown>
   const plan = data.plan
   if (!plan || typeof plan !== 'object') return null
-  const blocks = (plan as Record<string, unknown>).blocks
-  if (!Array.isArray(blocks)) return null
+  const raw = plan as Record<string, unknown>
+  const touched =
+    Array.isArray(raw.blocks) ||
+    Array.isArray(raw.pages) ||
+    Boolean(raw.template) ||
+    Boolean(raw.mode)
+  if (!touched) return null
   return plan as Plan
 }
 
@@ -610,7 +617,9 @@ export async function savePlan(id: string, plan: Plan | null): Promise<Plan> {
   if (!res.ok) throw new ApiError(await readError(res), res.status)
   const data = (await res.json()) as Record<string, unknown>
   const saved = data.plan as Plan | undefined
-  return saved && Array.isArray(saved.blocks) ? saved : { version: 2 }
+  //: 与 fetchPlan 同一条判据：只调过排版 / 只选过模板的 plan 也是有效 plan。
+  if (!saved || typeof saved !== 'object') return { version: 2 }
+  return saved
 }
 
 export interface PlanExportResult {

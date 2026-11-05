@@ -106,11 +106,65 @@ function movePage(index: number, delta: number) {
   emitPages(next)
 }
 
+/** 这一屏有几列（没写 / 不合法都算 1 列）。 */
+function columnsOf(page: PlanPage): number {
+  const value = page.columns
+  return typeof value === 'number' && value >= 1 && value <= MAX_PAGE_COLUMNS ? Math.floor(value) : 1
+}
+
 function setColumns(pageId: string, event: Event) {
   const target = event.target as HTMLSelectElement | null
   const value = target ? Number(target.value) : 1
   const columns = value >= 1 && value <= MAX_PAGE_COLUMNS ? Math.floor(value) : 1
-  emitPages(props.pages.map((row) => (row.id === pageId ? { ...row, columns } : row)))
+  emitPages(
+    props.pages.map((row) => {
+      if (row.id !== pageId) return row
+      const next: PlanPage = { ...row, columns }
+      //: 列数调小以后，原来占 3 列的实现只剩 2 列 —— 越界的占比必须跟着丢，
+      //: 否则会存进一份自相矛盾的 plan（后端裁形也会丢，但界面先自洽）。
+      if (row.spans) {
+        const spans: Record<string, number> = {}
+        for (const [key, span] of Object.entries(row.spans)) {
+          if (Number.isInteger(span) && span <= columns) spans[key] = span
+        }
+        if (Object.keys(spans).length) next.spans = spans
+        else delete next.spans
+      }
+      return next
+    })
+  )
+}
+
+/** 这一屏里某块正在占几列（没写就是 1）。 */
+/** 有没有哪一屏是多列的：决定预览区要不要提示「这里看不出跨列」。 */
+const hasMultiColumn = computed(() => props.pages.some((page) => columnsOf(page) > 1))
+
+function spanOf(page: PlanPage, key: string): number {
+  const value = page.spans?.[key] ?? 1
+  return Number.isInteger(value) && value >= 1 ? value : 1
+}
+
+/** 改某块占几列。改回 1 等于「没写」，把这个键删掉 —— 老 plan 逐字节不变。 */
+function setSpan(pageId: string, key: string, event: Event) {
+  const target = event.target as HTMLSelectElement | null
+  const raw = target ? Number(target.value) : 1
+  const page = props.pages.find((row) => row.id === pageId)
+  if (!page) return
+  const cols = columnsOf(page)
+  const value = Number.isInteger(raw) && raw >= 1 && raw <= cols ? raw : 1
+  if (value === spanOf(page, key)) return
+  emitPages(
+    props.pages.map((row) => {
+      if (row.id !== pageId) return row
+      const spans: Record<string, number> = { ...(row.spans ?? {}) }
+      if (value > 1) spans[key] = value
+      else delete spans[key]
+      const next: PlanPage = { ...row }
+      if (Object.keys(spans).length) next.spans = spans
+      else delete next.spans
+      return next
+    })
+  )
 }
 
 function toggleTarget(pageId: string) {
@@ -473,12 +527,23 @@ watch(targetId, async (id) => {
               v-for="key in page.blocks"
               :key="key"
               class="pe-chip"
-              :class="{ 'pe-chip-off': off[key] }"
+              :class="{ 'pe-chip-off': off[key], 'pe-chip-wide': spanOf(page, key) > 1 }"
               draggable="true"
               :title="off[key] ? '这一项在分析项区被关掉了，放上去也画不出来' : moduleName(key)"
               @dragstart="onDragStart($event, key)"
             >
               {{ moduleName(key) }}
+              <!-- 只有多列屏才谈得上「占几列」：1 列屏写它恒等于没写。 -->
+              <select
+                v-if="columnsOf(page) > 1"
+                class="pe-chip-span"
+                :value="spanOf(page, key)"
+                :title="'这一块在这 ' + columnsOf(page) + ' 列的屏里横跨几列'"
+                @change="setSpan(page.id, key, $event)"
+                @click.stop
+              >
+                <option v-for="n in columnsOf(page)" :key="n" :value="n">{{ n }}列</option>
+              </select>
               <button class="pe-chip-x" type="button" title="从这一屏拿掉" @click="removeFrom(page.id, key)">×</button>
             </span>
             <span v-if="!page.blocks.length" class="pe-empty tiny muted">
@@ -525,6 +590,12 @@ watch(targetId, async (id) => {
           这是拿当前取舍真画出来的一份报告，与导出走同一套渲染。点屏卡标题可以跳过去看。
           左边屏数常多于这里的屏数：整屏模块都没数据的屏会被引擎跳过，导出时也不会出现，
           它们标了「预览里没有」。
+        </p>
+        <!-- 预览框是手机宽度（390），而模板的多列规则写在 min-width:640px 断点里：
+             设了 2–4 列 + 跨列，预览里看不出任何变化。不说明一句，用户会以为没生效。 -->
+        <p v-if="hasMultiColumn" class="tiny muted pe-view-tip">
+          有屏设成了多列。预览框是手机宽度，模板的多列规则写在 640px 以上——这里看不出跨列，
+          导出的单文件在桌面/平板上才是多列。想确认就「导出单文件」看一眼。
         </p>
       </aside>
     </div>
@@ -678,6 +749,23 @@ watch(targetId, async (id) => {
 .pe-chip-off {
   opacity: 0.45;
   text-decoration: line-through;
+}
+
+/* 横跨多列的块：给个视觉区别，扫一眼能看出哪些不是单列。 */
+.pe-chip-wide {
+  border-color: var(--accent, #6b8cff);
+  background: color-mix(in srgb, var(--accent, #6b8cff) 10%, var(--surface-2, #f6f8fb));
+}
+
+.pe-chip-span {
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  padding: 0 2px;
+  cursor: pointer;
 }
 
 .pe-chip-x {
