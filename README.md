@@ -61,8 +61,12 @@
      模板没做专属设计、但原语能兜住的项，自定义模式下会兜底出现。
    - **三级可调**：**项级**（207 个分析项要不要、谁先谁后、标题与单位叫什么）/ **行级**（删掉不想露脸的行，或把某个人顶到前面）/ **值级**（改任何一格的显示名与那句说明）。
      **数值本身永远不许改** —— "4,363 条" 可以改成 "老王：四千多条"，但 4,363 这个数不会跟着变。
-   - **模块化编辑器**：屏是数据不是模板写死的。你可以加屏、删屏、改屏标题与栏数、把任意一项
-     拖进任意一屏；不动它时照模板的 `layout` 排（emoji 模板 30 屏）。
+   - **模块化编辑器**：屏是数据不是模板写死的。你可以加屏、删屏、改屏标题与引言、改屏的栏数
+     （1–4 列）、把任意一项拖进任意一屏；多列屏里还能让某一项横跨 2–4 列；不动它时照模板的
+     `layout` 排（emoji 模板 30 屏）。
+   - **版面**：左栏一列到底（23 个域的 207 项 + 榜卡的展开面板，一个搜索框同时过滤），右栏是
+     `390×844` 手机比例的真渲染预览，改一下就重画一次（防抖 700ms），不用先导出才能看效果。
+     顶栏收着模板下拉、标准/自定义模式与导出按钮；窄屏自动退回单列。
 3. **报告页**（`#/report/<id>`）—— 导出的正式报告。
 4. **个人页**（`#/p/<id>` 名单、`#/p/<id>/<地址>` 单卡）—— 每个人的那一份：他在榜上的位置、
    在分析项里的自己、全群纪录。**切片不重算**：直接从已算好的 `blocks.items` 按人筛，所以个人页
@@ -245,7 +249,7 @@ repo/
 ├─ templates/               # 报告模板（_archive/old-trees/design/templates/ 的仓库副本，打包时拷到 exe 同级）
 │  ├─ _shared/              #   共享渲染层：util → primitives → manifest → engine
 │  └─ emoji/                #   内置「表情年报」模板（manifest.json + index.html + style.css + app.js）
-├─ tests/                   # pytest 用例（28 个 test_*.py / 969 条 + 夹具）
+├─ tests/                   # pytest 用例（28 个 test_*.py / 990 条 + 夹具）
 ├─ tools/
 │  ├─ build.py              # PyInstaller 打包脚本
 │  ├─ build.spec            # 打包配置
@@ -315,6 +319,9 @@ set PYTHONIOENCODING=utf-8 && python -m pytest tests/ -q
 PYTHONIOENCODING=utf-8 python -m pytest tests/ -q
 ```
 
+
+> 本机还有两个必须加的参数：`-o addopts=""`（pyproject.toml 的 `addopts="-q"` 会吞掉汇总行）与
+> `-p no:cacheprovider`（`repo/.pytest_cache` 建不出来时，pytest 收尾的 `mkdtemp` 会空转，全 PASSED 后卡在 96%）。
 其中 P0 / P1 级的**全部已修**并补了回归用例，剩下的都是「不影响正确性、但值得记一笔」的行为说明。
 
 需要真数据的用例统一打 `@pytest.mark.real`，并靠环境变量 `GROUPREPORT_REAL_EXPORT` 指向真实导出文件后才会跑：
@@ -388,6 +395,7 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 | GET | `/api/templates` | 可用报告模板列表（`templates/<id>/manifest.json` 摘要）+ 默认模板 id |
 | GET | `/api/templates/{id}` | 单个模板的详情：白名单三表（`standard_items` / `unsupported` / `fallback`）+ 分屏列表 `pages` |
 | POST | `/api/export/{id}/html` | 套 plan 后按模板渲染成**单文件 HTML**（数据/样式/脚本全内联，`file://` 直开；头像不内联，能联网就现取、断网用首字），写进 `data/exports/` |
+| POST | `/api/preview/{id}/html` | 按**请求体里带的 plan** 渲染一份 HTML 直接返回（取舍页的实时预览）。刻意不读盘上 plan、不写报告、不写 `data/exports/`，响应头 `no-store` |
 | POST | `/api/export/{id}/images` | 按模板的 `imagePlan` 出一批 PNG（分享卡），写进 `data/exports/` |
 | GET | `/api/persons/{id}` | 个人页名单：每人一个地址 + 名字 + 条数（三档寻址都认） |
 | GET | `/api/persons/{id}/{address}` | 单个人的卡：在榜上的位置 / 分析项里的自己 / 全群纪录 |
