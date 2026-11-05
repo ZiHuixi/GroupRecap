@@ -77,7 +77,7 @@ cloud / calendar），`engine.js:rendererFor(kind)` 只查 `QQ_BLOCKS_PRIM[kind]
 **不用改 Python**。
 
 拼接一律用 `indexOf` + 切片（`_swap`），**不用 `str.replace`** —— payload 里出现 `$&` / `$'` 会被当成
-替换模式展开（这个坑在 `design/build-single.js` 上踩过一次）。
+替换模式展开（这个坑在 `_archive/old-trees/design/build-single.js` 上踩过一次）。
 
 ---
 
@@ -140,10 +140,10 @@ cloud / calendar），`engine.js:rendererFor(kind)` 只查 `QQ_BLOCKS_PRIM[kind]
 - `plan.js` 里是 `window.__REPORT_PLAN__ = null`（默认全选；要试取舍就写一份 plan 对象）
 
 直接双击 `emoji/index.html` 即可（`manifest.json` 走 XHR，`file://` 下 Chrome 会拦 —— 要么用
-`python -m app.main` 起服务，要么用 `design/templates/build-single.js` 打一份单文件）。
+`python -m app.main` 起服务，要么用 `_archive/old-trees/design/templates/build-single.js` 打一份单文件）。
 
 > 注意：**`data.js` / `plan.js` 不进打包**（`tools/build.py` 的 `copy_templates()` 只拷 `templates/`，
-> 而这两个文件在 `design/templates/emoji/` 下；`repo/templates/emoji/` 里没有它们）。
+> 而这两个文件在 `_archive/old-trees/design/templates/emoji/` 下；`repo/templates/emoji/` 里没有它们）。
 > 打包版的单文件导出由后端注入真实数据，不读这两个文件。
 
 ---

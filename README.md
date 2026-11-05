@@ -242,7 +242,7 @@ repo/
 │  │  ├─ views/             #    Upload / Analyze / Select / Report / Members / Person / Settings
 │  │  └─ lib/plan.ts        #    取舍方案的本地镜像（applyPlanView 与后端逐条对齐）
 │  └─ scripts/              #   构建辅助（单文件打包、自检、mock）
-├─ templates/               # 报告模板（design/templates/ 的仓库副本，打包时拷到 exe 同级）
+├─ templates/               # 报告模板（_archive/old-trees/design/templates/ 的仓库副本，打包时拷到 exe 同级）
 │  ├─ _shared/              #   共享渲染层：util → primitives → manifest → engine
 │  └─ emoji/                #   内置「表情年报」模板（manifest.json + index.html + style.css + app.js）
 ├─ tests/                   # pytest 用例（28 个 test_*.py / 969 条 + 夹具）

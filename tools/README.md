@@ -88,6 +88,7 @@ dist\GroupReport\GroupReport.exe --no-browser --port 8000
 curl http://127.0.0.1:8000/api/health
 
 # 端到端：上传一份导出走同步分析
-python bench_v2/pack/qqr/smoke.py repo/dist/GroupReport/GroupReport.exe bench_v2/pack/qqr/smoke_qce.json
+# 端到端冒烟脚本原本在 bench_v2/pack/qqr/smoke.py（清理时已删除，未留副本）；
+# 现可直接用 curl 走同一套接口：POST /api/report → GET /api/report/{id}
 ```
 

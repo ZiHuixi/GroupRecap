@@ -4,7 +4,7 @@
 所有测试一律使用合成数据：`exports/` 下的 63.7 MiB 真实导出在 .gitignore 里，
 测试套件绝不允许依赖它（需要真数据的用例用 GROUPREPORT_REAL_EXPORT 环境变量跳过）。
 
-这里放的构造器**刻意与 proto/tests/test_ingest.py 保持一致**——那套夹具
+这里放的构造器**刻意与 _archive/old-trees/proto/tests/test_ingest.py 保持一致**——那套夹具
 已经在真实导出上验证过字段名（uin / uid / groupCard / subType / peerUid 等），
 换一套写法就等于放弃那轮验证的成果。
 """

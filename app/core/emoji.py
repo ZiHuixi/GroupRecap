@@ -2,7 +2,7 @@
 """表情维度：从内存里的 kept 消息算出报告顶层的 `emoji` 键。
 
 契约是 `docs/EMOJI-PAYLOAD.md`（字段名一个都不许改）。算法移植自
-`design/emoji-report/build-payload.py` —— 那份脚本是唯一的参考实现，差异只有三处：
+`_archive/old-trees/design/emoji-report/build-payload.py` —— 那份脚本是唯一的参考实现，差异只有三处：
 
 * **不碰头像**：后端头像已经是 96x96 的外置 webp，契约里的 `people[]` 也没有 `av`；
 * **不重扫 uploads**：输入就是流水线内存里的 `kept`（docs/DATA-CATALOG.md §0 第一条）；

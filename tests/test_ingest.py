@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """导入层测试（Phase A 回归）。
 
-这组用例是 proto/tests/test_ingest.py 的正式版：断言一条没删，夹具抽到
+这组用例是 _archive/old-trees/proto/tests/test_ingest.py 的正式版：断言一条没删，夹具抽到
 tests/_helpers.py。它们覆盖的是**踩过的坑**，不是想当然的行为：
 
   1. 时间戳是毫秒、小时按 Asia/Shanghai(+8) 换算
