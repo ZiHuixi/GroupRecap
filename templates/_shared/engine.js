@@ -14,7 +14,7 @@
 
   var U = window.QQ_UTIL;
   var MAN = window.QQ_MANIFEST;
-  // 12 原语的默认设计（TEMPLATE-STANDARD §9.5）。分析项（report.blocks 的 189 项）一律走 PRIM ——
+  // 12 原语的默认设计（TEMPLATE-STANDARD §9.5）。分析项（report.blocks 的 207 项）一律走 PRIM ——
   // 模板只认原语，不认具体 id：每个分析项自己声明 prim，渲染器据此分派。
   var PRIM = window.QQ_BLOCKS_PRIM;
 

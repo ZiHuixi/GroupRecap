@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""18 个设计单元（原语 × 展示形态）与 133 个分析项的归属。
+"""18 个设计单元（原语 × 展示形态）与 207 个分析项的归属。
 
 原语只是「数据形状」，不是「画法」：同一个 `rank` 至少有 6 种画法，所以模板
 兼容的最小单位是 **设计单元** = 原语 × 展示形态。这张表是
@@ -50,7 +50,7 @@ UNIT_BY_ID: Dict[str, Tuple[str, str, str, str]] = {
     row[0]: (row[1], row[2], row[3], row[4]) for row in DESIGN_UNITS
 }
 
-#: 133 个分析项 -> 设计单元。**已从 registry.ITEMS 派生**（不再手写第二份）。
+#: 207 个分析项 -> 设计单元。**已从 registry.ITEMS 派生**（不再手写第二份）。
 #: 手写那份与 ITEMS 的 design_unit 字段重复，改一处漏一处就是 KeyError。
 ITEM_UNIT: Dict[str, str] = dict(_registry.ITEM_UNIT)
 

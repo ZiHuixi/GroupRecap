@@ -501,7 +501,7 @@ export async function fetchCandidates(id: string): Promise<Report> {
 }
 
 /**
- * 分析项目录（133 项 / 16 域）。取舍页的项级开关全靠这一份渲染，
+ * 分析项目录（207 项 / 23 域）。取舍页的项级开关全靠这一份渲染，
  * 前端不硬编码任何分析项 —— 加一项只改 Python 清单（app/core/insights/meta.py）。
  *
  * 坏数据一律按空处理而不是抛：这项能力缺了，取舍页只把「分析项」区藏起来，

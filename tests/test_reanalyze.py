@@ -388,7 +388,7 @@ def test_param_hint_explains_the_actual_field():
     assert "只读" in specs["memes.min_len"].hint
     assert specs["analyze.candidate_top_n"].label == "候选包榜长"
 
-# --------------------------------------------------------- 项级复用（189 项）
+# --------------------------------------------------------- 项级复用（207 项）
 
 #: 只有这几项读梗产物。改一个梗参数，它们必须重算，其余项应当原样搬过来。
 _MEME_ITEMS = {"meme.hot", "meme.long", "meme.verdicts", "meme.stats"}
@@ -397,7 +397,7 @@ _MEME_ITEMS = {"meme.hot", "meme.long", "meme.verdicts", "meme.stats"}
 def test_item_level_reuse_skips_unaffected_items(tmp_path: Path):
     """改梗参数时，只有读梗的那几项重算，别的项从上一轮原样搬过来。
 
-    189 项全跑实测 5.08 秒（8.1 万条导出），而改一根滑块本来只需要重跑 memes2。
+    当年 189 项全跑实测 5.08 秒（8.1 万条导出；现已 207 项），而改一根滑块本来只需要重跑 memes2。
     项级复用靠 ItemDecl.sources 声明：这一轮重算的数据源与某项的来源没有交集，
     就直接搬旧块、连函数都不调。
     """

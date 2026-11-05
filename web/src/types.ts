@@ -171,7 +171,7 @@ export interface Sender {
 export interface Report {
   meta?: Meta
   /**
-   * 分析项（133 项，键序 = 后端产出顺序）。**可选键** —— 老报告 / 没算过项级的
+   * 分析项（207 项，键序 = 后端产出顺序）。**可选键** —— 老报告 / 没算过项级的
    * 报告里根本没有这一段，缺键必须当成「没有榜单」而不是故障。
    *
    * 旧体系里的 `leaderboards`（24 个榜）已随 PLAN-207 整体下架：榜单只有一个
@@ -347,7 +347,7 @@ export interface Plan {
 }
 
 /* ----------------------------------------------------- 分析项目录（GET /api/blocks） */
-// 契约在 app/render/blocks.py：133 项 / 16 域，前端不硬编码任何一项。
+// 契约在 app/render/blocks.py：207 项 / 23 域，前端不硬编码任何一项。
 // defaultOn 属于**规格**（不属于 plan）：没被 plan 记录过的项永远按它走，
 // 所以将来改默认值不会把用户表过态的选择悄悄改掉。
 
@@ -395,7 +395,7 @@ export interface BlockDomain {
   count: number
 }
 
-/** GET /api/blocks 的目录（133 项 / 16 域 / 18 设计单元）。**不是** report.blocks。 */
+/** GET /api/blocks 的目录（207 项 / 23 域 / 18 设计单元）。**不是** report.blocks。 */
 export interface BlockCatalog {
   version: number
   domains: BlockDomain[]

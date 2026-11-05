@@ -255,7 +255,7 @@ function isOff(key: string): boolean {
 }
 
 /* ---------------------------------------------------------------- 分析项 */
-// 133 项分析项的目录与开关。目录来自 GET /api/blocks（后端唯一事实源，前端不硬编码），
+// 207 项分析项的目录与开关。目录来自 GET /api/blocks（后端唯一事实源，前端不硬编码），
 // 开关状态是纯界面态；落盘时只写「与 defaultOn 不同」的那些项（见 diffBlocks）。
 const blockDomains = ref<BlockDomain[]>([])
 const blockSpecs = ref<BlockSpec[]>([])
