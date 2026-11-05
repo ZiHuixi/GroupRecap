@@ -1907,6 +1907,8 @@ def test_个人页列表只回地址与名字(api, report):
     assert isinstance(body["group"], dict)
     row = body["persons"][0]
     assert set(row) == {"address", "name", "uin", "count"}
+    #: count 是整数：前端拿它排序，字符串会让 "9" 排到 "10" 前面
+    assert isinstance(row["count"], int)
     #: 列表不许带卡片正文 —— 那是点进去才拉的东西
     assert "items" not in row and "boards" not in row
 

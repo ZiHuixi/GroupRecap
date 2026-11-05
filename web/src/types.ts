@@ -470,3 +470,96 @@ export interface ReanalyzeResult {
   estimate: number
   values: Record<string, unknown>
 }
+
+/* ------------------------------------------------------------ 个人页（Phase I） */
+// 契约在 app/render/persons.py。一张个人卡 = 「这个人在这场群聊里的样子」，
+// 由三部分组成：榜单上占的那一行（boards）、挂人的分析项（items）、纪录（records）。
+// **切片不重算**：它只是把已经算好的榜单与分析项按人筛出来，所以字段形状必须
+// 与 report.leaderboards / report.blocks 完全一致，前端才能复用同一套渲染。
+
+/** 榜单上的一行：这个人在这个榜里排第几。 */
+export interface PersonBoardRow {
+  /** 榜单 key（talkative / night_owl / …） */
+  key: string
+  title: string
+  unit: string
+  rank?: number
+  value?: number
+  display: string
+}
+
+/** 一个挂人的分析项，带着这个人的行（rank/person 是 rows，pairs 是 pairs）。 */
+export interface PersonItem {
+  id: string
+  name: string
+  desc?: string
+  prim: string
+  designUnit?: string
+  unit?: string
+  note?: string
+  rows?: Record<string, unknown>[]
+  pairs?: Record<string, unknown>[]
+}
+
+/** 一条「谁做到了什么」的纪录。who 是显示名 —— 切片按名字匹配。 */
+export interface PersonRecord {
+  id: string
+  name: string
+  designUnit?: string
+  who?: string
+  value?: number
+  display?: string
+  unit?: string
+  note?: string
+  time?: string
+  text?: string
+  ts?: number
+}
+
+/** 一张完整的个人卡。 */
+export interface PersonCard {
+  key: string
+  uin: string
+  name: string
+  aliases: string[]
+  messageCount: number
+  /** 「占全群 10.3%」这种已经算好的文案，空串 = 总数为 0 算不出来 */
+  share: string
+  boards: PersonBoardRow[]
+  items: PersonItem[]
+  records: PersonRecord[]
+}
+
+/** 名单里的一行：只够画一个可点的入口。 */
+export interface PersonEntry {
+  /** 寻址地址（明文 uin / 假名 key / hmac 摘要，随隐私档变） */
+  address: string
+  name: string
+  uin: string
+  count: number
+}
+
+export interface PersonGroup {
+  name?: string
+  id?: string
+  title?: string
+  range?: Record<string, unknown>
+  totalMessages?: number
+  people?: number
+}
+
+export interface PersonList {
+  report_id: string
+  /** 这份报告用哪种寻址（uin / key / hmac） */
+  addressing: string
+  count: number
+  group: PersonGroup
+  persons: PersonEntry[]
+}
+
+export interface PersonDetail {
+  report_id: string
+  addressing: string
+  group: PersonGroup
+  person: PersonCard
+}
