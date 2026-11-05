@@ -194,6 +194,7 @@ async function quit() {
 .brand-text strong {
   font-size: 15px;
   letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 
 .brand-sub {
@@ -222,6 +223,8 @@ async function quit() {
   font-size: 13.5px;
   font-weight: 600;
   color: var(--muted);
+  /* 顶栏被挤窄时按钮不许折行 —— 否则「上传」「报告」会变成一个汉字占一行 */
+  white-space: nowrap;
   cursor: pointer;
   transition: color 0.16s var(--ease), background 0.16s var(--ease);
 }
@@ -312,6 +315,15 @@ async function quit() {
 @media (max-width: 640px) {
   .brand-sub {
     display: none;
+  }
+
+  /* 手机上只留图标：品牌名与导航加起来放不进一行，先让导航完整。 */
+  .brand-text {
+    display: none;
+  }
+
+  .topbar-inner {
+    gap: 10px;
   }
 
   .nav-item {

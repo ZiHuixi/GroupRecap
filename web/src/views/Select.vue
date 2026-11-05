@@ -11,28 +11,26 @@
 // 每次改动 500ms 后自动存一次 plan，导出前再强存一次 —— 用户关掉页面也不至于丢。
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import Avatar from '../components/Avatar.vue'
 import BoardCard from '../components/BoardCard.vue'
+import BoardEditor from '../components/BoardEditor.vue'
 import ReanalyzeBox from '../components/ReanalyzeBox.vue'
 import PageEditor from '../components/PageEditor.vue'
 import {
-  avatarUrl, exportImages, exportPlan, exportTemplateHtml, fetchBlocks, fetchCandidates, fetchPlan,
+  exportImages, exportPlan, exportTemplateHtml, fetchBlocks, fetchCandidates, fetchPlan,
   fetchReport, fetchTemplateDetail, fetchTemplates, savePlan
 } from '../api'
 import type { TemplateDetail, TemplateInfo } from '../api'
 import { boardHint, buildBoards, setReport } from '../store'
 import {
   applyPlanView, buildPlan, countBlockChanges, diffBlocks, expandPlan, isBlankSpec, isFullPlan,
-  loadRemembered, mergeRemembered, planMode, planPages, pagesFromTemplate, planTemplate, rowKey,
-  saveRemembered
+  loadRemembered, mergeRemembered, planMode, planPages, pagesFromTemplate, planTemplate, saveRemembered
 } from '../lib/plan'
 import type { ModeWhitelist } from '../lib/plan'
 import { dateRange, num } from '../lib/format'
 import { boardSummary } from '../lib/summary'
 import type { BoardSummary } from '../lib/summary'
 import type {
-  BlockDomain, BlockSpec, BoardEntry, BoardView, DesignUnit, Plan, PlanBlock, PlanBoard, PlanCell,
-  PlanMode, PlanPage, Report
+  BlockDomain, BlockSpec, BoardView, DesignUnit, Plan, PlanBlock, PlanBoard, PlanCell, PlanMode, PlanPage, Report
 } from '../types'
 import type { Remembered } from '../lib/plan'
 
@@ -230,9 +228,6 @@ const boardMap = computed(() => {
 
 function boardOf(key: string): BoardView {
   return boardMap.value.get(key) ?? { key, title: key, unit: '', kind: 'entries', entries: [], items: [] }
-}
-function specOf(key: string): PlanBoard {
-  return specs.value[key] ?? { key }
 }
 function hasSpec(key: string): boolean {
   return !isBlankSpec(specs.value[key])
@@ -575,30 +570,6 @@ const saveLabel = computed(() => {
   return savedAt.value ? '已保存 ' + savedAt.value : ''
 })
 
-/* ---------------------------------------------------------------- 头像 */
-// 候选包里的 avatars 是 {uin: "a0001.webp"} 文件名，不是 data URI —— 走 /api/avatar。
-const avatarMap = computed(() => {
-  const map = new Map<string, string>()
-  const raw = (candidates.value?.avatars ?? {}) as Record<string, string>
-  for (const [key, name] of Object.entries(raw)) {
-    if (key && name) map.set(key, avatarUrl(reportId.value, String(name)))
-  }
-  return map
-})
-
-function avatarSrc(row: BoardEntry): string {
-  const map = avatarMap.value
-  if (!map.size) return ''
-  const keys = [row.uin, row.sender_key, row.name]
-  for (const key of keys) {
-    if (typeof key === 'string' && key) {
-      const hit = map.get(key)
-      if (hit) return hit
-    }
-  }
-  return ''
-}
-
 /* ---------------------------------------------------------------- 取数 */
 
 /**
@@ -733,6 +704,11 @@ async function load() {
       remembered ? remembered.blocks : [],
       modeBase.value
     )
+    //: 第一个域默认展开：左栏初看是 23 行折叠的域标题，不动手就像一列空目录。
+    const firstDomain = blockDomains.value[0]
+    if (firstDomain && !Object.keys(blockOpen.value).length) {
+      blockOpen.value = { [firstDomain.key]: true }
+    }
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -852,63 +828,9 @@ function moveBoard(key: string, delta: number) {
   scheduleSave()
 }
 
-/* ---------------------------------------------------------------- 行级 */
+/* ---------------------------------------------------------------- 榜的展开与分页 */
 
-function isDropped(key: string, row: BoardEntry): boolean {
-  const rk = rowKey(row)
-  return !!rk && (specs.value[key]?.drop ?? []).includes(rk)
-}
-
-function toggleDrop(key: string, row: BoardEntry) {
-  const rk = rowKey(row)
-  if (!rk) return
-  const drop = new Set(specs.value[key]?.drop ?? [])
-  if (drop.has(rk)) drop.delete(rk)
-  else drop.add(rk)
-  setSpec(key, { drop: [...drop] })
-}
-
-function isPinned(key: string, row: BoardEntry): boolean {
-  const rk = rowKey(row)
-  return !!rk && (specs.value[key]?.pin ?? []).includes(rk)
-}
-
-function togglePin(key: string, row: BoardEntry) {
-  const rk = rowKey(row)
-  if (!rk) return
-  const pin = (specs.value[key]?.pin ?? []).filter((item) => item !== rk)
-  if (!isPinned(key, row)) pin.unshift(rk)
-  setSpec(key, { pin })
-}
-
-/* ---------------------------------------------------------------- 值级 */
-
-function cellOf(key: string, row: BoardEntry): PlanCell {
-  const rk = rowKey(row)
-  if (!rk) return {}
-  return specs.value[key]?.cells?.[rk] ?? {}
-}
-
-function setCell(key: string, row: BoardEntry, field: 'name' | 'display', value: string) {
-  const rk = rowKey(row)
-  if (!rk) return
-  const cells: Record<string, PlanCell> = { ...(specs.value[key]?.cells ?? {}) }
-  const cell: PlanCell = { ...(cells[rk] ?? {}) }
-  const text = value.trim()
-  if (!text) delete cell[field]
-  else cell[field] = text
-  if (cell.name === undefined && cell.display === undefined) delete cells[rk]
-  else cells[rk] = cell
-  setSpec(key, { cells })
-}
-
-function onCell(key: string, row: BoardEntry, field: 'name' | 'display', event: Event) {
-  const target = event.target as HTMLInputElement | null
-  setCell(key, row, field, target ? target.value : '')
-}
-
-/* ---------------------------------------------------------------- 展开与分页 */
-
+/** 左栏里这个模块的「榜设置」面板展开着没有。 */
 function isOpen(key: string): boolean {
   return opened.value[key] === true
 }
@@ -917,16 +839,9 @@ function toggleExpand(key: string) {
   opened.value = { ...opened.value, [key]: !isOpen(key) }
 }
 
+/** 面板里默认先列 20 行：88 个榜 × 200 行一起画会卡。 */
 function limitOf(key: string): number {
   return limits.value[key] ?? ROW_PAGE
-}
-
-function visibleRows(key: string): BoardEntry[] {
-  return boardOf(key).entries.slice(0, limitOf(key))
-}
-
-function restCount(key: string): number {
-  return Math.max(0, boardOf(key).entries.length - limitOf(key))
 }
 
 function showMore(key: string) {
@@ -948,15 +863,61 @@ function titleOf(key: string): string {
   return boardOf(key).title
 }
 
-function onTitle(key: string, event: Event) {
-  const target = event.target as HTMLInputElement | null
-  setSpec(key, { title: target ? target.value.trim().slice(0, 60) : '' })
+/** BoardEditor 的 patch → setSpec（它只报增量字段，空值由 setSpec 折成删键）。 */
+function onBoardPatch(key: string, patch: Partial<PlanBoard>) {
+  setSpec(key, patch)
 }
 
-function onUnit(key: string, event: Event) {
-  const target = event.target as HTMLInputElement | null
-  setSpec(key, { unit: target ? target.value.trim().slice(0, 60) : '' })
+/* ---------------------------------------------------------------- 合并左栏 */
+
+/** 左栏「＋」要往哪一屏加：PageEditor 自己记着选中的屏。 */
+const pageEditorRef = ref<{ addModule: (key: string) => boolean } | null>(null)
+const addHint = ref('')
+
+/** 这一项在不在榜卡集合里（88 张榜的 key 是 207 项的子集）。 */
+const boardKeys = computed(() => new Set(order.value))
+
+function isBoardKey(key: string): boolean {
+  return boardKeys.value.has(key)
 }
+
+/** 这一项已经被放到几屏里（同一项允许出现在多屏）。 */
+const placedCounts = computed(() => {
+  const counts = new Map<string, number>()
+  for (const page of shownPages.value) {
+    for (const key of page.blocks ?? []) counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return counts
+})
+
+function placedCount(key: string): number {
+  return placedCounts.value.get(key) ?? 0
+}
+
+/** 左栏「＋」：加到 PageEditor 当前选中的那一屏。 */
+function addToPage(key: string) {
+  const ok = pageEditorRef.value ? pageEditorRef.value.addModule(key) : false
+  if (ok) addHint.value = ''
+  else addHint.value = '先在右边点一屏（屏卡标题处），再点 ＋ 才会加进去。'
+}
+
+/** 左栏行可拖：把 key 写进 text/plain，PageEditor 的屏卡 drop 读的就是它。 */
+function onModuleDragStart(event: DragEvent, key: string) {
+  if (!event.dataTransfer) return
+  event.dataTransfer.setData('text/plain', key)
+  event.dataTransfer.effectAllowed = 'copy'
+}
+
+/** 这个榜现在排第几位（0 起）——决定 ↑↓ 按钮什么时候该灰。 */
+function boardIndex(key: string): number {
+  return order.value.indexOf(key)
+}
+
+/** 候选包里有、分析项目录里没有的榜：单列一组兜底，别让它们无处可改。 */
+const orphanBoards = computed(() => {
+  const known = new Set(blockSpecs.value.map(item => item.key))
+  return order.value.filter(key => !known.has(key))
+})
 
 /* ---------------------------------------------------------------- 导出 */
 
@@ -1102,22 +1063,13 @@ async function doExport(force = false) {
         候选包已经算好了：每个榜最多 200 行。关掉不想要的榜、删掉不想要的人、把名字改成你习惯的叫法，
         然后导出成正式报告。<b>什么都不改直接导出，就是原来那份报告。</b>
       </p>
+      <!-- 计数与取舍动作都在下面的顶栏里（PLAN-SELECT §P2 要点 4），
+           这里只交代「这份候选包是什么」，不再重复按钮。 -->
       <div v-if="!loading && candidates" class="head-meta">
         <span class="pill pill-accent">{{ groupLabel }}</span>
         <span class="pill">{{ rangeText }}</span>
         <span class="pill">{{ num(totalMessages) }} 条消息</span>
-        <span class="pill">{{ order.length }} 个榜</span>
         <span class="pill">{{ num(candidateRows) }} 行候选</span>
-      </div>
-      <div v-if="!loading && candidates" class="head-actions">
-        <button class="btn btn-sm btn-ghost" type="button" @click="showPreview = !showPreview">
-          {{ showPreview ? '收起预览' : '预览效果' }}
-        </button>
-        <button class="btn btn-sm btn-ghost" type="button" @click="selectAll">全选</button>
-        <button class="btn btn-sm btn-ghost" type="button" @click="resetAll">清空取舍</button>
-        <span v-if="contentCount" class="pill pill-accent2">{{ contentCount }} 个榜有改动</span>
-        <span v-if="orderMoved" class="pill">顺序调过</span>
-        <span class="tiny muted">{{ saveLabel }}</span>
       </div>
     </section>
 
@@ -1142,20 +1094,10 @@ async function doExport(force = false) {
     <p v-else-if="loading" class="tiny muted">正在读候选包…（大群的候选包有一两兆，稍等一下）</p>
 
     <template v-else-if="candidates">
-      <!-- 模板与模式（PLAN-207 §5.2）：先选模板，再选模式。
-           标准模式 = 模板说了算（用户什么都不用动）；自定义模式 = 模板标准集 ∪ 兜底。
-           这里只决定**项集合**的缺省值，用户手工点过的开关永远优先。 -->
-      <section v-if="showBlocks" class="card mode-card rise">
-        <div class="section-title">
-          <span class="dot"></span>
-          <h2>模板与模式</h2>
-          <span class="pill">{{ planModeValue === 'custom' ? '自定义' : '标准' }} · {{ blockOnCount }} 项</span>
-        </div>
-        <p class="tiny muted">
-          先选报告模板，再选这个模板要用哪一套分析项。标准模式只装模板专门设计过的项；自定义模式把模板没设计的项也按默认设计装进来。
-        </p>
-
-        <div class="mode-row">
+      <!-- 顶栏（PLAN-SELECT §P2）：模板 + 模式 + 计数 + 取舍动作收拢成一条 sticky，
+           不再单独占一张卡。原来的「模板与模式」卡就是这一条的上半部分。 -->
+      <section class="sel-topbar rise">
+        <div class="topbar-row">
           <label class="mode-field">
             <span class="tiny">报告模板</span>
             <select
@@ -1195,6 +1137,22 @@ async function doExport(force = false) {
               </button>
             </div>
           </div>
+
+          <div class="topbar-meta">
+            <span class="pill">{{ keptBoardCount }} / {{ order.length }} 个榜</span>
+            <span class="pill">{{ blockOnCount }} 项</span>
+            <span v-if="contentCount" class="pill pill-accent2">{{ contentCount }} 个榜有改动</span>
+            <span v-if="orderMoved" class="pill">顺序调过</span>
+            <span class="tiny muted">{{ saveLabel }}</span>
+          </div>
+
+          <div class="topbar-actions">
+            <button class="btn btn-sm btn-ghost" type="button" @click="showPreview = !showPreview">
+              {{ showPreview ? '收起预览' : '预览效果' }}
+            </button>
+            <button class="btn btn-sm btn-ghost" type="button" @click="selectAll">全选</button>
+            <button class="btn btn-sm btn-ghost" type="button" @click="resetAll">清空取舍</button>
+          </div>
         </div>
 
         <p v-if="templateDetailError" class="tiny warn">{{ templateDetailError }}</p>
@@ -1205,279 +1163,263 @@ async function doExport(force = false) {
         </p>
       </section>
 
-      <!-- 模块化编辑器（PLAN-207 §5.3）：左半屏模块库、右半屏成品页。
-           排版只决定「哪几屏、每屏放哪些块」，内容永远来自候选包 + 分析项开关。 -->
-      <PageEditor
-        v-if="showBlocks"
-        :pages="shownPages"
-        :modules="blockSpecs"
-        :units="blockUnits"
-        :off="blockOn"
-        :touched="pagesTouched"
-        :report-id="reportId"
-        :template="templateId"
-        :plan="plan"
-        @change="onPagesChange"
-        @reset="onPagesReset"
-      />
-
-      <!-- 预览：与导出的 JSON 走同一套规则（applyPlanView 是后端 apply_plan 的镜像） -->
-      <section v-if="showPreview" class="card card-lg preview rise">
-        <div class="section-title">
-          <span class="dot"></span>
-          <h2>导出后的样子</h2>
-          <span class="pill">{{ preview.length }} 个榜</span>
-        </div>
-        <p class="tiny muted">
-          关榜 / 排序 / 删行 / 置顶 / 改格都已经套上了；每个榜只画前 8 行。
-          <span v-if="blockChanged">分析项那 {{ blockChanged }} 项改动不在这份榜预览里 —— 它们在导出的报告里生效。</span>
-        </p>
-        <div class="preview-grid">
-          <BoardCard v-for="board in preview" :key="board.key" :board="board" />
-        </div>
-      </section>
-
-      <!-- 榜级 + 行级 + 值级 -->
-      <section
-        v-for="(key, index) in order"
-        :key="key"
-        class="card board-card"
-        :class="{ off: isOff(key) }"
-      >
-        <header class="bc-head">
-          <span class="bc-no num">{{ index + 1 }}</span>
-          <label class="bc-toggle" :title="isOff(key) ? '收进报告' : '从报告里去掉'">
-            <input type="checkbox" :checked="!isOff(key)" @change="toggleBoard(key)" />
-          </label>
-          <span class="bc-move">
-            <button class="mini" type="button" :disabled="index === 0" title="上移" @click="moveBoard(key, -1)">↑</button>
-            <button
-              class="mini"
-              type="button"
-              :disabled="index === order.length - 1"
-              title="下移"
-              @click="moveBoard(key, 1)"
-            >
-              ↓
-            </button>
-          </span>
-          <span class="bc-main">
-            <span class="bc-title">{{ titleOf(key) }}</span>
-            <span class="tiny muted">{{ boardHint(key) }}</span>
-          </span>
-          <span class="pill">{{ countLabel(key) }}</span>
-          <span v-if="hasSpec(key)" class="pill pill-accent2">{{ isOff(key) ? '已关' : '已改' }}</span>
-          <button class="btn btn-sm btn-ghost" type="button" @click="toggleExpand(key)">
-            {{ isOpen(key) ? '收起' : '调整' }}
-          </button>
-        </header>
-
-        <!-- 详细数据摘要：折叠着也要能一眼看出这个榜装了什么、值不值得留。
-             数据全部来自候选包（只读），与 plan 无关，改标题/删行都不会动它。 -->
-        <div v-if="summaryOf(key).stats.length" class="bc-glance">
-          <div class="glance-stats">
-            <span v-for="item in summaryOf(key).stats" :key="item.label" class="glance-stat">
-              <span class="glance-label">{{ item.label }}</span>
-              <b class="glance-value num">{{ item.value }}</b>
-            </span>
-          </div>
-          <ol v-if="summaryOf(key).top.length" class="glance-top">
-            <li v-for="line in summaryOf(key).top" :key="line" :title="line">{{ line }}</li>
-          </ol>
-        </div>
-
-        <div v-if="isOpen(key)" class="bc-body">
-          <div class="bc-fields">
-            <label class="field">
-              <span>榜单标题</span>
-              <input
-                class="input"
-                type="text"
-                :value="specOf(key).title ?? ''"
-                :placeholder="boardOf(key).title"
-                maxlength="60"
-                @input="onTitle(key, $event)"
-              />
-            </label>
-            <label class="field unit-field">
-              <span>单位</span>
-              <input
-                class="input"
-                type="text"
-                :value="specOf(key).unit ?? ''"
-                :placeholder="boardOf(key).unit || '无'"
-                maxlength="60"
-                @input="onUnit(key, $event)"
-              />
-            </label>
-            <button class="btn btn-sm btn-ghost" type="button" :disabled="!hasSpec(key)" @click="resetBoard(key)">
-              恢复这个榜
-            </button>
-          </div>
-
-          <div v-if="boardOf(key).kind === 'entries' && boardOf(key).entries.length" class="rows">
-            <div class="row-head">
-              <span>名次</span>
-              <span></span>
-              <span>名字（可以改成外号）</span>
-              <span>那行的说明</span>
-              <span></span>
-              <span></span>
+      <!-- 两栏：左边是「分析项 + 榜」合成的一列（PLAN-SELECT 要点 1/2/5），
+           右边是真渲染的成品排版（要点 3）。左栏不再是 200–260px 的窄条。 -->
+      <div class="sel-main">
+        <aside class="sel-left">
+          <header class="left-head">
+            <div class="section-title">
+              <span class="dot"></span>
+              <h2>分析项与榜</h2>
+              <span class="pill">{{ blockOnCount }} / {{ blockSpecs.length }} 项已选</span>
+              <span v-if="blockChanged" class="pill pill-accent2">{{ blockChanged }} 项已改</span>
             </div>
-            <div
-              v-for="row in visibleRows(key)"
-              :key="rowKey(row) || String(row.rank)"
-              class="row-line"
-              :class="{ dropped: isDropped(key, row), pinned: isPinned(key, row) }"
-            >
-              <span class="row-rank num">{{ row.rank }}</span>
-              <Avatar :src="avatarSrc(row)" :name="row.name" :size="24" />
+            <p class="tiny muted left-note">
+              一行就是一项：勾选决定它进不进报告，<b>＋</b> 把它放到右边当前选中的那一屏，名字后面带「榜」的还能展开改标题、删行、置顶。
+              <span v-if="blockUnsupportedCount">当前模板画不出其中 {{ blockUnsupportedCount }} 项（已标灰），换模板或把它们去掉。</span>
+            </p>
+            <div class="blk-tools">
               <input
-                class="input"
-                type="text"
-                :value="cellOf(key, row).name ?? row.name ?? ''"
-                :placeholder="row.name || row.uin || '未知'"
-                maxlength="120"
-                @input="onCell(key, row, 'name', $event)"
+                class="input blk-search"
+                type="search"
+                :value="blockQuery"
+                placeholder="搜名字 / 说明 / 键"
+                aria-label="搜索分析项"
+                @input="onBlockQuery"
               />
-              <input
-                class="input"
-                type="text"
-                :value="cellOf(key, row).display ?? row.display ?? ''"
-                :placeholder="row.display || (num(row.value) + ' ' + boardOf(key).unit)"
-                maxlength="120"
-                @input="onCell(key, row, 'display', $event)"
-              />
-              <button
-                class="mini pin"
-                type="button"
-                :title="isPinned(key, row) ? '取消置顶' : '提到最前面'"
-                @click="togglePin(key, row)"
-              >
-                {{ isPinned(key, row) ? '★' : '☆' }}
-              </button>
-              <button
-                class="mini drop"
-                type="button"
-                :title="isDropped(key, row) ? '恢复这一行' : '从榜里删掉这一行'"
-                @click="toggleDrop(key, row)"
-              >
-                {{ isDropped(key, row) ? '恢复' : '删掉' }}
-              </button>
+              <button class="mini" type="button" title="全部打开" @click="setAllBlocks(true)">全开</button>
+              <button class="mini" type="button" title="全部关掉" @click="setAllBlocks(false)">全关</button>
+              <button class="mini" type="button" title="回到每一项的默认开关" @click="resetBlocks">恢复默认</button>
             </div>
-            <button v-if="restCount(key)" class="btn btn-sm btn-ghost more" type="button" @click="showMore(key)">
-              还有 {{ num(restCount(key)) }} 行没画出来，展开
-            </button>
-          </div>
+            <p v-if="addHint" class="tiny warn left-hint">{{ addHint }}</p>
+          </header>
 
-          <p v-else-if="boardOf(key).kind !== 'entries'" class="tiny muted bc-note">
-            这一项是记录型（例如单文件最大），只支持上面的榜级调整：要不要、放第几位、标题与单位。
-          </p>
-          <p v-else class="tiny muted bc-note">这个榜候选包里没有行数据。</p>
-        </div>
-      </section>
+          <div class="sel-left-body">
+            <p v-if="!blockDomainRows.length && showBlocks" class="tiny muted blk-note">
+              没有命中「{{ blockQuery }}」的分析项。
+            </p>
 
-      <!-- 分析项：项级开关。默认全按后端的 defaultOn 走，
-           只有用户明确表过态的项才写进 plan.blocks（见 diffBlocks）。
-           候选包里没有 blocks 的老报告整块不出现（showBlocks 里判过）。 -->
-      <section v-if="showBlocks" class="card blk-card">
-        <header class="blk-head">
-          <div class="section-title">
-            <span class="dot"></span>
-            <h2>分析项</h2>
-            <span class="pill">{{ blockOnCount }} / {{ blockSpecs.length }} 项已选</span>
-            <span v-if="blockChanged" class="pill pill-accent2">{{ blockChanged }} 项已改</span>
-          </div>
-          <p class="tiny muted blk-note">
-            这里的 {{ blockSpecs.length }} 项都能单独开关；未单独设计的项按默认设计呈现。
-            <span v-if="blockUnsupportedCount">
-              当前模板画不出其中 {{ blockUnsupportedCount }} 项（已标灰），换模板或把它们去掉。
-            </span>
-          </p>
-          <div class="blk-tools">
-            <input
-              class="input blk-search"
-              type="search"
-              :value="blockQuery"
-              placeholder="搜名字 / 说明 / 键"
-              aria-label="搜索分析项"
-              @input="onBlockQuery"
-            />
-            <button class="mini" type="button" title="全部打开" @click="setAllBlocks(true)">全开</button>
-            <button class="mini" type="button" title="全部关掉" @click="setAllBlocks(false)">全关</button>
-            <button class="mini" type="button" title="回到每一项的默认开关" @click="resetBlocks">恢复默认</button>
-          </div>
-        </header>
+            <div v-if="showBlocks" class="blk-domains">
+              <div v-for="row in blockDomainRows" :key="row.domain.key" class="blk-domain">
+                <header class="blk-dhead">
+                  <button
+                    class="mini blk-dtoggle"
+                    type="button"
+                    :title="isBlockOpen(row.domain.key) ? '收起这一组' : '展开这一组'"
+                    :aria-expanded="isBlockOpen(row.domain.key)"
+                    @click="toggleBlockDomain(row.domain.key)"
+                  >
+                    {{ isBlockOpen(row.domain.key) ? '▾' : '▸' }}
+                  </button>
+                  <span class="blk-dname">{{ row.domain.name }}</span>
+                  <span class="tiny muted blk-dcount">{{ row.onCount }} / {{ row.total }}</span>
+                  <span class="blk-dactions">
+                    <button class="mini" type="button" title="这一组全开" @click="setDomainBlocks(row.domain.key, true)">
+                      全开
+                    </button>
+                    <button class="mini" type="button" title="这一组全关" @click="setDomainBlocks(row.domain.key, false)">
+                      全关
+                    </button>
+                  </span>
+                </header>
 
-        <p v-if="!blockDomainRows.length" class="tiny muted blk-note">没有命中「{{ blockQuery }}」的分析项。</p>
+                <div v-if="isBlockOpen(row.domain.key)" class="blk-items">
+                  <div v-for="item in row.items" :key="item.key" class="blk-row">
+                    <div
+                      class="blk-item"
+                      :class="{ 'blk-unsupported': !blockSupported(item) }"
+                      draggable="true"
+                      @dragstart="onModuleDragStart($event, item.key)"
+                    >
+                      <label
+                        class="blk-switch"
+                        :title="
+                          !blockSupported(item)
+                            ? '当前模板不支持这一类，换模板或移除'
+                            : blockOn[item.key] === false
+                              ? '这一项不进报告'
+                              : '这一项进报告'
+                        "
+                      >
+                        <input type="checkbox" :checked="blockOn[item.key] !== false" @change="toggleBlock(item.key)" />
+                      </label>
+                      <span class="blk-name">
+                        {{ item.name }}
+                        <span v-if="!item.defaultOn" class="pill blk-trial" title="试验档：默认不参与计算">试验</span>
+                      </span>
+                      <span
+                        v-if="item.prim"
+                        class="pill blk-prim"
+                        :title="item.designUnit ? '原语 ' + item.prim + ' · 设计单元：' + unitLabel(item.designUnit) : '原语 ' + item.prim"
+                      >
+                        {{ item.prim }}
+                      </span>
+                      <span
+                        v-if="!blockSupported(item)"
+                        class="pill blk-nope"
+                        :title="'当前模板不支持「' + unitLabel(item.designUnit) + '」，换模板或把这一项去掉'"
+                      >
+                        模板不支持
+                      </span>
+                      <span class="blk-desc" :title="item.desc || item.name">{{ item.desc }}</span>
+                      <span class="blk-slot">
+                        <span v-if="placedCount(item.key)" class="pill blk-placed" title="已经放进几屏">
+                          ×{{ placedCount(item.key) }}
+                        </span>
+                        <button
+                          class="mini blk-add"
+                          type="button"
+                          :title="'加到右边选中的那一屏（先点一屏的标题）'"
+                          @click="addToPage(item.key)"
+                        >
+                          ＋
+                        </button>
+                        <button
+                          v-if="isBoardKey(item.key)"
+                          class="mini blk-btoggle"
+                          type="button"
+                          :aria-expanded="isOpen(item.key)"
+                          :title="isOpen(item.key) ? '收起这个榜的设置' : '展开这个榜的设置：标题、单位、删行、置顶、排序'"
+                          @click="toggleExpand(item.key)"
+                        >
+                          榜 {{ isOpen(item.key) ? '▾' : '▸' }}
+                        </button>
+                      </span>
+                    </div>
 
-        <div v-else class="blk-domains">
-          <div v-for="row in blockDomainRows" :key="row.domain.key" class="blk-domain">
-            <header class="blk-dhead">
-              <button
-                class="mini blk-dtoggle"
-                type="button"
-                :title="isBlockOpen(row.domain.key) ? '收起这一组' : '展开这一组'"
-                :aria-expanded="isBlockOpen(row.domain.key)"
-                @click="toggleBlockDomain(row.domain.key)"
-              >
-                {{ isBlockOpen(row.domain.key) ? '▾' : '▸' }}
-              </button>
-              <span class="blk-dname">{{ row.domain.name }}</span>
-              <span class="tiny muted blk-dcount">{{ row.onCount }} / {{ row.total }}</span>
-              <span class="blk-dactions">
-                <button class="mini" type="button" title="这一组全开" @click="setDomainBlocks(row.domain.key, true)">全开</button>
-                <button class="mini" type="button" title="这一组全关" @click="setDomainBlocks(row.domain.key, false)">全关</button>
-              </span>
-            </header>
-
-            <div v-if="isBlockOpen(row.domain.key)" class="blk-items">
-              <div
-                v-for="item in row.items"
-                :key="item.key"
-                class="blk-item"
-                :class="{ 'blk-unsupported': !blockSupported(item) }"
-              >
-                <label
-                  class="blk-switch"
-                  :title="
-                    !blockSupported(item)
-                      ? '当前模板不支持这一类，换模板或移除'
-                      : blockOn[item.key] === false
-                        ? '这一项不进报告'
-                        : '这一项进报告'
-                  "
-                >
-                  <input type="checkbox" :checked="blockOn[item.key] !== false" @change="toggleBlock(item.key)" />
-                </label>
-                <span class="blk-name">
-                  {{ item.name }}
-                  <span v-if="!item.defaultOn" class="pill blk-trial" title="试验档：默认不参与计算">试验</span>
-                </span>
-                <span
-                  v-if="item.prim"
-                  class="pill blk-prim"
-                  :title="item.designUnit ? '原语 ' + item.prim + ' · 设计单元：' + unitLabel(item.designUnit) : '原语 ' + item.prim"
-                >
-                  {{ item.prim }}
-                </span>
-                <span
-                  v-if="!blockSupported(item)"
-                  class="pill blk-nope"
-                  :title="'当前模板不支持「' + unitLabel(item.designUnit) + '」，换模板或把这一项去掉'"
-                >
-                  模板不支持
-                </span>
-                <span class="blk-desc" :title="item.desc || item.name">{{ item.desc }}</span>
+                    <!-- 榜级 + 行级 + 值级：原来是 88 张榜卡里的「调整」面板，
+                         现在折进对应模块项下面（PLAN-SELECT 要点 5，能力一项不删）。 -->
+                    <div v-if="isBoardKey(item.key) && isOpen(item.key)" class="blk-board">
+                      <div class="board-head">
+                        <span class="pill">{{ countLabel(item.key) }}</span>
+                        <span v-if="hasSpec(item.key)" class="pill pill-accent2">{{ isOff(item.key) ? '已关' : '已改' }}</span>
+                        <span class="tiny muted board-hint">{{ boardHint(item.key) }}</span>
+                        <span class="board-move">
+                          <button
+                            class="mini"
+                            type="button"
+                            :disabled="boardIndex(item.key) <= 0"
+                            title="上移这一位"
+                            @click="moveBoard(item.key, -1)"
+                          >
+                            ↑
+                          </button>
+                          <button
+                            class="mini"
+                            type="button"
+                            :disabled="boardIndex(item.key) >= order.length - 1"
+                            title="下移这一位"
+                            @click="moveBoard(item.key, 1)"
+                          >
+                            ↓
+                          </button>
+                        </span>
+                      </div>
+                      <BoardEditor
+                        :board="boardOf(item.key)"
+                        :spec="specs[item.key]"
+                        :limit="limitOf(item.key)"
+                        :summary="summaryOf(item.key)"
+                        :unsupported="!blockSupported(item)"
+                        @patch="onBoardPatch(item.key, $event)"
+                        @reset="resetBoard(item.key)"
+                        @more="showMore(item.key)"
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
-        </div>
-      </section>
 
-      <!-- 目录读不出来：藏起整区，只留一句灰字，别把取舍页堵死。
-           候选包里本来就没有 blocks 的老报告不算错，这里什么都不画。 -->
-      <p v-else-if="blocksError && reportBlocksReady" class="tiny muted blk-offline">{{ blocksError }}</p>
+            <!-- 候选包里的榜没进分析项目录（老报告没有 blocks 段时整列都走这里）：
+                 这一组兜底，保证榜的能力一项不少。 -->
+            <div v-if="orphanBoards.length" class="blk-domain orphan-domain">
+              <header class="blk-dhead">
+                <span class="blk-dtoggle" aria-hidden="true">·</span>
+                <span class="blk-dname">{{ showBlocks ? '没进分析项目录的榜' : '榜' }}</span>
+                <span class="tiny muted blk-dcount">{{ orphanBoards.length }} 个</span>
+                <span></span>
+              </header>
+              <div class="blk-items orphan-items">
+                <div v-for="key in orphanBoards" :key="key" class="blk-row">
+                  <div class="blk-item orphan-item">
+                    <label class="blk-switch" :title="isOff(key) ? '收进报告' : '从报告里去掉'">
+                      <input type="checkbox" :checked="!isOff(key)" @change="toggleBoard(key)" />
+                    </label>
+                    <span class="blk-name">{{ titleOf(key) }}</span>
+                    <span class="pill">{{ countLabel(key) }}</span>
+                    <span class="blk-desc" :title="boardHint(key)">{{ boardHint(key) }}</span>
+                    <span class="blk-slot">
+                      <span class="board-move">
+                        <button class="mini" type="button" :disabled="boardIndex(key) <= 0" @click="moveBoard(key, -1)">↑</button>
+                        <button
+                          class="mini"
+                          type="button"
+                          :disabled="boardIndex(key) >= order.length - 1"
+                          @click="moveBoard(key, 1)"
+                        >
+                          ↓
+                        </button>
+                      </span>
+                      <button class="mini blk-btoggle" type="button" :aria-expanded="isOpen(key)" @click="toggleExpand(key)">
+                        榜 {{ isOpen(key) ? '▾' : '▸' }}
+                      </button>
+                    </span>
+                  </div>
+                  <div v-if="isOpen(key)" class="blk-board">
+                    <BoardEditor
+                      :board="boardOf(key)"
+                      :spec="specs[key]"
+                      :limit="limitOf(key)"
+                      :summary="summaryOf(key)"
+                      @patch="onBoardPatch(key, $event)"
+                      @reset="resetBoard(key)"
+                      @more="showMore(key)"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 目录读不出来：藏起整区，只留一句灰字，别把取舍页堵死。 -->
+            <p v-if="blocksError && reportBlocksReady" class="tiny muted blk-offline">{{ blocksError }}</p>
+          </div>
+        </aside>
+
+        <section class="sel-right">
+          <!-- 模块化编辑器（PLAN-207 §5.3）：右栏是真渲染的成品排版 + 屏列表。
+               排版只决定「哪几屏、每屏放哪些块」，内容永远来自候选包 + 分析项开关。 -->
+          <PageEditor
+            v-if="showBlocks"
+            ref="pageEditorRef"
+            :pages="shownPages"
+            :modules="blockSpecs"
+            :off="blockOn"
+            :touched="pagesTouched"
+            :report-id="reportId"
+            :template="templateId"
+            :plan="plan"
+            @change="onPagesChange"
+            @reset="onPagesReset"
+          />
+
+          <!-- 预览：与导出的 JSON 走同一套规则（applyPlanView 是后端 apply_plan 的镜像） -->
+          <section v-if="showPreview" class="card card-lg preview rise">
+            <div class="section-title">
+              <span class="dot"></span>
+              <h2>导出后的样子</h2>
+              <span class="pill">{{ preview.length }} 个榜</span>
+            </div>
+            <p class="tiny muted">
+              关榜 / 排序 / 删行 / 置顶 / 改格都已经套上了；每个榜只画前 8 行。
+              <span v-if="blockChanged">分析项那 {{ blockChanged }} 项改动不在这份榜预览里 —— 它们在导出的报告里生效。</span>
+            </p>
+            <div class="preview-grid">
+              <BoardCard v-for="board in preview" :key="board.key" :board="board" />
+            </div>
+          </section>
+        </section>
+      </div>
 
       <p v-if="exportError" class="sel-alert" role="alert">{{ exportError }}</p>
       <p v-if="templateOk" class="sel-alert sel-ok" role="status">{{ templateOk }}</p>
@@ -1546,6 +1488,7 @@ async function doExport(force = false) {
 </template>
 
 <style scoped>
+/* ---------------------------------------------------------------- 页面骨架 */
 .select-page {
   display: flex;
   flex-direction: column;
@@ -1567,8 +1510,7 @@ async function doExport(force = false) {
   font-size: 15px;
 }
 
-.head-meta,
-.head-actions {
+.head-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1615,40 +1557,6 @@ async function doExport(force = false) {
   margin-top: 14px;
 }
 
-.board-card {
-  padding: 12px 16px;
-  transition: opacity 0.16s var(--ease), border-color 0.16s var(--ease);
-}
-
-.board-card.off {
-  opacity: 0.5;
-}
-
-.bc-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.bc-no {
-  min-width: 24px;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.bc-toggle input {
-  width: 17px;
-  height: 17px;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-
-.bc-move {
-  display: inline-flex;
-  gap: 2px;
-}
-
 .mini {
   border: 1px solid var(--border);
   background: var(--panel-2);
@@ -1669,193 +1577,154 @@ async function doExport(force = false) {
   cursor: not-allowed;
 }
 
-.bc-main {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1;
-  min-width: 140px;
-}
-
-.bc-title {
-  font-size: 15px;
-  font-weight: 700;
-}
-
-/* 折叠态的详细数据：一行聚合数字 + 最多三行榜首，信息密度优先 */
-.bc-glance {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 8px 18px;
-  margin: 10px 0 2px 34px;
-}
-
-.glance-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.glance-stat {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: var(--panel-2);
-  border: 1px solid var(--border);
-  font-size: 12px;
-}
-
-.glance-label {
-  color: var(--muted);
-}
-
-.glance-value {
-  color: var(--fg);
-  font-weight: 700;
-}
-
-.glance-top {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  flex: 1 1 260px;
-  min-width: 0;
-  font-size: 12.5px;
-  color: var(--muted);
-}
-
-.glance-top li {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.bc-body {
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.bc-fields {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 120px auto;
-  gap: 12px;
-  align-items: end;
-}
-
-.bc-note {
-  margin: 0;
-}
-
-.rows {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.row-head,
-.row-line {
-  display: grid;
-  grid-template-columns: 34px 24px minmax(0, 1fr) minmax(0, 1fr) 34px 52px;
-  gap: 8px;
-  align-items: center;
-}
-
-.row-head {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.row-line {
-  padding: 4px 0;
-  border-radius: 8px;
-}
-
-.row-line.pinned {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-}
-
-.row-line.dropped {
-  opacity: 0.4;
-}
-
-.row-rank {
-  color: var(--muted);
-  font-size: 13px;
-  text-align: right;
-}
-
-.row-line .input {
-  padding: 7px 10px;
-  font-size: 13px;
-}
-
-.mini.pin,
-.mini.drop {
-  padding: 5px 4px;
-  white-space: nowrap;
-}
-
-.more {
-  align-self: flex-start;
-  margin-top: 4px;
-}
-
-.select-bar {
+/* ------------------------------------------------------- 顶栏（§P2 要点 4） */
+/* 模板 + 模式 + 计数 + 取舍动作收拢成一条，跟着页面走。
+   原来是单独一张「模板与模式」卡 + 头部一排按钮，同一件事分散在三处。 */
+.sel-topbar {
   position: sticky;
-  bottom: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding: 12px 18px;
+  top: 8px;
+  z-index: 12;
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px;
   border-radius: var(--radius);
   border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
   backdrop-filter: blur(10px);
-  box-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.7);
+  box-shadow: 0 14px 32px -26px rgba(0, 0, 0, 0.7);
 }
 
-.bar-info {
+.topbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 14px;
+}
+
+.mode-field {
+  display: grid;
+  gap: 6px;
+}
+
+.mode-pick {
+  gap: 6px;
+}
+
+.mode-tabs {
+  display: inline-flex;
+  padding: 3px;
+  gap: 3px;
+  border: 1px solid var(--line, #d8dde6);
+  border-radius: 10px;
+  background: var(--surface-2, #f6f8fb);
+}
+
+.mode-tab {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.mode-tab small {
+  font-size: 11px;
+  opacity: 0.65;
+}
+
+.mode-tab.on {
+  background: var(--surface-1, #fff);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 12%);
+  font-weight: 600;
+}
+
+.mode-tab:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.topbar-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.topbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.sel-topbar p {
+  margin: 0;
+}
+
+.sel-topbar code {
+  margin-left: 4px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface-2, #f1f4f9);
+  font-size: 11px;
+}
+
+/* ------------------------------------------------------------- 两栏（§P2） */
+/* 左边一栏同时装「分析项」和「榜」，宽度跟着视口走（≥36%），不再是 200–260px 的窄条；
+   右边是真渲染的成品排版。窄屏退回单列，功能一项不丢。 */
+.sel-main {
+  display: grid;
+  grid-template-columns: minmax(360px, 42%) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.sel-left {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-}
-
-.bar-actions {
-  display: flex;
-  align-items: center;
   gap: 10px;
-  flex-wrap: wrap;
-}
-
-/*: 底部条上的模板下拉比别处窄一点 —— 操作条一行里已经挤了四个控件 */
-.bar-template .select-sm {
-  padding: 5px 26px 5px 10px;
-  font-size: 13px;
-  font-weight: 600;
-  max-width: 15ch;
-}
-
-/* ---------------------------------------------------------------- 分析项 */
-.blk-card {
   padding: 14px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  min-width: 0;
 }
 
-.blk-head {
+.sel-right {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.left-head {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.left-note {
+  margin: 0;
+}
+
+.left-hint {
+  margin: 0;
+}
+
+.sel-left-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: calc(100vh - 300px);
+  min-height: 320px;
+  overflow: auto;
+  padding-right: 4px;
 }
 
 .blk-note {
@@ -1870,7 +1739,7 @@ async function doExport(force = false) {
 }
 
 .blk-search {
-  flex: 1 1 220px;
+  flex: 1 1 200px;
   min-width: 0;
   max-width: 320px;
   padding: 7px 10px;
@@ -1881,11 +1750,11 @@ async function doExport(force = false) {
   margin: 0;
 }
 
+/* --------------------------------------------------------------- 左栏：行 */
 .blk-domains {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: 12px;
 }
 
 .blk-domain {
@@ -1927,20 +1796,62 @@ async function doExport(force = false) {
 .blk-items {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 4px 10px 10px 34px;
+  gap: 4px;
+  padding: 6px 10px 10px;
   border-top: 1px solid var(--border);
 }
 
-/* 项行：开关 / 名称 / 原语 / 「模板不支持」/ 说明。宽列都用 minmax(0,1fr) 那一套，
-   窄屏时说明列能缩到 0 而不是把整行撑破；第 4 列是条件出现的徽章，用 auto 不占位。 */
+/* 一行一对：上面是项本身（开关 / 名字 / 原语 / 兼容性 / 说明 / 放哪屏），
+   展开时下面接着这个榜的设置面板（BoardEditor）。 */
+.blk-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* 项行：第一行是开关 / 名称 / 原语 / 「模板不支持」/ 动作，第二行留给说明。
+   名字单独占满一行的剩余宽度 —— 原来是「名字 1fr、说明 1.2fr」并排，
+   在 42% 宽度的左栏里名字会被压到 0px，只能看见两三个字。 */
 .blk-item {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto auto minmax(0, 1.6fr);
+  grid-template-columns: 20px minmax(0, 1fr) auto auto auto;
+  grid-template-areas:
+    "sw name prim nope slot"
+    "sw desc desc desc desc";
   align-items: center;
-  gap: 8px;
+  gap: 2px 8px;
   padding: 3px 0;
   min-width: 0;
+  cursor: grab;
+}
+
+.blk-item .blk-switch {
+  grid-area: sw;
+}
+
+.blk-item .blk-name {
+  grid-area: name;
+}
+
+.blk-item .blk-prim {
+  grid-area: prim;
+}
+
+.blk-item .blk-nope {
+  grid-area: nope;
+}
+
+.blk-item .blk-slot {
+  grid-area: slot;
+}
+
+.blk-item .blk-desc {
+  grid-area: desc;
+}
+
+.blk-item:active {
+  cursor: grabbing;
 }
 
 /* 当前模板画不出来的项：整行压低、开关置灰但**不 disabled** ——
@@ -1997,12 +1908,133 @@ async function doExport(force = false) {
   white-space: nowrap;
 }
 
-@media (max-width: 760px) {
-  .bc-glance {
-    margin-left: 0;
+.blk-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.blk-placed {
+  padding: 1px 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.blk-add {
+  padding: 4px 7px;
+  font-weight: 700;
+}
+
+.blk-btoggle {
+  padding: 4px 7px;
+  white-space: nowrap;
+}
+
+/* 榜的设置面板：就是原来 88 张榜卡里的「调整」抽屉，现在折在对应项下面 */
+.blk-board {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2, var(--panel));
+  padding: 10px 12px;
+}
+
+.board-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.board-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-move {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+/* 兜底组：候选包里有、分析项目录里没有的榜 */
+.orphan-domain .blk-dtoggle {
+  visibility: hidden;
+}
+
+.orphan-item {
+  grid-template-areas:
+    "sw name count slot"
+    "sw desc desc desc";
+  cursor: default;
+}
+
+.orphan-item > .pill {
+  grid-area: count;
+}
+
+/* ------------------------------------------------------------- 底部操作条 */
+.select-bar {
+  position: sticky;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 18px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.7);
+}
+
+.bar-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/*: 底部条上的模板下拉比别处窄一点 —— 操作条一行里已经挤了四个控件 */
+.bar-template .select-sm {
+  padding: 5px 26px 5px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  max-width: 15ch;
+}
+
+/* --------------------------------------------------------------- 窄屏收敛 */
+@media (max-width: 1180px) {
+  .sel-main {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  /* 窄屏：说明换到第二行，开关行不溢出 */
+  /* 单列时底部操作条会折成两三行，96px 的下边距不够，正文最后一行会被压在条底下。 */
+  .select-page {
+    padding-bottom: 168px;
+  }
+
+  .sel-left-body {
+    max-height: none;
+  }
+
+  .topbar-actions {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 760px) {
   .blk-dhead {
     grid-template-columns: 24px minmax(0, 1fr) auto;
     grid-template-areas:
@@ -2026,36 +2058,23 @@ async function doExport(force = false) {
     grid-area: actions;
   }
 
-  .blk-items {
-    padding-left: 10px;
-  }
-
-  .blk-item {
-    grid-template-columns: 20px minmax(0, 1fr) auto auto;
+  .blk-item,
+  .orphan-item {
+    grid-template-columns: 20px minmax(0, 1fr) auto;
     grid-template-areas:
-      "sw name prim nope"
-      "sw desc desc desc";
-    row-gap: 2px;
+      "sw name slot"
+      "sw desc desc"
+      "sw prim nope";
+    row-gap: 3px;
   }
 
-  .blk-switch {
-    grid-area: sw;
-  }
-
-  .blk-name {
-    grid-area: name;
-  }
-
-  .blk-prim {
-    grid-area: prim;
-  }
-
-  .blk-nope {
-    grid-area: nope;
+  .orphan-item {
+    grid-template-areas:
+      "sw name slot"
+      "sw desc desc";
   }
 
   .blk-desc {
-    grid-area: desc;
     white-space: normal;
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -2066,107 +2085,20 @@ async function doExport(force = false) {
     max-width: none;
   }
 
-  .glance-top {
-    flex-basis: 100%;
+  .sel-topbar {
+    position: static;
   }
-
-  .bc-fields {
-    grid-template-columns: 1fr;
-    align-items: stretch;
-  }
-
-  .row-head {
-    display: none;
-  }
-
-  .row-line {
-    grid-template-columns: 34px 24px 1fr 34px 52px;
-    grid-template-areas:
-      "rank av name pin drop"
-      "rank av disp drop2 drop3";
-  }
-
-  .row-line > :nth-child(3) {
-    grid-area: name;
-  }
-
-  .row-line > :nth-child(4) {
-    grid-area: disp;
-  }
-}
-
-/* --------------------------------------------------- 模板与模式（§5.2） */
-.mode-card {
-  display: grid;
-  gap: 10px;
-}
-
-.mode-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
-  align-items: flex-end;
-}
-
-.mode-field {
-  display: grid;
-  gap: 6px;
-}
-
-.mode-pick {
-  gap: 6px;
-}
-
-.mode-tabs {
-  display: inline-flex;
-  padding: 3px;
-  gap: 3px;
-  border: 1px solid var(--line, #d8dde6);
-  border-radius: 10px;
-  background: var(--surface-2, #f6f8fb);
-}
-
-.mode-tab {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 5px 12px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.mode-tab small {
-  font-size: 11px;
-  opacity: 0.65;
-}
-
-.mode-tab.on {
-  background: var(--surface-1, #fff);
-  box-shadow: 0 1px 2px rgb(15 23 42 / 12%);
-  font-weight: 600;
-}
-
-.mode-tab:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.mode-card code {
-  margin-left: 4px;
-  padding: 1px 5px;
-  border-radius: 5px;
-  background: var(--surface-2, #f1f4f9);
-  font-size: 11px;
 }
 
 @media (max-width: 640px) {
-  .mode-row {
+  .topbar-row {
     flex-direction: column;
     align-items: stretch;
   }
+
+  .topbar-actions {
+    margin-left: 0;
+  }
 }
+
 </style>
