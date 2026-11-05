@@ -24,7 +24,7 @@
 这里按「锚点存在且唯一」做字符串替换（indexOf + 切片），**不是 replace()**：
 payload 是 JSON，里面会出现 $&、$' 这类字符，Python 的 str.replace 虽然不吃
 替换模式，但正则替换（re.sub）会 —— 仓库里已经因为这件事踩过一次坑
-（design/build-single.js 的注释）。所以这里一律切片拼接，不用正则做替换。
+（_archive/old-trees/design/build-single.js 的注释）。所以这里一律切片拼接，不用正则做替换。
 
 单文件版与网页版的唯一差别
 --------------------------

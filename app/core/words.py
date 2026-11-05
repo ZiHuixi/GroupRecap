@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """新词发现（PMI + 邻接熵）与词组二次合并。
 
-从 work/new/analyzer.py 的 _discover_new_words / _merge_word_pairs /
+从 _archive/old-trees/work/new/analyzer.py 的 _discover_new_words / _merge_word_pairs /
 _reprocess_word_frequency 移植，保留全部质量闸门：
 
 * _is_plausible_word 的语言学先验（首尾虚词、重复片段、已知词拼接）

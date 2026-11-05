@@ -641,7 +641,7 @@ export async function exportPlan(id: string): Promise<PlanExportResult> {
 }
 
 /* ------------------------------------------------------- 报告模板（单文件 HTML） */
-// 模板是 design/templates/<id>/ 下的一整套静态文件，由后端拼成单文件 HTML
+// 模板是 _archive/old-trees/design/templates/<id>/ 下的一整套静态文件（现役副本在 templates/<id>/），由后端拼成单文件 HTML
 // （app/render/templates.py）：css / js / 数据 / 头像 / 取舍全部内联，可以拷走后
 // file:// 直开。与上面的 exportReportHtml 不是一回事 —— 那个导出的是 Vue 报告页的壳。
 
