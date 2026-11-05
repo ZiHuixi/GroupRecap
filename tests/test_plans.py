@@ -896,3 +896,109 @@ def test_page_id_re_is_the_one_the_editor_uses() -> None:
     """前后端同一个形状：小写字母开头、字母数字与连字符、不超过 32 位。"""
 
     assert PAGE_ID_RE.pattern == r"^[a-z][a-z0-9-]{0,31}$"
+
+def test_plan_pages_keeps_spans() -> None:
+    """占比是 PLAN-SELECT §2.2 的可选契约：给了就原样留下来。
+
+    没说占比的块不补默认值 —— 缺省就是 1 列，写出来只是噪音，还会让老 plan 的
+    输出多一个键（老 plan 必须逐字节不变）。
+    """
+
+    row = plan_pages(
+        {
+            "pages": [
+                dict(PAGE_HEAD, blocks=[COUNT, NIGHT, CHAIN], columns=3, spans={COUNT: 3, NIGHT: 2})
+            ]
+        }
+    )[0]
+    assert row["spans"] == {COUNT: 3, NIGHT: 2}
+
+    #: span = 1 是显式写的「就一列」，与「没写」在语义上等价，但用户给了就留着。
+    one = plan_pages({"pages": [dict(PAGE_HEAD, spans={COUNT: 1})]})[0]
+    assert one["spans"] == {COUNT: 1}
+
+
+def test_spans_cannot_exceed_columns() -> None:
+    """span 落在 1..columns 之外一律丢；整屏没有合法占比时**不写这个键**。**
+
+    列数没写 / 不合法时按 1 列算 —— 那时只有 span = 1 站得住，与「没写列数就排
+    1 列」的渲染行为一致。bool 不算 int（Python 里 True 就是 1）。
+    """
+
+    over = plan_pages({"pages": [dict(PAGE_HEAD, columns=2, spans={COUNT: 3})]})[0]
+    assert "spans" not in over
+
+    #: 越界的那条丢掉，合法的邻居留着 —— 不因为是同一屏就连坐。
+    mixed = plan_pages(
+        {
+            "pages": [
+                dict(
+                    PAGE_HEAD,
+                    blocks=[COUNT, NIGHT],
+                    columns=2,
+                    spans={COUNT: 2, NIGHT: 7},
+                )
+            ]
+        }
+    )[0]
+    assert mixed["spans"] == {COUNT: 2}
+
+    for bad in (0, -1, MAX_PAGE_COLUMNS + 1, True, "2", 2.5):
+        row = plan_pages({"pages": [dict(PAGE_HEAD, columns=2, spans={COUNT: bad})]})[0]
+        assert "spans" not in row, bad
+
+    #: 没写列数（= 1 列）时 span = 2 站不住，但 span = 1 还在。
+    implicit = plan_pages({"pages": [dict(PAGE_HEAD, spans={COUNT: 2})]})[0]
+    assert "spans" not in implicit
+    kept = plan_pages({"pages": [dict(PAGE_HEAD, spans={COUNT: 1})]})[0]
+    assert kept["spans"] == {COUNT: 1}
+
+
+def test_spans_drops_unknown_blocks() -> None:
+    """占比的 key 必须真的在这一屏的 blocks 里 —— 块被删了，占比自然失效。**
+
+    这里与「块清单保留原文」不同：块清单是纯排版、认不出来的先留着，而占比是
+    对**这一屏已有块**的修饰，指不到块就没意义（渲染端也只会按 blockId 取）。
+    """
+
+    row = plan_pages(
+        {
+            "pages": [
+                dict(
+                    PAGE_HEAD,
+                    blocks=[COUNT, NIGHT],
+                    columns=2,
+                    spans={COUNT: 2, "不存在.的块": 2, "": 1},
+                )
+            ]
+        }
+    )[0]
+    assert row["spans"] == {COUNT: 2}
+
+    #: 全都指不到块 → 整个键不落（不是留一个空 dict）。
+    none = plan_pages({"pages": [dict(PAGE_HEAD, columns=2, spans={"zzz": 2})]})[0]
+    assert "spans" not in none
+
+    #: spans 不是 Mapping 时当没写。
+    for junk in ([], "2", 3, None):
+        assert "spans" not in plan_pages({"pages": [dict(PAGE_HEAD, spans=junk)]})[0], junk
+
+
+def test_spans_survive_roundtrip(tmp_path: Path) -> None:
+    """裁形 → 落盘 → 读回，占比一个字节都不丢。
+
+    这条盯的是「前端能存、后端读丢」那类静默丢字段：normalize_plan 只要把 spans
+    漏掉，用户在编辑器里拖过的宽度下次打开就没了，而且不报错。
+    """
+
+    pages = [
+        dict(PAGE_HEAD, blocks=[COUNT, NIGHT], columns=3, spans={COUNT: 3, NIGHT: 2}),
+        {"id": "detail", "blocks": [CHAIN], "spans": {CHAIN: 1}},
+    ]
+    plan = normalize_plan({"version": 2, "pages": pages}, [], [COUNT, NIGHT, CHAIN])
+    assert plan["pages"][0]["spans"] == {COUNT: 3, NIGHT: 2}
+    assert plan["pages"][1]["spans"] == {CHAIN: 1}
+
+    root = tmp_path / "plans"
+    write_plan(root, "rid", plan)
+    assert read_plan(root, "rid") == plan

@@ -306,14 +306,18 @@ def _scene_row(scene: Mapping[str, Any], index: int) -> Dict[str, Any]:
     """把 manifest 里的一屏裁成前端编辑器认的形状。
 
     只取画得出东西的字段：屏 id / 标签 / 标题 / 副题 / 图标 / 配色 / 权重 /
-    列数 / 块清单 / 限额。manifest 里其余字段（比如模板自己塞的私有键）一律
-    不透传 —— 编辑器不该看到它画不出来的东西。
+    列数 / 块清单 / 限额 / 逐模块配置。manifest 里其余字段（比如模板自己塞的
+    私有键）一律不透传 —— 编辑器不该看到它画不出来的东西。
+
+    ``specs`` 是 PLAN-SELECT §2.3 的逐模块配置：`{ "<blockId>": {...} }`，
+    原样交给前端编辑器，再经 plan 回到 ``engine.js`` 的 ``scene.specs``。
+    它是**可选**键，manifest 没写就一个字节都不多 —— 老模板的形状不变。
     """
 
     blocks = [str(item) for item in scene.get("blocks") or [] if isinstance(item, str)]
     columns = scene.get("columns")
     limits = scene.get("limits") if isinstance(scene.get("limits"), dict) else {}
-    return {
+    row = {
         "id": str(scene.get("id") or ("scene-%d" % (index + 1))),
         "label": str(scene.get("label") or ""),
         "title": str(scene.get("title") or ""),
@@ -325,6 +329,13 @@ def _scene_row(scene: Mapping[str, Any], index: int) -> Dict[str, Any]:
         "blocks": blocks,
         "limits": {str(k): v for k, v in limits.items()},
     }
+    #: 逐模块配置：只收 Mapping，键必须是字符串的块 id。空 dict 不落键。
+    specs = scene.get("specs")
+    if isinstance(specs, Mapping):
+        cleaned = {str(k): v for k, v in specs.items() if isinstance(k, str) and k}
+        if cleaned:
+            row["specs"] = cleaned
+    return row
 
 
 def template_pages(template_id: object, root: Optional[Path] = None) -> List[Dict[str, Any]]:

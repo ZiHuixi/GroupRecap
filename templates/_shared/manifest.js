@@ -338,6 +338,30 @@
    * 默认表，再拿 plan.pages 覆盖顺序、块清单、列数、标题。
    * 没有 pages（老 plan / 从没进过编辑器）时一个字节都不变。
    */
+  // 一屏几列（1..4，缺省 1）—— 下面 spansOf 的上限也用它
+  function colsOf(sc) {
+    var c = sc && sc.columns;
+    return (typeof c === "number" && c >= 1 && c <= 4) ? Math.floor(c) : 1;
+  }
+
+  // 屏内占比 {blockId: 1..columns}（PLAN-SELECT §2.2）。与后端 plans.py 的
+  // _page_spans / 前端 plan.ts 的 normalizeSpans 同一条规矩，但这里是**渲染前的
+  // 最后一道**：裁形已在两端做过，这里只做防御（key 必须在这屏的 blocks 里）。
+  function spansOf(raw, blocks, cols) {
+    if (!isObj(raw)) return {};
+    var allowed = {};
+    (blocks || []).forEach(function (id) { allowed[id] = true; });
+    var out = {};
+    Object.keys(raw).forEach(function (k) {
+      var v = raw[k];
+      if (!allowed[k]) return;
+      if (typeof v !== "number" || v !== Math.floor(v)) return;
+      if (v < 1 || v > cols) return;
+      out[k] = v;
+    });
+    return out;
+  }
+
   function planScenes(man, plan, opts) {
     var o = opts || {};
     var onSet = o.onSet;                 // (blockId) -> bool，由 plan 算出
@@ -359,7 +383,7 @@
       ? pages.filter(isObj).map(function (page) {
           var seed = base[page.id] || {};
           var row = {};
-          ["id", "label", "title", "lede", "glyph", "accent", "foot", "limits", "columns", "weight"].forEach(function (k) {
+          ["id", "label", "title", "lede", "glyph", "accent", "foot", "limits", "columns", "weight", "spans", "specs"].forEach(function (k) {
             if (seed[k] !== undefined) row[k] = seed[k];
           });
           row.id = page.id;
@@ -368,6 +392,9 @@
           });
           if (typeof page.columns === "number") row.columns = page.columns;
           if (typeof page.weight === "number") row.weight = page.weight;
+          // 占比（§2.2）与逐模块配置（§2.3）：两者都是可选键，缺省时行为一字不变
+          if (isObj(page.spans)) row.spans = page.spans;
+          if (isObj(page.specs)) row.specs = page.specs;
           // 块清单以 plan 为准：用户在编辑器里挪过的块，不该被模板默认值拽回来
           row.blocks = isArr(page.blocks) ? page.blocks : [];
           return row;
@@ -379,7 +406,9 @@
       // 屏内按权重降序；同权重保持书写顺序
       var decorated = blocks.map(function (id, i) { return { id: id, w: w(id), i: i }; });
       decorated.sort(function (a, b) { return b.w - a.w || a.i - b.i; });
-      return {
+      var cols = colsOf(sc);
+      var ids = decorated.map(function (d) { return d.id; });
+      var scene = {
         id: sc.id,
         label: sc.label || sc.id,
         title: sc.title || sc.label || sc.id,
@@ -388,13 +417,19 @@
         accent: sc.accent || "yolk",
         foot: sc.foot || "",
         limits: isObj(sc.limits) ? sc.limits : {},
-        columns: typeof sc.columns === "number" && sc.columns >= 1 && sc.columns <= 4 ? Math.floor(sc.columns) : 1,
-        blocks: decorated.map(function (d) { return d.id; }),
+        columns: cols,
+        blocks: ids,
         weight: typeof sc.weight === "number" ? sc.weight : 50,
         origIndex: idx,
         isCover: sc.id === "cover",
         isEnd: sc.id === "end"
       };
+      // 两个可选键：没有就不放（老 plan / 老 manifest 的 scene 形状一字不变）。
+      // 被 onSet 过滤掉的块在 spans 里留个没用的键无害 —— buildScene 只按 blockId 取。
+      var spans = spansOf(sc.spans, ids, cols);
+      if (Object.keys(spans).length) scene.spans = spans;
+      if (isObj(sc.specs) && Object.keys(sc.specs).length) scene.specs = sc.specs;
+      return scene;
     });
 
     // cover 恒首、end 恒尾，中间按权重降序（同权重保持书写顺序）
