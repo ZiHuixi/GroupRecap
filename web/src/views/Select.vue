@@ -14,6 +14,7 @@ import { useRouter } from 'vue-router'
 import Avatar from '../components/Avatar.vue'
 import BoardCard from '../components/BoardCard.vue'
 import ReanalyzeBox from '../components/ReanalyzeBox.vue'
+import PageEditor from '../components/PageEditor.vue'
 import {
   avatarUrl, exportImages, exportPlan, exportTemplateHtml, fetchBlocks, fetchCandidates, fetchPlan,
   fetchReport, fetchTemplateDetail, fetchTemplates, savePlan
@@ -22,7 +23,8 @@ import type { TemplateDetail, TemplateInfo } from '../api'
 import { boardHint, buildBoards, setReport } from '../store'
 import {
   applyPlanView, buildPlan, countBlockChanges, diffBlocks, expandPlan, isBlankSpec, isFullPlan,
-  loadRemembered, mergeRemembered, planMode, planTemplate, rowKey, saveRemembered
+  loadRemembered, mergeRemembered, planMode, planPages, pagesFromTemplate, planTemplate, rowKey,
+  saveRemembered
 } from '../lib/plan'
 import type { ModeWhitelist } from '../lib/plan'
 import { dateRange, num } from '../lib/format'
@@ -30,7 +32,7 @@ import { boardSummary } from '../lib/summary'
 import type { BoardSummary } from '../lib/summary'
 import type {
   BlockDomain, BlockSpec, BoardEntry, BoardView, DesignUnit, Plan, PlanBlock, PlanBoard, PlanCell,
-  PlanMode, Report
+  PlanMode, PlanPage, Report
 } from '../types'
 import type { Remembered } from '../lib/plan'
 
@@ -116,6 +118,28 @@ const modeBase = computed<Record<string, boolean>>(() => {
   return out
 })
 
+/* ---------------------------------------------------- 模块化编辑器（§5.3） */
+// 排版只描述**分屏**：哪几屏、每屏放哪些块、几列。内容永远来自候选包 + blocks 段。
+// pages 为 null = 用户还没动过排版，界面照模板 layout 显示；一动就接管。
+const planPagesState = ref<PlanPage[] | null>(null)
+/** 模板推荐的分屏（GET /api/templates/{id} 的 pages）。 */
+const templatePages = computed<PlanPage[]>(() => pagesFromTemplate(templateDetail.value?.pages ?? []))
+
+/** 界面现在显示的分屏：用户排过就用用户的，没排过就用模板的。 */
+const shownPages = computed<PlanPage[]>(() => planPagesState.value ?? templatePages.value)
+/** 用户到底动过排版没有。 */
+const pagesTouched = computed(() => planPagesState.value !== null)
+
+function onPagesChange(next: PlanPage[]) {
+  planPagesState.value = next
+  scheduleSave()
+}
+
+function onPagesReset() {
+  planPagesState.value = null
+  scheduleSave()
+}
+
 /** 标准模式会装多少项（界面提示用）。 */
 const standardCount = computed(
   () => blockSpecs.value.filter((item) => (modeWhitelist.value?.standardItems ?? []).includes(item.key)).length
@@ -183,6 +207,9 @@ function onPlanTemplateChange(event: Event) {
   const wanted = (event.target as HTMLSelectElement | null)?.value ?? ''
   planTemplateId.value = wanted
   templateId.value = wanted
+  //: 换模板 = 换整套分屏。用户自己排的版是照旧模板的块排的，留着会得到一堆
+  //: 「这一屏放的是新模板里不存在的块」，所以直接丢掉、回到新模板的排版。
+  planPagesState.value = null
   void loadTemplateDetail(wanted)
   applyMode(planModeValue.value, wanted)
 }
@@ -477,7 +504,8 @@ const plan = computed<Plan>(() =>
     specs.value,
     blockChanges.value,
     planTemplateId.value,
-    planModeValue.value
+    planModeValue.value,
+    planPagesState.value ?? undefined
   )
 )
 /** 有改动才不是全量（全量时导出的就是老样子）。 */
@@ -687,6 +715,10 @@ async function load() {
       templateId.value = wantedTemplate
       await loadTemplateDetail(wantedTemplate)
     }
+
+    //: 分屏：存档 plan 里排过版就用它（空数组也算 —— 那是用户把屏全删了）；
+    //: 没写过 = null，界面照模板 layout 显示，直到用户真的动一下。
+    planPagesState.value = planPages(saved)
 
     //: 只读一次 localStorage：榜与项级开关都从同一份「上次的选择」里种。
     const remembered = saved ? null : loadRemembered()
@@ -1169,6 +1201,19 @@ async function doExport(force = false) {
           <code v-for="key in modeWhitelist.unsupported" :key="key">{{ key }}</code>
         </p>
       </section>
+
+      <!-- 模块化编辑器（PLAN-207 §5.3）：左半屏模块库、右半屏成品页。
+           排版只决定「哪几屏、每屏放哪些块」，内容永远来自候选包 + 分析项开关。 -->
+      <PageEditor
+        v-if="showBlocks"
+        :pages="shownPages"
+        :modules="blockSpecs"
+        :units="blockUnits"
+        :off="blockOn"
+        :touched="pagesTouched"
+        @change="onPagesChange"
+        @reset="onPagesReset"
+      />
 
       <!-- 预览：与导出的 JSON 走同一套规则（applyPlanView 是后端 apply_plan 的镜像） -->
       <section v-if="showPreview" class="card card-lg preview rise">

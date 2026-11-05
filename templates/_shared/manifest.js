@@ -331,7 +331,13 @@
   }
 
   /* 按 manifest 的 layout + theme.weights 排出实际要画的屏与块（§8 五条规则）。
-   * plan 用来判断「这块被用户关了没有」。 */
+   * plan 用来判断「这块被用户关了没有」。
+   *
+   * 模块化编辑器（PLAN-207 §5.3）：plan 里带 `pages` 时，**分屏以 plan 为准**，
+   * manifest.layout 退化成「每个屏 id 的默认长相」。所以这里先按 id 建一张
+   * 默认表，再拿 plan.pages 覆盖顺序、块清单、列数、标题。
+   * 没有 pages（老 plan / 从没进过编辑器）时一个字节都不变。
+   */
   function planScenes(man, plan, opts) {
     var o = opts || {};
     var onSet = o.onSet;                 // (blockId) -> bool，由 plan 算出
@@ -341,7 +347,34 @@
       return typeof v === "number" ? v : 50;
     };
 
-    var scenes = (man.layout || []).map(function (sc, idx) {
+    // 屏 id -> manifest 里的默认长相（用户新加的屏没有这一项，字段就全空）
+    var base = {};
+    (man.layout || []).forEach(function (sc) {
+      if (isObj(sc) && typeof sc.id === "string" && !base[sc.id]) base[sc.id] = sc;
+    });
+
+    // plan.pages 是显式排版；空数组 = 用户把屏全删了，同样以 plan 为准
+    var pages = (isObj(plan) && isArr(plan.pages)) ? plan.pages : null;
+    var source = pages
+      ? pages.filter(isObj).map(function (page) {
+          var seed = base[page.id] || {};
+          var row = {};
+          ["id", "label", "title", "lede", "glyph", "accent", "foot", "limits", "columns", "weight"].forEach(function (k) {
+            if (seed[k] !== undefined) row[k] = seed[k];
+          });
+          row.id = page.id;
+          ["label", "title", "lede", "glyph", "accent"].forEach(function (k) {
+            if (typeof page[k] === "string" && page[k]) row[k] = page[k];
+          });
+          if (typeof page.columns === "number") row.columns = page.columns;
+          if (typeof page.weight === "number") row.weight = page.weight;
+          // 块清单以 plan 为准：用户在编辑器里挪过的块，不该被模板默认值拽回来
+          row.blocks = isArr(page.blocks) ? page.blocks : [];
+          return row;
+        })
+      : (man.layout || []);
+
+    var scenes = source.map(function (sc, idx) {
       var blocks = (sc.blocks || []).filter(function (id) { return onSet ? onSet(id) : true; });
       // 屏内按权重降序；同权重保持书写顺序
       var decorated = blocks.map(function (id, i) { return { id: id, w: w(id), i: i }; });

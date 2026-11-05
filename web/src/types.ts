@@ -300,6 +300,25 @@ export interface PlanBlock {
 /** v1 时代的旧名（一个榜的覆写）。v2 里它与 PlanBlock 是同一个东西。 */
 export type PlanBoard = PlanBlock
 
+/**
+ * 一屏（模块化编辑器的最小单位，PLAN-207 §5.3）。
+ * id 会拼进 DOM，所以后端用 PAGE_ID_RE 严格校验形状。
+ */
+export interface PlanPage {
+  id: string
+  /** 这一屏放哪些分析项。空数组 = 这一屏暂时没内容（中间屏会被引擎跳过） */
+  blocks: string[]
+  /** 一屏几列，1–4；缺省 = 模板里这屏的默认值 */
+  columns?: number
+  /** 排序权重，越大越靠前；缺省 = 模板里这屏的默认值 */
+  weight?: number
+  label?: string
+  title?: string
+  lede?: string
+  glyph?: string
+  accent?: string
+}
+
 /** 两种取舍模式（PLAN-207 §5.2）。闭集，后端认不出来就当作没写。 */
 export type PlanMode = 'standard' | 'custom'
 
@@ -318,6 +337,13 @@ export interface Plan {
    * **不写 mode = 走 v2 的逐项覆写规矩**（完全按 defaultOn，模板不参与）。
    */
   mode?: PlanMode
+  /**
+   * 模块化编辑器（PLAN-207 §5.3）排出来的分屏。
+   * **不写 = 照模板 manifest 的 layout 排**（老行为，一个字节都不变）；
+   * **空数组 = 用户把屏全删了**，是显式状态，与「没写」不是一回事。
+   * 这一段只描述排版，内容永远来自候选包 + blocks 段。
+   */
+  pages?: PlanPage[]
 }
 
 /* ----------------------------------------------------- 分析项目录（GET /api/blocks） */

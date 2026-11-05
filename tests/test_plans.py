@@ -29,6 +29,10 @@ import pytest
 from app.render.blocks import _row_key
 from app.render.plans import (
     CELL_FIELDS,
+    MAX_PAGE_BLOCKS,
+    MAX_PAGE_COLUMNS,
+    MAX_PAGES,
+    PAGE_ID_RE,
     MODE_CUSTOM,
     MODE_STANDARD,
     PLAN_MODES,
@@ -40,6 +44,7 @@ from app.render.plans import (
     mode_defaults,
     normalize_plan,
     plan_mode,
+    plan_pages,
     plan_path,
     plan_template,
     read_plan,
@@ -796,3 +801,98 @@ def test_apply_plan_without_mode_is_unchanged() -> None:
     report = _report()
     assert apply_plan(report, None) is report
     assert apply_plan(report, {"version": 2}) is report
+
+
+# --------------------------------------------------------------- 模块化编辑器（§5.3）
+
+#: 一屏最少要两个字段：id 与 blocks。别的都是可选的「长相」。
+PAGE_HEAD = {"id": "cover", "blocks": [COUNT]}
+
+
+def test_plan_pages_reads_the_whole_row() -> None:
+    """四个字段全部读出来，且 weight 收成 int。"""
+
+    out = plan_pages({"pages": [dict(PAGE_HEAD, columns=3, weight=7, label="封面")]})
+    assert out == [{"id": "cover", "blocks": [COUNT], "columns": 3, "weight": 7, "label": "封面"}]
+
+
+def test_plan_pages_keeps_unknown_blocks() -> None:
+    """块清单是纯排版，认不出来的块**保留原文**。
+
+    编辑器可能在候选包还没读到的时候就把屏改好；真正的「这块有没有数据」由
+    渲染端按 blockAvailable 判，后端不该在这里替它删。
+    """
+
+    out = plan_pages({"pages": [{"id": "cover", "blocks": ["msg.count", "不存在.的块"]}]})
+    assert out[0]["blocks"] == ["msg.count", "不存在.的块"]
+
+
+def test_plan_pages_drops_ids_that_are_not_shaped_like_a_scene() -> None:
+    """id 会被拼进 DOM id，形状不合规的一律丢；重复的只留第一屏。"""
+
+    out = plan_pages(
+        {
+            "pages": [
+                {"id": "Cover", "blocks": []},
+                {"id": "有中文", "blocks": []},
+                {"id": "cover", "blocks": [COUNT]},
+                {"id": "cover", "blocks": [NIGHT]},
+            ]
+        }
+    )
+    assert [row["id"] for row in out] == ["cover"]
+    assert out[0]["blocks"] == [COUNT]
+
+
+def test_plan_pages_dedups_blocks_and_caps_them() -> None:
+    """屏内块去重、上限 MAX_PAGE_BLOCKS；屏数上限 MAX_PAGES。"""
+
+    blocks = [COUNT] * 3 + [str(i) for i in range(MAX_PAGE_BLOCKS + 5)]
+    row = plan_pages({"pages": [{"id": "cover", "blocks": blocks}]})[0]
+    assert len(row["blocks"]) == MAX_PAGE_BLOCKS
+    assert row["blocks"][0] == COUNT
+
+    many = [{"id": "s%d" % i, "blocks": []} for i in range(MAX_PAGES + 10)]
+    assert len(plan_pages({"pages": many})) == MAX_PAGES
+
+
+def test_plan_pages_only_accepts_a_legal_column_count() -> None:
+    """列数只认 1–MAX_PAGE_COLUMNS 的整数，别的当没写（渲染端自己兜底成 1）。"""
+
+    for bad in (0, MAX_PAGE_COLUMNS + 1, True, "3", 2.5):
+        row = plan_pages({"pages": [dict(PAGE_HEAD, columns=bad)]})[0]
+        assert "columns" not in row, bad
+
+
+def test_plan_pages_empty_list_is_not_the_same_as_absent() -> None:
+    """空数组 = 用户把屏全删了，是显式状态；返回空列表而不是 None。"""
+
+    assert plan_pages({"pages": []}) == []
+    assert plan_pages({}) == []
+    assert plan_pages(None) == []
+
+
+def test_normalize_keeps_pages_only_when_the_key_was_given() -> None:
+    """按「有没有给这个键」判，不按长度判 —— 删光所有屏也要落盘。"""
+
+    with_pages = normalize_plan({"version": 2, "pages": [dict(PAGE_HEAD)]}, [], [COUNT])
+    assert with_pages["pages"] == [{"id": "cover", "blocks": [COUNT]}]
+
+    emptied = normalize_plan({"version": 2, "pages": []}, [], [COUNT])
+    assert emptied == {"version": 2, "pages": []}
+
+    without = normalize_plan({"version": 2}, [], [COUNT])
+    assert "pages" not in without
+
+
+def test_normalize_pages_does_not_survive_a_broken_shape() -> None:
+    """pages 给了但不是数组 → 当成空列表（不是「没写」）。"""
+
+    plan = normalize_plan({"version": 2, "pages": "不是数组"}, [], [COUNT])
+    assert plan["pages"] == []
+
+
+def test_page_id_re_is_the_one_the_editor_uses() -> None:
+    """前后端同一个形状：小写字母开头、字母数字与连字符、不超过 32 位。"""
+
+    assert PAGE_ID_RE.pattern == r"^[a-z][a-z0-9-]{0,31}$"

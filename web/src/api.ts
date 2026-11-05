@@ -760,6 +760,49 @@ export interface TemplateDetail extends TemplateInfo {
   fallback: string[]
   /** 后来新增的项是否自动可选：accept / reject / ask */
   future: string
+  /** 模板自己的分屏（manifest.layout，模块化编辑器的初始页）；契约在 templates.py:template_pages() */
+  pages: TemplatePage[]
+}
+
+/** 模板的一屏（后端 templates.py 的 _scene_row 裁出来的形状）。 */
+export interface TemplatePage {
+  id: string
+  label: string
+  title: string
+  lede: string
+  glyph: string
+  accent: string
+  weight: number
+  /** 1–4 */
+  columns: number
+  blocks: string[]
+  limits: Record<string, unknown>
+}
+
+/** 模板分屏（templates.py:_scene_row 的镜像）：字段逐个收口，认不出来的屏丢掉。 */
+function readPages(value: unknown): TemplatePage[] {
+  if (!Array.isArray(value)) return []
+  const out: TemplatePage[] = []
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') continue
+    const row = raw as Record<string, unknown>
+    const id = String(row.id ?? '').trim()
+    if (!id) continue
+    const limits = row.limits && typeof row.limits === 'object' ? (row.limits as Record<string, unknown>) : {}
+    out.push({
+      id,
+      label: String(row.label ?? ''),
+      title: String(row.title ?? ''),
+      lede: String(row.lede ?? ''),
+      glyph: String(row.glyph ?? ''),
+      accent: String(row.accent ?? ''),
+      weight: Number(row.weight) || 0,
+      columns: Number(row.columns) || 1,
+      blocks: readStrings(row.blocks),
+      limits
+    })
+  }
+  return out
 }
 
 /** 读一个模板的完整白名单。模板不存在 / manifest 坏了 → 404，这里抛 ApiError。 */
@@ -791,7 +834,8 @@ export async function fetchTemplateDetail(id: string): Promise<TemplateDetail> {
     adapted: readStrings(data.adapted),
     unsupported: readStrings(data.unsupported),
     fallback: readStrings(data.fallback),
-    future: String(data.future ?? 'ask')
+    future: String(data.future ?? 'ask'),
+    pages: readPages(data.pages)
   }
 }
 
