@@ -24,8 +24,8 @@ python tools\build.py
 
 | 参数 | 作用 |
 | --- | --- |
-| 无 | 正式构建：`--windowed`（双击不弹黑色控制台窗口）+ 生成 zip |
-| `--console` | 调试构建：保留控制台，能看到 traceback 和 uvicorn 日志 |
+| 无 | 正式构建：**带控制台窗口**（双击出黑窗、打印访问地址、关窗口即退出）+ 生成 zip |
+| `--windowed` | 无控制台构建（没有窗口可关，退出只剩页面按钮与 Ctrl+C，不推荐） |
 | `--no-zip` | 只出目录，不压 zip（反复迭代时省 3 秒） |
 | `--keep` | 不清 `dist/` 和 `build/`，增量重打（PyInstaller 自己会复用缓存） |
 

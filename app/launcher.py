@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""桌面壳：起本地服务 -> 用系统默认浏览器打开一个普通标签页 -> 等它退出。
+"""桌面壳：起本地服务 -> 开一个**可见的控制台窗口** -> 在窗口里打印地址 -> 等窗口被关掉。
 
 为什么不是 pywebview / Electron：
 * pywebview 打包后 pythonnet 加载 .NET 运行时失败（RuntimeError: Failed to
@@ -7,9 +7,8 @@
 * Electron 直接 100 MiB 起步。
 
 **为什么不再用 Chromium 的 --app 无边框窗口**（2026-11-02 撤掉，依据见
-docs/UX-UPGRADE-PLAN.md §1.11 第 7 条「exe 不要单独窗口，用默认浏览器当普通
-标签页」）：--app 那套曾经为了「看起来像个桌面应用」付出了四笔代价，每一笔
-都是真实事故换来的 ——
+docs/UX-UPGRADE-PLAN.md §1.11 第 7 条）：--app 那套曾经为了「看起来像个桌面
+应用」付出了四笔代价，每一笔都是真实事故换来的 ——
 
 1. 打包成 exe 后 Chrome 会以 0x80000003（STATUS_BREAKPOINT）在进 main 之前
    死掉，唯一解是加 --no-sandbox（真实的安全降级）；
@@ -20,18 +19,28 @@ docs/UX-UPGRADE-PLAN.md §1.11 第 7 条「exe 不要单独窗口，用默认浏
    挡掉 Edge 的同步确认页（它会顶掉 --app 窗口，用户看到纯白空窗）；
 4. 系统默认浏览器不是 Chromium 系（Firefox 等）时整套逻辑直接失效。
 
-普通标签页把这些全部抹平：不认浏览器、不要 profile、不要 --no-sandbox、
-不会有警告条，用户在哪个浏览器里看都行。
+所以浏览器这一侧退回到「系统默认浏览器的普通标签页」，不认浏览器、不要
+profile、不要 --no-sandbox、不会有警告条。
 
-**退出机制（普通标签页没有「窗口进程」可等）**：两条判据，谁先成立谁赢 ——
+**生命周期改由控制台窗口负责**（2026-11-05，用户反馈「双击之后没反应」）：
 
-1. 页面上点「退出程序」-> `POST /api/shutdown` -> 服务端置一个进程内的
-   Event -> 这里立刻收工（用户感知是「秒退」）；
-2. 前端心跳停了。页面每 10 秒 GET 一次 /api/alive，服务端只记一个
-   monotonic 时间戳；连着 _SILENCE_SECONDS 秒没人敲门就认定页面已关。
-   这条覆盖「用户直接把标签页关掉」这种最自然的退出方式。
+之前打包是 --windowed（没有控制台），退出只能靠页面心跳：页面每 10 秒敲一次
+/api/alive，连着 _SILENCE_SECONDS 秒没人敲门就认定页面已关。可真实机器上
+双击后浏览器确实被拉起来了，页面却一个心跳都没发，于是 180 秒后进程悄悄自杀
+—— 用户看到的现象就是「双击没反应」（服务起来了、窗口没出来、三分钟后连进程
+都没了）。
 
-心跳时间戳只活在进程内存里：刻意不持久化、不写文件、不引依赖。
+现在的规矩简单到用户能一眼看懂：
+
+* 打包用 --console，双击会出一个黑色的控制台窗口；
+* 窗口里大字打印访问地址（浏览器没自动起来也能手敲）；
+* **关掉这个控制台窗口 = 退出程序**。Windows 关控制台会给进程发
+  CTRL_CLOSE_EVENT，这里用 SetConsoleCtrlHandler 接住它、置退出信号，
+  主循环在下一个 poll 收工；就算系统随后强杀进程，服务也已经是优雅收尾路径。
+* 页面上的「退出程序」按钮（POST /api/shutdown）照旧有效，Ctrl+C 也照旧有效。
+
+心跳（/api/alive）从此只作诊断读数，不再参与退出判定 —— 这也是「180 秒自动
+退出」被删掉的原因。
 """
 
 from __future__ import annotations
@@ -43,10 +52,8 @@ import threading
 import time
 import urllib.request
 import webbrowser
-from pathlib import Path
 from typing import Callable, Optional
 
-from .infra import heartbeat
 from .infra import lifecycle
 from .infra import log as log_module
 from .infra import paths as paths_module
@@ -55,15 +62,16 @@ from .infra import paths as paths_module
 BASE_PORT = 8765
 PORT_PROBES = 20
 
-#: 前端心跳（/api/alive）多久没来就认定页面已关。
-#: 必须显著大于浏览器的后台节流上限：Chrome 对隐藏页面会把定时器压到一分钟
-#: 甚至更久一次，所以取 300 秒。用户主动点「退出程序」不受这个阈值影响。
-_SILENCE_SECONDS = 300.0
+#: 控制台关闭时 Windows 给的回调事件号（WinBase.h）。
+_CTRL_CLOSE_EVENT = 2
+_CTRL_LOGOFF_EVENT = 5
+_CTRL_SHUTDOWN_EVENT = 6
 
-#: 一次心跳都没收到时的宽限期：页面压根没加载起来（浏览器没起来、用户把
-#: 地址栏关了、或者换了个不跑 JS 的浏览器）时不能无限挂着。给到 3 分钟是因为
-#: webbrowser.open() 失败时我们只能把地址打进日志，用户手敲地址需要时间。
-_GRACE_SECONDS = 180.0
+#: 必须把 SetConsoleCtrlHandler 的回调对象钉在模块级：ctypes 的回调一旦被 GC
+#: 回收，Windows 再发事件时就会跳进已释放的内存（真实崩溃，不是理论问题）。
+_console_handler = None
+
+_BANNER_RULE = "=" * 60
 
 
 def _free_port(start: int = BASE_PORT, tries: int = PORT_PROBES) -> int:
@@ -101,8 +109,8 @@ def open_page(url: str, logger=None) -> bool:
     """用系统默认浏览器打开一个普通标签页。返回浏览器是否接受了这次请求。
 
     webbrowser.open() 只是「把 URL 交给操作系统」，返回 False 通常意味着这台
-    机器没有任何注册的浏览器。失败不致命：地址会写进日志，用户手动打开即可，
-    _wait_for_exit 那边的宽限期会替他留住服务。
+    机器没有任何注册的浏览器。失败不致命：地址已经打印在控制台窗口里了，
+    用户手敲即可。
     """
 
     opened = False
@@ -117,6 +125,102 @@ def open_page(url: str, logger=None) -> bool:
         else:
             logger.warning("没能自动打开浏览器，请手动访问：%s", url)
     return opened
+
+
+def announce(url: str, logger=None) -> str:
+    """在控制台窗口里大字打印访问地址，返回打印出去的整段文本。
+
+    这一段是用户唯一的「程序活着」的可见证据：浏览器没自动起来、页面白屏、
+    分析卡住，只要这个窗口还开着，用户就知道服务还在，并且能自己敲地址。
+    """
+
+    text = "\n".join(
+        [
+            "",
+            _BANNER_RULE,
+            "  QQReport 已经启动",
+            "",
+            "  请在浏览器里打开：",
+            "      %s" % url,
+            "",
+            "  关掉这个窗口就退出程序（数据都在这台电脑上，不联网）",
+            _BANNER_RULE,
+            "",
+        ]
+    )
+    try:
+        print(text, flush=True)
+    except Exception:  # noqa: BLE001 - 控制台流坏掉也不该让服务起不来
+        pass
+    if logger is not None:
+        logger.info("访问地址：%s（关掉控制台窗口即退出）", url)
+    return text
+
+
+def _console_window_alive() -> bool:
+    """控制台窗口还在不在。没有控制台时返回 True（没有窗口可等）。
+
+    Windows 关掉控制台窗口时进程通常会被直接终止，所以这条判据是兜底：
+    某些宿主（Windows Terminal、被重定向的控制台）会先发 CTRL_CLOSE_EVENT、
+    再给几秒宽限，这期间主循环能靠它 orderly 收尾。
+    """
+
+    if sys.platform != "win32":
+        return True
+    try:
+        import ctypes  # noqa: PLC0415 - 只有 Windows 需要
+
+        kernel32 = ctypes.windll.kernel32
+        user32 = ctypes.windll.user32
+    except Exception:  # noqa: BLE001 - 拿不到 win32 API 就别拦着退出
+        return True
+
+    try:
+        handle = kernel32.GetConsoleWindow()
+    except Exception:  # noqa: BLE001
+        return True
+    if not handle:
+        # 没有控制台：pythonw、或 --windowed 构建。没有窗口可等，别自杀。
+        return True
+    try:
+        return bool(user32.IsWindow(handle))
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def _install_console_close_handler(logger=None) -> bool:
+    """把「关控制台 / 注销 / 关机」接到进程内的退出信号上。返回是否装上。
+
+    Ctrl+C 刻意不接管（回调返回 False）：交给 Python 自己的 KeyboardInterrupt，
+    这样开发时在控制台里按 Ctrl+C 的行为和以前一模一样。
+    """
+
+    global _console_handler
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes  # noqa: PLC0415
+        from ctypes import wintypes  # noqa: PLC0415
+    except Exception:  # noqa: BLE001
+        return False
+
+    handler_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
+
+    def _on_event(event: int) -> bool:
+        if event in (_CTRL_CLOSE_EVENT, _CTRL_LOGOFF_EVENT, _CTRL_SHUTDOWN_EVENT):
+            lifecycle.request_shutdown()
+            if logger is not None:
+                logger.info("控制台窗口正在关闭，服务退出")
+            return True
+        return False
+
+    try:
+        _console_handler = handler_type(_on_event)
+        ok = bool(ctypes.windll.kernel32.SetConsoleCtrlHandler(_console_handler, True))
+    except Exception:  # noqa: BLE001
+        _console_handler = None
+        return False
+    return ok
 
 
 def run(
@@ -150,21 +254,18 @@ def run(
         return 1
     logger.info("服务已就绪：%s", url)
 
+    # 先打印地址再开浏览器：浏览器慢/失败时，用户至少立刻知道该敲什么。
+    announce(url, logger)
+    _install_console_close_handler(logger)
+
     if open_browser:
         open_page(url, logger)
 
     try:
-        if open_browser:
-            # 页面点「退出」或心跳停了 -> 直接退出。否则服务会在后台挂着，
-            # 用户下次双击会起第二个实例（端口会被 _free_port 顺延，多开无害
-            # 但会留下好几个进程）。
-            _wait_for_exit(logger, alive=thread.is_alive)
-        else:
-            # --no-browser：只起服务，靠 Ctrl+C 或 /api/shutdown 结束
-            while thread.is_alive() and not lifecycle.shutdown_requested():
-                time.sleep(0.5)
+        # 三条判据，谁先成立谁赢：页面点退出 / 服务线程死了 / 控制台窗口关了。
+        _wait_for_exit(logger, alive=thread.is_alive, console_alive=_console_window_alive)
     except KeyboardInterrupt:
-        pass
+        logger.info("收到 Ctrl+C，服务退出")
     finally:
         server.should_exit = True
         thread.join(timeout=5.0)
@@ -175,52 +276,37 @@ def _wait_for_exit(
     logger,
     *,
     alive: Optional[Callable[[], bool]] = None,
-    silence: float = _SILENCE_SECONDS,
-    grace: float = _GRACE_SECONDS,
+    console_alive: Optional[Callable[[], bool]] = None,
     poll: float = 0.5,
 ) -> None:
     """等到「用户不要了」为止。
 
-    两条判据同时用，谁先成立谁赢：
+    三条判据：
 
-    1. **显式退出**（`POST /api/shutdown`）。页面上那个「退出程序」按钮打的
-       就是它，服务端只置一个进程内的 Event。这是唯一「秒退」的路径。
-    2. **前端心跳停了**。页面每 10 秒 GET 一次 /api/alive，服务端只记一个
-       时间戳；连着 silence 秒没人敲门就认定页面已关。普通标签页模式下这是
-       覆盖「用户直接把标签页关掉」的唯一判据 —— 我们拿不到浏览器进程。
+    1. **显式退出**（POST /api/shutdown，页面上的「退出程序」按钮；或者关控制台
+       时 SetConsoleCtrlHandler 接住的 CTRL_CLOSE_EVENT）。这是唯一「秒退」的路径。
+    2. **服务线程结束**（uvicorn 自己崩了/被关掉），没有等下去的意义。
+    3. **控制台窗口没了**（console_alive）。打包成 --console 之后，那个黑色
+       窗口就是程序的开关键；关掉它 = 退出程序。
 
-    注意 silence 必须显著大于浏览器对后台标签页的定时器节流上限（隐藏久了
-    Chrome 会压到一分钟甚至更久一次），所以取 300 秒。页面在前台时心跳是
-    10 秒一次；用户主动退出走第 1 条，感知是「秒退」。
+    刻意**不再**用前端心跳判退出：真实机器上出现过「浏览器被拉起来、页面却一个
+    心跳都没发」的情况，靠心跳收尸会在 180 秒后把还活着的服务悄悄杀掉，用户
+    看到的现象就是「双击没反应」。心跳现在只留作诊断读数。
     """
-
-    beat = heartbeat.last
-    #: 心跳时间戳是 time.monotonic()，这里必须用同一个时钟比 —— 混用
-    #: time.time() 会让差值变成「墙钟减开机时长」，正负都毫无意义。
-    started = time.monotonic()
-    seen_beat = False
 
     while True:
         if lifecycle.shutdown_requested():
             logger.info("收到退出请求，服务退出")
             return
 
-        if not seen_beat and beat() > 0.0:
-            seen_beat = True
-        last = beat()
-
-        now = time.monotonic()
-        if seen_beat and now - last >= silence:
-            logger.info("前端心跳已停 %.0f 秒，认定页面已关，服务退出", now - last)
-            return
-        if not seen_beat and now - started >= grace:
-            # 一次心跳都没收到：可能是浏览器没起来 / 页面没加载出来。
-            # 没有进程可等，不能无限挂住，给一次明确的放弃。
-            logger.warning("前端 %.0f 秒内没有心跳，服务退出", grace)
-            return
         if alive is not None and not alive():
             logger.info("服务线程已结束，退出")
             return
+
+        if console_alive is not None and not console_alive():
+            logger.info("控制台窗口已关闭，退出")
+            return
+
         time.sleep(poll)
 
 
@@ -250,7 +336,7 @@ def _use_stable_event_loop() -> None:
 
     实测踩到的坑：Proactor 下 uvicorn 能绑端口、日志也打「Uvicorn running on」，
     但每一个请求都超时，服务端刷一屏
-    `OSError: [WinError 64] 指定的网络名不再可用`（accept 失败）。换成 Selector
+    OSError: [WinError 64] 指定的网络名不再可用（accept 失败）。换成 Selector
     （IOCP 的旧实现）后同样的代码立刻正常。这个坑只在「uvicorn 跑在后台线程里」
     时出现，主线程直接跑 uvicorn.run() 不会 —— 而桌面壳正好是后台线程，所以必须显式设。
     """

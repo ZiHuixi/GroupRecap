@@ -3,8 +3,8 @@
 
 用法（在本文件所在目录的上一级，也就是 qqreport/ 下执行）：
 
-    python tools/build.py                # 正式构建（windowed，双击不弹黑框）
-    python tools/build.py --console      # 调试构建（带控制台，能看到 traceback）
+    python tools/build.py                # 正式构建（带控制台窗口：双击弹出黑窗，显示地址）
+    python tools/build.py --windowed     # 无控制台构建（只在特殊场合用，没有窗口可关）
     python tools/build.py --no-zip       # 只出目录，不压 zip
     python tools/build.py --keep         # 不清 dist/build，增量重打
 
@@ -138,8 +138,13 @@ def pyinstaller_args(*, windowed: bool) -> list[str]:
         args += ["--hidden-import", mod]
     args += ["--noupx"]
     if windowed:
-        args += ["--windowed"]           # 双击不弹黑框
+        # 无控制台：没有窗口可关，退出只剩「页面点退出」与 Ctrl+C。
+        # 2026-11-05 用户实测「双击没反应」就是这条路径 —— 页面没发心跳、
+        # 180 秒后进程悄悄自杀。默认不再走它，只留给特殊场合。
+        args += ["--windowed"]
     else:
+        # 默认：带控制台。那个黑色窗口就是程序的开关键 —— 窗口里打印访问地址，
+        # 关掉窗口即退出（见 app/launcher.py 顶部说明）。
         args += ["--console"]
     args.append(str(ENTRY))
     print(f"[build] version={ver}")
@@ -214,7 +219,7 @@ def make_zip(ver: str) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="QQReport 打包脚本")
-    parser.add_argument("--console", action="store_true", help="带控制台的调试构建")
+    parser.add_argument("--windowed", action="store_true", help="无控制台构建（默认带控制台窗口）")
     parser.add_argument("--no-zip", action="store_true", help="不生成 zip")
     parser.add_argument("--keep", action="store_true", help="不清 dist/build，增量构建")
     ns = parser.parse_args(argv)
@@ -231,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"[build] 已清理 {path}")
     BUILD.mkdir(parents=True, exist_ok=True)
 
-    code = run_pyinstaller(pyinstaller_args(windowed=not ns.console))
+    code = run_pyinstaller(pyinstaller_args(windowed=ns.windowed))
     if code:
         print(f"[build] PyInstaller 失败，退出码 {code}", file=sys.stderr)
         return code

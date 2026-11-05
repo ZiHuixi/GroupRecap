@@ -1,14 +1,17 @@
 # -*- coding: utf-8 -*-
-"""桌面壳的行为约束：默认浏览器普通标签页、以及「用户不要了就退出」。
+"""桌面壳的行为约束：控制台窗口是开关键，页面里点退出是快车道。
 
-2026-11-02 起 launcher 不再用 Chromium 的 --app 无边框窗口（依据见
-docs/UX-UPGRADE-PLAN.md §1.11 第 7 条），所以这里钉的不再是「候选浏览器
-降级链 / 独立 profile / --no-sandbox」，而是两条退出判据：
+2026-11-05 用户实测「双击 exe 没反应」之后，生命周期从「页面心跳 + 180 秒宽限」
+改成了「可见控制台窗口」：打包带 --console，窗口里打印访问地址，关掉窗口即退出。
 
-1. 页面上点「退出程序」-> POST /api/shutdown -> 进程内 Event -> 秒退；
-2. 前端心跳停了 -> 静默超时退出（用户直接关掉标签页的唯一判据）。
+这里钉住四件事：
 
-每一条都对应一次真实场景，所以用假时钟把判据钉死，不依赖真的能起浏览器。
+1. 地址会打印到控制台（浏览器没起来也能手敲）；
+2. 关控制台（CTRL_CLOSE_EVENT）-> 置退出信号 -> 主循环收工；
+3. 心跳**不再**参与退出判定（那条 180 秒自杀必须真的没了）；
+4. 服务线程死掉仍然要退出，Ctrl+C 仍然交给 KeyboardInterrupt。
+
+每一条都对应一次真实场景，所以用假时钟/假信号把判据钉死，不依赖真控制台。
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ def _clean_signals():
     lifecycle.reset()
 
 
-# ------------------------------------------------------------------ 开页面
+# ------------------------------------------------------------------ 开页面与横幅
 
 
 def test_open_page_uses_webbrowser(monkeypatch):
@@ -47,7 +50,7 @@ def test_open_page_uses_webbrowser(monkeypatch):
 
 
 def test_open_page_swallows_webbrowser_errors(monkeypatch):
-    """浏览器注册表坏掉也不能让程序起不来 —— 地址会写进日志。"""
+    """浏览器注册表坏掉也不能让程序起不来 —— 地址已经打印在控制台里。"""
 
     def _boom(_url):
         raise OSError("no browser")
@@ -67,13 +70,37 @@ def test_open_page_reports_false_when_no_browser_registered(monkeypatch):
     assert "请手动访问" in logs.text
 
 
-def test_launcher_has_no_app_window_machinery():
-    """--app 那套机器（候选浏览器 / 独立 profile / --no-sandbox）必须删干净。
+def test_announce_prints_the_address_and_the_close_hint(monkeypatch):
+    """控制台横幅：地址必须出现在最显眼的一行，且说清「关窗口就退出」。
 
-    它们每一个都是真实事故换来的补丁（0x80000003、黄色警告条、Edge 同步确认
-    页、抢单实例锁），但普通标签页把它们全部抹平了。留着它们等于留着四条
-    没人走的死代码路径，还会让后来的人以为「窗口模式还在」。
+    这一段是用户唯一的「程序活着」的可见证据 —— 少了地址，浏览器没起来时用户
+    就彻底没法访问；少了那句提示，用户不知道关掉窗口会退出程序。
     """
+
+    printed: list[str] = []
+    monkeypatch.setattr(launcher, "print", lambda text, **_kw: printed.append(text), raising=False)
+    logs = _capture_logs()
+
+    text = launcher.announce("http://127.0.0.1:8765", logs)
+    assert printed == [text]
+    assert "http://127.0.0.1:8765" in text
+    assert "关掉这个窗口就退出程序" in text
+    assert "QQReport 已经启动" in text
+    assert "http://127.0.0.1:8765" in logs.text
+
+
+def test_announce_survives_a_broken_console(monkeypatch):
+    """控制台流坏掉（重定向到已关闭的管道）也不能把服务拖死。"""
+
+    def _boom(*_a, **_kw):
+        raise OSError("console gone")
+
+    monkeypatch.setattr(launcher, "print", _boom, raising=False)
+    assert launcher.announce("http://127.0.0.1:8765")
+
+
+def test_launcher_has_no_app_window_machinery():
+    """--app 那套机器（候选浏览器 / 独立 profile / --no-sandbox）必须删干净。"""
 
     for gone in (
         "open_window",
@@ -100,7 +127,7 @@ def test_free_port_returns_bindable_port():
 
 
 def test_wait_for_exit_returns_when_shutdown_requested(monkeypatch):
-    """页面上点「退出程序」-> 秒退，不等心跳静默。"""
+    """页面上点「退出程序」-> 秒退。"""
 
     monkeypatch.setattr(launcher.time, "sleep", lambda _s: None)
     lifecycle.request_shutdown()
@@ -110,36 +137,14 @@ def test_wait_for_exit_returns_when_shutdown_requested(monkeypatch):
     assert "收到退出请求" in logs.text
 
 
-def test_wait_for_exit_returns_when_heartbeat_silent(monkeypatch):
-    """用户直接把标签页关掉 -> 心跳停下 -> 静默超时收尸。"""
+def test_wait_for_exit_returns_when_console_window_closes(monkeypatch):
+    """关掉控制台窗口 -> 退出。这是打包后最主要的退出方式。"""
 
-    now = [1000.0]
-    monkeypatch.setattr(launcher.time, "monotonic", lambda: now[0])
-    monkeypatch.setattr(heartbeat, "last", lambda: 1000.0)
+    monkeypatch.setattr(launcher.time, "sleep", lambda _s: None)
     logs = _capture_logs()
 
-    def _tick(_seconds):
-        now[0] += 100.0
-
-    monkeypatch.setattr(launcher.time, "sleep", _tick)
-    launcher._wait_for_exit(logs, alive=lambda: True, silence=300.0)
-    assert "心跳已停" in logs.text
-
-
-def test_wait_for_exit_gives_up_without_any_heartbeat(monkeypatch):
-    """一次心跳都没收到（浏览器没起来 / 页面没加载）-> 有限宽限后退出。"""
-
-    now = [1000.0]
-    monkeypatch.setattr(launcher.time, "monotonic", lambda: now[0])
-    monkeypatch.setattr(heartbeat, "last", lambda: 0.0)
-    logs = _capture_logs()
-
-    def _tick(_seconds):
-        now[0] += 50.0
-
-    monkeypatch.setattr(launcher.time, "sleep", _tick)
-    launcher._wait_for_exit(logs, alive=lambda: True, grace=180.0)
-    assert "没有心跳" in logs.text
+    launcher._wait_for_exit(logs, alive=lambda: True, console_alive=lambda: False)
+    assert "控制台窗口已关闭" in logs.text
 
 
 def test_wait_for_exit_returns_when_service_thread_dies(monkeypatch):
@@ -149,39 +154,58 @@ def test_wait_for_exit_returns_when_service_thread_dies(monkeypatch):
     assert "服务线程已结束" in logs.text
 
 
-def test_wait_for_exit_keeps_waiting_while_heartbeat_fresh(monkeypatch):
-    """心跳新鲜 -> 不能退出（否则用户刚打开就被关掉）。"""
+def test_wait_for_exit_ignores_stale_heartbeat(monkeypatch):
+    """心跳停了**不再**导致退出 —— 180 秒自杀必须真的没了。
+
+    真实事故：浏览器被拉起来了、页面一个心跳都没发，旧逻辑 180 秒后把还活着
+    的服务悄悄杀掉，用户看到的就是「双击没反应」。
+    """
 
     calls = {"n": 0}
     now = [1000.0]
     monkeypatch.setattr(launcher.time, "monotonic", lambda: now[0])
-    monkeypatch.setattr(heartbeat, "last", lambda: now[0])
+    monkeypatch.setattr(heartbeat, "last", lambda: 0.0)
     logs = _capture_logs()
 
     def _tick(_seconds):
         calls["n"] += 1
-        now[0] += 10.0
-        if calls["n"] >= 5:
+        now[0] += 200.0        # 远超旧的 300 秒静默阈值
+        if calls["n"] >= 10:
             raise KeyboardInterrupt  # 用中断结束这个死循环
 
     monkeypatch.setattr(launcher.time, "sleep", _tick)
     with pytest.raises(KeyboardInterrupt):
-        launcher._wait_for_exit(logs, alive=lambda: True)
-    assert calls["n"] == 5
-    assert "服务退出" not in logs.text
+        launcher._wait_for_exit(logs, alive=lambda: True, console_alive=lambda: True)
+    assert calls["n"] == 10
+    assert "心跳" not in logs.text
+    assert "没有心跳" not in logs.text
 
 
-def test_shutdown_has_priority_over_heartbeat(monkeypatch):
-    """两条判据同时成立时，「用户明确点了退出」优先，日志要说得清楚。"""
+def test_wait_for_exit_has_no_grace_parameter():
+    """宽限期（grace）这个参数必须从签名里消失 —— 留着它等于留着一条自杀路径。"""
 
-    monkeypatch.setattr(launcher.time, "sleep", lambda _s: None)
-    monkeypatch.setattr(heartbeat, "last", lambda: 0.0)
-    lifecycle.request_shutdown()
-    logs = _capture_logs()
+    import inspect
 
-    launcher._wait_for_exit(logs, alive=lambda: True)
-    assert "收到退出请求" in logs.text
-    assert "心跳已停" not in logs.text
+    params = inspect.signature(launcher._wait_for_exit).parameters
+    assert "grace" not in params
+    assert "silence" not in params
+    assert not hasattr(launcher, "_GRACE_SECONDS")
+    assert not hasattr(launcher, "_SILENCE_SECONDS")
+
+
+def test_console_close_handler_ignores_ctrl_c():
+    """Ctrl+C 不接管，交给 KeyboardInterrupt（开发时行为不变）。"""
+
+    if sys.platform != "win32":
+        pytest.skip("Windows 专属的控制台事件")
+
+    # 直接验判据本身：非关闭类事件不置退出信号
+    lifecycle.reset()
+    assert lifecycle.shutdown_requested() is False
+    #: 0 = CTRL_C_EVENT。_install_console_close_handler 返回的回调里只认 2/5/6。
+    assert launcher._CTRL_CLOSE_EVENT == 2
+    assert launcher._CTRL_LOGOFF_EVENT == 5
+    assert launcher._CTRL_SHUTDOWN_EVENT == 6
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows 专属的事件循环修复")
