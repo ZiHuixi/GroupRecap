@@ -277,7 +277,7 @@ def test_user_dict_paths_are_loaded_privately(tmp_path: Path) -> None:
 def test_missing_user_dict_raises() -> None:
     """词典文件不存在要立刻报错，而不是静默跑一份错的词典。"""
 
-    missing = os.path.join(tempfile.gettempdir(), "qqreport_no_such_dict.txt")
+    missing = os.path.join(tempfile.gettempdir(), "groupreport_no_such_dict.txt")
     with pytest.raises(FileNotFoundError):
         Segmenter(SegmentOptions(user_dict_paths=(missing,)))
 
@@ -302,7 +302,7 @@ def test_load_stopwords_skips_comments_and_blanks() -> None:
 def test_load_stopwords_missing_file_returns_empty_set() -> None:
     """文件不存在返回空集而不是抛错：停用词只是「少一层过滤」。"""
 
-    missing = os.path.join(tempfile.gettempdir(), "qqreport_no_stopwords.txt")
+    missing = os.path.join(tempfile.gettempdir(), "groupreport_no_stopwords.txt")
     assert load_stopwords(missing) == frozenset()
 
 

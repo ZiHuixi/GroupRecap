@@ -88,7 +88,7 @@ const loadedId = ref('')
 
 //: 三级降级全失败时要说的那句人话。replace('/') 会把本页的 DOM 一起换掉，光写进
 //: loadError 用户根本看不见，所以顺手放一份到 sessionStorage 交给上传页接手显示。
-const NOTICE_KEY = 'qqreport.notice.v1'
+const NOTICE_KEY = 'groupreport.notice.v1'
 
 /** 后端最近一份「文件还在」的报告 id；读不出来就返回空串。 */
 async function latestSavedId(): Promise<string> {

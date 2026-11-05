@@ -1,4 +1,4 @@
-# QQReport · QQ 群年度报告生成器
+# GroupReport · QQ 群年度报告生成器
 
 把一份 QQ 群聊天记录（QQ Chat Exporter 导出的 JSON）变成一份可翻阅、可分享的年度报告：
 **207 个分析项**（23 个域：群史 / 作息 / 消息 / 用词 / 四类表情 / 话题 / 社交网络 / 关系 /
@@ -97,7 +97,7 @@
   - `private`（默认）：什么都不隐藏。报告只在本机看，藏起来只会让自己看不懂。
   - `share`：隐藏群号、QQ 号、资源 URL、文件名。
   - `public`：在 `share` 基础上再隐藏群名、精确时间、头像，并把 QQ 号换成「群友 01」这样的**稳定假名**（同一个人在同一份报告里始终是同一个代号）。
-- **数据目录有明确规则**：优先用程序目录下的 `data/`（绿色版，拷贝即走）；不可写时退到 `%LOCALAPPDATA%\QQReport`；**绝不写临时目录、当前工作目录或用户主目录**。可用 `--data-dir` 或环境变量 `QQREPORT_DATA_DIR` 覆盖。
+- **数据目录有明确规则**：优先用程序目录下的 `data/`（绿色版，拷贝即走）；不可写时退到 `%LOCALAPPDATA%\GroupReport`；**绝不写临时目录、当前工作目录或用户主目录**。可用 `--data-dir` 或环境变量 `GROUPREPORT_DATA_DIR` 覆盖。
 - **零上传**：除「AI 点评」这一个可选功能外，程序不发任何网络请求；AI 点评默认关闭，只有你自己填了 API Key 才会调用，且只发送榜单摘要，不发送原始聊天记录。
 
 ---
@@ -148,11 +148,11 @@ npm run build        # vue-tsc 类型检查 + vite build + 生成单文件版
 
 ### 2.3 桌面版（推荐给非开发者）
 
-到 Releases 下载 `QQReport-v2.0.0-win64.zip`，解压到任意目录，双击 `QQReport.exe` 即可。
+到 Releases 下载 `GroupReport-v2.0.0-win64.zip`，解压到任意目录，双击 `GroupReport.exe` 即可。
 双击后会弹出一个黑色控制台窗口，**窗口里会打印访问地址**（形如 `http://127.0.0.1:8765`），
 浏览器一般会自动打开；万一没打开，把这个地址粘到浏览器地址栏就行。
 **关掉这个控制台窗口就退出程序**（页面上也有「退出程序」按钮）。
-绿色版：整个目录拷走就能用，数据在 `QQReport/data/`。
+绿色版：整个目录拷走就能用，数据在 `GroupReport/data/`。
 
 自己打包：
 
@@ -162,7 +162,7 @@ python tools/build.py --windowed   # 无控制台构建（没有窗口可关，�
 python tools/build.py --no-zip     # 只出目录，不压 zip
 ```
 
-产物 `dist/QQReport/QQReport.exe` + 同级 `web/dist/`，另有一个 `dist/QQReport-v2.0.0-win64.zip`。
+产物 `dist/GroupReport/GroupReport.exe` + 同级 `web/dist/`，另有一个 `dist/GroupReport-v2.0.0-win64.zip`。
 
 ---
 
@@ -174,7 +174,7 @@ python tools/build.py --no-zip     # 只出目录，不压 zip
 | --- | --- | --- |
 | 后端 | Flask + `backend/app.py` | FastAPI + `app/server.py` |
 | 前端 | `frontend/`（旧脚手架） | `web/`（Vue 3 + Vite + TS） |
-| 存储 | MySQL（可选 JSON） | SQLite（`data/qqreport.db`），无需外部服务 |
+| 存储 | MySQL（可选 JSON） | SQLite（`data/groupreport.db`），无需外部服务 |
 | 启动 | `start.bat` 拉起前后端两个进程 | `python -m app.main`，单进程 |
 | 报告 | Jinja2 模板服务器渲染 | 后端算数据、前端渲染、可导出单文件 HTML |
 | 解析 | 读 `content.text`（渲染结果） | 读 `elements`（真实零件） |
@@ -186,9 +186,9 @@ python tools/build.py --no-zip     # 只出目录，不压 zip
   不留兼容层、不留 `if old_version`、不留 deprecated 分支。
 - **要看旧实现**：完整归档在 git tag `upstream-base`，`git checkout upstream-base` 即可。
 - **数据目录**：v1 把产物写到 `runtime_outputs/` 和 `exports/`；v2 统一在 `data/`
-  （`uploads/` / `reports/` / `candidates/` / `plans/` / `exports/` / `cache/` / `logs/` + `qqreport.db`）。
+  （`uploads/` / `reports/` / `candidates/` / `plans/` / `exports/` / `cache/` / `logs/` + `groupreport.db`）。
   升级不需要迁移旧数据，两边互不干扰；旧目录留着不影响运行。
-- **v1 的 Docker 部署没有了**。v2 是桌面应用（`QQReport.exe`），不以服务端形态分发；
+- **v1 的 Docker 部署没有了**。v2 是桌面应用（`GroupReport.exe`），不以服务端形态分发；
   `upstream-base` 里的 Dockerfile 随时可以拿回来，但它跑的是 v1 的代码。
 
 ---
@@ -196,7 +196,7 @@ python tools/build.py --no-zip     # 只出目录，不压 zip
 ## 4. 目录结构
 
 ```text
-qqreport/
+repo/
 ├─ app/                     # v2 主程序（Python 包）
 │  ├─ main.py               # 入口：解析参数、起服务、开窗口
 │  ├─ launcher.py           # uvicorn 启动器（挑端口 / 等就绪 / 打开浏览器）
@@ -317,10 +317,10 @@ PYTHONIOENCODING=utf-8 python -m pytest tests/ -q
 
 其中 P0 / P1 级的**全部已修**并补了回归用例，剩下的都是「不影响正确性、但值得记一笔」的行为说明。
 
-需要真数据的用例统一打 `@pytest.mark.real`，并靠环境变量 `QQREPORT_REAL_EXPORT` 指向真实导出文件后才会跑：
+需要真数据的用例统一打 `@pytest.mark.real`，并靠环境变量 `GROUPREPORT_REAL_EXPORT` 指向真实导出文件后才会跑：
 
 ```bash
-QQREPORT_REAL_EXPORT=/path/to/export.json python -m pytest tests/ -q -m real
+GROUPREPORT_REAL_EXPORT=/path/to/export.json python -m pytest tests/ -q -m real
 ```
 
 ### 5.4 代码检查
@@ -440,7 +440,7 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 
 - 除了可选的「AI 点评」，程序不发起任何外部网络请求。
 - AI 点评默认关闭；开启需要你自己填 API Key（存在本机设置里），且只发送**已经算好的榜单摘要**，不发送原始聊天记录。
-- 数据目录只写 `<程序目录>/data` 或 `%LOCALAPPDATA%\QQReport`，**不写临时目录、不写当前工作目录、不写用户主目录**。
+- 数据目录只写 `<程序目录>/data` 或 `%LOCALAPPDATA%\GroupReport`，**不写临时目录、不写当前工作目录、不写用户主目录**。
 - 上传的原始导出文件在你**删除报告**时会一起清掉（`DELETE /api/reports/{id}` 顺手删 `data/uploads/<id>.json`）；
   只删除报告文件、不删索引的情况不会发生 —— 反过来「索引删不掉但文件删掉了」是允许的，文件没了就算没了。
   `data/candidates/<id>/`（候选包）与 `data/exports/<id>-*`（导出产物）也一起清除：前者是分析中间产物，

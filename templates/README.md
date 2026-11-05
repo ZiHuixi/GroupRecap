@@ -143,7 +143,7 @@ cloud / calendar），`engine.js:rendererFor(kind)` 只查 `QQ_BLOCKS_PRIM[kind]
 `python -m app.main` 起服务，要么用 `design/templates/build-single.js` 打一份单文件）。
 
 > 注意：**`data.js` / `plan.js` 不进打包**（`tools/build.py` 的 `copy_templates()` 只拷 `templates/`，
-> 而这两个文件在 `design/templates/emoji/` 下；`qqreport/templates/emoji/` 里没有它们）。
+> 而这两个文件在 `design/templates/emoji/` 下；`repo/templates/emoji/` 里没有它们）。
 > 打包版的单文件导出由后端注入真实数据，不读这两个文件。
 
 ---

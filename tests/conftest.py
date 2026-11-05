@@ -3,7 +3,7 @@
 
 约定：
 * 所有夹具**只产合成数据**，绝不读 exports/ 下的真实导出；
-* 需要真数据的用例一律打 `@pytest.mark.real`，并用 QQREPORT_REAL_EXPORT 跳过。
+* 需要真数据的用例一律打 `@pytest.mark.real`，并用 GROUPREPORT_REAL_EXPORT 跳过。
 """
 
 from __future__ import annotations

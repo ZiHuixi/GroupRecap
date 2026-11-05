@@ -248,6 +248,6 @@ export function safeFilename(name: string, fallback = '报告'): string {
 export async function exportNodeToPng(node: HTMLElement, options: PngOptions = {}): Promise<number> {
   const dataUrl = await domToPngDataUrl(node, options)
   const base64 = dataUrl.split(',')[1] ?? ''
-  downloadDataUrl(dataUrl, (options.filename || 'qqreport') + '.png')
+  downloadDataUrl(dataUrl, (options.filename || 'groupreport') + '.png')
   return Math.round((base64.length * 3) / 4)
 }

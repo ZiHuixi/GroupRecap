@@ -207,6 +207,6 @@ def start_job(
             job.finished_at = time.time()
             job.push("error", {"message": job.error, "traceback": traceback.format_exc()})
 
-    thread = threading.Thread(target=worker, name="qqreport-" + report_id, daemon=True)
+    thread = threading.Thread(target=worker, name="groupreport-" + report_id, daemon=True)
     thread.start()
     return job

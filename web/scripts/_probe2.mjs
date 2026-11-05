@@ -10,7 +10,7 @@ mkdirSync(outDir, { recursive: true })
 const BASE = process.env.BASE || 'http://127.0.0.1:4174'
 const PORT = 9335
 const bin = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
-const profile = join(tmpdir(), 'qqreport-t2-' + process.pid)
+const profile = join(tmpdir(), 'groupreport-t2-' + process.pid)
 const browser = spawn(bin, ['--headless=new', '--disable-gpu', '--no-first-run', '--hide-scrollbars',
   '--window-size=1440,1000', '--remote-debugging-port=' + PORT, '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""QQReport v2 性能基准：分阶段计时 + 中位数。
+"""GroupReport v2 性能基准：分阶段计时 + 中位数。
 
 用途
 ----
@@ -63,7 +63,7 @@ import unicodedata
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-ROOT = Path(__file__).resolve().parents[1]        # qqreport/
+ROOT = Path(__file__).resolve().parents[1]        # repo/
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -225,7 +225,7 @@ def print_table(rows: List[Dict[str, object]], stages: List[str], total: Dict[st
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="QQReport 性能基准：分阶段计时，取中位数",
+        description="GroupReport 性能基准：分阶段计时，取中位数",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="例：python tools/bench.py --runs 3 --json bench.json",
     )

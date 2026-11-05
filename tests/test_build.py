@@ -63,9 +63,9 @@ def test_build_cli_defaults_to_console(monkeypatch):
     import tempfile
 
     with tempfile.TemporaryDirectory() as tmp:
-        dist = Path(tmp) / "QQReport"
+        dist = Path(tmp) / "GroupReport"
         dist.mkdir()
-        (dist / "QQReport.exe").write_bytes(b"x")
+        (dist / "GroupReport.exe").write_bytes(b"x")
         monkeypatch.setattr(build, "DIST", Path(tmp))
         monkeypatch.setattr(build, "BUILD", Path(tmp) / "build")
 

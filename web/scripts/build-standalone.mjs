@@ -42,17 +42,17 @@ if (!out.includes('<style>') || !out.includes(safe(js).slice(0, 80))) {
   process.exit(1)
 }
 
-out = out.replace('<head>', () => '<head>\n    <meta name="generator" content="qqreport-web standalone">')
+out = out.replace('<head>', () => '<head>\n    <meta name="generator" content="groupreport-web standalone">')
 
 // 数据占位：后端出「自包含 HTML」（GET /api/report/{id}/html）时，会把下面这
 // 个带引号的字符串整体替换成报告 JSON。带引号是必须的——单独一个裸标识符在
 // 没被替换时会抛 ReferenceError，整页白屏；写成字符串则只是个无害的值，
 // 前端 looksLikeReport() 判为假，正常显示上传页。
 out = out.replace('</body>', () =>
-  '  <script>window.__REPORT_MOCK__ = "__QQREPORT_DATA__";</script>\n  </body>'
+  '  <script>window.__REPORT_MOCK__ = "__GROUPREPORT_DATA__";</script>\n  </body>'
 )
 
-if (!out.includes('__QQREPORT_DATA__')) {
+if (!out.includes('__GROUPREPORT_DATA__')) {
   console.error('✘ 没插进数据占位符：模板里找不到 </body>')
   process.exit(1)
 }

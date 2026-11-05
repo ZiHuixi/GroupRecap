@@ -41,7 +41,7 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
     database = db_module.init(data_paths.db)
     database.migrate()
 
-    app = FastAPI(title="QQReport", version=__version__, docs_url=None, redoc_url=None)
+    app = FastAPI(title="GroupReport", version=__version__, docs_url=None, redoc_url=None)
     #: 本 app 自己的数据目录与数据库；接口层优先用它（见 api/reports.py 的 _paths）
     app.state.paths = data_paths
     app.state.db = database

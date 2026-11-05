@@ -53,7 +53,7 @@ runtime_outputs/
 *.db
 *.db-wal
 *.db-shm
-*.qqreport
+*.groupreport
 *.bundle
 *.zip
 

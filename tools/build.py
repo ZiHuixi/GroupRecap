@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""QQReport v2 打包脚本（PyInstaller onedir）。
+"""GroupReport v2 打包脚本（PyInstaller onedir）。
 
-用法（在本文件所在目录的上一级，也就是 qqreport/ 下执行）：
+用法（在本文件所在目录的上一级，也就是 repo/ 下执行）：
 
     python tools/build.py                # 正式构建（带控制台窗口：双击弹出黑窗，显示地址）
     python tools/build.py --windowed     # 无控制台构建（只在特殊场合用，没有窗口可关）
@@ -9,10 +9,10 @@
     python tools/build.py --keep         # 不清 dist/build，增量重打
 
 产物：
-    dist/QQReport/QQReport.exe           可双击的主程序
-    dist/QQReport/web/dist/              前端静态资源（必须在 exe 同级，见下方说明）
-    dist/QQReport/templates/             报告模板（同上，必须在 exe 同级）
-    dist/QQReport-v<version>-win64.zip   整个 QQReport 目录的压缩包
+    dist/GroupReport/GroupReport.exe           可双击的主程序
+    dist/GroupReport/web/dist/              前端静态资源（必须在 exe 同级，见下方说明）
+    dist/GroupReport/templates/             报告模板（同上，必须在 exe 同级）
+    dist/GroupReport-v<version>-win64.zip   整个 GroupReport 目录的压缩包
 
 为什么 web/dist 与 templates 要单独摆到 exe 同级：
     app/infra/paths.py 的 program_dir() 打包后返回 **exe 所在目录**，
@@ -34,10 +34,10 @@ import time
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]          # qqreport/
+ROOT = Path(__file__).resolve().parents[1]          # repo/
 DIST = ROOT / "dist"
 BUILD = ROOT / "build"
-NAME = "QQReport"
+NAME = "GroupReport"
 ENTRY = ROOT / "tools" / "entry.py"
 
 #: 本机装了但这份程序一行都没用到的重依赖。
@@ -218,7 +218,7 @@ def make_zip(ver: str) -> Path:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="QQReport 打包脚本")
+    parser = argparse.ArgumentParser(description="GroupReport 打包脚本")
     parser.add_argument("--windowed", action="store_true", help="无控制台构建（默认带控制台窗口）")
     parser.add_argument("--no-zip", action="store_true", help="不生成 zip")
     parser.add_argument("--keep", action="store_true", help="不清 dist/build，增量构建")

@@ -33,7 +33,7 @@ function findBrowser() {
   return hit
 }
 
-const profile = join(tmpdir(), 'qqreport-smoke-' + process.pid)
+const profile = join(tmpdir(), 'groupreport-smoke-' + process.pid)
 mkdirSync(outDir, { recursive: true })
 
 const browser = spawn(

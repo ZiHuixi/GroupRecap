@@ -1,4 +1,4 @@
-# qqreport-web · QQ 群聊年度报告前端
+# groupreport-web · QQ 群聊年度报告前端
 
 Vue 3 + Vite + TypeScript（`<script setup>`）的纯前端渲染层。它吃后端产出的 `report.json`，
 把一年的群聊数据渲染成一份**校对用**的年度报告页。交付物（单文件 HTML）由报告模板产出，
@@ -167,8 +167,8 @@ web/
 3. `store.setSurface()` 由 `router.ts` 的 `beforeEach` 按路由 meta 写入 `data-surface`，
    报告 / 成员 / 候选 / 取舍四个页面是 `report`，其余是 `workspace`。
 4. 需要临时覆盖报告页变量时用 `store.applySurfaceVars({...})`（写进只匹配报告页的
-   `<style id="qqreport-surface-vars">`）；传 `undefined` 清空，回到兜底深色。
-5. `localStorage['qqreport.settings.v1']` 现在只存 `aiEnabled` / `apiKey` / `avatarSource`。
+   `<style id="groupreport-surface-vars">`）；传 `undefined` 清空，回到兜底深色。
+5. `localStorage['groupreport.settings.v1']` 现在只存 `aiEnabled` / `apiKey` / `avatarSource`。
 
 ---
 

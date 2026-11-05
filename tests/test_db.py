@@ -9,7 +9,7 @@
 * 模块级 init()/get() 的进程级单例。
 
 约定：
-* 每个用例都用 tmp_path 下的全新库文件，绝不复用 data/qqreport.db；
+* 每个用例都用 tmp_path 下的全新库文件，绝不复用 data/groupreport.db；
 * 不 mock sqlite3，直接读写真实文件；
 * 需要改动模块级 _DB 的用例一律用 monkeypatch，保证结束后自动还原。
 """
@@ -438,7 +438,7 @@ def test_get_auto_inits_from_paths(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(dbmod, "_DB", None)
 
     class FakePaths:
-        db = tmp_path / "auto" / "qqreport.db"
+        db = tmp_path / "auto" / "groupreport.db"
 
     monkeypatch.setattr(paths_mod, "get", lambda: FakePaths())
 

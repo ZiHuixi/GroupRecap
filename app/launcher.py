@@ -143,7 +143,7 @@ def announce(url: str, logger=None) -> str:
         [
             "",
             _BANNER_RULE,
-            "  QQReport 已经启动",
+            "  GroupReport 已经启动",
             "",
             "  请在浏览器里打开：",
             "      %s" % url,

@@ -4,7 +4,7 @@
 规则（用户第 19 条：不留兼容层，只留一套最简单逻辑）：
 
 1. 优先用「程序所在目录 / data」——绿色版，整个文件夹可以拷走。
-2. 那个目录不可写（例如装在 Program Files）时，退到 %LOCALAPPDATA%\\QQReport。
+2. 那个目录不可写（例如装在 Program Files）时，退到 %LOCALAPPDATA%\\GroupReport。
 3. 只在这两个位置写，绝不写 %TEMP%、当前工作目录、用户主目录。
 
 启动时把解析结果打印到日志，出问题第一时间能看见。
@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-APP_NAME = "QQReport"
+APP_NAME = "GroupReport"
 
 
 def is_frozen() -> bool:
@@ -103,7 +103,7 @@ def _build(root: Path, portable: bool) -> DataPaths:
         candidates=root / "candidates",
         plans=root / "plans",
         exports=root / "exports",
-        db=root / "qqreport.db",
+        db=root / "groupreport.db",
         portable=portable,
     )
 
@@ -114,7 +114,7 @@ def resolve(*, override: Optional[str] = None) -> DataPaths:
     if override:
         return _build(Path(override).expanduser().resolve(), portable=False)
 
-    env = os.environ.get("QQREPORT_DATA_DIR")
+    env = os.environ.get("GROUPREPORT_DATA_DIR")
     if env:
         return _build(Path(env).expanduser().resolve(), portable=False)
 

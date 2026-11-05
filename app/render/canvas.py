@@ -52,9 +52,9 @@ _FONT_FILES: Dict[str, Tuple[str, ...]] = {
     ),
 }
 
-#: 字体搜索目录。QQREPORT_FONT_DIR 给打包版与用户自备字体留一个入口。
+#: 字体搜索目录。GROUPREPORT_FONT_DIR 给打包版与用户自备字体留一个入口。
 _FONT_DIRS: Tuple[str, ...] = (
-    os.environ.get("QQREPORT_FONT_DIR", ""),
+    os.environ.get("GROUPREPORT_FONT_DIR", ""),
     os.path.join(os.environ.get("WINDIR") or os.path.join("C:", "Windows"), "Fonts"),
     "/usr/share/fonts",
     "/usr/local/share/fonts",

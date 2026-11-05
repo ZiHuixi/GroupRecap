@@ -34,7 +34,7 @@ const browser = spawn(
     '--hide-scrollbars',
     '--window-size=1440,1000',
     '--remote-debugging-port=' + PORT,
-    '--user-data-dir=' + join(tmpdir(), 'qqreport-preview-' + process.pid),
+    '--user-data-dir=' + join(tmpdir(), 'groupreport-preview-' + process.pid),
     'about:blank'
   ],
   { stdio: 'ignore' }
@@ -119,7 +119,7 @@ async function main() {
   ws.close()
   browser.kill()
   try {
-    rmSync(join(tmpdir(), 'qqreport-preview-' + process.pid), { recursive: true, force: true })
+    rmSync(join(tmpdir(), 'groupreport-preview-' + process.pid), { recursive: true, force: true })
   } catch {
     /* ignore */
   }

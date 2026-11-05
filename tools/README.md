@@ -1,7 +1,7 @@
-# QQReport v2 打包说明
+# GroupReport v2 打包说明
 
 把 v2 的 FastAPI 后端 + 已构建好的前端，打成 **onedir** 形式的 Windows 可执行程序：
-解压 `dist/QQReport-v2.0.0-win64.zip`，双击 `QQReport.exe`，浏览器自动打开界面。
+解压 `dist/GroupReport-v2.0.0-win64.zip`，双击 `GroupReport.exe`，浏览器自动打开界面。
 不需要用户装 Python、不需要装依赖、不需要联网。
 
 ## 快速开始
@@ -14,11 +14,11 @@ python tools\build.py
 
 | 路径 | 内容 |
 | --- | --- |
-| `dist/QQReport/QQReport.exe` | 主程序，双击即用 |
-| `dist/QQReport/_internal/` | Python 运行时、三方库、jieba 词典等（PyInstaller 6.x 的默认布局） |
-| `dist/QQReport/web/dist/` | 前端静态资源，**必须在 exe 同级**（见下） |
-| `dist/QQReport/data/` | 首次运行自动生成的数据目录（portable 模式） |
-| `dist/QQReport-v2.0.0-win64.zip` | 上面整个目录的压缩包，对外发布用这个 |
+| `dist/GroupReport/GroupReport.exe` | 主程序，双击即用 |
+| `dist/GroupReport/_internal/` | Python 运行时、三方库、jieba 词典等（PyInstaller 6.x 的默认布局） |
+| `dist/GroupReport/web/dist/` | 前端静态资源，**必须在 exe 同级**（见下） |
+| `dist/GroupReport/data/` | 首次运行自动生成的数据目录（portable 模式） |
+| `dist/GroupReport-v2.0.0-win64.zip` | 上面整个目录的压缩包，对外发布用这个 |
 
 ## 参数
 
@@ -72,22 +72,22 @@ onedir 直接使用解包后的文件，删除安装目录即可卸载。
 `app/infra/paths.py` 的解析顺序：
 
 1. `--data-dir <路径>`
-2. 环境变量 `QQREPORT_DATA_DIR`
+2. 环境变量 `GROUPREPORT_DATA_DIR`
 3. `<exe 同级>/data`（**能写就用，portable=True**）
-4. `%LOCALAPPDATA%\QQReport`（exe 放在 Program Files 之类只读位置时的兜底）
+4. `%LOCALAPPDATA%\GroupReport`（exe 放在 Program Files 之类只读位置时的兜底）
 
 第 3 条让整个程序变成绿色的：解压到 U 盘、桌面、任意目录都能跑，
-所有状态（`uploads/`、`reports/`、`cache/`、`logs/`、`qqreport.db`）都在同一个
+所有状态（`uploads/`、`reports/`、`cache/`、`logs/`、`groupreport.db`）都在同一个
 `data` 目录里，删掉程序目录就全没了。
 
 ## 验证
 
 ```bash
 # 启动并看健康检查
-dist\QQReport\QQReport.exe --no-browser --port 8000
+dist\GroupReport\GroupReport.exe --no-browser --port 8000
 curl http://127.0.0.1:8000/api/health
 
 # 端到端：上传一份导出走同步分析
-python bench_v2/pack/qqr/smoke.py qqreport/dist/QQReport/QQReport.exe bench_v2/pack/qqr/smoke_qce.json
+python bench_v2/pack/qqr/smoke.py repo/dist/GroupReport/GroupReport.exe bench_v2/pack/qqr/smoke_qce.json
 ```
 
