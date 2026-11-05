@@ -193,6 +193,35 @@ def test_wait_for_exit_has_no_grace_parameter():
     assert not hasattr(launcher, "_SILENCE_SECONDS")
 
 
+def test_close_handler_waits_for_the_main_loop_to_finish():
+    """关窗回调不能立刻返回 —— Windows 会在几秒后强杀进程（实测 0xC000013A）。
+
+    所以回调要等 `lifecycle.wait_done()`，主循环收工后在 finally 里
+    `mark_done()`，两边对上，uvicorn 才有机会走 orderly 收尾。
+    """
+
+    assert launcher._CLOSE_GRACE_SECONDS > 0
+    assert launcher._CLOSE_GRACE_SECONDS <= 5.0
+
+    #: 主循环收工之后 wait_done 必须立刻返回（不阻塞、不超时）
+    lifecycle.mark_done()
+    assert lifecycle.shutdown_done() is True
+    assert lifecycle.wait_done(0.01) is True
+
+    lifecycle.reset()
+    assert lifecycle.shutdown_done() is False
+    assert lifecycle.wait_done(0.01) is False
+
+
+def test_run_marks_done_after_the_service_stops(monkeypatch):
+    """run() 的 finally 必须置 mark_done，否则关窗回调要干等到宽限超时。"""
+
+    import inspect
+
+    source = inspect.getsource(launcher.run)
+    assert "mark_done" in source
+
+
 def test_console_close_handler_ignores_ctrl_c():
     """Ctrl+C 不接管，交给 KeyboardInterrupt（开发时行为不变）。"""
 

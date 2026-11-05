@@ -35,8 +35,9 @@ profile、不要 --no-sandbox、不会有警告条。
 * 打包用 --console，双击会出一个黑色的控制台窗口；
 * 窗口里大字打印访问地址（浏览器没自动起来也能手敲）；
 * **关掉这个控制台窗口 = 退出程序**。Windows 关控制台会给进程发
-  CTRL_CLOSE_EVENT，这里用 SetConsoleCtrlHandler 接住它、置退出信号，
-  主循环在下一个 poll 收工；就算系统随后强杀进程，服务也已经是优雅收尾路径。
+  CTRL_CLOSE_EVENT，这里用 SetConsoleCtrlHandler 接住它、置退出信号；回调
+  本身不立刻返回，而是最多等 _CLOSE_GRACE_SECONDS 秒让主循环把 uvicorn 收完
+  （不等的话系统在回调返回后几秒就强杀进程，实测退出码 0xC000013A，收尾没跑）。
 * 页面上的「退出程序」按钮（POST /api/shutdown）照旧有效，Ctrl+C 也照旧有效。
 
 心跳（/api/alive）从此只作诊断读数，不再参与退出判定 —— 这也是「180 秒自动
@@ -70,6 +71,10 @@ _CTRL_SHUTDOWN_EVENT = 6
 #: 必须把 SetConsoleCtrlHandler 的回调对象钉在模块级：ctypes 的回调一旦被 GC
 #: 回收，Windows 再发事件时就会跳进已释放的内存（真实崩溃，不是理论问题）。
 _console_handler = None
+
+#: 关窗回调最多等这么久让主循环收工。Windows 给 CTRL_CLOSE_EVENT 的宽限约 5 秒，
+#: 取 3 秒留出余量；等不到就直接返回，由系统强杀（此时也不会丢数据）。
+_CLOSE_GRACE_SECONDS = 3.0
 
 _BANNER_RULE = "=" * 60
 
@@ -211,6 +216,11 @@ def _install_console_close_handler(logger=None) -> bool:
             lifecycle.request_shutdown()
             if logger is not None:
                 logger.info("控制台窗口正在关闭，服务退出")
+            # Windows 在回调返回后只给几秒就强杀进程，实测退出码是
+            # 0xC000013A（STATUS_CONTROL_C_EXIT）—— 那说明 finally 里的
+            # server.should_exit + thread.join 压根没跑。所以这里主动等主
+            # 循环收完再返回，让 uvicorn 走 orderly 收尾。
+            lifecycle.wait_done(_CLOSE_GRACE_SECONDS)
             return True
         return False
 
@@ -269,6 +279,8 @@ def run(
     finally:
         server.should_exit = True
         thread.join(timeout=5.0)
+        # 告诉关窗回调「可以返回了」—— 它一直在 wait_done 上等着。
+        lifecycle.mark_done()
     return 0
 
 
