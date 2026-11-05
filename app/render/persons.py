@@ -46,7 +46,7 @@ from . import candidates as candidates_module
 PERSONS_FILE = "persons.json"
 
 #: 版本号。切片结构变了就 +1，读的一侧据此判断要不要重建。
-VERSION = 1
+VERSION = 3
 
 #: 一份报告最多切多少人。防一份被改坏的 senders 撑爆内存。
 MAX_PERSONS = 20000
@@ -146,17 +146,26 @@ def build_persons(
     返回结构：
 
         {
-          "version": 1,
+          "version": 3,
           "report_id": "...",
           "addressing": "uin" | "key" | "hmac",
           "count": 222,
           "group": {名字 / 时间范围 / 总条数 ...},
           "persons": {"<地址>": {key, uin, name, aliases, messageCount, share,
-                                 boards: [...], items: [...], records: [...]}}
+                                 volume: {rank, of, value, display},
+                                 items: [...], bests: [...], records: [...]}}
         }
 
-    boards / items 用数组不用字典：个人卡按固定顺序画，顺序信息一旦落到字典键
-    里就会丢（JSON 对象无序，前端要靠猜）。
+    items / bests / records 用数组不用字典：个人卡按固定顺序画，顺序信息一旦
+    落到字典键里就会丢（JSON 对象无序，前端要靠猜）。
+
+    bests 是「这个人进过前三的分析项」，由 _bests_for 从 items 的行里挑出来。
+    旧体系那 24 个 leaderboards 已随 PLAN-207 并进分析项，报告里不再有这一段，
+    所以这里也不该再去读它（读不到会静默产出 boards: []，让「上榜」恒为 0）。
+    数组顺序按 (名次, 项 id)，前端照抄即可。
+
+    volume 是「全群发言条数第几名」。它是这张卡的最低保障 —— attach 项只覆盖
+    一半人，没有它的话「发过言但从没进过任何榜单」的人会拿到一张全空的卡。
     """
 
     if address not in ADDRESS_MODES:
@@ -173,7 +182,6 @@ def build_persons(
     if len(senders) > MAX_PERSONS:
         raise ValueError("发言人超过 %d 个，个人切片不做" % MAX_PERSONS)
 
-    boards = report.get("leaderboards") if isinstance(report.get("leaderboards"), Mapping) else {}
     raw_blocks = report.get("blocks") if isinstance(report.get("blocks"), Mapping) else {}
     items = raw_blocks.get("items") if isinstance(raw_blocks.get("items"), Mapping) else {}
 
@@ -182,6 +190,10 @@ def build_persons(
     # 每个分析项先摊成「人 -> 行」的索引，避免为 222 个人把 105 个块各扫一遍
     # （那会变成 222 x 105 次遍历；一次摊平是 105 次）。
     indexed = _index_items(items)
+
+    #: 全群发言名次。attach 项只覆盖一半人 —— 光靠它会让 77 个「没上榜但确实
+    #: 在说话」的人变成空卡。名次是这张卡的最低保障：只要发过言就有名次。
+    volume_rank = _volume_ranks(senders)
 
     # 第一遍只算地址：hmac 档要把行里的 key 换成地址，那就得先把「谁是谁」
     # 全算出来，否则第二遍切卡片时查不到别人的地址。
@@ -222,8 +234,9 @@ def build_persons(
             "aliases": aliases,
             "messageCount": message_count,
             "share": _share_text(message_count, total),
-            "boards": _boards_for(boards, key, uin),
+            "volume": volume_rank.get(key, {}),
             "items": _items_for(indexed, key),
+            "bests": _bests_for(_items_for(indexed, key)),
             "records": _records_for(indexed, name, aliases),
         }
         if address == ADDRESS_HMAC:
@@ -463,31 +476,58 @@ def _index_items(items: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _boards_for(boards: Mapping[str, Any], key: str, uin: str) -> List[Dict[str, Any]]:
-    """这个人在各榜上占的那一行。没上榜的榜不出现在卡里。"""
+def _volume_ranks(senders: Sequence[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """全群发言条数名次：{人: {rank, of, value, display}}。
+
+    同条数的并列同名次（标准竞赛排名），否则第 2 名会因为别人多一条变成第 5。
+    """
+
+    rows = []
+    for sender in senders:
+        key = str(sender.get("key") or "").strip()
+        if not key:
+            continue
+        rows.append((key, _int_of(sender.get("message_count"))))
+    rows.sort(key=lambda pair: (-pair[1], pair[0]))
+
+    out: Dict[str, Dict[str, Any]] = {}
+    total = len(rows)
+    for index, (key, count) in enumerate(rows):
+        rank = index + 1
+        if index and count == rows[index - 1][1]:
+            rank = out[rows[index - 1][0]]["rank"]
+        out[key] = {
+            "rank": rank,
+            "of": total,
+            "value": count,
+            "display": "%d 条 · 第 %d 名 / 共 %d 人" % (count, rank, total),
+        }
+    return out
+
+
+def _bests_for(items: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """这个人进过前三的分析项。旧「榜」已经并进 207 个分析项，这里只是
+    把已有行按名次挑一遍 —— 不重新算任何东西。"""
 
     out: List[Dict[str, Any]] = []
-    for board_key, board in boards.items():
-        if not isinstance(board, Mapping):
-            continue
-        for entry in board.get("entries") or []:
-            if not isinstance(entry, Mapping):
+    for item in items:
+        for row in item.get("rows") or []:
+            if not isinstance(row, Mapping):
                 continue
-            entry_key = str(entry.get("sender_key") or "")
-            entry_uin = str(entry.get("uin") or "")
-            if not ((entry_key and entry_key == key) or (entry_uin and entry_uin == uin)):
+            rank = row.get("rank")
+            if not isinstance(rank, int) or rank > 3:
                 continue
             out.append(
                 {
-                    "key": str(board_key),
-                    "title": str(board.get("title") or ""),
-                    "unit": str(board.get("unit") or ""),
-                    "rank": entry.get("rank"),
-                    "value": entry.get("value"),
-                    "display": str(entry.get("display") or ""),
+                    "id": str(item.get("id") or ""),
+                    "name": str(item.get("name") or ""),
+                    "unit": str(item.get("unit") or ""),
+                    "rank": rank,
+                    "value": row.get("value"),
+                    "display": str(row.get("display") or ""),
                 }
             )
-            break
+    out.sort(key=lambda row: (row["rank"], row["id"]))
     return out
 
 

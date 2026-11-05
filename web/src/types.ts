@@ -473,17 +473,26 @@ export interface ReanalyzeResult {
 
 /* ------------------------------------------------------------ 个人页（Phase I） */
 // 契约在 app/render/persons.py。一张个人卡 = 「这个人在这场群聊里的样子」，
-// 由三部分组成：榜单上占的那一行（boards）、挂人的分析项（items）、纪录（records）。
-// **切片不重算**：它只是把已经算好的榜单与分析项按人筛出来，所以字段形状必须
-// 与 report.leaderboards / report.blocks 完全一致，前端才能复用同一套渲染。
+// 由三部分组成：进过前三的分析项（bests）、挂人的分析项（items）、纪录（records）。
+// **切片不重算**：它只是把已经算好的分析项按人筛出来，所以字段形状必须与
+// report.blocks 完全一致，前端才能复用同一套渲染。
 
-/** 榜单上的一行：这个人在这个榜里排第几。 */
-export interface PersonBoardRow {
-  /** 榜单 key（talkative / night_owl / …） */
-  key: string
-  title: string
+/** 全群发言条数名次。每个人必有，是这张卡的最低保障。 */
+export interface PersonVolume {
+  rank: number
+  /** 全群多少人参与排名 */
+  of: number
+  value: number
+  display: string
+}
+
+/** 「这个人进过前三」的一行：哪个分析项、第几名。 */
+export interface PersonBest {
+  /** 分析项 id（msg.count / time.night / …） */
+  id: string
+  name: string
   unit: string
-  rank?: number
+  rank: number
   value?: number
   display: string
 }
@@ -525,7 +534,8 @@ export interface PersonCard {
   messageCount: number
   /** 「占全群 10.3%」这种已经算好的文案，空串 = 总数为 0 算不出来 */
   share: string
-  boards: PersonBoardRow[]
+  volume: PersonVolume
+  bests: PersonBest[]
   items: PersonItem[]
   records: PersonRecord[]
 }

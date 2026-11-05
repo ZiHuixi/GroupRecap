@@ -70,9 +70,17 @@ function avatarSrc(uin?: string): string {
 }
 
 const shareText = computed(() => String(card.value?.share || ''))
-const boards = computed(() => card.value?.boards ?? [])
+/** 全群发言名次：任何发过言的人都有，所以它是「这个人在群里什么位置」的兜底。 */
+const volumeText = computed(() => String(card.value?.volume?.display || ''))
+const bests = computed(() => card.value?.bests ?? [])
 const items = computed(() => card.value?.items ?? [])
 const records = computed(() => card.value?.records ?? [])
+
+/** 最高的那个名次（没有进过前三时返回空串）。 */
+const bestRank = computed(() => {
+  const ranks = bests.value.map((row) => Number(row.rank)).filter((n) => Number.isFinite(n) && n > 0)
+  return ranks.length ? Math.min(...ranks) : 0
+})
 
 /** 卡里一条行数据的显示名。行形状来自后端 person_row / rank_rows，字段可能叫 name / label / key。 */
 function rowName(row: Record<string, unknown>): string {
@@ -182,12 +190,13 @@ watch(() => [reportId.value, address.value], load)
         <div class="tile">
           <span class="tile-label">发言条数</span>
           <strong class="tile-value num">{{ num(card.messageCount) }}</strong>
-          <span v-if="shareText" class="tile-hint">{{ shareText }}</span>
+          <span v-if="volumeText" class="tile-hint">{{ volumeText }}</span>
+          <span v-else-if="shareText" class="tile-hint">{{ shareText }}</span>
         </div>
         <div class="tile">
-          <span class="tile-label">上榜</span>
-          <strong class="tile-value num">{{ num(boards.length) }}</strong>
-          <span class="tile-hint">个榜单里有名次</span>
+          <span class="tile-label">进过前三</span>
+          <strong class="tile-value num">{{ num(bests.length) }}</strong>
+          <span class="tile-hint">{{ bestRank ? '最高第 ' + num(bestRank) + ' 名' : '个项目里有名次' }}</span>
         </div>
         <div class="tile">
           <span class="tile-label">分析项</span>
@@ -201,15 +210,15 @@ watch(() => [reportId.value, address.value], load)
         </div>
       </div>
 
-      <article v-if="boards.length" class="card card-lg rise">
+      <article v-if="bests.length" class="card card-lg rise">
         <div class="section-title">
           <span class="dot"></span>
-          <h2>在榜上的位置</h2>
+          <h2>进过前三的项目</h2>
         </div>
         <ul class="person-rows">
-          <li v-for="row in boards" :key="row.key" class="person-row">
-            <span class="row-rank num">{{ row.rank ?? '—' }}</span>
-            <span class="row-name">{{ row.title }}</span>
+          <li v-for="row in bests" :key="row.id" class="person-row">
+            <span class="row-rank num">{{ row.rank }}</span>
+            <span class="row-name">{{ row.name }}</span>
             <span class="row-value num">{{ row.display }}</span>
           </li>
         </ul>
@@ -272,8 +281,8 @@ watch(() => [reportId.value, address.value], load)
       </article>
 
       <EmptyState
-        v-if="!boards.length && !items.length && !records.length"
-        text="这个人在群里几乎不说话 —— 既没上榜，也没有分析项命中"
+        v-if="!bests.length && !items.length && !records.length"
+        text="说得不多，还没进过任何榜单 —— 上面那条名次就是他在群里的位置"
         compact
       />
     </template>
