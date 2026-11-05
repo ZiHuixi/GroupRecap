@@ -4,7 +4,7 @@
 // ② 值级只有 name / label / display，value 永远不许碰；
 // ③ plan 只有 blocks 一段（v1 的 boards 段已整体废弃）。
 
-import type { BoardEntry, BoardView, Plan, PlanBlock, PlanBoard, PlanCell } from '../types'
+import type { BoardEntry, BoardView, Plan, PlanBlock, PlanBoard, PlanCell, PlanMode } from '../types'
 
 /** 「记住上次选择」的本地键。 */
 export const REMEMBER_KEY = 'qqreport.plan.last.v1'
@@ -103,7 +103,11 @@ export function buildPlan(
   keys: string[],
   defaultKeys: string[],
   specs: Record<string, PlanBoard>,
-  blocks?: PlanBlock[]
+  blocks?: PlanBlock[],
+  /** 本次选中的模板 id；空串 = 不写进 plan（沿用后端默认） */
+  template = '',
+  /** 取舍模式；空串 = 不写 mode（走逐项覆写的老规矩） */
+  mode: PlanMode | '' = ''
 ): Plan {
   const moved = keys.some((key, index) => key !== defaultKeys[index])
   const extra = new Map<string, PlanBlock>()
@@ -149,6 +153,9 @@ export function buildPlan(
 
   const plan: Plan = { version: 2 }
   if (out.length) plan.blocks = out
+  const wanted = template.trim()
+  if (wanted) plan.template = wanted
+  if (mode) plan.mode = mode
   return plan
 }
 
@@ -220,6 +227,80 @@ export function countBlockChanges(blocks?: PlanBlock[]): number {
 /** plan 是不是「什么都没改」——是的话直接存 null（后端会删掉旧 plan，回到全量）。 */
 export function isFullPlan(plan: Plan): boolean {
   return countBlockChanges(plan.blocks) === 0
+}
+
+/* --------------------------------------------------------------- 两种模式（§5.2） */
+// 与后端 plans.py 的 plan_mode / mode_defaults / expand_plan 逐条对齐。
+// 铁律：显式写过的 on 永远优先，模式只补**没写过**的项 —— 用户手动改的
+// 不能被模板悄悄覆盖，否则「预览一套、导出另一套」。
+
+/** plan 里的模式。闭集，认不出来返回空串（= 走逐项覆写的老规矩）。 */
+export function planMode(plan: Plan | null): PlanMode | '' {
+  const raw = String(plan?.mode ?? '').trim().toLowerCase()
+  return raw === 'standard' || raw === 'custom' ? raw : ''
+}
+
+/** plan 里记着的模板 id。空串 = 导出时用后端默认模板。 */
+export function planTemplate(plan: Plan | null): string {
+  return String(plan?.template ?? '').trim()
+}
+
+/** 模板白名单三表里「标准模式装什么」需要的两个字段。 */
+export interface ModeWhitelist {
+  /** 模板点名的项（顺序即模板推荐顺序）；不在里面的项不进标准模式 */
+  standardItems: string[]
+  /** 模板明确拒绝的项：两种模式下一律不出现 */
+  unsupported: string[]
+  /** 模板声明了兜底设计（fallback 非空）—— 自定义模式才把它算进来 */
+  hasFallback: boolean
+}
+
+/**
+ * 按模板白名单算出「这一模式下每一项的缺省开关」。
+ *
+ * 标准模式 = 模板 standard_items；自定义模式 = standard_items ∪ 兜底 − unsupported。
+ * unsupported 在两种模式下都是 false。whitelist 为 null（模板读不出来）时返回空表，
+ * 调用方应报错而不是把 133 项静默全关。
+ */
+export function modeDefaults(
+  mode: PlanMode | '',
+  known: string[],
+  whitelist: ModeWhitelist | null
+): Record<string, boolean> {
+  if (!mode || !whitelist) return {}
+  const banned = new Set(whitelist.unsupported)
+  const chosen = new Set(whitelist.standardItems)
+  const out: Record<string, boolean> = {}
+  for (const key of known) {
+    if (banned.has(key)) out[key] = false
+    else if (chosen.has(key)) out[key] = true
+    else if (mode === 'custom' && whitelist.hasFallback) out[key] = true
+    else out[key] = false
+  }
+  return out
+}
+
+/**
+ * 把模式展开成显式的逐项 on（与后端 expand_plan 同一套规则）。
+ *
+ * 只补 plan 里**没写过**的 key；显式 on 永远优先。没有 mode 时原样返回。
+ * 返回的是「导出时会真正生效的 plan」—— 预览必须用它，不能用未展开的。
+ */
+export function expandPlan(plan: Plan | null, known: string[], whitelist: ModeWhitelist | null): Plan | null {
+  if (!plan) return plan
+  const mode = planMode(plan)
+  if (!mode) return plan
+  const defaults = modeDefaults(mode, known, whitelist)
+  if (!Object.keys(defaults).length) return plan
+
+  const entries = normalizeBlockList(plan.blocks)
+  const explicit = new Set(entries.map((entry) => entry.key))
+  const merged: PlanBlock[] = [...entries]
+  for (const key of Object.keys(defaults)) {
+    if (explicit.has(key)) continue
+    merged.push({ key, on: defaults[key] })
+  }
+  return { ...plan, blocks: merged }
 }
 
 /* ------------------------------------------------------------------ 本地预览 */

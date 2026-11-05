@@ -1725,6 +1725,14 @@ async def save_plan(report_id: str, request: Request) -> Dict[str, Any]:
         block_keys = blocks_module.block_keys_from(candidate)
 
     plan = plans_module.normalize_plan(payload, board_keys, block_keys)
+    #: 模板必须是装着的：plan 里记一个不存在的模板，导出时会 503，而用户那时
+    #: 已经离开取舍页了 —— 报错要报在还能改的地方。
+    wanted = plans_module.plan_template(plan)
+    if wanted:
+        try:
+            templates_module.template_dir(wanted)
+        except templates_module.TemplateError as exc:
+            raise _bad(str(exc), 400) from exc
     path = plans_module.write_plan(plans_root, report_id, plan)
     return {"ok": True, "report_id": report_id, "plan": plan, "path": str(path)}
 
@@ -1878,6 +1886,21 @@ async def list_templates(request: Request) -> Dict[str, Any]:
     return {"templates": rows, "default": default}
 
 
+@router.get("/templates/{template_id}")
+async def template_detail(template_id: str) -> Dict[str, Any]:
+    """单个模板的白名单三表（取舍页「选模板 → 选模式」用）。
+
+    与 GET /api/templates 的区别：列表那边只给下拉框要的十几个字段，这边多给
+    standard_items / unsupported / fallback / future —— 它们是「标准模式装了什么」
+    的唯一依据，前端不许自己发明这套集合。
+    """
+
+    try:
+        row = templates_module.template_detail(template_id)
+    except templates_module.TemplateError as exc:
+        raise _bad(str(exc), 404) from exc
+    return {"template": row}
+
 @router.post("/export/{report_id}/html")
 async def export_plan_html(
     report_id: str,
@@ -1902,7 +1925,9 @@ async def export_plan_html(
     report, plan = _build_final_report(report_id, request)
     target, text = _write_final_report(report_id, report, request)
 
-    wanted = str(template or "").strip()
+    #: 模板优先级：本次请求显式传的 > plan 里记着的 > 默认模板。plan 里那一份是
+    #: 用户在取舍页选过的（§5.2「先选模板 → 再选模式」），导出时不该被悄悄换掉。
+    wanted = str(template or "").strip() or plans_module.plan_template(plan)
     try:
         if not wanted:
             wanted = templates_module.default_template()
@@ -1957,7 +1982,10 @@ async def export_plan_images(
     if not _REPORT_ID_RE.match(str(report_id or "")):
         raise _bad("没有这个报告: %s" % report_id, 404)
 
-    wanted = str(template or "").strip()
+    #: 与出 HTML 同一条优先级（见 export_plan_html）。这里得先读 plan 才知道
+    #: 用户选的是哪个模板，所以顺序与出 HTML 那条相反。
+    _plan = plans_module.read_plan(_paths(request).plans, report_id)
+    wanted = str(template or "").strip() or plans_module.plan_template(_plan)
     try:
         if not wanted:
             wanted = templates_module.default_template()

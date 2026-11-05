@@ -16,20 +16,21 @@ import BoardCard from '../components/BoardCard.vue'
 import ReanalyzeBox from '../components/ReanalyzeBox.vue'
 import {
   avatarUrl, exportImages, exportPlan, exportTemplateHtml, fetchBlocks, fetchCandidates, fetchPlan,
-  fetchReport, fetchTemplates, savePlan
+  fetchReport, fetchTemplateDetail, fetchTemplates, savePlan
 } from '../api'
-import type { TemplateInfo } from '../api'
+import type { TemplateDetail, TemplateInfo } from '../api'
 import { boardHint, buildBoards, setReport } from '../store'
 import {
-  applyPlanView, buildPlan, countBlockChanges, diffBlocks, isBlankSpec, isFullPlan, loadRemembered,
-  mergeRemembered, rowKey, saveRemembered
+  applyPlanView, buildPlan, countBlockChanges, diffBlocks, expandPlan, isBlankSpec, isFullPlan,
+  loadRemembered, mergeRemembered, planMode, planTemplate, rowKey, saveRemembered
 } from '../lib/plan'
+import type { ModeWhitelist } from '../lib/plan'
 import { dateRange, num } from '../lib/format'
 import { boardSummary } from '../lib/summary'
 import type { BoardSummary } from '../lib/summary'
 import type {
   BlockDomain, BlockSpec, BoardEntry, BoardView, DesignUnit, Plan, PlanBlock, PlanBoard, PlanCell,
-  Report
+  PlanMode, Report
 } from '../types'
 import type { Remembered } from '../lib/plan'
 
@@ -72,6 +73,119 @@ const templateReady = computed(() => templates.value.length > 0)
 //: 当前选中的模板声明了 imagePlan 才出得了图；null = 这个模板不出图。
 const imagePlan = computed(() => templates.value.find((t) => t.id === templateId.value)?.images ?? null)
 const imagesReady = computed(() => !!imagePlan.value)
+/** 当前模板名（底部条只报一句用哪个）。 */
+const templateName = computed(() => templates.value.find((t) => t.id === templateId.value)?.name ?? '')
+
+/* ------------------------------------------------------- 两种模式（PLAN-207 §5.2） */
+// 用户定案的流程是「先选模板 → 再选模式」。两个模式的区别只在**项集合**：
+//   标准模式 = 模板 standard_items 说了算（用户什么都不用动）
+//   自定义模式 = standard_items ∪ 兜底 − unsupported（模板没设计的项也进来）
+// 显式改过的开关永远优先 —— 换模板/换模式不许把用户的手工选择冲掉。
+const planTemplateId = ref('')
+const planModeValue = ref<PlanMode | ''>('')
+//: 当前模板的完整白名单（GET /api/templates/{id}）。null = 还没读到 / 读失败。
+const templateDetail = ref<TemplateDetail | null>(null)
+const templateDetailError = ref('')
+const loadingDetail = ref(false)
+
+/** 白名单三表里算模式缺省要用的那几个，收成 lib/plan.ts 认的形状。 */
+const modeWhitelist = computed<ModeWhitelist | null>(() => {
+  const hit = templateDetail.value
+  if (!hit) return null
+  return {
+    standardItems: hit.standard_items ?? [],
+    unsupported: hit.unsupported ?? [],
+    hasFallback: (hit.fallback ?? []).length > 0
+  }
+})
+
+/** 这一模式下每一项的缺省开关（只对候选包真有的项算）。 */
+const modeBase = computed<Record<string, boolean>>(() => {
+  const mode = planModeValue.value
+  if (!mode) return {}
+  const known = blockSpecs.value.map((item) => item.key)
+  const wl = modeWhitelist.value
+  if (!wl) return {}
+  const out: Record<string, boolean> = {}
+  for (const key of known) {
+    if (wl.unsupported.includes(key)) out[key] = false
+    else if (wl.standardItems.includes(key)) out[key] = true
+    else if (mode === 'custom' && wl.hasFallback) out[key] = true
+    else out[key] = false
+  }
+  return out
+})
+
+/** 标准模式会装多少项（界面提示用）。 */
+const standardCount = computed(
+  () => blockSpecs.value.filter((item) => (modeWhitelist.value?.standardItems ?? []).includes(item.key)).length
+)
+/** 自定义模式会装多少项（标准集合 ∪ 兜底 − 不支持）。 */
+const customCount = computed(() => {
+  const wl = modeWhitelist.value
+  if (!wl) return 0
+  return blockSpecs.value.filter((item) => {
+    if (wl.unsupported.includes(item.key)) return false
+    return wl.standardItems.includes(item.key) || wl.hasFallback
+  }).length
+})
+
+/**
+ * 切模板 / 切模式：把**没被用户手工改过**的开关刷成新模式给的缺省值。
+ *
+ * 判定「手工改过」用当前模式基线（modeBase）与用户态（blockOn）的差集 ——
+ * 换了模式之后，原来的基线作废，但用户明确点过的那些要留着。
+ */
+function applyMode(nextMode: PlanMode | '', nextTemplate: string) {
+  const prevBase = modeBase.value
+  const before = { ...blockOn.value }
+  const touched = new Set<string>()
+  for (const item of blockSpecs.value) {
+    const key = item.key
+    if (!(key in before)) continue
+    const base = prevBase[key]
+    if (base === undefined) continue
+    if (before[key] !== base) touched.add(key)
+  }
+  planModeValue.value = nextMode
+  if (nextTemplate) planTemplateId.value = nextTemplate
+  const base = modeBase.value
+  if (!Object.keys(base).length) return
+  const next = { ...before }
+  for (const [key, value] of Object.entries(base)) {
+    if (touched.has(key)) continue
+    next[key] = value
+  }
+  blockOn.value = next
+  scheduleSave()
+}
+
+async function loadTemplateDetail(id: string) {
+  const wanted = id.trim()
+  templateDetail.value = null
+  templateDetailError.value = ''
+  if (!wanted) return
+  loadingDetail.value = true
+  try {
+    templateDetail.value = await fetchTemplateDetail(wanted)
+  } catch (err) {
+    templateDetailError.value = '模板白名单没读到：' + (err instanceof Error ? err.message : String(err))
+  } finally {
+    loadingDetail.value = false
+  }
+}
+
+function onModeChange(next: PlanMode | '') {
+  applyMode(next, planTemplateId.value)
+}
+
+function onPlanTemplateChange(event: Event) {
+  const wanted = (event.target as HTMLSelectElement | null)?.value ?? ''
+  planTemplateId.value = wanted
+  templateId.value = wanted
+  void loadTemplateDetail(wanted)
+  applyMode(planModeValue.value, wanted)
+}
 
 const showPreview = ref(false)
 const opened = ref<Record<string, boolean>>({})
@@ -143,10 +257,17 @@ const reportBlocksReady = computed(() => {
 const showBlocks = computed(() => blocksReady.value && reportBlocksReady.value)
 const blockFilter = computed(() => blockQuery.value.trim().toLowerCase())
 
-/** 每项的默认开关 —— diffBlocks 拿它当基线，plan 里只留偏离基线的项。 */
+/**
+ * 每项的基线开关 —— diffBlocks 拿它当基线，plan 里只留**偏离基线**的项。
+ *
+ * 有模式时基线是「模板 + 模式」算出来的 modeBase，不是每项的 defaultOn：
+ * 这样 plan 里记的永远是用户手工表过态的那几项，换模板/换模式不会把
+ * 上百项全都写成显式开关（后端 expand_plan 会按 template + mode 现场补）。
+ */
 const blockDefaults = computed<Record<string, boolean>>(() => {
+  const base = modeBase.value
   const out: Record<string, boolean> = {}
-  for (const item of blockSpecs.value) out[item.key] = item.defaultOn
+  for (const item of blockSpecs.value) out[item.key] = base[item.key] ?? item.defaultOn
   return out
 })
 
@@ -256,10 +377,10 @@ function setAllBlocks(on: boolean) {
   scheduleSave()
 }
 
-/** 恢复默认 = 全部回到 defaultOn（这时 plan.blocks 整段消失）。 */
+/** 恢复默认 = 全部回到基线（有模式时是模板基线；这时 plan.blocks 整段消失）。 */
 function resetBlocks() {
   const next: Record<string, boolean> = {}
-  for (const item of blockSpecs.value) next[item.key] = item.defaultOn
+  for (const item of blockSpecs.value) next[item.key] = blockDefaults.value[item.key] !== false
   blockOn.value = next
   scheduleSave()
 }
@@ -287,9 +408,15 @@ function deriveDomains(items: BlockSpec[]): BlockDomain[] {
  * 这份报告没有存档 plan 时，退到「上次的选择」（localStorage）里的 blocks：
  * 分析项 id 跨报告稳定，用户上次关掉的那几项多半还想关掉。
  */
-function seedBlocks(list: BlockSpec[], saved: Plan | null, remembered: PlanBlock[] = []) {
+function seedBlocks(
+  list: BlockSpec[],
+  saved: Plan | null,
+  remembered: PlanBlock[] = [],
+  /** 模式基线：给了就用它当初值，而不是每项的 defaultOn */
+  base: Record<string, boolean> = {}
+) {
   const on: Record<string, boolean> = {}
-  for (const item of list) on[item.key] = item.defaultOn
+  for (const item of list) on[item.key] = base[item.key] ?? item.defaultOn
   const rows = saved && Array.isArray(saved.blocks) ? saved.blocks : remembered
   for (const row of rows) {
     if (!row || typeof row.key !== 'string') continue
@@ -336,14 +463,35 @@ function unitLabel(unitId: string): string {
   return hit.name + (hit.form ? '：' + hit.form : '')
 }
 
-/** 当前界面拼出来的 plan —— 与导出时后端收到的完全一样。 */
+/**
+ * 当前界面拼出来的 plan —— 与导出时后端收到的完全一样。
+ *
+ * 注意 blockChanges 的口径：选了模式之后，plan 里记的是**用户手工改过**的那些项；
+ * 模式缺省由后端 expand_plan 按 template + mode 现场补，不落盘。
+ * 这样换模板时用户的选择不会因为「基线变了」而全部被写成显式开关。
+ */
 const plan = computed<Plan>(() =>
-  buildPlan(order.value, defaultKeys.value, specs.value, blockChanges.value)
+  buildPlan(
+    order.value,
+    defaultKeys.value,
+    specs.value,
+    blockChanges.value,
+    planTemplateId.value,
+    planModeValue.value
+  )
 )
 /** 有改动才不是全量（全量时导出的就是老样子）。 */
-const changed = computed(() => !isFullPlan(plan.value))
-/** 导出后的样子：与后端 apply_plan 同一套规则，本地先算一遍。 */
-const preview = computed<BoardView[]>(() => applyPlanView(allBoards.value, plan.value))
+const changed = computed(() => !isFullPlan(plan.value) || !!planModeValue.value)
+/**
+ * 导出后的样子：与后端 apply_plan 同一套规则，本地先算一遍。
+ * 有 mode 时必须先 expandPlan —— 后端就是「先展开模式、再 apply」，这里少一步
+ * 就会出现「预览是模板标准集、导出是另一套」。
+ */
+const preview = computed<BoardView[]>(() => {
+  const known = blockSpecs.value.map((item) => item.key)
+  const expanded = expandPlan(plan.value, known, modeWhitelist.value)
+  return applyPlanView(allBoards.value, expanded)
+})
 
 /**
  * 每个榜的只读摘要：榜首三行 + 几个聚合数字。
@@ -516,7 +664,7 @@ async function load() {
   const id = reportId.value
   error.value = ''
   loading.value = true
-  void loadTemplates()
+  const templatesTask = loadTemplates()
   try {
     if (!id) throw new Error('地址里没有报告 id')
     //: 三份并行取：候选包、已存取舍、分析项目录。目录失败在 loadBlocks 里自己咽掉。
@@ -528,10 +676,28 @@ async function load() {
     candidates.value = data
     const keys = keysOf(data)
     defaultKeys.value = keys
+
+    //: 模板与模式：存档 plan 里记着的那一份优先；没有就沿用模板清单给的默认模板。
+    await templatesTask
+    const wantedTemplate = planTemplate(saved) || templateId.value
+    const wantedMode = planMode(saved)
+    planTemplateId.value = wantedTemplate
+    planModeValue.value = wantedMode
+    if (wantedTemplate) {
+      templateId.value = wantedTemplate
+      await loadTemplateDetail(wantedTemplate)
+    }
+
     //: 只读一次 localStorage：榜与项级开关都从同一份「上次的选择」里种。
     const remembered = saved ? null : loadRemembered()
     seed(saved, keys, remembered)
-    seedBlocks(blockSpecs.value, saved, remembered ? remembered.blocks : [])
+    //: 有模式时初值是模式基线（模板说了算），不是每项的 defaultOn。
+    seedBlocks(
+      blockSpecs.value,
+      saved,
+      remembered ? remembered.blocks : [],
+      modeBase.value
+    )
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -757,10 +923,6 @@ function onUnit(key: string, event: Event) {
   setSpec(key, { unit: target ? target.value.trim().slice(0, 60) : '' })
 }
 
-function onTemplateChange(event: Event) {
-  templateId.value = (event.target as HTMLSelectElement | null)?.value ?? ''
-}
-
 /* ---------------------------------------------------------------- 导出 */
 
 /** 「先重跑」：把参数盒子展开，让用户自己点那一下（代价写在按钮上）。 */
@@ -945,6 +1107,69 @@ async function doExport(force = false) {
     <p v-else-if="loading" class="tiny muted">正在读候选包…（大群的候选包有一两兆，稍等一下）</p>
 
     <template v-else-if="candidates">
+      <!-- 模板与模式（PLAN-207 §5.2）：先选模板，再选模式。
+           标准模式 = 模板说了算（用户什么都不用动）；自定义模式 = 模板标准集 ∪ 兜底。
+           这里只决定**项集合**的缺省值，用户手工点过的开关永远优先。 -->
+      <section v-if="showBlocks" class="card mode-card rise">
+        <div class="section-title">
+          <span class="dot"></span>
+          <h2>模板与模式</h2>
+          <span class="pill">{{ planModeValue === 'custom' ? '自定义' : '标准' }} · {{ blockOnCount }} 项</span>
+        </div>
+        <p class="tiny muted">
+          先选报告模板，再选这个模板要用哪一套分析项。标准模式只装模板专门设计过的项；自定义模式把模板没设计的项也按默认设计装进来。
+        </p>
+
+        <div class="mode-row">
+          <label class="mode-field">
+            <span class="tiny">报告模板</span>
+            <select
+              class="select select-sm"
+              :value="planTemplateId"
+              aria-label="报告模板"
+              :disabled="!templateReady || busyTemplate"
+              @change="onPlanTemplateChange"
+            >
+              <option v-if="!templateReady" value="">（没有可用模板）</option>
+              <option v-for="t in templates" :key="t.id" :value="t.id">{{ t.name }}</option>
+            </select>
+          </label>
+
+          <div class="mode-field mode-pick">
+            <span class="tiny">模式</span>
+            <div class="mode-tabs">
+              <button
+                class="mode-tab"
+                :class="{ on: planModeValue !== 'custom' }"
+                type="button"
+                title="只装模板专门设计过的项"
+                @click="onModeChange('standard')"
+              >
+                标准
+                <small>{{ standardCount }} 项</small>
+              </button>
+              <button
+                class="mode-tab"
+                :class="{ on: planModeValue === 'custom' }"
+                type="button"
+                title="模板没设计的项也按默认设计装进来"
+                @click="onModeChange('custom')"
+              >
+                自定义
+                <small>{{ customCount }} 项</small>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <p v-if="templateDetailError" class="tiny warn">{{ templateDetailError }}</p>
+        <p v-else-if="loadingDetail" class="tiny muted">正在读模板白名单…</p>
+        <p v-else-if="modeWhitelist && modeWhitelist.unsupported.length" class="tiny muted">
+          这个模板画不出 {{ modeWhitelist.unsupported.length }} 项（已自动排除）：
+          <code v-for="key in modeWhitelist.unsupported" :key="key">{{ key }}</code>
+        </p>
+      </section>
+
       <!-- 预览：与导出的 JSON 走同一套规则（applyPlanView 是后端 apply_plan 的镜像） -->
       <section v-if="showPreview" class="card card-lg preview rise">
         <div class="section-title">
@@ -1227,19 +1452,10 @@ async function doExport(force = false) {
             先看现在的报告
           </button>
 
-          <!-- 导出单文件：选模板 → 一份可离线打开的成品（后端同时也会定稿正式报告） -->
-          <label class="bar-template" :title="templateError || '按取舍导出选中的报告模板（单文件，可离线打开）'">
-            <select
-              class="select select-sm"
-              :value="templateId"
-              aria-label="报告模板"
-              :disabled="!templateReady || busyTemplate"
-              @change="onTemplateChange"
-            >
-              <option v-if="!templateReady" value="">（没有可用模板）</option>
-              <option v-for="t in templates" :key="t.id" :value="t.id">{{ t.name }}</option>
-            </select>
-          </label>
+          <!-- 导出单文件：模板在上面的「模板与模式」里选好了，这里只报一句用哪个 -->
+          <span class="bar-template tiny muted" :title="templateError || '按取舍导出选中的报告模板（单文件，可离线打开）'">
+            {{ templateName || '（没有可用模板）' }}
+          </span>
           <button
             class="btn btn-sm"
             type="button"
@@ -1825,6 +2041,81 @@ async function doExport(force = false) {
 
   .row-line > :nth-child(4) {
     grid-area: disp;
+  }
+}
+
+/* --------------------------------------------------- 模板与模式（§5.2） */
+.mode-card {
+  display: grid;
+  gap: 10px;
+}
+
+.mode-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: flex-end;
+}
+
+.mode-field {
+  display: grid;
+  gap: 6px;
+}
+
+.mode-pick {
+  gap: 6px;
+}
+
+.mode-tabs {
+  display: inline-flex;
+  padding: 3px;
+  gap: 3px;
+  border: 1px solid var(--line, #d8dde6);
+  border-radius: 10px;
+  background: var(--surface-2, #f6f8fb);
+}
+
+.mode-tab {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.mode-tab small {
+  font-size: 11px;
+  opacity: 0.65;
+}
+
+.mode-tab.on {
+  background: var(--surface-1, #fff);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 12%);
+  font-weight: 600;
+}
+
+.mode-tab:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.mode-card code {
+  margin-left: 4px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface-2, #f1f4f9);
+  font-size: 11px;
+}
+
+@media (max-width: 640px) {
+  .mode-row {
+    flex-direction: column;
+    align-items: stretch;
   }
 }
 </style>

@@ -300,10 +300,24 @@ export interface PlanBlock {
 /** v1 时代的旧名（一个榜的覆写）。v2 里它与 PlanBlock 是同一个东西。 */
 export type PlanBoard = PlanBlock
 
+/** 两种取舍模式（PLAN-207 §5.2）。闭集，后端认不出来就当作没写。 */
+export type PlanMode = 'standard' | 'custom'
+
 export interface Plan {
   version: number
   /** 全部覆写。**空数组等价于不写这个键** —— 没记录的项按 defaultOn 走。 */
   blocks?: PlanBlock[]
+  /**
+   * 这次取舍用的是哪个模板。导出时模板优先级 = 本次 query > plan.template > 默认。
+   * 不写 = 沿用后端默认模板。
+   */
+  template?: string
+  /**
+   * 取舍模式：standard = 模板 standard_items 说了算（用户什么都不用动）；
+   * custom = 模板集合 ∪ 兜底 − unsupported（模板没设计的项也进报告）。
+   * **不写 mode = 走 v2 的逐项覆写规矩**（完全按 defaultOn，模板不参与）。
+   */
+  mode?: PlanMode
 }
 
 /* ----------------------------------------------------- 分析项目录（GET /api/blocks） */
