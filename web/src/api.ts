@@ -1141,3 +1141,109 @@ export async function fetchPerson(id: string, address: string): Promise<PersonDe
     }
   }
 }
+
+/** 寻址档。uin=明文 QQ 号，key=假名，hmac=服务端密钥算的摘要。 */
+export interface AddressingState {
+  addressing: 'uin' | 'key' | 'hmac'
+  modes: string[]
+  has_key: boolean
+}
+
+function readAddressing(data: unknown): AddressingState {
+  const raw = (data ?? {}) as Record<string, unknown>
+  const mode = String(raw.addressing ?? '')
+  const modes = Array.isArray(raw.modes) ? raw.modes.map(String) : []
+  return {
+    addressing: (mode === 'key' || mode === 'hmac' ? mode : 'uin') as AddressingState['addressing'],
+    modes,
+    has_key: Boolean(raw.has_key)
+  }
+}
+
+/**
+ * 读个人页寻址档。
+ *
+ * 这一档存在**服务端**（本机 SQLite），不是浏览器偏好：hmac 档的密钥要跟着
+ * 报告一起用，换个浏览器也得是同一套地址。
+ */
+export async function fetchAddressing(): Promise<AddressingState> {
+  let res: Response
+  try {
+    res = await fetch(API_BASE + '/persons/addressing')
+  } catch {
+    throw new ApiError('连不上后端服务')
+  }
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  try {
+    return readAddressing(await res.json())
+  } catch {
+    throw new ApiError('寻址档读不出来')
+  }
+}
+
+/** 改寻址档。hmac 档第一次开启时服务端自己生成密钥并留着复用。 */
+export async function saveAddressing(mode: string): Promise<AddressingState> {
+  let res: Response
+  try {
+    res = await fetch(API_BASE + '/persons/addressing', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ addressing: mode })
+    })
+  } catch {
+    throw new ApiError('连不上后端服务')
+  }
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  try {
+    return readAddressing(await res.json())
+  } catch {
+    throw new ApiError('寻址档改不动')
+  }
+}
+
+/**
+ * 用 QQ 号查个人卡。
+ *
+ * 为什么不直接拼 /persons/<id>/<号码>：hmac 档下地址是服务端算的摘要，密钥
+ * 不在浏览器里。所以前端只提交「用户敲的号码」，换算交给后端 —— 这样同一套
+ * 界面在三种寻址档下都能用。
+ */
+export async function lookupPerson(id: string, uin: string): Promise<PersonDetail> {
+  let res: Response
+  try {
+    res = await fetch(API_BASE + '/persons/' + encodeURIComponent(id) + '/lookup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ uin })
+    })
+  } catch {
+    throw new ApiError('连不上后端服务')
+  }
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  let data: unknown
+  try {
+    data = await res.json()
+  } catch {
+    throw new ApiError('这张个人卡读不出来')
+  }
+  const raw = (data ?? {}) as Record<string, unknown>
+  const card = (raw.person ?? {}) as Record<string, unknown>
+  return {
+    report_id: String(raw.report_id ?? id),
+    addressing: String(raw.addressing ?? ''),
+    group: asRecord(raw.group) as PersonDetail['group'],
+    person: {
+      key: String(card.key ?? ''),
+      uin: String(card.uin ?? ''),
+      name: String(card.name ?? card.uin ?? '未知'),
+      aliases: Array.isArray(card.aliases) ? card.aliases.map(String) : [],
+      messageCount: Number(card.messageCount) || 0,
+      share: String(card.share ?? ''),
+      boards: Array.isArray(card.boards) ? (card.boards as PersonDetail['person']['boards']) : [],
+      items: Array.isArray(card.items) ? (card.items as PersonDetail['person']['items']) : [],
+      records: Array.isArray(card.records) ? (card.records as PersonDetail['person']['records']) : []
+    },
+    //: lookup 时地址是服务端算的（hmac 档尤其），带上它前端才能跳转
+    address: String(raw.address ?? '') || undefined
+  }
+}

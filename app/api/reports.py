@@ -16,6 +16,7 @@
 * POST /api/export/reveal          在系统文件管理器里定位一个导出文件
 * GET  /api/persons/{id}           这份报告有哪些人的个人卡（只回地址与名字）
 * GET  /api/persons/{id}/{address} 一个人的个人卡（明文 uin / 假名 / hmac 三档都认）
+* POST /api/persons/{id}/lookup    用 QQ 号查个人卡（hmac 档下由服务端算摘要，密钥不出本机）
 * GET  /api/candidates/{id}        取舍界面的素材（候选包原样返回）
 * GET  /api/blocks                 分析项目录（133 项的域名/名称/原语/默认开关）
 * GET  /api/plan/{id}              读取舍方案（没有就返回 null）
@@ -57,6 +58,7 @@ import os
 import re
 import threading
 import time
+import uuid
 from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -559,8 +561,13 @@ def _write_persons_payload(
     了，个人卡还留着就是「报告里查无此项、个人页却有」的自相矛盾。
     """
 
+    choice = _addressing_choice(request)
     try:
-        payload = persons_module.build_persons(report)
+        payload = persons_module.build_persons(
+            report,
+            address=choice["addressing"],
+            hmac_key=choice["hmac_key"],
+        )
     except (ValueError, TypeError):
         try:
             log_module.get("api").exception("个人切片 %s 生成失败", report_id)
@@ -1710,6 +1717,62 @@ def _load_candidates(report_id: str, request: Optional[Request] = None) -> Dict[
         raise _bad("候选包损坏: %s" % report_id, 500) from exc
 
 
+# ---------------------------------------------------------------- 个人页寻址（I-3）
+
+#: 「我的默认」参数之外的第二组设置：个人页用哪一档寻址，以及 hmac 档的密钥。
+#: 密钥只存在本机 SQLite，**不进导出包** —— 它就是「包里没有盐」的那一半。
+ADDRESS_KEY_SETTING = "persons.addressing"
+
+#: 默认档：明文 QQ 号（小群自己玩，谁都能查谁）。
+DEFAULT_ADDRESSING = persons_module.ADDRESS_UIN
+
+
+def _addressing_choice(request: Optional[Request] = None) -> Dict[str, str]:
+    """当前选的寻址档 + 密钥。读不出来就当 uin 档（默认）。"""
+
+    try:
+        stored = _database(request).get_setting(ADDRESS_KEY_SETTING, {})
+    except Exception:  # noqa: BLE001
+        return {"addressing": DEFAULT_ADDRESSING, "hmac_key": ""}
+    if not isinstance(stored, Mapping):
+        return {"addressing": DEFAULT_ADDRESSING, "hmac_key": ""}
+    mode = str(stored.get("addressing") or DEFAULT_ADDRESSING)
+    if mode not in persons_module.ADDRESS_MODES:
+        mode = DEFAULT_ADDRESSING
+    return {"addressing": mode, "hmac_key": str(stored.get("hmac_key") or "")}
+
+
+def _save_addressing_choice(
+    mode: str, hmac_key: str = "", request: Optional[Request] = None
+) -> Dict[str, str]:
+    """存寻址档。hmac 档第一次用时自动生成一把随机密钥并**复用**它。
+
+    为什么复用而不是每次导出新生成：密钥一换，之前导出的包里那批地址就全
+    查不出来了 —— 用户会以为「升级后个人页坏了」。密钥是这份安装的资产。
+    """
+
+    if mode not in persons_module.ADDRESS_MODES:
+        mode = DEFAULT_ADDRESSING
+    current = _addressing_choice(request)
+    key = str(hmac_key or "").strip()
+    if mode == persons_module.ADDRESS_HMAC and not key:
+        key = current.get("hmac_key") or ""
+    if mode == persons_module.ADDRESS_HMAC and not key:
+        key = uuid.uuid4().hex + uuid.uuid4().hex
+    if mode != persons_module.ADDRESS_HMAC:
+        key = current.get("hmac_key") or ""
+    payload = {"addressing": mode, "hmac_key": key}
+    try:
+        _database(request).set_setting(ADDRESS_KEY_SETTING, payload)
+    except Exception:  # noqa: BLE001
+        #: 存不进去不影响本次导出 —— 用本次算出来的档位继续。
+        try:
+            log_module.get("api").exception("个人页寻址档保存失败")
+        except Exception:  # noqa: BLE001
+            pass
+    return payload
+
+
 def _load_persons(report_id: str, request: Optional[Request] = None) -> Dict[str, Any]:
     """读个人切片；没有就按当前报告**现建一份**并落盘。
 
@@ -1720,14 +1783,23 @@ def _load_persons(report_id: str, request: Optional[Request] = None) -> Dict[str
 
     if not _REPORT_ID_RE.match(str(report_id or "")):
         raise _bad("没有这个报告: %s" % report_id, 404)
+    choice = _addressing_choice(request)
     data_paths = _paths(request)
     cached = persons_module.read_persons(data_paths.candidates, report_id)
-    if isinstance(cached, dict) and cached.get("version") == persons_module.VERSION:
+    #: 缓存只有在**档位一致**时才能用：用户把寻址从 uin 换成 hmac 之后，盘上
+    #: 那份还是明文地址的旧切片，直接发出去等于「选了加密但没加密」。
+    if (
+        isinstance(cached, dict)
+        and cached.get("version") == persons_module.VERSION
+        and persons_module.addressing_of_report(cached) == choice["addressing"]
+    ):
         return cached
 
     report = _load_report(report_id, request)
     try:
-        payload = persons_module.build_persons(report)
+        payload = persons_module.build_persons(
+            report, address=choice["addressing"], hmac_key=choice["hmac_key"]
+        )
     except (ValueError, TypeError) as exc:
         raise _bad("这份报告切不出个人页：%s" % exc, 500) from exc
     try:
@@ -1739,6 +1811,36 @@ def _load_persons(report_id: str, request: Optional[Request] = None) -> Dict[str
         except Exception:  # noqa: BLE001
             pass
     return payload
+
+
+#: 寻址档的两条路由必须排在 /persons/{report_id} 之前 ——
+#: 否则 "addressing" 会被当成一个报告号吃掉（路由按声明顺序匹配）。
+@router.get("/persons/addressing")
+async def read_addressing(request: Request) -> Dict[str, Any]:
+    """个人页寻址档（设置页与导出前都用它显示当前选的是哪一档）。"""
+
+    choice = _addressing_choice(request)
+    return {
+        "addressing": choice["addressing"],
+        "modes": list(persons_module.ADDRESS_MODES),
+        "has_key": bool(choice["hmac_key"]),
+    }
+
+
+@router.post("/persons/addressing")
+async def write_addressing(request: Request) -> Dict[str, Any]:
+    """改个人页寻址档。hmac 档第一次开启时自动生成密钥并复用。"""
+
+    body = await _json_body(request)
+    mode = str((body.get("addressing") if isinstance(body, Mapping) else "") or "").strip()
+    if mode not in persons_module.ADDRESS_MODES:
+        raise _bad("寻址方式只能是 %s 之一" % " / ".join(persons_module.ADDRESS_MODES), 400)
+    saved = _save_addressing_choice(mode, request=request)
+    return {
+        "addressing": saved["addressing"],
+        "modes": list(persons_module.ADDRESS_MODES),
+        "has_key": bool(saved["hmac_key"]),
+    }
 
 
 @router.get("/persons/{report_id}")
@@ -1774,6 +1876,49 @@ async def get_person(report_id: str, address: str, request: Request) -> Dict[str
     return {
         "report_id": str(payload.get("report_id") or report_id),
         "addressing": str(payload.get("addressing") or ""),
+        "group": payload.get("group") or {},
+        "person": card,
+    }
+
+
+@router.post("/persons/{report_id}/lookup")
+async def lookup_person(report_id: str, request: Request) -> Dict[str, Any]:
+    """用 **QQ 号** 查个人卡。
+
+    为什么要这个路由，而不是让前端直接拼地址：
+    hmac 档下地址是 hmac_sha256(key, uin)[:16]，密钥在服务端（本机 SQLite）。
+    把密钥发给浏览器等于把它写进 HTML，那这档加密就白做了。所以前端只提交
+    「我输入的号码」，换算在这里发生。
+
+    uin 档下这个路由是等价的（地址就是号码本身），但**仍然推荐走它**：
+    一份报告的档位可能被用户在设置里改过，前端不该自己判断该拼什么。
+    """
+
+    if not _REPORT_ID_RE.match(str(report_id or "")):
+        raise _bad("没有这个报告: %s" % report_id, 404)
+    body = await _json_body(request)
+    raw = body.get("uin") if isinstance(body, Mapping) else None
+    token = str(raw or "").strip()
+    if not token:
+        raise _bad("要查谁？给一个 QQ 号", 400)
+
+    payload = _load_persons(report_id, request)
+    mode = persons_module.addressing_of_report(payload)
+    if mode == persons_module.ADDRESS_KEY:
+        #: 匿名档没有 uin 可言，号码换算不出任何地址 —— 如实说，不要装作查了。
+        raise _bad("这份报告是匿名档，个人页只能按名字查，QQ 号查不了", 400)
+    key = _addressing_choice(request).get("hmac_key") or ""
+    try:
+        address = persons_module.address_for_input(token, "", address=mode, hmac_key=key)
+    except ValueError as exc:
+        raise _bad(str(exc), 500) from exc
+    card = persons_module.find_person(payload, address)
+    if card is None:
+        raise _bad("这份报告里没有这个人: %s" % token, 404)
+    return {
+        "report_id": str(payload.get("report_id") or report_id),
+        "addressing": mode,
+        "address": address,
         "group": payload.get("group") or {},
         "person": card,
     }
