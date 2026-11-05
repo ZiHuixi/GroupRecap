@@ -22,18 +22,26 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import List
 
 import pytest
 
 from app.render.blocks import _row_key
 from app.render.plans import (
     CELL_FIELDS,
+    MODE_CUSTOM,
+    MODE_STANDARD,
+    PLAN_MODES,
     PLAN_VERSION,
     apply_plan,
     board_keys_from,
     block_keys_from,
+    expand_plan,
+    mode_defaults,
     normalize_plan,
+    plan_mode,
     plan_path,
+    plan_template,
     read_plan,
     remove_plan,
     write_plan,
@@ -110,6 +118,19 @@ def _report() -> dict:
         "senders": [],
     }
 
+
+#: 一个**不在** emoji 模板 standard_items 里的真实分析项。用它验证模式展开的
+#: 区分度：标准模式摘掉它、自定义模式靠兜底留下它。
+OUTSIDE = "qa.seqGap"
+
+
+def _report_with_extra(extra: str) -> dict:
+    """在 _report() 上再挂一项（顺序跟着挂到末尾）。"""
+
+    report = _report()
+    report["blocks"]["order"].append(extra)
+    report["blocks"]["items"][extra] = _block(extra, "按序号缺口", prim="stat")
+    return report
 
 def _items(out: dict) -> dict:
     return out["blocks"]["items"]
@@ -584,3 +605,194 @@ def test_apply_drop_and_pin_work_on_anonymised_rows() -> None:
     rows = _rows_of(apply_plan(report, plan), COUNT)
     assert [row["name"] for row in rows] == ["群友 03", "群友 02"]
     assert [row["rank"] for row in rows] == [1, 2]
+
+
+def blocks_default_on(key: str) -> bool:
+    """规格默认值（``blocks.default_on``）。"""
+
+    from app.render import blocks as blocks_module
+
+    return blocks_module.default_on(key)
+
+
+def blocks_standard_items(template_id: str) -> List[str]:
+    """模板的白名单集合。"""
+
+    from app.render import templates as templates_module
+
+    return list(templates_module.template_detail(template_id).get("standard_items") or ())
+
+
+# --------------------------------------------------------------- 两种模式
+
+#: 真实模板（templates/emoji 已随仓库发布，读得到）。用它而不是造假 manifest，
+#: 因为模式展开的全部意义就是「按模板自己的白名单算集合」。
+REAL_TEMPLATE = "emoji"
+
+
+def test_plan_mode_only_accepts_the_closed_set() -> None:
+    """模式是闭集：认不出来的值一律当成「没写」，不报错也不猜。"""
+
+    assert PLAN_MODES == (MODE_STANDARD, MODE_CUSTOM)
+    assert plan_mode(None) == ""
+    assert plan_mode({}) == ""
+    assert plan_mode({"version": 2}) == ""
+    assert plan_mode({"mode": "Standard"}) == MODE_STANDARD
+    assert plan_mode({"mode": "CUSTOM"}) == MODE_CUSTOM
+    assert plan_mode({"mode": "乱七八糟"}) == ""
+    assert plan_mode({"mode": 3}) == ""
+
+
+def test_plan_template_only_keeps_a_well_formed_id() -> None:
+    """模板 id 会拼进文件路径，所以只留形状合规的那些。"""
+
+    assert plan_template(None) == ""
+    assert plan_template({}) == ""
+    assert plan_template({"template": "emoji"}) == "emoji"
+    assert plan_template({"template": "  emoji  "}) == "emoji"
+
+
+def test_normalize_keeps_template_and_mode() -> None:
+    """两个顶层字段要活下来 —— 丢了用户每次打开取舍页都得重选模板。"""
+
+    plan = normalize_plan(
+        {"version": 2, "template": "emoji", "mode": "standard", "blocks": []},
+        [],
+        [COUNT],
+    )
+    assert plan == {"version": 2, "template": "emoji", "mode": "standard"}
+
+
+def test_normalize_drops_a_bad_template_id() -> None:
+    """形状不合规的模板 id 直接丢，不写进 plan。"""
+
+    plan = normalize_plan({"template": "../etc/passwd"}, [], [COUNT])
+    assert plan == {"version": PLAN_VERSION}
+
+
+def test_normalize_with_mode_keeps_on_equal_to_spec_default() -> None:
+    """有 mode 时不做「空壳」过滤。
+
+    自定义模式下「on 等于规格默认值」也可能是用户相对模板基线的显式选择
+    （模板的 standard_items 与规格的 defaultOn 是两套口径），按规格默认值判空
+    会把它误删，用户勾了等于没勾。
+    """
+
+    spec_default = blocks_default_on(COUNT)
+    plan = normalize_plan(
+        {"version": 2, "mode": "custom", "blocks": [{"key": COUNT, "on": spec_default}]},
+        [],
+        [COUNT],
+    )
+    assert plan["mode"] == MODE_CUSTOM
+    assert plan["blocks"] == [{"key": COUNT, "on": spec_default}]
+
+
+def test_mode_defaults_standard_uses_template_standard_items() -> None:
+    """标准模式 = 模板 standard_items 定义的集合，别的项一律不进。"""
+
+    known = ["group.profile", "msg.count", "word.pairs", "qa.seqGap"]
+    out = mode_defaults(MODE_STANDARD, REAL_TEMPLATE, known)
+    assert out["group.profile"] is True
+    assert out["msg.count"] is True
+    #: word.pairs 在这份模板的 unsupported 里 —— 明确拒绝，两种模式都是 False。
+    assert out["word.pairs"] is False
+    #: qa.seqGap 不在 standard_items 里 —— 标准模式不许自己把它加进去。
+    assert out["qa.seqGap"] is False
+
+
+def test_mode_defaults_custom_adds_fallback_items() -> None:
+    """自定义模式 = standard_items ∪ 兜底 − unsupported。"""
+
+    known = ["group.profile", "msg.count", "word.pairs", "qa.seqGap"]
+    out = mode_defaults(MODE_CUSTOM, REAL_TEMPLATE, known)
+    assert out["group.profile"] is True
+    assert out["word.pairs"] is False
+    #: 模板声明了 fallback，所以白名单之外的项在自定义模式下算兜底项。
+    assert out["qa.seqGap"] is True
+
+
+def test_mode_defaults_returns_empty_without_a_mode() -> None:
+    """没有模式就不算缺省值 —— 那走 v2 的逐项覆写规矩。"""
+
+    assert mode_defaults("", REAL_TEMPLATE, [COUNT]) == {}
+    assert mode_defaults("bogus", REAL_TEMPLATE, [COUNT]) == {}
+
+
+def test_mode_defaults_returns_empty_when_template_is_missing() -> None:
+    """模板读不出来时返回空 dict，**不**退化成「全部关掉」。
+
+    取舍页此时该报错 —— 静默全关会让用户以为模板把内容都吃了。
+    """
+
+    assert mode_defaults(MODE_STANDARD, "no-such-template", [COUNT]) == {}
+
+
+def test_expand_plan_fills_in_mode_defaults() -> None:
+    """展开只补没写过的项；写过的永远优先。"""
+
+    known = ["group.profile", "msg.count", "qa.seqGap"]
+    plan = {
+        "version": 2,
+        "template": REAL_TEMPLATE,
+        "mode": MODE_CUSTOM,
+        "blocks": [{"key": "qa.seqGap", "on": False, "title": "我关了"}],
+    }
+    out = expand_plan(plan, known)
+    keys = {entry["key"]: entry for entry in out["blocks"]}
+    #: 显式写过的 on 不能被模板缺省值覆盖。
+    assert keys["qa.seqGap"] == {"key": "qa.seqGap", "on": False, "title": "我关了"}
+    assert keys["group.profile"]["on"] is True
+    assert keys["msg.count"]["on"] is True
+
+
+def test_expand_plan_leaves_a_plan_without_mode_alone() -> None:
+    """没有 mode 的 plan 原样返回（v2 的逐项覆写规矩）。"""
+
+    plan = {"version": 2, "blocks": [{"key": COUNT, "on": True}]}
+    assert expand_plan(plan, [COUNT]) == plan
+
+
+def test_expand_plan_standard_mode_turns_off_everything_else() -> None:
+    """标准模式：模板没点名的项被显式关掉，点名的开。"""
+
+    known = ["group.profile", "msg.count", "qa.seqGap"]
+    plan = {"version": 2, "template": REAL_TEMPLATE, "mode": MODE_STANDARD}
+    out = expand_plan(plan, known)
+    keys = {entry["key"]: entry["on"] for entry in out["blocks"]}
+    assert keys["group.profile"] is True
+    assert keys["msg.count"] is True
+    assert keys["qa.seqGap"] is False
+
+
+def test_apply_plan_expands_the_mode_before_applying() -> None:
+    """apply_plan 端到端：标准模式把模板外的项从报告里去掉。
+
+    报告里故意混进一个模板**没点名**的项（``qa.seqGap``），标准模式必须把它
+    摘掉 —— 否则「标准模式 = 模板 standard_items」这条就是空话。
+    """
+
+    report = _report_with_extra(OUTSIDE)
+    plan = {"version": 2, "template": REAL_TEMPLATE, "mode": MODE_STANDARD}
+    out = apply_plan(report, plan)
+    kept = set(out["blocks"]["items"])
+    assert OUTSIDE not in kept
+    assert kept <= set(blocks_standard_items(REAL_TEMPLATE))
+    assert len(kept) < len(report["blocks"]["items"])
+
+
+def test_apply_plan_custom_mode_keeps_fallback_items() -> None:
+    """自定义模式：同一个模板外项因为走兜底而留下来。"""
+
+    report = _report_with_extra(OUTSIDE)
+    plan = {"version": 2, "template": REAL_TEMPLATE, "mode": MODE_CUSTOM}
+    out = apply_plan(report, plan)
+    assert OUTSIDE in set(out["blocks"]["items"])
+
+
+def test_apply_plan_without_mode_is_unchanged() -> None:
+    """没有 mode 时行为与 v2 完全一致（同对象返回）。"""
+
+    report = _report()
+    assert apply_plan(report, None) is report
+    assert apply_plan(report, {"version": 2}) is report

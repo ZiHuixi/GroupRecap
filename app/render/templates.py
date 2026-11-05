@@ -209,6 +209,94 @@ def _image_summary(manifest: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _id_list(value: Any) -> List[str]:
+    """把白名单表收成去重后的 id 列表。元素可以是 id 字符串，也可以是带 id 的对象。
+
+    与引擎侧 manifest.js 的 tableIds() 同一套收敛规则：只做形状，不做语义校验。
+    """
+
+    if not isinstance(value, list):
+        return []
+    out: List[str] = []
+    for item in value:
+        if isinstance(item, str):
+            text = item.strip()
+        elif isinstance(item, Mapping):
+            text = str(item.get("id") or "").strip()
+        else:
+            text = ""
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
+def whitelist(manifest: Mapping[str, Any]) -> Dict[str, Any]:
+    """把 manifest 的三张白名单表 + 兜底声明收成取舍页能直接用的形状。
+
+    §5.1 的白名单式契约：模板只写它**特别对待**的项，没提到的项走 fallback。
+    所以这里**不返回「全集」**，只返回模板点过名的那些 —— 取舍页据此决定
+    「标准模式包含哪些项」，没被点名的项一律视为「不在标准模式里」。
+
+    返回 ``{"standard_items", "adapted", "unsupported", "fallback", "future"}``：
+
+    * standard_items  标准模式的项集合（顺序即模板给的推荐顺序）
+    * adapted         常见项的单独适配，语义是「默认关」
+    * unsupported     明确不支持的项（取舍页要置灰，不许勾）
+    * fallback        兜底设计的原语清单（模板自己定义了哪几种）
+    * future          后来新增的项是否自动可选（accept / reject / ask）
+    """
+
+    future = str(manifest.get("future") or "ask").strip().lower()
+    if future not in ("accept", "reject", "ask"):
+        future = "ask"
+    unsupported = _id_list(manifest.get("unsupported"))
+    #: unsupported 的元素在引擎侧是 {block, reason}，这里统一按 id 取。
+    if not unsupported and isinstance(manifest.get("unsupported"), list):
+        unsupported = [
+            str(item.get("block") or "").strip()
+            for item in manifest["unsupported"]
+            if isinstance(item, Mapping) and str(item.get("block") or "").strip()
+        ]
+    fallback = manifest.get("fallback")
+    fallback_keys: List[str] = []
+    if isinstance(fallback, Mapping):
+        fallback_keys = [str(key) for key in fallback.keys()]
+    return {
+        "standard_items": _id_list(manifest.get("standard_items")),
+        "adapted": _id_list(manifest.get("adapted")),
+        "unsupported": unsupported,
+        "fallback": fallback_keys,
+        "future": future,
+    }
+
+
+def template_detail(template_id: object, root: Optional[Path] = None) -> Dict[str, Any]:
+    """单个模板的门面字段 + 白名单三表。取舍页「选模板 → 选模式」用它。
+
+    与 list_templates 的区别：那边只给下拉框要的十几个字段，这边多给
+    standard_items / unsupported 这些决定「标准模式装了什么」的东西。
+    """
+
+    base = template_dir(template_id, root)
+    manifest = read_manifest(base)
+    theme = manifest.get("theme") if isinstance(manifest.get("theme"), dict) else {}
+    layout = manifest.get("layout") if isinstance(manifest.get("layout"), list) else []
+    row: Dict[str, Any] = {
+        "id": str(template_id),
+        "name": str(manifest.get("name") or template_id),
+        "tagline": str(manifest.get("tagline") or ""),
+        "version": str(manifest.get("version") or ""),
+        "standard": str(manifest.get("standard") or ""),
+        "scenes": len(layout),
+        "accent": str(theme.get("accent") or ""),
+        "accent2": str(theme.get("accent2") or ""),
+        "featured": _unit_list(manifest.get("featured")),
+        "accepts": _unit_list(manifest.get("accepts")),
+        "images": _image_summary(manifest),
+    }
+    row.update(whitelist(manifest))
+    return row
+
 def default_template(root: Optional[Path] = None) -> str:
     """没指定模板时用哪个：列表里第一个。一个都没有就抛，让接口层报 503。"""
 

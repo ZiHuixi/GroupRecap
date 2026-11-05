@@ -746,6 +746,55 @@ export async function fetchTemplates(): Promise<TemplateListResult> {
   return { templates, fallback }
 }
 
+/** 一个模板的完整白名单（GET /api/templates/{id}）。
+ *  与 TemplateInfo 的区别：这里多给 standard_items / unsupported / fallback / future，
+ *  取舍页靠它们算「标准模式装了哪些项」。契约在 app/render/templates.py:whitelist()。 */
+export interface TemplateDetail extends TemplateInfo {
+  /** 标准模式的项集合（顺序即模板推荐顺序）；不在里面的项不进标准模式 */
+  standard_items: string[]
+  /** 常见项的单独适配（语义是「默认关」） */
+  adapted: string[]
+  /** 模板明确不支持的项：两种模式下一律不出现，取舍页要置灰 */
+  unsupported: string[]
+  /** 兜底设计的原语清单；非空 = 模板声明了兜底，自定义模式才把白名单外的项算进来 */
+  fallback: string[]
+  /** 后来新增的项是否自动可选：accept / reject / ask */
+  future: string
+}
+
+/** 读一个模板的完整白名单。模板不存在 / manifest 坏了 → 404，这里抛 ApiError。 */
+export async function fetchTemplateDetail(id: string): Promise<TemplateDetail> {
+  const wanted = String(id || '').trim()
+  if (!wanted) throw new ApiError('没有指定模板')
+  let res: Response
+  try {
+    res = await fetch(API_BASE + '/templates/' + encodeURIComponent(wanted))
+  } catch {
+    throw new ApiError('连不上后端服务')
+  }
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  const data = (await res.json()) as Record<string, unknown>
+  return {
+    id: String(data.id ?? wanted),
+    name: String(data.name ?? wanted),
+    tagline: String(data.tagline ?? ''),
+    version: String(data.version ?? ''),
+    standard: String(data.standard ?? ''),
+    scenes: Number(data.scenes) || 0,
+    supports: Number(data.supports) || 0,
+    accent: String(data.accent ?? ''),
+    accent2: String(data.accent2 ?? ''),
+    featured: readStrings(data.featured),
+    accepts: readStrings(data.accepts),
+    images: readImagePlan(data.images),
+    standard_items: readStrings(data.standard_items),
+    adapted: readStrings(data.adapted),
+    unsupported: readStrings(data.unsupported),
+    fallback: readStrings(data.fallback),
+    future: String(data.future ?? 'ask')
+  }
+}
+
 /** 单文件 HTML 的导出结果：在 PlanExportResult 之上多给模板名与落盘路径。 */
 export interface TemplateExportResult extends PlanExportResult {
   template: string

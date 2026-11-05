@@ -39,6 +39,20 @@ v2 与 v1 的差别：v1 有一层 ``boards``（24 个旧榜）与一层 ``block
 
 值级只放行 name / label / display 三个字段 —— 数值（value）永远不许被 plan
 碰到，否则「改个显示」就悄悄变成了「改数据」。
+
+两种模式（PLAN-207 §5.2，用户 m37998 定案）
+-------------------------------------------
+取舍页的流程是「先选模板 → 再选模式」，所以 plan 多带两个顶层字段：
+
+    {"version": 2, "template": "emoji", "mode": "standard", "blocks": [...]}
+
+* ``standard`` 标准模式：项集合由模板的 ``standard_items`` 定，用户什么都不用动。
+  这时 plan 里**不存 on** —— 存了就等于把模板的集合抄成快照，模板一改就过期。
+* ``custom`` 自定义模式：项集合 = ``standard_items`` ∪ 勾选 ∪ 兜底 − ``unsupported``。
+  这时 ``on`` 才有意义，缺省值由模板白名单算出来。
+
+没有 ``mode``（老 plan / 从没进过取舍页）时走 v2 原本的规矩：逐项覆写，
+没覆写的按规格默认值。这样「不打开取舍页直接导出」与 v2 行为完全一致。
 """
 
 from __future__ import annotations
@@ -49,6 +63,7 @@ from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence
 
 from . import blocks as blocks_module
+from . import templates as templates_module
 
 #: plan 文件名后缀。plan 是「一个 report 一份」，所以是 <rid>.json 而不是目录。
 PLAN_FILE_SUFFIX = ".json"
@@ -59,6 +74,11 @@ PLAN_VERSION = 2
 #: 值级允许覆写的字段白名单。value 不在这里，永远不在。
 #: 与 blocks_module.CELL_FIELDS 同源 —— 这里保留一个别名，免得老调用方 import 断掉。
 CELL_FIELDS = blocks_module.CELL_FIELDS
+
+#: 两种取舍模式（PLAN-207 §5.2）。闭集 —— 认不出来的值一律当成「没写」。
+MODE_STANDARD = "standard"
+MODE_CUSTOM = "custom"
+PLAN_MODES: tuple = (MODE_STANDARD, MODE_CUSTOM)
 
 
 def plan_path(root: Path, report_id: str) -> Path:
@@ -129,6 +149,109 @@ def block_keys_from(report: Mapping[str, object]) -> List[str]:
     return blocks_module.block_keys_from(report)
 
 
+def plan_mode(payload: Optional[Mapping[str, object]]) -> str:
+    """plan 里的模式。没写 / 认不出来都返回空串（= 走逐项覆写的老规矩）。"""
+
+    if not isinstance(payload, Mapping):
+        return ""
+    mode = str(payload.get("mode") or "").strip().lower()
+    return mode if mode in PLAN_MODES else ""
+
+
+def plan_template(payload: Optional[Mapping[str, object]]) -> str:
+    """plan 里记着的模板 id。没写返回空串（导出时用默认模板）。"""
+
+    if not isinstance(payload, Mapping):
+        return ""
+    return str(payload.get("template") or "").strip()
+
+
+def mode_defaults(
+    mode: str,
+    template: str,
+    known: Sequence[str],
+    *,
+    root: Optional[Path] = None,
+) -> Dict[str, bool]:
+    """按模板白名单算出「这一模式下每一项的缺省开关」。
+
+    两种模式的集合定义（PLAN-207 §5.2）：
+
+    * **标准模式** = 模板 ``standard_items`` 定义的集合。模板没点名的项不进报告 ——
+      这正是「用户什么都不用动」的含义：装什么由模板决定。
+    * **自定义模式** = ``standard_items`` ∪ 勾选 ∪ 兜底 − ``unsupported``。
+      「兜底」就是 §5.1 的白名单语义：三张表都没点名的项走 fallback，所以也算进来。
+
+    两种模式里 ``unsupported`` 一律 False（那是模板明确拒绝的项，勾了也不该出）。
+    模板读不出来（没装 / 坏了）时返回空 dict —— 取舍页此时该报错，而不是让 plan
+    静默退化成「全部关掉」。
+    """
+
+    if mode not in PLAN_MODES:
+        return {}
+    wanted = str(template or "").strip()
+    if not wanted:
+        try:
+            wanted = templates_module.default_template(root)
+        except templates_module.TemplateError:
+            return {}
+    try:
+        row = templates_module.template_detail(wanted, root)
+    except templates_module.TemplateError:
+        return {}
+
+    supported = [str(key) for key in known]
+    banned = set(str(key) for key in (row.get("unsupported") or ()))
+    chosen = set(str(key) for key in (row.get("standard_items") or ()))
+    has_fallback = bool(row.get("fallback"))
+
+    out: Dict[str, bool] = {}
+    for key in supported:
+        if key in banned:
+            out[key] = False
+        elif key in chosen:
+            out[key] = True
+        elif mode == MODE_CUSTOM and has_fallback:
+            #: 兜底项：模板声明了 fallback 才把它们算进自定义模式。
+            #: 模板没写 fallback 时「白名单外」等于「没设计」，不进报告。
+            out[key] = True
+        else:
+            out[key] = False
+    return out
+
+def expand_plan(
+    plan: Mapping[str, object],
+    known: Sequence[str],
+    *,
+    root: Optional[Path] = None,
+) -> Dict[str, object]:
+    """把模式展开成显式的逐项 on（标准 / 自定义两种模式都展开）。
+
+    规则：plan 里**显式写过**的 on 永远优先（用户手动改过的不能被模板覆盖），
+    没写过的才填模式缺省值。展开结果仍然写成 blocks 条目，下游 blocks.apply
+    只认 ``on``，不需要知道「模式」这件事。
+
+    「没有 mode」原样返回 —— 那是 v2 的逐项覆写规矩，不该被这里改写。
+    """
+
+    mode = plan_mode(plan)
+    if not mode:
+        return dict(plan)
+    defaults = mode_defaults(mode, plan_template(plan), known, root=root)
+    if not defaults:
+        return dict(plan)
+
+    entries = blocks_module.normalize_blocks(plan)
+    explicit = {str(entry["key"]) for entry in entries}
+    merged: List[Dict[str, object]] = list(entries)
+    for key, enabled in defaults.items():
+        if key in explicit:
+            continue
+        merged.append({"key": key, "on": bool(enabled)})
+    out = dict(plan)
+    out["blocks"] = merged
+    return out
+
 def normalize_plan(
     payload: object,
     board_keys: Sequence[str] = (),
@@ -136,15 +259,22 @@ def normalize_plan(
 ) -> Dict[str, object]:
     """把前端送进来的任意形状裁成 v2 plan。
 
-    做三件事：
+    做四件事：
+
     * 条目交给 blocks_module.normalize_blocks 裁形状（它认 key / on / order /
       title / unit / drop / pin / cells 八个字段，认不出来的 key 直接丢）
     * 候选包里没有的项丢掉（「记住上次选择」靠这条：上一轮有的项这一轮没了）
     * 没有任何覆写的空壳条目不存 —— plan 里只放用户真的表过态的东西
+    * ``template`` / ``mode`` 两个顶层字段保留下来（它们是模式展开的输入，
+      丢了就等于用户每次打开取舍页都要重选一遍模板）
 
     空 plan 的规范形状是 ``{"version": 2}``（连 blocks 键都没有）——
     测试拿它做等值断言。
+
+    有 ``mode`` 时**不做空壳过滤**：自定义模式下「on 等于规格默认值」也可能
+    是用户相对模板基线的显式选择，按规格默认值判空会把它误删。
     """
+
     entries = blocks_module.normalize_blocks(payload)
     known = set(str(key) for key in block_keys)
     if not known:
@@ -153,21 +283,28 @@ def normalize_plan(
     if known:
         entries = [entry for entry in entries if entry["key"] in known]
 
-    #: 「什么都没覆写」的条目丢掉：on 等于默认值、且没有 order / title / unit /
-    #: drop / pin / cells 的，存下来等于什么都没说。
+    raw = payload if isinstance(payload, Mapping) else {}
+    mode = plan_mode(raw)
+    template = plan_template(raw)
+
     result: List[Dict[str, object]] = []
     for entry in entries:
         key = str(entry["key"])
         extras = [name for name in ("order", "title", "unit", "drop", "pin", "cells") if name in entry]
-        if not extras and bool(entry.get("on")) == blocks_module.default_on(key):
+        if not extras and not mode and bool(entry.get("on")) == blocks_module.default_on(key):
+            #: 「什么都没覆写」的条目丢掉：on 等于规格默认值、且没有任何其它字段的，
+            #: 存下来等于什么都没说。
             continue
         result.append(entry)
 
     plan: Dict[str, object] = {"version": PLAN_VERSION}
+    if template and templates_module.TEMPLATE_ID_RE.match(template):
+        plan["template"] = template
+    if mode:
+        plan["mode"] = mode
     if result:
         plan["blocks"] = result
     return plan
-
 
 def apply_plan(
     report: Mapping[str, object],
@@ -180,7 +317,16 @@ def apply_plan(
 
     只动 ``report["blocks"]`` 的 items / order：不新增顶层键、不碰 meta。
     ``struct`` / ``cross`` / ``qa`` 三组「试验档」的默认值是关，默认值属于规格、
-    不属于 plan（见 blocks.py），所以「没给 plan」不等于「189 项全上」——
+    不属于 plan（见 blocks.py），所以「没给 plan」不等于「207 项全上」——
     这里无条件走一遍 blocks_module.apply。
+
+    有 ``mode`` 的 plan 先展开成显式 on（``expand_plan``）：标准模式按模板的
+    ``standard_items`` 定集合，自定义模式再加兜底项。展开只补**没写过**的项，
+    用户手动勾过的永远优先。
     """
-    return blocks_module.apply(report, plan)
+
+    if not isinstance(plan, Mapping):
+        return blocks_module.apply(report, None)
+    known = blocks_module.block_keys_from(report)
+    expanded = expand_plan(plan, known)
+    return blocks_module.apply(report, expanded)
