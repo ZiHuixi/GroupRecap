@@ -47,10 +47,21 @@
     return U.s(spec.unit) || U.s(p && p.unit);
   }
 
+  // 把文本末尾那个「原语自带的单位」换成用户指定的单位（plan.pages[].specs 的 unit）。
+  // 只认「整段以 base 结尾」这一种情形 —— 复合文案（「中位 204 秒 · 12 次」）不动：
+  // 猜错单位比不改更糟，宁可原样。
+  function unitSwap(text, base, want) {
+    if (!text || !base || !want || base === want) return text;
+    if (text.slice(-base.length) !== base) return text;
+    return text.slice(0, text.length - base.length) + want;
+  }
+
   // display 已经是后端算好的最终文本 → 直接用；缺了才用 value + 单位兜底（不重算）
   function valueText(row, p, ctx) {
     var d = U.s(row && row.display);
-    if (d) return d;
+    var want = U.s((ctx && ctx.spec && ctx.spec.unit) || "");
+    var base = U.s(p && p.unit);
+    if (d) return want ? unitSwap(d, base, want) : d;
     var u = unitOf(p, ctx);
     return U.num(row && row.value) + (u ? " " + u : "");
   }
@@ -364,6 +375,9 @@
 
     var box = U.el("div", "pr-stat");
     var unit = unitOf(p, ctx);
+    // 用户改过单位就换掉 display 末尾那个自带单位（同上，只认整段结尾匹配）。
+    var want = U.s((ctx && ctx.spec && ctx.spec.unit) || "");
+    if (want) display = unitSwap(display, U.s(p.unit), want);
     var v = U.el("div", "pr-stat-v");
     U.add(v, U.el("span", "pr-stat-n", display));
     if (unit && display.indexOf(unit) < 0) U.add(v, U.el("span", "pr-stat-u", unit));

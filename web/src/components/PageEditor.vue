@@ -14,7 +14,7 @@
 //    拿回自包含 HTML 塞进 iframe。试排版的成本从此是「看一眼」，不是「导一次」。
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { previewHtml } from '../api'
-import type { BlockSpec, Plan, PlanPage } from '../types'
+import type { BlockSpec, PageSpec, Plan, PlanPage } from '../types'
 
 const props = defineProps<{
   pages: PlanPage[]
@@ -39,12 +39,25 @@ const emit = defineEmits<{
 const MAX_PAGE_BLOCKS = 12
 const MAX_PAGE_COLUMNS = 4
 const MAX_PAGES = 60
+/** 屏标题 / 引言的字数上限 —— 与后端 plans.py 的 `text[:80]` 同一口径。 */
+const MAX_PAGE_TEXT = 80
+/** 逐模块配置（单位）的字数上限 —— 与后端 templates.py 的 `MAX_SPEC_CHARS = 60` 同一口径。 */
+const MAX_SPEC_TEXT = 60
+/**
+ * 哪些原语真的会画单位 —— 只有这几个开输入框。
+ * 依据 templates/_shared/primitives.js：rank/pairs/dist/person 走 valueText、
+ * series 的峰值注脚、stat 的数字后缀；record/compare/meta/graph/cloud/calendar
+ * 一律不读 spec.unit，给它们开输入框等于让人白填。
+ */
+const UNIT_PRIMS = new Set(['rank', 'pairs', 'dist', 'series', 'stat', 'person'])
 
 /** 当前选中要往哪一页加模块（点屏卡上的「＋」选中，再点左栏的模块）。
  *  默认选中第一屏：左栏的 ＋ 才有落点，不用先让人去右边找开关。 */
 const targetId = ref(props.pages.length ? props.pages[0].id : '')
 /** 拖拽时高亮哪一页。 */
 const overId = ref('')
+/** 正在改「这一屏的标题与引言」的那一屏；空串 = 都没打开。 */
+const editId = ref('')
 
 const byKey = computed(() => {
   const map = new Map<string, BlockSpec>()
@@ -135,10 +148,10 @@ function setColumns(pageId: string, event: Event) {
   )
 }
 
-/** 这一屏里某块正在占几列（没写就是 1）。 */
 /** 有没有哪一屏是多列的：决定预览区要不要提示「这里看不出跨列」。 */
 const hasMultiColumn = computed(() => props.pages.some((page) => columnsOf(page) > 1))
 
+/** 这一屏里某块正在占几列（没写就是 1）。 */
 function spanOf(page: PlanPage, key: string): number {
   const value = page.spans?.[key] ?? 1
   return Number.isInteger(value) && value >= 1 ? value : 1
@@ -169,6 +182,80 @@ function setSpan(pageId: string, key: string, event: Event) {
 
 function toggleTarget(pageId: string) {
   targetId.value = targetId.value === pageId ? '' : pageId
+}
+
+function toggleEdit(pageId: string) {
+  editId.value = editId.value === pageId ? '' : pageId
+}
+
+/** 这一屏现在的标题 —— 没改过就退回模板给的名字（与头部显示同一口径）。 */
+function titleOfPage(page: PlanPage): string {
+  return page.title || page.label || page.id
+}
+
+/**
+ * 改这一屏的标题 / 引言（PLAN-SELECT §2.1：整屏文案也属于排版的一部分）。
+ * 清空 = 退回模板默认：删掉这个键，不是存一个空串 —— 空串会被后端裁形丢掉，
+ * 但界面上先自洽，免得「清空后刷新又变回来」看着像没生效。
+ */
+function setPageText(pageId: string, field: 'title' | 'lede', event: Event) {
+  const target = event.target as HTMLInputElement | HTMLTextAreaElement | null
+  const text = (target ? target.value : '').slice(0, MAX_PAGE_TEXT)
+  emitPages(
+    props.pages.map((row) => {
+      if (row.id !== pageId) return row
+      if ((row[field] ?? '') === text) return row
+      const next: PlanPage = { ...row }
+      if (text.trim()) next[field] = text
+      else delete next[field]
+      return next
+    })
+  )
+}
+
+/** 这一屏里能改单位的块：顺序跟 page.blocks 一致，只留真的会画单位的原语。 */
+function unitRows(page: PlanPage): string[] {
+  return page.blocks.filter((key) => {
+    const item = byKey.value.get(key)
+    return !!item && UNIT_PRIMS.has(item.prim)
+  })
+}
+
+/** 这一屏里某块的逐模块配置（没配过就是空对象）。 */
+function specOf(page: PlanPage, key: string): PageSpec {
+  return page.specs?.[key] ?? {}
+}
+
+/** 某块现在用的显示单位（没改过就是空串 —— 交给原语自己决定）。 */
+function unitOfBlock(page: PlanPage, key: string): string {
+  return specOf(page, key).unit ?? ''
+}
+
+/**
+ * 改某块的单位（PLAN-SELECT §2.3）。渲染端只消费 unit
+ * （templates/_shared/primitives.js 的 unitOf），所以这里只开这一个口。
+ * 清空 = 删键退回原语自带的单位，不存空串。
+ */
+function setBlockUnit(pageId: string, key: string, event: Event) {
+  const target = event.target as HTMLInputElement | null
+  const text = (target ? target.value : '').slice(0, MAX_SPEC_TEXT)
+  emitPages(
+    props.pages.map((row) => {
+      if (row.id !== pageId) return row
+      const current = specOf(row, key)
+      if ((current.unit ?? '') === text) return row
+      const specs: Record<string, PageSpec> = { ...(row.specs ?? {}) }
+      const one: PageSpec = { ...current }
+      if (text.trim()) one.unit = text
+      else delete one.unit
+      if (one.unit || one.title) specs[key] = one
+      else delete specs[key]
+      const next: PlanPage = { ...row }
+      if (Object.keys(specs).length) next.specs = specs
+      else delete next.specs
+      return next
+    })
+  )
 }
 
 /**
@@ -478,7 +565,7 @@ watch(targetId, async (id) => {
         >
           <header class="pe-phead" @click="scrollPreviewTo(page.id)">
             <span class="pe-pno num">{{ index + 1 }}</span>
-            <span class="pe-ptitle">{{ page.title || page.label || page.id }}</span>
+            <span class="pe-ptitle" :title="titleOfPage(page)">{{ titleOfPage(page) }}</span>
             <!-- 引擎会把「整屏的块都没数据」的屏去掉，所以左边的屏数常多于预览。
                  不标出来，用户点这一屏的标题会以为点了没反应。 -->
             <span
@@ -510,6 +597,15 @@ watch(targetId, async (id) => {
                 </select>
               </label>
               <button
+                class="mini pe-pedit"
+                type="button"
+                :title="editId === page.id ? '收起标题与引言' : '改这一屏的标题与引言'"
+                :class="{ on: editId === page.id, dirty: !!(page.title || page.lede) }"
+                @click="toggleEdit(page.id)"
+              >
+                ✎
+              </button>
+              <button
                 class="mini pe-padd"
                 type="button"
                 :title="targetId === page.id ? '取消选中' : '往这一屏加模块'"
@@ -521,6 +617,52 @@ watch(targetId, async (id) => {
               <button class="mini pe-pdel" type="button" title="删掉这一屏" @click="removePage(page.id)">×</button>
             </span>
           </header>
+
+          <!-- 整屏文案：标题显示在屏头上，引言在屏里。两处都属于排版，
+               所以清空 = 删键退回模板默认，而不是存一个空串。 -->
+          <div v-if="editId === page.id" class="pe-pedit-box">
+            <label class="pe-field">
+              <span class="tiny muted">这一屏的标题</span>
+              <input
+                class="input"
+                type="text"
+                :value="page.title ?? ''"
+                :placeholder="page.label || page.id"
+                :maxlength="MAX_PAGE_TEXT"
+                @input="setPageText(page.id, 'title', $event)"
+              />
+            </label>
+            <label class="pe-field">
+              <span class="tiny muted">引言（标题下面那一句，留空就没有）</span>
+              <input
+                class="input"
+                type="text"
+                :value="page.lede ?? ''"
+                placeholder="不写就沿用模板给的引言"
+                :maxlength="MAX_PAGE_TEXT"
+                @input="setPageText(page.id, 'lede', $event)"
+              />
+            </label>
+            <!-- 逐模块的单位（PLAN-SELECT §2.3）：只有放上去的块才谈得上「换个单位说」。
+                 渲染端只消费 unit，所以这里只开这一个口，不铺一屏输入框。 -->
+            <div v-if="unitRows(page).length" class="pe-units">
+              <span class="tiny muted">数字后面那个单位（留空 = 用它自带的）</span>
+              <label v-for="key in unitRows(page)" :key="key" class="pe-unit-row">
+                <span class="pe-unit-name" :title="moduleName(key)">{{ moduleName(key) }}</span>
+                <input
+                  class="input"
+                  type="text"
+                  :value="unitOfBlock(page, key)"
+                  placeholder="默认"
+                  :maxlength="MAX_SPEC_TEXT"
+                  @input="setBlockUnit(page.id, key, $event)"
+                />
+              </label>
+            </div>
+            <p class="tiny muted pe-field-note">
+              模板给的名字是「{{ page.label || page.id }}」。清空就退回它，不会存空标题。
+            </p>
+          </div>
 
           <div class="pe-blocks">
             <span
@@ -723,6 +865,78 @@ watch(targetId, async (id) => {
 .pe-padd.on {
   border-color: color-mix(in srgb, #f0b429 60%, var(--line, #d8dde6));
   background: color-mix(in srgb, #f0b429 16%, var(--surface-1, #fff));
+}
+
+/* ✎ 开着时用实心边框；改过标题/引言的屏常驻一个小圆点，扫一眼能找出自己动过的屏。 */
+.pe-pedit.on {
+  border-color: var(--accent, #4c8bf5);
+}
+
+.pe-pedit.dirty:not(.on)::after {
+  content: '';
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  margin-left: 2px;
+  border-radius: 50%;
+  background: var(--accent, #4c8bf5);
+  vertical-align: middle;
+}
+
+/* 标题与引言的两个输入框：屏卡本来就窄，所以纵向排，标签在上。 */
+.pe-pedit-box {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line, #d8dde6);
+  background: var(--surface-2, #f6f8fb);
+}
+
+.pe-field {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pe-field .input {
+  width: 100%;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.pe-field-note {
+  margin: 0;
+}
+
+/* 逐模块单位：一行一块，名字在左、输入框在右。屏卡才 260px 宽，不能并排铺两列。 */
+.pe-units {
+  display: grid;
+  gap: 3px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--line, #d8dde6);
+}
+
+.pe-unit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 84px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pe-unit-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+
+.pe-unit-row .input {
+  width: 100%;
+  min-width: 0;
+  font-size: 12px;
 }
 
 .pe-blocks {

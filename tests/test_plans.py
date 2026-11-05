@@ -919,7 +919,7 @@ def test_plan_pages_keeps_spans() -> None:
 
 
 def test_spans_cannot_exceed_columns() -> None:
-    """span 落在 1..columns 之外一律丢；整屏没有合法占比时**不写这个键**。**
+    """span 落在 1..columns 之外一律丢；整屏没有合法占比时不写这个键。
 
     列数没写 / 不合法时按 1 列算 —— 那时只有 span = 1 站得住，与「没写列数就排
     1 列」的渲染行为一致。bool 不算 int（Python 里 True 就是 1）。
@@ -955,7 +955,7 @@ def test_spans_cannot_exceed_columns() -> None:
 
 
 def test_spans_drops_unknown_blocks() -> None:
-    """占比的 key 必须真的在这一屏的 blocks 里 —— 块被删了，占比自然失效。**
+    """占比的 key 必须真的在这一屏的 blocks 里 —— 块被删了，占比自然失效。
 
     这里与「块清单保留原文」不同：块清单是纯排版、认不出来的先留着，而占比是
     对**这一屏已有块**的修饰，指不到块就没意义（渲染端也只会按 blockId 取）。
@@ -1002,3 +1002,125 @@ def test_spans_survive_roundtrip(tmp_path: Path) -> None:
     root = tmp_path / "plans"
     write_plan(root, "rid", plan)
     assert read_plan(root, "rid") == plan
+
+
+# --------------------------------------------------------------- 逐模块配置（§2.3）
+
+
+def test_plan_pages_keeps_specs() -> None:
+    """逐模块配置是 PLAN-SELECT §2.3 的可选契约：给了就原样留下来。
+
+    渲染端目前只消费 unit（primitives.js 的 unitOf），title 一起带着是为了将来
+    不必再加一次契约。没说配置的块不补默认值 —— 缺省就是块自带的值。
+    """
+
+    row = plan_pages(
+        {
+            "pages": [
+                dict(
+                    PAGE_HEAD,
+                    blocks=[COUNT, NIGHT],
+                    specs={COUNT: {"unit": "条", "title": "总消息数"}},
+                )
+            ]
+        }
+    )[0]
+    assert row["specs"] == {COUNT: {"unit": "条", "title": "总消息数"}}
+
+    #: 只给一个字段也行；另一个字段不补空串。
+    one = plan_pages({"pages": [dict(PAGE_HEAD, specs={COUNT: {"unit": "次"}})]})[0]
+    assert one["specs"] == {COUNT: {"unit": "次"}}
+
+
+def test_specs_drops_unknown_blocks() -> None:
+    """配置的 key 必须真的在这一屏的 blocks 里 —— 块被删了，配置自然失效。
+
+    与「块清单保留原文」不同：块清单是纯排版、认不出来的先留着，而逐模块配置
+    是对**这一屏已有块**的修饰，指不到块就没意义（渲染端也只按 blockId 取）。
+    整屏一个都指不到时不落这个键（不是留一个空 dict）。
+    """
+
+    row = plan_pages(
+        {
+            "pages": [
+                dict(
+                    PAGE_HEAD,
+                    blocks=[COUNT, NIGHT],
+                    specs={
+                        COUNT: {"unit": "条"},
+                        "不存在.的块": {"unit": "条"},
+                        "": {"unit": "条"},
+                    },
+                )
+            ]
+        }
+    )[0]
+    assert row["specs"] == {COUNT: {"unit": "条"}}
+
+    none = plan_pages({"pages": [dict(PAGE_HEAD, specs={"zzz": {"unit": "条"}})]})[0]
+    assert "specs" not in none
+
+
+def test_specs_drops_empty_values_and_wrong_types() -> None:
+    """空值与错误类型都丢掉；一条裁完什么都不剩就整条丢，整屏为空则不落键。
+
+    这一条盯的是「存进去一个空壳、渲染端拿它盖掉块自带的值」那类事故：specs 空
+    字符串必须当没写，而不是当「覆写成空」。
+    """
+
+    for junk in ({}, {"unit": ""}, {"unit": "   "}, {"unit": None}, {"unit": 5}):
+        row = plan_pages({"pages": [dict(PAGE_HEAD, specs={COUNT: junk})]})[0]
+        assert "specs" not in row, junk
+
+    #: unit 坏但 title 好 → 只留 title，不整条丢。
+    partial = plan_pages(
+        {"pages": [dict(PAGE_HEAD, specs={COUNT: {"unit": 5, "title": "总消息数"}})]}
+    )[0]
+    assert partial["specs"] == {COUNT: {"title": "总消息数"}}
+
+    #: 不认识的字段一律丢（渲染端只认 unit / title）。
+    extra = plan_pages(
+        {"pages": [dict(PAGE_HEAD, specs={COUNT: {"unit": "条", "limits": {"a": 1}}})]}
+    )[0]
+    assert extra["specs"] == {COUNT: {"unit": "条"}}
+
+    #: specs 不是 Mapping（数组 / 字符串 / 数字 / None）时当没写。
+    for junk in ([], [{"unit": "条"}], "条", 3, None):
+        assert "specs" not in plan_pages({"pages": [dict(PAGE_HEAD, specs=junk)]})[0], junk
+
+    #: 单条文本截到上限，且收首尾空白。
+    long = "字" * 100
+    capped = plan_pages({"pages": [dict(PAGE_HEAD, specs={COUNT: {"unit": " " + long + " "}})]})[0]
+    assert len(capped["specs"][COUNT]["unit"]) == 60
+    assert capped["specs"][COUNT]["unit"] == "字" * 60
+
+
+def test_specs_survive_roundtrip(tmp_path: Path) -> None:
+    """裁形 → 落盘 → 读回，逐模块配置一个字节都不丢。
+
+    这条盯的是「前端能存、后端读丢」那类静默丢字段：plan_pages 只要把 specs 漏
+    掉，用户在编辑器里配的单位下次打开就没了，而且不报错。
+    """
+
+    pages = [
+        dict(
+            PAGE_HEAD,
+            blocks=[COUNT, NIGHT],
+            specs={COUNT: {"unit": "条", "title": "总消息数"}, NIGHT: {"unit": "次"}},
+        ),
+        {"id": "detail", "blocks": [CHAIN], "specs": {CHAIN: {"title": "接龙"}}},
+    ]
+    plan = normalize_plan({"version": 2, "pages": pages}, [], [COUNT, NIGHT, CHAIN])
+    assert plan["pages"][0]["specs"] == {
+        COUNT: {"unit": "条", "title": "总消息数"},
+        NIGHT: {"unit": "次"},
+    }
+    assert plan["pages"][1]["specs"] == {CHAIN: {"title": "接龙"}}
+
+    root = tmp_path / "plans"
+    write_plan(root, "rid", plan)
+    assert read_plan(root, "rid") == plan
+
+    #: 没有 specs 的老 plan 读回来也不能凭空多出这个键。
+    plain = normalize_plan({"version": 2, "pages": [PAGE_HEAD]}, [], [COUNT])
+    assert "specs" not in plain["pages"][0]
