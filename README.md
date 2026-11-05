@@ -149,13 +149,16 @@ npm run build        # vue-tsc 类型检查 + vite build + 生成单文件版
 ### 2.3 桌面版（推荐给非开发者）
 
 到 Releases 下载 `QQReport-v2.0.0-win64.zip`，解压到任意目录，双击 `QQReport.exe` 即可。
+双击后会弹出一个黑色控制台窗口，**窗口里会打印访问地址**（形如 `http://127.0.0.1:8765`），
+浏览器一般会自动打开；万一没打开，把这个地址粘到浏览器地址栏就行。
+**关掉这个控制台窗口就退出程序**（页面上也有「退出程序」按钮）。
 绿色版：整个目录拷走就能用，数据在 `QQReport/data/`。
 
 自己打包：
 
 ```bash
-python tools/build.py              # 正式构建（windowed，双击不弹黑框）
-python tools/build.py --console    # 调试构建（带控制台，看得到 traceback）
+python tools/build.py              # 正式构建（带控制台窗口，双击出黑窗并显示访问地址）
+python tools/build.py --windowed   # 无控制台构建（没有窗口可关，不推荐）
 python tools/build.py --no-zip     # 只出目录，不压 zip
 ```
 

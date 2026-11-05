@@ -3,6 +3,9 @@
 
 开发时：python -m app.main
 打包后：QQReport.exe（PyInstaller 的入口脚本也指向这里）
+
+打包默认带控制台窗口（tools/build.py 的 --console）：那个黑色窗口就是程序的
+开关键 —— 里面打印访问地址，关掉窗口即退出（见 app/launcher.py）。
 """
 
 from __future__ import annotations
@@ -19,8 +22,11 @@ def _fix_console_encoding() -> None:
 
     三个坑要一起处理：
     1. Windows 默认代码页是 936（GBK），中文日志在控制台里全是乱码；
-    2. 打包成 --windowed 时 sys.stdout 是 None，任何 print/logging 都会炸；
+    2. 没有控制台时（pythonw、或 --windowed 构建）sys.stdout 是 None，
+       任何 print/logging 都会炸；
     3. PyInstaller 下 sys.stdout 可能是包装过的流，没有 reconfigure。
+
+    默认构建是带控制台的，所以第 2 条只是兜底：真的没有控制台时才塞空写入器。
     """
 
     if sys.platform != "win32":
@@ -28,7 +34,7 @@ def _fix_console_encoding() -> None:
     for name in ("stdout", "stderr"):
         stream = getattr(sys, name, None)
         if stream is None:
-            # --windowed 打包后没有控制台：塞一个空写入器，让 logging 不至于崩
+            # 没有控制台（--windowed / pythonw）：塞一个空写入器，让 logging 不至于崩
             setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
             continue
         reconfigure = getattr(stream, "reconfigure", None)
@@ -43,7 +49,7 @@ def _fix_console_encoding() -> None:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="QQReport", description="群聊年度报告生成器")
     parser.add_argument("--port", type=int, default=0, help="服务端口（0 = 自动挑一个空闲的）")
-    parser.add_argument("--no-browser", action="store_true", help="只起服务，不开窗口")
+    parser.add_argument("--no-browser", action="store_true", help="只起服务，不开浏览器")
     parser.add_argument("--data-dir", default="", help="数据目录（默认：程序目录下的 data）")
     parser.add_argument("--version", action="store_true", help="打印版本号后退出")
     args = parser.parse_args(argv)
