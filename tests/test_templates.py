@@ -495,6 +495,137 @@ def test_导出单文件_HTML_名字可自定义(api, report) -> None:
     saved = Path(resp.json()["htmlPath"])
     assert saved.name == report_id + "-群名.html"
 
+# --------------------------------------------------------------- 预览（不落盘）
+
+
+def test_预览返回_HTML_本体而不是_JSON(api, report) -> None:
+    """预览的返回值就是能让 iframe 直接吃的 HTML，不经过任何文件路径。"""
+
+    report_id, _ = report
+    resp = api.client.post("/api/preview/%s/html" % report_id, json={})
+    assert resp.status_code == 200, resp.text
+    assert resp.headers["content-type"].startswith("text/html")
+    text = resp.text
+    assert "window.__REPORT_DATA__ = " in text
+    assert "window.__REPORT_TEMPLATE__ = " in text
+    #: 预览随时在变，缓存一层就会看到上一版
+    assert "no-store" in resp.headers.get("cache-control", "")
+
+
+def test_预览不写导出目录也不写最终报告(api, report) -> None:
+    """这是预览与导出的分界线：看一眼不等于定稿。
+
+    注意 `reports/<rid>.json` 在分析跑完时就已经存在了（pipeline 写完才返回），
+    所以这里比的是**预览前后有没有被改写**，不是「有没有这个文件」。
+    """
+
+    report_id, _ = report
+    exports = api.data_root / "exports"
+    final = api.data_root / "reports" / (report_id + ".json")
+    assert final.is_file(), "分析跑完就该有最终报告（pipeline 写的）"
+    before_bytes = final.read_bytes()
+    before_exports = sorted(p.name for p in exports.iterdir()) if exports.exists() else []
+
+    resp = api.client.post("/api/preview/%s/html" % report_id, json={})
+    assert resp.status_code == 200, resp.text
+
+    after_exports = sorted(p.name for p in exports.iterdir()) if exports.exists() else []
+    assert after_exports == before_exports, "预览不许往 data/exports/ 里写东西"
+    assert final.read_bytes() == before_bytes, "预览不许改写 reports/<rid>.json"
+
+
+def test_预览用请求里带的_plan_而不是盘上那份(api, report) -> None:
+    """用户改完还没保存时，预览必须反映屏幕上那一份。
+
+    这条是预览存在的理由：读盘上的 plan 会让「改了没反应」，而那看起来
+    和渲染坏了完全一样。
+    """
+
+    report_id, _ = report
+    #: 盘上存一份「改过标题」的 plan
+    api.client.post(
+        "/api/plan/%s" % report_id,
+        json={"blocks": [{"key": "msg.count", "title": "盘上的标题"}]},
+    )
+    #: 请求体里给一份**不同**的 plan
+    resp = api.client.post(
+        "/api/preview/%s/html" % report_id,
+        json={"plan": {"version": 2, "blocks": [{"key": "msg.count", "title": "屏幕上的标题"}]}},
+    )
+    assert resp.status_code == 200, resp.text
+    payload = _data_payload(resp.text)
+    assert "屏幕上的标题" in payload
+    assert "盘上的标题" not in payload
+
+
+def test_预览没带_plan_时退回盘上那份(api, report) -> None:
+    """请求体里没有 plan 这个键 ≠ plan 是空。前者是「没话说」，后者是「不要取舍」。"""
+
+    report_id, _ = report
+    api.client.post(
+        "/api/plan/%s" % report_id,
+        json={"blocks": [{"key": "msg.count", "title": "盘上的标题"}]},
+    )
+    resp = api.client.post("/api/preview/%s/html" % report_id, json={})
+    assert resp.status_code == 200, resp.text
+    assert "盘上的标题" in _data_payload(resp.text)
+
+
+def test_预览_plan_为_null_时不做任何取舍(api, report) -> None:
+    """显式传 null = 回到规格默认值，不是「读盘」。
+
+    两者在盘上有 plan 时结果完全不同，所以值得单独钉一条。
+    """
+
+    report_id, _ = report
+    api.client.post(
+        "/api/plan/%s" % report_id,
+        json={"blocks": [{"key": "msg.chars", "on": False}]},
+    )
+    resp = api.client.post("/api/preview/%s/html" % report_id, json={"plan": None})
+    assert resp.status_code == 200, resp.text
+    #: 没做取舍 → 那条「关掉 msg.chars」的指令不该生效
+    assert "msg.chars" in _data_payload(resp.text)
+
+
+def test_预览可以自己指定模板(api, report) -> None:
+    report_id, _ = report
+    resp = api.client.post(
+        "/api/preview/%s/html" % report_id, json={"template": "emoji"}
+    )
+    assert resp.status_code == 200, resp.text
+    assert "window.__REPORT_TEMPLATE__ = " in resp.text
+
+
+def test_预览不认识模板时_503(api, report) -> None:
+    report_id, _ = report
+    resp = api.client.post(
+        "/api/preview/%s/html" % report_id, json={"template": "nope"}
+    )
+    assert resp.status_code == 503, resp.text
+    assert "模板" in resp.json()["detail"]
+
+
+def test_预览拒绝非法_id(api) -> None:
+    resp = api.client.post("/api/preview/%s/html" % ("x" * 80), json={})
+    assert resp.status_code == 404
+
+
+def test_预览候选包不存在时_404(api) -> None:
+    resp = api.client.post("/api/preview/20260101-nope/html", json={})
+    assert resp.status_code == 404
+
+
+def test_预览请求体不是对象时报_400(api, report) -> None:
+    """_json_body 的老规矩：解析失败/不是对象一律 400，别冒成 500。"""
+
+    report_id, _ = report
+    resp = api.client.post(
+        "/api/preview/%s/html" % report_id,
+        content=b"[1,2,3]",
+        headers={"Content-Type": "application/json"},
+    )
+    assert resp.status_code == 400
 
 # --------------------------------------------------------------- 出图（imagePlan）
 

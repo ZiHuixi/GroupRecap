@@ -2065,18 +2065,34 @@ def _finalize_meta(report: Mapping[str, Any]) -> Dict[str, Any]:
     return result
 
 
+#: 「plan 没指定，读盘上那份」的哨兵。用它而不是 None，是因为 None
+#: 本身有含义（「这次不做任何取舍」），两者不能混成一个默认值。
+_PLAN_FROM_DISK: Any = object()
+
+
 def _build_final_report(
-    report_id: str, request: Optional[Request] = None
+    report_id: str,
+    request: Optional[Request] = None,
+    plan: Any = _PLAN_FROM_DISK,
 ) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
     """把候选包 + plan 套成最终报告（不写盘）。
 
     三段里的第三段。返回 (报告, plan)：plan 原样带回是为了让模板渲染用**同一份**
     取舍 —— 模板自己也会按 plan 删榜/改标题，两份 plan 不一致的话，导出的报告
     JSON 与导出的 HTML 会显示不同的内容。
+
+    ``plan`` 三种传法：
+
+    * 不传（哨兵 ``_PLAN_FROM_DISK``）→ 按盘上那份 plan 走。导出走这条，因为
+      「导出」的语义就是「把已经存下来的取舍落成成品」。
+    * 显式传 ``None`` → 不做任何取舍（走规格默认值，也就是模板的标准形态）。
+    * 传一个 Mapping → 用这一份。**预览走这条**：用户在取舍页上改的东西还没保存，
+      预览必须反映屏幕上那一份，绝不能悄悄读盘上的旧 plan。
     """
 
     candidates = _load_candidates(report_id, request)
-    plan = plans_module.read_plan(_paths(request).plans, report_id)
+    if plan is _PLAN_FROM_DISK:
+        plan = plans_module.read_plan(_paths(request).plans, report_id)
     report = plans_module.apply_plan(candidates, plan)
     report = _inline_avatars(report, report_id, request)
     report = _finalize_meta(report)
@@ -2162,6 +2178,72 @@ async def template_detail(template_id: str) -> Dict[str, Any]:
     except templates_module.TemplateError as exc:
         raise _bad(str(exc), 404) from exc
     return {"template": row}
+
+
+@router.post("/preview/{report_id}/html")
+async def preview_plan_html(
+    report_id: str,
+    request: Request,
+    template: str = Query(""),
+) -> Response:
+    """按**请求里带的**取舍渲染一份 HTML，只为预览，不落盘。
+
+    与 POST /export/{id}/html 的三点不同（每一点都是刻意为之）：
+
+    * **不读盘上的 plan**：取舍页上改的东西还没保存，预览必须反映屏幕上那一份。
+      所以 plan 从请求体来，缺了才退回读盘。
+    * **不写 reports/<rid>.json**：预览一秒钟可能跑几次，写盘就等于每敲一下
+      键盘就把报告的「最终形态」改一次。导出才是定稿。
+    * **不写 data/exports/**：返回值就是 HTML 本身，前端塞进 iframe。
+
+    body: {"plan": {...} | null, "template": "emoji"}；两个键都可缺。
+    """
+
+    if not _REPORT_ID_RE.match(str(report_id or "")):
+        raise _bad("没有这个报告: %s" % report_id, 404)
+
+    body = await _json_body(request)
+
+    #: plan 走一遍与保存时**同一套**裁形，否则预览会显示一个「存下来就变了」的
+    #: 结果 —— 用户会以为是渲染 bug。
+    plans_root = _paths(request).plans
+    if "plan" in body:
+        payload = body.get("plan")
+        if payload is None:
+            plan: Optional[Dict[str, Any]] = None
+        else:
+            try:
+                candidate = _load_candidates(report_id, request)
+            except HTTPException:
+                board_keys: List[str] = []
+                block_keys: List[str] = []
+            else:
+                board_keys = plans_module.board_keys_from(candidate)
+                block_keys = blocks_module.block_keys_from(candidate)
+            plan = plans_module.normalize_plan(payload, board_keys, block_keys)
+    else:
+        plan = plans_module.read_plan(plans_root, report_id)
+
+    wanted = (
+        str(body.get("template") or "").strip()
+        or str(template or "").strip()
+        or plans_module.plan_template(plan)
+    )
+    try:
+        if not wanted:
+            wanted = templates_module.default_template()
+        report, plan = _build_final_report(report_id, request, plan)
+        html = templates_module.render(wanted, report, plan=plan)
+    except templates_module.TemplateError as exc:
+        raise _bad("模板渲染不出来：%s" % exc, 503) from exc
+
+    #: 预览是要随时变的，任何一层缓存都会让用户看到上一版。
+    return Response(
+        content=html.encode("utf-8"),
+        media_type="text/html; charset=utf-8",
+        headers={"Cache-Control": "no-store, max-age=0"},
+    )
+
 
 @router.post("/export/{report_id}/html")
 async def export_plan_html(

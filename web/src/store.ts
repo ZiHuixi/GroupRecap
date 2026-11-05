@@ -85,11 +85,15 @@ function toNumberArray(input: unknown, length: number): number[] {
 // 槽位（后端 ROW_SLOTS：rank/person→rows、dist→bins、series→points、calendar→cells、
 // cloud→words、graph→nodes、pairs→pairs）。
 //
-// **这里只收「前端画得出来」的原语**：rank / person 走行榜（RankList），
-// record 且单位是 MB 的走单文件卡片（FileBoard）。dist / pairs / cloud / graph /
-// series / calendar / stat / compare / meta 目前没有渲染器 —— 把它们塞进「榜单」
-// tab 只会得到一排「展示方式还没适配」的空卡片，所以留在取舍页的「分析项」区
-// 开关，不进榜单区。加渲染器时把 prim 加进下面的分支即可。
+// **这里只收「能画成卡片形态」的原语**：rank / person 走行榜（RankList），
+// record 且单位是 MB 的走单文件卡片（FileBoard）。
+//
+// 注意别把这句理解成「别的原语没有渲染器」——模板层 12 个原语全有默认设计渲染器
+// （templates/_shared/primitives.js 的 window.QQ_BLOCKS_PRIM，:714-727）。
+// 受限的是**这个榜单 tab 的卡片形态**：dist / pairs / cloud / graph / series /
+// calendar / stat / compare / meta 画不成「一列榜」，塞进来只会得到一排空卡片，
+// 所以它们留在取舍页的「分析项」区开关，不进榜单区。
+// 加卡片形态时把 prim 加进下面的分支即可（BoardCard.vue 也要加对应的分发分支）。
 
 /** 有行槽位、能渲染成行榜的原语。 */
 const ROW_PRIMS = new Set(['rank', 'person'])
