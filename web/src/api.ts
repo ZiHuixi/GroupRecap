@@ -1100,6 +1100,17 @@ export async function fetchPersons(id: string): Promise<PersonList> {
   }
 }
 
+/** 全群发言名次：每个人必有，是这张卡的最低保障。 */
+function readVolume(value: unknown): PersonDetail['person']['volume'] {
+  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+  return {
+    rank: Number(raw.rank) || 0,
+    of: Number(raw.of) || 0,
+    value: Number(raw.value) || 0,
+    display: String(raw.display ?? '')
+  }
+}
+
 /**
  * 一个人的个人卡。
  *
@@ -1135,7 +1146,8 @@ export async function fetchPerson(id: string, address: string): Promise<PersonDe
       aliases: Array.isArray(card.aliases) ? card.aliases.map(String) : [],
       messageCount: Number(card.messageCount) || 0,
       share: String(card.share ?? ''),
-      boards: Array.isArray(card.boards) ? (card.boards as PersonDetail['person']['boards']) : [],
+      volume: readVolume(card.volume),
+      bests: Array.isArray(card.bests) ? (card.bests as PersonDetail['person']['bests']) : [],
       items: Array.isArray(card.items) ? (card.items as PersonDetail['person']['items']) : [],
       records: Array.isArray(card.records) ? (card.records as PersonDetail['person']['records']) : []
     }
@@ -1239,7 +1251,8 @@ export async function lookupPerson(id: string, uin: string): Promise<PersonDetai
       aliases: Array.isArray(card.aliases) ? card.aliases.map(String) : [],
       messageCount: Number(card.messageCount) || 0,
       share: String(card.share ?? ''),
-      boards: Array.isArray(card.boards) ? (card.boards as PersonDetail['person']['boards']) : [],
+      volume: readVolume(card.volume),
+      bests: Array.isArray(card.bests) ? (card.bests as PersonDetail['person']['bests']) : [],
       items: Array.isArray(card.items) ? (card.items as PersonDetail['person']['items']) : [],
       records: Array.isArray(card.records) ? (card.records as PersonDetail['person']['records']) : []
     },

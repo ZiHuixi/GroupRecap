@@ -139,7 +139,7 @@ def _record_block(block_id: str, who: str) -> dict:
     }
 
 
-def _report(items: dict, senders: list, boards: dict = None) -> dict:
+def _report(items: dict, senders: list) -> dict:
     """一份结构等同正式报告的字典（只带个人切片要读的那几层）。"""
 
     keys = list(items)
@@ -152,7 +152,6 @@ def _report(items: dict, senders: list, boards: dict = None) -> dict:
             "analyzed_messages": 1000,
             "total_messages": 1200,
         },
-        "leaderboards": boards or {},
         "senders": senders,
         "blocks": {"version": 1, "order": keys, "items": items, "errors": []},
         "report_id": "r-test",
@@ -223,29 +222,61 @@ def test_build_persons_gives_every_sender_a_card() -> None:
     assert payload["addressing"] == ADDRESS_UIN
 
 
-def test_build_persons_reads_both_boards_and_items() -> None:
-    """只读一边会有人空卡：blocks 覆盖 144 人、榜覆盖 219 人、并集 220 人。"""
+def test_build_persons_every_sender_gets_a_card() -> None:
+    """不 attach 的项没有个人行，但人照样要有卡（不然名单里点进去 404）。"""
 
     senders = [_sender(0, uin="10001"), _sender(1, uin="10002"), _sender(2, uin="10003")]
-    boards = {
-        "talkative": {
-            "title": "按消息条数",
-            "unit": "条",
-            "entries": [
-                {"rank": 1, "name": "群友1", "uin": "10001", "sender_key": "10001",
-                 "value": 100, "display": "100 条"},
-            ],
-        }
-    }
     items = {"msg.count": _rank_block("msg.count", ["10003"])}
-    payload = build_persons(_report(items, senders, boards))
-    #: 10001 只在榜上，10003 只在分析项里，10002 两边都没有 —— 三者都得有卡
-    assert len(payload["persons"]["10001"]["boards"]) == 1
-    assert not payload["persons"]["10001"]["items"]
+    payload = build_persons(_report(items, senders))
+    #: 10003 有分析项行，10001 / 10002 一条都没有 —— 三者都得有卡
+    assert len(payload["persons"]["10001"]["items"]) == 0
     assert len(payload["persons"]["10003"]["items"]) == 1
-    assert not payload["persons"]["10003"]["boards"]
-    assert not payload["persons"]["10002"]["boards"]
-    assert not payload["persons"]["10002"]["items"]
+    assert len(payload["persons"]["10002"]["items"]) == 0
+    assert payload["count"] == 3
+
+
+def test_build_persons_bests_are_top_three_ranks() -> None:
+    """「进过前三」从分析项的行里挑，不再去读已下架的 leaderboards。"""
+
+    senders = [_sender(0, uin="10001"), _sender(1, uin="10002")]
+    rows = [
+        {"rank": 1, "key": "10001", "name": "群友1", "value": 100, "display": "100 条"},
+        {"rank": 2, "key": "10002", "name": "群友2", "value": 90, "display": "90 条"},
+        {"rank": 9, "key": "10001", "name": "群友1", "value": 3, "display": "3 条"},
+    ]
+    items = {
+        "msg.count": {"id": "msg.count", "name": "发言条数", "prim": "rank",
+                      "designUnit": "rank.person", "attach": True, "unit": "条",
+                      "payload": {"prim": "rank", "unit": "条", "rows": rows}},
+    }
+    payload = build_persons(_report(items, senders))
+    bests = payload["persons"]["10001"]["bests"]
+    #: 10001 在第 1 名与第 9 名各有一行，只有前三那行进 bests
+    assert len(bests) == 1
+    assert bests[0]["rank"] == 1
+    assert bests[0]["id"] == "msg.count"
+    assert payload["persons"]["10002"]["bests"][0]["rank"] == 2
+    assert payload["persons"]["10001"]["items"]
+
+
+def test_build_persons_volume_rank_keeps_quiet_people_from_being_blank() -> None:
+    """没有分析项行的人，卡里至少还有全群发言名次 —— 否则名单点进去是空卡。"""
+
+    senders = [
+        _sender(0, uin="10001", count=300),
+        _sender(1, uin="10002", count=200),
+        _sender(2, uin="10003", count=200),
+        _sender(3, uin="10004", count=50),
+    ]
+    payload = build_persons(_report({}, senders))
+    cards = payload["persons"]
+    assert cards["10001"]["volume"]["rank"] == 1
+    #: 同条数并列同名次，否则第 2 名会因为别人多一条变成第 5
+    assert cards["10002"]["volume"]["rank"] == 2
+    assert cards["10003"]["volume"]["rank"] == 2
+    assert cards["10004"]["volume"]["rank"] == 4
+    assert cards["10004"]["volume"]["of"] == 4
+    assert cards["10001"]["volume"]["display"] == "300 条 · 第 1 名 / 共 4 人"
 
 
 def test_build_persons_skips_senders_without_key() -> None:

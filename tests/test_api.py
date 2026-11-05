@@ -1912,10 +1912,10 @@ def test_个人页列表只回地址与名字(api, report):
     #: count 是整数：前端拿它排序，字符串会让 "9" 排到 "10" 前面
     assert isinstance(row["count"], int)
     #: 列表不许带卡片正文 —— 那是点进去才拉的东西
-    assert "items" not in row and "boards" not in row
+    assert "items" not in row and "bests" not in row
 
 
-def test_个人页单卡带榜单与分析项(api, report):
+def test_个人页单卡带前三与分析项(api, report):
     report_id, _ = report
     listing = api.client.get("/api/persons/%s" % report_id).json()
     address = listing["persons"][0]["address"]
@@ -1923,7 +1923,7 @@ def test_个人页单卡带榜单与分析项(api, report):
     assert resp.status_code == 200, resp.text
     card = resp.json()["person"]
     assert card["name"]
-    assert isinstance(card["boards"], list)
+    assert isinstance(card["bests"], list)
     assert isinstance(card["items"], list)
     assert isinstance(card["records"], list)
 
