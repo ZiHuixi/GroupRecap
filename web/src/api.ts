@@ -3,7 +3,8 @@
 // 所有地址都以 /api 开头，开发期由 vite proxy 转到 http://127.0.0.1:8765。
 
 import type {
-  BlockCatalog, ParamsPayload, Plan, ReanalyzeResult, Report, Theme, TopWord, WordPair
+  BlockCatalog, ParamsPayload, PersonDetail, PersonList, Plan, ReanalyzeResult, Report, Theme, TopWord,
+  WordPair
 } from './types'
 
 export const API_BASE = '/api'
@@ -1053,4 +1054,90 @@ export async function shutdownApp(): Promise<void> {
     throw new ApiError('连不上后端服务，可能已经退出了')
   }
   if (!res.ok) throw new ApiError(await readError(res), res.status)
+}
+
+
+/* ------------------------------------------------------- 个人页（Phase I） */
+// 切片在 app/render/persons.py：它把已经算好的榜单与分析项按人筛一遍，
+// **不重算**。所以个人卡里的行与报告里的行同形，前端能复用同一套渲染。
+
+/**
+ * 这份报告有哪些人的个人卡。
+ *
+ * 只回「地址 + 名字 + 条数」：222 人的完整切片是 651 KB，而名单只需要可点的入口。
+ */
+export async function fetchPersons(id: string): Promise<PersonList> {
+  let res: Response
+  try {
+    res = await fetch(API_BASE + '/persons/' + encodeURIComponent(id))
+  } catch {
+    throw new ApiError('连不上后端服务')
+  }
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  let data: unknown
+  try {
+    data = await res.json()
+  } catch {
+    //: 静态托管会把 404 兜成 index.html，JSON.parse 在这里就炸 —— 报同一句话。
+    throw new ApiError('个人页切片读不出来（可能已删除，或者分析还没跑完）')
+  }
+  const raw = (data ?? {}) as Record<string, unknown>
+  const rows = Array.isArray(raw.persons) ? raw.persons : []
+  return {
+    report_id: String(raw.report_id ?? id),
+    addressing: String(raw.addressing ?? ''),
+    count: Number(raw.count) || 0,
+    group: asRecord(raw.group) as PersonList['group'],
+    persons: rows
+      .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
+      .map((x) => ({
+        address: String(x.address ?? ''),
+        name: String(x.name ?? x.uin ?? '未知'),
+        uin: String(x.uin ?? ''),
+        count: Number(x.count) || 0
+      }))
+      .filter((x) => x.address)
+  }
+}
+
+/**
+ * 一个人的个人卡。
+ *
+ * @@address@@ 三档都认（明文 QQ 号 / 假名 / 摘要）：后端 find_person 会挨个比，
+ * 所以用户直接把 QQ 号填进地址栏也能查到 —— 不必先知道这份报告用哪种寻址。
+ */
+export async function fetchPerson(id: string, address: string): Promise<PersonDetail> {
+  let res: Response
+  try {
+    res = await fetch(
+      API_BASE + '/persons/' + encodeURIComponent(id) + '/' + encodeURIComponent(address)
+    )
+  } catch {
+    throw new ApiError('连不上后端服务')
+  }
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  let data: unknown
+  try {
+    data = await res.json()
+  } catch {
+    throw new ApiError('这张个人卡读不出来')
+  }
+  const raw = (data ?? {}) as Record<string, unknown>
+  const card = (raw.person ?? {}) as Record<string, unknown>
+  return {
+    report_id: String(raw.report_id ?? id),
+    addressing: String(raw.addressing ?? ''),
+    group: asRecord(raw.group) as PersonDetail['group'],
+    person: {
+      key: String(card.key ?? ''),
+      uin: String(card.uin ?? ''),
+      name: String(card.name ?? card.uin ?? '未知'),
+      aliases: Array.isArray(card.aliases) ? card.aliases.map(String) : [],
+      messageCount: Number(card.messageCount) || 0,
+      share: String(card.share ?? ''),
+      boards: Array.isArray(card.boards) ? (card.boards as PersonDetail['person']['boards']) : [],
+      items: Array.isArray(card.items) ? (card.items as PersonDetail['person']['items']) : [],
+      records: Array.isArray(card.records) ? (card.records as PersonDetail['person']['records']) : []
+    }
+  }
 }

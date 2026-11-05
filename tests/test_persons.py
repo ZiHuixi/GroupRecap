@@ -404,7 +404,9 @@ def test_list_persons_returns_addresses_sorted_by_volume() -> None:
     payload = build_persons(_report({}, senders))
     rows = list_persons(payload)
     assert [row["address"] for row in rows] == ["10002", "10001"]
-    assert rows[0]["count"] == "99"
+    #: count 必须是整数：前端拿它排序，字符串会让 "9" 排到 "10" 前面。
+    assert rows[0]["count"] == 99
+    assert isinstance(rows[0]["count"], int)
 
 
 def test_list_persons_tolerates_a_malformed_payload() -> None:

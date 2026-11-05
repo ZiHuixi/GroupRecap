@@ -41,6 +41,15 @@ export const router = createRouter({
       meta: { title: '取舍' }
     },
     {
+      // 个人页（Phase I）：/p/<id> 是名单，/p/<id>/<address> 是单卡。
+      // 它读的是旁挂切片（candidates/<rid>/persons.json），不进报告顶层键，
+      // 所以也**不吃报告主题** —— 与取舍页一样是白色操作界面。
+      path: '/p/:id/:address?',
+      name: 'person',
+      component: () => import('./views/Person.vue'),
+      meta: { title: '个人页' }
+    },
+    {
       // 成员页属于报告线的延伸：它按成员展开报告里的数据，所以同样吃报告主题。
       path: '/members/:id?',
       name: 'members',

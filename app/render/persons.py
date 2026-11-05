@@ -227,13 +227,17 @@ def find_person(payload: Mapping[str, Any], wanted: str) -> Optional[Dict[str, A
     return None
 
 
-def list_persons(payload: Mapping[str, Any]) -> List[Dict[str, str]]:
-    """只回「地址 + 名字 + 条数」，不回全量卡片（那是按需拉的东西）。"""
+def list_persons(payload: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """只回「地址 + 名字 + 条数」，不回全量卡片（那是按需拉的东西）。
+
+    count 是**整数**不是字符串：前端拿它排序与求和，序列化成 "7577" 会让每个
+    调用点都得隐式转换一次，而漏转的那一处会静默按字典序排（"9" > "10"）。
+    """
 
     persons = payload.get("persons")
     if not isinstance(persons, Mapping):
         return []
-    out: List[Dict[str, str]] = []
+    out: List[Dict[str, Any]] = []
     for addr, entry in persons.items():
         if not isinstance(entry, Mapping):
             continue
@@ -242,10 +246,10 @@ def list_persons(payload: Mapping[str, Any]) -> List[Dict[str, str]]:
                 "address": str(addr),
                 "name": str(entry.get("name") or ""),
                 "uin": str(entry.get("uin") or ""),
-                "count": str(entry.get("messageCount") or 0),
+                "count": _int_of(entry.get("messageCount")),
             }
         )
-    out.sort(key=lambda row: (-_int_of(row.get("count")), row.get("name") or ""))
+    out.sort(key=lambda row: (-row["count"], row["name"] or ""))
     return out
 
 
