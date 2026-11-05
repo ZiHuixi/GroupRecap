@@ -368,7 +368,7 @@ def warm_up(stopwords: Optional[Set[str]] = None) -> float:
     except Exception:  # pragma: no cover - 环境相关
         import logging
 
-        logging.getLogger("qqreport").warning("分词器预热失败，第一次分析会稍慢", exc_info=True)
+        logging.getLogger("groupreport").warning("分词器预热失败，第一次分析会稍慢", exc_info=True)
     return time.perf_counter() - start
 
 

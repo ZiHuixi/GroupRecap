@@ -18,7 +18,7 @@ const CANDIDATES = [
   '/usr/bin/google-chrome'
 ]
 const bin = process.env.CHROME || CANDIDATES.find((p) => existsSync(p))
-const profile = join(tmpdir(), 'qqreport-probe-' + process.pid)
+const profile = join(tmpdir(), 'groupreport-probe-' + process.pid)
 const browser = spawn(bin, ['--headless=new', '--disable-gpu', '--no-first-run', '--hide-scrollbars',
   '--window-size=1440,1000', '--remote-debugging-port=' + PORT, '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))

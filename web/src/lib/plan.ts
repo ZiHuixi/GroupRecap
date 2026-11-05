@@ -7,7 +7,7 @@
 import type { BoardEntry, BoardView, Plan, PlanBlock, PlanBoard, PlanCell, PlanMode, PlanPage } from '../types'
 
 /** 「记住上次选择」的本地键。 */
-export const REMEMBER_KEY = 'qqreport.plan.last.v1'
+export const REMEMBER_KEY = 'groupreport.plan.last.v1'
 
 /** 后端上限，前端逐字对齐（blocks.py 的 MAX_TITLE_CHARS 等）。 */
 const MAX_TITLE_CHARS = 60

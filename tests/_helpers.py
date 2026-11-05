@@ -2,7 +2,7 @@
 """测试共享夹具与 QCE 导出文件构造器。
 
 所有测试一律使用合成数据：`exports/` 下的 63.7 MiB 真实导出在 .gitignore 里，
-测试套件绝不允许依赖它（需要真数据的用例用 QQREPORT_REAL_EXPORT 环境变量跳过）。
+测试套件绝不允许依赖它（需要真数据的用例用 GROUPREPORT_REAL_EXPORT 环境变量跳过）。
 
 这里放的构造器**刻意与 proto/tests/test_ingest.py 保持一致**——那套夹具
 已经在真实导出上验证过字段名（uin / uid / groupCard / subType / peerUid 等），
@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List
 
-#: 项目根（含 app/ 的那一层）。pytest 从 qqreport 目录跑时它已经在 sys.path 里，
+#: 项目根（含 app/ 的那一层）。pytest 从 groupreport 目录跑时它已经在 sys.path 里，
 #: 但直接 `pytest tests/test_x.py` 或从别的 cwd 跑时需要这一句。
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:

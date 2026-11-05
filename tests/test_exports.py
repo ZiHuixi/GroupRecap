@@ -309,7 +309,7 @@ def test_导出_HTML_由服务端直接写盘(api, report, monkeypatch) -> None:
     from app.api import reports as reports_module
 
     monkeypatch.setattr(
-        reports_module, "_standalone_shell", lambda: '<html><script>window.__QQREPORT_DATA__="__QQREPORT_DATA__"</script></html>'
+        reports_module, "_standalone_shell", lambda: '<html><script>window.__GROUPREPORT_DATA__="__GROUPREPORT_DATA__"</script></html>'
     )
     resp = api.client.post("/api/report/%s/export/html?name=%s" % (report_id, "群名"))
     assert resp.status_code == 200, resp.text
@@ -321,7 +321,7 @@ def test_导出_HTML_由服务端直接写盘(api, report, monkeypatch) -> None:
     assert saved.name == report_id + "-群名.html"
     text = saved.read_text(encoding="utf-8")
     #: 报告 JSON 必须真的嵌进去了，而不是把模板原样存一份
-    assert '"__QQREPORT_DATA__"' not in text
+    assert '"__GROUPREPORT_DATA__"' not in text
 
 
 def test_导出_HTML_缺模板时说清楚而不是写个空文件(api, report, monkeypatch) -> None:

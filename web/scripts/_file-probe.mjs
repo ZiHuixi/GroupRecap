@@ -15,7 +15,7 @@ const CANDIDATES = [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Microsoft/Edge/Application/msedge.exe'
 ]
-const profile = join(tmpdir(), 'qqreport-file-' + process.pid)
+const profile = join(tmpdir(), 'groupreport-file-' + process.pid)
 const browser = spawn(process.env.CHROME || CANDIDATES.find((p) => existsSync(p)) || 'chrome', [
   '--headless=new', '--disable-gpu', '--no-first-run', '--hide-scrollbars',
   '--window-size=1440,1000', '--remote-debugging-port=' + PORT, '--user-data-dir=' + profile, 'about:blank'

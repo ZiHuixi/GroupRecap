@@ -483,7 +483,7 @@ function openLast() {
 
 //: Report.vue 三级降级全失败时会 replace('/') 回来，并在 sessionStorage 里留一句话；
 //: 由上传页接手显示（前端只有 hash 路由，不往地址里拼 query）。
-const NOTICE_KEY = 'qqreport.notice.v1'
+const NOTICE_KEY = 'groupreport.notice.v1'
 
 function takeNotice() {
   try {

@@ -24,7 +24,7 @@ export interface Settings {
   avatarSource: AvatarSource
 }
 
-const SETTINGS_KEY = 'qqreport.settings.v1'
+const SETTINGS_KEY = 'groupreport.settings.v1'
 
 function loadSettings(): Settings {
   const fallback: Settings = { aiEnabled: false, apiKey: '', avatarSource: 'api' }
@@ -340,7 +340,7 @@ export function setSurface(next: Surface) {
   document.documentElement.dataset.surface = next
 }
 
-const TOKEN_STYLE_ID = 'qqreport-surface-vars'
+const TOKEN_STYLE_ID = 'groupreport-surface-vars'
 
 /** 变量只作用于报告页 —— 选择器写死在这里，别在别处另开一套。 */
 const TOKEN_SCOPE = ':root[data-surface="report"]'

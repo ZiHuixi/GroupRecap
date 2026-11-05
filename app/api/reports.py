@@ -1210,7 +1210,7 @@ def _standalone_html(report: Dict[str, Any]) -> Optional[str]:
     payload = json.dumps(report, ensure_ascii=False, separators=(",", ":"))
     # </script> 必须转义，否则报告正文里出现这个字符串会把页面截断
     payload = payload.replace("</", "<\\/")
-    return shell.replace('"__QQREPORT_DATA__"', payload)
+    return shell.replace('"__GROUPREPORT_DATA__"', payload)
 
 
 @router.get("/report/{report_id}/html")
@@ -1242,7 +1242,7 @@ async def get_html(report_id: str, request: Request) -> Response:
 def _standalone_shell() -> Optional[str]:
     """读前端构建出来的 standalone.html 模板。
 
-    构建脚本会把它放在 web/dist/standalone.html，并用 __QQREPORT_DATA__
+    构建脚本会把它放在 web/dist/standalone.html，并用 __GROUPREPORT_DATA__
     占位符表示「报告 JSON 插这里」。找不到就返回 None。
     """
 

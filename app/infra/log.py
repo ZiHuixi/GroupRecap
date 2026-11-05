@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""日志：写到 data/logs/qqreport.log，同时打到控制台。
+"""日志：写到 data/logs/groupreport.log，同时打到控制台。
 
 不依赖 logging.config 文件，避免打包后找不到配置文件。
 """
@@ -18,7 +18,7 @@ _configured = False
 
 def setup(log_dir: Optional[Path] = None, *, level: int = logging.INFO) -> logging.Logger:
     global _configured
-    root = logging.getLogger("qqreport")
+    root = logging.getLogger("groupreport")
     if _configured:
         return root
     root.setLevel(level)
@@ -33,7 +33,7 @@ def setup(log_dir: Optional[Path] = None, *, level: int = logging.INFO) -> loggi
         try:
             log_dir.mkdir(parents=True, exist_ok=True)
             rotating = RotatingFileHandler(
-                log_dir / "qqreport.log", maxBytes=2 * 1024 * 1024, backupCount=3, encoding="utf-8"
+                log_dir / "groupreport.log", maxBytes=2 * 1024 * 1024, backupCount=3, encoding="utf-8"
             )
             rotating.setFormatter(formatter)
             root.addHandler(rotating)
@@ -45,4 +45,4 @@ def setup(log_dir: Optional[Path] = None, *, level: int = logging.INFO) -> loggi
 
 
 def get(name: str) -> logging.Logger:
-    return logging.getLogger("qqreport." + name)
+    return logging.getLogger("groupreport." + name)

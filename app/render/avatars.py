@@ -188,7 +188,7 @@ def _fetch_one(uin: str, size: int, timeout: float) -> Optional[bytes]:
     """取一个人的头像原图字节。失败一律返回 None（单张失败不能中断整份报告）。"""
 
     url = AVATAR_API_URL % (uin, size)
-    request = urllib.request.Request(url, headers={"User-Agent": "qqreport/2"})
+    request = urllib.request.Request(url, headers={"User-Agent": "repo/2"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             if getattr(response, "status", 200) != 200:
