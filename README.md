@@ -1,7 +1,8 @@
 # QQReport · QQ 群年度报告生成器
 
 把一份 QQ 群聊天记录（QQ Chat Exporter 导出的 JSON）变成一份可翻阅、可分享的年度报告：
-24 个排行榜、词云与新词、复读接龙、长梗挖掘，最后导出成一个**单文件 HTML**。
+**207 个分析项**（23 个域：群史 / 作息 / 消息 / 用词 / 四类表情 / 话题 / 社交网络 / 关系 /
+人物画像 / 极端纪录 / 梗 / 结构 / 对比 / 考古 / 交叉 / 玩法 / 数据质量），最后导出成一个**单文件 HTML**。
 
 **本地优先，隐私优先，零上传。** 解析、统计、渲染全部在这台机器上完成；
 不配置 AI 也完全可用，配了 AI 也只是把「已经算好的榜单」发给模型写一段点评。
@@ -22,7 +23,8 @@
 
 ### 分析内核（纯本地，无网络）
 
-- **24 个排行榜**：话痨、字数、长文王、图片狂魔、合并转发王、回复狂、被回复最多、艾特狂、被艾特最多、表情帝、链接分享王、深夜党、早起鸟（13 个常规榜）+ 手滑榜、文件大户、图片最多（3 个资源类）+ 发出/被互动（2 个拍一拍类）+ 被复读/首发（2 个复读类）+ 接龙榜 + 复读榜 + 梗榜 + 单文件最大。**榜的标题是中性 label**（「按消息条数」「按复读条数」），趣味名（「话痨榜」「复读机」）留在前端 `store.ts` 的 `BOARD_ORDER` 里 —— 报告本身可以被别处复用，不该把玩梗写死在数据层。
+- **207 个分析项**：注册在 `app/core/insights/registry.py` 的 `ITEMS`（唯一真源，23 个域 / 18 个设计单元）。每项是一个 `ItemDecl` 声明（id / 名字 / 原语 / 一句人话 / 域 / 档位 / 成本 / 设计单元），算法在 `app/core/insights/` 下的 16 个域文件里，用 `@register_item("域.id")` 注册。**加一项 = 改一个文件的一处**，取舍页、模板引擎、`GET /api/blocks` 全自动跟上；`tools/check_insights.py` 校验清单与程序是否对齐（实测 207/207、退出码 0）。
+- **中性 label，不写玩梗**：后端算出来的每项名字都是计量口径（「按消息条数」「按复读条数」），趣味名（「话痨榜」「复读机」）只在前端 `store.ts` 的 `BOARD_ORDER` 里 —— 报告本身可以被别处复用，不该把玩梗写死在数据层。
 - **互动动作**：「拍了拍」「踢了踢」「戳了戳」这类 `subType=17` 消息单独抽出来（`NormalizedMessage.interact`），动词取群里用得最多的那一个，出一进一出两个榜。
 - **复读三榜**：放宽到「同一个人隔几条重复也算」的口径，出**事件榜**（哪句话被反复刷）、**被复读榜**（谁最爱跟着说）、**首发榜**（谁是复读的源头）。
 - **短梗与数字串**：短梗通道抓 1–3 个 token 的短梗，数字串清单单列「666 / 233 / 799」这类纯数字梗并算裸发率。
@@ -30,7 +32,7 @@
 - **新词发现**：n-gram 频次 + 左右邻接熵 + PMI，专抓群里的黑话与新人名，而不是把词典词再数一遍。词频重算那一步做过优化：**6.028s → 0.389s（15.5×）**。
 - **接龙检测**：识别「A 说一句、B 原样跟一句」的复读链。
 - **长梗挖掘**：扫描多词表达并抑制重复的子串候选，区分梗、接龙、通用短语和模板。
-- **梗变体归并（实验模块，未接进报告）**：`app/core/variants.py` 已实现三路信号聚类（拼音编辑距离 + 字面 Dice + 左右邻接分布 JS 散度，union-find）和 11 条单元测试，但**它不在 13 段流水线里**，报告里不会出现变体簇。
+- **梗变体归并（实验模块，未接进报告）**：`app/core/variants.py` 已实现三路信号聚类（拼音编辑距离 + 字面 Dice + 左右邻接分布 JS 散度，union-find）和 11 条单元测试，但**它不在 14 段流水线里**，报告里不会出现变体簇。
 - **头像走接口**：默认不再把头像塞进报告 —— 分析期只记下 uin，界面和模板按 `/api/avatar/<id>/<uin>` 现取（后端同源代理 `q1.qlogo.cn`，**四个 qlogo 域名都没有 CORS，浏览器不能直连**）。实测 234 人覆盖 234/234、8 并发 1.97s。报告里头像体积 0、覆盖率 100%。仍支持头像 zip（设置里切「头像包」档，压成 96×96 WebP q82，单张 ≤16KB），但**默认关闭**；`none` 档完全不取，全部退成昵称首字。⚠️ 接口档会把 QQ 号明文发给腾讯，界面里有这句提示。
 
 ### 可视化
@@ -50,31 +52,40 @@
 
 分析完不直接出报告，中间多了一层可以改的东西：
 
-1. **候选页**（`#/analyze/<id>`）—— 只读。看看这一轮算出了什么：消息数 / 成员数 / 榜数 /
-   候选行数，每个榜最多 200 行（正式报告默认只留 10 行）。
-2. **取舍页**（`#/select/<id>`）—— 三级可调：
-   - **榜级**：24 个榜要不要、谁先谁后、标题与单位叫什么。
-   - **行级**：删掉不想露脸的行，或把某个人顶到前面。
-   - **值级**：直接改任何一格的显示名与那句说明。**数值本身永远不许改** —— "4,363 条"
-     可以改成 "老王：四千多条"，但 4,363 这个数不会跟着变。
-3. **报告页**（`#/report/<id>`）—— 导出的正式报告，和以前完全一样。
+1. **候选页**（`#/analyze/<id>`）—— 只读。看看这一轮算出了什么：消息数 / 成员数 / 项数 /
+   候选行数，每项最多 200 行（正式报告默认只留 10 行）。
+2. **取舍页**（`#/select/<id>`）—— 先选模板、再选模式，然后才逐项改：
+   - **模板**：`templates/<id>/` 下的一套报告长相。取舍页只列出这个模板认得的项。
+   - **两种模式**：**标准模式** = 模板声明的那套项（`standard_items`，实测 emoji 模板 56 项），
+     你什么都不用动；**自定义模式** = 标准集 ∪ 你勾的 ∪ 原语兜底 − 模板明确不支持的项。
+     模板没做专属设计、但原语能兜住的项，自定义模式下会兜底出现。
+   - **三级可调**：**项级**（207 个分析项要不要、谁先谁后、标题与单位叫什么）/ **行级**（删掉不想露脸的行，或把某个人顶到前面）/ **值级**（改任何一格的显示名与那句说明）。
+     **数值本身永远不许改** —— "4,363 条" 可以改成 "老王：四千多条"，但 4,363 这个数不会跟着变。
+   - **模块化编辑器**：屏是数据不是模板写死的。你可以加屏、删屏、改屏标题与栏数、把任意一项
+     拖进任意一屏；不动它时照模板的 `layout` 排（emoji 模板 30 屏）。
+3. **报告页**（`#/report/<id>`）—— 导出的正式报告。
+4. **个人页**（`#/p/<id>` 名单、`#/p/<id>/<地址>` 单卡）—— 每个人的那一份：他在榜上的位置、
+   在分析项里的自己、全群纪录。**切片不重算**：直接从已算好的 `blocks.items` 按人筛，所以个人页
+   上的数字与报告页逐字节一致。
 
 两个出口保证不比以前麻烦：**进来默认全选**（什么都不改直接导出 = 老样子），以及
-**记住上次选择**（挂在 localStorage，只记"哪些榜关掉了 / 标题单位改成什么"，人名不跨报告复用）。
+**记住上次选择**（挂在 localStorage，只记"哪些项关掉了 / 标题单位改成什么 / 排了几屏"，人名不跨报告复用）。
 
-取舍方案只存**覆写字段**（`data/plans/<id>.json`），原始值永远在候选包里；导出时才把两者
-合起来写成 `data/reports/<id>.json`（zip 档才把头像从 `/api/avatar` 的独立文件回填成 data URI；接口档保留 uin，由前端拼 `/api/avatar/<id>/<uin>`）。
+取舍方案只存**覆写字段**（`data/plans/<id>.json`：`blocks` / `template` / `mode` / `pages`），
+原始值永远在候选包里；导出时才把两者合起来写成 `data/reports/<id>.json`（zip 档才把头像从
+`/api/avatar` 的独立文件回填成 data URI；接口档保留 uin，由前端拼 `/api/avatar/<id>/<uin>`）。
 
-三条容易踩的实现约束：
+四条容易踩的实现约束：
 
 - **plan 套在隐私裁剪之后**。候选包本身已经过 `apply_privacy`，匿名档（`share` / `public`）里
   行主键是「群友 07」这种假名、`sender_key` 被清空。套用点在 `app/pipeline.py` 的隐私段之后，
-  不在 `build_report` 里 —— 否则行级删行/置顶与值级覆写会**一个都命中不了**（榜级开关照旧生效，
+  不在 `build_report` 里 —— 否则行级删行/置顶与值级覆写会**一个都命中不了**（项级开关照旧生效，
   所以这个错很难在界面上看出来）。
 - **候选包永远不套 plan**。它要能让你一路撤回到"什么都没改"，被上一轮的取舍污染就退不回去了。
-- **榜标题分两层**。后端算出来的标题是中性 label（「按消息条数」），只有你**真的改过**标题，
-  导出的 json 才会在这一榜上带 `customTitle: true`；前端见到它才用你改的名字，否则回退到
-  趣味名（话痨榜 / 长文王 / 手滑榜）。
+- **两种模式要在预览和导出里都展开**。plan 里只留你**手工动过**的项（与基线不同的那些），
+  模板基线由后端 `expand_plan` 现场补。预览时少走这一步，就会出现「预览是模板标准集、导出是另一套」。
+- **屏的顺序以数组为准**。引擎按 `weight` 降序排屏，编辑器每次改动都按 `weight = 长度 - 下标`
+  重编号，否则你拖出来的顺序会被引擎拽回去。
 
 **梗与热词的双份归属**：梗榜里每条梗的左右搭配（"喵"、"依旧"这种）如果本身也在热词表里，
 会在界面上高亮成 `.is-hot`；反过来热词明细表多一列「出现在梗里」，告诉你有几条梗用了这个词。
@@ -187,7 +198,7 @@ qqreport/
 │  ├─ main.py               # 入口：解析参数、起服务、开窗口
 │  ├─ launcher.py           # uvicorn 启动器（挑端口 / 等就绪 / 打开浏览器）
 │  ├─ server.py             # FastAPI 装配：/api 路由 + web/dist 静态资源 + SPA catch-all
-│  ├─ pipeline.py           # 13 段流水线（见下）
+│  ├─ pipeline.py           # 14 段流水线（见下）
 │  ├─ api/                  # HTTP 层
 │  │  ├─ jobs.py            #   任务登记表：建任务、跑流水线、SSE 进度、取消标志
 │  │  └─ reports.py         #   上传 / 列表 / 读取 / 取消 / 删除 / HTML / 词表 / 主题 / AI
@@ -225,13 +236,13 @@ qqreport/
 │     └─ log.py             #   日志
 ├─ web/                     # 前端（Vue 3 + Vite + TS）
 │  ├─ src/                  #   源码（views / components / themes(令牌) / store）
-│  │  ├─ views/             #    Upload / Analyze / Select / Report / Members / Settings
+│  │  ├─ views/             #    Upload / Analyze / Select / Report / Members / Person / Settings
 │  │  └─ lib/plan.ts        #    取舍方案的本地镜像（applyPlanView 与后端逐条对齐）
 │  └─ scripts/              #   构建辅助（单文件打包、自检、mock）
 ├─ templates/               # 报告模板（design/templates/ 的仓库副本，打包时拷到 exe 同级）
-│  ├─ _shared/              #   共享渲染层：util → catalog → manifest → blocks-core → blocks-emoji → engine
+│  ├─ _shared/              #   共享渲染层：util → primitives → manifest → engine
 │  └─ emoji/                #   内置「表情年报」模板（manifest.json + index.html + style.css + app.js）
-├─ tests/                   # pytest 用例（21 个 test_*.py / 762 条 + 夹具）
+├─ tests/                   # pytest 用例（27 个 test_*.py / 960 条 + 夹具）
 ├─ tools/
 │  ├─ build.py              # PyInstaller 打包脚本
 │  ├─ build.spec            # 打包配置
@@ -240,7 +251,7 @@ qqreport/
 └─ LICENSE                  # AGPL-3.0
 ```
 
-### 流水线 13 段
+### 流水线 14 段
 
 | # | 阶段 | 做什么 |
 | --- | --- | --- |
@@ -253,10 +264,11 @@ qqreport/
 | 7 | `emoji` | 扫表情维度（12 块：总览 / 之最 / 分布 / 冷门 / 传染 / 分类 / 复读 / 混搭 / 裸发 / 彩带 / 极端） |
 | 8 | `memes` | 挖长梗 + 短梗 + 数字串 |
 | 9 | `chains` | 找接龙与复读 |
-| 10 | `avatars` | 处理头像 |
-| 11 | `render` | 组装报告 |
-| 12 | `privacy` | 隐私裁剪（段内顺带组装候选包，不单独占一段） |
-| 13 | `save` | 写入报告文件 |
+| 10 | `insights` | 算 207 个分析项（`app/core/insights/`，23 个域 / 18 个设计单元） |
+| 11 | `avatars` | 处理头像 |
+| 12 | `render` | 组装报告 |
+| 13 | `privacy` | 隐私裁剪（段内顺带组装候选包，不单独占一段） |
+| 14 | `save` | 写入报告文件 |
 
 ---
 
@@ -341,42 +353,52 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 
 ### 5.7 HTTP 接口
 
-30 条 `/api` 路由，全部在 `app/api/reports.py` 的同一个 `APIRouter(prefix="/api")` 里。没有 OpenAPI 页面
-（`docs_url=None`），要看结构就读 `app/api/reports.py` 里的路由声明。
+**39 条** `/api` 路由，全部在 `app/api/reports.py` 的同一个 `APIRouter(prefix="/api")` 里。没有 OpenAPI 页面
+（`docs_url=None`），要看结构就读 `app/api/reports.py` 里的路由声明；`tests/test_api.py` 的
+`test_openapi_暴露全部_api_路由` 钉住了完整清单。
 
 > `/`、`/favicon.ico`、`/{path:path}` 三条在 `app/server.py`，是静态资源与 SPA 兜底，不在这张表里。
 
 | 方法 | 路径 | 作用 |
 | --- | --- | --- |
 | POST | `/api/report` | 上传导出，起后台分析，返回 `report_id` |
-| POST | `/api/report/sync` | 同步分析（命令行/测试用，8 万条要等约 10s） |
+| POST | `/api/report/sync` | 同步分析（命令行/测试用，8 万条要等约 20s） |
 | GET | `/api/reports` | 历史报告列表（`?limit=50`），每行带 `exists` |
-| DELETE | `/api/reports/{id}` | 删报告：json + 索引行 + 上传原件 |
+| DELETE | `/api/reports/{id}` | 删报告：json + 索引行 + 上传原件 + 候选包 + 个人页切片 |
+| POST | `/api/report/{id}/cancel` | 请求取消（段边界生效，不立刻杀线程） |
 | GET | `/api/report/{id}` | 取整份报告 JSON |
 | GET | `/api/report/{id}/status` | 任务快照（stage / progress / done / cancelled） |
 | GET | `/api/report/{id}/events` | SSE 进度流（`progress` / `done` / `error` / `cancelled`） |
-| POST | `/api/report/{id}/cancel` | 请求取消（段边界生效，不立刻杀线程） |
 | GET | `/api/report/{id}/html` | 单文件 HTML（把数据内联进 `standalone.html`），交给浏览器下载 |
+| GET | `/api/report/{id}/words` | 热词 + 拼词建议 |
+| POST | `/api/report/{id}/words/merge` | 把拼词候选写进本机词表（下次分析生效） |
 | POST | `/api/report/{id}/export` | 导出 PNG / HTML **写到服务端 `data/exports/`**，返回绝对路径 |
 | POST | `/api/report/{id}/export/html` | 同上，HTML 由后端自己拼、自己写（不经过浏览器） |
 | GET | `/api/report/{id}/exports` | 这份报告已经导出过哪些文件 |
 | POST | `/api/export/reveal` | 在资源管理器里定位一个导出文件（路径必须落在 `data/exports/` 内） |
 | GET | `/api/avatar/{id}/{name}` | 头像。`name` 是 `a0001.webp` 时读候选包文件；是纯数字 uin 时现取腾讯接口（服务端代理 + 内存缓存 512 条 / 24h，腾讯默认灰头像 md5 命中则 404 走首字占位） |
-| GET | `/api/candidates/{id}` | 候选包（与正式报告同形，榜单 200 行、24 个榜、头像给文件名） |
+| GET | `/api/candidates/{id}` | 候选包（与正式报告同形，207 项、每项 200 行、头像给文件名） |
+| GET | `/api/blocks` | 分析项全集（207 项 + 23 域 + 18 设计单元 + 每项的默认开关），取舍页据此画控件 |
 | GET | `/api/plan/{id}` | 这份报告的取舍方案；没改过返回 `{"plan": null}`（**不是 404**） |
 | POST | `/api/plan/{id}` | 存取舍方案（归一化后落 `data/plans/<id>.json`；传 `null` = 清空） |
-| POST | `/api/export/{id}` | 把候选包套上 plan，写成正式报告（覆盖 `data/reports/<id>.json`） |
+| POST | `/api/export/{id}` | 把候选包套上 plan，写成正式报告（覆盖 `data/reports/<id>.json`），顺带重建个人页切片 |
 | GET | `/api/templates` | 可用报告模板列表（`templates/<id>/manifest.json` 摘要）+ 默认模板 id |
+| GET | `/api/templates/{id}` | 单个模板的详情：白名单三表（`standard_items` / `unsupported` / `fallback`）+ 分屏列表 `pages` |
 | POST | `/api/export/{id}/html` | 套 plan 后按模板渲染成**单文件 HTML**（数据/样式/脚本全内联，`file://` 直开；头像不内联，能联网就现取、断网用首字），写进 `data/exports/` |
-| GET | `/api/report/{id}/words` | 热词 + 拼词建议 |
-| POST | `/api/report/{id}/words/merge` | 把拼词候选写进本机词表（下次分析生效） |
-| GET | `/api/themes` | 4 套内置主题 + `data/themes/` 里的自定义主题（**前端已无消费者**，页面主题已下架） |
-| POST | `/api/ai/copy` | AI 点评（要带 `X-API-Key`，失败即降级） |
+| POST | `/api/export/{id}/images` | 按模板的 `imagePlan` 出一批 PNG（分享卡），写进 `data/exports/` |
+| GET | `/api/persons/{id}` | 个人页名单：每人一个地址 + 名字 + 条数（三档寻址都认） |
+| GET | `/api/persons/{id}/{address}` | 单个人的卡：在榜上的位置 / 分析项里的自己 / 全群纪录 |
+| POST | `/api/persons/{id}/lookup` | 用 QQ 号查个人卡（hmac 档下由服务端算摘要，密钥不出本机） |
+| GET | `/api/persons/addressing` | 当前寻址档 + 可选档 + 是否已生成密钥 |
+| POST | `/api/persons/addressing` | 换寻址档（`uin` / `key` / `hmac`） |
 | GET | `/api/params` | 参数注册表（12 组 / 145 个参数的默认值、范围、说明、重跑层）+ 我的默认值 |
 | GET | `/api/params/{id}` | 这份报告当前用的那一组参数（读 `candidates/<id>/params.json`） |
 | POST | `/api/params/defaults` | 把我的默认参数存进 SQLite `meta` 表（key `params.defaults`） |
 | POST | `/api/reanalyze/{id}` | 只重跑脏层：body 带整份参数快照，服务端自己 diff；没变返回 `stage: "unchanged"` |
+| GET | `/api/themes` | 4 套内置主题 + `data/themes/` 里的自定义主题（**前端已无消费者**，页面主题已下架） |
+| POST | `/api/ai/copy` | AI 点评（要带 `X-API-Key`，失败即降级） |
 | GET | `/api/alive` | 前端心跳（桌面壳据此判断窗口还开着；无 IO、无锁竞争） |
+| POST | `/api/shutdown` | 页面按钮请求退出（挡跨站来源与 DNS rebinding，由桌面壳 orderly 收尾） |
 | GET | `/api/health` | `{ok, version, data_root, portable, reports, indexed}` |
 
 取消的语义值得单独说一句：它是**请求**不是**命令**。接口立刻返回 `cancelled: true`
