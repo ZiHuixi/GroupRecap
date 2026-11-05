@@ -244,6 +244,32 @@ export function isValidPageId(value: unknown): boolean {
   return typeof value === 'string' && PAGE_ID_RE.test(value)
 }
 
+/**
+ * 把一屏的 spans 裁成规范形状（与后端 plans.py 的 `_page_spans` 逐条对齐）。
+ *
+ * 三条规矩，改这里必须同时改那边：
+ * ① 只认对象 —— 数组 / 字符串 / null 一律当没写；
+ * ② key 必须真的在这一屏的 blocks 里（块被删了，占比自然失效）；
+ * ③ 值必须是 `1..columns` 的整数；columns 缺省按 1 算（那时只有 1 合法）。
+ *
+ * 裁完什么都不剩就返回 `{}`，调用方据此**不写**这个键 ——
+ * 没有 spans 的老 plan 存出来必须逐字节不变。
+ */
+function normalizeSpans(raw: unknown, blocks: string[], columns: number): Record<string, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const allowed = new Set(blocks)
+  const limit = columns >= 1 && columns <= MAX_PAGE_COLUMNS ? Math.floor(columns) : 1
+  const out: Record<string, number> = {}
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const blockId = String(key ?? '').trim()
+    if (!blockId || !allowed.has(blockId)) continue
+    if (typeof value !== 'number' || !Number.isInteger(value)) continue
+    if (value < 1 || value > limit) continue
+    out[blockId] = value
+  }
+  return out
+}
+
 /** 把一屏裁成规范形状（与后端 plan_pages 的单条逻辑同款）。 */
 function normalizePage(raw: PlanPage): PlanPage | null {
   const id = String(raw?.id ?? '').trim()
@@ -258,9 +284,15 @@ function normalizePage(raw: PlanPage): PlanPage | null {
     if (blocks.length >= MAX_PAGE_BLOCKS) break
   }
   const page: PlanPage = { id, blocks }
-  if (typeof raw.columns === 'number' && raw.columns >= 1 && raw.columns <= MAX_PAGE_COLUMNS) {
-    page.columns = Math.floor(raw.columns)
-  }
+  const legalColumns =
+    typeof raw.columns === 'number' && raw.columns >= 1 && raw.columns <= MAX_PAGE_COLUMNS
+      ? Math.floor(raw.columns)
+      : null
+  if (legalColumns !== null) page.columns = legalColumns
+  //: 占比：列数没写 / 不合法时按 1 列算（那时 span 只能是 1，等于没写）。
+  //: 裁完为空就不落这个键 —— 没有 spans 的老 plan 存出来逐字节不变。
+  const spans = normalizeSpans(raw.spans, blocks, legalColumns ?? 1)
+  if (Object.keys(spans).length) page.spans = spans
   if (typeof raw.weight === 'number' && Number.isFinite(raw.weight)) page.weight = Math.floor(raw.weight)
   for (const field of ['label', 'title', 'lede', 'glyph', 'accent'] as const) {
     const text = String(raw[field] ?? '').trim()
@@ -300,9 +332,14 @@ export function pagesFromTemplate(raw: unknown): PlanPage[] {
       blocks: Array.isArray(row.blocks) ? row.blocks.map((v) => String(v)).filter(Boolean) : []
     }
     if (!isValidPageId(page.id)) continue
-    if (typeof row.columns === 'number' && row.columns >= 1 && row.columns <= MAX_PAGE_COLUMNS) {
-      page.columns = Math.floor(row.columns)
-    }
+    const legalColumns =
+      typeof row.columns === 'number' && row.columns >= 1 && row.columns <= MAX_PAGE_COLUMNS
+        ? Math.floor(row.columns)
+        : null
+    if (legalColumns !== null) page.columns = legalColumns
+    //: 模板 layout 也能声明占比（§2.2），裁形与 plan 里那份完全同一条规矩。
+    const spans = normalizeSpans(row.spans, page.blocks, legalColumns ?? 1)
+    if (Object.keys(spans).length) page.spans = spans
     if (typeof row.weight === 'number') page.weight = Math.floor(row.weight)
     for (const field of ['label', 'title', 'lede', 'glyph', 'accent'] as const) {
       const text = String(row[field] ?? '').trim()

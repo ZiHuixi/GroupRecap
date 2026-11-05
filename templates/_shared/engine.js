@@ -297,6 +297,9 @@
     var body = U.el("div", "sc-body");
     var cols = scene.columns || 1;
     if (cols > 1) body.setAttribute("data-cols", String(cols));
+    // 屏内占比（PLAN-SELECT §2.2）：{blockId: 1..cols}，缺省 = 每块 1 列。
+    // 只有 >1 才写属性 —— 没有 spans 的老 plan 导出 HTML 逐字节不变。
+    var spans = (scene && scene.spans) || {};
     var filledCount = 0;
     var missing = [];
     (scene.blocks || []).forEach(function (blockId, i) {
@@ -318,6 +321,10 @@
       var holder = U.el("div", "blk");
       holder.setAttribute("data-block", blockId);
       holder.style.setProperty("--i", String(i));
+      var span = spans[blockId];
+      if (typeof span === "number" && span === Math.floor(span) && span > 1 && span <= cols) {
+        holder.setAttribute("data-span", String(span));
+      }
       holder.appendChild(res.node);
       body.appendChild(holder);
       filledCount++;

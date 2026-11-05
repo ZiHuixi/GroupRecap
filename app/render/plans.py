@@ -277,12 +277,49 @@ def expand_plan(
     out["blocks"] = merged
     return out
 
+def _page_spans(
+    raw: object,
+    blocks: Sequence[str],
+    columns: int,
+) -> Dict[str, int]:
+    """把一屏的 ``spans`` 裁成 {块 id: 跨几列}。
+
+    三条规矩（与 web/src/lib/plan.ts 的裁形逐条对齐，改一边必须改另一边）：
+
+    * 只认 Mapping —— 数组 / 字符串 / None 一律当没写；
+    * key 必须真的在这一屏的 blocks 里 —— 不在的丢掉（块被删了，占比自然失效）；
+    * 值必须是 int（**bool 不算**：Python 里 True 就是 1）且落在 1..columns。
+
+    裁完什么都不剩就返回空 dict，调用方据此**不写**这个键 ——
+    老 plan（没有 spans）的输出必须逐字节不变。
+    """
+
+    if not isinstance(raw, Mapping):
+        return {}
+    allowed = set(blocks)
+    limit = columns if isinstance(columns, int) and not isinstance(columns, bool) else 1
+    out: Dict[str, int] = {}
+    for key, value in raw.items():
+        block_id = str(key or "").strip()
+        if not block_id or block_id not in allowed:
+            continue
+        if not isinstance(value, int) or isinstance(value, bool):
+            continue
+        if value < 1 or value > limit:
+            continue
+        out[block_id] = value
+    return out
+
+
 def plan_pages(payload: Optional[Mapping[str, object]]) -> List[Dict[str, object]]:
     """把 plan 里的 ``pages`` 段裁成规范形状。
 
-    只认四个字段：屏 id / 块清单 / 列数 / 权重。块清单里认不出来的块**保留原文**
+    只认五个字段：屏 id / 块清单 / 列数 / 权重 / 占比。块清单里认不出来的块**保留原文**
     （这里是纯排版，编辑器在改屏、候选包可能还没读到；真正的「这块有没有数据」
     由渲染端按 blockAvailable 判）。但 id 必须合形状 —— 它会被拼进 DOM id。
+
+    ``spans`` 是 PLAN-SELECT §2.2 的占比契约（屏内每块跨几列），**可选**：
+    缺省时与加这条契约之前逐字节一致。
 
     空数组是合法结果（= 用户把所有屏都删了），与「没写 pages」不是一回事：
     前者要盖掉模板 layout，后者照模板排。
@@ -309,15 +346,27 @@ def plan_pages(payload: Optional[Mapping[str, object]]) -> List[Dict[str, object
                 break
         columns = item.get("columns")
         weight = item.get("weight")
+        legal_columns = (
+            columns
+            if isinstance(columns, int)
+            and not isinstance(columns, bool)
+            and 1 <= columns <= MAX_PAGE_COLUMNS
+            else None
+        )
         row: Dict[str, object] = {"id": scene_id, "blocks": blocks}
-        if isinstance(columns, int) and not isinstance(columns, bool) and 1 <= columns <= MAX_PAGE_COLUMNS:
-            row["columns"] = columns
+        if legal_columns is not None:
+            row["columns"] = legal_columns
         if isinstance(weight, (int, float)) and not isinstance(weight, bool):
             row["weight"] = int(weight)
         for field in ("label", "title", "lede", "glyph", "accent"):
             text = str(item.get(field) or "").strip()
             if text:
                 row[field] = text[:80]
+        #: 占比：列数没写 / 不合法时按 1 列算（那时 span 只能是 1，等于没写）。
+        #: 裁完为空就不落这个键 —— 没有 spans 的老 plan 输出必须逐字节不变。
+        spans = _page_spans(item.get("spans"), blocks, legal_columns or 1)
+        if spans:
+            row["spans"] = spans
         out.append(row)
         seen.add(scene_id)
         if len(out) >= MAX_PAGES:

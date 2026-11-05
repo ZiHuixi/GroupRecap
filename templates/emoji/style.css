@@ -495,6 +495,13 @@ body{
 
 @media (min-width:640px){
   .sc-body[data-cols="2"]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(14px,3vw,28px);align-items:start}
+  .sc-body[data-cols="3"]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(14px,3vw,28px);align-items:start}
+  .sc-body[data-cols="4"]{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(14px,3vw,28px);align-items:start}
+  /* 屏内占比（PLAN-SELECT §2.2）：引擎只给 span>1 的块写 data-span，
+     所以没有 spans 的老 plan 走不到这三条，版面与改造前一致。 */
+  .sc-body[data-cols]>.blk[data-span="2"]{grid-column:span 2}
+  .sc-body[data-cols]>.blk[data-span="3"]{grid-column:span 3}
+  .sc-body[data-cols]>.blk[data-span="4"]{grid-column:span 4}
   .blk-stats{grid-template-columns:repeat(4,minmax(0,1fr))}
   .blk-identity{grid-template-columns:repeat(4,minmax(0,1fr))}
   .blk-res{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -517,8 +524,8 @@ body{
 
 @media (min-width:1000px){
   .scene{padding:calc(var(--pad) * 1.4) var(--pad)}
-  .sc-body[data-cols="2"]{gap:clamp(24px,3.4vw,44px)}
-  .sc-body[data-cols="2"]>.blk{break-inside:avoid}
+  .sc-body[data-cols="2"],.sc-body[data-cols="3"],.sc-body[data-cols="4"]{gap:clamp(24px,3.4vw,44px)}
+  .sc-body[data-cols="2"]>.blk,.sc-body[data-cols="3"]>.blk,.sc-body[data-cols="4"]>.blk{break-inside:avoid}
   .eo-hero{flex-direction:row;align-items:center;gap:clamp(24px,4vw,56px)}
   .eo-glyph{flex:0 0 auto}
   .eo-facts{flex:1 1 auto;grid-template-columns:repeat(5,minmax(0,1fr))}

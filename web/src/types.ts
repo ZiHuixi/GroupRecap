@@ -310,6 +310,12 @@ export interface PlanPage {
   blocks: string[]
   /** 一屏几列，1–4；缺省 = 模板里这屏的默认值 */
   columns?: number
+  /**
+   * 屏内每块跨几列（PLAN-SELECT §2.2）：`{ blockId: 1..columns }`。
+   * **可选**，缺省 = 每块 1 列（= 加这条契约之前的行为，逐字节一致）。
+   * key 必须在这一屏的 blocks 里；裁形逻辑与后端 plans.py 的 `_page_spans` 逐条对齐。
+   */
+  spans?: Record<string, number>
   /** 排序权重，越大越靠前；缺省 = 模板里这屏的默认值 */
   weight?: number
   label?: string
