@@ -715,6 +715,8 @@ def test_openapi_暴露全部_api_路由(api):
         "/api/candidates/{report_id}",
         "/api/persons/{report_id}",
         "/api/persons/{report_id}/{address}",
+        "/api/persons/{report_id}/lookup",
+        "/api/persons/addressing",
         "/api/plan/{report_id}",
         "/api/export/{report_id}",
         "/api/export/{report_id}/html",
@@ -1979,6 +1981,98 @@ def test_导出会按最终报告重建个人切片(api, report):
     official = api.client.get("/api/report/%s" % report_id).json()
     #: 切片里的人数与主报告的发言人一致
     assert payload["count"] == len(official["senders"])
+
+
+def test_寻址档默认是_qq_号并且能改(api):
+    """默认走 uin 档：用户输入的就是 QQ 号，个人页最自然的入口。"""
+
+    body = api.client.get("/api/persons/addressing").json()
+    assert body["addressing"] == "uin"
+    assert body["modes"] == ["uin", "key", "hmac"]
+    assert body["has_key"] is False
+
+    #: 改成 hmac：服务端自己生成密钥，不发给浏览器
+    resp = api.client.post("/api/persons/addressing", json={"addressing": "hmac"})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["addressing"] == "hmac"
+    assert body["has_key"] is True
+
+    #: 再改回 uin，密钥要留着（换回 hmac 时地址不该全变）
+    resp = api.client.post("/api/persons/addressing", json={"addressing": "uin"})
+    assert resp.json()["addressing"] == "uin"
+    assert resp.json()["has_key"] is True
+
+
+def test_寻址档拒绝闭集外的值(api):
+    resp = api.client.post("/api/persons/addressing", json={"addressing": "md5"})
+    assert resp.status_code == 400
+    assert resp.json()["ok"] is False
+
+
+def test_寻址路由不会被报告号吃掉(api):
+    """addressing 是个固定路径，必须排在 /persons/{report_id} 之前。"""
+
+    assert api.client.get("/api/persons/addressing").status_code == 200
+
+
+def test_hmac_档下_qq_号查得到而切片里没有明文号(api, report):
+    """这是 I-3 的验收点：地址换了、卡片里的号码也抹了，但按号码仍查得到自己。"""
+
+    report_id, _ = report
+    api.client.post("/api/persons/addressing", json={"addressing": "hmac"})
+
+    listing = api.client.get("/api/persons/%s" % report_id).json()
+    assert listing["addressing"] == "hmac"
+    assert all(len(row["address"]) == 16 for row in listing["persons"])
+    assert all(row["uin"] == "" for row in listing["persons"])
+
+    row = next((item for item in listing["persons"] if item["name"]), None)
+    assert row is not None
+    #: 拿名单上的名字反查不到号码 —— 所以这里必须用合成数据里造出来的号码
+    payload = json.loads((api.data_root / "candidates" / report_id / "persons.json").read_text(encoding="utf-8"))
+    plain = json.dumps(payload, ensure_ascii=False)
+    assert "\"uin\": \"1" not in plain or all(
+        entry["uin"] == "" for entry in payload["persons"].values()
+    )
+
+
+def test_hmac_档下_lookup_用号码查得到(api, report):
+    report_id, _ = report
+    api.client.post("/api/persons/addressing", json={"addressing": "hmac"})
+    #: 合成数据里的人都是 uin 档下的号码；hmac 档切片已经不带号码了，
+    #: 所以要回到报告里取一个真号码，模拟用户在输入框里敲它
+    official = api.client.get("/api/report/%s" % report_id).json()
+    uin = next(str(row["uin"]) for row in official["senders"] if row.get("uin"))
+    resp = api.client.post("/api/persons/%s/lookup" % report_id, json={"uin": uin})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["addressing"] == "hmac"
+    assert body["person"]["uin"] == ""
+    assert body["person"]["name"]
+
+
+def test_lookup_空号码返回_400(api, report):
+    report_id, _ = report
+    resp = api.client.post("/api/persons/%s/lookup" % report_id, json={"uin": "  "})
+    assert resp.status_code == 400
+    assert "给一个 QQ 号" in resp.json()["detail"]
+
+
+def test_lookup_匿名档拒绝按号码查(api, report):
+    """匿名档里 uin 被抹空了，号码换算不出地址 —— 如实拒绝，别装作查了。"""
+
+    report_id, _ = report
+    api.client.post("/api/persons/addressing", json={"addressing": "key"})
+    resp = api.client.post("/api/persons/%s/lookup" % report_id, json={"uin": "10001"})
+    assert resp.status_code == 400
+    assert "匿名档" in resp.json()["detail"]
+
+
+def test_lookup_查不到的人返回_404(api, report):
+    report_id, _ = report
+    resp = api.client.post("/api/persons/%s/lookup" % report_id, json={"uin": "99999999"})
+    assert resp.status_code == 404
 
 
 def test_删报告会连个人切片一起删(api, report):

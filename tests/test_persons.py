@@ -30,6 +30,7 @@ from app.render.persons import (
     HMAC_CHARS,
     PERSONS_FILE,
     VERSION,
+    address_for_input,
     address_of,
     build_persons,
     default_addressing,
@@ -350,14 +351,100 @@ def test_build_persons_tolerates_junk_payloads() -> None:
 
 
 def test_build_persons_hmac_mode_hides_the_uin() -> None:
+    """hmac 档必须把 uin 从**卡片里**也抹掉，否则这档加密是个摆设。
+
+    只换地址是不够的：卡片自己还带着明文 uin 的话，用户输入 QQ 号照样能查，
+    离线也照样能枚举 —— 等于什么都没加密。所以这里同时钉住两件事：
+    地址不是明文，卡片的 uin 字段也是空的。
+    """
+
     payload = build_persons(_report({}, [_sender(0, uin="10001")]),
                             address=ADDRESS_HMAC, hmac_key="secret")
     assert payload["addressing"] == ADDRESS_HMAC
     addr = list(payload["persons"])[0]
     assert addr != "10001"
     assert len(addr) == HMAC_CHARS
-    #: 地址里没有明文 uin，但卡片自己仍带着 uin 字段（导出包里不藏它）
-    assert payload["persons"][addr]["uin"] == "10001"
+    assert payload["persons"][addr]["uin"] == ""
+    #: 整份载荷里不许出现明文号码（否则「加密」只是给地址换个名字）
+    assert "10001" not in json.dumps(payload, ensure_ascii=False)
+
+
+def test_hmac_档把行里的身份值也换成地址() -> None:
+    """只换卡片 key 是不够的：行里任何一格写着号码，整份包就等于没加密。
+
+    真实数据里踩过一次：social.attachment 的行带一个 target 字段，
+    白名单式的字段替换漏了它，号码照样躺在包里。
+    """
+
+    block = {
+        "id": "social.attachment",
+        "name": "依附度",
+        "prim": "rank",
+        "desc": "",
+        "scope": "person",
+        "attach": True,
+        "tier": "二档",
+        "designUnit": "rank.ratio",
+        "payload": {
+            "prim": "rank",
+            "unit": "%",
+            "note": "",
+            "rows": [
+                {
+                    "rank": 1,
+                    "key": "10001",
+                    "name": "甲",
+                    "uin": "10001",
+                    "value": 0.5,
+                    "display": "50.0% · 主要找 乙",
+                    "target": "10002",
+                }
+            ],
+        },
+    }
+    report = _report({"social.attachment": block}, [_sender(0, uin="10001"), _sender(1, uin="10002")])
+    payload = build_persons(report, address=ADDRESS_HMAC, hmac_key="secret")
+    dumped = json.dumps(payload, ensure_ascii=False)
+    assert "10001" not in dumped and "10002" not in dumped
+    #: 换成的必须是地址，不能是空串 —— 空串会让前端画出一个指向「谁都不是」的行
+    row = next(
+        row
+        for entry in payload["persons"].values()
+        for item in entry["items"]
+        for row in item["rows"]
+    )
+    assert row["key"] in payload["persons"]
+    assert row["target"] in payload["persons"]
+
+
+def test_address_for_input_换算用户填的号码() -> None:
+    """前端提交的是「用户输入的 QQ 号」，不是地址 —— 换算必须在服务端发生。
+
+    hmac 档下这条尤其重要：让浏览器自己算摘要就得把密钥发给它，
+    那这档加密就白做了。
+    """
+
+    assert address_for_input("10001", "", address=ADDRESS_UIN) == "10001"
+    digest = address_for_input("10001", "", address=ADDRESS_HMAC, hmac_key="secret")
+    assert len(digest) == HMAC_CHARS
+    #: 与切片侧的算法必须逐字节一致，否则「用号码查不到自己」
+    assert digest == address_of("10001", "群友01", address=ADDRESS_HMAC, hmac_key="secret")
+    #: key 档不接受输入（用户不知道自己的假名），原样退回假名
+    assert address_for_input("10001", "群友01", address=ADDRESS_KEY) == "群友01"
+
+
+def test_address_for_input_hmac_无密钥抛错() -> None:
+    with pytest.raises(ValueError, match="hmac 寻址必须提供密钥"):
+        address_for_input("10001", "", address=ADDRESS_HMAC)
+
+
+def test_build_persons_匿名档下_hmac_也降级成_key() -> None:
+    """没有明文 uin 就无从算摘要 —— 硬按 hmac 切会产出「谁都不是」的空卡。"""
+
+    anonymous = _report({}, [_sender(0)])
+    payload = build_persons(anonymous, address=ADDRESS_HMAC, hmac_key="secret")
+    assert payload["addressing"] == ADDRESS_KEY
+    assert list(payload["persons"]) == ["群友01"]
 
 
 def test_build_persons_rejects_absurd_sender_counts() -> None:

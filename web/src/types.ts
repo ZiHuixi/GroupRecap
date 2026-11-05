@@ -562,4 +562,6 @@ export interface PersonDetail {
   addressing: string
   group: PersonGroup
   person: PersonCard
+  //: 只有 lookup（按号码查）会回它 —— 那时地址是服务端算出来的，前端得知道
+  address?: string
 }

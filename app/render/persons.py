@@ -22,6 +22,11 @@ blocks.items[key].payload 里，带 attach 的那些项每行都有人的主键 
 * hmac —— hmac_sha256(key, uin)[:16]。包里没有明文 uin，也没有盐，
   所以离线枚举不出来（方案 B 的固定盐 1e9 个号 0.2 小时就能暴力出来）。
 
+**hmac 档必须把卡片里的 uin 也抹掉**（否则这个档只是把地址换个名字：
+卡片还带着 uin，用户输入 QQ 号照样能查、离线也照样能枚举，等于没加密）。
+抹掉之后，前端让用户输入 QQ 号，服务端用同一把密钥算地址再去查 ——
+见 address_for_input()。密钥只存在本机 SQLite，不进导出包。
+
 key 档不是用户选项，是隐私档的结果：share / public 会把 uin 抹空
 （app/ingest/privacy.py 的 apply_privacy），那时只能按假名查。
 """
@@ -89,6 +94,30 @@ def address_of(uin: object, key: object, *, address: str = ADDRESS_UIN, hmac_key
     return str(key or "")
 
 
+def address_for_input(uin: object, key: object, *, address: str, hmac_key: str = "") -> str:
+    """把**用户输入**的 QQ 号换算成切片里的地址。
+
+    与 address_of 的差别只有一个：uin 档下，用户填的 QQ 号本身就是地址；
+    hmac 档下，用户填的 QQ 号要先算摘要。两者都是「输入 -> 地址」的换算，
+    所以放在一个函数里，免得前端自己实现哈希（那就得把密钥发给浏览器）。
+
+    key 档不接受输入：假名是切片内部的主键，用户不知道自己的假名。
+    """
+
+    text = str(uin or "").strip()
+    if address == ADDRESS_HMAC:
+        if not hmac_key:
+            raise ValueError("hmac 寻址必须提供密钥")
+        if not text:
+            return str(key or "")
+        digest = _hmac.new(hmac_key.encode("utf-8"), text.encode("utf-8"), hashlib.sha256)
+        return digest.hexdigest()[:HMAC_CHARS]
+    if address == ADDRESS_KEY:
+        #: 假名是切片内部的主键，用户不知道自己的假名 —— 输入一律不算数
+        return str(key or "")
+    return text or str(key or "")
+
+
 def default_addressing(report: Mapping[str, Any]) -> str:
     """这份报告该用哪一档寻址。有明文 uin 就用 uin，没有就退到假名 key。
 
@@ -132,9 +161,11 @@ def build_persons(
 
     if address not in ADDRESS_MODES:
         raise ValueError("不支持的寻址方式: %r" % (address,))
-    if address == ADDRESS_UIN and default_addressing(report) != ADDRESS_UIN:
+    has_plain_uin = default_addressing(report) == ADDRESS_UIN
+    if address in (ADDRESS_UIN, ADDRESS_HMAC) and not has_plain_uin:
         #: 匿名档里 uin 全被抹空了，还按 uin 切会产出一堆空地址 —— 那等于
-        #: 产出「谁都不是」的卡。静默降级到 key 档，并在 payload 里如实写。
+        #: 产出「谁都不是」的卡；hmac 档同理（没有 uin 就无从算摘要）。
+        #: 静默降级到 key 档，并在 payload 里如实写。
         address = ADDRESS_KEY
 
     meta = report.get("meta") if isinstance(report.get("meta"), Mapping) else {}
@@ -152,8 +183,13 @@ def build_persons(
     # （那会变成 222 x 105 次遍历；一次摊平是 105 次）。
     indexed = _index_items(items)
 
-    persons: Dict[str, Dict[str, Any]] = {}
+    # 第一遍只算地址：hmac 档要把行里的 key 换成地址，那就得先把「谁是谁」
+    # 全算出来，否则第二遍切卡片时查不到别人的地址。
     used: Dict[str, int] = {}
+    planned: List[Dict[str, Any]] = []
+    #: 身份值 -> 地址。键同时收 key 与 uin：行里的身份字段有的写假名、有的写
+    #: 号码，按**值**换（见 _scrub_identity）就得两种都认。
+    ident: Dict[str, str] = {}
     for sender in senders:
         key = str(sender.get("key") or "").strip()
         if not key:
@@ -168,11 +204,18 @@ def build_persons(
             addr = "%s-%d" % (addr, used[addr])
         else:
             used[addr] = 0
+        ident[key] = addr
+        if uin:
+            ident[uin] = addr
+        planned.append({"key": key, "uin": uin, "addr": addr, "sender": sender})
 
+    persons: Dict[str, Dict[str, Any]] = {}
+    for plan in planned:
+        sender, key, uin, addr = plan["sender"], plan["key"], plan["uin"], plan["addr"]
         name = str(sender.get("name") or "")
         aliases = [str(x) for x in (sender.get("aliases") or []) if str(x or "").strip()]
         message_count = _int_of(sender.get("message_count"))
-        persons[addr] = {
+        card: Dict[str, Any] = {
             "key": key,
             "uin": uin,
             "name": name,
@@ -183,6 +226,12 @@ def build_persons(
             "items": _items_for(indexed, key),
             "records": _records_for(indexed, name, aliases),
         }
+        if address == ADDRESS_HMAC:
+            #: 卡片自己是 hmac 档的地址，行里的身份字段也一起换 —— 只换地址
+            #: 不换行，等于把 QQ 号换个位置继续写在「加密」包里。
+            card = _scrub_identity(card, ident)
+            card["key"] = addr
+        persons[addr] = card
 
     return {
         "version": VERSION,
@@ -253,6 +302,13 @@ def list_persons(payload: Mapping[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
+def addressing_of_report(payload: Mapping[str, Any]) -> str:
+    """一份切片用的是哪一档寻址。读不出来按 uin 算。"""
+
+    value = str(payload.get("addressing") or "")
+    return value if value in ADDRESS_MODES else ADDRESS_UIN
+
+
 def write_persons(root: Path, report_id: str, payload: Mapping[str, Any]) -> Path:
     """原子写 persons.json。先写 .tmp 再 replace，半份切片比没有更糟。"""
 
@@ -289,6 +345,58 @@ def remove_persons(root: Path, report_id: str) -> bool:
 
 
 # ------------------------------------------------------------------ 切片内部
+
+
+#: 这些字段名一律抹空（不是换成地址）：留着地址等于告诉别人「这一格原本
+#: 是个号码」，而地址本来就挂在卡片的 key 上。
+_HMAC_UIN_FIELDS = ("uin",)
+
+#: 显示类字段一律**不换**：它们装的是给人看的昵称与文案，不是身份。按值替换
+#: 如果不豁免这些，一个人的昵称恰好等于自己的假名时会被换成地址，卡片的标题
+#: 就变成一串 hex（第一次实现就踩了这个）。
+_HMAC_TEXT_FIELDS = (
+    "name",
+    "display",
+    "title",
+    "desc",
+    "who",
+    "text",
+    "label",
+    "note",
+    "lede",
+    "glyph",
+    "accent",
+    "unit",
+)
+
+
+def _scrub_identity(node: Any, mapping: Mapping[str, str]) -> Any:
+    """把卡片里所有「等于某人身份」的字符串换成地址。
+
+    为什么按**值**换而不是按字段名换：第一次实现是列白名单（key / sender_key /
+    from / to / uin），结果 `social.attachment` 的行里还有一个 target 字段带着
+    号码，白名单漏了它。改成「值等于已知号码或已知假名就换掉」之后，任何新加的
+    字段都自动被覆盖 —— 漏一处的代价是整份「加密」包被破，所以宁可换得宽一点。
+
+    名字、显示文本、标题一概不动：它们在报告里本来就公开，而且 display 里写的
+    是昵称不是号码。
+    """
+
+    if isinstance(node, Mapping):
+        out: Dict[str, Any] = {}
+        for name, value in node.items():
+            if name in _HMAC_UIN_FIELDS and isinstance(value, str):
+                out[name] = ""
+            elif name in _HMAC_TEXT_FIELDS:
+                out[name] = _scrub_identity(value, mapping)
+            elif isinstance(value, str) and value in mapping:
+                out[name] = mapping[value]
+            else:
+                out[name] = _scrub_identity(value, mapping)
+        return out
+    if isinstance(node, list):
+        return [_scrub_identity(item, mapping) for item in node]
+    return node
 
 
 def _index_items(items: Mapping[str, Any]) -> Dict[str, Any]:

@@ -12,7 +12,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Avatar from '../components/Avatar.vue'
 import EmptyState from '../components/EmptyState.vue'
-import { avatarUrl, fetchPerson, fetchPersons } from '../api'
+import { avatarUrl, fetchPerson, fetchPersons, lookupPerson } from '../api'
 import { num } from '../lib/format'
 import type { PersonCard, PersonDetail, PersonEntry, PersonList } from '../types'
 
@@ -29,6 +29,11 @@ const error = ref('')
 const listing = ref<PersonList | null>(null)
 const detail = ref<PersonDetail | null>(null)
 const query = ref('')
+//: 直接按 QQ 号查：hmac 档下地址是服务端算的摘要，浏览器算不出来，所以号码
+//: 必须交给后端换算（见 api.lookupPerson）。三档下这个入口都能用。
+const lookupInput = ref('')
+const lookupBusy = ref(false)
+const lookupError = ref('')
 
 const groupName = computed(() => String(listing.value?.group?.name || detail.value?.group?.name || '本群'))
 const groupLabel = computed(() => {
@@ -96,6 +101,25 @@ function rowIsSelf(row: Record<string, unknown>): boolean {
     if ((uin && value === uin) || (key && value === key)) return true
   }
   return false
+}
+
+/** 用 QQ 号直接跳过去。查不到就把后端的原话显示出来（它会说清是没这人还是档不对）。 */
+async function lookupByUin() {
+  const uin = lookupInput.value.trim()
+  if (!uin || lookupBusy.value) return
+  lookupBusy.value = true
+  lookupError.value = ''
+  try {
+    const hit = await lookupPerson(reportId.value, uin)
+    const addr = String(hit.address || hit.person.key || '')
+    if (!addr) throw new Error('后端没给出这个人的地址')
+    lookupInput.value = ''
+    void router.push('/p/' + encodeURIComponent(reportId.value) + '/' + encodeURIComponent(addr))
+  } catch (err) {
+    lookupError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    lookupBusy.value = false
+  }
 }
 
 function openPerson(entry: PersonEntry) {
@@ -265,6 +289,19 @@ watch(() => [reportId.value, address.value], load)
           <input v-model="query" class="input" type="search" placeholder="搜昵称、QQ 号，或直接粘地址" />
           <span class="muted tiny">{{ num(filtered.length) }} 个匹配</span>
         </div>
+        <div class="search-row lookup-row">
+          <input
+            v-model="lookupInput"
+            class="input"
+            type="search"
+            placeholder="知道 QQ 号？直接输入查他"
+            @keyup.enter="lookupByUin"
+          />
+          <button class="btn btn-sm" type="button" :disabled="lookupBusy || !lookupInput.trim()" @click="lookupByUin">
+            {{ lookupBusy ? '查…' : '查这个人' }}
+          </button>
+        </div>
+        <p v-if="lookupError" class="tiny err">{{ lookupError }}</p>
         <ul v-if="filtered.length" class="person-list">
           <li v-for="entry in filtered" :key="entry.address">
             <button class="person-entry" type="button" @click="openPerson(entry)">
@@ -436,6 +473,18 @@ watch(() => [reportId.value, address.value], load)
   font-size: 13px;
   line-height: 1.5;
   word-break: break-word;
+}
+
+.lookup-row {
+  margin-top: 8px;
+}
+
+.lookup-row .input {
+  flex: 1;
+}
+
+.err {
+  color: #e5484d;
 }
 
 .search-row {
