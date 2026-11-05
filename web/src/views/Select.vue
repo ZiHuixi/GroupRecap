@@ -604,9 +604,12 @@ function avatarSrc(row: BoardEntry): string {
 /**
  * 候选包 → 取舍页的卡片键序。
  *
- * 与 buildBoards 用同一套过滤（只有 rank / person / 单文件最大画得出卡片），
- * 顺序照抄 blocks.order —— 若把 blocks 里的 130+ 项全列进来，其中一大半
- * 根本没有渲染器，卡片会是一排空的「展示方式还没适配」。
+ * 与 buildBoards 用同一套过滤（只有 rank / person / 单文件最大画得出卡片形态），
+ * 顺序照抄 blocks.order —— 若把 blocks 里的 207 项全列进来，其中大部分在
+ * 榜单 tab 里画不成卡片，会是一排空的「展示方式还没适配」。
+ *
+ * 这不是「没有渲染器」：模板层 12 原语全齐（templates/_shared/primitives.js:714-727），
+ * 只是在「榜单 tab」这一种卡片形态里画不出来。要按模板效果看，走预览（P1）。
  */
 function keysOf(report: Report): string[] {
   return buildBoards(report).map((board) => board.key)
@@ -1211,6 +1214,9 @@ async function doExport(force = false) {
         :units="blockUnits"
         :off="blockOn"
         :touched="pagesTouched"
+        :report-id="reportId"
+        :template="templateId"
+        :plan="plan"
         @change="onPagesChange"
         @reset="onPagesReset"
       />

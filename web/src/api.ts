@@ -947,6 +947,45 @@ export async function exportTemplateHtml(
   }
 }
 
+/**
+ * 按**当前界面上的**取舍渲染一份 HTML，只为预览（POST /preview/{id}/html）。
+ *
+ * 与 exportTemplateHtml 的区别（这三条是预览存在的理由）：
+ * - 不落盘：不写 data/exports/，也不改写 reports/<id>.json。看一眼不等于定稿。
+ * - plan 从请求体走：用户改完还没保存时，预览必须反映屏幕上那一份，
+ *   哪怕取舍还没保存到后端。plan 传 null 表示「不做任何取舍」。
+ * - 返回 HTML 本体，不是文件路径 —— 直接塞 iframe 的 srcdoc。
+ *
+ * 渲染实测 ~10ms，但仍然建议调用方防抖：每敲一下就打一次后端没有意义。
+ */
+export async function previewHtml(
+  id: string,
+  plan: Plan | null | undefined,
+  template = '',
+  signal?: AbortSignal
+): Promise<string> {
+  const body: Record<string, unknown> = {}
+  //: 只有调用方**明确**传了 plan 才带上这个键 —— 缺键 = 「读盘上那份」，
+  //: null = 「不要取舍」。两者在后端是不同分支（app/api/reports.py 的预览路由）。
+  if (plan !== undefined) body.plan = plan
+  if (template) body.template = template
+  let res: Response
+  try {
+    res = await fetch(API_BASE + '/preview/' + encodeURIComponent(id) + '/html', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal
+    })
+  } catch (err) {
+    //: AbortError 要原样抛出去，让调用方能区分「用户又改了一次」与「真的连不上」
+    if (err instanceof DOMException && err.name === 'AbortError') throw err
+    throw new ApiError('连不上后端服务')
+  }
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  return res.text()
+}
+
 /** 候选包里的头像地址。name 是候选包 avatars 里的文件名（形如 a0001.webp）。 */
 export function avatarUrl(id: string, name: string): string {
   return API_BASE + '/avatar/' + encodeURIComponent(id) + '/' + encodeURIComponent(name)
