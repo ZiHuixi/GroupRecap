@@ -4,7 +4,17 @@
 // ② 值级只有 name / label / display，value 永远不许碰；
 // ③ plan 只有 blocks 一段（v1 的 boards 段已整体废弃）。
 
-import type { BoardEntry, BoardView, Plan, PlanBlock, PlanBoard, PlanCell, PlanMode, PlanPage } from '../types'
+import type {
+  BoardEntry,
+  BoardView,
+  Plan,
+  PlanBlock,
+  PlanBoard,
+  PlanCell,
+  PlanMode,
+  PlanPage,
+  PageSpec
+} from '../types'
 
 /** 「记住上次选择」的本地键。 */
 export const REMEMBER_KEY = 'groupreport.plan.last.v1'
@@ -18,6 +28,10 @@ const MAX_PAGES = 60
 const MAX_PAGE_BLOCKS = 12
 const MAX_PAGE_COLUMNS = 4
 const PAGE_ID_RE = /^[a-z][a-z0-9-]{0,31}$/
+//: 逐模块配置（specs）单条文本上限，与后端 templates.py 的 MAX_SPEC_CHARS 逐字对齐。
+const MAX_SPEC_CHARS = 60
+//: 逐模块配置认这两个字段（后端 SPEC_FIELDS），多出来的一律丢。
+const SPEC_FIELDS = ['unit', 'title'] as const
 
 export interface Remembered {
   keys: string[]
@@ -270,6 +284,40 @@ function normalizeSpans(raw: unknown, blocks: string[], columns: number): Record
   return out
 }
 
+/**
+ * 把一屏的 specs 裁成规范形状（与后端 templates.py 的 `clip_specs` 逐条对齐）。
+ *
+ * 四条规矩，改这里必须同时改那边：
+ * ① 只认对象 —— 数组 / 字符串 / null 一律当没写；
+ * ② key 必须真的在这一屏的 blocks 里（块被删了，配置自然失效）；
+ * ③ 每条只留 SPEC_FIELDS 里**非空字符串**的字段（收首尾空白），超过
+ *    MAX_SPEC_CHARS 的截断；数字 / 布尔 / null 都不当字符串；
+ * ④ 一条裁完一个字段都不剩就**整条丢掉**。
+ *
+ * 裁完什么都不剩就返回 `{}`，调用方据此**不写**这个键 ——
+ * 没有 specs 的老 plan 存出来必须逐字节不变。
+ */
+function normalizeSpecs(raw: unknown, blocks: string[]): Record<string, PageSpec> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const allowed = new Set(blocks)
+  const out: Record<string, PageSpec> = {}
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const blockId = String(key ?? '').trim()
+    if (!blockId || !allowed.has(blockId)) continue
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+    const source = value as Record<string, unknown>
+    const entry: PageSpec = {}
+    for (const field of SPEC_FIELDS) {
+      const text = source[field]
+      if (typeof text !== 'string') continue
+      const trimmed = text.trim()
+      if (trimmed) entry[field] = trimmed.slice(0, MAX_SPEC_CHARS)
+    }
+    if (Object.keys(entry).length) out[blockId] = entry
+  }
+  return out
+}
+
 /** 把一屏裁成规范形状（与后端 plan_pages 的单条逻辑同款）。 */
 function normalizePage(raw: PlanPage): PlanPage | null {
   const id = String(raw?.id ?? '').trim()
@@ -293,6 +341,10 @@ function normalizePage(raw: PlanPage): PlanPage | null {
   //: 裁完为空就不落这个键 —— 没有 spans 的老 plan 存出来逐字节不变。
   const spans = normalizeSpans(raw.spans, blocks, legalColumns ?? 1)
   if (Object.keys(spans).length) page.spans = spans
+  //: 逐模块配置（§2.3）：裁形与后端 clip_specs 同一条规矩。裁完为空不落键 ——
+  //: 没有 specs 的老 plan 存出来逐字节不变。
+  const specs = normalizeSpecs(raw.specs, blocks)
+  if (Object.keys(specs).length) page.specs = specs
   if (typeof raw.weight === 'number' && Number.isFinite(raw.weight)) page.weight = Math.floor(raw.weight)
   for (const field of ['label', 'title', 'lede', 'glyph', 'accent'] as const) {
     const text = String(raw[field] ?? '').trim()
@@ -340,6 +392,9 @@ export function pagesFromTemplate(raw: unknown): PlanPage[] {
     //: 模板 layout 也能声明占比（§2.2），裁形与 plan 里那份完全同一条规矩。
     const spans = normalizeSpans(row.spans, page.blocks, legalColumns ?? 1)
     if (Object.keys(spans).length) page.spans = spans
+    //: 模板 layout 也能声明逐模块配置（§2.3），裁形与 plan 里那份完全同一条规矩。
+    const specs = normalizeSpecs(row.specs, page.blocks)
+    if (Object.keys(specs).length) page.specs = specs
     if (typeof row.weight === 'number') page.weight = Math.floor(row.weight)
     for (const field of ['label', 'title', 'lede', 'glyph', 'accent'] as const) {
       const text = String(row[field] ?? '').trim()

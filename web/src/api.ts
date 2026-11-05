@@ -3,8 +3,8 @@
 // 所有地址都以 /api 开头，开发期由 vite proxy 转到 http://127.0.0.1:8765。
 
 import type {
-  BlockCatalog, ParamsPayload, PersonDetail, PersonList, Plan, ReanalyzeResult, Report, Theme, TopWord,
-  WordPair
+  BlockCatalog, PageSpec, ParamsPayload, PersonDetail, PersonList, Plan, ReanalyzeResult, Report, Theme,
+  TopWord, WordPair
 } from './types'
 
 export const API_BASE = '/api'
@@ -787,6 +787,28 @@ export interface TemplatePage {
   columns: number
   blocks: string[]
   limits: Record<string, unknown>
+  /** 屏内每块跨几列（§2.2）；没声明 = 全单列 */
+  spans?: Record<string, number>
+  /** 逐模块配置（§2.3）；没声明 = 用它自带的单位与标题 */
+  specs?: Record<string, PageSpec>
+}
+
+/**
+ * 模板分屏上两个**可选**键（§2.2 占比 / §2.3 逐模块配置）。
+ *
+ * 形状校验故意留给 lib/plan.ts 的 normalizeSpans / normalizeSpecs —— 那边是编辑器
+ * 真正用的那份裁形，与后端 clip_spans / clip_specs 逐条对齐；这里只负责「别把它
+ * 丢掉」，丢掉的话模板声明的排版到不了编辑器，且不报错。
+ */
+function readPageExtras(row: Record<string, unknown>): { spans?: Record<string, number>; specs?: Record<string, PageSpec> } {
+  const out: { spans?: Record<string, number>; specs?: Record<string, PageSpec> } = {}
+  if (row.spans && typeof row.spans === 'object' && !Array.isArray(row.spans)) {
+    out.spans = row.spans as Record<string, number>
+  }
+  if (row.specs && typeof row.specs === 'object' && !Array.isArray(row.specs)) {
+    out.specs = row.specs as Record<string, PageSpec>
+  }
+  return out
 }
 
 /** 模板分屏（templates.py:_scene_row 的镜像）：字段逐个收口，认不出来的屏丢掉。 */
@@ -809,7 +831,8 @@ function readPages(value: unknown): TemplatePage[] {
       weight: Number(row.weight) || 0,
       columns: Number(row.columns) || 1,
       blocks: readStrings(row.blocks),
-      limits
+      limits,
+      ...readPageExtras(row)
     })
   }
   return out

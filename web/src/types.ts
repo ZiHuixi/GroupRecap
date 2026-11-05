@@ -301,6 +301,18 @@ export interface PlanBlock {
 export type PlanBoard = PlanBlock
 
 /**
+ * 一块的逐模块配置（PLAN-SELECT §2.3）。渲染端目前只消费 unit
+ * （templates/_shared/primitives.js 的 unitOf）；title 一起带着，
+ * 是为了需要时不必再加一次契约。两个字段都是短文本，后端截到 60 字。
+ */
+export interface PageSpec {
+  /** 显示单位，比如「条」「次」；缺省 = 用原语自带的值 */
+  unit?: string
+  /** 这块的标题覆写；缺省 = 用块自己的名字 */
+  title?: string
+}
+
+/**
  * 一屏（模块化编辑器的最小单位，PLAN-207 §5.3）。
  * id 会拼进 DOM，所以后端用 PAGE_ID_RE 严格校验形状。
  */
@@ -316,6 +328,13 @@ export interface PlanPage {
    * key 必须在这一屏的 blocks 里；裁形逻辑与后端 plans.py 的 `_page_spans` 逐条对齐。
    */
   spans?: Record<string, number>
+  /**
+   * 逐模块配置（PLAN-SELECT §2.3）：`{ blockId: PageSpec }`。
+   * **可选**，缺省 = 用块自带的值（原语自己的单位 / 标题）。
+   * key 必须在这一屏的 blocks 里；裁形逻辑与后端 templates.py 的 `clip_specs`
+   * 逐条对齐（plans.py 的 plan_pages 与 templates.py 的 _scene_row 共用那一份）。
+   */
+  specs?: Record<string, PageSpec>
   /** 排序权重，越大越靠前；缺省 = 模板里这屏的默认值 */
   weight?: number
   label?: string

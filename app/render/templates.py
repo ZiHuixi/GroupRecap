@@ -301,17 +301,110 @@ def template_detail(template_id: object, root: Optional[Path] = None) -> Dict[st
 #: 一屏能装几个块。与 templates/_shared/manifest.js 的 columns 校验同一口径。
 MAX_COLUMNS = 4
 
+#: 逐模块配置（specs）里单条文本的上限。与 templates/_shared/manifest.js 的
+#: MAX_TITLE（60）同口径 —— specs 的 unit / title 都是短文本。
+MAX_SPEC_CHARS = 60
+
+#: 逐模块配置认这两个字段。渲染端目前只消费 unit（primitives.js 的 unitOf），
+#: title 一起带着是为了免于将来再加一次契约；多出来的字段一律丢。
+SPEC_FIELDS = ("unit", "title")
+
+
+def clip_specs(raw: object, blocks: List[str]) -> Dict[str, Dict[str, str]]:
+    """把一屏的 specs 裁成 {块 id: {"unit": str, "title": str}}。
+
+    这是 Python 侧**唯一一份**口径：_scene_row（manifest.layout → 编辑器）与
+    plans.py 的 plan_pages（plan.pages → 落盘）都调它，所以模板声明的逐模块配置
+    与用户存下来的逐模块配置不可能走样。前端镜像在 web/src/lib/plan.ts 的
+    normalizeSpecs，改这里必须同时改那边。
+
+    规则：
+
+    * 只认 Mapping —— 数组 / 字符串 / None 一律当没写；
+    * key 必须真的在这一屏的 blocks 里 —— 不在的丢掉（块被删了，配置自然失效）；
+    * 每条只留 SPEC_FIELDS 里**非空字符串**的字段（收首尾空白），超过
+      MAX_SPEC_CHARS 的截断；数字 / 布尔 / None 都不当字符串；
+    * 一条裁完一个字段都不剩就**整条丢掉**。
+
+    裁完什么都不剩就返回空 dict，调用方据此**不写**这个键 ——
+    没有 specs 的老 plan / 老模板输出必须逐字节不变。
+
+    放在 templates.py 而不是 plans.py，是因为 plans.py 已经 import 了本模块；
+    反过来 import 会成环。两边共用这一份，比各写一份再对齐可靠。
+    """
+
+    if not isinstance(raw, Mapping):
+        return {}
+    allowed = set(blocks)
+    out: Dict[str, Dict[str, str]] = {}
+    for key, value in raw.items():
+        block_id = str(key or "").strip()
+        if not block_id or block_id not in allowed:
+            continue
+        if not isinstance(value, Mapping):
+            continue
+        entry: Dict[str, str] = {}
+        for field in SPEC_FIELDS:
+            text = value.get(field)
+            if not isinstance(text, str):
+                continue
+            text = text.strip()
+            if text:
+                entry[field] = text[:MAX_SPEC_CHARS]
+        if entry:
+            out[block_id] = entry
+    return out
+
+
+def clip_spans(raw: object, blocks: List[str], columns: object) -> Dict[str, int]:
+    """把一屏的 ``spans`` 裁成 {块 id: 跨几列}。
+
+    与 ``clip_specs`` 同一个理由放在这儿：_scene_row（manifest.layout → 编辑器）
+    与 plans.py 的 plan_pages（plan.pages → 落盘）必须用同一份口径，而 plans.py
+    已经 import 本模块，反向会成环。前端镜像在 web/src/lib/plan.ts 的
+    ``normalizeSpans``，改这里必须同时改那边。
+
+    三条规矩：
+
+    * 只认 Mapping —— 数组 / 字符串 / None 一律当没写；
+    * key 必须真的在这一屏的 blocks 里 —— 不在的丢掉（块被删了，占比自然失效）；
+    * 值必须是 int（**bool 不算**：Python 里 True 就是 1）且落在 1..columns。
+
+    裁完什么都不剩就返回空 dict，调用方据此**不写**这个键 —— 没有 spans 的
+    老 plan / 老模板输出必须逐字节不变。
+    """
+
+    if not isinstance(raw, Mapping):
+        return {}
+    allowed = set(blocks)
+    limit = columns if isinstance(columns, int) and not isinstance(columns, bool) else 1
+    out: Dict[str, int] = {}
+    for key, value in raw.items():
+        block_id = str(key or "").strip()
+        if not block_id or block_id not in allowed:
+            continue
+        if not isinstance(value, int) or isinstance(value, bool):
+            continue
+        if value < 1 or value > limit:
+            continue
+        out[block_id] = value
+    return out
+
 
 def _scene_row(scene: Mapping[str, Any], index: int) -> Dict[str, Any]:
     """把 manifest 里的一屏裁成前端编辑器认的形状。
 
     只取画得出东西的字段：屏 id / 标签 / 标题 / 副题 / 图标 / 配色 / 权重 /
-    列数 / 块清单 / 限额 / 逐模块配置。manifest 里其余字段（比如模板自己塞的
-    私有键）一律不透传 —— 编辑器不该看到它画不出来的东西。
+    列数 / 块清单 / 限额 / 占比 / 逐模块配置。manifest 里其余字段（比如模板自己
+    塞的私有键）一律不透传 —— 编辑器不该看到它画不出来的东西。
+
+    ``spans`` 是 PLAN-SELECT §2.2 的占比契约（屏内每块跨几列），与 ``specs``
+    同样**可选**：manifest 没写就一个字节都不多。
 
     ``specs`` 是 PLAN-SELECT §2.3 的逐模块配置：`{ "<blockId>": {...} }`，
-    原样交给前端编辑器，再经 plan 回到 ``engine.js`` 的 ``scene.specs``。
-    它是**可选**键，manifest 没写就一个字节都不多 —— 老模板的形状不变。
+    由 ``clip_specs`` 裁形后交给前端编辑器，再经 plan 回到 ``engine.js`` 的
+    ``scene.specs``。它是**可选**键，manifest 没写就一个字节都不多 ——
+    老模板的形状不变。
     """
 
     blocks = [str(item) for item in scene.get("blocks") or [] if isinstance(item, str)]
@@ -329,12 +422,16 @@ def _scene_row(scene: Mapping[str, Any], index: int) -> Dict[str, Any]:
         "blocks": blocks,
         "limits": {str(k): v for k, v in limits.items()},
     }
-    #: 逐模块配置：只收 Mapping，键必须是字符串的块 id。空 dict 不落键。
-    specs = scene.get("specs")
-    if isinstance(specs, Mapping):
-        cleaned = {str(k): v for k, v in specs.items() if isinstance(k, str) and k}
-        if cleaned:
-            row["specs"] = cleaned
+    #: 逐模块配置（§2.3）：走 clip_specs，与 plans.py 的 plan_pages 同一份口径 ——
+    #: key 必须在这屏的 blocks 里、每条只留 unit/title 的非空字符串。裁空不落键。
+    specs = clip_specs(scene.get("specs"), blocks)
+    if specs:
+        row["specs"] = specs
+    #: 占比（§2.2）：同样走共用口径。列数不合法时按 1 列算 —— 那时 span 只能是 1，
+    #: 等于没写，整键不落。
+    spans = clip_spans(scene.get("spans"), blocks, row["columns"])
+    if spans:
+        row["spans"] = spans
     return row
 
 

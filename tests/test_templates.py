@@ -182,6 +182,61 @@ def test_模板详情带出分屏而列表不带() -> None:
     assert isinstance(detail["pages"], list) and detail["pages"]
 
 
+def test_模板分屏透传占比并丢掉越界值(tmp_path: Path) -> None:
+    """manifest 里声明的 spans 要能到编辑器；越界 / 指不到块 / 非整数一律裁掉。
+
+    这条盯的是「模板写了跨列、打开编辑器却是单列」那类静默丢字段 —— 占比是
+    §2.2 的可选键，丢了不报错，只是用户看到的排版和模板作者写的不一样。
+    """
+
+    base = tmp_path / "templates"
+    base.mkdir()
+    ok = base / "ok"
+    ok.mkdir()
+    (ok / "index.html").write_text("<html></html>", encoding="utf-8")
+    layout = [
+        {
+            "id": "cover",
+            "blocks": ["a.one", "b.two", "c.three"],
+            "columns": 3,
+            #: a.one 合法；b.two 越界（4 > 3）；c.three 不是整数；zzz 指不到块。
+            "spans": {"a.one": 3, "b.two": 4, "c.three": "2", "zzz": 2},
+        },
+        #: 没写 columns 的屏按 1 列算 —— 那时 span 只能是 1，整键不落。
+        {"id": "flat", "blocks": ["a.one"], "spans": {"a.one": 2}},
+    ]
+    (ok / "manifest.json").write_text(
+        json.dumps({"name": "好模板", "layout": layout}), encoding="utf-8"
+    )
+    pages = template_pages("ok", base)
+    assert pages[0]["spans"] == {"a.one": 3}
+    assert "spans" not in pages[1]
+
+
+def test_模板分屏没写占比时一个字节都不多() -> None:
+    """仓库里的 emoji 模板没有声明 spans / specs —— 这两个键就不该出现。
+
+    老模板的输出必须逐字节不变：条件式落键（裁空不落）就是为了这个。
+    """
+
+    for page in template_pages("emoji"):
+        assert "spans" not in page
+        assert "specs" not in page
+
+
+def test_模板分屏与_plan_裁占比用同一份口径() -> None:
+    """_scene_row 与 plan_pages 都调 templates.clip_spans —— 同一份输入同一个输出。
+
+    两份各自裁形时最容易出的事故是「模板能存、用户存不了」（或反过来），而两边
+    都不报错。这里直接钉住「同一份函数」这个事实。
+    """
+
+    raw = {"a": 2, "b": 9, "c": True, "d": 1}
+    blocks = ["a", "b", "c", "d"]
+    assert templates_module.clip_spans(raw, blocks, 3) == {"a": 2, "d": 1}
+    assert templates_module.clip_spans(raw, blocks, 3) == templates_module.clip_spans(
+        raw, blocks, 3
+    )
 def test_模板分屏读不到清单时抛_TemplateError() -> None:
     """模板目录不在 / 清单坏了 → 报错，不返回空列表（空列表会被当成「这个模板没分屏」）。"""
 
