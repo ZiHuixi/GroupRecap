@@ -14,6 +14,8 @@
 * POST /api/report/{id}/export     导出产物**写到服务端** data/exports/（HTML / PNG）
 * GET  /api/report/{id}/exports    这份报告已经导出过哪些文件
 * POST /api/export/reveal          在系统文件管理器里定位一个导出文件
+* GET  /api/persons/{id}           这份报告有哪些人的个人卡（只回地址与名字）
+* GET  /api/persons/{id}/{address} 一个人的个人卡（明文 uin / 假名 / hmac 三档都认）
 * GET  /api/candidates/{id}        取舍界面的素材（候选包原样返回）
 * GET  /api/blocks                 分析项目录（133 项的域名/名称/原语/默认开关）
 * GET  /api/plan/{id}              读取舍方案（没有就返回 null）
@@ -82,6 +84,7 @@ from ..render import blocks as blocks_module
 from ..render import candidates as candidates_module
 from ..render import exports as exports_module
 from ..render import images as images_module
+from ..render import persons as persons_module
 from ..render import plans as plans_module
 from ..render import templates as templates_module
 from .jobs import REGISTRY, start_job
@@ -422,6 +425,7 @@ async def create_report(
         str(report_path),
         on_success=lambda result: (
             _write_candidates(result, request),
+            _write_persons(result, request),
             _index_report(result.report, report_id, result.json_path, result.json_bytes, request),
         ),
     )
@@ -499,6 +503,7 @@ async def create_report_sync(
         _log_failure(report_id, exc)
         raise _bad("分析失败，请确认这是一份完整的 QCE 导出文件", 500) from exc
     _write_candidates(result, request)
+    _write_persons(result, request)
     _index_report(result.report, report_id, result.json_path, result.json_bytes, request)
     payload = dict(result.report)
     payload["report_id"] = report_id
@@ -543,6 +548,46 @@ def _index_report(
             log_module.get("api").exception("报告 %s 写索引失败", report_id)
         except Exception:  # noqa: BLE001
             pass
+
+
+def _write_persons_payload(
+    report: Mapping[str, Any], report_id: str, request: Optional[Request] = None
+) -> None:
+    """按一份报告重建个人切片。导出与重新分析都要调它。
+
+    导出时必须重建：plan 可能删掉一整块分析项或一整张榜，主报告里已经没有
+    了，个人卡还留着就是「报告里查无此项、个人页却有」的自相矛盾。
+    """
+
+    try:
+        payload = persons_module.build_persons(report)
+    except (ValueError, TypeError):
+        try:
+            log_module.get("api").exception("个人切片 %s 生成失败", report_id)
+        except Exception:  # noqa: BLE001
+            pass
+        return
+    try:
+        persons_module.write_persons(_paths(request).candidates, report_id, payload)
+    except OSError:
+        try:
+            log_module.get("api").exception("个人切片 %s 落盘失败", report_id)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _write_persons(result: AnalysisResult, request: Optional[Request] = None) -> None:
+    """把个人页切片写盘。与候选包同一时机、同样旁路（失败只记日志）。
+
+    用**正式报告**（result.report）切，不用候选包：候选包是宽口径素材
+    （榜单 200 行），而用户拿到的个人卡必须与主报告逐行一致 —— 两边用不同
+    的 top_n 切，会出现「主报告里我是第 12 名、个人页里我是第 3 名」。
+
+    寻址档由报告自己决定（有明文 uin 就 uin，否则假名 key），不在这里另起
+    一套判断 —— 隐私档已经在 apply_privacy 里生效过了。
+    """
+
+    _write_persons_payload(result.report, result.report_id, request)
 
 
 def _write_candidates(result: AnalysisResult, request: Optional[Request] = None) -> None:
@@ -1635,6 +1680,7 @@ async def reanalyze(report_id: str, request: Request) -> Dict[str, Any]:
         str(report_path),
         on_success=lambda result: (
             _write_candidates(result, request),
+            _write_persons(result, request),
             _index_report(result.report, report_id, result.json_path, result.json_bytes, request),
         ),
         plan=plans_module.read_plan(data_paths.plans, report_id),
@@ -1662,6 +1708,75 @@ def _load_candidates(report_id: str, request: Optional[Request] = None) -> Dict[
         raise _bad("没有这份候选包（可能已删除，或还没分析完）: %s" % report_id, 404) from exc
     except (OSError, json.JSONDecodeError) as exc:
         raise _bad("候选包损坏: %s" % report_id, 500) from exc
+
+
+def _load_persons(report_id: str, request: Optional[Request] = None) -> Dict[str, Any]:
+    """读个人切片；没有就按当前报告**现建一份**并落盘。
+
+    为什么允许现建：老报告（切片功能上线前分析的那些）候选包目录里没有
+    persons.json，让它们直接 404 等于「升级完旧报告的个人页全废」。现建一次
+    是 0.28 秒的纯筛，比让用户重新分析 20 秒划算得多。
+    """
+
+    if not _REPORT_ID_RE.match(str(report_id or "")):
+        raise _bad("没有这个报告: %s" % report_id, 404)
+    data_paths = _paths(request)
+    cached = persons_module.read_persons(data_paths.candidates, report_id)
+    if isinstance(cached, dict) and cached.get("version") == persons_module.VERSION:
+        return cached
+
+    report = _load_report(report_id, request)
+    try:
+        payload = persons_module.build_persons(report)
+    except (ValueError, TypeError) as exc:
+        raise _bad("这份报告切不出个人页：%s" % exc, 500) from exc
+    try:
+        persons_module.write_persons(data_paths.candidates, report_id, payload)
+    except OSError:
+        #: 落盘失败不影响本次返回 —— 用户要的是卡片，不是缓存文件。
+        try:
+            log_module.get("api").exception("个人切片 %s 落盘失败", report_id)
+        except Exception:  # noqa: BLE001
+            pass
+    return payload
+
+
+@router.get("/persons/{report_id}")
+async def list_persons(report_id: str, request: Request) -> Dict[str, Any]:
+    """这份报告有哪些人的个人卡，以及怎么寻址。
+
+    只回「地址 + 名字 + 条数」，不回全量卡片：222 人的完整切片是 651 KB，
+    而列表页只需要一个可点的名单。点进去再按地址拉单卡。
+    """
+
+    payload = _load_persons(report_id, request)
+    return {
+        "report_id": str(payload.get("report_id") or report_id),
+        "addressing": str(payload.get("addressing") or ""),
+        "count": int(payload.get("count") or 0),
+        "group": payload.get("group") or {},
+        "persons": persons_module.list_persons(payload),
+    }
+
+
+@router.get("/persons/{report_id}/{address}")
+async def get_person(report_id: str, address: str, request: Request) -> Dict[str, Any]:
+    """一个人的个人卡。
+
+    地址三档都认（明文 uin / 假名 key / hmac 摘要），见 persons.find_person：
+    寻址档会随隐私档变，让「查不到」只发生在「真的没有这个人」。
+    """
+
+    payload = _load_persons(report_id, request)
+    card = persons_module.find_person(payload, address)
+    if card is None:
+        raise _bad("这份报告里没有这个人: %s" % address, 404)
+    return {
+        "report_id": str(payload.get("report_id") or report_id),
+        "addressing": str(payload.get("addressing") or ""),
+        "group": payload.get("group") or {},
+        "person": card,
+    }
 
 
 @router.get("/candidates/{report_id}")
@@ -1870,6 +1985,8 @@ async def export_plan(report_id: str, request: Request) -> Dict[str, Any]:
 
     report, _plan = _build_final_report(report_id, request)
     target, text = _write_final_report(report_id, report, request)
+    #: 个人切片跟着这份最终报告重建：plan 删掉的榜 / 分析项，个人卡里也不该再有。
+    _write_persons_payload(report, report_id, request)
     return _export_summary(report_id, target, text, report)
 
 

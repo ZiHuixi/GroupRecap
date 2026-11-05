@@ -713,6 +713,8 @@ def test_openapi_暴露全部_api_路由(api):
         "/api/alive",
         "/api/shutdown",
         "/api/candidates/{report_id}",
+        "/api/persons/{report_id}",
+        "/api/persons/{report_id}/{address}",
         "/api/plan/{report_id}",
         "/api/export/{report_id}",
         "/api/export/{report_id}/html",
@@ -1888,3 +1890,99 @@ def test_重新分析拒绝非法_id_与越界值(api, report):
     bad = api.client.post("/api/reanalyze/%s" % report_id, json={"values": {"analyze.top_n": 999}})
     assert bad.status_code == 400
     assert "top_n" in bad.json()["message"]
+
+# ============================================================ 17. 个人页（persons）
+
+
+def test_个人页列表只回地址与名字(api, report):
+    """222 人的完整切片是 651 KB，列表页只需要一个可点的名单。"""
+
+    report_id, _ = report
+    resp = api.client.get("/api/persons/%s" % report_id)
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["report_id"] == report_id
+    assert body["addressing"] in ("uin", "key", "hmac")
+    assert body["count"] == len(body["persons"])
+    assert isinstance(body["group"], dict)
+    row = body["persons"][0]
+    assert set(row) == {"address", "name", "uin", "count"}
+    #: 列表不许带卡片正文 —— 那是点进去才拉的东西
+    assert "items" not in row and "boards" not in row
+
+
+def test_个人页单卡带榜单与分析项(api, report):
+    report_id, _ = report
+    listing = api.client.get("/api/persons/%s" % report_id).json()
+    address = listing["persons"][0]["address"]
+    resp = api.client.get("/api/persons/%s/%s" % (report_id, address))
+    assert resp.status_code == 200, resp.text
+    card = resp.json()["person"]
+    assert card["name"]
+    assert isinstance(card["boards"], list)
+    assert isinstance(card["items"], list)
+    assert isinstance(card["records"], list)
+
+
+def test_个人页按_qq_号也能查(api, report):
+    """用户输入的是 QQ 号，不是地址 —— 三档寻址都得认。"""
+
+    report_id, _ = report
+    listing = api.client.get("/api/persons/%s" % report_id).json()
+    row = next((item for item in listing["persons"] if item["uin"]), None)
+    assert row is not None, "合成数据里应该有带 uin 的人"
+    resp = api.client.get("/api/persons/%s/%s" % (report_id, row["uin"]))
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["person"]["uin"] == row["uin"]
+
+
+def test_个人页查不存在的人返回_404(api, report):
+    report_id, _ = report
+    resp = api.client.get("/api/persons/%s/99999999" % report_id)
+    assert resp.status_code == 404
+    assert resp.json()["ok"] is False
+
+
+def test_个人页拒绝非法_id(api):
+    for bad in ("..%2F..%2Fetc", "x" * 80, "a.b"):
+        assert api.client.get("/api/persons/%s" % bad).status_code == 404
+
+
+def test_个人页对没有报告的报告号返回_404(api):
+    assert api.client.get("/api/persons/20260101-nope").status_code == 404
+
+
+def test_老报告没有切片时按当前报告现建一份(api, report):
+    """切片功能上线前分析的报告不该整个个人页作废 —— 现建是 0.28 秒的纯筛。"""
+
+    report_id, _ = report
+    path = api.data_root / "candidates" / report_id / "persons.json"
+    assert path.is_file(), "分析完就该有切片"
+    path.unlink()
+    resp = api.client.get("/api/persons/%s" % report_id)
+    assert resp.status_code == 200, resp.text
+    #: 现建之后要落盘，下次不用再切
+    assert path.is_file()
+
+
+def test_导出会按最终报告重建个人切片(api, report):
+    """plan 删掉的榜 / 分析项，个人卡里也不该再有。"""
+
+    report_id, _ = report
+    resp = api.client.post("/api/export/%s" % report_id)
+    assert resp.status_code == 200, resp.text
+    path = api.data_root / "candidates" / report_id / "persons.json"
+    assert path.is_file()
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    official = api.client.get("/api/report/%s" % report_id).json()
+    #: 切片里的人数与主报告的发言人一致
+    assert payload["count"] == len(official["senders"])
+
+
+def test_删报告会连个人切片一起删(api, report):
+    report_id, _ = report
+    path = api.data_root / "candidates" / report_id / "persons.json"
+    assert path.is_file()
+    resp = api.client.delete("/api/reports/%s" % report_id)
+    assert resp.status_code == 200, resp.text
+    assert not path.exists()
