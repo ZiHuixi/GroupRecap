@@ -818,25 +818,30 @@ export async function fetchTemplateDetail(id: string): Promise<TemplateDetail> {
   }
   if (!res.ok) throw new ApiError(await readError(res), res.status)
   const data = (await res.json()) as Record<string, unknown>
+  //: 后端 GET /api/templates/{id} 的返回体是 {"template": {...}}（app/api/reports.py:2164）。
+  //: 少解这一层会让 pages / standard_items 全部读成空 —— 右半屏一屏都没有、标准模式 0 项。
+  const row = (
+    data.template && typeof data.template === 'object' ? data.template : data
+  ) as Record<string, unknown>
   return {
-    id: String(data.id ?? wanted),
-    name: String(data.name ?? wanted),
-    tagline: String(data.tagline ?? ''),
-    version: String(data.version ?? ''),
-    standard: String(data.standard ?? ''),
-    scenes: Number(data.scenes) || 0,
-    supports: Number(data.supports) || 0,
-    accent: String(data.accent ?? ''),
-    accent2: String(data.accent2 ?? ''),
-    featured: readStrings(data.featured),
-    accepts: readStrings(data.accepts),
-    images: readImagePlan(data.images),
-    standard_items: readStrings(data.standard_items),
-    adapted: readStrings(data.adapted),
-    unsupported: readStrings(data.unsupported),
-    fallback: readStrings(data.fallback),
-    future: String(data.future ?? 'ask'),
-    pages: readPages(data.pages)
+    id: String(row.id ?? wanted),
+    name: String(row.name ?? wanted),
+    tagline: String(row.tagline ?? ''),
+    version: String(row.version ?? ''),
+    standard: String(row.standard ?? ''),
+    scenes: Number(row.scenes) || 0,
+    supports: Number(row.supports) || 0,
+    accent: String(row.accent ?? ''),
+    accent2: String(row.accent2 ?? ''),
+    featured: readStrings(row.featured),
+    accepts: readStrings(row.accepts),
+    images: readImagePlan(row.images),
+    standard_items: readStrings(row.standard_items),
+    adapted: readStrings(row.adapted),
+    unsupported: readStrings(row.unsupported),
+    fallback: readStrings(row.fallback),
+    future: String(row.future ?? 'ask'),
+    pages: readPages(row.pages)
   }
 }
 
