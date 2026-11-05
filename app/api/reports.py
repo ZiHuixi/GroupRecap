@@ -18,7 +18,7 @@
 * GET  /api/persons/{id}/{address} 一个人的个人卡（明文 uin / 假名 / hmac 三档都认）
 * POST /api/persons/{id}/lookup    用 QQ 号查个人卡（hmac 档下由服务端算摘要，密钥不出本机）
 * GET  /api/candidates/{id}        取舍界面的素材（候选包原样返回）
-* GET  /api/blocks                 分析项目录（133 项的域名/名称/原语/默认开关）
+* GET  /api/blocks                 分析项目录（207 项的域名/名称/原语/默认开关）
 * GET  /api/plan/{id}              读取舍方案（没有就返回 null）
 * POST /api/plan/{id}              保存取舍方案（幂等整体覆盖）
 * POST /api/export/{id}            按取舍渲染出最终报告，写 reports/<id>.json
@@ -1936,7 +1936,7 @@ async def get_candidates(report_id: str, request: Request) -> Dict[str, Any]:
 
 @router.get("/blocks")
 async def get_blocks() -> Dict[str, Any]:
-    """分析项目录：133 项的域 / 名称 / 原语 / 默认开关。
+    """分析项目录：207 项的域 / 名称 / 原语 / 默认开关。
 
     取舍页只靠这一份渲染，前端不硬编码任何分析项 —— 加一项只改
     app/core/insights/meta.py 与对应域模块，接口自动跟上。

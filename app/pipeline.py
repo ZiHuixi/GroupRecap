@@ -235,7 +235,7 @@ class AnalysisResult:
     #: 都没有 —— 两种情况都不该写进报告顶层，前端与模板按「块不可用」处理。
     emoji: Optional[Dict[str, object]] = None
     #: 这一轮分析项里有多少条是**从上一轮原样搬过来**的（没重算）。0 = 全量跑过。
-    #: 界面据此写「189 项里复用了 165 项」，也是 tests/test_reanalyze.py 的观测点。
+    #: 界面据此写「207 项里复用了 165 项」，也是 tests/test_reanalyze.py 的观测点。
     insight_reused: int = 0
 
 
@@ -314,7 +314,7 @@ class RunCache:
     chains: Any = None
     repeats: Any = None
 
-    # ---- insights：189 个分析项（只依赖 l1 的 kept + identity + texts/tokens）
+    # ---- insights：207 个分析项（只依赖 l1 的 kept + identity + texts/tokens）
     blocks: Any = None
     #: 与 emoji_done 同理：分析项一条都产不出时产物是空的，但「算过了」可复用。
     insights_done: bool = False
@@ -974,7 +974,7 @@ def run_analysis(
         resource_stats=resource_stats,
     )
 
-    # ---- 9b. 分析项（133 条，进报告的新顶层键 blocks）
+    # ---- 9b. 分析项（207 条，进报告的新顶层键 blocks）
     #: 它只依赖 l1 的 kept / identity 与 words 段的 texts / tokens / 词频，所以放在
     #: 这里：分词缓存已经还掉（分析项不碰 segmenter），榜单与梗也都算完了（少数项
     #: 要读 repeats，见 base.repeat_events）。
@@ -984,7 +984,7 @@ def run_analysis(
     insight_reused = 0
     #: 项级复用：把「这一轮有哪些数据源是新算的」算出来。声明过 sources 的项
     #: 若与 changed 没有交集，就直接搬上一轮那一块，连函数都不调 —— 改一个表情
-    #: 参数不该让 189 项全跑一遍。
+    #: 参数不该让 207 项全跑一遍。
     #: 注意这里**不能**只看「insights 层在不在 reused 里」：改一个梗参数时 insights
     #: 自己没被点名重跑，但它读的 memes 变了，整层搬旧块会端出一份过期的梗榜
     #: （tests/test_reanalyze.py 的 meme 用例钉的就是这条）。
@@ -1182,7 +1182,7 @@ def run_analysis(
     #: 已经过同一条 apply_privacy —— 匿名档里行主键是「群友 07」这种假名，
     #: 裁之前套上去会一个都命中不了（榜级开关照旧生效，行级/值级会静默失效）。
     #: 无条件套一遍（plan 可能是 None）：项级默认值属于规格 —— struct / cross /
-    #: qa 三组「试验档」默认关，没给 plan 也不等于 133 项全上。
+    #: qa 三组「试验档」默认关，没给 plan 也不等于 207 项全上。
     report = apply_plan(report, plan)
 
     # ---- 13.5 候选包（宽口径的第二份 report，头像换成文件名）

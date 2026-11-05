@@ -252,11 +252,22 @@ def main(argv: list[str] | None = None) -> int:
     size, count = dir_size(DIST / NAME)
     print(f"[build] 目录：{DIST / NAME}  {size} B = {size / 1048576:.2f} MiB / {count} 个文件")
 
-    # 把 PyInstaller 生成的 spec 收进 tools/ 留档（便于复现，但不作为唯一构建路径）
+    # 把 PyInstaller 生成的 spec 收进 tools/ 留档（便于复现，但不作为唯一构建路径）。
+    # 生成的 spec 里全是本机绝对路径，直接抄进去会让这个受版本控制的文件随
+    # 仓库位置漂移。留档时把仓库根与 jieba_fast 安装目录换成占位符，存档就与
+    # 机器无关，重复构建也不再产生 diff。
     generated_spec = BUILD / f"{NAME}.spec"
     if generated_spec.exists():
-        shutil.copy2(generated_spec, ROOT / "tools" / "build.spec")
-        print("[build] 已留档 tools/build.spec")
+        text = generated_spec.read_text(encoding="utf-8")
+        for real, token in (
+            (str(ROOT), "{{REPO_ROOT}}"),
+            (str(ROOT).replace("\\", "/"), "{{REPO_ROOT}}"),
+            (str(jieba_fast_dir()), "{{JIEBA_FAST_DIR}}"),
+            (str(jieba_fast_dir()).replace("\\", "/"), "{{JIEBA_FAST_DIR}}"),
+        ):
+            text = text.replace(real, token)
+        (ROOT / "tools" / "build.spec").write_text(text, encoding="utf-8")
+        print("[build] 已留档 tools/build.spec（路径已占位符化）")
 
     if not ns.no_zip:
         target = make_zip(ver)

@@ -214,7 +214,7 @@ export function normalizeBlockList(blocks?: PlanBlock[]): PlanBlock[] {
  * 界面上的开关状态 → plan 的 blocks 段。
  *
  * 只写「与规格默认值不同」的项：plan 记的是用户**表过态**的选择，
- * 不是把 133 项抄一遍。defaults 缺失的 key 按 true 处理（与后端 default_on 一致）。
+ * 不是把 207 项抄一遍。defaults 缺失的 key 按 true 处理（与后端 default_on 一致）。
  */
 export function diffBlocks(
   on: Record<string, boolean>,
@@ -370,7 +370,7 @@ export interface ModeWhitelist {
  *
  * 标准模式 = 模板 standard_items；自定义模式 = standard_items ∪ 兜底 − unsupported。
  * unsupported 在两种模式下都是 false。whitelist 为 null（模板读不出来）时返回空表，
- * 调用方应报错而不是把 133 项静默全关。
+ * 调用方应报错而不是把 207 项静默全关。
  */
 export function modeDefaults(
   mode: PlanMode | '',

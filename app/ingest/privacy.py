@@ -497,7 +497,7 @@ def apply_privacy(
             if isinstance(value, str) and value:
                 holder[slot] = name_alias.get(value, value)
 
-    # ---- 分析项（133 项）：载荷里同样带 uin 与显示名
+    # ---- 分析项（207 项）：载荷里同样带 uin 与显示名
     #: 这一块是后加的顶层键，载荷形状有 12 种原语、同名不同义的字段很多
     #: （``life.revival`` 的 to 是时长、``cmp.halfYear`` 的 from 是指标名），
     #: 所以位置清单由 ``_payload_slots`` 逐个列出来，替换本身只认「已知 uin /

@@ -5,7 +5,7 @@
 
     {
       "meta":     {群名 / 群头像 / 标题 / 时间范围 / 消息数 / 过滤统计 / 身份归并 / 耗时 / 警告},
-      "blocks":   {version, order, items, errors}   # 分析项（189 项），可选
+      "blocks":   {version, order, items, errors}   # 分析项（207 项），可选
       "topWords": [...],
       "topWordsNoRepeat": [...],      # 剔除复读后的另一套热词（可选）
       "hourDistribution": [24],
@@ -231,7 +231,7 @@ def build_report(
     此时顶层不写这个键 —— 前端与模板必须把「缺键」当成「块不可用」。
 
     @@blocks@@ 由 app/core/insights.py 的 build_insights(...).as_report() 产出，
-    形状 ``{version, order, items, errors}``，一项一条（189 项）。同样只在非 None
+    形状 ``{version, order, items, errors}``，一项一条（207 项）。同样只在非 None
     时写这个顶层键；项级取舍（app/render/blocks.py 的 apply）在 pipeline 里
     等 apply_privacy 跑完才套，理由同 plan。
     """
@@ -312,7 +312,7 @@ def build_report(
     # 表情维度：契约要求「一条表情都没有时整个键不出现」，所以只在非 None 时写
     if emoji is not None:
         report["emoji"] = emoji
-    # 分析项（189 项）：同样是「算出来了才给」，没算就不放这个键
+    # 分析项（207 项）：同样是「算出来了才给」，没算就不放这个键
     if blocks is not None:
         report["blocks"] = blocks
 

@@ -181,7 +181,7 @@ def test_discover_finds_word_with_diverse_neighbours(segmenter: Segmenter) -> No
 def test_discover_rejects_fixed_right_neighbour(segmenter: Segmenter) -> None:
     """「笑死我了」型语料：右邻接恒为「我」，熵恒为 0，捞不出来。
 
-    这不是缺陷，是邻接熵方法的固有边界（见 docs/audit/core-analysis.md §9.4）。
+    这不是缺陷，是邻接熵方法的固有边界（见 _archive/docs/audit/core-analysis.md §9.4）。
     """
 
     texts = ["今天笑死我了"] * 300
