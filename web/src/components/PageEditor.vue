@@ -1,23 +1,24 @@
 <script setup lang="ts">
-// 模块化编辑器（PLAN-207 §5.3）：左半屏模块库、右半屏成品页预览。
+// 排版编辑器（PLAN-207 §5.3 / PLAN-SELECT §P2）：屏卡 + 成品页预览。
 //
 // 三条铁律：
 // ① pages 只描述**排版**（哪几屏 / 每屏放哪些块 / 几列 / 顺序），内容永远来自
 //    候选包 + plan.blocks —— 这里不许改任何一项的开关或数值。
 // ② 屏的顺序**以数组顺序为准**：引擎按 weight 降序排中间屏，所以每次改动都把
 //    weight 重新编一遍，否则用户拖出来的顺序会被模板权重拽回去。
-// ③ 手机端不能靠拖拽：点页面卡上的「＋」选中目标页，再点模块库里的模块即可加。
+// ③ 手机端不能靠拖拽：点页面卡上的「＋」选中目标页，再点左边的模块即可加。
+//    模块列表在 Select.vue 的合并左栏里（207 项 + 88 张榜共用一列），所以这里
+//    用 defineExpose 把 addModule / targetId 交给父组件，点一下就走同一条路径。
 //
 // ④ 右栏是**真的**渲染一遍：把界面上这份取舍 POST 给 /preview/{id}/html，
 //    拿回自包含 HTML 塞进 iframe。试排版的成本从此是「看一眼」，不是「导一次」。
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { previewHtml } from '../api'
-import type { BlockSpec, DesignUnit, Plan, PlanPage } from '../types'
+import type { BlockSpec, Plan, PlanPage } from '../types'
 
 const props = defineProps<{
   pages: PlanPage[]
   modules: BlockSpec[]
-  units: DesignUnit[]
   /** key -> true 表示这一项在分析项区被关掉了（放上去也会画不出来） */
   off: Record<string, boolean>
   /** 用户到底动过排版没有：false = 还在照模板排，界面要提示「改一下就接管」 */
@@ -39,9 +40,9 @@ const MAX_PAGE_BLOCKS = 12
 const MAX_PAGE_COLUMNS = 4
 const MAX_PAGES = 60
 
-/** 当前选中要往哪一页加模块（手机端点「＋」时用）。 */
-const targetId = ref('')
-const query = ref('')
+/** 当前选中要往哪一页加模块（点屏卡上的「＋」选中，再点左栏的模块）。
+ *  默认选中第一屏：左栏的 ＋ 才有落点，不用先让人去右边找开关。 */
+const targetId = ref(props.pages.length ? props.pages[0].id : '')
 /** 拖拽时高亮哪一页。 */
 const overId = ref('')
 
@@ -51,40 +52,9 @@ const byKey = computed(() => {
   return map
 })
 
-function unitOf(id: string): DesignUnit | undefined {
-  return props.units.find((row) => row.id === id)
-}
-
 function moduleName(key: string): string {
   return byKey.value.get(key)?.name ?? key
 }
-
-/** 模块库的过滤结果（按域分组，搜索时只留命中）。 */
-const groups = computed(() => {
-  const q = query.value.trim().toLowerCase()
-  const rows: { domain: string; name: string; items: BlockSpec[] }[] = []
-  const at = new Map<string, number>()
-  for (const item of props.modules) {
-    if (q && !(item.name + ' ' + item.desc + ' ' + item.key).toLowerCase().includes(q)) continue
-    const index = at.get(item.domain)
-    if (index === undefined) {
-      at.set(item.domain, rows.length)
-      rows.push({ domain: item.domain, name: item.domainName || item.domain, items: [item] })
-    } else {
-      rows[index].items.push(item)
-    }
-  }
-  return rows
-})
-
-/** 已经放到某一页上的模块（模块库里要标「已放」）。 */
-const placed = computed(() => {
-  const map = new Map<string, number>()
-  for (const page of props.pages) {
-    for (const key of page.blocks) map.set(key, (map.get(key) ?? 0) + 1)
-  }
-  return map
-})
 
 function emitPages(next: PlanPage[]) {
   // 顺序以数组为准：中间屏按 weight 降序排，所以每次改动重编一遍。
@@ -147,10 +117,26 @@ function toggleTarget(pageId: string) {
   targetId.value = targetId.value === pageId ? '' : pageId
 }
 
-function pickModule(key: string) {
-  if (!targetId.value) return
+/**
+ * 往「当前选中的那一屏」加一个模块。左栏（Select.vue 的合并列）点一下就调这里。
+ * 返回是否真的加进去了 —— 父组件据此决定要不要提示「先选一屏」。
+ */
+function addModule(key: string): boolean {
+  if (!targetId.value) return false
+  const page = props.pages.find((row) => row.id === targetId.value)
+  if (!page || page.blocks.includes(key) || page.blocks.length >= MAX_PAGE_BLOCKS) return false
   addTo(targetId.value, key)
+  return true
 }
+
+/** 当前选中的那一屏叫什么 —— 左栏要显示「正在往「X」里加」。 */
+const targetTitle = computed(() => {
+  if (!targetId.value) return ''
+  const page = props.pages.find((row) => row.id === targetId.value)
+  return page ? page.title || page.label || page.id : ''
+})
+
+defineExpose({ addModule, targetTitle })
 
 /* -------------------------------------------------------------- 拖拽（桌面端） */
 
@@ -174,11 +160,6 @@ function onDrop(event: DragEvent, pageId: string) {
   const from = props.pages.find((row) => row.blocks.includes(key))
   if (from && from.id !== pageId) removeFrom(from.id, key)
   addTo(pageId, key)
-}
-
-function onQuery(event: Event) {
-  const target = event.target as HTMLInputElement | null
-  query.value = target ? target.value : ''
 }
 
 const pageCount = computed(() => props.pages.length)
@@ -387,6 +368,14 @@ watch(seenPageId, (id) => {
 })
 
 //: 点左边屏卡的「＋」是想往那一屏加东西，顺手把预览滚过去看看加在哪。
+// 候选包是异步来的，第一次渲染时 pages 还是空的 —— 等它到齐再补一个默认目标。
+watch(
+  () => props.pages.length,
+  (n) => {
+    if (!targetId.value && n) targetId.value = props.pages[0].id
+  }
+)
+
 watch(targetId, async (id) => {
   if (!id) return
   await nextTick()
@@ -403,53 +392,13 @@ watch(targetId, async (id) => {
       <span v-if="!touched" class="pill">照模板排</span>
     </header>
     <p class="tiny muted">
-      左边是模块库，右边是成品页。把一个分析项放进某一屏，它就出现在报告的那一屏里；
+      左边一栏是分析项与榜，这里是成品排版。把一个模块放进某一屏，它就出现在报告的那一屏里；
       没放进任何一屏的项不会出现在报告里（但仍然进候选包，随时能加回来）。
       <span v-if="!touched">现在用的是模板推荐的排版，动一下就由你接管。</span>
     </p>
 
     <div class="pe-grid">
-      <!-- 左半屏：模块库 -->
-      <aside class="pe-lib">
-        <div class="pe-lib-head">
-          <input
-            class="input pe-search"
-            type="search"
-            :value="query"
-            placeholder="搜模块"
-            aria-label="搜索模块"
-            @input="onQuery"
-          />
-        </div>
-        <p v-if="targetId" class="pe-target tiny">
-          正在往「{{ pages.find((row) => row.id === targetId)?.title || targetId }}」里加 —— 点模块即可
-        </p>
-        <p v-else class="tiny muted pe-target">点右边某一屏的「＋」，再点这里的模块。</p>
-
-        <div v-for="group in groups" :key="group.domain" class="pe-group">
-          <span class="pe-gname tiny muted">{{ group.name }}</span>
-          <div class="pe-mods">
-            <button
-              v-for="item in group.items"
-              :key="item.key"
-              class="pe-mod"
-              :class="{ 'pe-mod-off': off[item.key], 'pe-mod-used': placed.get(item.key) }"
-              type="button"
-              draggable="true"
-              :title="item.desc || item.name"
-              @dragstart="onDragStart($event, item.key)"
-              @click="pickModule(item.key)"
-            >
-              <span class="pe-mod-name">{{ item.name }}</span>
-              <span v-if="unitOf(item.designUnit)" class="pe-mod-unit">{{ unitOf(item.designUnit)?.name }}</span>
-              <span v-if="placed.get(item.key)" class="pe-mod-badge">{{ placed.get(item.key) }}</span>
-            </button>
-          </div>
-        </div>
-        <p v-if="!groups.length" class="tiny muted">没有命中「{{ query }}」的模块。</p>
-      </aside>
-
-      <!-- 中栏：成品页（编辑入口） -->
+      <!-- 左列：成品页（编辑入口）。模块列表在 Select.vue 的合并左栏里。 -->
       <div class="pe-pages">
         <div class="pe-pages-tools">
           <button class="mini" type="button" :disabled="pages.length >= 60" @click="addPage">＋ 加一屏</button>
@@ -485,34 +434,38 @@ watch(targetId, async (id) => {
             >
               预览里没有
             </span>
-            <span class="pe-pmove">
-              <button class="mini" type="button" :disabled="index === 0" title="上移" @click="movePage(index, -1)">↑</button>
+            <!-- 四个控件裹成一组：屏卡只有 260px 宽，散着放会各自折行，
+                 现在它们要么整组留在标题同行，要么整组折到第二行并靠右。 -->
+            <span class="pe-pctl">
+              <span class="pe-pmove">
+                <button class="mini" type="button" :disabled="index === 0" title="上移" @click="movePage(index, -1)">↑</button>
+                <button
+                  class="mini"
+                  type="button"
+                  :disabled="index === pages.length - 1"
+                  title="下移"
+                  @click="movePage(index, 1)"
+                >
+                  ↓
+                </button>
+              </span>
+              <label class="pe-pcols tiny">
+                列
+                <select :value="page.columns ?? 1" @change="setColumns(page.id, $event)">
+                  <option v-for="n in 4" :key="n" :value="n">{{ n }}</option>
+                </select>
+              </label>
               <button
-                class="mini"
+                class="mini pe-padd"
                 type="button"
-                :disabled="index === pages.length - 1"
-                title="下移"
-                @click="movePage(index, 1)"
+                :title="targetId === page.id ? '取消选中' : '往这一屏加模块'"
+                :class="{ on: targetId === page.id }"
+                @click="toggleTarget(page.id)"
               >
-                ↓
+                ＋
               </button>
+              <button class="mini pe-pdel" type="button" title="删掉这一屏" @click="removePage(page.id)">×</button>
             </span>
-            <label class="pe-pcols tiny">
-              列
-              <select :value="page.columns ?? 1" @change="setColumns(page.id, $event)">
-                <option v-for="n in 4" :key="n" :value="n">{{ n }}</option>
-              </select>
-            </label>
-            <button
-              class="mini pe-padd"
-              type="button"
-              :title="targetId === page.id ? '取消选中' : '往这一屏加模块'"
-              :class="{ on: targetId === page.id }"
-              @click="toggleTarget(page.id)"
-            >
-              ＋
-            </button>
-            <button class="mini pe-pdel" type="button" title="删掉这一屏" @click="removePage(page.id)">×</button>
           </header>
 
           <div class="pe-blocks">
@@ -529,7 +482,7 @@ watch(targetId, async (id) => {
               <button class="pe-chip-x" type="button" title="从这一屏拿掉" @click="removeFrom(page.id, key)">×</button>
             </span>
             <span v-if="!page.blocks.length" class="pe-empty tiny muted">
-              空屏 —— 拖个模块进来，或者点「＋」再点左边的模块。
+              空屏 —— 从左栏拖个模块进来，或者点「＋」再点左栏的模块。
             </span>
           </div>
         </div>
@@ -586,95 +539,18 @@ watch(targetId, async (id) => {
 
 .pe-grid {
   display: grid;
-  /* 三栏：左模块库（固定窄列）、中屏卡（自适应）、右预览（手机宽度 390）。
-     窄屏在文件末尾的 @media 里退成单栏 —— 那里顺手把预览藏掉，
-     因为一屏放不下「模块库 + 屏卡 + 手机宽预览」三样。 */
-  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr) minmax(280px, 390px);
+  /* 两栏：屏卡（自适应）+ 预览（手机宽度 390）。
+     模块列表已经搬到 Select.vue 的合并左栏（PLAN-SELECT §P2），这里不再有模块库。
+     窄屏在文件末尾的 @media 里退成单栏。 */
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 390px);
   gap: 14px;
   align-items: start;
-}
-
-.pe-lib {
-  display: grid;
-  gap: 8px;
-  align-content: start;
-  max-height: 560px;
-  overflow: auto;
-  padding: 10px;
-  border: 1px solid var(--line, #d8dde6);
-  border-radius: 12px;
-  background: var(--surface-2, #f6f8fb);
-}
-
-.pe-search {
-  width: 100%;
-}
-
-.pe-target {
-  margin: 0;
-}
-
-.pe-group {
-  display: grid;
-  gap: 4px;
-}
-
-.pe-mods {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.pe-mod {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  padding: 3px 8px;
-  border: 1px solid var(--line, #d8dde6);
-  border-radius: 999px;
-  background: var(--surface-1, #fff);
-  color: inherit;
-  font: inherit;
-  font-size: 12px;
-  cursor: grab;
-}
-
-.pe-mod:hover {
-  border-color: var(--accent, #4c8bf5);
-}
-
-.pe-mod-off {
-  opacity: 0.45;
-}
-
-.pe-mod-used {
-  border-color: color-mix(in srgb, #3ddc97 55%, var(--line, #d8dde6));
-  background: color-mix(in srgb, #3ddc97 10%, var(--surface-1, #fff));
-}
-
-.pe-mod-name {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.pe-mod-unit {
-  font-size: 10px;
-  opacity: 0.55;
-  white-space: nowrap;
-}
-
-.pe-mod-badge {
-  font-size: 10px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: color-mix(in srgb, #3ddc97 25%, transparent);
 }
 
 .pe-pages {
   display: grid;
   gap: 8px;
+  min-width: 0;
   align-content: start;
 }
 
@@ -687,6 +563,9 @@ watch(targetId, async (id) => {
 .pe-page {
   display: grid;
   gap: 6px;
+  /* 屏卡是 grid 容器，子项默认 min-width:auto —— 标题行里的 nowrap 元素会把整张卡
+     撑到超出左列宽度，压到右边的预览栏底下。这条链上每一层都得能收缩。 */
+  min-width: 0;
   padding: 8px 10px;
   border: 1px dashed var(--line, #d8dde6);
   border-radius: 10px;
@@ -725,10 +604,14 @@ watch(targetId, async (id) => {
   cursor: help;
 }
 
+/* 屏卡标题行：序号 + 标题 + 动作。控件多、列又窄，所以允许换行 ——
+   标题先占满第一行剩余宽度，控件到不下就折到第二行，不要把标题压成「1 年度表…」。 */
 .pe-phead {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px 6px;
+  min-width: 0;
 }
 
 .pe-pno {
@@ -737,6 +620,8 @@ watch(targetId, async (id) => {
 }
 
 .pe-ptitle {
+  flex: 1 1 120px;
+  min-width: 0;
   font-weight: 600;
   font-size: 13px;
   white-space: nowrap;
@@ -744,8 +629,11 @@ watch(targetId, async (id) => {
   text-overflow: ellipsis;
 }
 
-.pe-pmove,
-.pe-pcols {
+/* 控件组整组靠右；放不下时整组折行，不会把标题挤没。 */
+.pe-pctl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   margin-left: auto;
 }
 
@@ -770,6 +658,7 @@ watch(targetId, async (id) => {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
+  min-width: 0;
   min-height: 26px;
 }
 
@@ -777,6 +666,7 @@ watch(targetId, async (id) => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
   padding: 2px 6px 2px 8px;
   border-radius: 999px;
   border: 1px solid var(--line, #d8dde6);
@@ -815,12 +705,8 @@ watch(targetId, async (id) => {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .pe-lib {
-    max-height: 260px;
-    order: 2;
-  }
-
-  /* 单栏下再塞一份手机宽预览，只是把页面拉得更长 —— 帮不上排版。 */
+  /* 单栏下再塞一份手机宽预览，只是把页面拉得更长 —— 帮不上排版。
+     窄屏想看图就点导出，或者把窗口拉宽。 */
   .pe-view {
     display: none;
   }
