@@ -26,13 +26,14 @@ templates/
     index.html              #   四行骨架 + 五个注入锚点
     style.css               #   外观
     app.js                  #   特有画法（SPECIAL 表）+ 启动
-  min/                      # 极简主题（10 行 CSS、61 行 JS，验证「少写也能出报告」）
+  min/                      # 极简主题（17 行 CSS，验证「少写也能出报告」的下限）
   grid/                     # 冷色网格主题（与 ring 的暖金对立，验证「同一数据两副面孔」）
 ```
 
 `index.html` 的引用顺序不能改：
-`style.css` → `/../_shared/util.js` → `/../_shared/primitives.js` → `/../_shared/stage.js` → `/app.js`。
-**`stage.js` 必须排在 `app.js` 之前** —— 它一加载就取 `window.QQ_UTIL` / `QQ_BLOCKS_PRIM` 并挂 `QQ_STAGE`。
+`style.css`（head 里的 `<link>`）→ `../_shared/util.js` → `../_shared/primitives.js` →
+`../_shared/stage.js` → `./data.js` → `./layout.js` → 启动块 → `./app.js`。
+**`stage.js` 必须排在 `app.js` 之前** —— 它一加载就取 `window.QQ_UTIL` 并挂 `QQ_STAGE`。
 
 后端 `app/render/templates.py` 按**出现顺序**逐个内联 `_shared/*.js`（不排序、不去重），
 所以想加共享层文件，只在 `index.html` 里加一行脚本标签即可，**不用改 Python**。
@@ -46,7 +47,7 @@ templates/
 2. 改 `manifest.json`：`id` / `name` / `tagline` / `version` / `standard: 1`，以及四张表
    `modules`（模块）/ `backgrounds`（背景）/ `groups`（模块组）/ `layout`（默认版式）。
    形状见 THEME-CONTRACT §3.2；模块的 `tier` 只能是 `full` / `half` / `third`。
-3. 写 `app.js`：**只写「特有画法」**。能走 `QQ_BLOCKS_PRIM` 的就别自己画；
+3. 写 `app.js`：**只写「特有画法」**。能走 `window.QQ_PRIM` 的就别自己画；
    真需要定制（封面、时环、热格这类）才在 `SPECIAL` 表里加一个函数。
    `stage.js` 已经把「一次只画一屏、换屏、过渡、出错」全包了，主题不碰这些。
 4. 三个 DOM 属性必须写（编辑器靠它们定位，见 THEME-CONTRACT §3.8.1）：
@@ -120,15 +121,15 @@ templates/
 |---|---|
 | data / manifest / layout / plan | 后端注入的四份数据 |
 | scenes | `layout.scenes`，已经排好序 |
-| start(buildScene) | 主题交给舞台的唯一函数：给它一屏，还它一个元素 |
-| settle() | 把已经画好的屏扫出来（`[data-scene]`） |
-| avatarUrl(uid) | 头像地址（网页版拼接口、单文件版返回 data URI） |
-| onSceneEnter(fn) | 每屏进场回调 |
-| fail(msg) | 出错兜底：舞台显示红字而不是白屏 |
+| start() | 读四份全部数据、调 `QQ_THEME.render(data, manifest, layout)`、再 `settle()` |
+| settle() | 主题画完后调一次：把 `[data-scene]` 屏扫出来，返回屏数 |
+| avatarUrl(who) | 头像地址（网页版拼接口、单文件版返回 data URI） |
+| onSceneEnter(fn) | 滚动到某屏时回调 `fn(element, index)` |
+| fail(msg) | 出错兜底：清空 `#deck` 显示红字而不是白屏 |
 
-**主题只实现 `buildScene(scene)`**：入参是一屏（`{id, tier, background, modules, ...}`），
-返回值是一个元素（或 `null` 表示这一屏在本群没数据、跳过）。舞台负责挂载、翻页、过渡、
-窗口尺寸变化和失败兜底 —— 主题不碰这些。
+**主题只实现 `window.QQ_THEME.render(data, manifest, layout)`**：自己按
+`layout.scenes` 逐屏建元素挂到 `#deck` 上，每屏顶层元素写 `data-scene`。
+挂载、滚屏高亮、窗口尺寸变化和失败兜底归舞台 —— 主题不碰这些。
 
 ---
 

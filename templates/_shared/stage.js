@@ -1,20 +1,14 @@
 /* 舞台：把后端算好的版式树、数据、头像地址交给主题，别的什么都不做。
- *
- * 契约见 docs/THEME-CONTRACT.md §4。这个文件里不许出现任何「长什么样」的决定 ——
+ * 契约见 docs/THEME-CONTRACT.md §4。这里不许出现任何「长什么样」的决定 ——
  * 没有版头、没有标题、没有屏号、没有排序、没有空屏过滤、没有原语调用。
- *
- * 主题的 index.html 按这个顺序加载：
- *   _shared/util.js -> _shared/primitives.js -> _shared/stage.js
- *   -> data.js -> layout.js -> 启动块 -> app.js
- * 启动块会先把 __REPORT_TEMPLATE__ / __REPORT_STANDALONE__ 设好，所以 app.js
- * 里直接调 QQ_STAGE.start() 就能拿到全部东西。
+ * 主题的 index.html 加载顺序：util.js -> primitives.js -> stage.js ->
+ * data.js -> layout.js -> 启动块 -> app.js（启动块设好 __REPORT_TEMPLATE__）。
  */
 (function () {
   "use strict";
 
   var U = window.QQ_UTIL;
   var DATA_URL = /^data:/;
-  var UIN = /^[0-9]{5,12}$/;
 
   var deck = null;
   var data = {};
@@ -27,7 +21,7 @@
   var ticking = false;
   var active = -1;
 
-  // 头像的三种值：data URI（候选包已内联）/ 裸 uin（接口档现取）/ 文件名（走候选包）
+  // 头像三种值：data URI（单文件版已内联）/ 裸 uin（接口档现取）/ 文件名（走候选包）
   function avatarUrl(who) {
     var key = U.s(who);
     if (!key) return "";
@@ -47,6 +41,7 @@
     }
   }
 
+  // 按视口 35% 处反查当前屏：已经滚过这条线的最后一屏就是它。
   function track() {
     ticking = false;
     if (!deck) return;
@@ -72,7 +67,7 @@
     if (typeof fn === "function" && listeners.indexOf(fn) < 0) listeners.push(fn);
   }
 
-  // 主题画完之后调一次：屏按 DOM 里的 data-scene 现取，舞台不记账
+  // 主题画完之后调一次：屏按 DOM 里的 data-scene 现取，舞台不记账。
   function settle() {
     seen = deck ? Array.prototype.slice.call(deck.querySelectorAll("[data-scene]")) : [];
     active = -1;
@@ -100,10 +95,8 @@
     stage.manifest = manifest;
     stage.layout = layout;
     stage.plan = plan;
-
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll, { passive: true });
-
     if (!window.QQ_THEME || typeof window.QQ_THEME.render !== "function") {
       fail("这个主题没有实现 window.QQ_THEME.render");
       return 0;
@@ -118,17 +111,9 @@
   }
 
   var stage = {
-    deck: deck,
-    data: data,
-    manifest: manifest,
-    layout: layout,
-    plan: plan,
-    start: start,
-    scenes: scenes,
-    avatarUrl: avatarUrl,
-    onSceneEnter: onSceneEnter,
-    settle: settle,
-    fail: fail
+    deck: deck, data: data, manifest: manifest, layout: layout, plan: plan,
+    start: start, scenes: scenes, avatarUrl: avatarUrl,
+    onSceneEnter: onSceneEnter, settle: settle, fail: fail
   };
 
   window.QQ_STAGE = stage;
