@@ -88,7 +88,7 @@ function toNumberArray(input: unknown, length: number): number[] {
 // record 且单位是 MB 的走单文件卡片（FileBoard）。
 //
 // 注意别把这句理解成「别的原语没有渲染器」——模板层 12 个原语全有默认设计渲染器
-// （templates/_shared/primitives.js 的 window.QQ_BLOCKS_PRIM，:714-727）。
+// （templates/_shared/primitives.js 的 window.QQ_PRIM，导出于 :580）。
 // 受限的是**这个榜单 tab 的卡片形态**：dist / pairs / cloud / graph / series /
 // calendar / stat / compare / meta 画不成「一列榜」，塞进来只会得到一排空卡片，
 // 所以它们留在取舍页的「分析项」区开关，不进榜单区。
