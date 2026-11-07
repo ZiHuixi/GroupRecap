@@ -101,6 +101,9 @@ tools/out/
 
 # ---- 文件工具的临时锁 ----
 .dsh-ops/
+# 写提交信息用的临时文件（git commit -F 之后就不再需要，别一起提交）
+.commitmsg.txt
+.commitmsg-*.txt
 .dsh-ops-update-*.lock
 
 # ---- 日志与编辑器 ----
