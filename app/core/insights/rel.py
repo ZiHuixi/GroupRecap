@@ -103,7 +103,7 @@ def _ignored(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             at = bisect.bisect_right(later, index)
             if at >= len(later):
                 ignored[target] += 1
-            elif ctx.ts[later[at]] - timestamp > IGNORED_SECONDS:
+            elif ctx.ts[later[at]] - timestamp > IGNORED_SECONDS * 1000:
                 ignored[target] += 1
     floor = max(5, sample_min(ctx))
     scored = {
@@ -257,7 +257,7 @@ def _intimate(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         right = ctx.keys[index]
         if not left or not right or left == right:
             continue
-        if ctx.ts[index] - ctx.ts[index - 1] > INTIMATE_SECONDS:
+        if ctx.ts[index] - ctx.ts[index - 1] > INTIMATE_SECONDS * 1000:
             continue
         counts[(left, right) if left < right else (right, left)] += 1
     rows = ctx.pair_rows(counts, top=20, unit="次")

@@ -308,8 +308,10 @@ def apply_filters(
     """
 
     rule_set = rules or FilterRules()
-    bots = detect_bots(messages, identity, rule_set) if rule_set.drop_bots else ()
-    bot_keys = frozenset(b.key for b in bots)
+    #: 检测与「是否丢弃」必须分开：drop_bots=False 时照样要认出机器人，
+    #: 否则 cross.botHuman 这类「机器人 vs 真人」的分析项永远没有输入。
+    bots = detect_bots(messages, identity, rule_set)
+    bot_keys = frozenset(b.key for b in bots) if rule_set.drop_bots else frozenset()
 
     stats = FilterStats(total_input=len(messages), bots=list(bots))
     keys = sender_keys if sender_keys is not None else [identity.key_of(m.sender) for m in messages]

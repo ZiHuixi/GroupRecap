@@ -339,9 +339,13 @@ def _month_dist(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 
     from .base import _month_of_day
 
+    #: _month_of_day 返回 1..12，不是 0..11。原来直接拿它当下标，
+    #: 语料覆盖到 12 月时就会 IndexError —— 这一项在全年数据上必崩。
     counts = [0] * 12
     for day in ctx.days:
-        counts[_month_of_day(day)] += 1
+        month = _month_of_day(day)
+        if 1 <= month <= 12:
+            counts[month - 1] += 1
     if not sum(counts):
         return None
     used = [index for index, count in enumerate(counts) if count]

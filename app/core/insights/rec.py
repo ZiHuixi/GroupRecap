@@ -98,7 +98,10 @@ def _same_second(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     best_second = 0
     best_people: List[str] = []
     for second, keys in ctx.second_people.items():
-        real = [key for key in keys if key]
+        #: 必须按 sort_key 排。second_people 的值是 set，字符串集合的迭代顺序随
+        #: PYTHONHASHSEED 变化 —— 同一份数据跑两遍，「同秒多人」的名单顺序会不一样，
+        #: 报告就不是字节可复现的了。排序也给用户一个稳定的读法（群主在前）。
+        real = sorted((key for key in keys if key), key=ctx.sort_key)
         if len(real) > len(best_people):
             best_people = real
             best_second = second
@@ -245,7 +248,9 @@ def _image_burst(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         #: 以当前这条图为起点，往后 %d 秒内同一个人发的图累计。
         total = 0
         cursor = index
-        limit = ctx.ts[index] + BURST_WINDOW_SECONDS
+        #: ctx.ts 是**毫秒**，窗口常量是秒 —— 这里不乘 1000 就只回看 60 毫秒，
+        #: 永远凑不满 5 张（实测真实数据里这一项长期是空的）。
+        limit = ctx.ts[index] + BURST_WINDOW_SECONDS * 1000
         while cursor < ctx.n and ctx.ts[cursor] <= limit:
             if ctx.keys[cursor] == key:
                 total += ctx.messages[cursor].image_count
