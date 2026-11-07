@@ -123,11 +123,10 @@ def pyinstaller_args(*, windowed: bool) -> list[str]:
         "--paths", str(ROOT),
         "--collect-submodules", "app",  # app/ 自己的子包全部收全，免得漏路由
         "--add-data", f"{ROOT / 'app' / 'core' / 'resources' / 'baidu_stopwords.txt'}{os.pathsep}app/core/resources",
-        "--add-data", f"{ROOT / 'web' / 'dist'}{os.pathsep}web/dist",
-        # 报告模板（templates/<id>/ + templates/_shared/）同样要在 exe 同级，
-        # 理由与 web/dist 一样：app/render/templates.py 的 template_root() 走
-        # program_dir()，打包后那是 exe 目录，不是 _internal/。
-        "--add-data", f"{ROOT / 'templates'}{os.pathsep}templates",
+        # web/dist 与 templates 刻意**不**走 --add-data：它们由下面 copy_web_dist()
+        # 与 copy_templates() 摆到 exe 同级，而 template_root() / _web_dist() 只看
+        # program_dir()（= exe 目录），从不读 _MEIPASS。加了 --add-data 只会在
+        # _internal/ 里再多一份一模一样的，实测白占 3.0 MiB。
         # jieba_fast 的词典不在包里自带 hook（PyInstaller 只认识 jieba），
         # 不加这一条，冻结后第一次分词就会 FileNotFoundError。
         "--add-data", f"{jieba_fast_dir() / 'dict.txt'}{os.pathsep}jieba_fast",
@@ -189,13 +188,22 @@ def copy_templates() -> None:
 
     src = ROOT / "templates"
     dst = DIST / NAME / "templates"
-    if not (src / "emoji" / "index.html").exists():
-        raise SystemExit(f"[build] 模板不存在：{src / 'emoji' / 'index.html'}")
+    # 契约 v3 起主题是可换的（ring / grid / min），没有哪个 id 是固定的，
+    # 所以这里只验「至少有一份完整主题」，不再点名具体目录。
+    todo = [
+        p for p in sorted(src.iterdir())
+        if p.is_dir() and not p.name.startswith(("_", ".")) and (p / "index.html").is_file()
+    ]
+    if not todo:
+        raise SystemExit(f"[build] templates/ 下一份主题都没有：{src}")
+    names = "、".join(p.name for p in todo)
     if dst.exists():
         shutil.rmtree(dst)
-    shutil.copytree(src, dst)
+    # _toolkit 是设计期工具箱（规范 / 提示词 / 生成器 / 数据包，约 2.1 MiB），
+    # 运行时一行都不读；_shared 必须留，主题靠它渲染。
+    shutil.copytree(src, dst, ignore=shutil.ignore_patterns("_toolkit", "__pycache__"))
     total = sum(f.stat().st_size for f in dst.rglob("*") if f.is_file())
-    print(f"[build] 已复制 templates -> {dst}（{total / 1024:.1f} KiB）")
+    print(f"[build] 已复制 templates -> {dst}（{total / 1024:.1f} KiB），主题：{names}")
 
 
 def dir_size(path: Path) -> tuple[int, int]:
