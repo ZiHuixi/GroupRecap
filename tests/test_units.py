@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
 """设计单元（design unit）：原语 × 展示形态，18 个，覆盖 TOTAL 项分析项。
 
-这组用例盯五件事（对应 docs/TEMPLATE-STANDARD.md §9.5.3 / §9.5.4）：
+这组用例盯五件事：
 
-* 18 个设计单元的 id 唯一、原语合法、名字与形态非空；
+* 18 个设计单元的 id 唯一、原语合法、名字与形态非空，且 rank 拆成六个形态、
+  其余原语各一个；
 * TOTAL 项**每一项**都登记了设计单元，一项不多一项不少，且单元的原语与该项的原语一致；
-* 设计单元随规格走：InsightSpec、GET /api/blocks 的 items 与 units 段、分析项产出块里都有；
-* 模板的 featured / accepts 能从 GET /api/templates 读出来，形状收敛不抛；
-* featured ⊆ accepts —— 模板不接受的东西不许声称「单独设计过」。
+* 设计单元随规格走：InsightSpec、单位换算帮助函数（unit_of / units_for_prim /
+  as_dicts）、分析项产出块、以及 GET /api/blocks 的 items 与 units 段里都有；
+* 装着的主题里 uses 只写真实存在的分析项或原语，模块与背景的档位彼此对得上；
+* 主题门面**不再**声明 featured / accepts，坏清单被跳过而不是让整个列表报错。
 
 全部合成/只读真实模板目录，不跑真实分析。
 """
@@ -41,7 +43,7 @@ TOTAL = len(ITEMS)
 
 
 def test_十八个设计单元_不多不少() -> None:
-    """§9.5.3 的表正好 18 行 —— 少一个就有一批项没有兜底版式。"""
+    """表正好 18 行 —— 少一个就有一批项没有兜底版式。"""
 
     assert len(DESIGN_UNITS) == 18
     assert len(UNIT_IDS) == 18

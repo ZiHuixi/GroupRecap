@@ -1303,27 +1303,36 @@ async def merge_words(report_id: str, request: Request) -> Dict[str, Any]:
 
 @router.post("/ai/copy")
 async def ai_copy(request: Request) -> Dict[str, Any]:
-    """AI 文案：用户自己填 key，我们不内置也没有默认 key。"""
+    """AI 文案：用户自己填 key，我们不内置也没有默认 key。
+
+    只写总览一段。老客户端可能还在 body 里传 `scope`，这里不读它 ——
+    报告顶层早已不再分条列出各个榜单，按榜逐个点评这条路没有数据可依。
+    """
 
     body = await _json_body(request)
     api_key = request.headers.get("X-API-Key") or str(body.get("api_key") or "")
     if not api_key:
         raise _bad("没有 API Key：请在设置里填一个（本程序不内置 key）", 400)
     report_id = str(body.get("report_id") or "")
-    scope = str(body.get("scope") or "overview")
     prompt = str(body.get("prompt") or "")
     if not report_id:
         raise _bad("report_id 不能为空")
     report = await get_report(report_id, request)
     from ..render.ai import compose_copy
 
-    text = compose_copy(
-        report,
-        scope=scope,
-        prompt=prompt,
-        api_key=api_key,
-        base_url=str(body.get("base_url") or ""),
-    )
+    #: compose_copy 的约定是「任何失败都抛 ValueError」，由这里翻成人话：
+    #: 没装 openai 包、网关不通、key 被拒都是这一类。不接就是 500 + 一句
+    #: Internal Server Error —— 用户看不出是 key 错了还是网络断了。
+    #: 用 502 而不是 400：这是上游服务的问题，不是用户请求写错了。
+    try:
+        text = compose_copy(
+            report,
+            prompt=prompt,
+            api_key=api_key,
+            base_url=str(body.get("base_url") or ""),
+        )
+    except ValueError as exc:
+        raise _bad(str(exc), 502) from exc
     return {"text": text}
 
 

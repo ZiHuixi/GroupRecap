@@ -385,7 +385,7 @@ async function loadAiCopy() {
   aiState.value = 'loading'
   aiError.value = ''
   try {
-    aiCopy.value = await generateCopy({ report_id: reportId.value, scope: 'overview', apiKey: settings.apiKey })
+    aiCopy.value = await generateCopy({ report_id: reportId.value, apiKey: settings.apiKey })
     aiState.value = 'ready'
   } catch (err) {
     aiError.value = err instanceof Error ? err.message : String(err)

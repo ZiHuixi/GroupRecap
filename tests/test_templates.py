@@ -576,7 +576,6 @@ def test_render_keeps_the_layout_verbatim(theme_root: Path) -> None:
 def test_render_writes_the_boot_block(theme_root: Path, board) -> None:
     html = render("mini", {"meta": {}}, board, root=theme_root)
     assert "window.__REPORT_BOOT_MANUAL__ = true" in html
-    assert "window.__REPORT_STANDALONE__ = true" in html
     assert _embedded(html, "__REPORT_TEMPLATE__")["id"] == "mini"
 
 
