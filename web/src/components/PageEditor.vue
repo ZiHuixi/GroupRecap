@@ -13,7 +13,7 @@
 //
 // 拖放也走同一条路：dragover / drop 监听挂在 iframe 的 document 上，用
 // elementFromPoint 找落点，所以「拖到槽里」与「拖到缝里」用的是同一套判定。
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { previewHtml } from '../api'
 import type { Plan, ThemeCatalog } from '../types'
 
@@ -52,7 +52,8 @@ const emit = defineEmits<{
 const PREVIEW_DEBOUNCE_MS = 700
 
 const frame = ref<HTMLIFrameElement | null>(null)
-const stage = ref<HTMLElement | null>(null)
+/** 画布：390×844 的手机框，iframe 与浮标层都在它里面。 */
+const canvas = ref<HTMLElement | null>(null)
 const html = ref('')
 const busy = ref(false)
 const previewError = ref('')
@@ -62,6 +63,7 @@ const previewBroken = ref(false)
 const rendered = ref(false)
 
 let timer = 0
+let leaveTimer = 0
 let inflight: AbortController | null = null
 
 function docOf(): Document | null {
@@ -136,22 +138,51 @@ let hotSceneId = ''
 let hotSlot = -1
 
 const CHIP_W = 62
+/** 离开 iframe 后多久才真的收起浮标 —— 够人把指针挪到按钮上。 */
+const LEAVE_GRACE_MS = 260
+/**
+ * 画布按手机竖屏渲染：390×844（REQ-SELECT-V2 R-203 / R-204）。
+ *
+ * 主题的每一屏都是 height:100svh —— svh 在 iframe 里等于 iframe 的高度，
+ * 所以画布不定尺寸时，屏会被拉成「右栏宽 × 右栏高」这种任意比例，
+ * 跟手机上看到的完全是两回事。定成 390×844 才量得准。
+ */
+const PHONE_W = 390
+const PHONE_H = 844
+
+/** 画布容器实测尺寸 —— 决定手机框缩到几分。 */
+const boxW = ref(0)
+const boxH = ref(0)
+/**
+ * 手机框的缩放。
+ *
+ * 右栏通常比 390 窄、或比 844 矮，于是整框等比缩到放得下为止。**只有显示被缩**：
+ * iframe 内部依旧是 390×844 的视口，所以量出来的坐标、拖放判定、屏内排版全按真机走。
+ * 用 zoom 而不是 transform —— transform 不参与布局，父容器的滚动范围会算错。
+ */
+const phoneScale = computed(() => {
+  if (!boxW.value || !boxH.value) return 1
+  const byW = (boxW.value - 20) / PHONE_W
+  const byH = (boxH.value - 20) / PHONE_H
+  return Math.max(0.2, Math.min(1, byW, byH))
+})
 /** 指针离屏边界多近算「想插在这里」。 */
 const SEAM_PAD = 26
 
-/** 画布（浮标层的坐标原点）有多宽。iframe 与浮标层都铺满它，原点重合。 */
-function canvasWidth(): number {
-  return stage.value ? stage.value.clientWidth : window.innerWidth
-}
-
-/** 重算当前浮标的屏幕坐标。滚动、载入、改版式之后都要来一次。 */
+/**
+ * 重算当前浮标的坐标。滚动、载入、改版式之后都要来一次。
+ *
+ * 量值直接拿来用，**不用换算**：浮标层与 iframe 一起放在 390×844 的手机框里，
+ * 两者铺满同一个盒子，iframe 自己的坐标系就是浮标层的坐标系。
+ * （画布整体等比缩小时，手机框上的 transform 会同时缩放这两层，不需要在这里补。）
+ */
 function placeHot() {
   if (!hotEl || !hotEl.isConnected) {
     hot.value = null
     return
   }
   const rect = hotEl.getBoundingClientRect()
-  const max = canvasWidth() - CHIP_W - 8
+  const max = PHONE_W - CHIP_W - 8
   hot.value = {
     sceneId: hotSceneId,
     slot: hotSlot,
@@ -213,7 +244,7 @@ function pickSeam(doc: Document, y: number): number {
   return best
 }
 
-/** 缝的屏幕纵坐标。 */
+/** 缝的纵坐标（手机框坐标系，与 iframe 内一致）。 */
 function seamY(doc: Document, index: number): number {
   const rows = Array.from(doc.querySelectorAll('[data-scene]')).filter(isEl)
   if (!rows.length) return 0
@@ -254,6 +285,11 @@ function acceptsModule(moduleId: string, itemId: string): boolean {
 function onFrameMove(event: MouseEvent) {
   const doc = docOf()
   if (!doc) return
+  //: 指针回到画面里，之前那次「要收起」就作废
+  if (leaveTimer) {
+    window.clearTimeout(leaveTimer)
+    leaveTimer = 0
+  }
   const found = pick(doc, event.clientX, event.clientY)
   if (!found) {
     hotEl = null
@@ -279,10 +315,32 @@ function onFrameMove(event: MouseEvent) {
   seam.value = index < 0 ? null : { index, y: seamY(doc, index) }
 }
 
+/**
+ * 指针离开 iframe。
+ *
+ * **不能立刻收起浮标**：浮标画在父文档、压在 iframe 上面，指针朝它移过去的**那一刻**
+ * iframe 自己先收到 mouseleave —— 按钮于是从 DOM 里被删掉，人根本没机会点到它。
+ * （无头 Chrome 实测：日志恰好是 mousemove → mouseleave，而指针正压在按钮上。）
+ *
+ * 所以先等一拍：真移到浮标上，pe-chips 的 mouseenter 会取消这次收起；
+ * 真的离开了，这一拍之后才收。onStageLeave 仍是离开整个区块的兜底。
+ */
 function onFrameLeave() {
-  hotEl = null
-  hot.value = null
-  seam.value = null
+  if (leaveTimer) window.clearTimeout(leaveTimer)
+  leaveTimer = window.setTimeout(() => {
+    leaveTimer = 0
+    hotEl = null
+    hot.value = null
+    seam.value = null
+  }, LEAVE_GRACE_MS)
+}
+
+/** 指针落在浮标上 —— 撤销刚才那次「要收起」。 */
+function onChipEnter() {
+  if (leaveTimer) {
+    window.clearTimeout(leaveTimer)
+    leaveTimer = 0
+  }
 }
 
 function onFrameDragOver(event: DragEvent) {
@@ -311,7 +369,7 @@ function onFrameDragOver(event: DragEvent) {
   }
   if (index >= 0) {
     const y = seamY(doc, index)
-    hint.value = { kind: 'seam', top: y - 3, left: 0, width: canvasWidth(), height: 6, ok: true, why: '' }
+    hint.value = { kind: 'seam', top: y - 3, left: 0, width: PHONE_W, height: 6, ok: true, why: '' }
     return
   }
   hint.value = null
@@ -402,6 +460,10 @@ function insertAtEnd() {
 
 /** 鼠标离开整个区块才收起浮标 —— 移到按钮上时不能收起，否则点不到。 */
 function onStageLeave() {
+  if (leaveTimer) {
+    window.clearTimeout(leaveTimer)
+    leaveTimer = 0
+  }
   hotEl = null
   hot.value = null
   seam.value = null
@@ -409,6 +471,8 @@ function onStageLeave() {
 
 onBeforeUnmount(() => {
   cancelTimer()
+  if (leaveTimer) window.clearTimeout(leaveTimer)
+  if (boxWatch) boxWatch.disconnect()
   abortInflight()
   const doc = docOf()
   if (doc) {
@@ -424,8 +488,21 @@ onBeforeUnmount(() => {
  * 而挂载那一刻 plan 已经就位、之后不再变，于是预览永远是白板（实测踩过）。
  * 这里不走 schedulePreview：进页面就该看到东西，不该先白 700 毫秒。
  */
+let boxWatch: ResizeObserver | null = null
+
 onMounted(() => {
   void renderPreview()
+  const el = canvas.value?.parentElement
+  if (el) {
+    boxW.value = el.clientWidth
+    boxH.value = el.clientHeight
+    boxWatch = new ResizeObserver(() => {
+      boxW.value = el.clientWidth
+      boxH.value = el.clientHeight
+      placeHot()
+    })
+    boxWatch.observe(el)
+  }
 })
 
 watch(
@@ -438,7 +515,7 @@ defineExpose({ reload: renderPreview })
 </script>
 
 <template>
-  <section class="pe-stage" ref="stage" @mouseleave="onStageLeave">
+  <section class="pe-stage" @mouseleave="onStageLeave">
     <div class="pe-bar">
       <span class="pe-bar-title">实时预览</span>
       <span class="pe-bar-hint">拖模块到画面上；悬停某一屏出现齿轮与删除</span>
@@ -447,18 +524,30 @@ defineExpose({ reload: renderPreview })
     </div>
 
     <div class="pe-canvas">
-      <iframe
-        ref="frame"
-        class="pe-frame"
-        :srcdoc="html"
-        sandbox="allow-scripts allow-same-origin"
-        title="预览"
-        @load="onFrameLoad"
-      ></iframe>
+      <!-- 手机框：iframe 与浮标层共处其中，于是两套坐标天然一致。
+           整体等比缩到能放下为止（zoom 见样式），但内部永远按 390 宽排版。 -->
+      <div
+        class="pe-phone"
+        ref="canvas"
+        :style="{ width: PHONE_W + 'px', height: PHONE_H + 'px', zoom: phoneScale }"
+      >
+        <iframe
+          ref="frame"
+          class="pe-frame"
+          :srcdoc="html"
+          sandbox="allow-scripts allow-same-origin"
+          title="预览"
+          @load="onFrameLoad"
+        ></iframe>
 
       <!-- 浮标层：默认不吃鼠标事件，只有按钮本体可点，所以预览里的滚动不受影响 -->
       <div class="pe-veil">
-        <div v-if="hot" class="pe-chips" :style="{ top: hot.top + 'px', left: hot.left + 'px' }">
+        <div
+          v-if="hot"
+          class="pe-chips"
+          :style="{ top: hot.top + 'px', left: hot.left + 'px' }"
+          @mouseenter="onChipEnter"
+        >
           <button class="pe-chip" type="button" title="这一处的数据与外观" @click="openGear">⚙</button>
           <button class="pe-chip pe-chip-del" type="button" :title="hot.slot < 0 ? '删掉这一屏' : '移出这个槽'" @click="removeHot">✕</button>
         </div>
@@ -467,6 +556,7 @@ defineExpose({ reload: renderPreview })
           v-if="seam"
           class="pe-seam"
           :style="{ top: seam.y + 'px' }"
+          @mouseenter="onChipEnter"
           @click="emit('insert', seam.index, null)"
         >
           <span class="pe-seam-text">＋ 在此插一屏</span>
@@ -487,6 +577,7 @@ defineExpose({ reload: renderPreview })
         >
           <span class="pe-seam-text">放在这里</span>
         </div>
+      </div>
       </div>
 
       <div v-if="!rendered && !previewError" class="pe-mask">
@@ -553,7 +644,25 @@ defineExpose({ reload: renderPreview })
   position: relative;
   flex: 1;
   min-height: 0;
+  overflow: auto;
+  /* 手机框在量不下时居中；缩放下用 zoom 而不是 transform，
+     因为 zoom 会连布局一起缩，浮标的 top/left 不必再换算一遍。 */
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 10px;
+  background: var(--bg);
+}
+
+/* 手机框：画布的真正尺寸，375×812 到 430×932 之间取 390×844 作代表
+   （REQ-SELECT-V2 :360-366 的验收判据，:569-572 点名的教训）。 */
+.pe-phone {
+  position: relative;
+  flex: none;
+  overflow: hidden;
   background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.12);
 }
 .pe-frame {
   display: block;

@@ -27,6 +27,10 @@
   --radius: 12px;
   --font: "Inter", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system,
     "Segoe UI", sans-serif;
+  /*: 应用顶栏的实测高度。取舍页里吸附的顶栏要正好落在它下面 ——
+     写死 62 的两个地方（App.vue 的 .topbar-inner、Select.vue 的 .sel-topbar）
+     曾经就不一致，结果是编辑器顶栏被应用顶栏压住半截。 */
+  --topbar-h: 62px;
 
   --radius-sm: calc(var(--radius) * 0.55);
   --radius-lg: calc(var(--radius) * 1.5);

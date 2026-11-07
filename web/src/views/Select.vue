@@ -557,6 +557,94 @@ async function load() {
 onMounted(load)
 watch(() => props.id, load)
 
+/* ---------------------------------------------------------------- 两栏的高度 */
+
+/**
+ * 两栏必须有**确定**高度，页面上又不能靠 CSS 算 ——
+ * 上面压着应用顶栏（sticky，62px）、页头（标题 + 摘要 + 三颗 pill，约 172px）、
+ * 重新分析盒（约 49px）、本页吸附条（约 95px），加起来随窗口宽度变（窄屏时摘要换行会更高），
+ * 下面还压着一条 fixed 的操作条（70px）。
+ *
+ * 之前写死 calc(100dvh - 62px - 90px)，实测在 1440×900 下画布底边仍探到操作条底下 70px：
+ * 那一片的鼠标事件全被操作条吃掉，屏里的模块悬停不出浮标、拖放也落不进去。
+ *
+ * 所以改成**量**：挂载后取两栏容器的真实顶端，可用高度 = 视口高 - 顶端 - 操作条高 - 一点余量。
+ * 宽度变化（标题换行）会让顶端变，跟着重算。
+ */
+const mainEl = ref<HTMLElement | null>(null)
+const topbarEl = ref<HTMLElement | null>(null)
+const barEl = ref<HTMLElement | null>(null)
+const mainH = ref(0)
+/** 底部操作条量不出来时的兜底高度（实测 70px，留一点余量）。 */
+const BAR_RESERVE = 86
+
+/**
+ * 上一次测量时的「输入」。**只在这两个数变了才重测** ——
+ * ResizeObserver 观察的容器高度会被写回去的 height 反向撑开，不加这道闸会自己触发自己。
+ */
+let lastW = 0
+let lastVH = 0
+let lastSticky = -1
+let lastBar = -1
+
+function measureMain(force = false) {
+  const el = mainEl.value
+  if (!el) return
+  //: 滚动到两栏顶部时，真正吃掉高度的不是它的文档坐标，而是**两条吸附栏 + 底部固定条**：
+  //: 应用顶栏（--topbar-h）+ 本页吸附条（.sel-topbar，里面有几行提示时会变高）
+  //: + 底部操作条（.select-bar）+ 上下各一点余量。
+  const appH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topbar-h')) || 62
+  const stickyH = topbarEl.value?.offsetHeight ?? 0
+  const barH = barEl.value?.offsetHeight ?? BAR_RESERVE
+  const vh = window.innerHeight
+  const w = el.clientWidth
+  //: 四个输入都进闸：提示条多一行、操作条换行变高，都要重算
+  if (!force && w === lastW && vh === lastVH && stickyH === lastSticky && barH === lastBar) return
+  lastW = w
+  lastVH = vh
+  lastSticky = stickyH
+  lastBar = barH
+  const h = vh - appH - stickyH - barH - 16
+  //: 下限取 360 而不是 420：1280×720 那种矮窗口可用高度只剩约 381px，
+  //: 定 420 会反过来把画布顶到操作条下面（实测 covered=+18）。
+  mainH.value = Math.max(360, Math.min(1200, Math.round(h)))
+}
+
+const mainStyle = computed(() => (mainH.value ? { height: mainH.value + 'px' } : {}))
+
+let mainWatch: ResizeObserver | null = null
+/** resize 的事件回调与 removeEventListener 必须**同一个引用**，所以单独抽出来。 */
+const onResize = () => measureMain()
+
+/**
+ * 等两栏真正出现在 DOM 里再量。
+ *
+ * **不能只信 onMounted**：整块主体包在 `v-if="!loading"` 里，挂载时 `mainEl` 还是 null，
+ * 直接量会立刻 return，之后就再也没人量了 —— 结果一直是 CSS 那道兜底值
+ * （`calc(100dvh - 62px - 90px)`，1440×900 下算出 652px），画布底边探到操作条下面 70px。
+ * 模板 ref 本身是响应式的，等它出现再量就行。
+ */
+function startWatching() {
+  const el = mainEl.value
+  if (!el || typeof ResizeObserver === 'undefined') return
+  mainWatch?.disconnect()
+  mainWatch = new ResizeObserver(() => measureMain())
+  //: 观察外层容器：它由 body 高度撑开，不会反过来被写回的 height 影响
+  mainWatch.observe(el.parentElement ?? el)
+}
+
+watch(mainEl, (el) => {
+  if (!el) return
+  measureMain(true)
+  startWatching()
+})
+
+onMounted(() => {
+  measureMain(true)
+  startWatching()
+  window.addEventListener('resize', onResize)
+})
+
 /**
  * 换主题。
  *
@@ -770,6 +858,11 @@ async function doExport(force = false) {
 
 onBeforeUnmount(() => {
   cancelSaveTimer()
+  window.removeEventListener('resize', onResize)
+  if (mainWatch) {
+    mainWatch.disconnect()
+    mainWatch = null
+  }
 })
 
 /* ---------------------------------------------------------------- 头部统计 */
@@ -824,7 +917,7 @@ const totalMessages = computed(() => Number(meta.value.total_messages ?? 0) || 0
     <template v-else-if="candidates">
       <!-- 顶栏：主题 + 计数 + 一句话状态收拢成一条 sticky。
            旧版这里还有「标准 / 自定义」两个模式 tab —— 新契约里没有模式了，删掉。 -->
-      <section class="sel-topbar rise">
+      <section class="sel-topbar rise" ref="topbarEl">
         <div class="topbar-row">
           <label class="mode-field">
             <span class="tiny">报告主题</span>
@@ -865,7 +958,7 @@ const totalMessages = computed(() => Number(meta.value.total_messages ?? 0) || 0
 
       <!-- 两栏（THEME-CONTRACT §5.4）：左边素材库，右边实时预览本身就是版式条。
            没有中间那栏 —— 屏卡列表就是画面本身，编辑入口浮在画面上。 -->
-      <div class="sel-main">
+      <div class="sel-main" ref="mainEl" :style="mainStyle">
         <aside class="sel-left">
           <LibraryPane
             v-if="catalog"
@@ -927,7 +1020,7 @@ const totalMessages = computed(() => Number(meta.value.total_messages ?? 0) || 0
       </div>
 
       <!-- 底部操作条 -->
-      <div class="select-bar">
+      <div class="select-bar" ref="barEl">
         <div class="bar-info">
           <strong>{{ sceneCount }} 屏 · {{ moduleCount }} 块</strong>
           <span class="tiny muted">{{ touched ? '有改动，导出时会用这一份' : '还没改过，导出就是主题原样' }}</span>
@@ -980,7 +1073,10 @@ const totalMessages = computed(() => Number(meta.value.total_messages ?? 0) || 0
 /* ---------------------------------------------------------------- 顶栏 */
 .sel-topbar {
   position: sticky;
-  top: 0;
+  /*: 吸附在应用顶栏**下面**，不是压在它身上。
+     top:0 时这条会被 .topbar（app-shell 的顶栏，height 62px、z-index 30）盖住上半截 ——
+     实测截图里「37 屏 / 58 块 / 还没改过」那行数字和「回到主题原样」按钮都被切掉一条。 */
+  top: var(--topbar-h);
   z-index: 20;
   display: flex;
   flex-direction: column;
@@ -1024,9 +1120,20 @@ const totalMessages = computed(() => Number(meta.value.total_messages ?? 0) || 0
   gap: 16px;
   /* 给一个**确定**高度，两栏才能各自内部滚。只写 min-height 是不够的：右栏的 iframe 是
      height:100%，父容器没有确定高度时它按内容撑开 —— 实测一屏接一屏排下去能到 9800px，
-     整页变成一条看不到头的长图，齿轮/删除/插屏那几个浮标也全跑到屏幕外。 */
-  height: clamp(520px, calc(100vh - 260px), 1200px);
+     整页变成一条看不到头的长图，齿轮/删除/插屏那几个浮标也全跑到屏幕外。
+
+     高度必须**扣掉底部那条固定操作条**（它高约 70px，见 .select-bar）。原来写的是
+     calc(100vh - 260px)，实测页面上方已占 370px，算出来的高度比实际可用高度多 200 多 px：
+     滚到页面底部时，预览的下半截仍藏在操作条底下 —— 而那一片的鼠标事件全被操作条吃掉，
+     屏里的模块悬停不出浮标、拖放也落不进去（无头 Chrome 实测：iframe 底边 1362px、
+     操作条顶端 1233px，整整 129px 永远点不到）。
+
+     这行的 clamp 只是**首屏兜底**（脚本还没跑、或禁用 JS 时）：真正的值由 measureMain()
+     量出吸附条与操作条的实际高度后以内联 style 覆盖，见脚本里的「两栏的高度」段。 */
+  height: clamp(360px, calc(100dvh - var(--topbar-h) - 90px), 1200px);
   align-items: stretch;
+  /*: 用 scrollIntoView / 锚点跳过来时，别让这条吸附的顶栏盖住第一屏。 */
+  scroll-margin-top: calc(var(--topbar-h) + 100px);
 }
 .sel-left {
   display: flex;

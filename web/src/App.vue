@@ -155,7 +155,7 @@ async function quit() {
 }
 
 .topbar-inner {
-  height: 62px;
+  height: var(--topbar-h);
   display: flex;
   align-items: center;
   justify-content: space-between;
