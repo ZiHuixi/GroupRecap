@@ -19,7 +19,6 @@ from typing import Any, Dict, Set
 import pytest
 
 from app.core.insights import base as insights_base
-from app.core.insights import units as units_module
 from app.core.insights.registry import ITEMS
 from app.core.insights.units import (
     DESIGN_UNITS,
@@ -188,59 +187,97 @@ def test_describe_的每一项都带_designUnit() -> None:
         assert UNIT_BY_ID[row["designUnit"]][0] == row["prim"], row["key"]
 
 
-# --------------------------------------------------------------- 模板声明
+# --------------------------------------------------------------- 模板能看到哪些单元
 
 
-def test_模板清单带出_featured_与_accepts() -> None:
-    """GET /api/templates 的每行都有这两个键 —— 取舍页据此置灰不支持的项。"""
+def test_装着的主题_uses_只写真实存在的项() -> None:
+    """uses 是白名单，写错一个 key 的结果是那个模块永远注不满数据。
 
-    rows = templates_module.list_templates()
-    assert rows
-    for row in rows:
-        assert isinstance(row["featured"], list)
-        assert isinstance(row["accepts"], list)
+    THEME-CONTRACT §3.4：uses 里的每一项要么是 "prim:<原语>"（按原语整批承接），
+    要么是分析项目录里的一个 key。写成不存在的东西不会报错，只会在运行时安静地
+    少一屏 —— 所以这条只能靠测试守住。
+    """
+
+    known_keys = {row["key"] for row in blocks_module.describe()["items"]}
+    for row in templates_module.list_templates():
+        catalog = templates_module.template_detail(row["id"])["catalog"]
+        for module in catalog["modules"]:
+            for entry in module["uses"]:
+                if entry.startswith("prim:"):
+                    assert entry[len("prim:"):] in insights_base.PRIMITIVES, (
+                        module["id"],
+                        entry,
+                    )
+                else:
+                    assert entry in known_keys, (module["id"], entry)
 
 
-def test_表情模板接受全部十八个设计单元_且招牌暂时为空() -> None:
-    """这个模板用默认设计兜底所有单元；招牌版式还没做，featured 如实留空。"""
+def test_装着的主题模块档位合法() -> None:
+    """模块的 tier 只能是三档之一 —— 别的值在 layout.build 里会被整屏拒绝。"""
 
-    row = templates_module.list_templates()[0]
-    assert row["id"] == "emoji"
-    assert row["accepts"] == list(UNIT_IDS)
-    assert row["featured"] == []
+    catalog = templates_module.template_detail(templates_module.list_templates()[0]["id"])[
+        "catalog"
+    ]
+    for module in catalog["modules"]:
+        assert module["tier"] in ("full", "half", "third"), module["id"]
 
 
-def test_featured_必须是_accepts_的子集() -> None:
-    """§9.5.4 规则 5：不接受的东西不许声称「单独设计过」。"""
+def test_装着的主题背景档位与内容模块对得上() -> None:
+    """背景开几槽、槽里放几档模块，是同一件事的两面（THEME-CONTRACT §2.2）。"""
+
+    catalog = templates_module.template_detail(templates_module.list_templates()[0]["id"])[
+        "catalog"
+    ]
+    background_tiers = {row["tier"] for row in catalog["backgrounds"]}
+    content_tiers = {row["tier"] for row in catalog["modules"]}
+    assert background_tiers, "主题至少要声明一个背景"
+    #: 每个背景档位都得有同档的内容模块可以塞进它的槽，否则那屏永远填不满。
+    assert background_tiers <= content_tiers
+
+
+def test_主题门面不再声明_featured_与_accepts() -> None:
+    """这两个键属于已经删掉的「模板声明支持哪些设计单元」那套契约。
+
+    现在「能画什么」由每个模块自己的 uses 白名单说，粒度从模板降到模块 ——
+    一个主题里不同模块承接不同项，不再需要一份全模板级的清单。
+    """
 
     for row in templates_module.list_templates():
-        assert set(row["featured"]) <= set(row["accepts"]), row["id"]
+        assert "featured" not in row, row["id"]
+        assert "accepts" not in row, row["id"]
 
 
-def test_单元清单形状收敛_不因坏数据抛(tmp_path: Any) -> None:
-    """模板里写了坏 featured（非数组 / 空串 / 重复）只收敛，不让列模板 500。"""
+def test_单元清单形状收敛_不因坏模板抛(tmp_path: Any) -> None:
+    """一个坏主题不该让列主题 500 —— 读不出清单的目录直接跳过。"""
 
     base = tmp_path / "templates"
     base.mkdir()
     case = base / "case"
     case.mkdir()
     (case / "index.html").write_text("<html></html>", encoding="utf-8")
-    (case / "manifest.json").write_text(
-        '{"id":"case","name":"用例","supports":["group.profile"],'
-        '"accepts":["rank.person"," rank.person ","","stat"],'
-        '"featured":"nope"}',
-        encoding="utf-8",
+    (case / "manifest.json").write_text("{not json at all", encoding="utf-8")
+
+    assert templates_module.list_templates(base) == []
+
+
+def test_坏模板被跳过而不是让列表报错(tmp_path: Any) -> None:
+    """同一个目录里放一份好的、一份坏的：好的照常列出来，坏的不出现。"""
+
+    base = tmp_path / "templates"
+    base.mkdir()
+    broken = base / "broken"
+    broken.mkdir()
+    (broken / "index.html").write_text("<html></html>", encoding="utf-8")
+    (broken / "manifest.json").write_text("{not json", encoding="utf-8")
+
+    good = base / "good"
+    good.mkdir()
+    (good / "index.html").write_text("<html></html>", encoding="utf-8")
+    (good / "manifest.json").write_text(
+        '{"standard":1,"id":"good","name":"好模板"}', encoding="utf-8"
     )
+
     rows = templates_module.list_templates(base)
-    assert len(rows) == 1
-    assert rows[0]["accepts"] == ["rank.person", "stat"]
-    assert rows[0]["featured"] == []
-
-
-def test_没声明这两个键的老模板_给空数组() -> None:
-    """老模板没写 featured / accepts 时如实给空 —— 前端据此按「还没这套契约」处理。"""
-
-    base = templates_module.template_root()
-    manifest = templates_module.read_manifest(base / "emoji")
-    assert manifest["featured"] == []
-    assert manifest["accepts"] == list(UNIT_IDS)
+    assert [row["id"] for row in rows] == ["good"]
+    assert rows[0]["scenes"] == 0
+    assert rows[0]["modules"] == 0

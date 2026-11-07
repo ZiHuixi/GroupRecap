@@ -1,0 +1,1306 @@
+/* 年轮（ring）· 主题样式
+ *
+ * 契约见 docs/THEME-CONTRACT.md。这个文件只管「长什么样」：
+ * 每一屏怎么铺满、背景模块怎么切两格三格、12 个原语各自排成什么形状。
+ * 屏的结构由 app.js 生成：section.sc[data-tier] > .sc-inner > (.blk | .sc-bg > .bg-slots > .slot > .blk)
+ * 原语的 DOM 由 _shared/primitives.js 生成，类名都以 pr- 开头。
+ */
+
+/* ---------------------------------------------------------------- 底色 */
+
+:root {
+  --accent: #d8a13f;
+  --accent2: #b8543a;
+  --paper: #f4efe4;
+  --ink: #1b1712;
+
+  /* 由纸色与墨色派生的层次，不让主题作者每加一档灰就改一次清单 */
+  --dim: color-mix(in srgb, var(--ink) 62%, var(--paper));
+  --faint: color-mix(in srgb, var(--ink) 42%, var(--paper));
+  --ghost: color-mix(in srgb, var(--ink) 16%, var(--paper));
+  --line: color-mix(in srgb, var(--ink) 14%, var(--paper));
+  --shell: color-mix(in srgb, var(--accent) 8%, var(--paper));
+
+  --pad: clamp(20px, 6vw, 44px);
+  --gap: clamp(10px, 2.4vw, 18px);
+  --r: 14px;
+  --motion: 1;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  /* 舞台只给滚动容器，吸附是主题决定的节奏 */
+  scroll-snap-type: y mandatory;
+  overflow-x: hidden;
+}
+
+/* ---------------------------------------------------------------- 一屏 */
+
+.deck {
+  width: 100%;
+}
+
+.sc {
+  position: relative;
+  height: 100vh;
+  height: 100svh;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: var(--pad);
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+/* 相邻两屏之间那道极细的年轮切线，只在切到这一屏时亮起来 */
+.sc::before {
+  content: "";
+  position: absolute;
+  left: var(--pad);
+  right: var(--pad);
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--line) 20%, var(--line) 80%, transparent);
+  opacity: 0;
+}
+
+.sc-inner {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+  max-height: 100%;
+}
+
+/* 满屏模块就占满中间那一块 */
+.sc[data-tier="full"] .sc-inner { flex: 1 1 auto; justify-content: center; }
+
+/* ---------------------------------------------------------------- 背景模块 */
+
+.sc[data-tier="half"] .sc-inner,
+.sc[data-tier="third"] .sc-inner { flex: 1 1 auto; }
+
+.sc-bg {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  padding: clamp(14px, 3.4vw, 26px);
+  border-radius: calc(var(--r) + 6px);
+  background: var(--shell);
+  border: 1px solid var(--line);
+  position: relative;
+  overflow: hidden;
+}
+
+/* 二分与三分背景各有一套很淡的底纹，让「这一屏走的是另一套切法」看得出来 */
+.sc-bg[data-bg="split"]::before,
+.sc-bg[data-bg="trio"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 100% 0, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%);
+  pointer-events: none;
+}
+
+.bg-head {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.bg-slots {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  gap: var(--gap);
+}
+
+/* 二分：上下各一格；三分：三等分。都是「一格一个模块」，不并排 */
+.sc[data-tier="half"] .bg-slots { grid-template-rows: 1fr 1fr; }
+.sc[data-tier="third"] .bg-slots { grid-template-rows: 1fr 1fr 1fr; }
+
+.slot {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.slot-empty {
+  flex: 1 1 auto;
+  border-radius: var(--r);
+  border: 1px dashed var(--line);
+}
+
+/* ---------------------------------------------------------------- 一块 */
+
+.blk {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(6px, 1.4vw, 12px);
+  overflow: hidden;
+}
+
+.blk-h {
+  margin: 0;
+  flex: 0 0 auto;
+  font-size: clamp(13px, 3.4cqw, 17px);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+}
+
+.blk-h::after {
+  content: "";
+  display: block;
+  width: 28px;
+  height: 2px;
+  margin-top: 6px;
+  background: var(--accent);
+  border-radius: 2px;
+}
+
+/* ---------------------------------------------------------------- 封面 */
+
+.blk-cover {
+  position: relative;
+  align-items: flex-start;
+  justify-content: center;
+  gap: clamp(10px, 2.6vw, 20px);
+}
+
+.cover-rings {
+  position: absolute;
+  right: -18%;
+  top: 50%;
+  width: min(78cqw, 520px);
+  height: auto;
+  transform: translateY(-50%);
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.cover-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 0.7;
+}
+
+.cover-ring-0 { opacity: 0.9; stroke-width: 1.1; }
+.cover-ring-1 { opacity: 0.7; }
+.cover-ring-2 { opacity: 0.52; }
+.cover-ring-3 { opacity: 0.36; }
+.cover-ring-4 { opacity: 0.22; }
+
+.cover-inner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(6px, 1.6vw, 12px);
+}
+
+.cover-kicker {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--accent2);
+}
+
+.cover-name {
+  margin: 0;
+  font-size: clamp(26px, 9cqw, 54px);
+  line-height: 1.12;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  max-width: 16ch;
+}
+
+.cover-meta {
+  margin: 0;
+  font-size: clamp(12px, 3.2cqw, 15px);
+  color: var(--dim);
+}
+
+.cover-range {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: clamp(12px, 3.2cqw, 15px);
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.cover-dash { color: var(--faint); }
+
+.cover-days {
+  color: var(--accent2);
+  font-weight: 600;
+}
+
+.cover-note {
+  margin: 0;
+  max-width: 30ch;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--faint);
+}
+
+/* ---------------------------------------------------------------- 装饰屏与封底 */
+
+.blk-ornament {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: clamp(8px, 2vw, 16px);
+}
+
+.orn-glyph {
+  font-size: clamp(40px, 18cqw, 96px);
+  line-height: 1;
+  color: var(--accent);
+  opacity: 0.5;
+}
+
+.orn-text {
+  margin: 0;
+  max-width: 22ch;
+  font-size: clamp(13px, 3.6cqw, 17px);
+  line-height: 1.7;
+  color: var(--dim);
+}
+
+.blk-end {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: clamp(10px, 2.4vw, 18px);
+}
+
+.end-one {
+  margin: 0;
+  font-size: clamp(24px, 8cqw, 40px);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.end-two {
+  margin: 0;
+  max-width: 24ch;
+  font-size: clamp(12px, 3.4cqw, 15px);
+  line-height: 1.8;
+  color: var(--dim);
+}
+
+/* ---------------------------------------------------------------- 原语通用 */
+
+.pr-note {
+  margin: 0;
+  margin-top: auto;
+  flex: 0 0 auto;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--faint);
+}
+
+/* .pr-head 只是「头像 + 这一行剩下的东西」的横排盒子：
+   rank 里它只装头像，person 里它连名字和数值一起装 —— 所以宽度不能写死 */
+.pr-head {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, 1.8cqw, 10px);
+}
+
+.pr-av {
+  flex: 0 0 auto;
+  width: clamp(18px, 5cqw, 24px);
+  height: clamp(18px, 5cqw, 24px);
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--ghost);
+}
+
+.pr-av-blank {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--paper);
+  background: color-mix(in srgb, var(--accent) 70%, var(--dim));
+}
+
+/* ---------------------------------------------------------------- rank */
+
+.pr-rank {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(4px, 1.2vw, 8px);
+  overflow: hidden;
+}
+
+.pr-rows {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: clamp(3px, 1cqw, 7px);
+  overflow: hidden;
+}
+
+.pr-row {
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, 1.8cqw, 10px);
+  min-height: 0;
+}
+
+.pr-rank .pr-no {
+  flex: 0 0 auto;
+  min-width: 1.6em;
+  font-size: clamp(10px, 2.8cqw, 12px);
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+
+.pr-rank .pr-row:nth-child(1) .pr-no { color: var(--accent2); font-weight: 700; }
+.pr-rank .pr-row:nth-child(2) .pr-no { color: var(--accent); font-weight: 600; }
+
+.pr-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(12px, 3.2cqw, 15px);
+}
+
+.pr-val {
+  flex: 0 0 auto;
+  font-size: clamp(11px, 3cqw, 14px);
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+
+.pr-rank-hl {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  padding: clamp(8px, 2vw, 12px);
+  border-radius: var(--r);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  border-left: 2px solid var(--accent);
+}
+
+.pr-rank-hl-who {
+  font-size: clamp(11px, 3cqw, 13px);
+  font-weight: 600;
+}
+
+.pr-rank-hl-meta {
+  font-size: 11px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------- pairs */
+
+.pr-pairs {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.pr-pairs-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: clamp(3px, 1cqw, 7px);
+  overflow: hidden;
+}
+
+.pr-pair {
+  display: flex;
+  align-items: baseline;
+  gap: clamp(4px, 1.4cqw, 8px);
+  font-size: clamp(11px, 3cqw, 14px);
+  min-width: 0;
+}
+
+.pr-pair-no {
+  flex: 0 0 auto;
+  min-width: 1.6em;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+
+.pr-pair-a,
+.pr-pair-b {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 34%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pr-pair-mid {
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+/* 名字 + 一条可能很长的对照说明，一行装不下就把值折到下一行右对齐 */
+.pr-pair {
+  flex-wrap: wrap;
+}
+
+.pr-pair .pr-val {
+  flex: 0 0 auto;
+  margin-left: auto;
+  text-align: right;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- dist */
+
+.pr-dist {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.pr-bars {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: clamp(3px, 0.9cqw, 6px);
+  overflow: hidden;
+}
+
+.pr-bar-row {
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, 1.6cqw, 10px);
+}
+
+.pr-bin {
+  flex: 0 0 auto;
+  width: clamp(38px, 13cqw, 64px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(10px, 2.8cqw, 12px);
+  color: var(--dim);
+}
+
+.pr-track {
+  flex: 1 1 auto;
+  height: clamp(6px, 1.6cqw, 9px);
+  border-radius: 999px;
+  background: var(--ghost);
+  overflow: hidden;
+}
+
+.pr-bar {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent2));
+  transition: width 0.6s ease;
+}
+
+.pr-dist-fit {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--faint);
+}
+
+/* ---------------------------------------------------------------- series */
+
+.pr-series {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.pr-svg {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  display: block;
+}
+
+.pr-base {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.pr-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.pr-peak-dot {
+  fill: var(--accent2);
+  stroke: var(--paper);
+  stroke-width: 0.6;
+}
+
+.pr-axis {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+
+.pr-axis-c { color: var(--dim); }
+
+.pr-peak-note {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+/* ---------------------------------------------------------------- stat */
+
+.pr-stat {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(8px, 2vw, 14px);
+  overflow: hidden;
+}
+
+.pr-stat-v {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.pr-stat-n {
+  font-size: clamp(30px, 13cqw, 64px);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--accent2);
+}
+
+.pr-stat-u {
+  font-size: clamp(12px, 3.4cqw, 16px);
+  color: var(--faint);
+}
+
+.pr-details {
+  display: grid;
+  gap: clamp(4px, 1.2vw, 8px);
+}
+
+.pr-detail {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 4px;
+  border-bottom: 1px dashed var(--line);
+  font-size: clamp(11px, 3cqw, 13px);
+}
+
+.pr-detail-k { color: var(--dim); flex: 0 0 auto; }
+
+.pr-detail-v {
+  flex: 1 1 auto;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pr-detail-line {
+  font-size: clamp(11px, 3cqw, 13px);
+  color: var(--dim);
+}
+
+/* ---------------------------------------------------------------- record */
+
+.pr-record {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(8px, 2vw, 14px);
+  overflow: hidden;
+}
+
+.pr-rec-top {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: clamp(11px, 3cqw, 13px);
+}
+
+.pr-rec-who { font-weight: 600; }
+
+.pr-rec-time {
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-rec-v {
+  font-size: clamp(26px, 10cqw, 52px);
+  font-weight: 700;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--accent2);
+}
+
+.pr-rec-text {
+  font-size: clamp(12px, 3.2cqw, 15px);
+  line-height: 1.7;
+  color: var(--dim);
+  padding-left: 10px;
+  border-left: 2px solid var(--accent);
+  overflow: hidden;
+}
+
+/* ---------------------------------------------------------------- compare */
+
+.pr-compare {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(8px, 2vw, 14px);
+  overflow: hidden;
+}
+
+.pr-cmp-row {
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, 1.6cqw, 10px);
+}
+
+.pr-cmp-k {
+  flex: 0 0 auto;
+  width: clamp(44px, 16cqw, 76px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(10px, 2.8cqw, 12px);
+  color: var(--dim);
+}
+
+.pr-cmp-a .pr-bar { background: var(--accent); }
+.pr-cmp-b .pr-bar { background: var(--accent2); }
+
+.pr-cmp-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pr-cmp-row-sub {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.pr-cmp-delta {
+  font-size: clamp(12px, 3.4cqw, 15px);
+  font-weight: 600;
+  color: var(--accent2);
+}
+
+/* ---------------------------------------------------------------- meta */
+
+.pr-meta {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.pr-checks {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: clamp(4px, 1.2vw, 8px);
+  overflow: hidden;
+}
+
+.pr-check {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: clamp(11px, 3cqw, 14px);
+  padding-bottom: 4px;
+  border-bottom: 1px dashed var(--line);
+}
+
+.pr-check-ic {
+  flex: 0 0 auto;
+  width: 1em;
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.pr-check-bad .pr-check-ic { color: var(--accent2); }
+
+.pr-check-k {
+  flex: 0 0 auto;
+  color: var(--dim);
+}
+
+.pr-check .pr-val {
+  flex: 1 1 auto;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pr-check-hint {
+  flex: 0 0 100%;
+  padding-left: 1.6em;
+  font-size: 10px;
+  color: var(--faint);
+}
+
+/* ---------------------------------------------------------------- graph */
+
+.pr-graph {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.pr-matrix {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  gap: 2px;
+  align-content: center;
+  overflow: hidden;
+}
+
+.pr-mx-h {
+  font-size: 9px;
+  text-align: center;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pr-mx-lab {
+  font-size: 9px;
+  text-align: right;
+  padding-right: 4px;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pr-mx-cell {
+  border-radius: 2px;
+  background: var(--ghost);
+  min-height: 6px;
+}
+
+.pr-graph-none {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+/* ---------------------------------------------------------------- cloud */
+
+.pr-cloud {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.pr-words {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: baseline;
+  justify-content: center;
+  gap: clamp(4px, 1.6vw, 12px);
+  overflow: hidden;
+}
+
+.pr-word {
+  line-height: 1.15;
+  color: var(--dim);
+}
+
+.pr-w1 { color: var(--accent2); font-weight: 700; }
+.pr-w2 { color: var(--accent); font-weight: 600; }
+.pr-w3 { color: var(--faint); }
+
+/* ---------------------------------------------------------------- person */
+
+.pr-person {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: clamp(6px, 1.6vw, 12px);
+  overflow: hidden;
+}
+
+.pr-person-row {
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, 1.8cqw, 10px);
+  min-width: 0;
+}
+
+.pr-person-row .pr-head { flex: 1 1 auto; }
+
+/* person 原语把名次放在名字后面，这里挪到最前面，和榜单对齐 */
+.pr-person-row .pr-no { order: -1; }
+
+.pr-person-row .pr-no {
+  flex: 0 0 auto;
+  min-width: 1.6em;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+
+.pr-person-row .pr-name { font-weight: 600; }
+
+.pr-person-meta {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.pr-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pr-tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  color: var(--dim);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.pr-person-extra {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+/* ---------------------------------------------------------------- calendar */
+
+.pr-calendar {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.pr-cal-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: clamp(4px, 1.2vw, 10px);
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.pr-cal-col {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: hidden;
+}
+
+.pr-cal-x {
+  flex: 0 0 auto;
+  font-size: 10px;
+  text-align: center;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pr-cal-cell {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  font-size: 10px;
+  overflow: hidden;
+}
+
+.pr-cal-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+}
+
+.pr-cal-cell .pr-val { font-size: 10px; }
+
+/* ---------------------------------------------------------------- 专属画法：24 小时环 */
+
+.blk-hour {
+  align-items: center;
+  justify-content: center;
+  gap: clamp(8px, 2vw, 14px);
+}
+
+.hour-svg {
+  flex: 1 1 auto;
+  width: min(86cqw, 460px);
+  min-height: 0;
+  max-height: 100%;
+  margin: 0 auto;
+  display: block;
+}
+
+.hour-hub {
+  fill: color-mix(in srgb, var(--accent) 10%, transparent);
+  stroke: var(--line);
+  stroke-width: 0.6;
+}
+
+.hour-edge {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 0.5;
+  stroke-dasharray: 2 3;
+}
+
+.hour-spoke {
+  stroke: var(--accent);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  opacity: 0.62;
+}
+
+.hour-spoke-peak {
+  stroke: var(--accent2);
+  stroke-width: 3.4;
+  opacity: 1;
+}
+
+.hour-tick {
+  fill: var(--faint);
+  font-size: 7px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hour-core-v {
+  fill: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.hour-core-k {
+  fill: var(--faint);
+  font-size: 6px;
+}
+
+/* ---------------------------------------------------------------- 专属画法：曲线 */
+
+.blk-curve {
+  gap: clamp(6px, 1.6vw, 12px);
+}
+
+.curve-svg {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  display: block;
+}
+
+.curve-area {
+  fill: color-mix(in srgb, var(--accent) 16%, transparent);
+  stroke: none;
+}
+
+.curve-line {
+  fill: none;
+  stroke: var(--accent2);
+  stroke-width: 0.8;
+  vector-effect: non-scaling-stroke;
+}
+
+.curve-peak {
+  fill: var(--accent2);
+  stroke: var(--paper);
+  stroke-width: 0.4;
+}
+
+.curve-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+
+.curve-axis .curve-x:nth-child(2) { color: var(--dim); }
+
+.curve-peak-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+/* ---------------------------------------------------------------- 专属画法：热力图 */
+
+.blk-heat {
+  gap: clamp(6px, 1.6vw, 12px);
+}
+
+.heat-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  gap: 2px;
+  align-content: center;
+  overflow: hidden;
+}
+
+.heat-corner { }
+
+.heat-col {
+  font-size: 9px;
+  text-align: center;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.heat-row {
+  font-size: 9px;
+  text-align: right;
+  padding-right: 4px;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.heat-cell {
+  border-radius: 2px;
+  background: var(--ghost);
+  min-height: 5px;
+}
+
+/* ---------------------------------------------------------------- 专属画法：MBTI 墙 */
+
+.blk-mbti {
+  gap: clamp(6px, 1.6vw, 12px);
+}
+
+.mbti-wall {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  gap: clamp(4px, 1.2vw, 8px);
+  overflow: hidden;
+}
+
+.mbti-cell {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  font-size: 11px;
+  overflow: hidden;
+}
+
+.mbti-no {
+  flex: 0 0 auto;
+  min-width: 1.4em;
+  font-size: 9px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.mbti-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mbti-type {
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent2);
+  letter-spacing: 0.04em;
+}
+
+.mbti-extra {
+  margin: 0;
+  font-size: 11px;
+  color: var(--faint);
+}
+
+/* ---------------------------------------------------------------- 进度环 */
+
+.rail {
+  position: fixed;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 2px;
+  height: 30vh;
+  border-radius: 999px;
+  background: var(--ghost);
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.rail-bar {
+  display: block;
+  width: 100%;
+  height: 0;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--accent), var(--accent2));
+  transition: height 0.4s ease;
+}
+
+/* ---------------------------------------------------------------- 空报告 */
+
+.sc-empty {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.empty-text {
+  margin: 0;
+  font-size: clamp(13px, 3.6cqw, 17px);
+  color: var(--faint);
+}
+
+/* ---------------------------------------------------------------- 入场 */
+
+.sc .blk {
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity 0.7s ease, transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sc.is-in .blk {
+  opacity: 1;
+  transform: none;
+}
+
+.sc[data-tier="half"] .slot:nth-child(2) .blk,
+.sc[data-tier="third"] .slot:nth-child(2) .blk { transition-delay: 0.08s; }
+
+.sc[data-tier="third"] .slot:nth-child(3) .blk { transition-delay: 0.16s; }
+
+/* 模块之间的衔接：右滑、上浮、纱幕、硬切。
+   只在「还没进场」时改初始姿态，进场后的终态统一由上面 .sc.is-in .blk 收口。 */
+.sc[data-m="slide-left"]:not(.is-in) .blk { transform: translateX(24px); }
+.sc[data-m="veil"] .blk { transition-duration: 0.9s; }
+.sc[data-m="veil"]:not(.is-in) .blk { transform: scale(0.985); }
+.sc[data-m="none"] .blk { transition-duration: 0.01s; }
+
+@media (prefers-reduced-motion: reduce) {
+  body { scroll-snap-type: none; }
+  .sc .blk { opacity: 1; transform: none; transition: none; }
+  .pr-bar, .rail-bar { transition: none; }
+}

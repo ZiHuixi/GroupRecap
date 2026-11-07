@@ -39,11 +39,16 @@
 
 - Vue 3 + Vite + TypeScript 前端，操作页白色简约、报告页深色兜底（靠 `data-surface` 令牌分层）。
 - **页面主题已下架**（§1.11）：报告页只吃 `web/src/themes/base.css` 的兜底深色令牌。
-  「主题」一词现在只指**报告模板**（`templates/<id>/`）。后端 `GET /api/themes` 与
+  「主题」一词现在只指**报告主题**（`templates/<id>/`）。后端 `GET /api/themes` 与
   `data/themes/*.json` 的自定义主题加载保留着（暂时没有前端消费者），要复活页面主题从这里接回去。
 - 榜单、词云、时段分布、成员卡片都是响应式布局。
 - **单文件 HTML 导出**：JS/CSS/数据全部内联，产出一个可以直接双击打开的 `.html`，不需要服务器。**头像不内联**：能连网时直连 `q1.qlogo.cn` 现取，断网就退成昵称首字占位（这样单文件从 2.2 MB 降到 1.4 MB 左右）。
-- **报告模板**（`templates/<id>/`）：把「有哪些数据」与「怎么排版」拆开。模板只读候选包 + plan，按自己的 `manifest.json` 决定屏序、字号、配色、动效强度（`theme.weights` 高 = 更靠前更大）。内置 `emoji` 模板（30 屏、以表情为设计主题、手机优先），`POST /api/export/{id}/html` 一步出单文件。写新模板只看 `docs/TEMPLATE-STANDARD.md`，不用碰后端。
+- **报告主题**（`templates/<id>/`）：把「有哪些数据」与「怎么画」拆开。主题只拿到**已经算好的屏树**
+  （每屏几个模块、每个模块画哪一项、那一项的前几行），按自己的 `manifest.json` 决定配色、版式、动效。
+  内置三份：`ring`（默认，暖金年轮，37 屏）/ `min`（极简，10 行 CSS、61 行 JS，验证「少写也能出报告」）/
+  `grid`（冷色网格，与 ring 的暖金对立，验证「同一份数据两副面孔」）。
+  `POST /api/export/{id}/html` 一步出单文件。写新主题只看 [`templates/README.md`](templates/README.md)
+  与 [`docs/THEME-CONTRACT.md`](../docs/THEME-CONTRACT.md)，不用碰后端。
 - **历史报告**：分析过的报告留在 `data/reports/` 并在上传页列出最近 20 份，点一下直接翻；
   删除会连报告 json、索引行和上传的原始导出一起清掉（`data/uploads/<id>.json` 也删）。
 - **可取消**：分析中途点取消，会在下一个段边界停下，**磁盘上不留半份报告**（落盘是最后一段）。
@@ -54,43 +59,57 @@
 
 1. **候选页**（`#/analyze/<id>`）—— 只读。看看这一轮算出了什么：消息数 / 成员数 / 项数 /
    候选行数，每项最多 200 行（正式报告默认只留 10 行）。
-2. **取舍页**（`#/select/<id>`）—— 先选模板、再选模式，然后才逐项改：
-   - **模板**：`templates/<id>/` 下的一套报告长相。取舍页只列出这个模板认得的项。
-   - **两种模式**：**标准模式** = 模板声明的那套项（`standard_items`，实测 emoji 模板 56 项），
-     你什么都不用动；**自定义模式** = 标准集 ∪ 你勾的 ∪ 原语兜底 − 模板明确不支持的项。
-     模板没做专属设计、但原语能兜住的项，自定义模式下会兜底出现。
-   - **三级可调**：**项级**（207 个分析项要不要、谁先谁后、标题与单位叫什么）/ **行级**（删掉不想露脸的行，或把某个人顶到前面）/ **值级**（改任何一格的显示名与那句说明）。
-     **数值本身永远不许改** —— "4,363 条" 可以改成 "老王：四千多条"，但 4,363 这个数不会跟着变。
-   - **模块化编辑器**：屏是数据不是模板写死的。你可以加屏、删屏、改屏标题与引言、改屏的栏数
-     （1–4 列）、把任意一项拖进任意一屏；多列屏里还能让某一项横跨 2–4 列；不动它时照模板的
-     `layout` 排（emoji 模板 30 屏）。
-   - **版面**：左栏一列到底（23 个域的 207 项 + 榜卡的展开面板，一个搜索框同时过滤），右栏是
-     `390×844` 手机比例的真渲染预览，改一下就重画一次（防抖 700ms），不用先导出才能看效果。
-     顶栏收着模板下拉、标准/自定义模式与导出按钮；窄屏自动退回单列。
+2. **取舍页**（`#/select/<id>`）—— 两栏编辑器，左素材库、右实时预览，**预览本身就是版式条**：
+   - **左栏素材库**：模块库（按 `full` / `half` / `third` 三档分组，共 39 个模块）+ 分析项库
+     （207 项按 23 个域分组，一个搜索框同时过滤 key / 名字 / 说明）。
+   - **拖拽三条路径**：模块库拖到两屏之间的**缝** = 插一屏；拖到背景模块的**空槽** = 填槽；
+     拖屏到另一处缝 = 移动。落点非法时变灰并给一句人话（「half 模块只能放进二分背景的槽」）。
+   - **悬停才出现两个图标**：⚙ 打开齿轮面板、✕ 删除（删背景模块 = 删整屏）。平时不占视觉。
+   - **齿轮面板两页**：「数据」页由数据层的能力表生成（换数据源 / 显示条数 / 剔除行 / 改显示名 /
+     标题注脚）；「外观」页由主题的 `options` 生成。编辑器不认识任何具体字段。
+   - **数值本身永远不许改** —— "4,363 条" 可以改成 "老王：四千多条"，但 4,363 这个数不会跟着变。
+   - **两种模式**：`default` 只存**你动过的那几处覆写**（主题升级后新屏自动出现、失效的覆写按 id 丢弃
+     并提示）；`custom` 存完整屏树。改数据、改外观、换数据源、换同档位模块都不切模式，
+     **只有插屏 / 删屏 / 拖排序才切 `custom`**。
+   - **真预览**：右栏是 iframe 里真渲染出来的报告，改一下就重画一次（防抖 700ms），不用先导出才能看效果；
+     计划里有、但这一屏在本群没数据的会标出来（导出时同样不会出现）。窄屏自动退回单列。
 3. **报告页**（`#/report/<id>`）—— 导出的正式报告。
 4. **个人页**（`#/p/<id>` 名单、`#/p/<id>/<地址>` 单卡）—— 每个人的那一份：他在榜上的位置、
    在分析项里的自己、全群纪录。**切片不重算**：直接从已算好的 `blocks.items` 按人筛，所以个人页
    上的数字与报告页逐字节一致。
 
-两个出口保证不比以前麻烦：**进来默认全选**（什么都不改直接导出 = 老样子），以及
-**记住上次选择**（挂在 localStorage，只记"哪些项关掉了 / 标题单位改成什么 / 排了几屏"，人名不跨报告复用）。
+两个出口保证不比以前麻烦：**不动它就是主题的默认版式**（`default` 模式下 overrides 为空 = 一张都不改），
+以及**改过的方案留在盘上**（`data/plans/<id>.json`，下次打开同一个报告自动接着上次的来）。
 
-取舍方案只存**覆写字段**（`data/plans/<id>.json`：`blocks` / `template` / `mode` / `pages`），
-原始值永远在候选包里；导出时才把两者合起来写成 `data/reports/<id>.json`（zip 档才把头像从
-`/api/avatar` 的独立文件回填成 data URI；接口档保留 uin，由前端拼 `/api/avatar/<id>/<uin>`）。
+取舍方案只存**改动**，原始数据永远在候选包里。导出时才把两份合起来，写成 `data/reports/<id>.json`
+（zip 档才把头像从 `/api/avatar` 的独立文件回填成 data URI；接口档保留 uin，由前端拼 `/api/avatar/<id>/<uin>`）。
+
+plan 的形状（`app/render/plans.py`，`PLAN_VERSION = 3`）：
+
+```jsonc
+{
+  "version": 3,
+  "theme": "ring",           // 这份方案是按哪个主题排的
+  "mode": "default",         // default = 只存 overrides；custom = 存完整屏树
+  "overrides": {             // 键是「屏 id」或「屏 id.槽号」，值是对这一个模块的改动
+    "talkers": { "data": { "limit": 5 } },
+    "face-pack.1": { "source": "face.top", "data": { "drop": ["10086"] } }
+  },
+  "items": null              // 只有 custom 模式才有：完整的屏树 / 分组 / 过渡
+}
+```
 
 四条容易踩的实现约束：
 
 - **plan 套在隐私裁剪之后**。候选包本身已经过 `apply_privacy`，匿名档（`share` / `public`）里
   行主键是「群友 07」这种假名、`sender_key` 被清空。套用点在 `app/pipeline.py` 的隐私段之后，
-  不在 `build_report` 里 —— 否则行级删行/置顶与值级覆写会**一个都命中不了**（项级开关照旧生效，
+  不在 `build_report` 里 —— 否则行级删行 / 改名与值级覆写会**一个都命中不了**（项级开关照旧生效，
   所以这个错很难在界面上看出来）。
 - **候选包永远不套 plan**。它要能让你一路撤回到"什么都没改"，被上一轮的取舍污染就退不回去了。
-- **两种模式要在预览和导出里都展开**。plan 里只留你**手工动过**的项（与基线不同的那些），
-  模板基线由后端 `expand_plan` 现场补。预览时少走这一步，就会出现「预览是模板标准集、导出是另一套」。
-- **屏的顺序以数组为准**。引擎按 `weight` 降序排屏，编辑器每次改动都按 `weight = 长度 - 下标`
-  重编号，否则你拖出来的顺序会被引擎拽回去。
-
+- **改完 ops 必须重算 payload**（`layout.py` 的 `_repaint`）。payload 是建实例那一刻按 ops 算出来的快照，
+  只合 ops 不重算，`limit` / `drop` / `rename` 就只改了记录、画面一格不动 —— 预览明明重画了却看不出任何变化。
+- **屏树压平后要把分组带出来**。`_flatten` 之后模块组就没了，编辑器再想插屏 / 删屏 / 拖排序时还原不出原来的分组；
+  所以每屏额外带 `group` / `groupTransition` 两个字段（主题画图不看它们）。
 **梗与热词的双份归属**：梗榜里每条梗的左右搭配（"喵"、"依旧"这种）如果本身也在热词表里，
 会在界面上高亮成 `.is-hot`；反过来热词明细表多一列「出现在梗里」，告诉你有几条梗用了这个词。
 两边都只看词面、不看位置。真数据实测：200 条梗里 77 条的搭配命中热词表。
@@ -244,12 +263,15 @@ repo/
 ├─ web/                     # 前端（Vue 3 + Vite + TS）
 │  ├─ src/                  #   源码（views / components / themes(令牌) / store）
 │  │  ├─ views/             #    Upload / Analyze / Select / Report / Members / Person / Settings
-│  │  └─ lib/plan.ts        #    取舍方案的本地镜像（applyPlanView 与后端逐条对齐）
+│  │  ├─ components/        #    Select 页三件：LibraryPane（素材库）/ PageEditor（预览即版式条）/ GearPanel（齿轮面板）
+│  │  └─ lib/plan.ts        #    屏树的本地镜像（normalizePlan / materialize / setOverride，与后端逐条对齐）
 │  └─ scripts/              #   构建辅助（单文件打包、自检、mock）
-├─ templates/               # 报告模板（_archive/old-trees/design/templates/ 的仓库副本，打包时拷到 exe 同级）
-│  ├─ _shared/              #   共享渲染层：util → primitives → manifest → engine
-│  └─ emoji/                #   内置「表情年报」模板（manifest.json + index.html + style.css + app.js）
-├─ tests/                   # pytest 用例（28 个 test_*.py / 990 条 + 夹具）
+├─ templates/               # 报告主题（打包时拷到 exe 同级）
+│  ├─ _shared/              #   共享渲染层：util → primitives → stage（120 行舞台）
+│  ├─ ring/                 #   默认主题（暖金年轮，37 屏）
+│  ├─ min/                  #   极简主题（10 行 CSS、61 行 JS，验证「少写也能出报告」）
+│  └─ grid/                 #   冷色网格主题（与 ring 对立，验证「同一份数据两副面孔」）
+├─ tests/                   # pytest 用例（26 个 test_*.py / 1030 条 + 夹具）
 ├─ tools/
 │  ├─ build.py              # PyInstaller 打包脚本
 │  ├─ build.spec            # 打包配置
@@ -392,11 +414,12 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 | GET | `/api/plan/{id}` | 这份报告的取舍方案；没改过返回 `{"plan": null}`（**不是 404**） |
 | POST | `/api/plan/{id}` | 存取舍方案（归一化后落 `data/plans/<id>.json`；传 `null` = 清空） |
 | POST | `/api/export/{id}` | 把候选包套上 plan，写成正式报告（覆盖 `data/reports/<id>.json`），顺带重建个人页切片 |
-| GET | `/api/templates` | 可用报告模板列表（`templates/<id>/manifest.json` 摘要）+ 默认模板 id |
-| GET | `/api/templates/{id}` | 单个模板的详情：白名单三表（`standard_items` / `unsupported` / `fallback`）+ 分屏列表 `pages` |
+| GET | `/api/templates` | 可用主题列表（`templates/<id>/manifest.json` 的摘要：屏数 / 模块数 / 背景数 / 组数 / 主色）+ 默认主题 id（清单里 `"default": true` 的那份，都没写时按 id 字母序取第一个） |
+| GET | `/api/templates/{id}` | 单个主题的素材库：`catalog.modules`（39 个模块，各带 `tier` / `uses` / `options` / `data`）、`catalog.backgrounds` / `catalog.groups` / `catalog.transitions` / `catalog.layout` |
 | POST | `/api/export/{id}/html` | 套 plan 后按模板渲染成**单文件 HTML**（数据/样式/脚本全内联，`file://` 直开；头像不内联，能联网就现取、断网用首字），写进 `data/exports/` |
 | POST | `/api/preview/{id}/html` | 按**请求体里带的 plan** 渲染一份 HTML 直接返回（取舍页的实时预览）。刻意不读盘上 plan、不写报告、不写 `data/exports/`，响应头 `no-store` |
-| POST | `/api/export/{id}/images` | 按模板的 `imagePlan` 出一批 PNG（分享卡），写进 `data/exports/` |
+| POST | `/api/layout/{id}` | 按请求体里的 plan 算出**屏树 JSON**（每屏 tier / 背景 / 模块 / 该模块画了哪一项 / 前几行的 key 与名字 / 本屏过渡），外加数据层的能力表 `capabilities`。**不返回任何数值**，也不内联头像 —— 编辑器每次拖拽都要调它 |
+| GET | `/api/themes` | 4 套内置页面主题 + `data/themes/` 里的自定义主题（**前端已无消费者**，页面主题已下架） |
 | GET | `/api/persons/{id}` | 个人页名单：每人一个地址 + 名字 + 条数（三档寻址都认） |
 | GET | `/api/persons/{id}/{address}` | 单个人的卡：在榜上的位置 / 分析项里的自己 / 全群纪录 |
 | POST | `/api/persons/{id}/lookup` | 用 QQ 号查个人卡（hmac 档下由服务端算摘要，密钥不出本机） |
@@ -406,7 +429,6 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 | GET | `/api/params/{id}` | 这份报告当前用的那一组参数（读 `candidates/<id>/params.json`） |
 | POST | `/api/params/defaults` | 把我的默认参数存进 SQLite `meta` 表（key `params.defaults`） |
 | POST | `/api/reanalyze/{id}` | 只重跑脏层：body 带整份参数快照，服务端自己 diff；没变返回 `stage: "unchanged"` |
-| GET | `/api/themes` | 4 套内置主题 + `data/themes/` 里的自定义主题（**前端已无消费者**，页面主题已下架） |
 | POST | `/api/ai/copy` | AI 点评（要带 `X-API-Key`，失败即降级） |
 | GET | `/api/alive` | 前端心跳（桌面壳据此判断窗口还开着；无 IO、无锁竞争） |
 | POST | `/api/shutdown` | 页面按钮请求退出（挡跨站来源与 DNS rebinding，由桌面壳 orderly 收尾） |

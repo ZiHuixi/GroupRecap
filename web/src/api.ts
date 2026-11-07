@@ -3,8 +3,10 @@
 // 所有地址都以 /api 开头，开发期由 vite proxy 转到 http://127.0.0.1:8765。
 
 import type {
-  BlockCatalog, PageSpec, ParamsPayload, PersonDetail, PersonList, Plan, ReanalyzeResult, Report, Theme,
-  TopWord, WordPair
+  BlockCatalog,
+  LayoutInstance, LayoutResult, LayoutScene, ParamsPayload, PersonDetail, PersonList, Plan,
+  PlanOps, PrimCapability, ReanalyzeResult, Report,
+  ThemeBackground, ThemeCatalog, ThemeGroup, ThemeModule, ThemeOption, TopWord, WordPair
 } from './types'
 
 export const API_BASE = '/api'
@@ -402,37 +404,6 @@ export async function downloadReportHtml(id: string, filename: string): Promise<
   setTimeout(() => URL.revokeObjectURL(url), 4000)
 }
 
-/**
- * 主题列表。**前端已经没有消费者了** —— 四套「页面主题」按 §1.11 整体下架，
- * 「主题」一词从此只指报告模板。这里保留它是因为后端 GET /api/themes 还在
- * （它同时给 data/themes/*.json 里的自定义主题留了口子），删掉会让契约层与
- * 后端路由对不上。要复活页面主题时从这里接回去即可。
- */
-export async function fetchThemes(): Promise<Theme[]> {
-  const res = await fetch(API_BASE + '/themes')
-  if (!res.ok) throw new ApiError(await readError(res), res.status)
-  const text = await res.text()
-  let data: unknown
-  try {
-    data = JSON.parse(text)
-  } catch {
-    // 静态托管把 /api/themes 回退成 index.html 时会走到这里
-    throw new ApiError('主题接口不可用')
-  }
-  const list = Array.isArray(data) ? data : ((data as Record<string, unknown>).themes as unknown[])
-  if (!Array.isArray(list)) throw new ApiError('主题接口返回格式不对')
-  return list
-    .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
-    .map((x) => ({
-      id: String(x.id ?? x.name ?? ''),
-      name: String(x.name ?? x.id ?? '未命名主题'),
-      description: x.description ? String(x.description) : '',
-      vars: (x.vars as Record<string, string>) ?? {},
-      builtin: Boolean(x.builtin)
-    }))
-    .filter((t) => t.id)
-}
-
 export interface ReportWords {
   words: TopWord[]
   pairs: WordPair[]
@@ -534,7 +505,7 @@ function normalizeBlocks(raw: unknown): BlockCatalog {
     .map((x) => ({
       key: String(x.key ?? ''),
       name: String(x.name ?? x.key ?? ''),
-      defaultOn: x.defaultOn !== false,
+      trial: x.trial === true,
       count: Number(x.count) || 0
     }))
     .filter((x) => x.key)
@@ -554,7 +525,7 @@ function normalizeBlocks(raw: unknown): BlockCatalog {
       layer: String(x.layer ?? ''),
       cost: String(x.cost ?? ''),
       designUnit: String(x.designUnit ?? ''),
-      defaultOn: x.defaultOn !== false
+      trial: x.trial === true
     }))
     .filter((x) => x.key)
   //: 设计单元目录：老后端没有这一段时给空数组（取舍页据此判断「能不能判兼容」）。
@@ -578,13 +549,12 @@ function normalizeBlocks(raw: unknown): BlockCatalog {
 }
 
 /**
- * 读已存的取舍。没改过时返回 null（不是 404）。
+ * 读已存的版式方案。没改过时返回 null（不是 404）。
  *
- * v2 的 plan 有 blocks / template / mode / pages 四段（v1 的 boards 段已废弃）。
- * 判断「改没改过」不能只看 blocks：只调过排版、没动任何开关时，plan 里只有
- * {"version":2,"template":...,"pages":[...]} —— 那份**必须**读回来，否则重开
- * 取舍页排版就没了（2026-11-06 实测踩到：存得进、读不回）。
- * 四个键一个都没有才当「没改过」，回退到默认全量。
+ * plan 只有两种「真的改过」的形态：default 模式带非空 overrides、custom 模式
+ * 带非空 items。后端在文件不存在时返回的规范形状是
+ * {version:3, theme:"", mode:"default", overrides:{}} —— 那不是「改动」，
+ * 读回来会让编辑以为用户改过，所以这里按内容判定。
  */
 export async function fetchPlan(id: string): Promise<Plan | null> {
   const res = await fetch(API_BASE + '/plan/' + encodeURIComponent(id))
@@ -593,16 +563,15 @@ export async function fetchPlan(id: string): Promise<Plan | null> {
   const plan = data.plan
   if (!plan || typeof plan !== 'object') return null
   const raw = plan as Record<string, unknown>
+  const overrides = raw.overrides && typeof raw.overrides === 'object' ? raw.overrides : {}
   const touched =
-    Array.isArray(raw.blocks) ||
-    Array.isArray(raw.pages) ||
-    Boolean(raw.template) ||
-    Boolean(raw.mode)
+    Object.keys(overrides).length > 0 ||
+    (Array.isArray(raw.items) && raw.items.length > 0)
   if (!touched) return null
   return plan as Plan
 }
 
-/** 存取舍。传 null 等于清空（回到全量）。返回后端归一化后的 plan。 */
+/** 存版式方案。传 null 等于清空（回到主题的默认版式）。返回后端归一化后的 plan。 */
 export async function savePlan(id: string, plan: Plan | null): Promise<Plan> {
   let res: Response
   try {
@@ -617,8 +586,7 @@ export async function savePlan(id: string, plan: Plan | null): Promise<Plan> {
   if (!res.ok) throw new ApiError(await readError(res), res.status)
   const data = (await res.json()) as Record<string, unknown>
   const saved = data.plan as Plan | undefined
-  //: 与 fetchPlan 同一条判据：只调过排版 / 只选过模板的 plan 也是有效 plan。
-  if (!saved || typeof saved !== 'object') return { version: 2 }
+  if (!saved || typeof saved !== 'object') return { version: 3 }
   return saved
 }
 
@@ -627,7 +595,8 @@ export interface PlanExportResult {
   path: string
   bytes: number
   topN: number
-  boards: number
+  /** 报告里一共有多少个分析项（不是「画出来几个」—— 画几个由主题决定） */
+  items: number
 }
 
 /** 按当前 plan 导出：覆盖写成正式 report.json，之后报告页看到的就是取舍后的版本。 */
@@ -645,53 +614,45 @@ export async function exportPlan(id: string): Promise<PlanExportResult> {
     path: String(data.path ?? ''),
     bytes: Number(data.bytes) || 0,
     topN: Number(data.topN) || 0,
-    boards: Number(data.boards) || 0
+    items: Number(data.items) || 0
   }
 }
 
-/* ------------------------------------------------------- 报告模板（单文件 HTML） */
-// 模板是 _archive/old-trees/design/templates/<id>/ 下的一整套静态文件（现役副本在 templates/<id>/），由后端拼成单文件 HTML
-// （app/render/templates.py）：css / js / 数据 / 头像 / 取舍全部内联，可以拷走后
-// file:// 直开。与上面的 exportReportHtml 不是一回事 —— 那个导出的是 Vue 报告页的壳。
+/* ------------------------------------------------------- 主题（单文件 HTML 报告） */
+// 一个主题就是 templates/<id>/ 下的四件文件（manifest.json / index.html / style.css /
+// app.js），由后端拼成单文件 HTML（app/render/templates.py）：样式、共享层、数据、
+// 解析好的版式全部内联，可以拷走后 file:// 直开。
+//
+// 「主题说了算」的落点是 app/render/layout.py：它把 manifest 的默认版式与用户的 plan
+// 合成一棵扁平的屏树，主题只认这棵树，不自己理解嵌套组。
 
-/** 模板声明的出图方案（manifest 里 imagePlan 的摘要，GET /api/templates 带出来的）。 */
-export interface ImagePlanSummary {
-  /** 出几张。 */
-  count: number
-  /** 比例，如 3:4。 */
-  ratio: string
-  /** 画布像素尺寸，由 ratio 与 width 推出来，模板不自己写 height。 */
-  width: number
-  height: number
-  cards: { id: string; kind: string; title: string }[]
-}
-
-/** 一个可用的报告模板（GET /api/templates 的 templates 数组里的一项）。 */
+/** 一个可用的主题（GET /api/templates 的 templates 数组里的一项）。 */
 export interface TemplateInfo {
   id: string
   name: string
   tagline?: string
   version?: string
+  /** 清单的标准版本，只可能是 1 */
   standard?: string
+  /** 默认版式一共几屏（只看结构，不看数据） */
   scenes?: number
-  supports?: number
+  /** 声明了几个内容模块 */
+  modules?: number
+  /** 声明了几个背景模块 */
+  backgrounds?: number
+  /** 声明了几个模块组 */
+  groups?: number
   accent?: string
   accent2?: string
-  /** 单独设计过的设计单元（招牌版式）；这些项走模板自己的版式 */
-  featured?: string[]
-  /** 接受哪些设计单元；不在这个列表里的分析项在取舍页置灰 */
-  accepts?: string[]
-  /** 出图方案；模板没声明 imagePlan（或声明是坏的）时是 null —— 这种模板不出图。 */
-  images?: ImagePlanSummary | null
 }
 
 export interface TemplateListResult {
   templates: TemplateInfo[]
-  /** 后端建议的默认模板 id；一个模板都没有时是空串。 */
+  /** 后端建议的默认主题 id；一个主题都没有时是空串。 */
   fallback: string
 }
 
-/** 收一串字符串 id（featured / accepts）：非数组给空、空串丢掉、不校验语义。 */
+/** 读一串字符串：非数组给空、空串丢掉、去重。 */
 function readStrings(raw: unknown): string[] {
   if (!Array.isArray(raw)) return []
   const out: string[] = []
@@ -702,29 +663,23 @@ function readStrings(raw: unknown): string[] {
   return out
 }
 
-/** 把接口给的出图摘要收成强类型；坏数据当「不出图」，不抛（列模板不该因此失败）。 */
-function readImagePlan(raw: unknown): ImagePlanSummary | null {
-  if (!raw || typeof raw !== 'object') return null
-  const box = raw as Record<string, unknown>
-  const count = Number(box.count) || 0
-  if (count <= 0) return null
-  const cards = Array.isArray(box.cards) ? box.cards : []
+function readFacade(x: Record<string, unknown>): TemplateInfo {
   return {
-    count,
-    ratio: String(box.ratio ?? ''),
-    width: Number(box.width) || 0,
-    height: Number(box.height) || 0,
-    cards: cards
-      .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
-      .map((x) => ({
-        id: String(x.id ?? ''),
-        kind: String(x.kind ?? ''),
-        title: String(x.title ?? '')
-      }))
+    id: String(x.id ?? ''),
+    name: String(x.name ?? x.id ?? '未命名主题'),
+    tagline: String(x.tagline ?? ''),
+    version: String(x.version ?? ''),
+    standard: String(x.standard ?? ''),
+    scenes: Number(x.scenes) || 0,
+    modules: Number(x.modules) || 0,
+    backgrounds: Number(x.backgrounds) || 0,
+    groups: Number(x.groups) || 0,
+    accent: String(x.accent ?? ''),
+    accent2: String(x.accent2 ?? '')
   }
 }
 
-/** 列出可用模板。读不出 manifest 的坏模板后端已经跳过了，这里不会再撞上白屏目录。 */
+/** 列出可用主题。读不出 manifest 的主题后端已经跳过了，这里不会再撞上白屏目录。 */
 export async function fetchTemplates(): Promise<TemplateListResult> {
   let res: Response
   try {
@@ -737,111 +692,108 @@ export async function fetchTemplates(): Promise<TemplateListResult> {
   const rows = Array.isArray(data.templates) ? data.templates : []
   const templates = rows
     .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
-    .map((x) => ({
-      id: String(x.id ?? ''),
-      name: String(x.name ?? x.id ?? '未命名模板'),
-      tagline: String(x.tagline ?? ''),
-      version: String(x.version ?? ''),
-      standard: String(x.standard ?? ''),
-      scenes: Number(x.scenes) || 0,
-      supports: Number(x.supports) || 0,
-      accent: String(x.accent ?? ''),
-      accent2: String(x.accent2 ?? ''),
-      featured: readStrings(x.featured),
-      accepts: readStrings(x.accepts),
-      images: readImagePlan(x.images)
-    }))
+    .map(readFacade)
     .filter((t) => t.id)
   const fallback = String(data.default ?? '') || (templates[0]?.id ?? '')
   return { templates, fallback }
 }
 
-/** 一个模板的完整白名单（GET /api/templates/{id}）。
- *  与 TemplateInfo 的区别：这里多给 standard_items / unsupported / fallback / future，
- *  取舍页靠它们算「标准模式装了哪些项」。契约在 app/render/templates.py:whitelist()。 */
+/** 主题的素材库（GET /api/templates/{id}）：编辑器左栏「能拖什么」的唯一来源。 */
 export interface TemplateDetail extends TemplateInfo {
-  /** 标准模式的项集合（顺序即模板推荐顺序）；不在里面的项不进标准模式 */
-  standard_items: string[]
-  /** 常见项的单独适配（语义是「默认关」） */
-  adapted: string[]
-  /** 模板明确不支持的项：两种模式下一律不出现，取舍页要置灰 */
-  unsupported: string[]
-  /** 兜底设计的原语清单；非空 = 模板声明了兜底，自定义模式才把白名单外的项算进来 */
-  fallback: string[]
-  /** 后来新增的项是否自动可选：accept / reject / ask */
-  future: string
-  /** 模板自己的分屏（manifest.layout，模块化编辑器的初始页）；契约在 templates.py:template_pages() */
-  pages: TemplatePage[]
+  catalog: ThemeCatalog
 }
 
-/** 模板的一屏（后端 templates.py 的 _scene_row 裁出来的形状）。 */
-export interface TemplatePage {
-  id: string
-  label: string
-  title: string
-  lede: string
-  glyph: string
-  accent: string
-  weight: number
-  /** 1–4 */
-  columns: number
-  blocks: string[]
-  limits: Record<string, unknown>
-  /** 屏内每块跨几列（§2.2）；没声明 = 全单列 */
-  spans?: Record<string, number>
-  /** 逐模块配置（§2.3）；没声明 = 用它自带的单位与标题 */
-  specs?: Record<string, PageSpec>
-}
-
-/**
- * 模板分屏上两个**可选**键（§2.2 占比 / §2.3 逐模块配置）。
- *
- * 形状校验故意留给 lib/plan.ts 的 normalizeSpans / normalizeSpecs —— 那边是编辑器
- * 真正用的那份裁形，与后端 clip_spans / clip_specs 逐条对齐；这里只负责「别把它
- * 丢掉」，丢掉的话模板声明的排版到不了编辑器，且不报错。
- */
-function readPageExtras(row: Record<string, unknown>): { spans?: Record<string, number>; specs?: Record<string, PageSpec> } {
-  const out: { spans?: Record<string, number>; specs?: Record<string, PageSpec> } = {}
-  if (row.spans && typeof row.spans === 'object' && !Array.isArray(row.spans)) {
-    out.spans = row.spans as Record<string, number>
-  }
-  if (row.specs && typeof row.specs === 'object' && !Array.isArray(row.specs)) {
-    out.specs = row.specs as Record<string, PageSpec>
+function readOptions(raw: unknown): Record<string, ThemeOption> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out: Record<string, ThemeOption> = {}
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!value || typeof value !== 'object') continue
+    const row = value as Record<string, unknown>
+    const type = String(row.type ?? '')
+    if (!['text', 'longtext', 'number', 'range', 'bool', 'select', 'color'].includes(type)) continue
+    const option: ThemeOption = {
+      type: type as ThemeOption['type'],
+      label: String(row.label ?? key)
+    }
+    if ('default' in row) option.default = row.default
+    if (row.hint) option.hint = String(row.hint)
+    if (typeof row.min === 'number') option.min = row.min
+    if (typeof row.max === 'number') option.max = row.max
+    if (typeof row.step === 'number') option.step = row.step
+    if (Array.isArray(row.choices)) {
+      option.choices = row.choices
+        .filter((c): c is Record<string, unknown> => !!c && typeof c === 'object')
+        .map((c) => ({ value: String(c.value ?? ''), label: String(c.label ?? c.value ?? '') }))
+        .filter((c) => c.value)
+    }
+    out[key] = option
   }
   return out
 }
 
-/** 模板分屏（templates.py:_scene_row 的镜像）：字段逐个收口，认不出来的屏丢掉。 */
-function readPages(value: unknown): TemplatePage[] {
-  if (!Array.isArray(value)) return []
-  const out: TemplatePage[] = []
-  for (const raw of value) {
-    if (!raw || typeof raw !== 'object') continue
-    const row = raw as Record<string, unknown>
-    const id = String(row.id ?? '').trim()
-    if (!id) continue
-    const limits = row.limits && typeof row.limits === 'object' ? (row.limits as Record<string, unknown>) : {}
-    out.push({
-      id,
-      label: String(row.label ?? ''),
-      title: String(row.title ?? ''),
-      lede: String(row.lede ?? ''),
-      glyph: String(row.glyph ?? ''),
-      accent: String(row.accent ?? ''),
-      weight: Number(row.weight) || 0,
-      columns: Number(row.columns) || 1,
-      blocks: readStrings(row.blocks),
-      limits,
-      ...readPageExtras(row)
-    })
+function readCatalog(raw: unknown): ThemeCatalog {
+  const empty: ThemeCatalog = {
+    modules: [], backgrounds: [], groups: [], transitions: [], defaultTransition: '', layout: '',
   }
-  return out
+  if (!raw || typeof raw !== 'object') return empty
+  const row = raw as Record<string, unknown>
+  const modules: ThemeModule[] = []
+  if (Array.isArray(row.modules)) {
+    for (const item of row.modules) {
+      if (!item || typeof item !== 'object') continue
+      const m = item as Record<string, unknown>
+      const id = String(m.id ?? '').trim()
+      const tier = String(m.tier ?? '')
+      if (!id || !['full', 'half', 'third'].includes(tier)) continue
+      modules.push({
+        id,
+        tier: tier as ThemeModule['tier'],
+        label: String(m.label ?? ''),
+        uses: readStrings(m.uses),
+        options: readOptions(m.options),
+        data: (m.data && typeof m.data === 'object' ? m.data : undefined) as ThemeModule['data']
+      })
+    }
+  }
+  const backgrounds: ThemeBackground[] = []
+  if (Array.isArray(row.backgrounds)) {
+    for (const item of row.backgrounds) {
+      if (!item || typeof item !== 'object') continue
+      const b = item as Record<string, unknown>
+      const id = String(b.id ?? '').trim()
+      const tier = String(b.tier ?? '')
+      if (!id || !['half', 'third'].includes(tier)) continue
+      backgrounds.push({ id, tier: tier as ThemeBackground['tier'], label: String(b.label ?? '') })
+    }
+  }
+  const groups: ThemeGroup[] = []
+  if (Array.isArray(row.groups)) {
+    for (const item of row.groups) {
+      if (!item || typeof item !== 'object') continue
+      const g = item as Record<string, unknown>
+      const id = String(g.id ?? '').trim()
+      if (!id) continue
+      groups.push({
+        id,
+        transition: String(g.transition ?? ''),
+        transitionOptions: Boolean(g.transitionOptions)
+      })
+    }
+  }
+  return {
+    modules,
+    backgrounds,
+    groups,
+    transitions: readStrings(row.transitions),
+    defaultTransition: String(row.defaultTransition ?? ''),
+    layout: String(row.layout ?? '')
+  }
 }
 
-/** 读一个模板的完整白名单。模板不存在 / manifest 坏了 → 404，这里抛 ApiError。 */
+/** 读一个主题的素材库。主题不存在 / manifest 坏了 → 404，这里抛 ApiError。 */
 export async function fetchTemplateDetail(id: string): Promise<TemplateDetail> {
   const wanted = String(id || '').trim()
-  if (!wanted) throw new ApiError('没有指定模板')
+  if (!wanted) throw new ApiError('没有指定主题')
   let res: Response
   try {
     res = await fetch(API_BASE + '/templates/' + encodeURIComponent(wanted))
@@ -850,34 +802,14 @@ export async function fetchTemplateDetail(id: string): Promise<TemplateDetail> {
   }
   if (!res.ok) throw new ApiError(await readError(res), res.status)
   const data = (await res.json()) as Record<string, unknown>
-  //: 后端 GET /api/templates/{id} 的返回体是 {"template": {...}}（app/api/reports.py:2164）。
-  //: 少解这一层会让 pages / standard_items 全部读成空 —— 右半屏一屏都没有、标准模式 0 项。
+  //: 后端返回体是 {"template": {...}}（app/api/reports.py 的 template_detail）。
   const row = (
     data.template && typeof data.template === 'object' ? data.template : data
   ) as Record<string, unknown>
-  return {
-    id: String(row.id ?? wanted),
-    name: String(row.name ?? wanted),
-    tagline: String(row.tagline ?? ''),
-    version: String(row.version ?? ''),
-    standard: String(row.standard ?? ''),
-    scenes: Number(row.scenes) || 0,
-    supports: Number(row.supports) || 0,
-    accent: String(row.accent ?? ''),
-    accent2: String(row.accent2 ?? ''),
-    featured: readStrings(row.featured),
-    accepts: readStrings(row.accepts),
-    images: readImagePlan(row.images),
-    standard_items: readStrings(row.standard_items),
-    adapted: readStrings(row.adapted),
-    unsupported: readStrings(row.unsupported),
-    fallback: readStrings(row.fallback),
-    future: String(row.future ?? 'ask'),
-    pages: readPages(row.pages)
-  }
+  return { ...readFacade(row), catalog: readCatalog(row.catalog) }
 }
 
-/** 单文件 HTML 的导出结果：在 PlanExportResult 之上多给模板名与落盘路径。 */
+/** 单文件 HTML 的导出结果：在 PlanExportResult 之上多给主题名与落盘路径。 */
 export interface TemplateExportResult extends PlanExportResult {
   template: string
   /** 写进 data/exports/ 的文件名（已做非法字符清洗）。 */
@@ -885,61 +817,6 @@ export interface TemplateExportResult extends PlanExportResult {
   htmlPath: string
   htmlDir: string
   htmlBytes: number
-}
-
-/** 按模板 imagePlan 出的一批图片（POST /export/{id}/images 的结果）。 */
-export interface ImageExportResult {
-  reportId: string
-  template: string
-  ratio: string
-  width: number
-  height: number
-  count: number
-  /** 逐张落盘结果（文件名 + 绝对路径 + 字节数）。 */
-  images: { name: string; path: string; bytes: number }[]
-  /** 写入目录（data/exports/）。 */
-  dir: string
-}
-
-/**
- * 按模板声明的 imagePlan 出一批 PNG。
- *
- * 与出 HTML 的区别：HTML 是把模板页面拼成单文件；图片是模板**自己定义**的版面
- * （几张、什么比例、每张取哪些块），不是截图，所以这条路完全不启浏览器。
- * 后端同样会重写 reports/<id>.json，效果是「导出成品 + 顺带把正式报告定稿」。
- */
-export async function exportImages(id: string, template = ''): Promise<ImageExportResult> {
-  const url =
-    API_BASE +
-    '/export/' +
-    encodeURIComponent(id) +
-    '/images' +
-    (template ? '?template=' + encodeURIComponent(template) : '')
-  let res: Response
-  try {
-    res = await fetch(url, { method: 'POST' })
-  } catch {
-    throw new ApiError('连不上后端服务')
-  }
-  if (!res.ok) throw new ApiError(await readError(res), res.status)
-  const data = (await res.json()) as Record<string, unknown>
-  const rows = Array.isArray(data.images) ? data.images : []
-  return {
-    reportId: String(data.report_id ?? id),
-    template: String(data.template ?? template),
-    ratio: String(data.ratio ?? ''),
-    width: Number(data.width) || 0,
-    height: Number(data.height) || 0,
-    count: Number(data.count) || rows.length,
-    images: rows
-      .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
-      .map((x) => ({
-        name: String(x.name ?? ''),
-        path: String(x.path ?? ''),
-        bytes: Number(x.bytes) || 0
-      })),
-    dir: String(data.dir ?? '')
-  }
 }
 
 /**
@@ -970,7 +847,7 @@ export async function exportTemplateHtml(
     path: String(data.path ?? ''),
     bytes: Number(data.bytes) || 0,
     topN: Number(data.topN) || 0,
-    boards: Number(data.boards) || 0,
+    items: Number(data.items) || 0,
     template: String(data.template ?? template),
     name: String(data.name ?? ''),
     htmlPath: String(data.htmlPath ?? ''),
@@ -1018,6 +895,131 @@ export async function previewHtml(
   return res.text()
 }
 
+/**
+ * 取报告解出来的屏树（POST /api/layout/{id}）。
+ *
+ * 与 previewHtml 同一套 plan 语义：缺键 = 用盘上那份，null = 不套任何改动。
+ * 与它的区别是**返回结构而不是 HTML** —— 左栏屏卡、齿轮面板、拖拽落点判定都靠它，
+ * 前端因此不需要再解析一遍主题清单（解析只有 app/render/layout.py 一份）。
+ *
+ * 每次拖拽都会调，所以后端刻意不内联头像（avatars=False）：那是两百多次读文件。
+ */
+export async function fetchLayout(
+  id: string,
+  plan: Plan | null | undefined,
+  template = '',
+  signal?: AbortSignal
+): Promise<LayoutResult> {
+  const body: Record<string, unknown> = {}
+  if (plan !== undefined) body.plan = plan
+  if (template) body.template = template
+  let res: Response
+  try {
+    res = await fetch(API_BASE + '/layout/' + encodeURIComponent(id), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal
+    })
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err
+    throw new ApiError('连不上后端服务')
+  }
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  return readLayout(await res.json())
+}
+
+function asList(raw: unknown): any[] {
+  return Array.isArray(raw) ? raw : []
+}
+
+function asMap(raw: unknown): Record<string, any> {
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, any>) : {}
+}
+
+/** 把后端返回的屏树过一遍，认不出的字段给安全默认值 —— 后端换版时前端不该白屏。 */
+function readLayout(raw: any): LayoutResult {
+  const o = asMap(raw)
+  return {
+    report_id: String(o.report_id ?? ''),
+    theme: String(o.theme ?? ''),
+    mode: o.mode === 'custom' ? 'custom' : 'default',
+    standard: Number(o.standard) || 1,
+    transition: String(o.transition ?? ''),
+    scenes: asList(o.scenes).map(readScene),
+    issues: asList(o.issues).map((x: any) => {
+      const it = asMap(x)
+      return {
+        where: String(it.where ?? ''),
+        code: String(it.code ?? ''),
+        message: String(it.message ?? '')
+      }
+    }),
+    capabilities: readCapabilities(o.capabilities),
+    plan: o.plan && typeof o.plan === 'object' ? (o.plan as Plan) : null
+  }
+}
+
+function readScene(raw: any): LayoutScene {
+  const s = asMap(raw)
+  const bg = asMap(s.background)
+  return {
+    id: String(s.id ?? ''),
+    no: String(s.no ?? ''),
+    index: Number(s.index) || 0,
+    tier: s.tier === 'full' || s.tier === 'third' ? s.tier : 'half',
+    transition: String(s.transition ?? ''),
+    group: String(s.group ?? ''),
+    groupTransition: String(s.groupTransition ?? ''),
+    background: s.background && typeof s.background === 'object'
+      ? {
+          module: String(bg.module ?? ''),
+          tier: bg.tier === 'third' ? 'third' : 'half',
+          options: asMap(bg.options)
+        }
+      : null,
+    modules: asList(s.modules).map(readInstance)
+  }
+}
+
+function readInstance(raw: any): LayoutInstance {
+  const m = asMap(raw)
+  const ol = asMap(m.outline)
+  return {
+    module: String(m.module ?? ''),
+    tier: m.tier === 'full' || m.tier === 'third' ? m.tier : 'half',
+    source: String(m.source ?? ''),
+    prim: String(m.prim ?? ''),
+    ops: asMap(m.ops) as PlanOps,
+    options: asMap(m.options),
+    outline: {
+      slot: String(ol.slot ?? ''),
+      count: Number(ol.count) || 0,
+      rows: asList(ol.rows).map((r: any) => {
+        const row = asMap(r)
+        return { key: String(row.key ?? ''), label: String(row.label ?? '') }
+      })
+    }
+  }
+}
+
+function readCapabilities(raw: unknown): Record<string, PrimCapability> {
+  const out: Record<string, PrimCapability> = {}
+  const all = asMap(raw)
+  for (const key of Object.keys(all)) {
+    const c = asMap(all[key])
+    const lim = asMap(c.limit)
+    out[key] = {
+      ops: readStrings(c.ops),
+      slot: typeof c.slot === 'string' ? c.slot : null,
+      rename: readStrings(c.rename),
+      limit: c.limit && typeof c.limit === 'object'
+        ? { min: Number(lim.min) || 0, max: Number(lim.max) || 0 }
+        : null
+    }
+  }
+  return out
+}
 /** 候选包里的头像地址。name 是候选包 avatars 里的文件名（形如 a0001.webp）。 */
 export function avatarUrl(id: string, name: string): string {
   return API_BASE + '/avatar/' + encodeURIComponent(id) + '/' + encodeURIComponent(name)

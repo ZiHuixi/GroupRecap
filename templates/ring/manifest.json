@@ -1,0 +1,1658 @@
+{
+  "standard": 1,
+  "id": "ring",
+  "name": "年轮",
+  "tagline": "一年一圈，长在这个群里",
+  "version": "1.0.0",
+  "default": true,
+  "theme": {
+    "accent": "#d8a13f",
+    "accent2": "#b8543a",
+    "paper": "#f4efe4",
+    "ink": "#1b1712"
+  },
+  "transitions": {
+    "rise": "fade-up",
+    "slide": "slide-left",
+    "veil": "veil",
+    "cut": "none"
+  },
+  "defaultTransition": "cut",
+  "backgrounds": {
+    "split": {
+      "tier": "half"
+    },
+    "trio": {
+      "tier": "third"
+    }
+  },
+  "modules": {
+    "cover": {
+      "tier": "full",
+      "uses": [
+        "group.profile"
+      ],
+      "options": {
+        "kicker": {
+          "type": "text",
+          "default": "年度报告",
+          "label": "小标题"
+        },
+        "showNote": {
+          "type": "bool",
+          "default": true,
+          "label": "显示注释"
+        }
+      }
+    },
+    "ornament": {
+      "tier": "full",
+      "uses": [],
+      "options": {
+        "glyph": {
+          "type": "text",
+          "default": "○",
+          "label": "符号"
+        },
+        "text": {
+          "type": "text",
+          "default": "",
+          "label": "一句话"
+        }
+      }
+    },
+    "end-card": {
+      "tier": "full",
+      "uses": [],
+      "options": {
+        "line1": {
+          "type": "text",
+          "default": "这一年的记录到此为止",
+          "label": "第一行"
+        },
+        "line2": {
+          "type": "text",
+          "default": "明年再见",
+          "label": "第二行"
+        }
+      }
+    },
+    "hero-stat": {
+      "tier": "full",
+      "uses": [
+        "time.lunch",
+        "social.triad",
+        "topic.answerRate",
+        "media.dedup",
+        "emote.overview",
+        "emote.bare",
+        "pack.inventory",
+        "pack.space"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "一年里的一个大数",
+          "label": "标题"
+        }
+      }
+    },
+    "meta-board": {
+      "tier": "full",
+      "uses": [
+        "group.profile",
+        "group.span",
+        "group.volume",
+        "group.filter",
+        "group.identity",
+        "group.resources",
+        "group.notices",
+        "meme.stats",
+        "meme.shortStats",
+        "meme.numericStats"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "这份报告的底细",
+          "label": "标题"
+        }
+      }
+    },
+    "rank-hero": {
+      "tier": "full",
+      "uses": [
+        "msg.count",
+        "msg.chars",
+        "emoji.count",
+        "face.count",
+        "pack.count",
+        "social.pagerank",
+        "social.atRecv",
+        "social.replySent"
+      ],
+      "data": {
+        "limit": 12
+      },
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "话最多的人",
+          "label": "标题"
+        },
+        "showAvatar": {
+          "type": "bool",
+          "default": true,
+          "label": "显示头像"
+        }
+      }
+    },
+    "rank-plain": {
+      "tier": "full",
+      "uses": [
+        "msg.count",
+        "msg.chars",
+        "msg.avgChars",
+        "msg.longPost",
+        "msg.short",
+        "msg.punct",
+        "msg.recall",
+        "msg.latency",
+        "msg.flood",
+        "msg.deadAir",
+        "emoji.count",
+        "face.count",
+        "pack.count",
+        "market.count",
+        "social.pagerank",
+        "social.focus",
+        "social.cited",
+        "social.atSent",
+        "social.atRecv",
+        "social.replySent",
+        "social.replyRecv",
+        "social.interactSent",
+        "social.interactRecv",
+        "social.linkCount",
+        "social.isolated",
+        "social.bridge",
+        "rel.ignored",
+        "rel.pet",
+        "rel.cold",
+        "rel.chain",
+        "rel.selfReply",
+        "time.rhythm",
+        "time.night",
+        "time.weekend",
+        "time.early",
+        "word.density",
+        "word.repeatInMsg",
+        "word.punctOnly",
+        "topic.question",
+        "media.hotImage",
+        "media.space",
+        "media.cards",
+        "media.links",
+        "media.imageCount",
+        "media.fileSize",
+        "pack.people",
+        "pack.top",
+        "pack.solo",
+        "pack.density",
+        "face.top",
+        "market.top",
+        "emoji.top",
+        "meme.hot",
+        "meme.long",
+        "meme.repeat",
+        "meme.chain",
+        "meme.short",
+        "meme.numeric",
+        "meme.repeatFollowers",
+        "meme.repeatInitiators",
+        "person.ghost",
+        "person.robotLike",
+        "rec.copyPaste",
+        "rec.repetitive",
+        "rec.topText",
+        "rec.emojiBomb",
+        "rec.imageBurst",
+        "rec.floodKing",
+        "rec.sameMillisecond",
+        "cmp.stability",
+        "cmp.imageTextRatio",
+        "cmp.dayNight",
+        "play.undercover",
+        "play.stickerCup",
+        "msg.lengthDist",
+        "emote.count"
+      ],
+      "data": {
+        "limit": 16
+      },
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "榜单",
+          "label": "标题"
+        },
+        "showAvatar": {
+          "type": "bool",
+          "default": true,
+          "label": "显示头像"
+        }
+      }
+    },
+    "hour-ring": {
+      "tier": "full",
+      "uses": [
+        "time.hour"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "一天里的二十四个小时",
+          "label": "标题"
+        }
+      }
+    },
+    "curve": {
+      "tier": "full",
+      "uses": [
+        "time.drift",
+        "topic.sentiment",
+        "media.spaceTrend",
+        "emote.ribbon",
+        "pack.timeline",
+        "life.curve",
+        "life.activePeople",
+        "life.concentration",
+        "life.monthlyPeople",
+        "life.phase",
+        "cmp.weekly",
+        "hist.types"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "起伏",
+          "label": "标题"
+        }
+      }
+    },
+    "record-hero": {
+      "tier": "full",
+      "uses": [
+        "time.golden",
+        "topic.surge",
+        "media.biggest",
+        "life.silence",
+        "rec.longest",
+        "rec.busiestMinute",
+        "rec.sameSecond",
+        "cmp.oneDayKing",
+        "hist.necro"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "一条被记住的消息",
+          "label": "标题"
+        }
+      }
+    },
+    "versus": {
+      "tier": "full",
+      "uses": [
+        "time.allNight",
+        "topic.migration",
+        "life.cohort"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "两边比一比",
+          "label": "标题"
+        }
+      }
+    },
+    "pairs-board": {
+      "tier": "full",
+      "uses": [
+        "social.balance",
+        "social.arrow",
+        "social.repeatFaction",
+        "rel.closest",
+        "rel.oneArrow",
+        "rel.intimate",
+        "rel.interact",
+        "rel.hobby",
+        "word.pairs",
+        "topic.cooccur",
+        "pack.spread",
+        "person.twin",
+        "life.revival",
+        "cmp.monthOverMonth",
+        "cmp.halfYear",
+        "cmp.qaRole"
+      ],
+      "data": {
+        "limit": 12
+      },
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "成对出现的人",
+          "label": "标题"
+        }
+      }
+    },
+    "cloud-words": {
+      "tier": "full",
+      "uses": [
+        "msg.particle",
+        "word.cloud",
+        "word.abbrev",
+        "word.kaomoji",
+        "topic.proper",
+        "media.shareTitles"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "说过的词",
+          "label": "标题"
+        },
+        "max": {
+          "type": "range",
+          "default": 60,
+          "min": 10,
+          "max": 120,
+          "step": 5,
+          "label": "最多几个词"
+        }
+      }
+    },
+    "graph-matrix": {
+      "tier": "full",
+      "uses": [
+        "social.at",
+        "social.reply",
+        "social.community",
+        "topic.cluster"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "谁连着谁",
+          "label": "标题"
+        }
+      }
+    },
+    "roster": {
+      "tier": "full",
+      "uses": [
+        "person.roster"
+      ],
+      "data": {
+        "limit": 14
+      },
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "群里的常驻人口",
+          "label": "标题"
+        }
+      }
+    },
+    "mbti-wall": {
+      "tier": "full",
+      "uses": [
+        "play.mbti"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "群内 MBTI",
+          "label": "标题"
+        }
+      }
+    },
+    "heat-grid": {
+      "tier": "full",
+      "uses": [
+        "emote.heat",
+        "cmp.monthlyChampion"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "热力",
+          "label": "标题"
+        }
+      }
+    },
+    "half-meta": {
+      "tier": "half",
+      "uses": [
+        "group.profile",
+        "group.span",
+        "group.volume",
+        "group.filter",
+        "group.identity",
+        "group.resources",
+        "group.notices",
+        "meme.stats",
+        "meme.shortStats",
+        "meme.numericStats"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "",
+          "label": "标题"
+        }
+      }
+    },
+    "half-stat": {
+      "tier": "half",
+      "uses": [
+        "time.lunch",
+        "social.triad",
+        "topic.answerRate",
+        "media.dedup",
+        "emote.overview",
+        "emote.bare",
+        "pack.inventory",
+        "pack.space"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "",
+          "label": "标题"
+        }
+      }
+    },
+    "half-rank": {
+      "tier": "half",
+      "uses": [
+        "msg.count",
+        "msg.chars",
+        "msg.avgChars",
+        "msg.longPost",
+        "msg.short",
+        "msg.punct",
+        "msg.recall",
+        "msg.latency",
+        "msg.flood",
+        "msg.deadAir",
+        "emoji.count",
+        "face.count",
+        "pack.count",
+        "market.count",
+        "social.pagerank",
+        "social.focus",
+        "social.cited",
+        "social.atSent",
+        "social.atRecv",
+        "social.replySent",
+        "social.replyRecv",
+        "social.interactSent",
+        "social.interactRecv",
+        "social.linkCount",
+        "social.isolated",
+        "social.bridge",
+        "rel.ignored",
+        "rel.pet",
+        "rel.cold",
+        "rel.chain",
+        "rel.selfReply",
+        "time.rhythm",
+        "time.night",
+        "time.weekend",
+        "time.early",
+        "word.density",
+        "word.repeatInMsg",
+        "word.punctOnly",
+        "topic.question",
+        "media.hotImage",
+        "media.space",
+        "media.cards",
+        "media.links",
+        "media.imageCount",
+        "media.fileSize",
+        "pack.people",
+        "pack.top",
+        "pack.solo",
+        "pack.density",
+        "face.top",
+        "market.top",
+        "emoji.top",
+        "meme.hot",
+        "meme.long",
+        "meme.repeat",
+        "meme.chain",
+        "meme.short",
+        "meme.numeric",
+        "meme.repeatFollowers",
+        "meme.repeatInitiators",
+        "person.ghost",
+        "person.robotLike",
+        "rec.copyPaste",
+        "rec.repetitive",
+        "rec.topText",
+        "rec.emojiBomb",
+        "rec.imageBurst",
+        "rec.floodKing",
+        "rec.sameMillisecond",
+        "cmp.stability",
+        "cmp.imageTextRatio",
+        "cmp.dayNight",
+        "play.undercover",
+        "play.stickerCup",
+        "msg.lengthDist",
+        "emote.count"
+      ],
+      "data": {
+        "limit": 8
+      },
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "",
+          "label": "标题"
+        },
+        "showAvatar": {
+          "type": "bool",
+          "default": true,
+          "label": "显示头像"
+        }
+      }
+    },
+    "half-dist": {
+      "tier": "half",
+      "uses": [
+        "time.hour",
+        "time.weekday",
+        "time.month",
+        "emote.mix",
+        "emote.people",
+        "emote.multi",
+        "emote.byHour",
+        "emote.byMonth",
+        "emote.byWeek",
+        "word.emojiPos",
+        "face.mood",
+        "face.diversity",
+        "emoji.mood",
+        "emoji.diversity",
+        "meme.verdicts",
+        "media.fileTypes",
+        "hist.system",
+        "pack.reuse",
+        "topic.linkType",
+        "social.interactVerbs",
+        "msg.lengthHour",
+        "life.span",
+        "life.halfLife",
+        "market.package"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "",
+          "label": "标题"
+        }
+      }
+    },
+    "half-record": {
+      "tier": "half",
+      "uses": [
+        "time.golden",
+        "topic.surge",
+        "media.biggest",
+        "life.silence",
+        "rec.longest",
+        "rec.busiestMinute",
+        "rec.sameSecond",
+        "cmp.oneDayKing",
+        "hist.necro"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "",
+          "label": "标题"
+        }
+      }
+    },
+    "half-compare": {
+      "tier": "half",
+      "uses": [
+        "time.allNight",
+        "topic.migration",
+        "life.cohort"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "",
+          "label": "标题"
+        }
+      }
+    },
+    "half-series": {
+      "tier": "half",
+      "uses": [
+        "time.drift",
+        "topic.sentiment",
+        "media.spaceTrend",
+        "emote.ribbon",
+        "pack.timeline",
+        "life.curve",
+        "life.activePeople",
+        "life.concentration",
+        "life.monthlyPeople",
+        "life.phase",
+        "cmp.weekly",
+        "hist.types"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "",
+          "label": "标题"
+        }
+      }
+    },
+    "half-pairs": {
+      "tier": "half",
+      "uses": [
+        "social.balance",
+        "social.arrow",
+        "social.repeatFaction",
+        "rel.closest",
+        "rel.oneArrow",
+        "rel.intimate",
+        "rel.interact",
+        "rel.hobby",
+        "word.pairs",
+        "topic.cooccur",
+        "pack.spread",
+        "person.twin",
+        "life.revival",
+        "cmp.monthOverMonth",
+        "cmp.halfYear",
+        "cmp.qaRole"
+      ],
+      "data": {
+        "limit": 6
+      },
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "",
+          "label": "标题"
+        }
+      }
+    },
+    "half-cloud": {
+      "tier": "half",
+      "uses": [
+        "msg.particle",
+        "word.cloud",
+        "word.abbrev",
+        "word.kaomoji",
+        "topic.proper",
+        "media.shareTitles"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "",
+          "label": "标题"
+        },
+        "max": {
+          "type": "range",
+          "default": 24,
+          "min": 6,
+          "max": 60,
+          "step": 2,
+          "label": "最多几个词"
+        }
+      }
+    },
+    "half-person": {
+      "tier": "half",
+      "uses": [
+        "person.roster",
+        "word.habit",
+        "word.punctPersona",
+        "person.rename",
+        "person.avatar",
+        "person.air",
+        "play.mbti",
+        "pack.favorite"
+      ],
+      "data": {
+        "limit": 5
+      },
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "",
+          "label": "标题"
+        }
+      }
+    },
+    "half-calendar": {
+      "tier": "half",
+      "uses": [
+        "emote.heat",
+        "cmp.monthlyChampion"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "",
+          "label": "标题"
+        }
+      }
+    },
+    "half-graph": {
+      "tier": "half",
+      "uses": [
+        "social.at",
+        "social.reply",
+        "social.community",
+        "topic.cluster"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "",
+          "label": "标题"
+        }
+      }
+    },
+    "half-ornament": {
+      "tier": "half",
+      "uses": [],
+      "options": {
+        "glyph": {
+          "type": "text",
+          "default": "◌",
+          "label": "符号"
+        },
+        "text": {
+          "type": "text",
+          "default": "",
+          "label": "一句话"
+        }
+      }
+    },
+    "third-stat": {
+      "tier": "third",
+      "uses": [
+        "time.lunch",
+        "social.triad",
+        "topic.answerRate",
+        "media.dedup",
+        "emote.overview",
+        "emote.bare",
+        "pack.inventory",
+        "pack.space"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "",
+          "label": "标题"
+        }
+      }
+    },
+    "third-rank": {
+      "tier": "third",
+      "uses": [
+        "msg.count",
+        "msg.chars",
+        "msg.avgChars",
+        "msg.longPost",
+        "msg.short",
+        "msg.punct",
+        "msg.recall",
+        "msg.latency",
+        "msg.flood",
+        "msg.deadAir",
+        "emoji.count",
+        "face.count",
+        "pack.count",
+        "market.count",
+        "social.pagerank",
+        "social.focus",
+        "social.cited",
+        "social.atSent",
+        "social.atRecv",
+        "social.replySent",
+        "social.replyRecv",
+        "social.interactSent",
+        "social.interactRecv",
+        "social.linkCount",
+        "social.isolated",
+        "social.bridge",
+        "rel.ignored",
+        "rel.pet",
+        "rel.cold",
+        "rel.chain",
+        "rel.selfReply",
+        "time.rhythm",
+        "time.night",
+        "time.weekend",
+        "time.early",
+        "word.density",
+        "word.repeatInMsg",
+        "word.punctOnly",
+        "topic.question",
+        "media.hotImage",
+        "media.space",
+        "media.cards",
+        "media.links",
+        "media.imageCount",
+        "media.fileSize",
+        "pack.people",
+        "pack.top",
+        "pack.solo",
+        "pack.density",
+        "face.top",
+        "market.top",
+        "emoji.top",
+        "meme.hot",
+        "meme.long",
+        "meme.repeat",
+        "meme.chain",
+        "meme.short",
+        "meme.numeric",
+        "meme.repeatFollowers",
+        "meme.repeatInitiators",
+        "person.ghost",
+        "person.robotLike",
+        "rec.copyPaste",
+        "rec.repetitive",
+        "rec.topText",
+        "rec.emojiBomb",
+        "rec.imageBurst",
+        "rec.floodKing",
+        "rec.sameMillisecond",
+        "cmp.stability",
+        "cmp.imageTextRatio",
+        "cmp.dayNight",
+        "play.undercover",
+        "play.stickerCup",
+        "msg.lengthDist",
+        "emote.count"
+      ],
+      "data": {
+        "limit": 5
+      },
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "",
+          "label": "标题"
+        }
+      }
+    },
+    "third-meta": {
+      "tier": "third",
+      "uses": [
+        "group.profile",
+        "group.span",
+        "group.volume",
+        "group.filter",
+        "group.identity",
+        "group.resources",
+        "group.notices",
+        "meme.stats",
+        "meme.shortStats",
+        "meme.numericStats"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "",
+          "label": "标题"
+        }
+      }
+    },
+    "third-dist": {
+      "tier": "third",
+      "uses": [
+        "time.hour",
+        "time.weekday",
+        "time.month",
+        "emote.mix",
+        "emote.people",
+        "emote.multi",
+        "emote.byHour",
+        "emote.byMonth",
+        "emote.byWeek",
+        "word.emojiPos",
+        "face.mood",
+        "face.diversity",
+        "emoji.mood",
+        "emoji.diversity",
+        "meme.verdicts",
+        "media.fileTypes",
+        "hist.system",
+        "pack.reuse",
+        "topic.linkType",
+        "social.interactVerbs",
+        "msg.lengthHour",
+        "life.span",
+        "life.halfLife",
+        "market.package"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "",
+          "label": "标题"
+        }
+      }
+    },
+    "third-record": {
+      "tier": "third",
+      "uses": [
+        "time.golden",
+        "topic.surge",
+        "media.biggest",
+        "life.silence",
+        "rec.longest",
+        "rec.busiestMinute",
+        "rec.sameSecond",
+        "cmp.oneDayKing",
+        "hist.necro"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "",
+          "label": "标题"
+        }
+      }
+    },
+    "third-pairs": {
+      "tier": "third",
+      "uses": [
+        "social.balance",
+        "social.arrow",
+        "social.repeatFaction",
+        "rel.closest",
+        "rel.oneArrow",
+        "rel.intimate",
+        "rel.interact",
+        "rel.hobby",
+        "word.pairs",
+        "topic.cooccur",
+        "pack.spread",
+        "person.twin",
+        "life.revival",
+        "cmp.monthOverMonth",
+        "cmp.halfYear",
+        "cmp.qaRole"
+      ],
+      "data": {
+        "limit": 4
+      },
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "",
+          "label": "标题"
+        }
+      }
+    },
+    "third-cloud": {
+      "tier": "third",
+      "uses": [
+        "msg.particle",
+        "word.cloud",
+        "word.abbrev",
+        "word.kaomoji",
+        "topic.proper",
+        "media.shareTitles"
+      ],
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "",
+          "label": "标题"
+        },
+        "max": {
+          "type": "range",
+          "default": 12,
+          "min": 4,
+          "max": 30,
+          "step": 2,
+          "label": "最多几个词"
+        }
+      }
+    },
+    "third-person": {
+      "tier": "third",
+      "uses": [
+        "person.roster",
+        "word.habit",
+        "word.punctPersona",
+        "person.rename",
+        "person.avatar",
+        "person.air",
+        "play.mbti",
+        "pack.favorite"
+      ],
+      "data": {
+        "limit": 3
+      },
+      "options": {
+        "headline": {
+          "type": "text",
+          "default": "",
+          "label": "标题"
+        }
+      }
+    },
+    "third-ornament": {
+      "tier": "third",
+      "uses": [],
+      "options": {
+        "glyph": {
+          "type": "text",
+          "default": "·",
+          "label": "符号"
+        },
+        "text": {
+          "type": "text",
+          "default": "",
+          "label": "一句话"
+        }
+      }
+    }
+  },
+  "groups": {
+    "opening": {
+      "transition": "veil",
+      "transitionOptions": true,
+      "items": [
+        {
+          "id": "cover",
+          "tier": "full",
+          "module": "cover",
+          "source": "group.profile"
+        },
+        {
+          "id": "volume",
+          "tier": "half",
+          "background": "split",
+          "modules": [
+            {
+              "module": "half-meta",
+              "source": "group.volume"
+            },
+            {
+              "module": "half-meta",
+              "source": "group.span"
+            }
+          ]
+        },
+        {
+          "id": "blank-open",
+          "tier": "full",
+          "module": "ornament",
+          "options": {
+            "glyph": "○",
+            "text": "往下是一整年"
+          }
+        }
+      ]
+    },
+    "voice": {
+      "transition": "rise",
+      "transitionOptions": true,
+      "items": [
+        {
+          "id": "talkers",
+          "tier": "full",
+          "module": "rank-hero",
+          "source": "msg.count",
+          "data": {
+            "limit": 8
+          },
+          "options": {
+            "headline": "话最多的人"
+          }
+        },
+        {
+          "id": "voice-two",
+          "tier": "half",
+          "background": "split",
+          "modules": [
+            {
+              "module": "half-rank",
+              "source": "msg.longPost",
+              "data": {
+                "limit": 4
+              },
+              "options": {
+                "headline": "长文轰炸"
+              }
+            },
+            {
+              "module": "half-rank",
+              "source": "msg.short",
+              "data": {
+                "limit": 4
+              },
+              "options": {
+                "headline": "极短回复"
+              }
+            }
+          ]
+        },
+        {
+          "id": "hour",
+          "tier": "full",
+          "module": "hour-ring",
+          "source": "time.hour"
+        },
+        {
+          "id": "week-lunch",
+          "tier": "half",
+          "background": "split",
+          "modules": [
+            {
+              "module": "half-dist",
+              "source": "time.weekday"
+            },
+            {
+              "module": "half-stat",
+              "source": "time.lunch"
+            }
+          ]
+        },
+        {
+          "id": "curve",
+          "tier": "full",
+          "module": "curve",
+          "source": "life.curve",
+          "options": {
+            "headline": "三百天里这个群的样子"
+          }
+        }
+      ]
+    },
+    "emote": {
+      "transition": "rise",
+      "transitionOptions": true,
+      "items": [
+        {
+          "id": "emote-ledger",
+          "tier": "full",
+          "module": "hero-stat",
+          "source": "emote.overview"
+        },
+        {
+          "id": "emote-two",
+          "tier": "half",
+          "background": "split",
+          "modules": [
+            {
+              "module": "half-dist",
+              "source": "emote.mix"
+            },
+            {
+              "module": "half-stat",
+              "source": "emote.bare"
+            }
+          ]
+        },
+        {
+          "id": "emoji-top",
+          "tier": "full",
+          "module": "rank-plain",
+          "source": "emoji.top",
+          "data": {
+            "limit": 12
+          },
+          "options": {
+            "headline": "最常被按下的那几个"
+          }
+        },
+        {
+          "id": "face-pack",
+          "tier": "half",
+          "background": "split",
+          "modules": [
+            {
+              "module": "half-rank",
+              "source": "face.top",
+              "data": {
+                "limit": 4
+              }
+            },
+            {
+              "module": "half-rank",
+              "source": "pack.top",
+              "data": {
+                "limit": 4
+              }
+            }
+          ]
+        },
+        {
+          "id": "mood-three",
+          "tier": "third",
+          "background": "trio",
+          "modules": [
+            {
+              "module": "third-dist",
+              "source": "face.mood"
+            },
+            {
+              "module": "third-dist",
+              "source": "emoji.mood"
+            },
+            {
+              "module": "third-stat",
+              "source": "pack.inventory"
+            }
+          ]
+        },
+        {
+          "id": "heat",
+          "tier": "full",
+          "module": "heat-grid",
+          "source": "emote.heat"
+        }
+      ]
+    },
+    "words": {
+      "transition": "slide",
+      "transitionOptions": false,
+      "items": [
+        {
+          "id": "cloud",
+          "tier": "full",
+          "module": "cloud-words",
+          "source": "word.cloud",
+          "options": {
+            "max": 80
+          }
+        },
+        {
+          "id": "word-two",
+          "tier": "half",
+          "background": "split",
+          "modules": [
+            {
+              "module": "half-cloud",
+              "source": "word.abbrev"
+            },
+            {
+              "module": "half-cloud",
+              "source": "msg.particle"
+            }
+          ]
+        },
+        {
+          "id": "persona",
+          "tier": "half",
+          "background": "split",
+          "modules": [
+            {
+              "module": "half-person",
+              "source": "word.habit"
+            },
+            {
+              "module": "half-person",
+              "source": "word.punctPersona"
+            }
+          ]
+        }
+      ]
+    },
+    "social": {
+      "transition": "rise",
+      "transitionOptions": true,
+      "items": [
+        {
+          "id": "net",
+          "tier": "full",
+          "module": "graph-matrix",
+          "source": "social.at"
+        },
+        {
+          "id": "pair-two",
+          "tier": "half",
+          "background": "split",
+          "modules": [
+            {
+              "module": "half-pairs",
+              "source": "social.balance"
+            },
+            {
+              "module": "half-pairs",
+              "source": "rel.closest"
+            }
+          ]
+        },
+        {
+          "id": "pair-three",
+          "tier": "third",
+          "background": "trio",
+          "modules": [
+            {
+              "module": "third-pairs",
+              "source": "rel.intimate"
+            },
+            {
+              "module": "third-pairs",
+              "source": "rel.oneArrow"
+            },
+            {
+              "module": "third-pairs",
+              "source": "person.twin"
+            }
+          ]
+        },
+        {
+          "id": "social-rank",
+          "tier": "half",
+          "background": "split",
+          "modules": [
+            {
+              "module": "half-rank",
+              "source": "social.pagerank",
+              "data": {
+                "limit": 4
+              }
+            },
+            {
+              "module": "half-rank",
+              "source": "rel.pet",
+              "data": {
+                "limit": 4
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "people": {
+      "transition": "slide",
+      "transitionOptions": false,
+      "items": [
+        {
+          "id": "roster",
+          "tier": "full",
+          "module": "roster",
+          "source": "person.roster",
+          "data": {
+            "limit": 12
+          }
+        },
+        {
+          "id": "mbti",
+          "tier": "full",
+          "module": "mbti-wall",
+          "source": "play.mbti"
+        },
+        {
+          "id": "air",
+          "tier": "half",
+          "background": "split",
+          "modules": [
+            {
+              "module": "half-person",
+              "source": "person.air",
+              "data": {
+                "limit": 3
+              },
+              "options": {
+                "headline": "空气人"
+              }
+            },
+            {
+              "module": "half-person",
+              "source": "person.rename",
+              "data": {
+                "limit": 3
+              },
+              "options": {
+                "headline": "改过名的"
+              }
+            }
+          ]
+        },
+        {
+          "id": "ghost",
+          "tier": "third",
+          "background": "trio",
+          "modules": [
+            {
+              "module": "third-rank",
+              "source": "person.ghost"
+            },
+            {
+              "module": "third-rank",
+              "source": "rec.copyPaste"
+            },
+            {
+              "module": "third-rank",
+              "source": "rec.repetitive"
+            }
+          ]
+        }
+      ]
+    },
+    "moments": {
+      "transition": "rise",
+      "transitionOptions": true,
+      "items": [
+        {
+          "id": "longest",
+          "tier": "full",
+          "module": "record-hero",
+          "source": "rec.longest"
+        },
+        {
+          "id": "moment-two",
+          "tier": "half",
+          "background": "split",
+          "modules": [
+            {
+              "module": "half-record",
+              "source": "rec.busiestMinute"
+            },
+            {
+              "module": "half-record",
+              "source": "time.golden"
+            }
+          ]
+        },
+        {
+          "id": "night",
+          "tier": "full",
+          "module": "versus",
+          "source": "time.allNight"
+        },
+        {
+          "id": "cmp-two",
+          "tier": "half",
+          "background": "split",
+          "modules": [
+            {
+              "module": "half-compare",
+              "source": "life.cohort"
+            },
+            {
+              "module": "half-compare",
+              "source": "topic.migration"
+            }
+          ]
+        },
+        {
+          "id": "series-two",
+          "tier": "half",
+          "background": "split",
+          "modules": [
+            {
+              "module": "half-series",
+              "source": "life.activePeople"
+            },
+            {
+              "module": "half-series",
+              "source": "cmp.weekly"
+            }
+          ]
+        }
+      ]
+    },
+    "history": {
+      "transition": "slide",
+      "transitionOptions": false,
+      "items": [
+        {
+          "id": "span",
+          "tier": "full",
+          "module": "meta-board",
+          "source": "group.span"
+        },
+        {
+          "id": "id-filter",
+          "tier": "half",
+          "background": "split",
+          "modules": [
+            {
+              "module": "half-meta",
+              "source": "group.identity"
+            },
+            {
+              "module": "half-meta",
+              "source": "group.filter"
+            }
+          ]
+        },
+        {
+          "id": "champion",
+          "tier": "full",
+          "module": "heat-grid",
+          "source": "cmp.monthlyChampion",
+          "options": {
+            "headline": "每个月的冠军"
+          }
+        },
+        {
+          "id": "hist-two",
+          "tier": "half",
+          "background": "split",
+          "modules": [
+            {
+              "module": "half-dist",
+              "source": "hist.system"
+            },
+            {
+              "module": "half-stat",
+              "source": "topic.answerRate"
+            }
+          ]
+        },
+        {
+          "id": "necro",
+          "tier": "full",
+          "module": "record-hero",
+          "source": "hist.necro",
+          "options": {
+            "headline": "一条被翻出来的老消息"
+          }
+        }
+      ]
+    },
+    "ending": {
+      "transition": "veil",
+      "transitionOptions": false,
+      "items": [
+        {
+          "id": "blank-close",
+          "tier": "full",
+          "module": "ornament",
+          "options": {
+            "glyph": "○",
+            "text": "到这里就结束了"
+          }
+        },
+        {
+          "id": "end",
+          "tier": "full",
+          "module": "end-card",
+          "options": {
+            "line1": "这一年的记录到此为止",
+            "line2": "明年再见"
+          }
+        }
+      ]
+    },
+    "chapter-one": {
+      "transition": "rise",
+      "transitionOptions": false,
+      "items": [
+        {
+          "group": "voice"
+        },
+        {
+          "group": "words"
+        }
+      ]
+    },
+    "chapter-two": {
+      "transition": "rise",
+      "transitionOptions": false,
+      "items": [
+        {
+          "group": "emote"
+        },
+        {
+          "group": "social"
+        },
+        {
+          "group": "people"
+        },
+        {
+          "group": "moments"
+        },
+        {
+          "group": "history"
+        }
+      ]
+    },
+    "book": {
+      "transition": "slide",
+      "transitionOptions": true,
+      "items": [
+        {
+          "group": "opening"
+        },
+        {
+          "group": "chapter-one"
+        },
+        {
+          "group": "chapter-two"
+        },
+        {
+          "group": "ending"
+        }
+      ]
+    }
+  },
+  "layout": "book"
+}

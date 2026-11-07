@@ -1,10 +1,9 @@
 // 全局状态：一份 report + 本地设置 + 令牌作用域。
 // 设计原则：所有「后端字段可能缺省」的容错都集中在这里，视图层只读规整后的数据。
 //
-// 这里曾经还有四套「页面主题」（BUILTIN_THEMES / applyTheme / loadThemes），
-// 按 §1.11 整体下架：「主题」一词从此只指报告模板（templates/<id>/）。
-// 保留下来的只有 surface 令牌分层 —— base.css 靠 data-surface 决定报告页吃深色
-// 兜底令牌、操作页吃白色令牌。这一层与「换主题」无关，删了报告页会退回白底。
+// 「主题」一词只指报告模板（templates/<id>/）。base.css 里的 surface 令牌分层
+// 与换主题无关：它靠 data-surface 决定报告页吃深色兜底令牌、操作页吃白色令牌，
+// 删了报告页会退回白底。
 
 import { computed, reactive, ref, watch } from 'vue'
 import type { BoardEntry, BoardItem, BoardView, BlockItem, BotInfo, Report, Sender, TopWord } from './types'
@@ -330,9 +329,8 @@ export function setReport(next: Report | null, source: typeof dataSource.value =
  * 现在变量写进一份只匹配 :root[data-surface="report"] 的样式表：
  * 离开报告页，这些声明根本不生效，base.css 里的浅色令牌接管。
  *
- * 注意：四套「页面主题」已经按 §1.11 下架，所以这份样式表平时是空的 ——
- * 它只在前端确实要覆盖某些报告页变量时才被写入，保留这个作用域是为了
- * 以后报告页自己调色时不再污染操作页。data-theme 也不再需要。
+ * 这份样式表平时是空的 —— 它只在前端确实要覆盖某些报告页变量时才被写入，
+ * 保留这个作用域是为了报告页自己调色时不再污染操作页。
  */
 export type Surface = 'report' | 'workspace'
 

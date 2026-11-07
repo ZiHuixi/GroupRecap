@@ -1,28 +1,32 @@
 # -*- coding: utf-8 -*-
-"""模板渲染（app/render/templates.py）与两条导出接口。
+"""模板：门面字段、素材库、单文件渲染。
 
-模板是纯静态文件（index.html + style.css + app.js + manifest.json + 共享层
-六个 js）。导出时要拼成**一份**自包含 HTML：拷到任何地方双击就能看，不需要
-后端、不需要同目录的脚本。这组用例钉住的就是「拼得完整、拼得安全、拼得对」。
+templates.py 现在只做三件事：
 
-三类风险各自对应一组用例：
+1. 把主题目录变成一个能列出来的门面行（list_templates / template_detail）；
+2. 说清一个主题有哪些模块、背景、模块组（catalog），供编辑器画「能拖什么」；
+3. 把「报告 JSON + 已经解析好的版式树 + 主题四件套」拼成一份可离线打开的单文件 HTML。
 
-* **拼不完整**：锚点对不上（模板被改过）、共享层少一个文件、内联之后仍残留
-  script src / link href —— 这几种失败在浏览器里只表现为「某块没渲染」或
-  「页面白屏」，用户根本不知道断在哪，所以必须在后端就报错；
-* **拼得不安全**：报告数据里有 </script>（群名、文件名真的可能带斜杠）会被
-  HTML 解析器当成脚本结束，整页截断；U+2028/U+2029 裸在 JS 字符串字面量里
-  会让整段脚本语法错误；
-* **拼得不对**：导出 HTML 里还留着 /api/avatar 链接（单文件版没有后端，
-  每张头像都会 404）、模板 id 拼进文件路径时越界。
+版式本身由 app/render/layout.py 的 build() 解析，**本模块不解析** —— 所以这里的
+版式夹具都是手工造的最小树，只为验证内联与锚点替换；真正的屏树规则在
+tests/test_layout.py。这也是一条契约：谁的规则谁测，渲染层不该出现第二份解析器。
 
-全部合成数据；模板目录读的是仓库里真实的 templates/emoji（渲染是纯字符串
-操作，不依赖网络与浏览器）。
+四件套是 index.html + style.css + app.js + manifest.json，外加可选的 _shared/。
+单文件版的全部风险最后都落在「拼不完整 / 拼得不安全 / 拼得不对」这三件事上：
+
+* **拼不完整**：六个锚点少一个、锚点出现两次、共享层文件缺失、内联之后仍残留
+  script src / link href —— 在浏览器里只表现为某块没渲染或白屏，必须在后端报错；
+* **拼得不安全**：报告数据里的 </script> 会截断整页，U+2028/U+2029 会让 JS 语法错；
+* **拼得不对**：单文件里不该还留着会分叉的第二份版式副本，也不该有 /api/avatar。
+
+仓库里唯一的主题是 templates/ring。它会被写作者持续调整，所以对它的用例只断言
+「装着的主题能被读出来、能被渲染出来」，绝不断言屏数 / 模块数这些会变的具体数字。
 """
 
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -30,9 +34,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app.api.jobs as jobs_module
+from app.render import layout as layout_module
 from app.render import templates as templates_module
 from app.render.templates import (
-    MAX_COLUMNS,
     TemplateError,
     default_template,
     list_templates,
@@ -40,17 +44,773 @@ from app.render.templates import (
     render,
     template_detail,
     template_dir,
-    template_pages,
     template_root,
 )
 from app.server import create_app
 from tests._helpers import leaderboard_fixture, write_export as write_qce
+
+#: 单文件里必须被换掉、换完之后一个都不许剩的六类锚点。
+STYLE_ANCHOR = '<link rel="stylesheet" href="./style.css">'
+DATA_ANCHOR = '<script src="./data.js"></script>'
+LAYOUT_ANCHOR = '<script src="./layout.js"></script>'
+APP_ANCHOR = '<script src="./app.js"></script>'
+BOOT_MARK = "__REPORT_BOOT_MANUAL__"
+
+#: 一个最小可用的主题页面：六个锚点各出现一次。
+MINI_INDEX = '''<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>小主题</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div id="deck"></div>
+<script src="../_shared/mini_util.js"></script>
+<script src="../_shared/mini_stage.js"></script>
+<script src="./data.js"></script>
+<script src="./layout.js"></script>
+<script>
+/* 启动块占位 */
+window.__REPORT_BOOT_MANUAL__ = true;
+</script>
+<script src="./app.js"></script>
+</body>
+</html>'''
 
 
 def _clear_registry() -> None:
     registry = jobs_module.REGISTRY
     with registry._lock:
         registry._jobs.clear()
+
+
+def _manifest(**overrides):
+    """一份最小主题清单：两屏（一个 full、一个 half），一层子组。"""
+
+    manifest = {
+        "standard": 1,
+        "id": "mini",
+        "name": "小主题",
+        "tagline": "一句话说清这个主题",
+        "version": "1.0.0",
+        "layout": "book",
+        "defaultTransition": "cut",
+        "transitions": {"cut": "", "fade": "fade"},
+        "theme": {"accent": "#112233", "accent2": "#445566"},
+        "backgrounds": {"split": {"tier": "half", "label": "二分"}},
+        "modules": {
+            "cover": {"tier": "full", "uses": [], "label": "封面"},
+            "rank_half": {"tier": "half", "uses": ["prim:rank"], "label": "排行"},
+        },
+        "groups": {
+            "book": {
+                "transition": "fade",
+                "transitionOptions": True,
+                "items": [
+                    {"tier": "full", "module": "cover", "id": "cover"},
+                    {
+                        "tier": "half",
+                        "background": "split",
+                        "modules": ["rank_half"],
+                        "id": "two",
+                    },
+                ],
+            }
+        },
+    }
+    manifest.update(overrides)
+    return manifest
+
+
+def _write_theme(
+    root: Path,
+    template_id: str,
+    *,
+    manifest=None,
+    index=None,
+    style=".mini { color: #112233; }",
+    app="var MINI_APP = 1;",
+):
+    """在 root 下摆一个主题四件套，返回它的目录。"""
+
+    folder = root / template_id
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "index.html").write_text(
+        MINI_INDEX if index is None else index, encoding="utf-8"
+    )
+    (folder / "style.css").write_text(style, encoding="utf-8")
+    (folder / "app.js").write_text(app, encoding="utf-8")
+    payload = _manifest() if manifest is None else manifest
+    payload.setdefault("id", template_id)
+    (folder / "manifest.json").write_text(
+        json.dumps(payload, ensure_ascii=False), encoding="utf-8"
+    )
+    return folder
+
+
+@pytest.fixture()
+def theme_root(tmp_path: Path) -> Path:
+    """一个独立的主题根目录，带两个共享层文件。"""
+
+    root = tmp_path / "templates"
+    shared = root / "_shared"
+    shared.mkdir(parents=True)
+    (shared / "mini_util.js").write_text("var MINI_UTIL = 1;\n", encoding="utf-8")
+    (shared / "mini_stage.js").write_text("var MINI_STAGE = 1;\n", encoding="utf-8")
+    _write_theme(root, "mini")
+    return root
+
+
+@pytest.fixture()
+def board():
+    """一棵手工造的版式树。render 只把它原样内联，不重新解析。"""
+
+    return {
+        "theme": "mini",
+        "mode": "default",
+        "standard": 1,
+        "transition": "cut",
+        "scenes": [
+            {
+                "id": "cover",
+                "tier": "full",
+                "background": None,
+                "modules": [{"module": "cover", "tier": "full", "source": ""}],
+                "transition": "fade",
+                "index": 0,
+                "no": "01",
+            }
+        ],
+        "issues": [],
+    }
+
+
+def _embedded(html: str, name: str):
+    """切出 window.<name> = ...; 那一段并解回 JSON。"""
+
+    mark = "window.%s = " % name
+    start = html.find(mark)
+    assert start >= 0, "单文件里没有 %s" % name
+    start += len(mark)
+    end = html.find(";\n</script>", start)
+    assert end > start, "%s 没有收尾" % name
+    return json.loads(html[start:end])
+
+
+def _assert_self_contained(html: str) -> None:
+    assert templates_module._EXTERNAL_REF.search(html) is None
+    for anchor in (STYLE_ANCHOR, DATA_ANCHOR, LAYOUT_ANCHOR, APP_ANCHOR):
+        assert anchor not in html, anchor
+
+
+# --------------------------------------------------------------- 定位
+
+
+def test_template_root_is_the_templates_dir() -> None:
+    base = template_root()
+    assert base.is_dir(), "仓库里必须有 templates/ 目录"
+    assert base.name == "templates"
+
+
+def test_template_dir_rejects_malformed_ids() -> None:
+    for bad in ("../ring", "ring/../ring", "..", "", "Ring", "a" * 40, "a.b", "_x"):
+        with pytest.raises(TemplateError):
+            template_dir(bad)
+
+
+def test_template_dir_rejects_missing_directory() -> None:
+    with pytest.raises(TemplateError):
+        template_dir("no_such_template_at_all")
+
+
+def test_template_dir_rejects_directory_without_index(theme_root: Path) -> None:
+    folder = theme_root / "bare"
+    folder.mkdir()
+    (folder / "manifest.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(TemplateError):
+        template_dir("bare", theme_root)
+
+
+def test_template_dir_returns_the_directory(theme_root: Path) -> None:
+    assert template_dir("mini", theme_root) == theme_root / "mini"
+
+
+def test_template_dir_rejects_a_root_escape(theme_root: Path) -> None:
+    """哪怕 id 形状合法，解析出来也必须仍在主题根目录之内。"""
+
+    outside = theme_root.parent / "outside"
+    outside.mkdir()
+    (outside / "index.html").write_text("<html></html>", encoding="utf-8")
+    with pytest.raises(TemplateError):
+        template_dir("outside", theme_root)
+
+
+# --------------------------------------------------------------- 清单
+
+
+def test_read_manifest_reads_the_object(theme_root: Path) -> None:
+    manifest = read_manifest(theme_root / "mini")
+    assert manifest["id"] == "mini"
+    assert manifest["layout"] == "book"
+
+
+def test_read_manifest_rejects_missing_file(theme_root: Path) -> None:
+    folder = theme_root / "empty"
+    folder.mkdir()
+    with pytest.raises(TemplateError):
+        read_manifest(folder)
+
+
+def test_read_manifest_rejects_bad_json(theme_root: Path) -> None:
+    folder = theme_root / "broken"
+    folder.mkdir()
+    (folder / "manifest.json").write_text("{not json", encoding="utf-8")
+    with pytest.raises(TemplateError):
+        read_manifest(folder)
+
+
+def test_read_manifest_rejects_non_object(theme_root: Path) -> None:
+    folder = theme_root / "listlike"
+    folder.mkdir()
+    (folder / "manifest.json").write_text("[1,2]", encoding="utf-8")
+    with pytest.raises(TemplateError):
+        read_manifest(folder)
+
+
+# --------------------------------------------------------------- 屏数
+
+
+def test_count_scenes_counts_every_declared_screen() -> None:
+    assert templates_module.count_scenes(_manifest()) == 2
+
+
+def test_count_scenes_expands_nested_groups_in_place() -> None:
+    """子组原地展开，自身不额外占一屏 —— 两屏的组嵌进组长里还是两屏。"""
+
+    manifest = _manifest(
+        groups={
+            "book": {
+                "items": [
+                    {"tier": "full", "module": "cover", "id": "a"},
+                    {"group": "part"},
+                    {"tier": "full", "module": "cover", "id": "z"},
+                ]
+            },
+            "part": {
+                "items": [
+                    {"tier": "full", "module": "cover", "id": "b"},
+                    {"tier": "full", "module": "cover", "id": "c"},
+                ]
+            },
+        }
+    )
+    assert templates_module.count_scenes(manifest) == 4
+
+
+def test_count_scenes_returns_zero_without_a_layout() -> None:
+    assert templates_module.count_scenes({}) == 0
+    assert templates_module.count_scenes(_manifest(layout="nope")) == 0
+    assert templates_module.count_scenes(_manifest(groups={})) == 0
+
+
+def test_count_scenes_stops_on_a_cycle() -> None:
+    """主题自己把组套成环时不能死循环，直接数成 0。"""
+
+    manifest = _manifest(groups={"book": {"items": [{"group": "book"}]}})
+    assert templates_module.count_scenes(manifest) == 0
+
+
+def test_count_scenes_ignores_non_object_entries() -> None:
+    manifest = _manifest(groups={"book": {"items": ["junk", 7, None]}})
+    assert templates_module.count_scenes(manifest) == 0
+
+
+# --------------------------------------------------------------- 列表
+
+
+FACADE_FIELDS = {
+    "id",
+    "name",
+    "default",
+    "tagline",
+    "version",
+    "standard",
+    "scenes",
+    "modules",
+    "backgrounds",
+    "groups",
+    "accent",
+    "accent2",
+}
+
+
+def test_list_templates_gives_the_facade_fields(theme_root: Path) -> None:
+    rows = list_templates(theme_root)
+    assert [row["id"] for row in rows] == ["mini"]
+    assert set(rows[0]) == FACADE_FIELDS
+
+
+def test_list_templates_standard_is_a_string(theme_root: Path) -> None:
+    """清单里写的是数字，门面统一给字符串 —— 前端只做展示，不解析。"""
+
+    row = list_templates(theme_root)[0]
+    assert row["standard"] == "1"
+
+
+def test_list_templates_counts_the_catalogue(theme_root: Path) -> None:
+    row = list_templates(theme_root)[0]
+    assert row["scenes"] == 2
+    assert row["modules"] == 2
+    assert row["backgrounds"] == 1
+    assert row["groups"] == 1
+
+
+def test_list_templates_carries_the_two_theme_colors(theme_root: Path) -> None:
+    row = list_templates(theme_root)[0]
+    assert row["accent"] == "#112233"
+    assert row["accent2"] == "#445566"
+
+
+def test_list_templates_standard_fields_fall_back_to_empty(theme_root: Path) -> None:
+    _write_theme(theme_root, "spare", manifest={"standard": 1})
+    row = [r for r in list_templates(theme_root) if r["id"] == "spare"][0]
+    assert row["name"] == "spare"
+    assert row["tagline"] == ""
+    assert row["version"] == ""
+    assert row["accent"] == ""
+    assert row["accent2"] == ""
+
+
+def test_list_templates_sorts_by_directory_name(theme_root: Path) -> None:
+    _write_theme(theme_root, "zeta")
+    _write_theme(theme_root, "alpha", manifest=_manifest(name="甲"))
+    assert [row["id"] for row in list_templates(theme_root)] == ["alpha", "mini", "zeta"]
+
+
+def test_list_templates_skips_underscore_and_dot_dirs(theme_root: Path) -> None:
+    _write_theme(theme_root, "_hidden")
+    _write_theme(theme_root, ".cache")
+    assert [row["id"] for row in list_templates(theme_root)] == ["mini"]
+
+
+def test_list_templates_skips_malformed_ids(theme_root: Path) -> None:
+    _write_theme(theme_root, "Bad")
+    _write_theme(theme_root, "a.b")
+    assert [row["id"] for row in list_templates(theme_root)] == ["mini"]
+
+
+def test_list_templates_skips_dirs_without_index(theme_root: Path) -> None:
+    folder = theme_root / "hollow"
+    folder.mkdir()
+    (folder / "manifest.json").write_text("{}", encoding="utf-8")
+    assert [row["id"] for row in list_templates(theme_root)] == ["mini"]
+
+
+def test_list_templates_skips_broken_manifests(theme_root: Path) -> None:
+    """一个坏主题不该让整个下拉 500，也不该出现在下拉里让用户点进去看白屏。"""
+
+    folder = theme_root / "broken"
+    folder.mkdir()
+    (folder / "index.html").write_text("<html></html>", encoding="utf-8")
+    (folder / "manifest.json").write_text("{not json", encoding="utf-8")
+    assert [row["id"] for row in list_templates(theme_root)] == ["mini"]
+
+
+def test_list_templates_returns_empty_for_a_missing_root(tmp_path: Path) -> None:
+    assert list_templates(tmp_path / "nowhere") == []
+
+
+# --------------------------------------------------------------- 详情
+
+
+def test_template_detail_is_the_facade_plus_a_catalog(theme_root: Path) -> None:
+    row = template_detail("mini", theme_root)
+    assert set(row) == FACADE_FIELDS | {"catalog"}
+
+
+def test_template_detail_catalog_lists_modules(theme_root: Path) -> None:
+    catalog = template_detail("mini", theme_root)["catalog"]
+    rows = {row["id"]: row for row in catalog["modules"]}
+    assert set(rows) == {"cover", "rank_half"}
+    assert rows["rank_half"]["tier"] == "half"
+    assert rows["rank_half"]["uses"] == ["prim:rank"]
+    assert rows["cover"]["label"] == "封面"
+
+
+def test_template_detail_catalog_module_carries_options_and_data(theme_root: Path) -> None:
+    manifest = _manifest()
+    manifest["modules"]["rank_half"] = {
+        "tier": "half",
+        "uses": ["prim:rank"],
+        "options": {"showRanks": {"type": "bool", "default": True, "label": "显示名次"}},
+        "data": {"limit": 12},
+    }
+    _write_theme(theme_root, "opt", manifest=manifest)
+    rows = {row["id"]: row for row in template_detail("opt", theme_root)["catalog"]["modules"]}
+    assert rows["rank_half"]["options"]["showRanks"]["default"] is True
+    assert rows["rank_half"]["data"] == {"limit": 12}
+
+
+def test_template_detail_catalog_module_defaults_are_empty(theme_root: Path) -> None:
+    rows = {row["id"]: row for row in template_detail("mini", theme_root)["catalog"]["modules"]}
+    assert rows["cover"]["options"] == {}
+    assert rows["cover"]["data"] == {}
+    assert rows["cover"]["uses"] == []
+
+
+def test_template_detail_catalog_lists_backgrounds(theme_root: Path) -> None:
+    catalog = template_detail("mini", theme_root)["catalog"]
+    assert catalog["backgrounds"] == [
+        {"id": "split", "tier": "half", "label": "二分"}
+    ]
+
+
+def test_template_detail_catalog_lists_groups(theme_root: Path) -> None:
+    catalog = template_detail("mini", theme_root)["catalog"]
+    assert catalog["groups"] == [
+        {"id": "book", "transition": "fade", "transitionOptions": True}
+    ]
+
+
+def test_template_detail_catalog_lists_transitions(theme_root: Path) -> None:
+    catalog = template_detail("mini", theme_root)["catalog"]
+    assert catalog["transitions"] == ["cut", "fade"]
+    assert catalog["defaultTransition"] == "cut"
+    assert catalog["layout"] == "book"
+
+
+def test_template_detail_catalog_does_not_resolve_the_layout(theme_root: Path) -> None:
+    """素材库只说「有什么」，不说「第一屏画什么」—— 后者要靠数据才解得出。
+
+    画进 catalog 会让「打开编辑器」变成必须先把报告跑完。
+    """
+
+    catalog = template_detail("mini", theme_root)["catalog"]
+    assert set(catalog) == {
+        "modules",
+        "backgrounds",
+        "groups",
+        "transitions",
+        "defaultTransition",
+        "layout",
+    }
+
+
+def test_template_detail_rejects_unknown_id(theme_root: Path) -> None:
+    with pytest.raises(TemplateError):
+        template_detail("nope", theme_root)
+
+
+def test_template_detail_tolerates_missing_sections(theme_root: Path) -> None:
+    _write_theme(theme_root, "thin", manifest={"standard": 1})
+    catalog = template_detail("thin", theme_root)["catalog"]
+    assert catalog["modules"] == []
+    assert catalog["backgrounds"] == []
+    assert catalog["groups"] == []
+    assert catalog["transitions"] == []
+    assert catalog["defaultTransition"] == ""
+    assert catalog["layout"] == ""
+
+
+# --------------------------------------------------------------- 默认主题
+
+
+def test_default_template_is_the_first_row(theme_root: Path) -> None:
+    assert default_template(theme_root) == list_templates(theme_root)[0]["id"]
+
+
+def test_default_template_raises_when_nothing_is_installed(tmp_path: Path) -> None:
+    empty = tmp_path / "templates"
+    empty.mkdir()
+    assert list_templates(empty) == []
+    with pytest.raises(TemplateError):
+        default_template(empty)
+
+
+# --------------------------------------------------------------- 组装：六个锚点
+
+
+def test_render_fills_all_six_anchors(theme_root: Path, board) -> None:
+    html = render("mini", {"meta": {"group": "测试群"}}, board, root=theme_root)
+    _assert_self_contained(html)
+    assert "<style>" in html
+    assert "window.__REPORT_DATA__ = " in html
+    assert "window.__REPORT_LAYOUT__ = " in html
+    assert "window.__REPORT_TEMPLATE__ = " in html
+
+
+def test_render_inlines_the_stylesheet(theme_root: Path, board) -> None:
+    html = render("mini", {"meta": {}}, board, root=theme_root)
+    assert ".mini { color: #112233; }" in html
+
+
+def test_render_inlines_the_theme_script(theme_root: Path, board) -> None:
+    html = render("mini", {"meta": {}}, board, root=theme_root)
+    assert "var MINI_APP = 1;" in html
+
+
+def test_render_inlines_the_data(theme_root: Path, board) -> None:
+    html = render("mini", {"meta": {"group": "测试群"}}, board, root=theme_root)
+    assert _embedded(html, "__REPORT_DATA__") == {"meta": {"group": "测试群"}}
+
+
+def test_render_inlines_the_layout(theme_root: Path, board) -> None:
+    """版式由 layout.build 算好后传进来，渲染层只负责搬进去，不再算一遍。"""
+
+    html = render("mini", {"meta": {}}, board, root=theme_root)
+    payload = _embedded(html, "__REPORT_LAYOUT__")
+    assert payload["scenes"][0]["id"] == "cover"
+    assert payload["scenes"][0]["no"] == "01"
+    assert payload["transition"] == "cut"
+
+
+def test_render_keeps_the_layout_verbatim(theme_root: Path) -> None:
+    """传什么就内联什么，渲染层不许顺手裁字段或补默认值。"""
+
+    board = {"scenes": [], "issues": [{"where": "x", "code": "y", "message": "z"}]}
+    html = render("mini", {"meta": {}}, board, root=theme_root)
+    assert _embedded(html, "__REPORT_LAYOUT__") == board
+
+
+def test_render_writes_the_boot_block(theme_root: Path, board) -> None:
+    html = render("mini", {"meta": {}}, board, root=theme_root)
+    assert "window.__REPORT_BOOT_MANUAL__ = true" in html
+    assert "window.__REPORT_STANDALONE__ = true" in html
+    assert _embedded(html, "__REPORT_TEMPLATE__")["id"] == "mini"
+
+
+def test_render_writes_the_boot_block_exactly_once(theme_root: Path, board) -> None:
+    """启动块重复 = 舞台 boot 两次 = 屏幕上是两份封面。"""
+
+    html = render("mini", {"meta": {}}, board, root=theme_root)
+    assert html.count(BOOT_MARK) == 1
+
+
+def test_render_replaces_the_placeholder_script_wholesale(theme_root: Path, board) -> None:
+    """按标记名定位整块 script：主题里那行占位注释不该残留在成品里。"""
+
+    html = render("mini", {"meta": {}}, board, root=theme_root)
+    assert "启动块占位" not in html
+
+
+def test_render_keeps_the_manual_boot_flag_set(theme_root: Path, board) -> None:
+    """必须保持手动启动，否则舞台自动 boot 与主题 app.js 会各渲染一遍。"""
+
+    html = render("mini", {"meta": {}}, board, root=theme_root)
+    assert html.find("__REPORT_BOOT_MANUAL__") < html.find("var MINI_APP = 1;")
+
+
+def test_render_no_longer_embeds_a_plan_copy(theme_root: Path, board) -> None:
+    """旧版单文件还内联一份「取舍方案」，与实际画面各说各话。
+
+    新契约里版式只由 theme + layout.build 决定，页面里不该再有第二份副本。
+    """
+
+    html = render("mini", {"meta": {}}, board, root=theme_root)
+    assert "__REPORT_PLAN__" not in html
+
+
+# --------------------------------------------------------------- 组装：共享层
+
+
+def test_render_inlines_shared_layers_in_source_order(theme_root: Path, board) -> None:
+    """顺序即依赖：主题脚本必须在共享层之后才执行。"""
+
+    html = render("mini", {"meta": {}}, board, root=theme_root)
+    util = html.find("var MINI_UTIL = 1;")
+    stage = html.find("var MINI_STAGE = 1;")
+    app = html.find("var MINI_APP = 1;")
+    assert 0 <= util < stage < app
+
+
+def test_render_raises_for_a_missing_shared_file(theme_root: Path, board) -> None:
+    index = MINI_INDEX.replace(
+        '<script src="../_shared/mini_util.js"></script>',
+        '<script src="../_shared/absent.js"></script>',
+    )
+    _write_theme(theme_root, "noshared", index=index)
+    with pytest.raises(TemplateError) as err:
+        render("noshared", {"meta": {}}, board, root=theme_root)
+    assert "absent.js" in str(err.value)
+
+
+def test_render_refuses_a_shared_file_referenced_twice(theme_root: Path, board) -> None:
+    """同一份共享层被引两次：不替主题去重，也不猜哪一处该留 —— 直接报错。
+
+    _inline_shared 的注释说「不去重、如实内联两次」，但实际走的是 _swap，
+    而 _swap 要求锚点唯一，所以第一次替换就抛错。这里钉的是**实际行为**；
+    文档与实现的这处不一致已登记在汇报里（app/render/templates.py:405-425）。
+    """
+
+    index = MINI_INDEX.replace(
+        '<script src="../_shared/mini_stage.js"></script>',
+        '<script src="../_shared/mini_util.js"></script>',
+    )
+    _write_theme(theme_root, "dup", index=index)
+    with pytest.raises(TemplateError) as err:
+        render("dup", {"meta": {}}, board, root=theme_root)
+    assert "不唯一" in str(err.value)
+
+
+# --------------------------------------------------------------- 组装：锚点错误
+
+
+@pytest.mark.parametrize(
+    "anchor",
+    [STYLE_ANCHOR, DATA_ANCHOR, LAYOUT_ANCHOR, APP_ANCHOR],
+)
+def test_render_raises_when_an_anchor_is_missing(theme_root: Path, board, anchor: str) -> None:
+    """安静地少内联一段，在浏览器里只表现为「某个块没渲染」，用户无从排查。"""
+
+    _write_theme(theme_root, "gap", index=MINI_INDEX.replace(anchor, ""))
+    with pytest.raises(TemplateError) as err:
+        render("gap", {"meta": {}}, board, root=theme_root)
+    assert "找不到锚点" in str(err.value)
+    assert anchor in str(err.value)
+
+
+def test_render_raises_when_an_anchor_appears_twice(theme_root: Path, board) -> None:
+    index = MINI_INDEX.replace(DATA_ANCHOR, DATA_ANCHOR + DATA_ANCHOR)
+    _write_theme(theme_root, "twice", index=index)
+    with pytest.raises(TemplateError) as err:
+        render("twice", {"meta": {}}, board, root=theme_root)
+    assert "不唯一" in str(err.value)
+
+
+def test_render_raises_when_the_boot_mark_is_missing(theme_root: Path, board) -> None:
+    index = MINI_INDEX.replace(
+        "<script>\n/* 启动块占位 */\nwindow.__REPORT_BOOT_MANUAL__ = true;\n</script>",
+        "",
+    )
+    _write_theme(theme_root, "noboot", index=index)
+    with pytest.raises(TemplateError) as err:
+        render("noboot", {"meta": {}}, board, root=theme_root)
+    assert BOOT_MARK in str(err.value)
+
+
+def test_render_raises_when_the_theme_files_are_unreadable(theme_root: Path, board) -> None:
+    folder = _write_theme(theme_root, "half")
+    (folder / "style.css").unlink()
+    with pytest.raises(TemplateError) as err:
+        render("half", {"meta": {}}, board, root=theme_root)
+    assert "读不出来" in str(err.value)
+
+
+# --------------------------------------------------------------- 组装：外链兜底
+
+
+def test_render_rejects_a_leftover_external_script(theme_root: Path, board) -> None:
+    """拷到别处双击就散架 —— 宁可导出时报错，也不要交出一个半截页面。"""
+
+    index = MINI_INDEX.replace(
+        DATA_ANCHOR, '<script src="https://cdn.example/x.js"></script>' + DATA_ANCHOR
+    )
+    _write_theme(theme_root, "remote", index=index)
+    with pytest.raises(TemplateError) as err:
+        render("remote", {"meta": {}}, board, root=theme_root)
+    assert "外部引用" in str(err.value)
+
+
+def test_render_rejects_a_leftover_external_style(theme_root: Path, board) -> None:
+    index = MINI_INDEX.replace(
+        STYLE_ANCHOR, '<link rel="preconnect" href="https://cdn.example">' + STYLE_ANCHOR
+    )
+    _write_theme(theme_root, "remotecss", index=index)
+    with pytest.raises(TemplateError) as err:
+        render("remotecss", {"meta": {}}, board, root=theme_root)
+    assert "外部引用" in str(err.value)
+
+
+# --------------------------------------------------------------- 组装：内联安全
+
+
+def test_render_escapes_a_closing_script_in_the_data(theme_root: Path, board) -> None:
+    """群名 / 文件名里真的会出现 </script>，裸着内联会把整页截断。"""
+
+    html = render(
+        "mini", {"meta": {"group": "</script><b>x</b>"}}, board, root=theme_root
+    )
+    assert "</script><b>x</b>" not in html
+    assert "<\\/script>" in html
+
+
+def test_render_escapes_the_line_separators(theme_root: Path, board) -> None:
+    """U+2028 / U+2029 在 JSON 里合法、在 JS 字符串字面量里是行终止符。"""
+
+    html = render("mini", {"meta": {"group": "a\u2028b\u2029c"}}, board, root=theme_root)
+    assert "\u2028" not in html
+    assert "\u2029" not in html
+    assert "\\u2028" in html
+    assert "\\u2029" in html
+
+
+def test_render_keeps_chinese_readable(theme_root: Path, board) -> None:
+    """ensure_ascii=False：一份中文报告不该为了转义凭空胖三分之一。"""
+
+    html = render("mini", {"meta": {"group": "绛云鲸栖港"}}, board, root=theme_root)
+    assert "绛云鲸栖港" in html
+    assert "\\u9752" not in html
+
+
+def test_render_has_no_avatar_urls(theme_root: Path, board) -> None:
+    """单文件版没有本机后端，/api/avatar 拷出去就是 404。"""
+
+    data = {"meta": {}, "avatars": {"10001": "a0001.webp"}}
+    html = render("mini", data, board, root=theme_root)
+    assert "a0001.webp" in _embedded(html, "__REPORT_DATA__")["avatars"].values()
+    assert "/api/avatar" not in html
+
+
+# --------------------------------------------------------------- 装着的主题（冒烟）
+
+
+def test_the_shipped_theme_is_listed() -> None:
+    """仓库里装着的主题必须能被列出来 —— 只看结构，不断言具体数字。"""
+
+    rows = list_templates()
+    assert rows, "至少要装一个主题"
+    for row in rows:
+        assert set(row) == FACADE_FIELDS
+        assert row["id"] and row["standard"] == "1"
+        assert row["scenes"] > 0
+
+
+def test_the_shipped_theme_has_a_catalog() -> None:
+    row = template_detail(list_templates()[0]["id"])
+    catalog = row["catalog"]
+    assert catalog["modules"], "主题必须声明内容模块"
+    assert catalog["groups"], "主题必须声明模块组"
+    assert catalog["layout"], "主题必须声明默认版式"
+    assert all(module["tier"] in ("full", "half", "third") for module in catalog["modules"])
+
+
+def test_the_shipped_theme_renders() -> None:
+    """真主题走一遍 render：四件套与共享层都能内联掉，成品里没有外链残留。"""
+
+    template_id = list_templates()[0]["id"]
+    board = {"theme": template_id, "mode": "default", "scenes": [], "issues": []}
+    html = render(template_id, {"meta": {"group": "测试群"}}, board)
+    _assert_self_contained(html)
+    assert "window.__REPORT_DATA__ = " in html
+    assert "window.__REPORT_LAYOUT__ = " in html
+
+
+def test_the_shipped_theme_exposes_real_transitions() -> None:
+    catalog = template_detail(list_templates()[0]["id"])["catalog"]
+    assert catalog["defaultTransition"] in catalog["transitions"]
+
+
+# --------------------------------------------------------------- 接口层
+
+
+def _wait_done(client: TestClient, report_id: str) -> None:
+    for _ in range(600):
+        body = client.get("/api/report/%s/status" % report_id).json()
+        if body.get("done"):
+            return
+        time.sleep(0.02)
+    raise AssertionError("分析没有在预期时间内完成")
 
 
 @pytest.fixture()
@@ -77,582 +837,170 @@ def report(api):
     )
     assert resp.status_code == 200, resp.text
     payload = resp.json()
-    return payload["report_id"], payload
+    report_id = payload["report_id"]
+    _wait_done(api.client, report_id)
+    return report_id, payload
 
 
-# --------------------------------------------------------------- 定位与清单
-
-
-def test_模板目录读得到真实的_emoji_模板() -> None:
-    base = template_root()
-    assert base.is_dir(), "仓库里必须有 templates/ 目录"
-    assert (base / "emoji" / "index.html").is_file()
-    assert (base / "_shared" / "engine.js").is_file()
-
-
-def test_列出模板给出前端画下拉要的字段() -> None:
-    rows = list_templates()
-    assert rows, "至少要有一个模板"
-    row = rows[0]
-    assert row["id"] == "emoji"
-    for field in ("name", "tagline", "version", "standard", "accent", "accent2"):
-        assert isinstance(row[field], str) and row[field], field
-    #: 这两个是数字，前端用来显示「30 屏 · 支持 56 块」
-    assert row["scenes"] == 30
-    assert row["supports"] == 56
-
-
-def test_默认模板是列表第一个() -> None:
-    assert default_template() == list_templates()[0]["id"]
-
-
-def test_没有模板时报错而不是返回空字符串(tmp_path: Path) -> None:
-    empty = tmp_path / "templates"
-    empty.mkdir()
-    assert list_templates(empty) == []
-    with pytest.raises(TemplateError):
-        default_template(empty)
-
-
-def test_跳过下划线开头与读不出清单的目录(tmp_path: Path) -> None:
-    base = tmp_path / "templates"
-    base.mkdir()
-    (base / "_shared").mkdir()          #: 共享层不是模板
-    broken = base / "broken"
-    broken.mkdir()
-    (broken / "index.html").write_text("<html></html>", encoding="utf-8")
-    (broken / "manifest.json").write_text("{not json", encoding="utf-8")
-    ok = base / "ok"
-    ok.mkdir()
-    (ok / "index.html").write_text("<html></html>", encoding="utf-8")
-    (ok / "manifest.json").write_text(json.dumps({"name": "好模板"}), encoding="utf-8")
-
-    rows = list_templates(base)
-    assert [r["id"] for r in rows] == ["ok"]
-
-
-# --------------------------------------------------------------- 分屏（§5.3）
-
-
-def test_模板分屏按清单原序返回全部屏() -> None:
-    """模板分屏就是 manifest.layout 的逐屏投影，顺序与屏数都要对得上。"""
-
-    manifest = read_manifest(template_dir("emoji"))
-    pages = template_pages("emoji")
-    assert len(pages) == len(manifest["layout"])
-    assert [page["id"] for page in pages] == [scene["id"] for scene in manifest["layout"]]
-
-
-def test_模板分屏每行给出编辑器要的字段() -> None:
-    """十个字段齐备；weight 缺省 50、columns 落在 1–MAX_COLUMNS。"""
-
-    page = template_pages("emoji")[0]
-    for field in ("id", "label", "title", "lede", "glyph", "accent", "weight", "columns", "blocks", "limits"):
-        assert field in page, field
-    assert page["id"] == "cover"
-    assert isinstance(page["weight"], int)
-    assert 1 <= page["columns"] <= MAX_COLUMNS
-    assert isinstance(page["blocks"], list)
-
-
-def test_模板分屏把越界的列数收成_1(tmp_path: Path) -> None:
-    """清单里写 columns=7 也不能原样透出去 —— 渲染端只认 1–4。"""
-
-    base = tmp_path / "templates"
-    base.mkdir()
-    ok = base / "ok"
-    ok.mkdir()
-    (ok / "index.html").write_text("<html></html>", encoding="utf-8")
-    layout = [
-        {"id": "cover", "blocks": [], "columns": 7},
-        {"id": "end", "blocks": [], "columns": "3"},
-    ]
-    (ok / "manifest.json").write_text(
-        json.dumps({"name": "好模板", "layout": layout}), encoding="utf-8"
-    )
-    pages = template_pages("ok", base)
-    assert [page["columns"] for page in pages] == [1, 1]
-
-
-def test_模板详情带出分屏而列表不带() -> None:
-    """列表是给下拉框用的轻量行，分屏只在详情里 —— 否则每打开一次下拉就要搬 30 屏。"""
-
-    assert "pages" not in list_templates()[0]
-    detail = template_detail("emoji")
-    assert isinstance(detail["pages"], list) and detail["pages"]
-
-
-def test_模板分屏透传占比并丢掉越界值(tmp_path: Path) -> None:
-    """manifest 里声明的 spans 要能到编辑器；越界 / 指不到块 / 非整数一律裁掉。
-
-    这条盯的是「模板写了跨列、打开编辑器却是单列」那类静默丢字段 —— 占比是
-    §2.2 的可选键，丢了不报错，只是用户看到的排版和模板作者写的不一样。
-    """
-
-    base = tmp_path / "templates"
-    base.mkdir()
-    ok = base / "ok"
-    ok.mkdir()
-    (ok / "index.html").write_text("<html></html>", encoding="utf-8")
-    layout = [
-        {
-            "id": "cover",
-            "blocks": ["a.one", "b.two", "c.three"],
-            "columns": 3,
-            #: a.one 合法；b.two 越界（4 > 3）；c.three 不是整数；zzz 指不到块。
-            "spans": {"a.one": 3, "b.two": 4, "c.three": "2", "zzz": 2},
-        },
-        #: 没写 columns 的屏按 1 列算 —— 那时 span 只能是 1，整键不落。
-        {"id": "flat", "blocks": ["a.one"], "spans": {"a.one": 2}},
-    ]
-    (ok / "manifest.json").write_text(
-        json.dumps({"name": "好模板", "layout": layout}), encoding="utf-8"
-    )
-    pages = template_pages("ok", base)
-    assert pages[0]["spans"] == {"a.one": 3}
-    assert "spans" not in pages[1]
-
-
-def test_模板分屏没写占比时一个字节都不多() -> None:
-    """仓库里的 emoji 模板没有声明 spans / specs —— 这两个键就不该出现。
-
-    老模板的输出必须逐字节不变：条件式落键（裁空不落）就是为了这个。
-    """
-
-    for page in template_pages("emoji"):
-        assert "spans" not in page
-        assert "specs" not in page
-
-
-def test_模板分屏与_plan_裁占比用同一份口径() -> None:
-    """_scene_row 与 plan_pages 都调 templates.clip_spans —— 同一份输入同一个输出。
-
-    两份各自裁形时最容易出的事故是「模板能存、用户存不了」（或反过来），而两边
-    都不报错。这里直接钉住「同一份函数」这个事实。
-    """
-
-    raw = {"a": 2, "b": 9, "c": True, "d": 1}
-    blocks = ["a", "b", "c", "d"]
-    assert templates_module.clip_spans(raw, blocks, 3) == {"a": 2, "d": 1}
-    assert templates_module.clip_spans(raw, blocks, 3) == templates_module.clip_spans(
-        raw, blocks, 3
-    )
-def test_模板分屏读不到清单时抛_TemplateError() -> None:
-    """模板目录不在 / 清单坏了 → 报错，不返回空列表（空列表会被当成「这个模板没分屏」）。"""
-
-    with pytest.raises(TemplateError):
-        template_pages("不存在的模板")
-
-
-# --------------------------------------------------------------- 路径安全
-
-
-def test_模板_id_不许带路径分隔符() -> None:
-    for bad in ("../emoji", "emoji/../emoji", "..", "", "a" * 40, "Emoji"):
-        with pytest.raises(TemplateError):
-            template_dir(bad)
-
-
-def test_模板_id_合法但目录不存在时报错(tmp_path: Path) -> None:
-    with pytest.raises(TemplateError):
-        template_dir("no_such_template")
-
-
-def test_目录里没有_index_html_就算不可用(tmp_path: Path) -> None:
-    base = tmp_path / "templates"
-    (base / "half").mkdir(parents=True)
-    (base / "half" / "manifest.json").write_text("{}", encoding="utf-8")
-    with pytest.raises(TemplateError):
-        template_dir("half", base)
-
-
-def test_清单不是_JSON_对象时报错(tmp_path: Path) -> None:
-    base = tmp_path / "templates" / "x"
-    base.mkdir(parents=True)
-    (base / "manifest.json").write_text("[1,2]", encoding="utf-8")
-    with pytest.raises(TemplateError):
-        read_manifest(base)
-
-
-def test_清单缺文件时报错(tmp_path: Path) -> None:
-    base = tmp_path / "templates" / "x"
-    base.mkdir(parents=True)
-    with pytest.raises(TemplateError):
-        read_manifest(base)
-
-
-# --------------------------------------------------------------- 内联安全
-
-
-def test_数据里的_script_闭合标签被转义() -> None:
-    """群名/文件名里真的会出现 </script>，裸着内联会把页面当场截断。"""
-
-    html = render("emoji", {"meta": {"group": "</script><b>x</b>"}})
-    assert "</script><b>x</b>" not in html
-    assert "<\\/script>" in html
-
-
-def test_行分隔符被转义成_u2028() -> None:
-    """U+2028 在 JS 里是换行符，裸在字符串字面量里会让整段脚本语法错误。"""
-
-    html = render("emoji", {"meta": {"group": "a\u2028b\u2029c"}})
-    assert "\u2028" not in html
-    assert "\u2029" not in html
-    assert "\\u2028" in html and "\\u2029" in html
-
-
-def test_中文不被转成_unicode_转义() -> None:
-    """ensure_ascii=False：一份中文报告不该为了转义凭空胖三分之一。"""
-
-    html = render("emoji", {"meta": {"group": "绛云鲸栖港"}})
-    assert "绛云鲸栖港" in html
-    assert "\\u975e" not in html
-
-
-# --------------------------------------------------------------- 组装完整性
-
-
-def test_单文件里没有任何外部引用() -> None:
-    """拷到别处双击就能开：不许留 <script src> / <link href>。"""
-
-    html = render("emoji", {"meta": {"report_id": "r1"}})
-    assert templates_module._EXTERNAL_REF.search(html) is None
-    for leftover in ("data.js", "plan.js", "app.js", "style.css", "../_shared"):
-        assert 'src="./%s"' % leftover not in html
-        assert 'href="./%s"' % leftover not in html
-
-
-def test_单文件里注入了数据_清单_头像标记() -> None:
-    html = render("emoji", {"meta": {"report_id": "r1"}, "leaderboards": {}})
-    assert "window.__REPORT_DATA__ = " in html
-    assert "window.__REPORT_TEMPLATE__ = " in html
-    assert "window.__REPORT_STANDALONE__ = true" in html
-    #: 必须保持手动启动，否则 engine 自动 boot 与 app.js 会渲染两遍
-    assert "window.__REPORT_BOOT_MANUAL__ = true" in html
-
-
-def test_单文件里没有_plan_时注入_null() -> None:
-    html = render("emoji", {"meta": {}})
-    assert "window.__REPORT_PLAN__ = null" in html
-
-
-def test_单文件里带_plan_时注入_plan() -> None:
-    plan = {"version": 2, "blocks": [{"key": "msg.count", "title": "自定义"}]}
-    html = render("emoji", {"meta": {}}, plan=plan)
-    assert "window.__REPORT_PLAN__ = " in html
-    assert "自定义" in html
-    assert "window.__REPORT_PLAN__ = null" not in html
-
-
-def test_共享层按出现顺序内联() -> None:
-    """顺序即依赖（util → manifest → primitives → engine），不能重排。"""
-
-    html = render("emoji", {"meta": {}})
-    marks = ["QQ_UTIL", "QQ_MANIFEST", "QQ_BLOCKS_PRIM", "QQ_ENGINE"]
-    positions = [html.find(m) for m in marks]
-    assert all(p >= 0 for p in positions), positions
-    assert positions == sorted(positions), positions
-
-
-def test_样式表被内联进_style_标签() -> None:
-    html = render("emoji", {"meta": {}})
-    assert "<style>" in html
-    assert "--acc" in html or "scroll-snap" in html
-
-
-def test_单文件里打开单文件开关() -> None:
-    """单文件版没有本机后端：avatarUrl 不能再拼 /api/avatar（会 404）。
-
-    注意这里断言的是**开关**，不是「文本里没有 /api/avatar 这几个字」——
-    engine.js 里那段回退分支本来就要拼这个前缀（网页版走它），源码在单文件里
-    当然还在；真正要保证的是运行期走不到它。所以另一半判据放在
-    test_单文件的数据段里没有头像链接 里。
-    """
-
-    html = render("emoji", {"meta": {"report_id": "r1"}})
-    assert "window.__REPORT_STANDALONE__ = true" in html
-    #: 开关在 engine.js 之前落盘（engine 在 boot 时才读它）
-    assert html.find("__REPORT_STANDALONE__") < html.find("QQ_ENGINE =")
-
-
-def _data_payload(html: str) -> str:
-    """把单文件里 __REPORT_DATA__ 那一行之后、下一个分号之前的内容切出来。"""
-
-    start = html.find("window.__REPORT_DATA__ = ")
-    assert start >= 0
-    start += len("window.__REPORT_DATA__ = ")
-    end = html.find(";\n", start)
-    assert end > start
-    return html[start:end]
-
-
-def test_单文件的数据段里没有头像链接() -> None:
-    """头像在数据里原样存着（a0001.webp 或裸 uin），不该被后端拼成 /api/avatar 链接。"""
-
-    data = {"meta": {"report_id": "r1"}, "avatars": {"10001": "a0001.webp"}}
-    html = render("emoji", data)
-    payload = _data_payload(html)
-    assert "a0001.webp" in payload
-    assert "/api/avatar" not in payload
-
-
-def test_锚点缺失时报错而不是安静地少内联一段(tmp_path: Path) -> None:
-    base = tmp_path / "templates"
-    tpl = base / "half"
-    tpl.mkdir(parents=True)
-    (base / "_shared").mkdir()
-    (tpl / "manifest.json").write_text("{}", encoding="utf-8")
-    #: 少 <script src="./plan.js"> 这一行
-    (tpl / "index.html").write_text(
-        '<html><head><link rel="stylesheet" href="./style.css"></head><body>'
-        '<script src="./data.js"></script>'
-        "<script>window.__REPORT_BOOT_MANUAL__ = true;</script>"
-        '<script src="./app.js"></script></body></html>',
-        encoding="utf-8",
-    )
-    (tpl / "style.css").write_text("a{}", encoding="utf-8")
-    (tpl / "app.js").write_text("// app", encoding="utf-8")
-    with pytest.raises(TemplateError) as err:
-        render("half", {"meta": {}}, root=base)
-    assert "plan.js" in str(err.value)
-
-
-def test_锚点出现两次时也报错(tmp_path: Path) -> None:
-    base = tmp_path / "templates"
-    tpl = base / "twice"
-    tpl.mkdir(parents=True)
-    (base / "_shared").mkdir()
-    (tpl / "manifest.json").write_text("{}", encoding="utf-8")
-    (tpl / "index.html").write_text(
-        '<html><head><link rel="stylesheet" href="./style.css"></head><body>'
-        '<script src="./data.js"></script><script src="./data.js"></script>'
-        "<script>window.__REPORT_BOOT_MANUAL__ = true;</script>"
-        '<script src="./plan.js"></script><script src="./app.js"></script></body></html>',
-        encoding="utf-8",
-    )
-    (tpl / "style.css").write_text("a{}", encoding="utf-8")
-    (tpl / "app.js").write_text("// app", encoding="utf-8")
-    with pytest.raises(TemplateError) as err:
-        render("twice", {"meta": {}}, root=base)
-    assert "不唯一" in str(err.value)
-
-
-# --------------------------------------------------------------- 接口层
-
-
-def test_模板列表接口(api) -> None:
+def test_templates_endpoint_lists_the_installed_themes(api) -> None:
     body = api.client.get("/api/templates").json()
     assert body["templates"], body
-    assert body["default"] == "emoji"
-    row = body["templates"][0]
-    assert row["id"] == "emoji" and row["scenes"] == 30
+    assert set(body["templates"][0]) == FACADE_FIELDS
+    assert body["default"] == body["templates"][0]["id"]
 
 
-def test_导出单文件_HTML_落盘且自包含(api, report) -> None:
-    report_id, _ = report
-    resp = api.client.post("/api/export/%s/html" % report_id)
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body["ok"] is True
-    assert body["template"] == "emoji"
-    assert body["htmlBytes"] > 0
-    saved = Path(body["htmlPath"])
-    assert saved.is_file()
-    assert saved.name.startswith(report_id + "-")
-    assert saved.suffix == ".html"
-
-    text = saved.read_text(encoding="utf-8")
-    #: 三样东西必须真的内联进去了，而不是把模板原样存一份
-    assert "window.__REPORT_DATA__ = " in text
-    assert "window.__REPORT_TEMPLATE__ = " in text
-    assert 'src="./app.js"' not in text
+def test_templates_endpoint_returns_the_catalog_in_the_detail(api) -> None:
+    template_id = api.client.get("/api/templates").json()["default"]
+    body = api.client.get("/api/templates/%s" % template_id).json()
+    assert set(body["template"]) == FACADE_FIELDS | {"catalog"}
+    assert set(body["template"]["catalog"]) == {
+        "modules",
+        "backgrounds",
+        "groups",
+        "transitions",
+        "defaultTransition",
+        "layout",
+    }
 
 
-def test_导出单文件_HTML_同时写最终报告(api, report) -> None:
-    """导出了成品 = 这份报告的最终形态定了：reports/<rid>.json 必须一起更新。"""
-
-    report_id, _ = report
-    api.client.post("/api/export/%s/html" % report_id)
-    payload = json.loads(
-        (api.data_root / "reports" / (report_id + ".json")).read_text(encoding="utf-8")
-    )
-    assert "candidate" not in payload["meta"]
-    assert payload["meta"]["top_n"] == 200
-
-
-def test_导出单文件_HTML_套用_plan(api, report) -> None:
-    """HTML 里的榜序/标题必须与导出的 JSON 逐格一致 —— 两份 plan 不能不同步。"""
-
-    report_id, _ = report
-    api.client.post(
-        "/api/plan/%s" % report_id,
-        json={"blocks": [{"key": "msg.chars", "on": False}, {"key": "msg.count", "title": "话痨榜"}]},
-    )
-    resp = api.client.post("/api/export/%s/html" % report_id)
-    assert resp.status_code == 200, resp.text
-    text = Path(resp.json()["htmlPath"]).read_text(encoding="utf-8")
-    payload = json.loads(
-        (api.data_root / "reports" / (report_id + ".json")).read_text(encoding="utf-8")
-    )
-    assert "msg.chars" not in payload["blocks"]["items"]
-    assert payload["blocks"]["items"]["msg.count"]["title"] == "话痨榜"
-    #: 数据里已经删掉的项，模板不该还画得出来
-    assert "msg.chars" not in text.split("window.__REPORT_DATA__ = ", 1)[1].split(";", 1)[0]
-
-
-def test_导出单文件_HTML_头像内联成_data_URI(api, report) -> None:
-    report_id, _ = report
-    folder = api.data_root / "candidates" / report_id / "avatars"
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "a0001.webp").write_bytes(b"RIFFxxxxWEBP")
-    path = api.data_root / "candidates" / report_id / "candidates.json"
-    candidates = json.loads(path.read_text(encoding="utf-8"))
-    candidates["avatars"] = {"10001": "a0001.webp"}
-    path.write_text(json.dumps(candidates, ensure_ascii=False), encoding="utf-8")
-
-    resp = api.client.post("/api/export/%s/html" % report_id)
-    assert resp.status_code == 200, resp.text
-    text = Path(resp.json()["htmlPath"]).read_text(encoding="utf-8")
-    assert "data:image/webp;base64," in text
-    #: 数据段里不许再出现 /api/avatar 的拼法（拷出去会 404）
-    assert "/api/avatar" not in _data_payload(text)
-
-
-def test_导出单文件_HTML_可以自己指定模板(api, report) -> None:
-    report_id, _ = report
-    resp = api.client.post("/api/export/%s/html?template=emoji" % report_id)
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["template"] == "emoji"
-
-
-def test_导出单文件_HTML_不认识模板时_503(api, report) -> None:
-    report_id, _ = report
-    resp = api.client.post("/api/export/%s/html?template=nope" % report_id)
-    assert resp.status_code == 503, resp.text
-    assert "模板" in resp.json()["detail"]
-    assert list((api.data_root / "exports").iterdir()) == []
-
-
-def test_导出单文件_HTML_拒绝非法_id(api) -> None:
-    resp = api.client.post("/api/export/%s/html" % ("x" * 80))
+def test_templates_endpoint_returns_404_for_an_unknown_theme(api) -> None:
+    resp = api.client.get("/api/templates/nope")
     assert resp.status_code == 404
-    assert list((api.data_root / "exports").iterdir()) == []
+    assert resp.json()["ok"] is False
 
 
-def test_导出单文件_HTML_候选包不存在时_404(api) -> None:
-    assert api.client.post("/api/export/20260101-nope/html").status_code == 404
-
-
-def test_导出单文件_HTML_名字可自定义(api, report) -> None:
-    report_id, _ = report
-    resp = api.client.post("/api/export/%s/html?name=%s" % (report_id, "群名"))
-    assert resp.status_code == 200, resp.text
-    saved = Path(resp.json()["htmlPath"])
-    assert saved.name == report_id + "-群名.html"
-
-# --------------------------------------------------------------- 预览（不落盘）
-
-
-def test_预览返回_HTML_本体而不是_JSON(api, report) -> None:
-    """预览的返回值就是能让 iframe 直接吃的 HTML，不经过任何文件路径。"""
+def test_preview_returns_the_html_itself(api, report) -> None:
+    """预览的返回值就是 iframe 能直接吃的 HTML，不经过任何文件路径。"""
 
     report_id, _ = report
     resp = api.client.post("/api/preview/%s/html" % report_id, json={})
     assert resp.status_code == 200, resp.text
     assert resp.headers["content-type"].startswith("text/html")
-    text = resp.text
-    assert "window.__REPORT_DATA__ = " in text
-    assert "window.__REPORT_TEMPLATE__ = " in text
-    #: 预览随时在变，缓存一层就会看到上一版
+    _assert_self_contained(resp.text)
+    assert "window.__REPORT_DATA__ = " in resp.text
+
+
+def test_preview_is_never_cached(api, report) -> None:
+    report_id, _ = report
+    resp = api.client.post("/api/preview/%s/html" % report_id, json={})
     assert "no-store" in resp.headers.get("cache-control", "")
 
 
-def test_预览不写导出目录也不写最终报告(api, report) -> None:
-    """这是预览与导出的分界线：看一眼不等于定稿。
+def test_preview_resolves_the_layout_from_the_report(api, report) -> None:
+    """报告里有 207 项，画出来的是主题声明的那些屏 —— 解出来的屏树随数据变。"""
 
-    注意 `reports/<rid>.json` 在分析跑完时就已经存在了（pipeline 写完才返回），
-    所以这里比的是**预览前后有没有被改写**，不是「有没有这个文件」。
+    report_id, _ = report
+    body = _embedded(
+        api.client.post("/api/preview/%s/html" % report_id, json={}).text,
+        "__REPORT_LAYOUT__",
+    )
+    assert body["mode"] == "default"
+    assert body["scenes"], "主题至少要解出一屏"
+    for scene in body["scenes"]:
+        assert set(scene) >= {"id", "tier", "background", "modules", "transition", "no"}
+        assert scene["tier"] in ("full", "half", "third")
+
+
+def test_preview_uses_the_plan_in_the_body(api, report) -> None:
+    """用户在编辑器里改的东西还没保存，预览必须反映屏幕上那一份。
+
+    读盘上的 plan 会让「改了没反应」，而那看起来和渲染坏了完全一样。
     """
 
     report_id, _ = report
-    exports = api.data_root / "exports"
-    final = api.data_root / "reports" / (report_id + ".json")
-    assert final.is_file(), "分析跑完就该有最终报告（pipeline 写的）"
-    before_bytes = final.read_bytes()
-    before_exports = sorted(p.name for p in exports.iterdir()) if exports.exists() else []
+    first = _embedded(
+        api.client.post("/api/preview/%s/html" % report_id, json={}).text,
+        "__REPORT_LAYOUT__",
+    )["scenes"][0]
 
-    resp = api.client.post("/api/preview/%s/html" % report_id, json={})
-    assert resp.status_code == 200, resp.text
-
-    after_exports = sorted(p.name for p in exports.iterdir()) if exports.exists() else []
-    assert after_exports == before_exports, "预览不许往 data/exports/ 里写东西"
-    assert final.read_bytes() == before_bytes, "预览不许改写 reports/<rid>.json"
-
-
-def test_预览用请求里带的_plan_而不是盘上那份(api, report) -> None:
-    """用户改完还没保存时，预览必须反映屏幕上那一份。
-
-    这条是预览存在的理由：读盘上的 plan 会让「改了没反应」，而那看起来
-    和渲染坏了完全一样。
-    """
-
-    report_id, _ = report
-    #: 盘上存一份「改过标题」的 plan
     api.client.post(
         "/api/plan/%s" % report_id,
-        json={"blocks": [{"key": "msg.count", "title": "盘上的标题"}]},
+        json={"mode": "default", "overrides": {first["id"]: {"data": {"note": "盘上的"}}}},
     )
-    #: 请求体里给一份**不同**的 plan
     resp = api.client.post(
         "/api/preview/%s/html" % report_id,
-        json={"plan": {"version": 2, "blocks": [{"key": "msg.count", "title": "屏幕上的标题"}]}},
+        json={
+            "plan": {
+                "mode": "default",
+                "overrides": {first["id"]: {"data": {"note": "屏幕上的"}}},
+            }
+        },
     )
     assert resp.status_code == 200, resp.text
-    payload = _data_payload(resp.text)
-    assert "屏幕上的标题" in payload
-    assert "盘上的标题" not in payload
+    scene = _embedded(resp.text, "__REPORT_LAYOUT__")["scenes"][0]
+    assert scene["modules"][0]["ops"]["note"] == "屏幕上的"
 
 
-def test_预览没带_plan_时退回盘上那份(api, report) -> None:
-    """请求体里没有 plan 这个键 ≠ plan 是空。前者是「没话说」，后者是「不要取舍」。"""
+def test_preview_without_a_plan_key_falls_back_to_disk(api, report) -> None:
+    """请求体里没有 plan 这个键 ≠ plan 是空。前者是「没话说」，后者是「不要改动」。"""
 
     report_id, _ = report
+    first = _embedded(
+        api.client.post("/api/preview/%s/html" % report_id, json={}).text,
+        "__REPORT_LAYOUT__",
+    )["scenes"][0]
     api.client.post(
         "/api/plan/%s" % report_id,
-        json={"blocks": [{"key": "msg.count", "title": "盘上的标题"}]},
+        json={"mode": "default", "overrides": {first["id"]: {"data": {"note": "盘上的"}}}},
     )
+
     resp = api.client.post("/api/preview/%s/html" % report_id, json={})
     assert resp.status_code == 200, resp.text
-    assert "盘上的标题" in _data_payload(resp.text)
+    scene = _embedded(resp.text, "__REPORT_LAYOUT__")["scenes"][0]
+    assert scene["modules"][0]["ops"]["note"] == "盘上的"
 
 
-def test_预览_plan_为_null_时不做任何取舍(api, report) -> None:
-    """显式传 null = 回到规格默认值，不是「读盘」。
-
-    两者在盘上有 plan 时结果完全不同，所以值得单独钉一条。
-    """
+def test_preview_plan_null_means_no_overrides(api, report) -> None:
+    """显式传 null = 回到主题的默认版式，不是「读盘」。"""
 
     report_id, _ = report
+    first = _embedded(
+        api.client.post("/api/preview/%s/html" % report_id, json={}).text,
+        "__REPORT_LAYOUT__",
+    )["scenes"][0]
     api.client.post(
         "/api/plan/%s" % report_id,
-        json={"blocks": [{"key": "msg.chars", "on": False}]},
+        json={"mode": "default", "overrides": {first["id"]: {"data": {"note": "盘上的"}}}},
     )
+
     resp = api.client.post("/api/preview/%s/html" % report_id, json={"plan": None})
     assert resp.status_code == 200, resp.text
-    #: 没做取舍 → 那条「关掉 msg.chars」的指令不该生效
-    assert "msg.chars" in _data_payload(resp.text)
+    scene = _embedded(resp.text, "__REPORT_LAYOUT__")["scenes"][0]
+    assert "note" not in scene["modules"][0]["ops"]
 
 
-def test_预览可以自己指定模板(api, report) -> None:
+def test_preview_reports_unmatched_overrides_as_issues(api, report) -> None:
+    """合不上的 override 不静默丢：按 id 记一条，前端据此提示「这处改动没生效」。"""
+
     report_id, _ = report
     resp = api.client.post(
-        "/api/preview/%s/html" % report_id, json={"template": "emoji"}
+        "/api/preview/%s/html" % report_id,
+        json={"plan": {"mode": "default", "overrides": {"ghost": {"data": {"note": "x"}}}}},
     )
     assert resp.status_code == 200, resp.text
-    assert "window.__REPORT_TEMPLATE__ = " in resp.text
+    issues = _embedded(resp.text, "__REPORT_LAYOUT__")["issues"]
+    ghost = [item for item in issues if item.get("code") == "override"]
+    assert ghost and ghost[0]["where"] == "ghost"
 
 
-def test_预览不认识模板时_503(api, report) -> None:
+def test_preview_does_not_write_anything(api, report) -> None:
+    """预览与导出的分界线：看一眼不等于定稿。"""
+
+    report_id, _ = report
+    final = api.data_root / "reports" / (report_id + ".json")
+    assert final.is_file(), "分析跑完就该有报告"
+    before_bytes = final.read_bytes()
+    exports = api.data_root / "exports"
+    before = sorted(p.name for p in exports.iterdir()) if exports.exists() else []
+
+    assert api.client.post("/api/preview/%s/html" % report_id, json={}).status_code == 200
+
+    after = sorted(p.name for p in exports.iterdir()) if exports.exists() else []
+    assert after == before, "预览不许往 exports/ 里写东西"
+    assert final.read_bytes() == before_bytes, "预览不许改写最终报告"
+
+
+def test_preview_rejects_an_unknown_theme(api, report) -> None:
     report_id, _ = report
     resp = api.client.post(
         "/api/preview/%s/html" % report_id, json={"template": "nope"}
@@ -661,19 +1009,15 @@ def test_预览不认识模板时_503(api, report) -> None:
     assert "模板" in resp.json()["detail"]
 
 
-def test_预览拒绝非法_id(api) -> None:
-    resp = api.client.post("/api/preview/%s/html" % ("x" * 80), json={})
-    assert resp.status_code == 404
+def test_preview_rejects_a_malformed_report_id(api) -> None:
+    assert api.client.post("/api/preview/%s/html" % ("x" * 80), json={}).status_code == 404
 
 
-def test_预览候选包不存在时_404(api) -> None:
-    resp = api.client.post("/api/preview/20260101-nope/html", json={})
-    assert resp.status_code == 404
+def test_preview_returns_404_for_an_unknown_report(api) -> None:
+    assert api.client.post("/api/preview/20260101-nope/html", json={}).status_code == 404
 
 
-def test_预览请求体不是对象时报_400(api, report) -> None:
-    """_json_body 的老规矩：解析失败/不是对象一律 400，别冒成 500。"""
-
+def test_preview_rejects_a_non_object_body(api, report) -> None:
     report_id, _ = report
     resp = api.client.post(
         "/api/preview/%s/html" % report_id,
@@ -682,92 +1026,100 @@ def test_预览请求体不是对象时报_400(api, report) -> None:
     )
     assert resp.status_code == 400
 
-# --------------------------------------------------------------- 出图（imagePlan）
 
-
-def test_模板列表带出图摘要(api) -> None:
-    """前端靠这一行决定「导出图片」按钮能不能点。"""
-
-    body = api.client.get("/api/templates").json()
-    row = body["templates"][0]
-    images = row["images"]
-    assert images is not None
-    assert images["count"] == 12
-    assert images["ratio"] == "3:4"
-    assert images["width"] == 1080 and images["height"] == 1440
-    #: 只暴露画下拉要的字段，整份 manifest 不进接口
-    assert set(images["cards"][0]) == {"id", "kind", "title"}
-
-
-def test_导出图片出一批_PNG(api, report) -> None:
-    """图片由模板定义版面，不是截图 —— 这条路上完全不启浏览器。"""
-
-    pytest.importorskip("PIL")
+def test_export_html_writes_a_self_contained_file(api, report) -> None:
     report_id, _ = report
-    resp = api.client.post("/api/export/%s/images" % report_id)
+    resp = api.client.post("/api/export/%s/html" % report_id)
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert body["ok"] is True
-    assert body["template"] == "emoji"
-    assert body["ratio"] == "3:4"
-    assert body["count"] == len(body["images"]) == 12
-    for row in body["images"]:
-        saved = Path(row["path"])
-        assert saved.is_file(), row
-        assert saved.suffix == ".png"
-        assert saved.name.startswith(report_id + "-emoji-")
-        assert saved.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
-        assert row["bytes"] > 1000
+    saved = Path(body["htmlPath"])
+    assert saved.is_file()
+    assert saved.suffix == ".html"
+    assert saved.name.startswith(report_id + "-")
+    assert body["htmlBytes"] > 0
+
+    text = saved.read_text(encoding="utf-8")
+    _assert_self_contained(text)
+    assert "window.__REPORT_DATA__ = " in text
+    assert "window.__REPORT_LAYOUT__ = " in text
 
 
-def test_导出图片跟着_plan_走(api, report) -> None:
-    """取舍页关掉的榜，图片里也不该出现 —— 与 HTML 用同一份最终报告。"""
+def test_export_html_summary_speaks_of_items(api, report) -> None:
+    """摘要里那一栏是「报告里有多少个分析项」，键名与报告本身对齐。"""
 
-    pytest.importorskip("PIL")
     report_id, _ = report
-    api.client.post(
-        "/api/plan/%s" % report_id,
-        json={"blocks": [{"key": "msg.chars", "on": False}]},
+    body = api.client.post("/api/export/%s/html" % report_id).json()
+    assert body["ok"] is True
+    assert body["report_id"] == report_id
+    assert isinstance(body["items"], int) and body["items"] > 0
+    assert body["topN"] == 200
+    assert "boards" not in body
+
+
+def test_export_html_accepts_an_explicit_theme_and_name(api, report) -> None:
+    report_id, _ = report
+    template_id = api.client.get("/api/templates").json()["default"]
+    resp = api.client.post(
+        "/api/export/%s/html?template=%s&name=%s" % (report_id, template_id, "群名")
     )
-    resp = api.client.post("/api/export/%s/images" % report_id)
     assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["template"] == template_id
+    assert body["name"] == report_id + "-群名.html"
+    assert Path(body["htmlPath"]).name == body["name"]
+
+
+def test_export_html_rejects_an_unknown_theme(api, report) -> None:
+    report_id, _ = report
+    resp = api.client.post("/api/export/%s/html?template=nope" % report_id)
+    assert resp.status_code == 503, resp.text
+    assert "模板" in resp.json()["detail"]
+    exports = api.data_root / "exports"
+    assert not exports.exists() or list(exports.iterdir()) == []
+
+
+def test_export_html_rejects_a_malformed_report_id(api) -> None:
+    assert api.client.post("/api/export/%s/html" % ("x" * 80)).status_code == 404
+
+
+def test_export_html_returns_404_for_an_unknown_report(api) -> None:
+    assert api.client.post("/api/export/20260101-nope/html").status_code == 404
+
+
+def test_export_html_also_settles_the_final_report(api, report) -> None:
+    """导出了成品 = 这份报告的最终形态定了，reports/<rid>.json 必须跟着更新。"""
+
+    report_id, _ = report
+    assert api.client.post("/api/export/%s/html" % report_id).status_code == 200
     payload = json.loads(
         (api.data_root / "reports" / (report_id + ".json")).read_text(encoding="utf-8")
     )
-    assert "msg.chars" not in payload["blocks"]["items"]
+    assert "candidate" not in payload["meta"]
+    assert payload["meta"]["top_n"] == 200
 
 
-def test_导出图片_拒绝非法_id(api) -> None:
-    resp = api.client.post("/api/export/%s/images" % ("x" * 80))
-    assert resp.status_code == 404
-    assert list((api.data_root / "exports").iterdir()) == []
+def test_export_html_does_not_drop_any分析项(api, report) -> None:
+    """导出只换 meta 口径、不动数据：报告里有什么分析项就是什么。"""
 
-
-def test_导出图片_候选包不存在时_404(api) -> None:
-    assert api.client.post("/api/export/20260101-nope/images").status_code == 404
-
-
-def test_模板没声明_imagePlan_时_503(api, report, tmp_path, monkeypatch) -> None:
-    """「这个模板不出图」是模板的性质，不是用户请求错，所以是 503 不是 400。"""
-
-    box = tmp_path / "plain"
-    box.mkdir(parents=True)
-    (box / "manifest.json").write_text(
-        json.dumps({"id": "plain", "name": "素模板", "supports": ["group.profile"]}),
-        encoding="utf-8",
-    )
-    (box / "index.html").write_text("<html></html>", encoding="utf-8")
-
-    real_dir = templates_module.template_dir
-
-    def fake_dir(template_id, root=None):
-        if template_id == "plain":
-            return box
-        return real_dir(template_id, root)
-
-    monkeypatch.setattr(templates_module, "template_dir", fake_dir)
     report_id, _ = report
-    resp = api.client.post("/api/export/%s/images?template=plain" % report_id)
-    assert resp.status_code == 503, resp.text
-    assert "imagePlan" in resp.json()["detail"]
-    assert list((api.data_root / "exports").iterdir()) == []
+    before = api.client.get("/api/candidates/%s" % report_id).json()["blocks"]["items"]
+    assert api.client.post("/api/export/%s/html" % report_id).status_code == 200
+    after = json.loads(
+        (api.data_root / "reports" / (report_id + ".json")).read_text(encoding="utf-8")
+    )["blocks"]["items"]
+    assert set(after) == set(before)
+
+
+def test_export_html_layout_matches_the_preview(api, report) -> None:
+    """同一份报告、同一份 plan，预览与导出解出来的屏树必须一致。"""
+
+    report_id, _ = report
+    preview = _embedded(
+        api.client.post("/api/preview/%s/html" % report_id, json={}).text,
+        "__REPORT_LAYOUT__",
+    )
+    saved = Path(api.client.post("/api/export/%s/html" % report_id).json()["htmlPath"])
+    exported = _embedded(saved.read_text(encoding="utf-8"), "__REPORT_LAYOUT__")
+    assert [scene["id"] for scene in exported["scenes"]] == [
+        scene["id"] for scene in preview["scenes"]
+    ]
