@@ -2,18 +2,14 @@
 """18 个设计单元（原语 × 展示形态）与 207 个分析项的归属。
 
 原语只是「数据形状」，不是「画法」：同一个 `rank` 至少有 6 种画法，所以模板
-兼容的最小单位是 **设计单元** = 原语 × 展示形态。这张表是
-`docs/TEMPLATE-STANDARD.md` §9.5.3 的机器可读副本，**只存声明、不存算法**。
+兼容的最小单位是 **设计单元** = 原语 × 展示形态。这张表是「原语 × 展示形态」的
+声明表，共 18 个设计单元，**只存声明、不存算法**。
 
-三条用途：
+两条用途：
 
-* `blocks.py` 把 `designUnit` 放进 `GET /api/blocks`，取舍页按它判断「当前模板吃不吃」；
-* 模板 manifest 的 `featured` / `accepts` 用的就是这里的 id；
-* 用户勾了一项、模板没单独设计它时，走 `primitives.js` 的同名默认设计。
-
-规则（§9.5.4）：`featured ⊆ accepts`；不在 `accepts` 的单元在取舍页置灰；
-每个分析项必须写 `design_unit`，不能只写 `prim` —— 只写 `prim` 时 `rank` 的
-六种形态无法区分，模板也就无法表达「我接受人物榜、不接受比值榜」。
+* `blocks.py` 把 `designUnit` 放进 `GET /api/blocks`，前端据此把它翻成人话；
+* 207 个分析项**每一项**都必须写 `design_unit`，不能只写 `prim` —— 只写 `prim` 时
+  `rank` 的六种形态无法区分，模板也就无法表达「我画人物榜、不画比值榜」。
 """
 
 from typing import Dict, Sequence, Tuple
@@ -42,7 +38,7 @@ DESIGN_UNITS: Tuple[Tuple[str, str, str, str, str], ...] = (
     ("meta", "meta", "数据质量", "小字表格，只在自检页", "导出数据的体检报告"),
 )
 
-#: 18 个设计单元 id（顺序即 §9.5.3 的表序）
+#: 18 个设计单元 id（顺序即上面 DESIGN_UNITS 的表序）
 UNIT_IDS: Tuple[str, ...] = tuple(row[0] for row in DESIGN_UNITS)
 
 #: id -> (prim, 名字, 展示形态, 一句话)

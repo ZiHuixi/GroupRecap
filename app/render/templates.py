@@ -28,8 +28,8 @@ payload 是 JSON，里面会出现替换模式字符，正则替换会吃它们 
 单文件版与网页版的唯一差别
 -------------------------
 网页版 manifest.json 走 XHR；单文件版内联成 window.__REPORT_TEMPLATE__，并把
-__REPORT_BOOT_MANUAL__ 保持为 true，只让主题自己的 app.js 启动一次 —— 否则
-舞台的自动 boot 与 app.js 的 boot 会各渲染一遍，屏幕上出现两份封面。
+__REPORT_BOOT_MANUAL__ 设为 true。舞台自身没有自动 boot 逻辑，开演由主题自己的
+app.js 检查该标志后调 QQ_STAGE.start() 完成 —— 单文件版与网页版走的都是这一步。
 """
 
 from __future__ import annotations
@@ -378,15 +378,14 @@ def _embed(value: Any) -> str:
 def _boot_block(manifest: Mapping[str, Any]) -> str:
     """启动块的正文。
 
-    __REPORT_BOOT_MANUAL__ = true 是硬约定：舞台看到它为 true 就不会自动 boot，
-    由主题自己的 app.js 调 QQ_STAGE.start() 一次。为 false 时舞台自动 boot、
-    app.js 再 boot 一次 —— 屏幕上会出现两份封面。
+    写入 `__REPORT_BOOT_MANUAL__ = true` 与内联的 `__REPORT_TEMPLATE__`。真正开演
+    由主题自己的 app.js 负责：它检查这个标志，然后调 `QQ_STAGE.start()` 一次。
+    舞台自身没有任何自动 boot 逻辑，所以这里是唯一的一次启动。
     """
 
     return (
         "<script>\n"
         "window.__REPORT_BOOT_MANUAL__ = true;\n"
-        "window.__REPORT_STANDALONE__ = true;\n"
         "window.__REPORT_TEMPLATE__ = %s;\n"
         "</script>" % _embed(dict(manifest))
     )
