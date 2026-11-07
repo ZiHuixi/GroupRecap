@@ -297,12 +297,16 @@ def test_blocks_hold_every_registered_item_in_order(tmp_path: Path) -> None:
         assert isinstance(item["payload"], dict), key
 
 
-def test_plan_rows_match_anonymised_candidate_keys(tmp_path: Path) -> None:
-    """匿名档下 plan 的行主键是假名（「群友 07」），套用必须在隐私裁剪之后。"""
+def test_anonymous_rows_use_aliases_as_keys(tmp_path: Path) -> None:
+    """匿名档下每一行的主键就是假名（「群友 07」），行上不留真实 uin。
+
+    这条以前叫「plan 的行主键要对上候选包的假名」。plan 不再碰数据之后，
+    「行主键是什么」仍然要守住 —— 值级操作（drop / rename / limit）全都按
+    这个 key 认行，key 与 name 对不上就等于勾选面板上点谁都不生效。
+    """
 
     folder = _case_dir(tmp_path, "plan_anon")
     export = write_export(folder, leaderboard_fixture(), name="测试群")
-    #: 先跑一次拿候选包，照着它的假名行主键勾一个值级覆写 + 一次删行
     probe = run_analysis(
         str(export),
         options=AnalyzeOptions(privacy_mode="share"),
@@ -312,61 +316,33 @@ def test_plan_rows_match_anonymised_candidate_keys(tmp_path: Path) -> None:
     rows = _rows(probe.candidates, "msg.count")
     assert rows, "夹具里应该有可上榜的人"
     alias = str(rows[0]["name"])
-    #: 分析项的行主键是 key（匿名档里它就是「群友 07」这种假名）；
-    #: sender_key 只属于旧榜，新体系的行上没有这个字段。
+
     assert rows[0]["key"] == alias
     #: 匿名档下行上不留真实 uin（key 与 name 都换成了假名）。
     assert rows[0].get("uin") in (None, "", alias), "匿名档不许留真实 uin"
-
-    plan = {
-        "version": 2,
-        "blocks": [
-            {"key": "msg.count", "cells": {alias: {"display": "改过的说明"}}},
-            {"key": "msg.chars", "drop": [str(rows[-1]["name"])]},
-        ],
-    }
-    result = run_analysis(
-        str(export),
-        options=AnalyzeOptions(privacy_mode="share"),
-        output_path=str(folder / "report.json"),
-        plan=plan,
-    )
-    out = _rows(result.report, "msg.count")
-    assert out[0]["name"] == alias
-    assert out[0]["display"] == "改过的说明", "匿名档下行级/值级覆写必须能命中"
-    characters = _rows(result.report, "msg.chars")
-    assert all(row["name"] != str(rows[-1]["name"]) for row in characters)
+    #: 每一行都自成一条假名，没有两行共用同一个 key。
+    keys = [row["key"] for row in rows]
+    assert len(set(keys)) == len(keys)
 
 
-def test_plan_is_applied_to_official_report_only(tmp_path: Path) -> None:
-    """plan 套在正式报告上；**候选包永远是全量** —— 取舍页要能撤回。"""
+def test_run_analysis_does_not_take_a_plan(tmp_path: Path) -> None:
+    """分析阶段不再认识 plan：数据算成什么样就是什么样，取舍是渲染时的事。
 
-    full = _run(tmp_path, "plan-none")
-    default = _run(tmp_path, "plan-default")
-    #: 显式传 None 与不传必须一模一样（老调用方一个字都不用改）
-    assert list(full.report["blocks"]["order"]) == list(default.report["blocks"]["order"])
+    v2 时代 run_analysis 有个 plan 形参，会把「关掉的项」直接从报告里删掉；
+    新契约把这个责任整个搬到 app/render/layout.py。这里钉住的是「形参没了」，
+    免得哪天又悄悄加回来 —— 加回来就意味着数据管线又和版式耦合上了。
+    """
 
-    folder = _case_dir(tmp_path, "plan-on")
-    export = write_export(folder, leaderboard_fixture(), name="测试群")
-    plan = {
-        "version": 2,
-        "blocks": [{"key": "msg.count", "title": "话痨榜（改过）"}, {"key": "msg.chars", "on": False}],
-    }
-    result = run_analysis(
-        str(export),
-        options=AnalyzeOptions(),
-        output_path=str(folder / "report.json"),
-        plan=plan,
-    )
+    import inspect
+
+    signature = inspect.signature(run_analysis)
+    assert "plan" not in signature.parameters, "run_analysis 不该再接收 plan"
+
+    result = _run(tmp_path, "no-plan")
     items = result.report["blocks"]["items"]
-    assert items["msg.count"]["title"] == "话痨榜（改过）"
-    assert "msg.chars" not in items
-    assert "msg.chars" not in result.report["blocks"]["order"]
-    #: 候选包不受 plan 影响：关掉的项还在、标题还是清单里的中性名
+    #: 正式报告与候选包的分析项集合完全一致：没有一个项被「取舍」掉。
     assert result.candidates is not None
-    candidate_items = result.candidates["blocks"]["items"]
-    assert "msg.chars" in candidate_items
-    assert candidate_items["msg.count"]["name"] == "按消息条数"
+    assert set(items) == set(result.candidates["blocks"]["items"])
 
 
 def test_filter_stats_shape(tmp_path: Path) -> None:

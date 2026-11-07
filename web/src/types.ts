@@ -209,14 +209,6 @@ export interface WordPair {
   score?: number
 }
 
-export interface Theme {
-  id: string
-  name: string
-  description?: string
-  vars?: Record<string, string>
-  builtin?: boolean
-}
-
 /* --------------------------------------------- 报告里的分析项（report.blocks） */
 // 契约在 app/render/blocks.py。报告顶层键 `blocks` = {version, order, items, errors}：
 // `order` 是展示顺序（**唯一真源**，别自己排序），`items` 是 id → 条目。
@@ -264,112 +256,224 @@ export interface BoardView {
   items: BoardItem[]
 }
 
-/* ------------------------------------------------------- 取舍（plan）数据契约 */
-// 契约在 app/render/plans.py（v2）。三条铁律：
-// ① plan 只存覆写字段，原始值永远在候选包里；
-// ② 值级只放行 name / label / display —— value 永远不许被 plan 碰到；
-// ③ v2 起没有 `boards` 段：榜级/行级/值级三层覆写**全部收进 `blocks` 条目**，
-//    一条 = 一个分析项的全部覆写。
+/* ------------------------------------------------------- 版式方案（plan）数据契约 */
+// 契约在 app/render/layout.py（LAYOUT_VERSION = 3）。
+// plan 是**用户对主题默认版式的改动记录**，不是数据筛选器：
+// 报告里有哪些分析项由数据层决定，plan 只说「怎么摆」。
+//
+// 两种模式：
+//   default = 主题的默认版式 + 按实例 id 的逐处改动（overrides）
+//   custom  = 用户自己排出的一整棵版式树（items）
+// 只有「插屏 / 删屏 / 拖排序」这类结构操作才会把模式切成 custom。
 
-/** 一行的可改字段。只改展示，不动 value。 */
-export interface PlanCell {
-  name?: string
-  label?: string
-  display?: string
+/** 值级操作（§2.4）：只改这一处怎么显示，永远不碰 value。 */
+export interface PlanOps {
+  /** 改单位（「条」「次」） */
+  unit?: string;
+  /** 改那句小字注 */
+  note?: string;
+  /** 只画前几条 */
+  limit?: number;
+  /** 要划掉的行，按 key 寻址；名次由数据层重排 */
+  drop?: string[];
+  /** 改某几行的显示文字：{ 行key: { name?/label?/who?/text? } } */
+  rename?: Record<string, Record<string, string>>
 }
 
-/**
- * 一个分析项的取舍覆写（plan v2 的唯一条目形态）。
- * 缺省 = 全用候选包原值；**没写的字段一个都不落盘**（后端 normalize 只留显式给的）。
- */
-export interface PlanBlock {
-  key: string
-  /** false = 这一项不进报告；缺省按规格里的 defaultOn 走 */
-  on?: boolean
-  /** 1-based 排位，越小越靠前。**没写 = 留在原位**（后端只重排写了 order 的项） */
-  order?: number
-  title?: string
-  unit?: string
-  /** 要删的行：按 key → sender_key → uin → name → label → word → x 逐级退化寻址 */
-  drop?: string[]
-  /** 要提到最前的行，数组顺序即最终顺序 */
-  pin?: string[]
-  cells?: Record<string, PlanCell>
+/** 一处实例的改动（overrides 的值）。data 归数据层、options 归主题。 */
+export interface PlanOverride {
+  /** 换数据源：这一块改画哪一项（§5.3「换模块不切 custom」）。能不能接由后端按模块 uses 校验 */
+  source?: string;
+  data?: PlanOps;
+  options?: Record<string, unknown>;
 }
 
-/** v1 时代的旧名（一个榜的覆写）。v2 里它与 PlanBlock 是同一个东西。 */
-export type PlanBoard = PlanBlock
-
-/**
- * 一块的逐模块配置（PLAN-SELECT §2.3）。渲染端目前只消费 unit
- * （templates/_shared/primitives.js 的 unitOf）；title 一起带着，
- * 是为了需要时不必再加一次契约。两个字段都是短文本，后端截到 60 字。
- */
-export interface PageSpec {
-  /** 显示单位，比如「条」「次」；缺省 = 用原语自带的值 */
-  unit?: string
-  /** 这块的标题覆写；缺省 = 用块自己的名字 */
-  title?: string
+/** custom 模式里的一屏。 */
+export interface PlanScreen {
+  tier: 'full' | 'half' | 'third';
+  /** 实例 id —— overrides 靠它定位，主题写了才稳定 */
+  id?: string;
+  /** full 档：这一屏就一个模块 */
+  module?: string;
+  /** 这一块画哪个分析项；只能取模块 uses 里的值 */
+  source?: string;
+  /** half / third 档：背景模块 id（背景恒占整屏） */
+  background?: string;
+  /** half / third 档的槽位：模块 id 字符串，或带 source/data/options 的对象 */
+  modules?: (string | PlanSlot)[];
+  data?: PlanOps;
+  options?: Record<string, unknown>;
 }
 
-/**
- * 一屏（模块化编辑器的最小单位，PLAN-207 §5.3）。
- * id 会拼进 DOM，所以后端用 PAGE_ID_RE 严格校验形状。
- */
-export interface PlanPage {
-  id: string
-  /** 这一屏放哪些分析项。空数组 = 这一屏暂时没内容（中间屏会被引擎跳过） */
-  blocks: string[]
-  /** 一屏几列，1–4；缺省 = 模板里这屏的默认值 */
-  columns?: number
-  /**
-   * 屏内每块跨几列（PLAN-SELECT §2.2）：`{ blockId: 1..columns }`。
-   * **可选**，缺省 = 每块 1 列（= 加这条契约之前的行为，逐字节一致）。
-   * key 必须在这一屏的 blocks 里；裁形逻辑与后端 plans.py 的 `_page_spans` 逐条对齐。
-   */
-  spans?: Record<string, number>
-  /**
-   * 逐模块配置（PLAN-SELECT §2.3）：`{ blockId: PageSpec }`。
-   * **可选**，缺省 = 用块自带的值（原语自己的单位 / 标题）。
-   * key 必须在这一屏的 blocks 里；裁形逻辑与后端 templates.py 的 `clip_specs`
-   * 逐条对齐（plans.py 的 plan_pages 与 templates.py 的 _scene_row 共用那一份）。
-   */
-  specs?: Record<string, PageSpec>
-  /** 排序权重，越大越靠前；缺省 = 模板里这屏的默认值 */
-  weight?: number
-  label?: string
-  title?: string
-  lede?: string
-  glyph?: string
-  accent?: string
+/** 背景模块里的一个槽。 */
+export interface PlanSlot {
+  module: string;
+  source?: string;
+  data?: PlanOps;
+  options?: Record<string, unknown>;
 }
 
-/** 两种取舍模式（PLAN-207 §5.2）。闭集，后端认不出来就当作没写。 */
-export type PlanMode = 'standard' | 'custom'
+/** custom 模式里的一层组。 */
+export interface PlanGroup {
+  group: string;
+  items: PlanNode[];
+  transition?: string;
+}
+
+/** 版式树的一个节点：要么是组，要么是一屏。 */
+export type PlanNode = PlanGroup | PlanScreen;
 
 export interface Plan {
-  version: number
-  /** 全部覆写。**空数组等价于不写这个键** —— 没记录的项按 defaultOn 走。 */
-  blocks?: PlanBlock[]
-  /**
-   * 这次取舍用的是哪个模板。导出时模板优先级 = 本次 query > plan.template > 默认。
-   * 不写 = 沿用后端默认模板。
-   */
-  template?: string
-  /**
-   * 取舍模式：standard = 模板 standard_items 说了算（用户什么都不用动）；
-   * custom = 模板集合 ∪ 兜底 − unsupported（模板没设计的项也进报告）。
-   * **不写 mode = 走 v2 的逐项覆写规矩**（完全按 defaultOn，模板不参与）。
-   */
-  mode?: PlanMode
-  /**
-   * 模块化编辑器（PLAN-207 §5.3）排出来的分屏。
-   * **不写 = 照模板 manifest 的 layout 排**（老行为，一个字节都不变）；
-   * **空数组 = 用户把屏全删了**，是显式状态，与「没写」不是一回事。
-   * 这一段只描述排版，内容永远来自候选包 + blocks 段。
-   */
-  pages?: PlanPage[]
+  version: number;
+  /** 这份版式属于哪个主题。换主题后对不上，后端会记一条 issue 并回退默认版式。 */
+  theme?: string;
+  mode?: 'default' | 'custom';
+  /** default 模式：按实例 id 的逐处改动 */
+  overrides?: Record<string, PlanOverride>;
+  /** custom 模式：整棵版式树 */
+  items?: PlanNode[];
 }
+
+/* --------------------------------------------- 主题素材库（GET /api/templates/{id}） */
+// 编辑器左栏「能拖什么」的唯一来源：模块、背景、组、过渡名全部由主题声明，
+// 前端不自己发明这套集合。
+
+/** 主题声明的一个内容模块。 */
+export interface ThemeModule {
+  id: string;
+  tier: 'full' | 'half' | 'third';
+  label?: string;
+  /** 能承接哪些分析项：具体 id 或 prim:<原语> */
+  uses: string[];
+  /** 自定义选项的声明（七种类型，由主题声明 default + label） */
+  options?: Record<string, ThemeOption>;
+  /** 主题给的默认值级操作 */
+  data?: PlanOps;
+}
+
+/** 主题声明的一个背景模块（恒占整屏，开 2 或 3 个槽）。 */
+export interface ThemeBackground {
+  id: string;
+  tier: 'half' | 'third';
+  label?: string;
+}
+
+/** 主题声明的一个模块组。 */
+export interface ThemeGroup {
+  id: string;
+  transition?: string;
+  transitionOptions?: boolean;
+}
+
+/** 主题声明的一个自定义选项。七种类型封死，不许放函数名或代码。 */
+export interface ThemeOption {
+  type: 'text' | 'longtext' | 'number' | 'range' | 'bool' | 'select' | 'color';
+  label: string;
+  default?: unknown;
+  hint?: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  choices?: { value: string; label: string }[];
+}
+
+/** 主题素材库。 */
+export interface ThemeCatalog {
+  modules: ThemeModule[];
+  backgrounds: ThemeBackground[];
+  groups: ThemeGroup[];
+  transitions: string[];
+  defaultTransition: string;
+  /** 顶层组 id */
+  layout: string;
+}
+
+/* ------------------------------------------ 屏树（POST /api/layout/{id} 的返回） */
+// 这是**后端解出来的结果**，不是用户输入。编辑器左栏的屏卡、齿轮面板、拖拽落点
+// 判定全读它 —— 前端不再自己解析一遍主题清单，解析只有 app/render/layout.py 一份。
+
+/** 一个模块实例画了哪几行。齿轮面板的「数据」页据此列出可勾掉的行。 */
+export interface InstanceOutline {
+  /** 承载序列的键（rows / pairs / words …）；无序列的原语为空串 */
+  slot: string;
+  /** 一共多少行（可能多于 rows.length，界面上要显示「显示前 N 条，共 M 条」） */
+  count: number;
+  rows: { key: string; label: string }[];
+}
+
+/** 屏树里的一个模块实例（已解析完：画哪一项、有哪些可调值）。 */
+export interface LayoutInstance {
+  module: string;
+  tier: 'full' | 'half' | 'third';
+  /** 这一块画的分析项 id；装饰模块为空串 */
+  source: string;
+  /** 那一项的原语（决定齿轮面板能开哪些操作）；装饰模块为空串 */
+  prim: string;
+  /** 已合并的默认值与用户改动 */
+  ops: PlanOps;
+  options: Record<string, unknown>;
+  outline: InstanceOutline;
+}
+
+/** 屏树里的背景模块（恒占整屏，开 2 或 3 个槽）。 */
+export interface LayoutBackground {
+  module: string;
+  tier: 'half' | 'third';
+  options: Record<string, unknown>;
+}
+
+/** 屏树里的一屏。 */
+export interface LayoutScene {
+  id: string;
+  /** 两位屏号（「01」），由后端按最终顺序编，不是 plan 里写的 */
+  no: string;
+  index: number;
+  tier: 'full' | 'half' | 'third';
+  /** 已算好的过渡名（同组内用组的、跨组用默认的） */
+  transition: string;
+  /** 这一屏属于哪个模块组（编辑器物化时靠它精确还原分组，压平后别处拿不到） */
+  group: string;
+  /** 组自己声明的过渡名（与这一屏实际用的 transition 不一定相同） */
+  groupTransition: string;
+  background: LayoutBackground | null;
+  modules: LayoutInstance[];
+}
+
+/** 一条解析期问题（某屏某处引用失效之类）。编辑器直接显示，不中断。 */
+export interface LayoutIssue {
+  where: string;
+  code: string;
+  message: string;
+}
+
+/** 一种原语能做什么。键是原语名（rank / person / …）。 */
+export interface PrimCapability {
+  /** 开放哪几种值级操作 */
+  ops: string[];
+  /** 承载序列的键；无序列的原语为 null */
+  slot: string | null;
+  /** 可以按行改写的文本字段 */
+  rename: string[];
+  /** 只取前 N 条的合法区间；不许 limit 的原语为 null */
+  limit: { min: number; max: number } | null;
+}
+
+/** POST /api/layout/{id} 的返回。 */
+export interface LayoutResult {
+  report_id: string;
+  theme: string;
+  mode: 'default' | 'custom';
+  standard: number;
+  /** 默认过渡名 */
+  transition: string;
+  scenes: LayoutScene[];
+  issues: LayoutIssue[];
+  /** 编辑器不写死任何一项能力，全照这张表生成表单 */
+  capabilities: Record<string, PrimCapability>;
+  /** 后端实际用的那份 plan（规范化之后），编辑器拿它对齐自己的本地状态 */
+  plan: Plan | null;
+}
+
 
 /* ----------------------------------------------------- 分析项目录（GET /api/blocks） */
 // 契约在 app/render/blocks.py：207 项 / 23 域，前端不硬编码任何一项。
@@ -398,8 +502,8 @@ export interface BlockSpec {
   cost: string
   /** 设计单元（18 个之一）：原语 × 展示形态，模板按它决定「单独设计」还是「默认设计」 */
   designUnit: string
-  /** 默认是否进报告；试验档（struct / cross / qa 三组）默认 false */
-  defaultOn: boolean
+  /** 试验档（struct / cross / qa 三组）：默认不参与计算 */
+  trial: boolean
 }
 
 /** 一个设计单元（GET /api/blocks 的 units 段里的一项）。 */
@@ -416,7 +520,8 @@ export interface DesignUnit {
 export interface BlockDomain {
   key: string
   name: string
-  defaultOn: boolean
+  /** 试验档（struct / cross / qa 三组） */
+  trial: boolean
   count: number
 }
 

@@ -4,7 +4,7 @@ import { startHeartbeat } from './alive'
 import { router } from './router'
 import { setReport } from './store'
 import { looksLikeReport } from './api'
-import './themes/index.css'
+import './themes/base.css'
 
 createApp(App).use(router).mount('#app')
 

@@ -128,7 +128,6 @@ def start_job(
     options: AnalyzeOptions,
     output_path: str,
     on_success: Optional[Callable[[Any], None]] = None,
-    plan: Optional[Dict[str, Any]] = None,
     cache: Optional[RunCache] = None,
     job: Optional[Job] = None,
 ) -> Job:
@@ -138,7 +137,6 @@ def start_job(
     写进 SQLite 索引 —— 写库是「锦上添花」的旁路，所以这里刻意用 try/except 兜住：
     索引写失败不能把一次成功的分析变成失败任务。
 
-    plan 是取舍偏好（重新分析时把用户在取舍页改的那份带上，让流水线直出成品）；
     cache 是上一轮的中间结果，配合 ``RunCache.prepare()`` 只重跑真正变了的那几层。
     job 传进来就复用它（重新分析沿用同一个 job，SSE 不用重连）。
     """
@@ -170,7 +168,6 @@ def start_job(
                 output_path=output_path,
                 progress=on_progress,
                 should_stop=job.cancel_flag.is_set,
-                plan=plan,
                 cache=cache,
             )
             job.report = result.report

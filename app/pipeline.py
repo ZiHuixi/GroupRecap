@@ -51,7 +51,6 @@ from .ingest.identity import build_identity_index
 from .ingest.privacy import PrivacyPolicy, apply_privacy
 from .ingest.qce import load_export
 from .render.avatars import load_avatars
-from .render.plans import apply_plan
 from .render.report import TimingBreakdown, build_report
 
 #: 十四段的顺序与「预估占比」。占比只用来把进度条做得像回事：
@@ -582,7 +581,6 @@ def run_analysis(
     output_path: Optional[str] = None,
     progress: Optional[ProgressFn] = None,
     should_stop: Optional[StopFn] = None,
-    plan: Optional[Dict[str, object]] = None,
     cache: Optional[RunCache] = None,
 ) -> AnalysisResult:
     """跑完整流程并把 report.json 写到 output_path（缺省写到内存不落盘）。
@@ -590,9 +588,8 @@ def run_analysis(
     should_stop 是一个「取消探针」：每个段边界问一次，返回 True 就抛
     AnalysisCancelled，此时**磁盘上不会留下任何文件**（落盘是最后一段）。
 
-    plan 是取舍偏好（见 app/render/plans.py）：给了就套在**正式报告**上，
-    候选包永远是全量 —— 取舍页要能撤回到「什么都没改」，所以候选包不能被
-    上一轮的 plan 污染。不给就是全量直出，与 v2 一致。
+    这里**不认识版式**：报告只负责把全部算出来的分析项摆出来（items 里有什么
+    就是什么），哪一项画进报告、画成什么样，全是主题与版式的事（app/render/layout.py）。
     """
 
     opt = options or AnalyzeOptions()
@@ -1177,13 +1174,6 @@ def run_analysis(
     report, privacy_stats = apply_privacy(report, policy, avatar_by_uin=avatar_data)
     report["meta"]["privacy"] = privacy_stats.as_dict()
     report["report_id"] = rid
-
-    #: 取舍偏好要**在隐私裁剪之后**才套：plan 是照着候选包勾出来的，而候选包
-    #: 已经过同一条 apply_privacy —— 匿名档里行主键是「群友 07」这种假名，
-    #: 裁之前套上去会一个都命中不了（榜级开关照旧生效，行级/值级会静默失效）。
-    #: 无条件套一遍（plan 可能是 None）：项级默认值属于规格 —— struct / cross /
-    #: qa 三组「试验档」默认关，没给 plan 也不等于 207 项全上。
-    report = apply_plan(report, plan)
 
     # ---- 13.5 候选包（宽口径的第二份 report，头像换成文件名）
     #: 取舍界面要的是「还没剪的素材」：榜单 200 行、热词 freq>=5 全量、接龙与复读

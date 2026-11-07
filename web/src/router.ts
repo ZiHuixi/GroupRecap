@@ -33,7 +33,7 @@ export const router = createRouter({
       meta: { title: '候选' }
     },
     {
-      // 取舍页（Phase B）：勾选 + 调参 + 改值，导出前把 plan 存到后端。
+      // 取舍页（Phase B）：两栏编辑器 —— 左边素材库、右边实时预览，版式与数据改动都存成 plan。
       path: '/select/:id',
       name: 'select',
       component: () => import('./views/Select.vue'),

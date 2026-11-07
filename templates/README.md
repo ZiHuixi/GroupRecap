@@ -1,15 +1,15 @@
-# 报告模板目录（`templates/`）
+# 报告主题目录（`templates/`）
 
-> 这里放**报告模板**：每份模板 = 一份 `manifest.json`（声明） + 一个渲染器（消费候选包 + 取舍 plan）。
-> 标准全文在 [`docs/TEMPLATE-STANDARD.md`](../docs/TEMPLATE-STANDARD.md)，块 ID 全集在
-> [`docs/DATA-CATALOG.md`](../docs/DATA-CATALOG.md)。**这份文件只讲「怎么在这个目录里干活」。**
+> 这里放**报告主题**：一份主题 = 一个目录，里面四件文件（`manifest.json` / `index.html` /
+> `style.css` / `app.js`），外加可选的 `DESIGN-NOTES.md`。
+> **契约全文在 [`docs/THEME-CONTRACT.md`](../docs/THEME-CONTRACT.md) —— 这份文件只讲「怎么在这个目录里干活」。**
 
 ---
 
 ## 0. 一句话
 
-后端算数，目录决定有哪些数据，plan 决定取舍，**模板只决定排序 / 字号 / 配色 / 动效**。
-模板不许自己扫原始导出，不许发明数据块，不许绕过 plan。
+后端算数、数据层给好每项的 payload、布局引擎算好屏树，**主题只决定「这一屏长什么样」**。
+主题不许自己扫原始导出，不许发明数据，不许改数值（`value` 永远不许碰）。
 
 ---
 
@@ -17,142 +17,127 @@
 
 ```
 templates/
-  _shared/                  # 四层共享代码，顺序即依赖
+  _shared/                  # 三层共享代码，顺序即依赖
     util.js                 #   DOM 构造（零 innerHTML）/ 数字单位 / 头像文件名解析
-    manifest.js             #   白名单式 manifest 校验（PLAN-207 §5.1）+ planScenes
-    primitives.js           #   12 原语的默认设计（模板没有专属设计时走这里）
-    engine.js               #   装配：applyPlan → planScenes → 逐屏渲染 + 翻页导航
-  emoji/                    # 内置模板（表情年报，30 屏）
-    manifest.json
-    index.html
-    style.css
-    app.js                  #   启动器：拿 manifest → boot → 挂「表情优先 / 数据优先」预设按钮
-    data.js                 #   仅本地预览用（真实导出时由后端注入 __REPORT_DATA__）
-    plan.js                 #   仅本地预览用（真实导出时由后端注入 __REPORT_PLAN__）
+    primitives.js           #   12 原语的默认画法（主题没做专属设计时走这里）
+    stage.js                #   舞台：逐屏挂载、翻页、过渡、失败兜底
+  ring/                     # 默认主题（暖金年轮，manifest 里 "default": true）
+    manifest.json           #   声明：模块 / 背景 / 组 / 默认版式
+    index.html              #   四行骨架 + 五个注入锚点
+    style.css               #   外观
+    app.js                  #   特有画法（SPECIAL 表）+ 启动
+  min/                      # 极简主题（10 行 CSS、61 行 JS，验证「少写也能出报告」）
+  grid/                     # 冷色网格主题（与 ring 的暖金对立，验证「同一数据两副面孔」）
 ```
 
 `index.html` 的引用顺序不能改：
-`style.css` → `data.js` → `plan.js` → `util` → `manifest` → `primitives` →
-（一段设 `__REPORT_BOOT_MANUAL__` 的启动块）→ `engine` → `app.js`。
-**`engine.js` 必须排在数据/渲染层之后**，它一加载就去取 `window.QQ_UTIL` / `QQ_MANIFEST` / `QQ_BLOCKS_PRIM`。
+`style.css` → `/../_shared/util.js` → `/../_shared/primitives.js` → `/../_shared/stage.js` → `/app.js`。
+**`stage.js` 必须排在 `app.js` 之前** —— 它一加载就取 `window.QQ_UTIL` / `QQ_BLOCKS_PRIM` 并挂 `QQ_STAGE`。
 
-旧的目录块体系（`catalog.js` 60 个块 + `blocks-core.js` + `blocks-emoji.js`）已随 PLAN-207 退场：
-现在模板**只认 12 原语**（rank / pairs / dist / person / stat / record / series / compare / meta / graph /
-cloud / calendar），`engine.js:rendererFor(kind)` 只查 `QQ_BLOCKS_PRIM[kind]`，没有任何目录块回退。
+后端 `app/render/templates.py` 按**出现顺序**逐个内联 `_shared/*.js`（不排序、不去重），
+所以想加共享层文件，只在 `index.html` 里加一行脚本标签即可，**不用改 Python**。
 
 ---
 
-## 2. 加一份新模板
+## 2. 加一份新主题
 
-1. 复制 `emoji/` 成 `templates/<新 id>/`，`id` 必须匹配 `^[a-z][a-z0-9-]{1,31}$` 且**等于目录名**
-   （`manifest.json` 里写错 id，加载器会直接拒绝，见 §2.1 第二条）。
-2. 改 `manifest.json` 的 `name` / `tagline` / `theme` / `layout`，以及白名单三张表
-   `standard_items` / `adapted` / `unsupported`。**白名单式（PLAN-207 §5.1）：没提到的项自动走 `fallback`，
-   新增项永远不会让老模板校验失败。** 必填键只有 `standard` / `id` / `name` / `tagline` / `version` /
-   `theme` / `layout` 七个；`supports` / `requires` / `levels` / `recommended` 都变可选。
-   `supports` 仍然保留 —— 后端 `app/render/templates.py` 用它报「N 屏 · 支持 M 项」计数，
-   `app/render/images.py` 校验 `imagePlan.cards[].blocks` 必须 ⊆ `supports`。
-3. `app.js` 里的 `PRESETS` / `applyPreset` 是**这一份模板自己的预设**，新模板要重写（别留着 emoji 的权重表）。
-4. 改完把 `index.html` 拖进浏览器（或 `python -m app.main --port 8899` 后访问 `/templates/<id>/`）验一遍：
-   控制台零报错、`window.__TEMPLATE_READY__ === true`、`window.__TEMPLATE_SCENES__` 的屏序符合预期。
-5. 跑 `POST /api/export/<rid>/html?template=<id>` 出一次单文件，再用 `file://` 直开验一遍 ——
-   单文件版**没有后端**，任何「拼 `/api/...` 链接」的写法都会 404。
+1. 复制 `min/`（最小可跑）或 `ring/`（完整示范）成 `templates/<新 id>/`。
+   `id` 必须匹配 `/^[a-z][a-z0-9-]{1,31}$/` 且**等于目录名**，清单里写错会被加载器直接跳过。
+2. 改 `manifest.json`：`id` / `name` / `tagline` / `version` / `standard: 1`，以及四张表
+   `modules`（模块）/ `backgrounds`（背景）/ `groups`（模块组）/ `layout`（默认版式）。
+   形状见 THEME-CONTRACT §3.2；模块的 `tier` 只能是 `full` / `half` / `third`。
+3. 写 `app.js`：**只写「特有画法」**。能走 `QQ_BLOCKS_PRIM` 的就别自己画；
+   真需要定制（封面、时环、热格这类）才在 `SPECIAL` 表里加一个函数。
+   `stage.js` 已经把「一次只画一屏、换屏、过渡、出错」全包了，主题不碰这些。
+4. 三个 DOM 属性必须写（编辑器靠它们定位，见 THEME-CONTRACT §3.8.1）：
+   `/data-scene`（每屏顶层元素）／`data-mod`（**每一个模块**画出来的元素，特有画法分支也要写）／
+   `/data-bg`（背景模块的框）。缺一个，编辑器里就点不开那一处。
+5. 验：`POST /api/preview/<rid>/html` body `/{"template":"<id>"}` 返回 200；
+   再看 `POST /api/layout/<rid>` 的 `issues` 数组，**每一条都要能读懂并认账**。
+6. 想当默认主题就在 `manifest.json` 里写 `/{"default": true}`（只该有一份有；都没写时按 id 字母序取第一个）。
 
 ---
 
 ## 3. 单文件导出是怎么来的（`app/render/templates.py`）
 
-`POST /api/export/{report_id}/html?template=<id>&name=<文件名>` 一条路由做完五件事：
+`render()` 只做六件事，全部是「找到锚点、换掉」。`_swap()` 要求锚点**恰好出现一次**，
+多一处少一处都直接抛 `TemplateError`：
 
-| 步骤 | 做什么 | 为什么 |
-|---|---|---|
-| 1 | 读候选包 → 套 plan → 头像换 data URI → 收尾 meta | 与 `POST /api/export/{id}` 共用 `_build_final_report`，**同一份取舍** |
-| 2 | 覆盖写回 `reports/<rid>.json` | 导出后刷新页面看到的是取舍结果 |
-| 3 | `templates.render()` 把 `index.html` 的每一处外链换成内联 | 单文件版要能拷到任何地方、`file://` 直开 |
-| 4 | 注入 `__REPORT_DATA__` / `__REPORT_PLAN__` / `__REPORT_TEMPLATE__` / `__REPORT_AVATAR_INLINE__` | 数据、取舍、清单、头像内联开关 |
-| 5 | 组装完做一次「还有没有残留 `<script src>` / `<link href>`」检查 | 漏一处就是断网即白屏 |
+| 步 | 换什么 | 锚点 |
+|---:|---|---|
+| 1 | 样式 | `<link rel="stylesheet" href="./style.css">` |
+| 2 | 共享层 | `index.html` 里每一行 `<script src="../_shared/xxx.js"></script>` |
+| 3 | 数据 | `<script src="./data.js"></script>` |
+| 4 | 屏树 | `<script src="./layout.js"></script>` |
+| 5 | 主题脚本 | `<script src="./app.js"></script>` |
+| 6 | 启动块 | 含 `/__REPORT_BOOT_MANUAL__` 的那一段 `<script>` |
 
-内联顺序与 `index.html` 里的出现顺序一致（`_shared/*.js` 按正则**逐个收集**，不写死文件名），
-所以新增共享层文件只要在 `index.html` 里加一行 `<script src="../_shared/xxx.js"></script>` 即可，
-**不用改 Python**。
+最后还会扫一遍「有没有残留的外链脚本与样式表」，有就抛错 ——
+单文件版要能拷到任何地方、`file://` 直开，漏一处就是断网即白屏。
 
-拼接一律用 `indexOf` + 切片（`_swap`），**不用 `str.replace`** —— payload 里出现 `$&` / `$'` 会被当成
-替换模式展开（这个坑在 `_archive/old-trees/design/build-single.js` 上踩过一次）。
+拼接一律用 `indexOf` + 切片，**不用 `str.replace`** —— 数据里出现 `$&` 会被当成替换模式展开。
 
 ---
 
 ## 4. 头像：网页版走接口，单文件版走 data URI
 
-- 候选包里的 `avatars` 是 `{ "uin 或 sender_key": "a0001.webp" }`，**只是文件名**。
-- 网页版：`engine.js` 的 `avatarUrlFn(rid)` 拼成 `/api/avatar/{report_id}/{name}`。
-- 单文件版：导出接口把 `avatars` 整份换成 `data:image/webp;base64,...`，并设 `__REPORT_AVATAR_INLINE__ = true`，
-  `avatarUrlFn` 见到它就直接返回原值，**不再拼链接**。
-- 两种形态都走 `util.js` 的 `avatarFile(avatars, row)` 解析文件名，回退链是 `uin → sender_key → name` ——
-  与后端 `plans.py` 的 `_row_key` 一致（隐私档匿名化后 `sender_key` 会被清空，只靠它会让行级取舍失配）。
+- 数据里的 `avatars` 是「uid → 文件名」的映射，**只是文件名**。
+- 网页版：`QQ_STAGE.avatarUrl(uid)` 拼成 `/api/avatar/{report_id}/{name}`。
+- 单文件版：导出接口把 `avatars` 整份换成 `data:image/webp;base64,...` 并置 `/__REPORT_AVATAR_INLINE__`，
+  `avatarUrl` 见到它就原样返回，**不再拼链接**。
+- 两种形态都走 `util.js` 的 `avatarFile(avatars, row)` 解析文件名，回退链 `uin → sender_key → name`。
 
 ---
 
-## 5. 取舍（plan）在模板里怎么生效
+## 5. 主题不许碰的东西
 
-模板只做三件事，**`value` 永远不许碰**：
-
-| plan 字段 | 模板怎么用 |
+| 不许 | 为什么 |
 |---|---|
-| `boards[].on === false` | 这一榜从数据里整个剔除（`engine.js:applyPlan`） |
-| `boards[].order` | **有显式数字 order 才重排**，没写的保持候选包原键序 |
-| `boards[].title` / `unit` | 覆写标题与单位，覆写过才打 `customTitle: true` |
-| `boards[].drop` / `pin` | 删行 / 置顶，行主键走 `rowKey`（`sender_key → uin → name`） |
-| `boards[].cells[].name` / `.display` | 只改「显示名」与「那格显示文本」，**`value` 不动**，改完 `rank` 重编 |
-
-`engine.js` 的 `applyPlan` 是 `app/render/plans.py` 的本地镜像，**改一边必须改另一边**，
-否则取舍页的预览与导出的单文件会逐格对不上。
+| 改 payload 里的数值 | 数值是算出来的，改一格就是骗人（契约 §2.4.3） |
+| 自己截断而不说 | 截断处必须写「显示前 N 条，共 M 条」 |
+| 读原始导出 / 调用后端接口 | 主题只拿到注入好的数据 |
+| 依赖编辑器的 class 名 | 编辑器只承诺 `data-scene` / `data-mod` / `data-bg` 三个属性 |
+| 在 JS 里排屏序 | 屏序由布局引擎算好，主题照单画 |
 
 ---
 
-## 6. 容量上限（`limits`）
+## 6. 三条不能破的约定
 
-模板可以比后端更保守（后端行级上限 `MAX_ROWS=20000`）。渲染器**必须**自己截断，
-并在截断处写明「显示前 N 行 / 前 N 人 / 前 N 张」—— 静默截断等于骗人。
-
-渲染器认得的键：`maxRowsPerBoard` / `maxCellsPerBoard` / `maxPeople`（默认 12） /
-`maxAvatars`（默认 16） / `maxItems`（默认 6） / `maxScenes`。`0` 是合法值 = 这段不画。
-屏级 `limits` 会先过 `engine.js:fitLimits()`：`vh < 640` 时 ×0.5、`vh < 700` 时 ×0.62，
-再 `floor` 并夹到 ≥1 —— 所以同一个模板在 360×640 的机器上会自动收得更紧。
-
----
-
-## 7. 三条不能破的约定
-
-1. **零 `innerHTML`**。全模板体系只用 `U.el` / `U.add` / `createTextNode` —— 群名、昵称、梗文本、
-   文件名全是用户原话，一旦拼进 HTML 就是 XSS（v1 在这上面栽过，实测 `window.__XSS === true`）。
-2. **含 emoji 的容器不许 `line-height:1` + `overflow:hidden`**。emoji 字宽 ≈ 1.373em、墨迹会溢出 em 框，
-   压 `line-height:1` 会把上下沿切掉。
-3. **定列数网格必须 `minmax(0,1fr)`，列数由真实长度决定**（不能写死 300 列，也不能让 `--k` 字号倍率
-   参与宽度计算 —— 后者会把块顶出视口）。
+1. **零 innerHTML**。全模板体系只用 `U.el` / `U.add` / `createTextNode` ——
+   群名、昵称、梗文本全是用户原话，一旦拼进 HTML 就是 XSS（v1 在这上面栽过）。
+2. **含 emoji 的容器不许 `line-height:1` + `overflow:hidden`**。emoji 字宽 ≈ 1.373em、
+   墨迹会溢出 em 框，压 `line-height:1` 会把上下沿切掉。
+3. **定列数网格必须 `minmax(0,1fr)`**，列数由真实长度决定 —— 写死列数或让字号倍率参与宽度计算，
+   都会把块顶出视口。
 
 ---
 
-## 8. 本地预览（不经过后端）
+## 7. 舞台契约（`_shared/stage.js`）
 
-`emoji/data.js` 与 `emoji/plan.js` 是**给本地预览用的**：
+`stage.js` 只有 120 行，导出 `window.QQ_STAGE`：
 
-- `data.js` 里是 `window.__REPORT_DATA__ = {...}`（一份真实候选包）
-- `plan.js` 里是 `window.__REPORT_PLAN__ = null`（默认全选；要试取舍就写一份 plan 对象）
+| 成员 | 是什么 |
+|---|---|
+| data / manifest / layout / plan | 后端注入的四份数据 |
+| scenes | `layout.scenes`，已经排好序 |
+| start(buildScene) | 主题交给舞台的唯一函数：给它一屏，还它一个元素 |
+| settle() | 把已经画好的屏扫出来（`[data-scene]`） |
+| avatarUrl(uid) | 头像地址（网页版拼接口、单文件版返回 data URI） |
+| onSceneEnter(fn) | 每屏进场回调 |
+| fail(msg) | 出错兜底：舞台显示红字而不是白屏 |
 
-直接双击 `emoji/index.html` 即可（`manifest.json` 走 XHR，`file://` 下 Chrome 会拦 —— 要么用
-`python -m app.main` 起服务，要么用 `_archive/old-trees/design/templates/build-single.js` 打一份单文件）。
-
-> 注意：**`data.js` / `plan.js` 不进打包**（`tools/build.py` 的 `copy_templates()` 只拷 `templates/`，
-> 而这两个文件在 `_archive/old-trees/design/templates/emoji/` 下；`repo/templates/emoji/` 里没有它们）。
-> 打包版的单文件导出由后端注入真实数据，不读这两个文件。
+**主题只实现 `buildScene(scene)`**：入参是一屏（`{id, tier, background, modules, ...}`），
+返回值是一个元素（或 `null` 表示这一屏在本群没数据、跳过）。舞台负责挂载、翻页、过渡、
+窗口尺寸变化和失败兜底 —— 主题不碰这些。
 
 ---
 
-## 9. 相关文档
+## 8. 相关文档
 
 | 文件 | 讲什么 |
 |---|---|
-| [`docs/PLAN-207.md`](../docs/PLAN-207.md) | 207 项分析项 + 12 原语 + 模板白名单式契约（§4 旧体系退场 / §5.1 白名单式） |
-| [`docs/TEMPLATE-STANDARD.md`](../docs/TEMPLATE-STANDARD.md) | 标准全文：theme 语义、三级取舍、limits（**块 ID 与 manifest 校验已改按 PLAN-207**） |
-| [`docs/EMOJI-PAYLOAD.md`](../docs/EMOJI-PAYLOAD.md) | 表情层 12 块的真实数据结构 |
-| [`README.md`](../README.md) | 项目总览、13 段流水线、30 条路由、测试基线 |
+| [docs/THEME-CONTRACT.md](../docs/THEME-CONTRACT.md) | **主题契约全文**：五个概念 / 数据层契约 / 主题契约 / 舞台契约 / 编辑器 / 验收标准 |
+| [docs/DATA-CATALOG.md](../docs/DATA-CATALOG.md) | 207 项逐项明细（档位 / 原语 / 设计单元） |
+| [docs/EMOJI-PAYLOAD.md](../docs/EMOJI-PAYLOAD.md) | 表情维度 payload 的键名契约 |
+| [docs/INDEX.md](../docs/INDEX.md) | 全部文档的索引 |
+| [README.md](../README.md) | 项目总览、流水线、路由表、测试基线 |

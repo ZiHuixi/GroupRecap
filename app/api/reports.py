@@ -23,7 +23,6 @@
 * POST /api/plan/{id}              保存取舍方案（幂等整体覆盖）
 * POST /api/export/{id}            按取舍渲染出最终报告，写 reports/<id>.json
 * POST /api/export/{id}/html       按取舍渲染出单文件 HTML（模板 30 屏，可离线直开）
-* POST /api/export/{id}/images     按模板的 imagePlan 出一批 PNG（不是截图，模板自己定义版面）
 * GET  /api/templates              可用的报告模板列表（前端「选模板」用）
 * GET  /api/report/{id}/words      热词（给「拼词微调」面板用）
 * POST /api/report/{id}/words/merge  手工合并两个词
@@ -31,7 +30,6 @@
 * GET  /api/params/{id}            这份报告的参数注册表 + 当前值
 * POST /api/params/defaults        把一组参数存成「我的默认」
 * POST /api/reanalyze/{id}         带新参数重新分析（只重跑脏的那几层）
-* GET  /api/themes                 主题列表
 * POST /api/ai/copy                AI 文案（用户自填 key）
 * GET  /api/health                 健康检查（桌面壳用它判断服务起来了没）
 * GET  /api/alive                  前端心跳（桌面壳据此判断页面还开着没）
@@ -85,10 +83,11 @@ from ..render import avatars as avatars_module
 from ..render import blocks as blocks_module
 from ..render import candidates as candidates_module
 from ..render import exports as exports_module
-from ..render import images as images_module
+from ..render import layout as layout_module
 from ..render import persons as persons_module
 from ..render import plans as plans_module
 from ..render import templates as templates_module
+from ..render import values as values_module
 from .jobs import REGISTRY, start_job
 
 router = APIRouter(prefix="/api")
@@ -1299,18 +1298,7 @@ async def merge_words(report_id: str, request: Request) -> Dict[str, Any]:
     return {"ok": True, "id": entry_id, "word": word}
 
 
-# ------------------------------------------------------------------ 主题与 AI
-
-
-@router.get("/themes")
-async def get_themes(request: Request) -> List[Dict[str, Any]]:
-    """主题列表。内置 4 套写在 Python 里，用户主题从 data/themes/ 读。"""
-
-    from ..render.themes import builtin_themes, user_themes
-
-    themes = list(builtin_themes())
-    themes.extend(user_themes(_paths(request).root / "themes"))
-    return themes
+# ------------------------------------------------------------------ AI
 
 
 @router.post("/ai/copy")
@@ -1690,7 +1678,6 @@ async def reanalyze(report_id: str, request: Request) -> Dict[str, Any]:
             _write_persons(result, request),
             _index_report(result.report, report_id, result.json_path, result.json_bytes, request),
         ),
-        plan=plans_module.read_plan(data_paths.plans, report_id),
         cache=cache,
         job=job,
     )
@@ -1956,10 +1943,14 @@ async def get_plan(report_id: str, request: Request) -> Dict[str, Any]:
 
 @router.post("/plan/{report_id}")
 async def save_plan(report_id: str, request: Request) -> Dict[str, Any]:
-    """保存取舍方案。取舍界面每改一次就调一次，所以这里是**幂等整体覆盖**。
+    """保存版式方案。编辑器每改一次就调一次，所以这里是**幂等整体覆盖**。
 
     请求体可以是 {"plan": {...}}，也可以直接是一份 plan。传 null 等于清空
-    （删掉 plan 文件，回到全量导出）。
+    （删掉 plan 文件，回到主题的默认版式）。
+
+    这里只做两件事：把 plan 收成规范形状，并确认它记着的主题真的装着 ——
+    认不出的结构由 app/render/layout.py 的 normalize_plan 丢掉，**不报错**；
+    plan 是用户可手改的文件，一份写坏的 plan 不该让保存按钮报红。
     """
 
     if not _REPORT_ID_RE.match(str(report_id or "")):
@@ -1970,24 +1961,18 @@ async def save_plan(report_id: str, request: Request) -> Dict[str, Any]:
     plans_root = _paths(request).plans
     if payload is None:
         plans_module.remove_plan(plans_root, report_id)
-        empty = {"version": plans_module.PLAN_VERSION}
-        return {"ok": True, "report_id": report_id, "plan": empty, "path": ""}
+        return {
+            "ok": True,
+            "report_id": report_id,
+            "plan": plans_module.empty_plan(),
+            "path": "",
+        }
 
-    #: 从候选包取榜的 key 顺序：它决定「推荐顺序」，也是未知榜的过滤器。
-    #: 候选包读不到就退化成只做形状裁剪 —— 保存偏好本身不该因为读不到候选包失败。
-    try:
-        candidate = _load_candidates(report_id, request)
-    except HTTPException:
-        board_keys: List[str] = []
-        block_keys: List[str] = []
-    else:
-        board_keys = plans_module.board_keys_from(candidate)
-        block_keys = blocks_module.block_keys_from(candidate)
-
-    plan = plans_module.normalize_plan(payload, board_keys, block_keys)
-    #: 模板必须是装着的：plan 里记一个不存在的模板，导出时会 503，而用户那时
-    #: 已经离开取舍页了 —— 报错要报在还能改的地方。
-    wanted = plans_module.plan_template(plan)
+    theme_id = plans_module.plan_theme(payload if isinstance(payload, Mapping) else None)
+    plan = layout_module.normalize_plan(payload, theme_id)
+    #: 主题必须是装着的：plan 里记一个不存在的主题，导出时会 503，而用户那时
+    #: 已经离开编辑器了 —— 报错要报在还能改的地方。
+    wanted = str(plan.get("theme") or "")
     if wanted:
         try:
             templates_module.template_dir(wanted)
@@ -2066,7 +2051,7 @@ def _finalize_meta(report: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 #: 「plan 没指定，读盘上那份」的哨兵。用它而不是 None，是因为 None
-#: 本身有含义（「这次不做任何取舍」），两者不能混成一个默认值。
+#: 本身有含义（「这次不套任何改动」），两者不能混成一个默认值。
 _PLAN_FROM_DISK: Any = object()
 
 
@@ -2074,29 +2059,54 @@ def _build_final_report(
     report_id: str,
     request: Optional[Request] = None,
     plan: Any = _PLAN_FROM_DISK,
+    avatars: bool = True,
 ) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
-    """把候选包 + plan 套成最终报告（不写盘）。
+    """把候选包整理成最终报告（不写盘），并把用到的 plan 一起带回来。
 
-    三段里的第三段。返回 (报告, plan)：plan 原样带回是为了让模板渲染用**同一份**
-    取舍 —— 模板自己也会按 plan 删榜/改标题，两份 plan 不一致的话，导出的报告
-    JSON 与导出的 HTML 会显示不同的内容。
+    三段里的第三段。返回 (报告, plan)：plan 原样带回是为了让渲染用**同一份**
+    版式 —— 两处各读一次盘上的 plan，读到不同版本的话，导出的报告 JSON 与导出的
+    HTML 会显示不同的内容。
 
     ``plan`` 三种传法：
 
     * 不传（哨兵 ``_PLAN_FROM_DISK``）→ 按盘上那份 plan 走。导出走这条，因为
-      「导出」的语义就是「把已经存下来的取舍落成成品」。
-    * 显式传 ``None`` → 不做任何取舍（走规格默认值，也就是模板的标准形态）。
-    * 传一个 Mapping → 用这一份。**预览走这条**：用户在取舍页上改的东西还没保存，
+      「导出」的语义就是「把已经存下来的版式落成成品」。
+    * 显式传 ``None`` → 不套任何改动（就是主题的默认版式）。
+    * 传一个 Mapping → 用这一份。**预览走这条**：用户在编辑器里改的东西还没保存，
       预览必须反映屏幕上那一份，绝不能悄悄读盘上的旧 plan。
+
+    avatars 为假时跳过内联头像。**结构接口（/api/layout）走这条**：它只回版面
+    结构，一个 base64 头像都用不上，而内联两百多张要多读两百多个文件 —— 那是
+    每次拖拽都要付的成本。要出画面的那条（/preview、两个导出）必须内联。
+
+    **这个函数不动数据。** 报告里有什么分析项就是什么 —— 哪一项画进报告是主题的
+    事（见 app/render/layout.py），不是这里筛的。
     """
 
-    candidates = _load_candidates(report_id, request)
+    report = _load_candidates(report_id, request)
     if plan is _PLAN_FROM_DISK:
         plan = plans_module.read_plan(_paths(request).plans, report_id)
-    report = plans_module.apply_plan(candidates, plan)
-    report = _inline_avatars(report, report_id, request)
+    if avatars:
+        report = _inline_avatars(report, report_id, request)
     report = _finalize_meta(report)
     return report, plan
+
+
+def _build_layout(
+    report: Mapping[str, Any], plan: Optional[Mapping[str, Any]], template_id: str
+) -> Dict[str, Any]:
+    """按主题清单把报告解成一棵可渲染的屏树（layout.build 的返回值）。
+
+    这是「主题说了算」的落点：清单声明有哪些模块、默认版式怎么排，plan 记着用户
+    改了什么，两者一合就是最终画面。前端与后端不再各写一份解析 —— 解析只有这一份。
+
+    主题清单本身坏掉（缺 layout、standard 不对）时抛 LayoutError，由接口层翻 503：
+    那是「主题没装好」，不是用户请求错。
+    """
+
+    manifest = templates_module.read_manifest(templates_module.template_dir(template_id))
+    items, order = blocks_module.items_and_order(report)
+    return layout_module.build(manifest, plan, items, order)
 
 
 def _write_final_report(
@@ -2129,16 +2139,17 @@ def _export_summary(report_id: str, target: Path, text: str, report: Mapping[str
         "path": str(target),
         "bytes": len(text.encode("utf-8")),
         "topN": int(meta.get("top_n") or 0) if isinstance(meta, dict) else 0,
-        "boards": len(blocks.get("items") or {}) if isinstance(blocks, dict) else 0,
+        #: 报告里一共有多少个分析项（不是「画出来几个」—— 画几个由主题决定）。
+        "items": len(blocks.get("items") or {}) if isinstance(blocks, dict) else 0,
     }
 
 
 @router.post("/export/{report_id}")
 async def export_plan(report_id: str, request: Request) -> Dict[str, Any]:
-    """把候选包 + plan 渲染成最终报告，落到 reports/<rid>.json。
+    """把候选包整理成最终报告，落到 reports/<rid>.json。
 
     这是三段里的第三段。与 POST /report/{id}/export 不同：那个是「把已经渲染好
-    的报告导成 HTML / PNG」，这个是「按用户的取舍**生成**这份报告」。
+    的报告导成 HTML / PNG」，这个是「把候选包定稿成这份报告」。
     """
 
     if not _REPORT_ID_RE.match(str(report_id or "")):
@@ -2166,11 +2177,11 @@ async def list_templates(request: Request) -> Dict[str, Any]:
 
 @router.get("/templates/{template_id}")
 async def template_detail(template_id: str) -> Dict[str, Any]:
-    """单个模板的白名单三表（取舍页「选模板 → 选模式」用）。
+    """单个主题的素材库（编辑器左栏用）。
 
     与 GET /api/templates 的区别：列表那边只给下拉框要的十几个字段，这边多给
-    standard_items / unsupported / fallback / future —— 它们是「标准模式装了什么」
-    的唯一依据，前端不许自己发明这套集合。
+    catalog —— 这个主题声明了哪些模块、哪些背景、哪些模块组、哪些过渡名。
+    编辑器拿它画「能拖什么」，不自己发明这套集合。
     """
 
     try:
@@ -2180,13 +2191,125 @@ async def template_detail(template_id: str) -> Dict[str, Any]:
     return {"template": row}
 
 
+def _public_instance(instance: Mapping[str, Any], items: Mapping[str, Any]) -> Dict[str, Any]:
+    """把屏树里的一个模块实例换成编辑器认的形状。
+
+    与 build() 的实例只差一处：**payload 换成 outline**。整份 payload 动辄几百行
+    （词云 200 行、榜单 200 行），编辑器一次要拉几十屏，原样回会把响应撑到几 MB；
+    它真正需要的只是「这个实例画了哪几行、每行叫什么」，好画齿轮面板的勾选表。
+
+    数值一个都不回 —— 编辑器改不了数值（R6），回了只会诱使前端去显示它。
+    """
+
+    source = str(instance.get("source") or "")
+    item = items.get(source)
+    prim = ""
+    outline: Dict[str, Any] = {"slot": "", "count": 0, "rows": []}
+    if isinstance(item, Mapping):
+        prim = str(item.get("prim") or "")
+        outline = values_module.outline(
+            values_module.apply(item.get("payload"), prim, instance.get("ops")), prim
+        )
+    return {
+        "module": str(instance.get("module") or ""),
+        "tier": str(instance.get("tier") or ""),
+        "source": source,
+        "prim": prim,
+        "ops": instance.get("ops") or {},
+        "options": instance.get("options") or {},
+        "outline": outline,
+    }
+
+
+def _public_scene(scene: Mapping[str, Any], items: Mapping[str, Any]) -> Dict[str, Any]:
+    """屏树里的一屏，换成编辑器认的形状（background 与 modules 都过一遍）。"""
+
+    background = scene.get("background")
+    modules = scene.get("modules")
+    return {
+        "id": str(scene.get("id") or ""),
+        "no": str(scene.get("no") or ""),
+        "index": int(scene.get("index") or 0),
+        "tier": str(scene.get("tier") or ""),
+        "transition": str(scene.get("transition") or ""),
+        #: 这两项是给编辑器物化（插屏 / 删屏 / 拖排序）用的：屏树已经压平，
+        #: 不给组 id 就还原不出原来的分组。主题画图不看它们。
+        "group": str(scene.get("group") or ""),
+        "groupTransition": str(scene.get("groupTransition") or ""),
+        "background": dict(background) if isinstance(background, Mapping) else None,
+        "modules": [
+            _public_instance(row, items)
+            for row in (modules if isinstance(modules, list) else [])
+            if isinstance(row, Mapping)
+        ],
+    }
+
+
+@router.post("/layout/{report_id}")
+async def read_layout(report_id: str, request: Request, template: str = Query("")) -> Dict[str, Any]:
+    """把「当前这份 plan 会画成什么样」解成 JSON，**不渲染 HTML、不落盘**。
+
+    与 POST /preview/{id}/html 的分工：那个给的是成品画面（iframe 里那一张），
+    这个给的是画面背后的结构 —— 有哪几屏、每屏用哪些模块、每个模块画的是哪一项
+    分析项、它内部有哪几行。编辑器左栏的屏卡、悬停齿轮面板、拖拽落点判定全读它。
+
+    之所以合在一条接口里同时回 capabilities：编辑器每改一次都要同时刷新「结构」
+    与「这个模块能改什么」，拆两条等于每次改动多一轮往返。
+
+    body: {"plan": {...} | null, "template": "ring"}；两个键都可缺，语义与
+    /preview 完全一致（缺 plan 键 = 读盘上那份，plan 为 null = 不套任何改动）。
+    """
+
+    if not _REPORT_ID_RE.match(str(report_id or "")):
+        raise _bad("没有这个报告: %s" % report_id, 404)
+
+    body = await _json_body(request)
+    if "plan" in body:
+        payload = body.get("plan")
+        if payload is None:
+            plan: Optional[Dict[str, Any]] = None
+        else:
+            theme_id = plans_module.plan_theme(payload if isinstance(payload, Mapping) else None)
+            plan = layout_module.normalize_plan(payload, theme_id)
+    else:
+        plan = plans_module.read_plan(_paths(request).plans, report_id)
+
+    wanted = (
+        str(body.get("template") or "").strip()
+        or str(template or "").strip()
+        or plans_module.plan_theme(plan)
+    )
+    try:
+        if not wanted:
+            wanted = templates_module.default_template()
+        report, plan = _build_final_report(report_id, request, plan, avatars=False)
+        layout = _build_layout(report, plan, wanted)
+    except layout_module.LayoutError as exc:
+        raise _bad("主题的版式解析不出来：%s" % exc, 503) from exc
+    except templates_module.TemplateError as exc:
+        raise _bad("主题解析不出来：%s" % exc, 503) from exc
+
+    items, _order = blocks_module.items_and_order(report)
+    return {
+        "report_id": report_id,
+        "theme": layout["theme"],
+        "mode": layout["mode"],
+        "standard": layout["standard"],
+        "transition": layout["transition"],
+        "scenes": [_public_scene(scene, items) for scene in layout["scenes"]],
+        "issues": layout["issues"],
+        "capabilities": values_module.capabilities(),
+        "plan": plan,
+    }
+
+
 @router.post("/preview/{report_id}/html")
 async def preview_plan_html(
     report_id: str,
     request: Request,
     template: str = Query(""),
 ) -> Response:
-    """按**请求里带的**取舍渲染一份 HTML，只为预览，不落盘。
+    """按**请求里带的**版式渲染一份 HTML，只为预览，不落盘。
 
     与 POST /export/{id}/html 的三点不同（每一点都是刻意为之）：
 
@@ -2204,7 +2327,7 @@ async def preview_plan_html(
 
     body = await _json_body(request)
 
-    #: plan 走一遍与保存时**同一套**裁形，否则预览会显示一个「存下来就变了」的
+    #: plan 走一遍与保存时**同一套**规范化，否则预览会显示一个「存下来就变了」的
     #: 结果 —— 用户会以为是渲染 bug。
     plans_root = _paths(request).plans
     if "plan" in body:
@@ -2212,28 +2335,26 @@ async def preview_plan_html(
         if payload is None:
             plan: Optional[Dict[str, Any]] = None
         else:
-            try:
-                candidate = _load_candidates(report_id, request)
-            except HTTPException:
-                board_keys: List[str] = []
-                block_keys: List[str] = []
-            else:
-                board_keys = plans_module.board_keys_from(candidate)
-                block_keys = blocks_module.block_keys_from(candidate)
-            plan = plans_module.normalize_plan(payload, board_keys, block_keys)
+            theme_id = plans_module.plan_theme(
+                payload if isinstance(payload, Mapping) else None
+            )
+            plan = layout_module.normalize_plan(payload, theme_id)
     else:
         plan = plans_module.read_plan(plans_root, report_id)
 
     wanted = (
         str(body.get("template") or "").strip()
         or str(template or "").strip()
-        or plans_module.plan_template(plan)
+        or plans_module.plan_theme(plan)
     )
     try:
         if not wanted:
             wanted = templates_module.default_template()
         report, plan = _build_final_report(report_id, request, plan)
-        html = templates_module.render(wanted, report, plan=plan)
+        resolved = _build_layout(report, plan, wanted)
+        html = templates_module.render(wanted, report, resolved)
+    except layout_module.LayoutError as exc:
+        raise _bad("主题的版式解析不出来：%s" % exc, 503) from exc
     except templates_module.TemplateError as exc:
         raise _bad("模板渲染不出来：%s" % exc, 503) from exc
 
@@ -2252,7 +2373,7 @@ async def export_plan_html(
     template: str = Query(""),
     name: str = Query(""),
 ) -> Dict[str, Any]:
-    """按取舍渲染出一份**单文件 HTML**（模板 30 屏），写到 data/exports/。
+    """按版式渲染出一份**单文件 HTML**，写到 data/exports/。
 
     与 POST /export/{id} 的区别：那条只写 reports/<rid>.json（给网页版报告页
     读），这条额外产出一份能拷走、能 file:// 直开的成品。两条都写 reports/<rid>.json，
@@ -2269,13 +2390,16 @@ async def export_plan_html(
     report, plan = _build_final_report(report_id, request)
     target, text = _write_final_report(report_id, report, request)
 
-    #: 模板优先级：本次请求显式传的 > plan 里记着的 > 默认模板。plan 里那一份是
-    #: 用户在取舍页选过的（§5.2「先选模板 → 再选模式」），导出时不该被悄悄换掉。
-    wanted = str(template or "").strip() or plans_module.plan_template(plan)
+    #: 主题优先级：本次请求显式传的 > plan 里记着的 > 默认主题。plan 里那一份是
+    #: 用户在编辑器里选过的，导出时不该被悄悄换掉。
+    wanted = str(template or "").strip() or plans_module.plan_theme(plan)
     try:
         if not wanted:
             wanted = templates_module.default_template()
-        html = templates_module.render(wanted, report, plan=plan)
+        resolved = _build_layout(report, plan, wanted)
+        html = templates_module.render(wanted, report, resolved)
+    except layout_module.LayoutError as exc:
+        raise _bad("主题的版式解析不出来：%s" % exc, 503) from exc
     except templates_module.TemplateError as exc:
         #: 模板缺失/损坏/锚点对不上：这是「没装好」，不是用户请求错，用 503
         raise _bad("模板渲染不出来：%s" % exc, 503) from exc
@@ -2306,80 +2430,3 @@ async def export_plan_html(
     )
     return summary
 
-
-@router.post("/export/{report_id}/images")
-async def export_plan_images(
-    report_id: str,
-    request: Request,
-    template: str = Query(""),
-) -> Dict[str, Any]:
-    """按模板的 imagePlan 出**一批 PNG**，写到 data/exports/。
-
-    与出 HTML 的区别：HTML 是「把网页打印出来」，图片是模板**自己定义**的版面
-    （几张、什么比例、每张从哪些块取素材），不是截图 —— 所以这条路完全不启浏览器。
-
-    report 取**取舍之后**的版本（_build_final_report 已经套过 plan、内联过头像），
-    这里只按「有没有数据」决定画不画。模板没声明 imagePlan 时给 503：这是「模板
-    不提供图片」，不是用户请求错。
-    """
-
-    if not _REPORT_ID_RE.match(str(report_id or "")):
-        raise _bad("没有这个报告: %s" % report_id, 404)
-
-    #: 与出 HTML 同一条优先级（见 export_plan_html）。这里得先读 plan 才知道
-    #: 用户选的是哪个模板，所以顺序与出 HTML 那条相反。
-    _plan = plans_module.read_plan(_paths(request).plans, report_id)
-    wanted = str(template or "").strip() or plans_module.plan_template(_plan)
-    try:
-        if not wanted:
-            wanted = templates_module.default_template()
-        manifest = templates_module.read_manifest(
-            templates_module.template_dir(wanted)
-        )
-    except templates_module.TemplateError as exc:
-        raise _bad("模板读不出来：%s" % exc, 503) from exc
-
-    try:
-        plan = images_module.normalize_plan(manifest)
-    except images_module.ImageError as exc:
-        raise _bad("模板的出图声明有问题：%s" % exc, 503) from exc
-    if not plan:
-        raise _bad("模板「%s」没有声明 imagePlan，不出图" % wanted, 503)
-
-    report, _plan = _build_final_report(report_id, request)
-    #: 与出 HTML 同一条规矩：导出了成品 = 这份报告的最终形态确定了，
-    #: reports/<rid>.json 必须一起更新，否则刷新页面看到的还是取舍前的内容。
-    _write_final_report(report_id, report, request)
-    candidates_dir = _paths(request).candidates / report_id / "avatars"
-    try:
-        files = images_module.render_images(
-            manifest,
-            report,
-            avatars_dir=str(candidates_dir) if candidates_dir.is_dir() else None,
-        )
-    except images_module.ImageError as exc:
-        raise _bad("出图失败：%s" % exc, 503) from exc
-
-    written: List[Dict[str, Any]] = []
-    try:
-        for file_name, data in files:
-            target = exports_module.write_export(
-                _paths(request).exports, report_id, "%s-%s" % (wanted, file_name[:-4]), ".png", data
-            )
-            written.append({"name": target.name, "path": str(target), "bytes": len(data)})
-    except ValueError as exc:
-        raise _bad(str(exc)) from exc
-    except OSError as exc:
-        raise _bad("导出写盘失败：%s" % exc, 500) from exc
-
-    return {
-        "ok": True,
-        "report_id": report_id,
-        "template": wanted,
-        "ratio": plan["ratio"],
-        "width": plan["width"],
-        "height": plan["height"],
-        "count": len(written),
-        "images": written,
-        "dir": str(_paths(request).exports),
-    }

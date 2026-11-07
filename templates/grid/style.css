@@ -1,0 +1,812 @@
+/* 方格（grid）—— 冷色数据面板 / 满屏网格 / 方角细边框 / 等宽数字
+ *
+ * 与 ring（年轮）刻意相反：
+ *   ring  = 暖金纸感、圆环、大留白、单列纵向滚动
+ *   grid  = 深蓝灰底、直角方格、满屏不留白、细 1px 描边、数字等宽
+ *
+ * 两套主题没有一个选择器是照抄的：ring 的 .sc-inner 是居中的窄栏，
+ * grid 的 .gx-* 全是铺满视口的四边贴合网格。
+ */
+
+:root {
+  --accent: #2fe0c8;
+  --accent2: #5b8cff;
+  --paper: #0b1016;
+  --ink: #dfe9f2;
+
+  --gx-line: rgba(223, 233, 242, 0.16);
+  --gx-line-hard: rgba(223, 233, 242, 0.32);
+  --gx-dim: rgba(223, 233, 242, 0.56);
+  --gx-faint: rgba(223, 233, 242, 0.34);
+  --gx-cell: rgba(255, 255, 255, 0.024);
+  --gx-cell-hot: rgba(47, 224, 200, 0.09);
+  --gx-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
+  --gx-pad: 14px;
+  --gx-gap: 10px;
+}
+
+* { box-sizing: border-box; }
+
+html { background: #070b10; }
+
+body {
+  margin: 0;
+  background: #070b10;
+  color: var(--ink);
+  font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------ 骨架 */
+
+.deck {
+  display: block;
+  width: 100%;
+  background:
+    linear-gradient(180deg, rgba(91, 140, 255, 0.06), transparent 220px),
+    #070b10;
+}
+
+/* 每一屏是满屏的一格画布，四边贴合，不留外投影、不留圆角。 */
+.sc {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: 100%;
+  /* 定高而不是 min-height：min-height 会让长内容把整屏撑破（网格主题要的是一屏一格，
+     内容多了由格内的 overflow:hidden 裁掉，而不是让版面变形）。 */
+  height: 100vh;
+  height: 100svh;
+  padding: var(--gx-pad);
+  gap: var(--gx-gap);
+  border-bottom: 1px solid var(--gx-line);
+  background: var(--paper);
+  overflow: hidden;
+}
+
+.sc:first-child { border-top: 1px solid var(--gx-line); }
+
+/* 屏头：编号 + 分组，像图纸的图签栏。 */
+.sc-rail {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--gx-line-hard);
+  font-family: var(--gx-mono);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--gx-faint);
+}
+
+.sc-no {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.sc-group {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 主体：内容铺满剩余高度，绝不居中留白。 */
+.sc-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: minmax(0, 1fr);
+  gap: var(--gx-gap);
+  align-items: stretch;
+  min-height: 0;
+}
+
+.sc-foot {
+  padding-top: 6px;
+  border-top: 1px solid var(--gx-line);
+  font-family: var(--gx-mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: var(--gx-faint);
+}
+
+/* ------------------------------------------------------------------ 格 */
+
+/* 每个模块就是一个方格：1px 描边、方角、内衬直角。 */
+.blk {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px 13px 13px;
+  border: 1px solid var(--gx-line);
+  border-radius: 0;
+  background: var(--gx-cell);
+  overflow: hidden;
+}
+
+/* 左上角的小十字，标出格子起点。 */
+.blk::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: -1px;
+  width: 9px;
+  height: 9px;
+  border-top: 1px solid var(--accent);
+  border-left: 1px solid var(--accent);
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.blk-h {
+  margin: 0;
+  font-family: var(--gx-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--gx-dim);
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: none;
+}
+
+.blk > *:last-child { flex: 1 1 auto; min-height: 0; }
+
+/* 空槽：虚线格，明说这里没数据。 */
+.blk-empty {
+  justify-content: center;
+  align-items: center;
+  border-style: dashed;
+  border-color: var(--gx-line);
+  color: var(--gx-faint);
+  font-family: var(--gx-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+}
+
+/* 整屏无内容时的兜底。 */
+.sc-empty { place-items: center; }
+
+.empty-text {
+  font-family: var(--gx-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--gx-faint);
+  margin: 0;
+}
+
+/* 背景屏：底格 + 槽。底本身也是一个带 data-bg 的方格，比内容格暗一档。 */
+.sc-bg {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 10px;
+  border: 1px solid var(--gx-line);
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.bg-head {
+  margin: 0;
+  font-family: var(--gx-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gx-faint);
+  flex: none;
+}
+
+/* 槽：half 两列 / third 三列，都靠 1px 的间隙连成一张表。 */
+.bg-slots {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 6px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* 窄屏（手机竖屏）一格一行：390px 宽排三列会把每格压到 110px，
+   名字被截、数字破版、头像塌成一条缝 —— 竖着摞，宽屏再切成格子墙。 */
+/* 行用 minmax(0, 1fr) 而不是 1fr：后者的最小值取内容高度，长列表会把整屏撑破。 */
+.sc[data-tier="half"] .bg-slots { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+.sc[data-tier="third"] .bg-slots { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); }
+
+.bg-slots .blk { background: rgba(255, 255, 255, 0.018); }
+
+/* 开场 / 收尾：这两个模块不走原语，自己排一套版面。 */
+.blk-open { justify-content: center; gap: 12px; }
+
+.blk-open .blk-h {
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  color: var(--accent);
+}
+
+.blk-kicker {
+  margin: 0;
+  font-size: clamp(24px, 6.4vw, 44px);
+  line-height: 1.14;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.blk-close { justify-content: center; gap: 12px; }
+
+.blk-line {
+  margin: 0;
+  font-size: clamp(15px, 2.6vw, 20px);
+  line-height: 1.5;
+  color: var(--gx-dim);
+}
+
+/* 一条从实到虚的分割线，收尾用。 */
+.blk-rule {
+  height: 1px;
+  background: linear-gradient(90deg, var(--accent), var(--gx-line) 42%, transparent);
+}
+
+/* 长榜：格子里的榜不再受方格内衬挤压，行距压紧。 */
+.blk-rank .pr-rows { gap: 0; }
+.blk-rank .pr-row { padding: 4px 0; }
+
+/* ------------------------------------------------------------------ 原语：方格化改写 */
+
+/* ::: 数字一律等宽、大写、细字重，强调是「读数」不是「文案」 */
+.pr-stat-n,
+.pr-val,
+.pr-rec-v,
+.pr-cmp-delta,
+.pr-rank .pr-val {
+  font-family: var(--gx-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+/* ::: rank —— 横向条 + 序号列，列表本身也是一张网格 */
+.pr-rank, .pr-rows {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.pr-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  align-content: start;
+  overflow: hidden;
+}
+
+.pr-row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px dotted var(--gx-line);
+  font-size: 13px;
+}
+
+.pr-row:last-child { border-bottom: 0; }
+
+.pr-rank-hl {
+  background: var(--gx-cell-hot);
+  box-shadow: inset 2px 0 0 var(--accent);
+  padding-left: 6px;
+  margin-left: -6px;
+}
+
+.pr-no {
+  font-family: var(--gx-mono);
+  font-size: 10px;
+  color: var(--gx-faint);
+  text-align: right;
+}
+
+.pr-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
+
+.pr-av {
+  width: 20px;
+  height: 20px;
+  border-radius: 0;            /* 方角头像，与 ring 的圆头像相反 */
+  object-fit: cover;
+  border: 1px solid var(--gx-line-hard);
+  flex: none;
+}
+
+.pr-av-blank {
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--gx-line);
+  background: rgba(91, 140, 255, 0.12);
+  display: inline-block;
+  flex: none;
+}
+
+.pr-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pr-val {
+  font-size: 12px;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+/* ::: pairs —— 左右两格 + 中间连接符，像并排的两个格子 */
+.pr-pairs-list { display: grid; gap: 6px; align-content: start; }
+
+.pr-pair {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 26px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  border-bottom: 1px dotted var(--gx-line);
+  font-size: 12.5px;
+}
+
+.pr-pair:last-child { border-bottom: 0; }
+
+.pr-pair-no { font-family: var(--gx-mono); font-size: 10px; color: var(--gx-faint); }
+
+.pr-pair-a, .pr-pair-b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+.pr-pair-a { text-align: right; }
+
+.pr-pair-mid {
+  font-family: var(--gx-mono);
+  font-size: 10px;
+  color: var(--gx-faint);
+  text-align: center;
+}
+
+/* ::: dist —— 横向格子条，每根柱子的容器就是一个细长格 */
+.pr-bars { display: grid; gap: 5px; align-content: start; }
+
+.pr-bar-row {
+  display: grid;
+  grid-template-columns: 5.2em minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.pr-bin {
+  font-family: var(--gx-mono);
+  font-size: 10px;
+  color: var(--gx-faint);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pr-track {
+  height: 12px;
+  border: 1px solid var(--gx-line);
+  background: rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+
+.pr-bar {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent2), var(--accent));
+}
+
+.pr-bars .pr-val { font-size: 11px; color: var(--gx-dim); }
+
+.pr-dist-fit { display: grid; gap: 5px; }
+
+/* ::: series —— 折线画在带网格底纹的方框里 */
+/* 外框必须先占满剩余高度并允许收缩，否则子元素 svg 的 height:100% 找不到参照，
+   长序列会把整块撑破（真机实测：web-third 曾撑到 1327px）。 */
+.pr-series {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.pr-svg {
+  flex: 1 1 auto;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 1px solid var(--gx-line);
+  background:
+    repeating-linear-gradient(0deg, transparent 0 23px, var(--gx-line) 23px 24px),
+    rgba(0, 0, 0, 0.24);
+}
+
+.pr-axis {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: var(--gx-mono);
+  font-size: 9px;
+  color: var(--gx-faint);
+}
+
+.pr-peak-note {
+  flex: 0 0 auto;
+  margin: 0;
+  font-size: 11px;
+  color: var(--accent);
+  font-family: var(--gx-mono);
+}
+
+/* ::: stat —— 一个大数字 + 下方两列小格 */
+.pr-stat { display: flex; flex-direction: column; gap: 10px; justify-content: center; min-height: 0; }
+
+.pr-stat-v {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pr-stat-n {
+  font-size: clamp(34px, 11vw, 68px);
+  line-height: 0.92;
+  font-weight: 300;
+  color: var(--accent);
+}
+
+.pr-stat-u {
+  font-family: var(--gx-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--gx-faint);
+}
+
+.pr-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+
+.pr-detail {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 0;
+  border-top: 1px dotted var(--gx-line);
+  font-size: 11.5px;
+}
+
+.pr-detail-k {
+  font-family: var(--gx-mono);
+  font-size: 10px;
+  color: var(--gx-faint);
+  white-space: nowrap;
+}
+
+.pr-detail-v { color: var(--ink); }
+
+.pr-detail-line { font-size: 12px; color: var(--gx-dim); }
+
+/* ::: record —— 引文块，左边一条青色竖线 */
+.pr-record { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+
+.pr-rec-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pr-rec-who { font-size: 12px; color: var(--gx-dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+.pr-rec-time { font-family: var(--gx-mono); font-size: 10px; color: var(--gx-faint); white-space: nowrap; }
+
+.pr-rec-v { font-size: clamp(26px, 8vw, 44px); line-height: 1; font-weight: 300; color: var(--accent); }
+
+.pr-rec-text {
+  margin: 0;
+  padding: 8px 0 8px 10px;
+  border-left: 2px solid var(--accent2);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--gx-dim);
+  overflow: hidden;
+}
+
+/* ::: compare —— 左右两格并排，各自一条轨道 */
+.pr-cmp-rows { display: grid; gap: 7px; }
+
+.pr-cmp-row {
+  display: grid;
+  grid-template-columns: 5.4em minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.pr-cmp-k { font-family: var(--gx-mono); font-size: 10px; color: var(--gx-faint); }
+
+.pr-cmp-delta {
+  font-size: 11px;
+  color: var(--accent);
+  font-family: var(--gx-mono);
+}
+
+/* ::: meta —— 检查项清单，每行一个方格刻度 */
+.pr-checks { display: grid; gap: 0; align-content: start; }
+
+.pr-check {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px dotted var(--gx-line);
+  font-size: 12px;
+}
+
+.pr-check:last-child { border-bottom: 0; }
+
+.pr-check-ic {
+  font-family: var(--gx-mono);
+  font-size: 11px;
+  color: var(--gx-faint);
+}
+
+.pr-check-k { color: var(--gx-dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+.pr-check-hint, .pr-check .pr-val { font-size: 11px; color: var(--ink); white-space: nowrap; }
+
+.pr-check-hint { margin: 6px 0 0; color: var(--gx-faint); font-size: 10.5px; }
+
+/* ::: graph —— 真正的方格矩阵，1px 网格线 */
+.pr-matrix { display: grid; gap: 1px; background: var(--gx-line); border: 1px solid var(--gx-line); }
+
+.pr-mx-h, .pr-mx-lab, .pr-mx-cell {
+  padding: 4px 5px;
+  font-family: var(--gx-mono);
+  font-size: 9.5px;
+  background: var(--paper);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pr-mx-h, .pr-mx-lab { color: var(--gx-faint); }
+
+.pr-mx-lab { text-align: right; }
+
+.pr-mx-cell { min-height: 20px; }
+
+.pr-graph-none { font-size: 12px; color: var(--gx-faint); }
+
+/* ::: cloud —— 词块按格排，方角胶囊 */
+.pr-words {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 5px;
+  overflow: hidden;
+}
+
+.pr-word {
+  padding: 3px 8px;
+  border: 1px solid var(--gx-line);
+  border-radius: 0;
+  background: var(--gx-cell);
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.pr-w1 { font-size: 1.5rem; color: var(--accent); border-color: var(--gx-line-hard); }
+.pr-w2 { font-size: 1.12rem; color: var(--ink); }
+.pr-w3 { font-size: 0.92rem; color: var(--gx-dim); }
+
+/* ::: person —— 人物格，头像方角
+   注意 DOM 是 .pr-person-row > (.pr-head > 名次/头像/名字/数值) + .pr-person-meta 两段，
+   不是四列平铺；按四列排会把 meta 挤进 20px 的窄列里变成竖排三行。 */
+.pr-person { display: grid; gap: 6px; align-content: start; min-height: 0; overflow: hidden; }
+
+.pr-person-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  padding: 2px 0;
+  border-bottom: 1px dotted var(--gx-line);
+  font-size: 12.5px;
+}
+
+/* 人物行在三分格里只有 200px 上下的高度，头像收到 16px 才能塞下常见的 6 行。 */
+.pr-person-row .pr-av,
+.pr-person-row .pr-av-blank { width: 16px; height: 16px; }
+
+.pr-person-row .pr-no { text-align: right; }
+.pr-person-row .pr-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+.pr-person-meta {
+  font-family: var(--gx-mono);
+  font-size: 9.5px;
+  line-height: 1.2;
+  color: var(--gx-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pr-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+
+.pr-tag {
+  padding: 2px 6px;
+  border: 1px solid var(--gx-line);
+  font-size: 10.5px;
+  color: var(--gx-dim);
+}
+
+.pr-person-extra { font-size: 11.5px; color: var(--gx-faint); }
+
+/* ::: calendar —— 真正的格子墙 */
+.pr-cal-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 1px;
+  background: var(--gx-line);
+  border: 1px solid var(--gx-line);
+  overflow: hidden;
+}
+
+.pr-cal-col { display: grid; gap: 1px; background: var(--gx-line); min-width: 0; }
+
+.pr-cal-x {
+  padding: 3px;
+  background: var(--paper);
+  font-family: var(--gx-mono);
+  font-size: 9px;
+  color: var(--gx-faint);
+  text-align: center;
+}
+
+.pr-cal-cell {
+  display: grid;
+  gap: 1px;
+  padding: 4px 3px;
+  background: var(--paper);
+  min-width: 0;
+}
+
+.pr-cal-name {
+  font-size: 9.5px;
+  color: var(--gx-dim);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pr-cal-cell .pr-val { font-size: 9.5px; }
+
+/* ::: 统一注释 */
+.pr-note {
+  margin: 6px 0 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--gx-faint);
+  overflow: hidden;
+}
+
+/* ------------------------------------------------------------------ 侧边进度：竖向刻度尺 */
+
+.meter {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 3px;
+  background: rgba(255, 255, 255, 0.06);
+  z-index: 20;
+  pointer-events: none;
+}
+
+.meter-bar {
+  display: block;
+  width: 100%;
+  height: 0;
+  background: var(--accent);
+  transition: height 160ms linear;
+}
+
+/* ------------------------------------------------------------------ 过渡 */
+
+/* 屏默认不可见，进入视口后才点亮 —— 与 ring 的位移淡入不同，这里是从暗到亮。 */
+.sc[data-m] { opacity: 0; }
+
+.sc.is-in { opacity: 1; transition: opacity 260ms ease; }
+
+.sc[data-m="gz-lift"] { transform: translateY(10px); }
+.sc.is-in[data-m="gz-lift"] { transform: none; transition: opacity 260ms ease, transform 300ms cubic-bezier(0.22, 1, 0.36, 1); }
+
+.sc[data-m="gz-sweep"] { clip-path: inset(0 100% 0 0); }
+.sc.is-in[data-m="gz-sweep"] { clip-path: inset(0 0 0 0); transition: opacity 200ms ease, clip-path 380ms ease; }
+
+.sc[data-m="gz-blink"] { opacity: 1; }
+.sc[data-m="gz-blink"] .sc-body { opacity: 0.15; }
+.sc.is-in[data-m="gz-blink"] .sc-body { opacity: 1; transition: opacity 420ms ease; }
+
+.sc[data-m="none"] { opacity: 1; }
+
+/* 屏头在进入后逐格出现，像扫描。 */
+.sc.is-in .sc-rail { animation: gz-scan 420ms ease both; }
+
+@keyframes gz-scan {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ------------------------------------------------------------------ 断点 */
+
+/* 中屏：每屏主体铺 2 列，格与格之间用 1px 的线连成一张表。 */
+@media (min-width: 640px) {
+  :root { --gx-pad: 18px; --gx-gap: 12px; }
+
+  /* 宽屏才把二分/三分背景摊成横排的格子墙 */
+  .sc[data-tier="half"] .bg-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
+  .sc[data-tier="third"] .bg-slots { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
+  .bg-slots .slot { min-height: 0; overflow: hidden; }
+
+  .sc-body[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sc-body[data-cols="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sc-body[data-cols="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+  /* spans：屏内某块横跨几列（可选契约，缺省 1 列） */
+  .sc-body[data-cols] > .blk[data-span="2"] { grid-column: span 2; }
+  .sc-body[data-cols] > .blk[data-span="3"] { grid-column: span 3; }
+  .sc-body[data-cols] > .blk[data-span="4"] { grid-column: span 4; }
+
+  .pr-row { font-size: 13.5px; }
+  .pr-pair { font-size: 13px; }
+  .pr-stat-n { font-size: clamp(44px, 7vw, 76px); }
+}
+
+/* 宽屏：3 列，页头页脚改成一条通栏的图签。 */
+@media (min-width: 1000px) {
+  :root { --gx-pad: 26px; --gx-gap: 14px; }
+
+  .sc-rail { font-size: 11px; }
+
+  .sc-body[data-cols="2"],
+  .sc-body[data-cols="3"],
+  .sc-body[data-cols="4"] { gap: 12px; }
+
+  .pr-stat-n { font-size: clamp(52px, 5.4vw, 92px); }
+  .pr-rec-v { font-size: clamp(32px, 4.6vw, 56px); }
+  .pr-w1 { font-size: 1.9rem; }
+  .pr-w2 { font-size: 1.28rem; }
+}
+
+/* 矮屏：压缩纵向内衬，保证一屏还是铺满。 */
+@media (max-height: 560px) {
+  :root { --gx-pad: 10px; --gx-gap: 8px; }
+  .blk { padding: 8px 9px 9px; }
+  .pr-stat-n { font-size: 30px; }
+  .sc-rail { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sc[data-m], .sc.is-in { opacity: 1; transform: none; clip-path: none; transition: none; animation: none; }
+  .sc[data-m="gz-blink"] .sc-body { opacity: 1; }
+  .meter-bar { transition: none; }
+}

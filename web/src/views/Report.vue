@@ -29,7 +29,6 @@ import {
   words
 } from '../store'
 import {
-  exportImages,
   exportTemplateHtml,
   fetchReport,
   fetchReports,
@@ -451,47 +450,6 @@ async function exportTemplate(templateId: string) {
   }
 }
 
-/**
- * 按模板的出图方案出一批 PNG（POST /export/{id}/images）。
- *
- * 与 exportTemplate 分开是因为两者产出的东西不一样：HTML 是一份能拷走的页面，
- * 图片是模板自己定义的版面（几张、什么比例、每张取哪些块），不是截图。
- * 后端同样会重写 reports/<id>.json，所以导完也刷新一次内存态。
- */
-async function exportImageBatch(templateId: string) {
-  if (busyTemplate.value) return
-  if (dataSource.value === 'local' || !reportId.value) {
-    pngError.value = '本地打开的报告没有后端 id，导出图片需要先通过上传页让后端分析一次。'
-    setTimeout(() => (pngError.value = ''), 6000)
-    return
-  }
-  busyTemplate.value = true
-  pngError.value = ''
-  pngOk.value = ''
-  lastExport.value = null
-  try {
-    const result = await exportImages(reportId.value, templateId)
-    const first = result.images[0]
-    if (first) lastExport.value = { path: first.path, name: first.name }
-    const total = result.images.reduce((sum, row) => sum + row.bytes, 0)
-    const size = total >= 1024 * 1024
-      ? (total / 1024 / 1024).toFixed(1) + ' MB'
-      : Math.round(total / 1024) + ' KB'
-    pngOk.value = `已保存 ${result.count} 张图到 ${result.dir}（${result.width}×${result.height}，共 ${size}）`
-    setTimeout(() => (pngOk.value = ''), 8000)
-    try {
-      const fresh = await fetchReport(reportId.value)
-      setReport(fresh, 'api', reportId.value)
-    } catch {
-      /* 刷新失败不影响「文件已经导出去了」这个事实，不覆盖成功提示 */
-    }
-  } catch (err) {
-    pngError.value = err instanceof Error ? err.message : String(err)
-  } finally {
-    busyTemplate.value = false
-  }
-}
-
 /** 在资源管理器里定位刚导出的文件。 */
 async function revealLastExport() {
   if (!lastExport.value) return
@@ -529,7 +487,6 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
           :busy-template="busyTemplate"
           :html-enabled="htmlEnabled"
           @template="exportTemplate"
-          @images="exportImageBatch"
         />
         <p v-if="pngError" class="bar-msg err">{{ pngError }}</p>
         <p v-else-if="pngOk" class="bar-msg ok">

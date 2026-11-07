@@ -182,22 +182,6 @@ def test_健康检查给出报告目录(api):
     assert Path(body["reports_dir"]).name == "reports"
 
 
-def test_主题列表包含四套内置主题(api):
-    resp = api.client.get("/api/themes")
-    assert resp.status_code == 200
-    themes = resp.json()
-    assert isinstance(themes, list)
-    assert {"classic", "cyber", "paper", "vivid"} <= {item["id"] for item in themes}
-
-
-def test_每套主题都带_css_变量与标记(api):
-    for item in api.client.get("/api/themes").json():
-        assert isinstance(item["name"], str) and item["name"]
-        assert item.get("builtin") is True
-        assert isinstance(item.get("vars"), dict) and item["vars"]
-        assert all(key.startswith("--") for key in item["vars"])
-
-
 # ============================================================ 2. 上传（POST /api/report）
 
 
@@ -700,7 +684,6 @@ def test_openapi_暴露全部_api_路由(api):
     paths = set(resp.json()["paths"])
     expected = {
         "/api/health",
-        "/api/themes",
         "/api/report",
         "/api/report/sync",
         "/api/report/{report_id}",
@@ -720,7 +703,6 @@ def test_openapi_暴露全部_api_路由(api):
         "/api/plan/{report_id}",
         "/api/export/{report_id}",
         "/api/export/{report_id}/html",
-        "/api/export/{report_id}/images",
         "/api/templates",
         "/api/params",
         "/api/params/{report_id}",
@@ -803,7 +785,6 @@ def test_未知方法返回_405(api):
         ("PUT", "/api/health"),
         ("PATCH", "/api/report"),
         ("DELETE", "/api/report/x"),
-        ("POST", "/api/themes"),
     ):
         resp = api.client.request(method, url)
         assert resp.status_code == 405, "%s %s -> %s" % (method, url, resp.status_code)
@@ -1431,17 +1412,29 @@ def test_没改过时_plan_返回_null_而不是_404(api, report):
 
 
 def test_保存_plan_之后能读回来(api, report):
+    """plan 现在只记版式改动：存进去什么形状，读回来还是什么形状。
+
+    v2 时代这里存的是「哪些榜要不要」，读回来还要按候选包白名单归一遍。
+    新契约把「画什么」交给主题，plan 只剩用户对版式的微调（overrides）。
+    """
+
     report_id, _ = report
-    plan = {"blocks": [{"key": "msg.count", "title": "话痨", "on": True, "order": 1}]}
+    plan = {
+        "version": 3,
+        "theme": "ring",
+        "mode": "default",
+        "overrides": {"cover": {"data": {"note": "改过的注释"}}},
+    }
     resp = api.client.post("/api/plan/%s" % report_id, json={"plan": plan})
-    assert resp.status_code == 200
+    assert resp.status_code == 200, resp.text
     assert resp.json()["ok"] is True
     assert (api.data_root / "plans" / (report_id + ".json")).is_file()
 
     back = api.client.get("/api/plan/%s" % report_id).json()["plan"]
-    assert back["version"] == 2
-    assert back["blocks"][0]["key"] == "msg.count"
-    assert back["blocks"][0]["title"] == "话痨"
+    assert back["version"] == 3
+    assert back["theme"] == "ring"
+    assert back["mode"] == "default"
+    assert back["overrides"]["cover"]["data"]["note"] == "改过的注释"
 
 
 def test_保存_plan_也接受裸对象(api, report):
@@ -1449,34 +1442,44 @@ def test_保存_plan_也接受裸对象(api, report):
 
     report_id, _ = report
     resp = api.client.post(
-        "/api/plan/%s" % report_id, json={"blocks": [{"key": "msg.count", "on": False}]}
+        "/api/plan/%s" % report_id,
+        json={"mode": "custom", "items": [{"tier": "full", "module": "cover", "id": "c1"}]},
     )
-    assert resp.status_code == 200
-    assert resp.json()["plan"]["blocks"][0]["key"] == "msg.count"
-    assert resp.json()["plan"]["blocks"][0]["on"] is False
+    assert resp.status_code == 200, resp.text
+    body = resp.json()["plan"]
+    assert body["mode"] == "custom"
+    assert body["items"][0]["id"] == "c1"
+    assert body["items"][0]["module"] == "cover"
 
 
-def test_保存_plan_按候选包的榜顺序归一(api, report):
-    """候选包给的白名单决定「未知榜」被丢掉、顺序被补齐。"""
+def test_保存_plan_丢掉不认识的键(api, report):
+    """v2 的 blocks / cells / spans 这些键已经不存在了 —— 存进来只当没看见。
+
+    旧计划不该让保存 500：老版本的 plan 落在盘上没人清，用户再存一次
+    等于把它升级成 v3 的空壳，版式回到主题默认。
+    """
 
     report_id, _ = report
     body = api.client.post(
         "/api/plan/%s" % report_id,
-        json={"blocks": [{"key": "no_such_item", "title": "幽灵项"}]},
+        json={"blocks": [{"key": "no_such_item", "title": "幽灵项"}], "spans": {"x": 2}},
     ).json()
-    assert body["plan"] == {"version": 2}
+    assert body["plan"] == {"version": 3, "theme": "", "mode": "default", "overrides": {}}
 
 
 def test_保存_plan_传_null_等于清空(api, report):
     report_id, _ = report
-    api.client.post("/api/plan/%s" % report_id, json={"blocks": [{"key": "msg.count", "title": "话痨榜"}]})
+    api.client.post(
+        "/api/plan/%s" % report_id,
+        json={"plan": {"theme": "ring", "overrides": {"cover": {"data": {"note": "x"}}}}},
+    )
     assert (api.data_root / "plans" / (report_id + ".json")).is_file()
 
     resp = api.client.post("/api/plan/%s" % report_id, json={"plan": None})
     assert resp.status_code == 200
     assert resp.json()["path"] == ""
-    #: 清空之后回到规范空形状：只有 version，没有 blocks 键。
-    assert resp.json()["plan"] == {"version": 2}
+    #: 清空之后回到规范空形状：版本号 + 主题号，没有 overrides 键。
+    assert resp.json()["plan"] == {"version": 3, "theme": ""}
     assert not (api.data_root / "plans" / (report_id + ".json")).exists()
 
 
@@ -1498,32 +1501,39 @@ def test_导出会落盘并改写_top_n(api, report):
     assert body["topN"] == 200
 
 
-def test_导出会套用_plan(api, report):
+def test_导出不会因为_plan_丢数据(api, report):
+    """plan 记的是版式，不是取舍 —— 存了 plan 之后导出，分析项一个都不能少。
+
+    这条是 v2 → v3 的分界线：以前 plan 里写着「msg.chars 不要」，导出就真的
+    把它从报告里删掉；现在报告里有什么就是什么，画不画由主题决定。
+    """
+
     report_id, _ = report
+    before = api.client.get("/api/candidates/%s" % report_id).json()
     api.client.post(
         "/api/plan/%s" % report_id,
-        json={"blocks": [{"key": "msg.chars", "on": False}, {"key": "msg.count", "title": "话痨榜"}]},
+        json={"theme": "ring", "overrides": {"cover": {"data": {"note": "话痨榜"}}}},
     )
     api.client.post("/api/export/%s" % report_id)
 
     payload = json.loads((api.data_root / "reports" / (report_id + ".json")).read_text("utf-8"))
-    assert "msg.chars" not in payload["blocks"]["items"]
-    assert payload["blocks"]["items"]["msg.count"]["title"] == "话痨榜"
+    assert set(payload["blocks"]["items"]) == set(before["blocks"]["items"])
+    assert list(payload["blocks"]["order"]) == list(before["blocks"]["order"])
 
 
-def test_导出没有_plan_时是全量(api, report):
-    """plan 缺失 = 什么都不改，等价 v2 行为。"""
+def test_导出没有_plan_时与有_plan_时数据相同(api, report):
+    """有没有 plan 只影响「怎么画」，不影响「有什么」。"""
 
     report_id, _ = report
-    before = api.client.get("/api/candidates/%s" % report_id).json()
     api.client.post("/api/export/%s" % report_id)
-    exported = json.loads((api.data_root / "reports" / (report_id + ".json")).read_text("utf-8"))
-    #: 候选包是宽口径（含默认关的 struct/cross/qa 三组试验档），正式报告按
-    #: 规格默认裁过一遍 —— 所以顺序只能比「两边都有的那些项」的相对次序。
-    exported_items = set(exported["blocks"]["items"])
-    cand_order = [key for key in before["blocks"]["order"] if key in exported_items]
-    assert list(exported["blocks"]["order"]) == cand_order
-    assert len(exported_items) < len(before["blocks"]["items"])
+    plain = json.loads((api.data_root / "reports" / (report_id + ".json")).read_text("utf-8"))
+
+    api.client.post("/api/plan/%s" % report_id, json={"theme": "ring"})
+    api.client.post("/api/export/%s" % report_id)
+    themed = json.loads((api.data_root / "reports" / (report_id + ".json")).read_text("utf-8"))
+
+    assert set(themed["blocks"]["items"]) == set(plain["blocks"]["items"])
+    assert list(themed["blocks"]["order"]) == list(plain["blocks"]["order"])
 
 
 def test_导出把头像换回_data_uri(api, report):
@@ -1560,7 +1570,7 @@ def test_导出拒绝非法_id(api):
 
 def test_删除报告会连_plan_一起清(api, report):
     report_id, _ = report
-    api.client.post("/api/plan/%s" % report_id, json={"boards": [{"key": "talkative"}]})
+    api.client.post("/api/plan/%s" % report_id, json={"plan": {"theme": "ring"}})
     assert (api.data_root / "plans" / (report_id + ".json")).is_file()
 
     assert api.client.delete("/api/reports/%s" % report_id).status_code == 200
@@ -1568,36 +1578,40 @@ def test_删除报告会连_plan_一起清(api, report):
 
 
 
-def test_导出之后读报告拿到的是取舍后的版本(api, report):
+def test_导出之后读报告拿到的是定稿版本(api, report):
     """导出覆盖了 reports/<rid>.json，GET /api/report 必须跟着变。
 
-    内存里还挂着分析期的全量报告（REGISTRY 里的 job.report）—— 如果读接口
-    优先取内存，用户刚点完导出、刷新页面看到的还是旧的。
+    内存里还挂着分析期的候选包（REGISTRY 里的 job.report）—— 如果读接口
+    优先取内存，用户刚点完导出、刷新页面看到的还是旧的那份元信息。
     """
 
     report_id, _ = report
     before = api.client.get("/api/report/%s" % report_id).json()
-    assert "msg.count" in before["blocks"]["items"]
+    #: 分析完落盘的那份报告本身没有 candidate 标记，但它带着分析期的 top_n。
+    assert api.client.get("/api/candidates/%s" % report_id).json()["meta"]["candidate"] is True
 
-    api.client.post("/api/plan/%s" % report_id, json={"blocks": [{"key": "msg.count", "on": False}]})
     api.client.post("/api/export/%s" % report_id)
 
-    after = api.client.get("/api/report/%s" % report_id).json()
-    assert "msg.count" not in after["blocks"]["items"]
+    after = json.loads((api.data_root / "reports" / (report_id + ".json")).read_text("utf-8"))
+    #: 定稿的标志是候选包元信息被摘掉，而不是「少了几个分析项」。
+    assert "candidate" not in after["meta"]
+    assert "candidateTopN" not in after["meta"]
+    assert set(after["blocks"]["items"]) == set(before["blocks"]["items"])
 
 
 def test_导出会覆盖旧报告文件(api, report):
-    """exports 之前那份是全量版本，导出之后必须被替换掉（不是并排多一份）。"""
+    """exports 之前那份是候选包形态，导出之后必须被替换掉（不是并排多一份）。"""
 
     report_id, _ = report
     path = api.data_root / "reports" / (report_id + ".json")
     before = json.loads(path.read_text(encoding="utf-8"))
-    api.client.post("/api/plan/%s" % report_id, json={"blocks": [{"key": "msg.count", "on": False}]})
+    api.client.post("/api/plan/%s" % report_id, json={"theme": "ring"})
     api.client.post("/api/export/%s" % report_id)
     after = json.loads(path.read_text(encoding="utf-8"))
 
-    assert len(after["blocks"]["items"]) == len(before["blocks"]["items"]) - 1
-    assert "msg.count" not in after["blocks"]["items"]
+    assert set(after["blocks"]["items"]) == set(before["blocks"]["items"])
+    assert "candidate" not in after["meta"]
+    assert "candidateTopN" not in after["meta"]
     #: 覆盖写也不会留下 .tmp 残骸
     assert not (api.data_root / "reports" / (report_id + ".json.tmp")).exists()
 
@@ -1786,18 +1800,20 @@ def test_重新分析只按真正改动的项算脏层(api, report):
     assert first is not None
 
 
-def test_重新分析会保留取舍方案(api, report):
-    """重新分析走的是同一份 plan，不能把用户在取舍页改的东西冲掉。"""
+def test_重新分析会保留版式方案(api, report):
+    """重新分析不该把用户在取舍页改的版式冲掉 —— plan 是另一个文件，别一起重写。"""
 
     report_id, _ = report
-    api.client.post("/api/plan/%s" % report_id, json={"blocks": [{"key": "msg.count", "on": False}]})
+    saved = {"theme": "ring", "overrides": {"cover": {"data": {"note": "留下的"}}}}
+    api.client.post("/api/plan/%s" % report_id, json={"plan": saved})
 
     resp = api.client.post("/api/reanalyze/%s" % report_id, json={"values": {"analyze.top_n": 6}})
     assert resp.status_code == 200, resp.text
     _wait_done(api.client, report_id)
 
-    payload = api.client.get("/api/report/%s" % report_id).json()
-    assert "msg.count" not in payload["blocks"]["items"]
+    back = api.client.get("/api/plan/%s" % report_id).json()["plan"]
+    assert back["theme"] == "ring"
+    assert back["overrides"]["cover"]["data"]["note"] == "留下的"
 
 
 def test_重新分析之后头像还在(api):
@@ -2082,3 +2098,231 @@ def test_删报告会连个人切片一起删(api, report):
     resp = api.client.delete("/api/reports/%s" % report_id)
     assert resp.status_code == 200, resp.text
     assert not path.exists()
+
+
+# ============================================================ 版式解析（/api/layout）
+#
+# 这条路由是编辑器「版式」页的唯一数据来源：它把报告 + 主题清单算成一屏一屏
+# 的**公开**形状。两条必须守住的契约：
+#
+# 1. 只回「有哪些行、每行叫什么」，**绝不回 payload / value**。
+#    前端不需要数值，也不需要（用户勾掉某行之后）能反推出原始数字。
+# 2. plan 三态都要能走：不传 plan 键 = 用盘上那份；传 null = 本次不套任何改动；
+#    传对象 = 用这一份。三态都返回 200，由 body 里的 plan 字段如实反映。
+
+
+def test_layout_returns_scenes_with_public_shape(api, report):
+    report_id, _ = report
+    resp = api.client.post("/api/layout/%s" % report_id, json={})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+
+    assert body["report_id"] == report_id
+    assert body["theme"] and isinstance(body["theme"], str)
+    assert body["mode"] in ("default", "custom")
+    assert body["standard"] == 1
+    assert isinstance(body["transition"], str)
+
+    scenes = body["scenes"]
+    assert scenes, "默认版式至少要有屏"
+    for index, scene in enumerate(scenes):
+        assert set(scene) == {
+            "id", "no", "index", "tier", "transition",
+            "group", "groupTransition", "background", "modules",
+        }
+        assert scene["index"] == index
+        #: 屏树压平之后还要能还原分组，所以组 id 与组过渡一并回来
+        assert isinstance(scene["group"], str)
+        assert isinstance(scene["groupTransition"], str)
+        assert scene["no"] == "%02d" % (index + 1)
+        assert scene["tier"] in ("full", "half", "third")
+        assert isinstance(scene["modules"], list)
+        assert scene["modules"], "默认版式里不该有空屏"
+        #: full 屏不挂背景；half / third 屏必须有背景，且背景档位与屏档位一致
+        if scene["tier"] == "full":
+            assert scene["background"] is None
+        else:
+            background = scene["background"]
+            assert background is not None, scene["id"]
+            assert set(background) == {"module", "tier", "options"}
+            assert background["tier"] == scene["tier"]
+
+
+def test_layout_modules_carry_outline_and_prim(api, report):
+    report_id, _ = report
+    body = api.client.post("/api/layout/%s" % report_id, json={}).json()
+
+    seen = 0
+    for scene in body["scenes"]:
+        for module in scene["modules"]:
+            seen += 1
+            assert set(module) == {
+                "module", "tier", "source", "prim", "ops", "options", "outline",
+            }
+            assert module["module"]
+            #: 槽内模块的档位必须与屏档位一致（R3 不降级），跨档的模块根本进不来
+            assert module["tier"] == scene["tier"]
+            assert isinstance(module["prim"], str)
+            assert isinstance(module["source"], str)
+            assert isinstance(module["ops"], dict)
+            assert isinstance(module["options"], dict)
+
+            outline = module["outline"]
+            assert set(outline) == {"slot", "count", "rows"}
+            assert isinstance(outline["slot"], str)
+            assert isinstance(outline["count"], int)
+            assert isinstance(outline["rows"], list)
+            for row in outline["rows"]:
+                assert set(row) == {"key", "label"}
+                assert row["key"]
+                assert isinstance(row["label"], str)
+    assert seen, "至少应该有一个模块"
+
+
+def test_layout_never_leaks_payload_or_values(api, report):
+    """最要紧的一条：响应里连 "payload" 这个键名都不许出现。"""
+
+    report_id, _ = report
+    resp = api.client.post("/api/layout/%s" % report_id, json={})
+    assert resp.status_code == 200, resp.text
+    assert "payload" not in resp.text
+
+    #: 逐条 outline 行只带 key / label 两个字段 —— 数值一个都没回来
+    for scene in resp.json()["scenes"]:
+        for module in scene["modules"]:
+            for row in module["outline"]["rows"]:
+                assert set(row) == {"key", "label"}
+
+
+def test_layout_outline_lists_real_rows(api, report):
+    """有序列槽的原语要真的把行列出来，不能一律空表。"""
+
+    report_id, _ = report
+    body = api.client.post("/api/layout/%s" % report_id, json={}).json()
+
+    listed = [
+        module
+        for scene in body["scenes"]
+        for module in scene["modules"]
+        if module["outline"]["count"]
+    ]
+    assert listed, "合成数据里应该有能列出行的实例"
+    for module in listed:
+        outline = module["outline"]
+        assert outline["slot"], module["module"]
+        assert outline["count"] >= 1
+        #: count 是**全部行数**，rows 只是可寻址且截断后的那部分 —— 前者不小于后者
+        assert len(outline["rows"]) <= outline["count"]
+
+    #: 至少得有一个实例真的把行名列出来了，否则这条接口等于没做事
+    assert any(module["outline"]["rows"] for module in listed)
+
+
+def test_layout_capabilities_cover_every_primitive(api, report):
+    from app.render import values as values_module
+
+    report_id, _ = report
+    body = api.client.post("/api/layout/%s" % report_id, json={}).json()
+
+    capabilities = body["capabilities"]
+    assert set(capabilities) == set(values_module.OPS)
+    assert len(capabilities) == 12
+    for prim, entry in capabilities.items():
+        assert set(entry) == {"ops", "slot", "rename", "limit"}
+        assert entry["ops"], prim
+        assert set(entry["ops"]) <= set(values_module.OPS[prim])
+        assert entry["slot"] == values_module.ROW_SLOTS.get(prim)
+        assert isinstance(entry["rename"], list)
+
+    #: 抽查一个原语，确保搬运没有走形
+    rank = capabilities["rank"]
+    assert rank["slot"] == "rows"
+    assert rank["ops"] == ["drop", "rename", "limit", "caption"]
+    assert rank["limit"] == {"min": 1, "max": 50}
+
+
+def test_layout_accepts_plan_null_and_missing_key(api, report):
+    report_id, _ = report
+    url = "/api/layout/%s" % report_id
+
+    missing = api.client.post(url, json={})
+    assert missing.status_code == 200, missing.text
+    explicit_null = api.client.post(url, json={"plan": None})
+    assert explicit_null.status_code == 200, explicit_null.text
+    empty_object = api.client.post(url, json={"plan": {}})
+    assert empty_object.status_code == 200, empty_object.text
+
+    #: 三态都返回同一份默认版式（盘上还没有存过 plan）
+    scenes = [s["id"] for s in missing.json()["scenes"]]
+    assert [s["id"] for s in explicit_null.json()["scenes"]] == scenes
+    assert [s["id"] for s in empty_object.json()["scenes"]] == scenes
+
+
+def test_layout_uses_the_saved_plan(api, report):
+    """不传 plan 键时读盘上那份；传 null 时忽略它。"""
+
+    report_id, _ = report
+    save = api.client.post(
+        "/api/plan/%s" % report_id,
+        json={
+            "plan": {
+                "version": 3,
+                "theme": "ring",
+                "mode": "custom",
+                "items": [{"tier": "full", "module": "cover", "id": "only-one"}],
+            }
+        },
+    )
+    assert save.status_code == 200, save.text
+
+    from_disk = api.client.post("/api/layout/%s" % report_id, json={})
+    assert from_disk.status_code == 200, from_disk.text
+    body = from_disk.json()
+    assert body["mode"] == "custom"
+    assert [scene["id"] for scene in body["scenes"]] == ["only-one"]
+
+    ignored = api.client.post("/api/layout/%s" % report_id, json={"plan": None})
+    assert ignored.status_code == 200, ignored.text
+    assert ignored.json()["mode"] == "default"
+    assert len(ignored.json()["scenes"]) > 1
+
+
+def test_layout_honours_the_template_argument(api, report):
+    report_id, _ = report
+    url = "/api/layout/%s" % report_id
+
+    by_query = api.client.post(url + "?template=ring", json={})
+    assert by_query.status_code == 200, by_query.text
+    assert by_query.json()["theme"] == "ring"
+
+    by_body = api.client.post(url, json={"template": "ring"})
+    assert by_body.status_code == 200, by_body.text
+    assert by_body.json()["theme"] == "ring"
+
+
+def test_layout_rejects_a_broken_template(api, report):
+    report_id, _ = report
+    resp = api.client.post(
+        "/api/layout/%s" % report_id, json={"template": "没有这个主题"}
+    )
+    assert resp.status_code == 503
+    payload = resp.json()
+    assert "主题解析不出来" in (payload.get("message") or payload.get("detail") or "")
+
+
+def test_layout_returns_404_for_both_kinds_of_bad_id(api):
+    """id 形状不对和不存在的 id 都要 404 —— 两者都不能让后端抛 500。"""
+
+    #: 形状不对（超长）：走到 _REPORT_ID_RE 校验
+    assert api.client.post("/api/layout/%s" % ("x" * 80), json={}).status_code == 404
+    #: 形状合法但没这份报告：走到候选包读取
+    assert (
+        api.client.post("/api/layout/20260101-000000-abcdef", json={}).status_code == 404
+    )
+
+
+def test_layout_rejects_a_non_object_body(api, report):
+    report_id, _ = report
+    resp = api.client.post("/api/layout/%s" % report_id, json=[1, 2, 3])
+    assert resp.status_code == 400
+
