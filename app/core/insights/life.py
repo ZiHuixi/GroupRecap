@@ -147,14 +147,15 @@ def _silence(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     gaps: List[Tuple[int, int]] = []
     for index in range(1, ctx.n):
         gap = ctx.ts[index] - ctx.ts[index - 1]
-        if gap >= SILENCE_SECONDS:
+        if gap >= SILENCE_SECONDS * 1000:
             gaps.append((gap, index))
     if not gaps:
         return None
     longest, at = max(gaps, key=lambda item: item[0])
     before = ctx.keys[at - 1]
     after = ctx.keys[at]
-    hours = longest / 3600.0
+    #: longest 是毫秒差，小时数要除 3_600_000；除 3600 会报成 1000 倍（两天的沉默显示 48000 小时）。
+    hours = longest / 3_600_000.0
     note = "相邻两条消息间隔 ≥%d 小时的段：共 %d 段" % (SILENCE_SECONDS // 3600, len(gaps))
     return record_payload(
         round(hours, 2),
@@ -181,7 +182,7 @@ def _revival(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     gaps = 0
     for index in range(1, ctx.n):
         gap = ctx.ts[index] - ctx.ts[index - 1]
-        if gap < SILENCE_SECONDS:
+        if gap < SILENCE_SECONDS * 1000:
             continue
         gaps += 1
         key = ctx.keys[index]

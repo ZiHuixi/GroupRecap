@@ -279,7 +279,7 @@ def _dead_air_bond(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             continue
         chance[key] += 1
         following = ctx.ts[index + 1] - ctx.ts[index]
-        if following > DEAD_AIR_SECONDS:
+        if following > DEAD_AIR_SECONDS * 1000:
             dead[key] += 1
     floor = max(5, sample_min(ctx))
     scored = {
