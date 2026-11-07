@@ -9,7 +9,7 @@ a = Analysis(
     ['{{REPO_ROOT}}/tools/entry.py'],
     pathex=['{{REPO_ROOT}}'],
     binaries=[],
-    datas=[('{{REPO_ROOT}}/app/core/resources/baidu_stopwords.txt', 'app/core/resources'), ('{{REPO_ROOT}}/web/dist', 'web/dist'), ('{{REPO_ROOT}}/templates', 'templates'), ('{{JIEBA_FAST_DIR}}/dict.txt', 'jieba_fast')],
+    datas=[('{{REPO_ROOT}}/app/core/resources/baidu_stopwords.txt', 'app/core/resources'), ('{{JIEBA_FAST_DIR}}/dict.txt', 'jieba_fast')],
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
