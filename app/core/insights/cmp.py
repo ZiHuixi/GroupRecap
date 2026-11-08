@@ -27,6 +27,8 @@ from .base import (
     weekday_of,
 )
 
+from .projection import hand, own_indices
+
 #: 环比变化：上月至少这么多条才参与比较（太少的月份波动没意义）。
 CHANGE_MIN_MONTH = 20
 
@@ -90,6 +92,9 @@ def _stability(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("cmp.oneDayKing", layer="stats", attach=True)
 def _one_day_king(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """某一天发得特别多的人。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_one_day_king(ctx, key), unit="条")
 
     best_count = 0
     best_key = ""
@@ -167,12 +172,15 @@ def _day_night(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _monthly_champion(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """每个月的发言冠军。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_monthly_champion(ctx, key), unit="次", fmt=lambda value: "%d 次" % value)
+
     champions = _month_champions(ctx)
     if not champions:
         return None
     cells = [
         {
-            "x": "%02d 月" % (month + 1),
+            "x": "%02d 月" % month,
             "label": ctx.name_of(key),
             "value": value,
             "display": "%d 条" % value,
@@ -189,6 +197,9 @@ def _monthly_champion(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _month_over_month(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """这个月比上个月多了还是少了。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_month_over_month(ctx, key), unit="%", fmt=lambda value: "%+.1f%%" % value, min_n=CHANGE_MIN_MONTH)
+
     by_month: Counter = Counter()
     for day in ctx.days:
         by_month[_month_of_day(day)] += 1
@@ -204,10 +215,10 @@ def _month_over_month(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         change = ratio(current - previous, previous)
         rows.append(
             {
-                "from": "%02d 月" % (previous_month + 1),
-                "fromName": "%02d 月" % (previous_month + 1),
-                "to": "%02d 月" % (month + 1),
-                "toName": "%02d 月" % (month + 1),
+                "from": "%02d 月" % previous_month,
+                "fromName": "%02d 月" % previous_month,
+                "to": "%02d 月" % month,
+                "toName": "%02d 月" % month,
                 "value": round(change * 100.0, 1),
                 "display": "%d → %d 条（%+.1f%%）" % (previous, current, change * 100.0),
             }
@@ -221,6 +232,9 @@ def _month_over_month(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("cmp.halfYear", layer="stats")
 def _half_year(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """上半年和下半年差多少。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_half_year(ctx, key), unit="%", fmt=lambda value: "%+.1f%%" % value, min_n=CHANGE_MIN_MONTH)
 
     if ctx.day_count <= 1:
         return None
@@ -377,6 +391,9 @@ def _qa_role(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _weekly(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """按周看群的活跃度。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_weekly(ctx, key), unit="条")
+
     by_week: Counter = Counter()
     people: Dict[int, set] = defaultdict(set)
     for index, day in enumerate(ctx.days):
@@ -397,3 +414,112 @@ def _weekly(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     ]
     note = "共 %d 周；条数最多的一周 %d 条" % (len(by_week), max(by_week.values()))
     return series_payload(points, unit="条", note=note, axis="x")
+
+
+# ---------------------------------------------------------------- 个人投影
+# 这一域五项都是「横向对比」。个人版一律落回「他自己跟自己比 / 他自己占了多少」。
+
+
+def _own_one_day_king(ctx: InsightContext, key: str):
+    """他自己最猛的那一天（群级找的是全年最高的那一个，个人版人人有自己的）。"""
+
+    counts = ctx.day_count_by_key.get(key) or {}
+    if not counts:
+        return 0.0, "", None, 0
+    day, value = max(counts.items(), key=lambda item: (item[1], -item[0]))
+    label = "%s · %d 条" % (date_label(day), value)
+    return float(value), label, {"day": day, "days": len(counts)}, value
+
+
+def _own_monthly_champion(ctx: InsightContext, key: str):
+    """他自己当过几次月度冠军（群级列的是每个月的冠军是谁）。"""
+
+    champions = _month_champions(ctx)
+    if not champions:
+        return 0.0, "", None, 0
+    wins = [(month, value) for month, holder, value in champions if holder == key]
+    if not wins:
+        return 0.0, "", None, 0
+    best_month, best_value = max(wins, key=lambda item: (item[1], -item[0]))
+    label = "拿过 %d 次月冠，最好 %d 条（%02d 月）" % (len(wins), best_value, best_month)
+    return float(len(wins)), label, {"wins": len(wins), "month": best_month, "value": best_value}, len(champions)
+
+
+def _own_month_over_month(ctx: InsightContext, key: str):
+    """他自己相邻两月的变化（群级比的是全群总量）。"""
+
+    days = ctx.day_by_key.get(key) or {}
+    if not days:
+        return 0.0, "", None, 0
+    months: Counter = Counter()
+    for day, count in days.items():
+        months[_month_of_day(day)] += int(count)
+    ordered = sorted(months.items())
+    if len(ordered) < 2:
+        return 0.0, "", None, 0
+    #: 只在「上个月够 CHANGE_MIN_MONTH 条」的那一对里挑变化最猛的一次 —— 群级
+    #: 用的就是这条门槛（上月 ≥20 条才比较），个人版跟着用同一条口径。
+    #: n 交的是**那一对里较早那个月的条数**：门槛筛的是样本量，不是「跨了几个月」。
+    #: （早先版本把 n 写成「跨了几个月」，配上 minN=20 等于要求一个人连说 20 个月，
+    #: 真实群里永远是 null —— 那就是假完成。）
+    worst: Optional[float] = None
+    worst_pair = (ordered[0][0], ordered[1][0])
+    worst_before = 0
+    for position in range(1, len(ordered)):
+        before = float(ordered[position - 1][1] or 0)
+        if before < CHANGE_MIN_MONTH:
+            continue
+        change = ratio(float(ordered[position][1]) - before, before)
+        if worst is None or abs(change) > abs(worst):
+            worst = change
+            worst_pair = (ordered[position - 1][0], ordered[position][0])
+            worst_before = int(before)
+    if worst is None:
+        #: 一对合格的月份都没有 —— 交 n=0 让台账写 null（交 None 会让 offer 走
+        #: absent=0.0 兜底，凭空造出一个「0% 变化」的全群人值）。
+        return (None, None, None, 0)
+    label = "%02d 月 %d 条 → %02d 月 %+.1f%%" % (worst_pair[0], worst_before, worst_pair[1], worst * 100.0)
+    return (
+        round(worst * 100.0, 1),
+        label,
+        {"from": worst_pair[0], "to": worst_pair[1], "before": worst_before, "months": len(ordered)},
+        worst_before,
+    )
+
+
+def _own_half_year(ctx: InsightContext, key: str):
+    """他自己后半段相对前半段的变化。"""
+
+    if ctx.day_count <= 1:
+        return 0.0, "", None, 0
+    middle = ctx.start_day + ctx.day_count // 2
+    before = 0
+    after = 0
+    for index in own_indices(ctx, key):
+        if ctx.days[index] < middle:
+            before += 1
+        else:
+            after += 1
+    if not before:
+        #: 全程只在后半段说过话的人没有「变化」可言 —— 交 n=0 让台账写 null，
+        #: 而不是编一个 0% 或 +100% 出来。
+        return None
+    change = ratio(after - before, before)
+    label = "前 %d 天 %d 条 → 后 %d 条" % (middle - ctx.start_day, before, after)
+    #: n 交**分母**（前半段条数），跟 minN 的口径对齐：门槛问的是「用来算变化率的
+    #: 那个基数够不够」，而不是「两段加起来多少条」。
+    return round(change * 100.0, 1), label, {"before": before, "after": after, "middle": middle}, before
+
+
+def _own_weekly(ctx: InsightContext, key: str):
+    """他自己最吵的那一周。"""
+
+    weeks: Counter = Counter()
+    for index in own_indices(ctx, key):
+        weeks[ctx.days[index] // 7] += 1
+    if not weeks:
+        return 0.0, "", None, 0
+    week, value = max(weeks.items(), key=lambda item: (item[1], -item[0]))
+    start = min(weeks)
+    label = "第 %d 周 · %d 条" % (week - start + 1, value)
+    return float(value), label, {"week": week - start + 1, "weeks": len(weeks), "total": int(sum(weeks.values()))}, value

@@ -24,6 +24,8 @@ from .base import (
     stat_payload,
 )
 
+from .projection import best_of, hand
+
 #: PageRank 参数（§1.12 第 022 项：30 轮、阻尼 0.85）。
 PAGERANK_DAMPING = 0.85
 PAGERANK_ROUNDS = 30
@@ -195,6 +197,9 @@ def _triad(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _balance(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """双向对等度：min(A→B,B→A) / max(...) ≥0.8 算强关系。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_balance(ctx, key), unit="%", fmt=lambda value: "对等 %.0f%%" % (value * 100.0))
+
     directed: Counter = Counter()
     for (source, target), value in ctx.pair_edges.items():
         if source == target:
@@ -240,6 +245,9 @@ def _balance(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _arrow(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """纯单箭头：A→B ≥10 次且 B→A 一次都没有。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_arrow(ctx, key), unit="次")
+
     directed: Counter = Counter()
     for (source, target), value in ctx.pair_edges.items():
         if source != target:
@@ -269,6 +277,9 @@ def _arrow(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("social.repeatFaction", layer="stats")
 def _repeat_faction(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """复读派系：在复读事件里同时出现的人，两两计一次。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_repeat_faction(ctx, key), unit="段")
 
     events = repeat_events(ctx)
     if not events:
@@ -628,6 +639,9 @@ def _interact_recv(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _interact_verbs(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """互动动词分布：踢了踢 / 拍了拍 / 戳了戳 各用了多少次。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_interact_verbs(ctx, key), unit="次")
+
     verbs: Counter = Counter()
     for msg in ctx.all_messages:
         act = getattr(msg, "interact", None)
@@ -646,3 +660,137 @@ def _interact_verbs(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         unit="次",
         note="共 %d 次互动，%d 种动词（动词由 QQ 随机分配，名字取最多那个）" % (total, len(verbs)),
     )
+
+
+def _directed_edges(ctx: InsightContext) -> Dict[Tuple[str, str], int]:
+    """双向边摊成有向：``pair_edges`` 已经把回复与 @ 合并过，这里只拆方向。"""
+
+    directed: Dict[Tuple[str, str], int] = {}
+    for (source, target), value in ctx.pair_edges.items():
+        if source == target:
+            continue
+        directed[(source, target)] = directed.get((source, target), 0) + int(value)
+    return directed
+
+
+def _own_balance(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[str], Optional[Dict[str, Any]], Optional[int]]]:
+    """个人版：他最好的一段「有来有回」关系有多对等（双向都有量才算）。"""
+
+    directed = _directed_edges(ctx)
+    best_score = 0.0
+    best_total = 0
+    best_partner = ""
+    best_pair = (0, 0)
+    for (source, target), value in directed.items():
+        if source != key:
+            continue
+        back = directed.get((target, source), 0)
+        if back <= 0:
+            continue
+        low, high = (value, back) if value < back else (back, value)
+        score = ratio(low, high)
+        total = value + back
+        if score > best_score or (score == best_score and total > best_total):
+            best_score = score
+            best_total = total
+            best_partner = target
+            best_pair = (value, back)
+    if not best_partner:
+        return (0.0, "", None, 0)
+    label = "和 %s 对等 %.0f%%（%d ↔ %d）" % (
+        ctx.name_of(best_partner),
+        best_score * 100.0,
+        best_pair[0],
+        best_pair[1],
+    )
+    extra = {
+        "partner": best_partner,
+        "partnerName": ctx.name_of(best_partner),
+        "total": best_total,
+    }
+    return (round(best_score, 4), label, extra, best_total)
+
+
+def _own_arrow(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[str], Optional[Dict[str, Any]], Optional[int]]]:
+    """个人版：他发出过最重的一条「对方一次没回」的单箭头。"""
+
+    directed = _directed_edges(ctx)
+    best_value = 0
+    best_target = ""
+    for (source, target), value in directed.items():
+        if source != key or value < 1:
+            continue
+        if directed.get((target, source), 0) > 0:
+            continue
+        if value > best_value:
+            best_value = value
+            best_target = target
+    if not best_target:
+        return (0, "", None, 0)
+    label = "对 %s 单向 %d 次" % (ctx.name_of(best_target), best_value)
+    extra = {"target": best_target, "targetName": ctx.name_of(best_target)}
+    return (best_value, label, extra, best_value)
+
+
+def _name_to_key(ctx: InsightContext) -> Dict[str, str]:
+    """展示名 -> key。复读事件里存的是展示名，个人投影必须换回 key。"""
+
+    cached = ctx._cache.get("social.name_to_key")
+    if cached is not None:
+        return cached
+    mapping: Dict[str, str] = {}
+    for key in ctx.per:
+        name = ctx.name_of(key)
+        if name:
+            mapping.setdefault(name, key)
+    ctx._cache["social.name_to_key"] = mapping
+    return mapping
+
+
+def _own_repeat_faction(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[str], Optional[Dict[str, Any]], Optional[int]]]:
+    """个人版：他自己参与过多少段复读（同一段只计一次）。"""
+
+    events = repeat_events(ctx)
+    if not events:
+        return (0, "", None, 0)
+    mapping = _name_to_key(ctx)
+    mine = ctx.name_of(key)
+    joined = 0
+    partners: Counter = Counter()
+    for event in events:
+        names = list(dict.fromkeys(getattr(event, "participants", ()) or ()))
+        if not names:
+            names = list(dict.fromkeys(getattr(event, "followers", ()) or ()))
+        people = [mapping[name] for name in names if name in mapping]
+        if key not in people:
+            #: 起头的人不在 participants 里也算参与 —— 他确实是这一段的一员。
+            if getattr(event, "initiator_key", "") != key:
+                continue
+        joined += 1
+        for other in people:
+            if other != key:
+                partners[other] += 1
+    if not joined:
+        return (0, "", None, 0)
+    label = "参与复读 %d 段" % joined
+    if partners:
+        label += "，最常和 %s" % ctx.name_of(partners.most_common(1)[0][0])
+    return (joined, label, {"events": joined}, joined)
+
+
+def _own_interact_verbs(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[str], Optional[Dict[str, Any]], Optional[int]]]:
+    """个人版：他自己发出互动时，最常用的那个动词与次数。"""
+
+    verbs: Counter = Counter()
+    for msg in ctx.all_messages:
+        act = getattr(msg, "interact", None)
+        if act is None or not act.verb:
+            continue
+        if ctx.identity.uid_to_key.get(act.from_uid) != key:
+            continue
+        verbs[act.verb] += 1
+    if not verbs:
+        return (0, "", None, 0)
+    verb, value = best_of(verbs)
+    label = "%s %d 次" % (verb, value)
+    return (value, label, {"verb": verb, "verbs": len(verbs), "total": sum(verbs.values())}, sum(verbs.values()))

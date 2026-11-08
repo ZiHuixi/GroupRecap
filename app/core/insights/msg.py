@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from .base import (
     InsightContext,
@@ -22,6 +22,8 @@ from .base import (
     register_item,
     sample_min,
 )
+
+from .projection import hand, own_indices
 
 #: 「长文」的门槛（§1.12 msg.longPost）。
 LONG_POST_CHARS = 200
@@ -462,6 +464,9 @@ def _cdf(histogram: List[int]) -> List[float]:
 def _length_hour(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """长度×时段：把一天分成 6 段，看各段的字数中位数。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_length_hour(ctx, key), unit="字", fmt=lambda value: "%.1f 字" % value)
+
     edges = (0, 6, 10, 13, 18, 23)
     labels = ("0–5 点", "6–9 点", "10–12 点", "13–17 点", "18–22 点", "23 点")
     buckets: List[List[float]] = [[] for _ in edges]
@@ -586,4 +591,48 @@ def _recall(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         unit="次",
         note="全群撤回 %d 次（撤回提示是系统消息，不进正文统计）" % total,
         total=len(rows),
+    )
+
+
+#: 长度×时段的六个时段（群级与个人版共用，免得两处口径漂移）。
+LENGTH_HOUR_EDGES = (0, 6, 10, 13, 18, 23)
+LENGTH_HOUR_LABELS = ("0–5 点", "6–9 点", "10–12 点", "13–17 点", "18–22 点", "23 点")
+
+
+def _length_slot(hour: int) -> int:
+    """落在第几段（从后往前找首个 ``hour >= edge``）。"""
+
+    slot = 0
+    for pos in range(len(LENGTH_HOUR_EDGES) - 1, -1, -1):
+        if hour >= LENGTH_HOUR_EDGES[pos]:
+            slot = pos
+            break
+    return slot
+
+
+def _own_length_hour(ctx: InsightContext, key: str) -> Optional[Tuple[Any, str, Dict[str, Any], int]]:
+    """个人版：他自己各时段的消息字数中位数里，最高的那一段。"""
+
+    buckets: List[List[float]] = [[] for _ in LENGTH_HOUR_EDGES]
+    for index in own_indices(ctx, key):
+        buckets[_length_slot(ctx.hours[index])].append(float(ctx.chars[index]))
+    best_label = ""
+    best_value = 0.0
+    for label, values in zip(LENGTH_HOUR_LABELS, buckets):
+        if not values:
+            continue
+        value = round(median(values), 1)
+        #: 冷门时段可能全是 0 字（纯图片/贴纸消息），首个有样本的段也要占住，
+        #: 否则整项在最安静的那个人身上既没值也没标签。
+        if not best_label or value > best_value:
+            best_value = value
+            best_label = label
+    if not best_label:
+        return (0.0, "", None, 0)
+    total = sum(len(values) for values in buckets)
+    return (
+        best_value,
+        "%s · %.1f 字" % (best_label, best_value),
+        {"bucket": best_label, "total": total},
+        total,
     )

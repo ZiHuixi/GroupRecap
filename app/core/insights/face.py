@@ -17,12 +17,14 @@ from typing import Any, Dict, List, Optional
 from .base import (
     InsightContext,
     dist_payload,
+    entropy,
     gini,
     rank_payload,
     rank_rows,
     ratio,
     register_item,
 )
+from .projection import best_of, hand
 
 #: 名字两边的 / 或 [] 都剥掉，用于归一化。
 _WRAP_RE = re.compile(r"^[\[\]/]+|[\[\]/]+$")
@@ -98,6 +100,62 @@ def _mood_of(label: str) -> str:
     return OTHER_LABEL
 
 
+def _by_key(ctx: InsightContext) -> Dict[str, Counter]:
+    """每个人的自带表情计数（归一化名字）。"""
+
+    cached = ctx._cache.get("face.by_key")
+    if cached is not None:
+        return cached
+    result: Dict[str, Counter] = {}
+    for msg in ctx.messages:
+        if not msg.faces:
+            continue
+        key = ctx.identity.key_of(msg.sender)
+        if not key:
+            continue
+        for face in msg.faces:
+            label = _bare(face.name)
+            if label:
+                result.setdefault(key, Counter())[label] += 1
+    ctx._cache["face.by_key"] = result
+    return result
+
+
+def _own_top(ctx: InsightContext, key: str):
+    """这个人最常用的那一个自带表情。"""
+
+    counts = _by_key(ctx).get(key)
+    if not counts:
+        return None
+    label, count = best_of(counts)
+    return count, "/" + label, {"label": label, "distinct": len(counts)}
+
+
+def _own_mood(ctx: InsightContext, key: str):
+    """这个人最常用的那类情绪（哭/笑/怒/惊/爱/赞/惨/其他）。"""
+
+    counts = _by_key(ctx).get(key)
+    if not counts:
+        return None
+    buckets: Counter = Counter()
+    for label, count in counts.items():
+        buckets[_mood_of(label)] += count
+    mood, value = best_of(buckets)
+    return value, mood, {"mood": mood, "total": int(sum(buckets.values()))}
+
+
+def _own_diversity(ctx: InsightContext, key: str):
+    """这个人的自带表情有多散：熵（比特）。"""
+
+    counts = _by_key(ctx).get(key)
+    if not counts:
+        return None
+    values = [float(count) for count in counts.values()]
+    spread = round(entropy(values), 3)
+    text = "%d 种 · 熵 %.2f 比特" % (len(counts), spread)
+    return spread, text, {"distinct": len(counts), "total": int(sum(counts.values()))}
+
+
 @register_item("face.count", layer="stats", attach=True)
 def _count(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """按自带表情次数：谁发的 QQ 小黄脸最多。"""
@@ -122,6 +180,8 @@ def _count(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _top(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """最常用自带表情：哪个小黄脸用得最多。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_top(ctx, key), unit="次")
     counts = _face_counts(ctx)
     if not counts:
         return None
@@ -153,6 +213,8 @@ def _top(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _mood(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """自带表情情绪：按哭/笑/怒/惊/爱 5 类分（另有赞/惨两档兜住动作类表情）。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_mood(ctx, key), unit="次")
     counts = _face_counts(ctx)
     if not counts:
         return None
@@ -185,6 +247,8 @@ def _mood(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _diversity(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """自带表情多样性：用过几种、是不是只反复用那几个。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_diversity(ctx, key), unit="", fmt=lambda v: "%.2f 比特" % v)
     counts = _face_counts(ctx)
     if not counts:
         return None

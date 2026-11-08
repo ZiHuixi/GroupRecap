@@ -14,7 +14,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from collections import Counter
+from typing import Any, Dict, List, Optional, Tuple
 
 from .base import (
     chain_events,
@@ -28,6 +29,8 @@ from .base import (
     repeat_events,
     stat_payload,
 )
+
+from .projection import best_of, hand, own_messages
 
 #: 梗榜只展示这两类判定（与报告层 _meme_payload 同口径）。
 SHOWN_VERDICTS = ("梗", "通用短语")
@@ -70,6 +73,9 @@ def _text_rows(items: List[Dict[str, Any]], *, key: str = "text") -> List[Dict[s
 def _hot(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """梗榜：全群公认的梗，按出现次数排。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_hot(ctx, key), unit="次")
+
     shown = _shown_memes(ctx)
     if not shown:
         return None
@@ -90,6 +96,9 @@ def _hot(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _long(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """长梗榜：多字短语型的长梗（≥4 字）。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_long(ctx, key), unit="次")
+
     shown = [candidate for candidate in _shown_memes(ctx) if len(candidate.text) >= LONG_MIN_CHARS]
     if not shown:
         return None
@@ -102,6 +111,9 @@ def _long(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("meme.short", layer="stats")
 def _short(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """短梗通道：2–4 字、词典里没有但用法固定的词。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_short(ctx, key), unit="次")
 
     if ctx.short_memes is None or not ctx.short_memes.items:
         return None
@@ -121,6 +133,9 @@ def _short(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("meme.numeric", layer="stats")
 def _numeric(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """纯数字串：666/233/799 这类数字梗。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_numeric(ctx, key), unit="次")
 
     if ctx.numerics is None or not ctx.numerics.items:
         return None
@@ -149,6 +164,9 @@ def _numeric(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("meme.repeat", layer="stats")
 def _repeat(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """复读榜：被复读最多的那句话。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_repeat(ctx, key), unit="段")
 
     events = repeat_events(ctx)
     if not events:
@@ -179,6 +197,9 @@ def _repeat(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _chain(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """接龙榜：接龙事件最多的是哪一段。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_chain(ctx, key), unit="段")
+
     chains = chain_events(ctx)
     if not chains:
         return None
@@ -207,6 +228,9 @@ def _chain(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("meme.verdicts", layer="stats")
 def _verdicts(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """五类判定：候选词被判定为梗/接龙/模板/通用短语/长尾。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_verdicts(ctx, key), unit="条")
 
     if ctx.memes is None:
         return None
@@ -307,3 +331,140 @@ def _repeat_initiators(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     if not rows:
         return None
     return rank_payload(rows, unit="次", note="共 %d 人起过头" % len(initiators), total=len(initiators))
+
+
+# ---------------------------------------------------------------- 个人投影
+# 梗候选对象（MemeCandidate / ShortMeme / NumericString / RepeatEvent / Chain）
+# 都不带「按发送人的计数」，所以个人版一律回到 ctx.messages 正文里数：
+# 「这些候选里，他自己最常用的是哪一条」。段/链两类例外 —— 它们自带发起人。
+
+
+def _shown_texts(ctx: InsightContext, limit: int = 30) -> List[str]:
+    """梗榜与长梗榜的候选文本（前 limit 条）。"""
+
+    return [str(candidate.text) for candidate in _shown_memes(ctx)[:limit] if candidate.text]
+
+
+def _count_hits(texts: List[str], own: List[str]) -> Counter:
+    """候选文本在「他发过的正文」里各出现几次。"""
+
+    counts: Counter = Counter()
+    for text in texts:
+        for message in own:
+            if text and text in message:
+                counts[text] += 1
+    return counts
+
+
+def _own_best_text(
+    ctx: InsightContext, key: str, texts: List[str]
+) -> Tuple[float, str, Optional[Dict[str, Any]], int]:
+    """他自己最常用的那一条候选：v=次数，d=文本，x=标识符。"""
+
+    own = [message.text for message in own_messages(ctx, key) if message.text]
+    counts = _count_hits(texts, own)
+    if not counts:
+        return 0.0, "", None, 0
+    text, value = best_of(counts)
+    return float(value), text, {"text": text, "candidates": len(texts)}, value
+
+
+def _own_hot(ctx: InsightContext, key: str):
+    """梗榜个人版：候选梗里他自己说得最多的那一条。"""
+
+    return _own_best_text(ctx, key, _shown_texts(ctx))
+
+
+def _own_long(ctx: InsightContext, key: str):
+    """长梗榜个人版：至少 4 字的候选梗里他自己说得最多的那一条。"""
+
+    texts = [text for text in _shown_texts(ctx) if len(text) >= LONG_MIN_CHARS]
+    return _own_best_text(ctx, key, texts)
+
+
+def _own_short(ctx: InsightContext, key: str):
+    """短梗通道个人版：短梗候选里他自己用得最多的那一条。"""
+
+    if ctx.short_memes is None:
+        return 0.0, "", None, 0
+    texts = [str(item.text) for item in ctx.short_memes.items[:30] if item.text]
+    return _own_best_text(ctx, key, texts)
+
+
+def _own_numeric(ctx: InsightContext, key: str):
+    """数字串个人版：数字串候选里他自己发得最多的那一个。"""
+
+    if ctx.numerics is None:
+        return 0.0, "", None, 0
+    texts = [str(item.text) for item in ctx.numerics.items[:30] if item.text]
+    return _own_best_text(ctx, key, texts)
+
+
+def _own_repeat(ctx: InsightContext, key: str):
+    """复读榜个人版：他自己起头、被别人跟着复读的段数。"""
+
+    if ctx.repeats is None:
+        return 0.0, "", None, 0
+    initiators = getattr(ctx.repeats, "initiators", None) or {}
+    followed = getattr(ctx.repeats, "followers", None) or {}
+    value = int(initiators.get(key, 0) or 0)
+    followed_times = int(followed.get(key, 0) or 0)
+    if not value and not followed_times:
+        return 0.0, "", None, 0
+    #: v 是「他起头的段数」；没起头就是 0，这时不要再挂一句「被跟着复读 N 次」
+    #: 的文案 —— 0 分格配一句像结论的话，读起来像算错了。
+    label = ""
+    if value > 0:
+        label = "起头被复读 %d 段；自己被跟着复读 %d 次" % (value, followed_times)
+    return (
+        float(value),
+        label,
+        {"segments": value, "followed": followed_times},
+        value or followed_times,
+    )
+
+
+def _own_chain(ctx: InsightContext, key: str):
+    """接龙榜个人版：他自己起头的接龙段数。"""
+
+    chains = chain_events(ctx)
+    if not chains:
+        return 0.0, "", None, 0
+    mine = [chain for chain in chains if getattr(chain, "initiator_key", "") == key]
+    if not mine:
+        return 0.0, "", None, 0
+    best = max(int(getattr(chain, "count", 0) or 0) for chain in mine)
+    return (
+        float(len(mine)),
+        "起头 %d 段接龙，最长 %d 条" % (len(mine), best),
+        {"segments": len(mine), "best": best},
+        len(mine),
+    )
+
+
+def _own_verdicts(ctx: InsightContext, key: str):
+    """五类判定个人版：他自己的话命中哪一类判定最多。"""
+
+    if ctx.memes is None:
+        return 0.0, "", None, 0
+    own = [message.text for message in own_messages(ctx, key) if message.text]
+    if not own:
+        return 0.0, "", None, 0
+    hits: Counter = Counter()
+    for candidate in ctx.memes.candidates:
+        text = str(candidate.text or "")
+        if not text or not candidate.verdict:
+            continue
+        for message in own:
+            if text in message:
+                hits[str(candidate.verdict)] += 1
+                break
+    if not hits:
+        return 0.0, "", None, 0
+    verdict, value = best_of(hits)
+    return (
+        float(value),
+        "「%s」%d 条" % (verdict, value),
+        {"verdict": verdict, "verdicts": len(hits), "total": sum(hits.values())},
+        sum(hits.values()),
+    )

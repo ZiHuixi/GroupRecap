@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .base import (
     InsightContext,
@@ -26,7 +26,14 @@ from .base import (
     series_payload,
     stat_payload,
     weekday_of,
+    _month_of_day,
 )
+from .projection import argmax, hand, own_indices
+
+#: 熬夜代价要至少这么多「熬夜日」才有意义（少于它变化率是噪声）。
+NIGHT_MIN_DAYS = 3
+#: 作息漂移要至少这么多个月才有相邻月可比。
+DRIFT_MIN_MONTHS = 2
 
 #: 作息原型曲线（24 维，人工给的 5 条）。归一化后与个人小时分布做余弦相似度。
 #: 这五条不是拟合出来的，是按「什么样的作息长什么样」直接画的：
@@ -38,6 +45,29 @@ _ARCHETYPES: Dict[str, List[float]] = {
     "全天": [5, 4, 3, 3, 3, 3, 4, 5, 6, 6, 6, 6, 7, 6, 6, 6, 6, 6, 7, 7, 7, 7, 6, 6],
     "脉冲": [2, 1, 1, 1, 1, 1, 1, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 5, 6, 8, 10, 9, 5, 3],
 }
+
+
+def _densest_window(counts: Counter) -> Tuple[int, int, int]:
+    """在分钟桶上滑 15 分钟窗口，返回 (条数, 起始分钟, 结束分钟)。
+
+    窗口首末桶的时间跨度要求 ≤30 分钟（「真的连续一刻钟」），取条数最大的一段。
+    群级与个人台账共用这一条算法，避免两处口径漂移。
+    """
+
+    if not counts:
+        return 0, 0, 0
+    minutes = sorted(counts)
+    best = (0, 0, 0)
+    left = 0
+    acc = 0
+    for right, minute in enumerate(minutes):
+        acc += counts[minute]
+        while minutes[right] - minutes[left] > 30:
+            acc -= counts[minutes[left]]
+            left += 1
+        if minutes[right] - minutes[left] <= 15 and acc > best[0]:
+            best = (acc, minutes[left], minutes[right])
+    return best
 
 
 @register_item("time.rhythm", layer="stats")
@@ -191,19 +221,11 @@ def _golden(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     群里常有「某分钟 24 条、前后各空 40 分钟」的爆发，那种窗口不叫黄金一刻钟。
     """
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_golden(ctx, key), unit="条")
     if not ctx.minute_counts:
         return None
-    minutes = sorted(ctx.minute_counts)
-    best = (0, 0, 0)  # (条数, 起始分钟, 结束分钟)
-    left = 0
-    acc = 0
-    for right, minute in enumerate(minutes):
-        acc += ctx.minute_counts[minute]
-        while minutes[right] - minutes[left] > 30:
-            acc -= ctx.minute_counts[minutes[left]]
-            left += 1
-        if minutes[right] - minutes[left] <= 15 and acc > best[0]:
-            best = (acc, minutes[left], minutes[right])
+    best = _densest_window(ctx.minute_counts)  # (条数, 起始分钟, 结束分钟)
     count, start_minute, end_minute = best
     if count <= 0:
         return None
@@ -217,6 +239,19 @@ def _golden(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         unit="条",
         note="窗口首末时间跨度不超过 30 分钟，只数真正连续的 15 分钟",
     )
+
+
+def _own_golden(ctx: InsightContext, key: str) -> Optional[Tuple[int, str, Dict[str, Any]]]:
+    """个人版黄金 15 分钟：他自己最密集的一刻钟。"""
+
+    best = _densest_window(ctx.minute_counts_of(key))
+    count, start_minute, end_minute = best
+    if count <= 0:
+        return None
+    start_ms = start_minute * 60_000
+    end_ms = end_minute * 60_000 + 59_999
+    text = "%s – %s" % (hour_text(start_ms), hour_text(end_ms)[-5:])
+    return count, text, {"start": start_minute, "count": int(count)}
 
 
 @register_item("time.lunch", layer="stats")
@@ -252,6 +287,8 @@ def _all_night(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     （人还在线），拿前一天做基准才能抵掉这个偏差。
     """
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_all_night(ctx, key), unit="", fmt=lambda v: pct(v), min_n=NIGHT_MIN_DAYS)
     totals = ctx.day_totals
     if not totals:
         return None
@@ -282,12 +319,35 @@ def _all_night(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     )
 
 
+def _own_all_night(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[str], Optional[Dict[str, Any]], Optional[int]]]:
+    """个人版熬夜代价：他自己的「熬夜日次日 vs 前一天」条数变化率。"""
+
+    counts = ctx.day_by_key.get(key) or {}
+    night_days = set()
+    for index in own_indices(ctx, key):
+        if ctx.hours[index] < 6:
+            night_days.add(ctx.days[index])
+    if not night_days:
+        return None
+    after_sum = 0
+    before_sum = 0
+    for day in night_days:
+        after_sum += counts.get(day + 1, 0)
+        before_sum += counts.get(day - 1, 0)
+    days = len(night_days)
+    after_avg = after_sum / float(days)
+    before_avg = before_sum / float(days)
+    delta = ratio(after_avg - before_avg, before_avg) if before_avg else 0.0
+    text = "熬夜后 %.1f 条 → 前一天 %.1f 条" % (after_avg, before_avg)
+    return round(delta, 4), text, {"nights": days, "after": round(after_avg, 1), "before": round(before_avg, 1)}, days
+
+
 @register_item("time.drift", layer="stats")
 def _drift(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """月度作息漂移：每月 24 维分布归一化后，算相邻月的 JS 散度。"""
 
-    from .base import _month_of_day
-
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_drift(ctx, key), unit="", fmt=lambda v: "%.3f" % v, min_n=DRIFT_MIN_MONTHS)
     by_month: Dict[int, List[int]] = defaultdict(lambda: [0] * 24)
     for index, hour in enumerate(ctx.hours):
         by_month[_month_of_day(ctx.days[index])][hour] += 1
@@ -314,10 +374,33 @@ def _drift(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     )
 
 
+def _own_drift(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[str], Optional[Dict[str, Any]], Optional[int]]]:
+    """个人版作息漂移：他自己相邻月的 JS 散度取平均，d 记漂得最狠的那次。"""
+
+    by_month: Dict[int, List[int]] = defaultdict(lambda: [0] * 24)
+    for index in own_indices(ctx, key):
+        by_month[_month_of_day(ctx.days[index])][ctx.hours[index]] += 1
+    months = sorted(by_month)
+    if len(months) < DRIFT_MIN_MONTHS:
+        return None
+    total = 0.0
+    worst = (0.0, months[0])
+    for pos in range(1, len(months)):
+        value = js_divergence(by_month[months[pos - 1]], by_month[months[pos]])
+        total += value
+        if value > worst[0]:
+            worst = (value, months[pos])
+    average = total / float(len(months) - 1)
+    text = "最漂 %02d 月（%.3f）" % (worst[1], worst[0])
+    return round(average, 4), text, {"months": len(months), "worst": round(worst[0], 4)}, len(months)
+
+
 @register_item("time.hour", layer="stats")
 def _hour_dist(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """24 小时分布：哪个小时最吵、哪个最静。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_hour(ctx, key), unit="条")
     hours = [0] * 24
     for hour in ctx.hours:
         hours[hour] += 1
@@ -345,6 +428,8 @@ def _hour_dist(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _weekday_dist(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """7 星期分布：一周里哪天最吵。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_weekday(ctx, key), unit="条")
     names = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
     counts = [0] * 7
     for day in ctx.days:
@@ -367,8 +452,8 @@ def _weekday_dist(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _month_dist(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """12 月分布：一年里哪个月最吵。"""
 
-    from .base import _month_of_day
-
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_month(ctx, key), unit="条")
     #: _month_of_day 返回 1..12，不是 0..11。原来直接拿它当下标，
     #: 语料覆盖到 12 月时就会 IndexError —— 这一项在全年数据上必崩。
     counts = [0] * 12
@@ -391,6 +476,40 @@ def _month_dist(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         unit="条",
         note="最吵 %02d 月（%d 条）" % (peak + 1, counts[peak]),
     )
+
+
+def _own_hour(ctx: InsightContext, key: str) -> Optional[Tuple[int, str, Dict[str, Any]]]:
+    """个人版 24 小时分布：他自己最吵的那个小时。"""
+
+    vector = ctx.hour_vector(key)
+    peak, value = argmax(vector)
+    if not value:
+        return None
+    text = "%02d 点 · 共 %d 条" % (peak, sum(vector))
+    return int(value), text, {"hour": peak, "total": int(sum(vector))}
+
+
+def _own_weekday(ctx: InsightContext, key: str) -> Optional[Tuple[int, str, Dict[str, Any]]]:
+    """个人版 7 星期分布：他自己最吵的那个星期几。"""
+
+    names = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+    vector = ctx.weekday_vector(key)
+    peak, value = argmax(vector)
+    if not value:
+        return None
+    text = "%s · 共 %d 条" % (names[peak], sum(vector))
+    return int(value), text, {"weekday": peak, "total": int(sum(vector))}
+
+
+def _own_month(ctx: InsightContext, key: str) -> Optional[Tuple[int, str, Dict[str, Any]]]:
+    """个人版 12 月分布：他自己最吵的那个月。"""
+
+    vector = ctx.month_vector(key)
+    peak, value = argmax(vector)
+    if not value:
+        return None
+    text = "%02d 月 · 共 %d 条" % (peak + 1, sum(vector))
+    return int(value), text, {"month": peak + 1, "total": int(sum(vector))}
 
 
 @register_item("time.early", layer="stats", attach=True)

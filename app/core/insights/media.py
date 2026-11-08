@@ -25,6 +25,8 @@ from .base import (
     stat_payload,
 )
 
+from .projection import best_of, hand, own_indices
+
 #: 分享卡片里的 App 名字（§1.12 第 061 项实测哔哩哔哩最多）。
 _CARD_APP_HINTS = (
     ("哔哩哔哩", ("bilibili", "b23.tv")),
@@ -90,6 +92,8 @@ def _image_total(ctx: InsightContext) -> int:
 def _hot_image(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """同一张图被反复发了多少次。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_hot_image(ctx, key), unit="次")
     counts: Counter = Counter()
     senders: Dict[str, Counter] = defaultdict(Counter)
     for index, resource in _iter_resources(ctx):
@@ -150,6 +154,8 @@ def _space(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _cards(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """分享卡片来自哪个 App。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_cards(ctx, key), unit="条")
     counts: Counter = Counter()
     for msg in ctx.messages:
         if not msg.card_title and not msg.card_url:
@@ -166,6 +172,8 @@ def _cards(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _links(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """链接都指向哪些域名。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_links(ctx, key), unit="条")
     counts: Counter = Counter()
     for msg in ctx.messages:
         host = domain_of(msg.card_url)
@@ -186,6 +194,8 @@ def _links(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _biggest(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """单张图体积最大的是哪张、谁发的。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_biggest(ctx, key), unit="B", fmt=human_bytes)
     best_size = 0
     best_index = -1
     best_name = ""
@@ -272,6 +282,8 @@ def _share_titles(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _space_trend(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """按月看上传了多少 MB。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_space_trend(ctx, key), unit="MB", fmt=lambda value: "%.2f MB" % value)
     by_month: Counter = Counter()
     for index, resource in _iter_resources(ctx):
         if resource.size <= 0:
@@ -281,7 +293,7 @@ def _space_trend(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         return None
     points = [
         {
-            "x": "%02d 月" % (month + 1),
+            "x": "%02d 月" % month,
             "y": round(value / (1024.0 * 1024.0), 2),
             "label": human_bytes(value),
         }
@@ -295,6 +307,8 @@ def _space_trend(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _file_types(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """图片/视频/文件的扩展名分布。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_file_types(ctx, key), unit="个")
     by_group: Counter = Counter()
     by_ext: Counter = Counter()
     for _index, resource in _iter_resources(ctx):
@@ -371,3 +385,106 @@ def _file_size(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         note="每人取自己发过的最大一个文件（全群最大 %s）" % human_bytes(max(biggest.values())),
         total=len(rows),
     )
+
+
+# ------------------------------------------------------------------ 个人投影（期 2）
+#
+# 群级项讲的是「全群那张最热/最大的」，个人版一律换成「他自己那一张」：
+# 名次仍由值现算，所以 v 必须是可比的同一把尺子（次数、字节、条数）。
+
+
+def _own_resources(ctx: InsightContext, key: str):
+    """遍历「这个人自己发过的资源」。"""
+
+    for index in own_indices(ctx, key):
+        for resource in ctx.messages[index].resources:
+            yield index, resource
+
+
+def _own_hot_image(ctx: InsightContext, key: str):
+    counts: Counter = Counter()
+    for _index, resource in _own_resources(ctx, key):
+        if resource.kind != "image" or not resource.md5:
+            continue
+        counts[resource.md5] += 1
+    if not counts:
+        return None
+    md5, value = min(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    label = "图 %s… · %d 次" % (md5[:8], value)
+    return (float(value), label, {"md5": md5[:8], "distinct": len(counts)}, value)
+
+
+def _own_cards(ctx: InsightContext, key: str):
+    counts: Counter = Counter()
+    for index in own_indices(ctx, key):
+        message = ctx.messages[index]
+        if not message.card_title and not message.card_url:
+            continue
+        counts[_app_of(message.card_url)] += 1
+    if not counts:
+        return None
+    app, value = best_of(counts)
+    label = "%s %d 条卡片" % (app, value)
+    return (float(value), label, {"app": app, "total": sum(counts.values())}, value)
+
+
+def _own_links(ctx: InsightContext, key: str):
+    counts: Counter = Counter()
+    for index in own_indices(ctx, key):
+        host = domain_of(ctx.messages[index].card_url)
+        if host:
+            counts[host] += 1
+    for _index, resource in _own_resources(ctx, key):
+        host = domain_of(resource.url)
+        if host:
+            counts[host] += 1
+    if not counts:
+        return None
+    host, value = best_of(counts)
+    label = "%s %d 条链接" % (host, value)
+    return (float(value), label, {"domain": host, "hosts": len(counts), "total": sum(counts.values())}, value)
+
+
+def _own_biggest(ctx: InsightContext, key: str):
+    best_size = 0
+    best_name = ""
+    for _index, resource in _own_resources(ctx, key):
+        if resource.kind != "image" or resource.size <= best_size:
+            continue
+        best_size = resource.size
+        best_name = resource.filename
+    if best_size <= 0:
+        return None
+    label = human_bytes(best_size)
+    if best_name:
+        label = "%s · %s" % (best_name, human_bytes(best_size))
+    return (float(best_size), label, {"size": best_size}, 1)
+
+
+def _own_space_trend(ctx: InsightContext, key: str):
+    by_month: Counter = Counter()
+    for index, resource in _own_resources(ctx, key):
+        if resource.size <= 0:
+            continue
+        by_month[_month_of_day(ctx.days[index])] += resource.size
+    if not by_month:
+        return None
+    month, size = min(by_month.items(), key=lambda kv: (-kv[1], kv[0]))
+    value = round(size / (1024.0 * 1024.0), 2)
+    label = "%02d 月 · %s" % (month, human_bytes(size))
+    return (value, label, {"month": month, "months": len(by_month)}, size)
+
+
+def _own_file_types(ctx: InsightContext, key: str):
+    by_group: Counter = Counter()
+    by_ext: Counter = Counter()
+    for _index, resource in _own_resources(ctx, key):
+        ext = _ext(resource.filename)
+        by_group[_group_of(ext)] += 1
+        if ext:
+            by_ext[ext] += 1
+    if not by_group:
+        return None
+    group, value = best_of(by_group)
+    label = "%s %d 个" % (group, value)
+    return (float(value), label, {"group": group, "exts": len(by_ext), "total": sum(by_group.values())}, value)

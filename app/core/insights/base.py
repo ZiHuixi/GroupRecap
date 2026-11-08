@@ -685,6 +685,7 @@ class InsightContext:
         "weekday_by_key",
         "month_by_key",
         "week_hour",
+        "by_key",
         "reply_edges",
         "at_edges",
         "replied",
@@ -812,6 +813,9 @@ class InsightContext:
         month_by_key: Dict[str, List[int]] = {}
         #: 每人 7×24 二维格子（星期 × 小时），个人活跃日历的数据源。
         week_hour: Dict[str, List[List[int]]] = {}
+        #: 每人自己的消息下标（升序）。个人版投影一律按它扫「他自己的那几条」，
+        #: 既不用为每个人重扫全表，也不会把别人的消息混进来。
+        by_key: Dict[str, List[int]] = defaultdict(list)
         day_count_by_key: Dict[str, Counter] = defaultdict(Counter)
 
         for index, msg in enumerate(messages):
@@ -865,6 +869,7 @@ class InsightContext:
                 day_by_key[key][day] += 1
                 day_count_by_key[key][day] += 1
                 day_key_counts[day][key] += 1
+                by_key[key].append(index)
 
         self.keys = keys
         self.ts = ts
@@ -881,6 +886,7 @@ class InsightContext:
         self.weekday_by_key = weekday_by_key
         self.month_by_key = month_by_key
         self.week_hour = week_hour
+        self.by_key = dict(by_key)
 
         self.total = sum(bucket.count for bucket in per.values())
         self.start_day = min(days) if days else 0
@@ -990,6 +996,21 @@ class InsightContext:
 
     def week_hour_grid(self, key: str) -> List[List[int]]:
         return self.week_hour.get(key) or [[0] * 24 for _ in range(7)]
+
+    def indices_of(self, key: str) -> List[int]:
+        """这个人的消息在 ``ctx.messages`` 里的下标（升序）。"""
+
+        return self.by_key.get(key) or []
+
+    def minute_counts_of(self, key: str) -> Counter:
+        """这个人自己的分钟桶（``分钟序号 -> 条数``）。"""
+
+        return Counter(self.ts[index] // 60_000 for index in self.indices_of(key))
+
+    def day_of(self, index: int) -> int:
+        """消息下标 -> 东八区日序号。"""
+
+        return self.days[index]
 
     # -------------------------------------------------------------- 台账
 

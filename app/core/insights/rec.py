@@ -21,6 +21,8 @@ from .base import (
     sample_min,
 )
 
+from .projection import best_of, hand, own_indices
+
 #: 复制粘贴：正文至少这么长才参与去重（短句撞车是正常现象）。
 COPY_MIN_CHARS = 40
 
@@ -42,6 +44,9 @@ def _digest(text: str) -> str:
 @register_item("rec.longest", layer="stats", attach=True)
 def _longest(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """全年最长的一条消息。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_longest(ctx, key), unit="字", fmt=lambda value: "%d 字" % value)
 
     best_chars = 0
     best_index = -1
@@ -71,6 +76,9 @@ def _longest(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _busiest_minute(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """最热闹的一分钟。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_busiest_minute(ctx, key), unit="条")
+
     if not ctx.minute_counts:
         return None
     minute, value = max(ctx.minute_counts.items(), key=lambda kv: (kv[1], -kv[0]))
@@ -92,6 +100,9 @@ def _busiest_minute(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("rec.sameSecond", layer="stats")
 def _same_second(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """同一秒里有几个人同时说话。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_same_second(ctx, key), unit="人")
 
     if not ctx.second_people:
         return None
@@ -183,6 +194,9 @@ def _repetitive(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("rec.topText", layer="stats")
 def _top_text(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """被发过最多遍的同一段文字。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_top_text(ctx, key), unit="次")
 
     counts: Counter = Counter()
     for msg in ctx.messages:
@@ -324,3 +338,76 @@ def _same_millisecond(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     rows = rank_rows(ctx, dict(counts), unit="次", top=20)
     note = "相邻两条消息时间戳完全相同：共 %d 次（导出精度可能影响这个数）" % total
     return rank_payload(rows, unit="次", note=note, total=total)
+
+
+# ---------------------------------------------------------------- 个人投影
+# 这一域四项都是「全群纪录」。个人版不是「有没有创纪录」，
+# 而是「他自己那一份纪录长什么样」—— 人人都有，不用抢第一。
+
+
+def _own_longest(ctx: InsightContext, key: str):
+    """他自己最长的一条消息。"""
+
+    best = 0
+    best_at = 0
+    for index in own_indices(ctx, key):
+        chars = ctx.chars[index]
+        if chars > best:
+            best = chars
+            best_at = ctx.ts[index]
+    if not best:
+        return 0.0, "", None, 0
+    label = "%d 字 · %s" % (best, hour_text(best_at))
+    return float(best), label, {"chars": best, "ts": best_at}, best
+
+
+def _own_busiest_minute(ctx: InsightContext, key: str):
+    """他自己最吵的那一分钟：一分钟里他连发了几条。"""
+
+    counts = ctx.minute_counts_of(key)
+    if not counts:
+        return 0.0, "", None, 0
+    minute, value = max(counts.items(), key=lambda item: (item[1], -item[0]))
+    label = "%s · %d 条" % (hour_text(minute * 60_000), value)
+    return float(value), label, {"minute": minute, "total": int(sum(counts.values()))}, value
+
+
+def _own_same_second(ctx: InsightContext, key: str):
+    """他自己说话的那一秒里，最多有几个人同时在说。"""
+
+    best = 0
+    best_second = 0
+    for index in own_indices(ctx, key):
+        second = ctx.ts[index] // 1000
+        people = ctx.second_people.get(second) or ()
+        count = len([item for item in people if item])
+        if count > best:
+            best = count
+            best_second = second
+    if best < 2:
+        return 0.0, "", None, 0
+    label = "%s · %d 人同秒" % (hour_text(best_second * 1000), best)
+    return float(best), label, {"second": best_second, "people": best}, best
+
+
+def _own_top_text(ctx: InsightContext, key: str):
+    """他自己重复发得最多的那一句（只在全群重复过的文本里挑）。"""
+
+    counts: Counter = Counter()
+    for index, message in enumerate(ctx.messages):
+        text = message.text.strip()
+        if text:
+            counts[text] += 1
+    candidates = [text for text, value in counts.items() if value > 1]
+    if not candidates:
+        return 0.0, "", None, 0
+    mine: Counter = Counter()
+    for index in own_indices(ctx, key):
+        text = ctx.messages[index].text.strip()
+        if text in candidates:
+            mine[text] += 1
+    if not mine:
+        return 0.0, "", None, 0
+    text, value = best_of(mine)
+    label = "%s · %d 次" % (text[:20], value)
+    return float(value), label, {"text": text[:40], "matching": len(mine), "group": len(candidates)}, value

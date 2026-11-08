@@ -3,7 +3,7 @@
 
 这组用例盯四件事：
 
-* 清单里 **76 项**标了 `scope="person"`，与 `PERSON_IDS` 一一对应、顺序 = 清单顺序；
+* 清单里 **165 项**标了 `scope="person"`，与 `PERSON_IDS` 一一对应、顺序 = 清单顺序；
 * `sort` 是闭集，且非默认 `desc` 的恰好是那 11 项（升序 / 绝对值降 / 不排名）；
 * `register_item` 的 scope 从声明表取，运行期 spec 与清单一致；
 * 台账通道 `ctx.offer` / `build_ledger` 的补格、置空、覆盖语义。
@@ -120,7 +120,7 @@ def test_跑群级项时台账是空的() -> None:
     assert result.ledger == {}
 
 
-def test_跑一遍全部个人项_七十六项一项不少() -> None:
+def test_跑一遍全部个人项_一百六十五项一项不少() -> None:
     """C1「一格不空」的台账侧保证：个人项一个都不许在台账里缺席。
 
     这个数据集小到大多数项都算不出东西（有的直接 return None），
@@ -181,11 +181,11 @@ def test_不参与排名的项_value_恒为空() -> None:
 # --------------------------------------------------------------- 清单标记
 
 
-def test_个人项正好七十六项() -> None:
+def test_个人项正好一百六十五项() -> None:
     """期 1 的投影面 —— 少一项就有一类数据进不了个人页。"""
 
-    assert len(PERSON_IDS) == 76
-    assert len(set(PERSON_IDS)) == 76
+    assert len(PERSON_IDS) == 165
+    assert len(set(PERSON_IDS)) == 165
     assert tuple(sorted(PERSON_IDS, key=lambda item_id: _order(item_id))) == PERSON_IDS
 
 
@@ -359,7 +359,7 @@ def _pipeline_run(tmp_path, name, *, cache=None, report_id="ledger-rid", **optio
     )
 
 
-def test_流水线把台账带回来_七十六项一项不少(tmp_path) -> None:
+def test_流水线把台账带回来_一百六十五项一项不少(tmp_path) -> None:
     """分析完必须拿到台账 —— 报告里只有榜单前 N 名，个人页要的是全量表。"""
 
     result = _pipeline_run(tmp_path, "ledger")
@@ -384,7 +384,7 @@ def test_台账在只重跑_render_时原样搬回来(tmp_path) -> None:
     """改一个只影响渲染的参数，台账必须与上一轮**逐字段相同**。
 
     这条钉的是流水线里 ledger 与 blocks 同生命周期：整层复用分支忘了搬的话，
-    「只改群名再跑一次」就会把 76 项个人数据悄无声息地丢成空表。
+    「只改群名再跑一次」就会把 165 项个人数据悄无声息地丢成空表。
     """
 
     from app.core import params as params_module
