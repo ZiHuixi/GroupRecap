@@ -22,6 +22,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.gzip import GZipMiddleware
 
 from . import __version__
 from .api.reports import RESERVED_PREFIXES, router as api_router
@@ -46,6 +47,10 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
     app.state.paths = data_paths
     app.state.db = database
 
+    #: 报告体与分析项都是几 MB 的 JSON，个人切片（2000 人）也有几百 KB。
+    #: 本机回环也吃这一趟：序列化后压缩比常在 10 倍以上，而解压是浏览器的事。
+    #: 阈值 1 KB —— 健康检查那种几十字节的响应压完反而更大，必须原样回。
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
     #: 桌面版只服务本机，但开发时前端在 5173 端口，需要放行
     app.add_middleware(
         CORSMiddleware,
