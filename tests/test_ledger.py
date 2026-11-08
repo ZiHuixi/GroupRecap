@@ -336,3 +336,105 @@ def test_build_ledger_按清单顺序返回() -> None:
     ctx.current_item = "time.night"
     ctx.offer({"10001": 0.2})
     assert list(ctx.build_ledger()) == ["time.night", "msg.count"]
+
+
+# ------------------------------------------------- 流水线：台账的搬运与复用
+
+
+def _pipeline_run(tmp_path, name, *, cache=None, report_id="ledger-rid", **option_kwargs):
+    """在独立子目录里跑一次完整流水线。"""
+
+    from app.pipeline import AnalyzeOptions, run_analysis
+    from tests._helpers import leaderboard_fixture, write_export
+
+    folder = tmp_path / name
+    folder.mkdir(parents=True, exist_ok=True)
+    export = write_export(folder, leaderboard_fixture(), name="测试群")
+    return run_analysis(
+        str(export),
+        options=AnalyzeOptions(**option_kwargs),
+        report_id=report_id,
+        output_path=str(folder / "report.json"),
+        cache=cache,
+    )
+
+
+def test_流水线把台账带回来_七十六项一项不少(tmp_path) -> None:
+    """分析完必须拿到台账 —— 报告里只有榜单前 N 名，个人页要的是全量表。"""
+
+    result = _pipeline_run(tmp_path, "ledger")
+
+    assert set(result.ledger) == set(PERSON_IDS)
+    for item_id, entry in result.ledger.items():
+        assert set(entry) >= {"v", "minN"}
+        assert isinstance(entry["v"], dict)
+
+
+def test_台账里每个人都有一格(tmp_path) -> None:
+    """一格不空：数据再少的人也要在每一项里占一个位置。"""
+
+    result = _pipeline_run(tmp_path, "cells")
+
+    people = {row["key"] for row in result.report["senders"]}
+    for item_id, entry in result.ledger.items():
+        assert set(entry["v"]) == people, item_id
+
+
+def test_台账在只重跑_render_时原样搬回来(tmp_path) -> None:
+    """改一个只影响渲染的参数，台账必须与上一轮**逐字段相同**。
+
+    这条钉的是流水线里 ledger 与 blocks 同生命周期：整层复用分支忘了搬的话，
+    「只改群名再跑一次」就会把 76 项个人数据悄无声息地丢成空表。
+    """
+
+    from app.core import params as params_module
+    from app.pipeline import AnalyzeOptions, RunCache
+
+    cache = RunCache()
+    first = _pipeline_run(tmp_path, "reuse", cache=cache)
+    assert first.layers == list(params_module.LAYER_KEYS)
+
+    bumped = params_module.apply(AnalyzeOptions(), {"analyze.top_n": 5})
+    cache.prepare(params_module.layers_for(["analyze.top_n"]))
+    second = _pipeline_run(tmp_path, "reuse", cache=cache)
+
+    assert second.layers == ["render"]
+    assert second.ledger == first.ledger
+
+
+def test_台账在只重算梗参数时与全新跑一致(tmp_path) -> None:
+    """项级复用：没变的数据源那些项直接从上一轮台账搬，结果必须与全新跑相同。"""
+
+    from app.core import params as params_module
+    from app.pipeline import AnalyzeOptions, RunCache
+
+    cache = RunCache()
+    first = _pipeline_run(tmp_path, "meme", cache=cache)
+
+    bumped = params_module.apply(AnalyzeOptions(), {"analyze.meme_min_len": 6})
+    cache.prepare(params_module.layers_for(["analyze.meme_min_len"]))
+    cached = _pipeline_run(tmp_path, "meme", cache=cache)
+    fresh = _pipeline_run(tmp_path, "meme_fresh", **{"meme_min_len": 6})
+
+    assert cached.layers == ["memes2", "render"]
+    assert cached.ledger == fresh.ledger
+
+
+def test_台账落盘与读盘(tmp_path) -> None:
+    """台账单独落 ledger.json（不进报告 JSON），读回来与内存里逐字段相同。"""
+
+    from app.render import ledger as ledger_module
+
+    result = _pipeline_run(tmp_path, "disk")
+    written = ledger_module.write_ledger(tmp_path, result.report_id, result.ledger)
+
+    assert written.name == "ledger.json"
+    assert ledger_module.read_ledger(tmp_path, result.report_id) == result.ledger
+
+
+def test_没有台账文件时读回_none(tmp_path) -> None:
+    """None = 这份报告没算过台账（v3 老报告）；{} = 算过但一项都没有。"""
+
+    from app.render import ledger as ledger_module
+
+    assert ledger_module.read_ledger(tmp_path, "no-such-report") is None

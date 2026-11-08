@@ -230,6 +230,11 @@ class AnalysisResult:
     #: 这一轮分析项里有多少条是**从上一轮原样搬过来**的（没重算）。0 = 全量跑过。
     #: 界面据此写「207 项里复用了 165 项」，也是 tests/test_reanalyze.py 的观测点。
     insight_reused: int = 0
+    #: 个人台账（分析项 id -> {"v": {主键: 值}, "minN": int}）。分析期顺手记下的
+    #: 「每个人在这一项上到底是什么值」，与报告块（每项只出前 N 名的榜）是两回事：
+    #: 榜单是给人看的排行，台账是给个人页取一个人那一条用的全量表。
+    #: 落盘在 candidate_dir/ledger.json，见 app/render/ledger.py。
+    ledger: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -314,6 +319,9 @@ class RunCache:
     #: 项级复用靠它：这一轮重算的数据源若与某项声明的 sources 没有交集，那一项就
     #: 原样搬过来（见 base.build_insights 的 changed / reuse 参数）。
     insights_changed: Set[str] = field(default_factory=set)
+    #: 与 blocks 同生命周期：算过分析项就一定有台账（哪怕空 dict）。项级复用时
+    #: 也要把它搬过来，否则重算一层梗参数就会把 76 项的个人数据全丢成空表。
+    ledger: Any = None
 
     # ---- avatars
     avatar_data: Dict[str, str] = field(default_factory=dict)
@@ -933,6 +941,7 @@ def run_analysis(
     #: 只算一次，正式报告与候选包共用同一份 —— 两份 build_report 各算一遍会白烧 6 秒。
     mark = time.perf_counter()
     blocks_payload: Optional[Dict[str, object]] = None
+    ledger_payload: Dict[str, Any] = {}
     insight_reused = 0
     #: 项级复用：把「这一轮有哪些数据源是新算的」算出来。声明过 sources 的项
     #: 若与 changed 没有交集，就直接搬上一轮那一块，连函数都不调 —— 改一个表情
@@ -950,6 +959,10 @@ def run_analysis(
         #: 一条数据源都没变（连 l1 都没重跑）才整层搬走：此时项级复用本来也会
         #: 全命，但那样还得白付 ctx 构造的 0.47 秒。
         blocks_payload = cache.blocks
+        #: 台账与 blocks 同生命周期，整层搬走时一起搬 —— 否则「只改了群名再跑」
+        #: 这种最轻的重算会把 76 项个人数据全丢成空表。
+        if isinstance(cache.ledger, dict):
+            ledger_payload = cache.ledger
     else:
         tick("insights", 0.1, "正在计算分析项…")
         #: 起止与 meta.time_range 同源：取 export.messages 的首末，不是 kept 的首末。
@@ -990,11 +1003,20 @@ def run_analysis(
             #: 传的是 items（id -> 块）那一层，不是 as_report() 的整份结构 ——
             #: 后者外面还套着 version / order / errors，拿它当 reuse 会一条都命不中。
             reuse=_reusable_blocks(cache),
+            #: 台账也要按项搬：项级复用命中的项这一轮根本没调函数，ctx 里自然没有
+            #: 它那一条，只能从上一轮的台账里取回来。
+            reuse_ledger=(
+                cache.ledger
+                if cache is not None and cache.insights_done and isinstance(cache.ledger, dict)
+                else None
+            ),
         )
         blocks_payload = insight_result.as_report()
+        ledger_payload = insight_result.ledger
         insight_reused = insight_result.reused
         if cache is not None:
             cache.blocks = blocks_payload
+            cache.ledger = ledger_payload
             cache.insights_done = True
             cache.insights_changed = insight_changed
         #: 只有真有复用条数时才提「复用」——全量跑（第一次分析）不该出现这两个字。
@@ -1199,4 +1221,5 @@ def run_analysis(
         layers=layers,
         emoji=emoji_payload,
         insight_reused=insight_reused,
+        ledger=ledger_payload,
     )
