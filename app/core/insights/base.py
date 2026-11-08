@@ -575,6 +575,11 @@ def rank_rows(
     for index, (key, value) in enumerate(items[:top]):
         display = fmt(value) if fmt else fmt_num(value, unit)
         rows.append(person_row(ctx, key, value, display, rank=index + 1, **extra))
+    #: 顺手把整张表交给台账 —— 榜单只留前 top 名，个人页要每一个人，
+    #: 而 scored 本来就是全量（除非调用方自己先筛过）。current_item 不是
+    #: 个人向的项时 offer 是空操作，所以不用在这里判断 scope。
+    #: 先筛后传的项（有样本门槛的相对量）要自己再调一次 offer 覆盖掉这一份。
+    ctx.offer(scored, unit=unit, fmt=fmt)
     return rows
 
 
