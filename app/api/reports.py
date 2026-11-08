@@ -84,6 +84,7 @@ from ..render import blocks as blocks_module
 from ..render import candidates as candidates_module
 from ..render import exports as exports_module
 from ..render import layout as layout_module
+from ..render import ledger as ledger_module
 from ..render import persons as persons_module
 from ..render import plans as plans_module
 from ..render import templates as templates_module
@@ -552,18 +553,23 @@ def _index_report(
 
 
 def _write_persons_payload(
-    report: Mapping[str, Any], report_id: str, request: Optional[Request] = None
+    report: Mapping[str, Any],
+    report_id: str,
+    ledger: Optional[Mapping[str, Any]],
+    request: Optional[Request] = None,
 ) -> None:
-    """按一份报告重建个人切片。导出与重新分析都要调它。
+    """按一份报告 + 一份台账重建个人切片。导出与重新分析都要调它。
 
     导出时必须重建：plan 可能删掉一整块分析项或一整张榜，主报告里已经没有
-    了，个人卡还留着就是「报告里查无此项、个人页却有」的自相矛盾。
+    了，个人切片还留着就是「报告里查无此项、个人页却有」的自相矛盾。台账
+    里那些项则原样保留 —— plan 删的是榜单这一屏，不是「我在这项上是什么值」。
     """
 
     choice = _addressing_choice(request)
     try:
         payload = persons_module.build_persons(
             report,
+            ledger,
             address=choice["addressing"],
             hmac_key=choice["hmac_key"],
         )
@@ -583,17 +589,27 @@ def _write_persons_payload(
 
 
 def _write_persons(result: AnalysisResult, request: Optional[Request] = None) -> None:
-    """把个人页切片写盘。与候选包同一时机、同样旁路（失败只记日志）。
+    """把台账与个人切片写盘。与候选包同一时机、同样旁路（失败只记日志）。
 
     用**正式报告**（result.report）切，不用候选包：候选包是宽口径素材
     （榜单 200 行），而用户拿到的个人卡必须与主报告逐行一致 —— 两边用不同
     的 top_n 切，会出现「主报告里我是第 12 名、个人页里我是第 3 名」。
 
-    寻址档由报告自己决定（有明文 uin 就 uin，否则假名 key），不在这里另起
-    一套判断 —— 隐私档已经在 apply_privacy 里生效过了。
+    台账单独落 ledger.json：它比切片活得久 —— 重建切片（换寻址档、导出后
+    定稿）不需要重算分析，反过来切片一律由「报告 + 台账」现拼，不再往盘上
+    存第二份可推导的数据。
     """
 
-    _write_persons_payload(result.report, result.report_id, request)
+    data = _paths(request)
+    ledger = result.ledger if isinstance(result.ledger, dict) else {}
+    try:
+        ledger_module.write_ledger(data.candidates, result.report_id, ledger)
+    except OSError:
+        try:
+            log_module.get("api").exception("台账 %s 落盘失败", result.report_id)
+        except Exception:  # noqa: BLE001
+            pass
+    _write_persons_payload(result.report, result.report_id, ledger, request)
 
 
 def _write_candidates(result: AnalysisResult, request: Optional[Request] = None) -> None:
@@ -1792,9 +1808,16 @@ def _load_persons(report_id: str, request: Optional[Request] = None) -> Dict[str
         return cached
 
     report = _load_report(report_id, request)
+    #: 台账是分析期的产物，不会因为换寻址档或改 plan 而变 —— 它比切片活得久。
+    #: 没有台账只有两种可能：这份报告是在台账功能之前分析的（重分析一次就有），
+    #: 或者台账文件被删了。两种都不该拿「0 项」冒充「这个人在这些项上都是 0」，
+    #: 所以如实回 424，让前端去说「这份报告还没算个人页，重新分析一次」。
+    ledger = ledger_module.read_ledger(data_paths.candidates, report_id)
+    if ledger is None:
+        raise _bad("这份报告还没算过个人页（缺台账），重新分析一次即可", 424)
     try:
         payload = persons_module.build_persons(
-            report, address=choice["addressing"], hmac_key=choice["hmac_key"]
+            report, ledger, address=choice["addressing"], hmac_key=choice["hmac_key"]
         )
     except (ValueError, TypeError) as exc:
         raise _bad("这份报告切不出个人页：%s" % exc, 500) from exc
@@ -1841,9 +1864,9 @@ async def write_addressing(request: Request) -> Dict[str, Any]:
 
 @router.get("/persons/{report_id}")
 async def list_persons(report_id: str, request: Request) -> Dict[str, Any]:
-    """这份报告有哪些人的个人卡，以及怎么寻址。
+    """这份报告有哪些人的个人页，以及怎么寻址。
 
-    只回「地址 + 名字 + 条数」，不回全量卡片：222 人的完整切片是 651 KB，
+    只回「地址 + 名字 + 条数」，不回格子：2000 人的完整列式是 270 KB，
     而列表页只需要一个可点的名单。点进去再按地址拉单卡。
     """
 
@@ -1857,6 +1880,25 @@ async def list_persons(report_id: str, request: Request) -> Dict[str, Any]:
     }
 
 
+#: group-items 必须排在 /persons/{report_id}/{address} 之前 —— 否则
+#: "group-items" 会被当成一个人的地址吃掉（路由按声明顺序匹配）。
+@router.get("/persons/{report_id}/group-items")
+async def get_group_items(report_id: str, request: Request) -> Dict[str, Any]:
+    """群级项（42 项）：个人页里那一截「你在群里的位置」。
+
+    这些项没有个人维度（发言基尼、群活跃曲线），但少了它们，个人页就只剩
+    「我的数字」而没有「这数字放在哪个群里」。原样回报告块里的 payload，
+    不做任何再加工 —— 同一份数据在两个页面由同一份代码解释。
+    """
+
+    payload = _load_persons(report_id, request)
+    return {
+        "report_id": str(payload.get("report_id") or report_id),
+        "group": payload.get("group") or {},
+        "items": payload.get("group_items") if isinstance(payload.get("group_items"), Mapping) else {},
+    }
+
+
 @router.get("/persons/{report_id}/{address}")
 async def get_person(report_id: str, address: str, request: Request) -> Dict[str, Any]:
     """一个人的个人卡。
@@ -1866,14 +1908,19 @@ async def get_person(report_id: str, address: str, request: Request) -> Dict[str
     """
 
     payload = _load_persons(report_id, request)
-    card = persons_module.find_person(payload, address)
+    card = persons_module.person_cells(payload, address)
     if card is None:
         raise _bad("这份报告里没有这个人: %s" % address, 404)
     return {
         "report_id": str(payload.get("report_id") or report_id),
         "addressing": str(payload.get("addressing") or ""),
         "group": payload.get("group") or {},
-        "person": card,
+        "person": card["person"],
+        "items": card["items"],
+        "cells": card["cells"],
+        "group_items": (
+            payload.get("group_items") if isinstance(payload.get("group_items"), Mapping) else {}
+        ),
     }
 
 
@@ -1908,7 +1955,7 @@ async def lookup_person(report_id: str, request: Request) -> Dict[str, Any]:
         address = persons_module.address_for_input(token, "", address=mode, hmac_key=key)
     except ValueError as exc:
         raise _bad(str(exc), 500) from exc
-    card = persons_module.find_person(payload, address)
+    card = persons_module.person_cells(payload, address)
     if card is None:
         raise _bad("这份报告里没有这个人: %s" % token, 404)
     return {
@@ -1916,7 +1963,12 @@ async def lookup_person(report_id: str, request: Request) -> Dict[str, Any]:
         "addressing": mode,
         "address": address,
         "group": payload.get("group") or {},
-        "person": card,
+        "person": card["person"],
+        "items": card["items"],
+        "cells": card["cells"],
+        "group_items": (
+            payload.get("group_items") if isinstance(payload.get("group_items"), Mapping) else {}
+        ),
     }
 
 
@@ -2173,8 +2225,10 @@ async def export_plan(report_id: str, request: Request) -> Dict[str, Any]:
 
     report, _plan = _build_final_report(report_id, request)
     target, text = _write_final_report(report_id, report, request)
-    #: 个人切片跟着这份最终报告重建：plan 删掉的榜 / 分析项，个人卡里也不该再有。
-    _write_persons_payload(report, report_id, request)
+    #: 个人切片跟着这份最终报告重建：plan 删掉的榜 / 分析项，个人页里也不该再有。
+    #: 台账不跟着 plan 走 —— 它记的是「我在这项上是什么值」，不是「这一屏要不要展示」。
+    ledger = ledger_module.read_ledger(_paths(request).candidates, report_id)
+    _write_persons_payload(report, report_id, ledger, request)
     return _export_summary(report_id, target, text, report)
 
 

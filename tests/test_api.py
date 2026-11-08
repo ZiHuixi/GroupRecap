@@ -1921,43 +1921,129 @@ def test_重新分析拒绝非法_id_与越界值(api, report):
 # ============================================================ 17. 个人页（persons）
 
 
-def test_个人页列表只回地址与名字(api, report):
-    """222 人的完整切片是 651 KB，列表页只需要一个可点的名单。"""
+def _persons_listing(api, report_id):
+    """个人页名单接口的 body。"""
 
-    report_id, _ = report
     resp = api.client.get("/api/persons/%s" % report_id)
     assert resp.status_code == 200, resp.text
-    body = resp.json()
+    return resp.json()
+
+
+def _first_address(listing):
+    """名单里挑一个有名字的人，返回 (address, row)。"""
+
+    row = next((item for item in listing["persons"] if item["address"]), None)
+    assert row is not None, "合成数据里应该有可寻址的人"
+    return row["address"], row
+
+
+def test_个人页列表只回地址与名字(api, report):
+    """2000 人的完整列式是 270 KB，列表页只需要一个可点的名单。"""
+
+    report_id, _ = report
+    body = _persons_listing(api, report_id)
     assert body["report_id"] == report_id
     assert body["addressing"] in ("uin", "key", "hmac")
     assert body["count"] == len(body["persons"])
     assert isinstance(body["group"], dict)
     row = body["persons"][0]
-    assert set(row) == {"address", "name", "uin", "count"}
+    assert set(row) == {"pid", "address", "name", "uin", "count"}
     #: count 是整数：前端拿它排序，字符串会让 "9" 排到 "10" 前面
     assert isinstance(row["count"], int)
-    #: 列表不许带卡片正文 —— 那是点进去才拉的东西
-    assert "items" not in row and "bests" not in row
+    #: pid 是列式里的下标（cells 的 x 用它当键），前端点名字直接拿来取单卡
+    assert isinstance(row["pid"], int)
+    #: 列表不许带格子正文 —— 那是点进去才拉的东西
+    assert "cells" not in row and "items" not in row
 
 
-def test_个人页单卡带前三与分析项(api, report):
+def test_个人页单卡带全部个人项(api, report):
+    """个人页的核心：76 个个人项，每一项这个人都有一个格子。"""
+
     report_id, _ = report
-    listing = api.client.get("/api/persons/%s" % report_id).json()
-    address = listing["persons"][0]["address"]
+    listing = _persons_listing(api, report_id)
+    address, row = _first_address(listing)
     resp = api.client.get("/api/persons/%s/%s" % (report_id, address))
     assert resp.status_code == 200, resp.text
-    card = resp.json()["person"]
-    assert card["name"]
-    assert isinstance(card["bests"], list)
-    assert isinstance(card["items"], list)
-    assert isinstance(card["records"], list)
+    body = resp.json()
+    card = body["person"]
+    assert card["name"] == row["name"]
+    assert isinstance(card["messages"], int)
+    #: 单人接口同时回 items（项元数据）与 cells（这一人的格子），
+    #: 两项一一对应，前端不必再拉一次报告
+    items = body["items"]
+    cells = body["cells"]
+    assert items and cells
+    assert [item["id"] for item in items] == [cell["id"] for cell in cells]
+    #: 个人项一项不落：清单有多少个人项，这一人就该有多少格
+    from app.core.insights.registry import PERSON_IDS
+
+    assert len(items) == len(PERSON_IDS)
+    for cell in cells:
+        assert "v" in cell
+        value = cell["v"]
+        assert value is None or isinstance(value, (int, float))
+        assert not isinstance(value, bool)
+
+
+def test_个人页单卡的项带排序与门槛元数据(api, report):
+    """名次不存字段 —— 前端要自己排，所以每项必须带 sort / minN。"""
+
+    report_id, _ = report
+    listing = _persons_listing(api, report_id)
+    address, _row = _first_address(listing)
+    resp = api.client.get("/api/persons/%s/%s" % (report_id, address))
+    body = resp.json()
+    sorts = {"desc", "asc", "absdesc", "none"}
+    for item in body["items"]:
+        assert item["sort"] in sorts, item["id"]
+        assert isinstance(item["minN"], int)
+        assert item["domain_name"]
+        assert item["name"]
+    #: 至少有一项是带样本门槛的（相对量项），否则「数据不足」这条路径永远不会出现
+    assert any(item["minN"] > 0 for item in body["items"])
+
+
+def test_越冷门的人格子也一个不少(api, report):
+    """一格不空：只发过一两条的人也必须拿到全部 76 格。
+
+    这是这次改造的核心承诺 —— 旧切片里 77/222 的人是空卡。
+    """
+
+    report_id, _ = report
+    listing = _persons_listing(api, report_id)
+    quiet = min(listing["persons"], key=lambda item: item["count"])
+    resp = api.client.get("/api/persons/%s/%s" % (report_id, quiet["address"]))
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    from app.core.insights.registry import PERSON_IDS
+
+    assert len(body["cells"]) == len(PERSON_IDS)
+
+
+def test_个人页给出群级项(api, report):
+    """个人页那一截「你在群里的位置」：42 个群级项原样回，不做再加工。"""
+
+    report_id, _ = report
+    resp = api.client.get("/api/persons/%s/group-items" % report_id)
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["report_id"] == report_id
+    assert isinstance(body["group"], dict)
+    items = body["items"]
+    assert items
+    from app.core.insights.registry import PERSON_IDS
+
+    assert not (set(items) & set(PERSON_IDS)), "个人项不该出现在群级项里"
+    #: 群级项是原样的报告块 payload，榜单项必须有 rows
+    some = next(payload for payload in items.values() if isinstance(payload, dict))
+    assert "prim" in some
 
 
 def test_个人页按_qq_号也能查(api, report):
     """用户输入的是 QQ 号，不是地址 —— 三档寻址都得认。"""
 
     report_id, _ = report
-    listing = api.client.get("/api/persons/%s" % report_id).json()
+    listing = _persons_listing(api, report_id)
     row = next((item for item in listing["persons"] if item["uin"]), None)
     assert row is not None, "合成数据里应该有带 uin 的人"
     resp = api.client.get("/api/persons/%s/%s" % (report_id, row["uin"]))
@@ -1981,8 +2067,27 @@ def test_个人页对没有报告的报告号返回_404(api):
     assert api.client.get("/api/persons/20260101-nope").status_code == 404
 
 
-def test_老报告没有切片时按当前报告现建一份(api, report):
-    """切片功能上线前分析的报告不该整个个人页作废 —— 现建是 0.28 秒的纯筛。"""
+def test_个人页缺台账时如实回_424(api, report):
+    """切片与台账都没了 = 这份报告还没算个人页，不能拿「0 项」冒充「都是 0」。
+
+    注意这不是「切片被删」那条路径：切片是自包含的派生物（persons.json 里
+    已经带着全部格子），单删它照样能用台账现拼一份。只有**连台账都没有**时
+    才无从拼起 —— 那说明这份报告是在台账功能之前分析的，只能重新分析一次。
+    """
+
+    report_id, _ = report
+    folder = api.data_root / "candidates" / report_id
+    assert (folder / "ledger.json").is_file(), "分析完就该有台账"
+    (folder / "ledger.json").unlink()
+    (folder / "persons.json").unlink()
+    resp = api.client.get("/api/persons/%s" % report_id)
+    assert resp.status_code == 424
+    assert resp.json()["ok"] is False
+    assert "台账" in resp.json()["detail"]
+
+
+def test_老报告没有切片时按台账现建一份(api, report):
+    """切片是派生物：删了它，用「报告 + 台账」现拼一份，不需要重算分析。"""
 
     report_id, _ = report
     path = api.data_root / "candidates" / report_id / "persons.json"
@@ -1990,12 +2095,12 @@ def test_老报告没有切片时按当前报告现建一份(api, report):
     path.unlink()
     resp = api.client.get("/api/persons/%s" % report_id)
     assert resp.status_code == 200, resp.text
-    #: 现建之后要落盘，下次不用再切
+    #: 现建之后要落盘，下次不用再拼
     assert path.is_file()
 
 
 def test_导出会按最终报告重建个人切片(api, report):
-    """plan 删掉的榜 / 分析项，个人卡里也不该再有。"""
+    """plan 删掉的榜 / 分析项，个人页里也不该再有。"""
 
     report_id, _ = report
     resp = api.client.post("/api/export/%s" % report_id)
@@ -2041,25 +2146,37 @@ def test_寻址路由不会被报告号吃掉(api):
     assert api.client.get("/api/persons/addressing").status_code == 200
 
 
+def test_group_items_路由不会被地址吃掉(api, report):
+    """group-items 也排在 {address} 之前，否则它会被当成一个人的地址。"""
+
+    report_id, _ = report
+    resp = api.client.get("/api/persons/%s/group-items" % report_id)
+    assert resp.status_code == 200, resp.text
+    assert "items" in resp.json()
+
+
 def test_hmac_档下_qq_号查得到而切片里没有明文号(api, report):
     """这是 I-3 的验收点：地址换了、卡片里的号码也抹了，但按号码仍查得到自己。"""
 
     report_id, _ = report
     api.client.post("/api/persons/addressing", json={"addressing": "hmac"})
 
-    listing = api.client.get("/api/persons/%s" % report_id).json()
+    listing = _persons_listing(api, report_id)
     assert listing["addressing"] == "hmac"
     assert all(len(row["address"]) == 16 for row in listing["persons"])
     assert all(row["uin"] == "" for row in listing["persons"])
 
     row = next((item for item in listing["persons"] if item["name"]), None)
     assert row is not None
-    #: 拿名单上的名字反查不到号码 —— 所以这里必须用合成数据里造出来的号码
+    #: 落盘的切片里也不许有明文号码 —— 前端看不到不等于盘上没有
     payload = json.loads((api.data_root / "candidates" / report_id / "persons.json").read_text(encoding="utf-8"))
     plain = json.dumps(payload, ensure_ascii=False)
-    assert "\"uin\": \"1" not in plain or all(
-        entry["uin"] == "" for entry in payload["persons"].values()
-    )
+    assert all(entry["uin"] == "" for entry in payload["persons"])
+    official = api.client.get("/api/report/%s" % report_id).json()
+    for sender in official["senders"]:
+        uin = str(sender.get("uin") or "")
+        if len(uin) >= 5:
+            assert ("\"uin\": \"" + uin) not in plain
 
 
 def test_hmac_档下_lookup_用号码查得到(api, report):
@@ -2075,6 +2192,7 @@ def test_hmac_档下_lookup_用号码查得到(api, report):
     assert body["addressing"] == "hmac"
     assert body["person"]["uin"] == ""
     assert body["person"]["name"]
+    assert body["cells"], "lookup 也要回格子，否则前端还得再拉一次"
 
 
 def test_lookup_空号码返回_400(api, report):
@@ -2098,7 +2216,6 @@ def test_lookup_查不到的人返回_404(api, report):
     report_id, _ = report
     resp = api.client.post("/api/persons/%s/lookup" % report_id, json={"uin": "99999999"})
     assert resp.status_code == 404
-
 
 def test_删报告会连个人切片一起删(api, report):
     report_id, _ = report
