@@ -28,11 +28,23 @@ from . import candidates as candidates_module
 #: 台账文件名（与候选包、个人切片同目录）。
 LEDGER_FILE = "ledger.json"
 
+#: 每人的 24 小时向量（个人页热力图）。为什么不塞进台账：台账的格子必须是
+#: 「一项 × 一个人 = 一个可排序的标量」，而这是一个 24 维向量 —— 塞进去会让
+#: 「键 ⊆ PERSON_IDS」这条不变量破掉，也会让 rank_cells 拿到一堆数组。
+#: 它同样不进 candidates.json：那是给人看的报告，热力图只服务个人页。
+SHAPE_FILE = "shape.json"
+
 
 def ledger_path(root: Path, report_id: str) -> Path:
     """<candidates>/<report_id>/ledger.json。"""
 
     return candidates_module.candidate_dir(root, report_id) / LEDGER_FILE
+
+
+def shape_path(root: Path, report_id: str) -> Path:
+    """<candidates>/<report_id>/shape.json。"""
+
+    return candidates_module.candidate_dir(root, report_id) / SHAPE_FILE
 
 
 def write_ledger(root: Path, report_id: str, ledger: Mapping[str, Any]) -> Path:
@@ -66,6 +78,45 @@ def read_ledger(root: Path, report_id: str) -> Optional[Dict[str, Any]]:
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
+
+
+def write_shape(root: Path, report_id: str, shape: Mapping[str, Any]) -> Path:
+    """原子写每人的 24 小时向量。与台账同一个写盘纪律。"""
+
+    path = shape_path(root, report_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(shape, ensure_ascii=False, separators=(",", ":"))
+    temp = path.with_name(SHAPE_FILE + ".tmp")
+    temp.write_text(text, encoding="utf-8")
+    os.replace(temp, path)
+    return path
+
+
+def read_shape(root: Path, report_id: str) -> Optional[Dict[str, Any]]:
+    """读回每人的 24 小时向量。没有 / 读不动 / 形状不对 —— 一律 None。
+
+    None 与 {} 的语义同 read_ledger：None = 这份报告没有向量（热力图整块不显示），
+    {} = 有这一份但没有一个人有向量（那就是没人发过消息，也整块不显示）。
+    """
+
+    path = shape_path(root, report_id)
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def remove_shape(root: Path, report_id: str) -> bool:
+    """删掉向量文件。"""
+
+    path = shape_path(root, report_id)
+    try:
+        path.unlink()
+        return True
+    except OSError:
+        return False
 
 
 def remove_ledger(root: Path, report_id: str) -> bool:

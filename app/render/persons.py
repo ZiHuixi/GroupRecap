@@ -188,6 +188,7 @@ def build_persons(
     address: str = ADDRESS_UIN,
     hmac_key: str = "",
     generated_at: str = "",
+    shape: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """把报告 + 台账拼成 v4 列式包。**不做任何业务计算。**
 
@@ -199,7 +200,8 @@ def build_persons(
          items:   [{id, name, unit, prim, scope, domain, domain_name, tier,
                     sort, minN, desc, design_unit, note}],
          cells:   {itemId: {v: [...], n: [...], d: [...], x: {pid: {...}}}},
-         group_items: {itemId: 原 payload}}
+         group_items: {itemId: 原 payload},
+         shape:   {pid: {hour: [24 个数], week: [7 个数]}}}
 
     persons 的顺序（= pid）是确定的：按发言条数降序，同条数按 identity.sort_key。
     这样前端拿到的名单天然是「话最多的排最前」，而不是 senders 的原始顺序。
@@ -212,6 +214,11 @@ def build_persons(
 
     ledger 为 None 时 items / cells 是空的（只有名单可用）—— 这是「报告还没算完
     台账」的诚实表达，不是降级路径：API 层会把它翻成 424。
+
+    shape 是每人的作息向量（ctx 的 hour / weekday 分布）。它**不在台账里**：
+    台账一格是一个可排序标量，而这是一个向量。没有 shape 时整段省略（老报告
+    的热力图就不画），而不是给每人补一串 0 —— 补 0 会把「没这份数据」画成
+    「他一天都没说过话」。
     """
 
     if address not in ADDRESS_MODES:
@@ -346,6 +353,21 @@ def build_persons(
             item_id: _scrub_identity(payload, ident) for item_id, payload in group_items.items()
         }
 
+    #: 作息向量按 pid 摊平。台账的键是 ctx 主键，这里同样按 raw_key 查（hmac 档
+    #: 的 key 已是地址）；查不到的人干脆不给这一格 —— 前端按「没有热力图」处理。
+    shapes: Dict[str, Any] = {}
+    if isinstance(shape, Mapping):
+        for key, vector in shape.items():
+            pid = index_of.get(str(key))
+            if pid is None or not isinstance(vector, Mapping):
+                continue
+            row_shape = {
+                name: [_int_of(value) for value in (vector.get(name) or [])]
+                for name in ("hour", "week")
+            }
+            if len(row_shape["hour"]) == 24 and len(row_shape["week"]) == 7:
+                shapes[str(pid)] = row_shape
+
     return {
         "version": VERSION,
         "report_id": str(report.get("report_id") or ""),
@@ -366,6 +388,7 @@ def build_persons(
         "items": specs,
         "cells": cells,
         "group_items": group_items,
+        "shape": shapes,
     }
 
 
@@ -429,7 +452,7 @@ def list_persons(payload: Mapping[str, Any]) -> List[Dict[str, Any]]:
 def person_cells(payload: Mapping[str, Any], wanted: str) -> Optional[Dict[str, Any]]:
     """从列式里切出一个人的全部格子。
 
-    返回 {person, items, cells: [{id, v, n?, d?, x?}]}。查不到这个人回 None。
+    返回 {person, items, cells: [{id, v, n?, d?, x?}], shape?}。查不到这个人回 None。
     cell 只带这一格真正有内容的列：v 永远在（哪怕是 null），n / d / x 有才给，
     免得前端为 76 项 × 4 列各写一遍「这个键可能不存在」。
     """
@@ -458,7 +481,14 @@ def person_cells(payload: Mapping[str, Any], wanted: str) -> Optional[Dict[str, 
             if value is not None:
                 cell["x"] = value
         out.append(cell)
-    return {"person": person, "items": specs, "cells": out}
+    card: Dict[str, Any] = {"person": person, "items": specs, "cells": out}
+    #: 作息向量有才给：老切片里没有这一段，前端据此整块不画。
+    shapes = payload.get("shape")
+    if isinstance(shapes, Mapping):
+        vector = shapes.get(str(pid))
+        if isinstance(vector, Mapping):
+            card["shape"] = dict(vector)
+    return card
 
 
 def addressing_of_report(payload: Mapping[str, Any]) -> str:

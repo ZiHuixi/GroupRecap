@@ -557,6 +557,7 @@ def _write_persons_payload(
     report_id: str,
     ledger: Optional[Mapping[str, Any]],
     request: Optional[Request] = None,
+    shape: Optional[Mapping[str, Any]] = None,
 ) -> None:
     """按一份报告 + 一份台账重建个人切片。导出与重新分析都要调它。
 
@@ -572,6 +573,7 @@ def _write_persons_payload(
             ledger,
             address=choice["addressing"],
             hmac_key=choice["hmac_key"],
+            shape=shape,
         )
     except (ValueError, TypeError):
         try:
@@ -609,7 +611,17 @@ def _write_persons(result: AnalysisResult, request: Optional[Request] = None) ->
             log_module.get("api").exception("台账 %s 落盘失败", result.report_id)
         except Exception:  # noqa: BLE001
             pass
-    _write_persons_payload(result.report, result.report_id, ledger, request)
+    #: 作息向量与台账同时落盘：它和台账一样是「分析期的产物」，比切片活得久；
+    #: 重建切片时不该重算分析，所以必须能单独读回来。
+    shape = result.shape if isinstance(result.shape, dict) else {}
+    try:
+        ledger_module.write_shape(data.candidates, result.report_id, shape)
+    except OSError:
+        try:
+            log_module.get("api").exception("作息向量 %s 落盘失败", result.report_id)
+        except Exception:  # noqa: BLE001
+            pass
+    _write_persons_payload(result.report, result.report_id, ledger, request, shape)
 
 
 def _write_candidates(result: AnalysisResult, request: Optional[Request] = None) -> None:
@@ -1800,10 +1812,14 @@ def _load_persons(report_id: str, request: Optional[Request] = None) -> Dict[str
     cached = persons_module.read_persons(data_paths.candidates, report_id)
     #: 缓存只有在**档位一致**时才能用：用户把寻址从 uin 换成 hmac 之后，盘上
     #: 那份还是明文地址的旧切片，直接发出去等于「选了加密但没加密」。
+    #: shape 那一条是「老切片要重建一次」：热力图字段是本轮才加的，盘上那份
+    #: 没有它。重建是 0.28 秒的纯筛，比重算分析便宜得多；重建之后缓存里就有
+    #: 了（哪怕是空 dict），不会每次都重建。
     if (
         isinstance(cached, dict)
         and cached.get("version") == persons_module.VERSION
         and persons_module.addressing_of_report(cached) == choice["addressing"]
+        and isinstance(cached.get("shape"), dict)
     ):
         return cached
 
@@ -1815,9 +1831,16 @@ def _load_persons(report_id: str, request: Optional[Request] = None) -> Dict[str
     ledger = ledger_module.read_ledger(data_paths.candidates, report_id)
     if ledger is None:
         raise _bad("这份报告还没算过个人页（缺台账），重新分析一次即可", 424)
+    #: 作息向量可以缺：老报告的切片功能早于它，读不到就当没有 —— 个人页少
+    #: 一张热力图，其余 165 项照常。它不该像台账那样把整页拒成 424。
+    shape = ledger_module.read_shape(data_paths.candidates, report_id) or {}
     try:
         payload = persons_module.build_persons(
-            report, ledger, address=choice["addressing"], hmac_key=choice["hmac_key"]
+            report,
+            ledger,
+            address=choice["addressing"],
+            hmac_key=choice["hmac_key"],
+            shape=shape,
         )
     except (ValueError, TypeError) as exc:
         raise _bad("这份报告切不出个人页：%s" % exc, 500) from exc
@@ -1918,6 +1941,9 @@ async def get_person(report_id: str, address: str, request: Request) -> Dict[str
         "person": card["person"],
         "items": card["items"],
         "cells": card["cells"],
+        #: 作息向量（24 小时 + 7 天）。老报告没有这一段就回空对象 —— 前端整块
+        #: 不画热力图，其余 165 格照常。
+        "shape": card.get("shape") or {},
         "group_items": (
             payload.get("group_items") if isinstance(payload.get("group_items"), Mapping) else {}
         ),
@@ -1966,6 +1992,7 @@ async def lookup_person(report_id: str, request: Request) -> Dict[str, Any]:
         "person": card["person"],
         "items": card["items"],
         "cells": card["cells"],
+        "shape": card.get("shape") or {},
         "group_items": (
             payload.get("group_items") if isinstance(payload.get("group_items"), Mapping) else {}
         ),
@@ -2228,7 +2255,8 @@ async def export_plan(report_id: str, request: Request) -> Dict[str, Any]:
     #: 个人切片跟着这份最终报告重建：plan 删掉的榜 / 分析项，个人页里也不该再有。
     #: 台账不跟着 plan 走 —— 它记的是「我在这项上是什么值」，不是「这一屏要不要展示」。
     ledger = ledger_module.read_ledger(_paths(request).candidates, report_id)
-    _write_persons_payload(report, report_id, ledger, request)
+    shape = ledger_module.read_shape(_paths(request).candidates, report_id) or {}
+    _write_persons_payload(report, report_id, ledger, request, shape)
     return _export_summary(report_id, target, text, report)
 
 
