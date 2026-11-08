@@ -11,6 +11,7 @@ v3 的语义是「从报告里筛出这个人上过的榜」，v4 的语义是�
 * 四种排序口径 desc / asc / absdesc / none；
 * hmac 档要把**所有**身份痕迹抹掉：地址、uin、x 列里别人的主键、d 列里嵌着的号码；
 * 群级项原样进 group_items，一项不丢；
+* **作息向量按 pid 给**：它不在台账里（一格必须是标量），单独一段 shape；
 * 三档寻址与读写回环与 v3 逐字一致（那部分语义没变）。
 
 全部合成数据，不读 exports/ 下的真实导出。
@@ -541,6 +542,69 @@ def test_person_cells_查不到这个人回_none() -> None:
     payload = build_persons(_report({}, _three()))
     assert person_cells(payload, "99999") is None
     assert person_cells(payload, "") is None
+
+
+# --------------------------------------------------------------- 作息向量
+
+
+def _shape(counts: dict = None) -> dict:
+    """每人的作息向量。counts 是「主键 -> 小时总数」，用来验证它没被压平。"""
+
+    counts = counts or {}
+    return {
+        key: {"hour": [total] + [0] * 23, "week": [total] + [0] * 6}
+        for key, total in counts.items()
+    }
+
+
+def test_shape_按_pid_摊平而不是按主键() -> None:
+    """切片的键一律是 pid：主键（尤其 hmac 档的地址）不该再露一次。"""
+
+    payload = build_persons(_report({}, _three()), shape=_shape({"10001": 11, "10002": 22, "10003": 33}))
+    shape = payload["shape"]
+    assert set(shape) == {"0", "1", "2"}
+    assert shape["0"] == {"hour": [11] + [0] * 23, "week": [11] + [0] * 6}
+    assert shape["2"]["hour"][0] == 33
+
+
+def test_没有_shape_时整段是空的() -> None:
+    """老报告没有向量：给空对象，让前端整块不画。
+
+    而不是给每人补一串 0 —— 补 0 会把「没有这份数据」画成「他一天都没说过
+    话」。"""
+
+    payload = build_persons(_report({}, _three()))
+    assert payload["shape"] == {}
+
+
+def test_shape_长度不对的行被丢掉() -> None:
+    """24 / 7 是硬要求：少一格会让热力图缺一角，那比不画更难发现。"""
+
+    broken = {
+        "10001": {"hour": [1] * 23, "week": [1] * 7},
+        "10002": {"hour": [1] * 24, "week": [1] * 6},
+        "10003": {"hour": [1] * 24, "week": [1] * 7},
+    }
+    payload = build_persons(_report({}, _three()), shape=broken)
+    assert set(payload["shape"]) == {"2"}
+
+
+def test_shape_里台账没有的人也进来() -> None:
+    """向量是 ctx 直接带出来的，不经过台账。
+
+    一个在全部 165 项上都数据不足的人，热力图照样该有 —— 他确实在那个点说过
+    话。"""
+
+    payload = build_persons(_report({}, _three()), ledger={}, shape=_shape({"10003": 7}))
+    assert payload["shape"]["2"]["hour"][0] == 7
+
+
+def test_person_cells_带上作息向量() -> None:
+    payload = build_persons(_report({}, _three()), shape=_shape({"10002": 5}))
+    card = person_cells(payload, "10002")
+    assert card is not None and card["shape"]["hour"][0] == 5
+    #: 没有向量的人不带这个键 —— 前端据此不画，而不是画一张全 0 的图
+    assert "shape" not in person_cells(payload, "10001")
 
 
 def test_pid_of_三种写法都认() -> None:

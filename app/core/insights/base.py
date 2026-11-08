@@ -1372,6 +1372,11 @@ class InsightsResult:
     #: 个人页台账：{item_id: {v, n?, d?, x?}}，由各项 ctx.offer 交出来的全量表。
     #: 键序 = 清单顺序；只收 scope 是个人向的项。
     ledger: Dict[str, Any] = field(default_factory=dict)
+    #: 每人的作息向量：{主键: {'hour': [24 个整数], 'week': [7 个整数]}}。个人页的
+    #: 热力图与活跃日历要它。它**不进台账**：台账的键必须 ⊆ PERSON_IDS、值必须是
+    #: 可排序的标量，而这是一个向量。单独随 result 走，落盘在
+    #: candidate_dir/shape.json（见 app/render/ledger.py）。
+    shape: Dict[str, Dict[str, List[int]]] = field(default_factory=dict)
 
     def as_report(self) -> Dict[str, Any]:
         """报告里的 ``blocks`` 载荷（键序 = 产出顺序）。"""
@@ -1521,6 +1526,14 @@ def build_insights(
             continue
         ctx._ledger[insight_id] = {"v": {key: blank for key in ctx.keys_of()}, "minN": 0}
     result.ledger = ctx.build_ledger()
+    #: 每人的作息向量。它**独立于台账**：台账回答「这一项他是什么值」，这里回答
+    #: 「他一天、一周怎么过」。items 里的 time.hour 只给主峰一个值，热力图要 24 个 ——
+    #: 只能从 ctx 直接带出来。实测 2000 人 gzip：24 小时 +19.6 KB，再加 7 天 +12.2 KB。
+    result.shape = {
+        key: {"hour": list(ctx.hour_vector(key)), "week": list(ctx.weekday_vector(key))}
+        for key in ctx.keys_of()
+    }
+
     result.seconds = round(time.perf_counter() - started, 3)
     return result
 

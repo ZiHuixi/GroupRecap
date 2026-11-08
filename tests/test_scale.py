@@ -8,8 +8,9 @@
 两个数是从实测反推的（见 spec §6）：
 
 * 体积：真实报告 222 人 × 65 项 = 14,430 格，v+d+x 列共 12,072 B gzip，
-  合 0.84 B/格。期 2 把个人项从 76 项扩到 165 项之后实测 2000 人 278,707 B，
-  留约 25% 余量取 350 KB —— 超了就说明某一列在偷偷膨胀。
+  合 0.84 B/格。期 2 把个人项从 76 项扩到 165 项之后实测 2000 人 278,719 B；
+  再带上每人的作息向量（24 小时 + 7 天）实测 305,227 B，留约 17% 余量取 350 KB
+  —— 超了就说明某一列在偷偷膨胀。
 * 耗时：build_persons 只做「摊列 + 排序 + 摘要」，不重算任何分析项，
   2000 人应当在一百毫秒量级。取 1 秒，是给慢机器留的。
 
@@ -32,7 +33,7 @@ from app.render import persons as persons_module
 #: 基准规模。spec §3.2 承诺的「按 2000 人设计」就是这个数。
 PEOPLE = 2000
 
-#: 165 项全量投影之后，个人切片 gzip 的上限（实测 278,707 B）。
+#: 165 项全量投影 + 每人作息向量之后，个人切片 gzip 的上限（实测 305,227 B）。
 MAX_GZIP_BYTES = 350 * 1024
 
 #: build_persons 的耗时上限（秒）。
@@ -127,11 +128,34 @@ def _ledger(senders: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
     return ledger
 
 
+def _shape(senders: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """造每人的作息向量（24 小时 + 7 天）。
+
+    形状要像真的：一个人不会 24 小时均匀发言，也不会一周七天一样多。真实语料
+    里绝大多数人的分布是「几个常用小时 + 长尾」，这里按这个造 —— 造均匀分布
+    会低估 gzip（重复的 0 最容易被压），造全随机又高估。
+    """
+
+    rng = random.Random(13)
+    out: Dict[str, Any] = {}
+    for row in senders:
+        hour = [0] * 24
+        for _ in range(rng.randint(1, 4)):
+            hour[rng.randrange(24)] += rng.randint(1, 40)
+        week = [0] * 7
+        for _ in range(rng.randint(1, 3)):
+            week[rng.randrange(7)] += rng.randint(1, 60)
+        out[str(row["key"])] = {"hour": hour, "week": week}
+    return out
+
+
 def _build() -> Dict[str, Any]:
     senders = _senders()
     report = _report(senders)
     ledger = _ledger(senders)
-    return persons_module.build_persons(report, ledger, address="uin")
+    return persons_module.build_persons(
+        report, ledger, address="uin", shape=_shape(senders)
+    )
 
 
 def test_两千人的个人切片压进两百_kb():
@@ -155,7 +179,7 @@ def test_两千人的构建耗时在一秒以内():
     report = _report(senders)
     ledger = _ledger(senders)
     started = time.perf_counter()
-    persons_module.build_persons(report, ledger, address="uin")
+    persons_module.build_persons(report, ledger, address="uin", shape=_shape(senders))
     elapsed = time.perf_counter() - started
     assert elapsed < MAX_BUILD_SECONDS, "build_persons 用了 %.2f 秒" % elapsed
 
@@ -184,6 +208,22 @@ def test_两千人的名次是现算的且没有_r_列():
     #: （并列时分列名次，所以最末名次可能小于人数）
     assert ranks[values.index(max(values))] == 1
     assert ranks[values.index(min(values))] == max(r for r in ranks if r is not None)
+
+
+def test_两千人的作息向量一人一份且长度固定():
+    """热力图要的是「每人 24 + 7 个数」，键是 pid、长度必须是定值。
+
+    长度不对的一串会让前端拿 Array(24) 画出一条缺角的曲线 —— 那比不画更难发现。
+    """
+
+    payload = _build()
+    shape = payload["shape"]
+    assert len(shape) == PEOPLE
+    assert set(shape) == {str(index) for index in range(PEOPLE)}
+    for pid, vector in shape.items():
+        assert len(vector["hour"]) == 24, '%s 的小时向量长度不对' % pid
+        assert len(vector["week"]) == 7, '%s 的星期向量长度不对' % pid
+        assert all(isinstance(value, int) for value in vector["hour"] + vector["week"])
 
 
 def test_两千人的名单仍是按条数降序():

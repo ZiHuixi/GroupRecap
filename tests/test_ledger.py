@@ -438,3 +438,29 @@ def test_没有台账文件时读回_none(tmp_path) -> None:
     from app.render import ledger as ledger_module
 
     assert ledger_module.read_ledger(tmp_path, "no-such-report") is None
+
+def test_作息向量落盘与读盘(tmp_path) -> None:
+    """向量单独落 shape.json：它不能进台账（台账一格必须是可排序标量）。"""
+
+    from app.render import ledger as ledger_module
+
+    result = _pipeline_run(tmp_path, "shape")
+    shape = result.shape
+    written = ledger_module.write_shape(tmp_path, result.report_id, shape)
+
+    assert written.name == "shape.json"
+    assert ledger_module.read_shape(tmp_path, result.report_id) == shape
+    #: 台账里绝不该出现向量：键仍是分析项 id，值仍是标量格
+    assert set(result.ledger) == set(PERSON_IDS)
+    for entry in result.ledger.values():
+        assert isinstance(entry.get("v"), dict)
+        for value in entry["v"].values():
+            assert value is None or isinstance(value, (int, float))
+
+
+def test_没有向量文件时读回_none(tmp_path) -> None:
+    """None = 这份报告没有向量（个人页少一张热力图，其余照常）。"""
+
+    from app.render import ledger as ledger_module
+
+    assert ledger_module.read_shape(tmp_path, "no-such-report") is None

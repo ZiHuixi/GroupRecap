@@ -236,6 +236,11 @@ class AnalysisResult:
     #: 落盘在 candidate_dir/ledger.json，见 app/render/ledger.py。
     ledger: Dict[str, Any] = field(default_factory=dict)
 
+    #: 每人的 24 小时向量（主键 -> 24 个整数）。个人页的热力图要它 —— 台账里放不下
+    #: （台账的格子必须是可排序的标量），所以单独一个字段、单独一个文件 shape.json。
+    #: 落盘在 candidate_dir/shape.json，见 app/render/ledger.py。
+    shape: Dict[str, Any] = field(default_factory=dict)
+
 
 @dataclass(slots=True)
 class RunCache:
@@ -323,6 +328,8 @@ class RunCache:
     #: 也要把它搬过来，否则重算一层梗参数就会把 76 项的个人数据全丢成空表。
     ledger: Any = None
 
+    #: 与 blocks 同生命周期：shape 也随分析项一起算出来，项级复用时要一起搬。
+    shape: Any = None
     # ---- avatars
     avatar_data: Dict[str, str] = field(default_factory=dict)
     avatar_bytes: int = 0
@@ -942,6 +949,7 @@ def run_analysis(
     mark = time.perf_counter()
     blocks_payload: Optional[Dict[str, object]] = None
     ledger_payload: Dict[str, Any] = {}
+    shape_payload: Dict[str, Any] = {}
     insight_reused = 0
     #: 项级复用：把「这一轮有哪些数据源是新算的」算出来。声明过 sources 的项
     #: 若与 changed 没有交集，就直接搬上一轮那一块，连函数都不调 —— 改一个表情
@@ -963,6 +971,8 @@ def run_analysis(
         #: 这种最轻的重算会把 76 项个人数据全丢成空表。
         if isinstance(cache.ledger, dict):
             ledger_payload = cache.ledger
+        if isinstance(cache.shape, dict):
+            shape_payload = cache.shape
     else:
         tick("insights", 0.1, "正在计算分析项…")
         #: 起止与 meta.time_range 同源：取 export.messages 的首末，不是 kept 的首末。
@@ -1013,10 +1023,13 @@ def run_analysis(
         )
         blocks_payload = insight_result.as_report()
         ledger_payload = insight_result.ledger
+        shape_payload = insight_result.shape
         insight_reused = insight_result.reused
         if cache is not None:
             cache.blocks = blocks_payload
             cache.ledger = ledger_payload
+            cache.ledger = ledger_payload
+            cache.shape = shape_payload
             cache.insights_done = True
             cache.insights_changed = insight_changed
         #: 只有真有复用条数时才提「复用」——全量跑（第一次分析）不该出现这两个字。
@@ -1222,4 +1235,5 @@ def run_analysis(
         emoji=emoji_payload,
         insight_reused=insight_reused,
         ledger=ledger_payload,
+        shape=shape_payload,
     )
