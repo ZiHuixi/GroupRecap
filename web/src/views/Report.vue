@@ -508,6 +508,9 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
                 <span class="pill pill-accent">{{ num(totalMessages) }} 条消息</span>
                 <span class="pill">{{ num(senderCount) }} 位成员</span>
                 <span v-if="meta.exporter" class="pill">导出自 {{ meta.exporter }}</span>
+                <RouterLink v-if="dataSource === 'api' && reportId" class="pill pill-link" :to="'/p/' + encodeURIComponent(reportId)">
+                  按人看台账 →
+                </RouterLink>
               </div>
             </div>
             <div class="cover-avatar">
@@ -962,6 +965,16 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
   gap: 7px;
   flex-wrap: wrap;
   margin-top: 14px;
+}
+
+.pill-link {
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  text-decoration: none;
+}
+
+.pill-link:hover {
+  border-color: var(--accent);
 }
 
 .cover-avatar {
