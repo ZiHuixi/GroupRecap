@@ -150,8 +150,9 @@ def _punct_only(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             hits[key] += 1
             total_hits += 1
     floor = sample_min(ctx)
+    ctx.declare_floor(floor)
     scored = {key: value for key, value in hits.items() if ctx.count_of(key) >= floor}
-    rows = rank_rows(ctx, scored, unit="条", top=30)
+    rows = rank_rows(ctx, scored, unit="条", top=30, min_n=floor)
     if not rows:
         return None
     note = "整条消息去掉标点后什么都不剩；全群共 %d 条、占 %.1f%%" % (
@@ -243,6 +244,7 @@ def _habit(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             continue
         person_freq[key].update(item for item in items if item and not is_punct_only(item))
     floor = sample_min(ctx)
+    ctx.declare_floor(floor)
     rows: List[Dict[str, Any]] = []
     scored: Dict[str, Any] = {}
     habits: Dict[str, List[str]] = {}
@@ -260,6 +262,15 @@ def _habit(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         ranked.sort(key=lambda item: (-item[0], item[1]))
         habits[key] = [item[1] for item in ranked[:3]]
         scored[key] = ranked[0][0]
+    #: 台账：口头禅是文本不是量（sort="none"），v 恒 null；
+    #: 三个词进 x，展示串进 d；发言不够 floor 的人靠 min_n 写「数据不足」。
+    ctx.offer(
+        scored,
+        unit="",
+        min_n=floor,
+        text_of=lambda key: "、".join(habits[key]) if key in habits else None,
+        extra_of=lambda key: {"words": habits[key]} if key in habits else None,
+    )
     ordered = sorted(scored.items(), key=lambda kv: (-kv[1], ctx.sort_key(kv[0])))
     for index, (key, _value) in enumerate(ordered[:30]):
         words = habits.get(key) or []
@@ -321,6 +332,7 @@ def _punct_persona(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     if not ctx.texts:
         return None
     floor = sample_min(ctx)
+    ctx.declare_floor(floor)
     keys: List[str] = []
     vectors: List[List[float]] = []
     by_key: Dict[str, Counter] = {}
@@ -372,6 +384,16 @@ def _punct_persona(ctx: InsightContext) -> Optional[Dict[str, Any]]:
                 "label": names.get(label, "?"),
             }
         )
+    #: 台账：人格是类别不是量（sort="none"），v 恒 null；
+    #: 标签进 d 与 x；发言不够 floor 的人靠 min_n 写「数据不足」。
+    persona: Dict[str, str] = {keys[index]: names.get(labels[index], "?") for index in range(len(keys))}
+    ctx.offer(
+        {},
+        unit="",
+        min_n=floor,
+        text_of=lambda key: persona.get(key),
+        extra_of=lambda key: {"label": persona[key]} if key in persona else None,
+    )
     rows.sort(key=lambda row: (-row["value"], ctx.sort_key(row["key"])))
     for index, row in enumerate(rows):
         row["rank"] = index + 1

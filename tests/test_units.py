@@ -8,7 +8,7 @@
 * TOTAL 项**每一项**都登记了设计单元，一项不多一项不少，且单元的原语与该项的原语一致；
 * 设计单元随规格走：InsightSpec、单位换算帮助函数（unit_of / units_for_prim /
   as_dicts）、分析项产出块、以及 GET /api/blocks 的 items 与 units 段里都有；
-* 装着的主题里 uses 只写真实存在的分析项或原语，模块与背景的档位彼此对得上；
+* 装着的主题里 accepts / inputs 只写真实存在的分析项或原语，槽位档位与内容模块对得上；
 * 主题门面**不再**声明 featured / accepts，坏清单被跳过而不是让整个列表报错。
 
 全部合成/只读真实模板目录，不跑真实分析。
@@ -192,19 +192,20 @@ def test_describe_的每一项都带_designUnit() -> None:
 # --------------------------------------------------------------- 模板能看到哪些单元
 
 
-def test_装着的主题_uses_只写真实存在的项() -> None:
-    """uses 是白名单，写错一个 key 的结果是那个模块永远注不满数据。
+def test_装着的主题_accepts_只写真实存在的项() -> None:
+    """accepts 是白名单，写错一个 key 的结果是那个模块永远注不满数据。
 
-    THEME-CONTRACT §3.4：uses 里的每一项要么是 "prim:<原语>"（按原语整批承接），
+    契约 §1.6 / §3.4：accepts 里的每一项要么是 "prim:<原语>"（按原语整批承接），
     要么是分析项目录里的一个 key。写成不存在的东西不会报错，只会在运行时安静地
-    少一屏 —— 所以这条只能靠测试守住。
+    少一屏 —— 所以这条只能靠测试守住。模板模块走固定 inputs（`inputs`），
+    它的每一条也必须落在同一份白名单里。
     """
 
     known_keys = {row["key"] for row in blocks_module.describe()["items"]}
     for row in templates_module.list_templates():
         catalog = templates_module.template_detail(row["id"])["catalog"]
         for module in catalog["modules"]:
-            for entry in module["uses"]:
+            for entry in list(module["accepts"]) + list(module["inputs"].values()):
                 if entry.startswith("prim:"):
                     assert entry[len("prim:"):] in insights_base.PRIMITIVES, (
                         module["id"],
@@ -224,23 +225,23 @@ def test_装着的主题模块档位合法() -> None:
         assert module["tier"] in ("full", "half", "third"), module["id"]
 
 
-def test_装着的主题背景档位与内容模块对得上() -> None:
-    """背景开几槽、槽里放几档模块，是同一件事的两面（THEME-CONTRACT §2.2）。"""
+def test_装着的主题槽位档位与内容模块对得上() -> None:
+    """槽位模块开几槽、槽里放几档模块，是同一件事的两面（契约 §1.1 / 校验器规则）。"""
 
     catalog = templates_module.template_detail(templates_module.list_templates()[0]["id"])[
         "catalog"
     ]
-    background_tiers = {row["tier"] for row in catalog["backgrounds"]}
+    slot_tiers = {row["tier"] for row in catalog["slotModules"]}
     content_tiers = {row["tier"] for row in catalog["modules"]}
-    assert background_tiers, "主题至少要声明一个背景"
-    #: 每个背景档位都得有同档的内容模块可以塞进它的槽，否则那屏永远填不满。
-    assert background_tiers <= content_tiers
+    assert slot_tiers, "主题至少要声明一个槽位模块"
+    #: 每个槽位档位都得有同档的内容模块可以塞进它的槽，否则那屏永远填不满。
+    assert slot_tiers <= content_tiers
 
 
 def test_主题门面不再声明_featured_与_accepts() -> None:
     """这两个键属于已经删掉的「模板声明支持哪些设计单元」那套契约。
 
-    现在「能画什么」由每个模块自己的 uses 白名单说，粒度从模板降到模块 ——
+    现在「能画什么」由每个模块自己的 accepts 白名单说，粒度从模板降到模块 ——
     一个主题里不同模块承接不同项，不再需要一份全模板级的清单。
     """
 
@@ -274,7 +275,11 @@ def test_坏模板被跳过而不是让列表报错(tmp_path: Any) -> None:
 
     good = base / "good"
     good.mkdir()
+    #: 三件缺一件都渲染不出来，所以「好模板」得把缺省的入口 / 样式 / 脚本都摆齐
+    #: （清单没写 entry 时，缺省名就是这三个）。
     (good / "index.html").write_text("<html></html>", encoding="utf-8")
+    (good / "style.css").write_text(".x{}", encoding="utf-8")
+    (good / "renderers.js").write_text("var X = 1;", encoding="utf-8")
     (good / "manifest.json").write_text(
         '{"standard":1,"id":"good","name":"好模板"}', encoding="utf-8"
     )

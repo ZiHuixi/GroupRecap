@@ -49,6 +49,7 @@ def _rhythm(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """
 
     floor = sample_min(ctx)
+    ctx.declare_floor(floor)
     scored: Dict[str, Any] = {}
     labels: Dict[str, str] = {}
     archetypes = {name: _norm(curve) for name, curve in _ARCHETYPES.items()}
@@ -67,6 +68,21 @@ def _rhythm(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         labels[key] = best
         scored[key] = round(best_score, 3)
 
+    #: 台账：类型标签不可比（sort="none"），所以 v 恒 null，
+    #: 展示串进 d，标签与相似度进 x；不够样本的人靠 min_n 写成「数据不足」。
+    ctx.offer(
+        scored,
+        unit="",
+        min_n=floor,
+        text_of=lambda key: (
+            "%s · 相似度 %.2f" % (labels[key], scored[key]) if key in labels else None
+        ),
+        extra_of=lambda key: (
+            {"label": labels[key], "score": scored[key], "messages": ctx.count_of(key)}
+            if key in labels
+            else None
+        ),
+    )
     #: 不用 rank_rows：它只能把数值格式化成展示串，而这里每个标签要带
     #: 一个类型名（晨型 / 夜型…），自己拼行更直接。
     rows = []
@@ -103,8 +119,9 @@ def _night(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """0–5 点发言占个人总条数的比例。"""
 
     floor = sample_min(ctx)
+    ctx.declare_floor(floor)
     scored = {key: ratio(bucket.nights, bucket.count) for key, bucket in ctx.per.items() if bucket.count >= floor}
-    rows = rank_rows(ctx, scored, unit="", fmt=lambda v: pct(v), top=30)
+    rows = rank_rows(ctx, scored, unit="", fmt=lambda v: pct(v), top=30, min_n=floor)
     if not rows:
         return None
     share = ratio(sum(b.nights for b in ctx.per.values()), ctx.total)
@@ -116,6 +133,7 @@ def _weekend(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """周末偏移：个人周末发言占比 vs 全群周末占比。"""
 
     floor = sample_min(ctx)
+    ctx.declare_floor(floor)
     group_weekend = ratio(sum(b.weekends for b in ctx.per.values()), ctx.total)
     scored: Dict[str, Any] = {}
     labels: Dict[str, str] = {}
@@ -130,6 +148,18 @@ def _weekend(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             labels[key] = "工作日型"
         else:
             labels[key] = "均衡"
+    ctx.offer(
+        {key: round(value, 4) for key, value in scored.items()},
+        unit="",
+        min_n=floor,
+        text_of=lambda key: (
+            "%s · 周末 %.1f%%"
+            % (labels[key], ratio(ctx.per[key].weekends, ctx.per[key].count) * 100.0)
+            if key in labels
+            else None
+        ),
+        extra_of=lambda key: {"label": labels[key]} if key in labels else None,
+    )
     rows = []
     ordered = sorted(scored.items(), key=lambda kv: (-abs(kv[1]), ctx.sort_key(kv[0])))
     for index, (key, value) in enumerate(ordered[:30]):
@@ -368,6 +398,7 @@ def _early(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """5–8 点发言占比：看谁起得早。"""
 
     floor = sample_min(ctx)
+    ctx.declare_floor(floor)
     scored: Dict[str, Any] = {}
     for key, bucket in ctx.per.items():
         if bucket.count < floor:
@@ -377,7 +408,7 @@ def _early(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             continue
         early = sum(vector[5:8])
         scored[key] = ratio(early, bucket.count)
-    rows = rank_rows(ctx, scored, unit="", fmt=lambda v: pct(v), top=30)
+    rows = rank_rows(ctx, scored, unit="", fmt=lambda v: pct(v), top=30, min_n=floor)
     if not rows:
         return None
     total_early = sum(sum(ctx.hour_vector(key)[5:8]) for key in ctx.per)

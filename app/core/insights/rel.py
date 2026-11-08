@@ -106,6 +106,7 @@ def _ignored(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             elif ctx.ts[later[at]] - timestamp > IGNORED_SECONDS * 1000:
                 ignored[target] += 1
     floor = max(5, sample_min(ctx))
+    ctx.declare_floor(floor)
     scored = {
         key: ratio(ignored.get(key, 0), value)
         for key, value in received.items()
@@ -113,7 +114,15 @@ def _ignored(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     }
     if not scored:
         return None
-    rows = rank_rows(ctx, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), top=20)
+    rows = rank_rows(
+        ctx,
+        scored,
+        unit="%",
+        fmt=lambda value: "%.1f%%" % (value * 100.0),
+        top=20,
+        min_n=floor,
+        n_of=lambda key: received.get(key, 0),
+    )
     overall = ratio(sum(ignored.values()), sum(received.values()))
     note = "被 @ 之后 %d 分钟内没说话，算被无视一次；全群平均 %.1f%%" % (
         IGNORED_SECONDS // 60,
@@ -172,6 +181,7 @@ def _pet(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     for (_source, target), value in interactions.items():
         received[target] += value
     floor = max(5, sample_min(ctx))
+    ctx.declare_floor(floor)
     scored: Dict[str, float] = {}
     for key, bucket in ctx.per.items():
         if bucket.count < floor:
@@ -180,7 +190,7 @@ def _pet(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         scored[key] = ratio(hit, bucket.count)
     if not scored:
         return None
-    rows = rank_rows(ctx, scored, unit="次/条", fmt=lambda value: "%.2f 次/条" % value, top=20)
+    rows = rank_rows(ctx, scored, unit="次/条", fmt=lambda value: "%.2f 次/条" % value, top=20, min_n=floor)
     lowest = sorted(scored.items(), key=lambda kv: (kv[1], ctx.sort_key(kv[0])))[:3]
     note = "被 @ 次数 + 被互动次数 ÷ 发言条数；最没人理的：%s" % "、".join(
         "%s %.2f" % (ctx.name_of(key), value) for key, value in lowest
@@ -192,6 +202,7 @@ def _pet(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _reply_tendency(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """说话的人里，谁最爱用「回复」。"""
 
+    ctx.declare_floor(TENDENCY_MIN_MESSAGES)
     scored: Dict[str, float] = {}
     for key, bucket in ctx.per.items():
         if bucket.count < TENDENCY_MIN_MESSAGES:
@@ -199,7 +210,14 @@ def _reply_tendency(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         scored[key] = ratio(bucket.replies_sent, bucket.count)
     if not scored:
         return None
-    rows = rank_rows(ctx, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), top=20)
+    rows = rank_rows(
+        ctx,
+        scored,
+        unit="%",
+        fmt=lambda value: "%.1f%%" % (value * 100.0),
+        top=20,
+        min_n=TENDENCY_MIN_MESSAGES,
+    )
     note = "发出的消息里有多少条是「回复」；只算发言 ≥%d 条的人" % TENDENCY_MIN_MESSAGES
     return rank_payload(rows, unit="%", note=note, total=len(scored))
 
@@ -237,6 +255,15 @@ def _one_arrow(ctx: InsightContext) -> Optional[Dict[str, Any]]:
                 "back": back,
             }
         )
+    #: 台账是「人 -> 他最强的那一条单向边」：配对的另一半进 x。
+    best: Dict[str, float] = {}
+    best_to: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        key = row["from"]
+        if key not in best or row["value"] > best[key]:
+            best[key] = float(row["value"])
+            best_to[key] = {"to": row["to"], "toName": row["toName"], "back": row["back"]}
+    ctx.offer(best, unit="次", extra_of=lambda key: best_to.get(key))
     if not rows:
         return None
     rows.sort(key=lambda row: (-row["value"], ctx.sort_key(row["from"])))
@@ -313,6 +340,15 @@ def _hobby(ctx: InsightContext) -> Optional[Dict[str, Any]]:
                     "shared": sorted(ctx.name_of(key) for key in shared)[:5],
                 }
             )
+    #: 台账是「人 -> 和他最像的那一个」，配对另一半进 x。
+    best_hobby: Dict[str, float] = {}
+    best_pair: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        for me, other in ((row["from"], row["to"]), (row["to"], row["from"])):
+            if me not in best_hobby or row["value"] > best_hobby[me]:
+                best_hobby[me] = row["value"]
+                best_pair[me] = {"with": other, "withName": ctx.name_of(other)}
+    ctx.offer(best_hobby, unit="", extra_of=lambda key: best_pair.get(key))
     if not rows:
         return None
     rows.sort(key=lambda row: (-row["value"], ctx.sort_key(row["from"])))
@@ -330,6 +366,7 @@ def _hobby(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _cold(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """话很多但没人接的人。"""
 
+    ctx.declare_floor(TENDENCY_MIN_MESSAGES)
     interactions = _interact_pairs(ctx)
     received: Counter = Counter()
     for (_source, target), value in interactions.items():
@@ -341,6 +378,22 @@ def _cold(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if bucket.replied or bucket.at_received or received.get(key, 0):
             continue
         cold.append(key)
+    #: 台账口径：「是不是冷落者」是布尔事实，值给 1/0，条数进 x；
+    #: 门槛（发言 ≥%d 条）走 min_n，样本不够的人写「数据不足」而不是「不冷」。
+    cold_flags: Dict[str, float] = {}
+    cold_detail: Dict[str, Dict[str, Any]] = {}
+    cold_set = set(cold)
+    for key in ctx.per:
+        cold_flags[key] = 1.0 if key in cold_set else 0.0
+        if key in cold_set:
+            cold_detail[key] = {"count": ctx.count_of(key)}
+    ctx.offer(
+        cold_flags,
+        unit="",
+        min_n=TENDENCY_MIN_MESSAGES,
+        fmt=lambda value: "是" if value else "否",
+        extra_of=lambda key: cold_detail.get(key),
+    )
     if not cold:
         return None
     cold.sort(key=lambda key: (-ctx.count_of(key), ctx.sort_key(key)))

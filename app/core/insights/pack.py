@@ -338,6 +338,7 @@ def _density(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     # 门槛必须按「发言条数」筛人，不能塞进 rank_rows 的 min_value ——
     # 密度是 0~1 的小数，拿 34 去筛会把所有人都筛掉（实测整项空产出）。
     floor = sample_min(ctx)
+    ctx.declare_floor(floor)
     for key, item in per_key.items():
         bucket = ctx.per.get(key)
         if bucket is None or bucket.count < floor:
@@ -348,6 +349,7 @@ def _density(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         scored,
         unit="",
         top=30,
+        min_n=floor,
         fmt=lambda value: "%.1f%%" % (value * 100.0),
     )
     if not rows:
@@ -370,6 +372,17 @@ def _favorite(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     if not per_key:
         return None
     per_md5 = _per_md5(ctx)
+    favorite: Dict[str, float] = {}
+    detail: Dict[str, Dict[str, Any]] = {}
+    for key, item in per_key.items():
+        md5, count = item["md5"].most_common(1)[0]
+        favorite[key] = float(count)
+        detail[key] = {"md5": md5[:8], "total": len(item["md5"])}
+    ctx.offer(
+        favorite,
+        unit="次",
+        extra_of=lambda key: detail.get(key),
+    )
     rows: List[Dict[str, Any]] = []
     for key, item in sorted(per_key.items(), key=lambda pair: -pair[1]["count"]):
         md5, count = item["md5"].most_common(1)[0]

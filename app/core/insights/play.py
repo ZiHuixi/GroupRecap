@@ -52,6 +52,7 @@ def _word_profile(ctx: InsightContext, key: str) -> Dict[str, int]:
 def _undercover(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """用词最独特的人。"""
 
+    ctx.declare_floor(UNDERCOVER_MIN_MESSAGES)
     if not ctx.tokens or not ctx.word_freq:
         return None
     total_freq = sum(ctx.word_freq.values()) or 1
@@ -75,7 +76,17 @@ def _undercover(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         scored[key] = round(divergence, 4)
     if not scored:
         return None
-    rows = rank_rows(ctx, scored, unit="", fmt=lambda value: "%.2f" % value, top=20)
+    rows = rank_rows(
+        ctx,
+        scored,
+        unit="",
+        fmt=lambda value: "%.2f" % value,
+        top=20,
+        #: 门槛是「够 50 条 + 词样本 ≥ 20 个」，榜单看不出来但台账必须写清楚，
+        #: 否则 50 条以下的人会被当成「独特度 0」而不是「数据不足」。
+        min_n=UNDERCOVER_MIN_MESSAGES,
+        n_of=lambda key: len(_word_profile(ctx, key)),
+    )
     note = "用词分布与全群分布的 KL 散度；只算发言 ≥%d 条的人" % UNDERCOVER_MIN_MESSAGES
     return rank_payload(rows, unit="", note=note, total=len(scored))
 
@@ -137,6 +148,7 @@ def _mbti(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """群内 MBTI：四轴二分出 16 型。"""
 
     floor = max(5, sample_min(ctx))
+    ctx.declare_floor(floor)
     active_days = len(ctx.day_totals) or 1
     rows: List[Dict[str, Any]] = []
     raw: Dict[str, Dict[str, float]] = {}
@@ -163,6 +175,7 @@ def _mbti(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     cutoffs = {axis: median([values[axis] for values in raw.values()]) for axis in _MBTI_AXES}
     pairs: Dict[str, List[str]] = {axis: ("E", "I") if axis == "EI" else ("S", "N") if axis == "SN" else ("T", "F") if axis == "TF" else ("J", "P") for axis in _MBTI_AXES}
     types: Counter = Counter()
+    mbti_detail: Dict[str, Dict[str, Any]] = {}
     for key, values in raw.items():
         letters: List[str] = []
         edges = 0
@@ -174,6 +187,12 @@ def _mbti(ctx: InsightContext) -> Optional[Dict[str, Any]]:
                 edges += 1
         type_name = "".join(letters)
         types[type_name] += 1
+        #: 类型是字符串、不可比，所以 sort="none"；台账只留 x 里的类型与四轴。
+        mbti_detail[key] = {
+            "type": type_name,
+            "edge": edges > 0,
+            "axes": {axis: round(values[axis], 4) for axis in _MBTI_AXES},
+        }
         rows.append(
             {
                 "key": key,
@@ -187,6 +206,12 @@ def _mbti(ctx: InsightContext) -> Optional[Dict[str, Any]]:
                 "axes": {axis: round(values[axis], 4) for axis in _MBTI_AXES},
             }
         )
+    ctx.offer(
+        {row["key"]: row["type"] for row in rows},
+        unit="",
+        min_n=floor,
+        extra_of=lambda key: mbti_detail.get(key),
+    )
     rows.sort(key=lambda row: (-row["messageCount"], row["type"], ctx.sort_key(row["key"])))
     rows = rows[:60]
     for index, row in enumerate(rows):

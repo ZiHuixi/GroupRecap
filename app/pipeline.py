@@ -24,13 +24,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
 from .core import params as param_registry
 from .core.chains import ChainOptions, CollapseOptions, collapse_repeats, detect_chains
 from .core.emoji import mine_emoji
-from .core.extra import (
-    ExtraBoards,
-    build_repeat_boards,
-    compute_interact_boards,
-    compute_recall_board,
-    compute_resource_boards,
-)
+from .core.extra import ExtraBoards, compute_resource_stats
 from .core.memes import MemeOptions, MemeStage1, build_stage1, mine_memes_cached
 from .core.repeat import RepeatOptions, detect_repeats
 from .core.segment import SegmentOptions, Segmenter, load_stopwords
@@ -43,7 +37,7 @@ from .core.shortmeme import (
     mine_short_memes,
 )
 from .core.wordpair import WordPairOptions, mine_word_pairs
-from .core.stats import calendar_distribution, compute_leaderboards
+from .core.stats import calendar_distribution, compute_sender_stats
 from .core.words import WordMiner, WordMiningOptions, finalize_word_frequency
 from .core.insights import build_insights as build_insights_report
 from .ingest.filters import FilterRules, apply_filters, detect_bots
@@ -291,11 +285,10 @@ class RunCache:
     pair_rows: List[Dict[str, object]] = field(default_factory=list)
     wordpairs_done: bool = False
 
-    # ---- stats：常规榜 + 互动榜
-    boards: Any = None
+    # ---- stats：发送者聚合桶 + 月/星期分布
+    sender_stats: Any = None
     months: Any = None
     weekdays: Any = None
-    interact: Any = None
 
     # ---- emoji：表情维度（只依赖 l1 的 kept + identity）
     emoji: Optional[Dict[str, object]] = None
@@ -372,10 +365,9 @@ class RunCache:
         self.candidate_words = []
         self.pair_rows = []
         self.wordpairs_done = False
-        self.boards = None
+        self.sender_stats = None
         self.months = None
         self.weekdays = None
-        self.interact = None
         self.emoji = None
         self.emoji_done = False
         self.stage1 = None
@@ -465,7 +457,7 @@ _LAYER_READY: Dict[str, Any] = {
     "l1": lambda c: bool(c.kept),
     "mining": lambda c: c.mining is not None,
     "finalize": lambda c: bool(c.word_entries),
-    "stats": lambda c: c.boards is not None,
+    "stats": lambda c: c.sender_stats is not None,
     "emoji": lambda c: c.emoji_done,
     "memes1": lambda c: c.stage1 is not None,
     "memes2": lambda c: c.memes is not None,
@@ -508,19 +500,7 @@ def _reusable_blocks(cache: Optional[RunCache]) -> Optional[Dict[str, Any]]:
     return items if isinstance(items, dict) else None
 
 
-def _insights_changed(
-    cache: Optional[RunCache],
-    reused: Set[str],
-    *,
-    emoji_payload: Any,
-    memes: Any,
-    short_memes: Any,
-    numerics: Any,
-    chains: Any,
-    repeats: Any,
-    word_pairs: Any,
-    extras: Any,
-) -> Set[str]:
+def _insights_changed(cache: Optional[RunCache], reused: Set[str]) -> Set[str]:
     """算出「这一轮有哪些数据源是重算的」，供项级复用用。
 
     判据是**层是否被重跑**，而不是「产物是不是同一个对象」：层没被重跑时它的
@@ -530,6 +510,10 @@ def _insights_changed(
 
     extras 没有独立层，它跟着 stats / chains / emoji / l1 一起变：只要其中任何
     一层重跑过就当作变了。
+
+    早先这里还有 8 个参数（emoji_payload / memes / chains / extras …）用来比对
+    「产物是不是同一个对象」，改成按层判定后就再没读过 —— 已删除，别再加回来：
+    判据是 reused 里有谁，不是传进来什么。
     """
 
     if cache is None:
@@ -549,7 +533,7 @@ def _insights_changed(
     if "wordpairs" not in reused:
         changed.add("word_pairs")
     if not reused & {"stats", "chains", "emoji"}:
-        #: extras 由 stats 的互动榜 / chains 的复读榜 / l1 的资源统计拼成，
+        #: extras 由 stats 的 sender_stats / chains 的复读 / l1 的资源统计拼成，
         #: 三者都没重跑时它才是旧的那一份。
         changed.add("extras")
     return changed
@@ -777,42 +761,38 @@ def run_analysis(
     timings.words = time.perf_counter() - mark
     tick("words", 1.0, "热词 %d 个、拼词建议 %d 条" % (len(word_entries), len(pair_rows)))
 
-    # ---- 6. 13 个常规榜
-    #: 榜单的建造宽度。只给 top_n=10 的话，用户想在取舍页把榜长拉到 200 就得重新
-    #: 分析一遍；按 200 建榜只多 0.16 秒（8 万条语料），却能把「榜长」从分析参数
-    #: 降级成纯渲染参数 —— 报告里仍按 top_n 切片，切出来的 rank / value 与窄口径
-    #: 建榜逐行一致（_build_entries 的截断点在排序之后）。
+    # ---- 6. 发送者聚合 + 月/星期分布
+    #: 这里**不再建榜**。旧版的 13 个常规榜与后面那批元数据榜已随 PLAN-207 删除，
+    #: 同样的口径由分析项（`msg.*` / `social.*` / `media.*` / `meme.*`）直接产出。
+    #: 这里只留三样别处真会读的东西：每人聚合桶（报告 senders 表的 analyzed_messages）、
+    #: 小时分布（meta.hourDistribution）、参与统计的消息总数（meta.analyzedMessages）。
+    #:
+    #: `wide_top_n` 原本是「榜单建造宽度」，榜单删掉后只剩梗候选还在用（见第 8 段
+    #: 的 build_meme_options）：候选要按最宽的 top_n 建一次，取舍页把榜长拉到 200
+    #: 时才不用重新分析一遍。
     wide_top_n = max(opt.top_n, opt.candidate_top_n) if opt.with_candidates else opt.top_n
     tick("stats", 0.3)
     mark = time.perf_counter()
     bot_keys = frozenset(bot.key for bot in bots)
-    #: 被 exclude_uins 点名剔除的人，也要从「手滑榜」这种吃全量消息的榜里消失，
-    #: 所以把 uin 换算成归并主键，和 bot 的 key 合成一个集合。
+    #: 被 exclude_uins 点名剔除的人，也要从「被回复/被 @」这类**别人消息里指向他**的
+    #: 计数里消失，所以把 uin 换算成归并主键，和 bot 的 key 合成一个集合。
     dropped_keys = frozenset(
         key for key in (identity.key_of_uin(uin) for uin in rules.exclude_uins) if key
     )
     hidden_keys = bot_keys | dropped_keys
-    if "stats" in reused and cache is not None and cache.boards is not None:
-        boards = cache.boards
+    if "stats" in reused and cache is not None and cache.sender_stats is not None:
+        sender_stats = cache.sender_stats
         months = cache.months
         weekdays = cache.weekdays
-        interact = cache.interact
     else:
-        boards = compute_leaderboards(kept, identity, top_n=wide_top_n, exclude_keys=hidden_keys)
+        sender_stats = compute_sender_stats(kept, identity, exclude_keys=hidden_keys)
         months, weekdays = calendar_distribution(kept)
-        #: 互动动作（拍一拍 / 踢了踢 / 戳了戳 …）在 QCE 里是 subType=17 的 system
-        #: 消息，默认过滤规则整条丢掉，kept 里一条都没有，所以这里传 scoped。
-        #: 代价 <0.01 秒（8 万条里 3,792 条），不做开关。
-        interact = compute_interact_boards(
-            scoped, identity, top_n=wide_top_n, exclude_keys=hidden_keys
-        )
         if cache is not None:
-            cache.boards = boards
+            cache.sender_stats = sender_stats
             cache.months = months
             cache.weekdays = weekdays
-            cache.interact = interact
     timings.stats = time.perf_counter() - mark
-    tick("stats", 1.0, "榜单算完")
+    tick("stats", 1.0, "发送者统计算完")
 
     # ---- 7. 表情维度
     #: 扫的是 kept（不是 scoped）：互动动作是系统消息，没有正文也就没有表情。
@@ -940,36 +920,11 @@ def run_analysis(
     #: 缓存里仍留着 segmenter 引用（下次重跑还能用），但里面那份切词缓存先还掉。
     segmenter.clear_cache()
 
-    # ---- 9a. 兜底三榜（手滑 / 文件 / 图片）
-    #: 前移到分析项之前：emote 与 media 的十几项要读 `extras.resource_stats` 与
-    #: `extras.biggest_file`，而分析项只算一次、算完不再回填。
-    #: 传 scoped（时间窗过滤后、但**尚未**按过滤规则裁过的全量）：撤回提示本身就是
-    #: system 消息，apply_filters 默认会把它丢掉，所以不能传 kept；但也不能传
-    #: export.messages，那会让 start_ms/end_ms 在「手滑榜」上失效（BUGS-FOUND recall 条）。
-    extras_recall = compute_recall_board(scoped, identity, top_n=wide_top_n, exclude_keys=hidden_keys)
-    storage_board, image_board, biggest_rows, resource_stats = compute_resource_boards(
-        kept, identity, top_n=wide_top_n, exclude_keys=hidden_keys
-    )
-
-    extras_leaderboards = {
-        "recall": extras_recall,
-        "storage": storage_board,
-        "image_count": image_board,
-        "interact_sent": interact.sent,
-        "interact_recv": interact.received,
-    }
-    if repeats is not None:
-        extras_leaderboards.update(
-            build_repeat_boards(
-                repeats, identity, top_n=wide_top_n, exclude_keys=hidden_keys
-            )
-        )
-
-    extras = ExtraBoards(
-        leaderboards=extras_leaderboards,
-        biggest_file=biggest_rows,
-        resource_stats=resource_stats,
-    )
+    # ---- 9a. 资源总账
+    #: 前移到分析项之前：`group.resources` 要读 `extras.resource_stats`，而分析项
+    #: 只算一次、算完不再回填。统计的是**过滤后**的消息（kept）：机器人的大文件
+    #: 不该算进群资产。
+    extras = ExtraBoards(resource_stats=compute_resource_stats(kept))
 
     # ---- 9b. 分析项（207 条，进报告的新顶层键 blocks）
     #: 它只依赖 l1 的 kept / identity 与 words 段的 texts / tokens / 词频，所以放在
@@ -985,11 +940,7 @@ def run_analysis(
     #: 注意这里**不能**只看「insights 层在不在 reused 里」：改一个梗参数时 insights
     #: 自己没被点名重跑，但它读的 memes 变了，整层搬旧块会端出一份过期的梗榜
     #: （tests/test_reanalyze.py 的 meme 用例钉的就是这条）。
-    insight_changed = _insights_changed(
-        cache, reused, emoji_payload=emoji_payload, memes=memes,
-        short_memes=short_memes, numerics=numerics, chains=chains,
-        repeats=repeats, word_pairs=pair_rows, extras=extras,
-    )
+    insight_changed = _insights_changed(cache, reused)
     if (
         "insights" in reused
         and cache is not None
@@ -1029,7 +980,6 @@ def run_analysis(
             numerics=numerics,
             word_pairs=pair_rows,
             extras=extras,
-            boards=boards,
             #: 吃全量消息的项（撤回 / 互动动作 / 系统事件）必须与正文吃同一个时间窗
             #: 与剔除名单，否则窗口外的人照样上榜（旧手滑榜修过一次的 bug）。
             scoped=scoped,
@@ -1149,7 +1099,7 @@ def run_analysis(
     report = build_report(
         export,
         identity,
-        boards,
+        sender_stats,
         word_entries,
         filter_stats,
         timings,
@@ -1188,7 +1138,7 @@ def run_analysis(
         candidate_report = build_report(
             export,
             identity,
-            boards,
+            sender_stats,
             candidate_words,
             filter_stats,
             replace(timings),

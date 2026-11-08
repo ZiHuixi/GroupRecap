@@ -36,8 +36,10 @@ from typing import Any, Dict, Mapping, Optional
 #: plan 文件名后缀。plan 是「一个 report 一份」，所以是 <rid>.json 而不是目录。
 PLAN_FILE_SUFFIX = ".json"
 
-#: 结构版本。与 app/render/layout.py 的 LAYOUT_VERSION 必须一致。
-PLAN_VERSION = 3
+#: 结构版本。与 app/render/layout.py 的 LAYOUT_VERSION 必须一致 —— 直接引用它，
+#: 而不是各写一个数字：两处靠注释「保持一致」的时代已经出过一次事故
+#: （layout 升到 4，这里留在 3，`POST /api/plan` 传 null 时回的是一份 v3 空壳）。
+from .layout import LAYOUT_VERSION as PLAN_VERSION
 
 
 def plan_path(root: Path, report_id: str) -> Path:

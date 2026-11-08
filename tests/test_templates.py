@@ -11,7 +11,7 @@ templates.py 现在只做三件事：
 版式夹具都是手工造的最小树，只为验证内联与锚点替换；真正的屏树规则在
 tests/test_layout.py。这也是一条契约：谁的规则谁测，渲染层不该出现第二份解析器。
 
-四件套是 index.html + style.css + app.js + manifest.json，外加可选的 _shared/。
+四件套是 index.html + style.css + renderers.js + manifest.json，外加可选的 _shared/。
 单文件版的全部风险最后都落在「拼不完整 / 拼得不安全 / 拼得不对」这三件事上：
 
 * **拼不完整**：六个锚点少一个、锚点出现两次、共享层文件缺失、内联之后仍残留
@@ -53,7 +53,7 @@ from tests._helpers import leaderboard_fixture, write_export as write_qce
 STYLE_ANCHOR = '<link rel="stylesheet" href="./style.css">'
 DATA_ANCHOR = '<script src="./data.js"></script>'
 LAYOUT_ANCHOR = '<script src="./layout.js"></script>'
-APP_ANCHOR = '<script src="./app.js"></script>'
+APP_ANCHOR = '<script src="./renderers.js"></script>'
 BOOT_MARK = "__REPORT_BOOT_MANUAL__"
 
 #: 一个最小可用的主题页面：六个锚点各出现一次。
@@ -74,7 +74,7 @@ MINI_INDEX = '''<!DOCTYPE html>
 /* 启动块占位 */
 window.__REPORT_BOOT_MANUAL__ = true;
 </script>
-<script src="./app.js"></script>
+<script src="./renderers.js"></script>
 </body>
 </html>'''
 
@@ -86,38 +86,51 @@ def _clear_registry() -> None:
 
 
 def _manifest(**overrides):
-    """一份最小主题清单：两屏（一个 full、一个 half），一层子组。"""
+    """一份最小主题清单：两屏（一个 full、一个 half 槽位页），一层子组。"""
 
     manifest = {
-        "standard": 1,
+        "formatVersion": 1,
         "id": "mini",
         "name": "小主题",
         "tagline": "一句话说清这个主题",
         "version": "1.0.0",
-        "layout": "book",
-        "defaultTransition": "cut",
-        "transitions": {"cut": "", "fade": "fade"},
+        "motions": {"cut": "none", "fade": "fade-in"},
+        "defaultMotion": "cut",
         "theme": {"accent": "#112233", "accent2": "#445566"},
-        "backgrounds": {"split": {"tier": "half", "label": "二分"}},
+        "slotModules": {
+            "split": {
+                "tier": "half",
+                "label": "二分",
+                "renderer": "split",
+                "slots": ["top", "bottom"],
+            }
+        },
         "modules": {
-            "cover": {"tier": "full", "uses": [], "label": "封面"},
-            "rank_half": {"tier": "half", "uses": ["prim:rank"], "label": "排行"},
+            "cover": {"kind": "compatible", "tier": "full", "accepts": [], "label": "封面"},
+            "rank_half": {
+                "kind": "compatible",
+                "tier": "half",
+                "accepts": ["prim:rank"],
+                "label": "排行",
+            },
         },
         "groups": {
             "book": {
-                "transition": "fade",
-                "transitionOptions": True,
+                "kind": "group",
+                "motion": "fade",
                 "items": [
-                    {"tier": "full", "module": "cover", "id": "cover"},
+                    {"kind": "module", "tier": "full", "module": "cover", "id": "cover"},
                     {
+                        "kind": "slot-page",
                         "tier": "half",
-                        "background": "split",
-                        "modules": ["rank_half"],
+                        "slotModule": "split",
+                        "contents": {"top": {"module": "rank_half"}},
                         "id": "two",
                     },
                 ],
             }
         },
+        "defaultPlan": [{"kind": "group", "group": "book"}],
     }
     manifest.update(overrides)
     return manifest
@@ -140,7 +153,7 @@ def _write_theme(
         MINI_INDEX if index is None else index, encoding="utf-8"
     )
     (folder / "style.css").write_text(style, encoding="utf-8")
-    (folder / "app.js").write_text(app, encoding="utf-8")
+    (folder / "renderers.js").write_text(app, encoding="utf-8")
     payload = _manifest() if manifest is None else manifest
     payload.setdefault("id", template_id)
     (folder / "manifest.json").write_text(
@@ -170,16 +183,18 @@ def board():
         "theme": "mini",
         "mode": "default",
         "standard": 1,
-        "transition": "cut",
+        "motion": {"name": "cut", "sequence": [], "params": {}},
         "scenes": [
             {
                 "id": "cover",
                 "tier": "full",
                 "background": None,
                 "modules": [{"module": "cover", "tier": "full", "source": ""}],
-                "transition": "fade",
+                "motion": {"name": "fade", "css": "fade-in", "params": {}},
                 "index": 0,
                 "no": "01",
+                "group": "book",
+                "groupBoundary": "start",
             }
         ],
         "issues": [],
@@ -187,15 +202,25 @@ def board():
 
 
 def _embedded(html: str, name: str):
-    """切出 window.<name> = ...; 那一段并解回 JSON。"""
+    """切出 window.<name> = ...; 那一段并解回 JSON。
+
+    启动块里不止一条赋值（模板清单、资源表），所以不能简单找第一个 `;\\n</script>`。
+    值本身是 json.dumps 出来的（内部换行都被转义），因此「行尾分号 + 下一行是
+    另一条赋值或收尾」的那一处才是这个值的结尾。
+    """
 
     mark = "window.%s = " % name
     start = html.find(mark)
     assert start >= 0, "单文件里没有 %s" % name
     start += len(mark)
-    end = html.find(";\n</script>", start)
-    assert end > start, "%s 没有收尾" % name
-    return json.loads(html[start:end])
+    probe = start
+    while True:
+        at = html.find(";\n", probe)
+        assert at > start, "%s 没有收尾" % name
+        rest = html[at + 2:at + 2 + 8]
+        if rest.startswith("window.") or rest.startswith("</script"):
+            return json.loads(html[start:at])
+        probe = at + 2
 
 
 def _assert_self_contained(html: str) -> None:
@@ -224,12 +249,27 @@ def test_template_dir_rejects_missing_directory() -> None:
         template_dir("no_such_template_at_all")
 
 
-def test_template_dir_rejects_directory_without_index(theme_root: Path) -> None:
+def test_template_dir_only_requires_the_manifest(theme_root: Path) -> None:
+    """定位阶段只认清单：入口 HTML 叫什么由清单的 entry.document 说了算。
+
+    以前这里卡死 index.html，于是「把入口改名」在定位阶段就失败、entry.document
+    永远轮不到被读。现在定位只看 manifest.json，入口对不对在 render 阶段由
+    entry 校验。
+    """
+
     folder = theme_root / "bare"
     folder.mkdir()
     (folder / "manifest.json").write_text("{}", encoding="utf-8")
+    assert template_dir("bare", theme_root) == folder
+
+
+def test_render_rejects_a_missing_entry_document(theme_root: Path, board) -> None:
+    """声明了不存在的入口文件，必须报错并点名是哪个文件 —— 不该白屏。"""
+
+    _write_theme(theme_root, "shifted", manifest={"id": "shifted", "entry": {"document": "main.html"}})
+    (theme_root / "shifted" / "index.html").unlink()
     with pytest.raises(TemplateError):
-        template_dir("bare", theme_root)
+        render("shifted", {"meta": {}}, board, root=theme_root)
 
 
 def test_template_dir_returns_the_directory(theme_root: Path) -> None:
@@ -252,7 +292,8 @@ def test_template_dir_rejects_a_root_escape(theme_root: Path) -> None:
 def test_read_manifest_reads_the_object(theme_root: Path) -> None:
     manifest = read_manifest(theme_root / "mini")
     assert manifest["id"] == "mini"
-    assert manifest["layout"] == "book"
+    assert manifest["formatVersion"] == 1
+    assert manifest["defaultPlan"] == [{"kind": "group", "group": "book"}]
 
 
 def test_read_manifest_rejects_missing_file(theme_root: Path) -> None:
@@ -292,15 +333,15 @@ def test_count_scenes_expands_nested_groups_in_place() -> None:
         groups={
             "book": {
                 "items": [
-                    {"tier": "full", "module": "cover", "id": "a"},
-                    {"group": "part"},
-                    {"tier": "full", "module": "cover", "id": "z"},
+                    {"kind": "module", "tier": "full", "module": "cover", "id": "a"},
+                    {"kind": "group", "group": "part"},
+                    {"kind": "module", "tier": "full", "module": "cover", "id": "z"},
                 ]
             },
             "part": {
                 "items": [
-                    {"tier": "full", "module": "cover", "id": "b"},
-                    {"tier": "full", "module": "cover", "id": "c"},
+                    {"kind": "module", "tier": "full", "module": "cover", "id": "b"},
+                    {"kind": "module", "tier": "full", "module": "cover", "id": "c"},
                 ]
             },
         }
@@ -308,16 +349,17 @@ def test_count_scenes_expands_nested_groups_in_place() -> None:
     assert templates_module.count_scenes(manifest) == 4
 
 
-def test_count_scenes_returns_zero_without_a_layout() -> None:
+def test_count_scenes_returns_zero_without_a_default_plan() -> None:
     assert templates_module.count_scenes({}) == 0
-    assert templates_module.count_scenes(_manifest(layout="nope")) == 0
+    assert templates_module.count_scenes(_manifest(defaultPlan=[])) == 0
+    assert templates_module.count_scenes(_manifest(defaultPlan="nope")) == 0
     assert templates_module.count_scenes(_manifest(groups={})) == 0
 
 
 def test_count_scenes_stops_on_a_cycle() -> None:
     """主题自己把组套成环时不能死循环，直接数成 0。"""
 
-    manifest = _manifest(groups={"book": {"items": [{"group": "book"}]}})
+    manifest = _manifest(groups={"book": {"items": [{"kind": "group", "group": "book"}]}})
     assert templates_module.count_scenes(manifest) == 0
 
 
@@ -338,7 +380,7 @@ FACADE_FIELDS = {
     "standard",
     "scenes",
     "modules",
-    "backgrounds",
+    "slotModules",
     "groups",
     "accent",
     "accent2",
@@ -362,7 +404,7 @@ def test_list_templates_counts_the_catalogue(theme_root: Path) -> None:
     row = list_templates(theme_root)[0]
     assert row["scenes"] == 2
     assert row["modules"] == 2
-    assert row["backgrounds"] == 1
+    assert row["slotModules"] == 1
     assert row["groups"] == 1
 
 
@@ -373,7 +415,7 @@ def test_list_templates_carries_the_two_theme_colors(theme_root: Path) -> None:
 
 
 def test_list_templates_standard_fields_fall_back_to_empty(theme_root: Path) -> None:
-    _write_theme(theme_root, "spare", manifest={"standard": 1})
+    _write_theme(theme_root, "spare", manifest={"formatVersion": 1})
     row = [r for r in list_templates(theme_root) if r["id"] == "spare"][0]
     assert row["name"] == "spare"
     assert row["tagline"] == ""
@@ -400,7 +442,9 @@ def test_list_templates_skips_malformed_ids(theme_root: Path) -> None:
     assert [row["id"] for row in list_templates(theme_root)] == ["mini"]
 
 
-def test_list_templates_skips_dirs_without_index(theme_root: Path) -> None:
+def test_list_templates_skips_dirs_without_an_entry_file(theme_root: Path) -> None:
+    """清单在、入口文件不在 —— 列出来也是点进去白屏，直接跳过。"""
+
     folder = theme_root / "hollow"
     folder.mkdir()
     (folder / "manifest.json").write_text("{}", encoding="utf-8")
@@ -434,15 +478,16 @@ def test_template_detail_catalog_lists_modules(theme_root: Path) -> None:
     rows = {row["id"]: row for row in catalog["modules"]}
     assert set(rows) == {"cover", "rank_half"}
     assert rows["rank_half"]["tier"] == "half"
-    assert rows["rank_half"]["uses"] == ["prim:rank"]
+    assert rows["rank_half"]["accepts"] == ["prim:rank"]
     assert rows["cover"]["label"] == "封面"
 
 
 def test_template_detail_catalog_module_carries_options_and_data(theme_root: Path) -> None:
     manifest = _manifest()
     manifest["modules"]["rank_half"] = {
+        "kind": "compatible",
         "tier": "half",
-        "uses": ["prim:rank"],
+        "accepts": ["prim:rank"],
         "options": {"showRanks": {"type": "bool", "default": True, "label": "显示名次"}},
         "data": {"limit": 12},
     }
@@ -456,28 +501,38 @@ def test_template_detail_catalog_module_defaults_are_empty(theme_root: Path) -> 
     rows = {row["id"]: row for row in template_detail("mini", theme_root)["catalog"]["modules"]}
     assert rows["cover"]["options"] == {}
     assert rows["cover"]["data"] == {}
-    assert rows["cover"]["uses"] == []
+    assert rows["cover"]["accepts"] == []
+    assert rows["cover"]["inputs"] == {}
 
 
-def test_template_detail_catalog_lists_backgrounds(theme_root: Path) -> None:
+def test_template_detail_catalog_lists_slot_modules(theme_root: Path) -> None:
     catalog = template_detail("mini", theme_root)["catalog"]
-    assert catalog["backgrounds"] == [
-        {"id": "split", "tier": "half", "label": "二分"}
+    assert catalog["slotModules"] == [
+        {
+            "id": "split",
+            "tier": "half",
+            "label": "二分",
+            "renderer": "split",
+            "slots": ["top", "bottom"],
+        }
     ]
 
 
 def test_template_detail_catalog_lists_groups(theme_root: Path) -> None:
     catalog = template_detail("mini", theme_root)["catalog"]
-    assert catalog["groups"] == [
-        {"id": "book", "transition": "fade", "transitionOptions": True}
-    ]
+    assert [row["id"] for row in catalog["groups"]] == ["book"]
+    book = catalog["groups"][0]
+    #: 组动效原样透传（字符串简写等价 {name}），条目清单也带上。
+    assert book["motion"] == "fade"
+    assert book["name"] == "book"
+    assert [item["id"] for item in book["items"]] == ["cover", "two"]
 
 
-def test_template_detail_catalog_lists_transitions(theme_root: Path) -> None:
+def test_template_detail_catalog_lists_motions(theme_root: Path) -> None:
     catalog = template_detail("mini", theme_root)["catalog"]
-    assert catalog["transitions"] == ["cut", "fade"]
-    assert catalog["defaultTransition"] == "cut"
-    assert catalog["layout"] == "book"
+    assert catalog["motions"] == ["cut", "fade"]
+    assert catalog["defaultMotion"] == "cut"
+    assert catalog["defaultPlan"] == [{"kind": "group", "group": "book"}]
 
 
 def test_template_detail_catalog_does_not_resolve_the_layout(theme_root: Path) -> None:
@@ -489,11 +544,12 @@ def test_template_detail_catalog_does_not_resolve_the_layout(theme_root: Path) -
     catalog = template_detail("mini", theme_root)["catalog"]
     assert set(catalog) == {
         "modules",
-        "backgrounds",
+        "slotModules",
         "groups",
-        "transitions",
-        "defaultTransition",
-        "layout",
+        "motions",
+        "defaultMotion",
+        "defaultPlan",
+        "page",
     }
 
 
@@ -503,14 +559,15 @@ def test_template_detail_rejects_unknown_id(theme_root: Path) -> None:
 
 
 def test_template_detail_tolerates_missing_sections(theme_root: Path) -> None:
-    _write_theme(theme_root, "thin", manifest={"standard": 1})
+    _write_theme(theme_root, "thin", manifest={"formatVersion": 1})
     catalog = template_detail("thin", theme_root)["catalog"]
     assert catalog["modules"] == []
-    assert catalog["backgrounds"] == []
+    assert catalog["slotModules"] == []
     assert catalog["groups"] == []
-    assert catalog["transitions"] == []
-    assert catalog["defaultTransition"] == ""
-    assert catalog["layout"] == ""
+    assert catalog["motions"] == []
+    assert catalog["defaultMotion"] == ""
+    assert catalog["defaultPlan"] == []
+    assert catalog["page"] == {}
 
 
 # --------------------------------------------------------------- 默认主题
@@ -562,7 +619,8 @@ def test_render_inlines_the_layout(theme_root: Path, board) -> None:
     payload = _embedded(html, "__REPORT_LAYOUT__")
     assert payload["scenes"][0]["id"] == "cover"
     assert payload["scenes"][0]["no"] == "01"
-    assert payload["transition"] == "cut"
+    assert payload["motion"]["name"] == "cut"
+    assert payload["scenes"][0]["motion"]["name"] == "fade"
 
 
 def test_render_keeps_the_layout_verbatim(theme_root: Path) -> None:
@@ -594,7 +652,7 @@ def test_render_replaces_the_placeholder_script_wholesale(theme_root: Path, boar
 
 
 def test_render_keeps_the_manual_boot_flag_set(theme_root: Path, board) -> None:
-    """必须保持手动启动，否则舞台自动 boot 与主题 app.js 会各渲染一遍。"""
+    """必须保持手动启动，否则舞台自动 boot 与主题 renderers.js 会各渲染一遍。"""
 
     html = render("mini", {"meta": {}}, board, root=theme_root)
     assert html.find("__REPORT_BOOT_MANUAL__") < html.find("var MINI_APP = 1;")
@@ -780,7 +838,7 @@ def test_the_shipped_theme_has_a_catalog() -> None:
     catalog = row["catalog"]
     assert catalog["modules"], "主题必须声明内容模块"
     assert catalog["groups"], "主题必须声明模块组"
-    assert catalog["layout"], "主题必须声明默认版式"
+    assert catalog["defaultPlan"], "主题必须声明默认版式"
     assert all(module["tier"] in ("full", "half", "third") for module in catalog["modules"])
 
 
@@ -795,9 +853,12 @@ def test_the_shipped_theme_renders() -> None:
     assert "window.__REPORT_LAYOUT__ = " in html
 
 
-def test_the_shipped_theme_exposes_real_transitions() -> None:
+def test_the_shipped_theme_exposes_real_motions() -> None:
     catalog = template_detail(list_templates()[0]["id"])["catalog"]
-    assert catalog["defaultTransition"] in catalog["transitions"]
+    assert catalog["defaultMotion"] in catalog["motions"]
+    #: 契约要求 motions 至少有一项映射到 "none" —— 那是「不打切口」的那一档。
+    motions = read_manifest(template_dir(list_templates()[0]["id"]))["motions"]
+    assert "none" in motions.values()
 
 
 # --------------------------------------------------------------- 接口层
@@ -854,11 +915,12 @@ def test_templates_endpoint_returns_the_catalog_in_the_detail(api) -> None:
     assert set(body["template"]) == FACADE_FIELDS | {"catalog"}
     assert set(body["template"]["catalog"]) == {
         "modules",
-        "backgrounds",
+        "slotModules",
         "groups",
-        "transitions",
-        "defaultTransition",
-        "layout",
+        "motions",
+        "defaultMotion",
+        "defaultPlan",
+        "page",
     }
 
 
@@ -896,8 +958,17 @@ def test_preview_resolves_the_layout_from_the_report(api, report) -> None:
     assert body["mode"] == "default"
     assert body["scenes"], "主题至少要解出一屏"
     for scene in body["scenes"]:
-        assert set(scene) >= {"id", "tier", "background", "modules", "transition", "no"}
+        assert set(scene) >= {
+            "id",
+            "tier",
+            "background",
+            "modules",
+            "motion",
+            "groupBoundary",
+            "no",
+        }
         assert scene["tier"] in ("full", "half", "third")
+        assert scene["groupBoundary"] in ("start", "inside", "end", "cut")
 
 
 def test_preview_uses_the_plan_in_the_body(api, report) -> None:

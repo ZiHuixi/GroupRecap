@@ -128,7 +128,8 @@ function toBoardView(key: string, entry: BlockItem): BoardView | null {
     //: 一日之王）字段形状不同，硬套会把字数当 MB 显示。
     if (String(payload['unit'] ?? '') !== 'MB') return null
     const item: BoardItem = {
-      filename: String(payload['text'] ?? ''),
+      //: 文件名有独立键（后端隐私裁剪按这个键名抹它），没有时才退回旧的 text。
+      filename: String(payload['filename'] ?? payload['text'] ?? ''),
       name: String(payload['who'] ?? ''),
       ts: payload['ts'],
       mb: Number(payload['value']) || 0

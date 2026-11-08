@@ -1,9 +1,13 @@
 /* 年轮（ring）· 主题样式
  *
- * 契约见 docs/THEME-CONTRACT.md。这个文件只管「长什么样」：
- * 每一屏怎么铺满、背景模块怎么切两格三格、12 个原语各自排成什么形状。
- * 屏的结构由 app.js 生成：section.sc[data-tier] > .sc-inner > (.blk | .sc-bg > .bg-slots > .slot > .blk)
+ * 契约见 docs/CONTRACT-MOTION-V4.md。这个文件只管「长什么样」：
+ * 每一屏怎么铺满、背景模块怎么切两格三格、12 个原语各自排成什么形状，
+ * 以及每屏用哪种动效进场、段与段在哪里断开。
+ * 屏的结构由 renderers.js 生成：
+ *   section.sc[data-tier][data-m][data-gb] > .sc-inner > (.blk | .sc-bg > .bg-slots > .slot > .blk)
  * 原语的 DOM 由 _shared/primitives.js 生成，类名都以 pr- 开头。
+ * 舞台（_shared/stage.js）只往屏上挂 .is-before/.is-active/.is-after 与 .is-in，
+ * 具体表现全在这里决定。
  */
 
 /* ---------------------------------------------------------------- 底色 */
@@ -25,6 +29,11 @@
   --gap: clamp(10px, 2.4vw, 18px);
   --r: 14px;
   --motion: 1;
+  /*: 动效节奏的两个旋钮。清单里 groups.*.motion.params 写了就由渲染层改到
+   *: 屏上（--m-dur / --m-stagger），没写就用这里的默认值 —— 也就是「同一份样式，
+   *: 换参数就换节奏」。 */
+  --m-dur: 700ms;
+  --m-stagger: 80ms;
 }
 
 * { box-sizing: border-box; }
@@ -44,6 +53,25 @@ body {
   /* 舞台只给滚动容器，吸附是主题决定的节奏 */
   scroll-snap-type: y mandatory;
   overflow-x: hidden;
+}
+
+/* 纸面的颗粒。
+ *
+ * 这个 url(./assets/grain.png) 是整套主题里**唯一**一处资源引用，它的作用是
+ * 把 `assets` 这条链路演示清楚：清单里声明过的文件，平台在组装成品时会读成
+ * data: URI 写回来，所以单文件 HTML 走到哪儿都带着它，不会 404。
+ * 引用路径必须与清单 `assets[].path` 对得上（这里是 ./assets/grain.png ↔
+ * assets/grain.png），对不上就原样留着 —— 成品里会变成一个断掉的请求。
+ */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 99;
+  pointer-events: none;
+  background-image: url(./assets/grain.png);
+  background-repeat: repeat;
+  opacity: 0.5;
 }
 
 /* ---------------------------------------------------------------- 一屏 */
@@ -711,6 +739,14 @@ body {
   color: var(--accent2);
 }
 
+.pr-rec-file {
+  font-size: clamp(12px, 3.2cqw, 15px);
+  line-height: 1.5;
+  color: var(--dim);
+  word-break: break-all;
+  overflow: hidden;
+}
+
 .pr-rec-text {
   font-size: clamp(12px, 3.2cqw, 15px);
   line-height: 1.7;
@@ -1274,12 +1310,110 @@ body {
   color: var(--faint);
 }
 
+/* ---------------------------------------------------------------- 跨屏接力 */
+
+/* 舞台只负责位置（overlay + measureShared），珠子怎么画归主题。
+   .share-mark 是屏上那枚刻度，也是量点；.share-dot 是 overlay 里飞过去的那枚。 */
+.share-mark {
+  position: absolute;
+  right: var(--pad);
+  top: calc(var(--pad) * 0.9);
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  opacity: 0.3;
+  pointer-events: none;
+  transition: opacity 0.4s ease, transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sc.is-active .share-mark {
+  opacity: 0.65;
+  transform: scale(1.25);
+}
+
+.stage-overlay {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 30;
+}
+
+.share-dot {
+  position: fixed;
+  left: -100px;
+  top: -100px;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  will-change: left, top, opacity;
+}
+
+/* ---------------------------------------------------------------- 段边界 */
+
+/* 清单里没有组名，段与段的分界只能靠 data-gb 画出来：
+   start / cut 是一个段的开头（顶上一道亮切线），end 是一个段的收尾（底下一枚短横）。
+   哪一屏算段首段末由后端定、什么时候切由舞台定，这里只决定切开时长什么样。 */
+.sc::before { transition: opacity 0.5s ease; }
+
+.sc[data-gb="start"]::before,
+.sc[data-gb="cut"]::before {
+  background: linear-gradient(90deg, transparent, var(--accent) 20%, var(--accent) 80%, transparent);
+}
+
+.sc.is-active::before { opacity: 0.9; }
+
+.sc[data-gb="end"]::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--pad) * 0.7);
+  width: 26px;
+  height: 1px;
+  margin-left: -13px;
+  background: var(--accent);
+  opacity: 0;
+  transform: scaleX(0.4);
+  transition: opacity 0.5s ease, transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sc[data-gb="end"].is-active::after {
+  opacity: 0.5;
+  transform: scaleX(1);
+}
+
+/* 段首起势大一点、段末收一点、段中维持原样 —— 只改初始姿态，终态由 is-in 收口 */
+.sc[data-gb="start"]:not(.is-in) .blk,
+.sc[data-gb="cut"]:not(.is-in) .blk { transform: translateY(26px); }
+
+.sc[data-gb="end"]:not(.is-in) .blk { transform: translateY(10px); }
+
+/* ---------------------------------------------------------------- 状态类 */
+
+/* 舞台把「当前 / 之前 / 之后」写在 .is-active / .is-before / .is-after 上，
+   各长什么样由主题决定。这里只让不是当前的那几屏略微退后一点 —— 反差很轻，
+   为的是滑动途中不在屏幕边缘晃出明显色块。 */
+.sc-inner { transition: opacity 0.6s ease; }
+
+.sc.is-before .sc-inner,
+.sc.is-after .sc-inner { opacity: 0.82; }
+
+.sc.is-active .sc-inner { opacity: 1; }
+
 /* ---------------------------------------------------------------- 入场 */
 
 .sc .blk {
   opacity: 0;
-  transform: translateY(14px);
-  transition: opacity 0.7s ease, transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translateY(calc(14px * var(--motion)));
+  transition:
+    opacity var(--m-dur) ease,
+    transform var(--m-dur) cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sc.is-in .blk {
@@ -1287,20 +1421,33 @@ body {
   transform: none;
 }
 
+/*: 槽位之间的错峰：half 的第二槽、third 的第三槽依次晚一点进场。
+ *: 间隔来自 --m-stagger（清单可调），不是写死的一个数字。 */
 .sc[data-tier="half"] .slot:nth-child(2) .blk,
-.sc[data-tier="third"] .slot:nth-child(2) .blk { transition-delay: 0.08s; }
+.sc[data-tier="third"] .slot:nth-child(2) .blk { transition-delay: var(--m-stagger); }
 
-.sc[data-tier="third"] .slot:nth-child(3) .blk { transition-delay: 0.16s; }
+.sc[data-tier="third"] .slot:nth-child(3) .blk { transition-delay: calc(var(--m-stagger) * 2); }
 
 /* 模块之间的衔接：右滑、上浮、纱幕、硬切。
    只在「还没进场」时改初始姿态，进场后的终态统一由上面 .sc.is-in .blk 收口。 */
-.sc[data-m="slide-left"]:not(.is-in) .blk { transform: translateX(24px); }
-.sc[data-m="veil"] .blk { transition-duration: 0.9s; }
+.sc[data-m="fade-up"]:not(.is-in) .blk { transform: translateY(18px); }
+.sc[data-m="slide-left"]:not(.is-in) .blk { transform: translateX(26px); }
+.sc[data-m="veil"] .blk { transition-duration: calc(var(--m-dur) * 1.3); }
 .sc[data-m="veil"]:not(.is-in) .blk { transform: scale(0.985); }
 .sc[data-m="none"] .blk { transition-duration: 0.01s; }
 
 @media (prefers-reduced-motion: reduce) {
   body { scroll-snap-type: none; }
-  .sc .blk { opacity: 1; transform: none; transition: none; }
+  /* 带上 [data-m] 是为了压过上面按动效名分派的那几条（特异性同为 0,3,0，
+     靠媒体查询在后面才能赢）—— 少了它，veil 的 0.9s 会盖掉这里的瞬切。 */
+  .sc .blk,
+  .sc[data-m] .blk { opacity: 1; transform: none; transition: none; }
+  .sc-inner { transition: none; }
+  .sc.is-before .sc-inner,
+  .sc.is-after .sc-inner { opacity: 1; }
+  .sc::before,
+  .sc[data-gb="end"]::after,
+  .share-mark { transition: none; }
+  .share-dot { display: none; }
   .pr-bar, .rail-bar { transition: none; }
 }

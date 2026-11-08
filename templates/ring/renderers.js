@@ -2,11 +2,12 @@
  *
  * 这个文件决定「长什么样」的全部内容：每一屏怎么切、每个模块长什么样、
  * 模块之间怎么过渡、有没有装饰与页脚。舞台只把数据、版式树、头像地址交过来，
- * 不预设任何视觉（见 docs/THEME-CONTRACT.md §4）。
+ * 不预设任何视觉（见 docs/REPORT-TEMPLATE-EDITOR-STANDARD.md §6.8）。
  *
  * 版式树由后端算好：layout.scenes 是扁平列表，每屏带 {id, tier, background,
- * modules, transition, index, no}。transition 已经按「同组用组过渡、跨组用默认
- * 过渡」解析完毕，这里只管把它翻成一个 CSS 能认的动效名。
+ * modules, motion, groupBoundary, group, index, no}（契约 §1.4）。
+ * motion.css 是后端按清单 motions 映射好的 CSS 动效名，主题不该再查表 ——
+ * 这里只管把它写到 data-m 上，剩下的事样式表做。
  */
 (function () {
   "use strict";
@@ -15,6 +16,11 @@
   var PRIM = window.QQ_PRIM || {};
   var SVG_NS = "http://www.w3.org/2000/svg";
   var SLOTS = { full: 1, half: 2, third: 3 };
+
+  /* 跨屏接力示范（契约 §2.4）：同一段里每屏挂一枚同名刻度，翻页时用
+     stage.measureShared 量两屏的位置，让一枚珠子飞过去。这枚珠子是「这一段
+     一直在继续」的视觉记号，所以只挑一段来做 —— 全篇都挂就成噪声了。 */
+  var SHARE_GROUP = { voice: "voice-mark" };
 
   var data = {};
   var manifest = {};
@@ -82,7 +88,7 @@
   // ---------------------------------------------------------------- 各模块画法
 
   function drawCover(instance, opts) {
-    var p = instance.payload || {};
+    var p = (instance.inputs && instance.inputs.profile) || instance.payload || {};
     var checks = Array.isArray(p.checks) ? p.checks : [];
     var name = "";
     var gid = "";
@@ -430,6 +436,7 @@
   function drawSlot(scene, index) {
     var instance = (scene.modules || [])[index];
     var slot = U.el("div", "slot");
+    slot.setAttribute("data-slot", String(index));
     if (!instance) {
       U.add(slot, U.el("div", "slot-empty"));
       return slot;
@@ -445,9 +452,26 @@
 
   // ---------------------------------------------------------------- 屏
 
-  function motionName(transition) {
-    var map = manifest.transitions || {};
-    return U.s(map[U.s(transition)]) || "none";
+  /* 后端已经把清单里的 motions 表翻成 CSS 动效名（契约 §1.4 的 scene.motion.css），
+     主题再查一遍 manifest 只会查出 undefined —— 这里只负责取值与兜底。 */
+  function motionCss(scene) {
+    return U.s(scene && scene.motion && scene.motion.css) || "none";
+  }
+
+  /* 动效参数是**主题自己解释**的（契约 §1.3：后端原样透传，不解释）。
+     这里只认两个：duration（毫秒）与 stagger（毫秒）。
+     认不出的键不报错也不画 —— 主题不该因为别人多塞了一个键就崩掉。
+     参数落到 CSS 变量上，样式表按它算时长，这样同一份清单换数字就能改节奏。 */
+  function applyMotionVars(sec, scene) {
+    var params = (scene && scene.motion && scene.motion.params) || {};
+    var duration = Number(params.duration);
+    if (isFinite(duration) && duration > 0) {
+      sec.style.setProperty("--m-dur", duration + "ms");
+    }
+    var stagger = Number(params.stagger);
+    if (isFinite(stagger) && stagger >= 0) {
+      sec.style.setProperty("--m-stagger", stagger + "ms");
+    }
   }
 
   function buildScene(scene) {
@@ -455,7 +479,14 @@
     var sec = U.el("section", "sc");
     sec.setAttribute("data-scene", U.s(scene.id) || "scene");
     sec.setAttribute("data-tier", tier);
-    sec.setAttribute("data-m", motionName(scene.transition));
+    sec.setAttribute("data-m", motionCss(scene));
+    applyMotionVars(sec, scene);
+    // 段边界与段名都落到 DOM 上：样式表按 data-gb 决定「这是不是一个段的首/末屏」，
+    // 舞台在 layout 与 DOM 对不齐时也靠它们认段（契约 §2.4 的同段配对）。
+    var groupBoundary = U.s(scene.groupBoundary) || "inside";
+    var group = U.s(scene.group);
+    sec.setAttribute("data-gb", groupBoundary);
+    if (group) sec.setAttribute("data-group", group);
 
     var inner = U.el("div", "sc-inner");
 
@@ -478,6 +509,16 @@
     }
 
     U.add(sec, inner);
+
+    // 跨屏接力示范（契约 §2.4）：voice 这一段的每一屏都挂一枚同名刻度。
+    // key 只在这里出现一次 —— 同屏挂两个同 key 的元素会让舞台的索引只剩最后一个。
+    var shareKey = SHARE_GROUP[U.s(scene.group)];
+    if (shareKey) {
+      var mark = U.el("span", "share-mark");
+      mark.setAttribute("data-share", shareKey);
+      U.add(sec, mark);
+    }
+
     return sec;
   }
 
@@ -505,6 +546,15 @@
 
   var observer = null;
 
+  /* is-in 是可重播的：进场时先摘掉再挂上，退回上一屏才会重新入场（契约 §2.1）。
+     用 observer 而不是翻页事件驱动，是为了在编辑器预览里也成立 —— 那边舞台
+     可能还没起，但屏照样要能看见。 */
+  function reveal(el) {
+    el.classList.remove("is-in");
+    void el.offsetWidth;          // 让「摘掉之后的初始姿态」真的落到样式上
+    el.classList.add("is-in");
+  }
+
   function watch(scenes) {
     if (typeof window.IntersectionObserver !== "function") {
       scenes.forEach(function (el) { el.classList.add("is-in"); });
@@ -512,16 +562,81 @@
     }
     observer = new window.IntersectionObserver(function (entries) {
       entries.forEach(function (entry) {
-        if (!entry.isIntersecting) return;
-        entry.target.classList.add("is-in");
-        observer.unobserve(entry.target);
+        if (entry.isIntersecting) reveal(entry.target);
+        else if (entry.intersectionRatio <= 0) entry.target.classList.remove("is-in");
       });
-    }, { threshold: 0.18 });
+    }, { threshold: [0, 0.18] });
     scenes.forEach(function (el) { observer.observe(el); });
   }
 
   function unwatch() {
     if (observer) { observer.disconnect(); observer = null; }
+  }
+
+  // ---------------------------------------------------------------- 跨屏接力
+
+  var shareDot = null;
+  var shareAnim = null;
+  var shareHooked = false;
+
+  function shareKeyIn(el) {
+    if (!el || typeof el.querySelector !== "function") return "";
+    var node = el.querySelector("[data-share]");
+    return node ? U.s(node.getAttribute("data-share")) : "";
+  }
+
+  function shareDotNode() {
+    var stage = window.QQ_STAGE || {};
+    if (!stage.overlay) return null;
+    if (shareDot && shareDot.isConnected) return shareDot;
+    shareDot = U.el("span", "share-dot");
+    stage.overlay.appendChild(shareDot);
+    return shareDot;
+  }
+
+  /* 同一分段内换屏时，让一枚刻度从上一屏的量点飞向下一屏的量点。
+     两个矩形都是在翻页事件这一刻量的 —— 上一屏已经退到视口上方，下一屏正从
+     下方进来，所以这条轨迹正好跨过屏幕中部。舞台只报位置（measureShared），
+     跨段时它返回 null，这里就什么都不做 —— 换章本来就是要断开的地方。 */
+  function relay(info) {
+    var stage = window.QQ_STAGE || {};
+    if (!info || typeof stage.measureShared !== "function") return;
+    var key = shareKeyIn(info.toEl);
+    if (!key) return;
+    var spot = stage.measureShared(key, { from: info.from, to: info.to });
+    if (!spot) return;
+    var dot = shareDotNode();
+    if (!dot) return;
+
+    /* 翻页事件到达时上一屏已经滚出视口，起点常常是个负数 —— 直接拿来当起点，
+       珠子会在画面外飞掉大半程，只在最后一瞬闪一下。所以把起点夹到视口边缘：
+       看起来就是「那枚刻度从屏幕上方滑进来、落到新一屏的刻度上」。 */
+    var ax = clamp(spot.fromRect.left + spot.fromRect.width / 2, -6, window.innerWidth + 6);
+    var ay = clamp(spot.fromRect.top + spot.fromRect.height / 2, -6, window.innerHeight + 6);
+
+    /* 落点不能用这一刻的 toRect：滚动（smooth）驱动下事件是在半路上发的，等滚完
+       刻度早又上移了一段，珠子会落在它下面几百像素。改用「刻度相对所在屏的偏移」
+       —— 屏对齐到视口顶之后，这个偏移就是刻度在视口里的位置，与滚了多远无关。 */
+    var sceneTop = info.toEl.getBoundingClientRect().top;
+    var bx = spot.toRect.left + spot.toRect.width / 2;
+    var by = spot.toRect.top + spot.toRect.height / 2 - sceneTop;
+
+    if (shareAnim && typeof shareAnim.cancel === "function") shareAnim.cancel();
+    dot.style.left = ax + "px";
+    dot.style.top = ay + "px";
+    dot.style.opacity = "0.9";
+    if (typeof dot.animate !== "function") return;
+    shareAnim = dot.animate(
+      [
+        { left: ax + "px", top: ay + "px", opacity: 0.9 },
+        { left: bx + "px", top: by + "px", opacity: 0 }
+      ],
+      { duration: 620, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
+    );
+  }
+
+  function clamp(value, min, max) {
+    return value < min ? min : value > max ? max : value;
   }
 
   // ---------------------------------------------------------------- 入口
@@ -582,10 +697,19 @@
     watch(built);
 
     if (stage.onSceneEnter) stage.onSceneEnter(function (el, index) { paintRail(index); });
+    // 换屏时量一次跨屏刻度（契约 §2.4）。render 可能被重复调用，
+    // 舞台自己是按键去重的，但 ring 这边也别反复挂 —— 挂一次就够。
+    if (!shareHooked && typeof stage.onPageChange === "function") {
+      stage.onPageChange(relay);
+      shareHooked = true;
+    }
   }
 
   function destroy() {
     unwatch();
+    if (shareAnim && typeof shareAnim.cancel === "function") shareAnim.cancel();
+    shareAnim = null;
+    if (shareDot) { shareDot.remove(); shareDot = null; }
     railBar = null;
   }
 

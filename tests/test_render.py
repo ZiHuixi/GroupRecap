@@ -21,7 +21,7 @@ import pytest
 
 from app.core.chains import Chain
 from app.core.extra import ExtraBoards
-from app.core.stats import compute_leaderboards
+from app.core.stats import compute_sender_stats
 from app.core.words import WordEntry
 from app.ingest.filters import apply_filters
 from app.ingest.identity import build_identity_index
@@ -49,19 +49,19 @@ def _ms(local: str) -> int:
 
 @pytest.fixture()
 def parts(export_path):
-    """(export, identity, boards, filter_stats)：一份能填满 14 个榜的最小导出。"""
+    """(export, identity, sender_stats, filter_stats)：一份真实的最小导出。"""
 
     export = load_export(str(export_path))
     identity = build_identity_index(export.messages)
     kept, stats = apply_filters(export.messages, identity)
-    boards = compute_leaderboards(kept, identity)
-    return export, identity, boards, stats
+    sender_stats = compute_sender_stats(kept, identity)
+    return export, identity, sender_stats, stats
 
 
 def _report(parts, **kwargs):
-    export, identity, boards, stats = parts
+    export, identity, sender_stats, stats = parts
     kwargs.setdefault("timings", TimingBreakdown())
-    return build_report(export, identity, boards, [], stats, **kwargs)
+    return build_report(export, identity, sender_stats, [], stats, **kwargs)
 
 
 def _emoji_stub() -> dict:
@@ -199,9 +199,9 @@ def test_meta_time_range_of_empty_export() -> None:
 
     export = QceExport(chat_info=ChatInfo(name="空群"), meta=ExportMeta(), statistics={}, messages=[])
     identity = build_identity_index([])
-    boards = compute_leaderboards([], identity)
+    sender_stats = compute_sender_stats([], identity)
     kept, stats = apply_filters([], identity)
-    report = build_report(export, identity, boards, [], stats, TimingBreakdown())
+    report = build_report(export, identity, sender_stats, [], stats, TimingBreakdown())
     assert report["meta"]["time_range"] == {
         "start_ms": 0, "end_ms": 0, "start": "", "end": "", "days": 0,
     }
@@ -277,12 +277,12 @@ def test_sender_row_shape(parts) -> None:
 
 
 def test_word_payload_shape_and_emoji_flag(parts) -> None:
-    export, identity, boards, stats = parts
+    export, identity, sender_stats, stats = parts
     words = [
         WordEntry(rank=1, word="🐟", freq=5, length=1, is_single_char=True, top_sender="k", top_sender_name="甲", sample=""),
         WordEntry(rank=2, word="牛魔", freq=4, length=2, is_single_char=False, top_sender="k", top_sender_name="甲", sample="牛魔了"),
     ]
-    report = build_report(export, identity, boards, words, stats, TimingBreakdown())
+    report = build_report(export, identity, sender_stats, words, stats, TimingBreakdown())
     first, second = report["topWords"]
     assert set(first) == {
         "rank", "word", "freq", "length", "isSingleChar", "isEmoji",
@@ -296,13 +296,13 @@ def test_word_payload_shape_and_emoji_flag(parts) -> None:
 def test_dedup_words_adds_optional_key(parts) -> None:
     """topWordsNoRepeat 只在真值时才出现；传空列表等价于没算。"""
 
-    export, identity, boards, stats = parts
+    export, identity, sender_stats, stats = parts
     word = WordEntry(rank=1, word="梗", freq=1, length=1, is_single_char=True, top_sender="k", top_sender_name="甲", sample="")
-    without = build_report(export, identity, boards, [word], stats, TimingBreakdown())
+    without = build_report(export, identity, sender_stats, [word], stats, TimingBreakdown())
     assert "topWordsNoRepeat" not in without
-    empty = build_report(export, identity, boards, [word], stats, TimingBreakdown(), dedup_words=[])
+    empty = build_report(export, identity, sender_stats, [word], stats, TimingBreakdown(), dedup_words=[])
     assert "topWordsNoRepeat" not in empty
-    with_dedup = build_report(export, identity, boards, [word], stats, TimingBreakdown(), dedup_words=[word])
+    with_dedup = build_report(export, identity, sender_stats, [word], stats, TimingBreakdown(), dedup_words=[word])
     assert with_dedup["topWordsNoRepeat"][0]["word"] == "梗"
 
 

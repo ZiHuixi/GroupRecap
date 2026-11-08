@@ -1,9 +1,9 @@
 {
-  "standard": 1,
+  "formatVersion": 1,
   "id": "ring",
   "name": "年轮",
-  "tagline": "一年一圈，长在这个群里",
   "version": "1.0.0",
+  "description": "一年一圈，长在这个群里",
   "default": true,
   "theme": {
     "accent": "#d8a13f",
@@ -11,27 +11,33 @@
     "paper": "#f4efe4",
     "ink": "#1b1712"
   },
-  "transitions": {
-    "rise": "fade-up",
-    "slide": "slide-left",
-    "veil": "veil",
-    "cut": "none"
+  "entry": {
+    "document": "index.html",
+    "styles": [
+      "style.css"
+    ],
+    "scripts": [
+      "renderers.js"
+    ]
   },
-  "defaultTransition": "cut",
-  "backgrounds": {
-    "split": {
-      "tier": "half"
-    },
-    "trio": {
-      "tier": "third"
+  "page": {
+    "width": 390,
+    "height": 844
+  },
+  "assets": [
+    {
+      "id": "grain",
+      "path": "assets/grain.png"
     }
-  },
+  ],
   "modules": {
     "cover": {
+      "kind": "template",
       "tier": "full",
-      "uses": [
-        "group.profile"
-      ],
+      "renderer": "cover",
+      "inputs": {
+        "profile": "group.profile"
+      },
       "options": {
         "kicker": {
           "type": "text",
@@ -46,8 +52,10 @@
       }
     },
     "ornament": {
+      "kind": "template",
       "tier": "full",
-      "uses": [],
+      "renderer": "ornament",
+      "inputs": {},
       "options": {
         "glyph": {
           "type": "text",
@@ -62,8 +70,10 @@
       }
     },
     "end-card": {
+      "kind": "template",
       "tier": "full",
-      "uses": [],
+      "renderer": "end-card",
+      "inputs": {},
       "options": {
         "line1": {
           "type": "text",
@@ -78,8 +88,10 @@
       }
     },
     "hero-stat": {
+      "kind": "compatible",
       "tier": "full",
-      "uses": [
+      "renderer": "hero-stat",
+      "accepts": [
         "time.lunch",
         "social.triad",
         "topic.answerRate",
@@ -98,8 +110,10 @@
       }
     },
     "meta-board": {
+      "kind": "compatible",
       "tier": "full",
-      "uses": [
+      "renderer": "meta-board",
+      "accepts": [
         "group.profile",
         "group.span",
         "group.volume",
@@ -120,8 +134,10 @@
       }
     },
     "rank-hero": {
+      "kind": "compatible",
       "tier": "full",
-      "uses": [
+      "renderer": "rank-hero",
+      "accepts": [
         "msg.count",
         "msg.chars",
         "emoji.count",
@@ -131,9 +147,6 @@
         "social.atRecv",
         "social.replySent"
       ],
-      "data": {
-        "limit": 12
-      },
       "options": {
         "headline": {
           "type": "text",
@@ -145,11 +158,16 @@
           "default": true,
           "label": "显示头像"
         }
+      },
+      "data": {
+        "limit": 12
       }
     },
     "rank-plain": {
+      "kind": "compatible",
       "tier": "full",
-      "uses": [
+      "renderer": "rank-plain",
+      "accepts": [
         "msg.count",
         "msg.chars",
         "msg.avgChars",
@@ -227,9 +245,6 @@
         "msg.lengthDist",
         "emote.count"
       ],
-      "data": {
-        "limit": 16
-      },
       "options": {
         "headline": {
           "type": "text",
@@ -241,11 +256,16 @@
           "default": true,
           "label": "显示头像"
         }
+      },
+      "data": {
+        "limit": 16
       }
     },
     "hour-ring": {
+      "kind": "compatible",
       "tier": "full",
-      "uses": [
+      "renderer": "hour-ring",
+      "accepts": [
         "time.hour"
       ],
       "options": {
@@ -257,8 +277,10 @@
       }
     },
     "curve": {
+      "kind": "compatible",
       "tier": "full",
-      "uses": [
+      "renderer": "curve",
+      "accepts": [
         "time.drift",
         "topic.sentiment",
         "media.spaceTrend",
@@ -281,8 +303,10 @@
       }
     },
     "record-hero": {
+      "kind": "compatible",
       "tier": "full",
-      "uses": [
+      "renderer": "record-hero",
+      "accepts": [
         "time.golden",
         "topic.surge",
         "media.biggest",
@@ -302,8 +326,10 @@
       }
     },
     "versus": {
+      "kind": "compatible",
       "tier": "full",
-      "uses": [
+      "renderer": "versus",
+      "accepts": [
         "time.allNight",
         "topic.migration",
         "life.cohort"
@@ -317,8 +343,10 @@
       }
     },
     "pairs-board": {
+      "kind": "compatible",
       "tier": "full",
-      "uses": [
+      "renderer": "pairs-board",
+      "accepts": [
         "social.balance",
         "social.arrow",
         "social.repeatFaction",
@@ -336,20 +364,22 @@
         "cmp.halfYear",
         "cmp.qaRole"
       ],
-      "data": {
-        "limit": 12
-      },
       "options": {
         "headline": {
           "type": "text",
           "default": "成对出现的人",
           "label": "标题"
         }
+      },
+      "data": {
+        "limit": 12
       }
     },
     "cloud-words": {
+      "kind": "compatible",
       "tier": "full",
-      "uses": [
+      "renderer": "cloud-words",
+      "accepts": [
         "msg.particle",
         "word.cloud",
         "word.abbrev",
@@ -374,8 +404,10 @@
       }
     },
     "graph-matrix": {
+      "kind": "compatible",
       "tier": "full",
-      "uses": [
+      "renderer": "graph-matrix",
+      "accepts": [
         "social.at",
         "social.reply",
         "social.community",
@@ -390,24 +422,28 @@
       }
     },
     "roster": {
+      "kind": "compatible",
       "tier": "full",
-      "uses": [
+      "renderer": "roster",
+      "accepts": [
         "person.roster"
       ],
-      "data": {
-        "limit": 14
-      },
       "options": {
         "headline": {
           "type": "text",
           "default": "群里的常驻人口",
           "label": "标题"
         }
+      },
+      "data": {
+        "limit": 14
       }
     },
     "mbti-wall": {
+      "kind": "compatible",
       "tier": "full",
-      "uses": [
+      "renderer": "mbti-wall",
+      "accepts": [
         "play.mbti"
       ],
       "options": {
@@ -419,8 +455,10 @@
       }
     },
     "heat-grid": {
+      "kind": "compatible",
       "tier": "full",
-      "uses": [
+      "renderer": "heat-grid",
+      "accepts": [
         "emote.heat",
         "cmp.monthlyChampion"
       ],
@@ -433,8 +471,10 @@
       }
     },
     "half-meta": {
+      "kind": "compatible",
       "tier": "half",
-      "uses": [
+      "renderer": "half-meta",
+      "accepts": [
         "group.profile",
         "group.span",
         "group.volume",
@@ -455,8 +495,10 @@
       }
     },
     "half-stat": {
+      "kind": "compatible",
       "tier": "half",
-      "uses": [
+      "renderer": "half-stat",
+      "accepts": [
         "time.lunch",
         "social.triad",
         "topic.answerRate",
@@ -475,8 +517,10 @@
       }
     },
     "half-rank": {
+      "kind": "compatible",
       "tier": "half",
-      "uses": [
+      "renderer": "half-rank",
+      "accepts": [
         "msg.count",
         "msg.chars",
         "msg.avgChars",
@@ -554,9 +598,6 @@
         "msg.lengthDist",
         "emote.count"
       ],
-      "data": {
-        "limit": 8
-      },
       "options": {
         "headline": {
           "type": "text",
@@ -568,11 +609,16 @@
           "default": true,
           "label": "显示头像"
         }
+      },
+      "data": {
+        "limit": 8
       }
     },
     "half-dist": {
+      "kind": "compatible",
       "tier": "half",
-      "uses": [
+      "renderer": "half-dist",
+      "accepts": [
         "time.hour",
         "time.weekday",
         "time.month",
@@ -607,8 +653,10 @@
       }
     },
     "half-record": {
+      "kind": "compatible",
       "tier": "half",
-      "uses": [
+      "renderer": "half-record",
+      "accepts": [
         "time.golden",
         "topic.surge",
         "media.biggest",
@@ -628,8 +676,10 @@
       }
     },
     "half-compare": {
+      "kind": "compatible",
       "tier": "half",
-      "uses": [
+      "renderer": "half-compare",
+      "accepts": [
         "time.allNight",
         "topic.migration",
         "life.cohort"
@@ -643,8 +693,10 @@
       }
     },
     "half-series": {
+      "kind": "compatible",
       "tier": "half",
-      "uses": [
+      "renderer": "half-series",
+      "accepts": [
         "time.drift",
         "topic.sentiment",
         "media.spaceTrend",
@@ -667,8 +719,10 @@
       }
     },
     "half-pairs": {
+      "kind": "compatible",
       "tier": "half",
-      "uses": [
+      "renderer": "half-pairs",
+      "accepts": [
         "social.balance",
         "social.arrow",
         "social.repeatFaction",
@@ -686,20 +740,22 @@
         "cmp.halfYear",
         "cmp.qaRole"
       ],
-      "data": {
-        "limit": 6
-      },
       "options": {
         "headline": {
           "type": "text",
           "default": "",
           "label": "标题"
         }
+      },
+      "data": {
+        "limit": 6
       }
     },
     "half-cloud": {
+      "kind": "compatible",
       "tier": "half",
-      "uses": [
+      "renderer": "half-cloud",
+      "accepts": [
         "msg.particle",
         "word.cloud",
         "word.abbrev",
@@ -724,8 +780,10 @@
       }
     },
     "half-person": {
+      "kind": "compatible",
       "tier": "half",
-      "uses": [
+      "renderer": "half-person",
+      "accepts": [
         "person.roster",
         "word.habit",
         "word.punctPersona",
@@ -735,20 +793,22 @@
         "play.mbti",
         "pack.favorite"
       ],
-      "data": {
-        "limit": 5
-      },
       "options": {
         "headline": {
           "type": "text",
           "default": "",
           "label": "标题"
         }
+      },
+      "data": {
+        "limit": 5
       }
     },
     "half-calendar": {
+      "kind": "compatible",
       "tier": "half",
-      "uses": [
+      "renderer": "half-calendar",
+      "accepts": [
         "emote.heat",
         "cmp.monthlyChampion"
       ],
@@ -761,8 +821,10 @@
       }
     },
     "half-graph": {
+      "kind": "compatible",
       "tier": "half",
-      "uses": [
+      "renderer": "half-graph",
+      "accepts": [
         "social.at",
         "social.reply",
         "social.community",
@@ -777,8 +839,10 @@
       }
     },
     "half-ornament": {
+      "kind": "template",
       "tier": "half",
-      "uses": [],
+      "renderer": "half-ornament",
+      "inputs": {},
       "options": {
         "glyph": {
           "type": "text",
@@ -793,8 +857,10 @@
       }
     },
     "third-stat": {
+      "kind": "compatible",
       "tier": "third",
-      "uses": [
+      "renderer": "third-stat",
+      "accepts": [
         "time.lunch",
         "social.triad",
         "topic.answerRate",
@@ -813,8 +879,10 @@
       }
     },
     "third-rank": {
+      "kind": "compatible",
       "tier": "third",
-      "uses": [
+      "renderer": "third-rank",
+      "accepts": [
         "msg.count",
         "msg.chars",
         "msg.avgChars",
@@ -892,20 +960,22 @@
         "msg.lengthDist",
         "emote.count"
       ],
-      "data": {
-        "limit": 5
-      },
       "options": {
         "headline": {
           "type": "text",
           "default": "",
           "label": "标题"
         }
+      },
+      "data": {
+        "limit": 5
       }
     },
     "third-meta": {
+      "kind": "compatible",
       "tier": "third",
-      "uses": [
+      "renderer": "third-meta",
+      "accepts": [
         "group.profile",
         "group.span",
         "group.volume",
@@ -926,8 +996,10 @@
       }
     },
     "third-dist": {
+      "kind": "compatible",
       "tier": "third",
-      "uses": [
+      "renderer": "third-dist",
+      "accepts": [
         "time.hour",
         "time.weekday",
         "time.month",
@@ -962,8 +1034,10 @@
       }
     },
     "third-record": {
+      "kind": "compatible",
       "tier": "third",
-      "uses": [
+      "renderer": "third-record",
+      "accepts": [
         "time.golden",
         "topic.surge",
         "media.biggest",
@@ -983,8 +1057,10 @@
       }
     },
     "third-pairs": {
+      "kind": "compatible",
       "tier": "third",
-      "uses": [
+      "renderer": "third-pairs",
+      "accepts": [
         "social.balance",
         "social.arrow",
         "social.repeatFaction",
@@ -1002,20 +1078,22 @@
         "cmp.halfYear",
         "cmp.qaRole"
       ],
-      "data": {
-        "limit": 4
-      },
       "options": {
         "headline": {
           "type": "text",
           "default": "",
           "label": "标题"
         }
+      },
+      "data": {
+        "limit": 4
       }
     },
     "third-cloud": {
+      "kind": "compatible",
       "tier": "third",
-      "uses": [
+      "renderer": "third-cloud",
+      "accepts": [
         "msg.particle",
         "word.cloud",
         "word.abbrev",
@@ -1040,8 +1118,10 @@
       }
     },
     "third-person": {
+      "kind": "compatible",
       "tier": "third",
-      "uses": [
+      "renderer": "third-person",
+      "accepts": [
         "person.roster",
         "word.habit",
         "word.punctPersona",
@@ -1051,20 +1131,22 @@
         "play.mbti",
         "pack.favorite"
       ],
-      "data": {
-        "limit": 3
-      },
       "options": {
         "headline": {
           "type": "text",
           "default": "",
           "label": "标题"
         }
+      },
+      "data": {
+        "limit": 3
       }
     },
     "third-ornament": {
+      "kind": "template",
       "tier": "third",
-      "uses": [],
+      "renderer": "third-ornament",
+      "inputs": {},
       "options": {
         "glyph": {
           "type": "text",
@@ -1079,210 +1161,241 @@
       }
     }
   },
+  "slotModules": {
+    "split": {
+      "tier": "half",
+      "renderer": "split",
+      "slots": [
+        "top",
+        "bottom"
+      ]
+    },
+    "trio": {
+      "tier": "third",
+      "renderer": "trio",
+      "slots": [
+        "top",
+        "middle",
+        "bottom"
+      ]
+    }
+  },
   "groups": {
     "opening": {
-      "transition": "veil",
-      "transitionOptions": true,
+      "kind": "group",
       "items": [
         {
+          "kind": "module",
           "id": "cover",
-          "tier": "full",
           "module": "cover",
           "source": "group.profile"
         },
         {
+          "kind": "slot-page",
           "id": "volume",
-          "tier": "half",
-          "background": "split",
-          "modules": [
-            {
+          "slotModule": "split",
+          "contents": {
+            "top": {
               "module": "half-meta",
               "source": "group.volume"
             },
-            {
+            "bottom": {
               "module": "half-meta",
               "source": "group.span"
             }
-          ]
+          }
         },
         {
+          "kind": "module",
           "id": "blank-open",
-          "tier": "full",
           "module": "ornament",
           "options": {
             "glyph": "○",
             "text": "往下是一整年"
           }
         }
-      ]
+      ],
+      "motion": "veil"
     },
     "voice": {
-      "transition": "rise",
-      "transitionOptions": true,
+      "kind": "group",
       "items": [
         {
+          "kind": "module",
           "id": "talkers",
-          "tier": "full",
           "module": "rank-hero",
           "source": "msg.count",
-          "data": {
-            "limit": 8
-          },
           "options": {
             "headline": "话最多的人"
+          },
+          "data": {
+            "limit": 8
           }
         },
         {
+          "kind": "slot-page",
           "id": "voice-two",
-          "tier": "half",
-          "background": "split",
-          "modules": [
-            {
+          "slotModule": "split",
+          "contents": {
+            "top": {
               "module": "half-rank",
               "source": "msg.longPost",
-              "data": {
-                "limit": 4
-              },
               "options": {
                 "headline": "长文轰炸"
-              }
-            },
-            {
-              "module": "half-rank",
-              "source": "msg.short",
+              },
               "data": {
                 "limit": 4
-              },
+              }
+            },
+            "bottom": {
+              "module": "half-rank",
+              "source": "msg.short",
               "options": {
                 "headline": "极短回复"
+              },
+              "data": {
+                "limit": 4
               }
             }
-          ]
+          }
         },
         {
+          "kind": "module",
           "id": "hour",
-          "tier": "full",
           "module": "hour-ring",
           "source": "time.hour"
         },
         {
+          "kind": "slot-page",
           "id": "week-lunch",
-          "tier": "half",
-          "background": "split",
-          "modules": [
-            {
+          "slotModule": "split",
+          "contents": {
+            "top": {
               "module": "half-dist",
               "source": "time.weekday"
             },
-            {
+            "bottom": {
               "module": "half-stat",
               "source": "time.lunch"
             }
-          ]
+          }
         },
         {
+          "kind": "module",
           "id": "curve",
-          "tier": "full",
           "module": "curve",
           "source": "life.curve",
           "options": {
             "headline": "三百天里这个群的样子"
           }
         }
-      ]
+      ],
+      "motion": {
+        "name": "rise",
+        "sequence": [
+          "veil",
+          "rise",
+          "slide",
+          "rise",
+          "veil"
+        ],
+        "params": {
+          "duration": 620,
+          "stagger": 80
+        }
+      }
     },
     "emote": {
-      "transition": "rise",
-      "transitionOptions": true,
+      "kind": "group",
       "items": [
         {
+          "kind": "module",
           "id": "emote-ledger",
-          "tier": "full",
           "module": "hero-stat",
           "source": "emote.overview"
         },
         {
+          "kind": "slot-page",
           "id": "emote-two",
-          "tier": "half",
-          "background": "split",
-          "modules": [
-            {
+          "slotModule": "split",
+          "contents": {
+            "top": {
               "module": "half-dist",
               "source": "emote.mix"
             },
-            {
+            "bottom": {
               "module": "half-stat",
               "source": "emote.bare"
             }
-          ]
-        },
-        {
-          "id": "emoji-top",
-          "tier": "full",
-          "module": "rank-plain",
-          "source": "emoji.top",
-          "data": {
-            "limit": 12
-          },
-          "options": {
-            "headline": "最常被按下的那几个"
           }
         },
         {
+          "kind": "module",
+          "id": "emoji-top",
+          "module": "rank-plain",
+          "source": "emoji.top",
+          "options": {
+            "headline": "最常被按下的那几个"
+          },
+          "data": {
+            "limit": 12
+          }
+        },
+        {
+          "kind": "slot-page",
           "id": "face-pack",
-          "tier": "half",
-          "background": "split",
-          "modules": [
-            {
+          "slotModule": "split",
+          "contents": {
+            "top": {
               "module": "half-rank",
               "source": "face.top",
               "data": {
                 "limit": 4
               }
             },
-            {
+            "bottom": {
               "module": "half-rank",
               "source": "pack.top",
               "data": {
                 "limit": 4
               }
             }
-          ]
+          }
         },
         {
+          "kind": "slot-page",
           "id": "mood-three",
-          "tier": "third",
-          "background": "trio",
-          "modules": [
-            {
+          "slotModule": "trio",
+          "contents": {
+            "top": {
               "module": "third-dist",
               "source": "face.mood"
             },
-            {
+            "middle": {
               "module": "third-dist",
               "source": "emoji.mood"
             },
-            {
+            "bottom": {
               "module": "third-stat",
               "source": "pack.inventory"
             }
-          ]
+          }
         },
         {
+          "kind": "module",
           "id": "heat",
-          "tier": "full",
           "module": "heat-grid",
           "source": "emote.heat"
         }
-      ]
+      ],
+      "motion": "rise"
     },
     "words": {
-      "transition": "slide",
-      "transitionOptions": false,
+      "kind": "group",
       "items": [
         {
+          "kind": "module",
           "id": "cloud",
-          "tier": "full",
           "module": "cloud-words",
           "source": "word.cloud",
           "options": {
@@ -1290,111 +1403,111 @@
           }
         },
         {
+          "kind": "slot-page",
           "id": "word-two",
-          "tier": "half",
-          "background": "split",
-          "modules": [
-            {
+          "slotModule": "split",
+          "contents": {
+            "top": {
               "module": "half-cloud",
               "source": "word.abbrev"
             },
-            {
+            "bottom": {
               "module": "half-cloud",
               "source": "msg.particle"
             }
-          ]
+          }
         },
         {
+          "kind": "slot-page",
           "id": "persona",
-          "tier": "half",
-          "background": "split",
-          "modules": [
-            {
+          "slotModule": "split",
+          "contents": {
+            "top": {
               "module": "half-person",
               "source": "word.habit"
             },
-            {
+            "bottom": {
               "module": "half-person",
               "source": "word.punctPersona"
             }
-          ]
+          }
         }
-      ]
+      ],
+      "motion": "slide"
     },
     "social": {
-      "transition": "rise",
-      "transitionOptions": true,
+      "kind": "group",
       "items": [
         {
+          "kind": "module",
           "id": "net",
-          "tier": "full",
           "module": "graph-matrix",
           "source": "social.at"
         },
         {
+          "kind": "slot-page",
           "id": "pair-two",
-          "tier": "half",
-          "background": "split",
-          "modules": [
-            {
+          "slotModule": "split",
+          "contents": {
+            "top": {
               "module": "half-pairs",
               "source": "social.balance"
             },
-            {
+            "bottom": {
               "module": "half-pairs",
               "source": "rel.closest"
             }
-          ]
+          }
         },
         {
+          "kind": "slot-page",
           "id": "pair-three",
-          "tier": "third",
-          "background": "trio",
-          "modules": [
-            {
+          "slotModule": "trio",
+          "contents": {
+            "top": {
               "module": "third-pairs",
               "source": "rel.intimate"
             },
-            {
+            "middle": {
               "module": "third-pairs",
               "source": "rel.oneArrow"
             },
-            {
+            "bottom": {
               "module": "third-pairs",
               "source": "person.twin"
             }
-          ]
+          }
         },
         {
+          "kind": "slot-page",
           "id": "social-rank",
-          "tier": "half",
-          "background": "split",
-          "modules": [
-            {
+          "slotModule": "split",
+          "contents": {
+            "top": {
               "module": "half-rank",
               "source": "social.pagerank",
               "data": {
                 "limit": 4
               }
             },
-            {
+            "bottom": {
               "module": "half-rank",
               "source": "rel.pet",
               "data": {
                 "limit": 4
               }
             }
-          ]
+          }
         }
-      ]
+      ],
+      "motion": "rise"
     },
     "people": {
-      "transition": "slide",
-      "transitionOptions": false,
+      "kind": "group",
       "items": [
         {
+          "kind": "module",
           "id": "roster",
-          "tier": "full",
           "module": "roster",
           "source": "person.roster",
           "data": {
@@ -1402,150 +1515,150 @@
           }
         },
         {
+          "kind": "module",
           "id": "mbti",
-          "tier": "full",
           "module": "mbti-wall",
           "source": "play.mbti"
         },
         {
+          "kind": "slot-page",
           "id": "air",
-          "tier": "half",
-          "background": "split",
-          "modules": [
-            {
+          "slotModule": "split",
+          "contents": {
+            "top": {
               "module": "half-person",
               "source": "person.air",
-              "data": {
-                "limit": 3
-              },
               "options": {
                 "headline": "空气人"
-              }
-            },
-            {
-              "module": "half-person",
-              "source": "person.rename",
+              },
               "data": {
                 "limit": 3
-              },
+              }
+            },
+            "bottom": {
+              "module": "half-person",
+              "source": "person.rename",
               "options": {
                 "headline": "改过名的"
+              },
+              "data": {
+                "limit": 3
               }
             }
-          ]
+          }
         },
         {
+          "kind": "slot-page",
           "id": "ghost",
-          "tier": "third",
-          "background": "trio",
-          "modules": [
-            {
+          "slotModule": "trio",
+          "contents": {
+            "top": {
               "module": "third-rank",
               "source": "person.ghost"
             },
-            {
+            "middle": {
               "module": "third-rank",
               "source": "rec.copyPaste"
             },
-            {
+            "bottom": {
               "module": "third-rank",
               "source": "rec.repetitive"
             }
-          ]
+          }
         }
-      ]
+      ],
+      "motion": "slide"
     },
     "moments": {
-      "transition": "rise",
-      "transitionOptions": true,
+      "kind": "group",
       "items": [
         {
+          "kind": "module",
           "id": "longest",
-          "tier": "full",
           "module": "record-hero",
           "source": "rec.longest"
         },
         {
+          "kind": "slot-page",
           "id": "moment-two",
-          "tier": "half",
-          "background": "split",
-          "modules": [
-            {
+          "slotModule": "split",
+          "contents": {
+            "top": {
               "module": "half-record",
               "source": "rec.busiestMinute"
             },
-            {
+            "bottom": {
               "module": "half-record",
               "source": "time.golden"
             }
-          ]
+          }
         },
         {
+          "kind": "module",
           "id": "night",
-          "tier": "full",
           "module": "versus",
           "source": "time.allNight"
         },
         {
+          "kind": "slot-page",
           "id": "cmp-two",
-          "tier": "half",
-          "background": "split",
-          "modules": [
-            {
+          "slotModule": "split",
+          "contents": {
+            "top": {
               "module": "half-compare",
               "source": "life.cohort"
             },
-            {
+            "bottom": {
               "module": "half-compare",
               "source": "topic.migration"
             }
-          ]
+          }
         },
         {
+          "kind": "slot-page",
           "id": "series-two",
-          "tier": "half",
-          "background": "split",
-          "modules": [
-            {
+          "slotModule": "split",
+          "contents": {
+            "top": {
               "module": "half-series",
               "source": "life.activePeople"
             },
-            {
+            "bottom": {
               "module": "half-series",
               "source": "cmp.weekly"
             }
-          ]
+          }
         }
-      ]
+      ],
+      "motion": "rise"
     },
     "history": {
-      "transition": "slide",
-      "transitionOptions": false,
+      "kind": "group",
       "items": [
         {
+          "kind": "module",
           "id": "span",
-          "tier": "full",
           "module": "meta-board",
           "source": "group.span"
         },
         {
+          "kind": "slot-page",
           "id": "id-filter",
-          "tier": "half",
-          "background": "split",
-          "modules": [
-            {
+          "slotModule": "split",
+          "contents": {
+            "top": {
               "module": "half-meta",
               "source": "group.identity"
             },
-            {
+            "bottom": {
               "module": "half-meta",
               "source": "group.filter"
             }
-          ]
+          }
         },
         {
+          "kind": "module",
           "id": "champion",
-          "tier": "full",
           "module": "heat-grid",
           "source": "cmp.monthlyChampion",
           "options": {
@@ -1553,38 +1666,38 @@
           }
         },
         {
+          "kind": "slot-page",
           "id": "hist-two",
-          "tier": "half",
-          "background": "split",
-          "modules": [
-            {
+          "slotModule": "split",
+          "contents": {
+            "top": {
               "module": "half-dist",
               "source": "hist.system"
             },
-            {
+            "bottom": {
               "module": "half-stat",
               "source": "topic.answerRate"
             }
-          ]
+          }
         },
         {
+          "kind": "module",
           "id": "necro",
-          "tier": "full",
           "module": "record-hero",
           "source": "hist.necro",
           "options": {
             "headline": "一条被翻出来的老消息"
           }
         }
-      ]
+      ],
+      "motion": "slide"
     },
     "ending": {
-      "transition": "veil",
-      "transitionOptions": false,
+      "kind": "group",
       "items": [
         {
+          "kind": "module",
           "id": "blank-close",
-          "tier": "full",
           "module": "ornament",
           "options": {
             "glyph": "○",
@@ -1592,67 +1705,91 @@
           }
         },
         {
+          "kind": "module",
           "id": "end",
-          "tier": "full",
           "module": "end-card",
           "options": {
             "line1": "这一年的记录到此为止",
             "line2": "明年再见"
           }
         }
-      ]
+      ],
+      "motion": "veil"
     },
     "chapter-one": {
-      "transition": "rise",
-      "transitionOptions": false,
+      "kind": "group",
       "items": [
         {
+          "kind": "group",
           "group": "voice"
         },
         {
+          "kind": "group",
           "group": "words"
         }
-      ]
+      ],
+      "motion": "rise"
     },
     "chapter-two": {
-      "transition": "rise",
-      "transitionOptions": false,
+      "kind": "group",
       "items": [
         {
+          "kind": "group",
           "group": "emote"
         },
         {
+          "kind": "group",
           "group": "social"
         },
         {
+          "kind": "group",
           "group": "people"
         },
         {
+          "kind": "group",
           "group": "moments"
         },
         {
+          "kind": "group",
           "group": "history"
         }
-      ]
+      ],
+      "motion": "rise"
     },
     "book": {
-      "transition": "slide",
-      "transitionOptions": true,
+      "kind": "group",
       "items": [
         {
+          "kind": "group",
           "group": "opening"
         },
         {
+          "kind": "group",
           "group": "chapter-one"
         },
         {
+          "kind": "group",
           "group": "chapter-two"
         },
         {
+          "kind": "group",
           "group": "ending"
         }
-      ]
+      ],
+      "motion": "slide"
     }
   },
-  "layout": "book"
+  "defaultPlan": [
+    {
+      "kind": "group",
+      "group": "book"
+    }
+  ],
+  "motions": {
+    "rise": "fade-up",
+    "slide": "slide-left",
+    "veil": "veil",
+    "cut": "none"
+  },
+  "defaultMotion": "cut"
 }

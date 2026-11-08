@@ -206,7 +206,7 @@ def _biggest(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         human_bytes(best_size),
         who=ctx.name_of(key),
         ts=msg.timestamp_ms,
-        text=best_name,
+        filename=best_name,
         unit="MB",
         note=note,
     )
@@ -359,7 +359,9 @@ def _file_size(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     scored = {key: float(value) for key, value in biggest.items()}
     rows: List[Dict[str, Any]] = []
     for row in rank_rows(ctx, scored, unit="B", fmt=human_bytes, top=30):
-        row["display"] = "%s · %s" % (row["display"], names.get(row["key"], ""))
+        #: 文件名单独放一个键，不拼进 display：display 是给所有榜共用的展示串，
+        #: 隐私裁剪没法在里面找到并替换文件名。前端读 filename 时自己拼。
+        row["filename"] = names.get(row["key"], "")
         rows.append(row)
     if not rows:
         return None

@@ -88,6 +88,7 @@ def _behaviour_vector(ctx: InsightContext, key: str) -> Optional[List[float]]:
 def _twin(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """行为最像的两个人。"""
 
+    ctx.declare_floor(TWIN_MIN_MESSAGES)
     keys = [key for key in ctx.per if ctx.per[key].count >= TWIN_MIN_MESSAGES]
     keys.sort(key=lambda key: (-ctx.per[key].count, ctx.sort_key(key)))
     keys = keys[:TWIN_TOP]
@@ -114,6 +115,39 @@ def _twin(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         for key, vector in vectors.items()
     }
     ordered = sorted(normalized)
+    #: 台账要比榜单宽：榜单只比前 %d 人，个人页要覆盖每个够样本的人，
+    #: 所以把剩下的人也按同一套均值/标准差折算进来，只用来算「最近邻」。
+    wider = dict(normalized)
+    for key in ctx.per:
+        if key in wider or ctx.per[key].count < TWIN_MIN_MESSAGES:
+            continue
+        vector = _behaviour_vector(ctx, key)
+        if vector is None:
+            continue
+        wider[key] = [(vector[index] - means[index]) / deviations[index] for index in range(width)]
+    nearest: Dict[str, float] = {}
+    partner: Dict[str, str] = {}
+    for left in wider:
+        for right in wider:
+            if left == right:
+                continue
+            distance = math.sqrt(
+                sum((wider[left][index] - wider[right][index]) ** 2 for index in range(width))
+            )
+            if left not in nearest or distance < nearest[left]:
+                nearest[left] = distance
+                partner[left] = right
+    ctx.offer(
+        {key: round(value, 3) for key, value in nearest.items()},
+        unit="",
+        min_n=TWIN_MIN_MESSAGES,
+        absent=None,
+        extra_of=lambda key: (
+            {"like": partner[key], "likeName": ctx.name_of(partner[key])}
+            if partner.get(key)
+            else None
+        ),
+    )
     rows: List[Dict[str, Any]] = []
     for left_index in range(len(ordered)):
         left = ordered[left_index]
@@ -150,6 +184,7 @@ def _robot_like(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """发言规律得像定时任务的人。"""
 
     floor = max(5, sample_min(ctx))
+    ctx.declare_floor(floor)
     distinct: Dict[str, set] = defaultdict(set)
     for index, msg in enumerate(ctx.messages):
         key = ctx.keys[index]
@@ -162,7 +197,7 @@ def _robot_like(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         scored[key] = 1.0 - ratio(len(distinct.get(key) or ()), bucket.count)
     if not scored:
         return None
-    rows = rank_rows(ctx, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), top=20)
+    rows = rank_rows(ctx, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), top=20, min_n=floor)
     note = "用「重复率」当代理：正文几乎不变的账号最像机器人；只算发言 ≥%d 条的人" % floor
     return rank_payload(rows, unit="%", note=note, total=len(scored))
 
@@ -171,6 +206,18 @@ def _robot_like(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _rename(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """谁改过名、都叫过什么。"""
 
+    renamed: Dict[str, float] = {}
+    names_of: Dict[str, Dict[str, Any]] = {}
+    for key in ctx.per:
+        sender = ctx.identity.get(key)
+        if sender is None:
+            continue
+        aliases = [item for item in (sender.aliases or ()) if item]
+        renamed[key] = float(len(aliases))
+        if len(aliases) >= 2:
+            names_of[key] = {"names": aliases[:8]}
+    #: 台账给全员：没改过名的写 0（「只有 1 个名字」是事实，不是缺失）。
+    ctx.offer(renamed, unit="个", extra_of=lambda key: names_of.get(key))
     rows: List[Dict[str, Any]] = []
     for key in ctx.per:
         sender = ctx.identity.get(key)
@@ -204,6 +251,22 @@ def _rename(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _air(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """在群里但完全没存在感的人。"""
 
+    #: 台账口径：「是不是空气人」不是连续量，所以值给 1/0，
+    #: 具体的条数进 x; 这样沉默的 65% 也有格可看。
+    flags: Dict[str, float] = {}
+    detail: Dict[str, Dict[str, Any]] = {}
+    for key, bucket in ctx.per.items():
+        air = bucket.count <= AIR_MAX_MESSAGES and not bucket.replied and not bucket.at_received
+        flags[key] = 1.0 if air else 0.0
+        if air:
+            detail[key] = {"count": bucket.count, "days": len(ctx.day_by_key.get(key) or ())}
+    ctx.offer(
+        flags,
+        unit="",
+        absent=0.0,
+        fmt=lambda value: "是" if value else "否",
+        extra_of=lambda key: detail.get(key),
+    )
     rows: List[Dict[str, Any]] = []
     for key, bucket in ctx.per.items():
         if bucket.count > AIR_MAX_MESSAGES:
@@ -234,6 +297,16 @@ def _air(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _roster(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """成员名册：每个成员的名字、号、发言量、首次出现。"""
 
+    roster: Dict[str, float] = {}
+    detail: Dict[str, Dict[str, Any]] = {}
+    for key, bucket in ctx.per.items():
+        roster[key] = float(bucket.count)
+        detail[key] = {
+            "chars": bucket.chars,
+            "days": ctx.active_days(key),
+            "first": _first_day(ctx, bucket.first_ts),
+        }
+    ctx.offer(roster, unit="条", extra_of=lambda key: detail.get(key))
     rows: List[Dict[str, Any]] = []
     for key, bucket in sorted(ctx.per.items(), key=lambda kv: -kv[1].count):
         sender = ctx.identity.get(key)
@@ -269,6 +342,13 @@ def _first_day(ctx: InsightContext, ts: int) -> str:
 def _avatar(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """头像映射：成员和头像的对应关系。"""
 
+    #: 台账口径：这项是标签不是量（sort="none"，v 恒 null），
+    #: 显示靠 d 列 —— 有号的写号，没号的写「只有 uid」。
+    ctx.offer(
+        {},
+        unit="",
+        text_of=lambda key: ("号 %s" % ctx.uin_of(key)) if ctx.uin_of(key) else "只有 uid",
+    )
     rows: List[Dict[str, Any]] = []
     for key in sorted(ctx.per, key=lambda item: -ctx.per[item].count):
         sender = ctx.identity.get(key)

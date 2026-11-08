@@ -36,23 +36,43 @@ def _report() -> dict:
             {"key": "3131352968", "uin": "3131352968", "name": "晦夕", "aliases": ["晦夕", "凶狠晦夕"], "group_cards": ["凶狠晦夕"], "nicknames": ["晦夕"], "remarks": []},
             {"key": "10002", "uin": "10002", "name": "乙", "aliases": ["乙"], "group_cards": [], "nicknames": [], "remarks": []},
         ],
-        "leaderboards": {
-            "talkative": {
-                "key": "talkative",
-                "title": "话痨",
-                "unit": "条",
-                "entries": [
-                    {"rank": 1, "sender_key": "3131352968", "uin": "3131352968", "name": "晦夕", "value": 100, "display": "100", "message_count": 100},
-                    {"rank": 2, "sender_key": "10002", "uin": "10002", "name": "乙", "value": 50, "display": "50", "message_count": 50},
-                ],
-            },
-            "biggest_file": {
-                "key": "biggest_file",
-                "items": [{"name": "晦夕", "uin": "3131352968", "filename": "体检报告.pdf", "url": "https://example.com/f?fileid=abc", "ts": 1}],
-            },
-            "chain": {
-                "key": "chain",
-                "items": [{"text": "接龙", "initiator": "晦夕", "initiator_uin": "3131352968", "participants": ["晦夕", "乙"]}],
+        "blocks": {
+            "order": ["media.biggest", "media.fileSize", "msg.count"],
+            "items": {
+                "media.biggest": {
+                    "payload": {
+                        "prim": "record",
+                        "value": 12288,
+                        "display": "12.0 KB",
+                        "who": "晦夕",
+                        "ts": 1,
+                        "text": "",
+                        "filename": "体检报告.pdf",
+                        "unit": "MB",
+                        "note": "",
+                    }
+                },
+                "media.fileSize": {
+                    "payload": {
+                        "prim": "rank",
+                        "rows": [
+                            {"rank": 1, "key": "3131352968", "uin": "3131352968", "name": "晦夕", "value": 2048, "display": "2.0 KB", "filename": "体检报告.pdf"},
+                            {"rank": 2, "key": "10002", "uin": "10002", "name": "乙", "value": 1024, "display": "1.0 KB", "filename": "报名表.docx"},
+                        ],
+                        "unit": "B",
+                        "note": "",
+                    }
+                },
+                "msg.count": {
+                    "payload": {
+                        "prim": "rank",
+                        "rows": [
+                            {"rank": 1, "key": "3131352968", "uin": "3131352968", "name": "晦夕", "value": 100, "display": "100"},
+                        ],
+                        "unit": "条",
+                        "note": "",
+                    }
+                },
             },
         },
         "avatars": {"3131352968": "data:image/png;base64,AAA", "10002": "data:image/png;base64,BBB"},
@@ -110,8 +130,11 @@ def test_custom_policy_only_hides_what_is_listed() -> None:
     assert policy.hides("uin") is False
     out, stats = apply_privacy(_report(), policy)
     assert out["senders"][0]["uin"] == "3131352968"
-    assert out["leaderboards"]["biggest_file"]["items"][0]["filename"] == "（已隐藏）"
-    assert stats.stripped_filenames == 1
+    items = out["blocks"]["items"]
+    assert items["media.biggest"]["payload"]["filename"] == ""
+    assert items["media.fileSize"]["payload"]["rows"][0]["filename"] == ""
+    # 两张不同文件名的行都抹了：biggest 一条 + fileSize 两行
+    assert stats.stripped_filenames == 3
 
 
 # ------------------------------------------------------------ 换键语义
@@ -125,12 +148,14 @@ def test_hidden_uin_is_swapped_not_deleted_and_names_are_consistent() -> None:
 
     by_key = {row["key"]: row for row in out["senders"]}
     assert set(by_key) == {ANON_PREFIX + "01", ANON_PREFIX + "02"}
-    # 话痨榜第一名的名字必须与 senders 里那个人的假名一致
-    top = out["leaderboards"]["talkative"]["entries"][0]
+    # 发言最多那条榜的第一行，名字必须与 senders 里那个人的假名一致
+    top = out["blocks"]["items"]["msg.count"]["payload"]["rows"][0]
     assert top["name"] in by_key
     assert top["name"].startswith(ANON_PREFIX)
-    assert top["uin"] == ""
-    assert top["sender_key"] == ""
+    assert top["uin"] == "", "原始 QQ 号必须清空"
+    #: key 是身份键，脱敏后是假名：前端拿它做列表 :key 与头像聚合，
+    #: 清空会让一屏几行撞成同一个空 key。它不是「QQ 号」，留着不算泄漏。
+    assert top["key"] == top["name"], "身份键应当与假名一致"
 
 
 def test_alias_map_is_ordered_by_message_count_desc() -> None:
@@ -148,13 +173,18 @@ def test_alias_map_is_ordered_by_message_count_desc() -> None:
     assert ANON_PREFIX == "群友", "假名是「群友01」，中间没有空格"
 
 
-def test_participants_are_anonymized_in_chain_board() -> None:
-    out, _ = apply_privacy(_report(), PrivacyPolicy.from_mode("share"))
-    item = out["leaderboards"]["chain"]["items"][0]
-    assert item["initiator_uin"] == ""
-    assert item["initiator"].startswith(ANON_PREFIX)
-    for participant in item["participants"]:
-        assert participant == "" or participant.startswith(ANON_PREFIX)
+def test_block_payloads_are_anonymized_too() -> None:
+    """分析项载荷里的 uin 与显示名同样要换：这是后加的顶层键，最容易漏。"""
+
+    out, stats = apply_privacy(_report(), PrivacyPolicy.from_mode("share"))
+
+    for key in ("media.fileSize", "msg.count"):
+        for row in out["blocks"]["items"][key]["payload"]["rows"]:
+            assert row["uin"] == "", "%s 的 uin 没清" % key
+            assert row["name"].startswith(ANON_PREFIX), "%s 的 name 没换" % key
+    # biggest 的 who 也要换
+    assert out["blocks"]["items"]["media.biggest"]["payload"]["who"].startswith(ANON_PREFIX)
+    assert stats.anonymized_blocks > 0
 
 
 def test_avatars_are_rekeyed_to_pseudonyms() -> None:

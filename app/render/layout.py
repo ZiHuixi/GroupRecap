@@ -1,11 +1,12 @@
 """版式解析：把主题清单（manifest）与用户版式（plan）合成一棵可直接渲染的屏树。
 
-分工（见 docs/THEME-CONTRACT.md）：
+分工（见 docs/REPORT-TEMPLATE-EDITOR-STANDARD.md）：
 
-- 主题声明有哪些模块、哪些背景、默认版式长什么样、模块有哪些可调项。
+- 主题声明有哪些模块、哪些槽位模块、默认版式长什么样、模块有哪些可调项。
 - 用户通过 plan 记录改动（default 模式只存 overrides，custom 模式存整棵树）。
 - 本模块把两者合起来，解析成一条扁平的屏列表，并把每个内容模块实例要用哪一项
-  （source）、那一项的数据（payload）、值级操作（ops）、外观选项（options）全部算好。
+  （source）、那一项的数据（payload）、值级操作（ops）、外观选项（options）全部算好，
+  以及每屏的动效（motion）与它所在分段的边界位置（groupBoundary）。
 
 主题拿到结果只管画，不再做任何解析。这也正是这里不再有第二份 JS 实现的原因。
 """
@@ -17,10 +18,17 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from . import values
 
 STANDARD = 1
-LAYOUT_VERSION = 3
+LAYOUT_VERSION = 4
 MODE_DEFAULT = "default"
 MODE_CUSTOM = "custom"
 MODES = (MODE_DEFAULT, MODE_CUSTOM)
+
+#: 舞台读数。`deck` 是成品的整屏翻页，`flat` 是编辑器里的长条预览。
+#: 主题据此决定要不要接管滚动：`flat` 下必须让出滚动条，否则用户在编辑器里
+#: 滚不动、跳不到第 87 屏，落点也就无处可放。
+VIEWPORT_DECK = "deck"
+VIEWPORT_FLAT = "flat"
+VIEWPORTS = (VIEWPORT_DECK, VIEWPORT_FLAT)
 
 TIERS = ("full", "half", "third")
 SLOTS = {"full": 1, "half": 2, "third": 3}
@@ -74,8 +82,8 @@ def modules_of(manifest: Any) -> Dict[str, Dict[str, Any]]:
     return raw if _is_map(raw) else {}
 
 
-def backgrounds_of(manifest: Any) -> Dict[str, Dict[str, Any]]:
-    raw = manifest.get("backgrounds") if _is_map(manifest) else None
+def slot_modules_of(manifest: Any) -> Dict[str, Dict[str, Any]]:
+    raw = manifest.get("slotModules") if _is_map(manifest) else None
     return raw if _is_map(raw) else {}
 
 
@@ -84,27 +92,87 @@ def groups_of(manifest: Any) -> Dict[str, Dict[str, Any]]:
     return raw if _is_map(raw) else {}
 
 
-def transitions_of(manifest: Any) -> Dict[str, str]:
-    raw = manifest.get("transitions") if _is_map(manifest) else None
-    if not _is_map(raw):
+def motions_of(manifest: Any) -> Dict[str, str]:
+    """主题声明的「语义名 → 动效名」映射。
+
+    必须是对象。写成数组是错的 —— 旧实现静默返回空字典，于是主题照抄标准里的
+    数组示例时动画全部消失且没有任何提示，改成抛错让作者立刻知道。
+    """
+    if not _is_map(manifest):
         return {}
-    return {str(key): str(value) for key, value in raw.items()}
+    if "motions" not in manifest:
+        raise LayoutError("主题清单缺少 motions")
+    raw = manifest.get("motions")
+    if not _is_map(raw):
+        raise LayoutError(
+            "主题清单的 motions 必须是对象（形如 {\"rise\": \"fade-up\"}），拿到的是 %s"
+            % type(raw).__name__
+        )
+    out: Dict[str, str] = {}
+    for key, value in raw.items():
+        name = _text(key)
+        motion = _text(value)
+        if name and motion:
+            out[name] = motion
+    return out
 
 
-def default_transition(manifest: Any) -> str:
-    names = transitions_of(manifest)
-    name = _text(manifest.get("defaultTransition") if _is_map(manifest) else "")
+def default_motion(manifest: Any) -> str:
+    """根分段的兜底动效名。没声明 defaultMotion 时取 motions 的第一个键。"""
+    names = motions_of(manifest)
+    name = _text(manifest.get("defaultMotion")) if _is_map(manifest) else ""
     if name and name in names:
         return name
     return next(iter(names), "")
 
 
-def uses_of(module: Any) -> List[str]:
-    """模块能承接的分析项白名单。空数组 = 装饰模块（不吃数据）。"""
+def motion_spec(raw: Any) -> Dict[str, Any]:
+    """把清单/plan 里的一处 motion 声明收成规范形状。
+
+    接受字符串简写 "rise"，或 {name, sequence, params}。认不出的键丢掉，
+    但要保证返回的 name 一定是字符串（"没有动效"用空字符串表示，不返回 None）——
+    下游只判断真假，不需要区分"没写"和"写空了"。
+    """
+    if isinstance(raw, str):
+        return {"name": _text(raw), "sequence": [], "params": {}}
+    if not _is_map(raw):
+        return {"name": "", "sequence": [], "params": {}}
+    sequence: List[str] = []
+    for entry in _seq(raw.get("sequence")):
+        name = _text(entry)
+        if name:
+            sequence.append(name)
+    params = raw.get("params")
+    return {
+        "name": _text(raw.get("name")),
+        "sequence": sequence,
+        "params": dict(params) if _is_map(params) else {},
+    }
+
+
+def _motion_at(spec: Dict[str, Any], offset: int, fallback: str) -> str:
+    """取分段内第 offset 屏（0 起）的动效名；越界回退 name，再回退 fallback。"""
+    sequence = spec.get("sequence") or []
+    if 0 <= offset < len(sequence):
+        return sequence[offset]
+    return _text(spec.get("name")) or fallback
+
+
+def motion_css(manifest: Any, name: str) -> str:
+    """把语义名翻成主题 CSS 认的动效名；主题没声明这一项时落到 "none"。
+
+    写错的语义名不报错 —— 主题是声明方，漏写一个名字不该让整份报告画不出来；
+    但 check_theme 会把它当规则错误拦住，作者在开发期就知道。
+    """
+    return motions_of(manifest).get(_text(name), "none")
+
+
+def accepts_of(module: Any) -> List[str]:
+    """返回兼容模块的匹配规则；模板模块的固定 inputs 不参与候选选择。"""
     if not _is_map(module):
         return []
     out: List[str] = []
-    for entry in _seq(module.get("uses")):
+    for entry in _seq(module.get("accepts")):
         name = _text(entry)
         if name:
             out.append(name)
@@ -182,27 +250,34 @@ def resolve_source(
 ) -> Tuple[str, str]:
     """定下这一块画哪一项。返回 (source, 失败原因)，成功时原因为空串。
 
-    规则（THEME-CONTRACT §3.4）：
+    规则（REPORT-TEMPLATE-EDITOR-STANDARD §3.2 两种数据关系）：
 
-    - 实例给了 source：必须在本模块的 uses 里且数据存在；
-    - 没给：按 uses 顺序取第一个有数据的；
-    - uses 里写的是 prim:<原语>：取数据层 order 里第一个该原语且有数据的项；
-    - uses 为空：装饰模块，source 为空串，这是合法的。
+    - 实例给了 source：必须命中本模块的 accepts 规则且数据存在；
+    - 没给：按 accepts 顺序取第一个有数据的；
+    - accepts 写 prim:<原语> 时，取数据层 order 里第一个匹配且有数据的项；
+    - 模板模块使用固定 inputs，不允许通过 source 换数据。
     """
-    uses = uses_of(module)
-    if not uses:
+    if module.get("kind") == "template":
+        return "", "模板模块使用固定 inputs，不能替换数据源"
+    rules = accepts_of(module)
+    if not rules:
         if wanted:
             return "", "这是装饰模块，不接受数据源"
         return "", ""
 
     if wanted:
-        if wanted not in uses:
+        prim = prim_of(items, wanted)
+        allowed = wanted in rules or any(
+            rule.startswith(PRIM_PREFIX) and rule[len(PRIM_PREFIX):] == prim
+            for rule in rules
+        )
+        if not allowed:
             return "", "「%s」不在这个模块能承接的清单里" % wanted
         if has_payload(items, wanted):
             return wanted, ""
         return "", "数据里没有「%s」这一项" % wanted
 
-    for candidate in uses:
+    for candidate in rules:
         if candidate.startswith(PRIM_PREFIX):
             prim = candidate[len(PRIM_PREFIX):]
             for item_id in order:
@@ -275,7 +350,20 @@ def _content_instance(
         "options": _merge_options(module, entry),
         "payload": None,
     }
-    if not uses_of(module):
+    if module.get("kind") == "template":
+        resolved: Dict[str, Any] = {}
+        raw_inputs = module.get("inputs")
+        for alias, item_id in (raw_inputs.items() if _is_map(raw_inputs) else ()):
+            name = _text(item_id)
+            if not has_payload(items, name):
+                issues.add(where, "input", "模板模块「%s」缺少固定输入「%s」" % (module_id, name))
+                return None
+            resolved[_text(alias)] = values.apply(
+                items[name].get("payload"), prim_of(items, name), ops
+            )
+        instance["inputs"] = resolved
+        return instance
+    if not accepts_of(module):
         return instance
 
     source, reason = resolve_source(module, wanted, items, order)
@@ -304,7 +392,7 @@ def _screen_from_decl(
 
     screen_id = _text(entry.get("id")) or fallback_id
     modules = modules_of(manifest)
-    backgrounds = backgrounds_of(manifest)
+    slot_specs = slot_modules_of(manifest)
 
     if tier == "full":
         module_id = _text(entry.get("module"))
@@ -327,23 +415,21 @@ def _screen_from_decl(
         return {"id": screen_id, "tier": "full", "background": None, "modules": [instance]}
 
     background_id = _text(entry.get("background"))
-    background = backgrounds.get(background_id)
-    if not _is_map(background):
+    slot_module = slot_specs.get(background_id)
+    if not _is_map(slot_module):
         issues.add(
             where, "background",
             "%s 屏必须指定一个背景模块，现在是「%s」" % (tier, background_id or "空"),
         )
         return None
-    if tier_of(background) != tier:
+    if tier_of(slot_module) != tier:
         issues.add(
             where, "tier",
-            "「%s」是 %s 档背景，装不了 %s 屏" % (background_id, tier_of(background) or "未声明", tier),
+            "「%s」是 %s 档槽位模块，装不了 %s 页面" % (background_id, tier_of(slot_module) or "未声明", tier),
         )
         return None
 
-    # 槽里可以写模块 id（"half-dist"），也可以写完整一条
-    # {"module": "half-dist", "source": "time.hour"} —— 两个槽要放同一族的
-    # 两项时后者是唯一办法，不然两槽都按 uses 顺序解析出同一项。
+    # 每个位置与 slotModules.slots 中的顺序一一对应；空值保留为空槽。
     slot_entries: List[Dict[str, Any]] = []
     for raw in _seq(entry.get("modules")):
         if _is_map(raw):
@@ -353,8 +439,8 @@ def _screen_from_decl(
             slot_entry = {}
             module_id = _text(raw)
         if not module_id:
-            issues.add(where, "module", "槽位里有一项没有写模块 id")
-            return None
+            slot_entries.append({"module": ""})
+            continue
         slot_entry["module"] = module_id
         slot_entries.append(slot_entry)
     slot_entries = slot_entries[:MAX_SLOT_MODULES]
@@ -370,6 +456,9 @@ def _screen_from_decl(
     instances: List[Dict[str, Any]] = []
     for slot, slot_entry in enumerate(slot_entries):
         module_id = _text(slot_entry.get("module"))
+        if not module_id:
+            instances.append({"module": "", "tier": tier, "source": "", "payload": None})
+            continue
         module = modules.get(module_id)
         slot_where = "%s.%d" % (where, slot)
         if not _is_map(module):
@@ -396,10 +485,72 @@ def _screen_from_decl(
         "background": {
             "module": background_id,
             "tier": tier,
-            "options": _merge_options(background, entry),
+        "options": _merge_options(slot_module, entry),
         },
         "modules": instances,
     }
+
+
+def _theme_node_to_runtime(raw: Any, slot_modules: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalize the public theme tree into the renderer's resolved-plan input."""
+    if not _is_map(raw):
+        return {}
+    kind = _text(raw.get("kind"))
+    if kind == "group":
+        return {"group": _text(raw.get("group"))}
+    if kind == "module":
+        return {
+            "id": _text(raw.get("id")), "tier": "full",
+            "module": _text(raw.get("module")), "source": _text(raw.get("source")),
+            "options": raw.get("options") if _is_map(raw.get("options")) else {},
+            "data": raw.get("data") if _is_map(raw.get("data")) else {},
+        }
+    if kind == "slot-page":
+        slot_module_id = _text(raw.get("slotModule"))
+        slot_module = slot_modules.get(slot_module_id) or {}
+        slot_ids = _seq(slot_module.get("slots")) if _is_map(slot_module) else ()
+        contents = raw.get("contents") if _is_map(raw.get("contents")) else {}
+        slots: List[Any] = []
+        for slot_id in slot_ids:
+            entry = contents.get(slot_id)
+            if not _is_map(entry):
+                slots.append({"module": ""})
+            else:
+                slots.append(dict(entry))
+        return {
+            "id": _text(raw.get("id")),
+            "tier": tier_of(slot_module),
+            "background": slot_module_id,
+            "modules": slots,
+            "options": raw.get("options") if _is_map(raw.get("options")) else {},
+        }
+    return {}
+
+
+def _normalize_theme_manifest(manifest: Dict[str, Any]) -> Dict[str, Any]:
+    """Prepare a format-1 theme tree for the internal layout evaluator."""
+    if not isinstance(manifest.get("formatVersion"), int):
+        raise LayoutError("主题清单的 formatVersion 必须是整数")
+    groups = groups_of(manifest)
+    slot_modules = slot_modules_of(manifest)
+    normalized_groups: Dict[str, Dict[str, Any]] = {}
+    for group_id, definition in groups.items():
+        if not _is_map(definition):
+            continue
+        normalized_groups[group_id] = {
+            "motion": definition.get("motion"),
+            "items": [
+                _theme_node_to_runtime(node, slot_modules)
+                for node in _seq(definition.get("items"))
+            ],
+        }
+    out = dict(manifest)
+    out["groups"] = normalized_groups
+    out["_defaultItems"] = [
+        _theme_node_to_runtime(node, slot_modules)
+        for node in _seq(manifest.get("defaultPlan"))
+    ]
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -414,7 +565,7 @@ def _default_tree(
     issues: Issues,
     depth: int = 0,
     path: str = "",
-    inherited: str = "",
+    inherited: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     group = groups_of(manifest).get(group_id)
     where = path or group_id
@@ -429,6 +580,8 @@ def _default_tree(
     if not raw_items:
         issues.add(where, "group", "模块组「%s」是空的" % group_id)
         return None
+    own = motion_spec(group.get("motion"))
+    spec = own if own["name"] else (inherited or {})
 
     entries: List[Dict[str, Any]] = []
     for index, entry in enumerate(raw_items):
@@ -439,8 +592,7 @@ def _default_tree(
         nested = _text(entry.get("group"))
         if nested:
             child = _default_tree(
-                manifest, nested, items, order, issues, depth + 1, here,
-                _text(group.get("transition")) or inherited,
+                manifest, nested, items, order, issues, depth + 1, here, spec,
             )
             if child is not None:
                 entries.append({"kind": "group", "node": child})
@@ -454,13 +606,12 @@ def _default_tree(
 
     if not entries:
         return None
-    #: 组没写过渡就沿用父组的 —— 嵌套组通常是「大章套小节」，读者不该在
+    #: 组没写动效就沿用父组的 —— 嵌套组通常是「大章套小节」，读者不该在
     #: 章与节之间看到动画风格突然换掉。只有最外层的根组才回退到全局默认。
     return {
         "kind": "group",
         "id": group_id,
-        "transition": _text(group.get("transition")) or inherited or default_transition(manifest),
-        "transitionOptions": bool(group.get("transitionOptions")),
+        "motion": spec,
         "items": entries,
     }
 
@@ -469,33 +620,98 @@ def _default_tree(
 # 过渡解析
 # --------------------------------------------------------------------------
 
-def _flatten(node: Dict[str, Any], out: List[Dict[str, Any]], inherited: str) -> None:
-    """把树压成屏列表，同时记下每屏的归属组与归属组的过渡。"""
-    transition = _text(node.get("transition")) or inherited
-    for entry in node.get("items") or ():
+def _flatten(
+    node: Dict[str, Any],
+    out: List[Dict[str, Any]],
+    inherited: Dict[str, Any],
+    path: str = "",
+) -> None:
+    """把树压成屏列表，同时记下每屏的归属分段与分段的动效规格。
+
+    `path` 是**分段节点的树内地址**，用来区分「两个恰好同名的分段」：plan 里可以
+    连续出现两个 `chapter-two`，也可以连续出现两个匿名分段，它们是两段而不是一段。
+    旧实现拿组 id 当分段身份，这两种情况都会被并成一段（交界处的切口就消失了），
+    所以这里用地址而不是 id 来判「相邻两屏是否同段」。
+    """
+    own = motion_spec(node.get("motion"))
+    spec = own if own["name"] else inherited
+    here = path or "root"
+    for index, entry in enumerate(node.get("items") or ()):
+        child = "%s.%d" % (here, index)
         if entry.get("kind") == "group":
-            _flatten(entry.get("node") or {}, out, transition)
+            _flatten(entry.get("node") or {}, out, spec, child)
             continue
         screen = dict(entry.get("node") or {})
-        screen["_owner"] = _text(node.get("id"))
-        screen["_ownerTransition"] = transition
+        screen["_owner"] = here
+        screen["_ownerId"] = _text(node.get("id"))
+        screen["_motion"] = spec
         out.append(screen)
 
 
-def _assign_transitions(scenes: List[Dict[str, Any]], fallback: str) -> None:
-    """唯一规则：相邻两屏归属同一组就用该组过渡；不同组就用默认过渡。"""
+def _assign_motion(
+    scenes: List[Dict[str, Any]],
+    manifest: Dict[str, Any],
+    fallback: str,
+) -> None:
+    """给每屏算出它的动效与所在分段的边界位置。
+
+    分段的判定是「相邻两屏归属同一个组」：同一段内按 `sequence[段内序号]` 取动效，
+    段的交界处（也就是相邻两屏不属于同一组的位置）用 `defaultMotion` 打一记切口 ——
+    读者在这里应该感到「翻了一章」，而不是被继续推着走。
+
+    例外：段自己声明了 `sequence` 时，段序就是作者对每一屏的明确安排，
+    此时段首屏也按序列走，不再被默认动效覆盖。
+    """
     owners = [scene.get("_owner") for scene in scenes]
+    #  先把每一段的首尾算出来：sequence 要按「段内第几屏」取，
+    #  而压平之后只剩「相邻是否同段」，看不出段有多长。
+    runs: List[Tuple[int, int]] = []
+    start = 0
+    for index in range(1, len(scenes)):
+        if owners[index] != owners[index - 1]:
+            runs.append((start, index - 1))
+            start = index
+    if scenes:
+        runs.append((start, len(scenes) - 1))
+    span = {}
+    for first, last in runs:
+        for index in range(first, last + 1):
+            span[index] = (first, last)
+
     for index, scene in enumerate(scenes):
-        own = scene.pop("_ownerTransition", fallback) or fallback
-        owner = scene.pop("_owner", None)
-        #: 组 id 与组自己的过渡一并带出去：编辑器把自定义版式物化（插屏/删屏）
-        #: 时要靠它们精确还原分组。压平之后就再也拿不回来了（屏级等价但分组不等价）。
+        spec = scene.pop("_motion", None) or {}
+        #: `_owner` 是分段节点的树内地址（判身份用），`_ownerId` 是它声明的组名
+        #: （给编辑器还原分段用，匿名分段为空串）。
+        scene.pop("_owner", None)
+        owner = scene.pop("_ownerId", None)
+        first, last = span.get(index, (index, index))
+        offset = index - first
+        sequence = spec.get("sequence") or []
+        if sequence:
+            name = _motion_at(spec, offset, fallback)
+        elif index == 0 or first == index:
+            #: 段首屏：全局首屏用本段的动效，其余段首用 fallback（默认动效）——
+            #: 「跨进新的一段」用一次硬切，读者能感觉到翻了一章；段内其余屏用段自己的动效。
+            #: 想让某段首屏也用别的动效，就写 sequence（sequence[0] 正是段首屏）。
+            name = (spec.get("name") or fallback) if index == 0 else fallback
+        else:
+            name = _motion_at(spec, offset, fallback)
+        #: 组 id 与段边界一并带出去：编辑器物化自定义版式时要靠它们精确还原分组，
+        #: 主题要靠 groupBoundary 决定「这一屏是接上还是断开」。
         scene["group"] = owner or ""
-        scene["groupTransition"] = own
-        if index == 0:
-            scene["transition"] = own
-            continue
-        scene["transition"] = own if owners[index - 1] == owners[index] else fallback
+        if last == first:
+            scene["groupBoundary"] = "cut"
+        elif index == first:
+            scene["groupBoundary"] = "start"
+        elif index == last:
+            scene["groupBoundary"] = "end"
+        else:
+            scene["groupBoundary"] = "inside"
+        scene["motion"] = {
+            "name": name,
+            "css": motion_css(manifest, name),
+            "params": dict(spec.get("params") or {}),
+        }
 
 
 # --------------------------------------------------------------------------
@@ -535,7 +751,7 @@ def normalize_plan(plan: Any, theme_id: str) -> Dict[str, Any]:
                 continue
             entry: Dict[str, Any] = {}
             #  source：这一块改画哪一项（§5.3「换模块不切 custom」与 §5.4.3 的
-            #  「用哪一项」下拉都落在这一条上）。能不能接由布局引擎按模块 uses 校验，
+            #  「用哪一项」下拉都落在这一条上）。能不能接由布局引擎按模块 accepts 校验，
             #  这里只收形状 —— plan 是用户可手改的文件，收形状时不该替他判业务。
             source = _text(value.get("source"))
             if source:
@@ -556,16 +772,24 @@ def normalize_plan(plan: Any, theme_id: str) -> Dict[str, Any]:
 
 
 def _clean_plan_item(raw: Dict[str, Any]) -> Dict[str, Any]:
-    """递归裁一条 plan 节点：要么是组，要么是一屏。"""
+    """递归裁一条 plan 节点：要么是分段，要么是一屏。
+
+    判定只看形状：带 `items` 的就是分段。分段可以引用清单里的组（`group`），
+    也可以不引用（匿名分段，编辑器把一串原本连着的屏物化出来时就是这种）——
+    后者过去靠伪造 `custom-*` 假组名表达，现在直接省掉 group 这一个键。
+    """
     nested = _text(raw.get("group"))
-    if nested:
+    children_raw = _seq(raw.get("items"))
+    if nested or children_raw:
         children = [
-            _clean_plan_item(item) for item in _seq(raw.get("items")) if _is_map(item)
+            _clean_plan_item(item) for item in children_raw if _is_map(item)
         ]
-        out: Dict[str, Any] = {"group": nested, "items": children[:MAX_SCENES]}
-        transition = _text(raw.get("transition"))
-        if transition:
-            out["transition"] = transition
+        out: Dict[str, Any] = {"items": children[:MAX_SCENES]}
+        if nested:
+            out = {"group": nested, "items": children[:MAX_SCENES]}
+        motion = motion_spec(raw.get("motion"))
+        if motion["name"] or motion["sequence"] or motion["params"]:
+            out["motion"] = motion
         return out
 
     tier = _text(raw.get("tier"))
@@ -594,8 +818,7 @@ def _clean_plan_item(raw: Dict[str, Any]) -> Dict[str, Any]:
                     slot["data"] = values.sanitize(entry.get("data"))
                 if _is_map(entry.get("options")):
                     slot["options"] = dict(entry.get("options"))
-                if slot["module"]:
-                    cleaned_slots.append(slot)
+                cleaned_slots.append(slot)
                 continue
             name = _text(entry)
             if name:
@@ -617,37 +840,39 @@ def _plan_tree(
 ) -> Optional[Dict[str, Any]]:
     """custom 模式：用户存下来的整棵树，逐屏按清单校验后重建。"""
 
-    def walk(nodes: List[Dict[str, Any]], depth: int, path: str, inherited: str) -> List[Dict[str, Any]]:
+    def walk(
+        nodes: List[Dict[str, Any]],
+        depth: int,
+        path: str,
+        inherited: Dict[str, Any],
+    ) -> List[Dict[str, Any]]:
         out: List[Dict[str, Any]] = []
         for index, raw in enumerate(nodes):
             here = "%s.%d" % (path, index) if path else "%d" % index
             nested = _text(raw.get("group"))
-            if nested:
+            children = [item for item in _seq(raw.get("items")) if _is_map(item)]
+            if nested or children:
                 if depth >= MAX_DEPTH:
                     issues.add(here, "depth", "模块组嵌套超过 %d 层" % MAX_DEPTH)
                     continue
-                children = [item for item in _seq(raw.get("items")) if _is_map(item)]
                 declared = groups_of(manifest).get(nested) or {}
-                #: 与 _default_tree 同一条规则：没写就沿用父组，根组才回退默认。
-                owner = (
-                    _text(raw.get("transition"))
-                    or _text(declared.get("transition"))
-                    or inherited
-                    or default_transition(manifest)
-                )
-                inner = walk(children, depth + 1, here, owner)
+                #: 与 _default_tree 同一条规则：没写就沿用父段，根段才回退默认。
+                #: 分段自己的声明优先于清单里同名组的声明 —— 用户在编辑器里
+                #: 改过这一段的动效，存下来的就该是这一份。
+                own = motion_spec(raw.get("motion"))
+                spec = own if own["name"] else motion_spec(declared.get("motion"))
+                if not spec["name"]:
+                    spec = inherited
+                inner = walk(children, depth + 1, here, spec)
                 if not inner:
-                    issues.add(here, "group", "模块组「%s」是空的，已跳过" % nested)
+                    issues.add(here, "group", "分段「%s」是空的，已跳过" % (nested or here))
                     continue
                 out.append({
                     "kind": "group",
                     "node": {
                         "kind": "group",
                         "id": nested,
-                        "transition": owner,
-                        "transitionOptions": bool(
-                            raw.get("transitionOptions") or declared.get("transitionOptions")
-                        ),
+                        "motion": spec,
                         "items": inner,
                     },
                 })
@@ -662,14 +887,13 @@ def _plan_tree(
                 out.append({"kind": "screen", "node": screen})
         return out
 
-    entries = walk(raw_items, 0, "", "")
+    entries = walk(raw_items, 0, "", motion_spec(None))
     if not entries:
         return None
     return {
         "kind": "group",
-        "id": "custom",
-        "transition": default_transition(manifest),
-        "transitionOptions": False,
+        "id": "",
+        "motion": motion_spec(None),
         "items": entries,
     }
 
@@ -682,7 +906,7 @@ def _apply_overrides(
     order: List[str],
     issues: Issues,
 ) -> None:
-    """default 模式：按实例 id 把 overrides 合进树。合不上的丢弃并记账（§8）。"""
+    """default 模式：按实例 id 把 overrides 合进树。合不上的丢弃并记账（§6.6 issues）。"""
 
     def patch(instance: Dict[str, Any], candidate: str) -> bool:
         raw = overrides.get(candidate)
@@ -697,8 +921,8 @@ def _apply_overrides(
             if not _is_map(module):
                 issues.add(candidate, "source", "主题里没有「%s」这个模块" % module_id)
             else:
-                #  能不能接由这一层按模块 uses 判：装饰模块不接受数据源、
-                #  不在 uses 里的项接不了、没数据的项也接不了 —— 三种都由 resolve_source
+                #  能不能接由这一层按模块 accepts 判：不在规则里的项接不了、
+                #  没数据的项也接不了 —— 两种都由 resolve_source
                 #  给出人话原因，这里原样记进 issues。
                 source, reason = resolve_source(module, wanted, items, order)
                 if reason:
@@ -761,20 +985,44 @@ def build(
     plan: Any = None,
     items: Any = None,
     order: Any = None,
+    viewport: str = VIEWPORT_DECK,
 ) -> Dict[str, Any]:
     """把清单与 plan 合成可渲染的屏树。
 
-    返回 {theme, mode, standard, transition, scenes, issues}。
-    scenes 是扁平列表，每屏的 transition 已算好，主题不需要再理解嵌套。
+    返回 {theme, mode, standard, motion, viewport, scenes, issues}。
+    scenes 是扁平列表，每屏的 motion 与 groupBoundary 已算好，主题不需要再理解嵌套。
+    viewport 是给舞台的读数：`deck` = 成品的整屏翻页，`flat` = 编辑器里的长条预览。
     """
     if not _is_map(manifest):
         raise LayoutError("主题清单不是一个对象")
 
-    standard = manifest.get("standard")
-    if standard not in (STANDARD, "1", 1):
+    standard = manifest.get("formatVersion")
+    #: 只认整数 1。字符串 "1" 曾经被放行过，但契约 v4 起「一个概念只有一种写法」，
+    #: 而且 `_normalize_theme_manifest` 本来就只认整数——两处判断不一致时，
+    #: 作者会拿到一句「缺少 formatVersion」的误导信息（明明写了，只是写成了字符串）。
+    if not isinstance(standard, int) or isinstance(standard, bool):
         raise LayoutError(
-            "主题清单要求的标准版本是 %s，本程序只支持 %d" % (standard, STANDARD)
+            "主题清单的 formatVersion 必须是整数 %d，现在是 %s"
+            % (STANDARD, type(standard).__name__)
         )
+    if standard != STANDARD:
+        raise LayoutError(
+            "主题清单格式版本是 %s，本程序只支持 %d" % (standard, STANDARD)
+        )
+
+    manifest = _normalize_theme_manifest(manifest)
+    if "defaultPlan" not in manifest:
+        raise LayoutError("主题清单缺少 defaultPlan")
+    manifest_groups = groups_of(manifest)
+    default_items = manifest.get("_defaultItems") or []
+    default_root = "__default__"
+    if len(default_items) == 1 and default_items[0].get("group"):
+        default_root = _text(default_items[0].get("group"))
+    else:
+        manifest_groups[default_root] = {
+            "motion": motion_spec({"name": default_motion(manifest)}),
+            "items": default_items,
+        }
 
     item_map: Dict[str, Any] = items if _is_map(items) else {}
     item_order = [name for name in (_text(entry) for entry in _seq(order)) if name]
@@ -783,7 +1031,7 @@ def build(
 
     theme_id = _text(manifest.get("id"))
     issues = Issues()
-    fallback = default_transition(manifest)
+    fallback = default_motion(manifest)
     normalized = normalize_plan(plan, theme_id)
 
     node: Optional[Dict[str, Any]] = None
@@ -803,10 +1051,7 @@ def build(
 
     if node is None:
         mode = MODE_DEFAULT
-        layout_id = _text(manifest.get("layout"))
-        if not layout_id:
-            raise LayoutError("主题清单没有 layout")
-        node = _default_tree(manifest, layout_id, item_map, item_order, issues)
+        node = _default_tree(manifest, default_root, item_map, item_order, issues)
         if node is None:
             detail = "；".join(issue["message"] for issue in issues[:3]) or "没有可用的屏"
             raise LayoutError("主题的默认版式无法解析：%s" % detail)
@@ -816,8 +1061,8 @@ def build(
             )
 
     scenes: List[Dict[str, Any]] = []
-    _flatten(node, scenes, fallback)
-    _assign_transitions(scenes, fallback)
+    _flatten(node, scenes, motion_spec(None))
+    _assign_motion(scenes, manifest, fallback)
 
     for index, scene in enumerate(scenes):
         scene["index"] = index
@@ -827,7 +1072,8 @@ def build(
         "theme": theme_id,
         "mode": mode,
         "standard": STANDARD,
-        "transition": fallback,
+        "motion": motion_spec({"name": fallback}),
+        "viewport": VIEWPORT_FLAT if viewport == VIEWPORT_FLAT else VIEWPORT_DECK,
         "scenes": scenes,
         "issues": list(issues),
     }

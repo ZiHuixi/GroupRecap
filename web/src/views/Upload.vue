@@ -74,7 +74,7 @@ const PRIVACY_OPTIONS: { value: PrivacyMode; label: string; hint: string }[] = [
   {
     value: 'share',
     label: '分享',
-    hint: '隐藏群号、QQ 号、资源链接、文件名'
+    hint: '隐藏群号、QQ 号、文件名'
   },
   {
     value: 'public',

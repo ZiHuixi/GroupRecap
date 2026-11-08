@@ -41,7 +41,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..core.extra import ExtraBoards
 from ..core.segment import is_emoji_char
-from ..core.stats import LeaderboardSet
+from ..core.stats import SenderStats
 from ..core.words import WordEntry
 from ..ingest.filters import FilterStats
 from ..ingest.identity import IdentityIndex
@@ -149,13 +149,13 @@ def is_emoji_word(word: str) -> bool:
 
 def _sender_payload(
     identity: IdentityIndex,
-    boards: LeaderboardSet,
+    sender_stats: SenderStats,
     bot_keys: Sequence[str],
 ) -> List[Dict[str, Any]]:
     bots = set(bot_keys)
     rows: List[Dict[str, Any]] = []
     for key, sender in identity.senders.items():
-        bucket = boards.sender_stats.get(key)
+        bucket = sender_stats.sender_stats.get(key)
         rows.append(
             {
                 "key": key,
@@ -200,7 +200,7 @@ def _word_payload(words: Sequence[WordEntry]) -> List[Dict[str, Any]]:
 def build_report(
     export: QceExport,
     identity: IdentityIndex,
-    boards: LeaderboardSet,
+    sender_stats: SenderStats,
     words: Sequence[WordEntry],
     stats: FilterStats,
     timings: TimingBreakdown,
@@ -223,7 +223,7 @@ def build_report(
     """组装最终 report.json。
 
     参数里只有前六个是必需的，其余都是「算出来了就传、没算就是空」：
-    这样 Phase A（只要 14 个榜）与 Phase B（加梗与接龙）能用同一个函数，
+    这样 Phase A（只要人名单与分布）与 Phase B（加梗与接龙）能用同一个函数，
     不用维护两份组装逻辑。
 
     @@emoji@@ 由 app/core/emoji.py 的 mine_emoji 产出（契约见
@@ -237,7 +237,7 @@ def build_report(
     """
 
     started = time.perf_counter()
-    analyzed = boards.total_messages
+    analyzed = sender_stats.total_messages
 
     merged_detail = []
     for key in identity.merged_keys:
@@ -297,11 +297,11 @@ def build_report(
             "warnings": warning_list,
         },
         "topWords": _word_payload(words),
-        "hourDistribution": list(boards.hour_distribution),
+        "hourDistribution": list(sender_stats.hour_distribution),
         "monthDistribution": list(months) if months is not None else [0] * 12,
         "weekdayDistribution": list(weekdays) if weekdays is not None else [0] * 7,
         "avatars": avatars or {},
-        "senders": _sender_payload(identity, boards, bot_keys),
+        "senders": _sender_payload(identity, sender_stats, bot_keys),
     }
 
     # 剔除复读后的热词：算出来了才给，没算就不放这个键（前端会自己回退）

@@ -166,6 +166,7 @@ def _repetitive(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             continue
         unique[key].add(_digest(msg.text.strip()))
     floor = max(5, sample_min(ctx))
+    ctx.declare_floor(floor)
     scored: Dict[str, float] = {}
     for key, bucket in ctx.per.items():
         if bucket.count < floor:
@@ -174,7 +175,7 @@ def _repetitive(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         scored[key] = 1.0 - ratio(distinct, bucket.count)
     if not scored:
         return None
-    rows = rank_rows(ctx, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), top=20)
+    rows = rank_rows(ctx, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), top=20, min_n=floor)
     note = "重复率 = 1 − 不同正文条数 ÷ 总条数；只算发言 ≥%d 条的人" % floor
     return rank_payload(rows, unit="%", note=note, total=len(scored))
 

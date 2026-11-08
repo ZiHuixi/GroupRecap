@@ -188,11 +188,13 @@ def copy_templates() -> None:
 
     src = ROOT / "templates"
     dst = DIST / NAME / "templates"
-    # 契约 v3 起主题是可换的（ring / grid / min），没有哪个 id 是固定的，
-    # 所以这里只验「至少有一份完整主题」，不再点名具体目录。
+    # 主题是可换的（现在只有 ring），没有哪个 id 是固定的，所以这里只验
+    # 「至少有一份完整主题」，不再点名具体目录。
+    # 判据是 manifest.json 而不是 index.html：契约 v4 起入口 HTML 的文件名由
+    # 清单的 entry.document 决定，写死 index.html 会把改了入口名的主题挡在外面。
     todo = [
         p for p in sorted(src.iterdir())
-        if p.is_dir() and not p.name.startswith(("_", ".")) and (p / "index.html").is_file()
+        if p.is_dir() and not p.name.startswith(("_", ".")) and (p / "manifest.json").is_file()
     ]
     if not todo:
         raise SystemExit(f"[build] templates/ 下一份主题都没有：{src}")
@@ -200,8 +202,12 @@ def copy_templates() -> None:
     if dst.exists():
         shutil.rmtree(dst)
     # _toolkit 是设计期工具箱（规范 / 提示词 / 生成器 / 数据包，约 2.1 MiB），
-    # 运行时一行都不读；_shared 必须留，主题靠它渲染。
-    shutil.copytree(src, dst, ignore=shutil.ignore_patterns("_toolkit", "__pycache__"))
+    # 运行时一行都不读；_workshop 是主题开发工作区（脚手架 / 半成品 / 截图 / 用户
+    # 投放的参考图），同样一行都不读 —— 但它**随时可能装着别人做了一半的主题**，
+    # 漏进包里就是既多几十 MB 又把草稿发出去。_shared 必须留，主题靠它渲染。
+    shutil.copytree(
+        src, dst, ignore=shutil.ignore_patterns("_toolkit", "_workshop", "__pycache__")
+    )
     total = sum(f.stat().st_size for f in dst.rglob("*") if f.is_file())
     print(f"[build] 已复制 templates -> {dst}（{total / 1024:.1f} KiB），主题：{names}")
 
@@ -219,8 +225,14 @@ def make_zip(ver: str) -> Path:
     started = time.time()
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for file in sorted(src.rglob("*")):
-            if file.is_file():
-                zf.write(file, arcname=str(Path(NAME) / file.relative_to(src)))
+            if not file.is_file():
+                continue
+            # 运行期产物不进包：jieba 第一次分词会在**当前工作目录**写一个
+            # 9 MB 的 jieba.cache（.gitignore 已忽略同名文件）。只要构建前
+            # 从这个目录启动过一次程序，它就会躺在这里被压进 zip 里。
+            if file.suffix == ".cache":
+                continue
+            zf.write(file, arcname=str(Path(NAME) / file.relative_to(src)))
     print(f"[build] zip 用时 {time.time() - started:.1f}s")
     return target
 

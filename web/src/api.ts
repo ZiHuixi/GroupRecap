@@ -4,9 +4,9 @@
 
 import type {
   BlockCatalog,
-  LayoutInstance, LayoutResult, LayoutScene, ParamsPayload, PersonDetail, PersonList, Plan,
+  LayoutInstance, LayoutResult, LayoutScene, MotionSpec, ParamsPayload, PersonDetail, PersonList, Plan,
   PlanOps, PrimCapability, ReanalyzeResult, Report,
-  ThemeBackground, ThemeCatalog, ThemeGroup, ThemeModule, ThemeOption, TopWord, WordPair
+  ThemeCatalog, ThemeGroup, ThemeModule, ThemeOption, ThemeSlotModule, TopWord, WordPair
 } from './types'
 
 export const API_BASE = '/api'
@@ -631,14 +631,14 @@ export interface TemplateInfo {
   name: string
   tagline?: string
   version?: string
-  /** 清单的标准版本，只可能是 1 */
+  /** 模板包格式版本，只可能是 1 */
   standard?: string
   /** 默认版式一共几屏（只看结构，不看数据） */
   scenes?: number
   /** 声明了几个内容模块 */
   modules?: number
-  /** 声明了几个背景模块 */
-  backgrounds?: number
+  /** 声明了几个整页槽位模块 */
+  slotModules?: number
   /** 声明了几个模块组 */
   groups?: number
   accent?: string
@@ -671,7 +671,7 @@ function readFacade(x: Record<string, unknown>): TemplateInfo {
     standard: String(x.standard ?? ''),
     scenes: Number(x.scenes) || 0,
     modules: Number(x.modules) || 0,
-    backgrounds: Number(x.backgrounds) || 0,
+    slotModules: Number(x.slotModules) || 0,
     groups: Number(x.groups) || 0,
     accent: String(x.accent ?? ''),
     accent2: String(x.accent2 ?? '')
@@ -732,7 +732,7 @@ function readOptions(raw: unknown): Record<string, ThemeOption> {
 
 function readCatalog(raw: unknown): ThemeCatalog {
   const empty: ThemeCatalog = {
-    modules: [], backgrounds: [], groups: [], transitions: [], defaultTransition: '', layout: '',
+    modules: [], slotModules: [], groups: [], motions: [], defaultMotion: '', defaultPlan: [], page: { width: 390, height: 844 },
   }
   if (!raw || typeof raw !== 'object') return empty
   const row = raw as Record<string, unknown>
@@ -746,23 +746,28 @@ function readCatalog(raw: unknown): ThemeCatalog {
       if (!id || !['full', 'half', 'third'].includes(tier)) continue
       modules.push({
         id,
+        kind: m.kind === 'template' ? 'template' : 'compatible',
         tier: tier as ThemeModule['tier'],
         label: String(m.label ?? ''),
-        uses: readStrings(m.uses),
+        renderer: String(m.renderer ?? ''),
+        inputs: m.inputs && typeof m.inputs === 'object' ? Object.fromEntries(
+          Object.entries(m.inputs as Record<string, unknown>).map(([key, value]) => [key, String(value)])
+        ) : {},
+        accepts: readStrings(m.accepts),
         options: readOptions(m.options),
         data: (m.data && typeof m.data === 'object' ? m.data : undefined) as ThemeModule['data']
       })
     }
   }
-  const backgrounds: ThemeBackground[] = []
-  if (Array.isArray(row.backgrounds)) {
-    for (const item of row.backgrounds) {
+  const slotModules: ThemeSlotModule[] = []
+  if (Array.isArray(row.slotModules)) {
+    for (const item of row.slotModules) {
       if (!item || typeof item !== 'object') continue
       const b = item as Record<string, unknown>
       const id = String(b.id ?? '').trim()
       const tier = String(b.tier ?? '')
       if (!id || !['half', 'third'].includes(tier)) continue
-      backgrounds.push({ id, tier: tier as ThemeBackground['tier'], label: String(b.label ?? '') })
+      slotModules.push({ id, tier: tier as ThemeSlotModule['tier'], label: String(b.label ?? ''), renderer: String(b.renderer ?? ''), slots: readStrings(b.slots) })
     }
   }
   const groups: ThemeGroup[] = []
@@ -774,18 +779,22 @@ function readCatalog(raw: unknown): ThemeCatalog {
       if (!id) continue
       groups.push({
         id,
-        transition: String(g.transition ?? ''),
-        transitionOptions: Boolean(g.transitionOptions)
+        name: String(g.name ?? id),
+        motion: readMotion(g.motion),
+        items: Array.isArray(g.items) ? g.items as Record<string, unknown>[] : []
       })
     }
   }
   return {
     modules,
-    backgrounds,
+    slotModules,
     groups,
-    transitions: readStrings(row.transitions),
-    defaultTransition: String(row.defaultTransition ?? ''),
-    layout: String(row.layout ?? '')
+    motions: readStrings(row.motions),
+    defaultMotion: String(row.defaultMotion ?? ''),
+    defaultPlan: Array.isArray(row.defaultPlan) ? row.defaultPlan as Record<string, unknown>[] : [],
+    page: row.page && typeof row.page === 'object'
+      ? { width: Number((row.page as Record<string, unknown>).width) || 390, height: Number((row.page as Record<string, unknown>).height) || 844 }
+      : { width: 390, height: 844 }
   }
 }
 
@@ -944,7 +953,10 @@ function readLayout(raw: any): LayoutResult {
     theme: String(o.theme ?? ''),
     mode: o.mode === 'custom' ? 'custom' : 'default',
     standard: Number(o.standard) || 1,
-    transition: String(o.transition ?? ''),
+    motion: readMotion(o.motion),
+    //: 后端给 deck / flat 两个读数；认不出来按 deck 走（成品那条路更保守：
+    //: 主题接管滚动是它自己的事，编辑器那条接口会明确给 flat）。
+    viewport: o.viewport === 'flat' ? 'flat' : 'deck',
     scenes: asList(o.scenes).map(readScene),
     issues: asList(o.issues).map((x: any) => {
       const it = asMap(x)
@@ -962,14 +974,20 @@ function readLayout(raw: any): LayoutResult {
 function readScene(raw: any): LayoutScene {
   const s = asMap(raw)
   const bg = asMap(s.background)
+  const boundary = String(s.groupBoundary ?? '')
+  const spec = readMotion(s.motion)
   return {
     id: String(s.id ?? ''),
     no: String(s.no ?? ''),
     index: Number(s.index) || 0,
     tier: s.tier === 'full' || s.tier === 'third' ? s.tier : 'half',
-    transition: String(s.transition ?? ''),
+    motion: {
+      name: spec.name,
+      css: String(asMap(s.motion).css ?? ''),
+      params: spec.params ?? {}
+    },
     group: String(s.group ?? ''),
-    groupTransition: String(s.groupTransition ?? ''),
+    groupBoundary: boundary === 'start' || boundary === 'inside' || boundary === 'end' ? boundary : 'cut',
     background: s.background && typeof s.background === 'object'
       ? {
           module: String(bg.module ?? ''),
@@ -978,6 +996,17 @@ function readScene(raw: any): LayoutScene {
         }
       : null,
     modules: asList(s.modules).map(readInstance)
+  }
+}
+
+/** 动效规格：字符串简写等价于 `{ name }`，认不出就退成空名（后端会按 fallback 处理）。 */
+function readMotion(raw: unknown): MotionSpec {
+  if (typeof raw === 'string') return { name: raw.trim(), sequence: [], params: {} }
+  const m = asMap(raw)
+  return {
+    name: String(m.name ?? ''),
+    sequence: readStrings(m.sequence),
+    params: asMap(m.params)
   }
 }
 

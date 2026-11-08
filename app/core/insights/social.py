@@ -99,11 +99,20 @@ def _focus(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             out_max[source] = value
             out_top[source] = target
     floor = sample_min(ctx)
+    ctx.declare_floor(floor)
     scored: Dict[str, Any] = {}
     for key, total in out_total.items():
         if ctx.count_of(key) < floor or total <= 0:
             continue
         scored[key] = ratio(out_max.get(key, 0), total)
+    #: 台账给全员（门槛之外的补 null + n），x 里放「主要找谁」。
+    ctx.offer(
+        {key: round(value, 3) for key, value in scored.items()},
+        unit="",
+        min_n=floor,
+        fmt=pct,
+        extra_of=lambda key: {"target": out_top.get(key, ""), "targetName": ctx.name_of(out_top.get(key, ""))} if out_top.get(key) else None,
+    )
     rows = []
     ordered = sorted(scored.items(), key=lambda kv: (-kv[1], ctx.sort_key(kv[0])))
     for index, (key, value) in enumerate(ordered[:30]):
@@ -134,12 +143,13 @@ def _cited(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """被引用率：被回复数 ÷ 发言数。"""
 
     floor = sample_min(ctx)
+    ctx.declare_floor(floor)
     scored: Dict[str, Any] = {}
     for key, bucket in ctx.per.items():
         if bucket.count < floor:
             continue
         scored[key] = ratio(bucket.replied, bucket.count)
-    rows = rank_rows(ctx, scored, unit="", fmt=pct, top=30)
+    rows = rank_rows(ctx, scored, unit="", fmt=pct, top=30, min_n=floor)
     if not rows:
         return None
     overall = ratio(sum(b.replied for b in ctx.per.values()), ctx.total)
@@ -375,6 +385,12 @@ def _isolated(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     picked = [key for key in ctx.per if degree.get(key, 0) <= threshold]
     if not picked:
         return None
+    #: 台账给全员（度数天然可 0），x 里放发言条数。
+    ctx.offer(
+        {key: float(degree.get(key, 0)) for key in ctx.per},
+        unit="个",
+        extra_of=lambda key: {"messages": ctx.count_of(key)},
+    )
     picked.sort(key=lambda key: (degree.get(key, 0), -ctx.count_of(key), ctx.identity.sort_key(key)))
     rows: List[Dict[str, Any]] = []
     for index, key in enumerate(picked[:30]):

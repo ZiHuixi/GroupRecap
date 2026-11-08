@@ -34,13 +34,22 @@ const rows = computed(() => {
       rank: Number(entry.rank) || i + 1,
       name: String(entry.name ?? entry.uin ?? '未知'),
       uin: String(entry.uin ?? ''),
-      display: entry.display || (props.format ? props.format(value) : num(value) + (props.unit ? ' ' + props.unit : '')),
+      display: withFilename(
+        entry.display || (props.format ? props.format(value) : num(value) + (props.unit ? ' ' + props.unit : '')),
+        entry
+      ),
       avatarSrc: props.avatar ? props.avatar(entry) : '',
       value,
       ratio: value / max
     }
   })
 })
+
+/** 文件名是独立键（给隐私裁剪留的），展示时再拼回去。 */
+function withFilename(display: string, entry: BoardEntry): string {
+  const name = String(entry.filename ?? '').trim()
+  return name ? display + ' · ' + name : display
+}
 
 const restCount = computed(() => Math.max(0, props.entries.length - rows.value.length))
 

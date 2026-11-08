@@ -47,6 +47,8 @@ def _hour_bucket(hour: int) -> str:
 
 
 def _active_keys(ctx: InsightContext) -> List[str]:
+    #: 这是跨项共用的辅助函数，不在这里声明门槛 —— 声明必须写在项函数自己身上，
+    #: 否则门槛会被记到「恰好调用它的那一项」而不是真正定义它的项。
     floor = max(5, sample_min(ctx))
     return [key for key, bucket in ctx.per.items() if bucket.count >= floor]
 
@@ -282,6 +284,7 @@ def _dead_air_bond(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if following > DEAD_AIR_SECONDS * 1000:
             dead[key] += 1
     floor = max(5, sample_min(ctx))
+    ctx.declare_floor(floor)
     scored = {
         key: ratio(dead.get(key, 0), value)
         for key, value in chance.items()

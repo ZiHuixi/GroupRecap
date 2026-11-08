@@ -3,7 +3,8 @@
 
 这个模块**不碰版式、不碰数据**：
 
-* 哪一项进报告、画成什么样，全部由主题的 ``uses`` 决定（见 docs/THEME-CONTRACT.md §3.4）；
+* 哪一项进报告、画成什么样，全部由主题的 ``accepts`` / ``inputs`` 决定
+  （见 docs/REPORT-TEMPLATE-EDITOR-STANDARD.md §3.2）；
 * 一项的数据怎么裁，全部由 ``app/render/values.py`` 的值级操作决定；
 * 版式怎么排，全部由 ``app/render/layout.py`` 解析。
 

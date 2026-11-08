@@ -14,6 +14,11 @@
     python templates/_toolkit/dataset/make_corpus.py            # 只造语料
     python templates/_toolkit/dataset/make_corpus.py --report    # 再跑一遍流水线出报告
 
+报告默认按 **private（原样）** 生成 —— 主题作者要在这份数据上看到所有分支，
+包括文件名、群名这些 `share` / `public` 档会抹掉的字段。想验脱敏后的样子：
+
+    python templates/_toolkit/dataset/make_corpus.py --report --privacy share --out /tmp/x
+
 产物：
 
     corpus.json   合成导出（QCE 格式，能直接喂给 app.pipeline.run_analysis）
@@ -774,8 +779,14 @@ def write_corpus(path: Path, messages: List[Dict[str, Any]]) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
-def build_report(corpus_path: Path, out_path: Path) -> Dict[str, Any]:
-    """跑真实流水线。这里**不复制任何逻辑** —— 报告长什么样由产品代码说了算。"""
+def build_report(corpus_path: Path, out_path: Path, privacy: str = "private") -> Dict[str, Any]:
+    """跑真实流水线。这里**不复制任何逻辑** —— 报告长什么样由产品代码说了算。
+
+    `privacy` 决定这份数据包走哪一档裁剪。**默认 private（原样）**，因为主题作者
+    要在数据包上看到**所有**分支：`share` / `public` 档会把文件名抹成空串、把群名
+    换成空值，作者照着这种数据写完主题，一上真实报告就发现「文件名那一行根本不显示」。
+    想验脱敏后的样子，显式传 `--privacy share` / `--privacy public` 另存一份。
+    """
 
     from app.pipeline import AnalyzeOptions, run_analysis
 
@@ -795,7 +806,7 @@ def build_report(corpus_path: Path, out_path: Path) -> Dict[str, Any]:
         with_emoji=True,
         #: bot 识别开着但**不剔除**：cross.botHuman 要看到机器人才有数。
         drop_bots=False,
-        privacy_mode="public",
+        privacy_mode=privacy,
         title=GROUP_NAME + " · 年度报告",
     )
     run_analysis(str(corpus_path), options=options, report_id="dataset01", output_path=str(out_path))
@@ -822,6 +833,13 @@ def main() -> int:
     parser.add_argument("--report", action="store_true", help="顺带跑一遍流水线生成 report.json")
     parser.add_argument("--out", default=str(HERE), help="产物目录，默认是本文件所在目录")
     parser.add_argument("--seed", type=int, default=SEED, help="随机种子，默认 %d" % SEED)
+    parser.add_argument(
+        "--privacy",
+        default="private",
+        choices=("private", "share", "public"),
+        help="生成报告时按哪一档裁剪；默认 private（原样），"
+        "想验脱敏后的样子显式传 share / public",
+    )
     args = parser.parse_args()
 
     out = Path(args.out)
@@ -833,7 +851,7 @@ def main() -> int:
 
     if args.report:
         report_path = out / "report.json"
-        report = build_report(corpus_path, report_path)
+        report = build_report(corpus_path, report_path, args.privacy)
         items = report.get("blocks", {}).get("items", {})
         have = sum(1 for row in items.values() if isinstance(row.get("payload"), dict))
         print("报告 %d 字节，分析项有数据 %d / %d" % (report_path.stat().st_size, have, len(items)))

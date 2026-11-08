@@ -55,7 +55,6 @@ export interface PrivacyInfo {
   hidden?: string[]
   anonymized_senders?: number
   stripped_avatars?: number
-  stripped_urls?: number
   stripped_filenames?: number
   coarsened_times?: number
 }
@@ -94,6 +93,12 @@ export interface BoardEntry {
   value?: number
   display?: string
   message_count?: number
+  /**
+   * 这一行的文件名（只有少数榜有，比如 media.fileSize）。
+   * 它单独占一个键而不是拼进 display：隐私裁剪按**键名**抹它，
+   * 挤在 display 这种自由文本里就找不到了。
+   */
+  filename?: string
 }
 
 export interface ChainItem {
@@ -282,7 +287,7 @@ export interface PlanOps {
 
 /** 一处实例的改动（overrides 的值）。data 归数据层、options 归主题。 */
 export interface PlanOverride {
-  /** 换数据源：这一块改画哪一项（§5.3「换模块不切 custom」）。能不能接由后端按模块 uses 校验 */
+  /** 换数据源：这一块改画哪一项（§5.3「换模块不切 custom」）。能不能接由后端按模块 accepts 校验 */
   source?: string;
   data?: PlanOps;
   options?: Record<string, unknown>;
@@ -295,7 +300,7 @@ export interface PlanScreen {
   id?: string;
   /** full 档：这一屏就一个模块 */
   module?: string;
-  /** 这一块画哪个分析项；只能取模块 uses 里的值 */
+  /** 这一块画哪个分析项；只能取模块 accepts 里的值 */
   source?: string;
   /** half / third 档：背景模块 id（背景恒占整屏） */
   background?: string;
@@ -313,11 +318,21 @@ export interface PlanSlot {
   options?: Record<string, unknown>;
 }
 
-/** custom 模式里的一层组。 */
+/** 一段的动效规格。字符串简写 `"rise"` 等价于 `{ name: 'rise' }`。 */
+export interface MotionSpec {
+  /** motions 里的语义名；分段未写 sequence 位置时的兜底 */
+  name: string;
+  /** 按分段内屏序号取；每项是 motions 的键，越界回退 name */
+  sequence?: string[];
+  /** 主题自用的参数，后端原样透传不解释 */
+  params?: Record<string, unknown>;
+}
+
+/** custom 模式里的一层分段。 */
 export interface PlanGroup {
-  group: string;
+  group?: string;
   items: PlanNode[];
-  transition?: string;
+  motion?: MotionSpec;
 }
 
 /** 版式树的一个节点：要么是组，要么是一屏。 */
@@ -341,10 +356,14 @@ export interface Plan {
 /** 主题声明的一个内容模块。 */
 export interface ThemeModule {
   id: string;
+  kind: 'template' | 'compatible';
   tier: 'full' | 'half' | 'third';
   label?: string;
-  /** 能承接哪些分析项：具体 id 或 prim:<原语> */
-  uses: string[];
+  renderer: string;
+  /** 固定输入别名到分析项 ID 的映射，只供模板模块使用。 */
+  inputs: Record<string, string>;
+  /** 具体分析项 ID 或 prim:<原语>，只供兼容模块使用。 */
+  accepts: string[];
   /** 自定义选项的声明（七种类型，由主题声明 default + label） */
   options?: Record<string, ThemeOption>;
   /** 主题给的默认值级操作 */
@@ -352,17 +371,21 @@ export interface ThemeModule {
 }
 
 /** 主题声明的一个背景模块（恒占整屏，开 2 或 3 个槽）。 */
-export interface ThemeBackground {
+export interface ThemeSlotModule {
   id: string;
   tier: 'half' | 'third';
   label?: string;
+  renderer: string;
+  slots: string[];
 }
 
 /** 主题声明的一个模块组。 */
 export interface ThemeGroup {
   id: string;
-  transition?: string;
-  transitionOptions?: boolean;
+  name?: string;
+  /** 字符串简写或完整规格；未写则继承父段、根段回退 defaultMotion */
+  motion?: MotionSpec | string;
+  items: Record<string, unknown>[];
 }
 
 /** 主题声明的一个自定义选项。七种类型封死，不许放函数名或代码。 */
@@ -380,12 +403,13 @@ export interface ThemeOption {
 /** 主题素材库。 */
 export interface ThemeCatalog {
   modules: ThemeModule[];
-  backgrounds: ThemeBackground[];
+  slotModules: ThemeSlotModule[];
   groups: ThemeGroup[];
-  transitions: string[];
-  defaultTransition: string;
-  /** 顶层组 id */
-  layout: string;
+  /** 主题声明的动效语义名（motions 的键） */
+  motions: string[];
+  defaultMotion: string;
+  defaultPlan: Record<string, unknown>[];
+  page: { width: number; height: number };
 }
 
 /* ------------------------------------------ 屏树（POST /api/layout/{id} 的返回） */
@@ -429,12 +453,12 @@ export interface LayoutScene {
   no: string;
   index: number;
   tier: 'full' | 'half' | 'third';
-  /** 已算好的过渡名（同组内用组的、跨组用默认的） */
-  transition: string;
-  /** 这一屏属于哪个模块组（编辑器物化时靠它精确还原分组，压平后别处拿不到） */
+  /** 这一屏的动效（后端已按 motions 解析好 css，主题直接用） */
+  motion: { name: string; css: string; params: Record<string, unknown> };
+  /** 这一屏属于哪个分段（编辑器物化时靠它精确还原分段，压平后别处拿不到）。匿名分段为 "" */
   group: string;
-  /** 组自己声明的过渡名（与这一屏实际用的 transition 不一定相同） */
-  groupTransition: string;
+  /** start | inside | end | cut —— 单屏分段同时是首尾，输出 cut */
+  groupBoundary: 'start' | 'inside' | 'end' | 'cut';
   background: LayoutBackground | null;
   modules: LayoutInstance[];
 }
@@ -464,8 +488,13 @@ export interface LayoutResult {
   theme: string;
   mode: 'default' | 'custom';
   standard: number;
-  /** 默认过渡名 */
-  transition: string;
+  /** 默认动效的规格（根段没写 motion 时的兜底） */
+  motion: MotionSpec;
+  /**
+   * 舞台读数：`deck` = 成品的整屏翻页，`flat` = 编辑器里的长条预览。
+   * 主题靠它决定要不要接管滚动 —— 在编辑器里接管就滚不动、也拖不出落点。
+   */
+  viewport: 'deck' | 'flat';
   scenes: LayoutScene[];
   issues: LayoutIssue[];
   /** 编辑器不写死任何一项能力，全照这张表生成表单 */
