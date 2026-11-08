@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 取舍页（Phase B）：在主题的版式上把候选包挑一遍，然后导出成正式报告。
 //
-// 这一版按 THEME-CONTRACT.md v3 重写，与旧实现的区别只有一件事：
+// 这一版按 REPORT-TEMPLATE-EDITOR-STANDARD.md 重写，与旧实现的区别只有一件事：
 // **不再有「模式」这个概念**。旧版把项集合交给模板的 standard_items / unsupported
 // 两张白名单算，于是每加一项分析都得同时改模板；现在「画什么、怎么画」整个归主题，
 //   · 主题声明版式（manifest.layout → groups → screens），
@@ -33,7 +33,7 @@ import { emptyPlan, normalizePlan, setOverride, toCustom } from '../lib/plan'
 import type { DragPayload } from '../components/PageEditor.vue'
 import { dateRange, num } from '../lib/format'
 import type {
-  BlockCatalog, LayoutInstance, LayoutResult, LayoutScene, Plan, PlanNode, PlanScreen,
+  BlockCatalog, LayoutInstance, LayoutResult, LayoutScene, MotionSpec, Plan, PlanGroup, PlanNode, PlanScreen, PlanSlot,
   PrimCapability, Report, ThemeCatalog, ThemeModule
 } from '../types'
 
@@ -74,6 +74,64 @@ const layout = ref<LayoutResult | null>(null)
 const layoutError = ref('')
 const layoutBusy = ref(false)
 
+/**
+ * 解版式的防抖。
+ *
+ * 旧实现 `watch(plan, …, {deep:true})` 直接调 —— 拖一次模块会触发十几次深变，
+ * 每次都 POST /layout 全量重解。解一次虽是纯内存，但接口往返 + 屏树整个替换，
+ * 下游 PageEditor 的 watch 跟着排队，画面就一直抖。**和存盘一样等 260ms**：
+ * 手上的动作停下来了再解。
+ *
+ * 260 而不是 500：存盘晚一点无所谓，画面晚半秒才跟上会显得卡。
+ */
+const LAYOUT_DEBOUNCE_MS = 260
+let layoutTimer = 0
+let layoutAbort: AbortController | null = null
+
+async function loadLayout() {
+  const id = reportId.value
+  if (!id) return
+  layoutAbort?.abort()
+  const controller = new AbortController()
+  layoutAbort = controller
+  layoutBusy.value = true
+  layoutError.value = ''
+  try {
+    //: 把界面这一份 plan 送过去 —— 预览与版式条必须是同一份，否则拖完屏对不上。
+    const next = await fetchLayout(id, plan.value, templateId.value, controller.signal)
+    if (controller.signal.aborted) return
+    layout.value = next
+  } catch (err) {
+    if (controller.signal.aborted) return
+    if (err instanceof DOMException && err.name === 'AbortError') return
+    layout.value = null
+    layoutError.value = '版式没解出来：' + (err instanceof Error ? err.message : String(err))
+  } finally {
+    if (layoutAbort === controller) {
+      layoutAbort = null
+      layoutBusy.value = false
+    }
+  }
+}
+
+/** 推迟一次解版式（拖动、打字时用）。 */
+function scheduleLayout() {
+  if (layoutTimer) window.clearTimeout(layoutTimer)
+  layoutTimer = window.setTimeout(() => {
+    layoutTimer = 0
+    void loadLayout()
+  }, LAYOUT_DEBOUNCE_MS)
+}
+
+/** 立刻解一次（换主题、初次加载用）。 */
+async function loadLayoutNow() {
+  if (layoutTimer) {
+    window.clearTimeout(layoutTimer)
+    layoutTimer = 0
+  }
+  await loadLayout()
+}
+
 /** 用户动过版式没有。没动过就不存盘 —— 空 plan 等价于「照主题原本的样子」。 */
 const touched = computed(() => {
   if (plan.value.mode === 'custom') return (plan.value.items ?? []).length > 0
@@ -90,22 +148,6 @@ const issues = computed(() => layout.value?.issues ?? [])
 const issueCount = computed(() => issues.value.length)
 /** 能力表：几何原语 → 开放了哪些操作。齿轮面板按它渲染「数据」页。 */
 const capabilities = computed(() => layout.value?.capabilities ?? {})
-
-async function loadLayout() {
-  const id = reportId.value
-  if (!id) return
-  layoutBusy.value = true
-  layoutError.value = ''
-  try {
-    //: 把界面这一份 plan 送过去 —— 预览与版式条必须是同一份，否则拖完屏对不上。
-    layout.value = await fetchLayout(id, plan.value, templateId.value)
-  } catch (err) {
-    layout.value = null
-    layoutError.value = '版式没解出来：' + (err instanceof Error ? err.message : String(err))
-  } finally {
-    layoutBusy.value = false
-  }
-}
 
 /* ---------------------------------------------------------------- 改一个实例 */
 
@@ -147,15 +189,15 @@ const gearModule = computed<ThemeModule | null>(() => {
 })
 
 /**
- * 「用哪一项」的候选池：把模块 uses 摊平成一个个具体分析项（§5.4.3）。
+ * 「用哪一项」的候选池：把模块 accepts 摊平成一个个具体分析项（§5.4.3）。
  *
- * uses 里可以直接写分析项 id，也可以写 `prim:rank` 这种「任何该原语的项目」。
+ * accepts 里可以直接写分析项 id，也可以写 `prim:rank` 这种「任何该原语的项目」。
  * 摊平的活在这里做，齿轮面板只负责画下拉 —— 面板不认识原语，也不认识分析项。
  */
 const gearSources = computed<GearSource[]>(() => {
   const module = gearModule.value
   const known = blocks.value
-  if (!module || !known) return []
+  if (!module || !known || module.kind !== 'compatible') return []
   const out: GearSource[] = []
   const seen = new Set<string>()
   const push = (id: string, label: string) => {
@@ -163,7 +205,7 @@ const gearSources = computed<GearSource[]>(() => {
     seen.add(id)
     out.push({ id, label })
   }
-  for (const want of module.uses ?? []) {
+  for (const want of module.accepts ?? []) {
     if (want.startsWith('prim:')) {
       const prim = want.slice('prim:'.length)
       for (const item of known.items) {
@@ -220,7 +262,7 @@ function onGearReset() {
 function customItems(): PlanNode[] {
   const current = layout.value
   if (!current) return []
-  const next = toCustom(plan.value, current.scenes, current.transition)
+  const next = toCustom(plan.value, current.scenes)
   return next.items ?? []
 }
 
@@ -242,17 +284,12 @@ function screenFrom(payload: DragPayload): PlanScreen | string {
   if (!known) return '主题素材库还没读到，等一下再拖'
 
   let module: ThemeModule | undefined
-  let source = ''
+  const source = payload.kind === 'module' ? payload.source ?? '' : ''
   if (payload.kind === 'module') {
     module = known.modules.find((row) => row.id === payload.id)
     if (!module) return '素材库里没有「' + payload.id + '」这个模块'
   } else {
-    source = payload.id
-    //: prim: 前缀是「按原语兜底」，任何承接该原语的模块都算命中。
-    module = known.modules.find((row) => (row.uses ?? []).includes(source))
-    if (!module) {
-      return '没有哪个模块能承接「' + source + '」 —— 换一个分析项，或者换个主题'
-    }
+    return '这个素材不能直接作为单屏内容'
   }
 
   if (module.tier === 'full') {
@@ -260,21 +297,72 @@ function screenFrom(payload: DragPayload): PlanScreen | string {
     if (source) screen.source = source
     return screen
   }
-  const background = known.backgrounds.find((row) => row.tier === module?.tier)
-  if (!background) {
-    return '这个主题没有 ' + (module.tier === 'half' ? '二分' : '三分') + '背景，放不下这一档的模块'
+  return '先放入对应档位的槽位模块，再把内容放进空槽'
+}
+
+function planNodeFromTheme(node: Record<string, unknown>): PlanNode | null {
+  const known = catalog.value
+  if (!known) return null
+  const kind = String(node.kind ?? '')
+  if (kind === 'group') return planGroup(String(node.group ?? ''))
+  if (kind === 'module') {
+    const moduleId = String(node.module ?? '')
+    const module = known.modules.find((row) => row.id === moduleId)
+    if (!module || module.tier !== 'full') return null
+    return { tier: 'full', id: String(node.id ?? ''), module: moduleId,
+      ...(typeof node.source === 'string' ? { source: node.source } : {}),
+      ...(node.options && typeof node.options === 'object' ? { options: node.options as Record<string, unknown> } : {}),
+      ...(node.data && typeof node.data === 'object' ? { data: node.data as PlanScreen['data'] } : {}) }
   }
-  const screen: PlanScreen = { tier: module.tier, background: background.id, modules: [] }
-  const slot: { module: string; source?: string } = { module: module.id }
-  if (source) slot.source = source
-  screen.modules = [slot]
-  return screen
+  if (kind === 'slot-page') {
+    const slotModuleId = String(node.slotModule ?? '')
+    const slotModule = known.slotModules.find((row) => row.id === slotModuleId)
+    if (!slotModule) return null
+    const raw = node.contents && typeof node.contents === 'object' ? node.contents as Record<string, unknown> : {}
+    const modules = slotModule.slots.map((slotId) => {
+      const entry = raw[slotId]
+      if (!entry || typeof entry !== 'object') return { module: '' }
+      const row = entry as Record<string, unknown>
+      return { module: String(row.module ?? ''), ...(typeof row.source === 'string' ? { source: row.source } : {}),
+        ...(row.data && typeof row.data === 'object' ? { data: row.data as PlanSlot['data'] } : {}),
+        ...(row.options && typeof row.options === 'object' ? { options: row.options as Record<string, unknown> } : {}) }
+    })
+    return { tier: slotModule.tier, id: String(node.id ?? ''), background: slotModuleId, modules }
+  }
+  return null
+}
+
+function planGroup(groupId: string): PlanNode | null {
+  const group = catalog.value?.groups.find((row) => row.id === groupId)
+  if (!group) return null
+  const children = group.items.map(planNodeFromTheme).filter((node): node is PlanNode => !!node)
+  return { group: groupId, items: children, motion: group.motion as MotionSpec | undefined }
+}
+
+function slotPage(slotModuleId: string): PlanScreen | null {
+  const slotModule = catalog.value?.slotModules.find((row) => row.id === slotModuleId)
+  if (!slotModule) return null
+  return { tier: slotModule.tier, background: slotModuleId, modules: slotModule.slots.map(() => ({ module: '' })) }
+}
+
+/*
+ * Each library action is represented by a fixed manifest node. Groups stay
+ * intact, while standalone slot modules create an empty page with every row.
+ */
+function createFromPayload(payload: DragPayload): PlanNode | string {
+  if (payload.kind === 'group') return planGroup(payload.id) ?? '主题里没有这个模块组'
+  if (payload.kind === 'slotModule') return slotPage(payload.id) ?? '主题里没有这个槽位模块'
+  const module = catalog.value?.modules.find((row) => row.id === payload.id)
+  if (!module) return '素材库里没有「' + payload.id + '」这个模块'
+  if (module.kind === 'compatible' && !payload.source) return '请从可用分析项的二级列表中选择兼容模块'
+  if (module.tier !== 'full') return '先放入对应档位的槽位模块，再把内容放进空槽'
+  return screenFrom(payload)
 }
 
 /** 在 index 之前插一屏。payload 为 null = 插一屏空的（用第一个整屏模块兜底）。 */
 function onInsert(index: number, payload: DragPayload | null) {
   const items = [...customItems()]
-  const at = Math.max(0, Math.min(items.length, index))
+  const at = Math.max(0, Math.min(layout.value?.scenes.length ?? 0, index))
   if (!payload) {
     //: 空屏：挑第一个整屏模块。整屏模块是主题的主笔，插屏等于插一页它。
     const first = (catalog.value?.modules ?? []).find((module) => module.tier === 'full')
@@ -283,18 +371,18 @@ function onInsert(index: number, payload: DragPayload | null) {
       return
     }
     addHint.value = ''
-    items.splice(at, 0, { tier: 'full', module: first.id })
-    setCustom(items)
+    const [before, after] = splitNodesAtScene(items, at)
+    setCustom([...before, { tier: 'full', module: first.id }, ...after])
     return
   }
-  const made = screenFrom(payload)
-  if (typeof made === 'string') {
-    addHint.value = made
+  const made = createFromPayload(payload)
+  if (!made || typeof made === 'string') {
+    addHint.value = typeof made === 'string' ? made : '无法插入这个素材'
     return
   }
   addHint.value = ''
-  items.splice(at, 0, made)
-  setCustom(items)
+  const [before, after] = splitNodesAtScene(items, at)
+  setCustom([...before, made, ...after])
 }
 
 /**
@@ -309,26 +397,39 @@ function onRemove(sceneId: string, slot: number) {
   const index = current.scenes.findIndex((scene) => scene.id === sceneId)
   if (index < 0) return
   const items = [...customItems()]
-  if (slot < 0 || current.scenes[index].modules.length <= 1) {
-    //: 删的是背景模块，或删的是这一屏最后一个槽 → 整屏消失。
+  if (slot < 0) {
+    //: 移除槽位模块时整页及其中内容一起移除。
     if (!dropScene(items, index)) return
     setCustom(items)
     if (gear.value?.sceneId === sceneId) closeGear()
     return
   }
-  //: 只是少一个槽：按线性序号定位那一屏，再把槽摘掉。
+  //: 移除槽内内容只清空该位置，页面结构和其他槽保持不变。
   const screen = screenAt(items, index)
   if (!screen || !Array.isArray(screen.modules)) return
-  screen.modules = screen.modules.filter((_, at) => at !== slot)
+  if (slot >= screen.modules.length) return
+  screen.modules[slot] = { module: '' }
   setCustom(items)
   if (gear.value?.sceneId === sceneId && gear.value.slot === slot) closeGear()
+}
+
+/**
+ * 这个节点是不是分段。
+ *
+ * 判定只看形状（有 items 就是分段），不看段名：自 v4 起分段可以没有名字
+ * （匿名分段 = 「这几屏是一伙的，但不引用清单里的组」）。旧代码用
+ * `'group' in node && node.group` 判，匿名分段会被当成一屏 —— 于是场景计数只算
+ * 1、删屏时整段被当成一屏摘掉、插屏切分点全错。
+ */
+function isGroupNode(node: PlanNode): node is PlanGroup {
+  return Array.isArray((node as PlanGroup).items)
 }
 
 /** 按线性序号取那一屏（同时拿到它所在的数组，改得动）。 */
 function screenAt(nodes: PlanNode[], index: number): PlanScreen | null {
   const walk = (list: PlanNode[]): PlanScreen | null => {
     for (const node of list) {
-      if ('group' in node && node.group) {
+      if (isGroupNode(node)) {
         const hit = walk(node.items ?? [])
         if (hit) return hit
         continue
@@ -347,7 +448,7 @@ function dropScene(nodes: PlanNode[], index: number): boolean {
   const walk = (list: PlanNode[]): boolean => {
     for (let at = 0; at < list.length; at += 1) {
       const node = list[at]
-      if ('group' in node && node.group) {
+      if (isGroupNode(node)) {
         if (walk(node.items ?? [])) {
           //: 组被掏空了就整组摘掉 —— 留着它只会换来一条 issue。
           if (!(node.items ?? []).length) list.splice(at, 1)
@@ -366,11 +467,52 @@ function dropScene(nodes: PlanNode[], index: number): boolean {
   return walk(nodes)
 }
 
+function sceneCountInNodes(nodes: PlanNode[]): number {
+  return nodes.reduce((count, node) => count + (
+    isGroupNode(node) ? sceneCountInNodes(node.items ?? []) : 1
+  ), 0)
+}
+
+/** Split around a flattened screen index while keeping each surviving group fragment intact. */
+function splitNodesAtScene(nodes: PlanNode[], index: number): [PlanNode[], PlanNode[]] {
+  const before: PlanNode[] = []
+  const after: PlanNode[] = []
+  let remaining = Math.max(0, index)
+
+  for (let at = 0; at < nodes.length; at += 1) {
+    const node = nodes[at]
+    if (remaining === 0) {
+      after.push(...nodes.slice(at))
+      return [before, after]
+    }
+    if (!isGroupNode(node)) {
+      before.push(node)
+      remaining -= 1
+      continue
+    }
+
+    const count = sceneCountInNodes(node.items ?? [])
+    if (remaining >= count) {
+      before.push(node)
+      remaining -= count
+      continue
+    }
+
+    const [leftItems, rightItems] = splitNodesAtScene(node.items ?? [], remaining)
+    if (leftItems.length) before.push({ ...node, items: leftItems })
+    if (rightItems.length) after.push({ ...node, items: rightItems })
+    after.push(...nodes.slice(at + 1))
+    return [before, after]
+  }
+
+  return [before, after]
+}
+
 /**
  * 拖到已有模块上：换模块（同档位内）。
  *
  * 档位必须相符 —— 半屏屏放不下整屏模块，这不是「不太好看」而是后端会直接拒绝。
- * 承接关系也顺手校验：拖的是分析项就要求目标模块的 uses 认它。
+ * 承接关系也顺手校验：拖的是分析项就要求目标模块的 accepts 认它。
  */
 function onSwap(sceneId: string, slot: number, payload: DragPayload) {
   const current = layout.value
@@ -379,34 +521,52 @@ function onSwap(sceneId: string, slot: number, payload: DragPayload) {
   if (index < 0 || slot < 0) return
   const known = catalog.value
   if (!known) return
+  if (payload.kind !== 'module') return
 
   const tier = current.scenes[index].tier
   let module: ThemeModule | undefined
-  let source = ''
+  let source = payload.source ?? ''
   if (payload.kind === 'module') {
     module = known.modules.find((row) => row.id === payload.id)
     if (!module) return
+    if (source && module.kind !== 'compatible') {
+      addHint.value = '模板模块使用固定输入，不能替换数据源'
+      return
+    }
+    if (source && module.kind === 'compatible') {
+      const prim = blocks.value?.items.find((row) => row.key === source)?.prim
+      if (!module.accepts.includes(source) && (!prim || !module.accepts.includes('prim:' + prim))) {
+        addHint.value = '该兼容模块不接受这项分析数据'
+        return
+      }
+    }
     if (module.tier !== tier) {
       addHint.value = tierName(tier) + '屏只放得下' + tierName(tier) + '档模块，这个是' + tierName(module.tier) + '档'
       return
     }
-  } else {
-    source = payload.id
-    module = findHost(known, payload.id, tier)
-    if (!module) {
-      addHint.value = '没有' + tierName(tier) + '档模块能承接「' + payload.id + '」'
-      return
-    }
   }
+  if (!module) return
 
   const items = [...customItems()]
   const screen = screenAt(items, index)
   if (!screen) return
-  const list = screen.modules
-  if (!Array.isArray(list) || slot >= list.length) return
-  const next: { module: string; source?: string } = { module: module.id }
+  const next: PlanSlot = { module: module.id }
   if (source) next.source = source
-  list[slot] = next
+
+  //: 整屏档的模块落在 PlanScreen.module 上，**没有 modules 数组**（types.ts:292-306）。
+  //: 只写 modules 那条分支的话，整屏屏的替换会一路静默 return —— 拖放提示全对，
+  //: 松手却什么都不发生，用户只会觉得「拖不动」（实测踩过）。
+  if (tier === 'full' || !Array.isArray(screen.modules)) {
+    if (tier !== 'full') return
+    screen.module = next.module
+    if (next.source) screen.source = next.source
+    else delete screen.source
+    delete screen.modules
+  } else {
+    const list = screen.modules
+    if (slot >= list.length) return
+    list[slot] = next
+  }
   addHint.value = ''
   setCustom(items)
 }
@@ -417,39 +577,11 @@ function onAssign(sceneId: string, slot: number, payload: DragPayload) {
   if (!current) return
   const scene = current.scenes.find((row) => row.id === sceneId)
   if (!scene) return
-  //: slot = -1 是背景写回（PageEditor 把落在空白处的拖放映射到背景）。
-  //: 换背景是「同档位内换一个背景模块」，槽里的内容一个不动。
-  if (slot < 0) {
-    const known = catalog.value
-    if (!known) return
-    const wanted = payload.kind === 'module'
-      ? known.modules.find((row) => row.id === payload.id)
-      : findHost(known, payload.id, scene.tier)
-    if (!wanted) return
-    if (wanted.tier !== scene.tier) {
-      addHint.value = tierName(scene.tier) + '屏装不下' + tierName(wanted.tier) + '档模块'
-      return
-    }
-    //: 换背景只认背景模块（不含 content）；主题里没有这样的模块就直说。
-    const background = known.backgrounds.find((row) => row.id === payload.id)
-    if (payload.kind === 'module' && !background) {
-      addHint.value = '「' + payload.id + '」不是背景模块，拖到槽上才能换内容'
-      return
-    }
-    addHint.value = ''
-    onSwap(sceneId, Math.max(0, slot), payload)
-    return
-  }
+  if (slot < 0 || payload.kind !== 'module') return
   onSwap(sceneId, slot, payload)
 }
 
 /** 按档位找一个能承接这一项的模块。 */
-function findHost(known: ThemeCatalog, item: string, tier: string): ThemeModule | undefined {
-  return known.modules.find(
-    (row) => row.tier === tier && (row.uses ?? []).includes(item)
-  )
-}
-
 const TIER_TEXT: Record<string, string> = { full: '整屏', half: '二分', third: '三分' }
 function tierName(tier: string): string {
   return TIER_TEXT[tier] ?? tier
@@ -462,13 +594,16 @@ const addHint = ref('')
 
 /**: 左栏高亮的「正在拖的那一项」。LibraryPane 用它压暗自己；松手就清掉。 */
 const dragging = ref('')
+const dragPayload = ref<DragPayload | null>(null)
 
 function onLibraryDragstart(payload: DragPayload) {
+  dragPayload.value = payload
   dragging.value = payload.kind + ':' + payload.id
   addHint.value = ''
 }
 
 function onLibraryDragend() {
+  dragPayload.value = null
   dragging.value = ''
 }
 
@@ -478,6 +613,23 @@ function onLibraryDragend() {
  * 点模块 = 追加到最后一屏之后；点分析项 = 追加一屏画得出来的。和拖到末尾一致。
  */
 function onLibraryPick(payload: DragPayload) {
+  if (payload.kind === 'module' && payload.tier !== 'full') {
+    const definition = catalog.value?.modules.find((row) => row.id === payload.id)
+    if (definition?.kind === 'compatible' && !payload.source) {
+      addHint.value = '请从可用分析项的二级列表选择兼容模块'
+      return
+    }
+    const tier = payload.tier
+    const scene = [...(layout.value?.scenes ?? [])].reverse().find((row) => row.tier === tier &&
+      row.background && row.modules.some((instance) => !instance.module))
+    if (!scene) {
+      addHint.value = '先把对应档位的槽位模块放到画布，再选择要填入的兼容模块'
+      return
+    }
+    const slot = scene.modules.findIndex((instance) => !instance.module)
+    onAssign(scene.id, slot, payload)
+    return
+  }
   onInsert(layout.value?.scenes.length ?? 0, payload)
 }
 
@@ -546,7 +698,7 @@ async function load() {
     //: 版式：存档 plan 归一化后直接用。空 plan（什么都没改）也照常解析 ——
     //: 那正好是「照主题原本的样子」，右栏必须有东西可看。
     plan.value = saved ? normalizePlan(saved, templateId.value) : emptyPlan(templateId.value)
-    await loadLayout()
+    await loadLayoutNow()
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -587,9 +739,25 @@ let lastVH = 0
 let lastSticky = -1
 let lastBar = -1
 
+/**
+ * 窄屏（≤960px）时两栏从「左右并排」变成「上下堆叠」（见样式里的 @media）。
+ *
+ * 这两种排法对高度的要求完全相反：并排时两栏共用一个高度、各自内部滚；
+ * 堆叠时那一列要**把同一个高度分给上下两段**，实测 390×844 下左栏分走 219px、
+ * 右栏只剩 217px，再扣掉预览工具条，画布只剩 169px —— 手机框被 phoneScale
+ * 的下限 0.2 缩成 78×169，等于看不见。所以堆叠时**不写死高度**，让内容自然撑开、整页滚动。
+ */
+const narrowQuery = typeof window === 'undefined' ? null : window.matchMedia('(max-width: 960px)')
+const narrow = ref(narrowQuery ? narrowQuery.matches : false)
+
 function measureMain(force = false) {
   const el = mainEl.value
   if (!el) return
+  //: 堆叠排法：不写死高度，清掉内联 style 交回样式里的 height:auto，让整页滚。
+  if (narrow.value) {
+    if (mainH.value !== 0) mainH.value = 0
+    return
+  }
   //: 滚动到两栏顶部时，真正吃掉高度的不是它的文档坐标，而是**两条吸附栏 + 底部固定条**：
   //: 应用顶栏（--topbar-h）+ 本页吸附条（.sel-topbar，里面有几行提示时会变高）
   //: + 底部操作条（.select-bar）+ 上下各一点余量。
@@ -612,9 +780,122 @@ function measureMain(force = false) {
 
 const mainStyle = computed(() => (mainH.value ? { height: mainH.value + 'px' } : {}))
 
+/* ------------------------------------------------------------ 两栏的宽度 */
+
+/**
+ * 左栏宽度（px）。
+ *
+ * 旧实现把它写死在样式里 `minmax(340px, 400px)`：内容库条目一多就只能在
+ * 那 340px 里挤，而右侧预览其实常常用不满。改成可拖 —— 拖到多少记住多少。
+ *
+ * 边界：最小 260（再窄标签就折行了），最大留给右栏至少 420px，
+ * 两者取交集，所以窗口很窄时上限会自己降。
+ */
+const LIB_MIN = 260
+const RIGHT_MIN = 420
+const LIB_DEFAULT = 384
+const LIB_MAX_HARD = 720
+const LIB_VIEW_KEY = 'report-editor:library-width'
+
+function clampLibWidth(px: number): number {
+  const total = mainEl.value?.clientWidth ?? window.innerWidth
+  const max = Math.max(LIB_MIN, Math.min(LIB_MAX_HARD, total - RIGHT_MIN))
+  return Math.round(Math.max(LIB_MIN, Math.min(max, px)))
+}
+
+function readLibWidth(): number {
+  try {
+    const raw = window.localStorage.getItem(LIB_VIEW_KEY)
+    const n = raw ? Number(raw) : NaN
+    if (Number.isFinite(n) && n >= LIB_MIN) return n
+  } catch {
+    //: 隐私模式 / 存储被禁用时当作没存过
+  }
+  return LIB_DEFAULT
+}
+
+const libWidth = ref(readLibWidth())
+const resizing = ref(false)
+/** 拖动中的指针与左栏边缘的差，用来避免「一按下就跳一下」。 */
+let resizeOffset = 0
+/** 拖动期间盖住整页的透明遮罩：右栏是一个 iframe，指针划进去之后
+ *  mousemove 会跑到 iframe 自己的 document 里，window 上就收不到了 —— 拖动会卡住。
+ *  直接用一层 fixed 遮罩把事件接回来，比调 iframe 的 pointer-events 稳。 */
+let resizeGuard: HTMLElement | null = null
+
+function showResizeGuard() {
+  if (resizeGuard) return
+  const el = document.createElement('div')
+  el.style.cssText = 'position:fixed;inset:0;z-index:9999;cursor:col-resize;background:transparent'
+  document.body.appendChild(el)
+  resizeGuard = el
+}
+
+function hideResizeGuard() {
+  resizeGuard?.remove()
+  resizeGuard = null
+}
+
+function persistLibWidth() {
+  try {
+    window.localStorage.setItem(LIB_VIEW_KEY, String(libWidth.value))
+  } catch {
+    //: 存不了就算了，本次会话仍然有效
+  }
+}
+
+function onResizeMove(event: MouseEvent) {
+  const left = mainEl.value?.getBoundingClientRect().left ?? 0
+  libWidth.value = clampLibWidth(event.clientX - left - resizeOffset)
+}
+
+function onResizeEnd() {
+  resizing.value = false
+  hideResizeGuard()
+  window.removeEventListener('mousemove', onResizeMove)
+  window.removeEventListener('mouseup', onResizeEnd)
+  document.body.style.removeProperty('cursor')
+  document.body.style.removeProperty('user-select')
+  persistLibWidth()
+}
+
+/**
+ * 按下分隔条。
+ *
+ * 双击复位：拖窄了想回默认值不用去翻设置。
+ * 副作用（body 上锁光标、禁选中、遮罩）统一在 onResizeEnd 里收。
+ */
+function onResizeStart(event: MouseEvent) {
+  event.preventDefault()
+  const handleRect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  resizeOffset = event.clientX - handleRect.left
+  resizing.value = true
+  showResizeGuard()
+  window.addEventListener('mousemove', onResizeMove)
+  window.addEventListener('mouseup', onResizeEnd)
+  //: 拖动时整页都不该选中文字、也不该出现文本光标
+  document.body.style.setProperty('cursor', 'col-resize')
+  document.body.style.setProperty('user-select', 'none')
+}
+
+function resetLibWidth() {
+  libWidth.value = clampLibWidth(LIB_DEFAULT)
+  persistLibWidth()
+}
+
 let mainWatch: ResizeObserver | null = null
 /** resize 的事件回调与 removeEventListener 必须**同一个引用**，所以单独抽出来。 */
-const onResize = () => measureMain()
+const onResize = () => {
+  measureMain()
+  //: 窗口变窄时左栏可能把右栏挤到 420px 以下，把宽度夹回来（不改用户存的偏好）。
+  const clamped = clampLibWidth(libWidth.value)
+  if (clamped !== libWidth.value) libWidth.value = clamped
+}
+/** 断点切换的回调，同样要留着引用给 removeEventListener。 */
+const onNarrowChange = (event: MediaQueryListEvent) => {
+  narrow.value = event.matches
+  measureMain(true)
+}
 
 /**
  * 等两栏真正出现在 DOM 里再量。
@@ -643,6 +924,8 @@ onMounted(() => {
   measureMain(true)
   startWatching()
   window.addEventListener('resize', onResize)
+  //: 跨过 960px 断点时两栏换排法，高度策略整个换掉，必须重算一次
+  narrowQuery?.addEventListener('change', onNarrowChange)
 })
 
 /**
@@ -662,7 +945,7 @@ async function onTemplateChange(event: Event) {
   busyTemplate.value = true
   try {
     await loadCatalog(wanted)
-    await loadLayout()
+    await loadLayoutNow()
     scheduleSave()
   } finally {
     busyTemplate.value = false
@@ -731,10 +1014,14 @@ function scheduleSave() {
  * 版式重解。
  *
  * 每次 plan 变了都要重解一遍 —— 右栏的版式条、齿轮面板的实例、屏树都从这份
- * 解出来的结构来。但与预览的 700ms 防抖不同，这里不做防抖：解一次是纯内存计算
- * （几百毫秒级），而防抖会让「拖完一屏、版式条晚一拍才更新」看起来像卡住。
+ * 解出来的结构来。
+ *
+ * **这里必须防抖**：一次拖动会让 plan 深变十几次，旧实现每次都发一个 POST，
+ * 于是接口排队、屏树反复替换、右栏跟着重排 —— 用户看到的「拖着拖着画面自己跳」
+ * 就是这么来的。改成停手 260ms 再解一次，配合 loadLayout 里的 AbortController，
+ * 在飞的那次会被下一次取消，永远不会有两个版本的屏树同时存在。
  */
-watch(plan, () => { void loadLayout() }, { deep: true })
+watch(plan, () => scheduleLayout(), { deep: true })
 
 /** 清空全部改动 = 回到主题原本的样子。 */
 function resetAll() {
@@ -858,7 +1145,18 @@ async function doExport(force = false) {
 
 onBeforeUnmount(() => {
   cancelSaveTimer()
+  //: 在飞的解版式请求与拖宽遮罩都必须收掉，否则离开页面后回调还会写 ref。
+  layoutAbort?.abort()
+  layoutAbort = null
+  if (layoutTimer) {
+    window.clearTimeout(layoutTimer)
+    layoutTimer = 0
+  }
+  hideResizeGuard()
+  window.removeEventListener('mousemove', onResizeMove)
+  window.removeEventListener('mouseup', onResizeEnd)
   window.removeEventListener('resize', onResize)
+  narrowQuery?.removeEventListener('change', onNarrowChange)
   if (mainWatch) {
     mainWatch.disconnect()
     mainWatch = null
@@ -956,16 +1254,20 @@ const totalMessages = computed(() => Number(meta.value.total_messages ?? 0) || 0
         </p>
       </section>
 
-      <!-- 两栏（THEME-CONTRACT §5.4）：左边素材库，右边实时预览本身就是版式条。
+      <!-- 两栏（REPORT-TEMPLATE-EDITOR-STANDARD §5.4）：左边素材库，右边实时预览本身就是版式条。
            没有中间那栏 —— 屏卡列表就是画面本身，编辑入口浮在画面上。 -->
-      <div class="sel-main" ref="mainEl" :style="mainStyle">
-        <aside class="sel-left">
+      <div class="sel-main" ref="mainEl" :style="mainStyle" :class="{ 'is-resizing': resizing }">
+        <aside class="sel-left" :style="narrow ? {} : { width: libWidth + 'px' }">
           <LibraryPane
             v-if="catalog"
             :catalog="catalog"
+            :report-id="reportId"
+            :template="templateId"
             :blocks="blocks"
+            :available-items="Object.keys(candidates?.blocks?.items ?? {})"
             :dragging="dragging"
             @dragstart="onLibraryDragstart"
+            @dragend="onLibraryDragend"
             @pick="onLibraryPick"
           />
           <p v-else-if="catalogError" class="tiny warn left-pad">{{ catalogError }}</p>
@@ -975,6 +1277,23 @@ const totalMessages = computed(() => Number(meta.value.total_messages ?? 0) || 0
           <p v-if="addHint" class="tiny warn left-pad">{{ addHint }}</p>
         </aside>
 
+        <!-- 分隔条：拖动改左栏宽度，双击回默认值。只在并排排法下出现。 -->
+        <div
+          v-if="!narrow"
+          class="sel-split"
+          role="separator"
+          aria-orientation="vertical"
+          :aria-valuenow="libWidth"
+          :aria-valuemin="LIB_MIN"
+          :aria-valuemax="LIB_MAX_HARD"
+          tabindex="0"
+          title="拖动调整内容库宽度，双击复位"
+          @mousedown="onResizeStart"
+          @dblclick="resetLibWidth"
+          @keydown.left.prevent="libWidth = clampLibWidth(libWidth - 24); persistLibWidth()"
+          @keydown.right.prevent="libWidth = clampLibWidth(libWidth + 24); persistLibWidth()"
+        ></div>
+
         <section class="sel-right" @dragend="onLibraryDragend">
           <PageEditor
             v-if="catalog"
@@ -982,6 +1301,8 @@ const totalMessages = computed(() => Number(meta.value.total_messages ?? 0) || 0
             :template="templateId"
             :plan="plan"
             :catalog="catalog"
+            :blocks="blocks"
+            :drag-payload="dragPayload"
             @gear="openGear"
             @remove="onRemove"
             @insert="onInsert"
@@ -1112,12 +1433,14 @@ const totalMessages = computed(() => Number(meta.value.total_messages ?? 0) || 0
 }
 
 /* ---------------------------------------------------------------- 两栏 */
-/* 左栏 300–360px 固定，右栏吃满剩下的：预览是主角，不能被挤成窄条。
-   行高用 min(0) 保证 flex 子项能真的收缩（否则内部滚动条永远不出现）。 */
+/* 左栏宽度可拖（脚本里的 libWidth），右栏吃满剩下的：预览是主角，不能被挤成窄条。
+   用 flex 而不是 grid：宽度要跟着用户拖动实时变，flex-basis 比 grid-template-columns
+   好控制，也不用每次都重算模板字符串。
+
+   行高用 min-height:0 / min-width:0 保证子项能真的收缩（否则内部滚动条永远不出现）。 */
 .sel-main {
-  display: grid;
-  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
-  gap: 16px;
+  display: flex;
+  gap: 0;
   /* 给一个**确定**高度，两栏才能各自内部滚。只写 min-height 是不够的：右栏的 iframe 是
      height:100%，父容器没有确定高度时它按内容撑开 —— 实测一屏接一屏排下去能到 9800px，
      整页变成一条看不到头的长图，齿轮/删除/插屏那几个浮标也全跑到屏幕外。
@@ -1138,18 +1461,63 @@ const totalMessages = computed(() => Number(meta.value.total_messages ?? 0) || 0
 .sel-left {
   display: flex;
   flex-direction: column;
+  /*: 宽度由脚本按 libWidth 写内联（并排时）；这里给个兜底与收缩边界。 */
+  flex: 0 0 auto;
+  min-width: 0;
   min-height: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--panel);
   overflow: hidden;
 }
+
+/* 分隔条：视觉上只是中间一条细线，热区给到 16px（与原来 grid 的 16px gap 同宽），
+   不然很难抓住。两栏各自有边框，线画在热区正中。 */
+.sel-split {
+  flex: 0 0 auto;
+  width: 16px;
+  cursor: col-resize;
+  position: relative;
+  z-index: 2;
+  background: transparent;
+  touch-action: none;
+}
+/* 居中的那条细线用伪元素画，这样热区宽、线仍细。 */
+.sel-split::before {
+  content: '';
+  position: absolute;
+  inset: 8px 7px;
+  border-radius: 1px;
+  background: var(--border);
+  transition: background 120ms ease;
+}
+.sel-split:hover::before,
+.sel-split:focus-visible::before,
+.sel-main.is-resizing .sel-split::before {
+  background: var(--accent);
+}
+.sel-split:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.sel-main.is-resizing {
+  cursor: col-resize;
+}
+/*: 拖动时禁掉两栏里的 transition / 选中，左侧库的 hover 浮层也别弹。 */
+.sel-main.is-resizing .sel-left,
+.sel-main.is-resizing .sel-right {
+  pointer-events: none;
+  user-select: none;
+}
+
 .left-pad {
   padding: 10px 12px;
 }
 .sel-right {
   display: flex;
   flex-direction: column;
+  /*: 右栏吃满剩下的宽度，且允许自己被压窄（否则 iframe 会顶破容器）。 */
+  flex: 1 1 0;
   min-width: 0;
   min-height: 0;
 }
@@ -1201,7 +1569,14 @@ const totalMessages = computed(() => Number(meta.value.total_messages ?? 0) || 0
 
 /* ---------------------------------------------------------------- 窄屏 */
 @media (max-width: 960px) {
-  .sel-main { grid-template-columns: minmax(0, 1fr); }
+  /*: 上下堆叠时**不能**沿用并排那套固定高度：一列要把同一个高度分给上下两段，
+     实测 390×844 下左栏分走 219px、右栏只剩 217px，画布被挤到 169px（手机框缩成 78×169）。
+     改成自然高度、整页滚，右栏拿一个自己的高度让预览框放得下。 */
+  .sel-main {
+    flex-direction: column;
+    height: auto;
+  }
   .sel-left { max-height: 46vh; }
+  .sel-right { height: min(78vh, 760px); }
 }
 </style>

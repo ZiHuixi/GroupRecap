@@ -1,6 +1,6 @@
 /* 12 个原语的一版默认画法 —— 主题的**可选工具**，不是引擎的一部分。
  *
- * 契约见 docs/THEME-CONTRACT.md §4：原语库降级为可选工具，主题可以完全不用它，
+ * 契约见 docs/REPORT-TEMPLATE-EDITOR-STANDARD.md §6.4：原语库降级为可选工具，主题可以完全不用它，
  * 自己 createElement 画成任何样子。用它的唯一理由是「这项数据长什么样我懒得再想」。
  *
  * 签名：(payload, ctx) -> Element | null
@@ -32,9 +32,14 @@
 
   function valueText(row, p) {
     var d = U.s(row && row.display);
-    if (d) return d;
-    var u = unitOf(p);
-    return U.num(row && row.value) + (u ? " " + u : "");
+    if (!d) {
+      var u = unitOf(p);
+      d = U.num(row && row.value) + (u ? " " + u : "");
+    }
+    // 文件名是独立键（隐私裁剪按这个键名抹它），展示时再拼回去 ——
+    // 与 web/src/components/RankList.vue 的 withFilename() 同一口径。
+    var name = U.s(row && row.filename);
+    return name ? d + " · " + name : d;
   }
 
   function nameOf(row) {
@@ -333,6 +338,11 @@
     if (top.firstChild) U.add(box, top);
 
     U.add(box, U.el("div", "pr-rec-v", display));
+
+    // 文件名是独立键（隐私裁剪按这个键名抹它），与 display 分两行画：
+    // display 是「1560.6 MB」这种量，文件名可能很长，混在一起会把量挤没。
+    var file = U.s(p.filename);
+    if (file) U.add(box, U.el("div", "pr-rec-file", file));
 
     var text = U.s(p.text);
     if (text) {

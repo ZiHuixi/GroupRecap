@@ -11,7 +11,7 @@
 | 模式    | 隐藏                                      | 适用           |
 |---------|-------------------------------------------|----------------|
 | private | 什么都不隐藏（默认）                      | 自己看 / 本地  |
-| share   | 群号 + 成员 uin + 资源链接 + 文件名       | 发群里 / 发给朋友 |
+| share   | 群号 + 成员 uin + 文件名                  | 发群里 / 发给朋友 |
 | public  | share 的全部 + 群名 + 精确时间 + 头像     | 公开平台 / 托管站 |
 
 关键的实现细节：**隐藏 uin 不能只删字段**。榜单、头像、发言统计都靠 uin 关联，
@@ -45,9 +45,9 @@ MODE_FIELDS: Dict[str, FrozenSet[str]] = {
     #: 自己看的那份报告不该被动手脚：uin、群名、头像全留着，否则榜单上
     #: 全是「群友 07」，用户第一眼就会以为程序坏了。隐私是**导出分享时**的事。
     "private": frozenset(),
-    "share": frozenset({"group_id", "uin", "resource_url", "filename"}),
+    "share": frozenset({"group_id", "uin", "filename"}),
     "public": frozenset(
-        {"group_name", "group_id", "uin", "resource_url", "filename", "precise_time", "avatar"}
+        {"group_name", "group_id", "uin", "filename", "precise_time", "avatar"}
     ),
 }
 
@@ -56,7 +56,6 @@ FIELD_LABELS: Tuple[Tuple[str, str, str], ...] = (
     ("group_name", "群名称", "群名出现在标题和页脚"),
     ("group_id", "群号", "群号可以直接搜到群"),
     ("uin", "成员 QQ 号", "换成「群友 01」这样的假名，保持同一人前后一致"),
-    ("resource_url", "资源链接", "图片/文件链接里带 fileid，能反查"),
     ("filename", "文件名", "群友上传的文件名经常含真名"),
     ("precise_time", "精确时间", "只保留到「日」，不暴露几点几分"),
     ("avatar", "头像", "头像本身可以识别人"),
@@ -116,7 +115,6 @@ class PrivacyStats:
     hidden: List[str] = field(default_factory=list)
     anonymized_senders: int = 0
     stripped_avatars: int = 0
-    stripped_urls: int = 0
     stripped_filenames: int = 0
     coarsened_times: int = 0
     anonymized_blocks: int = 0
@@ -127,7 +125,6 @@ class PrivacyStats:
             "hidden": list(self.hidden),
             "anonymized_senders": self.anonymized_senders,
             "stripped_avatars": self.stripped_avatars,
-            "stripped_urls": self.stripped_urls,
             "stripped_filenames": self.stripped_filenames,
             "coarsened_times": self.coarsened_times,
             "anonymized_blocks": self.anonymized_blocks,
@@ -149,12 +146,6 @@ def build_alias_map(senders: Sequence[Mapping[str, Any]]) -> Dict[str, str]:
         key=lambda s: (-int(s.get("message_count") or 0), str(s.get("uin") or s.get("key") or "")),
     )
     return {str(s.get("key")): _pseudonym(i) for i, s in enumerate(ordered)}
-
-
-def _strip_url(resource: Mapping[str, Any]) -> Dict[str, Any]:
-    out = dict(resource)
-    out["url"] = ""
-    return out
 
 
 def _emoji_name_slots(emoji: Mapping[str, Any]) -> Iterator[Tuple[Any, Any]]:
@@ -228,7 +219,10 @@ def _payload_slots(payload: Mapping[str, Any]) -> Iterator[Tuple[Any, Any, str]]
 
     种类只有三种，决定「换不掉时怎么收尾」：
 
-    * ``"uin"``：这里放的是 QQ 号或 sender_key。换不掉又是纯数字，就清空。
+    * ``"uin"``：身份键（sender_key）。换成假名后仍然能用 —— 前端靠它聚合、
+      取头像，所以必须保持「同一个人同一个值」。
+    * ``"id"``：原始 QQ 号本身。只能清空：填上假名等于宣称「这个人的 QQ 号
+      叫群友02」，既是假信息又会被当成干净数据带走。
     * ``"name"``：这里放的是显示名。换不掉就留着（多半本来就不是人名）。
     * ``"auto"``：同一格里有时是 uin 有时是名字（graph 的边、pairs 的 a/b），
       两种都试，最后按纯数字兜底清空。
@@ -255,7 +249,7 @@ def _payload_slots(payload: Mapping[str, Any]) -> Iterator[Tuple[Any, Any, str]]
 
     for row in dict_rows(payload.get("rows")):
         yield row, "key", "uin"
-        yield row, "uin", "uin"
+        yield row, "uin", "id"
         yield row, "name", "name"
         yield row, "topSender", "uin"
         yield row, "topSenderName", "name"
@@ -277,7 +271,7 @@ def _payload_slots(payload: Mapping[str, Any]) -> Iterator[Tuple[Any, Any, str]]
 
     for row in dict_rows(payload.get("nodes")):
         yield row, "key", "uin"
-        yield row, "uin", "uin"
+        yield row, "uin", "id"
         yield row, "name", "name"
         yield row, "id", "auto"
         yield row, "label", "auto"
@@ -322,6 +316,33 @@ def _block_slots(block: Mapping[str, Any]) -> Iterator[Tuple[Any, Any, str]]:
                 yield holder, key, kind
 
 
+def _filename_slots(block: Mapping[str, Any]) -> Iterator[Tuple[Any, Any]]:
+    """遍历 blocks 里**文件名位置**，产出 (容器, 键)。
+
+    文件名是独立的隐私面：它不是人名（换假名没意义），只能整条抹掉或保留。
+    位置清单同样是逐字段列出来的 —— 载荷里叫 `text` 的多数是消息原文、
+    词、时间区间，把它们当文件名擦掉会毁掉正常内容。
+
+    `media.fileSize` 的行、`media.biggest` 的记录，是目前唯一两处会把
+    用户上传/收到的文件名写进报告的地方（见 `app/core/insights/media.py`）。
+    """
+
+    items = block.get("items")
+    if not isinstance(items, dict):
+        return
+    for entry in items.values():
+        if not isinstance(entry, dict):
+            continue
+        payload = entry.get("payload")
+        if not isinstance(payload, dict):
+            continue
+        if "filename" in payload:
+            yield payload, "filename"
+        for row in payload.get("rows") or []:
+            if isinstance(row, dict) and "filename" in row:
+                yield row, "filename"
+
+
 def _coarsen_iso(value: str) -> str:
     """把 ISO 时间戳粗化到「日」。解析不了就原样返回，不假装成功。"""
 
@@ -348,7 +369,6 @@ def apply_privacy(
 
     hide_uin = policy.hides("uin")
     hide_avatar = policy.hides("avatar")
-    hide_url = policy.hides("resource_url")
     hide_filename = policy.hides("filename")
     hide_time = policy.hides("precise_time")
 
@@ -405,41 +425,6 @@ def apply_privacy(
             row["nicknames"] = []
             row["remarks"] = []
     data["senders"] = senders
-
-    # ---- 榜单：把 uin/sender_key/name 换成假名
-    leaderboards = data.get("leaderboards") or {}
-    for board in leaderboards.values():
-        if not isinstance(board, dict):
-            continue
-        for entry in board.get("entries") or []:
-            key = str(entry.get("sender_key") or "")
-            if hide_uin:
-                entry["uin"] = ""
-                entry["sender_key"] = ""
-                entry["name"] = alias.get(key, entry.get("name"))
-        for item in board.get("items") or []:
-            uin = str(item.get("uin") or "")
-            initiator_uin = str(item.get("initiator_uin") or "")
-            if hide_uin and (uin or initiator_uin):
-                item["uin"] = ""
-                item["initiator_uin"] = ""
-                if item.get("name") and uin:
-                    item["name"] = alias.get(uin, item["name"])
-                if item.get("initiator") and initiator_uin:
-                    item["initiator"] = alias.get(initiator_uin, item["initiator"])
-                if item.get("participants"):
-                    item["participants"] = [
-                        alias.get(str(p), str(p)) if str(p) in alias else "" for p in item["participants"]
-                    ]
-            if hide_filename and item.get("filename"):
-                item["filename"] = "（已隐藏）"
-                stats.stripped_filenames += 1
-            if hide_url and item.get("url"):
-                item["url"] = ""
-                stats.stripped_urls += 1
-            if hide_time and item.get("ts") is not None:
-                item["ts"] = None
-                stats.coarsened_times += 1
 
     # ---- 头像
     avatars = data.get("avatars") or {}
@@ -516,6 +501,9 @@ def apply_privacy(
                     continue
                 if kind == "name":
                     replacement = name_alias.get(value, value)
+                elif kind == "id":
+                    #: 原始 QQ 号只清空不换名：换名会让「群友02」冒充一个真号。
+                    replacement = ""
                 else:
                     replacement = alias.get(value) or name_alias.get(value) or ""
                     if not replacement and kind == "auto" and not _RAW_UIN_RE.match(value):
@@ -524,6 +512,19 @@ def apply_privacy(
                     holder[slot] = replacement
                     touched += 1
             stats.anonymized_blocks = touched
+
+    # ---- 分析项里的文件名
+    #: 文件名不是人名，换假名没有意义（「群友07.pdf」还是原文件名的一部分可读性），
+    #: 只能整条抹掉。清单见 `_filename_slots`。
+    if hide_filename:
+        block = data.get("blocks")
+        if isinstance(block, dict):
+            for holder, slot in _filename_slots(block):
+                value = holder.get(slot)
+                if not isinstance(value, str) or not value:
+                    continue
+                holder[slot] = ""
+                stats.stripped_filenames += 1
 
     meta["privacy"] = stats.as_dict()
     return data, stats
@@ -546,11 +547,6 @@ def assert_clean(report: Mapping[str, Any], policy: PrivacyPolicy) -> List[str]:
             if row.get("uin"):
                 problems.append("senders[].uin 仍在: %s" % row.get("uin"))
                 break
-        for board in (report.get("leaderboards") or {}).values():
-            for entry in (board or {}).get("entries") or []:
-                if entry.get("uin"):
-                    problems.append("leaderboards[].entries[].uin 仍在")
-                    break
     if policy.hides("uin"):
         #: 热词表也要查：这里曾经是漏网的一整块（senders 脱敏了、热词里还留着真名）。
         #: 只把「纯数字」当泄露——脱敏后的「群友07」也是非空字符串，不能一概算脏。
@@ -561,6 +557,14 @@ def assert_clean(report: Mapping[str, Any], policy: PrivacyPolicy) -> List[str]:
                 sender = str(row.get("topSender") or "")
                 if _RAW_UIN_RE.match(sender):
                     problems.append("%s[].topSender 仍是原始 uin: %s" % (key, sender))
+                    break
+    if policy.hides("filename"):
+        #: 文件名只能整条抹掉，抹没抹对只能按同一份位置清单回头查一遍。
+        block = report.get("blocks")
+        if isinstance(block, dict):
+            for holder, slot in _filename_slots(block):
+                if holder.get(slot):
+                    problems.append("blocks 里的文件名仍在: %s" % str(holder.get(slot))[:40])
                     break
     if policy.hides("avatar") and (report.get("avatars") or {}):
         problems.append("avatars 非空")

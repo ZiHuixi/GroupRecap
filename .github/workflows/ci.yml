@@ -49,17 +49,53 @@ jobs:
           python -m pip install -e ".[dev,lint]"
 
       # 前端没构建时 tests/test_api.py 与 tests/test_render.py 会自动 skip
-      # SPA 相关用例（它们用 DIST_DIR / "index.html" 判断），所以这里不装
-      # Node、不跑 npm build —— CI 只保证后端逻辑与接口契约，不为几分钟的
-      # vue-tsc 类型检查付出翻倍的时间预算。要跑前端请另开 workflow。
+      # SPA 相关用例（它们用 DIST_DIR / "index.html" 判断），所以这个作业不装
+      # Node、不跑 npm build —— 后端作业只保证逻辑与接口契约。前端类型检查
+      # 在下方的 web 作业里单独跑（vue-tsc，不构建产物）。
       - name: 确认版本号可读
         run: python -m app.main --version
 
       - name: 运行单元测试
         run: python -m pytest tests/ -q
 
+      # 主题校验器：41 条规则、8 组，`tests/test_toolkit.py` 只覆盖它的一部分
+      # 单条规则，真正「拿仓库里这份主题跑一遍」只有这一步。
+      # 曾经它全靠人手跑，结果 check_top() 少了个 root 参数 —— 任何 assets
+      # 非空的主题一跑就 NameError，而 ring 的 assets 是空数组，那层循环
+      # 一次都没进过，这个洞藏了一个多月。
+      - name: 校验主题
+        run: python tools/check_theme.py
+
       - name: Ruff 致命规则检查（可选，失败不阻塞）
         # 只跑 E9/F63/F7/F82 这四条「一定是 Bug」的规则，见 pyproject.toml 注释。
         # 本机装不上 ruff 无法实测基线，因此这里不作为门禁。
         continue-on-error: true
         run: python -m ruff check app/ --output-format=concise
+
+  # 前端单独一个作业：后端那份矩阵是 3.10/3.11/3.12 × linux/windows，把 node
+  # 塞进去会让 6 个格子都装一遍 node_modules，而类型错误跟 Python 版本毫无关系。
+  # 只跑一条：vue-tsc --noEmit。不跑 vite build —— 它要的产物 tests/ 会自动 skip，
+  # 而类型检查才是真正会拦下「改了后端契约忘了改 types.ts」的那一步。
+  web:
+    name: web · typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: 安装前端依赖
+        working-directory: web
+        run: npm ci
+
+      - name: 类型检查
+        working-directory: web
+        run: npm run typecheck

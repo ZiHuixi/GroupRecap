@@ -1,144 +1,36 @@
-# 报告主题目录（`templates/`）
+# 报告模板目录
 
-> 这里放**报告主题**：一份主题 = 一个目录，里面四件文件（`manifest.json` / `index.html` /
-> `style.css` / `app.js`），外加可选的 `DESIGN-NOTES.md`。
-> **契约全文在 [`docs/THEME-CONTRACT.md`](../docs/THEME-CONTRACT.md) —— 这份文件只讲「怎么在这个目录里干活」。**
+此目录存放报告模板（主题）及共享渲染资源。模板与编辑器的产品和数据规则见 [统一标准](../../docs/REPORT-TEMPLATE-EDITOR-STANDARD.md)；该文档是唯一标准，模板实现、编辑器与校验器都应按它演进。动效与分段的细节以 [主题契约 v4](../../docs/CONTRACT-MOTION-V4.md) 为例证口径。
 
----
+## 要动手做一份主题，先读这一份
 
-## 0. 一句话
+做一份主题的入口是 [templates/_toolkit/AGENT.md](_toolkit/AGENT.md)。它给出一条固定的八步路线：摆参考、问清细节、出图对比、搭骨架、写模块、写动效、自检、发布。第一次做主题就从它开始，不要从任何一个具体主题目录开始模仿 —— `ring/` 是成品，不是教程。
 
-后端算数、数据层给好每项的 payload、布局引擎算好屏树，**主题只决定「这一屏长什么样」**。
-主题不许自己扫原始导出，不许发明数据，不许改数值（`value` 永远不许碰）。
+配套的两份：卡住的时候翻 [GUIDE.md](_toolkit/GUIDE.md)（九条作者规则速查），要问用户细节的时候翻 [QUESTIONING.md](_toolkit/QUESTIONING.md)（五轮、每轮一套现成问题）。这三份都是只读手册，不要改。
 
----
+三件事先说清楚，免得走错门：
 
-## 1. 目录形状
+- `templates/_toolkit/` 是只读套件。手册、规则、合成数据都在里面，改它等于改所有人的规矩。
+- `templates/_workshop/` 是工作区。你的主题在 `templates/_workshop/<id>/` 里写、改、反复渲染；参考图丢进 `templates/_workshop/refs/<id>/`，agent 只读不删。
+- `templates/<id>/` 是正式主题，只由 `python tools/theme.py publish <id>` 写。直接手改这里的东西，下次发布会把它覆盖掉。
 
-```
-templates/
-  _shared/                  # 三层共享代码，顺序即依赖
-    util.js                 #   DOM 构造（零 innerHTML）/ 数字单位 / 头像文件名解析
-    primitives.js           #   12 原语的默认画法（主题没做专属设计时走这里）
-    stage.js                #   舞台：逐屏挂载、翻页、过渡、失败兜底
-  ring/                     # 默认主题（暖金年轮，manifest 里 "default": true）
-    manifest.json           #   声明：模块 / 背景 / 组 / 默认版式
-    index.html              #   四行骨架 + 五个注入锚点
-    style.css               #   外观
-    app.js                  #   特有画法（SPECIAL 表）+ 启动
-  min/                      # 极简主题（17 行 CSS，验证「少写也能出报告」的下限）
-  grid/                     # 冷色网格主题（与 ring 的暖金对立，验证「同一数据两副面孔」）
-```
+## 当前目录
 
-`index.html` 的引用顺序不能改：
-`style.css`（head 里的 `<link>`）→ `../_shared/util.js` → `../_shared/primitives.js` →
-`../_shared/stage.js` → `./data.js` → `./layout.js` → 启动块 → `./app.js`。
-**`stage.js` 必须排在 `app.js` 之前** —— 它一加载就取 `window.QQ_UTIL` 并挂 `QQ_STAGE`。
+- `ring/` —— 现役主题「年轮」，默认主题，也是唯一一份完整主题。它按 v4 契约迁移过：`motions` 是对象、`defaultMotion` 显式声明；`groups.*.motion` 两种写法都用了 —— 多数组是字符串简写（如 `"rise"`），`voice` 组用的是对象形式 `{"name": "rise", "sequence": [...], "params": {"duration": 620, "stagger": 80}}`，演示逐屏动效序列与参数透传；`voice` 组还示范了 `data-share` 跨屏接力。
+- `_shared/` —— 三件共享层，主题在入口 HTML 里按固定顺序引用：`util.js` → `primitives.js` → `stage.js`。`stage.js` 是视觉中立的舞台运行时（状态类、翻页事件、跨屏测量），不含任何「长什么样」的决定。这三件是所有主题共用的，改一处会影响全部主题。
+- `_toolkit/` —— 作者工具：开工手册（[AGENT.md](_toolkit/AGENT.md)）、提问手册（[QUESTIONING.md](_toolkit/QUESTIONING.md)）、规则速查（[GUIDE.md](_toolkit/GUIDE.md)）、AI 提示词、设计记录样例和合成语料。
+- `_workshop/` —— 工作区，`theme.py new` 在这里生成主题骨架，`refs/` 下按 id 收参考文件。不进 Git 的主题产物都在这里。
+- `_workshop/refs/<id>/` —— 用户投参考图、参考文案、喜欢的截图的地方。agent 只读，不删不改。
 
-后端 `app/render/templates.py` 按**出现顺序**逐个内联 `_shared/*.js`（不排序、不去重），
-所以想加共享层文件，只在 `index.html` 里加一行脚本标签即可，**不用改 Python**。
+## 写一份新主题
 
----
+完整流程见 [AGENT.md](_toolkit/AGENT.md)，这里只留最短的骨架和几条容易踩的坑。
 
-## 2. 加一份新主题
-
-1. 复制 `min/`（最小可跑）或 `ring/`（完整示范）成 `templates/<新 id>/`。
-   `id` 必须匹配 `/^[a-z][a-z0-9-]{1,31}$/` 且**等于目录名**，清单里写错会被加载器直接跳过。
-2. 改 `manifest.json`：`id` / `name` / `tagline` / `version` / `standard: 1`，以及四张表
-   `modules`（模块）/ `backgrounds`（背景）/ `groups`（模块组）/ `layout`（默认版式）。
-   形状见 THEME-CONTRACT §3.2；模块的 `tier` 只能是 `full` / `half` / `third`。
-3. 写 `app.js`：**只写「特有画法」**。能走 `window.QQ_PRIM` 的就别自己画；
-   真需要定制（封面、时环、热格这类）才在 `SPECIAL` 表里加一个函数。
-   `stage.js` 已经把「一次只画一屏、换屏、过渡、出错」全包了，主题不碰这些。
-4. 三个 DOM 属性必须写（编辑器靠它们定位，见 THEME-CONTRACT §3.8.1）：
-   `/data-scene`（每屏顶层元素）／`data-mod`（**每一个模块**画出来的元素，特有画法分支也要写）／
-   `/data-bg`（背景模块的框）。缺一个，编辑器里就点不开那一处。
-5. 验：`POST /api/preview/<rid>/html` body `/{"template":"<id>"}` 返回 200；
-   再看 `POST /api/layout/<rid>` 的 `issues` 数组，**每一条都要能读懂并认账**。
-6. 想当默认主题就在 `manifest.json` 里写 `/{"default": true}`（只该有一份有；都没写时按 id 字母序取第一个）。
-
----
-
-## 3. 单文件导出是怎么来的（`app/render/templates.py`）
-
-`render()` 只做六件事，全部是「找到锚点、换掉」。`_swap()` 要求锚点**恰好出现一次**，
-多一处少一处都直接抛 `TemplateError`：
-
-| 步 | 换什么 | 锚点 |
-|---:|---|---|
-| 1 | 样式 | `<link rel="stylesheet" href="./style.css">` |
-| 2 | 共享层 | `index.html` 里每一行 `<script src="../_shared/xxx.js"></script>` |
-| 3 | 数据 | `<script src="./data.js"></script>` |
-| 4 | 屏树 | `<script src="./layout.js"></script>` |
-| 5 | 主题脚本 | `<script src="./app.js"></script>` |
-| 6 | 启动块 | 含 `/__REPORT_BOOT_MANUAL__` 的那一段 `<script>` |
-
-最后还会扫一遍「有没有残留的外链脚本与样式表」，有就抛错 ——
-单文件版要能拷到任何地方、`file://` 直开，漏一处就是断网即白屏。
-
-拼接一律用 `indexOf` + 切片，**不用 `str.replace`** —— 数据里出现 `$&` 会被当成替换模式展开。
-
----
-
-## 4. 头像：网页版走接口，单文件版走 data URI
-
-- 数据里的 `avatars` 是「uid → 文件名」的映射，**只是文件名**。
-- 网页版：`QQ_STAGE.avatarUrl(uid)` 拼成 `/api/avatar/{report_id}/{name}`。
-- 单文件版：导出接口把 `avatars` 整份换成 `data:image/webp;base64,...` 并置 `/__REPORT_AVATAR_INLINE__`，
-  `avatarUrl` 见到它就原样返回，**不再拼链接**。
-- 两种形态都走 `util.js` 的 `avatarFile(avatars, row)` 解析文件名，回退链 `uin → sender_key → name`。
-
----
-
-## 5. 主题不许碰的东西
-
-| 不许 | 为什么 |
-|---|---|
-| 改 payload 里的数值 | 数值是算出来的，改一格就是骗人（契约 §2.4.3） |
-| 自己截断而不说 | 截断处必须写「显示前 N 条，共 M 条」 |
-| 读原始导出 / 调用后端接口 | 主题只拿到注入好的数据 |
-| 依赖编辑器的 class 名 | 编辑器只承诺 `data-scene` / `data-mod` / `data-bg` 三个属性 |
-| 在 JS 里排屏序 | 屏序由布局引擎算好，主题照单画 |
-
----
-
-## 6. 三条不能破的约定
-
-1. **零 innerHTML**。全模板体系只用 `U.el` / `U.add` / `createTextNode` ——
-   群名、昵称、梗文本全是用户原话，一旦拼进 HTML 就是 XSS（v1 在这上面栽过）。
-2. **含 emoji 的容器不许 `line-height:1` + `overflow:hidden`**。emoji 字宽 ≈ 1.373em、
-   墨迹会溢出 em 框，压 `line-height:1` 会把上下沿切掉。
-3. **定列数网格必须 `minmax(0,1fr)`**，列数由真实长度决定 —— 写死列数或让字号倍率参与宽度计算，
-   都会把块顶出视口。
-
----
-
-## 7. 舞台契约（`_shared/stage.js`）
-
-`stage.js` 只有 120 行，导出 `window.QQ_STAGE`：
-
-| 成员 | 是什么 |
-|---|---|
-| data / manifest / layout / plan | 后端注入的四份数据 |
-| scenes | `layout.scenes`，已经排好序 |
-| start() | 读四份全部数据、调 `QQ_THEME.render(data, manifest, layout)`、再 `settle()` |
-| settle() | 主题画完后调一次：把 `[data-scene]` 屏扫出来，返回屏数 |
-| avatarUrl(who) | 头像地址（网页版拼接口、单文件版返回 data URI） |
-| onSceneEnter(fn) | 滚动到某屏时回调 `fn(element, index)` |
-| fail(msg) | 出错兜底：清空 `#deck` 显示红字而不是白屏 |
-
-**主题只实现 `window.QQ_THEME.render(data, manifest, layout)`**：自己按
-`layout.scenes` 逐屏建元素挂到 `#deck` 上，每屏顶层元素写 `data-scene`。
-挂载、滚屏高亮、窗口尺寸变化和失败兜底归舞台 —— 主题不碰这些。
-
----
-
-## 8. 相关文档
-
-| 文件 | 讲什么 |
-|---|---|
-| [docs/THEME-CONTRACT.md](../docs/THEME-CONTRACT.md) | **主题契约全文**：五个概念 / 数据层契约 / 主题契约 / 舞台契约 / 编辑器 / 验收标准 |
-| [docs/DATA-CATALOG.md](../docs/DATA-CATALOG.md) | 207 项逐项明细（档位 / 原语 / 设计单元） |
-| [docs/EMOJI-PAYLOAD.md](../docs/EMOJI-PAYLOAD.md) | 表情维度 payload 的键名契约 |
-| [docs/INDEX.md](../docs/INDEX.md) | 全部文档的索引 |
-| [README.md](../README.md) | 项目总览、流水线、路由表、测试基线 |
+1. 先读统一标准 §6（声明示例、清单字段、素材与版面树、渲染器接口）和 §3.7（动效设计）。
+2. 用 `python tools/theme.py new <id>` 起一份能跑的最小主题（想照抄现役主题就加 `--from ring`），别从空目录开始。
+3. 目录里至少要有一份 `manifest.json`；入口 HTML、样式、脚本的文件名由清单的 `entry` 决定——不写 `entry` 时平台按缺省名 `index.html` / `style.css` / `renderers.js` 找文件。**`entry` 声明即生效**：`styles` 里的每一份都会按顺序拼接进样式槽、`scripts` 里的每一份都会按顺序拼接进脚本槽，可以放心拆成多个文件。`data.js` 与 `layout.js` 由平台注入，不要放进目录、也不要在别处另存一份。
+4. 入口 HTML 的四个槽位锚点与启动块位置固定，`_shared/` 的引用顺序固定 —— 平台靠它们做单文件打包。锚点里写的文件名只是槽位名，不限制文件数量。
+5. 清单 `assets` 声明即生效：平台把声明的文件读成 `data:` URI 内联进成品，入口 HTML 的 `src`/`href` 与样式里的 `url(...)` 若指向它们会被自动替换；单件上限 8 MB。主题目录不对外静态服务，所以资源必须走 `assets` 声明，不能指望相对路径在成品里还能取到。示例见 `ring/`：`style.css` 的 `body::after` 引 `assets/grain.png`，清单里对应一条 `{"id": "grain", "path": "assets/grain.png"}`。
+6. 声明完跑 `python tools/theme.py check <id>`（或 `python tools/check_theme.py`）：它做静态结构、`entry`/`assets` 文件存在性、旧字段检查，并真的跑一遍 `layout.build()`，把 `issues` 原样报出来。**0 错误之前不要 publish。**
+7. 用 `python tools/theme.py render <id>` 看 HTML、`shoot <id> --pages 1,3` 出 PNG（画布尺寸取自清单 `page`，多张图会拼对比图）。想在报告里看到效果，用编辑器的内容库和画布分别预览一遍：预览与画布必须是同一套渲染逻辑。
+8. 确认没问题再 `python tools/theme.py publish <id>`，然后 `python tools/preview.py --theme <id>` 出图复核。

@@ -75,6 +75,13 @@ config.local.py
 # 和 package.json 一样不能被上面那条通用规则吃掉。
 !templates/**/*.json
 
+# ---- 主题开发工作区：整棵不进版本库 ----
+# templates/_workshop/ 是「写主题时的草稿纸」：脚手架、半成品、截图、参考图都在这儿。
+# 它随做随弃，一个主题一个目录，做完用 `python tools/theme.py publish <id>` 拷到
+# templates/<id>/ 才算正式产物 —— 那一步之后的内容才入库。
+# 这条规则必须排在 !templates/**/*.json 后面：git 是「后写的规则赢」。
+templates/_workshop/
+
 # ---- 图片：主题资源与文档配图入库，其余忽略 ----
 *.png
 *.jpg
@@ -85,6 +92,10 @@ config.local.py
 !docs/**/*.png
 !docs/**/*.jpg
 !web/scripts/_smoke/**/*.png
+# 主题包内声明的静态资源（清单 assets 里的 path）**必须入库**：它们会被内联进
+# 单文件成品，缺一个主题就少一块皮。`templates/_workshop/` 已在上面整棵忽略，
+# 所以这条只对已发布主题生效 —— ring 的 assets/grain.png 就靠它。
+!templates/*/assets/**
 
 # ---- jieba 的词典缓存（运行时生成，9 MB 二进制）----
 jieba.cache

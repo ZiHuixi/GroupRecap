@@ -4,7 +4,7 @@
 这组用例盯四件事：
 
 * 清单里 **76 项**标了 `scope="person"`，与 `PERSON_IDS` 一一对应、顺序 = 清单顺序；
-* `sort` 是闭集，且非默认 `desc` 的恰好是那 10 项（升序 / 绝对值降 / 不排名）；
+* `sort` 是闭集，且非默认 `desc` 的恰好是那 11 项（升序 / 绝对值降 / 不排名）；
 * `register_item` 的 scope 从声明表取，运行期 spec 与清单一致；
 * 台账通道 `ctx.offer` / `build_ledger` 的补格、置空、覆盖语义。
 
@@ -33,8 +33,8 @@ NOT_DESC: Dict[str, str] = {
     "msg.latency": "asc",
     "msg.typing": "asc",
     "person.air": "asc",
+    "person.twin": "asc",
     "social.isolated": "asc",
-    "rel.cold": "asc",
     "time.weekend": "absdesc",
     "play.mbti": "none",
     "time.rhythm": "none",
@@ -118,6 +118,64 @@ def test_跑群级项时台账是空的() -> None:
     kept, identity = _three_messages()
     result = insights_base.build_insights(kept, identity, only=["group.profile"])
     assert result.ledger == {}
+
+
+def test_跑一遍全部个人项_七十六项一项不少() -> None:
+    """C1「一格不空」的台账侧保证：个人项一个都不许在台账里缺席。
+
+    这个数据集小到大多数项都算不出东西（有的直接 return None），
+    所以它真正测的是兜底：算不出的项也要有全员格子，只是值为 0 或 null。
+    """
+
+    kept, identity = _three_messages()
+    result = insights_base.build_insights(kept, identity)
+    assert set(result.ledger) == set(PERSON_IDS)
+    people = {"10001", "10002", "10003"}
+    for item_id, entry in result.ledger.items():
+        assert set(entry["v"]) == people, item_id
+        assert "minN" in entry, item_id
+
+
+def test_台账里每个格子都有值_要么数字要么_null() -> None:
+    """v 是唯一必填列：不能缺键，也不许出现 undefined 之外的第三种状态。"""
+
+    kept, identity = _three_messages()
+    result = insights_base.build_insights(kept, identity)
+    for item_id, entry in result.ledger.items():
+        for key, value in entry["v"].items():
+            assert value is None or isinstance(value, (int, float)), (item_id, key)
+            assert not isinstance(value, bool), (item_id, key)
+
+
+def test_门槛项在样本不足时全写成_null() -> None:
+    """三个人各一条消息，远不够 sample_min —— 相对量项必须如实写「数据不足」。"""
+
+    kept, identity = _three_messages()
+    result = insights_base.build_insights(kept, identity)
+    for item_id in ("msg.short", "time.night", "social.cited", "rel.pet"):
+        entry = result.ledger[item_id]
+        assert entry["minN"] > 0, item_id
+        assert all(value is None for value in entry["v"].values()), item_id
+        assert set(entry["n"]) == set(entry["v"]), item_id
+
+
+def test_绝对量项不设门槛_没发过就是零() -> None:
+    """用户原话：「没有发过就是没有数据就是 0，然后所有 0 都是倒数第一名」。"""
+
+    kept, identity = _three_messages()
+    result = insights_base.build_insights(kept, identity)
+    entry = result.ledger["msg.count"]
+    assert entry["minN"] == 0
+    assert all(isinstance(value, (int, float)) for value in entry["v"].values())
+
+
+def test_不参与排名的项_value_恒为空() -> None:
+    """MBTI / 口头禅 / 标点人格这类是类别不是量，v 留空、内容进 d 与 x。"""
+
+    kept, identity = _three_messages()
+    result = insights_base.build_insights(kept, identity)
+    for item_id in ("play.mbti", "time.rhythm", "word.habit", "word.punctPersona"):
+        assert all(value is None for value in result.ledger[item_id]["v"].values()), item_id
 
 
 # --------------------------------------------------------------- 清单标记

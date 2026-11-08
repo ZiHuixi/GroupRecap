@@ -18,8 +18,12 @@
 
 为什么用「锚点替换」而不是模板引擎
 ---------------------------------
-主题里的锚点是固定的六类：样式表 link、共享层 script、数据 script、
-版式 script、主题脚本 script、以及一个设置 __REPORT_BOOT_MANUAL__ 的 script 块。
+主题里的锚点是固定的六类：样式槽 link、共享层 script、数据 script、
+版式 script、脚本槽 script、以及一个设置 __REPORT_BOOT_MANUAL__ 的 script 块。
+
+样式槽与脚本槽是**槽位**，不是文件名：写什么路径不重要，平台一律把清单
+`entry.styles` / `entry.scripts` 里列出的全部文件按顺序拼接后填进去。这样
+主题想把样式拆成三份、脚本拆成四份都只需要改清单，不用动 HTML。
 
 这里按「锚点存在且唯一」做字符串替换（indexOf + 切片），不用 replace()：
 payload 是 JSON，里面会出现替换模式字符，正则替换会吃它们 —— 仓库里已经因为
@@ -34,10 +38,12 @@ app.js 检查该标志后调 QQ_STAGE.start() 完成 —— 单文件版与网�
 
 from __future__ import annotations
 
+import base64
 import json
+import mimetypes
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 #: 主题 id 的形状。它会被拼进文件路径，必须比任何用户输入都严格。
 TEMPLATE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
@@ -45,18 +51,24 @@ TEMPLATE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 #: 主题根目录的名字（与 web/dist 同级，由打包脚本拷到 exe 旁边）。
 TEMPLATES_DIRNAME = "templates"
 
-#: 主题目录里的固定文件名。
-INDEX_NAME = "index.html"
-STYLE_NAME = "style.css"
-APP_NAME = "app.js"
+#: 主题目录里的固定文件名。只有清单与共享层目录是固定的 —— 入口 HTML 与
+#: 样式/脚本文件名由清单的 entry 声明，见 resolve_entry()。
 MANIFEST_NAME = "manifest.json"
 SHARED_DIRNAME = "_shared"
 
-#: index.html 里必须原样出现的四个锚点。共享层按**出现顺序**收集，不排序。
+#: 清单里 entry 没写时用的缺省值。老主题照着这三个名字放文件就能跑。
+DEFAULT_DOCUMENT = "index.html"
+DEFAULT_STYLES = ("style.css",)
+DEFAULT_SCRIPTS = ("renderers.js",)
+
+#: HTML 里必须原样出现的四个锚点。前三个是位置标记（填什么由平台决定），
+#: 后两个里 STYLE_ANCHOR / APP_ANCHOR 是**槽位**：主题写哪个文件都行，
+#: 平台把 entry.styles / entry.scripts 全部拼好后填进来。
+#: 共享层按**出现顺序**收集，不排序。
 STYLE_ANCHOR = '<link rel="stylesheet" href="./style.css">'
 DATA_ANCHOR = '<script src="./data.js"></script>'
 LAYOUT_ANCHOR = '<script src="./layout.js"></script>'
-APP_ANCHOR = '<script src="./app.js"></script>'
+APP_ANCHOR = '<script src="./renderers.js"></script>'
 
 #: 共享层的引用形状。主题只能引 ../_shared/ 下的文件 —— 引外部 URL 会在最后
 #: 的外链兜底检查里被拒（单文件拷出去就散架）。
@@ -67,6 +79,15 @@ _EXTERNAL_REF = re.compile(r'<script\s[^>]*\bsrc=|<link\b[^>]*\bhref=')
 
 #: 启动块的标记名。按它定位整块 script 并替换。
 _BOOT_MARK = "__REPORT_BOOT_MANUAL__"
+
+#: CSS / HTML 里引用包内资源的形状：url(./assets/x.png)、src="./assets/x.png" 等。
+#: 单文件成品不能有外部引用，所以这些都要换成 data: URI。
+_CSS_URL = re.compile(r"""url\(\s*(['"]?)([^'")]+)\1\s*\)""")
+_HTML_ATTR = re.compile(r"""\b(src|href)\s*=\s*(['"])([^'"]+)\2""")
+
+#: 资源内联上限。超了直接报错而不是悄悄跳过 —— 单文件成品里留一个坏链接
+#: 比报错难查得多（要用户自己打开控制台才会发现图没了）。
+ASSET_MAX_BYTES = 8 * 1024 * 1024
 
 
 class TemplateError(Exception):
@@ -104,8 +125,61 @@ def template_dir(template_id: object, root: Optional[Path] = None) -> Path:
         raise TemplateError("主题目录读不出来: %s" % name) from exc
     if resolved != root_resolved and root_resolved not in resolved.parents:
         raise TemplateError("没有这个主题: %s" % name)
-    if not (resolved / INDEX_NAME).is_file():
-        raise TemplateError("主题 %s 缺 %s" % (name, INDEX_NAME))
+    if not (resolved / MANIFEST_NAME).is_file():
+        raise TemplateError("主题 %s 缺 %s" % (name, MANIFEST_NAME))
+    return target
+
+
+def resolve_entry(base: Path, manifest: Mapping[str, Any]) -> Tuple[Path, List[Path], List[Path]]:
+    """按清单的 entry 解析出（入口 HTML, 样式文件们, 脚本文件们）。
+
+    entry 缺省时退回 index.html / style.css / renderers.js —— 老主题照那三个
+    名字放文件就能直接跑，不用为了新契约改清单。
+
+    **声明即生效**：写进 entry.styles 的每一份都会按顺序拼接后填进样式槽，
+    entry.scripts 同理填进脚本槽。不读某个字段却让校验器强制它存在，是这份
+    契约之前最大的谎（作者照标准拆文件，成品里却只有第一个文件生效）。
+    """
+
+    entry = manifest.get("entry")
+    entry = entry if isinstance(entry, Mapping) else {}
+
+    document = entry.get("document")
+    document = document.strip() if isinstance(document, str) else ""
+    html_path = _safe_member(base, document or DEFAULT_DOCUMENT, "entry.document")
+
+    def files(key: str, defaults: Tuple[str, ...]) -> List[Path]:
+        raw = entry.get(key)
+        if raw is None:
+            names = list(defaults)
+        elif isinstance(raw, list):
+            names = [str(item).strip() for item in raw if str(item).strip()]
+        elif isinstance(raw, str):
+            raise TemplateError("entry.%s 必须是数组（写 [\"%s\"]），现在是字符串" % (key, raw))
+        else:
+            raise TemplateError("entry.%s 必须是数组，现在是 %s" % (key, type(raw).__name__))
+        return [_safe_member(base, name, "entry.%s" % key) for name in names]
+
+    return html_path, files("styles", DEFAULT_STYLES), files("scripts", DEFAULT_SCRIPTS)
+
+
+def _safe_member(base: Path, path: object, what: str) -> Path:
+    """把清单里的包内相对路径变成绝对路径，并确认它没跑出主题目录。"""
+
+    text = str(path or "").strip()
+    if not text:
+        raise TemplateError("%s 里有空路径" % what)
+    raw = Path(text)
+    if raw.is_absolute() or any(part == ".." for part in raw.parts):
+        raise TemplateError("%s 必须是包内相对路径: %s" % (what, text))
+    target = base / raw
+    try:
+        resolved = target.resolve()
+        base_resolved = base.resolve()
+    except OSError as exc:  # pragma: no cover - 极端文件系统错误
+        raise TemplateError("%s 读不出来: %s" % (what, text)) from exc
+    if resolved != base_resolved and base_resolved not in resolved.parents:
+        raise TemplateError("%s 跑出了主题目录: %s" % (what, text))
     return target
 
 
@@ -143,7 +217,7 @@ def _theme_colors(manifest: Mapping[str, Any]) -> Dict[str, str]:
 def count_scenes(manifest: Mapping[str, Any]) -> int:
     """默认版式一共几屏。只数结构，不解析数据 —— 主题没有任何数据时也是这个数。
 
-    屏的定义（THEME-CONTRACT 第 1 节）：一个 full 内容模块就是一屏；一个背景模块
+    屏的定义（REPORT-TEMPLATE-EDITOR-STANDARD 第 1 节）：一个 full 内容模块就是一屏；一个背景模块
     （half 开两槽 / third 开三槽）也是一屏。子组原地展开，不额外占屏。
 
     只读结构不读数据，所以这里不需要 items —— 主题列表页要显示的「屏数」
@@ -151,11 +225,9 @@ def count_scenes(manifest: Mapping[str, Any]) -> int:
     """
 
     groups = manifest.get("groups")
-    if not isinstance(groups, Mapping):
-        return 0
-    layout = manifest.get("layout")
-    root = groups.get(str(layout or ""))
-    if not isinstance(root, Mapping):
+    groups = groups if isinstance(groups, Mapping) else {}
+    roots = manifest.get("defaultPlan")
+    if not isinstance(roots, list):
         return 0
     seen: set = set()
 
@@ -173,31 +245,43 @@ def count_scenes(manifest: Mapping[str, Any]) -> int:
         for item in items:
             if not isinstance(item, Mapping):
                 continue
-            child = item.get("group")
-            if isinstance(child, str) and child:
-                total += walk(child, depth + 1)
+            if item.get("kind") == "group":
+                child = item.get("group")
+                if isinstance(child, str) and child:
+                    total += walk(child, depth + 1)
             else:
                 total += 1
         return total
 
-    return walk(str(layout), 0)
+    return sum(
+        walk(str(item.get("group")), 0)
+        if isinstance(item, Mapping) and item.get("kind") == "group"
+        else 1
+        for item in roots
+        if isinstance(item, Mapping)
+    )
 
 
 def _module_row(module_id: str, spec: Any) -> Dict[str, Any]:
-    """一个内容模块在素材库里的样子：档位 + 能承接哪些分析项 + 自定义选项。"""
+    """一个模板模块的声明。"""
 
     spec = spec if isinstance(spec, Mapping) else {}
-    uses = spec.get("uses")
-    uses = [str(name) for name in uses if isinstance(name, str)] if isinstance(uses, list) else []
+    accepts = spec.get("accepts")
+    accepts = [str(name) for name in accepts if isinstance(name, str)] if isinstance(accepts, list) else []
+    inputs = spec.get("inputs")
+    inputs = {str(key): str(value) for key, value in inputs.items()} if isinstance(inputs, Mapping) else {}
     options = spec.get("options")
     options = options if isinstance(options, Mapping) else {}
     data = spec.get("data")
     data = data if isinstance(data, Mapping) else {}
     return {
         "id": module_id,
+        "kind": str(spec.get("kind") or ""),
         "tier": str(spec.get("tier") or ""),
         "label": str(spec.get("label") or ""),
-        "uses": uses,
+        "renderer": str(spec.get("renderer") or ""),
+        "inputs": inputs,
+        "accepts": accepts,
         "options": {
             str(key): dict(value)
             for key, value in options.items()
@@ -207,25 +291,28 @@ def _module_row(module_id: str, spec: Any) -> Dict[str, Any]:
     }
 
 
-def _background_row(background_id: str, spec: Any) -> Dict[str, Any]:
-    """一个背景模块：档位决定它开几个槽，没有别的门面字段。"""
+def _slot_module_row(background_id: str, spec: Any) -> Dict[str, Any]:
+    """一个整页槽位结构模块及其有序行槽。"""
 
     spec = spec if isinstance(spec, Mapping) else {}
     return {
         "id": background_id,
         "tier": str(spec.get("tier") or ""),
         "label": str(spec.get("label") or ""),
+        "renderer": str(spec.get("renderer") or ""),
+        "slots": [str(slot) for slot in spec.get("slots", []) if isinstance(slot, str)],
     }
 
 
 def _group_row(group_id: str, spec: Any) -> Dict[str, Any]:
-    """一个模块组：它自己的过渡、以及是否允许编辑器改组过渡。"""
+    """一个模块组：它自己的动效声明，以及条目清单。"""
 
     spec = spec if isinstance(spec, Mapping) else {}
     return {
         "id": group_id,
-        "transition": str(spec.get("transition") or ""),
-        "transitionOptions": bool(spec.get("transitionOptions")),
+        "name": str(spec.get("name") or group_id),
+        "motion": spec.get("motion"),
+        "items": [dict(item) for item in spec.get("items", []) if isinstance(item, Mapping)],
     }
 
 
@@ -234,8 +321,8 @@ def _facade(template_id: str, manifest: Mapping[str, Any]) -> Dict[str, Any]:
 
     modules = manifest.get("modules")
     modules = modules if isinstance(modules, Mapping) else {}
-    backgrounds = manifest.get("backgrounds")
-    backgrounds = backgrounds if isinstance(backgrounds, Mapping) else {}
+    slot_modules = manifest.get("slotModules")
+    slot_modules = slot_modules if isinstance(slot_modules, Mapping) else {}
     groups = manifest.get("groups")
     groups = groups if isinstance(groups, Mapping) else {}
     row: Dict[str, Any] = {
@@ -245,10 +332,10 @@ def _facade(template_id: str, manifest: Mapping[str, Any]) -> Dict[str, Any]:
         "default": bool(manifest.get("default")),
         "tagline": str(manifest.get("tagline") or ""),
         "version": str(manifest.get("version") or ""),
-        "standard": str(manifest.get("standard") or ""),
+        "standard": str(manifest.get("formatVersion") or ""),
         "scenes": count_scenes(manifest),
         "modules": len(modules),
-        "backgrounds": len(backgrounds),
+        "slotModules": len(slot_modules),
         "groups": len(groups),
     }
     row.update(_theme_colors(manifest))
@@ -282,9 +369,12 @@ def list_templates(root: Optional[Path] = None) -> List[Dict[str, Any]]:
                 continue
             if not TEMPLATE_ID_RE.match(entry.name):
                 continue
-            if not (entry / INDEX_NAME).is_file():
-                continue
             manifest = read_manifest(entry)
+            #: 清单写得再全，入口文件不在也是画不出来的。这里顺手验一遍，
+            #: 免得下拉里列一个点进去必然白屏的主题。
+            html_path, styles, scripts = resolve_entry(entry, manifest)
+            if not all(path.is_file() for path in [html_path, *styles, *scripts]):
+                continue
         except (TemplateError, OSError):
             continue
         rows.append(_facade(entry.name, manifest))
@@ -295,7 +385,7 @@ def list_templates(root: Optional[Path] = None) -> List[Dict[str, Any]]:
 
 
 def template_detail(template_id: object, root: Optional[Path] = None) -> Dict[str, Any]:
-    """单个主题的门面字段 + 素材库（模块 / 背景 / 模块组 / 过渡名）。
+    """单个主题的门面字段 + 素材库（模块 / 槽位模块 / 模块组 / 动效名）。
 
     编辑器用它画左栏「素材库」。这里**不解析版式** —— 版式要靠数据才能解析
     （哪个模块画哪一项、有没有这一项的数据），那是 layout.build 的事，
@@ -308,22 +398,23 @@ def template_detail(template_id: object, root: Optional[Path] = None) -> Dict[st
 
     modules = manifest.get("modules")
     modules = modules if isinstance(modules, Mapping) else {}
-    backgrounds = manifest.get("backgrounds")
-    backgrounds = backgrounds if isinstance(backgrounds, Mapping) else {}
+    slot_modules = manifest.get("slotModules")
+    slot_modules = slot_modules if isinstance(slot_modules, Mapping) else {}
     groups = manifest.get("groups")
     groups = groups if isinstance(groups, Mapping) else {}
-    transitions = manifest.get("transitions")
-    transitions = transitions if isinstance(transitions, Mapping) else {}
+    motions = manifest.get("motions")
+    motions = motions if isinstance(motions, Mapping) else {}
 
     row["catalog"] = {
         "modules": [_module_row(str(key), value) for key, value in modules.items()],
-        "backgrounds": [
-            _background_row(str(key), value) for key, value in backgrounds.items()
+        "slotModules": [
+            _slot_module_row(str(key), value) for key, value in slot_modules.items()
         ],
         "groups": [_group_row(str(key), value) for key, value in groups.items()],
-        "transitions": [str(key) for key in transitions.keys()],
-        "defaultTransition": str(manifest.get("defaultTransition") or ""),
-        "layout": str(manifest.get("layout") or ""),
+        "motions": [str(key) for key in motions.keys()],
+        "defaultMotion": str(manifest.get("defaultMotion") or ""),
+        "defaultPlan": manifest.get("defaultPlan") or [],
+        "page": dict(manifest.get("page") or {}),
     }
     return row
 
@@ -375,40 +466,77 @@ def _embed(value: Any) -> str:
     return text.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
-def _boot_block(manifest: Mapping[str, Any]) -> str:
+def _boot_block(manifest: Mapping[str, Any], assets: Optional[Mapping[str, str]] = None) -> str:
     """启动块的正文。
 
-    写入 `__REPORT_BOOT_MANUAL__ = true` 与内联的 `__REPORT_TEMPLATE__`。真正开演
-    由主题自己的 app.js 负责：它检查这个标志，然后调 `QQ_STAGE.start()` 一次。
+    写入 `__REPORT_BOOT_MANUAL__ = true`、内联的 `__REPORT_TEMPLATE__`，以及
+    主题声明的资源表 `__REPORT_ASSETS__`（包内路径 → data: URI）。真正开演
+    由主题自己的脚本负责：它检查这个标志，然后调 `QQ_STAGE.start()` 一次。
     舞台自身没有任何自动 boot 逻辑，所以这里是唯一的一次启动。
     """
 
-    return (
-        "<script>\n"
-        "window.__REPORT_BOOT_MANUAL__ = true;\n"
-        "window.__REPORT_TEMPLATE__ = %s;\n"
-        "</script>" % _embed(dict(manifest))
-    )
+    parts = [
+        "<script>\n",
+        "window.__REPORT_BOOT_MANUAL__ = true;\n",
+        "window.__REPORT_TEMPLATE__ = %s;\n" % _embed(dict(manifest)),
+        "window.__REPORT_ASSETS__ = %s;\n" % _embed(dict(assets or {})),
+        "</script>",
+    ]
+    return "".join(parts)
 
 
-def _replace_boot_block(html: str, manifest: Mapping[str, Any]) -> str:
+def _replace_boot_block(
+    html: str,
+    manifest: Mapping[str, Any],
+    assets: Optional[Mapping[str, str]] = None,
+) -> str:
     """把主题里那个占位启动块整块换成真的启动块。
 
     定位方式是按标记名找：先找到 __REPORT_BOOT_MANUAL__ 出现的位置，再从那里
-    向左找最近的 script 开标签、向右找最近的收尾标签。这样主题的 index.html
+    向左找最近的 script 开标签、向右找最近的收尾标签。这样主题的入口 HTML
     里写什么占位内容都不影响。
     """
 
     at = html.find(_BOOT_MARK)
     if at < 0:
-        raise TemplateError("主题的 index.html 里没有启动块（缺 %s）" % _BOOT_MARK)
+        raise TemplateError("主题的 entry.document 里没有启动块（缺 %s）" % _BOOT_MARK)
     head = html.rfind("<script>", 0, at)
     if head < 0:
         raise TemplateError("启动块不在 <script> 里")
     tail = html.find("</script>", at)
     if tail < 0:
         raise TemplateError("启动块没有收尾标签")
-    return html[:head] + _boot_block(manifest) + html[tail + len("</script>"):]
+    return html[:head] + _boot_block(manifest, assets) + html[tail + len("</script>"):]
+
+
+#: 向上找共享层目录时最多爬几层。正式主题是 `<root>/<id>/`（一层），开发工作区是
+#: `<root>/_workshop/<id>/`（两层），再厚的嵌套就是写错了，不该无限往上爬。
+_SHARED_MAX_DEPTH = 4
+
+
+def _find_shared(base: Path, name: str) -> Path:
+    """从主题目录往上找 `_shared/<name>`。
+
+    共享层不在主题目录里面，而在它的**祖先**目录里：正式主题是
+    `templates/<id>/` → `templates/_shared/`，开发工作区是
+    `templates/_workshop/<id>/` → `templates/_shared/`。所以这里一层层往上爬，
+    找到哪个祖先目录里有这个文件就用哪个 —— 主题写的一律是
+    `../_shared/xxx.js`，位置由平台负责解析，工作区与正式主题共用同一套写法，
+    发布时一行都不用改。
+    """
+
+    current = base.parent
+    for _ in range(_SHARED_MAX_DEPTH):
+        candidate = current / SHARED_DIRNAME / name
+        if candidate.is_file():
+            return candidate
+        if current.parent == current:  #: 到盘符根了，再往上没意义
+            break
+        current = current.parent
+    raise TemplateError(
+        "主题引用了不存在的共享层文件：%s（从 %s 往上找了 %d 层都没有 %s/%s）"
+        % (name, base, _SHARED_MAX_DEPTH, SHARED_DIRNAME, name)
+    )
 
 
 def _inline_shared(html: str, base: Path) -> str:
@@ -420,9 +548,8 @@ def _inline_shared(html: str, base: Path) -> str:
     同一份被引两次本来就是主题写错了：脚本会执行两遍，注册表被覆盖第二次。
     """
 
-    shared_dir = base.parent / SHARED_DIRNAME
     for name in _SHARED_REF.findall(html):
-        path = shared_dir / name
+        path = _find_shared(base, name)
         try:
             code = path.read_text(encoding="utf-8")
         except OSError as exc:
@@ -435,6 +562,112 @@ def _inline_shared(html: str, base: Path) -> str:
     return html
 
 
+def _read_text(path: Path, what: str) -> str:
+    """读一份主题文件。读不出来就报错并说出是哪个声明项 —— 缺文件不该表现为白屏。"""
+
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise TemplateError("%s 读不出来：%s（%s）" % (what, path.name, exc)) from exc
+
+
+def _join_files(chunks: List[Tuple[str, str]], kind: str) -> str:
+    """把若干份样式/脚本拼成一段。
+
+    拼之前加一行来源注释，成品里出问题能一眼看出是哪一份文件写的。样式按
+    CSS 注释、脚本按 JS 注释，各自合法。
+    """
+
+    if not chunks:
+        return ""
+    if kind == "css":
+        return "\n\n".join("/* %s */\n%s" % (name, body) for name, body in chunks)
+    return "\n\n".join("/* %s */\n%s" % (name, body) for name, body in chunks)
+
+
+def _asset_table(base: Path, manifest: Mapping[str, Any]) -> Dict[str, str]:
+    """把清单声明的 assets 读成 data: URI，返回「包内路径 → data URI」。
+
+    `assets` 以前只有校验器检查形状、没有任何代码读它 —— 作者照标准声明了
+    图片，成品里却只有一个指向包内的相对链接（单文件拷出去就 404）。这里补上
+    真正的读取与内联。上限见 ASSET_MAX_BYTES：超了直接报错，不悄悄跳过。
+    """
+
+    raw = manifest.get("assets")
+    if not isinstance(raw, list) or not raw:
+        return {}
+    table: Dict[str, str] = {}
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        asset_id = str(item.get("id") or "").strip()
+        declared = str(item.get("path") or "").strip()
+        if not declared:
+            continue
+        path = _safe_member(base, declared, "assets.%s.path" % (asset_id or declared))
+        try:
+            payload = path.read_bytes()
+        except OSError as exc:
+            raise TemplateError("资源读不出来：%s（%s）" % (declared, exc)) from exc
+        if len(payload) > ASSET_MAX_BYTES:
+            raise TemplateError(
+                "资源 %s 有 %d 字节，超过内联上限 %d —— 单文件成品不能带这么大的资源"
+                % (declared, len(payload), ASSET_MAX_BYTES)
+            )
+        mime, _ = mimetypes.guess_type(path.name)
+        mime = mime or "application/octet-stream"
+        encoded = base64.b64encode(payload).decode("ascii")
+        table[declared.lstrip("./")] = "data:%s;base64,%s" % (mime, encoded)
+    return table
+
+
+def _resolve_member_ref(ref: str) -> str:
+    """把 text 里出现的引用规范化成「包内路径」，好和 assets 表对上。
+
+    只认 `./xxx` 与 `xxx` 这种相对写法；绝对路径、协议头、`#hash`、绝对 URL
+    一律原样返回（不去碰它，外链会在最后被兜底检查抓到）。
+    """
+
+    text = ref.strip()
+    if not text or text.startswith(("#", "/", "data:", "blob:")):
+        return ""
+    if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", text):
+        return ""
+    while text.startswith("./"):
+        text = text[2:]
+    return text
+
+
+def _inline_assets_in_css(css: str, table: Mapping[str, str]) -> str:
+    """把 CSS 里 url(...) 引用到的已声明资源换成 data: URI。"""
+
+    if not table:
+        return css
+
+    def swap(match: "re.Match[str]") -> str:
+        key = _resolve_member_ref(match.group(2))
+        if key and key in table:
+            return 'url("%s")' % table[key]
+        return match.group(0)
+
+    return _CSS_URL.sub(swap, css)
+
+
+def _inline_assets_in_html(html: str, table: Mapping[str, str]) -> str:
+    """把 HTML 里 src/href 指向已声明资源的属性换成 data: URI。"""
+
+    if not table:
+        return html
+
+    def swap(match: "re.Match[str]") -> str:
+        key = _resolve_member_ref(match.group(3))
+        if key and key in table:
+            return '%s="%s"' % (match.group(1), table[key])
+        return match.group(0)
+
+    return _HTML_ATTR.sub(swap, html)
+
+
 def render(
     template_id: object,
     data: Mapping[str, Any],
@@ -443,23 +676,27 @@ def render(
 ) -> str:
     """把一份报告 + 一棵解析好的版式树，渲染成一个自包含的 HTML 字符串。
 
-    layout 是 layout.build() 的返回值（含 scenes / issues / transition）。
+    layout 是 layout.build() 的返回值（含 scenes / issues / motion）。
     **必须由调用方算好**：同一个主题、同一份数据，「默认版式」与「用户自定义
     版式」算出来的屏树不同，渲染层不该重新猜一遍。
 
-    依次做六件事：换样式 → 内联共享层 → 内联数据 → 内联版式 → 内联主题脚本 →
-    换启动块。最后兜底检查有没有漏掉的外部引用。
+    依次做七件事：读入口与 entry 声明的文件 → 内联资源 → 填样式槽 →
+    内联共享层 → 内联数据 → 内联版式 → 填脚本槽 → 换启动块。最后兜底检查
+    有没有漏掉的外部引用。
     """
 
     base = template_dir(template_id, root)
     manifest = read_manifest(base)
+    html_path, style_paths, script_paths = resolve_entry(base, manifest)
 
-    try:
-        html = (base / INDEX_NAME).read_text(encoding="utf-8")
-        style = (base / STYLE_NAME).read_text(encoding="utf-8")
-        app = (base / APP_NAME).read_text(encoding="utf-8")
-    except OSError as exc:
-        raise TemplateError("主题文件读不出来: %s" % exc) from exc
+    html = _read_text(html_path, "entry.document")
+    styles = [(path.name, _read_text(path, "entry.styles")) for path in style_paths]
+    scripts = [(path.name, _read_text(path, "entry.scripts")) for path in script_paths]
+
+    assets = _asset_table(base, manifest)
+    html = _inline_assets_in_html(html, assets)
+    style = _inline_assets_in_css(_join_files(styles, "css"), assets)
+    app = _join_files(scripts, "js")
 
     html = _swap(html, STYLE_ANCHOR, "<style>\n%s\n</style>" % style)
     html = _inline_shared(html, base)
@@ -472,7 +709,7 @@ def render(
         "<script>\nwindow.__REPORT_LAYOUT__ = %s;\n</script>" % _embed(dict(layout)),
     )
     html = _swap(html, APP_ANCHOR, "<script>\n%s\n</script>" % app)
-    html = _replace_boot_block(html, manifest)
+    html = _replace_boot_block(html, manifest, assets)
 
     leftover = _EXTERNAL_REF.search(html)
     if leftover:

@@ -1,156 +1,103 @@
-# 主题工具箱
+# 模板工具箱
 
-做一份新主题要用到的东西，全在这里。**不用翻别的目录。**
+模板与编辑器的全部产品规则以 [REPORT-TEMPLATE-EDITOR-STANDARD.md](../../../docs/REPORT-TEMPLATE-EDITOR-STANDARD.md) 为准，动效与分段的细节以 [CONTRACT-MOTION-V4.md](../../../docs/CONTRACT-MOTION-V4.md) 为准。这里放的不是规则，是一套能让人（或 agent）从零做完一份主题的开工具材：入口手册、提问手册、速查规则、给 AI 的开场词、记录样例和一份合成数据。
 
-```
+这个目录是只读的。别在这里改东西，也别在这里写你的主题。
+
+## 目录里有什么
+
+做完这一步的标志：你知道哪一份该先读，哪一份是卡住的时候才翻。
+
+```text
 templates/_toolkit/
-├─ GUIDE.md              设计规范（12 节，先读这个）
-├─ PROMPT.md             给 AI 的提示词（复制粘贴用）
-├─ DESIGN-NOTES.example.md   设计意图文档的填写样例
-├─ README.md             本文件
-└─ dataset/
-   ├─ make_corpus.py     合成语料生成器（造数据用）
-   ├─ corpus.json        造好的合成语料（3,823 条 / 19 人 / 180 天 / 1.6 MB）
-   └─ report.json        跑完整流水线的报告（207 项全有数据 / 400 KB）
+├─ AGENT.md                    唯一开工入口：八步做完一整份主题
+├─ QUESTIONING.md              多轮提问手册：五轮，每轮一套现成问题
+├─ GUIDE.md                    作者规则速查：九条，写代码时抬头看
+├─ PROMPT.md                   把同一套要求交给别的 AI 时的开场词
+├─ DESIGN-NOTES.example.md     设计记录样例，照着填写
+├─ README.md                   本文件
+└─ dataset/                    合成语料与报告样例
+   ├─ make_corpus.py           合成语料生成器
+   ├─ corpus.json              合成群聊输入
+   └─ report.json              跑完流水线后的报告
 ```
 
----
+## 这六份怎么配合
 
-## 三十秒上手
+做完这一步的标志：你不再把六份都读一遍才开始，而是知道第一份读哪、剩下五份什么时候翻。
+
+`AGENT.md` 是唯一入口。它给出一条固定的八步路线：摆参考、问清细节、出图对比、搭骨架、写模块、写动效、自检、发布。第一次做主题，从它开始，别从 GUIDE 开始。
+
+`QUESTIONING.md` 是 AGENT.md 第二步的展开。它把「问用户」拆成五个维度，每个维度下面有十几条能直接照抄的问题。真正决定这份主题好不好看的，是这一步，不是代码。
+
+`GUIDE.md` 是速查。九条规则压缩在一页里，写 `renderers.js` 的时候放在旁边，比翻标准快。它和标准的冲突以标准为准。
+
+`PROMPT.md` 用在你把活交给另一个 AI 的时候。它只负责把要求说清楚、把该问的问题问出来，不替代 AGENT.md 的流程。
+
+`DESIGN-NOTES.example.md` 是记录样例。三个关键决定、放弃了什么、还不满意的地方 —— 这些记下来，返工能省一大半。
+
+`dataset/` 是数据。见下面「关于合成数据」。
+
+## 从零写一份主题
+
+做完这一步的标志：`templates/_workshop/<id>/` 里有一份能渲染出来的最小主题，`check` 是 OK。
 
 ```bash
-cd repo
-
-# 1. 看看现有主题长什么样
-python -X utf8 tools/preview.py --theme ring --report templates/_toolkit/dataset/report.json --open
-
-# 2. 复制一份当起点
-cp -r templates/min templates/mytheme
-
-# 3. 改 templates/mytheme/ 下四个文件（先读 GUIDE.md）
-
-# 4. 校验（0 FAIL 才能交）
-python -X utf8 tools/check_theme.py templates/mytheme
-
-# 5. 用真实数据看效果
-python -X utf8 tools/preview.py --theme mytheme --report templates/_toolkit/dataset/report.json
+# 以下命令都在 repo/ 下执行
+python tools/theme.py list                       # 看看现在有哪些工作区主题和正式主题
+python tools/theme.py new my-theme                # 内置脚手架：两份模块、一份两屏版式，最小可跑
+python tools/theme.py new my-theme --from ring    # 或者照抄一份现役主题来改
+python tools/theme.py check my-theme              # 声明层面的自检，看到 OK 再往下
 ```
 
-Windows 上 `cp -r` 换成 `Copy-Item -Recurse templates\min templates\mytheme`。
+`new` 会生成 `manifest.json`、`index.html`、`style.css`、`renderers.js`、`variants/README.md`、`.devlog/DECISIONS.md`、`.devlog/ROUNDS.md` 和 `shots/`，同时在 `templates/_workshop/refs/<id>/README.md` 写一份「这里放什么」的说明。`--from <id>` 抄的是另一份主题的 `entry` 声明文件，并把 `id` / `name` 换成新的、`default` 强制改成 `false`（照抄 ring 时尤其重要，两份都标默认就变成按目录序挑了）。
 
----
+工作区是 `templates/_workshop/`，参考图丢进 `templates/_workshop/refs/<id>/`，正式主题 `templates/<id>/` 只由 `publish` 写。这三条产线是分开的：手册只读、工作区可写、正式目录不手改。
 
-## 四件东西分别解决什么
+完整八步见 [AGENT.md](./AGENT.md)。
 
-### 1. 设计规范 — `GUIDE.md`
+## 关于合成数据
 
-**写给做主题的人。** 契约（`docs/THEME-CONTRACT.md`）讲系统怎么实现，
-这份讲你要做出什么、怎么算做对了。十二节：
+做完这一步的标志：你能在没有真实报告的情况下，看到「数据长什么样、画出来什么效果」。
 
-气质怎么定 · 屏/背景/模块三层关系 · 模块怎么写 · 默认版式 vs 用户改动 ·
-三个 DOM 属性 · 三条不能破的约定 · 移动端先按 390px · 12 原语 payload 键表 ·
-校验命令 · 八条验收 · 常见退回原因 · 工具箱其余文件
-
-### 2. 提示词 — `PROMPT.md`
-
-**写给 AI 的。** 复制粘贴即用，附三种使用方式（一次性给全 / 分两轮 / 分四轮）。
-里面把硬要求列成了八条可勾选的清单，还有一张「常见退回原因」表 ——
-让 AI 在动手前就知道哪些做法会被退。
-
-### 3. 校验器 — `tools/check_theme.py`
-
-十四项静态检查 + 一次真实的默认版式解析。**它不照规范重抄规则** ——
-把你的 manifest 当「用户什么都没改」交给 `app.render.layout.build()` 跑一遍，
-把 issues 原样报出来。所以它和真实流水线不会漂。
-
-它抓得住的问题（都实测过）：
-
-| 造出来的坏主题 | 校验器说什么 |
-|---|---|
-| half 模块写成了 full 档 | `FAIL A12「half-dist」是 full 档模块，只能放进 half 背景的槽` |
-| 删掉 layout.js 锚点 | `FAIL A2 找不到屏树锚点` |
-| option 类型写成 textarea | `FAIL A8 的 type 不在七种之内` |
-| uses 里写不存在的项 id | `FAIL A12 不在这个模块能承接的清单里` |
-
-### 4. 数据包 — `dataset/`
-
-**为什么需要它**：真实群聊数据不能进仓库（隐私），但主题开发必须有数据 ——
-207 项分析项里只要有一项没数据，那一屏就是空的，你根本看不出画法对不对。
-
-`dataset/report.json` 是**全合成**的：19 个虚构成员、180 天、
-书名与梗都编的、头像路径全部抹空。`207/207` 项分析项全部有数据。
-
-三份主题在这份数据上的解析读数：
-
-| 主题 | 屏数 | issues |
-|---|---:|---:|
-| `ring`（年轮，暖金） | 37 | 0 |
-| `grid`（方格，冷青） | 25 | 0 |
-| `min`（极简，17 行 CSS） | 9 | 0 |
-
-对照片：这份数据在真实 7 人小群上是 ring 24 屏 / **13 条 issues**（全是「数据里没有某某项」）。
-**数据越全，你越能看出自己主题的问题。**
-
----
-
-## 数据从哪来 / 想改数据怎么办
+`dataset/` 里的语料全部由脚本现造，不含任何真实群聊内容：
 
 ```bash
-# 重跑一遍生成器（约 40 秒）
-python -X utf8 templates/_toolkit/dataset/make_corpus.py --report
-
-# 只出语料不跑流水线（快，用来检查语料本身）
-python -X utf8 templates/_toolkit/dataset/make_corpus.py
-
-# 换个随机种子（默认 20260501）
-python -X utf8 templates/_toolkit/dataset/make_corpus.py --seed 7 --report
+# 在 repo/ 下
+python templates/_toolkit/dataset/make_corpus.py            # 只造 corpus.json
+python templates/_toolkit/dataset/make_corpus.py --report   # 再跑一遍流水线出 report.json
 ```
 
-生成器里每个人物、每段剧情都写在 `MEMBERS` 与 `build()` 里，改文本即可。
-**注意**：改语料后必须重跑 `--report`，否则 `report.json` 和 `corpus.json` 会对不上。
+生成器用固定种子，改动种子等于换一份数据，覆盖率读数也会跟着变。`report.json` 的形状就是 `app/render/layout.py` 消费的 `items`（207 个分析项）与 `order`，字段含义见 [DATA-CATALOG.md](../../../docs/DATA-CATALOG.md)。
 
-**别改的东西**：`MEMBERS` 前 16 位是「日常参与者」，后 3 位（读书小管家 / 江雪 / 孤舟）
-是极端形态的载体（机器人 / 空气人 / 冷落者），动了会让对应的分析项失去数据。
-详见生成器文件头的注释。
+合成数据只用于视觉检查：它能证明「这一屏画得出来」，不能证明数据分布、隐私处理或统计口径。那些由 [DATA-CATALOG.md](../../../docs/DATA-CATALOG.md) 与 [EMOJI-PAYLOAD.md](../../../docs/EMOJI-PAYLOAD.md) 负责。
 
----
+## 验收
 
-## 想用真实数据（不推荐进仓库）
+做完这一步的标志：`check` 是 0 错误，`render` 出过真实数据的一屏，`shoot` 的图你自己看过。
+
+声明层面的自检跑这两个里的任意一个，`theme.py check` 对工作区主题更顺手：
 
 ```bash
-# 拿一份真群导出，走一遍流水线，再把报告喂给预览
-python -X utf8 tools/preview.py --report /path/to/real-report.json --theme ring
+python tools/theme.py check my-theme
+python tools/check_theme.py
 ```
 
-真实报告可能有很多项没数据（小群尤其）。预览时会看到空白屏 ——
-**那是数据不够，不是你的主题写错了。** 判断依据：`check_theme.py` 报的 A12 issues 里
-会写明「数据里没有『xxx』这一项」。
+`check_theme.py` 做静态结构、`entry`/`assets` 文件存在性、已删除字段的检查，并真的跑一遍 `layout.build()`，把 `issues` 原样报出来。它不判断设计好坏，也不代替真机上看一眼。
 
----
+要出图就用 `render`（纯 HTML，不需要浏览器）或 `shoot`（PNG）：
 
-## 与其它文档的关系
+```bash
+python tools/theme.py render my-theme            # 默认出 1,2,3 屏；--pages 5 只看第 5 屏
+python tools/theme.py shoot my-theme --pages 1,3 # PNG 落在 templates/_workshop/my-theme/shots/
+```
 
-| 文档 | 讲什么 | 什么时候读 |
-|---|---|---|
-| `GUIDE.md`（本工具箱） | 做主题要做什么 | **动手前** |
-| `PROMPT.md`（本工具箱） | 让 AI 做主题 | 想外包给 AI 时 |
-| `templates/README.md` | 主题目录结构、render 六步锚点 | 改后端渲染时 |
-| `docs/THEME-CONTRACT.md` | 契约 v3 全量（含每条规则的理由） | 想改**契约本身**时 |
-| `docs/DATA-CATALOG.md` | 207 项分析项的完整字段表 | 想知道某块能画什么 |
-| `docs/TEMPLATE-STANDARD.md` | v2 旧规范（**已作废**） | 不要读 |
+`shoot` 的**画布尺寸由清单的 `page.width` / `page.height` 决定**，命令行上没有 `--width` / `--height` —— 主题的版心是它自己的事，出图不该和渲染尺寸不一致。截多屏用 `--pages`，像素倍率用 `--scale`（默认 2），整页长图加 `--full`。
 
----
+模板与编辑器的完整验收口径见统一标准第 7 节：模板 15 条、编辑器 11 条。AGENT.md 第七步把和你有关的那些挑出来了。
 
-## 三条最容易踩的坑
+## 这份手册本身怎么改
 
-1. **`_toolkit` 与 `_shared` 不会被当成主题**。
-   后端 `list_templates` 跳过 `_` 与 `.` 开头的目录 —— 所以你在这个目录里放什么都不会污染主题列表。
-   你的新主题**必须**放在 `templates/<id>/`，id 匹配 `^[a-z][a-z0-9-]{1,31}$` 且等于目录名。
+做这一步的标志：你改的是标准，而不是手册。
 
-2. **`report.json` 里 `avatars` 是空对象**。
-   生成时用了 `with_avatars=False`（不联网抓头像）。所以本地预览看到的是首字方片，不是碎图 ——
-   这是正常的，线上有真实头像包时会显示头像。
-
-3. **`corpus.json` 不是「一个群的真实导出」**，它是 `make_corpus.py` 生成的合成数据。
-   想拿它当回归基准可以，但**不要**把它当成「真实场景的代表」——
-   真实群聊的分布更不均匀（有人一万条，有人三条）。
+`AGENT.md`、`QUESTIONING.md`、`GUIDE.md`、`PROMPT.md` 都是只读手册。发现手册和标准对不上，先确认标准是不是真的改了；要改就四份一起改，别只改一份 —— 一份和标准脱节的手册比没有手册更容易把人带错。

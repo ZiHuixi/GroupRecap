@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 from app.core.segment import SegmentOptions, Segmenter, is_junk_token
-from app.core.stats import LEADERBOARD_TITLES, compute_leaderboards
+from app.core.stats import compute_sender_stats
 from app.core.words import WordMiner, WordMiningOptions
 from app.ingest.elements import summarize_elements
 from app.ingest.filters import FilterRules, apply_filters, detect_bots
@@ -511,8 +511,8 @@ def test_filter_rules_are_independent_switches() -> None:
 # ------------------------------------------------------------------ 13 榜
 
 
-def test_all_13_leaderboards_have_data() -> None:
-    """13 个榜都不能空——这是硬验收 1 的合成数据版。"""
+def test_sender_stats_cover_the_same_speakers() -> None:
+    """每人一个聚合桶，口径与旧 13 榜一一对应（榜本身已随 PLAN-207 删除）。"""
 
     base = TS_2026_10_27_0600Z
     messages = [
@@ -595,20 +595,23 @@ def test_all_13_leaderboards_have_data() -> None:
         for i in range(12)
     )
     normalized, identity = build(messages)
-    boards = compute_leaderboards(normalized, identity)
+    stats = compute_sender_stats(normalized, identity)
 
-    assert len(boards.as_list()) == 13
-    assert len(LEADERBOARD_TITLES) == 13
-    assert boards.empty_boards == [], "有榜单为空: %s" % boards.empty_boards
-    assert boards.get("night_owl").top(1)[0].sender_key == "10001"
-    assert boards.get("early_bird").top(1)[0].sender_key == "10002"
-    assert boards.get("image_lover").top(1)[0].sender_key == "10003"
-    assert boards.get("forward_king").top(1)[0].sender_key == "10003"
-    assert boards.get("replied").top(1)[0].sender_key == "10003"
-    assert boards.get("at_received").top(1)[0].sender_key == "10004"
-    assert boards.get("emoji_king").top(1)[0].sender_key == "10005"
-    assert boards.get("link_sharer").top(1)[0].sender_key == "10006"
-    assert sum(boards.hour_distribution) == len(normalized)
+    assert stats.total_messages == len(normalized)
+    assert sum(stats.hour_distribution) == len(normalized)
+
+    def bucket(uin: str):
+        return stats.sender_stats[identity.key_of_uin(uin)]
+
+    assert bucket("10001").night_count == 1, "深夜档"
+    assert bucket("10002").morning_count == 1, "早起档"
+    assert bucket("10003").image_count == 1, "图片"
+    assert bucket("10003").forward_count == 1, "转发"
+    assert bucket("10003").replied_count == 1, "被回复"
+    assert bucket("10004").at_received == 1, "被 @"
+    assert bucket("10005").face_count == 1, "表情"
+    assert bucket("10006").link_count >= 1, "带链接"
+    assert bucket("10007").message_count == 12, "长文王的 12 条"
 
 
 def test_exclude_keys_removes_bot_from_replied_and_at_received() -> None:
@@ -640,12 +643,15 @@ def test_exclude_keys_removes_bot_from_replied_and_at_received() -> None:
     ]
     normalized, identity = build(messages)
 
-    naive = compute_leaderboards(normalized, identity)
-    assert naive.get("replied").top(1)[0].sender_key == "10032"
+    bot = identity.key_of_uin("10032")
+    naive = compute_sender_stats(normalized, identity)
+    assert naive.sender_stats[bot].replied_count == 1
+    assert naive.sender_stats[bot].at_received == 1
 
-    clean = compute_leaderboards(normalized, identity, exclude_keys=frozenset({"10032"}))
-    assert all(e.sender_key != "10032" for e in clean.get("replied").entries)
-    assert all(e.sender_key != "10032" for e in clean.get("at_received").entries)
+    clean = compute_sender_stats(normalized, identity, exclude_keys=frozenset({"10032"}))
+    assert bot not in clean.sender_stats, "被排除的人不许再出现在聚合桶里"
+    #: 排除机器人不能把别人一起抹掉：@ 的发起方还在。
+    assert clean.sender_stats[identity.key_of_uin("10001")].at_sent == 1
 
 
 # --------------------------------------------------------- 垃圾词 / 新词闸门

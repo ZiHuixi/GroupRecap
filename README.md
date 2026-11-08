@@ -42,46 +42,32 @@
   「主题」一词现在只指**报告主题**（`templates/<id>/`）。后端 `GET /api/themes` 与
   `data/themes/*.json` 的自定义主题加载保留着（暂时没有前端消费者），要复活页面主题从这里接回去。
 - 榜单、词云、时段分布、成员卡片都是响应式布局。
-- **单文件 HTML 导出**：JS/CSS/数据全部内联，产出一个可以直接双击打开的 `.html`，不需要服务器。**头像不内联**：能连网时直连 `q1.qlogo.cn` 现取，断网就退成昵称首字占位（这样单文件从 2.2 MB 降到 1.4 MB 左右）。
+- **单文件 HTML 导出**（**唯一的导出格式**）：JS/CSS/数据全部内联，产出一个可以直接双击打开的 `.html`，不需要服务器、不需要域名、不上传到任何地方 —— 一个文件即整个报告，怎么分发由你自己决定。**头像不内联**：能连网时直连 `q1.qlogo.cn` 现取，断网就退成昵称首字占位（这样单文件从 2.2 MB 降到 1.4 MB 左右）。
 - **报告主题**（`templates/<id>/`）：把「有哪些数据」与「怎么画」拆开。主题只拿到**已经算好的屏树**
   （每屏几个模块、每个模块画哪一项、那一项的前几行），按自己的 `manifest.json` 决定配色、版式、动效。
-  内置三份：`ring`（默认，暖金年轮，37 屏）/ `min`（极简，10 行 CSS、61 行 JS，验证「少写也能出报告」）/
-  `grid`（冷色网格，与 ring 的暖金对立，验证「同一份数据两副面孔」）。
+  现役一份：`ring`（默认，暖金年轮，37 屏）。开发新主题在 `templates/_workshop/` 里做，
+  见 [docs/PLAN-THEME-STUDIO.md](../docs/PLAN-THEME-STUDIO.md)。
   `POST /api/export/{id}/html` 一步出单文件。写新主题只看 [`templates/README.md`](templates/README.md)
-  与 [`docs/THEME-CONTRACT.md`](../docs/THEME-CONTRACT.md)，不用碰后端。
+  与 [`docs/REPORT-TEMPLATE-EDITOR-STANDARD.md`](../docs/REPORT-TEMPLATE-EDITOR-STANDARD.md)。
 - **历史报告**：分析过的报告留在 `data/reports/` 并在上传页列出最近 20 份，点一下直接翻；
   删除会连报告 json、索引行和上传的原始导出一起清掉（`data/uploads/<id>.json` 也删）。
 - **可取消**：分析中途点取消，会在下一个段边界停下，**磁盘上不留半份报告**（落盘是最后一段）。
 
-#### 三段式：候选 → 取舍 → 报告
+#### 候选、编辑与报告
 
 分析完不直接出报告，中间多了一层可以改的东西：
 
 1. **候选页**（`#/analyze/<id>`）—— 只读。看看这一轮算出了什么：消息数 / 成员数 / 项数 /
    候选行数，每项最多 200 行（正式报告默认只留 10 行）。
-2. **取舍页**（`#/select/<id>`）—— 两栏编辑器，左素材库、右实时预览，**预览本身就是版式条**：
-   - **左栏素材库**：模块库（按 `full` / `half` / `third` 三档分组，共 39 个模块）+ 分析项库
-     （207 项按 23 个域分组，一个搜索框同时过滤 key / 名字 / 说明）。
-   - **拖拽三条路径**：模块库拖到两屏之间的**缝** = 插一屏；拖到背景模块的**空槽** = 填槽；
-     拖屏到另一处缝 = 移动。落点非法时变灰并给一句人话（「half 模块只能放进二分背景的槽」）。
-   - **悬停才出现两个图标**：⚙ 打开齿轮面板、✕ 删除（删背景模块 = 删整屏）。平时不占视觉。
-   - **齿轮面板两页**：「数据」页由数据层的能力表生成（换数据源 / 显示条数 / 剔除行 / 改显示名 /
-     标题注脚）；「外观」页由主题的 `options` 生成。编辑器不认识任何具体字段。
-   - **数值本身永远不许改** —— "4,363 条" 可以改成 "老王：四千多条"，但 4,363 这个数不会跟着变。
-   - **两种模式**：`default` 只存**你动过的那几处覆写**（主题升级后新屏自动出现、失效的覆写按 id 丢弃
-     并提示）；`custom` 存完整屏树。改数据、改外观、换数据源、换同档位模块都不切模式，
-     **只有插屏 / 删屏 / 拖排序才切 `custom`**。
-   - **真预览**：右栏是 iframe 里真渲染出来的报告，改一下就重画一次（防抖 700ms），不用先导出才能看效果；
-     计划里有、但这一屏在本群没数据的会标出来（导出时同样不会出现）。窄屏自动退回单列。
+2. **报告编辑器**（`#/select/<id>`）—— 目前代码中仍是旧素材模型的两栏界面。
+   它尚未按现行的模板模块、兼容模块、槽位模块和模块组标准实现；本页不再把旧交互当作需求。
+   目标体验与数据关系见 [报告模板与编辑器标准](../docs/REPORT-TEMPLATE-EDITOR-STANDARD.md)。
 3. **报告页**（`#/report/<id>`）—— 导出的正式报告。
 4. **个人页**（`#/p/<id>` 名单、`#/p/<id>/<地址>` 单卡）—— 每个人的那一份：他在榜上的位置、
    在分析项里的自己、全群纪录。**切片不重算**：直接从已算好的 `blocks.items` 按人筛，所以个人页
    上的数字与报告页逐字节一致。
 
-两个出口保证不比以前麻烦：**不动它就是主题的默认版式**（`default` 模式下 overrides 为空 = 一张都不改），
-以及**改过的方案留在盘上**（`data/plans/<id>.json`，下次打开同一个报告自动接着上次的来）。
-
-取舍方案只存**改动**，原始数据永远在候选包里。导出时才把两份合起来，写成 `data/reports/<id>.json`
+导出结果写成 `data/reports/<id>.json`
 （zip 档才把头像从 `/api/avatar` 的独立文件回填成 data URI；接口档保留 uin，由前端拼 `/api/avatar/<id>/<uin>`）。
 
 plan 的形状（`app/render/plans.py`，`PLAN_VERSION = 3`）：
@@ -109,7 +95,7 @@ plan 的形状（`app/render/plans.py`，`PLAN_VERSION = 3`）：
 - **改完 ops 必须重算 payload**（`layout.py` 的 `_repaint`）。payload 是建实例那一刻按 ops 算出来的快照，
   只合 ops 不重算，`limit` / `drop` / `rename` 就只改了记录、画面一格不动 —— 预览明明重画了却看不出任何变化。
 - **屏树压平后要把分组带出来**。`_flatten` 之后模块组就没了，编辑器再想插屏 / 删屏 / 拖排序时还原不出原来的分组；
-  所以每屏额外带 `group` / `groupTransition` 两个字段（主题画图不看它们）。
+  所以每屏额外带 `group` / `groupBoundary` 两个字段（主题画图不看它们）。
 **梗与热词的双份归属**：梗榜里每条梗的左右搭配（"喵"、"依旧"这种）如果本身也在热词表里，
 会在界面上高亮成 `.is-hot`；反过来热词明细表多一列「出现在梗里」，告诉你有几条梗用了这个词。
 两边都只看词面、不看位置。真数据实测：200 条梗里 77 条的搭配命中热词表。
@@ -199,7 +185,7 @@ python tools/build.py --no-zip     # 只出目录，不压 zip
 | 前端 | `frontend/`（旧脚手架） | `web/`（Vue 3 + Vite + TS） |
 | 存储 | MySQL（可选 JSON） | SQLite（`data/groupreport.db`），无需外部服务 |
 | 启动 | `start.bat` 拉起前后端两个进程 | `python -m app.main`，单进程 |
-| 报告 | Jinja2 模板服务器渲染 | 后端算数据、前端渲染、可导出单文件 HTML |
+| 报告 | Jinja2 模板服务器渲染 | 后端算数据、前端渲染、**唯一交付物是单文件 HTML** |
 | 解析 | 读 `content.text`（渲染结果） | 读 `elements`（真实零件） |
 
 - **v1 全部代码已删除**：`analyzer.py` / `personal_analyzer.py` / `report_generator.py` /
@@ -267,14 +253,18 @@ repo/
 │  │  └─ lib/plan.ts        #    屏树的本地镜像（normalizePlan / materialize / setOverride，与后端逐条对齐）
 │  └─ scripts/              #   构建辅助（单文件打包、自检、mock）
 ├─ templates/               # 报告主题（打包时拷到 exe 同级）
-│  ├─ _shared/              #   共享渲染层：util → primitives → stage（120 行舞台）
-│  ├─ ring/                 #   默认主题（暖金年轮，37 屏）
-│  ├─ min/                  #   极简主题（10 行 CSS、61 行 JS，验证「少写也能出报告」）
-│  └─ grid/                 #   冷色网格主题（与 ring 对立，验证「同一份数据两副面孔」）
-├─ tests/                   # pytest 用例（26 个 test_*.py / 1030 条 + 夹具）
+│  ├─ _shared/              #   共享渲染层：util → primitives → stage（530 行舞台运行时）
+│  ├─ _toolkit/             #   作者套件（只读）：AGENT.md 开工手册 / QUESTIONING.md 提问手册 / GUIDE / 合成数据
+│  ├─ _workshop/            #   主题开发工作区（不入库、不进包）：<id>/ 里写、refs/<id>/ 里收参考
+│  ├─ ring/                 #   默认主题（暖金年轮，37 屏，39 个模块）
+│  └─ README.md             #   主题目录入口
+├─ tests/                   # pytest 用例（32 个 test_*.py / 1080 条 + 夹具）
 ├─ tools/
 │  ├─ build.py              # PyInstaller 打包脚本
 │  ├─ build.spec            # 打包配置
+│  ├─ check_theme.py        # 主题校验器（41 条规则，8 组）
+│  ├─ preview.py            # 预览：把主题渲染成单文件 HTML
+│  ├─ theme.py              # 主题开发工作台（list / new / refs / render / shoot / check / publish）
 │  └─ entry.py              # 打包入口（调 app.main:main）
 ├─ pyproject.toml           # 打包配置、依赖、pytest/ruff 设置
 └─ LICENSE                  # AGPL-3.0
@@ -404,8 +394,8 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 | GET | `/api/report/{id}/html` | 单文件 HTML（把数据内联进 `standalone.html`），交给浏览器下载 |
 | GET | `/api/report/{id}/words` | 热词 + 拼词建议 |
 | POST | `/api/report/{id}/words/merge` | 把拼词候选写进本机词表（下次分析生效） |
-| POST | `/api/report/{id}/export` | 导出 PNG / HTML **写到服务端 `data/exports/`**，返回绝对路径 |
-| POST | `/api/report/{id}/export/html` | 同上，HTML 由后端自己拼、自己写（不经过浏览器） |
+| POST | `/api/report/{id}/export` | 遗留接口：把 PNG / HTML **写到服务端 `data/exports/`**，返回绝对路径。**产品只把单文件 HTML 当交付物**，PNG 这一档已无前端入口，保留仅为兼容 |
+| POST | `/api/report/{id}/export/html` | 单文件 HTML 由后端拼、后端写进 `data/exports/`（不经过浏览器） |
 | GET | `/api/report/{id}/exports` | 这份报告已经导出过哪些文件 |
 | POST | `/api/export/reveal` | 在资源管理器里定位一个导出文件（路径必须落在 `data/exports/` 内） |
 | GET | `/api/avatar/{id}/{name}` | 头像。`name` 是 `a0001.webp` 时读候选包文件；是纯数字 uin 时现取腾讯接口（服务端代理 + 内存缓存 512 条 / 24h，腾讯默认灰头像 md5 命中则 404 走首字占位） |
@@ -414,11 +404,11 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 | GET | `/api/plan/{id}` | 这份报告的取舍方案；没改过返回 `{"plan": null}`（**不是 404**） |
 | POST | `/api/plan/{id}` | 存取舍方案（归一化后落 `data/plans/<id>.json`；传 `null` = 清空） |
 | POST | `/api/export/{id}` | 把候选包套上 plan，写成正式报告（覆盖 `data/reports/<id>.json`），顺带重建个人页切片 |
-| GET | `/api/templates` | 可用主题列表（`templates/<id>/manifest.json` 的摘要：屏数 / 模块数 / 背景数 / 组数 / 主色）+ 默认主题 id（清单里 `"default": true` 的那份，都没写时按 id 字母序取第一个） |
-| GET | `/api/templates/{id}` | 单个主题的素材库：`catalog.modules`（39 个模块，各带 `tier` / `uses` / `options` / `data`）、`catalog.backgrounds` / `catalog.groups` / `catalog.transitions` / `catalog.layout` |
+| GET | `/api/templates` | 可用主题列表（`templates/<id>/manifest.json` 的摘要：屏数 / 模块数 / 槽位模块数 / 组数 / 主色）+ 默认主题 id（清单里 `"default": true` 的那份，都没写时按 id 字母序取第一个） |
+| GET | `/api/templates/{id}` | 单个主题的素材库（modules / slotModules / groups / motions / defaultMotion / defaultPlan / page），编辑器左栏据此画「能拖什么」。形状见 [统一标准](../docs/REPORT-TEMPLATE-EDITOR-STANDARD.md) §6.2–§6.3 |
 | POST | `/api/export/{id}/html` | 套 plan 后按模板渲染成**单文件 HTML**（数据/样式/脚本全内联，`file://` 直开；头像不内联，能联网就现取、断网用首字），写进 `data/exports/` |
 | POST | `/api/preview/{id}/html` | 按**请求体里带的 plan** 渲染一份 HTML 直接返回（取舍页的实时预览）。刻意不读盘上 plan、不写报告、不写 `data/exports/`，响应头 `no-store` |
-| POST | `/api/layout/{id}` | 按请求体里的 plan 算出**屏树 JSON**（每屏 tier / 背景 / 模块 / 该模块画了哪一项 / 前几行的 key 与名字 / 本屏过渡），外加数据层的能力表 `capabilities`。**不返回任何数值**，也不内联头像 —— 编辑器每次拖拽都要调它 |
+| POST | `/api/layout/{id}` | 按请求体里的 plan 算扁平屏树（每屏带 modules / motion / groupBoundary），编辑器据此画版式条。注入 `viewport=flat` |
 | GET | `/api/themes` | 4 套内置页面主题 + `data/themes/` 里的自定义主题（**前端已无消费者**，页面主题已下架） |
 | GET | `/api/persons/{id}` | 个人页名单：每人一个地址 + 名字 + 条数（三档寻址都认） |
 | GET | `/api/persons/{id}/{address}` | 单个人的卡：在榜上的位置 / 分析项里的自己 / 全群纪录 |
@@ -448,13 +438,12 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 **默认 `private` 模式什么都不隐藏。** 这不是偷懒，而是刻意的：报告只在你本机打开，
 把群名和昵称涂黑只会让自己看不懂。**隐私是导出分享时的事，不是分析时的事。**
 
-只有当你把报告发给别人（`share`）或公开发布（`public`）时，才需要脱敏，此时：
+只有当你把报告发给别人（`share`）或打算发给很多人（`public`）时，才需要脱敏，此时：
 
 | 字段 | `private` | `share` | `public` |
 | --- | --- | --- | --- |
 | 群号 `group_id` | 原样 | 隐藏 | 隐藏 |
 | QQ 号 `uin` | 原样 | 隐藏 | 隐藏（换成「群友 01」稳定假名） |
-| 资源 URL `resource_url` | 原样 | 隐藏 | 隐藏 |
 | 文件名 `filename` | 原样 | 隐藏 | 隐藏 |
 | 群名 `group_name` | 原样 | 原样 | 隐藏 |
 | 精确时间 `precise_time` | 原样 | 原样 | 隐藏 |
@@ -466,6 +455,10 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
 裁剪发生在 `app/ingest/privacy.py`，是**数据层**的：被裁掉的字段根本不会进入
 `report.json`，也就不会出现在导出的 HTML 里。前端拿不到就渲染不出来，不存在「藏起来但还在 DOM 里」的问题。
 
+> **为什么没有「资源链接」这一项**：报告里根本不存图片/文件的 URL。分析阶段只在内存里
+> 取域名（`media.cards` 的 `key` 是 `b23.tv` 这种），URL 本身从不落盘 —— 所以没有可隐藏的东西。
+> 唯一带 URL 的是群头像 `meta.group_avatar`，它是头像，归在下面 `avatar` 那一档。
+
 **其他几条边界：**
 
 - 除了可选的「AI 点评」，程序不发起任何外部网络请求。
@@ -476,14 +469,21 @@ CI 里**不构建前端**：没有 `web/dist/index.html` 时 SPA 相关用例会
   `data/candidates/<id>/`（候选包）与 `data/exports/<id>-*`（导出产物）也一起清除：前者是分析中间产物，
   后者里嵌着完整报告 JSON，留着就是没人认领的数据副本。
 
-### 6.1 导出为什么是「后端写盘」
+### 6.1 唯一的交付物：单文件 HTML
 
-点「导出 PNG / 导出 HTML」时，文件**不由浏览器保存**，而是后端写到 `data/exports/`，
+**产品只认一种导出格式 —— 单文件 HTML**（模板渲染出来的那份，JS/CSS/数据全内联，双击就能开）。
+它同时是最省事的分享方式：整个报告就是一个文件，用户自己决定放哪、发给谁，**不需要服务器、不需要域名、也不上传到任何地方**。生成器本身是桌面程序，不提供托管、不提供分享链接，这一条是设计决定而不是没做完（论证见 [`_archive/托管平台可行性评估.md`](../_archive/托管平台可行性评估.md)）。
+
+点「导出报告」时，文件**不由浏览器保存**，而是后端写到 `data/exports/`，
 再把绝对路径回给界面，提示条上显示「已保存到 `<目录>`」，旁边给一个「打开所在文件夹」。
 
 这不是随意选择。早先的版本把落盘交给浏览器原生 `<a download>`，在受限环境里 Chrome 会弹
 「没有权限在此位置保存文件」—— 失败发生在浏览器进程内部，程序既拿不到异常也写不进日志，
 用户只能看到一句系统对话框。改成后端写盘是确定性的：接口返回 200 就一定有这个文件。
+
+> **PNG 那一档已退场**：`/api/report/{id}/export` 仍接受 `.png`（`app/render/exports.py` 的 `EXPORT_SUFFIXES`），
+> 但前端早已没有入口，`Report.vue` 的 PNG / 打印按钮在 §1.11 就删掉了。
+> 保留它只是为了不改动既有测试与历史产物，**不是支持的导出格式**。
 
 本地文件模式（直接把 `report.json` 拖进网页、没有后端 id）没有后端可用，仍走浏览器下载，
 提示语里会写明「存到哪由浏览器决定」。

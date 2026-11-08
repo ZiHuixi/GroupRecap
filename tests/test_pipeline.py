@@ -774,7 +774,7 @@ def test_share_mode_anonymizes_uins_but_keeps_group_name(tmp_path: Path) -> None
     privacy = report["meta"]["privacy"]
 
     assert privacy["mode"] == "share"
-    assert privacy["hidden"] == ["filename", "group_id", "resource_url", "uin"]
+    assert privacy["hidden"] == ["filename", "group_id", "uin"]
     assert report["meta"]["group_name"] == "测试群"
     assert report["meta"]["group_id"] == ""
     assert privacy["anonymized_senders"] == 7
@@ -795,7 +795,6 @@ def test_public_mode_hides_group_and_coarsens_time(tmp_path: Path) -> None:
         "group_id",
         "group_name",
         "precise_time",
-        "resource_url",
         "uin",
     }
     assert report["meta"]["group_name"] == ""

@@ -2102,20 +2102,27 @@ def _build_final_report(
 
 
 def _build_layout(
-    report: Mapping[str, Any], plan: Optional[Mapping[str, Any]], template_id: str
+    report: Mapping[str, Any],
+    plan: Optional[Mapping[str, Any]],
+    template_id: str,
+    viewport: str = layout_module.VIEWPORT_DECK,
 ) -> Dict[str, Any]:
     """按主题清单把报告解成一棵可渲染的屏树（layout.build 的返回值）。
 
     这是「主题说了算」的落点：清单声明有哪些模块、默认版式怎么排，plan 记着用户
     改了什么，两者一合就是最终画面。前端与后端不再各写一份解析 —— 解析只有这一份。
 
-    主题清单本身坏掉（缺 layout、standard 不对）时抛 LayoutError，由接口层翻 503：
-    那是「主题没装好」，不是用户请求错。
+    ``viewport`` 决定舞台看不看得到滚动条：编辑器里的两条接口（/layout、
+    /preview）传 ``flat``，成品与导出用默认的 ``deck``。主题在 ``flat`` 下必须
+    让出滚动 —— 编辑器要能滚、能跳屏、能拖到第 87 屏，主题接管推进就没有落点。
+
+    主题清单本身坏掉（缺 defaultPlan、formatVersion 不对）时抛 LayoutError，
+    由接口层翻 503：那是「主题没装好」，不是用户请求错。
     """
 
     manifest = templates_module.read_manifest(templates_module.template_dir(template_id))
     items, order = blocks_module.items_and_order(report)
-    return layout_module.build(manifest, plan, items, order)
+    return layout_module.build(manifest, plan, items, order, viewport)
 
 
 def _write_final_report(
@@ -2240,11 +2247,11 @@ def _public_scene(scene: Mapping[str, Any], items: Mapping[str, Any]) -> Dict[st
         "no": str(scene.get("no") or ""),
         "index": int(scene.get("index") or 0),
         "tier": str(scene.get("tier") or ""),
-        "transition": str(scene.get("transition") or ""),
+        "motion": dict(scene.get("motion") or {}),
         #: 这两项是给编辑器物化（插屏 / 删屏 / 拖排序）用的：屏树已经压平，
-        #: 不给组 id 就还原不出原来的分组。主题画图不看它们。
+        #: 不给分段 id 就还原不出原来的分段。主题画图不看它们。
         "group": str(scene.get("group") or ""),
-        "groupTransition": str(scene.get("groupTransition") or ""),
+        "groupBoundary": str(scene.get("groupBoundary") or ""),
         "background": dict(background) if isinstance(background, Mapping) else None,
         "modules": [
             _public_instance(row, items)
@@ -2292,7 +2299,7 @@ async def read_layout(report_id: str, request: Request, template: str = Query(""
         if not wanted:
             wanted = templates_module.default_template()
         report, plan = _build_final_report(report_id, request, plan, avatars=False)
-        layout = _build_layout(report, plan, wanted)
+        layout = _build_layout(report, plan, wanted, layout_module.VIEWPORT_FLAT)
     except layout_module.LayoutError as exc:
         raise _bad("主题的版式解析不出来：%s" % exc, 503) from exc
     except templates_module.TemplateError as exc:
@@ -2304,7 +2311,8 @@ async def read_layout(report_id: str, request: Request, template: str = Query(""
         "theme": layout["theme"],
         "mode": layout["mode"],
         "standard": layout["standard"],
-        "transition": layout["transition"],
+        "motion": layout["motion"],
+        "viewport": layout["viewport"],
         "scenes": [_public_scene(scene, items) for scene in layout["scenes"]],
         "issues": layout["issues"],
         "capabilities": values_module.capabilities(),
@@ -2360,7 +2368,9 @@ async def preview_plan_html(
         if not wanted:
             wanted = templates_module.default_template()
         report, plan = _build_final_report(report_id, request, plan)
-        resolved = _build_layout(report, plan, wanted)
+        #: 预览是编辑器里那一张长条画布：必须 flat。主题若在 deck 模式下接管
+        #: 滚动，预览就没法往下滚、拖不动落点，编辑器等于废了。
+        resolved = _build_layout(report, plan, wanted, layout_module.VIEWPORT_FLAT)
         html = templates_module.render(wanted, report, resolved)
     except layout_module.LayoutError as exc:
         raise _bad("主题的版式解析不出来：%s" % exc, 503) from exc

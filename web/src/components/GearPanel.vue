@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 齿轮面板（THEME-CONTRACT §5.4.3）：「数据」页 + 「外观」页。
+// 齿轮面板（REPORT-TEMPLATE-EDITOR-STANDARD §5.4.3）：「数据」页 + 「外观」页。
 //
 // 一条铁律：**编辑器不认识任何具体字段。**
 //   · 「数据」页只按 capability.ops 里列出的操作渲染。谁能开哪几种操作由数据层
@@ -19,7 +19,7 @@ import type { LayoutInstance, PlanOps, PrimCapability, ThemeModule, ThemeOption 
 
 /** 一处实例的改动。三支都能单独出现：undefined = 这一支不动。 */
 export interface GearPatch {
-  /** 换数据源（§5.3「换模块不切 custom」）。后端会按模块 uses 再校验一遍 */
+  /** 换数据源（§5.3「换模块不切 custom」）。后端会按模块 accepts 再校验一遍 */
   source?: string
   data?: PlanOps
   options?: Record<string, unknown>
@@ -43,8 +43,8 @@ const props = defineProps<{
   /** 齿轮图标的视口坐标，面板贴着它摆 */
   anchor: { x: number; y: number }
   /**
-   * 「用哪一项」的候选池：父组件按模块 uses 展开成具体的分析项。
-   * prim:xxx 在 uses 里是「任何该原语的项目」，由父组件摊平成一个个 id 传进来 ——
+   * 「用哪一项」的候选池：父组件按模块 accepts 展开成具体的分析项。
+   * prim:xxx 在 accepts 里是「任何该原语的项目」，由父组件摊平成一个个 id 传进来 ——
    * 面板不认识原语，也不认识分析项。
    */
   sources?: GearSource[]
@@ -94,7 +94,7 @@ const rowsHidden = computed(() => Math.max(0, outlineCount.value - outlineRows.v
 
 /* ------------------------------------------------ 数据页：用哪一项（source） */
 
-/** 「用哪一项」的候选池。父组件按模块 uses 摊平后传进来，这里不认识任何分析项。 */
+/** 「用哪一项」的候选池。父组件按模块 accepts 摊平后传进来，这里不认识任何分析项。 */
 const sourceChoices = computed<GearSource[]>(() => props.sources ?? [])
 /** 只有一个候选（或没有）就不显示下拉 —— 没得挑的东西不该占地方。 */
 const canSource = computed(() => sourceChoices.value.length > 1)

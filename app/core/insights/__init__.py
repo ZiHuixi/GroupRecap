@@ -21,7 +21,18 @@ from .base import (  # noqa: F401
     sample_min,
     top_people,
 )
-from .registry import DOMAIN_IDS, DOMAIN_NAMES, ITEMS, ITEM_META, ItemDecl, check, decl_of, ids  # noqa: F401
+from .registry import (  # noqa: F401
+    DOMAIN_IDS,
+    DOMAIN_NAMES,
+    ITEMS,
+    ITEM_META,
+    PERSON_IDS,
+    SORTS,
+    ItemDecl,
+    check,
+    decl_of,
+    ids,
+)
 
 #: 23 个域模块。**必须全部 import**，注册靠的是 import 副作用。
 from . import (  # noqa: F401, E402

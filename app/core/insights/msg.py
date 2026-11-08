@@ -55,6 +55,7 @@ def _latency(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if key:
             samples[key].append(gap / 1000.0)
     floor = max(5, sample_min(ctx))
+    ctx.declare_floor(floor)
     scored: Dict[str, Any] = {}
     counts: Dict[str, int] = {}
     for key, values in samples.items():
@@ -62,6 +63,14 @@ def _latency(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             continue
         scored[key] = round(median(values), 1)
         counts[key] = len(values)
+    #: 台账先交 —— 榜单可能一个人都没有（没人被回复过），个人页仍要写「数据不足」。
+    ctx.offer(
+        scored,
+        unit="秒",
+        fmt=lambda value: "%.0f 秒" % value,
+        min_n=floor,
+        n_of=lambda key: counts.get(key, 0),
+    )
     if not scored:
         return None
     ordered = sorted(scored.items(), key=lambda kv: (kv[1], ctx.sort_key(kv[0])))
@@ -131,12 +140,13 @@ def _dead_air(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if ctx.ts[target] - ctx.ts[index] > DEAD_AIR_SECONDS * 1000:
             cold[key] += 1
     floor = sample_min(ctx)
+    ctx.declare_floor(floor)
     scored: Dict[str, Any] = {}
     for key, total in chances.items():
         if ctx.count_of(key) < floor or total <= 0:
             continue
         scored[key] = ratio(cold.get(key, 0), total)
-    rows = rank_rows(ctx, scored, unit="", fmt=pct, top=30)
+    rows = rank_rows(ctx, scored, unit="", fmt=pct, top=30, min_n=floor)
     if not rows:
         return None
     overall = ratio(sum(cold.values()), sum(chances.values()))
@@ -176,6 +186,11 @@ def _flood(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         segments[run_key] += 1
         if run_len > longest[run_key]:
             longest[run_key] = run_len
+    ctx.offer(
+        segments,
+        unit="段",
+        extra_of=lambda key: {"longest": longest[key]},
+    )
     if not segments:
         return None
     ordered = sorted(segments.items(), key=lambda kv: (-kv[1], -longest[kv[0]], ctx.sort_key(kv[0])))
@@ -244,6 +259,7 @@ def _short(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """极短回复率：长度 ≤2 字的条数 ÷ 个人总条数。"""
 
     floor = sample_min(ctx)
+    ctx.declare_floor(floor)
     #: 上下文已按条存了字符数（ctx.chars），按人累计即可，不必再扫正文。
     counters: Counter = Counter()
     totals: Counter = Counter()
@@ -259,7 +275,7 @@ def _short(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if total < floor:
             continue
         scored[key] = ratio(counters.get(key, 0), total)
-    rows = rank_rows(ctx, scored, unit="", fmt=pct, top=30)
+    rows = rank_rows(ctx, scored, unit="", fmt=pct, top=30, min_n=floor)
     if not rows:
         return None
     overall = ratio(sum(counters.values()), sum(totals.values()))
@@ -317,6 +333,7 @@ def _typing(ctx: InsightContext) -> Optional[Dict[str, Any]]:
                 gaps[key].append(gap / 1000.0)
         last_index[key] = index
     floor = max(5, sample_min(ctx))
+    ctx.declare_floor(floor)
     scored: Dict[str, Any] = {}
     counts: Dict[str, int] = {}
     for key, values in gaps.items():
@@ -324,6 +341,14 @@ def _typing(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             continue
         scored[key] = round(median(values), 1)
         counts[key] = len(values)
+    #: n 是「相邻间隔样本数」，不是发言条数 —— 一句长语音连发的人间隔很少。
+    ctx.offer(
+        scored,
+        unit="秒",
+        fmt=lambda value: "%.0f 秒" % value,
+        min_n=floor,
+        n_of=lambda key: counts.get(key, 0),
+    )
     if not scored:
         return None
     ordered = sorted(scored.items(), key=lambda kv: (kv[1], ctx.sort_key(kv[0])))
@@ -400,13 +425,14 @@ def _length_dist(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         return None
     group_cdf = _cdf(group)
     floor = sample_min(ctx)
+    ctx.declare_floor(floor)
     scored: Dict[str, Any] = {}
     for key, histogram in per.items():
         if sum(histogram) < floor:
             continue
         cdf = _cdf(histogram)
         scored[key] = round(max(abs(a - b) for a, b in zip(cdf, group_cdf)), 4)
-    rows = rank_rows(ctx, scored, unit="", fmt=lambda v: "KS %.3f" % v, top=30)
+    rows = rank_rows(ctx, scored, unit="", fmt=lambda v: "KS %.3f" % v, top=30, min_n=floor)
     if not rows:
         return None
     bins = [
@@ -501,12 +527,13 @@ def _avg_chars(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """谁一条平均最长。"""
 
     floor = sample_min(ctx)
+    ctx.declare_floor(floor)
     scored: Dict[str, Any] = {}
     for key, bucket in ctx.per.items():
         if bucket.count < floor:
             continue
         scored[key] = ratio(bucket.chars, bucket.count)
-    rows = rank_rows(ctx, scored, unit="字/条", fmt=lambda v: "%.1f 字/条" % v, top=30)
+    rows = rank_rows(ctx, scored, unit="字/条", fmt=lambda v: "%.1f 字/条" % v, top=30, min_n=floor)
     if not rows:
         return None
     return rank_payload(

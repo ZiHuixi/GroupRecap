@@ -123,6 +123,7 @@ def _image_text_ratio(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """图多还是字多。"""
 
     floor = max(5, sample_min(ctx))
+    ctx.declare_floor(floor)
     scored: Dict[str, float] = {}
     for key, bucket in ctx.per.items():
         if bucket.count < floor:
@@ -131,7 +132,7 @@ def _image_text_ratio(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         scored[key] = ratio(visual, bucket.count)
     if not scored:
         return None
-    rows = rank_rows(ctx, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), top=20)
+    rows = rank_rows(ctx, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), top=20, min_n=floor)
     overall = ratio(
         sum(
             bucket.images + bucket.stickers + bucket.faces + bucket.market_faces
@@ -148,6 +149,7 @@ def _day_night(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """白天说话多还是夜里多。"""
 
     floor = max(5, sample_min(ctx))
+    ctx.declare_floor(floor)
     scored: Dict[str, float] = {}
     for key, bucket in ctx.per.items():
         if bucket.count < floor:
@@ -155,7 +157,7 @@ def _day_night(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         scored[key] = ratio(bucket.nights, bucket.count)
     if not scored:
         return None
-    rows = rank_rows(ctx, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), top=20)
+    rows = rank_rows(ctx, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), top=20, min_n=floor)
     nights = sum(bucket.nights for bucket in ctx.per.values())
     note = "0–5 点发言 ÷ 总条数；全群 %.1f%%" % (ratio(nights, ctx.total) * 100.0)
     return rank_payload(rows, unit="%", note=note, total=len(scored))
@@ -323,9 +325,34 @@ def _qa_role(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     if not pairs:
         return None
     floor = max(2, sample_min(ctx) // 4)
+    ctx.declare_floor(floor)
     scored = {pair: value for pair, value in pairs.items() if value >= floor}
     if not scored:
         scored = dict(pairs)
+    #: 台账：这一项在群里是「配对」原语，落到个人就是「我问了多少、答了多少、
+    #: 最常和谁构成问答」。v 取回答次数（有人问没人答时也照样是 0），
+    #: 提问数与最强搭档进 x。
+    qa_of: Dict[str, Counter] = defaultdict(Counter)
+    for (source, target), value in pairs.items():
+        qa_of[source]["ask"] += value
+        qa_of[target]["answer"] += value
+    partner_of: Dict[str, tuple] = {}
+    for (source, target), value in pairs.items():
+        for me, other in ((source, target), (target, source)):
+            current = partner_of.get(me)
+            if current is None or value > current[1]:
+                partner_of[me] = (other, value)
+    ctx.offer(
+        {key: float(qa_of.get(key, Counter()).get("answer", 0)) for key in ctx.per},
+        unit="次",
+        extra_of=lambda key: {
+            "asked": qa_of.get(key, Counter()).get("ask", 0),
+            "answered": qa_of.get(key, Counter()).get("answer", 0),
+            "partner": partner_of[key][0] if key in partner_of else "",
+            "partnerName": ctx.name_of(partner_of[key][0]) if key in partner_of else "",
+            "partnerTimes": partner_of[key][1] if key in partner_of else 0,
+        },
+    )
     rows: List[Dict[str, Any]] = []
     ordered = sorted(scored.items(), key=lambda kv: (-kv[1], kv[0]))
     for index, ((source, target), value) in enumerate(ordered[:20]):

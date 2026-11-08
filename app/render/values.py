@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """值级操作：一个已选定的分析项，它内部的数据怎么调。
 
-这是**数据层**的职责，不是主题的职责。分工见 docs/THEME-CONTRACT.md §2.4：
+这是**数据层**的职责，不是主题的职责。分工见
+docs/REPORT-TEMPLATE-EDITOR-STANDARD.md §3.2 与 §3.6：
 
-    选哪一项      → 主题（模块的 uses / 实例的 source）
+    选哪一项      → 主题（模块的 accepts / inputs、实例的 source）
     这一项怎么画  → 主题（模块的 CSS/JS）
     这一项内部的数据怎么调 → 本文件
 

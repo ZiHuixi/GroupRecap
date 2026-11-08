@@ -565,9 +565,15 @@ def rank_rows(
     top: int = 20,
     fmt: Optional[Callable[[Any], str]] = None,
     min_value: float = 0.0,
+    min_n: int = 0,
+    n_of: Optional[Callable[[str], int]] = None,
     **extra: Any,
 ) -> List[Dict[str, Any]]:
-    """把 ``{key: 数值}`` 变成带名次的行。同分按 ``identity.sort_key``。"""
+    """把 ``{key: 数值}`` 变成带名次的行。同分按 ``identity.sort_key``。
+
+    ``min_n`` 是这一项的**可判定门槛**（样本量）。不传就是 0 —— 缺席者按 0 计。
+    传了就交给台账：n 不到门槛的人个人页显示「数据不足」，而不是给一个假值。
+    """
 
     items = [(key, value) for key, value in scored.items() if value is not None and value > min_value]
     items.sort(key=lambda kv: (-float(kv[1]), ctx.identity.sort_key(kv[0])))
@@ -578,8 +584,9 @@ def rank_rows(
     #: 顺手把整张表交给台账 —— 榜单只留前 top 名，个人页要每一个人，
     #: 而 scored 本来就是全量（除非调用方自己先筛过）。current_item 不是
     #: 个人向的项时 offer 是空操作，所以不用在这里判断 scope。
-    #: 先筛后传的项（有样本门槛的相对量）要自己再调一次 offer 覆盖掉这一份。
-    ctx.offer(scored, unit=unit, fmt=fmt)
+    #: 先交的为准：门槛项若已自己 offer 过一份更准的（带 n 列），这里不再覆盖。
+    if ctx.current_item and not ctx.ledger_has(ctx.current_item):
+        ctx.offer(scored, unit=unit, fmt=fmt, min_n=min_n, n_of=n_of)
     return rows
 
 
@@ -697,6 +704,7 @@ class InsightContext:
         "hidden_keys",
         "current_item",
         "_ledger",
+        "_floors",
         "_cache",
     )
 
@@ -776,6 +784,7 @@ class InsightContext:
         #: 值一律「按人全量」，榜单的 top 截断与 floor 筛人都不影响它 —— 这正是
         #: 个人页「一格不空」的数据来源。
         self._ledger: Dict[str, Dict[str, Any]] = {}
+        self._floors: Dict[str, int] = {}
         self._cache: Dict[str, Any] = {}
         self.n = len(messages)
 
@@ -965,6 +974,8 @@ class InsightContext:
         n_of: Optional[Callable[[str], int]] = None,
         extra_of: Optional[Callable[[str], Optional[Mapping[str, Any]]]] = None,
         roster: Optional[Iterable[str]] = None,
+        text_of: Optional[Callable[[str], Optional[str]]] = None,
+        absent: Any = 0.0,
     ) -> None:
         """交出一项的「人 -> 值」全量表（个人页台账的唯一入口）。
 
@@ -986,6 +997,9 @@ class InsightContext:
             #: 群级项的 rank_rows 也会走到这里 —— 台账只收个人项。
             return
         keys = list(roster) if roster is not None else self.keys_of()
+        #: 不排名的项（类型串）没有数值维度，格子一律写 null，内容全走 d / x。
+        decl = registry.ITEM_BY_ID.get(item_id)
+        unranked = decl is not None and decl.sort == "none"
         values: Dict[str, Any] = {}
         counts: Dict[str, int] = {}
         displays: Dict[str, str] = {}
@@ -995,24 +1009,31 @@ class InsightContext:
             count = 0
             if min_n > 0:
                 count = int(n_of(key)) if n_of is not None else self.count_of(key)
-                if value is None or count < min_n:
+                if count < min_n:
                     value = None
+                elif value is None:
+                    value = absent
             elif value is None:
-                value = 0.0
+                value = absent
+            if unranked:
+                value = None
             values[key] = value
             if min_n > 0:
                 counts[key] = count
-            if value is None:
-                continue
-            if fmt is not None:
-                text = fmt(value)
-                if text != fmt_num(value, unit):
-                    displays[key] = text
+            text: Optional[str] = None
+            if text_of is not None:
+                text = text_of(key)
+            elif fmt is not None and value is not None:
+                candidate = fmt(value)
+                if candidate != fmt_num(value, unit):
+                    text = candidate
+            if text:
+                displays[key] = text
             if extra_of is not None:
                 extra = extra_of(key)
                 if extra:
                     extras[key] = dict(extra)
-        entry: Dict[str, Any] = {"v": values}
+        entry: Dict[str, Any] = {"v": values, "minN": int(min_n)}
         if counts:
             entry["n"] = counts
         if displays:
@@ -1020,6 +1041,22 @@ class InsightContext:
         if extras:
             entry["x"] = extras
         self._ledger[item_id] = entry
+
+    def ledger_has(self, item_id: str) -> bool:
+        """这一项是否已经交过台账。先交的为准 —— 门槛项自己那份比默认版更准。"""
+
+        return item_id in self._ledger
+
+    def declare_floor(self, min_n: int) -> None:
+        """声明「这一项要多少样本才判定」。
+
+        相对量项（比率、中位数）在样本太少时算出来的数没有意义，个人页要写
+        「数据不足」而不是给个 0 分。声明在这里，build_insights 的兜底记账就能
+        知道：这一项空着不是没数据，而是不够样本。
+        """
+
+        if self.current_item:
+            self._floors[self.current_item] = int(min_n)
 
     def build_ledger(self) -> Dict[str, Dict[str, Any]]:
         """台账成品：{item_id: {v, n?, d?, x?}}，键序 = 清单顺序。"""
@@ -1414,6 +1451,25 @@ def build_insights(
         result.order.append(insight_id)
 
     ctx.current_item = ""
+    #: 兜底：个人项就算一条行都没产（数据太薄 / 函数提前 return），
+    #: 台账也得有它 —— 否则个人页那一格会凭空消失，而不是显示「0」或「数据不足」。
+    for insight_id in sorted(REGISTRY, key=lambda key: (REGISTRY[key][0].order, key)):
+        spec = REGISTRY[insight_id][0]
+        if spec.scope not in ("person", "both") or ctx._ledger.get(insight_id) is not None:
+            continue
+        if wanted is not None and insight_id not in wanted:
+            continue
+        floor = ctx._floors.get(insight_id, 0)
+        blank = None if registry.ITEM_BY_ID[insight_id].sort == "none" else 0.0
+        if floor:
+            #: 声明过门槛的项：空着是「不够样本」，不是「0 分」。
+            ctx._ledger[insight_id] = {
+                "v": {key: None for key in ctx.keys_of()},
+                "n": {key: ctx.count_of(key) for key in ctx.keys_of()},
+                "minN": floor,
+            }
+            continue
+        ctx._ledger[insight_id] = {"v": {key: blank for key in ctx.keys_of()}, "minN": 0}
     result.ledger = ctx.build_ledger()
     result.seconds = round(time.perf_counter() - started, 3)
     return result

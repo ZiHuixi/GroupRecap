@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""契约第 7 章「验收标准」的逐条落点（docs/THEME-CONTRACT.md:664-673）。
+"""主题契约 v4 里「验收标准」的逐条落点（docs/CONTRACT-MOTION-V4.md）。
 
-第 1 / 2 / 3 条验的是**主题本身**（engine.js 行数、极简主题、两份 app.js 无相同行），
-靠 tools/check_theme.py 与人工核对，不是单测能表达的，放在 tests/test_themes.py
-与验收记录里。这个文件承接第 4 – 8 条：它们都能用版式引擎的纯函数验证。
+第 1 / 2 / 3 条验的是**主题本身**（engine.js 行数、极简主题、两份 renderers.js
+无相同行），靠 tools/check_theme.py 与人工核对，不是单测能表达的，放在
+tests/test_themes.py 与验收记录里。这个文件承接第 4 – 8 条：它们都能用版式引擎的
+纯函数验证。
 
 夹具是**合成主题**，不读 templates/ 下的真实主题 —— 真主题随版本改，
 验收标准不该跟着它一起抖（与 test_layout.py 同一条理由）。
@@ -19,7 +20,7 @@ from app.render import layout as layout_module
 
 
 # --------------------------------------------------------------------------
-# 夹具：三档齐全、带过渡与嵌套组的合成主题
+# 夹具：三档齐全、带动效与嵌套组的合成主题
 # --------------------------------------------------------------------------
 
 
@@ -60,53 +61,67 @@ ORDER: List[str] = ["msg.count", "msg.chars", "emoji.top", "face.top", "word.clo
 
 def manifest() -> Dict[str, Any]:
     return {
-        "standard": 1,
+        "formatVersion": 1,
         "id": "probe",
         "name": "探针主题",
-        "layout": "book",
-        "defaultTransition": "cut",
         "theme": {"accent": "#111111", "accent2": "#222222"},
-        "transitions": {"cut": "硬切", "fade": "淡入", "rise": "上浮"},
-        "backgrounds": {
-            "split": {"tier": "half", "label": "二分"},
-            "trio": {"tier": "third", "label": "三分"},
+        "motions": {"cut": "none", "fade": "fade-in", "rise": "fade-up"},
+        "defaultMotion": "cut",
+        "slotModules": {
+            "split": {"tier": "half", "label": "二分", "renderer": "split", "slots": ["top", "bottom"]},
+            "trio": {"tier": "third", "label": "三分", "renderer": "trio", "slots": ["top"]},
         },
         "modules": {
-            "cover": {"tier": "full", "label": "封面", "uses": []},
-            "rank_full": {"tier": "full", "label": "整屏榜", "uses": ["msg.count", "msg.chars"]},
+            "cover": {"kind": "compatible", "tier": "full", "label": "封面", "accepts": []},
+            "rank_full": {
+                "kind": "compatible",
+                "tier": "full",
+                "label": "整屏榜",
+                "accepts": ["msg.count", "msg.chars"],
+            },
             "rank_half": {
+                "kind": "compatible",
                 "tier": "half",
                 "label": "半屏榜",
-                "uses": ["msg.count", "msg.chars"],
+                "accepts": ["msg.count", "msg.chars"],
                 "data": {"limit": 8},
             },
-            "rank_third": {"tier": "third", "label": "三分榜", "uses": ["prim:rank"]},
-            "cloud_half": {"tier": "half", "label": "半屏词云", "uses": ["prim:cloud"]},
-            "src_half": {"tier": "half", "label": "换源榜", "uses": ["emoji.top", "face.top"]},
+            "rank_third": {"kind": "compatible", "tier": "third", "label": "三分榜", "accepts": ["prim:rank"]},
+            "cloud_half": {"kind": "compatible", "tier": "half", "label": "半屏词云", "accepts": ["prim:cloud"]},
+            "src_half": {"kind": "compatible", "tier": "half", "label": "换源榜", "accepts": ["emoji.top", "face.top"]},
         },
         "groups": {
             "book": {
-                "transition": "fade",
-                "transitionOptions": True,
+                "kind": "group",
+                "motion": "fade",
                 "items": [
-                    {"tier": "full", "module": "cover", "id": "cover"},
-                    {"group": "part"},
-                    {"tier": "full", "module": "rank_full", "id": "tail"},
+                    {"kind": "module", "tier": "full", "module": "cover", "id": "cover"},
+                    {"kind": "group", "group": "part"},
+                    {"kind": "module", "tier": "full", "module": "rank_full", "id": "tail"},
                 ],
             },
             "part": {
-                "transition": "rise",
+                "kind": "group",
+                "motion": "rise",
                 "items": [
                     {
+                        "kind": "slot-page",
                         "tier": "half",
-                        "background": "split",
-                        "modules": ["rank_half", "cloud_half"],
+                        "slotModule": "split",
+                        "contents": {"top": {"module": "rank_half"}, "bottom": {"module": "cloud_half"}},
                         "id": "two",
                     },
-                    {"tier": "third", "background": "trio", "modules": ["rank_third"], "id": "three"},
+                    {
+                        "kind": "slot-page",
+                        "tier": "third",
+                        "slotModule": "trio",
+                        "contents": {"top": {"module": "rank_third"}},
+                        "id": "three",
+                    },
                 ],
             },
         },
+        "defaultPlan": [{"kind": "group", "group": "book"}],
     }
 
 
@@ -127,7 +142,7 @@ def test_7_4_half_module_in_a_full_screen_is_rejected_with_a_reason() -> None:
 
     theme = manifest()
     theme["groups"]["part"]["items"] = [
-        {"tier": "full", "module": "rank_half", "id": "bad"},
+        {"kind": "module", "tier": "full", "module": "rank_half", "id": "bad"},
     ]
     result = layout_module.build(theme, None, items(), ORDER)
 
@@ -139,25 +154,38 @@ def test_7_4_half_module_in_a_full_screen_is_rejected_with_a_reason() -> None:
 
 
 # --------------------------------------------------------------------------
-# §7.5 往默认版式中间插子组：子组内过渡保留，两处接缝走默认过渡
+# §7.5 往默认版式中间插子组：子组内动效保留，两处接缝走默认动效
 # --------------------------------------------------------------------------
 
 
-def test_7_5_inserting_a_subgroup_keeps_its_inner_transition_and_reseams_the_edges() -> None:
-    """子组内部两屏之间用子组的过渡；进、出两处接缝都回落到 defaultTransition。"""
+def test_7_5_inserting_a_subgroup_keeps_its_inner_motion_and_reseams_the_edges() -> None:
+    """子组内部两屏之间用子组的动效；进、出两处接缝都回落到 defaultMotion。"""
 
     theme = manifest()
     theme["groups"]["book"]["items"] = [
-        {"tier": "full", "module": "cover", "id": "cover"},
-        {"group": "part"},
-        {"group": "extra"},
-        {"tier": "full", "module": "rank_full", "id": "tail"},
+        {"kind": "module", "tier": "full", "module": "cover", "id": "cover"},
+        {"kind": "group", "group": "part"},
+        {"kind": "group", "group": "extra"},
+        {"kind": "module", "tier": "full", "module": "rank_full", "id": "tail"},
     ]
     theme["groups"]["extra"] = {
-        "transition": "rise",
+        "kind": "group",
+        "motion": "rise",
         "items": [
-            {"tier": "half", "background": "split", "modules": ["rank_half"], "id": "x1"},
-            {"tier": "half", "background": "split", "modules": ["cloud_half"], "id": "x2"},
+            {
+                "kind": "slot-page",
+                "tier": "half",
+                "slotModule": "split",
+                "contents": {"top": {"module": "rank_half"}},
+                "id": "x1",
+            },
+            {
+                "kind": "slot-page",
+                "tier": "half",
+                "slotModule": "split",
+                "contents": {"top": {"module": "cloud_half"}},
+                "id": "x2",
+            },
         ],
     }
     result = layout_module.build(theme, None, items(), ORDER)
@@ -166,11 +194,11 @@ def test_7_5_inserting_a_subgroup_keeps_its_inner_transition_and_reseams_the_edg
         "cover", "two", "three", "x1", "x2", "tail",
     ]
     #: 子组内部：x2 挨着 x1，同一个 extra 组，用 extra 的 rise。
-    assert _scene(result, "x2")["transition"] == "rise"
+    assert _scene(result, "x2")["motion"]["name"] == "rise"
     #: 进入子组的接缝（three -> x1 跨组）：默认 cut。
-    assert _scene(result, "x1")["transition"] == "cut"
+    assert _scene(result, "x1")["motion"]["name"] == "cut"
     #: 离开子组的接缝（x2 -> tail 跨组）：默认 cut。
-    assert _scene(result, "tail")["transition"] == "cut"
+    assert _scene(result, "tail")["motion"]["name"] == "cut"
 
 
 # --------------------------------------------------------------------------
@@ -183,7 +211,7 @@ def test_7_6_a_limit_override_survives_a_save_load_roundtrip() -> None:
 
     theme = manifest()
     plan = {
-        "version": 3,
+        "version": layout_module.LAYOUT_VERSION,
         "theme": "probe",
         "mode": "default",
         "overrides": {"two.0": {"data": {"limit": 1}}},
@@ -207,7 +235,7 @@ def test_7_6_a_theme_upgrade_adds_new_screens_without_losing_overrides() -> None
 
     theme = manifest()
     plan = {
-        "version": 3,
+        "version": layout_module.LAYOUT_VERSION,
         "theme": "probe",
         "mode": "default",
         "overrides": {"two.0": {"data": {"limit": 1}}},
@@ -215,7 +243,13 @@ def test_7_6_a_theme_upgrade_adds_new_screens_without_losing_overrides() -> None
 
     upgraded = copy.deepcopy(theme)
     upgraded["groups"]["part"]["items"].append(
-        {"tier": "half", "background": "split", "modules": ["cloud_half"], "id": "newbie"}
+        {
+            "kind": "slot-page",
+            "tier": "half",
+            "slotModule": "split",
+            "contents": {"top": {"module": "cloud_half"}},
+            "id": "newbie",
+        }
     )
     result = layout_module.build(upgraded, plan, items(), ORDER)
 
@@ -236,17 +270,23 @@ def test_7_7_switching_the_source_keeps_the_drawing_and_changes_the_numbers() ->
 
     theme = manifest()
     theme["groups"]["part"]["items"] = [
-        {"tier": "half", "background": "split", "modules": ["src_half"], "id": "sw"},
+        {
+            "kind": "slot-page",
+            "tier": "half",
+            "slotModule": "split",
+            "contents": {"top": {"module": "src_half"}, "bottom": {"module": "cloud_half"}},
+            "id": "sw",
+        },
     ]
 
     before = _scene(layout_module.build(theme, None, items(), ORDER), "sw")["modules"][0]
     assert before["source"] == "emoji.top"
 
     plan = {
-        "version": 3,
+        "version": layout_module.LAYOUT_VERSION,
         "theme": "probe",
         "mode": "default",
-        "overrides": {"sw": {"source": "face.top"}},
+        "overrides": {"sw.0": {"source": "face.top"}},
     }
     after = _scene(layout_module.build(theme, plan, items(), ORDER), "sw")["modules"][0]
 
@@ -266,7 +306,7 @@ def test_7_8_a_custom_plan_round_trips_byte_for_byte() -> None:
     """custom 模式存完整树：规范化两遍必须产出同一串字节（否则重开就漂）。"""
 
     custom = {
-        "version": 3,
+        "version": layout_module.LAYOUT_VERSION,
         "theme": "probe",
         "mode": "custom",
         "items": [
@@ -309,7 +349,7 @@ def test_7_8_a_restored_custom_plan_still_builds_every_screen() -> None:
     """逐字节相同还不够 —— 重建出来的树也得是用户当初那四屏。"""
 
     custom = {
-        "version": 3,
+        "version": layout_module.LAYOUT_VERSION,
         "theme": "probe",
         "mode": "custom",
         "items": [
@@ -339,7 +379,9 @@ def test_7_8_a_restored_custom_plan_still_builds_every_screen() -> None:
         ],
     }
     theme = manifest()
-    theme["groups"]["book"]["items"] = [{"tier": "full", "module": "cover", "id": "cover"}]
+    theme["groups"]["book"]["items"] = [
+        {"kind": "module", "tier": "full", "module": "cover", "id": "cover"}
+    ]
 
     plan = layout_module.normalize_plan(custom, "probe")
     result = layout_module.build(theme, plan, items(), ORDER)

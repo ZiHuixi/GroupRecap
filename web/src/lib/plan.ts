@@ -10,13 +10,15 @@
 //
 // 物化（materialize）是这个文件里最要紧的一件事：用户只是在中间插了一屏，
 // 但 plan 一旦切到 custom 就必须自带整棵树，所以要先从屏树反推出一棵等价的树。
-// 反推能做到「结构等价」：后端压平屏树时会把 group 与 groupTransition 一起带出来，
-// 所以这里按 group 精确归组，不与相邻的别的组混在一起。
+// 反推能做到「结构等价」：后端压平屏树时会把分段 id 与 groupBoundary 一起带出来，
+// 所以这里按分段精确归组，不与相邻的别的段混在一起。
 
 import type {
   BoardEntry,
   LayoutScene,
+  MotionSpec,
   Plan,
+  PlanGroup,
   PlanNode,
   PlanOps,
   PlanOverride,
@@ -26,6 +28,16 @@ import type {
 
 /** 「记住上次选择」的本地键。旧的 v1 键不再读——它的存档形状已经作废。 */
 export const REMEMBER_KEY = 'groupreport.plan.v3'
+
+/**
+ * plan 的结构版本。**必须**等于 app/render/layout.py 的 LAYOUT_VERSION。
+ *
+ * 只写这一处：以前 emptyPlan / normalizePlan 各写一个 3，toCustom 写 4，
+ * 于是「新建的空 plan」和「物化出来的树」版本号对不上，落盘后再读回来
+ * 分不清哪份是新的。后端 normalize_plan 不认传入的 version（一律盖成
+ * LAYOUT_VERSION），所以它没炸过，但那是碰巧 —— 这里对齐。
+ */
+export const PLAN_VERSION = 4
 
 /** 与后端对齐的上限（layout.py 的 MAX_SCENES / MAX_DEPTH / MAX_SLOT_MODULES）。 */
 export const MAX_SCENES = 120
@@ -51,7 +63,7 @@ export function rowKey(row: BoardEntry): string {
 
 /** 空 plan 的规范形状（layout.py 的 normalize_plan 对空输入给的就是这个）。 */
 export function emptyPlan(theme = ''): Plan {
-  return { version: 3, theme, mode: 'default', overrides: {} }
+  return { version: PLAN_VERSION, theme, mode: 'default', overrides: {} }
 }
 
 /** 值级操作是不是空的（等价于「这一处没改过」）。 */
@@ -87,7 +99,7 @@ export function normalizePlan(raw: unknown, theme = ''): Plan {
   const o = raw && typeof raw === 'object' ? (raw as Record<string, any>) : {}
   const mode = o.mode === 'custom' ? 'custom' : 'default'
   const plan: Plan = {
-    version: 3,
+    version: PLAN_VERSION,
     theme: typeof o.theme === 'string' && o.theme ? o.theme : theme,
     mode,
     overrides: {}
@@ -118,15 +130,37 @@ function cleanNode(raw: unknown): PlanNode | null {
   if (!raw || typeof raw !== 'object') return null
   const o = raw as Record<string, any>
   const group = typeof o.group === 'string' ? o.group : ''
-  if (group) {
-    const items = Array.isArray(o.items)
-      ? o.items.map(cleanNode).filter((x: any): x is PlanNode => !!x)
-      : []
-    const node: any = { group, items }
-    if (typeof o.transition === 'string' && o.transition) node.transition = o.transition
+  const rawItems = Array.isArray(o.items) ? o.items : []
+  //: 判定只看形状：有 items 的就是分段（可以是匿名分段，group 留空）。
+  if (group || rawItems.length) {
+    const items = rawItems.map(cleanNode).filter((x: any): x is PlanNode => !!x)
+    const node: any = { items }
+    if (group) node.group = group
+    const motion = cleanMotion(o.motion)
+    if (motion) node.motion = motion
     return node as PlanNode
   }
   return cleanScreen(o)
+}
+
+/** 裁一份动效规格：字符串简写收成 { name }，认不出返回 null。 */
+function cleanMotion(raw: unknown): MotionSpec | null {
+  if (typeof raw === 'string') {
+    const name = raw.trim()
+    return name ? { name } : null
+  }
+  if (!raw || typeof raw !== 'object') return null
+  const o = raw as Record<string, any>
+  const name = typeof o.name === 'string' ? o.name.trim() : ''
+  const sequence = Array.isArray(o.sequence)
+    ? o.sequence.filter((x: any): x is string => typeof x === 'string' && !!x.trim())
+    : []
+  const params = o.params && typeof o.params === 'object' && !Array.isArray(o.params) ? { ...o.params } : {}
+  if (!name && !sequence.length && !Object.keys(params).length) return null
+  const out: MotionSpec = { name }
+  if (sequence.length) out.sequence = sequence
+  if (Object.keys(params).length) out.params = params
+  return out
 }
 
 /** 裁一屏。 */
@@ -240,58 +274,56 @@ export function mergeOps(base: PlanOps | undefined, patch: PlanOps | undefined):
 
 /* ---------------------------------------------------- 屏树 -> custom 树 */
 
-/** 物化时的一屏：屏级数据 + 它来自哪一屏（用于找同组）。 */
+/** 物化时的一屏：屏级数据 + 它来自哪一屏（用于找同段）。 */
 export interface FlatScreen {
   id: string
   tier: 'full' | 'half' | 'third'
-  transition: string
+  motion: MotionSpec
   screen: PlanScreen
 }
 
 /**
  * 把**后端解出来的屏树**反推成 custom 模式的 items。
  *
- * 分组信息在屏树里已经压平（layout.py 的 _flatten），这里按「相邻且过渡名相同」
- * 重新归组 —— 这一条正好对应后端的过渡分配规则（同组用组过渡、跨组用默认过渡），
- * 所以反推出来的树渲染出来与原来一模一样。首屏恒单独成组（它总是用自己的过渡）。
+ * 分段信息在屏树里已经压平（layout.py 的 _flatten），但每屏都带回了 group 与
+ * groupBoundary，所以这里能精确还原：遇到 groupBoundary === 'start'（或 'cut'）
+ * 就开新段，'inside'/'end' 继续当前段。
+ *
+ * 段落一律写成**分段节点**，哪怕只有一屏也不退化成裸屏 —— 裸屏会退回默认动效，
+ * 而这一段原本可能有自己的动效。引用清单里真实存在的段名时只写 `group`（动效
+ * 跟随主题），用户改过动效的分段才把 `motion` 一并写下来。
  *
  * 内容是**内联**在每屏上的（data / options 直接写进屏里），不是 overrides：
  * custom 模式没有 overrides 的位置，改动必须内联，否则一物化就丢。
  */
-export function materialize(scenes: LayoutScene[], defaultTransition: string): PlanNode[] {
+export function materialize(scenes: LayoutScene[]): PlanNode[] {
   if (!scenes.length) return []
   const nodes: PlanNode[] = []
   let buffer: FlatScreen[] = []
   let key = ''
-  let transition = defaultTransition
 
   const flush = () => {
     if (!buffer.length) return
-    if (buffer.length === 1) {
-      nodes.push(buffer[0].screen)
-    } else {
-      nodes.push({
-        group: 'custom-' + buffer[0].id,
-        items: buffer.map((x) => x.screen),
-        transition
-      })
-    }
+    const node: PlanGroup = { items: buffer.map((x) => x.screen) }
+    //: 段名照后端给的写回去，绝不伪造（旧代码会造 `custom-<屏id>` 假名）。
+    //: 分段的动效归主题所有：只有用户在编辑器里改过某一段的动效时才写 `motion`，
+    //: 否则写死名字会让主题以后调整默认动效时这份版式不跟着变。
+    if (key) node.group = key
+    nodes.push(node)
     buffer = []
   }
 
   for (const scene of scenes) {
-    //: 后端把组 id 带出来了，所以这里按组精确归组。曾试过「相邻且过渡名相同
-    //: 就归一组」，但两个相邻组恰好用同一过渡时会被错误合并，渲染结果就对不上了。
-    const here = scene.group || ('scene-' + scene.id)
-    if (buffer.length && here !== key) flush()
-    if (!buffer.length) {
-      key = here
-      transition = scene.groupTransition || defaultTransition
+    const opens =
+      !buffer.length || scene.groupBoundary === 'start' || scene.groupBoundary === 'cut'
+    if (opens) {
+      flush()
+      key = scene.group
     }
     buffer.push({
       id: scene.id,
       tier: scene.tier,
-      transition: scene.transition || defaultTransition,
+      motion: scene.motion,
       screen: screenFromScene(scene)
     })
   }
@@ -325,15 +357,15 @@ export function screenFromScene(scene: LayoutScene): PlanScreen {
  * **已经是 custom 就直接返回它的副本**，不再从屏树反推 —— 用户排的分组顺序
  * 比反推出来的更可信，来回物化会把它们揉掉。
  */
-export function toCustom(plan: Plan, scenes: LayoutScene[], defaultTransition: string): Plan {
+export function toCustom(plan: Plan, scenes: LayoutScene[]): Plan {
   if (plan.mode === 'custom' && Array.isArray(plan.items) && plan.items.length) {
     return { ...plan, mode: 'custom', items: plan.items.map(cloneNode) }
   }
   return {
-    version: 3,
+    version: PLAN_VERSION,
     theme: plan.theme || '',
     mode: 'custom',
-    items: materialize(scenes, defaultTransition)
+    items: materialize(scenes)
   }
 }
 

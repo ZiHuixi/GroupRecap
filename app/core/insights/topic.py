@@ -183,10 +183,11 @@ def _question(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     if not asked:
         return None
     floor = max(3, sample_min(ctx) // 2)
+    ctx.declare_floor(floor)
     scored = {key: value for key, value in asked.items() if value >= floor}
     if not scored:
         return None
-    rows = rank_rows(ctx, scored, unit="次", top=20)
+    rows = rank_rows(ctx, scored, unit="次", top=20, min_n=floor, n_of=lambda key: asked.get(key, 0))
     note = "提问 = 含问号，或以句首/句尾疑问词开头结尾（只数问号会漏掉大部分）；全群 %d 条提问" % sum(asked.values())
     return rank_payload(rows, unit="次", note=note, total=sum(asked.values()))
 
