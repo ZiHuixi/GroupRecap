@@ -533,9 +533,93 @@ def test_person_cells_切出一个人的全部格子() -> None:
         item_id for item_id in registry.PERSON_IDS if item_id in items
     ]
     by_id = {cell["id"]: cell for cell in card["cells"]}
-    assert by_id["msg.count"] == {"id": "msg.count", "v": 200}
-    #: 数据不足的那一格带 n，前端据此画「只有 3 条，这项至少要 34 条」
+    #: 名次 / 分母 / 均值都随格子一起来（现算，不落盘）
+    assert by_id["msg.count"] == {
+        "id": "msg.count",
+        "v": 200,
+        "rank": 2,
+        "of": 3,
+        "avg": 200.0,
+    }
+    #: 数据不足的那一格带 n，前端据此画「只有 3 条，这项至少要 34 条」；
+    #: **不带 rank / of / avg** —— 没参与排名的人不该有名次
     assert by_id["msg.short"] == {"id": "msg.short", "v": None, "n": 3}
+
+
+def test_person_cells_的名次是整列现算的() -> None:
+    """名次必须由**整列**决定：只看这一格的值算不出「第几」。
+
+    这里故意让三个人分数相同 —— 并列共享名次，下一名跳号。
+    """
+
+    senders = [_sender(0, uin="10001", count=100), _sender(1, uin="10002", count=100), _sender(2, uin="10003", count=100)]
+    items = {"msg.count": _block("msg.count")}
+    ledger = {"msg.count": _entry({"10001": 5, "10002": 5, "10003": 1})}
+    payload = build_persons(_report(items, senders), ledger)
+    by_pid = {
+        card["person"]["address"]: {cell["id"]: cell for cell in card["cells"]}["msg.count"]
+        for card in (person_cells(payload, row["address"]) for row in payload["persons"])
+    }
+    assert by_pid["10001"]["rank"] == 1
+    assert by_pid["10002"]["rank"] == 1
+    assert by_pid["10003"]["rank"] == 3
+    #: of 是**参与排名的人数**，不是全群人数：这项只有三个人有值
+    assert by_pid["10003"]["of"] == 3
+    assert by_pid["10003"]["avg"] == 3.67
+
+
+def test_person_cells_排序口径跟着_items_走() -> None:
+    """asc 项的「第 1 名」是最小的那个；absdesc 看绝对值。"""
+
+    items = {"msg.latency": _block("msg.latency"), "time.weekend": _block("time.weekend")}
+    ledger = {
+        "msg.latency": _entry({"10001": 3.0, "10002": 1.0, "10003": 2.0}),
+        "time.weekend": _entry({"10001": 0.1, "10002": -0.9, "10003": 0.4}),
+    }
+    payload = build_persons(_report(items, _three()), ledger)
+    specs = {spec["id"]: spec for spec in payload["items"]}
+    #: 清单里 msg.latency 是 asc、time.weekend 是 absdesc —— 两者都从清单抄进了
+    #: items（前端靠它决定名次条画哪一头）
+    assert specs["msg.latency"]["sort"] == "asc"
+    assert specs["time.weekend"]["sort"] == "absdesc"
+    #: 契约里有排序口径，但**没有名次列** —— 名次是现算的
+    assert set(payload["cells"]["msg.latency"]) <= {"v", "n", "d", "x"}
+
+    def cell_of(address: str, item_id: str) -> dict:
+        card = person_cells(payload, address)
+        return {row["id"]: row for row in card["cells"]}[item_id]
+
+    #: asc：1.0 秒最快，排第 1
+    assert cell_of("10002", "msg.latency")["rank"] == 1
+    assert cell_of("10001", "msg.latency")["rank"] == 3
+    #: absdesc：-0.9 偏得最多，排第 1
+    assert cell_of("10002", "time.weekend")["rank"] == 1
+    assert cell_of("10003", "time.weekend")["rank"] == 2
+
+
+def test_类型标签项不给名次() -> None:
+    """sort=none 的项（MBTI / 头像 / 习惯）值不是可比数量：整列 null，不给名次。"""
+
+    items = {"play.mbti": _block("play.mbti")}
+    ledger = {"play.mbti": _entry({"10001": None, "10002": None, "10003": None}, displays={"10001": "ENTJ"})}
+    payload = build_persons(_report(items, _three()), ledger)
+    card = person_cells(payload, "10001")
+    cell = {row["id"]: row for row in card["cells"]}["play.mbti"]
+    assert cell["v"] is None
+    assert "rank" not in cell and "of" not in cell
+    #: 但标签还在 —— 这类型项的全部信息都在 d 列
+    assert cell["d"] == "ENTJ"
+
+
+def test_整列全_null_时没有均值和分母() -> None:
+    """一格都没有值的列：avg / of 都不给 —— 不编一个 0 出来当「全群平均」。"""
+
+    items = {"msg.short": _block("msg.short")}
+    ledger = {"msg.short": _entry({"10001": None, "10002": None, "10003": None})}
+    payload = build_persons(_report(items, _three()), ledger)
+    card = person_cells(payload, "10001")
+    cell = {row["id"]: row for row in card["cells"]}["msg.short"]
+    assert cell == {"id": "msg.short", "v": None}
 
 
 def test_person_cells_查不到这个人回_none() -> None:

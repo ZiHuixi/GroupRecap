@@ -452,9 +452,16 @@ def list_persons(payload: Mapping[str, Any]) -> List[Dict[str, Any]]:
 def person_cells(payload: Mapping[str, Any], wanted: str) -> Optional[Dict[str, Any]]:
     """从列式里切出一个人的全部格子。
 
-    返回 {person, items, cells: [{id, v, n?, d?, x?}], shape?}。查不到这个人回 None。
-    cell 只带这一格真正有内容的列：v 永远在（哪怕是 null），n / d / x 有才给，
-    免得前端为 76 项 × 4 列各写一遍「这个键可能不存在」。
+    返回 {person, items, cells: [{id, v, rank?, of?, avg?, n?, d?, x?}], shape?}。
+    查不到这个人回 None。
+
+    cell 只带这一格真正有内容的列：v 永远在（哪怕是 null），其余有才给，免得前端
+    为 165 项 × 6 列各写一遍「这个键可能不存在」。
+
+    **rank / of / avg 是现算的**（不落盘）：名次由「整列的值 + items[].sort」唯一
+    决定，存下来就是第二真源。它们是按**整列**算完只取这个人那一格 —— 一个请求
+    里 O(项数 × 人数 log 人数)，2000 人实测 0.2 s，比多存一列 r 划算得多（那一列
+    占 gzip 增量的 3.7 KB / 14 K 格，是所有冗余列里最大的一笔）。
     """
 
     pid = pid_of(payload, wanted)
@@ -470,7 +477,13 @@ def person_cells(payload: Mapping[str, Any], wanted: str) -> Optional[Dict[str, 
         if not isinstance(column, Mapping):
             continue
         cell: Dict[str, Any] = {"id": str(spec.get("id") or "")}
-        cell["v"] = _at(column.get("v"), pid)
+        values = column.get("v")
+        cell["v"] = _at(values, pid)
+        ranked = rank_cells(values, str(spec.get("sort") or "desc")) if isinstance(values, list) else []
+        if pid < len(ranked) and ranked[pid] is not None:
+            cell["rank"] = ranked[pid]
+            cell["of"] = _ranked_count(values)
+            cell["avg"] = _column_mean(values)
         for name in ("n", "d"):
             value = _at(column.get(name), pid)
             if value is not None:
@@ -572,6 +585,36 @@ def _lookup(values: Mapping[str, Any], plan: Mapping[str, Any]) -> Any:
     所以按**原始**主键查，查不到就是 None。"""
 
     return values.get(str(plan.get("raw_key") or ""))
+
+
+def _ranked_count(column: Any) -> int:
+    """这一列有多少人参与排名（= 有值的非 bool 数字）。
+
+    它就是前端「第 M / N 名」里的 N —— 用全群人数当分母会把「这项只有 12 个人
+    有数据」说成「第 3 / 222 名」，那是假的。
+    """
+
+    if not isinstance(column, list):
+        return 0
+    return sum(1 for value in column if isinstance(value, (int, float)) and not isinstance(value, bool))
+
+
+def _column_mean(column: Any) -> Optional[float]:
+    """整列的均值（只算有值的格）。一格都没有就 None —— 不编一个 0 出来。
+
+    个人页那行「全群均值 12.3 条」靠它；它是现算的派生量，不落盘。
+    """
+
+    if not isinstance(column, list):
+        return None
+    picked = [
+        float(value)
+        for value in column
+        if isinstance(value, (int, float)) and not isinstance(value, bool)
+    ]
+    if not picked:
+        return None
+    return round(sum(picked) / len(picked), 2)
 
 
 def _at(column: Any, index: int) -> Any:
