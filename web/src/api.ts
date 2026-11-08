@@ -4,7 +4,8 @@
 
 import type {
   BlockCatalog,
-  LayoutInstance, LayoutResult, LayoutScene, MotionSpec, ParamsPayload, PersonDetail, PersonList, Plan,
+  LayoutInstance, LayoutResult, LayoutScene, MotionSpec, ParamsPayload, PersonCell, PersonDetail,
+  PersonList, PersonRow, PersonShape, PersonSpec, Plan,
   PlanOps, PrimCapability, ReanalyzeResult, Report,
   ThemeCatalog, ThemeGroup, ThemeModule, ThemeOption, ThemeSlotModule, TopWord, WordPair
 } from './types'
@@ -1163,14 +1164,102 @@ export async function shutdownApp(): Promise<void> {
 }
 
 
-/* ------------------------------------------------------- 个人页（Phase I） */
-// 切片在 app/render/persons.py：它把已经算好的榜单与分析项按人筛一遍，
-// **不重算**。所以个人卡里的行与报告里的行同形，前端能复用同一套渲染。
+/* ------------------------------------------------------- 个人页（v4 列式切片） */
+// 切片在 app/render/persons.py：items 是 165 项列定义，cells 是每列的值。
+// 单卡接口把这个人那一格切出来，并把名次（rank / of / avg）现算好 —— 前端不必再排一遍。
+
+function numOrNull(value: unknown): number | null {
+  if (value === null || value === undefined) return null
+  const n = Number(value)
+  return Number.isFinite(n) ? n : null
+}
+
+function numArray(value: unknown, length: number): number[] {
+  const list = Array.isArray(value) ? value : []
+  const out: number[] = []
+  for (let i = 0; i < length; i += 1) {
+    const n = Number(list[i])
+    out.push(Number.isFinite(n) && n > 0 ? n : 0)
+  }
+  return out
+}
+
+function readPersonSpecs(value: unknown): PersonSpec[] {
+  const rows = Array.isArray(value) ? value : []
+  return rows
+    .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
+    .map((x) => ({
+      id: String(x.id ?? ''),
+      name: String(x.name ?? ''),
+      unit: String(x.unit ?? ''),
+      prim: String(x.prim ?? ''),
+      scope: String(x.scope ?? ''),
+      domain: String(x.domain ?? ''),
+      domain_name: String(x.domain_name ?? x.domain ?? ''),
+      tier: String(x.tier ?? ''),
+      sort: String(x.sort ?? 'desc'),
+      minN: Number(x.minN) || 0,
+      desc: String(x.desc ?? ''),
+      design_unit: String(x.design_unit ?? ''),
+      note: String(x.note ?? '')
+    }))
+    .filter((x) => x.id)
+}
+
+function readPersonCells(value: unknown): PersonCell[] {
+  const rows = Array.isArray(value) ? value : []
+  return rows
+    .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
+    .map((x) => {
+      const cell: PersonCell = { id: String(x.id ?? ''), v: numOrNull(x.v) }
+      if (x.rank !== null && x.rank !== undefined) cell.rank = Number(x.rank) || 0
+      if (x.of !== null && x.of !== undefined) cell.of = Number(x.of) || 0
+      if (x.avg !== null && x.avg !== undefined) cell.avg = Number(x.avg)
+      if (x.n !== null && x.n !== undefined) cell.n = numOrNull(x.n)
+      if (x.d !== null && x.d !== undefined) cell.d = String(x.d)
+      if (x.x && typeof x.x === 'object') cell.x = x.x as Record<string, unknown>
+      return cell
+    })
+    .filter((x) => x.id)
+}
+
+function readPersonShape(value: unknown): PersonShape | null {
+  const raw = (value && typeof value === 'object' ? value : null) as Record<string, unknown> | null
+  if (!raw) return null
+  const hour = numArray(raw.hour, 24)
+  const week = numArray(raw.week, 7)
+  if (!hour.some(Boolean) && !week.some(Boolean)) return null
+  return { hour, week }
+}
+
+function readPersonRow(value: unknown): PersonRow {
+  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+  const volume = (raw.volume_rank && typeof raw.volume_rank === 'object' ? raw.volume_rank : null) as
+    | Record<string, unknown>
+    | null
+  return {
+    address: String(raw.address ?? ''),
+    key: String(raw.key ?? ''),
+    uin: String(raw.uin ?? ''),
+    name: String(raw.name ?? raw.uin ?? '未知'),
+    aliases: Array.isArray(raw.aliases) ? raw.aliases.map(String) : [],
+    messages: Number(raw.messages) || 0,
+    share: Number(raw.share) || 0,
+    volume_rank: volume
+      ? {
+          rank: Number(volume.rank) || 0,
+          of: Number(volume.of) || 0,
+          value: Number(volume.value) || 0,
+          display: String(volume.display ?? '')
+        }
+      : null
+  }
+}
 
 /**
- * 这份报告有哪些人的个人卡。
+ * 这份报告有哪些人。
  *
- * 只回「地址 + 名字 + 条数」：222 人的完整切片是 651 KB，而名单只需要可点的入口。
+ * 只回「pid + 地址 + 名字 + 条数」：2000 人的完整切片太大，而名单只需要可点的入口。
  */
 export async function fetchPersons(id: string): Promise<PersonList> {
   let res: Response
@@ -1197,6 +1286,7 @@ export async function fetchPersons(id: string): Promise<PersonList> {
     persons: rows
       .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
       .map((x) => ({
+        pid: Number(x.pid) || 0,
         address: String(x.address ?? ''),
         name: String(x.name ?? x.uin ?? '未知'),
         uin: String(x.uin ?? ''),
@@ -1206,19 +1296,27 @@ export async function fetchPersons(id: string): Promise<PersonList> {
   }
 }
 
-/** 全群发言名次：每个人必有，是这张卡的最低保障。 */
-function readVolume(value: unknown): PersonDetail['person']['volume'] {
-  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
-  return {
-    rank: Number(raw.rank) || 0,
-    of: Number(raw.of) || 0,
-    value: Number(raw.value) || 0,
-    display: String(raw.display ?? '')
+function readPersonDetail(data: unknown, id: string): PersonDetail {
+  const raw = (data ?? {}) as Record<string, unknown>
+  const groupItems = (raw.group_items && typeof raw.group_items === 'object' ? raw.group_items : {}) as
+    Record<string, Record<string, unknown>>
+  const detail: PersonDetail = {
+    report_id: String(raw.report_id ?? id),
+    addressing: String(raw.addressing ?? ''),
+    group: asRecord(raw.group) as PersonDetail['group'],
+    person: readPersonRow(raw.person),
+    items: readPersonSpecs(raw.items),
+    cells: readPersonCells(raw.cells),
+    group_items: groupItems,
+    shape: readPersonShape(raw.shape)
   }
+  const address = String(raw.address ?? '')
+  if (address) detail.address = address
+  return detail
 }
 
 /**
- * 一个人的个人卡。
+ * 一个人的完整台账。
  *
  * @@address@@ 三档都认（明文 QQ 号 / 假名 / 摘要）：后端 find_person 会挨个比，
  * 所以用户直接把 QQ 号填进地址栏也能查到 —— 不必先知道这份报告用哪种寻址。
@@ -1239,27 +1337,8 @@ export async function fetchPerson(id: string, address: string): Promise<PersonDe
   } catch {
     throw new ApiError('这张个人卡读不出来')
   }
-  const raw = (data ?? {}) as Record<string, unknown>
-  const card = (raw.person ?? {}) as Record<string, unknown>
-  return {
-    report_id: String(raw.report_id ?? id),
-    addressing: String(raw.addressing ?? ''),
-    group: asRecord(raw.group) as PersonDetail['group'],
-    person: {
-      key: String(card.key ?? ''),
-      uin: String(card.uin ?? ''),
-      name: String(card.name ?? card.uin ?? '未知'),
-      aliases: Array.isArray(card.aliases) ? card.aliases.map(String) : [],
-      messageCount: Number(card.messageCount) || 0,
-      share: String(card.share ?? ''),
-      volume: readVolume(card.volume),
-      bests: Array.isArray(card.bests) ? (card.bests as PersonDetail['person']['bests']) : [],
-      items: Array.isArray(card.items) ? (card.items as PersonDetail['person']['items']) : [],
-      records: Array.isArray(card.records) ? (card.records as PersonDetail['person']['records']) : []
-    }
-  }
+  return readPersonDetail(data, id)
 }
-
 /** 寻址档。uin=明文 QQ 号，key=假名，hmac=服务端密钥算的摘要。 */
 export interface AddressingState {
   addressing: 'uin' | 'key' | 'hmac'
@@ -1319,6 +1398,7 @@ export async function saveAddressing(mode: string): Promise<AddressingState> {
   }
 }
 
+
 /**
  * 用 QQ 号查个人卡。
  *
@@ -1344,25 +1424,5 @@ export async function lookupPerson(id: string, uin: string): Promise<PersonDetai
   } catch {
     throw new ApiError('这张个人卡读不出来')
   }
-  const raw = (data ?? {}) as Record<string, unknown>
-  const card = (raw.person ?? {}) as Record<string, unknown>
-  return {
-    report_id: String(raw.report_id ?? id),
-    addressing: String(raw.addressing ?? ''),
-    group: asRecord(raw.group) as PersonDetail['group'],
-    person: {
-      key: String(card.key ?? ''),
-      uin: String(card.uin ?? ''),
-      name: String(card.name ?? card.uin ?? '未知'),
-      aliases: Array.isArray(card.aliases) ? card.aliases.map(String) : [],
-      messageCount: Number(card.messageCount) || 0,
-      share: String(card.share ?? ''),
-      volume: readVolume(card.volume),
-      bests: Array.isArray(card.bests) ? (card.bests as PersonDetail['person']['bests']) : [],
-      items: Array.isArray(card.items) ? (card.items as PersonDetail['person']['items']) : [],
-      records: Array.isArray(card.records) ? (card.records as PersonDetail['person']['records']) : []
-    },
-    //: lookup 时地址是服务端算的（hmac 档尤其），带上它前端才能跳转
-    address: String(raw.address ?? '') || undefined
-  }
+  return readPersonDetail(data, id)
 }

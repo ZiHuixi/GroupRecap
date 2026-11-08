@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // 成员表：可搜索（名字 / 别名 / 头衔 / QQ 号），支持排序与只看 bot。
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { Sender } from '../types'
-import { avatarFor, senders } from '../store'
+import { avatarFor, reportId, senders } from '../store'
+import { fetchPersons } from '../api'
 import { num } from '../lib/format'
 import Avatar from './Avatar.vue'
 import EmptyState from './EmptyState.vue'
@@ -36,6 +37,51 @@ const filtered = computed(() => {
 
 const total = computed(() => filtered.value.length)
 const botCount = computed(() => senders.value.filter((s) => s.is_bot).length)
+
+//: 个人页的地址不等于 uin：报告可以按 uin / 主键 / 摘要三档寻址，成员表手里
+//: 只有 sender 行（有 uin 和 key，但没有地址）。所以拿一次名单接口把
+//: 「uin / 名字 -> 地址」对上，对不上再按 uin、key 兜底 —— 宁可链接点进去是
+//: 「没这个人」，也不要给一份猜出来的地址。
+const addresses = ref<Record<string, string>>({})
+
+async function loadAddresses(): Promise<void> {
+  const id = String(reportId.value || '').trim()
+  if (!id) return
+  try {
+    const data = await fetchPersons(id)
+    const map: Record<string, string> = {}
+    for (const row of data.persons) {
+      const address = String(row.address || '').trim()
+      if (!address) continue
+      const uin = String(row.uin || '').trim()
+      if (uin && !map['u:' + uin]) map['u:' + uin] = address
+      const name = String(row.name || '').trim()
+      if (name && !map['n:' + name]) map['n:' + name] = address
+    }
+    addresses.value = map
+  } catch {
+    //: 名单接口不可用（报告还在算）就先按 uin / key 拼，下回打开就好了。
+  }
+}
+
+watch(reportId, () => { void loadAddresses() }, { immediate: true })
+
+function personAddress(s: Sender): string {
+  const uin = String(s.uin ?? '').trim()
+  const name = String(s.name ?? '').trim()
+  const hit = (uin ? addresses.value['u:' + uin] : '') || (name ? addresses.value['n:' + name] : '') || ''
+  if (hit) return hit
+  if (/^[0-9]{5,12}$/.test(uin)) return uin
+  return String(s.key ?? '').trim()
+}
+
+function personHref(s: Sender): string {
+  const id = String(reportId.value || '').trim()
+  if (!id) return ''
+  const address = personAddress(s)
+  if (!address) return ''
+  return '/p/' + encodeURIComponent(id) + '/' + encodeURIComponent(address)
+}
 
 function aliasText(s: Sender): string {
   const aliases = (s.aliases ?? []).filter(Boolean)
@@ -86,6 +132,7 @@ function extraNames(s: Sender): string[] {
             <th class="col-title">头衔</th>
             <th class="col-count">消息数</th>
             <th class="col-bot">身份</th>
+            <th v-if="reportId" class="col-page">台账</th>
           </tr>
         </thead>
         <tbody>
@@ -111,6 +158,10 @@ function extraNames(s: Sender): string[] {
             <td class="col-bot">
               <span v-if="s.is_bot" class="pill bot">bot</span>
               <span v-else class="pill human">成员</span>
+            </td>
+            <td v-if="reportId" class="col-page">
+              <RouterLink v-if="personHref(s)" class="page-link" :to="personHref(s)">看台账 →</RouterLink>
+              <span v-else class="muted tiny">—</span>
             </td>
           </tr>
         </tbody>
@@ -320,6 +371,22 @@ function extraNames(s: Sender): string[] {
   color: var(--accent-2);
   border-color: color-mix(in srgb, var(--accent-2) 30%, transparent);
   background: var(--accent2-soft);
+}
+
+.col-page {
+  width: 82px;
+  white-space: nowrap;
+}
+
+.page-link {
+  font-size: 12px;
+  color: var(--accent);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.page-link:hover {
+  text-decoration: underline;
 }
 
 @media (max-width: 640px) {

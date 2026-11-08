@@ -630,13 +630,59 @@ export interface ReanalyzeResult {
   values: Record<string, unknown>
 }
 
-/* ------------------------------------------------------------ 个人页（Phase I） */
-// 契约在 app/render/persons.py。一张个人卡 = 「这个人在这场群聊里的样子」，
-// 由三部分组成：进过前三的分析项（bests）、挂人的分析项（items）、纪录（records）。
-// **切片不重算**：它只是把已经算好的分析项按人筛出来，所以字段形状必须与
-// report.blocks 完全一致，前端才能复用同一套渲染。
+/* ------------------------------------------------------------ 个人页（v4 列式切片） */
+// 契约在 app/render/persons.py。切片是列式（item-major）：items 是列定义（165 项），
+// cells 是每列的值；单卡接口把这个人那一格切出来，顺带把名次现算好（rank / of / avg）。
+//**名次不落盘**：它由「整列 + items[].sort」唯一决定，存下来就是第二真源。
 
-/** 全群发言条数名次。每个人必有，是这张卡的最低保障。 */
+/** 一项的列定义。unit / note 取自对应报告块的 payload，块不存在就是空串。 */
+export interface PersonSpec {
+  id: string
+  name: string
+  unit: string
+  prim: string
+  scope: string
+  domain: string
+  /** 域的中文名（21 个域，直接拿来当分区标题） */
+  domain_name: string
+  tier: string
+  /** 名次口径：desc / asc / absdesc / none（none = 不排名，v 恒为 null） */
+  sort: string
+  /** 门槛：有值的人数不到它就不给值（null = 数据不足） */
+  minN: number
+  desc: string
+  design_unit: string
+  note: string
+}
+
+/** 列式的一格（切片里一列的形状）。x 是稀疏的：只有 pid 在键里才有。 */
+export interface PersonColumn {
+  v: (number | null)[]
+  n?: (number | null)[]
+  d?: (string | null)[]
+  x?: Record<string, Record<string, unknown>>
+}
+
+/** 单卡里的一格：已按 pid 切好，并带上现算的名次。 */
+export interface PersonCell {
+  id: string
+  /** 值。null = 数据不足（样本不够或该项不排名），0 = 在这群里还没出现过 */
+  v: number | null
+  /** 名次（1 起）。并列共享名次、下一名跳号；v 是 null 或 sort=none 时没有 */
+  rank?: number
+  /** 分母：这一列有值的人数（不是全群人数） */
+  of?: number
+  /** 全群均值（只算有值的格）。整列全 null 时没有 */
+  avg?: number
+  /** 样本量：只有设了 minN 的项才有这一列 */
+  n?: number | null
+  /** 展示文案：只在 fmt 与 fmt_num 不同的时候才给 */
+  d?: string | null
+  /** 短标识：伙伴名、字形、包号、时段……最多三个键 */
+  x?: Record<string, unknown>
+}
+
+/** 全群发言条数名次。 */
 export interface PersonVolume {
   rank: number
   /** 全群多少人参与排名 */
@@ -645,67 +691,38 @@ export interface PersonVolume {
   display: string
 }
 
-/** 「这个人进过前三」的一行：哪个分析项、第几名。 */
-export interface PersonBest {
-  /** 分析项 id（msg.count / time.night / …） */
-  id: string
-  name: string
-  unit: string
-  rank: number
-  value?: number
-  display: string
-}
-
-/** 一个挂人的分析项，带着这个人的行（rank/person 是 rows，pairs 是 pairs）。 */
-export interface PersonItem {
-  id: string
-  name: string
-  desc?: string
-  prim: string
-  designUnit?: string
-  unit?: string
-  note?: string
-  rows?: Record<string, unknown>[]
-  pairs?: Record<string, unknown>[]
-}
-
-/** 一条「谁做到了什么」的纪录。who 是显示名 —— 切片按名字匹配。 */
-export interface PersonRecord {
-  id: string
-  name: string
-  designUnit?: string
-  who?: string
-  value?: number
-  display?: string
-  unit?: string
-  note?: string
-  time?: string
-  text?: string
-  ts?: number
-}
-
-/** 一张完整的个人卡。 */
-export interface PersonCard {
-  key: string
-  uin: string
-  name: string
-  aliases: string[]
-  messageCount: number
-  /** 「占全群 10.3%」这种已经算好的文案，空串 = 总数为 0 算不出来 */
-  share: string
-  volume: PersonVolume
-  bests: PersonBest[]
-  items: PersonItem[]
-  records: PersonRecord[]
-}
-
 /** 名单里的一行：只够画一个可点的入口。 */
 export interface PersonEntry {
+  /** 切片里的下标，同时是 cells 里 x 的键 */
+  pid: number
   /** 寻址地址（明文 uin / 假名 key / hmac 摘要，随隐私档变） */
   address: string
   name: string
   uin: string
+  /** 发言条数 */
   count: number
+}
+
+/** 切片里的人（单卡接口给全，名单接口只给 PersonEntry 那五个字段）。 */
+export interface PersonRow {
+  address: string
+  key: string
+  uin: string
+  name: string
+  aliases: string[]
+  /** 发言条数 */
+  messages: number
+  /** 占全群的比例（0~1，四位小数） */
+  share: number
+  volume_rank?: PersonVolume | null
+}
+
+/** 每人的作息向量：24 小时 + 7 天。算不出来的人没有这一块（后端整条丢掉）。 */
+export interface PersonShape {
+  /** 24 个整数，下标就是小时 */
+  hour: number[]
+  /** 7 个整数，下标 0 = 周一 */
+  week: number[]
 }
 
 export interface PersonGroup {
@@ -713,9 +730,14 @@ export interface PersonGroup {
   id?: string
   title?: string
   range?: Record<string, unknown>
-  totalMessages?: number
+  total_messages?: number
+  analyzed_messages?: number
   people?: number
+  days?: number
 }
+
+/** 群级项的原始 payload（42 项，形状与 report.blocks.items[id].payload 一致）。 */
+export type PersonGroupItems = Record<string, Record<string, unknown>>
 
 export interface PersonList {
   report_id: string
@@ -730,7 +752,15 @@ export interface PersonDetail {
   report_id: string
   addressing: string
   group: PersonGroup
-  person: PersonCard
+  person: PersonRow
+  /** 165 项的列定义 */
+  items: PersonSpec[]
+  /** 这个人的 165 个格子（与 items 一一对应，v 是 null 也照给） */
+  cells: PersonCell[]
+  /** 群级视角（42 项） */
+  group_items: PersonGroupItems
+  /** 作息向量；老切片没有这个字段，所以可选 */
+  shape?: PersonShape | null
   //: 只有 lookup（按号码查）会回它 —— 那时地址是服务端算出来的，前端得知道
   address?: string
 }
