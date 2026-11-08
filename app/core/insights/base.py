@@ -682,6 +682,9 @@ class InsightContext:
         "day_by_key",
         "day_count_by_key",
         "hour_by_key",
+        "weekday_by_key",
+        "month_by_key",
+        "week_hour",
         "reply_edges",
         "at_edges",
         "replied",
@@ -802,6 +805,13 @@ class InsightContext:
         #: 按天聚合（life.concentration 这类）必须用这份，否则永远是空的。
         day_key_counts: Dict[int, Counter] = defaultdict(Counter)
         hour_by_key: Dict[str, List[int]] = {}
+        #: 每人 7 维星期向量（0=周一）。与 hour_by_key 同一个循环里数出来，
+        #: 「周三活跃 / 周末沉默」这类个人形状才有地方落。
+        weekday_by_key: Dict[str, List[int]] = {}
+        #: 每人 12 维月份向量（0=一月）。
+        month_by_key: Dict[str, List[int]] = {}
+        #: 每人 7×24 二维格子（星期 × 小时），个人活跃日历的数据源。
+        week_hour: Dict[str, List[List[int]]] = {}
         day_count_by_key: Dict[str, Counter] = defaultdict(Counter)
 
         for index, msg in enumerate(messages):
@@ -813,6 +823,7 @@ class InsightContext:
             hours[index] = hour
             day = local_day(timestamp)
             days[index] = day
+            weekday = weekday_of(day)
             char_count = msg.char_count
             chars[index] = char_count
             day_totals[day] += 1
@@ -822,6 +833,9 @@ class InsightContext:
                 if bucket is None:
                     bucket = per[key] = _Bucket(first_ts=timestamp, first_index=index)
                     hour_by_key[key] = [0] * 24
+                    weekday_by_key[key] = [0] * 7
+                    month_by_key[key] = [0] * 12
+                    week_hour[key] = [[0] * 24 for _ in range(7)]
                 bucket.count += 1
                 bucket.chars += char_count
                 if char_count:
@@ -837,7 +851,7 @@ class InsightContext:
                     bucket.nights += 1
                 elif hour < 9:
                     bucket.mornings += 1
-                if weekday_of(day) >= 5:
+                if weekday >= 5:
                     bucket.weekends += 1
                 if msg.reply_to is not None:
                     bucket.replies_sent += 1
@@ -845,6 +859,9 @@ class InsightContext:
                 bucket.last_ts = timestamp
                 bucket.last_index = index
                 hour_by_key[key][hour] += 1
+                weekday_by_key[key][weekday] += 1
+                month_by_key[key][_month_of_day(day) - 1] += 1
+                week_hour[key][weekday][hour] += 1
                 day_by_key[key][day] += 1
                 day_count_by_key[key][day] += 1
                 day_key_counts[day][key] += 1
@@ -861,6 +878,9 @@ class InsightContext:
         self.day_count_by_key = day_count_by_key
         self.day_key_counts = day_key_counts
         self.hour_by_key = hour_by_key
+        self.weekday_by_key = weekday_by_key
+        self.month_by_key = month_by_key
+        self.week_hour = week_hour
 
         self.total = sum(bucket.count for bucket in per.values())
         self.start_day = min(days) if days else 0
@@ -961,6 +981,15 @@ class InsightContext:
 
     def hour_vector(self, key: str) -> List[int]:
         return self.hour_by_key.get(key) or [0] * 24
+
+    def weekday_vector(self, key: str) -> List[int]:
+        return self.weekday_by_key.get(key) or [0] * 7
+
+    def month_vector(self, key: str) -> List[int]:
+        return self.month_by_key.get(key) or [0] * 12
+
+    def week_hour_grid(self, key: str) -> List[List[int]]:
+        return self.week_hour.get(key) or [[0] * 24 for _ in range(7)]
 
     # -------------------------------------------------------------- 台账
 
