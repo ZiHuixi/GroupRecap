@@ -106,8 +106,8 @@ REGISTRY: Dict[str, Tuple[InsightSpec, Callable[["InsightContext"], Optional[Dic
 def register_item(
     insight_id: str,
     *,
-    scope: str = "group",
-    attach: bool = False,
+    scope: Optional[str] = None,
+    attach: Optional[bool] = None,
     layer: str = "stats",
 ) -> Callable[[Callable[["InsightContext"], Optional[Dict[str, Any]]]], Callable[["InsightContext"], Optional[Dict[str, Any]]]]:
     """把一个计算函数登记成分析项。
@@ -116,6 +116,9 @@ def register_item(
     不在算法文件里重复写一遍 —— 两处写就会漂。清单里没有的 id、重复的 id、
     原语或层不认识，一律在这里抛 ``ValueError``：命名空间冲突必须在 import
     期炸出来，而不是等出报告时静默少一项。
+
+    `scope` / `attach` 不传就取声明表里的值（`ItemDecl.scope` / `ItemDecl.attach`）——
+    个人页按 scope 判断「这一项有没有每人一条」，两处各写一份必然漂。
     """
 
     decl = registry.ITEM_BY_ID.get(insight_id)
@@ -128,6 +131,10 @@ def register_item(
         raise ValueError("未知原语 %r，只认 %s" % (prim, "/".join(PRIMITIVES)))
     if layer not in LAYERS:
         raise ValueError("未知层 %r，只认 %s" % (layer, "/".join(LAYERS)))
+    if scope is None:
+        scope = decl.scope
+    if attach is None:
+        attach = decl.attach
     if scope not in ("group", "person", "both"):
         raise ValueError("未知 scope %r，只认 group/person/both" % scope)
     #: 设计单元与条目在同一行声明（不是从 prim 推的：同一个 rank 有 7 种形态）。
@@ -446,9 +453,12 @@ def record_payload(
     who: str = "",
     ts: int = 0,
     text: str = "",
+    filename: str = "",
     unit: str = "",
     note: str = "",
 ) -> Dict[str, Any]:
+    #: filename 单独占一个键（不塞进 text / display）：隐私裁剪按**键名**找它，
+    #: 混在自由文本里就找不到了。text 留给「一条消息的内容」这类真正需要原文的项。
     return {
         "prim": "record",
         "value": value,
@@ -457,6 +467,7 @@ def record_payload(
         "ts": ts,
         "time": hour_text(ts) if ts else "",
         "text": text,
+        "filename": filename,
         "unit": unit,
         "note": note,
     }
@@ -637,7 +648,6 @@ class InsightContext:
         "texts",
         "tokens",
         "word_freq",
-        "boards",
         "emoji",
         "chains",
         "repeats",
@@ -680,6 +690,8 @@ class InsightContext:
         "word_pairs",
         "scoped",
         "hidden_keys",
+        "current_item",
+        "_ledger",
         "_cache",
     )
 
@@ -691,7 +703,6 @@ class InsightContext:
         texts: Optional[Sequence[str]] = None,
         tokens: Optional[Sequence[Sequence[str]]] = None,
         word_freq: Optional[Mapping[str, int]] = None,
-        boards: Any = None,
         emoji: Optional[Mapping[str, Any]] = None,
         chains: Any = None,
         repeats: Any = None,
@@ -721,7 +732,6 @@ class InsightContext:
         self.texts = texts
         self.tokens = tokens
         self.word_freq = word_freq
-        self.boards = boards
         self.emoji = emoji
         self.chains = chains
         self.repeats = repeats
@@ -753,6 +763,14 @@ class InsightContext:
         #: 域内记忆：一次扫描能被同一域多项复用的中间结果（例如 pack 的
         #: 「每条表情包资源 + 发送人 + 时间」）。只在**一个 ctx 的生命周期**内有效，
         #: 用完即弃；键名带域名前缀避免撞车。不用 @lru_cache，因为 ctx 每轮都是新对象。
+        #: 当前正在跑的分析项 id（``build_insights`` 每项开头写入）。
+        #: ``offer`` 靠它知道这一批数该记到哪一项名下；空串 = 不在任何项里，
+        #: 此时 offer 是空操作（非个人项的 rank_rows 也会调到它）。
+        self.current_item: str = ""
+        #: 台账：``{item_id: {"v": {key: value}, "n": {...}, "d": {...}, "x": {...}}}``。
+        #: 值一律「按人全量」，榜单的 top 截断与 floor 筛人都不影响它 —— 这正是
+        #: 个人页「一格不空」的数据来源。
+        self._ledger: Dict[str, Dict[str, Any]] = {}
         self._cache: Dict[str, Any] = {}
         self.n = len(messages)
 
@@ -929,6 +947,83 @@ class InsightContext:
 
     def hour_vector(self, key: str) -> List[int]:
         return self.hour_by_key.get(key) or [0] * 24
+
+    # -------------------------------------------------------------- 台账
+
+    def offer(
+        self,
+        scored: Mapping[str, Any],
+        *,
+        unit: str = "",
+        fmt: Optional[Callable[[Any], str]] = None,
+        min_n: int = 0,
+        n_of: Optional[Callable[[str], int]] = None,
+        extra_of: Optional[Callable[[str], Optional[Mapping[str, Any]]]] = None,
+        roster: Optional[Iterable[str]] = None,
+    ) -> None:
+        """交出一项的「人 -> 值」全量表（个人页台账的唯一入口）。
+
+        榜单只 care 前 N 名，个人页 care 每一个人 —— 同一份计算，两个出口。
+        分析项算完之后把整张表交出来（**不重算**，直接搬现成的 scored），
+        补齐缺席者、按 min_n 置空、算好差量显示文本，交给台账层落盘。
+
+        min_n > 0 表示相对量项：n_of(key)（缺省取发言条数）不到门槛的人
+        不给值（None，前端显示「数据不足」）；n 一律记下来，这样前端能解释
+        「为什么是数据不足」。绝对量项 min_n == 0，缺席者补 0 ——
+        「没发过 = 0」是事实，不是缺失。
+
+        d 是省体积的差量列：只在 fmt 拼出的文本与默认 fmt_num 不同时存。
+        x 装一格塞不下的东西（最长连发、最爱那张、前 3 个口头禅）。
+        """
+
+        item_id = self.current_item
+        if not item_id:
+            #: 群级项的 rank_rows 也会走到这里 —— 台账只收个人项。
+            return
+        keys = list(roster) if roster is not None else self.keys_of()
+        values: Dict[str, Any] = {}
+        counts: Dict[str, int] = {}
+        displays: Dict[str, str] = {}
+        extras: Dict[str, Dict[str, Any]] = {}
+        for key in keys:
+            value = scored.get(key)
+            count = 0
+            if min_n > 0:
+                count = int(n_of(key)) if n_of is not None else self.count_of(key)
+                if value is None or count < min_n:
+                    value = None
+            elif value is None:
+                value = 0.0
+            values[key] = value
+            if min_n > 0:
+                counts[key] = count
+            if value is None:
+                continue
+            if fmt is not None:
+                text = fmt(value)
+                if text != fmt_num(value, unit):
+                    displays[key] = text
+            if extra_of is not None:
+                extra = extra_of(key)
+                if extra:
+                    extras[key] = dict(extra)
+        entry: Dict[str, Any] = {"v": values}
+        if counts:
+            entry["n"] = counts
+        if displays:
+            entry["d"] = displays
+        if extras:
+            entry["x"] = extras
+        self._ledger[item_id] = entry
+
+    def build_ledger(self) -> Dict[str, Dict[str, Any]]:
+        """台账成品：{item_id: {v, n?, d?, x?}}，键序 = 清单顺序。"""
+
+        order = registry.ORDER
+        return {
+            item_id: self._ledger[item_id]
+            for item_id in sorted(self._ledger, key=lambda name: order.get(name, 0))
+        }
 
     def pair_rows(self, edges: Mapping[Tuple[str, str], int], *, top: int = 10, unit: str = "次") -> List[Dict[str, Any]]:
         """``{(a,b): n}`` -> 带名字的配对行（双向合计）。"""
@@ -1182,6 +1277,9 @@ class InsightsResult:
     seconds: float = 0.0
     #: 项级复用的条数（从上一轮原样搬过来、没有重算的项）。
     reused: int = 0
+    #: 个人页台账：{item_id: {v, n?, d?, x?}}，由各项 ctx.offer 交出来的全量表。
+    #: 键序 = 清单顺序；只收 scope 是个人向的项。
+    ledger: Dict[str, Any] = field(default_factory=dict)
 
     def as_report(self) -> Dict[str, Any]:
         """报告里的 ``blocks`` 载荷（键序 = 产出顺序）。"""
@@ -1201,7 +1299,6 @@ def build_insights(
     texts: Optional[Sequence[str]] = None,
     tokens: Optional[Sequence[Sequence[str]]] = None,
     word_freq: Optional[Mapping[str, int]] = None,
-    boards: Any = None,
     emoji: Optional[Mapping[str, Any]] = None,
     chains: Any = None,
     repeats: Any = None,
@@ -1223,6 +1320,7 @@ def build_insights(
     only: Optional[Iterable[str]] = None,
     changed: Optional[Iterable[str]] = None,
     reuse: Optional[Mapping[str, Mapping[str, Any]]] = None,
+    reuse_ledger: Optional[Mapping[str, Mapping[str, Any]]] = None,
 ) -> InsightsResult:
     """跑全部已注册的分析项。
 
@@ -1233,6 +1331,9 @@ def build_insights(
     某项若声明过 ``sources`` 且与 changed 没有交集，就把旧块原样搬过来、跳过执行。
     ``changed=None`` 表示不做项级复用（全量跑）。``changed=空集`` 表示什么都没变，
     此时所有声明过 sources 的项都会复用 —— 这两者的区别很重要，别写成同一个默认值。
+
+    ``reuse_ledger`` 是上一轮台账（``result.ledger``）：块被复用时要连台账一起搬，
+    否则复用跑出来的个人页会凭空缺项。
     """
 
     started = time.perf_counter()
@@ -1242,7 +1343,6 @@ def build_insights(
         texts=texts,
         tokens=tokens,
         word_freq=word_freq,
-        boards=boards,
         emoji=emoji,
         chains=chains,
         repeats=repeats,
@@ -1278,7 +1378,12 @@ def build_insights(
                 result.blocks[insight_id] = dict(reuse_map[insight_id])
                 result.order.append(insight_id)
                 result.reused += 1
+                if reuse_ledger and reuse_ledger.get(insight_id) is not None:
+                    #: 台账跟着块一起搬 —— 只搬块会让个人页凭空缺项。
+                    ctx._ledger[insight_id] = dict(reuse_ledger[insight_id])
                 continue
+        #: 个人向的项才收台账 —— 群级项的 rank_rows 不必多绕一圈。
+        ctx.current_item = insight_id if spec.scope in ("person", "both") else ""
         tick = time.perf_counter()
         try:
             payload = fn(ctx)
@@ -1303,6 +1408,8 @@ def build_insights(
         result.blocks[insight_id] = block
         result.order.append(insight_id)
 
+    ctx.current_item = ""
+    result.ledger = ctx.build_ledger()
     result.seconds = round(time.perf_counter() - started, 3)
     return result
 
