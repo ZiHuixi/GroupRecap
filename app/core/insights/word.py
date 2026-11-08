@@ -25,6 +25,8 @@ from .base import (
     sample_min,
 )
 
+from .projection import hand, own_messages
+
 #: 实词密度：分词后非标点 token 数 ÷ 汉字数；低于这个字数不判（一条「哈哈哈」
 #: 的分词结果没有统计意义）。
 DENSITY_MIN_CHARS = 500
@@ -204,6 +206,10 @@ def _kaomoji(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("word.emojiPos", layer="mining")
 def _emoji_pos(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """表情放句首/句中/句尾的偏好。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_emoji_pos(ctx, key), unit="条")
+
 
     if not ctx.texts:
         return None
@@ -414,6 +420,10 @@ def _pairs(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     ``func_risk, examples, score}``），这里只做「行 → pairs 原语」的转换。
     """
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_pairs(ctx, key), unit="条")
+
+
     rows = list(ctx.word_pairs or [])
     if not rows:
         return None
@@ -441,3 +451,54 @@ def _pairs(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         unit="次",
         note="按 PMI + 左右熵筛出的拼词建议；合并后词表里就会多出这个词",
     )
+
+
+def _own_emoji_pos(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[str], Optional[Dict[str, Any]], Optional[int]]]:
+    """个人版：他自己带表情的消息里，表情最常摆在哪（单独 / 句尾 / 句中）。"""
+
+    counts: Counter = Counter()
+    for message in own_messages(ctx, key):
+        pos = emoji_position(message.text or "")
+        if pos:
+            counts[pos] += 1
+    if not counts:
+        return (0, "", None, 0)
+    pos, value = min(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    total = sum(counts.values())
+    label = "%s · %d 条" % (pos, value)
+    extra = {"pos": pos, "total": total, "kinds": len(counts)}
+    return (value, label, extra, total)
+
+
+def _own_pairs(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[str], Optional[Dict[str, Any]], Optional[int]]]:
+    """个人版：群里的拼词建议，有几条是从他自己的话里数出来的。"""
+
+    rows = list(ctx.word_pairs or [])
+    if not rows:
+        return (0, "", None, 0)
+    #: 只能用 ``message.text``：``ctx.texts`` 是全群「有正文的消息」那一列，
+    #: 与 ``ctx.messages`` **不同序也不同长**，按下标取值会串行。
+    texts = [message.text for message in own_messages(ctx, key) if message.text]
+    if not texts:
+        return (0, "", None, 0)
+    hits = 0
+    best = ""
+    best_hits = 0
+    for row in rows:
+        joined = str(row.get("ab", "")) or (str(row.get("a", "")) + str(row.get("b", "")))
+        if not joined:
+            continue
+        seen = sum(1 for text in texts if joined in (text or ""))
+        if not seen:
+            continue
+        hits += 1
+        if seen > best_hits:
+            best_hits = seen
+            best = joined
+    if not hits:
+        return (0, "", None, 0)
+    label = "推动 %d 条拼词" % hits
+    if best:
+        label += "，最常用「%s」" % best
+    extra = {"pairs": hits, "best": best}
+    return (hits, label, extra, None)

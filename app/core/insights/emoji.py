@@ -10,6 +10,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from collections import Counter
+
+from ...core.emoji import BW, FLAG_OK, cat_of, clusters, norm
 from .base import (
     InsightContext,
     dist_payload,
@@ -21,6 +24,76 @@ from .base import (
     register_item,
     stat_payload,
 )
+from .projection import best_of, hand
+
+
+def _by_key(ctx: InsightContext) -> Dict[str, Counter]:
+    """每个人的 emoji 字形计数。
+
+    口径与 ``mine_emoji`` 逐条一致（``clusters`` 切簇 → ``norm`` 归一 → 剔掉黑白
+    符号与国旗），否则个人页的 emoji 总数会和「按 emoji 个数」榜对不上。一次分析
+    只扫一遍全体消息，三个 emoji 项共用这份缓存。
+    """
+
+    cached = ctx._cache.get("emoji.by_key")
+    if cached is not None:
+        return cached
+    result: Dict[str, Counter] = {}
+    for msg in ctx.messages:
+        text = msg.text
+        if not text:
+            continue
+        key = ctx.identity.key_of(msg.sender)
+        if not key:
+            continue
+        bucket = result.get(key)
+        if bucket is None:
+            bucket = Counter()
+            result[key] = bucket
+        for cluster, kind in clusters(text):
+            glyph = norm(cluster)
+            if not glyph or glyph[0] in BW or (kind == "flag" and not FLAG_OK):
+                continue
+            bucket[glyph] += 1
+    ctx._cache["emoji.by_key"] = result
+    return result
+
+
+def _own_top(ctx: InsightContext, key: str):
+    """这个人最常用的那一个 emoji 字形。"""
+
+    counts = _by_key(ctx).get(key)
+    if not counts:
+        return None
+    glyph, count = best_of(counts)
+    total = int(sum(counts.values()))
+    return count, glyph, {"glyph": glyph, "distinct": len(counts), "total": total}
+
+
+def _own_mood(ctx: InsightContext, key: str):
+    """这个人的 emoji 按九类情绪归类后，出现最多的那一类。"""
+
+    counts = _by_key(ctx).get(key)
+    if not counts:
+        return None
+    cats: Counter = Counter()
+    for glyph, count in counts.items():
+        cats[cat_of(glyph)] += count
+    mood, value = best_of(cats)
+    return value, mood, {"cat": mood, "total": int(sum(cats.values()))}
+
+
+def _own_diversity(ctx: InsightContext, key: str):
+    """这个人的 emoji 有多散：熵（比特），越高越不挑。"""
+
+    counts = _by_key(ctx).get(key)
+    if not counts:
+        return None
+    values = [float(count) for count in counts.values()]
+    total = int(sum(counts.values()))
+    spread = round(entropy(values), 3)
+    text = "%d 种 · 熵 %.2f 比特" % (len(counts), spread)
+    return spread, text, {"distinct": len(counts), "total": total}
 
 
 @register_item("emoji.count", layer="stats", attach=True)
@@ -57,6 +130,8 @@ def _count(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _top(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """最常用 emoji：哪个 emoji 用得最多。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_top(ctx, key), unit="次")
     if not ctx.emoji:
         return None
     all_rows = ctx.emoji.get("overview", {}).get("all") or []
@@ -85,6 +160,8 @@ def _top(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _mood(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """emoji 情绪分类：按 10 类情绪分。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_mood(ctx, key), unit="次")
     if not ctx.emoji:
         return None
     cats = ctx.emoji.get("cats") or {}
@@ -112,6 +189,8 @@ def _mood(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _diversity(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """emoji 多样性：用过多少种、集中度如何。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_diversity(ctx, key), unit="", fmt=lambda v: "%.2f 比特" % v)
     if not ctx.emoji:
         return None
     all_rows = ctx.emoji.get("overview", {}).get("all") or []

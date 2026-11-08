@@ -32,6 +32,8 @@ from .base import (
     stat_payload,
 )
 
+from .projection import best_of, hand, own_indices, own_messages, text_index
+
 #: 话题突增：某词某天条数偏离日均多少个标准差。
 SURGE_Z = 4.0
 
@@ -46,6 +48,25 @@ COOCCUR_TOP = 300
 
 #: 话题迁移：每月取前多少个词。
 MIGRATION_TOP = 300
+
+#: 个人版话题突增：同一个词至少出现这么多次才参与（群级门槛 30 对个人太高）。
+SURGE_PERSON_MIN = 3
+
+#: 个人版话题突增：偏离他自己的日均多少标准差算「刷起来」。
+SURGE_PERSON_Z = 2.0
+
+#: 个人版共现：同一条消息里一起出现至少这么多次才算一对（群级 15 同理）。
+COOCCUR_PERSON_MIN = 2
+
+#: 个人版话题迁移：每月取前多少个词算 Jaccard。
+MIGRATION_PERSON_TOP = 30
+
+#: 个人版话题迁移：至少要跨这么多个月才有「迁移」可言（同时也是 n 列的口径）。
+MIGRATION_MIN_MONTHS = 2
+
+#: 个人版情绪：正负词合计至少命中这么多次，占比才有意义。
+SENTIMENT_MIN_HITS = 5
+
 
 #: 情绪：自建词表（正面 / 负面各 40 个）。
 POSITIVE_WORDS = frozenset(
@@ -101,6 +122,9 @@ def _monthly_words(ctx: InsightContext) -> Dict[int, Counter]:
 @register_item("topic.surge", layer="mining")
 def _surge(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """哪个词某天突然被刷起来。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_surge(ctx, key), unit="条")
 
     tokens = ctx.tokens
     if not tokens:
@@ -263,6 +287,9 @@ def _proper(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _cooccur(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """哪两个词总是同时出现。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_cooccur(ctx, key), unit="次")
+
     tokens = ctx.tokens
     if not tokens:
         return None
@@ -320,6 +347,9 @@ def _cooccur(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _migration(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """上个月聊的词这个月还在不在。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_migration(ctx, key), unit="", fmt=lambda value: "留存 %.0f%%" % (value * 100.0), min_n=MIGRATION_MIN_MONTHS)
+
     by_month = _monthly_words(ctx)
     if len(by_month) < 2:
         return None
@@ -337,10 +367,10 @@ def _migration(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         jaccard = ratio(shared, union)
         rows.append(
             {
-                "from": "%02d 月" % (previous + 1),
-                "fromName": "%02d 月" % (previous + 1),
-                "to": "%02d 月" % (current + 1),
-                "toName": "%02d 月" % (current + 1),
+                "from": "%02d 月" % previous,
+                "fromName": "%02d 月" % previous,
+                "to": "%02d 月" % current,
+                "toName": "%02d 月" % current,
                 "value": round(jaccard, 3),
                 "display": "%.2f（%d 个词留下、%d 个新词）" % (jaccard, shared, union - shared),
                 "shared": shared,
@@ -383,6 +413,9 @@ def _migration(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _sentiment(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """按月看整体情绪正负变化。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_sentiment(ctx, key), unit="", fmt=lambda value: "正词 %.0f%%" % (value * 100.0), min_n=SENTIMENT_MIN_HITS)
+
     tokens = ctx.tokens
     if not tokens:
         return None
@@ -404,7 +437,7 @@ def _sentiment(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         share = ratio(positive, total) if total else 0.0
         points.append(
             {
-                "x": "%02d 月" % (month + 1),
+                "x": "%02d 月" % month,
                 "y": round(share * 100.0, 2),
                 "label": "%d 正 / %d 负" % (positive, negative),
             }
@@ -416,6 +449,9 @@ def _sentiment(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("topic.linkType", layer="stats")
 def _link_type_item(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """分享的链接是视频/文章/代码仓库。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_link_type(ctx, key), unit="条")
 
     counts: Counter = Counter()
     for msg in ctx.messages:
@@ -482,3 +518,163 @@ def _cluster(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         return None
     note = "前 %d 高频词里同条共现 ≥8 次的词对构成话题网络；节点取出现最多的 40 个词" % COOCCUR_TOP
     return {"prim": "graph", "nodes": nodes, "edges": rows, "note": note}
+
+
+#: 个人版投影用的小工具（topic 五项）。口径与 spec §4.4 一致：个人格 = 一个可排序
+#: 标量 + 一句短标签 + 少量标识，向量本身不进台账。
+
+
+def _own_surge(ctx: InsightContext, key: str) -> Optional[Tuple[Any, str, Optional[Dict[str, Any]], int]]:
+    """他自己哪个词哪天突然被刷起来。"""
+
+    indices = own_indices(ctx, key)
+    if not indices:
+        return None
+    daily: Dict[str, Counter] = defaultdict(Counter)
+    for day, tokens in _own_token_rows(ctx, key):
+        for token in tokens:
+            if len(token) >= 2:
+                daily[token][day] += 1
+    best: Optional[Tuple[float, int, str, int]] = None
+    first_day = min(ctx.days[index] for index in indices)
+    last_day = max(ctx.days[index] for index in indices)
+    span = range(first_day, last_day + 1)
+    for word, series in daily.items():
+        values = [float(series.get(day, 0)) for day in span]
+        peak = max(values)
+        if peak < SURGE_PERSON_MIN:
+            continue
+        mean = sum(values) / len(values)
+        variance = sum((value - mean) ** 2 for value in values) / len(values)
+        deviation = variance ** 0.5
+        z = (peak - mean) / deviation if deviation > 0 else 0.0
+        if best is None or (z, peak) > (best[0], best[3]):
+            best = (z, first_day + values.index(peak), word, int(peak))
+    if best is None:
+        return None
+    z, day, word, peak = best
+    return (
+        float(peak),
+        "「%s」%s 那天 %d 次（z=%.1f）" % (word, date_label(day), peak, z),
+        {"word": word, "day": date_label(day), "z": round(z, 2)},
+        peak,
+    )
+
+
+def _own_token_rows(ctx: InsightContext, key: str) -> List[Tuple[int, List[str]]]:
+    """这个人有正文的那些消息：(天, tokens)。"""
+
+    indices = text_index(ctx)
+    if indices is None:
+        return []
+    tokens = ctx.tokens or []
+    owned = set(own_indices(ctx, key))
+    return [(ctx.days[index], tokens[position]) for position, index in enumerate(indices) if index in owned]
+
+
+def _own_cooccur(ctx: InsightContext, key: str) -> Optional[Tuple[Any, str, Optional[Dict[str, Any]], int]]:
+    """他自己哪两个词总是同时出现。"""
+
+    rows = _own_token_rows(ctx, key)
+    if not rows:
+        return None
+    counts: Counter = Counter()
+    for _day, tokens in rows:
+        words = sorted(set(tokens))
+        for left in range(len(words)):
+            for right in range(left + 1, len(words)):
+                counts[(words[left], words[right])] += 1
+    if not counts:
+        return None
+    (left, right), value = min(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    if value < COOCCUR_PERSON_MIN:
+        return None
+    return (
+        int(value),
+        "「%s + %s」同条 %d 次" % (left, right, value),
+        {"left": left, "right": right, "pairs": len(counts)},
+        int(value),
+    )
+
+
+def _own_migration(ctx: InsightContext, key: str) -> Optional[Tuple[Any, str, Optional[Dict[str, Any]], int]]:
+    """他自己的高频词上个月到这个月还留下多少。"""
+
+    by_month: Dict[int, Counter] = defaultdict(Counter)
+    for day, tokens in _own_token_rows(ctx, key):
+        month = _month_of_day(day)
+        for token in tokens:
+            if len(token) >= 2:
+                by_month[month][token] += 1
+    months = sorted(by_month)
+    if not months:
+        return None
+    #: 只跨了一个月的人照样要把 n 交上去（`n` 记的是「有词的月份数」）：
+    #: 值算不出来就交 None，让 `hand` 按门槛把它置空 —— 如果在这里直接
+    #: return None，`n` 会退化成「没样本 = 0」，跟真实的 1 个月对不上。
+    if len(months) < MIGRATION_MIN_MONTHS:
+        return (None, None, None, len(months))
+    previous = months[-2]
+    current = months[-1]
+    before = {word for word, _value in by_month[previous].most_common(MIGRATION_PERSON_TOP)}
+    after = {word for word, _value in by_month[current].most_common(MIGRATION_PERSON_TOP)}
+    if not before or not after:
+        return None
+    shared = len(before & after)
+    union = len(before | after)
+    jaccard = ratio(shared, union)
+    return (
+        round(jaccard, 3),
+        "%02d 月 → %02d 月 留存 %.0f%%（%d 个词）" % (previous, current, jaccard * 100.0, shared),
+        {"months": len(months), "shared": shared, "fresh": union - shared},
+        len(months),
+    )
+
+
+def _own_sentiment(ctx: InsightContext, key: str) -> Optional[Tuple[Any, str, Optional[Dict[str, Any]], int]]:
+    """他自己说话时正负词的占比。"""
+
+    positive = 0
+    negative = 0
+    for _day, tokens in _own_token_rows(ctx, key):
+        for token in tokens:
+            if token in POSITIVE_WORDS:
+                positive += 1
+            elif token in NEGATIVE_WORDS:
+                negative += 1
+    hits = positive + negative
+    if not hits:
+        return None
+    #: 命中 1 次的人也要如实交 n=1（不是 0）：「没样本」和「样本不够」是两件事，
+    #: 个人页上 null 的 n 必须能对上真实样本量（spec §3.2 不变量②）。
+    share = ratio(positive, hits)
+    return (
+        round(share, 4),
+        "%d 正 / %d 负" % (positive, negative),
+        {"positive": positive, "negative": negative},
+        hits,
+    )
+
+
+def _own_link_type(ctx: InsightContext, key: str) -> Optional[Tuple[Any, str, Optional[Dict[str, Any]], int]]:
+    """他分享出去的链接都是什么内容。"""
+
+    counts: Counter = Counter()
+    for msg in own_messages(ctx, key):
+        name = _link_type(msg.card_url)
+        if name:
+            counts[name] += 1
+        for resource in msg.resources:
+            name = _link_type(resource.url)
+            if name:
+                counts[name] += 1
+    if not counts:
+        return None
+    label, value = best_of(counts)
+    total = sum(counts.values())
+    return (
+        int(value),
+        "%s %d 条（共 %d 条链接）" % (label, value, total),
+        {"type": label, "total": total, "kinds": len(counts)},
+        int(value),
+    )

@@ -22,6 +22,7 @@ from .base import (
     ratio,
     register_item,
 )
+from .projection import best_of, hand
 
 #: 名字两边的 [] 剥掉，用于归一化（导出里也有少数不带括号的写法）。
 _WRAP_RE = re.compile(r"^[\[\]/]+|[\[\]/]+$")
@@ -85,6 +86,53 @@ def _packages(ctx: InsightContext) -> Dict[int, int]:
     return result
 
 
+def _by_key(ctx: InsightContext):
+    """每个人的商城表情计数：``(名字计数, 包号计数)``。"""
+
+    cached = ctx._cache.get("market.by_key")
+    if cached is not None:
+        return cached
+    names: Dict[str, Counter] = {}
+    packs: Dict[str, Counter] = {}
+    for msg in ctx.messages:
+        if not msg.market_faces:
+            continue
+        key = ctx.identity.key_of(msg.sender)
+        if not key:
+            continue
+        for face in msg.market_faces:
+            label = _bare(face.name)
+            if label:
+                names.setdefault(key, Counter())[label] += 1
+            if face.package_id:
+                packs.setdefault(key, Counter())[int(face.package_id)] += 1
+    result = (names, packs)
+    ctx._cache["market.by_key"] = result
+    return result
+
+
+def _own_top(ctx: InsightContext, key: str):
+    """这个人最常用的那一个商城表情。"""
+
+    names = _by_key(ctx)[0].get(key)
+    if not names:
+        return None
+    label, count = best_of(names)
+    return count, "[" + label + "]", {"label": label, "distinct": len(names)}
+
+
+def _own_package(ctx: InsightContext, key: str):
+    """这个人用得最多的那个表情包（拿不到包名，只能用包号）。"""
+
+    packs = _by_key(ctx)[1].get(key)
+    if not packs:
+        return None
+    package_id, count = best_of(packs)
+    total = int(sum(packs.values()))
+    text = "表情包 %d · %d 次" % (int(package_id), count)
+    return count, text, {"package": int(package_id), "packages": len(packs), "total": total}
+
+
 @register_item("market.count", layer="stats", attach=True)
 def _count(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """按商城表情次数：谁发的商城表情最多。"""
@@ -110,6 +158,8 @@ def _count(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _top(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """最常用商城表情：哪个商城表情用得最多。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_top(ctx, key), unit="次")
     counts = _counts(ctx)
     if not counts:
         return None
@@ -141,6 +191,8 @@ def _top(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _package(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """商城表情出处：这些商城表情都来自哪些表情包。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_package(ctx, key), unit="次")
     packages = _packages(ctx)
     if not packages:
         return None

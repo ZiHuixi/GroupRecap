@@ -14,11 +14,14 @@ byHour / byMonth / byWeek / heat / ribbon / cats / bare / multi 全部预算好�
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from collections import Counter
+from typing import Any, Dict, List, Optional, Tuple
 
 from .base import (
     InsightContext,
+    _month_of_day,
     calendar_payload,
+    date_label,
     dist_payload,
     pct,
     rank_payload,
@@ -27,7 +30,12 @@ from .base import (
     register_item,
     series_payload,
     stat_payload,
+    weekday_of,
 )
+
+from ...core.emoji import BW, FLAG_OK, clusters, norm
+from .emoji import _by_key as _emoji_by_key
+from .projection import best_of, hand, own_messages
 
 #: 星期名（emoji.byWeek 的下标即周一=0）。
 WEEK_NAMES = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
@@ -94,6 +102,8 @@ def _overview(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _mix(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """四类构成比。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_mix(ctx, key), unit="次")
     counts = _four(ctx)
     total = sum(counts.values())
     if not total:
@@ -115,6 +125,8 @@ def _mix(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _people(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """四类渗透率：每一类各有百分之几的人用过。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_people(ctx, key), unit="类")
     people = _four_people(ctx)
     if not sum(people.values()):
         return None
@@ -178,6 +190,8 @@ def _bare(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _multi(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """多表情消息：一条里塞了几个表情。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_multi(ctx, key), unit="条")
     if not ctx.emoji:
         return None
     multi = ctx.emoji.get("multi") or {}
@@ -209,6 +223,8 @@ def _hour_points(ctx: InsightContext) -> Optional[List[Dict[str, Any]]]:
 def _by_hour(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """表情分时：一天里哪个小时表情最多。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_by_hour(ctx, key), unit="次")
     points = _hour_points(ctx)
     if not points:
         return None
@@ -220,6 +236,8 @@ def _by_hour(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _by_month(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """表情分月。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_by_month(ctx, key), unit="次")
     if not ctx.emoji:
         return None
     by_month = ctx.emoji.get("byMonth") or []
@@ -238,6 +256,8 @@ def _by_month(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _by_week(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """表情分星期。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_by_week(ctx, key), unit="次")
     if not ctx.emoji:
         return None
     by_week = ctx.emoji.get("byWeek") or []
@@ -255,6 +275,8 @@ def _by_week(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _heat(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """表情热力：星期 × 小时。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_heat(ctx, key), unit="次")
     if not ctx.emoji:
         return None
     heat = ctx.emoji.get("heat") or []
@@ -284,6 +306,8 @@ def _heat(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _ribbon(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """表情逐日丝带。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_ribbon(ctx, key), unit="次")
     if not ctx.emoji:
         return None
     ribbon = ctx.emoji.get("ribbon") or {}
@@ -296,3 +320,137 @@ def _ribbon(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     ]
     total = sum(int(count) for count in days)
     return series_payload(points, unit="次", note="%d 天里共 %d 次表情" % (len(points), total))
+
+
+# ------------------------------------------------------------------ 个人投影（期 2）
+#
+# 群级项讲「全群哪个小时表情最多」「全群四类各占多少」，个人版一律换成
+# 「他自己那一份」：次数照数、主峰取最大。一条消息的表情量 = QQ 自带表情 +
+# 商城表情 + 表情包三类之和（与 emote.overview 的前三类口径一致）。
+
+
+def _own_emoji_counts(ctx: InsightContext, key: str) -> Dict[str, int]:
+    """这个人四类表情各用了多少次。"""
+
+    faces = market = stickers = 0
+    for message in own_messages(ctx, key):
+        faces += message.face_count
+        market += message.market_face_count
+        stickers += message.sticker_count
+    emoji = int(sum(_emoji_by_key(ctx).get(key, {}).values()))
+    return {"face": faces, "market": market, "sticker": stickers, "emoji": emoji}
+
+
+def _own_visual_rows(ctx: InsightContext, key: str) -> List[Tuple[int, int, int, int]]:
+    """这个人每条的 (QQ 三类表情量, 小时, 星期, 日)，只留表情量 > 0 的。"""
+
+    rows: List[Tuple[int, int, int, int]] = []
+    for message in own_messages(ctx, key):
+        value = message.face_count + message.market_face_count + message.sticker_count
+        if value <= 0:
+            continue
+        day = ctx.days[message.index]
+        rows.append((value, ctx.hours[message.index], weekday_of(day), day))
+    return rows
+
+
+def _own_mix(ctx: InsightContext, key: str):
+    counts = _own_emoji_counts(ctx, key)
+    total = sum(counts.values())
+    if not total:
+        return None
+    kind, value = best_of(counts)
+    label = "%s %d 次（共 %d 次）" % (dict(KIND_LABELS)[kind], value, total)
+    return (float(value), label, {"kind": kind, "total": total, "kinds": sum(1 for v in counts.values() if v)}, value)
+
+
+def _own_people(ctx: InsightContext, key: str):
+    counts = _own_emoji_counts(ctx, key)
+    used = sum(1 for value in counts.values() if value)
+    if not used:
+        return None
+    names = "、".join(label for kind, label in KIND_LABELS if counts[kind])
+    label = "用过 %d 类表情（%s）" % (used, names)
+    return (float(used), label, {"kinds": used}, used)
+
+
+def _own_multi(ctx: InsightContext, key: str):
+    count = 0
+    for message in own_messages(ctx, key):
+        text = message.text
+        if not text:
+            continue
+        glyphs = 0
+        for cluster, kind in clusters(text):
+            glyph = norm(cluster)
+            if not glyph or glyph[0] in BW or (kind == "flag" and not FLAG_OK):
+                continue
+            glyphs += 1
+        if glyphs >= 2:
+            count += 1
+    if not count:
+        return None
+    emoji = int(sum(_emoji_by_key(ctx).get(key, {}).values()))
+    label = "一条里 ≥2 个 emoji 的 %d 条" % count
+    return (float(count), label, {"messages": count, "emoji": emoji}, count)
+
+
+def _own_by_hour(ctx: InsightContext, key: str):
+    rows: Counter = Counter()
+    for value, hour, _weekday, _day in _own_visual_rows(ctx, key):
+        rows[hour] += value
+    if not rows:
+        return None
+    hour, value = min(rows.items(), key=lambda kv: (-kv[1], kv[0]))
+    label = "%02d 点 · %d 次" % (hour, value)
+    return (float(value), label, {"hour": hour, "total": int(sum(rows.values()))}, value)
+
+
+def _own_by_month(ctx: InsightContext, key: str):
+    rows: Counter = Counter()
+    for message in own_messages(ctx, key):
+        value = message.face_count + message.market_face_count + message.sticker_count
+        if value > 0:
+            rows[_month_of_day(ctx.days[message.index])] += value
+    if not rows:
+        return None
+    month, value = min(rows.items(), key=lambda kv: (-kv[1], kv[0]))
+    label = "%02d 月 · %d 次" % (month, value)
+    return (float(value), label, {"month": month, "months": len(rows)}, value)
+
+
+def _own_by_week(ctx: InsightContext, key: str):
+    rows: Counter = Counter()
+    for value, _hour, weekday, _day in _own_visual_rows(ctx, key):
+        rows[weekday] += value
+    if not rows:
+        return None
+    weekday, value = min(rows.items(), key=lambda kv: (-kv[1], kv[0]))
+    label = "%s · %d 次" % (WEEK_NAMES[weekday], value)
+    return (float(value), label, {"weekday": weekday, "total": int(sum(rows.values()))}, value)
+
+
+def _own_heat(ctx: InsightContext, key: str):
+    grid: List[List[int]] = [[0] * 24 for _ in range(7)]
+    for value, hour, weekday, _day in _own_visual_rows(ctx, key):
+        grid[weekday][hour] += value
+    best = (0, 0, 0)
+    for weekday, row in enumerate(grid):
+        for hour, value in enumerate(row):
+            if value > best[0]:
+                best = (value, weekday, hour)
+    if not best[0]:
+        return None
+    label = "%s %02d 点 · %d 次" % (WEEK_NAMES[best[1]], best[2], best[0])
+    return (float(best[0]), label, {"weekday": best[1], "hour": best[2]}, best[0])
+
+
+def _own_ribbon(ctx: InsightContext, key: str):
+    rows: Counter = Counter()
+    for value, _hour, _weekday, day in _own_visual_rows(ctx, key):
+        rows[day] += value
+    if not rows:
+        return None
+    day, value = min(rows.items(), key=lambda kv: (-kv[1], kv[0]))
+    label = "%s · %d 次" % (date_label(day), value)
+    return (float(value), label, {"day": day, "days": len(rows)}, value)

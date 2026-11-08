@@ -20,6 +20,8 @@ from .base import (
     sample_min,
 )
 
+from .projection import hand, own_messages
+
 #: 「谁是卧底」：只比发言够多的人，且只看内容词。
 UNDERCOVER_MIN_MESSAGES = 50
 
@@ -94,6 +96,9 @@ def _undercover(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("play.stickerCup", layer="stats")
 def _sticker_cup(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """单张表情被用最多的排行。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_sticker_cup(ctx, key), unit="次")
 
     counts: Counter = Counter()
     senders: Dict[str, Counter] = defaultdict(Counter)
@@ -231,3 +236,26 @@ def _mbti(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     payload["undetermined"] = not_determined
     payload["cutoffs"] = {axis: round(value, 4) for axis, value in cutoffs.items()}
     return payload
+
+
+# ---------------------------------------------------------------- 个人投影
+# 这一域只有一项是 rank（键不是人：贴纸 md5）。个人版就是「他自己最常用哪一张」，
+# 与 pack.favorite 同构 —— 全群那张榜仍然留在 group_items 里。
+
+
+def _own_sticker_cup(ctx: InsightContext, key: str):
+    """他自己最常用的那一张贴纸。"""
+
+    counts: Counter = Counter()
+    for message in own_messages(ctx, key):
+        for resource in message.resources:
+            if resource.kind != "image" or resource.subtype != "sticker":
+                continue
+            token = resource.md5 or resource.url or resource.filename
+            if token:
+                counts[token] += 1
+    if not counts:
+        return 0.0, "", None, 0
+    token, value = counts.most_common(1)[0]
+    label = "%s · %d 次" % (token[:12], value)
+    return float(value), label, {"token": token[:16], "distinct": len(counts), "total": int(sum(counts.values()))}, value

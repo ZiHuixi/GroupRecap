@@ -20,6 +20,7 @@ from .base import (
     repeat_events,
     sample_min,
 )
+from .projection import hand, own_indices, own_messages
 
 #: 「活跃」的门槛：人均条数 × 这个比例（与 base.sample_min 同一口径）。
 ACTIVE_FACTOR = 0.10
@@ -86,6 +87,9 @@ def _group_compare(ctx: InsightContext, title_left: str, title_right: str, split
 def _card_crowd(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """爱发卡片的是哪类人。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_card_crowd(ctx, key), unit="条")
+
     cards: Counter = Counter()
     for index, msg in enumerate(ctx.messages):
         key = ctx.keys[index]
@@ -120,6 +124,9 @@ def _card_crowd(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("cross.replyBond", layer="stats")
 def _reply_bond(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """关系越近回复越快吗。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_reply_bond(ctx, key), unit="次")
 
     latencies: Dict[Tuple[str, str], List[float]] = defaultdict(list)
     for index, msg in enumerate(ctx.messages):
@@ -201,6 +208,11 @@ def _reply_bond(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _length_crowd(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """活跃的人说话更长还是更短。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    floor = max(5, sample_min(ctx))
+    ctx.declare_floor(floor)
+    hand(ctx, lambda key: _own_length_crowd(ctx, key), unit="字", fmt=lambda v: "%.1f 字" % v, min_n=floor)
+
     #: 必须按**活跃者内部**的中位切，不能用全群中位：全群中位被大量个位数发言的人拉低，
     #: 而 `_group_compare` 只比活跃者，结果是一侧 103 人、另一侧 0 人 → 这一项永远不出。
     active = _active_keys(ctx)
@@ -221,6 +233,11 @@ def _length_crowd(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _title_behavior(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """有头衔的人行为有没有不同。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    floor = max(5, sample_min(ctx))
+    ctx.declare_floor(floor)
+    hand(ctx, lambda key: _own_title_behavior(ctx, key), unit="", fmt=lambda v: "%+.1f%%" % (v * 100.0), min_n=floor)
+
     def _has_title(key: str) -> bool:
         sender = ctx.identity.get(key)
         return bool(sender and (sender.title or "").strip())
@@ -237,6 +254,11 @@ def _title_behavior(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("cross.botHuman", layer="stats")
 def _bot_human(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """机器人和人各占多少条。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    floor = max(5, sample_min(ctx))
+    ctx.declare_floor(floor)
+    hand(ctx, lambda key: _own_bot_human(ctx, key), unit="%", fmt=lambda v: "%.2f%%" % v, min_n=floor)
 
     #: 机器人已经被过滤出 kept，所以 `identity.senders[*].is_bot` 恒为 False；
     #: 真正的名单在 `FilterStats.bots` 里，由 `build_insights(bot_keys=...)` 带进来。
@@ -270,6 +292,11 @@ def _bot_human(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("cross.deadAirBond", layer="stats")
 def _dead_air_bond(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """熟人之间更不容易冷场吗。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    floor = max(5, sample_min(ctx))
+    ctx.declare_floor(floor)
+    hand(ctx, lambda key: _own_dead_air_bond(ctx, key), unit="%", fmt=lambda v: "%.1f%%" % (v * 100.0), min_n=floor)
 
     if ctx.n < 3:
         return None
@@ -317,6 +344,9 @@ def _dead_air_bond(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("cross.timeCrowd", layer="stats")
 def _time_crowd(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """哪类人集中在哪个时段说话。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_time_crowd(ctx, key), unit="条")
 
     buckets: Counter = Counter()
     people: Dict[str, set] = defaultdict(set)
@@ -367,6 +397,11 @@ def _hour_metric(ctx: InsightContext, metric) -> Optional[Dict[str, Any]]:
 def _emoji_hour(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """表情用量和时段的关系。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    floor = max(5, sample_min(ctx))
+    ctx.declare_floor(floor)
+    hand(ctx, lambda key: _own_emoji_hour(ctx, key), unit="个/条", fmt=lambda v: "%.2f 个/条" % v, min_n=floor)
+
     bins = _hour_metric(
         ctx,
         lambda index: ctx.messages[index].face_count
@@ -382,6 +417,11 @@ def _emoji_hour(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("cross.imageHour", layer="stats")
 def _image_hour(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """发图和时段的关系。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    floor = max(5, sample_min(ctx))
+    ctx.declare_floor(floor)
+    hand(ctx, lambda key: _own_image_hour(ctx, key), unit="张/条", fmt=lambda v: "%.2f 张/条" % v, min_n=floor)
 
     bins = _hour_metric(ctx, lambda index: ctx.messages[index].image_count)
     if not bins:
@@ -435,6 +475,11 @@ def _repeat_net(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _type_hour(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """各时段偏爱哪种消息类型。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    floor = max(5, sample_min(ctx))
+    ctx.declare_floor(floor)
+    hand(ctx, lambda key: _own_type_hour(ctx, key), unit="%", fmt=lambda v: "%.1f%%" % v, min_n=floor)
+
     table: Dict[str, Counter] = defaultdict(Counter)
     for index, hour in enumerate(ctx.hours):
         kind = ctx.messages[index].kind
@@ -458,3 +503,201 @@ def _type_hour(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         )
     note = "每个时段里占比最高的消息类型（value 是它的占比）"
     return dist_payload(bins, unit="%", note=note)
+
+
+# ------------------------------------------------------------------ 个人台账
+#: 以下 ``_own_*`` 都是「把这一个项换成他自己」的投影，返回 ``(值, 标签, 附加)``。
+#: 口径见 spec §4.4：compare 类项的个人版 = 「他自己的那个量」，全群基线留在
+#: 群级 payload 里，不进每人格（2000 份重复字符串会把切片吹爆）。
+
+
+def _own_card_crowd(ctx: InsightContext, key: str) -> Optional[Tuple[int, str, Dict[str, Any]]]:
+    """个人版 卡片×人群：他自己发过多少条卡片。"""
+
+    value = 0
+    for msg in own_messages(ctx, key):
+        if msg.card_title or msg.card_url:
+            value += 1
+    if not value:
+        return None
+    return value, "发过 %d 条卡片" % value, {"total": ctx.count_of(key)}
+
+
+def _own_reply_bond(ctx: InsightContext, key: str) -> Optional[Tuple[int, str, Dict[str, Any]]]:
+    """个人版 回复×关系强度：他自己回复别人的次数。"""
+
+    value = 0
+    for msg in own_messages(ctx, key):
+        if msg.reply_to is not None and msg.reply_to.message_id:
+            value += 1
+    if not value:
+        return None
+    return value, "回别人 %d 次" % value, {"total": ctx.count_of(key)}
+
+
+def _average_chars(ctx: InsightContext, key: str) -> float:
+    """这个人平均每条说多少字。"""
+
+    count = ctx.count_of(key)
+    if not count:
+        return 0.0
+    return ratio(ctx.per[key].chars, count)
+
+
+def _own_length_crowd(ctx: InsightContext, key: str) -> Optional[Tuple[float, str, Dict[str, Any]]]:
+    """个人版 长度×人群：他平均每条多少字。"""
+
+    count = ctx.count_of(key)
+    if not count:
+        return None
+    value = _average_chars(ctx, key)
+    return round(value, 3), "平均 %.1f 字/条" % value, {"messages": count}
+
+
+def _own_title_behavior(ctx: InsightContext, key: str) -> Optional[Tuple[float, str, Dict[str, Any]]]:
+    """个人版 头衔×行为：他的平均字数比全群平均高/低多少。
+
+    这一项问的是「头衔会不会改行为」，个人格给的是**他自己相对全群的位置**：
+    有头衔的人偏向正、没头衔的人偏向零，读起来和群级结论同向。
+    """
+
+    count = ctx.count_of(key)
+    if not count:
+        return None
+    baseline = ctx._cache.get("cross.titleBehavior.baseline")
+    if baseline is None:
+        baseline = 0.0
+        for other in ctx.per:
+            other_count = ctx.count_of(other)
+            if other_count:
+                baseline += _average_chars(ctx, other)
+        baseline = ratio(baseline, len(ctx.per))
+        ctx._cache["cross.titleBehavior.baseline"] = baseline
+    value = ratio(_average_chars(ctx, key) - baseline, baseline) if baseline else 0.0
+    return (
+        round(value, 4),
+        "平均 %.1f 字（全群 %.1f）" % (_average_chars(ctx, key), baseline),
+        {"messages": count},
+    )
+
+
+def _own_bot_human(ctx: InsightContext, key: str) -> Optional[Tuple[float, str, Dict[str, Any]]]:
+    """个人版 机器人×人类：他一个人占了人类发言的百分之几。"""
+
+    count = ctx.count_of(key)
+    if not count:
+        return None
+    value = ratio(count, ctx.total) * 100.0
+    return round(value, 3), "占人类发言 %.2f%%" % value, {"messages": count}
+
+
+def _own_dead_air_bond(ctx: InsightContext, key: str) -> Optional[Tuple[float, str, Dict[str, Any]]]:
+    """个人版 冷场×关系：他自己发言后冷场的比例。"""
+
+    chance = 0
+    dead = 0
+    for index in own_indices(ctx, key):
+        if index + 1 >= ctx.n:
+            continue
+        chance += 1
+        if ctx.ts[index + 1] - ctx.ts[index] > DEAD_AIR_SECONDS * 1000:
+            dead += 1
+    if not chance:
+        return None
+    value = ratio(dead, chance) * 100.0
+    return round(value, 3), "冷场 %d/%d 次" % (dead, chance), {"chance": chance}
+
+
+def _top_bucket(sums: Dict[str, float], counts: Dict[str, int]) -> Tuple[str, float, int]:
+    """七个时段里取「比值最大」的那一段（并列按 HOUR_BUCKETS 顺序取靠前的）。"""
+
+    best_label = ""
+    best_value = -1.0
+    best_count = 0
+    for label, _left, _right in HOUR_BUCKETS:
+        total = counts.get(label, 0)
+        if not total:
+            continue
+        value = sums.get(label, 0.0) / total
+        if value > best_value:
+            best_label, best_value, best_count = label, value, total
+    return best_label, max(best_value, 0.0), best_count
+
+
+def _own_time_crowd(ctx: InsightContext, key: str) -> Optional[Tuple[int, str, Dict[str, Any]]]:
+    """个人版 时段×人群：他自己最常出没的那个时段。"""
+
+    buckets: Counter = Counter(_hour_bucket(ctx.hours[index]) for index in own_indices(ctx, key))
+    if not buckets:
+        return None
+    label = ""
+    value = 0
+    for name, _left, _right in HOUR_BUCKETS:
+        if buckets.get(name, 0) > value:
+            label, value = name, buckets[name]
+    return int(value), label, {"bucket": label, "total": sum(buckets.values())}
+
+
+def _own_emoji_hour(ctx: InsightContext, key: str) -> Optional[Tuple[float, str, Dict[str, Any]]]:
+    """个人版 表情×时段：他自己哪个时段每条消息带的表情最多。"""
+
+    sums: Dict[str, float] = defaultdict(float)
+    counts: Dict[str, int] = defaultdict(int)
+    for index in own_indices(ctx, key):
+        msg = ctx.messages[index]
+        amount = msg.face_count + msg.market_face_count + msg.sticker_count
+        label = _hour_bucket(ctx.hours[index])
+        sums[label] += amount
+        counts[label] += 1
+    if not counts:
+        return None
+    label, value, total = _top_bucket(sums, counts)
+    return round(value, 3), "%s · %.2f 个/条" % (label, value), {"bucket": label, "messages": total}
+
+
+def _own_image_hour(ctx: InsightContext, key: str) -> Optional[Tuple[float, str, Dict[str, Any]]]:
+    """个人版 图片×时段：他自己哪个时段每条消息带的图最多。"""
+
+    sums: Dict[str, float] = defaultdict(float)
+    counts: Dict[str, int] = defaultdict(int)
+    for index in own_indices(ctx, key):
+        msg = ctx.messages[index]
+        label = _hour_bucket(ctx.hours[index])
+        sums[label] += msg.image_count
+        counts[label] += 1
+    if not counts:
+        return None
+    label, value, total = _top_bucket(sums, counts)
+    return round(value, 3), "%s · %.2f 张/条" % (label, value), {"bucket": label, "messages": total}
+
+
+def _own_type_hour(ctx: InsightContext, key: str) -> Optional[Tuple[float, str, Dict[str, Any]]]:
+    """个人版 类型×时段：他自己最偏科的那个时段里，主类型占多少。"""
+
+    table: Dict[str, Counter] = defaultdict(Counter)
+    for index in own_indices(ctx, key):
+        kind = ctx.messages[index].kind
+        name = kind.value if hasattr(kind, "value") else str(kind)
+        table[_hour_bucket(ctx.hours[index])][name] += 1
+    if not table:
+        return None
+    label = ""
+    share = -1.0
+    top = ""
+    total = 0
+    for name, _left, _right in HOUR_BUCKETS:
+        counts = table.get(name)
+        if not counts:
+            continue
+        current_total = sum(counts.values())
+        current_top, current_value = counts.most_common(1)[0]
+        current_share = current_value / current_total * 100.0
+        if current_share > share:
+            label, share, top, total = name, current_share, current_top, current_total
+    if share < 0:
+        return None
+    return (
+        round(share, 3),
+        "%s · %s 占 %.1f%%" % (label, top, share),
+        {"bucket": label, "top": top, "messages": total},
+    )

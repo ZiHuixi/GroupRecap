@@ -20,6 +20,8 @@ from .base import (
     series_payload,
 )
 
+from .projection import best_of, hand, own_indices
+
 #: 系统消息 subType 的中文说法（§1.12 第 145 项实测 17/1/4/12 最多）。
 SYSTEM_SUBTYPES = {
     1: "撤回",
@@ -62,6 +64,9 @@ KIND_LABELS = (
 def _necro(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """隔了很久才被回复的老消息。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_necro(ctx, key), unit="天", fmt=lambda value: "%.2f 天" % value)
+
     best_gap = 0.0
     best_index = -1
     best_ref = -1
@@ -102,6 +107,9 @@ def _necro(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _types(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """文字/图片/表情/卡片的比例怎么变的。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_types(ctx, key), unit="条")
+
     by_month: Dict[int, Counter] = defaultdict(Counter)
     for index, day in enumerate(ctx.days):
         kind = ctx.messages[index].kind
@@ -112,7 +120,7 @@ def _types(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     points: List[Dict[str, Any]] = []
     for month, counts in sorted(by_month.items()):
         total = sum(counts.values()) or 1
-        point: Dict[str, Any] = {"x": "%02d 月" % (month + 1), "y": total}
+        point: Dict[str, Any] = {"x": "%02d 月" % month, "y": total}
         for key, label in KIND_LABELS:
             point[key] = round(counts.get(key, 0) / total * 100.0, 1)
         points.append(point)
@@ -130,6 +138,9 @@ def _types(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("hist.system", layer="stats")
 def _system(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """撤回/戳一戳/加群这些系统事件的历史。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_system(ctx, key), unit="次")
 
     counts: Counter = Counter()
     total = 0
@@ -156,3 +167,72 @@ def _system(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         total / max(len(ctx.all_messages), 1) * 100.0,
     )
     return dist_payload(bins, unit="次", note=note)
+
+
+# ---------------------------------------------------------------- 个人投影
+# 这一域三项都长在「群的历史」上。个人版换三个问法：谁被挖坟挖得最久、
+# 谁的消息类型最偏、他自己触发过哪些系统事件（系统消息本来就没有发送人，
+# 所以第三项按「他这条消息自己是不是系统事件」来数）。
+
+
+def _own_necro(ctx: InsightContext, key: str):
+    """他自己被挖得最久的那一次（别人隔了多少天才回他的老消息）。"""
+
+    best = 0.0
+    best_ref = -1
+    best_at = -1
+    total = 0
+    for index, message in enumerate(ctx.messages):
+        reply = message.reply_to
+        if reply is None or not reply.message_id:
+            continue
+        ref = ctx.msg_by_id.get(reply.message_id)
+        if ref is None or ref >= index:
+            continue
+        if ctx.keys[ref] != key:
+            continue
+        gap = (ctx.ts[index] - ctx.ts[ref]) / 86_400_000.0
+        if gap <= 0:
+            continue
+        total += 1
+        if gap > best:
+            best = gap
+            best_ref = ref
+            best_at = index
+    if best_ref < 0:
+        return 0.0, "", None, 0
+    label = "%s 隔了 %.1f 天才回他" % (ctx.name_of(ctx.keys[best_at]), best)
+    return round(best, 2), label, {"ref": best_ref, "times": total}, total
+
+
+def _own_types(ctx: InsightContext, key: str):
+    """他自己最常发的消息类型（群级看的是类型结构怎么变）。"""
+
+    counts: Counter = Counter()
+    for index in own_indices(ctx, key):
+        kind = ctx.messages[index].kind
+        counts[kind.value if hasattr(kind, "value") else str(kind)] += 1
+    if not counts:
+        return 0.0, "", None, 0
+    name, value = best_of(counts)
+    labels = dict(KIND_LABELS)
+    label = "%s · %d 条" % (labels.get(name, name), value)
+    return float(value), label, {"kind": name, "kinds": len(counts), "total": int(sum(counts.values()))}, value
+
+
+def _own_system(ctx: InsightContext, key: str):
+    """他自己这条消息里的系统事件（撤回、戳一戳…）最多的是哪一类。"""
+
+    counts: Counter = Counter()
+    for index, message in enumerate(ctx.all_messages):
+        if not message.is_system:
+            continue
+        if ctx.identity.key_of(message.sender) != key:
+            continue
+        subtype = message.system_subtype
+        counts[SYSTEM_SUBTYPES.get(subtype, "其他") if isinstance(subtype, int) else "其他"] += 1
+    if not counts:
+        return 0.0, "", None, 0
+    name, value = best_of(counts)
+    label = "「%s」%d 次" % (name, value)
+    return float(value), label, {"event": name, "total": int(sum(counts.values()))}, value

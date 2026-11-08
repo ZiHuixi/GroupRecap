@@ -19,6 +19,8 @@ from .base import (
     sample_min,
 )
 
+from .projection import hand
+
 #: 被 @ 之后这么多秒没说话，算「被无视」一次（§1.12 第 089 项：30 分钟）。
 IGNORED_SECONDS = 1800
 
@@ -226,6 +228,10 @@ def _reply_tendency(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _closest(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """互相回复最多的一对。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_closest(ctx, key), unit="次")
+
+
     rows = ctx.pair_rows(ctx.pair_edges, top=20, unit="次")
     if not rows:
         return None
@@ -278,6 +284,10 @@ def _one_arrow(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _intimate(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """两个人抢着说话、间隔极短。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_intimate(ctx, key), unit="次")
+
+
     counts: Counter = Counter()
     for index in range(1, ctx.n):
         left = ctx.keys[index - 1]
@@ -297,6 +307,10 @@ def _intimate(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("rel.interact", layer="stats")
 def _interact(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """戳来戳去最多的一对。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_interact(ctx, key), unit="次")
+
 
     rows = ctx.pair_rows(_interact_pairs(ctx), top=20, unit="次")
     if not rows:
@@ -410,3 +424,68 @@ def _cold(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     ]
     note = "发言 ≥%d 条，但被回复、被 @、被互动都是 0；共 %d 人" % (TENDENCY_MIN_MESSAGES, len(cold))
     return rank_payload(rows, unit="条", note=note, total=len(cold))
+
+
+def _partner_best(
+    ctx: InsightContext,
+    key: str,
+    edges: Dict[Tuple[str, str], int],
+) -> Tuple[int, str]:
+    """把有向边按「对手」合并（双向合计），返回他最强的那一段。"""
+
+    merged: Dict[str, int] = {}
+    for (source, target), value in edges.items():
+        if source == key and target != key:
+            merged[target] = merged.get(target, 0) + int(value)
+        elif target == key and source != key:
+            merged[source] = merged.get(source, 0) + int(value)
+    if not merged:
+        return (0, "")
+    partner = min(merged.items(), key=lambda kv: (-kv[1], ctx.sort_key(kv[0])))[0]
+    return (merged[partner], partner)
+
+
+def _own_closest(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[str], Optional[Dict[str, Any]], Optional[int]]]:
+    """个人版：他自己最黏的那一段关系（@ 与回复合并、双向合计）。"""
+
+    value, partner = _partner_best(ctx, key, ctx.pair_edges)
+    if not partner:
+        return (0, "", None, 0)
+    label = "和 %s 共 %d 次" % (ctx.name_of(partner), value)
+    extra = {"partner": partner, "partnerName": ctx.name_of(partner), "total": value}
+    return (value, label, extra, value)
+
+
+def _own_intimate(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[str], Optional[Dict[str, Any]], Optional[int]]]:
+    """个人版：他和谁最常「抢着说话」（相邻两条间隔 ≤30 秒）。"""
+
+    counts: Counter = Counter()
+    for index in range(1, ctx.n):
+        left = ctx.keys[index - 1]
+        right = ctx.keys[index]
+        if not left or not right or left == right:
+            continue
+        if left != key and right != key:
+            continue
+        if ctx.ts[index] - ctx.ts[index - 1] > INTIMATE_SECONDS * 1000:
+            continue
+        pair = (left, right) if left < right else (right, left)
+        counts[pair] += 1
+    if not counts:
+        return (0, "", None, 0)
+    pair, value = min(counts.items(), key=lambda kv: (-kv[1], kv[0][0], kv[0][1]))
+    partner = pair[1] if pair[0] == key else pair[0]
+    label = "和 %s 交替 %d 次" % (ctx.name_of(partner), value)
+    extra = {"partner": partner, "partnerName": ctx.name_of(partner), "total": value}
+    return (value, label, extra, value)
+
+
+def _own_interact(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[str], Optional[Dict[str, Any]], Optional[int]]]:
+    """个人版：他和谁互相戳得最多（发起与受者合并计权）。"""
+
+    value, partner = _partner_best(ctx, key, _interact_pairs(ctx))
+    if not partner:
+        return (0, "", None, 0)
+    label = "和 %s 互动 %d 次" % (ctx.name_of(partner), value)
+    extra = {"partner": partner, "partnerName": ctx.name_of(partner), "total": value}
+    return (value, label, extra, value)

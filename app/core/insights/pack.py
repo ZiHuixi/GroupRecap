@@ -31,6 +31,8 @@ from .base import (
     stat_payload,
 )
 
+from .projection import best_of, hand
+
 #: 传播链只统计「第二个人在多久之内跟用」，超过这个小时数就算没传播。
 SPREAD_MAX_HOURS = 24 * 30
 #: 传播链最多列几对。
@@ -183,6 +185,9 @@ def _people(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _top(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """最热表情包：单张被发最多的是哪张。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_top(ctx, key), unit="次")
+
     per_md5 = _per_md5(ctx)
     if not per_md5:
         return None
@@ -212,6 +217,9 @@ def _top(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("pack.reuse", layer="stats")
 def _reuse(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """表情包复用率：一张表情平均被发几次、多少张只发过一次。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_reuse(ctx, key), unit="张")
 
     per_md5 = _per_md5(ctx)
     if not per_md5:
@@ -279,6 +287,9 @@ def _solo(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("pack.spread", layer="stats")
 def _spread(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """表情包传播链：第一个人用过之后，隔多久第二个人才跟用。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_spread(ctx, key), unit="张")
 
     per_md5 = _per_md5(ctx)
     if not per_md5:
@@ -413,6 +424,9 @@ def _favorite(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _timeline(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """表情包月趋势：每月发了多少张、新收了几张。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_timeline(ctx, key), unit="次")
+
     events = _events(ctx)
     if not events:
         return None
@@ -492,4 +506,111 @@ def _space(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         note="发出去的表情包合计 %s（去重后 %s）；单张中位 %s、最小 %s"
         % (human_bytes(total_sent), human_bytes(total_distinct), human_bytes(mid), human_bytes(smallest)),
         detail=checks,
+    )
+
+# ---------------------------------------------------------------- 个人投影
+# 期 2（Task 11）：这四项是「群形状」项，个人版一律取「他自己那一份」的
+# 一个可排序标量进 v、一句短文案进 d、少量标识符进 x —— 向量本身绝不进 x，
+# 否则 2000 人的切片会被撑爆（spec §6.1 实测：一格只能摊到 0.84 B）。
+
+
+def _own_top(ctx: InsightContext, key: str) -> Optional[Tuple[float, str, Dict[str, Any], int]]:
+    """他自己最常用的那张表情包：v=这张的次数，d=md5 前 8 位。"""
+
+    item = _per_key(ctx).get(key)
+    if item is None or not item["md5"]:
+        return 0.0, "", None, 0
+    md5, count = item["md5"].most_common(1)[0]
+    total = int(item["count"])
+    return (
+        float(count),
+        "%s · %d 次" % (md5[:8], count),
+        {"md5": md5[:8], "distinct": len(item["md5"]), "total": total},
+        total,
+    )
+
+
+def _own_reuse(
+    ctx: InsightContext, key: str
+) -> Optional[Tuple[float, str, Dict[str, Any], int]]:
+    """他自己的复用率：发过的次数里有多少落在「不止一次」的那几张上。"""
+
+    item = _per_key(ctx).get(key)
+    if item is None or not item["md5"]:
+        return 0.0, "", None, 0
+    total = int(item["count"])
+    distinct = len(item["md5"])
+    repeated = sum(1 for count in item["md5"].values() if count >= 2)
+    value = ratio(float(total - distinct), float(total)) if total else 0.0
+    return (
+        round(value, 4),
+        "%d 张里 %d 张复用（%.0f%%）" % (distinct, repeated, value * 100.0),
+        {"distinct": distinct, "repeated": repeated, "total": total},
+        total,
+    )
+
+
+def _own_spread(
+    ctx: InsightContext, key: str
+) -> Optional[Tuple[float, str, Dict[str, Any], int]]:
+    """他自己带起来的传播：他先用、之后有人在 30 天内跟用的张数。"""
+
+    by_md5: Dict[str, List[Tuple[int, str]]] = defaultdict(list)
+    for md5, sender, ts, _size in _events(ctx):
+        if sender:
+            by_md5[md5].append((ts, sender))
+    delays: List[float] = []
+    partners: Counter = Counter()
+    for _md5, rows in by_md5.items():
+        if len({sender for _ts, sender in rows}) < 2:
+            continue
+        rows.sort()
+        first_ts, first_key = rows[0]
+        if first_key != key:
+            continue
+        for ts, sender in rows[1:]:
+            if sender == key:
+                continue
+            hours = (ts - first_ts) / 3600000.0
+            if hours > SPREAD_MAX_HOURS:
+                break
+            delays.append(hours)
+            partners[sender] += 1
+            break
+    if not delays:
+        return 0.0, "", None, 0
+    mid = median(delays)
+    partner, count = best_of(partners)
+    return (
+        float(len(delays)),
+        "带动 %d 张被跟用 · 中位 %s" % (len(delays), _hours_text(mid)),
+        {"spread": len(delays), "median": round(mid, 2), "partner": partner, "partnerTimes": count},
+        len(delays),
+    )
+
+
+def _own_timeline(
+    ctx: InsightContext, key: str
+) -> Optional[Tuple[float, str, Dict[str, Any], int]]:
+    """他自己的月趋势：发得最多的那个月，以及那个月新收了几张。"""
+
+    months: Counter = Counter()
+    for _md5, sender, ts, _size in _events(ctx):
+        if sender == key:
+            months[_month_key(ts)] += 1
+    if not months:
+        return 0.0, "", None, 0
+    per_md5 = _per_md5(ctx)
+    new_count: Counter = Counter()
+    for item in per_md5.values():
+        if key in item["keys"]:
+            new_count[_month_key(int(item["first"]))] += 1
+    month = max(months, key=lambda value: (months[value], -value))
+    total = int(sum(months.values()))
+    return (
+        float(months[month]),
+        "%04d-%02d · %d 次（新增 %d 张）"
+        % (month // 100, month % 100, months[month], new_count.get(month, 0)),
+        {"month": month, "months": len(months), "total": total},
+        total,
     )

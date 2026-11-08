@@ -29,6 +29,8 @@ from .base import (
     sample_min,
 )
 
+from .projection import argmax, hand, own_indices
+
 #: 相邻两条消息隔多久算「群沉默了」（§1.12 第 084 项：12 小时）。
 SILENCE_SECONDS = 12 * 3600
 
@@ -55,6 +57,9 @@ def _month_series(ctx: InsightContext) -> List[Tuple[int, int]]:
 @register_item("life.curve", layer="stats")
 def _curve(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """每一天发了多少条，一眼看出群的起伏。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_curve(ctx, key), unit="条")
 
     if not ctx.day_totals:
         return None
@@ -88,6 +93,9 @@ def _curve(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _active_people(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """每天有多少人开口，数人不数条。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_active_people(ctx, key), unit="天")
+
     if not ctx.day_people:
         return None
     span = ctx.day_count
@@ -110,6 +118,9 @@ def _active_people(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("life.concentration", layer="stats")
 def _concentration(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """每天说话的人里，前 20%% 占了多少条。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_concentration(ctx, key), unit="")
 
     if not ctx.day_key_counts:
         return None
@@ -142,6 +153,9 @@ def _concentration(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _silence(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """连续多少天没人说话，最长一次多久。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_silence(ctx, key), unit="小时")
+
     if ctx.n < 2:
         return None
     gaps: List[Tuple[int, int]] = []
@@ -171,6 +185,9 @@ def _silence(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("life.revival", layer="stats")
 def _revival(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """沉默很久之后谁第一个把群救活。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_revival(ctx, key), unit="次")
 
     if ctx.n < 2:
         return None
@@ -221,6 +238,9 @@ def _revival(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _span(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """第一次说话的人，多少天后还在说。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_span(ctx, key), unit="天")
+
     if not ctx.day_by_key:
         return None
     span = ctx.day_count
@@ -260,6 +280,9 @@ def _span(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _half_life(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """一半活跃的人多久换一批。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_half_life(ctx, key), unit="天")
+
     if not ctx.per:
         return None
     tail_day = ctx.end_day
@@ -296,6 +319,9 @@ def _half_life(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _monthly_people(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """按月看人数，不看条数。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_monthly_people(ctx, key), unit="个月")
+
     by_month: Dict[int, set] = defaultdict(set)
     for index, day in enumerate(ctx.days):
         key = ctx.keys[index]
@@ -304,7 +330,7 @@ def _monthly_people(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     if not by_month:
         return None
     points = [
-        {"x": "%02d 月" % (month + 1), "y": len(keys)}
+        {"x": "%02d 月" % month, "y": len(keys)}
         for month, keys in sorted(by_month.items())
     ]
     note = "每月开口的人数：最高 %d 人、最低 %d 人" % (
@@ -317,6 +343,9 @@ def _monthly_people(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 @register_item("life.cohort", layer="stats")
 def _cohort(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """建群就在的人和后来加入的人，行为差多少。"""
+
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_cohort(ctx, key), fmt=lambda value: "%+.0f%%" % value)
 
     if not ctx.per:
         return None
@@ -362,6 +391,9 @@ def _cohort(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _phase(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """群的活跃度有没有明显的阶段性转折。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_phase(ctx, key), unit="%")
+
     series = _month_series(ctx)
     if len(series) < PHASE_MIN_POINTS:
         return None
@@ -378,7 +410,7 @@ def _phase(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     for index, (month, value) in enumerate(series):
         points.append(
             {
-                "x": "%02d 月" % (month + 1),
+                "x": "%02d 月" % month,
                 "y": value,
                 "label": "环比 %+.1f%%" % (changes[index] * 100.0),
                 "change": round(changes[index] * 100.0, 1),
@@ -391,3 +423,169 @@ def _phase(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         PHASE_MIN_CHANGE * 100.0,
     )
     return series_payload(points, unit="条", note=note, axis="x")
+
+
+# ---------------------------------------------------------------- 个人投影
+# 这一域十项都是「群的生命周期」形状。个人版一律换成同一个问题：
+# 「他自己的活跃轨迹长什么样」，仍是一个可排序标量进 v。
+
+
+def _own_curve(ctx: InsightContext, key: str):
+    """他自己的活跃曲线：哪天发得最多。"""
+
+    days = ctx.day_by_key.get(key) or {}
+    if not days:
+        return 0.0, "", None, 0
+    best_day, peak = max(days.items(), key=lambda item: (item[1], -item[0]))
+    label = "%s · %d 条" % (date_label(best_day), peak)
+    return float(peak), label, {"day": best_day, "days": len(days)}, int(sum(days.values()))
+
+
+def _own_active_people(ctx: InsightContext, key: str):
+    """他自己开口过多少天（群级数的是「每天几个人」，个人版数「他把多少天点亮了」）。"""
+
+    days = ctx.day_by_key.get(key) or {}
+    if not days:
+        return 0.0, "", None, 0
+    label = "开口 %d 天（数据共 %d 天）" % (len(days), ctx.day_count)
+    return float(len(days)), label, {"days": len(days), "span": ctx.day_count}, len(days)
+
+
+def _own_concentration(ctx: InsightContext, key: str):
+    """他自己在「他开口的那些天」里占当天的份额。"""
+
+    days = ctx.day_by_key.get(key) or {}
+    if not days:
+        return 0.0, "", None, 0
+    shares = []
+    for day, mine in days.items():
+        total = sum((ctx.day_key_counts.get(day) or {}).values())
+        if total > 0:
+            shares.append(ratio(mine, total))
+    if not shares:
+        return 0.0, "", None, 0
+    value = sum(shares) / len(shares)
+    label = "他开口的日子平均占 %.1f%%" % (value * 100.0)
+    return round(value, 4), label, {"days": len(shares)}, len(shares)
+
+
+def _own_silence(ctx: InsightContext, key: str):
+    """他自己最长的一段沉默：相邻两条消息的最大间隔。"""
+
+    indices = own_indices(ctx, key)
+    if len(indices) < 2:
+        return 0.0, "", None, 0
+    gaps = []
+    for position in range(1, len(indices)):
+        gap = ctx.ts[indices[position]] - ctx.ts[indices[position - 1]]
+        gaps.append(gap)
+    longest = max(gaps)
+    hours = longest / 3_600_000.0
+    label = "%.1f 小时" % hours if hours < 48 else "%.1f 天" % (hours / 24.0)
+    return round(hours, 2), label, {"gaps": len(gaps), "hours": round(hours, 2)}, len(gaps)
+
+
+def _own_revival(ctx: InsightContext, key: str):
+    """他自己救活过几次沉默（群安静 ≥12 小时后他第一个开口）。"""
+
+    revived = 0
+    longest = 0.0
+    for index in range(1, ctx.n):
+        if ctx.keys[index] != key:
+            continue
+        gap = ctx.ts[index] - ctx.ts[index - 1]
+        if gap < SILENCE_SECONDS * 1000:
+            continue
+        revived += 1
+        hours = gap / 3_600_000.0
+        if hours > longest:
+            longest = hours
+    if not revived:
+        return 0.0, "", None, 0
+    label = "救活 %d 次沉默，最长 %.1f 小时" % (revived, longest)
+    return float(revived), label, {"times": revived, "hours": round(longest, 1)}, revived
+
+
+def _own_span(ctx: InsightContext, key: str):
+    """他自己的活跃跨度：末次发言 − 首次发言（含首末两天）。"""
+
+    days = ctx.day_by_key.get(key) or {}
+    if not days:
+        return 0.0, "", None, 0
+    keys = list(days)
+    length = max(keys) - min(keys) + 1
+    label = "%s → %s · %d 天" % (date_label(min(keys)), date_label(max(keys)), length)
+    return float(length), label, {"first": min(keys), "last": max(keys)}, length
+
+
+def _own_half_life(ctx: InsightContext, key: str):
+    """他自己距数据末尾多少天没说话（越大越像已经走了）。"""
+
+    days = ctx.day_by_key.get(key) or {}
+    if not days:
+        return 0.0, "", None, 0
+    last = max(days)
+    quiet = ctx.end_day - last
+    label = "最后一次 %s，距今 %d 天" % (date_label(last), quiet)
+    return float(quiet), label, {"last": last, "end": ctx.end_day}, quiet
+
+
+def _own_monthly_people(ctx: InsightContext, key: str):
+    """他自己活跃过多少个月（群级数每月几个人，个人版数他跨了几个月）。"""
+
+    days = ctx.day_by_key.get(key) or {}
+    if not days:
+        return 0.0, "", None, 0
+    months = {_month_of_day(day) for day in days}
+    label = "跨 %d 个月" % len(months)
+    return float(len(months)), label, {"months": len(months)}, len(months)
+
+
+def _own_cohort(ctx: InsightContext, key: str):
+    """他和「同批人」的人均条数比：正数说明他比同批更话多。"""
+
+    start = min(ctx.day_by_key.get(key) or [0])
+    if not start:
+        return 0.0, "", None, 0
+    ordered = sorted(ctx.day_by_key, key=lambda item: (min(ctx.day_by_key[item]), ctx.sort_key(item)))
+    size = len(ordered) // 3
+    if size <= 0:
+        return 0.0, "", None, 0
+    groups = (ordered[:size], ordered[size:size * 2], ordered[size * 2:])
+    cohort = groups[-1]
+    for group in groups:
+        if key in group:
+            cohort = group
+            break
+    if not cohort:
+        return 0.0, "", None, 0
+    people = len(cohort) or 1
+    average = sum(ctx.count_of(item) for item in cohort) / float(people)
+    mine = float(ctx.count_of(key))
+    delta = ratio(mine - average, average) if average else 0.0
+    label = "他 %d 条 / 同批人均 %.0f 条" % (int(mine), average)
+    return round(delta * 100.0, 1), label, {"mine": int(mine), "cohort": round(average, 1), "people": people}, int(mine)
+
+
+def _own_phase(ctx: InsightContext, key: str):
+    """他自己的月度起伏：相邻月条数变化率最大的那一次。"""
+
+    days = ctx.day_by_key.get(key) or {}
+    if not days:
+        return 0.0, "", None, 0
+    months: Counter = Counter()
+    for day, count in days.items():
+        months[_month_of_day(day)] += int(count)
+    if len(months) < 2:
+        return 0.0, "", None, 0
+    ordered = sorted(months.items())
+    worst = 0.0
+    worst_pair = (ordered[0][0], ordered[-1][0])
+    for position in range(1, len(ordered)):
+        before = float(ordered[position - 1][1] or 1)
+        change = ratio(float(ordered[position][1]) - before, before)
+        if abs(change) > abs(worst):
+            worst = change
+            worst_pair = (ordered[position - 1][0], ordered[position][0])
+    label = "%02d 月 → %02d 月 变化 %+.0f%%" % (worst_pair[0], worst_pair[1], worst * 100.0)
+    return round(worst * 100.0, 1), label, {"from": worst_pair[0], "to": worst_pair[1], "months": len(months)}, len(months)

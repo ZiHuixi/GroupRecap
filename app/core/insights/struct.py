@@ -20,11 +20,16 @@ from .base import (
     stat_payload,
 )
 
+from .projection import hand, own_tokens
+
 #: 长度熵的桶宽（字）。
 LENGTH_BUCKET = 10
 
 #: 词频 Zipf：只拟合前这么多词。
 ZIPF_TOP = 500
+
+#: 个人版 Zipf：词种少于这个数就拟合不出斜率，写 null（样本不足）而不是 0。
+ZIPF_PERSON_MIN = 8
 
 
 def _undirected_edges(ctx: InsightContext) -> int:
@@ -191,6 +196,9 @@ def _text_entropy(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _zipf(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """词频分布是不是符合幂律。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_zipf(ctx, key), unit="", fmt=lambda value: "斜率 %.2f" % value, min_n=ZIPF_PERSON_MIN)
+
     if not ctx.word_freq:
         return None
     items = sorted(ctx.word_freq.items(), key=lambda kv: (-kv[1], kv[0]))[:ZIPF_TOP]
@@ -223,6 +231,9 @@ def _zipf(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _repeat_power(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     """复读次数分布的长尾有多长。"""
 
+    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
+    hand(ctx, lambda key: _own_repeat_power(ctx, key), unit="段")
+
     events = repeat_events(ctx)
     if not events:
         return None
@@ -246,3 +257,52 @@ def _repeat_power(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         max(lengths),
     )
     return dist_payload(bins, unit="段", note=note)
+
+
+# ---------------------------------------------------------------- 个人投影
+# 这一域两项是「群的结构」。个人版把「结构」落在「他自己那份词汇/复读形状」上。
+
+
+def _own_zipf(ctx: InsightContext, key: str):
+    """他自己词频的 Zipf 斜率（越接近 −1 越像自然语言）。"""
+
+    counts: Counter = Counter()
+    for row in own_tokens(ctx, key):
+        for token in row:
+            if len(token) >= 2:
+                counts[token] += 1
+    items = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:ZIPF_TOP]
+    if not items:
+        return None
+    xs = [math.log(index + 1.0) for index in range(len(items))]
+    ys = [math.log(float(value)) for _token, value in items]
+    mean_x = sum(xs) / len(xs)
+    mean_y = sum(ys) / len(ys)
+    covariance = sum((xs[index] - mean_x) * (ys[index] - mean_y) for index in range(len(xs)))
+    variance = sum((value - mean_x) ** 2 for value in xs)
+    slope = covariance / variance if variance else 0.0
+    label = "斜率 %.2f · %d 个词" % (slope, len(items))
+    return round(slope, 3), label, {"words": len(items), "distinct": len(counts)}, len(items)
+
+
+def _own_repeat_power(ctx: InsightContext, key: str):
+    """他自己参与（或起头）的复读段落有多长。"""
+
+    events = repeat_events(ctx)
+    if not events:
+        return 0.0, "", None, 0
+    lengths: List[int] = []
+    for event in events:
+        count = int(getattr(event, "count", 0) or 0)
+        if count <= 0:
+            continue
+        initiator = getattr(event, "initiator_key", "")
+        participants = getattr(event, "participants", ()) or ()
+        names = {ctx.name_of(key)}
+        if initiator == key or names & set(participants):
+            lengths.append(count)
+    if not lengths:
+        return 0.0, "", None, 0
+    best = max(lengths)
+    label = "最长一段 %d 条 · 参与 %d 段" % (best, len(lengths))
+    return float(best), label, {"segments": len(lengths), "longest": best}, len(lengths)
