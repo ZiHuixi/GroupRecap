@@ -1,34 +1,43 @@
 # -*- coding: utf-8 -*-
-"""个人页切片：把一份报告按「人」切开，产出一份独立的 persons.json。
+"""个人页切片 v4：把「一份报告 + 一份台账」拼成一人一格的列式包。
 
-为什么单独一个文件
-------------------
-主报告是「这个群怎么样」，个人卡是「我」在这个群里什么样。两者形状不同：
-主报告按分析项组织（一个块一屏），个人卡按人组织（一个人一张卡）。把 222 人的
-卡片塞进主报告，等于把 454 KB 的重复结构塞给每一个只想看群年报的人。
+为什么整体重写（v3 -> v4）
+--------------------------
+v3 是「人到卡片」的 person-major：每个人的卡里内嵌自己的行。它有三个硬伤，
+全部来自同一个假设 ——「个人页 = 这个人上过哪些榜」：
 
-所以走 §1.9 的形态 ②：主报告不变，个人切片旁挂在
-data/candidates/<rid>/persons.json，页面按需拉一个人。
+1. 覆盖只有榜单宽度。65 个 attach 项 × top20/30 = 1,587 人次，222 人里 77 张
+   空卡。而「没上榜」不等于「没数据」：他发了 30 条消息，只是没进前 30。
+2. 文案被复制 222 份，占整包体积的一半以上。
+3. 名次是**行号**不是名次（rank_rows 写的是 index + 1），同分不并列。
 
-为什么不重新计算
-----------------
-切片不是「再跑一遍分析」，而是从已经算好的结果里筛。每个分析项的载荷都在
-blocks.items[key].payload 里，带 attach 的那些项每行都有人的主键 —— 按人
-筛一遍就行。服务端零分析（§1.10 第一条）由此天然成立：这里没有任何算法。
+v4 改成 item-major 列式：顶层 persons 是一份名单（索引即 pid），items 是每项
+一份 spec（只存一次），cells 是「项 -> 全员那一列值」。一个人一条记录，一个项
+一条列，交叉处就是格子。
 
-寻址两档（§1.9 三方案的 A / C）
---------------------------------
-* uin  —— 明文 QQ 号（默认）。谁都能查谁，体积 0。
-* hmac —— hmac_sha256(key, uin)[:16]。包里没有明文 uin，也没有盐，
-  所以离线枚举不出来（方案 B 的固定盐 1e9 个号 0.2 小时就能暴力出来）。
+**格子只有值，没有名次。** 名次按 items[].sort 现算（rank_cells），并列共享
+名次 —— 这样「一次都没发过 = 0 = 倒数第一名」才成立，而 v3 的行号做不到。
+实测 14,430 格：存名次要 +3,723 B gzip，是最大的单一冗余列。
 
-**hmac 档必须把卡片里的 uin 也抹掉**（否则这个档只是把地址换个名字：
-卡片还带着 uin，用户输入 QQ 号照样能查、离线也照样能枚举，等于没加密）。
-抹掉之后，前端让用户输入 QQ 号，服务端用同一把密钥算地址再去查 ——
-见 address_for_input()。密钥只存在本机 SQLite，不进导出包。
+数据从哪来
+----------
+报告（blocks.items）仍然只回答「这个群怎么样」：榜是榜，截断是截断。个人页要
+的全量表由分析期的台账（app/core/insights/base.py 的 ctx.offer / build_ledger）
+顺手交出来，落在 ledger.json。**这里一行业务计算都没有**：
 
-key 档不是用户选项，是隐私档的结果：share / public 会把 uin 抹空
-（app/ingest/privacy.py 的 apply_privacy），那时只能按假名查。
+* build_persons 只做三件事：算地址、按 pid 对齐、把台账的字典摊成列。
+* 报告里没有的项（比如某人的 minN 都没过）台账里是 null，这里也原样是 null。
+* 群级项（scope != person）原样进 group_items —— 个人页也要能看到「这个群怎么样」。
+
+寻址三档（与 v3 一致）
+-----------------------
+* uin  —— 明文 QQ 号（默认）。
+* hmac —— hmac_sha256(key, uin)[:16]，包里没有明文 uin。
+* key  —— 假名。不是用户选项，是隐私档把 uin 抹空后的唯一出路。
+
+hmac 档必须把**所有**身份痕迹抹掉：地址、persons 里的 uin、x 列里别人主键、
+以及 d 列里嵌着的号码（person.avatar 的显示串就是「号 12345」）。漏一处，
+整包「加密」等于没加密。
 """
 
 from __future__ import annotations
@@ -40,13 +49,15 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
+from ..core.insights import registry
 from . import candidates as candidates_module
 
 #: 个人切片文件名（与候选包同目录，删报告时整目录一起带走）。
 PERSONS_FILE = "persons.json"
 
 #: 版本号。切片结构变了就 +1，读的一侧据此判断要不要重建。
-VERSION = 3
+#: 3 -> 4：person-major 卡片换成 item-major 列式（见文件头）。
+VERSION = 4
 
 #: 一份报告最多切多少人。防一份被改坏的 senders 撑爆内存。
 MAX_PERSONS = 20000
@@ -60,11 +71,6 @@ ADDRESS_MODES = (ADDRESS_UIN, ADDRESS_KEY, ADDRESS_HMAC)
 #: HMAC 截断长度（十六进制字符）。16 个十六进制字符 = 64 bit，碰撞概率在
 #: 2000 人量级下约 1e-13，够用；再长只是让 URL 变丑。
 HMAC_CHARS = 16
-
-#: 能切出个人行的原语。其余原语要么是群级聚合（stat / meta / compare /
-#: series / calendar / cloud / dist），要么一行是两个人（pairs 单独处理），
-#: 要么是图（nodes 的 key 是词不是人）。
-PERSON_PRIMS = ("rank", "person", "pairs", "record")
 
 
 def persons_path(root: Path, report_id: str) -> Path:
@@ -134,38 +140,78 @@ def default_addressing(report: Mapping[str, Any]) -> str:
     return ADDRESS_KEY
 
 
+def rank_cells(values: Sequence[Any], sort: str = "desc", *, keys: Optional[Sequence[str]] = None) -> List[Optional[int]]:
+    """把一列值换成名次。并列共享名次（标准竞赛排名），null 不参与。
+
+    为什么现算而不存字段：名次完全由「值 + 排序口径」决定，存下来就是第二真源。
+    而且 v3 存的那个 rank 其实是 rank_rows 的行号 —— 同分不并列，和「所有 0
+    都是倒数第一名」的产品口径直接冲突。
+
+    四种口径（对应 registry.SORTS）：
+
+    * desc    —— 值大的靠前（绝大多数项）
+    * asc     —— 值小的靠前（时延 / 类型 / 「越冷越靠前」）
+    * absdesc —— 绝对值大的靠前（time.weekend 的「偏得最多」）
+    * none    —— 不排名，整列 null（类型标签项，值不是可比数量）
+
+    并列规则：**相邻同值共享名次，下一名跳号**。5 人同分 → 5 个第 1，下一人第 6。
+    keys 是可选的次级排序键（identity.sort_key），只影响同值者谁先出现，不影响名次。
+    """
+
+    if sort == "none":
+        return [None] * len(values)
+    picked: List[Any] = []
+    for index, value in enumerate(values):
+        if value is None or isinstance(value, bool):
+            continue
+        if not isinstance(value, (int, float)):
+            continue
+        tie = str(keys[index]) if keys is not None and index < len(keys) else ""
+        picked.append((_sort_value(float(value), sort), tie, index))
+    picked.sort()
+
+    out: List[Optional[int]] = [None] * len(values)
+    previous: Optional[float] = None
+    rank = 0
+    for position, (measure, _tie, index) in enumerate(picked):
+        if position == 0 or measure != previous:
+            rank = position + 1
+            previous = measure
+        out[index] = rank
+    return out
+
+
 def build_persons(
     report: Mapping[str, Any],
+    ledger: Optional[Mapping[str, Any]] = None,
     *,
     address: str = ADDRESS_UIN,
     hmac_key: str = "",
     generated_at: str = "",
 ) -> Dict[str, Any]:
-    """把报告切成「人 -> 卡片」。纯筛，不计算。
+    """把报告 + 台账拼成 v4 列式包。**不做任何业务计算。**
 
-    返回结构：
+    返回结构见 spec §3.3：
 
-        {
-          "version": 3,
-          "report_id": "...",
-          "addressing": "uin" | "key" | "hmac",
-          "count": 222,
-          "group": {名字 / 时间范围 / 总条数 ...},
-          "persons": {"<地址>": {key, uin, name, aliases, messageCount, share,
-                                 volume: {rank, of, value, display},
-                                 items: [...], bests: [...], records: [...]}}
-        }
+        {version: 4, report_id, addressing, generated_at,
+         group: {...},
+         persons: [{address, key, uin, name, aliases, messages, share, volume_rank}],
+         items:   [{id, name, unit, prim, scope, domain, domain_name, tier,
+                    sort, minN, desc, design_unit, note}],
+         cells:   {itemId: {v: [...], n: [...], d: [...], x: {pid: {...}}}},
+         group_items: {itemId: 原 payload}}
 
-    items / bests / records 用数组不用字典：个人卡按固定顺序画，顺序信息一旦
-    落到字典键里就会丢（JSON 对象无序，前端要靠猜）。
+    persons 的顺序（= pid）是确定的：按发言条数降序，同条数按 identity.sort_key。
+    这样前端拿到的名单天然是「话最多的排最前」，而不是 senders 的原始顺序。
 
-    bests 是「这个人进过前三的分析项」，由 _bests_for 从 items 的行里挑出来。
-    旧体系那 24 个 leaderboards 已随 PLAN-207 并进分析项，报告里不再有这一段，
-    所以这里也不该再去读它（读不到会静默产出 boards: []，让「上榜」恒为 0）。
-    数组顺序按 (名次, 项 id)，前端照抄即可。
+    三个不变量由结构本身保证，测试钉住：
 
-    volume 是「全群发言条数第几名」。它是这张卡的最低保障 —— attach 项只覆盖
-    一半人，没有它的话「发过言但从没进过任何榜单」的人会拿到一张全空的卡。
+    1. cells 每列的 len 恒等于 len(persons)；
+    2. items 里出现的项与 cells 的键一一对应（台账里没有的项不会凭空出现）；
+    3. 群级项全部原样躺在 group_items 里，一项不丢。
+
+    ledger 为 None 时 items / cells 是空的（只有名单可用）—— 这是「报告还没算完
+    台账」的诚实表达，不是降级路径：API 层会把它翻成 424。
     """
 
     if address not in ADDRESS_MODES:
@@ -183,25 +229,18 @@ def build_persons(
         raise ValueError("发言人超过 %d 个，个人切片不做" % MAX_PERSONS)
 
     raw_blocks = report.get("blocks") if isinstance(report.get("blocks"), Mapping) else {}
-    items = raw_blocks.get("items") if isinstance(raw_blocks.get("items"), Mapping) else {}
-
+    blocks = raw_blocks.get("items") if isinstance(raw_blocks.get("items"), Mapping) else {}
     total = _int_of(meta.get("analyzed_messages")) or _int_of(meta.get("total_messages"))
 
-    # 每个分析项先摊成「人 -> 行」的索引，避免为 222 个人把 105 个块各扫一遍
-    # （那会变成 222 x 105 次遍历；一次摊平是 105 次）。
-    indexed = _index_items(items)
+    #: 全群发言名次。它是每张卡的最低保障：任何一项都数据不足的人，至少还有
+    #: 「发言 30 条 · 第 180 / 222」这一格。
+    volume = _volume_ranks(senders)
 
-    #: 全群发言名次。attach 项只覆盖一半人 —— 光靠它会让 77 个「没上榜但确实
-    #: 在说话」的人变成空卡。名次是这张卡的最低保障：只要发过言就有名次。
-    volume_rank = _volume_ranks(senders)
-
-    # 第一遍只算地址：hmac 档要把行里的 key 换成地址，那就得先把「谁是谁」
-    # 全算出来，否则第二遍切卡片时查不到别人的地址。
+    # 第一遍只算地址：hmac 档要把行里的主键换成地址，那就得先把「谁是谁」
+    # 全算出来，否则摊列时查不到别人。
     used: Dict[str, int] = {}
-    planned: List[Dict[str, Any]] = []
-    #: 身份值 -> 地址。键同时收 key 与 uin：行里的身份字段有的写假名、有的写
-    #: 号码，按**值**换（见 _scrub_identity）就得两种都认。
     ident: Dict[str, str] = {}
+    planned: List[Dict[str, Any]] = []
     for sender in senders:
         key = str(sender.get("key") or "").strip()
         if not key:
@@ -219,48 +258,114 @@ def build_persons(
         ident[key] = addr
         if uin:
             ident[uin] = addr
-        planned.append({"key": key, "uin": uin, "addr": addr, "sender": sender})
+        planned.append(
+            {"key": key, "raw_key": key, "uin": uin, "addr": addr, "sender": sender}
+        )
 
-    persons: Dict[str, Dict[str, Any]] = {}
-    for plan in planned:
-        sender, key, uin, addr = plan["sender"], plan["key"], plan["uin"], plan["addr"]
+    if address == ADDRESS_HMAC:
+        #: hmac 档里「主键」本身就是身份，不能直接进包；换成地址。
+        for plan in planned:
+            plan["key"] = plan["addr"]
+
+    planned.sort(
+        key=lambda plan: (
+            -_int_of(plan["sender"].get("message_count")),
+            _sort_key(plan["sender"].get("uin"), plan["sender"].get("key")),
+        )
+    )
+
+    persons: List[Dict[str, Any]] = []
+    index_of: Dict[str, int] = {}
+    for pid, plan in enumerate(planned):
+        sender = plan["sender"]
+        index_of[plan["raw_key"]] = pid
+        #: 原主键在 hmac 档已经被换掉了，别名/名字是给人看的，保持原样。
+        original_key = str(sender.get("key") or "").strip()
         name = str(sender.get("name") or "")
         aliases = [str(x) for x in (sender.get("aliases") or []) if str(x or "").strip()]
-        message_count = _int_of(sender.get("message_count"))
-        card: Dict[str, Any] = {
-            "key": key,
-            "uin": uin,
+        messages = _int_of(sender.get("message_count"))
+        row: Dict[str, Any] = {
+            "address": plan["addr"],
+            "key": plan["key"],
+            "uin": plan["uin"],
             "name": name,
             "aliases": aliases,
-            "messageCount": message_count,
-            "share": _share_text(message_count, total),
-            "volume": volume_rank.get(key, {}),
-            "items": _items_for(indexed, key),
-            "bests": _bests_for(_items_for(indexed, key)),
-            "records": _records_for(indexed, name, aliases),
+            "messages": messages,
+            "share": round(messages / float(total), 4) if total else 0.0,
+            "volume_rank": (volume.get(original_key) or {}).get("rank"),
         }
         if address == ADDRESS_HMAC:
-            #: 卡片自己是 hmac 档的地址，行里的身份字段也一起换 —— 只换地址
-            #: 不换行，等于把 QQ 号换个位置继续写在「加密」包里。
-            card = _scrub_identity(card, ident)
-            card["key"] = addr
-        persons[addr] = card
+            row["uin"] = ""
+        persons.append(row)
+
+    specs: List[Dict[str, Any]] = []
+    cells: Dict[str, Dict[str, Any]] = {}
+    entries = ledger if isinstance(ledger, Mapping) else {}
+    for item_id in registry.PERSON_IDS:
+        entry = entries.get(item_id)
+        if not isinstance(entry, Mapping):
+            #: 台账里没有 = 这一项这一轮没跑（或跑挂了）。不编、不补 0。
+            continue
+        decl = registry.ITEM_BY_ID[item_id]
+        block = blocks.get(item_id)
+        payload = block.get("payload") if isinstance(block, Mapping) else None
+        payload = payload if isinstance(payload, Mapping) else {}
+        specs.append(
+            {
+                "id": item_id,
+                "name": decl.name,
+                "unit": str(payload.get("unit") or ""),
+                "prim": decl.prim,
+                "scope": decl.scope,
+                "domain": decl.domain,
+                "domain_name": registry.DOMAIN_NAMES.get(decl.domain, decl.domain),
+                "tier": decl.tier,
+                "sort": decl.sort,
+                "minN": _int_of(entry.get("minN")),
+                "desc": decl.desc,
+                "design_unit": decl.design_unit,
+                "note": str(payload.get("note") or ""),
+            }
+        )
+        cells[item_id] = _column(entry, planned, index_of)
+
+    group_items: Dict[str, Any] = {}
+    person_ids = set(registry.PERSON_IDS)
+    for block_id, block in blocks.items():
+        if block_id in person_ids or not isinstance(block, Mapping):
+            continue
+        payload = block.get("payload")
+        if isinstance(payload, Mapping):
+            group_items[str(block_id)] = dict(payload)
+
+    if address == ADDRESS_HMAC:
+        _scrub_cells(cells, ident)
+        #: 群级项也是给别人看的：里面的 uin / key 一并在 hmac 档抹掉，
+        #: 否则「个人切片加密了」但同一份接口里的群榜还在明码标价。
+        group_items = {
+            item_id: _scrub_identity(payload, ident) for item_id, payload in group_items.items()
+        }
 
     return {
         "version": VERSION,
         "report_id": str(report.get("report_id") or ""),
         "addressing": address,
-        "count": len(persons),
+        "generated_at": str(generated_at or ""),
         "group": {
             "name": str(meta.get("group_name") or ""),
             "id": str(meta.get("group_id") or ""),
             "title": str(meta.get("title") or ""),
             "range": meta.get("time_range") if isinstance(meta.get("time_range"), Mapping) else {},
-            "totalMessages": total,
-            "people": len(senders),
+            "total_messages": _int_of(meta.get("total_messages")),
+            "analyzed_messages": total,
+            "people": len(persons),
+            "days": _int_of((meta.get("time_range") or {}).get("days")) if isinstance(meta.get("time_range"), Mapping) else 0,
         },
-        "generatedAt": str(generated_at or ""),
+        "count": len(persons),
         "persons": persons,
+        "items": specs,
+        "cells": cells,
+        "group_items": group_items,
     }
 
 
@@ -275,44 +380,85 @@ def find_person(payload: Mapping[str, Any], wanted: str) -> Optional[Dict[str, A
     token = str(wanted or "").strip()
     if not token:
         return None
-    persons = payload.get("persons")
-    if not isinstance(persons, Mapping):
-        return None
-    hit = persons.get(token)
-    if isinstance(hit, Mapping):
-        return dict(hit)
-    for entry in persons.values():
-        if not isinstance(entry, Mapping):
+    for row in payload.get("persons") or []:
+        if not isinstance(row, Mapping):
             continue
-        if token in (str(entry.get("uin") or ""), str(entry.get("key") or "")):
-            return dict(entry)
+        if token in (str(row.get("address") or ""), str(row.get("uin") or ""), str(row.get("key") or "")):
+            return dict(row)
+    return None
+
+
+def pid_of(payload: Mapping[str, Any], wanted: str) -> Optional[int]:
+    """地址 / uin / 假名 -> pid（persons 数组下标）。查不到 None。"""
+
+    token = str(wanted or "").strip()
+    if not token:
+        return None
+    for index, row in enumerate(payload.get("persons") or []):
+        if not isinstance(row, Mapping):
+            continue
+        if token in (str(row.get("address") or ""), str(row.get("uin") or ""), str(row.get("key") or "")):
+            return index
     return None
 
 
 def list_persons(payload: Mapping[str, Any]) -> List[Dict[str, Any]]:
-    """只回「地址 + 名字 + 条数」，不回全量卡片（那是按需拉的东西）。
+    """只回「地址 + 名字 + 条数」，不回格子（那是单卡接口的事）。
 
     count 是**整数**不是字符串：前端拿它排序与求和，序列化成 "7577" 会让每个
     调用点都得隐式转换一次，而漏转的那一处会静默按字典序排（"9" > "10"）。
     """
 
-    persons = payload.get("persons")
-    if not isinstance(persons, Mapping):
-        return []
     out: List[Dict[str, Any]] = []
-    for addr, entry in persons.items():
-        if not isinstance(entry, Mapping):
+    for index, row in enumerate(payload.get("persons") or []):
+        if not isinstance(row, Mapping):
             continue
         out.append(
             {
-                "address": str(addr),
-                "name": str(entry.get("name") or ""),
-                "uin": str(entry.get("uin") or ""),
-                "count": _int_of(entry.get("messageCount")),
+                "pid": index,
+                "address": str(row.get("address") or ""),
+                "name": str(row.get("name") or ""),
+                "uin": str(row.get("uin") or ""),
+                "count": _int_of(row.get("messages")),
             }
         )
     out.sort(key=lambda row: (-row["count"], row["name"] or ""))
     return out
+
+
+def person_cells(payload: Mapping[str, Any], wanted: str) -> Optional[Dict[str, Any]]:
+    """从列式里切出一个人的全部格子。
+
+    返回 {person, items, cells: [{id, v, n?, d?, x?}]}。查不到这个人回 None。
+    cell 只带这一格真正有内容的列：v 永远在（哪怕是 null），n / d / x 有才给，
+    免得前端为 76 项 × 4 列各写一遍「这个键可能不存在」。
+    """
+
+    pid = pid_of(payload, wanted)
+    if pid is None:
+        return None
+    persons = payload.get("persons") or []
+    person = dict(persons[pid]) if isinstance(persons[pid], Mapping) else {}
+    specs = [dict(item) for item in (payload.get("items") or []) if isinstance(item, Mapping)]
+    columns = payload.get("cells") if isinstance(payload.get("cells"), Mapping) else {}
+    out: List[Dict[str, Any]] = []
+    for spec in specs:
+        column = columns.get(spec.get("id"))
+        if not isinstance(column, Mapping):
+            continue
+        cell: Dict[str, Any] = {"id": str(spec.get("id") or "")}
+        cell["v"] = _at(column.get("v"), pid)
+        for name in ("n", "d"):
+            value = _at(column.get(name), pid)
+            if value is not None:
+                cell[name] = value
+        extras = column.get("x")
+        if isinstance(extras, Mapping):
+            value = extras.get(str(pid))
+            if value is not None:
+                cell["x"] = value
+        out.append(cell)
+    return {"person": person, "items": specs, "cells": out}
 
 
 def addressing_of_report(payload: Mapping[str, Any]) -> str:
@@ -360,120 +506,73 @@ def remove_persons(root: Path, report_id: str) -> bool:
 # ------------------------------------------------------------------ 切片内部
 
 
-#: 这些字段名一律抹空（不是换成地址）：留着地址等于告诉别人「这一格原本
-#: 是个号码」，而地址本来就挂在卡片的 key 上。
-_HMAC_UIN_FIELDS = ("uin",)
+def _column(
+    entry: Mapping[str, Any],
+    planned: Sequence[Mapping[str, Any]],
+    index_of: Mapping[str, int],
+) -> Dict[str, Any]:
+    """把台账的一格字典摊成「按 pid 排好的列」。
 
-#: 显示类字段一律**不换**：它们装的是给人看的昵称与文案，不是身份。按值替换
-#: 如果不豁免这些，一个人的昵称恰好等于自己的假名时会被换成地址，卡片的标题
-#: 就变成一串 hex（第一次实现就踩了这个）。
-_HMAC_TEXT_FIELDS = (
-    "name",
-    "display",
-    "title",
-    "desc",
-    "who",
-    "text",
-    "label",
-    "note",
-    "lede",
-    "glyph",
-    "accent",
-    "unit",
-)
-
-
-def _scrub_identity(node: Any, mapping: Mapping[str, str]) -> Any:
-    """把卡片里所有「等于某人身份」的字符串换成地址。
-
-    为什么按**值**换而不是按字段名换：第一次实现是列白名单（key / sender_key /
-    from / to / uin），结果 `social.attachment` 的行里还有一个 target 字段带着
-    号码，白名单漏了它。改成「值等于已知号码或已知假名就换掉」之后，任何新加的
-    字段都自动被覆盖 —— 漏一处的代价是整份「加密」包被破，所以宁可换得宽一点。
-
-    名字、显示文本、标题一概不动：它们在报告里本来就公开，而且 display 里写的
-    是昵称不是号码。
+    **列长恒等于人数**：台账里没有的人补 None，不是补 0。补 0 会把「没算」
+    说成「算出来是 0」，那正是 v3 的错。补 0 的责任在 offer 层（它知道某项的
+    缺席语义是「真的一次也没有」还是「样本不足」）。
     """
 
-    if isinstance(node, Mapping):
-        out: Dict[str, Any] = {}
-        for name, value in node.items():
-            if name in _HMAC_UIN_FIELDS and isinstance(value, str):
-                out[name] = ""
-            elif name in _HMAC_TEXT_FIELDS:
-                out[name] = _scrub_identity(value, mapping)
-            elif isinstance(value, str) and value in mapping:
-                out[name] = mapping[value]
-            else:
-                out[name] = _scrub_identity(value, mapping)
-        return out
-    if isinstance(node, list):
-        return [_scrub_identity(item, mapping) for item in node]
-    return node
+    values = entry.get("v") if isinstance(entry.get("v"), Mapping) else {}
+    column: Dict[str, Any] = {"v": [_lookup(values, plan) for plan in planned]}
+    for name in ("n", "d"):
+        source = entry.get(name)
+        if isinstance(source, Mapping):
+            column[name] = [_lookup(source, plan) for plan in planned]
+    extras = entry.get("x")
+    if isinstance(extras, Mapping):
+        sparse: Dict[str, Any] = {}
+        for key, value in extras.items():
+            index = index_of.get(str(key))
+            if index is None:
+                continue
+            sparse[str(index)] = value
+        if sparse:
+            column["x"] = sparse
+    return column
 
 
-def _index_items(items: Mapping[str, Any]) -> Dict[str, Any]:
-    """把 attach 项摊成 {分析项 id: {人: [行...]}}，一次遍历。
+def _lookup(values: Mapping[str, Any], plan: Mapping[str, Any]) -> Any:
+    """台账的一格。台账的键是 ctx 的主键，plan["key"] 在 hmac 档已经是地址 ——
+    所以按**原始**主键查，查不到就是 None。"""
 
-    只收 attach 为真的项：不 attach 的项（群级聚合）本来就没有个人行，
-    摊平它们只是白花时间。
+    return values.get(str(plan.get("raw_key") or ""))
+
+
+def _at(column: Any, index: int) -> Any:
+    """一列里的第 index 个。列长不对（坏文件）时回 None，不抛 IndexError。"""
+
+    if not isinstance(column, list) or index < 0 or index >= len(column):
+        return None
+    return column[index]
+
+
+def _sort_value(value: float, sort: str) -> float:
+    """排序口径 -> 可比较的单值键（越小越靠前）。"""
+
+    if sort == "asc":
+        return value
+    if sort == "absdesc":
+        return -abs(value)
+    return -value
+
+
+def _sort_key(uin: Any, key: Any) -> str:
+    """与 identity.sort_key 逐字相同：号码补零排前面，假名排后面。
+
+    这里是复刻而不是调用的原因：切片拿到的是报告里的 senders 行，不是
+    IdentityIndex；而排序结果必须与运行时一致，否则同分者的 pid 会漂。
     """
 
-    rows_by_person: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
-    pairs_by_person: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
-    records: List[Dict[str, Any]] = []
-    specs: Dict[str, Dict[str, Any]] = {}
-
-    for block_id, block in items.items():
-        if not isinstance(block, Mapping):
-            continue
-        if not block.get("attach"):
-            continue
-        payload = block.get("payload")
-        if not isinstance(payload, Mapping):
-            continue
-        prim = str(payload.get("prim") or "")
-        if prim not in PERSON_PRIMS:
-            continue
-        spec = {
-            "id": str(block_id),
-            "name": str(block.get("name") or ""),
-            "desc": str(block.get("desc") or ""),
-            "prim": prim,
-            "designUnit": str(block.get("designUnit") or ""),
-            "unit": str(payload.get("unit") or ""),
-            "note": str(payload.get("note") or ""),
-        }
-        specs[str(block_id)] = spec
-
-        if prim in ("rank", "person"):
-            for row in payload.get("rows") or []:
-                if not isinstance(row, Mapping):
-                    continue
-                key = str(row.get("key") or "")
-                if not key:
-                    continue
-                rows_by_person.setdefault(key, {}).setdefault(str(block_id), []).append(dict(row))
-        elif prim == "pairs":
-            for row in payload.get("pairs") or []:
-                if not isinstance(row, Mapping):
-                    continue
-                for side in ("from", "to"):
-                    key = str(row.get(side) or "")
-                    if not key:
-                        continue
-                    pairs_by_person.setdefault(key, {}).setdefault(str(block_id), []).append(dict(row))
-        elif prim == "record":
-            records.append(
-                dict(payload, id=str(block_id), name=spec["name"], designUnit=spec["designUnit"])
-            )
-
-    return {
-        "specs": specs,
-        "rows": rows_by_person,
-        "pairs": pairs_by_person,
-        "records": records,
-    }
+    text = str(uin or "").strip()
+    if text.isdigit():
+        return "0" + text.zfill(12)
+    return "1" + str(key or "")
 
 
 def _volume_ranks(senders: Sequence[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
@@ -505,75 +604,89 @@ def _volume_ranks(senders: Sequence[Mapping[str, Any]]) -> Dict[str, Dict[str, A
     return out
 
 
-def _bests_for(items: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
-    """这个人进过前三的分析项。旧「榜」已经并进 207 个分析项，这里只是
-    把已有行按名次挑一遍 —— 不重新算任何东西。"""
+def _scrub_cells(cells: Mapping[str, Any], mapping: Mapping[str, str]) -> None:
+    """hmac 档：把格子里的身份痕迹换掉（原地改）。
 
-    out: List[Dict[str, Any]] = []
-    for item in items:
-        for row in item.get("rows") or []:
-            if not isinstance(row, Mapping):
-                continue
-            rank = row.get("rank")
-            if not isinstance(rank, int) or rank > 3:
-                continue
-            out.append(
-                {
-                    "id": str(item.get("id") or ""),
-                    "name": str(item.get("name") or ""),
-                    "unit": str(item.get("unit") or ""),
-                    "rank": rank,
-                    "value": row.get("value"),
-                    "display": str(row.get("display") or ""),
-                }
-            )
-    out.sort(key=lambda row: (row["rank"], row["id"]))
-    return out
+    两处会漏：
 
+    * x 列里存的是**别人的主键**（rel.oneArrow 的 to、person.twin 的 like）；
+    * d 列里嵌着号码（person.avatar 的「号 12345」，是文本不是主键，值比对不上）。
 
-def _items_for(indexed: Mapping[str, Any], key: str) -> List[Dict[str, Any]]:
-    """这个人的分析项行，按报告里的块序。"""
-
-    specs = indexed.get("specs") or {}
-    rows_map = indexed.get("rows") or {}
-    pairs_map = indexed.get("pairs") or {}
-
-    out: List[Dict[str, Any]] = []
-    for block_id, spec in specs.items():
-        if spec.get("prim") == "record":
-            continue
-        rows = list((rows_map.get(key) or {}).get(block_id) or [])
-        pairs = list((pairs_map.get(key) or {}).get(block_id) or [])
-        if not rows and not pairs:
-            continue
-        entry = dict(spec)
-        if rows:
-            entry["rows"] = rows
-        if pairs:
-            entry["pairs"] = pairs
-        out.append(entry)
-    return out
-
-
-def _records_for(indexed: Mapping[str, Any], name: str, aliases: Sequence[str]) -> List[Dict[str, Any]]:
-    """纪录类项：载荷里只有 who（显示名），所以按名字匹配。
-
-    名字可能撞（两个人同名），但纪录项本身是全群唯一的「谁做到了什么」，
-    撞名时两边都会看到 —— 这是可接受的，因为另一条路（不展示）会让真作者
-    拿不到自己的纪录。
+    pid 键本身是整数下标，与身份无关，不能一起换 —— 否则「pid 恰好等于某个
+    群友的号」时整张表会错位。
     """
 
-    names = {str(name or "")} | {str(x) for x in aliases if str(x or "").strip()}
-    names.discard("")
-    out: List[Dict[str, Any]] = []
-    for record in indexed.get("records") or []:
-        who = str(record.get("who") or "")
-        if not who or who not in names:
-            continue
-        row = dict(record)
-        row.pop("prim", None)
-        out.append(row)
+    order = sorted((value for value in mapping if value), key=len, reverse=True)
+    for column in cells.values():
+        extras = column.get("x")
+        if isinstance(extras, Mapping):
+            column["x"] = {pid: _scrub_identity(value, mapping) for pid, value in extras.items()}
+        displays = column.get("d")
+        if isinstance(displays, list):
+            column["d"] = [_scrub_text(value, mapping, order) for value in displays]
+
+
+def _scrub_text(text: Any, mapping: Mapping[str, str], order: Sequence[str]) -> Any:
+    """把显示串里出现的身份值换成地址（长串优先，避免短串先吃掉长串）。"""
+
+    if not isinstance(text, str) or not text:
+        return text
+    if text in mapping:
+        return mapping[text]
+    out = text
+    for value in order:
+        if value in out:
+            out = out.replace(value, mapping[value])
     return out
+
+
+#: 这些字段名一律抹空（不是换成地址）：留着地址等于告诉别人「这一格原本
+#: 是个号码」，而地址本来就挂在 persons 的 key 上。
+_HMAC_UIN_FIELDS = ("uin",)
+
+#: 显示类字段一律**不换**：它们装的是给人看的昵称与文案，不是身份。按值替换
+#: 如果不豁免这些，一个人的昵称恰好等于自己的假名时会被换成地址，卡片的标题
+#: 就变成一串 hex（第一次实现就踩了这个）。
+_HMAC_TEXT_FIELDS = (
+    "name",
+    "display",
+    "title",
+    "desc",
+    "who",
+    "text",
+    "label",
+    "note",
+    "lede",
+    "glyph",
+    "accent",
+    "unit",
+)
+
+
+def _scrub_identity(node: Any, mapping: Mapping[str, str]) -> Any:
+    """把值里所有「等于某人身份」的字符串换成地址。
+
+    为什么按**值**换而不是按字段名换：第一次实现是列白名单（key / sender_key /
+    from / to / uin），结果 `social.attachment` 的行里还有一个 target 字段带着
+    号码，白名单漏了它。改成「值等于已知号码或已知假名就换掉」之后，任何新加的
+    字段都自动被覆盖 —— 漏一处的代价是整份「加密」包被破，所以宁可换得宽一点。
+    """
+
+    if isinstance(node, Mapping):
+        out: Dict[str, Any] = {}
+        for name, value in node.items():
+            if name in _HMAC_UIN_FIELDS and isinstance(value, str):
+                out[name] = ""
+            elif name in _HMAC_TEXT_FIELDS:
+                out[name] = _scrub_identity(value, mapping)
+            elif isinstance(value, str) and value in mapping:
+                out[name] = mapping[value]
+            else:
+                out[name] = _scrub_identity(value, mapping)
+        return out
+    if isinstance(node, list):
+        return [_scrub_identity(item, mapping) for item in node]
+    return node
 
 
 def _int_of(value: Any) -> int:
@@ -581,11 +694,3 @@ def _int_of(value: Any) -> int:
         return int(value or 0)
     except (TypeError, ValueError):
         return 0
-
-
-def _share_text(value: int, total: int) -> str:
-    """这个人占全群消息的百分比。总数为 0 时给空串（不编 0.0%）。"""
-
-    if not total or value <= 0:
-        return ""
-    return "%.1f%%" % (100.0 * float(value) / float(total))
