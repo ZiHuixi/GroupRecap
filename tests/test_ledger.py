@@ -44,6 +44,82 @@ NOT_DESC: Dict[str, str] = {
 }
 
 
+
+
+def _three_messages():
+    """三个人各一条文本消息 —— build_insights 端到端用例的输入。"""
+
+    messages = [
+        msg(msg_id="m1", seq=1, ts=TS_2026_10_27_0600Z, sender=user("10001", "甲"), elements=[text_element("早")]),
+        msg(msg_id="m2", seq=2, ts=TS_2026_10_27_0600Z, sender=user("10002", "乙"), elements=[text_element("中")]),
+        msg(msg_id="m3", seq=3, ts=TS_2026_10_27_0600Z, sender=user("10003", "丙"), elements=[text_element("晚")]),
+    ]
+    return build(messages)
+
+# --------------------------------------------------------- rank_rows 自动收
+
+
+def test_rank_rows_把整张表交给台账() -> None:
+    """榜单只留前 top 名，台账要每一个人 ——「没发过 = 0」不是缺失。"""
+
+    ctx = _ctx_three()
+    ctx.current_item = "msg.count"
+    rows = insights_base.rank_rows(ctx, {"10001": 5, "10002": 3, "10003": 0}, unit="条", top=1)
+    assert len(rows) == 1
+    entry = ctx.build_ledger()["msg.count"]
+    assert entry["v"] == {"10001": 5, "10002": 3, "10003": 0}
+    assert "n" not in entry
+
+
+def test_rank_rows_补齐_scored_里没有的人() -> None:
+    """传进来的 scored 漏了人也照样补 0 —— 台账的名单是 ctx 全员。"""
+
+    ctx = _ctx_three()
+    ctx.current_item = "msg.count"
+    insights_base.rank_rows(ctx, {"10001": 5})
+    assert ctx.build_ledger()["msg.count"]["v"] == {"10001": 5, "10002": 0.0, "10003": 0.0}
+
+
+def test_rank_rows_的_fmt_进了_d_列() -> None:
+    """榜单与人页用同一份格式化函数，d 列只在和默认拼法不同时存。"""
+
+    ctx = _ctx_three()
+    ctx.current_item = "time.night"
+    insights_base.rank_rows(ctx, {"10001": 0.5, "10002": 0.25, "10003": 0.0}, unit="", fmt=insights_base.pct)
+    entry = ctx.build_ledger()["time.night"]
+    assert entry["d"]["10001"] == "50.0%"
+    assert entry["d"]["10003"] == "0.0%"
+
+
+def test_群级项不写台账() -> None:
+    """current_item 不是个人向时 rank_rows 的 offer 必须是空操作。"""
+
+    ctx = _ctx_three()
+    insights_base.rank_rows(ctx, {"10001": 5})
+    assert ctx.build_ledger() == {}
+
+
+def test_真跑一遍个人项_台账里有全部人() -> None:
+    """端到端：真跑 msg.count，台账必须覆盖全部三个人、且与榜单前名对得上。"""
+
+    kept, identity = _three_messages()
+    result = insights_base.build_insights(kept, identity, only=["msg.count"])
+    assert result.order == ["msg.count"]
+    entry = result.ledger["msg.count"]
+    assert set(entry["v"]) == {"10001", "10002", "10003"}
+    rows = result.blocks["msg.count"]["payload"]["rows"]
+    for row in rows:
+        assert entry["v"][row["key"]] == row["value"]
+
+
+def test_跑群级项时台账是空的() -> None:
+    """群级项照样出榜，但一格也不该进台账。"""
+
+    kept, identity = _three_messages()
+    result = insights_base.build_insights(kept, identity, only=["group.profile"])
+    assert result.ledger == {}
+
+
 # --------------------------------------------------------------- 清单标记
 
 
