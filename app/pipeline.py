@@ -325,7 +325,7 @@ class RunCache:
     #: 原样搬过来（见 base.build_insights 的 changed / reuse 参数）。
     insights_changed: Set[str] = field(default_factory=set)
     #: 与 blocks 同生命周期：算过分析项就一定有台账（哪怕空 dict）。项级复用时
-    #: 也要把它搬过来，否则重算一层梗参数就会把 76 项的个人数据全丢成空表。
+    #: 也要把它搬过来，否则重算一层梗参数就会把 165 项的个人数据全丢成空表。
     ledger: Any = None
 
     #: 与 blocks 同生命周期：shape 也随分析项一起算出来，项级复用时要一起搬。
@@ -968,7 +968,7 @@ def run_analysis(
         #: 全命，但那样还得白付 ctx 构造的 0.47 秒。
         blocks_payload = cache.blocks
         #: 台账与 blocks 同生命周期，整层搬走时一起搬 —— 否则「只改了群名再跑」
-        #: 这种最轻的重算会把 76 项个人数据全丢成空表。
+        #: 这种最轻的重算会把 165 项个人数据全丢成空表。
         if isinstance(cache.ledger, dict):
             ledger_payload = cache.ledger
         if isinstance(cache.shape, dict):

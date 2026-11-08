@@ -439,7 +439,7 @@ def test_个人项不进_group_items() -> None:
 
 
 def test_台账里的项一个都不丢() -> None:
-    """清单里的 76 个个人项，台账给了几个就出几个 —— 顺序按清单。"""
+    """清单里的 165 个个人项，台账给了几个就出几个 —— 顺序按清单。"""
 
     wanted = [item_id for item_id in registry.PERSON_IDS[:5]]
     items = {item_id: _block(item_id) for item_id in wanted}
