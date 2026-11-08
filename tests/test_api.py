@@ -2460,3 +2460,54 @@ def test_layout_rejects_a_non_object_body(api, report):
     resp = api.client.post("/api/layout/%s" % report_id, json=[1, 2, 3])
     assert resp.status_code == 400
 
+
+# ============================================================ 18. gzip
+
+
+def test_大响应默认走_gzip(api, report):
+    """报告体不带压缩是几 MB 的 JSON；本地服务也得省这一趟。"""
+
+    report_id, _ = report
+    resp = api.client.get(
+        "/api/report/%s" % report_id, headers={"Accept-Encoding": "gzip"}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.headers.get("content-encoding") == "gzip"
+    #: 解压出来仍然是一份完整的报告（TestClient 会自动解压）
+    assert resp.json()["report_id"] == report_id
+
+
+def test_个人页单卡也走_gzip(api, report):
+    """2000 人时个人切片是几百 KB，压缩比最高的一档。
+
+    这里用单卡接口而非名单接口：名单只有几十行、不到阈值，测它等于测不到。
+    """
+
+    report_id, _ = report
+    listing = _persons_listing(api, report_id)
+    address, _row = _first_address(listing)
+    resp = api.client.get(
+        "/api/persons/%s/%s" % (report_id, address),
+        headers={"Accept-Encoding": "gzip"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.headers.get("content-encoding") == "gzip"
+
+
+def test_小响应不压缩(api):
+    """几十字节的健康检查压了反而更大 —— 阈值之下必须原样回。"""
+
+    resp = api.client.get("/api/health", headers={"Accept-Encoding": "gzip"})
+    assert resp.status_code == 200
+    assert resp.headers.get("content-encoding") is None
+
+
+def test_客户端不接受_gzip_时不压缩(api, report):
+    """协商是双向的：没写 Accept-Encoding 的客户端不能收到 gzip 字节流。"""
+
+    report_id, _ = report
+    resp = api.client.get(
+        "/api/report/%s" % report_id, headers={"Accept-Encoding": "identity"}
+    )
+    assert resp.status_code == 200
+    assert resp.headers.get("content-encoding") is None
