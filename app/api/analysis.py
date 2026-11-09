@@ -4,21 +4,26 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+import asyncio
+import logging
+import time
 from copy import deepcopy
 from datetime import datetime
 from datetime import timezone, timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, Body, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from ..declare.analysis import validate_analysis, fingerprint
-from ..declare.params import PARAMS
+from ..declare.params import PARAMS, effective_values
+from ..declare.input_settings import FILTER_SPECS, input_settings as normalize_settings
 from ..declare.privacy import schema_for
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.sources import effective_keys
 from ..infra import analysis_store
+from ..infra.jobs import start_task
 from ..ingest.identity import build_identity_index
 from ..ingest.qce import load_export
 from ..ingest.privacy import PrivacyPolicy, build_alias_map
@@ -140,9 +145,21 @@ def _session(request, snapshot, settings_changes=None):
     return session
 
 
-def _compute_publish(request, session, analysis_id, *, previous=None, changes=None, item_ids=None, upload_id=None, policy=None):
+def _compute_publish(request, session, analysis_id, **kwargs):
+    with request.app.state.analysis_input_lock:
+        request.app.state.db.reserve_analysis_input(analysis_id, kwargs.get("upload_id") or analysis_id)
     try:
-        snapshot = session.run(analysis_id, previous=previous, changes=changes, item_ids=item_ids)
+        return _calculate_publish(request, session, analysis_id, **kwargs)
+    except Exception:
+        with request.app.state.analysis_input_lock:
+            request.app.state.db.release_analysis_input(analysis_id)
+        raise
+
+
+def _calculate_publish(request, session, analysis_id, *, previous=None, changes=None, item_ids=None, upload_id=None, policy=None, progress=None, should_stop=None):
+    try:
+        snapshot = session.run(analysis_id, previous=previous, changes=changes, item_ids=item_ids,
+                               progress=progress, should_stop=should_stop)
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
     snapshot["provenance"]["uploadId"] = upload_id or analysis_id
@@ -159,11 +176,21 @@ def _compute_publish(request, session, analysis_id, *, previous=None, changes=No
     if config:
         request.app.state.db.save_analysis_config(analysis_id, config)
     try:
-        analysis_store.publish(request.app.state.paths.analyses, published)
+        if should_stop and should_stop():
+            raise InterruptedError("Analysis cancelled")
+        target = analysis_store.publish(request.app.state.paths.analyses, published)
     except Exception:
         if config:
             request.app.state.db.delete_analysis_config(analysis_id)
         raise
+    try:
+        group = published["group"]
+        request.app.state.db.upsert_report({"id": analysis_id, "group_name": group["name"], "group_id": group["id"],
+            "title": (group["name"] or "本群") + " · 年度报告", "total_messages": group["totalMessages"],
+            "analyzed_messages": group["analyzedMessages"], "json_path": str(target), "json_bytes": target.stat().st_size,
+            "generated_at": published["createdAt"]})
+    except Exception:
+        logging.getLogger(__name__).exception("Published analysis could not be indexed")
     return published
 
 
@@ -176,14 +203,14 @@ def catalog():
              for item in ITEMS_BY_ID.values()]}
 
 
-@router.post("/sync")
-async def analyze(request: Request, file: UploadFile = File(...), params: str = Form("{}"),
-                  input_settings: str = Form("{}"), privacy: str = Form("{}")):
+async def _prepare_upload(request, file, params, input_settings, privacy):
     if not (file.filename or "").lower().endswith(".json"):
         raise HTTPException(400, "请选择 QCE JSON 导出文件")
     raw = await file.read(512 * 1024 * 1024 + 1)
     if len(raw) > 512 * 1024 * 1024:
         raise HTTPException(413, "导出文件超过 512 MiB")
+    if not raw:
+        raise HTTPException(400, "导出文件是空的")
     try:
         changes = json.loads(params)
         settings = json.loads(input_settings)
@@ -193,27 +220,182 @@ async def analyze(request: Request, file: UploadFile = File(...), params: str = 
     except (ValueError, TypeError):
         raise HTTPException(400, "参数必须是 {itemId: {key: value}}") from None
     policy = _policy(policy_value)
+    try:
+        settings = normalize_settings(settings)
+        for item_id, values in changes.items():
+            if item_id not in ITEMS_BY_ID:
+                raise ValueError("没有这个分析项：" + item_id)
+            effective_values(effective_keys(ITEMS_BY_ID[item_id]), changes=values)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
     analysis_id = _identity()
     path = analysis_store.analysis_path(request.app.state.paths.uploads, analysis_id)
     path.write_bytes(raw)
+    return analysis_id, path, "sha256:" + hashlib.sha256(raw).hexdigest(), changes, settings, policy
+
+
+def _uploaded_session(path, raw_fingerprint, settings):
     try:
-        export = await run_in_threadpool(load_export, str(path))
+        export = load_export(str(path))
     except (ValueError, KeyError, TypeError):
         path.unlink(missing_ok=True)
         raise HTTPException(400, "不能解析这份 QCE 导出文件") from None
     try:
-        session = AnalysisSession(export, build_identity_index(export.messages), "sha256:" + hashlib.sha256(raw).hexdigest(),
+        session = AnalysisSession(export, build_identity_index(export.messages), raw_fingerprint,
                                   input_settings=settings)
     except ValueError as error:
         path.unlink(missing_ok=True)
         raise HTTPException(400, str(error)) from None
     session.preprocessing.graph.resource_resolver = _dictionary_fingerprints
+    return session
+
+
+@router.post("/sync")
+async def analyze(request: Request, file: UploadFile = File(...), params: str = Form("{}"),
+                  input_settings: str = Form("{}"), privacy: str = Form("{}")):
+    analysis_id, path, raw_fingerprint, changes, settings, policy = await _prepare_upload(request, file, params, input_settings, privacy)
+    session = await run_in_threadpool(_uploaded_session, path, raw_fingerprint, settings)
     return await run_in_threadpool(_compute_publish, request, session, analysis_id, changes=changes, policy=policy)
+
+
+@router.post("")
+async def start_analysis(request: Request, file: UploadFile = File(...), params: str = Form("{}"),
+                         input_settings: str = Form("{}"), privacy: str = Form("{}")):
+    analysis_id, path, raw_fingerprint, changes, settings, policy = await _prepare_upload(request, file, params, input_settings, privacy)
+    def work(job):
+        job.stage, job.message = "load", "正在读取导出文件"
+        job.push("progress", job.snapshot())
+        session = _uploaded_session(path, raw_fingerprint, settings)
+        def progress(item_id, index, total):
+            job.stage = "measure" if item_id else "publish"
+            job.message = "正在分析：" + ITEMS_BY_ID[item_id].name if item_id else "正在校验并保存分析"
+            job.progress = .05 + .9 * index / max(total, 1)
+            job.push("progress", job.snapshot())
+        snapshot = _compute_publish(request, session, analysis_id, changes=changes, policy=policy,
+                                    progress=progress, should_stop=job.cancel_flag.is_set)
+        target = analysis_store.analysis_path(request.app.state.paths.analyses, analysis_id)
+        job.json_path, job.json_bytes = str(target), target.stat().st_size
+        return {"analysisId": snapshot["analysisId"]}
+    start_task(request.app.state.analysis_jobs, analysis_id, work)
+    return {"analysisId": analysis_id, "stage": "queued"}
+
+
+@router.get("")
+def list_analyses(request: Request, limit: int = Query(50, ge=1, le=500)):
+    root = request.app.state.paths.analyses.resolve()
+    rows = [row for row in request.app.state.db.list_reports(limit=500)
+            if Path(row["json_path"]).parent.resolve() == root]
+    known = {row["id"] for row in rows}
+    for path in sorted(root.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        if len(rows) >= limit:
+            break
+        if path.stem not in known:
+            try:
+                snapshot = _load(request, path.stem)
+                rows.append({"id": path.stem, "group_name": snapshot["group"]["name"], "generated_at": snapshot["createdAt"],
+                             "total_messages": snapshot["group"]["totalMessages"], "analyzed_messages": snapshot["group"]["analyzedMessages"],
+                             "json_path": str(path), "json_bytes": path.stat().st_size, "created_ts": path.stat().st_mtime})
+            except (HTTPException, OSError):
+                continue
+    rows.sort(key=lambda row: row["created_ts"], reverse=True)
+    return {"analyses": [{"analysisId": row["id"], "name": row["group_name"], "createdAt": row["generated_at"],
+                          "totalMessages": row["total_messages"], "analyzedMessages": row["analyzed_messages"],
+                          "bytes": row["json_bytes"], "exists": Path(row["json_path"]).is_file()} for row in rows[:limit]]}
+
+
+@router.get("/{analysis_id}/status")
+def analysis_status(request: Request, analysis_id: str):
+    job = request.app.state.analysis_jobs.get(analysis_id)
+    if job:
+        return dict(job.snapshot(), analysisId=analysis_id)
+    snapshot = _load(request, analysis_id)
+    return {"analysisId": snapshot["analysisId"], "stage": "done", "message": "分析已完成", "done": True, "progress": 1.0}
+
+
+@router.post("/{analysis_id}/cancel")
+def cancel_analysis(request: Request, analysis_id: str):
+    job = request.app.state.analysis_jobs.get(analysis_id)
+    if job is None:
+        return dict(analysis_status(request, analysis_id), cancelled=False)
+    if not job.done:
+        job.request_cancel()
+    return dict(job.snapshot(), analysisId=analysis_id)
+
+
+@router.get("/{analysis_id}/events")
+def analysis_events(request: Request, analysis_id: str):
+    job = request.app.state.analysis_jobs.get(analysis_id)
+    if job is None:
+        state = analysis_status(request, analysis_id)
+        return StreamingResponse(iter(["event: done\ndata: " + json.dumps(state, ensure_ascii=False) + "\n\n"]), media_type="text/event-stream")
+    async def events():
+        cursor, heartbeat, terminal_seen = 0, time.monotonic(), False
+        while True:
+            while cursor < len(job.events):
+                event, payload = job.events[cursor]
+                cursor += 1
+                terminal_seen = terminal_seen or event in ("done", "cancelled", "error")
+                yield "event: " + event + "\ndata: " + json.dumps(dict(payload, analysisId=analysis_id), ensure_ascii=False) + "\n\n"
+            if job.done:
+                if not terminal_seen:
+                    yield "event: " + job.stage + "\ndata: " + json.dumps(dict(job.snapshot(), analysisId=analysis_id), ensure_ascii=False) + "\n\n"
+                return
+            if time.monotonic() - heartbeat >= 20:
+                heartbeat = time.monotonic()
+                yield ": ping\n\n"
+            await asyncio.sleep(.15)
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @router.get("/{analysis_id}")
 def get_analysis(request: Request, analysis_id: str):
     return _load(request, analysis_id)
+
+
+@router.delete("/{analysis_id}")
+def delete_analysis(request: Request, analysis_id: str):
+    paths, db = request.app.state.paths, request.app.state.db
+    with request.app.state.analysis_input_lock:
+        snapshot = _load(request, analysis_id)
+        job = request.app.state.analysis_jobs.get(analysis_id)
+        if job and not job.done:
+            raise HTTPException(409, "请先取消正在运行的分析")
+        upload_id = snapshot["provenance"].get("uploadId", analysis_id)
+        target = analysis_store.analysis_path(paths.analyses, analysis_id)
+        try:
+            target.unlink()
+        except OSError:
+            raise HTTPException(500, "分析文件无法删除，可能正在被其他程序使用") from None
+        exports = db.list_analysis_exports(analysis_id)
+        for record in exports:
+            exported = Path(record["path"]).resolve()
+            if exported.is_relative_to(paths.exports.resolve()):
+                exported.unlink(missing_ok=True)
+        analysis_store.analysis_path(paths.plans, analysis_id).unlink(missing_ok=True)
+        db.delete_analysis_config(analysis_id)
+        db.delete_analysis_exports(analysis_id)
+        db.delete_report(analysis_id)
+        db.release_analysis_input(analysis_id)
+        retained = bool(db.analysis_input_references(upload_id))
+        # Initial migration snapshots may predate the local reference index.
+        # Unknown/corrupt artifacts conservatively retain their original input.
+        if not retained:
+            for other in paths.analyses.glob("*.json"):
+                try:
+                    data = analysis_store.read(paths.analyses, other.stem)
+                    if data.get("provenance", {}).get("uploadId", other.stem) == upload_id:
+                        retained = True
+                        break
+                except (ValueError, OSError):
+                    retained = True
+                    break
+        if not retained:
+            analysis_store.analysis_path(paths.uploads, upload_id).unlink(missing_ok=True)
+            avatar_zip = paths.uploads / (upload_id + "-avatars.zip")
+            if avatar_zip.resolve().parent == paths.uploads.resolve():
+                avatar_zip.unlink(missing_ok=True)
+        request.app.state.analysis_jobs.discard(analysis_id)
+    return {"analysisId": analysis_id, "removed": True, "inputRetained": retained}
 
 
 @router.get("/{analysis_id}/blocks")
@@ -247,6 +429,18 @@ def get_params(request: Request, analysis_id: str, item_id: str):
     return {"analysisId": analysis_id, "itemId": item_id,
             "values": snapshot.get("params", {}).get(item_id, {}),
             "specs": [PARAMS[key].as_dict() for key in effective_keys(ITEMS_BY_ID[item_id])]}
+
+
+@router.get("/{analysis_id}/params")
+def get_analysis_params(request: Request, analysis_id: str):
+    snapshot = _load(request, analysis_id)
+    return {"analysisId": analysis_id, "values": snapshot["params"],
+            "items": [{"id": item.id, "name": item.name, "domain": item.domain, "keys": list(effective_keys(item))}
+                      for item in ITEMS_BY_ID.values() if effective_keys(item)],
+            "inputSettings": snapshot["provenance"]["inputSettings"],
+            "inputSettingsRedacted": bool(snapshot["provenance"].get("inputSettingsRedacted")),
+            "redactedParams": snapshot["provenance"].get("redactedParams", []),
+            "filters": [{**spec.as_dict(), "field": field} for field, spec in FILTER_SPECS.items()]}
 
 
 def _scene(request, analysis_id, template_id, plan=None, privacy=None):
@@ -330,10 +524,18 @@ def list_exports(request: Request, analysis_id: str):
 async def reanalyze(request: Request, analysis_id: str, body: dict = Body(...)):
     if not set(body) <= {"changes", "inputSettings", "privacy"} or "changes" not in body or not isinstance(body["changes"], dict) or any(not isinstance(v, dict) for v in body["changes"].values()):
         raise HTTPException(400, "请求必须包含按分析项分组的 changes")
-    previous = _load(request, analysis_id)
-    policy = _policy(body.get("privacy", previous["privacy"]))
-    operational = _operational_snapshot(request, previous)
-    session = await run_in_threadpool(_session, request, operational, body.get("inputSettings"))
-    return await run_in_threadpool(_compute_publish, request, session, _identity(),
-             previous=operational, changes=body["changes"], policy=policy,
-             upload_id=previous["provenance"].get("uploadId", analysis_id))
+    next_id = _identity()
+    with request.app.state.analysis_input_lock:
+        previous = _load(request, analysis_id)
+        policy = _policy(body.get("privacy", previous["privacy"]))
+        operational = _operational_snapshot(request, previous)
+        upload_id = previous["provenance"].get("uploadId", analysis_id)
+        request.app.state.db.reserve_analysis_input(next_id, upload_id)
+    try:
+        session = await run_in_threadpool(_session, request, operational, body.get("inputSettings"))
+        return await run_in_threadpool(_compute_publish, request, session, next_id,
+                 previous=operational, changes=body["changes"], policy=policy, upload_id=upload_id)
+    except Exception:
+        with request.app.state.analysis_input_lock:
+            request.app.state.db.release_analysis_input(next_id)
+        raise

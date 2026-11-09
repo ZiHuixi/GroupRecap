@@ -24,12 +24,13 @@ class AnalysisSession:
                    "aliases": list(sender.aliases), "messages": counts.get(key, 0)}
                   for key, sender in self.identity.senders.items()]
 
-    def run(self, analysis_id, *, previous=None, changes=None, item_ids=None):
+    def run(self, analysis_id, *, previous=None, changes=None, item_ids=None, progress=None, should_stop=None):
         messages = self.preprocessing.messages({}, {}).kept
         roster = self.roster()
         calculation_input = fingerprint({"export": self.input_fingerprint, "settings": self.preprocessing.input_settings})
         result = self.engine.run(input_fingerprint=calculation_input, roster=roster,
-                                 previous=previous, changes=changes, item_ids=item_ids)
+                                 previous=previous, changes=changes, item_ids=item_ids,
+                                 progress=progress, should_stop=should_stop)
         dates = [datetime.fromtimestamp(m.timestamp_ms / 1000, timezone(timedelta(hours=8))).date()
                  for m in self.export.messages]
         chat = self.export.chat_info

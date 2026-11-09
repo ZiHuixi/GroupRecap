@@ -35,8 +35,8 @@ class SourceGraph:
         self.resource_resolver = None
         self.cache = {}
 
-    def resolve(self, names, params, input_fingerprint):
-        values, signatures = {}, {}
+    def signatures(self, names, params, input_fingerprint):
+        signatures = {}
         for name in source_order(names):
             decl = SOURCES[name]
             source_params = {key: params[key] for key in decl.params}
@@ -48,15 +48,26 @@ class SourceGraph:
                 "params": source_params,
                 "resources": resources,
             })
+            signatures[name] = signature
+        return signatures
+
+    def materialize(self, names, params, signatures):
+        values = {}
+        for name in source_order(names):
+            decl, signature = SOURCES[name], signatures[name]
             if signature not in self.cache:
                 if name not in self.builders:
                     raise ValueError("Missing source builder: " + name)
                 self.cache[signature] = self.builders[name](
                     {key: values[key] for key in decl.sources},
-                    source_params,
+                    {key: params[key] for key in decl.params},
                 )
-            values[name], signatures[name] = self.cache[signature], signature
-        return values, signatures
+            values[name] = self.cache[signature]
+        return values
+
+    def resolve(self, names, params, input_fingerprint):
+        signatures = self.signatures(names, params, input_fingerprint)
+        return self.materialize(names, params, signatures), signatures
 
 
 class Engine:
@@ -66,7 +77,7 @@ class Engine:
         self.catalog = ITEMS_BY_ID if catalog is None else catalog
         self.errors = {}
 
-    def run(self, *, input_fingerprint, roster, previous=None, changes=None, item_ids=None):
+    def run(self, *, input_fingerprint, roster, previous=None, changes=None, item_ids=None, progress=None, should_stop=None):
         previous, changes = previous or {}, changes or {}
         self.errors = {}
         unknown = set(changes) - set(self.catalog)
@@ -81,12 +92,16 @@ class Engine:
         params = {key: effective_values(effective_keys(self.catalog[key]),
                   previous.get("params", {}).get(key), changes.get(key)) for key in wanted}
         measures, results, reused = {}, {}, []
-        for key in wanted:
+        for index, key in enumerate(wanted):
+            if should_stop and should_stop():
+                raise InterruptedError("Analysis cancelled")
+            if progress:
+                progress(key, index, len(wanted))
             item = self.catalog[key]
             revisions = {name: output.schemaRevision for name, output in item.outputs.items()}
             result = {"computeRevision": item.computeRevision, "outputRevisions": revisions}
             try:
-                sources, signatures = self.graph.resolve(item.sources, params[key], input_fingerprint)
+                signatures = self.graph.signatures(item.sources, params[key], input_fingerprint)
                 signature = fingerprint({"item": key, "revision": item.computeRevision,
                     "outputs": revisions, "input": input_fingerprint, "params": params[key],
                     "sources": {name: signatures[name] for name in item.sources},
@@ -101,6 +116,7 @@ class Engine:
                 if key not in self.computations:
                     results[key] = dict(result, status="skipped", reasonCode="implementation_unavailable")
                     continue
+                sources = self.graph.materialize(item.sources, params[key], signatures)
                 writer = Emit(item, roster)
                 for output_id, output in item.outputs.items():
                     if output.enabledWhen and not params[key].get(output.enabledWhen, False):
@@ -115,6 +131,10 @@ class Engine:
                 # Never store arbitrary exception strings: they may include user text or paths.
                 self.errors[key] = error
                 results[key] = dict(result, status="failed", reasonCode="computation_failed")
+        if should_stop and should_stop():
+            raise InterruptedError("Analysis cancelled")
+        if progress:
+            progress("", len(wanted), len(wanted))
         return {"params": params, "measures": measures, "results": results, "reused": reused}
 
     @staticmethod

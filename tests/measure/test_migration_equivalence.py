@@ -33,6 +33,16 @@ def test_existing_personal_numeric_facts_and_distributions_survive(monkeypatch):
     for item_id, block in original.report["blocks"]["items"].items():
         if item_id.split(".", 1)[0] not in ("group", "qa"):
             continue
+        if item_id == "group.filter":
+            # The old calculator read total_input from a camelCase mapping,
+            # displaying 0 original messages. Compare against the actual
+            # filtering facts, rather than preserving that display bug.
+            checks = {row["cell"]["x"]["label"]: row["cell"] for row in snapshot["measures"][item_id]["main"]["detail"]}
+            stats = original.report["meta"]["filter"]
+            assert checks["原始条数"]["v"] == stats["totalInput"]
+            assert checks["保留条数"]["v"] == stats["kept"]
+            assert checks["剔除条数"]["v"] == stats["totalInput"] - stats["kept"]
+            continue
         writer = Emit(ITEMS_BY_ID[item_id], snapshot["roster"])
         runtime.emit_calculator_result(None, writer, block["payload"])
         assert writer.commit()[0] == snapshot["measures"][item_id], item_id

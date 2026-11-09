@@ -29,6 +29,10 @@ def select(measure, output, roster, override=None, ops=None):
     rows = []
     for key, cell in measure.get("rows", {}).items():
         value = cell.get("v")
+        if output.prim == "rank" and cell.get("state") in ("insufficient", "not_applicable"):
+            continue
+        if output.prim != "person" and rule["filter"] in ("nonzero", "positive") and not numeric(value):
+            continue
         if numeric(value) and (rule["filter"] == "nonzero" and value == 0 or rule["filter"] == "positive" and value <= 0):
             continue
         row = {"key": key, **deepcopy(cell)}

@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 from typing import Optional
 
@@ -30,6 +31,7 @@ from .api.analysis import router as analysis_router
 from .infra import db as db_module
 from .infra import log as log_module
 from .infra import paths as paths_module
+from .infra.jobs import JobRegistry
 
 
 def create_app(data_dir: Optional[str] = None) -> FastAPI:
@@ -47,6 +49,8 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
     #: 本 app 自己的数据目录与数据库；接口层优先用它（见 api/reports.py 的 _paths）
     app.state.paths = data_paths
     app.state.db = database
+    app.state.analysis_jobs = JobRegistry()
+    app.state.analysis_input_lock = threading.RLock()
 
     #: 报告体与分析项都是几 MB 的 JSON，个人切片（2000 人）也有几百 KB。
     #: 本机回环也吃这一趟：序列化后压缩比常在 10 倍以上，而解压是浏览器的事。

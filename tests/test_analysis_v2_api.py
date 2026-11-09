@@ -3,6 +3,9 @@ from copy import deepcopy
 import json
 import hashlib
 import re
+import time
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -10,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app.infra import analysis_store
 from app.server import create_app
+from app.measure.analysis import AnalysisSession
 from tests._helpers import leaderboard_fixture, write_export
 
 
@@ -179,3 +183,161 @@ def test_native_exports_are_tracked_and_privacy_is_part_of_their_identity(tmp_pa
         assert client.get(f"/api/analysis/{analysis_id}").json() == snapshot
         assert not list((root / "reports").glob("*.json"))
         assert not list((root / "candidates").rglob("*.json"))
+
+
+def _wait_job(client, analysis_id):
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        response = client.get(f"/api/analysis/{analysis_id}/status")
+        assert response.status_code == 200, response.text
+        if response.json()["done"]:
+            return response.json()
+        time.sleep(.02)
+    raise AssertionError("Analysis job did not finish")
+
+
+def test_native_background_upload_progress_history_and_restart(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    raw = write_export(source, leaderboard_fixture()).read_bytes()
+    root = tmp_path / "data"
+    with TestClient(create_app(str(root))) as client:
+        response = client.post("/api/analysis", files={"file": ("qce.json", raw)}, data={"privacy": '{"mode":"share"}'})
+        assert response.status_code == 200, response.text
+        analysis_id = response.json()["analysisId"]
+        state = _wait_job(client, analysis_id)
+        assert state["stage"] == "done" and state["progress"] == 1
+        snapshot = client.get(f"/api/analysis/{analysis_id}").json()
+        assert all(result["status"] == "ok" for result in snapshot["results"].values())
+        assert list((root / "analyses").glob("*.json")) == [root / "analyses" / (analysis_id + ".json")]
+        assert not list((root / "reports").glob("*.json"))
+        assert not list((root / "candidates").rglob("*.json"))
+        history = client.get("/api/analysis").json()["analyses"]
+        assert len(history) == 1 and history[0]["analysisId"] == analysis_id and history[0]["exists"]
+        stream = client.get(f"/api/analysis/{analysis_id}/events")
+        assert stream.status_code == 200 and stream.text.count("event: done\n") == 1
+        assert "event: progress" in stream.text and "traceback" not in stream.text
+        assert client.post(f"/api/analysis/{analysis_id}/cancel").json()["done"]
+        # Existing readers project the same facts in memory. No sidecars are
+        # manufactured when a v2 report is opened through a historical route.
+        legacy_report = client.get(f"/api/report/{analysis_id}")
+        assert legacy_report.status_code == 200, legacy_report.text
+        assert legacy_report.json()["hourDistribution"] and legacy_report.json()["weekdayDistribution"]
+        assert all(not row["uin"] for row in legacy_report.json()["senders"])
+        candidates = client.get(f"/api/candidates/{analysis_id}")
+        assert candidates.status_code == 200 and candidates.json()["blocks"]["items"]
+        persons = client.get(f"/api/persons/{analysis_id}")
+        assert persons.status_code == 200, persons.text
+        assert persons.json()["addressing"] == "key"
+        member = persons.json()["persons"][0]
+        card = client.get(f'/api/persons/{analysis_id}/{member["address"]}')
+        assert card.status_code == 200, card.text
+        data = card.json()
+        assert len(data["shape"]["hour"]) == 24 and len(data["shape"]["week"]) == 7
+        assert data["person"]["volume_rank"]["value"] == member["count"]
+        assert len(data["cells"]) > 150
+        assert not list((root / "reports").glob("*.json"))
+        assert not list((root / "candidates").rglob("*.json"))
+    with TestClient(create_app(str(root))) as restarted:
+        assert restarted.get(f"/api/analysis/{analysis_id}/status").json()["done"]
+        assert "event: done" in restarted.get(f"/api/analysis/{analysis_id}/events").text
+
+
+def test_cancelling_native_job_publishes_no_partial_snapshot(tmp_path, monkeypatch):
+    source = tmp_path / "source"
+    source.mkdir()
+    raw = write_export(source, leaderboard_fixture()).read_bytes()
+    entered, release = threading.Event(), threading.Event()
+    original = AnalysisSession.run
+    def held_run(self, *args, **kwargs):
+        entered.set()
+        assert release.wait(10)
+        return original(self, *args, **kwargs)
+    monkeypatch.setattr(AnalysisSession, "run", held_run)
+    root = tmp_path / "data"
+    with TestClient(create_app(str(root))) as client:
+        response = client.post("/api/analysis", files={"file": ("qce.json", raw)})
+        assert response.status_code == 200
+        analysis_id = response.json()["analysisId"]
+        try:
+            assert entered.wait(5)
+            assert client.post(f"/api/analysis/{analysis_id}/cancel").json()["cancelling"]
+        finally:
+            release.set()
+        state = _wait_job(client, analysis_id)
+        assert state["cancelled"] and state["stage"] == "cancelled"
+        assert not list((root / "analyses").glob("*.json"))
+        stream = client.get(f"/api/analysis/{analysis_id}/events")
+        assert "event: cancelled" in stream.text and '"done": true' in stream.text
+
+
+def test_background_parse_errors_expose_no_input_details(tmp_path):
+    with TestClient(create_app(str(tmp_path / "data"))) as client:
+        response = client.post("/api/analysis", files={"file": ("secret-name.json", b'raw-secret-input')})
+        assert response.status_code == 200
+        analysis_id = response.json()["analysisId"]
+        state = _wait_job(client, analysis_id)
+        assert state["stage"] == "error" and state["error"]
+        stream = client.get(f"/api/analysis/{analysis_id}/events").text
+        assert "raw-secret-input" not in stream and "secret-name" not in stream and "traceback" not in stream
+        assert client.get(f"/api/analysis/{analysis_id}").status_code == 404
+
+
+def test_deletion_preserves_shared_input_until_the_last_snapshot_is_removed(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    raw = write_export(source, leaderboard_fixture()).read_bytes()
+    root = tmp_path / "data"
+    app = create_app(str(root))
+    with TestClient(app) as client:
+        first = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)}, data={
+            "privacy": '{"mode":"share"}', "input_settings": '{"filters":{"exclude_uins":["10001"]}}'}).json()
+        first_id = first["analysisId"]
+        second = client.post(f"/api/analysis/{first_id}/reanalyze", json={"changes": {}}).json()
+        second_id = second["analysisId"]
+        exported = client.post(f"/api/analysis/{first_id}/exports", json={}).json()
+        original_input = root / "uploads" / (first_id + ".json")
+        assert app.state.db.analysis_input_references(first_id) == 2
+        removed = client.delete(f"/api/reports/{first_id}")
+        assert removed.status_code == 200, removed.text
+        assert removed.json()["inputRetained"] and original_input.is_file()
+        assert not Path(exported["path"]).exists()
+        assert app.state.db.get_analysis_config(first_id) is None
+        assert not app.state.db.list_analysis_exports(first_id)
+        third = client.post(f"/api/analysis/{second_id}/reanalyze", json={"changes": {}})
+        assert third.status_code == 200, third.text
+        third_id = third.json()["analysisId"]
+        assert client.delete(f"/api/analysis/{second_id}").json()["inputRetained"]
+        last = client.delete(f"/api/analysis/{third_id}")
+        assert last.status_code == 200 and not last.json()["inputRetained"]
+        assert not original_input.exists()
+        assert client.get("/api/analysis").json()["analyses"] == []
+
+
+def test_deleting_parent_during_reanalysis_keeps_the_input_lease(tmp_path, monkeypatch):
+    source = tmp_path / "source"
+    source.mkdir()
+    raw = write_export(source, leaderboard_fixture()).read_bytes()
+    root = tmp_path / "data"
+    with TestClient(create_app(str(root))) as client:
+        first_id = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)}).json()["analysisId"]
+        entered, release = threading.Event(), threading.Event()
+        original = AnalysisSession.run
+        def held(self, *args, **kwargs):
+            entered.set()
+            assert release.wait(10)
+            return original(self, *args, **kwargs)
+        monkeypatch.setattr(AnalysisSession, "run", held)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(client.post, f"/api/analysis/{first_id}/reanalyze", json={"changes": {}})
+            try:
+                assert entered.wait(5)
+                deleted = client.delete(f"/api/analysis/{first_id}")
+                assert deleted.status_code == 200 and deleted.json()["inputRetained"]
+                assert (root / "uploads" / (first_id + ".json")).is_file()
+            finally:
+                release.set()
+            second = future.result(timeout=10)
+            assert second.status_code == 200, second.text
+        assert client.delete(f'/api/analysis/{second.json()["analysisId"]}').json()["removed"]
+        assert not list((root / "uploads").glob("*.json"))

@@ -1,7 +1,11 @@
 // params: HTTP resource functions and their response readers.
 import type { ParamsPayload, ReanalyzeResult } from '../types'
 import { API_BASE, ApiError, asRecord, readError, requestJSON } from './http'
-import type { Analysis, InputSettings, ItemParameters, ItemParams, Privacy } from '../types/analysis'
+import type { Analysis, AnalysisParameters, InputSettings, ItemParameters, ItemParams, Privacy } from '../types/analysis'
+
+export function fetchAnalysisParameters(id: string): Promise<AnalysisParameters> {
+  return requestJSON('/analysis/' + encodeURIComponent(id) + '/params')
+}
 
 export function fetchItemParameters(id: string, itemId: string): Promise<ItemParameters> {
   return requestJSON('/analysis/' + encodeURIComponent(id) + '/params/' + encodeURIComponent(itemId))

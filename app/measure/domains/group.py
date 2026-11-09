@@ -163,7 +163,7 @@ def _filter(ctx: InsightContext, out) -> None:
     if stats is None:
         return None
     raw = stats.as_dict() if hasattr(stats, "as_dict") else {}
-    total_input = int(raw.get("total_input", 0) or 0)
+    total_input = int(raw.get("totalInput", raw.get("total_input", 0)) or 0)
     kept = int(raw.get("kept", 0) or 0)
     dropped = raw.get("dropped") or {}
     drop_total = sum(int(v or 0) for v in dropped.values()) if isinstance(dropped, dict) else 0

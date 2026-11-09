@@ -964,6 +964,18 @@ async function onReanalyzed() {
   await load()
 }
 
+async function onAnalysisCreated(id: string) {
+  cancelSaveTimer()
+  try {
+    const copiedPlan = touched.value ? normalizePlan(plan.value, templateId.value) : null
+    await savePlan(id, copiedPlan)
+    dirtyParams.value = []
+    await router.push('/select/' + encodeURIComponent(id))
+  } catch (cause) {
+    error.value = '新分析已生成，版式未能保存：' + (cause instanceof Error ? cause.message : String(cause))
+  }
+}
+
 /* ---------------------------------------------------------------- 存 plan */
 
 const saving = ref(false)
@@ -1202,6 +1214,7 @@ const totalMessages = computed(() => Number(meta.value.total_messages ?? 0) || 0
       :report-id="reportId"
       :disabled="exporting"
       @done="onReanalyzed"
+      @created="onAnalysisCreated"
       @dirty="dirtyParams = $event"
     />
 

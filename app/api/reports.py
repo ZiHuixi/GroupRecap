@@ -70,6 +70,10 @@ from ..infra import heartbeat
 from ..infra import lifecycle
 from ..infra import log as log_module
 from ..infra import paths as paths_module
+from ..infra import analysis_store
+from ..declare.analysis import validate_analysis
+from ..view.report import report as analysis_report
+from ..view.legacy_persons import persons as analysis_persons
 from ..ingest.privacy import MODE_FIELDS
 from ..core import params as params_module
 from ..pipeline import (
@@ -138,6 +142,18 @@ def _database(request: Optional[Request] = None):
 
 def _bad(message: str, status: int = 400) -> HTTPException:
     return HTTPException(status_code=status, detail=message)
+
+
+def _native_snapshot(report_id, request=None):
+    try:
+        path = analysis_store.analysis_path(_paths(request).analyses, report_id)
+        if not path.is_file():
+            return None
+        snapshot = analysis_store.read(_paths(request).analyses, report_id)
+        validate_analysis(snapshot)
+        return snapshot
+    except (ValueError, OSError, KeyError, TypeError):
+        raise _bad("分析数据不兼容或已损坏，需要重新分析", 409) from None
 
 
 #: 只允许这些主机来源打「请退出」这种有副作用的本地接口。
@@ -706,7 +722,7 @@ async def list_reports(request: Request, limit: int = 50) -> Dict[str, Any]:
 
     known = {str(row.get("id") or "") for row in rows}
     try:
-        on_disk = len(list(data_paths.reports.glob("*.json")))
+        on_disk = len(list(data_paths.reports.glob("*.json"))) + len(list(data_paths.analyses.glob("*.json")))
     except OSError:
         on_disk = 0
 
@@ -714,7 +730,7 @@ async def list_reports(request: Request, limit: int = 50) -> Dict[str, Any]:
     if len(rows) < limit:
         try:
             extra = sorted(
-                (p for p in data_paths.reports.glob("*.json") if p.stem not in known),
+                (p for folder in (data_paths.reports, data_paths.analyses) for p in folder.glob("*.json") if p.stem not in known),
                 key=lambda item: item.stat().st_mtime,
                 reverse=True,
             )[: limit - len(rows)]
@@ -746,6 +762,9 @@ async def list_reports(request: Request, limit: int = 50) -> Dict[str, Any]:
     for row in rows:
         report_id = str(row.get("id") or "")
         path = data_paths.reports / (report_id + ".json")
+        native_path = data_paths.analyses / (report_id + ".json")
+        if native_path.is_file():
+            path = native_path
         try:
             exists = path.is_file()
         except OSError:  # pragma: no cover
@@ -778,6 +797,10 @@ async def delete_report(report_id: str, request: Request) -> Dict[str, Any]:
     """
 
     path = _report_path(report_id, request)
+    if _native_snapshot(report_id, request) is not None:
+        from .analysis import delete_analysis
+        deleted = delete_analysis(request, report_id)
+        return dict(deleted, ok=True, report_id=report_id, file_removed=True, index_removed=True)
 
     file_removed = False
     try:
@@ -1216,6 +1239,10 @@ def _load_report(report_id: str, request: Request) -> Dict[str, Any]:
     内存兜底覆盖的是「任务刚跑完、json 还在写」那个窗口。
     """
 
+    _report_path(report_id, request)  # Preserve the legacy route's identity validation.
+    native = _native_snapshot(report_id, request)
+    if native is not None:
+        return analysis_report(native)
     path = _report_path(report_id, request)
     if path.exists():
         try:
@@ -1733,6 +1760,9 @@ def _load_candidates(report_id: str, request: Optional[Request] = None) -> Dict[
 
     if not _REPORT_ID_RE.match(str(report_id or "")):
         raise _bad("没有这个报告: %s" % report_id, 404)
+    native = _native_snapshot(report_id, request)
+    if native is not None:
+        return analysis_report(native, top=200)
     try:
         return candidates_module.read_candidate(_paths(request).candidates, report_id)
     except FileNotFoundError as exc:
@@ -1808,6 +1838,9 @@ def _load_persons(report_id: str, request: Optional[Request] = None) -> Dict[str
     if not _REPORT_ID_RE.match(str(report_id or "")):
         raise _bad("没有这个报告: %s" % report_id, 404)
     choice = _addressing_choice(request)
+    native = _native_snapshot(report_id, request)
+    if native is not None:
+        return analysis_persons(native, address=choice["addressing"], hmac_key=choice["hmac_key"])
     data_paths = _paths(request)
     cached = persons_module.read_persons(data_paths.candidates, report_id)
     #: 缓存只有在**档位一致**时才能用：用户把寻址从 uin 换成 hmac 之后，盘上

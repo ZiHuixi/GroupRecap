@@ -5,13 +5,19 @@ from ..declare.registry import ITEMS_BY_ID
 from ..declare.schemas import supports
 from ..view.present import present
 from ..view.ops import merge_ops
+from ..view.availability import has_payload
 from .manifest import LayoutError, accepts, source_ref
 
 
 def available(analysis, ref):
     result = analysis.get("results", {}).get(ref["itemId"], {})
     measure = analysis.get("measures", {}).get(ref["itemId"], {}).get(ref["outputId"])
-    return result.get("status") == "ok" and measure is not None and bool(measure.get("rows") or measure.get("edges") or measure.get("detail"))
+    if result.get("status") != "ok" or measure is None:
+        return False
+    output = ITEMS_BY_ID[ref["itemId"]].outputs[ref["outputId"]]
+    if not supports(output, result.get("outputRevisions", {}).get(ref["outputId"])):
+        return False
+    return has_payload(present(measure, output, analysis.get("roster", ())), output.prim)
 
 
 def paint(manifest, analysis, node):
