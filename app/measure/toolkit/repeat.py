@@ -66,6 +66,7 @@ class RepeatEvent:
     initiator_uin: str
     initiator_key: str
     first_index: int
+    participant_keys: Tuple[str, ...] = ()
 
     @property
     def sender_count(self) -> int:
@@ -226,6 +227,7 @@ def detect_repeats(
                 initiator_uin=state.initiator_uin,
                 initiator_key=state.initiator_key,
                 first_index=state.first_index,
+                participant_keys=tuple(state.seen),
             )
         )
 

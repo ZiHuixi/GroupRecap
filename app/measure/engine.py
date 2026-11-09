@@ -9,6 +9,7 @@ from ..declare.analysis import fingerprint, validate_cell
 from ..declare.params import effective_values
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.sources import SOURCES, effective_keys, source_order
+from ..declare.schemas import validate_measure
 from .emit import Emit
 
 
@@ -92,7 +93,7 @@ class Engine:
                     "roster": roster})
                 result["signature"] = signature
                 old = previous.get("results", {}).get(key, {})
-                if old.get("status") == "ok" and old.get("signature") == signature and self._complete(item, previous, key):
+                if old.get("status") == "ok" and old.get("signature") == signature and self._complete(item, previous, key, roster):
                     measures[key] = deepcopy(previous["measures"][key])
                     results[key] = deepcopy(old)
                     reused.append(key)
@@ -117,7 +118,7 @@ class Engine:
         return {"params": params, "measures": measures, "results": results, "reused": reused}
 
     @staticmethod
-    def _complete(item, previous, key):
+    def _complete(item, previous, key, roster):
         old_result = previous.get("results", {}).get(key, {})
         outputs = previous.get("measures", {}).get(key)
         if not isinstance(outputs, dict):
@@ -131,6 +132,7 @@ class Engine:
             try:
                 for cell in outputs[name].get("rows", {}).values():
                     validate_cell(cell)
+                validate_measure(decl, outputs[name], {row["pid"] if isinstance(row, dict) else row for row in roster})
             except (ValueError, TypeError, AttributeError):
                 return False
         return True

@@ -1,5 +1,6 @@
 """Named-output views and explicit diagnostics for absent/incompatible facts."""
 from ..declare.registry import ITEMS_BY_ID
+from ..declare.schemas import supports
 from .present import present
 
 
@@ -28,7 +29,7 @@ def blocks(analysis, *, items=None, output="main", rule=None):
             if measure is None:
                 diagnostics.append({"itemId": item_id, "outputId": output_id, "code": "missing_output"})
                 continue
-            if state.get("outputRevisions", {}).get(output_id) != decl.schemaRevision:
+            if not supports(decl, state.get("outputRevisions", {}).get(output_id)):
                 diagnostics.append({"itemId": item_id, "outputId": output_id, "code": "incompatible_revision"})
                 continue
             payload = present(measure, decl, analysis.get("roster", ()), rule)

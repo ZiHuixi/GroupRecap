@@ -781,7 +781,7 @@ class InsightContext:
                     ref_index = msg_by_id.get(reply.message_id)
                     if ref_index is not None:
                         target = keys[ref_index]
-                if target:
+                if target and target not in self.hidden_keys:
                     replied[target] += 1
                     if source and source != target:
                         reply_edges[(source, target)] += 1
@@ -789,7 +789,7 @@ class InsightContext:
                 if mention.at_type == 1:
                     continue
                 target = identity.key_of_mention(mention) or ""
-                if not target:
+                if not target or target in self.hidden_keys:
                     continue
                 at_received[target] += 1
                 if source and source != target:

@@ -440,7 +440,9 @@ def _repeat_net(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     edges: Counter = Counter()
     node_counts: Counter = Counter()
     for event in events:
-        participants = getattr(event, "participants", None) or getattr(event, "followers", None) or ()
+        # Display names are not graph identities: two participants may share a
+        # nickname, and privacy needs an unambiguous stable reference.
+        participants = getattr(event, "participant_keys", ())
         keys: List[str] = []
         for item in participants:
             key = item if isinstance(item, str) else getattr(item, "key", "")

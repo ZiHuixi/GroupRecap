@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from .schemas import supports, validate_measure
 from typing import Any, Literal, TypedDict
 
 ANALYSIS_VERSION = 2
@@ -103,16 +104,29 @@ def validate_cell(cell: dict) -> None:
 def validate_analysis(analysis: dict, *, catalog=None) -> None:
     from .registry import ITEMS_BY_ID
     catalog = ITEMS_BY_ID if catalog is None else catalog
-    if analysis.get("version") != ANALYSIS_VERSION:
+    if not isinstance(analysis, dict) or type(analysis.get("version")) is not int or analysis["version"] != ANALYSIS_VERSION:
         raise ValueError("Unsupported analysis format revision")
     if not isinstance(analysis.get("analysisId"), str) or not analysis["analysisId"]:
         raise ValueError("Analysis identity is required")
     roster = analysis.get("roster")
     if not isinstance(roster, list):
         raise ValueError("Analysis requires a roster")
+    if any(not isinstance(row, dict) or not isinstance(row.get("pid"), str) or not row["pid"] for row in roster):
+        raise ValueError("Invalid roster identity")
     people = [row["pid"] for row in roster]
     if len(people) != len(set(people)):
         raise ValueError("Duplicate roster identity")
+    for field in ("measures", "results", "params"):
+        if not isinstance(analysis.get(field, {}), dict):
+            raise ValueError("Analysis requires object fields")
+    for item_id, result in analysis.get("results", {}).items():
+        if item_id not in catalog or not isinstance(result, dict) or result.get("status") not in ("ok", "skipped", "failed"):
+            raise ValueError("Invalid item result state")
+        if not isinstance(result.get("outputRevisions", {}), dict) or not isinstance(result.get("outputStates", {}), dict):
+            raise ValueError("Invalid item output state")
+        for state in result.get("outputStates", {}).values():
+            if not isinstance(state, dict) or state.get("status") != "skipped" or not isinstance(state.get("reasonCode"), str):
+                raise ValueError("Invalid conditional output state")
     for item_id, outputs in analysis.get("measures", {}).items():
         result = analysis.get("results", {}).get(item_id)
         if not result or result.get("status") != "ok":
@@ -120,24 +134,52 @@ def validate_analysis(analysis: dict, *, catalog=None) -> None:
         item = catalog.get(item_id)
         if item is None:
             raise ValueError("Unknown stored item")
+        if not isinstance(outputs, dict) or set(outputs) - set(item.outputs):
+            raise ValueError("Unknown stored output")
+        if set(result.get("outputStates", {})) - set(item.outputs):
+            raise ValueError("Unknown output state")
         for output_id, output in item.outputs.items():
             skipped = result.get("outputStates", {}).get(output_id, {}).get("status") == "skipped"
             if skipped and output.enabledWhen:
+                if output_id in outputs:
+                    raise ValueError("Skipped output must not contain facts")
                 continue
+            if skipped:
+                raise ValueError("Required output cannot be skipped")
             measure = outputs.get(output_id)
             if not isinstance(measure, dict) or measure.get("subject") != output.subject:
                 raise ValueError("Missing or mismatched output")
-            if result.get("outputRevisions", {}).get(output_id) != output.schemaRevision:
+            if set(measure) - {"subject", "rows", "facts", "edges", "detail"} or not isinstance(measure.get("rows"), dict) or not isinstance(measure.get("facts", {}), dict):
+                raise ValueError("Invalid measurement fields")
+            if not isinstance(measure.get("edges", []), list) or not isinstance(measure.get("detail", []), list):
+                raise ValueError("Invalid measurement collections")
+            revision = result.get("outputRevisions", {}).get(output_id)
+            if not supports(output, revision):
                 raise ValueError("Unsupported output schema revision")
             for key, cell in measure.get("rows", {}).items():
                 if not isinstance(key, str) or not key or output.subject == "person" and key not in people:
                     raise ValueError("Invalid output row identity")
                 validate_cell(cell)
             for edge in measure.get("edges", []):
+                if not isinstance(edge, dict) or set(edge) - {"key", "source", "target", "v", "x"} or not all(isinstance(edge.get(key), str) and edge[key] for key in ("key", "source", "target")):
+                    raise ValueError("Invalid graph edge")
+                if output.prim != "graph":
+                    raise ValueError("Non-graph output cannot have edges")
                 if edge.get("source") not in measure["rows"] or edge.get("target") not in measure["rows"]:
                     raise ValueError("Missing graph endpoint")
+                if "v" in edge:
+                    validate_cell({"v": edge["v"]})
+                if "x" in edge and not isinstance(edge["x"], dict):
+                    raise ValueError("Invalid graph edge extras")
+            if len({edge["key"] for edge in measure.get("edges", [])}) != len(measure.get("edges", [])):
+                raise ValueError("Duplicate graph edge key")
             for detail in measure.get("detail", []):
+                if not isinstance(detail, dict) or set(detail) != {"key", "cell"} or not isinstance(detail["key"], str) or not detail["key"]:
+                    raise ValueError("Invalid detail row")
                 validate_cell(detail["cell"])
+            if len({row["key"] for row in measure.get("detail", [])}) != len(measure.get("detail", [])):
+                raise ValueError("Duplicate detail key")
+            validate_measure(output, measure, people, revision=revision)
     for item_id, result in analysis.get("results", {}).items():
         if result.get("status") == "ok" and item_id not in analysis.get("measures", {}):
             raise ValueError("Successful item has no outputs")

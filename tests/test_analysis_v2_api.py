@@ -1,6 +1,8 @@
 """End-to-end native snapshot and isolated reanalysis contract."""
 from copy import deepcopy
 import json
+import hashlib
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -89,3 +91,79 @@ def test_snapshot_store_refuses_overwrite_and_path_escape(tmp_path):
     with pytest.raises(ValueError):
         analysis_store.read(tmp_path, "../escape")
     assert len(list(tmp_path.glob("*"))) == 1
+
+
+@pytest.mark.parametrize("mode", ["share", "public"])
+def test_privacy_is_published_before_return_and_survives_reanalysis(tmp_path, mode):
+    source = tmp_path / "source"
+    source.mkdir()
+    raw = write_export(source, leaderboard_fixture()).read_bytes()
+    root = tmp_path / "data"
+    app = create_app(str(root))
+    with TestClient(app) as client:
+        first_response = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)}, data={
+            "privacy": json.dumps({"mode": mode}),
+            "input_settings": json.dumps({"filters": {"exclude_uins": ["10003"]}})})
+        assert first_response.status_code == 200, first_response.text
+        first = first_response.json()
+        first_id = first["analysisId"]
+        assert first == analysis_store.read(root / "analyses", first_id)
+        assert first["addressing"] == "alias"
+        assert first["provenance"]["inputSettingsRedacted"]
+        assert all(row["pid"].startswith("群友") for row in first["roster"])
+        response = client.post(f"/api/analysis/{first_id}/reanalyze", json={"changes": {"time.night": {"night.start_hour": 1}}})
+        assert response.status_code == 200, response.text
+        second = response.json()
+        assert second["privacy"] == first["privacy"]
+        assert second["group"]["analyzedMessages"] == first["group"]["analyzedMessages"]
+        for item_id in first["measures"]:
+            if item_id != "time.night":
+                assert first["measures"][item_id] == second["measures"][item_id], item_id
+        active = next(row for row in first["roster"] if row["messages"] > 0)
+        filtered = client.post(f"/api/analysis/{first_id}/reanalyze", json={"changes": {},
+            "inputSettings": {"filters": {"exclude_uins": [active["pid"]]}}})
+        assert filtered.status_code == 200, filtered.text
+        # Replaces the exclusion list: 10003 has two kept messages in this fixture.
+        assert filtered.json()["group"]["analyzedMessages"] == first["group"]["analyzedMessages"] + 2 - active["messages"]
+        html = client.get(f"/api/analysis/{first_id}/html")
+        assert html.status_code == 200
+        assert '"key":"10003"' not in html.text
+        # A copied shareable artifact cannot silently replace the omitted
+        # private settings with defaults and pretend its facts are equivalent.
+        app.state.db.delete_analysis_config(first_id)
+        missing = client.post(f"/api/analysis/{first_id}/reanalyze", json={"changes": {}})
+        assert missing.status_code == 424
+        assert client.get(f"/api/analysis/{first_id}/blocks").status_code == 200
+
+
+def test_native_exports_are_tracked_and_privacy_is_part_of_their_identity(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    raw = write_export(source, leaderboard_fixture(), name="不要公开的群名").read_bytes()
+    root = tmp_path / "data"
+    with TestClient(create_app(str(root))) as client:
+        response = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)})
+        assert response.status_code == 200, response.text
+        snapshot = response.json()
+        analysis_id = snapshot["analysisId"]
+        exports = []
+        for privacy in ("private", "public", "public"):
+            response = client.post(f"/api/analysis/{analysis_id}/exports", json={"privacy": {"mode": privacy}})
+            assert response.status_code == 200, response.text
+            record = response.json()
+            data = Path(record["path"]).read_bytes()
+            assert record["contentHash"] == "sha256:" + hashlib.sha256(data).hexdigest()
+            assert len(data) == record["bytes"]
+            if privacy == "public":
+                assert "不要公开的群名" not in data.decode("utf8")
+                assert "uin" in record["privacy"]["hide"]
+            exports.append(record)
+        assert len({r["exportId"] for r in exports}) == len({r["path"] for r in exports}) == 3
+        assert exports[0]["renderSignature"] != exports[1]["renderSignature"]
+        assert exports[1]["renderSignature"] == exports[2]["renderSignature"]
+        listed = client.get(f"/api/analysis/{analysis_id}/exports").json()["exports"]
+        assert [r["exportId"] for r in listed] == [r["exportId"] for r in reversed(exports)]
+        assert all(r["exists"] for r in listed)
+        assert client.get(f"/api/analysis/{analysis_id}").json() == snapshot
+        assert not list((root / "reports").glob("*.json"))
+        assert not list((root / "candidates").rglob("*.json"))

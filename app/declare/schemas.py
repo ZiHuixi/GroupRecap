@@ -1,0 +1,135 @@
+"""Concrete, closed fact schemas for calculators migrated to direct Emit.
+
+Older output revisions remain readable. Domains still using the migration
+adapter retain their JSON contract until their concrete schema is registered.
+"""
+from dataclasses import dataclass
+from types import MappingProxyType
+
+
+@dataclass(frozen=True)
+class Field:
+    kind: str
+    fields: tuple = ()
+    item: "Field | None" = None
+    length: int | None = None
+
+    def validate(self, value, people):
+        if self.kind == "object":
+            if not isinstance(value, dict) or set(value) - set(dict(self.fields)):
+                raise ValueError("Unknown or invalid structured fact field")
+            for key, child in value.items():
+                dict(self.fields)[key].validate(child, people)
+        elif self.kind == "list":
+            if not isinstance(value, list) or self.length is not None and len(value) != self.length:
+                raise ValueError("Invalid fact vector length")
+            for child in value:
+                self.item.validate(child, people)
+        elif self.kind == "person":
+            if not isinstance(value, str) or value and value not in people:
+                raise ValueError("Unknown person reference in facts")
+        elif self.kind == "int":
+            if type(value) is not int:
+                raise ValueError("Fact must be an integer")
+        elif self.kind == "number":
+            if type(value) not in (int, float):
+                raise ValueError("Fact must be numeric")
+        elif self.kind == "text":
+            if not isinstance(value, str):
+                raise ValueError("Fact must be text")
+        elif self.kind == "bool":
+            if type(value) is not bool:
+                raise ValueError("Fact must be boolean")
+        elif self.kind == "scalar":
+            if value is not None and type(value) not in (str, int, float, bool):
+                raise ValueError("Fact must be scalar")
+        else:
+            raise ValueError("Unknown declared field type")
+
+
+def obj(**fields):
+    return Field("object", fields=tuple(fields.items()))
+
+
+def seq(item, length=None):
+    return Field("list", item=item, length=length)
+
+
+TEXT, NUMBER, INTEGER, BOOLEAN, SCALAR, PERSON = (Field(key) for key in ("text", "number", "int", "bool", "scalar", "person"))
+EMPTY = obj()
+ANNOTATIONS = obj(note=TEXT, total=INTEGER)
+CHECK = obj(label=TEXT, value=SCALAR, ok=BOOLEAN, hint=TEXT)
+
+
+@dataclass(frozen=True)
+class OutputSchema:
+    extra: Field = EMPTY
+    facts: Field = ANNOTATIONS
+    detail: Field = EMPTY
+
+    def validate(self, measure, people):
+        for cell in measure.get("rows", {}).values():
+            self.extra.validate(cell.get("x", {}), people)
+        self.facts.validate(measure.get("facts", {}), people)
+        for row in measure.get("detail", []):
+            self.detail.validate(row["cell"].get("x", {}), people)
+
+
+_SCHEMAS = {}
+for _domain, _ids in {
+    "group": ("profile", "span", "volume", "filter", "identity", "resources", "notices"),
+    "qa": ("seqGap", "emptyRef", "cardParse", "missingField", "videoDuration", "systemShare"),
+}.items():
+    for _id in _ids:
+        _SCHEMAS[f"{_domain}.{_id}/main"] = OutputSchema(facts=obj(note=TEXT), detail=CHECK)
+
+_SCHEMAS.update({
+    "time.rhythm/main": OutputSchema(obj(label=TEXT, score=NUMBER, messages=INTEGER)),
+    "time.night/main": OutputSchema(),
+    "time.weekend/main": OutputSchema(obj(label=TEXT)),
+    "time.golden/main": OutputSchema(obj(ts=INTEGER, time=TEXT, text=TEXT), facts=obj(note=TEXT)),
+    "time.golden/personal": OutputSchema(obj(start=INTEGER, count=INTEGER), facts=EMPTY),
+    "time.lunch/main": OutputSchema(facts=obj(note=TEXT)),
+    "time.allNight/main": OutputSchema(obj(label=TEXT), facts=obj(note=TEXT, delta=TEXT)),
+    "time.allNight/personal": OutputSchema(obj(nights=INTEGER, after=NUMBER, before=NUMBER), facts=EMPTY),
+    "time.drift/main": OutputSchema(obj(x=TEXT), facts=obj(note=TEXT, axis=TEXT)),
+    "time.drift/personal": OutputSchema(obj(months=INTEGER, worst=NUMBER), facts=EMPTY),
+    "time.hour/main": OutputSchema(obj(x=TEXT), facts=obj(note=TEXT)),
+    "time.hour/personal": OutputSchema(obj(hour=INTEGER, total=INTEGER, bins=seq(INTEGER, 24)), facts=EMPTY),
+    "time.weekday/main": OutputSchema(obj(x=TEXT), facts=obj(note=TEXT)),
+    "time.weekday/personal": OutputSchema(obj(weekday=INTEGER, total=INTEGER, bins=seq(INTEGER, 7)), facts=EMPTY),
+    "time.month/main": OutputSchema(obj(x=TEXT), facts=obj(note=TEXT)),
+    "time.month/personal": OutputSchema(obj(month=INTEGER, total=INTEGER), facts=EMPTY),
+    "time.early/main": OutputSchema(),
+    "msg.latency/main": OutputSchema(),
+    "msg.deadAir/main": OutputSchema(),
+    "msg.flood/main": OutputSchema(obj(longest=INTEGER)),
+    "msg.longPost/main": OutputSchema(facts=obj(note=TEXT, total=INTEGER,
+        record=obj(who=TEXT, chars=INTEGER, time=TEXT, text=TEXT))),
+    "msg.short/main": OutputSchema(),
+    "msg.punct/main": OutputSchema(),
+    "msg.typing/main": OutputSchema(),
+    "msg.particle/main": OutputSchema(obj(label=TEXT), facts=obj(note=TEXT)),
+    "msg.count/main": OutputSchema(),
+    "msg.chars/main": OutputSchema(),
+    "msg.avgChars/main": OutputSchema(),
+    "msg.recall/main": OutputSchema(),
+    "msg.lengthDist/main": OutputSchema(facts=obj(note=TEXT, total=INTEGER,
+        groupBins=seq(obj(label=TEXT, value=INTEGER, display=TEXT)))),
+    "msg.lengthHour/main": OutputSchema(obj(x=TEXT), facts=obj(note=TEXT)),
+    "msg.lengthHour/personal": OutputSchema(obj(bucket=TEXT, total=INTEGER), facts=EMPTY),
+    "word.cloud/main": OutputSchema(obj(sample=TEXT, topSenderPid=PERSON), facts=obj(truncated=BOOLEAN, totalOccurrences=INTEGER)),
+    "word.cloud/dedup": OutputSchema(obj(sample=TEXT, topSenderPid=PERSON), facts=obj(truncated=BOOLEAN, totalOccurrences=INTEGER)),
+})
+SCHEMAS = MappingProxyType(_SCHEMAS)
+
+
+def supports(output, revision):
+    return type(revision) is int and (revision == output.schemaRevision or output.schema in SCHEMAS and revision == 1)
+
+
+def validate_measure(output, measure, people, *, revision=None):
+    # Revision 1 was emitted by the temporary row adapter and can contain
+    # duplicate record metadata. Its reader remains valid; new writes use v2.
+    if output.schema in SCHEMAS and (revision is None or revision >= 2):
+        SCHEMAS[output.schema].validate(measure, people)
