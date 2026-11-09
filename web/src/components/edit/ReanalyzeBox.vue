@@ -9,7 +9,10 @@
 // 改了什么 → 脏几层 → 大约几秒，都摆在按钮上。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ParamPanel from './ParamPanel.vue'
-import { fetchParams, reanalyze, saveParamDefaults } from '../../api/params'
+import ItemReanalyzeBox from './ItemReanalyzeBox.vue'
+import { fetchParams, fetchAnalysisParameters, reanalyze, saveParamDefaults } from '../../api/params'
+import { ApiError } from '../../api/http'
+import type { AnalysisParameters } from '../../types/analysis'
 import { streamProgress } from '../../api/reports'
 import { changedKeys, describeLayers, estimateSeconds, layersFor, secondsText } from '../../lib/params'
 import type { ParamGroup, ParamLayer, ParamSpec } from '../../types'
@@ -20,9 +23,12 @@ const emit = defineEmits<{
   //: 「改了几个参数还没重跑」——取舍页导出前要拿它拦一下：参数改了但没重跑，
   //: 导出的仍是上一次分析的结果。判定只在这里做一次，父组件不重复算。
   (e: 'dirty', keys: string[]): void
+  (e: 'created', id: string): void
 }>()
 
 const loading = ref(true)
+const native = ref<AnalysisParameters | null>(null)
+const nativeBox = ref<{ expand: () => void } | null>(null)
 const error = ref('')
 const groups = ref<ParamGroup[]>([])
 const layers = ref<ParamLayer[]>([])
@@ -82,8 +88,19 @@ async function load() {
   if (!id) return
   loading.value = true
   error.value = ''
+  native.value = null
+  groups.value = []
   try {
+    try {
+      const parameters = await fetchAnalysisParameters(id)
+      if (id !== props.reportId) return
+      native.value = parameters
+      return
+    } catch (cause) {
+      if (!(cause instanceof ApiError) || cause.status !== 404) throw cause
+    }
     const payload = await fetchParams(id)
+    if (id !== props.reportId) return
     groups.value = payload.groups
     layers.value = payload.layers
     values.value = { ...payload.values }
@@ -110,6 +127,10 @@ function onValues(next: Record<string, unknown>) {
 /** 外面（取舍页导出前拦下的那条路）把盒子展开并滚到眼前。 */
 const boxRef = ref<HTMLDetailsElement | null>(null)
 function expand() {
+  if (native.value) {
+    nativeBox.value?.expand()
+    return
+  }
   open.value = true
   boxRef.value?.scrollIntoView({ block: 'center', behavior: 'smooth' })
 }
@@ -207,7 +228,8 @@ async function run() {
 </script>
 
 <template>
-  <details ref="boxRef" class="re-box" :open="open" @toggle="(e) => { open = (e.target as HTMLDetailsElement).open }">
+  <ItemReanalyzeBox v-if="native" :key="native.analysisId" ref="nativeBox" :settings="native" :disabled="disabled" @dirty="emit('dirty', $event)" @created="emit('created', $event)" />
+  <details v-else ref="boxRef" class="re-box" :open="open" @toggle="(e) => { open = (e.target as HTMLDetailsElement).open }">
     <summary class="re-head">
       <span class="re-title">分析参数</span>
       <span class="tiny muted">

@@ -13,6 +13,7 @@ export interface ProgressEvent {
   cancelling?: boolean
   report_id?: string
   reportId?: string
+  analysisId?: string
   /** 重新分析时后端报告这次实际重跑了哪几层（job.layers） */
   layers?: string[]
 }
@@ -115,9 +116,11 @@ export async function uploadExport(file: File, options: UploadOptions = {}): Pro
 export function streamProgress(
   id: string,
   onEvent: (evt: ProgressEvent) => void,
-  onError: (err: Error) => void
+  onError: (err: Error) => void,
+  resource: 'report' | 'analysis' = 'report'
 ): () => void {
-  const url = API_BASE + '/report/' + encodeURIComponent(id) + '/events'
+  const base = API_BASE + '/' + resource + '/' + encodeURIComponent(id)
+  const url = base + '/events'
   let source: EventSource | null = null
   let closed = false
   let lastBeat = Date.now()
@@ -157,9 +160,11 @@ export function streamProgress(
       onEvent(payload)
       finish()
     })
-    source.addEventListener('cancelled', () => {
-      //: 后端在段边界停下后发这个事件，之后还会补一个 done 帧
-      onEvent({ cancelled: true, message: '已取消' })
+    source.addEventListener('cancelled', (ev) => {
+      let payload: ProgressEvent = {}
+      try { payload = JSON.parse((ev as MessageEvent).data) as ProgressEvent } catch { /* Legacy empty event. */ }
+      onEvent({ ...payload, done: true, cancelled: true, message: '已取消' })
+      finish()
     })
     source.addEventListener('error', (ev) => {
       const payload = (ev as MessageEvent).data
@@ -178,7 +183,7 @@ export function streamProgress(
     // 环境不支持 EventSource 时退化为轮询
     pollTimer = window.setInterval(async () => {
       try {
-        const res = await fetch(API_BASE + '/report/' + encodeURIComponent(id) + '/status')
+        const res = await fetch(base + '/status')
         if (!res.ok) return
         const data = (await res.json()) as ProgressEvent
         onEvent(data)

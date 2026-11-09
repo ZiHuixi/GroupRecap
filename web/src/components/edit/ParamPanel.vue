@@ -24,8 +24,10 @@ const props = withDefaults(
     disabled?: boolean
     /** 组标题右侧那个按钮的文案。取舍页的基线是「这份报告当前的参数」，所以叫「撤销」而不是「恢复默认」。 */
     resetLabel?: string
+    baselineLabel?: string
+    showLayer?: boolean
   }>(),
-  { defaults: () => ({}), layers: () => [], disabled: false, resetLabel: '恢复默认' }
+  { defaults: () => ({}), layers: () => [], disabled: false, resetLabel: '恢复默认', baselineLabel: '默认值', showLayer: true }
 )
 
 const emit = defineEmits<{
@@ -198,8 +200,8 @@ defineExpose({ changedTotal })
     <div class="pp-bar">
       <div class="pp-bar-left">
         <span class="pill">{{ groups.length }} 组</span>
-        <span v-if="changedTotal" class="pill pill-accent2">{{ changedTotal }} 项不是默认值</span>
-        <span v-else class="pill">全部是默认值</span>
+        <span v-if="changedTotal" class="pill pill-accent2">{{ changedTotal }} 项不同于{{ baselineLabel }}</span>
+        <span v-else class="pill">与{{ baselineLabel }}一致</span>
       </div>
       <div class="pp-bar-right">
         <button
@@ -249,7 +251,7 @@ defineExpose({ changedTotal })
         >
           <div class="pp-label">
             <b>{{ spec.label }}</b>
-            <span class="tiny muted pp-layer">重跑 {{ layerOf(spec) }}</span>
+            <span v-if="showLayer" class="tiny muted pp-layer">重跑 {{ layerOf(spec) }}</span>
           </div>
 
           <div class="pp-control">
@@ -260,6 +262,7 @@ defineExpose({ changedTotal })
             <label v-else-if="spec.kind === 'bool'" class="pp-switch">
               <input
                 type="checkbox"
+                :aria-label="spec.label"
                 :checked="!!values[spec.key]"
                 :disabled="disabled"
                 @change="setField(spec, ($event.target as HTMLInputElement).checked)"
@@ -272,6 +275,7 @@ defineExpose({ changedTotal })
                 v-if="spec.min !== undefined && spec.max !== undefined"
                 class="pp-range"
                 type="range"
+                :aria-label="spec.label + '滑块'"
                 :min="bounds(spec).min"
                 :max="bounds(spec).max"
                 :step="bounds(spec).step"
@@ -282,6 +286,7 @@ defineExpose({ changedTotal })
               <input
                 class="input pp-number"
                 type="number"
+                :aria-label="spec.label"
                 :min="bounds(spec).min"
                 :max="bounds(spec).max"
                 :step="bounds(spec).step"
@@ -297,6 +302,7 @@ defineExpose({ changedTotal })
             <template v-else-if="spec.kind === 'strings'">
               <textarea
                 class="input pp-text"
+                :aria-label="spec.label"
                 rows="2"
                 :value="draftOf(spec)"
                 :disabled="disabled"
@@ -310,6 +316,7 @@ defineExpose({ changedTotal })
               <input
                 class="input"
                 type="text"
+                :aria-label="spec.label"
                 :value="draftOf(spec)"
                 :disabled="disabled"
                 @focus="onFocus(spec)"

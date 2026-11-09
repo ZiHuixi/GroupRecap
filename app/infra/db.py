@@ -24,7 +24,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -72,6 +72,11 @@ CREATE TABLE IF NOT EXISTS analysis_exports (
     value TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_analysis_exports ON analysis_exports(analysis_id);
+CREATE TABLE IF NOT EXISTS analysis_inputs (
+    analysis_id TEXT PRIMARY KEY,
+    upload_id TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_analysis_inputs ON analysis_inputs(upload_id);
 """
 
 
@@ -278,6 +283,23 @@ class Database:
         with self.connect() as conn:
             rows = conn.execute("SELECT value FROM analysis_exports WHERE analysis_id=? ORDER BY rowid DESC", (analysis_id,)).fetchall()
         return [json.loads(row["value"]) for row in rows]
+
+    def reserve_analysis_input(self, analysis_id: str, upload_id: str) -> None:
+        with self.connect() as conn:
+            conn.execute("INSERT INTO analysis_inputs(analysis_id, upload_id) VALUES(?, ?) ON CONFLICT(analysis_id) DO NOTHING",
+                         (analysis_id, upload_id))
+
+    def release_analysis_input(self, analysis_id: str) -> None:
+        with self.connect() as conn:
+            conn.execute("DELETE FROM analysis_inputs WHERE analysis_id=?", (analysis_id,))
+
+    def analysis_input_references(self, upload_id: str) -> int:
+        with self.connect() as conn:
+            return conn.execute("SELECT COUNT(*) FROM analysis_inputs WHERE upload_id=?", (upload_id,)).fetchone()[0]
+
+    def delete_analysis_exports(self, analysis_id: str) -> None:
+        with self.connect() as conn:
+            conn.execute("DELETE FROM analysis_exports WHERE analysis_id=?", (analysis_id,))
 
 
 _DB: Optional[Database] = None

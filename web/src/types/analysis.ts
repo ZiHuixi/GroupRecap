@@ -77,12 +77,36 @@ export interface AnalysisPerson {
   person: Member
   cells: Record<string, Record<string, Cell | { state: 'not_computed' | 'skipped' | 'failed' | 'no_result'; reasonCode?: string }>>
 }
+export interface ParameterSpec {
+  key: string
+  label: string
+  kind: 'bool' | 'int' | 'float' | 'hour' | 'str' | 'text' | 'strings'
+  default: JsonValue
+  min: number | null
+  max: number | null
+  hint: string
+  group: string
+  field: string
+  level: number
+  unit: string
+  scale: number
+  step: number | null
+  layer: string
+}
 export interface ItemParameters {
   analysisId: string
   itemId: string
   values: Record<string, JsonValue>
-  specs: { key: string; label: string; kind: 'bool' | 'int' | 'float' | 'hour' | 'str' | 'text' | 'strings';
-    default: JsonValue; min: number | null; max: number | null; hint: string }[]
+  specs: ParameterSpec[]
+}
+export interface AnalysisParameters {
+  analysisId: string
+  values: ItemParams
+  items: { id: string; name: string; domain: string; keys: string[] }[]
+  inputSettings: InputSettings
+  inputSettingsRedacted: boolean
+  redactedParams: { itemId: string; key: string }[]
+  filters: ParameterSpec[]
 }
 export interface AnalysisExport {
   exportId: string
@@ -97,4 +121,25 @@ export interface AnalysisExport {
   contentHash: string
   renderSignature: string
   exists?: boolean
+}
+
+export interface AnalysisSummary {
+  analysisId: string
+  name: string
+  createdAt: string
+  totalMessages: number
+  analyzedMessages: number
+  bytes: number
+  exists: boolean
+}
+export interface AnalysisTask {
+  analysisId: string
+  stage: string
+  message: string
+  progress: number
+  done: boolean
+  error?: string
+  cancelled?: boolean
+  cancelling?: boolean
+  seconds?: number
 }

@@ -49,6 +49,30 @@ def test_partial_item_failure_publishes_no_rows_or_old_values():
     assert "sensitive" not in str(result)
 
 
+def test_cold_reanalysis_does_not_build_sources_for_reused_items():
+    catalog = {"test.a": item("test.a"), "test.b": replace(item("test.b"), sources=("texts",))}
+    def calculate(ctx, out):
+        out.person("main", "p1", v=ctx.param("night.start_hour"))
+    def build_graph(*, forbid_messages=False, forbid_texts=False):
+        def source(name, forbidden):
+            def build(parents, values):
+                if forbidden:
+                    raise AssertionError("Unchanged source was rebuilt: " + name)
+                return [name]
+            return build
+        return SourceGraph({"messages": source("messages", forbid_messages), "texts": source("texts", forbid_texts)})
+    args = {"input_fingerprint": "same", "roster": [{"pid": "p1"}]}
+    computations = {key: calculate for key in catalog}
+    first = Engine(build_graph(), computations, catalog=catalog).run(**args)
+    unchanged = Engine(build_graph(forbid_messages=True, forbid_texts=True), computations, catalog=catalog).run(**args, previous=first)
+    assert unchanged["reused"] == ["test.a", "test.b"]
+    assert unchanged["measures"] == first["measures"]
+    changed = Engine(build_graph(forbid_texts=True), computations, catalog=catalog).run(
+        **args, previous=first, changes={"test.a": {"night.start_hour": 2}})
+    assert changed["reused"] == ["test.b"]
+    assert changed["results"]["test.a"]["status"] == "ok"
+
+
 def test_revision_changes_and_incomplete_results_cannot_reuse():
     count = []
     def calculate(ctx, out):

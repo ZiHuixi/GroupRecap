@@ -36,6 +36,18 @@ def test_non_numeric_checks_and_sample_states_have_meaningful_displays():
     assert present(measure, person)["rows"][0]["display"] == "需要 5 个样本，目前 3 个"
 
 
+def test_insufficient_cells_are_not_ranked_as_winners_and_old_series_remains_readable():
+    output = OutputDecl("person", "rank", "rank")
+    facts = {"subject": "person", "rows": {"one": {"v": 3}, "missing": {"state": "insufficient", "n": 1, "minN": 5},
+            "none": {"state": "not_applicable"}}}
+    assert [row["key"] for row in present(facts, output)["rows"]] == ["one"]
+    series = OutputDecl("group", "series", "old")
+    facts = {"subject": "group", "rows": {"10-27": {"x": {"x": "10-27", "y": 7}}}}
+    before = deepcopy(facts)
+    assert present(facts, series)["points"][0]["value"] == 7
+    assert facts == before
+
+
 @pytest.mark.parametrize("prim", PRIMITIVES)
 def test_every_primitive_has_a_pure_presenter(prim):
     output = OutputDecl("group", prim, "test")

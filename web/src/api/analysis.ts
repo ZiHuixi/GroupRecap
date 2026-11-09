@@ -1,8 +1,44 @@
 // analysis: HTTP resource functions and their response readers.
 import type { BlockCatalog, PersonCell, PersonDetail, PersonList, PersonRow, PersonShape, PersonSpec, Report, TopWord, WordPair } from '../types'
 import { API_BASE, ApiError, asRecord, readError, requestJSON } from './http'
-import { looksLikeReport } from './reports'
-import type { Analysis, AnalysisBlocks, AnalysisCatalog, AnalysisPerson, InputSettings, ItemParams, Member, Privacy } from '../types/analysis'
+import { looksLikeReport, streamProgress } from './reports'
+import type { ProgressEvent } from './reports'
+import type { Analysis, AnalysisBlocks, AnalysisCatalog, AnalysisPerson, AnalysisSummary, AnalysisTask, InputSettings, ItemParams, Member, Privacy } from '../types/analysis'
+
+type AnalysisOptions = { params?: ItemParams; inputSettings?: InputSettings; privacy?: Privacy }
+
+function analysisForm(file: File, options: AnalysisOptions): FormData {
+  const form = new FormData()
+  form.append('file', file, file.name)
+  if (options.params) form.append('params', JSON.stringify(options.params))
+  if (options.inputSettings) form.append('input_settings', JSON.stringify(options.inputSettings))
+  if (options.privacy) form.append('privacy', JSON.stringify(options.privacy))
+  return form
+}
+
+export function startAnalysis(file: File, options: AnalysisOptions = {}): Promise<{ analysisId: string; stage: string }> {
+  return requestJSON('/analysis', { method: 'POST', body: analysisForm(file, options) })
+}
+
+export function fetchAnalysisStatus(id: string): Promise<AnalysisTask> {
+  return requestJSON('/analysis/' + encodeURIComponent(id) + '/status')
+}
+
+export function cancelAnalysis(id: string): Promise<AnalysisTask> {
+  return requestJSON('/analysis/' + encodeURIComponent(id) + '/cancel', { method: 'POST' })
+}
+
+export function streamAnalysisProgress(id: string, onEvent: (event: ProgressEvent) => void, onError: (error: Error) => void): () => void {
+  return streamProgress(id, onEvent, onError, 'analysis')
+}
+
+export function fetchAnalyses(limit = 50): Promise<{ analyses: AnalysisSummary[] }> {
+  return requestJSON('/analysis?limit=' + encodeURIComponent(String(limit)))
+}
+
+export function deleteAnalysis(id: string): Promise<{ analysisId: string; removed: boolean; inputRetained: boolean }> {
+  return requestJSON('/analysis/' + encodeURIComponent(id), { method: 'DELETE' })
+}
 
 function readAnalysis(value: Analysis, expectedId?: string): Analysis {
   if (!value || value.version !== 2 || !value.analysisId || expectedId && value.analysisId !== expectedId || !Array.isArray(value.roster) || !value.measures || !value.results) {
@@ -19,13 +55,8 @@ export async function fetchAnalysis(id: string): Promise<Analysis> {
   return readAnalysis(await requestJSON<Analysis>('/analysis/' + encodeURIComponent(id)), id)
 }
 
-export async function uploadAnalysis(file: File, options: { params?: ItemParams; inputSettings?: InputSettings; privacy?: Privacy } = {}): Promise<Analysis> {
-  const form = new FormData()
-  form.append('file', file, file.name)
-  if (options.params) form.append('params', JSON.stringify(options.params))
-  if (options.inputSettings) form.append('input_settings', JSON.stringify(options.inputSettings))
-  if (options.privacy) form.append('privacy', JSON.stringify(options.privacy))
-  return readAnalysis(await requestJSON<Analysis>('/analysis/sync', { method: 'POST', body: form }))
+export async function uploadAnalysis(file: File, options: AnalysisOptions = {}): Promise<Analysis> {
+  return readAnalysis(await requestJSON<Analysis>('/analysis/sync', { method: 'POST', body: analysisForm(file, options) }))
 }
 
 export function fetchAnalysisBlocks(id: string, options: { items?: string[]; output?: string; top?: number } = {}): Promise<AnalysisBlocks> {

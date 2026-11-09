@@ -184,7 +184,7 @@ def _long_post(ctx: InsightContext, out) -> None:
             counts[key] += 1
         if longest_index < 0 or char_count > ctx.chars[longest_index]:
             longest_index = index
-    write_people(ctx, out, dict(counts), unit="条", absent=None if not counts else 0.0)
+    write_people(ctx, out, dict(counts), unit="条")
     if not counts:
         return None
     record = None
