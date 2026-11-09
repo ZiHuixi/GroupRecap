@@ -13,12 +13,13 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from ..checks import write_checks
+
 from ..context import (
     InsightContext,
     date_label,
     fmt_num,
     human_bytes,
-    meta_payload,
     pct,
     ratio,
     register_item,
@@ -40,8 +41,8 @@ def _export_meta(ctx: InsightContext) -> Any:
     return getattr(ctx.export, "meta", None)
 
 
-@register_item("group.profile", layer="l1")
-def _profile(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("group.profile", layer="l1", native=True)
+def _profile(ctx: InsightContext, out) -> None:
     """群名 / 群号 / 导出工具 / 导出时间 / 成员总数。"""
 
     chat = _chat_info(ctx)
@@ -76,11 +77,11 @@ def _profile(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             checks.append(_check("导出器版本", meta.qce_version, meta.qce_version))
         if getattr(meta, "exported_at", ""):
             checks.append(_check("导出时间", meta.exported_at, str(meta.exported_at)))
-    return meta_payload(checks, note="这份报告讲的是哪个群、用什么导出的")
+    return write_checks(out, checks, note="这份报告讲的是哪个群、用什么导出的")
 
 
-@register_item("group.span", layer="l1")
-def _span(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("group.span", layer="l1", native=True)
+def _span(ctx: InsightContext, out) -> None:
     """第一条到最后一条隔了多少天，中间断了多少天。"""
 
     if not ctx.day_totals:
@@ -122,14 +123,14 @@ def _span(ctx: InsightContext) -> Optional[Dict[str, Any]]:
                 hint="最长的一段连续无消息",
             )
         )
-    return meta_payload(
+    return write_checks(out, 
         checks,
         note="%s 到 %s，共 %d 天里有 %d 天有人在说话" % (date_label(first), date_label(last), span, active),
     )
 
 
-@register_item("group.volume", layer="l1")
-def _volume(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("group.volume", layer="l1", native=True)
+def _volume(ctx: InsightContext, out) -> None:
     """总条数 / 总字数 / 参与人数 / 日均条数。"""
 
     total = ctx.total
@@ -141,7 +142,7 @@ def _volume(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     per_day = ratio(total, days)
     per_person = ratio(total, people)
     per_msg = ratio(chars, total)
-    return meta_payload(
+    return write_checks(out, 
         [
             _check("消息条数", total, fmt_num(total, " 条")),
             _check("文本字数", chars, fmt_num(chars, " 字")),
@@ -154,8 +155,8 @@ def _volume(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     )
 
 
-@register_item("group.filter", layer="l1")
-def _filter(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("group.filter", layer="l1", native=True)
+def _filter(ctx: InsightContext, out) -> None:
     """剔掉了多少条、为什么剔。"""
 
     stats = ctx.filter_stats
@@ -198,11 +199,11 @@ def _filter(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     note = "保留 %d 条 / 原始 %d 条" % (kept, total_input)
     if bots:
         note += "；判出 %d 个机器人" % len(bots)
-    return meta_payload(checks, note=note)
+    return write_checks(out, checks, note=note)
 
 
-@register_item("group.identity", layer="l1")
-def _identity(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("group.identity", layer="l1", native=True)
+def _identity(ctx: InsightContext, out) -> None:
     """同一个人换了号或改了名，合并成了几条。"""
 
     index = ctx.identity
@@ -241,11 +242,11 @@ def _identity(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             hint="既没有 uin 也没有 uid，只能归到 unknown",
         ),
     ]
-    return meta_payload(checks, note="归并后 %d 人；%d 个身份曾被合并" % (senders, merged))
+    return write_checks(out, checks, note="归并后 %d 人；%d 个身份曾被合并" % (senders, merged))
 
 
-@register_item("group.resources", layer="l1")
-def _resources(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("group.resources", layer="l1", native=True)
+def _resources(ctx: InsightContext, out) -> None:
     """图片 / 视频 / 文件 / 语音各占多少 MB。"""
 
     extras = ctx.extras
@@ -270,11 +271,11 @@ def _resources(ctx: InsightContext) -> Optional[Dict[str, Any]]:
                 hint="原始导出 JSON 的体积（含所有消息文本）",
             )
         )
-    return meta_payload(checks, note="媒体资源合计 %.1f MB（不含文本）" % total_mb)
+    return write_checks(out, checks, note="媒体资源合计 %.1f MB（不含文本）" % total_mb)
 
 
-@register_item("group.notices", layer="l1")
-def _notices(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("group.notices", layer="l1", native=True)
+def _notices(ctx: InsightContext, out) -> None:
     """数据本身有什么毛病：缺字段、解析失败、时长全 0。"""
 
     all_messages = ctx.all_messages
@@ -335,4 +336,4 @@ def _notices(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         )
     if not checks:
         checks.append(_check("数据完整", total, fmt_num(total, " 条"), hint="没有发现已知的数据缺陷"))
-    return meta_payload(checks, note="只列已经实测到的缺陷类型，没列的说明这项检查没发现问题")
+    return write_checks(out, checks, note="只列已经实测到的缺陷类型，没列的说明这项检查没发现问题")

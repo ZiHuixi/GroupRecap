@@ -6,10 +6,11 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any, Dict, List, Optional
 
+from ..checks import write_checks
+
 from ..context import (
     InsightContext,
     fmt_num,
-    meta_payload,
     ratio,
     register_item,
 )
@@ -22,8 +23,8 @@ def _check(label: str, value: Any, display: str, *, ok: bool, hint: str = "") ->
     return row
 
 
-@register_item("qa.seqGap", layer="l1")
-def _seq_gap(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("qa.seqGap", layer="l1", native=True)
+def _seq_gap(ctx: InsightContext, out) -> None:
     """导出数据里序号跳过了多少条。"""
 
     #: `NormalizedMessage.seq` 是导出里的原始字符串（可能是空串或非数字），
@@ -37,7 +38,7 @@ def _seq_gap(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     missing = expected - len(set(seqs))
     share = ratio(missing, expected)
     note = "序号区间 %d–%d，应有 %d 条，实际 %d 条" % (low, high, expected, len(set(seqs)))
-    return meta_payload(
+    return write_checks(out, 
         [
             _check("缺号条数", missing, fmt_num(missing, " 条"), ok=share < 0.05, hint="缺号通常是导出时被过滤掉的系统消息"),
             _check("缺口占比", round(share * 100.0, 1), "%.1f%%" % (share * 100.0), ok=share < 0.05),
@@ -47,8 +48,8 @@ def _seq_gap(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     )
 
 
-@register_item("qa.emptyRef", layer="l1")
-def _empty_ref(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("qa.emptyRef", layer="l1", native=True)
+def _empty_ref(ctx: InsightContext, out) -> None:
     """回复目标找不到对应消息的有多少条。"""
 
     replies = 0
@@ -67,7 +68,7 @@ def _empty_ref(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         return None
     share = ratio(dangling, replies)
     note = "共 %d 条回复消息，其中 %d 条找不到被回复的那条" % (replies, dangling)
-    return meta_payload(
+    return write_checks(out, 
         [
             _check("回复消息", replies, fmt_num(replies, " 条"), ok=True),
             _check("空引用", dangling, fmt_num(dangling, " 条"), ok=share < 0.05),
@@ -77,8 +78,8 @@ def _empty_ref(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     )
 
 
-@register_item("qa.cardParse", layer="l1")
-def _card_parse(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("qa.cardParse", layer="l1", native=True)
+def _card_parse(ctx: InsightContext, out) -> None:
     """卡片消息里解析不出字段的比例。"""
 
     cards = 0
@@ -94,7 +95,7 @@ def _card_parse(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         return None
     share = ratio(parsed, cards)
     note = "卡片消息 %d 条，能取到标题或链接的 %d 条" % (cards, parsed)
-    return meta_payload(
+    return write_checks(out, 
         [
             _check("卡片消息", cards, fmt_num(cards, " 条"), ok=True),
             _check("取到标题或链接", parsed, fmt_num(parsed, " 条"), ok=share >= 0.5),
@@ -104,8 +105,8 @@ def _card_parse(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     )
 
 
-@register_item("qa.missingField", layer="l1")
-def _missing_field(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("qa.missingField", layer="l1", native=True)
+def _missing_field(ctx: InsightContext, out) -> None:
     """哪些字段整列为空。"""
 
     total = len(ctx.all_messages)
@@ -135,11 +136,11 @@ def _missing_field(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         for label, value in counters.items()
     ]
     note = "全量 %d 条消息的字段填充情况；「无文本」是正常的（图片/系统消息本来就没有正文）" % total
-    return meta_payload(checks, note=note)
+    return write_checks(out, checks, note=note)
 
 
-@register_item("qa.videoDuration", layer="l1")
-def _video_duration(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("qa.videoDuration", layer="l1", native=True)
+def _video_duration(ctx: InsightContext, out) -> None:
     """视频消息的时长字段全为 0。"""
 
     videos = 0
@@ -155,7 +156,7 @@ def _video_duration(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         return None
     share = ratio(zero, videos)
     note = "视频消息 %d 条；时长字段不可用（导出没有带时长）" % videos
-    return meta_payload(
+    return write_checks(out, 
         [
             _check("视频消息", videos, fmt_num(videos, " 条"), ok=True),
             _check("时长为空", zero, fmt_num(zero, " 条"), ok=False, hint="导出格式里没有时长，任何按视频长度的分析都做不了"),
@@ -165,8 +166,8 @@ def _video_duration(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     )
 
 
-@register_item("qa.systemShare", layer="l1")
-def _system_share(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("qa.systemShare", layer="l1", native=True)
+def _system_share(ctx: InsightContext, out) -> None:
     """系统消息占全部消息的比例。"""
 
     total = len(ctx.all_messages)
@@ -175,7 +176,7 @@ def _system_share(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     systems = sum(1 for msg in ctx.all_messages if msg.is_system)
     share = ratio(systems, total)
     note = "全量 %d 条里系统消息 %d 条" % (total, systems)
-    return meta_payload(
+    return write_checks(out, 
         [
             _check("全量消息", total, fmt_num(total, " 条"), ok=True),
             _check("系统消息", systems, fmt_num(systems, " 条"), ok=True),

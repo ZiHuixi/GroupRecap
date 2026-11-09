@@ -14,7 +14,6 @@ class AnalysisSession:
         self.input_fingerprint = input_fingerprint
         self.preprocessing = Preprocessing(export, identity, resources=resources, input_settings=input_settings)
         calculators = computations(self.preprocessing.context)
-        calculators["word.cloud"] = self.preprocessing.word_cloud
         self.engine = Engine(self.preprocessing.graph, calculators)
 
     def run(self, analysis_id, *, previous=None, changes=None, item_ids=None):

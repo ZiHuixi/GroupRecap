@@ -22,6 +22,8 @@ def register_item(item_id, **metadata):
         if item_id in CALCULATORS:
             raise ValueError("Duplicate calculator: " + item_id)
         CALCULATORS[item_id] = fn
+        fn.direct_emit = bool(metadata.get("native", False))
+        fn.source_context = metadata.get("context") == "sources"
         return fn
     return register
 
@@ -125,8 +127,14 @@ def computations(context_factory):
     result = {}
     for item_id, calculator in calculators.items():
         def compute(context, out, calculator=calculator, item_id=item_id):
+            if calculator.direct_emit and calculator.source_context:
+                calculator(context, out)
+                return
             ctx = context_factory(context)
             ctx.current_item = item_id
+            if calculator.direct_emit:
+                calculator(ctx, out)
+                return
             payload = calculator(ctx)
             emit_calculator_result(ctx, out, payload)
         result[item_id] = compute
