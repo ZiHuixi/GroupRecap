@@ -72,7 +72,7 @@ include = ["app", "app.*"]
 [tool.setuptools.package-data]
 # app/core/segment.py 用 Path(__file__).parent / "resources" / "baidu_stopwords.txt"
 # 读停用词表，必须随包分发，否则安装后分词会退化成不过滤停用词。
-app = ["core/resources/*.txt"]
+app = ["core/resources/*.txt", "measure/toolkit/resources/*.txt"]
 
 [tool.pytest.ini_options]
 minversion = "8.0"

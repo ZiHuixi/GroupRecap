@@ -79,16 +79,16 @@ from ..pipeline import (
     new_report_id,
     run_analysis,
 )
-from ..render import avatars as avatars_module
+from ..deliver import assets as avatars_module
 from ..render import blocks as blocks_module
 from ..render import candidates as candidates_module
-from ..render import exports as exports_module
-from ..render import layout as layout_module
+from ..deliver import exports as exports_module
+from ..compose import _legacy_expand as layout_module
 from ..render import ledger as ledger_module
 from ..render import persons as persons_module
 from ..render import plans as plans_module
-from ..render import templates as templates_module
-from ..render import values as values_module
+from ..deliver import html as templates_module
+from ..view import ops as values_module
 from .jobs import REGISTRY, start_job
 
 router = APIRouter(prefix="/api")

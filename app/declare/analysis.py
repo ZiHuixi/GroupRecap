@@ -1,0 +1,144 @@
+"""Analysis v2 data contract and deterministic value validation."""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from typing import Any, Literal, TypedDict
+
+ANALYSIS_VERSION = 2
+
+
+class Cell(TypedDict, total=False):
+    v: float
+    n: int
+    minN: int
+    state: Literal["ok", "insufficient", "not_applicable"]
+    reasonCode: str
+    d: str
+    x: dict[str, Any]
+
+
+class Measure(TypedDict, total=False):
+    subject: str
+    rows: dict[str, Cell]
+    facts: dict[str, Any]
+    edges: list[dict[str, Any]]
+    detail: list[dict[str, Any]]
+
+
+class ItemResult(TypedDict, total=False):
+    status: Literal["ok", "skipped", "failed"]
+    computeRevision: int
+    outputRevisions: dict[str, int]
+    outputStates: dict[str, dict[str, str]]
+    signature: str
+    reasonCode: str
+
+
+class Analysis(TypedDict, total=False):
+    version: int
+    analysisId: str
+    createdAt: str
+    addressing: str
+    privacy: dict
+    provenance: dict
+    params: dict[str, dict]
+    group: dict
+    roster: list[dict]
+    results: dict[str, ItemResult]
+    measures: dict[str, dict[str, Measure]]
+
+
+def canonical_json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def fingerprint(value: Any) -> str:
+    return "sha256:" + hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
+
+
+def validate_json(value: Any, *, depth: int = 0) -> None:
+    if depth > 24:
+        raise ValueError("Fact nesting exceeds 24 levels")
+    if value is None or isinstance(value, (str, bool, int)):
+        return
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError("Facts must contain finite numbers")
+        return
+    if isinstance(value, list):
+        if len(value) > 100000:
+            raise ValueError("Fact list exceeds schema storage limit")
+        for item in value:
+            validate_json(item, depth=depth + 1)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise ValueError("Fact object keys must be strings")
+            validate_json(item, depth=depth + 1)
+    else:
+        raise ValueError("Fact is not JSON serializable")
+
+
+def validate_cell(cell: dict) -> None:
+    if not isinstance(cell, dict) or not cell or set(cell) - {"v", "n", "minN", "state", "reasonCode", "d", "x"}:
+        raise ValueError("Invalid cell fields")
+    if "v" in cell and (isinstance(cell["v"], bool) or not isinstance(cell["v"], (int, float)) or not math.isfinite(cell["v"])):
+        raise ValueError("v must be a finite number")
+    for key in ("n", "minN"):
+        if key in cell and (type(cell[key]) is not int or cell[key] < 0):
+            raise ValueError(key + " must be a nonnegative integer")
+    if "d" in cell and not isinstance(cell["d"], str):
+        raise ValueError("d must be text")
+    if "x" in cell and not isinstance(cell["x"], dict):
+        raise ValueError("x must be an object")
+    if cell.get("state", "ok") not in ("ok", "insufficient", "not_applicable"):
+        raise ValueError("Unknown cell state")
+    if cell.get("state") == "insufficient" and ("v" in cell or "n" not in cell or "minN" not in cell or cell["n"] >= cell["minN"]):
+        raise ValueError("Insufficient cells require n < minN and no v")
+    validate_json(cell)
+
+
+def validate_analysis(analysis: dict, *, catalog=None) -> None:
+    from .registry import ITEMS_BY_ID
+    catalog = ITEMS_BY_ID if catalog is None else catalog
+    if analysis.get("version") != ANALYSIS_VERSION:
+        raise ValueError("Unsupported analysis format revision")
+    if not isinstance(analysis.get("analysisId"), str) or not analysis["analysisId"]:
+        raise ValueError("Analysis identity is required")
+    roster = analysis.get("roster")
+    if not isinstance(roster, list):
+        raise ValueError("Analysis requires a roster")
+    people = [row["pid"] for row in roster]
+    if len(people) != len(set(people)):
+        raise ValueError("Duplicate roster identity")
+    for item_id, outputs in analysis.get("measures", {}).items():
+        result = analysis.get("results", {}).get(item_id)
+        if not result or result.get("status") != "ok":
+            raise ValueError("Facts require a successful item result")
+        item = catalog.get(item_id)
+        if item is None:
+            raise ValueError("Unknown stored item")
+        for output_id, output in item.outputs.items():
+            skipped = result.get("outputStates", {}).get(output_id, {}).get("status") == "skipped"
+            if skipped and output.enabledWhen:
+                continue
+            measure = outputs.get(output_id)
+            if not isinstance(measure, dict) or measure.get("subject") != output.subject:
+                raise ValueError("Missing or mismatched output")
+            if result.get("outputRevisions", {}).get(output_id) != output.schemaRevision:
+                raise ValueError("Unsupported output schema revision")
+            for key, cell in measure.get("rows", {}).items():
+                if not isinstance(key, str) or not key or output.subject == "person" and key not in people:
+                    raise ValueError("Invalid output row identity")
+                validate_cell(cell)
+            for edge in measure.get("edges", []):
+                if edge.get("source") not in measure["rows"] or edge.get("target") not in measure["rows"]:
+                    raise ValueError("Missing graph endpoint")
+            for detail in measure.get("detail", []):
+                validate_cell(detail["cell"])
+    for item_id, result in analysis.get("results", {}).items():
+        if result.get("status") == "ok" and item_id not in analysis.get("measures", {}):
+            raise ValueError("Successful item has no outputs")
+    validate_json(analysis)

@@ -7,7 +7,7 @@ import hashlib
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
-from ...core.emoji import clusters
+from app.measure.toolkit.emoji import clusters
 from .base import (
     InsightContext,
     fmt_num,

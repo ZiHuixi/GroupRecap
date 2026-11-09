@@ -1,0 +1,120 @@
+"""Primitive-independent formatting and stable row selection."""
+from copy import deepcopy
+from math import floor
+
+from ...declare.rules import merge_rules
+
+
+def numeric(value):
+    return type(value) in (int, float)
+
+
+def display(value, fmt):
+    if value is None:
+        return "—"
+    if isinstance(value, bool):
+        return "是" if value else "否"
+    if not numeric(value):
+        return str(value)
+    if fmt.get("style") == "percent":
+        return f'{value * 100:.{fmt.get("digits", 1)}f}%'
+    digits = fmt.get("digits", 1)
+    text = f"{value:,}" if type(value) is int else f"{value:,.{digits}f}"
+    return text + fmt.get("unit", "")
+
+
+def select(measure, output, roster, override=None, ops=None):
+    rule = merge_rules(output, override)
+    members = {row["pid"]: row for row in roster}
+    rows = []
+    for key, cell in measure.get("rows", {}).items():
+        value = cell.get("v")
+        if numeric(value) and (rule["filter"] == "nonzero" and value == 0 or rule["filter"] == "positive" and value <= 0):
+            continue
+        row = {"key": key, **deepcopy(cell)}
+        if output.subject == "person":
+            row["name"] = members.get(key, {}).get("name", key)
+        rows.append(row)
+    pct = rule.get("pct")
+    if pct is not None:
+        if not isinstance(pct, dict) or pct.get("side") not in ("low", "high") or not numeric(pct.get("q")) or not 0 <= pct["q"] <= 1:
+            raise ValueError("pct requires q in [0,1] and side low/high")
+        values = sorted(row["v"] for row in rows if numeric(row.get("v")))
+        if values:
+            pos = (len(values) - 1) * pct["q"]
+            lower = floor(pos)
+            threshold = values[lower] + (values[min(lower + 1, len(values) - 1)] - values[lower]) * (pos - lower)
+            rows = [row for row in rows if numeric(row.get("v")) and (row["v"] <= threshold if pct["side"] == "low" else row["v"] >= threshold)]
+        else:
+            rows = []
+    rank = rule["rank"]
+    if rank == "none":
+        axis = output.format.get("axis", "key")
+        order = output.format.get("order")
+        indices = {str(key): i for i, key in enumerate(order or ())}
+        rows.sort(key=lambda row: (indices.get(row["key"], len(indices)), row["key"]) if order else (float(row["key"]) if axis == "number" else row["key"]))
+    else:
+        rows.sort(key=lambda row: (not numeric(row.get("v")), score(row.get("v"), rank), row["key"]))
+        assign_ranks(rows, rank)
+    if rule.get("top") is not None:
+        rows = rows[:rule["top"]]
+    ops = ops or {}
+    if ops.get("drop") and output.prim in ("rank", "person", "pairs", "cloud"):
+        rows = [row for row in rows if row["key"] not in ops["drop"]]
+        if rank != "none":
+            assign_ranks(rows, rank)
+    for row in rows:
+        patch = ops.get("rename", {}).get(row["key"], {})
+        for field in ("name", "label", "word"):
+            if isinstance(patch.get(field), str):
+                row[field] = patch[field][:120]
+    limit = ops.get("limit")
+    if limit is not None:
+        if type(limit) is not int or not 1 <= limit <= 5000:
+            raise ValueError("Invalid instance limit")
+        rows = rows[:limit]
+    return rows, rule
+
+
+def score(value, rank):
+    if not numeric(value):
+        return 0
+    return value if rank == "asc" else -abs(value) if rank == "absdesc" else -value
+
+
+def assign_ranks(rows, rank):
+    previous, number = object(), 0
+    for position, row in enumerate(rows, 1):
+        if not numeric(row.get("v")):
+            row.pop("rank", None)
+            continue
+        current = score(row["v"], rank)
+        if current != previous:
+            number, previous = position, current
+        row["rank"] = number
+
+
+def row_payload(row, output):
+    cell = deepcopy(row)
+    extras = cell.pop("x", {})
+    value = cell.pop("v", None)
+    note = cell.pop("d", None)
+    payload = dict(extras, **cell)
+    if value is not None:
+        payload["value"] = value
+    if payload.get("state") == "insufficient":
+        payload["display"] = f'需要 {payload["minN"]} 个样本，目前 {payload["n"]} 个'
+    elif payload.get("state") == "not_applicable":
+        payload["display"] = note or "不适用"
+    else:
+        payload["display"] = note or display(payload.get("value"), output.format)
+    return payload
+
+
+def payload_base(output, ops, measure=None):
+    result = deepcopy((measure or {}).get("facts", {}))
+    result.update(prim=output.prim, unit=output.format.get("unit", ""))
+    for key in ("unit", "note"):
+        if isinstance((ops or {}).get(key), str):
+            result[key] = ops[key][:120]
+    return result
