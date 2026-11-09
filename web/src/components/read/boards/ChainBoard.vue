@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // 接龙榜定制卡：文本 / 次数 / 人数 / 时长 / 发起人
-import type { ChainItem } from '../types'
-import { dateTime, duration, num } from '../lib/format'
-import EmptyState from './EmptyState.vue'
+import type { ChainItem } from '../../../types'
+import { dateTime, duration, num } from '../../../lib/format'
+import EmptyState from '../../ui/EmptyState.vue'
 
 defineProps<{ items: ChainItem[] }>()
 </script>

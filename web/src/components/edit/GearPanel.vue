@@ -15,7 +15,7 @@
 // 空值不写进 plan：空串 / 空数组 / 空对象 / 恰好等于主题默认值的选项都省掉。
 // plan 里留一条空覆写等于把「没改过」记成「改过」，会让「改回主题默认」一直亮着。
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import type { LayoutInstance, PlanOps, PrimCapability, ThemeModule, ThemeOption } from '../types'
+import type { LayoutInstance, PlanOps, PrimCapability, ThemeModule, ThemeOption } from '../../types'
 
 /** 一处实例的改动。三支都能单独出现：undefined = 这一支不动。 */
 export interface GearPatch {

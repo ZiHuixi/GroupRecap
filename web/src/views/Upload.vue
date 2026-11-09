@@ -5,21 +5,9 @@
 //   2) 原始 QCE 导出 → POST /api/report，订阅 SSE 进度，完成后拉报告。
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import {
-  cancelReport,
-  deleteReport,
-  fetchParamSchema,
-  fetchReport,
-  fetchReports,
-  looksLikeReport,
-  readFileText,
-  streamProgress,
-  uploadExport,
-  type PrivacyMode,
-  type ProgressEvent,
-  type ReportSummary
-} from '../api'
-import ParamPanel from '../components/ParamPanel.vue'
+import { cancelReport, deleteReport, fetchReport, fetchReports, looksLikeReport, readFileText, streamProgress, uploadExport, type PrivacyMode, type ProgressEvent, type ReportSummary } from '../api/reports'
+import { fetchParamSchema } from '../api/params'
+import ParamPanel from '../components/edit/ParamPanel.vue'
 //: reportId 特意跟本地的同名 ref 区分开：本地那个只记「这次上传产生的 id」，
 //: 而「打开上次的报告」要看 store 里当前真正载入的那份（可能来自历史列表 / 本地文件）。
 import { settings, setReport, groupName, dataSource, totalMessages, reportId as storeReportId } from '../store'

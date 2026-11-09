@@ -7,7 +7,7 @@
 
 import { computed, reactive, ref, watch } from 'vue'
 import type { BoardEntry, BoardItem, BoardView, BlockItem, BotInfo, Report, Sender, TopWord } from './types'
-import { API_BASE } from './api'
+import { API_BASE } from './api/http'
 import { blockHint, blockTitle, blockUnit, hasBlockName } from './lib/blockNames'
 
 /* ------------------------------------------------------------------ 设置 */

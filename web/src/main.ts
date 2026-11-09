@@ -3,8 +3,8 @@ import App from './App.vue'
 import { startHeartbeat } from './alive'
 import { router } from './router'
 import { setReport } from './store'
-import { looksLikeReport } from './api'
-import './themes/base.css'
+import { looksLikeReport } from './api/reports'
+import './styles/base.css'
 
 createApp(App).use(router).mount('#app')
 

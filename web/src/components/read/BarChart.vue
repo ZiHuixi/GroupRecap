@@ -2,7 +2,7 @@
 // 纯 SVG 柱状图：不引任何图表库。
 // 交互只有 hover 高亮 + <title> 原生 tooltip，保证导出 PNG 时不会带上浮层。
 import { computed } from 'vue'
-import { compactNum, num } from '../lib/format'
+import { compactNum, num } from '../../lib/format'
 
 const props = withDefaults(
   defineProps<{

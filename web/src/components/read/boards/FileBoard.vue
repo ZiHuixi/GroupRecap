@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // 单文件最大：文件名 / 大小 / 发送者
-import type { BiggestFileItem } from '../types'
-import { dateTime, mbToSize, num } from '../lib/format'
-import EmptyState from './EmptyState.vue'
+import type { BiggestFileItem } from '../../../types'
+import { dateTime, mbToSize, num } from '../../../lib/format'
+import EmptyState from '../../ui/EmptyState.vue'
 
 defineProps<{ items: BiggestFileItem[] }>()
 </script>

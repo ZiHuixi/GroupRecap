@@ -1,0 +1,100 @@
+/** Analysis v2 contracts: facts, effective per-item parameters and named views. */
+export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
+export type Primitive = 'rank' | 'pairs' | 'dist' | 'person' | 'stat' | 'record' | 'series' | 'compare' | 'meta' | 'graph' | 'cloud' | 'calendar'
+
+export interface OutputRef { itemId: string; outputId: string }
+export interface Privacy { mode: 'private' | 'share' | 'public'; hide?: string[] }
+export interface InputSettings {
+  startMs?: number
+  endMs?: number
+  filters?: Record<string, boolean | number | string[]>
+}
+export type ItemParams = Record<string, Record<string, JsonValue>>
+export interface Member {
+  pid: string
+  address: string
+  name: string
+  aliases: string[]
+  messages: number
+  volumeRank?: number
+}
+export interface Cell {
+  v?: number
+  n?: number
+  minN?: number
+  state?: 'ok' | 'insufficient' | 'not_applicable'
+  reasonCode?: string
+  d?: string
+  x?: Record<string, JsonValue>
+}
+export interface Measure {
+  subject: 'person' | 'group'
+  rows: Record<string, Cell>
+  facts?: Record<string, JsonValue>
+  edges?: { key: string; source: string; target: string; v?: number; x?: Record<string, JsonValue> }[]
+  detail?: { key: string; cell: Cell }[]
+}
+export interface ItemResult {
+  status: 'ok' | 'skipped' | 'failed'
+  computeRevision: number
+  outputRevisions: Record<string, number>
+  outputStates?: Record<string, { status: 'skipped'; reasonCode: string }>
+  signature?: string
+  reasonCode?: string
+}
+export interface Analysis {
+  version: 2
+  analysisId: string
+  createdAt: string
+  addressing: 'uin' | 'alias'
+  privacy: Privacy
+  provenance: {
+    inputFingerprint: string
+    engineRevision: string
+    inputSettings: InputSettings
+    uploadId?: string
+    parentAnalysisId?: string
+    inputSettingsRedacted?: boolean
+    redactedParams?: { itemId: string; key: string }[]
+  }
+  params: ItemParams
+  group: { name: string; id: string; totalMessages: number; analyzedMessages: number; range: string[]; days: number }
+  roster: Member[]
+  results: Record<string, ItemResult>
+  measures: Record<string, Record<string, Measure>>
+}
+export interface AnalysisCatalog {
+  items: { id: string; name: string; desc: string; domain: string; grade: string;
+    outputs: Record<string, { subject: 'person' | 'group'; prim: Primitive; schemaRevision: number }> }[]
+}
+export interface AnalysisBlocks {
+  analysisId: string
+  blocks: Record<string, Record<string, Record<string, JsonValue>>>
+  diagnostics: { itemId: string; outputId?: string; code: string }[]
+}
+export interface AnalysisPerson {
+  analysisId: string
+  person: Member
+  cells: Record<string, Record<string, Cell | { state: 'not_computed' | 'skipped' | 'failed' | 'no_result'; reasonCode?: string }>>
+}
+export interface ItemParameters {
+  analysisId: string
+  itemId: string
+  values: Record<string, JsonValue>
+  specs: { key: string; label: string; kind: 'bool' | 'int' | 'float' | 'hour' | 'str' | 'text' | 'strings';
+    default: JsonValue; min: number | null; max: number | null; hint: string }[]
+}
+export interface AnalysisExport {
+  exportId: string
+  analysisId: string
+  template: string
+  format: 'html'
+  path: string
+  name: string
+  bytes: number
+  createdAt: string
+  privacy: Privacy
+  contentHash: string
+  renderSignature: string
+  exists?: boolean
+}

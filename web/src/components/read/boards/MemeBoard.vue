@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // 梗榜定制卡：文本 / 次数 / 人数 / 跨度 / 判定徽章
-import type { MemeItem } from '../types'
-import { num } from '../lib/format'
-import EmptyState from './EmptyState.vue'
+import type { MemeItem } from '../../../types'
+import { num } from '../../../lib/format'
+import EmptyState from '../../ui/EmptyState.vue'
 
 const props = withDefaults(defineProps<{ items: MemeItem[]; hotWords?: Set<string> }>(), {
   hotWords: () => new Set<string>()

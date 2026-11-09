@@ -9,9 +9,10 @@
 // 改了什么 → 脏几层 → 大约几秒，都摆在按钮上。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ParamPanel from './ParamPanel.vue'
-import { fetchParams, reanalyze, saveParamDefaults, streamProgress } from '../api'
-import { changedKeys, describeLayers, estimateSeconds, layersFor, secondsText } from '../lib/params'
-import type { ParamGroup, ParamLayer, ParamSpec } from '../types'
+import { fetchParams, reanalyze, saveParamDefaults } from '../../api/params'
+import { streamProgress } from '../../api/reports'
+import { changedKeys, describeLayers, estimateSeconds, layersFor, secondsText } from '../../lib/params'
+import type { ParamGroup, ParamLayer, ParamSpec } from '../../types'
 
 const props = defineProps<{ reportId: string; disabled?: boolean }>()
 const emit = defineEmits<{

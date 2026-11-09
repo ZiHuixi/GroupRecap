@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { shutdownApp } from './api'
+import { shutdownApp } from './api/settings'
 import { dataSource, groupName, report } from './store'
 
 const route = useRoute()

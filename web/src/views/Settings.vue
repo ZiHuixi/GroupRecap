@@ -4,7 +4,7 @@
 // 「主题」一词从此只指报告模板（templates/<id>/），设置页不再管它。
 import { computed, onMounted, ref } from 'vue'
 import { settings, type AvatarSource } from '../store'
-import { fetchAddressing, saveAddressing } from '../api'
+import { fetchAddressing, saveAddressing } from '../api/settings'
 
 const saved = ref(false)
 const reveal = ref(false)

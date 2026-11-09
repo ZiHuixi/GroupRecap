@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // 词云：纯 SVG，字号按 freq 映射（布局见 lib/wordcloud.ts）
 import { computed } from 'vue'
-import type { TopWord } from '../types'
-import { layoutCloud } from '../lib/wordcloud'
-import { num } from '../lib/format'
+import type { TopWord } from '../../types'
+import { layoutCloud } from '../../lib/wordcloud'
+import { num } from '../../lib/format'
 
 const props = withDefaults(
   defineProps<{

@@ -274,11 +274,21 @@ def preview_scene(request: Request, analysis_id: str, body: dict = Body(...)):
 @router.get("/{analysis_id}/html")
 def get_html(request: Request, analysis_id: str, template: str = "ring", privacy_mode: str | None = None):
     snapshot, manifest, layout = _scene(request, analysis_id, template, privacy={"mode": privacy_mode} if privacy_mode else None)
+    return _html(snapshot, manifest, layout)
+
+
+def _html(snapshot, manifest, layout):
     try:
         html = render_analysis(snapshot, layout, manifest_version=manifest["formatVersion"])
     except template_files.TemplateError as error:
         raise HTTPException(400, str(error)) from None
     return HTMLResponse(html)
+
+
+@router.post("/{analysis_id}/html")
+def preview_html(request: Request, analysis_id: str, body: dict = Body(...)):
+    snapshot, manifest, layout = _scene(request, analysis_id, body.get("template", "ring"), body.get("plan"), body.get("privacy"))
+    return _html(snapshot, manifest, layout)
 
 
 @router.post("/{analysis_id}/exports")
