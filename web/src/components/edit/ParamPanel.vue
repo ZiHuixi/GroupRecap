@@ -12,8 +12,8 @@
 // 只读项（derived）不画控件，只显示「跟着 xxx 走」—— 它们的规范位置在别处，
 // 在这里能改等于制造两份互相矛盾的真相。
 import { computed, ref, watch } from 'vue'
-import type { ParamGroup, ParamLayer, ParamSpec } from '../types'
-import { fromDisplay, layerLabel, parseStrings, toDisplay } from '../lib/params'
+import type { ParamGroup, ParamLayer, ParamSpec } from '../../types'
+import { fromDisplay, layerLabel, parseStrings, toDisplay } from '../../lib/params'
 
 const props = withDefaults(
   defineProps<{

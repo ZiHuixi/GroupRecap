@@ -18,19 +18,19 @@
 // 每次改动 500ms 后自动存一次 plan，导出前再强存一次 —— 用户关掉页面也不至于丢。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import GearPanel from '../components/GearPanel.vue'
-import type { GearPatch, GearSource } from '../components/GearPanel.vue'
-import LibraryPane from '../components/LibraryPane.vue'
-import PageEditor from '../components/PageEditor.vue'
-import ReanalyzeBox from '../components/ReanalyzeBox.vue'
-import {
-  exportPlan, exportTemplateHtml, fetchBlocks, fetchCandidates, fetchLayout, fetchPlan,
-  fetchReport, fetchTemplateDetail, fetchTemplates, savePlan
-} from '../api'
-import type { TemplateInfo } from '../api'
+import GearPanel from '../components/edit/GearPanel.vue'
+import type { GearPatch, GearSource } from '../components/edit/GearPanel.vue'
+import LibraryPane from '../components/edit/LibraryPane.vue'
+import PageEditor from '../components/edit/PageEditor.vue'
+import ReanalyzeBox from '../components/edit/ReanalyzeBox.vue'
+import { exportPlan, fetchPlan, savePlan } from '../api/plans'
+import { exportTemplateHtml, fetchLayout, fetchTemplateDetail, fetchTemplates } from '../api/templates'
+import { fetchBlocks, fetchCandidates } from '../api/analysis'
+import { fetchReport } from '../api/reports'
+import type { TemplateInfo } from '../api/templates'
 import { setReport } from '../store'
 import { emptyPlan, normalizePlan, setOverride, toCustom } from '../lib/plan'
-import type { DragPayload } from '../components/PageEditor.vue'
+import type { DragPayload } from '../components/edit/PageEditor.vue'
 import { dateRange, num } from '../lib/format'
 import type {
   BlockCatalog, LayoutInstance, LayoutResult, LayoutScene, MotionSpec, Plan, PlanGroup, PlanNode, PlanScreen, PlanSlot,

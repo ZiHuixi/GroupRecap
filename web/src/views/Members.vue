@@ -4,10 +4,10 @@
 import { computed } from 'vue'
 import { avatarFor, bots, groupName, senderCount, senders, totalMessages } from '../store'
 import { num } from '../lib/format'
-import MembersTable from '../components/MembersTable.vue'
-import StatTile from '../components/StatTile.vue'
-import EmptyState from '../components/EmptyState.vue'
-import Avatar from '../components/Avatar.vue'
+import MembersTable from '../components/read/MembersTable.vue'
+import StatTile from '../components/ui/StatTile.vue'
+import EmptyState from '../components/ui/EmptyState.vue'
+import Avatar from '../components/ui/Avatar.vue'
 
 const botCount = computed(() => senders.value.filter((s) => s.is_bot).length)
 const humanCount = computed(() => senders.value.length - botCount.value)

@@ -28,27 +28,23 @@ import {
   weekdays,
   words
 } from '../store'
-import {
-  exportTemplateHtml,
-  fetchReport,
-  fetchReports,
-  fetchReportWords,
-  generateCopy,
-  mergeWords,
-  revealExport
-} from '../api'
+import { exportTemplateHtml } from '../api/templates'
+import { fetchReport, fetchReports } from '../api/reports'
+import { fetchReportWords, mergeWords } from '../api/analysis'
+import { generateCopy } from '../api/ai'
+import { revealExport } from '../api/export'
 import type { MemeItem, WordPair } from '../types'
 import { daysBetween, num, pct, dateRange, bytes, WEEKDAYS, MONTHS } from '../lib/format'
 import { safeFilename } from '../lib/png'
-import BarChart from '../components/BarChart.vue'
-import StatTile from '../components/StatTile.vue'
-import Avatar from '../components/Avatar.vue'
-import EmptyState from '../components/EmptyState.vue'
-import TabBar from '../components/TabBar.vue'
-import Toolbar from '../components/Toolbar.vue'
-import BoardCard from '../components/BoardCard.vue'
-import WordCloud from '../components/WordCloud.vue'
-import MembersTable from '../components/MembersTable.vue'
+import BarChart from '../components/read/BarChart.vue'
+import StatTile from '../components/ui/StatTile.vue'
+import Avatar from '../components/ui/Avatar.vue'
+import EmptyState from '../components/ui/EmptyState.vue'
+import TabBar from '../components/ui/TabBar.vue'
+import Toolbar from '../components/ui/Toolbar.vue'
+import BoardCard from '../components/read/BoardCard.vue'
+import WordCloud from '../components/read/WordCloud.vue'
+import MembersTable from '../components/read/MembersTable.vue'
 
 const route = useRoute()
 const router = useRouter()

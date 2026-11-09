@@ -27,8 +27,8 @@ export function rememberHtml(key: string, value: string) {
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { previewHtml } from '../api'
-import type { Plan } from '../types'
+import { previewHtml } from '../../api/templates'
+import type { Plan } from '../../types'
 
 const props = defineProps<{
   reportId: string

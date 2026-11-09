@@ -7,8 +7,8 @@
 // 全部可见外观归主题（templates/<id>/）—— 后端不再有 PNG 出图这条链路，
 // 页面主题（四套配色）也已整体下架，「主题」一词只指报告模板。
 import { computed, onMounted, ref } from 'vue'
-import { fetchTemplates } from '../api'
-import type { TemplateInfo } from '../api'
+import { fetchTemplates } from '../../api/templates'
+import type { TemplateInfo } from '../../api/templates'
 
 const props = withDefaults(
   defineProps<{

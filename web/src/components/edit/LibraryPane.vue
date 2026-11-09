@@ -19,8 +19,8 @@ export type LibraryDragPayload =
 // 落点合不合法不在这里判：那取决于右栏目标槽的档位与模块的 accepts，是预览的活。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import LibraryDragItem from './LibraryDragItem.vue'
-import type { BlockCatalog, BlockSpec, MotionSpec, Plan, PlanNode, PlanSlot, ThemeCatalog, ThemeModule } from '../types'
-import ThemePreview from './ThemePreview.vue'
+import type { BlockCatalog, BlockSpec, MotionSpec, Plan, PlanNode, PlanSlot, ThemeCatalog, ThemeModule } from '../../types'
+import TemplatePreview from './TemplatePreview.vue'
 
 const props = defineProps<{
   /** 主题素材库（GET /api/templates/{id} 的 catalog）：模块库的唯一来源 */
@@ -573,7 +573,7 @@ function isDragging(kind: LibraryDragPayload['kind'], id: string): boolean {
                 :title="group.id"
                 @click="pick({ kind: 'group', id: group.id })"
               >
-                <ThemePreview
+                <TemplatePreview
                   v-if="groupPreview(group.id)"
                   :report-id="reportId"
                   :template="template"
@@ -648,7 +648,7 @@ function isDragging(kind: LibraryDragPayload['kind'], id: string): boolean {
                   :title="module.id + (isDecorative(module) ? ' · 装饰模块，不承载数据' : '')"
                   @click="pick(modulePayload(module))"
                 >
-                  <ThemePreview
+                  <TemplatePreview
                     v-if="modulePreview(module)"
                     :report-id="reportId"
                     :template="template"
@@ -709,7 +709,7 @@ function isDragging(kind: LibraryDragPayload['kind'], id: string): boolean {
                 :title="slot.id + ' · ' + slot.slots.length + ' 个上下行槽'"
                 @click="pick({ kind: 'slotModule', id: slot.id, tier: slot.tier })"
               >
-                <ThemePreview
+                <TemplatePreview
                   v-if="slotPreview(slot.id)"
                   :report-id="reportId"
                   :template="template"
@@ -796,7 +796,7 @@ function isDragging(kind: LibraryDragPayload['kind'], id: string): boolean {
                       :title="module.id + ' · ' + TIER_LABEL[module.tier]"
                       @click="pick(modulePayloadFor(module, spec))"
                     >
-                      <ThemePreview
+                      <TemplatePreview
                         v-if="modulePreview(module, spec.key)"
                         :report-id="reportId"
                         :template="template"
@@ -832,7 +832,7 @@ function isDragging(kind: LibraryDragPayload['kind'], id: string): boolean {
       @mouseenter="keepPeek"
       @mouseleave="scheduleHide"
     >
-      <ThemePreview
+      <TemplatePreview
         :report-id="reportId"
         :template="template"
         :plan="peek.plan"

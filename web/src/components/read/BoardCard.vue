@@ -1,13 +1,13 @@
 <script setup lang="ts">
 // 榜单卡片的统一外壳：标题 / 单位 / 口径提示 + 内容分发。
 import { computed, ref } from 'vue'
-import type { BoardView } from '../types'
-import { boardHint } from '../store'
-import RankList from './RankList.vue'
-import ChainBoard from './ChainBoard.vue'
-import MemeBoard from './MemeBoard.vue'
-import FileBoard from './FileBoard.vue'
-import EmptyState from './EmptyState.vue'
+import type { BoardView } from '../../types'
+import { boardHint } from '../../store'
+import RankList from './boards/RankList.vue'
+import ChainBoard from './boards/ChainBoard.vue'
+import MemeBoard from './boards/MemeBoard.vue'
+import FileBoard from './boards/FileBoard.vue'
+import EmptyState from '../ui/EmptyState.vue'
 
 const props = withDefaults(
   defineProps<{ board: BoardView; collapsed?: boolean; hotWords?: Set<string> }>(),

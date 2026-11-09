@@ -2,10 +2,10 @@
 // 普通榜（entries）：名次 + 头像 + 名字 + 数值条。
 // 视觉：前三名有奖牌色，其余用序号；数值条宽度按榜首归一。
 import { computed } from 'vue'
-import type { BoardEntry } from '../types'
-import { num } from '../lib/format'
-import Avatar from './Avatar.vue'
-import EmptyState from './EmptyState.vue'
+import type { BoardEntry } from '../../../types'
+import { num } from '../../../lib/format'
+import Avatar from '../../ui/Avatar.vue'
+import EmptyState from '../../ui/EmptyState.vue'
 
 const props = withDefaults(
   defineProps<{

@@ -2,6 +2,7 @@
 from copy import deepcopy
 import json
 import hashlib
+import re
 from pathlib import Path
 
 import pytest
@@ -56,6 +57,17 @@ def test_native_upload_reanalysis_and_read_views(tmp_path):
         html = client.get(f"/api/analysis/{first_id}/html")
         assert html.status_code == 200
         assert "__REPORT_DATA__" in html.text and "__REPORT_LAYOUT__" in html.text
+        preview = client.post(f"/api/analysis/{first_id}/html", json={
+            "privacy": {"mode": "public"},
+            "plan": {"version": 5, "template": "ring", "mode": "custom", "nodes": [
+                {"id": "count", "module": "rank-plain", "source": {"itemId": "msg.count", "outputId": "main"}}]}})
+        assert preview.status_code == 200, preview.text
+        embedded = json.loads(re.search(r"window\.__REPORT_DATA__ = (.*?);\n", preview.text).group(1))
+        layout = json.loads(re.search(r"window\.__REPORT_LAYOUT__ = (.*?);\n", preview.text).group(1))
+        assert embedded["meta"]["privacy"]["mode"] == "public"
+        assert all(row["name"].startswith("群友") for row in embedded["senders"])
+        assert len(layout["scenes"]) == 1 and not layout["issues"]
+        assert layout["scenes"][0]["modules"][0]["source"] == "msg.count"
         # Message selection belongs to the report; attempting it as an item
         # parameter must not silently create independent member universes.
         invalid = client.post(f"/api/analysis/{first_id}/reanalyze", json={

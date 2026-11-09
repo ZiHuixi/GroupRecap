@@ -21,9 +21,9 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
 import type { DraggableEvent, MoveEvent } from 'vue-draggable-plus'
-import { previewHtml } from '../api'
+import { previewHtml } from '../../api/templates'
 import type { LibraryDragPayload } from './LibraryPane.vue'
-import type { BlockCatalog, Plan, ThemeCatalog } from '../types'
+import type { BlockCatalog, Plan, ThemeCatalog } from '../../types'
 
 /** 左栏拖出来的东西。结构由 LibraryPane 定义，这里只认字段。 */
 export type DragPayload = LibraryDragPayload

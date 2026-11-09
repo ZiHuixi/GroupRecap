@@ -1,12 +1,12 @@
 <script setup lang="ts">
 // 成员表：可搜索（名字 / 别名 / 头衔 / QQ 号），支持排序与只看 bot。
 import { computed, ref, watch } from 'vue'
-import type { Sender } from '../types'
-import { avatarFor, reportId, senders } from '../store'
-import { fetchPersons } from '../api'
-import { num } from '../lib/format'
-import Avatar from './Avatar.vue'
-import EmptyState from './EmptyState.vue'
+import type { Sender } from '../../types'
+import { avatarFor, reportId, senders } from '../../store'
+import { fetchPersons } from '../../api/analysis'
+import { num } from '../../lib/format'
+import Avatar from '../ui/Avatar.vue'
+import EmptyState from '../ui/EmptyState.vue'
 
 withDefaults(defineProps<{ compact?: boolean }>(), { compact: false })
 
