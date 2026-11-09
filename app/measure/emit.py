@@ -4,6 +4,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 from ..declare.analysis import validate_cell, validate_json
+from ..declare.schemas import validate_measure
 
 
 class Emit:
@@ -79,6 +80,7 @@ class Emit:
         for key, measure in self._measures.items():
             if key in self._skipped:
                 continue
+            validate_measure(self.item.outputs[key], measure, self.roster)
             for edge in measure.get("edges", []):
                 if edge["source"] not in measure["rows"] or edge["target"] not in measure["rows"]:
                     raise ValueError("Graph edge endpoint is missing")

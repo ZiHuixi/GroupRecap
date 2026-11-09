@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from .options import options_for
 from ..declare.input_settings import input_settings as normalize_input_settings
-from ..ingest.filters import apply_filters, detect_bots, FilterRules
+from ..ingest.filters import apply_filters, FilterRules
 from .context import InsightContext
 from .engine import SourceGraph
 from .toolkit.chains import ChainOptions, CollapseOptions, collapse_repeats, detect_chains
@@ -72,9 +72,8 @@ class Preprocessing:
         for key in ("exclude_uins", "only_uins"):
             selected[key] = frozenset(selected[key])
         rules = FilterRules(**selected)
-        bots = detect_bots(self.export.messages, self.identity, rules) if rules.drop_bots else ()
         kept, stats = apply_filters(self.scoped, self.identity, rules)
-        self._messages = Messages(list(kept), stats, tuple(bots))
+        self._messages = Messages(list(kept), stats, tuple(stats.bots))
         return self._messages
 
     def texts(self, parents, values):
@@ -152,14 +151,21 @@ class Preprocessing:
         optional = {key: sources.get(key) for key in ("emoji", "chains", "repeats", "extras", "memes", "short_memes", "numerics", "word_pairs")}
         stamps = [m.timestamp_ms for m in self.export.messages]
         excluded = {key for uin in self.input_settings["filters"]["exclude_uins"]
-                    if (key := self.identity.key_of_uin(uin))}
+                    if (key := (uin if uin in self.identity.senders else self.identity.key_of_uin(uin)))}
+        if self.input_settings["filters"]["drop_bots"]:
+            excluded.update(bot.key for bot in bundle.bots)
+        only = self.input_settings["filters"]["only_uins"]
+        if only:
+            included = {uin if uin in self.identity.senders else self.identity.key_of_uin(uin) for uin in only}
+            excluded.update(set(self.identity.senders) - included)
         return InsightContext(bundle.kept, self.identity,
             texts=tokens.texts if tokens else sources.get("texts"), tokens=tokens.tokens if tokens else None,
             word_freq=mining.raw.word_freq if mining else None,
             known_words=tokens.segmenter.known_words if tokens else sources["known_words"].known_words if "known_words" in sources else None,
-            all_messages=self.export.messages, export=self.export, filter_stats=bundle.stats,
+            all_messages=self.export.messages, scoped=self.scoped, export=self.export, filter_stats=bundle.stats,
             bot_keys=[bot.key for bot in bundle.bots], bot_senders=bundle.bots,
             hidden_keys=tuple(excluded),
-            start_ms=min(stamps, default=0), end_ms=max(stamps, default=0),
+            start_ms=self.input_settings["startMs"] or min(stamps, default=0),
+            end_ms=self.input_settings["endMs"] or max(stamps, default=0),
             params=context.params, **optional)
 

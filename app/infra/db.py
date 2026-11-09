@@ -24,7 +24,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -59,6 +59,19 @@ CREATE TABLE IF NOT EXISTS lexicon (
     UNIQUE(group_id, word, kind)
 );
 CREATE INDEX IF NOT EXISTS idx_lexicon_group ON lexicon(group_id, kind);
+
+-- Private operational values omitted from shareable snapshots, never facts.
+CREATE TABLE IF NOT EXISTS analysis_configs (
+    analysis_id TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS analysis_exports (
+    export_id TEXT PRIMARY KEY,
+    analysis_id TEXT NOT NULL,
+    value TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_analysis_exports ON analysis_exports(analysis_id);
 """
 
 
@@ -241,6 +254,30 @@ class Database:
             except json.JSONDecodeError:
                 out[row["key"]] = row["value"]
         return out
+
+    def save_analysis_config(self, analysis_id: str, value: Dict[str, Any]) -> None:
+        with self.connect() as conn:
+            conn.execute("INSERT INTO analysis_configs(analysis_id, value) VALUES(?, ?)",
+                         (analysis_id, json.dumps(value, ensure_ascii=False, allow_nan=False)))
+
+    def get_analysis_config(self, analysis_id: str) -> Optional[Dict[str, Any]]:
+        with self.connect() as conn:
+            row = conn.execute("SELECT value FROM analysis_configs WHERE analysis_id=?", (analysis_id,)).fetchone()
+        return json.loads(row["value"]) if row else None
+
+    def delete_analysis_config(self, analysis_id: str) -> None:
+        with self.connect() as conn:
+            conn.execute("DELETE FROM analysis_configs WHERE analysis_id=?", (analysis_id,))
+
+    def save_analysis_export(self, record: Dict[str, Any]) -> None:
+        with self.connect() as conn:
+            conn.execute("INSERT INTO analysis_exports(export_id, analysis_id, value) VALUES(?, ?, ?)",
+                         (record["exportId"], record["analysisId"], json.dumps(record, ensure_ascii=False, allow_nan=False)))
+
+    def list_analysis_exports(self, analysis_id: str) -> List[Dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute("SELECT value FROM analysis_exports WHERE analysis_id=? ORDER BY rowid DESC", (analysis_id,)).fetchall()
+        return [json.loads(row["value"]) for row in rows]
 
 
 _DB: Optional[Database] = None

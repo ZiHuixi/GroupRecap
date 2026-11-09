@@ -2,6 +2,7 @@
 from copy import deepcopy
 
 from ..declare.registry import ITEMS_BY_ID
+from ..declare.schemas import supports
 from ..view.present import present
 from ..view.ops import merge_ops
 from .manifest import LayoutError, accepts, source_ref
@@ -27,7 +28,7 @@ def paint(manifest, analysis, node):
             raise LayoutError("这个分析输出没有可用数据：" + ref["itemId"] + "/" + ref["outputId"])
         output = ITEMS_BY_ID[ref["itemId"]].outputs[ref["outputId"]]
         state = analysis["results"][ref["itemId"]]
-        if state.get("outputRevisions", {}).get(ref["outputId"]) != output.schemaRevision:
+        if not supports(output, state.get("outputRevisions", {}).get(ref["outputId"])):
             raise LayoutError("分析输出结构不兼容，需要重新分析")
         return present(analysis["measures"][ref["itemId"]][ref["outputId"]], output,
                        analysis["roster"], ops=ops)

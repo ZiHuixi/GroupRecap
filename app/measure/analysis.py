@@ -16,13 +16,17 @@ class AnalysisSession:
         calculators = computations(self.preprocessing.context)
         self.engine = Engine(self.preprocessing.graph, calculators)
 
-    def run(self, analysis_id, *, previous=None, changes=None, item_ids=None):
+    def roster(self):
         from collections import Counter
         messages = self.preprocessing.messages({}, {}).kept
         counts = Counter(self.identity.key_of(m.sender) for m in messages)
-        roster = [{"pid": key, "address": sender.uin or key, "name": sender.display_name,
+        return [{"pid": key, "address": sender.uin or key, "name": sender.display_name,
                    "aliases": list(sender.aliases), "messages": counts.get(key, 0)}
                   for key, sender in self.identity.senders.items()]
+
+    def run(self, analysis_id, *, previous=None, changes=None, item_ids=None):
+        messages = self.preprocessing.messages({}, {}).kept
+        roster = self.roster()
         calculation_input = fingerprint({"export": self.input_fingerprint, "settings": self.preprocessing.input_settings})
         result = self.engine.run(input_fingerprint=calculation_input, roster=roster,
                                  previous=previous, changes=changes, item_ids=item_ids)

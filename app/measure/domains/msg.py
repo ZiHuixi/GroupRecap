@@ -8,36 +8,22 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ..context import (
     InsightContext,
-    cloud_payload,
-    dist_payload,
     fmt_num,
     hour_text,
     median,
     pct,
     punct_count,
-    rank_payload,
-    rank_rows,
     ratio,
-    record_payload,
     register_item,
     sample_min,
 )
 
-from ..projection import hand, own_indices
-
-#: 「长文」的门槛（§1.12 msg.longPost）。
-LONG_POST_CHARS = 200
-#: 「极短」的门槛。
-SHORT_MAX_CHARS = 2
-#: 冷场判定窗口（秒）。
-DEAD_AIR_SECONDS = 1800
-#: 刷屏段：单人连续 ≥5 条且相邻 ≤30 秒。
-FLOOD_MIN_RUN = 5
-FLOOD_MAX_GAP_SECONDS = 30
+from ..projection import own_indices
+from ..people import write_people, write_projection
 
 
-@register_item("msg.latency", layer="stats", attach=True)
-def _latency(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("msg.latency", layer="stats", attach=True, native=True)
+def _latency(ctx: InsightContext, out) -> None:
     """个人回复时延：被回复消息到回复消息之间隔了多少秒（按被回复者聚合取中位）。"""
 
     samples: Dict[str, List[float]] = defaultdict(list)
@@ -57,7 +43,6 @@ def _latency(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if key:
             samples[key].append(gap / 1000.0)
     floor = max(5, sample_min(ctx))
-    ctx.declare_floor(floor)
     scored: Dict[str, Any] = {}
     counts: Dict[str, int] = {}
     for key, values in samples.items():
@@ -66,7 +51,7 @@ def _latency(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         scored[key] = round(median(values), 1)
         counts[key] = len(values)
     #: 台账先交 —— 榜单可能一个人都没有（没人被回复过），个人页仍要写「数据不足」。
-    ctx.offer(
+    write_people(ctx, out,
         scored,
         unit="秒",
         fmt=lambda value: "%.0f 秒" % value,
@@ -75,36 +60,21 @@ def _latency(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     )
     if not scored:
         return None
-    ordered = sorted(scored.items(), key=lambda kv: (kv[1], ctx.sort_key(kv[0])))
-    rows = []
-    for index, (key, value) in enumerate(ordered):
-        rows.append(
-            {
-                "rank": index + 1,
-                "key": key,
-                "name": ctx.name_of(key),
-                "uin": ctx.uin_of(key),
-                "value": value,
-                "display": "%.0f 秒" % value,
-                "count": counts[key],
-            }
-        )
-    fastest = rows[0]["display"] if rows else ""
-    return rank_payload(
-        rows,
-        unit="秒",
+    fastest = "%.0f 秒" % min(scored.values())
+    out.facts("main",
         note="按被回复者的回复时延中位数排序（越快越靠前）；只算 24 小时以内的回复，样本至少 %d 次；最快 %s"
         % (floor, fastest),
-        total=len(rows),
+        total=len(scored),
     )
 
 
-@register_item("msg.deadAir", layer="stats", attach=True)
-def _dead_air(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("msg.deadAir", layer="stats", attach=True, native=True)
+def _dead_air(ctx: InsightContext, out) -> None:
     """冷场制造者：发言后 30 分钟内没人接话的比例。"""
 
     n = ctx.n
     if n < 2:
+        write_people(ctx, out, {}, absent=None)
         return None
     cold: Counter = Counter()
     chances: Counter = Counter()
@@ -142,26 +112,24 @@ def _dead_air(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if ctx.ts[target] - ctx.ts[index] > ctx.param('threshold.msg.dead_air_seconds') * 1000:
             cold[key] += 1
     floor = sample_min(ctx)
-    ctx.declare_floor(floor)
     scored: Dict[str, Any] = {}
     for key, total in chances.items():
         if ctx.count_of(key) < floor or total <= 0:
             continue
         scored[key] = ratio(cold.get(key, 0), total)
-    rows = rank_rows(ctx, scored, unit="", fmt=pct, top=30, min_n=floor)
-    if not rows:
+    write_people(ctx, out, scored, unit='', fmt=pct, min_n=floor)
+    positive = sum(value is not None and value > 0 for value in scored.values())
+    if not positive:
         return None
     overall = ratio(sum(cold.values()), sum(chances.values()))
-    return rank_payload(
-        rows,
-        unit="",
+    out.facts("main",
         note="发言后 %d 分钟内没有别人说话算一次冷场；全群 %.1f%%" % (ctx.param('threshold.msg.dead_air_seconds') // 60, overall * 100.0),
-        total=len(rows),
+        total=positive,
     )
 
 
-@register_item("msg.flood", layer="stats", attach=True)
-def _flood(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("msg.flood", layer="stats", attach=True, native=True)
+def _flood(ctx: InsightContext, out) -> None:
     """刷屏段：单人连续 ≥5 条且相邻 ≤30 秒。"""
 
     segments: Counter = Counter()
@@ -188,38 +156,21 @@ def _flood(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         segments[run_key] += 1
         if run_len > longest[run_key]:
             longest[run_key] = run_len
-    ctx.offer(
+    write_people(ctx, out,
         segments,
         unit="段",
         extra_of=lambda key: {"longest": longest[key]},
     )
     if not segments:
         return None
-    ordered = sorted(segments.items(), key=lambda kv: (-kv[1], -longest[kv[0]], ctx.sort_key(kv[0])))
-    rows = []
-    for index, (key, value) in enumerate(ordered):
-        rows.append(
-            {
-                "rank": index + 1,
-                "key": key,
-                "name": ctx.name_of(key),
-                "uin": ctx.uin_of(key),
-                "value": value,
-                "display": "%d 段 · 最长 %d 连" % (value, longest[key]),
-                "segments": value,
-                "longest": longest[key],
-            }
-        )
-    return rank_payload(
-        rows,
-        unit="段",
+    out.facts("main",
         note="单人连续 ≥%d 条且相邻 ≤%d 秒算一段" % (ctx.param('threshold.msg.flood_min_run'), ctx.param('threshold.msg.flood_max_gap_seconds')),
         total=sum(segments.values()),
     )
 
 
-@register_item("msg.longPost", layer="stats", attach=True)
-def _long_post(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("msg.longPost", layer="stats", attach=True, native=True)
+def _long_post(ctx: InsightContext, out) -> None:
     """长文轰炸：清洗后 ≥200 字的条数排行，附全群最长一条。"""
 
     counts: Counter = Counter()
@@ -233,9 +184,9 @@ def _long_post(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             counts[key] += 1
         if longest_index < 0 or char_count > ctx.chars[longest_index]:
             longest_index = index
+    write_people(ctx, out, dict(counts), unit="条", absent=None if not counts else 0.0)
     if not counts:
         return None
-    rows = rank_rows(ctx, dict(counts), unit="条", top=30)
     record = None
     if longest_index >= 0:
         record = {
@@ -244,24 +195,19 @@ def _long_post(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             "time": hour_text(ctx.ts[longest_index]),
             "text": ctx.messages[longest_index].text[:160],
         }
-    payload = rank_payload(
-        rows,
-        unit="条",
+    out.facts("main",
         note="清洗后 ≥%d 字的条数；全群共 %d 条，最长 %d 字"
         % (ctx.param('threshold.msg.long_post_chars'), sum(counts.values()), ctx.chars[longest_index] if longest_index >= 0 else 0),
         total=sum(counts.values()),
+        record=record,
     )
-    if record:
-        payload["record"] = record
-    return payload
 
 
-@register_item("msg.short", layer="stats", attach=True)
-def _short(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("msg.short", layer="stats", attach=True, native=True)
+def _short(ctx: InsightContext, out) -> None:
     """极短回复率：长度 ≤2 字的条数 ÷ 个人总条数。"""
 
     floor = sample_min(ctx)
-    ctx.declare_floor(floor)
     #: 上下文已按条存了字符数（ctx.chars），按人累计即可，不必再扫正文。
     counters: Counter = Counter()
     totals: Counter = Counter()
@@ -277,20 +223,19 @@ def _short(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if total < floor:
             continue
         scored[key] = ratio(counters.get(key, 0), total)
-    rows = rank_rows(ctx, scored, unit="", fmt=pct, top=30, min_n=floor)
-    if not rows:
+    write_people(ctx, out, scored, unit='', fmt=pct, min_n=floor)
+    positive = sum(value is not None and value > 0 for value in scored.values())
+    if not positive:
         return None
     overall = ratio(sum(counters.values()), sum(totals.values()))
-    return rank_payload(
-        rows,
-        unit="",
+    out.facts("main",
         note="长度 ≤%d 字的条数占比；全群 %.1f%%" % (ctx.param('threshold.msg.short_max_chars'), overall * 100.0),
-        total=len(rows),
+        total=positive,
     )
 
 
-@register_item("msg.punct", layer="stats", attach=True)
-def _punct(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("msg.punct", layer="stats", attach=True, native=True)
+def _punct(ctx: InsightContext, out) -> None:
     """标点密度：每千字用几个标点（！？… 三类合计）。"""
 
     chars: Counter = Counter()
@@ -306,20 +251,19 @@ def _punct(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if total < 500:
             continue
         scored[key] = round(ratio(puncts.get(key, 0), total) * 1000.0, 1)
-    rows = rank_rows(ctx, scored, unit="", fmt=lambda v: "%.1f‰" % v, top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit='', fmt=lambda v: '%.1f‰' % v)
+    positive = sum(value is not None and value > 0 for value in scored.values())
+    if not positive:
         return None
     overall = ratio(sum(puncts.values()), sum(chars.values())) * 1000.0
-    return rank_payload(
-        rows,
-        unit="‰",
+    out.facts("main",
         note="每千字标点数（，。！？… 等中文标点合计）；只算发言 ≥500 字的人；全群 %.1f‰" % overall,
-        total=len(rows),
+        total=positive,
     )
 
 
-@register_item("msg.typing", layer="stats", attach=True)
-def _typing(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("msg.typing", layer="stats", attach=True, native=True)
+def _typing(ctx: InsightContext, out) -> None:
     """打字节奏：同一个人相邻两条消息的间隔中位数（<1 小时才计入）。"""
 
     gaps: Dict[str, List[float]] = defaultdict(list)
@@ -335,7 +279,6 @@ def _typing(ctx: InsightContext) -> Optional[Dict[str, Any]]:
                 gaps[key].append(gap / 1000.0)
         last_index[key] = index
     floor = max(5, sample_min(ctx))
-    ctx.declare_floor(floor)
     scored: Dict[str, Any] = {}
     counts: Dict[str, int] = {}
     for key, values in gaps.items():
@@ -344,7 +287,7 @@ def _typing(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         scored[key] = round(median(values), 1)
         counts[key] = len(values)
     #: n 是「相邻间隔样本数」，不是发言条数 —— 一句长语音连发的人间隔很少。
-    ctx.offer(
+    write_people(ctx, out,
         scored,
         unit="秒",
         fmt=lambda value: "%.0f 秒" % value,
@@ -353,30 +296,14 @@ def _typing(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     )
     if not scored:
         return None
-    ordered = sorted(scored.items(), key=lambda kv: (kv[1], ctx.sort_key(kv[0])))
-    rows = []
-    for index, (key, value) in enumerate(ordered):
-        rows.append(
-            {
-                "rank": index + 1,
-                "key": key,
-                "name": ctx.name_of(key),
-                "uin": ctx.uin_of(key),
-                "value": value,
-                "display": "%.0f 秒" % value,
-                "count": counts[key],
-            }
-        )
-    return rank_payload(
-        rows,
-        unit="秒",
+    out.facts("main",
         note="相邻两条消息的间隔中位数（<1 小时才计入，至少 %d 个间隔）；越小说明越「秒回」" % floor,
-        total=len(rows),
+        total=len(scored),
     )
 
 
-@register_item("msg.particle", layer="stats")
-def _particle(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("msg.particle", layer="stats", native=True)
+def _particle(ctx: InsightContext, out) -> None:
     """句尾语气词：每句最后一个字落在 12 个语气词里的次数。"""
 
     from ..context import _PARTICLES
@@ -391,22 +318,13 @@ def _particle(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             counts[tail] += 1
     if not counts:
         return None
-    rows = []
-    for index, (word, value) in enumerate(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))):
-        rows.append(
-            {
-                "rank": index + 1,
-                "key": word,
-                "label": word,
-                "value": value,
-                "display": "%s 次" % fmt_num(value),
-            }
-        )
-    return cloud_payload(rows, note="句尾落在「%s」这 12 个字里的次数" % "".join(_PARTICLES))
+    for word, value in counts.items():
+        out.group("main", word, v=value, d="%s 次" % fmt_num(value), x={"label": word})
+    out.facts("main", note="句尾落在「%s」这 12 个字里的次数" % "".join(_PARTICLES))
 
 
-@register_item("msg.lengthDist", layer="stats", attach=True)
-def _length_dist(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("msg.lengthDist", layer="stats", attach=True, native=True)
+def _length_dist(ctx: InsightContext, out) -> None:
     """长度分布：每人消息长度直方图（10 字一桶）与全群 CDF 的 KS 距离。"""
 
     bucket_count = 12
@@ -427,15 +345,15 @@ def _length_dist(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         return None
     group_cdf = _cdf(group)
     floor = sample_min(ctx)
-    ctx.declare_floor(floor)
     scored: Dict[str, Any] = {}
     for key, histogram in per.items():
         if sum(histogram) < floor:
             continue
         cdf = _cdf(histogram)
         scored[key] = round(max(abs(a - b) for a, b in zip(cdf, group_cdf)), 4)
-    rows = rank_rows(ctx, scored, unit="", fmt=lambda v: "KS %.3f" % v, top=30, min_n=floor)
-    if not rows:
+    write_people(ctx, out, scored, fmt=lambda v: "KS %.3f" % v, min_n=floor)
+    positive = sum(value > 0 for value in scored.values())
+    if not positive:
         return None
     bins = [
         {
@@ -445,9 +363,7 @@ def _length_dist(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         }
         for pos, value in enumerate(group)
     ]
-    payload = rank_payload(rows, unit="", note="KS 距离越大说明这个人的长度分布越不像全群", total=len(rows))
-    payload["groupBins"] = bins
-    return payload
+    out.facts("main", note="KS 距离越大说明这个人的长度分布越不像全群", total=positive, groupBins=bins)
 
 
 def _cdf(histogram: List[int]) -> List[float]:
@@ -460,12 +376,12 @@ def _cdf(histogram: List[int]) -> List[float]:
     return out
 
 
-@register_item("msg.lengthHour", layer="stats")
-def _length_hour(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("msg.lengthHour", layer="stats", native=True)
+def _length_hour(ctx: InsightContext, out) -> None:
     """长度×时段：把一天分成 6 段，看各段的字数中位数。"""
 
     #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_length_hour(ctx, key), unit="字", fmt=lambda value: "%.1f 字" % value)
+    write_projection(ctx, out, lambda key: _own_length_hour(ctx, key), unit="字", fmt=lambda value: "%.1f 字" % value)
 
     edges = (0, 6, 10, 13, 18, 23)
     labels = ("0–5 点", "6–9 点", "10–12 点", "13–17 点", "18–22 点", "23 点")
@@ -488,69 +404,63 @@ def _length_hour(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         return None
     values = [point["value"] for point in points]
     spread = max(values) - min(values)
-    return dist_payload(
-        points,
-        unit="字",
-        note="各时段消息字数中位数（极差 %.1f 字；差异很小就说明「写多长」与几点写无关）" % spread,
-    )
+    for point in points:
+        out.group("main", point["x"], v=point["value"], d=point["display"], x={"x": point["x"]})
+    out.facts("main", note="各时段消息字数中位数（极差 %.1f 字；差异很小就说明「写多长」与几点写无关）" % spread)
 
 
-@register_item("msg.count", layer="stats", attach=True)
-def _count(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("msg.count", layer="stats", attach=True, native=True)
+def _count(ctx: InsightContext, out) -> None:
     """谁发得最多。"""
 
     scored = {key: float(bucket.count) for key, bucket in ctx.per.items()}
-    rows = rank_rows(ctx, scored, unit="条", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit='条')
+    positive = sum(value is not None and value > 0 for value in scored.values())
+    if not positive:
         return None
-    return rank_payload(
-        rows,
-        unit="条",
+    out.facts("main",
         note="全群 %d 条；人均 %.1f 条" % (ctx.total, ratio(ctx.total, max(len(ctx.per), 1))),
-        total=len(rows),
+        total=positive,
     )
 
 
-@register_item("msg.chars", layer="stats", attach=True)
-def _chars(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("msg.chars", layer="stats", attach=True, native=True)
+def _chars(ctx: InsightContext, out) -> None:
     """谁打的总字数最多。"""
 
     scored = {key: float(bucket.chars) for key, bucket in ctx.per.items()}
-    rows = rank_rows(ctx, scored, unit="字", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit='字')
+    positive = sum(value is not None and value > 0 for value in scored.values())
+    if not positive:
         return None
-    return rank_payload(
-        rows,
-        unit="字",
+    out.facts("main",
         note="全群 %d 字" % sum(ctx.chars),
-        total=len(rows),
+        total=positive,
     )
 
 
-@register_item("msg.avgChars", layer="stats", attach=True)
-def _avg_chars(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("msg.avgChars", layer="stats", attach=True, native=True)
+def _avg_chars(ctx: InsightContext, out) -> None:
     """谁一条平均最长。"""
 
     floor = sample_min(ctx)
-    ctx.declare_floor(floor)
     scored: Dict[str, Any] = {}
     for key, bucket in ctx.per.items():
         if bucket.count < floor:
             continue
         scored[key] = ratio(bucket.chars, bucket.count)
-    rows = rank_rows(ctx, scored, unit="字/条", fmt=lambda v: "%.1f 字/条" % v, top=30, min_n=floor)
-    if not rows:
+    write_people(ctx, out, scored, unit='字/条', fmt=lambda v: '%.1f 字/条' % v, min_n=floor)
+    positive = sum(value is not None and value > 0 for value in scored.values())
+    if not positive:
         return None
-    return rank_payload(
-        rows,
-        unit="字/条",
+    out.facts("main",
         note="发言少于 %d 条的人不判定（否则 1 条 200 字会霸榜）" % floor,
-        total=len(rows),
+        total=positive,
     )
 
 
-@register_item("msg.recall", layer="stats", attach=True)
-def _recall(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("msg.recall", layer="stats", attach=True, native=True)
+def _recall(ctx: InsightContext, out) -> None:
     """谁最爱撤回。
 
     口径：撤回提示是 system 消息，kept 里一条都没有（默认过滤规则会丢掉全部
@@ -579,18 +489,14 @@ def _recall(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if not key or key in ctx.hidden_keys:
             continue
         counts[key] = counts.get(key, 0) + 1
+    scored = {key: float(value) for key, value in counts.items()}
+    write_people(ctx, out, scored, unit="次")
     if not counts:
         return None
-    scored = {key: float(value) for key, value in counts.items()}
-    rows = rank_rows(ctx, scored, unit="次", top=30)
-    if not rows:
-        return None
     total = sum(counts.values())
-    return rank_payload(
-        rows,
-        unit="次",
+    out.facts("main",
         note="全群撤回 %d 次（撤回提示是系统消息，不进正文统计）" % total,
-        total=len(rows),
+        total=len(counts),
     )
 
 

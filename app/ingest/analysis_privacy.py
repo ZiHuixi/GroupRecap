@@ -1,0 +1,192 @@
+"""Apply the existing privacy choices to canonical facts before publication.
+
+Schemas are passed in by the orchestrator. This layer does not import catalog,
+calculators, views or delivery code.
+"""
+from copy import deepcopy
+import re
+
+from .privacy import PrivacyPolicy, build_alias_map, _coarsen_iso
+
+_DATE_TIME = re.compile(r"(\d{4}-\d{2}-\d{2})[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?")
+_SHORT_TIME = re.compile(r"(?<!\d)(\d{2}-\d{2})[ ]\d{2}:\d{2}(?::\d{2})?")
+_CLOCK = re.compile(r"(?<!\d)\d{2}:\d{2}(?::\d{2})?(?!\d)")
+
+
+def _coarsen(value):
+    if type(value) in (int, float):
+        if value == 0:
+            return value
+        return ((int(value) + 28_800_000) // 86_400_000) * 86_400_000 - 28_800_000
+    if isinstance(value, str):
+        value = _DATE_TIME.sub(r"\1", value)
+        value = _SHORT_TIME.sub(r"\1", value)
+        return _CLOCK.sub("当天", value)
+    return value
+
+
+def _replace_known(value, replacements):
+    """Replace in one pass so a nickname cannot rewrite a generated pseudonym."""
+    if not replacements:
+        return value
+    pattern = re.compile("|".join(re.escape(key) for key in sorted(replacements, key=len, reverse=True)))
+    return pattern.sub(lambda match: replacements[match.group()], value)
+
+
+def apply_analysis_privacy(analysis, policy, schemas):
+    result = deepcopy(analysis)
+    policy = PrivacyPolicy.custom(set(policy.hide) | set(analysis.get("privacy", {}).get("hide", [])), mode=policy.mode)
+    hide_identity = policy.hides("uin")
+    hide_time = policy.hides("precise_time")
+    hide_filename = policy.hides("filename")
+    result["privacy"] = {"mode": policy.mode, "hide": sorted(policy.hide)}
+    if not policy.hide:
+        return result
+    senders = [{"key": row["pid"], "uin": row.get("address", ""), "message_count": row.get("messages", 0)}
+               for row in analysis["roster"]]
+    already_anonymous = "uin" in analysis.get("privacy", {}).get("hide", [])
+    aliases = ({row["pid"]: row["pid"] for row in analysis["roster"]} if already_anonymous else build_alias_map(senders)) if hide_identity else {}
+    names = {}
+    if hide_identity:
+        for row in sorted(analysis["roster"], key=lambda r: (-r.get("messages", 0), r["pid"])):
+            pseudo = aliases[row["pid"]]
+            address = row.get("address")
+            if address:
+                aliases.setdefault(address, pseudo)
+            for name in [row.get("name"), *row.get("aliases", [])]:
+                if isinstance(name, str) and name:
+                    names.setdefault(name, pseudo)
+        result["addressing"] = "alias"
+        for row in result["roster"]:
+            row["pid"] = aliases[row["pid"]]
+            row["address"] = row["pid"]
+            row["name"] = row["pid"]
+            row["aliases"] = []
+    for field, privacy_field in (("name", "group_name"), ("id", "group_id")):
+        if policy.hides(privacy_field):
+            result["group"][field] = ""
+    if hide_time:
+        result["createdAt"] = _coarsen_iso(result["createdAt"])
+
+    def person(value, *, name=False):
+        if not isinstance(value, str):
+            return value
+        if value in aliases:
+            return aliases[value]
+        if value in names:
+            return names[value]
+        if name:
+            # These are declared name fields (for example a community's list
+            # of names), not arbitrary message text or vocabulary.
+            value = _replace_known(value, names)
+        return value
+
+    def scrub(node, schema, field="", identities=None):
+        role = schema.role(field)
+        identities = identities if identities is not None else {}
+        if isinstance(node, str):
+            if role == "content":
+                return node
+            if hide_filename and role == "filename":
+                return ""
+            if hide_identity and role == "account":
+                return ""
+            if hide_identity and role in ("person_ref", "person_name"):
+                rewritten = person(node, name=role == "person_name")
+                if rewritten != node:
+                    identities[node] = rewritten
+                return rewritten
+            if hide_time and role == "precise_time":
+                return _coarsen(node)
+            return node
+        if isinstance(node, list):
+            return [scrub(value, schema, field, identities) for value in node]
+        if isinstance(node, dict):
+            return {key: scrub(value, schema, key, identities) for key, value in node.items()}
+        if hide_time and role == "precise_time" and type(node) in (int, float):
+            return _coarsen(node)
+        if hide_time and role in ("time_minutes", "time_seconds") and type(node) in (int, float):
+            scale = 60000 if role == "time_minutes" else 1000
+            return _coarsen(node * scale) // scale
+        return node
+
+    def cell(raw, schema, owner=None):
+        transformed = deepcopy(raw)
+        identities = {}
+        if "x" in raw:
+            transformed["x"] = scrub(raw["x"], schema, identities=identities)
+            if hide_identity and owner in aliases:
+                # Row identity resolves duplicate nicknames without guessing.
+                for field in ("name", "label"):
+                    if schema.role(field) == "person_name" and field in raw["x"]:
+                        transformed["x"][field] = aliases[owner]
+                        identities[raw["x"][field]] = aliases[owner]
+        if "d" in transformed:
+            text = transformed["d"]
+            text = _replace_known(text, identities)
+            filename = raw.get("x", {}).get("filename")
+            if hide_filename and filename and filename in text:
+                transformed.pop("d", None)
+            elif hide_identity and any(original in text for original, alias in aliases.items() if original != alias):
+                # A formatted QQ number is not an anonymous account number.
+                # Let the presenter display the remaining typed facts instead.
+                transformed.pop("d", None)
+            else:
+                transformed["d"] = _coarsen(text) if hide_time else text
+        return transformed
+
+    for item_id, outputs in result["measures"].items():
+        for output_id, measure in outputs.items():
+            schema = schemas[(item_id, output_id)]
+            raw_rows = measure.get("rows", {})
+            measure["rows"] = {(aliases.get(key, key) if hide_identity and (schema.person_keys or schema.graph_person_keys) else key): cell(value, schema, key if schema.person_keys or schema.graph_person_keys else None)
+                               for key, value in raw_rows.items()}
+            if "edges" in measure:
+                measure["edges"] = scrub(measure["edges"], schema)
+                if hide_identity and schema.graph_person_keys:
+                    for edge in measure["edges"]:
+                        for endpoint in ("source", "target"):
+                            edge[endpoint] = aliases.get(edge[endpoint], edge[endpoint])
+            if "facts" in measure:
+                measure["facts"] = scrub(measure["facts"], schema)
+                if isinstance(measure["facts"].get("note"), str):
+                    note = measure["facts"]["note"]
+                    if hide_identity:
+                        note = _replace_known(note, {**names, **aliases})
+                    measure["facts"]["note"] = _coarsen(note) if hide_time else note
+            for detail in measure.get("detail", []):
+                detail["cell"] = cell(detail["cell"], schema)
+                label = detail["cell"].get("x", {}).get("label")
+                role = dict(schema.metadata_roles).get(label)
+                if role and policy.hides(role):
+                    extra = detail["cell"].get("x", {})
+                    if role == "precise_time":
+                        extra["value"] = _coarsen(extra.get("value"))
+                        if "d" in detail["cell"]:
+                            detail["cell"]["d"] = _coarsen(detail["cell"]["d"])
+                    else:
+                        extra["value"] = ""
+                        detail["cell"].pop("d", None)
+    provenance = result["provenance"]
+    settings = provenance.get("inputSettings", {})
+    filters = settings.get("filters", {})
+    if hide_identity:
+        for field in ("exclude_uins", "only_uins"):
+            if filters.get(field):
+                filters[field] = [aliases.get(value, "") for value in filters[field]]
+                provenance["inputSettingsRedacted"] = True
+    if hide_time:
+        for field in ("startMs", "endMs"):
+            if settings.get(field):
+                settings[field] = _coarsen(settings[field])
+                provenance["inputSettingsRedacted"] = True
+    # Filesystem locations are operational configuration, never shareable facts.
+    redacted = []
+    for item_id, params in result.get("params", {}).items():
+        for key in list(params):
+            if key.endswith(("_paths", ".avatars_path")) and params[key]:
+                params[key] = [] if isinstance(params[key], list) else ""
+                redacted.append({"itemId": item_id, "key": key})
+    if redacted:
+        provenance["redactedParams"] = redacted
+    return result

@@ -266,9 +266,9 @@ def _drop_reason(
         return "pureImage"
 
     # ---- 层 3：身份级 ----
-    if rules.exclude_uins and (message.sender.uin or "") in rules.exclude_uins:
+    if rules.exclude_uins and (sender_key in rules.exclude_uins or (message.sender.uin or "") in rules.exclude_uins):
         return "excluded"
-    if rules.only_uins and (message.sender.uin or "") not in rules.only_uins:
+    if rules.only_uins and sender_key not in rules.only_uins and (message.sender.uin or "") not in rules.only_uins:
         return "notOnly"
 
     if rules.drop_empty_text and not message.text:
