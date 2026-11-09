@@ -61,23 +61,27 @@ def _word_rows(words: Sequence[Tuple[str, int]], top: int = 100) -> List[Dict[st
     return rows
 
 
-@register_item("word.cloud", layer="mining")
-def _cloud(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """全群最常出现的词。"""
+@register_item("word.cloud", layer="mining", native=True, context="sources")
+def _cloud(ctx, out) -> None:
+    """Quality-filtered word facts shared by clouds and word details."""
+    from dataclasses import replace
+    from ..options import options_for
+    from ..toolkit.words import WordMiningOptions, finalize_word_frequency
 
-    freq = ctx.word_freq or {}
-    if not freq:
-        return None
-    items = sorted(freq.items(), key=lambda kv: (-kv[1], kv[0]))
-    rows = _word_rows(items)
-    if not rows:
-        return None
-    note = "分词后去停用词：%d 个不同词、共 %d 次出现；这里给前 %d 个" % (
-        len(freq),
-        sum(freq.values()),
-        len(rows),
-    )
-    return cloud_payload(rows, note=note)
+    data = ctx.source("word_freq")
+    keep = ctx.param("topWords.keep")
+    options = replace(options_for("words", WordMiningOptions, ctx.params), top_n=keep + 1)
+    for output_id, mining in (("main", data.raw), ("dedup", data.dedup)):
+        if mining is None:
+            continue
+        entries = finalize_word_frequency(mining, options)
+        out.facts(output_id, truncated=len(entries) > keep,
+                  totalOccurrences=sum(mining.word_freq.values()))
+        for entry in entries[:keep]:
+            extras = {"sample": entry.sample}
+            if entry.top_sender:
+                extras["topSenderPid"] = entry.top_sender
+            out.group(output_id, entry.word, v=entry.freq, x=extras)
 
 
 @register_item("word.density", layer="mining", attach=True)

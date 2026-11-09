@@ -1,9 +1,9 @@
 """Build source instances from a parsed export, using each insight's own options."""
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 
-from ..declare.params import PARAMS
+from .options import options_for
 from ..declare.input_settings import input_settings as normalize_input_settings
 from ..ingest.filters import apply_filters, detect_bots, FilterRules
 from .context import InsightContext
@@ -19,19 +19,6 @@ from .toolkit.wordpair import WordPairOptions, mine_word_pairs
 from .toolkit.words import WordMiner, WordMiningOptions, finalize_word_frequency
 
 
-def options_for(group, cls, values):
-    options = {}
-    for field in fields(cls):
-        key = group + "." + field.name
-        spec = PARAMS.get(key)
-        if spec is None:
-            continue
-        canonical = spec.derived_from if spec.derived else key
-        if canonical in PARAMS:
-            options[field.name] = values.get(canonical, PARAMS[canonical].default)
-    if group in ("chains", "repeat"):
-        options["top_n"] = 10 ** 9  # Persist event facts before any view truncation.
-    return cls(**options)
 
 
 @dataclass
@@ -164,29 +151,15 @@ class Preprocessing:
         mining = sources.get("word_freq")
         optional = {key: sources.get(key) for key in ("emoji", "chains", "repeats", "extras", "memes", "short_memes", "numerics", "word_pairs")}
         stamps = [m.timestamp_ms for m in self.export.messages]
+        excluded = {key for uin in self.input_settings["filters"]["exclude_uins"]
+                    if (key := self.identity.key_of_uin(uin))}
         return InsightContext(bundle.kept, self.identity,
             texts=tokens.texts if tokens else sources.get("texts"), tokens=tokens.tokens if tokens else None,
             word_freq=mining.raw.word_freq if mining else None,
             known_words=tokens.segmenter.known_words if tokens else sources["known_words"].known_words if "known_words" in sources else None,
             all_messages=self.export.messages, export=self.export, filter_stats=bundle.stats,
             bot_keys=[bot.key for bot in bundle.bots], bot_senders=bundle.bots,
+            hidden_keys=tuple(excluded),
             start_ms=min(stamps, default=0), end_ms=max(stamps, default=0),
             params=context.params, **optional)
 
-    def word_cloud(self, context, out):
-        data = context.source("word_freq")
-        keep = context.param("topWords.keep")
-        options = options_for("words", WordMiningOptions, context.params)
-        # Asking for one more entry records whether the persisted list has a tail.
-        from dataclasses import replace
-        options = replace(options, top_n=keep + 1)
-        for output_id, mining in (("main", data.raw), ("dedup", data.dedup)):
-            if mining is None:
-                continue
-            entries = finalize_word_frequency(mining, options, identity=self.identity)
-            out.facts(output_id, truncated=len(entries) > keep, totalOccurrences=sum(mining.word_freq.values()))
-            for entry in entries[:keep]:
-                extra = {"sample": entry.sample}
-                if entry.top_sender:
-                    extra["topSenderPid"] = entry.top_sender
-                out.group(output_id, entry.word, v=entry.freq, x=extra)
