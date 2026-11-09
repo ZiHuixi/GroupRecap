@@ -122,7 +122,7 @@ def pyinstaller_args(*, windowed: bool) -> list[str]:
         # ModuleNotFoundError: No module named 'app.main'。必须显式给 --paths。
         "--paths", str(ROOT),
         "--collect-submodules", "app",  # app/ 自己的子包全部收全，免得漏路由
-        "--add-data", f"{ROOT / 'app' / 'core' / 'resources' / 'baidu_stopwords.txt'}{os.pathsep}app/core/resources",
+        "--add-data", f"{ROOT / 'app' / 'measure' / 'toolkit' / 'resources' / 'baidu_stopwords.txt'}{os.pathsep}app/measure/toolkit/resources",
         # web/dist 与 templates 刻意**不**走 --add-data：它们由下面 copy_web_dist()
         # 与 copy_templates() 摆到 exe 同级，而 template_root() / _web_dist() 只看
         # program_dir()（= exe 目录），从不读 _MEIPASS。加了 --add-data 只会在

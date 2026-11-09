@@ -22,13 +22,13 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 from .core import params as param_registry
-from .core.chains import ChainOptions, CollapseOptions, collapse_repeats, detect_chains
-from .core.emoji import mine_emoji
-from .core.extra import ExtraBoards, compute_resource_stats
-from .core.memes import MemeOptions, MemeStage1, build_stage1, mine_memes_cached
-from .core.repeat import RepeatOptions, detect_repeats
-from .core.segment import SegmentOptions, Segmenter, load_stopwords
-from .core.shortmeme import (
+from .measure.toolkit.chains import ChainOptions, CollapseOptions, collapse_repeats, detect_chains
+from .measure.toolkit.emoji import mine_emoji
+from .measure.toolkit.extra import ExtraBoards, compute_resource_stats
+from .measure.toolkit.memes import MemeOptions, MemeStage1, build_stage1, mine_memes_cached
+from .measure.toolkit.repeat import RepeatOptions, detect_repeats
+from .measure.toolkit.segment import SegmentOptions, Segmenter, load_stopwords
+from .measure.toolkit.shortmeme import (
     NumericOptions,
     NumericResult,
     ShortMemeOptions,
@@ -36,15 +36,15 @@ from .core.shortmeme import (
     mine_numeric_strings,
     mine_short_memes,
 )
-from .core.wordpair import WordPairOptions, mine_word_pairs
-from .core.stats import calendar_distribution, compute_sender_stats
-from .core.words import WordMiner, WordMiningOptions, finalize_word_frequency
+from .measure.toolkit.wordpair import WordPairOptions, mine_word_pairs
+from .measure.toolkit.stats import calendar_distribution, compute_sender_stats
+from .measure.toolkit.words import WordMiner, WordMiningOptions, finalize_word_frequency
 from .core.insights import build_insights as build_insights_report
 from .ingest.filters import FilterRules, apply_filters, detect_bots
 from .ingest.identity import build_identity_index
 from .ingest.privacy import PrivacyPolicy, apply_privacy
 from .ingest.qce import load_export
-from .render.avatars import load_avatars
+from .deliver.assets import load_avatars
 from .render.report import TimingBreakdown, build_report
 
 #: 十四段的顺序与「预估占比」。占比只用来把进度条做得像回事：

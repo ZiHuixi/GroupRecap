@@ -64,6 +64,11 @@ class DataPaths:
     db: Path
     portable: bool
 
+    @property
+    def analyses(self) -> Path:
+        """Authoritative v2 snapshots; legacy reports remain during migration."""
+        return self.root / "analyses"
+
     def ensure(self) -> "DataPaths":
         for folder in (
             self.root,

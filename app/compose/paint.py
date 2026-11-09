@@ -1,0 +1,50 @@
+"""Fill an instance from references without modifying analysis facts."""
+from copy import deepcopy
+
+from ..declare.registry import ITEMS_BY_ID
+from ..view.present import present
+from ..view.ops import merge_ops
+from .manifest import LayoutError, accepts, source_ref
+
+
+def available(analysis, ref):
+    result = analysis.get("results", {}).get(ref["itemId"], {})
+    measure = analysis.get("measures", {}).get(ref["itemId"], {}).get(ref["outputId"])
+    return result.get("status") == "ok" and measure is not None and bool(measure.get("rows") or measure.get("edges") or measure.get("detail"))
+
+
+def paint(manifest, analysis, node):
+    module_id = node.get("module")
+    module = manifest["modules"].get(module_id)
+    if module is None:
+        raise LayoutError("模板没有这个模块：" + str(module_id))
+    ops = merge_ops(module.get("ops"), node.get("ops"))
+    options = {key: deepcopy(spec.get("default")) for key, spec in module.get("options", {}).items()}
+    options.update(deepcopy(node.get("options", {})))
+    instance = {"module": module_id, "span": module.get("span", "full"), "ops": ops, "options": options}
+    def payload(ref):
+        if not available(analysis, ref):
+            raise LayoutError("这个分析输出没有可用数据：" + ref["itemId"] + "/" + ref["outputId"])
+        output = ITEMS_BY_ID[ref["itemId"]].outputs[ref["outputId"]]
+        state = analysis["results"][ref["itemId"]]
+        if state.get("outputRevisions", {}).get(ref["outputId"]) != output.schemaRevision:
+            raise LayoutError("分析输出结构不兼容，需要重新分析")
+        return present(analysis["measures"][ref["itemId"]][ref["outputId"]], output,
+                       analysis["roster"], ops=ops)
+    if module.get("inputs"):
+        instance["inputs"] = {alias: payload(ref) for alias, ref in module["inputs"].items()}
+    if module.get("accepts"):
+        ref = node.get("source")
+        if ref:
+            ref = source_ref(ref)
+            if not accepts(module, ref):
+                raise LayoutError("模块不支持这个分析输出")
+        else:
+            ref = next(({"itemId": item.id, "outputId": "main"} for item in ITEMS_BY_ID.values()
+                        if accepts(module, {"itemId": item.id, "outputId": "main"})
+                        and available(analysis, {"itemId": item.id, "outputId": "main"})), None)
+            if ref is None:
+                raise LayoutError("模块没有可用的兼容输出")
+        instance["source"] = ref
+        instance["payload"] = payload(ref)
+    return instance

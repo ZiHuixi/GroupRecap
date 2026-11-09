@@ -33,7 +33,7 @@ from .base import (
     weekday_of,
 )
 
-from ...core.emoji import BW, FLAG_OK, clusters, norm
+from app.measure.toolkit.emoji import BW, FLAG_OK, clusters, norm
 from .emoji import _by_key as _emoji_by_key
 from .projection import best_of, hand, own_messages
 

@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from collections import Counter
 
-from ...core.emoji import BW, FLAG_OK, cat_of, clusters, norm
+from app.measure.toolkit.emoji import BW, FLAG_OK, cat_of, clusters, norm
 from .base import (
     InsightContext,
     dist_payload,
