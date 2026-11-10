@@ -13,10 +13,7 @@ from ..people import write_people, write_unavailable
 from ..context import (
     InsightContext,
     date_label,
-    fmt_num,
     local_day,
-    pairs_payload,
-    person_payload,
     ratio,
     register_item,
     sample_min,
@@ -85,8 +82,8 @@ def _behaviour_vector(ctx: InsightContext, key: str) -> Optional[List[float]]:
     return vector
 
 
-@register_item("person.twin", layer="stats")
-def _twin(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("person.twin", layer="stats", native=True)
+def _twin(ctx: InsightContext, out) -> None:
     """行为最像的两个人。"""
 
     ctx.declare_floor(ctx.param('threshold.person.twin_min_messages'))
@@ -94,11 +91,13 @@ def _twin(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     keys.sort(key=lambda key: (-ctx.per[key].count, ctx.sort_key(key)))
     keys = keys[:ctx.param('threshold.person.twin_top')]
     if len(keys) < 2:
-        return None
+        write_unavailable(ctx, out)
+        return
     vectors = {key: _behaviour_vector(ctx, key) for key in keys}
     vectors = {key: value for key, value in vectors.items() if value is not None}
     if len(vectors) < 2:
-        return None
+        write_unavailable(ctx, out)
+        return
     #: 每一维先标准化（除以全体的标准差），否则「条数」这一维会压死其它维。
     width = len(next(iter(vectors.values())))
     means = [0.0] * width
@@ -138,46 +137,19 @@ def _twin(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             if left not in nearest or distance < nearest[left]:
                 nearest[left] = distance
                 partner[left] = right
-    ctx.offer(
-        {key: round(value, 3) for key, value in nearest.items()},
-        unit="",
-        min_n=ctx.param('threshold.person.twin_min_messages'),
-        absent=None,
-        extra_of=lambda key: (
-            {"like": partner[key], "likeName": ctx.name_of(partner[key])}
-            if partner.get(key)
-            else None
-        ),
-    )
-    rows: List[Dict[str, Any]] = []
-    for left_index in range(len(ordered)):
-        left = ordered[left_index]
-        for right_index in range(left_index + 1, len(ordered)):
-            right = ordered[right_index]
-            distance = math.sqrt(
-                sum((normalized[left][index] - normalized[right][index]) ** 2 for index in range(width))
-            )
-            rows.append(
-                {
-                    "from": left,
-                    "fromName": ctx.name_of(left),
-                    "to": right,
-                    "toName": ctx.name_of(right),
-                    "value": round(distance, 3),
-                    "display": "距离 %.2f" % distance,
-                }
-            )
-    if not rows:
-        return None
-    rows.sort(key=lambda row: (row["value"], ctx.sort_key(row["from"])))
-    rows = rows
-    for index, row in enumerate(rows):
-        row["rank"] = index + 1
+    write_people(ctx, out, {pid: round(value, 3) for pid, value in nearest.items()},
+                 min_n=ctx.param("threshold.person.twin_min_messages"), absent=None,
+                 extra_of=lambda pid: {"like": partner[pid], "vector": _behaviour_vector(ctx, pid)} if pid in partner else None)
+    from app.declare.analysis import fingerprint
+    for left_index, left in enumerate(ordered):
+        for right in ordered[left_index+1:]:
+            distance = math.sqrt(sum((normalized[left][dim]-normalized[right][dim])**2 for dim in range(width)))
+            out.group("main", fingerprint([left, right]), v=round(distance, 3), x={"from": left, "to": right})
     note = "9 维行为向量（条数/字数/图/表情/夜聊/回复/@/链接/活跃天数）标准化后的欧氏距离；只比发言 ≥%d 条的前 %d 人" % (
         ctx.param('threshold.person.twin_min_messages'),
         ctx.param('threshold.person.twin_top'),
     )
-    return pairs_payload(rows, unit="", note=note)
+    out.facts("main", note=note, referencePeople=keys, means=means, deviations=deviations)
 
 
 @register_item("person.robotLike", layer="stats", attach=True, native=True)
@@ -204,172 +176,59 @@ def _robot_like(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=len(scored))
 
 
-@register_item("person.rename", layer="stats", attach=True)
-def _rename(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """谁改过名、都叫过什么。"""
-
-    renamed: Dict[str, float] = {}
-    names_of: Dict[str, Dict[str, Any]] = {}
-    for key in ctx.per:
-        sender = ctx.identity.get(key)
-        if sender is None:
-            continue
-        aliases = [item for item in (sender.aliases or ()) if item]
-        renamed[key] = float(len(aliases))
-        if len(aliases) >= 2:
-            names_of[key] = {"names": aliases[:8]}
-    #: 台账给全员：没改过名的写 0（「只有 1 个名字」是事实，不是缺失）。
-    ctx.offer(renamed, unit="个", extra_of=lambda key: names_of.get(key))
-    rows: List[Dict[str, Any]] = []
-    for key in ctx.per:
-        sender = ctx.identity.get(key)
-        if sender is None:
-            continue
-        aliases = [item for item in (sender.aliases or ()) if item]
-        if len(aliases) < 2:
-            continue
-        rows.append(
-            {
-                "key": key,
-                "name": sender.display_name or ctx.name_of(key),
-                "uin": sender.uin,
-                "value": len(aliases),
-                "display": "%d 个名字" % len(aliases),
-                "names": aliases[:8],
-                "messageCount": ctx.count_of(key),
-            }
-        )
-    if not rows:
-        return None
-    rows.sort(key=lambda row: (-row["value"], -row["messageCount"], ctx.sort_key(row["key"])))
-    rows = rows
-    for index, row in enumerate(rows):
-        row["rank"] = index + 1
-    note = "名字来自群名片、昵称、备注的并集；共 %d 人换过名" % len(rows)
-    return person_payload(rows, note=note)
+@register_item("person.rename", layer="stats", attach=True, native=True)
+def _rename(ctx: InsightContext, out) -> None:
+    values, details = {}, {}
+    for pid in ctx.per:
+        sender = ctx.identity.get(pid)
+        if sender is not None:
+            aliases = [name for name in sender.aliases or () if name]
+            values[pid] = len(aliases)
+            details[pid] = {"names": aliases, "eligible": len(aliases) >= 2, "messageCount": ctx.count_of(pid)}
+    write_people(ctx, out, values, unit="个", extra_of=details.get)
+    out.facts("main", note="名字来自群名片、昵称、备注的并集；共 %d 人有多个名字"
+              % sum(detail["eligible"] for detail in details.values()))
 
 
-@register_item("person.air", layer="stats", attach=True)
-def _air(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """在群里但完全没存在感的人。"""
-
-    #: 台账口径：「是不是空气人」不是连续量，所以值给 1/0，
-    #: 具体的条数进 x; 这样沉默的 65% 也有格可看。
-    flags: Dict[str, float] = {}
-    detail: Dict[str, Dict[str, Any]] = {}
-    for key, bucket in ctx.per.items():
-        air = bucket.count <= ctx.param('threshold.person.air_max_messages') and not bucket.replied and not bucket.at_received
-        flags[key] = 1.0 if air else 0.0
+@register_item("person.air", layer="stats", attach=True, native=True)
+def _air(ctx: InsightContext, out) -> None:
+    flags, detail = {}, {}
+    for pid, bucket in ctx.per.items():
+        air = bucket.count <= ctx.param("threshold.person.air_max_messages") and not bucket.replied and not bucket.at_received
+        flags[pid] = 1.0 if air else 0.0
         if air:
-            detail[key] = {"count": bucket.count, "days": len(ctx.day_by_key.get(key) or ())}
-    ctx.offer(
-        flags,
-        unit="",
-        absent=0.0,
-        fmt=lambda value: "是" if value else "否",
-        extra_of=lambda key: detail.get(key),
-    )
-    rows: List[Dict[str, Any]] = []
-    for key, bucket in ctx.per.items():
-        if bucket.count > ctx.param('threshold.person.air_max_messages'):
-            continue
-        if bucket.replied or bucket.at_received:
-            continue
-        rows.append(
-            {
-                "key": key,
-                "name": ctx.name_of(key),
-                "uin": ctx.uin_of(key),
-                "value": bucket.count,
-                "display": "%d 条 · 没人 @ 也没人回" % bucket.count,
-                "activeDays": len(ctx.day_by_key.get(key) or ()),
-            }
-        )
-    if not rows:
-        return None
-    rows.sort(key=lambda row: (row["value"], ctx.sort_key(row["key"])))
-    rows = rows
-    for index, row in enumerate(rows):
-        row["rank"] = index + 1
-    note = "发言 ≤%d 条、被 @ 与被回复都是 0；共 %d 人" % (ctx.param('threshold.person.air_max_messages'), len(rows))
-    return person_payload(rows, note=note)
+            detail[pid] = {"count": bucket.count, "days": len(ctx.day_by_key.get(pid) or ())}
+    write_people(ctx, out, flags, unit="", fmt=lambda value: "是" if value else "否", extra_of=detail.get)
+    if detail:
+        out.facts("main", note="发言 ≤%d 条、被 @ 与被回复都是 0；共 %d 人" % (ctx.param("threshold.person.air_max_messages"), len(detail)))
 
 
-@register_item("person.roster", layer="stats")
-def _roster(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """成员名册：每个成员的名字、号、发言量、首次出现。"""
-
-    roster: Dict[str, float] = {}
-    detail: Dict[str, Dict[str, Any]] = {}
-    for key, bucket in ctx.per.items():
-        roster[key] = float(bucket.count)
-        detail[key] = {
-            "chars": bucket.chars,
-            "days": ctx.active_days(key),
-            "first": _first_day(ctx, bucket.first_ts),
-        }
-    ctx.offer(roster, unit="条", extra_of=lambda key: detail.get(key))
-    rows: List[Dict[str, Any]] = []
-    for key, bucket in sorted(ctx.per.items(), key=lambda kv: -kv[1].count):
-        sender = ctx.identity.get(key)
-        if sender is None:
-            continue
-        rows.append(
-            {
-                "key": key,
-                "name": ctx.name_of(key),
-                "uin": ctx.uin_of(key),
-                "value": bucket.count,
-                "display": "%d 条 · 首次 %s" % (bucket.count, _first_day(ctx, bucket.first_ts)),
-                "chars": bucket.chars,
-                "days": ctx.active_days(key),
-                "aliases": list(getattr(sender, "aliases", ()) or ()),
-                "title": getattr(sender, "title", "") or "",
-            }
-        )
-    if not rows:
-        return None
-    return person_payload(rows, note="共 %d 人（按发言条数降序；aliases 是导出里出现过的全部名字）" % len(rows))
+@register_item("person.roster", layer="stats", native=True)
+def _roster(ctx: InsightContext, out) -> None:
+    values, details = {}, {}
+    for pid, bucket in ctx.per.items():
+        sender = ctx.identity.get(pid)
+        values[pid] = bucket.count
+        details[pid] = {"chars": bucket.chars, "days": ctx.active_days(pid), "first": _first_day(ctx, bucket.first_ts),
+                        "first_ts": bucket.first_ts, "aliases": list(sender.aliases or ()) if sender else [],
+                        "title": getattr(sender, "title", "") or ""}
+    write_people(ctx, out, values, unit="条", extra_of=details.get)
+    if values:
+        out.facts("main", note="共 %d 人；aliases 是导出里出现过的全部名字" % len(values))
 
 
 def _first_day(ctx: InsightContext, ts: int) -> str:
-    """毫秒时间戳 → 「MM-DD」。"""
+    """毫秒时间戳 → 上海日历日期。"""
 
     if not ts:
         return ""
     return date_label(local_day(ts))
 
 
-@register_item("person.avatar", layer="stats")
-def _avatar(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """头像映射：成员和头像的对应关系。"""
-
-    #: 台账口径：这项是标签不是量（sort="none"，v 恒 null），
-    #: 显示靠 d 列 —— 有号的写号，没号的写「只有 uid」。
-    ctx.offer(
-        {},
-        unit="",
-        text_of=lambda key: ("号 %s" % ctx.uin_of(key)) if ctx.uin_of(key) else "只有 uid",
-    )
-    rows: List[Dict[str, Any]] = []
-    for key in sorted(ctx.per, key=lambda item: -ctx.per[item].count):
-        sender = ctx.identity.get(key)
-        if sender is None:
-            continue
-        uin = ctx.uin_of(key)
-        rows.append(
-            {
-                "key": key,
-                "name": ctx.name_of(key),
-                "uin": uin,
-                "value": 1 if uin else 0,
-                "display": ("号 %s" % uin) if uin else "（无号，只有 uid）",
-            }
-        )
-    if not rows:
-        return None
-    with_uin = sum(1 for row in rows if row["value"])
-    return person_payload(
-        rows,
-        note="%d 人里 %d 个能对上号（头像接口按号取图，没有号的走首字占位）" % (len(rows), with_uin),
-    )
+@register_item("person.avatar", layer="stats", native=True)
+def _avatar(ctx: InsightContext, out) -> None:
+    details = {pid: {"uin": ctx.uin_of(pid), "hasAddress": bool(ctx.uin_of(pid))} for pid in ctx.per}
+    write_people(ctx, out, {}, unit="", extra_of=details.get)
+    if details:
+        out.facts("main", note="%d 人里 %d 个能对上号（头像资源由交付层按隐私设置提供）"
+                  % (len(details), sum(detail["hasAddress"] for detail in details.values())))
