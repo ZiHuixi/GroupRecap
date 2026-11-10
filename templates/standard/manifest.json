@@ -12,7 +12,8 @@
   "entry": {
     "document": "index.html",
     "styles": [
-      "style.css"
+      "style.css",
+      "personal.css"
     ],
     "scripts": [
       "adaptations.js",
@@ -22446,6 +22447,42 @@
             "title": "每个月，都有哪些人来过",
             "showDescription": false
           }
+        },
+        {
+          "id": "time-golden",
+          "module": "time-golden",
+          "options": {
+            "title": "热闹浓缩成十五分钟",
+            "story": "有些聊天不长，却在一小段时间里格外密集。",
+            "showDescription": false
+          }
+        },
+        {
+          "id": "time-allNight",
+          "module": "time-allNight",
+          "options": {
+            "title": "那晚的灯，亮到了几点",
+            "story": "只看记录里的深夜接力，不把晚睡写成勋章。",
+            "showDescription": false
+          }
+        },
+        {
+          "id": "time-drift",
+          "module": "time-drift",
+          "options": {
+            "title": "作息也会悄悄换季",
+            "story": "把月份摊开，看看大家的聊天时钟有没有挪动。",
+            "showDescription": false
+          }
+        },
+        {
+          "id": "time-weekend",
+          "module": "time-weekend",
+          "options": {
+            "title": "周末，谁换了一种节奏",
+            "story": "工作日和周末，是同一种聊天状态吗？",
+            "showDescription": false
+          }
         }
       ]
     },
@@ -22501,6 +22538,51 @@
             "title": "你来我往，刚刚好",
             "showDescription": false
           }
+        },
+        {
+          "id": "msg-flood",
+          "module": "msg-flood",
+          "options": {
+            "title": "麦克风暂时不交了",
+            "story": "一条接一条的连发片段，谁最容易聊到停不下来？",
+            "showDescription": false
+          }
+        },
+        {
+          "id": "msg-latency",
+          "module": "msg-latency",
+          "options": {
+            "title": "这句话，多久有人接住",
+            "story": "看回复时延，不把快慢当成在意程度。",
+            "showDescription": false
+          }
+        },
+        {
+          "id": "social-replyRecv",
+          "module": "social-replyRecv",
+          "options": {
+            "title": "谁的话，总有人接",
+            "story": "一句话抛出去，最常收获回复的是谁？",
+            "showDescription": false
+          }
+        },
+        {
+          "id": "rel-closest",
+          "module": "rel-closest",
+          "options": {
+            "title": "常常接上彼此的话",
+            "story": "把有记录的来回互动放在一起，看看熟悉的搭档。",
+            "showDescription": false
+          }
+        },
+        {
+          "id": "rel-hobby",
+          "module": "rel-hobby",
+          "options": {
+            "title": "原来你们也喜欢这些",
+            "story": "从已有共同偏好里找相遇，不替大家定义关系。",
+            "showDescription": false
+          }
         }
       ]
     },
@@ -22532,6 +22614,42 @@
           "options": {
             "story": "群聊里的超长发言时刻，展开看看当时聊了什么。",
             "title": "这一次，真的说了好多",
+            "showDescription": false
+          }
+        },
+        {
+          "id": "word-habit",
+          "module": "word-habit",
+          "options": {
+            "title": "一开口，就有你的味道",
+            "story": "每个人都有自己的常用词，看看哪些词最有辨识度。",
+            "showDescription": false
+          }
+        },
+        {
+          "id": "word-punctPersona",
+          "module": "word-punctPersona",
+          "options": {
+            "title": "标点，也是聊天语气",
+            "story": "感叹号、问号与省略号，把语气画出一点轮廓。",
+            "showDescription": false
+          }
+        },
+        {
+          "id": "topic-question",
+          "module": "topic-question",
+          "options": {
+            "title": "今天，谁又有新问题",
+            "story": "问号出现的地方，常常也是一段对话的开头。",
+            "showDescription": false
+          }
+        },
+        {
+          "id": "topic-cooccur",
+          "module": "topic-cooccur",
+          "options": {
+            "title": "这些词，总是结伴出现",
+            "story": "常常一起路过的词，也能拼出一点群聊现场。",
             "showDescription": false
           }
         }
@@ -22600,6 +22718,42 @@
             "title": "群里传过些什么",
             "showDescription": false
           }
+        },
+        {
+          "id": "emoji-top",
+          "module": "emoji-top",
+          "options": {
+            "title": "把常用表情贴在这里",
+            "story": "不只看谁发得多，也看看大家到底爱发哪一个。",
+            "showDescription": false
+          }
+        },
+        {
+          "id": "pack-density",
+          "module": "pack-density",
+          "options": {
+            "title": "有的人，靠表情包接话",
+            "story": "看看表情包在发言里占了多少戏份。",
+            "showDescription": false
+          }
+        },
+        {
+          "id": "pack-spread",
+          "module": "pack-spread",
+          "options": {
+            "title": "一张表情包的群内旅行",
+            "story": "顺着记录里的使用关系，看它怎样在成员间传开。",
+            "showDescription": false
+          }
+        },
+        {
+          "id": "media-links",
+          "module": "media-links",
+          "options": {
+            "title": "大家把链接带向哪里",
+            "story": "域名像一排小路牌，记录分享内容的去向。",
+            "showDescription": false
+          }
         }
       ]
     },
@@ -22642,11 +22796,47 @@
             "title": "一分钟，挤进多少句话",
             "showDescription": false
           }
+        },
+        {
+          "id": "cmp-monthlyChampion",
+          "module": "cmp-monthlyChampion",
+          "options": {
+            "title": "这个月，麦克风归你",
+            "story": "把每个月的冠军排成一列，看看有没有熟悉的常客。",
+            "showDescription": false
+          }
+        },
+        {
+          "id": "life-revival",
+          "module": "life-revival",
+          "options": {
+            "title": "安静之后，谁先说了话",
+            "story": "让沉默结束的那条消息，也值得留一个位置。",
+            "showDescription": false
+          }
+        },
+        {
+          "id": "rec-sameSecond",
+          "module": "rec-sameSecond",
+          "options": {
+            "title": "这一秒，大家撞到一起",
+            "story": "消息恰好挤在同一秒，是群聊特有的小巧合。",
+            "showDescription": false
+          }
+        },
+        {
+          "id": "rec-copyPaste",
+          "module": "rec-copyPaste",
+          "options": {
+            "title": "这句话，好像刚见过",
+            "story": "反复出现的原句，留下了怎样的复制粘贴足迹？",
+            "showDescription": false
+          }
         }
       ]
     },
     "notes": {
-      "name": "07 · 如何阅读",
+      "name": "08 · 如何阅读",
       "motion": "cut",
       "items": [
         {
@@ -22750,6 +22940,39 @@
           }
         }
       ]
+    },
+    "playful": {
+      "name": "07 · 群聊彩蛋",
+      "motion": "rise",
+      "items": [
+        {
+          "id": "play-mbti",
+          "module": "play-mbti",
+          "options": {
+            "title": "给聊天方式抽一张字母卡",
+            "story": "这是按聊天行为计算的实验分类，随数据变化，不是真实人格测评。",
+            "showDescription": false
+          }
+        },
+        {
+          "id": "person-rename",
+          "module": "person-rename",
+          "options": {
+            "title": "换过名字，还是老朋友",
+            "story": "把导出里留下的名字排开，看看有没有你熟悉的那个。",
+            "showDescription": false
+          }
+        },
+        {
+          "id": "person-twin",
+          "module": "person-twin",
+          "options": {
+            "title": "聊天方式，有点像你",
+            "story": "从九维聊天行为里找相近的两个人；相似不等于性格相同。",
+            "showDescription": false
+          }
+        }
+      ]
     }
   },
   "defaultPlan": [
@@ -22776,6 +22999,10 @@
     {
       "id": "changes",
       "group": "changes"
+    },
+    {
+      "id": "playful",
+      "group": "playful"
     },
     {
       "id": "notes",

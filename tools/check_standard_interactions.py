@@ -5,7 +5,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.theme import browser_open, load_analysis, module_node
+from tools.theme import browser_open, load_analysis, module_node, preview_avatars
 from app.compose.expand import expand
 from app.deliver import html
 from app.deliver.analysis import render_analysis
@@ -15,18 +15,21 @@ def main():
     from playwright.sync_api import sync_playwright
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', default='')
+    parser.add_argument('--analysis', default='')
+    parser.add_argument('--avatars', default='')
     args = parser.parse_args()
     folder = ROOT / 'templates/standard'
     manifest = html.read_manifest(folder)
-    snapshot = load_analysis()
+    snapshot = load_analysis(args.analysis)
     modules = ['time-hour', 'social-balance', 'social-reply', 'emote-mix',
                'word-cloud', 'cmp-halfYear', 'rel-closest', 'word-punctPersona',
-               'meme-hot', 'emote-heat', 'msg-count', 'cmp-monthOverMonth']
+               'meme-hot', 'emote-heat', 'msg-count', 'cmp-monthOverMonth', 'emoji-top', 'word-habit', 'person-rename',
+               'cmp-monthlyChampion', 'play-mbti', 'msg-flood', 'time-golden']
     plan = {'theme': 'standard', 'mode': 'custom',
             'items': [module_node(manifest, key, i) for i, key in enumerate(modules)]}
     target = ROOT / 'tools/out/standard-interactions.html'
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(render_analysis(snapshot, expand(manifest, snapshot, plan)), encoding='utf8')
+    target.write_text(render_analysis(snapshot, expand(manifest, snapshot, plan), avatars=preview_avatars(snapshot, args.avatars)), encoding='utf8')
     with sync_playwright() as pw:
         browser = browser_open(pw, args.browser)
         page = browser.new_page(viewport={'width': 390, 'height': 844},
@@ -112,6 +115,18 @@ def main():
         monthly.locator('.month-timeline button').nth(1).click()
         assert monthly.locator('.month-timeline button[aria-pressed=true]').count() == 1
 
+        glyphs = module('emoji-top')
+        glyphs.locator('.glyph-gallery button').nth(1).click()
+        assert glyphs.locator('.hero-number').inner_text() == glyphs.locator('.glyph-symbol').nth(1).inner_text()
+        assert module('word-habit').locator('.habit-portrait').count() > 0
+        assert module('person-rename').locator('.name-passport .name-tags').count() > 0
+        assert module('cmp-monthlyChampion').locator('.month-champion .member-avatar').count() > 0
+        types = module('play-mbti')
+        types.locator('.type-card-grid button').nth(1).click()
+        assert types.locator('.type-card-grid button[aria-pressed=true]').count() == 1
+        assert module('msg-flood').locator('.streak-ticket').count() > 0
+        assert module('time-golden').locator('.moment-value').count() == 1
+
         ranks = module('msg-count')
         assert ranks.locator('.podium-person').count() == 3
         details = ranks.locator('.chart-data-details')
@@ -120,21 +135,42 @@ def main():
         assert details.locator('.rank-row').count() > 6
         pid = snapshot['roster'][-1]['pid']
         expected = page.evaluate('(pid)=>__REPORT_DATA__.reader.outputs["msg.count::main"].rows[pid]', pid)
+        group_y = page.evaluate('window.scrollY')
+        group_title = page.title()
         page.locator('.personal-entry').click()
-        dialog = page.get_by_role('dialog', name='我的群聊报告')
-        dialog.locator('input').fill(pid)
-        dialog.get_by_role('button', name='找找我', exact=True).click()
-        assert dialog.locator('.personal-hero h2').inner_text() == snapshot['roster'][-1]['name']
-        assert str(expected['rank']) in dialog.locator('.personal-featured .personal-fact').first.inner_text()
-        dialog.locator('.personal-domain > summary').first.click()
-        assert dialog.locator('.personal-domain .personal-fact').count() > 0
-        dialog.screenshot(path=str(ROOT / 'tools/out/standard-personal-mobile.png'))
-        dialog.get_by_role('button', name='返回群聊报告').click()
+        personal = page.get_by_role('main', name='个人群聊报告')
+        assert page.locator('dialog').count() == 0
+        assert page.url.endswith('#personal')
+        personal.locator('input').fill(pid)
+        personal.get_by_role('button', name='找找我', exact=True).click()
+        assert personal.locator('.personal-hero h1').inner_text() == snapshot['roster'][-1]['name']
+        assert str(expected['rank']) in personal.locator('.personal-opening .personal-rank').first.inner_text()
+        assert personal.locator('.personal-chapter').count() == 9
+        assert personal.locator('.interactive-chart').count() >= 1
+        page.screenshot(path=str(ROOT / 'tools/out/standard-personal-mobile.png'))
+        personal.locator('.personal-domain > summary').first.click()
+        assert personal.locator('.personal-domain .personal-stat').count() > 0
+        personal.get_by_role('button', name='返回群聊报告').click()
+        page.wait_for_function('!document.body.classList.contains("personal-route")')
         assert expected['display'] in ranks.locator('.your-result').inner_text()
         assert '全群第 ' + str(expected['rank']) + ' 名' in ranks.locator('.your-result').inner_text()
+        assert abs(page.evaluate('window.scrollY') - group_y) < 3, (page.evaluate('window.scrollY'), group_y)
+        assert page.title() == group_title
+        # Browser forward/back recognizes the independent reading route too.
+        page.go_forward()
+        page.wait_for_function('document.body.classList.contains("personal-route")')
+        assert snapshot['roster'][-1]['name'] in page.title()
+        personal.get_by_role('button', name='返回群聊报告').click()
+        page.wait_for_function('!document.body.classList.contains("personal-route")')
         ranks.locator('.podium-person .member-avatar').first.click()
-        assert dialog.is_visible()
-        dialog.get_by_role('button', name='返回群聊报告').click()
+        assert personal.is_visible()
+        assert personal.locator('.personal-partner').count() == 3
+        record_count = page.evaluate('STANDARD_CHARTS.charts().length')
+        personal.locator('.personal-hero .member-avatar').click()
+        assert page.evaluate('STANDARD_CHARTS.charts().length') == record_count
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+        personal.get_by_role('button', name='返回群聊报告').click()
+        page.wait_for_function('!document.body.classList.contains("personal-route")')
         assert expected['display'] in ranks.locator('.your-result').inner_text()
 
         # A large graph draws a bounded subset and can still find peripheral members.
@@ -178,7 +214,7 @@ def main():
         page.wait_for_timeout(150)
         assert page.evaluate('document.querySelector(".sc.is-active .scene-body").getAnimations().length') == 0
         browser.close()
-    print('Standard interactions: clock, pairs, bounded 2,000-member network, cloud, month tabs, quote wall, personal ranks, motion, restoration; no external requests')
+    print('Standard interactions: clock, pairs, bounded 2,000-member network, cloud, month tabs, quote wall, glyphs, name/word cards, month champions, personal stories/history/ranks, chart cleanup, motion; no external requests')
 
 
 if __name__ == '__main__':

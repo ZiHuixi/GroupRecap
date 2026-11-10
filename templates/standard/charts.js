@@ -22,12 +22,13 @@
     return {on:function(name,fn){record.listeners.push([name,fn]);if(record.chart)record.chart.on(name,fn);},set:function(next){record.option=Object.assign({},record.option,next);if(record.chart)record.chart.setOption(record.option,{notMerge:true});},action:function(action){ensure();if(record.chart)record.chart.dispatchAction(action);},ready:ensure,node:node};
   }
   function dispose(){records.forEach(function(r){r.visible.disconnect();r.resize.disconnect();if(r.chart)r.chart.dispose();});records=[];}
+  function disposeWithin(root){records=records.filter(function(r){if(!root.contains(r.node))return true;r.visible.disconnect();r.resize.disconnect();if(r.chart)r.chart.dispose();return false;});}
   function selectedHero(parent){var hero=E('div','selected-hero');A(parent,hero);return function(label,big,sub){U.clear(hero);A(hero,E('p','hero-kicker',label),E('strong','hero-number',big));if(sub)A(hero,E('p','hero-explanation',sub));};}
   function chips(parent,choices,action){var strip=E('div','chart-switches');choices.forEach(function(choice,i){var b=button(choice.label,function(){Array.from(strip.children).forEach(function(c){c.setAttribute('aria-pressed','false');});b.setAttribute('aria-pressed','true');action(choice.value);});b.setAttribute('aria-pressed',i===0?'true':'false');A(strip,b);});A(parent,strip);return strip;}
   function temporal(p,parent,cfg){
     var all=rows(p);if(!all.length)return false;
     var hour=/Hour|\.hour|\.byHour/.test(cfg.itemId),week=/weekday|byWeek/.test(cfg.itemId),peak=all.reduce(function(best,r){return number(r.value) && (!best || r.value>best.value)?r:best;},null);
-    var hero=selectedHero(parent);hero(hour?'这个群的热闹时刻':'这一段最突出',peak?title(peak):'暂无数值',peak?metric(peak):'');
+    var hero=selectedHero(parent);hero(hour?(cfg.personal?'你的时钟，最常亮在这里':'这个群的热闹时刻'):'这一段最突出',peak?title(peak):'暂无数值',peak?metric(peak):'');
     var status=E('p','chart-selection','轻点图形，看看每个时段的故事');
     var ctl,view=hour?'clock':'line';
     function opts(){
@@ -148,9 +149,46 @@
   function memeCards(p,parent,cfg,env){
     var list=rows(p);if(!list.length)return false;var wall=E('div','quote-wall');list.slice(0,6).forEach(function(row,i){var card=E('article','quote-tile quote-'+i%3);A(card,E('span','quote-number',String(row.rank || i+1).padStart(2,'0')),E('blockquote','meme-quote',title(row)),E('strong','meme-value',fmt(row.value)+' 次被提起'));var facts=E('p','quote-facts');if(number(row.senders))facts.textContent=row.senders+' 人用过'+(number(row.days)?' · '+row.days+' 天出现':'');A(card,facts);env.detail(card,row,(cfg.fields || []).filter(function(k){return !['text','count','senders','days'].includes(k);}));A(wall,card);});A(parent,wall);return true;
   }
+  function glyphGallery(p,parent){
+    var list=rows(p);if(!list.length)return false;var hero=selectedHero(parent),wall=E('div','glyph-gallery');
+    function pick(row){hero('这个表情，大家发过',title(row),metric(row));}pick(list[0]);
+    list.slice(0,9).forEach(function(row){var b=button('',function(){pick(row);});A(b,E('span','glyph-symbol',title(row)),E('strong','',fmt(row.value)+' 次'));if(number(row.users))A(b,E('small','',row.users+' 人用过'));A(wall,b);});A(parent,wall);hint(parent,'点一个表情，把它的使用记录放大看看');return true;
+  }
+  function nameHistory(p,parent,env){
+    var list=rows(p).filter(function(r){return !r.state&&r.names&&r.names.length;});if(!list.length)return false;var board=E('div','name-passports');
+    list.slice(0,4).forEach(function(row){var card=E('article','name-passport'),head=E('div','passport-head');A(head,env.avatar(row),E('strong','',title(row)),E('span','',row.names.length+' 个名字'));A(card,head);var tags=E('div','name-tags');row.names.forEach(function(n){A(tags,E('span','',n));});A(card,tags);A(board,card);});A(parent,board);hint(parent,'名字来自导出中记录的昵称、名片与备注；排列不代表改名时间');return true;
+  }
+  function habitPortraits(p,parent,env){
+    var list=rows(p).filter(function(r){return !r.state&&r.words&&r.words.length;});if(!list.length)return false;var wall=E('div','habit-portraits');
+    list.slice(0,6).forEach(function(row){var card=E('article','habit-portrait'),who=E('div','habit-who');A(who,env.avatar(row),E('strong','',title(row)));A(card,who);var words=E('div','habit-words');row.words.forEach(function(word){A(words,E('span','',word));});A(card,words);A(wall,card);});A(parent,wall);hint(parent,'用词来自本项的个人常用词结果；这里的字号只用于排版');return true;
+  }
+  function typeCards(p,parent,env){
+    if(!p.types||!p.types.length)return false;var hero=selectedHero(parent),grid=E('div','type-card-grid'),people=E('div','type-card-members');
+    function pick(row){hero('这张字母卡里，有这些成员',row.label,metric(row));U.clear(people);var members=rows(p).filter(function(r){return !r.state&&r.type===row.label;});members.slice(0,6).forEach(function(m){var person=E('div','');A(person,env.avatar(m),E('span','',title(m)));A(people,person);});if(!members.length)A(people,E('p','interaction-hint','当前展示范围内没有这一类的成员记录。'));}
+    p.types.forEach(function(row,i){var b=button('',function(){Array.from(grid.children).forEach(function(c){c.setAttribute('aria-pressed','false');});b.setAttribute('aria-pressed','true');pick(row);});A(b,E('strong','',row.label),E('span','',metric(row)));b.setAttribute('aria-pressed',i===0?'true':'false');A(grid,b);});pick(p.types[0]);A(parent,grid,people);hint(parent,'点字母卡看成员 · 实验分类，仅反映当前聊天数据 · 每类最多展示 6 人');return true;
+  }
+  function championGallery(p,parent,env){
+    if(!p.cells||!p.cells.length||p.cells.some(function(r){return r.y!==undefined;}))return false;var wall=E('div','champion-calendar');
+    p.cells.forEach(function(row){var card=E('article','month-champion');A(card,E('span','champion-month',row.x||row.date),env.avatar({key:row.pid,name:row.label||row.name}),E('strong','',row.label||row.name),E('b','',metric(row)));A(wall,card);});A(parent,wall);hint(parent,'月份沿时间排列 · 点头像看看 TA 的个人故事');return true;
+  }
+  function momentRecord(p,parent,cfg,env){
+    if(p.state||!number(p.value))return false;var card=E('div','moment-card');A(card,E('p','moment-kicker',cfg.itemId==='time.golden'?'把这一刻，夹进回顾里':'群聊时间胶囊'),E('strong','moment-value',metric(p)));if(p.text)A(card,E('p','moment-time',p.text));
+    var faces=E('div','moment-faces');(p.members||[]).slice(0,8).forEach(function(pid){A(faces,env.avatar({key:pid,name:env.name(pid)}));});A(card,faces);if(p.who)A(card,E('p','moment-who',p.who));A(parent,card);return true;
+  }
+  function streakTickets(p,parent,env){
+    var list=rows(p).filter(function(r){return number(r.value)&&!r.state;});if(!list.length)return false;var tickets=E('div','streak-tickets');
+    list.slice(0,5).forEach(function(row){var card=E('article','streak-ticket'),head=E('div','passport-head');A(head,env.avatar(row),E('strong','',title(row)),E('b','',metric(row)));A(card,head);if(number(row.longest)){var blocks=E('div','streak-blocks');blocks.setAttribute('aria-hidden','true');for(var i=0;i<Math.min(24,row.longest);i++)A(blocks,E('i'));A(card,blocks,E('p','interaction-hint','最长连续 '+row.longest+' 条'+(row.longest>24?' · 图中最多显示 24 格':'')));}A(tickets,card);});A(parent,tickets);return true;
+  }
   function render(p,parent,cfg,opt,env){
     if(!lib)return false;
     if(opt && opt.density==='compact')parent.classList.add('compact-charts');
+    if(cfg.itemId==='emoji.top'&&p.prim==='rank')return glyphGallery(p,parent);
+    if(cfg.itemId==='person.rename')return nameHistory(p,parent,env);
+    if(cfg.itemId==='word.habit')return habitPortraits(p,parent,env);
+    if(cfg.itemId==='play.mbti')return typeCards(p,parent,env);
+    if(cfg.itemId==='cmp.monthlyChampion'&&p.prim==='calendar')return championGallery(p,parent,env);
+    if(['time.golden','rec.sameSecond','rec.busiestMinute'].includes(cfg.itemId)&&p.prim==='record')return momentRecord(p,parent,cfg,env);
+    if(cfg.itemId==='msg.flood'&&p.prim==='rank')return streakTickets(p,parent,env);
     if(p.prim==='rank' && cfg.view==='memes')return memeCards(p,parent,cfg,env);
     if(p.prim==='pairs' && cfg.itemId==='social.balance')return balance(p,parent,cfg,env);
     if(p.prim==='graph')return network(p,parent,cfg,opt,env);
@@ -165,5 +203,5 @@
     if(p.prim==='rank' && !['memes','glyphs','media'].includes(cfg.view))return ranking(p,parent,cfg,env);
     return false;
   }
-  window.STANDARD_CHARTS={render:render,dispose:dispose,charts:function(){return records;}};
+  window.STANDARD_CHARTS={render:render,dispose:dispose,disposeWithin:disposeWithin,charts:function(){return records;}};
 })();
