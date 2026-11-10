@@ -4,7 +4,7 @@ import { createContext, runInContext } from 'node:vm'
 
 // Execute every delivered script in browser order to catch broken boot exports.
 const context = createContext({ window: {} })
-for (const path of ['_shared/util.js', '_shared/primitives.js', '_shared/stage.js', 'standard/adaptations.js', 'standard/charts.js', 'standard/renderers.js']) {
+for (const path of ['_shared/util.js', '_shared/primitives.js', '_shared/stage.js', 'standard/adaptations.js', 'standard/charts.js', 'standard/personal.js', 'standard/renderers.js']) {
   runInContext(readFileSync(new URL('../../templates/' + path, import.meta.url), 'utf8'), context, { filename: path })
 }
 for (const prim of ['rank', 'pairs', 'dist', 'series', 'stat', 'record', 'compare', 'meta', 'graph', 'cloud', 'person', 'calendar']) {
