@@ -1,8 +1,6 @@
 {
-  "formatVersion": 1,
   "id": "ring",
   "name": "年轮",
-  "version": "1.0.0",
   "description": "一年一圈，长在这个群里",
   "default": true,
   "theme": {
@@ -32,11 +30,10 @@
   ],
   "modules": {
     "cover": {
-      "kind": "template",
       "tier": "full",
       "renderer": "cover",
       "inputs": {
-        "profile": "group.profile"
+        "profile": "group.profile::main"
       },
       "options": {
         "kicker": {
@@ -52,7 +49,6 @@
       }
     },
     "ornament": {
-      "kind": "template",
       "tier": "full",
       "renderer": "ornament",
       "inputs": {},
@@ -70,7 +66,6 @@
       }
     },
     "end-card": {
-      "kind": "template",
       "tier": "full",
       "renderer": "end-card",
       "inputs": {},
@@ -88,18 +83,17 @@
       }
     },
     "hero-stat": {
-      "kind": "compatible",
       "tier": "full",
       "renderer": "hero-stat",
       "accepts": [
-        "time.lunch",
-        "social.triad",
-        "topic.answerRate",
-        "media.dedup",
-        "emote.overview",
-        "emote.bare",
-        "pack.inventory",
-        "pack.space"
+        "time.lunch::main",
+        "social.triad::main",
+        "topic.answerRate::main",
+        "media.dedup::main",
+        "emote.overview::main",
+        "emote.bare::main",
+        "pack.inventory::main",
+        "pack.space::main"
       ],
       "options": {
         "headline": {
@@ -107,23 +101,23 @@
           "default": "一年里的一个大数",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "meta-board": {
-      "kind": "compatible",
       "tier": "full",
       "renderer": "meta-board",
       "accepts": [
-        "group.profile",
-        "group.span",
-        "group.volume",
-        "group.filter",
-        "group.identity",
-        "group.resources",
-        "group.notices",
-        "meme.stats",
-        "meme.shortStats",
-        "meme.numericStats"
+        "group.profile::main",
+        "group.span::main",
+        "group.volume::main",
+        "group.filter::main",
+        "group.identity::main",
+        "group.resources::main",
+        "group.notices::main",
+        "meme.stats::main",
+        "meme.shortStats::main",
+        "meme.numericStats::main"
       ],
       "options": {
         "headline": {
@@ -131,21 +125,21 @@
           "default": "这份报告的底细",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "rank-hero": {
-      "kind": "compatible",
       "tier": "full",
       "renderer": "rank-hero",
       "accepts": [
-        "msg.count",
-        "msg.chars",
-        "emoji.count",
-        "face.count",
-        "pack.count",
-        "social.pagerank",
-        "social.atRecv",
-        "social.replySent"
+        "msg.count::main",
+        "msg.chars::main",
+        "emoji.count::main",
+        "face.count::main",
+        "pack.count::main",
+        "social.pagerank::main",
+        "social.atRecv::main",
+        "social.replySent::main"
       ],
       "options": {
         "headline": {
@@ -161,89 +155,89 @@
       },
       "data": {
         "limit": 12
-      }
+      },
+      "inputs": {}
     },
     "rank-plain": {
-      "kind": "compatible",
       "tier": "full",
       "renderer": "rank-plain",
       "accepts": [
-        "msg.count",
-        "msg.chars",
-        "msg.avgChars",
-        "msg.longPost",
-        "msg.short",
-        "msg.punct",
-        "msg.recall",
-        "msg.latency",
-        "msg.flood",
-        "msg.deadAir",
-        "emoji.count",
-        "face.count",
-        "pack.count",
-        "market.count",
-        "social.pagerank",
-        "social.focus",
-        "social.cited",
-        "social.atSent",
-        "social.atRecv",
-        "social.replySent",
-        "social.replyRecv",
-        "social.interactSent",
-        "social.interactRecv",
-        "social.linkCount",
-        "social.isolated",
-        "social.bridge",
-        "rel.ignored",
-        "rel.pet",
-        "rel.cold",
-        "rel.chain",
-        "rel.selfReply",
-        "time.rhythm",
-        "time.night",
-        "time.weekend",
-        "time.early",
-        "word.density",
-        "word.repeatInMsg",
-        "word.punctOnly",
-        "topic.question",
-        "media.hotImage",
-        "media.space",
-        "media.cards",
-        "media.links",
-        "media.imageCount",
-        "media.fileSize",
-        "pack.people",
-        "pack.top",
-        "pack.solo",
-        "pack.density",
-        "face.top",
-        "market.top",
-        "emoji.top",
-        "meme.hot",
-        "meme.long",
-        "meme.repeat",
-        "meme.chain",
-        "meme.short",
-        "meme.numeric",
-        "meme.repeatFollowers",
-        "meme.repeatInitiators",
-        "person.ghost",
-        "person.robotLike",
-        "rec.copyPaste",
-        "rec.repetitive",
-        "rec.topText",
-        "rec.emojiBomb",
-        "rec.imageBurst",
-        "rec.floodKing",
-        "rec.sameMillisecond",
-        "cmp.stability",
-        "cmp.imageTextRatio",
-        "cmp.dayNight",
-        "play.undercover",
-        "play.stickerCup",
-        "msg.lengthDist",
-        "emote.count"
+        "msg.count::main",
+        "msg.chars::main",
+        "msg.avgChars::main",
+        "msg.longPost::main",
+        "msg.short::main",
+        "msg.punct::main",
+        "msg.recall::main",
+        "msg.latency::main",
+        "msg.flood::main",
+        "msg.deadAir::main",
+        "emoji.count::main",
+        "face.count::main",
+        "pack.count::main",
+        "market.count::main",
+        "social.pagerank::main",
+        "social.focus::main",
+        "social.cited::main",
+        "social.atSent::main",
+        "social.atRecv::main",
+        "social.replySent::main",
+        "social.replyRecv::main",
+        "social.interactSent::main",
+        "social.interactRecv::main",
+        "social.linkCount::main",
+        "social.isolated::main",
+        "social.bridge::main",
+        "rel.ignored::main",
+        "rel.pet::main",
+        "rel.cold::main",
+        "rel.chain::main",
+        "rel.selfReply::main",
+        "time.rhythm::main",
+        "time.night::main",
+        "time.weekend::main",
+        "time.early::main",
+        "word.density::main",
+        "word.repeatInMsg::main",
+        "word.punctOnly::main",
+        "topic.question::main",
+        "media.hotImage::main",
+        "media.space::main",
+        "media.cards::main",
+        "media.links::main",
+        "media.imageCount::main",
+        "media.fileSize::main",
+        "pack.people::main",
+        "pack.top::main",
+        "pack.solo::main",
+        "pack.density::main",
+        "face.top::main",
+        "market.top::main",
+        "emoji.top::main",
+        "meme.hot::main",
+        "meme.long::main",
+        "meme.repeat::main",
+        "meme.chain::main",
+        "meme.short::main",
+        "meme.numeric::main",
+        "meme.repeatFollowers::main",
+        "meme.repeatInitiators::main",
+        "person.ghost::main",
+        "person.robotLike::main",
+        "rec.copyPaste::main",
+        "rec.repetitive::main",
+        "rec.topText::main",
+        "rec.emojiBomb::main",
+        "rec.imageBurst::main",
+        "rec.floodKing::main",
+        "rec.sameMillisecond::main",
+        "cmp.stability::main",
+        "cmp.imageTextRatio::main",
+        "cmp.dayNight::main",
+        "play.undercover::main",
+        "play.stickerCup::main",
+        "msg.lengthDist::main",
+        "emote.count::main"
       ],
       "options": {
         "headline": {
@@ -259,14 +253,14 @@
       },
       "data": {
         "limit": 16
-      }
+      },
+      "inputs": {}
     },
     "hour-ring": {
-      "kind": "compatible",
       "tier": "full",
       "renderer": "hour-ring",
       "accepts": [
-        "time.hour"
+        "time.hour::main"
       ],
       "options": {
         "headline": {
@@ -274,25 +268,25 @@
           "default": "一天里的二十四个小时",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "curve": {
-      "kind": "compatible",
       "tier": "full",
       "renderer": "curve",
       "accepts": [
-        "time.drift",
-        "topic.sentiment",
-        "media.spaceTrend",
-        "emote.ribbon",
-        "pack.timeline",
-        "life.curve",
-        "life.activePeople",
-        "life.concentration",
-        "life.monthlyPeople",
-        "life.phase",
-        "cmp.weekly",
-        "hist.types"
+        "time.drift::main",
+        "topic.sentiment::main",
+        "media.spaceTrend::main",
+        "emote.ribbon::main",
+        "pack.timeline::main",
+        "life.curve::main",
+        "life.activePeople::main",
+        "life.concentration::main",
+        "life.monthlyPeople::main",
+        "life.phase::main",
+        "cmp.weekly::main",
+        "hist.types::main"
       ],
       "options": {
         "headline": {
@@ -300,22 +294,22 @@
           "default": "起伏",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "record-hero": {
-      "kind": "compatible",
       "tier": "full",
       "renderer": "record-hero",
       "accepts": [
-        "time.golden",
-        "topic.surge",
-        "media.biggest",
-        "life.silence",
-        "rec.longest",
-        "rec.busiestMinute",
-        "rec.sameSecond",
-        "cmp.oneDayKing",
-        "hist.necro"
+        "time.golden::main",
+        "topic.surge::main",
+        "media.biggest::main",
+        "life.silence::main",
+        "rec.longest::main",
+        "rec.busiestMinute::main",
+        "rec.sameSecond::main",
+        "cmp.oneDayKing::main",
+        "hist.necro::main"
       ],
       "options": {
         "headline": {
@@ -323,16 +317,16 @@
           "default": "一条被记住的消息",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "versus": {
-      "kind": "compatible",
       "tier": "full",
       "renderer": "versus",
       "accepts": [
-        "time.allNight",
-        "topic.migration",
-        "life.cohort"
+        "time.allNight::main",
+        "topic.migration::main",
+        "life.cohort::main"
       ],
       "options": {
         "headline": {
@@ -340,29 +334,29 @@
           "default": "两边比一比",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "pairs-board": {
-      "kind": "compatible",
       "tier": "full",
       "renderer": "pairs-board",
       "accepts": [
-        "social.balance",
-        "social.arrow",
-        "social.repeatFaction",
-        "rel.closest",
-        "rel.oneArrow",
-        "rel.intimate",
-        "rel.interact",
-        "rel.hobby",
-        "word.pairs",
-        "topic.cooccur",
-        "pack.spread",
-        "person.twin",
-        "life.revival",
-        "cmp.monthOverMonth",
-        "cmp.halfYear",
-        "cmp.qaRole"
+        "social.balance::main",
+        "social.arrow::main",
+        "social.repeatFaction::main",
+        "rel.closest::main",
+        "rel.oneArrow::main",
+        "rel.intimate::main",
+        "rel.interact::main",
+        "rel.hobby::main",
+        "word.pairs::main",
+        "topic.cooccur::main",
+        "pack.spread::main",
+        "person.twin::main",
+        "life.revival::main",
+        "cmp.monthOverMonth::main",
+        "cmp.halfYear::main",
+        "cmp.qaRole::main"
       ],
       "options": {
         "headline": {
@@ -373,19 +367,19 @@
       },
       "data": {
         "limit": 12
-      }
+      },
+      "inputs": {}
     },
     "cloud-words": {
-      "kind": "compatible",
       "tier": "full",
       "renderer": "cloud-words",
       "accepts": [
-        "msg.particle",
-        "word.cloud",
-        "word.abbrev",
-        "word.kaomoji",
-        "topic.proper",
-        "media.shareTitles"
+        "msg.particle::main",
+        "word.cloud::main",
+        "word.abbrev::main",
+        "word.kaomoji::main",
+        "topic.proper::main",
+        "media.shareTitles::main"
       ],
       "options": {
         "headline": {
@@ -401,17 +395,17 @@
           "step": 5,
           "label": "最多几个词"
         }
-      }
+      },
+      "inputs": {}
     },
     "graph-matrix": {
-      "kind": "compatible",
       "tier": "full",
       "renderer": "graph-matrix",
       "accepts": [
-        "social.at",
-        "social.reply",
-        "social.community",
-        "topic.cluster"
+        "social.at::main",
+        "social.reply::main",
+        "social.community::main",
+        "topic.cluster::main"
       ],
       "options": {
         "headline": {
@@ -419,14 +413,14 @@
           "default": "谁连着谁",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "roster": {
-      "kind": "compatible",
       "tier": "full",
       "renderer": "roster",
       "accepts": [
-        "person.roster"
+        "person.roster::main"
       ],
       "options": {
         "headline": {
@@ -437,14 +431,14 @@
       },
       "data": {
         "limit": 14
-      }
+      },
+      "inputs": {}
     },
     "mbti-wall": {
-      "kind": "compatible",
       "tier": "full",
       "renderer": "mbti-wall",
       "accepts": [
-        "play.mbti"
+        "play.mbti::main"
       ],
       "options": {
         "headline": {
@@ -452,15 +446,15 @@
           "default": "群内 MBTI",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "heat-grid": {
-      "kind": "compatible",
       "tier": "full",
       "renderer": "heat-grid",
       "accepts": [
-        "emote.heat",
-        "cmp.monthlyChampion"
+        "emote.heat::main",
+        "cmp.monthlyChampion::main"
       ],
       "options": {
         "headline": {
@@ -468,23 +462,23 @@
           "default": "热力",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "half-meta": {
-      "kind": "compatible",
       "tier": "half",
       "renderer": "half-meta",
       "accepts": [
-        "group.profile",
-        "group.span",
-        "group.volume",
-        "group.filter",
-        "group.identity",
-        "group.resources",
-        "group.notices",
-        "meme.stats",
-        "meme.shortStats",
-        "meme.numericStats"
+        "group.profile::main",
+        "group.span::main",
+        "group.volume::main",
+        "group.filter::main",
+        "group.identity::main",
+        "group.resources::main",
+        "group.notices::main",
+        "meme.stats::main",
+        "meme.shortStats::main",
+        "meme.numericStats::main"
       ],
       "options": {
         "headline": {
@@ -492,21 +486,21 @@
           "default": "",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "half-stat": {
-      "kind": "compatible",
       "tier": "half",
       "renderer": "half-stat",
       "accepts": [
-        "time.lunch",
-        "social.triad",
-        "topic.answerRate",
-        "media.dedup",
-        "emote.overview",
-        "emote.bare",
-        "pack.inventory",
-        "pack.space"
+        "time.lunch::main",
+        "social.triad::main",
+        "topic.answerRate::main",
+        "media.dedup::main",
+        "emote.overview::main",
+        "emote.bare::main",
+        "pack.inventory::main",
+        "pack.space::main"
       ],
       "options": {
         "headline": {
@@ -514,89 +508,89 @@
           "default": "",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "half-rank": {
-      "kind": "compatible",
       "tier": "half",
       "renderer": "half-rank",
       "accepts": [
-        "msg.count",
-        "msg.chars",
-        "msg.avgChars",
-        "msg.longPost",
-        "msg.short",
-        "msg.punct",
-        "msg.recall",
-        "msg.latency",
-        "msg.flood",
-        "msg.deadAir",
-        "emoji.count",
-        "face.count",
-        "pack.count",
-        "market.count",
-        "social.pagerank",
-        "social.focus",
-        "social.cited",
-        "social.atSent",
-        "social.atRecv",
-        "social.replySent",
-        "social.replyRecv",
-        "social.interactSent",
-        "social.interactRecv",
-        "social.linkCount",
-        "social.isolated",
-        "social.bridge",
-        "rel.ignored",
-        "rel.pet",
-        "rel.cold",
-        "rel.chain",
-        "rel.selfReply",
-        "time.rhythm",
-        "time.night",
-        "time.weekend",
-        "time.early",
-        "word.density",
-        "word.repeatInMsg",
-        "word.punctOnly",
-        "topic.question",
-        "media.hotImage",
-        "media.space",
-        "media.cards",
-        "media.links",
-        "media.imageCount",
-        "media.fileSize",
-        "pack.people",
-        "pack.top",
-        "pack.solo",
-        "pack.density",
-        "face.top",
-        "market.top",
-        "emoji.top",
-        "meme.hot",
-        "meme.long",
-        "meme.repeat",
-        "meme.chain",
-        "meme.short",
-        "meme.numeric",
-        "meme.repeatFollowers",
-        "meme.repeatInitiators",
-        "person.ghost",
-        "person.robotLike",
-        "rec.copyPaste",
-        "rec.repetitive",
-        "rec.topText",
-        "rec.emojiBomb",
-        "rec.imageBurst",
-        "rec.floodKing",
-        "rec.sameMillisecond",
-        "cmp.stability",
-        "cmp.imageTextRatio",
-        "cmp.dayNight",
-        "play.undercover",
-        "play.stickerCup",
-        "msg.lengthDist",
-        "emote.count"
+        "msg.count::main",
+        "msg.chars::main",
+        "msg.avgChars::main",
+        "msg.longPost::main",
+        "msg.short::main",
+        "msg.punct::main",
+        "msg.recall::main",
+        "msg.latency::main",
+        "msg.flood::main",
+        "msg.deadAir::main",
+        "emoji.count::main",
+        "face.count::main",
+        "pack.count::main",
+        "market.count::main",
+        "social.pagerank::main",
+        "social.focus::main",
+        "social.cited::main",
+        "social.atSent::main",
+        "social.atRecv::main",
+        "social.replySent::main",
+        "social.replyRecv::main",
+        "social.interactSent::main",
+        "social.interactRecv::main",
+        "social.linkCount::main",
+        "social.isolated::main",
+        "social.bridge::main",
+        "rel.ignored::main",
+        "rel.pet::main",
+        "rel.cold::main",
+        "rel.chain::main",
+        "rel.selfReply::main",
+        "time.rhythm::main",
+        "time.night::main",
+        "time.weekend::main",
+        "time.early::main",
+        "word.density::main",
+        "word.repeatInMsg::main",
+        "word.punctOnly::main",
+        "topic.question::main",
+        "media.hotImage::main",
+        "media.space::main",
+        "media.cards::main",
+        "media.links::main",
+        "media.imageCount::main",
+        "media.fileSize::main",
+        "pack.people::main",
+        "pack.top::main",
+        "pack.solo::main",
+        "pack.density::main",
+        "face.top::main",
+        "market.top::main",
+        "emoji.top::main",
+        "meme.hot::main",
+        "meme.long::main",
+        "meme.repeat::main",
+        "meme.chain::main",
+        "meme.short::main",
+        "meme.numeric::main",
+        "meme.repeatFollowers::main",
+        "meme.repeatInitiators::main",
+        "person.ghost::main",
+        "person.robotLike::main",
+        "rec.copyPaste::main",
+        "rec.repetitive::main",
+        "rec.topText::main",
+        "rec.emojiBomb::main",
+        "rec.imageBurst::main",
+        "rec.floodKing::main",
+        "rec.sameMillisecond::main",
+        "cmp.stability::main",
+        "cmp.imageTextRatio::main",
+        "cmp.dayNight::main",
+        "play.undercover::main",
+        "play.stickerCup::main",
+        "msg.lengthDist::main",
+        "emote.count::main"
       ],
       "options": {
         "headline": {
@@ -612,37 +606,37 @@
       },
       "data": {
         "limit": 8
-      }
+      },
+      "inputs": {}
     },
     "half-dist": {
-      "kind": "compatible",
       "tier": "half",
       "renderer": "half-dist",
       "accepts": [
-        "time.hour",
-        "time.weekday",
-        "time.month",
-        "emote.mix",
-        "emote.people",
-        "emote.multi",
-        "emote.byHour",
-        "emote.byMonth",
-        "emote.byWeek",
-        "word.emojiPos",
-        "face.mood",
-        "face.diversity",
-        "emoji.mood",
-        "emoji.diversity",
-        "meme.verdicts",
-        "media.fileTypes",
-        "hist.system",
-        "pack.reuse",
-        "topic.linkType",
-        "social.interactVerbs",
-        "msg.lengthHour",
-        "life.span",
-        "life.halfLife",
-        "market.package"
+        "time.hour::main",
+        "time.weekday::main",
+        "time.month::main",
+        "emote.mix::main",
+        "emote.people::main",
+        "emote.multi::main",
+        "emote.byHour::main",
+        "emote.byMonth::main",
+        "emote.byWeek::main",
+        "word.emojiPos::main",
+        "face.mood::main",
+        "face.diversity::main",
+        "emoji.mood::main",
+        "emoji.diversity::main",
+        "meme.verdicts::main",
+        "media.fileTypes::main",
+        "hist.system::main",
+        "pack.reuse::main",
+        "topic.linkType::main",
+        "social.interactVerbs::main",
+        "msg.lengthHour::main",
+        "life.span::main",
+        "life.halfLife::main",
+        "market.package::main"
       ],
       "options": {
         "headline": {
@@ -650,22 +644,22 @@
           "default": "",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "half-record": {
-      "kind": "compatible",
       "tier": "half",
       "renderer": "half-record",
       "accepts": [
-        "time.golden",
-        "topic.surge",
-        "media.biggest",
-        "life.silence",
-        "rec.longest",
-        "rec.busiestMinute",
-        "rec.sameSecond",
-        "cmp.oneDayKing",
-        "hist.necro"
+        "time.golden::main",
+        "topic.surge::main",
+        "media.biggest::main",
+        "life.silence::main",
+        "rec.longest::main",
+        "rec.busiestMinute::main",
+        "rec.sameSecond::main",
+        "cmp.oneDayKing::main",
+        "hist.necro::main"
       ],
       "options": {
         "headline": {
@@ -673,16 +667,16 @@
           "default": "",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "half-compare": {
-      "kind": "compatible",
       "tier": "half",
       "renderer": "half-compare",
       "accepts": [
-        "time.allNight",
-        "topic.migration",
-        "life.cohort"
+        "time.allNight::main",
+        "topic.migration::main",
+        "life.cohort::main"
       ],
       "options": {
         "headline": {
@@ -690,25 +684,25 @@
           "default": "",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "half-series": {
-      "kind": "compatible",
       "tier": "half",
       "renderer": "half-series",
       "accepts": [
-        "time.drift",
-        "topic.sentiment",
-        "media.spaceTrend",
-        "emote.ribbon",
-        "pack.timeline",
-        "life.curve",
-        "life.activePeople",
-        "life.concentration",
-        "life.monthlyPeople",
-        "life.phase",
-        "cmp.weekly",
-        "hist.types"
+        "time.drift::main",
+        "topic.sentiment::main",
+        "media.spaceTrend::main",
+        "emote.ribbon::main",
+        "pack.timeline::main",
+        "life.curve::main",
+        "life.activePeople::main",
+        "life.concentration::main",
+        "life.monthlyPeople::main",
+        "life.phase::main",
+        "cmp.weekly::main",
+        "hist.types::main"
       ],
       "options": {
         "headline": {
@@ -716,29 +710,29 @@
           "default": "",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "half-pairs": {
-      "kind": "compatible",
       "tier": "half",
       "renderer": "half-pairs",
       "accepts": [
-        "social.balance",
-        "social.arrow",
-        "social.repeatFaction",
-        "rel.closest",
-        "rel.oneArrow",
-        "rel.intimate",
-        "rel.interact",
-        "rel.hobby",
-        "word.pairs",
-        "topic.cooccur",
-        "pack.spread",
-        "person.twin",
-        "life.revival",
-        "cmp.monthOverMonth",
-        "cmp.halfYear",
-        "cmp.qaRole"
+        "social.balance::main",
+        "social.arrow::main",
+        "social.repeatFaction::main",
+        "rel.closest::main",
+        "rel.oneArrow::main",
+        "rel.intimate::main",
+        "rel.interact::main",
+        "rel.hobby::main",
+        "word.pairs::main",
+        "topic.cooccur::main",
+        "pack.spread::main",
+        "person.twin::main",
+        "life.revival::main",
+        "cmp.monthOverMonth::main",
+        "cmp.halfYear::main",
+        "cmp.qaRole::main"
       ],
       "options": {
         "headline": {
@@ -749,19 +743,19 @@
       },
       "data": {
         "limit": 6
-      }
+      },
+      "inputs": {}
     },
     "half-cloud": {
-      "kind": "compatible",
       "tier": "half",
       "renderer": "half-cloud",
       "accepts": [
-        "msg.particle",
-        "word.cloud",
-        "word.abbrev",
-        "word.kaomoji",
-        "topic.proper",
-        "media.shareTitles"
+        "msg.particle::main",
+        "word.cloud::main",
+        "word.abbrev::main",
+        "word.kaomoji::main",
+        "topic.proper::main",
+        "media.shareTitles::main"
       ],
       "options": {
         "headline": {
@@ -777,21 +771,21 @@
           "step": 2,
           "label": "最多几个词"
         }
-      }
+      },
+      "inputs": {}
     },
     "half-person": {
-      "kind": "compatible",
       "tier": "half",
       "renderer": "half-person",
       "accepts": [
-        "person.roster",
-        "word.habit",
-        "word.punctPersona",
-        "person.rename",
-        "person.avatar",
-        "person.air",
-        "play.mbti",
-        "pack.favorite"
+        "person.roster::main",
+        "word.habit::main",
+        "word.punctPersona::main",
+        "person.rename::main",
+        "person.avatar::main",
+        "person.air::main",
+        "play.mbti::main",
+        "pack.favorite::main"
       ],
       "options": {
         "headline": {
@@ -802,15 +796,15 @@
       },
       "data": {
         "limit": 5
-      }
+      },
+      "inputs": {}
     },
     "half-calendar": {
-      "kind": "compatible",
       "tier": "half",
       "renderer": "half-calendar",
       "accepts": [
-        "emote.heat",
-        "cmp.monthlyChampion"
+        "emote.heat::main",
+        "cmp.monthlyChampion::main"
       ],
       "options": {
         "headline": {
@@ -818,17 +812,17 @@
           "default": "",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "half-graph": {
-      "kind": "compatible",
       "tier": "half",
       "renderer": "half-graph",
       "accepts": [
-        "social.at",
-        "social.reply",
-        "social.community",
-        "topic.cluster"
+        "social.at::main",
+        "social.reply::main",
+        "social.community::main",
+        "topic.cluster::main"
       ],
       "options": {
         "headline": {
@@ -836,10 +830,10 @@
           "default": "",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "half-ornament": {
-      "kind": "template",
       "tier": "half",
       "renderer": "half-ornament",
       "inputs": {},
@@ -857,18 +851,17 @@
       }
     },
     "third-stat": {
-      "kind": "compatible",
       "tier": "third",
       "renderer": "third-stat",
       "accepts": [
-        "time.lunch",
-        "social.triad",
-        "topic.answerRate",
-        "media.dedup",
-        "emote.overview",
-        "emote.bare",
-        "pack.inventory",
-        "pack.space"
+        "time.lunch::main",
+        "social.triad::main",
+        "topic.answerRate::main",
+        "media.dedup::main",
+        "emote.overview::main",
+        "emote.bare::main",
+        "pack.inventory::main",
+        "pack.space::main"
       ],
       "options": {
         "headline": {
@@ -876,89 +869,89 @@
           "default": "",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "third-rank": {
-      "kind": "compatible",
       "tier": "third",
       "renderer": "third-rank",
       "accepts": [
-        "msg.count",
-        "msg.chars",
-        "msg.avgChars",
-        "msg.longPost",
-        "msg.short",
-        "msg.punct",
-        "msg.recall",
-        "msg.latency",
-        "msg.flood",
-        "msg.deadAir",
-        "emoji.count",
-        "face.count",
-        "pack.count",
-        "market.count",
-        "social.pagerank",
-        "social.focus",
-        "social.cited",
-        "social.atSent",
-        "social.atRecv",
-        "social.replySent",
-        "social.replyRecv",
-        "social.interactSent",
-        "social.interactRecv",
-        "social.linkCount",
-        "social.isolated",
-        "social.bridge",
-        "rel.ignored",
-        "rel.pet",
-        "rel.cold",
-        "rel.chain",
-        "rel.selfReply",
-        "time.rhythm",
-        "time.night",
-        "time.weekend",
-        "time.early",
-        "word.density",
-        "word.repeatInMsg",
-        "word.punctOnly",
-        "topic.question",
-        "media.hotImage",
-        "media.space",
-        "media.cards",
-        "media.links",
-        "media.imageCount",
-        "media.fileSize",
-        "pack.people",
-        "pack.top",
-        "pack.solo",
-        "pack.density",
-        "face.top",
-        "market.top",
-        "emoji.top",
-        "meme.hot",
-        "meme.long",
-        "meme.repeat",
-        "meme.chain",
-        "meme.short",
-        "meme.numeric",
-        "meme.repeatFollowers",
-        "meme.repeatInitiators",
-        "person.ghost",
-        "person.robotLike",
-        "rec.copyPaste",
-        "rec.repetitive",
-        "rec.topText",
-        "rec.emojiBomb",
-        "rec.imageBurst",
-        "rec.floodKing",
-        "rec.sameMillisecond",
-        "cmp.stability",
-        "cmp.imageTextRatio",
-        "cmp.dayNight",
-        "play.undercover",
-        "play.stickerCup",
-        "msg.lengthDist",
-        "emote.count"
+        "msg.count::main",
+        "msg.chars::main",
+        "msg.avgChars::main",
+        "msg.longPost::main",
+        "msg.short::main",
+        "msg.punct::main",
+        "msg.recall::main",
+        "msg.latency::main",
+        "msg.flood::main",
+        "msg.deadAir::main",
+        "emoji.count::main",
+        "face.count::main",
+        "pack.count::main",
+        "market.count::main",
+        "social.pagerank::main",
+        "social.focus::main",
+        "social.cited::main",
+        "social.atSent::main",
+        "social.atRecv::main",
+        "social.replySent::main",
+        "social.replyRecv::main",
+        "social.interactSent::main",
+        "social.interactRecv::main",
+        "social.linkCount::main",
+        "social.isolated::main",
+        "social.bridge::main",
+        "rel.ignored::main",
+        "rel.pet::main",
+        "rel.cold::main",
+        "rel.chain::main",
+        "rel.selfReply::main",
+        "time.rhythm::main",
+        "time.night::main",
+        "time.weekend::main",
+        "time.early::main",
+        "word.density::main",
+        "word.repeatInMsg::main",
+        "word.punctOnly::main",
+        "topic.question::main",
+        "media.hotImage::main",
+        "media.space::main",
+        "media.cards::main",
+        "media.links::main",
+        "media.imageCount::main",
+        "media.fileSize::main",
+        "pack.people::main",
+        "pack.top::main",
+        "pack.solo::main",
+        "pack.density::main",
+        "face.top::main",
+        "market.top::main",
+        "emoji.top::main",
+        "meme.hot::main",
+        "meme.long::main",
+        "meme.repeat::main",
+        "meme.chain::main",
+        "meme.short::main",
+        "meme.numeric::main",
+        "meme.repeatFollowers::main",
+        "meme.repeatInitiators::main",
+        "person.ghost::main",
+        "person.robotLike::main",
+        "rec.copyPaste::main",
+        "rec.repetitive::main",
+        "rec.topText::main",
+        "rec.emojiBomb::main",
+        "rec.imageBurst::main",
+        "rec.floodKing::main",
+        "rec.sameMillisecond::main",
+        "cmp.stability::main",
+        "cmp.imageTextRatio::main",
+        "cmp.dayNight::main",
+        "play.undercover::main",
+        "play.stickerCup::main",
+        "msg.lengthDist::main",
+        "emote.count::main"
       ],
       "options": {
         "headline": {
@@ -969,23 +962,23 @@
       },
       "data": {
         "limit": 5
-      }
+      },
+      "inputs": {}
     },
     "third-meta": {
-      "kind": "compatible",
       "tier": "third",
       "renderer": "third-meta",
       "accepts": [
-        "group.profile",
-        "group.span",
-        "group.volume",
-        "group.filter",
-        "group.identity",
-        "group.resources",
-        "group.notices",
-        "meme.stats",
-        "meme.shortStats",
-        "meme.numericStats"
+        "group.profile::main",
+        "group.span::main",
+        "group.volume::main",
+        "group.filter::main",
+        "group.identity::main",
+        "group.resources::main",
+        "group.notices::main",
+        "meme.stats::main",
+        "meme.shortStats::main",
+        "meme.numericStats::main"
       ],
       "options": {
         "headline": {
@@ -993,37 +986,37 @@
           "default": "",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "third-dist": {
-      "kind": "compatible",
       "tier": "third",
       "renderer": "third-dist",
       "accepts": [
-        "time.hour",
-        "time.weekday",
-        "time.month",
-        "emote.mix",
-        "emote.people",
-        "emote.multi",
-        "emote.byHour",
-        "emote.byMonth",
-        "emote.byWeek",
-        "word.emojiPos",
-        "face.mood",
-        "face.diversity",
-        "emoji.mood",
-        "emoji.diversity",
-        "meme.verdicts",
-        "media.fileTypes",
-        "hist.system",
-        "pack.reuse",
-        "topic.linkType",
-        "social.interactVerbs",
-        "msg.lengthHour",
-        "life.span",
-        "life.halfLife",
-        "market.package"
+        "time.hour::main",
+        "time.weekday::main",
+        "time.month::main",
+        "emote.mix::main",
+        "emote.people::main",
+        "emote.multi::main",
+        "emote.byHour::main",
+        "emote.byMonth::main",
+        "emote.byWeek::main",
+        "word.emojiPos::main",
+        "face.mood::main",
+        "face.diversity::main",
+        "emoji.mood::main",
+        "emoji.diversity::main",
+        "meme.verdicts::main",
+        "media.fileTypes::main",
+        "hist.system::main",
+        "pack.reuse::main",
+        "topic.linkType::main",
+        "social.interactVerbs::main",
+        "msg.lengthHour::main",
+        "life.span::main",
+        "life.halfLife::main",
+        "market.package::main"
       ],
       "options": {
         "headline": {
@@ -1031,22 +1024,22 @@
           "default": "",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "third-record": {
-      "kind": "compatible",
       "tier": "third",
       "renderer": "third-record",
       "accepts": [
-        "time.golden",
-        "topic.surge",
-        "media.biggest",
-        "life.silence",
-        "rec.longest",
-        "rec.busiestMinute",
-        "rec.sameSecond",
-        "cmp.oneDayKing",
-        "hist.necro"
+        "time.golden::main",
+        "topic.surge::main",
+        "media.biggest::main",
+        "life.silence::main",
+        "rec.longest::main",
+        "rec.busiestMinute::main",
+        "rec.sameSecond::main",
+        "cmp.oneDayKing::main",
+        "hist.necro::main"
       ],
       "options": {
         "headline": {
@@ -1054,29 +1047,29 @@
           "default": "",
           "label": "标题"
         }
-      }
+      },
+      "inputs": {}
     },
     "third-pairs": {
-      "kind": "compatible",
       "tier": "third",
       "renderer": "third-pairs",
       "accepts": [
-        "social.balance",
-        "social.arrow",
-        "social.repeatFaction",
-        "rel.closest",
-        "rel.oneArrow",
-        "rel.intimate",
-        "rel.interact",
-        "rel.hobby",
-        "word.pairs",
-        "topic.cooccur",
-        "pack.spread",
-        "person.twin",
-        "life.revival",
-        "cmp.monthOverMonth",
-        "cmp.halfYear",
-        "cmp.qaRole"
+        "social.balance::main",
+        "social.arrow::main",
+        "social.repeatFaction::main",
+        "rel.closest::main",
+        "rel.oneArrow::main",
+        "rel.intimate::main",
+        "rel.interact::main",
+        "rel.hobby::main",
+        "word.pairs::main",
+        "topic.cooccur::main",
+        "pack.spread::main",
+        "person.twin::main",
+        "life.revival::main",
+        "cmp.monthOverMonth::main",
+        "cmp.halfYear::main",
+        "cmp.qaRole::main"
       ],
       "options": {
         "headline": {
@@ -1087,19 +1080,19 @@
       },
       "data": {
         "limit": 4
-      }
+      },
+      "inputs": {}
     },
     "third-cloud": {
-      "kind": "compatible",
       "tier": "third",
       "renderer": "third-cloud",
       "accepts": [
-        "msg.particle",
-        "word.cloud",
-        "word.abbrev",
-        "word.kaomoji",
-        "topic.proper",
-        "media.shareTitles"
+        "msg.particle::main",
+        "word.cloud::main",
+        "word.abbrev::main",
+        "word.kaomoji::main",
+        "topic.proper::main",
+        "media.shareTitles::main"
       ],
       "options": {
         "headline": {
@@ -1115,21 +1108,21 @@
           "step": 2,
           "label": "最多几个词"
         }
-      }
+      },
+      "inputs": {}
     },
     "third-person": {
-      "kind": "compatible",
       "tier": "third",
       "renderer": "third-person",
       "accepts": [
-        "person.roster",
-        "word.habit",
-        "word.punctPersona",
-        "person.rename",
-        "person.avatar",
-        "person.air",
-        "play.mbti",
-        "pack.favorite"
+        "person.roster::main",
+        "word.habit::main",
+        "word.punctPersona::main",
+        "person.rename::main",
+        "person.avatar::main",
+        "person.air::main",
+        "play.mbti::main",
+        "pack.favorite::main"
       ],
       "options": {
         "headline": {
@@ -1140,10 +1133,10 @@
       },
       "data": {
         "limit": 3
-      }
+      },
+      "inputs": {}
     },
     "third-ornament": {
-      "kind": "template",
       "tier": "third",
       "renderer": "third-ornament",
       "inputs": {},
@@ -1182,31 +1175,27 @@
   },
   "groups": {
     "opening": {
-      "kind": "group",
       "items": [
         {
-          "kind": "module",
           "id": "cover",
           "module": "cover",
-          "source": "group.profile"
+          "source": "group.profile::main"
         },
         {
-          "kind": "slot-page",
           "id": "volume",
-          "slotModule": "split",
-          "contents": {
-            "top": {
+          "modules": [
+            {
               "module": "half-meta",
-              "source": "group.volume"
+              "source": "group.volume::main"
             },
-            "bottom": {
+            {
               "module": "half-meta",
-              "source": "group.span"
+              "source": "group.span::main"
             }
-          }
+          ],
+          "background": "split"
         },
         {
-          "kind": "module",
           "id": "blank-open",
           "module": "ornament",
           "options": {
@@ -1218,13 +1207,11 @@
       "motion": "veil"
     },
     "voice": {
-      "kind": "group",
       "items": [
         {
-          "kind": "module",
           "id": "talkers",
           "module": "rank-hero",
-          "source": "msg.count",
+          "source": "msg.count::main",
           "options": {
             "headline": "话最多的人"
           },
@@ -1233,13 +1220,11 @@
           }
         },
         {
-          "kind": "slot-page",
           "id": "voice-two",
-          "slotModule": "split",
-          "contents": {
-            "top": {
+          "modules": [
+            {
               "module": "half-rank",
-              "source": "msg.longPost",
+              "source": "msg.longPost::main",
               "options": {
                 "headline": "长文轰炸"
               },
@@ -1247,9 +1232,9 @@
                 "limit": 4
               }
             },
-            "bottom": {
+            {
               "module": "half-rank",
-              "source": "msg.short",
+              "source": "msg.short::main",
               "options": {
                 "headline": "极短回复"
               },
@@ -1257,34 +1242,32 @@
                 "limit": 4
               }
             }
-          }
+          ],
+          "background": "split"
         },
         {
-          "kind": "module",
           "id": "hour",
           "module": "hour-ring",
-          "source": "time.hour"
+          "source": "time.hour::main"
         },
         {
-          "kind": "slot-page",
           "id": "week-lunch",
-          "slotModule": "split",
-          "contents": {
-            "top": {
+          "modules": [
+            {
               "module": "half-dist",
-              "source": "time.weekday"
+              "source": "time.weekday::main"
             },
-            "bottom": {
+            {
               "module": "half-stat",
-              "source": "time.lunch"
+              "source": "time.lunch::main"
             }
-          }
+          ],
+          "background": "split"
         },
         {
-          "kind": "module",
           "id": "curve",
           "module": "curve",
-          "source": "life.curve",
+          "source": "life.curve::main",
           "options": {
             "headline": "三百天里这个群的样子"
           }
@@ -1306,34 +1289,30 @@
       }
     },
     "emote": {
-      "kind": "group",
       "items": [
         {
-          "kind": "module",
           "id": "emote-ledger",
           "module": "hero-stat",
-          "source": "emote.overview"
+          "source": "emote.overview::main"
         },
         {
-          "kind": "slot-page",
           "id": "emote-two",
-          "slotModule": "split",
-          "contents": {
-            "top": {
+          "modules": [
+            {
               "module": "half-dist",
-              "source": "emote.mix"
+              "source": "emote.mix::main"
             },
-            "bottom": {
+            {
               "module": "half-stat",
-              "source": "emote.bare"
+              "source": "emote.bare::main"
             }
-          }
+          ],
+          "background": "split"
         },
         {
-          "kind": "module",
           "id": "emoji-top",
           "module": "rank-plain",
-          "source": "emoji.top",
+          "source": "emoji.top::main",
           "options": {
             "headline": "最常被按下的那几个"
           },
@@ -1342,192 +1321,175 @@
           }
         },
         {
-          "kind": "slot-page",
           "id": "face-pack",
-          "slotModule": "split",
-          "contents": {
-            "top": {
+          "modules": [
+            {
               "module": "half-rank",
-              "source": "face.top",
+              "source": "face.top::main",
               "data": {
                 "limit": 4
               }
             },
-            "bottom": {
+            {
               "module": "half-rank",
-              "source": "pack.top",
+              "source": "pack.top::main",
               "data": {
                 "limit": 4
               }
             }
-          }
+          ],
+          "background": "split"
         },
         {
-          "kind": "slot-page",
           "id": "mood-three",
-          "slotModule": "trio",
-          "contents": {
-            "top": {
+          "modules": [
+            {
               "module": "third-dist",
-              "source": "face.mood"
+              "source": "face.mood::main"
             },
-            "middle": {
+            {
               "module": "third-dist",
-              "source": "emoji.mood"
+              "source": "emoji.mood::main"
             },
-            "bottom": {
+            {
               "module": "third-stat",
-              "source": "pack.inventory"
+              "source": "pack.inventory::main"
             }
-          }
+          ],
+          "background": "trio"
         },
         {
-          "kind": "module",
           "id": "heat",
           "module": "heat-grid",
-          "source": "emote.heat"
+          "source": "emote.heat::main"
         }
       ],
       "motion": "rise"
     },
     "words": {
-      "kind": "group",
       "items": [
         {
-          "kind": "module",
           "id": "cloud",
           "module": "cloud-words",
-          "source": "word.cloud",
+          "source": "word.cloud::main",
           "options": {
             "max": 80
           }
         },
         {
-          "kind": "slot-page",
           "id": "word-two",
-          "slotModule": "split",
-          "contents": {
-            "top": {
+          "modules": [
+            {
               "module": "half-cloud",
-              "source": "word.abbrev"
+              "source": "word.abbrev::main"
             },
-            "bottom": {
+            {
               "module": "half-cloud",
-              "source": "msg.particle"
+              "source": "msg.particle::main"
             }
-          }
+          ],
+          "background": "split"
         },
         {
-          "kind": "slot-page",
           "id": "persona",
-          "slotModule": "split",
-          "contents": {
-            "top": {
+          "modules": [
+            {
               "module": "half-person",
-              "source": "word.habit"
+              "source": "word.habit::main"
             },
-            "bottom": {
+            {
               "module": "half-person",
-              "source": "word.punctPersona"
+              "source": "word.punctPersona::main"
             }
-          }
+          ],
+          "background": "split"
         }
       ],
       "motion": "slide"
     },
     "social": {
-      "kind": "group",
       "items": [
         {
-          "kind": "module",
           "id": "net",
           "module": "graph-matrix",
-          "source": "social.at"
+          "source": "social.at::main"
         },
         {
-          "kind": "slot-page",
           "id": "pair-two",
-          "slotModule": "split",
-          "contents": {
-            "top": {
+          "modules": [
+            {
               "module": "half-pairs",
-              "source": "social.balance"
+              "source": "social.balance::main"
             },
-            "bottom": {
+            {
               "module": "half-pairs",
-              "source": "rel.closest"
+              "source": "rel.closest::main"
             }
-          }
+          ],
+          "background": "split"
         },
         {
-          "kind": "slot-page",
           "id": "pair-three",
-          "slotModule": "trio",
-          "contents": {
-            "top": {
+          "modules": [
+            {
               "module": "third-pairs",
-              "source": "rel.intimate"
+              "source": "rel.intimate::main"
             },
-            "middle": {
+            {
               "module": "third-pairs",
-              "source": "rel.oneArrow"
+              "source": "rel.oneArrow::main"
             },
-            "bottom": {
+            {
               "module": "third-pairs",
-              "source": "person.twin"
+              "source": "person.twin::main"
             }
-          }
+          ],
+          "background": "trio"
         },
         {
-          "kind": "slot-page",
           "id": "social-rank",
-          "slotModule": "split",
-          "contents": {
-            "top": {
+          "modules": [
+            {
               "module": "half-rank",
-              "source": "social.pagerank",
+              "source": "social.pagerank::main",
               "data": {
                 "limit": 4
               }
             },
-            "bottom": {
+            {
               "module": "half-rank",
-              "source": "rel.pet",
+              "source": "rel.pet::main",
               "data": {
                 "limit": 4
               }
             }
-          }
+          ],
+          "background": "split"
         }
       ],
       "motion": "rise"
     },
     "people": {
-      "kind": "group",
       "items": [
         {
-          "kind": "module",
           "id": "roster",
           "module": "roster",
-          "source": "person.roster",
+          "source": "person.roster::main",
           "data": {
             "limit": 12
           }
         },
         {
-          "kind": "module",
           "id": "mbti",
           "module": "mbti-wall",
-          "source": "play.mbti"
+          "source": "play.mbti::main"
         },
         {
-          "kind": "slot-page",
           "id": "air",
-          "slotModule": "split",
-          "contents": {
-            "top": {
+          "modules": [
+            {
               "module": "half-person",
-              "source": "person.air",
+              "source": "person.air::main",
               "options": {
                 "headline": "空气人"
               },
@@ -1535,9 +1497,9 @@
                 "limit": 3
               }
             },
-            "bottom": {
+            {
               "module": "half-person",
-              "source": "person.rename",
+              "source": "person.rename::main",
               "options": {
                 "headline": "改过名的"
               },
@@ -1545,146 +1507,134 @@
                 "limit": 3
               }
             }
-          }
+          ],
+          "background": "split"
         },
         {
-          "kind": "slot-page",
           "id": "ghost",
-          "slotModule": "trio",
-          "contents": {
-            "top": {
+          "modules": [
+            {
               "module": "third-rank",
-              "source": "person.ghost"
+              "source": "person.ghost::main"
             },
-            "middle": {
+            {
               "module": "third-rank",
-              "source": "rec.copyPaste"
+              "source": "rec.copyPaste::main"
             },
-            "bottom": {
+            {
               "module": "third-rank",
-              "source": "rec.repetitive"
+              "source": "rec.repetitive::main"
             }
-          }
+          ],
+          "background": "trio"
         }
       ],
       "motion": "slide"
     },
     "moments": {
-      "kind": "group",
       "items": [
         {
-          "kind": "module",
           "id": "longest",
           "module": "record-hero",
-          "source": "rec.longest"
+          "source": "rec.longest::main"
         },
         {
-          "kind": "slot-page",
           "id": "moment-two",
-          "slotModule": "split",
-          "contents": {
-            "top": {
+          "modules": [
+            {
               "module": "half-record",
-              "source": "rec.busiestMinute"
+              "source": "rec.busiestMinute::main"
             },
-            "bottom": {
+            {
               "module": "half-record",
-              "source": "time.golden"
+              "source": "time.golden::main"
             }
-          }
+          ],
+          "background": "split"
         },
         {
-          "kind": "module",
           "id": "night",
           "module": "versus",
-          "source": "time.allNight"
+          "source": "time.allNight::main"
         },
         {
-          "kind": "slot-page",
           "id": "cmp-two",
-          "slotModule": "split",
-          "contents": {
-            "top": {
+          "modules": [
+            {
               "module": "half-compare",
-              "source": "life.cohort"
+              "source": "life.cohort::main"
             },
-            "bottom": {
+            {
               "module": "half-compare",
-              "source": "topic.migration"
+              "source": "topic.migration::main"
             }
-          }
+          ],
+          "background": "split"
         },
         {
-          "kind": "slot-page",
           "id": "series-two",
-          "slotModule": "split",
-          "contents": {
-            "top": {
+          "modules": [
+            {
               "module": "half-series",
-              "source": "life.activePeople"
+              "source": "life.activePeople::main"
             },
-            "bottom": {
+            {
               "module": "half-series",
-              "source": "cmp.weekly"
+              "source": "cmp.weekly::main"
             }
-          }
+          ],
+          "background": "split"
         }
       ],
       "motion": "rise"
     },
     "history": {
-      "kind": "group",
       "items": [
         {
-          "kind": "module",
           "id": "span",
           "module": "meta-board",
-          "source": "group.span"
+          "source": "group.span::main"
         },
         {
-          "kind": "slot-page",
           "id": "id-filter",
-          "slotModule": "split",
-          "contents": {
-            "top": {
+          "modules": [
+            {
               "module": "half-meta",
-              "source": "group.identity"
+              "source": "group.identity::main"
             },
-            "bottom": {
+            {
               "module": "half-meta",
-              "source": "group.filter"
+              "source": "group.filter::main"
             }
-          }
+          ],
+          "background": "split"
         },
         {
-          "kind": "module",
           "id": "champion",
           "module": "heat-grid",
-          "source": "cmp.monthlyChampion",
+          "source": "cmp.monthlyChampion::main",
           "options": {
             "headline": "每个月的冠军"
           }
         },
         {
-          "kind": "slot-page",
           "id": "hist-two",
-          "slotModule": "split",
-          "contents": {
-            "top": {
+          "modules": [
+            {
               "module": "half-dist",
-              "source": "hist.system"
+              "source": "hist.system::main"
             },
-            "bottom": {
+            {
               "module": "half-stat",
-              "source": "topic.answerRate"
+              "source": "topic.answerRate::main"
             }
-          }
+          ],
+          "background": "split"
         },
         {
-          "kind": "module",
           "id": "necro",
           "module": "record-hero",
-          "source": "hist.necro",
+          "source": "hist.necro::main",
           "options": {
             "headline": "一条被翻出来的老消息"
           }
@@ -1693,10 +1643,8 @@
       "motion": "slide"
     },
     "ending": {
-      "kind": "group",
       "items": [
         {
-          "kind": "module",
           "id": "blank-close",
           "module": "ornament",
           "options": {
@@ -1705,7 +1653,6 @@
           }
         },
         {
-          "kind": "module",
           "id": "end",
           "module": "end-card",
           "options": {
@@ -1717,62 +1664,48 @@
       "motion": "veil"
     },
     "chapter-one": {
-      "kind": "group",
       "items": [
         {
-          "kind": "group",
           "group": "voice"
         },
         {
-          "kind": "group",
           "group": "words"
         }
       ],
       "motion": "rise"
     },
     "chapter-two": {
-      "kind": "group",
       "items": [
         {
-          "kind": "group",
           "group": "emote"
         },
         {
-          "kind": "group",
           "group": "social"
         },
         {
-          "kind": "group",
           "group": "people"
         },
         {
-          "kind": "group",
           "group": "moments"
         },
         {
-          "kind": "group",
           "group": "history"
         }
       ],
       "motion": "rise"
     },
     "book": {
-      "kind": "group",
       "items": [
         {
-          "kind": "group",
           "group": "opening"
         },
         {
-          "kind": "group",
           "group": "chapter-one"
         },
         {
-          "kind": "group",
           "group": "chapter-two"
         },
         {
-          "kind": "group",
           "group": "ending"
         }
       ],
@@ -1781,7 +1714,6 @@
   },
   "defaultPlan": [
     {
-      "kind": "group",
       "group": "book"
     }
   ],

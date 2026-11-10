@@ -215,7 +215,7 @@ def test_member_selection_uses_resolved_identity_for_missing_qq_numbers(tmp_path
 def test_duplicate_partner_names_follow_typed_reference_and_derived_views(snapshot):
     from app.view.blocks import blocks
     from app.view.personal import personal
-    from app.view.legacy_persons import persons
+    from app.view.addressing import addressed, members
     raw = deepcopy(snapshot)
     owner, target = [row["pid"] for row in raw["roster"][:2]]
     for row in raw["roster"][:2]:
@@ -233,7 +233,4 @@ def test_duplicate_partner_names_follow_typed_reference_and_derived_views(snapsh
     view = next(row for row in focused if row["key"] == aliases[owner])
     assert view["targetName"] == aliases[target]
     assert personal(result, aliases[owner])["cells"]["social.focus"]["main"]["x"]["targetName"] == aliases[target]
-    legacy = persons(result, address="key")
-    index = next(index for index, row in enumerate(legacy["persons"]) if row["key"] == aliases[owner])
-    assert legacy["cells"]["social.focus"]["x"][str(index)]["targetName"] == aliases[target]
     assert "targetName" not in result["measures"]["social.focus"]["main"]["rows"][aliases[owner]]["x"]

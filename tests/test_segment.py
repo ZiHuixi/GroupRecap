@@ -31,7 +31,7 @@ from pathlib import Path
 
 import pytest
 
-from app.core.segment import (
+from app.measure.toolkit.segment import (
     DEFAULT_STOPWORDS_PATH,
     SegmentOptions,
     Segmenter,
@@ -380,8 +380,7 @@ def test_clear_cache_empties_it() -> None:
 def test_warm_up_returns_seconds_and_does_not_raise() -> None:
     """预热只提速，不许因为它失败而让服务起不来。"""
 
-    from app.core.segment import warm_up
+    from app.measure.toolkit.segment import warm_up
 
     seconds = warm_up()
     assert seconds >= 0.0
-

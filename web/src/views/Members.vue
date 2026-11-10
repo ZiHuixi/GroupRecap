@@ -16,16 +16,16 @@ const route = useRoute()
 const loading = ref(false)
 const error = ref('')
 const activeId = ref('')
-const nativeSenders = ref<Sender[]>([])
-const nativeAvatars = ref<Record<string, string> | undefined>()
-const nativeName = ref('本群')
-const nativeAnalyzed = ref(0)
+const senders = ref<Sender[]>([])
+const avatars = ref<Record<string, string> | undefined>()
+const name = ref('本群')
+const analyzed = ref(0)
 let request = 0
 
-const rows = computed(() => nativeSenders.value)
-const displayName = computed(() => nativeName.value)
-const displayAnalyzed = computed(() => nativeAnalyzed.value)
-const displayAvatars = computed(() => nativeAvatars.value)
+const rows = computed(() => senders.value)
+const displayName = computed(() => name.value)
+const displayAnalyzed = computed(() => analyzed.value)
+const displayAvatars = computed(() => avatars.value)
 const displayBots = computed(() => rows.value.filter((s) => s.is_bot))
 const botCount = computed(() => rows.value.filter((s) => s.is_bot).length)
 const humanCount = computed(() => rows.value.length - botCount.value)
@@ -45,14 +45,14 @@ watch(() => route.params.id, async value => {
   error.value = ''
   try {
     const selected = id || (await fetchAnalyses(20)).analyses.find(row => row.exists)?.analysisId
-    if (!selected) throw new Error('还没有可用的 Analysis v2 分析')
+    if (!selected) throw new Error('还没有可用的 Analysis 分析')
     activeId.value = selected
-    const native = await fetchAnalysisMembers(selected)
+    const result = await fetchAnalysisMembers(selected)
     if (ticket === request) {
-      nativeSenders.value = native.senders
-      nativeAvatars.value = native.avatars
-      nativeName.value = native.group.name || '本群'
-      nativeAnalyzed.value = native.group.analyzedMessages
+      senders.value = result.senders
+      avatars.value = result.avatars
+      name.value = result.group.name || '本群'
+      analyzed.value = result.group.analyzedMessages
     }
   } catch (cause) {
     if (ticket === request) error.value = cause instanceof Error ? cause.message : String(cause)

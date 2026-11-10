@@ -1,4 +1,4 @@
-// report.json 数据契约（后端字段可能缺省，全部按可选处理）
+// 报告页面的展示模型，由 Analysis 与只读视图组装。
 
 export interface TimeRange {
   start?: string
@@ -8,20 +8,6 @@ export interface TimeRange {
   days?: number
 }
 
-export interface BotInfo {
-  key?: string
-  uin?: string
-  name?: string
-  /** 后端 filter.bots[].messages 才是真实键名；另两个是历史兼容写法 */
-  messages?: number
-  message_count?: number
-  count?: number
-  nameHits?: number
-  templateHits?: number
-  hitRatio?: number
-  reasons?: string[]
-}
-
 export interface FilterInfo {
   totalInput?: number
   kept?: number
@@ -29,7 +15,6 @@ export interface FilterInfo {
   textlessKept?: number
   droppedTotal?: number
   dropped?: Record<string, number>
-  bots?: BotInfo[]
 }
 
 export interface IdentityInfo {
@@ -60,7 +45,6 @@ export interface PrivacyInfo {
 }
 
 export interface Meta {
-  native_analysis?: boolean
   group_name?: string
   group_id?: string
   group_avatar?: string
@@ -218,7 +202,7 @@ export interface WordPair {
 }
 
 /* --------------------------------------------- 报告里的分析项（report.blocks） */
-// 契约在 app/render/blocks.py。报告顶层键 `blocks` = {version, order, items, errors}：
+// 契约在 app/view/blocks.py。报告顶层键 `blocks` = {order, items}：
 // `order` 是展示顺序（**唯一真源**，别自己排序），`items` 是 id → 条目。
 // 每个条目的行数据放在 payload 里，槽位由 prim 决定（后端 ROW_SLOTS）：
 // rank/person → rows、dist → bins、series → points、calendar → cells、
@@ -248,7 +232,7 @@ export interface BlockItem {
 
 /** report.blocks 的整份载荷。**缺这个键 = 这份报告没算过项级**，不是故障。 */
 export interface BlocksPayload {
-  version: number
+
   order: string[]
   items: Record<string, BlockItem>
   /** 单项失败只记在这里，不拖垮整份报告 */
@@ -265,7 +249,7 @@ export interface BoardView {
 }
 
 /* ------------------------------------------------------- 版式方案（plan）数据契约 */
-// 契约在 app/render/layout.py（LAYOUT_VERSION = 3）。
+// 契约在 app/compose/expand.py。
 // plan 是**用户对主题默认版式的改动记录**，不是数据筛选器：
 // 报告里有哪些分析项由数据层决定，plan 只说「怎么摆」。
 //
@@ -294,7 +278,7 @@ export interface PlanOverride {
   source?: string;
   data?: PlanOps;
   options?: Record<string, unknown>;
-  /** v5 compatibility field; the editor preserves externally authored visibility. */
+  /** 实例是否隐藏。 */
   hidden?: boolean;
 }
 
@@ -310,11 +294,9 @@ export interface PlanScreen {
   /** half / third 档：背景模块 id（背景恒占整屏） */
   background?: string;
   /** half / third 档的槽位：模块 id 字符串，或带 source/data/options 的对象 */
-  modules?: (string | PlanSlot)[];
+  modules?: PlanSlot[];
   data?: PlanOps;
   options?: Record<string, unknown>;
-  /** Ordered slot names for converting a v5 contents object back without guessing. */
-  slotNames?: string[];
 }
 
 /** 背景模块里的一个槽。 */
@@ -338,6 +320,7 @@ export interface MotionSpec {
 
 /** custom 模式里的一层分段。 */
 export interface PlanGroup {
+  id?: string;
   group?: string;
   items: PlanNode[];
   motion?: MotionSpec;
@@ -347,7 +330,6 @@ export interface PlanGroup {
 export type PlanNode = PlanGroup | PlanScreen;
 
 export interface Plan {
-  version: number;
   /** 这份版式属于哪个主题。换主题后对不上，后端会记一条 issue 并回退默认版式。 */
   theme?: string;
   mode?: 'default' | 'custom';
@@ -364,7 +346,6 @@ export interface Plan {
 /** 主题声明的一个内容模块。 */
 export interface ThemeModule {
   id: string;
-  kind: 'template' | 'compatible';
   tier: 'full' | 'half' | 'third';
   label?: string;
   renderer: string;
@@ -420,9 +401,9 @@ export interface ThemeCatalog {
   page: { width: number; height: number };
 }
 
-/* ------------------------------------------ 屏树（POST /api/layout/{id} 的返回） */
+/* ------------------------------------------ 屏树（POST /api/analysis/{id}/scene 的返回） */
 // 这是**后端解出来的结果**，不是用户输入。编辑器左栏的屏卡、齿轮面板、拖拽落点
-// 判定全读它 —— 前端不再自己解析一遍主题清单，解析只有 app/render/layout.py 一份。
+// 判定全读它 —— 前端不再自己解析一遍主题清单，解析只有 app/compose/expand.py 一份。
 
 /** 一个模块实例画了哪几行。齿轮面板的「数据」页据此列出可勾掉的行。 */
 export interface InstanceOutline {
@@ -464,6 +445,7 @@ export interface LayoutScene {
   /** 这一屏的动效（后端已按 motions 解析好 css，主题直接用） */
   motion: { name: string; css: string; params: Record<string, unknown> };
   /** 这一屏属于哪个分段（编辑器物化时靠它精确还原分段，压平后别处拿不到）。匿名分段为 "" */
+  sectionIndex: number
   group: string;
   /** start | inside | end | cut —— 单屏分段同时是首尾，输出 cut */
   groupBoundary: 'start' | 'inside' | 'end' | 'cut';
@@ -490,14 +472,10 @@ export interface PrimCapability {
   limit: { min: number; max: number } | null;
 }
 
-/** POST /api/layout/{id} 的返回。 */
+/** POST /api/analysis/{id}/scene 的返回。 */
 export interface LayoutResult {
-  report_id: string;
   theme: string;
   mode: 'default' | 'custom';
-  standard: number;
-  /** 默认动效的规格（根段没写 motion 时的兜底） */
-  motion: MotionSpec;
   /**
    * 舞台读数：`deck` = 成品的整屏翻页，`flat` = 编辑器里的长条预览。
    * 主题靠它决定要不要接管滚动 —— 在编辑器里接管就滚不动、也拖不出落点。
@@ -513,7 +491,7 @@ export interface LayoutResult {
 
 
 /* ----------------------------------------------------- 分析项目录（GET /api/blocks） */
-// 契约在 app/render/blocks.py：207 项 / 23 域，前端不硬编码任何一项。
+// 契约在 app/view/blocks.py：207 项 / 23 域，前端不硬编码任何一项。
 // defaultOn 属于**规格**（不属于 plan）：没被 plan 记录过的项永远按它走，
 // 所以将来改默认值不会把用户表过态的选择悄悄改掉。
 
@@ -531,28 +509,10 @@ export interface BlockSpec {
   /** 域内序号 */
   order: number
   scope: string
-  /** true = 要挂在某个榜上才能画 */
-  attach: boolean
-  /** 改了它要重跑哪一层 */
-  layer: string
-  /** 实测成本（人读的字符串） */
-  cost: string
-  /** 设计单元（18 个之一）：原语 × 展示形态，模板按它决定「单独设计」还是「默认设计」 */
-  designUnit: string
   /** 试验档（struct / cross / qa 三组）：默认不参与计算 */
   trial: boolean
-  /** v2 分析目录的具名输出；老后端没有时为 undefined，按 main 处理。 */
-  outputs?: Record<string, { subject: 'person' | 'group'; prim: string; schemaRevision: number }>
-}
-
-/** 一个设计单元（GET /api/blocks 的 units 段里的一项）。 */
-export interface DesignUnit {
-  id: string
-  prim: string
-  name: string
-  /** 展示形态的一句话描述（取舍页拿来做 title 提示） */
-  form: string
-  why: string
+  /** 分析目录声明的具名输出。 */
+  outputs: Record<string, { subject: 'person' | 'group'; prim: string; schemaRevision: number }>
 }
 
 /** 一个域（取舍页的分组头）。 */
@@ -564,19 +524,16 @@ export interface BlockDomain {
   count: number
 }
 
-/** GET /api/blocks 的目录（207 项 / 23 域 / 18 设计单元）。**不是** report.blocks。 */
+/** GET /api/blocks 的目录（当前分析项与域）。**不是** report.blocks。 */
 export interface BlockCatalog {
-  version: number
+
   domains: BlockDomain[]
-  /** 18 个设计单元；老后端没有这一段时是空数组 */
-  units: DesignUnit[]
   items: BlockSpec[]
 }
 
 
 /* ------------------------------------------------- 参数注册表（§1.6 参数全开放） */
-// 契约在 app/core/params.py。界面上的一行 = 一个 ParamSpec；改了哪个参数，
-// 就由它的 layer 决定要重跑哪几层（见 web/src/lib/params.ts 的 expandLayers）。
+// 参数属于分析项，控件只读取声明。
 
 export type ParamKind = 'bool' | 'int' | 'float' | 'str' | 'strings'
 
@@ -588,8 +545,6 @@ export interface ParamSpec {
   kind: ParamKind
   /** 1 = 常显 / 2 = 折叠在「更多参数」里 / 3 = 高级 */
   level: number
-  /** 改了它要重跑哪一层：l1 / mining / finalize / stats / memes1 / memes2 / chains / wordpairs / avatars / render */
-  layer: string
   unit?: string
   /** 界面显示值 = 原值 / scale（接龙窗口按小时显示就是 3600） */
   scale?: number
@@ -611,37 +566,17 @@ export interface ParamGroup {
   params: ParamSpec[]
 }
 
-export interface ParamLayer {
-  key: string
-  label: string
-  /** 实测代价（秒），用来在按钮上写「重新分析（约 10 秒）」 */
-  cost: number
-}
-
 export interface ParamsPayload {
   groups: ParamGroup[]
   values: Record<string, unknown>
   defaults: Record<string, unknown>
   /** 存过的「我的默认」 */
   saved: Record<string, unknown>
-  levels: Record<string, number>
-  layers: ParamLayer[]
   total: number
 }
 
-export interface ReanalyzeResult {
-  reportId: string
-  /** unchanged = 一个参数都没改，服务端没重跑 */
-  stage: string
-  message?: string
-  changed: string[]
-  layers: string[]
-  estimate: number
-  values: Record<string, unknown>
-}
-
 /* ---------------------------------------------------------- 个人页视图模型 */
-// 契约在 app/render/persons.py。切片是列式（item-major）：items 是列定义（165 项），
+// 由当前个人视图组装页面卡片：items 是分析项定义，cells 是该成员的格子。
 // cells 是每列的值；单卡接口把这个人那一格切出来，顺带把名次现算好（rank / of / avg）。
 //**名次不落盘**：它由「整列 + items[].sort」唯一决定，存下来就是第二真源。
 
@@ -661,16 +596,7 @@ export interface PersonSpec {
   /** 门槛：有值的人数不到它就不给值（null = 数据不足） */
   minN: number
   desc: string
-  design_unit: string
   note: string
-}
-
-/** 列式的一格（切片里一列的形状）。x 是稀疏的：只有 pid 在键里才有。 */
-export interface PersonColumn {
-  v: (number | null)[]
-  n?: (number | null)[]
-  d?: (string | null)[]
-  x?: Record<string, Record<string, unknown>>
 }
 
 /** 单卡里的一格：已按 pid 切好，并带上现算的名次。 */
@@ -703,8 +629,9 @@ export interface PersonVolume {
 
 /** 名单里的一行：只够画一个可点的入口。 */
 export interface PersonEntry {
+  avatarRef?: string
   /** 切片里的下标，同时是 cells 里 x 的键 */
-  pid: number
+  pid: string
   /** 寻址地址（明文 uin / 假名 key / hmac 摘要，随隐私档变） */
   address: string
   name: string
@@ -715,6 +642,7 @@ export interface PersonEntry {
 
 /** 切片里的人（单卡接口给全，名单接口只给 PersonEntry 那五个字段）。 */
 export interface PersonRow {
+  avatarRef?: string
   address: string
   key: string
   uin: string

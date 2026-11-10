@@ -28,8 +28,8 @@ from dataclasses import asdict
 
 import pytest
 
-from app.core.segment import SegmentOptions, Segmenter
-from app.core.words import (
+from app.measure.toolkit.segment import SegmentOptions, Segmenter
+from app.measure.toolkit.words import (
     MAX_NGRAM,
     SENTENCE_FINAL_PARTICLES,
     WORD_LEAD_STOP,

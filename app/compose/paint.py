@@ -4,7 +4,7 @@ from copy import deepcopy
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.schemas import supports
 from ..view.present import present
-from ..view.ops import merge_ops
+from ..view.ops import merge_ops, outline
 from ..view.availability import has_payload
 from .manifest import LayoutError, accepts, source_ref
 
@@ -25,10 +25,10 @@ def paint(manifest, analysis, node):
     module = manifest["modules"].get(module_id)
     if module is None:
         raise LayoutError("模板没有这个模块：" + str(module_id))
-    ops = merge_ops(module.get("ops"), node.get("ops"))
+    ops = merge_ops(module.get("data"), node.get("data"))
     options = {key: deepcopy(spec.get("default")) for key, spec in module.get("options", {}).items()}
     options.update(deepcopy(node.get("options", {})))
-    instance = {"module": module_id, "span": module.get("span", "full"), "ops": ops, "options": options}
+    instance = {"module": module_id, "tier": module.get("tier", "full"), "ops": ops, "options": options}
     def payload(ref):
         if not available(analysis, ref):
             raise LayoutError(ITEMS_BY_ID[ref["itemId"]].name + "没有符合条件的展示结果，已略过")
@@ -40,7 +40,7 @@ def paint(manifest, analysis, node):
                            analysis["roster"], ops=ops)
         return rendered
     if module.get("inputs"):
-        instance["inputs"] = {alias: payload(ref) for alias, ref in module["inputs"].items()}
+        instance["inputs"] = {alias: payload(source_ref(ref)) for alias, ref in module["inputs"].items()}
     if module.get("accepts"):
         ref = node.get("source")
         if ref:
@@ -53,6 +53,9 @@ def paint(manifest, analysis, node):
                         and available(analysis, {"itemId": item.id, "outputId": "main"})), None)
             if ref is None:
                 raise LayoutError("模块没有可用的兼容输出")
-        instance["source"] = ref
+        instance["source"] = ref["itemId"] + "::" + ref["outputId"]
+        instance["prim"] = ITEMS_BY_ID[ref["itemId"]].outputs[ref["outputId"]].prim
+        instance["name"] = ITEMS_BY_ID[ref["itemId"]].name
         instance["payload"] = payload(ref)
+        instance["outline"] = outline(instance["payload"], instance["prim"])
     return instance

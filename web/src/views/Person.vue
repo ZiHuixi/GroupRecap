@@ -6,8 +6,7 @@
 //    所以个人页与报告页逐字节一致。名次由后端按整列现算（cells[].rank），前端不再排。
 // ② 每人 165 项一格不空：有值 / 零值 / 数据不足 三态都要如实画出来，
 //    零值也照给名次（他说了 0 条，就是第 N 名），数据不足只写门槛、不给名次。
-// ③ 默认读取 Analysis v2 的 roster/person 原生视图；历史报告和用户选择的 key/hmac
-//    寻址仍由兼容读取层投影。页面只消费统一后的 PersonList / PersonDetail。
+// ③ 从同一套成员视图读取，寻址由服务端按本机设置处理。
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Avatar from '../components/ui/Avatar.vue'
@@ -40,7 +39,7 @@ const lookupError = ref('')
 /** 折叠状态：键是域名。默认全展开 —— 这是一份台账，不是摘要。 */
 const folded = ref<Record<string, boolean>>({})
 const groupOpen = ref(false)
-/** 群级项的显示名：兼容视图只带 payload 时，再回目录补名字。 */
+/** 群级项的显示名：群级视图的标题来自当前分析项目录。 */
 const catalog = ref<Record<string, string>>({})
 
 const groupName = computed(
@@ -77,17 +76,9 @@ const filtered = computed<PersonEntry[]>(() => {
   )
 })
 
-/**
- * 头像。
- *
- * 切片里不带头像文件名（它只管统计），所以只有一条路：uin 是纯数字时走
- * /api/avatar/<rid>/<uin> 让后端代理腾讯接口（四个 qlogo 域名都没有 CORS，
- * 浏览器不能直连）。匿名档 uin 被抹空 → 返回空串，Avatar 退成昵称首字。
- */
-function avatarSrc(uin?: string): string {
-  const value = String(uin || '')
-  if (!value || !/^[0-9]{5,12}$/.test(value)) return ''
-  return avatarUrl(reportId.value, value)
+/** 只读取当前分析中已获授权的头像资源。 */
+function avatarSrc(resource?: string): string {
+  return resource ? avatarUrl(reportId.value, resource) : ''
 }
 
 // ------------------------------------------------------------------ 格子 → 卡片
@@ -574,7 +565,7 @@ watch(() => [reportId.value, address.value], load)
 
     <template v-else-if="person">
       <div class="who-row rise">
-        <Avatar :src="avatarSrc(person.uin)" :name="person.name" :size="56" />
+        <Avatar :src="avatarSrc(person.avatarRef)" :name="person.name" :size="56" />
         <div class="who-text">
           <strong class="who-name">{{ person.name }}</strong>
           <span class="who-meta muted tiny">
@@ -750,7 +741,7 @@ watch(() => [reportId.value, address.value], load)
         <ul v-if="filtered.length" class="person-list">
           <li v-for="entry in filtered" :key="entry.address">
             <button class="person-entry" type="button" @click="openPerson(entry)">
-              <Avatar :src="avatarSrc(entry.uin)" :name="entry.name" :size="30" />
+              <Avatar :src="avatarSrc(entry.avatarRef)" :name="entry.name" :size="30" />
               <span class="entry-name">{{ entry.name }}</span>
               <span class="entry-count num">{{ num(entry.count) }} 条</span>
             </button>

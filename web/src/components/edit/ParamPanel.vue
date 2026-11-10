@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // 参数面板（§1.6 参数全开放）。
 //
-// 契约在 app/core/params.py：126 个参数、每组一行说明、每个参数自带要重跑的那一层。
-// 本组件不判断「哪个参数影响什么」—— 只按注册表给的 kind / level / scale / layer 画控件。
+// 契约在 app/declare/params.py：按项声明有效参数及其控件属性。
+// 本组件不判断「哪个参数影响什么」—— 只按注册表给的 kind / level / scale 画控件。
 //
 // 三级暴露（注册表里的 level）：
 //   1 = 常显（16 个左右的常用旋钮）
@@ -12,22 +12,20 @@
 // 只读项（derived）不画控件，只显示「跟着 xxx 走」—— 它们的规范位置在别处，
 // 在这里能改等于制造两份互相矛盾的真相。
 import { computed, ref, watch } from 'vue'
-import type { ParamGroup, ParamLayer, ParamSpec } from '../../types'
-import { fromDisplay, layerLabel, parseStrings, toDisplay } from '../../lib/params'
+import type { ParamGroup, ParamSpec } from '../../types'
+import { fromDisplay, parseStrings, toDisplay } from '../../lib/params'
 
 const props = withDefaults(
   defineProps<{
     groups: ParamGroup[]
     values: Record<string, unknown>
     defaults?: Record<string, unknown>
-    layers?: ParamLayer[]
     disabled?: boolean
     /** 组标题右侧那个按钮的文案。取舍页的基线是「这份报告当前的参数」，所以叫「撤销」而不是「恢复默认」。 */
     resetLabel?: string
     baselineLabel?: string
-    showLayer?: boolean
   }>(),
-  { defaults: () => ({}), layers: () => [], disabled: false, resetLabel: '恢复默认', baselineLabel: '默认值', showLayer: true }
+  { defaults: () => ({}), disabled: false, resetLabel: '恢复默认', baselineLabel: '默认值' }
 )
 
 const emit = defineEmits<{
@@ -174,10 +172,6 @@ function draftOf(spec: ParamSpec): string {
   return value === undefined || value === null ? '' : String(value)
 }
 
-function layerOf(spec: ParamSpec): string {
-  return layerLabel(spec.layer, props.layers)
-}
-
 function derivedFrom(spec: ParamSpec): string {
   return spec.derivedFrom ? layerSafeKey(spec.derivedFrom) : ''
 }
@@ -258,7 +252,6 @@ defineExpose({ changedTotal })
         >
           <div class="pp-label">
             <b>{{ spec.label }}</b>
-            <span v-if="showLayer" class="tiny muted pp-layer">重跑 {{ layerOf(spec) }}</span>
           </div>
 
           <div class="pp-control">

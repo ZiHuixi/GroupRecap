@@ -14,6 +14,6 @@ def annotate(scenes):
     for position, scene in enumerate(scenes):
         before = position > 0 and scenes[position - 1]["sectionIndex"] == scene["sectionIndex"]
         after = position + 1 < len(scenes) and scenes[position + 1]["sectionIndex"] == scene["sectionIndex"]
-        scene["boundary"] = "inside" if before and after else "end" if before else "start" if after else "cut"
+        scene["groupBoundary"] = "inside" if before and after else "end" if before else "start" if after else "cut"
         scene.pop("_sectionTokenValue", None)
     return scenes

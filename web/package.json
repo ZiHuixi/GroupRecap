@@ -6,13 +6,11 @@
   "description": "QQ 群聊年度报告 · 纯前端渲染层（Vue 3 + Vite）",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc --noEmit && vite build && node scripts/build-standalone.mjs",
+    "build": "vue-tsc --noEmit && vite build",
     "build:only": "vite build",
-    "build:standalone": "node scripts/build-standalone.mjs",
     "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit",
-    "mock": "node scripts/make-mock.mjs",
-    "serve": "node scripts/serve.mjs"
+    "test": "node scripts/check-plan.mjs && node scripts/check-template.mjs"
   },
   "dependencies": {
     "vue": "^3.5.44",

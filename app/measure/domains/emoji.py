@@ -20,7 +20,7 @@ from ..projection import best_of
 def _by_key(ctx: InsightContext) -> Dict[str, Counter]:
     """每个人的 emoji 字形计数。
 
-    口径与 ``mine_emoji`` 逐条一致（``clusters`` 切簇 → ``norm`` 归一 → 剔掉黑白
+    字形统计口径（``clusters`` 切簇 → ``norm`` 归一 → 剔掉黑白
     符号与国旗），否则个人页的 emoji 总数会和「按 emoji 个数」榜对不上。一次分析
     只扫一遍全体消息，三个 emoji 项共用这份缓存。
     """

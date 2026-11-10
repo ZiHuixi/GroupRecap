@@ -1,4 +1,4 @@
-"""Native plan resource; reads preserve saved configuration and named outputs."""
+"""Plan resource; reads preserve saved configuration and named outputs."""
 from fastapi import APIRouter, Body, HTTPException, Request
 
 from .analysis import _load, _saved_plan
@@ -13,7 +13,7 @@ router = APIRouter(prefix="/api/plans")
 def _normalize(value):
     if not isinstance(value, dict):
         raise HTTPException(400, "版面必须是对象")
-    template = value.get("template", value.get("theme"))
+    template = value.get("theme")
     if not isinstance(template, str) or not template:
         raise HTTPException(400, "版面必须指定模板")
     try:

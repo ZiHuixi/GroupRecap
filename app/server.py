@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """FastAPI 应用装配：只做 wiring，不写业务。
 
-启动顺序：解析数据目录 -> 建目录 -> 迁移 SQLite -> 挂路由 -> 挂静态资源。
-前端构建产物在 web/dist/，单文件版在 web/dist/standalone.html。
+启动顺序：解析数据目录 -> 建目录 -> 初始化 SQLite -> 挂路由 -> 挂静态资源。
+前端构建产物在 web/dist/，离线报告由模板交付层生成。
 
 **每个 app 一份数据目录与数据库**。二者既写进 app.state（请求期按 app 取，
-互不干扰），也写回模块级单例（兼容 python -m app.main 与命令行调用）。
+互不干扰），也写回模块级单例（供命令行入口使用）。
 同一个进程里建多个 app 不会互相踩：同进程多实例只发生在测试与「一键对比
 两份数据目录」的场景，这里显式支持它。
 """
@@ -26,9 +26,10 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import __version__
-from .api.reports import RESERVED_PREFIXES, router as api_router
+from .api.system import RESERVED_PREFIXES, router as api_router
 from .api.analysis import router as analysis_router
 from .api.plans import router as plans_router
+from .api.members import router as members_router
 from .infra import db as db_module
 from .infra import log as log_module
 from .infra import paths as paths_module
@@ -44,10 +45,10 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
     data_paths.ensure()
     log_module.setup(data_paths.logs)
     database = db_module.init(data_paths.db)
-    database.migrate()
+    database.initialize()
 
     app = FastAPI(title="GroupReport", version=__version__, docs_url=None, redoc_url=None)
-    #: 本 app 自己的数据目录与数据库；接口层优先用它（见 api/reports.py 的 _paths）
+    #: 本 app 自己的数据目录与数据库；接口层优先用它（见 api/system.py 的 _paths）
     app.state.paths = data_paths
     app.state.db = database
     app.state.analysis_jobs = JobRegistry()
@@ -68,6 +69,7 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
     app.include_router(api_router)
     app.include_router(analysis_router)
     app.include_router(plans_router)
+    app.include_router(members_router)
 
     dist = _web_dist()
     if dist is not None:
@@ -83,7 +85,7 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
         async def favicon() -> JSONResponse:
             return JSONResponse({"ok": False}, status_code=404)
 
-        @app.get("/{path:path}", include_in_schema=False)
+        @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
         async def spa(path: str):  # noqa: ANN202 - FastAPI 路由
             """其余路径全交给前端路由（hash 模式下其实很少命中）。
 
@@ -141,7 +143,5 @@ def _install_error_handlers(app: FastAPI) -> None:
 
 def _web_dist() -> Optional[Path]:
     root = paths_module.program_dir()
-    for candidate in (root / "web" / "dist", root / "web" / "dist-single"):
-        if (candidate / "index.html").exists():
-            return candidate
-    return None
+    candidate = root / "web" / "dist"
+    return candidate if (candidate / "index.html").exists() else None

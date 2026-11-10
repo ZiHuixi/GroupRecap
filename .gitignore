@@ -40,7 +40,6 @@ web/node_modules/
 # web/dist/ 是 Vite 构建产物，CI 里由 npm run build 现场生成，不入库；
 # 本地要跑桌面版请先 cd web && npm install && npm run build
 web/dist/
-web/dist-single/
 # 前端自检留下的截图/文本（web/scripts/_smoke/）
 web/scripts/_smoke/
 
@@ -70,7 +69,6 @@ config.local.py
 !tsconfig*.json
 !app/themes/**/*.json
 !data/themes/**/*.json
-!web/scripts/mock.json
 # 报告模板的清单（templates/<id>/manifest.json）是仓库里要维护的源文件，
 # 和 package.json 一样不能被上面那条通用规则吃掉。
 !templates/**/*.json
@@ -132,9 +130,3 @@ desktop.ini
 # 本地服务日志（开发时 nohup 起服务用）
 _srv.err
 _srv.log
-
-# Synthetic migration baselines are reviewed source assets.
-!migration/baseline.json
-!migration/catalog-baseline.json
-!migration/params-baseline.json
-!migration/native-smoke.json

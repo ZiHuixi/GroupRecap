@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // 上传页：拖入 QCE 导出（.json）+ 可选头像 zip。
-// 原始 QCE 导出 → Analysis v2，订阅进度，再读取报告视图。
+// 原始 QCE 导出 → Analysis，订阅进度，再读取报告视图。
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { type PrivacyMode, type ProgressEvent } from '../api/reports'
+import { type PrivacyMode, type ProgressEvent } from '../api/progress'
 import { cancelAnalysis, deleteAnalysis, fetchAnalyses, fetchAnalysisCatalog, fetchAnalysisReport, startAnalysis, streamAnalysisProgress } from '../api/analysis'
 import { fetchParamSchema } from '../api/params'
 import ItemParametersBox from '../components/edit/ItemParametersBox.vue'
@@ -162,8 +162,8 @@ async function loadHistory() {
   historyLoading.value = true
   historyError.value = ''
   try {
-    const native = await fetchAnalyses(HISTORY_LIMIT)
-    history.value = native.analyses.map((item) => ({
+    const result = await fetchAnalyses(HISTORY_LIMIT)
+    history.value = result.analyses.map((item) => ({
       id: item.analysisId,
       groupName: item.name,
       totalMessages: item.totalMessages,
@@ -411,7 +411,7 @@ function openLast() {
 
 //: Report.vue 三级降级全失败时会 replace('/') 回来，并在 sessionStorage 里留一句话；
 //: 由上传页接手显示（前端只有 hash 路由，不往地址里拼 query）。
-const NOTICE_KEY = 'groupreport.notice.v1'
+const NOTICE_KEY = 'groupreport.notice'
 
 function takeNotice() {
   try {

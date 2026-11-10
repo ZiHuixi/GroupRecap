@@ -45,7 +45,7 @@ export function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
 }
 
-/** Shared transport for native resources. HTTP failures retain their status. */
+/** Shared transport for result resources. HTTP failures retain their status. */
 export async function requestJSON<T>(path: string, options?: RequestInit): Promise<T> {
   let response: Response
   try {

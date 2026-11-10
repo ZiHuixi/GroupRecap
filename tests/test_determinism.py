@@ -1,6 +1,6 @@
 """确定性回归：同一份数据跑两遍，报告的字节必须一样。
 
-这条测试的由来：做主题工具箱的数据包时发现 `report.json` 每次跑都不同，
+这条测试的由来：做主题工具箱的数据包时发现 分析示例每次跑都不同，
 排查出三个真因，全都修了 —— 这里把它们钉住。
 
 1. `rec.sameSecond` 遍历 `ctx.second_people` 的值（`set`），字符串集合的迭代
@@ -17,12 +17,13 @@ from pathlib import Path
 
 import pytest
 
-from app.core.insights import base as insights_base
+from app.measure.analysis import AnalysisSession
+from app.view.blocks import blocks
 from tests._helpers import TS_2026_10_27_0600Z, build, msg, text_element, user
 
 ROOT = Path(__file__).resolve().parents[1]
 GENERATOR = ROOT / "templates" / "_toolkit" / "dataset" / "make_corpus.py"
-REPORT = ROOT / "templates" / "_toolkit" / "dataset" / "report.json"
+REPORT = ROOT / "templates" / "_toolkit" / "dataset" / "analysis.json"
 
 
 def _payload(result, item_id):
@@ -30,9 +31,14 @@ def _payload(result, item_id):
 
 
 def _same_second_people(messages):
-    kept, identity = build(messages)
-    result = insights_base.build_insights(kept, identity, only=["rec.sameSecond"])
-    return _payload(result, "rec.sameSecond")
+    from tests._helpers import write_export
+    from app.ingest.qce import load_export
+    from app.ingest.identity import build_identity_index
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        export = load_export(str(write_export(Path(tmp), messages)))
+        snapshot = AnalysisSession(export, build_identity_index(export.messages), "determinism").run("same", item_ids=["rec.sameSecond"])
+    return blocks(snapshot)["blocks"]["rec.sameSecond"]["main"]
 
 
 def test_同一秒多人的名单顺序是稳定的():
@@ -86,13 +92,6 @@ def test_表情包_id_用稳定哈希而不是内置_hash():
     assert other["emojiId"] != first["emojiId"]
 
 
-def test_数据包的_timings_是空的():
-    """数据包生成器会清空 meta.timings —— 这是逐字节可复现的前提。"""
-
-    if not REPORT.exists():
-        pytest.skip("数据包不在")
-    data = json.loads(REPORT.read_text(encoding="utf-8"))
-    assert (data.get("meta") or {}).get("timings") == {}
 
 
 def test_数据包覆盖全部_207_项():
@@ -101,7 +100,5 @@ def test_数据包覆盖全部_207_项():
     if not REPORT.exists():
         pytest.skip("数据包不在")
     data = json.loads(REPORT.read_text(encoding="utf-8"))
-    items = (data.get("blocks") or {}).get("items") or {}
-    missing = [key for key, row in items.items() if not isinstance(row.get("payload"), dict)]
-    assert not missing, "这些分析项在数据包里没数据：%s" % "、".join(sorted(missing))
-    assert len(items) == 207
+    assert len(data["results"]) == 207
+    assert all(row["status"] == "ok" for row in data["results"].values())

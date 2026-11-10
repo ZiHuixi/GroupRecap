@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""GroupReport v2 打包脚本（PyInstaller onedir）。
+"""GroupReport 打包脚本（PyInstaller onedir）。
 
 用法（在本文件所在目录的上一级，也就是 repo/ 下执行）：
 
@@ -17,7 +17,7 @@
 为什么 web/dist 与 templates 要单独摆到 exe 同级：
     app/infra/paths.py 的 program_dir() 打包后返回 **exe 所在目录**，
     app/server.py 的 _web_dist() 就在 program_dir()/web/dist 找 index.html，
-    app/render/templates.py 的 template_root() 就在 program_dir()/templates 找模板。
+    app/deliver/html.py 的 template_root() 就在 program_dir()/templates 找模板。
     而 PyInstaller 6.x 的 onedir 默认把数据文件塞进 _internal/ 子目录，
     所以这两份都必须在构建完成后额外拷一份到 exe 同级，
     否则打包出来的程序打开是空白的 404 页、导出单文件 HTML 直接 503。
@@ -85,7 +85,8 @@ HIDDEN = [
     "pydantic", "pydantic.deprecated.decorator",
     "ijson.backends", "ijson.backends.python", "ijson.backends.yajl2_c",
     "PIL.Image", "PIL.ImageOps", "orjson",
-    "app.main", "app.server", "app.api", "app.api.reports", "app.api.jobs",
+    "app.main", "app.server", "app.api", "app.api.analysis",
+    "app.api.plans", "app.api.members", "app.api.system",
 ]
 
 
@@ -190,7 +191,7 @@ def copy_templates() -> None:
     dst = DIST / NAME / "templates"
     # 主题是可换的（现在只有 ring），没有哪个 id 是固定的，所以这里只验
     # 「至少有一份完整主题」，不再点名具体目录。
-    # 判据是 manifest.json 而不是 index.html：契约 v4 起入口 HTML 的文件名由
+    # 判据是 manifest.json 而不是 index.html：契约中入口 HTML 的文件名由
     # 清单的 entry.document 决定，写死 index.html 会把改了入口名的主题挡在外面。
     todo = [
         p for p in sorted(src.iterdir())

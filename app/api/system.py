@@ -1,0 +1,225 @@
+"""Local application settings, templates and exports."""
+from __future__ import annotations
+import uuid
+from pathlib import Path
+from typing import Any, Dict, Mapping, Optional
+from fastapi import APIRouter, HTTPException, Request
+from ..infra import heartbeat, lifecycle
+from ..infra import log as log_module
+from ..infra import paths as paths_module
+from ..deliver import exports as exports_module
+from ..deliver import html as templates_module
+from ..declare.params import PARAMS
+from ..declare.registry import ITEMS_BY_ID, DOMAIN_NAMES
+from ..declare.sources import effective_keys
+from .analysis import _load
+
+router = APIRouter(prefix="/api")
+RESERVED_PREFIXES = frozenset({"api", "docs", "redoc", "openapi.json"})
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]", "::1", "testserver"})
+def _paths(request): return request.app.state.paths
+def _database(request): return request.app.state.db
+def _bad(message, status=400): return HTTPException(status, message)
+
+
+def _host_of(value: str) -> str:
+    """把 Host / Origin 里的主机名抠出来（去掉端口与协议）。"""
+
+    text = (value or "").strip().lower()
+    if "://" in text:
+        text = text.split("://", 1)[1]
+    for sep in ("/", "?"):
+        if sep in text:
+            text = text.split(sep, 1)[0]
+    if "@" in text:
+        text = text.rsplit("@", 1)[1]
+    if text.startswith("[") and "]" in text:
+        return text[: text.index("]") + 1]
+    if ":" in text:
+        text = text.split(":", 1)[0]
+    return text
+
+
+def _require_local_origin(request: Request) -> None:
+    """挡住跨站请求打本地有副作用的接口。
+
+    服务只绑 127.0.0.1，但**浏览器里的任意网页都能对着 localhost 发请求** ——
+    一个「能关掉别人程序」的接口不该给它们留口子。两条判据：
+
+    1. 有 `Origin` 头（浏览器发的跨站请求一定带）时，它的主机必须是本机；
+       命令行工具（curl / 测试客户端）不带 Origin，放行。
+    2. `Host` 头必须是本机 —— 挡 DNS rebinding（把 evil.com 解析到 127.0.0.1，
+       这时 Host 头是 evil.com）。
+    """
+
+    origin = request.headers.get("origin") or ""
+    if origin and _host_of(origin) not in _LOCAL_HOSTS:
+        raise _bad("只接受本机页面的退出请求", 403)
+    host = _host_of(request.headers.get("host") or "")
+    if host and host not in _LOCAL_HOSTS:
+        raise _bad("只接受本机页面的退出请求", 403)
+
+
+async def _json_body(request: Request) -> Dict[str, Any]:
+    """读 JSON 请求体，非法一律 400（而不是让解析异常冒成 500）。"""
+
+    try:
+        body = await request.json()
+    except Exception as exc:  # noqa: BLE001 - 任何解析失败都算客户端错误
+        raise _bad("请求体必须是合法的 JSON") from exc
+    if not isinstance(body, dict):
+        raise _bad("请求体必须是一个 JSON 对象")
+    return body
+
+
+@router.post("/export/reveal")
+async def reveal_export(request: Request) -> Dict[str, Any]:
+    """在文件管理器里选中刚导出的文件。
+
+    **只接受 data/exports/ 之内的路径**：这个接口会拿前端给的字符串去起
+    explorer 子进程，不做包含性检查的话它就是个「打开任意路径」的开关。
+    """
+
+    body = await _json_body(request)
+    raw = str(body.get("path") or "").strip()
+    if not raw:
+        raise _bad("缺 path")
+    root = _paths(request).exports
+    try:
+        target = Path(raw).resolve()
+        base = root.resolve()
+    except OSError as exc:
+        raise _bad("路径不合法：%s" % exc) from exc
+    if target != base and base not in target.parents:
+        raise _bad("只能定位 data/exports 下的文件", 403)
+    if not exports_module.reveal_in_explorer(target):
+        raise _bad("文件不在了，或者系统文件管理器打不开", 404)
+    return {"ok": True, "path": str(target)}
+
+
+@router.get("/alive")
+async def alive() -> Dict[str, Any]:
+    """前端心跳。页面每 10 秒敲一次，桌面壳据此判断窗口还开着。
+
+    刻意极简：只写一个进程内的 monotonic 时间戳，无 IO、无锁竞争（一把
+    几乎不争用的 Lock）、不写日志。它会被调用得很频繁，任何多余的动作都
+    是自找麻烦。
+
+    浏览器在后台会节流定时器（Chrome 隐藏标签页最低 1 分钟一次，隐藏超过
+    5 分钟后还有 intensive throttling），所以 launcher 那边的静默阈值取
+    300 秒 —— 这里不需要知道阈值，只负责如实回答「最后一次是几时」。
+    """
+
+    heartbeat.touch()
+    return {"ok": True}
+
+
+@router.post("/shutdown")
+async def shutdown(request: Request) -> Dict[str, Any]:
+    """请桌面壳退出。
+
+    页面上那个「退出程序」按钮打的就是它。它只置一个进程内的 Event，**不直接
+    kill 自己**：桌面壳的等待循环（launcher._wait_for_exit）在下一个 0.5 秒
+    的 poll 里看到它，才会 orderly 地 `server.should_exit = True` 并 join
+    uvicorn 线程。这样正在跑的分析有机会被 SSE 通知、SQLite 有机会收尾，
+    不会留下半个文件。
+
+    安全性：只允许**本机**来源（127.0.0.1 / localhost / ::1）。服务本来就只绑
+    127.0.0.1，但浏览器里的任意网页都可能对着 localhost 发 POST —— 一个
+    「能关掉别人程序」的接口不该给跨站请求留口子。Origin / Host 头校验失败
+    一律 403，并且不置位。
+    """
+
+    _require_local_origin(request)
+    lifecycle.request_shutdown()
+    log_module.get("api").info("收到退出请求（来自 %s），桌面壳将在下一次轮询时退出", request.client)
+    return {"ok": True}
+
+
+@router.get("/templates")
+async def list_templates(request: Request) -> Dict[str, Any]:
+    """可用的报告模板（前端「选模板」下拉用）。
+
+    读不出 manifest 的模板目录会被跳过 —— 一个坏模板不该让整个列表 500，也不该
+    出现在下拉里让用户点进去看白屏。
+    """
+
+    rows = templates_module.list_templates()
+    default = rows[0]["id"] if rows else ""
+    return {"templates": rows, "default": default}
+
+
+@router.get("/templates/{template_id}")
+async def template_detail(template_id: str) -> Dict[str, Any]:
+    """单个主题的素材库（编辑器左栏用）。
+
+    与 GET /api/templates 的区别：列表那边只给下拉框要的十几个字段，这边多给
+    catalog —— 这个主题声明了哪些模块、哪些背景、哪些模块组、哪些过渡名。
+    编辑器拿它画「能拖什么」，不自己发明这套集合。
+    """
+
+    try:
+        row = templates_module.template_detail(template_id)
+    except templates_module.TemplateError as exc:
+        raise _bad(str(exc), 404) from exc
+    return {"template": row}
+
+
+@router.get("/health")
+def health(request: Request):
+    from .. import __version__
+    paths = _paths(request)
+    return {"ok": True, "version": __version__, "data_root": str(paths.root), "portable": paths.portable,
+            "analyses": len(list(paths.analyses.glob("*.json"))), "analyses_dir": str(paths.analyses)}
+
+@router.get("/params")
+def get_param_schema(request: Request):
+    specs = [spec for spec in PARAMS.values() if not spec.derived]
+    saved = _database(request).get_setting("param_defaults", {})
+    groups = []
+    for name in dict.fromkeys(spec.group or spec.key.partition(".")[0] for spec in specs):
+        groups.append({"key": name, "label": name, "hint": "", "params": [spec.as_dict() for spec in specs if (spec.group or spec.key.partition(".")[0]) == name]})
+    return {"groups": groups, "saved": saved, "defaults": {spec.key: spec.as_dict()["default"] for spec in specs},
+            "values": {spec.key: saved.get(spec.key, spec.as_dict()["default"]) for spec in specs},
+            "total": len(specs)}
+
+@router.post("/params/defaults")
+async def save_param_defaults(request: Request):
+    body = await _json_body(request)
+    values = {} if body.get("clear") else body.get("values")
+    if not isinstance(values, dict):
+        raise _bad("values 必须是对象")
+    try:
+        checked = {}
+        for key, value in values.items():
+            if key not in PARAMS:
+                raise ValueError("未知参数：" + key)
+            checked[key] = PARAMS[key].validate(value)
+    except ValueError as error:
+        raise _bad(str(error)) from None
+    _database(request).set_setting("param_defaults", checked)
+    return {"values": checked}
+
+@router.get("/blocks")
+def directory():
+    return {"domains": [{"key": key, "name": name, "trial": False,
+                        "count": sum(item.domain == key for item in ITEMS_BY_ID.values())} for key, name in DOMAIN_NAMES.items()],
+            "items": [{"key": item.id, "domain": item.domain, "domainName": DOMAIN_NAMES[item.domain],
+            "name": item.name, "prim": item.outputs["main"].prim, "desc": item.desc, "tier": item.grade,
+            "scope": item.outputs["main"].subject, "order": i, "outputs": {key: {"subject": out.subject, "prim": out.prim,
+            "schemaRevision": out.schemaRevision} for key, out in item.outputs.items()}}
+            for i, item in enumerate(ITEMS_BY_ID.values())]}
+
+@router.post("/ai/copy")
+async def ai_copy(request: Request):
+    from ..deliver.ai import compose_copy
+    body = await _json_body(request)
+    key = request.headers.get("X-API-Key") or str(body.get("api_key") or "")
+    if not key:
+        raise _bad("请在设置里填写 API Key")
+    snapshot = _load(request, str(body.get("report_id") or ""))
+    try:
+        return {"text": compose_copy(snapshot, prompt=str(body.get("prompt") or ""), api_key=key,
+                                    base_url=str(body.get("base_url") or ""))}
+    except ValueError as error:
+        raise _bad(str(error), 502) from None

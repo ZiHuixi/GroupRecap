@@ -1,7 +1,7 @@
-"""Produce a complete Analysis v2 from an already parsed export."""
+"""Produce a complete Analysis from an already parsed export."""
 from datetime import datetime, timezone, timedelta
 
-from ..declare.analysis import ANALYSIS_VERSION, validate_analysis, fingerprint
+from ..declare.analysis import validate_analysis, fingerprint
 from .engine import Engine
 from .preprocess import Preprocessing
 from .runtime import computations
@@ -45,11 +45,11 @@ class AnalysisSession:
                  "scopeMessages": len(self.preprocessing.scoped), "selectedRange": selected_dates, "selectedDays": selected_days,
                  "range": [str(min(dates)), str(max(dates))] if dates else [],
                  "days": (max(dates) - min(dates)).days + 1 if dates else 0}
-        snapshot = {"version": ANALYSIS_VERSION, "analysisId": analysis_id,
+        snapshot = {"analysisId": analysis_id,
             "createdAt": datetime.now(timezone(timedelta(hours=8))).isoformat(),
             "addressing": "uin", "privacy": {"mode": "private", "hide": []},
-            "provenance": {"inputFingerprint": self.input_fingerprint, "engineRevision": "measure-2",
-                           "inputSettings": self.preprocessing.input_settings, "rosterScope": "selected-participants-1"},
+            "provenance": {"inputFingerprint": self.input_fingerprint,
+                           "inputSettings": self.preprocessing.input_settings},
             "params": result["params"], "group": group, "roster": roster,
             "results": result["results"], "measures": result["measures"]}
         if previous:

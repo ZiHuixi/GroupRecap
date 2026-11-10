@@ -55,7 +55,7 @@ def test_personal_habits_belong_to_text_sender_after_an_image(tmp_path):
     assert rows["10001"]["state"] == "insufficient" and "x" not in rows["10001"]
 
 
-def test_complete_word_domain_calculates_without_legacy_presentation_helpers(monkeypatch):
+def test_complete_word_domain_calculates_without_presentation_helpers(monkeypatch):
     import app.measure.domains.word as domain
     def forbidden(*args, **kwargs):
         raise AssertionError("Word facts must not construct a ledger or payload")

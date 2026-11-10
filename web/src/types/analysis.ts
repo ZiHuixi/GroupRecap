@@ -1,4 +1,4 @@
-/** Analysis v2 contracts: facts, effective per-item parameters and named views. */
+/** Analysis contracts: facts, effective per-item parameters and named views. */
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
 export type Primitive = 'rank' | 'pairs' | 'dist' | 'person' | 'stat' | 'record' | 'series' | 'compare' | 'meta' | 'graph' | 'cloud' | 'calendar'
 
@@ -44,16 +44,13 @@ export interface ItemResult {
   reasonCode?: string
 }
 export interface Analysis {
-  version: 2
   analysisId: string
   createdAt: string
   addressing: 'uin' | 'alias'
   privacy: Privacy
   provenance: {
     inputFingerprint: string
-    engineRevision: string
     inputSettings: InputSettings
-    rosterScope?: string
     uploadId?: string
     parentAnalysisId?: string
     inputSettingsRedacted?: boolean
@@ -89,7 +86,6 @@ export interface AnalysisPersonItem {
   sort: 'asc' | 'desc' | 'absdesc' | 'none'
   minN: number
   desc: string
-  designUnit: string
   note: string
 }
 export interface AnalysisRank {
@@ -111,7 +107,7 @@ export interface AnalysisPersonGroup {
 }
 export interface AnalysisPerson {
   analysisId: string
-  addressing: 'uin' | 'alias'
+  addressing: 'uin' | 'key' | 'hmac'
   person: Member
   cells: Record<string, Record<string, Cell | { state: 'not_computed' | 'skipped' | 'failed' | 'no_result'; reasonCode?: string }>>
   items: AnalysisPersonItem[]
@@ -135,7 +131,6 @@ export interface ParameterSpec {
   unit: string
   scale: number
   step: number | null
-  layer: string
 }
 export interface ItemParameters {
   analysisId: string

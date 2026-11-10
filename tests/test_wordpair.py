@@ -27,7 +27,7 @@ import math
 
 import pytest
 
-from app.core.wordpair import (
+from app.measure.toolkit.wordpair import (
     FUNC_MULTI,
     WordPairCandidate,
     WordPairOptions,

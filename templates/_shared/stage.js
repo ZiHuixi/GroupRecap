@@ -1,5 +1,5 @@
 /* 舞台：把后端算好的版式树、数据、头像地址交给主题，别的什么都不做。
- * 契约见 docs/REPORT-TEMPLATE-EDITOR-STANDARD.md §6.8（设计依据 docs/CONTRACT-MOTION-V4.md §2）。这里不许出现任何「长什么样」的决定 ——
+ * 契约见 docs/REPORT-TEMPLATE-EDITOR-STANDARD.md §6.8（设计依据 docs/ARCHITECTURE.md §2）。这里不许出现任何「长什么样」的决定 ——
  * 没有版头、没有标题、没有屏号、没有排序、没有空屏过滤、没有原语调用，也不往页面里
  * 写任何样式规则（连 overlay 也只给一个类名，长什么样由主题的样式表决定）。
  *
@@ -69,14 +69,13 @@
     }
   }
 
-  // 头像三种值：data URI（单文件版已内联）/ 裸 uin（接口档现取）/ 文件名（走候选包）
+  // 头像以成员标识为键，交付时内联为 data URI。
   function avatarUrl(who) {
     var key = U.s(who);
     if (!key) return "";
-    var value = U.s((data.avatars || {})[key]) || key;
+    var value = U.s((data.avatars || {})[key]);
     if (DATA_URL.test(value)) return value;
-    if (!reportId) return "";
-    return "/api/avatar/" + reportId + "/" + encodeURIComponent(value);
+    return "";
   }
 
   function scenes() {
@@ -481,7 +480,7 @@
     manifest = window.__REPORT_TEMPLATE__ || {};
     layout = window.__REPORT_LAYOUT__ || layout;
     plan = window.__REPORT_PLAN__ || null;
-    reportId = U.s(data.report_id);
+    reportId = U.s(data.analysisId);
     stage.deck = deck;
     stage.data = data;
     stage.manifest = manifest;

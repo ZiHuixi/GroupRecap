@@ -19,7 +19,7 @@
     templates/_workshop/refs/<id>/ 参考投放区：用户把参考图 / 文案丢这里 —— agent 只读
     templates/<id>/                正式主题：只有 publish 会写，运行时才加载
 
-为什么工作区主题能被渲染：`app.render.templates._inline_shared()` 现在会从主题目录
+为什么工作区主题能被渲染：`app.deliver.html._inline_shared()` 现在会从主题目录
 **向上**找 `_shared/`（最多 4 层）。所以 `templates/_workshop/<id>/index.html` 里写的
 `<script src="../_shared/stage.js"></script>` 与正式主题完全一样，发布时一个字都不用改。
 
@@ -46,8 +46,8 @@ from typing import Any, Dict, List, Optional, Tuple
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app.render import layout as layout_module  # noqa: E402
-from app.render import templates as templates_module  # noqa: E402
+from app.compose import expand as layout_module  # noqa: E402
+from app.deliver import html as templates_module  # noqa: E402
 
 #: 主题目录（正式主题住在这里）。
 THEMES = ROOT / "templates"
@@ -58,11 +58,11 @@ REFS = WORKSHOP / "refs"
 #: 套件本体（只读）。
 TOOLKIT = THEMES / "_toolkit"
 #: 套件自带的数据包：每次渲染都拿同一份数据，改样式才看得出差别。
-DATASET = TOOLKIT / "dataset" / "report.json"
+DATASET = TOOLKIT / "dataset" / "analysis.json"
 
 #: 与 check_theme.py 的 T3 同一条正则 —— 脚手架不能生下就 FAIL。
 ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,31}$")
-#: manifest.json 里 entry 的缺省三件（与 app/render/templates.py 一致）。
+#: manifest.json 里 entry 的缺省三件（与 app/deliver/html.py 一致）。
 ENTRY_FILES = ("manifest.json",)
 
 
@@ -155,18 +155,8 @@ def load_report(path: Path) -> Dict[str, Any]:
     return data
 
 
-def items_of(report: Dict[str, Any]) -> Dict[str, Any]:
-    blocks = report.get("blocks") if isinstance(report.get("blocks"), dict) else {}
-    items = blocks.get("items") if isinstance(blocks.get("items"), dict) else {}
-    return items
 
 
-def order_of(report: Dict[str, Any]) -> List[str]:
-    blocks = report.get("blocks") if isinstance(report.get("blocks"), dict) else {}
-    order = blocks.get("order")
-    if isinstance(order, list):
-        return [str(x) for x in order]
-    return list(items_of(report).keys())
 
 
 def resolve_report(raw: str) -> Path:
@@ -179,7 +169,7 @@ def resolve_report(raw: str) -> Path:
         if not path.is_file():
             die(
                 "找不到套件数据集 %s。\n"
-                "先把数据包生成出来：python templates/_toolkit/dataset/make_corpus.py --report"
+                "先把数据包生成出来：python templates/_toolkit/dataset/make_corpus.py --analysis"
                 % path
             )
     if not path.is_file():
@@ -223,7 +213,7 @@ def pick_scene(layout: Dict[str, Any], page: int) -> Dict[str, Any]:
 
 def build_layout(folder: Path, manifest: Dict[str, Any], report: Dict[str, Any]) -> Dict[str, Any]:
     try:
-        return layout_module.build(manifest, None, items_of(report), order_of(report))
+        return layout_module.expand(manifest, report)
     except layout_module.LayoutError as err:
         die("版式解析不出来：%s\n先跑 `python tools/theme.py check` 看是哪条清单写错了。" % err)
 
@@ -370,7 +360,7 @@ def cmd_new(args: argparse.Namespace) -> int:
 def cmd_render(args: argparse.Namespace) -> int:
     theme_id = require_id(args.id)
     folder, manifest = read_theme(theme_id)
-    report_path = resolve_report(args.report)
+    report_path = resolve_report(args.analysis)
     report = load_report(report_path)
     resolved = build_layout(folder, manifest, report)
 
@@ -488,7 +478,7 @@ def _contact_sheet(rows: List[Tuple[str, List[Tuple[str, Path]]]], out: Path) ->
 def cmd_shoot(args: argparse.Namespace) -> int:
     theme_id = require_id(args.id)
     folder, manifest = read_theme(theme_id)
-    report_path = resolve_report(args.report)
+    report_path = resolve_report(args.analysis)
     report = load_report(report_path)
 
     page_spec = manifest.get("page") if isinstance(manifest.get("page"), dict) else {}
@@ -899,11 +889,11 @@ SCAFFOLD_JS = """/* __THEME_ID__ —— 脚手架渲染器。
     var options = optionsOf(instance);
     var box = blk("cover");
     U.add(box, U.el("p", "cover-kicker", U.s(options.kicker)));
-    U.add(box, U.el("h1", "cover-title", U.s(data.meta && data.meta.group_name)));
+    U.add(box, U.el("h1", "cover-title", U.s(data.meta && data.meta.name)));
     U.add(box, U.el("p", "cover-note", U.s(options.note)));
     if (options.showNote === false) {
       U.clear(box);
-      U.add(box, U.el("h1", "cover-title", U.s(data.meta && data.meta.group_name)));
+      U.add(box, U.el("h1", "cover-title", U.s(data.meta && data.meta.name)));
     }
     return box;
   }
@@ -1035,11 +1025,9 @@ SCAFFOLD_JS = """/* __THEME_ID__ —— 脚手架渲染器。
 """
 
 SCAFFOLD_MANIFEST = {
-    "formatVersion": 1,
-    "id": "__THEME_ID__",
+        "id": "__THEME_ID__",
     "name": "__THEME_NAME__",
-    "version": "0.1.0",
-    "description": "在 templates/_workshop 里开发的主题；publish 只会带上 entry 声明的文件。",
+        "description": "在 templates/_workshop 里开发的主题；publish 只会带上 entry 声明的文件。",
     "default": False,
     "theme": {
         "accent": "#2f6f6b",
@@ -1052,10 +1040,9 @@ SCAFFOLD_MANIFEST = {
     "assets": [],
     "modules": {
         "cover": {
-            "kind": "template",
             "tier": "full",
             "renderer": "cover",
-            "inputs": {"profile": "group.profile"},
+            "inputs": {"profile": "group.profile::main"},
             "options": {
                 "kicker": {"type": "text", "label": "眉标", "default": "年度报告"},
                 "note": {"type": "longtext", "label": "副标题", "default": "这一年，我们一起说过的话"},
@@ -1063,24 +1050,22 @@ SCAFFOLD_MANIFEST = {
             },
         },
         "stat": {
-            "kind": "compatible",
             "tier": "full",
             "renderer": "stat",
-            "accepts": ["group.volume", "group.identity"],
+            "accepts": ["group.volume::main", "group.identity::main"],
         },
     },
     "slotModules": {},
     "groups": {
         "book": {
-            "kind": "group",
             "motion": "rise",
             "items": [
-                {"kind": "module", "id": "cover", "module": "cover"},
-                {"kind": "module", "id": "stat", "module": "stat", "source": "group.volume"},
+                {"id": "cover", "module": "cover"},
+                {"id": "stat", "module": "stat", "source": "group.volume::main"},
             ],
         }
     },
-    "defaultPlan": [{"kind": "group", "group": "book"}],
+    "defaultPlan": [{"group": "book"}],
     "motions": {"rise": "fade-up", "veil": "veil", "cut": "none"},
     "defaultMotion": "cut",
 }
@@ -1203,7 +1188,7 @@ def main(argv: List[str]) -> int:
         sub = subs.add_parser(name, help=help_text)
         sub.add_argument("id", help="主题 id")
         sub.add_argument("--pages", default="", help="屏号，逗号分隔（缺省 1,2,3）")
-        sub.add_argument("--report", default="", help="报告 JSON；缺省用套件数据集")
+        sub.add_argument("--analysis", default="", help="报告 JSON；缺省用套件数据集")
         sub.add_argument("--out", default="", help="只对 render 有效：产物路径")
         if name == "shoot":
             sub.add_argument(

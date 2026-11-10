@@ -17,7 +17,7 @@ def assign(scenes, manifest):
         sequence = spec["sequence"]
         if sequence and offset < len(sequence):
             name = sequence[offset]
-        elif index and scene["boundary"] in ("start", "cut"):
+        elif index and scene["groupBoundary"] in ("start", "cut"):
             name = fallback
         else:
             name = spec["name"] or fallback

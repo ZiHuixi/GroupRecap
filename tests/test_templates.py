@@ -7,7 +7,7 @@ templates.py 现在只做三件事：
 2. 说清一个主题有哪些模块、背景、模块组（catalog），供编辑器画「能拖什么」；
 3. 把「报告 JSON + 已经解析好的版式树 + 主题四件套」拼成一份可离线打开的单文件 HTML。
 
-版式本身由 app/render/layout.py 的 build() 解析，**本模块不解析** —— 所以这里的
+版式本身由 app/compose/expand.py 的 build() 解析，**本模块不解析** —— 所以这里的
 版式夹具都是手工造的最小树，只为验证内联与锚点替换；真正的屏树规则在
 tests/test_layout.py。这也是一条契约：谁的规则谁测，渲染层不该出现第二份解析器。
 
@@ -33,10 +33,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-import app.api.jobs as jobs_module
-from app.render import layout as layout_module
-from app.render import templates as templates_module
-from app.render.templates import (
+from app.compose import expand as layout_module
+from app.deliver import html as templates_module
+from app.deliver.html import (
     TemplateError,
     default_template,
     list_templates,
@@ -79,22 +78,16 @@ window.__REPORT_BOOT_MANUAL__ = true;
 </html>'''
 
 
-def _clear_registry() -> None:
-    registry = jobs_module.REGISTRY
-    with registry._lock:
-        registry._jobs.clear()
 
 
 def _manifest(**overrides):
     """一份最小主题清单：两屏（一个 full、一个 half 槽位页），一层子组。"""
 
     manifest = {
-        "formatVersion": 1,
-        "id": "mini",
+                "id": "mini",
         "name": "小主题",
         "tagline": "一句话说清这个主题",
-        "version": "1.0.0",
-        "motions": {"cut": "none", "fade": "fade-in"},
+                "motions": {"cut": "none", "fade": "fade-in"},
         "defaultMotion": "cut",
         "theme": {"accent": "#112233", "accent2": "#445566"},
         "slotModules": {
@@ -106,31 +99,28 @@ def _manifest(**overrides):
             }
         },
         "modules": {
-            "cover": {"kind": "compatible", "tier": "full", "accepts": [], "label": "封面"},
+            "cover": {"tier": "full", "accepts": [], "label": "封面"},
             "rank_half": {
-                "kind": "compatible",
-                "tier": "half",
+                                "tier": "half",
                 "accepts": ["prim:rank"],
                 "label": "排行",
             },
         },
         "groups": {
             "book": {
-                "kind": "group",
                 "motion": "fade",
                 "items": [
-                    {"kind": "module", "tier": "full", "module": "cover", "id": "cover"},
+                    {"tier": "full", "module": "cover", "id": "cover"},
                     {
-                        "kind": "slot-page",
                         "tier": "half",
-                        "slotModule": "split",
-                        "contents": {"top": {"module": "rank_half"}},
+                        "background": "split",
+                        "modules": [{"module": "rank_half", "source": "msg.count::main"}],
                         "id": "two",
                     },
                 ],
             }
         },
-        "defaultPlan": [{"kind": "group", "group": "book"}],
+        "defaultPlan": [{"group": "book"}],
     }
     manifest.update(overrides)
     return manifest
@@ -182,8 +172,7 @@ def board():
     return {
         "theme": "mini",
         "mode": "default",
-        "standard": 1,
-        "motion": {"name": "cut", "sequence": [], "params": {}},
+                "motion": {"name": "cut", "sequence": [], "params": {}},
         "scenes": [
             {
                 "id": "cover",
@@ -292,8 +281,8 @@ def test_template_dir_rejects_a_root_escape(theme_root: Path) -> None:
 def test_read_manifest_reads_the_object(theme_root: Path) -> None:
     manifest = read_manifest(theme_root / "mini")
     assert manifest["id"] == "mini"
-    assert manifest["formatVersion"] == 1
-    assert manifest["defaultPlan"] == [{"kind": "group", "group": "book"}]
+    assert "formatVersion" not in manifest
+    assert manifest["defaultPlan"] == [{"group": "book"}]
 
 
 def test_read_manifest_rejects_missing_file(theme_root: Path) -> None:
@@ -333,15 +322,15 @@ def test_count_scenes_expands_nested_groups_in_place() -> None:
         groups={
             "book": {
                 "items": [
-                    {"kind": "module", "tier": "full", "module": "cover", "id": "a"},
-                    {"kind": "group", "group": "part"},
-                    {"kind": "module", "tier": "full", "module": "cover", "id": "z"},
+                    {"tier": "full", "module": "cover", "id": "a"},
+                    {"group": "part"},
+                    {"tier": "full", "module": "cover", "id": "z"},
                 ]
             },
             "part": {
                 "items": [
-                    {"kind": "module", "tier": "full", "module": "cover", "id": "b"},
-                    {"kind": "module", "tier": "full", "module": "cover", "id": "c"},
+                    {"tier": "full", "module": "cover", "id": "b"},
+                    {"tier": "full", "module": "cover", "id": "c"},
                 ]
             },
         }
@@ -359,7 +348,7 @@ def test_count_scenes_returns_zero_without_a_default_plan() -> None:
 def test_count_scenes_stops_on_a_cycle() -> None:
     """主题自己把组套成环时不能死循环，直接数成 0。"""
 
-    manifest = _manifest(groups={"book": {"items": [{"kind": "group", "group": "book"}]}})
+    manifest = _manifest(groups={"book": {"items": [{"group": "book"}]}})
     assert templates_module.count_scenes(manifest) == 0
 
 
@@ -376,8 +365,6 @@ FACADE_FIELDS = {
     "name",
     "default",
     "tagline",
-    "version",
-    "standard",
     "scenes",
     "modules",
     "slotModules",
@@ -393,11 +380,6 @@ def test_list_templates_gives_the_facade_fields(theme_root: Path) -> None:
     assert set(rows[0]) == FACADE_FIELDS
 
 
-def test_list_templates_standard_is_a_string(theme_root: Path) -> None:
-    """清单里写的是数字，门面统一给字符串 —— 前端只做展示，不解析。"""
-
-    row = list_templates(theme_root)[0]
-    assert row["standard"] == "1"
 
 
 def test_list_templates_counts_the_catalogue(theme_root: Path) -> None:
@@ -414,14 +396,6 @@ def test_list_templates_carries_the_two_theme_colors(theme_root: Path) -> None:
     assert row["accent2"] == "#445566"
 
 
-def test_list_templates_standard_fields_fall_back_to_empty(theme_root: Path) -> None:
-    _write_theme(theme_root, "spare", manifest={"formatVersion": 1})
-    row = [r for r in list_templates(theme_root) if r["id"] == "spare"][0]
-    assert row["name"] == "spare"
-    assert row["tagline"] == ""
-    assert row["version"] == ""
-    assert row["accent"] == ""
-    assert row["accent2"] == ""
 
 
 def test_list_templates_sorts_by_directory_name(theme_root: Path) -> None:
@@ -485,8 +459,7 @@ def test_template_detail_catalog_lists_modules(theme_root: Path) -> None:
 def test_template_detail_catalog_module_carries_options_and_data(theme_root: Path) -> None:
     manifest = _manifest()
     manifest["modules"]["rank_half"] = {
-        "kind": "compatible",
-        "tier": "half",
+                "tier": "half",
         "accepts": ["prim:rank"],
         "options": {"showRanks": {"type": "bool", "default": True, "label": "显示名次"}},
         "data": {"limit": 12},
@@ -532,7 +505,7 @@ def test_template_detail_catalog_lists_motions(theme_root: Path) -> None:
     catalog = template_detail("mini", theme_root)["catalog"]
     assert catalog["motions"] == ["cut", "fade"]
     assert catalog["defaultMotion"] == "cut"
-    assert catalog["defaultPlan"] == [{"kind": "group", "group": "book"}]
+    assert catalog["defaultPlan"] == [{"group": "book"}]
 
 
 def test_template_detail_catalog_does_not_resolve_the_layout(theme_root: Path) -> None:
@@ -559,7 +532,7 @@ def test_template_detail_rejects_unknown_id(theme_root: Path) -> None:
 
 
 def test_template_detail_tolerates_missing_sections(theme_root: Path) -> None:
-    _write_theme(theme_root, "thin", manifest={"formatVersion": 1})
+    _write_theme(theme_root, "thin", manifest={"modules": {}})
     catalog = template_detail("thin", theme_root)["catalog"]
     assert catalog["modules"] == []
     assert catalog["slotModules"] == []
@@ -589,7 +562,7 @@ def test_default_template_raises_when_nothing_is_installed(tmp_path: Path) -> No
 
 
 def test_render_fills_all_six_anchors(theme_root: Path, board) -> None:
-    html = render("mini", {"meta": {"group": "测试群"}}, board, root=theme_root)
+    html = render("mini", {"group": {"name": "测试群"}}, board, root=theme_root)
     _assert_self_contained(html)
     assert "<style>" in html
     assert "window.__REPORT_DATA__ = " in html
@@ -608,8 +581,8 @@ def test_render_inlines_the_theme_script(theme_root: Path, board) -> None:
 
 
 def test_render_inlines_the_data(theme_root: Path, board) -> None:
-    html = render("mini", {"meta": {"group": "测试群"}}, board, root=theme_root)
-    assert _embedded(html, "__REPORT_DATA__") == {"meta": {"group": "测试群"}}
+    html = render("mini", {"group": {"name": "测试群"}}, board, root=theme_root)
+    assert _embedded(html, "__REPORT_DATA__") == {"group": {"name": "测试群"}}
 
 
 def test_render_inlines_the_layout(theme_root: Path, board) -> None:
@@ -697,7 +670,7 @@ def test_render_refuses_a_shared_file_referenced_twice(theme_root: Path, board) 
 
     _inline_shared 的注释说「不去重、如实内联两次」，但实际走的是 _swap，
     而 _swap 要求锚点唯一，所以第一次替换就抛错。这里钉的是**实际行为**；
-    文档与实现的这处不一致已登记在汇报里（app/render/templates.py:405-425）。
+    文档与实现的这处不一致已登记在汇报里（app/deliver/html.py:405-425）。
     """
 
     index = MINI_INDEX.replace(
@@ -829,7 +802,7 @@ def test_the_shipped_theme_is_listed() -> None:
     assert rows, "至少要装一个主题"
     for row in rows:
         assert set(row) == FACADE_FIELDS
-        assert row["id"] and row["standard"] == "1"
+        assert row["id"] and "standard" not in row
         assert row["scenes"] > 0
 
 
@@ -847,7 +820,7 @@ def test_the_shipped_theme_renders() -> None:
 
     template_id = list_templates()[0]["id"]
     board = {"theme": template_id, "mode": "default", "scenes": [], "issues": []}
-    html = render(template_id, {"meta": {"group": "测试群"}}, board)
+    html = render(template_id, {"group": {"name": "测试群"}}, board)
     _assert_self_contained(html)
     assert "window.__REPORT_DATA__ = " in html
     assert "window.__REPORT_LAYOUT__ = " in html
@@ -859,337 +832,3 @@ def test_the_shipped_theme_exposes_real_motions() -> None:
     #: 契约要求 motions 至少有一项映射到 "none" —— 那是「不打切口」的那一档。
     motions = read_manifest(template_dir(list_templates()[0]["id"]))["motions"]
     assert "none" in motions.values()
-
-
-# --------------------------------------------------------------- 接口层
-
-
-def _wait_done(client: TestClient, report_id: str) -> None:
-    for _ in range(600):
-        body = client.get("/api/report/%s/status" % report_id).json()
-        if body.get("done"):
-            return
-        time.sleep(0.02)
-    raise AssertionError("分析没有在预期时间内完成")
-
-
-@pytest.fixture()
-def api(tmp_path: Path):
-    _clear_registry()
-    data_root = tmp_path / "data"
-    src = tmp_path / "src"
-    src.mkdir(parents=True, exist_ok=True)
-    application = create_app(data_dir=str(data_root))
-    try:
-        with TestClient(application, raise_server_exceptions=False) as client:
-            yield SimpleNamespace(client=client, app=application, data_root=data_root, src=src)
-    finally:
-        _clear_registry()
-
-
-@pytest.fixture()
-def report(api):
-    box = api.src / "tpl"
-    box.mkdir(parents=True, exist_ok=True)
-    raw = write_qce(box, leaderboard_fixture()).read_bytes()
-    resp = api.client.post(
-        "/api/report/sync", files={"file": ("tpl.json", raw, "application/json")}
-    )
-    assert resp.status_code == 200, resp.text
-    payload = resp.json()
-    report_id = payload["report_id"]
-    _wait_done(api.client, report_id)
-    return report_id, payload
-
-
-def test_templates_endpoint_lists_the_installed_themes(api) -> None:
-    body = api.client.get("/api/templates").json()
-    assert body["templates"], body
-    assert set(body["templates"][0]) == FACADE_FIELDS
-    assert body["default"] == body["templates"][0]["id"]
-
-
-def test_templates_endpoint_returns_the_catalog_in_the_detail(api) -> None:
-    template_id = api.client.get("/api/templates").json()["default"]
-    body = api.client.get("/api/templates/%s" % template_id).json()
-    assert set(body["template"]) == FACADE_FIELDS | {"catalog"}
-    assert set(body["template"]["catalog"]) == {
-        "modules",
-        "slotModules",
-        "groups",
-        "motions",
-        "defaultMotion",
-        "defaultPlan",
-        "page",
-    }
-
-
-def test_templates_endpoint_returns_404_for_an_unknown_theme(api) -> None:
-    resp = api.client.get("/api/templates/nope")
-    assert resp.status_code == 404
-    assert resp.json()["ok"] is False
-
-
-def test_preview_returns_the_html_itself(api, report) -> None:
-    """预览的返回值就是 iframe 能直接吃的 HTML，不经过任何文件路径。"""
-
-    report_id, _ = report
-    resp = api.client.post("/api/preview/%s/html" % report_id, json={})
-    assert resp.status_code == 200, resp.text
-    assert resp.headers["content-type"].startswith("text/html")
-    _assert_self_contained(resp.text)
-    assert "window.__REPORT_DATA__ = " in resp.text
-
-
-def test_preview_is_never_cached(api, report) -> None:
-    report_id, _ = report
-    resp = api.client.post("/api/preview/%s/html" % report_id, json={})
-    assert "no-store" in resp.headers.get("cache-control", "")
-
-
-def test_preview_resolves_the_layout_from_the_report(api, report) -> None:
-    """报告里有 207 项，画出来的是主题声明的那些屏 —— 解出来的屏树随数据变。"""
-
-    report_id, _ = report
-    body = _embedded(
-        api.client.post("/api/preview/%s/html" % report_id, json={}).text,
-        "__REPORT_LAYOUT__",
-    )
-    assert body["mode"] == "default"
-    assert body["scenes"], "主题至少要解出一屏"
-    for scene in body["scenes"]:
-        assert set(scene) >= {
-            "id",
-            "tier",
-            "background",
-            "modules",
-            "motion",
-            "groupBoundary",
-            "no",
-        }
-        assert scene["tier"] in ("full", "half", "third")
-        assert scene["groupBoundary"] in ("start", "inside", "end", "cut")
-
-
-def test_preview_uses_the_plan_in_the_body(api, report) -> None:
-    """用户在编辑器里改的东西还没保存，预览必须反映屏幕上那一份。
-
-    读盘上的 plan 会让「改了没反应」，而那看起来和渲染坏了完全一样。
-    """
-
-    report_id, _ = report
-    first = _embedded(
-        api.client.post("/api/preview/%s/html" % report_id, json={}).text,
-        "__REPORT_LAYOUT__",
-    )["scenes"][0]
-
-    api.client.post(
-        "/api/plan/%s" % report_id,
-        json={"mode": "default", "overrides": {first["id"]: {"data": {"note": "盘上的"}}}},
-    )
-    resp = api.client.post(
-        "/api/preview/%s/html" % report_id,
-        json={
-            "plan": {
-                "mode": "default",
-                "overrides": {first["id"]: {"data": {"note": "屏幕上的"}}},
-            }
-        },
-    )
-    assert resp.status_code == 200, resp.text
-    scene = _embedded(resp.text, "__REPORT_LAYOUT__")["scenes"][0]
-    assert scene["modules"][0]["ops"]["note"] == "屏幕上的"
-
-
-def test_preview_without_a_plan_key_falls_back_to_disk(api, report) -> None:
-    """请求体里没有 plan 这个键 ≠ plan 是空。前者是「没话说」，后者是「不要改动」。"""
-
-    report_id, _ = report
-    first = _embedded(
-        api.client.post("/api/preview/%s/html" % report_id, json={}).text,
-        "__REPORT_LAYOUT__",
-    )["scenes"][0]
-    api.client.post(
-        "/api/plan/%s" % report_id,
-        json={"mode": "default", "overrides": {first["id"]: {"data": {"note": "盘上的"}}}},
-    )
-
-    resp = api.client.post("/api/preview/%s/html" % report_id, json={})
-    assert resp.status_code == 200, resp.text
-    scene = _embedded(resp.text, "__REPORT_LAYOUT__")["scenes"][0]
-    assert scene["modules"][0]["ops"]["note"] == "盘上的"
-
-
-def test_preview_plan_null_means_no_overrides(api, report) -> None:
-    """显式传 null = 回到主题的默认版式，不是「读盘」。"""
-
-    report_id, _ = report
-    first = _embedded(
-        api.client.post("/api/preview/%s/html" % report_id, json={}).text,
-        "__REPORT_LAYOUT__",
-    )["scenes"][0]
-    api.client.post(
-        "/api/plan/%s" % report_id,
-        json={"mode": "default", "overrides": {first["id"]: {"data": {"note": "盘上的"}}}},
-    )
-
-    resp = api.client.post("/api/preview/%s/html" % report_id, json={"plan": None})
-    assert resp.status_code == 200, resp.text
-    scene = _embedded(resp.text, "__REPORT_LAYOUT__")["scenes"][0]
-    assert "note" not in scene["modules"][0]["ops"]
-
-
-def test_preview_reports_unmatched_overrides_as_issues(api, report) -> None:
-    """合不上的 override 不静默丢：按 id 记一条，前端据此提示「这处改动没生效」。"""
-
-    report_id, _ = report
-    resp = api.client.post(
-        "/api/preview/%s/html" % report_id,
-        json={"plan": {"mode": "default", "overrides": {"ghost": {"data": {"note": "x"}}}}},
-    )
-    assert resp.status_code == 200, resp.text
-    issues = _embedded(resp.text, "__REPORT_LAYOUT__")["issues"]
-    ghost = [item for item in issues if item.get("code") == "override"]
-    assert ghost and ghost[0]["where"] == "ghost"
-
-
-def test_preview_does_not_write_anything(api, report) -> None:
-    """预览与导出的分界线：看一眼不等于定稿。"""
-
-    report_id, _ = report
-    final = api.data_root / "reports" / (report_id + ".json")
-    assert final.is_file(), "分析跑完就该有报告"
-    before_bytes = final.read_bytes()
-    exports = api.data_root / "exports"
-    before = sorted(p.name for p in exports.iterdir()) if exports.exists() else []
-
-    assert api.client.post("/api/preview/%s/html" % report_id, json={}).status_code == 200
-
-    after = sorted(p.name for p in exports.iterdir()) if exports.exists() else []
-    assert after == before, "预览不许往 exports/ 里写东西"
-    assert final.read_bytes() == before_bytes, "预览不许改写最终报告"
-
-
-def test_preview_rejects_an_unknown_theme(api, report) -> None:
-    report_id, _ = report
-    resp = api.client.post(
-        "/api/preview/%s/html" % report_id, json={"template": "nope"}
-    )
-    assert resp.status_code == 503, resp.text
-    assert "模板" in resp.json()["detail"]
-
-
-def test_preview_rejects_a_malformed_report_id(api) -> None:
-    assert api.client.post("/api/preview/%s/html" % ("x" * 80), json={}).status_code == 404
-
-
-def test_preview_returns_404_for_an_unknown_report(api) -> None:
-    assert api.client.post("/api/preview/20260101-nope/html", json={}).status_code == 404
-
-
-def test_preview_rejects_a_non_object_body(api, report) -> None:
-    report_id, _ = report
-    resp = api.client.post(
-        "/api/preview/%s/html" % report_id,
-        content=b"[1,2,3]",
-        headers={"Content-Type": "application/json"},
-    )
-    assert resp.status_code == 400
-
-
-def test_export_html_writes_a_self_contained_file(api, report) -> None:
-    report_id, _ = report
-    resp = api.client.post("/api/export/%s/html" % report_id)
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    saved = Path(body["htmlPath"])
-    assert saved.is_file()
-    assert saved.suffix == ".html"
-    assert saved.name.startswith(report_id + "-")
-    assert body["htmlBytes"] > 0
-
-    text = saved.read_text(encoding="utf-8")
-    _assert_self_contained(text)
-    assert "window.__REPORT_DATA__ = " in text
-    assert "window.__REPORT_LAYOUT__ = " in text
-
-
-def test_export_html_summary_speaks_of_items(api, report) -> None:
-    """摘要里那一栏是「报告里有多少个分析项」，键名与报告本身对齐。"""
-
-    report_id, _ = report
-    body = api.client.post("/api/export/%s/html" % report_id).json()
-    assert body["ok"] is True
-    assert body["report_id"] == report_id
-    assert isinstance(body["items"], int) and body["items"] > 0
-    assert body["topN"] == 200
-    assert "boards" not in body
-
-
-def test_export_html_accepts_an_explicit_theme_and_name(api, report) -> None:
-    report_id, _ = report
-    template_id = api.client.get("/api/templates").json()["default"]
-    resp = api.client.post(
-        "/api/export/%s/html?template=%s&name=%s" % (report_id, template_id, "群名")
-    )
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body["template"] == template_id
-    assert body["name"] == report_id + "-群名.html"
-    assert Path(body["htmlPath"]).name == body["name"]
-
-
-def test_export_html_rejects_an_unknown_theme(api, report) -> None:
-    report_id, _ = report
-    resp = api.client.post("/api/export/%s/html?template=nope" % report_id)
-    assert resp.status_code == 503, resp.text
-    assert "模板" in resp.json()["detail"]
-    exports = api.data_root / "exports"
-    assert not exports.exists() or list(exports.iterdir()) == []
-
-
-def test_export_html_rejects_a_malformed_report_id(api) -> None:
-    assert api.client.post("/api/export/%s/html" % ("x" * 80)).status_code == 404
-
-
-def test_export_html_returns_404_for_an_unknown_report(api) -> None:
-    assert api.client.post("/api/export/20260101-nope/html").status_code == 404
-
-
-def test_export_html_also_settles_the_final_report(api, report) -> None:
-    """导出了成品 = 这份报告的最终形态定了，reports/<rid>.json 必须跟着更新。"""
-
-    report_id, _ = report
-    assert api.client.post("/api/export/%s/html" % report_id).status_code == 200
-    payload = json.loads(
-        (api.data_root / "reports" / (report_id + ".json")).read_text(encoding="utf-8")
-    )
-    assert "candidate" not in payload["meta"]
-    assert payload["meta"]["top_n"] == 200
-
-
-def test_export_html_does_not_drop_any分析项(api, report) -> None:
-    """导出只换 meta 口径、不动数据：报告里有什么分析项就是什么。"""
-
-    report_id, _ = report
-    before = api.client.get("/api/candidates/%s" % report_id).json()["blocks"]["items"]
-    assert api.client.post("/api/export/%s/html" % report_id).status_code == 200
-    after = json.loads(
-        (api.data_root / "reports" / (report_id + ".json")).read_text(encoding="utf-8")
-    )["blocks"]["items"]
-    assert set(after) == set(before)
-
-
-def test_export_html_layout_matches_the_preview(api, report) -> None:
-    """同一份报告、同一份 plan，预览与导出解出来的屏树必须一致。"""
-
-    report_id, _ = report
-    preview = _embedded(
-        api.client.post("/api/preview/%s/html" % report_id, json={}).text,
-        "__REPORT_LAYOUT__",
-    )
-    saved = Path(api.client.post("/api/export/%s/html" % report_id).json()["htmlPath"])
-    exported = _embedded(saved.read_text(encoding="utf-8"), "__REPORT_LAYOUT__")
-    assert [scene["id"] for scene in exported["scenes"]] == [
-        scene["id"] for scene in preview["scenes"]
-    ]

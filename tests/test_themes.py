@@ -9,14 +9,14 @@ from typing import Dict
 
 import pytest
 
-from app.render import layout as layout_module
-from app.render import templates as templates_module
+from app.compose import expand as layout_module
+from app.deliver import html as templates_module
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def _report() -> Dict[str, object]:
-    path = ROOT / "templates" / "_toolkit" / "dataset" / "report.json"
+    path = ROOT / "templates" / "_toolkit" / "dataset" / "analysis.json"
     if not path.is_file():
         pytest.skip("没有模板预览数据包")
     with path.open(encoding="utf-8") as handle:
@@ -34,7 +34,7 @@ def test_ring_is_the_only_installed_theme() -> None:
 
 def test_ring_manifest_uses_the_new_template_contract() -> None:
     manifest = templates_module.read_manifest(templates_module.template_dir("ring"))
-    assert manifest["formatVersion"] == 1
+    assert "formatVersion" not in manifest and "version" not in manifest
     #: page 只声明真实消费的两个数：编辑器画布比例与输出比例都按它算。
     #: 曾经还要求 unit / mobileFirst / desktop，那三个字段没有任何代码分支，
     #: 已从契约里删掉（见 REPORT-TEMPLATE-EDITOR-STANDARD §6.2）。
@@ -42,17 +42,15 @@ def test_ring_manifest_uses_the_new_template_contract() -> None:
     assert "defaultPlan" in manifest
     assert "backgrounds" not in manifest
     assert all("uses" not in module for module in manifest["modules"].values())
-    assert any(module.get("kind") == "template" for module in manifest["modules"].values())
-    assert any(module.get("kind") == "compatible" for module in manifest["modules"].values())
+    assert any(module.get("inputs") for module in manifest["modules"].values())
+    assert any(module.get("accepts") for module in manifest["modules"].values())
 
 
 def test_ring_default_plan_resolves_and_exports_self_contained_html() -> None:
     report = _report()
     blocks = report.get("blocks") or {}
     manifest = templates_module.read_manifest(templates_module.template_dir("ring"))
-    resolved = layout_module.build(
-        manifest, None, blocks.get("items") or {}, blocks.get("order") or []
-    )
+    resolved = layout_module.expand(manifest, report)
     assert len(resolved["scenes"]) > 0
     assert resolved["issues"] == []
     html = templates_module.render("ring", report, resolved)
@@ -62,7 +60,7 @@ def test_ring_default_plan_resolves_and_exports_self_contained_html() -> None:
 
 def test_slot_pages_keep_every_named_row_even_when_empty() -> None:
     manifest = templates_module.read_manifest(templates_module.template_dir("ring"))
-    resolved = layout_module.build(manifest, None, {}, [])
+    resolved = layout_module.expand(manifest, {"roster": [], "results": {}, "measures": {}})
     for scene in resolved["scenes"]:
         if scene["tier"] == "half":
             assert len(scene["modules"]) == 2

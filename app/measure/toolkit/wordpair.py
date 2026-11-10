@@ -11,7 +11,7 @@
   H_right    右邻接熵
 并且 a+b 不能已经在词典里（已有词没有「拼」的问题）。
 
-与原型（bench_v3/20_wordpair.py，已归档到 `_archive/probes-root/`）的两处有意差异
+词对挖掘使用以下两条规则
 （见 tests/test_wordpair.py）：
   1. PMI 分母统一。原型用 p_ab=c/n_pair 但 p_a=tok_freq[a]/n_tok，混了两个分母，
      形成常数偏移 log2(n_tok/n_pair)=0.462 bit（排序不变，但阈值语义漂了）。

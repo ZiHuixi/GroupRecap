@@ -41,8 +41,6 @@ dependencies = [
 [project.optional-dependencies]
 # 报告里要内嵌压缩头像（96x96 webp）就需要 Pillow；不装则报告无头像。
 avatars = ["pillow>=10.0"]
-# 梗变体归并的拼音通道依赖 pypinyin；不装会自动降级到内置同音字表。
-pinyin = ["pypinyin>=0.50"]
 # 大文件（>80MB）流式解析与更快的 JSON 后端。
 fastjson = ["ijson>=3.2", "orjson>=3.9"]
 # 开发/测试与打包。
@@ -70,9 +68,9 @@ where = ["."]
 include = ["app", "app.*"]
 
 [tool.setuptools.package-data]
-# app/core/segment.py 用 Path(__file__).parent / "resources" / "baidu_stopwords.txt"
+# app/measure/toolkit/segment.py 用 Path(__file__).parent / "resources" / "baidu_stopwords.txt"
 # 读停用词表，必须随包分发，否则安装后分词会退化成不过滤停用词。
-app = ["core/resources/*.txt", "measure/toolkit/resources/*.txt"]
+app = ["measure/toolkit/resources/*.txt"]
 
 [tool.pytest.ini_options]
 minversion = "8.0"

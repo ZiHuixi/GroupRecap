@@ -6,8 +6,6 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   analyzedMessages,
-  avatarFor,
-  bots,
   boards,
   dataSource,
   dedupWords,
@@ -28,13 +26,12 @@ import {
   weekdays,
   words
 } from '../store'
-import { exportTemplateHtml } from '../api/templates'
+import { exportAnalysisHTML } from '../api/export'
 import { fetchAnalyses, fetchAnalysisReport, fetchReportWords, mergeWords } from '../api/analysis'
 import { generateCopy } from '../api/ai'
 import { revealExport } from '../api/export'
 import type { MemeItem, WordPair } from '../types'
 import { daysBetween, num, pct, dateRange, bytes, WEEKDAYS, MONTHS } from '../lib/format'
-import { safeFilename } from '../lib/png'
 import BarChart from '../components/read/BarChart.vue'
 import StatTile from '../components/ui/StatTile.vue'
 import Avatar from '../components/ui/Avatar.vue'
@@ -62,8 +59,8 @@ const loading = ref(true)
 const loadError = ref('')
 //: 导出单文件（报告模板）很慢（后端要拼一两 MB 的字符串），占一个 busy 位。
 const busyTemplate = ref(false)
-const pngError = ref('')
-const pngOk = ref('')
+const exportError = ref('')
+const exportOk = ref('')
 //: 最近一次成功导出的绝对路径。有它就在提示条上多给一个「打开所在文件夹」——
 //: 这是「后端写盘」相对「浏览器下载」唯一少掉的东西（没有下载栏气泡）。
 const lastExport = ref<{ path: string; name: string } | null>(null)
@@ -82,12 +79,12 @@ const loadedId = ref('')
 
 //: 三级降级全失败时要说的那句人话。replace('/') 会把本页的 DOM 一起换掉，光写进
 //: loadError 用户根本看不见，所以顺手放一份到 sessionStorage 交给上传页接手显示。
-const NOTICE_KEY = 'groupreport.notice.v1'
+const NOTICE_KEY = 'groupreport.notice'
 
 /** 后端最近一份存在的原生 Analysis ID。 */
 async function latestSavedId(): Promise<string> {
-  const native = await fetchAnalyses(20)
-  return native.analyses.find((item) => item.exists)?.analysisId ?? ''
+  const result = await fetchAnalyses(20)
+  return result.analyses.find((item) => item.exists)?.analysisId ?? ''
 }
 
 /**
@@ -121,7 +118,7 @@ async function ensureReport() {
   try {
     if (id) {
       // ① 内存里就是这一份（刚分析完跳过来）：省掉一次 90 KB 的重复请求
-      if (report.value && meta.value.native_analysis && dataSource.value === 'api' && reportId.value === id) {
+      if (report.value && dataSource.value === 'api' && reportId.value === id) {
         loadedId.value = id
         void loadExtras()
         return
@@ -197,12 +194,7 @@ const daysText = computed(() => {
 
 const filter = computed(() => meta.value.filter ?? {})
 const keptRatio = computed(() => pct(filter.value.kept, filter.value.totalInput, 1))
-const botList = computed(() => bots.value)
-const botMessages = computed(() => {
-  const explicit = Number(filter.value.dropped?.bot)
-  if (Number.isFinite(explicit) && explicit > 0) return explicit
-  return botList.value.reduce((a, b) => a + (Number(b.message_count) || 0), 0)
-})
+const botMessages = computed(() => Number(filter.value.dropped?.bot) || 0)
 const systemDropped = computed(() => Number(filter.value.dropped?.system ?? 0) || 0)
 
 const hourLabels = computed(() => hours.value.map((_, i) => String(i)))
@@ -253,7 +245,7 @@ const hotWords = computed(() => new Set(words.value.map((w) => String(w.word ?? 
 //: 只数 topWords 里的词，别的搭配词不进表 —— 否则明细表会长出一堆长尾。
 //:
 //: 数据来源是 report.blocks 里的梗项（meme.hot / meme.long / …）：旧体系的 meme 榜
-//: 把左右搭配放在 payload 的 slots 上，v2 的 rank 行没有这个字段，所以这里直接读
+//: 把左右搭配放在 payload 的 slots 上，rank 行没有这个字段，所以这里直接读
 //: 条目的 payload.slots —— 拿不到就退化成空表（明细表不显示「N 条」，而不是显示一堆 0）。
 const wordMemeHits = computed(() => {
   const hot = hotWords.value
@@ -395,48 +387,30 @@ async function loadExtras() {
 
 /* ---------------------------------------------------- 工具条动作 */
 
-/**
- * 导出「报告模板」单文件 HTML（templates/<id>/ 那套页面）。
- *
- * 这是本页**唯一**的交付动作。按 §1.11 方案 A，报告页只负责校对：
- * 曾经的「导出 PNG（截图本页）」「导出 HTML（本页的壳）」「打印」都删了，
- * 因为同一个导出背后挂着两个渲染器，用户拿到的东西说不清是谁出的。
- *
- * 后端这条路由同时会重写 reports/<id>.json（与取舍页的「导出成正式报告」同源），
- * 所以导完顺手刷新一次内存态，免得本页还显示定稿前的内容。
- */
+/** 按当前版面导出可离线打开的模板报告。 */
 async function exportTemplate(templateId: string) {
   if (busyTemplate.value) return
-  if (dataSource.value === 'local' || !reportId.value) {
-    pngError.value = '本地打开的报告没有后端 id，导出报告需要先通过上传页让后端分析一次。'
-    setTimeout(() => (pngError.value = ''), 6000)
+  if (!reportId.value) {
+    exportError.value = '请先上传聊天导出生成分析。'
+    setTimeout(() => (exportError.value = ''), 6000)
     return
   }
   busyTemplate.value = true
-  pngError.value = ''
-  pngOk.value = ''
+  exportError.value = ''
+  exportOk.value = ''
   lastExport.value = null
   try {
-    const result = await exportTemplateHtml(
-      reportId.value,
-      templateId,
-      safeFilename(groupName.value + '-年度报告', '年度报告')
-    )
-    lastExport.value = { path: result.htmlPath, name: result.name }
-    const size = result.htmlBytes >= 1024 * 1024
-      ? (result.htmlBytes / 1024 / 1024).toFixed(1) + ' MB'
-      : Math.round(result.htmlBytes / 1024) + ' KB'
-    pngOk.value = `已保存到 ${result.htmlDir}（${result.name}，${size}，可离线打开）`
-    setTimeout(() => (pngOk.value = ''), 8000)
-    //: 后端已把取舍后的版本写回 reports/<id>.json，本页拿的还是定稿前的内存态
-    try {
-      const fresh = await fetchAnalysisReport(reportId.value)
-      setReport(fresh, 'api', reportId.value)
-    } catch {
-      /* 刷新失败不影响「文件已经导出去了」这个事实，不覆盖成功提示 */
-    }
+    const result = await exportAnalysisHTML(reportId.value, {
+      template: templateId, name: groupName.value + '-年度报告'
+    })
+    lastExport.value = { path: result.path, name: result.name }
+    const size = result.bytes >= 1024 * 1024
+      ? (result.bytes / 1024 / 1024).toFixed(1) + ' MB'
+      : Math.round(result.bytes / 1024) + ' KB'
+    exportOk.value = `已保存到 ${result.path}（${result.name}，${size}，可离线打开）`
+    setTimeout(() => (exportOk.value = ''), 8000)
   } catch (err) {
-    pngError.value = err instanceof Error ? err.message : String(err)
+    exportError.value = err instanceof Error ? err.message : String(err)
   } finally {
     busyTemplate.value = false
   }
@@ -448,8 +422,8 @@ async function revealLastExport() {
   try {
     await revealExport(lastExport.value.path)
   } catch (err) {
-    pngOk.value = ''
-    pngError.value = err instanceof Error ? err.message : String(err)
+    exportOk.value = ''
+    exportError.value = err instanceof Error ? err.message : String(err)
   }
 }
 
@@ -480,9 +454,9 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
           :html-enabled="htmlEnabled"
           @template="exportTemplate"
         />
-        <p v-if="pngError" class="bar-msg err">{{ pngError }}</p>
-        <p v-else-if="pngOk" class="bar-msg ok">
-          {{ pngOk }}
+        <p v-if="exportError" class="bar-msg err">{{ exportError }}</p>
+        <p v-else-if="exportOk" class="bar-msg ok">
+          {{ exportOk }}
           <button v-if="lastExport" class="bar-link" type="button" @click="revealLastExport">打开所在文件夹</button>
         </p>
       </div>
@@ -639,28 +613,7 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
               </div>
             </div>
 
-            <div v-if="!meta.native_analysis" class="bot-block">
-              <div class="bot-head">
-                <h3>被当成 bot 过滤掉的账号</h3>
-                <span class="pill">{{ num(botList.length) }} 个</span>
-              </div>
-              <p class="bot-tip tiny muted">
-                这些账号的消息不参与榜单与热词统计。判定依据来自发送频率、内容重复度等启发式规则。
-              </p>
-
-              <EmptyState v-if="!botList.length" text="本群没有账号被判定为 bot" glyph="✓" compact />
-              <ul v-else class="bot-list">
-                <li v-for="(bot, i) in botList" :key="bot.key || bot.uin || i" class="bot-item">
-                  <Avatar :src="avatarFor(bot)" :name="bot.name || bot.uin" :size="26" />
-                  <div class="bot-main">
-                    <span class="bot-name">{{ bot.name || bot.uin || '未知账号' }}</span>
-                    <span v-if="bot.reasons?.length" class="bot-reasons tiny muted">{{ bot.reasons.join(' · ') }}</span>
-                  </div>
-                  <span class="bot-count num">{{ num(bot.message_count) }} 条</span>
-                </li>
-              </ul>
-            </div>
-            <p v-else class="tiny muted">
+            <p class="tiny muted">
               成员名单遵循整份报告的筛选范围；仍纳入分析的机器人会保留 bot 标识。
             </p>
           </article>

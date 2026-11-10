@@ -1,4 +1,4 @@
-// hash 模式：既能被本地服务器打开，也能被后端生成的自包含 HTML / file:// 直接打开。
+// 工作台采用 hash 路由，页面刷新无需服务器配置路由回退。
 import { createRouter, createWebHashHistory } from 'vue-router'
 import Upload from './views/Upload.vue'
 import { setSurface } from './store'
@@ -13,10 +13,7 @@ export const router = createRouter({
       meta: { title: '上传导出文件' }
     },
     {
-      // id 可选是刻意保留的：用户直接拖进来的 report.json 没有后端 id，
-      // 只能靠内存态渲染，地址里就是裸的 /report。
-      // 已实测：裸 /report 命中本路由，params.id 是**空字符串**（不是 undefined），
-      // 因此不会被下面的 :pathMatch 兜底吃掉，Report.vue 也据此区分「有没有 id」。
+      // 未指定分析时打开最近一份可用报告。
       path: '/report/:id?',
       name: 'report',
       // 报告页较大，按需加载
@@ -33,7 +30,7 @@ export const router = createRouter({
       meta: { title: '候选' }
     },
     {
-      // 取舍页（Phase B）：两栏编辑器 —— 左边素材库、右边实时预览，版式与数据改动都存成 plan。
+      // 取舍页：两栏编辑器 —— 左边素材库、右边实时预览，版式与数据改动都存成 plan。
       path: '/select/:id',
       name: 'select',
       component: () => import('./views/Select.vue'),
@@ -41,8 +38,8 @@ export const router = createRouter({
       meta: { title: '取舍' }
     },
     {
-      // 个人页（Phase I）：/p/<id> 是名单，/p/<id>/<address> 是单卡。
-      // 它读的是旁挂切片（candidates/<rid>/persons.json），不进报告顶层键，
+      // 个人页：/p/<id> 是名单，/p/<id>/<address> 是单卡。
+      // 个人卡由同一份 Analysis 事实按需生成，
       // 所以也**不吃报告主题** —— 与取舍页一样是白色操作界面。
       path: '/p/:id/:address?',
       name: 'person',

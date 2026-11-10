@@ -1,19 +1,8 @@
 # -*- coding: utf-8 -*-
 """资源总账：图片 / 视频 / 文件 / 语音各占多少体积。
 
-**旧版这里还有一组「元数据榜」**（撤回次数、按文件体积、按图片张数、
-单文件最大、互动两榜、复读两榜），已随 PLAN-207 整体删除。同一批口径现在
-由分析项直接产出，而且更准：
-
-* `msg.recall` —— 撤回次数（直接读 `ctx.scoped`，自己处理时间窗与剔除名单）；
-* `social.interactSent` / `social.interactRecv` / `social.interactVerbs` ——
-  互动动作（直接读 `msg.interact`）；
-* `media.fileSize` / `media.biggest` / `media.fileTypes` —— 文件体积与最大文件；
-* `meme.repeatFollowers` / `meme.repeatInitiators` —— 复读者 / 首发者。
-
-所以这个模块现在只剩一件事：把 `content.resources` 里的体积元数据汇总成
-一张 `{kind: {label, count, mb}}` 的总账，交给 `group.resources` 分析项排版。
-它统计的是**过滤后**的消息（`kept`）：机器人的大文件不该算进群资产。
+汇总过滤后的消息中 content.resources 的体积元数据，
+生成 {kind: {label, count, mb}}，供 group.resources 分析项使用。
 
 单位统一用 MB（1 MB = 1048576 B），显示保留一位小数 —— 群聊文件从几十 KB
 到 1.5 GB 都有，用 KB 会出现六位数，用 GB 又全是 0.0x。

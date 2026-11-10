@@ -65,17 +65,6 @@
     return t;
   }
 
-  // 头像：avatars 是 {uin | sender_key | name → "a0001.webp"}。
-  // 三级回退 uin → sender_key → name；隐私档下前两者会被清空，只剩 name。
-  function avatarFile(avatars, row) {
-    if (!avatars || !row) return "";
-    var uin = s(row.uin), key = s(row.sender_key), name = s(row.name);
-    if (uin && avatars[uin]) return s(avatars[uin]);
-    if (key && avatars[key]) return s(avatars[key]);
-    if (name && avatars[name]) return s(avatars[name]);
-    return "";
-  }
-
   function el(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -119,6 +108,6 @@
 
   window.QQ_UTIL = {
     s: s, num: num, mb: mb, dur: dur, max: max, argmax: argmax, sum: sum,
-    avatarFile: avatarFile, el: el, add: add, clear: clear, clamp: clamp, alpha: alpha
+    el: el, add: add, clear: clear, clamp: clamp, alpha: alpha
   };
 })();
