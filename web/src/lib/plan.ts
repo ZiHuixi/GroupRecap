@@ -109,14 +109,15 @@ export function normalizePlan(raw: unknown, theme = ''): Plan {
     for (const key of Object.keys(ov)) {
       const entry = ov[key]
       if (!entry || typeof entry !== 'object') continue
-      const out: { data?: PlanOps; options?: Record<string, unknown> } = {}
+      const out: PlanOverride = {}
       const data = (entry as any).data
       if (data && typeof data === 'object') out.data = { ...data } as PlanOps
       const options = (entry as any).options
       if (options && typeof options === 'object' && !Array.isArray(options)) {
         out.options = { ...options }
       }
-      if (out.data || out.options) plan.overrides![key] = out
+      if ((entry as any).hidden === true) out.hidden = true
+      if (out.data || out.options || out.hidden) plan.overrides![key] = out
     }
   }
   if (mode === 'custom' && Array.isArray(o.items)) {
@@ -192,6 +193,7 @@ function cleanScreen(raw: Record<string, any>): PlanScreen | null {
         if ((entry as any).options && typeof (entry as any).options === 'object') {
           slot.options = { ...(entry as any).options }
         }
+        if ((entry as any).hidden === true) slot.hidden = true
         slots.push(slot)
       }
     }
@@ -199,6 +201,8 @@ function cleanScreen(raw: Record<string, any>): PlanScreen | null {
   }
   if (raw.data && typeof raw.data === 'object') out.data = { ...raw.data } as PlanOps
   if (raw.options && typeof raw.options === 'object') out.options = { ...raw.options }
+  if (Array.isArray(raw.slotNames)) out.slotNames = raw.slotNames.filter((x: unknown): x is string => typeof x === 'string')
+  if (raw.hidden === true) (out as any).hidden = true
   return out
 }
 

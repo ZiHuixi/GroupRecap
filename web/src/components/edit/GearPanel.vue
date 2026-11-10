@@ -627,7 +627,10 @@ onBeforeUnmount(unbind)
 /* ---------------------------------------------------------------- 标题 */
 
 const title = computed(() => props.module?.label || props.instance?.module || '这一处')
-const sourceLabel = computed(() => props.instance?.source ?? '')
+const sourceLabel = computed(() => {
+  const source = props.instance?.source ?? ''
+  return sourceChoices.value.find((row) => row.id === source)?.label || source
+})
 </script>
 
 <template>

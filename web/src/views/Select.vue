@@ -23,13 +23,15 @@ import type { GearPatch, GearSource } from '../components/edit/GearPanel.vue'
 import LibraryPane from '../components/edit/LibraryPane.vue'
 import PageEditor from '../components/edit/PageEditor.vue'
 import ReanalyzeBox from '../components/edit/ReanalyzeBox.vue'
-import { exportPlan, fetchPlan, savePlan } from '../api/plans'
+import { exportPlan, fetchAnalysisPlan, fetchPlan, saveAnalysisPlan, savePlan } from '../api/plans'
 import { exportTemplateHtml, fetchLayout, fetchTemplateDetail, fetchTemplates } from '../api/templates'
-import { fetchBlocks, fetchCandidates } from '../api/analysis'
+import { fetchAnalysisCatalog, fetchBlocks, fetchCandidates } from '../api/analysis'
 import { fetchReport } from '../api/reports'
 import type { TemplateInfo } from '../api/templates'
 import { setReport } from '../store'
 import { emptyPlan, normalizePlan, setOverride, toCustom } from '../lib/plan'
+import { sourceKey, sourceRef, toEditorPlan, toNativePlan } from '../lib/native-plan'
+import { ApiError } from '../api/http'
 import type { DragPayload } from '../components/edit/PageEditor.vue'
 import { dateRange, num } from '../lib/format'
 import type {
@@ -45,6 +47,7 @@ const reportId = computed(() => String(props.id || ''))
 const loading = ref(true)
 const error = ref('')
 const candidates = ref<Report | null>(null)
+const nativeMode = ref(false)
 
 /* ---------------------------------------------------------------- 主题与素材库 */
 
@@ -98,7 +101,8 @@ async function loadLayout() {
   layoutError.value = ''
   try {
     //: 把界面这一份 plan 送过去 —— 预览与版式条必须是同一份，否则拖完屏对不上。
-    const next = await fetchLayout(id, plan.value, templateId.value, controller.signal)
+    const outgoing = nativeMode.value ? toNativePlan(plan.value, templateId.value, catalog.value) : plan.value
+    const next = await fetchLayout(id, outgoing, templateId.value, controller.signal)
     if (controller.signal.aborted) return
     layout.value = next
   } catch (err) {
@@ -205,6 +209,27 @@ const gearSources = computed<GearSource[]>(() => {
     seen.add(id)
     out.push({ id, label })
   }
+  if (nativeMode.value) {
+    for (const want of module.accepts ?? []) {
+      if (want.startsWith('prim:') || want.startsWith('domain:')) {
+        const prim = want.startsWith('prim:') ? want.slice('prim:'.length) : ''
+        const domain = want.startsWith('domain:') ? want.slice('domain:'.length) : ''
+        for (const item of known.items) {
+          if ((prim && item.prim !== prim) || (domain && item.domain !== domain)) continue
+          if (!(item.outputs?.main)) continue
+          push(sourceKey({ itemId: item.key, outputId: 'main' }), item.name || item.key)
+        }
+        continue
+      }
+      const ref = sourceRef(want)
+      const item = known.items.find((row) => row.key === ref.itemId)
+      const output = item?.outputs?.[ref.outputId]
+      if (!item || (!output && item.outputs)) continue
+      const suffix = ref.outputId === 'main' ? '' : ' · ' + (output?.subject === 'person' ? '个人' : ref.outputId)
+      push(sourceKey(ref), (item.name || item.key) + suffix)
+    }
+    return out
+  }
   for (const want of module.accepts ?? []) {
     if (want.startsWith('prim:')) {
       const prim = want.slice('prim:'.length)
@@ -304,30 +329,41 @@ function planNodeFromTheme(node: Record<string, unknown>): PlanNode | null {
   const known = catalog.value
   if (!known) return null
   const kind = String(node.kind ?? '')
-  if (kind === 'group') return planGroup(String(node.group ?? ''))
-  if (kind === 'module') {
+  if (kind === 'group' || typeof node.group === 'string' || (Array.isArray(node.items) && !node.module)) {
+    return planGroup(String(node.group ?? ''))
+  }
+  if (kind === 'module' || (!node.contents && !Array.isArray(node.modules))) {
+    if (!node.module) return null
     const moduleId = String(node.module ?? '')
     const module = known.modules.find((row) => row.id === moduleId)
     if (!module || module.tier !== 'full') return null
     return { tier: 'full', id: String(node.id ?? ''), module: moduleId,
-      ...(typeof node.source === 'string' ? { source: node.source } : {}),
+      ...(typeof node.source === 'string' ? { source: node.source }
+        : node.source && typeof node.source === 'object' && 'itemId' in node.source && 'outputId' in node.source
+          ? { source: sourceKey(node.source as { itemId: string; outputId: string }) } : {}),
       ...(node.options && typeof node.options === 'object' ? { options: node.options as Record<string, unknown> } : {}),
-      ...(node.data && typeof node.data === 'object' ? { data: node.data as PlanScreen['data'] } : {}) }
+      ...((node.data ?? node.ops) && typeof (node.data ?? node.ops) === 'object'
+        ? { data: (node.data ?? node.ops) as PlanScreen['data'] } : {}) }
   }
-  if (kind === 'slot-page') {
+  if (kind === 'slot-page' || node.contents || Array.isArray(node.modules)) {
     const slotModuleId = String(node.slotModule ?? '')
     const slotModule = known.slotModules.find((row) => row.id === slotModuleId)
     if (!slotModule) return null
     const raw = node.contents && typeof node.contents === 'object' ? node.contents as Record<string, unknown> : {}
-    const modules = slotModule.slots.map((slotId) => {
-      const entry = raw[slotId]
+    const modules = slotModule.slots.map((slotId, index) => {
+      const entry = raw[slotId] ?? (Array.isArray(node.modules) ? node.modules[index] : undefined)
       if (!entry || typeof entry !== 'object') return { module: '' }
       const row = entry as Record<string, unknown>
-      return { module: String(row.module ?? ''), ...(typeof row.source === 'string' ? { source: row.source } : {}),
-        ...(row.data && typeof row.data === 'object' ? { data: row.data as PlanSlot['data'] } : {}),
+      return { module: String(row.module ?? ''),
+        ...(typeof row.source === 'string' ? { source: row.source }
+          : row.source && typeof row.source === 'object' && 'itemId' in row.source && 'outputId' in row.source
+            ? { source: sourceKey(row.source as { itemId: string; outputId: string }) } : {}),
+        ...((row.data ?? row.ops) && typeof (row.data ?? row.ops) === 'object'
+          ? { data: (row.data ?? row.ops) as PlanSlot['data'] } : {}),
         ...(row.options && typeof row.options === 'object' ? { options: row.options as Record<string, unknown> } : {}) }
     })
-    return { tier: slotModule.tier, id: String(node.id ?? ''), background: slotModuleId, modules }
+    return { tier: slotModule.tier, id: String(node.id ?? ''), background: slotModuleId, modules,
+      slotNames: slotModule.slots } as PlanScreen
   }
   return null
 }
@@ -667,6 +703,17 @@ async function loadCatalog(id: string) {
 async function loadBlocks() {
   try {
     blocks.value = await fetchBlocks()
+    if (nativeMode.value) {
+      const analysis = await fetchAnalysisCatalog()
+      const outputByItem = new Map(analysis.items.map((item) => [item.id, item.outputs]))
+      blocks.value = {
+        ...blocks.value,
+        items: blocks.value.items.map((item) => ({
+          ...item,
+          ...(outputByItem.has(item.key) ? { outputs: outputByItem.get(item.key) } : {})
+        }))
+      }
+    }
     blocksError.value = ''
   } catch (err) {
     blocks.value = null
@@ -681,23 +728,40 @@ async function load() {
   const templatesTask = loadTemplates()
   try {
     if (!id) throw new Error('地址里没有报告 id')
-    //: 三份并行取：候选包、已存取舍、分析项目录。目录失败在 loadBlocks 里自己咽掉。
-    const [data, saved] = await Promise.all([
+    //: 先探测原生资源。404 只表示这是历史报告，其它错误不能被当成“没有版面”。
+    const nativePlanTask = fetchAnalysisPlan(id).then(
+      (value) => ({ value, error: null as unknown }),
+      (error) => ({ value: null, error })
+    )
+    const [data, nativeResult] = await Promise.all([
       fetchCandidates(id),
-      fetchPlan(id).catch(() => null),
-      loadBlocks()
+      nativePlanTask
     ])
+    if (nativeResult.error) {
+      if (!(nativeResult.error instanceof ApiError) || nativeResult.error.status !== 404) throw nativeResult.error
+      nativeMode.value = false
+    } else {
+      nativeMode.value = true
+    }
+    const saved = nativeMode.value ? null : await fetchPlan(id).catch((error) => {
+      if (error instanceof ApiError && error.status === 409) throw error
+      return null
+    })
     candidates.value = data
+    void loadBlocks()
 
     //: 主题：存档 plan 里记着的那一份优先；没有就沿用清单给的默认主题。
     const fallback = await templatesTask
-    const wanted = (saved?.theme ?? '') || fallback
+    const nativePlan = nativeResult.value?.plan ?? null
+    const wanted = (nativePlan?.template ?? saved?.theme ?? '') || fallback
     templateId.value = wanted || ''
     if (wanted) await loadCatalog(wanted)
 
     //: 版式：存档 plan 归一化后直接用。空 plan（什么都没改）也照常解析 ——
     //: 那正好是「照主题原本的样子」，右栏必须有东西可看。
-    plan.value = saved ? normalizePlan(saved, templateId.value) : emptyPlan(templateId.value)
+    plan.value = nativeMode.value
+      ? toEditorPlan(nativePlan, templateId.value)
+      : (saved ? normalizePlan(saved, templateId.value) : emptyPlan(templateId.value))
     await loadLayoutNow()
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
@@ -968,7 +1032,11 @@ async function onAnalysisCreated(id: string) {
   cancelSaveTimer()
   try {
     const copiedPlan = touched.value ? normalizePlan(plan.value, templateId.value) : null
-    await savePlan(id, copiedPlan)
+    if (nativeMode.value) {
+      await saveAnalysisPlan(id, copiedPlan ? toNativePlan(copiedPlan, templateId.value, catalog.value) : null)
+    } else {
+      await savePlan(id, copiedPlan)
+    }
     dirtyParams.value = []
     await router.push('/select/' + encodeURIComponent(id))
   } catch (cause) {
@@ -1005,7 +1073,11 @@ async function flushSave() {
   try {
     //: 什么都没改就存 null：后端会把旧 plan 删掉，报告回到主题原本的样子。
     const payload = touched.value ? normalizePlan(plan.value, templateId.value) : null
-    await savePlan(reportId.value, payload)
+    if (nativeMode.value) {
+      await saveAnalysisPlan(reportId.value, payload ? toNativePlan(payload, templateId.value, catalog.value) : null)
+    } else {
+      await savePlan(reportId.value, payload)
+    }
     savedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
   } catch (err) {
     saveError.value = '取舍没存上：' + (err instanceof Error ? err.message : String(err))

@@ -277,7 +277,7 @@ export async function exportTemplateHtml(
  */
 export async function previewHtml(
   id: string,
-  plan: Plan | null | undefined,
+  plan: Plan | NativePlan | null | undefined,
   template = '',
   signal?: AbortSignal
 ): Promise<string> {
@@ -314,7 +314,7 @@ export async function previewHtml(
  */
 export async function fetchLayout(
   id: string,
-  plan: Plan | null | undefined,
+  plan: Plan | NativePlan | null | undefined,
   template = '',
   signal?: AbortSignal
 ): Promise<LayoutResult> {
