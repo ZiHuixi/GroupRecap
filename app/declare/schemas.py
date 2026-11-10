@@ -121,6 +121,22 @@ _SCHEMAS.update({
     "word.cloud/main": OutputSchema(obj(sample=TEXT, topSenderPid=PERSON), facts=obj(truncated=BOOLEAN, totalOccurrences=INTEGER)),
     "word.cloud/dedup": OutputSchema(obj(sample=TEXT, topSenderPid=PERSON), facts=obj(truncated=BOOLEAN, totalOccurrences=INTEGER)),
 })
+for _domain, _ids in {
+    "cmp": ("stability", "imageTextRatio", "dayNight"),
+    "emoji": ("count",), "emote": ("count",), "face": ("count",), "market": ("count",),
+    "media": ("space", "imageCount"),
+    "meme": ("repeatFollowers", "repeatInitiators"),
+    "pack": ("count", "people", "solo", "density"),
+    "person": ("ghost", "robotLike"),
+    "rec": ("copyPaste", "repetitive", "imageBurst", "floodKing", "sameMillisecond"),
+    "rel": ("ignored", "chain", "selfReply", "pet", "replyTendency"),
+    "social": ("pagerank", "cited", "bridge", "forward", "replySent", "replyRecv", "atSent", "atRecv", "linkCount", "interactSent", "interactRecv"),
+    "topic": ("question",),
+    "word": ("density", "repeatInMsg", "punctOnly"),
+}.items():
+    for _id in _ids:
+        _SCHEMAS[f"{_domain}.{_id}/main"] = OutputSchema()
+
 SCHEMAS = MappingProxyType(_SCHEMAS)
 
 

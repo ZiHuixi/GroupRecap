@@ -6,6 +6,8 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..people import write_people, write_unavailable
+
 from ..context import (
     InsightContext,
     _day_of_month,
@@ -17,8 +19,6 @@ from ..context import (
     fmt_num,
     is_question,
     pairs_payload,
-    rank_payload,
-    rank_rows,
     ratio,
     record_payload,
     register_item,
@@ -56,8 +56,8 @@ def _month_champions(ctx: InsightContext) -> List[Tuple[int, str, int]]:
     return champions
 
 
-@register_item("cmp.stability", layer="stats")
-def _stability(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("cmp.stability", layer="stats", native=True)
+def _stability(ctx: InsightContext, out) -> None:
     """每个月的前几名换了几拨人。"""
 
     by_month: Dict[int, Counter] = defaultdict(Counter)
@@ -66,7 +66,8 @@ def _stability(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if key:
             by_month[_month_of_day(day)][key] += 1
     if not by_month:
-        return None
+        write_unavailable(ctx, out)
+        return
     appearances: Counter = Counter()
     months = 0
     for month, counts in sorted(by_month.items()):
@@ -77,8 +78,9 @@ def _stability(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         for key, _value in ordered:
             appearances[key] += 1
     if not appearances:
-        return None
-    rows = rank_rows(ctx, dict(appearances), unit="个月", top=20)
+        write_unavailable(ctx, out)
+        return
+    write_people(ctx, out, dict(appearances), unit="个月")
     full = sum(1 for value in appearances.values() if value == months)
     note = "每月前 %d 名：%d 个月里出现过 %d 人，其中 %d 人月月上榜" % (
         ctx.param('threshold.cmp.stability_top'),
@@ -86,7 +88,7 @@ def _stability(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         len(appearances),
         full,
     )
-    return rank_payload(rows, unit="个月", note=note, total=months)
+    out.facts("main", note=note, total=months)
 
 
 @register_item("cmp.oneDayKing", layer="stats", attach=True)
@@ -123,8 +125,8 @@ def _one_day_king(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     )
 
 
-@register_item("cmp.imageTextRatio", layer="stats", attach=True)
-def _image_text_ratio(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("cmp.imageTextRatio", layer="stats", attach=True, native=True)
+def _image_text_ratio(ctx: InsightContext, out) -> None:
     """图多还是字多。"""
 
     floor = max(5, sample_min(ctx))
@@ -136,8 +138,9 @@ def _image_text_ratio(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         visual = bucket.images + bucket.stickers + bucket.faces + bucket.market_faces
         scored[key] = ratio(visual, bucket.count)
     if not scored:
-        return None
-    rows = rank_rows(ctx, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), top=20, min_n=floor)
+        write_unavailable(ctx, out)
+        return
+    write_people(ctx, out, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), min_n=floor)
     overall = ratio(
         sum(
             bucket.images + bucket.stickers + bucket.faces + bucket.market_faces
@@ -146,11 +149,11 @@ def _image_text_ratio(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         ctx.total,
     )
     note = "带图（含贴纸与 QQ 表情）的消息 ÷ 总条数；全群 %.1f%%" % (overall * 100.0)
-    return rank_payload(rows, unit="%", note=note, total=len(scored))
+    out.facts("main", note=note, total=len(scored))
 
 
-@register_item("cmp.dayNight", layer="stats", attach=True)
-def _day_night(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("cmp.dayNight", layer="stats", attach=True, native=True)
+def _day_night(ctx: InsightContext, out) -> None:
     """白天说话多还是夜里多。"""
 
     floor = max(5, sample_min(ctx))
@@ -161,11 +164,13 @@ def _day_night(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             continue
         scored[key] = ratio(bucket.nights, bucket.count)
     if not scored:
-        return None
-    rows = rank_rows(ctx, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), top=20, min_n=floor)
+        write_unavailable(ctx, out)
+        return
+    write_people(ctx, out, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), min_n=floor)
     nights = sum(bucket.nights for bucket in ctx.per.values())
-    note = "0–5 点发言 ÷ 总条数；全群 %.1f%%" % (ratio(nights, ctx.total) * 100.0)
-    return rank_payload(rows, unit="%", note=note, total=len(scored))
+    note = "%d–%d 点（终点不含）发言 ÷ 总条数；全群 %.1f%%" % (
+        ctx.param("night.start_hour"), ctx.param("night.end_hour"), ratio(nights, ctx.total) * 100.0)
+    out.facts("main", note=note, total=len(scored))
 
 
 @register_item("cmp.monthlyChampion", layer="stats")

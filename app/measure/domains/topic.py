@@ -7,6 +7,8 @@ import math
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..people import write_people, write_unavailable
+
 from ..context import (
     InsightContext,
     _month_of_day,
@@ -22,8 +24,6 @@ from ..context import (
     keyed_rows,
     median,
     pairs_payload,
-    rank_payload,
-    rank_rows,
     ratio,
     record_payload,
     register_item,
@@ -195,8 +195,8 @@ def _surge(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     )
 
 
-@register_item("topic.question", layer="stats", attach=True)
-def _question(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("topic.question", layer="stats", attach=True, native=True)
+def _question(ctx: InsightContext, out) -> None:
     """谁最爱提问。"""
 
     asked: Counter = Counter()
@@ -205,15 +205,17 @@ def _question(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if key and is_question(msg.text):
             asked[key] += 1
     if not asked:
-        return None
+        write_unavailable(ctx, out)
+        return
     floor = max(3, sample_min(ctx) // 2)
     ctx.declare_floor(floor)
     scored = {key: value for key, value in asked.items() if value >= floor}
     if not scored:
-        return None
-    rows = rank_rows(ctx, scored, unit="次", top=20, min_n=floor, n_of=lambda key: asked.get(key, 0))
+        write_unavailable(ctx, out)
+        return
+    write_people(ctx, out, scored, unit="次", min_n=floor, n_of=lambda key: asked.get(key, 0))
     note = "提问 = 含问号，或以句首/句尾疑问词开头结尾（只数问号会漏掉大部分）；全群 %d 条提问" % sum(asked.values())
-    return rank_payload(rows, unit="次", note=note, total=sum(asked.values()))
+    out.facts("main", note=note, total=sum(asked.values()))
 
 
 @register_item("topic.answerRate", layer="stats")

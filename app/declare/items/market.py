@@ -2,7 +2,7 @@
 from ..item import ItemDecl, OutputDecl
 
 ITEMS = (
-    ItemDecl(id='market.count', name='按商城表情次数', desc='谁发的商城表情最多', domain='market', grade='一档', cost='<1ms', layer='stats', sources=('messages',), params=(), outputs={'main': OutputDecl(subject='person', prim='rank', schema='market.count/main', format={'unit': '次'}, rule={'rank': 'desc', 'filter': 'nonzero'})}),
+    ItemDecl(id='market.count', name='按商城表情次数', desc='谁发的商城表情最多', domain='market', grade='一档', cost='<1ms', layer='stats', sources=('messages',), params=(), outputs={'main': OutputDecl(subject='person', prim='rank', schema='market.count/main', schemaRevision=2, format={'unit': '次'}, rule={'rank': 'desc', 'filter': 'nonzero'})}),
     ItemDecl(id='market.top', name='最常用商城表情', desc='哪个商城表情用得最多', domain='market', grade='二档', cost='<10ms', layer='stats', sources=('messages',), params=(), outputs={'main': OutputDecl(subject='person', prim='rank', schema='market.top/main', format={'unit': '次'}, rule={'rank': 'desc', 'filter': 'nonzero'})}),
     ItemDecl(id='market.package', name='商城表情出处', desc='这些商城表情都来自哪些表情包', domain='market', grade='二档', cost='<10ms', layer='stats', sources=('messages',), params=(), outputs={'main': OutputDecl(subject='group', prim='dist', schema='market.package/main', format={'unit': '次'}, rule={'rank': 'none', 'filter': 'all'}), 'personal': OutputDecl(subject='person', prim='person', schema='market.package/personal', format={'unit': '次'}, rule={'rank': 'desc', 'filter': 'all'})}),
 )

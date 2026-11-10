@@ -15,6 +15,8 @@ from collections import Counter, defaultdict
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..people import write_people, write_unavailable
+
 from ..context import (
     InsightContext,
     dist_payload,
@@ -23,7 +25,6 @@ from ..context import (
     pairs_payload,
     person_payload,
     rank_payload,
-    rank_rows,
     ratio,
     register_item,
     sample_min,
@@ -108,22 +109,18 @@ def _per_key(ctx: InsightContext) -> Dict[str, Dict[str, Any]]:
     return per
 
 
-@register_item("pack.count", layer="stats", attach=True)
-def _count(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("pack.count", layer="stats", attach=True, native=True)
+def _count(ctx: InsightContext, out) -> None:
     """按表情包发送次数：谁发的表情包最多。"""
 
     per_key = _per_key(ctx)
     scored = {key: float(item["count"]) for key, item in per_key.items()}
-    rows = rank_rows(ctx, scored, unit="次", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit="次")
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
     total = int(sum(scored.values()))
-    return rank_payload(
-        rows,
-        unit="次",
-        note="全群 %d 次表情包，%d 张不同的图" % (total, len(_per_md5(ctx))),
-        total=len(rows),
-    )
+    out.facts("main", note="全群 %d 次表情包，%d 张不同的图" % (total, len(_per_md5(ctx))), total=positive_count)
 
 
 @register_item("pack.inventory", layer="stats")
@@ -158,27 +155,24 @@ def _inventory(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     )
 
 
-@register_item("pack.people", layer="stats")
-def _people(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("pack.people", layer="stats", native=True)
+def _people(ctx: InsightContext, out) -> None:
     """每人库存：谁手里的表情包最多。"""
 
     per_key = _per_key(ctx)
     if not per_key:
-        return None
+        write_unavailable(ctx, out)
+        return
     scored = {key: float(len(item["md5"])) for key, item in per_key.items()}
-    rows = rank_rows(ctx, scored, unit="张", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit="张")
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
     counts = sorted((len(item["md5"]) for item in per_key.values()), reverse=True)
     mid = median([float(value) for value in counts])
     single = sum(1 for value in counts if value == 1)
-    return rank_payload(
-        rows,
-        unit="张",
-        note="%d 人用过表情包；最多 %d 张、中位 %.0f 张、%d 人只有 1 张"
-        % (len(counts), counts[0], mid, single),
-        total=len(rows),
-    )
+    out.facts("main", note="%d 人用过表情包；最多 %d 张、中位 %.0f 张、%d 人只有 1 张"
+        % (len(counts), counts[0], mid, single), total=positive_count)
 
 
 @register_item("pack.top", layer="stats")
@@ -255,33 +249,31 @@ def _reuse(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     )
 
 
-@register_item("pack.solo", layer="stats")
-def _solo(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("pack.solo", layer="stats", native=True)
+def _solo(ctx: InsightContext, out) -> None:
     """独占表情包：谁手里那些只有自己在用的表情包最多。"""
 
     per_md5 = _per_md5(ctx)
     if not per_md5:
-        return None
+        write_unavailable(ctx, out)
+        return
     solo_count: Counter = Counter()
     for _md5, item in per_md5.items():
         if len(item["keys"]) == 1:
             key = next(iter(item["keys"]))
             solo_count[key] += 1
     if not solo_count:
-        return None
+        write_unavailable(ctx, out)
+        return
     scored = {key: float(value) for key, value in solo_count.items()}
-    rows = rank_rows(ctx, scored, unit="张", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit="张")
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
     solo_total = sum(solo_count.values())
     distinct = len(per_md5)
-    return rank_payload(
-        rows,
-        unit="张",
-        note="全群 %d 张里有 %d 张（%.1f%%）只有一个人用过"
-        % (distinct, solo_total, ratio(solo_total, distinct) * 100.0),
-        total=len(rows),
-    )
+    out.facts("main", note="全群 %d 张里有 %d 张（%.1f%%）只有一个人用过"
+        % (distinct, solo_total, ratio(solo_total, distinct) * 100.0), total=positive_count)
 
 
 @register_item("pack.spread", layer="stats")
@@ -338,13 +330,14 @@ def _spread(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     )
 
 
-@register_item("pack.density", layer="stats")
-def _density(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("pack.density", layer="stats", native=True)
+def _density(ctx: InsightContext, out) -> None:
     """表情包密度：他发的消息里含表情包的占几成。"""
 
     per_key = _per_key(ctx)
     if not per_key:
-        return None
+        write_unavailable(ctx, out)
+        return
     scored: Dict[str, float] = {}
     # 门槛必须按「发言条数」筛人，不能塞进 rank_rows 的 min_value ——
     # 密度是 0~1 的小数，拿 34 去筛会把所有人都筛掉（实测整项空产出）。
@@ -355,24 +348,13 @@ def _density(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if bucket is None or bucket.count < floor:
             continue
         scored[key] = ratio(float(item["count"]), float(bucket.count))
-    rows = rank_rows(
-        ctx,
-        scored,
-        unit="",
-        top=30,
-        min_n=floor,
-        fmt=lambda value: "%.1f%%" % (value * 100.0),
-    )
-    if not rows:
+    write_people(ctx, out, scored, unit="", min_n=floor, fmt=lambda value: "%.1f%%" % (value * 100.0))
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
     values = sorted(scored.values())
-    return rank_payload(
-        rows,
-        unit="",
-        note="分母是该人全部消息条数；%d 人发过表情包，中位 %.1f%%、最高 %.1f%%"
-        % (len(values), median(values) * 100.0, values[-1] * 100.0),
-        total=len(rows),
-    )
+    out.facts("main", note="分母是该人全部消息条数；%d 人发过表情包，中位 %.1f%%、最高 %.1f%%"
+        % (len(values), median(values) * 100.0, values[-1] * 100.0), total=positive_count)
 
 
 @register_item("pack.favorite", layer="stats")

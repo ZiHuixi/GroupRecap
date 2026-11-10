@@ -8,6 +8,8 @@ from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.measure.toolkit.emoji import clusters
+from ..people import write_people, write_unavailable
+
 from ..context import (
     InsightContext,
     fmt_num,
@@ -133,8 +135,8 @@ def _same_second(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     )
 
 
-@register_item("rec.copyPaste", layer="stats", attach=True)
-def _copy_paste(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("rec.copyPaste", layer="stats", attach=True, native=True)
+def _copy_paste(ctx: InsightContext, out) -> None:
     """把同一段话反复发的人。"""
 
     groups: Dict[str, List[int]] = defaultdict(list)
@@ -145,7 +147,8 @@ def _copy_paste(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         groups[_digest(text)].append(index)
     repeats = {digest: indexes for digest, indexes in groups.items() if len(indexes) >= ctx.param('threshold.rec.copy_min_hits')}
     if not repeats:
-        return None
+        write_unavailable(ctx, out)
+        return
     per_sender: Counter = Counter()
     for digest, indexes in repeats.items():
         for index in indexes:
@@ -153,8 +156,9 @@ def _copy_paste(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             if key:
                 per_sender[key] += 1
     if not per_sender:
-        return None
-    rows = rank_rows(ctx, dict(per_sender), unit="条", top=20)
+        write_unavailable(ctx, out)
+        return
+    write_people(ctx, out, dict(per_sender), unit="条")
     biggest = max(repeats.items(), key=lambda kv: (len(kv[1]), kv[0]))
     note = "正文 ≥%d 字且被发过 ≥%d 次的段子：%d 组；最大一组 %d 条「%s」" % (
         ctx.param('threshold.rec.copy_min_chars'),
@@ -163,11 +167,11 @@ def _copy_paste(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         len(biggest[1]),
         ctx.messages[biggest[1][0]].text.strip()[:40],
     )
-    return rank_payload(rows, unit="条", note=note, total=len(repeats))
+    out.facts("main", note=note, total=len(repeats))
 
 
-@register_item("rec.repetitive", layer="stats", attach=True)
-def _repetitive(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("rec.repetitive", layer="stats", attach=True, native=True)
+def _repetitive(ctx: InsightContext, out) -> None:
     """重复内容占比最高的人。"""
 
     unique: Dict[str, set] = defaultdict(set)
@@ -185,10 +189,11 @@ def _repetitive(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         distinct = len(unique.get(key) or ())
         scored[key] = 1.0 - ratio(distinct, bucket.count)
     if not scored:
-        return None
-    rows = rank_rows(ctx, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), top=20, min_n=floor)
+        write_unavailable(ctx, out)
+        return
+    write_people(ctx, out, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), min_n=floor)
     note = "重复率 = 1 − 不同正文条数 ÷ 总条数；只算发言 ≥%d 条的人" % floor
-    return rank_payload(rows, unit="%", note=note, total=len(scored))
+    out.facts("main", note=note, total=len(scored))
 
 
 @register_item("rec.topText", layer="stats")
@@ -249,8 +254,8 @@ def _emoji_bomb(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     return payload
 
 
-@register_item("rec.imageBurst", layer="stats", attach=True)
-def _image_burst(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("rec.imageBurst", layer="stats", attach=True, native=True)
+def _image_burst(ctx: InsightContext, out) -> None:
     """连续发图最多的人。"""
 
     bursts: Counter = Counter()
@@ -276,19 +281,20 @@ def _image_burst(ctx: InsightContext) -> Optional[Dict[str, Any]]:
                 best_run = total
                 best_key = key
     if not bursts:
-        return None
-    rows = rank_rows(ctx, dict(bursts), unit="次", top=20)
+        write_unavailable(ctx, out)
+        return
+    write_people(ctx, out, dict(bursts), unit="次")
     note = "%d 秒内连发 ≥%d 张图算一次；最猛的一次 %d 张（%s）" % (
         ctx.param('threshold.rec.burst_window_seconds'),
         ctx.param('threshold.rec.burst_min_images'),
         best_run,
         ctx.name_of(best_key),
     )
-    return rank_payload(rows, unit="次", note=note, total=sum(bursts.values()))
+    out.facts("main", note=note, total=sum(bursts.values()))
 
 
-@register_item("rec.floodKing", layer="stats", attach=True)
-def _flood_king(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("rec.floodKing", layer="stats", attach=True, native=True)
+def _flood_king(ctx: InsightContext, out) -> None:
     """一口气连发最多条的人。"""
 
     best_run = 0
@@ -311,18 +317,19 @@ def _flood_king(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     if current_run >= ctx.param('threshold.rec.flood_king_min_run') and current_key:
         runs[current_key] += 1
     if not runs:
-        return None
-    rows = rank_rows(ctx, dict(runs), unit="段", top=20)
+        write_unavailable(ctx, out)
+        return
+    write_people(ctx, out, dict(runs), unit="段")
     note = "单人连续发言 ≥%d 条算一段（不限间隔）；最长一段 %d 连（%s）" % (
         ctx.param('threshold.rec.flood_king_min_run'),
         best_run,
         ctx.name_of(best_key),
     )
-    return rank_payload(rows, unit="段", note=note, total=sum(runs.values()))
+    out.facts("main", note=note, total=sum(runs.values()))
 
 
-@register_item("rec.sameMillisecond", layer="stats")
-def _same_millisecond(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("rec.sameMillisecond", layer="stats", native=True)
+def _same_millisecond(ctx: InsightContext, out) -> None:
     """相邻两条时间戳一模一样。"""
 
     counts: Counter = Counter()
@@ -334,10 +341,11 @@ def _same_millisecond(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             if key:
                 counts[key] += 1
     if not total:
-        return None
-    rows = rank_rows(ctx, dict(counts), unit="次", top=20)
+        write_unavailable(ctx, out)
+        return
+    write_people(ctx, out, dict(counts), unit="次")
     note = "相邻两条消息时间戳完全相同：共 %d 次（导出精度可能影响这个数）" % total
-    return rank_payload(rows, unit="次", note=note, total=total)
+    out.facts("main", note=note, total=total)
 
 
 # ---------------------------------------------------------------- 个人投影

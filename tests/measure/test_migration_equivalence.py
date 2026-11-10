@@ -1,5 +1,6 @@
 """Compare real calculators against the migration source on synthetic corpus."""
 from pathlib import Path
+from types import SimpleNamespace
 
 from app.declare.registry import ITEMS_BY_ID
 from app.ingest.identity import build_identity_index
@@ -7,6 +8,7 @@ from app.ingest.qce import load_export
 from app.measure.analysis import AnalysisSession
 from app.measure.emit import Emit
 from app.measure import runtime
+from app.declare.schemas import SCHEMAS
 from app.pipeline import AnalyzeOptions, run_analysis
 
 
@@ -56,3 +58,47 @@ def test_existing_personal_numeric_facts_and_distributions_survive(monkeypatch):
     assert all(row["status"] == "ok" for row in direct_snapshot["results"].values()), session.engine.errors
     for key in direct:
         assert direct_snapshot["measures"][key] == snapshot["measures"][key]
+
+
+def test_simple_personal_writers_preserve_cells_without_payload_or_ledger_helpers(monkeypatch):
+    import importlib
+    from app.measure.context import InsightContext
+    path = Path(__file__).resolve().parents[2] / "templates/_toolkit/dataset/corpus.json"
+    original = run_analysis(str(path), options=AnalyzeOptions(with_avatars=False, avatar_source="none", with_candidates=False))
+    export = load_export(str(path))
+    session = AnalysisSession(export, build_identity_index(export.messages), "synthetic-corpus")
+    items = [item.id for item in ITEMS_BY_ID.values() if item.outputs["main"].schema in SCHEMAS
+             and len(item.outputs) == 1 and SCHEMAS[item.outputs["main"].schema].facts.fields == SCHEMAS["social.forward/main"].facts.fields
+             and item.domain not in ("time", "msg", "group", "qa", "word")]
+    # Include the simple word writers, excluding the cloud's distinct fact schema.
+    items += ["word.density", "word.repeatInMsg", "word.punctOnly"]
+    # The old report's sender message_count includes messages later filtered out;
+    # default n was taken from the calculator's selected message set instead.
+    counts = {row["pid"]: row["messages"] for row in session.roster() if row["messages"]}
+    context = SimpleNamespace(_ledger=original.ledger, _floors={}, keys_of=lambda: list(counts),
+                              count_of=lambda key: counts.get(key, 0))
+    snapshot = session.run("simple-person-facts", item_ids=items)
+    for item_id in items:
+        writer = Emit(ITEMS_BY_ID[item_id], snapshot["roster"])
+        payload = original.report["blocks"]["items"].get(item_id, {}).get("payload")
+        runtime.emit_calculator_result(context, writer, payload)
+        expected = writer.commit()[0]
+        if item_id == "cmp.dayNight":
+            # This explanatory string now reflects effective hours; cells and
+            # the participant count must still match the original calculation.
+            note = snapshot["measures"][item_id]["main"]["facts"]["note"]
+            assert note.startswith("0–6 点（终点不含）")
+            expected["main"]["facts"]["note"] = note
+        assert snapshot["measures"][item_id] == expected, item_id
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Direct personal calculations must not build rankings or a ledger")
+    monkeypatch.setattr(InsightContext, "offer", forbidden)
+    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden)
+    for domain in {key.split(".")[0] for key in items}:
+        module = importlib.import_module("app.measure.domains." + domain)
+        for name in ("rank_rows", "rank_payload"):
+            if hasattr(module, name):
+                monkeypatch.setattr(module, name, forbidden)
+    independent = session.run("independent-simple-person-facts", item_ids=items)
+    assert all(value["status"] == "ok" for value in independent["results"].values()), session.engine.errors

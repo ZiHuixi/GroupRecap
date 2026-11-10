@@ -14,13 +14,14 @@ import re
 from collections import Counter
 from typing import Any, Dict, List, Optional
 
+from ..people import write_people
+
 from ..context import (
     InsightContext,
     dist_payload,
     entropy,
     gini,
     rank_payload,
-    rank_rows,
     ratio,
     register_item,
 )
@@ -156,24 +157,20 @@ def _own_diversity(ctx: InsightContext, key: str):
     return spread, text, {"distinct": len(counts), "total": int(sum(counts.values()))}
 
 
-@register_item("face.count", layer="stats", attach=True)
-def _count(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("face.count", layer="stats", attach=True, native=True)
+def _count(ctx: InsightContext, out) -> None:
     """按自带表情次数：谁发的 QQ 小黄脸最多。"""
 
     scored: Dict[str, float] = {}
     for key, bucket in ctx.per.items():
         if bucket.faces > 0:
             scored[key] = float(bucket.faces)
-    rows = rank_rows(ctx, scored, unit="次", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit="次")
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
     total = int(sum(scored.values()))
-    return rank_payload(
-        rows,
-        unit="次",
-        note="全群 %d 次 QQ 自带表情，%d 种" % (total, len(_face_counts(ctx))),
-        total=len(rows),
-    )
+    out.facts("main", note="全群 %d 次 QQ 自带表情，%d 种" % (total, len(_face_counts(ctx))), total=positive_count)
 
 
 @register_item("face.top", layer="stats")
