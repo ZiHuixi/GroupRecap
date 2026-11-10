@@ -10,6 +10,7 @@ from app.measure.emit import Emit
 from app.measure import runtime
 from app.declare.schemas import SCHEMAS
 from app.pipeline import AnalyzeOptions, run_analysis
+from tests.measure.test_text_alignment import CORRECTED_WORD_ITEMS, assert_word_source_alignment
 
 
 def test_existing_personal_numeric_facts_and_distributions_survive(monkeypatch):
@@ -21,12 +22,17 @@ def test_existing_personal_numeric_facts_and_distributions_survive(monkeypatch):
     assert len(snapshot["results"]) == 207
     assert all(row["status"] == "ok" for row in snapshot["results"].values()), session.engine.errors
     for item_id, ledger in original.ledger.items():
+        if item_id in CORRECTED_WORD_ITEMS:
+            # The old positional join attributed text tokens to image senders.
+            # These corrected values are checked against source identities below.
+            continue
         item = ITEMS_BY_ID[item_id]
         output_id = "main" if item.outputs["main"].subject == "person" else "personal"
         rows = snapshot["measures"][item_id][output_id]["rows"]
         for pid, value in ledger.get("v", {}).items():
             if value is not None:
                 assert rows[pid].get("v") == value, (item_id, pid)
+    assert_word_source_alignment(snapshot, session)
     for pid, shape in original.shape.items():
         for item_id, key in (("time.hour", "hour"), ("time.weekday", "week")):
             assert snapshot["measures"][item_id]["personal"]["rows"][pid]["x"]["bins"] == shape[key]
@@ -71,8 +77,8 @@ def test_simple_personal_writers_preserve_cells_without_payload_or_ledger_helper
              and len(item.outputs) == 1 and SCHEMAS[item.outputs["main"].schema].facts.fields == SCHEMAS["social.forward/main"].facts.fields
              and not SCHEMAS[item.outputs["main"].schema].extra.fields
              and item.domain not in ("time", "msg", "group", "qa", "word")]
-    # Include the simple word writers, excluding the cloud's distinct fact schema.
-    items += ["word.density", "word.repeatInMsg", "word.punctOnly"]
+    # Word ownership corrections have independent source-identity fixtures;
+    # they intentionally differ from the old positional join.
     # The old report's sender message_count includes messages later filtered out;
     # default n was taken from the calculator's selected message set instead.
     counts = {row["pid"]: row["messages"] for row in session.roster() if row["messages"]}

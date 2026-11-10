@@ -25,7 +25,7 @@ from ..context import (
     sample_min,
 )
 
-from ..projection import hand, own_messages
+from ..projection import hand, own_messages, aligned_texts, aligned_tokens
 
 #: 实词密度：分词后非标点 token 数 ÷ 汉字数；低于这个字数不判（一条「哈哈哈」
 #: 的分词结果没有统计意义）。
@@ -94,11 +94,10 @@ def _density(ctx: InsightContext, out) -> None:
     scored: Dict[str, Any] = {}
     cjk: Counter = Counter()
     tokens: Counter = Counter()
-    for index, items in enumerate(ctx.tokens):
+    for index, text, items in aligned_tokens(ctx):
         key = ctx.keys[index]
         if not key:
             continue
-        text = ctx.texts[index] if ctx.texts else ""
         cjk[key] += cjk_count(text)
         tokens[key] += sum(1 for item in items if item and not is_punct_only(item))
     for key, chars in cjk.items():
@@ -126,7 +125,7 @@ def _repeat_in_msg(ctx: InsightContext, out) -> None:
         return
     hits: Counter = Counter()
     total_hits = 0
-    for index, items in enumerate(ctx.tokens):
+    for index, text, items in aligned_tokens(ctx):
         key = ctx.keys[index]
         if not key:
             continue
@@ -153,7 +152,7 @@ def _punct_only(ctx: InsightContext, out) -> None:
         return
     hits: Counter = Counter()
     total_hits = 0
-    for index, text in enumerate(ctx.texts):
+    for index, text in aligned_texts(ctx):
         key = ctx.keys[index]
         if not key or not text:
             continue
@@ -254,7 +253,7 @@ def _habit(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     freq = ctx.word_freq
     total_freq = sum(freq.values()) or 1
     person_freq: Dict[str, Counter] = defaultdict(Counter)
-    for index, items in enumerate(ctx.tokens):
+    for index, text, items in aligned_tokens(ctx):
         key = ctx.keys[index]
         if not key:
             continue
@@ -353,7 +352,7 @@ def _punct_persona(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     vectors: List[List[float]] = []
     by_key: Dict[str, Counter] = {}
     chars_by_key: Counter = Counter()
-    for index, text in enumerate(ctx.texts):
+    for index, text in aligned_texts(ctx):
         key = ctx.keys[index]
         if not key:
             continue
