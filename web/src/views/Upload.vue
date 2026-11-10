@@ -5,8 +5,8 @@
 //   2) 原始 QCE 导出 → Analysis v2，订阅进度，再读取报告视图。
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { deleteReport, fetchReport, fetchReports, looksLikeReport, readFileText, type PrivacyMode, type ProgressEvent, type ReportSummary } from '../api/reports'
-import { cancelAnalysis, fetchAnalysisCatalog, startAnalysis, streamAnalysisProgress } from '../api/analysis'
+import { deleteReport, fetchReports, looksLikeReport, readFileText, type PrivacyMode, type ProgressEvent, type ReportSummary } from '../api/reports'
+import { cancelAnalysis, fetchAnalysisCatalog, fetchAnalysisReport, startAnalysis, streamAnalysisProgress } from '../api/analysis'
 import { fetchParamSchema } from '../api/params'
 import ItemParametersBox from '../components/edit/ItemParametersBox.vue'
 //: reportId 特意跟本地的同名 ref 区分开：本地那个只记「这次上传产生的 id」，
@@ -191,7 +191,7 @@ async function openHistory(item: ReportSummary) {
   busy.value = true
   errorMsg.value = ''
   try {
-    const report = await fetchReport(item.id)
+    const report = await fetchAnalysisReport(item.id)
     await openReport(report, 'api', item.id)
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : String(err)
@@ -393,7 +393,7 @@ async function start() {
         stage.value = '取回报告'
         progress.value = Math.max(progress.value, 0.98)
         try {
-          const report = await fetchReport(id)
+          const report = await fetchAnalysisReport(id)
           cancelStream = null
           await openReport(report, 'api', id, 'analyze')
         } catch (err) {

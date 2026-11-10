@@ -29,8 +29,8 @@ import {
   words
 } from '../store'
 import { exportTemplateHtml } from '../api/templates'
-import { fetchReport, fetchReports } from '../api/reports'
-import { fetchAnalyses, fetchNativeReport, fetchReportWords, mergeWords } from '../api/analysis'
+import { fetchReports } from '../api/reports'
+import { fetchAnalyses, fetchAnalysisReport, fetchReportWords, mergeWords } from '../api/analysis'
 import { generateCopy } from '../api/ai'
 import { revealExport } from '../api/export'
 import type { MemeItem, WordPair } from '../types'
@@ -96,11 +96,6 @@ async function latestSavedId(): Promise<string> {
   return list.reports.find((item) => item.exists)?.id ?? ''
 }
 
-async function loadSavedReport(id: string) {
-  const native = await fetchNativeReport(id)
-  return native ?? await fetchReport(id)
-}
-
 /**
  * 报告页取数。四条路，按「地址里有没有 id」分成两组：
  *
@@ -139,7 +134,7 @@ async function ensureReport() {
         return
       }
       // ② 按 id 取。失败就留在本页报错，不换一份来糊弄
-      const data = await loadSavedReport(id)
+      const data = await fetchAnalysisReport(id)
       setReport(data, 'api', id)
       loadedId.value = id
       void loadExtras()
@@ -159,7 +154,7 @@ async function ensureReport() {
     // ④ 刷新 / 直接访问：落到后端最近一份
     const latest = await latestSavedId()
     if (latest) {
-      const data = await loadSavedReport(latest)
+      const data = await fetchAnalysisReport(latest)
       //: 先落 store 再改地址：地址一变会再触发一次 ensureReport，那时 loadedId
       //: 已等于 latest，走最上面的短路分支，不会再拉第二遍
       setReport(data, 'api', latest)
@@ -442,7 +437,7 @@ async function exportTemplate(templateId: string) {
     setTimeout(() => (pngOk.value = ''), 8000)
     //: 后端已把取舍后的版本写回 reports/<id>.json，本页拿的还是定稿前的内存态
     try {
-      const fresh = await loadSavedReport(reportId.value)
+      const fresh = await fetchAnalysisReport(reportId.value)
       setReport(fresh, 'api', reportId.value)
     } catch {
       /* 刷新失败不影响「文件已经导出去了」这个事实，不覆盖成功提示 */

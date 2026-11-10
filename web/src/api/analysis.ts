@@ -1,7 +1,7 @@
 // analysis: HTTP resource functions and their response readers.
 import type { BlockCatalog, BlockItem, BlockSpec, PersonCell, PersonDetail, PersonGroup, PersonList, PersonRow, PersonShape, PersonSpec, Report, Sender, TopWord, WordPair } from '../types'
 import { API_BASE, ApiError, asRecord, readError, requestJSON } from './http'
-import { looksLikeReport, streamProgress } from './reports'
+import { fetchReport, looksLikeReport, streamProgress } from './reports'
 import type { ProgressEvent } from './reports'
 import { fetchAddressing } from './settings'
 import type { Analysis, AnalysisBlocks, AnalysisCatalog, AnalysisPerson, AnalysisPersonGroup, AnalysisSummary, AnalysisTask, InputSettings, ItemParams, Member, Privacy } from '../types/analysis'
@@ -190,6 +190,11 @@ export async function fetchNativeReport(id: string): Promise<Report | null> {
     avatars
   }
   return report
+}
+
+/** Prefer the native Analysis v2 view while preserving historical report reads. */
+export async function fetchAnalysisReport(id: string): Promise<Report> {
+  return await fetchNativeReport(id) ?? await fetchReport(id)
 }
 
 export function fetchAnalysisRoster(id: string): Promise<{
