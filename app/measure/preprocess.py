@@ -158,11 +158,20 @@ class Preprocessing:
         if only:
             included = {uin if uin in self.identity.senders else self.identity.key_of_uin(uin) for uin in only}
             excluded.update(set(self.identity.senders) - included)
+        # Event analyses need system/recalled messages before message-type
+        # preprocessing, but still share the report's date and member universe.
+        def visible_event(message):
+            if message.interact is not None:
+                participants = {self.identity.uid_to_key.get(uid) for uid in
+                                (message.interact.from_uid, message.interact.to_uid)}
+                return not participants.intersection(excluded)
+            return self.identity.key_of(message.sender) not in excluded
+        events = [message for message in self.scoped if visible_event(message)]
         return InsightContext(bundle.kept, self.identity,
             texts=tokens.texts if tokens else sources.get("texts"), tokens=tokens.tokens if tokens else None,
             word_freq=mining.raw.word_freq if mining else None,
             known_words=tokens.segmenter.known_words if tokens else sources["known_words"].known_words if "known_words" in sources else None,
-            all_messages=self.export.messages, scoped=self.scoped, export=self.export, filter_stats=bundle.stats,
+            all_messages=self.export.messages, events=events, scoped=self.scoped, export=self.export, filter_stats=bundle.stats,
             bot_keys=[bot.key for bot in bundle.bots], bot_senders=bundle.bots,
             hidden_keys=tuple(excluded),
             start_ms=self.input_settings["startMs"] or min(stamps, default=0),

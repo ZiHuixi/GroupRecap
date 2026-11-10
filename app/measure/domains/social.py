@@ -576,11 +576,11 @@ def _interact_counts(ctx: InsightContext, field: str) -> Dict[str, int]:
     """数互动动作：``field`` 取 ``sent`` / ``recv``。
 
     互动动作是 subType=17 的 system 消息，kept 里一条都没有，所以扫
-    ``ctx.all_messages`` 并读 ``msg.interact``；身份走 ``uid_to_key``。
+    ``ctx.events`` 并读 ``msg.interact``；身份走 ``uid_to_key``。
     """
 
     counts: Dict[str, int] = {}
-    for msg in ctx.all_messages:
+    for msg in ctx.events:
         act = getattr(msg, "interact", None)
         if act is None:
             continue
@@ -634,7 +634,7 @@ def _interact_verbs(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     hand(ctx, lambda key: _own_interact_verbs(ctx, key), unit="次")
 
     verbs: Counter = Counter()
-    for msg in ctx.all_messages:
+    for msg in ctx.events:
         act = getattr(msg, "interact", None)
         if act is None or not act.verb:
             continue
@@ -773,7 +773,7 @@ def _own_interact_verbs(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Op
     """个人版：他自己发出互动时，最常用的那个动词与次数。"""
 
     verbs: Counter = Counter()
-    for msg in ctx.all_messages:
+    for msg in ctx.events:
         act = getattr(msg, "interact", None)
         if act is None or not act.verb:
             continue

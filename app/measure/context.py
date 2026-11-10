@@ -567,6 +567,7 @@ class InsightContext:
         "word_pairs",
         "scoped",
         "hidden_keys",
+        "events",
         "current_item",
         "_ledger",
         "_floors",
@@ -600,6 +601,7 @@ class InsightContext:
         word_pairs: Any = None,
         scoped: Optional[Sequence[NormalizedMessage]] = None,
         hidden_keys: Sequence[str] = (),
+        events: Optional[Sequence[NormalizedMessage]] = None,
         params: Optional[Mapping[str, Any]] = None,
     ) -> None:
         self._params = dict(params or {})
@@ -639,6 +641,7 @@ class InsightContext:
         #: 但它们必须与正文吃同一个时间窗与剔除名单 —— 扫 all_messages 会让窗口外
         #: 的人照样上榜（旧「手滑榜」修过一次的 bug）。
         self.scoped = list(scoped) if scoped is not None else list(self.all_messages)
+        self.events = list(events) if events is not None else list(self.scoped)
         #: 已被剔除的人（机器人 + exclude_uins），吃全量消息的项要按它过滤。
         self.hidden_keys = frozenset(str(k) for k in hidden_keys if k)
         #: 域内记忆：一次扫描能被同一域多项复用的中间结果（例如 pack 的
