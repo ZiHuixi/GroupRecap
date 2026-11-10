@@ -1,5 +1,6 @@
 """Text rows keep message identity after textless messages have been removed."""
-from collections import Counter
+from collections import Counter, defaultdict
+import math
 
 from app.declare.params import effective_values
 from app.declare.registry import ITEMS_BY_ID
@@ -11,7 +12,7 @@ from app.measure.context import cjk_count, is_punct_only
 from tests._helpers import msg, user, text_element, image_element, reply_element, write_export
 
 
-CORRECTED_WORD_ITEMS = {"word.density", "word.repeatInMsg", "word.punctOnly", "word.habit"}
+CORRECTED_WORD_ITEMS = {"word.density", "word.repeatInMsg", "word.punctOnly", "word.habit", "play.undercover"}
 
 
 def assert_word_source_alignment(snapshot, session):
@@ -44,6 +45,32 @@ def assert_word_source_alignment(snapshot, session):
             else:
                 expected = counts[pid]
             assert cell.get("v", 0) == expected, (item_id, pid)
+    assert_undercover_source_alignment(snapshot, session)
+
+
+def assert_undercover_source_alignment(snapshot, session):
+    item_id = "play.undercover"
+    item = ITEMS_BY_ID[item_id]
+    params = snapshot["params"][item_id]
+    sources, _ = session.preprocessing.graph.resolve(item.sources, params, "independent-undercover")
+    data = sources["word_freq"].raw.word_freq
+    token_source, _ = session.preprocessing.graph.resolve(("tokens",), params, "independent-undercover")
+    tokens = token_source["tokens"]
+    profiles = defaultdict(Counter)
+    for pid, words in zip(tokens.keys, tokens.tokens):
+        profiles[pid].update(word for word in words if len(word) >= 2)
+    speech = Counter(session.identity.key_of(message.sender) for message in sources["messages"].kept)
+    for pid, cell in snapshot["measures"][item_id]["main"]["rows"].items():
+        profile = profiles[pid]
+        assert cell["x"]["messages"] == speech[pid]
+        assert cell["x"]["words"] == sum(profile.values())
+        if "v" not in cell:
+            continue
+        assert cell["n"] == speech[pid] >= params["threshold.play.undercover_min_messages"]
+        expected = sum(count/sum(profile.values()) * math.log((count/sum(profile.values())) /
+                       (data[word]/sum(data.values()) if data.get(word, 0) > 0 else 1e-9))
+                       for word, count in profile.items())
+        assert cell["v"] == round(expected, 4)
 
 
 def test_mixed_image_and_text_messages_do_not_shift_ownership(tmp_path):
