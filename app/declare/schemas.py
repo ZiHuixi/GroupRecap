@@ -95,6 +95,17 @@ for _domain, _ids in {
         _SCHEMAS[f"{_domain}.{_id}/main"] = OutputSchema(facts=obj(note=TEXT), detail=CHECK)
 
 _SCHEMAS.update({
+    "pack.inventory/main": OutputSchema(facts=obj(note=TEXT), detail=obj(label=TEXT, ok=BOOLEAN, share=NUMBER)),
+    "pack.top/main": OutputSchema(obj(label=TEXT, users=INTEGER, members=seq(PERSON), bytes=INTEGER, first_ts=INTEGER)),
+    "pack.top/personal": OutputSchema(obj(md5=TEXT, distinct=INTEGER, total=INTEGER), facts=EMPTY),
+    "pack.reuse/main": OutputSchema(obj(label=TEXT), facts=obj(note=TEXT)),
+    "pack.reuse/personal": OutputSchema(obj(distinct=INTEGER, repeated=INTEGER, total=INTEGER), facts=EMPTY),
+    "pack.spread/main": OutputSchema(obj(a=PERSON, b=PERSON, hours=NUMBER, samplesHours=seq(NUMBER)), facts=obj(note=TEXT)),
+    "pack.spread/personal": OutputSchema(obj(spread=INTEGER, median=NUMBER, partner=PERSON, partnerTimes=INTEGER), facts=EMPTY),
+    "pack.favorite/main": OutputSchema(obj(md5=TEXT, total=INTEGER, eligible=BOOLEAN), facts=obj(note=TEXT)),
+    "pack.timeline/main": OutputSchema(obj(new=INTEGER), facts=obj(note=TEXT)),
+    "pack.timeline/personal": OutputSchema(obj(month=INTEGER, months=INTEGER, total=INTEGER, groupNew=INTEGER), facts=EMPTY),
+    "pack.space/main": OutputSchema(facts=obj(note=TEXT), detail=obj(label=TEXT, ok=BOOLEAN)),
     "meme.hot/main": OutputSchema(obj(label=TEXT, **dict(MEME_CANDIDATE.fields)),
         facts=obj(note=TEXT, total=INTEGER, verdicts=seq(obj(label=TEXT, count=INTEGER)))),
     "meme.hot/personal": OutputSchema(obj(text=TEXT, candidates=INTEGER), facts=EMPTY),

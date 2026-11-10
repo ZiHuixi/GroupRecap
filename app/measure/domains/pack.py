@@ -5,41 +5,31 @@
 （Resource.md5 是这张表情包的身份）。实测真实导出：7,989 次、按 md5 去重
 2,742 张、总体积 4,382 MB。
 
-这一域 11 项全部读同一份原料，所以先把「每次发送」抽成一张表放进 ctx._cache，
-后面各项都从这张表派生 —— 否则 11 项各自扫 7 万条消息，光这一域就要好几秒。
+各项使用同一消息口径；项内把「每次发送」缓存到 ctx._cache，
+避免计算全群结果和逐人投影时重复扫描。
 """
 
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..people import write_people, write_unavailable
+from ..people import write_people, write_unavailable, write_projection
 
 from ..context import (
     InsightContext,
-    dist_payload,
     human_bytes,
     median,
-    pairs_payload,
-    person_payload,
-    rank_payload,
     ratio,
     register_item,
     sample_min,
-    series_payload,
-    stat_payload,
 )
 
-from ..projection import best_of, hand
+from ..projection import best_of
 
 #: 传播链只统计「第二个人在多久之内跟用」，超过这个小时数就算没传播。
 SPREAD_MAX_HOURS = 24 * 30
-#: 传播链最多列几对。
-SPREAD_TOP = 20
-#: 最爱一张至少用过几次才上榜。
-FAVORITE_MIN = 3
 
 
 def _events(ctx: InsightContext) -> List[Tuple[str, str, int, int]]:
@@ -123,36 +113,21 @@ def _count(ctx: InsightContext, out) -> None:
     out.facts("main", note="全群 %d 次表情包，%d 张不同的图" % (total, len(_per_md5(ctx))), total=positive_count)
 
 
-@register_item("pack.inventory", layer="stats")
-def _inventory(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """全群表情包库存：一共用过多少张、去重后多少张。"""
-
-    per_md5 = _per_md5(ctx)
-    if not per_md5:
-        return None
-    events = _events(ctx)
-    total = len(events)
-    distinct = len(per_md5)
-    people = len(_per_key(ctx))
-    repeated = sum(1 for item in per_md5.values() if item["count"] > 1)
-    checks: List[Dict[str, Any]] = [
-        {"label": "发送次数", "value": total, "display": "%d 次" % total, "ok": True},
-        {"label": "不同图片", "value": distinct, "display": "%d 张" % distinct, "ok": True},
-        {"label": "用过的人", "value": people, "display": "%d 人" % people, "ok": True},
-        {
-            "label": "被发过两次以上",
-            "value": repeated,
-            "display": "%d 张 · %.1f%%" % (repeated, ratio(repeated, distinct) * 100.0),
-            "ok": True,
-        },
-    ]
-    return stat_payload(
-        distinct,
-        "%d 张表情包" % distinct,
-        unit="张",
-        note="全群一共发过 %d 次、%d 人用过；去重按图片 md5" % (total, people),
-        detail=checks,
-    )
+@register_item("pack.inventory", layer="stats", native=True)
+def _inventory(ctx: InsightContext, out) -> None:
+    inventory = _per_md5(ctx)
+    if not inventory:
+        return
+    total, distinct, people = len(_events(ctx)), len(inventory), len(_per_key(ctx))
+    repeated = sum(item["count"] > 1 for item in inventory.values())
+    out.group("main", ".", v=distinct)
+    for key, label, value in (("sent", "发送次数", total), ("distinct", "不同图片", distinct),
+                              ("people", "用过的人", people), ("repeated", "被发过两次以上", repeated)):
+        extra = {"label": label, "ok": True}
+        if key == "repeated":
+            extra["share"] = ratio(repeated, distinct)
+        out.detail("main", key, v=value, x=extra)
+    out.facts("main", note="全群一共发过 %d 次、%d 人用过；去重按图片 md5" % (total, people))
 
 
 @register_item("pack.people", layer="stats", native=True)
@@ -175,78 +150,31 @@ def _people(ctx: InsightContext, out) -> None:
         % (len(counts), counts[0], mid, single), total=positive_count)
 
 
-@register_item("pack.top", layer="stats")
-def _top(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """最热表情包：单张被发最多的是哪张。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_top(ctx, key), unit="次")
-
-    per_md5 = _per_md5(ctx)
-    if not per_md5:
-        return None
-    ordered = sorted(per_md5.items(), key=lambda item: -item[1]["count"])
-    rows: List[Dict[str, Any]] = []
-    for index, (md5, item) in enumerate(ordered):
-        rows.append(
-            {
-                "rank": index + 1,
-                "key": md5,
-                "label": md5[:8],
-                "value": int(item["count"]),
-                "display": "%d 次 · %d 人用过 · %s"
-                % (item["count"], len(item["keys"]), human_bytes(float(item["size"]))),
-            }
-        )
-    if not rows:
-        return None
-    return rank_payload(
-        rows,
-        unit="次",
-        note="按图片 md5 去重后计数；label 是 md5 前 8 位（导出里没有表情包文件名）",
-        total=len(rows),
-    )
+@register_item("pack.top", layer="stats", native=True)
+def _top(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_top(ctx, pid), unit="次")
+    inventory = _per_md5(ctx)
+    for md5, item in inventory.items():
+        out.group("main", md5, v=item["count"], x={"label": md5[:8], "users": len(item["keys"]),
+                  "members": sorted(item["keys"]), "bytes": item["size"], "first_ts": item["first"]})
+    if inventory:
+        out.facts("main", note="按图片 md5 去重后计数；label 是 md5 前 8 位（导出里没有表情包文件名）", total=len(inventory))
 
 
-@register_item("pack.reuse", layer="stats")
-def _reuse(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """表情包复用率：一张表情平均被发几次、多少张只发过一次。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_reuse(ctx, key), unit="张")
-
-    per_md5 = _per_md5(ctx)
-    if not per_md5:
-        return None
-    distinct = len(per_md5)
-    total = sum(item["count"] for item in per_md5.values())
-    once = sum(1 for item in per_md5.values() if item["count"] == 1)
-    #: 分档用显式谓词，不要用「上一个上界」递推 —— 递推会把第 2 档也算成
-    #: 「只发过 1 次」（实测前两档同为 1,606 张，是真 bug）。
-    buckets = (
-        ("只发过 1 次", lambda count: count == 1),
-        ("2–5 次", lambda count: 2 <= count <= 5),
-        ("6–20 次", lambda count: 6 <= count <= 20),
-        ("21 次以上", lambda count: count > 20),
-    )
-    points: List[Dict[str, Any]] = []
-    for label, hit in buckets:
-        value = sum(1 for item in per_md5.values() if hit(int(item["count"])))
-        points.append(
-            {
-                "x": label,
-                "value": value,
-                "display": "%d 张 · %.1f%%" % (value, ratio(value, distinct) * 100.0),
-            }
-        )
-    if sum(point["value"] for point in points) == 0:
-        return None
-    return dist_payload(
-        points,
-        unit="张",
-        note="%d 张不同的表情包被发了 %d 次，平均每张 %.2f 次；只发过一次的占 %.1f%%"
-        % (distinct, total, total / float(distinct), ratio(once, distinct) * 100.0),
-    )
+@register_item("pack.reuse", layer="stats", native=True)
+def _reuse(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_reuse(ctx, pid), unit="张")
+    inventory = _per_md5(ctx)
+    if not inventory:
+        return
+    distinct, total = len(inventory), sum(item["count"] for item in inventory.values())
+    for key, label, lower, upper in (("once", "只发过 1 次", 1, 1), ("few", "2–5 次", 2, 5),
+                                    ("many", "6–20 次", 6, 20), ("over20", "21 次以上", 21, None)):
+        count = sum(lower <= item["count"] and (upper is None or item["count"] <= upper) for item in inventory.values())
+        out.group("main", key, v=count, x={"label": label})
+    once = sum(item["count"] == 1 for item in inventory.values())
+    out.facts("main", note="%d 张不同的表情包被发了 %d 次，平均每张 %.2f 次；只发过一次的占 %.1f%%"
+              % (distinct, total, total/distinct, ratio(once, distinct)*100))
 
 
 @register_item("pack.solo", layer="stats", native=True)
@@ -276,58 +204,31 @@ def _solo(ctx: InsightContext, out) -> None:
         % (distinct, solo_total, ratio(solo_total, distinct) * 100.0), total=positive_count)
 
 
-@register_item("pack.spread", layer="stats")
-def _spread(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """表情包传播链：第一个人用过之后，隔多久第二个人才跟用。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_spread(ctx, key), unit="张")
-
-    per_md5 = _per_md5(ctx)
-    if not per_md5:
-        return None
-    by_md5: Dict[str, List[Tuple[int, str]]] = defaultdict(list)
-    for md5, key, ts, _size in _events(ctx):
-        if key:
-            by_md5[md5].append((ts, key))
-    delays: List[float] = []
-    pair_stats: Dict[Tuple[str, str], List[float]] = defaultdict(list)
-    for _md5, rows in by_md5.items():
-        if len({key for _ts, key in rows}) < 2:
-            continue
-        rows.sort()
-        first_ts, first_key = rows[0]
-        for ts, key in rows[1:]:
-            if key == first_key:
+@register_item("pack.spread", layer="stats", native=True)
+def _spread(ctx: InsightContext, out) -> None:
+    from app.declare.analysis import fingerprint
+    write_projection(ctx, out, lambda pid: _own_spread(ctx, pid), unit="张")
+    by_image, pairs = defaultdict(list), defaultdict(list)
+    for md5, pid, ts, _ in _events(ctx):
+        if pid:
+            by_image[md5].append((ts, pid))
+    for uses in by_image.values():
+        uses.sort()
+        first_ts, first_pid = uses[0]
+        for ts, pid in uses[1:]:
+            if pid == first_pid:
                 continue
-            hours = (ts - first_ts) / 3600000.0
-            if hours > SPREAD_MAX_HOURS:
-                break
-            delays.append(hours)
-            pair_stats[(first_key, key)].append(hours)
+            hours = (ts-first_ts)/3600000
+            if hours <= SPREAD_MAX_HOURS:
+                pairs[first_pid, pid].append(hours)
             break
-    if not delays:
-        return None
-    pairs: List[Dict[str, Any]] = []
-    for (left, right), values in sorted(pair_stats.items(), key=lambda item: -len(item[1]))[:ctx.param('threshold.pack.spread_top')]:
-        mid = median(values)
-        pairs.append(
-            {
-                "a": ctx.name_of(left),
-                "b": ctx.name_of(right),
-                "value": len(values),
-                "display": "%d 张 · 中位 %s 后跟用" % (len(values), _hours_text(mid)),
-                "hours": round(mid, 2),
-            }
-        )
-    if not pairs:
-        return None
-    return pairs_payload(
-        pairs,
-        unit="张",
-        note="口径：同一张表情包，第一个人用过之后 %d 天内第二个人跟用；%d 张有传播，中位 %s"
-        % (SPREAD_MAX_HOURS // 24, len(delays), _hours_text(median(delays))),
-    )
+    for (first, second), hours in pairs.items():
+        out.group("main", fingerprint([first, second]), v=len(hours),
+                  x={"a": first, "b": second, "hours": round(median(hours), 2), "samplesHours": hours})
+    if pairs:
+        delays = [hours for observations in pairs.values() for hours in observations]
+        out.facts("main", note="口径：同一张表情包，第一个人用过之后 %d 天内第二个人跟用；%d 张有传播，中位 %s"
+                  % (SPREAD_MAX_HOURS//24, len(delays), _hours_text(median(delays))))
 
 
 @register_item("pack.density", layer="stats", native=True)
@@ -357,87 +258,34 @@ def _density(ctx: InsightContext, out) -> None:
         % (len(values), median(values) * 100.0, values[-1] * 100.0), total=positive_count)
 
 
-@register_item("pack.favorite", layer="stats")
-def _favorite(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """个人最爱一张：每个人自己反复用的那一张。"""
-
-    per_key = _per_key(ctx)
-    if not per_key:
-        return None
-    per_md5 = _per_md5(ctx)
-    favorite: Dict[str, float] = {}
-    detail: Dict[str, Dict[str, Any]] = {}
-    for key, item in per_key.items():
+@register_item("pack.favorite", layer="stats", native=True)
+def _favorite(ctx: InsightContext, out) -> None:
+    people = _per_key(ctx)
+    if not people:
+        write_unavailable(ctx, out)
+        return
+    values, details = {}, {}
+    minimum = ctx.param("threshold.pack.favorite_min")
+    for pid, item in people.items():
         md5, count = item["md5"].most_common(1)[0]
-        favorite[key] = float(count)
-        detail[key] = {"md5": md5[:8], "total": len(item["md5"])}
-    ctx.offer(
-        favorite,
-        unit="次",
-        extra_of=lambda key: detail.get(key),
-    )
-    rows: List[Dict[str, Any]] = []
-    for key, item in sorted(per_key.items(), key=lambda pair: -pair[1]["count"]):
-        md5, count = item["md5"].most_common(1)[0]
-        if count < ctx.param('threshold.pack.favorite_min'):
-            continue
-        total_own = len(item["md5"])
-        rows.append(
-            {
-                "key": key,
-                "name": ctx.name_of(key),
-                "uin": ctx.uin_of(key),
-                "value": count,
-                "display": "%s · 发了 %d 次 · 他总共 %d 张"
-                % (md5[:8], count, total_own),
-            }
-        )
-    if not rows:
-        return None
-    top = rows[0]
-    return person_payload(
-        rows,
-        note="每人取自己发得最多的那一张（至少 %d 次）；榜首是 %s 的 %s"
-        % (ctx.param('threshold.pack.favorite_min'), top["name"], top["display"].split(" ")[0]),
-    )
+        values[pid] = count
+        details[pid] = {"md5": md5, "total": len(item["md5"]), "eligible": count >= minimum}
+    write_people(ctx, out, values, unit="次", extra_of=details.get)
+    out.facts("main", note="每人取自己发得最多的那一张；默认展示至少 %d 次的记录" % minimum)
 
 
-@register_item("pack.timeline", layer="stats")
-def _timeline(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """表情包月趋势：每月发了多少张、新收了几张。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_timeline(ctx, key), unit="次")
-
-    events = _events(ctx)
-    if not events:
-        return None
-    per_md5 = _per_md5(ctx)
-    month_sends: Counter = Counter()
-    month_new: Counter = Counter()
-    for _md5, _key, ts, _size in events:
-        month = _month_key(ts)
-        month_sends[month] += 1
-    for md5, item in per_md5.items():
-        month_new[_month_key(item["first"])] += 1
-    months = sorted(month_sends)
-    if len(months) < 2:
-        return None
-    points = [
-        {
-            "x": "%04d-%02d" % (month // 100, month % 100),
-            "value": month_sends[month],
-            "display": "%d 次 · 新增 %d 张" % (month_sends[month], month_new.get(month, 0)),
-        }
-        for month in months
-    ]
-    peak = max(points, key=lambda point: point["value"])
-    return series_payload(
-        points,
-        unit="次",
-        note="按月统计发送次数与首次出现的张数；最高是 %s（%s）" % (peak["x"], peak["display"]),
-        axis="月",
-    )
+@register_item("pack.timeline", layer="stats", native=True)
+def _timeline(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_timeline(ctx, pid), unit="次")
+    sends, new_images = Counter(), Counter()
+    for _, _, ts, _ in _events(ctx):
+        sends[_month_key(ts)] += 1
+    for item in _per_md5(ctx).values():
+        new_images[_month_key(item["first"])] += 1
+    for month, count in sends.items():
+        out.group("main", "%04d-%02d" % (month//100, month%100), v=count, x={"new": new_images[month]})
+    if sends:
+        out.facts("main", note="按月统计发送次数与全群首次出现的表情包张数")
 
 
 def _hours_text(hours: float) -> str:
@@ -453,42 +301,23 @@ def _hours_text(hours: float) -> str:
 def _month_key(ts: int) -> int:
     """毫秒时间戳 → ``YYYYMM`` 整数（用本地时区）。"""
 
-    moment = datetime.fromtimestamp(int(ts) / 1000.0)
+    moment = datetime.fromtimestamp(int(ts) / 1000.0, timezone(timedelta(hours=8)))
     return moment.year * 100 + moment.month
 
 
-@register_item("pack.space", layer="stats")
-def _space(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """表情包体积：这些表情包总共多大。"""
-
-    per_md5 = _per_md5(ctx)
-    if not per_md5:
-        return None
-    sizes = [float(item["size"]) for item in per_md5.values() if item["size"]]
+@register_item("pack.space", layer="stats", native=True)
+def _space(ctx: InsightContext, out) -> None:
+    sizes = [item["size"] for item in _per_md5(ctx).values() if item["size"]]
     if not sizes:
-        return None
-    # 合计要算「全部发送体积」（同一张发 10 次就是 10 份），去重体积是另一个口径。
-    # 目录里的 4.6 GB 就是这个口径；按 md5 去重只有 1.4 GB。
-    total_sent = float(sum(size for _md5, _key, _ts, size in _events(ctx) if size))
-    total_distinct = sum(sizes)
-    mid = median(sizes)
-    biggest = max(sizes)
-    smallest = min(sizes)
-    checks: List[Dict[str, Any]] = [
-        {"label": "去重张数", "value": len(sizes), "display": "%d 张" % len(sizes), "ok": True},
-        {"label": "发送总体积", "value": int(total_sent), "display": human_bytes(total_sent), "ok": True},
-        {"label": "去重总体积", "value": int(total_distinct), "display": human_bytes(total_distinct), "ok": True},
-        {"label": "中位一张", "value": int(mid), "display": human_bytes(mid), "ok": True},
-        {"label": "最大一张", "value": int(biggest), "display": human_bytes(biggest), "ok": True},
-    ]
-    return stat_payload(
-        int(total_sent),
-        human_bytes(total_sent),
-        unit="",
-        note="发出去的表情包合计 %s（去重后 %s）；单张中位 %s、最小 %s"
-        % (human_bytes(total_sent), human_bytes(total_distinct), human_bytes(mid), human_bytes(smallest)),
-        detail=checks,
-    )
+        return
+    sent = sum(size for _, _, _, size in _events(ctx) if size)
+    out.group("main", ".", v=sent)
+    for key, label, value in (("distinct", "去重张数", len(sizes)), ("sent", "发送总体积", sent),
+                              ("unique", "去重总体积", sum(sizes)), ("median", "中位一张", int(median(sizes))),
+                              ("max", "最大一张", max(sizes)), ("min", "最小一张", min(sizes))):
+        out.detail("main", key, v=value, x={"label": label, "ok": True})
+    out.facts("main", note="发出去的表情包合计 %s（去重后 %s）；单张中位 %s、最小 %s"
+              % (human_bytes(sent), human_bytes(sum(sizes)), human_bytes(median(sizes)), human_bytes(min(sizes))))
 
 # ---------------------------------------------------------------- 个人投影
 # 期 2（Task 11）：这四项是「群形状」项，个人版一律取「他自己那一份」的
@@ -591,8 +420,8 @@ def _own_timeline(
     total = int(sum(months.values()))
     return (
         float(months[month]),
-        "%04d-%02d · %d 次（新增 %d 张）"
+        "%04d-%02d · %d 次（当月全群新增中用过 %d 张）"
         % (month // 100, month % 100, months[month], new_count.get(month, 0)),
-        {"month": month, "months": len(months), "total": total},
+        {"month": month, "months": len(months), "total": total, "groupNew": new_count.get(month, 0)},
         total,
     )
