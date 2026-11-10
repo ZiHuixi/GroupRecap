@@ -20,7 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from ..declare.analysis import validate_analysis, fingerprint
 from ..declare.params import PARAMS, effective_values
 from ..declare.input_settings import FILTER_SPECS, input_settings as normalize_settings
-from ..declare.privacy import schema_for
+from ..declare.privacy import schemas_for_analysis
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.sources import effective_keys
 from ..infra import analysis_store, asset_store
@@ -41,8 +41,6 @@ from ..deliver.assets import load_avatars, fetch_avatars
 from ..deliver.exports import write_export
 
 router = APIRouter(prefix="/api/analysis")
-_PRIVACY_SCHEMAS = {(item.id, key): schema_for(item.id, output)
-                    for item in ITEMS_BY_ID.values() for key, output in item.outputs.items()}
 
 
 def _policy(value):
@@ -195,7 +193,7 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
                     asset = bundle.assets.get(row["address"])
                     if asset:
                         row["avatarRef"] = asset_store.publish(request.app.state.paths.assets, analysis_id, asset.payload)
-    published = apply_analysis_privacy(snapshot, policy, _PRIVACY_SCHEMAS)
+    published = apply_analysis_privacy(snapshot, policy, schemas_for_analysis(snapshot))
     validate_analysis(published)
     # Keep only settings omitted from the public artifact, in a local table.
     # This is not another copy of the facts or their views.
@@ -517,7 +515,7 @@ def get_analysis_params(request: Request, analysis_id: str):
 def _scene(request, analysis_id, template_id, plan=None, privacy=None):
     snapshot = _load(request, analysis_id)
     if privacy is not None:
-        snapshot = apply_analysis_privacy(snapshot, _policy(privacy), _PRIVACY_SCHEMAS)
+        snapshot = apply_analysis_privacy(snapshot, _policy(privacy), schemas_for_analysis(snapshot))
     try:
         manifest = template_files.read_manifest(template_files.template_dir(template_id))
         layout = expand(manifest, snapshot, plan)

@@ -90,6 +90,9 @@ def test_simple_personal_writers_preserve_cells_without_payload_or_ledger_helper
             note = snapshot["measures"][item_id]["main"]["facts"]["note"]
             assert note.startswith("0–6 点（终点不含）")
             expected["main"]["facts"]["note"] = note
+        if item_id == "emote.count":
+            # Unicode emoji are aligned by stable identity, not a display name.
+            expected["main"]["facts"]["note"] = snapshot["measures"][item_id]["main"]["facts"]["note"]
         assert snapshot["measures"][item_id] == expected, item_id
 
     def forbidden(*args, **kwargs):

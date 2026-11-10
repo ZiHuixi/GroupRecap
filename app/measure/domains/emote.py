@@ -147,17 +147,11 @@ def _people(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 def _count(ctx: InsightContext, out) -> None:
     """按表情总数：四类加起来谁发得最多。"""
 
-    emoji_by: Dict[str, int] = {}
-    if ctx.emoji:
-        for row in ctx.emoji.get("people", []):
-            name = str(row.get("name", ""))
-            if name:
-                emoji_by[name] = int(row.get("n", 0) or 0)
+    emoji_by = _emoji_by_key(ctx)
     scored: Dict[str, Any] = {}
     for key, bucket in ctx.per.items():
         value = bucket.faces + bucket.market_faces + bucket.stickers
-        name = ctx.name_of(key)
-        value += emoji_by.get(name, 0)
+        value += sum(emoji_by.get(key, {}).values())
         if value > 0:
             scored[key] = float(value)
     write_people(ctx, out, scored, unit="次")
@@ -165,7 +159,7 @@ def _count(ctx: InsightContext, out) -> None:
     if not positive_count:
         return None
     total = int(sum(scored.values()))
-    out.facts("main", note="四类合计 %d 次（Unicode emoji 按人名对齐）" % total, total=positive_count)
+    out.facts("main", note="四类合计 %d 次（按稳定成员标识统计）" % total, total=positive_count)
 
 
 @register_item("emote.bare", layer="stats")

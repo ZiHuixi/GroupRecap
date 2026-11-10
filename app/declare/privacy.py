@@ -43,6 +43,7 @@ class PrivacySchema:
 def schema_for(item_id, output):
     overrides = {
         "social.community": (("members", "person_ref"),),
+        "meme.chain": (("initiator", "person_ref"), ("initiatorName", "person_name")),
         "life.revival": (("to", "content"), ("toName", "content")),
         "life.phase": (("from", "content"), ("to", "content")),
         "time.golden": (("text", "precise_time"), ("start", "time_minutes")),
@@ -62,3 +63,12 @@ def schema_for(item_id, output):
         metadata_roles=(("群名", "group_name"), ("群号", "group_id"), ("导出时间", "precise_time")) if item_id == "group.profile" else (),
         field_roles=overrides.get(item_id, ()),
     )
+
+
+def schemas_for_analysis(analysis):
+    """Privacy follows the stored contract, including historical person keys."""
+    from .history import stored_outputs
+    from .registry import ITEMS_BY_ID
+    return {(item_id, output_id): schema_for(item_id, output)
+            for item_id, result in analysis.get("results", {}).items()
+            for output_id, output in stored_outputs(ITEMS_BY_ID[item_id], result).items()}
