@@ -25,8 +25,7 @@ import PageEditor from '../components/edit/PageEditor.vue'
 import ReanalyzeBox from '../components/edit/ReanalyzeBox.vue'
 import { exportPlan, fetchAnalysisPlan, fetchPlan, saveAnalysisPlan, savePlan } from '../api/plans'
 import { exportTemplateHtml, fetchLayout, fetchTemplateDetail, fetchTemplates } from '../api/templates'
-import { fetchAnalysisCatalog, fetchBlocks, fetchCandidates } from '../api/analysis'
-import { fetchReport } from '../api/reports'
+import { fetchAnalysisCatalog, fetchAnalysisReport, fetchBlocks, fetchCandidates } from '../api/analysis'
 import type { TemplateInfo } from '../api/templates'
 import { setReport } from '../store'
 import { emptyPlan, normalizePlan, setOverride, toCustom } from '../lib/plan'
@@ -1214,7 +1213,7 @@ async function doExport(force = false) {
     //: 导出已经把取舍后的版本覆盖写回 reports/<id>.json。顺手把内存态也换成它，
     //: 否则 Report.vue 的第 ① 条短路（内存里就是这一份）会拿旧数据渲染。
     try {
-      const fresh = await fetchReport(reportId.value)
+      const fresh = await fetchAnalysisReport(reportId.value)
       setReport(fresh, 'api', reportId.value)
     } catch {
       setReport(null, 'none', '')
