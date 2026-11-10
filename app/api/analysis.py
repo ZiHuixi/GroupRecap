@@ -23,7 +23,7 @@ from ..declare.input_settings import FILTER_SPECS, input_settings as normalize_s
 from ..declare.privacy import schemas_for_analysis
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.sources import effective_keys
-from ..infra import analysis_store, asset_store
+from ..infra import analysis_store, asset_store, plan_store
 from ..infra.jobs import start_task
 from ..ingest.identity import build_identity_index
 from ..ingest.qce import load_export
@@ -512,8 +512,22 @@ def get_analysis_params(request: Request, analysis_id: str):
             "filters": [{**spec.as_dict(), "field": field} for field, spec in FILTER_SPECS.items()]}
 
 
-def _scene(request, analysis_id, template_id, plan=None, privacy=None):
+_UNSET_PLAN = object()
+
+
+def _saved_plan(request, analysis_id):
+    try:
+        return plan_store.read(request.app.state.paths.plans, analysis_id)
+    except (OSError, ValueError):
+        raise HTTPException(409, "保存的版面无法读取；原文件已保留，请修复后重试") from None
+
+
+def _scene(request, analysis_id, template_id=None, plan=_UNSET_PLAN, privacy=None):
     snapshot = _load(request, analysis_id)
+    if plan is _UNSET_PLAN:
+        plan = _saved_plan(request, analysis_id)
+    if not template_id:
+        template_id = (plan.get("template", plan.get("theme")) if isinstance(plan, dict) else None) or "ring"
     if privacy is not None:
         snapshot = apply_analysis_privacy(snapshot, _policy(privacy), schemas_for_analysis(snapshot))
     try:
@@ -525,24 +539,24 @@ def _scene(request, analysis_id, template_id, plan=None, privacy=None):
 
 
 @router.get("/{analysis_id}/scene")
-def get_scene(request: Request, analysis_id: str, template: str = "ring"):
+def get_scene(request: Request, analysis_id: str, template: str | None = None):
     return _scene(request, analysis_id, template)[2]
 
 
 @router.post("/{analysis_id}/scene")
 def preview_scene(request: Request, analysis_id: str, body: dict = Body(...)):
-    return _scene(request, analysis_id, body.get("template", "ring"), body.get("plan"), body.get("privacy"))[2]
+    return _scene(request, analysis_id, body.get("template"), body.get("plan", _UNSET_PLAN), body.get("privacy"))[2]
 
 
 @router.get("/{analysis_id}/html")
-def get_html(request: Request, analysis_id: str, template: str = "ring", privacy_mode: str | None = None):
+def get_html(request: Request, analysis_id: str, template: str | None = None, privacy_mode: str | None = None):
     snapshot, manifest, layout = _scene(request, analysis_id, template, privacy={"mode": privacy_mode} if privacy_mode else None)
     return _html_with_assets(request, snapshot, manifest, layout)
 
 
 @router.post("/{analysis_id}/html")
 def preview_html(request: Request, analysis_id: str, body: dict = Body(...)):
-    snapshot, manifest, layout = _scene(request, analysis_id, body.get("template", "ring"), body.get("plan"), body.get("privacy"))
+    snapshot, manifest, layout = _scene(request, analysis_id, body.get("template"), body.get("plan", _UNSET_PLAN), body.get("privacy"))
     return _html_with_assets(request, snapshot, manifest, layout)
 
 
@@ -586,8 +600,8 @@ def get_asset(request: Request, analysis_id: str, resource_id: str):
 def export_html(request: Request, analysis_id: str, body: dict = Body(...)):
     if set(body) - {"template", "plan", "name", "privacy"}:
         raise HTTPException(400, "导出包含未知选项")
-    snapshot, manifest, layout = _scene(request, analysis_id, body.get("template", "ring"),
-                                        body.get("plan"), body.get("privacy"))
+    snapshot, manifest, layout = _scene(request, analysis_id, body.get("template"),
+                                        body.get("plan", _UNSET_PLAN), body.get("privacy"))
     try:
         data = render_analysis(snapshot, layout, manifest_version=manifest["formatVersion"],
                                avatars=inline_avatars(request, snapshot)).encode("utf-8")

@@ -28,6 +28,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from . import __version__
 from .api.reports import RESERVED_PREFIXES, router as api_router
 from .api.analysis import router as analysis_router
+from .api.plans import router as plans_router
 from .infra import db as db_module
 from .infra import log as log_module
 from .infra import paths as paths_module
@@ -66,6 +67,7 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
     _install_error_handlers(app)
     app.include_router(api_router)
     app.include_router(analysis_router)
+    app.include_router(plans_router)
 
     dist = _web_dist()
     if dist is not None:
