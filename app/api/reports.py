@@ -71,6 +71,7 @@ from ..infra import lifecycle
 from ..infra import log as log_module
 from ..infra import paths as paths_module
 from ..infra import analysis_store
+from ..infra import plan_store
 from ..declare.analysis import validate_analysis
 from ..declare.registry import ITEMS_BY_ID
 from ..view.report import report as analysis_report
@@ -2113,6 +2114,12 @@ async def get_plan(report_id: str, request: Request) -> Dict[str, Any]:
 
     if not _REPORT_ID_RE.match(str(report_id or "")):
         raise _bad("没有这个报告: %s" % report_id, 404)
+    if _native_snapshot(report_id, request) is not None:
+        try:
+            plan = plan_store.read(_paths(request).plans, report_id)
+        except (OSError, ValueError):
+            raise _bad("保存的版面无法读取；原文件已保留，请修复后重试", 409) from None
+        return {"report_id": report_id, "plan": plan}
     plan = plans_module.read_plan(_paths(request).plans, report_id)
     return {"report_id": report_id, "plan": plan}
 
@@ -2135,6 +2142,15 @@ async def save_plan(report_id: str, request: Request) -> Dict[str, Any]:
     payload: object = body.get("plan") if "plan" in body else body
 
     plans_root = _paths(request).plans
+    if _native_snapshot(report_id, request) is not None:
+        try:
+            current = plan_store.read(plans_root, report_id)
+        except (OSError, ValueError):
+            raise _bad("保存的版面无法读取；原文件已保留，请修复后重试", 409) from None
+        if current is not None and current.get("version") == 5 and not (
+            isinstance(payload, Mapping) and payload.get("version") == 5
+        ):
+            raise _bad("此版面使用新版输出引用，请通过新版版面 API 修改", 409)
     if payload is None:
         plans_module.remove_plan(plans_root, report_id)
         return {

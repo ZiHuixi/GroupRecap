@@ -1,6 +1,18 @@
 // plans: HTTP resource functions and their response readers.
 import type { Plan } from '../types'
 import { API_BASE, ApiError, readError } from './http'
+import { requestJSON } from './http'
+import type { Plan as NativePlan } from '../types/plan'
+
+export function fetchAnalysisPlan(id: string): Promise<{ analysisId: string; plan: NativePlan | null }> {
+  return requestJSON('/plans/' + encodeURIComponent(id))
+}
+
+export function saveAnalysisPlan(id: string, plan: NativePlan | null): Promise<{ analysisId: string; plan: NativePlan | null }> {
+  return requestJSON('/plans/' + encodeURIComponent(id), {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan })
+  })
+}
 
 /**
  * 读已存的版式方案。没改过时返回 null（不是 404）。
