@@ -1,15 +1,14 @@
 # -*- coding: utf-8 -*-
 """表情总览（11 项）：四类账本 / 构成比 / 渗透率 / 分时分布。
 
-数据源是 ``ctx.emoji``（``app/core/emoji.py:mine_emoji`` 的返回值）。它已经把
-byHour / byMonth / byWeek / heat / ribbon / cats / bare / multi 全部预算好了，
-这一域**不重扫消息**，只做读数搬运与口径转换。
+直接扫描已筛选的消息，四类数量按每次出现累计。全群与个人的时间统计
+统一使用四类数量；消息下标始终是筛选后消息的下标。
 
 四类口径（用户 m32290 定案）：
   * QQ 自带表情（face）：``NormalizedMessage.face_count``
   * 商城表情（market_face）：``market_face_count``
   * 表情包（sticker）：``sticker_count``
-  * Unicode emoji：``emoji.overview.occ``
+  * Unicode emoji：Unicode 切簇后的有效字形数量
 """
 
 from __future__ import annotations
@@ -17,25 +16,13 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..people import write_people
+from ..people import write_people, write_projection
 
-from ..context import (
-    InsightContext,
-    _month_of_day,
-    calendar_payload,
-    date_label,
-    dist_payload,
-    pct,
-    ratio,
-    register_item,
-    series_payload,
-    stat_payload,
-    weekday_of,
-)
+from ..context import InsightContext, date_label, ratio, register_item, weekday_of
 
 from app.measure.toolkit.emoji import BW, FLAG_OK, clusters, norm
 from .emoji import _by_key as _emoji_by_key
-from ..projection import best_of, hand, own_messages
+from ..projection import best_of, own_messages
 
 #: 星期名（emoji.byWeek 的下标即周一=0）。
 WEEK_NAMES = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
@@ -43,104 +30,68 @@ WEEK_NAMES = ("周一", "周二", "周三", "周四", "周五", "周六", "周�
 KIND_LABELS = (("face", "QQ 自带表情"), ("market", "商城表情"), ("sticker", "表情包"), ("emoji", "Unicode emoji"))
 
 
-def _four(ctx: InsightContext) -> Dict[str, int]:
-    """四类表情的条数（一条消息带多个算多个）。"""
-
-    face = sum(bucket.faces for bucket in ctx.per.values())
-    market = sum(bucket.market_faces for bucket in ctx.per.values())
-    sticker = sum(bucket.stickers for bucket in ctx.per.values())
-    emoji = 0
-    if ctx.emoji:
-        emoji = int(ctx.emoji.get("overview", {}).get("occ", 0) or 0)
-    return {"face": face, "market": market, "sticker": sticker, "emoji": emoji}
-
-
-def _four_people(ctx: InsightContext) -> Dict[str, int]:
-    """四类各有几个人用过。"""
-
-    face = sum(1 for bucket in ctx.per.values() if bucket.faces > 0)
-    market = sum(1 for bucket in ctx.per.values() if bucket.market_faces > 0)
-    sticker = sum(1 for bucket in ctx.per.values() if bucket.stickers > 0)
-    emoji = 0
-    if ctx.emoji:
-        emoji = int(ctx.emoji.get("overview", {}).get("people", 0) or 0)
-    return {"face": face, "market": market, "sticker": sticker, "emoji": emoji}
+def _observations(ctx):
+    cached = ctx._cache.get("emote.observations")
+    if cached is not None:
+        return cached
+    rows = []
+    for index, message in enumerate(ctx.messages):
+        glyphs = []
+        for cluster, kind in clusters(message.text or ""):
+            glyph = norm(cluster)
+            if glyph and glyph[0] not in BW and (kind != "flag" or FLAG_OK):
+                glyphs.append(glyph)
+        counts = {"face": message.face_count, "market": message.market_face_count,
+                  "sticker": message.sticker_count, "emoji": len(glyphs)}
+        if sum(counts.values()):
+            rows.append((index, counts, glyphs))
+    ctx._cache["emote.observations"] = rows
+    return rows
 
 
-@register_item("emote.overview", layer="stats")
-def _overview(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """四类表情的账本。"""
+def _four(ctx):
+    return {kind: sum(counts[kind] for _, counts, _ in _observations(ctx)) for kind, _ in KIND_LABELS}
 
-    counts = _four(ctx)
-    people = _four_people(ctx)
+
+def _four_people(ctx):
+    return {kind: len({ctx.keys[index] for index, counts, _ in _observations(ctx) if counts[kind] and ctx.keys[index]})
+            for kind, _ in KIND_LABELS}
+
+
+@register_item("emote.overview", layer="stats", native=True)
+def _overview(ctx, out):
+    counts, people = _four(ctx), _four_people(ctx)
     total = sum(counts.values())
     if not total:
-        return None
-    checks: List[Dict[str, Any]] = []
-    for key, label in KIND_LABELS:
-        checks.append(
-            {
-                "label": label,
-                "value": counts[key],
-                "display": "%d 次 · %d 人用过 · 占 %.1f%%"
-                % (counts[key], people[key], ratio(counts[key], total) * 100.0),
-                "ok": counts[key] > 0,
-            }
-        )
-    checks.append(
-        {
-            "label": "合计",
-            "value": total,
-            "display": "%d 次（占全群消息 %.1f%%）" % (total, ratio(total, ctx.total) * 100.0),
-            "ok": True,
-        }
-    )
-    return stat_payload(total, "%d 次表情" % total, unit="次", note="四类互斥计数，一条消息可以带多个表情", detail=checks)
+        return
+    out.group("main", ".", v=total)
+    for kind, label in KIND_LABELS:
+        out.detail("main", kind, v=counts[kind], x={"label": label, "people": people[kind], "share": ratio(counts[kind], total)})
+    out.detail("main", "total", v=total, x={"label": "合计", "share": ratio(total, ctx.total)})
+    out.facts("main", note="四类互斥计数，一条消息可以带多个表情")
 
 
-@register_item("emote.mix", layer="stats")
-def _mix(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """四类构成比。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_mix(ctx, key), unit="次")
+@register_item("emote.mix", layer="stats", native=True)
+def _mix(ctx, out):
+    write_projection(ctx, out, lambda pid: _own_mix(ctx, pid), unit="次")
     counts = _four(ctx)
-    total = sum(counts.values())
-    if not total:
-        return None
-    points = [
-        {
-            "x": label,
-            "value": counts[key],
-            "display": "%d 次 · %.1f%%" % (counts[key], ratio(counts[key], total) * 100.0),
-        }
-        for key, label in KIND_LABELS
-    ]
-    points.sort(key=lambda point: -point["value"])
-    top = points[0]
-    return dist_payload(points, unit="次", note="共 %d 次表情，占比最高的是 %s（%.1f%%）" % (total, top["x"], ratio(top["value"], total) * 100.0))
+    if not sum(counts.values()):
+        return
+    for kind, label in KIND_LABELS:
+        out.group("main", kind, v=counts[kind], x={"label": label})
+    out.facts("main", note="四类表情合计 %d 次" % sum(counts.values()))
 
 
-@register_item("emote.people", layer="stats")
-def _people(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """四类渗透率：每一类各有百分之几的人用过。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_people(ctx, key), unit="类")
+@register_item("emote.people", layer="stats", native=True)
+def _people(ctx, out):
+    write_projection(ctx, out, lambda pid: _own_people(ctx, pid), unit="类")
     people = _four_people(ctx)
     if not sum(people.values()):
-        return None
-    total = max(len(ctx.per), 1)
-    points = [
-        {
-            "x": label,
-            "value": people[key],
-            "display": "%d 人 · %.1f%%" % (people[key], ratio(people[key], total) * 100.0),
-        }
-        for key, label in KIND_LABELS
-    ]
-    points.sort(key=lambda point: -point["value"])
-    return dist_payload(points, unit="人", note="分母是全部 %d 个发言人" % total)
+        return
+    total = len(ctx.per)
+    for kind, label in KIND_LABELS:
+        out.group("main", kind, v=people[kind], x={"label": label, "share": ratio(people[kind], total)})
+    out.facts("main", note="分母是全部 %d 个发言人；同一个人可以使用多类表情" % total, people=total)
 
 
 @register_item("emote.count", layer="stats", attach=True, native=True)
@@ -162,159 +113,99 @@ def _count(ctx: InsightContext, out) -> None:
     out.facts("main", note="四类合计 %d 次（按稳定成员标识统计）" % total, total=positive_count)
 
 
-@register_item("emote.bare", layer="stats")
-def _bare(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """裸表情率：只发表情、一个字不打的消息占多少。"""
-
-    if not ctx.emoji:
-        return None
-    bare = ctx.emoji.get("bare") or {}
-    total = int(bare.get("total", 0) or 0)
-    if not total:
-        return None
-    people = int(bare.get("people", 0) or 0)
-    top = bare.get("top") or []
-    who = "、".join("%s %d 条" % (row[0], row[1]) for row in top[:3]) if top else ""
-    note = "裸发 %d 条（占全群 %.1f%%），%d 个人干过" % (total, ratio(total, ctx.total) * 100.0, people)
-    if who:
-        note += "；最多的是 %s" % who
-    return stat_payload(total, "%d 条裸表情" % total, unit="条", note=note)
+@register_item("emote.bare", layer="stats", native=True)
+def _bare(ctx, out):
+    counts = Counter()
+    for index, _, glyphs in _observations(ctx):
+        if len(glyphs) == 1 and ctx.messages[index].text.strip() == glyphs[0]:
+            counts[ctx.keys[index]] += 1
+    if not counts:
+        return
+    total = sum(counts.values())
+    out.group("main", ".", v=total, x={"people": len(counts), "share": ratio(total, ctx.total)})
+    out.facts("main", byPerson=[{"pid": pid, "count": count} for pid, count in sorted(counts.items()) if pid],
+              note="单个 Unicode emoji 裸发 %d 条（占全群 %.1f%%），%d 个人干过" % (total, ratio(total, ctx.total)*100, len(counts)))
 
 
-@register_item("emote.multi", layer="stats")
-def _multi(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """多表情消息：一条里塞了几个表情。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_multi(ctx, key), unit="条")
-    if not ctx.emoji:
-        return None
-    multi = ctx.emoji.get("multi") or {}
-    repeat_count = int(multi.get("repeatCount", 0) or 0)
-    mix_count = int(multi.get("mixCount", 0) or 0)
-    total = repeat_count + mix_count
-    if not total:
-        return None
-    points = [
-        {"x": "同一个表情重复", "value": repeat_count, "display": "%d 条 · %.1f%%" % (repeat_count, ratio(repeat_count, total) * 100.0)},
-        {"x": "不同表情混搭", "value": mix_count, "display": "%d 条 · %.1f%%" % (mix_count, ratio(mix_count, total) * 100.0)},
-    ]
-    return dist_payload(points, unit="条", note="一条消息里 ≥2 个表情的共 %d 条（四类基本互斥，此项信息量低）" % total)
+@register_item("emote.multi", layer="stats", native=True)
+def _multi(ctx, out):
+    write_projection(ctx, out, lambda pid: _own_multi(ctx, pid), unit="条")
+    repeats = mixed = 0
+    for _, _, glyphs in _observations(ctx):
+        if len(glyphs) >= 2:
+            if len(set(glyphs)) == 1:
+                repeats += 1
+            else:
+                mixed += 1
+    if repeats+mixed:
+        out.group("main", "repeat", v=repeats, x={"label": "同一个表情重复"})
+        out.group("main", "mix", v=mixed, x={"label": "不同表情混搭"})
+        out.facts("main", note="一条消息里 ≥2 个 Unicode emoji 的共 %d 条" % (repeats+mixed))
 
 
-def _hour_points(ctx: InsightContext) -> Optional[List[Dict[str, Any]]]:
-    if not ctx.emoji:
-        return None
-    by_hour = ctx.emoji.get("byHour") or []
-    if not by_hour:
-        return None
-    return [
-        {"x": "%02d 点" % hour, "value": int(count), "display": "%d 次" % int(count)}
-        for hour, count in enumerate(by_hour)
-    ]
+def _visual_rows(ctx, pid=None):
+    for index, counts, _ in _observations(ctx):
+        if pid is None or ctx.keys[index] == pid:
+            day = ctx.days[index]
+            yield sum(counts.values()), ctx.hours[index], weekday_of(day), day
 
 
-@register_item("emote.byHour", layer="stats")
-def _by_hour(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """表情分时：一天里哪个小时表情最多。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_by_hour(ctx, key), unit="次")
-    points = _hour_points(ctx)
-    if not points:
-        return None
-    peak = max(points, key=lambda point: point["value"])
-    return dist_payload(points, unit="次", note="最多的是 %s（%s）" % (peak["x"], peak["display"]))
+def _time_counts(ctx, dimension, pid=None):
+    counts = Counter()
+    for value, hour, weekday, day in _visual_rows(ctx, pid):
+        key = hour if dimension == "hour" else weekday if dimension == "week" else date_label(day)[:7] if dimension == "month" else day
+        counts[key] += value
+    return counts
 
 
-@register_item("emote.byMonth", layer="stats")
-def _by_month(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """表情分月。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_by_month(ctx, key), unit="次")
-    if not ctx.emoji:
-        return None
-    by_month = ctx.emoji.get("byMonth") or []
-    used = [index for index, count in enumerate(by_month) if int(count)]
-    if len(used) < 2:
-        return None
-    points = [
-        {"x": "%02d 月" % (index + 1), "value": int(by_month[index]), "display": "%d 次" % int(by_month[index])}
-        for index in used
-    ]
-    peak = max(points, key=lambda point: point["value"])
-    return dist_payload(points, unit="次", note="最多的是 %s（%s）" % (peak["x"], peak["display"]))
+def _time_distribution(ctx, out, dimension, personal_fn, keys, label_of):
+    write_projection(ctx, out, lambda pid: personal_fn(ctx, pid), unit="次")
+    counts = _time_counts(ctx, dimension)
+    if not counts:
+        return
+    for key in keys(counts):
+        out.group("main", str(key), v=counts[key], x={"label": label_of(key)})
+    peak = min(counts, key=lambda key: (-counts[key], key))
+    out.facts("main", note="四类表情逐次累计；最多的是 %s（%d 次）" % (label_of(peak), counts[peak]))
 
 
-@register_item("emote.byWeek", layer="stats")
-def _by_week(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """表情分星期。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_by_week(ctx, key), unit="次")
-    if not ctx.emoji:
-        return None
-    by_week = ctx.emoji.get("byWeek") or []
-    if not by_week:
-        return None
-    points = [
-        {"x": WEEK_NAMES[index], "value": int(count), "display": "%d 次" % int(count)}
-        for index, count in enumerate(by_week)
-    ]
-    peak = max(points, key=lambda point: point["value"])
-    return dist_payload(points, unit="次", note="最多的是 %s（%s）" % (peak["x"], peak["display"]))
+@register_item("emote.byHour", layer="stats", native=True)
+def _by_hour(ctx, out):
+    _time_distribution(ctx, out, "hour", _own_by_hour, lambda _: range(24), lambda hour: "%02d 点" % hour)
 
 
-@register_item("emote.heat", layer="stats")
-def _heat(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """表情热力：星期 × 小时。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_heat(ctx, key), unit="次")
-    if not ctx.emoji:
-        return None
-    heat = ctx.emoji.get("heat") or []
-    if not heat:
-        return None
-    cells: List[Dict[str, Any]] = []
-    for weekday, row in enumerate(heat):
-        for hour, count in enumerate(row):
-            value = int(count or 0)
-            if not value:
-                continue
-            cells.append(
-                {
-                    "x": WEEK_NAMES[weekday],
-                    "y": "%02d 点" % hour,
-                    "value": value,
-                    "display": "%d 次" % value,
-                }
-            )
-    if not cells:
-        return None
-    peak = max(cells, key=lambda cell: cell["value"])
-    return calendar_payload(cells, unit="次", note="最热的一格是 %s %s（%s）" % (peak["x"], peak["y"], peak["display"]))
+@register_item("emote.byMonth", layer="stats", native=True)
+def _by_month(ctx, out):
+    _time_distribution(ctx, out, "month", _own_by_month, lambda counts: sorted(counts), str)
 
 
-@register_item("emote.ribbon", layer="stats")
-def _ribbon(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """表情逐日丝带。"""
+@register_item("emote.byWeek", layer="stats", native=True)
+def _by_week(ctx, out):
+    _time_distribution(ctx, out, "week", _own_by_week, lambda _: range(7), lambda weekday: WEEK_NAMES[weekday])
 
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_ribbon(ctx, key), unit="次")
-    if not ctx.emoji:
-        return None
-    ribbon = ctx.emoji.get("ribbon") or {}
-    days = ribbon.get("day") or []
-    if not days:
-        return None
-    points = [
-        {"x": index, "value": int(count), "display": "%d 次" % int(count)}
-        for index, count in enumerate(days)
-    ]
-    total = sum(int(count) for count in days)
-    return series_payload(points, unit="次", note="%d 天里共 %d 次表情" % (len(points), total))
+
+@register_item("emote.heat", layer="stats", native=True)
+def _heat(ctx, out):
+    write_projection(ctx, out, lambda pid: _own_heat(ctx, pid), unit="次")
+    counts = Counter()
+    for value, hour, weekday, _ in _visual_rows(ctx):
+        counts[weekday, hour] += value
+    for (weekday, hour), count in counts.items():
+        out.group("main", "%d:%02d" % (weekday, hour), v=count, x={"x": WEEK_NAMES[weekday], "y": "%02d 点" % hour})
+    if counts:
+        weekday, hour = min(counts, key=lambda key: (-counts[key], key))
+        out.facts("main", note="四类表情逐次累计；最热的一格是 %s %02d 点（%d 次）" % (WEEK_NAMES[weekday], hour, counts[weekday, hour]))
+
+
+@register_item("emote.ribbon", layer="stats", native=True)
+def _ribbon(ctx, out):
+    write_projection(ctx, out, lambda pid: _own_ribbon(ctx, pid), unit="次")
+    counts = _time_counts(ctx, "day")
+    if not counts:
+        return
+    for day in range(ctx.start_day, ctx.end_day+1):
+        out.group("main", date_label(day), v=counts[day])
+    out.facts("main", note="%d 天里共 %d 次表情（四类逐次累计）" % (ctx.day_count, sum(counts.values())))
 
 
 # ------------------------------------------------------------------ 个人投影（期 2）
@@ -334,19 +225,6 @@ def _own_emoji_counts(ctx: InsightContext, key: str) -> Dict[str, int]:
         stickers += message.sticker_count
     emoji = int(sum(_emoji_by_key(ctx).get(key, {}).values()))
     return {"face": faces, "market": market, "sticker": stickers, "emoji": emoji}
-
-
-def _own_visual_rows(ctx: InsightContext, key: str) -> List[Tuple[int, int, int, int]]:
-    """这个人每条的 (QQ 三类表情量, 小时, 星期, 日)，只留表情量 > 0 的。"""
-
-    rows: List[Tuple[int, int, int, int]] = []
-    for message in own_messages(ctx, key):
-        value = message.face_count + message.market_face_count + message.sticker_count
-        if value <= 0:
-            continue
-        day = ctx.days[message.index]
-        rows.append((value, ctx.hours[message.index], weekday_of(day), day))
-    return rows
 
 
 def _own_mix(ctx: InsightContext, key: str):
@@ -390,62 +268,42 @@ def _own_multi(ctx: InsightContext, key: str):
     return (float(count), label, {"messages": count, "emoji": emoji}, count)
 
 
-def _own_by_hour(ctx: InsightContext, key: str):
-    rows: Counter = Counter()
-    for value, hour, _weekday, _day in _own_visual_rows(ctx, key):
-        rows[hour] += value
-    if not rows:
+def _own_time(ctx, pid, dimension, label_of, field):
+    counts = _time_counts(ctx, dimension, pid)
+    if not counts:
         return None
-    hour, value = min(rows.items(), key=lambda kv: (-kv[1], kv[0]))
-    label = "%02d 点 · %d 次" % (hour, value)
-    return (float(value), label, {"hour": hour, "total": int(sum(rows.values()))}, value)
+    key = min(counts, key=lambda key: (-counts[key], key))
+    value = counts[key]
+    return float(value), "%s · %d 次" % (label_of(key), value), {field: key, "total": sum(counts.values()), "buckets": len(counts)}, value
 
 
-def _own_by_month(ctx: InsightContext, key: str):
-    rows: Counter = Counter()
-    for message in own_messages(ctx, key):
-        value = message.face_count + message.market_face_count + message.sticker_count
-        if value > 0:
-            rows[_month_of_day(ctx.days[message.index])] += value
-    if not rows:
+def _own_by_hour(ctx, pid):
+    return _own_time(ctx, pid, "hour", lambda hour: "%02d 点" % hour, "hour")
+
+
+def _own_by_month(ctx, pid):
+    return _own_time(ctx, pid, "month", str, "month")
+
+
+def _own_by_week(ctx, pid):
+    return _own_time(ctx, pid, "week", lambda weekday: WEEK_NAMES[weekday], "weekday")
+
+
+def _own_heat(ctx, pid):
+    counts = Counter()
+    for value, hour, weekday, _ in _visual_rows(ctx, pid):
+        counts[weekday, hour] += value
+    if not counts:
         return None
-    month, value = min(rows.items(), key=lambda kv: (-kv[1], kv[0]))
-    label = "%02d 月 · %d 次" % (month, value)
-    return (float(value), label, {"month": month, "months": len(rows)}, value)
+    weekday, hour = min(counts, key=lambda key: (-counts[key], key))
+    value = counts[weekday, hour]
+    return float(value), "%s %02d 点 · %d 次" % (WEEK_NAMES[weekday], hour, value), {"weekday": weekday, "hour": hour}, value
 
 
-def _own_by_week(ctx: InsightContext, key: str):
-    rows: Counter = Counter()
-    for value, _hour, weekday, _day in _own_visual_rows(ctx, key):
-        rows[weekday] += value
-    if not rows:
+def _own_ribbon(ctx, pid):
+    counts = _time_counts(ctx, "day", pid)
+    if not counts:
         return None
-    weekday, value = min(rows.items(), key=lambda kv: (-kv[1], kv[0]))
-    label = "%s · %d 次" % (WEEK_NAMES[weekday], value)
-    return (float(value), label, {"weekday": weekday, "total": int(sum(rows.values()))}, value)
-
-
-def _own_heat(ctx: InsightContext, key: str):
-    grid: List[List[int]] = [[0] * 24 for _ in range(7)]
-    for value, hour, weekday, _day in _own_visual_rows(ctx, key):
-        grid[weekday][hour] += value
-    best = (0, 0, 0)
-    for weekday, row in enumerate(grid):
-        for hour, value in enumerate(row):
-            if value > best[0]:
-                best = (value, weekday, hour)
-    if not best[0]:
-        return None
-    label = "%s %02d 点 · %d 次" % (WEEK_NAMES[best[1]], best[2], best[0])
-    return (float(best[0]), label, {"weekday": best[1], "hour": best[2]}, best[0])
-
-
-def _own_ribbon(ctx: InsightContext, key: str):
-    rows: Counter = Counter()
-    for value, _hour, _weekday, day in _own_visual_rows(ctx, key):
-        rows[day] += value
-    if not rows:
-        return None
-    day, value = min(rows.items(), key=lambda kv: (-kv[1], kv[0]))
-    label = "%s · %d 次" % (date_label(day), value)
-    return (float(value), label, {"day": day, "days": len(rows)}, value)
+    day = min(counts, key=lambda key: (-counts[key], key))
+    value = counts[day]
+    return float(value), "%s · %d 次" % (date_label(day), value), {"day": day, "days": len(counts)}, value

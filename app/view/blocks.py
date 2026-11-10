@@ -1,7 +1,7 @@
 """Named-output views and explicit diagnostics for absent/incompatible facts."""
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.schemas import supports
-from ..declare.history import stored_outputs
+from ..declare.history import stored_outputs, output_notice
 from .present import present
 
 
@@ -37,6 +37,10 @@ def blocks(analysis, *, items=None, output="main", rule=None):
                 diagnostics.append({"itemId": item_id, "outputId": output_id, "code": "incompatible_revision"})
                 continue
             payload = present(measure, decl, analysis.get("roster", ()), rule)
+            notice = output_notice(item_id, state, output_id)
+            if notice:
+                diagnostics.append({"itemId": item_id, "outputId": output_id, "code": "historical_emoji_scope", "message": notice})
+                payload["note"] = "；".join(part for part in (payload.get("note"), notice) if part)
             if item_id == "word.cloud":
                 stored = len(measure["rows"])
                 requested = (rule or {}).get("top", decl.rule.get("top", 50))

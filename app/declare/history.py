@@ -40,3 +40,12 @@ def personal_source(analysis, item, output_id):
     if output_id == "personal" and output_id not in declarations and declarations is not item.outputs:
         source = "main"
     return declarations.get(source), analysis.get("measures", {}).get(item.id, {}).get(source, {})
+
+
+def output_notice(item_id, result, output_id):
+    """Describe changed historical semantics without rewriting their numbers."""
+    if (item_id in {"emote.byHour", "emote.byMonth", "emote.byWeek", "emote.heat", "emote.ribbon"}
+            and result.get("outputRevisions", {}).get(output_id) == 1):
+        return ("旧快照口径：全群仅统计 Unicode emoji" if output_id == "main"
+                else "旧快照口径：个人仅统计 QQ 自带表情、商城表情和表情包")
+    return ""
