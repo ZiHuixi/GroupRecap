@@ -42,6 +42,7 @@ class PrivacySchema:
 
 def schema_for(item_id, output):
     overrides = {
+        "social.community": (("members", "person_ref"),),
         "time.golden": (("text", "precise_time"), ("start", "time_minutes")),
         "rec.busiestMinute": (("text", "precise_time"), ("minute", "time_minutes")),
         "rec.sameSecond": (("text", "precise_time"), ("second", "time_seconds")),

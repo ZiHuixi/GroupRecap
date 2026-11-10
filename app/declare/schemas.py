@@ -66,13 +66,19 @@ class OutputSchema:
     extra: Field = EMPTY
     facts: Field = ANNOTATIONS
     detail: Field = EMPTY
+    edge: Field = EMPTY
+    person_nodes: bool = False
 
     def validate(self, measure, people):
+        if self.person_nodes and set(measure.get("rows", {})) - set(people):
+            raise ValueError("Unknown person graph node")
         for cell in measure.get("rows", {}).values():
             self.extra.validate(cell.get("x", {}), people)
         self.facts.validate(measure.get("facts", {}), people)
         for row in measure.get("detail", []):
             self.detail.validate(row["cell"].get("x", {}), people)
+        for row in measure.get("edges", []):
+            self.edge.validate(row.get("x", {}), people)
 
 
 _SCHEMAS = {}
@@ -120,6 +126,20 @@ _SCHEMAS.update({
     "msg.lengthHour/personal": OutputSchema(obj(bucket=TEXT, total=INTEGER), facts=EMPTY),
     "word.cloud/main": OutputSchema(obj(sample=TEXT, topSenderPid=PERSON), facts=obj(truncated=BOOLEAN, totalOccurrences=INTEGER)),
     "word.cloud/dedup": OutputSchema(obj(sample=TEXT, topSenderPid=PERSON), facts=obj(truncated=BOOLEAN, totalOccurrences=INTEGER)),
+    "social.focus/main": OutputSchema(obj(target=PERSON)),
+    "social.triad/main": OutputSchema(facts=obj(note=TEXT)),
+    "social.at/main": OutputSchema(facts=obj(note=TEXT), person_nodes=True),
+    "social.reply/main": OutputSchema(facts=obj(note=TEXT), person_nodes=True),
+    "social.isolated/main": OutputSchema(obj(messages=INTEGER)),
+    "social.community/main": OutputSchema(obj(members=seq(PERSON)), facts=obj(note=TEXT), person_nodes=True),
+    "social.balance/main": OutputSchema(obj(a=PERSON, b=PERSON, balance=NUMBER, forward=INTEGER, backward=INTEGER), facts=obj(note=TEXT)),
+    "social.balance/personal": OutputSchema(obj(partner=PERSON, partnerName=TEXT, total=INTEGER), facts=EMPTY),
+    "social.arrow/main": OutputSchema(obj(a=PERSON, b=PERSON), facts=obj(note=TEXT)),
+    "social.arrow/personal": OutputSchema(obj(target=PERSON, targetName=TEXT), facts=EMPTY),
+    "social.repeatFaction/main": OutputSchema(obj(a=PERSON, b=PERSON), facts=obj(note=TEXT)),
+    "social.repeatFaction/personal": OutputSchema(obj(events=INTEGER), facts=EMPTY),
+    "social.interactVerbs/main": OutputSchema(obj(x=TEXT), facts=obj(note=TEXT)),
+    "social.interactVerbs/personal": OutputSchema(obj(verb=TEXT, verbs=INTEGER, total=INTEGER), facts=EMPTY),
 })
 for _domain, _ids in {
     "cmp": ("stability", "imageTextRatio", "dayNight"),

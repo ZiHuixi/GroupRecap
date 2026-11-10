@@ -25,6 +25,8 @@ def test_every_direct_writer_has_concrete_schemas_for_all_outputs():
     ("time.hour", "personal", {"v": 1, "x": {"bins": [0] * 23}}),
     ("time.hour", "personal", {"v": 1, "x": {"bins": [False] * 24}}),
     ("word.cloud", "main", {"v": 1, "x": {"topSenderPid": "missing"}}),
+    ("social.focus", "main", {"v": .5, "x": {"target": "missing"}}),
+    ("social.community", "main", {"v": 1, "x": {"members": ["missing"]}}),
 ])
 def test_emit_rejects_invalid_extra_fields_before_item_commit(item_id, output_id, cell):
     writer = Emit(ITEMS_BY_ID[item_id], ["person"])
@@ -51,3 +53,16 @@ def test_supported_historical_revision_is_readable_but_future_revision_is_diagno
     with pytest.raises(ValueError):
         validate_analysis(future)
     assert blocks(future, items=[item_id])["diagnostics"][0]["code"] == "incompatible_revision"
+
+
+def test_person_networks_reject_non_roster_nodes_and_untyped_edge_metadata():
+    writer = Emit(ITEMS_BY_ID["social.at"], ["a", "b"])
+    writer.group("main", "not-a-member", v=1)
+    with pytest.raises(ValueError, match="person graph node"):
+        writer.commit()
+    writer = Emit(ITEMS_BY_ID["social.at"], ["a", "b"])
+    writer.group("main", "a", v=1)
+    writer.group("main", "b", v=1)
+    writer.edge("main", "edge", "a", "b", v=1, x={"undocumented": "identity"})
+    with pytest.raises(ValueError):
+        writer.commit()

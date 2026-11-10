@@ -1,11 +1,13 @@
 """Personal projection includes explicit item/output and row states."""
 from copy import deepcopy
 
-from ..declare.registry import PERSON_OUTPUTS
+from ..declare.registry import PERSON_OUTPUTS, ITEMS_BY_ID
+from .names import extra_names
 
 
 def personal(analysis, pid):
-    member = next((row for row in analysis["roster"] if row["pid"] == pid), None)
+    members = {row["pid"]: row for row in analysis["roster"]}
+    member = members.get(pid)
     if member is None:
         raise KeyError(pid)
     cells = {}
@@ -18,5 +20,7 @@ def personal(analysis, pid):
         else:
             measure = analysis.get("measures", {}).get(item_id, {}).get(output_id)
             cell = deepcopy((measure or {}).get("rows", {}).get(pid, {"state": "no_result"}))
+            if cell.get("x"):
+                cell["x"] = extra_names(cell["x"], ITEMS_BY_ID[item_id].outputs[output_id], members)
         cells.setdefault(item_id, {})[output_id] = cell
     return {"analysisId": analysis["analysisId"], "person": deepcopy(member), "cells": cells}

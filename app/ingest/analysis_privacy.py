@@ -105,7 +105,21 @@ def apply_analysis_privacy(analysis, policy, schemas):
         if isinstance(node, list):
             return [scrub(value, schema, field, identities) for value in node]
         if isinstance(node, dict):
-            return {key: scrub(value, schema, key, identities) for key, value in node.items()}
+            transformed = {key: scrub(value, schema, key, identities) for key, value in node.items()}
+            if hide_identity:
+                for reference, label in (("partner", "partnerName"), ("target", "targetName"),
+                                         ("a", "a_name"), ("b", "b_name"),
+                                         ("from", "fromName"), ("to", "toName"),
+                                         ("source", "source_name"), ("target", "target_name"),
+                                         ("topSender", "topSenderName")):
+                    value = node.get(reference)
+                    is_reference = schema.role(reference) == "person_ref" or schema.graph_person_keys and reference in ("source", "target")
+                    if is_reference and isinstance(value, str) and value in aliases and isinstance(node.get(label), str):
+                        alias = aliases[value]
+                        transformed[label] = alias
+                        if node[label]:
+                            identities[node[label]] = alias
+            return transformed
         if hide_time and role == "precise_time" and type(node) in (int, float):
             return _coarsen(node)
         if hide_time and role in ("time_minutes", "time_seconds") and type(node) in (int, float):
