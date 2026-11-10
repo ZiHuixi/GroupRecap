@@ -655,3 +655,12 @@ def emoji_burst_fixture() -> List[Dict[str, Any]]:
     for position, item in enumerate(messages, start=1):
         item["seq"] = str(position)
     return messages
+
+
+def site_scripts(path):
+    """Read the script payload actually shipped in a static site ZIP."""
+    import base64, gzip, json, zipfile
+    with zipfile.ZipFile(path) as archive:
+        names = sorted(name for name in archive.namelist() if name.startswith('report-') and name.endswith('.js'))
+        chunks = [json.loads(archive.read(name).decode('ascii').split('=', 1)[1][:-1]) for name in names]
+        return '\n'.join(json.loads(gzip.decompress(base64.b64decode(''.join(chunks))).decode('utf8')))

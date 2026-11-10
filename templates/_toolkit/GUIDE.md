@@ -64,3 +64,16 @@ python tools/theme.py publish example --force
 个人入口还应检查：未上榜成员、并列、有效零、样本不足、隐藏号码、重名选择与其他成员浏览。关系网用超过默认样本规模的数据验证绘制上限和搜索，不只检查小群截图。
 
 独立个人阅读页还要验证浏览器前进/后退、返回原群报告位置、页面标题、成员切换和局部图表清理。主体章节应覆盖丰富与稀疏样本；完整数据附录不能代替有主次的个人报告。
+
+
+个人版式与上传验证：
+
+```powershell
+python tools/theme.py render standard --scope person --member 发布后的pid --out tools/out/my-personal.html
+python tools/theme.py verify standard --scope person --all-modules --browser "C:/Program Files/Google/Chrome/Application/chrome.exe"
+python tools/theme.py export standard --out tools/out/my-site.zip
+```
+
+`--member` 可省略，此时个人预览使用名单首位。`render / shoot / verify` 的 `--scope` 决定当前 Scene 集合；`verify --all-modules` 枚举该视角所有档位的模块。新增个人故事必须在清单声明 inputs、scope 和 personalPlan，复用屏编排器。starter 现在同时演示群聊/个人 Scene 和已格式化个人投影。
+
+`export` 使用与产品按钮相同的打包器，返回解压总字节、文件数、最大文件和限制。先解压站点包，再分别用 file:// 和 HTTP 子目录验证 index.html、个人查询、头像、返回、缺失分片错误和隐私。ZIP 是传输容器，不能只把 ZIP 或 index.html 当作完整站点上传。

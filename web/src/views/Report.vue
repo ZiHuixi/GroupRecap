@@ -26,7 +26,7 @@ import {
   weekdays,
   words
 } from '../store'
-import { exportAnalysisHTML } from '../api/export'
+import { exportAnalysisReport } from '../api/export'
 import { fetchAnalyses, fetchAnalysisReport, fetchReportWords, mergeWords } from '../api/analysis'
 import { generateCopy } from '../api/ai'
 import { revealExport } from '../api/export'
@@ -57,7 +57,7 @@ const tab = ref<string>('overview')
 //: 刷新 /report 时先闪一下「还没有载入报告」再变报告，观感像出错。
 const loading = ref(true)
 const loadError = ref('')
-//: 导出单文件（报告模板）很慢（后端要拼一两 MB 的字符串），占一个 busy 位。
+//: 导出站点包（报告模板）很慢（后端要拼一两 MB 的字符串），占一个 busy 位。
 const busyTemplate = ref(false)
 const exportError = ref('')
 const exportOk = ref('')
@@ -400,14 +400,14 @@ async function exportTemplate(templateId: string) {
   exportOk.value = ''
   lastExport.value = null
   try {
-    const result = await exportAnalysisHTML(reportId.value, {
+    const result = await exportAnalysisReport(reportId.value, {
       template: templateId, name: groupName.value + '-年度报告'
     })
     lastExport.value = { path: result.path, name: result.name }
     const size = result.bytes >= 1024 * 1024
       ? (result.bytes / 1024 / 1024).toFixed(1) + ' MB'
       : Math.round(result.bytes / 1024) + ' KB'
-    exportOk.value = `已保存到 ${result.path}（${result.name}，${size}，可离线打开）`
+    exportOk.value = `已保存到 ${result.path}（ZIP ${size}，展开 ${((result.site?.deployedBytes || result.bytes) / 1000000).toFixed(2)} MB）；完整解压后上传全部文件，入口 index.html`
     setTimeout(() => (exportOk.value = ''), 8000)
   } catch (err) {
     exportError.value = err instanceof Error ? err.message : String(err)

@@ -15,26 +15,35 @@ def source_ref(raw):
     return {"itemId": item_id, "outputId": output_id}
 
 def normalize_manifest(raw):
-    if not isinstance(raw, dict) or set(raw) - {"id", "name", "description", "tagline", "default", "theme", "entry", "page", "assets", "modules", "slotModules", "groups", "defaultPlan", "motions", "defaultMotion"}:
+    if not isinstance(raw, dict) or set(raw) - {"id", "name", "description", "tagline", "default", "theme", "entry", "page", "assets", "modules", "slotModules", "groups", "defaultPlan", "personalPlan", "motions", "defaultMotion"}:
         raise LayoutError("模板清单包含无效字段")
     if not isinstance(raw.get("modules"), dict):
         raise LayoutError("模板缺少模块表")
     manifest = deepcopy(raw)
     for module_id, module in manifest["modules"].items():
-        if not isinstance(module, dict) or set(module) - {"name", "label", "description", "tier", "renderer", "inputs", "accepts", "data", "options", "slots"}:
+        if not isinstance(module, dict) or set(module) - {"name", "label", "description", "scope", "tier", "renderer", "inputs", "accepts", "data", "options", "slots"}:
             raise LayoutError("模块定义包含无效字段")
+        if module.get("scope", "group") not in ("group", "person"):
+            raise LayoutError("模块 scope 必须是 group 或 person")
         module.setdefault("name", module.get("label", module_id))
         for entry in module.get("accepts", []):
             if not isinstance(entry, str) or not entry.startswith(("prim:", "domain:")):
-                source_ref(entry)
+                ref = source_ref(entry)
+                if module.get("scope") == "person" and ITEMS_BY_ID[ref["itemId"]].outputs[ref["outputId"]].subject != "person":
+                    raise LayoutError("个人模块只能绑定个人输出")
         for entry in module.get("inputs", {}).values():
-            source_ref(entry)
+            ref = source_ref(entry)
+            if module.get("scope") == "person" and ITEMS_BY_ID[ref["itemId"]].outputs[ref["outputId"]].subject != "person":
+                raise LayoutError("个人模块只能绑定个人输出")
     from .normalize import normalize_plan
     for group in manifest.get("groups", {}).values():
-        if not isinstance(group, dict) or set(group) - {"name", "label", "description", "items", "motion"}:
+        if not isinstance(group, dict) or set(group) - {"name", "label", "description", "scope", "items", "motion"}:
             raise LayoutError("模块组包含未知字段")
+        if group.get("scope", "group") not in ("group", "person"):
+            raise LayoutError("模块组 scope 必须是 group 或 person")
         normalize_plan({"theme": manifest.get("id"), "mode": "custom", "items": group.get("items", [])}, manifest.get("id"))
     normalize_plan({"theme": manifest.get("id"), "mode": "custom", "items": manifest.get("defaultPlan", [])}, manifest.get("id"))
+    normalize_plan({"theme": manifest.get("id"), "mode": "custom", "items": manifest.get("personalPlan", [])}, manifest.get("id"))
     return manifest
 
 def accepts(module, ref):

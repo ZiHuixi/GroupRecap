@@ -50,6 +50,7 @@ MAX_NAME_CHARS = 60
 EXPORT_SUFFIXES: Dict[str, str] = {
     ".html": "text/html; charset=utf-8",
     ".png": "image/png",
+    ".zip": "application/zip",
 }
 
 
@@ -100,8 +101,10 @@ def write_export(root: Path, report_id: str, name: str, suffix: str, data: bytes
 
     if not data:
         raise ValueError("导出内容是空的")
-    if len(data) > MAX_EXPORT_BYTES:
-        raise ValueError("导出内容超过 %d MiB" % (MAX_EXPORT_BYTES // (1024 * 1024)))
+    # Site budgets apply before archiving; allow room for ZIP container overhead.
+    storage_limit = 128 * 1024 * 1024 if suffix == ".zip" else MAX_EXPORT_BYTES
+    if len(data) > storage_limit:
+        raise ValueError("导出内容超过 %d MiB" % (storage_limit // (1024 * 1024)))
 
     base = Path(root)
     base.mkdir(parents=True, exist_ok=True)

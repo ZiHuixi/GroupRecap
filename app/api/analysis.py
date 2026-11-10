@@ -36,6 +36,7 @@ from ..compose.expand import expand
 from ..compose.manifest import LayoutError
 from ..deliver import html as template_files
 from ..deliver.analysis import render_analysis
+from ..deliver.site import site_archive, budget
 from ..deliver.assets import load_avatars, fetch_avatars
 from ..deliver.exports import write_export
 
@@ -496,7 +497,7 @@ def _saved_plan(request, analysis_id):
         raise HTTPException(409, "保存的版面无法读取；原文件已保留，请修复后重试") from None
 
 
-def _scene(request, analysis_id, template_id=None, plan=_UNSET_PLAN, privacy=None):
+def _scene(request, analysis_id, template_id=None, plan=_UNSET_PLAN, privacy=None, *, scope="group", member=None):
     snapshot = _load(request, analysis_id)
     if plan is _UNSET_PLAN:
         plan = _saved_plan(request, analysis_id)
@@ -506,7 +507,7 @@ def _scene(request, analysis_id, template_id=None, plan=_UNSET_PLAN, privacy=Non
         snapshot = apply_analysis_privacy(snapshot, _policy(privacy), schemas_for_analysis(snapshot))
     try:
         manifest = template_files.read_manifest(template_files.template_dir(template_id))
-        layout = expand(manifest, snapshot, plan)
+        layout = expand(manifest, snapshot, plan, scope=scope, member=member)
     except (template_files.TemplateError, LayoutError) as error:
         raise HTTPException(400, str(error)) from None
     return snapshot, manifest, layout
@@ -519,7 +520,8 @@ def get_scene(request: Request, analysis_id: str, template: str | None = None):
 
 @router.post("/{analysis_id}/scene")
 def preview_scene(request: Request, analysis_id: str, body: dict = Body(...)):
-    return _scene(request, analysis_id, body.get("template"), body.get("plan", _UNSET_PLAN), body.get("privacy"))[2]
+    return _scene(request, analysis_id, body.get("template"), body.get("plan", _UNSET_PLAN), body.get("privacy"),
+                  scope=body.get("scope", "group"), member=body.get("member"))[2]
 
 
 @router.get("/{analysis_id}/html")
@@ -530,7 +532,8 @@ def get_html(request: Request, analysis_id: str, template: str | None = None, pr
 
 @router.post("/{analysis_id}/html")
 def preview_html(request: Request, analysis_id: str, body: dict = Body(...)):
-    snapshot, manifest, layout = _scene(request, analysis_id, body.get("template"), body.get("plan", _UNSET_PLAN), body.get("privacy"))
+    snapshot, manifest, layout = _scene(request, analysis_id, body.get("template"), body.get("plan", _UNSET_PLAN), body.get("privacy"),
+                                      scope=body.get("scope", "group"), member=body.get("member"))
     return _html_with_assets(request, snapshot, manifest, layout)
 
 
@@ -559,7 +562,7 @@ def inline_avatars(request, snapshot):
 def _html_with_assets(request, snapshot, manifest, layout):
     try:
         return HTMLResponse(render_analysis(snapshot, layout, avatars=inline_avatars(request, snapshot)))
-    except template_files.TemplateError as error:
+    except (template_files.TemplateError, LayoutError) as error:
         raise HTTPException(400, str(error)) from None
 
 
@@ -570,23 +573,31 @@ def get_asset(request: Request, analysis_id: str, resource_id: str):
 
 
 @router.post("/{analysis_id}/exports")
-def export_html(request: Request, analysis_id: str, body: dict = Body(...)):
-    if set(body) - {"template", "plan", "name", "privacy"}:
+def export_report(request: Request, analysis_id: str, body: dict = Body(...)):
+    if set(body) - {"template", "plan", "name", "privacy", "format"}:
         raise HTTPException(400, "导出包含未知选项")
+    export_format = body.get("format", "site")
+    if export_format not in ("site", "html"):
+        raise HTTPException(400, "导出格式必须是 site 或 html")
     snapshot, manifest, layout = _scene(request, analysis_id, body.get("template"),
                                         body.get("plan", _UNSET_PLAN), body.get("privacy"))
     try:
-        data = render_analysis(snapshot, layout, avatars=inline_avatars(request, snapshot)).encode("utf-8")
+        document = render_analysis(snapshot, layout, avatars=inline_avatars(request, snapshot))
+        if export_format == "site":
+            data, size_info = site_archive(document)
+        else:
+            data = document.encode("utf-8")
+            size_info = budget({"index.html": data})
         content_hash = "sha256:" + hashlib.sha256(data).hexdigest()
         render_signature = fingerprint({"analysis": fingerprint(snapshot), "manifest": manifest,
                                         "layout": layout, "contentHash": content_hash})
         export_id = _identity()
         target = write_export(request.app.state.paths.exports, export_id,
-                              body.get("name") or "年度报告", ".html", data)
+                              body.get("name") or "年度报告", ".zip" if export_format == "site" else ".html", data)
     except (ValueError, template_files.TemplateError) as error:
         raise HTTPException(400, str(error)) from None
     record = {"exportId": export_id, "analysisId": analysis_id, "template": layout["theme"],
-              "format": "html", "path": str(target), "name": target.name, "bytes": len(data),
+              "format": export_format, "path": str(target), "name": target.name, "bytes": len(data), "site": size_info,
               "createdAt": datetime.now(timezone(timedelta(hours=8))).isoformat(),
               "privacy": snapshot["privacy"], "contentHash": content_hash, "renderSignature": render_signature}
     try:

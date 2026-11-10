@@ -522,6 +522,7 @@ def test_template_detail_catalog_does_not_resolve_the_layout(theme_root: Path) -
         "motions",
         "defaultMotion",
         "defaultPlan",
+        "personalPlan",
         "page",
     }
 

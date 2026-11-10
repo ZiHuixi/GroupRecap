@@ -2,12 +2,15 @@
 from copy import deepcopy
 from .manifest import LayoutError, source_ref
 
-def normalize_plan(raw, template_id):
+def normalize_plan(raw, template_id, *, personal=False):
     if raw is None:
         return {"theme": template_id, "mode": "default", "overrides": {}, "items": []}
-    if not isinstance(raw, dict) or set(raw) - {"theme", "mode", "overrides", "items"}:
+    allowed = {"theme", "mode", "overrides", "items"} | (set() if personal else {"personal"})
+    if not isinstance(raw, dict) or set(raw) - allowed:
         raise LayoutError("版面包含未知字段")
     plan = deepcopy(raw)
+    if "personal" in plan:
+        plan["personal"] = normalize_plan(plan["personal"], template_id, personal=True)
     if plan.get("theme") != template_id:
         raise LayoutError("版面与模板不匹配")
     plan.setdefault("items", [])

@@ -84,6 +84,23 @@
         "limit": 3
       },
       "options": {}
+    },
+    "my-story": {
+      "name": "我的群聊故事",
+      "scope": "person",
+      "tier": "full",
+      "renderer": "personal",
+      "inputs": {
+        "volume": "msg.count::main",
+        "clock": "time.hour::personal"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "这份群聊里，也有你的声音"
+        }
+      }
     }
   },
   "slotModules": {
@@ -132,6 +149,12 @@
     {
       "id": "intro",
       "group": "intro"
+    }
+  ],
+  "personalPlan": [
+    {
+      "id": "my-story",
+      "module": "my-story"
     }
   ]
 }

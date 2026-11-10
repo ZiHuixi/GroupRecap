@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from app.infra import analysis_store
 from app.server import create_app
 from app.measure.analysis import AnalysisSession
-from tests._helpers import leaderboard_fixture, write_export
+from tests._helpers import site_scripts, leaderboard_fixture, write_export
 
 
 def test_upload_reanalysis_and_read_views(tmp_path):
@@ -217,7 +217,7 @@ def test_exports_are_tracked_and_privacy_is_part_of_their_identity(tmp_path):
             assert record["contentHash"] == "sha256:" + hashlib.sha256(data).hexdigest()
             assert len(data) == record["bytes"]
             if privacy == "public":
-                assert "不要公开的群名" not in data.decode("utf8")
+                assert "不要公开的群名" not in site_scripts(record["path"])
                 assert "uin" in record["privacy"]["hide"]
             exports.append(record)
         assert len({r["exportId"] for r in exports}) == len({r["path"] for r in exports}) == 3
@@ -260,7 +260,7 @@ def test_editor_preview_finalize_and_exports_do_not_write_derived_facts(tmp_path
         assert len(embedded_layout["scenes"][0]["modules"][0]["payload"]["rows"]) == 1
         exports = client.get(f"/api/analysis/{analysis_id}/exports").json()["exports"]
         assert len(exports) == 1
-        assert all(row["exists"] and row["format"] == "html" for row in exports)
+        assert all(row["exists"] and row["format"] == "site" for row in exports)
         assert all(row["contentHash"] == "sha256:" + hashlib.sha256(Path(row["path"]).read_bytes()).hexdigest()
                    for row in exports)
         png = client.post(f"/api/analysis/{analysis_id}/exports/png", content=b"\x89PNG\r\n\x1a\nfixture",
@@ -320,7 +320,7 @@ def test_avatar_resources_follow_privacy_reanalysis_export_and_retention(tmp_pat
             assert client.get(f"/api/analysis/{child_id}/assets/{next(iter(resources))}").status_code == 200
         exported = client.post(f"/api/analysis/{child_id}/exports", json={"privacy": {"mode": "public"}})
         assert exported.status_code == 200, exported.text
-        assert "data:image/webp;base64," not in Path(exported.json()["path"]).read_text(encoding="utf8")
+        assert "data:image/webp;base64," not in site_scripts(exported.json()["path"])
         assert client.delete(f"/api/analysis/{child_id}").json()["inputRetained"] is False
         assert not (root / "assets" / analysis_id).exists()
         assert not (root / "uploads" / (analysis_id + "-avatars.zip")).exists()

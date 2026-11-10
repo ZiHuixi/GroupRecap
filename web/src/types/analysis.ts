@@ -151,7 +151,8 @@ export interface AnalysisExport {
   exportId: string
   analysisId: string
   template: string
-  format: 'html' | 'png'
+  format: 'site' | 'html' | 'png'
+  site?: { deployedBytes: number; fileCount: number; largestFileBytes: number; fileLimit: number; totalLimit: number }
   path: string
   name: string
   bytes: number
