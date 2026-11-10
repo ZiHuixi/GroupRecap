@@ -64,3 +64,23 @@ def test_v4_custom_plan_retains_user_data_operations():
     result = expand(manifest(), analysis(), plan)
     assert not result["issues"]
     assert [r["key"] for r in result["scenes"][0]["instances"][0]["payload"]["rows"]] == ["b", "c"]
+
+
+def test_unavailable_slot_cannot_discard_another_slots_available_result():
+    data = analysis()
+    template = manifest()
+    template["slotModules"] = {"split": {"span": "half", "slots": ["left", "right"]}}
+    plan = {"version": 5, "template": "test", "mode": "custom", "nodes": [
+        {"id": "mixed", "kind": "slot-page", "slotModule": "split", "contents": {
+            "left": {"module": "rank", "source": {"itemId": "msg.count", "outputId": "main"}},
+            "right": {"module": "rank", "source": {"itemId": "meme.hot", "outputId": "personal"}}}}]}
+    data["results"]["msg.count"]["status"] = "failed"
+    result = expand(template, data, plan)
+    assert len(result["scenes"]) == 1
+    instance, = result["scenes"][0]["instances"]
+    assert instance["slot"] == "right" and instance["slotIndex"] == 1
+    assert instance["source"] == {"itemId": "meme.hot", "outputId": "personal"}
+    assert result["issues"][0]["id"] == "mixed.0"
+    assert "按消息条数" in result["issues"][0]["message"]
+    data["results"]["meme.hot"]["status"] = "failed"
+    assert not expand(template, data, plan)["scenes"]

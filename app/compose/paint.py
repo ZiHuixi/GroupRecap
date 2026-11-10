@@ -31,7 +31,7 @@ def paint(manifest, analysis, node):
     instance = {"module": module_id, "span": module.get("span", "full"), "ops": ops, "options": options}
     def payload(ref):
         if not available(analysis, ref):
-            raise LayoutError("这个分析输出没有可用数据：" + ref["itemId"] + "/" + ref["outputId"])
+            raise LayoutError(ITEMS_BY_ID[ref["itemId"]].name + "没有符合条件的展示结果，已略过")
         output = ITEMS_BY_ID[ref["itemId"]].outputs[ref["outputId"]]
         state = analysis["results"][ref["itemId"]]
         if not supports(output, state.get("outputRevisions", {}).get(ref["outputId"])):

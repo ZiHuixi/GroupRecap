@@ -93,6 +93,7 @@ def expand(manifest, analysis, plan=None, *, viewport="deck"):
                 scene["options"] = deepcopy(node.get("options", {}))
                 contents = node.get("contents", {})
                 legacy_slots = node.get("modules", [])
+                unavailable_slots = 0
                 for index, slot in enumerate(slot_names):
                     child = contents.get(slot) if isinstance(contents, dict) else None
                     if child is None and index < len(legacy_slots):
@@ -103,10 +104,17 @@ def expand(manifest, analysis, plan=None, *, viewport="deck"):
                         continue
                     child = patch(deepcopy(child), entry["id"] + "." + str(index))
                     if not child.get("hidden"):
-                        instance = paint(manifest, analysis, child)
+                        try:
+                            instance = paint(manifest, analysis, child)
+                        except LayoutError as error:
+                            unavailable_slots += 1
+                            issues.append({"id": entry["id"] + "." + str(index), "code": "instance", "message": str(error)})
+                            continue
                         instance["slot"] = slot
                         instance["slotIndex"] = index
                         scene["instances"].append(instance)
+                if unavailable_slots and not scene["instances"]:
+                    continue
                 if slot_id in manifest["modules"]:
                     scene["backgroundInstance"] = paint(manifest, analysis, node)
             else:
