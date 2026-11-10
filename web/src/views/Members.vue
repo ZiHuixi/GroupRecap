@@ -3,33 +3,77 @@
 // 这个页面给需要专注翻名单的场景，额外展示 bot 汇总与统计。
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { avatarFor, bots, groupName, senderCount, senders, analyzedMessages, report, reportId, setReport } from '../store'
+import { avatarFor, bots, groupName, senders, analyzedMessages, report, reportId, setReport } from '../store'
 import { fetchReport, fetchReports } from '../api/reports'
+import { avatarUrl, fetchAnalyses, fetchAnalysisMembers } from '../api/analysis'
+import { ApiError } from '../api/http'
+import type { Sender } from '../types'
 import { num } from '../lib/format'
 import MembersTable from '../components/read/MembersTable.vue'
 import StatTile from '../components/ui/StatTile.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import Avatar from '../components/ui/Avatar.vue'
 
-const botCount = computed(() => senders.value.filter((s) => s.is_bot).length)
-const humanCount = computed(() => senders.value.length - botCount.value)
-const avg = computed(() => Math.round(analyzedMessages.value / Math.max(1, senders.value.length)))
-const top = computed(() => [...senders.value].sort((a, b) => (b.message_count ?? 0) - (a.message_count ?? 0)).slice(0, 5))
 const route = useRoute()
 const loading = ref(false)
 const error = ref('')
+const activeId = ref('')
+const nativeLoaded = ref(false)
+const nativeSenders = ref<Sender[]>([])
+const nativeAvatars = ref<Record<string, string> | undefined>()
+const nativeName = ref('本群')
+const nativeAnalyzed = ref(0)
 let request = 0
+
+const rows = computed(() => nativeLoaded.value ? nativeSenders.value : senders.value)
+const displayName = computed(() => nativeLoaded.value ? nativeName.value : groupName.value)
+const displayAnalyzed = computed(() => nativeLoaded.value ? nativeAnalyzed.value : analyzedMessages.value)
+const displayAvatars = computed(() => nativeLoaded.value ? nativeAvatars.value : undefined)
+const displayBots = computed(() => nativeLoaded.value ? rows.value.filter((s) => s.is_bot) : bots.value)
+const botCount = computed(() => rows.value.filter((s) => s.is_bot).length)
+const humanCount = computed(() => rows.value.length - botCount.value)
+const avg = computed(() => Math.round(displayAnalyzed.value / Math.max(1, rows.value.length)))
+const top = computed(() => [...rows.value].sort((a, b) => (b.message_count ?? 0) - (a.message_count ?? 0)).slice(0, 5))
+
+function topAvatar(sender: Sender): string {
+  const raw = displayAvatars.value?.[String(sender.key || '')]
+    || displayAvatars.value?.[String(sender.uin || '')]
+  return raw && activeId.value ? avatarUrl(activeId.value, raw) : avatarFor(sender)
+}
+
 watch(() => route.params.id, async value => {
   const ticket = ++request
   const id = String(value || reportId.value || '')
-  if (report.value && (!id || id === reportId.value)) return
+  if (!nativeLoaded.value && report.value && (!id || id === reportId.value)) {
+    activeId.value = id
+    return
+  }
   loading.value = true
   error.value = ''
   try {
-    const selected = id || (await fetchReports(20)).reports.find(row => row.exists)?.id
+    const selected = id || (await fetchAnalyses(20)).analyses.find(row => row.exists)?.analysisId
+      || (await fetchReports(20)).reports.find(row => row.exists)?.id
     if (selected) {
+      activeId.value = selected
+      try {
+        const native = await fetchAnalysisMembers(selected)
+        if (ticket === request) {
+          nativeLoaded.value = true
+          nativeSenders.value = native.senders
+          nativeAvatars.value = native.avatars
+          nativeName.value = native.group.name || '本群'
+          nativeAnalyzed.value = native.group.analyzedMessages
+        }
+        return
+      } catch (cause) {
+        if (!(cause instanceof ApiError) || cause.status !== 404) throw cause
+      }
       const data = await fetchReport(selected)
-      if (ticket === request) setReport(data, 'api', selected)
+      if (ticket === request) {
+        nativeLoaded.value = false
+        nativeAvatars.value = undefined
+        setReport(data, 'api', selected)
+      }
     }
   } catch (cause) {
     if (ticket === request) error.value = cause instanceof Error ? cause.message : String(cause)
@@ -44,18 +88,18 @@ watch(() => route.params.id, async value => {
     <header class="page-head">
       <div>
         <p class="eyebrow">MEMBERS</p>
-        <h1 class="page-title">{{ groupName }} 的成员</h1>
-        <p class="page-sub muted">共 {{ num(senderCount) }} 位参与者，名单与当前报告的消息范围、成员筛选一致。</p>
+        <h1 class="page-title">{{ displayName }} 的成员</h1>
+        <p class="page-sub muted">共 {{ num(rows.length) }} 位参与者，名单与当前报告的消息范围、成员筛选一致。</p>
       </div>
     </header>
 
     <p v-if="loading" class="muted">正在读取成员名单…</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
-    <EmptyState v-else-if="!senders.length" text="报告范围内没有参与成员" />
+    <EmptyState v-else-if="!rows.length" text="报告范围内没有参与成员" />
 
     <template v-else>
       <div class="stat-grid">
-        <StatTile label="参与成员" :value="num(senders.length)" accent />
+        <StatTile label="参与成员" :value="num(rows.length)" accent />
         <StatTile label="人类成员" :value="num(humanCount)" />
         <StatTile label="识别为 bot" :value="num(botCount)" :hint="botCount ? '已从榜单统计中剔除' : '没有 bot'" />
         <StatTile label="人均消息" :value="num(avg)" hint="按纳入分析的消息计" />
@@ -67,7 +111,7 @@ watch(() => route.params.id, async value => {
             <span class="dot"></span>
             <h2>成员名单</h2>
           </div>
-          <MembersTable />
+          <MembersTable :members="rows" :page-id="activeId" :avatars="displayAvatars" />
         </article>
 
         <aside class="side">
@@ -79,7 +123,7 @@ watch(() => route.params.id, async value => {
             <ol class="top-list">
               <li v-for="(s, i) in top" :key="s.key || s.uin || s.name">
                 <span class="top-no num">{{ i + 1 }}</span>
-                <Avatar :src="avatarFor(s)" :name="s.name" :size="26" />
+                <Avatar :src="topAvatar(s)" :name="s.name" :size="26" />
                 <span class="top-name">{{ s.name }}</span>
                 <span class="top-count num">{{ num(s.message_count) }}</span>
               </li>
@@ -90,15 +134,20 @@ watch(() => route.params.id, async value => {
           <article class="card card-lg">
             <div class="section-title">
               <span class="dot"></span>
-              <h2>被过滤的 bot</h2>
+              <h2>{{ nativeLoaded ? '纳入名单的 bot' : '被过滤的 bot' }}</h2>
             </div>
-            <ul v-if="bots.length" class="bot-mini">
-              <li v-for="(b, i) in bots" :key="b.key || b.uin || i">
+            <ul v-if="displayBots.length" class="bot-mini">
+              <li v-for="(b, i) in displayBots" :key="b.key || b.uin || i">
                 <span class="bot-mini-name">{{ b.name || b.uin }}</span>
                 <span class="bot-mini-count num">{{ num(b.message_count) }}</span>
               </li>
             </ul>
-            <EmptyState v-else text="本群没有账号被判定为 bot" glyph="✓" compact />
+            <EmptyState
+              v-else
+              :text="nativeLoaded ? '当前名单没有纳入 bot；被排除账号不在名单中' : '本群没有账号被判定为 bot'"
+              glyph="✓"
+              compact
+            />
           </article>
         </aside>
       </div>

@@ -1,5 +1,5 @@
 // analysis: HTTP resource functions and their response readers.
-import type { BlockCatalog, BlockSpec, PersonCell, PersonDetail, PersonGroup, PersonList, PersonRow, PersonShape, PersonSpec, Report, TopWord, WordPair } from '../types'
+import type { BlockCatalog, BlockItem, BlockSpec, PersonCell, PersonDetail, PersonGroup, PersonList, PersonRow, PersonShape, PersonSpec, Report, Sender, TopWord, WordPair } from '../types'
 import { API_BASE, ApiError, asRecord, readError, requestJSON } from './http'
 import { looksLikeReport, streamProgress } from './reports'
 import type { ProgressEvent } from './reports'
@@ -70,6 +70,128 @@ export function fetchAnalysisBlocks(id: string, options: { items?: string[]; out
   return requestJSON('/analysis/' + encodeURIComponent(id) + '/blocks?' + query)
 }
 
+function objectValue(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {}
+}
+
+function arrayValue(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value)
+    ? value.filter((row): row is Record<string, unknown> => !!row && typeof row === 'object')
+    : []
+}
+
+/** Assemble the existing report screen model from native v2 facts and read views. */
+export async function fetchNativeReport(id: string): Promise<Report | null> {
+  let analysis: Analysis
+  try {
+    analysis = await fetchAnalysis(id)
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null
+    throw error
+  }
+  const [view, catalog, memberView] = await Promise.all([
+    fetchAnalysisBlocks(id, { output: '*', top: 5000 }),
+    fetchAnalysisCatalog(),
+    fetchAnalysisRoster(id)
+  ])
+  const declared = new Map(catalog.items.map((item) => [item.id, item]))
+  const items: Record<string, BlockItem> = {}
+  for (const [itemId, outputs] of Object.entries(view.blocks)) {
+    const payload = outputs.main
+    if (!payload) continue
+    const spec = declared.get(itemId)
+    items[itemId] = {
+      id: itemId,
+      name: spec?.name || itemId,
+      desc: spec?.desc || '',
+      prim: String(payload.prim ?? spec?.outputs.main?.prim ?? ''),
+      scope: spec?.outputs.main?.subject || '',
+      tier: spec?.grade || '',
+      payload: payload as Record<string, unknown>
+    }
+  }
+  const blocks = { version: 3, order: Object.keys(items), items }
+  const memberNames = new Map(memberView.roster.map((member) => [member.pid, member.name]))
+  const wordPayload = objectValue(items['word.cloud']?.payload)
+  const asWords = (value: unknown): TopWord[] => arrayValue(value).map((word, index) => {
+    const sender = String(word.topSenderPid ?? '')
+    return {
+      rank: Number(word.rank) || index + 1,
+      word: String(word.word ?? word.key ?? word.label ?? ''),
+      freq: Number(word.value) || 0,
+      length: Array.from(String(word.word ?? word.key ?? '')).length,
+      topSender: sender,
+      topSenderName: memberNames.get(sender) || '',
+      sample: String(word.sample ?? '')
+    }
+  })
+  const measures = analysis.measures
+  const distribution = (itemId: string, count: number, key: (index: number) => string) => {
+    const rows = measures[itemId]?.main?.rows ?? {}
+    return Array.from({ length: count }, (_, index) => Number(rows[key(index)]?.v) || 0)
+  }
+  const checks = arrayValue(objectValue(items['group.filter']?.payload).checks)
+  const named = (label: string) => checks.find((row) => row.label === label || row.name === label)
+  const checkValue = (label: string) => Number(named(label)?.value) || 0
+  const dropLabels: Record<string, string> = {
+    '系统消息': 'system', '撤回': 'recalled', '机器人': 'bot', '卡片': 'card',
+    '合并转发': 'forward', '纯表情包': 'sticker', '手动排除': 'excluded',
+    '不在白名单': 'not_only', '过短': 'short', '空消息': 'empty'
+  }
+  const dropped: Record<string, number> = {}
+  for (const [label, key] of Object.entries(dropLabels)) {
+    const value = checkValue(label)
+    if (value) dropped[key] = value
+  }
+  const group = analysis.group
+  const selectedRange = group.selectedRange?.length ? group.selectedRange : group.range
+  const name = group.name || '本群'
+  const avatars: Record<string, string> = {}
+  for (const member of memberView.roster) {
+    if (member.avatarRef) avatars[member.pid] = member.avatarRef + '.webp'
+  }
+  const rawWords = asWords(wordPayload.words)
+  const dedupWords = asWords(objectValue(view.blocks['word.cloud']?.dedup).words)
+  const report: Report = {
+    analysis_id: id,
+    meta: {
+      group_name: name,
+      native_analysis: true,
+      group_id: group.id,
+      title: name + ' · 年度报告',
+      days: group.selectedDays ?? group.days,
+      total_messages: group.scopeMessages ?? group.totalMessages,
+      analyzed_messages: group.analyzedMessages,
+      input_messages: group.totalMessages,
+      time_range: { start: selectedRange[0], end: selectedRange[selectedRange.length - 1], days: group.selectedDays ?? group.days },
+      generated_at: analysis.createdAt,
+      privacy: { mode: analysis.privacy.mode, hidden: analysis.privacy.hide },
+      filter: {
+        totalInput: checkValue('原始条数') || group.totalMessages,
+        kept: checkValue('保留条数') || group.analyzedMessages,
+        droppedTotal: checkValue('剔除条数'),
+        dropped,
+        bots: []
+      },
+      identity: { senders: memberView.roster.length },
+      warnings: Object.entries(analysis.results)
+        .filter(([, state]) => state.status !== 'ok')
+        .map(([itemId, state]) => (declared.get(itemId)?.name || itemId)
+          + (state.status === 'failed' ? '：分析失败' : '：已跳过'))
+    },
+    blocks,
+    topWords: rawWords,
+    topWordsNoRepeat: dedupWords,
+    hourDistribution: distribution('time.hour', 24, (index) => String(index)),
+    weekdayDistribution: distribution('time.weekday', 7, (index) => String(index)),
+    monthDistribution: distribution('time.month', 12, (index) => String(index + 1).padStart(2, '0') + ' 月'),
+    avatars
+  }
+  return report
+}
+
 export function fetchAnalysisRoster(id: string): Promise<{
   analysisId: string
   addressing: Analysis['addressing']
@@ -77,6 +199,48 @@ export function fetchAnalysisRoster(id: string): Promise<{
   roster: Member[]
 }> {
   return requestJSON('/analysis/' + encodeURIComponent(id) + '/roster')
+}
+
+export interface AnalysisMemberView {
+  reportId: string
+  addressing: Analysis['addressing']
+  group: AnalysisPersonGroup
+  senders: Sender[]
+  avatars: Record<string, string>
+}
+
+/** Native member table input; bot labels come from the bot-human personal output. */
+export async function fetchAnalysisMembers(id: string): Promise<AnalysisMemberView> {
+  const analysis = await fetchAnalysis(id)
+  const botRows = analysis.measures['cross.botHuman']?.personal?.rows ?? {}
+  const avatars: Record<string, string> = {}
+  const senders = analysis.roster.map((member) => {
+    const address = String(member.address || member.pid || '')
+    const uin = analysis.addressing === 'uin' && /^[0-9]{5,12}$/.test(address) ? address : ''
+    if (member.avatarRef) avatars[String(member.pid)] = member.avatarRef + '.webp'
+    return {
+      key: String(member.pid),
+      uin,
+      name: String(member.name || uin || '未知'),
+      aliases: Array.isArray(member.aliases) ? member.aliases.map(String) : [],
+      message_count: Number(member.messages) || 0,
+      analyzed_messages: Number(member.messages) || 0,
+      is_bot: botRows[String(member.pid)]?.reasonCode === 'bot_account'
+    }
+  })
+  return {
+    reportId: id,
+    addressing: analysis.addressing,
+    group: {
+      ...analysis.group,
+      selectedRange: analysis.group.selectedRange ?? analysis.group.range,
+      selectedDays: analysis.group.selectedDays ?? analysis.group.days,
+      scopeMessages: analysis.group.scopeMessages ?? analysis.group.analyzedMessages,
+      people: analysis.roster.length
+    },
+    senders,
+    avatars
+  }
 }
 
 export function fetchAnalysisPerson(id: string, pid: string): Promise<AnalysisPerson> {
@@ -90,12 +254,42 @@ export interface ReportWords {
 
 /** 热词 + 拼词建议（拼词微调面板的数据源）。pairs 只在本进程分析过该报告时才有。 */
 export async function fetchReportWords(id: string): Promise<ReportWords> {
+  try {
+    const native = await fetchAnalysisBlocks(id, { items: ['word.cloud', 'word.pairs'], output: '*', top: 5000 })
+    const names = new Map((await fetchAnalysisRoster(id)).roster.map((member) => [member.pid, member.name]))
+    const cloud = objectValue(native.blocks['word.cloud']?.main)
+    const pairs = objectValue(native.blocks['word.pairs']?.main)
+    return {
+      words: asWordsForApi(cloud.words, names),
+      pairs: arrayValue(pairs.pairs).map((row) => ({
+        a: String(row.a ?? ''), b: String(row.b ?? ''), ab: String(row.ab ?? ''),
+        freq: Number(row.value) || 0, pmi: Number(row.pmi) || 0, score: Number(row.score) || 0
+      }))
+    }
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 404) throw error
+  }
   const res = await fetch(API_BASE + '/report/' + encodeURIComponent(id) + '/words')
   if (!res.ok) throw new ApiError(await readError(res), res.status)
   const data = (await res.json()) as Record<string, unknown>
   const words = Array.isArray(data.words) ? (data.words as TopWord[]) : []
   const pairs = Array.isArray(data.pairs) ? (data.pairs as WordPair[]) : []
   return { words, pairs }
+}
+
+function asWordsForApi(value: unknown, names: Map<string, string>): TopWord[] {
+  return arrayValue(value).map((row, index) => {
+    const sender = String(row.topSenderPid ?? '')
+    return {
+      rank: Number(row.rank) || index + 1,
+      word: String(row.word ?? row.key ?? row.label ?? ''),
+      freq: Number(row.value) || 0,
+      length: Array.from(String(row.word ?? row.key ?? '')).length,
+      topSender: sender,
+      topSenderName: names.get(sender) || '',
+      sample: String(row.sample ?? '')
+    }
+  })
 }
 
 /** 把两个词合成一个写进本机词表（下次分析生效，不改旧报告）。 */

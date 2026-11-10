@@ -60,6 +60,7 @@ export interface PrivacyInfo {
 }
 
 export interface Meta {
+  native_analysis?: boolean
   group_name?: string
   group_id?: string
   group_avatar?: string
@@ -72,6 +73,7 @@ export interface Meta {
   time_range?: TimeRange
   days?: number
   total_messages?: number
+  input_messages?: number
   analyzed_messages?: number
   filter?: FilterInfo
   identity?: IdentityInfo

@@ -3,12 +3,20 @@
 import { computed, ref, watch } from 'vue'
 import type { Sender } from '../../types'
 import { avatarFor, reportId, senders } from '../../store'
-import { fetchPersons } from '../../api/analysis'
+import { avatarUrl, fetchPersons } from '../../api/analysis'
 import { num } from '../../lib/format'
 import Avatar from '../ui/Avatar.vue'
 import EmptyState from '../ui/EmptyState.vue'
 
-withDefaults(defineProps<{ compact?: boolean }>(), { compact: false })
+const props = withDefaults(defineProps<{
+  compact?: boolean
+  members?: Sender[]
+  pageId?: string
+  avatars?: Record<string, string>
+}>(), { compact: false, members: undefined, pageId: '', avatars: undefined })
+
+const rows = computed(() => props.members ?? senders.value)
+const activeReportId = computed(() => props.pageId || reportId.value)
 
 const query = ref('')
 const onlyBots = ref(false)
@@ -16,7 +24,7 @@ const sortKey = ref<'message_count' | 'name' | 'analyzed_messages'>('message_cou
 
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase()
-  let list = [...senders.value]
+  let list = [...rows.value]
   if (onlyBots.value) list = list.filter((s) => s.is_bot)
   if (q) {
     list = list.filter((s) => {
@@ -36,7 +44,7 @@ const filtered = computed(() => {
 })
 
 const total = computed(() => filtered.value.length)
-const botCount = computed(() => senders.value.filter((s) => s.is_bot).length)
+const botCount = computed(() => rows.value.filter((s) => s.is_bot).length)
 
 //: 个人页的地址不等于 uin：报告可以按 uin / 主键 / 摘要三档寻址，成员表手里
 //: 只有 sender 行（有 uin 和 key，但没有地址）。所以拿一次名单接口把
@@ -45,7 +53,7 @@ const botCount = computed(() => senders.value.filter((s) => s.is_bot).length)
 const addresses = ref<Record<string, string>>({})
 
 async function loadAddresses(): Promise<void> {
-  const id = String(reportId.value || '').trim()
+  const id = String(activeReportId.value || '').trim()
   if (!id) return
   try {
     const data = await fetchPersons(id)
@@ -64,7 +72,7 @@ async function loadAddresses(): Promise<void> {
   }
 }
 
-watch(reportId, () => { void loadAddresses() }, { immediate: true })
+watch(activeReportId, () => { void loadAddresses() }, { immediate: true })
 
 function personAddress(s: Sender): string {
   const uin = String(s.uin ?? '').trim()
@@ -76,11 +84,20 @@ function personAddress(s: Sender): string {
 }
 
 function personHref(s: Sender): string {
-  const id = String(reportId.value || '').trim()
+  const id = String(activeReportId.value || '').trim()
   if (!id) return ''
   const address = personAddress(s)
   if (!address) return ''
   return '/p/' + encodeURIComponent(id) + '/' + encodeURIComponent(address)
+}
+
+function memberAvatar(s: Sender): string {
+  const map = props.avatars
+  const raw = map
+    ? map[String(s.key || '')] || map[String(s.uin || '')] || map[String(s.name || '')] || ''
+    : ''
+  if (raw) return avatarUrl(activeReportId.value, raw)
+  return avatarFor(s)
 }
 
 function aliasText(s: Sender): string {
@@ -118,7 +135,7 @@ function extraNames(s: Sender): string[] {
     </div>
 
     <div class="members-meta tiny muted">
-      共 {{ num(senders.length) }} 位成员<template v-if="botCount">（其中 {{ num(botCount) }} 位被识别为 bot）</template>
+      共 {{ num(rows.length) }} 位成员<template v-if="botCount">（其中 {{ num(botCount) }} 位被识别为 bot）</template>
       <template v-if="query || onlyBots"> · 当前筛选 {{ num(total) }} 位</template>
     </div>
 
@@ -132,14 +149,14 @@ function extraNames(s: Sender): string[] {
             <th class="col-title">头衔</th>
             <th class="col-count">消息数</th>
             <th class="col-bot">身份</th>
-            <th v-if="reportId" class="col-page">台账</th>
+            <th v-if="activeReportId" class="col-page">台账</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="s in filtered" :key="s.key || s.uin || s.name">
             <td class="col-name">
               <div class="member-cell">
-                <Avatar :src="avatarFor(s)" :name="s.name" :size="30" />
+                <Avatar :src="memberAvatar(s)" :name="s.name" :size="30" />
                 <div class="member-text">
                   <span class="member-name" :title="s.name">{{ s.name }}</span>
                   <span v-if="aliasText(s)" class="member-alias" :title="(s.aliases ?? []).join(' / ')">{{ aliasText(s) }}</span>
@@ -159,7 +176,7 @@ function extraNames(s: Sender): string[] {
               <span v-if="s.is_bot" class="pill bot">bot</span>
               <span v-else class="pill human">成员</span>
             </td>
-            <td v-if="reportId" class="col-page">
+            <td v-if="activeReportId" class="col-page">
               <RouterLink v-if="personHref(s)" class="page-link" :to="personHref(s)">看台账 →</RouterLink>
               <span v-else class="muted tiny">—</span>
             </td>
