@@ -50,6 +50,6 @@ def write_projection(ctx, out, compute, *, unit="", fmt=None, min_n=0, absent=0.
     from .projection import collect
     values, labels, extras, counts = collect(ctx, compute)
     write_people(ctx, out, values, unit=unit, fmt=fmt, min_n=min_n,
-                 n_of=(lambda pid: counts.get(pid, 0)) if min_n else None,
+                 n_of=(lambda pid: counts.get(pid, ctx.count_of(pid) if pid in values else 0)) if min_n else None,
                  text_of=labels.get if labels else None,
                  extra_of=extras.get if extras else None, absent=absent)

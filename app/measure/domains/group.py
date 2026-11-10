@@ -41,7 +41,7 @@ def _export_meta(ctx: InsightContext) -> Any:
     return getattr(ctx.export, "meta", None)
 
 
-@register_item("group.profile", layer="l1", native=True)
+@register_item('group.profile')
 def _profile(ctx: InsightContext, out) -> None:
     """群名 / 群号 / 导出工具 / 导出时间 / 成员总数。"""
 
@@ -80,7 +80,7 @@ def _profile(ctx: InsightContext, out) -> None:
     return write_checks(out, checks, note="这份报告讲的是哪个群、用什么导出的")
 
 
-@register_item("group.span", layer="l1", native=True)
+@register_item('group.span')
 def _span(ctx: InsightContext, out) -> None:
     """第一条到最后一条隔了多少天，中间断了多少天。"""
 
@@ -129,7 +129,7 @@ def _span(ctx: InsightContext, out) -> None:
     )
 
 
-@register_item("group.volume", layer="l1", native=True)
+@register_item('group.volume')
 def _volume(ctx: InsightContext, out) -> None:
     """总条数 / 总字数 / 参与人数 / 日均条数。"""
 
@@ -155,7 +155,7 @@ def _volume(ctx: InsightContext, out) -> None:
     )
 
 
-@register_item("group.filter", layer="l1", native=True)
+@register_item('group.filter')
 def _filter(ctx: InsightContext, out) -> None:
     """剔掉了多少条、为什么剔。"""
 
@@ -202,7 +202,7 @@ def _filter(ctx: InsightContext, out) -> None:
     return write_checks(out, checks, note=note)
 
 
-@register_item("group.identity", layer="l1", native=True)
+@register_item('group.identity')
 def _identity(ctx: InsightContext, out) -> None:
     """同一个人换了号或改了名，合并成了几条。"""
 
@@ -245,7 +245,7 @@ def _identity(ctx: InsightContext, out) -> None:
     return write_checks(out, checks, note="归并后 %d 人；%d 个身份曾被合并" % (senders, merged))
 
 
-@register_item("group.resources", layer="l1", native=True)
+@register_item('group.resources')
 def _resources(ctx: InsightContext, out) -> None:
     """图片 / 视频 / 文件 / 语音各占多少 MB。"""
 
@@ -274,7 +274,7 @@ def _resources(ctx: InsightContext, out) -> None:
     return write_checks(out, checks, note="媒体资源合计 %.1f MB（不含文本）" % total_mb)
 
 
-@register_item("group.notices", layer="l1", native=True)
+@register_item('group.notices')
 def _notices(ctx: InsightContext, out) -> None:
     """数据本身有什么毛病：缺字段、解析失败、时长全 0。"""
 

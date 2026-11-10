@@ -16,6 +16,9 @@ def present(measure, output, roster=(), rule=None, ops=None):
                 continue  # Revision 1 retained only its already-composed label.
             members = sorted(node.get("members", []), key=lambda key: (-people.get(key, {}).get("messages", 0), key))
             node["name"] = "、".join(people.get(key, {}).get("name", key) for key in members[:5]) + ("…" if len(members) > 5 else "")
+    for node in nodes:
+        node.setdefault("id", node["key"])
+        node.setdefault("label", node.get("name", node["key"]))
     keys = {row["key"] for row in nodes}
     edges = []
     for edge in measure.get("edges", []):

@@ -49,7 +49,7 @@ KIND_LABELS = (
 )
 
 
-@register_item("hist.necro", layer="stats", native=True)
+@register_item('hist.necro')
 def _necro(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_necro(ctx, pid), unit="天", fmt=lambda value: "%.2f 天" % value)
     best, at, reference, count = 0, -1, -1, 0
@@ -70,7 +70,7 @@ def _necro(ctx: InsightContext, out) -> None:
         out.facts("main", note="被回复的消息距自己发出多久；共 %d 次有效回溯" % count)
 
 
-@register_item("hist.types", layer="stats", native=True)
+@register_item('hist.types')
 def _types(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_types(ctx, pid), unit="条")
     by_month = defaultdict(Counter)
@@ -89,7 +89,7 @@ def _types(ctx: InsightContext, out) -> None:
                   "%s %.1f%%" % (label, sum(point[key] for point in points)/len(points)) for key, label in top))
 
 
-@register_item("hist.system", layer="stats", native=True)
+@register_item('hist.system')
 def _system(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_system(ctx, pid), unit="次")
     counts = Counter()

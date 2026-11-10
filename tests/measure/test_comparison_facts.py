@@ -46,16 +46,18 @@ def test_direct_comparisons_do_not_build_payloads_or_ledger(tmp_path, monkeypatc
                 message(3, "10001", "2026-03-10T12:00:00")]
     def forbidden(*args, **kwargs):
         raise AssertionError("Direct comparisons must emit facts")
-    monkeypatch.setattr(InsightContext, "offer", forbidden)
-    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden)
+    monkeypatch.setattr(InsightContext, "offer", forbidden, raising=False)
+    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden, raising=False)
     session = session_for(tmp_path, messages, {})
     snapshot = session.run("direct-comparisons", item_ids=["cmp.oneDayKing", "cmp.monthlyChampion", "cmp.halfYear", "cmp.qaRole", "cmp.weekly", "cmp.monthOverMonth"])
     assert all(row["status"] == "ok" for row in snapshot["results"].values()), session.engine.errors
     qa = snapshot["measures"]["cmp.qaRole"]
-    assert qa["main"]["rows"]["10001→10002"]["v"] == 1
+    assert next(iter(qa["main"]["rows"].values()))["v"] == 1
     assert qa["main"]["facts"]["fallbackToAll"]
     assert qa["personal"]["rows"]["10002"]["x"]["partner"] == "10001"
     assert "partnerName" not in qa["personal"]["rows"]["10002"]["x"]
+    public = apply_analysis_privacy(snapshot, PrivacyPolicy.from_mode("public"), schemas_for_analysis(snapshot))
+    assert "10001" not in str(public["measures"]["cmp.qaRole"])
     weekly = snapshot["measures"]["cmp.weekly"]["main"]["rows"]
     assert len(weekly) == 2 and sum(row["v"] for row in weekly.values()) == 3
 

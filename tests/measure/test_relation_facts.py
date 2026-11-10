@@ -16,9 +16,9 @@ from tests._helpers import msg, user, text_element, at_element, write_export
 def test_relation_pairs_and_shared_targets_are_complete_before_view_selection(tmp_path, monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError("Relation facts must not construct a ledger or pair presentation")
-    monkeypatch.setattr(InsightContext, "offer", forbidden)
-    monkeypatch.setattr(InsightContext, "pair_rows", forbidden)
-    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden)
+    monkeypatch.setattr(InsightContext, "offer", forbidden, raising=False)
+    monkeypatch.setattr(InsightContext, "pair_rows", forbidden, raising=False)
+    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden, raising=False)
     messages = []
     for target in range(12):
         index = len(messages)

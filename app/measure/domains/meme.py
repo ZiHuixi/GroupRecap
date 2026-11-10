@@ -64,7 +64,7 @@ def _candidate_facts(out, candidates):
                   x={"label": candidate.text, **_candidate_data(candidate)})
 
 
-@register_item("meme.hot", layer="stats", native=True)
+@register_item('meme.hot')
 def _hot(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_hot(ctx, pid), unit="次")
     shown = _shown_memes(ctx)
@@ -75,7 +75,7 @@ def _hot(ctx: InsightContext, out) -> None:
                   note="共 %d 条候选，其中「梗」与「通用短语」%d 条" % (len(ctx.memes.candidates), len(shown)))
 
 
-@register_item("meme.long", layer="stats", native=True)
+@register_item('meme.long')
 def _long(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_long(ctx, pid), unit="次")
     threshold = ctx.param("threshold.meme.long_min_chars")
@@ -85,7 +85,7 @@ def _long(ctx: InsightContext, out) -> None:
         out.facts("main", note="≥%d 字的梗 %d 条（更短的在短梗通道里）" % (threshold, len(shown)), total=len(shown))
 
 
-@register_item("meme.short", layer="stats", native=True)
+@register_item('meme.short')
 def _short(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_short(ctx, pid), unit="次")
     items = ctx.short_memes.items if ctx.short_memes is not None else []
@@ -97,7 +97,7 @@ def _short(ctx: InsightContext, out) -> None:
                   % (len(items), sum(bool(item.in_dict) for item in items)), total=len(items))
 
 
-@register_item("meme.numeric", layer="stats", native=True)
+@register_item('meme.numeric')
 def _numeric(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_numeric(ctx, pid), unit="次")
     items = ctx.numerics.items if ctx.numerics is not None else []
@@ -109,7 +109,7 @@ def _numeric(ctx: InsightContext, out) -> None:
                   % (len(items), int(ctx.numerics.stats.get("min_occ", 10))), total=len(items))
 
 
-@register_item("meme.repeat", layer="stats", native=True)
+@register_item('meme.repeat')
 def _repeat(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_repeat(ctx, pid), unit="段")
     events = repeat_events(ctx)
@@ -123,7 +123,7 @@ def _repeat(ctx: InsightContext, out) -> None:
         out.facts("main", note="共 %d 段复读事件（窗口内相同文本连续出现达到所设门槛）" % len(events), total=len(events))
 
 
-@register_item("meme.chain", layer="stats", native=True)
+@register_item('meme.chain')
 def _chain(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_chain(ctx, pid), unit="段")
     chains = chain_events(ctx)
@@ -136,7 +136,7 @@ def _chain(ctx: InsightContext, out) -> None:
         out.facts("main", note="共 %d 段接龙" % len(chains), total=len(chains))
 
 
-@register_item("meme.verdicts", layer="stats", native=True)
+@register_item('meme.verdicts')
 def _verdicts(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_verdicts(ctx, pid), unit="条")
     verdicts = ctx.memes.verdict_counts if ctx.memes is not None else {}
@@ -159,7 +159,7 @@ def _statistics(out, stats):
         out.detail("main", key, v=int(value), x={"label": _STAT_LABELS.get(key, key), "ok": True})
 
 
-@register_item("meme.stats", layer="stats", native=True)
+@register_item('meme.stats')
 def _stats(ctx: InsightContext, out) -> None:
     if ctx.memes is None:
         return
@@ -170,7 +170,7 @@ def _stats(ctx: InsightContext, out) -> None:
               suppressedCandidates=[_candidate_data(candidate) for candidate in ctx.memes.suppressed])
 
 
-@register_item("meme.shortStats", layer="stats", native=True)
+@register_item('meme.shortStats')
 def _short_stats(ctx: InsightContext, out) -> None:
     if ctx.short_memes is not None:
         _statistics(out, ctx.short_memes.stats or {})
@@ -178,7 +178,7 @@ def _short_stats(ctx: InsightContext, out) -> None:
         out.facts("main", note="短梗通道：复用现成词频，按 token 边界扫 1–3 连续 token")
 
 
-@register_item("meme.numericStats", layer="stats", native=True)
+@register_item('meme.numericStats')
 def _numeric_stats(ctx: InsightContext, out) -> None:
     if ctx.numerics is not None:
         _statistics(out, ctx.numerics.stats or {})
@@ -186,7 +186,7 @@ def _numeric_stats(ctx: InsightContext, out) -> None:
         out.facts("main", note="数字串清单不自动判定为梗，裸发率只是一列读数")
 
 
-@register_item("meme.repeatFollowers", layer="stats", attach=True, native=True)
+@register_item('meme.repeatFollowers')
 def _repeat_followers(ctx: InsightContext, out) -> None:
     """按被复读次数：谁的话最常被大家跟着复读。"""
 
@@ -205,7 +205,7 @@ def _repeat_followers(ctx: InsightContext, out) -> None:
     out.facts("main", note="共 %d 人被跟着复读过" % len(followers), total=len(followers))
 
 
-@register_item("meme.repeatInitiators", layer="stats", attach=True, native=True)
+@register_item('meme.repeatInitiators')
 def _repeat_initiators(ctx: InsightContext, out) -> None:
     """按首发次数：谁最爱起头带节奏。"""
 

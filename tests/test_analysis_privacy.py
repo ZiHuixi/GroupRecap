@@ -126,7 +126,12 @@ def test_repeat_network_uses_identity_keys_even_when_nicknames_match(tmp_path):
     assert len(measure["rows"]) == len(measure["edges"]) == 3
     result = apply_analysis_privacy(raw, PrivacyPolicy.from_mode("share"), SCHEMAS)
     for pid, cell in result["measures"]["cross.repeatNet"]["main"]["rows"].items():
-        assert cell["x"]["id"] == cell["x"]["label"] == pid
+        assert pid.startswith("群友") and cell["v"] == 1
+        assert "x" not in cell  # Names and IDs are derived by the graph view.
+    from app.view.blocks import blocks
+    graph = blocks(result, items=["cross.repeatNet"])["blocks"]["cross.repeatNet"]["main"]
+    assert {node["id"] for node in graph["nodes"]} == {row["pid"] for row in result["roster"]}
+    assert all(node["label"] == node["id"] for node in graph["nodes"])
     validate_analysis(result)
 
 

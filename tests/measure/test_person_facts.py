@@ -49,8 +49,8 @@ def test_alias_lists_are_complete_and_duplicate_names_anonymize_to_their_owner(t
 def test_twin_reference_population_and_wider_personal_neighbors_remain_distinct(tmp_path, monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError("Profile facts must not construct a ledger or payload")
-    monkeypatch.setattr(InsightContext, "offer", forbidden)
-    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden)
+    monkeypatch.setattr(InsightContext, "offer", forbidden, raising=False)
+    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden, raising=False)
     messages = []
     for member, count in enumerate((5, 4, 3, 2)):
         for _ in range(count):

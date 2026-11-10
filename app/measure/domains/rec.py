@@ -10,14 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.measure.toolkit.emoji import clusters
 from ..people import write_people, write_unavailable, write_projection
 
-from ..context import (
-    InsightContext,
-    fmt_num,
-    hour_text,
-    ratio,
-    register_item,
-    sample_min,
-)
+from ..context import InsightContext, hour_text, ratio, register_item, sample_min
 
 from ..projection import best_of, own_indices
 
@@ -39,7 +32,7 @@ def _digest(text: str) -> str:
     return hashlib.md5(text.encode("utf-8")).hexdigest()
 
 
-@register_item("rec.longest", layer="stats", attach=True, native=True)
+@register_item('rec.longest')
 def _longest(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_longest(ctx, pid), unit="字", fmt=lambda value: "%d 字" % value)
     if not ctx.messages:
@@ -52,7 +45,7 @@ def _longest(ctx: InsightContext, out) -> None:
         out.facts("main", note="全群一共 %d 条消息，最长这条 %d 字" % (ctx.n, message.char_count))
 
 
-@register_item("rec.busiestMinute", layer="stats", native=True)
+@register_item('rec.busiestMinute')
 def _busiest_minute(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_busiest_minute(ctx, pid), unit="条")
     if not ctx.minute_counts:
@@ -63,7 +56,7 @@ def _busiest_minute(ctx: InsightContext, out) -> None:
     out.facts("main", note="这一分钟里有 %d 个人同时说话" % people)
 
 
-@register_item("rec.sameSecond", layer="stats", native=True)
+@register_item('rec.sameSecond')
 def _same_second(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_same_second(ctx, pid), unit="人")
     best_second, best_people = 0, []
@@ -78,7 +71,7 @@ def _same_second(ctx: InsightContext, out) -> None:
               % sum(sum(bool(pid) for pid in keys) >= 2 for keys in ctx.second_people.values()))
 
 
-@register_item("rec.copyPaste", layer="stats", attach=True, native=True)
+@register_item('rec.copyPaste')
 def _copy_paste(ctx: InsightContext, out) -> None:
     """把同一段话反复发的人。"""
 
@@ -113,7 +106,7 @@ def _copy_paste(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=len(repeats))
 
 
-@register_item("rec.repetitive", layer="stats", attach=True, native=True)
+@register_item('rec.repetitive')
 def _repetitive(ctx: InsightContext, out) -> None:
     """重复内容占比最高的人。"""
 
@@ -139,7 +132,7 @@ def _repetitive(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=len(scored))
 
 
-@register_item("rec.topText", layer="stats", native=True)
+@register_item('rec.topText')
 def _top_text(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_top_text(ctx, pid), unit="次")
     counts = Counter(message.text.strip() for message in ctx.messages if message.text.strip())
@@ -150,7 +143,7 @@ def _top_text(ctx: InsightContext, out) -> None:
         out.facts("main", note="完全相同（去掉首尾空白）的正文：%d 种被发过不止一次" % len(repeated), total=len(repeated))
 
 
-@register_item("rec.emojiBomb", layer="stats", attach=True, native=True)
+@register_item('rec.emojiBomb')
 def _emoji_bomb(ctx: InsightContext, out) -> None:
     maxima, best, best_index = {}, 0, -1
     for index, message in enumerate(ctx.messages):
@@ -170,7 +163,7 @@ def _emoji_bomb(ctx: InsightContext, out) -> None:
               "text": message.text.strip()[:60], "ts": message.timestamp_ms})
 
 
-@register_item("rec.imageBurst", layer="stats", attach=True, native=True)
+@register_item('rec.imageBurst')
 def _image_burst(ctx: InsightContext, out) -> None:
     """连续发图最多的人。"""
 
@@ -209,7 +202,7 @@ def _image_burst(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=sum(bursts.values()))
 
 
-@register_item("rec.floodKing", layer="stats", attach=True, native=True)
+@register_item('rec.floodKing')
 def _flood_king(ctx: InsightContext, out) -> None:
     """一口气连发最多条的人。"""
 
@@ -244,7 +237,7 @@ def _flood_king(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=sum(runs.values()))
 
 
-@register_item("rec.sameMillisecond", layer="stats", native=True)
+@register_item('rec.sameMillisecond')
 def _same_millisecond(ctx: InsightContext, out) -> None:
     """相邻两条时间戳一模一样。"""
 

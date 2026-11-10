@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Shared message aggregates and per-item calculator context.
 
-Legacy row constructors remain an in-memory migration adapter. Named outputs
-are validated by Emit; parameter reads never consult mutable global settings.
+Named outputs are written and validated by Emit. This context only supplies
+selected messages, shared aggregates and immutable per-item parameter reads.
 """
 
 from __future__ import annotations
@@ -14,27 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from ..ingest.models import NormalizedMessage, SHANGHAI_OFFSET_SECONDS
-from ..declare import registry
-from ..declare.item import PRIMITIVES
 from .runtime import register_item
-
-#: 12 原语。顺序只用于文档与校验，不决定产出顺序。
-
-#: 合法的层（与 app/core/params.py 的 LAYERS 对齐）。
-
-#: 档位（必 / 荐 / 选 / 降）。
-
-
-
-
-#: id -> (spec, 计算函数)。注册表在 import 期填满。
-
-
-
-
-
-
-
 
 # ---------------------------------------------------------------- 数值格式
 
@@ -255,225 +235,7 @@ def weekday_of(day: int) -> int:
 # ---------------------------------------------------------------- payload
 
 
-def rank_payload(
-    rows: Sequence[Mapping[str, Any]],
-    *,
-    unit: str = "条",
-    note: str = "",
-    total: Optional[int] = None,
-) -> Dict[str, Any]:
-    return {"prim": "rank", "rows": [dict(row) for row in rows], "unit": unit, "note": note, "total": total}
-
-
-def stat_payload(
-    value: Any,
-    display: str,
-    *,
-    unit: str = "",
-    note: str = "",
-    detail: Optional[Sequence[Mapping[str, Any]]] = None,
-) -> Dict[str, Any]:
-    payload: Dict[str, Any] = {"prim": "stat", "value": value, "display": display, "unit": unit, "note": note}
-    if detail:
-        payload["detail"] = [dict(row) for row in detail]
-    return payload
-
-
-def dist_payload(
-    bins: Sequence[Mapping[str, Any]],
-    *,
-    unit: str = "条",
-    note: str = "",
-) -> Dict[str, Any]:
-    return {"prim": "dist", "bins": [dict(item) for item in bins], "unit": unit, "note": note}
-
-
-def series_payload(
-    points: Sequence[Mapping[str, Any]],
-    *,
-    unit: str = "条",
-    note: str = "",
-    axis: str = "x",
-) -> Dict[str, Any]:
-    return {"prim": "series", "points": [dict(item) for item in points], "unit": unit, "note": note, "axis": axis}
-
-
-def pairs_payload(
-    pairs: Sequence[Mapping[str, Any]],
-    *,
-    unit: str = "次",
-    note: str = "",
-) -> Dict[str, Any]:
-    return {"prim": "pairs", "pairs": [dict(item) for item in pairs], "unit": unit, "note": note}
-
-
-def record_payload(
-    value: Any,
-    display: str,
-    *,
-    who: str = "",
-    ts: int = 0,
-    text: str = "",
-    filename: str = "",
-    unit: str = "",
-    note: str = "",
-) -> Dict[str, Any]:
-    #: filename 单独占一个键（不塞进 text / display）：隐私裁剪按**键名**找它，
-    #: 混在自由文本里就找不到了。text 留给「一条消息的内容」这类真正需要原文的项。
-    return {
-        "prim": "record",
-        "value": value,
-        "display": display,
-        "who": who,
-        "ts": ts,
-        "time": hour_text(ts) if ts else "",
-        "text": text,
-        "filename": filename,
-        "unit": unit,
-        "note": note,
-    }
-
-
-def compare_payload(
-    left: Mapping[str, Any],
-    right: Mapping[str, Any],
-    *,
-    unit: str = "条",
-    note: str = "",
-    delta: str = "",
-) -> Dict[str, Any]:
-    return {
-        "prim": "compare",
-        "left": dict(left),
-        "right": dict(right),
-        "unit": unit,
-        "note": note,
-        "delta": delta,
-    }
-
-
-def meta_payload(
-    checks: Sequence[Mapping[str, Any]],
-    *,
-    note: str = "",
-) -> Dict[str, Any]:
-    return {"prim": "meta", "checks": [dict(item) for item in checks], "note": note}
-
-
-def person_payload(
-    rows: Sequence[Mapping[str, Any]],
-    *,
-    note: str = "",
-) -> Dict[str, Any]:
-    return {"prim": "person", "rows": [dict(row) for row in rows], "note": note}
-
-
-def graph_payload(
-    nodes: Sequence[Mapping[str, Any]],
-    edges: Sequence[Mapping[str, Any]],
-    *,
-    note: str = "",
-) -> Dict[str, Any]:
-    return {
-        "prim": "graph",
-        "nodes": [dict(item) for item in nodes],
-        "edges": [dict(item) for item in edges],
-        "note": note,
-    }
-
-
-def cloud_payload(
-    words: Sequence[Mapping[str, Any]],
-    *,
-    note: str = "",
-) -> Dict[str, Any]:
-    return {"prim": "cloud", "words": [dict(item) for item in words], "note": note}
-
-
-def calendar_payload(
-    cells: Sequence[Mapping[str, Any]],
-    *,
-    unit: str = "条",
-    note: str = "",
-) -> Dict[str, Any]:
-    return {"prim": "calendar", "cells": [dict(item) for item in cells], "unit": unit, "note": note}
-
-
 # ---------------------------------------------------------------- 行构造
-
-
-def person_row(ctx: "InsightContext", key: str, value: Any, display: str, **extra: Any) -> Dict[str, Any]:
-    """一个「人物 + 数值」的行（rank / pairs 都用它）。"""
-
-    sender = ctx.identity.get(key)
-    row = {
-        "key": key,
-        "name": ctx.name_of(key),
-        "uin": sender.uin if sender else "",
-        "value": value,
-        "display": display,
-    }
-    if extra:
-        row.update(extra)
-    return row
-
-
-def rank_rows(
-    ctx: "InsightContext",
-    scored: Mapping[str, Any],
-    *,
-    unit: str = "条",
-    top: int = 20,
-    fmt: Optional[Callable[[Any], str]] = None,
-    min_value: float = 0.0,
-    min_n: int = 0,
-    n_of: Optional[Callable[[str], int]] = None,
-    **extra: Any,
-) -> List[Dict[str, Any]]:
-    """把 ``{key: 数值}`` 变成带名次的行。同分按 ``identity.sort_key``。
-
-    ``min_n`` 是这一项的**可判定门槛**（样本量）。不传就是 0 —— 缺席者按 0 计。
-    传了就交给台账：n 不到门槛的人个人页显示「数据不足」，而不是给一个假值。
-    """
-
-    items = [(key, value) for key, value in scored.items() if value is not None and value > min_value]
-    items.sort(key=lambda kv: (-float(kv[1]), ctx.identity.sort_key(kv[0])))
-    rows: List[Dict[str, Any]] = []
-    for index, (key, value) in enumerate(items):
-        display = fmt(value) if fmt else fmt_num(value, unit)
-        rows.append(person_row(ctx, key, value, display, rank=index + 1, **extra))
-    #: 顺手把整张表交给台账 —— 榜单只留前 top 名，个人页要每一个人，
-    #: 而 scored 本来就是全量（除非调用方自己先筛过）。current_item 不是
-    #: 个人向的项时 offer 是空操作，所以不用在这里判断 scope。
-    #: 先交的为准：门槛项若已自己 offer 过一份更准的（带 n 列），这里不再覆盖。
-    if ctx.current_item and not ctx.ledger_has(ctx.current_item):
-        ctx.offer(scored, unit=unit, fmt=fmt, min_n=min_n, n_of=n_of)
-    return rows
-
-
-def keyed_rows(
-    ctx: "InsightContext",
-    scored: Mapping[str, Any],
-    *,
-    unit: str = "次",
-    top: int = 20,
-    fmt: Optional[Callable[[Any], str]] = None,
-    min_value: float = 0.0,
-    label_of: Optional[Callable[[str], str]] = None,
-    **extra: Any,
-) -> List[Dict[str, Any]]:
-    """非人物的键（文本 / 域名 / 文件名 / 词）排行。"""
-
-    items = [(key, value) for key, value in scored.items() if value is not None and value > min_value]
-    items.sort(key=lambda kv: (-float(kv[1]), str(kv[0])))
-    rows: List[Dict[str, Any]] = []
-    for index, (key, value) in enumerate(items):
-        label = label_of(key) if label_of else str(key)
-        display = fmt(value) if fmt else fmt_num(value, unit)
-        row = {"key": str(key), "label": label, "value": value, "display": display, "rank": index + 1}
-        row.update(extra)
-        rows.append(row)
-    return rows
 
 
 # ---------------------------------------------------------------- 上下文
@@ -560,6 +322,7 @@ class InsightContext:
         "day_key_counts",
         "bot_keys",
         "bot_senders",
+        "bot_population",
         "export",
         "filter_stats",
         "memes",
@@ -570,7 +333,6 @@ class InsightContext:
         "hidden_keys",
         "events",
         "current_item",
-        "_ledger",
         "_floors",
         "_cache",
         "_params",
@@ -595,6 +357,7 @@ class InsightContext:
         end_ms: int = 0,
         bot_keys: Sequence[str] = (),
         bot_senders: Sequence[Any] = (),
+        bot_population: Optional[Mapping[str, Any]] = None,
         export: Any = None,
         filter_stats: Any = None,
         memes: Any = None,
@@ -628,6 +391,7 @@ class InsightContext:
         #: 机器人的完整记录（`FilterStats.bots` 的 `BotCandidate`，带 `message_count`）。
         #: 它们不在 `ctx.per` 里，所以条数只能从这份名单读。
         self.bot_senders = tuple(bot_senders)
+        self.bot_population = bot_population
         #: 原始导出（chat_info / meta / statistics / 源文件大小）。群级元信息项要用
         #: 群名、群号、导出时间这些「消息以外」的事实。
         self.export = export
@@ -650,14 +414,8 @@ class InsightContext:
         #: 域内记忆：一次扫描能被同一域多项复用的中间结果（例如 pack 的
         #: 「每条表情包资源 + 发送人 + 时间」）。只在**一个 ctx 的生命周期**内有效，
         #: 用完即弃；键名带域名前缀避免撞车。不用 @lru_cache，因为 ctx 每轮都是新对象。
-        #: 当前正在跑的分析项 id（``build_insights`` 每项开头写入）。
-        #: ``offer`` 靠它知道这一批数该记到哪一项名下；空串 = 不在任何项里，
-        #: 此时 offer 是空操作（非个人项的 rank_rows 也会调到它）。
+        #: 当前分析项及其样本门槛，不保存任何输出表。
         self.current_item: str = ""
-        #: 台账：``{item_id: {"v": {key: value}, "n": {...}, "d": {...}, "x": {...}}}``。
-        #: 值一律「按人全量」，榜单的 top 截断与 floor 筛人都不影响它 —— 这正是
-        #: 个人页「一格不空」的数据来源。
-        self._ledger: Dict[str, Dict[str, Any]] = {}
         self._floors: Dict[str, int] = {}
         self._cache: Dict[str, Any] = {}
         self.n = len(messages)
@@ -886,7 +644,7 @@ class InsightContext:
 
         return self.days[index]
 
-    # -------------------------------------------------------------- 台账
+    # -------------------------------------------------------- 参数与样本门槛
 
     def param(self, key):
         from ..declare.params import PARAMS
@@ -897,155 +655,12 @@ class InsightContext:
         end = self._params.get("night.end_hour", 6)
         return start <= hour < end if start < end else hour >= start or hour < end
 
-    def offer(
-        self,
-        scored: Mapping[str, Any],
-        *,
-        unit: str = "",
-        fmt: Optional[Callable[[Any], str]] = None,
-        min_n: int = 0,
-        n_of: Optional[Callable[[str], int]] = None,
-        extra_of: Optional[Callable[[str], Optional[Mapping[str, Any]]]] = None,
-        roster: Optional[Iterable[str]] = None,
-        text_of: Optional[Callable[[str], Optional[str]]] = None,
-        absent: Any = 0.0,
-    ) -> None:
-        """交出一项的「人 -> 值」全量表（个人页台账的唯一入口）。
-
-        榜单只 care 前 N 名，个人页 care 每一个人 —— 同一份计算，两个出口。
-        分析项算完之后把整张表交出来（**不重算**，直接搬现成的 scored），
-        补齐缺席者、按 min_n 置空、算好差量显示文本，交给台账层落盘。
-
-        min_n > 0 表示相对量项：n_of(key)（缺省取发言条数）不到门槛的人
-        不给值（None，前端显示「数据不足」）；n 一律记下来，这样前端能解释
-        「为什么是数据不足」。绝对量项 min_n == 0，缺席者补 0 ——
-        「没发过 = 0」是事实，不是缺失。
-
-        d 是省体积的差量列：只在 fmt 拼出的文本与默认 fmt_num 不同时存。
-        x 装一格塞不下的东西（最长连发、最爱那张、前 3 个口头禅）。
-        """
-
-        item_id = self.current_item
-        if not item_id:
-            #: 群级项的 rank_rows 也会走到这里 —— 台账只收个人项。
-            return
-        keys = list(roster) if roster is not None else self.keys_of()
-        #: 不排名的项（类型串）没有数值维度，格子一律写 null，内容全走 d / x。
-        decl = registry.ITEMS_BY_ID.get(item_id)
-        unranked = decl is not None and decl.outputs["main"].rule.get("rank") == "none"
-        values: Dict[str, Any] = {}
-        counts: Dict[str, int] = {}
-        displays: Dict[str, str] = {}
-        extras: Dict[str, Dict[str, Any]] = {}
-        for key in keys:
-            value = scored.get(key)
-            count = 0
-            if min_n > 0:
-                count = int(n_of(key)) if n_of is not None else self.count_of(key)
-                if count < min_n:
-                    value = None
-                elif value is None:
-                    value = absent
-            elif value is None:
-                value = absent
-            values[key] = value
-            if min_n > 0:
-                counts[key] = count
-            text: Optional[str] = None
-            if text_of is not None:
-                text = text_of(key)
-            elif fmt is not None and value is not None:
-                candidate = fmt(value)
-                if candidate != fmt_num(value, unit):
-                    text = candidate
-            if text:
-                displays[key] = text
-            if extra_of is not None:
-                extra = extra_of(key)
-                if extra:
-                    extras[key] = dict(extra)
-        entry: Dict[str, Any] = {"v": values, "minN": int(min_n)}
-        if counts:
-            entry["n"] = counts
-        if displays:
-            entry["d"] = displays
-        if extras:
-            entry["x"] = extras
-        self._ledger[item_id] = entry
-
-    def ledger_has(self, item_id: str) -> bool:
-        """这一项是否已经交过台账。先交的为准 —— 门槛项自己那份比默认版更准。"""
-
-        return item_id in self._ledger
 
     def declare_floor(self, min_n: int) -> None:
-        """声明「这一项要多少样本才判定」。
-
-        相对量项（比率、中位数）在样本太少时算出来的数没有意义，个人页要写
-        「数据不足」而不是给个 0 分。声明在这里，build_insights 的兜底记账就能
-        知道：这一项空着不是没数据，而是不够样本。
-        """
+        """Record the current calculation's sample floor for unavailable cells."""
 
         if self.current_item:
             self._floors[self.current_item] = int(min_n)
-
-    def build_ledger(self) -> Dict[str, Dict[str, Any]]:
-        """台账成品：{item_id: {v, n?, d?, x?}}，键序 = 清单顺序。"""
-
-        order = {item.id: index for index, item in enumerate(registry.ITEMS)}
-        return {
-            item_id: self._ledger[item_id]
-            for item_id in sorted(self._ledger, key=lambda name: order.get(name, 0))
-        }
-
-    def pair_rows(self, edges: Mapping[Tuple[str, str], int], *, top: int = 10, unit: str = "次") -> List[Dict[str, Any]]:
-        """``{(a,b): n}`` -> 带名字的配对行（双向合计）。"""
-
-        merged: Counter = Counter()
-        for (left, right), value in edges.items():
-            if left == right:
-                continue
-            merged[(left, right) if left < right else (right, left)] += value
-        rows: List[Dict[str, Any]] = []
-        ordered = sorted(merged.items(), key=lambda kv: (-kv[1], kv[0]))
-        for index, ((left, right), value) in enumerate(ordered[:top]):
-            rows.append(
-                {
-                    "rank": index + 1,
-                    "a": left,
-                    "a_name": self.name_of(left),
-                    "b": right,
-                    "b_name": self.name_of(right),
-                    "value": value,
-                    "display": fmt_num(value, unit),
-                }
-            )
-        return rows
-
-    def directed_rows(
-        self,
-        edges: Mapping[Tuple[str, str], int],
-        *,
-        top: int = 10,
-        unit: str = "次",
-    ) -> List[Dict[str, Any]]:
-        """``{(a,b): n}`` -> 有向配对行（不合并）。"""
-
-        ordered = sorted(edges.items(), key=lambda kv: (-kv[1], kv[0]))
-        rows: List[Dict[str, Any]] = []
-        for index, ((left, right), value) in enumerate(ordered[:top]):
-            rows.append(
-                {
-                    "rank": index + 1,
-                    "a": left,
-                    "a_name": self.name_of(left),
-                    "b": right,
-                    "b_name": self.name_of(right),
-                    "value": value,
-                    "display": fmt_num(value, unit),
-                }
-            )
-        return rows
 
 
 # ---------------------------------------------------------------- 文本工具
@@ -1243,8 +858,5 @@ def top_people(ctx: "InsightContext", *, limit: int = 0, min_count: int = 0) -> 
 
 
 # ---------------------------------------------------------------- 入口
-
-
-
 
 

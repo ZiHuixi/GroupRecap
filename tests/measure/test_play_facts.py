@@ -31,8 +31,8 @@ def test_undercover_uses_speech_and_word_samples_without_positional_shift(tmp_pa
     # The calculation never constructs a ranking or ledger.
     def forbidden(*args, **kwargs):
         raise AssertionError("Gameplay calculations must emit facts directly")
-    monkeypatch.setattr(InsightContext, "offer", forbidden)
-    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden)
+    monkeypatch.setattr(InsightContext, "offer", forbidden, raising=False)
+    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden, raising=False)
     again = session.run("word-ownership-again", item_ids=["play.undercover"])
     assert again["measures"] == snapshot["measures"]
 

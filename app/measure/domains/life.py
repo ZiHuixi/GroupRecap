@@ -32,7 +32,7 @@ def _month_series(ctx: InsightContext) -> List[Tuple[str, int]]:
     return sorted(counts.items())
 
 
-@register_item("life.curve", layer="stats", native=True)
+@register_item('life.curve')
 def _curve(ctx: InsightContext, out) -> None:
     """每日条数及七日滑动均值，完整日期作为身份。"""
     write_projection(ctx, out, lambda key: _own_curve(ctx, key), unit="条")
@@ -47,7 +47,7 @@ def _curve(ctx: InsightContext, out) -> None:
     out.facts("main", note="峰值 %s %d 条、最冷清 %d 条；纵轴是每日条数，label 是 7 日滑动均值" % (date_label(ctx.start_day + values.index(peak)), peak, low))
 
 
-@register_item("life.activePeople", layer="stats", native=True)
+@register_item('life.activePeople')
 def _active_people(ctx: InsightContext, out) -> None:
     """按完整日期记录每日开口人数。"""
     write_projection(ctx, out, lambda key: _own_active_people(ctx, key), unit="天")
@@ -60,7 +60,7 @@ def _active_people(ctx: InsightContext, out) -> None:
     out.facts("main", note="每日开口人数：中位 %d、最高 %d、最低（有人的日子）%d" % (median(nonzero) if nonzero else 0, max(values), min(nonzero) if nonzero else 0))
 
 
-@register_item("life.concentration", layer="stats", native=True)
+@register_item('life.concentration')
 def _concentration(ctx: InsightContext, out) -> None:
     """每日发言集中度和个人在活跃日的平均份额。"""
     write_projection(ctx, out, lambda key: _own_concentration(ctx, key), unit="")
@@ -78,7 +78,7 @@ def _concentration(ctx: InsightContext, out) -> None:
         out.facts("main", note="只算当天 ≥10 条的日子；前 20%% 的人占当天条数的比例中位 %.1f%%" % (median(shares) * 100.0))
 
 
-@register_item("life.silence", layer="stats", native=True)
+@register_item('life.silence')
 def _silence(ctx: InsightContext, out) -> None:
     """最长相邻消息间隔，身份和时间保持类型化引用。"""
     write_projection(ctx, out, lambda key: _own_silence(ctx, key), unit="小时")
@@ -94,7 +94,7 @@ def _silence(ctx: InsightContext, out) -> None:
     out.facts("main", note="相邻两条消息间隔 ≥%g 小时的段：共 %d 段" % (threshold / 3600, len(gaps)))
 
 
-@register_item("life.revival", layer="stats", native=True)
+@register_item('life.revival')
 def _revival(ctx: InsightContext, out) -> None:
     """救活者及其救活次数、累计沉默时长和最长间隔。"""
     write_projection(ctx, out, lambda key: _own_revival(ctx, key), unit="次")
@@ -139,7 +139,7 @@ def _day_buckets(out, values, buckets):
         out.group("main", key, v=sum(lower <= value and (upper is None or value <= upper) for value in values), x=extra)
 
 
-@register_item("life.span", layer="stats", attach=True, native=True)
+@register_item('life.span')
 def _span(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_span(ctx, pid), unit="天")
     values = [max(days)-min(days)+1 for days in ctx.day_by_key.values() if days]
@@ -151,7 +151,7 @@ def _span(ctx: InsightContext, out) -> None:
               % (quantile(values, .5), values.count(1)))
 
 
-@register_item("life.halfLife", layer="stats", attach=True, native=True)
+@register_item('life.halfLife')
 def _half_life(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_half_life(ctx, pid), unit="天")
     values = [ctx.end_day-local_day(bucket.last_ts) for bucket in ctx.per.values() if bucket.last_ts]
@@ -164,7 +164,7 @@ def _half_life(ctx: InsightContext, out) -> None:
               note="末次发言距数据末尾的天数：中位 %.0f 天；超过 %d 天没说话的有 %d 人" % (median(values), threshold, quiet))
 
 
-@register_item("life.monthlyPeople", layer="stats", native=True)
+@register_item('life.monthlyPeople')
 def _monthly_people(ctx: InsightContext, out) -> None:
     """自然月的开口人数，跨年月份保持独立。"""
     write_projection(ctx, out, lambda key: _own_monthly_people(ctx, key), unit="个月")
@@ -179,7 +179,7 @@ def _monthly_people(ctx: InsightContext, out) -> None:
         out.facts("main", note="每月开口的人数：最高 %d 人、最低 %d 人" % (max(sizes), min(sizes)))
 
 
-@register_item("life.cohort", layer="stats", native=True)
+@register_item('life.cohort')
 def _cohort(ctx: InsightContext, out) -> None:
     """按首次发言分三批，保留各批完整统计。"""
     write_projection(ctx, out, lambda key: _own_cohort(ctx, key), fmt=lambda value: "%+.0f%%" % value)
@@ -201,7 +201,7 @@ def _cohort(ctx: InsightContext, out) -> None:
               note="按首次发言日排序均分三段（每段约 1/3 的人），对比最早与最晚那批的行为差异；中期那批人均 %.0f 条作参照" % averages["middle"])
 
 
-@register_item("life.phase", layer="stats", native=True)
+@register_item('life.phase')
 def _phase(ctx: InsightContext, out) -> None:
     """自然月的活跃度环比变化及拐点。"""
     write_projection(ctx, out, lambda key: _own_phase(ctx, key), unit="%")

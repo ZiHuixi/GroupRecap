@@ -58,7 +58,7 @@ def _four_people(ctx):
             for kind, _ in KIND_LABELS}
 
 
-@register_item("emote.overview", layer="stats", native=True)
+@register_item('emote.overview')
 def _overview(ctx, out):
     counts, people = _four(ctx), _four_people(ctx)
     total = sum(counts.values())
@@ -71,7 +71,7 @@ def _overview(ctx, out):
     out.facts("main", note="四类互斥计数，一条消息可以带多个表情")
 
 
-@register_item("emote.mix", layer="stats", native=True)
+@register_item('emote.mix')
 def _mix(ctx, out):
     write_projection(ctx, out, lambda pid: _own_mix(ctx, pid), unit="次")
     counts = _four(ctx)
@@ -82,7 +82,7 @@ def _mix(ctx, out):
     out.facts("main", note="四类表情合计 %d 次" % sum(counts.values()))
 
 
-@register_item("emote.people", layer="stats", native=True)
+@register_item('emote.people')
 def _people(ctx, out):
     write_projection(ctx, out, lambda pid: _own_people(ctx, pid), unit="类")
     people = _four_people(ctx)
@@ -94,7 +94,7 @@ def _people(ctx, out):
     out.facts("main", note="分母是全部 %d 个发言人；同一个人可以使用多类表情" % total, people=total)
 
 
-@register_item("emote.count", layer="stats", attach=True, native=True)
+@register_item('emote.count')
 def _count(ctx: InsightContext, out) -> None:
     """按表情总数：四类加起来谁发得最多。"""
 
@@ -113,7 +113,7 @@ def _count(ctx: InsightContext, out) -> None:
     out.facts("main", note="四类合计 %d 次（按稳定成员标识统计）" % total, total=positive_count)
 
 
-@register_item("emote.bare", layer="stats", native=True)
+@register_item('emote.bare')
 def _bare(ctx, out):
     counts = Counter()
     for index, _, glyphs in _observations(ctx):
@@ -127,7 +127,7 @@ def _bare(ctx, out):
               note="单个 Unicode emoji 裸发 %d 条（占全群 %.1f%%），%d 个人干过" % (total, ratio(total, ctx.total)*100, len(counts)))
 
 
-@register_item("emote.multi", layer="stats", native=True)
+@register_item('emote.multi')
 def _multi(ctx, out):
     write_projection(ctx, out, lambda pid: _own_multi(ctx, pid), unit="条")
     repeats = mixed = 0
@@ -169,22 +169,22 @@ def _time_distribution(ctx, out, dimension, personal_fn, keys, label_of):
     out.facts("main", note="四类表情逐次累计；最多的是 %s（%d 次）" % (label_of(peak), counts[peak]))
 
 
-@register_item("emote.byHour", layer="stats", native=True)
+@register_item('emote.byHour')
 def _by_hour(ctx, out):
     _time_distribution(ctx, out, "hour", _own_by_hour, lambda _: range(24), lambda hour: "%02d 点" % hour)
 
 
-@register_item("emote.byMonth", layer="stats", native=True)
+@register_item('emote.byMonth')
 def _by_month(ctx, out):
     _time_distribution(ctx, out, "month", _own_by_month, lambda counts: sorted(counts), str)
 
 
-@register_item("emote.byWeek", layer="stats", native=True)
+@register_item('emote.byWeek')
 def _by_week(ctx, out):
     _time_distribution(ctx, out, "week", _own_by_week, lambda _: range(7), lambda weekday: WEEK_NAMES[weekday])
 
 
-@register_item("emote.heat", layer="stats", native=True)
+@register_item('emote.heat')
 def _heat(ctx, out):
     write_projection(ctx, out, lambda pid: _own_heat(ctx, pid), unit="次")
     counts = Counter()
@@ -197,7 +197,7 @@ def _heat(ctx, out):
         out.facts("main", note="四类表情逐次累计；最热的一格是 %s %02d 点（%d 次）" % (WEEK_NAMES[weekday], hour, counts[weekday, hour]))
 
 
-@register_item("emote.ribbon", layer="stats", native=True)
+@register_item('emote.ribbon')
 def _ribbon(ctx, out):
     write_projection(ctx, out, lambda pid: _own_ribbon(ctx, pid), unit="次")
     counts = _time_counts(ctx, "day")

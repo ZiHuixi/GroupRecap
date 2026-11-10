@@ -59,8 +59,8 @@ def test_complete_word_domain_calculates_without_legacy_presentation_helpers(mon
     import app.measure.domains.word as domain
     def forbidden(*args, **kwargs):
         raise AssertionError("Word facts must not construct a ledger or payload")
-    monkeypatch.setattr(InsightContext, "offer", forbidden)
-    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden)
+    monkeypatch.setattr(InsightContext, "offer", forbidden, raising=False)
+    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden, raising=False)
     for name in ("hand", "cloud_payload", "person_payload", "pairs_payload", "_word_rows"):
         assert not hasattr(domain, name)
     path = Path(__file__).resolve().parents[2] / "templates/_toolkit/dataset/corpus.json"

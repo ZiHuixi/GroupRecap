@@ -23,7 +23,7 @@ def _check(label: str, value: Any, display: str, *, ok: bool, hint: str = "") ->
     return row
 
 
-@register_item("qa.seqGap", layer="l1", native=True)
+@register_item('qa.seqGap')
 def _seq_gap(ctx: InsightContext, out) -> None:
     """导出数据里序号跳过了多少条。"""
 
@@ -48,7 +48,7 @@ def _seq_gap(ctx: InsightContext, out) -> None:
     )
 
 
-@register_item("qa.emptyRef", layer="l1", native=True)
+@register_item('qa.emptyRef')
 def _empty_ref(ctx: InsightContext, out) -> None:
     """回复目标找不到对应消息的有多少条。"""
 
@@ -78,7 +78,7 @@ def _empty_ref(ctx: InsightContext, out) -> None:
     )
 
 
-@register_item("qa.cardParse", layer="l1", native=True)
+@register_item('qa.cardParse')
 def _card_parse(ctx: InsightContext, out) -> None:
     """卡片消息里解析不出字段的比例。"""
 
@@ -105,7 +105,7 @@ def _card_parse(ctx: InsightContext, out) -> None:
     )
 
 
-@register_item("qa.missingField", layer="l1", native=True)
+@register_item('qa.missingField')
 def _missing_field(ctx: InsightContext, out) -> None:
     """哪些字段整列为空。"""
 
@@ -139,7 +139,7 @@ def _missing_field(ctx: InsightContext, out) -> None:
     return write_checks(out, checks, note=note)
 
 
-@register_item("qa.videoDuration", layer="l1", native=True)
+@register_item('qa.videoDuration')
 def _video_duration(ctx: InsightContext, out) -> None:
     """视频消息的时长字段全为 0。"""
 
@@ -166,7 +166,7 @@ def _video_duration(ctx: InsightContext, out) -> None:
     )
 
 
-@register_item("qa.systemShare", layer="l1", native=True)
+@register_item('qa.systemShare')
 def _system_share(ctx: InsightContext, out) -> None:
     """系统消息占全部消息的比例。"""
 

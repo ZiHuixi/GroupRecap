@@ -9,6 +9,7 @@ from app.measure.analysis import AnalysisSession
 from app.measure.emit import Emit
 from app.measure.context import InsightContext
 from app.measure import runtime
+from tests.measure.legacy_adapter import emit_calculator_result
 from app.pipeline import AnalyzeOptions, RunCache, run_analysis
 from app.view.blocks import blocks
 
@@ -27,7 +28,7 @@ def test_structural_facts_match_original_details_and_keep_all_fit_observations(m
             continue
         writer = Emit(ITEMS_BY_ID[key], snapshot["roster"])
         payload = original.report["blocks"]["items"][key]["payload"]
-        runtime.emit_calculator_result(None, writer, payload)
+        emit_calculator_result(None, writer, payload)
         assert snapshot["measures"][key] == writer.commit()[0], key
     values = sorted(cache.mining.word_freq.items(), key=lambda row: (-row[1], row[0]))[:500]
     zipf = snapshot["measures"]["struct.zipf"]["main"]
@@ -44,6 +45,6 @@ def test_structural_facts_match_original_details_and_keep_all_fit_observations(m
     assert snapshot == before
     def forbidden(*args, **kwargs):
         raise AssertionError("Structural calculation used a presentation/ledger adapter")
-    monkeypatch.setattr(InsightContext, "offer", forbidden)
-    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden)
+    monkeypatch.setattr(InsightContext, "offer", forbidden, raising=False)
+    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden, raising=False)
     assert all(row["status"] == "ok" for row in session.run("independent-struct", item_ids=items)["results"].values())

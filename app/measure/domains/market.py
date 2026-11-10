@@ -131,7 +131,7 @@ def _own_package(ctx: InsightContext, key: str):
     return count, text, {"package": int(package_id), "packages": len(packs), "total": total}
 
 
-@register_item("market.count", layer="stats", attach=True, native=True)
+@register_item('market.count')
 def _count(ctx: InsightContext, out) -> None:
     """按商城表情次数：谁发的商城表情最多。"""
 
@@ -148,7 +148,7 @@ def _count(ctx: InsightContext, out) -> None:
         % (total, len(_counts(ctx)), len(_packages(ctx))), total=positive_count)
 
 
-@register_item("market.top", layer="stats", native=True)
+@register_item('market.top')
 def _top(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_top(ctx, pid), unit="次")
     counts, people = _counts(ctx), _people(ctx)
@@ -158,7 +158,7 @@ def _top(ctx: InsightContext, out) -> None:
         out.facts("main", note="共 %d 种商城表情、%d 次" % (len(counts), sum(counts.values())), total=len(counts))
 
 
-@register_item("market.package", layer="stats", native=True)
+@register_item('market.package')
 def _package(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_package(ctx, pid), unit="次")
     packages = _packages(ctx)

@@ -97,7 +97,7 @@ def _monthly_words(ctx):
     return by_month
 
 
-@register_item("topic.surge", layer="mining", native=True)
+@register_item('topic.surge')
 def _surge(ctx, out):
     write_projection(ctx, out, lambda key: _own_surge(ctx, key), unit="条")
     daily, totals = defaultdict(Counter), Counter()
@@ -129,7 +129,7 @@ def _surge(ctx, out):
                   (ctx.param("threshold.topic.surge_min_total"), ctx.param("threshold.topic.surge_z"), len(candidates)), candidates=candidates)
 
 
-@register_item("topic.question", layer="stats", attach=True, native=True)
+@register_item('topic.question')
 def _question(ctx, out):
     asked = Counter(ctx.keys[index] for index, message in enumerate(ctx.messages) if ctx.keys[index] and is_question(message.text))
     floor = max(3, sample_min(ctx)//2)
@@ -137,7 +137,7 @@ def _question(ctx, out):
     out.facts("main", note="提问 = 含问号，或以句首/句尾疑问词开头结尾（只数问号会漏掉大部分）；全群 %d 条提问" % sum(asked.values()), total=sum(asked.values()))
 
 
-@register_item("topic.answerRate", layer="stats", native=True)
+@register_item('topic.answerRate')
 def _answer_rate(ctx, out):
     asks, answered, delays = 0, 0, []
     for index, message in enumerate(ctx.messages):
@@ -164,7 +164,7 @@ def _answer_rate(ctx, out):
     out.facts("main", note="提问后 10 分钟内有人开口算被回答；共 %d 个提问，%d 个被回答" % (asks, answered), delaysSeconds=delays)
 
 
-@register_item("topic.proper", layer="mining", native=True)
+@register_item('topic.proper')
 def _proper(ctx, out):
     items = {word: count for word, count in (ctx.word_freq or {}).items()
              if len(word) >= 2 and (ctx.known_words is None or word not in ctx.known_words)}
@@ -189,7 +189,7 @@ def _cooccurrences(ctx):
     return allowed, pairs, occurrences, total
 
 
-@register_item("topic.cooccur", layer="mining", native=True)
+@register_item('topic.cooccur')
 def _cooccur(ctx, out):
     write_projection(ctx, out, lambda key: _own_cooccur(ctx, key), unit="次")
     allowed, pairs, counts, total = _cooccurrences(ctx)
@@ -206,7 +206,7 @@ def _cooccur(ctx, out):
               populationWords=sorted(allowed), eligibleMessages=total)
 
 
-@register_item("topic.migration", layer="mining", native=True)
+@register_item('topic.migration')
 def _migration(ctx, out):
     write_projection(ctx, out, lambda key: _own_migration(ctx, key), unit="", fmt=lambda value: "留存 %.0f%%" % (value*100), min_n=ctx.param("threshold.topic.migration_min_months"))
     by_month = _monthly_words(ctx)
@@ -228,7 +228,7 @@ def _migration(ctx, out):
     out.facts("main", note="相邻有词月份的 top %d 词集合 Jaccard 相似度；展示最近一次，越高说明话题越稳定" % ctx.param("threshold.topic.migration_top"), transitions=transitions)
 
 
-@register_item("topic.sentiment", layer="mining", native=True)
+@register_item('topic.sentiment')
 def _sentiment(ctx, out):
     write_projection(ctx, out, lambda key: _own_sentiment(ctx, key), unit="", fmt=lambda value: "正词 %.0f%%" % (value*100), min_n=ctx.param("threshold.topic.sentiment_min_hits"))
     by_month = defaultdict(lambda: [0, 0])
@@ -246,7 +246,7 @@ def _sentiment(ctx, out):
         out.facts("main", note="自建正负词表，按月算正面词占比；只统计命中词的消息")
 
 
-@register_item("topic.linkType", layer="stats", native=True)
+@register_item('topic.linkType')
 def _link_type_item(ctx, out):
     write_projection(ctx, out, lambda key: _own_link_type(ctx, key), unit="条")
     counts = Counter()
@@ -261,7 +261,7 @@ def _link_type_item(ctx, out):
         out.facts("main", note="按域名归类链接内容：共 %d 条链接" % sum(counts.values()))
 
 
-@register_item("topic.cluster", layer="mining", native=True)
+@register_item('topic.cluster')
 def _cluster(ctx, out):
     allowed, pairs, counts, total = _cooccurrences(ctx)
     strong = {pair: count for pair, count in pairs.items() if count >= 8}

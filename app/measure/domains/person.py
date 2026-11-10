@@ -36,7 +36,7 @@ def _digest(text: str) -> str:
     return hashlib.md5(text.encode("utf-8")).hexdigest()
 
 
-@register_item("person.ghost", layer="stats", attach=True, native=True)
+@register_item('person.ghost')
 def _ghost(ctx: InsightContext, out) -> None:
     """隔很久才冒一次泡的人。"""
 
@@ -82,7 +82,7 @@ def _behaviour_vector(ctx: InsightContext, key: str) -> Optional[List[float]]:
     return vector
 
 
-@register_item("person.twin", layer="stats", native=True)
+@register_item('person.twin')
 def _twin(ctx: InsightContext, out) -> None:
     """行为最像的两个人。"""
 
@@ -152,7 +152,7 @@ def _twin(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, referencePeople=keys, means=means, deviations=deviations)
 
 
-@register_item("person.robotLike", layer="stats", attach=True, native=True)
+@register_item('person.robotLike')
 def _robot_like(ctx: InsightContext, out) -> None:
     """发言规律得像定时任务的人。"""
 
@@ -176,7 +176,7 @@ def _robot_like(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=len(scored))
 
 
-@register_item("person.rename", layer="stats", attach=True, native=True)
+@register_item('person.rename')
 def _rename(ctx: InsightContext, out) -> None:
     values, details = {}, {}
     for pid in out.roster:
@@ -190,7 +190,7 @@ def _rename(ctx: InsightContext, out) -> None:
               % sum(detail["eligible"] for detail in details.values()))
 
 
-@register_item("person.air", layer="stats", attach=True, native=True)
+@register_item('person.air')
 def _air(ctx: InsightContext, out) -> None:
     flags, detail = {}, {}
     for pid, bucket in ctx.per.items():
@@ -203,7 +203,7 @@ def _air(ctx: InsightContext, out) -> None:
         out.facts("main", note="发言 ≤%d 条、被 @ 与被回复都是 0；共 %d 人" % (ctx.param("threshold.person.air_max_messages"), len(detail)))
 
 
-@register_item("person.roster", layer="stats", native=True)
+@register_item('person.roster')
 def _roster(ctx: InsightContext, out) -> None:
     values, details = {}, {}
     for pid in out.roster:
@@ -227,7 +227,7 @@ def _first_day(ctx: InsightContext, ts: int) -> str:
     return date_label(local_day(ts))
 
 
-@register_item("person.avatar", layer="stats", native=True)
+@register_item('person.avatar')
 def _avatar(ctx: InsightContext, out) -> None:
     details = {pid: {"uin": ctx.uin_of(pid), "hasAddress": bool(ctx.uin_of(pid))} for pid in out.roster}
     write_people(ctx, out, {}, unit="", extra_of=details.get)

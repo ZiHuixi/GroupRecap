@@ -64,8 +64,8 @@ def test_all_topic_writers_bypass_payload_and_ledger_and_keep_no_response_state(
                 message(2, "10002", "2026-01-01T13:00:00", text_element("苹果 香蕉 开心"))]
     def forbidden(*args, **kwargs):
         raise AssertionError("Native topic writers must emit facts directly")
-    monkeypatch.setattr(InsightContext, "offer", forbidden)
-    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden)
+    monkeypatch.setattr(InsightContext, "offer", forbidden, raising=False)
+    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden, raising=False)
     session = session_for(tmp_path, messages, {})
     snapshot = session.run("direct-topics", item_ids=[item.id for item in ITEMS_BY_ID.values() if item.domain == "topic"])
     assert all(row["status"] == "ok" for row in snapshot["results"].values()), session.engine.errors

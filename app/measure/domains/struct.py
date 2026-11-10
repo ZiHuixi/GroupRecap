@@ -9,16 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ..people import write_projection
 
-from ..context import (
-    InsightContext,
-    entropy,
-    fmt_num,
-    gini,
-    median,
-    ratio,
-    register_item,
-    repeat_events,
-)
+from ..context import InsightContext, entropy, gini, median, ratio, register_item, repeat_events
 
 from ..projection import own_tokens
 
@@ -42,7 +33,7 @@ def _undirected_edges(ctx: InsightContext) -> int:
     return len(edges)
 
 
-@register_item("struct.gini", layer="stats", native=True)
+@register_item('struct.gini')
 def _gini(ctx: InsightContext, out) -> None:
     """发言是不是高度集中。"""
 
@@ -55,7 +46,7 @@ def _gini(ctx: InsightContext, out) -> None:
     out.facts("main", note=note)
 
 
-@register_item("struct.pareto", layer="stats", native=True)
+@register_item('struct.pareto')
 def _pareto(ctx: InsightContext, out) -> None:
     """前 20% 的人占了多少条。"""
 
@@ -78,7 +69,7 @@ def _pareto(ctx: InsightContext, out) -> None:
     out.detail("main", "2", v=int(sum(counts[:top])), d="%d 条" % int(sum(counts[:top])), x={"label": "他们占的条数"})
 
 
-@register_item("struct.entropy", layer="stats", native=True)
+@register_item('struct.entropy')
 def _entropy(ctx: InsightContext, out) -> None:
     """发言在 24 小时里摊得匀不匀。"""
 
@@ -97,7 +88,7 @@ def _entropy(ctx: InsightContext, out) -> None:
     out.detail("main", "2", v=round(ratio(value, ceiling), 4), d="%.1f%%" % (ratio(value, ceiling) * 100.0), x={"label": "占比"})
 
 
-@register_item("struct.hhi", layer="stats", native=True)
+@register_item('struct.hhi')
 def _hhi(ctx: InsightContext, out) -> None:
     """发言集中度指数。"""
 
@@ -111,7 +102,7 @@ def _hhi(ctx: InsightContext, out) -> None:
     out.facts("main", note=note)
 
 
-@register_item("struct.density", layer="stats", native=True)
+@register_item('struct.density')
 def _density(ctx: InsightContext, out) -> None:
     """@ 网络里实际连了多少条边。"""
 
@@ -129,7 +120,7 @@ def _density(ctx: InsightContext, out) -> None:
     out.detail("main", "2", v=int(possible), d="%d 条" % int(possible), x={"label": "完全图边数"})
 
 
-@register_item("struct.lengthEntropy", layer="stats", native=True)
+@register_item('struct.lengthEntropy')
 def _length_entropy(ctx: InsightContext, out) -> None:
     """消息长度分得散不散。"""
 
@@ -148,7 +139,7 @@ def _length_entropy(ctx: InsightContext, out) -> None:
     out.detail("main", "0", v=len(values), d="%d 桶" % len(values), x={"label": "桶数"})
 
 
-@register_item("struct.textEntropy", layer="stats", native=True)
+@register_item('struct.textEntropy')
 def _text_entropy(ctx: InsightContext, out) -> None:
     """用词多样性。"""
 
@@ -166,7 +157,7 @@ def _text_entropy(ctx: InsightContext, out) -> None:
     out.detail("main", "1", v=int(sum(values)), d="%d 次" % int(sum(values)), x={"label": "出现次数"})
 
 
-@register_item("struct.zipf", layer="stats", native=True)
+@register_item('struct.zipf')
 def _zipf(ctx: InsightContext, out) -> None:
     """词频分布是不是符合幂律。"""
 
@@ -196,7 +187,7 @@ def _zipf(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, slope=round(slope, 3), intercept=round(intercept, 3))
 
 
-@register_item("struct.repeatPower", layer="stats", native=True)
+@register_item('struct.repeatPower')
 def _repeat_power(ctx: InsightContext, out) -> None:
     """复读次数分布的长尾有多长。"""
 

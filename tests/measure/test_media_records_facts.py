@@ -66,8 +66,8 @@ def test_migrated_media_record_and_face_domains_do_not_construct_payloads(monkey
     import importlib
     def forbidden(*args, **kwargs):
         raise AssertionError("Facts must not construct a presentation or ledger")
-    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden)
-    monkeypatch.setattr(InsightContext, "offer", forbidden)
+    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden, raising=False)
+    monkeypatch.setattr(InsightContext, "offer", forbidden, raising=False)
     domains = ("media", "rec", "hist", "face", "market", "life")
     for domain in domains:
         module = importlib.import_module("app.measure.domains." + domain)

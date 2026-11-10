@@ -20,6 +20,7 @@ from ..context import (
 )
 
 from ..projection import own_indices
+from ...declare.analysis import fingerprint
 
 #: 环比变化：上月至少这么多条才参与比较（太少的月份波动没意义）。
 CHANGE_MIN_MONTH = 20
@@ -48,7 +49,7 @@ def _month_champions(ctx: InsightContext) -> List[Tuple[str, str, int]]:
     return champions
 
 
-@register_item("cmp.stability", layer="stats", native=True)
+@register_item('cmp.stability')
 def _stability(ctx: InsightContext, out) -> None:
     """每个月的前几名换了几拨人。"""
 
@@ -83,7 +84,7 @@ def _stability(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=months)
 
 
-@register_item("cmp.oneDayKing", layer="stats", attach=True, native=True)
+@register_item('cmp.oneDayKing')
 def _one_day_king(ctx: InsightContext, out) -> None:
     """某一天发得特别多的人。"""
 
@@ -110,7 +111,7 @@ def _one_day_king(ctx: InsightContext, out) -> None:
     out.facts("main", note=note)
 
 
-@register_item("cmp.imageTextRatio", layer="stats", attach=True, native=True)
+@register_item('cmp.imageTextRatio')
 def _image_text_ratio(ctx: InsightContext, out) -> None:
     """图多还是字多。"""
 
@@ -137,7 +138,7 @@ def _image_text_ratio(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=len(scored))
 
 
-@register_item("cmp.dayNight", layer="stats", attach=True, native=True)
+@register_item('cmp.dayNight')
 def _day_night(ctx: InsightContext, out) -> None:
     """白天说话多还是夜里多。"""
 
@@ -158,7 +159,7 @@ def _day_night(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=len(scored))
 
 
-@register_item("cmp.monthlyChampion", layer="stats", native=True)
+@register_item('cmp.monthlyChampion')
 def _monthly_champion(ctx: InsightContext, out) -> None:
     """每个月的发言冠军。"""
 
@@ -204,7 +205,7 @@ def _month_change_cell(before, after, previous, current, floor, total_floor=0):
     return {"v": round((after-before)/before*100, 1), "n": before, "x": evidence}
 
 
-@register_item("cmp.monthOverMonth", layer="stats", native=True)
+@register_item('cmp.monthOverMonth')
 def _month_over_month(ctx: InsightContext, out) -> None:
     """Compare adjacent natural months without inventing a preceding month."""
     months, excluded = _comparison_months(ctx)
@@ -238,7 +239,7 @@ def _month_over_month(ctx: InsightContext, out) -> None:
               months=months, excludedFirstMonth=excluded, startDayLimit=ctx.param("threshold.cmp.month_start_max_day"))
 
 
-@register_item("cmp.halfYear", layer="stats", native=True)
+@register_item('cmp.halfYear')
 def _half_year(ctx: InsightContext, out) -> None:
     """上半年和下半年差多少。"""
 
@@ -293,7 +294,7 @@ def _half_year(ctx: InsightContext, out) -> None:
               middleDate=date_label(middle))
 
 
-@register_item("cmp.qaRole", layer="stats", attach=True, native=True)
+@register_item('cmp.qaRole')
 def _qa_role(ctx: InsightContext, out) -> None:
     """谁专门问、谁专门答。"""
 
@@ -359,12 +360,12 @@ def _qa_role(ctx: InsightContext, out) -> None:
         },
     )
     for (source, target), value in pairs.items():
-        out.group("main", source+"→"+target, v=value, x={"from": source, "to": target, "eligible": (source, target) in scored})
+        out.group("main", fingerprint([source, target]), v=value, x={"from": source, "to": target, "eligible": (source, target) in scored})
     note = "提问 = 含问号或句首/句尾疑问词；回答 = 回复别人的提问；同一对 ≥%d 次才上榜" % floor
     out.facts("main", note=note, minimumPairCount=floor, fallbackToAll=not any(value >= floor for value in pairs.values()))
 
 
-@register_item("cmp.weekly", layer="stats", native=True)
+@register_item('cmp.weekly')
 def _weekly(ctx: InsightContext, out) -> None:
     """按周看群的活跃度。"""
 

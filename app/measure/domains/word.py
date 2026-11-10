@@ -39,7 +39,7 @@ _PUNCT_FEATURES = (
 )
 
 
-@register_item("word.cloud", layer="mining", native=True, context="sources")
+@register_item('word.cloud', context='sources')
 def _cloud(ctx, out) -> None:
     """Quality-filtered word facts shared by clouds and word details."""
     from dataclasses import replace
@@ -62,7 +62,7 @@ def _cloud(ctx, out) -> None:
             out.group(output_id, entry.word, v=entry.freq, x=extras)
 
 
-@register_item("word.density", layer="mining", attach=True, native=True)
+@register_item('word.density')
 def _density(ctx: InsightContext, out) -> None:
     """实词密度：非标点 token 数 ÷ 汉字数。"""
 
@@ -94,7 +94,7 @@ def _density(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=positive_count)
 
 
-@register_item("word.repeatInMsg", layer="mining", attach=True, native=True)
+@register_item('word.repeatInMsg')
 def _repeat_in_msg(ctx: InsightContext, out) -> None:
     """同一条消息里同一个词说了几遍。"""
 
@@ -121,7 +121,7 @@ def _repeat_in_msg(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=total_hits)
 
 
-@register_item("word.punctOnly", layer="mining", attach=True, native=True)
+@register_item('word.punctOnly')
 def _punct_only(ctx: InsightContext, out) -> None:
     """只发「？？？」「……」的消息有多少条。"""
 
@@ -158,13 +158,13 @@ def _word_counts(out, counts, note):
         out.facts("main", note=note)
 
 
-@register_item("word.abbrev", layer="mining", native=True)
+@register_item('word.abbrev')
 def _abbrev(ctx: InsightContext, out) -> None:
     counts = Counter(word for text in ctx.texts or () for word in abbrevs(text))
     _word_counts(out, counts, "全大写或 ≤5 字母的字母词：%d 种、共 %d 次" % (len(counts), sum(counts.values())))
 
 
-@register_item("word.kaomoji", layer="mining", native=True)
+@register_item('word.kaomoji')
 def _kaomoji(ctx: InsightContext, out) -> None:
     maximum = ctx.param("threshold.word.kaomoji_max_chars")
     counts = Counter()
@@ -175,7 +175,7 @@ def _kaomoji(ctx: InsightContext, out) -> None:
     _word_counts(out, counts, "括号里 1–%d 个字符、不含汉字与字母数字的片段：%d 种、共 %d 次" % (maximum, len(counts), sum(counts.values())))
 
 
-@register_item("word.emojiPos", layer="mining", native=True)
+@register_item('word.emojiPos')
 def _emoji_pos(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_emoji_pos(ctx, pid), unit="条")
     counts = Counter(position for text in ctx.texts or () if (position := emoji_position(text)))
@@ -185,7 +185,7 @@ def _emoji_pos(ctx: InsightContext, out) -> None:
         out.facts("main", note="带表情的消息里：整条几乎只有表情算「单独」，落在最后 6 个字符内算「句尾」，其余「句中」")
 
 
-@register_item("word.habit", layer="mining", attach=True, native=True)
+@register_item('word.habit')
 def _habit(ctx: InsightContext, out) -> None:
     """每个人自己最常用的那几个词。"""
 
@@ -258,7 +258,7 @@ def _kmeans(points: List[List[float]], k: int, rounds: int = 12) -> List[int]:
     return labels
 
 
-@register_item("word.punctPersona", layer="mining", native=True)
+@register_item('word.punctPersona')
 def _punct_persona(ctx: InsightContext, out) -> None:
     """用不用句号、几个感叹号，分成几种人。"""
 
@@ -315,7 +315,7 @@ def _punct_persona(ctx: InsightContext, out) -> None:
               % (" / ".join("%s %d 人" % (name, count) for name, count in counts.most_common()), floor))
 
 
-@register_item("word.pairs", layer="wordpairs", native=True)
+@register_item('word.pairs')
 def _pairs(ctx: InsightContext, out) -> None:
     from app.declare.analysis import fingerprint
     write_projection(ctx, out, lambda pid: _own_pairs(ctx, pid), unit="条")

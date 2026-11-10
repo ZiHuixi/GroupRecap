@@ -86,7 +86,7 @@ def _own_diversity(ctx: InsightContext, key: str):
     return spread, text, {"distinct": len(counts), "total": total}
 
 
-@register_item("emoji.count", layer="stats", attach=True, native=True)
+@register_item('emoji.count')
 def _count(ctx: InsightContext, out) -> None:
     by_person = _by_key(ctx)
     scored = {pid: int(sum(counts.values())) for pid, counts in by_person.items()}
@@ -105,7 +105,7 @@ def _global_counts(ctx):
     return counts, users
 
 
-@register_item("emoji.top", layer="stats", native=True)
+@register_item('emoji.top')
 def _top(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_top(ctx, pid), unit="次")
     counts, users = _global_counts(ctx)
@@ -115,7 +115,7 @@ def _top(ctx: InsightContext, out) -> None:
         out.facts("main", note="全群共 %d 种 emoji" % len(counts), total=len(counts))
 
 
-@register_item("emoji.mood", layer="stats", native=True)
+@register_item('emoji.mood')
 def _mood(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_mood(ctx, pid), unit="次")
     counts, _ = _global_counts(ctx)
@@ -129,7 +129,7 @@ def _mood(ctx: InsightContext, out) -> None:
         out.facts("main", note="共 %d 次 emoji，分 10 类情绪（哭/笑/怒/惊/爱/赞/食/兽/物/杂）" % total)
 
 
-@register_item("emoji.diversity", layer="stats", native=True)
+@register_item('emoji.diversity')
 def _diversity(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_diversity(ctx, pid), unit="",
                      fmt=lambda value: "%.2f 比特" % value)

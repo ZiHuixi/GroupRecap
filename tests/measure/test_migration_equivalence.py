@@ -8,6 +8,7 @@ from app.ingest.qce import load_export
 from app.measure.analysis import AnalysisSession
 from app.measure.emit import Emit
 from app.measure import runtime
+from tests.measure.legacy_adapter import emit_calculator_result
 from app.declare.schemas import SCHEMAS
 from app.pipeline import AnalyzeOptions, run_analysis
 from tests.measure.test_text_alignment import CORRECTED_WORD_ITEMS, assert_word_source_alignment
@@ -53,7 +54,7 @@ def test_existing_personal_numeric_facts_and_distributions_survive(monkeypatch):
             assert checks["剔除条数"]["v"] == stats["totalInput"] - stats["kept"]
             continue
         writer = Emit(ITEMS_BY_ID[item_id], snapshot["roster"])
-        runtime.emit_calculator_result(None, writer, block["payload"])
+        emit_calculator_result(None, writer, block["payload"])
         expected = writer.commit()[0]
         actual = snapshot["measures"][item_id]
         if item_id == "group.profile":
@@ -75,7 +76,7 @@ def test_existing_personal_numeric_facts_and_distributions_survive(monkeypatch):
         raise AssertionError("A direct writer invoked the temporary row adapter")
     direct = [key for key, fn in runtime.load_calculators().items() if fn.direct_emit]
     assert {"group.profile", "qa.seqGap", "word.cloud"} <= set(direct)
-    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden_adapter)
+    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden_adapter, raising=False)
     direct_snapshot = session.run("direct-writers", item_ids=direct)
     assert all(row["status"] == "ok" for row in direct_snapshot["results"].values()), session.engine.errors
     for key in direct:
@@ -104,7 +105,7 @@ def test_simple_personal_writers_preserve_cells_without_payload_or_ledger_helper
     for item_id in items:
         writer = Emit(ITEMS_BY_ID[item_id], snapshot["roster"])
         payload = original.report["blocks"]["items"].get(item_id, {}).get("payload")
-        runtime.emit_calculator_result(context, writer, payload)
+        emit_calculator_result(context, writer, payload)
         expected = writer.commit()[0]
         if item_id == "cmp.dayNight":
             # This explanatory string now reflects effective hours; cells and
@@ -119,8 +120,8 @@ def test_simple_personal_writers_preserve_cells_without_payload_or_ledger_helper
 
     def forbidden(*args, **kwargs):
         raise AssertionError("Direct personal calculations must not build rankings or a ledger")
-    monkeypatch.setattr(InsightContext, "offer", forbidden)
-    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden)
+    monkeypatch.setattr(InsightContext, "offer", forbidden, raising=False)
+    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden, raising=False)
     for domain in {key.split(".")[0] for key in items}:
         module = importlib.import_module("app.measure.domains." + domain)
         for name in ("rank_rows", "rank_payload"):
