@@ -60,6 +60,7 @@ def schema_for(item_id, output):
         "topic.cluster": (("source", "content"), ("target", "content"), ("id", "content")),
         "topic.migration": (("from", "content"), ("to", "content")),
         "cmp.halfYear": (("from", "content"), ("to", "content")),
+        "cmp.monthOverMonth": (("from", "content"), ("to", "content"), ("fromName", "content"), ("toName", "content")),
     }
     return PrivacySchema(
         person_keys=output.subject == "person",
