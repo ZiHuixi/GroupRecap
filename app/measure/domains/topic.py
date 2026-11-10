@@ -7,32 +7,20 @@ import math
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..people import write_people, write_unavailable
+from ..people import write_people, write_projection
 
 from ..context import (
     InsightContext,
-    _month_of_day,
-    cloud_payload,
-    compare_payload,
-    day_label,
-    day_start_ms,
     date_label,
-    dist_payload,
     domain_of,
-    fmt_num,
     is_question,
-    keyed_rows,
     median,
-    pairs_payload,
     ratio,
-    record_payload,
     register_item,
     sample_min,
-    series_payload,
-    stat_payload,
 )
 
-from ..projection import best_of, hand, own_indices, own_messages, text_index
+from ..projection import best_of, own_indices, own_messages, text_index, aligned_tokens
 
 #: 话题突增：某词某天条数偏离日均多少个标准差。
 SURGE_Z = 4.0
@@ -102,424 +90,189 @@ def _link_type(url: str) -> str:
     return "其他"
 
 
-def _monthly_words(ctx: InsightContext) -> Dict[int, Counter]:
-    """每个月的词频。"""
-
-    by_month: Dict[int, Counter] = defaultdict(Counter)
-    tokens = ctx.tokens
-    if not tokens:
-        return {}
-    for index, day in enumerate(ctx.days):
-        if index >= len(tokens):
-            continue
-        month = _month_of_day(day)
-        for token in tokens[index]:
-            if len(token) >= 2:
-                by_month[month][token] += 1
+def _monthly_words(ctx):
+    by_month = defaultdict(Counter)
+    for index, _text, tokens in aligned_tokens(ctx):
+        by_month[date_label(ctx.days[index])[:7]].update(token for token in tokens if len(token) >= 2)
     return by_month
 
 
-@register_item("topic.surge", layer="mining")
-def _surge(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """哪个词某天突然被刷起来。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_surge(ctx, key), unit="条")
-
-    tokens = ctx.tokens
-    if not tokens:
-        return None
-    daily: Dict[str, Counter] = defaultdict(Counter)
-    totals: Counter = Counter()
-    for index, day in enumerate(ctx.days):
-        if index >= len(tokens):
-            continue
-        for token in tokens[index]:
+@register_item("topic.surge", layer="mining", native=True)
+def _surge(ctx, out):
+    write_projection(ctx, out, lambda key: _own_surge(ctx, key), unit="条")
+    daily, totals = defaultdict(Counter), Counter()
+    for index, _text, tokens in aligned_tokens(ctx):
+        for token in tokens:
             if len(token) >= 2:
-                daily[token][day] += 1
+                daily[token][ctx.days[index]] += 1
                 totals[token] += 1
-    candidates = [word for word, value in totals.items() if value >= ctx.param('threshold.topic.surge_min_total')]
-    best_z = 0.0
-    best_word = ""
-    best_day = 0
-    best_count = 0
-    rows: List[Dict[str, Any]] = []
-    for word in candidates:
-        series = daily[word]
-        values = [float(series.get(day, 0)) for day in range(ctx.start_day, ctx.end_day + 1)]
+    candidates = []
+    for word, count in totals.items():
+        if count < ctx.param("threshold.topic.surge_min_total"):
+            continue
+        values = [daily[word][day] for day in range(ctx.start_day, ctx.end_day+1)]
         if not values:
             continue
-        mean = sum(values) / len(values)
-        variance = sum((value - mean) ** 2 for value in values) / len(values)
-        deviation = variance ** 0.5
-        if deviation <= 0:
+        mean = sum(values)/len(values)
+        deviation = (sum((value-mean)**2 for value in values)/len(values))**.5
+        if not deviation:
             continue
         peak = max(values)
-        z = (peak - mean) / deviation
-        if z < ctx.param('threshold.topic.surge_z'):
-            continue
-        day = ctx.start_day + values.index(peak)
-        rows.append(
-            {
-                "key": word,
-                "label": word,
-                "value": round(z, 2),
-                "display": "%s 那天 %d 次（z=%.1f）" % (date_label(day), int(peak), z),
-                "word": word,
-                "day": date_label(day),
-                "count": int(peak),
-                "ts": day_start_ms(day),
-            }
-        )
-        if z > best_z:
-            best_z = z
-            best_word = word
-            best_day = day
-            best_count = int(peak)
-    if not rows:
-        return None
-    #: 这一项是**纪录**（规范里是「纪录」原语）：只报最猛的那一次突增。
-    #: 其余突增过的词留在 note 里给出总数，不占卡片位置。
-    note = "总量 ≥%d 次的词里，某天条数偏离日均 ≥%.1f 个标准差算突增；共 %d 个词突增过" % (
-        ctx.param('threshold.topic.surge_min_total'),
-        ctx.param('threshold.topic.surge_z'),
-        len(rows),
-    )
-    return record_payload(
-        best_count,
-        "%s 那天 %d 次（z=%.1f）" % (date_label(best_day), best_count, best_z),
-        ts=day_start_ms(best_day),
-        text=best_word,
-        unit="次",
-        note=note,
-    )
+        z = (peak-mean)/deviation
+        if z >= ctx.param("threshold.topic.surge_z"):
+            candidates.append({"word": word, "day": date_label(ctx.start_day+values.index(peak)),
+                               "count": peak, "z": z, "mean": mean, "deviation": deviation, "total": count})
+    if candidates:
+        best = max(candidates, key=lambda row: row["z"])
+        out.group("main", ".", v=best["count"], x={"text": best["word"], "day": best["day"], "z": best["z"]})
+        out.facts("main", note="总量 ≥%d 次的词里，单日偏离日均 ≥%.1f 个标准差算突增；共 %d 个词突增过" %
+                  (ctx.param("threshold.topic.surge_min_total"), ctx.param("threshold.topic.surge_z"), len(candidates)), candidates=candidates)
 
 
 @register_item("topic.question", layer="stats", attach=True, native=True)
-def _question(ctx: InsightContext, out) -> None:
-    """谁最爱提问。"""
-
-    asked: Counter = Counter()
-    for index, msg in enumerate(ctx.messages):
-        key = ctx.keys[index]
-        if key and is_question(msg.text):
-            asked[key] += 1
-    if not asked:
-        write_unavailable(ctx, out)
-        return
-    floor = max(3, sample_min(ctx) // 2)
-    ctx.declare_floor(floor)
-    scored = {key: value for key, value in asked.items() if value >= floor}
-    if not scored:
-        write_unavailable(ctx, out)
-        return
-    write_people(ctx, out, scored, unit="次", min_n=floor, n_of=lambda key: asked.get(key, 0))
-    note = "提问 = 含问号，或以句首/句尾疑问词开头结尾（只数问号会漏掉大部分）；全群 %d 条提问" % sum(asked.values())
-    out.facts("main", note=note, total=sum(asked.values()))
+def _question(ctx, out):
+    asked = Counter(ctx.keys[index] for index, message in enumerate(ctx.messages) if ctx.keys[index] and is_question(message.text))
+    floor = max(3, sample_min(ctx)//2)
+    write_people(ctx, out, dict(asked), unit="次", min_n=floor, n_of=lambda key: asked[key])
+    out.facts("main", note="提问 = 含问号，或以句首/句尾疑问词开头结尾（只数问号会漏掉大部分）；全群 %d 条提问" % sum(asked.values()), total=sum(asked.values()))
 
 
-@register_item("topic.answerRate", layer="stats")
-def _answer_rate(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """提问之后多久有人接。"""
-
-    window = 600_000
-    asks = 0
-    answered = 0
-    delays: List[float] = []
-    for index, msg in enumerate(ctx.messages):
-        if not is_question(msg.text):
+@register_item("topic.answerRate", layer="stats", native=True)
+def _answer_rate(ctx, out):
+    asks, answered, delays = 0, 0, []
+    for index, message in enumerate(ctx.messages):
+        if not is_question(message.text):
             continue
         asks += 1
-        cursor = index + 1
-        while cursor < ctx.n and ctx.ts[cursor] - msg.timestamp_ms <= window:
+        for cursor in range(index+1, ctx.n):
+            gap = ctx.ts[cursor]-message.timestamp_ms
+            if gap > 600_000:
+                break
             if ctx.keys[cursor] and ctx.keys[cursor] != ctx.keys[index]:
                 answered += 1
-                delays.append((ctx.ts[cursor] - msg.timestamp_ms) / 1000.0)
+                delays.append(gap/1000)
                 break
-            cursor += 1
     if not asks:
-        return None
-    rate = ratio(answered, asks)
-    note = "提问后 10 分钟内有人开口算被回答；共 %d 个提问，%d 个被回答" % (asks, answered)
-    return stat_payload(
-        round(rate * 100.0, 1),
-        "%.1f%%" % (rate * 100.0),
-        unit="%",
-        note=note,
-        detail=[
-            {"label": "提问数", "value": asks, "display": "%d 个" % asks},
-            {"label": "被回答", "value": answered, "display": "%d 个" % answered},
-            {"label": "首次回应中位", "value": round(median(delays), 1) if delays else 0, "display": "%.0f 秒" % median(delays) if delays else "—"},
-        ],
-    )
+        return
+    out.group("main", ".", v=round(answered/asks*100, 1), n=asks)
+    out.detail("main", "asks", v=asks, x={"label": "提问数"})
+    out.detail("main", "answered", v=answered, x={"label": "被回答"})
+    if delays:
+        out.detail("main", "medianDelay", v=round(median(delays), 1), n=len(delays), x={"label": "首次回应中位"})
+    else:
+        out.detail("main", "medianDelay", n=0, state="not_applicable", x={"label": "首次回应中位"})
+    out.facts("main", note="提问后 10 分钟内有人开口算被回答；共 %d 个提问，%d 个被回答" % (asks, answered), delaysSeconds=delays)
 
 
-@register_item("topic.proper", layer="mining")
-def _proper(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """词典里没有但出现很多的词。"""
-
-    if not ctx.word_freq:
-        return None
-    known = ctx.known_words
-    items: List[Tuple[str, int]] = []
-    for word, value in ctx.word_freq.items():
-        if len(word) < 2:
-            continue
-        if known is not None and word in known:
-            continue
-        items.append((word, value))
-    if not items:
-        return None
-    items.sort(key=lambda kv: (-kv[1], kv[0]))
-    rows = [
-        {
-            "rank": index + 1,
-            "word": word,
-            "label": word,
-            "value": value,
-            "display": fmt_num(value, " 次"),
-        }
-        for index, (word, value) in enumerate(items)
-    ]
-    note = "分词词典里没有、但出现 ≥2 次的高频词：%d 个（人名 / 梗 / 黑话都在这一类）" % len(items)
-    return cloud_payload(rows, note=note)
+@register_item("topic.proper", layer="mining", native=True)
+def _proper(ctx, out):
+    items = {word: count for word, count in (ctx.word_freq or {}).items()
+             if len(word) >= 2 and (ctx.known_words is None or word not in ctx.known_words)}
+    for word, count in items.items():
+        out.group("main", word, v=count)
+    if items:
+        out.facts("main", note="分词词典里没有的高频词：%d 个（人名 / 梗 / 黑话都在这一类）" % len(items))
 
 
-@register_item("topic.cooccur", layer="mining")
-def _cooccur(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """哪两个词总是同时出现。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_cooccur(ctx, key), unit="次")
-
-    tokens = ctx.tokens
-    if not tokens:
-        return None
-    top = [word for word, _value in sorted(ctx.word_freq.items(), key=lambda kv: (-kv[1], kv[0]))[:ctx.param('threshold.topic.cooccur_top')]]
-    if len(top) < 10:
-        return None
-    allowed = set(top)
-    pair_counts: Counter = Counter()
-    word_counts: Counter = Counter()
-    for index in range(min(len(tokens), ctx.n)):
-        words = sorted({token for token in tokens[index] if token in allowed})
+def _cooccurrences(ctx):
+    allowed = {word for word, _count in sorted((ctx.word_freq or {}).items(), key=lambda row: (-row[1], row[0]))[:ctx.param("threshold.topic.cooccur_top")]}
+    pairs, occurrences, total = Counter(), Counter(), 0
+    for _index, _text, tokens in aligned_tokens(ctx):
+        words = sorted(set(tokens) & allowed)
         if len(words) < 2:
             continue
-        for word in words:
-            word_counts[word] += 1
-        for left_index in range(len(words)):
-            for right_index in range(left_index + 1, len(words)):
-                pair_counts[(words[left_index], words[right_index])] += 1
-    total = sum(1 for index in range(min(len(tokens), ctx.n)) if len({token for token in tokens[index] if token in allowed}) >= 2)
-    if not pair_counts:
-        return None
-    rows: List[Dict[str, Any]] = []
-    for (left, right), value in pair_counts.items():
-        if value < ctx.param('threshold.topic.cooccur_min'):
+        total += 1
+        occurrences.update(words)
+        for left in range(len(words)):
+            for right in range(left+1, len(words)):
+                pairs[words[left], words[right]] += 1
+    return allowed, pairs, occurrences, total
+
+
+@register_item("topic.cooccur", layer="mining", native=True)
+def _cooccur(ctx, out):
+    write_projection(ctx, out, lambda key: _own_cooccur(ctx, key), unit="次")
+    allowed, pairs, counts, total = _cooccurrences(ctx)
+    if len(allowed) < 10:
+        return
+    for (left, right), count in pairs.items():
+        if count < ctx.param("threshold.topic.cooccur_min"):
             continue
-        #: PMI：log2(P(a,b) / (P(a)·P(b)))；共现越独特，值越大。
-        probability = ratio(value, total or 1)
-        left_share = ratio(word_counts.get(left, 0), total or 1)
-        right_share = ratio(word_counts.get(right, 0), total or 1)
-        if left_share <= 0 or right_share <= 0:
-            continue
-        pmi = math.log(probability / (left_share * right_share), 2)
-        rows.append(
-            {
-                "from": left,
-                "fromName": left,
-                "to": right,
-                "toName": right,
-                "value": round(pmi, 2),
-                "display": "%s + %s（%d 次，PMI %.1f）" % (left, right, value, pmi),
-                "count": value,
-            }
-        )
-    if not rows:
-        return None
-    rows.sort(key=lambda row: (-row["value"], row["from"]))
-    rows = rows
-    for index, row in enumerate(rows):
-        row["rank"] = index + 1
-    note = "只看前 %d 个高频词，同一条消息里一起出现 ≥%d 次才算一对" % (ctx.param('threshold.topic.cooccur_top'), ctx.param('threshold.topic.cooccur_min'))
-    return pairs_payload(rows, unit="PMI", note=note)
+        pmi = math.log2(count*total/(counts[left]*counts[right]))
+        out.group("main", left+"→"+right, v=round(pmi, 2), x={"from": left, "to": right,
+                  "count": count, "leftCount": counts[left], "rightCount": counts[right]})
+    out.facts("main", note="只看前 %d 个高频词，同一条消息里一起出现 ≥%d 次才算一对" %
+              (ctx.param("threshold.topic.cooccur_top"), ctx.param("threshold.topic.cooccur_min")),
+              populationWords=sorted(allowed), eligibleMessages=total)
 
 
-@register_item("topic.migration", layer="mining")
-def _migration(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """上个月聊的词这个月还在不在。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_migration(ctx, key), unit="", fmt=lambda value: "留存 %.0f%%" % (value * 100.0), min_n=ctx.param('threshold.topic.migration_min_months'))
-
+@register_item("topic.migration", layer="mining", native=True)
+def _migration(ctx, out):
+    write_projection(ctx, out, lambda key: _own_migration(ctx, key), unit="", fmt=lambda value: "留存 %.0f%%" % (value*100), min_n=ctx.param("threshold.topic.migration_min_months"))
     by_month = _monthly_words(ctx)
-    if len(by_month) < 2:
-        return None
-    months = sorted(by_month)
-    rows: List[Dict[str, Any]] = []
-    for index in range(1, len(months)):
-        previous = months[index - 1]
-        current = months[index]
-        before = {word for word, _value in by_month[previous].most_common(ctx.param('threshold.topic.migration_top'))}
-        after = {word for word, _value in by_month[current].most_common(ctx.param('threshold.topic.migration_top'))}
+    months, transitions = sorted(by_month), []
+    for previous, current in zip(months, months[1:]):
+        before = {word for word, _count in by_month[previous].most_common(ctx.param("threshold.topic.migration_top"))}
+        after = {word for word, _count in by_month[current].most_common(ctx.param("threshold.topic.migration_top"))}
         if not before or not after:
             continue
-        shared = len(before & after)
-        union = len(before | after)
-        jaccard = ratio(shared, union)
-        rows.append(
-            {
-                "from": "%02d 月" % previous,
-                "fromName": "%02d 月" % previous,
-                "to": "%02d 月" % current,
-                "toName": "%02d 月" % current,
-                "value": round(jaccard, 3),
-                "display": "%.2f（%d 个词留下、%d 个新词）" % (jaccard, shared, union - shared),
-                "shared": shared,
-                "fresh": union - shared,
-            }
-        )
-    if not rows:
-        return None
-    #: 这一项是**对比**：只看最近的一次月度迁移（上个月 vs 这个月）画两根柱子。
-    #: 全年的逐月明细不丢，挂在 payload["transitions"] 上，模板要画趋势线时取它。
-    latest = rows[-1]
-    previous_row = rows[-2] if len(rows) >= 2 else None
-    left = {
-        "label": latest["from"],
-        "value": latest["shared"],
-        "display": "%d 个词留下" % latest["shared"],
-    }
-    right = {
-        "label": latest["to"],
-        "value": latest["fresh"],
-        "display": "%d 个新词" % latest["fresh"],
-    }
-    delta = "上个月的高频词这个月还留下 %.0f%%（相似度 %.2f）" % (
-        latest["value"] * 100.0,
-        latest["value"],
-    )
-    if previous_row is not None:
-        delta += "；上一次迁移（%s → %s）是 %.2f" % (
-            previous_row["from"],
-            previous_row["to"],
-            previous_row["value"],
-        )
-    note = "相邻两个月的 top %d 词集合 Jaccard 相似度；这里画的是最近一次迁移，越高说明话题越稳定" % ctx.param('threshold.topic.migration_top')
-    payload = compare_payload(left, right, unit="个词", note=note, delta=delta)
-    payload["transitions"] = rows
-    return payload
+        shared, union = len(before & after), len(before | after)
+        transitions.append({"from": previous, "to": current, "jaccard": round(shared/union, 3),
+                            "shared": shared, "fresh": len(after-before), "removed": len(before-after),
+                            "beforeWords": sorted(before), "afterWords": sorted(after)})
+    if not transitions:
+        return
+    latest = transitions[-1]
+    out.group("main", "left", v=latest["shared"], x={"label": latest["from"]})
+    out.group("main", "right", v=latest["fresh"], x={"label": latest["to"]})
+    out.facts("main", note="相邻有词月份的 top %d 词集合 Jaccard 相似度；展示最近一次，越高说明话题越稳定" % ctx.param("threshold.topic.migration_top"), transitions=transitions)
 
 
-@register_item("topic.sentiment", layer="mining")
-def _sentiment(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """按月看整体情绪正负变化。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_sentiment(ctx, key), unit="", fmt=lambda value: "正词 %.0f%%" % (value * 100.0), min_n=ctx.param('threshold.topic.sentiment_min_hits'))
-
-    tokens = ctx.tokens
-    if not tokens:
-        return None
-    by_month: Dict[int, List[int]] = defaultdict(lambda: [0, 0])
-    for index, day in enumerate(ctx.days):
-        if index >= len(tokens):
-            continue
-        positive = sum(1 for token in tokens[index] if token in POSITIVE_WORDS)
-        negative = sum(1 for token in tokens[index] if token in NEGATIVE_WORDS)
+@register_item("topic.sentiment", layer="mining", native=True)
+def _sentiment(ctx, out):
+    write_projection(ctx, out, lambda key: _own_sentiment(ctx, key), unit="", fmt=lambda value: "正词 %.0f%%" % (value*100), min_n=ctx.param("threshold.topic.sentiment_min_hits"))
+    by_month = defaultdict(lambda: [0, 0])
+    for index, _text, tokens in aligned_tokens(ctx):
+        positive = sum(token in POSITIVE_WORDS for token in tokens)
+        negative = sum(token in NEGATIVE_WORDS for token in tokens)
         if positive or negative:
-            bucket = by_month[_month_of_day(day)]
+            bucket = by_month[date_label(ctx.days[index])[:7]]
             bucket[0] += positive
             bucket[1] += negative
-    if not by_month:
-        return None
-    points: List[Dict[str, Any]] = []
-    for month, (positive, negative) in sorted(by_month.items()):
-        total = positive + negative
-        share = ratio(positive, total) if total else 0.0
-        points.append(
-            {
-                "x": "%02d 月" % month,
-                "y": round(share * 100.0, 2),
-                "label": "%d 正 / %d 负" % (positive, negative),
-            }
-        )
-    note = "自建 40 正 + 40 负词表，按月算正面词占比；只统计命中词的消息"
-    return series_payload(points, unit="%", note=note, axis="x")
+    for month, (positive, negative) in by_month.items():
+        out.group("main", month, v=round(positive/(positive+negative)*100, 2), n=positive+negative,
+                  x={"positive": positive, "negative": negative})
+    if by_month:
+        out.facts("main", note="自建正负词表，按月算正面词占比；只统计命中词的消息")
 
 
-@register_item("topic.linkType", layer="stats")
-def _link_type_item(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """分享的链接是视频/文章/代码仓库。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_link_type(ctx, key), unit="条")
-
-    counts: Counter = Counter()
-    for msg in ctx.messages:
-        name = _link_type(msg.card_url)
-        if name:
-            counts[name] += 1
-    for msg in ctx.messages:
-        for resource in msg.resources:
-            name = _link_type(resource.url)
-            if name:
-                counts[name] += 1
-    if not counts:
-        return None
-    total = sum(counts.values())
-    bins = [
-        {
-            "label": name,
-            "value": value,
-            "display": "%d 条 · %.1f%%" % (value, ratio(value, total) * 100.0),
-        }
-        for name, value in counts.most_common()
-    ]
-    note = "按域名归类链接内容：共 %d 条链接" % total
-    return dist_payload(bins, unit="条", note=note)
+@register_item("topic.linkType", layer="stats", native=True)
+def _link_type_item(ctx, out):
+    write_projection(ctx, out, lambda key: _own_link_type(ctx, key), unit="条")
+    counts = Counter()
+    for message in ctx.messages:
+        for url in [message.card_url, *(resource.url for resource in message.resources)]:
+            kind = _link_type(url)
+            if kind:
+                counts[kind] += 1
+    for kind, count in counts.items():
+        out.group("main", kind, v=count)
+    if counts:
+        out.facts("main", note="按域名归类链接内容：共 %d 条链接" % sum(counts.values()))
 
 
-@register_item("topic.cluster", layer="mining")
-def _cluster(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """把消息按话题自动聚成几堆。"""
-
-    tokens = ctx.tokens
-    if not tokens:
-        return None
-    top = [word for word, _value in sorted(ctx.word_freq.items(), key=lambda kv: (-kv[1], kv[0]))[:ctx.param('threshold.topic.cooccur_top')]]
-    if len(top) < 20:
-        return None
-    allowed = set(top)
-    #: 每个词当成一个节点，同条出现的词对连边（权重 = 共现次数）。
-    edges: Counter = Counter()
-    word_counts: Counter = Counter()
-    for index in range(min(len(tokens), ctx.n)):
-        words = sorted({token for token in tokens[index] if token in allowed})
-        if len(words) < 2:
-            continue
-        for word in words:
-            word_counts[word] += 1
-        for left_index in range(len(words)):
-            for right_index in range(left_index + 1, len(words)):
-                edges[(words[left_index], words[right_index])] += 1
-    strong = {pair: value for pair, value in edges.items() if value >= 8}
-    if not strong:
-        return None
-    nodes = [
-        {"id": word, "label": word, "value": value}
-        for word, value in word_counts.most_common()
-    ]
-    keep = {node["id"] for node in nodes}
-    rows = [
-        {"source": left, "target": right, "value": value}
-        for (left, right), value in sorted(strong.items(), key=lambda kv: -kv[1])
-        if left in keep and right in keep
-    ]
-    if not rows:
-        return None
-    note = "前 %d 高频词里同条共现 ≥8 次的词对构成话题网络；节点取出现最多的 40 个词" % ctx.param('threshold.topic.cooccur_top')
-    return {"prim": "graph", "nodes": nodes, "edges": rows, "note": note}
+@register_item("topic.cluster", layer="mining", native=True)
+def _cluster(ctx, out):
+    allowed, pairs, counts, total = _cooccurrences(ctx)
+    strong = {pair: count for pair, count in pairs.items() if count >= 8}
+    if len(allowed) < 20 or not strong:
+        return
+    for word, count in counts.items():
+        out.group("main", word, v=count)
+    for (left, right), count in strong.items():
+        out.edge("main", left+"→"+right, left, right, v=count)
+    out.facts("main", note="前 %d 高频词里同条共现 ≥8 次的词对构成话题网络；保留全部参与词节点" % ctx.param("threshold.topic.cooccur_top"),
+              populationWords=sorted(allowed), eligibleMessages=total, minimumCooccurrences=8)
 
 
 #: 个人版投影用的小工具（topic 五项）。口径与 spec §4.4 一致：个人格 = 一个可排序
@@ -604,7 +357,7 @@ def _own_migration(ctx: InsightContext, key: str) -> Optional[Tuple[Any, str, Op
 
     by_month: Dict[int, Counter] = defaultdict(Counter)
     for day, tokens in _own_token_rows(ctx, key):
-        month = _month_of_day(day)
+        month = date_label(day)[:7]
         for token in tokens:
             if len(token) >= 2:
                 by_month[month][token] += 1
@@ -627,8 +380,8 @@ def _own_migration(ctx: InsightContext, key: str) -> Optional[Tuple[Any, str, Op
     jaccard = ratio(shared, union)
     return (
         round(jaccard, 3),
-        "%02d 月 → %02d 月 留存 %.0f%%（%d 个词）" % (previous, current, jaccard * 100.0, shared),
-        {"months": len(months), "shared": shared, "fresh": union - shared},
+        "%s → %s 留存 %.0f%%（%d 个词）" % (previous, current, jaccard * 100.0, shared),
+        {"months": len(months), "shared": shared, "fresh": len(after-before), "removed": len(before-after)},
         len(months),
     )
 
