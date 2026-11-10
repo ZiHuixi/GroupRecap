@@ -2,7 +2,7 @@
 """Render current Analysis facts with a template into a standalone HTML.
 
     python tools/preview.py --analysis templates/_toolkit/dataset/analysis.json
-    python tools/preview.py --theme ring --page 7 --open
+    python tools/preview.py --theme standard --page 7 --open
 
 Without --analysis, uses the newest snapshot under data/analyses.
 """

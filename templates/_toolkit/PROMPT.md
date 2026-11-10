@@ -1,9 +1,9 @@
-# 模板创作任务说明
+# 可复用的主题开发任务
 
-为 GroupReport 设计或修改报告模板。先阅读本目录 GUIDE.md、AGENT.md 与项目架构文档，以 ring 为当前示例。
+请为 GroupReport 创建或修改一个报告主题。先读 `templates/_toolkit/AGENT.md`、`CONTRACT.md` 与 `GUIDE.md`，使用 `tools/theme.py catalog` 查询本次涉及的输出。最小起点在 starter，完整样板在 standard。
 
-明确目标读者、视觉风格、内容重点、手机与电脑阅读方式；根据用户已有说明继续推进，缺少关键业务含义时再提问。制作可视预览，记录选定方向和验收结果。
+继承本对话已确认的风格、内容与授权；业务含义不清时问我，普通实现自行推进。默认报告要有经过设计的阅读节奏，其余模块放编辑器选择。按每项数据含义选适合手机的图形，娱乐性和可读性兼顾；精确值可通过点选查看。
 
-只使用当前 Analysis、Plan 与 Scene。数据引用必须写 `itemId::outputId`；模块能力由 inputs、accepts、slots 声明。Plan 使用 theme、items、tier、data；实例数据由 Compose 提供。不要添加代次字段、历史文件读入、字段别名或转换层。
+只使用当前 Analysis / Plan / Scene 和 `itemId::outputId`。实例从 payload / inputs 读取，固定组合用 inputs，可替换来源用 accepts，半屏与三分屏为上下行槽。不要增加旧格式、字段别名、另一套数据拼装或业务重算。保持空值、样本状态、单位、顺序和隐私。
 
-在 templates/_workshop/<id>/ 创作，通过 tools/theme.py check 后生成 HTML 和截图检查，再使用 publish 发布。事实、参数和隐私规则由应用负责，模板只决定呈现。
+在 `_workshop/<id>` 创作，做出能打开的 HTML，运行检查、覆盖报告、全部模块浏览器验证，并实际点按关键交互。看过手机与桌面截图后修正再发布。在忽略目录保存真实数据测试结果，交付时说明默认内容、可选能力、已验证事项和实际限制。遵守我对本机发布、提交与远端推送的授权。

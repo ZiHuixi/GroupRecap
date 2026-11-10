@@ -1,0 +1,33 @@
+"""Machine-readable authoring catalog, generated from live output declarations."""
+from dataclasses import asdict
+from copy import deepcopy
+
+from app.declare.registry import ITEMS, DOMAIN_NAMES
+from app.declare.schemas import SCHEMAS
+from app.declare.sources import effective_keys
+from app.declare.params import PARAMS
+from app.view.present import present
+from app.view.ops import capabilities
+
+
+def catalog(analysis=None):
+    rows = []
+    for item in ITEMS:
+        outputs = {}
+        for name, output in item.outputs.items():
+            entry = {"ref": item.id + "::" + name, "subject": output.subject,
+                     "prim": output.prim, "schema": output.schema,
+                     "schemaRevision": output.schemaRevision,
+                     "format": dict(output.format), "rule": dict(output.rule),
+                     "enabledWhen": output.enabledWhen,
+                     "fields": asdict(SCHEMAS[output.schema])}
+            if analysis is not None:
+                measure = analysis.get("measures", {}).get(item.id, {}).get(name)
+                entry["example"] = present(measure, output, analysis["roster"]) if measure is not None else None
+                entry["computation"] = deepcopy(analysis.get("results", {}).get(item.id, {}))
+            outputs[name] = entry
+        rows.append({"id": item.id, "name": item.name, "description": item.desc,
+                     "domain": item.domain, "domainName": DOMAIN_NAMES[item.domain],
+                     "outputs": outputs, "parameters": [asdict(PARAMS[key]) for key in effective_keys(item)]})
+    return {"items": rows, "capabilities": capabilities(),
+            "counts": {"items": len(rows), "outputs": sum(len(row["outputs"]) for row in rows)}}

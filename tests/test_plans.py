@@ -18,8 +18,8 @@ def test_saved_plan_drives_scene_and_export_and_invalid_writes_are_atomic(tmp_pa
         analysis_id = snapshot["analysisId"]
         path = root / "plans" / (analysis_id+".json")
         assert client.get(f"/api/plans/{analysis_id}").json()["plan"] is None
-        plan = {"theme": "ring", "mode": "custom", "items": [
-            {"id": "only-count", "module": "rank-plain", "source": "msg.count::main",
+        plan = {"theme": "standard", "mode": "custom", "items": [
+            {"id": "only-count", "module": "msg-count", "source": "msg.count::main",
              "data": {"limit": 2}, "options": {"title": "我的标题"}}]}
         response = client.put(f"/api/plans/{analysis_id}", json={"plan": plan})
         assert response.status_code == 200, response.text
@@ -41,7 +41,7 @@ def test_saved_plan_drives_scene_and_export_and_invalid_writes_are_atomic(tmp_pa
         html = Path(exported.json()["path"]).read_text(encoding="utf-8")
         assert 'only-count' in html
         before = path.read_bytes()
-        invalid = {**plan, "items": [{"module": "rank-plain", "source": "msg.count::missing"}]}
+        invalid = {**plan, "items": [{"module": "msg-count", "source": "msg.count::missing"}]}
         assert client.put(f"/api/plans/{analysis_id}", json={"plan": invalid}).status_code == 400
         assert path.read_bytes() == before
         assert client.get(f"/api/analysis/{analysis_id}").json() == snapshot
@@ -63,8 +63,8 @@ def test_editor_plan_input_is_normalized_to_and_keeps_output_identity(tmp_path):
         uploaded = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)})
         assert uploaded.status_code == 200, uploaded.text
         analysis_id = uploaded.json()["analysisId"]
-        editor_plan = {"theme": "ring", "mode": "custom", "items": [
-            {"id": "count", "tier": "full", "module": "rank-plain", "source": "msg.count::main",
+        editor_plan = {"theme": "standard", "mode": "custom", "items": [
+            {"id": "count", "tier": "full", "module": "msg-count", "source": "msg.count::main",
              "data": {"limit": 1}}]}
         saved = client.put(f"/api/plans/{analysis_id}", json={"plan": editor_plan})
         assert saved.status_code == 200, saved.text

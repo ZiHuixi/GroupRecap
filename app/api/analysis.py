@@ -501,7 +501,7 @@ def _scene(request, analysis_id, template_id=None, plan=_UNSET_PLAN, privacy=Non
     if plan is _UNSET_PLAN:
         plan = _saved_plan(request, analysis_id)
     if not template_id:
-        template_id = (plan.get("theme") if isinstance(plan, dict) else None) or "ring"
+        template_id = (plan.get("theme") if isinstance(plan, dict) else None) or template_files.default_template()
     if privacy is not None:
         snapshot = apply_analysis_privacy(snapshot, _policy(privacy), schemas_for_analysis(snapshot))
     try:

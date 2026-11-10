@@ -92,7 +92,7 @@ templates/_workshop/
 !web/scripts/_smoke/**/*.png
 # 主题包内声明的静态资源（清单 assets 里的 path）**必须入库**：它们会被内联进
 # 单文件成品，缺一个主题就少一块皮。`templates/_workshop/` 已在上面整棵忽略，
-# 所以这条只对已发布主题生效 —— ring 的 assets/grain.png 就靠它。
+# 所以这条只对已发布主题声明的资源生效。
 !templates/*/assets/**
 
 # ---- jieba 的词典缓存（运行时生成，9 MB 二进制）----

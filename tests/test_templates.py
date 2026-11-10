@@ -19,7 +19,7 @@ tests/test_layout.py。这也是一条契约：谁的规则谁测，渲染层不
 * **拼得不安全**：报告数据里的 </script> 会截断整页，U+2028/U+2029 会让 JS 语法错；
 * **拼得不对**：单文件里不该还留着会分叉的第二份版式副本，也不该有 /api/avatar。
 
-仓库里唯一的主题是 templates/ring。它会被写作者持续调整，所以对它的用例只断言
+仓库里唯一的主题是 templates/standard。它会被写作者持续调整，所以对它的用例只断言
 「装着的主题能被读出来、能被渲染出来」，绝不断言屏数 / 模块数这些会变的具体数字。
 """
 
@@ -228,7 +228,7 @@ def test_template_root_is_the_templates_dir() -> None:
 
 
 def test_template_dir_rejects_malformed_ids() -> None:
-    for bad in ("../ring", "ring/../ring", "..", "", "Ring", "a" * 40, "a.b", "_x"):
+    for bad in ("../standard", "standard/../standard", "..", "", "Ring", "a" * 40, "a.b", "_x"):
         with pytest.raises(TemplateError):
             template_dir(bad)
 
