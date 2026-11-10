@@ -23,17 +23,12 @@ from ..people import write_people, write_unavailable, write_projection
 
 from ..context import (
     chain_events,
-    dist_payload,
     InsightContext,
-    iso,
-    meta_payload,
-    rank_payload,
     register_item,
     repeat_events,
-    stat_payload,
 )
 
-from ..projection import best_of, hand, own_messages
+from ..projection import best_of, own_messages
 
 #: 梗榜只展示这两类判定（与报告层 _meme_payload 同口径）。
 SHOWN_VERDICTS = ("梗", "通用短语")
@@ -49,66 +44,45 @@ def _shown_memes(ctx: InsightContext) -> List[Any]:
     return [candidate for candidate in ctx.memes.candidates if candidate.verdict in SHOWN_VERDICTS]
 
 
-def _text_rows(items: List[Dict[str, Any]], *, key: str = "text") -> List[Dict[str, Any]]:
-    """把「文本 + 次数」的候选摊成 rank 行。"""
-
-    rows: List[Dict[str, Any]] = []
-    for index, item in enumerate(items):
-        text = str(item.get(key, ""))
-        if not text:
-            continue
-        value = int(item.get("count", item.get("occ", 0)) or 0)
-        senders = int(item.get("senders", 0) or 0)
-        rows.append(
-            {
-                "rank": index + 1,
-                "key": text,
-                "label": text,
-                "value": value,
-                "display": "%d 次 · %d 人用过" % (value, senders),
-                "senders": senders,
-            }
-        )
-    return rows
+def _candidate_data(candidate):
+    data = {"text": candidate.text, "count": candidate.count, "senders": candidate.senders, "verdict": candidate.verdict}
+    for field in ("span_hours", "days", "top_share", "self_ratio", "end_ratio", "cohesion", "fixedness", "bursts",
+                  "burst_share", "burst_duration_h", "score", "source", "first_ts", "last_ts", "persona", "contained_in"):
+        value = getattr(candidate, field, None)
+        if value is not None:
+            data[field] = value
+    data["copypasta"] = bool(getattr(candidate, "is_copypasta", False))
+    for field in ("left_slots", "right_slots"):
+        data[field] = [{"word": word, "count": count} for word, count in getattr(candidate, field, ())]
+    data["contains"] = list(getattr(candidate, "contains", ()))
+    return data
 
 
-@register_item("meme.hot", layer="stats")
-def _hot(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """梗榜：全群公认的梗，按出现次数排。"""
+def _candidate_facts(out, candidates):
+    for candidate in candidates:
+        out.group("main", candidate.text, v=candidate.count,
+                  x={"label": candidate.text, **_candidate_data(candidate)})
 
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_hot(ctx, key), unit="次")
 
+@register_item("meme.hot", layer="stats", native=True)
+def _hot(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_hot(ctx, pid), unit="次")
     shown = _shown_memes(ctx)
-    if not shown:
-        return None
-    rows = _text_rows([candidate.as_dict() for candidate in shown])
-    if not rows:
-        return None
-    verdicts = ctx.memes.verdict_counts if ctx.memes is not None else {}
-    return rank_payload(
-        rows,
-        unit="次",
-        note="共 %d 条候选，其中「梗」与「通用短语」%d 条（判定分布：%s）"
-        % (len(ctx.memes.candidates) if ctx.memes is not None else 0, len(shown), "、".join("%s %d" % (k, v) for k, v in sorted(verdicts.items(), key=lambda kv: -kv[1]))),
-        total=len(shown),
-    )
+    _candidate_facts(out, shown)
+    if shown:
+        verdicts = ctx.memes.verdict_counts
+        out.facts("main", total=len(shown), verdicts=[{"label": label, "count": count} for label, count in sorted(verdicts.items())],
+                  note="共 %d 条候选，其中「梗」与「通用短语」%d 条" % (len(ctx.memes.candidates), len(shown)))
 
 
-@register_item("meme.long", layer="stats")
-def _long(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """长梗榜：多字短语型的长梗（≥4 字）。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_long(ctx, key), unit="次")
-
-    shown = [candidate for candidate in _shown_memes(ctx) if len(candidate.text) >= ctx.param('threshold.meme.long_min_chars')]
-    if not shown:
-        return None
-    rows = _text_rows([candidate.as_dict() for candidate in shown])
-    if not rows:
-        return None
-    return rank_payload(rows, unit="次", note="≥%d 字的梗 %d 条（更短的在短梗通道里）" % (ctx.param('threshold.meme.long_min_chars'), len(shown)), total=len(shown))
+@register_item("meme.long", layer="stats", native=True)
+def _long(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_long(ctx, pid), unit="次")
+    threshold = ctx.param("threshold.meme.long_min_chars")
+    shown = [candidate for candidate in _shown_memes(ctx) if len(candidate.text) >= threshold]
+    _candidate_facts(out, shown)
+    if shown:
+        out.facts("main", note="≥%d 字的梗 %d 条（更短的在短梗通道里）" % (threshold, len(shown)), total=len(shown))
 
 
 @register_item("meme.short", layer="stats", native=True)
@@ -135,36 +109,18 @@ def _numeric(ctx: InsightContext, out) -> None:
                   % (len(items), int(ctx.numerics.stats.get("min_occ", 10))), total=len(items))
 
 
-@register_item("meme.repeat", layer="stats")
-def _repeat(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """复读榜：被复读最多的那句话。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_repeat(ctx, key), unit="段")
-
+@register_item("meme.repeat", layer="stats", native=True)
+def _repeat(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_repeat(ctx, pid), unit="段")
     events = repeat_events(ctx)
-    if not events:
-        return None
-    rows: List[Dict[str, Any]] = []
     for index, event in enumerate(events):
-        rows.append(
-            {
-                "rank": index + 1,
-                "key": str(getattr(event, "text", "")),
-                "label": str(getattr(event, "text", "")),
-                "value": int(getattr(event, "count", 0) or 0),
-                "display": "%d 条 · %d 人 · 起头的是 %s"
-                % (
-                    int(getattr(event, "count", 0) or 0),
-                    len(getattr(event, "participants", ()) or ()),
-                    getattr(event, "initiator", "") or "（未知）",
-                ),
-                "start": iso(int(getattr(event, "start_ts", 0) or 0)) if getattr(event, "start_ts", 0) else "",
-            }
-        )
-    if not rows:
-        return None
-    return rank_payload(rows, unit="条", note="共 %d 段复读事件（窗口内同一句被 ≥3 个人接着发）" % len(events), total=len(events))
+        row_key = fingerprint([event.text, event.start_ts, event.first_index, index])
+        members = list(getattr(event, "participant_keys", ()))
+        out.group("main", row_key, v=event.count,
+                  x={"label": event.text, "members": members, "senders": len(members) or event.sender_count,
+                  "initiator": event.initiator_key, "ts": event.start_ts, "durationSeconds": event.duration_seconds})
+    if events:
+        out.facts("main", note="共 %d 段复读事件（窗口内相同文本连续出现达到所设门槛）" % len(events), total=len(events))
 
 
 @register_item("meme.chain", layer="stats", native=True)
@@ -180,80 +136,54 @@ def _chain(ctx: InsightContext, out) -> None:
         out.facts("main", note="共 %d 段接龙" % len(chains), total=len(chains))
 
 
-@register_item("meme.verdicts", layer="stats")
-def _verdicts(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """五类判定：候选词被判定为梗/接龙/模板/通用短语/长尾。"""
+@register_item("meme.verdicts", layer="stats", native=True)
+def _verdicts(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_verdicts(ctx, pid), unit="条")
+    verdicts = ctx.memes.verdict_counts if ctx.memes is not None else {}
+    for label, count in verdicts.items():
+        out.group("main", label, v=count, x={"label": label})
+    if verdicts:
+        out.facts("main", note="共 %d 条候选参与判定" % sum(verdicts.values()))
 
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_verdicts(ctx, key), unit="条")
 
+_STAT_LABELS = {
+    "messages": "输入消息数", "documents": "参与统计的消息数", "stageA1": "阶段 A1 候选",
+    "stageA2": "阶段 A2 候选", "copypastaFamilies": "复制粘贴家族数", "candidates": "候选总数",
+    "kept": "保留", "suppressed": "被子串抑制", "texts": "文本条数", "vocabulary": "候选词数",
+    "scannedSpans": "扫描片段数", "passed": "通过筛选数", "inDict": "已在词典中的数量", "distinct": "不同数字串数",
+}
+
+
+def _statistics(out, stats):
+    for key, value in stats.items():
+        out.detail("main", key, v=int(value), x={"label": _STAT_LABELS.get(key, key), "ok": True})
+
+
+@register_item("meme.stats", layer="stats", native=True)
+def _stats(ctx: InsightContext, out) -> None:
     if ctx.memes is None:
-        return None
-    verdicts = ctx.memes.verdict_counts
-    if not verdicts:
-        return None
-    total = sum(verdicts.values())
-    points = [
-        {
-            "x": name,
-            "value": int(value),
-            "display": "%d 条 · %.1f%%" % (int(value), (int(value) / max(total, 1)) * 100.0),
-        }
-        for name, value in sorted(verdicts.items(), key=lambda kv: -kv[1])
-    ]
-    return dist_payload(points, unit="条", note="共 %d 条候选参与判定" % total)
+        return
+    _statistics(out, ctx.memes.stats or {})
+    out.detail("main", "actualSuppressed", v=len(ctx.memes.suppressed), x={"label": "实际被抑制的候选", "ok": True})
+    out.facts("main", note="两阶段挖梗：相同输入与参数的预处理结果可以复用",
+              allCandidates=[_candidate_data(candidate) for candidate in ctx.memes.candidates],
+              suppressedCandidates=[_candidate_data(candidate) for candidate in ctx.memes.suppressed])
 
 
-@register_item("meme.stats", layer="stats")
-def _stats(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """梗统计：候选数、保留数、抑制数。"""
-
-    if ctx.memes is None:
-        return None
-    stats = dict(ctx.memes.stats or {})
-    checks: List[Dict[str, Any]] = []
-    labels = (
-        ("documents", "参与统计的消息数"),
-        ("stageA1", "阶段 A1 候选"),
-        ("stageA2", "阶段 A2 候选"),
-        ("candidates", "候选总数"),
-        ("kept", "保留"),
-        ("suppressed", "被子串抑制"),
-    )
-    for key, label in labels:
-        if key not in stats:
-            continue
-        checks.append({"label": label, "value": int(stats[key]), "display": "%d 条" % int(stats[key]), "ok": True})
-    checks.append({"label": "实际被抑制的候选", "value": len(ctx.memes.suppressed), "display": "%d 条" % len(ctx.memes.suppressed), "ok": True})
-    return meta_payload(checks, note="两阶段挖梗：阶段 1 只跑一次（最宽文档集），阶段 2 按参数重跑")
+@register_item("meme.shortStats", layer="stats", native=True)
+def _short_stats(ctx: InsightContext, out) -> None:
+    if ctx.short_memes is not None:
+        _statistics(out, ctx.short_memes.stats or {})
+        out.detail("main", "output", v=len(ctx.short_memes.items), x={"label": "输出条数", "ok": True})
+        out.facts("main", note="短梗通道：复用现成词频，按 token 边界扫 1–3 连续 token")
 
 
-@register_item("meme.shortStats", layer="stats")
-def _short_stats(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """短梗统计明细。"""
-
-    if ctx.short_memes is None:
-        return None
-    stats = dict(ctx.short_memes.stats or {})
-    if not stats:
-        return None
-    checks = [{"label": key, "value": int(value), "display": "%d" % int(value), "ok": True} for key, value in stats.items()]
-    checks.append({"label": "输出条数", "value": len(ctx.short_memes.items), "display": "%d 条" % len(ctx.short_memes.items), "ok": True})
-    return meta_payload(checks, note="短梗通道：复用现成词频，按 token 边界扫 1–3 连续 token")
-
-
-@register_item("meme.numericStats", layer="stats")
-def _numeric_stats(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """数字串统计明细。"""
-
-    if ctx.numerics is None:
-        return None
-    stats = dict(ctx.numerics.stats or {})
-    if not stats:
-        return None
-    checks = [{"label": key, "value": int(value), "display": "%d" % int(value), "ok": True} for key, value in stats.items()]
-    checks.append({"label": "输出条数", "value": len(ctx.numerics.items), "display": "%d 条" % len(ctx.numerics.items), "ok": True})
-    return meta_payload(checks, note="数字串清单不自动判定为梗，裸发率只是一列读数")
+@register_item("meme.numericStats", layer="stats", native=True)
+def _numeric_stats(ctx: InsightContext, out) -> None:
+    if ctx.numerics is not None:
+        _statistics(out, ctx.numerics.stats or {})
+        out.detail("main", "output", v=len(ctx.numerics.items), x={"label": "输出条数", "ok": True})
+        out.facts("main", note="数字串清单不自动判定为梗，裸发率只是一列读数")
 
 
 @register_item("meme.repeatFollowers", layer="stats", attach=True, native=True)
@@ -300,10 +230,10 @@ def _repeat_initiators(ctx: InsightContext, out) -> None:
 # 「这些候选里，他自己最常用的是哪一条」。段/链两类例外 —— 它们自带发起人。
 
 
-def _shown_texts(ctx: InsightContext, limit: int = 30) -> List[str]:
-    """梗榜与长梗榜的候选文本（前 limit 条）。"""
+def _shown_texts(ctx: InsightContext) -> List[str]:
+    """完整候选集；个人最常用值不受群级展示条数影响。"""
 
-    return [str(candidate.text) for candidate in _shown_memes(ctx)[:limit] if candidate.text]
+    return [str(candidate.text) for candidate in _shown_memes(ctx) if candidate.text]
 
 
 def _count_hits(texts: List[str], own: List[str]) -> Counter:

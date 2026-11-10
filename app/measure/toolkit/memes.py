@@ -748,6 +748,7 @@ def mine_memes_cached(
     cut: Callable[[str], Sequence[str]],
     options: Optional[MemeOptions] = None,
     format_ts: Optional[Callable[[int], str]] = None,
+    retain_all: bool = False,
 ) -> MemeResult:
     """用阶段 1 缓存重跑：同一份语料、换一组参数，省下重建文档与分词（35–50%）。
 
@@ -764,6 +765,7 @@ def mine_memes_cached(
         cut=cut,
         format_ts=format_ts,
         message_count=stage1.messages,
+        retain_all=retain_all,
     )
 
 
@@ -775,6 +777,7 @@ def _run_stage2(
     cut: Callable[[str], Sequence[str]],
     format_ts: Optional[Callable[[int], str]],
     message_count: int,
+    retain_all: bool = False,
 ) -> MemeResult:
     """阶段 2：拿着（文档集, 每篇 token）把候选重算一遍。
 
@@ -925,8 +928,8 @@ def _run_stage2(
         "suppressed": len(suppressed),
     }
     return MemeResult(
-        candidates=kept[: opt.top_n * 5],
-        suppressed=suppressed[:80],
+        candidates=kept if retain_all else kept[: opt.top_n * 5],
+        suppressed=suppressed if retain_all else suppressed[:80],
         stats=stats,
         persona_tails=persona,
     )

@@ -134,6 +134,7 @@ def detect_repeats(
     options: Optional[RepeatOptions] = None,
     key_of=None,
     name_of=None,
+    retain_all: bool = False,
 ) -> RepeatResult:
     """一次扫描产出复读事件 + 复读者 + 首发者。
 
@@ -241,7 +242,7 @@ def detect_repeats(
         "initiators": len(initiators),
     }
     return RepeatResult(
-        events=events[: opt.top_n],
+        events=events if retain_all else events[: opt.top_n],
         followers=followers,
         initiators=initiators,
         stats=stats,

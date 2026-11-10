@@ -235,6 +235,7 @@ def mine_word_pairs(
     *,
     options: Optional[WordPairOptions] = None,
     known_words: Optional[Iterable[str]] = None,
+    retain_all: bool = False,
 ) -> WordPairResult:
     """扫描语料，产出拼词候选。cut 是把字符串切成 token 的可调用对象。"""
 
@@ -358,8 +359,8 @@ def mine_word_pairs(
 
     #: 先截断再统计：stats["suggested"] 与 candidates 指的是同一批数据，
     #: 在截断前统计会让「建议 N 条」和列表长度对不上（见 WP-1）。见 WP-1。
-    top_clean = clean[: opt.top_n]
-    top_grammar = grammar[: opt.top_n]
+    top_clean = clean if retain_all else clean[: opt.top_n]
+    top_grammar = grammar if retain_all else grammar[: opt.top_n]
 
     stats = {
         "corpus": len(texts),
@@ -379,7 +380,7 @@ def mine_word_pairs(
     return WordPairResult(
         candidates=top_clean,
         grammar=top_grammar,
-        near_miss=near[: opt.top_n],
+        near_miss=near if retain_all else near[: opt.top_n],
         stats=stats,
         cutoff=opt.score_cutoff,
     )

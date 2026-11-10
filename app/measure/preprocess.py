@@ -1,7 +1,7 @@
 """Build source instances from a parsed export, using each insight's own options."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .options import options_for
 from ..declare.input_settings import input_settings as normalize_input_settings
@@ -108,32 +108,32 @@ class Preprocessing:
 
     def chains(self, parents, values):
         return detect_chains(parents["messages"].kept, options=options_for("chains", ChainOptions, values),
-                             key_of=self.identity.key_of, name_of=self.identity.name_of).chains
+                             key_of=self.identity.key_of, name_of=self.identity.name_of, retain_all=True).chains
 
     def repeats(self, parents, values):
         return detect_repeats(parents["messages"].kept, options=options_for("repeat", RepeatOptions, values),
-                              key_of=self.identity.key_of, name_of=self.identity.name_of)
+                              key_of=self.identity.key_of, name_of=self.identity.name_of, retain_all=True)
 
     def memes(self, parents, values):
         segmenter = parents["known_words"]
         stage = build_stage1(parents["messages"].kept, key_of=self.identity.key_of, cut=segmenter.cut)
-        return mine_memes_cached(stage, cut=segmenter.cut, options=options_for("memes", MemeOptions, values))
+        return mine_memes_cached(stage, cut=segmenter.cut, options=options_for("memes", MemeOptions, values), retain_all=True)
 
     def short_memes(self, parents, values):
         data = parents["tokens"]
         return mine_short_memes(data.texts, data.tokens, data.keys, data.links,
                   word_freq=parents["word_freq"].raw.word_freq, known_words=data.segmenter.known_words,
-                  options=options_for("shortmeme", ShortMemeOptions, values))
+                  options=replace(options_for("shortmeme", ShortMemeOptions, values), top_n=0))
 
     def numerics(self, parents, values):
         messages = [m for m in parents["messages"].kept if m.text]
         return mine_numeric_strings([m.text for m in messages], [self.identity.key_of(m.sender) for m in messages],
-                                    options=options_for("numeric", NumericOptions, values))
+                                    options=replace(options_for("numeric", NumericOptions, values), top_n=0))
 
     def word_pairs(self, parents, values):
         segmenter = parents["known_words"]
         result = mine_word_pairs(parents["texts"], segmenter.cut,
-                  known_words=segmenter.known_words, options=options_for("wordpair", WordPairOptions, values))
+                  known_words=segmenter.known_words, options=options_for("wordpair", WordPairOptions, values), retain_all=True)
         return [row.as_dict() for row in result.suggested]
 
     def context(self, context):
