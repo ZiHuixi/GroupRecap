@@ -46,6 +46,7 @@ def schema_for(item_id, output):
         "social.community": (("members", "person_ref"),),
         "meme.chain": (("initiator", "person_ref"), ("initiatorName", "person_name")),
         "meme.repeat": (("initiator", "person_ref"), ("initiatorName", "person_name"), ("members", "person_ref")),
+        "pack.top": (("members", "person_ref"),),
         "life.revival": (("to", "content"), ("toName", "content")),
         "life.phase": (("from", "content"), ("to", "content")),
         "time.golden": (("text", "precise_time"), ("start", "time_minutes")),

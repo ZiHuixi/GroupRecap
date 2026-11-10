@@ -17,8 +17,11 @@ def display(value, fmt):
     if isinstance(value, bool):
         return "是" if value else "否"
     if not numeric(value):
-        return str(value)
+        text = str(value)
+        return text[:fmt["truncate"]] if fmt.get("truncate") else text
     value *= fmt.get("scale", 1)
+    if fmt.get("style") == "hours":
+        return "%.0f 分钟" % (value*60) if value < 1 else "%.1f 小时" % value if value < 24 else "%.1f 天" % (value/24)
     if fmt.get("style") == "bytes":
         size = float(value)
         for unit in ("B", "KB", "MB", "GB", "TB"):
@@ -38,6 +41,9 @@ def select(measure, output, roster, override=None, ops=None):
     rows = []
     for key, cell in measure.get("rows", {}).items():
         value = cell.get("v")
+        eligibility = output.format.get("eligibleField")
+        if eligibility and rule["filter"] != "all" and cell.get("x", {}).get(eligibility) is False:
+            continue
         if output.prim == "rank" and cell.get("state") in ("insufficient", "not_applicable"):
             continue
         if output.prim != "person" and rule["filter"] in ("nonzero", "positive") and not numeric(value):
