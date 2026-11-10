@@ -21,11 +21,6 @@
   var U = window.QQ_UTIL;
   var TEXT_CLIP = 90;      // record 的 text 是摘句，不是全文
 
-  function payload(data) {
-    if (data && data.payload && typeof data.payload === "object" && data.payload.prim) return data.payload;
-    return data || {};
-  }
-
   function unitOf(p) {
     return U.s(p && p.unit);
   }
@@ -91,7 +86,7 @@
 
   function avatarOf(ctx, row) {
     var url = avatarUrlOf(ctx);
-    var key = U.s(row && (row.uin || row.sender_key || row.key));
+    var key = U.s(row && row.key);
     return key ? url(key) : "";
   }
 
@@ -103,8 +98,7 @@
         var img = U.el("img", "pr-av");
         img.loading = "lazy";
         img.alt = "";
-        //: 取不到图就退回首字。线上是 /api/avatar/<rid>/<uin>，报告被拷到别处、
-        //: 或者这个群压根没导过头像包时，那个地址是 404 —— 不接这一手就是一片碎图。
+        // 无头像或加载失败时显示名字首字。
         img.onerror = function () {
           var blank = U.el("span", "pr-av pr-av-blank", firstChar(nameOf(row)));
           if (img.parentNode) img.parentNode.replaceChild(blank, img);
@@ -121,7 +115,7 @@
   // ---------------------------------------------------------------- 1. rank
 
   function rank(data, ctx) {
-    var p = payload(data);
+    var p = data || {};
     var rows = Array.isArray(p.rows) ? p.rows : [];
     if (!rows.length) return null;
 
@@ -157,7 +151,7 @@
   // ---------------------------------------------------------------- 2. pairs
 
   function pairs(data, ctx) {
-    var p = payload(data);
+    var p = data || {};
     var list0 = Array.isArray(p.pairs) ? p.pairs : [];
     if (!list0.length) return null;
 
@@ -184,7 +178,7 @@
   // ---------------------------------------------------------------- 3. dist
 
   function dist(data, ctx) {
-    var p = payload(data);
+    var p = data || {};
     var bins = Array.isArray(p.bins) ? p.bins : [];
     if (!bins.length) return null;
 
@@ -220,7 +214,7 @@
   // ---------------------------------------------------------------- 4. series
 
   function series(data, ctx) {
-    var p = payload(data);
+    var p = data || {};
     var pts = Array.isArray(p.points) ? p.points : [];
     if (!pts.length) return null;
 
@@ -295,7 +289,7 @@
   // ---------------------------------------------------------------- 5. stat
 
   function stat(data, ctx) {
-    var p = payload(data);
+    var p = data || {};
     var display = U.s(p.display);
     if (!display) return null;
 
@@ -327,7 +321,7 @@
   // ---------------------------------------------------------------- 6. record
 
   function record(data, ctx) {
-    var p = payload(data);
+    var p = data || {};
     var display = U.s(p.display);
     if (!display) return null;
 
@@ -357,7 +351,7 @@
   // ---------------------------------------------------------------- 7. compare
 
   function compare(data, ctx) {
-    var p = payload(data);
+    var p = data || {};
     var left = p.left, right = p.right;
     if (!left || !right) return null;
     var lv = numOf(left.value), rv = numOf(right.value);
@@ -400,7 +394,7 @@
   // ---------------------------------------------------------------- 8. meta
 
   function meta(data, ctx) {
-    var p = payload(data);
+    var p = data || {};
     var checks = Array.isArray(p.checks) ? p.checks : [];
     if (!checks.length) return null;
 
@@ -424,7 +418,7 @@
   // ---------------------------------------------------------------- 9. graph
 
   function graph(data, ctx) {
-    var p = payload(data);
+    var p = data || {};
     var nodes = Array.isArray(p.nodes) ? p.nodes : [];
     if (!nodes.length) return null;
     var edges = Array.isArray(p.edges) ? p.edges : [];
@@ -489,7 +483,7 @@
   // ---------------------------------------------------------------- 10. cloud
 
   function cloud(data, ctx) {
-    var p = payload(data);
+    var p = data || {};
     var words = Array.isArray(p.words) ? p.words : [];
     if (!words.length) return null;
 
@@ -517,7 +511,7 @@
   // ---------------------------------------------------------------- 11. person
 
   function person(data, ctx) {
-    var p = payload(data);
+    var p = data || {};
     var rows = Array.isArray(p.rows) ? p.rows : [];
     if (!rows.length) return null;
 
@@ -557,7 +551,7 @@
   // ---------------------------------------------------------------- 12. calendar
 
   function calendar(data, ctx) {
-    var p = payload(data);
+    var p = data || {};
     var cells = Array.isArray(p.cells) ? p.cells : [];
     if (!cells.length) return null;
 
@@ -591,7 +585,7 @@
     rank: rank, pairs: pairs, dist: dist, series: series, stat: stat, record: record,
     compare: compare, meta: meta, graph: graph, cloud: cloud, person: person, calendar: calendar,
     // 主题自绘时也能复用的小件
-    payload: payload, nameOf: nameOf, firstChar: firstChar, clip: clip, numOf: numOf,
+    nameOf: nameOf, firstChar: firstChar, clip: clip, numOf: numOf,
     valueText: valueText, addNote: addNote
   };
 })();

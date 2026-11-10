@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """值级「只读视图」的回归测试。
 
-被测对象：app/render/values.py 的 outline()。
+被测对象：app/view/ops.py 的 outline()。
 
 编辑器齿轮面板的「数据」页要列出某个实例画了哪几行（好让用户勾掉其中一行），
 但它**不该拿到数值**：R6 规定编辑器改不了数值，回了只会诱使前端去显示它。
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.render.values import ROW_SLOTS, outline
+from app.view.ops import ROW_SLOTS, outline
 
 
 # --------------------------------------------------------------- 基本形状

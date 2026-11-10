@@ -48,7 +48,7 @@ function readAddressing(data: unknown): AddressingState {
 export async function fetchAddressing(): Promise<AddressingState> {
   let res: Response
   try {
-    res = await fetch(API_BASE + '/persons/addressing')
+    res = await fetch(API_BASE + '/settings/member-addressing')
   } catch {
     throw new ApiError('连不上后端服务')
   }
@@ -64,7 +64,7 @@ export async function fetchAddressing(): Promise<AddressingState> {
 export async function saveAddressing(mode: string): Promise<AddressingState> {
   let res: Response
   try {
-    res = await fetch(API_BASE + '/persons/addressing', {
+    res = await fetch(API_BASE + '/settings/member-addressing', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ addressing: mode })

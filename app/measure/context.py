@@ -36,7 +36,7 @@ def fmt_num(value: Any, unit: str = "", digits: int = 1) -> str:
 
 
 def human_bytes(value: float) -> str:
-    """字节 -> 人读文本（MB / KB / B）。与 app/core/extra.py 的 _size_text 同口径。"""
+    """字节 -> 人读文本（MB / KB / B）。与 app/measure/toolkit/extra.py 的 _size_text 同口径。"""
 
     if value >= 1024.0 * 1024.0:
         return "%.1f MB" % (value / (1024.0 * 1024.0))
@@ -403,7 +403,7 @@ class InsightContext:
         self.numerics = numerics
         #: 拼词建议（`mine_word_pairs` 的行）。word.pairs 直接用。
         self.word_pairs = word_pairs
-        #: 时间窗内、但**尚未**按过滤规则裁过的全量消息（app/pipeline.py 的 scoped）。
+        #: 时间窗内、但**尚未**按过滤规则裁过的全量消息（app/measure/analysis.py 的 scoped）。
         #: 撤回提示 / 互动动作 / 系统事件都是 system 消息，kept 里一条都没有，
         #: 但它们必须与正文吃同一个时间窗与剔除名单 —— 扫 all_messages 会让窗口外
         #: 的人照样上榜（旧「手滑榜」修过一次的 bug）。
@@ -834,7 +834,7 @@ def chain_events(ctx: "InsightContext") -> List[Any]:
     """接龙事件列表。
 
     ``ctx.chains`` 也有两种形态：pipeline 传的是 **``detect_chains(...).chains``
-    这个 list**，而 ``ChainResult`` 整份对象是另一条路径（``app/pipeline.py`` 第 9
+    这个 list**，而 ``ChainResult`` 整份对象是另一条路径（``app/measure/analysis.py`` 第 9
     段就是取 `.chains` 再传下来的）。只认 ``.chains`` 会让 list 形态静默返回空 ——
     这正是 ``meme.chain`` 在真实数据上不出产出的原因，与 repeat_events 同一个坑。
     """
@@ -858,5 +858,3 @@ def top_people(ctx: "InsightContext", *, limit: int = 0, min_count: int = 0) -> 
 
 
 # ---------------------------------------------------------------- 入口
-
-

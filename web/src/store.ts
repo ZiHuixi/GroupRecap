@@ -6,7 +6,7 @@
 // 删了报告页会退回白底。
 
 import { computed, reactive, ref, watch } from 'vue'
-import type { BoardEntry, BoardItem, BoardView, BlockItem, BotInfo, Report, Sender, TopWord } from './types'
+import type { BoardEntry, BoardItem, BoardView, BlockItem, Report, Sender, TopWord } from './types'
 import { API_BASE } from './api/http'
 import { blockHint, blockTitle, blockUnit, hasBlockName } from './lib/blockNames'
 
@@ -23,7 +23,7 @@ export interface Settings {
   avatarSource: AvatarSource
 }
 
-const SETTINGS_KEY = 'groupreport.settings.v1'
+const SETTINGS_KEY = 'groupreport.settings'
 
 function loadSettings(): Settings {
   const fallback: Settings = { aiEnabled: false, apiKey: '', avatarSource: 'api' }
@@ -128,8 +128,8 @@ function toBoardView(key: string, entry: BlockItem): BoardView | null {
     //: 一日之王）字段形状不同，硬套会把字数当 MB 显示。
     if (String(payload['unit'] ?? '') !== 'MB') return null
     const item: BoardItem = {
-      //: 文件名有独立键（后端隐私裁剪按这个键名抹它），没有时才退回旧的 text。
-      filename: String(payload['filename'] ?? payload['text'] ?? ''),
+      //: 文件名有独立键，后端隐私裁剪按此键移除。
+      filename: String(payload['filename'] ?? ''),
       name: String(payload['who'] ?? ''),
       ts: payload['ts'],
       mb: Number(payload['value']) || 0
@@ -142,8 +142,7 @@ function toBoardView(key: string, entry: BlockItem): BoardView | null {
 
 /**
  * 报告 → 榜单视图。顺序**以 blocks.order 为准**（后端已按 plan 排过序），
- * 缺 items 或没有 blocks 键时返回空数组 —— 老报告没有这一段，那是「没有榜单」
- * 而不是故障。
+ * 尚未加载报告时返回空数组。
  */
 export function buildBoards(report: Report | null): BoardView[] {
   const blocks = report?.blocks
@@ -172,56 +171,6 @@ export function boardHint(key: string): string {
 /** 这一项有没有配趣味名 —— 取舍页据此决定要不要显示「恢复默认标题」。 */
 export function boardHasName(key: string): boolean {
   return hasBlockName(key)
-}
-
-/** 被过滤成 bot 的名单：优先用 filter.bots，其次回退 senders.is_bot。 */
-export function buildBots(report: Report | null): BotInfo[] {
-  const filter = report?.meta?.filter
-  const fromMeta = Array.isArray(filter?.bots) ? filter!.bots.filter(Boolean) : []
-  if (fromMeta.length) {
-    return fromMeta
-      .map((b) => ({
-        key: String(b.key ?? b.uin ?? b.name ?? ''),
-        uin: String(b.uin ?? ''),
-        name: String(b.name ?? b.uin ?? '未知'),
-        //: 后端 filter.bots[] 的真实键名是 messages（app/ingest/filters.py:140），
-        //: 只读 message_count/count 会让每个 bot 都显示「0 条」。
-        message_count: Number(b.messages ?? b.message_count ?? b.count ?? 0) || 0,
-        count: Number(b.messages ?? b.count ?? b.message_count ?? 0) || 0,
-        reasons: Array.isArray(b.reasons) ? b.reasons.map(String) : []
-      }))
-      .sort((a, b) => (b.message_count || 0) - (a.message_count || 0))
-  }
-  return (report?.senders ?? [])
-    .filter((s) => s && s.is_bot)
-    .map((s) => ({
-      key: String(s.key ?? s.uin ?? s.name ?? ''),
-      uin: String(s.uin ?? ''),
-      name: String(s.name ?? s.uin ?? '未知'),
-      message_count: Number(s.message_count ?? 0) || 0,
-      count: Number(s.message_count ?? 0) || 0,
-      reasons: ['senders.is_bot']
-    }))
-    .sort((a, b) => (b.message_count || 0) - (a.message_count || 0))
-}
-
-/** 「剔除复读内容」的另一套 topWords（后端字段名兼容多种写法）。 */
-export function detectDedupWords(report: Report | null): TopWord[] | null {
-  if (!report) return null
-  const keys = [
-    'topWordsNoRepeat',
-    'topWordsNoRepeats',
-    'topWordsDedup',
-    'topWordsDeduped',
-    'topWordsExcludingRepeats',
-    'top_words_no_repeat',
-    'wordsNoRepeat'
-  ]
-  for (const key of keys) {
-    const value = (report as Record<string, unknown>)[key]
-    if (Array.isArray(value) && value.length) return value as TopWord[]
-  }
-  return null
 }
 
 export function normalizeWords(words: TopWord[] | undefined): TopWord[] {
@@ -264,13 +213,12 @@ export const reportId = ref('')
 export const dataSource = ref<'upload' | 'api' | 'local' | 'none'>('none')
 
 export const boards = computed<BoardView[]>(() => buildBoards(report.value))
-export const bots = computed<BotInfo[]>(() => buildBots(report.value))
 export const senders = computed<Sender[]>(() => normalizeSenders(report.value))
 export const hours = computed(() => toNumberArray(report.value?.hourDistribution, 24))
 export const months = computed(() => toNumberArray(report.value?.monthDistribution, 12))
 export const weekdays = computed(() => toNumberArray(report.value?.weekdayDistribution, 7))
 export const words = computed(() => normalizeWords(report.value?.topWords))
-export const dedupWords = computed(() => detectDedupWords(report.value))
+export const dedupWords = computed(() => report.value?.topWordsNoRepeat ?? null)
 
 export const hasMonthData = computed(() => months.value.some((n) => n > 0))
 export const hasWeekdayData = computed(() => weekdays.value.some((n) => n > 0))
@@ -284,18 +232,12 @@ export const senderCount = computed(
   () => Number(meta.value.identity?.senders ?? senders.value.length ?? 0) || senders.value.length
 )
 
-//: 头像地址的三条来源（Phase F 之后 avatars 的值可能是三种东西）：
-//:   data:...        → 已内嵌，原样用
-//:   纯数字（uin）    → 接口档。必须包成 /api/avatar/<rid>/<uin>：四个 qlogo 域名都没有
-//:                    CORS，浏览器直连取不到，只能让后端同源代理。
-//:   a0001.webp      → 候选包里的头像文件，同样要走 /api/avatar。
-//: 取不到（后端 404 / 断网）由 Avatar.vue 的 @error 退成昵称首字，所以这里不用兜底。
+// 头像引用对应当前分析的资源，由隐私设置控制访问。
 export function avatarUrlFor(value: string): string {
   const name = String(value || '')
   if (!name) return ''
   if (name.startsWith('data:')) return name
-  if (/^https?:/i.test(name)) return name
-  return API_BASE + '/avatar/' + encodeURIComponent(reportId.value) + '/' + encodeURIComponent(name)
+  return API_BASE + '/analysis/' + encodeURIComponent(reportId.value) + '/assets/' + encodeURIComponent(name)
 }
 
 export function avatarFor(sender?: { uin?: string; key?: string; name?: string } | null): string {

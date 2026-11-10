@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""导入层测试（Phase A 回归）。
+"""导入层测试。
 
 这组用例是 _archive/old-trees/proto/tests/test_ingest.py 的正式版：断言一条没删，夹具抽到
 tests/_helpers.py。它们覆盖的是**踩过的坑**，不是想当然的行为：
@@ -20,9 +20,8 @@ from pathlib import Path
 
 import pytest
 
-from app.core.segment import SegmentOptions, Segmenter, is_junk_token
-from app.core.stats import compute_sender_stats
-from app.core.words import WordMiner, WordMiningOptions
+from app.measure.toolkit.segment import SegmentOptions, Segmenter, is_junk_token
+from app.measure.toolkit.words import WordMiner, WordMiningOptions
 from app.ingest.elements import summarize_elements
 from app.ingest.filters import FilterRules, apply_filters, detect_bots
 from app.ingest.identity import build_identity_index
@@ -511,147 +510,8 @@ def test_filter_rules_are_independent_switches() -> None:
 # ------------------------------------------------------------------ 13 榜
 
 
-def test_sender_stats_cover_the_same_speakers() -> None:
-    """每人一个聚合桶，口径与旧 13 榜一一对应（榜本身已随 PLAN-207 删除）。"""
-
-    base = TS_2026_10_27_0600Z
-    messages = [
-        # 深夜档（00:30 +8 = 前一天 16:30Z）
-        msg(
-            msg_id="n1",
-            seq=1,
-            ts=base - 13.5 * 3_600_000,
-            sender=user("10001", "夜猫"),
-            elements=[text_element("还没睡")],
-        ),
-        # 早起档（07:00 +8 = 前一天 23:00Z）
-        msg(
-            msg_id="e1",
-            seq=2,
-            ts=base - 7 * 3_600_000,
-            sender=user("10002", "早起"),
-            elements=[text_element("早")],
-        ),
-        msg(
-            msg_id="t1",
-            seq=3,
-            ts=base,
-            sender=user("10003", "话痨"),
-            elements=[text_element("今天天气不错"), image_element(), at_element("10004", "被艾特")],
-        ),
-        msg(
-            msg_id="t2",
-            seq=4,
-            ts=base + 1000,
-            sender=user("10004", "被艾特"),
-            elements=[reply_element("t1", "10003", "话痨"), text_element("是啊是啊")],
-        ),
-        msg(
-            msg_id="t3",
-            seq=5,
-            ts=base + 2000,
-            sender=user("10003", "话痨"),
-            elements=[{"type": "forward", "data": {"title": "聊天记录", "messageCount": 3}}],
-        ),
-        msg(
-            msg_id="t4",
-            seq=6,
-            ts=base + 3000,
-            sender=user("10005", "表情帝"),
-            elements=[{"type": "face", "data": {"id": "1", "name": "[微笑]"}}, image_element("sticker")],
-        ),
-        msg(
-            msg_id="t5",
-            seq=7,
-            ts=base + 4000,
-            sender=user("10006", "链接党"),
-            elements=[text_element("看这个 https://example.com/x")],
-        ),
-        # 复读机：两条连续且文本完全相同、但不是同一个人
-        msg(
-            msg_id="t6",
-            seq=8,
-            ts=base + 5000,
-            sender=user("10006", "链接党"),
-            elements=[text_element("确实")],
-        ),
-        msg(
-            msg_id="t7",
-            seq=9,
-            ts=base + 6000,
-            sender=user("10005", "表情帝"),
-            elements=[text_element("确实")],
-        ),
-    ]
-    # 长文王要求每人 >= 10 条，补足样本量
-    messages.extend(
-        msg(
-            msg_id="lw%d" % i,
-            seq=100 + i,
-            ts=base + 10_000 + i * 1000,
-            sender=user("10007", "长文王"),
-            elements=[text_element("这是一段足够长的正文内容，用来抬高平均字数。")],
-        )
-        for i in range(12)
-    )
-    normalized, identity = build(messages)
-    stats = compute_sender_stats(normalized, identity)
-
-    assert stats.total_messages == len(normalized)
-    assert sum(stats.hour_distribution) == len(normalized)
-
-    def bucket(uin: str):
-        return stats.sender_stats[identity.key_of_uin(uin)]
-
-    assert bucket("10001").night_count == 1, "深夜档"
-    assert bucket("10002").morning_count == 1, "早起档"
-    assert bucket("10003").image_count == 1, "图片"
-    assert bucket("10003").forward_count == 1, "转发"
-    assert bucket("10003").replied_count == 1, "被回复"
-    assert bucket("10004").at_received == 1, "被 @"
-    assert bucket("10005").face_count == 1, "表情"
-    assert bucket("10006").link_count >= 1, "带链接"
-    assert bucket("10007").message_count == 12, "长文王的 12 条"
 
 
-def test_exclude_keys_removes_bot_from_replied_and_at_received() -> None:
-    """bot 的消息被过滤了，但别人 reply/@ 它仍会让它上榜——必须显式排除。"""
-
-    base = TS_2026_10_27_0600Z
-    messages = [
-        msg(
-            msg_id="b1",
-            seq=1,
-            ts=base - 1000,
-            sender=user("10032", "TestBotReader"),
-            elements=[text_element("机器人播报")],
-        ),
-        msg(
-            msg_id="m1",
-            seq=2,
-            ts=base,
-            sender=user("10001", "甲"),
-            elements=[reply_element("b1", "10032", "TestBotReader"), at_element("10032", "TestBotReader")],
-        ),
-        msg(
-            msg_id="m2",
-            seq=3,
-            ts=base + 1000,
-            sender=user("10002", "乙"),
-            elements=[text_element("你好")],
-        ),
-    ]
-    normalized, identity = build(messages)
-
-    bot = identity.key_of_uin("10032")
-    naive = compute_sender_stats(normalized, identity)
-    assert naive.sender_stats[bot].replied_count == 1
-    assert naive.sender_stats[bot].at_received == 1
-
-    clean = compute_sender_stats(normalized, identity, exclude_keys=frozenset({"10032"}))
-    assert bot not in clean.sender_stats, "被排除的人不许再出现在聚合桶里"
-    #: 排除机器人不能把别人一起抹掉：@ 的发起方还在。
-    assert clean.sender_stats[identity.key_of_uin("10001")].at_sent == 1
 
 
 # --------------------------------------------------------- 垃圾词 / 新词闸门

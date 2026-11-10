@@ -24,7 +24,7 @@ import type { DraggableEvent, MoveEvent } from 'vue-draggable-plus'
 import { previewHtml } from '../../api/templates'
 import type { LibraryDragPayload } from './LibraryPane.vue'
 import type { BlockCatalog, Plan, ThemeCatalog } from '../../types'
-import { sourceRef } from '../../lib/native-plan'
+import { sourceRef } from '../../lib/output-ref'
 
 /** 左栏拖出来的东西。结构由 LibraryPane 定义，这里只认字段。 */
 export type DragPayload = LibraryDragPayload
@@ -475,7 +475,7 @@ function acceptsModule(moduleId: string, source: string): boolean {
   if (!catalog) return true
   const mod = catalog.modules.find((row) => row.id === moduleId)
   if (!mod) return true
-  if (mod.kind !== 'compatible') return false
+  if (!mod.accepts.length) return false
   const ref = sourceRef(source)
   const item = props.blocks?.items.find((row) => row.key === ref.itemId)
   return mod.accepts.some((rule) => {

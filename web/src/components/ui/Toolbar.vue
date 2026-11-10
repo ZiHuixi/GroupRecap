@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 报告页顶部工具条：报告模板下拉 + 导出报告（单文件 HTML）。
 //
-// 「报告模板」= templates/<id>/ 那一整套独立页面（由后端 app/render/templates.py
+// 「报告模板」= templates/<id>/ 那一整套独立页面（由后端 app/deliver/html.py
 // 拼成单文件 HTML）。它不参与本页渲染，只在点导出时决定导出哪一套。
 //
 // 全部可见外观归主题（templates/<id>/）—— 后端不再有 PNG 出图这条链路，

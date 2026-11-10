@@ -98,7 +98,7 @@ class FilterRules:
 
 @dataclass(slots=True)
 class FilterStats:
-    """过滤统计。字段名直接进 report.json。"""
+    """过滤统计。字段名用于生成筛选诊断。"""
 
     total_input: int = 0
     kept: int = 0

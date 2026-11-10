@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""长梗挖掘测试：app/core/memes.py。
+"""长梗挖掘测试：app/measure/toolkit/memes.py。
 
 覆盖四块：
   * 文本清洗 / 归一化（clean_text / normalize_text）
@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.core.memes import (
+from app.measure.toolkit.memes import (
     MemeCandidate,
     MemeOptions,
     MemeResult,
@@ -25,7 +25,7 @@ from app.core.memes import (
     mine_memes,
     normalize_text,
 )
-from app.core.segment import Segmenter
+from app.measure.toolkit.segment import Segmenter
 from tests._helpers import build, face_element, image_element, msg, text_element, user
 
 SHANGHAI = timezone(timedelta(hours=8))
@@ -481,7 +481,7 @@ def test_fixedness_survives_equal_cohesion_thresholds() -> None:
     曾是 BUGS-FOUND.md 的 B-2，已在 memes.py 修掉（span <= 0 直接给满），
     这条从 xfail 转正为回归用例。
     """
-    from app.core.memes import _fixedness
+    from app.measure.toolkit.memes import _fixedness
 
     value = _fixedness(
         1.0, 1.0, 10.0, MemeOptions(cohesion_min=5.0, cohesion_full=5.0)

@@ -59,8 +59,7 @@
   }
 
   function itemOf(instance) {
-    var items = (data.blocks && data.blocks.items) || {};
-    return items[U.s(instance && instance.source)] || null;
+    return instance || null;
   }
 
   // 标题优先取模块选项，其次取分析项自己的名字 —— 同一个模块承接多项时才不会张冠李戴
@@ -100,14 +99,14 @@
       else if (label === "群号") gid = value;
       else if (label === "发言人数") people = c && c.value !== undefined ? U.num(c.value) : value.replace(/\s*人$/, "");
     });
-    var meta = ctx.data.meta || {};
-    if (!name) name = U.s(meta.group_name);
-    if (!gid) gid = U.s(meta.group_id);
+    var meta = ctx.data.group || {};
+    if (!name) name = U.s(meta.name);
+    if (!gid) gid = U.s(meta.id);
 
-    var range = meta.time_range || {};
-    var from = U.s(range.start);
-    var to = U.s(range.end);
-    var days = meta.days || range.days;
+    var range = meta.selectedRange || [];
+    var from = U.s(range[0]);
+    var to = U.s(range[range.length - 1]);
+    var days = meta.selectedDays;
 
     var box = blk("blk-cover");
 

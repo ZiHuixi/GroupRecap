@@ -215,8 +215,7 @@ def summarize_elements(
 
     # 正文按「连续 text 攒成一段」处理：buf 攒当前这段，chunks 是已完成的段落。
     # 规则：连续 text 直接相连；at / reply 不打断句子也不贡献正文；其余元素
-    # 两侧插换行。旧版先把 (kind, text) 全塞进一个列表、再跑一遍带内嵌闭包的
-    # 拼接函数（每条消息 4 个 list + 10 万次闭包调用），这里就地攒，语义不变。
+    # 两侧插换行，直接积累正文段落。
     buf: List[str] = []
     chunks: List[str] = []
     mentions: List[Mention] = []

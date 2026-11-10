@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 候选页（Phase B）：分析完之后先看这一轮到底算出了什么。
+// 候选页：分析完之后先看这一轮到底算出了什么。
 // 与报告页的区别：这里读的是候选包（每个榜最多 200 行），只读、不做取舍。
 // 取舍在 /select/<id>，报告在 /report/<id>。
 import { computed, onMounted, ref, watch } from 'vue'
@@ -7,7 +7,7 @@ import { useRouter } from 'vue-router'
 import BoardCard from '../components/read/BoardCard.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import RankList from '../components/read/boards/RankList.vue'
-import { avatarUrl, fetchCandidates } from '../api/analysis'
+import { avatarUrl, fetchAnalysisReport } from '../api/analysis'
 import { boardHint, buildBoards } from '../store'
 import { dateRange, num } from '../lib/format'
 import type { BoardEntry, Report } from '../types'
@@ -94,7 +94,7 @@ async function load() {
   limits.value = {}
   try {
     if (!id) throw new Error('地址里没有报告 id')
-    candidates.value = await fetchCandidates(id)
+    candidates.value = await fetchAnalysisReport(id, 200)
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
   } finally {

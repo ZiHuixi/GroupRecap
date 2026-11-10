@@ -1,21 +1,5 @@
 <script setup lang="ts">
-// 取舍页（Phase B）：在主题的版式上把候选包挑一遍，然后导出成正式报告。
-//
-// 这一版按 REPORT-TEMPLATE-EDITOR-STANDARD.md 重写，与旧实现的区别只有一件事：
-// **不再有「模式」这个概念**。旧版把项集合交给模板的 standard_items / unsupported
-// 两张白名单算，于是每加一项分析都得同时改模板；现在「画什么、怎么画」整个归主题，
-//   · 主题声明版式（manifest.layout → groups → screens），
-//   · 主题声明模块（哪些模块、什么档位、承接哪些分析项、有哪些选项），
-//   · 主题声明过渡，
-// 编辑器只做三件事：改某个实例的数据与外观、把模块挪到别的位置、插屏删屏。
-// 用户什么都不动时 plan 是空的，导出就是主题原本的样子。
-//
-// 三条铁律（与 app/render/layout.py + values.py 一致）：
-// ① default 模式只存 overrides（按实例 id 定位），主题升级后新屏自动出现；
-// ② 只有插屏 / 删屏 / 拖排序才切 custom，其余改动一律留在 default；
-// ③ 值级（行里的数字）永远不许碰 —— 接口根本不回数值，只回 outline（key + label）。
-//
-// 每次改动 500ms 后自动存一次 plan，导出前再强存一次 —— 用户关掉页面也不至于丢。
+// 编辑器直接维护当前 Plan，素材能力由模板清单声明。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import GearPanel from '../components/edit/GearPanel.vue'
@@ -23,14 +7,13 @@ import type { GearPatch, GearSource } from '../components/edit/GearPanel.vue'
 import LibraryPane from '../components/edit/LibraryPane.vue'
 import PageEditor from '../components/edit/PageEditor.vue'
 import ReanalyzeBox from '../components/edit/ReanalyzeBox.vue'
-import { exportPlan, fetchAnalysisPlan, fetchPlan, saveAnalysisPlan, savePlan } from '../api/plans'
-import { exportTemplateHtml, fetchLayout, fetchTemplateDetail, fetchTemplates } from '../api/templates'
-import { fetchAnalysisCatalog, fetchAnalysisReport, fetchBlocks, fetchCandidates } from '../api/analysis'
+import { fetchAnalysisPlan, saveAnalysisPlan } from '../api/plans'
+import { fetchLayout, fetchTemplateDetail, fetchTemplates } from '../api/templates'
+import { exportAnalysisHTML } from '../api/export'
+import { fetchAnalysisReport, fetchBlocks } from '../api/analysis'
 import type { TemplateInfo } from '../api/templates'
-import { setReport } from '../store'
 import { emptyPlan, normalizePlan, setOverride, toCustom } from '../lib/plan'
-import { sourceKey, sourceRef, toEditorPlan, toNativePlan } from '../lib/native-plan'
-import { ApiError } from '../api/http'
+import { sourceKey, sourceRef, } from '../lib/output-ref'
 import type { DragPayload } from '../components/edit/PageEditor.vue'
 import { dateRange, num } from '../lib/format'
 import type {
@@ -46,7 +29,7 @@ const reportId = computed(() => String(props.id || ''))
 const loading = ref(true)
 const error = ref('')
 const candidates = ref<Report | null>(null)
-const nativeMode = ref(false)
+
 
 /* ---------------------------------------------------------------- 主题与素材库 */
 
@@ -100,7 +83,7 @@ async function loadLayout() {
   layoutError.value = ''
   try {
     //: 把界面这一份 plan 送过去 —— 预览与版式条必须是同一份，否则拖完屏对不上。
-    const outgoing = nativeMode.value ? toNativePlan(plan.value, templateId.value, catalog.value) : plan.value
+    const outgoing = plan.value
     const next = await fetchLayout(id, outgoing, templateId.value, controller.signal)
     if (controller.signal.aborted) return
     layout.value = next
@@ -200,7 +183,7 @@ const gearModule = computed<ThemeModule | null>(() => {
 const gearSources = computed<GearSource[]>(() => {
   const module = gearModule.value
   const known = blocks.value
-  if (!module || !known || module.kind !== 'compatible') return []
+  if (!module || !known || !module.accepts.length) return []
   const out: GearSource[] = []
   const seen = new Set<string>()
   const push = (id: string, label: string) => {
@@ -208,7 +191,7 @@ const gearSources = computed<GearSource[]>(() => {
     seen.add(id)
     out.push({ id, label })
   }
-  if (nativeMode.value) {
+  {
     for (const want of module.accepts ?? []) {
       if (want.startsWith('prim:') || want.startsWith('domain:')) {
         const prim = want.startsWith('prim:') ? want.slice('prim:'.length) : ''
@@ -229,18 +212,7 @@ const gearSources = computed<GearSource[]>(() => {
     }
     return out
   }
-  for (const want of module.accepts ?? []) {
-    if (want.startsWith('prim:')) {
-      const prim = want.slice('prim:'.length)
-      for (const item of known.items) {
-        if (item.prim === prim) push(item.key, item.name || item.key)
-      }
-      continue
-    }
-    const item = known.items.find((row) => row.key === want)
-    push(want, item ? item.name || want : want)
-  }
-  return out
+
 })
 
 function openGear(sceneId: string, slot: number, anchor: { x: number; y: number }) {
@@ -389,7 +361,7 @@ function createFromPayload(payload: DragPayload): PlanNode | string {
   if (payload.kind === 'slotModule') return slotPage(payload.id) ?? '主题里没有这个槽位模块'
   const module = catalog.value?.modules.find((row) => row.id === payload.id)
   if (!module) return '素材库里没有「' + payload.id + '」这个模块'
-  if (module.kind === 'compatible' && !payload.source) return '请从可用分析项的二级列表中选择兼容模块'
+  if (module.accepts.length > 0 && !payload.source) return '请从可用分析项的二级列表中选择兼容模块'
   if (module.tier !== 'full') return '先放入对应档位的槽位模块，再把内容放进空槽'
   return screenFrom(payload)
 }
@@ -451,7 +423,7 @@ function onRemove(sceneId: string, slot: number) {
 /**
  * 这个节点是不是分段。
  *
- * 判定只看形状（有 items 就是分段），不看段名：自 v4 起分段可以没有名字
+ * 判定只看形状（有 items 就是分段），不看段名：分段可以没有名字
  * （匿名分段 = 「这几屏是一伙的，但不引用清单里的组」）。旧代码用
  * `'group' in node && node.group` 判，匿名分段会被当成一屏 —— 于是场景计数只算
  * 1、删屏时整段被当成一屏摘掉、插屏切分点全错。
@@ -564,11 +536,11 @@ function onSwap(sceneId: string, slot: number, payload: DragPayload) {
   if (payload.kind === 'module') {
     module = known.modules.find((row) => row.id === payload.id)
     if (!module) return
-    if (source && module.kind !== 'compatible') {
+    if (source && !module.accepts.length) {
       addHint.value = '模板模块使用固定输入，不能替换数据源'
       return
     }
-    if (source && module.kind === 'compatible') {
+    if (source && module.accepts.length > 0) {
       const prim = blocks.value?.items.find((row) => row.key === source)?.prim
       if (!module.accepts.includes(source) && (!prim || !module.accepts.includes('prim:' + prim))) {
         addHint.value = '该兼容模块不接受这项分析数据'
@@ -650,7 +622,7 @@ function onLibraryDragend() {
 function onLibraryPick(payload: DragPayload) {
   if (payload.kind === 'module' && payload.tier !== 'full') {
     const definition = catalog.value?.modules.find((row) => row.id === payload.id)
-    if (definition?.kind === 'compatible' && !payload.source) {
+    if (definition?.accepts.length && !payload.source) {
       addHint.value = '请从可用分析项的二级列表选择兼容模块'
       return
     }
@@ -702,17 +674,6 @@ async function loadCatalog(id: string) {
 async function loadBlocks() {
   try {
     blocks.value = await fetchBlocks()
-    if (nativeMode.value) {
-      const analysis = await fetchAnalysisCatalog()
-      const outputByItem = new Map(analysis.items.map((item) => [item.id, item.outputs]))
-      blocks.value = {
-        ...blocks.value,
-        items: blocks.value.items.map((item) => ({
-          ...item,
-          ...(outputByItem.has(item.key) ? { outputs: outputByItem.get(item.key) } : {})
-        }))
-      }
-    }
     blocksError.value = ''
   } catch (err) {
     blocks.value = null
@@ -727,40 +688,21 @@ async function load() {
   const templatesTask = loadTemplates()
   try {
     if (!id) throw new Error('地址里没有报告 id')
-    //: 先探测原生资源。404 只表示这是历史报告，其它错误不能被当成“没有版面”。
-    const nativePlanTask = fetchAnalysisPlan(id).then(
-      (value) => ({ value, error: null as unknown }),
-      (error) => ({ value: null, error })
-    )
-    const [data, nativeResult] = await Promise.all([
-      fetchCandidates(id),
-      nativePlanTask
-    ])
-    if (nativeResult.error) {
-      if (!(nativeResult.error instanceof ApiError) || nativeResult.error.status !== 404) throw nativeResult.error
-      nativeMode.value = false
-    } else {
-      nativeMode.value = true
-    }
-    const saved = nativeMode.value ? null : await fetchPlan(id).catch((error) => {
-      if (error instanceof ApiError && error.status === 409) throw error
-      return null
-    })
+    const [data, savedResult] = await Promise.all([fetchAnalysisReport(id, 200), fetchAnalysisPlan(id)])
+    const saved = savedResult.plan
     candidates.value = data
     void loadBlocks()
 
     //: 主题：存档 plan 里记着的那一份优先；没有就沿用清单给的默认主题。
     const fallback = await templatesTask
-    const nativePlan = nativeResult.value?.plan ?? null
-    const wanted = (nativePlan?.template ?? saved?.theme ?? '') || fallback
+
+    const wanted = (saved?.theme ?? '') || fallback
     templateId.value = wanted || ''
     if (wanted) await loadCatalog(wanted)
 
     //: 版式：存档 plan 归一化后直接用。空 plan（什么都没改）也照常解析 ——
     //: 那正好是「照主题原本的样子」，右栏必须有东西可看。
-    plan.value = nativeMode.value
-      ? toEditorPlan(nativePlan, templateId.value)
-      : (saved ? normalizePlan(saved, templateId.value) : emptyPlan(templateId.value))
+    plan.value = saved ? normalizePlan(saved, templateId.value) : emptyPlan(templateId.value)
     await loadLayoutNow()
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
@@ -1031,11 +973,7 @@ async function onAnalysisCreated(id: string) {
   cancelSaveTimer()
   try {
     const copiedPlan = touched.value ? normalizePlan(plan.value, templateId.value) : null
-    if (nativeMode.value) {
-      await saveAnalysisPlan(id, copiedPlan ? toNativePlan(copiedPlan, templateId.value, catalog.value) : null)
-    } else {
-      await savePlan(id, copiedPlan)
-    }
+    await saveAnalysisPlan(id, copiedPlan)
     dirtyParams.value = []
     await router.push('/select/' + encodeURIComponent(id))
   } catch (cause) {
@@ -1072,11 +1010,7 @@ async function flushSave() {
   try {
     //: 什么都没改就存 null：后端会把旧 plan 删掉，报告回到主题原本的样子。
     const payload = touched.value ? normalizePlan(plan.value, templateId.value) : null
-    if (nativeMode.value) {
-      await saveAnalysisPlan(reportId.value, payload ? toNativePlan(payload, templateId.value, catalog.value) : null)
-    } else {
-      await savePlan(reportId.value, payload)
-    }
+    await saveAnalysisPlan(reportId.value, payload)
     savedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
   } catch (err) {
     saveError.value = '取舍没存上：' + (err instanceof Error ? err.message : String(err))
@@ -1160,13 +1094,7 @@ async function backToReport() {
   await router.push('/report/' + encodeURIComponent(reportId.value))
 }
 
-/**
- * 导出「报告模板」单文件 HTML —— 取舍 + 主题 → 一份可离线打开的成品。
- *
- * 与 doExport 的关系：后端这条路由**同时**会重写 reports/<id>.json（同源同逻辑），
- * 所以它就是「导出成正式报告 + 多给一份单文件」。这里不跳转报告页 —— 用户要的
- * 是拿走那个文件，跳页反而把「已保存到 …」这句提示盖掉了。
- */
+/** 导出当前版面和主题为可离线打开的单文件 HTML，留在编辑器显示保存位置。 */
 async function doExportTemplate(force = false) {
   if (busyTemplate.value || exporting.value || loading.value) return
   if (!force && dirtyParams.value.length) {
@@ -1181,11 +1109,11 @@ async function doExportTemplate(force = false) {
   try {
     await flushSave()
     if (saveError.value) throw new Error(saveError.value)
-    const result = await exportTemplateHtml(reportId.value, templateId.value, '')
-    const size = result.htmlBytes >= 1024 * 1024
-      ? (result.htmlBytes / 1024 / 1024).toFixed(1) + ' MB'
-      : Math.round(result.htmlBytes / 1024) + ' KB'
-    templateOk.value = '已导出 ' + result.name + '（' + size + '）到 ' + result.htmlDir
+    const result = await exportAnalysisHTML(reportId.value, { template: templateId.value })
+    const size = result.bytes >= 1024 * 1024
+      ? (result.bytes / 1024 / 1024).toFixed(1) + ' MB'
+      : Math.round(result.bytes / 1024) + ' KB'
+    templateOk.value = '已导出 ' + result.name + '（' + size + '）到 ' + result.path
     setTimeout(() => (templateOk.value = ''), 10000)
   } catch (err) {
     exportError.value = err instanceof Error ? err.message : String(err)
@@ -1209,15 +1137,7 @@ async function doExport(force = false) {
     //: 导出读的是盘上的 plan —— 必须先把最后 500ms 内的改动落下去。
     await flushSave()
     if (saveError.value) throw new Error(saveError.value)
-    await exportPlan(reportId.value)
-    //: 导出已经把取舍后的版本覆盖写回 reports/<id>.json。顺手把内存态也换成它，
-    //: 否则 Report.vue 的第 ① 条短路（内存里就是这一份）会拿旧数据渲染。
-    try {
-      const fresh = await fetchAnalysisReport(reportId.value)
-      setReport(fresh, 'api', reportId.value)
-    } catch {
-      setReport(null, 'none', '')
-    }
+    await exportAnalysisHTML(reportId.value, { template: templateId.value })
     await router.push('/report/' + encodeURIComponent(reportId.value))
   } catch (err) {
     exportError.value = err instanceof Error ? err.message : String(err)
@@ -1297,8 +1217,7 @@ const totalMessages = computed(() => Number(meta.value.analyzed_messages ?? meta
     <p v-else-if="loading" class="tiny muted">正在读候选包…（大群的候选包有一两兆，稍等一下）</p>
 
     <template v-else-if="candidates">
-      <!-- 顶栏：主题 + 计数 + 一句话状态收拢成一条 sticky。
-           旧版这里还有「标准 / 自定义」两个模式 tab —— 新契约里没有模式了，删掉。 -->
+      <!-- 顶栏集中显示主题、计数和保存状态。 -->
       <section class="sel-topbar rise" ref="topbarEl">
         <div class="topbar-row">
           <label class="mode-field">

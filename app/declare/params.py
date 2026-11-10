@@ -23,7 +23,6 @@ class ParamSpec:
     scale: float = 1
     unit: str = ""
     level: int = 3
-    layer: str = "stats"
     hint: str = ""
     derived: bool = False
     derived_from: str = ""
@@ -62,7 +61,7 @@ class ParamSpec:
         return {"key": self.key, "label": self.label, "kind": self.kind,
                 "group": self.group or self.key.partition(".")[0], "field": self.field,
                 "level": self.level,
-                "unit": self.unit, "scale": self.scale, "step": self.step, "layer": self.layer,
+                "unit": self.unit, "scale": self.scale, "step": self.step,
                 "default": list(self.default) if isinstance(self.default, tuple) else self.default,
                 "min": self.minimum, "max": self.maximum, "hint": self.hint}
 

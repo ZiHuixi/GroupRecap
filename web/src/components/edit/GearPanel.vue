@@ -3,10 +3,10 @@
 //
 // 一条铁律：**编辑器不认识任何具体字段。**
 //   · 「数据」页只按 capability.ops 里列出的操作渲染。谁能开哪几种操作由数据层
-//     决定（app/render/values.py 的 OPS / LIMIT_RANGE / RENAME_FIELDS），
+//     决定（app/view/ops.py 的 OPS / LIMIT_RANGE / RENAME_FIELDS），
 //     这里不判断原语，也不认识任何一个分析项 id。
 //   · 「外观」页只按 module.options 声明的七个类型渲染。选项键、标签、默认值都由
-//     主题清单决定（app/render/layout.py 的 options_schema / default_options）。
+//     主题清单决定（app/compose/expand.py 的 options_schema / default_options）。
 // 主题加一个选项、数据层开一种操作，本文件一行都不用改。
 //
 // 本组件是纯展示 + 收集：不发请求、不碰 plan。改动一律 emit('patch', patch)，

@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_submodules
 
-hiddenimports = ['uvicorn.logging', 'uvicorn.loops', 'uvicorn.loops.auto', 'uvicorn.loops.asyncio', 'uvicorn.protocols', 'uvicorn.protocols.http', 'uvicorn.protocols.http.auto', 'uvicorn.protocols.http.h11_impl', 'uvicorn.protocols.websockets', 'uvicorn.protocols.websockets.auto', 'uvicorn.lifespan', 'uvicorn.lifespan.on', 'uvicorn.lifespan.off', 'email.mime.text', 'email.mime.multipart', 'pydantic', 'pydantic.deprecated.decorator', 'ijson.backends', 'ijson.backends.python', 'ijson.backends.yajl2_c', 'PIL.Image', 'PIL.ImageOps', 'orjson', 'app.main', 'app.server', 'app.api', 'app.api.reports', 'app.api.jobs']
+hiddenimports = ['uvicorn.logging', 'uvicorn.loops', 'uvicorn.loops.auto', 'uvicorn.loops.asyncio', 'uvicorn.protocols', 'uvicorn.protocols.http', 'uvicorn.protocols.http.auto', 'uvicorn.protocols.http.h11_impl', 'uvicorn.protocols.websockets', 'uvicorn.protocols.websockets.auto', 'uvicorn.lifespan', 'uvicorn.lifespan.on', 'uvicorn.lifespan.off', 'email.mime.text', 'email.mime.multipart', 'pydantic', 'pydantic.deprecated.decorator', 'ijson.backends', 'ijson.backends.python', 'ijson.backends.yajl2_c', 'PIL.Image', 'PIL.ImageOps', 'orjson', 'app.main', 'app.server', 'app.api', 'app.api.analysis', 'app.api.plans', 'app.api.members', 'app.api.system']
 hiddenimports += collect_submodules('app')
 
 

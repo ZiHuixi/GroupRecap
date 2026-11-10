@@ -31,16 +31,15 @@ def _summarize(report: Dict[str, Any]) -> str:
     送给模型的上下文只包含这些字段 —— 够写文案，又不至于把整份名单发出去。
     """
 
-    meta = report.get("meta") or {}
-    lines = [
-        "群名: %s" % (meta.get("group_name") or "（未命名）"),
-        "消息总数: %s" % meta.get("total_messages", 0),
-        "参与分析: %s" % meta.get("analyzed_messages", 0),
-        "时间跨度: %s 天" % (meta.get("days") or 0),
-    ]
-    words = report.get("topWords") or []
-    if words:
-        lines.append("高频词: %s" % "、".join(str(w.get("word")) for w in words[:12]))
+    group = report["group"]
+    lines = ["群名: " + (group["name"] or "（未命名）"),
+             "消息总数: " + str(group["scopeMessages"]),
+             "参与分析: " + str(group["analyzedMessages"]),
+             "时间跨度: " + str(group["selectedDays"]) + " 天"]
+    from ..view.blocks import blocks
+    cloud = blocks(report, items=["word.cloud"], rule={"top": 12})["blocks"].get("word.cloud", {}).get("main", {})
+    if cloud.get("words"):
+        lines.append("高频词: " + "、".join(row["word"] for row in cloud["words"]))
     return "\n".join(lines)
 
 

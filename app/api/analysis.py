@@ -1,4 +1,4 @@
-"""Analysis v2 routes; legacy report routes stay available during migration."""
+"""Analysis resources and their derived views and exports."""
 from __future__ import annotations
 
 import hashlib
@@ -31,7 +31,6 @@ from ..ingest.privacy import PrivacyPolicy, build_alias_map
 from ..ingest.analysis_privacy import apply_analysis_privacy
 from ..measure.analysis import AnalysisSession
 from ..view.blocks import blocks
-from ..view.personal import personal
 from ..view.roster import roster, summary
 from ..compose.expand import expand
 from ..compose.manifest import LayoutError
@@ -168,6 +167,16 @@ def _compute_publish(request, session, analysis_id, **kwargs):
 
 
 def _calculate_publish(request, session, analysis_id, *, previous=None, changes=None, item_ids=None, upload_id=None, policy=None, progress=None, should_stop=None, avatar_source="none"):
+    if previous is None:
+        # Local vocabulary seeds each new analysis. It becomes an explicit
+        # per-item parameter, so later edits and signatures remain isolated.
+        words = request.app.state.db.words_of() + request.app.state.db.words_of(str(session.export.chat_info.group_id))
+        if words:
+            changes = deepcopy(changes or {})
+            for item in ITEMS_BY_ID.values():
+                if "analyze.extra_words" in effective_keys(item):
+                    values = changes.setdefault(item.id, {})
+                    values["analyze.extra_words"] = list(dict.fromkeys([*words, *values.get("analyze.extra_words", [])]))
     try:
         snapshot = session.run(analysis_id, previous=previous, changes=changes, item_ids=item_ids,
                                progress=progress, should_stop=should_stop)
@@ -212,14 +221,6 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
         if config:
             request.app.state.db.delete_analysis_config(analysis_id)
         raise
-    try:
-        group = published["group"]
-        request.app.state.db.upsert_report({"id": analysis_id, "group_name": group["name"], "group_id": group["id"],
-            "title": (group["name"] or "本群") + " · 年度报告", "total_messages": group["totalMessages"],
-            "analyzed_messages": group["analyzedMessages"], "json_path": str(target), "json_bytes": target.stat().st_size,
-            "generated_at": published["createdAt"]})
-    except Exception:
-        logging.getLogger(__name__).exception("Published analysis could not be indexed")
     return published
 
 
@@ -350,25 +351,16 @@ async def start_analysis(request: Request, file: UploadFile = File(...), params:
 
 @router.get("")
 def list_analyses(request: Request, limit: int = Query(50, ge=1, le=500)):
-    root = request.app.state.paths.analyses.resolve()
-    rows = [row for row in request.app.state.db.list_reports(limit=500)
-            if Path(row["json_path"]).parent.resolve() == root]
-    known = {row["id"] for row in rows}
-    for path in sorted(root.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
-        if len(rows) >= limit:
-            break
-        if path.stem not in known:
-            try:
-                snapshot = _load(request, path.stem)
-                rows.append({"id": path.stem, "group_name": snapshot["group"]["name"], "generated_at": snapshot["createdAt"],
-                             "total_messages": snapshot["group"]["totalMessages"], "analyzed_messages": snapshot["group"]["analyzedMessages"],
-                             "json_path": str(path), "json_bytes": path.stat().st_size, "created_ts": path.stat().st_mtime})
-            except (HTTPException, OSError):
-                continue
-    rows.sort(key=lambda row: row["created_ts"], reverse=True)
-    return {"analyses": [{"analysisId": row["id"], "name": row["group_name"], "createdAt": row["generated_at"],
-                          "totalMessages": row["total_messages"], "analyzedMessages": row["analyzed_messages"],
-                          "bytes": row["json_bytes"], "exists": Path(row["json_path"]).is_file()} for row in rows[:limit]]}
+    rows = []
+    for path in request.app.state.paths.analyses.glob("*.json"):
+        try:
+            snapshot = analysis_store.read(request.app.state.paths.analyses, path.stem)
+            validate_analysis(snapshot)
+            rows.append({"analysisId": snapshot["analysisId"], "createdAt": snapshot["createdAt"], "group": snapshot["group"],
+                         "privacy": snapshot["privacy"], "addressing": snapshot["addressing"], "bytes": path.stat().st_size, "exists": True})
+        except (OSError, ValueError):
+            continue
+    return {"analyses": sorted(rows, key=lambda row: row["createdAt"], reverse=True)[:limit]}
 
 
 @router.get("/{analysis_id}/status")
@@ -442,22 +434,10 @@ def delete_analysis(request: Request, analysis_id: str):
         analysis_store.analysis_path(paths.plans, analysis_id).unlink(missing_ok=True)
         db.delete_analysis_config(analysis_id)
         db.delete_analysis_exports(analysis_id)
-        db.delete_report(analysis_id)
         db.release_analysis_input(analysis_id)
         retained = bool(db.analysis_input_references(upload_id))
-        # Initial migration snapshots may predate the local reference index.
-        # Unknown/corrupt artifacts conservatively retain their original input.
         if not retained:
             asset_store.delete_input(paths.assets, upload_id)
-            for other in paths.analyses.glob("*.json"):
-                try:
-                    data = analysis_store.read(paths.analyses, other.stem)
-                    if data.get("provenance", {}).get("uploadId", other.stem) == upload_id:
-                        retained = True
-                        break
-                except (ValueError, OSError):
-                    retained = True
-                    break
         if not retained:
             analysis_store.analysis_path(paths.uploads, upload_id).unlink(missing_ok=True)
             avatar_zip = paths.uploads / (upload_id + "-avatars.zip")
@@ -482,14 +462,6 @@ def get_roster(request: Request, analysis_id: str):
     snapshot = _load(request, analysis_id)
     return {"analysisId": analysis_id, "addressing": snapshot["addressing"],
             "group": summary(snapshot), "roster": roster(snapshot)}
-
-
-@router.get("/{analysis_id}/person/{pid}")
-def get_person(request: Request, analysis_id: str, pid: str):
-    try:
-        return personal(_load(request, analysis_id), pid)
-    except KeyError:
-        raise HTTPException(404, "没有这位成员") from None
 
 
 @router.get("/{analysis_id}/params/{item_id}")
@@ -529,7 +501,7 @@ def _scene(request, analysis_id, template_id=None, plan=_UNSET_PLAN, privacy=Non
     if plan is _UNSET_PLAN:
         plan = _saved_plan(request, analysis_id)
     if not template_id:
-        template_id = (plan.get("template", plan.get("theme")) if isinstance(plan, dict) else None) or "ring"
+        template_id = (plan.get("theme") if isinstance(plan, dict) else None) or "ring"
     if privacy is not None:
         snapshot = apply_analysis_privacy(snapshot, _policy(privacy), schemas_for_analysis(snapshot))
     try:
@@ -586,8 +558,7 @@ def inline_avatars(request, snapshot):
 
 def _html_with_assets(request, snapshot, manifest, layout):
     try:
-        return HTMLResponse(render_analysis(snapshot, layout, manifest_version=manifest["formatVersion"],
-                                             avatars=inline_avatars(request, snapshot)))
+        return HTMLResponse(render_analysis(snapshot, layout, avatars=inline_avatars(request, snapshot)))
     except template_files.TemplateError as error:
         raise HTTPException(400, str(error)) from None
 
@@ -605,8 +576,7 @@ def export_html(request: Request, analysis_id: str, body: dict = Body(...)):
     snapshot, manifest, layout = _scene(request, analysis_id, body.get("template"),
                                         body.get("plan", _UNSET_PLAN), body.get("privacy"))
     try:
-        data = render_analysis(snapshot, layout, manifest_version=manifest["formatVersion"],
-                               avatars=inline_avatars(request, snapshot)).encode("utf-8")
+        data = render_analysis(snapshot, layout, avatars=inline_avatars(request, snapshot)).encode("utf-8")
         content_hash = "sha256:" + hashlib.sha256(data).hexdigest()
         render_signature = fingerprint({"analysis": fingerprint(snapshot), "manifest": manifest,
                                         "layout": layout, "contentHash": content_hash})
@@ -615,7 +585,7 @@ def export_html(request: Request, analysis_id: str, body: dict = Body(...)):
                               body.get("name") or "年度报告", ".html", data)
     except (ValueError, template_files.TemplateError) as error:
         raise HTTPException(400, str(error)) from None
-    record = {"exportId": export_id, "analysisId": analysis_id, "template": layout["template"],
+    record = {"exportId": export_id, "analysisId": analysis_id, "template": layout["theme"],
               "format": "html", "path": str(target), "name": target.name, "bytes": len(data),
               "createdAt": datetime.now(timezone(timedelta(hours=8))).isoformat(),
               "privacy": snapshot["privacy"], "contentHash": content_hash, "renderSignature": render_signature}
@@ -672,3 +642,25 @@ async def reanalyze(request: Request, analysis_id: str, body: dict = Body(...)):
         with request.app.state.analysis_input_lock:
             request.app.state.db.release_analysis_input(next_id)
         raise
+
+@router.post("/{analysis_id}/exports/png")
+async def export_png(request: Request, analysis_id: str, name: str = ""):
+    if request.headers.get("content-type", "").split(";")[0] != "image/png":
+        raise HTTPException(400, "请上传 PNG 图片")
+    data = await request.body()
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise HTTPException(400, "不是有效的 PNG 图片")
+    record = save_client_export(request, analysis_id, ".png", data, name or "年度报告")
+    return dict(record, dir=str(Path(record["path"]).parent), suffix=".png")
+
+@router.post("/{analysis_id}/words/merge")
+def merge_words(request: Request, analysis_id: str, body: dict = Body(...)):
+    snapshot = _load(request, analysis_id)
+    word = str(body.get("word") or "").strip()
+    if not word:
+        raise HTTPException(400, "word 不能为空")
+    weight = body.get("weight", 1000)
+    if type(weight) is not int:
+        raise HTTPException(400, "weight 必须是整数")
+    entry_id = request.app.state.db.add_lexicon(word, group_id=snapshot["group"]["id"], kind="word", weight=weight)
+    return {"ok": True, "id": entry_id, "word": word}

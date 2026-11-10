@@ -8,7 +8,7 @@
 // 铁律：这张表只管**展示文案**，绝不参与取舍。用户在 plan 里改过的 title 永远优先
 // （后端把它落在 entry.title 上），这里只做「用户没改过时」的兜底。
 //
-// 名字是 v2 的 insight id（`msg.count` / `meme.hot` 这种）。旧榜名（talkative /
+// 名字是 分析项 id（`msg.count` / `meme.hot` 这种）。旧榜名（talkative /
 // characters / …）已随 leaderboards 一起下架，别再把它们加回来。
 
 import type { BlockItem } from '../types'

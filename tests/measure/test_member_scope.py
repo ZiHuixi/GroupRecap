@@ -2,8 +2,7 @@
 from app.ingest.identity import build_identity_index
 from app.ingest.qce import load_export
 from app.measure.analysis import AnalysisSession
-from app.view.report import report
-from app.view.legacy_persons import persons
+from app.view.addressing import addressed, members
 from tests._helpers import msg, user, text_element, at_element, reply_element, interact_element, write_export
 from tests.measure.test_lifecycle_facts import stamp
 
@@ -48,15 +47,8 @@ def test_dates_members_and_read_surfaces_share_selected_scope(tmp_path):
     checks = {row["cell"]["x"]["label"]: row["cell"].get("v") for row in snapshot["measures"]["group.profile"]["main"]["detail"]}
     assert checks["发言人数"] == 2
     assert len(session.preprocessing.identity.senders) == 4  # Raw identity diagnostics remain independent.
-    projected = report(snapshot)
-    assert projected["meta"]["input_messages"] == 5
-    assert projected["meta"]["total_messages"] == 4
-    assert projected["meta"]["analyzed_messages"] == 3
-    assert projected["meta"]["filter"]["totalInput"] == 4
-    assert projected["meta"]["filter"]["kept"] == 3
-    assert projected["meta"]["time_range"] == {"start": "2026-02-01", "end": "2026-02-03", "days": 3}
-    personal = persons(snapshot)
-    assert {row["key"] for row in personal["persons"]} == {"10001", "10002"}
+    personal = members(snapshot)
+    assert {row["pid"] for row in personal["members"]} == {"10001", "10002"}
 
 
 def test_event_only_participants_have_zero_speech_and_complete_personal_states(tmp_path):
@@ -85,5 +77,4 @@ def test_empty_selected_window_cannot_reintroduce_outside_members(tmp_path):
     assert snapshot["roster"] == []
     assert snapshot["group"]["scopeMessages"] == snapshot["group"]["analyzedMessages"] == 0
     assert snapshot["group"]["selectedDays"] == 3
-    assert not report(snapshot)["senders"]
-    assert not persons(snapshot)["persons"]
+    assert not members(snapshot)["members"]

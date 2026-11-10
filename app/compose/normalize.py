@@ -1,48 +1,58 @@
-"""Plan v5 normalization with a read adapter for existing v4 plans."""
+"""Validate the sole editable plan contract without format conversion."""
 from copy import deepcopy
-
 from .manifest import LayoutError, source_ref
-
 
 def normalize_plan(raw, template_id):
     if raw is None:
-        return {"version": 5, "template": template_id, "mode": "default", "overrides": {}}
-    if not isinstance(raw, dict) or raw.get("version", 4) not in (4, 5):
-        raise LayoutError("不支持的版面版本")
+        return {"theme": template_id, "mode": "default", "overrides": {}, "items": []}
+    if not isinstance(raw, dict) or set(raw) - {"theme", "mode", "overrides", "items"}:
+        raise LayoutError("版面包含未知字段")
     plan = deepcopy(raw)
-    legacy = plan.get("version", 4) != 5
-    plan["version"] = 5
-    plan["template"] = plan.pop("theme", plan.get("template", template_id))
-    if plan["template"] != template_id:
+    if plan.get("theme") != template_id:
         raise LayoutError("版面与模板不匹配")
-    if "items" in plan:
-        plan["nodes"] = plan.pop("items")
-    plan.setdefault("mode", "custom" if plan.get("nodes") else "default")
+    plan.setdefault("items", [])
+    plan.setdefault("mode", "default")
+    plan.setdefault("overrides", {})
     if plan["mode"] not in ("default", "custom"):
         raise LayoutError("不支持的版面模式")
-    plan.setdefault("overrides", {})
+    if not isinstance(plan["overrides"], dict):
+        raise LayoutError("版面覆盖必须是对象")
     count = 0
-    def normalize(value, depth=0):
+    def fields(node, allowed):
+        if not isinstance(node, dict) or set(node) - allowed:
+            raise LayoutError("版面节点包含未知字段")
+        for key in ("id", "group", "module", "background", "source"):
+            if key in node and not isinstance(node[key], str):
+                raise LayoutError(key + " 必须是字符串")
+        if "tier" in node and node["tier"] not in ("full", "half", "third"):
+            raise LayoutError("不支持的模块档位")
+        if node.get("source"):
+            source_ref(node["source"])
+        for key in ("data", "options"):
+            if key in node and not isinstance(node[key], dict):
+                raise LayoutError(key + " 必须是对象")
+        if "hidden" in node and type(node["hidden"]) is not bool:
+            raise LayoutError("hidden 必须是布尔值")
+    def nodes(items, depth=0):
         nonlocal count
-        if depth > 16:
-            raise LayoutError("版面嵌套超过上限")
-        if isinstance(value, list):
-            for entry in value:
-                normalize(entry, depth + 1)
-        elif isinstance(value, dict):
-            if "module" in value:
-                count += 1
-            if value.get("source"):
-                value["source"] = source_ref(value["source"], legacy=legacy)
-            if "data" in value:
-                value["ops"] = value.pop("data")
-            if "tier" in value:
-                value["span"] = value.pop("tier")
-            for key, entry in list(value.items()):
-                if key not in ("source", "ops", "options"):
-                    normalize(entry, depth + 1)
-    normalize(plan.get("nodes", []))
-    normalize(plan["overrides"])
-    if count > 480:
-        raise LayoutError("版面模块数超过上限")
+        if not isinstance(items, list) or depth > 8:
+            raise LayoutError("版面节点必须是数组，嵌套不超过八层")
+        for node in items:
+            count += 1
+            if count > 480:
+                raise LayoutError("版面模块数超过上限")
+            fields(node, {"id", "group", "items", "motion", "tier", "module", "source", "background", "modules", "options", "data", "hidden"})
+            if "items" in node:
+                nodes(node["items"], depth + 1)
+            if "modules" in node:
+                slots = node["modules"]
+                if not isinstance(slots, list) or len(slots) > 4:
+                    raise LayoutError("每屏最多四个槽位")
+                for slot in slots:
+                    fields(slot, {"module", "source", "options", "data", "hidden"})
+    nodes(plan["items"])
+    for key, node in plan["overrides"].items():
+        if not isinstance(key, str) or not key or len(key) > 512:
+            raise LayoutError("无效的版面节点标识")
+        fields(node, {"source", "hidden", "options", "data"})
     return plan

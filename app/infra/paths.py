@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """数据目录解析：全程序唯一的写入点。
 
-规则（用户第 19 条：不留兼容层，只留一套最简单逻辑）：
+目录选择规则：
 
 1. 优先用「程序所在目录 / data」——绿色版，整个文件夹可以拷走。
 2. 那个目录不可写（例如装在 Program Files）时，退到 %LOCALAPPDATA%\\GroupReport。
@@ -48,13 +48,9 @@ def _writable(path: Path) -> bool:
 class DataPaths:
     root: Path
     uploads: Path
-    reports: Path
     cache: Path
     logs: Path
-    #: 候选包根目录：每次分析写 candidates/<report_id>/（candidates.json +
-    #: avatars/<file>）。取舍界面读它，导出时再按 plan 收窄。
-    candidates: Path
-    #: 取舍方案根目录：plans/<report_id>.json，用户在取舍界面每改一次就写一次。
+    #: Editable plans, separate from immutable analysis facts.
     plans: Path
     #: 导出产物目录：exports/<report_id>-<名字>.html / .png。
     #: 存在的唯一理由：**由服务端写盘**，不依赖浏览器把 blob 存到哪个目录 ——
@@ -70,15 +66,15 @@ class DataPaths:
 
     @property
     def analyses(self) -> Path:
-        """Authoritative v2 snapshots; legacy reports remain during migration."""
+        """Authoritative analysis snapshots."""
         return self.root / "analyses"
 
     def ensure(self) -> "DataPaths":
         for folder in (
             self.root,
             self.uploads,
-            self.reports,
-            self.candidates,
+            self.analyses,
+            self.assets,
             self.plans,
             self.exports,
             self.cache,
@@ -91,8 +87,8 @@ class DataPaths:
         return {
             "root": str(self.root),
             "uploads": str(self.uploads),
-            "reports": str(self.reports),
-            "candidates": str(self.candidates),
+            "analyses": str(self.analyses),
+            "assets": str(self.assets),
             "plans": str(self.plans),
             "exports": str(self.exports),
             "cache": str(self.cache),
@@ -106,10 +102,8 @@ def _build(root: Path, portable: bool) -> DataPaths:
     return DataPaths(
         root=root,
         uploads=root / "uploads",
-        reports=root / "reports",
         cache=root / "cache",
         logs=root / "logs",
-        candidates=root / "candidates",
         plans=root / "plans",
         exports=root / "exports",
         db=root / "groupreport.db",

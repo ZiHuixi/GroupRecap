@@ -1,4 +1,4 @@
-"""Analysis v2 data contract and deterministic value validation."""
+"""Analysis data contract and deterministic value validation."""
 from __future__ import annotations
 
 import hashlib
@@ -8,7 +8,6 @@ import re
 from .schemas import supports, validate_measure
 from typing import Any, Literal, TypedDict
 
-ANALYSIS_VERSION = 2
 
 
 class Cell(TypedDict, total=False):
@@ -39,7 +38,6 @@ class ItemResult(TypedDict, total=False):
 
 
 class Analysis(TypedDict, total=False):
-    version: int
     analysisId: str
     createdAt: str
     addressing: str
@@ -105,8 +103,8 @@ def validate_cell(cell: dict) -> None:
 def validate_analysis(analysis: dict, *, catalog=None) -> None:
     from .registry import ITEMS_BY_ID
     catalog = ITEMS_BY_ID if catalog is None else catalog
-    if not isinstance(analysis, dict) or type(analysis.get("version")) is not int or analysis["version"] != ANALYSIS_VERSION:
-        raise ValueError("Unsupported analysis format revision")
+    if not isinstance(analysis, dict) or "version" in analysis:
+        raise ValueError("Invalid analysis contract")
     if not isinstance(analysis.get("analysisId"), str) or not analysis["analysisId"]:
         raise ValueError("Analysis identity is required")
     roster = analysis.get("roster")

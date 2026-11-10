@@ -1,4 +1,4 @@
-// 版式（plan）的前端纯函数层。后端契约在 app/render/layout.py（LAYOUT_VERSION = 3）。
+// 版式（plan）的前端纯函数层。后端契约在 app/compose/expand.py。
 //
 // 这一层只做「内存里的版式树怎么改」，不做请求、不碰 DOM、不认识任何具体模块 id。
 // 组件拿它改完直接 POST /api/plan/{id} 存盘、POST /api/layout/{id} 要新屏树。
@@ -26,18 +26,8 @@ import type {
   PlanSlot
 } from '../types'
 
-/** 「记住上次选择」的本地键。旧的 v1 键不再读——它的存档形状已经作废。 */
-export const REMEMBER_KEY = 'groupreport.plan.v3'
-
-/**
- * plan 的结构版本。**必须**等于 app/render/layout.py 的 LAYOUT_VERSION。
- *
- * 只写这一处：以前 emptyPlan / normalizePlan 各写一个 3，toCustom 写 4，
- * 于是「新建的空 plan」和「物化出来的树」版本号对不上，落盘后再读回来
- * 分不清哪份是新的。后端 normalize_plan 不认传入的 version（一律盖成
- * LAYOUT_VERSION），所以它没炸过，但那是碰巧 —— 这里对齐。
- */
-export const PLAN_VERSION = 4
+/** 记住编辑计划的本地键。 */
+export const REMEMBER_KEY = 'groupreport.plan'
 
 /** 与后端对齐的上限（layout.py 的 MAX_SCENES / MAX_DEPTH / MAX_SLOT_MODULES）。 */
 export const MAX_SCENES = 120
@@ -63,7 +53,7 @@ export function rowKey(row: BoardEntry): string {
 
 /** 空 plan 的规范形状（layout.py 的 normalize_plan 对空输入给的就是这个）。 */
 export function emptyPlan(theme = ''): Plan {
-  return { version: PLAN_VERSION, theme, mode: 'default', overrides: {} }
+  return { theme, mode: 'default', overrides: {} }
 }
 
 /** 值级操作是不是空的（等价于「这一处没改过」）。 */
@@ -99,7 +89,6 @@ export function normalizePlan(raw: unknown, theme = ''): Plan {
   const o = raw && typeof raw === 'object' ? (raw as Record<string, any>) : {}
   const mode = o.mode === 'custom' ? 'custom' : 'default'
   const plan: Plan = {
-    version: PLAN_VERSION,
     theme: typeof o.theme === 'string' && o.theme ? o.theme : theme,
     mode,
     overrides: {}
@@ -110,6 +99,7 @@ export function normalizePlan(raw: unknown, theme = ''): Plan {
       const entry = ov[key]
       if (!entry || typeof entry !== 'object') continue
       const out: PlanOverride = {}
+      if (typeof entry.source === 'string' && entry.source) out.source = entry.source
       const data = (entry as any).data
       if (data && typeof data === 'object') out.data = { ...data } as PlanOps
       const options = (entry as any).options
@@ -117,7 +107,7 @@ export function normalizePlan(raw: unknown, theme = ''): Plan {
         out.options = { ...options }
       }
       if ((entry as any).hidden === true) out.hidden = true
-      if (out.data || out.options || out.hidden) plan.overrides![key] = out
+      if (out.source || out.data || out.options || out.hidden) plan.overrides![key] = out
     }
   }
   if (mode === 'custom' && Array.isArray(o.items)) {
@@ -133,9 +123,10 @@ function cleanNode(raw: unknown): PlanNode | null {
   const group = typeof o.group === 'string' ? o.group : ''
   const rawItems = Array.isArray(o.items) ? o.items : []
   //: 判定只看形状：有 items 的就是分段（可以是匿名分段，group 留空）。
-  if (group || rawItems.length) {
+  if (group || Array.isArray(o.items)) {
     const items = rawItems.map(cleanNode).filter((x: any): x is PlanNode => !!x)
     const node: any = { items }
+    if (typeof o.id === 'string') node.id = o.id
     if (group) node.group = group
     const motion = cleanMotion(o.motion)
     if (motion) node.motion = motion
@@ -174,16 +165,11 @@ function cleanScreen(raw: Record<string, any>): PlanScreen | null {
     if (typeof raw.source === 'string' && raw.source) out.source = raw.source
   } else {
     if (typeof raw.background === 'string' && raw.background) out.background = raw.background
-    const slots: (string | PlanSlot)[] = []
+    const slots: PlanSlot[] = []
     if (Array.isArray(raw.modules)) {
       for (const entry of raw.modules) {
-        if (typeof entry === 'string') {
-          if (entry) slots.push(entry)
-          continue
-        }
         if (!entry || typeof entry !== 'object') continue
         const slot: PlanSlot = { module: String((entry as any).module || '') }
-        if (!slot.module) continue
         if (typeof (entry as any).source === 'string' && (entry as any).source) {
           slot.source = (entry as any).source
         }
@@ -201,7 +187,6 @@ function cleanScreen(raw: Record<string, any>): PlanScreen | null {
   }
   if (raw.data && typeof raw.data === 'object') out.data = { ...raw.data } as PlanOps
   if (raw.options && typeof raw.options === 'object') out.options = { ...raw.options }
-  if (Array.isArray(raw.slotNames)) out.slotNames = raw.slotNames.filter((x: unknown): x is string => typeof x === 'string')
   if (raw.hidden === true) (out as any).hidden = true
   return out
 }
@@ -308,7 +293,10 @@ export function materialize(scenes: LayoutScene[]): PlanNode[] {
 
   const flush = () => {
     if (!buffer.length) return
-    const node: PlanGroup = { items: buffer.map((x) => x.screen) }
+    const prefix = buffer[0].id.includes('/') ? buffer[0].id.slice(0, buffer[0].id.lastIndexOf('/')) : ''
+    const node: PlanGroup = { id: prefix, items: buffer.map((x) => ({
+      ...x.screen, id: prefix ? x.id.slice(prefix.length + 1) : x.id
+    })) }
     //: 段名照后端给的写回去，绝不伪造（旧代码会造 `custom-<屏id>` 假名）。
     //: 分段的动效归主题所有：只有用户在编辑器里改过某一段的动效时才写 `motion`，
     //: 否则写死名字会让主题以后调整默认动效时这份版式不跟着变。
@@ -342,13 +330,16 @@ export function screenFromScene(scene: LayoutScene): PlanScreen {
     const only = scene.modules[0]
     out.module = only ? only.module : ''
     if (only && only.source) out.source = only.source
+    if (only?.options) out.options = { ...only.options }
     if (only && !isBlankOps(only.ops)) out.data = { ...only.ops }
     return out
   }
   out.background = scene.background ? scene.background.module : ''
+  if (scene.background?.options) out.options = { ...scene.background.options }
   out.modules = scene.modules.map((inst) => {
     const slot: PlanSlot = { module: inst.module }
     if (inst.source) slot.source = inst.source
+    if (inst.options) slot.options = { ...inst.options }
     if (!isBlankOps(inst.ops)) slot.data = { ...inst.ops }
     return slot
   })
@@ -362,11 +353,10 @@ export function screenFromScene(scene: LayoutScene): PlanScreen {
  * 比反推出来的更可信，来回物化会把它们揉掉。
  */
 export function toCustom(plan: Plan, scenes: LayoutScene[]): Plan {
-  if (plan.mode === 'custom' && Array.isArray(plan.items) && plan.items.length) {
+  if (plan.mode === 'custom' && Array.isArray(plan.items)) {
     return { ...plan, mode: 'custom', items: plan.items.map(cloneNode) }
   }
   return {
-    version: PLAN_VERSION,
     theme: plan.theme || '',
     mode: 'custom',
     items: materialize(scenes)

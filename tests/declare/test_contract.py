@@ -13,27 +13,17 @@ from app.declare.sources import effective_keys
 
 
 def test_catalog_import_does_not_load_algorithms():
-    source = "import sys; import app.declare.registry; import app.declare.params; assert not any(n.startswith(('app.core', 'app.measure', 'jieba')) for n in sys.modules)"
+    source = "import sys; import app.declare.registry; import app.declare.params; assert not any(n.startswith(('app.measure.toolkit', 'app.measure', 'jieba')) for n in sys.modules)"
     subprocess.run([sys.executable, "-c", source], check=True)
 
 
-def test_all_existing_insights_survive_catalog_split():
-    original = json.loads((Path(__file__).resolve().parents[2] / "migration/catalog-baseline.json").read_text(encoding="utf-8"))
-    assert set(ITEMS_BY_ID) == {row["id"] for row in original}
-    for old in original:
-        new = ITEMS_BY_ID[old["id"]]
-        if old["id"] == "cmp.halfYear":
-            # Confirmed wording correction: retain the actual period-halving
-            # algorithm without implying January–June versus July–December.
-            assert new.name == "前半段 vs 后半段"
-            assert new.grade == old["tier"]
-        elif old["id"] == "cross.deadAirBond":
-            assert new.name == "高低冷场率对比"
-            assert new.grade == old["tier"]
-        else:
-            assert (new.name, new.desc, new.grade) == (old["name"], old["desc"], old["tier"])
-        assert "main" in new.outputs
-        effective_values(effective_keys(new))
+def test_all_declared_items_have_valid_parameters_and_main_output():
+    assert len(ITEMS_BY_ID) == 207
+    for item in ITEMS:
+        assert "main" in item.outputs
+        effective_values(effective_keys(item))
+    assert ITEMS_BY_ID["cmp.halfYear"].name == "前半段 vs 后半段"
+    assert ITEMS_BY_ID["cross.deadAirBond"].name == "高低冷场率对比"
 
 
 def test_double_subject_outputs_have_distinct_addresses():

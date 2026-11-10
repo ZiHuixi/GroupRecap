@@ -1,9 +1,8 @@
 // analysis: HTTP resource functions and their response readers.
-import type { BlockCatalog, BlockItem, BlockSpec, PersonCell, PersonDetail, PersonGroup, PersonList, PersonRow, PersonShape, PersonSpec, Report, Sender, TopWord, WordPair } from '../types'
-import { API_BASE, ApiError, asRecord, readError, requestJSON } from './http'
-import { looksLikeReport, streamProgress } from './reports'
-import type { ProgressEvent } from './reports'
-import { fetchAddressing } from './settings'
+import type { BlockCatalog, BlockItem, BlockSpec, PersonCell, PersonDetail, PersonList, Report, Sender, TopWord, WordPair } from '../types'
+import { API_BASE, ApiError, readError, requestJSON } from './http'
+import { streamProgress } from './progress'
+import type { ProgressEvent } from './progress'
 import type { Analysis, AnalysisBlocks, AnalysisCatalog, AnalysisPerson, AnalysisPersonGroup, AnalysisSummary, AnalysisTask, InputSettings, ItemParams, Member, Privacy } from '../types/analysis'
 
 type AnalysisOptions = { params?: ItemParams; inputSettings?: InputSettings; privacy?: Privacy; avatarZip?: File | null; avatarSource?: string }
@@ -32,7 +31,7 @@ export function cancelAnalysis(id: string): Promise<AnalysisTask> {
 }
 
 export function streamAnalysisProgress(id: string, onEvent: (event: ProgressEvent) => void, onError: (error: Error) => void): () => void {
-  return streamProgress(id, onEvent, onError, 'analysis')
+  return streamProgress(id, onEvent, onError)
 }
 
 export function fetchAnalyses(limit = 50): Promise<{ analyses: AnalysisSummary[] }> {
@@ -44,7 +43,7 @@ export function deleteAnalysis(id: string): Promise<{ analysisId: string; remove
 }
 
 function readAnalysis(value: Analysis, expectedId?: string): Analysis {
-  if (!value || value.version !== 2 || !value.analysisId || expectedId && value.analysisId !== expectedId || !Array.isArray(value.roster) || !value.measures || !value.results) {
+  if (!value || !value.analysisId || expectedId && value.analysisId !== expectedId || !Array.isArray(value.roster) || !value.measures || !value.results) {
     throw new ApiError('分析数据版本或标识不匹配')
   }
   return value
@@ -82,8 +81,8 @@ function arrayValue(value: unknown): Record<string, unknown>[] {
     : []
 }
 
-/** Assemble the existing report screen model from native v2 facts and read views. */
-export async function fetchNativeReport(id: string): Promise<Report | null> {
+/** Assemble the existing report screen model from analysis facts and read views. */
+export async function fetchReportView(id: string, top = 50): Promise<Report | null> {
   let analysis: Analysis
   try {
     analysis = await fetchAnalysis(id)
@@ -92,7 +91,7 @@ export async function fetchNativeReport(id: string): Promise<Report | null> {
     throw error
   }
   const [view, catalog, memberView] = await Promise.all([
-    fetchAnalysisBlocks(id, { output: '*', top: 5000 }),
+    fetchAnalysisBlocks(id, { output: '*', top }),
     fetchAnalysisCatalog(),
     fetchAnalysisRoster(id)
   ])
@@ -112,7 +111,7 @@ export async function fetchNativeReport(id: string): Promise<Report | null> {
       payload: payload as Record<string, unknown>
     }
   }
-  const blocks = { version: 3, order: Object.keys(items), items }
+  const blocks = { order: Object.keys(items), items }
   const memberNames = new Map(memberView.roster.map((member) => [member.pid, member.name]))
   const wordPayload = objectValue(items['word.cloud']?.payload)
   const asWords = (value: unknown): TopWord[] => arrayValue(value).map((word, index) => {
@@ -150,7 +149,7 @@ export async function fetchNativeReport(id: string): Promise<Report | null> {
   const name = group.name || '本群'
   const avatars: Record<string, string> = {}
   for (const member of memberView.roster) {
-    if (member.avatarRef) avatars[member.pid] = member.avatarRef + '.webp'
+    if (member.avatarRef) avatars[member.pid] = member.avatarRef
   }
   const rawWords = asWords(wordPayload.words)
   const dedupWords = asWords(objectValue(view.blocks['word.cloud']?.dedup).words)
@@ -158,7 +157,7 @@ export async function fetchNativeReport(id: string): Promise<Report | null> {
     analysis_id: id,
     meta: {
       group_name: name,
-      native_analysis: true,
+
       group_id: group.id,
       title: name + ' · 年度报告',
       days: group.selectedDays ?? group.days,
@@ -172,8 +171,7 @@ export async function fetchNativeReport(id: string): Promise<Report | null> {
         totalInput: checkValue('原始条数') || group.totalMessages,
         kept: checkValue('保留条数') || group.analyzedMessages,
         droppedTotal: checkValue('剔除条数'),
-        dropped,
-        bots: []
+        dropped
       },
       identity: { senders: memberView.roster.length },
       warnings: Object.entries(analysis.results)
@@ -182,6 +180,11 @@ export async function fetchNativeReport(id: string): Promise<Report | null> {
           + (state.status === 'failed' ? '：分析失败' : '：已跳过'))
     },
     blocks,
+    senders: memberView.roster.map(member => ({
+      key: member.pid, uin: analysis.addressing === 'uin' ? member.address : '', name: member.name,
+      aliases: member.aliases, message_count: member.messages, analyzed_messages: member.messages,
+      is_bot: analysis.measures['cross.botHuman']?.personal?.rows[member.pid]?.reasonCode === 'bot_account'
+    })),
     topWords: rawWords,
     topWordsNoRepeat: dedupWords,
     hourDistribution: distribution('time.hour', 24, (index) => String(index)),
@@ -192,10 +195,10 @@ export async function fetchNativeReport(id: string): Promise<Report | null> {
   return report
 }
 
-/** Assemble the existing report screen model from the authoritative Analysis v2 snapshot. */
-export async function fetchAnalysisReport(id: string): Promise<Report> {
-  const report = await fetchNativeReport(id)
-  if (!report) throw new ApiError('没有这份 Analysis v2 分析')
+/** Assemble the existing report screen model from the authoritative Analysis snapshot. */
+export async function fetchAnalysisReport(id: string, top = 50): Promise<Report> {
+  const report = await fetchReportView(id, top)
+  if (!report) throw new ApiError('没有这份 Analysis 分析')
   return report
 }
 
@@ -216,7 +219,7 @@ export interface AnalysisMemberView {
   avatars: Record<string, string>
 }
 
-/** Native member table input; bot labels come from the bot-human personal output. */
+/** Member table input; bot labels come from the bot-human personal output. */
 export async function fetchAnalysisMembers(id: string): Promise<AnalysisMemberView> {
   const analysis = await fetchAnalysis(id)
   const botRows = analysis.measures['cross.botHuman']?.personal?.rows ?? {}
@@ -224,7 +227,7 @@ export async function fetchAnalysisMembers(id: string): Promise<AnalysisMemberVi
   const senders = analysis.roster.map((member) => {
     const address = String(member.address || member.pid || '')
     const uin = analysis.addressing === 'uin' && /^[0-9]{5,12}$/.test(address) ? address : ''
-    if (member.avatarRef) avatars[String(member.pid)] = member.avatarRef + '.webp'
+    if (member.avatarRef) avatars[String(member.pid)] = member.avatarRef
     return {
       key: String(member.pid),
       uin,
@@ -250,10 +253,6 @@ export async function fetchAnalysisMembers(id: string): Promise<AnalysisMemberVi
   }
 }
 
-export function fetchAnalysisPerson(id: string, pid: string): Promise<AnalysisPerson> {
-  return requestJSON('/analysis/' + encodeURIComponent(id) + '/person/' + encodeURIComponent(pid))
-}
-
 export interface ReportWords {
   words: TopWord[]
   pairs: WordPair[]
@@ -261,10 +260,10 @@ export interface ReportWords {
 
 /** 热词 + 拼词建议（拼词微调面板的数据源）。pairs 只在本进程分析过该报告时才有。 */
 export async function fetchReportWords(id: string): Promise<ReportWords> {
-  const native = await fetchAnalysisBlocks(id, { items: ['word.cloud', 'word.pairs'], output: '*', top: 5000 })
+  const result = await fetchAnalysisBlocks(id, { items: ['word.cloud', 'word.pairs'], output: '*', top: 5000 })
   const names = new Map((await fetchAnalysisRoster(id)).roster.map((member) => [member.pid, member.name]))
-  const cloud = objectValue(native.blocks['word.cloud']?.main)
-  const pairs = objectValue(native.blocks['word.pairs']?.main)
+  const cloud = objectValue(result.blocks['word.cloud']?.main)
+  const pairs = objectValue(result.blocks['word.pairs']?.main)
   return {
     words: asWordsForApi(cloud.words, names),
     pairs: arrayValue(pairs.pairs).map((row) => ({
@@ -294,7 +293,7 @@ export async function mergeWords(
   id: string,
   payload: { word: string; groupId?: string; weight?: number }
 ): Promise<{ ok: boolean; id: number; word: string }> {
-  const res = await fetch(API_BASE + '/report/' + encodeURIComponent(id) + '/words/merge', {
+  const res = await fetch(API_BASE + '/analysis/' + encodeURIComponent(id) + '/words/merge', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ word: payload.word, group_id: payload.groupId ?? '', weight: payload.weight })
@@ -305,32 +304,7 @@ export async function mergeWords(
 }
 
 /* --------------------------------------------------------------- 取舍（plan） */
-// 三段流水线：POST /report 分析 → GET /candidates/{id} 浏览候选（top_n=200、头像外置）
-// → POST /plan/{id} 存取舍 → POST /export/{id} 落盘成正式报告。
-// plan 只存覆写字段，原始值永远在候选包里；值级只有 name 与 display。
-
-/** 取候选包：与正式报告同形，差别只有 top_n=200 和 avatars 是文件名（走 avatarUrl）。 */
-export async function fetchCandidates(id: string): Promise<Report> {
-  const res = await fetch(API_BASE + '/candidates/' + encodeURIComponent(id))
-  if (!res.ok) throw new ApiError(await readError(res), res.status)
-  let data: unknown
-  try {
-    data = await res.json()
-  } catch {
-    //: 静态托管会把 404 兜成 index.html，JSON.parse 在这里就炸了 —— 报同一句话。
-    throw new ApiError('候选包不存在（可能已经删除，或者分析还没跑完）')
-  }
-  if (looksLikeReport(data)) return data as Report
-  throw new ApiError('候选包不存在（可能已经删除，或者分析还没跑完）')
-}
-
-/**
- * 分析项目录（207 项 / 23 域）。取舍页的项级开关全靠这一份渲染，
- * 前端不硬编码任何分析项 —— 加一项只改 Python 清单（app/core/insights/meta.py）。
- *
- * 坏数据一律按空处理而不是抛：这项能力缺了，取舍页只把「分析项」区藏起来，
- * 榜级取舍照常工作。
- */
+// 分析项目录由当前声明提供。
 export async function fetchBlocks(): Promise<BlockCatalog> {
   let res: Response
   try {
@@ -374,400 +348,70 @@ function normalizeBlocks(raw: unknown): BlockCatalog {
       tier: String(x.tier ?? ''),
       order: Number(x.order) || 0,
       scope: String(x.scope ?? ''),
-      attach: Boolean(x.attach),
-      layer: String(x.layer ?? ''),
-      cost: String(x.cost ?? ''),
-      designUnit: String(x.designUnit ?? ''),
       trial: x.trial === true,
-      ...(x.outputs && typeof x.outputs === 'object' && !Array.isArray(x.outputs)
-        ? { outputs: x.outputs as BlockSpec['outputs'] }
-        : {})
+      outputs: x.outputs as BlockSpec['outputs']
     }))
     .filter((x) => x.key)
-  //: 设计单元目录：老后端没有这一段时给空数组（取舍页据此判断「能不能判兼容」）。
-  const unitRows = Array.isArray(data.units) ? data.units : []
-  const units = unitRows
-    .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
-    .map((x) => ({
-      id: String(x.id ?? ''),
-      prim: String(x.prim ?? ''),
-      name: String(x.name ?? x.id ?? ''),
-      form: String(x.form ?? ''),
-      why: String(x.why ?? '')
-    }))
-    .filter((x) => x.id)
   return {
-    version: Number(data.version) || 1,
     domains,
-    units,
     items
   }
 }
 
 /** 候选包里的头像地址。name 是候选包 avatars 里的文件名（形如 a0001.webp）。 */
 export function avatarUrl(id: string, name: string): string {
-  return API_BASE + '/avatar/' + encodeURIComponent(id) + '/' + encodeURIComponent(name)
+  return API_BASE + '/analysis/' + encodeURIComponent(id) + '/assets/' + encodeURIComponent(name)
 }
 
-/* ------------------------------------------------------------ 个人页读取 */
-// Personal pages require an Analysis v2 snapshot. Configured key/hmac addressing
-// uses the server projection of that snapshot to preserve address generation.
-
-function numOrNull(value: unknown): number | null {
-  if (value === null || value === undefined) return null
-  const n = Number(value)
-  return Number.isFinite(n) ? n : null
+/* ------------------------------------------------------------ 个人页展示 */
+// 将唯一的个人视图映射为页面卡片；不接受其他文件或字段格式。
+function personGroup(group: AnalysisPersonGroup): PersonList['group'] {
+  return { name: group.name, id: group.id, total_messages: group.scopeMessages,
+    input_messages: group.totalMessages, analyzed_messages: group.analyzedMessages,
+    people: group.people, days: group.selectedDays,
+    range: { start: group.selectedRange[0], end: group.selectedRange[1] } }
 }
 
-function numArray(value: unknown, length: number): number[] {
-  const list = Array.isArray(value) ? value : []
-  const out: number[] = []
-  for (let i = 0; i < length; i += 1) {
-    const n = Number(list[i])
-    out.push(Number.isFinite(n) && n > 0 ? n : 0)
-  }
-  return out
-}
-
-function readPersonSpecs(value: unknown): PersonSpec[] {
-  const rows = Array.isArray(value) ? value : []
-  return rows
-    .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
-    .map((x) => ({
-      id: String(x.id ?? ''),
-      name: String(x.name ?? ''),
-      unit: String(x.unit ?? ''),
-      prim: String(x.prim ?? ''),
-      scope: String(x.scope ?? ''),
-      domain: String(x.domain ?? ''),
-      domain_name: String(x.domain_name ?? x.domain ?? ''),
-      tier: String(x.tier ?? ''),
-      sort: String(x.sort ?? 'desc'),
-      minN: Number(x.minN) || 0,
-      desc: String(x.desc ?? ''),
-      design_unit: String(x.design_unit ?? ''),
-      note: String(x.note ?? '')
-    }))
-    .filter((x) => x.id)
-}
-
-function readPersonCells(value: unknown): PersonCell[] {
-  const rows = Array.isArray(value) ? value : []
-  return rows
-    .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
-    .map((x) => {
-      const cell: PersonCell = { id: String(x.id ?? ''), v: numOrNull(x.v) }
-      if (x.rank !== null && x.rank !== undefined) cell.rank = Number(x.rank) || 0
-      if (x.of !== null && x.of !== undefined) cell.of = Number(x.of) || 0
-      if (x.avg !== null && x.avg !== undefined) cell.avg = Number(x.avg)
-      if (x.n !== null && x.n !== undefined) cell.n = numOrNull(x.n)
-      if (x.d !== null && x.d !== undefined) cell.d = String(x.d)
-      if (x.x && typeof x.x === 'object') cell.x = x.x as Record<string, unknown>
-      return cell
-    })
-    .filter((x) => x.id)
-}
-
-function readPersonShape(value: unknown): PersonShape | null {
-  const raw = (value && typeof value === 'object' ? value : null) as Record<string, unknown> | null
-  if (!raw) return null
-  const hour = numArray(raw.hour, 24)
-  const week = numArray(raw.week, 7)
-  if (!hour.some(Boolean) && !week.some(Boolean)) return null
-  return { hour, week }
-}
-
-function readPersonRow(value: unknown): PersonRow {
-  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
-  const volume = (raw.volume_rank && typeof raw.volume_rank === 'object' ? raw.volume_rank : null) as
-    | Record<string, unknown>
-    | null
-  return {
-    address: String(raw.address ?? ''),
-    key: String(raw.key ?? ''),
-    uin: String(raw.uin ?? ''),
-    name: String(raw.name ?? raw.uin ?? '未知'),
-    aliases: Array.isArray(raw.aliases) ? raw.aliases.map(String) : [],
-    messages: Number(raw.messages) || 0,
-    share: Number(raw.share) || 0,
-    volume_rank: volume
-      ? {
-          rank: Number(volume.rank) || 0,
-          of: Number(volume.of) || 0,
-          value: Number(volume.value) || 0,
-          display: String(volume.display ?? '')
-        }
-      : null
-  }
-}
-
-function nativeAddressing(value: string): string {
-  return value === 'alias' ? 'key' : 'uin'
-}
-
-function readNativeGroup(value: AnalysisPersonGroup | undefined, people: number): PersonGroup {
-  const group = value ?? {
-    name: '', id: '', range: [], selectedRange: [], days: 0, selectedDays: 0,
-    totalMessages: 0, scopeMessages: 0, analyzedMessages: 0, people
-  }
-  const selected = group.selectedRange.length ? group.selectedRange : group.range
-  return {
-    name: group.name,
-    id: group.id,
-    title: (group.name || '本群') + ' · 年度报告',
-    range: {
-      start: selected[0] ?? '',
-      end: selected[selected.length - 1] ?? '',
-      days: group.selectedDays || group.days
-    },
-    total_messages: group.scopeMessages,
-    input_messages: group.totalMessages,
-    analyzed_messages: group.analyzedMessages,
-    people,
-    days: group.selectedDays || group.days
-  }
-}
-
-function readNativePerson(member: Member, total: number): PersonRow {
-  const address = String(member.address || member.pid || '')
-  const uin = /^[0-9]{5,12}$/.test(address) ? address : ''
-  return {
-    address,
-    key: String(member.pid || address),
-    uin,
-    name: String(member.name || uin || '未知'),
-    aliases: Array.isArray(member.aliases) ? member.aliases.map(String) : [],
-    messages: Number(member.messages) || 0,
-    share: total ? Number(((Number(member.messages) || 0) / total).toFixed(4)) : 0,
-    volume_rank: member.volumeRank
-      ? {
-          rank: Number(member.volumeRank) || 0,
-          of: 0,
-          value: Number(member.messages) || 0,
-          display: Number(member.messages || 0).toLocaleString('zh-CN') + ' 条'
-        }
-      : null
-  }
-}
-
-async function nativeRoster(id: string): Promise<Awaited<ReturnType<typeof fetchAnalysisRoster>> | null> {
-  const [roster, addressing] = await Promise.all([fetchAnalysisRoster(id), fetchAddressing()])
-  return addressing.addressing === 'uin' ? roster : null
-}
-
-async function nativePersonList(id: string): Promise<PersonList | null> {
-  const raw = await nativeRoster(id)
-  if (!raw) return null
-  const roster = Array.isArray(raw.roster) ? raw.roster : []
-  return {
-    report_id: id,
-    addressing: nativeAddressing(raw.addressing),
-    count: roster.length,
-    group: readNativeGroup(raw.group, roster.length),
-    persons: roster.map((member, index) => {
-      const address = String(member.address || member.pid || '')
-      const uin = /^[0-9]{5,12}$/.test(address) ? address : ''
-      return {
-        pid: index,
-        address,
-        name: String(member.name || uin || '未知'),
-        uin,
-        count: Number(member.messages) || 0
-      }
-    }).filter((row) => row.address)
-  }
-}
-
-function nativeCell(
-  itemId: string,
-  value: Record<string, unknown>,
-  ranking: { rank?: number | null; of?: number; avg?: number } | undefined,
-  spec: PersonSpec
-): PersonCell {
-  const cell: PersonCell = { id: itemId, v: numOrNull(value.v) }
-  if (ranking && ranking.rank !== null && ranking.rank !== undefined) {
-    cell.rank = Number(ranking.rank) || 0
-    cell.of = Number(ranking.of) || 0
-    cell.avg = Number(ranking.avg)
-  }
-  if (value.n !== undefined) cell.n = numOrNull(value.n)
-  if (value.d !== undefined) cell.d = String(value.d)
-  if (value.x && typeof value.x === 'object' && !Array.isArray(value.x)) {
-    cell.x = value.x as Record<string, unknown>
-  }
-  if (!cell.d) {
-    const state = String(value.state || '')
-    if (state === 'insufficient') cell.d = '需要 ' + spec.minN + ' 个样本，目前 ' + (cell.n ?? 0) + ' 个'
-    else if (state === 'not_applicable') cell.d = '不适用'
-    else if (state === 'not_computed') cell.d = '这一项还没有计算'
-    else if (state === 'skipped') cell.d = '这一项已跳过'
-    else if (state === 'failed') cell.d = '这一项分析失败'
-  }
-  return cell
-}
-
-async function nativePersonDetail(id: string, address: string): Promise<PersonDetail | null> {
-  if (!await nativeRoster(id)) return null
-  const raw: AnalysisPerson = await fetchAnalysisPerson(id, address)
-  const specs: PersonSpec[] = raw.items.map((item) => ({
-    id: item.itemId,
-    name: item.name,
-    unit: item.unit,
-    prim: item.prim,
-    scope: 'person',
-    domain: item.domain,
-    domain_name: item.domainName,
-    tier: item.tier,
-    sort: item.sort,
-    minN: item.minN,
-    desc: item.desc,
-    design_unit: item.designUnit,
-    note: item.note
-  }))
-  const cells = raw.items.map((item, index) => nativeCell(
-    item.itemId,
-    (raw.cells[item.itemId]?.[item.outputId] ?? { state: 'not_computed' }) as Record<string, unknown>,
-    raw.rankings[item.itemId]?.[item.outputId],
-    specs[index]
-  ))
-  const person = readNativePerson(raw.person, raw.group.analyzedMessages)
-  if (person.volume_rank) person.volume_rank.of = raw.group.people
-  return {
-    report_id: id,
-    addressing: nativeAddressing(raw.addressing),
-    group: readNativeGroup(raw.group, raw.group.people),
-    person,
-    items: specs,
-    cells,
-    group_items: raw.groupItems as Record<string, Record<string, unknown>>,
-    shape: readPersonShape(raw.shape),
-    address: person.address
-  }
-}
-
-/**
- * 这份报告有哪些人。
- *
- * 只回「pid + 地址 + 名字 + 条数」：2000 人的完整切片太大，而名单只需要可点的入口。
- */
 export async function fetchPersons(id: string): Promise<PersonList> {
-  const native = await nativePersonList(id)
-  if (native) return native
-  let res: Response
-  try {
-    res = await fetch(API_BASE + '/persons/' + encodeURIComponent(id))
-  } catch {
-    throw new ApiError('连不上后端服务')
-  }
-  if (!res.ok) throw new ApiError(await readError(res), res.status)
-  let data: unknown
-  try {
-    data = await res.json()
-  } catch {
-    //: 静态托管会把 404 兜成 index.html，JSON.parse 在这里就炸 —— 报同一句话。
-    throw new ApiError('个人页切片读不出来（可能已删除，或者分析还没跑完）')
-  }
-  const raw = (data ?? {}) as Record<string, unknown>
-  const rows = Array.isArray(raw.persons) ? raw.persons : []
-  return {
-    report_id: String(raw.report_id ?? id),
-    addressing: String(raw.addressing ?? ''),
-    count: Number(raw.count) || 0,
-    group: asRecord(raw.group) as PersonList['group'],
-    persons: rows
-      .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
-      .map((x) => ({
-        pid: Number(x.pid) || 0,
-        address: String(x.address ?? ''),
-        name: String(x.name ?? x.uin ?? '未知'),
-        uin: String(x.uin ?? ''),
-        count: Number(x.count) || 0
-      }))
-      .filter((x) => x.address)
-  }
+  const view = await requestJSON<{analysisId: string; addressing: string; group: AnalysisPersonGroup; members: Member[]}>(
+    '/analysis/' + encodeURIComponent(id) + '/members')
+  return { report_id: view.analysisId, addressing: view.addressing, group: personGroup(view.group),
+    count: view.members.length, persons: view.members.map(member => ({
+      pid: member.pid, address: member.address, name: member.name, avatarRef: member.avatarRef,
+      uin: view.addressing === 'uin' ? member.address : '', count: member.messages
+    })) }
 }
 
-function readPersonDetail(data: unknown, id: string): PersonDetail {
-  const raw = (data ?? {}) as Record<string, unknown>
-  const groupItems = (raw.group_items && typeof raw.group_items === 'object' ? raw.group_items : {}) as
-    Record<string, Record<string, unknown>>
-  const detail: PersonDetail = {
-    report_id: String(raw.report_id ?? id),
-    addressing: String(raw.addressing ?? ''),
-    group: asRecord(raw.group) as PersonDetail['group'],
-    person: readPersonRow(raw.person),
-    items: readPersonSpecs(raw.items),
-    cells: readPersonCells(raw.cells),
-    group_items: groupItems,
-    shape: readPersonShape(raw.shape)
-  }
-  const address = String(raw.address ?? '')
-  if (address) detail.address = address
-  return detail
+function personDetail(view: AnalysisPerson): PersonDetail {
+  const member = view.person
+  const cells: PersonCell[] = view.items.map(item => {
+    const raw = view.cells[item.itemId][item.outputId]
+    const cell = raw as Record<string, unknown>
+    const rank = view.rankings[item.itemId]?.[item.outputId]
+    const reasons: Record<string, string> = { not_computed: '未计算', skipped: '已跳过', failed: '分析失败', no_result: '没有这项结果' }
+    return { id: item.itemId, v: typeof cell.v === 'number' ? cell.v : null,
+      n: typeof cell.n === 'number' ? cell.n : null,
+      d: String(cell.d || reasons[String(cell.state)] || ''), x: cell.x as Record<string, unknown> | undefined,
+      ...(rank?.rank != null ? { rank: rank.rank, of: rank.of, avg: rank.avg } : {}) }
+  })
+  return { report_id: view.analysisId, addressing: view.addressing, group: personGroup(view.group),
+    person: { address: member.address, key: member.pid, uin: view.addressing === 'uin' ? member.address : '',
+      name: member.name, aliases: member.aliases, avatarRef: member.avatarRef, messages: member.messages,
+      share: view.group.analyzedMessages ? member.messages / view.group.analyzedMessages : 0,
+      volume_rank: { rank: member.volumeRank || 0, of: view.group.people, value: member.messages, display: member.messages + ' 条' } },
+    items: view.items.map(item => ({ id: item.itemId, name: item.name, unit: item.unit, prim: item.prim,
+      scope: 'person', domain: item.domain, domain_name: item.domainName, tier: item.tier, sort: item.sort,
+      minN: item.minN, desc: item.desc, note: item.note })),
+    cells, shape: view.shape.hour || view.shape.week ? { hour: view.shape.hour || [], week: view.shape.week || [] } : null,
+    group_items: view.groupItems }
 }
 
-/**
- * 一个人的完整台账。
- *
- * @@address@@ 三档都认（明文 QQ 号 / 假名 / 摘要）：后端 find_person 会挨个比，
- * 所以用户直接把 QQ 号填进地址栏也能查到 —— 不必先知道这份报告用哪种寻址。
- */
 export async function fetchPerson(id: string, address: string): Promise<PersonDetail> {
-  const native = await nativePersonDetail(id, address)
-  if (native) return native
-  let res: Response
-  try {
-    res = await fetch(
-      API_BASE + '/persons/' + encodeURIComponent(id) + '/' + encodeURIComponent(address)
-    )
-  } catch {
-    throw new ApiError('连不上后端服务')
-  }
-  if (!res.ok) throw new ApiError(await readError(res), res.status)
-  let data: unknown
-  try {
-    data = await res.json()
-  } catch {
-    throw new ApiError('这张个人卡读不出来')
-  }
-  return readPersonDetail(data, id)
+  return personDetail(await requestJSON<AnalysisPerson>('/analysis/' + encodeURIComponent(id) + '/members/' + encodeURIComponent(address)))
 }
 
-/**
- * 用 QQ 号查个人卡。
- *
- * 为什么不直接拼 /persons/<id>/<号码>：hmac 档下地址是服务端算的摘要，密钥
- * 不在浏览器里。所以前端只提交「用户敲的号码」，换算交给后端 —— 这样同一套
- * 界面在三种寻址档下都能用。
- */
 export async function lookupPerson(id: string, uin: string): Promise<PersonDetail> {
-  const native = await nativeRoster(id)
-  if (native) {
-    const token = uin.trim()
-    const hit = native.roster.find((member) =>
-      member.address === token || member.pid === token || member.aliases.includes(token)
-    )
-    if (!hit) throw new ApiError('这份报告的范围内没有这个人', 404)
-    const detail = await nativePersonDetail(id, hit.pid)
-    if (!detail) throw new ApiError('这份报告的范围内没有这个人', 404)
-    return detail
-  }
-  let res: Response
-  try {
-    res = await fetch(API_BASE + '/persons/' + encodeURIComponent(id) + '/lookup', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ uin })
-    })
-  } catch {
-    throw new ApiError('连不上后端服务')
-  }
-  if (!res.ok) throw new ApiError(await readError(res), res.status)
-  let data: unknown
-  try {
-    data = await res.json()
-  } catch {
-    throw new ApiError('这张个人卡读不出来')
-  }
-  return readPersonDetail(data, id)
+  return personDetail(await requestJSON<AnalysisPerson>('/analysis/' + encodeURIComponent(id) + '/members/lookup', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ uin })
+  }))
 }

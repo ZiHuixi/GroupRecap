@@ -148,12 +148,12 @@ defineExpose({ expand })
       <label class="item-select">分析项 <select v-model="selected" aria-label="分析项" :disabled="busy || disabled"><option v-for="item in settings.items" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
       <p v-if="loading" class="tiny muted">正在读取参数…</p>
       <p v-if="hidden" class="tiny muted">部分词典位置已隐藏。不修改这些字段时，会沿用原设置；“使用默认参数”会明确重置它们。</p>
-      <ParamPanel v-if="!loading || groups.length" :key="selected" :groups="groups" :values="currentValues" :defaults="baseline" :disabled="busy || disabled" reset-label="整组撤销" :baseline-label="createMode ? '初始设置' : '当前分析'" :show-layer="false" @update:values="update" @reset-group="undoGroup" />
+      <ParamPanel v-if="!loading || groups.length" :key="selected" :groups="groups" :values="currentValues" :defaults="baseline" :disabled="busy || disabled" reset-label="整组撤销" :baseline-label="createMode ? '初始设置' : '当前分析'" @update:values="update" @reset-group="undoGroup" />
       <button class="btn btn-sm btn-ghost" :disabled="busy || loading || disabled" @click="defaults">所选项使用默认参数</button>
       <details class="report-scope"><summary>整份报告的消息范围与成员筛选</summary>
         <div v-if="showDates !== false" class="date-fields"><label>开始日期 <input v-model="start" type="date" :disabled="busy || disabled"></label><label>结束日期 <input v-model="end" type="date" :disabled="busy || disabled"></label></div>
         <p v-if="settings.inputSettingsRedacted" class="tiny muted">精确范围或成员标识已隐藏。未修改的设置会沿用原值；匿名成员可使用报告中的“群友”标识。</p>
-        <ParamPanel :groups="filterGroups" :values="filters" :defaults="settings.inputSettings.filters" :disabled="busy || disabled" reset-label="撤销筛选改动" baseline-label="当前分析" :show-layer="false" @update:values="updateFilters" @reset-group="undoFilters" />
+        <ParamPanel :groups="filterGroups" :values="filters" :defaults="settings.inputSettings.filters" :disabled="busy || disabled" reset-label="撤销筛选改动" baseline-label="当前分析" @update:values="updateFilters" @reset-group="undoFilters" />
       </details>
       <p v-if="error" class="item-error" role="alert">{{ error }}</p>
       <p v-if="created" class="tiny"><a :href="'#/select/' + encodeURIComponent(created)">新分析已生成，点击打开</a></p>

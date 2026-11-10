@@ -12,17 +12,17 @@
 用法（在 repo/ 下）：
 
     python templates/_toolkit/dataset/make_corpus.py            # 只造语料
-    python templates/_toolkit/dataset/make_corpus.py --report    # 再跑一遍流水线出报告
+    python templates/_toolkit/dataset/make_corpus.py --analysis    # 再跑一遍流水线出报告
 
 报告默认按 **private（原样）** 生成 —— 主题作者要在这份数据上看到所有分支，
 包括文件名、群名这些 `share` / `public` 档会抹掉的字段。想验脱敏后的样子：
 
-    python templates/_toolkit/dataset/make_corpus.py --report --privacy share --out /tmp/x
+    python templates/_toolkit/dataset/make_corpus.py --analysis --privacy share --out /tmp/x
 
 产物：
 
     corpus.json   合成导出（QCE 格式，能直接喂给 app.pipeline.run_analysis）
-    report.json   跑完流水线的报告（--report 才有）
+    analysis.json   跑完流水线的报告（--analysis 才有）
 
 两个文件都在 .gitignore 的例外里：templates/**/*.json 是放行的。
 """
@@ -779,58 +779,26 @@ def write_corpus(path: Path, messages: List[Dict[str, Any]]) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
-def build_report(corpus_path: Path, out_path: Path, privacy: str = "private") -> Dict[str, Any]:
-    """跑真实流水线。这里**不复制任何逻辑** —— 报告长什么样由产品代码说了算。
-
-    `privacy` 决定这份数据包走哪一档裁剪。**默认 private（原样）**，因为主题作者
-    要在数据包上看到**所有**分支：`share` / `public` 档会把文件名抹成空串、把群名
-    换成空值，作者照着这种数据写完主题，一上真实报告就发现「文件名那一行根本不显示」。
-    想验脱敏后的样子，显式传 `--privacy share` / `--privacy public` 另存一份。
-    """
-
-    from app.pipeline import AnalyzeOptions, run_analysis
-
-    options = AnalyzeOptions(
-        #: 不联网：头像一律不取。主题画头像靠 QQ_STAGE.avatarUrl，没有就画首字，
-        #: 开发主题时这正好能看出「没头像」这条分支对不对。
-        with_avatars=False,
-        avatar_source="none",
-        #: 候选包是给「取舍页」用的，主题开发用不上，白造一份还占体积。
-        with_candidates=False,
-        with_wordpairs=True,
-        with_memes=True,
-        with_chains=True,
-        with_short_memes=True,
-        with_numeric=True,
-        with_repeats=True,
-        with_emoji=True,
-        #: bot 识别开着但**不剔除**：cross.botHuman 要看到机器人才有数。
-        drop_bots=False,
-        privacy_mode=privacy,
-        title=GROUP_NAME + " · 年度报告",
-    )
-    run_analysis(str(corpus_path), options=options, report_id="dataset01", output_path=str(out_path))
-    report = json.loads(out_path.read_text(encoding="utf-8"))
-
-    # ---- 去敏收尾：把可能带上「造这份数据那台机器」的字段抹掉。
-    #: source_file 记的是语料文件的绝对路径，会漏出开发机的目录结构。
-    meta = report.get("meta")
-    if isinstance(meta, dict):
-        meta["source_file"] = "corpus.json（合成语料）"
-        meta["group_avatar"] = ""
-        meta["group_id"] = GROUP_ID
-        meta["group_name"] = GROUP_NAME
-        meta["title"] = GROUP_NAME + " · 年度报告"
-        #: timings 是真实耗时，每次跑都不一样；留着会让这份数据包逐字节不可复现，
-        #: 也没人靠它读主题。清成空字典，一眼看出「这不是某次运行的成绩单」。
-        meta["timings"] = {}
-    out_path.write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
-    return report
+def build_analysis(corpus_path, target, privacy):
+    from app.ingest.qce import load_export
+    from app.ingest.identity import build_identity_index
+    from app.ingest.privacy import PrivacyPolicy
+    from app.ingest.analysis_privacy import apply_analysis_privacy
+    from app.declare.privacy import schemas_for_analysis
+    from app.declare.analysis import validate_analysis
+    from app.measure.analysis import AnalysisSession
+    export = load_export(str(corpus_path))
+    snapshot = AnalysisSession(export, build_identity_index(export.messages), "toolkit-corpus").run("toolkit")
+    snapshot["createdAt"] = "2026-12-31T23:59:59+08:00"
+    snapshot = apply_analysis_privacy(snapshot, PrivacyPolicy.from_mode(privacy), schemas_for_analysis(snapshot))
+    validate_analysis(snapshot)
+    target.write_text(json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8")
+    return snapshot
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="生成主题开发用的合成语料与报告")
-    parser.add_argument("--report", action="store_true", help="顺带跑一遍流水线生成 report.json")
+    parser.add_argument("--analysis", action="store_true", help="顺带跑一遍流水线生成 analysis.json")
     parser.add_argument("--out", default=str(HERE), help="产物目录，默认是本文件所在目录")
     parser.add_argument("--seed", type=int, default=SEED, help="随机种子，默认 %d" % SEED)
     parser.add_argument(
@@ -849,12 +817,11 @@ def main() -> int:
     write_corpus(corpus_path, messages)
     print("语料 %d 条 -> %s（%d 字节）" % (len(messages), corpus_path.name, corpus_path.stat().st_size))
 
-    if args.report:
-        report_path = out / "report.json"
-        report = build_report(corpus_path, report_path, args.privacy)
-        items = report.get("blocks", {}).get("items", {})
-        have = sum(1 for row in items.values() if isinstance(row.get("payload"), dict))
-        print("报告 %d 字节，分析项有数据 %d / %d" % (report_path.stat().st_size, have, len(items)))
+    if args.analysis:
+        report_path = out / "analysis.json"
+        report = build_analysis(corpus_path, report_path, args.privacy)
+        have = sum(row["status"] == "ok" for row in report["results"].values())
+        print("分析 %d 字节，成功 %d / %d 项" % (report_path.stat().st_size, have, len(report["results"])))
     return 0
 
 

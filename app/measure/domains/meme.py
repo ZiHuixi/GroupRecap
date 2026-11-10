@@ -9,7 +9,7 @@
   * ``ctx.repeats``     —— ``RepeatResult``（复读三榜的原料）
 
 「梗」这一侧的展示口径只放「梗」与「通用短语」两类（接龙在接龙榜、模板是机器人
-话术、长尾分数低），与 ``app/render/report.py:_meme_payload`` 完全一致。
+话术、长尾分数低），由具名输出声明表达。
 """
 
 from __future__ import annotations

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""接龙（复读链）检测测试：app/core/chains.py。
+"""接龙（复读链）检测测试：app/measure/toolkit/chains.py。
 
 覆盖三块：
   * 归一化与数据结构（normalize_chain_text / Chain / ChainResult）
@@ -15,7 +15,7 @@ import json
 
 import pytest
 
-from app.core.chains import (
+from app.measure.toolkit.chains import (
     Chain,
     ChainOptions,
     ChainResult,

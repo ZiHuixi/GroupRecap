@@ -26,7 +26,7 @@ import pytest
 
 import app.infra.db as dbmod
 import app.infra.paths as paths_mod
-from app.infra.db import SCHEMA_VERSION, Database, get, init
+from app.infra.db import Database, get, init
 
 #: reports 表的 12 个业务列（不含主键 id）
 REPORT_COLUMNS = [
@@ -48,27 +48,10 @@ def _db(tmp_path: Path) -> Database:
     """新建一个已 migrate 的库。"""
 
     database = Database(tmp_path / "test.db")
-    database.migrate()
+    database.initialize()
     return database
 
 
-def _full_report(report_id: str = "r-1", **overrides):
-    payload = {
-        "id": report_id,
-        "file_name": "group_测试群_10090_20261027.json",
-        "group_name": "测试群",
-        "group_id": "10090",
-        "title": "测试群的年度报告",
-        "source_bytes": 8758,
-        "total_messages": 21,
-        "analyzed_messages": 19,
-        "json_path": "reports/r-1.json",
-        "json_bytes": 10563,
-        "generated_at": "2026-10-27T14:00:21+08:00",
-        "created_ts": 1793080000,
-    }
-    payload.update(overrides)
-    return payload
 
 
 # --------------------------------------------------------------- 建库与结构
@@ -87,19 +70,6 @@ def test_database_creates_parent_directory(tmp_path: Path) -> None:
     assert not target.exists()  # 构造本身不建库文件，migrate 才建
 
 
-def test_migrate_is_idempotent(tmp_path: Path) -> None:
-    """重复 migrate 不报错，始终返回当前 schema 版本，且不重复写版本行。"""
-
-    database = Database(tmp_path / "test.db")
-
-    assert database.migrate() == SCHEMA_VERSION
-    assert database.migrate() == SCHEMA_VERSION
-    assert database.migrate() == SCHEMA_VERSION
-
-    with database.connect() as conn:
-        rows = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchall()
-    assert len(rows) == 1
-    assert int(rows[0]["value"]) == SCHEMA_VERSION
 
 
 def test_connect_applies_pragmas(tmp_path: Path) -> None:
@@ -118,122 +88,23 @@ def test_connect_applies_pragmas(tmp_path: Path) -> None:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
 
 
-def test_schema_tables_and_indexes(tmp_path: Path) -> None:
-    """三张业务表与两个索引都在，列定义与预期一致。"""
-
-    database = _db(tmp_path)
-
-    with database.connect() as conn:
-        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        indexes = {
-            row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")
-        }
-        report_cols = [row[1] for row in conn.execute("PRAGMA table_info(reports)")]
-        lexicon_cols = [row[1] for row in conn.execute("PRAGMA table_info(lexicon)")]
-
-    assert {"meta", "reports", "lexicon"} <= tables
-    assert "idx_reports_created" in indexes
-    assert "idx_lexicon_group" in indexes
-    assert report_cols == ["id", *REPORT_COLUMNS]
-    assert lexicon_cols == ["id", "group_id", "word", "kind", "weight", "payload", "created_ts"]
 
 
 # --------------------------------------------------------------- reports
 
 
-def test_upsert_report_inserts_all_fields(tmp_path: Path) -> None:
-    """插入后 get_report 能原样读回全部 12 个业务列。"""
-
-    database = _db(tmp_path)
-    payload = _full_report()
-
-    database.upsert_report(payload)
-
-    row = database.get_report("r-1")
-    assert row is not None
-    for column in REPORT_COLUMNS:
-        assert row[column] == payload[column], column
-    assert row["id"] == "r-1"
 
 
-def test_upsert_report_same_id_updates_row(tmp_path: Path) -> None:
-    """同 id 再写是更新而不是新增；未给的字段被默认值覆盖（不是保留旧值）。"""
-
-    database = _db(tmp_path)
-    database.upsert_report(_full_report())
-    assert len(database.list_reports()) == 1
-
-    database.upsert_report({"id": "r-1", "title": "改过的标题"})
-
-    rows = database.list_reports()
-    assert len(rows) == 1
-    assert rows[0]["title"] == "改过的标题"
-    # 其余列回到 schema 默认值，这是 upsert 的既定行为，不是 bug
-    assert rows[0]["file_name"] == ""
-    assert rows[0]["group_name"] == ""
-    assert rows[0]["total_messages"] == 0
-    assert rows[0]["json_bytes"] == 0
 
 
-def test_upsert_report_default_created_ts_is_now(tmp_path: Path) -> None:
-    """不传 created_ts 时取当前时间；显式传入时原样保留。"""
-
-    database = _db(tmp_path)
-    before = int(time.time())
-
-    database.upsert_report({"id": "auto"})
-    database.upsert_report({"id": "fixed", "created_ts": 100})
-
-    auto = database.get_report("auto")
-    fixed = database.get_report("fixed")
-    assert before <= auto["created_ts"] <= int(time.time())
-    assert fixed["created_ts"] == 100
 
 
-def test_list_reports_orders_by_created_ts_desc(tmp_path: Path) -> None:
-    """列表按 created_ts 倒序，与插入顺序无关。"""
-
-    database = _db(tmp_path)
-
-    database.upsert_report({"id": "old", "created_ts": 100})
-    database.upsert_report({"id": "new", "created_ts": 900})
-    database.upsert_report({"id": "mid", "created_ts": 500})
-
-    assert [row["id"] for row in database.list_reports()] == ["new", "mid", "old"]
-    assert [row["id"] for row in database.list_reports(limit=2)] == ["new", "mid"]
 
 
-def test_list_reports_empty_and_limit_zero(tmp_path: Path) -> None:
-    """空库返回空列表；limit=0 返回空列表而不是报错。"""
-
-    database = _db(tmp_path)
-    assert database.list_reports() == []
-
-    database.upsert_report({"id": "r-1"})
-    assert database.list_reports(limit=0) == []
-    assert len(database.list_reports()) == 1
 
 
-def test_get_report_missing_returns_none(tmp_path: Path) -> None:
-    """不存在的 id 返回 None，不抛异常。"""
-
-    database = _db(tmp_path)
-
-    assert database.get_report("nope") is None
-    database.upsert_report({"id": "here"})
-    assert database.get_report("nope") is None
 
 
-def test_delete_report_returns_true_then_false(tmp_path: Path) -> None:
-    """删除已存在的报告返回 True，再删同一个 id 返回 False。"""
-
-    database = _db(tmp_path)
-    database.upsert_report(_full_report())
-
-    assert database.delete_report("r-1") is True
-    assert database.get_report("r-1") is None
-    assert database.delete_report("r-1") is False
-    assert database.list_reports() == []
 
 
 # --------------------------------------------------------------- lexicon
@@ -385,19 +256,6 @@ def test_settings_overwrite_and_defaults(tmp_path: Path) -> None:
     assert database.get_setting("missing", {"a": 1}) == {"a": 1}
 
 
-def test_all_settings_includes_schema_version(tmp_path: Path) -> None:
-    """all_settings 合并元信息与用户设置，schema_version 恒存在。"""
-
-    database = _db(tmp_path)
-    assert database.all_settings() == {"schema_version": SCHEMA_VERSION}
-
-    database.set_setting("theme", "dark")
-    database.set_setting("nums", [1, 2, 3])
-
-    settings = database.all_settings()
-    assert settings["schema_version"] == SCHEMA_VERSION
-    assert settings["theme"] == "dark"
-    assert settings["nums"] == [1, 2, 3]
 
 
 def test_get_setting_falls_back_on_broken_json(tmp_path: Path) -> None:
@@ -446,7 +304,7 @@ def test_get_auto_inits_from_paths(tmp_path: Path, monkeypatch) -> None:
 
     assert database.path == FakePaths.db
     assert FakePaths.db.exists()
-    assert database.get_setting("schema_version") == SCHEMA_VERSION
+    assert database.all_settings() == {}
     assert dbmod._DB is database
 
 
@@ -481,3 +339,12 @@ def test_concurrent_add_lexicon_keeps_single_row(tmp_path: Path) -> None:
     assert rows[0]["word"] == "并发词"
     assert 100 <= rows[0]["weight"] <= 104
     assert database.words_of() == ["并发词"]
+
+def test_initialize_is_idempotent_and_only_creates_active_tables(tmp_path):
+    database = _db(tmp_path)
+    database.set_setting("theme", "ring")
+    database.initialize()
+    assert database.get_setting("theme") == "ring"
+    with database.connect() as conn:
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert tables - {"sqlite_sequence"} == {"meta", "lexicon", "analysis_configs", "analysis_exports", "analysis_inputs"}

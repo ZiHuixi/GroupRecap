@@ -333,7 +333,7 @@ def _start_warm_up(logger) -> None:
 
     def _worker() -> None:
         try:
-            from .core import segment
+            from .measure.toolkit import segment
 
             seconds = segment.warm_up(set(segment.load_stopwords()))
             logger.info("分词器预热完成，用时 %.2fs", seconds)

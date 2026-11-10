@@ -200,7 +200,11 @@ def read_manifest(base: Path) -> Dict[str, Any]:
         raise TemplateError("%s 不是合法 JSON：%s" % (MANIFEST_NAME, exc)) from exc
     if not isinstance(manifest, dict):
         raise TemplateError("%s 必须是一个 JSON 对象" % MANIFEST_NAME)
-    return manifest
+    from ..compose.manifest import LayoutError, normalize_manifest
+    try:
+        return normalize_manifest(manifest)
+    except LayoutError as error:
+        raise TemplateError(str(error)) from None
 
 
 def _theme_colors(manifest: Mapping[str, Any]) -> Dict[str, str]:
@@ -229,49 +233,23 @@ def count_scenes(manifest: Mapping[str, Any]) -> int:
     roots = manifest.get("defaultPlan")
     if not isinstance(roots, list):
         return 0
-    seen: set = set()
-
-    def walk(group_id: str, depth: int) -> int:
-        if depth > 8 or group_id in seen:
-            return 0
-        seen.add(group_id)
-        group = groups.get(group_id)
-        if not isinstance(group, Mapping):
-            return 0
-        items = group.get("items")
-        if not isinstance(items, list):
+    def count(nodes, stack=()):
+        if len(stack) > 8:
             return 0
         total = 0
-        for item in items:
-            if not isinstance(item, Mapping):
+        for node in nodes:
+            if not isinstance(node, Mapping):
                 continue
-            if item.get("kind") == "group":
-                child = item.get("group")
-                if isinstance(child, str) and child:
-                    total += walk(child, depth + 1)
+            if "items" in node:
+                total += count(node["items"], stack)
+            elif node.get("group"):
+                group_id = node["group"]
+                if group_id not in stack:
+                    total += count(groups.get(group_id, {}).get("items", []), stack + (group_id,))
             else:
                 total += 1
         return total
-
-    return sum(
-        walk(str(item.get("group")), 0)
-        if isinstance(item, Mapping) and (item.get("kind") == "group" or item.get("group") or (
-            isinstance(item.get("items"), list) and not item.get("module")
-        ))
-        else 1
-        for item in roots
-        if isinstance(item, Mapping)
-    )
-
-
-def _source_name(value: Any) -> str:
-    if isinstance(value, str):
-        return value
-    if isinstance(value, Mapping):
-        item_id, output_id = value.get("itemId"), value.get("outputId")
-        if isinstance(item_id, str) and isinstance(output_id, str):
-            return item_id + "::" + output_id
-    return ""
+    return count(roots)
 
 
 def _module_row(module_id: str, spec: Any) -> Dict[str, Any]:
@@ -279,22 +257,18 @@ def _module_row(module_id: str, spec: Any) -> Dict[str, Any]:
 
     spec = spec if isinstance(spec, Mapping) else {}
     accepts = spec.get("accepts")
-    accepts = [_source_name(name) for name in accepts] if isinstance(accepts, list) else []
+    accepts = list(accepts) if isinstance(accepts, list) else []
     accepts = [name for name in accepts if name]
     inputs = spec.get("inputs")
-    inputs = {str(key): _source_name(value) for key, value in inputs.items()} if isinstance(inputs, Mapping) else {}
+    inputs = dict(inputs) if isinstance(inputs, Mapping) else {}
     inputs = {key: value for key, value in inputs.items() if value}
     options = spec.get("options")
     options = options if isinstance(options, Mapping) else {}
-    data = spec.get("ops", spec.get("data"))
+    data = spec.get("data")
     data = data if isinstance(data, Mapping) else {}
-    kind = spec.get("kind")
-    if not kind:
-        kind = "compatible" if accepts else "template"
     return {
         "id": module_id,
-        "kind": str(kind),
-        "tier": str(spec.get("span", spec.get("tier")) or ""),
+        "tier": str(spec.get("tier") or ""),
         "label": str(spec.get("name", spec.get("label")) or ""),
         "renderer": str(spec.get("renderer") or ""),
         "inputs": inputs,
@@ -314,7 +288,7 @@ def _slot_module_row(background_id: str, spec: Any) -> Dict[str, Any]:
     spec = spec if isinstance(spec, Mapping) else {}
     return {
         "id": background_id,
-        "tier": str(spec.get("span", spec.get("tier")) or ""),
+        "tier": str(spec.get("tier") or ""),
         "label": str(spec.get("name", spec.get("label")) or ""),
         "renderer": str(spec.get("renderer") or ""),
         "slots": [str(slot) for slot in spec.get("slots", []) if isinstance(slot, str)],
@@ -348,8 +322,6 @@ def _facade(template_id: str, manifest: Mapping[str, Any]) -> Dict[str, Any]:
         #: 是不是默认主题。前端拿它把「内置」那一个标出来，缺省 False。
         "default": bool(manifest.get("default")),
         "tagline": str(manifest.get("tagline") or ""),
-        "version": str(manifest.get("version") or ""),
-        "standard": str(manifest.get("formatVersion") or ""),
         "scenes": count_scenes(manifest),
         "modules": len(modules),
         "slotModules": len(slot_modules),
