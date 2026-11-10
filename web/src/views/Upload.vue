@@ -2,21 +2,23 @@
 // 上传页：拖入 QCE 导出（.json）+ 可选头像 zip。
 // 两条路径：
 //   1) 文件已经是 report.json（有 meta 与 senders）→ 本地直接解析，零后端，file:// 也能用；
-//   2) 原始 QCE 导出 → POST /api/report，订阅 SSE 进度，完成后拉报告。
+//   2) 原始 QCE 导出 → Analysis v2，订阅进度，再读取报告视图。
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { cancelReport, deleteReport, fetchReport, fetchReports, looksLikeReport, readFileText, streamProgress, uploadExport, type PrivacyMode, type ProgressEvent, type ReportSummary } from '../api/reports'
+import { deleteReport, fetchReport, fetchReports, looksLikeReport, readFileText, type PrivacyMode, type ProgressEvent, type ReportSummary } from '../api/reports'
+import { cancelAnalysis, fetchAnalysisCatalog, startAnalysis, streamAnalysisProgress } from '../api/analysis'
 import { fetchParamSchema } from '../api/params'
-import ParamPanel from '../components/edit/ParamPanel.vue'
+import ItemParametersBox from '../components/edit/ItemParametersBox.vue'
 //: reportId 特意跟本地的同名 ref 区分开：本地那个只记「这次上传产生的 id」，
 //: 而「打开上次的报告」要看 store 里当前真正载入的那份（可能来自历史列表 / 本地文件）。
 import { settings, setReport, groupName, dataSource, totalMessages, reportId as storeReportId } from '../store'
 import { bytes, num } from '../lib/format'
-import type { ParamGroup, ParamLayer } from '../types'
+import type { AnalysisParameters, InputSettings, ItemParams, JsonValue, ParameterSpec } from '../types/analysis'
 
 const router = useRouter()
 
 const jsonFile = ref<File | null>(null)
+const localReport = ref(false)
 const zipFile = ref<File | null>(null)
 const dragging = ref(false)
 const busy = ref(false)
@@ -28,19 +30,13 @@ const stage = ref('')
 const stageLog = ref<{ text: string; at: number }[]>([])
 const reportId = ref('')
 
-const autoSelect = ref(true)
-const useStopwords = ref(false)
-
 /* ---------------------------------------------------------------- 参数（§1.6） */
-// 注册表由后端出：126 个参数、每个自带重跑层。上传页只做一件事 ——
-// 分析**之前**就把这些旋钮摆出来，不用先跑一遍再改。
-const paramGroups = ref<ParamGroup[]>([])
-const paramValues = ref<Record<string, unknown>>({})
-const paramDefaults = ref<Record<string, unknown>>({})
-const paramLayers = ref<ParamLayer[]>([])
+const initialSettings = ref<AnalysisParameters | null>(null)
+const itemSpecs = ref<Record<string, ParameterSpec[]>>({})
+const itemParams = ref<ItemParams>({})
+const inputSettings = ref<InputSettings>({})
 const paramsLoading = ref(false)
 const paramsError = ref('')
-const showParams = ref(false)
 //: 时间窗是「第二道闸门」：后端 AnalyzeOptions.start_ms/end_ms 早就支持，
 //: 但 UI 一直没有入口（见 docs/audit/frontend-api-check.md 4.5）。留空 = 不限。
 const startDate = ref('')
@@ -84,7 +80,7 @@ let cancelStream: (() => void) | null = null
 const jsonSize = computed(() => (jsonFile.value ? bytes(jsonFile.value.size) : ''))
 const zipSize = computed(() => (zipFile.value ? bytes(zipFile.value.size) : ''))
 
-const canStart = computed(() => !!jsonFile.value && !busy.value && !dateRangeInvalid.value)
+const canStart = computed(() => !!jsonFile.value && !busy.value && !dateRangeInvalid.value && (!!initialSettings.value || localReport.value))
 
 //: 头像包这一行只在设置里选了「头像包」或「自动」时才出现 —— 接口档下它没有意义，
 //: 「不取头像」档下更不该诱导用户上传一个不会被用的文件。
@@ -96,7 +92,8 @@ const showZipRow = computed(() => settings.avatarSource === 'zip' || settings.av
 function avatarSourceForUpload(): string {
   if (zipFile.value) return 'zip'
   return settings.avatarSource
-}const pctText = computed(() => Math.round(progress.value * 100) + '%')
+}
+const pctText = computed(() => Math.round(progress.value * 100) + '%')
 
 function pickJson() {
   const input = document.createElement('input')
@@ -128,11 +125,16 @@ function acceptJson(file: File) {
     return
   }
   jsonFile.value = file
+  localReport.value = false
   // 已经是报告就立刻给个提示，用户就不用等后端了
   readFileText(file)
     .then((text) => {
       const data = JSON.parse(text)
-      if (looksLikeReport(data)) warnings.value = ['这个文件已经是 report.json，点击「开始分析」会直接本地打开（不经过后端）']
+      if (jsonFile.value !== file) return
+      if (looksLikeReport(data)) {
+        localReport.value = true
+        warnings.value = ['这个文件已经是 report.json，点击「开始分析」会直接本地打开（不经过后端）']
+      }
     })
     .catch(() => {
       /* 解析失败留给正式流程报错 */
@@ -237,7 +239,7 @@ function onProgress(evt: ProgressEvent) {
   if (typeof evt.progress === 'number' && Number.isFinite(evt.progress)) {
     progress.value = Math.max(progress.value, Math.min(1, evt.progress))
   }
-  if (evt.stage) stage.value = String(evt.stage)
+  if (evt.message) stage.value = String(evt.message)
   if (evt.message) log(String(evt.message))
   if (evt.error) {
     errorMsg.value = String(evt.error)
@@ -281,17 +283,26 @@ async function openSelect(item: ReportSummary) {
   await router.push('/select/' + encodeURIComponent(item.id))
 }
 
-/** 拉注册表 + 我的默认。失败不挡上传：只是没有面板，分析照旧用后端默认。 */
+/** Seed every item independently, retaining the user's saved starting settings. */
 async function loadParams() {
-  if (paramsLoading.value || paramGroups.value.length) return
+  if (paramsLoading.value || initialSettings.value) return
   paramsLoading.value = true
   paramsError.value = ''
   try {
-    const payload = await fetchParamSchema()
-    paramGroups.value = payload.groups
-    paramValues.value = { ...payload.defaults, ...payload.saved }
-    paramDefaults.value = { ...payload.defaults }
-    paramLayers.value = payload.layers
+    const [catalog, payload] = await Promise.all([fetchAnalysisCatalog(), fetchParamSchema()])
+    const values: ItemParams = {}
+    const specs: Record<string, ParameterSpec[]> = {}
+    for (const item of catalog.items) {
+      specs[item.id] = item.keys.map(key => catalog.params[key])
+      values[item.id] = Object.fromEntries(item.keys.map(key => [key, (payload.saved[key] ?? catalog.params[key].default) as JsonValue]))
+    }
+    const filters = { ...catalog.inputSettings.filters }
+    for (const spec of catalog.filters) {
+      if (spec.key in payload.saved) filters[spec.field] = payload.saved[spec.key] as boolean | number | string[]
+    }
+    itemSpecs.value = specs
+    initialSettings.value = { analysisId: '', values, items: catalog.items,
+      inputSettings: { ...catalog.inputSettings, filters }, inputSettingsRedacted: false, redactedParams: [], filters: catalog.filters }
   } catch (err) {
     paramsError.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -299,45 +310,10 @@ async function loadParams() {
   }
 }
 
-function onParams(next: Record<string, unknown>) {
-  paramValues.value = next
-  showParams.value = true
+function configure(params: ItemParams, input: InputSettings) {
+  itemParams.value = params
+  inputSettings.value = input
 }
-
-/** 「恢复默认」按组：把这一组里所有可写参数改回默认值。 */
-function resetGroup(group: string) {
-  const keys = new Set<string>()
-  for (const item of paramGroups.value) {
-    if (item.key !== group) continue
-    for (const spec of item.params) if (!spec.derived) keys.add(spec.key)
-  }
-  if (!keys.size) return
-  const next = { ...paramValues.value }
-  for (const key of keys) next[key] = paramDefaults.value[key]
-  onParams(next)
-}
-
-/** 只提交与默认不同的项：后端按注册表校验，没提到的项沿用默认。 */
-function paramOverrides(): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  const defaults = paramDefaults.value
-  for (const [key, value] of Object.entries(paramValues.value)) {
-    const base = defaults[key]
-    if (Array.isArray(value) || Array.isArray(base)) {
-      const left = Array.isArray(value) ? value.map(String) : []
-      const right = Array.isArray(base) ? base.map(String) : []
-      const same = left.length === right.length && left.every((item, i) => item === right[i])
-      if (!same) out[key] = value
-    } else if (typeof value === 'number' || typeof base === 'number') {
-      if (Number(value ?? 0) !== Number(base ?? 0)) out[key] = value
-    } else if ((value ?? '') !== (base ?? '')) {
-      out[key] = value
-    }
-  }
-  return out
-}
-
-const paramCount = computed(() => Object.keys(paramOverrides()).length)
 
 async function start() {
   if (!jsonFile.value || busy.value) return
@@ -374,26 +350,19 @@ async function start() {
   stage.value = '上传到后端'
   let id = ''
   try {
-    const handle = await uploadExport(jsonFile.value, {
+    const handle = await startAnalysis(jsonFile.value, {
       avatarZip: zipFile.value,
-      autoSelect: autoSelect.value,
-      useStopwords: useStopwords.value,
-      startDate: startDate.value,
-      endDate: endDate.value,
-      aiEnabled: settings.aiEnabled,
-      apiKey: settings.apiKey,
-      privacyMode: privacyMode.value,
-      params: { ...paramOverrides(), 'analyze.avatar_source': avatarSourceForUpload() }
+      avatarSource: avatarSourceForUpload(),
+      privacy: { mode: privacyMode.value },
+      params: itemParams.value,
+      inputSettings: { ...inputSettings.value,
+        startMs: startDate.value ? Date.parse(startDate.value + 'T00:00:00+08:00') : 0,
+        endMs: endDate.value ? Date.parse(endDate.value + 'T23:59:59.999+08:00') : 0 }
     })
-    id = handle.id
+    id = handle.analysisId
     reportId.value = id
     log('已上传，等待后端解析')
     progress.value = 0.08
-    if (handle.report) {
-      await openReport(handle.report, 'api', id, 'analyze')
-      busy.value = false
-      return
-    }
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : String(err)
     busy.value = false
@@ -401,7 +370,7 @@ async function start() {
   }
 
   // 3) 订阅进度
-  cancelStream = streamProgress(
+  cancelStream = streamAnalysisProgress(
     id,
     async (evt) => {
       onProgress(evt)
@@ -448,7 +417,7 @@ async function cancel() {
     //: 先告诉后端（它会在段边界停下），再断开 SSE。反过来做的话，断了流
     //: 后台还在跑，下一次上传会和上一个任务抢同一份 64 MiB 导出的内存。
     try {
-      await cancelReport(id)
+      await cancelAnalysis(id)
     } catch {
       //: 任务可能刚好跑完、或后端重启过（404）——都不该挡住用户关掉界面
     }
@@ -562,14 +531,6 @@ const hasLast = computed(() => dataSource.value !== 'none')
 
       <!-- 选项 -->
       <div class="options">
-        <label class="check">
-          <input v-model="autoSelect" type="checkbox" :disabled="busy" />
-          <span>自动选择时间范围</span>
-        </label>
-        <label class="check">
-          <input v-model="useStopwords" type="checkbox" :disabled="busy" />
-          <span>使用停用词表过滤热词</span>
-        </label>
         <span class="tiny muted">
           AI 文案：{{ settings.aiEnabled ? '已开启' : '未开启（可在设置页打开）' }}
         </span>
@@ -596,13 +557,13 @@ const hasLast = computed(() => dataSource.value !== 'none')
         </button>
         <span class="tiny muted">留空表示统计整份导出；填写后只保留这段时间内的消息。</span>
       </div>
-      <p v-if="dateRangeInvalid" class="tiny muted">起始日期晚于结束日期，已自动交换后再提交。</p>
+      <p v-if="dateRangeInvalid" class="tiny muted">起始日期晚于结束日期，请调整后再开始分析。</p>
 
       <!-- 隐私档：生成时生效，不是渲染时打码 -->
       <div class="privacy-box">
         <div class="privacy-head">
           <span class="privacy-label">隐私档</span>
-          <span class="tiny muted">选它就决定了 report.json 里有没有原始数据，改它要重新分析</span>
+          <span class="tiny muted">隐藏的字段不会写入分析文件；后续导出也可进一步收紧隐私。</span>
         </div>
         <div class="privacy-options">
           <label
@@ -622,32 +583,10 @@ const hasLast = computed(() => dataSource.value !== 'none')
       </div>
 
       <!-- 参数（§1.6）：分析之前就能摆旋钮，不用先跑一遍再改 -->
-      <details class="params-box" :open="showParams" @toggle="(e) => { showParams = (e.target as HTMLDetailsElement).open; void loadParams() }">
-        <summary class="params-head">
-          <span class="params-title">分析参数</span>
-          <span class="tiny muted">
-            {{ paramCount ? paramCount + ' 项与默认不同' : '默认设置就够用；想调梗/热词/接龙的口径再来' }}
-          </span>
-          <span v-if="paramsLoading" class="tiny muted">正在读注册表…</span>
-        </summary>
-        <div class="params-body">
-          <p v-if="paramsError" class="alert" role="alert">{{ paramsError }}</p>
-          <p v-else-if="!paramGroups.length && !paramsLoading" class="tiny muted">还没有读到参数注册表。</p>
-          <ParamPanel
-            v-else
-            :groups="paramGroups"
-            :values="paramValues"
-            :defaults="paramDefaults"
-            :layers="paramLayers"
-            :disabled="busy"
-            @update:values="onParams"
-            @reset-group="resetGroup"
-          />
-          <p class="tiny muted params-note">
-            这些参数只影响<strong>这一次分析</strong>；报告生成后也能在取舍页改（那里只重跑受影响的那几层）。
-          </p>
-        </div>
-      </details>
+      <p v-if="paramsLoading" class="tiny muted">正在读取分析参数…</p>
+      <p v-if="paramsError" class="alert" role="alert">{{ paramsError }} <button class="btn btn-sm" @click="loadParams">重试</button></p>
+      <ItemParametersBox v-if="initialSettings" :settings="initialSettings" :initial-specs="itemSpecs"
+        create-mode :show-dates="false" :disabled="busy" @configuration="configure" />
 
       <p v-if="errorMsg" class="alert" role="alert">{{ errorMsg }}</p>
       <p v-for="(w, i) in warnings" :key="i" class="notice">{{ w }}</p>

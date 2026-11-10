@@ -72,8 +72,12 @@ from ..infra import log as log_module
 from ..infra import paths as paths_module
 from ..infra import analysis_store
 from ..declare.analysis import validate_analysis
+from ..declare.registry import ITEMS_BY_ID
 from ..view.report import report as analysis_report
 from ..view.legacy_persons import persons as analysis_persons
+from ..compose.expand import expand as expand_analysis, LayoutError as NativeLayoutError
+from ..compose.normalize import normalize_plan as normalize_native_plan
+from ..deliver.analysis import render_analysis, legacy_scene
 from ..ingest.privacy import MODE_FIELDS
 from ..core import params as params_module
 from ..pipeline import (
@@ -154,6 +158,33 @@ def _native_snapshot(report_id, request=None):
         return snapshot
     except (ValueError, OSError, KeyError, TypeError):
         raise _bad("分析数据不兼容或已损坏，需要重新分析", 409) from None
+
+
+def _native_layout(snapshot, plan, template, viewport="deck"):
+    manifest = templates_module.read_manifest(templates_module.template_dir(template))
+    try:
+        layout = expand_analysis(manifest, snapshot, plan, viewport=viewport)
+    except NativeLayoutError as exc:
+        raise _bad(str(exc)) from exc
+    return manifest, layout
+
+
+def _native_html_export(report_id, request, template="", name=""):
+    from .analysis import export_html
+    plan = plans_module.read_plan(_paths(request).plans, report_id)
+    wanted = str(template or "").strip() or plans_module.plan_theme(plan) or templates_module.default_template()
+    return export_html(request, report_id, {"template": wanted, "plan": plan, "name": name or "年度报告"})
+
+
+def _normalize_editor_plan(payload, theme_id, report_id, request):
+    if isinstance(payload, Mapping) and payload.get("version") == 5:
+        if _native_snapshot(report_id, request) is None:
+            raise _bad("此版面需要新版分析数据")
+        try:
+            return normalize_native_plan(payload, theme_id)
+        except NativeLayoutError as exc:
+            raise _bad(str(exc)) from exc
+    return layout_module.normalize_plan(payload, theme_id)
 
 
 #: 只允许这些主机来源打「请退出」这种有副作用的本地接口。
@@ -871,6 +902,12 @@ async def get_avatar(report_id: str, name: str, request: Request) -> Response:
     白名单，任何别的东西（包括 uin）都拿不到文件，也不必担心路径穿越。
     """
 
+    snapshot = _native_snapshot(report_id, request)
+    if snapshot is not None:
+        from .analysis import _avatar_bytes
+        resource_id = name[:-5] if name.endswith(".webp") else name
+        return Response(_avatar_bytes(request, snapshot, resource_id), media_type="image/webp",
+                        headers={"Cache-Control": "private, max-age=86400"})
     path = candidates_module.avatar_path(_paths(request).candidates, report_id, name)
     if path is not None and path.is_file():
         try:
@@ -1031,6 +1068,10 @@ async def create_export(report_id: str, request: Request) -> Dict[str, Any]:
     if not _REPORT_ID_RE.match(str(report_id or "")):
         raise _bad("没有这个报告: %s" % report_id, 404)
     suffix, name, data = await _export_body(request)
+    if _native_snapshot(report_id, request) is not None:
+        from .analysis import save_client_export
+        record = save_client_export(request, report_id, suffix, data, name)
+        return dict(record, ok=True, dir=str(Path(record["path"]).parent), suffix=suffix)
     try:
         path = exports_module.write_export(
             _paths(request).exports, report_id, name, suffix, data
@@ -1062,6 +1103,9 @@ async def create_html_export(report_id: str, request: Request, name: str = Query
 
     if not _REPORT_ID_RE.match(str(report_id or "")):
         raise _bad("没有这个报告: %s" % report_id, 404)
+    if _native_snapshot(report_id, request) is not None:
+        record = _native_html_export(report_id, request, name=name)
+        return dict(record, ok=True, dir=str(Path(record["path"]).parent), suffix=".html")
     report = _load_report(report_id, request)
     html = _standalone_html(report)
     if html is None:
@@ -1094,7 +1138,13 @@ async def list_report_exports(report_id: str, request: Request) -> Dict[str, Any
 
     if not _REPORT_ID_RE.match(str(report_id or "")):
         raise _bad("没有这个报告: %s" % report_id, 404)
-    rows = exports_module.list_exports(_paths(request).exports, report_id)
+    if _native_snapshot(report_id, request) is not None:
+        rows = [dict(row, suffix="." + row["format"],
+                     modified=datetime.fromisoformat(row["createdAt"]).timestamp(),
+                     exists=Path(row["path"]).is_file())
+                for row in _database(request).list_analysis_exports(report_id)]
+    else:
+        rows = exports_module.list_exports(_paths(request).exports, report_id)
     return {"exports": rows, "dir": str(_paths(request).exports)}
 
 
@@ -1277,6 +1327,11 @@ async def get_html(report_id: str, request: Request) -> Response:
     不依赖后端写权限的兜底。
     """
 
+    if _native_snapshot(report_id, request) is not None:
+        from .analysis import preview_html
+        plan = plans_module.read_plan(_paths(request).plans, report_id)
+        wanted = plans_module.plan_theme(plan) or templates_module.default_template()
+        return preview_html(request, report_id, {"template": wanted, "plan": plan})
     report = _load_report(report_id, request)
     html = _standalone_html(report)
     if html is None:
@@ -2090,10 +2145,10 @@ async def save_plan(report_id: str, request: Request) -> Dict[str, Any]:
         }
 
     theme_id = plans_module.plan_theme(payload if isinstance(payload, Mapping) else None)
-    plan = layout_module.normalize_plan(payload, theme_id)
+    plan = _normalize_editor_plan(payload, theme_id, report_id, request)
     #: 主题必须是装着的：plan 里记一个不存在的主题，导出时会 503，而用户那时
     #: 已经离开编辑器了 —— 报错要报在还能改的地方。
-    wanted = str(plan.get("theme") or "")
+    wanted = plans_module.plan_theme(plan)
     if wanted:
         try:
             templates_module.template_dir(wanted)
@@ -2283,6 +2338,11 @@ async def export_plan(report_id: str, request: Request) -> Dict[str, Any]:
     if not _REPORT_ID_RE.match(str(report_id or "")):
         raise _bad("没有这个报告: %s" % report_id, 404)
 
+    snapshot = _native_snapshot(report_id, request)
+    if snapshot is not None:
+        target = analysis_store.analysis_path(_paths(request).analyses, report_id)
+        return {"report_id": report_id, "path": str(target), "bytes": target.stat().st_size,
+                "items": len(snapshot["measures"]), "topN": 0, "immutable": True}
     report, _plan = _build_final_report(report_id, request)
     target, text = _write_final_report(report_id, report, request)
     #: 个人切片跟着这份最终报告重建：plan 删掉的榜 / 分析项，个人页里也不该再有。
@@ -2336,7 +2396,11 @@ def _public_instance(instance: Mapping[str, Any], items: Mapping[str, Any]) -> D
     item = items.get(source)
     prim = ""
     outline: Dict[str, Any] = {"slot": "", "count": 0, "rows": []}
-    if isinstance(item, Mapping):
+    if isinstance(instance.get("sourceRef"), Mapping) and isinstance(instance.get("payload"), Mapping):
+        ref = instance["sourceRef"]
+        prim = ITEMS_BY_ID[ref["itemId"]].outputs[ref["outputId"]].prim
+        outline = values_module.outline(instance["payload"], prim)
+    elif isinstance(item, Mapping):
         prim = str(item.get("prim") or "")
         outline = values_module.outline(
             values_module.apply(item.get("payload"), prim, instance.get("ops")), prim
@@ -2345,6 +2409,7 @@ def _public_instance(instance: Mapping[str, Any], items: Mapping[str, Any]) -> D
         "module": str(instance.get("module") or ""),
         "tier": str(instance.get("tier") or ""),
         "source": source,
+        **({"sourceRef": instance["sourceRef"]} if "sourceRef" in instance else {}),
         "prim": prim,
         "ops": instance.get("ops") or {},
         "options": instance.get("options") or {},
@@ -2401,7 +2466,7 @@ async def read_layout(report_id: str, request: Request, template: str = Query(""
             plan: Optional[Dict[str, Any]] = None
         else:
             theme_id = plans_module.plan_theme(payload if isinstance(payload, Mapping) else None)
-            plan = layout_module.normalize_plan(payload, theme_id)
+            plan = _normalize_editor_plan(payload, theme_id, report_id, request)
     else:
         plan = plans_module.read_plan(_paths(request).plans, report_id)
 
@@ -2413,8 +2478,14 @@ async def read_layout(report_id: str, request: Request, template: str = Query(""
     try:
         if not wanted:
             wanted = templates_module.default_template()
-        report, plan = _build_final_report(report_id, request, plan, avatars=False)
-        layout = _build_layout(report, plan, wanted, layout_module.VIEWPORT_FLAT)
+        snapshot = _native_snapshot(report_id, request)
+        if snapshot is not None:
+            report = analysis_report(snapshot)
+            _manifest, native_layout = _native_layout(snapshot, plan, wanted, viewport="flat")
+            layout = legacy_scene(native_layout)
+        else:
+            report, plan = _build_final_report(report_id, request, plan, avatars=False)
+            layout = _build_layout(report, plan, wanted, layout_module.VIEWPORT_FLAT)
     except layout_module.LayoutError as exc:
         raise _bad("主题的版式解析不出来：%s" % exc, 503) from exc
     except templates_module.TemplateError as exc:
@@ -2470,7 +2541,7 @@ async def preview_plan_html(
             theme_id = plans_module.plan_theme(
                 payload if isinstance(payload, Mapping) else None
             )
-            plan = layout_module.normalize_plan(payload, theme_id)
+            plan = _normalize_editor_plan(payload, theme_id, report_id, request)
     else:
         plan = plans_module.read_plan(plans_root, report_id)
 
@@ -2482,11 +2553,16 @@ async def preview_plan_html(
     try:
         if not wanted:
             wanted = templates_module.default_template()
-        report, plan = _build_final_report(report_id, request, plan)
-        #: 预览是编辑器里那一张长条画布：必须 flat。主题若在 deck 模式下接管
-        #: 滚动，预览就没法往下滚、拖不动落点，编辑器等于废了。
-        resolved = _build_layout(report, plan, wanted, layout_module.VIEWPORT_FLAT)
-        html = templates_module.render(wanted, report, resolved)
+        snapshot = _native_snapshot(report_id, request)
+        if snapshot is not None:
+            manifest, resolved = _native_layout(snapshot, plan, wanted, viewport="flat")
+            from .analysis import inline_avatars
+            html = render_analysis(snapshot, resolved, manifest_version=manifest["formatVersion"],
+                                   avatars=inline_avatars(request, snapshot))
+        else:
+            report, plan = _build_final_report(report_id, request, plan)
+            resolved = _build_layout(report, plan, wanted, layout_module.VIEWPORT_FLAT)
+            html = templates_module.render(wanted, report, resolved)
     except layout_module.LayoutError as exc:
         raise _bad("主题的版式解析不出来：%s" % exc, 503) from exc
     except templates_module.TemplateError as exc:
@@ -2521,6 +2597,13 @@ async def export_plan_html(
     if not _REPORT_ID_RE.match(str(report_id or "")):
         raise _bad("没有这个报告: %s" % report_id, 404)
 
+    snapshot = _native_snapshot(report_id, request)
+    if snapshot is not None:
+        record = _native_html_export(report_id, request, template, name)
+        target = analysis_store.analysis_path(_paths(request).analyses, report_id)
+        return dict(record, report_id=report_id, path=str(target), bytes=target.stat().st_size,
+                    items=len(snapshot["measures"]), topN=0, immutable=True,
+                    htmlPath=record["path"], htmlDir=str(Path(record["path"]).parent), htmlBytes=record["bytes"])
     report, plan = _build_final_report(report_id, request)
     target, text = _write_final_report(report_id, report, request)
 

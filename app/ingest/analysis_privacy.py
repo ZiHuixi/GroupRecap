@@ -42,6 +42,9 @@ def apply_analysis_privacy(analysis, policy, schemas):
     result["privacy"] = {"mode": policy.mode, "hide": sorted(policy.hide)}
     if not policy.hide:
         return result
+    if policy.hides("avatar"):
+        for row in result["roster"]:
+            row.pop("avatarRef", None)
     senders = [{"key": row["pid"], "uin": row.get("address", ""), "message_count": row.get("messages", 0)}
                for row in analysis["roster"]]
     already_anonymous = "uin" in analysis.get("privacy", {}).get("hide", [])

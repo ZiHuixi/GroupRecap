@@ -1378,7 +1378,7 @@ const totalMessages = computed(() => Number(meta.value.total_messages ?? 0) || 0
           </button>
 
           <button class="btn btn-primary" type="button" :disabled="exporting || busyTemplate || loading" @click="doExport()">
-            {{ exporting ? '正在导出…' : '导出成正式报告' }}
+            {{ exporting ? '正在准备…' : candidates?.analysis_id ? '查看校对报告' : '导出成正式报告' }}
           </button>
         </div>
       </div>

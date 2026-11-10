@@ -11,6 +11,7 @@ export interface InputSettings {
 }
 export type ItemParams = Record<string, Record<string, JsonValue>>
 export interface Member {
+  avatarRef?: string
   pid: string
   address: string
   name: string
@@ -64,7 +65,10 @@ export interface Analysis {
   measures: Record<string, Record<string, Measure>>
 }
 export interface AnalysisCatalog {
-  items: { id: string; name: string; desc: string; domain: string; grade: string;
+  params: Record<string, ParameterSpec>
+  inputSettings: InputSettings
+  filters: ParameterSpec[]
+  items: { id: string; name: string; desc: string; domain: string; grade: string; keys: string[];
     outputs: Record<string, { subject: 'person' | 'group'; prim: Primitive; schemaRevision: number }> }[]
 }
 export interface AnalysisBlocks {
@@ -112,7 +116,7 @@ export interface AnalysisExport {
   exportId: string
   analysisId: string
   template: string
-  format: 'html'
+  format: 'html' | 'png'
   path: string
   name: string
   bytes: number

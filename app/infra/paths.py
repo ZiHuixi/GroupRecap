@@ -65,6 +65,10 @@ class DataPaths:
     portable: bool
 
     @property
+    def assets(self) -> Path:
+        return self.root / "assets"
+
+    @property
     def analyses(self) -> Path:
         """Authoritative v2 snapshots; legacy reports remain during migration."""
         return self.root / "analyses"

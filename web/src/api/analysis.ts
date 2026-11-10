@@ -5,7 +5,7 @@ import { looksLikeReport, streamProgress } from './reports'
 import type { ProgressEvent } from './reports'
 import type { Analysis, AnalysisBlocks, AnalysisCatalog, AnalysisPerson, AnalysisSummary, AnalysisTask, InputSettings, ItemParams, Member, Privacy } from '../types/analysis'
 
-type AnalysisOptions = { params?: ItemParams; inputSettings?: InputSettings; privacy?: Privacy }
+type AnalysisOptions = { params?: ItemParams; inputSettings?: InputSettings; privacy?: Privacy; avatarZip?: File | null; avatarSource?: string }
 
 function analysisForm(file: File, options: AnalysisOptions): FormData {
   const form = new FormData()
@@ -13,6 +13,8 @@ function analysisForm(file: File, options: AnalysisOptions): FormData {
   if (options.params) form.append('params', JSON.stringify(options.params))
   if (options.inputSettings) form.append('input_settings', JSON.stringify(options.inputSettings))
   if (options.privacy) form.append('privacy', JSON.stringify(options.privacy))
+  if (options.avatarZip) form.append('avatars', options.avatarZip, options.avatarZip.name)
+  if (options.avatarSource) form.append('avatar_source', options.avatarSource)
   return form
 }
 

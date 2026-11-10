@@ -9,7 +9,7 @@
 // 改了什么 → 脏几层 → 大约几秒，都摆在按钮上。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ParamPanel from './ParamPanel.vue'
-import ItemReanalyzeBox from './ItemReanalyzeBox.vue'
+import ItemParametersBox from './ItemParametersBox.vue'
 import { fetchParams, fetchAnalysisParameters, reanalyze, saveParamDefaults } from '../../api/params'
 import { ApiError } from '../../api/http'
 import type { AnalysisParameters } from '../../types/analysis'
@@ -228,7 +228,7 @@ async function run() {
 </script>
 
 <template>
-  <ItemReanalyzeBox v-if="native" :key="native.analysisId" ref="nativeBox" :settings="native" :disabled="disabled" @dirty="emit('dirty', $event)" @created="emit('created', $event)" />
+  <ItemParametersBox v-if="native" :key="native.analysisId" ref="nativeBox" :settings="native" :disabled="disabled" @dirty="emit('dirty', $event)" @created="emit('created', $event)" />
   <details v-else ref="boxRef" class="re-box" :open="open" @toggle="(e) => { open = (e.target as HTMLDetailsElement).open }">
     <summary class="re-head">
       <span class="re-title">分析参数</span>

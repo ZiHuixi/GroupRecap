@@ -118,7 +118,10 @@ function goReport() {
     <section class="head rise">
       <p class="eyebrow">ANALYZE · 候选</p>
       <h1 class="head-title">这一轮都算出来了什么</h1>
-      <p class="head-sub">
+      <p v-if="candidates?.analysis_id" class="head-sub">
+        这一轮的分析已经保存。先浏览结果，再去取舍页选内容、调整显示规则与模板；导出时生成可离线打开的 HTML。
+      </p>
+      <p v-else class="head-sub">
         候选包是<strong>全量</strong>：每个榜都留着最前面那些行，不只是报告里那 10 行。
         先翻一遍，再去取舍页决定谁进报告（关掉哪项、删掉哪行、改成什么名字都在那儿）。
       </p>
@@ -154,7 +157,7 @@ function goReport() {
       <div class="head-meta">
         <span class="pill pill-accent">{{ groupLabel }}</span>
         <span class="pill">{{ rangeText }}</span>
-        <span class="tiny muted">候选包不是最终报告：去取舍页挑完，导出时才写正式文件。</span>
+        <span class="tiny muted">{{ candidates.analysis_id ? '选择版面和导出不会改动这次分析；算法参数可在取舍页逐项调整。' : '候选包不是最终报告：去取舍页挑完，导出时才写正式文件。' }}</span>
       </div>
 
       <div class="head-actions">

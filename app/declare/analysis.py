@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from .schemas import supports, validate_measure
 from typing import Any, Literal, TypedDict
 
@@ -116,6 +117,11 @@ def validate_analysis(analysis: dict, *, catalog=None) -> None:
     people = [row["pid"] for row in roster]
     if len(people) != len(set(people)):
         raise ValueError("Duplicate roster identity")
+    for row in roster:
+        if "avatarRef" in row and (not isinstance(row["avatarRef"], str) or not re.fullmatch(r"[a-f0-9]{64}", row["avatarRef"])):
+            raise ValueError("Invalid avatar resource identity")
+    if "avatar" in analysis.get("privacy", {}).get("hide", []) and any("avatarRef" in row for row in roster):
+        raise ValueError("Hidden avatars must not contain resource references")
     for field in ("measures", "results", "params"):
         if not isinstance(analysis.get(field, {}), dict):
             raise ValueError("Analysis requires object fields")

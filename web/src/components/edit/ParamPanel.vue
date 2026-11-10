@@ -131,9 +131,15 @@ function bounds(spec: ParamSpec): { min: number; max: number; step: number } {
 }
 
 function onNumber(spec: ParamSpec, raw: string) {
+  if (!raw.trim()) return
   const value = Number(raw)
   if (!Number.isFinite(value)) return
   setField(spec, fromDisplay(spec, value))
+}
+
+function onNumberInput(spec: ParamSpec, raw: string) {
+  drafts.value[spec.key] = raw
+  onNumber(spec, raw)
 }
 
 function onSlide(spec: ParamSpec, event: Event) {
@@ -149,6 +155,7 @@ function onText(spec: ParamSpec, raw: string) {
 }
 
 function onFocus(spec: ParamSpec) {
+  if (spec.kind === 'int' || spec.kind === 'float') drafts.value[spec.key] = String(shown(spec))
   editing.value = spec.key
 }
 
@@ -290,10 +297,11 @@ defineExpose({ changedTotal })
                 :min="bounds(spec).min"
                 :max="bounds(spec).max"
                 :step="bounds(spec).step"
-                :value="shown(spec)"
+                :value="editing === spec.key ? drafts[spec.key] : shown(spec)"
                 :disabled="disabled"
                 @focus="onFocus(spec)"
                 @blur="onBlur(spec)"
+                @input="onNumberInput(spec, ($event.target as HTMLInputElement).value)"
                 @change="onNumber(spec, ($event.target as HTMLInputElement).value)"
               />
               <span v-if="spec.unit" class="tiny muted pp-unit">{{ spec.unit }}</span>
