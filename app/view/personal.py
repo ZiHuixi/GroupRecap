@@ -2,7 +2,6 @@
 from copy import deepcopy
 
 from ..declare.registry import DOMAIN_NAMES, PERSON_OUTPUTS, ITEMS_BY_ID
-from ..declare.history import personal_source, output_notice
 from ..declare.rules import default_rule
 from .availability import has_payload
 from .blocks import blocks
@@ -68,15 +67,14 @@ def personal(analysis, pid):
             if state["status"] != "ok":
                 cell = {"state": state["status"], "reasonCode": state.get("reasonCode", "")}
             else:
-                declaration, measure = personal_source(analysis, item, output_id)
-                output = declaration
+                measure = analysis.get("measures", {}).get(item_id, {}).get(output_id, {})
                 rows = (measure or {}).get("rows", {})
                 cell = deepcopy(rows.get(pid, {"state": "no_result"}))
                 if cell.get("x"):
-                    cell["x"] = extra_names(cell["x"], declaration, members)
-                    if not cell.get("d") and (derived := extra_display(cell["x"], declaration)):
+                    cell["x"] = extra_names(cell["x"], output, members)
+                    if not cell.get("d") and (derived := extra_display(cell["x"], output)):
                         cell["d"] = derived
-                sort = default_rule(declaration)["rank"]
+                sort = default_rule(output)["rank"]
                 rank = _rank_values([(rows.get(owner) or {}).get("v") for owner in roster_ids], sort)
                 if rank is not None:
                     rankings.setdefault(item_id, {})[output_id] = {
@@ -101,12 +99,9 @@ def personal(analysis, pid):
                 "minN": max((value.get("minN", 0) for value in rows.values()), default=0),
                 "desc": item.desc,
                 "designUnit": str(item.outputs["main"].format.get("unit", "")),
-                "note": output_notice(item_id, state, output_id),
+                "note": "",
             })
         cells.setdefault(item_id, {})[output_id] = cell
-        notice = output_notice(item_id, state or {}, output_id)
-        if notice:
-            diagnostics.append({"itemId": item_id, "outputId": output_id, "code": "historical_emoji_scope", "message": notice})
     return {"analysisId": analysis["analysisId"], "addressing": analysis["addressing"],
             "person": deepcopy(member), "cells": cells, "items": items,
             "rankings": rankings, "shape": shape, "group": summary(analysis),

@@ -1222,7 +1222,6 @@ async def get_report(report_id: str, request: Request) -> Dict[str, Any]:
 async def get_status(report_id: str, request: Request) -> Dict[str, Any]:
     job = REGISTRY.get(report_id)
     if job is None:
-        # 可能是上次运行时落盘的报告：当成已完成
         path = _report_path(report_id, request)
         if path.exists():
             return {
@@ -1280,16 +1279,7 @@ async def stream_events(report_id: str) -> StreamingResponse:
 
 
 def _load_report(report_id: str, request: Request) -> Dict[str, Any]:
-    """取一份报告：**落盘的 reports/<id>.json 优先**，内存里的任务报告兜底。
-
-    为什么是盘优先而不是内存优先：分析跑完就已经把 json 写下去了（pipeline 里
-    先 write_text 再返回），所以内存里的那份永远不比盘上更新；而 POST
-    /api/export/{id} 会把用户取舍后的版本**覆盖写**回同一个文件 —— 如果这里
-    还优先取内存，用户刚点完导出、刷新页面看到的仍是取舍前的全量版本。
-
-    内存兜底覆盖的是「任务刚跑完、json 还在写」那个窗口。
-    """
-
+    """Project a native snapshot, or load an artifact of the active report pipeline."""
     _report_path(report_id, request)  # Preserve the legacy route's identity validation.
     native = _native_snapshot(report_id, request)
     if native is not None:

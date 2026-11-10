@@ -29,7 +29,6 @@ import {
   words
 } from '../store'
 import { exportTemplateHtml } from '../api/templates'
-import { fetchReports } from '../api/reports'
 import { fetchAnalyses, fetchAnalysisReport, fetchReportWords, mergeWords } from '../api/analysis'
 import { generateCopy } from '../api/ai'
 import { revealExport } from '../api/export'
@@ -85,15 +84,10 @@ const loadedId = ref('')
 //: loadError 用户根本看不见，所以顺手放一份到 sessionStorage 交给上传页接手显示。
 const NOTICE_KEY = 'groupreport.notice.v1'
 
-/** 后端最近一份「文件还在」的报告 id；读不出来就返回空串。 */
+/** 后端最近一份存在的原生 Analysis ID。 */
 async function latestSavedId(): Promise<string> {
   const native = await fetchAnalyses(20)
-  const nativeId = native.analyses.find((item) => item.exists)?.analysisId
-  if (nativeId) return nativeId
-  const list = await fetchReports(20)
-  //: 索引与磁盘会漂移（app/api/reports.py:list_reports 逐行给 exists），
-  //: 挑第一份文件真的还在的，否则会 404 到一个只剩索引的空壳。
-  return list.reports.find((item) => item.exists)?.id ?? ''
+  return native.analyses.find((item) => item.exists)?.analysisId ?? ''
 }
 
 /**
@@ -105,10 +99,9 @@ async function latestSavedId(): Promise<string> {
  * 刻意不从 ②继续降级到别的报告：用户点的是「上周的群」，给他看另一份等于
  * 骗人。想看别的，页面上有回上传页的入口。
  *
- * **地址里没有 id** —— 只能是两种来路：拖进来的本地 report.json（数据在内存
- * 里、后端从没参与），或者刷新/直接访问（内存是空的）：
- *   ③ 内存里有 → 渲染，并把地址补成带 id 的形式（后端来的一份才有 id）；
- *   ④ 内存也没有 → 取后端最近一份已落盘的，补上地址；
+ * **地址里没有 id** —— 开发预览的内存样本，或者刷新/直接访问：
+ *   ③ 内存里有 → 渲染，并把地址补成带 id 的形式；
+ *   ④ 内存也没有 → 取后端最近一份已保存的分析，补上地址；
  *   ⑤ 都没有 → 回上传页，并把原因带过去（sessionStorage，因为 replace 会把
  *      本页 DOM 一起换掉，光写进 loadError 用户看不见）。
  */
@@ -141,7 +134,7 @@ async function ensureReport() {
       return
     }
 
-    // ③ 没有 id 但内存里有：本地 report.json，地址保持不带 id（它没有后端 id）
+    // ③ 没有 id 但内存里有：开发预览样本，地址保持不带 id。
     if (report.value && dataSource.value !== 'none') {
       loadedId.value = reportId.value || loadedId.value
       if (reportId.value) {
@@ -171,7 +164,7 @@ async function ensureReport() {
     loading.value = false
     if (id) {
       //: 有明确目标却打不开：留在本页，把原因写在错误卡上（模板里已有这个分支）
-      loadError.value = '这份报告打不开：' + reason
+      loadError.value = '这份分析打不开：' + reason
       return
     }
     loadError.value = '报告没能打开：' + reason + '，已回到上传页'
@@ -471,7 +464,7 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
     </div>
 
     <div v-else-if="loadError" class="loading card">
-      <p class="err-title">报告打不开</p>
+      <p class="err-title">分析打不开</p>
       <p class="muted">{{ loadError }}</p>
       <div class="row">
         <button class="btn" type="button" @click="ensureReport">重试</button>

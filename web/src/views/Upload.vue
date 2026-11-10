@@ -1,16 +1,13 @@
 <script setup lang="ts">
 // 上传页：拖入 QCE 导出（.json）+ 可选头像 zip。
-// 两条路径：
-//   1) 文件已经是 report.json（有 meta 与 senders）→ 本地直接解析，零后端，file:// 也能用；
-//   2) 原始 QCE 导出 → Analysis v2，订阅进度，再读取报告视图。
+// 原始 QCE 导出 → Analysis v2，订阅进度，再读取报告视图。
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { deleteReport, fetchReports, looksLikeReport, readFileText, type PrivacyMode, type ProgressEvent, type ReportSummary } from '../api/reports'
+import { type PrivacyMode, type ProgressEvent } from '../api/reports'
 import { cancelAnalysis, deleteAnalysis, fetchAnalyses, fetchAnalysisCatalog, fetchAnalysisReport, startAnalysis, streamAnalysisProgress } from '../api/analysis'
 import { fetchParamSchema } from '../api/params'
 import ItemParametersBox from '../components/edit/ItemParametersBox.vue'
-//: reportId 特意跟本地的同名 ref 区分开：本地那个只记「这次上传产生的 id」，
-//: 而「打开上次的报告」要看 store 里当前真正载入的那份（可能来自历史列表 / 本地文件）。
+//: reportId 特意跟 store 里的同名 ref 区分开：本地这个只记「这次上传产生的 id」。
 import { settings, setReport, groupName, dataSource, totalMessages, reportId as storeReportId } from '../store'
 import { bytes, num } from '../lib/format'
 import type { AnalysisParameters, InputSettings, ItemParams, JsonValue, ParameterSpec } from '../types/analysis'
@@ -18,7 +15,6 @@ import type { AnalysisParameters, InputSettings, ItemParams, JsonValue, Paramete
 const router = useRouter()
 
 const jsonFile = ref<File | null>(null)
-const localReport = ref(false)
 const zipFile = ref<File | null>(null)
 const dragging = ref(false)
 const busy = ref(false)
@@ -46,7 +42,7 @@ const dateRangeInvalid = computed(
   () => !!startDate.value && !!endDate.value && startDate.value > endDate.value
 )
 
-//: 隐私档在**生成时**生效：被隐藏的字段根本不会写进 report.json。
+//: 隐私档在**生成时**生效：被隐藏的字段不会写进分析快照。
 //: 所以这个是「一次性选择」，改它必须重新分析，不存在「切个开关看效果」。
 const privacyMode = ref<PrivacyMode>('private')
 const PRIVACY_OPTIONS: { value: PrivacyMode; label: string; hint: string }[] = [
@@ -67,8 +63,17 @@ const PRIVACY_OPTIONS: { value: PrivacyMode; label: string; hint: string }[] = [
   }
 ]
 
-//: 历史报告：索引读不出来也要让用户能手动刷新，所以状态拆三份
-type HistoryItem = ReportSummary & { nativeAnalysis: boolean }
+//: 历史分析列表：状态拆开，刷新失败时仍可单独重试
+type HistoryItem = {
+  id: string
+  groupName: string
+  totalMessages: number
+  analyzedMessages: number
+  jsonBytes: number
+  generatedAt: string
+  createdTs: number
+  exists: boolean
+}
 const history = ref<HistoryItem[]>([])
 const historyError = ref('')
 const historyLoading = ref(false)
@@ -81,7 +86,7 @@ let cancelStream: (() => void) | null = null
 const jsonSize = computed(() => (jsonFile.value ? bytes(jsonFile.value.size) : ''))
 const zipSize = computed(() => (zipFile.value ? bytes(zipFile.value.size) : ''))
 
-const canStart = computed(() => !!jsonFile.value && !busy.value && !dateRangeInvalid.value && (!!initialSettings.value || localReport.value))
+const canStart = computed(() => !!jsonFile.value && !busy.value && !dateRangeInvalid.value && !!initialSettings.value)
 
 //: 头像包这一行只在设置里选了「头像包」或「自动」时才出现 —— 接口档下它没有意义，
 //: 「不取头像」档下更不该诱导用户上传一个不会被用的文件。
@@ -122,24 +127,10 @@ function acceptJson(file: File) {
   errorMsg.value = ''
   warnings.value = []
   if (!/\.json$/i.test(file.name)) {
-    errorMsg.value = '请选择 .json 文件（群聊导出或已生成的 report.json）'
+    errorMsg.value = '请选择群聊导出的 .json 文件'
     return
   }
   jsonFile.value = file
-  localReport.value = false
-  // 已经是报告就立刻给个提示，用户就不用等后端了
-  readFileText(file)
-    .then((text) => {
-      const data = JSON.parse(text)
-      if (jsonFile.value !== file) return
-      if (looksLikeReport(data)) {
-        localReport.value = true
-        warnings.value = ['这个文件已经是 report.json，点击「开始分析」会直接本地打开（不经过后端）']
-      }
-    })
-    .catch(() => {
-      /* 解析失败留给正式流程报错 */
-    })
 }
 
 function acceptZip(file: File) {
@@ -171,29 +162,19 @@ async function loadHistory() {
   historyLoading.value = true
   historyError.value = ''
   try {
-    const [legacy, native] = await Promise.all([fetchReports(HISTORY_LIMIT), fetchAnalyses(HISTORY_LIMIT)])
-    const nativeItems: HistoryItem[] = native.analyses.map((item) => ({
+    const native = await fetchAnalyses(HISTORY_LIMIT)
+    history.value = native.analyses.map((item) => ({
       id: item.analysisId,
       groupName: item.name,
-      groupId: '',
-      title: '',
       totalMessages: item.totalMessages,
       analyzedMessages: item.analyzedMessages,
       jsonBytes: item.bytes,
       generatedAt: item.createdAt,
       createdTs: Date.parse(item.createdAt) / 1000 || 0,
-      exists: item.exists,
-      nativeAnalysis: true
+      exists: item.exists
     }))
-    const legacyItems: HistoryItem[] = legacy.reports
-      .filter((item) => !nativeItems.some((nativeItem) => nativeItem.id === item.id))
-      .map((item) => ({ ...item, nativeAnalysis: false }))
-    history.value = [...nativeItems, ...legacyItems]
       .sort((a, b) => b.createdTs - a.createdTs)
-      .slice(0, HISTORY_LIMIT)
-    //: 用两个数的较大者做「共 N 份」：索引与磁盘会漂移，只报其中一个都会让用户
-    //: 数不上账（比如索引写失败的那次，磁盘上有、索引里没有）
-    historyTotal.value = Math.max(legacy.indexed, legacy.onDisk, native.analyses.length, history.value.length)
+    historyTotal.value = history.value.length
   } catch (err) {
     historyError.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -204,7 +185,7 @@ async function loadHistory() {
 async function openHistory(item: HistoryItem) {
   if (busy.value) return
   if (!item.exists) {
-    errorMsg.value = '这份报告的文件已经不在了（只剩索引），建议点右侧按钮移除'
+    errorMsg.value = '这份分析快照已经不在了，请从列表移除'
     return
   }
   busy.value = true
@@ -220,14 +201,13 @@ async function openHistory(item: HistoryItem) {
 }
 
 async function removeHistory(item: HistoryItem) {
-  const name = item.groupName || item.title || item.id
-  const ok = window.confirm('删除「' + name + '」？\n\n报告文件会一起删掉，不能恢复。')
+  const name = item.groupName || item.id
+  const ok = window.confirm('删除「' + name + '」？\n\n分析快照、方案和导出文件会一起删除，不能恢复。')
   if (!ok) return
   deletingId.value = item.id
   errorMsg.value = ''
   try {
-    if (item.nativeAnalysis) await deleteAnalysis(item.id)
-    else await deleteReport(item.id)
+    await deleteAnalysis(item.id)
     history.value = history.value.filter((x) => x.id !== item.id)
     historyTotal.value = Math.max(0, historyTotal.value - 1)
     //: 删的正好是当前打开的那份：清掉「打开上次的报告」入口，避免点进去 404
@@ -239,11 +219,11 @@ async function removeHistory(item: HistoryItem) {
   }
 }
 
-function historyTitle(item: ReportSummary): string {
-  return item.groupName || item.title || item.id
+function historyTitle(item: HistoryItem): string {
+  return item.groupName || item.id
 }
 
-function historyTime(item: ReportSummary): string {
+function historyTime(item: HistoryItem): string {
   const raw = item.generatedAt || ''
   if (raw) return raw.replace('T', ' ').slice(0, 16)
   if (item.createdTs) {
@@ -271,23 +251,17 @@ type Destination = 'report' | 'analyze'
 
 //: dest 决定分析完之后落到哪一页：
 //: 「analyze」= 刚跑完分析的这次（去看这一轮全量算出了什么，然后去取舍）；
-//: 「report」= 打开一份既有报告（历史列表 / 本地 report.json），直接看成品。
+//: 「report」= 打开一份既有 Analysis 并看成品。
 async function openReport(
   report: any,
-  source: 'upload' | 'api' | 'local',
+  source: 'upload' | 'api',
   id = '',
   dest: Destination = 'report'
 ) {
   setReport(report, source, id)
   progress.value = 1
   stage.value = '完成'
-  //: 有 id 就把 id 带进地址：刷新后能凭这一个 id 直接回后端取。
-  //: 没有 id 的是用户直接拖进来的本地 report.json（后端从没参与过），
-  //: 只能保持不带 id，交给 Report.vue 用内存态渲染。
-  if (!id) {
-    await router.push('/report')
-    return
-  }
+  if (!id) throw new Error('分析没有返回 ID')
   const encoded = encodeURIComponent(id)
   await router.push((dest === 'analyze' ? '/analyze/' : '/report/') + encoded)
 }
@@ -343,30 +317,7 @@ async function start() {
   stage.value = '读取文件'
   stageLog.value = []
 
-  // 1) 已经是 report.json：本地渲染
-  try {
-    const text = await readFileText(jsonFile.value)
-    let parsed: unknown = null
-    try {
-      parsed = JSON.parse(text)
-    } catch {
-      errorMsg.value = '这个 .json 不是合法的 JSON，可能导出不完整'
-      busy.value = false
-      return
-    }
-    if (looksLikeReport(parsed)) {
-      log('识别为 report.json，直接本地渲染')
-      await openReport(parsed, 'local')
-      busy.value = false
-      return
-    }
-  } catch {
-    errorMsg.value = '读取文件失败'
-    busy.value = false
-    return
-  }
-
-  // 2) 原始导出：走后端
+  // 原始导出：走后端
   stage.value = '上传到后端'
   let id = ''
   try {
@@ -401,7 +352,7 @@ async function start() {
         progress.value = 0
         stage.value = ''
         errorMsg.value = ''
-        warnings.value = ['已取消这次分析（没有生成报告文件）']
+        warnings.value = ['已取消这次分析（没有生成分析快照）']
         void loadHistory()
         return
       }
@@ -453,7 +404,7 @@ async function cancel() {
 }
 
 function openLast() {
-  //: 内存里那份报告如果来自后端就带上 id（刷新后退回同一份），本地文件则不带
+  //: 只有后端分析有 ID，可用于刷新后重新读取。
   const id = dataSource.value === 'api' ? storeReportId.value : ''
   void router.push(id ? '/report/' + encodeURIComponent(id) : '/report')
 }
@@ -521,7 +472,7 @@ const hasLast = computed(() => dataSource.value !== 'none')
 
         <template v-if="!jsonFile">
           <p class="dz-title">把 <b>.json</b> 导出文件拖到这里</p>
-          <p class="dz-sub">或者点击选择文件 · 支持 QCE 导出与已生成的 report.json</p>
+          <p class="dz-sub">或者点击选择 QCE 导出的 JSON 文件</p>
         </template>
         <template v-else>
           <p class="dz-title">{{ jsonFile.name }}</p>
@@ -639,10 +590,10 @@ const hasLast = computed(() => dataSource.value !== 'none')
       </div>
     </section>
 
-    <!-- 历史报告 -->
+    <!-- 历史分析 -->
     <section class="card history-card rise">
       <div class="history-head">
-        <h3>历史报告</h3>
+        <h3>历史分析</h3>
         <div class="row">
           <span v-if="historyTotal > history.length" class="tiny muted">
             共 {{ historyTotal }} 份，只显示最近 {{ history.length }} 份
@@ -672,7 +623,7 @@ const hasLast = computed(() => dataSource.value !== 'none')
             class="history-main"
             type="button"
             :disabled="busy || !item.exists"
-            :title="item.exists ? '打开这份报告' : '文件已经不在了'"
+            :title="item.exists ? '打开这份分析' : '分析文件已经不在了'"
             @click="openHistory(item)"
           >
             <span class="history-name">{{ historyTitle(item) }}</span>
@@ -687,7 +638,7 @@ const hasLast = computed(() => dataSource.value !== 'none')
             class="btn btn-sm btn-ghost history-select"
             type="button"
             :disabled="busy || !item.exists"
-            title="不重新分析，直接去挑这次要放进报告的东西"
+            title="不重新分析，直接选择要导出的内容"
             @click="openSelect(item)"
           >
             取舍

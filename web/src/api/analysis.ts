@@ -1,7 +1,7 @@
 // analysis: HTTP resource functions and their response readers.
 import type { BlockCatalog, BlockItem, BlockSpec, PersonCell, PersonDetail, PersonGroup, PersonList, PersonRow, PersonShape, PersonSpec, Report, Sender, TopWord, WordPair } from '../types'
 import { API_BASE, ApiError, asRecord, readError, requestJSON } from './http'
-import { fetchReport, looksLikeReport, streamProgress } from './reports'
+import { looksLikeReport, streamProgress } from './reports'
 import type { ProgressEvent } from './reports'
 import { fetchAddressing } from './settings'
 import type { Analysis, AnalysisBlocks, AnalysisCatalog, AnalysisPerson, AnalysisPersonGroup, AnalysisSummary, AnalysisTask, InputSettings, ItemParams, Member, Privacy } from '../types/analysis'
@@ -192,9 +192,11 @@ export async function fetchNativeReport(id: string): Promise<Report | null> {
   return report
 }
 
-/** Prefer the native Analysis v2 view while preserving historical report reads. */
+/** Assemble the existing report screen model from the authoritative Analysis v2 snapshot. */
 export async function fetchAnalysisReport(id: string): Promise<Report> {
-  return await fetchNativeReport(id) ?? await fetchReport(id)
+  const report = await fetchNativeReport(id)
+  if (!report) throw new ApiError('没有这份 Analysis v2 分析')
+  return report
 }
 
 export function fetchAnalysisRoster(id: string): Promise<{
@@ -259,27 +261,17 @@ export interface ReportWords {
 
 /** 热词 + 拼词建议（拼词微调面板的数据源）。pairs 只在本进程分析过该报告时才有。 */
 export async function fetchReportWords(id: string): Promise<ReportWords> {
-  try {
-    const native = await fetchAnalysisBlocks(id, { items: ['word.cloud', 'word.pairs'], output: '*', top: 5000 })
-    const names = new Map((await fetchAnalysisRoster(id)).roster.map((member) => [member.pid, member.name]))
-    const cloud = objectValue(native.blocks['word.cloud']?.main)
-    const pairs = objectValue(native.blocks['word.pairs']?.main)
-    return {
-      words: asWordsForApi(cloud.words, names),
-      pairs: arrayValue(pairs.pairs).map((row) => ({
-        a: String(row.a ?? ''), b: String(row.b ?? ''), ab: String(row.ab ?? ''),
-        freq: Number(row.value) || 0, pmi: Number(row.pmi) || 0, score: Number(row.score) || 0
-      }))
-    }
-  } catch (error) {
-    if (!(error instanceof ApiError) || error.status !== 404) throw error
+  const native = await fetchAnalysisBlocks(id, { items: ['word.cloud', 'word.pairs'], output: '*', top: 5000 })
+  const names = new Map((await fetchAnalysisRoster(id)).roster.map((member) => [member.pid, member.name]))
+  const cloud = objectValue(native.blocks['word.cloud']?.main)
+  const pairs = objectValue(native.blocks['word.pairs']?.main)
+  return {
+    words: asWordsForApi(cloud.words, names),
+    pairs: arrayValue(pairs.pairs).map((row) => ({
+      a: String(row.a ?? ''), b: String(row.b ?? ''), ab: String(row.ab ?? ''),
+      freq: Number(row.value) || 0, pmi: Number(row.pmi) || 0, score: Number(row.score) || 0
+    }))
   }
-  const res = await fetch(API_BASE + '/report/' + encodeURIComponent(id) + '/words')
-  if (!res.ok) throw new ApiError(await readError(res), res.status)
-  const data = (await res.json()) as Record<string, unknown>
-  const words = Array.isArray(data.words) ? (data.words as TopWord[]) : []
-  const pairs = Array.isArray(data.pairs) ? (data.pairs as WordPair[]) : []
-  return { words, pairs }
 }
 
 function asWordsForApi(value: unknown, names: Map<string, string>): TopWord[] {
@@ -418,9 +410,8 @@ export function avatarUrl(id: string, name: string): string {
 }
 
 /* ------------------------------------------------------------ 个人页读取 */
-// Native reports read Analysis v2 roster/person views directly. This adapter keeps
-// the established page model while legacy reports and configured key/hmac
-// addressing continue through the compatibility projection.
+// Personal pages require an Analysis v2 snapshot. Configured key/hmac addressing
+// uses the server projection of that snapshot to preserve address generation.
 
 function numOrNull(value: unknown): number | null {
   if (value === null || value === undefined) return null
@@ -560,15 +551,8 @@ function readNativePerson(member: Member, total: number): PersonRow {
 }
 
 async function nativeRoster(id: string): Promise<Awaited<ReturnType<typeof fetchAnalysisRoster>> | null> {
-  try {
-    const [roster, addressing] = await Promise.all([fetchAnalysisRoster(id), fetchAddressing()])
-    // The existing key/hmac modes are still projected by the compatibility
-    // reader. Native mode must not silently replace a user's chosen addressing.
-    return addressing.addressing === 'uin' ? roster : null
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return null
-    throw error
-  }
+  const [roster, addressing] = await Promise.all([fetchAnalysisRoster(id), fetchAddressing()])
+  return addressing.addressing === 'uin' ? roster : null
 }
 
 async function nativePersonList(id: string): Promise<PersonList | null> {
@@ -623,15 +607,8 @@ function nativeCell(
 }
 
 async function nativePersonDetail(id: string, address: string): Promise<PersonDetail | null> {
-  let raw: AnalysisPerson
-  try {
-    const [hit, addressing] = await Promise.all([fetchAnalysisPerson(id, address), fetchAddressing()])
-    if (addressing.addressing !== 'uin') return null
-    raw = hit
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return null
-    throw error
-  }
+  if (!await nativeRoster(id)) return null
+  const raw: AnalysisPerson = await fetchAnalysisPerson(id, address)
   const specs: PersonSpec[] = raw.items.map((item) => ({
     id: item.itemId,
     name: item.name,

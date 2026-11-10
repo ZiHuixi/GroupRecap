@@ -9,7 +9,6 @@ import hmac
 import re
 
 from ..declare.registry import ITEMS_BY_ID, PERSON_OUTPUTS, DOMAIN_NAMES
-from ..declare.history import personal_source, stored_output, output_notice
 from ..declare.privacy import schema_for
 from ..declare.rules import default_rule
 from .blocks import blocks
@@ -70,8 +69,8 @@ def persons(analysis, *, address="uin", hmac_key=""):
         if not state:
             continue
         item = ITEMS_BY_ID[item_id]
-        output, measure = personal_source(analysis, item, output_id)
-        output = output or item.outputs[output_id]
+        output = item.outputs[output_id]
+        measure = analysis.get("measures", {}).get(item_id, {}).get(output_id, {})
         schema = schema_for(item_id, output)
         rows = measure.get("rows", {})
         floor = max((cell.get("minN", 0) for cell in rows.values()), default=0)
@@ -80,7 +79,7 @@ def persons(analysis, *, address="uin", hmac_key=""):
                       "prim": output.prim, "scope": "person", "domain": item.domain,
                       "domain_name": DOMAIN_NAMES[item.domain], "tier": item.grade,
                       "sort": default_rule(output)["rank"], "minN": floor, "desc": item.desc,
-                      "design_unit": item.outputs["main"].format.get("unit", ""), "note": output_notice(item_id, state, output_id) or payload.get("note", "")})
+                      "design_unit": item.outputs["main"].format.get("unit", ""), "note": payload.get("note", "")})
         values, counts, labels, extras = [], [], [], {}
         for index, member in enumerate(members):
             cell = rows.get(member["pid"], {})
@@ -102,7 +101,7 @@ def persons(analysis, *, address="uin", hmac_key=""):
                 extras[str(index)] = extra
         columns[item_id] = {"v": values, "n": counts, "d": labels, "x": extras}
     for item_id, outputs in views["blocks"].items():
-        output = stored_output(analysis, ITEMS_BY_ID[item_id], "main")
+        output = ITEMS_BY_ID[item_id].outputs["main"]
         if output.subject == "group" and has_payload(outputs["main"], output.prim):
             group_items[item_id] = scrub(outputs["main"], schema_for(item_id, output))
     group = analysis["group"]
