@@ -22,7 +22,13 @@ def test_all_existing_insights_survive_catalog_split():
     assert set(ITEMS_BY_ID) == {row["id"] for row in original}
     for old in original:
         new = ITEMS_BY_ID[old["id"]]
-        assert (new.name, new.desc, new.grade) == (old["name"], old["desc"], old["tier"])
+        if old["id"] == "cmp.halfYear":
+            # Confirmed wording correction: retain the actual period-halving
+            # algorithm without implying January–June versus July–December.
+            assert new.name == "前半段 vs 后半段"
+            assert new.grade == old["tier"]
+        else:
+            assert (new.name, new.desc, new.grade) == (old["name"], old["desc"], old["tier"])
         assert "main" in new.outputs
         effective_values(effective_keys(new))
 

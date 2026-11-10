@@ -88,6 +88,24 @@ class OutputSchema:
 
 _SCHEMAS = {}
 _SCHEMAS.update({
+    "cmp.monthOverMonth/main": OutputSchema(obj(**{"from": TEXT, "to": TEXT}, before=INTEGER, after=INTEGER),
+        facts=obj(note=TEXT, months=seq(TEXT), excludedFirstMonth=TEXT, startDayLimit=INTEGER)),
+    "cmp.monthOverMonth/personal": OutputSchema(obj(**{"from": TEXT, "to": TEXT}, before=INTEGER, after=INTEGER, months=INTEGER,
+        transitions=seq(obj(**{"from": TEXT, "to": TEXT}, before=INTEGER, after=INTEGER, change=NUMBER, state=TEXT))), facts=EMPTY),
+    "cmp.oneDayKing/main": OutputSchema(obj(pid=PERSON, ts=INTEGER, text=TEXT), facts=obj(note=TEXT)),
+    "cmp.oneDayKing/personal": OutputSchema(obj(day=INTEGER, days=INTEGER), facts=EMPTY),
+    "cmp.monthlyChampion/main": OutputSchema(obj(x=TEXT, pid=PERSON), facts=obj(note=TEXT)),
+    "cmp.monthlyChampion/personal": OutputSchema(obj(wins=INTEGER, month=TEXT, value=INTEGER), facts=EMPTY),
+    "cmp.halfYear/main": OutputSchema(obj(metric=TEXT, before=NUMBER, after=NUMBER, unit=TEXT),
+        facts=obj(note=TEXT, firstDays=INTEGER, secondDays=INTEGER, middleDate=TEXT)),
+    "cmp.halfYear/personal": OutputSchema(obj(before=INTEGER, after=INTEGER, middle=INTEGER), facts=EMPTY),
+    "cmp.qaRole/main": OutputSchema(obj(**{"from": PERSON, "to": PERSON}, eligible=BOOLEAN),
+        facts=obj(note=TEXT, minimumPairCount=INTEGER, fallbackToAll=BOOLEAN)),
+    "cmp.qaRole/personal": OutputSchema(obj(asked=INTEGER, answered=INTEGER, partner=PERSON, partnerTimes=INTEGER), facts=EMPTY),
+    "cmp.weekly/main": OutputSchema(obj(people=INTEGER, week=INTEGER), facts=obj(note=TEXT)),
+    "cmp.weekly/personal": OutputSchema(obj(week=INTEGER, weeks=INTEGER, total=INTEGER), facts=EMPTY),
+})
+_SCHEMAS.update({
     "play.undercover/main": OutputSchema(obj(messages=INTEGER, words=INTEGER, distinct=INTEGER, minimumMessages=INTEGER, minimumWords=INTEGER)),
     "play.stickerCup/main": OutputSchema(obj(label=TEXT, topSender=PERSON, senders=seq(obj(pid=PERSON, count=INTEGER)))),
     "play.stickerCup/personal": OutputSchema(obj(token=TEXT, distinct=INTEGER, total=INTEGER), facts=EMPTY),

@@ -6,28 +6,20 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..people import write_people, write_unavailable
+from ..people import write_people, write_unavailable, write_projection
 
 from ..context import (
     InsightContext,
-    _day_of_month,
-    _month_of_day,
-    calendar_payload,
-    compare_payload,
     date_label,
     day_start_ms,
-    fmt_num,
     is_question,
-    pairs_payload,
+    local_day,
     ratio,
-    record_payload,
     register_item,
     sample_min,
-    series_payload,
-    weekday_of,
 )
 
-from ..projection import hand, own_indices
+from ..projection import own_indices
 
 #: 环比变化：上月至少这么多条才参与比较（太少的月份波动没意义）。
 CHANGE_MIN_MONTH = 20
@@ -39,14 +31,14 @@ CHANGE_MIN_TOTAL = 100
 STABILITY_TOP = 10
 
 
-def _month_champions(ctx: InsightContext) -> List[Tuple[int, str, int]]:
+def _month_champions(ctx: InsightContext) -> List[Tuple[str, str, int]]:
     """「(月份, 冠军 key, 条数)」按月份升序。"""
 
     by_month: Dict[int, Counter] = defaultdict(Counter)
     for index, day in enumerate(ctx.days):
         key = ctx.keys[index]
         if key:
-            by_month[_month_of_day(day)][key] += 1
+            by_month[date_label(day)[:7]][key] += 1
     champions: List[Tuple[int, str, int]] = []
     for month, counts in sorted(by_month.items()):
         if not counts:
@@ -64,7 +56,7 @@ def _stability(ctx: InsightContext, out) -> None:
     for index, day in enumerate(ctx.days):
         key = ctx.keys[index]
         if key:
-            by_month[_month_of_day(day)][key] += 1
+            by_month[date_label(day)[:7]][key] += 1
     if not by_month:
         write_unavailable(ctx, out)
         return
@@ -91,12 +83,12 @@ def _stability(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=months)
 
 
-@register_item("cmp.oneDayKing", layer="stats", attach=True)
-def _one_day_king(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("cmp.oneDayKing", layer="stats", attach=True, native=True)
+def _one_day_king(ctx: InsightContext, out) -> None:
     """某一天发得特别多的人。"""
 
     #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_one_day_king(ctx, key), unit="条")
+    write_projection(ctx, out, lambda key: _own_one_day_king(ctx, key), unit="条")
 
     best_count = 0
     best_key = ""
@@ -114,15 +106,8 @@ def _one_day_king(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     pairs = len(ctx.day_count_by_key)
     days = sum(len(counts) for counts in ctx.day_count_by_key.values())
     note = "全年单人单日条数的最高纪录；一共统计了 %d 个人、%d 个「人 × 天」组合" % (pairs, days)
-    return record_payload(
-        best_count,
-        "%s 在 %s 发了 %d 条" % (ctx.name_of(best_key), date_label(best_day), best_count),
-        who=ctx.name_of(best_key),
-        ts=day_start_ms(best_day),
-        text=date_label(best_day),
-        unit="条",
-        note=note,
-    )
+    out.group("main", ".", v=best_count, x={"pid": best_key, "ts": day_start_ms(best_day), "text": date_label(best_day)})
+    out.facts("main", note=note)
 
 
 @register_item("cmp.imageTextRatio", layer="stats", attach=True, native=True)
@@ -173,73 +158,92 @@ def _day_night(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=len(scored))
 
 
-@register_item("cmp.monthlyChampion", layer="stats")
-def _monthly_champion(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("cmp.monthlyChampion", layer="stats", native=True)
+def _monthly_champion(ctx: InsightContext, out) -> None:
     """每个月的发言冠军。"""
 
     #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_monthly_champion(ctx, key), unit="次", fmt=lambda value: "%d 次" % value)
+    write_projection(ctx, out, lambda key: _own_monthly_champion(ctx, key), unit="次", fmt=lambda value: "%d 次" % value)
 
     champions = _month_champions(ctx)
     if not champions:
         return None
-    cells = [
-        {
-            "x": "%02d 月" % month,
-            "label": ctx.name_of(key),
-            "value": value,
-            "display": "%d 条" % value,
-            "key": key,
-        }
-        for month, key, value in champions
-    ]
+    for month, key, value in champions:
+        out.group("main", month, v=value, x={"x": month, "pid": key})
     distinct = len({key for _month, key, _value in champions})
     note = "%d 个月的冠军一共换过 %d 个人" % (len(champions), distinct)
-    return calendar_payload(cells, unit="条", note=note)
+    out.facts("main", note=note)
 
 
-@register_item("cmp.monthOverMonth", layer="stats")
-def _month_over_month(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """这个月比上个月多了还是少了。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_month_over_month(ctx, key), unit="%", fmt=lambda value: "%+.1f%%" % value, min_n=ctx.param('threshold.cmp.change_min_month'))
-
-    by_month: Counter = Counter()
-    for day in ctx.days:
-        by_month[_month_of_day(day)] += 1
-    months = sorted(by_month.items())
-    if len(months) < 2:
-        return None
-    rows: List[Dict[str, Any]] = []
-    for index in range(1, len(months)):
-        previous_month, previous = months[index - 1]
-        month, current = months[index]
-        if previous < ctx.param('threshold.cmp.change_min_month') or previous + current < ctx.param('threshold.cmp.change_min_total'):
-            continue
-        change = ratio(current - previous, previous)
-        rows.append(
-            {
-                "from": "%02d 月" % previous_month,
-                "fromName": "%02d 月" % previous_month,
-                "to": "%02d 月" % month,
-                "toName": "%02d 月" % month,
-                "value": round(change * 100.0, 1),
-                "display": "%d → %d 条（%+.1f%%）" % (previous, current, change * 100.0),
-            }
-        )
-    if not rows:
-        return None
-    note = "上月 ≥%d 条、两月合计 ≥%d 条才比较" % (ctx.param('threshold.cmp.change_min_month'), ctx.param('threshold.cmp.change_min_total'))
-    return pairs_payload(rows, unit="%", note=note)
+def _comparison_months(ctx):
+    """Adjacent natural months bounded by the export and report selection."""
+    raw_days = [local_day(message.timestamp_ms) for message in ctx.all_messages]
+    if not raw_days:
+        return [], ""
+    low, high = max(ctx.start_day, min(raw_days)), min(ctx.end_day, max(raw_days))
+    if low > high:
+        return [], ""
+    start, end = date_label(low), date_label(high)
+    first = int(start[:4])*12 + int(start[5:7])-1
+    last = int(end[:4])*12 + int(end[5:7])-1
+    excluded = ""
+    if int(start[8:10]) > ctx.param("threshold.cmp.month_start_max_day"):
+        excluded = start[:7]
+        first += 1
+    return ["%04d-%02d" % (value//12, value%12+1) for value in range(first, last+1)], excluded
 
 
-@register_item("cmp.halfYear", layer="stats")
-def _half_year(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+def _month_change_cell(before, after, previous, current, floor, total_floor=0):
+    evidence = {"from": previous, "to": current, "before": before, "after": after}
+    if not before:
+        return {"n": 0, "state": "not_applicable", "reasonCode": "zero_baseline", "x": evidence}
+    if before < floor:
+        return {"n": before, "minN": floor, "state": "insufficient", "reasonCode": "baseline_samples", "x": evidence}
+    if before+after < total_floor:
+        return {"n": before+after, "minN": total_floor, "state": "insufficient", "reasonCode": "combined_samples", "x": evidence}
+    return {"v": round((after-before)/before*100, 1), "n": before, "x": evidence}
+
+
+@register_item("cmp.monthOverMonth", layer="stats", native=True)
+def _month_over_month(ctx: InsightContext, out) -> None:
+    """Compare adjacent natural months without inventing a preceding month."""
+    months, excluded = _comparison_months(ctx)
+    floor = ctx.param("threshold.cmp.change_min_month")
+    combined_floor = ctx.param("threshold.cmp.change_min_total")
+    by_month, personal = Counter(), defaultdict(Counter)
+    for index, day in enumerate(ctx.days):
+        month = date_label(day)[:7]
+        by_month[month] += 1
+        personal[ctx.keys[index]][month] += 1
+    pairs = list(zip(months, months[1:]))
+    for previous, current in pairs:
+        out.group("main", previous+"→"+current,
+                  **_month_change_cell(by_month[previous], by_month[current], previous, current, floor, combined_floor))
+    for pid in sorted(out.roster):
+        observations = [_month_change_cell(personal[pid][previous], personal[pid][current], previous, current, floor)
+                        for previous, current in pairs]
+        valid = [cell for cell in observations if "v" in cell]
+        if valid:
+            cell = max(valid, key=lambda row: abs(row["v"]))
+            out.person("personal", pid, **{**cell, "minN": floor, "x": {**cell["x"], "months": len(months),
+                       "transitions": [{**row["x"], **({"change": row["v"]} if "v" in row else {}),
+                                        "state": row.get("state", "ok")} for row in observations]}})
+        elif observations and any(cell.get("state") == "insufficient" for cell in observations):
+            count = max(cell["n"] for cell in observations if cell.get("state") == "insufficient")
+            out.person("personal", pid, n=count, minN=floor, state="insufficient", reasonCode="baseline_samples")
+        else:
+            out.person("personal", pid, n=0, state="not_applicable", reasonCode="zero_baseline" if observations else "no_adjacent_months")
+    out.facts("main", note="只比较导出与报告范围内相邻的自然月；首月起始日须在 %d 日以内；上月 ≥%d 条、两月合计 ≥%d 条；无记录的中间月按 0 条，分母为 0 不比较。末月可能尚未结束。" %
+              (ctx.param("threshold.cmp.month_start_max_day"), floor, combined_floor),
+              months=months, excludedFirstMonth=excluded, startDayLimit=ctx.param("threshold.cmp.month_start_max_day"))
+
+
+@register_item("cmp.halfYear", layer="stats", native=True)
+def _half_year(ctx: InsightContext, out) -> None:
     """上半年和下半年差多少。"""
 
     #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_half_year(ctx, key), unit="%", fmt=lambda value: "%+.1f%%" % value, min_n=ctx.param('threshold.cmp.change_min_month'))
+    write_projection(ctx, out, lambda key: _own_half_year(ctx, key), unit="%", fmt=lambda value: "%+.1f%%" % value, min_n=ctx.param('threshold.cmp.change_min_month'))
 
     if ctx.day_count <= 1:
         return None
@@ -278,33 +282,19 @@ def _half_year(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             "字",
         ),
     ]
-    rows: List[Dict[str, Any]] = []
-    for index, (label, before, after, unit) in enumerate(metrics):
+    for label, before, after, unit in metrics:
         change = ratio(after - before, before) * 100.0 if before else 0.0
-        rows.append(
-            {
-                "rank": index + 1,
-                "from": label,
-                "fromName": fmt_num(before, unit),
-                "to": fmt_num(after, unit),
-                "toName": fmt_num(after, unit),
-                "value": round(change, 1),
-                "display": "%s → %s（%+.1f%%）" % (fmt_num(before, unit), fmt_num(after, unit), change),
-                "metric": label,
-                "before": before,
-                "after": after,
-                "unit": unit,
-            }
-        )
+        out.group("main", label, v=round(change, 1), x={"metric": label, "before": before, "after": after, "unit": unit})
     note = "按时间轴对半分：前 %d 天 vs 后 %d 天；value 是后半段相对前半段的变化百分比" % (
         middle - ctx.start_day,
         ctx.end_day - middle + 1,
     )
-    return pairs_payload(rows, unit="%", note=note)
+    out.facts("main", note=note, firstDays=middle-ctx.start_day, secondDays=ctx.end_day-middle+1,
+              middleDate=date_label(middle))
 
 
-@register_item("cmp.qaRole", layer="stats", attach=True)
-def _qa_role(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("cmp.qaRole", layer="stats", attach=True, native=True)
+def _qa_role(ctx: InsightContext, out) -> None:
     """谁专门问、谁专门答。"""
 
     asked: Counter = Counter()
@@ -341,10 +331,7 @@ def _qa_role(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         source = ctx.keys[ref]
         if source and source != key and is_question(ctx.messages[ref].text):
             pairs[(source, key)] += 1
-    if not pairs:
-        return None
     floor = max(2, sample_min(ctx) // 4)
-    ctx.declare_floor(floor)
     scored = {pair: value for pair, value in pairs.items() if value >= floor}
     if not scored:
         scored = dict(pairs)
@@ -361,43 +348,28 @@ def _qa_role(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             current = partner_of.get(me)
             if current is None or value > current[1]:
                 partner_of[me] = (other, value)
-    ctx.offer(
-        {key: float(qa_of.get(key, Counter()).get("answer", 0)) for key in ctx.per},
+    write_people(ctx, out,
+        {key: float(qa_of.get(key, Counter()).get("answer", 0)) for key in out.roster},
         unit="次",
         extra_of=lambda key: {
             "asked": qa_of.get(key, Counter()).get("ask", 0),
             "answered": qa_of.get(key, Counter()).get("answer", 0),
             "partner": partner_of[key][0] if key in partner_of else "",
-            "partnerName": ctx.name_of(partner_of[key][0]) if key in partner_of else "",
             "partnerTimes": partner_of[key][1] if key in partner_of else 0,
         },
     )
-    rows: List[Dict[str, Any]] = []
-    ordered = sorted(scored.items(), key=lambda kv: (-kv[1], kv[0]))
-    for index, ((source, target), value) in enumerate(ordered):
-        rows.append(
-            {
-                "rank": index + 1,
-                "from": source,
-                "fromName": ctx.name_of(source),
-                "to": target,
-                "toName": ctx.name_of(target),
-                "value": value,
-                "display": "%d 次" % value,
-                "asker": ctx.name_of(source),
-                "answerer": ctx.name_of(target),
-            }
-        )
+    for (source, target), value in pairs.items():
+        out.group("main", source+"→"+target, v=value, x={"from": source, "to": target, "eligible": (source, target) in scored})
     note = "提问 = 含问号或句首/句尾疑问词；回答 = 回复别人的提问；同一对 ≥%d 次才上榜" % floor
-    return pairs_payload(rows, unit="次", note=note)
+    out.facts("main", note=note, minimumPairCount=floor, fallbackToAll=not any(value >= floor for value in pairs.values()))
 
 
-@register_item("cmp.weekly", layer="stats")
-def _weekly(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("cmp.weekly", layer="stats", native=True)
+def _weekly(ctx: InsightContext, out) -> None:
     """按周看群的活跃度。"""
 
     #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_weekly(ctx, key), unit="条")
+    write_projection(ctx, out, lambda key: _own_weekly(ctx, key), unit="条")
 
     by_week: Counter = Counter()
     people: Dict[int, set] = defaultdict(set)
@@ -409,16 +381,10 @@ def _weekly(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             people[week].add(key)
     if not by_week:
         return None
-    points = [
-        {
-            "x": "第 %d 周" % (week - min(by_week) + 1),
-            "y": value,
-            "label": "%d 人" % len(people.get(week) or ()),
-        }
-        for week, value in sorted(by_week.items())
-    ]
+    for week, value in by_week.items():
+        out.group("main", date_label(week*7), v=value, x={"people": len(people.get(week) or ()), "week": week-min(by_week)+1})
     note = "共 %d 周；条数最多的一周 %d 条" % (len(by_week), max(by_week.values()))
-    return series_payload(points, unit="条", note=note, axis="x")
+    out.facts("main", note=note)
 
 
 # ---------------------------------------------------------------- 个人投影
@@ -445,51 +411,9 @@ def _own_monthly_champion(ctx: InsightContext, key: str):
     wins = [(month, value) for month, holder, value in champions if holder == key]
     if not wins:
         return 0.0, "", None, 0
-    best_month, best_value = max(wins, key=lambda item: (item[1], -item[0]))
-    label = "拿过 %d 次月冠，最好 %d 条（%02d 月）" % (len(wins), best_value, best_month)
+    best_month, best_value = min(wins, key=lambda item: (-item[1], item[0]))
+    label = "拿过 %d 次月冠，最好 %d 条（%s）" % (len(wins), best_value, best_month)
     return float(len(wins)), label, {"wins": len(wins), "month": best_month, "value": best_value}, len(champions)
-
-
-def _own_month_over_month(ctx: InsightContext, key: str):
-    """他自己相邻两月的变化（群级比的是全群总量）。"""
-
-    days = ctx.day_by_key.get(key) or {}
-    if not days:
-        return 0.0, "", None, 0
-    months: Counter = Counter()
-    for day, count in days.items():
-        months[_month_of_day(day)] += int(count)
-    ordered = sorted(months.items())
-    if len(ordered) < 2:
-        return 0.0, "", None, 0
-    #: 只在「上个月够 CHANGE_MIN_MONTH 条」的那一对里挑变化最猛的一次 —— 群级
-    #: 用的就是这条门槛（上月 ≥20 条才比较），个人版跟着用同一条口径。
-    #: n 交的是**那一对里较早那个月的条数**：门槛筛的是样本量，不是「跨了几个月」。
-    #: （早先版本把 n 写成「跨了几个月」，配上 minN=20 等于要求一个人连说 20 个月，
-    #: 真实群里永远是 null —— 那就是假完成。）
-    worst: Optional[float] = None
-    worst_pair = (ordered[0][0], ordered[1][0])
-    worst_before = 0
-    for position in range(1, len(ordered)):
-        before = float(ordered[position - 1][1] or 0)
-        if before < ctx.param('threshold.cmp.change_min_month'):
-            continue
-        change = ratio(float(ordered[position][1]) - before, before)
-        if worst is None or abs(change) > abs(worst):
-            worst = change
-            worst_pair = (ordered[position - 1][0], ordered[position][0])
-            worst_before = int(before)
-    if worst is None:
-        #: 一对合格的月份都没有 —— 交 n=0 让台账写 null（交 None 会让 offer 走
-        #: absent=0.0 兜底，凭空造出一个「0% 变化」的全群人值）。
-        return (None, None, None, 0)
-    label = "%02d 月 %d 条 → %02d 月 %+.1f%%" % (worst_pair[0], worst_before, worst_pair[1], worst * 100.0)
-    return (
-        round(worst * 100.0, 1),
-        label,
-        {"from": worst_pair[0], "to": worst_pair[1], "before": worst_before, "months": len(ordered)},
-        worst_before,
-    )
 
 
 def _own_half_year(ctx: InsightContext, key: str):
