@@ -18,7 +18,7 @@ def report(analysis, *, top=None):
             "prim": output.prim, "scope": output.subject, "tier": item.grade, "payload": outputs["main"]}
     group = analysis["group"]
     dates = group.get("range", [])
-    result = {"report_id": analysis["analysisId"],
+    result = {"report_id": analysis["analysisId"], "analysis_id": analysis["analysisId"],
         "meta": {"group_name": group.get("name", ""), "group_id": group.get("id", ""),
             "title": group.get("name", "本群") + " · 年度报告", "days": group.get("days", 0),
             "total_messages": group.get("totalMessages", 0), "analyzed_messages": group.get("analyzedMessages", 0),
@@ -29,7 +29,8 @@ def report(analysis, *, top=None):
             "privacy": deepcopy(analysis.get("privacy", {}))},
         "senders": [{"key": row["pid"], "uin": row.get("address", "") if analysis["addressing"] == "uin" else "", "name": row["name"],
                      "aliases": deepcopy(row.get("aliases", [])), "message_count": row.get("messages", 0)} for row in analysis["roster"]],
-        "avatars": {}, "blocks": {"version": 3, "order": list(items), "items": items}, "topWords": []}
+        "avatars": {row["pid"]: row["avatarRef"] + ".webp" for row in analysis["roster"] if row.get("avatarRef")},
+        "blocks": {"version": 3, "order": list(items), "items": items}, "topWords": []}
     names = {row["pid"]: row["name"] for row in analysis["roster"]}
     for output_id, key in (("main", "topWords"), ("dedup", "topWordsNoRepeat")):
         words = blocks(analysis, items=["word.cloud"], output=output_id, rule={"top": 5000})

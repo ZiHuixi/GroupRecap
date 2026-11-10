@@ -17,6 +17,7 @@ export async function fetchPlan(id: string): Promise<Plan | null> {
   const plan = data.plan
   if (!plan || typeof plan !== 'object') return null
   const raw = plan as Record<string, unknown>
+  if (raw.version === 5) throw new ApiError('这份版面使用新版输出引用，当前编辑器尚不支持直接编辑；原版面已保留，可使用分析导出接口读取。')
   const overrides = raw.overrides && typeof raw.overrides === 'object' ? raw.overrides : {}
   const touched =
     Object.keys(overrides).length > 0 ||

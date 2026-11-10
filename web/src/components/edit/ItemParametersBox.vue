@@ -5,13 +5,14 @@ import { fetchItemParameters, reanalyzeItems } from '../../api/params'
 import type { ParamGroup, ParamSpec } from '../../types'
 import type { AnalysisParameters, InputSettings, ItemParams, JsonValue, ParameterSpec } from '../../types/analysis'
 
-const props = defineProps<{ settings: AnalysisParameters; disabled?: boolean }>()
-const emit = defineEmits<{ (e: 'dirty', keys: string[]): void; (e: 'created', id: string): void }>()
+const props = defineProps<{ settings: AnalysisParameters; disabled?: boolean; createMode?: boolean; initialSpecs?: Record<string, ParameterSpec[]>; showDates?: boolean }>()
+const emit = defineEmits<{ (e: 'dirty', keys: string[]): void; (e: 'created', id: string): void;
+  (e: 'configuration', params: ItemParams, input: InputSettings): void }>()
 const clone = <T,>(value: T): T => value === undefined ? value : JSON.parse(JSON.stringify(value)) as T
-const selected = ref(props.settings.items[0]?.id ?? '')
+const selected = ref(props.createMode ? 'word.cloud' : props.settings.items[0]?.id ?? '')
 const drafts = ref<ItemParams>(clone(props.settings.values))
 const forced = ref<Record<string, string[]>>({})
-const specs = ref<Record<string, ParameterSpec[]>>({})
+const specs = ref<Record<string, ParameterSpec[]>>(props.initialSpecs ?? {})
 const filters = ref(clone(props.settings.inputSettings.filters ?? {}))
 const date = (ms?: number) => ms ? new Date(ms + 28800000).toISOString().slice(0, 10) : ''
 const start = ref(date(props.settings.inputSettings.startMs))
@@ -68,6 +69,11 @@ const inputChanges = computed<InputSettings>(() => {
 const dirty = computed(() => [...Object.entries(changes.value).flatMap(([id, values]) => Object.keys(values).map(key => id + '/' + key)),
   ...Object.keys(inputChanges.value).map(key => 'report/' + key)])
 watch(dirty, value => emit('dirty', value), { immediate: true })
+watch([drafts, filters, start, end], () => {
+  if (props.createMode) emit('configuration', clone(drafts.value), { filters: clone(filters.value),
+    startMs: start.value ? Date.parse(start.value + 'T00:00:00+08:00') : 0,
+    endMs: end.value ? Date.parse(end.value + 'T23:59:59.999+08:00') : 0 })
+}, { deep: true, immediate: true })
 
 watch(selected, async id => {
   if (!id || specs.value[id]) return
@@ -138,20 +144,20 @@ defineExpose({ expand })
   <details ref="box" class="item-params card" :open="open" @toggle="open = ($event.target as HTMLDetailsElement).open">
     <summary><strong>分析参数</strong><span class="tiny muted">{{ dirty.length ? dirty.length + ' 项改动尚未应用' : '每个分析项单独设置' }}</span></summary>
     <div v-show="open" class="item-body">
-      <p class="tiny muted">算法和预处理参数只影响所选分析项；消息范围与成员筛选影响整份报告。重新分析会保留当前版本。</p>
+      <p class="tiny muted">算法和预处理参数只影响所选分析项；消息范围与成员筛选影响整份报告。{{ createMode ? '生成后也能继续逐项调整。' : '重新分析会保留当前版本。' }}</p>
       <label class="item-select">分析项 <select v-model="selected" aria-label="分析项" :disabled="busy || disabled"><option v-for="item in settings.items" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
       <p v-if="loading" class="tiny muted">正在读取参数…</p>
       <p v-if="hidden" class="tiny muted">部分词典位置已隐藏。不修改这些字段时，会沿用原设置；“使用默认参数”会明确重置它们。</p>
-      <ParamPanel v-if="!loading || groups.length" :key="selected" :groups="groups" :values="currentValues" :defaults="baseline" :disabled="busy || disabled" reset-label="整组撤销" baseline-label="当前分析" :show-layer="false" @update:values="update" @reset-group="undoGroup" />
+      <ParamPanel v-if="!loading || groups.length" :key="selected" :groups="groups" :values="currentValues" :defaults="baseline" :disabled="busy || disabled" reset-label="整组撤销" :baseline-label="createMode ? '初始设置' : '当前分析'" :show-layer="false" @update:values="update" @reset-group="undoGroup" />
       <button class="btn btn-sm btn-ghost" :disabled="busy || loading || disabled" @click="defaults">所选项使用默认参数</button>
       <details class="report-scope"><summary>整份报告的消息范围与成员筛选</summary>
-        <div class="date-fields"><label>开始日期 <input v-model="start" type="date" :disabled="busy || disabled"></label><label>结束日期 <input v-model="end" type="date" :disabled="busy || disabled"></label></div>
+        <div v-if="showDates !== false" class="date-fields"><label>开始日期 <input v-model="start" type="date" :disabled="busy || disabled"></label><label>结束日期 <input v-model="end" type="date" :disabled="busy || disabled"></label></div>
         <p v-if="settings.inputSettingsRedacted" class="tiny muted">精确范围或成员标识已隐藏。未修改的设置会沿用原值；匿名成员可使用报告中的“群友”标识。</p>
         <ParamPanel :groups="filterGroups" :values="filters" :defaults="settings.inputSettings.filters" :disabled="busy || disabled" reset-label="撤销筛选改动" baseline-label="当前分析" :show-layer="false" @update:values="updateFilters" @reset-group="undoFilters" />
       </details>
       <p v-if="error" class="item-error" role="alert">{{ error }}</p>
       <p v-if="created" class="tiny"><a :href="'#/select/' + encodeURIComponent(created)">新分析已生成，点击打开</a></p>
-      <div class="actions"><button class="btn btn-sm btn-ghost" :disabled="busy" @click="undoAll">撤销全部改动</button><button class="btn btn-sm btn-primary" :disabled="busy || disabled || !dirty.length" @click="run">{{ busy ? '正在重新分析…' : '应用改动并生成新分析' }}</button></div>
+      <div class="actions"><button class="btn btn-sm btn-ghost" :disabled="busy || disabled" @click="undoAll">撤销全部改动</button><button v-if="!createMode" class="btn btn-sm btn-primary" :disabled="busy || disabled || !dirty.length" @click="run">{{ busy ? '正在重新分析…' : '应用改动并生成新分析' }}</button></div>
     </div>
   </details>
 </template>

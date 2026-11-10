@@ -5,6 +5,8 @@ import hashlib
 import re
 import time
 import threading
+import io
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -98,6 +100,25 @@ def test_invalid_parameter_change_does_not_publish_snapshot(tmp_path):
         assert not list((root / "analyses").glob("*.json"))
 
 
+def test_upload_configuration_catalog_seeds_each_item_independently(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    raw = write_export(source, leaderboard_fixture()).read_bytes()
+    with TestClient(create_app(str(tmp_path / "data"))) as client:
+        configuration = client.get("/api/analysis/catalog").json()
+        changes = {item["id"]: {key: configuration["params"][key]["default"] for key in item["keys"]}
+                   for item in configuration["items"]}
+        changes["time.night"]["night.start_hour"] = 1
+        response = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)}, data={
+            "params": json.dumps(changes), "input_settings": json.dumps(configuration["inputSettings"])})
+        assert response.status_code == 200, response.text
+        snapshot = response.json()
+        assert snapshot["params"]["time.night"]["night.start_hour"] == 1
+        assert snapshot["params"]["cmp.dayNight"]["night.start_hour"] == 0
+        assert all(not key.startswith("filters.") for values in snapshot["params"].values() for key in values)
+        assert snapshot["provenance"]["inputSettings"] == configuration["inputSettings"]
+
+
 def test_snapshot_store_refuses_overwrite_and_path_escape(tmp_path):
     snapshot = {"analysisId": "one", "version": 2}
     analysis_store.publish(tmp_path, snapshot)
@@ -183,6 +204,105 @@ def test_native_exports_are_tracked_and_privacy_is_part_of_their_identity(tmp_pa
         assert client.get(f"/api/analysis/{analysis_id}").json() == snapshot
         assert not list((root / "reports").glob("*.json"))
         assert not list((root / "candidates").rglob("*.json"))
+
+
+def test_editor_native_preview_finalize_and_exports_do_not_write_derived_facts(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    raw = write_export(source, leaderboard_fixture()).read_bytes()
+    root = tmp_path / "data"
+    with TestClient(create_app(str(root))) as client:
+        snapshot = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)}).json()
+        analysis_id = snapshot["analysisId"]
+        original = (root / "analyses" / (analysis_id + ".json")).read_bytes()
+        plan = {"version": 5, "template": "ring", "mode": "custom", "nodes": [
+            {"id": "count", "module": "rank-plain", "source": {"itemId": "msg.count", "outputId": "main"},
+             "ops": {"limit": 1}}]}
+        saved = client.post(f"/api/plan/{analysis_id}", json={"plan": plan})
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["plan"]["nodes"][0]["source"] == plan["nodes"][0]["source"]
+        layout = client.post(f"/api/layout/{analysis_id}", json={})
+        assert layout.status_code == 200, layout.text
+        instance = layout.json()["scenes"][0]["modules"][0]
+        assert instance["prim"] == "rank"
+        assert instance["sourceRef"] == {"itemId": "msg.count", "outputId": "main"}
+        assert instance["outline"]["count"] == 1
+        for endpoint in (f"/api/preview/{analysis_id}/html", f"/api/export/{analysis_id}",
+                         f"/api/export/{analysis_id}/html", f"/api/report/{analysis_id}/export/html"):
+            response = client.post(endpoint, json={})
+            assert response.status_code == 200, response.text
+        html = client.get(f"/api/report/{analysis_id}/html")
+        assert html.status_code == 200 and "__REPORT_LAYOUT__" in html.text
+        embedded_layout = json.loads(re.search(r"window\.__REPORT_LAYOUT__ = (.*?);\n", html.text).group(1))
+        assert len(embedded_layout["scenes"]) == 1
+        assert len(embedded_layout["scenes"][0]["modules"][0]["payload"]["rows"]) == 1
+        exports = client.get(f"/api/report/{analysis_id}/exports").json()["exports"]
+        assert len(exports) == 2
+        assert all(row["exists"] and row["suffix"] == ".html" for row in exports)
+        assert all(row["contentHash"] == "sha256:" + hashlib.sha256(Path(row["path"]).read_bytes()).hexdigest()
+                   for row in exports)
+        png = client.post(f"/api/report/{analysis_id}/export", content=b"\x89PNG\r\n\x1a\nfixture",
+                          headers={"Content-Type": "image/png"})
+        assert png.status_code == 200, png.text
+        assert png.json()["format"] == "png" and png.json()["origin"] == "client"
+        assert len(client.get(f"/api/analysis/{analysis_id}/exports").json()["exports"]) == 3
+        assert client.get(f"/api/candidates/{analysis_id}").json()["analysis_id"] == analysis_id
+        assert (root / "analyses" / (analysis_id + ".json")).read_bytes() == original
+        assert not list((root / "reports").glob("*.json"))
+        assert not list((root / "candidates").rglob("*.json"))
+        assert not list((root / "persons").rglob("*.json"))
+
+
+@pytest.mark.parametrize("mode", ["private", "share", "public"])
+def test_native_avatar_resources_follow_privacy_reanalysis_export_and_retention(tmp_path, mode, monkeypatch):
+    from PIL import Image
+    import app.api.analysis as api
+    monkeypatch.setattr(api, "fetch_avatars", lambda *args, **kwargs: pytest.fail("ZIP/public mode must not fetch remote avatars"))
+    source = tmp_path / "source"
+    source.mkdir()
+    raw = write_export(source, leaderboard_fixture()).read_bytes()
+    image = io.BytesIO()
+    Image.new("RGB", (32, 24), "red").save(image, format="PNG")
+    archive = io.BytesIO()
+    # A reference run supplies the real fixture identities without assuming their layout.
+    root = tmp_path / "data"
+    with TestClient(create_app(str(root))) as client:
+        baseline = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)}).json()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            for row in baseline["roster"]:
+                bundle.writestr("private_name_" + row["address"] + ".png", image.getvalue())
+        response = client.post("/api/analysis/sync", files={"file": ("qce.json", raw), "avatars": ("avatars.zip", archive.getvalue())},
+                               data={"avatar_source": "zip", "privacy": json.dumps({"mode": mode})})
+        assert response.status_code == 200, response.text
+        snapshot = response.json()
+        analysis_id = snapshot["analysisId"]
+        resources = {row.get("avatarRef") for row in snapshot["roster"]} - {None}
+        html = client.get(f"/api/analysis/{analysis_id}/html")
+        assert html.status_code == 200
+        if mode == "public":
+            assert not resources and "data:image/webp;base64," not in html.text
+            assert not (root / "assets" / analysis_id).exists()
+        else:
+            assert len(resources) == 1  # identical image bytes deduplicate
+            resource = next(iter(resources))
+            asset = client.get(f"/api/analysis/{analysis_id}/assets/{resource}")
+            assert asset.status_code == 200 and asset.content[:4] == b"RIFF"
+            assert "data:image/webp;base64," in html.text
+            assert client.get(f"/api/avatar/{analysis_id}/{resource}.webp").content == asset.content
+        assert client.get(f"/api/avatar/{analysis_id}/123456789").status_code == 404
+        child = client.post(f"/api/analysis/{analysis_id}/reanalyze", json={"changes": {"time.night": {"night.start_hour": 1}}})
+        assert child.status_code == 200, child.text
+        assert [row.get("avatarRef") for row in child.json()["roster"]] == [row.get("avatarRef") for row in snapshot["roster"]]
+        child_id = child.json()["analysisId"]
+        assert client.delete(f"/api/analysis/{analysis_id}").json()["inputRetained"]
+        if resources:
+            assert client.get(f"/api/analysis/{child_id}/assets/{next(iter(resources))}").status_code == 200
+        exported = client.post(f"/api/analysis/{child_id}/exports", json={"privacy": {"mode": "public"}})
+        assert exported.status_code == 200, exported.text
+        assert "data:image/webp;base64," not in Path(exported.json()["path"]).read_text(encoding="utf8")
+        assert client.delete(f"/api/analysis/{child_id}").json()["inputRetained"] is False
+        assert not (root / "assets" / analysis_id).exists()
+        assert not (root / "uploads" / (analysis_id + "-avatars.zip")).exists()
 
 
 def _wait_job(client, analysis_id):

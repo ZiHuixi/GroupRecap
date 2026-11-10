@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import base64
 import json
 import uuid
 import asyncio
@@ -13,7 +14,7 @@ from datetime import timezone, timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, Body, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, StreamingResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from ..declare.analysis import validate_analysis, fingerprint
@@ -22,7 +23,7 @@ from ..declare.input_settings import FILTER_SPECS, input_settings as normalize_s
 from ..declare.privacy import schema_for
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.sources import effective_keys
-from ..infra import analysis_store
+from ..infra import analysis_store, asset_store
 from ..infra.jobs import start_task
 from ..ingest.identity import build_identity_index
 from ..ingest.qce import load_export
@@ -36,6 +37,7 @@ from ..compose.expand import expand
 from ..compose.manifest import LayoutError
 from ..deliver import html as template_files
 from ..deliver.analysis import render_analysis
+from ..deliver.assets import load_avatars, fetch_avatars
 from ..deliver.exports import write_export
 
 router = APIRouter(prefix="/api/analysis")
@@ -142,6 +144,13 @@ def _session(request, snapshot, settings_changes=None):
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
     session.preprocessing.graph.resource_resolver = _dictionary_fingerprints
+    resource_roster = AnalysisSession(export, identity, raw_fingerprint,
+                         input_settings=snapshot["provenance"].get("inputSettings", {})).roster()
+    aliases = build_alias_map([{"key": row["pid"], "uin": row["address"], "message_count": row["messages"]}
+                               for row in resource_roster]) if "uin" in snapshot.get("privacy", {}).get("hide", []) else {}
+    resources = {row["pid"]: row["avatarRef"] for row in snapshot["roster"] if row.get("avatarRef")}
+    session.avatar_refs = {row["pid"]: resources[aliases.get(row["pid"], row["pid"])] for row in resource_roster
+                           if aliases.get(row["pid"], row["pid"]) in resources}
     return session
 
 
@@ -153,10 +162,14 @@ def _compute_publish(request, session, analysis_id, **kwargs):
     except Exception:
         with request.app.state.analysis_input_lock:
             request.app.state.db.release_analysis_input(analysis_id)
+            if not kwargs.get("upload_id") and not analysis_store.analysis_path(request.app.state.paths.analyses, analysis_id).exists():
+                asset_store.delete_input(request.app.state.paths.assets, analysis_id)
+                analysis_store.analysis_path(request.app.state.paths.uploads, analysis_id).unlink(missing_ok=True)
+                (request.app.state.paths.uploads / (analysis_id + "-avatars.zip")).unlink(missing_ok=True)
         raise
 
 
-def _calculate_publish(request, session, analysis_id, *, previous=None, changes=None, item_ids=None, upload_id=None, policy=None, progress=None, should_stop=None):
+def _calculate_publish(request, session, analysis_id, *, previous=None, changes=None, item_ids=None, upload_id=None, policy=None, progress=None, should_stop=None, avatar_source="none"):
     try:
         snapshot = session.run(analysis_id, previous=previous, changes=changes, item_ids=item_ids,
                                progress=progress, should_stop=should_stop)
@@ -164,6 +177,24 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
         raise HTTPException(400, str(error)) from None
     snapshot["provenance"]["uploadId"] = upload_id or analysis_id
     policy = policy or PrivacyPolicy.from_mode("private")
+    if not policy.hides("avatar") and "avatar" not in (previous or {}).get("privacy", {}).get("hide", []):
+        if previous is not None:
+            resources = getattr(session, "avatar_refs", {})
+            for row in snapshot["roster"]:
+                resource = resources.get(row["pid"])
+                if resource:
+                    row["avatarRef"] = resource
+        else:
+            wanted = [row["address"] for row in snapshot["roster"]]
+            archive = request.app.state.paths.uploads / (analysis_id + "-avatars.zip")
+            bundle = load_avatars(str(archive), wanted) if avatar_source in ("zip", "auto") and archive.exists() else None
+            if bundle is None and avatar_source in ("api", "auto"):
+                bundle = fetch_avatars(wanted)
+            if bundle is not None:
+                for row in snapshot["roster"]:
+                    asset = bundle.assets.get(row["address"])
+                    if asset:
+                        row["avatarRef"] = asset_store.publish(request.app.state.paths.assets, analysis_id, asset.payload)
     published = apply_analysis_privacy(snapshot, policy, _PRIVACY_SCHEMAS)
     validate_analysis(published)
     # Keep only settings omitted from the public artifact, in a local table.
@@ -196,8 +227,12 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
 
 @router.get("/catalog")
 def catalog():
-    return {"items": [{"id": item.id, "name": item.name, "desc": item.desc,
+    return {"params": {key: spec.as_dict() for key, spec in PARAMS.items() if not spec.derived},
+            "inputSettings": normalize_settings(),
+            "filters": [{**spec.as_dict(), "field": field} for field, spec in FILTER_SPECS.items()],
+            "items": [{"id": item.id, "name": item.name, "desc": item.desc,
              "domain": item.domain, "grade": item.grade,
+             "keys": list(effective_keys(item)),
              "outputs": {key: {"subject": output.subject, "prim": output.prim,
                  "schemaRevision": output.schemaRevision} for key, output in item.outputs.items()}}
              for item in ITEMS_BY_ID.values()]}
@@ -230,8 +265,30 @@ async def _prepare_upload(request, file, params, input_settings, privacy):
         raise HTTPException(400, str(error)) from None
     analysis_id = _identity()
     path = analysis_store.analysis_path(request.app.state.paths.uploads, analysis_id)
-    path.write_bytes(raw)
+    with path.open("xb") as stream:
+        stream.write(raw)
     return analysis_id, path, "sha256:" + hashlib.sha256(raw).hexdigest(), changes, settings, policy
+
+
+async def _prepare_avatars(request, analysis_id, avatars, avatar_source):
+    if avatar_source not in ("none", "zip", "api", "auto"):
+        raise HTTPException(400, "无效的头像来源")
+    if avatars is None or not avatars.filename:
+        return
+    if not avatars.filename.lower().endswith(".zip"):
+        raise HTTPException(400, "头像包必须是 ZIP 文件")
+    raw = await avatars.read(128 * 1024 * 1024 + 1)
+    if len(raw) > 128 * 1024 * 1024:
+        raise HTTPException(413, "头像包超过 128 MiB")
+    import io
+    import zipfile
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            if len(archive.infolist()) > 10000 or sum(item.file_size for item in archive.infolist()) > 512 * 1024 * 1024:
+                raise HTTPException(413, "头像包解压后过大")
+    except zipfile.BadZipFile:
+        raise HTTPException(400, "头像包已损坏") from None
+    (request.app.state.paths.uploads / (analysis_id + "-avatars.zip")).write_bytes(raw)
 
 
 def _uploaded_session(path, raw_fingerprint, settings):
@@ -252,16 +309,29 @@ def _uploaded_session(path, raw_fingerprint, settings):
 
 @router.post("/sync")
 async def analyze(request: Request, file: UploadFile = File(...), params: str = Form("{}"),
-                  input_settings: str = Form("{}"), privacy: str = Form("{}")):
+                  input_settings: str = Form("{}"), privacy: str = Form("{}"),
+                  avatars: UploadFile | None = File(None), avatar_source: str = Form("none")):
     analysis_id, path, raw_fingerprint, changes, settings, policy = await _prepare_upload(request, file, params, input_settings, privacy)
-    session = await run_in_threadpool(_uploaded_session, path, raw_fingerprint, settings)
-    return await run_in_threadpool(_compute_publish, request, session, analysis_id, changes=changes, policy=policy)
+    try:
+        await _prepare_avatars(request, analysis_id, avatars, avatar_source)
+        session = await run_in_threadpool(_uploaded_session, path, raw_fingerprint, settings)
+        return await run_in_threadpool(_compute_publish, request, session, analysis_id, changes=changes, policy=policy, avatar_source=avatar_source)
+    except Exception:
+        path.unlink(missing_ok=True)
+        (path.parent / (analysis_id + "-avatars.zip")).unlink(missing_ok=True)
+        raise
 
 
 @router.post("")
 async def start_analysis(request: Request, file: UploadFile = File(...), params: str = Form("{}"),
-                         input_settings: str = Form("{}"), privacy: str = Form("{}")):
+                         input_settings: str = Form("{}"), privacy: str = Form("{}"),
+                         avatars: UploadFile | None = File(None), avatar_source: str = Form("none")):
     analysis_id, path, raw_fingerprint, changes, settings, policy = await _prepare_upload(request, file, params, input_settings, privacy)
+    try:
+        await _prepare_avatars(request, analysis_id, avatars, avatar_source)
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
     def work(job):
         job.stage, job.message = "load", "正在读取导出文件"
         job.push("progress", job.snapshot())
@@ -272,7 +342,7 @@ async def start_analysis(request: Request, file: UploadFile = File(...), params:
             job.progress = .05 + .9 * index / max(total, 1)
             job.push("progress", job.snapshot())
         snapshot = _compute_publish(request, session, analysis_id, changes=changes, policy=policy,
-                                    progress=progress, should_stop=job.cancel_flag.is_set)
+                                    progress=progress, should_stop=job.cancel_flag.is_set, avatar_source=avatar_source)
         target = analysis_store.analysis_path(request.app.state.paths.analyses, analysis_id)
         job.json_path, job.json_bytes = str(target), target.stat().st_size
         return {"analysisId": snapshot["analysisId"]}
@@ -380,6 +450,7 @@ def delete_analysis(request: Request, analysis_id: str):
         # Initial migration snapshots may predate the local reference index.
         # Unknown/corrupt artifacts conservatively retain their original input.
         if not retained:
+            asset_store.delete_input(paths.assets, upload_id)
             for other in paths.analyses.glob("*.json"):
                 try:
                     data = analysis_store.read(paths.analyses, other.stem)
@@ -468,21 +539,49 @@ def preview_scene(request: Request, analysis_id: str, body: dict = Body(...)):
 @router.get("/{analysis_id}/html")
 def get_html(request: Request, analysis_id: str, template: str = "ring", privacy_mode: str | None = None):
     snapshot, manifest, layout = _scene(request, analysis_id, template, privacy={"mode": privacy_mode} if privacy_mode else None)
-    return _html(snapshot, manifest, layout)
-
-
-def _html(snapshot, manifest, layout):
-    try:
-        html = render_analysis(snapshot, layout, manifest_version=manifest["formatVersion"])
-    except template_files.TemplateError as error:
-        raise HTTPException(400, str(error)) from None
-    return HTMLResponse(html)
+    return _html_with_assets(request, snapshot, manifest, layout)
 
 
 @router.post("/{analysis_id}/html")
 def preview_html(request: Request, analysis_id: str, body: dict = Body(...)):
     snapshot, manifest, layout = _scene(request, analysis_id, body.get("template", "ring"), body.get("plan"), body.get("privacy"))
-    return _html(snapshot, manifest, layout)
+    return _html_with_assets(request, snapshot, manifest, layout)
+
+
+def _avatar_bytes(request, snapshot, resource_id):
+    if not any(row.get("avatarRef") == resource_id for row in snapshot["roster"]):
+        raise HTTPException(404, "没有这张头像")
+    try:
+        return asset_store.read(request.app.state.paths.assets,
+                                snapshot["provenance"].get("uploadId", snapshot["analysisId"]), resource_id)
+    except (OSError, ValueError):
+        raise HTTPException(404, "头像资源不存在或已损坏") from None
+
+
+def inline_avatars(request, snapshot):
+    result = {}
+    for row in snapshot["roster"]:
+        if row.get("avatarRef"):
+            try:
+                data = _avatar_bytes(request, snapshot, row["avatarRef"])
+            except HTTPException:
+                continue  # Missing optional media falls back to initials.
+            result[row["pid"]] = "data:image/webp;base64," + base64.b64encode(data).decode("ascii")
+    return result
+
+
+def _html_with_assets(request, snapshot, manifest, layout):
+    try:
+        return HTMLResponse(render_analysis(snapshot, layout, manifest_version=manifest["formatVersion"],
+                                             avatars=inline_avatars(request, snapshot)))
+    except template_files.TemplateError as error:
+        raise HTTPException(400, str(error)) from None
+
+
+@router.get("/{analysis_id}/assets/{resource_id}")
+def get_asset(request: Request, analysis_id: str, resource_id: str):
+    return Response(_avatar_bytes(request, _load(request, analysis_id), resource_id), media_type="image/webp",
+                    headers={"Cache-Control": "private, max-age=86400"})
 
 
 @router.post("/{analysis_id}/exports")
@@ -492,7 +591,8 @@ def export_html(request: Request, analysis_id: str, body: dict = Body(...)):
     snapshot, manifest, layout = _scene(request, analysis_id, body.get("template", "ring"),
                                         body.get("plan"), body.get("privacy"))
     try:
-        data = render_analysis(snapshot, layout, manifest_version=manifest["formatVersion"]).encode("utf-8")
+        data = render_analysis(snapshot, layout, manifest_version=manifest["formatVersion"],
+                               avatars=inline_avatars(request, snapshot)).encode("utf-8")
         content_hash = "sha256:" + hashlib.sha256(data).hexdigest()
         render_signature = fingerprint({"analysis": fingerprint(snapshot), "manifest": manifest,
                                         "layout": layout, "contentHash": content_hash})
@@ -518,6 +618,25 @@ def list_exports(request: Request, analysis_id: str):
     _load(request, analysis_id)
     return {"analysisId": analysis_id, "exports": [dict(record, exists=Path(record["path"]).is_file())
              for record in request.app.state.db.list_analysis_exports(analysis_id)]}
+
+
+def save_client_export(request, analysis_id, suffix, data, name):
+    """Record a browser-rendered artifact against its immutable source snapshot."""
+    snapshot = _load(request, analysis_id)
+    export_id = _identity()
+    content_hash = "sha256:" + hashlib.sha256(data).hexdigest()
+    target = write_export(request.app.state.paths.exports, export_id, name, suffix, data)
+    record = {"exportId": export_id, "analysisId": analysis_id, "template": "", "format": suffix.lstrip("."),
+              "path": str(target), "name": target.name, "bytes": len(data), "origin": "client",
+              "createdAt": datetime.now(timezone(timedelta(hours=8))).isoformat(), "privacy": snapshot["privacy"],
+              "contentHash": content_hash, "renderSignature": fingerprint({"analysis": fingerprint(snapshot),
+                                                                            "origin": "client", "contentHash": content_hash})}
+    try:
+        request.app.state.db.save_analysis_export(record)
+    except Exception:
+        target.unlink(missing_ok=True)
+        raise
+    return record
 
 
 @router.post("/{analysis_id}/reanalyze")

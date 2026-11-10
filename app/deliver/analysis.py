@@ -22,6 +22,7 @@ def legacy_scene(layout):
         for instance in instances:
             instance["tier"] = instance.pop("span", "full")
             if isinstance(instance.get("source"), dict):
+                instance["sourceRef"] = dict(instance["source"])
                 instance["source"] = instance["source"]["itemId"]
             slot = instance.pop("slotIndex", len(target["modules"]))
             while len(target["modules"]) <= slot:
@@ -31,7 +32,10 @@ def legacy_scene(layout):
     return adapted
 
 
-def render_analysis(analysis, layout, *, manifest_version=1, root=None):
+def render_analysis(analysis, layout, *, manifest_version=1, root=None, avatars=None):
     data = report(analysis) if manifest_version != 5 else analysis
+    if avatars is not None:
+        data = deepcopy(data)
+        data["avatars"] = deepcopy(avatars)
     scenes = legacy_scene(layout) if manifest_version != 5 else layout
     return render(layout["template"], data, scenes, root=root)

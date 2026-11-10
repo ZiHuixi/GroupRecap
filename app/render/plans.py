@@ -111,5 +111,5 @@ def plan_theme(payload: Optional[Mapping[str, Any]]) -> str:
 
     if not isinstance(payload, Mapping):
         return ""
-    raw = payload.get("theme")
+    raw = payload.get("template") if payload.get("version") == 5 else payload.get("theme")
     return str(raw).strip() if isinstance(raw, str) else ""

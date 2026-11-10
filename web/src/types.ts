@@ -174,6 +174,7 @@ export interface Sender {
 }
 
 export interface Report {
+  analysis_id?: string
   meta?: Meta
   /**
    * 分析项（207 项，键序 = 后端产出顺序）。**可选键** —— 老报告 / 没算过项级的
