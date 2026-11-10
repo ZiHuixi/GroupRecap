@@ -80,8 +80,8 @@ def test_upload_reanalysis_and_read_views(tmp_path):
         assert "__REPORT_DATA__" in html.text and "__REPORT_LAYOUT__" in html.text
         preview = client.post(f"/api/analysis/{first_id}/html", json={
             "privacy": {"mode": "public"},
-            "plan": {"theme": "ring", "mode": "custom", "items": [
-                {"id": "count", "module": "rank-plain", "source": "msg.count::main"}]}})
+            "plan": {"theme": "standard", "mode": "custom", "items": [
+                {"id": "count", "module": "msg-count", "source": "msg.count::main"}]}})
         assert preview.status_code == 200, preview.text
         embedded = json.loads(re.search(r"window\.__REPORT_DATA__ = (.*?);\n", preview.text).group(1))
         layout = json.loads(re.search(r"window\.__REPORT_LAYOUT__ = (.*?);\n", preview.text).group(1))
@@ -240,8 +240,8 @@ def test_editor_preview_finalize_and_exports_do_not_write_derived_facts(tmp_path
         snapshot = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)}).json()
         analysis_id = snapshot["analysisId"]
         original = (root / "analyses" / (analysis_id + ".json")).read_bytes()
-        plan = {"theme": "ring", "mode": "custom", "items": [
-            {"id": "count", "module": "rank-plain", "source": "msg.count::main",
+        plan = {"theme": "standard", "mode": "custom", "items": [
+            {"id": "count", "module": "msg-count", "source": "msg.count::main",
              "data": {"limit": 1}}]}
         saved = client.put(f"/api/plans/{analysis_id}", json={"plan": plan})
         assert saved.status_code == 200, saved.text

@@ -596,7 +596,7 @@ class InsightContext:
 
     def uin_of(self, key: str) -> str:
         sender = self.identity.get(key)
-        return sender.uin if sender else ""
+        return (sender.uin or "") if sender else ""
 
     def keys_of(self) -> List[str]:
         return list(self.per.keys())

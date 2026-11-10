@@ -48,3 +48,7 @@ python tools/preview.py --analysis templates/_toolkit/dataset/analysis.json
 ## 后续工作
 
 先用实际数据评估实验性分析项的可解释性、样本门槛和性能，再决定保留哪些分析。报告入口、编辑器交互与功能完善另行推进。
+
+## 主题开发
+
+默认主题为 `standard`，提供逐输出适配与离线交互图表。主题作者与 agent 从 [开发套件](templates/_toolkit/README.md) 开始；当前契约和脚手架随仓库提供。运行 `python tools/theme.py coverage standard --require-all` 核对绑定，`verify standard --all-modules` 检查全部模块的手机与桌面运行情况。真实分析与报告只放忽略目录。

@@ -6,6 +6,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from app.compose.expand import expand
 from app.compose.manifest import LayoutError, source_ref
+from app.declare.item import PRIMITIVES
+from app.declare.registry import DOMAIN_NAMES
 from app.deliver import html
 
 def check(folder):
@@ -26,6 +28,22 @@ def check(folder):
         if manifest.get("defaultMotion") not in motions:
             raise LayoutError("defaultMotion 必须引用已声明的动效")
         for module in manifest["modules"].values():
+            for ref in module.get("inputs", {}).values():
+                source_ref(ref)
+            for ref in module.get("accepts", []):
+                if ref.startswith("prim:"):
+                    if ref[5:] not in PRIMITIVES:
+                        raise LayoutError("未声明的原语选择器：" + ref)
+                elif ref.startswith("domain:"):
+                    if ref[7:] not in DOMAIN_NAMES:
+                        raise LayoutError("未声明的领域选择器：" + ref)
+                else:
+                    source_ref(ref)
+            for option in module.get("options", {}).values():
+                if option.get("type") not in ("text", "longtext", "number", "range", "bool", "select", "color") or not option.get("label") or "default" not in option:
+                    raise LayoutError("选项必须声明有效 type、label 和 default")
+                if option["type"] == "select" and option["default"] not in [c.get("value") for c in option.get("choices", [])]:
+                    raise LayoutError("select 默认值必须位于 choices 中")
             if module.get("tier") not in ("full", "half", "third") or not module.get("renderer"):
                 raise LayoutError("模块必须声明 tier 与 renderer")
         for module in manifest.get("slotModules", {}).values():
@@ -58,6 +76,8 @@ def check(folder):
                 if "items" in node:
                     visit(node["items"], stack)
         visit(manifest.get("defaultPlan", []))
+        for group in manifest.get("groups", {}).values():
+            visit(group.get("items", []))
     except (ValueError, KeyError, TypeError, OSError, html.TemplateError) as error:
         errors.append(str(error))
     return errors

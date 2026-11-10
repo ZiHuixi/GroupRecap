@@ -23,17 +23,17 @@ def _report() -> Dict[str, object]:
         return json.load(handle)
 
 
-def test_ring_is_the_only_installed_theme() -> None:
+def test_standard_is_the_only_installed_theme() -> None:
     theme_dirs = sorted(
         path.name for path in (ROOT / "templates").iterdir()
         if path.is_dir() and not path.name.startswith(("_", "."))
     )
-    assert theme_dirs == ["ring"]
-    assert templates_module.default_template() == "ring"
+    assert theme_dirs == ["standard"]
+    assert templates_module.default_template() == "standard"
 
 
-def test_ring_manifest_uses_the_new_template_contract() -> None:
-    manifest = templates_module.read_manifest(templates_module.template_dir("ring"))
+def test_standard_manifest_uses_the_new_template_contract() -> None:
+    manifest = templates_module.read_manifest(templates_module.template_dir("standard"))
     assert "formatVersion" not in manifest and "version" not in manifest
     #: page 只声明真实消费的两个数：编辑器画布比例与输出比例都按它算。
     #: 曾经还要求 unit / mobileFirst / desktop，那三个字段没有任何代码分支，
@@ -46,20 +46,20 @@ def test_ring_manifest_uses_the_new_template_contract() -> None:
     assert any(module.get("accepts") for module in manifest["modules"].values())
 
 
-def test_ring_default_plan_resolves_and_exports_self_contained_html() -> None:
+def test_standard_default_plan_resolves_and_exports_self_contained_html() -> None:
     report = _report()
     blocks = report.get("blocks") or {}
-    manifest = templates_module.read_manifest(templates_module.template_dir("ring"))
+    manifest = templates_module.read_manifest(templates_module.template_dir("standard"))
     resolved = layout_module.expand(manifest, report)
     assert len(resolved["scenes"]) > 0
     assert resolved["issues"] == []
-    html = templates_module.render("ring", report, resolved)
+    html = templates_module.render("standard", report, resolved)
     assert "__REPORT_DATA__" in html and "__REPORT_LAYOUT__" in html
     assert templates_module._EXTERNAL_REF.search(html) is None
 
 
 def test_slot_pages_keep_every_named_row_even_when_empty() -> None:
-    manifest = templates_module.read_manifest(templates_module.template_dir("ring"))
+    manifest = templates_module.read_manifest(templates_module.template_dir("standard"))
     resolved = layout_module.expand(manifest, {"roster": [], "results": {}, "measures": {}})
     for scene in resolved["scenes"]:
         if scene["tier"] == "half":

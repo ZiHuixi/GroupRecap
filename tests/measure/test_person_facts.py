@@ -46,6 +46,15 @@ def test_alias_lists_are_complete_and_duplicate_names_anonymize_to_their_owner(t
     assert apply_analysis_privacy(public, PrivacyPolicy.from_mode("public"), schemas_for_analysis(public)) == public
 
 
+def test_avatar_output_accepts_members_without_a_qq_account_id(tmp_path):
+    messages = [msg(msg_id="anonymous", seq=1, ts=1793080800000,
+                    sender=user("", "无账号成员", uid="u_no_qq_account"),
+                    elements=[text_element("这条消息仍然属于一个成员")])]
+    snapshot = session_for(tmp_path, messages).run("missing-uin", item_ids=["person.avatar"])
+    assert snapshot["results"]["person.avatar"]["status"] == "ok"
+    assert snapshot["measures"]["person.avatar"]["main"]["rows"]
+
+
 def test_twin_reference_population_and_wider_personal_neighbors_remain_distinct(tmp_path, monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError("Profile facts must not construct a ledger or payload")

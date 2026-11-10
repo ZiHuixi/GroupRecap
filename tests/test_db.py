@@ -342,9 +342,9 @@ def test_concurrent_add_lexicon_keeps_single_row(tmp_path: Path) -> None:
 
 def test_initialize_is_idempotent_and_only_creates_active_tables(tmp_path):
     database = _db(tmp_path)
-    database.set_setting("theme", "ring")
+    database.set_setting("theme", "standard")
     database.initialize()
-    assert database.get_setting("theme") == "ring"
+    assert database.get_setting("theme") == "standard"
     with database.connect() as conn:
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert tables - {"sqlite_sequence"} == {"meta", "lexicon", "analysis_configs", "analysis_exports", "analysis_inputs"}

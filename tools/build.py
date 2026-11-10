@@ -189,7 +189,7 @@ def copy_templates() -> None:
 
     src = ROOT / "templates"
     dst = DIST / NAME / "templates"
-    # 主题是可换的（现在只有 ring），没有哪个 id 是固定的，所以这里只验
+    # 主题是可换的（现在只有 standard），没有哪个 id 是固定的，所以这里只验
     # 「至少有一份完整主题」，不再点名具体目录。
     # 判据是 manifest.json 而不是 index.html：契约中入口 HTML 的文件名由
     # 清单的 entry.document 决定，写死 index.html 会把改了入口名的主题挡在外面。

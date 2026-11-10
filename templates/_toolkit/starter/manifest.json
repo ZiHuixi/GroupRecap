@@ -1,0 +1,137 @@
+{
+  "id": "starter",
+  "name": "主题起点",
+  "description": "最小可运行主题：组合输入、可替换数据源与行槽。",
+  "default": false,
+  "entry": {
+    "document": "index.html",
+    "styles": [
+      "style.css"
+    ],
+    "scripts": [
+      "renderers.js"
+    ]
+  },
+  "page": {
+    "width": 390,
+    "height": 844
+  },
+  "assets": [],
+  "theme": {
+    "accent": "#2563eb"
+  },
+  "motions": {
+    "cut": "none",
+    "fade": "fade"
+  },
+  "defaultMotion": "cut",
+  "modules": {
+    "cover": {
+      "name": "封面",
+      "tier": "full",
+      "renderer": "cover",
+      "inputs": {},
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "群聊报告"
+        }
+      }
+    },
+    "overview": {
+      "name": "基础概览",
+      "tier": "full",
+      "renderer": "meta",
+      "inputs": {
+        "volume": "group.volume::main",
+        "span": "group.span::main"
+      },
+      "options": {}
+    },
+    "ranking": {
+      "name": "发言排行",
+      "tier": "full",
+      "renderer": "rank",
+      "accepts": [
+        "msg.count::main"
+      ],
+      "data": {
+        "limit": 10
+      },
+      "options": {}
+    },
+    "ranking-half": {
+      "name": "发言排行 · 半屏",
+      "tier": "half",
+      "renderer": "rank",
+      "accepts": [
+        "msg.count::main"
+      ],
+      "data": {
+        "limit": 5
+      },
+      "options": {}
+    },
+    "ranking-third": {
+      "name": "发言排行 · 三分屏",
+      "tier": "third",
+      "renderer": "rank",
+      "accepts": [
+        "msg.count::main"
+      ],
+      "data": {
+        "limit": 3
+      },
+      "options": {}
+    }
+  },
+  "slotModules": {
+    "two": {
+      "name": "双行",
+      "tier": "half",
+      "renderer": "rows",
+      "slots": [
+        "top",
+        "bottom"
+      ]
+    },
+    "three": {
+      "name": "三行",
+      "tier": "third",
+      "renderer": "rows",
+      "slots": [
+        "top",
+        "middle",
+        "bottom"
+      ]
+    }
+  },
+  "groups": {
+    "intro": {
+      "name": "概览",
+      "motion": "fade",
+      "items": [
+        {
+          "id": "cover",
+          "module": "cover"
+        },
+        {
+          "id": "overview",
+          "module": "overview"
+        },
+        {
+          "id": "ranking",
+          "module": "ranking",
+          "source": "msg.count::main"
+        }
+      ]
+    }
+  },
+  "defaultPlan": [
+    {
+      "id": "intro",
+      "group": "intro"
+    }
+  ]
+}
