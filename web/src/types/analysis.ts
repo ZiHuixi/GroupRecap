@@ -53,13 +53,14 @@ export interface Analysis {
     inputFingerprint: string
     engineRevision: string
     inputSettings: InputSettings
+    rosterScope?: string
     uploadId?: string
     parentAnalysisId?: string
     inputSettingsRedacted?: boolean
     redactedParams?: { itemId: string; key: string }[]
   }
   params: ItemParams
-  group: { name: string; id: string; totalMessages: number; analyzedMessages: number; range: string[]; days: number }
+  group: { name: string; id: string; totalMessages: number; analyzedMessages: number; range: string[]; days: number; selectedRange?: string[]; selectedDays?: number; scopeMessages?: number }
   roster: Member[]
   results: Record<string, ItemResult>
   measures: Record<string, Record<string, Measure>>

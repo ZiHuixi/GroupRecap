@@ -518,6 +518,7 @@ class InsightContext:
         "all_messages",
         "known_words",
         "identity",
+        "raw_identity",
         "texts",
         "tokens",
         "word_freq",
@@ -580,6 +581,7 @@ class InsightContext:
         messages: Sequence[NormalizedMessage],
         identity: Any,
         *,
+        raw_identity: Any = None,
         texts: Optional[Sequence[str]] = None,
         tokens: Optional[Sequence[Sequence[str]]] = None,
         word_freq: Optional[Mapping[str, int]] = None,
@@ -612,6 +614,7 @@ class InsightContext:
         #: 分词器词典（topic.proper 要用它判「词典里没有的词」）。
         self.known_words = known_words
         self.identity = identity
+        self.raw_identity = raw_identity if raw_identity is not None else identity
         self.texts = texts
         self.tokens = tokens
         self.word_freq = word_freq
@@ -761,6 +764,10 @@ class InsightContext:
         self.day_count = (self.end_day - self.start_day + 1) if days else 0
         self.start_ms = start_ms or (min(ts) if ts else 0)
         self.end_ms = end_ms or (max(ts) if ts else 0)
+        if start_ms or end_ms:
+            self.start_day = local_day(self.start_ms)
+            self.end_day = local_day(self.end_ms)
+            self.day_count = max(0, self.end_day-self.start_day+1)
 
         # 引用 / @ 边：需要 message_id -> index 才能解析回复目标。
         msg_by_id: Dict[str, int] = {}

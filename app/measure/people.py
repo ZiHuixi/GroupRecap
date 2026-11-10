@@ -14,8 +14,7 @@ def write_people(ctx, out, scored, *, unit="", fmt=None, min_n=0,
     output_id = "main" if out.item.outputs["main"].subject == "person" else "personal"
     if output_id not in out.item.outputs:
         raise ValueError("This item has no personal output")
-    people = list(roster) if roster is not None else list(dict.fromkeys(
-        [*ctx.keys_of(), *(pid for pid in scored if pid in out.roster)]))
+    people = list(roster) if roster is not None else sorted(out.roster, key=ctx.sort_key)
     people = [pid for pid in people if pid not in getattr(ctx, "hidden_keys", ())]
     for pid in people:
         count = int(n_of(pid)) if min_n and n_of is not None else ctx.count_of(pid)

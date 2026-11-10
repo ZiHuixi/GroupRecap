@@ -106,10 +106,10 @@ def persons(analysis, *, address="uin", hmac_key=""):
         if output.subject == "group" and has_payload(outputs["main"], output.prim):
             group_items[item_id] = scrub(outputs["main"], schema_for(item_id, output))
     group = analysis["group"]
-    dates = group.get("range", [])
+    dates = group.get("selectedRange", group.get("range", []))
     return {"version": 4, "report_id": analysis["analysisId"], "addressing": address, "generated_at": analysis["createdAt"],
             "count": len(people), "persons": people, "items": specs, "cells": columns, "shape": shapes, "group_items": group_items,
             "group": {"name": group["name"], "id": group["id"], "title": (group["name"] or "本群") + " · 年度报告",
-                      "range": {"start": dates[0] if dates else "", "end": dates[-1] if dates else "", "days": group.get("days", 0)},
-                      "total_messages": group.get("totalMessages", 0), "analyzed_messages": total,
-                      "people": len(people), "days": group.get("days", 0)}}
+                      "range": {"start": dates[0] if dates else "", "end": dates[-1] if dates else "", "days": group.get("selectedDays", group.get("days", 0))},
+                      "total_messages": group.get("scopeMessages", group.get("totalMessages", 0)), "input_messages": group.get("totalMessages", 0), "analyzed_messages": total,
+                      "people": len(people), "days": group.get("selectedDays", group.get("days", 0))}}

@@ -54,7 +54,22 @@ def test_existing_personal_numeric_facts_and_distributions_survive(monkeypatch):
             continue
         writer = Emit(ITEMS_BY_ID[item_id], snapshot["roster"])
         runtime.emit_calculator_result(None, writer, block["payload"])
-        assert writer.commit()[0] == snapshot["measures"][item_id], item_id
+        expected = writer.commit()[0]
+        actual = snapshot["measures"][item_id]
+        if item_id == "group.profile":
+            # Speaker count is the selected speech population; raw identity
+            # diagnostics retain their separate full-input count.
+            speakers = sum(member["messages"] > 0 for member in snapshot["roster"])
+            checks = {row["cell"]["x"]["label"]: row["cell"] for row in actual["main"]["detail"]}
+            assert checks["发言人数"]["v"] == speakers
+            if "发言覆盖率" in checks:
+                assert checks["发言覆盖率"]["v"] == round(speakers/export.chat_info.member_count*100, 1)
+            def metadata_without_population(output):
+                return {**output, "main": {**output["main"], "detail": [row for row in output["main"]["detail"]
+                        if row["cell"]["x"]["label"] not in ("发言人数", "发言覆盖率")]}}
+            assert metadata_without_population(expected) == metadata_without_population(actual)
+            continue
+        assert expected == actual, item_id
 
     def forbidden_adapter(*args, **kwargs):
         raise AssertionError("A direct writer invoked the temporary row adapter")

@@ -53,7 +53,7 @@ def _profile(ctx: InsightContext, out) -> None:
     raw = getattr(chat, "raw", None) or {}
     group_id = str(getattr(chat, "group_id", "") or raw.get("peerUid") or "")
     members = int(getattr(chat, "member_count", 0) or 0)
-    senders = len(ctx.identity.senders) if ctx.identity is not None else 0
+    senders = len(ctx.per)
     checks = [
         _check("群名", getattr(chat, "name", "") or "-", getattr(chat, "name", "") or "-"),
         _check("群号", group_id or "-", group_id or "-"),
@@ -206,7 +206,7 @@ def _filter(ctx: InsightContext, out) -> None:
 def _identity(ctx: InsightContext, out) -> None:
     """同一个人换了号或改了名，合并成了几条。"""
 
-    index = ctx.identity
+    index = ctx.raw_identity
     if index is None:
         return None
     senders = len(index.senders)

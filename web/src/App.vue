@@ -2,18 +2,17 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { shutdownApp } from './api/settings'
-import { dataSource, groupName, report } from './store'
+import { dataSource, groupName, report, reportId } from './store'
 
 const route = useRoute()
 const router = useRouter()
 
-// 「报告 / 成员」永远指向 /report 与 /members（不带 id）：刷新后 store 是空的，
-// 但路由不该因此把人踢回主页 —— 真正的数据解析交给 Report.vue / Members.vue
-// （没有内存态时它们会去后端拉最近一份已持久化的报告）。
+// 保留当前版本的 id；刷新或从取舍页进入名单时不能误开另一份报告。
+const currentId = computed(() => String(route.params.id || reportId.value || ''))
 const nav = computed(() => [
   { name: 'upload', label: '上传', to: '/' },
-  { name: 'report', label: '报告', to: '/report' },
-  { name: 'members', label: '成员', to: '/members' },
+  { name: 'report', label: '报告', to: '/report' + (currentId.value ? '/' + encodeURIComponent(currentId.value) : '') },
+  { name: 'members', label: '成员', to: '/members' + (currentId.value ? '/' + encodeURIComponent(currentId.value) : '') },
   { name: 'settings', label: '设置', to: '/settings' }
 ])
 

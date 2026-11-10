@@ -28,7 +28,7 @@ const boards = computed(() => buildBoards(candidates.value))
 const meta = computed(() => candidates.value?.meta ?? {})
 const groupLabel = computed(() => String(meta.value.group_name || '本群'))
 const rangeText = computed(() => dateRange(meta.value.time_range?.start, meta.value.time_range?.end) || '时间范围未知')
-const totalMessages = computed(() => Number(meta.value.total_messages ?? 0) || 0)
+const totalMessages = computed(() => Number(meta.value.analyzed_messages ?? meta.value.total_messages ?? 0) || 0)
 const senderCount = computed(() => (candidates.value?.senders ?? []).length)
 const rowCount = computed(() => {
   let total = 0

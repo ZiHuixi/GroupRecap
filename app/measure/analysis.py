@@ -19,10 +19,11 @@ class AnalysisSession:
     def roster(self):
         from collections import Counter
         messages = self.preprocessing.messages({}, {}).kept
+        identity, _, _ = self.preprocessing.member_scope()
         counts = Counter(self.identity.key_of(m.sender) for m in messages)
         return [{"pid": key, "address": sender.uin or key, "name": sender.display_name,
                    "aliases": list(sender.aliases), "messages": counts.get(key, 0)}
-                  for key, sender in self.identity.senders.items()]
+                  for key, sender in identity.senders.items()]
 
     def run(self, analysis_id, *, previous=None, changes=None, item_ids=None, progress=None, should_stop=None):
         messages = self.preprocessing.messages({}, {}).kept
@@ -33,17 +34,22 @@ class AnalysisSession:
                                  progress=progress, should_stop=should_stop)
         dates = [datetime.fromtimestamp(m.timestamp_ms / 1000, timezone(timedelta(hours=8))).date()
                  for m in self.export.messages]
+        low = self.preprocessing.input_settings["startMs"] or min((m.timestamp_ms for m in self.export.messages), default=0)
+        high = self.preprocessing.input_settings["endMs"] or max((m.timestamp_ms for m in self.export.messages), default=0)
+        selected_dates = [str(datetime.fromtimestamp(value/1000, timezone(timedelta(hours=8))).date()) for value in (low, high)] if low and high >= low else []
+        selected_days = (datetime.fromtimestamp(high/1000, timezone(timedelta(hours=8))).date()-datetime.fromtimestamp(low/1000, timezone(timedelta(hours=8))).date()).days+1 if selected_dates else 0
         chat = self.export.chat_info
         group = {"name": getattr(chat, "name", ""), "id": str(getattr(chat, "group_id", "")),
                  "totalMessages": len(self.export.messages),
                  "analyzedMessages": len(messages),
+                 "scopeMessages": len(self.preprocessing.scoped), "selectedRange": selected_dates, "selectedDays": selected_days,
                  "range": [str(min(dates)), str(max(dates))] if dates else [],
                  "days": (max(dates) - min(dates)).days + 1 if dates else 0}
         snapshot = {"version": ANALYSIS_VERSION, "analysisId": analysis_id,
             "createdAt": datetime.now(timezone(timedelta(hours=8))).isoformat(),
             "addressing": "uin", "privacy": {"mode": "private", "hide": []},
             "provenance": {"inputFingerprint": self.input_fingerprint, "engineRevision": "measure-2",
-                           "inputSettings": self.preprocessing.input_settings},
+                           "inputSettings": self.preprocessing.input_settings, "rosterScope": "selected-participants-1"},
             "params": result["params"], "group": group, "roster": roster,
             "results": result["results"], "measures": result["measures"]}
         if previous:

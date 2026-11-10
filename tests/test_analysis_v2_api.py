@@ -84,6 +84,9 @@ def test_native_upload_reanalysis_and_read_views(tmp_path):
         assert selected.status_code == 200, selected.text
         scoped = selected.json()
         assert scoped["group"]["analyzedMessages"] < first["group"]["analyzedMessages"]
+        assert pid not in {member["pid"] for member in scoped["roster"]}
+        assert client.get(f'/api/analysis/{scoped["analysisId"]}/person/{pid}').status_code == 404
+        assert client.get(f"/api/analysis/{first_id}").json() == before
         assert pid not in scoped["measures"]["msg.count"]["main"]["rows"]
         assert scoped["params"] == first["params"]
 
@@ -148,6 +151,7 @@ def test_privacy_is_published_before_return_and_survives_reanalysis(tmp_path, mo
         assert first["addressing"] == "alias"
         assert first["provenance"]["inputSettingsRedacted"]
         assert all(row["pid"].startswith("群友") for row in first["roster"])
+        assert len(first["roster"]) == 6  # Seven original participants, one excluded.
         response = client.post(f"/api/analysis/{first_id}/reanalyze", json={"changes": {"time.night": {"night.start_hour": 1}}})
         assert response.status_code == 200, response.text
         second = response.json()
@@ -162,6 +166,12 @@ def test_privacy_is_published_before_return_and_survives_reanalysis(tmp_path, mo
         assert filtered.status_code == 200, filtered.text
         # Replaces the exclusion list: 10003 has two kept messages in this fixture.
         assert filtered.json()["group"]["analyzedMessages"] == first["group"]["analyzedMessages"] + 2 - active["messages"]
+        filtered_id = filtered.json()["analysisId"]
+        again = client.post(f"/api/analysis/{filtered_id}/reanalyze", json={"changes": {}})
+        assert again.status_code == 200, again.text
+        assert again.json()["roster"] == filtered.json()["roster"]
+        assert again.json()["group"] == filtered.json()["group"]
+        assert client.get(f"/api/analysis/{first_id}").json() == first
         html = client.get(f"/api/analysis/{first_id}/html")
         assert html.status_code == 200
         assert '"key":"10003"' not in html.text

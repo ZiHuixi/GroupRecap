@@ -48,7 +48,7 @@ const groupName = computed(
 )
 const groupLabel = computed(() => {
   const g = listing.value?.group ?? detail.value?.group ?? {}
-  const total = Number(g.total_messages ?? 0) || 0
+  const total = Number(g.analyzed_messages ?? g.total_messages ?? 0) || 0
   const people = Number(g.people ?? 0) || 0
   if (!total) return groupName.value
   return groupName.value + ' · ' + num(total) + ' 条 · ' + num(people) + ' 人'
