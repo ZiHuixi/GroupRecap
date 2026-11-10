@@ -179,7 +179,7 @@ def _robot_like(ctx: InsightContext, out) -> None:
 @register_item("person.rename", layer="stats", attach=True, native=True)
 def _rename(ctx: InsightContext, out) -> None:
     values, details = {}, {}
-    for pid in ctx.per:
+    for pid in out.roster:
         sender = ctx.identity.get(pid)
         if sender is not None:
             aliases = [name for name in sender.aliases or () if name]
@@ -206,11 +206,13 @@ def _air(ctx: InsightContext, out) -> None:
 @register_item("person.roster", layer="stats", native=True)
 def _roster(ctx: InsightContext, out) -> None:
     values, details = {}, {}
-    for pid, bucket in ctx.per.items():
+    for pid in out.roster:
+        bucket = ctx.per.get(pid)
         sender = ctx.identity.get(pid)
-        values[pid] = bucket.count
-        details[pid] = {"chars": bucket.chars, "days": ctx.active_days(pid), "first": _first_day(ctx, bucket.first_ts),
-                        "first_ts": bucket.first_ts, "aliases": list(sender.aliases or ()) if sender else [],
+        first_ts = bucket.first_ts if bucket else 0
+        values[pid] = ctx.count_of(pid)
+        details[pid] = {"chars": bucket.chars if bucket else 0, "days": ctx.active_days(pid), "first": _first_day(ctx, first_ts),
+                        "first_ts": first_ts, "aliases": list(sender.aliases or ()) if sender else [],
                         "title": getattr(sender, "title", "") or ""}
     write_people(ctx, out, values, unit="条", extra_of=details.get)
     if values:
@@ -227,7 +229,7 @@ def _first_day(ctx: InsightContext, ts: int) -> str:
 
 @register_item("person.avatar", layer="stats", native=True)
 def _avatar(ctx: InsightContext, out) -> None:
-    details = {pid: {"uin": ctx.uin_of(pid), "hasAddress": bool(ctx.uin_of(pid))} for pid in ctx.per}
+    details = {pid: {"uin": ctx.uin_of(pid), "hasAddress": bool(ctx.uin_of(pid))} for pid in out.roster}
     write_people(ctx, out, {}, unit="", extra_of=details.get)
     if details:
         out.facts("main", note="%d 人里 %d 个能对上号（头像资源由交付层按隐私设置提供）"

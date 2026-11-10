@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // 独立的「成员」页（路由 /members）。报告页里也有一个成员 tab，
 // 这个页面给需要专注翻名单的场景，额外展示 bot 汇总与统计。
-import { computed } from 'vue'
-import { avatarFor, bots, groupName, senderCount, senders, totalMessages } from '../store'
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { avatarFor, bots, groupName, senderCount, senders, analyzedMessages, report, reportId, setReport } from '../store'
+import { fetchReport, fetchReports } from '../api/reports'
 import { num } from '../lib/format'
 import MembersTable from '../components/read/MembersTable.vue'
 import StatTile from '../components/ui/StatTile.vue'
@@ -11,8 +13,30 @@ import Avatar from '../components/ui/Avatar.vue'
 
 const botCount = computed(() => senders.value.filter((s) => s.is_bot).length)
 const humanCount = computed(() => senders.value.length - botCount.value)
-const avg = computed(() => Math.round(totalMessages.value / Math.max(1, senders.value.length)))
+const avg = computed(() => Math.round(analyzedMessages.value / Math.max(1, senders.value.length)))
 const top = computed(() => [...senders.value].sort((a, b) => (b.message_count ?? 0) - (a.message_count ?? 0)).slice(0, 5))
+const route = useRoute()
+const loading = ref(false)
+const error = ref('')
+let request = 0
+watch(() => route.params.id, async value => {
+  const ticket = ++request
+  const id = String(value || reportId.value || '')
+  if (report.value && (!id || id === reportId.value)) return
+  loading.value = true
+  error.value = ''
+  try {
+    const selected = id || (await fetchReports(20)).reports.find(row => row.exists)?.id
+    if (selected) {
+      const data = await fetchReport(selected)
+      if (ticket === request) setReport(data, 'api', selected)
+    }
+  } catch (cause) {
+    if (ticket === request) error.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    if (ticket === request) loading.value = false
+  }
+}, { immediate: true })
 </script>
 
 <template>
@@ -21,18 +45,20 @@ const top = computed(() => [...senders.value].sort((a, b) => (b.message_count ??
       <div>
         <p class="eyebrow">MEMBERS</p>
         <h1 class="page-title">{{ groupName }} 的成员</h1>
-        <p class="page-sub muted">共 {{ num(senderCount) }} 位发言者，按 QQ 号合并多开小号后的结果。</p>
+        <p class="page-sub muted">共 {{ num(senderCount) }} 位参与者，名单与当前报告的消息范围、成员筛选一致。</p>
       </div>
     </header>
 
-    <EmptyState v-if="!senders.length" text="本群没有这类数据（没有成员信息）" />
+    <p v-if="loading" class="muted">正在读取成员名单…</p>
+    <p v-else-if="error" role="alert">{{ error }}</p>
+    <EmptyState v-else-if="!senders.length" text="报告范围内没有参与成员" />
 
     <template v-else>
       <div class="stat-grid">
-        <StatTile label="发言成员" :value="num(senders.length)" accent />
+        <StatTile label="参与成员" :value="num(senders.length)" accent />
         <StatTile label="人类成员" :value="num(humanCount)" />
         <StatTile label="识别为 bot" :value="num(botCount)" :hint="botCount ? '已从榜单统计中剔除' : '没有 bot'" />
-        <StatTile label="人均消息" :value="num(avg)" hint="按全部消息计" />
+        <StatTile label="人均消息" :value="num(avg)" hint="按纳入分析的消息计" />
       </div>
 
       <div class="split">

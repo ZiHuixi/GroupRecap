@@ -51,6 +51,7 @@ class Preprocessing:
                        if (not self.input_settings["startMs"] or m.timestamp_ms >= self.input_settings["startMs"])
                        and (not self.input_settings["endMs"] or m.timestamp_ms <= self.input_settings["endMs"])]
         self._messages = None
+        self._member_scope = None
         self.graph = SourceGraph({
             "messages": self.messages, "texts": self.texts,
             "known_words": self.segmenter, "tokens": self.tokens,
@@ -136,13 +137,11 @@ class Preprocessing:
                   known_words=segmenter.known_words, options=options_for("wordpair", WordPairOptions, values), retain_all=True)
         return [row.as_dict() for row in result.suggested]
 
-    def context(self, context):
-        sources = context.sources
-        bundle = sources["messages"]
-        tokens = sources.get("tokens")
-        mining = sources.get("word_freq")
-        optional = {key: sources.get(key) for key in ("chains", "repeats", "extras", "memes", "short_memes", "numerics", "word_pairs")}
-        stamps = [m.timestamp_ms for m in self.export.messages]
+    def member_scope(self):
+        """One report-wide participant universe, including visible event endpoints."""
+        if self._member_scope is not None:
+            return self._member_scope
+        bundle = self.messages({}, {})
         excluded = {key for uin in self.input_settings["filters"]["exclude_uins"]
                     if (key := (uin if uin in self.identity.senders else self.identity.key_of_uin(uin)))}
         if self.input_settings["filters"]["drop_bots"]:
@@ -160,7 +159,37 @@ class Preprocessing:
                 return not participants.intersection(excluded)
             return self.identity.key_of(message.sender) not in excluded
         events = [message for message in self.scoped if visible_event(message)]
-        return InsightContext(bundle.kept, self.identity,
+        participants = set()
+        for message in events:
+            if message.interact is not None:
+                participants.update(self.identity.uid_to_key.get(uid) for uid in
+                                    (message.interact.from_uid, message.interact.to_uid))
+            else:
+                participants.add(self.identity.key_of(message.sender))
+            participants.update(self.identity.key_of_mention(mention) for mention in message.mentions if mention.at_type != 1)
+            if message.reply_to and message.reply_to.sender_uin:
+                participants.add(self.identity.key_of_uin(message.reply_to.sender_uin))
+        participants.intersection_update(self.identity.senders)
+        participants.difference_update(excluded)
+        scoped_identity = replace(self.identity,
+            senders={pid: sender for pid, sender in self.identity.senders.items() if pid in participants},
+            uid_to_key={uid: pid for uid, pid in self.identity.uid_to_key.items() if pid in participants},
+            uin_to_key={uin: pid for uin, pid in self.identity.uin_to_key.items() if pid in participants},
+            uid_to_uin={uid: uin for uid, uin in self.identity.uid_to_uin.items() if self.identity.uin_to_key.get(uin) in participants},
+            name_to_uin={name: uin for name, uin in self.identity.name_to_uin.items() if self.identity.uin_to_key.get(uin) in participants})
+        self._member_scope = scoped_identity, events, set(self.identity.senders)-participants
+        return self._member_scope
+
+
+    def context(self, context):
+        sources = context.sources
+        bundle = sources["messages"]
+        tokens = sources.get("tokens")
+        mining = sources.get("word_freq")
+        optional = {key: sources.get(key) for key in ("chains", "repeats", "extras", "memes", "short_memes", "numerics", "word_pairs")}
+        stamps = [m.timestamp_ms for m in self.export.messages]
+        identity, events, excluded = self.member_scope()
+        return InsightContext(bundle.kept, identity, raw_identity=self.identity,
             texts=tokens.texts if tokens else sources.get("texts"), tokens=tokens.tokens if tokens else None,
             word_freq=mining.raw.word_freq if mining else None,
             known_words=tokens.segmenter.known_words if tokens else sources["known_words"].known_words if "known_words" in sources else None,

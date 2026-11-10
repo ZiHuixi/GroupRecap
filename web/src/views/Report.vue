@@ -501,7 +501,7 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
               <h1 class="hero-title cover-title">{{ meta.title || groupName + ' · 年度报告' }}</h1>
               <p class="cover-range">{{ rangeText }}<span v-if="daysText"> · {{ daysText }}</span></p>
               <div class="cover-badges">
-                <span class="pill pill-accent">{{ num(totalMessages) }} 条消息</span>
+                <span class="pill pill-accent">{{ num(analyzedMessages) }} 条消息</span>
                 <span class="pill">{{ num(senderCount) }} 位成员</span>
                 <span v-if="meta.exporter" class="pill">导出自 {{ meta.exporter }}</span>
                 <RouterLink v-if="dataSource === 'api' && reportId" class="pill pill-link" :to="'/p/' + encodeURIComponent(reportId)">
@@ -565,7 +565,7 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
             <StatTile label="消息总量" :value="num(totalMessages)" :hint="filter.totalInput ? '原始 ' + num(filter.totalInput) + ' 条' : '导出内全部消息'" accent />
             <StatTile label="纳入分析" :value="num(analyzedMessages)" :hint="filter.kept ? '保留率 ' + keptRatio : '可用于统计的消息'" />
             <StatTile label="发言成员" :value="num(senderCount)" :hint="meta.identity?.multi_card_count ? '多开小号 ' + num(meta.identity.multi_card_count) + ' 个' : '按 QQ 号去重'" />
-            <StatTile label="日均消息" :value="num(Math.round(totalMessages / Math.max(1, Number(timeRange.days ?? meta.days ?? 1))))" hint="按统计跨度平均" />
+            <StatTile label="日均消息" :value="num(Math.round(analyzedMessages / Math.max(1, Number(timeRange.days ?? meta.days ?? 1))))" hint="按统计跨度平均" />
           </div>
 
           <!-- 小时分布 -->
@@ -584,7 +584,7 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
             />
             <EmptyState v-else text="本群没有这类数据（缺少小时分布）" compact />
             <p v-if="hourPeak" class="chart-note">
-              高峰出现在 <b>{{ hourPeak.label }}</b>，一共 {{ num(hourPeak.value) }} 条，占全天的 {{ pct(hourPeak.value, totalMessages, 1) }}。
+              高峰出现在 <b>{{ hourPeak.label }}</b>，一共 {{ num(hourPeak.value) }} 条，占全天的 {{ pct(hourPeak.value, analyzedMessages, 1) }}。
             </p>
           </article>
 
