@@ -3,7 +3,7 @@
 The source is always named facts. No ledger, slice or legacy registry is read.
 """
 from copy import deepcopy
-from .names import extra_names
+from .names import extra_names, extra_display
 import hashlib
 import hmac
 import re
@@ -93,8 +93,9 @@ def persons(analysis, *, address="uin", hmac_key=""):
                 reason = cell.get("d") or "不适用"
             if item_id == "person.avatar" and address == "hmac":
                 reason = "号码已隐藏"
-            labels.append(reason or display(cell.get("d", "")) or ("没有这项结果" if not cell else None))
-            extra = scrub(extra_names(cell.get("x", {}), output, member_names), schema)
+            resolved = extra_names(cell.get("x", {}), output, member_names)
+            labels.append(reason or display(cell.get("d", "") or extra_display(resolved, output)) or ("没有这项结果" if not cell else None))
+            extra = scrub(resolved, schema)
             if item_id in ("time.hour", "time.weekday") and isinstance(extra.get("bins"), list):
                 shapes.setdefault(str(index), {})["hour" if item_id == "time.hour" else "week"] = extra.pop("bins")
             if extra:

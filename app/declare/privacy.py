@@ -42,6 +42,7 @@ class PrivacySchema:
 
 def schema_for(item_id, output):
     overrides = {
+        "word.pairs": (("a", "content"), ("b", "content")),
         "social.community": (("members", "person_ref"),),
         "meme.chain": (("initiator", "person_ref"), ("initiatorName", "person_name")),
         "life.revival": (("to", "content"), ("toName", "content")),
