@@ -46,6 +46,17 @@ def load_analysis(raw=''):
     return snapshot
 
 
+def preview_avatars(snapshot, path=''):
+    if not path:
+        return {}
+    if snapshot.get('addressing') != 'uin' or 'avatar' in snapshot.get('privacy', {}).get('hide', []):
+        raise ValueError('头像 zip 预览需要保留账号且允许显示头像的 Analysis')
+    if not Path(path).is_file():
+        raise ValueError('找不到头像 zip：' + str(path))
+    from app.deliver.assets import load_avatars
+    return load_avatars(path, [row['pid'] for row in snapshot['roster']]).as_data_uris()
+
+
 def payload_files(folder, manifest):
     document, styles, scripts = html.resolve_entry(folder, manifest)
     files = [folder / 'manifest.json', document, *styles, *scripts]
@@ -124,7 +135,7 @@ def browser_open(playwright, executable=''):
         return playwright.chromium.launch(channel='chrome', headless=True)
 
 
-def verify_browser(folder, snapshot, *, all_modules=False, executable='', shots=None, pages=None):
+def verify_browser(folder, snapshot, *, all_modules=False, executable='', shots=None, pages=None, avatars=None):
     from playwright.sync_api import sync_playwright
     manifest = html.read_manifest(folder)
     plans = [None]
@@ -141,7 +152,7 @@ def verify_browser(folder, snapshot, *, all_modules=False, executable='', shots=
             for batch, plan in enumerate(plans):
                 layout = expand(manifest, snapshot, plan)
                 target = Path(tmp) / ('batch-' + str(batch) + '.html')
-                target.write_text(render_analysis(snapshot, layout, root=folder.parent), encoding='utf-8')
+                target.write_text(render_analysis(snapshot, layout, root=folder.parent, avatars=avatars), encoding='utf-8')
                 for width, height in [(390, 844), (1440, 1000)]:
                     page = browser.new_page(viewport={'width': width, 'height': height}, reduced_motion='reduce')
                     errors = []
@@ -195,6 +206,7 @@ def main(argv=None):
         sub = subs.add_parser(name);sub.add_argument('id')
         if name in ('render','shoot','verify'):
             sub.add_argument('--analysis', default='');sub.add_argument('--out', default='')
+            sub.add_argument('--avatars', default='', help='可选本机头像 zip，仅按允许公开的账号匹配并内嵌')
         if name in ('shoot','verify'):
             sub.add_argument('--browser', default='', help='可选浏览器可执行文件路径');sub.add_argument('--pages', default='')
         if name in ('render','verify'):
@@ -264,16 +276,17 @@ def main(argv=None):
             shutil.move(str(prepared),str(target))
         print('已发布 '+str(target));return 0
     snapshot=load_analysis(args.analysis)
+    avatars=preview_avatars(snapshot,args.avatars)
     if args.command == 'render':
         plan=coverage_plan(manifest) if args.all_modules else None
         layout=expand(manifest,snapshot,plan)
         target=Path(args.out).resolve() if args.out else ROOT/'tools/out'/f'{name}.html'
-        target.parent.mkdir(parents=True,exist_ok=True);target.write_text(render_analysis(snapshot,layout,root=folder.parent),encoding='utf-8')
+        target.parent.mkdir(parents=True,exist_ok=True);target.write_text(render_analysis(snapshot,layout,root=folder.parent,avatars=avatars),encoding='utf-8')
         print(f'{target} · {len(layout["scenes"])} 屏 · {len(layout["issues"])} 条诊断')
         return 0
     shots=Path(args.out).resolve() if args.command=='shoot' and args.out else folder/'.devlog/shots' if args.command=='shoot' else None
     pages=[int(v) for v in args.pages.split(',') if v.strip()] or None
-    result=verify_browser(folder,snapshot,all_modules=getattr(args,'all_modules',False),executable=args.browser,shots=shots,pages=pages)
+    result=verify_browser(folder,snapshot,all_modules=getattr(args,'all_modules',False),executable=args.browser,shots=shots,pages=pages,avatars=avatars)
     target=Path(args.out).resolve() if args.command=='verify' and args.out else ROOT/'tools/out'/f'{name}-verification.json'
     write_json(target,result)
     print(f"{len(result['checks'])} 组浏览器检查，{len(result['errors'])} 个错误")

@@ -17,6 +17,7 @@
     "scripts": [
       "adaptations.js",
       "charts.js",
+      "personal.js",
       "renderers.js"
     ]
   },
@@ -596,7 +597,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "time-rhythm-half": {
@@ -725,7 +726,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "time-night-half": {
@@ -854,7 +855,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "time-weekend-half": {
@@ -1008,7 +1009,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "time-lunch": {
@@ -1206,7 +1207,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "time-weekday": {
@@ -1324,7 +1325,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "time-month": {
@@ -1442,7 +1443,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "time-allNight": {
@@ -1560,7 +1561,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "time-drift": {
@@ -1628,7 +1629,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "time-early": {
@@ -1671,7 +1672,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "time-early-half": {
@@ -1800,7 +1801,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "msg-latency-half": {
@@ -1929,7 +1930,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "msg-deadAir-half": {
@@ -2058,7 +2059,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "msg-flood-half": {
@@ -2187,7 +2188,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "msg-longPost-half": {
@@ -2316,7 +2317,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "msg-short-half": {
@@ -2445,7 +2446,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "msg-punct-half": {
@@ -2574,7 +2575,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "msg-typing-half": {
@@ -2837,7 +2838,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "msg-count-half": {
@@ -2966,7 +2967,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "msg-chars-half": {
@@ -3095,7 +3096,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "msg-avgChars-half": {
@@ -3224,7 +3225,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "msg-recall-half": {
@@ -3353,7 +3354,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "msg-lengthDist-half": {
@@ -3557,7 +3558,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-pagerank": {
@@ -3600,7 +3601,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-pagerank-half": {
@@ -3729,7 +3730,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-focus-half": {
@@ -3858,7 +3859,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-cited-half": {
@@ -4062,7 +4063,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-forward-half": {
@@ -4191,7 +4192,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-replySent-half": {
@@ -4320,7 +4321,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-replyRecv-half": {
@@ -4449,7 +4450,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-atSent-half": {
@@ -4578,7 +4579,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-atRecv-half": {
@@ -4707,7 +4708,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-linkCount-half": {
@@ -4836,7 +4837,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-interactSent-half": {
@@ -4965,7 +4966,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-interactRecv-half": {
@@ -5099,7 +5100,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-balance-personal": {
@@ -5142,7 +5143,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-arrow": {
@@ -5185,7 +5186,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-arrow-personal": {
@@ -5228,7 +5229,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-repeatFaction": {
@@ -5271,7 +5272,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-repeatFaction-personal": {
@@ -5314,7 +5315,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-at": {
@@ -5342,16 +5343,20 @@
         },
         "layout": {
           "type": "select",
-          "label": "网络布局",
-          "default": "circle",
+          "label": "初始关系视图",
+          "default": "ego",
           "choices": [
             {
-              "value": "circle",
-              "label": "环形布局"
+              "value": "ego",
+              "label": "成员主要关系"
+            },
+            {
+              "value": "overview",
+              "label": "主要成员概览"
             },
             {
               "value": "matrix",
-              "label": "关系矩阵"
+              "label": "局部关系矩阵"
             }
           ]
         }
@@ -5382,16 +5387,20 @@
         },
         "layout": {
           "type": "select",
-          "label": "网络布局",
-          "default": "circle",
+          "label": "初始关系视图",
+          "default": "ego",
           "choices": [
             {
-              "value": "circle",
-              "label": "环形布局"
+              "value": "ego",
+              "label": "成员主要关系"
+            },
+            {
+              "value": "overview",
+              "label": "主要成员概览"
             },
             {
               "value": "matrix",
-              "label": "关系矩阵"
+              "label": "局部关系矩阵"
             }
           ]
         },
@@ -5517,7 +5526,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-isolated": {
@@ -5560,7 +5569,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-isolated-half": {
@@ -5689,7 +5698,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "social-bridge-half": {
@@ -5803,16 +5812,20 @@
         },
         "layout": {
           "type": "select",
-          "label": "网络布局",
-          "default": "circle",
+          "label": "初始关系视图",
+          "default": "ego",
           "choices": [
             {
-              "value": "circle",
-              "label": "环形布局"
+              "value": "ego",
+              "label": "成员主要关系"
+            },
+            {
+              "value": "overview",
+              "label": "主要成员概览"
             },
             {
               "value": "matrix",
-              "label": "关系矩阵"
+              "label": "局部关系矩阵"
             }
           ]
         }
@@ -8950,16 +8963,20 @@
         },
         "layout": {
           "type": "select",
-          "label": "网络布局",
-          "default": "circle",
+          "label": "初始关系视图",
+          "default": "ego",
           "choices": [
             {
-              "value": "circle",
-              "label": "环形布局"
+              "value": "ego",
+              "label": "成员主要关系"
+            },
+            {
+              "value": "overview",
+              "label": "主要成员概览"
             },
             {
               "value": "matrix",
-              "label": "关系矩阵"
+              "label": "局部关系矩阵"
             }
           ]
         }
@@ -11504,7 +11521,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "face-count-half": {
@@ -11638,7 +11655,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "face-top-half": {
@@ -11767,7 +11784,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "face-mood": {
@@ -11885,7 +11902,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "face-diversity": {
@@ -12003,7 +12020,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "market-count": {
@@ -12046,7 +12063,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "market-count-half": {
@@ -12180,7 +12197,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "market-top-half": {
@@ -12309,7 +12326,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "market-package": {
@@ -12427,7 +12444,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "pack-count": {
@@ -13623,7 +13640,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "emoji-count-half": {
@@ -13757,7 +13774,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "emoji-top-half": {
@@ -13886,7 +13903,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "emoji-mood": {
@@ -14004,7 +14021,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "emoji-diversity": {
@@ -14122,7 +14139,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "meme-hot": {
@@ -14170,7 +14187,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "meme-hot-half": {
@@ -14299,7 +14316,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "meme-long": {
@@ -14342,7 +14359,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "meme-long-half": {
@@ -14471,7 +14488,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "meme-repeat": {
@@ -14514,7 +14531,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "meme-repeat-half": {
@@ -14643,7 +14660,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "meme-chain": {
@@ -14686,7 +14703,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "meme-chain-half": {
@@ -14815,7 +14832,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "meme-short": {
@@ -14858,7 +14875,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "meme-short-half": {
@@ -14987,7 +15004,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "meme-numeric": {
@@ -15030,7 +15047,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "meme-numeric-half": {
@@ -15159,7 +15176,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "meme-verdicts": {
@@ -15277,7 +15294,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "meme-stats": {
@@ -15395,7 +15412,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "meme-repeatFollowers-half": {
@@ -15524,7 +15541,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "meme-repeatInitiators-half": {
@@ -15803,7 +15820,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "person-ghost-half": {
@@ -15932,7 +15949,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "person-twin": {
@@ -15975,7 +15992,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "person-twin-personal": {
@@ -16018,7 +16035,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "person-robotLike": {
@@ -16061,7 +16078,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "person-robotLike-half": {
@@ -16190,7 +16207,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "person-avatar": {
@@ -16233,7 +16250,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "person-air": {
@@ -16276,7 +16293,7 @@
         }
       },
       "data": {
-        "limit": 12
+        "limit": 50
       }
     },
     "life-silence": {
@@ -21570,16 +21587,20 @@
         },
         "layout": {
           "type": "select",
-          "label": "网络布局",
-          "default": "circle",
+          "label": "初始关系视图",
+          "default": "ego",
           "choices": [
             {
-              "value": "circle",
-              "label": "环形布局"
+              "value": "ego",
+              "label": "成员主要关系"
+            },
+            {
+              "value": "overview",
+              "label": "主要成员概览"
             },
             {
               "value": "matrix",
-              "label": "关系矩阵"
+              "label": "局部关系矩阵"
             }
           ]
         }

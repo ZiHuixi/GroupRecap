@@ -117,3 +117,13 @@ Compose 产物为 `{theme,mode,scenes,issues,...}`。Scene 重要字段：`id / 
 ## 外部图表库
 
 `window.QQ_CHARTS` 提供离线 ECharts 的 init/dispose/getInstanceByDom/graphic，已打包的图形和组件见 `web/scripts/theme-charts.mjs`。标准主题提供 SVG 绘制、触屏提示、延迟初始化、尺寸变化与销毁示例。图形交互不应依赖联网。新增组件要重建共享包并保留许可证；不要直接修改生成包。
+
+## 离线个人阅读数据
+
+`render(data, manifest, layout)` 的 `data.reader.outputs` 是交付时生成的个人阅读投影，键为精确的 `itemId::outputId`，只包含声明为 person 的输出。每项包含 `name / description / domain / itemId / outputId / prim / status / rows`，rows 按已经隐私处理的 pid 索引。行使用与 payload 相同的 `value / display / state / n / minN` 及声明额外字段；可排序的有效结果另有 `rank / of`，并列按竞争排名，显式零参与排名。无可排序值的项目不生成排名。
+
+它基于整份报告当前成员与消息范围，不受某个模块的展示 limit/drop/rename 影响；不要把“全群第几名”标成“图中第几名”。它不改变持久化 Analysis，也不是另一个导入格式。只对实际声明的个人输出建立入口，不为纯群体数据编造个人结果。输出 status 非 ok 时 rows 为空，主题应展示对应状态。
+
+标准主题的 `personal.js` 展示号码/名字查询、重名选择、头像浏览、按领域展开个人结果与榜单脚注。号码已隐藏时只能使用已发布名字或别名；不做身份还原，不向外部发送查询。自己的选择与正在浏览的成员分开保存，避免点击别人头像意外覆盖自己。
+
+大规模关系图请参考标准主题的局部呈现：有界节点与边、成员搜索、无持续力场、按需初始化。不要把全图直接画成数千节点的环形或 N×N 表格。文字卡片与 SVG 词云可用 DOM/SVG 实现；无需为所有视觉都引入图表实例。

@@ -21,7 +21,7 @@ def main():
     snapshot = load_analysis()
     modules = ['time-hour', 'social-balance', 'social-reply', 'emote-mix',
                'word-cloud', 'cmp-halfYear', 'rel-closest', 'word-punctPersona',
-               'meme-hot', 'emote-heat']
+               'meme-hot', 'emote-heat', 'msg-count', 'cmp-monthOverMonth']
     plan = {'theme': 'standard', 'mode': 'custom',
             'items': [module_node(manifest, key, i) for i, key in enumerate(modules)]}
     target = ROOT / 'tools/out/standard-interactions.html'
@@ -69,23 +69,23 @@ def main():
         assert pairs.locator('.pair-pager span').inner_text().startswith('1 /')
 
         graph = module('social-reply')
-        graph.get_by_role('button', name='矩阵', exact=True).click()
+        graph.get_by_role('button', name='局部矩阵', exact=True).click()
         assert graph.locator('.interactive-chart').evaluate('(el)=>QQ_CHARTS.getInstanceByDom(el).getOption().series[0].type') == 'heatmap'
-        graph.get_by_role('button', name='环形', exact=True).click()
-        assert graph.locator('.interactive-chart').evaluate('(el)=>QQ_CHARTS.getInstanceByDom(el).getOption().series[0].layout') == 'circular'
+        graph.get_by_role('button', name='关系概览', exact=True).click()
+        assert graph.locator('.interactive-chart').evaluate('(el)=>QQ_CHARTS.getInstanceByDom(el).getOption().series[0].layout') == 'none'
 
         pie = module('emote-mix')
         pie.locator('.chart-legend button').nth(1).click()
         assert pie.locator('.hero-kicker').inner_text() == '你选中的部分'
 
         cloud = module('word-cloud')
-        svg_text = cloud.locator('.interactive-chart svg text').first
+        svg_text = cloud.locator('.expressive-cloud text').first
         svg_text.click()
-        assert cloud.locator('.hero-kicker').inner_text() == '你点到的词'
+        assert cloud.locator('.hero-kicker').inner_text() == '我们常说的这一个词'
 
         changes = module('cmp-halfYear')
         before = changes.locator('.hero-kicker').inner_text()
-        changes.locator('select').select_option(index=1)
+        changes.locator('.month-timeline button').nth(1).click()
         assert changes.locator('.hero-kicker').inner_text() != before
 
         connection = module('rel-closest')
@@ -99,22 +99,86 @@ def main():
         assert vector.locator('.hero-number').inner_text() != before
 
         memes = module('meme-hot')
-        before = memes.locator('.meme-quote').inner_text()
-        memes.get_by_role('button', name='下一句').click()
-        assert memes.locator('.meme-quote').inner_text() != before
+        assert memes.locator('.quote-tile').count() == 6
+        assert memes.get_by_role('button', name='下一句').count() == 0
 
         heat = module('emote-heat')
         hours = heat.locator('.interactive-chart').evaluate('(el)=>QQ_CHARTS.getInstanceByDom(el).getOption().yAxis[0].data')
         numbers = [int(value.split()[0]) for value in hours]
         assert numbers == list(range(24)), hours
 
+        monthly = module('cmp-monthOverMonth')
+        assert monthly.locator('select').count() == 0
+        monthly.locator('.month-timeline button').nth(1).click()
+        assert monthly.locator('.month-timeline button[aria-pressed=true]').count() == 1
+
+        ranks = module('msg-count')
+        assert ranks.locator('.podium-person').count() == 3
+        details = ranks.locator('.chart-data-details')
+        assert details.locator('.rank-row').count() == 0  # Lazy, additional ranks.
+        details.locator(':scope > summary').click()
+        assert details.locator('.rank-row').count() > 6
+        pid = snapshot['roster'][-1]['pid']
+        expected = page.evaluate('(pid)=>__REPORT_DATA__.reader.outputs["msg.count::main"].rows[pid]', pid)
+        page.locator('.personal-entry').click()
+        dialog = page.get_by_role('dialog', name='我的群聊报告')
+        dialog.locator('input').fill(pid)
+        dialog.get_by_role('button', name='找找我', exact=True).click()
+        assert dialog.locator('.personal-hero h2').inner_text() == snapshot['roster'][-1]['name']
+        assert str(expected['rank']) in dialog.locator('.personal-featured .personal-fact').first.inner_text()
+        dialog.locator('.personal-domain > summary').first.click()
+        assert dialog.locator('.personal-domain .personal-fact').count() > 0
+        dialog.screenshot(path=str(ROOT / 'tools/out/standard-personal-mobile.png'))
+        dialog.get_by_role('button', name='返回群聊报告').click()
+        assert expected['display'] in ranks.locator('.your-result').inner_text()
+        assert '全群第 ' + str(expected['rank']) + ' 名' in ranks.locator('.your-result').inner_text()
+        ranks.locator('.podium-person .member-avatar').first.click()
+        assert dialog.is_visible()
+        dialog.get_by_role('button', name='返回群聊报告').click()
+        assert expected['display'] in ranks.locator('.your-result').inner_text()
+
+        # A large graph draws a bounded subset and can still find peripheral members.
+        stress = page.evaluate('''() => {
+            const el=document.createElement('section');document.body.appendChild(el);el.style.width='350px';
+            const nodes=Array.from({length:2000},(_,i)=>({key:String(i),name:'成员'+String(i).padStart(4,'0')}));
+            const edges=[];for(let i=0;i<2000;i++)for(let j=1;j<=20;j++)edges.push({source:String(i),target:String((i+j)%2000),value:j});
+            const start=performance.now();STANDARD_CHARTS.render({prim:'graph',nodes,edges},el,{title:'大群测试',itemId:'social.reply'},{layout:'ego'},{avatarUrl:()=>'',name:k=>k});
+            el.id='network-stress';return {ms:performance.now()-start};
+        }''')
+        large = page.locator('#network-stress')
+        large.scroll_into_view_if_needed()
+        page.wait_for_timeout(120)
+        def graph_option():
+            return large.locator('.interactive-chart').evaluate('(el)=>QQ_CHARTS.getInstanceByDom(el).getOption().series[0]')
+        assert len(graph_option()['data']) <= 13 and len(graph_option()['links']) <= 60
+        large.locator('input').fill('成员1999')
+        large.get_by_role('button', name='成员1999', exact=True).click()
+        assert any(n['id'] == '1999' for n in graph_option()['data'])
+        large.get_by_role('button', name='关系概览', exact=True).click()
+        assert len(graph_option()['data']) <= 20 and len(graph_option()['links']) <= 60
+        large.get_by_role('button', name='局部矩阵', exact=True).click()
+        assert graph_option()['type'] == 'heatmap' and len(graph_option()['data']) <= 60
+        print('2,000 members / 40,000 edges: bounded graph preparation %.1f ms' % stress['ms'])
+        large.evaluate('(el)=>el.remove()')
+
         # Disposed offscreen charts must restore when returning to their page.
         pairs = module('social-balance')
         assert pairs.locator('.interactive-chart svg').count() == 1
         assert not errors, errors
         assert not requests, requests
+        # Transitions run for ordinary motion preferences and stop for reduced motion.
+        page.emulate_media(reduced_motion='no-preference')
+        page.evaluate('QQ_STAGE.goTo(0)')
+        page.wait_for_timeout(600)
+        page.evaluate('QQ_STAGE.goTo(1)')
+        page.wait_for_function('document.querySelectorAll(".sc.is-active .scene-body").length && document.querySelector(".sc.is-active .scene-body").getAnimations().length > 0')
+        page.emulate_media(reduced_motion='reduce')
+        page.wait_for_timeout(500)
+        page.evaluate('QQ_STAGE.goTo(2)')
+        page.wait_for_timeout(150)
+        assert page.evaluate('document.querySelector(".sc.is-active .scene-body").getAnimations().length') == 0
         browser.close()
-    print('Standard interactions: clock, pair paging/tap, network modes, pie, words, changes, profiles, restoration; no external requests')
+    print('Standard interactions: clock, pairs, bounded 2,000-member network, cloud, month tabs, quote wall, personal ranks, motion, restoration; no external requests')
 
 
 if __name__ == '__main__':
