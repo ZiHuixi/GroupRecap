@@ -164,6 +164,22 @@ _SCHEMAS.update({
     "struct.zipf/personal": OutputSchema(obj(words=INTEGER, distinct=INTEGER), facts=EMPTY),
     "struct.repeatPower/main": OutputSchema(obj(label=TEXT), facts=obj(note=TEXT)),
     "struct.repeatPower/personal": OutputSchema(obj(segments=INTEGER, longest=INTEGER), facts=EMPTY),
+    "life.curve/main": OutputSchema(obj(label=NUMBER), facts=obj(note=TEXT)),
+    "life.curve/personal": OutputSchema(obj(day=INTEGER, days=INTEGER), facts=EMPTY),
+    "life.activePeople/main": OutputSchema(facts=obj(note=TEXT)),
+    "life.activePeople/personal": OutputSchema(obj(days=INTEGER, span=INTEGER), facts=EMPTY),
+    "life.concentration/main": OutputSchema(obj(label=INTEGER), facts=obj(note=TEXT)),
+    "life.concentration/personal": OutputSchema(obj(days=INTEGER), facts=EMPTY),
+    "life.silence/main": OutputSchema(obj(pid=PERSON, sourcePid=PERSON, ts=INTEGER, end_ts=INTEGER), facts=obj(note=TEXT)),
+    "life.silence/personal": OutputSchema(obj(gaps=INTEGER, hours=NUMBER), facts=EMPTY),
+    "life.revival/main": OutputSchema(obj(**{"from": PERSON}, longestHours=NUMBER, hours=NUMBER), facts=obj(note=TEXT)),
+    "life.revival/personal": OutputSchema(obj(times=INTEGER, hours=NUMBER), facts=EMPTY),
+    "life.monthlyPeople/main": OutputSchema(facts=obj(note=TEXT)),
+    "life.monthlyPeople/personal": OutputSchema(obj(months=INTEGER), facts=EMPTY),
+    "life.cohort/main": OutputSchema(obj(label=TEXT, people=INTEGER, average=NUMBER, averageChars=NUMBER, nightShare=NUMBER), facts=obj(note=TEXT, delta=TEXT)),
+    "life.cohort/personal": OutputSchema(obj(mine=INTEGER, cohort=NUMBER, people=INTEGER), facts=EMPTY),
+    "life.phase/main": OutputSchema(obj(label=TEXT, change=NUMBER, turning=BOOLEAN), facts=obj(note=TEXT, threshold=NUMBER)),
+    "life.phase/personal": OutputSchema(obj(**{"from": TEXT, "to": TEXT}, months=INTEGER), facts=EMPTY),
 })
 
 SCHEMAS = MappingProxyType(_SCHEMAS)

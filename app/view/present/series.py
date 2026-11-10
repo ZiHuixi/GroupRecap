@@ -17,4 +17,5 @@ def present(measure, output, roster=(), rule=None, ops=None):
         row.setdefault("x", row["key"])
     payload = payload_base(output, ops, measure)
     payload["points"] = rows
+    payload["axis"] = "x"
     return payload
