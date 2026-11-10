@@ -78,9 +78,8 @@ def schema_for(item_id, output):
 
 
 def schemas_for_analysis(analysis):
-    """Privacy follows the stored contract, including historical person keys."""
-    from .history import stored_outputs
+    """Privacy schemas follow the current output declarations."""
     from .registry import ITEMS_BY_ID
     return {(item_id, output_id): schema_for(item_id, output)
             for item_id, result in analysis.get("results", {}).items()
-            for output_id, output in stored_outputs(ITEMS_BY_ID[item_id], result).items()}
+            for output_id, output in ITEMS_BY_ID[item_id].outputs.items()}

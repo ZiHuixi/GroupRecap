@@ -3,7 +3,6 @@ from copy import deepcopy
 
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.schemas import supports
-from ..declare.history import stored_output, output_notice
 from ..view.present import present
 from ..view.ops import merge_ops
 from ..view.availability import has_payload
@@ -15,7 +14,7 @@ def available(analysis, ref):
     measure = analysis.get("measures", {}).get(ref["itemId"], {}).get(ref["outputId"])
     if result.get("status") != "ok" or measure is None:
         return False
-    output = stored_output(analysis, ITEMS_BY_ID[ref["itemId"]], ref["outputId"])
+    output = ITEMS_BY_ID[ref["itemId"]].outputs.get(ref["outputId"])
     if output is None or not supports(output, result.get("outputRevisions", {}).get(ref["outputId"])):
         return False
     return has_payload(present(measure, output, analysis.get("roster", ())), output.prim)
@@ -33,15 +32,12 @@ def paint(manifest, analysis, node):
     def payload(ref):
         if not available(analysis, ref):
             raise LayoutError(ITEMS_BY_ID[ref["itemId"]].name + "没有符合条件的展示结果，已略过")
-        output = stored_output(analysis, ITEMS_BY_ID[ref["itemId"]], ref["outputId"])
+        output = ITEMS_BY_ID[ref["itemId"]].outputs.get(ref["outputId"])
         state = analysis["results"][ref["itemId"]]
         if not supports(output, state.get("outputRevisions", {}).get(ref["outputId"])):
             raise LayoutError("分析输出结构不兼容，需要重新分析")
         rendered = present(analysis["measures"][ref["itemId"]][ref["outputId"]], output,
                            analysis["roster"], ops=ops)
-        notice = output_notice(ref["itemId"], state, ref["outputId"])
-        if notice:
-            rendered["note"] = "；".join(part for part in (rendered.get("note"), notice) if part)
         return rendered
     if module.get("inputs"):
         instance["inputs"] = {alias: payload(ref) for alias, ref in module["inputs"].items()}

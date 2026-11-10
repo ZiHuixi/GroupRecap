@@ -3,7 +3,6 @@ from copy import deepcopy
 
 import pytest
 
-from app.compose.paint import available, paint
 from app.declare.analysis import validate_analysis
 from app.declare.registry import ITEMS_BY_ID
 from app.ingest.identity import build_identity_index
@@ -11,9 +10,6 @@ from app.ingest.qce import load_export
 from app.measure.analysis import AnalysisSession
 from app.measure.emit import Emit
 from app.view.blocks import blocks
-from app.view.personal import personal
-from app.view.legacy_persons import persons
-from app.view.report import report
 from tests._helpers import msg, user, text_element, face_element, write_export
 
 
@@ -62,37 +58,16 @@ def test_diversity_uses_all_glyphs_instead_of_the_old_120_row_display_cap(tmp_pa
     assert [row["key"] for row in bins] == ["top10", "next20", "rest"]
 
 
-def test_initial_person_only_snapshot_keeps_its_meaning_without_changing_facts(tmp_path):
+def test_initial_person_only_snapshot_is_rejected_and_can_be_recomputed(tmp_path):
     session = session_for(tmp_path, [("10001", "😀😀"), ("10002", "😁")])
     current = session.run("current", item_ids=["emoji.top"])
     historical = deepcopy(current)
     historical["results"]["emoji.top"]["outputRevisions"] = {"main": 1}
     historical["measures"]["emoji.top"] = {"main": deepcopy(current["measures"]["emoji.top"]["personal"])}
-    original = deepcopy(historical)
-    validate_analysis(historical)
-    view = blocks(historical, items=["emoji.top"])
-    assert view["blocks"]["emoji.top"]["main"]["rows"][0]["key"] == "10001"
-    assert view["diagnostics"] == [{"itemId": "emoji.top", "code": "legacy_personal_only"}]
-    assert personal(historical, "10001")["cells"]["emoji.top"]["personal"]["v"] == 2
-    assert persons(historical)["cells"]["emoji.top"]["v"] == [2, 1]
-    assert report(historical)["blocks"]["items"]["emoji.top"]["scope"] == "person"
-    assert "全群排行需重新分析" in report(historical)["meta"]["warnings"][0]
-    ref = {"itemId": "emoji.top", "outputId": "main"}
-    assert available(historical, ref)
-    assert not available(historical, {**ref, "outputId": "personal"})
-    manifest = {"modules": {"rank": {"accepts": ["prim:rank"]}}}
-    assert paint(manifest, historical, {"module": "rank", "source": ref})["payload"]["rows"][0]["key"] == "10001"
-    assert historical == original
+    with pytest.raises(ValueError):
+        validate_analysis(historical)
     rerun = session.run("rerun", previous=historical, item_ids=["emoji.top"])
     assert rerun["measures"]["emoji.top"] == current["measures"]["emoji.top"]
 
-    # Only the registered old shape is readable; this does not permit missing
-    # current outputs, future revisions or group cells disguised as old facts.
-    for revision, subject in ((2, "person"), (999, "person"), (1, "group")):
-        broken = deepcopy(historical)
-        broken["results"]["emoji.top"]["outputRevisions"]["main"] = revision
-        broken["measures"]["emoji.top"]["main"]["subject"] = subject
-        with pytest.raises(ValueError):
-            validate_analysis(broken)
     with pytest.raises(ValueError, match="subject"):
         Emit(ITEMS_BY_ID["emoji.top"], ["10001"]).person("main", "10001", v=2)

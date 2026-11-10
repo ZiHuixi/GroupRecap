@@ -1,5 +1,4 @@
-"""Closed extras prevent silent type/identity drift and retain explicit readers."""
-from copy import deepcopy
+"""Closed extras prevent type/identity drift; only current revisions are accepted."""
 
 import pytest
 
@@ -38,21 +37,20 @@ def test_emit_rejects_invalid_extra_fields_before_item_commit(item_id, output_id
         writer.commit()
 
 
-def test_supported_historical_revision_is_readable_but_future_revision_is_diagnosed():
+@pytest.mark.parametrize("revision", [1, 999])
+def test_non_current_revision_is_rejected(revision):
     item_id = "time.golden"
     item = ITEMS_BY_ID[item_id]
     historical = {"version": 2, "analysisId": "old", "roster": [{"pid": "p"}],
-        "results": {item_id: {"status": "ok", "outputRevisions": {key: 1 for key in item.outputs}}},
+        "results": {item_id: {"status": "ok", "outputRevisions": {key: revision for key in item.outputs}}},
         "measures": {item_id: {"main": {"subject": "group", "rows": {
             ".": {"v": 3, "d": "3 条", "x": {"who": "", "filename": "", "text": "旧时间", "ts": 0}}}},
             "personal": {"subject": "person", "rows": {"p": {"v": 2}}}}}}
-    validate_analysis(historical)
-    assert blocks(historical, items=[item_id])["blocks"][item_id]["main"]["value"] == 3
-    future = deepcopy(historical)
-    future["results"][item_id]["outputRevisions"]["main"] = 999
     with pytest.raises(ValueError):
-        validate_analysis(future)
-    assert blocks(future, items=[item_id])["diagnostics"][0]["code"] == "incompatible_revision"
+        validate_analysis(historical)
+    view = blocks(historical, items=[item_id])
+    assert not view["blocks"]
+    assert view["diagnostics"][0]["code"] == "incompatible_revision"
 
 
 def test_person_networks_reject_non_roster_nodes_and_untyped_edge_metadata():

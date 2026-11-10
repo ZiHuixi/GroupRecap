@@ -5,12 +5,13 @@ import pytest
 from app.compose.expand import expand
 from app.compose.paint import paint
 from app.compose.manifest import LayoutError, normalize_manifest, source_ref
+from app.declare.registry import ITEMS_BY_ID
 
 
 def analysis():
     return {"analysisId": "one", "roster": [{"pid": key, "name": key} for key in ("a", "b", "c")],
-        "results": {"msg.count": {"status": "ok", "outputRevisions": {"main": 1}},
-                    "meme.hot": {"status": "ok", "outputRevisions": {"main": 1, "personal": 1}}},
+        "results": {"msg.count": {"status": "ok", "outputRevisions": {"main": ITEMS_BY_ID["msg.count"].outputs["main"].schemaRevision}},
+                    "meme.hot": {"status": "ok", "outputRevisions": {key: output.schemaRevision for key, output in ITEMS_BY_ID["meme.hot"].outputs.items()}}},
         "measures": {"msg.count": {"main": {"subject": "person", "rows": {"a": {"v": 10}, "b": {"v": 10}, "c": {"v": 2}}}},
                      "meme.hot": {"main": {"subject": "group", "rows": {"hello": {"v": 5}}},
                                   "personal": {"subject": "person", "rows": {"a": {"v": 2}}}}}}

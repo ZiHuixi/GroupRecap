@@ -1,7 +1,6 @@
 """Concrete, closed fact schemas for calculators migrated to direct Emit.
 
-Older output revisions remain readable. Domains still using the migration
-adapter retain their JSON contract until their concrete schema is registered.
+Only the current declared output revision is accepted.
 """
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -393,11 +392,9 @@ SCHEMAS = MappingProxyType(_SCHEMAS)
 
 
 def supports(output, revision):
-    return type(revision) is int and (revision == output.schemaRevision or output.schema in SCHEMAS and revision == 1)
+    return type(revision) is int and revision == output.schemaRevision
 
 
 def validate_measure(output, measure, people, *, revision=None):
-    # Revision 1 was emitted by the temporary row adapter and can contain
-    # duplicate record metadata. Its reader remains valid; new writes use v2.
-    if output.schema in SCHEMAS and (revision is None or revision >= 2):
+    if output.schema in SCHEMAS and (revision is None or revision == output.schemaRevision):
         SCHEMAS[output.schema].validate(measure, people)

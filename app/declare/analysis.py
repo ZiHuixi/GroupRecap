@@ -6,7 +6,6 @@ import json
 import math
 import re
 from .schemas import supports, validate_measure
-from .history import stored_outputs
 from typing import Any, Literal, TypedDict
 
 ANALYSIS_VERSION = 2
@@ -141,7 +140,7 @@ def validate_analysis(analysis: dict, *, catalog=None) -> None:
         item = catalog.get(item_id)
         if item is None:
             raise ValueError("Unknown stored item")
-        declarations = stored_outputs(item, result)
+        declarations = item.outputs
         if not isinstance(outputs, dict) or set(outputs) - set(declarations):
             raise ValueError("Unknown stored output")
         if set(result.get("outputStates", {})) - set(declarations):

@@ -1,7 +1,5 @@
 """Confirmed four-category temporal scope stays identical globally and personally."""
-from copy import deepcopy
-
-from app.compose.paint import paint
+import pytest
 from app.declare.analysis import validate_analysis
 from app.declare.privacy import schemas_for_analysis
 from app.declare.registry import ITEMS_BY_ID
@@ -12,8 +10,6 @@ from app.ingest.qce import load_export
 from app.measure import runtime
 from app.measure.analysis import AnalysisSession
 from app.measure.context import InsightContext
-from app.view.blocks import blocks
-from app.view.personal import personal
 from tests._helpers import msg, user, text_element, image_element, face_element, market_face_element, write_export
 from tests.measure.test_lifecycle_facts import stamp
 
@@ -61,7 +57,7 @@ def test_temporal_views_share_four_category_counts_without_emoji_source(tmp_path
     assert public["measures"]["emote.bare"]["main"]["facts"]["byPerson"][0]["pid"] != "10002"
 
 
-def test_old_temporal_counts_are_labeled_with_their_original_scope(tmp_path):
+def test_old_temporal_output_revision_is_rejected(tmp_path):
     session = fixture_session(tmp_path)
     snapshot = session.run("old-scope", item_ids=["emote.byHour"])
     snapshot["results"]["emote.byHour"].update(computeRevision=1, outputRevisions={"main": 1, "personal": 1})
@@ -70,15 +66,5 @@ def test_old_temporal_counts_are_labeled_with_their_original_scope(tmp_path):
     snapshot["measures"]["emote.byHour"]["main"]["rows"]["9"]["v"] = 0
     snapshot["measures"]["emote.byHour"]["main"]["rows"]["10"]["v"] = 3
     snapshot["measures"]["emote.byHour"]["personal"]["rows"]["10002"]["v"] = 1
-    original = deepcopy(snapshot)
-    validate_analysis(snapshot)
-    view = blocks(snapshot, items=["emote.byHour"], output="*")
-    assert "全群仅统计 Unicode emoji" in view["blocks"]["emote.byHour"]["main"]["note"]
-    assert "个人仅统计 QQ 自带表情" in view["blocks"]["emote.byHour"]["personal"]["note"]
-    assert sum(row["value"] for row in view["blocks"]["emote.byHour"]["main"]["bins"]) == 4
-    assert personal(snapshot, "10002")["cells"]["emote.byHour"]["personal"]["v"] == 1
-    assert personal(snapshot, "10001")["diagnostics"][0]["code"] == "historical_emoji_scope"
-    manifest = {"modules": {"distribution": {"accepts": ["prim:dist"]}}}
-    instance = paint(manifest, snapshot, {"module": "distribution", "source": {"itemId": "emote.byHour", "outputId": "main"}})
-    assert "全群仅统计 Unicode emoji" in instance["payload"]["note"]
-    assert snapshot == original
+    with pytest.raises(ValueError, match="Unsupported output schema revision"):
+        validate_analysis(snapshot)
