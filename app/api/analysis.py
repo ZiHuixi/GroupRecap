@@ -32,7 +32,7 @@ from ..ingest.analysis_privacy import apply_analysis_privacy
 from ..measure.analysis import AnalysisSession
 from ..view.blocks import blocks
 from ..view.personal import personal
-from ..view.roster import roster
+from ..view.roster import roster, summary
 from ..compose.expand import expand
 from ..compose.manifest import LayoutError
 from ..deliver import html as template_files
@@ -479,7 +479,9 @@ def get_blocks(request: Request, analysis_id: str, items: str | None = None,
 
 @router.get("/{analysis_id}/roster")
 def get_roster(request: Request, analysis_id: str):
-    return {"analysisId": analysis_id, "roster": roster(_load(request, analysis_id))}
+    snapshot = _load(request, analysis_id)
+    return {"analysisId": analysis_id, "addressing": snapshot["addressing"],
+            "group": summary(snapshot), "roster": roster(snapshot)}
 
 
 @router.get("/{analysis_id}/person/{pid}")

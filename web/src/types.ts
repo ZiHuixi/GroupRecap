@@ -638,7 +638,7 @@ export interface ReanalyzeResult {
   values: Record<string, unknown>
 }
 
-/* ------------------------------------------------------------ 个人页（v4 列式切片） */
+/* ---------------------------------------------------------- 个人页视图模型 */
 // 契约在 app/render/persons.py。切片是列式（item-major）：items 是列定义（165 项），
 // cells 是每列的值；单卡接口把这个人那一格切出来，顺带把名次现算好（rank / of / avg）。
 //**名次不落盘**：它由「整列 + items[].sort」唯一决定，存下来就是第二真源。
@@ -739,6 +739,7 @@ export interface PersonGroup {
   title?: string
   range?: Record<string, unknown>
   total_messages?: number
+  input_messages?: number
   analyzed_messages?: number
   people?: number
   days?: number

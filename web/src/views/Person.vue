@@ -1,13 +1,13 @@
 <script setup lang="ts">
-// 个人页（v4 列式台账）：/p/:id 是名单，/p/:id/:address 是某个人的完整台账。
+// 个人页：/p/:id 是名单，/p/:id/:address 是某个人的完整台账。
 //
 // 三条设计约束（来自 spec §8）：
 // ① 切片不重算 —— 卡里的每个数字都是主报告里已经算好的那一格，只是按人切出来；
 //    所以个人页与报告页逐字节一致。名次由后端按整列现算（cells[].rank），前端不再排。
 // ② 每人 165 项一格不空：有值 / 零值 / 数据不足 三态都要如实画出来，
 //    零值也照给名次（他说了 0 条，就是第 N 名），数据不足只写门槛、不给名次。
-// ③ 寻址随隐私档变：private 用 QQ 号、匿名档用假名或摘要。用户直接填 QQ 号也能查，
-//    后端三档都认，前端不做判断。
+// ③ 默认读取 Analysis v2 的 roster/person 原生视图；历史报告和用户选择的 key/hmac
+//    寻址仍由兼容读取层投影。页面只消费统一后的 PersonList / PersonDetail。
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Avatar from '../components/ui/Avatar.vue'
@@ -40,7 +40,7 @@ const lookupError = ref('')
 /** 折叠状态：键是域名。默认全展开 —— 这是一份台账，不是摘要。 */
 const folded = ref<Record<string, boolean>>({})
 const groupOpen = ref(false)
-/** 群级项的显示名：切片里只有 payload，名字要从 207 项的目录里查。 */
+/** 群级项的显示名：兼容视图只带 payload 时，再回目录补名字。 */
 const catalog = ref<Record<string, string>>({})
 
 const groupName = computed(
