@@ -80,3 +80,33 @@ def test_cohort_owns_its_night_definition_and_preserves_the_middle_group(tmp_pat
     updated = session.run("after", previous=original, item_ids=items, changes={"life.cohort": {"night.start_hour": 1}})
     assert updated["measures"]["life.cohort"]["main"]["rows"]["left"]["x"]["nightShare"] == 0
     assert updated["measures"]["time.night"] == original["measures"]["time.night"]
+
+
+def test_confirmed_span_buckets_cover_each_boundary_once(tmp_path):
+    lengths = [1, 2, 7, 8, 30, 31, 90, 91, 180, 181, 365, 366, 800]
+    start = datetime(2024, 1, 1)
+    entries = [(date.isoformat(), str(10000+index), "成员%d" % index)
+               for index, length in enumerate(lengths)
+               for date in (start, start+timedelta(days=length-1))]
+    session = session_for(tmp_path, entries)
+    snapshot = session.run("span-boundaries", item_ids=["life.span"])
+    measure = snapshot["measures"]["life.span"]
+    rows = measure["main"]["rows"]
+    assert [row["v"] for row in rows.values()] == [1, 2, 2, 2, 2, 2, 2]
+    assert sum(row["v"] for row in rows.values()) == len(lengths)
+    assert rows["d366_plus"]["x"] == {"label": "366 天以上", "minDays": 366}
+    view = blocks(snapshot, items=["life.span"])["blocks"]["life.span"]["main"]
+    assert [row["x"] for row in view["bins"]] == ["1 天", "2–7 天", "8–30 天", "31–90 天", "91–180 天", "181–365 天", "366 天以上"]
+    assert [measure["personal"]["rows"][str(10000+index)]["v"] for index in range(len(lengths))] == lengths
+
+
+def test_confirmed_last_active_buckets_include_zero_and_open_upper_end(tmp_path):
+    quiet = [0, 1, 7, 8, 30, 31, 90, 91, 180, 181, 800]
+    end = datetime(2026, 1, 1)
+    session = session_for(tmp_path, [((end-timedelta(days=days)).isoformat(), str(10000+index), "成员%d" % index)
+                                     for index, days in enumerate(quiet)])
+    snapshot = session.run("quiet-boundaries", item_ids=["life.halfLife"])
+    measure = snapshot["measures"]["life.halfLife"]
+    assert [row["v"] for row in measure["main"]["rows"].values()] == [1, 2, 2, 2, 2, 2]
+    assert sum(row["v"] for row in measure["main"]["rows"].values()) == len(quiet)
+    assert [measure["personal"]["rows"][str(10000+index)]["v"] for index in range(len(quiet))] == quiet

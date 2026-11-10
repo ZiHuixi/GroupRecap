@@ -12,18 +12,15 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from typing import Any, Dict, List, Optional
+from typing import Dict
 
 from ..people import write_people, write_projection
 
 from ..context import (
     InsightContext,
-    dist_payload,
-    rank_payload,
-    ratio,
     register_item,
 )
-from ..projection import best_of, hand
+from ..projection import best_of
 
 #: 名字两边的 [] 剥掉，用于归一化（导出里也有少数不带括号的写法）。
 _WRAP_RE = re.compile(r"^[\[\]/]+|[\[\]/]+$")
@@ -161,42 +158,18 @@ def _top(ctx: InsightContext, out) -> None:
         out.facts("main", note="共 %d 种商城表情、%d 次" % (len(counts), sum(counts.values())), total=len(counts))
 
 
-@register_item("market.package", layer="stats")
-def _package(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """商城表情出处：这些商城表情都来自哪些表情包。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_package(ctx, key), unit="次")
+@register_item("market.package", layer="stats", native=True)
+def _package(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_package(ctx, pid), unit="次")
     packages = _packages(ctx)
-    if not packages:
-        return None
-    # 每个包用了几种表情（包内多样性），顺带展示
-    variety: Counter = Counter()
-    for msg in ctx.messages:
-        for face in msg.market_faces:
-            if face.package_id:
-                label = _bare(face.name)
-                if label:
-                    variety[(int(face.package_id), label)] += 1
-    per_package: Dict[int, set] = {}
-    for package_id, label in variety:
-        per_package.setdefault(package_id, set()).add(label)
-    total = sum(packages.values())
-    ordered = sorted(packages.items(), key=lambda item: -item[1])
-    points = [
-        {
-            "x": "表情包 %d" % package_id,
-            "value": count,
-            "display": "%d 次 · %.1f%% · %d 种表情"
-            % (count, ratio(count, total) * 100.0, len(per_package.get(package_id, ()))),
-        }
-        for package_id, count in ordered
-    ]
-    if len(points) < 2:
-        return None
-    top = points[0]
-    return dist_payload(
-        points,
-        unit="次",
-        note="共 %d 个表情包、%d 次；用得最多的是 %s（%s）" % (len(packages), total, top["x"], top["display"]),
-    )
+    varieties = {}
+    for message in ctx.messages:
+        for face in message.market_faces:
+            label = _bare(face.name)
+            if face.package_id and label:
+                varieties.setdefault(int(face.package_id), set()).add(label)
+    for package, count in packages.items():
+        out.group("main", str(package), v=count,
+                  x={"x": "表情包 %d" % package, "package": package, "distinct": len(varieties.get(package, ()))})
+    if packages:
+        out.facts("main", note="共 %d 个表情包、%d 次" % (len(packages), sum(packages.values())))

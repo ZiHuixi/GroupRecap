@@ -12,7 +12,6 @@ from ..people import write_projection
 from ..context import (
     InsightContext,
     date_label,
-    dist_payload,
     local_day,
     median,
     quantile,
@@ -21,7 +20,6 @@ from ..context import (
 )
 
 from ..projection import (
-    hand,
     own_indices,
 )
 
@@ -124,85 +122,46 @@ def _revival(ctx: InsightContext, out) -> None:
         out.facts("main", note="每次 ≥%g 小时的沉默之后，第一个开口的人计 1 次；共 %d 次沉默。to 是这个人救活过的最长一段沉默" % (threshold / 3600, gaps))
 
 
-@register_item("life.span", layer="stats", attach=True)
-def _span(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """第一次说话的人，多少天后还在说。"""
+SPAN_BUCKETS = (("d1", "1 天", 1, 1), ("d2_7", "2–7 天", 2, 7),
+                ("d8_30", "8–30 天", 8, 30), ("d31_90", "31–90 天", 31, 90),
+                ("d91_180", "91–180 天", 91, 180), ("d181_365", "181–365 天", 181, 365),
+                ("d366_plus", "366 天以上", 366, None))
+QUIET_BUCKETS = (("d0", "0 天", 0, 0), ("d1_7", "1–7 天", 1, 7),
+                 ("d8_30", "8–30 天", 8, 30), ("d31_90", "31–90 天", 31, 90),
+                 ("d91_180", "91–180 天", 91, 180), ("d181_plus", "181 天以上", 181, None))
 
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_span(ctx, key), unit="天")
 
-    if not ctx.day_by_key:
-        return None
-    span = ctx.day_count
-    if span <= 0:
-        return None
-    values: List[int] = []
-    one_day = 0
-    for key, days in ctx.day_by_key.items():
-        first = min(days)
-        last = max(days)
-        length = last - first + 1
-        values.append(length)
-        if length <= 1:
-            one_day += 1
+def _day_buckets(out, values, buckets):
+    for key, label, lower, upper in buckets:
+        extra = {"label": label, "minDays": lower}
+        if upper is not None:
+            extra["maxDays"] = upper
+        out.group("main", key, v=sum(lower <= value and (upper is None or value <= upper) for value in values), x=extra)
+
+
+@register_item("life.span", layer="stats", attach=True, native=True)
+def _span(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_span(ctx, pid), unit="天")
+    values = [max(days)-min(days)+1 for days in ctx.day_by_key.values() if days]
     if not values:
-        return None
-    bins: List[Dict[str, Any]] = []
-    edges = (1, 7, 30, 90, 180, 365, 10 ** 9)
-    labels = ("只活跃 1 天", "1–7 天", "8–30 天", "31–90 天", "91–180 天", "181–365 天", "一年以上")
-    for label, left, right in zip(labels, edges[:-1], edges[1:]):
-        value = sum(1 for item in values if left <= item < right)
-        bins.append(
-            {
-                "label": label,
-                "value": value,
-                "display": "%d 人 · %.1f%%" % (value, ratio(value, len(values)) * 100.0),
-            }
-        )
-    note = "活跃跨度 = 末次发言 − 首次发言；p50 %.0f 天、只活跃一天的有 %d 人" % (
-        quantile([float(item) for item in values], 0.5),
-        one_day,
-    )
-    return dist_payload(bins, unit="人", note=note)
+        return
+    _day_buckets(out, values, SPAN_BUCKETS)
+    out.facts("main", people=len(values), medianDays=quantile(values, .5),
+              note="活跃跨度 = 末次发言 − 首次发言 + 1 天（含首末两天）；p50 %.0f 天、只活跃一天的有 %d 人"
+              % (quantile(values, .5), values.count(1)))
 
 
-@register_item("life.halfLife", layer="stats", attach=True)
-def _half_life(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """一半活跃的人多久换一批。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_half_life(ctx, key), unit="天")
-
-    if not ctx.per:
-        return None
-    tail_day = ctx.end_day
-    values: List[float] = []
-    for key, bucket in ctx.per.items():
-        if not bucket.last_ts:
-            continue
-        last_day = local_day(bucket.last_ts)
-        values.append(float(tail_day - last_day))
+@register_item("life.halfLife", layer="stats", attach=True, native=True)
+def _half_life(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_half_life(ctx, pid), unit="天")
+    values = [ctx.end_day-local_day(bucket.last_ts) for bucket in ctx.per.values() if bucket.last_ts]
     if not values:
-        return None
-    bins: List[Dict[str, Any]] = []
-    edges = (1, 7, 30, 90, 180, 10 ** 9)
-    labels = ("最后一天还在", "1–7 天前", "8–30 天前", "31–90 天前", "91–180 天前", "半年以上没说话")
-    for label, left, right in zip(labels, edges[:-1], edges[1:]):
-        value = sum(1 for item in values if left <= item < right)
-        bins.append(
-            {
-                "label": label,
-                "value": value,
-                "display": "%d 人 · %.1f%%" % (value, ratio(value, len(values)) * 100.0),
-            }
-        )
-    quiet = sum(1 for item in values if item > ctx.param('threshold.life.half_life_days'))
-    note = "末次发言距数据末尾的天数：中位 %.0f 天；超过 %d 天没说话的有 %d 人" % (
-        median(values),
-        ctx.param('threshold.life.half_life_days'),
-        quiet,
-    )
-    return dist_payload(bins, unit="人", note=note)
+        return
+    _day_buckets(out, values, QUIET_BUCKETS)
+    threshold = ctx.param("threshold.life.half_life_days")
+    quiet = sum(value > threshold for value in values)
+    out.facts("main", people=len(values), medianDays=median(values), quietPeople=quiet, thresholdDays=threshold,
+              note="末次发言距数据末尾的天数：中位 %.0f 天；超过 %d 天没说话的有 %d 人" % (median(values), threshold, quiet))
 
 
 @register_item("life.monthlyPeople", layer="stats", native=True)
@@ -363,7 +322,7 @@ def _own_half_life(ctx: InsightContext, key: str):
         return 0.0, "", None, 0
     last = max(days)
     quiet = ctx.end_day - last
-    label = "最后一次 %s，距今 %d 天" % (date_label(last), quiet)
+    label = "最后一次 %s，距数据末尾 %d 天" % (date_label(last), quiet)
     return float(quiet), label, {"last": last, "end": ctx.end_day}, quiet
 
 

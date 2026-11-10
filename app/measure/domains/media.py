@@ -9,25 +9,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..people import write_people, write_unavailable, write_projection
 
-from ..context import (
-    InsightContext,
-    _month_of_day,
-    cloud_payload,
-    dist_payload,
-    domain_of,
-    fmt_num,
-    human_bytes,
-    keyed_rows,
-    rank_payload,
-    rank_rows,
-    ratio,
-    record_payload,
-    register_item,
-    series_payload,
-    stat_payload,
-)
-
-from ..projection import best_of, hand, own_indices
+from ..context import InsightContext, date_label, domain_of, human_bytes, ratio, register_item
+from ..projection import best_of, own_indices
 
 #: 分享卡片里的 App 名字（§1.12 第 061 项实测哔哩哔哩最多）。
 _CARD_APP_HINTS = (
@@ -90,41 +73,21 @@ def _image_total(ctx: InsightContext) -> int:
     return sum(1 for _index, resource in _iter_resources(ctx) if resource.kind == "image")
 
 
-@register_item("media.hotImage", layer="stats", attach=True)
-def _hot_image(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """同一张图被反复发了多少次。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_hot_image(ctx, key), unit="次")
-    counts: Counter = Counter()
-    senders: Dict[str, Counter] = defaultdict(Counter)
+@register_item("media.hotImage", layer="stats", attach=True, native=True)
+def _hot_image(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_hot_image(ctx, pid), unit="次")
+    counts, senders = Counter(), defaultdict(Counter)
     for index, resource in _iter_resources(ctx):
-        if resource.kind != "image" or not resource.md5:
-            continue
-        counts[resource.md5] += 1
-        key = ctx.keys[index]
-        if key:
-            senders[resource.md5][key] += 1
-    repeated = {md5: value for md5, value in counts.items() if value > 1}
-    if not repeated:
-        return None
-    rows: List[Dict[str, Any]] = []
-    ordered = sorted(repeated.items(), key=lambda kv: (-kv[1], kv[0]))
-    for index, (md5, value) in enumerate(ordered):
-        top_key = senders[md5].most_common(1)[0][0] if senders.get(md5) else ""
-        rows.append(
-            {
-                "rank": index + 1,
-                "key": md5,
-                "label": "图 %s…" % md5[:8],
-                "value": value,
-                "display": "%d 次 · 发最多的是 %s" % (value, ctx.name_of(top_key)),
-                "topSender": top_key,
-                "topSenderName": ctx.name_of(top_key),
-            }
-        )
-    note = "按 md5 去重：%d 张图里 %d 张被发过不止一次" % (len(counts), len(repeated))
-    return rank_payload(rows, unit="次", note=note, total=len(repeated))
+        if resource.kind == "image" and resource.md5:
+            counts[resource.md5] += 1
+            if ctx.keys[index]:
+                senders[resource.md5][ctx.keys[index]] += 1
+    repeated = {md5: count for md5, count in counts.items() if count > 1}
+    for md5, count in repeated.items():
+        top = senders[md5].most_common(1)[0][0] if senders[md5] else ""
+        out.group("main", md5, v=count, x={"label": "图 %s…" % md5[:8], "topSender": top})
+    if repeated:
+        out.facts("main", note="按 md5 去重：%d 张图里 %d 张被发过不止一次" % (len(counts), len(repeated)), total=len(repeated))
 
 
 @register_item("media.space", layer="stats", attach=True, native=True)
@@ -182,146 +145,72 @@ def _links(ctx: InsightContext, out) -> None:
         out.facts("main", note="卡片链接与资源 URL 共 %d 个域名" % len(counts), total=sum(counts.values()))
 
 
-@register_item("media.biggest", layer="stats")
-def _biggest(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """单张图体积最大的是哪张、谁发的。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_biggest(ctx, key), unit="B", fmt=human_bytes)
-    best_size = 0
-    best_index = -1
-    best_name = ""
+@register_item("media.biggest", layer="stats", native=True)
+def _biggest(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_biggest(ctx, pid), unit="B", fmt=human_bytes)
+    best = None
     for index, resource in _iter_resources(ctx):
-        if resource.kind != "image":
-            continue
-        if resource.size > best_size:
-            best_size = resource.size
-            best_index = index
-            best_name = resource.filename
-    if best_index < 0:
-        return None
-    key = ctx.keys[best_index]
-    msg = ctx.messages[best_index]
-    note = "全年单张图体积最大的一条；图片总数 %d 张" % _image_total(ctx)
-    return record_payload(
-        best_size,
-        human_bytes(best_size),
-        who=ctx.name_of(key),
-        ts=msg.timestamp_ms,
-        filename=best_name,
-        unit="MB",
-        note=note,
-    )
+        if resource.kind == "image" and resource.size > (best[1].size if best else 0):
+            best = index, resource
+    if best:
+        index, resource = best
+        out.group("main", ".", v=resource.size, x={"pid": ctx.keys[index], "ts": ctx.messages[index].timestamp_ms, "filename": resource.filename})
+        out.facts("main", note="全年单张图体积最大的一条；图片总数 %d 张" % _image_total(ctx))
 
 
-@register_item("media.dedup", layer="stats")
-def _dedup(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """发了多少张图、去重后多少张、重复率。"""
-
-    total = 0
-    distinct: set = set()
-    for _index, resource in _iter_resources(ctx):
-        if resource.kind != "image":
-            continue
-        total += 1
-        if resource.md5:
-            distinct.add(resource.md5)
+@register_item("media.dedup", layer="stats", native=True)
+def _dedup(ctx: InsightContext, out) -> None:
+    total, distinct = 0, set()
+    for _, resource in _iter_resources(ctx):
+        if resource.kind == "image":
+            total += 1
+            if resource.md5:
+                distinct.add(resource.md5)
     if not total:
-        return None
-    dup = total - len(distinct)
-    share = ratio(dup, total)
-    note = "图片 %d 张、按 md5 去重后 %d 张" % (total, len(distinct))
-    return stat_payload(
-        dup,
-        "%d 张重复（%.1f%%）" % (dup, share * 100.0),
-        unit="张",
-        note=note,
-        detail=[
-            {"label": "图片总数", "value": total, "display": fmt_num(total, " 张")},
-            {"label": "去重后", "value": len(distinct), "display": fmt_num(len(distinct), " 张")},
-            {"label": "重复率", "value": round(share, 4), "display": "%.1f%%" % (share * 100.0)},
-        ],
-    )
+        return
+    duplicate, share = total-len(distinct), ratio(total-len(distinct), total)
+    out.group("main", ".", v=duplicate, x={"ratio": share})
+    out.facts("main", note="图片 %d 张、按 md5 去重后 %d 张" % (total, len(distinct)))
+    for key, label, value in (("total", "图片总数", total), ("unique", "去重后", len(distinct)), ("ratio", "重复率", round(share, 4))):
+        out.detail("main", key, v=value, x={"label": label})
 
 
-@register_item("media.shareTitles", layer="stats")
-def _share_titles(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """被分享最多的标题是什么。"""
-
-    counts: Counter = Counter()
-    for msg in ctx.messages:
-        title = (msg.card_title or "").strip()
-        if title:
-            counts[title] += 1
-    if not counts:
-        return None
-    items = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
-    rows = [
-        {
-            "rank": index + 1,
-            "word": title,
-            "label": title,
-            "value": value,
-            "display": fmt_num(value, " 次"),
-        }
-        for index, (title, value) in enumerate(items)
-    ]
-    note = "卡片标题去重 %d 个、共 %d 次分享" % (len(counts), sum(counts.values()))
-    return cloud_payload(rows, note=note)
+@register_item("media.shareTitles", layer="stats", native=True)
+def _share_titles(ctx: InsightContext, out) -> None:
+    counts = Counter(message.card_title.strip() for message in ctx.messages if message.card_title.strip())
+    for title, count in counts.items():
+        out.group("main", title, v=count, x={"word": title, "label": title})
+    if counts:
+        out.facts("main", note="卡片标题去重 %d 个、共 %d 次分享" % (len(counts), sum(counts.values())))
 
 
-@register_item("media.spaceTrend", layer="stats")
-def _space_trend(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """按月看上传了多少 MB。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_space_trend(ctx, key), unit="MB", fmt=lambda value: "%.2f MB" % value)
-    by_month: Counter = Counter()
+@register_item("media.spaceTrend", layer="stats", native=True)
+def _space_trend(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_space_trend(ctx, pid), unit="MB", fmt=lambda value: "%.2f MB" % value)
+    by_month = Counter()
     for index, resource in _iter_resources(ctx):
-        if resource.size <= 0:
-            continue
-        by_month[_month_of_day(ctx.days[index])] += resource.size
-    if not by_month:
-        return None
-    points = [
-        {
-            "x": "%02d 月" % month,
-            "y": round(value / (1024.0 * 1024.0), 2),
-            "label": human_bytes(value),
-        }
-        for month, value in sorted(by_month.items())
-    ]
-    note = "按资源体积合计 %s" % human_bytes(sum(by_month.values()))
-    return series_payload(points, unit="MB", note=note, axis="x")
+        if resource.size > 0:
+            by_month[date_label(ctx.days[index])[:7]] += resource.size
+    for month, size in by_month.items():
+        out.group("main", month, v=round(size/(1024*1024), 2), x={"bytes": size})
+    if by_month:
+        out.facts("main", note="按资源体积合计 %s" % human_bytes(sum(by_month.values())))
 
 
-@register_item("media.fileTypes", layer="stats")
-def _file_types(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """图片/视频/文件的扩展名分布。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_file_types(ctx, key), unit="个")
-    by_group: Counter = Counter()
-    by_ext: Counter = Counter()
-    for _index, resource in _iter_resources(ctx):
+@register_item("media.fileTypes", layer="stats", native=True)
+def _file_types(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_file_types(ctx, pid), unit="个")
+    by_group, by_ext = Counter(), Counter()
+    for _, resource in _iter_resources(ctx):
         ext = _ext(resource.filename)
         by_group[_group_of(ext)] += 1
         if ext:
             by_ext[ext] += 1
-    if not by_group:
-        return None
-    total = sum(by_group.values())
-    bins = [
-        {
-            "label": name,
-            "value": value,
-            "display": "%s 个 · %.1f%%" % (fmt_num(value), ratio(value, total) * 100.0),
-        }
-        for name, value in by_group.most_common()
-    ]
-    top_ext = "、".join("%s %d" % (ext, value) for ext, value in by_ext.most_common(6))
-    note = "扩展名前六：%s" % top_ext
-    return dist_payload(bins, unit="个", note=note)
+    for group, count in by_group.items():
+        out.group("main", group, v=count, x={"label": group})
+    if by_group:
+        out.facts("main", extensions=[{"ext": ext, "count": count} for ext, count in sorted(by_ext.items())],
+                  note="扩展名前六：%s" % "、".join("%s %d" % (ext, count) for ext, count in by_ext.most_common(6)))
 
 
 @register_item("media.imageCount", layer="stats", attach=True, native=True)
@@ -341,38 +230,19 @@ def _image_count(ctx: InsightContext, out) -> None:
     out.facts("main", note="全群 %d 张图（按 md5 去重后 %d 张，见「同一张图被反复发」）" % (total, len({r.md5 for _i, r in _iter_resources(ctx) if r.kind == "image" and r.md5})), total=positive_count)
 
 
-@register_item("media.fileSize", layer="stats", attach=True)
-def _file_size(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """谁发的单个文件最大（只算「文件」类，不算图片/视频/语音）。"""
-
-    biggest: Dict[str, int] = {}
-    names: Dict[str, str] = {}
+@register_item("media.fileSize", layer="stats", attach=True, native=True)
+def _file_size(ctx: InsightContext, out) -> None:
+    biggest, names = {}, {}
     for index, resource in _iter_resources(ctx):
-        if resource.kind != "file" or resource.size <= 0:
-            continue
-        key = ctx.keys[index]
-        if not key:
-            continue
-        if resource.size > biggest.get(key, 0):
-            biggest[key] = resource.size
-            names[key] = resource.filename or "（无名文件）"
+        pid = ctx.keys[index]
+        if pid and resource.kind == "file" and resource.size > biggest.get(pid, 0):
+            biggest[pid] = resource.size
+            names[pid] = resource.filename or "（无名文件）"
     if not biggest:
-        return None
-    scored = {key: float(value) for key, value in biggest.items()}
-    rows: List[Dict[str, Any]] = []
-    for row in rank_rows(ctx, scored, unit="B", fmt=human_bytes, top=30):
-        #: 文件名单独放一个键，不拼进 display：display 是给所有榜共用的展示串，
-        #: 隐私裁剪没法在里面找到并替换文件名。前端读 filename 时自己拼。
-        row["filename"] = names.get(row["key"], "")
-        rows.append(row)
-    if not rows:
-        return None
-    return rank_payload(
-        rows,
-        unit="B",
-        note="每人取自己发过的最大一个文件（全群最大 %s）" % human_bytes(max(biggest.values())),
-        total=len(rows),
-    )
+        write_unavailable(ctx, out)
+        return
+    write_people(ctx, out, biggest, unit="B", fmt=human_bytes, extra_of=lambda pid: {"filename": names[pid]} if pid in names else None)
+    out.facts("main", note="每人取自己发过的最大一个文件（全群最大 %s）" % human_bytes(max(biggest.values())), total=len(biggest))
 
 
 # ------------------------------------------------------------------ 个人投影（期 2）
@@ -454,12 +324,12 @@ def _own_space_trend(ctx: InsightContext, key: str):
     for index, resource in _own_resources(ctx, key):
         if resource.size <= 0:
             continue
-        by_month[_month_of_day(ctx.days[index])] += resource.size
+        by_month[date_label(ctx.days[index])[:7]] += resource.size
     if not by_month:
         return None
     month, size = min(by_month.items(), key=lambda kv: (-kv[1], kv[0]))
     value = round(size / (1024.0 * 1024.0), 2)
-    label = "%02d 月 · %s" % (month, human_bytes(size))
+    label = "%s · %s" % (month, human_bytes(size))
     return (value, label, {"month": month, "months": len(by_month)}, size)
 
 

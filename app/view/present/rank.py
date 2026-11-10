@@ -8,5 +8,10 @@ def present(measure, output, roster=(), rule=None, ops=None):
     for row in rows:
         pass
     payload = payload_base(output, ops, measure)
+    members = {row["pid"]: row for row in roster}
+    for field, reference, name_field in output.format.get("factReferences", ()):
+        fact = payload.get(field, {})
+        if fact.get(reference):
+            fact[name_field] = members.get(fact[reference], {}).get("name", fact[reference])
     payload["rows"] = rows
     return payload
