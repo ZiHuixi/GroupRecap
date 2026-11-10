@@ -28,6 +28,12 @@ def test_numeric_axis_and_graph_edges_stay_valid():
     assert not present(measure, graph, rule={"top": 1})["edges"]
 
 
+def test_labeled_ordinal_axis_is_numeric_and_reads_initial_labels():
+    output = OutputDecl("group", "dist", "ordered", format={"axis": "natural"})
+    measure = {"subject": "group", "rows": {f"第 {key} 名": {"v": key} for key in (10, 2, 1)}}
+    assert [row["value"] for row in present(measure, output)["bins"]] == [1, 2, 10]
+
+
 def test_non_numeric_checks_and_sample_states_have_meaningful_displays():
     meta = OutputDecl("group", "meta", "check")
     measure = {"subject": "group", "rows": {}, "detail": [{"key": "check", "cell": {"x": {"value": True}}}]}
