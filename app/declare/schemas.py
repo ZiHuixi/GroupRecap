@@ -87,6 +87,14 @@ class OutputSchema:
 
 
 _SCHEMAS = {}
+_SCHEMAS.update({
+    "play.undercover/main": OutputSchema(obj(messages=INTEGER, words=INTEGER, distinct=INTEGER, minimumMessages=INTEGER, minimumWords=INTEGER)),
+    "play.stickerCup/main": OutputSchema(obj(label=TEXT, topSender=PERSON, senders=seq(obj(pid=PERSON, count=INTEGER)))),
+    "play.stickerCup/personal": OutputSchema(obj(token=TEXT, distinct=INTEGER, total=INTEGER), facts=EMPTY),
+    "play.mbti/main": OutputSchema(obj(value=TEXT, type=TEXT, edge=BOOLEAN, messageCount=INTEGER,
+        axes=obj(EI=NUMBER, SN=NUMBER, TF=NUMBER, JP=NUMBER)),
+        facts=obj(note=TEXT, cohortPeople=INTEGER, cutoffs=obj(EI=NUMBER, SN=NUMBER, TF=NUMBER, JP=NUMBER))),
+})
 for _domain, _ids in {
     "group": ("profile", "span", "volume", "filter", "identity", "resources", "notices"),
     "qa": ("seqGap", "emptyRef", "cardParse", "missingField", "videoDuration", "systemShare"),

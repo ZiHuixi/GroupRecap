@@ -10,17 +10,14 @@ from typing import Any, Dict, List, Optional, Tuple
 from ..context import (
     InsightContext,
     fmt_num,
-    keyed_rows,
     median,
-    person_payload,
-    rank_payload,
-    rank_rows,
     ratio,
     register_item,
     sample_min,
 )
 
-from ..projection import hand, own_messages
+from ..projection import aligned_tokens, own_messages
+from ..people import write_projection
 
 #: 「谁是卧底」：只比发言够多的人，且只看内容词。
 UNDERCOVER_MIN_MESSAGES = 50
@@ -35,37 +32,35 @@ MBTI_EDGE_RATIO = 0.10
 def _word_profile(ctx: InsightContext, key: str) -> Dict[str, int]:
     """一个人用过的词频（从 tokens 里数，跳过单字与纯符号）。"""
 
-    profile: Counter = Counter()
-    tokens = ctx.tokens
-    if not tokens:
-        return {}
-    for index, msg in enumerate(ctx.messages):
-        if ctx.keys[index] != key:
-            continue
-        if index >= len(tokens):
-            continue
-        for token in tokens[index]:
-            if len(token) >= 2:
-                profile[token] += 1
-    return dict(profile)
+    if "play.word_profiles" not in ctx._cache:
+        profiles = defaultdict(Counter)
+        for index, _text, tokens in aligned_tokens(ctx):
+            profiles[ctx.keys[index]].update(token for token in tokens if len(token) >= 2)
+        ctx._cache["play.word_profiles"] = profiles
+    return dict(ctx._cache["play.word_profiles"].get(key, {}))
 
 
-@register_item("play.undercover", layer="stats", attach=True)
-def _undercover(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("play.undercover", layer="stats", attach=True, native=True)
+def _undercover(ctx: InsightContext, out) -> None:
     """用词最独特的人。"""
 
-    ctx.declare_floor(ctx.param('threshold.play.undercover_min_messages'))
-    if not ctx.tokens or not ctx.word_freq:
-        return None
-    total_freq = sum(ctx.word_freq.values()) or 1
-    global_share = {word: value / total_freq for word, value in ctx.word_freq.items()}
+    floor = ctx.param('threshold.play.undercover_min_messages')
+    total_freq = sum((ctx.word_freq or {}).values()) or 1
+    global_share = {word: value / total_freq for word, value in (ctx.word_freq or {}).items()}
     scored: Dict[str, float] = {}
-    for key, bucket in ctx.per.items():
-        if bucket.count < ctx.param('threshold.play.undercover_min_messages'):
-            continue
+    for key in sorted(out.roster):
+        messages = ctx.count_of(key)
         profile = _word_profile(ctx, key)
         total = sum(profile.values())
+        evidence = {"messages": messages, "words": total, "distinct": len(profile), "minimumMessages": floor, "minimumWords": 20}
+        if messages < floor:
+            out.person("main", key, n=messages, minN=floor, state="insufficient", reasonCode="message_samples", x=evidence)
+            continue
         if total < 20:
+            out.person("main", key, n=total, minN=20, state="insufficient", reasonCode="word_samples", x=evidence)
+            continue
+        if not global_share:
+            out.person("main", key, n=messages, state="not_applicable", reasonCode="empty_reference_vocabulary", x=evidence)
             continue
         #: KL 散度（个人词分布 → 全群词分布），越大越独特。
         divergence = 0.0
@@ -76,29 +71,16 @@ def _undercover(ctx: InsightContext) -> Optional[Dict[str, Any]]:
                 base = 1e-9
             divergence += share * math.log(share / base)
         scored[key] = round(divergence, 4)
-    if not scored:
-        return None
-    rows = rank_rows(
-        ctx,
-        scored,
-        unit="",
-        fmt=lambda value: "%.2f" % value,
-        top=20,
-        #: 门槛是「够 50 条 + 词样本 ≥ 20 个」，榜单看不出来但台账必须写清楚，
-        #: 否则 50 条以下的人会被当成「独特度 0」而不是「数据不足」。
-        min_n=ctx.param('threshold.play.undercover_min_messages'),
-        n_of=lambda key: len(_word_profile(ctx, key)),
-    )
-    note = "用词分布与全群分布的 KL 散度；只算发言 ≥%d 条的人" % ctx.param('threshold.play.undercover_min_messages')
-    return rank_payload(rows, unit="", note=note, total=len(scored))
+        out.person("main", key, v=scored[key], n=messages, minN=floor, x=evidence)
+    out.facts("main", note="用词分布与全群分布的 KL 散度；发言 ≥%d 条且内容词样本 ≥20 个" % floor, total=len(scored))
 
 
-@register_item("play.stickerCup", layer="stats")
-def _sticker_cup(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("play.stickerCup", layer="stats", native=True)
+def _sticker_cup(ctx: InsightContext, out) -> None:
     """单张表情被用最多的排行。"""
 
     #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_sticker_cup(ctx, key), unit="次")
+    write_projection(ctx, out, lambda key: _own_sticker_cup(ctx, key), unit="次")
 
     counts: Counter = Counter()
     senders: Dict[str, Counter] = defaultdict(Counter)
@@ -115,22 +97,12 @@ def _sticker_cup(ctx: InsightContext) -> Optional[Dict[str, Any]]:
                 senders[token][key] += 1
     if not counts:
         return None
-    rows: List[Dict[str, Any]] = []
-    for index, (token, value) in enumerate(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))):
+    for token, value in counts.items():
         top_key = senders[token].most_common(1)[0][0] if senders.get(token) else ""
-        rows.append(
-            {
-                "rank": index + 1,
-                "key": token,
-                "label": token[:12],
-                "value": value,
-                "display": "%d 次 · 用最多的是 %s" % (value, ctx.name_of(top_key)),
-                "topSender": top_key,
-                "topSenderName": ctx.name_of(top_key),
-            }
-        )
+        out.group("main", token, v=value, x={"label": token[:12], "topSender": top_key,
+                  "senders": [{"pid": pid, "count": count} for pid, count in sorted(senders[token].items())]})
     note = "按贴纸 md5 去重：%d 种表情包、共 %d 次" % (len(counts), sum(counts.values()))
-    return rank_payload(rows, unit="次", note=note, total=len(counts))
+    out.facts("main", note=note, total=len(counts))
 
 
 _MBTI_AXES = ("EI", "SN", "TF", "JP")
@@ -148,14 +120,12 @@ _MBTI_LABELS = {
 }
 
 
-@register_item("play.mbti", layer="stats", attach=True)
-def _mbti(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("play.mbti", layer="stats", attach=True, native=True)
+def _mbti(ctx: InsightContext, out) -> None:
     """群内 MBTI：四轴二分出 16 型。"""
 
     floor = max(5, sample_min(ctx))
-    ctx.declare_floor(floor)
     active_days = len(ctx.day_totals) or 1
-    rows: List[Dict[str, Any]] = []
     raw: Dict[str, Dict[str, float]] = {}
     long_counts: Counter = Counter()
     for index, msg in enumerate(ctx.messages):
@@ -175,11 +145,18 @@ def _mbti(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             "JP": ratio(len(ctx.day_by_key.get(key) or ()), active_days),
         }
     if len(raw) < 4:
-        return None
+        for key in sorted(out.roster):
+            count = ctx.count_of(key)
+            if count < floor:
+                out.person("main", key, n=count, minN=floor, state="insufficient")
+            else:
+                out.person("main", key, n=count, minN=floor, state="not_applicable", reasonCode="reference_cohort_too_small",
+                           x={"axes": {axis: round(value, 4) for axis, value in raw[key].items()}})
+        out.facts("main", note="至少需要 4 位发言样本充分的成员，才能按群内中位数划分四轴", cohortPeople=len(raw))
+        return
     #: 中位切点：高于中位取前一个字母，否则取后一个。
     cutoffs = {axis: median([values[axis] for values in raw.values()]) for axis in _MBTI_AXES}
     pairs: Dict[str, List[str]] = {axis: ("E", "I") if axis == "EI" else ("S", "N") if axis == "SN" else ("T", "F") if axis == "TF" else ("J", "P") for axis in _MBTI_AXES}
-    types: Counter = Counter()
     mbti_detail: Dict[str, Dict[str, Any]] = {}
     for key, values in raw.items():
         letters: List[str] = []
@@ -191,51 +168,25 @@ def _mbti(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             if cutoff > 0 and abs(values[axis] - cutoff) < cutoff * ctx.param('threshold.play.mbti_edge_ratio'):
                 edges += 1
         type_name = "".join(letters)
-        types[type_name] += 1
         #: 类型是字符串、不可比，所以 sort="none"；台账只留 x 里的类型与四轴。
         mbti_detail[key] = {
             "type": type_name,
             "edge": edges > 0,
             "axes": {axis: round(values[axis], 4) for axis in _MBTI_AXES},
         }
-        rows.append(
-            {
-                "key": key,
-                "name": ctx.name_of(key),
-                "uin": ctx.uin_of(key),
-                "value": type_name,
-                "display": type_name,
-                "type": type_name,
-                "messageCount": ctx.count_of(key),
-                "edge": edges > 0,
-                "axes": {axis: round(values[axis], 4) for axis in _MBTI_AXES},
-            }
-        )
-    ctx.offer(
-        {row["key"]: row["type"] for row in rows},
-        unit="",
-        min_n=floor,
-        extra_of=lambda key: mbti_detail.get(key),
-    )
-    rows.sort(key=lambda row: (-row["messageCount"], row["type"], ctx.sort_key(row["key"])))
-    rows = rows
-    for index, row in enumerate(rows):
-        row["rank"] = index + 1
-    not_determined = sum(1 for _key, bucket in ctx.per.items() if bucket.count < floor)
-    edge_people = sum(1 for row in rows if row["edge"])
+    for key in sorted(out.roster):
+        count = ctx.count_of(key)
+        if count < floor:
+            out.person("main", key, n=count, minN=floor, state="insufficient")
+        else:
+            out.person("main", key, n=count, minN=floor, x={**mbti_detail[key], "value": mbti_detail[key]["type"], "messageCount": count})
+    edge_people = sum(row["edge"] for row in mbti_detail.values())
     note = "四轴（主动率 / 长文率 / 视觉率 / 出勤率）各按中位切一刀；发言 <%d 条的人写「未定」；任一维距中位 <%d%% 标边界型（%d 人）" % (
         floor,
         int(ctx.param('threshold.play.mbti_edge_ratio') * 100),
         edge_people,
     )
-    payload = person_payload(rows, note=note)
-    payload["types"] = [
-        {"label": name, "value": value, "display": "%d 人" % value}
-        for name, value in sorted(types.items(), key=lambda kv: (-kv[1], kv[0]))
-    ]
-    payload["undetermined"] = not_determined
-    payload["cutoffs"] = {axis: round(value, 4) for axis, value in cutoffs.items()}
-    return payload
+    out.facts("main", note=note, cutoffs={axis: round(value, 4) for axis, value in cutoffs.items()}, cohortPeople=len(raw))
 
 
 # ---------------------------------------------------------------- 个人投影
@@ -258,4 +209,4 @@ def _own_sticker_cup(ctx: InsightContext, key: str):
         return 0.0, "", None, 0
     token, value = counts.most_common(1)[0]
     label = "%s · %d 次" % (token[:12], value)
-    return float(value), label, {"token": token[:16], "distinct": len(counts), "total": int(sum(counts.values()))}, value
+    return float(value), label, {"token": token, "distinct": len(counts), "total": int(sum(counts.values()))}, value
