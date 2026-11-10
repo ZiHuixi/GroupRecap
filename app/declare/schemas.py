@@ -157,6 +157,15 @@ for _domain, _ids in {
     for _id in _ids:
         _SCHEMAS[f"{_domain}.{_id}/main"] = OutputSchema()
 
+for _id in ("gini", "pareto", "entropy", "hhi", "density", "lengthEntropy", "textEntropy"):
+    _SCHEMAS[f"struct.{_id}/main"] = OutputSchema(facts=obj(note=TEXT), detail=obj(label=TEXT))
+_SCHEMAS.update({
+    "struct.zipf/main": OutputSchema(obj(label=TEXT, word=TEXT), facts=obj(note=TEXT, slope=NUMBER, intercept=NUMBER)),
+    "struct.zipf/personal": OutputSchema(obj(words=INTEGER, distinct=INTEGER), facts=EMPTY),
+    "struct.repeatPower/main": OutputSchema(obj(label=TEXT), facts=obj(note=TEXT)),
+    "struct.repeatPower/personal": OutputSchema(obj(segments=INTEGER, longest=INTEGER), facts=EMPTY),
+})
+
 SCHEMAS = MappingProxyType(_SCHEMAS)
 
 

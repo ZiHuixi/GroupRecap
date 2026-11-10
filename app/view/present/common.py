@@ -1,6 +1,7 @@
 """Primitive-independent formatting and stable row selection."""
 from copy import deepcopy
 from math import floor
+import re
 
 from ...declare.rules import merge_rules
 from ..names import extra_names
@@ -59,7 +60,16 @@ def select(measure, output, roster, override=None, ops=None):
         axis = output.format.get("axis", "key")
         order = output.format.get("order")
         indices = {str(key): i for i, key in enumerate(order or ())}
-        rows.sort(key=lambda row: (indices.get(row["key"], len(indices)), row["key"]) if order else (float(row["key"]) if axis == "number" else row["key"]))
+        def axis_key(row):
+            key = row["key"]
+            if order:
+                return indices.get(key, len(indices)), key
+            if axis == "number":
+                return float(key)
+            if axis == "natural":
+                return tuple(int(part) if part.isdecimal() else part for part in re.split(r"(\d+)", key))
+            return key
+        rows.sort(key=axis_key)
     else:
         rows.sort(key=lambda row: (not numeric(row.get("v")), score(row.get("v"), rank), row["key"]))
         assign_ranks(rows, rank)

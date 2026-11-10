@@ -7,9 +7,10 @@ import math
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..people import write_projection
+
 from ..context import (
     InsightContext,
-    dist_payload,
     entropy,
     fmt_num,
     gini,
@@ -17,10 +18,9 @@ from ..context import (
     ratio,
     register_item,
     repeat_events,
-    stat_payload,
 )
 
-from ..projection import hand, own_tokens
+from ..projection import own_tokens
 
 #: 长度熵的桶宽（字）。
 LENGTH_BUCKET = 10
@@ -42,8 +42,8 @@ def _undirected_edges(ctx: InsightContext) -> int:
     return len(edges)
 
 
-@register_item("struct.gini", layer="stats")
-def _gini(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("struct.gini", layer="stats", native=True)
+def _gini(ctx: InsightContext, out) -> None:
     """发言是不是高度集中。"""
 
     counts = [float(bucket.count) for bucket in ctx.per.values() if bucket.count]
@@ -51,11 +51,12 @@ def _gini(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         return None
     value = gini(counts)
     note = "%d 个人的发言条数基尼系数；0 = 绝对平均，1 = 全是一个人说的" % len(counts)
-    return stat_payload(round(value, 4), "%.4f" % value, unit="", note=note)
+    out.group("main", ".", v=round(value, 4), d="%.4f" % value)
+    out.facts("main", note=note)
 
 
-@register_item("struct.pareto", layer="stats")
-def _pareto(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("struct.pareto", layer="stats", native=True)
+def _pareto(ctx: InsightContext, out) -> None:
     """前 20% 的人占了多少条。"""
 
     counts = sorted((float(bucket.count) for bucket in ctx.per.values() if bucket.count), reverse=True)
@@ -70,21 +71,15 @@ def _pareto(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         int(sum(counts[:top])),
         share * 100.0,
     )
-    return stat_payload(
-        round(share * 100.0, 1),
-        "%.1f%%" % (share * 100.0),
-        unit="%",
-        note=note,
-        detail=[
-            {"label": "人数", "value": len(counts), "display": "%d 人" % len(counts)},
-            {"label": "前 20%", "value": top, "display": "%d 人" % top},
-            {"label": "他们占的条数", "value": int(sum(counts[:top])), "display": "%d 条" % int(sum(counts[:top]))},
-        ],
-    )
+    out.group("main", ".", v=round(share * 100.0, 1), d="%.1f%%" % (share * 100.0))
+    out.facts("main", note=note)
+    out.detail("main", "0", v=len(counts), d="%d 人" % len(counts), x={"label": "人数"})
+    out.detail("main", "1", v=top, d="%d 人" % top, x={"label": "前 20%"})
+    out.detail("main", "2", v=int(sum(counts[:top])), d="%d 条" % int(sum(counts[:top])), x={"label": "他们占的条数"})
 
 
-@register_item("struct.entropy", layer="stats")
-def _entropy(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("struct.entropy", layer="stats", native=True)
+def _entropy(ctx: InsightContext, out) -> None:
     """发言在 24 小时里摊得匀不匀。"""
 
     hour: List[float] = [0.0] * 24
@@ -95,21 +90,15 @@ def _entropy(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     value = entropy(hour)
     ceiling = math.log(24.0, 2)
     note = "24 维小时分布的香农熵；上限 %.3f bit（完全摊平）" % ceiling
-    return stat_payload(
-        round(value, 4),
-        "%.3f bit" % value,
-        unit="bit",
-        note=note,
-        detail=[
-            {"label": "实测", "value": round(value, 4), "display": "%.3f bit" % value},
-            {"label": "理论上限", "value": round(ceiling, 4), "display": "%.3f bit" % ceiling},
-            {"label": "占比", "value": round(ratio(value, ceiling), 4), "display": "%.1f%%" % (ratio(value, ceiling) * 100.0)},
-        ],
-    )
+    out.group("main", ".", v=round(value, 4), d="%.3f bit" % value)
+    out.facts("main", note=note)
+    out.detail("main", "0", v=round(value, 4), d="%.3f bit" % value, x={"label": "实测"})
+    out.detail("main", "1", v=round(ceiling, 4), d="%.3f bit" % ceiling, x={"label": "理论上限"})
+    out.detail("main", "2", v=round(ratio(value, ceiling), 4), d="%.1f%%" % (ratio(value, ceiling) * 100.0), x={"label": "占比"})
 
 
-@register_item("struct.hhi", layer="stats")
-def _hhi(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("struct.hhi", layer="stats", native=True)
+def _hhi(ctx: InsightContext, out) -> None:
     """发言集中度指数。"""
 
     counts = [float(bucket.count) for bucket in ctx.per.values() if bucket.count]
@@ -118,11 +107,12 @@ def _hhi(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         return None
     value = sum((item / total) ** 2 for item in counts)
     note = "赫芬达尔指数（份额平方和）；越接近 0 越分散，1 表示一个人说了全部"
-    return stat_payload(round(value, 4), "%.4f" % value, unit="", note=note)
+    out.group("main", ".", v=round(value, 4), d="%.4f" % value)
+    out.facts("main", note=note)
 
 
-@register_item("struct.density", layer="stats")
-def _density(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("struct.density", layer="stats", native=True)
+def _density(ctx: InsightContext, out) -> None:
     """@ 网络里实际连了多少条边。"""
 
     nodes = len([key for key in ctx.per if key])
@@ -132,21 +122,15 @@ def _density(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     possible = nodes * (nodes - 1) / 2.0
     value = ratio(edges, possible)
     note = "%d 人、%d 条边；完全图会有 %.0f 条边" % (nodes, edges, possible)
-    return stat_payload(
-        round(value, 5),
-        "%.2f%%" % (value * 100.0),
-        unit="%",
-        note=note,
-        detail=[
-            {"label": "人数", "value": nodes, "display": "%d 人" % nodes},
-            {"label": "实际边数", "value": edges, "display": "%d 条" % edges},
-            {"label": "完全图边数", "value": int(possible), "display": "%d 条" % int(possible)},
-        ],
-    )
+    out.group("main", ".", v=round(value, 5), d="%.2f%%" % (value * 100.0))
+    out.facts("main", note=note)
+    out.detail("main", "0", v=nodes, d="%d 人" % nodes, x={"label": "人数"})
+    out.detail("main", "1", v=edges, d="%d 条" % edges, x={"label": "实际边数"})
+    out.detail("main", "2", v=int(possible), d="%d 条" % int(possible), x={"label": "完全图边数"})
 
 
-@register_item("struct.lengthEntropy", layer="stats")
-def _length_entropy(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("struct.lengthEntropy", layer="stats", native=True)
+def _length_entropy(ctx: InsightContext, out) -> None:
     """消息长度分得散不散。"""
 
     if not ctx.chars:
@@ -159,17 +143,13 @@ def _length_entropy(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         return None
     value = entropy(values)
     note = "按 %d 字一桶算长度的香农熵；桶数 %d" % (ctx.param('threshold.struct.length_bucket'), len(values))
-    return stat_payload(
-        round(value, 4),
-        "%.3f bit" % value,
-        unit="bit",
-        note=note,
-        detail=[{"label": "桶数", "value": len(values), "display": "%d 桶" % len(values)}],
-    )
+    out.group("main", ".", v=round(value, 4), d="%.3f bit" % value)
+    out.facts("main", note=note)
+    out.detail("main", "0", v=len(values), d="%d 桶" % len(values), x={"label": "桶数"})
 
 
-@register_item("struct.textEntropy", layer="stats")
-def _text_entropy(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("struct.textEntropy", layer="stats", native=True)
+def _text_entropy(ctx: InsightContext, out) -> None:
     """用词多样性。"""
 
     if not ctx.word_freq:
@@ -180,24 +160,17 @@ def _text_entropy(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     value = entropy(values)
     distinct = len(values)
     note = "%d 个不同词、共 %d 次出现的香农熵；越高越不重复" % (distinct, int(sum(values)))
-    return stat_payload(
-        round(value, 3),
-        "%.2f bit" % value,
-        unit="bit",
-        note=note,
-        detail=[
-            {"label": "不同词", "value": distinct, "display": "%d 个" % distinct},
-            {"label": "出现次数", "value": int(sum(values)), "display": "%d 次" % int(sum(values))},
-        ],
-    )
+    out.group("main", ".", v=round(value, 3), d="%.2f bit" % value)
+    out.facts("main", note=note)
+    out.detail("main", "0", v=distinct, d="%d 个" % distinct, x={"label": "不同词"})
+    out.detail("main", "1", v=int(sum(values)), d="%d 次" % int(sum(values)), x={"label": "出现次数"})
 
 
-@register_item("struct.zipf", layer="stats")
-def _zipf(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("struct.zipf", layer="stats", native=True)
+def _zipf(ctx: InsightContext, out) -> None:
     """词频分布是不是符合幂律。"""
 
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_zipf(ctx, key), unit="", fmt=lambda value: "斜率 %.2f" % value, min_n=ctx.param('threshold.struct.zipf_person_min'))
+    write_projection(ctx, out, lambda key: _own_zipf(ctx, key), unit="", fmt=lambda value: "斜率 %.2f" % value, min_n=ctx.param('threshold.struct.zipf_person_min'))
 
     if not ctx.word_freq:
         return None
@@ -212,27 +185,22 @@ def _zipf(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     variance = sum((value - mean_x) ** 2 for value in xs)
     slope = covariance / variance if variance else 0.0
     intercept = mean_y - slope * mean_x
-    bins = [
-        {"label": "第 %d 名" % (index + 1), "value": value, "display": "%d 次" % value}
-        for index, (_word, value) in enumerate(items)
-    ]
+    for index, (word, frequency) in enumerate(items):
+        label = "第 %d 名" % (index + 1)
+        out.group("main", label, v=frequency, d="%d 次" % frequency, x={"label": label, "word": word})
     note = "前 %d 个词的 log-log 线性拟合：斜率 %.2f、截距 %.2f（理想幂律斜率约 −1）" % (
         len(items),
         slope,
         intercept,
     )
-    payload = dist_payload(bins, unit="次", note=note)
-    payload["slope"] = round(slope, 3)
-    payload["intercept"] = round(intercept, 3)
-    return payload
+    out.facts("main", note=note, slope=round(slope, 3), intercept=round(intercept, 3))
 
 
-@register_item("struct.repeatPower", layer="stats")
-def _repeat_power(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("struct.repeatPower", layer="stats", native=True)
+def _repeat_power(ctx: InsightContext, out) -> None:
     """复读次数分布的长尾有多长。"""
 
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_repeat_power(ctx, key), unit="段")
+    write_projection(ctx, out, lambda key: _own_repeat_power(ctx, key), unit="段")
 
     events = repeat_events(ctx)
     if not events:
@@ -243,20 +211,15 @@ def _repeat_power(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         return None
     edges = (2, 3, 5, 10, 20, 50, 10 ** 9)
     labels = ("2 条", "3–4 条", "5–9 条", "10–19 条", "20–49 条", "50 条以上")
-    bins = [
-        {
-            "label": label,
-            "value": sum(1 for item in lengths if left <= item < right),
-            "display": "%d 段" % sum(1 for item in lengths if left <= item < right),
-        }
-        for label, left, right in zip(labels, edges[:-1], edges[1:])
-    ]
+    for label, left, right in zip(labels, edges[:-1], edges[1:]):
+        value = sum(1 for item in lengths if left <= item < right)
+        out.group("main", label, v=value, d="%d 段" % value, x={"label": label})
     note = "复读事件共 %d 段，长度中位 %.0f 条、最长 %d 条" % (
         len(lengths),
         median([float(item) for item in lengths]),
         max(lengths),
     )
-    return dist_payload(bins, unit="段", note=note)
+    out.facts("main", note=note)
 
 
 # ---------------------------------------------------------------- 个人投影
@@ -297,9 +260,8 @@ def _own_repeat_power(ctx: InsightContext, key: str):
         if count <= 0:
             continue
         initiator = getattr(event, "initiator_key", "")
-        participants = getattr(event, "participants", ()) or ()
-        names = {ctx.name_of(key)}
-        if initiator == key or names & set(participants):
+        participants = event.participant_keys
+        if initiator == key or key in participants:
             lengths.append(count)
     if not lengths:
         return 0.0, "", None, 0
