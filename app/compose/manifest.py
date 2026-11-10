@@ -10,7 +10,11 @@ class LayoutError(ValueError):
 
 def source_ref(raw, *, legacy=False):
     if isinstance(raw, str) and legacy:
-        raw = {"itemId": raw, "outputId": "main"}
+        # The compatibility editor keeps both coordinates in one string so its
+        # existing select control cannot accidentally bind a personal output to
+        # main. Persisted native plans still contain only the full object form.
+        item_id, separator, output_id = raw.partition("::")
+        raw = {"itemId": item_id, "outputId": output_id if separator and output_id else "main"}
     if not isinstance(raw, dict) or set(raw) != {"itemId", "outputId"}:
         raise LayoutError("数据源必须明确指定 itemId 和 outputId")
     item = ITEMS_BY_ID.get(raw["itemId"])

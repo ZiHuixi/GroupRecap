@@ -292,6 +292,8 @@ export interface PlanOverride {
   source?: string;
   data?: PlanOps;
   options?: Record<string, unknown>;
+  /** v5 compatibility field; the editor preserves externally authored visibility. */
+  hidden?: boolean;
 }
 
 /** custom 模式里的一屏。 */
@@ -309,6 +311,8 @@ export interface PlanScreen {
   modules?: (string | PlanSlot)[];
   data?: PlanOps;
   options?: Record<string, unknown>;
+  /** Ordered slot names for converting a v5 contents object back without guessing. */
+  slotNames?: string[];
 }
 
 /** 背景模块里的一个槽。 */
@@ -317,6 +321,7 @@ export interface PlanSlot {
   source?: string;
   data?: PlanOps;
   options?: Record<string, unknown>;
+  hidden?: boolean;
 }
 
 /** 一段的动效规格。字符串简写 `"rise"` 等价于 `{ name: 'rise' }`。 */
@@ -534,6 +539,8 @@ export interface BlockSpec {
   designUnit: string
   /** 试验档（struct / cross / qa 三组）：默认不参与计算 */
   trial: boolean
+  /** v2 分析目录的具名输出；老后端没有时为 undefined，按 main 处理。 */
+  outputs?: Record<string, { subject: 'person' | 'group'; prim: string; schemaRevision: number }>
 }
 
 /** 一个设计单元（GET /api/blocks 的 units 段里的一项）。 */

@@ -255,11 +255,23 @@ def count_scenes(manifest: Mapping[str, Any]) -> int:
 
     return sum(
         walk(str(item.get("group")), 0)
-        if isinstance(item, Mapping) and item.get("kind") == "group"
+        if isinstance(item, Mapping) and (item.get("kind") == "group" or item.get("group") or (
+            isinstance(item.get("items"), list) and not item.get("module")
+        ))
         else 1
         for item in roots
         if isinstance(item, Mapping)
     )
+
+
+def _source_name(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, Mapping):
+        item_id, output_id = value.get("itemId"), value.get("outputId")
+        if isinstance(item_id, str) and isinstance(output_id, str):
+            return item_id + "::" + output_id
+    return ""
 
 
 def _module_row(module_id: str, spec: Any) -> Dict[str, Any]:
@@ -267,18 +279,23 @@ def _module_row(module_id: str, spec: Any) -> Dict[str, Any]:
 
     spec = spec if isinstance(spec, Mapping) else {}
     accepts = spec.get("accepts")
-    accepts = [str(name) for name in accepts if isinstance(name, str)] if isinstance(accepts, list) else []
+    accepts = [_source_name(name) for name in accepts] if isinstance(accepts, list) else []
+    accepts = [name for name in accepts if name]
     inputs = spec.get("inputs")
-    inputs = {str(key): str(value) for key, value in inputs.items()} if isinstance(inputs, Mapping) else {}
+    inputs = {str(key): _source_name(value) for key, value in inputs.items()} if isinstance(inputs, Mapping) else {}
+    inputs = {key: value for key, value in inputs.items() if value}
     options = spec.get("options")
     options = options if isinstance(options, Mapping) else {}
-    data = spec.get("data")
+    data = spec.get("ops", spec.get("data"))
     data = data if isinstance(data, Mapping) else {}
+    kind = spec.get("kind")
+    if not kind:
+        kind = "compatible" if accepts else "template"
     return {
         "id": module_id,
-        "kind": str(spec.get("kind") or ""),
-        "tier": str(spec.get("tier") or ""),
-        "label": str(spec.get("label") or ""),
+        "kind": str(kind),
+        "tier": str(spec.get("span", spec.get("tier")) or ""),
+        "label": str(spec.get("name", spec.get("label")) or ""),
         "renderer": str(spec.get("renderer") or ""),
         "inputs": inputs,
         "accepts": accepts,
@@ -297,8 +314,8 @@ def _slot_module_row(background_id: str, spec: Any) -> Dict[str, Any]:
     spec = spec if isinstance(spec, Mapping) else {}
     return {
         "id": background_id,
-        "tier": str(spec.get("tier") or ""),
-        "label": str(spec.get("label") or ""),
+        "tier": str(spec.get("span", spec.get("tier")) or ""),
+        "label": str(spec.get("name", spec.get("label")) or ""),
         "renderer": str(spec.get("renderer") or ""),
         "slots": [str(slot) for slot in spec.get("slots", []) if isinstance(slot, str)],
     }

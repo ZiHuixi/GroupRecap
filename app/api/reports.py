@@ -2408,12 +2408,16 @@ def _public_instance(instance: Mapping[str, Any], items: Mapping[str, Any]) -> D
     数值一个都不回 —— 编辑器改不了数值（R6），回了只会诱使前端去显示它。
     """
 
-    source = str(instance.get("source") or "")
+    source_ref = instance.get("sourceRef")
+    if isinstance(source_ref, Mapping):
+        source = str(source_ref.get("itemId") or "") + "::" + str(source_ref.get("outputId") or "main")
+    else:
+        source = str(instance.get("source") or "")
     item = items.get(source)
     prim = ""
     outline: Dict[str, Any] = {"slot": "", "count": 0, "rows": []}
-    if isinstance(instance.get("sourceRef"), Mapping) and isinstance(instance.get("payload"), Mapping):
-        ref = instance["sourceRef"]
+    if isinstance(source_ref, Mapping) and isinstance(instance.get("payload"), Mapping):
+        ref = source_ref
         prim = ITEMS_BY_ID[ref["itemId"]].outputs[ref["outputId"]].prim
         outline = values_module.outline(instance["payload"], prim)
     elif isinstance(item, Mapping):

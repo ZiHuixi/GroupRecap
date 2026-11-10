@@ -24,6 +24,7 @@ import type { DraggableEvent, MoveEvent } from 'vue-draggable-plus'
 import { previewHtml } from '../../api/templates'
 import type { LibraryDragPayload } from './LibraryPane.vue'
 import type { BlockCatalog, Plan, ThemeCatalog } from '../../types'
+import { sourceRef } from '../../lib/native-plan'
 
 /** 左栏拖出来的东西。结构由 LibraryPane 定义，这里只认字段。 */
 export type DragPayload = LibraryDragPayload
@@ -469,15 +470,22 @@ function removalSlotOf(scene: HTMLElement, node: HTMLElement): number {
 }
 
 /** 兼容范围只由 accepts 声明；模板模块不接受替换数据源。 */
-function acceptsModule(moduleId: string, itemId: string): boolean {
+function acceptsModule(moduleId: string, source: string): boolean {
   const catalog = props.catalog
   if (!catalog) return true
   const mod = catalog.modules.find((row) => row.id === moduleId)
   if (!mod) return true
   if (mod.kind !== 'compatible') return false
-  if (mod.accepts.includes(itemId)) return true
-  const prim = props.blocks?.items.find((row) => row.key === itemId)?.prim
-  return !!prim && mod.accepts.includes('prim:' + prim)
+  const ref = sourceRef(source)
+  const item = props.blocks?.items.find((row) => row.key === ref.itemId)
+  return mod.accepts.some((rule) => {
+    if (rule.startsWith('prim:') || rule.startsWith('domain:')) {
+      if (ref.outputId !== 'main' || !item) return false
+      return rule === 'prim:' + item.prim || rule === 'domain:' + item.domain
+    }
+    const accepted = sourceRef(rule)
+    return accepted.itemId === ref.itemId && accepted.outputId === ref.outputId
+  })
 }
 
 function canDrop(hit: DropHit, payload: DragPayload): { allowed: boolean; reason: string } {

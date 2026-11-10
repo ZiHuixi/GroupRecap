@@ -1,5 +1,5 @@
 // analysis: HTTP resource functions and their response readers.
-import type { BlockCatalog, PersonCell, PersonDetail, PersonList, PersonRow, PersonShape, PersonSpec, Report, TopWord, WordPair } from '../types'
+import type { BlockCatalog, BlockSpec, PersonCell, PersonDetail, PersonList, PersonRow, PersonShape, PersonSpec, Report, TopWord, WordPair } from '../types'
 import { API_BASE, ApiError, asRecord, readError, requestJSON } from './http'
 import { looksLikeReport, streamProgress } from './reports'
 import type { ProgressEvent } from './reports'
@@ -181,7 +181,10 @@ function normalizeBlocks(raw: unknown): BlockCatalog {
       layer: String(x.layer ?? ''),
       cost: String(x.cost ?? ''),
       designUnit: String(x.designUnit ?? ''),
-      trial: x.trial === true
+      trial: x.trial === true,
+      ...(x.outputs && typeof x.outputs === 'object' && !Array.isArray(x.outputs)
+        ? { outputs: x.outputs as BlockSpec['outputs'] }
+        : {})
     }))
     .filter((x) => x.key)
   //: 设计单元目录：老后端没有这一段时给空数组（取舍页据此判断「能不能判兼容」）。

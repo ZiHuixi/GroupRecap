@@ -57,3 +57,27 @@ def test_saved_v5_plan_drives_scene_and_export_and_invalid_writes_are_atomic(tmp
         assert path.read_text(encoding="utf-8") == "{broken"
         assert client.put(f"/api/plans/{analysis_id}", json={"plan": None}).status_code == 200
         assert not path.exists()
+
+
+def test_editor_plan_input_is_normalized_to_v5_and_keeps_output_identity(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    raw = write_export(source, leaderboard_fixture()).read_bytes()
+    with TestClient(create_app(str(tmp_path / "data"))) as client:
+        uploaded = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)})
+        assert uploaded.status_code == 200, uploaded.text
+        analysis_id = uploaded.json()["analysisId"]
+        editor_plan = {"version": 4, "theme": "ring", "mode": "custom", "items": [
+            {"id": "count", "tier": "full", "module": "rank-plain", "source": "msg.count::main",
+             "data": {"limit": 1}}]}
+        saved = client.put(f"/api/plans/{analysis_id}", json={"plan": editor_plan})
+        assert saved.status_code == 200, saved.text
+        node = saved.json()["plan"]["nodes"][0]
+        assert node["source"] == {"itemId": "msg.count", "outputId": "main"}
+        layout = client.post(f"/api/layout/{analysis_id}", json={"plan": editor_plan})
+        assert layout.status_code == 200, layout.text
+        instance = layout.json()["scenes"][0]["modules"][0]
+        assert instance["source"] == "msg.count::main"
+        assert instance["sourceRef"] == {"itemId": "msg.count", "outputId": "main"}
+        assert instance["prim"] == "rank"
+        assert len(instance["outline"]["rows"]) == 1

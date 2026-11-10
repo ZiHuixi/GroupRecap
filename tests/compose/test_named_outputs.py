@@ -1,8 +1,10 @@
 from copy import deepcopy
 
+import pytest
+
 from app.compose.expand import expand
 from app.compose.paint import paint
-from app.compose.manifest import normalize_manifest
+from app.compose.manifest import LayoutError, normalize_manifest, source_ref
 
 
 def analysis():
@@ -84,3 +86,12 @@ def test_unavailable_slot_cannot_discard_another_slots_available_result():
     assert "按消息条数" in result["issues"][0]["message"]
     data["results"]["meme.hot"]["status"] = "failed"
     assert not expand(template, data, plan)["scenes"]
+
+
+def test_editor_source_token_preserves_named_output_while_legacy_ids_use_main():
+    assert source_ref("msg.count", legacy=True) == {"itemId": "msg.count", "outputId": "main"}
+    assert source_ref("meme.hot::personal", legacy=True) == {
+        "itemId": "meme.hot", "outputId": "personal"
+    }
+    with pytest.raises(LayoutError):
+        source_ref("meme.hot::missing", legacy=True)

@@ -21,6 +21,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import LibraryDragItem from './LibraryDragItem.vue'
 import type { BlockCatalog, BlockSpec, MotionSpec, Plan, PlanNode, PlanSlot, ThemeCatalog, ThemeModule } from '../../types'
 import TemplatePreview from './TemplatePreview.vue'
+import { sourceKey, sourceRef } from '../../lib/native-plan'
 
 const props = defineProps<{
   /** 主题素材库（GET /api/templates/{id} 的 catalog）：模块库的唯一来源 */
@@ -384,14 +385,24 @@ function hasData(spec: BlockSpec): boolean {
   return props.availableItems.includes(spec.key)
 }
 
+function acceptsSource(rule: string, spec: BlockSpec): boolean {
+  if (rule === 'prim:' + spec.prim || rule === 'domain:' + spec.domain) {
+    return !!spec.outputs?.main || !spec.outputs
+  }
+  const ref = sourceRef(rule)
+  if (ref.itemId !== spec.key) return false
+  return !spec.outputs || !!spec.outputs[ref.outputId]
+}
+
 function compatibleModules(spec: BlockSpec): ThemeModule[] {
   if (!hasData(spec)) return []
   return props.catalog.modules.filter((module) => module.kind === 'compatible' &&
-    module.accepts.some((rule) => rule === spec.key || rule === 'prim:' + spec.prim))
+    module.accepts.some((rule) => acceptsSource(rule, spec)))
 }
 
 function modulePayloadFor(module: ThemeModule, spec: BlockSpec): LibraryDragPayload {
-  return { kind: 'module', id: module.id, tier: module.tier, source: spec.key }
+  const source = spec.outputs ? sourceKey({ itemId: spec.key, outputId: 'main' }) : spec.key
+  return { kind: 'module', id: module.id, tier: module.tier, source }
 }
 
 function groupScreenCount(groupId: string, seen = new Set<string>()): number {
@@ -409,33 +420,37 @@ function groupScreenCount(groupId: string, seen = new Set<string>()): number {
 
 function previewNode(raw: Record<string, unknown>): PlanNode | null {
   const kind = String(raw.kind ?? '')
-  if (kind === 'group') {
+  if (kind === 'group' || typeof raw.group === 'string' || (Array.isArray(raw.items) && !raw.module)) {
     const id = String(raw.group ?? '')
     const group = props.catalog.groups.find((item) => item.id === id)
     return group ? { group: id, items: group.items.map(previewNode).filter((item): item is PlanNode => !!item), motion: group.motion as MotionSpec | undefined } : null
   }
-  if (kind === 'module') {
+  if (kind === 'module' || (!raw.contents && !Array.isArray(raw.modules))) {
     const id = String(raw.module ?? '')
     const module = props.catalog.modules.find((item) => item.id === id)
     if (!module || module.tier !== 'full') return null
     return { tier: 'full', id: String(raw.id ?? ''), module: id,
-      ...(typeof raw.source === 'string' ? { source: raw.source } : {}),
+      ...(typeof raw.source === 'string' ? { source: raw.source }
+        : raw.source && typeof raw.source === 'object' && 'itemId' in raw.source && 'outputId' in raw.source
+          ? { source: sourceKey(raw.source as { itemId: string; outputId: string }) } : {}),
       ...(raw.options && typeof raw.options === 'object' ? { options: raw.options as Record<string, unknown> } : {}) }
   }
-  if (kind === 'slot-page') {
+  if (kind === 'slot-page' || raw.contents || Array.isArray(raw.modules)) {
     const slotId = String(raw.slotModule ?? '')
     const slot = props.catalog.slotModules.find((item) => item.id === slotId)
     if (!slot) return null
     const content = raw.contents && typeof raw.contents === 'object' ? raw.contents as Record<string, unknown> : {}
-    const modules = slot.slots.map((key) => {
-      const value = content[key]
+    const modules = slot.slots.map((key, index) => {
+      const value = content[key] ?? (Array.isArray(raw.modules) ? raw.modules[index] : undefined)
       if (!value || typeof value !== 'object') return { module: '' }
       const entry = value as Record<string, unknown>
-      return { module: String(entry.module ?? ''), ...(typeof entry.source === 'string' ? { source: entry.source } : {}),
-        ...(entry.data && typeof entry.data === 'object' ? { data: entry.data as PlanSlot['data'] } : {}),
+      return { module: String(entry.module ?? ''), ...(typeof entry.source === 'string' ? { source: entry.source }
+        : entry.source && typeof entry.source === 'object' && 'itemId' in entry.source && 'outputId' in entry.source
+          ? { source: sourceKey(entry.source as { itemId: string; outputId: string }) } : {}),
+        ...((entry.data ?? entry.ops) && typeof (entry.data ?? entry.ops) === 'object' ? { data: (entry.data ?? entry.ops) as PlanSlot['data'] } : {}),
         ...(entry.options && typeof entry.options === 'object' ? { options: entry.options as Record<string, unknown> } : {}) }
     })
-    return { tier: slot.tier, id: String(raw.id ?? ''), background: slotId, modules }
+    return { tier: slot.tier, id: String(raw.id ?? ''), background: slotId, modules, slotNames: slot.slots } as PlanNode
   }
   return null
 }
