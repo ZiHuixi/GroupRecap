@@ -88,6 +88,25 @@ class OutputSchema:
 
 _SCHEMAS = {}
 _SCHEMAS.update({
+    "topic.surge/main": OutputSchema(obj(text=TEXT, day=TEXT, z=NUMBER), facts=obj(note=TEXT,
+        candidates=seq(obj(word=TEXT, day=TEXT, count=INTEGER, z=NUMBER, mean=NUMBER, deviation=NUMBER, total=INTEGER)))),
+    "topic.surge/personal": OutputSchema(obj(word=TEXT, day=TEXT, z=NUMBER), facts=EMPTY),
+    "topic.answerRate/main": OutputSchema(facts=obj(note=TEXT, delaysSeconds=seq(NUMBER)), detail=obj(label=TEXT)),
+    "topic.proper/main": OutputSchema(facts=obj(note=TEXT)),
+    "topic.cooccur/main": OutputSchema(obj(**{"from": TEXT, "to": TEXT}, count=INTEGER, leftCount=INTEGER, rightCount=INTEGER),
+        facts=obj(note=TEXT, populationWords=seq(TEXT), eligibleMessages=INTEGER)),
+    "topic.cooccur/personal": OutputSchema(obj(left=TEXT, right=TEXT, pairs=INTEGER), facts=EMPTY),
+    "topic.migration/main": OutputSchema(obj(label=TEXT), facts=obj(note=TEXT,
+        transitions=seq(obj(**{"from": TEXT, "to": TEXT}, jaccard=NUMBER, shared=INTEGER, fresh=INTEGER, removed=INTEGER,
+                            beforeWords=seq(TEXT), afterWords=seq(TEXT))))),
+    "topic.migration/personal": OutputSchema(obj(months=INTEGER, shared=INTEGER, fresh=INTEGER, removed=INTEGER), facts=EMPTY),
+    "topic.sentiment/main": OutputSchema(obj(positive=INTEGER, negative=INTEGER), facts=obj(note=TEXT)),
+    "topic.sentiment/personal": OutputSchema(obj(positive=INTEGER, negative=INTEGER), facts=EMPTY),
+    "topic.linkType/main": OutputSchema(facts=obj(note=TEXT)),
+    "topic.linkType/personal": OutputSchema(obj(type=TEXT, total=INTEGER, kinds=INTEGER), facts=EMPTY),
+    "topic.cluster/main": OutputSchema(facts=obj(note=TEXT, populationWords=seq(TEXT), eligibleMessages=INTEGER, minimumCooccurrences=INTEGER)),
+})
+_SCHEMAS.update({
     "cmp.monthOverMonth/main": OutputSchema(obj(**{"from": TEXT, "to": TEXT}, before=INTEGER, after=INTEGER),
         facts=obj(note=TEXT, months=seq(TEXT), excludedFirstMonth=TEXT, startDayLimit=INTEGER)),
     "cmp.monthOverMonth/personal": OutputSchema(obj(**{"from": TEXT, "to": TEXT}, before=INTEGER, after=INTEGER, months=INTEGER,

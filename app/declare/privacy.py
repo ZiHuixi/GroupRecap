@@ -58,6 +58,7 @@ def schema_for(item_id, output):
         "life.silence": (("text", "person_name"),),
         "hist.necro": (("text", "person_name"), ("replyPid", "person_ref")),
         "topic.cluster": (("source", "content"), ("target", "content"), ("id", "content")),
+        "topic.cooccur": (("from", "content"), ("to", "content"), ("fromName", "content"), ("toName", "content")),
         "topic.migration": (("from", "content"), ("to", "content")),
         "cmp.halfYear": (("from", "content"), ("to", "content")),
         "cmp.monthOverMonth": (("from", "content"), ("to", "content"), ("fromName", "content"), ("toName", "content")),
