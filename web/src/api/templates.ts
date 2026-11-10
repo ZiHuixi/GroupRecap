@@ -126,6 +126,7 @@ function readCatalog(raw: unknown): ThemeCatalog {
       if (!id || !['full', 'half', 'third'].includes(tier)) continue
       modules.push({
         id,
+        scope: m.scope === 'person' ? 'person' : 'group',
         tier: tier as ThemeModule['tier'],
         label: String(m.label ?? ''),
         renderer: String(m.renderer ?? ''),
@@ -159,12 +160,14 @@ function readCatalog(raw: unknown): ThemeCatalog {
       groups.push({
         id,
         name: String(g.name ?? id),
+        scope: g.scope === 'person' ? 'person' : 'group',
         motion: readMotion(g.motion),
         items: Array.isArray(g.items) ? g.items as Record<string, unknown>[] : []
       })
     }
   }
   return {
+    personalPlan: Array.isArray(row.personalPlan) ? row.personalPlan as Record<string, unknown>[] : [],
     modules,
     slotModules,
     groups,
@@ -201,9 +204,10 @@ export async function previewHtml(
   id: string,
   plan: Plan | null | undefined,
   template = '',
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  context: { scope?: 'group' | 'person'; member?: string } = {}
 ): Promise<string> {
-  const body: Record<string, unknown> = {}
+  const body: Record<string, unknown> = { ...context }
   //: 只有调用方**明确**传了 plan 才带上这个键 —— 缺键 = 「读盘上那份」，
   //: null = 「不要取舍」。两者在后端是不同分支（app/api/analysis.py 的预览路由）。
   if (plan !== undefined) body.plan = plan
@@ -238,9 +242,10 @@ export async function fetchLayout(
   id: string,
   plan: Plan | null | undefined,
   template = '',
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  context: { scope?: 'group' | 'person'; member?: string } = {}
 ): Promise<LayoutResult> {
-  const body: Record<string, unknown> = {}
+  const body: Record<string, unknown> = { ...context }
   if (plan !== undefined) body.plan = plan
   if (template) body.template = template
   let res: Response

@@ -9,9 +9,15 @@ from .section import annotate
 from ..view.ops import capabilities
 
 
-def expand(manifest, analysis, plan=None, *, viewport="deck"):
+def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", member=None):
+    if scope not in ("group", "person"):
+        raise LayoutError("报告 scope 必须是 group 或 person")
+    if member is not None and not any(row["pid"] == member for row in analysis.get("roster", [])):
+        raise LayoutError("预览成员不在这份报告中")
     manifest = normalize_manifest(manifest)
     plan = normalize_plan(plan, manifest["id"])
+    if scope == "person":
+        plan = normalize_plan(plan.get("personal"), manifest["id"])
     groups = manifest.get("groups", {})
     entries, issues = [], []
     token = 0
@@ -27,6 +33,8 @@ def expand(manifest, analysis, plan=None, *, viewport="deck"):
                 if group_id and group_id in stack:
                     raise LayoutError("模块组包含循环引用")
                 definition = groups.get(group_id, {})
+                if group_id and definition.get("scope", "group") != scope:
+                    raise LayoutError("模块组与报告视角不匹配")
                 children = node["items"] if "items" in node else definition.get("items")
                 if children is None:
                     issues.append({"where": group_id, "code": "missing_group", "message": "模板中没有这个模块组"})
@@ -48,7 +56,7 @@ def expand(manifest, analysis, plan=None, *, viewport="deck"):
             if len(entries) > 500:
                 raise LayoutError("展开后的屏数超过上限")
 
-    nodes = plan["items"] if plan["mode"] == "custom" else manifest.get("defaultPlan", [])
+    nodes = plan["items"] if plan["mode"] == "custom" else manifest.get("personalPlan" if scope == "person" else "defaultPlan", [])
     walk(nodes, motion=motion_spec(None))
     overrides, used = plan["overrides"], set()
 
@@ -97,7 +105,7 @@ def expand(manifest, analysis, plan=None, *, viewport="deck"):
                     child = patch(deepcopy(child), entry["id"] + "." + str(index))
                     if not child.get("hidden"):
                         try:
-                            instance = paint(manifest, analysis, child)
+                            instance = paint(manifest, analysis, child, scope=scope)
                         except LayoutError as error:
                             unavailable_slots += 1
                             issues.append({"where": entry["id"] + "." + str(index), "code": "instance", "message": str(error)})
@@ -108,9 +116,9 @@ def expand(manifest, analysis, plan=None, *, viewport="deck"):
                 if unavailable_slots and not any(it.get("module") for it in scene["modules"]):
                     continue
                 if slot_id in manifest["modules"]:
-                    scene["backgroundInstance"] = paint(manifest, analysis, node)
+                    scene["backgroundInstance"] = paint(manifest, analysis, node, scope=scope)
             else:
-                scene["modules"].append(paint(manifest, analysis, node))
+                scene["modules"].append(paint(manifest, analysis, node, scope=scope))
                 scene["tier"] = node.get("tier", module.get("tier", "full"))
             if scene["modules"] or scene.get("background"):
                 scenes.append(scene)
@@ -123,5 +131,5 @@ def expand(manifest, analysis, plan=None, *, viewport="deck"):
     assign(scenes, manifest)
     for index, scene in enumerate(scenes):
         scene["index"], scene["no"] = index, f"{index + 1:02d}"
-    return {"theme": manifest["id"], "mode": plan["mode"], "plan": plan,
+    return {"theme": manifest["id"], "mode": plan["mode"], "plan": plan, "scope": scope, "member": member,
             "capabilities": capabilities(), "viewport": viewport, "scenes": scenes, "issues": issues}

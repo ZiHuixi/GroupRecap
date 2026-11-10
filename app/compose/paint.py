@@ -20,16 +20,25 @@ def available(analysis, ref):
     return has_payload(present(measure, output, analysis.get("roster", ())), output.prim)
 
 
-def paint(manifest, analysis, node):
+def paint(manifest, analysis, node, *, scope="group"):
     module_id = node.get("module")
     module = manifest["modules"].get(module_id)
     if module is None:
         raise LayoutError("模板没有这个模块：" + str(module_id))
+    if module.get("scope", "group") != scope:
+        raise LayoutError("模块与报告视角不匹配")
     ops = merge_ops(module.get("data"), node.get("data"))
     options = {key: deepcopy(spec.get("default")) for key, spec in module.get("options", {}).items()}
     options.update(deepcopy(node.get("options", {})))
     instance = {"module": module_id, "tier": module.get("tier", "full"), "ops": ops, "options": options}
     def payload(ref):
+        if scope == "person":
+            output = ITEMS_BY_ID[ref["itemId"]].outputs[ref["outputId"]]
+            if output.subject != "person":
+                raise LayoutError("个人模块只能绑定个人输出")
+            if ops:
+                raise LayoutError("个人模块使用个人投影；请通过模块选项调整展示")
+            return {"personalSource": ref["itemId"] + "::" + ref["outputId"], "prim": output.prim}
         if not available(analysis, ref):
             raise LayoutError(ITEMS_BY_ID[ref["itemId"]].name + "没有符合条件的展示结果，已略过")
         output = ITEMS_BY_ID[ref["itemId"]].outputs.get(ref["outputId"])
@@ -48,9 +57,11 @@ def paint(manifest, analysis, node):
             if not accepts(module, ref):
                 raise LayoutError("模块不支持这个分析输出")
         else:
-            ref = next(({"itemId": item.id, "outputId": "main"} for item in ITEMS_BY_ID.values()
-                        if accepts(module, {"itemId": item.id, "outputId": "main"})
-                        and available(analysis, {"itemId": item.id, "outputId": "main"})), None)
+            candidates = ({"itemId": item.id, "outputId": output_id}
+                          for item in ITEMS_BY_ID.values() for output_id, output in item.outputs.items()
+                          if (scope == "group" or output.subject == "person")
+                          and accepts(module, {"itemId": item.id, "outputId": output_id}))
+            ref = next((ref for ref in candidates if scope == "person" or available(analysis, ref)), None)
             if ref is None:
                 raise LayoutError("模块没有可用的兼容输出")
         instance["source"] = ref["itemId"] + "::" + ref["outputId"]

@@ -8,7 +8,7 @@
 - [PROMPT.md](PROMPT.md)：可复制给 agent 的任务说明。
 - [QUESTIONING.md](QUESTIONING.md)：何时需要澄清，以及如何避免反复询问。
 - [DESIGN-NOTES.example.md](DESIGN-NOTES.example.md)：设计与验收记录样例。
-- `starter/`：最小可运行主题，演示固定组合、具名绑定与上下行槽。
+- `starter/`：最小可运行主题，演示群聊/个人版式、固定组合、具名绑定与上下行槽。
 - `dataset/`：合成的原始导出和 Analysis；不含真实群聊。
 - [../standard/README.md](../standard/README.md)：完整样板主题的适配与交互说明。
 
@@ -20,6 +20,8 @@ python tools/theme.py catalog --item time.hour,social.balance --out tools/out/re
 python tools/theme.py check example
 python tools/theme.py render example
 python tools/theme.py verify example
+python tools/theme.py verify example --scope person
+python tools/theme.py export example --out tools/out/example-site.zip
 python tools/theme.py publish example
 ```
 

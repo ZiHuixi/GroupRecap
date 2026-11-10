@@ -64,3 +64,15 @@ python tools/theme.py render standard --analysis tools/out/private-analysis.json
 48 屏覆盖八个段落；在基础报告之外加入黄金十五分钟、熬夜记录、月度作息漂移、周末偏移、刷屏段、回复时延、被回复次数、互动搭档/同好、口头禅、标点画像、问句与词共现、常用 emoji、表情包密度与传播、分享域名、月度冠军、打破沉默、同秒发言、复制粘贴、实验字母卡、名字记录及行为相似配对。
 
 对应新增表情贴纸墙、常用词名片、名字卡片、可点选字母卡、月度冠军相册、时间胶囊、连发片段票据等版式。数组顺序、并列、单位和样本状态沿用输出；名字卡片的排列不解释为改名时间，常用词的装饰字号不解释为词频。
+
+
+## 统一的个人屏与静态导出
+
+个人故事现在是清单中 scope=person 的九个模块（八章与附录），默认顺序来自 personalPlan。其余 165 个个人输出各提供 full/half/third 适配，全部可在编辑器的个人素材库选择。个人和群聊使用同一个 Scene 编排器及屏/槽 DOM；个人版式存入 Plan.personal，供所有成员共用。编辑器切换“群聊报告 / 个人报告”，预览成员只作为当前上下文。可修改标题、引导文案与排名显示，增删、排列屏和组装槽位；个人输出不开放群榜的删行/改名/截断操作。
+
+产品默认导出静态站点 ZIP。完整解压后上传所有文件及 assets 子目录，入口 index.html；不依赖本项目后端或 CDN，也可以直接本地打开。数据只保留阅读投影及编排结果，脚本 gzip 分片，头像去重为 WebP 资源。打包器按单文件 25,000,000 字节、全站解压后 100,000,000 字节检查；ZIP 大小不等于上传体积。原生解压要求近期浏览器。开发验证命令：
+
+```powershell
+python tools/theme.py verify standard --scope person --all-modules
+python tools/theme.py export standard --out tools/out/standard-site.zip
+```

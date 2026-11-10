@@ -4,7 +4,7 @@
 
 ## 清单与入口
 
-`manifest.json` 的字段为 `id / name / description / tagline / default / theme / page / entry / assets / modules / slotModules / groups / defaultPlan / motions / defaultMotion`。`page` 为正数 `{width,height}`，通常 390×844。entry 为 `{document,styles:[...],scripts:[...]}`，都使用主题内相对路径。
+`manifest.json` 的字段为 `id / name / description / tagline / default / theme / page / entry / assets / modules / slotModules / groups / defaultPlan / personalPlan / motions / defaultMotion`。`page` 为正数 `{width,height}`，通常 390×844。entry 为 `{document,styles:[...],scripts:[...]}`，都使用主题内相对路径。
 
 入口保留以下锚点各一次，交付层按清单拼入样式和脚本，不需要自己拼 HTML：
 
@@ -67,11 +67,11 @@
 
 ## Plan 与拼装
 
-Plan 为 `{theme,mode,items,overrides}`，`mode` 为 `default` 或 `custom`。默认模式展开清单的 defaultPlan；自定义模式展开 items。支持具名组引用、内联 items 和组内嵌套，实例有稳定 id。覆盖项以展开后的屏 id（槽位用 `屏id.索引`）为键，可以改 `hidden / source / data / options`。由应用处理覆盖与展开，主题不能重写第二套规则。
+整份 Plan 为 `{theme,mode,items,overrides,personal?}`；personal 是同主题下结构相同但不能再嵌套 personal 的个人版式分支。当前视角的 Plan 为 `{theme,mode,items,overrides}`，`mode` 为 `default` 或 `custom`。默认模式展开清单的 defaultPlan；自定义模式展开 items。支持具名组引用、内联 items 和组内嵌套，实例有稳定 id。覆盖项以展开后的屏 id（槽位用 `屏id.索引`）为键，可以改 `hidden / source / data / options`。由应用处理覆盖与展开，主题不能重写第二套规则。
 
 Compose 产物为 `{theme,mode,scenes,issues,...}`。Scene 重要字段：`id / no / tier / group / sectionIndex / groupBoundary / motion / modules / background`。
 
-`modules` 始终是实例数组。实例含 `module / tier / source / payload / inputs / options / ops`；空槽 module 为空字符串。`payload` 是可替换来源的展示值，`inputs` 为固定别名到展示值的映射；`ops` 是有效展示操作，作者通常直接画已应用操作的 payload。背景有模块标识和选项。不可用的实例由拼装器省略或保留空槽并报告 issues，主题不能编造数据补齐。
+`modules` 始终是实例数组。实例含 `module / tier / source / payload / inputs / options / ops`；空槽 module 为空字符串。`payload` 是可替换来源的展示值，`inputs` 为固定别名到展示值的映射；`ops` 是有效展示操作，作者通常直接画已应用操作的 payload。背景有模块标识和选项。群聊中不可用的实例由拼装器省略或保留空槽并报告 issues；个人实例保留绑定，由主题显示对应成员的状态。主题不能编造数据补齐。
 
 ## 十二种展示原语
 
@@ -128,6 +128,25 @@ Compose 产物为 `{theme,mode,scenes,issues,...}`。Scene 重要字段：`id / 
 
 大规模关系图请参考标准主题的局部呈现：有界节点与边、成员搜索、无持续力场、按需初始化。不要把全图直接画成数千节点的环形或 N×N 表格。文字卡片与 SVG 词云可用 DOM/SVG 实现；无需为所有视觉都引入图表实例。
 
-个人报告可以有自己的阅读路由，而不必塞进一个弹窗。标准主题在同一离线 HTML 内使用 `#personal`：隐藏群体舞台、显示独立 main，保留返回位置与浏览器历史。号码和姓名不写入 URL。新增页面需同时考虑入口、返回、前进/后退、窄屏、稀疏样本及页面标题恢复。主题自有路由由主题实现，不把个人页注册为群体 Scene。
+个人报告可以有自己的阅读路由，而不必塞进一个弹窗。标准主题在同一离线 HTML 内使用 `#personal`：隐藏群体舞台、显示独立 main，保留返回位置与浏览器历史。号码和姓名不写入 URL。新增页面需同时考虑入口、返回、前进/后退、窄屏、稀疏样本及页面标题恢复。主题自有路由由主题实现；群聊与个人分别使用各自的 Scene 集合，屏结构由同一个 `expand` 编排器生成，不能再在个人路由里硬编码章节顺序。
 
 个人报告也需要策展：主体按数据含义编排重点章节，用图形和上下文讲述；完整明细适合作为末尾按需展开的附录。章节可以组合同一成员多个已声明输出，但不能扫描原消息或发明结论。重建某一阅读区域时，标准图表的 `disposeWithin(root)` 可释放该区域记录而保留其他区域的图表与观察器。
+
+
+## 群聊与个人版式
+
+模块和模块组用 `scope:"group" | "person"` 声明视角，省略为 group；槽位框架共用。`defaultPlan` 是群聊默认版式，`personalPlan` 是个人默认版式，两者都使用相同的节点、分组、槽位、实例覆盖和动效契约。模块不能跨视角混用，个人模块的 inputs / accepts 只能绑定 subject=person 的具名输出。
+
+整份可保存 Plan 为 `{theme,mode,items,overrides,personal?:{theme,mode,items,overrides}}`。personal 不得再次嵌套 personal。两个分支独立编辑，群聊的结构操作不得覆盖 personal。重置当前版式只重置当前分支。所有成员共用 personal 版式，预览成员不存入 Plan。
+
+POST scene/html 接口额外接受 `{scope:"person",member:"发布后的 pid"}` 预览上下文；省略 scope 则 group。成员必须在报告名单中。编辑器切换群聊/个人，提供成员选择，并过滤对应视角的模块与组。
+
+个人 Scene 的输入是 `{personalSource:"itemId::outputId",prim}`，由编排器生成。主题从 `data.reader.outputs[personalSource].rows[pid]` 读取该人的行。它只做绑定和阅读，不在浏览器复制屏树展开、选源或排名算法。状态非 ok 时 rows 为空；显示 status，无样本时保留模块而非整屏跳过。个人模块使用 options 调整标题、文案、名次显示等，不开放 group 的 drop/limit/rename（会造成全群名次和个人展示的歧义）。
+
+交付给主题的 data 只含 `analysisId / group / roster / addressing / privacy / avatars / reader / personalLayout`，不含原始消息、results、measures、参数和分析缓存。群聊图形从 layout.scenes 的 payload / inputs 取值。personalLayout 已按保存的 personal 分支编排，主题使用其 scenes 渲染个人入口；编辑器预览的 layout 本身也可能是 person。标准主题保留独立 #personal 阅读入口，`personal.js.render(instance)` 渲染模块，`renderers.js.sceneNode` 同时承载两个视角。
+
+## 可上传的静态站点
+
+产品默认导出 ZIP 站点包，解压后的 index.html、report.css、report-*.js、open-report.js、assets/ 和上传说明一起上传。无需后端、CDN、网络头像、路由回退或特殊 gzip 响应头；本地 file:// 和静态 HTTP 子目录都能阅读。脚本数据 gzip 后存入有序本地 JS 分片，浏览器用原生 DecompressionStream(gzip) 还原，要求较新的 Chrome/Edge/Firefox/Safari。主题不参与压缩、拆包和上传限制实现。
+
+文件限制按保守十进制：单文件 25,000,000 字节，全站解压后总和 100,000,000 字节，边界值允许。JS 分片约 2 MB；头像按内容去重并作为二进制资源。检查包括 HTML、CSS、分片、图片、说明文件；不按 ZIP 压缩大小判断。超限直接报错并给出主要资源，不删减成员和结果。单 HTML 仍可通过导出 API 的 `format:"html"` 明确选择，同样检查上传预算；开发用 render 不受上传预算约束。压缩只改变传输方式，不是加密。

@@ -9,7 +9,7 @@ import PageEditor from '../components/edit/PageEditor.vue'
 import ReanalyzeBox from '../components/edit/ReanalyzeBox.vue'
 import { fetchAnalysisPlan, saveAnalysisPlan } from '../api/plans'
 import { fetchLayout, fetchTemplateDetail, fetchTemplates } from '../api/templates'
-import { exportAnalysisHTML } from '../api/export'
+import { exportAnalysisReport } from '../api/export'
 import { fetchAnalysisReport, fetchBlocks } from '../api/analysis'
 import type { TemplateInfo } from '../api/templates'
 import { emptyPlan, normalizePlan, setOverride, toCustom } from '../lib/plan'
@@ -38,7 +38,14 @@ const templates = ref<TemplateInfo[]>([])
 const templateId = ref('')
 const templateError = ref('')
 /** 主题素材库（GET /api/templates/{id} 的 catalog）：模块库的唯一来源。 */
-const catalog = ref<ThemeCatalog | null>(null)
+const rawCatalog = ref<ThemeCatalog | null>(null)
+const scope = ref<'group' | 'person'>('group')
+const previewMember = ref('')
+const catalog = computed(() => rawCatalog.value ? { ...rawCatalog.value,
+  modules: rawCatalog.value.modules.filter(m => (m.scope || 'group') === scope.value),
+  groups: rawCatalog.value.groups.filter(g => (g.scope || 'group') === scope.value),
+  defaultPlan: scope.value === 'person' ? (rawCatalog.value.personalPlan || []) : rawCatalog.value.defaultPlan
+} : null)
 const catalogError = ref('')
 const busyTemplate = ref(false)
 const templateOk = ref('')
@@ -53,7 +60,14 @@ const blocksError = ref('')
 /* ---------------------------------------------------------------- 版式 */
 
 /** 界面上正在编辑的整份版式。预览渲染的就是这一份，不是盘上那份。 */
-const plan = ref<Plan>(emptyPlan())
+const reportPlan = ref<Plan>(emptyPlan())
+const plan = computed<Plan>({
+  get: () => scope.value === 'person' ? (reportPlan.value.personal || emptyPlan(templateId.value)) : reportPlan.value,
+  set: value => { if (scope.value === 'person') reportPlan.value = { ...reportPlan.value, personal: value };
+    else reportPlan.value = { ...value, ...(reportPlan.value.personal ? { personal: reportPlan.value.personal } : {}) }; }
+})
+const previewContext = computed(() => ({ scope: scope.value, ...(previewMember.value ? { member: previewMember.value } : {}) }))
+watch([scope, previewMember], () => { closeGear(); scheduleLayout(); })
 /** 后端解出来的屏树（POST /api/layout）。null = 还没解出来 / 解不出来。 */
 const layout = ref<LayoutResult | null>(null)
 const layoutError = ref('')
@@ -83,8 +97,8 @@ async function loadLayout() {
   layoutError.value = ''
   try {
     //: 把界面这一份 plan 送过去 —— 预览与版式条必须是同一份，否则拖完屏对不上。
-    const outgoing = plan.value
-    const next = await fetchLayout(id, outgoing, templateId.value, controller.signal)
+    const outgoing = reportPlan.value
+    const next = await fetchLayout(id, outgoing, templateId.value, controller.signal, previewContext.value)
     if (controller.signal.aborted) return
     layout.value = next
   } catch (err) {
@@ -119,10 +133,7 @@ async function loadLayoutNow() {
 }
 
 /** 用户动过版式没有。没动过就不存盘 —— 空 plan 等价于「照主题原本的样子」。 */
-const touched = computed(() => {
-  if (plan.value.mode === 'custom') return (plan.value.items ?? []).length > 0
-  return Object.keys(plan.value.overrides ?? {}).length > 0
-})
+const touched = computed(() => [reportPlan.value, reportPlan.value.personal].some(p => p && (p.mode === 'custom' || Object.keys(p.overrides || {}).length > 0)))
 
 /** 屏数 / 模块数：底部条与顶栏的一句话统计。 */
 const sceneCount = computed(() => layout.value?.scenes.length ?? 0)
@@ -133,7 +144,7 @@ const moduleCount = computed(
 const issues = computed(() => layout.value?.issues ?? [])
 const issueCount = computed(() => issues.value.length)
 /** 能力表：几何原语 → 开放了哪些操作。齿轮面板按它渲染「数据」页。 */
-const capabilities = computed(() => layout.value?.capabilities ?? {})
+const capabilities = computed(() => scope.value === 'person' ? {} : (layout.value?.capabilities ?? {}))
 
 /* ---------------------------------------------------------------- 改一个实例 */
 
@@ -640,7 +651,7 @@ function onLibraryPick(payload: DragPayload) {
   onInsert(layout.value?.scenes.length ?? 0, payload)
 }
 
-/** 主题清单：读不出来就只禁用「导出单文件」，取舍页本身照常工作。 */
+/** 主题清单：读不出来就只禁用「导出站点包」，取舍页本身照常工作。 */
 async function loadTemplates() {
   try {
     const result = await fetchTemplates()
@@ -656,12 +667,12 @@ async function loadTemplates() {
 
 /** 主题素材库（模块库 / 背景库 / 过场）：读不出来左栏就只有分析项库。 */
 async function loadCatalog(id: string) {
-  catalog.value = null
+  rawCatalog.value = null
   catalogError.value = ''
   if (!id) return
   try {
     const detail = await fetchTemplateDetail(id)
-    catalog.value = detail.catalog
+    rawCatalog.value = detail.catalog
   } catch (err) {
     catalogError.value = '主题素材库没读到：' + (err instanceof Error ? err.message : String(err))
   }
@@ -702,7 +713,8 @@ async function load() {
 
     //: 版式：存档 plan 归一化后直接用。空 plan（什么都没改）也照常解析 ——
     //: 那正好是「照主题原本的样子」，右栏必须有东西可看。
-    plan.value = saved ? normalizePlan(saved, templateId.value) : emptyPlan(templateId.value)
+    reportPlan.value = saved ? normalizePlan(saved, templateId.value) : emptyPlan(templateId.value)
+    if (!(data.senders || []).some(s => s.key === previewMember.value)) previewMember.value = data.senders?.[0]?.key || ''
     await loadLayoutNow()
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
@@ -944,7 +956,7 @@ async function onTemplateChange(event: Event) {
   const wanted = (event.target as HTMLSelectElement | null)?.value ?? ''
   if (!wanted || wanted === templateId.value) return
   templateId.value = wanted
-  plan.value = emptyPlan(wanted)
+  reportPlan.value = emptyPlan(wanted)
   addHint.value = ''
   closeGear()
   busyTemplate.value = true
@@ -972,7 +984,7 @@ async function onReanalyzed() {
 async function onAnalysisCreated(id: string) {
   cancelSaveTimer()
   try {
-    const copiedPlan = touched.value ? normalizePlan(plan.value, templateId.value) : null
+    const copiedPlan = touched.value ? normalizePlan(reportPlan.value, templateId.value) : null
     await saveAnalysisPlan(id, copiedPlan)
     dirtyParams.value = []
     await router.push('/select/' + encodeURIComponent(id))
@@ -1009,7 +1021,7 @@ async function flushSave() {
   saveError.value = ''
   try {
     //: 什么都没改就存 null：后端会把旧 plan 删掉，报告回到主题原本的样子。
-    const payload = touched.value ? normalizePlan(plan.value, templateId.value) : null
+    const payload = touched.value ? normalizePlan(reportPlan.value, templateId.value) : null
     await saveAnalysisPlan(reportId.value, payload)
     savedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
   } catch (err) {
@@ -1079,7 +1091,7 @@ function goReanalyze() {
 /**
  * 用户点导出时参数是脏的 —— 记住他点的是哪一个导出，等他在提示条上选完
  * 「先重跑 / 就用旧结果」再回到同一条路上。不记的话「就用旧结果导出」会把
- * 点「导出单文件」的人带去「导出成正式报告」，出来的是另一个文件。
+ * 点「导出站点包」的人带去「导出成正式报告」，出来的是另一个文件。
  */
 async function exportAnyway() {
   askDirty.value = false
@@ -1094,7 +1106,7 @@ async function backToReport() {
   await router.push('/report/' + encodeURIComponent(reportId.value))
 }
 
-/** 导出当前版面和主题为可离线打开的单文件 HTML，留在编辑器显示保存位置。 */
+/** 导出当前版面和主题为可上传静态托管的站点 ZIP，留在编辑器显示保存位置。 */
 async function doExportTemplate(force = false) {
   if (busyTemplate.value || exporting.value || loading.value) return
   if (!force && dirtyParams.value.length) {
@@ -1109,11 +1121,11 @@ async function doExportTemplate(force = false) {
   try {
     await flushSave()
     if (saveError.value) throw new Error(saveError.value)
-    const result = await exportAnalysisHTML(reportId.value, { template: templateId.value })
+    const result = await exportAnalysisReport(reportId.value, { template: templateId.value })
     const size = result.bytes >= 1024 * 1024
       ? (result.bytes / 1024 / 1024).toFixed(1) + ' MB'
       : Math.round(result.bytes / 1024) + ' KB'
-    templateOk.value = '已导出 ' + result.name + '（' + size + '）到 ' + result.path
+    templateOk.value = '已导出 ' + result.name + '（ZIP ' + size + '，展开 ' + ((result.site?.deployedBytes || result.bytes) / 1000000).toFixed(2) + ' MB）到 ' + result.path + '；完整解压后上传全部文件，入口 index.html'
     setTimeout(() => (templateOk.value = ''), 10000)
   } catch (err) {
     exportError.value = err instanceof Error ? err.message : String(err)
@@ -1137,7 +1149,7 @@ async function doExport(force = false) {
     //: 导出读的是盘上的 plan —— 必须先把最后 500ms 内的改动落下去。
     await flushSave()
     if (saveError.value) throw new Error(saveError.value)
-    await exportAnalysisHTML(reportId.value, { template: templateId.value })
+    await exportAnalysisReport(reportId.value, { template: templateId.value })
     await router.push('/report/' + encodeURIComponent(reportId.value))
   } catch (err) {
     exportError.value = err instanceof Error ? err.message : String(err)
@@ -1220,6 +1232,8 @@ const totalMessages = computed(() => Number(meta.value.analyzed_messages ?? meta
       <!-- 顶栏集中显示主题、计数和保存状态。 -->
       <section class="sel-topbar rise" ref="topbarEl">
         <div class="topbar-row">
+          <label class="mode-field"><span class="tiny">编辑版式</span><select v-model="scope" class="select select-sm" aria-label="编辑版式"><option value="group">群聊报告</option><option value="person">个人报告</option></select></label>
+          <label v-if="scope === 'person'" class="mode-field"><span class="tiny">预览成员（版式对所有人共用）</span><select v-model="previewMember" class="select select-sm" aria-label="预览成员"><option v-for="m in candidates.senders" :key="m.key" :value="m.key">{{ m.name }}</option></select></label>
           <label class="mode-field">
             <span class="tiny">报告主题</span>
             <select
@@ -1265,6 +1279,7 @@ const totalMessages = computed(() => Number(meta.value.analyzed_messages ?? meta
             v-if="catalog"
             :catalog="catalog"
             :report-id="reportId"
+            :context="previewContext"
             :template="templateId"
             :blocks="blocks"
             :available-items="Object.keys(candidates?.blocks?.items ?? {})"
@@ -1302,7 +1317,8 @@ const totalMessages = computed(() => Number(meta.value.analyzed_messages ?? meta
             v-if="catalog"
             :report-id="reportId"
             :template="templateId"
-            :plan="plan"
+            :plan="reportPlan"
+            :context="previewContext"
             :catalog="catalog"
             :blocks="blocks"
             :drag-payload="dragPayload"
@@ -1354,17 +1370,17 @@ const totalMessages = computed(() => Number(meta.value.analyzed_messages ?? meta
             先看现在的报告
           </button>
 
-          <span class="bar-template tiny muted" :title="templateError || '按取舍导出选中的主题（单文件，可离线打开）'">
+          <span class="bar-template tiny muted" :title="templateError || '导出当前群聊和个人版式的静态站点包'">
             {{ templateName || '（没有可用主题）' }}
           </span>
           <button
             class="btn btn-sm"
             type="button"
             :disabled="busyTemplate || exporting || loading || !templateReady"
-            :title="templateReady ? '导出成单文件 HTML，可拷走后直接打开' : templateError || '没有可用的报告主题'"
+            :title="templateReady ? '导出 ZIP，完整解压后可本地阅读或上传花生壳 Drop' : templateError || '没有可用的报告主题'"
             @click="doExportTemplate()"
           >
-            {{ busyTemplate ? '正在生成…' : '导出单文件' }}
+            {{ busyTemplate ? '正在生成…' : '导出站点包' }}
           </button>
 
           <button class="btn btn-primary" type="button" :disabled="exporting || busyTemplate || loading" @click="doExport()">

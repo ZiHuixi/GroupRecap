@@ -76,6 +76,9 @@ def check(folder):
                 if "items" in node:
                     visit(node["items"], stack)
         visit(manifest.get("defaultPlan", []))
+        visit(manifest.get("personalPlan", []))
+        personal = expand(manifest, snapshot, scope="person")
+        errors.extend(issue["message"] for issue in personal["issues"])
         for group in manifest.get("groups", {}).values():
             visit(group.get("items", []))
     except (ValueError, KeyError, TypeError, OSError, html.TemplateError) as error:

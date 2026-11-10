@@ -3,7 +3,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 from app.server import create_app
-from tests._helpers import leaderboard_fixture, write_export
+from tests._helpers import site_scripts, leaderboard_fixture, write_export
 
 
 def test_saved_plan_drives_scene_and_export_and_invalid_writes_are_atomic(tmp_path):
@@ -38,7 +38,7 @@ def test_saved_plan_drives_scene_and_export_and_invalid_writes_are_atomic(tmp_pa
         assert path.read_bytes() == before
         exported = client.post(f"/api/analysis/{analysis_id}/exports", json={})
         assert exported.status_code == 200, exported.text
-        html = Path(exported.json()["path"]).read_text(encoding="utf-8")
+        html = site_scripts(exported.json()["path"])
         assert 'only-count' in html
         before = path.read_bytes()
         invalid = {**plan, "items": [{"module": "msg-count", "source": "msg.count::missing"}]}
@@ -76,3 +76,43 @@ def test_editor_plan_input_is_normalized_to_and_keeps_output_identity(tmp_path):
         assert instance["source"] == "msg.count::main"
         assert instance["prim"] == "rank"
         assert len(instance["outline"]["rows"]) == 1
+
+
+def test_personal_plan_round_trips_preview_context_and_export(tmp_path):
+    source = tmp_path / 'source'
+    source.mkdir()
+    raw = write_export(source, leaderboard_fixture()).read_bytes()
+    with TestClient(create_app(str(tmp_path / 'data'))) as client:
+        snapshot = client.post('/api/analysis/sync', files={'file': ('qce.json', raw)}).json()
+        identity = snapshot['analysisId']
+        plan = {'theme': 'standard', 'mode': 'custom', 'items': [{'id': 'group', 'module': 'cover'}],
+                'personal': {'theme': 'standard', 'mode': 'custom', 'items': [
+                    {'id': 'my-clock', 'module': 'personal.rhythm', 'options': {'title': 'Edited personal clock', 'showRanks': False}},
+                    {'id': 'my-cover', 'module': 'personal.opening'}]}}
+        saved = client.put(f'/api/plans/{identity}', json={'plan': plan})
+        assert saved.status_code == 200, saved.text
+        stored = saved.json()['plan']
+        for who in snapshot['roster'][:2]:
+            context = {'scope': 'person', 'member': who['pid']}
+            layout = client.post(f'/api/analysis/{identity}/scene', json=context)
+            assert layout.status_code == 200, layout.text
+            assert [scene['id'] for scene in layout.json()['scenes']] == ['my-clock', 'my-cover']
+            assert layout.json()['member'] == who['pid']
+            html = client.post(f'/api/analysis/{identity}/html', json=context)
+            assert html.status_code == 200 and 'Edited personal clock' in html.text
+        assert client.get(f'/api/plans/{identity}').json()['plan'] == stored
+        assert len(client.get(f'/api/analysis/{identity}/scene').json()['scenes']) == 1
+        assert client.post(f'/api/analysis/{identity}/scene', json={'scope': 'person', 'member': 'missing'}).status_code == 400
+        exported = client.post(f'/api/analysis/{identity}/exports', json={}).json()
+        assert exported['format'] == 'site' and exported['site']['deployedBytes'] < 100_000_000
+        code = site_scripts(exported['path'])
+        assert 'Edited personal clock' in code and 'my-clock' in code
+        assert 'window.__REPORT_DATA__' in code
+        # The full canonical analysis remains available through the API, not duplicated in the reader.
+        import re, json
+        delivered = json.loads(re.search(r'window\.__REPORT_DATA__ = (.*?);\n', code).group(1))
+        assert 'measures' not in delivered and 'params' not in delivered and 'results' not in delivered
+        assert len(delivered['personalLayout']['scenes']) == 2
+        single = client.post(f'/api/analysis/{identity}/exports', json={'format': 'html'})
+        assert single.status_code == 200 and single.json()['format'] == 'html'
+        assert Path(single.json()['path']).suffix == '.html'

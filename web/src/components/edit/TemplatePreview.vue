@@ -31,6 +31,7 @@ import { previewHtml } from '../../api/templates'
 import type { Plan } from '../../types'
 
 const props = defineProps<{
+  context?: { scope?: 'group' | 'person'; member?: string }
   reportId: string
   template: string
   plan: Plan
@@ -56,7 +57,7 @@ const cropHeight = computed(() => props.crop ?? Math.min(156, Math.max(96, props
 
 /** 当前参数对应的缓存键。模块级缓存的键（见顶部 <script>），任何参数变化都自然失效。 */
 function cacheKey(): string {
-  return props.reportId + '\u0000' + props.template + '\u0000' + JSON.stringify(props.plan ?? null)
+  return props.reportId + '\u0000' + props.template + '\u0000' + JSON.stringify([props.plan ?? null, props.context])
 }
 
 const source = computed(() => html.value.replace(
@@ -77,7 +78,7 @@ async function load() {
   inflight = new AbortController()
   const signal = inflight.signal
   try {
-    const next = await previewHtml(props.reportId, props.plan, props.template, signal)
+    const next = await previewHtml(props.reportId, props.plan, props.template, signal, props.context)
     //: 请求回来时可能已经滚出视野被卸载了，那一份就别再塞回 DOM（但仍值得缓存，下次能秒开）。
     if (!signal.aborted && !destroyed) {
       rememberHtml(key, next)
@@ -126,7 +127,7 @@ onMounted(() => {
   if (host.value) observer.observe(host.value)
 })
 
-watch(() => [props.reportId, props.template, props.plan], () => {
+watch(() => [props.reportId, props.template, props.plan, props.context], () => {
   html.value = ''
   failed.value = false
   inflight?.abort()

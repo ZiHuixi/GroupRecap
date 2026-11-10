@@ -93,6 +93,7 @@ export function normalizePlan(raw: unknown, theme = ''): Plan {
     mode,
     overrides: {}
   }
+  if (o.personal) plan.personal = normalizePlan(o.personal, plan.theme)
   const ov = o.overrides
   if (ov && typeof ov === 'object' && !Array.isArray(ov)) {
     for (const key of Object.keys(ov)) {
@@ -157,7 +158,7 @@ function cleanMotion(raw: unknown): MotionSpec | null {
 
 /** 裁一屏。 */
 function cleanScreen(raw: Record<string, any>): PlanScreen | null {
-  const tier = raw.tier === 'full' || raw.tier === 'half' || raw.tier === 'third' ? raw.tier : ''
+  const tier = raw.tier === 'full' || raw.tier === 'half' || raw.tier === 'third' ? raw.tier : (raw.module ? 'full' : (raw.modules?.length === 3 ? 'third' : 'half'))
   const out: PlanScreen = { tier: tier as PlanScreen['tier'] }
   if (typeof raw.id === 'string' && raw.id) out.id = raw.id
   if (tier === 'full') {

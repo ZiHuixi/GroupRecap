@@ -26,6 +26,7 @@ import { sourceKey, sourceRef } from '../../lib/output-ref'
 const props = defineProps<{
   /** 主题素材库（GET /api/templates/{id} 的 catalog）：模块库的唯一来源 */
   catalog: ThemeCatalog
+  context?: { scope?: 'group' | 'person'; member?: string }
   reportId: string
   template: string
   /** 分析项目录（GET /api/blocks）；还没加载完时是 null */
@@ -51,7 +52,7 @@ const SECTION_SLOTS = 'section:slots'
 //: 用数组而不是 Set：模板里要反复判，数组的 includes 语义更直白，换新数组也天然触发更新。
 const collapsed = ref<string[]>([])
 const previewCache = new Map<string, Plan | null>()
-watch(() => [props.template, props.reportId, props.catalog], () => previewCache.clear())
+watch(() => [props.template, props.reportId, props.catalog, props.context], () => previewCache.clear())
 
 function isCollapsed(key: string): boolean {
   return collapsed.value.includes(key)
@@ -439,7 +440,7 @@ function previewNode(raw: Record<string, unknown>): PlanNode | null {
 }
 
 function previewPlan(node: PlanNode): Plan {
-  return { theme: props.template, mode: 'custom', overrides: {}, items: [node] }
+  const scoped: Plan = { theme: props.template, mode: 'custom', overrides: {}, items: [node] }; return props.context?.scope === 'person' ? { theme: props.template, personal: scoped } : scoped
 }
 
 function cachedPreview(key: string, make: () => Plan | null): Plan | null {
@@ -574,6 +575,7 @@ function isDragging(kind: LibraryDragPayload['kind'], id: string): boolean {
                 <TemplatePreview
                   v-if="groupPreview(group.id)"
                   :report-id="reportId"
+                  :context="context"
                   :template="template"
                   :plan="groupPreview(group.id)!"
                   :width="catalog.page.width"
@@ -649,6 +651,7 @@ function isDragging(kind: LibraryDragPayload['kind'], id: string): boolean {
                   <TemplatePreview
                     v-if="modulePreview(module)"
                     :report-id="reportId"
+                  :context="context"
                     :template="template"
                     :plan="modulePreview(module)!"
                     :width="catalog.page.width"
@@ -710,6 +713,7 @@ function isDragging(kind: LibraryDragPayload['kind'], id: string): boolean {
                 <TemplatePreview
                   v-if="slotPreview(slot.id)"
                   :report-id="reportId"
+                  :context="context"
                   :template="template"
                   :plan="slotPreview(slot.id)!"
                   :width="catalog.page.width"
@@ -797,6 +801,7 @@ function isDragging(kind: LibraryDragPayload['kind'], id: string): boolean {
                       <TemplatePreview
                         v-if="modulePreview(module, spec.key)"
                         :report-id="reportId"
+                  :context="context"
                         :template="template"
                         :plan="modulePreview(module, spec.key)!"
                         :width="catalog.page.width"
@@ -832,6 +837,7 @@ function isDragging(kind: LibraryDragPayload['kind'], id: string): boolean {
     >
       <TemplatePreview
         :report-id="reportId"
+                  :context="context"
         :template="template"
         :plan="peek.plan"
         :width="catalog.page.width"

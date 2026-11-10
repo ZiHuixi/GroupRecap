@@ -330,6 +330,7 @@ export interface PlanGroup {
 export type PlanNode = PlanGroup | PlanScreen;
 
 export interface Plan {
+  personal?: Plan;
   /** 这份版式属于哪个主题。换主题后对不上，后端会记一条 issue 并回退默认版式。 */
   theme?: string;
   mode?: 'default' | 'custom';
@@ -345,6 +346,7 @@ export interface Plan {
 
 /** 主题声明的一个内容模块。 */
 export interface ThemeModule {
+  scope?: 'group' | 'person';
   id: string;
   tier: 'full' | 'half' | 'third';
   label?: string;
@@ -370,6 +372,7 @@ export interface ThemeSlotModule {
 
 /** 主题声明的一个模块组。 */
 export interface ThemeGroup {
+  scope?: 'group' | 'person';
   id: string;
   name?: string;
   /** 字符串简写或完整规格；未写则继承父段、根段回退 defaultMotion */
@@ -398,6 +401,7 @@ export interface ThemeCatalog {
   motions: string[];
   defaultMotion: string;
   defaultPlan: Record<string, unknown>[];
+  personalPlan?: Record<string, unknown>[];
   page: { width: number; height: number };
 }
 

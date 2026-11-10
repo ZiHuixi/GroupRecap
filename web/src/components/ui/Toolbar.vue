@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 报告页顶部工具条：报告模板下拉 + 导出报告（单文件 HTML）。
+// 报告页顶部工具条：报告模板下拉 + 导出报告（静态站点 ZIP）。
 //
 // 「报告模板」= templates/<id>/ 那一整套独立页面（由后端 app/deliver/html.py
 // 拼成单文件 HTML）。它不参与本页渲染，只在点导出时决定导出哪一套。
@@ -89,7 +89,7 @@ function onTemplateChange(e: Event) {
           !templateReady
             ? '没有可用的报告模板'
             : props.htmlEnabled
-              ? '按当前取舍导出选中的报告模板（单文件，可离线打开）'
+              ? '导出当前群聊及个人版式的 ZIP，解压后可离线阅读或上传静态托管'
               : '本地文件模式无法调用后端'
         "
         @click="emit('template', templateId)"

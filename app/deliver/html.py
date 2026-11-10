@@ -271,6 +271,7 @@ def _module_row(module_id: str, spec: Any) -> Dict[str, Any]:
         "tier": str(spec.get("tier") or ""),
         "label": str(spec.get("name", spec.get("label")) or ""),
         "renderer": str(spec.get("renderer") or ""),
+        "scope": spec.get("scope", "group"),
         "inputs": inputs,
         "accepts": accepts,
         "options": {
@@ -300,6 +301,7 @@ def _group_row(group_id: str, spec: Any) -> Dict[str, Any]:
 
     spec = spec if isinstance(spec, Mapping) else {}
     return {
+        "scope": spec.get("scope", "group"),
         "id": group_id,
         "name": str(spec.get("name") or group_id),
         "motion": spec.get("motion"),
@@ -403,6 +405,7 @@ def template_detail(template_id: object, root: Optional[Path] = None) -> Dict[st
         "motions": [str(key) for key in motions.keys()],
         "defaultMotion": str(manifest.get("defaultMotion") or ""),
         "defaultPlan": manifest.get("defaultPlan") or [],
+        "personalPlan": manifest.get("personalPlan") or [],
         "page": dict(manifest.get("page") or {}),
     }
     return row

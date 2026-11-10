@@ -3,7 +3,7 @@ import { API_BASE, ApiError, readError, requestJSON } from './http'
 import type { AnalysisExport, Privacy } from '../types/analysis'
 import type { Plan } from '../types'
 
-export function exportAnalysisHTML(id: string, options: { template?: string; plan?: Plan; name?: string; privacy?: Privacy } = {}): Promise<AnalysisExport> {
+export function exportAnalysisReport(id: string, options: { format?: 'site' | 'html'; template?: string; plan?: Plan; name?: string; privacy?: Privacy } = {}): Promise<AnalysisExport> {
   return requestJSON('/analysis/' + encodeURIComponent(id) + '/exports', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(options)
   })

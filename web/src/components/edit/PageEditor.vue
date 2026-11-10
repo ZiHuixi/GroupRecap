@@ -31,6 +31,7 @@ export type DragPayload = LibraryDragPayload
 
 const props = defineProps<{
   /** 报告 id —— 预览接口按它找候选包 */
+  context?: { scope?: 'group' | 'person'; member?: string }
   reportId: string
   /** 用哪个主题画；空 = 让后端按 plan / 默认主题挑 */
   template: string
@@ -137,7 +138,7 @@ async function renderPreview() {
   busy.value = true
   previewError.value = ''
   try {
-    const text = await previewHtml(props.reportId, props.plan, props.template, controller.signal)
+    const text = await previewHtml(props.reportId, props.plan, props.template, controller.signal, props.context)
     if (controller.signal.aborted) return
     const target = otherSide(frontSide.value)
     //: 内容与隐藏层里已经装好的一模一样 —— 直接换层，零成本，也不闪。
@@ -935,7 +936,7 @@ onMounted(() => {
 })
 
 watch(
-  () => [props.plan, props.template, props.reportId],
+  () => [props.plan, props.template, props.reportId, props.context],
   () => schedulePreview(),
   { deep: true }
 )

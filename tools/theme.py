@@ -15,6 +15,7 @@ from app.declare.analysis import validate_analysis
 from app.declare.registry import OUTPUTS_BY_REF
 from app.deliver import html
 from app.deliver.analysis import render_analysis
+from app.deliver.site import site_archive
 from tools.theme_catalog import catalog
 from tools import check_theme
 
@@ -107,16 +108,17 @@ def coverage(manifest):
             'missing': [row['ref'] for row in refs if not row['modules']], 'outputs': refs}
 
 
-def coverage_plan(manifest):
+def coverage_plan(manifest, scope="group"):
     # One dedicated full module per output. General themes may cover fewer outputs.
     nodes = []
     for row in coverage(manifest)['outputs']:
-        candidates = [key for key in row['modules'] if manifest['modules'][key]['tier'] == 'full'
+        candidates = [key for key in row['modules'] if manifest['modules'][key].get('scope', 'group') == scope and manifest['modules'][key]['tier'] == 'full'
                       and row['ref'] in manifest['modules'][key].get('accepts', [])]
         if candidates:
             chosen = candidates[0]
             nodes.append(module_node(manifest, chosen, len(nodes), row['ref']))
-    return {'theme': manifest['id'], 'mode': 'custom', 'items': nodes}
+    plan = {'theme': manifest['id'], 'mode': 'custom', 'items': nodes}
+    return {'theme': manifest['id'], 'personal': plan} if scope == 'person' else plan
 
 
 def write_json(path, value):
@@ -135,22 +137,24 @@ def browser_open(playwright, executable=''):
         return playwright.chromium.launch(channel='chrome', headless=True)
 
 
-def verify_browser(folder, snapshot, *, all_modules=False, executable='', shots=None, pages=None, avatars=None):
+def verify_browser(folder, snapshot, *, all_modules=False, executable='', shots=None, pages=None, avatars=None, scope="group", member=None):
     from playwright.sync_api import sync_playwright
     manifest = html.read_manifest(folder)
     plans = [None]
     if all_modules:
-        keys = list(manifest['modules'])
+        keys = [key for key, spec in manifest['modules'].items() if spec.get('scope', 'group') == scope]
         # Every declared module, including compact variants, uses the real composer.
         plans += [{'theme': manifest['id'], 'mode': 'custom',
                    'items': [module_node(manifest, key, i) for i, key in enumerate(keys[start:start+50])]}
                   for start in range(0, len(keys), 50)]
+    if scope == 'person':
+        plans = [{'theme': manifest['id'], 'personal': plan} if plan else None for plan in plans]
     report = {'theme': manifest['id'], 'modules': len(manifest['modules']), 'checks': [], 'errors': []}
     with tempfile.TemporaryDirectory(prefix='theme-verify-') as tmp, sync_playwright() as pw:
         browser = browser_open(pw, executable)
         try:
             for batch, plan in enumerate(plans):
-                layout = expand(manifest, snapshot, plan)
+                layout = expand(manifest, snapshot, plan, scope=scope, member=member)
                 target = Path(tmp) / ('batch-' + str(batch) + '.html')
                 target.write_text(render_analysis(snapshot, layout, root=folder.parent, avatars=avatars), encoding='utf-8')
                 for width, height in [(390, 844), (1440, 1000)]:
@@ -202,9 +206,10 @@ def main(argv=None):
     new = subs.add_parser('new');new.add_argument('id');new.add_argument('--name', default='');new.add_argument('--from', dest='source', default='')
     refs = subs.add_parser('refs');refs.add_argument('id')
     cat = subs.add_parser('catalog');cat.add_argument('--analysis', default='');cat.add_argument('--out', default=str(ROOT / 'tools/out/catalog.json'));cat.add_argument('--item',default='',help='只导出指定分析项，逗号分隔')
-    for name in ('check', 'coverage', 'render', 'shoot', 'verify', 'publish'):
+    for name in ('check', 'coverage', 'render', 'export', 'shoot', 'verify', 'publish'):
         sub = subs.add_parser(name);sub.add_argument('id')
-        if name in ('render','shoot','verify'):
+        if name in ('render','export','shoot','verify'):
+            sub.add_argument('--scope', choices=['group','person'], default='group');sub.add_argument('--member', default=None)
             sub.add_argument('--analysis', default='');sub.add_argument('--out', default='')
             sub.add_argument('--avatars', default='', help='可选本机头像 zip，仅按允许公开的账号匹配并内嵌')
         if name in ('shoot','verify'):
@@ -277,16 +282,20 @@ def main(argv=None):
         print('已发布 '+str(target));return 0
     snapshot=load_analysis(args.analysis)
     avatars=preview_avatars(snapshot,args.avatars)
-    if args.command == 'render':
-        plan=coverage_plan(manifest) if args.all_modules else None
-        layout=expand(manifest,snapshot,plan)
+    if args.command in ('render','export'):
+        plan=coverage_plan(manifest,args.scope) if getattr(args,'all_modules',False) else None
+        layout=expand(manifest,snapshot,plan,scope=args.scope,member=args.member)
         target=Path(args.out).resolve() if args.out else ROOT/'tools/out'/f'{name}.html'
-        target.parent.mkdir(parents=True,exist_ok=True);target.write_text(render_analysis(snapshot,layout,root=folder.parent,avatars=avatars),encoding='utf-8')
+        target.parent.mkdir(parents=True,exist_ok=True)
+        document=render_analysis(snapshot,layout,root=folder.parent,avatars=avatars)
+        if args.command=='export':
+            target=target.with_suffix('.zip');payload,size=site_archive(document);target.write_bytes(payload);print(json.dumps(size,ensure_ascii=False))
+        else:target.write_text(document,encoding='utf-8')
         print(f'{target} · {len(layout["scenes"])} 屏 · {len(layout["issues"])} 条诊断')
         return 0
     shots=Path(args.out).resolve() if args.command=='shoot' and args.out else folder/'.devlog/shots' if args.command=='shoot' else None
     pages=[int(v) for v in args.pages.split(',') if v.strip()] or None
-    result=verify_browser(folder,snapshot,all_modules=getattr(args,'all_modules',False),executable=args.browser,shots=shots,pages=pages,avatars=avatars)
+    result=verify_browser(folder,snapshot,all_modules=getattr(args,'all_modules',False),executable=args.browser,shots=shots,pages=pages,avatars=avatars,scope=args.scope,member=args.member)
     target=Path(args.out).resolve() if args.command=='verify' and args.out else ROOT/'tools/out'/f'{name}-verification.json'
     write_json(target,result)
     print(f"{len(result['checks'])} 组浏览器检查，{len(result['errors'])} 个错误")

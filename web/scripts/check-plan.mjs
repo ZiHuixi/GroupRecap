@@ -25,3 +25,7 @@ assert.equal(root[0].id, '')
 assert.equal(root[0].items[0].id, 'page')
 assert.equal(plan.materialize([scene,{...scene,id:'second/page'}]).length,2)
 console.log('Plan checks passed: stable identities, slot positions, options and empty pages')
+
+const dual = plan.normalizePlan({theme:'standard',personal:{theme:'standard',mode:'custom',items:[{id:'story',module:'personal.opening'}]}})
+assert.equal(dual.personal.items[0].module,'personal.opening')
+assert.deepEqual(plan.setOverride(dual,'group/page',{options:{title:'Changed'}}).personal,dual.personal)
