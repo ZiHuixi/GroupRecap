@@ -78,6 +78,30 @@ def own_texts(ctx: InsightContext, key: str) -> List[str]:
 
     return [message.text for message in own_messages(ctx, key) if message.text]
 
+
+def aligned_texts(ctx):
+    """Yield message index and text without confusing text rows with messages."""
+    if ctx.texts is None:
+        return
+    indices = [index for index, message in enumerate(ctx.messages) if message.text]
+    if len(indices) != len(ctx.texts):
+        raise ValueError("Text source does not match selected messages")
+    for index, text in zip(indices, ctx.texts):
+        if text != ctx.messages[index].text:
+            raise ValueError("Text source order does not match selected messages")
+        yield index, text
+
+
+def aligned_tokens(ctx):
+    """Yield message index, text and tokens with a verified shared alignment."""
+    if ctx.tokens is None:
+        return
+    rows = list(aligned_texts(ctx))
+    if len(rows) != len(ctx.tokens):
+        raise ValueError("Token source does not match selected texts")
+    for (index, text), tokens in zip(rows, ctx.tokens):
+        yield index, text, tokens
+
 def own_counter(ctx: InsightContext, key: str, fn: Callable[[NormalizedMessage], Any]) -> Counter:
     """把这个人自己的消息按 ``fn`` 归一遍类（返回 Counter，忽略 None）。"""
 

@@ -46,10 +46,10 @@ def _latency(ctx: InsightContext, out) -> None:
     scored: Dict[str, Any] = {}
     counts: Dict[str, int] = {}
     for key, values in samples.items():
+        counts[key] = len(values)
         if len(values) < floor:
             continue
         scored[key] = round(median(values), 1)
-        counts[key] = len(values)
     #: 台账先交 —— 榜单可能一个人都没有（没人被回复过），个人页仍要写「数据不足」。
     write_people(ctx, out,
         scored,
@@ -282,10 +282,10 @@ def _typing(ctx: InsightContext, out) -> None:
     scored: Dict[str, Any] = {}
     counts: Dict[str, int] = {}
     for key, values in gaps.items():
+        counts[key] = len(values)
         if len(values) < floor:
             continue
         scored[key] = round(median(values), 1)
-        counts[key] = len(values)
     #: n 是「相邻间隔样本数」，不是发言条数 —— 一句长语音连发的人间隔很少。
     write_people(ctx, out,
         scored,
