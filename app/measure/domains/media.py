@@ -7,7 +7,7 @@ import os
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from ..people import write_people, write_unavailable
+from ..people import write_people, write_unavailable, write_projection
 
 from ..context import (
     InsightContext,
@@ -154,44 +154,32 @@ def _space(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=positive_count)
 
 
-@register_item("media.cards", layer="stats")
-def _cards(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """分享卡片来自哪个 App。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_cards(ctx, key), unit="条")
-    counts: Counter = Counter()
-    for msg in ctx.messages:
-        if not msg.card_title and not msg.card_url:
-            continue
-        counts[_app_of(msg.card_url)] += 1
-    if not counts:
-        return None
-    rows = keyed_rows(ctx, counts, unit="条", top=30)
-    note = "按卡片链接的域名归类；解析不出域名的都算「其他」"
-    return rank_payload(rows, unit="条", note=note, total=sum(counts.values()))
+@register_item("media.cards", layer="stats", native=True)
+def _cards(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_cards(ctx, pid), unit="条")
+    counts = Counter(_app_of(message.card_url) for message in ctx.messages if message.card_title or message.card_url)
+    for label, count in counts.items():
+        out.group("main", label, v=count, x={"label": label})
+    if counts:
+        out.facts("main", note="按卡片链接的域名归类；解析不出域名的都算「其他」", total=sum(counts.values()))
 
 
-@register_item("media.links", layer="stats")
-def _links(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """链接都指向哪些域名。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_links(ctx, key), unit="条")
-    counts: Counter = Counter()
-    for msg in ctx.messages:
-        host = domain_of(msg.card_url)
+@register_item("media.links", layer="stats", native=True)
+def _links(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_links(ctx, pid), unit="条")
+    counts = Counter()
+    for message in ctx.messages:
+        host = domain_of(message.card_url)
         if host:
             counts[host] += 1
-    for _index, resource in _iter_resources(ctx):
+    for _, resource in _iter_resources(ctx):
         host = domain_of(resource.url)
         if host:
             counts[host] += 1
-    if not counts:
-        return None
-    rows = keyed_rows(ctx, counts, unit="条", top=30)
-    note = "卡片链接与资源 URL 的域名去重：%d 个域名" % len(counts)
-    return rank_payload(rows, unit="条", note=note, total=sum(counts.values()))
+    for host, count in counts.items():
+        out.group("main", host, v=count, x={"label": host})
+    if counts:
+        out.facts("main", note="卡片链接与资源 URL 共 %d 个域名" % len(counts), total=sum(counts.values()))
 
 
 @register_item("media.biggest", layer="stats")

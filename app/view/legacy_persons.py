@@ -9,6 +9,7 @@ import hmac
 import re
 
 from ..declare.registry import ITEMS_BY_ID, PERSON_OUTPUTS, DOMAIN_NAMES
+from ..declare.history import personal_source, stored_output
 from ..declare.privacy import schema_for
 from ..declare.rules import default_rule
 from .blocks import blocks
@@ -69,8 +70,8 @@ def persons(analysis, *, address="uin", hmac_key=""):
         if not state:
             continue
         item = ITEMS_BY_ID[item_id]
-        output = item.outputs[output_id]
-        measure = analysis.get("measures", {}).get(item_id, {}).get(output_id, {})
+        output, measure = personal_source(analysis, item, output_id)
+        output = output or item.outputs[output_id]
         schema = schema_for(item_id, output)
         rows = measure.get("rows", {})
         floor = max((cell.get("minN", 0) for cell in rows.values()), default=0)
@@ -100,7 +101,7 @@ def persons(analysis, *, address="uin", hmac_key=""):
                 extras[str(index)] = extra
         columns[item_id] = {"v": values, "n": counts, "d": labels, "x": extras}
     for item_id, outputs in views["blocks"].items():
-        output = ITEMS_BY_ID[item_id].outputs["main"]
+        output = stored_output(analysis, ITEMS_BY_ID[item_id], "main")
         if output.subject == "group" and has_payload(outputs["main"], output.prim):
             group_items[item_id] = scrub(outputs["main"], schema_for(item_id, output))
     group = analysis["group"]

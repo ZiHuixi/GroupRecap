@@ -14,7 +14,7 @@ import re
 from collections import Counter
 from typing import Any, Dict, List, Optional
 
-from ..people import write_people
+from ..people import write_people, write_projection
 
 from ..context import (
     InsightContext,
@@ -151,37 +151,14 @@ def _count(ctx: InsightContext, out) -> None:
         % (total, len(_counts(ctx)), len(_packages(ctx))), total=positive_count)
 
 
-@register_item("market.top", layer="stats")
-def _top(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """最常用商城表情：哪个商城表情用得最多。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_top(ctx, key), unit="次")
-    counts = _counts(ctx)
-    if not counts:
-        return None
-    people = _people(ctx)
-    rows: List[Dict[str, Any]] = []
-    top = counts.most_common()
-    for index, (label, count) in enumerate(top):
-        rows.append(
-            {
-                "rank": index + 1,
-                "key": label,
-                "label": "[" + label + "]",
-                "value": count,
-                "display": "%d 次 · %d 人用过" % (count, people.get(label, 0)),
-            }
-        )
-    total = int(sum(counts.values()))
-    covered = int(sum(count for _label, count in top))
-    return rank_payload(
-        rows,
-        unit="次",
-        note="共 %d 种商城表情、%d 次；前 %d 名占 %.1f%%"
-        % (len(counts), total, len(rows), ratio(covered, total) * 100.0),
-        total=len(rows),
-    )
+@register_item("market.top", layer="stats", native=True)
+def _top(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_top(ctx, pid), unit="次")
+    counts, people = _counts(ctx), _people(ctx)
+    for label, count in counts.items():
+        out.group("main", label, v=count, x={"label": "[" + label + "]", "users": people.get(label, 0)})
+    if counts:
+        out.facts("main", note="共 %d 种商城表情、%d 次" % (len(counts), sum(counts.values())), total=len(counts))
 
 
 @register_item("market.package", layer="stats")

@@ -15,9 +15,11 @@
 from __future__ import annotations
 
 from collections import Counter
+
+from app.declare.analysis import fingerprint
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..people import write_people, write_unavailable
+from ..people import write_people, write_unavailable, write_projection
 
 from ..context import (
     chain_events,
@@ -109,57 +111,28 @@ def _long(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     return rank_payload(rows, unit="次", note="≥%d 字的梗 %d 条（更短的在短梗通道里）" % (ctx.param('threshold.meme.long_min_chars'), len(shown)), total=len(shown))
 
 
-@register_item("meme.short", layer="stats")
-def _short(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """短梗通道：2–4 字、词典里没有但用法固定的词。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_short(ctx, key), unit="次")
-
-    if ctx.short_memes is None or not ctx.short_memes.items:
-        return None
-    items = [item.as_dict() for item in ctx.short_memes.items[:30]]
-    rows = _text_rows(items)
-    if not rows:
-        return None
-    in_dict = sum(1 for item in ctx.short_memes.items if item.in_dict)
-    return rank_payload(
-        rows,
-        unit="次",
-        note="共 %d 条短梗候选，其中 %d 条在词典里（在不在词典只当特征，不当闸门）" % (len(ctx.short_memes.items), in_dict),
-        total=len(ctx.short_memes.items),
-    )
+@register_item("meme.short", layer="stats", native=True)
+def _short(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_short(ctx, pid), unit="次")
+    items = ctx.short_memes.items if ctx.short_memes is not None else []
+    for item in items:
+        if item.text:
+            out.group("main", item.text, v=item.occ, x={"label": item.text, "senders": item.senders, "inDict": item.in_dict})
+    if items:
+        out.facts("main", note="共 %d 条短梗候选，其中 %d 条在词典里（在不在词典只当特征，不当闸门）"
+                  % (len(items), sum(bool(item.in_dict) for item in items)), total=len(items))
 
 
-@register_item("meme.numeric", layer="stats")
-def _numeric(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """纯数字串：666/233/799 这类数字梗。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_numeric(ctx, key), unit="次")
-
-    if ctx.numerics is None or not ctx.numerics.items:
-        return None
-    rows: List[Dict[str, Any]] = []
-    for index, item in enumerate(ctx.numerics.items[:30]):
-        rows.append(
-            {
-                "rank": index + 1,
-                "key": item.text,
-                "label": item.text,
-                "value": item.occ,
-                "display": "%d 次 · %d 人 · 裸发 %.1f%%" % (item.occ, item.senders, item.bare_ratio * 100.0),
-                "bareRatio": round(item.bare_ratio, 3),
-            }
-        )
-    if not rows:
-        return None
-    return rank_payload(
-        rows,
-        unit="次",
-        note="共 %d 个数字串（出现 ≥%d 次），裸发率越高越像梗" % (len(ctx.numerics.items), int(ctx.numerics.stats.get("min_occ", 10))),
-        total=len(ctx.numerics.items),
-    )
+@register_item("meme.numeric", layer="stats", native=True)
+def _numeric(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_numeric(ctx, pid), unit="次")
+    items = ctx.numerics.items if ctx.numerics is not None else []
+    for item in items:
+        out.group("main", item.text, v=item.occ, x={"label": item.text, "senders": item.senders,
+                  "bareRatio": round(item.bare_ratio, 3)})
+    if items:
+        out.facts("main", note="共 %d 个数字串（出现 ≥%d 次），裸发率越高越像梗"
+                  % (len(items), int(ctx.numerics.stats.get("min_occ", 10))), total=len(items))
 
 
 @register_item("meme.repeat", layer="stats")
@@ -194,36 +167,17 @@ def _repeat(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     return rank_payload(rows, unit="条", note="共 %d 段复读事件（窗口内同一句被 ≥3 个人接着发）" % len(events), total=len(events))
 
 
-@register_item("meme.chain", layer="stats")
-def _chain(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """接龙榜：接龙事件最多的是哪一段。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_chain(ctx, key), unit="段")
-
+@register_item("meme.chain", layer="stats", native=True)
+def _chain(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_chain(ctx, pid), unit="段")
     chains = chain_events(ctx)
-    if not chains:
-        return None
-    rows: List[Dict[str, Any]] = []
     for index, chain in enumerate(chains):
-        rows.append(
-            {
-                "rank": index + 1,
-                "key": str(getattr(chain, "text", "")),
-                "label": str(getattr(chain, "text", "")),
-                "value": int(getattr(chain, "count", 0) or 0),
-                "display": "%d 条 · %d 人 · 持续 %.0f 分钟"
-                % (
-                    int(getattr(chain, "count", 0) or 0),
-                    int(getattr(chain, "sender_count", 0) or len(getattr(chain, "participants", ()) or ())),
-                    float(getattr(chain, "duration_seconds", 0.0) or 0.0) / 60.0,
-                ),
-                "start": iso(int(getattr(chain, "start_ts", 0) or 0)) if getattr(chain, "start_ts", 0) else "",
-            }
-        )
-    if not rows:
-        return None
-    return rank_payload(rows, unit="条", note="共 %d 段接龙（同一句被连续接下去 ≥5 条）" % len(chains), total=len(chains))
+        row_key = fingerprint([chain.text, chain.start_ts, chain.first_index, index])
+        out.group("main", row_key, v=chain.count, x={"label": chain.text, "text": chain.text,
+                  "senders": chain.sender_count, "durationSeconds": chain.duration_seconds,
+                  "ts": chain.start_ts, "initiator": chain.initiator_key})
+    if chains:
+        out.facts("main", note="共 %d 段接龙" % len(chains), total=len(chains))
 
 
 @register_item("meme.verdicts", layer="stats")
@@ -394,7 +348,7 @@ def _own_short(ctx: InsightContext, key: str):
 
     if ctx.short_memes is None:
         return 0.0, "", None, 0
-    texts = [str(item.text) for item in ctx.short_memes.items[:30] if item.text]
+    texts = [str(item.text) for item in ctx.short_memes.items if item.text]
     return _own_best_text(ctx, key, texts)
 
 
@@ -403,7 +357,7 @@ def _own_numeric(ctx: InsightContext, key: str):
 
     if ctx.numerics is None:
         return 0.0, "", None, 0
-    texts = [str(item.text) for item in ctx.numerics.items[:30] if item.text]
+    texts = [str(item.text) for item in ctx.numerics.items if item.text]
     return _own_best_text(ctx, key, texts)
 
 

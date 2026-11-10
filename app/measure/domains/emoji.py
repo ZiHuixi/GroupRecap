@@ -1,31 +1,20 @@
 # -*- coding: utf-8 -*-
 """Unicode 表情符号（4 项）：个数榜 / 最常用 / 情绪分类 / 多样性。
 
-数据源 ``ctx.emoji``（``mine_emoji`` 返回值）。Unicode emoji 的口径是「一个
+直接扫描已筛选的消息，以稳定成员标识累计完整计数。Unicode emoji 的口径是「一个
 字形算一次」，与 QQ 自带表情（face）、商城表情（market_face）、表情包
 （sticker）三类互斥，不重复计数。
 """
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
-
 from collections import Counter
+from typing import Dict
 
 from app.measure.toolkit.emoji import BW, FLAG_OK, cat_of, clusters, norm
-from ..people import write_people, write_unavailable
-
-from ..context import (
-    InsightContext,
-    dist_payload,
-    entropy,
-    gini,
-    rank_payload,
-    ratio,
-    register_item,
-    stat_payload,
-)
-from ..projection import best_of, hand
+from ..people import write_people, write_projection
+from ..context import InsightContext, entropy, gini, ratio, register_item
+from ..projection import best_of
 
 
 def _by_key(ctx: InsightContext) -> Dict[str, Counter]:
@@ -99,122 +88,63 @@ def _own_diversity(ctx: InsightContext, key: str):
 
 @register_item("emoji.count", layer="stats", attach=True, native=True)
 def _count(ctx: InsightContext, out) -> None:
-    """按 emoji 个数：谁打的 Unicode emoji 字符最多。"""
-
-    if not ctx.emoji:
-        write_unavailable(ctx, out)
-        return
-    rows_in = ctx.emoji.get("people") or []
-    if not rows_in:
-        write_unavailable(ctx, out)
-        return
-    scored: Dict[str, Any] = {}
-    for row in rows_in:
-        name = str(row.get("name", ""))
-        count = int(row.get("n", 0) or 0)
-        if not name or count <= 0:
-            continue
-        key = None
-        for candidate, bucket in ctx.per.items():
-            if ctx.name_of(candidate) == name:
-                key = candidate
-                break
-        if key is None:
-            continue
-        scored[key] = float(count)
+    by_person = _by_key(ctx)
+    scored = {pid: int(sum(counts.values())) for pid, counts in by_person.items()}
     write_people(ctx, out, scored, unit="个")
-    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
-    if not positive_count:
-        return None
-    total = int(ctx.emoji.get("overview", {}).get("occ", 0) or 0)
-    out.facts("main", note="全群 %d 个 emoji 字形，%d 种" % (total, int(ctx.emoji.get("overview", {}).get("distinct", 0) or 0)), total=positive_count)
+    positive = sum(value > 0 for value in scored.values())
+    if positive:
+        distinct = set().union(*(set(counts) for counts in by_person.values()))
+        out.facts("main", note="全群 %d 个 emoji 字形，%d 种" % (sum(scored.values()), len(distinct)), total=positive)
 
 
-@register_item("emoji.top", layer="stats")
-def _top(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """最常用 emoji：哪个 emoji 用得最多。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_top(ctx, key), unit="次")
-    if not ctx.emoji:
-        return None
-    all_rows = ctx.emoji.get("overview", {}).get("all") or []
-    if not all_rows:
-        return None
-    rows: List[Dict[str, Any]] = []
-    for index, row in enumerate(all_rows):
-        glyph = str(row[0])
-        count = int(row[1])
-        people = int(row[2]) if len(row) > 2 else 0
-        rows.append(
-            {
-                "rank": index + 1,
-                "key": glyph,
-                "label": glyph,
-                "value": count,
-                "display": "%d 次 · %d 人用过" % (count, people),
-            }
-        )
-    if not rows:
-        return None
-    return rank_payload(rows, unit="次", note="全群共 %d 种 emoji，这里列前 %d 名" % (int(ctx.emoji.get("overview", {}).get("distinct", 0) or 0), len(rows)), total=len(rows))
+def _global_counts(ctx):
+    counts, users = Counter(), Counter()
+    for personal in _by_key(ctx).values():
+        counts.update(personal)
+        users.update(personal.keys())
+    return counts, users
 
 
-@register_item("emoji.mood", layer="stats")
-def _mood(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """emoji 情绪分类：按 10 类情绪分。"""
+@register_item("emoji.top", layer="stats", native=True)
+def _top(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_top(ctx, pid), unit="次")
+    counts, users = _global_counts(ctx)
+    for glyph, count in counts.items():
+        out.group("main", glyph, v=count, x={"label": glyph, "users": users[glyph]})
+    if counts:
+        out.facts("main", note="全群共 %d 种 emoji" % len(counts), total=len(counts))
 
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_mood(ctx, key), unit="次")
-    if not ctx.emoji:
-        return None
-    cats = ctx.emoji.get("cats") or {}
-    if not cats:
-        return None
-    total = sum(int(value or 0) for value in cats.values())
+
+@register_item("emoji.mood", layer="stats", native=True)
+def _mood(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_mood(ctx, pid), unit="次")
+    counts, _ = _global_counts(ctx)
+    categories = Counter()
+    for glyph, count in counts.items():
+        categories[cat_of(glyph)] += count
+    total = sum(categories.values())
+    for category, count in categories.items():
+        out.group("main", category, v=count, x={"x": category})
+    if total:
+        out.facts("main", note="共 %d 次 emoji，分 10 类情绪（哭/笑/怒/惊/爱/赞/食/兽/物/杂）" % total)
+
+
+@register_item("emoji.diversity", layer="stats", native=True)
+def _diversity(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_diversity(ctx, pid), unit="",
+                     fmt=lambda value: "%.2f 比特" % value)
+    counts, _ = _global_counts(ctx)
+    values = sorted(counts.values(), reverse=True)
+    total, distinct = sum(values), len(values)
     if not total:
-        return None
-    points = [
-        {
-            "x": name,
-            "value": int(value or 0),
-            "display": "%d 次 · %.1f%%" % (int(value or 0), ratio(int(value or 0), total) * 100.0),
-        }
-        for name, value in cats.items()
-        if int(value or 0) > 0
-    ]
-    if not points:
-        return None
-    points.sort(key=lambda point: -point["value"])
-    return dist_payload(points, unit="次", note="共 %d 次 emoji，分 10 类情绪（哭/笑/怒/惊/爱/赞/食/兽/物/杂）" % total)
-
-
-@register_item("emoji.diversity", layer="stats")
-def _diversity(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """emoji 多样性：用过多少种、集中度如何。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_diversity(ctx, key), unit="", fmt=lambda v: "%.2f 比特" % v)
-    if not ctx.emoji:
-        return None
-    all_rows = ctx.emoji.get("overview", {}).get("all") or []
-    distinct = int(ctx.emoji.get("overview", {}).get("distinct", 0) or 0)
-    if not all_rows or not distinct:
-        return None
-    counts = [int(row[1]) for row in all_rows]
-    total = sum(counts)
-    if not total:
-        return None
-    covered = sum(counts)
-    share = ratio(covered, total)
-    points = [
-        {"x": "前 10 名", "value": sum(counts[:10]), "display": "%.1f%%" % (ratio(sum(counts[:10]), total) * 100.0)},
-        {"x": "11–30 名", "value": sum(counts[10:30]), "display": "%.1f%%" % (ratio(sum(counts[10:30]), total) * 100.0)},
-        {"x": "其余 %d 种" % max(distinct - 30, 0), "value": max(total - sum(counts[:30]), 0), "display": "%.1f%%" % (ratio(max(total - sum(counts[:30]), 0), total) * 100.0)},
-    ]
-    return dist_payload(
-        points,
-        unit="次",
-        note="%d 种 emoji 共 %d 次；前 30 名覆盖 %.1f%%（基尼 %.3f，熵 %.3f 比特）"
-        % (distinct, total, share * 100.0, gini([float(v) for v in counts]), entropy([float(v) for v in counts])),
-    )
+        return
+    first10, first30 = sum(values[:10]), sum(values[:30])
+    for key, label, count in (("top10", "前 10 名", first10),
+                              ("next20", "11–30 名", first30 - first10),
+                              ("rest", "其余 %d 种" % max(distinct - 30, 0), total - first30)):
+        out.group("main", key, v=count, x={"x": label})
+    coverage, concentration, spread = ratio(first30, total), gini(values), entropy(values)
+    out.facts("main", occurrences=total, distinct=distinct, top30Share=coverage,
+              gini=concentration, entropy=spread,
+              note="%d 种 emoji 共 %d 次；前 30 名覆盖 %.1f%%（基尼 %.3f，熵 %.3f 比特）"
+                   % (distinct, total, coverage * 100, concentration, spread))

@@ -3,6 +3,7 @@ from copy import deepcopy
 
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.schemas import supports
+from ..declare.history import stored_output
 from ..view.present import present
 from ..view.ops import merge_ops
 from ..view.availability import has_payload
@@ -14,8 +15,8 @@ def available(analysis, ref):
     measure = analysis.get("measures", {}).get(ref["itemId"], {}).get(ref["outputId"])
     if result.get("status") != "ok" or measure is None:
         return False
-    output = ITEMS_BY_ID[ref["itemId"]].outputs[ref["outputId"]]
-    if not supports(output, result.get("outputRevisions", {}).get(ref["outputId"])):
+    output = stored_output(analysis, ITEMS_BY_ID[ref["itemId"]], ref["outputId"])
+    if output is None or not supports(output, result.get("outputRevisions", {}).get(ref["outputId"])):
         return False
     return has_payload(present(measure, output, analysis.get("roster", ())), output.prim)
 
@@ -32,7 +33,7 @@ def paint(manifest, analysis, node):
     def payload(ref):
         if not available(analysis, ref):
             raise LayoutError(ITEMS_BY_ID[ref["itemId"]].name + "没有符合条件的展示结果，已略过")
-        output = ITEMS_BY_ID[ref["itemId"]].outputs[ref["outputId"]]
+        output = stored_output(analysis, ITEMS_BY_ID[ref["itemId"]], ref["outputId"])
         state = analysis["results"][ref["itemId"]]
         if not supports(output, state.get("outputRevisions", {}).get(ref["outputId"])):
             raise LayoutError("分析输出结构不兼容，需要重新分析")

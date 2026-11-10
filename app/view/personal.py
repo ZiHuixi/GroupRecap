@@ -2,6 +2,7 @@
 from copy import deepcopy
 
 from ..declare.registry import PERSON_OUTPUTS, ITEMS_BY_ID
+from ..declare.history import personal_source
 from .names import extra_names
 
 
@@ -18,9 +19,9 @@ def personal(analysis, pid):
         elif state["status"] != "ok":
             cell = {"state": state["status"], "reasonCode": state.get("reasonCode", "")}
         else:
-            measure = analysis.get("measures", {}).get(item_id, {}).get(output_id)
+            declaration, measure = personal_source(analysis, ITEMS_BY_ID[item_id], output_id)
             cell = deepcopy((measure or {}).get("rows", {}).get(pid, {"state": "no_result"}))
             if cell.get("x"):
-                cell["x"] = extra_names(cell["x"], ITEMS_BY_ID[item_id].outputs[output_id], members)
+                cell["x"] = extra_names(cell["x"], declaration, members)
         cells.setdefault(item_id, {})[output_id] = cell
     return {"analysisId": analysis["analysisId"], "person": deepcopy(member), "cells": cells}

@@ -2,6 +2,7 @@
 from copy import deepcopy
 
 from ..declare.registry import ITEMS_BY_ID
+from ..declare.history import stored_output
 from .blocks import blocks
 from .availability import has_payload
 
@@ -11,7 +12,7 @@ def report(analysis, *, top=None):
     items = {}
     for item_id, outputs in view["blocks"].items():
         item = ITEMS_BY_ID[item_id]
-        output = item.outputs["main"]
+        output = stored_output(analysis, item, "main")
         if not has_payload(outputs["main"], output.prim):
             continue
         items[item_id] = {"id": item_id, "name": item.name, "desc": item.desc,
@@ -31,6 +32,9 @@ def report(analysis, *, top=None):
                      "aliases": deepcopy(row.get("aliases", [])), "message_count": row.get("messages", 0)} for row in analysis["roster"]],
         "avatars": {row["pid"]: row["avatarRef"] + ".webp" for row in analysis["roster"] if row.get("avatarRef")},
         "blocks": {"version": 3, "order": list(items), "items": items}, "topWords": []}
+    result["meta"]["warnings"].extend(
+        ITEMS_BY_ID[row["itemId"]].name + "：旧快照仅保存个人结果，全群排行需重新分析"
+        for row in view["diagnostics"] if row["code"] == "legacy_personal_only")
     names = {row["pid"]: row["name"] for row in analysis["roster"]}
     for output_id, key in (("main", "topWords"), ("dedup", "topWordsNoRepeat")):
         words = blocks(analysis, items=["word.cloud"], output=output_id, rule={"top": 5000})
