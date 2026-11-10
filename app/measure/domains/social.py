@@ -1,31 +1,26 @@
 # -*- coding: utf-8 -*-
-"""C 社交网络（12 项）。"""
+"""社交网络的 21 个直接事实计算器。"""
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..people import write_people, write_unavailable
+from ..people import write_people, write_projection, write_unavailable
 
 from ..context import (
     InsightContext,
-    dist_payload,
     fmt_num,
-    graph_payload,
-    gini,
     pct,
-    pairs_payload,
-    person_row,
-    rank_payload,
     ratio,
     register_item,
     repeat_events,
     sample_min,
-    stat_payload,
 )
 
-from ..projection import best_of, hand
+from ..projection import best_of
 
 #: PageRank 参数（§1.12 第 022 项：30 轮、阻尼 0.85）。
 PAGERANK_DAMPING = 0.85
@@ -84,8 +79,8 @@ def _pagerank_item(ctx: InsightContext, out) -> None:
         % (len(nodes), len(edges), ctx.param('threshold.social.pagerank_damping'), ctx.param('threshold.social.pagerank_rounds')), total=len(nodes))
 
 
-@register_item("social.focus", layer="stats", attach=True)
-def _focus(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("social.focus", layer="stats", attach=True, native=True)
+def _focus(ctx: InsightContext, out) -> None:
     """专注度：最大出边占全部互动的比例。"""
 
     out_total: Counter = Counter()
@@ -105,36 +100,20 @@ def _focus(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if ctx.count_of(key) < floor or total <= 0:
             continue
         scored[key] = ratio(out_max.get(key, 0), total)
-    #: 台账给全员（门槛之外的补 null + n），x 里放「主要找谁」。
-    ctx.offer(
+    # 全员保留样本状态；目标用稳定引用保存，名称由视图解析。
+    write_people(ctx, out,
         {key: round(value, 3) for key, value in scored.items()},
         unit="",
         min_n=floor,
         fmt=pct,
-        extra_of=lambda key: {"target": out_top.get(key, ""), "targetName": ctx.name_of(out_top.get(key, ""))} if out_top.get(key) else None,
+        extra_of=lambda key: {"target": out_top[key]} if out_top.get(key) else None,
     )
-    rows = []
-    ordered = sorted(scored.items(), key=lambda kv: (-kv[1], ctx.sort_key(kv[0])))
-    for index, (key, value) in enumerate(ordered):
-        rows.append(
-            {
-                "rank": index + 1,
-                "key": key,
-                "name": ctx.name_of(key),
-                "uin": ctx.uin_of(key),
-                "value": round(value, 3),
-                "display": "%.1f%% · 主要找 %s" % (value * 100.0, ctx.name_of(out_top.get(key, ""))),
-                "target": out_top.get(key, ""),
-            }
-        )
-    if not rows:
-        return None
+    if not scored:
+        return
     focused = sum(1 for value in scored.values() if value >= 0.5)
-    return rank_payload(
-        rows,
-        unit="",
+    out.facts("main",
         note="最大出边占全部互动的比例；≥50%% 的「专一型」有 %d 人" % focused,
-        total=len(rows),
+        total=len(scored),
     )
 
 
@@ -157,8 +136,8 @@ def _cited(ctx: InsightContext, out) -> None:
     out.facts("main", note="被回复次数 ÷ 发言条数；全群平均 %.1f%%（每条消息有这么大比例被人回复）" % (overall * 100.0), total=positive_count)
 
 
-@register_item("social.triad", layer="stats")
-def _triad(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("social.triad", layer="stats", native=True)
+def _triad(ctx: InsightContext, out) -> None:
     """三元环：无向图里三点闭环的个数。"""
 
     adjacency: Dict[str, set] = defaultdict(set)
@@ -180,240 +159,117 @@ def _triad(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     edges = sum(len(value) for value in adjacency.values()) // 2
     nodes = len(adjacency)
     possible = nodes * (nodes - 1) * (nodes - 2) / 6.0
-    return stat_payload(
-        triad,
-        fmt_num(triad, " 个"),
+    out.group("main", ".", v=triad, d=fmt_num(triad, " 个"))
+    out.facts("main",
         note="把 @ 与回复合并成无向图：%d 人 / %d 条边 / %d 个三点闭环（理论上限 %.0f）" % (nodes, edges, triad, possible),
     )
 
 
-@register_item("social.balance", layer="stats")
-def _balance(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """双向对等度：min(A→B,B→A) / max(...) ≥0.8 算强关系。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_balance(ctx, key), unit="%", fmt=lambda value: "对等 %.0f%%" % (value * 100.0))
-
-    directed: Counter = Counter()
-    for (source, target), value in ctx.pair_edges.items():
-        if source == target:
-            continue
-        directed[(source, target)] += value
-    pairs: List[Dict[str, Any]] = []
-    seen: Dict[Tuple[str, str], None] = {}
+@register_item("social.balance", layer="stats", native=True)
+def _balance(ctx: InsightContext, out) -> None:
+    """双向对等度及每个人最对等的关系。"""
+    write_projection(ctx, out, lambda key: _own_balance(ctx, key), unit="%", fmt=lambda value: "对等 %.0f%%" % (value * 100.0))
+    directed = _directed_edges(ctx)
+    seen = set()
+    matched = 0
     for (source, target), value in directed.items():
-        if (target, source) in seen:
+        pair = tuple(sorted((source, target)))
+        if pair in seen:
             continue
-        seen[(source, target)] = None
+        seen.add(pair)
         back = directed.get((target, source), 0)
         if back <= 0:
             continue
-        low, high = (value, back) if value < back else (back, value)
-        score = ratio(low, high)
-        if score < 0.8:
+        score = ratio(min(value, back), max(value, back))
+        if score < .8:
             continue
-        pairs.append(
-            {
-                "a": source,
-                "a_name": ctx.name_of(source),
-                "b": target,
-                "b_name": ctx.name_of(target),
-                "value": value + back,
-                "display": "对等 %.0f%%（%d ↔ %d）" % (score * 100.0, value, back),
-                "balance": round(score, 3),
-            }
-        )
-    if not pairs:
-        return None
-    pairs.sort(key=lambda row: (-row["value"], row["a"], row["b"]))
-    for index, row in enumerate(pairs):
-        row["rank"] = index + 1
-    return pairs_payload(
-        pairs,
-        unit="次",
-        note="双向互动量之比 ≥80%% 算对等关系；共 %d 对" % len(pairs),
-    )
+        matched += 1
+        out.group("main", _relation_key(*pair), v=value + back,
+                  d="对等 %.0f%%（%d ↔ %d）" % (score * 100.0, value, back),
+                  x={"a": source, "b": target, "balance": round(score, 3), "forward": value, "backward": back})
+    if matched:
+        out.facts("main", note="双向互动量之比 ≥80%% 算对等关系；共 %d 对" % matched)
 
 
-@register_item("social.arrow", layer="stats")
-def _arrow(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """纯单箭头：A→B ≥10 次且 B→A 一次都没有。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_arrow(ctx, key), unit="次")
-
-    directed: Counter = Counter()
-    for (source, target), value in ctx.pair_edges.items():
-        if source != target:
-            directed[(source, target)] += value
-    rows: List[Dict[str, Any]] = []
+@register_item("social.arrow", layer="stats", native=True)
+def _arrow(ctx: InsightContext, out) -> None:
+    """单向关系及每个人最重的一次单向联系。"""
+    write_projection(ctx, out, lambda key: _own_arrow(ctx, key), unit="次")
+    directed = _directed_edges(ctx)
+    matched = 0
     for (source, target), value in directed.items():
         if value < 10 or directed.get((target, source), 0) > 0:
             continue
-        rows.append(
-            {
-                "a": source,
-                "a_name": ctx.name_of(source),
-                "b": target,
-                "b_name": ctx.name_of(target),
-                "value": value,
-                "display": "%d 次 · 对方一次没回" % value,
-            }
-        )
-    if not rows:
-        return None
-    rows.sort(key=lambda row: (-row["value"], row["a"], row["b"]))
-    for index, row in enumerate(rows):
-        row["rank"] = index + 1
-    return pairs_payload(rows, unit="次", note="单向 ≥10 次、反向 0 次；共 %d 对" % len(rows))
+        matched += 1
+        out.group("main", _relation_key(source, target), v=value,
+                  d="%d 次 · 对方一次没回" % value, x={"a": source, "b": target})
+    if matched:
+        out.facts("main", note="单向 ≥10 次、反向 0 次；共 %d 对" % matched)
 
 
-@register_item("social.repeatFaction", layer="stats")
-def _repeat_faction(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """复读派系：在复读事件里同时出现的人，两两计一次。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_repeat_faction(ctx, key), unit="段")
-
-    events = repeat_events(ctx)
-    if not events:
-        return None
-    pair: Counter = Counter()
-    members: Counter = Counter()
-    for event in events:
-        keys = list(dict.fromkeys(event.participants)) if hasattr(event, "participants") else []
-        if not keys:
-            keys = list(dict.fromkeys(getattr(event, "followers", ()) or ()))
-        for key in keys:
-            members[key] += 1
-        for pos, left in enumerate(keys):
-            for right in keys[pos + 1:]:
-                pair[(left, right) if left < right else (right, left)] += 1
-    if not pair:
-        return None
-    rows = ctx.pair_rows(pair, top=30, unit="次")
-    return pairs_payload(
-        rows,
-        unit="次",
-        note="同一段复读里出现过的两个人计一次；共 %d 组、%d 人参与" % (len(pair), len(members)),
-    )
+@register_item("social.repeatFaction", layer="stats", native=True)
+def _repeat_faction(ctx: InsightContext, out) -> None:
+    """按稳定成员标识计算复读共同参与关系。"""
+    write_projection(ctx, out, lambda key: _own_repeat_faction(ctx, key), unit="段")
+    pairs: Counter = Counter()
+    members = set()
+    for event in repeat_events(ctx):
+        keys = sorted(set(event.participant_keys))
+        members.update(keys)
+        for position, left in enumerate(keys):
+            for right in keys[position + 1:]:
+                pairs[(left, right)] += 1
+    for (left, right), value in pairs.items():
+        out.group("main", _relation_key(left, right), v=value, x={"a": left, "b": right})
+    if pairs:
+        out.facts("main", note="同一段复读里出现过的两个人计一次；共 %d 组、%d 人参与" % (len(pairs), len(members)))
 
 
-@register_item("social.at", layer="stats")
-def _at_graph(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+def _relation_key(source, target):
+    value = json.dumps([source, target], ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(value.encode("utf8")).hexdigest()[:24]
+
+
+def _write_network(ctx, out, counts, description):
+    nodes, edges = _graph(ctx, counts)
+    if not edges:
+        return
+    for pid in nodes:
+        out.group("main", pid, v=ctx.count_of(pid))
+    for (source, target), value in edges.items():
+        out.edge("main", _relation_key(source, target), source, target, v=value)
+    out.facts("main", note="%s：%d 人 / %d 条边 / %d 次互动" % (description, len(nodes), len(edges), sum(edges.values())))
+
+
+@register_item("social.at", layer="stats", native=True)
+def _at_graph(ctx: InsightContext, out) -> None:
     """@ 有向图。"""
-
-    nodes, edges = _graph(ctx, ctx.at_edges)
-    if not edges:
-        return None
-    top = sorted(edges.items(), key=lambda kv: (-kv[1], kv[0]))
-    node_rows = []
-    for key in nodes:
-        node_rows.append(
-            {
-                "key": key,
-                "name": ctx.name_of(key),
-                "uin": ctx.uin_of(key),
-                "value": ctx.count_of(key),
-            }
-        )
-    edge_rows = [
-        {
-            "source": source,
-            "source_name": ctx.name_of(source),
-            "target": target,
-            "target_name": ctx.name_of(target),
-            "value": value,
-        }
-        for (source, target), value in top
-    ]
-    return graph_payload(
-        node_rows,
-        edge_rows,
-        note="@ 元素建的有向边：%d 人 / %d 条边 / %d 次 @" % (len(nodes), len(edges), sum(edges.values())),
-    )
+    _write_network(ctx, out, ctx.at_edges, "@ 元素建的有向边")
 
 
-@register_item("social.reply", layer="stats")
-def _reply_graph(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("social.reply", layer="stats", native=True)
+def _reply_graph(ctx: InsightContext, out) -> None:
     """回复网络。"""
-
-    nodes, edges = _graph(ctx, ctx.reply_edges)
-    if not edges:
-        return None
-    top = sorted(edges.items(), key=lambda kv: (-kv[1], kv[0]))
-    node_rows = []
-    for key in nodes:
-        node_rows.append(
-            {
-                "key": key,
-                "name": ctx.name_of(key),
-                "uin": ctx.uin_of(key),
-                "value": ctx.count_of(key),
-            }
-        )
-    edge_rows = [
-        {
-            "source": source,
-            "source_name": ctx.name_of(source),
-            "target": target,
-            "target_name": ctx.name_of(target),
-            "value": value,
-        }
-        for (source, target), value in top
-    ]
-    return graph_payload(
-        node_rows,
-        edge_rows,
-        note="回复元素反查原消息建的边：%d 人 / %d 条边 / %d 次回复" % (len(nodes), len(edges), sum(edges.values())),
-    )
+    _write_network(ctx, out, ctx.reply_edges, "回复元素反查原消息建的边")
 
 
-@register_item("social.isolated", layer="stats")
-def _isolated(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """孤立者：互动度数 ≤ 全群 p10。"""
-
+@register_item("social.isolated", layer="stats", native=True)
+def _isolated(ctx: InsightContext, out) -> None:
+    """完整保存互动度数；低分位的选择交给视图规则。"""
     from ..context import quantile
-
     degree: Counter = Counter()
-    for (source, target) in ctx.pair_edges:
-        if source == target:
-            continue
-        degree[source] += 1
-        degree[target] += 1
+    for source, target in ctx.pair_edges:
+        if source != target:
+            degree[source] += 1
+            degree[target] += 1
     values = [degree.get(key, 0) for key in ctx.per]
     if not values:
-        return None
-    threshold = quantile(values, 0.10)
-    #: 不能用 `rank_rows`：它按 `value > min_value`（默认 0）过滤，而孤立者的度数
-    #: 恰恰是 0——整项会永远空。这里手工造行，0 度也要上榜（那正是「孤立」的意思）。
-    picked = [key for key in ctx.per if degree.get(key, 0) <= threshold]
-    if not picked:
-        return None
-    #: 台账给全员（度数天然可 0），x 里放发言条数。
-    ctx.offer(
-        {key: float(degree.get(key, 0)) for key in ctx.per},
-        unit="个",
-        extra_of=lambda key: {"messages": ctx.count_of(key)},
-    )
-    picked.sort(key=lambda key: (degree.get(key, 0), -ctx.count_of(key), ctx.identity.sort_key(key)))
-    rows: List[Dict[str, Any]] = []
-    for index, key in enumerate(picked):
-        value = degree.get(key, 0)
-        rows.append(
-            person_row(
-                ctx,
-                key,
-                value,
-                "%d 个对手 · 发言 %d 条" % (value, ctx.count_of(key)),
-                rank=index + 1,
-            )
-        )
-    note = "互动度数（@ + 回复的对手数）≤ 全群 10%% 分位（%.0f）的人，共 %d 人；按度数升序" % (
-        threshold,
-        len(picked),
-    )
-    return rank_payload(rows, unit="个", note=note, total=len(picked))
+        return
+    threshold = quantile(values, .10)
+    picked = sum(1 for value in values if value <= threshold)
+    write_people(ctx, out, {key: float(degree.get(key, 0)) for key in ctx.per},
+                 unit="个", extra_of=lambda key: {"messages": ctx.count_of(key)})
+    out.facts("main", note="互动度数（@ + 回复的对手数）≤ 全群 10%% 分位（%.0f）的人，共 %d 人；按度数升序" % (threshold, picked), total=picked)
 
 
 @register_item("social.bridge", layer="stats", native=True)
@@ -443,8 +299,8 @@ def _bridge(ctx: InsightContext, out) -> None:
     out.facts("main", note="近似介数：互动对手数 × 二跳能碰到的新面孔数（真介数中心性在 200 人规模上不划算）", total=positive_count)
 
 
-@register_item("social.community", layer="stats")
-def _community(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("social.community", layer="stats", native=True)
+def _community(ctx: InsightContext, out) -> None:
     """小团体：标签传播（权重 = @ + 回复，10 轮）。"""
 
     adjacency: Dict[str, Counter] = defaultdict(Counter)
@@ -474,21 +330,9 @@ def _community(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     for key, label in labels.items():
         groups[label].append(key)
     sizes = sorted((len(value) for value in groups.values()), reverse=True)
-    node_rows = []
-    for label, members in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0])):
-        members.sort(key=lambda key: (-ctx.count_of(key), ctx.sort_key(key)))
-        node_rows.append(
-            {
-                "key": label,
-                "name": "、".join(ctx.name_of(key) for key in members[:5]) + ("…" if len(members) > 5 else ""),
-                "value": len(members),
-                "display": "%d 人" % len(members),
-            }
-        )
-    edge_rows: List[Dict[str, Any]] = []
-    return graph_payload(
-        node_rows,
-        edge_rows,
+    for label, members in groups.items():
+        out.group("main", label, v=len(members), d="%d 人" % len(members), x={"members": sorted(members)})
+    out.facts("main",
         note="标签传播 10 轮：%d 个社区，最大 %d 人、次大 %d 人"
         % (len(groups), sizes[0] if sizes else 0, sizes[1] if len(sizes) > 1 else 0),
     )
@@ -626,31 +470,16 @@ def _interact_recv(ctx: InsightContext, out) -> None:
     out.facts("main", note="全群被互动 %d 次" % sum(counts.values()), total=positive_count)
 
 
-@register_item("social.interactVerbs", layer="stats")
-def _interact_verbs(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """互动动词分布：踢了踢 / 拍了拍 / 戳了戳 各用了多少次。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_interact_verbs(ctx, key), unit="次")
-
-    verbs: Counter = Counter()
-    for msg in ctx.events:
-        act = getattr(msg, "interact", None)
-        if act is None or not act.verb:
-            continue
-        verbs[act.verb] += 1
-    if not verbs:
-        return None
+@register_item("social.interactVerbs", layer="stats", native=True)
+def _interact_verbs(ctx: InsightContext, out) -> None:
+    """互动动词的群级分布和个人最常用动词。"""
+    write_projection(ctx, out, lambda key: _own_interact_verbs(ctx, key), unit="次")
+    verbs = Counter(message.interact.verb for message in ctx.events if message.interact is not None and message.interact.verb)
     total = sum(verbs.values())
-    points = [
-        {"x": verb, "value": value, "display": "%d 次 · %.1f%%" % (value, ratio(value, total) * 100.0)}
-        for verb, value in verbs.most_common()
-    ]
-    return dist_payload(
-        points,
-        unit="次",
-        note="共 %d 次互动，%d 种动词（动词由 QQ 随机分配，名字取最多那个）" % (total, len(verbs)),
-    )
+    for verb, value in verbs.items():
+        out.group("main", verb, v=value, d="%d 次 · %.1f%%" % (value, ratio(value, total) * 100.0), x={"x": verb})
+    if total:
+        out.facts("main", note="共 %d 次互动，%d 种动词（动词由 QQ 随机分配，名字取最多那个）" % (total, len(verbs)))
 
 
 def _directed_edges(ctx: InsightContext) -> Dict[Tuple[str, str], int]:
@@ -723,36 +552,16 @@ def _own_arrow(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[st
     return (best_value, label, extra, best_value)
 
 
-def _name_to_key(ctx: InsightContext) -> Dict[str, str]:
-    """展示名 -> key。复读事件里存的是展示名，个人投影必须换回 key。"""
-
-    cached = ctx._cache.get("social.name_to_key")
-    if cached is not None:
-        return cached
-    mapping: Dict[str, str] = {}
-    for key in ctx.per:
-        name = ctx.name_of(key)
-        if name:
-            mapping.setdefault(name, key)
-    ctx._cache["social.name_to_key"] = mapping
-    return mapping
-
-
 def _own_repeat_faction(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[str], Optional[Dict[str, Any]], Optional[int]]]:
     """个人版：他自己参与过多少段复读（同一段只计一次）。"""
 
     events = repeat_events(ctx)
     if not events:
         return (0, "", None, 0)
-    mapping = _name_to_key(ctx)
-    mine = ctx.name_of(key)
     joined = 0
     partners: Counter = Counter()
     for event in events:
-        names = list(dict.fromkeys(getattr(event, "participants", ()) or ()))
-        if not names:
-            names = list(dict.fromkeys(getattr(event, "followers", ()) or ()))
-        people = [mapping[name] for name in names if name in mapping]
+        people = list(event.participant_keys)
         if key not in people:
             #: 起头的人不在 participants 里也算参与 —— 他确实是这一段的一员。
             if getattr(event, "initiator_key", "") != key:

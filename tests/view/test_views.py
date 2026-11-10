@@ -4,6 +4,7 @@ import pytest
 
 from app.declare.item import OutputDecl, PRIMITIVES
 from app.view.present import present
+from app.declare.registry import ITEMS_BY_ID
 
 
 def test_ranks_ties_negative_values_and_request_top_are_consistent():
@@ -57,3 +58,14 @@ def test_every_primitive_has_a_pure_presenter(prim):
     assert first == present(measure, output)
     assert first["prim"] == prim
     assert before == measure
+
+
+def test_community_names_are_derived_from_members_and_initial_labels_remain_readable():
+    output = ITEMS_BY_ID["social.community"].outputs["main"]
+    roster = [{"pid": "a", "name": "甲", "messages": 2}, {"pid": "b", "name": "乙", "messages": 5}]
+    measure = {"subject": "group", "rows": {"a": {"v": 2, "x": {"members": ["a", "b"]}}}}
+    before = deepcopy(measure)
+    assert present(measure, output, roster)["nodes"][0]["name"] == "乙、甲"
+    assert measure == before
+    old = {"subject": "group", "rows": {"a": {"v": 2, "x": {"name": "旧社区标签"}}}}
+    assert present(old, output, roster)["nodes"][0]["name"] == "旧社区标签"

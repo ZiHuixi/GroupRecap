@@ -117,8 +117,11 @@ def test_repeat_network_uses_identity_keys_even_when_nicknames_match(tmp_path):
                 for index in range(1, 4)]
     export = load_export(str(write_export(tmp_path, messages)))
     raw = AnalysisSession(export, build_identity_index(export.messages), "same-names").run(
-        "repeat", item_ids=["cross.repeatNet"])
+        "repeat", item_ids=["cross.repeatNet", "social.repeatFaction"])
     measure = raw["measures"]["cross.repeatNet"]["main"]
+    faction = raw["measures"]["social.repeatFaction"]
+    assert len(faction["main"]["rows"]) == 3
+    assert all(cell["v"] == 1 for cell in faction["personal"]["rows"].values())
     assert set(measure["rows"]) == {row["pid"] for row in raw["roster"]}
     assert len(measure["rows"]) == len(measure["edges"]) == 3
     result = apply_analysis_privacy(raw, PrivacyPolicy.from_mode("share"), SCHEMAS)
@@ -202,3 +205,30 @@ def test_member_selection_uses_resolved_identity_for_missing_qq_numbers(tmp_path
     result = run({"only_uins": [uid_only]})
     assert result["group"]["analyzedMessages"] == 1
     assert set(result["measures"]["msg.count"]["main"]["rows"]) == {uid_only}
+
+
+def test_duplicate_partner_names_follow_typed_reference_and_derived_views(snapshot):
+    from app.view.blocks import blocks
+    from app.view.personal import personal
+    from app.view.legacy_persons import persons
+    raw = deepcopy(snapshot)
+    owner, target = [row["pid"] for row in raw["roster"][:2]]
+    for row in raw["roster"][:2]:
+        row["name"], row["aliases"] = "同名", ["同名"]
+    raw["measures"]["social.arrow"]["personal"]["rows"][owner] = {
+        "v": 12, "n": 12, "d": "对 同名 单向 12 次", "x": {"target": target, "targetName": "同名"}}
+    raw["measures"]["social.focus"]["main"]["rows"][owner] = {"v": .9, "n": 12, "x": {"target": target}}
+    result = apply_analysis_privacy(raw, PrivacyPolicy.from_mode("share"), SCHEMAS)
+    validate_analysis(result)
+    aliases = {before["pid"]: after["pid"] for before, after in zip(raw["roster"], result["roster"])}
+    cell = result["measures"]["social.arrow"]["personal"]["rows"][aliases[owner]]
+    assert cell["x"]["targetName"] == aliases[target]
+    assert aliases[target] in cell["d"] and "同名" not in cell["d"]
+    focused = blocks(result, items=["social.focus"])["blocks"]["social.focus"]["main"]["rows"]
+    view = next(row for row in focused if row["key"] == aliases[owner])
+    assert view["targetName"] == aliases[target]
+    assert personal(result, aliases[owner])["cells"]["social.focus"]["main"]["x"]["targetName"] == aliases[target]
+    legacy = persons(result, address="key")
+    index = next(index for index, row in enumerate(legacy["persons"]) if row["key"] == aliases[owner])
+    assert legacy["cells"]["social.focus"]["x"][str(index)]["targetName"] == aliases[target]
+    assert "targetName" not in result["measures"]["social.focus"]["main"]["rows"][aliases[owner]]["x"]

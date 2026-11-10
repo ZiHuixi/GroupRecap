@@ -3,6 +3,7 @@ from copy import deepcopy
 from math import floor
 
 from ...declare.rules import merge_rules
+from ..names import extra_names
 
 
 def numeric(value):
@@ -38,6 +39,8 @@ def select(measure, output, roster, override=None, ops=None):
         row = {"key": key, **deepcopy(cell)}
         if output.subject == "person":
             row["name"] = members.get(key, {}).get("name", key)
+        if row.get("x"):
+            row["x"] = extra_names(row["x"], output, members)
         rows.append(row)
     pct = rule.get("pct")
     if pct is not None:

@@ -3,6 +3,7 @@
 The source is always named facts. No ledger, slice or legacy registry is read.
 """
 from copy import deepcopy
+from .names import extra_names
 import hashlib
 import hmac
 import re
@@ -61,6 +62,7 @@ def persons(analysis, *, address="uin", hmac_key=""):
                "volume_rank": {"rank": row["volumeRank"], "of": len(members), "value": row["messages"],
                                "display": f'{row["messages"]:,} 条'}} for row in members]
     specs, columns, shapes, group_items = [], {}, {}, {}
+    member_names = {row["pid"]: row for row in members}
     views = blocks(analysis)
     for item_id, output_id in PERSON_OUTPUTS:
         state = analysis.get("results", {}).get(item_id)
@@ -91,7 +93,7 @@ def persons(analysis, *, address="uin", hmac_key=""):
             if item_id == "person.avatar" and address == "hmac":
                 reason = "号码已隐藏"
             labels.append(reason or display(cell.get("d", "")) or ("没有这项结果" if not cell else None))
-            extra = scrub(cell.get("x", {}), schema)
+            extra = scrub(extra_names(cell.get("x", {}), output, member_names), schema)
             if item_id in ("time.hour", "time.weekday") and isinstance(extra.get("bins"), list):
                 shapes.setdefault(str(index), {})["hour" if item_id == "time.hour" else "week"] = extra.pop("bins")
             if extra:

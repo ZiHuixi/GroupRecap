@@ -69,6 +69,7 @@ def test_simple_personal_writers_preserve_cells_without_payload_or_ledger_helper
     session = AnalysisSession(export, build_identity_index(export.messages), "synthetic-corpus")
     items = [item.id for item in ITEMS_BY_ID.values() if item.outputs["main"].schema in SCHEMAS
              and len(item.outputs) == 1 and SCHEMAS[item.outputs["main"].schema].facts.fields == SCHEMAS["social.forward/main"].facts.fields
+             and not SCHEMAS[item.outputs["main"].schema].extra.fields
              and item.domain not in ("time", "msg", "group", "qa", "word")]
     # Include the simple word writers, excluding the cloud's distinct fact schema.
     items += ["word.density", "word.repeatInMsg", "word.punctOnly"]
