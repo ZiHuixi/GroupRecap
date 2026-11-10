@@ -144,7 +144,7 @@ def _system(ctx: InsightContext) -> Optional[Dict[str, Any]]:
 
     counts: Counter = Counter()
     total = 0
-    for msg in ctx.all_messages:
+    for msg in ctx.events:
         if not msg.is_system:
             continue
         total += 1
@@ -162,9 +162,9 @@ def _system(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         for label, value in counts.most_common()
     ]
     note = "全量 %d 条消息里系统事件 %d 条，占 %.1f%%" % (
-        len(ctx.all_messages),
+        len(ctx.events),
         total,
-        total / max(len(ctx.all_messages), 1) * 100.0,
+        total / max(len(ctx.events), 1) * 100.0,
     )
     return dist_payload(bins, unit="次", note=note)
 
@@ -224,7 +224,7 @@ def _own_system(ctx: InsightContext, key: str):
     """他自己这条消息里的系统事件（撤回、戳一戳…）最多的是哪一类。"""
 
     counts: Counter = Counter()
-    for index, message in enumerate(ctx.all_messages):
+    for index, message in enumerate(ctx.events):
         if not message.is_system:
             continue
         if ctx.identity.key_of(message.sender) != key:

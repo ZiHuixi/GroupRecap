@@ -72,7 +72,7 @@ def _interact_pairs(ctx: InsightContext) -> Counter:
 
     pairs: Counter = Counter()
     uid_to_key = ctx.identity.uid_to_key
-    for msg in ctx.all_messages:
+    for msg in ctx.events:
         item = msg.interact
         if item is None:
             continue

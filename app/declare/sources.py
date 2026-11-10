@@ -13,7 +13,7 @@ class SourceDecl:
     computeRevision: int = 1
 
 
-SOURCES = MappingProxyType({name: SourceDecl(name, parents, keys, computeRevision=2 if name == "messages" else 1)
+SOURCES = MappingProxyType({name: SourceDecl(name, parents, keys, computeRevision=3 if name == "messages" else 1)
                             for name, parents, keys in SOURCE_DATA})
 
 
