@@ -90,6 +90,14 @@ for _domain, _ids in {
         _SCHEMAS[f"{_domain}.{_id}/main"] = OutputSchema(facts=obj(note=TEXT), detail=CHECK)
 
 _SCHEMAS.update({
+    "word.abbrev/main": OutputSchema(obj(word=TEXT, label=TEXT), facts=obj(note=TEXT)),
+    "word.kaomoji/main": OutputSchema(obj(word=TEXT, label=TEXT), facts=obj(note=TEXT)),
+    "word.emojiPos/main": OutputSchema(obj(label=TEXT), facts=obj(note=TEXT)),
+    "word.emojiPos/personal": OutputSchema(obj(pos=TEXT, total=INTEGER, kinds=INTEGER), facts=EMPTY),
+    "word.habit/main": OutputSchema(obj(preferences=seq(obj(word=TEXT, score=NUMBER, count=INTEGER))), facts=obj(note=TEXT)),
+    "word.punctPersona/main": OutputSchema(obj(label=TEXT, vector=seq(NUMBER, 17)), facts=obj(note=TEXT)),
+    "word.pairs/main": OutputSchema(obj(a=TEXT, b=TEXT, ab=TEXT, pmi=NUMBER, score=NUMBER), facts=obj(note=TEXT)),
+    "word.pairs/personal": OutputSchema(obj(pairs=INTEGER, best=TEXT), facts=EMPTY),
     "emote.overview/main": OutputSchema(facts=obj(note=TEXT), detail=obj(label=TEXT, people=INTEGER, share=NUMBER)),
     "emote.mix/main": OutputSchema(obj(label=TEXT), facts=obj(note=TEXT)),
     "emote.mix/personal": OutputSchema(obj(kind=TEXT, total=INTEGER, kinds=INTEGER), facts=EMPTY),

@@ -1117,8 +1117,11 @@ def is_ask(text: str) -> bool:
     return bool(_ASK_RE.search(text))
 
 
-def kaomoji_of(text: str) -> str:
-    match = _KAOMOJI_RE.search(text)
+def kaomoji_of(text: str, *, max_chars: int = 12) -> str:
+    if max_chars <= 0:
+        return ""
+    pattern = _KAOMOJI_RE if max_chars == 12 else re.compile(r"[(（\[【]([^一-鿿A-Za-z0-9]{1,%d})[)）\]】]" % max_chars)
+    match = pattern.search(text)
     if not match:
         return ""
     body = match.group(1)

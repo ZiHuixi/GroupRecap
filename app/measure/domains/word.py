@@ -6,26 +6,21 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from ..people import write_people, write_unavailable
+from ..people import write_people, write_unavailable, write_projection
 
 from ..context import (
     InsightContext,
     abbrevs,
     cjk_count,
-    cloud_payload,
-    dist_payload,
     emoji_position,
-    fmt_num,
     is_punct_only,
     kaomoji_of,
-    pairs_payload,
-    person_payload,
     ratio,
     register_item,
     sample_min,
 )
 
-from ..projection import hand, own_messages, aligned_texts, aligned_tokens
+from ..projection import own_messages, aligned_texts, aligned_tokens
 
 #: 实词密度：分词后非标点 token 数 ÷ 汉字数；低于这个字数不判（一条「哈哈哈」
 #: 的分词结果没有统计意义）。
@@ -42,23 +37,6 @@ _PUNCT_FEATURES = (
     "，", "。", "！", "？", "、", "；", "：", "…", "～", "—",
     "“", "”", "（", "）", "【", "】", "·",
 )
-
-
-def _word_rows(words: Sequence[Tuple[str, int]], top: int = 100) -> List[Dict[str, Any]]:
-    """「(词, 次数)」列表 -> 词云行（保持 base.cloud_payload 的字段）。"""
-
-    rows: List[Dict[str, Any]] = []
-    for index, (word, value) in enumerate(words[:top]):
-        rows.append(
-            {
-                "rank": index + 1,
-                "word": word,
-                "label": word,
-                "value": int(value),
-                "display": fmt_num(int(value), " 次"),
-            }
-        )
-    return rows
 
 
 @register_item("word.cloud", layer="mining", native=True, context="sources")
@@ -173,83 +151,47 @@ def _punct_only(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=total_hits)
 
 
-@register_item("word.abbrev", layer="mining")
-def _abbrev(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """yyds / awsl / xswl 这类字母词。"""
-
-    if not ctx.texts:
-        return None
-    counts: Counter = Counter()
-    for text in ctx.texts:
-        for word in abbrevs(text or ""):
-            counts[word] += 1
-    if not counts:
-        return None
-    items = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
-    note = "全大写或 ≤5 字母的字母词：%d 种、共 %d 次" % (len(counts), sum(counts.values()))
-    return cloud_payload(_word_rows(items, top=80), note=note)
+def _word_counts(out, counts, note):
+    for word, count in counts.items():
+        out.group("main", word, v=count, x={"word": word, "label": word})
+    if counts:
+        out.facts("main", note=note)
 
 
-@register_item("word.kaomoji", layer="mining")
-def _kaomoji(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """(╯°□°)╯ 这类颜文字谁在用。"""
+@register_item("word.abbrev", layer="mining", native=True)
+def _abbrev(ctx: InsightContext, out) -> None:
+    counts = Counter(word for text in ctx.texts or () for word in abbrevs(text))
+    _word_counts(out, counts, "全大写或 ≤5 字母的字母词：%d 种、共 %d 次" % (len(counts), sum(counts.values())))
 
-    if not ctx.texts:
-        return None
-    counts: Counter = Counter()
-    for text in ctx.texts:
-        face = kaomoji_of(text or "")
+
+@register_item("word.kaomoji", layer="mining", native=True)
+def _kaomoji(ctx: InsightContext, out) -> None:
+    maximum = ctx.param("threshold.word.kaomoji_max_chars")
+    counts = Counter()
+    for text in ctx.texts or ():
+        face = kaomoji_of(text, max_chars=maximum)
         if face:
             counts[face] += 1
-    if not counts:
-        return None
-    items = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
-    note = "括号里 1–%d 个字符、不含汉字与字母数字的片段：%d 种、共 %d 次" % (
-        ctx.param('threshold.word.kaomoji_max_chars'),
-        len(counts),
-        sum(counts.values()),
-    )
-    return cloud_payload(_word_rows(items, top=60), note=note)
+    _word_counts(out, counts, "括号里 1–%d 个字符、不含汉字与字母数字的片段：%d 种、共 %d 次" % (maximum, len(counts), sum(counts.values())))
 
 
-@register_item("word.emojiPos", layer="mining")
-def _emoji_pos(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """表情放句首/句中/句尾的偏好。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_emoji_pos(ctx, key), unit="条")
-
-
-    if not ctx.texts:
-        return None
-    counts: Counter = Counter()
-    for text in ctx.texts:
-        pos = emoji_position(text or "")
-        if pos:
-            counts[pos] += 1
-    if not counts:
-        return None
-    total = sum(counts.values())
-    bins = []
-    for label in ("单独", "句尾", "句中"):
-        value = counts.get(label, 0)
-        bins.append(
-            {
-                "label": label,
-                "value": value,
-                "display": "%s 条 · %.1f%%" % (fmt_num(value), ratio(value, total) * 100.0),
-            }
-        )
-    note = "带表情的消息里：整条几乎只有表情算「单独」，落在最后 6 个字符内算「句尾」，其余「句中」"
-    return dist_payload(bins, unit="条", note=note)
+@register_item("word.emojiPos", layer="mining", native=True)
+def _emoji_pos(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_emoji_pos(ctx, pid), unit="条")
+    counts = Counter(position for text in ctx.texts or () if (position := emoji_position(text)))
+    if counts:
+        for label in ("单独", "句尾", "句中"):
+            out.group("main", label, v=counts[label], x={"label": label})
+        out.facts("main", note="带表情的消息里：整条几乎只有表情算「单独」，落在最后 6 个字符内算「句尾」，其余「句中」")
 
 
-@register_item("word.habit", layer="mining", attach=True)
-def _habit(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("word.habit", layer="mining", attach=True, native=True)
+def _habit(ctx: InsightContext, out) -> None:
     """每个人自己最常用的那几个词。"""
 
     if not ctx.tokens or not ctx.word_freq:
-        return None
+        write_unavailable(ctx, out)
+        return
     freq = ctx.word_freq
     total_freq = sum(freq.values()) or 1
     person_freq: Dict[str, Counter] = defaultdict(Counter)
@@ -262,7 +204,7 @@ def _habit(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     ctx.declare_floor(floor)
     rows: List[Dict[str, Any]] = []
     scored: Dict[str, Any] = {}
-    habits: Dict[str, List[str]] = {}
+    preferences = {}
     for key, counts in person_freq.items():
         if ctx.count_of(key) < floor:
             continue
@@ -274,36 +216,12 @@ def _habit(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             ranked.append((count * count / (freq[word] / total_freq), word, count))
         if not ranked:
             continue
-        ranked.sort(key=lambda item: (-item[0], item[1]))
-        habits[key] = [item[1] for item in ranked[:3]]
-        scored[key] = ranked[0][0]
-    #: 台账：口头禅是文本不是量（sort="none"），v 恒 null；
-    #: 三个词进 x，展示串进 d；发言不够 floor 的人靠 min_n 写「数据不足」。
-    ctx.offer(
-        scored,
-        unit="",
-        min_n=floor,
-        text_of=lambda key: "、".join(habits[key]) if key in habits else None,
-        extra_of=lambda key: {"words": habits[key]} if key in habits else None,
-    )
-    ordered = sorted(scored.items(), key=lambda kv: (-kv[1], ctx.sort_key(kv[0])))
-    for index, (key, _value) in enumerate(ordered):
-        words = habits.get(key) or []
-        rows.append(
-            {
-                "rank": index + 1,
-                "key": key,
-                "name": ctx.name_of(key),
-                "uin": ctx.uin_of(key),
-                "value": len(words),
-                "display": "、".join(words),
-                "words": words,
-            }
-        )
-    if not rows:
-        return None
-    note = "个人词频 × 该词在全群的稀有度，取前 3；只算发言 ≥%d 条的人" % floor
-    return person_payload(rows, note=note)
+        preferences[key] = [{"word": word, "score": score, "count": count} for score, word, count in ranked]
+        scored[key] = max(score for score, word, count in ranked)
+    write_people(ctx, out, scored, unit="", min_n=floor,
+                 extra_of=lambda pid: {"preferences": preferences[pid]} if pid in preferences else None)
+    if preferences:
+        out.facts("main", note="个人词频 × 该词在全群的稀有度；只算发言 ≥%d 条的人" % floor)
 
 
 def _kmeans(points: List[List[float]], k: int, rounds: int = 12) -> List[int]:
@@ -340,12 +258,13 @@ def _kmeans(points: List[List[float]], k: int, rounds: int = 12) -> List[int]:
     return labels
 
 
-@register_item("word.punctPersona", layer="mining")
-def _punct_persona(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("word.punctPersona", layer="mining", native=True)
+def _punct_persona(ctx: InsightContext, out) -> None:
     """用不用句号、几个感叹号，分成几种人。"""
 
     if not ctx.texts:
-        return None
+        write_unavailable(ctx, out)
+        return
     floor = sample_min(ctx)
     ctx.declare_floor(floor)
     keys: List[str] = []
@@ -372,7 +291,8 @@ def _punct_persona(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         keys.append(key)
         vectors.append([counts.get(char, 0) * 1000.0 / chars for char in _PUNCT_FEATURES])
     if len(keys) < 4:
-        return None
+        write_people(ctx, out, {}, min_n=floor, absent=None)
+        return
     labels = _kmeans(vectors, 2)
     groups: Dict[int, List[int]] = defaultdict(list)
     for index, label in enumerate(labels):
@@ -385,81 +305,29 @@ def _punct_persona(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         loud = mean[_PUNCT_FEATURES.index("！")] + mean[_PUNCT_FEATURES.index("？")]
         calm = mean[_PUNCT_FEATURES.index("，")] + mean[_PUNCT_FEATURES.index("。")]
         names[label] = "感叹型" if loud >= calm else "平稳型"
-    rows: List[Dict[str, Any]] = []
-    for index, key in enumerate(keys):
-        label = labels[index]
-        rows.append(
-            {
-                "rank": index + 1,
-                "key": key,
-                "name": ctx.name_of(key),
-                "uin": ctx.uin_of(key),
-                "value": round(sum(vectors[index]), 3),
-                "display": names.get(label, "?"),
-                "label": names.get(label, "?"),
-            }
-        )
-    #: 台账：人格是类别不是量（sort="none"），v 恒 null；
-    #: 标签进 d 与 x；发言不够 floor 的人靠 min_n 写「数据不足」。
-    persona: Dict[str, str] = {keys[index]: names.get(labels[index], "?") for index in range(len(keys))}
-    ctx.offer(
-        {},
-        unit="",
-        min_n=floor,
-        text_of=lambda key: persona.get(key),
-        extra_of=lambda key: {"label": persona[key]} if key in persona else None,
-    )
-    rows.sort(key=lambda row: (-row["value"], ctx.sort_key(row["key"])))
-    for index, row in enumerate(rows):
-        row["rank"] = index + 1
-    counts = Counter(names.get(label, "?") for label in labels)
-    note = "17 种标点的每千字密度向量做 k-means（k=2）：%s；只算发言 ≥%d 条的人" % (
-        " / ".join("%s %d 人" % (name, value) for name, value in counts.most_common()),
-        floor,
-    )
-    return person_payload(rows, note=note)
+    persona = {keys[index]: names.get(labels[index], "?") for index in range(len(keys))}
+    vectors_by_pid = {pid: vectors[index] for index, pid in enumerate(keys)}
+    write_people(ctx, out, {}, unit="", min_n=floor,
+                 text_of=persona.get,
+                 extra_of=lambda pid: {"label": persona[pid], "vector": vectors_by_pid[pid]} if pid in persona else None)
+    counts = Counter(persona.values())
+    out.facts("main", note="17 种标点的每千字密度向量做 k-means（k=2）：%s；只算发言 ≥%d 条的人"
+              % (" / ".join("%s %d 人" % (name, count) for name, count in counts.most_common()), floor))
 
 
-@register_item("word.pairs", layer="wordpairs")
-def _pairs(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """拼词建议：哪两个词老挨在一起。
-
-    数据源 ``ctx.word_pairs`` 是流水线里 ``mine_word_pairs`` 产出的行（每行
-    ``{a, b, ab, freq, pmi, h_left, h_right, len_a, len_b, both_multi,
-    ``func_risk, examples, score}``），这里只做「行 → pairs 原语」的转换。
-    """
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_pairs(ctx, key), unit="条")
-
-
-    rows = list(ctx.word_pairs or [])
-    if not rows:
-        return None
-    pairs: List[Dict[str, Any]] = []
+@register_item("word.pairs", layer="wordpairs", native=True)
+def _pairs(ctx: InsightContext, out) -> None:
+    from app.declare.analysis import fingerprint
+    write_projection(ctx, out, lambda pid: _own_pairs(ctx, pid), unit="条")
+    rows = list(ctx.word_pairs or ())
     for row in rows:
-        left = str(row.get("a", ""))
-        right = str(row.get("b", ""))
-        joined = str(row.get("ab", "")) or (left + right)
-        freq = int(row.get("freq", 0) or 0)
-        pmi = float(row.get("pmi", 0.0) or 0.0)
-        pairs.append(
-            {
-                "a": left,
-                "b": right,
-                "ab": joined,
-                "value": freq,
-                "display": "%d 次 · PMI %.2f · 合并后「%s」" % (freq, pmi, joined),
-                "score": float(row.get("score", 0.0) or 0.0),
-            }
-        )
-    if not pairs:
-        return None
-    return pairs_payload(
-        pairs,
-        unit="次",
-        note="按 PMI + 左右熵筛出的拼词建议；合并后词表里就会多出这个词",
-    )
+        left, right = str(row.get("a", "")), str(row.get("b", ""))
+        joined = str(row.get("ab", "")) or left+right
+        out.group("main", fingerprint([left, right, joined]), v=int(row.get("freq", 0) or 0),
+                  x={"a": left, "b": right, "ab": joined, "pmi": float(row.get("pmi", 0) or 0),
+                  "score": float(row.get("score", 0) or 0)})
+    if rows:
+        out.facts("main", note="按 PMI + 左右熵筛出的拼词建议；合并后词表里就会多出这个词")
 
 
 def _own_emoji_pos(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[str], Optional[Dict[str, Any]], Optional[int]]]:

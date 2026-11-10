@@ -4,7 +4,7 @@ from math import floor
 import re
 
 from ...declare.rules import merge_rules
-from ..names import extra_names
+from ..names import extra_names, extra_display
 
 
 def numeric(value):
@@ -131,11 +131,11 @@ def row_payload(row, output):
     elif payload.get("state") == "not_applicable":
         payload["display"] = note or "不适用"
     else:
-        payload["display"] = note or display(payload.get("value"), output.format)
+        payload["display"] = note or extra_display(payload, output) or display(payload.get("value"), output.format)
         if not note:
             for field, fmt in output.format.get("details", ()):
                 if field in payload:
-                    payload["display"] += " · " + fmt.get("prefix", "") + display(payload[field], fmt)
+                    payload["display"] += " · " + fmt.get("prefix", "") + display(payload[field], fmt) + fmt.get("suffix", "")
     return payload
 
 
