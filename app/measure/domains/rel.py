@@ -7,20 +7,16 @@ import bisect
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..people import write_people, write_unavailable
+from ..people import write_people, write_unavailable, write_projection
 
 from ..context import (
     InsightContext,
-    fmt_num,
-    keyed_rows,
-    pairs_payload,
-    rank_payload,
     ratio,
     register_item,
     sample_min,
 )
 
-from ..projection import hand
+from app.declare.analysis import fingerprint
 
 #: 被 @ 之后这么多秒没说话，算「被无视」一次（§1.12 第 089 项：30 分钟）。
 IGNORED_SECONDS = 1800
@@ -115,10 +111,10 @@ def _ignored(ctx: InsightContext, out) -> None:
         for key, value in received.items()
         if value >= floor
     }
+    write_people(ctx, out, scored, unit="%", fmt=lambda value: "%.1f%%" % (value*100),
+                 min_n=floor, n_of=lambda pid: received.get(pid, 0))
     if not scored:
-        write_unavailable(ctx, out)
         return
-    write_people(ctx, out, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), min_n=floor, n_of=lambda key: received.get(key, 0))
     overall = ratio(sum(ignored.values()), sum(received.values()))
     note = "被 @ 之后 %d 分钟内没说话，算被无视一次；全群平均 %.1f%%" % (
         ctx.param('threshold.rel.ignored_seconds') // 60,
@@ -215,206 +211,105 @@ def _reply_tendency(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=len(scored))
 
 
-@register_item("rel.closest", layer="stats")
-def _closest(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """互相回复最多的一对。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_closest(ctx, key), unit="次")
-
-
-    rows = ctx.pair_rows(ctx.pair_edges, top=20, unit="次")
-    if not rows:
-        return None
-    note = "@ 与回复合并计权；双向合计后按次数排"
-    return pairs_payload(rows, unit="次", note=note)
+def _pairs(out, edges):
+    merged = Counter()
+    for (left, right), value in edges.items():
+        if left != right:
+            merged[tuple(sorted((left, right)))] += value
+    for (left, right), value in merged.items():
+        out.group("main", fingerprint([left, right]), v=value, x={"a": left, "b": right})
+    return merged
 
 
-@register_item("rel.oneArrow", layer="stats")
-def _one_arrow(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """我总找你、你从不理我。"""
+@register_item("rel.closest", layer="stats", native=True)
+def _closest(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_closest(ctx, pid), unit="次")
+    if _pairs(out, ctx.pair_edges):
+        out.facts("main", note="@ 与回复合并计权；双向合计后按次数排")
 
-    rows: List[Dict[str, Any]] = []
+
+@register_item("rel.oneArrow", layer="stats", native=True)
+def _one_arrow(ctx: InsightContext, out) -> None:
+    best, targets = {}, {}
     for (source, target), value in ctx.pair_edges.items():
-        if source == target or value < ctx.param('threshold.rel.one_arrow_min'):
+        if source == target or value < ctx.param("threshold.rel.one_arrow_min"):
             continue
         back = ctx.pair_edges.get((target, source), 0)
-        if back and value < ctx.param('threshold.rel.one_arrow_factor') * back:
+        if back and value < ctx.param("threshold.rel.one_arrow_factor")*back:
             continue
-        rows.append(
-            {
-                "from": source,
-                "fromName": ctx.name_of(source),
-                "to": target,
-                "toName": ctx.name_of(target),
-                "value": value,
-                "display": "%d 次（对方回 %d 次）" % (value, back),
-                "back": back,
-            }
-        )
-    #: 台账是「人 -> 他最强的那一条单向边」：配对的另一半进 x。
-    best: Dict[str, float] = {}
-    best_to: Dict[str, Dict[str, Any]] = {}
-    for row in rows:
-        key = row["from"]
-        if key not in best or row["value"] > best[key]:
-            best[key] = float(row["value"])
-            best_to[key] = {"to": row["to"], "toName": row["toName"], "back": row["back"]}
-    ctx.offer(best, unit="次", extra_of=lambda key: best_to.get(key))
-    if not rows:
-        return None
-    rows.sort(key=lambda row: (-row["value"], ctx.sort_key(row["from"])))
-    rows = rows
-    for index, row in enumerate(rows):
-        row["rank"] = index + 1
-    note = "单向 ≥%d 次，且至少是对方向的 %.0f 倍" % (ctx.param('threshold.rel.one_arrow_min'), ctx.param('threshold.rel.one_arrow_factor'))
-    return pairs_payload(rows, unit="次", note=note)
+        out.group("main", fingerprint([source, target]), v=value, x={"from": source, "to": target, "back": back})
+        if source not in best or value > best[source]:
+            best[source], targets[source] = value, {"to": target, "back": back}
+    write_people(ctx, out, best, unit="次", extra_of=targets.get)
+    if best:
+        out.facts("main", note="单向 ≥%d 次，且至少是对方向的 %.0f 倍"
+                  % (ctx.param("threshold.rel.one_arrow_min"), ctx.param("threshold.rel.one_arrow_factor")))
 
 
-@register_item("rel.intimate", layer="stats")
-def _intimate(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """两个人抢着说话、间隔极短。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_intimate(ctx, key), unit="次")
-
-
-    counts: Counter = Counter()
+@register_item("rel.intimate", layer="stats", native=True)
+def _intimate(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_intimate(ctx, pid), unit="次")
+    counts = Counter()
     for index in range(1, ctx.n):
-        left = ctx.keys[index - 1]
-        right = ctx.keys[index]
-        if not left or not right or left == right:
-            continue
-        if ctx.ts[index] - ctx.ts[index - 1] > ctx.param('threshold.rel.intimate_seconds') * 1000:
-            continue
-        counts[(left, right) if left < right else (right, left)] += 1
-    rows = ctx.pair_rows(counts, top=20, unit="次")
-    if not rows:
-        return None
-    note = "两个人交替发言、相邻两条间隔 ≤%d 秒的次数" % ctx.param('threshold.rel.intimate_seconds')
-    return pairs_payload(rows, unit="次", note=note)
+        left, right = ctx.keys[index-1], ctx.keys[index]
+        if left and right and left != right and ctx.ts[index]-ctx.ts[index-1] <= ctx.param("threshold.rel.intimate_seconds")*1000:
+            counts[tuple(sorted((left, right)))] += 1
+    if _pairs(out, counts):
+        out.facts("main", note="两个人交替发言、相邻两条间隔 ≤%d 秒的次数" % ctx.param("threshold.rel.intimate_seconds"))
 
 
-@register_item("rel.interact", layer="stats")
-def _interact(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """戳来戳去最多的一对。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_interact(ctx, key), unit="次")
-
-
-    rows = ctx.pair_rows(_interact_pairs(ctx), top=20, unit="次")
-    if not rows:
-        return None
-    note = "互动动作（戳一戳、拍一拍…）的发起与受者合并计权"
-    return pairs_payload(rows, unit="次", note=note)
+@register_item("rel.interact", layer="stats", native=True)
+def _interact(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_interact(ctx, pid), unit="次")
+    if _pairs(out, _interact_pairs(ctx)):
+        out.facts("main", note="互动动作（戳一戳、拍一拍…）的发起与受者合并计权")
 
 
-@register_item("rel.hobby", layer="stats")
-def _hobby(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """两个人的 @ 对象重叠得最多。"""
-
-    out: Dict[str, set] = defaultdict(set)
+@register_item("rel.hobby", layer="stats", native=True)
+def _hobby(ctx: InsightContext, out) -> None:
+    targets = defaultdict(set)
     for (source, target), value in ctx.pair_edges.items():
         if source != target and value >= 2:
-            out[source].add(target)
-    active = sorted(ctx.per, key=lambda key: (-ctx.per[key].count, ctx.sort_key(key)))[:ctx.param('threshold.rel.hobby_top')]
-    candidates = [key for key in active if len(out.get(key, ())) >= ctx.param('threshold.rel.hobby_min_edges')]
+            targets[source].add(target)
+    active = sorted(ctx.per, key=lambda pid: (-ctx.per[pid].count, ctx.sort_key(pid)))[:ctx.param("threshold.rel.hobby_top")]
+    candidates = [pid for pid in active if len(targets.get(pid, ())) >= ctx.param("threshold.rel.hobby_min_edges")]
     if len(candidates) < 2:
-        return None
-    rows: List[Dict[str, Any]] = []
-    for left_index in range(len(candidates)):
-        left = candidates[left_index]
-        left_set = out[left]
-        for right_index in range(left_index + 1, len(candidates)):
-            right = candidates[right_index]
-            right_set = out[right]
-            shared = left_set & right_set
+        write_unavailable(ctx, out)
+        return
+    best, partners = {}, {}
+    for index, left in enumerate(candidates):
+        for right in candidates[index+1:]:
+            shared = targets[left] & targets[right]
             if not shared:
                 continue
-            union = len(left_set | right_set)
-            score = ratio(len(shared), union)
-            rows.append(
-                {
-                    "from": left,
-                    "fromName": ctx.name_of(left),
-                    "to": right,
-                    "toName": ctx.name_of(right),
-                    "value": score,
-                    "display": "%.2f（%d 个共同对象）" % (score, len(shared)),
-                    "shared": sorted(ctx.name_of(key) for key in shared)[:5],
-                }
-            )
-    #: 台账是「人 -> 和他最像的那一个」，配对另一半进 x。
-    best_hobby: Dict[str, float] = {}
-    best_pair: Dict[str, Dict[str, Any]] = {}
-    for row in rows:
-        for me, other in ((row["from"], row["to"]), (row["to"], row["from"])):
-            if me not in best_hobby or row["value"] > best_hobby[me]:
-                best_hobby[me] = row["value"]
-                best_pair[me] = {"with": other, "withName": ctx.name_of(other)}
-    ctx.offer(best_hobby, unit="", extra_of=lambda key: best_pair.get(key))
-    if not rows:
-        return None
-    rows.sort(key=lambda row: (-row["value"], ctx.sort_key(row["from"])))
-    rows = rows
-    for index, row in enumerate(rows):
-        row["rank"] = index + 1
-    note = "只比发言最多的 %d 人，且 @ 对象 ≥%d 个才参与；相似度 = 共同对象 ÷ 并集" % (
-        ctx.param('threshold.rel.hobby_top'),
-        ctx.param('threshold.rel.hobby_min_edges'),
-    )
-    return pairs_payload(rows, unit="", note=note)
+            score = ratio(len(shared), len(targets[left] | targets[right]))
+            out.group("main", fingerprint([left, right]), v=score,
+                      x={"from": left, "to": right, "sharedPids": sorted(shared), "sharedCount": len(shared)})
+            for me, other in ((left, right), (right, left)):
+                if me not in best or score > best[me]:
+                    best[me], partners[me] = score, {"with": other}
+    write_people(ctx, out, best, extra_of=partners.get)
+    if best:
+        out.facts("main", referencePeople=candidates,
+                  note="只比发言最多的 %d 人，且 @ 对象 ≥%d 个才参与；相似度 = 共同对象 ÷ 并集"
+                  % (ctx.param("threshold.rel.hobby_top"), ctx.param("threshold.rel.hobby_min_edges")))
 
 
-@register_item("rel.cold", layer="stats", attach=True)
-def _cold(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """话很多但没人接的人。"""
-
-    ctx.declare_floor(ctx.param('threshold.rel.tendency_min_messages'))
-    interactions = _interact_pairs(ctx)
-    received: Counter = Counter()
-    for (_source, target), value in interactions.items():
+@register_item("rel.cold", layer="stats", attach=True, native=True)
+def _cold(ctx: InsightContext, out) -> None:
+    minimum = ctx.param("threshold.rel.tendency_min_messages")
+    received = Counter()
+    for (_, target), value in _interact_pairs(ctx).items():
         received[target] += value
-    cold: List[str] = []
-    for key, bucket in ctx.per.items():
-        if bucket.count < ctx.param('threshold.rel.tendency_min_messages'):
-            continue
-        if bucket.replied or bucket.at_received or received.get(key, 0):
-            continue
-        cold.append(key)
-    #: 台账口径：「是不是冷落者」是布尔事实，值给 1/0，条数进 x；
-    #: 门槛（发言 ≥%d 条）走 min_n，样本不够的人写「数据不足」而不是「不冷」。
-    cold_flags: Dict[str, float] = {}
-    cold_detail: Dict[str, Dict[str, Any]] = {}
-    cold_set = set(cold)
-    for key in ctx.per:
-        cold_flags[key] = 1.0 if key in cold_set else 0.0
-        if key in cold_set:
-            cold_detail[key] = {"count": ctx.count_of(key)}
-    ctx.offer(
-        cold_flags,
-        unit="",
-        min_n=ctx.param('threshold.rel.tendency_min_messages'),
-        fmt=lambda value: "是" if value else "否",
-        extra_of=lambda key: cold_detail.get(key),
-    )
-    if not cold:
-        return None
-    cold.sort(key=lambda key: (-ctx.count_of(key), ctx.sort_key(key)))
-    rows = [
-        {
-            "rank": index + 1,
-            "key": key,
-            "name": ctx.name_of(key),
-            "uin": ctx.uin_of(key),
-            "value": ctx.count_of(key),
-            "display": fmt_num(ctx.count_of(key), " 条"),
-        }
-        for index, key in enumerate(cold)
-    ]
-    note = "发言 ≥%d 条，但被回复、被 @、被互动都是 0；共 %d 人" % (ctx.param('threshold.rel.tendency_min_messages'), len(cold))
-    return rank_payload(rows, unit="条", note=note, total=len(cold))
+    flags, details = {}, {}
+    for pid, bucket in ctx.per.items():
+        cold = bucket.count >= minimum and not bucket.replied and not bucket.at_received and not received.get(pid, 0)
+        flags[pid] = 1.0 if cold else 0.0
+        if cold:
+            details[pid] = {"count": bucket.count}
+    write_people(ctx, out, flags, min_n=minimum, fmt=lambda value: "是" if value else "否", extra_of=details.get)
+    if details:
+        out.facts("main", note="发言 ≥%d 条，但被回复、被 @、被互动都是 0；共 %d 人" % (minimum, len(details)), total=len(details))
 
 
 def _partner_best(
@@ -442,9 +337,8 @@ def _own_closest(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[
     value, partner = _partner_best(ctx, key, ctx.pair_edges)
     if not partner:
         return (0, "", None, 0)
-    label = "和 %s 共 %d 次" % (ctx.name_of(partner), value)
-    extra = {"partner": partner, "partnerName": ctx.name_of(partner), "total": value}
-    return (value, label, extra, value)
+    extra = {"partner": partner, "total": value}
+    return (value, None, extra, value)
 
 
 def _own_intimate(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[str], Optional[Dict[str, Any]], Optional[int]]]:
@@ -466,9 +360,8 @@ def _own_intimate(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional
         return (0, "", None, 0)
     pair, value = min(counts.items(), key=lambda kv: (-kv[1], kv[0][0], kv[0][1]))
     partner = pair[1] if pair[0] == key else pair[0]
-    label = "和 %s 交替 %d 次" % (ctx.name_of(partner), value)
-    extra = {"partner": partner, "partnerName": ctx.name_of(partner), "total": value}
-    return (value, label, extra, value)
+    extra = {"partner": partner, "total": value}
+    return (value, None, extra, value)
 
 
 def _own_interact(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[str], Optional[Dict[str, Any]], Optional[int]]]:
@@ -477,6 +370,5 @@ def _own_interact(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional
     value, partner = _partner_best(ctx, key, _interact_pairs(ctx))
     if not partner:
         return (0, "", None, 0)
-    label = "和 %s 互动 %d 次" % (ctx.name_of(partner), value)
-    extra = {"partner": partner, "partnerName": ctx.name_of(partner), "total": value}
-    return (value, label, extra, value)
+    extra = {"partner": partner, "total": value}
+    return (value, None, extra, value)

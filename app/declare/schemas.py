@@ -95,6 +95,23 @@ for _domain, _ids in {
         _SCHEMAS[f"{_domain}.{_id}/main"] = OutputSchema(facts=obj(note=TEXT), detail=CHECK)
 
 _SCHEMAS.update({
+    "rel.closest/main": OutputSchema(obj(a=PERSON, b=PERSON), facts=obj(note=TEXT)),
+    "rel.closest/personal": OutputSchema(obj(partner=PERSON, total=INTEGER), facts=EMPTY),
+    "rel.intimate/main": OutputSchema(obj(a=PERSON, b=PERSON), facts=obj(note=TEXT)),
+    "rel.intimate/personal": OutputSchema(obj(partner=PERSON, total=INTEGER), facts=EMPTY),
+    "rel.interact/main": OutputSchema(obj(a=PERSON, b=PERSON), facts=obj(note=TEXT)),
+    "rel.interact/personal": OutputSchema(obj(partner=PERSON, total=INTEGER), facts=EMPTY),
+    "rel.oneArrow/main": OutputSchema(obj(**{"from": PERSON, "to": PERSON}, back=INTEGER), facts=obj(note=TEXT)),
+    "rel.oneArrow/personal": OutputSchema(obj(to=PERSON, back=INTEGER), facts=EMPTY),
+    "rel.hobby/main": OutputSchema(obj(**{"from": PERSON, "to": PERSON}, sharedPids=seq(PERSON), sharedCount=INTEGER), facts=obj(note=TEXT, referencePeople=seq(PERSON))),
+    "rel.hobby/personal": OutputSchema(obj(**{"with": PERSON}), facts=EMPTY),
+    "rel.cold/main": OutputSchema(obj(count=INTEGER)),
+    "person.twin/main": OutputSchema(obj(**{"from": PERSON, "to": PERSON}), facts=obj(note=TEXT, referencePeople=seq(PERSON), means=seq(NUMBER, 9), deviations=seq(NUMBER, 9))),
+    "person.twin/personal": OutputSchema(obj(like=PERSON, vector=seq(NUMBER, 9)), facts=EMPTY),
+    "person.rename/main": OutputSchema(obj(names=seq(TEXT), eligible=BOOLEAN, messageCount=INTEGER), facts=obj(note=TEXT)),
+    "person.air/main": OutputSchema(obj(count=INTEGER, days=INTEGER), facts=obj(note=TEXT)),
+    "person.roster/main": OutputSchema(obj(chars=INTEGER, days=INTEGER, first=TEXT, first_ts=INTEGER, aliases=seq(TEXT), title=TEXT), facts=obj(note=TEXT)),
+    "person.avatar/main": OutputSchema(obj(uin=TEXT, hasAddress=BOOLEAN), facts=obj(note=TEXT)),
     "pack.inventory/main": OutputSchema(facts=obj(note=TEXT), detail=obj(label=TEXT, ok=BOOLEAN, share=NUMBER)),
     "pack.top/main": OutputSchema(obj(label=TEXT, users=INTEGER, members=seq(PERSON), bytes=INTEGER, first_ts=INTEGER)),
     "pack.top/personal": OutputSchema(obj(md5=TEXT, distinct=INTEGER, total=INTEGER), facts=EMPTY),

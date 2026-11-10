@@ -138,6 +138,12 @@ def apply_analysis_privacy(analysis, policy, schemas):
                     if schema.role(field) == "person_name" and field in raw["x"]:
                         transformed["x"][field] = aliases[owner]
                         identities[raw["x"][field]] = aliases[owner]
+                if schema.person_keys:
+                    for field in ("names", "aliases"):
+                        previous = raw["x"].get(field)
+                        if schema.role(field) == "person_name" and isinstance(previous, list):
+                            transformed["x"][field] = [aliases[owner] for _ in previous]
+                            identities.update({name: aliases[owner] for name in previous if isinstance(name, str) and name})
         if "d" in transformed:
             text = transformed["d"]
             text = _replace_known(text, identities)
