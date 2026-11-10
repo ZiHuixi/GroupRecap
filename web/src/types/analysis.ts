@@ -77,10 +77,49 @@ export interface AnalysisBlocks {
   blocks: Record<string, Record<string, Record<string, JsonValue>>>
   diagnostics: { itemId: string; outputId?: string; code: string }[]
 }
+export interface AnalysisPersonItem {
+  itemId: string
+  outputId: string
+  name: string
+  unit: string
+  prim: Primitive
+  domain: string
+  domainName: string
+  tier: string
+  sort: 'asc' | 'desc' | 'absdesc' | 'none'
+  minN: number
+  desc: string
+  designUnit: string
+  note: string
+}
+export interface AnalysisRank {
+  rank: number | null
+  of: number
+  avg: number
+}
+export interface AnalysisPersonGroup {
+  name: string
+  id: string
+  range: string[]
+  selectedRange: string[]
+  days: number
+  selectedDays: number
+  totalMessages: number
+  scopeMessages: number
+  analyzedMessages: number
+  people: number
+}
 export interface AnalysisPerson {
   analysisId: string
+  addressing: 'uin' | 'alias'
   person: Member
   cells: Record<string, Record<string, Cell | { state: 'not_computed' | 'skipped' | 'failed' | 'no_result'; reasonCode?: string }>>
+  items: AnalysisPersonItem[]
+  rankings: Record<string, Record<string, AnalysisRank>>
+  shape: { hour?: number[]; week?: number[] }
+  group: AnalysisPersonGroup
+  groupItems: Record<string, Record<string, JsonValue>>
+  diagnostics: { itemId: string; outputId: string; code: string; message?: string }[]
 }
 export interface ParameterSpec {
   key: string

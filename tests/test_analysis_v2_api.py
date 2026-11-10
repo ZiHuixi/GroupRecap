@@ -53,7 +53,22 @@ def test_native_upload_reanalysis_and_read_views(tmp_path):
         pid = first["roster"][0]["pid"]
         person = client.get(f"/api/analysis/{first_id}/person/{pid}")
         assert person.status_code == 200
-        assert "main" in person.json()["cells"]["msg.count"]
+        person_view = person.json()
+        assert "main" in person_view["cells"]["msg.count"]
+        assert len(person_view["items"]) == 165
+        assert person_view["items"][0]["itemId"] == "time.rhythm"
+        assert all({"itemId", "outputId", "domainName", "sort", "minN"} <= set(row)
+                   for row in person_view["items"])
+        assert len(person_view["shape"]["hour"]) == 24
+        assert len(person_view["shape"]["week"]) == 7
+        assert person_view["groupItems"]
+        assert person_view["group"]["people"] == len(first["roster"])
+        assert person_view["rankings"]["msg.count"]["main"]["rank"] >= 1
+        roster = client.get(f"/api/analysis/{first_id}/roster").json()
+        assert roster["addressing"] == first["addressing"]
+        assert roster["group"]["analyzedMessages"] == first["group"]["analyzedMessages"]
+        assert [row["pid"] for row in roster["roster"]] == [
+            row["pid"] for row in sorted(first["roster"], key=lambda row: (-row["messages"], row["pid"]))]
         params = client.get(f"/api/analysis/{first_id}/params/time.night").json()
         assert params["itemId"] == "time.night"
         assert params["values"]["night.start_hour"] == 0
