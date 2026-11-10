@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from collections import Counter
 
 from .options import options_for
 from ..declare.input_settings import input_settings as normalize_input_settings
@@ -54,6 +55,7 @@ class Preprocessing:
         self._member_scope = None
         self.graph = SourceGraph({
             "messages": self.messages, "texts": self.texts,
+            "bot_population": self.bot_population,
             "known_words": self.segmenter, "tokens": self.tokens,
             "word_freq": self.words,
             "chains": self.chains, "repeats": self.repeats,
@@ -78,6 +80,17 @@ class Preprocessing:
 
     def texts(self, parents, values):
         return [m.text for m in parents["messages"].kept if m.text]
+
+    def bot_population(self, parents, values):
+        # Compare the same date/member/type scope on both sides. Temporarily
+        # keeping bots changes only this explicit diagnostic population.
+        selected = dict(self.input_settings["filters"], drop_bots=False)
+        for key in ("exclude_uins", "only_uins"):
+            selected[key] = frozenset(selected[key])
+        messages, _stats = apply_filters(self.scoped, self.identity, FilterRules(**selected))
+        counts = Counter(self.identity.key_of(message.sender) for message in messages)
+        bots = {candidate.key for candidate in parents["messages"].bots}
+        return {"counts": dict(counts), "botKeys": sorted(bots & counts.keys())}
 
     def segmenter(self, parents, values):
         options = options_for("segment", SegmentOptions, values)
@@ -195,6 +208,7 @@ class Preprocessing:
             known_words=tokens.segmenter.known_words if tokens else sources["known_words"].known_words if "known_words" in sources else None,
             all_messages=self.export.messages, events=events, scoped=self.scoped, export=self.export, filter_stats=bundle.stats,
             bot_keys=[bot.key for bot in bundle.bots], bot_senders=bundle.bots,
+            bot_population=sources.get("bot_population"),
             hidden_keys=tuple(excluded),
             start_ms=self.input_settings["startMs"] or min(stamps, default=0),
             end_ms=self.input_settings["endMs"] or max(stamps, default=0),

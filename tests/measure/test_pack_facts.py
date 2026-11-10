@@ -22,8 +22,8 @@ def test_complete_propagation_counts_and_favorite_thresholds(tmp_path, monkeypat
     import app.measure.domains.pack as domain
     def forbidden(*args, **kwargs):
         raise AssertionError("Sticker observations must not construct a ledger or payload")
-    monkeypatch.setattr(InsightContext, "offer", forbidden)
-    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden)
+    monkeypatch.setattr(InsightContext, "offer", forbidden, raising=False)
+    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden, raising=False)
     assert not hasattr(domain, "hand")
     start = stamp("2026-01-01T09:00:00")
     messages = [msg(msg_id=str(index), seq=index+1, ts=start+index*1000, sender=user("10001", "同名"),

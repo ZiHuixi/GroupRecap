@@ -73,7 +73,7 @@ def _image_total(ctx: InsightContext) -> int:
     return sum(1 for _index, resource in _iter_resources(ctx) if resource.kind == "image")
 
 
-@register_item("media.hotImage", layer="stats", attach=True, native=True)
+@register_item('media.hotImage')
 def _hot_image(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_hot_image(ctx, pid), unit="次")
     counts, senders = Counter(), defaultdict(Counter)
@@ -90,7 +90,7 @@ def _hot_image(ctx: InsightContext, out) -> None:
         out.facts("main", note="按 md5 去重：%d 张图里 %d 张被发过不止一次" % (len(counts), len(repeated)), total=len(repeated))
 
 
-@register_item("media.space", layer="stats", attach=True, native=True)
+@register_item('media.space')
 def _space(ctx: InsightContext, out) -> None:
     """按人算存储占用。"""
 
@@ -117,7 +117,7 @@ def _space(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=positive_count)
 
 
-@register_item("media.cards", layer="stats", native=True)
+@register_item('media.cards')
 def _cards(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_cards(ctx, pid), unit="条")
     counts = Counter(_app_of(message.card_url) for message in ctx.messages if message.card_title or message.card_url)
@@ -127,7 +127,7 @@ def _cards(ctx: InsightContext, out) -> None:
         out.facts("main", note="按卡片链接的域名归类；解析不出域名的都算「其他」", total=sum(counts.values()))
 
 
-@register_item("media.links", layer="stats", native=True)
+@register_item('media.links')
 def _links(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_links(ctx, pid), unit="条")
     counts = Counter()
@@ -145,7 +145,7 @@ def _links(ctx: InsightContext, out) -> None:
         out.facts("main", note="卡片链接与资源 URL 共 %d 个域名" % len(counts), total=sum(counts.values()))
 
 
-@register_item("media.biggest", layer="stats", native=True)
+@register_item('media.biggest')
 def _biggest(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_biggest(ctx, pid), unit="B", fmt=human_bytes)
     best = None
@@ -158,7 +158,7 @@ def _biggest(ctx: InsightContext, out) -> None:
         out.facts("main", note="全年单张图体积最大的一条；图片总数 %d 张" % _image_total(ctx))
 
 
-@register_item("media.dedup", layer="stats", native=True)
+@register_item('media.dedup')
 def _dedup(ctx: InsightContext, out) -> None:
     total, distinct = 0, set()
     for _, resource in _iter_resources(ctx):
@@ -175,7 +175,7 @@ def _dedup(ctx: InsightContext, out) -> None:
         out.detail("main", key, v=value, x={"label": label})
 
 
-@register_item("media.shareTitles", layer="stats", native=True)
+@register_item('media.shareTitles')
 def _share_titles(ctx: InsightContext, out) -> None:
     counts = Counter(message.card_title.strip() for message in ctx.messages if message.card_title.strip())
     for title, count in counts.items():
@@ -184,7 +184,7 @@ def _share_titles(ctx: InsightContext, out) -> None:
         out.facts("main", note="卡片标题去重 %d 个、共 %d 次分享" % (len(counts), sum(counts.values())))
 
 
-@register_item("media.spaceTrend", layer="stats", native=True)
+@register_item('media.spaceTrend')
 def _space_trend(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_space_trend(ctx, pid), unit="MB", fmt=lambda value: "%.2f MB" % value)
     by_month = Counter()
@@ -197,7 +197,7 @@ def _space_trend(ctx: InsightContext, out) -> None:
         out.facts("main", note="按资源体积合计 %s" % human_bytes(sum(by_month.values())))
 
 
-@register_item("media.fileTypes", layer="stats", native=True)
+@register_item('media.fileTypes')
 def _file_types(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_file_types(ctx, pid), unit="个")
     by_group, by_ext = Counter(), Counter()
@@ -213,7 +213,7 @@ def _file_types(ctx: InsightContext, out) -> None:
                   note="扩展名前六：%s" % "、".join("%s %d" % (ext, count) for ext, count in by_ext.most_common(6)))
 
 
-@register_item("media.imageCount", layer="stats", attach=True, native=True)
+@register_item('media.imageCount')
 def _image_count(ctx: InsightContext, out) -> None:
     """谁发的图最多。"""
 
@@ -230,7 +230,7 @@ def _image_count(ctx: InsightContext, out) -> None:
     out.facts("main", note="全群 %d 张图（按 md5 去重后 %d 张，见「同一张图被反复发」）" % (total, len({r.md5 for _i, r in _iter_resources(ctx) if r.kind == "image" and r.md5})), total=positive_count)
 
 
-@register_item("media.fileSize", layer="stats", attach=True, native=True)
+@register_item('media.fileSize')
 def _file_size(ctx: InsightContext, out) -> None:
     biggest, names = {}, {}
     for index, resource in _iter_resources(ctx):

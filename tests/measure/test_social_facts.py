@@ -24,9 +24,9 @@ def test_social_network_facts_match_original_topology_and_keep_all_community_mem
     assert all(runtime.load_calculators()[key].direct_emit for key in items)
     def forbidden(*args, **kwargs):
         raise AssertionError("Social calculation called a presentation or ledger builder")
-    monkeypatch.setattr(InsightContext, "offer", forbidden)
-    monkeypatch.setattr(InsightContext, "pair_rows", forbidden)
-    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden)
+    monkeypatch.setattr(InsightContext, "offer", forbidden, raising=False)
+    monkeypatch.setattr(InsightContext, "pair_rows", forbidden, raising=False)
+    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden, raising=False)
     snapshot = session.run("social-facts", item_ids=items)
     assert all(row["status"] == "ok" for row in snapshot["results"].values()), session.engine.errors
     before = deepcopy(snapshot)

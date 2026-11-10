@@ -79,7 +79,7 @@ def _interact_pairs(ctx: InsightContext) -> Counter:
     return pairs
 
 
-@register_item("rel.ignored", layer="stats", attach=True, native=True)
+@register_item('rel.ignored')
 def _ignored(ctx: InsightContext, out) -> None:
     """被 @ 了却半天不接话的人。"""
 
@@ -123,7 +123,7 @@ def _ignored(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=sum(received.values()))
 
 
-@register_item("rel.chain", layer="stats", attach=True, native=True)
+@register_item('rel.chain')
 def _chain(ctx: InsightContext, out) -> None:
     """逮住一个人连着回。"""
 
@@ -145,7 +145,7 @@ def _chain(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=sum(chains.values()))
 
 
-@register_item("rel.selfReply", layer="stats", attach=True, native=True)
+@register_item('rel.selfReply')
 def _self_reply(ctx: InsightContext, out) -> None:
     """自己回复自己。"""
 
@@ -166,7 +166,7 @@ def _self_reply(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=sum(counts.values()))
 
 
-@register_item("rel.pet", layer="stats", attach=True, native=True)
+@register_item('rel.pet')
 def _pet(ctx: InsightContext, out) -> None:
     """被 @ 和被互动最多的人（群宠）。"""
 
@@ -193,7 +193,7 @@ def _pet(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=len(scored))
 
 
-@register_item("rel.replyTendency", layer="stats", attach=True, native=True)
+@register_item('rel.replyTendency')
 def _reply_tendency(ctx: InsightContext, out) -> None:
     """说话的人里，谁最爱用「回复」。"""
 
@@ -221,14 +221,14 @@ def _pairs(out, edges):
     return merged
 
 
-@register_item("rel.closest", layer="stats", native=True)
+@register_item('rel.closest')
 def _closest(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_closest(ctx, pid), unit="次")
     if _pairs(out, ctx.pair_edges):
         out.facts("main", note="@ 与回复合并计权；双向合计后按次数排")
 
 
-@register_item("rel.oneArrow", layer="stats", native=True)
+@register_item('rel.oneArrow')
 def _one_arrow(ctx: InsightContext, out) -> None:
     best, targets = {}, {}
     for (source, target), value in ctx.pair_edges.items():
@@ -246,7 +246,7 @@ def _one_arrow(ctx: InsightContext, out) -> None:
                   % (ctx.param("threshold.rel.one_arrow_min"), ctx.param("threshold.rel.one_arrow_factor")))
 
 
-@register_item("rel.intimate", layer="stats", native=True)
+@register_item('rel.intimate')
 def _intimate(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_intimate(ctx, pid), unit="次")
     counts = Counter()
@@ -258,14 +258,14 @@ def _intimate(ctx: InsightContext, out) -> None:
         out.facts("main", note="两个人交替发言、相邻两条间隔 ≤%d 秒的次数" % ctx.param("threshold.rel.intimate_seconds"))
 
 
-@register_item("rel.interact", layer="stats", native=True)
+@register_item('rel.interact')
 def _interact(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_interact(ctx, pid), unit="次")
     if _pairs(out, _interact_pairs(ctx)):
         out.facts("main", note="互动动作（戳一戳、拍一拍…）的发起与受者合并计权")
 
 
-@register_item("rel.hobby", layer="stats", native=True)
+@register_item('rel.hobby')
 def _hobby(ctx: InsightContext, out) -> None:
     targets = defaultdict(set)
     for (source, target), value in ctx.pair_edges.items():
@@ -295,7 +295,7 @@ def _hobby(ctx: InsightContext, out) -> None:
                   % (ctx.param("threshold.rel.hobby_top"), ctx.param("threshold.rel.hobby_min_edges")))
 
 
-@register_item("rel.cold", layer="stats", attach=True, native=True)
+@register_item('rel.cold')
 def _cold(ctx: InsightContext, out) -> None:
     minimum = ctx.param("threshold.rel.tendency_min_messages")
     received = Counter()

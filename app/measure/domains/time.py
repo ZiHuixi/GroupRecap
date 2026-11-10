@@ -56,7 +56,7 @@ def _densest_window(counts: Counter) -> Tuple[int, int, int]:
     return best
 
 
-@register_item("time.rhythm", layer="stats", native=True)
+@register_item('time.rhythm')
 def _rhythm(ctx: InsightContext, out) -> None:
     """把每个人的作息归成晨型 / 夜型 / 双峰 / 全天 / 脉冲。
 
@@ -110,7 +110,7 @@ def _norm(vector: Sequence[float]) -> List[float]:
     return [value / total for value in vector]
 
 
-@register_item("time.night", layer="stats", attach=True, native=True)
+@register_item('time.night')
 def _night(ctx: InsightContext, out) -> None:
     """0–5 点发言占个人总条数的比例。"""
 
@@ -125,7 +125,7 @@ def _night(ctx: InsightContext, out) -> None:
               (share * 100.0, ctx.param("night.start_hour"), ctx.param("night.end_hour")), total=positive)
 
 
-@register_item("time.weekend", layer="stats", attach=True, native=True)
+@register_item('time.weekend')
 def _weekend(ctx: InsightContext, out) -> None:
     """周末偏移：个人周末发言占比 vs 全群周末占比。"""
 
@@ -163,7 +163,7 @@ def _weekend(ctx: InsightContext, out) -> None:
     out.facts("main", note="全群周末占比 %.1f%%（%s）" % (group_weekend * 100.0, note), total=len(scored))
 
 
-@register_item("time.golden", layer="stats", native=True)
+@register_item('time.golden')
 def _golden(ctx: InsightContext, out) -> None:
     """全群最密集的 15 分钟是哪一段。
 
@@ -201,7 +201,7 @@ def _own_golden(ctx: InsightContext, key: str) -> Optional[Tuple[int, str, Dict[
     return count, text, {"start": start_minute, "count": int(count)}
 
 
-@register_item("time.lunch", layer="stats", native=True)
+@register_item('time.lunch')
 def _lunch(ctx: InsightContext, out) -> None:
     """12–13 点是不是真的比前后小时安静。"""
 
@@ -223,7 +223,7 @@ def _lunch(ctx: InsightContext, out) -> None:
     out.facts("main", note="%s：12–13 点平均 %.0f 条/小时，10/11/14/15 点平均 %.0f 条/小时" % (verdict, lunch, around))
 
 
-@register_item("time.allNight", layer="stats", native=True)
+@register_item('time.allNight')
 def _all_night(ctx: InsightContext, out) -> None:
     """熬夜代价：熬到 0–5 点的那一天，第二天是不是话变少了。
 
@@ -284,7 +284,7 @@ def _own_all_night(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optiona
     return round(delta, 4), text, {"nights": days, "after": round(after_avg, 1), "before": round(before_avg, 1)}, days
 
 
-@register_item("time.drift", layer="stats", native=True)
+@register_item('time.drift')
 def _drift(ctx: InsightContext, out) -> None:
     """月度作息漂移：每月 24 维分布归一化后，算相邻月的 JS 散度。"""
 
@@ -324,7 +324,7 @@ def _own_drift(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[st
     return round(average, 4), text, {"months": len(months), "worst": round(worst[0], 4)}, len(months)
 
 
-@register_item("time.hour", layer="stats", native=True)
+@register_item('time.hour')
 def _hour_dist(ctx: InsightContext, out) -> None:
     """24 小时分布：哪个小时最吵、哪个最静。"""
 
@@ -345,7 +345,7 @@ def _hour_dist(ctx: InsightContext, out) -> None:
     out.facts("main", note="最吵 %02d 点（%d 条），最静 %02d 点（%d 条）" % (peak, hours[peak], quiet, hours[quiet]))
 
 
-@register_item("time.weekday", layer="stats", native=True)
+@register_item('time.weekday')
 def _weekday_dist(ctx: InsightContext, out) -> None:
     """7 星期分布：一周里哪天最吵。"""
 
@@ -366,7 +366,7 @@ def _weekday_dist(ctx: InsightContext, out) -> None:
     out.facts("main", note="最吵 %s（%d 条）" % (names[peak], counts[peak]))
 
 
-@register_item("time.month", layer="stats", native=True)
+@register_item('time.month')
 def _month_dist(ctx: InsightContext, out) -> None:
     """12 月分布：一年里哪个月最吵。"""
 
@@ -425,7 +425,7 @@ def _own_month(ctx: InsightContext, key: str) -> Optional[Tuple[int, str, Dict[s
     return int(value), text, {"month": peak + 1, "total": int(sum(vector))}
 
 
-@register_item("time.early", layer="stats", attach=True, native=True)
+@register_item('time.early')
 def _early(ctx: InsightContext, out) -> None:
     """5–8 点发言占比：看谁起得早。"""
 

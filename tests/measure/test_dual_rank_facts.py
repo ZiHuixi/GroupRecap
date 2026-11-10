@@ -92,8 +92,8 @@ def test_dual_rank_calculators_do_not_build_presentations_or_ledger(monkeypatch)
     from app.measure.context import InsightContext
     def forbidden(*args, **kwargs):
         raise AssertionError("Group and personal facts must be written directly")
-    monkeypatch.setattr(InsightContext, "offer", forbidden)
-    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden)
+    monkeypatch.setattr(InsightContext, "offer", forbidden, raising=False)
+    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden, raising=False)
     for domain in ("emoji", "market", "media", "meme"):
         module = importlib.import_module("app.measure.domains." + domain)
         for name in ("hand", "rank_payload", "keyed_rows", "_text_rows"):

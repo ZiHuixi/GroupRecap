@@ -62,7 +62,7 @@ def _pagerank(nodes: List[str], edges: Dict[Tuple[str, str], int], *, damping=PA
     return scores
 
 
-@register_item("social.pagerank", layer="stats", native=True)
+@register_item('social.pagerank')
 def _pagerank_item(ctx: InsightContext, out) -> None:
     """影响力 PageRank：在 @ 有向图上跑 30 轮。"""
 
@@ -79,7 +79,7 @@ def _pagerank_item(ctx: InsightContext, out) -> None:
         % (len(nodes), len(edges), ctx.param('threshold.social.pagerank_damping'), ctx.param('threshold.social.pagerank_rounds')), total=len(nodes))
 
 
-@register_item("social.focus", layer="stats", attach=True, native=True)
+@register_item('social.focus')
 def _focus(ctx: InsightContext, out) -> None:
     """专注度：最大出边占全部互动的比例。"""
 
@@ -117,7 +117,7 @@ def _focus(ctx: InsightContext, out) -> None:
     )
 
 
-@register_item("social.cited", layer="stats", attach=True, native=True)
+@register_item('social.cited')
 def _cited(ctx: InsightContext, out) -> None:
     """被引用率：被回复数 ÷ 发言数。"""
 
@@ -136,7 +136,7 @@ def _cited(ctx: InsightContext, out) -> None:
     out.facts("main", note="被回复次数 ÷ 发言条数；全群平均 %.1f%%（每条消息有这么大比例被人回复）" % (overall * 100.0), total=positive_count)
 
 
-@register_item("social.triad", layer="stats", native=True)
+@register_item('social.triad')
 def _triad(ctx: InsightContext, out) -> None:
     """三元环：无向图里三点闭环的个数。"""
 
@@ -165,7 +165,7 @@ def _triad(ctx: InsightContext, out) -> None:
     )
 
 
-@register_item("social.balance", layer="stats", native=True)
+@register_item('social.balance')
 def _balance(ctx: InsightContext, out) -> None:
     """双向对等度及每个人最对等的关系。"""
     write_projection(ctx, out, lambda key: _own_balance(ctx, key), unit="%", fmt=lambda value: "对等 %.0f%%" % (value * 100.0))
@@ -191,7 +191,7 @@ def _balance(ctx: InsightContext, out) -> None:
         out.facts("main", note="双向互动量之比 ≥80%% 算对等关系；共 %d 对" % matched)
 
 
-@register_item("social.arrow", layer="stats", native=True)
+@register_item('social.arrow')
 def _arrow(ctx: InsightContext, out) -> None:
     """单向关系及每个人最重的一次单向联系。"""
     write_projection(ctx, out, lambda key: _own_arrow(ctx, key), unit="次")
@@ -207,7 +207,7 @@ def _arrow(ctx: InsightContext, out) -> None:
         out.facts("main", note="单向 ≥10 次、反向 0 次；共 %d 对" % matched)
 
 
-@register_item("social.repeatFaction", layer="stats", native=True)
+@register_item('social.repeatFaction')
 def _repeat_faction(ctx: InsightContext, out) -> None:
     """按稳定成员标识计算复读共同参与关系。"""
     write_projection(ctx, out, lambda key: _own_repeat_faction(ctx, key), unit="段")
@@ -241,19 +241,19 @@ def _write_network(ctx, out, counts, description):
     out.facts("main", note="%s：%d 人 / %d 条边 / %d 次互动" % (description, len(nodes), len(edges), sum(edges.values())))
 
 
-@register_item("social.at", layer="stats", native=True)
+@register_item('social.at')
 def _at_graph(ctx: InsightContext, out) -> None:
     """@ 有向图。"""
     _write_network(ctx, out, ctx.at_edges, "@ 元素建的有向边")
 
 
-@register_item("social.reply", layer="stats", native=True)
+@register_item('social.reply')
 def _reply_graph(ctx: InsightContext, out) -> None:
     """回复网络。"""
     _write_network(ctx, out, ctx.reply_edges, "回复元素反查原消息建的边")
 
 
-@register_item("social.isolated", layer="stats", native=True)
+@register_item('social.isolated')
 def _isolated(ctx: InsightContext, out) -> None:
     """完整保存互动度数；低分位的选择交给视图规则。"""
     from ..context import quantile
@@ -272,7 +272,7 @@ def _isolated(ctx: InsightContext, out) -> None:
     out.facts("main", note="互动度数（@ + 回复的对手数）≤ 全群 10%% 分位（%.0f）的人，共 %d 人；按度数升序" % (threshold, picked), total=picked)
 
 
-@register_item("social.bridge", layer="stats", native=True)
+@register_item('social.bridge')
 def _bridge(ctx: InsightContext, out) -> None:
     """桥接者：用「度数 × 邻居数」近似（真正的介数中心性在 200 人规模上不划算）。"""
 
@@ -299,7 +299,7 @@ def _bridge(ctx: InsightContext, out) -> None:
     out.facts("main", note="近似介数：互动对手数 × 二跳能碰到的新面孔数（真介数中心性在 200 人规模上不划算）", total=positive_count)
 
 
-@register_item("social.community", layer="stats", native=True)
+@register_item('social.community')
 def _community(ctx: InsightContext, out) -> None:
     """小团体：标签传播（权重 = @ + 回复，10 轮）。"""
 
@@ -338,7 +338,7 @@ def _community(ctx: InsightContext, out) -> None:
     )
 
 
-@register_item("social.forward", layer="stats", attach=True, native=True)
+@register_item('social.forward')
 def _forward(ctx: InsightContext, out) -> None:
     """谁合并转发得最多。"""
 
@@ -351,7 +351,7 @@ def _forward(ctx: InsightContext, out) -> None:
     out.facts("main", note="全群合并转发 %d 条" % total, total=positive_count)
 
 
-@register_item("social.replySent", layer="stats", attach=True, native=True)
+@register_item('social.replySent')
 def _reply_sent(ctx: InsightContext, out) -> None:
     """谁最爱回复别人。"""
 
@@ -364,7 +364,7 @@ def _reply_sent(ctx: InsightContext, out) -> None:
     out.facts("main", note="全群回复 %d 条" % total, total=positive_count)
 
 
-@register_item("social.replyRecv", layer="stats", attach=True, native=True)
+@register_item('social.replyRecv')
 def _reply_recv(ctx: InsightContext, out) -> None:
     """谁最常被回复。"""
 
@@ -377,7 +377,7 @@ def _reply_recv(ctx: InsightContext, out) -> None:
     out.facts("main", note="全群被回复 %d 次" % total, total=positive_count)
 
 
-@register_item("social.atSent", layer="stats", attach=True, native=True)
+@register_item('social.atSent')
 def _at_sent(ctx: InsightContext, out) -> None:
     """谁最爱 @ 人。"""
 
@@ -390,7 +390,7 @@ def _at_sent(ctx: InsightContext, out) -> None:
     out.facts("main", note="全群 @ 了 %d 次" % total, total=positive_count)
 
 
-@register_item("social.atRecv", layer="stats", attach=True, native=True)
+@register_item('social.atRecv')
 def _at_recv(ctx: InsightContext, out) -> None:
     """谁最常被 @。"""
 
@@ -403,7 +403,7 @@ def _at_recv(ctx: InsightContext, out) -> None:
     out.facts("main", note="全群被 @ 了 %d 次" % total, total=positive_count)
 
 
-@register_item("social.linkCount", layer="stats", attach=True, native=True)
+@register_item('social.linkCount')
 def _link_count(ctx: InsightContext, out) -> None:
     """谁最爱发链接。"""
 
@@ -438,7 +438,7 @@ def _interact_counts(ctx: InsightContext, field: str) -> Dict[str, int]:
     return counts
 
 
-@register_item("social.interactSent", layer="stats", attach=True, native=True)
+@register_item('social.interactSent')
 def _interact_sent(ctx: InsightContext, out) -> None:
     """谁最爱戳别人。"""
 
@@ -454,7 +454,7 @@ def _interact_sent(ctx: InsightContext, out) -> None:
     out.facts("main", note="全群发出互动 %d 次" % sum(counts.values()), total=positive_count)
 
 
-@register_item("social.interactRecv", layer="stats", attach=True, native=True)
+@register_item('social.interactRecv')
 def _interact_recv(ctx: InsightContext, out) -> None:
     """谁最常被戳。"""
 
@@ -470,7 +470,7 @@ def _interact_recv(ctx: InsightContext, out) -> None:
     out.facts("main", note="全群被互动 %d 次" % sum(counts.values()), total=positive_count)
 
 
-@register_item("social.interactVerbs", layer="stats", native=True)
+@register_item('social.interactVerbs')
 def _interact_verbs(ctx: InsightContext, out) -> None:
     """互动动词的群级分布和个人最常用动词。"""
     write_projection(ctx, out, lambda key: _own_interact_verbs(ctx, key), unit="次")

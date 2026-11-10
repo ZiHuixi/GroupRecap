@@ -154,7 +154,7 @@ def _own_diversity(ctx: InsightContext, key: str):
     return spread, text, {"distinct": len(counts), "total": int(sum(counts.values()))}
 
 
-@register_item("face.count", layer="stats", attach=True, native=True)
+@register_item('face.count')
 def _count(ctx: InsightContext, out) -> None:
     """按自带表情次数：谁发的 QQ 小黄脸最多。"""
 
@@ -170,7 +170,7 @@ def _count(ctx: InsightContext, out) -> None:
     out.facts("main", note="全群 %d 次 QQ 自带表情，%d 种" % (total, len(_face_counts(ctx))), total=positive_count)
 
 
-@register_item("face.top", layer="stats", native=True)
+@register_item('face.top')
 def _top(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_top(ctx, pid), unit="次")
     counts, people = _face_counts(ctx), _face_people(ctx)
@@ -180,7 +180,7 @@ def _top(ctx: InsightContext, out) -> None:
         out.facts("main", note="共 %d 种自带表情、%d 次" % (len(counts), sum(counts.values())), total=len(counts))
 
 
-@register_item("face.mood", layer="stats", native=True)
+@register_item('face.mood')
 def _mood(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_mood(ctx, pid), unit="次")
     buckets = Counter()
@@ -192,7 +192,7 @@ def _mood(ctx: InsightContext, out) -> None:
         out.facts("main", note="按表情名字里的关键词归类（哭/笑/怒/惊/爱 是主五类，赞/惨兜动作类），归不进的进「其他」；共 %d 次" % sum(buckets.values()))
 
 
-@register_item("face.diversity", layer="stats", native=True)
+@register_item('face.diversity')
 def _diversity(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_diversity(ctx, pid), unit="", fmt=lambda value: "%.2f 比特" % value)
     counts = _face_counts(ctx)

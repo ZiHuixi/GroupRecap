@@ -67,8 +67,8 @@ def test_personal_best_uses_every_qualified_meme_candidate(tmp_path, monkeypatch
     from app.measure.context import InsightContext
     def forbidden(*args, **kwargs):
         raise AssertionError("Meme facts must not construct a ledger or payload")
-    monkeypatch.setattr(InsightContext, "offer", forbidden)
-    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden)
+    monkeypatch.setattr(InsightContext, "offer", forbidden, raising=False)
+    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden, raising=False)
     for helper in ("hand", "rank_payload", "dist_payload", "meta_payload", "_text_rows"):
         assert not hasattr(domain, helper)
     session = session_for(tmp_path, [msg(msg_id="one", seq=1, ts=1793080800000, sender=user("10001", "甲"),

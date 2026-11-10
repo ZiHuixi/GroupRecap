@@ -5,6 +5,9 @@ from .common import select, row_payload, payload_base, display
 def present(measure, output, roster=(), rule=None, ops=None):
     selected, effective = select(measure, output, roster, rule, ops)
     rows = [row_payload(row, output) for row in selected]
+    if output.format.get("countTo"):
+        for row in rows:
+            row["to"] = row["toName"] = display(row.get("value"), output.format)
     if output.format.get("metricValues"):
         for row in rows:
             if "before" in row and "after" in row:

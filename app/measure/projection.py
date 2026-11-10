@@ -1,21 +1,5 @@
 # -*- coding: utf-8 -*-
-"""个人台账投影工具箱（期 2）。
-
-群级分析项回答「这个群长什么样」，个人页要回答「这个人自己长什么样」。两者读的
-是同一份 ``ctx``，差别只在「过滤到一个人」。89 个原群级项都要交一份「人 -> 值」
-的全量表，逐项手写会把这套样板重复 89 遍，所以集中在这里：
-
-* :func:`own_indices` / :func:`own_messages` —— 这个人的消息下标 / 消息（``ctx.by_key``，
-  一次分析里只建一次，取数是 O(1) + O(他自己那几条)）。
-* :func:`argmax` —— 向量取主峰，并列时取下标小的（与 ``max(range(n), key=lambda i: (v[i], -i))``
-  同口径，全仓其它地方都这么写）。
-* :func:`collect` / :func:`hand` —— 把「逐人算一个标量 + 一句标签 + 少量标识」
-  的样板收成一次调用，产生的条目形状与 ``InsightContext.offer`` 完全一致。
-
-口径（spec §4.4 / §5.5，期 2 定稿）：一格 = v（可排序标量）+ d（一句短文本，只在
-默认 ``fmt_num`` 不够时写）+ x（至多几个短标识）。**向量绝不进 x** —— 2000 人 × 24 维
-会把个人切片吹爆。
-"""
+"""Identity-aligned personal observations collected without a ledger or payload."""
 
 from __future__ import annotations
 
@@ -171,45 +155,3 @@ def collect(
         if count is not None:
             counts[key] = int(count)
     return values, labels, extras, counts
-
-
-def hand(
-    ctx: InsightContext,
-    compute: Callable[[str], Optional[Tuple[Any, Optional[str], Optional[Dict[str, Any]], Optional[int]]]],
-    *,
-    unit: str = "",
-    fmt: Optional[Callable[[Any], str]] = None,
-    min_n: int = 0,
-    absent: Any = 0.0,
-) -> None:
-    """``collect`` + ``ctx.offer`` 的合体：域文件里最常用的一行。
-
-    ``min_n > 0`` 时在这里先自己筛一遍：样本不够的人 value 置空，同时丢掉他那句
-    标签与附加字段 —— 个人页上「数据不足」的格子不该还挂着「熬夜后 0.0 条」这种
-    看着像结论的文案。``counts`` 没给的人按他自己的发言条数算样本量（与兜底口径
-    一致），这样 ``n`` 列永远能和 ``v`` 的 null 对上（spec §3.2 不变量②）。
-    """
-
-    if not ctx.current_item:
-        return
-    values, labels, extras, counts = collect(ctx, compute)
-    if min_n > 0:
-        for key in list(values):
-            count = counts.get(key)
-            if count is None:
-                count = ctx.count_of(key)
-                counts[key] = count
-            if count < min_n:
-                values[key] = None
-                labels.pop(key, None)
-                extras.pop(key, None)
-    ctx.offer(
-        values,
-        unit=unit,
-        fmt=fmt,
-        min_n=min_n,
-        n_of=(lambda key: counts.get(key, 0)) if min_n > 0 else None,
-        text_of=labels.get if labels else None,
-        extra_of=extras.get if extras else None,
-        absent=absent,
-    )

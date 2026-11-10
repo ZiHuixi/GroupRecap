@@ -99,7 +99,7 @@ def _per_key(ctx: InsightContext) -> Dict[str, Dict[str, Any]]:
     return per
 
 
-@register_item("pack.count", layer="stats", attach=True, native=True)
+@register_item('pack.count')
 def _count(ctx: InsightContext, out) -> None:
     """按表情包发送次数：谁发的表情包最多。"""
 
@@ -113,7 +113,7 @@ def _count(ctx: InsightContext, out) -> None:
     out.facts("main", note="全群 %d 次表情包，%d 张不同的图" % (total, len(_per_md5(ctx))), total=positive_count)
 
 
-@register_item("pack.inventory", layer="stats", native=True)
+@register_item('pack.inventory')
 def _inventory(ctx: InsightContext, out) -> None:
     inventory = _per_md5(ctx)
     if not inventory:
@@ -130,7 +130,7 @@ def _inventory(ctx: InsightContext, out) -> None:
     out.facts("main", note="全群一共发过 %d 次、%d 人用过；去重按图片 md5" % (total, people))
 
 
-@register_item("pack.people", layer="stats", native=True)
+@register_item('pack.people')
 def _people(ctx: InsightContext, out) -> None:
     """每人库存：谁手里的表情包最多。"""
 
@@ -150,7 +150,7 @@ def _people(ctx: InsightContext, out) -> None:
         % (len(counts), counts[0], mid, single), total=positive_count)
 
 
-@register_item("pack.top", layer="stats", native=True)
+@register_item('pack.top')
 def _top(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_top(ctx, pid), unit="次")
     inventory = _per_md5(ctx)
@@ -161,7 +161,7 @@ def _top(ctx: InsightContext, out) -> None:
         out.facts("main", note="按图片 md5 去重后计数；label 是 md5 前 8 位（导出里没有表情包文件名）", total=len(inventory))
 
 
-@register_item("pack.reuse", layer="stats", native=True)
+@register_item('pack.reuse')
 def _reuse(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_reuse(ctx, pid), unit="张")
     inventory = _per_md5(ctx)
@@ -177,7 +177,7 @@ def _reuse(ctx: InsightContext, out) -> None:
               % (distinct, total, total/distinct, ratio(once, distinct)*100))
 
 
-@register_item("pack.solo", layer="stats", native=True)
+@register_item('pack.solo')
 def _solo(ctx: InsightContext, out) -> None:
     """独占表情包：谁手里那些只有自己在用的表情包最多。"""
 
@@ -204,7 +204,7 @@ def _solo(ctx: InsightContext, out) -> None:
         % (distinct, solo_total, ratio(solo_total, distinct) * 100.0), total=positive_count)
 
 
-@register_item("pack.spread", layer="stats", native=True)
+@register_item('pack.spread')
 def _spread(ctx: InsightContext, out) -> None:
     from app.declare.analysis import fingerprint
     write_projection(ctx, out, lambda pid: _own_spread(ctx, pid), unit="张")
@@ -231,7 +231,7 @@ def _spread(ctx: InsightContext, out) -> None:
                   % (SPREAD_MAX_HOURS//24, len(delays), _hours_text(median(delays))))
 
 
-@register_item("pack.density", layer="stats", native=True)
+@register_item('pack.density')
 def _density(ctx: InsightContext, out) -> None:
     """表情包密度：他发的消息里含表情包的占几成。"""
 
@@ -258,7 +258,7 @@ def _density(ctx: InsightContext, out) -> None:
         % (len(values), median(values) * 100.0, values[-1] * 100.0), total=positive_count)
 
 
-@register_item("pack.favorite", layer="stats", native=True)
+@register_item('pack.favorite')
 def _favorite(ctx: InsightContext, out) -> None:
     people = _per_key(ctx)
     if not people:
@@ -274,7 +274,7 @@ def _favorite(ctx: InsightContext, out) -> None:
     out.facts("main", note="每人取自己发得最多的那一张；默认展示至少 %d 次的记录" % minimum)
 
 
-@register_item("pack.timeline", layer="stats", native=True)
+@register_item('pack.timeline')
 def _timeline(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_timeline(ctx, pid), unit="次")
     sends, new_images = Counter(), Counter()
@@ -305,7 +305,7 @@ def _month_key(ts: int) -> int:
     return moment.year * 100 + moment.month
 
 
-@register_item("pack.space", layer="stats", native=True)
+@register_item('pack.space')
 def _space(ctx: InsightContext, out) -> None:
     sizes = [item["size"] for item in _per_md5(ctx).values() if item["size"]]
     if not sizes:

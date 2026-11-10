@@ -27,6 +27,9 @@ def test_all_existing_insights_survive_catalog_split():
             # algorithm without implying January–June versus July–December.
             assert new.name == "前半段 vs 后半段"
             assert new.grade == old["tier"]
+        elif old["id"] == "cross.deadAirBond":
+            assert new.name == "高低冷场率对比"
+            assert new.grade == old["tier"]
         else:
             assert (new.name, new.desc, new.grade) == (old["name"], old["desc"], old["tier"])
         assert "main" in new.outputs

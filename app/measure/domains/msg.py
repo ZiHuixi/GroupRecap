@@ -22,7 +22,7 @@ from ..projection import own_indices
 from ..people import write_people, write_projection
 
 
-@register_item("msg.latency", layer="stats", attach=True, native=True)
+@register_item('msg.latency')
 def _latency(ctx: InsightContext, out) -> None:
     """个人回复时延：被回复消息到回复消息之间隔了多少秒（按被回复者聚合取中位）。"""
 
@@ -68,7 +68,7 @@ def _latency(ctx: InsightContext, out) -> None:
     )
 
 
-@register_item("msg.deadAir", layer="stats", attach=True, native=True)
+@register_item('msg.deadAir')
 def _dead_air(ctx: InsightContext, out) -> None:
     """冷场制造者：发言后 30 分钟内没人接话的比例。"""
 
@@ -128,7 +128,7 @@ def _dead_air(ctx: InsightContext, out) -> None:
     )
 
 
-@register_item("msg.flood", layer="stats", attach=True, native=True)
+@register_item('msg.flood')
 def _flood(ctx: InsightContext, out) -> None:
     """刷屏段：单人连续 ≥5 条且相邻 ≤30 秒。"""
 
@@ -169,7 +169,7 @@ def _flood(ctx: InsightContext, out) -> None:
     )
 
 
-@register_item("msg.longPost", layer="stats", attach=True, native=True)
+@register_item('msg.longPost')
 def _long_post(ctx: InsightContext, out) -> None:
     """长文轰炸：清洗后 ≥200 字的条数排行，附全群最长一条。"""
 
@@ -203,7 +203,7 @@ def _long_post(ctx: InsightContext, out) -> None:
     )
 
 
-@register_item("msg.short", layer="stats", attach=True, native=True)
+@register_item('msg.short')
 def _short(ctx: InsightContext, out) -> None:
     """极短回复率：长度 ≤2 字的条数 ÷ 个人总条数。"""
 
@@ -234,7 +234,7 @@ def _short(ctx: InsightContext, out) -> None:
     )
 
 
-@register_item("msg.punct", layer="stats", attach=True, native=True)
+@register_item('msg.punct')
 def _punct(ctx: InsightContext, out) -> None:
     """标点密度：每千字用几个标点（！？… 三类合计）。"""
 
@@ -262,7 +262,7 @@ def _punct(ctx: InsightContext, out) -> None:
     )
 
 
-@register_item("msg.typing", layer="stats", attach=True, native=True)
+@register_item('msg.typing')
 def _typing(ctx: InsightContext, out) -> None:
     """打字节奏：同一个人相邻两条消息的间隔中位数（<1 小时才计入）。"""
 
@@ -302,7 +302,7 @@ def _typing(ctx: InsightContext, out) -> None:
     )
 
 
-@register_item("msg.particle", layer="stats", native=True)
+@register_item('msg.particle')
 def _particle(ctx: InsightContext, out) -> None:
     """句尾语气词：每句最后一个字落在 12 个语气词里的次数。"""
 
@@ -323,7 +323,7 @@ def _particle(ctx: InsightContext, out) -> None:
     out.facts("main", note="句尾落在「%s」这 12 个字里的次数" % "".join(_PARTICLES))
 
 
-@register_item("msg.lengthDist", layer="stats", attach=True, native=True)
+@register_item('msg.lengthDist')
 def _length_dist(ctx: InsightContext, out) -> None:
     """长度分布：每人消息长度直方图（10 字一桶）与全群 CDF 的 KS 距离。"""
 
@@ -376,7 +376,7 @@ def _cdf(histogram: List[int]) -> List[float]:
     return out
 
 
-@register_item("msg.lengthHour", layer="stats", native=True)
+@register_item('msg.lengthHour')
 def _length_hour(ctx: InsightContext, out) -> None:
     """长度×时段：把一天分成 6 段，看各段的字数中位数。"""
 
@@ -409,7 +409,7 @@ def _length_hour(ctx: InsightContext, out) -> None:
     out.facts("main", note="各时段消息字数中位数（极差 %.1f 字；差异很小就说明「写多长」与几点写无关）" % spread)
 
 
-@register_item("msg.count", layer="stats", attach=True, native=True)
+@register_item('msg.count')
 def _count(ctx: InsightContext, out) -> None:
     """谁发得最多。"""
 
@@ -424,7 +424,7 @@ def _count(ctx: InsightContext, out) -> None:
     )
 
 
-@register_item("msg.chars", layer="stats", attach=True, native=True)
+@register_item('msg.chars')
 def _chars(ctx: InsightContext, out) -> None:
     """谁打的总字数最多。"""
 
@@ -439,7 +439,7 @@ def _chars(ctx: InsightContext, out) -> None:
     )
 
 
-@register_item("msg.avgChars", layer="stats", attach=True, native=True)
+@register_item('msg.avgChars')
 def _avg_chars(ctx: InsightContext, out) -> None:
     """谁一条平均最长。"""
 
@@ -459,7 +459,7 @@ def _avg_chars(ctx: InsightContext, out) -> None:
     )
 
 
-@register_item("msg.recall", layer="stats", attach=True, native=True)
+@register_item('msg.recall')
 def _recall(ctx: InsightContext, out) -> None:
     """谁最爱撤回。
 

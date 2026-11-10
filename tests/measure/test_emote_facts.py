@@ -33,8 +33,8 @@ def test_temporal_views_share_four_category_counts_without_emoji_source(tmp_path
     from app.measure.domains import emote
     def forbidden(*args, **kwargs):
         raise AssertionError("Temporal facts must not use the legacy emoji report or a ledger")
-    monkeypatch.setattr(InsightContext, "offer", forbidden)
-    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden)
+    monkeypatch.setattr(InsightContext, "offer", forbidden, raising=False)
+    monkeypatch.setattr(runtime, "emit_calculator_result", forbidden, raising=False)
     assert not hasattr(emote, "hand")
     session = fixture_session(tmp_path)
     items = [item_id for item_id in ITEMS_BY_ID if item_id.startswith("emote.")]

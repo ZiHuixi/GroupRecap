@@ -7,14 +7,7 @@ import math
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..context import (
-    InsightContext,
-    fmt_num,
-    median,
-    ratio,
-    register_item,
-    sample_min,
-)
+from ..context import InsightContext, median, ratio, register_item, sample_min
 
 from ..projection import aligned_tokens, own_messages
 from ..people import write_projection
@@ -40,7 +33,7 @@ def _word_profile(ctx: InsightContext, key: str) -> Dict[str, int]:
     return dict(ctx._cache["play.word_profiles"].get(key, {}))
 
 
-@register_item("play.undercover", layer="stats", attach=True, native=True)
+@register_item('play.undercover')
 def _undercover(ctx: InsightContext, out) -> None:
     """用词最独特的人。"""
 
@@ -75,7 +68,7 @@ def _undercover(ctx: InsightContext, out) -> None:
     out.facts("main", note="用词分布与全群分布的 KL 散度；发言 ≥%d 条且内容词样本 ≥20 个" % floor, total=len(scored))
 
 
-@register_item("play.stickerCup", layer="stats", native=True)
+@register_item('play.stickerCup')
 def _sticker_cup(ctx: InsightContext, out) -> None:
     """单张表情被用最多的排行。"""
 
@@ -120,7 +113,7 @@ _MBTI_LABELS = {
 }
 
 
-@register_item("play.mbti", layer="stats", attach=True, native=True)
+@register_item('play.mbti')
 def _mbti(ctx: InsightContext, out) -> None:
     """群内 MBTI：四轴二分出 16 型。"""
 
