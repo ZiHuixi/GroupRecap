@@ -4,6 +4,11 @@ from copy import deepcopy
 from .context import fmt_num
 
 
+def write_unavailable(ctx, out):
+    """Record the declared sample floor even when no value can be calculated."""
+    write_people(ctx, out, {}, min_n=ctx._floors.get(out.item.id, 0), absent=None)
+
+
 def write_people(ctx, out, scored, *, unit="", fmt=None, min_n=0,
                  n_of=None, extra_of=None, roster=None, text_of=None, absent=0.0):
     output_id = "main" if out.item.outputs["main"].subject == "person" else "personal"

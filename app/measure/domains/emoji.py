@@ -13,13 +13,14 @@ from typing import Any, Dict, List, Optional
 from collections import Counter
 
 from app.measure.toolkit.emoji import BW, FLAG_OK, cat_of, clusters, norm
+from ..people import write_people, write_unavailable
+
 from ..context import (
     InsightContext,
     dist_payload,
     entropy,
     gini,
     rank_payload,
-    rank_rows,
     ratio,
     register_item,
     stat_payload,
@@ -96,15 +97,17 @@ def _own_diversity(ctx: InsightContext, key: str):
     return spread, text, {"distinct": len(counts), "total": total}
 
 
-@register_item("emoji.count", layer="stats", attach=True)
-def _count(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("emoji.count", layer="stats", attach=True, native=True)
+def _count(ctx: InsightContext, out) -> None:
     """按 emoji 个数：谁打的 Unicode emoji 字符最多。"""
 
     if not ctx.emoji:
-        return None
+        write_unavailable(ctx, out)
+        return
     rows_in = ctx.emoji.get("people") or []
     if not rows_in:
-        return None
+        write_unavailable(ctx, out)
+        return
     scored: Dict[str, Any] = {}
     for row in rows_in:
         name = str(row.get("name", ""))
@@ -119,11 +122,12 @@ def _count(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if key is None:
             continue
         scored[key] = float(count)
-    rows = rank_rows(ctx, scored, unit="个", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit="个")
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
     total = int(ctx.emoji.get("overview", {}).get("occ", 0) or 0)
-    return rank_payload(rows, unit="个", note="全群 %d 个 emoji 字形，%d 种" % (total, int(ctx.emoji.get("overview", {}).get("distinct", 0) or 0)), total=len(rows))
+    out.facts("main", note="全群 %d 个 emoji 字形，%d 种" % (total, int(ctx.emoji.get("overview", {}).get("distinct", 0) or 0)), total=positive_count)
 
 
 @register_item("emoji.top", layer="stats")

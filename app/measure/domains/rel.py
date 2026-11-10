@@ -7,13 +7,14 @@ import bisect
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..people import write_people, write_unavailable
+
 from ..context import (
     InsightContext,
     fmt_num,
     keyed_rows,
     pairs_payload,
     rank_payload,
-    rank_rows,
     ratio,
     register_item,
     sample_min,
@@ -82,8 +83,8 @@ def _interact_pairs(ctx: InsightContext) -> Counter:
     return pairs
 
 
-@register_item("rel.ignored", layer="stats", attach=True)
-def _ignored(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("rel.ignored", layer="stats", attach=True, native=True)
+def _ignored(ctx: InsightContext, out) -> None:
     """被 @ 了却半天不接话的人。"""
 
     positions = _positions(ctx)
@@ -115,26 +116,19 @@ def _ignored(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if value >= floor
     }
     if not scored:
-        return None
-    rows = rank_rows(
-        ctx,
-        scored,
-        unit="%",
-        fmt=lambda value: "%.1f%%" % (value * 100.0),
-        top=20,
-        min_n=floor,
-        n_of=lambda key: received.get(key, 0),
-    )
+        write_unavailable(ctx, out)
+        return
+    write_people(ctx, out, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), min_n=floor, n_of=lambda key: received.get(key, 0))
     overall = ratio(sum(ignored.values()), sum(received.values()))
     note = "被 @ 之后 %d 分钟内没说话，算被无视一次；全群平均 %.1f%%" % (
         ctx.param('threshold.rel.ignored_seconds') // 60,
         overall * 100.0,
     )
-    return rank_payload(rows, unit="%", note=note, total=sum(received.values()))
+    out.facts("main", note=note, total=sum(received.values()))
 
 
-@register_item("rel.chain", layer="stats", attach=True)
-def _chain(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("rel.chain", layer="stats", attach=True, native=True)
+def _chain(ctx: InsightContext, out) -> None:
     """逮住一个人连着回。"""
 
     chains: Counter = Counter()
@@ -148,14 +142,15 @@ def _chain(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             chains[source] += 1
         last = (source, target)
     if not chains:
-        return None
-    rows = rank_rows(ctx, dict(chains), unit="次", top=20)
+        write_unavailable(ctx, out)
+        return
+    write_people(ctx, out, dict(chains), unit="次")
     note = "同一个人连着回复同一个人的次数（中间没换目标才算）"
-    return rank_payload(rows, unit="次", note=note, total=sum(chains.values()))
+    out.facts("main", note=note, total=sum(chains.values()))
 
 
-@register_item("rel.selfReply", layer="stats", attach=True)
-def _self_reply(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("rel.selfReply", layer="stats", attach=True, native=True)
+def _self_reply(ctx: InsightContext, out) -> None:
     """自己回复自己。"""
 
     counts: Counter = Counter()
@@ -168,14 +163,15 @@ def _self_reply(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if target and target == source:
             counts[source] += 1
     if not counts:
-        return None
-    rows = rank_rows(ctx, dict(counts), unit="次", top=20)
+        write_unavailable(ctx, out)
+        return
+    write_people(ctx, out, dict(counts), unit="次")
     note = "回复的对象是自己；共 %d 条" % sum(counts.values())
-    return rank_payload(rows, unit="次", note=note, total=sum(counts.values()))
+    out.facts("main", note=note, total=sum(counts.values()))
 
 
-@register_item("rel.pet", layer="stats", attach=True)
-def _pet(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("rel.pet", layer="stats", attach=True, native=True)
+def _pet(ctx: InsightContext, out) -> None:
     """被 @ 和被互动最多的人（群宠）。"""
 
     interactions = _interact_pairs(ctx)
@@ -191,17 +187,18 @@ def _pet(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         hit = bucket.at_received + received.get(key, 0)
         scored[key] = ratio(hit, bucket.count)
     if not scored:
-        return None
-    rows = rank_rows(ctx, scored, unit="次/条", fmt=lambda value: "%.2f 次/条" % value, top=20, min_n=floor)
+        write_unavailable(ctx, out)
+        return
+    write_people(ctx, out, scored, unit="次/条", fmt=lambda value: "%.2f 次/条" % value, min_n=floor)
     lowest = sorted(scored.items(), key=lambda kv: (kv[1], ctx.sort_key(kv[0])))[:3]
     note = "被 @ 次数 + 被互动次数 ÷ 发言条数；最没人理的：%s" % "、".join(
         "%s %.2f" % (ctx.name_of(key), value) for key, value in lowest
     )
-    return rank_payload(rows, unit="次/条", note=note, total=len(scored))
+    out.facts("main", note=note, total=len(scored))
 
 
-@register_item("rel.replyTendency", layer="stats", attach=True)
-def _reply_tendency(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("rel.replyTendency", layer="stats", attach=True, native=True)
+def _reply_tendency(ctx: InsightContext, out) -> None:
     """说话的人里，谁最爱用「回复」。"""
 
     ctx.declare_floor(ctx.param('threshold.rel.tendency_min_messages'))
@@ -211,17 +208,11 @@ def _reply_tendency(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             continue
         scored[key] = ratio(bucket.replies_sent, bucket.count)
     if not scored:
-        return None
-    rows = rank_rows(
-        ctx,
-        scored,
-        unit="%",
-        fmt=lambda value: "%.1f%%" % (value * 100.0),
-        top=20,
-        min_n=ctx.param('threshold.rel.tendency_min_messages'),
-    )
+        write_unavailable(ctx, out)
+        return
+    write_people(ctx, out, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), min_n=ctx.param('threshold.rel.tendency_min_messages'))
     note = "发出的消息里有多少条是「回复」；只算发言 ≥%d 条的人" % ctx.param('threshold.rel.tendency_min_messages')
-    return rank_payload(rows, unit="%", note=note, total=len(scored))
+    out.facts("main", note=note, total=len(scored))
 
 
 @register_item("rel.closest", layer="stats")

@@ -6,6 +6,8 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..people import write_people, write_unavailable
+
 from ..context import (
     InsightContext,
     dist_payload,
@@ -16,7 +18,6 @@ from ..context import (
     pairs_payload,
     person_row,
     rank_payload,
-    rank_rows,
     ratio,
     register_item,
     repeat_events,
@@ -66,24 +67,21 @@ def _pagerank(nodes: List[str], edges: Dict[Tuple[str, str], int], *, damping=PA
     return scores
 
 
-@register_item("social.pagerank", layer="stats")
-def _pagerank_item(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("social.pagerank", layer="stats", native=True)
+def _pagerank_item(ctx: InsightContext, out) -> None:
     """影响力 PageRank：在 @ 有向图上跑 30 轮。"""
 
     nodes, edges = _graph(ctx, ctx.at_edges)
     if not edges:
-        return None
+        write_unavailable(ctx, out)
+        return
     scores = _pagerank(nodes, edges, damping=ctx.param("threshold.social.pagerank_damping"), rounds=ctx.param("threshold.social.pagerank_rounds"))
-    rows = rank_rows(ctx, scores, unit="", fmt=lambda v: "%.4f" % v, top=30)
-    if not rows:
+    write_people(ctx, out, scores, unit="", fmt=lambda v: "%.4f" % v)
+    positive_count = sum(1 for value in scores.values() if value is not None and value > 0)
+    if not positive_count:
         return None
-    return rank_payload(
-        rows,
-        unit="",
-        note="@ 有向图（%d 人 / %d 条边）上的 PageRank，阻尼 %.2f、%d 轮；分高说明「被重要的人 @」"
-        % (len(nodes), len(edges), ctx.param('threshold.social.pagerank_damping'), ctx.param('threshold.social.pagerank_rounds')),
-        total=len(nodes),
-    )
+    out.facts("main", note="@ 有向图（%d 人 / %d 条边）上的 PageRank，阻尼 %.2f、%d 轮；分高说明「被重要的人 @」"
+        % (len(nodes), len(edges), ctx.param('threshold.social.pagerank_damping'), ctx.param('threshold.social.pagerank_rounds')), total=len(nodes))
 
 
 @register_item("social.focus", layer="stats", attach=True)
@@ -140,8 +138,8 @@ def _focus(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     )
 
 
-@register_item("social.cited", layer="stats", attach=True)
-def _cited(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("social.cited", layer="stats", attach=True, native=True)
+def _cited(ctx: InsightContext, out) -> None:
     """被引用率：被回复数 ÷ 发言数。"""
 
     floor = sample_min(ctx)
@@ -151,16 +149,12 @@ def _cited(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if bucket.count < floor:
             continue
         scored[key] = ratio(bucket.replied, bucket.count)
-    rows = rank_rows(ctx, scored, unit="", fmt=pct, top=30, min_n=floor)
-    if not rows:
+    write_people(ctx, out, scored, unit="", fmt=pct, min_n=floor)
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
     overall = ratio(sum(b.replied for b in ctx.per.values()), ctx.total)
-    return rank_payload(
-        rows,
-        unit="",
-        note="被回复次数 ÷ 发言条数；全群平均 %.1f%%（每条消息有这么大比例被人回复）" % (overall * 100.0),
-        total=len(rows),
-    )
+    out.facts("main", note="被回复次数 ÷ 发言条数；全群平均 %.1f%%（每条消息有这么大比例被人回复）" % (overall * 100.0), total=positive_count)
 
 
 @register_item("social.triad", layer="stats")
@@ -422,8 +416,8 @@ def _isolated(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     return rank_payload(rows, unit="个", note=note, total=len(picked))
 
 
-@register_item("social.bridge", layer="stats")
-def _bridge(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("social.bridge", layer="stats", native=True)
+def _bridge(ctx: InsightContext, out) -> None:
     """桥接者：用「度数 × 邻居数」近似（真正的介数中心性在 200 人规模上不划算）。"""
 
     adjacency: Dict[str, set] = defaultdict(set)
@@ -433,7 +427,8 @@ def _bridge(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         adjacency[source].add(target)
         adjacency[target].add(source)
     if not adjacency:
-        return None
+        write_unavailable(ctx, out)
+        return
     scored: Dict[str, Any] = {}
     for key, neighbours in adjacency.items():
         reach = set()
@@ -441,15 +436,11 @@ def _bridge(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             reach |= adjacency[neighbour]
         reach.discard(key)
         scored[key] = len(neighbours) * len(reach - neighbours)
-    rows = rank_rows(ctx, scored, unit="", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit="")
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
-    return rank_payload(
-        rows,
-        unit="",
-        note="近似介数：互动对手数 × 二跳能碰到的新面孔数（真介数中心性在 200 人规模上不划算）",
-        total=len(rows),
-    )
+    out.facts("main", note="近似介数：互动对手数 × 二跳能碰到的新面孔数（真介数中心性在 200 人规模上不划算）", total=positive_count)
 
 
 @register_item("social.community", layer="stats")
@@ -503,76 +494,82 @@ def _community(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     )
 
 
-@register_item("social.forward", layer="stats", attach=True)
-def _forward(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("social.forward", layer="stats", attach=True, native=True)
+def _forward(ctx: InsightContext, out) -> None:
     """谁合并转发得最多。"""
 
     scored = {key: float(bucket.forwards) for key, bucket in ctx.per.items() if bucket.forwards > 0}
-    rows = rank_rows(ctx, scored, unit="条", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit="条")
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
     total = sum(bucket.forwards for bucket in ctx.per.values())
-    return rank_payload(rows, unit="条", note="全群合并转发 %d 条" % total, total=len(rows))
+    out.facts("main", note="全群合并转发 %d 条" % total, total=positive_count)
 
 
-@register_item("social.replySent", layer="stats", attach=True)
-def _reply_sent(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("social.replySent", layer="stats", attach=True, native=True)
+def _reply_sent(ctx: InsightContext, out) -> None:
     """谁最爱回复别人。"""
 
     scored = {key: float(bucket.replies_sent) for key, bucket in ctx.per.items() if bucket.replies_sent > 0}
-    rows = rank_rows(ctx, scored, unit="条", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit="条")
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
     total = sum(bucket.replies_sent for bucket in ctx.per.values())
-    return rank_payload(rows, unit="条", note="全群回复 %d 条" % total, total=len(rows))
+    out.facts("main", note="全群回复 %d 条" % total, total=positive_count)
 
 
-@register_item("social.replyRecv", layer="stats", attach=True)
-def _reply_recv(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("social.replyRecv", layer="stats", attach=True, native=True)
+def _reply_recv(ctx: InsightContext, out) -> None:
     """谁最常被回复。"""
 
     scored = {key: float(bucket.replied) for key, bucket in ctx.per.items() if bucket.replied > 0}
-    rows = rank_rows(ctx, scored, unit="次", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit="次")
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
     total = sum(bucket.replied for bucket in ctx.per.values())
-    return rank_payload(rows, unit="次", note="全群被回复 %d 次" % total, total=len(rows))
+    out.facts("main", note="全群被回复 %d 次" % total, total=positive_count)
 
 
-@register_item("social.atSent", layer="stats", attach=True)
-def _at_sent(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("social.atSent", layer="stats", attach=True, native=True)
+def _at_sent(ctx: InsightContext, out) -> None:
     """谁最爱 @ 人。"""
 
     scored = {key: float(bucket.at_sent) for key, bucket in ctx.per.items() if bucket.at_sent > 0}
-    rows = rank_rows(ctx, scored, unit="次", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit="次")
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
     total = sum(bucket.at_sent for bucket in ctx.per.values())
-    return rank_payload(rows, unit="次", note="全群 @ 了 %d 次" % total, total=len(rows))
+    out.facts("main", note="全群 @ 了 %d 次" % total, total=positive_count)
 
 
-@register_item("social.atRecv", layer="stats", attach=True)
-def _at_recv(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("social.atRecv", layer="stats", attach=True, native=True)
+def _at_recv(ctx: InsightContext, out) -> None:
     """谁最常被 @。"""
 
     scored = {key: float(bucket.at_received) for key, bucket in ctx.per.items() if bucket.at_received > 0}
-    rows = rank_rows(ctx, scored, unit="次", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit="次")
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
     total = sum(bucket.at_received for bucket in ctx.per.values())
-    return rank_payload(rows, unit="次", note="全群被 @ 了 %d 次" % total, total=len(rows))
+    out.facts("main", note="全群被 @ 了 %d 次" % total, total=positive_count)
 
 
-@register_item("social.linkCount", layer="stats", attach=True)
-def _link_count(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("social.linkCount", layer="stats", attach=True, native=True)
+def _link_count(ctx: InsightContext, out) -> None:
     """谁最爱发链接。"""
 
     scored = {key: float(bucket.links) for key, bucket in ctx.per.items() if bucket.links > 0}
-    rows = rank_rows(ctx, scored, unit="条", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit="条")
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
     total = sum(bucket.links for bucket in ctx.per.values())
-    return rank_payload(rows, unit="条", note="全群带链接的消息 %d 条" % total, total=len(rows))
+    out.facts("main", note="全群带链接的消息 %d 条" % total, total=positive_count)
 
 
 def _interact_counts(ctx: InsightContext, field: str) -> Dict[str, int]:
@@ -597,42 +594,36 @@ def _interact_counts(ctx: InsightContext, field: str) -> Dict[str, int]:
     return counts
 
 
-@register_item("social.interactSent", layer="stats", attach=True)
-def _interact_sent(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("social.interactSent", layer="stats", attach=True, native=True)
+def _interact_sent(ctx: InsightContext, out) -> None:
     """谁最爱戳别人。"""
 
     counts = _interact_counts(ctx, "sent")
     if not counts:
-        return None
+        write_unavailable(ctx, out)
+        return
     scored = {key: float(value) for key, value in counts.items()}
-    rows = rank_rows(ctx, scored, unit="次", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit="次")
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
-    return rank_payload(
-        rows,
-        unit="次",
-        note="全群发出互动 %d 次" % sum(counts.values()),
-        total=len(rows),
-    )
+    out.facts("main", note="全群发出互动 %d 次" % sum(counts.values()), total=positive_count)
 
 
-@register_item("social.interactRecv", layer="stats", attach=True)
-def _interact_recv(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("social.interactRecv", layer="stats", attach=True, native=True)
+def _interact_recv(ctx: InsightContext, out) -> None:
     """谁最常被戳。"""
 
     counts = _interact_counts(ctx, "recv")
     if not counts:
-        return None
+        write_unavailable(ctx, out)
+        return
     scored = {key: float(value) for key, value in counts.items()}
-    rows = rank_rows(ctx, scored, unit="次", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit="次")
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
-    return rank_payload(
-        rows,
-        unit="次",
-        note="全群被互动 %d 次" % sum(counts.values()),
-        total=len(rows),
-    )
+    out.facts("main", note="全群被互动 %d 次" % sum(counts.values()), total=positive_count)
 
 
 @register_item("social.interactVerbs", layer="stats")

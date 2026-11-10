@@ -14,11 +14,12 @@ import re
 from collections import Counter
 from typing import Any, Dict, List, Optional
 
+from ..people import write_people
+
 from ..context import (
     InsightContext,
     dist_payload,
     rank_payload,
-    rank_rows,
     ratio,
     register_item,
 )
@@ -133,25 +134,21 @@ def _own_package(ctx: InsightContext, key: str):
     return count, text, {"package": int(package_id), "packages": len(packs), "total": total}
 
 
-@register_item("market.count", layer="stats", attach=True)
-def _count(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("market.count", layer="stats", attach=True, native=True)
+def _count(ctx: InsightContext, out) -> None:
     """按商城表情次数：谁发的商城表情最多。"""
 
     scored: Dict[str, float] = {}
     for key, bucket in ctx.per.items():
         if bucket.market_faces > 0:
             scored[key] = float(bucket.market_faces)
-    rows = rank_rows(ctx, scored, unit="次", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit="次")
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
     total = int(sum(scored.values()))
-    return rank_payload(
-        rows,
-        unit="次",
-        note="全群 %d 次商城表情，%d 种、来自 %d 个表情包"
-        % (total, len(_counts(ctx)), len(_packages(ctx))),
-        total=len(rows),
-    )
+    out.facts("main", note="全群 %d 次商城表情，%d 种、来自 %d 个表情包"
+        % (total, len(_counts(ctx)), len(_packages(ctx))), total=positive_count)
 
 
 @register_item("market.top", layer="stats")

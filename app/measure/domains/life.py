@@ -20,8 +20,6 @@ from ..context import (
     pairs_payload,
     pct,
     quantile,
-    rank_payload,
-    rank_rows,
     ratio,
     record_payload,
     register_item,

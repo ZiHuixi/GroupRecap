@@ -6,6 +6,8 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from ..people import write_people, write_unavailable
+
 from ..context import (
     InsightContext,
     abbrevs,
@@ -18,8 +20,6 @@ from ..context import (
     kaomoji_of,
     pairs_payload,
     person_payload,
-    rank_payload,
-    rank_rows,
     ratio,
     register_item,
     sample_min,
@@ -84,12 +84,13 @@ def _cloud(ctx, out) -> None:
             out.group(output_id, entry.word, v=entry.freq, x=extras)
 
 
-@register_item("word.density", layer="mining", attach=True)
-def _density(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("word.density", layer="mining", attach=True, native=True)
+def _density(ctx: InsightContext, out) -> None:
     """实词密度：非标点 token 数 ÷ 汉字数。"""
 
     if not ctx.tokens:
-        return None
+        write_unavailable(ctx, out)
+        return
     scored: Dict[str, Any] = {}
     cjk: Counter = Counter()
     tokens: Counter = Counter()
@@ -104,23 +105,25 @@ def _density(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if chars < ctx.param('threshold.word.density_min_chars'):
             continue
         scored[key] = ratio(tokens.get(key, 0), chars)
-    rows = rank_rows(ctx, scored, unit="", fmt=lambda v: "%.3f 词/字" % v, top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit="", fmt=lambda v: "%.3f 词/字" % v)
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
     overall = ratio(sum(tokens.values()), sum(cjk.values()) or 1)
     note = (
         "非标点分词数 ÷ 汉字数（越高说明越少用虚词、越像「实词堆」）；全群 %.3f；只算 ≥%d 字的人"
         % (overall, ctx.param('threshold.word.density_min_chars'))
     )
-    return rank_payload(rows, unit="", note=note, total=len(rows))
+    out.facts("main", note=note, total=positive_count)
 
 
-@register_item("word.repeatInMsg", layer="mining", attach=True)
-def _repeat_in_msg(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("word.repeatInMsg", layer="mining", attach=True, native=True)
+def _repeat_in_msg(ctx: InsightContext, out) -> None:
     """同一条消息里同一个词说了几遍。"""
 
     if not ctx.tokens:
-        return None
+        write_unavailable(ctx, out)
+        return
     hits: Counter = Counter()
     total_hits = 0
     for index, items in enumerate(ctx.tokens):
@@ -133,19 +136,21 @@ def _repeat_in_msg(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if max(counts.values()) >= ctx.param('threshold.word.repeat_in_msg_min'):
             hits[key] += 1
             total_hits += 1
-    rows = rank_rows(ctx, dict(hits), unit="条", top=30)
-    if not rows:
+    write_people(ctx, out, dict(hits), unit="条")
+    positive_count = sum(1 for value in hits.values() if value is not None and value > 0)
+    if not positive_count:
         return None
     note = "一条消息里同一个词出现 ≥%d 次的条数；全群共 %d 条" % (ctx.param('threshold.word.repeat_in_msg_min'), total_hits)
-    return rank_payload(rows, unit="条", note=note, total=total_hits)
+    out.facts("main", note=note, total=total_hits)
 
 
-@register_item("word.punctOnly", layer="mining", attach=True)
-def _punct_only(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("word.punctOnly", layer="mining", attach=True, native=True)
+def _punct_only(ctx: InsightContext, out) -> None:
     """只发「？？？」「……」的消息有多少条。"""
 
     if not ctx.texts:
-        return None
+        write_unavailable(ctx, out)
+        return
     hits: Counter = Counter()
     total_hits = 0
     for index, text in enumerate(ctx.texts):
@@ -158,14 +163,15 @@ def _punct_only(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     floor = sample_min(ctx)
     ctx.declare_floor(floor)
     scored = {key: value for key, value in hits.items() if ctx.count_of(key) >= floor}
-    rows = rank_rows(ctx, scored, unit="条", top=30, min_n=floor)
-    if not rows:
+    write_people(ctx, out, scored, unit="条", min_n=floor)
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
     note = "整条消息去掉标点后什么都不剩；全群共 %d 条、占 %.1f%%" % (
         total_hits,
         ratio(total_hits, ctx.total) * 100.0,
     )
-    return rank_payload(rows, unit="条", note=note, total=total_hits)
+    out.facts("main", note=note, total=total_hits)
 
 
 @register_item("word.abbrev", layer="mining")

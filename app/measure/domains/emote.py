@@ -17,6 +17,8 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..people import write_people
+
 from ..context import (
     InsightContext,
     _month_of_day,
@@ -24,8 +26,6 @@ from ..context import (
     date_label,
     dist_payload,
     pct,
-    rank_payload,
-    rank_rows,
     ratio,
     register_item,
     series_payload,
@@ -143,8 +143,8 @@ def _people(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     return dist_payload(points, unit="人", note="分母是全部 %d 个发言人" % total)
 
 
-@register_item("emote.count", layer="stats", attach=True)
-def _count(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("emote.count", layer="stats", attach=True, native=True)
+def _count(ctx: InsightContext, out) -> None:
     """按表情总数：四类加起来谁发得最多。"""
 
     emoji_by: Dict[str, int] = {}
@@ -160,11 +160,12 @@ def _count(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         value += emoji_by.get(name, 0)
         if value > 0:
             scored[key] = float(value)
-    rows = rank_rows(ctx, scored, unit="次", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit="次")
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
     total = int(sum(scored.values()))
-    return rank_payload(rows, unit="次", note="四类合计 %d 次（Unicode emoji 按人名对齐）" % total, total=len(rows))
+    out.facts("main", note="四类合计 %d 次（Unicode emoji 按人名对齐）" % total, total=positive_count)
 
 
 @register_item("emote.bare", layer="stats")

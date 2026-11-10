@@ -17,6 +17,8 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..people import write_people, write_unavailable
+
 from ..context import (
     chain_events,
     dist_payload,
@@ -24,7 +26,6 @@ from ..context import (
     iso,
     meta_payload,
     rank_payload,
-    rank_rows,
     register_item,
     repeat_events,
     stat_payload,
@@ -301,36 +302,42 @@ def _numeric_stats(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     return meta_payload(checks, note="数字串清单不自动判定为梗，裸发率只是一列读数")
 
 
-@register_item("meme.repeatFollowers", layer="stats", attach=True)
-def _repeat_followers(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("meme.repeatFollowers", layer="stats", attach=True, native=True)
+def _repeat_followers(ctx: InsightContext, out) -> None:
     """按被复读次数：谁的话最常被大家跟着复读。"""
 
     if ctx.repeats is None:
-        return None
+        write_unavailable(ctx, out)
+        return
     followers = getattr(ctx.repeats, "followers", None) or {}
     if not followers:
-        return None
+        write_unavailable(ctx, out)
+        return
     scored = {key: float(value) for key, value in followers.items()}
-    rows = rank_rows(ctx, scored, unit="次", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit="次")
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
-    return rank_payload(rows, unit="次", note="共 %d 人被跟着复读过" % len(followers), total=len(followers))
+    out.facts("main", note="共 %d 人被跟着复读过" % len(followers), total=len(followers))
 
 
-@register_item("meme.repeatInitiators", layer="stats", attach=True)
-def _repeat_initiators(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("meme.repeatInitiators", layer="stats", attach=True, native=True)
+def _repeat_initiators(ctx: InsightContext, out) -> None:
     """按首发次数：谁最爱起头带节奏。"""
 
     if ctx.repeats is None:
-        return None
+        write_unavailable(ctx, out)
+        return
     initiators = getattr(ctx.repeats, "initiators", None) or {}
     if not initiators:
-        return None
+        write_unavailable(ctx, out)
+        return
     scored = {key: float(value) for key, value in initiators.items()}
-    rows = rank_rows(ctx, scored, unit="次", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit="次")
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
-    return rank_payload(rows, unit="次", note="共 %d 人起过头" % len(initiators), total=len(initiators))
+    out.facts("main", note="共 %d 人起过头" % len(initiators), total=len(initiators))
 
 
 # ---------------------------------------------------------------- 个人投影

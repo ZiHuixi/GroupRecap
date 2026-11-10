@@ -7,6 +7,8 @@ import os
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from ..people import write_people, write_unavailable
+
 from ..context import (
     InsightContext,
     _month_of_day,
@@ -125,8 +127,8 @@ def _hot_image(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     return rank_payload(rows, unit="次", note=note, total=len(repeated))
 
 
-@register_item("media.space", layer="stats", attach=True)
-def _space(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("media.space", layer="stats", attach=True, native=True)
+def _space(ctx: InsightContext, out) -> None:
     """按人算存储占用。"""
 
     sizes: Counter = Counter()
@@ -141,13 +143,15 @@ def _space(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if key:
             sizes[key] += resource.size
     if not total:
-        return None
-    rows = rank_rows(ctx, sizes, unit="MB", fmt=human_bytes, top=30)
-    if not rows:
+        write_unavailable(ctx, out)
+        return
+    write_people(ctx, out, sizes, unit="MB", fmt=human_bytes)
+    positive_count = sum(1 for value in sizes.values() if value is not None and value > 0)
+    if not positive_count:
         return None
     breakdown = "、".join("%s %s" % (kind, human_bytes(value)) for kind, value in kinds.most_common())
     note = "资源体积合计 %s（%s）" % (human_bytes(total), breakdown)
-    return rank_payload(rows, unit="MB", note=note, total=len(rows))
+    out.facts("main", note=note, total=positive_count)
 
 
 @register_item("media.cards", layer="stats")
@@ -332,8 +336,8 @@ def _file_types(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     return dist_payload(bins, unit="个", note=note)
 
 
-@register_item("media.imageCount", layer="stats", attach=True)
-def _image_count(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("media.imageCount", layer="stats", attach=True, native=True)
+def _image_count(ctx: InsightContext, out) -> None:
     """谁发的图最多。"""
 
     scored: Dict[str, Any] = {}
@@ -341,16 +345,12 @@ def _image_count(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if bucket.images <= 0:
             continue
         scored[key] = float(bucket.images)
-    rows = rank_rows(ctx, scored, unit="张", top=30)
-    if not rows:
+    write_people(ctx, out, scored, unit="张")
+    positive_count = sum(1 for value in scored.values() if value is not None and value > 0)
+    if not positive_count:
         return None
     total = _image_total(ctx)
-    return rank_payload(
-        rows,
-        unit="张",
-        note="全群 %d 张图（按 md5 去重后 %d 张，见「同一张图被反复发」）" % (total, len({r.md5 for _i, r in _iter_resources(ctx) if r.kind == "image" and r.md5})),
-        total=len(rows),
-    )
+    out.facts("main", note="全群 %d 张图（按 md5 去重后 %d 张，见「同一张图被反复发」）" % (total, len({r.md5 for _i, r in _iter_resources(ctx) if r.kind == "image" and r.md5})), total=positive_count)
 
 
 @register_item("media.fileSize", layer="stats", attach=True)

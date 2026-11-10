@@ -8,6 +8,8 @@ import math
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..people import write_people, write_unavailable
+
 from ..context import (
     InsightContext,
     date_label,
@@ -15,8 +17,6 @@ from ..context import (
     local_day,
     pairs_payload,
     person_payload,
-    rank_payload,
-    rank_rows,
     ratio,
     register_item,
     sample_min,
@@ -39,8 +39,8 @@ def _digest(text: str) -> str:
     return hashlib.md5(text.encode("utf-8")).hexdigest()
 
 
-@register_item("person.ghost", layer="stats", attach=True)
-def _ghost(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("person.ghost", layer="stats", attach=True, native=True)
+def _ghost(ctx: InsightContext, out) -> None:
     """隔很久才冒一次泡的人。"""
 
     counts: Counter = Counter()
@@ -53,14 +53,15 @@ def _ghost(ctx: InsightContext) -> Optional[Dict[str, Any]]:
         if gaps:
             counts[key] = gaps
     if not counts:
-        return None
-    rows = rank_rows(ctx, dict(counts), unit="次", top=20)
+        write_unavailable(ctx, out)
+        return
+    write_people(ctx, out, dict(counts), unit="次")
     note = "相邻两次发言隔 ≥%d 天算一次装死；共 %d 人装死过 %d 次" % (
         ctx.param('threshold.person.ghost_days'),
         len(counts),
         sum(counts.values()),
     )
-    return rank_payload(rows, unit="次", note=note, total=sum(counts.values()))
+    out.facts("main", note=note, total=sum(counts.values()))
 
 
 def _behaviour_vector(ctx: InsightContext, key: str) -> Optional[List[float]]:
@@ -179,8 +180,8 @@ def _twin(ctx: InsightContext) -> Optional[Dict[str, Any]]:
     return pairs_payload(rows, unit="", note=note)
 
 
-@register_item("person.robotLike", layer="stats", attach=True)
-def _robot_like(ctx: InsightContext) -> Optional[Dict[str, Any]]:
+@register_item("person.robotLike", layer="stats", attach=True, native=True)
+def _robot_like(ctx: InsightContext, out) -> None:
     """发言规律得像定时任务的人。"""
 
     floor = max(5, sample_min(ctx))
@@ -196,10 +197,11 @@ def _robot_like(ctx: InsightContext) -> Optional[Dict[str, Any]]:
             continue
         scored[key] = 1.0 - ratio(len(distinct.get(key) or ()), bucket.count)
     if not scored:
-        return None
-    rows = rank_rows(ctx, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), top=20, min_n=floor)
+        write_unavailable(ctx, out)
+        return
+    write_people(ctx, out, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), min_n=floor)
     note = "用「重复率」当代理：正文几乎不变的账号最像机器人；只算发言 ≥%d 条的人" % floor
-    return rank_payload(rows, unit="%", note=note, total=len(scored))
+    out.facts("main", note=note, total=len(scored))
 
 
 @register_item("person.rename", layer="stats", attach=True)
