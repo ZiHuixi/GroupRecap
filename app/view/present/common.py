@@ -140,7 +140,8 @@ def row_payload(row, output):
 
 
 def payload_base(output, ops, measure=None):
-    result = deepcopy((measure or {}).get("facts", {}))
+    omitted = output.format.get("omitFacts", ())
+    result = {key: deepcopy(value) for key, value in (measure or {}).get("facts", {}).items() if key not in omitted}
     result.update(prim=output.prim, unit=output.format.get("unit", ""))
     for key in ("unit", "note"):
         if isinstance((ops or {}).get(key), str):

@@ -59,6 +59,11 @@ TEXT, NUMBER, INTEGER, BOOLEAN, SCALAR, PERSON = (Field(key) for key in ("text",
 EMPTY = obj()
 ANNOTATIONS = obj(note=TEXT, total=INTEGER)
 CHECK = obj(label=TEXT, value=SCALAR, ok=BOOLEAN, hint=TEXT)
+MEME_CANDIDATE = obj(text=TEXT, count=INTEGER, senders=INTEGER, verdict=TEXT, span_hours=NUMBER, days=INTEGER,
+    top_share=NUMBER, self_ratio=NUMBER, end_ratio=NUMBER, cohesion=NUMBER, fixedness=NUMBER, bursts=INTEGER,
+    burst_share=NUMBER, burst_duration_h=NUMBER, score=NUMBER, source=TEXT, first_ts=INTEGER, last_ts=INTEGER,
+    persona=TEXT, contained_in=TEXT, copypasta=BOOLEAN, left_slots=seq(obj(word=TEXT, count=INTEGER)),
+    right_slots=seq(obj(word=TEXT, count=INTEGER)), contains=seq(obj(text=TEXT, n=INTEGER, senders=INTEGER)))
 
 
 @dataclass(frozen=True)
@@ -90,6 +95,18 @@ for _domain, _ids in {
         _SCHEMAS[f"{_domain}.{_id}/main"] = OutputSchema(facts=obj(note=TEXT), detail=CHECK)
 
 _SCHEMAS.update({
+    "meme.hot/main": OutputSchema(obj(label=TEXT, **dict(MEME_CANDIDATE.fields)),
+        facts=obj(note=TEXT, total=INTEGER, verdicts=seq(obj(label=TEXT, count=INTEGER)))),
+    "meme.hot/personal": OutputSchema(obj(text=TEXT, candidates=INTEGER), facts=EMPTY),
+    "meme.long/main": OutputSchema(obj(label=TEXT, **dict(MEME_CANDIDATE.fields))),
+    "meme.long/personal": OutputSchema(obj(text=TEXT, candidates=INTEGER), facts=EMPTY),
+    "meme.repeat/main": OutputSchema(obj(label=TEXT, members=seq(PERSON), senders=INTEGER, initiator=PERSON, ts=INTEGER, durationSeconds=NUMBER)),
+    "meme.repeat/personal": OutputSchema(obj(segments=INTEGER, followed=INTEGER), facts=EMPTY),
+    "meme.verdicts/main": OutputSchema(obj(label=TEXT), facts=obj(note=TEXT)),
+    "meme.verdicts/personal": OutputSchema(obj(verdict=TEXT, verdicts=INTEGER, total=INTEGER), facts=EMPTY),
+    "meme.stats/main": OutputSchema(facts=obj(note=TEXT, allCandidates=seq(MEME_CANDIDATE), suppressedCandidates=seq(MEME_CANDIDATE)), detail=obj(label=TEXT, ok=BOOLEAN)),
+    "meme.shortStats/main": OutputSchema(facts=obj(note=TEXT), detail=obj(label=TEXT, ok=BOOLEAN)),
+    "meme.numericStats/main": OutputSchema(facts=obj(note=TEXT), detail=obj(label=TEXT, ok=BOOLEAN)),
     "word.abbrev/main": OutputSchema(obj(word=TEXT, label=TEXT), facts=obj(note=TEXT)),
     "word.kaomoji/main": OutputSchema(obj(word=TEXT, label=TEXT), facts=obj(note=TEXT)),
     "word.emojiPos/main": OutputSchema(obj(label=TEXT), facts=obj(note=TEXT)),

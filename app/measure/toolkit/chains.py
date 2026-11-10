@@ -117,6 +117,7 @@ def detect_chains(
     options: Optional[ChainOptions] = None,
     name_of=None,
     key_of=None,
+    retain_all: bool = False,
 ) -> ChainResult:
     """扫描按时间排好序的消息序列，产出接龙链。
 
@@ -203,7 +204,7 @@ def detect_chains(
         "chains": len(finished),
         "qualifiedBeforeRanking": qualified,
     }
-    return ChainResult(chains=finished[: opt.top_n], stats=stats)
+    return ChainResult(chains=finished if retain_all else finished[: opt.top_n], stats=stats)
 
 
 def all_chains(messages: Sequence, *, options: Optional[ChainOptions] = None, name_of=None, key_of=None) -> ChainResult:
