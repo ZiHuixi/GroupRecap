@@ -30,7 +30,7 @@ import {
 } from '../store'
 import { exportTemplateHtml } from '../api/templates'
 import { fetchReport, fetchReports } from '../api/reports'
-import { fetchReportWords, mergeWords } from '../api/analysis'
+import { fetchAnalyses, fetchNativeReport, fetchReportWords, mergeWords } from '../api/analysis'
 import { generateCopy } from '../api/ai'
 import { revealExport } from '../api/export'
 import type { MemeItem, WordPair } from '../types'
@@ -87,10 +87,18 @@ const NOTICE_KEY = 'groupreport.notice.v1'
 
 /** 后端最近一份「文件还在」的报告 id；读不出来就返回空串。 */
 async function latestSavedId(): Promise<string> {
+  const native = await fetchAnalyses(20)
+  const nativeId = native.analyses.find((item) => item.exists)?.analysisId
+  if (nativeId) return nativeId
   const list = await fetchReports(20)
   //: 索引与磁盘会漂移（app/api/reports.py:list_reports 逐行给 exists），
   //: 挑第一份文件真的还在的，否则会 404 到一个只剩索引的空壳。
   return list.reports.find((item) => item.exists)?.id ?? ''
+}
+
+async function loadSavedReport(id: string) {
+  const native = await fetchNativeReport(id)
+  return native ?? await fetchReport(id)
 }
 
 /**
@@ -125,13 +133,13 @@ async function ensureReport() {
   try {
     if (id) {
       // ① 内存里就是这一份（刚分析完跳过来）：省掉一次 90 KB 的重复请求
-      if (report.value && dataSource.value === 'api' && reportId.value === id) {
+      if (report.value && meta.value.native_analysis && dataSource.value === 'api' && reportId.value === id) {
         loadedId.value = id
         void loadExtras()
         return
       }
       // ② 按 id 取。失败就留在本页报错，不换一份来糊弄
-      const data = await fetchReport(id)
+      const data = await loadSavedReport(id)
       setReport(data, 'api', id)
       loadedId.value = id
       void loadExtras()
@@ -151,7 +159,7 @@ async function ensureReport() {
     // ④ 刷新 / 直接访问：落到后端最近一份
     const latest = await latestSavedId()
     if (latest) {
-      const data = await fetchReport(latest)
+      const data = await loadSavedReport(latest)
       //: 先落 store 再改地址：地址一变会再触发一次 ensureReport，那时 loadedId
       //: 已等于 latest，走最上面的短路分支，不会再拉第二遍
       setReport(data, 'api', latest)
@@ -434,7 +442,7 @@ async function exportTemplate(templateId: string) {
     setTimeout(() => (pngOk.value = ''), 8000)
     //: 后端已把取舍后的版本写回 reports/<id>.json，本页拿的还是定稿前的内存态
     try {
-      const fresh = await fetchReport(reportId.value)
+      const fresh = await loadSavedReport(reportId.value)
       setReport(fresh, 'api', reportId.value)
     } catch {
       /* 刷新失败不影响「文件已经导出去了」这个事实，不覆盖成功提示 */
@@ -643,7 +651,7 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
               </div>
             </div>
 
-            <div class="bot-block">
+            <div v-if="!meta.native_analysis" class="bot-block">
               <div class="bot-head">
                 <h3>被当成 bot 过滤掉的账号</h3>
                 <span class="pill">{{ num(botList.length) }} 个</span>
@@ -664,6 +672,9 @@ const htmlEnabled = computed(() => dataSource.value === 'api' && !!reportId.valu
                 </li>
               </ul>
             </div>
+            <p v-else class="tiny muted">
+              成员名单遵循整份报告的筛选范围；仍纳入分析的机器人会保留 bot 标识。
+            </p>
           </article>
 
           <!-- 元信息 -->
