@@ -8,22 +8,18 @@ from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.measure.toolkit.emoji import clusters
-from ..people import write_people, write_unavailable
+from ..people import write_people, write_unavailable, write_projection
 
 from ..context import (
     InsightContext,
     fmt_num,
     hour_text,
-    keyed_rows,
-    rank_payload,
-    rank_rows,
     ratio,
-    record_payload,
     register_item,
     sample_min,
 )
 
-from ..projection import best_of, hand, own_indices
+from ..projection import best_of, own_indices
 
 #: 复制粘贴：正文至少这么长才参与去重（短句撞车是正常现象）。
 COPY_MIN_CHARS = 40
@@ -43,96 +39,43 @@ def _digest(text: str) -> str:
     return hashlib.md5(text.encode("utf-8")).hexdigest()
 
 
-@register_item("rec.longest", layer="stats", attach=True)
-def _longest(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """全年最长的一条消息。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_longest(ctx, key), unit="字", fmt=lambda value: "%d 字" % value)
-
-    best_chars = 0
-    best_index = -1
-    for index, msg in enumerate(ctx.messages):
-        chars = msg.char_count
-        if chars > best_chars:
-            best_chars = chars
-            best_index = index
-    if best_index < 0 or not best_chars:
-        return None
-    msg = ctx.messages[best_index]
-    key = ctx.keys[best_index]
-    preview = msg.text.strip().replace("\n", " ")[:160]
-    note = "全群一共 %d 条消息，最长这条 %d 字" % (ctx.n, best_chars)
-    return record_payload(
-        best_chars,
-        "%d 字" % best_chars,
-        who=ctx.name_of(key),
-        ts=msg.timestamp_ms,
-        text=preview,
-        unit="字",
-        note=note,
-    )
+@register_item("rec.longest", layer="stats", attach=True, native=True)
+def _longest(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_longest(ctx, pid), unit="字", fmt=lambda value: "%d 字" % value)
+    if not ctx.messages:
+        return
+    index = max(range(ctx.n), key=lambda index: ctx.messages[index].char_count)
+    message = ctx.messages[index]
+    if message.char_count:
+        out.group("main", ".", v=message.char_count, x={"pid": ctx.keys[index], "ts": message.timestamp_ms,
+                  "text": message.text.strip().replace("\n", " ")[:160]})
+        out.facts("main", note="全群一共 %d 条消息，最长这条 %d 字" % (ctx.n, message.char_count))
 
 
-@register_item("rec.busiestMinute", layer="stats")
-def _busiest_minute(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """最热闹的一分钟。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_busiest_minute(ctx, key), unit="条")
-
+@register_item("rec.busiestMinute", layer="stats", native=True)
+def _busiest_minute(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_busiest_minute(ctx, pid), unit="条")
     if not ctx.minute_counts:
-        return None
-    minute, value = max(ctx.minute_counts.items(), key=lambda kv: (kv[1], -kv[0]))
-    timestamp = minute * 60_000
-    people = ctx.second_people
-    distinct = len({key for (second, keys) in people.items() if second // 60 == minute for key in keys if key})
-    note = "这一分钟里有 %d 个人同时说话" % distinct
-    return record_payload(
-        value,
-        "%d 条" % value,
-        who="%d 人" % distinct,
-        ts=timestamp,
-        text=hour_text(timestamp),
-        unit="条",
-        note=note,
-    )
+        return
+    minute, count = max(ctx.minute_counts.items(), key=lambda pair: (pair[1], -pair[0]))
+    people = len({pid for second, keys in ctx.second_people.items() if second//60 == minute for pid in keys if pid})
+    out.group("main", ".", v=count, x={"people": people, "ts": minute*60000, "text": hour_text(minute*60000)})
+    out.facts("main", note="这一分钟里有 %d 个人同时说话" % people)
 
 
-@register_item("rec.sameSecond", layer="stats")
-def _same_second(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """同一秒里有几个人同时说话。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_same_second(ctx, key), unit="人")
-
-    if not ctx.second_people:
-        return None
-    best_second = 0
-    best_people: List[str] = []
+@register_item("rec.sameSecond", layer="stats", native=True)
+def _same_second(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_same_second(ctx, pid), unit="人")
+    best_second, best_people = 0, []
     for second, keys in ctx.second_people.items():
-        #: 必须按 sort_key 排。second_people 的值是 set，字符串集合的迭代顺序随
-        #: PYTHONHASHSEED 变化 —— 同一份数据跑两遍，「同秒多人」的名单顺序会不一样，
-        #: 报告就不是字节可复现的了。排序也给用户一个稳定的读法（群主在前）。
-        real = sorted((key for key in keys if key), key=ctx.sort_key)
-        if len(real) > len(best_people):
-            best_people = real
-            best_second = second
+        people = sorted((pid for pid in keys if pid), key=ctx.sort_key)
+        if len(people) > len(best_people):
+            best_second, best_people = second, people
     if len(best_people) < 2:
-        return None
-    names = [ctx.name_of(key) for key in best_people][:6]
-    note = "同一秒里不同发送者的最大人数；共 %d 秒出现过多人同秒" % sum(
-        1 for keys in ctx.second_people.values() if len([key for key in keys if key]) >= 2
-    )
-    return record_payload(
-        len(best_people),
-        "%d 人" % len(best_people),
-        who="、".join(names),
-        ts=best_second * 1000,
-        text=hour_text(best_second * 1000),
-        unit="人",
-        note=note,
-    )
+        return
+    out.group("main", ".", v=len(best_people), x={"members": best_people, "ts": best_second*1000, "text": hour_text(best_second*1000)})
+    out.facts("main", note="同一秒里不同发送者的最大人数；共 %d 秒出现过多人同秒"
+              % sum(sum(bool(pid) for pid in keys) >= 2 for keys in ctx.second_people.values()))
 
 
 @register_item("rec.copyPaste", layer="stats", attach=True, native=True)
@@ -196,62 +139,35 @@ def _repetitive(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=len(scored))
 
 
-@register_item("rec.topText", layer="stats")
-def _top_text(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """被发过最多遍的同一段文字。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_top_text(ctx, key), unit="次")
-
-    counts: Counter = Counter()
-    for msg in ctx.messages:
-        text = msg.text.strip()
-        if text:
-            counts[text] += 1
-    repeated = {text: value for text, value in counts.items() if value > 1}
-    if not repeated:
-        return None
-    rows = keyed_rows(ctx, repeated, unit="次", top=30, label_of=lambda text: text[:40])
-    note = "完全相同（去掉首尾空白）的正文：%d 种被发过不止一次" % len(repeated)
-    return rank_payload(rows, unit="次", note=note, total=len(repeated))
+@register_item("rec.topText", layer="stats", native=True)
+def _top_text(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_top_text(ctx, pid), unit="次")
+    counts = Counter(message.text.strip() for message in ctx.messages if message.text.strip())
+    repeated = {text: count for text, count in counts.items() if count > 1}
+    for text, count in repeated.items():
+        out.group("main", text, v=count, x={"label": text[:40]})
+    if repeated:
+        out.facts("main", note="完全相同（去掉首尾空白）的正文：%d 种被发过不止一次" % len(repeated), total=len(repeated))
 
 
-@register_item("rec.emojiBomb", layer="stats", attach=True)
-def _emoji_bomb(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """一条消息里塞了多少表情。"""
-
-    #: 这一项是**榜单**：一个人一条消息里最多塞过多少表情，按人取他自己的最高纪录。
-    #: 全群最猛的那一条挂在 payload["best"] 上，卡片想单独高亮它可以直接取。
-    best_by_key: Dict[str, int] = {}
-    best = 0
-    best_index = -1
-    for index, msg in enumerate(ctx.messages):
-        text = msg.text
-        if not text:
-            continue
-        count = len(clusters(text))
-        if count <= 0:
-            continue
-        key = ctx.keys[index]
-        if key and count > best_by_key.get(key, 0):
-            best_by_key[key] = count
+@register_item("rec.emojiBomb", layer="stats", attach=True, native=True)
+def _emoji_bomb(ctx: InsightContext, out) -> None:
+    maxima, best, best_index = {}, 0, -1
+    for index, message in enumerate(ctx.messages):
+        count = len(clusters(message.text)) if message.text else 0
+        pid = ctx.keys[index]
+        if pid and count > maxima.get(pid, 0):
+            maxima[pid] = count
         if count > best:
-            best = count
-            best_index = index
-    if best_index < 0 or best < 2 or not best_by_key:
-        return None
-    rows = rank_rows(ctx, best_by_key, unit="个", top=20)
-    note = "一个人一条消息里最多塞过多少表情；只算 Unicode 表情字符，不含贴纸与 QQ 表情"
-    payload = rank_payload(rows, unit="个", note=note, total=len(best_by_key))
-    msg = ctx.messages[best_index]
-    key = ctx.keys[best_index]
-    payload["best"] = {
-        "who": ctx.name_of(key) if key else "",
-        "count": best,
-        "text": msg.text.strip()[:60],
-        "ts": msg.timestamp_ms,
-    }
-    return payload
+            best, best_index = count, index
+    if best < 2 or not maxima:
+        write_unavailable(ctx, out)
+        return
+    write_people(ctx, out, maxima, unit="个")
+    message = ctx.messages[best_index]
+    out.facts("main", note="一个人一条消息里最多塞过多少表情；只算 Unicode 表情字符，不含贴纸与 QQ 表情",
+              total=len(maxima), best={"pid": ctx.keys[best_index], "count": best,
+              "text": message.text.strip()[:60], "ts": message.timestamp_ms})
 
 
 @register_item("rec.imageBurst", layer="stats", attach=True, native=True)

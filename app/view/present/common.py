@@ -18,6 +18,13 @@ def display(value, fmt):
         return "是" if value else "否"
     if not numeric(value):
         return str(value)
+    value *= fmt.get("scale", 1)
+    if fmt.get("style") == "bytes":
+        size = float(value)
+        for unit in ("B", "KB", "MB", "GB", "TB"):
+            if abs(size) < 1024 or unit == "TB":
+                return ("%d B" % size) if unit == "B" else ("%.*f %s" % (fmt.get("digits", 1), size, unit))
+            size /= 1024
     if fmt.get("style") == "percent":
         return f'{value * 100:.{fmt.get("digits", 1)}f}%'
     digits = fmt.get("digits", 1)
@@ -125,6 +132,10 @@ def row_payload(row, output):
         payload["display"] = note or "不适用"
     else:
         payload["display"] = note or display(payload.get("value"), output.format)
+        if not note:
+            for field, fmt in output.format.get("details", ()):
+                if field in payload:
+                    payload["display"] += " · " + fmt.get("prefix", "") + display(payload[field], fmt)
     return payload
 
 

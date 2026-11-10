@@ -6,21 +6,10 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..context import (
-    InsightContext,
-    _month_of_day,
-    date_label,
-    dist_payload,
-    fmt_num,
-    hour_text,
-    iso,
-    keyed_rows,
-    record_payload,
-    register_item,
-    series_payload,
-)
+from ..context import InsightContext, date_label, register_item
 
-from ..projection import best_of, hand, own_indices
+from ..projection import best_of, own_indices
+from ..people import write_projection
 
 #: 系统消息 subType 的中文说法（§1.12 第 145 项实测 17/1/4/12 最多）。
 SYSTEM_SUBTYPES = {
@@ -60,113 +49,59 @@ KIND_LABELS = (
 )
 
 
-@register_item("hist.necro", layer="stats")
-def _necro(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """隔了很久才被回复的老消息。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_necro(ctx, key), unit="天", fmt=lambda value: "%.2f 天" % value)
-
-    best_gap = 0.0
-    best_index = -1
-    best_ref = -1
-    gaps: List[float] = []
-    for index, msg in enumerate(ctx.messages):
-        reply = msg.reply_to
-        if reply is None or not reply.message_id:
-            continue
-        ref = ctx.msg_by_id.get(reply.message_id)
+@register_item("hist.necro", layer="stats", native=True)
+def _necro(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_necro(ctx, pid), unit="天", fmt=lambda value: "%.2f 天" % value)
+    best, at, reference, count = 0, -1, -1, 0
+    for index, message in enumerate(ctx.messages):
+        reply = message.reply_to
+        ref = ctx.msg_by_id.get(reply.message_id) if reply and reply.message_id else None
         if ref is None or ref >= index:
             continue
-        gap = (ctx.ts[index] - ctx.ts[ref]) / 86_400_000.0
-        if gap <= 0:
+        days = (ctx.ts[index]-ctx.ts[ref])/86400000
+        if days <= 0:
             continue
-        gaps.append(gap)
-        if gap > best_gap:
-            best_gap = gap
-            best_index = index
-            best_ref = ref
-    if best_index < 0:
-        return None
-    source = ctx.name_of(ctx.keys[best_ref])
-    target = ctx.name_of(ctx.keys[best_index])
-    text = (ctx.messages[best_ref].text or "").strip()[:80]
-    note = "被回复的消息距自己发出多久；共 %d 次有效回溯" % len(gaps)
-    return record_payload(
-        round(best_gap, 2),
-        "%.1f 天" % best_gap,
-        who=source,
-        ts=ctx.ts[best_ref],
-        text="%s 隔了 %.1f 天才回复「%s」" % (target, best_gap, text),
-        unit="天",
-        note=note,
-    )
+        count += 1
+        if days > best:
+            best, at, reference = days, index, ref
+    if reference >= 0:
+        out.group("main", ".", v=round(best, 2), x={"pid": ctx.keys[reference], "replyPid": ctx.keys[at],
+                  "ts": ctx.ts[reference], "sample": ctx.messages[reference].text.strip()[:80], "days": best})
+        out.facts("main", note="被回复的消息距自己发出多久；共 %d 次有效回溯" % count)
 
 
-@register_item("hist.types", layer="stats")
-def _types(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """文字/图片/表情/卡片的比例怎么变的。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_types(ctx, key), unit="条")
-
-    by_month: Dict[int, Counter] = defaultdict(Counter)
+@register_item("hist.types", layer="stats", native=True)
+def _types(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_types(ctx, pid), unit="条")
+    by_month = defaultdict(Counter)
     for index, day in enumerate(ctx.days):
         kind = ctx.messages[index].kind
-        name = kind.value if hasattr(kind, "value") else str(kind)
-        by_month[_month_of_day(day)][name] += 1
-    if not by_month:
-        return None
-    points: List[Dict[str, Any]] = []
-    for month, counts in sorted(by_month.items()):
-        total = sum(counts.values()) or 1
-        point: Dict[str, Any] = {"x": "%02d 月" % month, "y": total}
-        for key, label in KIND_LABELS:
-            point[key] = round(counts.get(key, 0) / total * 100.0, 1)
-        points.append(point)
-    top = sorted(
-        ((key, label) for key, label in KIND_LABELS),
-        key=lambda item: -sum(point.get(item[0], 0) for point in points),
-    )[:4]
-    note = "每条是当月各类型占比（%%）；占比最高的四类：%s" % "、".join(
-        "%s %.1f%%" % (label, sum(point.get(key, 0) for point in points) / len(points))
-        for key, label in top
-    )
-    return series_payload(points, unit="%", note=note, axis="x")
+        by_month[date_label(day)[:7]][kind.value if hasattr(kind, "value") else str(kind)] += 1
+    points = []
+    for month, counts in by_month.items():
+        total = sum(counts.values())
+        shares = {key: round(counts.get(key, 0)/total*100, 1) for key, label in KIND_LABELS}
+        out.group("main", month, v=total, x={**shares, "counts": dict(counts)})
+        points.append(shares)
+    if points:
+        top = sorted(KIND_LABELS, key=lambda pair: -sum(point[pair[0]] for point in points))[:4]
+        out.facts("main", note="每条是当月各类型占比（%）；占比最高的四类：" + "、".join(
+                  "%s %.1f%%" % (label, sum(point[key] for point in points)/len(points)) for key, label in top))
 
 
-@register_item("hist.system", layer="stats")
-def _system(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """撤回/戳一戳/加群这些系统事件的历史。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_system(ctx, key), unit="次")
-
-    counts: Counter = Counter()
-    total = 0
-    for msg in ctx.events:
-        if not msg.is_system:
-            continue
-        total += 1
-        subtype = msg.system_subtype
-        label = SYSTEM_SUBTYPES.get(subtype, "其他") if isinstance(subtype, int) else "其他"
-        counts[label] += 1
-    if not counts:
-        return None
-    bins = [
-        {
-            "label": label,
-            "value": value,
-            "display": "%d 次 · %.1f%%" % (value, value / total * 100.0),
-        }
-        for label, value in counts.most_common()
-    ]
-    note = "全量 %d 条消息里系统事件 %d 条，占 %.1f%%" % (
-        len(ctx.events),
-        total,
-        total / max(len(ctx.events), 1) * 100.0,
-    )
-    return dist_payload(bins, unit="次", note=note)
+@register_item("hist.system", layer="stats", native=True)
+def _system(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_system(ctx, pid), unit="次")
+    counts = Counter()
+    for message in ctx.events:
+        if message.is_system:
+            subtype = message.system_subtype
+            counts[SYSTEM_SUBTYPES.get(subtype, "其他") if isinstance(subtype, int) else "其他"] += 1
+    for label, count in counts.items():
+        out.group("main", label, v=count, x={"label": label})
+    if counts:
+        total = sum(counts.values())
+        out.facts("main", note="报告范围内 %d 条消息里系统事件 %d 条，占 %.1f%%" % (len(ctx.events), total, total/max(len(ctx.events), 1)*100))
 
 
 # ---------------------------------------------------------------- 个人投影
@@ -202,7 +137,7 @@ def _own_necro(ctx: InsightContext, key: str):
     if best_ref < 0:
         return 0.0, "", None, 0
     label = "%s 隔了 %.1f 天才回他" % (ctx.name_of(ctx.keys[best_at]), best)
-    return round(best, 2), label, {"ref": best_ref, "times": total}, total
+    return round(best, 2), label, {"ref": best_ref, "times": total, "replyPid": ctx.keys[best_at]}, total
 
 
 def _own_types(ctx: InsightContext, key: str):

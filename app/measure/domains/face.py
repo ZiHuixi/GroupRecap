@@ -12,20 +12,17 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from typing import Any, Dict, List, Optional
+from typing import Dict
 
-from ..people import write_people
+from ..people import write_people, write_projection
 
 from ..context import (
     InsightContext,
-    dist_payload,
     entropy,
     gini,
-    rank_payload,
-    ratio,
     register_item,
 )
-from ..projection import best_of, hand
+from ..projection import best_of
 
 #: 名字两边的 / 或 [] 都剥掉，用于归一化。
 _WRAP_RE = re.compile(r"^[\[\]/]+|[\[\]/]+$")
@@ -173,99 +170,40 @@ def _count(ctx: InsightContext, out) -> None:
     out.facts("main", note="全群 %d 次 QQ 自带表情，%d 种" % (total, len(_face_counts(ctx))), total=positive_count)
 
 
-@register_item("face.top", layer="stats")
-def _top(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """最常用自带表情：哪个小黄脸用得最多。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_top(ctx, key), unit="次")
-    counts = _face_counts(ctx)
-    if not counts:
-        return None
-    people = _face_people(ctx)
-    rows: List[Dict[str, Any]] = []
-    top = counts.most_common()
-    for index, (label, count) in enumerate(top):
-        rows.append(
-            {
-                "rank": index + 1,
-                "key": label,
-                "label": "/" + label,
-                "value": count,
-                "display": "%d 次 · %d 人用过" % (count, people.get(label, 0)),
-            }
-        )
-    total = int(sum(counts.values()))
-    covered = int(sum(count for _label, count in top))
-    return rank_payload(
-        rows,
-        unit="次",
-        note="共 %d 种自带表情、%d 次；前 %d 名占 %.1f%%"
-        % (len(counts), total, len(rows), ratio(covered, total) * 100.0),
-        total=len(rows),
-    )
-
-
-@register_item("face.mood", layer="stats")
-def _mood(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """自带表情情绪：按哭/笑/怒/惊/爱 5 类分（另有赞/惨两档兜住动作类表情）。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_mood(ctx, key), unit="次")
-    counts = _face_counts(ctx)
-    if not counts:
-        return None
-    buckets: Counter = Counter()
+@register_item("face.top", layer="stats", native=True)
+def _top(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_top(ctx, pid), unit="次")
+    counts, people = _face_counts(ctx), _face_people(ctx)
     for label, count in counts.items():
+        out.group("main", label, v=count, x={"label": "/" + label, "users": people.get(label, 0)})
+    if counts:
+        out.facts("main", note="共 %d 种自带表情、%d 次" % (len(counts), sum(counts.values())), total=len(counts))
+
+
+@register_item("face.mood", layer="stats", native=True)
+def _mood(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_mood(ctx, pid), unit="次")
+    buckets = Counter()
+    for label, count in _face_counts(ctx).items():
         buckets[_mood_of(label)] += count
-    total = sum(buckets.values())
-    if not total:
-        return None
-    order = [mood for mood, _words in MOODS] + [OTHER_LABEL]
-    points = [
-        {
-            "x": mood,
-            "value": buckets.get(mood, 0),
-            "display": "%d 次 · %.1f%%" % (buckets.get(mood, 0), ratio(buckets.get(mood, 0), total) * 100.0),
-        }
-        for mood in order
-        if buckets.get(mood, 0) > 0
-    ]
-    if len(points) < 2:
-        return None
-    return dist_payload(
-        points,
-        unit="次",
-        note="按表情名字里的关键词归类（哭/笑/怒/惊/爱 是主五类，赞/惨兜动作类），归不进的进「其他」；共 %d 次" % total,
-    )
+    for mood, count in buckets.items():
+        out.group("main", mood, v=count, x={"x": mood})
+    if buckets:
+        out.facts("main", note="按表情名字里的关键词归类（哭/笑/怒/惊/爱 是主五类，赞/惨兜动作类），归不进的进「其他」；共 %d 次" % sum(buckets.values()))
 
 
-@register_item("face.diversity", layer="stats")
-def _diversity(ctx: InsightContext) -> Optional[Dict[str, Any]]:
-    """自带表情多样性：用过几种、是不是只反复用那几个。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    hand(ctx, lambda key: _own_diversity(ctx, key), unit="", fmt=lambda v: "%.2f 比特" % v)
+@register_item("face.diversity", layer="stats", native=True)
+def _diversity(ctx: InsightContext, out) -> None:
+    write_projection(ctx, out, lambda pid: _own_diversity(ctx, pid), unit="", fmt=lambda value: "%.2f 比特" % value)
     counts = _face_counts(ctx)
-    if not counts:
-        return None
-    ordered = counts.most_common()
-    values = [float(count) for _label, count in ordered]
-    total = int(sum(values))
-    people = len(ctx.per)
+    values = sorted(counts.values(), reverse=True)
+    total, people = sum(values), len(ctx.per)
     if not total or not people:
-        return None
-    per_person = total / float(people)
-    top3 = sum(values[:3])
-    top10 = sum(values[:10])
-    points = [
-        {"x": "前 3 名", "value": int(top3), "display": "%.1f%%" % (ratio(top3, total) * 100.0)},
-        {"x": "4–10 名", "value": int(top10 - top3), "display": "%.1f%%" % (ratio(top10 - top3, total) * 100.0)},
-        {"x": "11 名以后", "value": int(total - top10), "display": "%.1f%%" % (ratio(total - top10, total) * 100.0)},
-    ]
-    return dist_payload(
-        points,
-        unit="次",
-        note="%d 种自带表情、%d 次、人均 %.2f 次；基尼 %.3f（越接近 0 越平均）"
-        % (len(counts), total, per_person, gini(values)),
-    )
+        return
+    first3, first10 = sum(values[:3]), sum(values[:10])
+    for key, label, count in (("top3", "前 3 名", first3), ("next7", "4–10 名", first10-first3),
+                              ("rest", "11 名以后", total-first10)):
+        out.group("main", key, v=count, x={"x": label})
+    out.facts("main", occurrences=total, distinct=len(counts), perPerson=total/people, gini=gini(values),
+              note="%d 种自带表情、%d 次、人均 %.2f 次；基尼 %.3f（越接近 0 越平均）"
+                   % (len(counts), total, total/people, gini(values)))

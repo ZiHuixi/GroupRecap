@@ -95,10 +95,10 @@
     var people = "";
     checks.forEach(function (c) {
       var label = U.s(c && c.label);
-      var value = U.s(c && c.display) || U.num(c && c.value);
+      var value = U.s(c && c.display) || U.s(c && c.value);
       if (label === "群名") name = value;
       else if (label === "群号") gid = value;
-      else if (label === "发言人数") people = value;
+      else if (label === "发言人数") people = c && c.value !== undefined ? U.num(c.value) : value.replace(/\s*人$/, "");
     });
     var meta = ctx.data.meta || {};
     if (!name) name = U.s(meta.group_name);
