@@ -6,7 +6,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { deleteReport, fetchReports, looksLikeReport, readFileText, type PrivacyMode, type ProgressEvent, type ReportSummary } from '../api/reports'
-import { cancelAnalysis, fetchAnalysisCatalog, fetchAnalysisReport, startAnalysis, streamAnalysisProgress } from '../api/analysis'
+import { cancelAnalysis, deleteAnalysis, fetchAnalyses, fetchAnalysisCatalog, fetchAnalysisReport, startAnalysis, streamAnalysisProgress } from '../api/analysis'
 import { fetchParamSchema } from '../api/params'
 import ItemParametersBox from '../components/edit/ItemParametersBox.vue'
 //: reportId 特意跟本地的同名 ref 区分开：本地那个只记「这次上传产生的 id」，
@@ -68,7 +68,8 @@ const PRIVACY_OPTIONS: { value: PrivacyMode; label: string; hint: string }[] = [
 ]
 
 //: 历史报告：索引读不出来也要让用户能手动刷新，所以状态拆三份
-const history = ref<ReportSummary[]>([])
+type HistoryItem = ReportSummary & { nativeAnalysis: boolean }
+const history = ref<HistoryItem[]>([])
 const historyError = ref('')
 const historyLoading = ref(false)
 const historyTotal = ref(0)
@@ -170,11 +171,29 @@ async function loadHistory() {
   historyLoading.value = true
   historyError.value = ''
   try {
-    const data = await fetchReports(HISTORY_LIMIT)
-    history.value = data.reports
+    const [legacy, native] = await Promise.all([fetchReports(HISTORY_LIMIT), fetchAnalyses(HISTORY_LIMIT)])
+    const nativeItems: HistoryItem[] = native.analyses.map((item) => ({
+      id: item.analysisId,
+      groupName: item.name,
+      groupId: '',
+      title: '',
+      totalMessages: item.totalMessages,
+      analyzedMessages: item.analyzedMessages,
+      jsonBytes: item.bytes,
+      generatedAt: item.createdAt,
+      createdTs: Date.parse(item.createdAt) / 1000 || 0,
+      exists: item.exists,
+      nativeAnalysis: true
+    }))
+    const legacyItems: HistoryItem[] = legacy.reports
+      .filter((item) => !nativeItems.some((nativeItem) => nativeItem.id === item.id))
+      .map((item) => ({ ...item, nativeAnalysis: false }))
+    history.value = [...nativeItems, ...legacyItems]
+      .sort((a, b) => b.createdTs - a.createdTs)
+      .slice(0, HISTORY_LIMIT)
     //: 用两个数的较大者做「共 N 份」：索引与磁盘会漂移，只报其中一个都会让用户
     //: 数不上账（比如索引写失败的那次，磁盘上有、索引里没有）
-    historyTotal.value = Math.max(data.indexed, data.onDisk)
+    historyTotal.value = Math.max(legacy.indexed, legacy.onDisk, native.analyses.length, history.value.length)
   } catch (err) {
     historyError.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -182,7 +201,7 @@ async function loadHistory() {
   }
 }
 
-async function openHistory(item: ReportSummary) {
+async function openHistory(item: HistoryItem) {
   if (busy.value) return
   if (!item.exists) {
     errorMsg.value = '这份报告的文件已经不在了（只剩索引），建议点右侧按钮移除'
@@ -200,14 +219,15 @@ async function openHistory(item: ReportSummary) {
   }
 }
 
-async function removeHistory(item: ReportSummary) {
+async function removeHistory(item: HistoryItem) {
   const name = item.groupName || item.title || item.id
   const ok = window.confirm('删除「' + name + '」？\n\n报告文件会一起删掉，不能恢复。')
   if (!ok) return
   deletingId.value = item.id
   errorMsg.value = ''
   try {
-    await deleteReport(item.id)
+    if (item.nativeAnalysis) await deleteAnalysis(item.id)
+    else await deleteReport(item.id)
     history.value = history.value.filter((x) => x.id !== item.id)
     historyTotal.value = Math.max(0, historyTotal.value - 1)
     //: 删的正好是当前打开的那份：清掉「打开上次的报告」入口，避免点进去 404
@@ -273,7 +293,7 @@ async function openReport(
 }
 
 //: 历史列表里的「取舍」入口：不重新分析，直接进取舍页。
-async function openSelect(item: ReportSummary) {
+async function openSelect(item: HistoryItem) {
   if (busy.value) return
   if (!item.exists) {
     errorMsg.value = '这份报告的文件已经不在了（只剩索引），建议点右侧按钮移除'
