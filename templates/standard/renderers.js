@@ -161,7 +161,7 @@
         var extraFields=(cfg.fields || []).filter(function(k){return !visible.includes(k)&& !/Pid$|^pid$|^uin$|^md5$/.test(k);});
         var hasExtra=extraFields.some(function(k){return all.some(function(row){return row[k]!==undefined;});}),detailCfg=Object.assign({},cfg,{fields:extraFields});
         if((isRank&&all.length>shown)||p.prim==='pairs'&&all.length>6||hasExtra){
-          var more=E('details','chart-data-details'),label=isRank?'展开前 '+all.length+' 名'+(hasExtra?'与详细数据':''):p.prim==='pairs'?'展开 '+all.length+' 组记录':'查看补充数据';A(more,E('summary','',label));var loaded=false;
+          var more=E('details','chart-data-details'),label=isRank?(all.some(function(row){return row.rank!=null;})?'展开前 '+all.length+' 名':'展开 '+all.length+' 位成员')+(hasExtra?'与详细数据':''):p.prim==='pairs'?'展开 '+all.length+' 组记录':'查看补充数据';A(more,E('summary','',label));var loaded=false;
           more.addEventListener('toggle',function(){if(!more.open||loaded)return;loaded=true;if(isRank)ranking(p,more,detailCfg,opt);else if(p.prim==='pairs')pairs(p,more,detailCfg,opt);else all.forEach(function(row){var supplement=E('article','supplemental-row');A(supplement,E('h3','',name(row)));detail(supplement,row,extraFields);A(more,supplement);});});A(parent,more);
         }
       }

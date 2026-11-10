@@ -51,7 +51,7 @@ def test_standard_default_plan_resolves_and_exports_self_contained_html() -> Non
     blocks = report.get("blocks") or {}
     manifest = templates_module.read_manifest(templates_module.template_dir("standard"))
     resolved = layout_module.expand(manifest, report)
-    assert len(resolved["scenes"]) > 0
+    assert len(resolved["scenes"]) == 48
     assert resolved["issues"] == []
     html = templates_module.render("standard", report, resolved)
     assert "__REPORT_DATA__" in html and "__REPORT_LAYOUT__" in html
