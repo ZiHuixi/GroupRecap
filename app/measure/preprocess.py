@@ -9,7 +9,6 @@ from ..ingest.filters import apply_filters, FilterRules
 from .context import InsightContext
 from .engine import SourceGraph
 from .toolkit.chains import ChainOptions, CollapseOptions, collapse_repeats, detect_chains
-from .toolkit.emoji import EmojiOptions, mine_emoji
 from .toolkit.extra import ExtraBoards, compute_resource_stats
 from .toolkit.memes import MemeOptions, build_stage1, mine_memes_cached
 from .toolkit.repeat import RepeatOptions, detect_repeats
@@ -55,7 +54,7 @@ class Preprocessing:
         self.graph = SourceGraph({
             "messages": self.messages, "texts": self.texts,
             "known_words": self.segmenter, "tokens": self.tokens,
-            "word_freq": self.words, "emoji": self.emoji,
+            "word_freq": self.words,
             "chains": self.chains, "repeats": self.repeats,
             "memes": self.memes, "short_memes": self.short_memes,
             "numerics": self.numerics, "word_pairs": self.word_pairs,
@@ -107,12 +106,6 @@ class Preprocessing:
                     freq_dict=data.segmenter.known_words, senders_per_text=keys)
         return Mining(raw, dedup)
 
-    def emoji(self, parents, values):
-        return mine_emoji(parents["messages"].kept, self.identity,
-                         options=options_for("emoji", EmojiOptions, values),
-                         start_ms=min((m.timestamp_ms for m in self.export.messages), default=0),
-                         end_ms=max((m.timestamp_ms for m in self.export.messages), default=0))
-
     def chains(self, parents, values):
         return detect_chains(parents["messages"].kept, options=options_for("chains", ChainOptions, values),
                              key_of=self.identity.key_of, name_of=self.identity.name_of).chains
@@ -148,7 +141,7 @@ class Preprocessing:
         bundle = sources["messages"]
         tokens = sources.get("tokens")
         mining = sources.get("word_freq")
-        optional = {key: sources.get(key) for key in ("emoji", "chains", "repeats", "extras", "memes", "short_memes", "numerics", "word_pairs")}
+        optional = {key: sources.get(key) for key in ("chains", "repeats", "extras", "memes", "short_memes", "numerics", "word_pairs")}
         stamps = [m.timestamp_ms for m in self.export.messages]
         excluded = {key for uin in self.input_settings["filters"]["exclude_uins"]
                     if (key := (uin if uin in self.identity.senders else self.identity.key_of_uin(uin)))}

@@ -2,7 +2,7 @@
 from copy import deepcopy
 
 from ..declare.registry import PERSON_OUTPUTS, ITEMS_BY_ID
-from ..declare.history import personal_source
+from ..declare.history import personal_source, output_notice
 from .names import extra_names
 
 
@@ -11,7 +11,7 @@ def personal(analysis, pid):
     member = members.get(pid)
     if member is None:
         raise KeyError(pid)
-    cells = {}
+    cells, diagnostics = {}, []
     for item_id, output_id in PERSON_OUTPUTS:
         state = analysis.get("results", {}).get(item_id)
         if not state:
@@ -24,4 +24,7 @@ def personal(analysis, pid):
             if cell.get("x"):
                 cell["x"] = extra_names(cell["x"], declaration, members)
         cells.setdefault(item_id, {})[output_id] = cell
-    return {"analysisId": analysis["analysisId"], "person": deepcopy(member), "cells": cells}
+        notice = output_notice(item_id, state or {}, output_id)
+        if notice:
+            diagnostics.append({"itemId": item_id, "outputId": output_id, "code": "historical_emoji_scope", "message": notice})
+    return {"analysisId": analysis["analysisId"], "person": deepcopy(member), "cells": cells, "diagnostics": diagnostics}

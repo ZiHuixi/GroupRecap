@@ -22,9 +22,10 @@ def test_existing_personal_numeric_facts_and_distributions_survive(monkeypatch):
     assert len(snapshot["results"]) == 207
     assert all(row["status"] == "ok" for row in snapshot["results"].values()), session.engine.errors
     for item_id, ledger in original.ledger.items():
-        if item_id in CORRECTED_WORD_ITEMS:
+        if item_id in CORRECTED_WORD_ITEMS or item_id in {"emote.byHour", "emote.byMonth", "emote.byWeek", "emote.heat", "emote.ribbon"}:
             # The old positional join attributed text tokens to image senders.
-            # These corrected values are checked against source identities below.
+            # Word values are checked against source identities below; the five
+            # temporal emote items now intentionally use the confirmed four-kind scope.
             continue
         item = ITEMS_BY_ID[item_id]
         output_id = "main" if item.outputs["main"].subject == "person" else "personal"

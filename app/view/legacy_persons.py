@@ -9,7 +9,7 @@ import hmac
 import re
 
 from ..declare.registry import ITEMS_BY_ID, PERSON_OUTPUTS, DOMAIN_NAMES
-from ..declare.history import personal_source, stored_output
+from ..declare.history import personal_source, stored_output, output_notice
 from ..declare.privacy import schema_for
 from ..declare.rules import default_rule
 from .blocks import blocks
@@ -80,7 +80,7 @@ def persons(analysis, *, address="uin", hmac_key=""):
                       "prim": output.prim, "scope": "person", "domain": item.domain,
                       "domain_name": DOMAIN_NAMES[item.domain], "tier": item.grade,
                       "sort": default_rule(output)["rank"], "minN": floor, "desc": item.desc,
-                      "design_unit": item.outputs["main"].format.get("unit", ""), "note": payload.get("note", "")})
+                      "design_unit": item.outputs["main"].format.get("unit", ""), "note": output_notice(item_id, state, output_id) or payload.get("note", "")})
         values, counts, labels, extras = [], [], [], {}
         for index, member in enumerate(members):
             cell = rows.get(member["pid"], {})

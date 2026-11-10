@@ -3,7 +3,7 @@ from copy import deepcopy
 
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.schemas import supports
-from ..declare.history import stored_output
+from ..declare.history import stored_output, output_notice
 from ..view.present import present
 from ..view.ops import merge_ops
 from ..view.availability import has_payload
@@ -37,8 +37,12 @@ def paint(manifest, analysis, node):
         state = analysis["results"][ref["itemId"]]
         if not supports(output, state.get("outputRevisions", {}).get(ref["outputId"])):
             raise LayoutError("分析输出结构不兼容，需要重新分析")
-        return present(analysis["measures"][ref["itemId"]][ref["outputId"]], output,
-                       analysis["roster"], ops=ops)
+        rendered = present(analysis["measures"][ref["itemId"]][ref["outputId"]], output,
+                           analysis["roster"], ops=ops)
+        notice = output_notice(ref["itemId"], state, ref["outputId"])
+        if notice:
+            rendered["note"] = "；".join(part for part in (rendered.get("note"), notice) if part)
+        return rendered
     if module.get("inputs"):
         instance["inputs"] = {alias: payload(ref) for alias, ref in module["inputs"].items()}
     if module.get("accepts"):
