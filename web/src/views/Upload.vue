@@ -14,7 +14,7 @@ import type { AnalysisParameters, InputSettings, ItemParams, JsonValue, Paramete
 
 const router = useRouter()
 
-const jsonFile = ref<File | null>(null)
+const jsonFiles = ref<File[]>([])
 const zipFile = ref<File | null>(null)
 const dragging = ref(false)
 const busy = ref(false)
@@ -83,10 +83,11 @@ const HISTORY_LIMIT = 20
 
 let cancelStream: (() => void) | null = null
 
-const jsonSize = computed(() => (jsonFile.value ? bytes(jsonFile.value.size) : ''))
+const jsonSize = computed(() => bytes(jsonFiles.value.reduce((total,file)=>total+file.size,0)))
+const inputLabel = computed(() => jsonFiles.value.length===1 ? jsonFiles.value[0]?.name : `已选择 ${jsonFiles.value.length} 个文件`)
 const zipSize = computed(() => (zipFile.value ? bytes(zipFile.value.size) : ''))
 
-const canStart = computed(() => !!jsonFile.value && !busy.value && !dateRangeInvalid.value && !!initialSettings.value)
+const canStart = computed(() => !!jsonFiles.value.length && !busy.value && !dateRangeInvalid.value && !!initialSettings.value)
 
 //: 头像包这一行只在设置里选了「头像包」或「自动」时才出现 —— 接口档下它没有意义，
 //: 「不取头像」档下更不该诱导用户上传一个不会被用的文件。
@@ -101,13 +102,14 @@ function avatarSourceForUpload(): string {
 }
 const pctText = computed(() => Math.round(progress.value * 100) + '%')
 
-function pickJson() {
+function pickJson(directory=false) {
   const input = document.createElement('input')
   input.type = 'file'
-  input.accept = '.json,application/json'
+  input.accept = '.json,.jsonl,.zip'
+  input.multiple = true
+  if(directory)input.setAttribute('webkitdirectory','')
   input.onchange = () => {
-    const f = input.files?.[0]
-    if (f) acceptJson(f)
+    if(input.files?.length)acceptJson(Array.from(input.files),directory)
   }
   input.click()
 }
@@ -123,14 +125,21 @@ function pickZip() {
   input.click()
 }
 
-function acceptJson(file: File) {
+function acceptJson(files: File[],directory=false) {
   errorMsg.value = ''
   warnings.value = []
-  if (!/\.json$/i.test(file.name)) {
-    errorMsg.value = '请选择群聊导出的 .json 文件'
+  const selected=files.filter(file=> {
+    const path=file.webkitRelativePath || file.name
+    return !path.split('/').some(part=>part.startsWith('.')) && /\.(json|jsonl|zip)$/i.test(file.name)
+  })
+  // Folder imports carry only declared export manifests and their message chunks.
+  const manifests=selected.filter(file=>file.name==='manifest.json')
+  const inputs=directory && manifests.length ? selected.filter(file=>file.name==='manifest.json' || /\.jsonl$/i.test(file.name)) : selected
+  if (!inputs.length) {
+    errorMsg.value = '请选择 QCE JSON 文件，或包含 manifest.json 和 chunks 的完整导出目录'
     return
   }
-  jsonFile.value = file
+  jsonFiles.value = inputs
 }
 
 function acceptZip(file: File) {
@@ -147,11 +156,7 @@ function onDrop(e: DragEvent) {
   errorMsg.value = ''
   const files = Array.from(e.dataTransfer?.files ?? [])
   if (!files.length) return
-  for (const f of files) {
-    if (/\.json$/i.test(f.name)) acceptJson(f)
-    else if (/\.zip$/i.test(f.name)) acceptZip(f)
-    else errorMsg.value = `不支持的文件类型：${f.name}`
-  }
+  acceptJson(files)
 }
 
 function log(text: string) {
@@ -290,7 +295,7 @@ function configure(params: ItemParams, input: InputSettings) {
 }
 
 async function start() {
-  if (!jsonFile.value || busy.value) return
+  if (!jsonFiles.value.length || busy.value) return
   busy.value = true
   errorMsg.value = ''
   progress.value = 0.02
@@ -301,7 +306,7 @@ async function start() {
   stage.value = '上传到后端'
   let id = ''
   try {
-    const handle = await startAnalysis(jsonFile.value, {
+    const handle = await startAnalysis(jsonFiles.value, {
       avatarZip: zipFile.value,
       avatarSource: avatarSourceForUpload(),
       privacy: { mode: privacyMode.value },
@@ -422,7 +427,7 @@ const hasLast=computed(()=>!!lastAnalysis.value)
     <section class="panel card rise">
       <div
         class="dropzone"
-        :class="{ dragging, filled: !!jsonFile }"
+        :class="{ dragging, filled: !!jsonFiles.length }"
         @dragover.prevent="dragging = true"
         @dragleave.prevent="dragging = false"
         @drop.prevent="onDrop"
@@ -433,22 +438,28 @@ const hasLast=computed(()=>!!lastAnalysis.value)
           <path d="M9 30v4.5A4.5 4.5 0 0 0 13.5 39h21a4.5 4.5 0 0 0 4.5-4.5V30" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
         </svg>
 
-        <template v-if="!jsonFile">
-          <p class="dz-title">把 <b>.json</b> 导出文件拖到这里</p>
-          <p class="dz-sub">或者点击选择 QCE 导出的 JSON 文件</p>
+        <template v-if="!jsonFiles.length">
+          <p class="dz-title">选择 QCE 导出，或同群的多份文件</p>
+          <p class="dz-sub">支持 JSON、分片导出 ZIP；分份导出请使用下方“选择导出目录”</p>
         </template>
         <template v-else>
-          <p class="dz-title">{{ jsonFile.name }}</p>
+          <p class="dz-title">{{ inputLabel }}</p>
           <p class="dz-sub">{{ jsonSize }} · 点击可以重新选择</p>
         </template>
 
         <input
           class="sr-only"
           type="file"
-          accept=".json,application/json"
-          aria-label="选择 JSON 导出文件"
-          @change="(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) acceptJson(f) }"
+          accept=".json,.jsonl,.zip"
+          multiple
+          aria-label="选择导出文件"
+          @change="(e) => { const files = (e.target as HTMLInputElement).files; if (files?.length) acceptJson(Array.from(files)) }"
         />
+      </div>
+      <div class="row" style="margin:12px 0;gap:10px;flex-wrap:wrap">
+        <button class="btn btn-sm" :disabled="busy" @click="pickJson(true)">选择导出目录</button>
+        <button v-if="jsonFiles.length" class="btn btn-sm btn-ghost" :disabled="busy" @click="jsonFiles=[]">清除选择</button>
+        <span class="tiny muted">同群各分段合为一份报告，按时间排序并去除重叠消息；不同群请分别分析。总量上限 512 MiB。</span>
       </div>
 
       <!-- 头像包：只在设置里选了「头像包」或「自动」时出现（见 showZipRow） -->
@@ -622,7 +633,7 @@ const hasLast=computed(()=>!!lastAnalysis.value)
     <section class="hints">
       <div class="hint card">
         <h4>1 · 导出聊天记录</h4>
-        <p>QQ 客户端 → 群设置 → 聊天记录 → 导出为 txt/JSON（QCE 工具），得到 .json 文件。</p>
+        <p>使用 QCE 导出 JSON，或选择包含 manifest.json 与 chunks 的分份导出目录。多段同群记录可一起导入。</p>
       </div>
       <div class="hint card">
         <h4>2 · 等待解析</h4>

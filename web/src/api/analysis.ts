@@ -7,9 +7,9 @@ import type { Analysis, AnalysisBlocks, AnalysisCatalog, AnalysisSummary, Analys
 
 type AnalysisOptions = { params?: ItemParams; inputSettings?: InputSettings; privacy?: Privacy; avatarZip?: File | null; avatarSource?: string }
 
-function analysisForm(file: File, options: AnalysisOptions): FormData {
+function analysisForm(file: File | File[], options: AnalysisOptions): FormData {
   const form = new FormData()
-  form.append('file', file, file.name)
+  for (const part of Array.isArray(file) ? file : [file]) form.append('file', part, part.webkitRelativePath || part.name)
   if (options.params) form.append('params', JSON.stringify(options.params))
   if (options.inputSettings) form.append('input_settings', JSON.stringify(options.inputSettings))
   if (options.privacy) form.append('privacy', JSON.stringify(options.privacy))
@@ -18,7 +18,7 @@ function analysisForm(file: File, options: AnalysisOptions): FormData {
   return form
 }
 
-export function startAnalysis(file: File, options: AnalysisOptions = {}): Promise<{ analysisId: string; stage: string }> {
+export function startAnalysis(file: File | File[], options: AnalysisOptions = {}): Promise<{ analysisId: string; stage: string }> {
   return requestJSON('/analysis', { method: 'POST', body: analysisForm(file, options) })
 }
 

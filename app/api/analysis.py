@@ -8,6 +8,9 @@ import uuid
 import asyncio
 import logging
 import time
+import shutil
+import tempfile
+import zipfile
 from functools import lru_cache
 from copy import deepcopy
 from datetime import datetime
@@ -28,6 +31,7 @@ from ..infra import analysis_store, asset_store, plan_store
 from ..infra.jobs import start_task
 from ..ingest.identity import build_identity_index
 from ..ingest.qce import load_export
+from ..ingest.bundle import MAX_INPUT_BYTES, safe_relative, export_source, merge_exports
 from ..ingest.privacy import PrivacyPolicy, build_alias_map
 from ..ingest.analysis_privacy import apply_analysis_privacy
 from ..measure.analysis import AnalysisSession
@@ -131,7 +135,7 @@ def _session(request, snapshot, settings_changes=None):
     upload_id = snapshot["provenance"].get("uploadId", snapshot["analysisId"])
     path = analysis_store.analysis_path(request.app.state.paths.uploads, upload_id)
     try:
-        raw_fingerprint = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+        raw_fingerprint = _input_fingerprint(path)
     except OSError:
         raise HTTPException(424, "原始导出文件不存在，需要重新上传") from None
     if raw_fingerprint != snapshot["provenance"]["inputFingerprint"]:
@@ -268,13 +272,6 @@ def catalog():
 
 
 async def _prepare_upload(request, file, params, input_settings, privacy):
-    if not (file.filename or "").lower().endswith(".json"):
-        raise HTTPException(400, "请选择 QCE JSON 导出文件")
-    raw = await file.read(512 * 1024 * 1024 + 1)
-    if len(raw) > 512 * 1024 * 1024:
-        raise HTTPException(413, "导出文件超过 512 MiB")
-    if not raw:
-        raise HTTPException(400, "导出文件是空的")
     try:
         changes = json.loads(params)
         settings = json.loads(input_settings)
@@ -294,9 +291,65 @@ async def _prepare_upload(request, file, params, input_settings, privacy):
         raise HTTPException(400, str(error)) from None
     analysis_id = _identity()
     path = analysis_store.analysis_path(request.app.state.paths.uploads, analysis_id)
-    with path.open("xb") as stream:
-        stream.write(raw)
-    return analysis_id, path, "sha256:" + hashlib.sha256(raw).hexdigest(), changes, settings, policy
+    try:
+        with tempfile.TemporaryDirectory(prefix="groupreport-upload-") as directory:
+            root = Path(directory)
+            staged, total = [], 0
+            for upload in file:
+                relative = safe_relative(upload.filename or "")
+                if relative.suffix.lower() not in (".json", ".jsonl", ".zip"):
+                    raise ValueError("请选择 QCE JSON、完整分片目录或导出 ZIP")
+                target = root / relative
+                if target.exists():
+                    raise ValueError("上传文件路径重复")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                size = 0
+                with target.open("xb") as stream:
+                    while block := await upload.read(1024 * 1024):
+                        total += len(block)
+                        size += len(block)
+                        if total > MAX_INPUT_BYTES:
+                            raise HTTPException(413, "选中的导出文件总量超过 512 MiB")
+                        stream.write(block)
+                if not size:
+                    raise ValueError("导出文件是空的")
+                staged.append(target)
+            await run_in_threadpool(_materialize_input, root, staged, path)
+        raw_fingerprint = await run_in_threadpool(_input_fingerprint, path)
+    except (ValueError, OSError, zipfile.BadZipFile) as error:
+        path.unlink(missing_ok=True)
+        raise HTTPException(400, str(error) if isinstance(error, ValueError) else "导出包损坏或文件无法读取") from None
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+    return analysis_id, path, raw_fingerprint, changes, settings, policy
+
+
+def _input_fingerprint(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return "sha256:" + digest.hexdigest()
+
+
+def _materialize_input(root, staged, target):
+    if not staged:
+        raise ValueError("请选择导出文件")
+    if any(p.suffix.lower() == ".zip" for p in staged):
+        if len(staged) != 1:
+            raise ValueError("请一次选择一个完整导出 ZIP，或选择同群的完整分片目录")
+        with export_source(staged[0]) as source:
+            shutil.copyfile(source, target)
+    elif len(staged) == 1 and staged[0].suffix.lower() == ".json" and staged[0].name != "manifest.json":
+        with export_source(staged[0]) as source:
+            shutil.copyfile(source, target)
+    elif any(p.name == "manifest.json" for p in staged):
+        merge_exports([root], target)
+    else:
+        if any(p.suffix.lower() != ".json" for p in staged):
+            raise ValueError("JSONL 必须与 manifest.json 及完整分片一起选择")
+        merge_exports(staged, target)
 
 
 async def _prepare_avatars(request, analysis_id, avatars, avatar_source):
@@ -337,7 +390,7 @@ def _uploaded_session(path, raw_fingerprint, settings):
 
 
 @router.post("/sync")
-async def analyze(request: Request, file: UploadFile = File(...), params: str = Form("{}"),
+async def analyze(request: Request, file: list[UploadFile] = File(...), params: str = Form("{}"),
                   input_settings: str = Form("{}"), privacy: str = Form("{}"),
                   avatars: UploadFile | None = File(None), avatar_source: str = Form("none")):
     analysis_id, path, raw_fingerprint, changes, settings, policy = await _prepare_upload(request, file, params, input_settings, privacy)
@@ -352,7 +405,7 @@ async def analyze(request: Request, file: UploadFile = File(...), params: str = 
 
 
 @router.post("")
-async def start_analysis(request: Request, file: UploadFile = File(...), params: str = Form("{}"),
+async def start_analysis(request: Request, file: list[UploadFile] = File(...), params: str = Form("{}"),
                          input_settings: str = Form("{}"), privacy: str = Form("{}"),
                          avatars: UploadFile | None = File(None), avatar_source: str = Form("none")):
     analysis_id, path, raw_fingerprint, changes, settings, policy = await _prepare_upload(request, file, params, input_settings, privacy)
@@ -365,6 +418,10 @@ async def start_analysis(request: Request, file: UploadFile = File(...), params:
         job.stage, job.message = "load", "正在读取导出文件"
         job.push("progress", job.snapshot())
         session = _uploaded_session(path, raw_fingerprint, settings)
+        imported = session.export.meta.raw.get("groupReportImport")
+        if imported:
+            job.message = "已合并 %d 份、%d 个消息文件，去除 %d 条重叠消息" % (imported["parts"], imported["chunks"], imported["duplicateMessages"])
+            job.push("progress", job.snapshot())
         def progress(item_id, index, total):
             job.stage = "measure" if item_id else "publish"
             job.message = "正在分析：" + ITEMS_BY_ID[item_id].name if item_id else "正在校验并保存分析"
