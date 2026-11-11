@@ -120,6 +120,7 @@
       var node=mount.firstElementChild||E('article','module personal-chapter');
       var h=node.querySelector('h2');if(h)h.textContent=instance.options.title||h.textContent;
       var intro=node.querySelector(':scope > .personal-copy');if(intro)intro.textContent=instance.options.intro||'';
+      if(env.copy)env.copy(node,instance,viewing);
       node.classList.remove('module');var outer=E('article','module personal-story'),content=E('div','module-body');A(content,node);A(outer,content);outer.dataset.mod=instance.module;return outer;
     }finally{mount=null;current=previous;}
   }

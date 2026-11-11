@@ -5,6 +5,16 @@ from ..view.reader import reader
 from ..compose.expand import expand
 from .html import read_manifest, template_dir
 
+
+def _without_copy_drafts(value):
+    """Publish resolved copy only; editable plans may retain stale or hidden drafts."""
+    if isinstance(value, dict):
+        return {key: _without_copy_drafts(child) for key, child in value.items() if key != "_aiCopy"}
+    if isinstance(value, list):
+        return [_without_copy_drafts(child) for child in value]
+    return value
+
+
 def render_analysis(analysis, layout, *, root=None, avatars=None, preview=False):
     data = {key: deepcopy(analysis[key]) for key in
             ("analysisId", "group", "roster", "addressing", "privacy") if key in analysis}
@@ -22,4 +32,6 @@ def render_analysis(analysis, layout, *, root=None, avatars=None, preview=False)
             data["personalLayout"] = layout
         else:
             data["personalLayout"] = expand(manifest, analysis, layout.get("plan"), scope="person")
-    return render(layout["theme"], data, layout, root=root)
+    if "personalLayout" in data:
+        data["personalLayout"] = _without_copy_drafts(data["personalLayout"])
+    return render(layout["theme"], data, _without_copy_drafts(layout), root=root)

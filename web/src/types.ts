@@ -187,6 +187,22 @@ export interface LayoutInstance {
   ops: PlanOps;
   options: Record<string, unknown>;
   outline: InstanceOutline;
+  copy?: {
+    slots: Record<string, CopySlot>;
+    texts: Record<string, Record<string, string>>;
+    fingerprints: Record<string, string>;
+  };
+}
+
+export interface CopySlot {
+  label: string;
+  position: string;
+  purpose: string;
+  minChars?: number;
+  maxChars: number;
+  inputs?: string[];
+  reportFields?: string[];
+  maxRows?: number;
 }
 
 /** 屏树里的背景模块（恒占整屏，开 2 或 3 个槽）。 */

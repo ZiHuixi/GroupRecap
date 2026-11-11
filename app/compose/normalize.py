@@ -34,6 +34,9 @@ def normalize_plan(raw, template_id, *, personal=False):
         for key in ("data", "options"):
             if key in node and not isinstance(node[key], dict):
                 raise LayoutError(key + " 必须是对象")
+        if "_aiCopy" in node.get("options", {}):
+            from .copy import validate_storage
+            validate_storage(node["options"]["_aiCopy"])
         if "hidden" in node and type(node["hidden"]) is not bool:
             raise LayoutError("hidden 必须是布尔值")
     def nodes(items, depth=0):

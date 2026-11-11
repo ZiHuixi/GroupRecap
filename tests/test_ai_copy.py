@@ -1,201 +1,226 @@
-# -*- coding: utf-8 -*-
-"""AI 文案（app/deliver/ai.py + POST /api/ai/copy）的回归测试。
-
-这个文件是补票：在这之前 ai.py **一条单测都没有**，所以里面那段「按榜逐个点评」
-的死分支（读 `report["leaderboards"]`，而报告顶层早就不再有这个键）活了很久没人
-发现。教训是——没人跑的代码不会被发现是死的。
-
-两条边界必须守住（模块 docstring 写过，这里逐条验）：
-
-* 送给模型的上下文只包含群名 / 消息量 / 时间跨度 / 高频词，**不把整份名单发出去**；
-* 没有 key 就优雅降级，不报错；
-
-**不联网**：下面用假的 `openai` 模块替掉真包，只观察我们发出去的消息内容。
-"""
-
-from __future__ import annotations
-
+"""AI slots use the real composer and fake providers; no network or real chat data."""
+from copy import deepcopy
+import json
+from pathlib import Path
+from types import SimpleNamespace
 import sys
-import types
-from typing import Any, Dict, List, Optional
 
 import pytest
 
-from app.deliver import ai as ai_module
+from app.compose.expand import expand
+from app.compose.manifest import LayoutError, normalize_manifest
+from app.compose.normalize import normalize_plan
+from app.deliver.ai import copy_tasks, compose_module_copies
+from app.deliver.html import read_manifest
+from app.deliver.analysis import render_analysis
+from app.infra import analysis_store
+from tests.test_api import api as api
 
-#: `api` 夹具定义在 test_api.py 里（不在 conftest），导入即等于在本模块重新注册。
-from tests.test_api import api as api  # noqa: F401  (夹具靠导入注册)
-
-
-class _FakeMessage:
-    def __init__(self, content: str) -> None:
-        self.content = content
-
-
-class _FakeChoice:
-    def __init__(self, content: str) -> None:
-        self.message = _FakeMessage(content)
+ROOT = Path(__file__).resolve().parents[1]
 
 
-class _FakeResp:
-    def __init__(self, content: str) -> None:
-        self.choices = [_FakeChoice(content)]
+@pytest.fixture
+def data():
+    return json.loads((ROOT / 'templates/_toolkit/dataset/analysis.json').read_text(encoding='utf-8'))
 
 
-class _FakeCompletions:
-    """记录每次调用收到的 messages，返回固定文案。"""
-
-    def __init__(self, reply: str = "  这是模型写的文案  ") -> None:
-        self.reply = reply
-        self.calls: List[Dict[str, Any]] = []
-
-    def create(self, **kwargs: Any) -> _FakeResp:
-        self.calls.append(kwargs)
-        return _FakeResp(self.reply)
+@pytest.fixture
+def theme():
+    return read_manifest(ROOT / 'templates/standard')
 
 
-class _FakeChat:
-    def __init__(self, completions: _FakeCompletions) -> None:
-        self.completions = completions
+def tasks(data, theme, plan=None, scope='group', member=None):
+    return copy_tasks(data, theme, expand(theme, data, plan, scope=scope, member=member), member=member)
 
 
-class _FakeClient:
-    def __init__(self, completions: _FakeCompletions, **kwargs: Any) -> None:
-        self.chat = _FakeChat(completions)
-        self.init_kwargs = kwargs
+def saved_plan(task, text='这里留下一段轻松的群聊旁白。', *, personal=False):
+    branch = {'theme': 'standard', 'overrides': {task['nodeId']: {'options': {'_aiCopy': {
+        task['member']: {task['slotId']: {'text': text, 'fingerprint': task['fingerprint']}}}}}}}
+    return {'theme': 'standard', 'personal': branch} if personal else branch
 
 
-@pytest.fixture()
-def fake_openai(monkeypatch: pytest.MonkeyPatch) -> _FakeCompletions:
-    """把 `from openai import OpenAI` 换成一个假实现，返回那个记录器。"""
-
-    completions = _FakeCompletions()
-    module = types.ModuleType("openai")
-
-    def _factory(**kwargs: Any) -> _FakeClient:
-        return _FakeClient(completions, **kwargs)
-
-    module.OpenAI = _factory  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "openai", module)
-    return completions
+def test_only_placed_slots_are_collected_and_facts_keep_meaning(data, theme):
+    plan = {'theme': 'standard', 'mode': 'custom', 'items': [
+        {'id': 'a', 'module': 'msg-count', 'source': 'msg.count::main'},
+        {'id': 'b', 'module': 'time-hour', 'source': 'time.hour::main', 'hidden': True}]}
+    found = tasks(data, theme, plan)
+    assert len(found) == 1 and found[0]['nodeId'] == 'a'
+    facts = found[0]['facts']['outputs'][0]
+    assert facts['metric'] and facts['source'] == 'msg.count::main'
+    assert facts['statistics']['rows'][0]['value'] > 0
+    assert 'average' not in facts['statistics']
 
 
-#: 一份形状接近真实报告的样本。故意塞一个人名进来，验它不会被发给模型。
-from app.declare.registry import ITEMS_BY_ID
-def sample(words=("绝版书", "下周", "读")):
-    return {"analysisId":"ai", "group": {"name":"夜航船读书会", "scopeMessages":3823, "analyzedMessages":3798, "selectedDays":218.5},
-            "roster": [{"pid":"20000001", "name":"沈砚"}],
-            "results":{"word.cloud":{"status":"ok", "outputRevisions":{"main":ITEMS_BY_ID["word.cloud"].outputs["main"].schemaRevision}}},
-            "measures":{"word.cloud":{"main":{"subject":"group", "rows":{w:{"v":30-i} for i,w in enumerate(words)}}}}}
-SAMPLE_REPORT = sample()
-
-# --------------------------------------------------------------- 纯函数层
-
-
-def test_摘要只带四个口径和高频词(fake_openai: _FakeCompletions) -> None:
-    """摘要里出现的必须只有这几类，且不能把人名或榜单明细带出去。"""
-
-    text = ai_module._summarize(SAMPLE_REPORT)
-    assert "夜航船读书会" in text
-    assert "3823" in text
-    assert "3798" in text
-    assert "218.5" in text
-    assert "绝版书" in text
-    #: 名单与榜单明细不该进模型上下文
-    assert "沈砚" not in text
-    assert "榜单" not in text
+def test_context_excludes_identities_quotes_and_untrusted_display(data, theme):
+    member = data['roster'][0]
+    member['name'] = 'SECRET_NICKNAME'
+    data['group']['name'] = 'SECRET_GROUP'
+    cloud = data['measures']['word.cloud']['main']['rows']
+    first = next(iter(cloud))
+    cloud[first]['d'] = 'SECRET_QUOTE'
+    plan = {'theme': 'standard', 'mode': 'custom', 'items': [
+        {'id': 'cloud', 'module': 'word-cloud', 'source': 'word.cloud::main'},
+        {'id': 'rank', 'module': 'msg-count', 'source': 'msg.count::main'}]}
+    context = json.dumps([t['facts'] for t in tasks(data, theme, plan)], ensure_ascii=False)
+    assert all(secret not in context for secret in ('SECRET_NICKNAME', 'SECRET_GROUP', 'SECRET_QUOTE', member['pid'], first))
+    assert 'rank' in context and 'value' in context
 
 
-def test_摘要取前十二个高频词() -> None:
-    report = sample(["词%d" % i for i in range(30)])
-    text = ai_module._summarize(report)
-    assert "词11" in text
-    assert "词12" not in text
+def test_multiple_slots_survive_save_and_invalidate_on_data_or_requirements(data, theme):
+    theme['modules']['cover']['aiSlots'] = {
+        'intro': {'label': '引言', 'purpose': '轻松开场', 'position': 'after-heading', 'maxChars': 30},
+        'footer': {'label': '收尾', 'purpose': '邀请阅读', 'position': 'footer', 'maxChars': 20}}
+    found = [t for t in tasks(data, theme) if t['nodeId'].endswith('cover')]
+    assert len(found) == 2 and len({t['id'] for t in found}) == 2
+    target = found[0]
+    plan = normalize_plan(saved_plan(target), 'standard')
+    assert next(t for t in tasks(data, theme, plan) if t['id'] == target['id'])['fresh']
+    changed = deepcopy(data)
+    changed['group']['analyzedMessages'] += 1
+    assert not next(t for t in tasks(changed, theme, plan) if t['id'] == target['id'])['fresh']
+    theme['modules']['cover']['aiSlots']['intro']['purpose'] = '新的要求'
+    assert not next(t for t in tasks(data, theme, plan) if t['id'] == target['id'])['fresh']
 
 
-def test_没有高频词也能出摘要() -> None:
-    """topWords 缺失是常态（老报告、或用户把词云关掉了），不能因此报错。"""
-
-    text = ai_module._summarize({"analysisId":"empty", "group": {"name":"", "scopeMessages":0, "analyzedMessages":0, "selectedDays":0}, "roster":[], "results":{}, "measures":{}})
-    assert "（未命名）" in text
-    assert "高频词" not in text
-
-
-# --------------------------------------------------------------- 调用层
-
-
-def test_没有_key_直接抛_value_error(fake_openai: _FakeCompletions) -> None:
-    with pytest.raises(ValueError, match="没有 API Key"):
-        ai_module.compose_copy(SAMPLE_REPORT, api_key="")
-    assert fake_openai.calls == []
+def test_personal_text_is_member_specific_and_exports_all_saved_members(data, theme):
+    a, b = [m['pid'] for m in data['roster'][:2]]
+    task = tasks(data, theme, scope='person', member=a)[0]
+    plan = saved_plan(task, personal=True)
+    first = tasks(data, theme, plan, scope='person', member=a)[0]
+    second = tasks(data, theme, plan, scope='person', member=b)[0]
+    assert first['fresh'] and not second['fresh']
+    assert first['id'] != second['id']
+    exported = expand(theme, data, plan, scope='person')
+    instance = exported['scenes'][0]['modules'][0]
+    assert a in instance['copy']['texts'] and b not in instance['copy']['texts']
+    plan['personal']['overrides'][task['nodeId']]['options']['_aiCopy'][a][task['slotId']]['text'] = ''
+    assert not tasks(data, theme, plan, scope='person', member=a)[0]['fresh']
 
 
-def test_模型返回的文案去掉首尾空白(fake_openai: _FakeCompletions) -> None:
-    text = ai_module.compose_copy(SAMPLE_REPORT, api_key="sk-test")
-    assert text == "这是模型写的文案"
+@pytest.mark.parametrize('slot', [
+    {'label': 'x', 'position': 'x', 'purpose': 'x', 'maxChars': 0},
+    {'label': 'x', 'position': 'x', 'purpose': 'x', 'maxChars': 30, 'inputs': ['missing']},
+    {'label': 'x', 'position': 'x', 'purpose': 'x', 'maxChars': 30, 'reportFields': ['name']},
+])
+def test_invalid_theme_slots_are_rejected(theme, slot):
+    theme['modules']['cover']['aiSlots'] = {'intro': slot}
+    with pytest.raises(LayoutError):
+        normalize_manifest(theme)
 
 
-def test_额外要求拼进系统指令而不是用户消息(fake_openai: _FakeCompletions) -> None:
-    ai_module.compose_copy(SAMPLE_REPORT, api_key="sk-test", prompt="  再短一点  ")
-    call = fake_openai.calls[0]
-    system = call["messages"][0]["content"]
-    user = call["messages"][1]["content"]
-    assert "额外要求：再短一点" in system
-    assert "再短一点" not in user
+def test_provider_receives_only_slot_requirements_and_facts(monkeypatch, data, theme):
+    picked = tasks(data, theme)[:2]
+    calls = []
+    def complete(**kwargs):
+        calls.append(kwargs)
+        rows = json.loads(kwargs['messages'][1]['content'])['slots']
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps({
+            'items': [{'id': row['id'], 'text': '留在这里的每一句话，都让这段群聊有了声音。'} for row in rows]})))])
+    def client(**kwargs):
+        assert kwargs['max_retries'] == 0
+        return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=complete)))
+    monkeypatch.setitem(sys.modules, 'openai', SimpleNamespace(OpenAI=client))
+    result = compose_module_copies(picked, api_key='TEST_SECRET', model='chosen-model')
+    assert len(result) == 2 and calls[0]['model'] == 'chosen-model'
+    sent = calls[0]['messages'][1]['content']
+    assert picked[0]['nodeId'] not in sent and 'TEST_SECRET' not in sent
+    assert picked[0]['member'] == ''
 
 
-def test_只发一条总览指令(fake_openai: _FakeCompletions) -> None:
-    """scope 这一档已经删了：报告顶层不再分条列榜单，按榜点评无数据可依。
-
-    万一有人把「按榜逐个点评」加回来，这条会挂——那时必须同时把
-    `report["leaderboards"]` 这个数据源也加回来，两件事不能只做一半。
-    """
-
-    ai_module.compose_copy(SAMPLE_REPORT, api_key="sk-test")
-    system = fake_openai.calls[0]["messages"][0]["content"]
-    assert "总览" in system
-    assert "榜单" not in system
+@pytest.mark.parametrize('reply', ['{}', '{"items":[]}', '{"items":[{"id":[],"text":"oops"}]}'])
+def test_bad_provider_output_is_rejected_not_silently_truncated(monkeypatch, data, theme, reply):
+    monkeypatch.setitem(sys.modules, 'openai', SimpleNamespace(OpenAI=lambda **kw: SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **kw: SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=reply))]))))))
+    with pytest.raises(ValueError, match='格式或字数'):
+        compose_module_copies(tasks(data, theme)[:1], api_key='TEST_SECRET')
 
 
-# --------------------------------------------------------------- HTTP 层
+def test_api_generates_only_requested_slots_and_saved_export_is_static(api, data, monkeypatch):
+    analysis_store.publish(api.client.app.state.paths.analyses, data)
+    body = {'report_id': data['analysisId'], 'template': 'standard', 'plan': {'theme': 'standard'}, 'scope': 'group'}
+    response = api.client.post('/api/ai/slots', json=body)
+    assert response.status_code == 200, response.text
+    picked = response.json()['tasks'][0]
+    captured = []
+    def provider(rows, **kwargs):
+        captured.extend(rows)
+        return {row['id']: '这段群聊里的日常，值得再看一眼。' for row in rows}
+    monkeypatch.setattr('app.deliver.ai.compose_module_copies', provider)
+    assert api.client.post('/api/ai/modules', json={**body, 'tasks': [picked['id']]}).status_code == 400
+    response = api.client.post('/api/ai/modules', json={**body, 'tasks': [picked['id']], 'model': 'my-model'}, headers={'X-API-Key': 'secret'})
+    assert response.status_code == 200, response.text
+    assert len(captured) == 1
+    result = response.json()['copies'][0]
+    plan = saved_plan(picked, result['text'])
+    assert api.client.put('/api/plans/' + data['analysisId'], json={'plan': plan}).status_code == 200
+    page = api.client.get('/api/analysis/' + data['analysisId'] + '/html')
+    assert page.status_code == 200 and result['text'] in page.text
+    assert 'secret' not in page.text and '/ai/modules' not in page.text
+    bad = api.client.post('/api/ai/modules', json={**body, 'tasks': ['missing']}, headers={'X-API-Key': 'secret'})
+    assert bad.status_code == 400
 
 
+def test_provider_error_does_not_echo_key_or_request_url(monkeypatch, data, theme):
+    def fail(**kwargs):
+        raise RuntimeError('https://example.test/?key=TEST_SECRET')
+    monkeypatch.setitem(sys.modules, 'openai', SimpleNamespace(OpenAI=fail))
+    with pytest.raises(ValueError) as error:
+        compose_module_copies(tasks(data, theme)[:1], api_key='TEST_SECRET')
+    assert 'TEST_SECRET' not in str(error.value) and 'example.test' not in str(error.value)
 
 
-def test_上游失败时是_502_不是_500(api, monkeypatch: pytest.MonkeyPatch) -> None:
-    """compose_copy 的约定是「任何失败都抛 ValueError」，接口层必须接住。
-
-    不接的后果实测过：用户点「重试」拿到的是 500 + 一句 Internal Server Error，
-    看不出是 key 错了、网关断了，还是程序自己崩了。
-    """
-
-    from app.deliver import ai as ai_mod
-
-    def _boom(*args: Any, **kwargs: Any) -> str:
-        raise ValueError("调用模型失败: connection refused")
-
-    monkeypatch.setattr(ai_mod, "compose_copy", _boom)
-    report_id = _make_report(api)
-    resp = api.client.post(
-        "/api/ai/copy",
-        json={"report_id": report_id},
-        headers={"X-API-Key": "sk-test"},
-    )
-    assert resp.status_code == 502, resp.text
-    body = resp.json()
-    assert body["ok"] is False
-    assert "connection refused" in body["message"]
+def test_overlong_output_and_duplicate_ids_preserve_existing_copy(monkeypatch, data, theme):
+    picked = tasks(data, theme)[:1]
+    text = '长' * (picked[0]['slot']['maxChars'] + 1)
+    for rows in ([{'id': picked[0]['id'], 'text': text}],
+                 [{'id': picked[0]['id'], 'text': '文字'}] * 2):
+        reply = json.dumps({'items': rows})
+        monkeypatch.setitem(sys.modules, 'openai', SimpleNamespace(OpenAI=lambda **kw: SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **kw: SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content=reply))]))))))
+        with pytest.raises(ValueError, match='格式或字数'):
+            compose_module_copies(picked, api_key='TEST_SECRET')
 
 
-def _make_report(api) -> str:
-    """同步跑完一次分析，返回 report_id。"""
+def test_personal_requires_member_and_api_rejects_invalid_config(api, data):
+    analysis_store.publish(api.client.app.state.paths.analyses, data)
+    body = {'report_id': data['analysisId'], 'template': 'standard', 'plan': {'theme': 'standard'}, 'scope': 'person'}
+    assert api.client.post('/api/ai/slots', json=body).status_code == 400
+    body['scope'] = 'group'
+    slot = api.client.post('/api/ai/slots', json=body).json()['tasks'][0]
+    response = api.client.post('/api/ai/modules', json={**body, 'tasks': [slot['id']], 'base_url': 'https://user:secret@example.test'}, headers={'X-API-Key': 'secret'})
+    assert response.status_code == 400
 
-    from tests._helpers import leaderboard_fixture, write_export
 
-    path = write_export(api.src, leaderboard_fixture())
-    resp = api.client.post(
-        "/api/analysis/sync",
-        files={"file": ("export.json", path.read_bytes(), "application/json")},
-    )
-    assert resp.status_code == 200, resp.text
-    return str(resp.json()["analysisId"])
+def test_same_slot_module_instances_have_unique_ids_and_distinct_targets(data, theme):
+    background = next(k for k, v in theme['slotModules'].items() if v['tier'] == 'half')
+    plan = {'theme': 'standard', 'mode': 'custom', 'items': [{'id': 'pair', 'background': background,
+        'modules': [{'module': 'msg-count-half', 'source': 'msg.count::main'}] * 2}]}
+    found = tasks(data, theme, plan)
+    assert {t['nodeId'] for t in found} == {'pair.0', 'pair.1'} and len({t['id'] for t in found}) == 2
+
+
+def test_export_publishes_valid_copy_without_stale_or_hidden_drafts(data, theme):
+    task = tasks(data, theme)[0]
+    plan = saved_plan(task, '这段有效旁白会随报告一起保留。')
+    storage = plan['overrides'][task['nodeId']]['options']['_aiCopy']
+    storage['unmatched-account'] = {'commentary': {'text': 'SECRET_DRAFT', 'fingerprint': '0' * 64}}
+    page = render_analysis(data, expand(theme, data, plan))
+    assert '这段有效旁白会随报告一起保留。' in page
+    assert '_aiCopy' not in page and 'SECRET_DRAFT' not in page and 'unmatched-account' not in page
+    changed = deepcopy(data)
+    changed['group']['analyzedMessages'] += 1
+    page = render_analysis(changed, expand(theme, changed, plan))
+    assert '这段有效旁白会随报告一起保留。' not in page
+
+
+def test_fact_projection_drops_identity_dictionary_keys_and_display_strings():
+    from app.deliver.ai import _facts
+    payload = {'prim': 'rank', 'rows': [{'value': 12, 'display': 'SECRET_DISPLAY',
+        'SECRET_ACCOUNT': {'value': 99}, 'counts': {'SECRET_NICKNAME': {'count': 3}}}],
+        'SECRET_LIST': [{'value': 1}] * 30}
+    result = _facts(payload, 'msg.count::main', 12)
+    encoded = json.dumps(result)
+    assert 'SECRET' not in encoded
+    assert result['statistics']['rows'][0]['value'] == 12

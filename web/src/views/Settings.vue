@@ -40,7 +40,7 @@ const masked = computed(() => {
     <header class="page-head">
       <p class="eyebrow">SETTINGS</p>
       <h1 class="page-title">设置</h1>
-      <p class="page-sub muted">这些选项只保存在这台电脑的浏览器里，不会上传到任何服务器。</p>
+      <p class="page-sub muted">设置保存在这台电脑的浏览器里。主动生成 AI 文案时，本机后端会使用所填密钥请求指定的模型服务。</p>
     </header>
 
     <article class="card card-lg block">
@@ -49,14 +49,14 @@ const masked = computed(() => {
         <h2>AI 文案</h2>
       </div>
       <p class="block-desc muted">
-        打开后，报告里的开场文案与榜单点评会交给后端配置的模型生成；关闭时全部使用内置的规则文案，功能不受影响。
+        启用后可在编辑器点击“AI 文案”，一键为已放置模块生成旁白。位置、长度和写作要求由主题声明；生成后可以编辑、采用或恢复主题文案。
       </p>
       <label class="switch-row">
         <input v-model="settings.aiEnabled" type="checkbox" @change="save" />
         <span class="switch-track" aria-hidden="true"><i></i></span>
         <span>
           <b>启用 AI 文案</b>
-          <em class="tiny muted">需要后端支持；失败会自动回退到规则文案</em>
+          <em class="tiny muted">仅在主动点击生成时请求；关闭不会删除已采用的文案</em>
         </span>
       </label>
     </article>
@@ -67,7 +67,7 @@ const masked = computed(() => {
         <h2>API Key</h2>
       </div>
       <p class="block-desc muted">
-        仅用于请求后端时放在 <code>X-API-Key</code> 头里。只存 <code>localStorage</code>，不上传、不同步。
+        密钥通过 <code>X-API-Key</code> 传给本机后端，由后端请求你指定的模型服务。不会写入报告、导出文件或项目配置。
       </p>
       <div class="field">
         <label for="api-key">密钥</label>
@@ -89,6 +89,16 @@ const masked = computed(() => {
         <p class="tiny muted">
           注意：密钥以明文形式保存在浏览器 localStorage 中，公用电脑上请勿填写。
         </p>
+      </div>
+      <div class="field">
+        <label for="ai-base-url">OpenAI 兼容接口地址</label>
+        <input id="ai-base-url" v-model.trim="settings.aiBaseUrl" class="input" placeholder="https://api.openai.com/v1（留空使用此地址）" @change="save" />
+        <p class="tiny muted">填写服务商提供的 API 根地址，包含 /v1（若服务商要求）。本机兼容服务可使用 http://localhost 地址。</p>
+      </div>
+      <div class="field">
+        <label for="ai-model">模型名称</label>
+        <input id="ai-model" v-model.trim="settings.aiModel" class="input" placeholder="填写服务商支持的模型名称" @change="save" />
+        <p class="tiny muted">模型需支持聊天接口并能返回 JSON 文本。请按所用服务填写，不自动切换模型或重复请求。</p>
       </div>
     </article>
 

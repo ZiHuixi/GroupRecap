@@ -35,7 +35,7 @@ def _present(analysis, ref, ops, cache):
     return value
 
 
-def paint(manifest, analysis, node, *, scope="group", cache=None):
+def paint(manifest, analysis, node, *, scope="group", member=None, cache=None):
     module_id = node.get("module")
     module = manifest["modules"].get(module_id)
     if module is None:
@@ -83,4 +83,6 @@ def paint(manifest, analysis, node, *, scope="group", cache=None):
         instance["name"] = ITEMS_BY_ID[ref["itemId"]].name
         instance["payload"] = payload(ref)
         instance["outline"] = outline(instance["payload"], instance["prim"])
+    from .copy import attach_copy
+    attach_copy(manifest, analysis, module, instance, scope=scope, member=member)
     return instance

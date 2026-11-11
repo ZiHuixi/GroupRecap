@@ -466,7 +466,7 @@ const hasLast=computed(()=>!!lastAnalysis.value)
       <!-- 选项 -->
       <div class="options">
         <span class="tiny muted">
-          AI 文案：{{ settings.aiEnabled ? '已开启' : '未开启（可在设置页打开）' }}
+          AI 文案：{{ settings.aiEnabled ? '可在编辑器主动生成' : '未开启（可在设置页打开）' }}
         </span>
       </div>
 

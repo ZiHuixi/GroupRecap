@@ -4,6 +4,8 @@
 
 ## 当前数据流
 
+AI 文案采用主题槽位契约：`manifest.aiSlots[renderer]` 或 `module.aiSlots` 声明命名文本槽。`POST /api/ai/slots` 获取已放置模块的要求及精简事实，`POST /api/ai/modules` 按槽位分批显式生成。模型调用在请求线程池中执行，不阻塞预览事件循环，不自动重试。用户采用后保存在实例 `options._aiCopy`，个人文本按成员隔离；数据指纹过期时停止展示，静态导出不需要密钥。旧的总览文案接口已删除。主题作者见 [AI 契约](templates/_toolkit/AI.md)，浏览器验证见 `python tools/check_ai_workspace.py`。
+
 `QCE 导出 → ingest → measure → Analysis → view → compose → Scene → deliver → HTML`
 
 - `declare` 声明分析项、具名输出、参数和依赖。当前有 207 项分析，165 项有个人输出。
