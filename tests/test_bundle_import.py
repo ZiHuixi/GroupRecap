@@ -139,3 +139,33 @@ def test_distinct_ids_and_unidentified_same_second_text_are_not_duplicates(tmp_p
     source = write_export(tmp_path, rows)
     target = tmp_path/'target.json'
     assert merge_exports([source], target)['messages'] == 4
+
+
+def test_explicit_plain_and_split_exports_are_both_included(tmp_path):
+    source = tmp_path/'source'
+    source.mkdir()
+    messages, paths = make_parts(source)
+    extra = deepcopy(messages[0])
+    extra['id'] = 'another-message'
+    extra.pop('seq', None)
+    plain = write_export(tmp_path, [extra])
+    files = [('file',(p.relative_to(source).as_posix(),p.read_bytes())) for p in source.rglob('*') if p.is_file()]
+    files.append(('file',('additional.json',plain.read_bytes())))
+    with TestClient(create_app(str(tmp_path/'data'))) as client:
+        response = client.post('/api/analysis/sync',files=files)
+        assert response.status_code == 200, response.text
+        assert response.json()['group']['totalMessages'] == len(messages)+1
+
+
+def test_multiple_plain_exports_merge_overlap(tmp_path):
+    messages = leaderboard_fixture()
+    first = tmp_path/'first'
+    second = tmp_path/'second'
+    first.mkdir()
+    second.mkdir()
+    a = write_export(first, messages[:10])
+    b = write_export(second, messages[9:])
+    with TestClient(create_app(str(tmp_path/'data'))) as client:
+        response = client.post('/api/analysis/sync',files=[('file',('first.json',a.read_bytes())),('file',('second.json',b.read_bytes()))])
+        assert response.status_code == 200, response.text
+        assert response.json()['group']['totalMessages'] == len(messages)

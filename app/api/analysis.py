@@ -345,7 +345,7 @@ def _materialize_input(root, staged, target):
         with export_source(staged[0]) as source:
             shutil.copyfile(source, target)
     elif any(p.name == "manifest.json" for p in staged):
-        merge_exports([root], target)
+        merge_exports([p for p in staged if p.suffix.lower() == ".json"], target)
     else:
         if any(p.suffix.lower() != ".json" for p in staged):
             raise ValueError("JSONL 必须与 manifest.json 及完整分片一起选择")
