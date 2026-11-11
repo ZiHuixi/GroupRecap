@@ -9,11 +9,12 @@
 - `declare` 声明分析项、具名输出、参数和依赖。当前有 207 项分析，165 项有个人输出。
 - `analyses/<analysisId>.json` 是唯一事实文件。参数按项保存，消息范围和成员筛选由整份报告统一设置。
 - `view` 直接从事实生成榜单、名单、个人卡；没有报告、候选、台账和个人切片的第二份存储。
-- `plans/<analysisId>.json` 保存用户版面，使用 `theme / mode / items / overrides`。
+- `plans/<analysisId>.json` 保存用户版面，使用 `theme / mode / items / overrides`，`personal` 分支保存所有成员共用的个人版式。
+- `reviews/<analysisId>.json` 只保存已检查的输出引用，与版式、统计事实分开。新计算结果不继承已检查状态。
 - 数据源写成 `itemId::outputId`，例如 `msg.count::main`；不猜测省略的输出名。
 - 模板通过 `inputs / accepts / slots` 声明能力，使用 `tier / data / options`，不声明模块类型。
 - 重新分析生成新的分析标识，成功后才切换页面；计算修订和输入签名用于防止错误复用。
-- 头像独立存储并受分析隐私设置约束，交付 HTML 时内联。
+- 头像受分析隐私设置约束。接口来源直接使用受限 QQ 图片地址，不在本机下载；用户提供的 ZIP 头像作为站点资源交付。
 - 本机数据库仅保存设置、词典、私有配置、原始输入引用和导出记录。
 
 ## 启动与验证
@@ -32,6 +33,7 @@ npm --prefix web run build
 npm --prefix web test
 python tools/check_theme.py
 python tools/preview.py --analysis templates/_toolkit/dataset/analysis.json
+python tools/check_editor_workspace.py --url http://127.0.0.1:8765
 ```
 
 主要接口位于 `/api/analysis`，包括上传、任务状态、重新分析、视图、版面、资源和导出；模板、设置和应用控制有各自入口。个人卡统一通过 `/api/analysis/{id}/members/{address}` 读取，QQ 号查找通过同目录的 `lookup` 完成。
@@ -48,6 +50,18 @@ python tools/preview.py --analysis templates/_toolkit/dataset/analysis.json
 ## 后续工作
 
 先用实际数据评估实验性分析项的可解释性、样本门槛和性能，再决定保留哪些分析。报告入口、编辑器交互与功能完善另行推进。
+
+## 桌面编辑与数据校对
+
+编辑器仅面向电脑，左侧大纲／内容库、中间当前屏、右侧持久设置面板。可切换连续总览或交互试读，预览使用同一主题渲染器。内容库点击先打开真实数据预览；模块组可逐屏预览，确认后才插入或替换。二分／三分模块明确放入当前槽，或创建对应的新槽位屏，不自动寻找报告末尾的空槽。
+
+版式历史覆盖群聊及个人两个分支，连续输入合并为一步，支持撤销／重做；切换预览成员不改变个人版式。选中项依赖稳定 Scene 标识，参数回灌不重置选择。预览的内容就绪信号与头像加载分离。
+
+展示操作与统计校对分开：`drop` 只隐藏当前实例记录，保留原统计名次，从完整候选补位；`limit` 可扩大到默认条数之外。整份报告排除账号或排除词语通过重新分析生成新快照，影响群聊、个人结果及其名次。排除词按完整 token／挖掘词匹配，不删除消息，也不做子串屏蔽；质量筛选仍按分析项自己的参数执行。
+
+校对入口优先列出当前群聊／个人正文的具名输出并去重，附录等 `review:reference` 模块的输入留在“全部”中。共用数据入口包含成员发言量、词语与质量诊断。完整候选支持查询和分页，样本不足、不参与排名等状态仍可查看；不会要求用户逐项确认全部分析。
+
+接口：`GET/PUT /api/analysis/{id}/review` 读取／保存已检查状态，`GET .../review/rows` 查询完整候选，`POST .../review/corrections` 追加账号／词语排除。追加在服务端合并，保护匿名报告中已隐藏的旧排除设置。重新计算后保留当前群聊、个人版式，旧快照及其校对状态保留，可恢复上次结果并沿用当前版式。算法参数继续由逐项参数接口处理，暂不提供任意手改分值或单元格的入口。
 
 ## 主题开发
 

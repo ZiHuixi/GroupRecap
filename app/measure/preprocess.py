@@ -94,7 +94,8 @@ class Preprocessing:
 
     def segmenter(self, parents, values):
         options = options_for("segment", SegmentOptions, values)
-        return Segmenter(options, set(load_stopwords()) if options.use_stopwords else set())
+        return Segmenter(options, set(load_stopwords()) if options.use_stopwords else set(),
+                         excluded_words=self.input_settings.get("excludedWords", ()))
 
     def tokens(self, parents, values):
         segmenter = parents["known_words"]
@@ -118,6 +119,16 @@ class Preprocessing:
             tokens = [data.segmenter.cut_filtered(t) for t in texts]
             dedup = WordMiner(options, data.segmenter).discover(texts, tokens,
                     freq_dict=data.segmenter.known_words, senders_per_text=keys)
+        # The miner can rediscover phrases directly from raw text. Explicit
+        # report corrections therefore also apply to its final vocabulary.
+        for result in (raw, dedup):
+            if result is not None:
+                for word in self.input_settings.get("excludedWords", ()):
+                    result.word_freq.pop(word, None)
+                    result.word_contributors.pop(word, None)
+                    result.word_samples.pop(word, None)
+                    result.discovered.discard(word)
+                    result.merged.pop(word, None)
         return Mining(raw, dedup)
 
     def chains(self, parents, values):

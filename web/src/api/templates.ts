@@ -126,6 +126,7 @@ function readCatalog(raw: unknown): ThemeCatalog {
       if (!id || !['full', 'half', 'third'].includes(tier)) continue
       modules.push({
         id,
+        review: m.review === 'reference' ? 'reference' : 'primary',
         scope: m.scope === 'person' ? 'person' : 'group',
         tier: tier as ThemeModule['tier'],
         label: String(m.label ?? ''),

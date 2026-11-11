@@ -32,6 +32,8 @@ export interface GearSource {
 }
 
 const props = defineProps<{
+  embedded?: boolean
+  rowLabels?: Record<string,string>
   /** 面板是否打开（父组件控制） */
   open: boolean
   /** 齿轮点的那一处实例：fetchLayout() 的 scenes[].modules[] */
@@ -51,6 +53,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  (e: 'review'): void
   (e: 'update:open', open: boolean): void
   /** 一处实例的改动，三支各自独立 */
   (e: 'patch', patch: GearPatch): void
@@ -87,7 +90,11 @@ const canRename = computed(() => !!renameField.value)
 const limitSpan = computed(() => (dataOps.value.includes('limit') ? props.capability?.limit ?? null : null))
 
 /** 这一处画了哪些行（后端只回 key + label，不回数值 —— 面板不需要数值）。 */
-const outlineRows = computed(() => props.instance?.outline?.rows ?? [])
+const outlineRows = computed(() => {
+  const rows = [...(props.instance?.outline?.rows ?? [])]
+  for (const key of dropDraft.value) if (!rows.some(row => row.key === key)) rows.push({key,label:props.rowLabels?.[key] || key})
+  return rows
+})
 const outlineCount = computed(() => props.instance?.outline?.count ?? 0)
 /** 后端按上限截断了行清单时要如实说一声「还有多少没列出来」。 */
 const rowsHidden = computed(() => Math.max(0, outlineCount.value - outlineRows.value.length))
@@ -554,6 +561,7 @@ function place() {
 }
 
 function onDocMouseDown(event: MouseEvent) {
+  if (props.embedded) return
   const el = panelEl.value
   const target = event.target as Node | null
   if (!el || !target) return
@@ -570,6 +578,7 @@ let bound = false
 let resizer: ResizeObserver | null = null
 
 function bind() {
+  if (props.embedded) return
   if (bound) return
   bound = true
   document.addEventListener('mousedown', onDocMouseDown, true)
@@ -634,14 +643,14 @@ const sourceLabel = computed(() => {
 </script>
 
 <template>
-  <Teleport to="body">
+  <Teleport to="body" :disabled="embedded">
     <div
       v-if="open"
       ref="panelEl"
       class="gear-panel"
-      :class="{ placed }"
-      :style="{ left: pos.left + 'px', top: pos.top + 'px' }"
-      role="dialog"
+      :class="{ placed: placed || embedded, embedded }"
+      :style="embedded ? {} : { left: pos.left + 'px', top: pos.top + 'px' }"
+      :role="embedded ? 'region' : 'dialog'"
       aria-label="这一处的设置"
     >
       <header class="gp-head">
@@ -661,7 +670,7 @@ const sourceLabel = computed(() => {
           role="tab"
           :aria-selected="activeTab === 'data'"
           @click="tab = 'data'"
-        >数据</button>
+        >展示内容</button>
         <button
           v-if="canLook"
           type="button"
@@ -674,6 +683,8 @@ const sourceLabel = computed(() => {
       </div>
 
       <div class="gp-body">
+        <button v-if="instance?.source || Object.keys(module?.inputs || {}).length" class="btn btn-sm" type="button" @click="emit('review')">校对本项统计数据</button>
+        <p v-if="canDrop" class="gp-hint">这里仅调整展示。隐藏的记录保留原统计名次，后续记录自动补位；识别错了的账号或词语请进入数据校对。</p>
         <!-- 数据页：只画 capability 开出来的操作，顺序固定 caption / limit / drop / rename -->
         <template v-if="activeTab === 'data' && canData">
           <label v-if="canSource" class="gp-field">
@@ -740,7 +751,7 @@ const sourceLabel = computed(() => {
           </div>
 
           <div v-if="canDrop" class="gp-field">
-            <span class="gp-label">划掉的行</span>
+            <span class="gp-label">不展示的记录</span>
             <div v-if="outlineRows.length" class="gp-rows">
               <label
                 v-for="(row, index) in outlineRows"
@@ -909,6 +920,7 @@ const sourceLabel = computed(() => {
 .gear-panel.placed {
   visibility: visible;
 }
+.gear-panel.embedded { position:static; width:100%; height:100%; max-height:none; border:0; border-radius:0; box-shadow:none; box-sizing:border-box; z-index:auto; }
 
 .gp-head {
   display: flex;

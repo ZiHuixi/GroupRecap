@@ -5,11 +5,12 @@ import { fetchItemParameters, reanalyzeItems } from '../../api/params'
 import type { ParamGroup, ParamSpec } from '../../types'
 import type { AnalysisParameters, InputSettings, ItemParams, JsonValue, ParameterSpec } from '../../types/analysis'
 
-const props = defineProps<{ settings: AnalysisParameters; disabled?: boolean; createMode?: boolean; initialSpecs?: Record<string, ParameterSpec[]>; showDates?: boolean }>()
+const props = defineProps<{ settings: AnalysisParameters; disabled?: boolean; createMode?: boolean; initialSpecs?: Record<string, ParameterSpec[]>; showDates?: boolean; initialItem?: string }>()
 const emit = defineEmits<{ (e: 'dirty', keys: string[]): void; (e: 'created', id: string): void;
   (e: 'configuration', params: ItemParams, input: InputSettings): void }>()
 const clone = <T,>(value: T): T => value === undefined ? value : JSON.parse(JSON.stringify(value)) as T
-const selected = ref(props.createMode ? 'word.cloud' : props.settings.items[0]?.id ?? '')
+const selected = ref(props.initialItem || (props.createMode ? 'word.cloud' : props.settings.items[0]?.id ?? ''))
+watch(() => props.initialItem, id => { if(id){selected.value=id;open.value=true} })
 const drafts = ref<ItemParams>(clone(props.settings.values))
 const forced = ref<Record<string, string[]>>({})
 const specs = ref<Record<string, ParameterSpec[]>>(props.initialSpecs ?? {})
@@ -17,7 +18,7 @@ const filters = ref(clone(props.settings.inputSettings.filters ?? {}))
 const date = (ms?: number) => ms ? new Date(ms + 28800000).toISOString().slice(0, 10) : ''
 const start = ref(date(props.settings.inputSettings.startMs))
 const end = ref(date(props.settings.inputSettings.endMs))
-const open = ref(false)
+const open = ref(!!props.initialItem)
 const box = ref<HTMLDetailsElement | null>(null)
 const loading = ref(false)
 const busy = ref(false)

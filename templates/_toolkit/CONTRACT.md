@@ -63,6 +63,8 @@
 - `tier`：`full` 整屏，`half` 上下两个全宽行，`third` 上下三个全宽行。不是左右列；空槽保留位置。
 - `renderer` 是主题内分派名称，不是内置模块类型。装饰模块无需读取数据。
 - `data` 是展示操作：`drop / rename / limit / caption`。允许范围由 catalog 的 capabilities 给出；不改变 Analysis 的事实。节点及实例设置相互独立。不能在模板中改变消息筛选或算法参数。
+- `drop` 保留统计名次，由 presenter 从完整候选中补位后再截取展示数量；不要在主题中按数组位置重新编号。`limit` 可以超过默认展示条数，仍受平台能力范围限制。真正排除账号或词语由编辑器的数据校对触发重新分析，主题只消费新结果。
+- 模块可声明 `review:"primary"`（默认）或 `review:"reference"`。正文保持 primary；聚合全部结果的附录、按需参考明细使用 reference，避免把所有输入挤进编辑器的重点校对列表。reference 只影响校对优先级，不改变输入绑定、计算、展示和覆盖检查。
 - `options` 支持 `text / longtext / number / range / bool / select / color`；每项声明 `label / default`；选择项为 `choices:[{value,label}]`，数字范围可声明 `min / max / step`。标准主题 `capabilities` 模块演示全部类型。
 
 ## Plan 与拼装
@@ -140,6 +142,8 @@ Compose 产物为 `{theme,mode,scenes,issues,...}`。Scene 重要字段：`id / 
 整份可保存 Plan 为 `{theme,mode,items,overrides,personal?:{theme,mode,items,overrides}}`。personal 不得再次嵌套 personal。两个分支独立编辑，群聊的结构操作不得覆盖 personal。重置当前版式只重置当前分支。所有成员共用 personal 版式，预览成员不存入 Plan。
 
 POST scene/html 接口额外接受 `{scope:"person",member:"发布后的 pid"}` 预览上下文；省略 scope 则 group。成员必须在报告名单中。编辑器切换群聊/个人，提供成员选择，并过滤对应视角的模块与组。
+
+桌面编辑器以大纲／当前屏／持久设置三栏组织，插入与替换前会用真实数据预览。模块组支持逐屏预览，槽内替换预览保留同屏的其他模块。因此需要持续提供准确的 `data-scene / data-mod / data-slot` 标记；编辑器编辑模式拦截点击用于选中模块，交互试读模式才执行主题的图表点击。两者都使用真实主题渲染，不需要为编辑器另写一套组件。
 
 个人 Scene 的输入是 `{personalSource:"itemId::outputId",prim}`，由编排器生成。主题从 `data.reader.outputs[personalSource].rows[pid]` 读取该人的行。它只做绑定和阅读，不在浏览器复制屏树展开、选源或排名算法。状态非 ok 时 rows 为空；显示 status，无样本时保留模块而非整屏跳过。个人模块使用 options 调整标题、文案、名次显示等，不开放 group 的 drop/limit/rename（会造成全群名次和个人展示的歧义）。
 

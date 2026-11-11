@@ -28,6 +28,7 @@ export function rememberHtml(key: string, value: string) {
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { previewHtml } from '../../api/templates'
+import { previewDocument } from '../../lib/preview-frame'
 import type { Plan } from '../../types'
 
 const props = defineProps<{
@@ -39,7 +40,25 @@ const props = defineProps<{
   height: number
   /** 覆盖默认的裁切高度（px）。悬停浮层要比卡片缩略图高，才看得清一屏长什么样。 */
   crop?: number
+  full?: boolean
+  sceneIndex?: number
 }>()
+const emit = defineEmits<{(e:'sceneCount',count:number):void}>()
+const frame = ref<HTMLIFrameElement|null>(null)
+const readyToken=crypto.randomUUID()
+function onPreviewReady(event:MessageEvent){if(event.source===frame.value?.contentWindow && event.data?.type==='groupreport-preview-ready' && event.data.token===readyToken)selectScene()}
+window.addEventListener('message',onPreviewReady)
+onBeforeUnmount(()=>window.removeEventListener('message',onPreviewReady))
+function selectScene() {
+  const doc=frame.value?.contentDocument
+  const scenes=doc?.querySelectorAll<HTMLElement>('[data-scene]')
+  if (!scenes) return
+  emit('sceneCount',scenes.length)
+  scenes.forEach((scene,index)=>scene.style.setProperty('display',index===(props.sceneIndex || 0)?'':'none','important'))
+  doc?.scrollingElement?.scrollTo({top:0,behavior:'instant'})
+  doc?.defaultView?.dispatchEvent(new Event('resize'))
+}
+watch(()=>props.sceneIndex,selectScene)
 
 const host = ref<HTMLElement | null>(null)
 const html = ref('')
@@ -53,17 +72,17 @@ let destroyed = false
 let visible = false
 
 /** 默认裁切高度：卡片缩略图那一套。 */
-const cropHeight = computed(() => props.crop ?? Math.min(156, Math.max(96, props.height * 0.185)))
+const cropHeight = computed(() => props.full ? props.height * scale.value : props.crop ?? Math.min(156, Math.max(96, props.height * 0.185)))
 
 /** 当前参数对应的缓存键。模块级缓存的键（见顶部 <script>），任何参数变化都自然失效。 */
 function cacheKey(): string {
   return props.reportId + '\u0000' + props.template + '\u0000' + JSON.stringify([props.plan ?? null, props.context])
 }
 
-const source = computed(() => html.value.replace(
+const source = computed(() => html.value ? previewDocument(html.value.replace(
   '</head>',
-  '<style>html,body,#deck{margin:0!important;overflow:hidden!important}.sc:not(:first-child){display:none!important}</style></head>'
-))
+  '<style>html,body,#deck{margin:0!important;overflow:hidden!important}</style></head>'
+),readyToken) : '')
 
 async function load() {
   if (destroyed || !visible || html.value || failed.value || !props.reportId) return
@@ -144,7 +163,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="host" class="theme-preview" :style="{ height: cropHeight + 'px' }">
-    <iframe v-if="source" :srcdoc="source" title="模板真实渲染预览" sandbox="allow-scripts allow-same-origin"
+    <iframe v-if="source" ref="frame" :srcdoc="source" @load="selectScene" title="模板真实渲染预览" sandbox="allow-scripts allow-same-origin"
       :style="{ width: width + 'px', height: height + 'px', zoom: scale }"></iframe>
     <span v-else-if="failed" class="theme-preview-status">预览不可用</span>
     <span v-else class="theme-preview-status">正在渲染</span>

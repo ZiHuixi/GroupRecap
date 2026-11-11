@@ -127,7 +127,7 @@ async function quit() {
       </div>
     </header>
 
-    <main class="app-main">
+    <main class="app-main" :class="{'app-main-editor':route.name==='select'}">
       <RouterView v-slot="{ Component }">
         <Transition name="fade" mode="out-in">
           <component :is="Component" />
@@ -296,6 +296,7 @@ async function quit() {
   flex: 1;
   padding: 30px 0 70px;
 }
+.app-main-editor { padding:0; min-height:0; }
 
 .fade-enter-active,
 .fade-leave-active {

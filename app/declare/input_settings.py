@@ -1,4 +1,4 @@
-"""Report-wide message selection, distinct from per-item algorithm parameters."""
+"""Report-wide message selection and explicit vocabulary corrections."""
 from .params import PARAMS
 
 FILTER_SPECS = {spec.field: PARAMS.get(spec.derived_from, spec) if spec.derived else spec
@@ -7,12 +7,17 @@ FILTER_SPECS = {spec.field: PARAMS.get(spec.derived_from, spec) if spec.derived 
 
 def input_settings(raw=None):
     raw = {} if raw is None else raw
-    if not isinstance(raw, dict) or set(raw) - {"startMs", "endMs", "filters"}:
+    if not isinstance(raw, dict) or set(raw) - {"startMs", "endMs", "filters", "excludedWords"}:
         raise ValueError("Unknown report input settings")
     filters = raw.get("filters", {})
     if not isinstance(filters, dict) or set(filters) - set(FILTER_SPECS):
         raise ValueError("Unknown report filter settings")
     result = {"filters": {}}
+    words = raw.get("excludedWords", [])
+    if not isinstance(words, list) or len(words) > 10000 or any(not isinstance(word, str) or not word.strip() or len(word) > 120 for word in words):
+        raise ValueError("excludedWords must contain at most 10000 nonempty words, each at most 120 characters")
+    if words:
+        result["excludedWords"] = list(dict.fromkeys(word.strip() for word in words))
     for field, spec in FILTER_SPECS.items():
         default = list(spec.default) if isinstance(spec.default, tuple) else spec.default
         result["filters"][field] = spec.validate(filters.get(field, default))

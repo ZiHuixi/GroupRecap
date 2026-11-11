@@ -7,6 +7,9 @@ import type { GearPatch, GearSource } from '../components/edit/GearPanel.vue'
 import LibraryPane from '../components/edit/LibraryPane.vue'
 import PageEditor from '../components/edit/PageEditor.vue'
 import ReanalyzeBox from '../components/edit/ReanalyzeBox.vue'
+import TemplatePreview from '../components/edit/TemplatePreview.vue'
+import DataReview from '../components/edit/DataReview.vue'
+import { DocumentHistory } from '../lib/history'
 import { fetchAnalysisPlan, saveAnalysisPlan } from '../api/plans'
 import { fetchLayout, fetchTemplateDetail, fetchTemplates } from '../api/templates'
 import { exportAnalysisReport } from '../api/export'
@@ -15,7 +18,6 @@ import type { TemplateInfo } from '../api/templates'
 import { emptyPlan, normalizePlan, setOverride, toCustom } from '../lib/plan'
 import { sourceKey, sourceRef, } from '../lib/output-ref'
 import type { DragPayload } from '../components/edit/PageEditor.vue'
-import { dateRange, num } from '../lib/format'
 import type {
   BlockCatalog, LayoutInstance, LayoutResult, LayoutScene, MotionSpec, Plan, PlanGroup, PlanNode, PlanScreen, PlanSlot,
   PrimCapability, Report, ThemeCatalog, ThemeModule
@@ -51,7 +53,6 @@ const busyTemplate = ref(false)
 const templateOk = ref('')
 const templateReady = computed(() => templates.value.length > 0)
 /** 当前主题名（底部条只报一句用哪个）。 */
-const templateName = computed(() => templates.value.find((t) => t.id === templateId.value)?.name ?? '')
 
 /** 分析项目录（GET /api/blocks）。左栏「分析项库」与齿轮面板都用它。 */
 const blocks = ref<BlockCatalog | null>(null)
@@ -67,7 +68,8 @@ const plan = computed<Plan>({
     else reportPlan.value = { ...value, ...(reportPlan.value.personal ? { personal: reportPlan.value.personal } : {}) }; }
 })
 const previewContext = computed(() => ({ scope: scope.value, ...(previewMember.value ? { member: previewMember.value } : {}) }))
-watch([scope, previewMember], () => { closeGear(); scheduleLayout(); })
+watch(scope, () => { closeGear(); scheduleLayout(); })
+watch(previewMember, () => { if(scope.value==='person') scheduleLayout() })
 /** 后端解出来的屏树（POST /api/layout）。null = 还没解出来 / 解不出来。 */
 const layout = ref<LayoutResult | null>(null)
 const layoutError = ref('')
@@ -174,6 +176,7 @@ const gearInstance = computed<LayoutInstance | null>(() => {
   if (!scene || !hit || hit.slot < 0) return null
   return scene.modules[hit.slot] ?? null
 })
+const memberLabels = computed(()=>Object.fromEntries((candidates.value?.senders || []).map(m=>[m.key,m.name])))
 const gearCapability = computed<PrimCapability | null>(() => {
   const instance = gearInstance.value
   if (!instance) return null
@@ -245,7 +248,9 @@ function onGearPatch(patch: GearPatch) {
   const hit = gear.value
   if (!scene || !hit || hit.slot < 0) return
   const { source, data, options } = patch
+  historyGroup = instanceIdOf(scene,hit.slot)
   plan.value = setOverride(plan.value, instanceIdOf(scene, hit.slot), { source, data, options })
+  historyGroup = ''
   scheduleSave()
 }
 
@@ -375,32 +380,6 @@ function createFromPayload(payload: DragPayload): PlanNode | string {
   if (module.accepts.length > 0 && !payload.source) return '请从可用分析项的二级列表中选择兼容模块'
   if (module.tier !== 'full') return '先放入对应档位的槽位模块，再把内容放进空槽'
   return screenFrom(payload)
-}
-
-/** 在 index 之前插一屏。payload 为 null = 插一屏空的（用第一个整屏模块兜底）。 */
-function onInsert(index: number, payload: DragPayload | null) {
-  const items = [...customItems()]
-  const at = Math.max(0, Math.min(layout.value?.scenes.length ?? 0, index))
-  if (!payload) {
-    //: 空屏：挑第一个整屏模块。整屏模块是主题的主笔，插屏等于插一页它。
-    const first = (catalog.value?.modules ?? []).find((module) => module.tier === 'full')
-    if (!first) {
-      addHint.value = '这个主题没有整屏模块，插不了空屏 —— 从左边拖一个模块进来'
-      return
-    }
-    addHint.value = ''
-    const [before, after] = splitNodesAtScene(items, at)
-    setCustom([...before, { tier: 'full', module: first.id }, ...after])
-    return
-  }
-  const made = createFromPayload(payload)
-  if (!made || typeof made === 'string') {
-    addHint.value = typeof made === 'string' ? made : '无法插入这个素材'
-    return
-  }
-  addHint.value = ''
-  const [before, after] = splitNodesAtScene(items, at)
-  setCustom([...before, made, ...after])
 }
 
 /**
@@ -552,8 +531,8 @@ function onSwap(sceneId: string, slot: number, payload: DragPayload) {
       return
     }
     if (source && module.accepts.length > 0) {
-      const prim = blocks.value?.items.find((row) => row.key === source)?.prim
-      if (!module.accepts.includes(source) && (!prim || !module.accepts.includes('prim:' + prim))) {
+      const spec = blocks.value?.items.find((row) => row.key === sourceRef(source).itemId)
+      if (!module.accepts.includes(source) && (!spec || (!module.accepts.includes('prim:' + spec.prim) && !module.accepts.includes('domain:' + spec.domain)))) {
         addHint.value = '该兼容模块不接受这项分析数据'
         return
       }
@@ -589,16 +568,6 @@ function onSwap(sceneId: string, slot: number, payload: DragPayload) {
   setCustom(items)
 }
 
-/** 拖到空槽里 / 换背景：把模块放进这一屏的某个位置。 */
-function onAssign(sceneId: string, slot: number, payload: DragPayload) {
-  const current = layout.value
-  if (!current) return
-  const scene = current.scenes.find((row) => row.id === sceneId)
-  if (!scene) return
-  if (slot < 0 || payload.kind !== 'module') return
-  onSwap(sceneId, slot, payload)
-}
-
 /** 按档位找一个能承接这一项的模块。 */
 const TIER_TEXT: Record<string, string> = { full: '整屏', half: '二分', third: '三分' }
 function tierName(tier: string): string {
@@ -631,24 +600,16 @@ function onLibraryDragend() {
  * 点模块 = 追加到最后一屏之后；点分析项 = 追加一屏画得出来的。和拖到末尾一致。
  */
 function onLibraryPick(payload: DragPayload) {
-  if (payload.kind === 'module' && payload.tier !== 'full') {
-    const definition = catalog.value?.modules.find((row) => row.id === payload.id)
-    if (definition?.accepts.length && !payload.source) {
-      addHint.value = '请从可用分析项的二级列表选择兼容模块'
-      return
-    }
-    const tier = payload.tier
-    const scene = [...(layout.value?.scenes ?? [])].reverse().find((row) => row.tier === tier &&
-      row.background && row.modules.some((instance) => !instance.module))
-    if (!scene) {
-      addHint.value = '先把对应档位的槽位模块放到画布，再选择要填入的兼容模块'
-      return
-    }
-    const slot = scene.modules.findIndex((instance) => !instance.module)
-    onAssign(scene.id, slot, payload)
-    return
+  if (payload.kind === 'module' && catalog.value?.modules.find(m=>m.id===payload.id)?.accepts.length && !payload.source) {
+    addHint.value = '请从分析项列表选择要展示的数据'; return
   }
-  onInsert(layout.value?.scenes.length ?? 0, payload)
+  pendingInsert.value = payload
+  insertPosition.value = requestedInsertion.value ?? Math.min(selectedIndex.value + 1,sceneCount.value)
+  requestedInsertion.value=null
+  insertMode.value = 'insert'
+  if (payload.kind === 'module' && payload.tier !== 'full') {
+    insertMode.value = gearScene.value?.tier === payload.tier ? 'replace' : 'newSlot'
+  }
 }
 
 /** 主题清单：读不出来就只禁用「导出站点包」，取舍页本身照常工作。 */
@@ -695,6 +656,7 @@ async function loadBlocks() {
 async function load() {
   const id = reportId.value
   error.value = ''
+  savedAt.value = '';saveError.value='';rulesMounted.value=false
   loading.value = true
   const templatesTask = loadTemplates()
   try {
@@ -716,6 +678,7 @@ async function load() {
     reportPlan.value = saved ? normalizePlan(saved, templateId.value) : emptyPlan(templateId.value)
     if (!(data.senders || []).some(s => s.key === previewMember.value)) previewMember.value = data.senders?.[0]?.key || ''
     await loadLayoutNow()
+    history.reset(reportPlan.value); historyTick.value++
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -726,232 +689,6 @@ async function load() {
 onMounted(load)
 watch(() => props.id, load)
 
-/* ---------------------------------------------------------------- 两栏的高度 */
-
-/**
- * 两栏必须有**确定**高度，页面上又不能靠 CSS 算 ——
- * 上面压着应用顶栏（sticky，62px）、页头（标题 + 摘要 + 三颗 pill，约 172px）、
- * 重新分析盒（约 49px）、本页吸附条（约 95px），加起来随窗口宽度变（窄屏时摘要换行会更高），
- * 下面还压着一条 fixed 的操作条（70px）。
- *
- * 之前写死 calc(100dvh - 62px - 90px)，实测在 1440×900 下画布底边仍探到操作条底下 70px：
- * 那一片的鼠标事件全被操作条吃掉，屏里的模块悬停不出浮标、拖放也落不进去。
- *
- * 所以改成**量**：挂载后取两栏容器的真实顶端，可用高度 = 视口高 - 顶端 - 操作条高 - 一点余量。
- * 宽度变化（标题换行）会让顶端变，跟着重算。
- */
-const mainEl = ref<HTMLElement | null>(null)
-const topbarEl = ref<HTMLElement | null>(null)
-const barEl = ref<HTMLElement | null>(null)
-const mainH = ref(0)
-/** 底部操作条量不出来时的兜底高度（实测 70px，留一点余量）。 */
-const BAR_RESERVE = 86
-
-/**
- * 上一次测量时的「输入」。**只在这两个数变了才重测** ——
- * ResizeObserver 观察的容器高度会被写回去的 height 反向撑开，不加这道闸会自己触发自己。
- */
-let lastW = 0
-let lastVH = 0
-let lastSticky = -1
-let lastBar = -1
-
-/**
- * 窄屏（≤960px）时两栏从「左右并排」变成「上下堆叠」（见样式里的 @media）。
- *
- * 这两种排法对高度的要求完全相反：并排时两栏共用一个高度、各自内部滚；
- * 堆叠时那一列要**把同一个高度分给上下两段**，实测 390×844 下左栏分走 219px、
- * 右栏只剩 217px，再扣掉预览工具条，画布只剩 169px —— 手机框被 phoneScale
- * 的下限 0.2 缩成 78×169，等于看不见。所以堆叠时**不写死高度**，让内容自然撑开、整页滚动。
- */
-const narrowQuery = typeof window === 'undefined' ? null : window.matchMedia('(max-width: 960px)')
-const narrow = ref(narrowQuery ? narrowQuery.matches : false)
-
-function measureMain(force = false) {
-  const el = mainEl.value
-  if (!el) return
-  //: 堆叠排法：不写死高度，清掉内联 style 交回样式里的 height:auto，让整页滚。
-  if (narrow.value) {
-    if (mainH.value !== 0) mainH.value = 0
-    return
-  }
-  //: 滚动到两栏顶部时，真正吃掉高度的不是它的文档坐标，而是**两条吸附栏 + 底部固定条**：
-  //: 应用顶栏（--topbar-h）+ 本页吸附条（.sel-topbar，里面有几行提示时会变高）
-  //: + 底部操作条（.select-bar）+ 上下各一点余量。
-  const appH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topbar-h')) || 62
-  const stickyH = topbarEl.value?.offsetHeight ?? 0
-  const barH = barEl.value?.offsetHeight ?? BAR_RESERVE
-  const vh = window.innerHeight
-  const w = el.clientWidth
-  //: 四个输入都进闸：提示条多一行、操作条换行变高，都要重算
-  if (!force && w === lastW && vh === lastVH && stickyH === lastSticky && barH === lastBar) return
-  lastW = w
-  lastVH = vh
-  lastSticky = stickyH
-  lastBar = barH
-  const h = vh - appH - stickyH - barH - 16
-  //: 下限取 360 而不是 420：1280×720 那种矮窗口可用高度只剩约 381px，
-  //: 定 420 会反过来把画布顶到操作条下面（实测 covered=+18）。
-  mainH.value = Math.max(360, Math.min(1200, Math.round(h)))
-}
-
-const mainStyle = computed(() => (mainH.value ? { height: mainH.value + 'px' } : {}))
-
-/* ------------------------------------------------------------ 两栏的宽度 */
-
-/**
- * 左栏宽度（px）。
- *
- * 旧实现把它写死在样式里 `minmax(340px, 400px)`：内容库条目一多就只能在
- * 那 340px 里挤，而右侧预览其实常常用不满。改成可拖 —— 拖到多少记住多少。
- *
- * 边界：最小 260（再窄标签就折行了），最大留给右栏至少 420px，
- * 两者取交集，所以窗口很窄时上限会自己降。
- */
-const LIB_MIN = 260
-const RIGHT_MIN = 420
-const LIB_DEFAULT = 384
-const LIB_MAX_HARD = 720
-const LIB_VIEW_KEY = 'report-editor:library-width'
-
-function clampLibWidth(px: number): number {
-  const total = mainEl.value?.clientWidth ?? window.innerWidth
-  const max = Math.max(LIB_MIN, Math.min(LIB_MAX_HARD, total - RIGHT_MIN))
-  return Math.round(Math.max(LIB_MIN, Math.min(max, px)))
-}
-
-function readLibWidth(): number {
-  try {
-    const raw = window.localStorage.getItem(LIB_VIEW_KEY)
-    const n = raw ? Number(raw) : NaN
-    if (Number.isFinite(n) && n >= LIB_MIN) return n
-  } catch {
-    //: 隐私模式 / 存储被禁用时当作没存过
-  }
-  return LIB_DEFAULT
-}
-
-const libWidth = ref(readLibWidth())
-const resizing = ref(false)
-/** 拖动中的指针与左栏边缘的差，用来避免「一按下就跳一下」。 */
-let resizeOffset = 0
-/** 拖动期间盖住整页的透明遮罩：右栏是一个 iframe，指针划进去之后
- *  mousemove 会跑到 iframe 自己的 document 里，window 上就收不到了 —— 拖动会卡住。
- *  直接用一层 fixed 遮罩把事件接回来，比调 iframe 的 pointer-events 稳。 */
-let resizeGuard: HTMLElement | null = null
-
-function showResizeGuard() {
-  if (resizeGuard) return
-  const el = document.createElement('div')
-  el.style.cssText = 'position:fixed;inset:0;z-index:9999;cursor:col-resize;background:transparent'
-  document.body.appendChild(el)
-  resizeGuard = el
-}
-
-function hideResizeGuard() {
-  resizeGuard?.remove()
-  resizeGuard = null
-}
-
-function persistLibWidth() {
-  try {
-    window.localStorage.setItem(LIB_VIEW_KEY, String(libWidth.value))
-  } catch {
-    //: 存不了就算了，本次会话仍然有效
-  }
-}
-
-function onResizeMove(event: MouseEvent) {
-  const left = mainEl.value?.getBoundingClientRect().left ?? 0
-  libWidth.value = clampLibWidth(event.clientX - left - resizeOffset)
-}
-
-function onResizeEnd() {
-  resizing.value = false
-  hideResizeGuard()
-  window.removeEventListener('mousemove', onResizeMove)
-  window.removeEventListener('mouseup', onResizeEnd)
-  document.body.style.removeProperty('cursor')
-  document.body.style.removeProperty('user-select')
-  persistLibWidth()
-}
-
-/**
- * 按下分隔条。
- *
- * 双击复位：拖窄了想回默认值不用去翻设置。
- * 副作用（body 上锁光标、禁选中、遮罩）统一在 onResizeEnd 里收。
- */
-function onResizeStart(event: MouseEvent) {
-  event.preventDefault()
-  const handleRect = (event.currentTarget as HTMLElement).getBoundingClientRect()
-  resizeOffset = event.clientX - handleRect.left
-  resizing.value = true
-  showResizeGuard()
-  window.addEventListener('mousemove', onResizeMove)
-  window.addEventListener('mouseup', onResizeEnd)
-  //: 拖动时整页都不该选中文字、也不该出现文本光标
-  document.body.style.setProperty('cursor', 'col-resize')
-  document.body.style.setProperty('user-select', 'none')
-}
-
-function resetLibWidth() {
-  libWidth.value = clampLibWidth(LIB_DEFAULT)
-  persistLibWidth()
-}
-
-let mainWatch: ResizeObserver | null = null
-/** resize 的事件回调与 removeEventListener 必须**同一个引用**，所以单独抽出来。 */
-const onResize = () => {
-  measureMain()
-  //: 窗口变窄时左栏可能把右栏挤到 420px 以下，把宽度夹回来（不改用户存的偏好）。
-  const clamped = clampLibWidth(libWidth.value)
-  if (clamped !== libWidth.value) libWidth.value = clamped
-}
-/** 断点切换的回调，同样要留着引用给 removeEventListener。 */
-const onNarrowChange = (event: MediaQueryListEvent) => {
-  narrow.value = event.matches
-  measureMain(true)
-}
-
-/**
- * 等两栏真正出现在 DOM 里再量。
- *
- * **不能只信 onMounted**：整块主体包在 `v-if="!loading"` 里，挂载时 `mainEl` 还是 null，
- * 直接量会立刻 return，之后就再也没人量了 —— 结果一直是 CSS 那道兜底值
- * （`calc(100dvh - 62px - 90px)`，1440×900 下算出 652px），画布底边探到操作条下面 70px。
- * 模板 ref 本身是响应式的，等它出现再量就行。
- */
-function startWatching() {
-  const el = mainEl.value
-  if (!el || typeof ResizeObserver === 'undefined') return
-  mainWatch?.disconnect()
-  mainWatch = new ResizeObserver(() => measureMain())
-  //: 观察外层容器：它由 body 高度撑开，不会反过来被写回的 height 影响
-  mainWatch.observe(el.parentElement ?? el)
-}
-
-watch(mainEl, (el) => {
-  if (!el) return
-  measureMain(true)
-  startWatching()
-})
-
-onMounted(() => {
-  measureMain(true)
-  startWatching()
-  window.addEventListener('resize', onResize)
-  //: 跨过 960px 断点时两栏换排法，高度策略整个换掉，必须重算一次
-  narrowQuery?.addEventListener('change', onNarrowChange)
-})
-
-/**
- * 换主题。
- *
- * 这是「换整套版式」，不是改一个选项：旧 plan 里的 overrides 是按老主题的实例 id
- * 写的，换了主题基本全合不上（后端会逐条记 issue 丢掉）。所以直接清空，
- * 回到新主题原本的样子 —— 这比留一堆「已忽略」要让用户看得懂。
- */
 async function onTemplateChange(event: Event) {
   const wanted = (event.target as HTMLSelectElement | null)?.value ?? ''
   if (!wanted || wanted === templateId.value) return
@@ -959,6 +696,7 @@ async function onTemplateChange(event: Event) {
   reportPlan.value = emptyPlan(wanted)
   addHint.value = ''
   closeGear()
+  history.reset(reportPlan.value); historyTick.value++
   busyTemplate.value = true
   try {
     await loadCatalog(wanted)
@@ -976,17 +714,14 @@ async function onTemplateChange(event: Event) {
  * 再重新拉候选包与版式；旧 plan 里指到已消失实例的 override 会在
  * 后端 _apply_overrides 里被丢掉并记 issue，不会把界面卡住。
  */
-async function onReanalyzed() {
-  await flushSave()
-  await load()
-}
-
 async function onAnalysisCreated(id: string) {
   cancelSaveTimer()
   try {
     const copiedPlan = touched.value ? normalizePlan(reportPlan.value, templateId.value) : null
     await saveAnalysisPlan(id, copiedPlan)
     dirtyParams.value = []
+    reviewOpen.value = false
+    showRules.value = false
     await router.push('/select/' + encodeURIComponent(id))
   } catch (cause) {
     error.value = '新分析已生成，版式未能保存：' + (cause instanceof Error ? cause.message : String(cause))
@@ -1072,45 +807,35 @@ const issueHint = computed(() => {
 
 /* ---------------------------------------------------------------- 导出 */
 
-const exporting = ref(false)
 const exportError = ref('')
 //: 参数改动还没重跑就去导出 —— 这时导出的仍是上一次分析的结果。
 //: 不直接拦死：用旧结果导出也是一个真实需求（只是必须先讲清楚）。
 const dirtyParams = ref<string[]>([])
 const askDirty = ref(false)
-/** 脏参数提示条上点「就用旧结果导出」时该走哪条导出路：'report' | 'template'。 */
-const dirtyIntent = ref<'report' | 'template'>('report')
 const reanalyzeRef = ref<{ expand: () => void } | null>(null)
 
 /** 「先重跑」：把参数盒子展开，让用户自己点那一下（代价写在按钮上）。 */
 function goReanalyze() {
+  showRules.value = true
   askDirty.value = false
-  reanalyzeRef.value?.expand()
+  setTimeout(()=>reanalyzeRef.value?.expand(),0)
 }
 
-/**
- * 用户点导出时参数是脏的 —— 记住他点的是哪一个导出，等他在提示条上选完
- * 「先重跑 / 就用旧结果」再回到同一条路上。不记的话「就用旧结果导出」会把
- * 点「导出站点包」的人带去「导出成正式报告」，出来的是另一个文件。
- */
 async function exportAnyway() {
-  askDirty.value = false
-  const wanted = dirtyIntent.value
-  dirtyIntent.value = 'report'
-  if (wanted === 'template') await doExportTemplate(true)
-  else await doExport(true)
+  askDirty.value=false
+  await doExportTemplate(true)
 }
 
 async function backToReport() {
   await flushSave()
+  if(saveError.value)return
   await router.push('/report/' + encodeURIComponent(reportId.value))
 }
 
 /** 导出当前版面和主题为可上传静态托管的站点 ZIP，留在编辑器显示保存位置。 */
 async function doExportTemplate(force = false) {
-  if (busyTemplate.value || exporting.value || loading.value) return
+  if (busyTemplate.value || loading.value) return
   if (!force && dirtyParams.value.length) {
-    dirtyIntent.value = 'template'
     askDirty.value = true
     return
   }
@@ -1134,30 +859,6 @@ async function doExportTemplate(force = false) {
   }
 }
 
-async function doExport(force = false) {
-  if (exporting.value || loading.value) return
-  //: 参数改了却没重跑：先问一句，别让人以为导出的就是新参数的结果。
-  if (!force && dirtyParams.value.length) {
-    dirtyIntent.value = 'report'
-    askDirty.value = true
-    return
-  }
-  askDirty.value = false
-  exporting.value = true
-  exportError.value = ''
-  try {
-    //: 导出读的是盘上的 plan —— 必须先把最后 500ms 内的改动落下去。
-    await flushSave()
-    if (saveError.value) throw new Error(saveError.value)
-    await exportAnalysisReport(reportId.value, { template: templateId.value })
-    await router.push('/report/' + encodeURIComponent(reportId.value))
-  } catch (err) {
-    exportError.value = err instanceof Error ? err.message : String(err)
-  } finally {
-    exporting.value = false
-  }
-}
-
 onBeforeUnmount(() => {
   cancelSaveTimer()
   //: 在飞的解版式请求与拖宽遮罩都必须收掉，否则离开页面后回调还会写 ref。
@@ -1167,435 +868,354 @@ onBeforeUnmount(() => {
     window.clearTimeout(layoutTimer)
     layoutTimer = 0
   }
-  hideResizeGuard()
-  window.removeEventListener('mousemove', onResizeMove)
-  window.removeEventListener('mouseup', onResizeEnd)
-  window.removeEventListener('resize', onResize)
-  narrowQuery?.removeEventListener('change', onNarrowChange)
-  if (mainWatch) {
-    mainWatch.disconnect()
-    mainWatch = null
-  }
+  window.removeEventListener('keydown',onHistoryKey)
 })
 
-/* ---------------------------------------------------------------- 头部统计 */
+/* Desktop workspace selection, insertion and document history. */
+const leftTab = ref<'outline'|'library'>('outline')
+const outlineSearch = ref('')
+const overview = ref(false)
+const interactive = ref(false)
+const memberSearch = ref('')
+const previewMembers = computed(() => (candidates.value?.senders || []).filter(m => m.key===previewMember.value || (m.name+' '+m.key).toLowerCase().includes(memberSearch.value.toLowerCase())))
+const selectedIndex = computed(() => Math.max(0,(layout.value?.scenes || []).findIndex(s=>s.id===gear.value?.sceneId)))
+function moduleLabel(id:string) { return catalog.value?.modules.find(m=>m.id===id)?.label || catalog.value?.groups.find(g=>g.id===id)?.name || catalog.value?.slotModules.find(m=>m.id===id)?.label || id }
+function sceneLabel(scene:LayoutScene) { return scene.modules.map(m=>m.module ? moduleLabel(m.module) : '空槽').join(' / ') || '空屏' }
+const outlineScenes = computed(() => (layout.value?.scenes || []).map((scene,index)=>({scene,index})).filter(e=>sceneLabel(e.scene).toLowerCase().includes(outlineSearch.value.toLowerCase())))
+let selectAfterLayout:number|null = null
+watch(layout,next=>{
+  const scenes = next?.scenes || []
+  if (!scenes.length) { closeGear(); return }
+  if (selectAfterLayout!==null) { const s=scenes[Math.min(selectAfterLayout,scenes.length-1)]!;selectAfterLayout=null;openGear(s.id,0,{x:0,y:0});return }
+  if (!scenes.some(s=>s.id===gear.value?.sceneId)) openGear(scenes[0]!.id,0,{x:0,y:0})
+})
+function selectAdjacent(delta:number) { const scene=layout.value?.scenes[selectedIndex.value+delta];if(scene) openGear(scene.id,0,{x:0,y:0}) }
+function moveScene(delta:number) { moveSceneTo(selectedIndex.value+delta) }
+function moveSceneTo(target:number) {
+  const index=selectedIndex.value
+  if(target===index || target<0 || target>=sceneCount.value || layoutBusy.value)return
+  const nodes=customItems(),screen=screenAt(nodes,index)
+  if(!screen || !dropScene(nodes,index))return
+  // Materialized options already include overrides; a fresh stable ID avoids
+  // collisions when a screen crosses group boundaries.
+  screen.id='screen-'+crypto.randomUUID()
+  const [before,after]=splitNodesAtScene(nodes,target)
+  selectAfterLayout=target;setCustom([...before,screen,...after])
+}
+const history = new DocumentHistory<Plan>()
+const historyTick = ref(0)
+let historyGroup = ''
+let restoringHistory = false
+const canUndo = computed(()=>{void historyTick.value;return history.canUndo})
+const canRedo = computed(()=>{void historyTick.value;return history.canRedo})
+watch(reportPlan,value=>{if(!loading.value && !restoringHistory){history.record(value,historyGroup);historyTick.value++}}, {deep:true,flush:'sync'})
+function restoreHistory(value:Plan|undefined) { if(!value)return;restoringHistory=true;reportPlan.value=value;restoringHistory=false;historyTick.value++;scheduleSave() }
+function undo(){restoreHistory(history.undo())}
+function redo(){restoreHistory(history.redo())}
+function onHistoryKey(e:KeyboardEvent){
+  const target=e.target as HTMLElement|null
+  if(target?.closest('input,textarea,select,[contenteditable=true]') || pendingInsert.value || reviewOpen.value || showRules.value)return
+  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo()}
+  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==='y'){e.preventDefault();redo()}
+}
+onMounted(()=>window.addEventListener('keydown',onHistoryKey))
+const pendingInsert = ref<DragPayload|null>(null)
+const insertPosition = ref(0)
+const requestedInsertion = ref<number|null>(null)
+const insertPreviewIndex = ref(0)
+const insertPreviewCount = ref(0)
+watch(pendingInsert,()=>{insertPreviewIndex.value=0;insertPreviewCount.value=0})
+const insertMode = ref<'insert'|'replace'|'newSlot'>('insert')
+const canReplace = computed(()=>pendingInsert.value?.kind==='module' && gear.value && gear.value.slot>=0 && gearScene.value?.tier===pendingInsert.value.tier)
+function insertionNode():PlanNode|null {
+  const payload=pendingInsert.value;if(!payload)return null
+  if(payload.kind==='module' && payload.tier!=='full'){
+    const slot=catalog.value?.slotModules.find(s=>s.tier===payload.tier)
+    if(!slot)return null
+    return {tier:payload.tier,background:slot.id,modules:slot.slots.map((_,index)=>index===0?{module:payload.id,...(payload.source?{source:payload.source}:{})}:{module:''})}
+  }
+  const made=createFromPayload(payload);return typeof made==='string'?null:made
+}
+const insertPreview = computed<Plan|null>(()=>{
+  let node=insertionNode();const payload=pendingInsert.value
+  if(insertMode.value==='replace' && canReplace.value && payload?.kind==='module'){
+    const screen=screenAt(customItems(),selectedIndex.value)
+    if(screen){if(screen.tier==='full'){screen.module=payload.id;screen.source=payload.source;delete screen.data;delete screen.options}
+      else if(screen.modules)screen.modules[gear.value!.slot]={module:payload.id,...(payload.source?{source:payload.source}:{})}
+      node=screen}
+  }
+  if(!node)return null
+  const scoped:Plan={theme:templateId.value,mode:'custom',overrides:{},items:[node]}
+  return scope.value==='person'?{theme:templateId.value,personal:scoped}:scoped
+})
+watch(insertPreview,()=>{insertPreviewIndex.value=0;insertPreviewCount.value=0})
+function confirmInsert(){
+  const payload=pendingInsert.value;if(!payload)return
+  if(insertMode.value==='replace' && canReplace.value)onSwap(gear.value!.sceneId,gear.value!.slot,payload)
+  else {
+    const node=insertionNode();if(!node)return
+    const [before,after]=splitNodesAtScene(customItems(),insertPosition.value)
+    selectAfterLayout=insertPosition.value;setCustom([...before,node,...after])
+  }
+  pendingInsert.value=null;leftTab.value='outline'
+}
+function requestInsert(index:number,payload:DragPayload|null){
+  if(payload){onLibraryPick(payload);insertPosition.value=index;insertMode.value=payload.kind==='module' && payload.tier!=='full'?'newSlot':'insert';return}
+  requestedInsertion.value=index;leftTab.value='library'
+}
+function requestAssign(sceneId:string,slot:number,payload:DragPayload){
+  openGear(sceneId,slot,{x:0,y:0});onLibraryPick(payload);insertMode.value='replace'
+}
+const reviewOpen = ref(false)
+const reviewLoading = ref(false)
+const reviewSource = ref('')
+const usedSources = ref<string[]>([])
+async function openReview(source?:string){
+  if(reviewLoading.value)return
+  reviewLoading.value=true
+  reviewSource.value=source || ''
+  try {
+    const layouts=await Promise.all((['group','person'] as const).map(s=>fetchLayout(reportId.value,reportPlan.value,templateId.value,undefined,{scope:s,member:previewMember.value})))
+    usedSources.value=[...new Set(layouts.flatMap(l=>l.scenes.flatMap(s=>s.modules.flatMap(m=>{
+      const definition=rawCatalog.value?.modules.find(d=>d.id===m.module)
+      if (definition?.review==='reference')return []
+      return [...(m.source?[m.source]:[]),...Object.values(definition?.inputs || {})]
+    }))))]
+    reviewOpen.value=true
+  } catch(cause){error.value='无法打开数据校对：'+String(cause)}
+  finally {reviewLoading.value=false}
+}
+const showRules=ref(false)
+const rulesMounted=ref(false)
+watch(showRules,value=>{if(value)rulesMounted.value=true})
+const rulesItem=ref('')
+function openRules(itemId:string){rulesItem.value=itemId;reviewOpen.value=false;showRules.value=true;setTimeout(()=>reanalyzeRef.value?.expand(),0)}
 
-//: 候选包是完整报告，群名 / 时间 / 条数都在它的 meta 里 —— 不是顶层（照 store.ts:278 与 Analyze.vue:28）
-const meta = computed(() => candidates.value?.meta ?? {})
-const groupLabel = computed(() => String(meta.value.group_name || '本群'))
-const rangeText = computed(
-  () => dateRange(meta.value.time_range?.start, meta.value.time_range?.end) || '时间范围未知'
-)
-const totalMessages = computed(() => Number(meta.value.analyzed_messages ?? meta.value.total_messages ?? 0) || 0)
+const groupLabel = computed(() => String(candidates.value?.meta?.group_name || '本群'))
 </script>
 
 <template>
-  <div class="wrap select-page">
-    <!-- 头部：这一页在干什么 + 一眼能看到候选包有多大 -->
-    <section class="head rise">
-      <p class="eyebrow">SELECT · 取舍</p>
-      <h1 class="head-title">把这本册子照你的意思排一遍</h1>
-      <p class="head-sub">
-        右边就是成品：每一屏都按主题真画出来了。把左边的东西拖进去，点模块上的齿轮改数据与外观，
-        两屏之间的缝里还能插一屏。<b>什么都不动直接导出，就是主题原本的样子。</b>
-      </p>
-      <div v-if="!loading && candidates" class="head-meta">
-        <span class="pill pill-accent">{{ groupLabel }}</span>
-        <span class="pill">{{ rangeText }}</span>
-        <span class="pill">{{ num(totalMessages) }} 条消息</span>
-        <span v-if="sceneCount" class="pill">{{ sceneCount }} 屏 · {{ moduleCount }} 块</span>
-      </div>
-    </section>
-
-    <!-- 重新分析（§1.6）：改参数只重跑脏的那几层，不用回上传页重来一遍。
-         这里刻意不用 v-if="!loading && candidates" —— 重跑完 onReanalyzed 会把 loading
-         翻成 true 去重新拉候选包，带上 loading 条件就会把整个盒子卸载再挂回来：
-         折叠状态被重置（用户刚展开的参数列表当场合上）、「重新分析完成」也来不及显示。 -->
-    <ReanalyzeBox
-      ref="reanalyzeRef"
-      v-if="candidates"
-      :report-id="reportId"
-      :disabled="exporting"
-      @done="onReanalyzed"
-      @created="onAnalysisCreated"
-      @dirty="dirtyParams = $event"
-    />
-
-    <p v-if="error" class="sel-alert" role="alert">
-      {{ error }}
-      <button class="btn btn-sm btn-ghost" type="button" @click="router.push('/')">回到上传页</button>
-    </p>
-
-    <p v-else-if="loading" class="tiny muted">正在读候选包…（大群的候选包有一两兆，稍等一下）</p>
-
-    <template v-else-if="candidates">
-      <!-- 顶栏集中显示主题、计数和保存状态。 -->
-      <section class="sel-topbar rise" ref="topbarEl">
-        <div class="topbar-row">
-          <label class="mode-field"><span class="tiny">编辑版式</span><select v-model="scope" class="select select-sm" aria-label="编辑版式"><option value="group">群聊报告</option><option value="person">个人报告</option></select></label>
-          <label v-if="scope === 'person'" class="mode-field"><span class="tiny">预览成员（版式对所有人共用）</span><select v-model="previewMember" class="select select-sm" aria-label="预览成员"><option v-for="m in candidates.senders" :key="m.key" :value="m.key">{{ m.name }}</option></select></label>
-          <label class="mode-field">
-            <span class="tiny">报告主题</span>
-            <select
-              class="select select-sm"
-              :value="templateId"
-              aria-label="报告主题"
-              :disabled="!templateReady || busyTemplate || exporting"
-              @change="onTemplateChange"
-            >
-              <option v-if="!templateReady" value="">（没有可用主题）</option>
-              <option v-for="t in templates" :key="t.id" :value="t.id">{{ t.name }}</option>
-            </select>
-          </label>
-
-          <div class="topbar-meta">
-            <span class="pill">{{ sceneCount }} 屏</span>
-            <span class="pill">{{ moduleCount }} 块</span>
-            <span v-if="plan.mode === 'custom'" class="pill pill-accent2" title="插屏 / 删屏 / 拖排序之后版式就是你自己的一份了">
-              自定义版式
-            </span>
-            <span class="tiny muted">{{ saveLabel }}</span>
-          </div>
-
-          <div class="topbar-actions">
-            <button class="btn btn-sm btn-ghost" type="button" :disabled="!touched" @click="resetAll">
-              回到主题原样
-            </button>
-          </div>
-        </div>
-
-        <p v-if="templateError" class="tiny warn">{{ templateError }}</p>
-        <p v-else-if="layoutError" class="tiny warn">{{ layoutError }}</p>
-        <p v-else-if="issueHint" class="tiny muted">
-          {{ issueHint }}
-        </p>
+  <div class="editor-workspace">
+    <header class="workspace-header">
+      <div class="workspace-brand">
+<strong>{{ groupLabel }}</strong>
+<span>{{ sceneCount }} 屏 · {{ moduleCount }} 个模块 · {{ saveLabel }}</span>
+</div>
+      <div class="workspace-scope" role="group" aria-label="报告版式">
+<button :class="{on:scope==='group'}" @click="scope='group'">群聊报告</button>
+<button :class="{on:scope==='person'}" @click="scope='person'">个人报告</button>
+</div>
+      <label v-if="scope==='person'" class="member-preview">
+<input v-model="memberSearch" class="input" placeholder="搜索预览成员" aria-label="搜索预览成员">
+<select v-model="previewMember" class="select" aria-label="预览成员">
+<option v-for="m in previewMembers" :key="m.key" :value="m.key">{{m.name}}</option>
+</select>
+</label>
+      <div class="workspace-actions">
+<button class="btn btn-sm btn-ghost" :disabled="!canUndo" title="撤销 Ctrl+Z" @click="undo">↶ 撤销</button>
+<button class="btn btn-sm btn-ghost" :disabled="!canRedo" title="重做 Ctrl+Shift+Z" @click="redo">↷ 重做</button>
+<button class="btn btn-sm" :disabled="reviewLoading" @click="openReview()">{{reviewLoading?'正在打开…':'数据校对'}}</button>
+<button class="btn btn-sm" @click="showRules=!showRules; reanalyzeRef?.expand()">统计规则</button>
+<button class="btn btn-sm" :disabled="busyTemplate || loading" @click="doExportTemplate()">{{busyTemplate?'正在生成…':'导出站点包'}}</button>
+<button class="btn btn-sm btn-primary" @click="backToReport">报告总览</button>
+</div>
+    </header>
+    <p v-if="error || layoutError || exportError" class="workspace-message warn" role="alert">{{error || layoutError || exportError}}</p>
+    <p v-if="templateOk" class="workspace-message" role="status">{{templateOk}}</p>
+    <p v-if="loading" class="workspace-message">正在读取报告与版式…</p>
+    <div v-if="!loading && candidates" class="workspace-columns">
+      <aside class="workspace-left">
+        <nav class="workspace-tabs">
+<button :class="{on:leftTab==='outline'}" @click="leftTab='outline'">报告大纲 <small>{{sceneCount}}</small>
+</button>
+<button :class="{on:leftTab==='library'}" @click="leftTab='library'">＋ 内容库</button>
+</nav>
+        <div v-if="leftTab==='outline'" class="outline-panel">
+<input v-model="outlineSearch" class="input" type="search" placeholder="查找屏幕或模块" aria-label="查找报告屏幕">
+<div class="outline-list">
+<div v-for="entry in outlineScenes" :key="entry.scene.id" class="outline-entry" :class="{selected:gear?.sceneId===entry.scene.id}">
+<button class="outline-screen" @click="openGear(entry.scene.id,0,{x:0,y:0})">
+<span class="outline-number">{{entry.index+1}}</span>
+<span>
+<strong>{{sceneLabel(entry.scene)}}</strong>
+<small>{{tierName(entry.scene.tier)}} · {{entry.scene.modules.length}} 个模块</small>
+</span>
+</button>
+<div v-if="gear?.sceneId===entry.scene.id" class="outline-modules">
+<button v-for="(m,i) in entry.scene.modules" :key="i" :class="{on:gear?.slot===i}" @click="openGear(entry.scene.id,i,{x:0,y:0})">{{m.module ? moduleLabel(m.module) : '＋ 空槽 '+(i+1)}}</button>
+<div class="outline-controls">
+<button :disabled="!entry.index || layoutBusy" title="上移一屏" @click="moveScene(-1)">↑</button>
+<button :disabled="entry.index===sceneCount-1 || layoutBusy" title="下移一屏" @click="moveScene(1)">↓</button>
+<button title="在此屏后插入" @click="leftTab='library'">＋ 插入</button>
+<button title="删除当前屏（可撤销）" @click="onRemove(entry.scene.id,-1)">删除屏</button>
+</div>
+<label class="outline-move">移动到 <select class="select select-sm" aria-label="移动当前屏到" :value="entry.index" :disabled="layoutBusy" @change="moveSceneTo(Number(($event.target as HTMLSelectElement).value))">
+<option v-for="n in sceneCount" :key="n" :value="n-1">第 {{n}} 屏</option>
+</select>
+</label>
+</div>
+</div>
+</div>
+<div class="outline-bottom">
+<button class="btn btn-sm" @click="leftTab='library'">＋ 添加内容</button>
+<button class="btn btn-sm btn-ghost" :disabled="!touched" @click="resetAll">恢复当前版式</button>
+</div>
+</div>
+        <LibraryPane v-else-if="catalog" :catalog="catalog" :report-id="reportId" :context="previewContext" :template="templateId" :blocks="blocks" :available-items="Object.keys(candidates.blocks?.items || {})" :dragging="dragging" @dragstart="onLibraryDragstart" @dragend="onLibraryDragend" @pick="onLibraryPick"/>
+        <p v-if="catalogError || blocksError || addHint" class="workspace-message warn">{{catalogError || blocksError || addHint}}</p>
+      </aside>
+      <section class="workspace-canvas">
+        <div class="canvas-heading">
+<div>
+<strong>{{gearScene ? (selectedIndex+1)+' / '+sceneCount+' · '+sceneLabel(gearScene) : '当前屏幕'}}</strong>
+<span>{{interactive?'试读模式：可以操作图表':'编辑模式：点击画面中的模块进行设置'}}</span>
+</div>
+<div class="canvas-controls">
+<button class="btn btn-sm" :class="{on:overview}" @click="overview=!overview">{{overview?'返回当前屏':'连续总览'}}</button>
+<button class="btn btn-sm" :class="{on:interactive}" @click="interactive=!interactive">{{interactive?'返回编辑':'交互试读'}}</button>
+</div>
+</div>
+        <PageEditor v-if="catalog" :report-id="reportId" :template="templateId" :plan="reportPlan" :context="previewContext" :catalog="catalog" :blocks="blocks" :drag-payload="dragPayload" :selected-scene="gear?.sceneId" :selected-slot="gear?.slot" :overview="overview" :interactive="interactive" @history="$event==='undo'?undo():redo()" @gear="openGear" @remove="onRemove" @insert="requestInsert" @assign="requestAssign" @swap="requestAssign"/>
+        <div class="canvas-footer">
+<button class="btn btn-sm btn-ghost" :disabled="selectedIndex<=0" @click="selectAdjacent(-1)">← 上一屏</button>
+<span>{{layoutBusy?'正在更新…':issueHint || '群聊与个人版式分别编排，统计数据共用'}}</span>
+<button class="btn btn-sm btn-ghost" :disabled="selectedIndex>=sceneCount-1" @click="selectAdjacent(1)">下一屏 →</button>
+</div>
       </section>
-
-      <!-- 两栏（REPORT-TEMPLATE-EDITOR-STANDARD §5.4）：左边素材库，右边实时预览本身就是版式条。
-           没有中间那栏 —— 屏卡列表就是画面本身，编辑入口浮在画面上。 -->
-      <div class="sel-main" ref="mainEl" :style="mainStyle" :class="{ 'is-resizing': resizing }">
-        <aside class="sel-left" :style="narrow ? {} : { width: libWidth + 'px' }">
-          <LibraryPane
-            v-if="catalog"
-            :catalog="catalog"
-            :report-id="reportId"
-            :context="previewContext"
-            :template="templateId"
-            :blocks="blocks"
-            :available-items="Object.keys(candidates?.blocks?.items ?? {})"
-            :dragging="dragging"
-            @dragstart="onLibraryDragstart"
-            @dragend="onLibraryDragend"
-            @pick="onLibraryPick"
-          />
-          <p v-else-if="catalogError" class="tiny warn left-pad">{{ catalogError }}</p>
-          <p v-else class="tiny muted left-pad">正在读主题素材库…</p>
-
-          <p v-if="blocksError" class="tiny muted left-pad">{{ blocksError }}</p>
-          <p v-if="addHint" class="tiny warn left-pad">{{ addHint }}</p>
-        </aside>
-
-        <!-- 分隔条：拖动改左栏宽度，双击回默认值。只在并排排法下出现。 -->
-        <div
-          v-if="!narrow"
-          class="sel-split"
-          role="separator"
-          aria-orientation="vertical"
-          :aria-valuenow="libWidth"
-          :aria-valuemin="LIB_MIN"
-          :aria-valuemax="LIB_MAX_HARD"
-          tabindex="0"
-          title="拖动调整内容库宽度，双击复位"
-          @mousedown="onResizeStart"
-          @dblclick="resetLibWidth"
-          @keydown.left.prevent="libWidth = clampLibWidth(libWidth - 24); persistLibWidth()"
-          @keydown.right.prevent="libWidth = clampLibWidth(libWidth + 24); persistLibWidth()"
-        ></div>
-
-        <section class="sel-right" @dragend="onLibraryDragend">
-          <PageEditor
-            v-if="catalog"
-            :report-id="reportId"
-            :template="templateId"
-            :plan="reportPlan"
-            :context="previewContext"
-            :catalog="catalog"
-            :blocks="blocks"
-            :drag-payload="dragPayload"
-            @gear="openGear"
-            @remove="onRemove"
-            @insert="onInsert"
-            @assign="onAssign"
-            @swap="onSwap"
-          />
-          <p v-else class="tiny muted">主题素材库还没读到，右栏空着。</p>
-        </section>
-      </div>
-
-      <!-- 齿轮面板：悬浮在预览上，改的就是这一个实例。 -->
-      <GearPanel
-        v-if="gearInstance"
-        :open="true"
-        :instance="gearInstance"
-        :capability="gearCapability"
-        :module="gearModule"
-        :sources="gearSources"
-        :anchor="gear!.anchor"
-        @update:open="closeGear"
-        @patch="onGearPatch"
-        @reset="onGearReset"
-      />
-
-      <p v-if="exportError" class="sel-alert" role="alert">{{ exportError }}</p>
-      <p v-if="templateOk" class="sel-alert sel-ok" role="status">{{ templateOk }}</p>
-
-      <!-- 参数改了但还没重跑：导出的仍是上一次分析的结果，先问一句 -->
-      <div v-if="askDirty" class="sel-alert sel-dirty" role="alert">
-        <span>
-          有 {{ dirtyParams.length }} 个参数改了还没重新分析。现在导出，用的仍是上一次分析的结果。
-        </span>
-        <button class="btn btn-sm btn-ghost" type="button" @click="goReanalyze">先重跑</button>
-        <button class="btn btn-sm btn-ghost" type="button" @click="exportAnyway">就用旧结果导出</button>
-        <button class="mini" type="button" title="关掉这句提示" @click="askDirty = false">×</button>
-      </div>
-
-      <!-- 底部操作条 -->
-      <div class="select-bar" ref="barEl">
-        <div class="bar-info">
-          <strong>{{ sceneCount }} 屏 · {{ moduleCount }} 块</strong>
-          <span class="tiny muted">{{ touched ? '有改动，导出时会用这一份' : '还没改过，导出就是主题原样' }}</span>
-        </div>
-        <div class="bar-actions">
-          <button class="btn btn-sm btn-ghost" type="button" :disabled="exporting" @click="backToReport">
-            先看现在的报告
-          </button>
-
-          <span class="bar-template tiny muted" :title="templateError || '导出当前群聊和个人版式的静态站点包'">
-            {{ templateName || '（没有可用主题）' }}
-          </span>
-          <button
-            class="btn btn-sm"
-            type="button"
-            :disabled="busyTemplate || exporting || loading || !templateReady"
-            :title="templateReady ? '导出 ZIP，完整解压后可本地阅读或上传花生壳 Drop' : templateError || '没有可用的报告主题'"
-            @click="doExportTemplate()"
-          >
-            {{ busyTemplate ? '正在生成…' : '导出站点包' }}
-          </button>
-
-          <button class="btn btn-primary" type="button" :disabled="exporting || busyTemplate || loading" @click="doExport()">
-            {{ exporting ? '正在准备…' : candidates?.analysis_id ? '查看校对报告' : '导出成正式报告' }}
-          </button>
-        </div>
-      </div>
-    </template>
+      <aside class="workspace-inspector">
+<div class="inspector-title">
+<strong>模块设置</strong>
+<select class="select select-sm" :value="templateId" aria-label="报告主题" :disabled="!templateReady || busyTemplate" @change="onTemplateChange">
+<option v-for="t in templates" :key="t.id" :value="t.id">{{t.name}}</option>
+</select>
+</div>
+<GearPanel v-if="gearInstance?.module" :key="gear!.sceneId+'.'+gear!.slot" embedded :open="true" :instance="gearInstance" :row-labels="memberLabels" :capability="gearCapability" :module="gearModule" :sources="gearSources" :anchor="{x:0,y:0}" @update:open="closeGear" @patch="onGearPatch" @reset="onGearReset" @review="openReview(gearInstance?.source || Object.values(gearModule?.inputs || {})[0])"/>
+<div v-else class="inspector-empty">
+<h3>{{gearInstance ? '这里是一个空槽' : '选择要编辑的模块'}}</h3>
+<p>从左侧大纲或中间画面选中模块。标题、展示数量和外观会在这里设置。</p>
+<button class="btn btn-sm" @click="leftTab='library'">打开内容库</button>
+</div>
+</aside>
+    </div>
+    <Teleport to="body">
+<div v-if="pendingInsert" class="insert-backdrop" @click.self="pendingInsert=null">
+<section class="insert-dialog" role="dialog" aria-modal="true" aria-label="插入前预览">
+<header>
+<div>
+<small>使用当前报告的真实数据</small>
+<h2>{{moduleLabel(pendingInsert.id)}}</h2>
+</div>
+<button class="btn btn-sm" @click="pendingInsert=null">取消</button>
+</header>
+<div class="insert-body">
+<div class="insert-preview">
+<TemplatePreview v-if="insertPreview" :key="JSON.stringify(insertPreview)" :report-id="reportId" :template="templateId" :plan="insertPreview" :context="previewContext" :width="catalog?.page?.width || 390" :height="catalog?.page?.height || 844" full :scene-index="insertPreviewIndex" @scene-count="insertPreviewCount=$event"/>
+</div>
+<div class="insert-options">
+<h3>放在哪里？</h3>
+<div v-if="insertPreviewCount>1" class="canvas-controls">
+<button class="btn btn-sm" :disabled="!insertPreviewIndex" @click="insertPreviewIndex--">上一屏</button>
+<span>{{insertPreviewIndex+1}} / {{insertPreviewCount}}</span>
+<button class="btn btn-sm" :disabled="insertPreviewIndex>=insertPreviewCount-1" @click="insertPreviewIndex++">下一屏</button>
+</div>
+<label>操作<select v-model="insertMode" class="select">
+<option v-if="pendingInsert.kind!=='module' || pendingInsert.tier==='full'" value="insert">插入新屏 / 模块组</option>
+<option v-if="canReplace" value="replace">替换当前选中的模块</option>
+<option v-if="pendingInsert.kind==='module' && pendingInsert.tier!=='full'" value="newSlot">新建对应槽位屏并放入</option>
+</select>
+</label>
+<label v-if="insertMode!=='replace'">插入位置<select v-model.number="insertPosition" class="select">
+<option :value="0">报告最前面</option>
+<option v-for="(s,i) in layout?.scenes" :key="s.id" :value="i+1">第 {{i+1}} 屏之后 · {{sceneLabel(s)}}</option>
+</select>
+</label>
+<p v-else>将替换第 {{selectedIndex+1}} 屏的第 {{(gear?.slot || 0)+1}} 个模块，其余位置保留。</p>
+<p>先查看这一屏的呈现，再决定插入。确认前不会修改报告。</p>
+<button class="btn btn-primary" :disabled="!insertPreview || !insertPreviewCount || (insertMode==='replace' && !canReplace)" @click="confirmInsert">{{insertMode==='replace'?'确认替换':'确认插入'}}</button>
+</div>
+</div>
+</section>
+</div>
+</Teleport>
+    <DataReview v-if="reviewOpen" :key="reportId" :report-id="reportId" :used="usedSources" :source="reviewSource" @close="reviewOpen=false" @created="onAnalysisCreated" @restore="onAnalysisCreated" @rules="openRules"/>
+    <Teleport to="body">
+<div v-show="showRules" class="insert-backdrop" @click.self="showRules=false">
+<section class="rules-dialog" role="dialog" aria-modal="true" aria-label="统计规则">
+<header>
+<strong>统计规则与整份报告的消息范围</strong>
+<button class="btn btn-sm" @click="showRules=false">关闭</button>
+</header>
+<ReanalyzeBox v-if="candidates && rulesMounted" ref="reanalyzeRef" :report-id="reportId" :initial-item="rulesItem" :disabled="busyTemplate" @created="onAnalysisCreated" @dirty="dirtyParams=$event"/>
+</section>
+</div>
+</Teleport>
+    <div v-if="askDirty" class="workspace-message">统计参数尚未应用。<button class="btn btn-sm" @click="goReanalyze">先重算</button>
+<button class="btn btn-sm" @click="exportAnyway">使用已有结果导出</button>
+</div>
   </div>
 </template>
 
 <style scoped>
-/* ---------------------------------------------------------------- 页面骨架 */
-.select-page {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  padding-bottom: 96px;
+.editor-workspace{display:flex;flex-direction:column;height:calc(100dvh - var(--topbar-h,62px));min-width:1120px;overflow:hidden;background:var(--bg);padding:0 16px 12px;gap:10px;box-sizing:border-box}
+.workspace-header{display:flex;align-items:center;gap:16px;min-height:60px;flex-wrap:wrap;padding:8px 0}
+.workspace-brand{min-width:140px;max-width:230px;display:flex;flex-direction:column;gap:4px}
+.workspace-brand strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.workspace-brand span{font-size:11px;color:var(--muted)}
+.workspace-scope,.workspace-tabs{display:flex;gap:4px;background:var(--panel);padding:4px;border-radius:8px}
+.workspace-scope button,.workspace-tabs button{border:0;background:transparent;color:var(--muted);padding:9px 12px;border-radius:5px;cursor:pointer;white-space:nowrap}
+.workspace-scope .on,.workspace-tabs .on,.outline-modules .on{background:var(--accent-soft,#e7eee9);color:var(--accent)}
+.workspace-actions{margin-left:auto;display:flex;gap:6px;align-items:center}
+.member-preview{display:flex;gap:4px;max-width:280px}
+.member-preview input{width:105px}
+.member-preview select{max-width:160px}
+.workspace-columns{display:grid;grid-template-columns:260px minmax(400px,1fr) 300px;gap:12px;flex:1;min-height:0}
+.workspace-left,.workspace-inspector{background:var(--panel);border:1px solid var(--border);border-radius:10px;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.workspace-tabs{border-bottom:1px solid var(--border);border-radius:0;justify-content:space-around;flex:none}
+.workspace-tabs small{opacity:.65}
+.outline-panel{display:flex;flex-direction:column;min-height:0;flex:1;padding:12px 8px;gap:12px}
+.outline-list{flex:1;min-height:0;overflow:auto;padding:0 3px}
+.outline-entry{border:1px solid transparent;border-radius:8px;margin-bottom:6px}
+.outline-entry.selected{border-color:var(--accent);background:var(--bg)}
+.outline-screen{width:100%;display:flex;gap:10px;align-items:center;background:none;border:0;color:inherit;text-align:left;padding:11px 8px;cursor:pointer}
+.outline-screen strong{font-size:12px;line-height:1.5;display:block}
+.outline-screen small{display:block;font-size:10px;color:var(--muted);margin-top:3px}
+.outline-number{font-size:11px;color:var(--muted);width:22px;flex:none}
+.outline-modules{padding:0 6px 6px 34px;display:flex;flex-direction:column;gap:5px}
+.outline-modules button{border:0;background:transparent;color:inherit;font-size:11px;text-align:left;padding:7px;cursor:pointer;border-radius:4px}
+.outline-controls{display:flex;justify-content:space-between;border-top:1px solid var(--border);padding-top:5px}
+.outline-move{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted)}
+.outline-move select{flex:1}
+.outline-bottom{display:flex;justify-content:space-between;padding-top:8px;border-top:1px solid var(--border)}
+.workspace-canvas{display:flex;flex-direction:column;min-height:0;min-width:0}
+.canvas-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px 10px}
+.canvas-heading>div:first-child{display:flex;flex-direction:column;gap:5px;min-width:0}
+.canvas-heading strong{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.canvas-heading span,.canvas-footer span{font-size:11px;color:var(--muted)}
+.canvas-controls{display:flex;gap:5px;flex:none}
+.workspace-canvas :deep(.pe-stage){flex:1;min-height:0}
+.workspace-canvas :deep(.pe-bar-hint),.workspace-canvas :deep(.pe-bar-add){display:none}
+.canvas-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:8px}
+.canvas-footer span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-inspector :deep(.gear-panel){flex:1;min-height:0}
+.inspector-title{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px;border-bottom:1px solid var(--border);font-size:13px}
+.inspector-title select{max-width:140px}
+.inspector-empty{padding:20px;font-size:13px;line-height:1.8;color:var(--muted)}
+.workspace-message{margin:0;padding:10px 15px;background:var(--panel);font-size:12px;overflow-wrap:anywhere}
+.insert-backdrop{position:fixed;inset:0;z-index:950;background:#15233377;display:grid;place-items:center;padding:20px}
+.insert-dialog,.rules-dialog{background:var(--panel);color:var(--fg);border-radius:14px;box-shadow:0 20px 80px #15233344;width:min(900px,95vw);max-height:94vh;overflow:auto}
+.insert-dialog header,.rules-dialog header{padding:16px 24px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
+.insert-dialog h2{font-size:19px;margin:4px 0 0}
+.insert-dialog small{color:var(--muted)}
+.insert-body{display:grid;grid-template-columns:minmax(350px,1fr) 290px;gap:28px;padding:24px}
+.insert-preview{max-width:390px;margin:auto;width:100%}
+.insert-options{display:flex;flex-direction:column;gap:16px;padding-top:10px}
+.insert-options h3{margin:0;font-size:18px}
+.insert-options label{display:flex;flex-direction:column;gap:8px;font-size:13px}
+.insert-options p{color:var(--muted);font-size:12px;line-height:1.8}
+.rules-dialog{padding-bottom:20px}
+.rules-dialog :deep(.item-parameters){padding:20px}
+.rules-dialog header{position:sticky;top:0;background:var(--panel);z-index:2}
+@media(min-width:1700px){.workspace-columns{grid-template-columns:300px minmax(400px,1fr) 340px}
 }
 
-.head-title { margin: 6px 0 10px; }
-.head-sub { max-width: 70ch; }
-.head-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 14px;
-}
-
-/* ---------------------------------------------------------------- 顶栏 */
-.sel-topbar {
-  position: sticky;
-  /*: 吸附在应用顶栏**下面**，不是压在它身上。
-     top:0 时这条会被 .topbar（app-shell 的顶栏，height 62px、z-index 30）盖住上半截 ——
-     实测截图里「37 屏 / 58 块 / 还没改过」那行数字和「回到主题原样」按钮都被切掉一条。 */
-  top: var(--topbar-h);
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel);
-  box-shadow: var(--shadow-soft);
-}
-.topbar-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
-  align-items: flex-end;
-}
-.mode-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.topbar-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  flex: 1 1 auto;
-}
-.topbar-actions {
-  display: flex;
-  gap: 8px;
-  margin-left: auto;
-}
-
-/* ---------------------------------------------------------------- 两栏 */
-/* 左栏宽度可拖（脚本里的 libWidth），右栏吃满剩下的：预览是主角，不能被挤成窄条。
-   用 flex 而不是 grid：宽度要跟着用户拖动实时变，flex-basis 比 grid-template-columns
-   好控制，也不用每次都重算模板字符串。
-
-   行高用 min-height:0 / min-width:0 保证子项能真的收缩（否则内部滚动条永远不出现）。 */
-.sel-main {
-  display: flex;
-  gap: 0;
-  /* 给一个**确定**高度，两栏才能各自内部滚。只写 min-height 是不够的：右栏的 iframe 是
-     height:100%，父容器没有确定高度时它按内容撑开 —— 实测一屏接一屏排下去能到 9800px，
-     整页变成一条看不到头的长图，齿轮/删除/插屏那几个浮标也全跑到屏幕外。
-
-     高度必须**扣掉底部那条固定操作条**（它高约 70px，见 .select-bar）。原来写的是
-     calc(100vh - 260px)，实测页面上方已占 370px，算出来的高度比实际可用高度多 200 多 px：
-     滚到页面底部时，预览的下半截仍藏在操作条底下 —— 而那一片的鼠标事件全被操作条吃掉，
-     屏里的模块悬停不出浮标、拖放也落不进去（无头 Chrome 实测：iframe 底边 1362px、
-     操作条顶端 1233px，整整 129px 永远点不到）。
-
-     这行的 clamp 只是**首屏兜底**（脚本还没跑、或禁用 JS 时）：真正的值由 measureMain()
-     量出吸附条与操作条的实际高度后以内联 style 覆盖，见脚本里的「两栏的高度」段。 */
-  height: clamp(360px, calc(100dvh - var(--topbar-h) - 90px), 1200px);
-  align-items: stretch;
-  /*: 用 scrollIntoView / 锚点跳过来时，别让这条吸附的顶栏盖住第一屏。 */
-  scroll-margin-top: calc(var(--topbar-h) + 100px);
-}
-.sel-left {
-  display: flex;
-  flex-direction: column;
-  /*: 宽度由脚本按 libWidth 写内联（并排时）；这里给个兜底与收缩边界。 */
-  flex: 0 0 auto;
-  min-width: 0;
-  min-height: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel);
-  overflow: hidden;
-}
-
-/* 分隔条：视觉上只是中间一条细线，热区给到 16px（与原来 grid 的 16px gap 同宽），
-   不然很难抓住。两栏各自有边框，线画在热区正中。 */
-.sel-split {
-  flex: 0 0 auto;
-  width: 16px;
-  cursor: col-resize;
-  position: relative;
-  z-index: 2;
-  background: transparent;
-  touch-action: none;
-}
-/* 居中的那条细线用伪元素画，这样热区宽、线仍细。 */
-.sel-split::before {
-  content: '';
-  position: absolute;
-  inset: 8px 7px;
-  border-radius: 1px;
-  background: var(--border);
-  transition: background 120ms ease;
-}
-.sel-split:hover::before,
-.sel-split:focus-visible::before,
-.sel-main.is-resizing .sel-split::before {
-  background: var(--accent);
-}
-.sel-split:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
-}
-.sel-main.is-resizing {
-  cursor: col-resize;
-}
-/*: 拖动时禁掉两栏里的 transition / 选中，左侧库的 hover 浮层也别弹。 */
-.sel-main.is-resizing .sel-left,
-.sel-main.is-resizing .sel-right {
-  pointer-events: none;
-  user-select: none;
-}
-
-.left-pad {
-  padding: 10px 12px;
-}
-.sel-right {
-  display: flex;
-  flex-direction: column;
-  /*: 右栏吃满剩下的宽度，且允许自己被压窄（否则 iframe 会顶破容器）。 */
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 0;
-}
-
-/* ---------------------------------------------------------------- 提示条 */
-.sel-alert {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel);
-  font-size: 13px;
-}
-.sel-ok { color: var(--accent); }
-.sel-dirty { border-color: var(--accent2); }
-
-/* ---------------------------------------------------------------- 底部条 */
-.select-bar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 30;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
-  align-items: center;
-  padding: 12px 20px;
-  border-top: 1px solid var(--border);
-  background: var(--panel);
-  box-shadow: 0 -6px 20px rgb(0 0 0 / 8%);
-}
-.bar-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.bar-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
-  margin-left: auto;
-}
-.bar-template { margin-right: 2px; }
-
-/* ---------------------------------------------------------------- 窄屏 */
-@media (max-width: 960px) {
-  /*: 上下堆叠时**不能**沿用并排那套固定高度：一列要把同一个高度分给上下两段，
-     实测 390×844 下左栏分走 219px、右栏只剩 217px，画布被挤到 169px（手机框缩成 78×169）。
-     改成自然高度、整页滚，右栏拿一个自己的高度让预览框放得下。 */
-  .sel-main {
-    flex-direction: column;
-    height: auto;
-  }
-  .sel-left { max-height: 46vh; }
-  .sel-right { height: min(78vh, 760px); }
-}
 </style>

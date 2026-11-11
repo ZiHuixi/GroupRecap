@@ -10,7 +10,7 @@
     "build:only": "vite build",
     "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit",
-    "test": "node scripts/check-plan.mjs && node scripts/check-template.mjs",
+    "test": "node scripts/check-plan.mjs && node scripts/check-template.mjs && node scripts/check-history.mjs",
     "build:theme-charts": "node scripts/build-theme-charts.mjs"
   },
   "dependencies": {

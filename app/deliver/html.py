@@ -272,6 +272,7 @@ def _module_row(module_id: str, spec: Any) -> Dict[str, Any]:
         "label": str(spec.get("name", spec.get("label")) or ""),
         "renderer": str(spec.get("renderer") or ""),
         "scope": spec.get("scope", "group"),
+        "review": spec.get("review", "primary"),
         "inputs": inputs,
         "accepts": accepts,
         "options": {
