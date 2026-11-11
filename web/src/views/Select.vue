@@ -9,6 +9,8 @@ import PageEditor from '../components/edit/PageEditor.vue'
 import ReanalyzeBox from '../components/edit/ReanalyzeBox.vue'
 import TemplatePreview from '../components/edit/TemplatePreview.vue'
 import DataReview from '../components/edit/DataReview.vue'
+import AiCopyPanel from '../components/edit/AiCopyPanel.vue'
+import { fetchCopySlots, type CopyContext, type CopyResult } from '../api/ai'
 import { reportId as activeReportId } from '../store'
 import { DocumentHistory } from '../lib/history'
 import { fetchAnalysisPlan, saveAnalysisPlan } from '../api/plans'
@@ -150,7 +152,7 @@ const capabilities = computed(() => scope.value === 'person' ? {} : (layout.valu
  * 齿轮面板只知道「哪一屏、第几个槽」，地址在这里算 —— 它不必懂后端规则。
  */
 function instanceIdOf(scene: LayoutScene, slot: number): string {
-  return scene.modules.length === 1 ? scene.id : scene.id + '.' + slot
+  return scene.background ? scene.id + '.' + slot : scene.id
 }
 
 /** 当前打开的齿轮面板：哪一屏的哪个槽，面板浮在哪个坐标。 */
@@ -242,7 +244,9 @@ function onGearPatch(patch: GearPatch) {
   if (!scene || !hit || hit.slot < 0) return
   const { source, data, options } = patch
   historyGroup = instanceIdOf(scene,hit.slot)
-  plan.value = setOverride(plan.value, instanceIdOf(scene, hit.slot), { source, data, options })
+  const savedCopy = gearInstance.value?.options._aiCopy
+  plan.value = setOverride(plan.value, instanceIdOf(scene, hit.slot), { source, data,
+    options: options ? { ...options, ...(savedCopy ? { _aiCopy: savedCopy } : {}) } : undefined })
   historyGroup = ''
   scheduleSave()
 }
@@ -982,6 +986,45 @@ function openRules(itemId:string){rulesItem.value=itemId;reviewOpen.value=false;
 const readingPreview=ref(false)
 const readingWidth=ref(390)
 const groupLabel = computed(() => String(candidates.value?.group.name || '本群'))
+const copyPanel = ref<{context:CopyContext;nodeId?:string;memberLabel?:string}|null>(null)
+const copyMessage = ref('')
+function openCopy(nodeId?:string) {
+  copyPanel.value = { context: { report_id:reportId.value, template:templateId.value,
+    plan:JSON.parse(JSON.stringify(reportPlan.value)), scope:scope.value,
+    ...(scope.value==='person'?{member:previewMember.value}:{}) }, nodeId,
+    memberLabel:candidates.value?.roster.find(m=>m.pid===previewMember.value)?.name }
+}
+async function applyCopies(rows:CopyResult[]) {
+  const opened = copyPanel.value
+  if(!opened)return
+  copyMessage.value = '正在核对文案与当前版面…'
+  try {
+    const revision = JSON.stringify(reportPlan.value)
+    const [result,currentLayout] = await Promise.all([
+      fetchCopySlots({...opened.context,plan:reportPlan.value}),
+      fetchLayout(reportId.value,reportPlan.value,templateId.value,undefined,
+        {scope:opened.context.scope,member:opened.context.member})])
+    if(revision!==JSON.stringify(reportPlan.value))throw new Error('版面正在变化，请重新打开文案工作台后采用')
+    let branch:Plan = opened.context.scope==='person' ? (reportPlan.value.personal || emptyPlan(templateId.value)) : reportPlan.value
+    let applied=0
+    for(const row of rows){
+      const fresh = result.tasks.find(task=>task.id===row.id && task.fingerprint===row.fingerprint)
+      if(!fresh)continue
+      const instance=currentLayout.scenes.flatMap(scene=>scene.modules.map((module,i)=>({
+        id:scene.background?scene.id+'.'+i:scene.id,module}))).find(entry=>entry.id===row.nodeId)?.module
+      const currentOptions = branch.overrides?.[row.nodeId]?.options || {}
+      const existing = currentOptions._aiCopy || instance?.options._aiCopy || {}
+      const storage = JSON.parse(JSON.stringify(existing))
+      storage[row.member] = {...(storage[row.member] || {}),[row.slotId]:{text:row.text,fingerprint:row.fingerprint}}
+      branch=setOverride(branch,row.nodeId,{options:{...currentOptions,_aiCopy:storage}})
+      applied++
+    }
+    if(opened.context.scope==='person')reportPlan.value={...reportPlan.value,personal:branch}
+    else reportPlan.value={...branch,...(reportPlan.value.personal?{personal:reportPlan.value.personal}:{})}
+    scheduleSave()
+    copyMessage.value='已采用 '+applied+' 处文案'+(applied<rows.length?'；已跳过数据发生变化的模块':'，可撤销')
+  } catch(cause){copyMessage.value=cause instanceof Error?cause.message:String(cause)}
+}
 </script>
 
 <template>
@@ -1006,12 +1049,14 @@ const groupLabel = computed(() => String(candidates.value?.group.name || '本群
 <button class="btn btn-sm btn-ghost" :disabled="!canRedo" title="重做 Ctrl+Shift+Z" @click="redo">↷ 重做</button>
 <button class="btn btn-sm" :disabled="reviewLoading" @click="openReview()">{{reviewLoading?'正在打开…':'数据校对'}}</button>
 <button class="btn btn-sm" @click="showRules=!showRules; reanalyzeRef?.expand()">统计规则</button>
+<button class="btn btn-sm" :disabled="loading || layoutBusy" @click="openCopy()">AI 文案</button>
 <button class="btn btn-sm btn-primary" :disabled="busyTemplate || loading" @click="doExportTemplate()">{{busyTemplate?'正在生成…':'导出站点包'}}</button>
 
 </div>
     </header>
     <p v-if="error || layoutError || exportError" class="workspace-message warn" role="alert">{{error || layoutError || exportError}}</p>
     <p v-if="templateOk" class="workspace-message" role="status">{{templateOk}}</p>
+    <p v-if="copyMessage" class="workspace-message" role="status">{{copyMessage}}</p>
     <p v-if="loading" class="workspace-message">正在读取报告与版式…</p>
     <div v-if="!loading && candidates" class="workspace-columns">
       <aside class="workspace-left">
@@ -1075,6 +1120,7 @@ const groupLabel = computed(() => String(candidates.value?.group.name || '本群
       <aside class="workspace-inspector">
 <div class="inspector-title">
 <strong>模块设置</strong>
+<button v-if="gearInstance?.copy" class="btn btn-sm" @click="openCopy(instanceIdOf(gearScene!,gear!.slot))">生成 / 编辑旁白</button>
 <select class="select select-sm" :value="templateId" aria-label="报告主题" :disabled="!templateReady || busyTemplate" @change="onTemplateChange">
 <option v-for="t in templates" :key="t.id" :value="t.id">{{t.name}}</option>
 </select>
@@ -1088,6 +1134,7 @@ const groupLabel = computed(() => String(candidates.value?.group.name || '本群
 </aside>
     </div>
     <Teleport to="body">
+<AiCopyPanel v-if="copyPanel" v-bind="copyPanel" @close="copyPanel=null" @apply="applyCopies"/>
 <div v-if="pendingInsert" class="insert-backdrop" @click.self="pendingInsert=null">
 <section class="insert-dialog" role="dialog" aria-modal="true" aria-label="插入前预览">
 <header>

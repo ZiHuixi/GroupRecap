@@ -1,8 +1,7 @@
 """Local application settings, templates and exports."""
 from __future__ import annotations
-import uuid
 from pathlib import Path
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict
 from fastapi import APIRouter, HTTPException, Request
 from ..infra import heartbeat, lifecycle
 from ..infra import log as log_module
@@ -11,8 +10,6 @@ from ..deliver import exports as exports_module
 from ..deliver import html as templates_module
 from ..declare.params import PARAMS
 from ..declare.registry import ITEMS_BY_ID, DOMAIN_NAMES
-from ..declare.sources import effective_keys
-from .analysis import _load
 
 router = APIRouter(prefix="/api")
 RESERVED_PREFIXES = frozenset({"api", "docs", "redoc", "openapi.json"})
@@ -210,16 +207,51 @@ def directory():
             "schemaRevision": out.schemaRevision} for key, out in item.outputs.items()}}
             for i, item in enumerate(ITEMS_BY_ID.values())]}
 
-@router.post("/ai/copy")
-async def ai_copy(request: Request):
-    from ..deliver.ai import compose_copy
-    body = await _json_body(request)
-    key = request.headers.get("X-API-Key") or str(body.get("api_key") or "")
-    if not key:
-        raise _bad("请在设置里填写 API Key")
-    snapshot = _load(request, str(body.get("report_id") or ""))
+def _copy_context(request, body):
+    from ..deliver.ai import copy_tasks
+    from .analysis import _scene
+    if not isinstance(body.get("plan"), dict) or body.get("scope", "group") not in ("group", "person"):
+        raise _bad("需要当前版面和有效的报告视角")
+    member = body.get("member")
+    if member is not None and not isinstance(member, str):
+        raise _bad("成员编号必须是字符串")
+    snapshot, manifest, layout = _scene(request, str(body.get("report_id") or ""),
+        body.get("template"), body["plan"], scope=body.get("scope", "group"), member=member)
     try:
-        return {"text": compose_copy(snapshot, prompt=str(body.get("prompt") or ""), api_key=key,
-                                    base_url=str(body.get("base_url") or ""))}
+        return copy_tasks(snapshot, manifest, layout, member=member)
+    except ValueError as error:
+        raise _bad(str(error)) from None
+
+
+@router.post("/ai/slots")
+def ai_slots(request: Request, body: dict):
+    """Preview all slot requirements and the exact, bounded facts to be transmitted."""
+    from ..deliver.ai import BATCH_SIZE
+    tasks = _copy_context(request, body)
+    return {"tasks": tasks, "batchSize": BATCH_SIZE}
+
+
+@router.post("/ai/modules")
+def ai_modules(request: Request, body: dict):
+    """Blocking provider work runs in FastAPI's thread pool, never its event loop."""
+    from ..deliver.ai import compose_module_copies, validate_config, BATCH_SIZE
+    key = request.headers.get("X-API-Key", "").strip()
+    if not key:
+        raise _bad("请先在设置里填写 API Key")
+    ids = body.get("tasks")
+    if not isinstance(ids, list) or not 1 <= len(ids) <= BATCH_SIZE or any(not isinstance(i, str) for i in ids) or len(set(ids)) != len(ids):
+        raise _bad("请指定本批要生成的文案槽位")
+    try:
+        validate_config(body.get("base_url", ""), body.get("model", ""))
+    except ValueError as error:
+        raise _bad(str(error)) from None
+    available = {task["id"]: task for task in _copy_context(request, body)}
+    if set(ids) - set(available):
+        raise _bad("部分模块已变化，请重新读取文案槽位")
+    tasks = [available[i] for i in ids]
+    try:
+        copies = compose_module_copies(tasks, api_key=key, base_url=body.get("base_url", ""), model=body.get("model", ""))
     except ValueError as error:
         raise _bad(str(error), 502) from None
+    return {"copies": [{"id": task["id"], "nodeId": task["nodeId"], "slotId": task["slotId"],
+                        "member": task["member"], "fingerprint": task["fingerprint"], "text": copies[task["id"]]} for task in tasks]}

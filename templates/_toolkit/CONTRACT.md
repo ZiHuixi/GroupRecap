@@ -4,7 +4,7 @@
 
 ## 清单与入口
 
-`manifest.json` 的字段为 `id / name / description / tagline / default / theme / page / entry / assets / modules / slotModules / groups / defaultPlan / personalPlan / motions / defaultMotion`。`page` 为正数 `{width,height}`，通常 390×844。entry 为 `{document,styles:[...],scripts:[...]}`，都使用主题内相对路径。
+`manifest.json` 的字段为 `id / name / description / tagline / default / theme / page / entry / assets / modules / slotModules / groups / defaultPlan / personalPlan / motions / defaultMotion / aiSlots`。模块可声明命名 AI 文案槽位，见 [AI.md](AI.md)。`page` 为正数 `{width,height}`，通常 390×844。entry 为 `{document,styles:[...],scripts:[...]}`，都使用主题内相对路径。
 
 入口保留以下锚点各一次，交付层按清单拼入样式和脚本，不需要自己拼 HTML：
 

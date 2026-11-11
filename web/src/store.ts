@@ -11,13 +11,15 @@ export type AvatarSource = "api" | "zip" | "auto" | "none"
 export interface Settings {
   aiEnabled: boolean
   apiKey: string
+  aiBaseUrl: string
+  aiModel: string
   avatarSource: AvatarSource
 }
 
 const SETTINGS_KEY = 'groupreport.settings'
 
 function loadSettings(): Settings {
-  const fallback: Settings = { aiEnabled: false, apiKey: '', avatarSource: 'api' }
+  const fallback: Settings = { aiEnabled: false, apiKey: '', aiBaseUrl: '', aiModel: 'gpt-4o-mini', avatarSource: 'api' }
   try {
     const raw = localStorage.getItem(SETTINGS_KEY)
     if (!raw) return fallback
@@ -25,6 +27,8 @@ function loadSettings(): Settings {
     return {
       aiEnabled: Boolean(parsed.aiEnabled),
       apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
+      aiBaseUrl: typeof parsed.aiBaseUrl === 'string' ? parsed.aiBaseUrl : '',
+      aiModel: typeof parsed.aiModel === 'string' && parsed.aiModel ? parsed.aiModel : 'gpt-4o-mini',
       avatarSource:
         parsed.avatarSource === 'zip' || parsed.avatarSource === 'auto' || parsed.avatarSource === 'none'
           ? parsed.avatarSource

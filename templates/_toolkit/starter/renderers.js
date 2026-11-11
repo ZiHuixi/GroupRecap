@@ -6,6 +6,8 @@
     var spec=manifest.modules[instance.module],box=E('article','module');box.dataset.mod=instance.module;
     if(spec.renderer==='cover'){A(box,E('p','',snapshot.group.name),E('h1','',instance.options.title));return box;}
     A(box,E('h2','',instance.options.title || instance.name || spec.name));
+    var copy=instance.copy,texts=copy&&(copy.texts[spec.scope==='person'?memberId:'']||{});
+    if(texts)Object.keys(copy.slots).forEach(function(key){if(copy.slots[key].position==='after-heading'&&texts[key])A(box,E('p','ai-copy',texts[key]));});
     var payloads=instance.payload?[instance.payload]:Object.values(instance.inputs || {});
     payloads.forEach(function(p){
       var rows=p.rows || p.checks || [];
@@ -16,7 +18,9 @@
       if(!rows.length)A(box,E('p','','当前范围无展示数据'));
       rows.forEach(function(row){var line=E('div','row');A(line,E('span','',row.name || row.label || row.key),E('span','',row.display || row.state || '—'));A(box,line);});
       if(p.note)A(box,E('p','',p.note));
-    });return box;
+    });
+    if(texts)Object.keys(copy.slots).forEach(function(key){if(copy.slots[key].position==='after-content'&&texts[key])A(box,E('p','ai-copy',texts[key]));});
+    return box;
   }
   function render(data,theme,layout){
     snapshot=data;manifest=theme;memberId=layout.member||(data.roster[0]||{}).pid;

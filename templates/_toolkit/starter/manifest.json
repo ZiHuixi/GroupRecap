@@ -53,6 +53,10 @@
       "name": "发言排行",
       "tier": "full",
       "renderer": "rank",
+      "aiSlots": {
+        "intro": {"label":"榜单引言","position":"after-heading","purpose":"用轻松语气引出这份发言榜，不对成员作性格判断。","minChars":10,"maxChars":50,"inputs":["source"]},
+        "footer": {"label":"阅读提示","position":"after-content","purpose":"写一句邀请读者继续阅读的短句，不重复引言。","minChars":8,"maxChars":30,"inputs":[]}
+      },
       "accepts": [
         "msg.count::main"
       ],

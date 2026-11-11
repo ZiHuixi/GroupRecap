@@ -1,18 +1,44 @@
-// ai: HTTP resource functions and their response readers.
-import { API_BASE, ApiError, readError, withKey } from './http'
+import type { CopySlot, Plan } from '../types'
+import { requestJSON, withKey } from './http'
 
-/** AI 文案：后端可选能力，失败时前端回退到规则文案。 */
-export async function generateCopy(payload: {
-  report_id?: string
-  prompt?: string
-  apiKey?: string
-}): Promise<string> {
-  const res = await fetch(API_BASE + '/ai/copy', {
-    method: 'POST',
-    headers: withKey({ 'Content-Type': 'application/json' }, payload.apiKey),
-    body: JSON.stringify({ report_id: payload.report_id, prompt: payload.prompt })
+export interface CopyContext {
+  report_id: string
+  template: string
+  plan: Plan
+  scope: 'group' | 'person'
+  member?: string
+}
+export interface CopyTask {
+  id: string
+  nodeId: string
+  slotId: string
+  member: string
+  fingerprint: string
+  existing: string
+  fresh: boolean
+  label: string
+  slot: CopySlot
+  facts: Record<string, unknown>
+  templateContext: Record<string, string>
+}
+export interface CopyResult {
+  id: string
+  nodeId: string
+  slotId: string
+  member: string
+  fingerprint: string
+  text: string
+}
+export function fetchCopySlots(context: CopyContext) {
+  return requestJSON<{ tasks: CopyTask[]; batchSize: number }>('/ai/slots', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(context)
   })
-  if (!res.ok) throw new ApiError(await readError(res), res.status)
-  const data = (await res.json()) as Record<string, unknown>
-  return String(data.text ?? data.copy ?? '')
+}
+export function generateModuleCopies(context: CopyContext, tasks: string[], config: {
+  apiKey: string; aiBaseUrl: string; aiModel: string
+}) {
+  return requestJSON<{ copies: CopyResult[] }>('/ai/modules', {
+    method: 'POST', headers: withKey({ 'Content-Type': 'application/json' }, config.apiKey),
+    body: JSON.stringify({ ...context, tasks, base_url: config.aiBaseUrl, model: config.aiModel })
+  })
 }

@@ -105,7 +105,7 @@ def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", mem
                     child = patch(deepcopy(child), entry["id"] + "." + str(index))
                     if not child.get("hidden"):
                         try:
-                            instance = paint(manifest, analysis, child, scope=scope, cache=view_cache)
+                            instance = paint(manifest, analysis, child, scope=scope, member=member, cache=view_cache)
                         except LayoutError as error:
                             unavailable_slots += 1
                             issues.append({"where": entry["id"] + "." + str(index), "code": "instance", "message": str(error)})
@@ -116,9 +116,9 @@ def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", mem
                 if unavailable_slots and not any(it.get("module") for it in scene["modules"]):
                     continue
                 if slot_id in manifest["modules"]:
-                    scene["backgroundInstance"] = paint(manifest, analysis, node, scope=scope, cache=view_cache)
+                    scene["backgroundInstance"] = paint(manifest, analysis, node, scope=scope, member=member, cache=view_cache)
             else:
-                scene["modules"].append(paint(manifest, analysis, node, scope=scope, cache=view_cache))
+                scene["modules"].append(paint(manifest, analysis, node, scope=scope, member=member, cache=view_cache))
                 scene["tier"] = node.get("tier", module.get("tier", "full"))
             if scene["modules"] or scene.get("background"):
                 scenes.append(scene)
