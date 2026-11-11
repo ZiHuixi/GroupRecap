@@ -69,12 +69,14 @@
     }
   }
 
-  // 头像以成员标识为键，交付时内联为 data URI。
+  // ZIP avatars are embedded/local assets; API avatars are constrained remote images.
   function avatarUrl(who) {
     var key = U.s(who);
     if (!key) return "";
     var value = U.s((data.avatars || {})[key]);
     if (DATA_URL.test(value)) return value;
+    if (/^\.\/assets\/[a-f0-9]{24}\.(webp|png|jpg|gif|svg)$/.test(value)) return value;
+    if (/^https:\/\/q1\.qlogo\.cn\/g\?b=qq&nk=[0-9]{5,12}&s=140$/.test(value)) return value;
     return "";
   }
 

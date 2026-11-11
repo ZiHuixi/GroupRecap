@@ -682,6 +682,7 @@ def render(
     html_path, style_paths, script_paths = resolve_entry(base, manifest)
 
     html = _read_text(html_path, "entry.document")
+    html = html.replace("</head>", '<meta name="referrer" content="no-referrer"></head>', 1)
     styles = [(path.name, _read_text(path, "entry.styles")) for path in style_paths]
     scripts = [(path.name, _read_text(path, "entry.scripts")) for path in script_paths]
 

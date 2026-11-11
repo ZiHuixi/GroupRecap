@@ -11,6 +11,7 @@ export interface InputSettings {
 }
 export type ItemParams = Record<string, Record<string, JsonValue>>
 export interface Member {
+  avatarUrl?: string
   avatarRef?: string
   pid: string
   address: string

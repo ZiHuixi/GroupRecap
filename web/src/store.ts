@@ -236,7 +236,7 @@ export const senderCount = computed(
 export function avatarUrlFor(value: string): string {
   const name = String(value || '')
   if (!name) return ''
-  if (name.startsWith('data:')) return name
+  if (name.startsWith('data:') || /^https:\/\/q1\.qlogo\.cn\/g\?b=qq&nk=[0-9]{5,12}&s=140$/.test(name)) return name
   return API_BASE + '/analysis/' + encodeURIComponent(reportId.value) + '/assets/' + encodeURIComponent(name)
 }
 

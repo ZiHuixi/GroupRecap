@@ -32,7 +32,7 @@
   function pill(value) { return E('span','pill',value); }
   function avatar(row) {
     var url = stage.avatarUrl(row.key), box=E('span','avatar',Array.from(name(row))[0] || '·');
-    if (url) { var img=E('img'); img.alt='';img.loading='lazy'; img.src=url;img.onerror=function(){img.remove();}; A(box,img); }
+    if (url) { var img=E('img'); img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer'; img.src=url;img.onerror=function(){img.remove();}; A(box,img); }
     if(window.STANDARD_PERSONAL && data.roster.some(function(m){return m.pid===row.key;})){box.classList.add('member-avatar');box.tabIndex=0;box.setAttribute('role','button');box.setAttribute('aria-label','查看 '+name(row)+' 的个人报告');box.onclick=function(){window.STANDARD_PERSONAL.open(row.key);};box.onkeydown=function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();box.onclick();}};}
     return box;
   }

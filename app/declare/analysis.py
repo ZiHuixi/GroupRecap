@@ -6,6 +6,7 @@ import json
 import math
 import re
 from .schemas import supports, validate_measure
+from .avatars import REMOTE_AVATAR
 from typing import Any, Literal, TypedDict
 
 
@@ -116,9 +117,14 @@ def validate_analysis(analysis: dict, *, catalog=None) -> None:
     if len(people) != len(set(people)):
         raise ValueError("Duplicate roster identity")
     for row in roster:
+        if "avatarUrl" in row:
+            if (not isinstance(row["avatarUrl"], str) or not REMOTE_AVATAR.fullmatch(row["avatarUrl"])
+                    or row.get("avatarRef") or analysis.get("addressing") != "uin"
+                    or "uin" in analysis.get("privacy", {}).get("hide", [])):
+                raise ValueError("Invalid remote avatar address")
         if "avatarRef" in row and (not isinstance(row["avatarRef"], str) or not re.fullmatch(r"[a-f0-9]{64}", row["avatarRef"])):
             raise ValueError("Invalid avatar resource identity")
-    if "avatar" in analysis.get("privacy", {}).get("hide", []) and any("avatarRef" in row for row in roster):
+    if "avatar" in analysis.get("privacy", {}).get("hide", []) and any("avatarRef" in row or "avatarUrl" in row for row in roster):
         raise ValueError("Hidden avatars must not contain resource references")
     for field in ("measures", "results", "params"):
         if not isinstance(analysis.get(field, {}), dict):

@@ -6,6 +6,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tools.theme import browser_open, load_analysis, module_node, preview_avatars
+from app.declare.avatars import REMOTE_AVATAR
 from app.compose.expand import expand
 from app.deliver import html
 from app.deliver.analysis import render_analysis
@@ -36,7 +37,7 @@ def main():
                                 is_mobile=True, has_touch=True, reduced_motion='reduce')
         errors, requests = [], []
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.on('request', lambda request: requests.append(request.url) if request.url.startswith(('http:', 'https:')) else None)
+        page.on('request', lambda request: requests.append(request.url) if request.url.startswith(('http:', 'https:')) and not REMOTE_AVATAR.fullmatch(request.url) else None)
         page.goto(target.as_uri())
 
         def module(key):
@@ -214,7 +215,7 @@ def main():
         page.wait_for_timeout(150)
         assert page.evaluate('document.querySelector(".sc.is-active .scene-body").getAnimations().length') == 0
         browser.close()
-    print('Standard interactions: clock, pairs, bounded 2,000-member network, cloud, month tabs, quote wall, glyphs, name/word cards, month champions, personal stories/history/ranks, chart cleanup, motion; no external requests')
+    print('Standard interactions: clock, pairs, bounded 2,000-member network, cloud, month tabs, quote wall, glyphs, name/word cards, month champions, personal stories/history/ranks, chart cleanup, motion; no unapproved external requests')
 
 
 if __name__ == '__main__':

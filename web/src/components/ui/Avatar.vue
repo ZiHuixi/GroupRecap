@@ -44,7 +44,7 @@ const style = computed(() => ({
 
 <template>
   <span class="avatar" :class="{ ring }" :style="style">
-    <img v-if="showImg" :src="src" :alt="name" loading="lazy" decoding="async" @error="failed = true" />
+    <img v-if="showImg" :src="src" :alt="name" loading="lazy" decoding="async" referrerpolicy="no-referrer" @error="failed = true" />
     <span v-else class="initial" :style="{ background: `hsl(${hue} 46% 42%)` }">{{ initial }}</span>
   </span>
 </template>
