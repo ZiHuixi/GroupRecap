@@ -19,7 +19,7 @@
 <script src="./renderers.js"></script>
 ```
 
-需要基础原语时在 stage 前加 `_shared/primitives.js`，需要交互图表时加 `_shared/echarts.js`。共享脚本按入口出现顺序内联。资源用 `assets:[{path:"assets/example.svg"}]` 声明并在 HTML/CSS 用相对路径引用；入口及资源不能逃出主题目录。禁止导出时残留外部脚本、样式和图片依赖。字体采用系统字体或声明的本地资源。
+需要基础原语时在 stage 前加 `_shared/primitives.js`，需要交互图表时加 `_shared/echarts.js`。共享脚本按入口出现顺序内联。资源用 `assets:[{path:"assets/example.svg"}]` 声明并在 HTML/CSS 用相对路径引用；入口及资源不能逃出主题目录。禁止导出时残留外部脚本、样式和未声明的图片依赖；用户选择接口头像时，允许平台提供的 QQ 头像图片地址。字体采用系统字体或声明的本地资源。
 
 ## 模块与行槽
 
@@ -147,6 +147,9 @@ POST scene/html 接口额外接受 `{scope:"person",member:"发布后的 pid"}` 
 
 ## 可上传的静态站点
 
-产品默认导出 ZIP 站点包，解压后的 index.html、report.css、report-*.js、open-report.js、assets/ 和上传说明一起上传。无需后端、CDN、网络头像、路由回退或特殊 gzip 响应头；本地 file:// 和静态 HTTP 子目录都能阅读。脚本数据 gzip 后存入有序本地 JS 分片，浏览器用原生 DecompressionStream(gzip) 还原，要求较新的 Chrome/Edge/Firefox/Safari。主题不参与压缩、拆包和上传限制实现。
+产品默认导出 ZIP 站点包，解压后的 index.html、report.css、report-*.js、open-report.js、assets/ 和上传说明一起上传。无需后端、CDN、路由回退或特殊 gzip 响应头；本地 file:// 和静态 HTTP 子目录都能阅读。接口头像需联网，其余内容可离线阅读。脚本数据 gzip 后存入有序本地 JS 分片，浏览器用原生 DecompressionStream(gzip) 还原，要求较新的 Chrome/Edge/Firefox/Safari。主题不参与压缩、拆包和上传限制实现。
 
 文件限制按保守十进制：单文件 25,000,000 字节，全站解压后总和 100,000,000 字节，边界值允许。JS 分片约 2 MB；头像按内容去重并作为二进制资源。检查包括 HTML、CSS、分片、图片、说明文件；不按 ZIP 压缩大小判断。超限直接报错并给出主要资源，不删减成员和结果。单 HTML 仍可通过导出 API 的 `format:"html"` 明确选择，同样检查上传预算；开发用 render 不受上传预算约束。压缩只改变传输方式，不是加密。
+
+
+接口头像由报告 `<img>` 直接引用 `https://q1.qlogo.cn/g?b=qq&nk=QQ号&s=140`，不使用 fetch，不设置 crossOrigin，不要求接口 CORS。生成与导出不下载、不保存接口图片，也不设置人数上限；报告打开时由浏览器按需加载。图片地址会包含 QQ 号，隐藏号码或匿名寻址时删除远程地址，禁止通过接口 URL 绕过隐私设置。接口失败/断网回退昵称首字，remote 头像不占站点上传体积（地址文本本身仍计入）。ZIP 来源仍压缩并随包保存，以便完全离线阅读。舞台 `avatarUrl(pid)` 接受平台提供的受限远程地址，主题不能自行从匿名标识拼 QQ 号码。实例图形可以复用该地址，主题不要为它另建下载器或代理。图片采用 no-referrer，不发送报告所在页面地址。

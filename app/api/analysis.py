@@ -37,7 +37,8 @@ from ..compose.manifest import LayoutError
 from ..deliver import html as template_files
 from ..deliver.analysis import render_analysis
 from ..deliver.site import site_archive, budget
-from ..deliver.assets import load_avatars, fetch_avatars
+from ..deliver.assets import load_avatars
+from ..declare.avatars import remote_avatar
 from ..deliver.exports import write_export
 
 router = APIRouter(prefix="/api/analysis")
@@ -188,16 +189,22 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
     if not policy.hides("avatar") and "avatar" not in (previous or {}).get("privacy", {}).get("hide", []):
         if previous is not None:
             resources = getattr(session, "avatar_refs", {})
+            remote = {row["pid"]: row["avatarUrl"] for row in previous["roster"] if row.get("avatarUrl")}
             for row in snapshot["roster"]:
                 resource = resources.get(row["pid"])
                 if resource:
                     row["avatarRef"] = resource
+                elif row["pid"] in remote:
+                    row["avatarUrl"] = remote[row["pid"]]
         else:
             wanted = [row["address"] for row in snapshot["roster"]]
             archive = request.app.state.paths.uploads / (analysis_id + "-avatars.zip")
             bundle = load_avatars(str(archive), wanted) if avatar_source in ("zip", "auto") and archive.exists() else None
             if bundle is None and avatar_source in ("api", "auto"):
-                bundle = fetch_avatars(wanted)
+                for row in snapshot["roster"]:
+                    url = remote_avatar(row["address"])
+                    if url:
+                        row["avatarUrl"] = url
             if bundle is not None:
                 for row in snapshot["roster"]:
                     asset = bundle.assets.get(row["address"])
@@ -550,6 +557,9 @@ def _avatar_bytes(request, snapshot, resource_id):
 def inline_avatars(request, snapshot):
     result = {}
     for row in snapshot["roster"]:
+        if row.get("avatarUrl"):
+            result[row["pid"]] = row["avatarUrl"]
+            continue
         if row.get("avatarRef"):
             try:
                 data = _avatar_bytes(request, snapshot, row["avatarRef"])

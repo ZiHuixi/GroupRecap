@@ -42,6 +42,9 @@ def apply_analysis_privacy(analysis, policy, schemas):
     result["privacy"] = {"mode": policy.mode, "hide": sorted(policy.hide)}
     if not policy.hide:
         return result
+    if hide_identity or policy.hides("avatar"):
+        for row in result["roster"]:
+            row.pop("avatarUrl", None)
     if policy.hides("avatar"):
         for row in result["roster"]:
             row.pop("avatarRef", None)

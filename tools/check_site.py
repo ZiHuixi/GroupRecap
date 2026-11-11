@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 from tools.theme import browser_open, load_analysis, preview_avatars
 from app.compose.expand import expand
 from app.declare.registry import ITEMS_BY_ID
+from app.declare.avatars import REMOTE_AVATAR
 from app.deliver.html import read_manifest
 from app.deliver.analysis import render_analysis
 from app.deliver.site import site_archive
@@ -90,7 +91,7 @@ def main():
                             errors, external = [], []
                             page.on('pageerror', lambda error: errors.append(str(error)))
                             page.on('request', lambda request: external.append(request.url)
-                                    if request.url.startswith(('http:', 'https:')) and not request.url.startswith(f'http://127.0.0.1:{server.server_port}/') else None)
+                                    if request.url.startswith(('http:', 'https:')) and not REMOTE_AVATAR.fullmatch(request.url) and not request.url.startswith(f'http://127.0.0.1:{server.server_port}/') else None)
                             opened = time.perf_counter()
                             page.goto(url)
                             page.wait_for_selector('#deck [data-scene]')
@@ -110,8 +111,11 @@ def main():
                             bad = personal.evaluate("el=>Array.from(el.querySelectorAll('[data-scene]')).filter(p=>p.scrollHeight>p.clientHeight+2||p.scrollWidth>p.clientWidth+2).map(p=>p.dataset.scene)")
                             assert not bad, bad
                             if args.avatars:
-                                img = personal.locator('.personal-hero img').first
-                                if img.count():
+                                if page.evaluate('Object.keys(__REPORT_DATA__.avatars).length'):
+                                    personal.locator('input').fill(snapshot['roster'][0]['address'])
+                                    personal.get_by_role('button', name='找找我', exact=True).click()
+                                    img = personal.locator('.personal-hero img').first
+                                    assert img.count(), 'Provided avatars must render an actual image'
                                     img.scroll_into_view_if_needed()
                                     page.wait_for_function('document.querySelector(".personal-hero img").naturalWidth>0')
                             personal.get_by_role('button', name='返回群聊报告').click()

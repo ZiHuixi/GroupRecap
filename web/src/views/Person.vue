@@ -565,7 +565,7 @@ watch(() => [reportId.value, address.value], load)
 
     <template v-else-if="person">
       <div class="who-row rise">
-        <Avatar :src="avatarSrc(person.avatarRef)" :name="person.name" :size="56" />
+        <Avatar :src="avatarSrc(person.avatarUrl || person.avatarRef)" :name="person.name" :size="56" />
         <div class="who-text">
           <strong class="who-name">{{ person.name }}</strong>
           <span class="who-meta muted tiny">
@@ -741,7 +741,7 @@ watch(() => [reportId.value, address.value], load)
         <ul v-if="filtered.length" class="person-list">
           <li v-for="entry in filtered" :key="entry.address">
             <button class="person-entry" type="button" @click="openPerson(entry)">
-              <Avatar :src="avatarSrc(entry.avatarRef)" :name="entry.name" :size="30" />
+              <Avatar :src="avatarSrc(entry.avatarUrl || entry.avatarRef)" :name="entry.name" :size="30" />
               <span class="entry-name">{{ entry.name }}</span>
               <span class="entry-count num">{{ num(entry.count) }} 条</span>
             </button>

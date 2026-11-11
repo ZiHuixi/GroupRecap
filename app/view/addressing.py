@@ -28,6 +28,9 @@ def addressed(analysis, *, address="uin", hmac_key=""):
         address = "key"
     result = deepcopy(analysis)
     result["addressing"] = address
+    if address != "uin":
+        for member in result["roster"]:
+            member.pop("avatarUrl", None)
     if address != "hmac":
         for member in result["roster"]:
             if address == "key":

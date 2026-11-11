@@ -149,7 +149,7 @@ export async function fetchReportView(id: string, top = 50): Promise<Report | nu
   const name = group.name || '本群'
   const avatars: Record<string, string> = {}
   for (const member of memberView.roster) {
-    if (member.avatarRef) avatars[member.pid] = member.avatarRef
+    if (member.avatarUrl || member.avatarRef) avatars[member.pid] = member.avatarUrl || member.avatarRef!
   }
   const rawWords = asWords(wordPayload.words)
   const dedupWords = asWords(objectValue(view.blocks['word.cloud']?.dedup).words)
@@ -227,7 +227,7 @@ export async function fetchAnalysisMembers(id: string): Promise<AnalysisMemberVi
   const senders = analysis.roster.map((member) => {
     const address = String(member.address || member.pid || '')
     const uin = analysis.addressing === 'uin' && /^[0-9]{5,12}$/.test(address) ? address : ''
-    if (member.avatarRef) avatars[String(member.pid)] = member.avatarRef
+    if (member.avatarUrl || member.avatarRef) avatars[String(member.pid)] = member.avatarUrl || member.avatarRef!
     return {
       key: String(member.pid),
       uin,
@@ -358,8 +358,9 @@ function normalizeBlocks(raw: unknown): BlockCatalog {
   }
 }
 
-/** 候选包里的头像地址。name 是候选包 avatars 里的文件名（形如 a0001.webp）。 */
+/** 头像可以是平台提供的 QQ 远程图片地址，或分析结果中的本地资源标识。 */
 export function avatarUrl(id: string, name: string): string {
+  if (/^https:\/\/q1\.qlogo\.cn\/g\?b=qq&nk=[0-9]{5,12}&s=140$/.test(name)) return name
   return API_BASE + '/analysis/' + encodeURIComponent(id) + '/assets/' + encodeURIComponent(name)
 }
 
@@ -377,7 +378,7 @@ export async function fetchPersons(id: string): Promise<PersonList> {
     '/analysis/' + encodeURIComponent(id) + '/members')
   return { report_id: view.analysisId, addressing: view.addressing, group: personGroup(view.group),
     count: view.members.length, persons: view.members.map(member => ({
-      pid: member.pid, address: member.address, name: member.name, avatarRef: member.avatarRef,
+      pid: member.pid, address: member.address, name: member.name, avatarUrl: member.avatarUrl, avatarRef: member.avatarRef,
       uin: view.addressing === 'uin' ? member.address : '', count: member.messages
     })) }
 }
@@ -396,7 +397,7 @@ function personDetail(view: AnalysisPerson): PersonDetail {
   })
   return { report_id: view.analysisId, addressing: view.addressing, group: personGroup(view.group),
     person: { address: member.address, key: member.pid, uin: view.addressing === 'uin' ? member.address : '',
-      name: member.name, aliases: member.aliases, avatarRef: member.avatarRef, messages: member.messages,
+      name: member.name, aliases: member.aliases, avatarUrl: member.avatarUrl, avatarRef: member.avatarRef, messages: member.messages,
       share: view.group.analyzedMessages ? member.messages / view.group.analyzedMessages : 0,
       volume_rank: { rank: member.volumeRank || 0, of: view.group.people, value: member.messages, display: member.messages + ' 条' } },
     items: view.items.map(item => ({ id: item.itemId, name: item.name, unit: item.unit, prim: item.prim,

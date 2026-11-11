@@ -97,7 +97,7 @@ def build_site(document):
     files["上传说明.txt"] = ("将本压缩包完整解压，将文件夹内所有文件及 assets 子目录一起上传到花生壳 Drop。\n"
                            "入口为 index.html，保留相对目录结构；不要只上传 index.html，也不要把压缩包作为网页入口。\n"
                            "本地可双击 index.html 阅读，无需启动本项目服务。浏览器需支持 DecompressionStream(gzip)。\n"
-                           "报告按单文件 25,000,000 字节、全站 100,000,000 字节校验；无需 CDN 和外网接口。\n").encode("utf-8")
+                           "报告按单文件 25,000,000 字节、全站 100,000,000 字节校验。报告内容可离线阅读；选择接口头像时，头像需要联网请求 QQ 接口，地址包含 QQ 号。\n").encode("utf-8")
     return files, budget(files)
 
 

@@ -633,6 +633,7 @@ export interface PersonVolume {
 
 /** 名单里的一行：只够画一个可点的入口。 */
 export interface PersonEntry {
+  avatarUrl?: string
   avatarRef?: string
   /** 切片里的下标，同时是 cells 里 x 的键 */
   pid: string
@@ -646,6 +647,7 @@ export interface PersonEntry {
 
 /** 切片里的人（单卡接口给全，名单接口只给 PersonEntry 那五个字段）。 */
 export interface PersonRow {
+  avatarUrl?: string
   avatarRef?: string
   address: string
   key: string

@@ -12,7 +12,7 @@ const reveal = ref(false)
 //: 头像来源三档。这里不放进参数面板：它是「这台机器上的用户偏好」，
 //: 不是这份报告的统计口径；放参数里会跟着报告一起被保存、被重新分析继承。
 const avatarSources: { id: AvatarSource; name: string; desc: string }[] = [
-  { id: "api", name: "接口现取", desc: "默认。分析期不下载，打开报告时按需取" },
+  { id: "api", name: "接口现取", desc: "默认。报告直接引用 QQ 头像，生成和导出时不下载；查看需联网，地址包含 QQ 号，隐藏号码时不使用" },
   { id: "zip", name: "头像包", desc: "用 QCE 导出的 avatars.zip，可离线、可分享" },
   { id: "auto", name: "自动", desc: "有头像包就用包，没有就走接口" },
   { id: "none", name: "不取头像", desc: "一律显示昵称首字，不发任何请求" }
