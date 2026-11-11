@@ -5,16 +5,17 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
 import type { DraggableEvent, MoveEvent } from 'vue-draggable-plus'
-import { previewHtml } from '../../api/templates'
+import { previewHtml, fetchLayout } from '../../api/templates'
 import { previewDocument } from '../../lib/preview-frame'
 import type { LibraryDragPayload } from './LibraryPane.vue'
-import type { BlockCatalog, Plan, ThemeCatalog } from '../../types'
+import type { BlockCatalog, LayoutResult, Plan, ThemeCatalog } from '../../types'
 import { sourceRef } from '../../lib/output-ref'
 
 /** 左栏拖出来的东西。结构由 LibraryPane 定义，这里只认字段。 */
 export type DragPayload = LibraryDragPayload
 
 const props = defineProps<{
+  layout: LayoutResult | null
   selectedScene?: string
   selectedSlot?: number
   overview?: boolean
@@ -34,6 +35,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  (e: 'enlarge'): void
   (e: 'history', direction: 'undo' | 'redo'): void
   /** 打开齿轮面板。slot = -1 表示这一屏的背景模块 */
   (e: 'gear', sceneId: string, slot: number, anchor: { x: number; y: number }): void
@@ -47,15 +49,13 @@ const emit = defineEmits<{
   (e: 'swap', sceneId: string, slot: number, payload: DragPayload): void
 }>()
 
-/** 与保存的 500ms 错开一拍：打字时先存盘，慢一点再重画，避免每次都排队等渲染。 */
-const PREVIEW_DEBOUNCE_MS = 700
+/** Scene 已在父级防抖解析；轻量合并后直接更新主题运行时。 */
+const PREVIEW_DEBOUNCE_MS = 60
 
 /* --------------------------------------------------------- 预览（双缓冲） */
 //
-// `iframe.srcdoc = 新 HTML` 会把旧文档整个拆掉重建，中间那一下是空白 ——
-// 这就是「每改一次就闪一下」的来源。改法不是不重建（渲染必须走真主题代码），
-// 而是**重建在后面那层做**：两层 iframe 叠着，新内容先在隐藏层里画好，
-// load 完再把可见性交过去。用户看到的是新画面淡入，而不是白屏。
+// 常规修改直接用新 Scene 更新已加载的舞台。换报告、主题、成员以及退出试读
+// 时才重建文档，并在后方 iframe 就绪后切换，避免拆文档造成白屏。
 
 type Side = 'a' | 'b'
 
@@ -71,6 +71,10 @@ let pendingSide: Side | null = null
 const loadedText: Record<Side, string> = { a: '', b: '' }
 const sourceText: Record<Side, string> = { a: '', b: '' }
 let readyToken = ''
+let runtimeKey=''
+const runtimeKeys:Record<Side,string>={a:'',b:''}
+let personalPlanKey=''
+const personalPlanKeys:Record<Side,string>={a:'',b:''}
 function onPreviewReady(event: MessageEvent) {
   const side=pendingSide
   if (side && event.source===sideFrame(side)?.contentWindow && event.data?.type==='groupreport-preview-ready' && event.data.token===readyToken) onFrameLoad(side)
@@ -125,6 +129,7 @@ function otherSide(side: Side): Side {
 async function renderPreview(force = false) {
   if (!props.reportId) return
   if (previewBroken.value) return
+  if (!props.layout || props.layout.scope!==(props.context?.scope || 'group') || props.layout.member!==(props.context?.member || null)) return
   //: 拖动时冻结画面 —— 否则指针底下的 DOM 被换掉，落点判定瞬间失效。
   if (props.dragPayload) {
     needRepaint = true
@@ -136,7 +141,26 @@ async function renderPreview(force = false) {
   busy.value = true
   previewError.value = ''
   try {
-    const text = await previewHtml(props.reportId, props.plan, props.template, controller.signal, props.context)
+    const doc=docOf(), win=doc?.defaultView as (Window & {__REPORT_LAYOUT__?:unknown; __REPORT_DATA__?:{personalLayout?:unknown};QQ_STAGE?:{start:()=>void}})|null
+    if (!force && !pendingSide && rendered.value && win?.QQ_STAGE && props.layout && runtimeKey===JSON.stringify([props.reportId,props.template,props.context?.scope,props.context?.member])) {
+      const personalKey=JSON.stringify(props.plan.personal || null)
+      if(props.context?.scope!=='person' && personalKey!==personalPlanKey && win.__REPORT_DATA__){
+        const personal=await fetchLayout(props.reportId,props.plan,props.template,controller.signal,{scope:'person',member:props.context?.member})
+        if(controller.signal.aborted)return
+        win.__REPORT_DATA__.personalLayout=personal
+        personalPlanKey=personalKey
+        personalPlanKeys[frontSide.value]=personalKey
+      }
+      capturePreviewPosition()
+      win.__REPORT_LAYOUT__=JSON.parse(JSON.stringify(props.layout))
+      if(props.context?.scope==='person' && win.__REPORT_DATA__)win.__REPORT_DATA__.personalLayout=win.__REPORT_LAYOUT__
+      win.QQ_STAGE.start()
+      sourceText[frontSide.value]=''
+      pendingSide=frontSide.value
+      onFrameLoad(frontSide.value)
+      return
+    }
+    const text = await previewHtml(props.reportId, props.plan, props.template, controller.signal, props.context, props.layout || undefined)
     if (controller.signal.aborted) return
     const target = otherSide(frontSide.value)
     //: 内容与隐藏层里已经装好的一模一样 —— 直接换层，零成本，也不闪。
@@ -144,6 +168,8 @@ async function renderPreview(force = false) {
       switchFront(target)
       return
     }
+    personalPlanKeys[target]=JSON.stringify(props.plan.personal || null)
+    runtimeKeys[target]=JSON.stringify([props.reportId,props.template,props.context?.scope,props.context?.member])
     capturePreviewPosition()
     pendingSide = target
     readyToken=crypto.randomUUID()
@@ -225,9 +251,8 @@ const boxH = ref(0)
 
 const phoneScale = computed(() => {
   if (!boxW.value || !boxH.value) return 1
-  const byW = (boxW.value - 20) / phoneW.value
-  const byH = (boxH.value - 20) / phoneH.value
-  return Math.max(0.2, Math.min(1, byW, byH))
+  const byW = (boxW.value - 40) / phoneW.value
+  return Math.max(0.2, Math.min(1, byW))
 })
 const zoomPercent = ref(100)
 const displayScale = computed(() => phoneScale.value * zoomPercent.value / 100)
@@ -812,9 +837,13 @@ function onFrameLoad(side: Side) {
   const doc = sideDoc(side)
   if (!doc || doc.documentElement.dataset.editorPreview!==readyToken) return
   pendingSide = null
+  runtimeKey=runtimeKeys[side]
+  personalPlanKey=personalPlanKeys[side]
 
   //: 屏与屏之间留出可见的空隙：拖放到缝里时才有个明确的目标
+  doc.getElementById('editor-preview-style')?.remove()
   const bleedStyle = doc.createElement('style')
+  bleedStyle.id='editor-preview-style'
   bleedStyle.textContent = `
     html, body { background: #e8eaed !important; }
     .pe-bleed { position: relative; padding: 24px 0; }
@@ -829,7 +858,7 @@ function onFrameLoad(side: Side) {
     html.pe-dragging [data-scene] { outline: 2px dashed rgba(37, 99, 235, .55); outline-offset: -2px; }
     html.pe-dragging [data-slot] { background: rgba(37, 99, 235, .10); }
     html.pe-dragging [data-mod] { cursor: grabbing; }
-    .pe-selected { outline: 2px solid #4d8070 !important; outline-offset: -2px; }
+    .pe-selected { outline: 2px solid #6c8ac0 !important; outline-offset: -2px; }
     html:not(.pe-interactive) [data-mod] { cursor: pointer; }
     html.pe-single .pe-bleed { padding: 0; }
     html.pe-single .pe-bleed::before, html.pe-single .pe-bleed::after { display:none; }
@@ -959,7 +988,7 @@ onBeforeUnmount(() => {
 /**
  * 首次挂载立刻画一次。没有这一句，html 一直是空串 —— watch 只在**变化**时触发，
  * 而挂载那一刻 plan 已经就位、之后不再变，于是预览永远是白板（实测踩过）。
- * 这里不走 schedulePreview：进页面就该看到东西，不该先白 700 毫秒。
+ * 这里不走 schedulePreview：进页面就该看到东西，不该额外等待防抖。
  */
 let boxWatch: ResizeObserver | null = null
 
@@ -979,9 +1008,8 @@ onMounted(() => {
 })
 
 watch(
-  () => [props.plan, props.template, props.reportId, props.context],
-  () => schedulePreview(),
-  { deep: true }
+  () => [props.layout, props.template, props.reportId, props.context],
+  () => schedulePreview()
 )
 
 /** 拖动开始/结束：铺 / 收那一层提示，并决定要不要补一次重画。 */
@@ -1036,8 +1064,9 @@ watch(()=>props.interactive,(active,previous)=>{
         <input v-model.number="zoomPercent" type="range" min="50" max="250" step="5" aria-label="画布缩放" />
         <output>{{ displayPercent }}%</output>
       </label>
-      <button class="pe-fit" type="button" title="适应可视区域" @click="zoomPercent = 100">适应</button>
+      <button class="pe-fit" type="button" title="适应宽度" @click="zoomPercent = 100">适应宽度</button>
       <button class="pe-fit" type="button" title="按报告原始像素查看，可滚动阅读" @click="zoomPercent = Math.round(100 / phoneScale)">1:1</button>
+      <button class="pe-fit" type="button" @click="emit('enlarge')">放大预览</button>
       <button class="pe-bar-add" type="button" @click="insertAtEnd">＋ 末尾加一屏</button>
     </div>
 

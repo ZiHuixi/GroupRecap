@@ -2,9 +2,8 @@
 // 设置页：AI 文案开关 + API Key（只存 localStorage，请求时带给后端）+ 头像来源。
 // 曾经这里还有一张「主题」卡（四套页面配色），按 §1.11 整体下架了：
 // 「主题」一词从此只指报告模板（templates/<id>/），设置页不再管它。
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { settings, type AvatarSource } from '../store'
-import { fetchAddressing, saveAddressing } from '../api/settings'
 
 const saved = ref(false)
 const reveal = ref(false)
@@ -17,47 +16,6 @@ const avatarSources: { id: AvatarSource; name: string; desc: string }[] = [
   { id: "auto", name: "自动", desc: "有头像包就用包，没有就走接口" },
   { id: "none", name: "不取头像", desc: "一律显示昵称首字，不发任何请求" }
 ]
-//: 个人页寻址档存在**服务端**（本机 SQLite），不是浏览器偏好：
-//: hmac 档的密钥要跟报告一起用，换个浏览器也得是同一套地址。
-const addressing = ref<'uin' | 'key' | 'hmac'>('uin')
-const hasHmacKey = ref(false)
-const addressingError = ref('')
-const addressingSaving = ref(false)
-const addressingModes: { id: 'uin' | 'key' | 'hmac'; name: string; desc: string }[] = [
-  { id: 'uin', name: '明文 QQ 号', desc: '默认。谁都能按号码查，导出包里带号码' },
-  { id: 'key', name: '匿名假名', desc: '报告里不出现号码，只能按昵称查' },
-  { id: 'hmac', name: '服务端摘要', desc: '号码不进导出包，密钥只留本机' }
-]
-
-async function loadAddressing() {
-  try {
-    const state = await fetchAddressing()
-    addressing.value = state.addressing
-    hasHmacKey.value = state.has_key
-    addressingError.value = ''
-  } catch (err) {
-    addressingError.value = err instanceof Error ? err.message : '寻址档读不出来'
-  }
-}
-
-async function pickAddressing(next: 'uin' | 'key' | 'hmac') {
-  if (addressingSaving.value || addressing.value === next) return
-  addressingSaving.value = true
-  try {
-    const state = await saveAddressing(next)
-    addressing.value = state.addressing
-    hasHmacKey.value = state.has_key
-    addressingError.value = ''
-    save()
-  } catch (err) {
-    addressingError.value = err instanceof Error ? err.message : '寻址档改不动'
-  } finally {
-    addressingSaving.value = false
-  }
-}
-
-onMounted(loadAddressing)
-
 function save() {
   // settings 是 reactive 且已 watch → 自动写 localStorage，这里只给个反馈
   saved.value = true
@@ -160,42 +118,6 @@ const masked = computed(() => {
         选「头像包」或「自动」时，上传页会多出一个「头像包（可选）」的选择框；
         选「不取头像」时报告里所有头像位置都显示昵称首字。
       </p>
-    </article>
-
-    <article class="card card-lg block">
-      <div class="section-title">
-        <span class="dot"></span>
-        <h2>个人页寻址</h2>
-      </div>
-      <p class="block-desc muted">
-        个人页（<code>/p/&lt;报告号&gt;</code>）按什么地址找人。<strong>这一档存在后端本机</strong>，
-        不是浏览器偏好 —— 导出的报告包与它必须对得上。
-      </p>
-      <div class="avatar-src">
-        <button
-          v-for="item in addressingModes"
-          :key="item.id"
-          class="avatar-src-card"
-          :class="{ active: addressing === item.id }"
-          type="button"
-          :disabled="addressingSaving"
-          @click="pickAddressing(item.id)"
-        >
-          <span class="avatar-src-name">{{ item.name }}</span>
-          <span class="avatar-src-desc tiny muted">{{ item.desc }}</span>
-        </button>
-      </div>
-      <p v-if="addressing === 'hmac'" class="tiny muted">
-        密钥{{ hasHmacKey ? '已在本机生成并保留' : '还没生成，第一次切换时会自动生成' }}。
-        <strong>导出的报告包里不会带号码，也不会带密钥</strong>：别人拿到包，离线也算不出是谁。
-      </p>
-      <p v-else-if="addressing === 'key'" class="tiny muted">
-        匿名档：报告里所有人都是假名，只能按昵称查。
-      </p>
-      <p v-else class="tiny muted">
-        明文档：导出包里带 QQ 号，谁拿到包都能按号码查人。
-      </p>
-      <p v-if="addressingError" class="tiny err">{{ addressingError }}</p>
     </article>
 
     <p v-if="saved" class="saved-tip">已保存</p>

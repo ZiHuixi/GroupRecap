@@ -65,3 +65,13 @@ def test_reader_uses_only_published_identities_and_extras():
     assert all(set(spec['rows']) <= pids for spec in result['outputs'].values())
     blob = json.dumps(result, ensure_ascii=False)
     assert all(member['pid'] not in blob for member in analysis['roster'])
+
+
+def test_preview_reader_only_projects_requested_member_but_keeps_population_ranks():
+    analysis=sample()
+    pid=analysis['roster'][-1]['pid']
+    complete=reader(analysis)['outputs']
+    preview=reader(analysis,member=pid)['outputs']
+    for source,spec in preview.items():
+        assert spec['rows']==({pid:complete[source]['rows'][pid]} if pid in complete[source]['rows'] else {})
+    assert all(not spec['rows'] for spec in reader(analysis,member='')['outputs'].values())

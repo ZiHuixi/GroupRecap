@@ -8,7 +8,7 @@ from .present.common import row_payload
 from .names import extra_names
 
 
-def reader(analysis):
+def reader(analysis, *, member=None):
     members = {row['pid']: row for row in analysis.get('roster', [])}
     owners = list(members)
     outputs = {}
@@ -28,6 +28,8 @@ def reader(analysis):
             ranks = _rank_values([None if rows.get(owner, {}).get('state') else rows.get(owner, {}).get('v')
                                   for owner in owners], default_rule(declaration)['rank'])
             for index, owner in enumerate(owners):
+                if member is not None and owner != member:
+                    continue
                 cell = deepcopy(rows.get(owner, {'state': 'no_result'}))
                 if cell.get('x'):
                     cell['x'] = extra_names(cell['x'], declaration, members)

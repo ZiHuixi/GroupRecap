@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import vm from 'node:vm'
+import ts from 'typescript'
+function compile(path){return ts.transpileModule(readFileSync(new URL(path,import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText}
+const url=code=>'data:text/javascript;base64,'+Buffer.from(code).toString('base64')
+const http=url(compile('../src/api/http.ts'))
+const api=await import(url(compile('../src/api/templates.ts').replace("from './http'",'from '+JSON.stringify(http))))
+const payload={prim:'rank',rows:[{key:'a',value:123,display:'123 条',rank:4}]}
+const scene={theme:'standard',scope:'person',member:'a',mode:'default',viewport:'deck',plan:null,issues:[],capabilities:{},scenes:[{
+ id:'story',index:0,no:'01',tier:'full',motion:{name:'cut',css:'none',params:{}},sectionIndex:0,group:'',groupBoundary:'cut',background:null,
+ modules:[{module:'rank',name:'真实数据',source:'msg.count::main',prim:'rank',tier:'full',payload,inputs:{other:payload},slot:'body',slotIndex:0,
+ options:{title:'</script><script>unsafe()</script>'},ops:{},outline:{slot:'rows',count:1,rows:[{key:'a',label:'A'}]}}]}]}
+let documents=0
+const originalFetch=globalThis.fetch
+globalThis.fetch=async(path)=>{
+ if(path.endsWith('/html')){documents++;return new Response('<html><body><script>window.__REPORT_DATA__ = {};</script><script>\nwindow.__REPORT_LAYOUT__ = {};\n</script></body></html>')}
+ return Response.json(scene)
+}
+try{
+ const layout=await api.fetchLayout('report',null,'standard')
+ assert.equal(layout.scope,'person');assert.equal(layout.member,'a')
+ assert.deepEqual(layout.scenes[0].modules[0].payload,payload)
+ assert.deepEqual(layout.scenes[0].modules[0].inputs,{other:payload})
+ assert.equal(layout.scenes[0].modules[0].slotIndex,0)
+ const context={scope:'person',member:'a'}
+ for(let i=0;i<2;i++){
+  const html=await api.previewHtml('report',null,'standard',undefined,context,layout)
+  assert.equal((html.match(/<script>/g)||[]).length,2)
+  const window={};for(const match of html.matchAll(/<script>([\s\S]*?)<\/script>/g))vm.runInNewContext(match[1],{window})
+  assert.deepEqual(JSON.parse(JSON.stringify(window.__REPORT_LAYOUT__)),layout)
+  assert.deepEqual(JSON.parse(JSON.stringify(window.__REPORT_DATA__.personalLayout)),layout)
+ }
+ assert.equal(documents,1,'Plan changes must reuse the theme document')
+ console.log('Preview checks passed: facts/inputs/scope survive transport, safe inline data, reused documents')
+}finally{globalThis.fetch=originalFetch}

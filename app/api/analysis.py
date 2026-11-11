@@ -8,13 +8,14 @@ import uuid
 import asyncio
 import logging
 import time
+from functools import lru_cache
 from copy import deepcopy
 from datetime import datetime
 from datetime import timezone, timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, Body, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import HTMLResponse, StreamingResponse, Response
+from fastapi.responses import HTMLResponse, StreamingResponse, Response, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from ..declare.analysis import validate_analysis, fingerprint
@@ -33,6 +34,7 @@ from ..measure.analysis import AnalysisSession
 from ..view.blocks import blocks
 from ..view.roster import roster, summary
 from ..view.review import review_catalog, review_rows
+from ..view.reader import reader
 from ..compose.expand import expand
 from ..compose.manifest import LayoutError
 from ..deliver import html as template_files
@@ -92,18 +94,37 @@ def _dictionary_fingerprints(values):
     return result
 
 
-def _load(request, analysis_id):
-    try:
-        snapshot = analysis_store.read(request.app.state.paths.analyses, analysis_id)
-    except FileNotFoundError:
-        raise HTTPException(404, "没有这份分析") from None
-    except ValueError:
-        raise HTTPException(400, "无效的分析标识或文件") from None
+@lru_cache(maxsize=3)
+def _validated_snapshot(path, stamp):
+    # Borrowed read-only snapshots. Views and delivery must not mutate facts.
+    with path.open(encoding="utf-8") as handle:
+        snapshot = json.load(handle)
     try:
         validate_analysis(snapshot)
     except ValueError:
         raise HTTPException(409, "分析数据结构不兼容，需要重新分析") from None
     return snapshot
+
+
+@lru_cache(maxsize=3)
+def _view_cache(path, stamp):
+    # The immutable file revision isolates all presentation corrections/privacy.
+    return {}
+
+
+def _revision(request, analysis_id):
+    path = analysis_store.analysis_path(request.app.state.paths.analyses, analysis_id)
+    stat = path.stat()
+    return path, (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+
+
+def _load(request, analysis_id):
+    try:
+        return _validated_snapshot(*_revision(request, analysis_id))
+    except FileNotFoundError:
+        raise HTTPException(404, "没有这份分析") from None
+    except ValueError:
+        raise HTTPException(400, "无效的分析标识或文件") from None
 
 
 def _session(request, snapshot, settings_changes=None):
@@ -516,7 +537,8 @@ def _scene(request, analysis_id, template_id=None, plan=_UNSET_PLAN, privacy=Non
         snapshot = apply_analysis_privacy(snapshot, _policy(privacy), schemas_for_analysis(snapshot))
     try:
         manifest = template_files.read_manifest(template_files.template_dir(template_id))
-        layout = expand(manifest, snapshot, plan, scope=scope, member=member)
+        layout = expand(manifest, snapshot, plan, scope=scope, member=member,
+                        view_cache=_view_cache(*_revision(request, analysis_id)) if privacy is None else {})
     except (template_files.TemplateError, LayoutError) as error:
         raise HTTPException(400, str(error)) from None
     return snapshot, manifest, layout
@@ -529,8 +551,8 @@ def get_scene(request: Request, analysis_id: str, template: str | None = None):
 
 @router.post("/{analysis_id}/scene")
 def preview_scene(request: Request, analysis_id: str, body: dict = Body(...)):
-    return _scene(request, analysis_id, body.get("template"), body.get("plan", _UNSET_PLAN), body.get("privacy"),
-                  scope=body.get("scope", "group"), member=body.get("member"))[2]
+    return JSONResponse(_scene(request, analysis_id, body.get("template"), body.get("plan", _UNSET_PLAN), body.get("privacy"),
+                  scope=body.get("scope", "group"), member=body.get("member"))[2])
 
 
 @router.get("/{analysis_id}/html")
@@ -543,7 +565,30 @@ def get_html(request: Request, analysis_id: str, template: str | None = None, pr
 def preview_html(request: Request, analysis_id: str, body: dict = Body(...)):
     snapshot, manifest, layout = _scene(request, analysis_id, body.get("template"), body.get("plan", _UNSET_PLAN), body.get("privacy"),
                                       scope=body.get("scope", "group"), member=body.get("member"))
+    if body.get("editor") and body.get("privacy") is None:
+        layout = {**layout, "scenes": []}
+        try:
+            avatars = {row["pid"]: row.get("avatarUrl") or f"/api/analysis/{analysis_id}/assets/{row['avatarRef']}"
+                       for row in snapshot["roster"] if row.get("avatarUrl") or row.get("avatarRef")}
+            return HTMLResponse(render_analysis(snapshot, layout, avatars=avatars, preview=True))
+        except (template_files.TemplateError, LayoutError) as error:
+            raise HTTPException(400, str(error)) from None
     return _html_with_assets(request, snapshot, manifest, layout)
+
+
+@router.get("/{analysis_id}/editor")
+def editor_data(request: Request, analysis_id: str):
+    snapshot = _load(request, analysis_id)
+    return {"group": snapshot["group"], "roster": snapshot["roster"],
+            "availableItems": [key for key, state in snapshot["results"].items() if state.get("status") == "ok"]}
+
+
+@router.get("/{analysis_id}/preview-reader/{member}")
+def preview_reader(request: Request, analysis_id: str, member: str):
+    snapshot = _load(request, analysis_id)
+    if not any(row["pid"] == member for row in snapshot["roster"]):
+        raise HTTPException(404, "成员不在报告中")
+    return reader(snapshot, member=member)
 
 
 def _avatar_bytes(request, snapshot, resource_id):

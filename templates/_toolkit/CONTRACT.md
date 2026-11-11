@@ -65,7 +65,7 @@
 - `data` 是展示操作：`drop / rename / limit / caption`。允许范围由 catalog 的 capabilities 给出；不改变 Analysis 的事实。节点及实例设置相互独立。不能在模板中改变消息筛选或算法参数。
 - `drop` 保留统计名次，由 presenter 从完整候选中补位后再截取展示数量；不要在主题中按数组位置重新编号。`limit` 可以超过默认展示条数，仍受平台能力范围限制。真正排除账号或词语由编辑器的数据校对触发重新分析，主题只消费新结果。
 - 模块可声明 `review:"primary"`（默认）或 `review:"reference"`。正文保持 primary；聚合全部结果的附录、按需参考明细使用 reference，避免把所有输入挤进编辑器的重点校对列表。reference 只影响校对优先级，不改变输入绑定、计算、展示和覆盖检查。
-- `options` 支持 `text / longtext / number / range / bool / select / color`；每项声明 `label / default`；选择项为 `choices:[{value,label}]`，数字范围可声明 `min / max / step`。标准主题 `capabilities` 模块演示全部类型。
+- `options` 支持 `text / longtext / number / range / bool / select / color`；每项声明 `label / default`；选择项为 `choices:[{value,label}]`，数字范围可声明 `min / max / step`。可声明 `section:"content"` 放入“展示内容”，省略或 `appearance` 放入“外观”。标准主题 `capabilities` 模块演示全部类型。标准主题榜单的 `visibleCount` 控制首屏条数（最多 30），`data.limit` 控制展开后条数，不得把两者合为一个写死的截断。
 
 ## Plan 与拼装
 
@@ -98,7 +98,7 @@ Compose 产物为 `{theme,mode,scenes,issues,...}`。Scene 重要字段：`id / 
 
 ## 启动、舞台与动效
 
-渲染器注册 `window.QQ_THEME={render(data,manifest,layout),destroy()}`，初始化末尾在 `__REPORT_BOOT_MANUAL__` 为真时调用 `QQ_STAGE.start()`。数据/清单/Scene 会由交付层注入；不要自己 fetch。
+渲染器注册 `window.QQ_THEME={render(data,manifest,layout),destroy()}`，初始化末尾在 `__REPORT_BOOT_MANUAL__` 为真时调用 `QQ_STAGE.start()`。数据/清单/Scene 会由交付层注入；正常导出不要自己 fetch 数据。
 
 每屏元素标记 `data-scene=scene.id`；模块标记 `data-mod`；背景和槽分别标记 `data-bg / data-slot`，供预览和编辑定位。舞台通过屏元素维护 `is-before / is-active / is-after`，主题负责样式、屏号和目录。
 
@@ -143,7 +143,7 @@ Compose 产物为 `{theme,mode,scenes,issues,...}`。Scene 重要字段：`id / 
 
 POST scene/html 接口额外接受 `{scope:"person",member:"发布后的 pid"}` 预览上下文；省略 scope 则 group。成员必须在报告名单中。编辑器切换群聊/个人，提供成员选择，并过滤对应视角的模块与组。
 
-桌面编辑器以大纲／当前屏／持久设置三栏组织，插入与替换前会用真实数据预览。模块组支持逐屏预览，槽内替换预览保留同屏的其他模块。因此需要持续提供准确的 `data-scene / data-mod / data-slot` 标记；编辑器编辑模式拦截点击用于选中模块，交互试读模式才执行主题的图表点击。两者都使用真实主题渲染，不需要为编辑器另写一套组件。
+桌面编辑器以大纲／当前屏／持久设置三栏组织，插入与替换前会用真实数据预览。模块组支持逐屏预览，槽内替换预览保留同屏的其他模块。因此需要持续提供准确的 `data-scene / data-mod / data-slot` 标记；编辑器编辑模式拦截点击用于选中模块，交互试读模式才执行主题的图表点击。两者都使用真实主题渲染，不需要为编辑器另写一套组件。编辑器会反复调用舞台启动及 `QQ_THEME.render` 更新 Scene，必须在重新渲染前释放旧图表、观察器和临时监听，不能依赖页面刷新才能重画。
 
 个人 Scene 的输入是 `{personalSource:"itemId::outputId",prim}`，由编排器生成。主题从 `data.reader.outputs[personalSource].rows[pid]` 读取该人的行。它只做绑定和阅读，不在浏览器复制屏树展开、选源或排名算法。状态非 ok 时 rows 为空；显示 status，无样本时保留模块而非整屏跳过。个人模块使用 options 调整标题、文案、名次显示等，不开放 group 的 drop/limit/rename（会造成全群名次和个人展示的歧义）。
 
@@ -157,3 +157,5 @@ POST scene/html 接口额外接受 `{scope:"person",member:"发布后的 pid"}` 
 
 
 接口头像由报告 `<img>` 直接引用 `https://q1.qlogo.cn/g?b=qq&nk=QQ号&s=140`，不使用 fetch，不设置 crossOrigin，不要求接口 CORS。生成与导出不下载、不保存接口图片，也不设置人数上限；报告打开时由浏览器按需加载。图片地址会包含 QQ 号，隐藏号码或匿名寻址时删除远程地址，禁止通过接口 URL 绕过隐私设置。接口失败/断网回退昵称首字，remote 头像不占站点上传体积（地址文本本身仍计入）。ZIP 来源仍压缩并随包保存，以便完全离线阅读。舞台 `avatarUrl(pid)` 接受平台提供的受限远程地址，主题不能自行从匿名标识拼 QQ 号码。实例图形可以复用该地址，主题不要为它另建下载器或代理。图片采用 no-referrer，不发送报告所在页面地址。
+
+编辑器的轻量预览会只提供当前成员的 `reader`，仍使用全体人口排名；此时额外的 `data.readerUrl` 是可选的本机个人投影入口，后缀追加编码后的发布 pid。标准主题在交互试读切换成员时按需读取并缓存；主题只在存在该字段时使用。正常导出没有该字段，仍提供完整 reader，不能为了预览优化让导出依赖本机服务。

@@ -274,7 +274,7 @@ interface PeekState {
 //: 全局只留一个：同一时刻最多 1 个 iframe，这是「53 个 iframe 常驻」的解法本身。
 const peek = ref<PeekState | null>(null)
 
-const PEEK_DELAY = 220
+const PEEK_DELAY = 400
 const PEEK_LINGER = 200
 const PEEK_GAP = 10
 
@@ -308,7 +308,7 @@ function peekPlacement(rect: DOMRect) {
   //: 页面窄就按页面宽，页面宽就封顶，免得浮层吃掉半个屏幕。
   const width = Math.round(Math.min(360, Math.max(240, Math.min(page.width, 360))))
   //: 固定裁切：浮层只负责「看清是什么样」，完整版点进卡片模式看。
-  const crop = Math.round(Math.min(400, Math.max(200, width * 0.62)))
+  const crop = Math.round(Math.min(window.innerHeight-120, page.height*width/page.width))
   let left = rect.right + PEEK_GAP
   if (left + width > window.innerWidth - 8) left = rect.left - width - PEEK_GAP
   left = Math.max(8, Math.min(left, Math.max(8, window.innerWidth - width - 8)))

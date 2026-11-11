@@ -94,6 +94,7 @@ function readOptions(raw: unknown): Record<string, ThemeOption> {
       type: type as ThemeOption['type'],
       label: String(row.label ?? key)
     }
+    if (row.section === 'content') option.section = 'content'
     if ('default' in row) option.default = row.default
     if (row.hint) option.hint = String(row.hint)
     if (typeof row.min === 'number') option.min = row.min
@@ -200,34 +201,32 @@ export async function fetchTemplateDetail(id: string): Promise<TemplateDetail> {
   return { ...readFacade(row), catalog: readCatalog(row.catalog) }
 }
 
-/** 用请求中的 Plan 生成预览 HTML；省略 Plan 时读取已保存版面。 */
+// A theme document is loaded once per report/member, independently of its Plan.
+// Following edits only resolve a Scene and reuse the existing theme runtime.
+const previewDocuments = new Map<string, Promise<string>>()
 export async function previewHtml(
-  id: string,
-  plan: Plan | null | undefined,
-  template = '',
-  signal?: AbortSignal,
-  context: { scope?: 'group' | 'person'; member?: string } = {}
+  id: string, plan: Plan | null | undefined, template = '', signal?: AbortSignal,
+  context: { scope?: 'group' | 'person'; member?: string } = {}, resolved?: LayoutResult
 ): Promise<string> {
-  const body: Record<string, unknown> = { ...context }
-  //: 只有调用方**明确**传了 plan 才带上这个键 —— 缺键 = 「读盘上那份」，
-  //: null = 「不要取舍」。两者在后端是不同分支（app/api/analysis.py 的预览路由）。
-  if (plan !== undefined) body.plan = plan
-  if (template) body.template = template
-  let res: Response
-  try {
-    res = await fetch(API_BASE + '/analysis/' + encodeURIComponent(id) + '/html', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal
-    })
-  } catch (err) {
-    //: AbortError 要原样抛出去，让调用方能区分「用户又改了一次」与「真的连不上」
-    if (err instanceof DOMException && err.name === 'AbortError') throw err
-    throw new ApiError('连不上后端服务')
+  const key = JSON.stringify([id, template, context.member || ''])
+  let document = previewDocuments.get(key)
+  if (!document) {
+    document = fetch(API_BASE + '/analysis/' + encodeURIComponent(id) + '/html', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({editor:true, template, member:context.member,
+        plan:{theme:template,mode:'custom',items:[]}})
+    }).then(async res => { if (!res.ok) throw new ApiError(await readError(res),res.status); return res.text() })
+    previewDocuments.set(key, document)
+    document.catch(()=>{if(previewDocuments.get(key)===document)previewDocuments.delete(key)})
+    if(previewDocuments.size>4)previewDocuments.delete(previewDocuments.keys().next().value!)
   }
-  if (!res.ok) throw new ApiError(await readError(res), res.status)
-  return res.text()
+  const [html, layout, personal] = await Promise.all([document,
+    resolved || fetchLayout(id,plan,template,signal,context),
+    context.scope==='person' ? Promise.resolve(null) : fetchLayout(id,plan,template,signal,{scope:'person',member:context.member})])
+  if(signal?.aborted)throw new DOMException('Preview cancelled','AbortError')
+  const embed=(value:unknown)=>JSON.stringify(value).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029')
+  return html.replace(/<script>\s*window\.__REPORT_LAYOUT__ = [\s\S]*?<\/script>/,
+    ()=>'<script>window.__REPORT_LAYOUT__ = '+embed(layout)+';window.__REPORT_DATA__.personalLayout='+embed(personal || layout)+';</script>')
 }
 
 /**
@@ -269,6 +268,9 @@ export async function fetchLayout(
 function readLayout(raw: any): LayoutResult {
   const o = asMap(raw)
   return {
+    ...o,
+    scope: o.scope === 'person' ? 'person' : 'group',
+    member: typeof o.member==='string' ? o.member : null,
     theme: String(o.theme ?? ''),
     mode: o.mode === 'custom' ? 'custom' : 'default',
     //: 后端给 deck / flat 两个读数；认不出来按 deck 走（成品那条路更保守：
@@ -294,6 +296,7 @@ function readScene(raw: any): LayoutScene {
   const boundary = String(s.groupBoundary ?? '')
   const spec = readMotion(s.motion)
   return {
+    ...s,
     id: String(s.id ?? ''),
     no: String(s.no ?? ''),
     index: Number(s.index) || 0,
@@ -332,6 +335,7 @@ function readInstance(raw: any): LayoutInstance {
   const m = asMap(raw)
   const ol = asMap(m.outline)
   return {
+    ...m,
     module: String(m.module ?? ''),
     tier: m.tier === 'full' || m.tier === 'third' ? m.tier : 'half',
     source: String(m.source ?? ''),

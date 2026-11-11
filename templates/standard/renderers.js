@@ -153,7 +153,7 @@
     var env={avatar:avatar,avatarUrl:function(key){return stage.avatarUrl(key);},detail:function(node,row,keys){if(opt.showDetails!==false)detail(node,row,keys);},name:function(pid){var member=data.roster.find(function(m){return m.pid===pid;});return member?member.name:S(pid);}};
     if(window.STANDARD_CHARTS && window.STANDARD_CHARTS.render(p,parent,cfg,opt,env)){
       if(opt.showDetails!==false){
-        var all=rows(p),isRank=p.prim==='rank'||p.prim==='person',shown=parent.closest('.slot')?3:6;
+        var all=rows(p),isRank=p.prim==='rank'||p.prim==='person',shown=Math.max(1,Math.round(Number(opt.visibleCount)||(parent.closest('.slot')?3:6)));
         var visible=['value','label','name','key','rank','display'];
         if(cfg.view==='change')visible=visible.concat(['from','to','before','after','metric','unit','change']);
         if(cfg.view==='memes')visible=visible.concat(['text','count','senders','days']);
@@ -177,7 +177,7 @@
     else if(p.prim==='series')trend(p,parent);
     else if(p.prim==='pairs')pairs(p,parent,cfg,opt);
     else if(p.prim==='dist')barChart(p.bins || [],parent,cfg.view==='columns'?'columns':'bars');
-    else ranking(p,parent,cfg,opt);
+    else ranking(Object.assign({},p,{rows:rows(p).slice(0,Math.max(1,Math.round(Number(opt.visibleCount)||(parent.closest('.slot')?3:6))))}),parent,cfg,opt);
   }
   function analysis(instance){var cfg=profile(instance),opt=options(instance),p=pof(instance),box=E('article','module analysis-module');box.dataset.view=cfg.view;box.dataset.output=instance.source || '';box.dataset.density=opt.density || 'comfortable';cfg.itemId=(instance.source || '').split('::')[0];heading(box,opt.title || cfg.title,opt.showDescription===false?'':cfg.description);if(opt.story)A(box,E('p','story-lead',opt.story));var content=E('div','module-body');renderData(p,content,cfg,opt);A(box,content);if(window.STANDARD_PERSONAL)window.STANDARD_PERSONAL.attach(box,instance.source || '');if(p.note)A(box,small(p.note,'module-note'));return box;}
   function special(instance){var opt=options(instance),kind=(manifest.modules[instance.module] || {}).renderer,box=E('article','module special '+kind);

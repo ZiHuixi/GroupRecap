@@ -1,0 +1,65 @@
+/* Desktop editor vocabulary. Other application pages will adopt it separately. */
+.editor-shell,.insert-backdrop,.review-backdrop {
+  --bg:#f5f6f8;--bg-soft:#f5f6f8;--panel:#fff;--panel-2:#f1f3f5;
+  --fg:#273141;--muted:#76808e;--border:#e0e5eb;
+  --accent:#425d8d;--accent-2:#425d8d;--accent-soft:#edf2fa;--ring:#425d8d18;
+  --radius:10px;--radius-sm:6px;--topbar-h:52px;
+  font-size:13px;
+}
+.editor-shell button,.insert-backdrop button,.review-backdrop button {font-family:inherit;font-size:12px;line-height:1.4;transition:background .12s,color .12s,border-color .12s}
+.editor-shell button:focus-visible,.insert-backdrop button:focus-visible,.review-backdrop button:focus-visible {outline:2px solid #6c8ac0;outline-offset:2px}
+.editor-shell .btn,.insert-backdrop .btn,.review-backdrop .btn,.editor-shell .pe-fit {
+  height:32px;min-height:32px;padding:0 11px;border-radius:6px;border:1px solid var(--border);
+  background:#fff;box-shadow:0 1px 2px #182b4305;font-weight:500;color:var(--fg);transform:none;
+}
+.editor-shell .btn:hover,.insert-backdrop .btn:hover,.review-backdrop .btn:hover,.editor-shell .pe-fit:hover {background:var(--panel-2);border-color:#c7cfda;transform:none}
+.editor-shell .btn-primary,.insert-backdrop .btn-primary,.review-backdrop .btn-primary {background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:none}
+.editor-shell .btn-primary:hover,.insert-backdrop .btn-primary:hover,.review-backdrop .btn-primary:hover {background:#364f7a;border-color:#364f7a;filter:none}
+.editor-shell .btn-ghost {background:transparent;box-shadow:none;border-color:transparent}
+.editor-shell .btn:disabled,.insert-backdrop .btn:disabled,.review-backdrop .btn:disabled {opacity:.4;cursor:not-allowed}
+.editor-shell .input,.editor-shell .select,.insert-backdrop .input,.insert-backdrop .select,.review-backdrop .input,.review-backdrop .select {min-height:34px;border-radius:6px;padding:7px 10px;font-size:12px;background:#fff}
+.editor-shell .select,.insert-backdrop .select,.review-backdrop .select {padding-right:28px}
+.editor-shell .topbar {background:#fff;backdrop-filter:none}
+.editor-shell .topbar-inner {width:100%;max-width:none;padding:0 20px;height:52px}
+.editor-shell .brand-mark {width:28px;height:28px;border-radius:7px;box-shadow:none;background:#425d8d}
+.editor-shell .brand-text {flex-direction:row;align-items:center;gap:12px}
+.editor-shell .brand-text strong {font-size:14px;letter-spacing:-.2px}
+.editor-shell .brand-sub {font-size:11px;padding-left:12px;border-left:1px solid var(--border)}
+.editor-shell .nav {background:none;border:0;border-radius:6px;padding:0;gap:6px}
+.editor-shell .nav-item {padding:7px 12px;border-radius:6px;font-size:12px}
+.editor-shell .nav-item.active {background:var(--accent-soft);color:var(--accent);box-shadow:none}
+.editor-shell .quit {height:30px;border-radius:6px;padding:0 10px;border-color:var(--border);font-size:11px}
+.editor-shell .workspace-header {min-height:66px;gap:18px}
+.editor-shell .workspace-brand {max-width:220px}
+.editor-shell .workspace-scope,.editor-shell .workspace-tabs {background:var(--panel-2);padding:3px;border:1px solid var(--border)}
+.editor-shell .workspace-scope button,.editor-shell .workspace-tabs button {height:30px;padding:0 12px;font-weight:500}
+.editor-shell .workspace-scope .on,.editor-shell .workspace-tabs .on {background:#fff;color:var(--accent);box-shadow:0 1px 3px #26385312}
+.editor-shell .workspace-tabs {margin:12px 12px 0;border-radius:7px}
+.editor-shell .workspace-left,.editor-shell .workspace-inspector {border-radius:9px}
+.editor-shell .outline-panel {padding:12px;gap:10px}
+.editor-shell .outline-screen strong {font-size:13px;font-weight:550}
+.editor-shell .outline-screen small {font-size:11px}
+.editor-shell .outline-entry.selected {background:var(--accent-soft);border-color:#b8c9e4}
+.editor-shell .outline-modules {padding-left:32px}
+.editor-shell .outline-modules button {font-size:12px}
+.editor-shell .outline-controls {gap:4px;justify-content:flex-start}
+.editor-shell .outline-controls button {height:28px;padding:0 7px;border:1px solid var(--border);background:#fff;border-radius:5px}
+.editor-shell .outline-bottom {gap:8px;align-items:center}
+.editor-shell .gp-tab {height:34px;font-size:12px}
+.editor-shell .gp-label {font-size:12px;font-weight:550}
+.editor-shell .gp-head {padding:16px}
+.editor-shell .gp-body {padding:16px}
+.editor-shell .gp-field {margin-bottom:18px}
+.editor-shell .gp-foot {padding:12px 16px}
+.editor-shell .gp-source {border-radius:4px;font-size:10px;background:var(--bg-soft)}
+.editor-shell .inspector-title {min-height:56px;padding:12px 16px}
+.editor-shell .canvas-heading {min-height:56px;padding:0 2px 10px}
+.editor-shell .canvas-heading strong {font-size:13px;font-weight:550}
+.editor-shell .pe-stage {border-radius:9px;background:#e9edf2}
+.editor-shell .pe-bar {min-height:46px;background:#fff;padding:7px 12px;gap:8px;flex-wrap:wrap}
+.editor-shell .pe-bar-title {margin-right:auto;font-size:11px;font-weight:500}
+.editor-shell .pe-canvas {background:#e9edf2;padding:20px}
+.editor-shell .pe-phone {border-radius:5px;box-shadow:0 3px 18px #23334818}
+.editor-shell .canvas-footer {padding-top:10px}
+.insert-backdrop .insert-dialog,.insert-backdrop .rules-dialog,.review-backdrop .review-window {border:1px solid #dce2e9;border-radius:10px;box-shadow:0 24px 80px #14223935}
+@media(min-width:1700px){.editor-shell .workspace-brand{max-width:280px}}
