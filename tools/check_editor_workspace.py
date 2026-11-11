@@ -7,6 +7,7 @@ from pathlib import Path
 import argparse
 import json
 import re
+import time
 
 from playwright.sync_api import sync_playwright, expect, Error
 
@@ -35,6 +36,8 @@ def main():
         held_avatars = []
         page = context.new_page()
         errors = []
+        html_requests=[]
+        page.on('request',lambda request:html_requests.append(request.url) if request.url.endswith('/html') else None)
         page.on('pageerror', lambda error: errors.append(str(error)))
         try:
             page.goto(args.url + '/#/select/' + original_id)
@@ -53,6 +56,34 @@ def main():
             page.get_by_role('button', name='↶ 撤销').click()
             page.wait_for_timeout(600)
             expect(page.frame_locator('iframe.pe-frame.is-front').locator('[data-scene]:visible')).to_have_count(1, timeout=30000)
+            # Editing reuses the ready document: typing must not re-fetch HTML.
+            expect(page.locator('.workspace-header')).not_to_contain_text('报告总览')
+            initial_requests=len(html_requests)
+            title.fill('Runtime reuse check'); title.blur()
+            expect(page.frame_locator('iframe.pe-frame.is-front').locator('[data-scene]:visible')).to_contain_text('Runtime reuse check')
+            assert len(html_requests)==initial_requests
+            title.fill(baseline_title);title.blur()
+            rank_index=next(i for i,scene in enumerate(api.get(args.url+'/api/analysis/'+original_id+'/scene').json()['scenes']) if any(m.get('module')=='msg-count' for m in scene['modules']))
+            page.locator('.outline-screen').nth(rank_index).click()
+            initial=inspector.get_by_label('首屏显示条数',exact=True)
+            expanded=inspector.get_by_label('展开后最多显示',exact=True)
+            initial.fill('2');initial.blur();expanded.fill('8');expanded.blur()
+            rank_frame=page.frame_locator('iframe.pe-frame.is-front')
+            expect(rank_frame.locator('[data-scene]:visible .podium-person')).to_have_count(2)
+            expect(rank_frame.locator('[data-scene]:visible .chart-data-details summary')).to_contain_text('8')
+            initial.fill('4');initial.blur()
+            expect(rank_frame.locator('[data-scene]:visible .podium-person, [data-scene]:visible .portrait-rank')).to_have_count(4)
+            expect(rank_frame.locator('[data-scene]:visible .chart-data-details summary')).to_contain_text('8')
+            expanded.fill('5');expanded.blur()
+            expect(rank_frame.locator('[data-scene]:visible .chart-data-details summary')).to_contain_text('5')
+            expect(rank_frame.locator('[data-scene]:visible .podium-person, [data-scene]:visible .portrait-rank')).to_have_count(4)
+            initial.fill('6');initial.blur();expanded.fill('20');expanded.blur()
+            page.get_by_role('button',name='放大预览',exact=True).click()
+            large=page.get_by_role('dialog',name='放大预览',exact=True)
+            large.get_by_role('button',name='宽屏阅读',exact=True).click()
+            expect(large.locator('iframe')).to_have_css('width','720px')
+            large.get_by_role('button',name='关闭',exact=True).click()
+            page.locator('.outline-screen').first.click()
             page.get_by_role('button', name='交互试读', exact=True).click()
             # CSS zoom on the iframe confuses Playwright's viewport hit test
             # for fixed controls; exercise the theme's native action directly.
@@ -109,6 +140,7 @@ def main():
 
             page.get_by_role('button', name='个人报告', exact=True).click()
             expect(page.locator('.outline-entry')).to_have_count(9)
+            expect(page.frame_locator('iframe.pe-frame.is-front').locator('[data-scene]:visible h1')).to_contain_text(first['roster'][0]['name'])
             person_title = inspector.locator('input[type=text]').first
             person_title.fill('Personal layout survives')
             person_title.blur()
@@ -174,7 +206,7 @@ def main():
                 expect(review.locator('tbody tr')).to_have_count(100)
                 page.screenshot(path=str(output / 'editor-review-real.png'))
             assert not errors, errors
-            print(json.dumps({'ok': True, 'checks': ['history', 'move', 'remove', 'insertion preview/cancel/confirm',
+            print(json.dumps({'ok': True, 'checks': ['runtime reuse', 'independent initial/expanded counts', 'large preview', 'history', 'move', 'remove', 'insertion preview/cancel/confirm',
                 'independent personal layout', 'review candidates and marks', 'member/word reanalysis',
                 'layout preservation', 'Drop export', 'desktop geometry'], 'pageErrors': errors}))
         finally:

@@ -1,253 +1,3 @@
-// 报告页面的展示模型，由 Analysis 与只读视图组装。
-
-export interface TimeRange {
-  start?: string
-  end?: string
-  start_ms?: number
-  end_ms?: number
-  days?: number
-}
-
-export interface FilterInfo {
-  totalInput?: number
-  kept?: number
-  textMessages?: number
-  textlessKept?: number
-  droppedTotal?: number
-  dropped?: Record<string, number>
-}
-
-export interface IdentityInfo {
-  senders?: number
-  multi_card_count?: number
-  merged_identities?: unknown[]
-  raw_multi_card_uins?: string[]
-  renamed_nicknames?: string[]
-  null_uin_messages?: number
-  name_backfilled?: number
-  no_identity_messages?: number
-}
-
-export interface ResourceStats {
-  files?: number
-  images?: number
-  bytes?: number
-  [key: string]: unknown
-}
-
-export interface PrivacyInfo {
-  mode?: string
-  hidden?: string[]
-  anonymized_senders?: number
-  stripped_avatars?: number
-  stripped_filenames?: number
-  coarsened_times?: number
-}
-
-export interface Meta {
-  group_name?: string
-  group_id?: string
-  group_avatar?: string
-  title?: string
-  exporter?: string
-  qce_version?: string
-  source_file?: string
-  source_bytes?: number
-  streamed?: boolean
-  time_range?: TimeRange
-  days?: number
-  total_messages?: number
-  input_messages?: number
-  analyzed_messages?: number
-  filter?: FilterInfo
-  identity?: IdentityInfo
-  timings?: Record<string, number>
-  generated_at?: string
-  top_n?: number
-  warnings?: string[]
-  resourceStats?: ResourceStats
-  avatar_bytes?: number
-  avatar_source_bytes?: number
-  privacy?: PrivacyInfo
-}
-
-export interface BoardEntry {
-  rank?: number
-  name?: string
-  uin?: string
-  sender_key?: string
-  value?: number
-  display?: string
-  message_count?: number
-  /**
-   * 这一行的文件名（只有少数榜有，比如 media.fileSize）。
-   * 它单独占一个键而不是拼进 display：隐私裁剪按**键名**抹它，
-   * 挤在 display 这种自由文本里就找不到了。
-   */
-  filename?: string
-}
-
-export interface ChainItem {
-  text?: string
-  count?: number
-  senders?: number
-  duration_s?: number
-  start?: string
-  initiator?: string
-  initiator_uin?: string
-  participants?: string[]
-  [key: string]: unknown
-}
-
-export interface MemeItem {
-  text?: string
-  count?: number
-  senders?: number
-  span_h?: number
-  days?: number
-  score?: number
-  verdict?: string
-  first?: string
-  last?: string
-  slots?: { left?: string[]; right?: string[] }
-  [key: string]: unknown
-}
-
-export interface BiggestFileItem {
-  name?: string
-  uin?: string
-  filename?: string
-  mb?: number
-  ts?: string
-  [key: string]: unknown
-}
-
-export type BoardItem = Record<string, unknown>
-
-export interface Board {
-  title?: string
-  unit?: string
-  /** 后端在用户真的改过标题时置 true —— 前端据此决定用 plan 里的标题还是回退到趣味名 */
-  customTitle?: boolean
-  entries?: BoardEntry[]
-  items?: BoardItem[]
-}
-
-export interface TopWord {
-  rank?: number
-  word?: string
-  freq?: number
-  length?: number
-  isSingleChar?: boolean
-  isEmoji?: boolean
-  topSender?: string
-  topSenderName?: string
-  sample?: string
-}
-
-export interface Sender {
-  key?: string
-  uin?: string
-  name?: string
-  title?: string
-  aliases?: string[]
-  group_cards?: string[]
-  nicknames?: string[]
-  remarks?: string[]
-  message_count?: number
-  analyzed_messages?: number
-  is_bot?: boolean
-}
-
-export interface Report {
-  analysis_id?: string
-  meta?: Meta
-  /**
-   * 分析项（207 项，键序 = 后端产出顺序）。**可选键** —— 老报告 / 没算过项级的
-   * 报告里根本没有这一段，缺键必须当成「没有榜单」而不是故障。
-   *
-   * 旧体系里的 `leaderboards`（24 个榜）已随 PLAN-207 整体下架：榜单只有一个
-   * 来源，就是这里每个 entry 的 payload。
-   */
-  blocks?: BlocksPayload
-  topWords?: TopWord[]
-  topWordsNoRepeat?: TopWord[]
-  topWordsNoRepeats?: TopWord[]
-  topWordsDedup?: TopWord[]
-  topWordsDeduped?: TopWord[]
-  topWordsExcludingRepeats?: TopWord[]
-  hourDistribution?: number[]
-  monthDistribution?: number[]
-  weekdayDistribution?: number[]
-  avatars?: Record<string, string>
-  senders?: Sender[]
-  [key: string]: unknown
-}
-
-/** 拼词建议：两个 token 总挨在一起，可能该合成一个词（/report/{id}/words 的 pairs）。 */
-export interface WordPair {
-  a?: string
-  b?: string
-  ab?: string
-  freq?: number
-  pmi?: number
-  h_left?: number
-  h_right?: number
-  len_a?: number
-  len_b?: number
-  both_multi?: boolean
-  func_risk?: boolean
-  examples?: string[]
-  score?: number
-}
-
-/* --------------------------------------------- 报告里的分析项（report.blocks） */
-// 契约在 app/view/blocks.py。报告顶层键 `blocks` = {order, items}：
-// `order` 是展示顺序（**唯一真源**，别自己排序），`items` 是 id → 条目。
-// 每个条目的行数据放在 payload 里，槽位由 prim 决定（后端 ROW_SLOTS）：
-// rank/person → rows、dist → bins、series → points、calendar → cells、
-// cloud → words、graph → nodes、pairs → pairs。
-
-/** 一个分析项条目。title / unit 只在**用户改过**时才出现（后端落在条目上）。 */
-export interface BlockItem {
-  id: string
-  /** 后端的中性 label（「按消息条数」）—— 没配趣味名时直接拿它当标题 */
-  name: string
-  /** 12 原语之一 */
-  prim: string
-  desc?: string
-  /** group / person / both */
-  scope?: string
-  /** 这一项要不要挂进「榜单」区（后端声明字段，原样透传） */
-  attach?: boolean
-  tier?: string
-  /** 18 个设计单元之一 */
-  designUnit?: string
-  /** 用户改过的标题（plan 里有 title 才有） */
-  title?: string
-  /** 用户改过的单位 */
-  unit?: string
-  payload?: Record<string, unknown>
-}
-
-/** report.blocks 的整份载荷。**缺这个键 = 这份报告没算过项级**，不是故障。 */
-export interface BlocksPayload {
-
-  order: string[]
-  items: Record<string, BlockItem>
-  /** 单项失败只记在这里，不拖垮整份报告 */
-  errors?: Record<string, string>
-}
-
-export interface BoardView {
-  key: string
-  title: string
-  unit: string
-  kind: 'entries' | 'chain' | 'meme' | 'biggest_file' | 'unknown'
-  entries: BoardEntry[]
-  items: BoardItem[]
-}
-
 /* ------------------------------------------------------- 版式方案（plan）数据契约 */
 // 契约在 app/compose/expand.py。
 // plan 是**用户对主题默认版式的改动记录**，不是数据筛选器：
@@ -383,6 +133,7 @@ export interface ThemeGroup {
 
 /** 主题声明的一个自定义选项。七种类型封死，不许放函数名或代码。 */
 export interface ThemeOption {
+  section?: 'content' | 'appearance';
   type: 'text' | 'longtext' | 'number' | 'range' | 'bool' | 'select' | 'color';
   label: string;
   default?: unknown;
@@ -421,6 +172,11 @@ export interface InstanceOutline {
 
 /** 屏树里的一个模块实例（已解析完：画哪一项、有哪些可调值）。 */
 export interface LayoutInstance {
+  name?: string;
+  payload?: Record<string,unknown>;
+  inputs?: Record<string,Record<string,unknown>>;
+  slot?: string;
+  slotIndex?: number;
   module: string;
   tier: 'full' | 'half' | 'third';
   /** 这一块画的分析项 id；装饰模块为空串 */
@@ -479,6 +235,8 @@ export interface PrimCapability {
 
 /** POST /api/analysis/{id}/scene 的返回。 */
 export interface LayoutResult {
+  scope: 'group' | 'person';
+  member: string | null;
   theme: string;
   mode: 'default' | 'custom';
   /**
@@ -497,8 +255,6 @@ export interface LayoutResult {
 
 /* ----------------------------------------------------- 分析项目录（GET /api/blocks） */
 // 契约在 app/view/blocks.py：207 项 / 23 域，前端不硬编码任何一项。
-// defaultOn 属于**规格**（不属于 plan）：没被 plan 记录过的项永远按它走，
-// 所以将来改默认值不会把用户表过态的选择悄悄改掉。
 
 /** 一个分析项的规格行。 */
 export interface BlockSpec {
@@ -578,135 +334,4 @@ export interface ParamsPayload {
   /** 存过的「我的默认」 */
   saved: Record<string, unknown>
   total: number
-}
-
-/* ---------------------------------------------------------- 个人页视图模型 */
-// 由当前个人视图组装页面卡片：items 是分析项定义，cells 是该成员的格子。
-// cells 是每列的值；单卡接口把这个人那一格切出来，顺带把名次现算好（rank / of / avg）。
-//**名次不落盘**：它由「整列 + items[].sort」唯一决定，存下来就是第二真源。
-
-/** 一项的列定义。unit / note 取自对应报告块的 payload，块不存在就是空串。 */
-export interface PersonSpec {
-  id: string
-  name: string
-  unit: string
-  prim: string
-  scope: string
-  domain: string
-  /** 域的中文名（21 个域，直接拿来当分区标题） */
-  domain_name: string
-  tier: string
-  /** 名次口径：desc / asc / absdesc / none（none = 不排名，v 恒为 null） */
-  sort: string
-  /** 门槛：有值的人数不到它就不给值（null = 数据不足） */
-  minN: number
-  desc: string
-  note: string
-}
-
-/** 单卡里的一格：已按 pid 切好，并带上现算的名次。 */
-export interface PersonCell {
-  id: string
-  /** 值。null = 数据不足（样本不够或该项不排名），0 = 在这群里还没出现过 */
-  v: number | null
-  /** 名次（1 起）。并列共享名次、下一名跳号；v 是 null 或 sort=none 时没有 */
-  rank?: number
-  /** 分母：这一列有值的人数（不是全群人数） */
-  of?: number
-  /** 全群均值（只算有值的格）。整列全 null 时没有 */
-  avg?: number
-  /** 样本量：只有设了 minN 的项才有这一列 */
-  n?: number | null
-  /** 展示文案：只在 fmt 与 fmt_num 不同的时候才给 */
-  d?: string | null
-  /** 短标识：伙伴名、字形、包号、时段……最多三个键 */
-  x?: Record<string, unknown>
-}
-
-/** 全群发言条数名次。 */
-export interface PersonVolume {
-  rank: number
-  /** 全群多少人参与排名 */
-  of: number
-  value: number
-  display: string
-}
-
-/** 名单里的一行：只够画一个可点的入口。 */
-export interface PersonEntry {
-  avatarUrl?: string
-  avatarRef?: string
-  /** 切片里的下标，同时是 cells 里 x 的键 */
-  pid: string
-  /** 寻址地址（明文 uin / 假名 key / hmac 摘要，随隐私档变） */
-  address: string
-  name: string
-  uin: string
-  /** 发言条数 */
-  count: number
-}
-
-/** 切片里的人（单卡接口给全，名单接口只给 PersonEntry 那五个字段）。 */
-export interface PersonRow {
-  avatarUrl?: string
-  avatarRef?: string
-  address: string
-  key: string
-  uin: string
-  name: string
-  aliases: string[]
-  /** 发言条数 */
-  messages: number
-  /** 占全群的比例（0~1，四位小数） */
-  share: number
-  volume_rank?: PersonVolume | null
-}
-
-/** 每人的作息向量：24 小时 + 7 天。算不出来的人没有这一块（后端整条丢掉）。 */
-export interface PersonShape {
-  /** 24 个整数，下标就是小时 */
-  hour: number[]
-  /** 7 个整数，下标 0 = 周一 */
-  week: number[]
-}
-
-export interface PersonGroup {
-  name?: string
-  id?: string
-  title?: string
-  range?: Record<string, unknown>
-  total_messages?: number
-  input_messages?: number
-  analyzed_messages?: number
-  people?: number
-  days?: number
-}
-
-/** 群级项的原始 payload（42 项，形状与 report.blocks.items[id].payload 一致）。 */
-export type PersonGroupItems = Record<string, Record<string, unknown>>
-
-export interface PersonList {
-  report_id: string
-  /** 这份报告用哪种寻址（uin / key / hmac） */
-  addressing: string
-  count: number
-  group: PersonGroup
-  persons: PersonEntry[]
-}
-
-export interface PersonDetail {
-  report_id: string
-  addressing: string
-  group: PersonGroup
-  person: PersonRow
-  /** 165 项的列定义 */
-  items: PersonSpec[]
-  /** 这个人的 165 个格子（与 items 一一对应，v 是 null 也照给） */
-  cells: PersonCell[]
-  /** 群级视角（42 项） */
-  group_items: PersonGroupItems
-  /** 作息向量；老切片没有这个字段，所以可选 */
-  shape?: PersonShape | null
-  //: 只有 lookup（按号码查）会回它 —— 那时地址是服务端算出来的，前端得知道
-  address?: string
 }

@@ -595,6 +595,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -638,6 +648,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -681,6 +701,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -724,6 +754,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -767,6 +807,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -810,6 +860,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -853,6 +913,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -896,6 +966,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -939,6 +1019,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -1007,6 +1097,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -1205,6 +1305,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -1323,6 +1433,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -1441,6 +1561,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -1559,6 +1689,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -1627,6 +1767,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -1670,6 +1820,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -1713,6 +1873,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -1756,6 +1926,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -1799,6 +1979,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -1842,6 +2032,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -1885,6 +2085,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -1928,6 +2138,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -1971,6 +2191,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -2014,6 +2244,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -2057,6 +2297,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -2100,6 +2350,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -2143,6 +2403,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -2186,6 +2456,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -2229,6 +2509,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -2272,6 +2562,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -2315,6 +2615,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -2358,6 +2668,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -2401,6 +2721,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -2444,6 +2774,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -2487,6 +2827,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -2530,6 +2880,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -2573,6 +2933,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -2616,6 +2986,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -2659,6 +3039,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -2836,6 +3226,16 @@
           "type": "longtext",
           "label": "默认版式引导文案",
           "default": ""
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -2879,6 +3279,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -2922,6 +3332,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -2965,6 +3385,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3008,6 +3438,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3051,6 +3491,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3094,6 +3544,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3137,6 +3597,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3180,6 +3650,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3223,6 +3703,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3266,6 +3756,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3309,6 +3809,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3352,6 +3862,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3395,6 +3915,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3438,6 +3968,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3556,6 +4096,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3599,6 +4149,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3642,6 +4202,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3685,6 +4255,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3728,6 +4308,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3771,6 +4361,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3814,6 +4414,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3857,6 +4467,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3900,6 +4520,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -3943,6 +4573,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4061,6 +4701,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4104,6 +4754,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4147,6 +4807,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4190,6 +4860,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4233,6 +4913,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4276,6 +4966,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4319,6 +5019,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4362,6 +5072,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4405,6 +5125,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4448,6 +5178,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4491,6 +5231,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4534,6 +5284,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4577,6 +5337,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4620,6 +5390,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4663,6 +5443,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4706,6 +5496,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4749,6 +5549,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4792,6 +5602,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4835,6 +5655,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4878,6 +5708,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4921,6 +5761,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -4964,6 +5814,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -5007,6 +5867,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -5050,6 +5920,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -5141,6 +6021,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -5227,6 +6117,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -5313,6 +6213,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -5524,6 +6434,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -5567,6 +6487,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -5610,6 +6540,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -5653,6 +6593,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -5696,6 +6646,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -5739,6 +6699,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -5782,6 +6752,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -5869,6 +6849,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -5912,6 +6902,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -5955,6 +6955,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -5998,6 +7008,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -6041,6 +7061,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -6084,6 +7114,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -6127,6 +7167,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -6170,6 +7220,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -6213,6 +7273,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -6256,6 +7326,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -6299,6 +7379,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -6342,6 +7432,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -6385,6 +7485,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -6428,6 +7538,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -6471,6 +7591,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -6557,6 +7687,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -6643,6 +7783,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -6729,6 +7879,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -6815,6 +7975,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -6901,6 +8071,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -6944,6 +8124,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -6987,6 +8177,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -7030,6 +8230,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -7073,6 +8283,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -7116,6 +8336,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -7159,6 +8389,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -7202,6 +8442,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -7245,6 +8495,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -7288,6 +8548,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -7331,6 +8601,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -7374,6 +8654,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -7417,6 +8707,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -7766,6 +9066,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -7809,6 +9119,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -7927,6 +9247,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -8013,6 +9343,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -8210,6 +9550,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -8253,6 +9603,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -8296,6 +9656,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -8339,6 +9709,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -8629,6 +10009,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -8747,6 +10137,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -8815,6 +10215,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -8933,6 +10343,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -9020,6 +10440,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -9063,6 +10493,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -9106,6 +10546,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -9149,6 +10599,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -9192,6 +10652,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -9235,6 +10705,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -9278,6 +10758,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -9321,6 +10811,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -9364,6 +10864,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -9407,6 +10917,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -9450,6 +10970,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -9493,6 +11023,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -9536,6 +11076,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -9579,6 +11129,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -9622,6 +11182,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -9690,6 +11260,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -9937,6 +11517,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -9980,6 +11570,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -10023,6 +11623,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -10066,6 +11676,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -10109,6 +11729,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -10152,6 +11782,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -10220,6 +11860,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -10343,6 +11993,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -10541,6 +12201,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -10584,6 +12254,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -10627,6 +12307,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -10670,6 +12360,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -10788,6 +12488,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -10981,6 +12691,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -11099,6 +12819,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -11217,6 +12947,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -11335,6 +13075,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -11408,6 +13158,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -11476,6 +13236,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -11519,6 +13289,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -11562,6 +13342,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -11610,6 +13400,16 @@
           "type": "longtext",
           "label": "默认版式引导文案",
           "default": ""
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -11653,6 +13453,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -11696,6 +13506,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -11739,6 +13559,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -11782,6 +13612,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -11900,6 +13740,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -12018,6 +13868,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -12061,6 +13921,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -12104,6 +13974,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -12152,6 +14032,16 @@
           "type": "longtext",
           "label": "默认版式引导文案",
           "default": ""
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -12195,6 +14085,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -12238,6 +14138,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -12281,6 +14191,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -12324,6 +14244,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -12442,6 +14372,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -12485,6 +14425,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -12528,6 +14478,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -12571,6 +14531,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -12689,6 +14659,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -12732,6 +14712,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -12775,6 +14765,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -12818,6 +14818,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -12861,6 +14871,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -12904,6 +14924,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -12947,6 +14977,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -13065,6 +15105,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -13108,6 +15158,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -13151,6 +15211,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -13194,6 +15264,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -13280,6 +15360,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -13323,6 +15413,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -13366,6 +15466,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -13409,6 +15519,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -13452,6 +15572,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -13520,6 +15650,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -13638,6 +15778,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -13681,6 +15831,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -13729,6 +15889,16 @@
           "type": "longtext",
           "label": "默认版式引导文案",
           "default": ""
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -13772,6 +15942,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -13815,6 +15995,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -13858,6 +16048,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -13901,6 +16101,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14019,6 +16229,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14137,6 +16357,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14185,6 +16415,16 @@
           "type": "longtext",
           "label": "默认版式引导文案",
           "default": ""
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14228,6 +16468,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14271,6 +16521,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14314,6 +16574,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14357,6 +16627,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14400,6 +16680,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14443,6 +16733,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14486,6 +16786,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14529,6 +16839,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14572,6 +16892,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14615,6 +16945,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14658,6 +16998,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14701,6 +17051,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14744,6 +17104,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14787,6 +17157,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14830,6 +17210,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14873,6 +17263,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14916,6 +17316,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -14959,6 +17369,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -15002,6 +17422,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -15045,6 +17475,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -15088,6 +17528,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -15131,6 +17581,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -15174,6 +17634,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -15292,6 +17762,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -15410,6 +17890,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -15453,6 +17943,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -15496,6 +17996,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -15539,6 +18049,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -15582,6 +18102,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -15625,6 +18155,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -15818,6 +18358,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -15861,6 +18411,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -15904,6 +18464,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -15947,6 +18517,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -16033,6 +18613,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -16076,6 +18666,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -16119,6 +18719,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -16162,6 +18772,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -16205,6 +18825,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -16248,6 +18878,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -16291,6 +18931,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -16359,6 +19009,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -16445,6 +19105,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -16563,6 +19233,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -16631,6 +19311,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -16699,6 +19389,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -16767,6 +19467,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -16890,6 +19600,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -17008,6 +19728,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -17081,6 +19811,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -17149,6 +19889,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -17222,6 +19972,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -17295,6 +20055,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -17363,6 +20133,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -17406,6 +20186,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -17449,6 +20239,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -17492,6 +20292,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -17535,6 +20345,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -17578,6 +20398,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -17621,6 +20451,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -17664,6 +20504,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -17707,6 +20557,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -17750,6 +20610,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -17793,6 +20663,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -17836,6 +20716,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -17879,6 +20769,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -17922,6 +20822,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -17965,6 +20875,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -18008,6 +20928,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -18051,6 +20981,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -18094,6 +21034,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -18137,6 +21087,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -18180,6 +21140,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -18223,6 +21193,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -18266,6 +21246,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -18309,6 +21299,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -18352,6 +21352,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -18395,6 +21405,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -18438,6 +21458,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -18506,6 +21536,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -18549,6 +21589,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -18592,6 +21642,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -18635,6 +21695,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -18678,6 +21748,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -18721,6 +21801,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -18764,6 +21854,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -18832,6 +21932,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -18923,6 +22033,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -19014,6 +22134,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -19100,6 +22230,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -19168,6 +22308,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -19211,6 +22361,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -19254,6 +22414,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -19297,6 +22467,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -19340,6 +22520,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -19383,6 +22573,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -19426,6 +22626,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -19469,6 +22679,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -19512,6 +22732,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -20155,6 +23385,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -20273,6 +23513,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -20341,6 +23591,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -20409,6 +23669,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -20527,6 +23797,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -20613,6 +23893,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -20731,6 +24021,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -20849,6 +24149,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -20967,6 +24277,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -21085,6 +24405,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -21203,6 +24533,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -21321,6 +24661,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -21439,6 +24789,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -21557,6 +24917,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {
@@ -21719,6 +25089,16 @@
               "label": "紧凑"
             }
           ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
         }
       },
       "data": {

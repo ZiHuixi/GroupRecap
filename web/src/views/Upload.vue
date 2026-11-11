@@ -4,11 +4,11 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { type PrivacyMode, type ProgressEvent } from '../api/progress'
-import { cancelAnalysis, deleteAnalysis, fetchAnalyses, fetchAnalysisCatalog, fetchAnalysisReport, startAnalysis, streamAnalysisProgress } from '../api/analysis'
+import { cancelAnalysis, deleteAnalysis, fetchAnalyses, fetchAnalysisCatalog, startAnalysis, streamAnalysisProgress } from '../api/analysis'
 import { fetchParamSchema } from '../api/params'
 import ItemParametersBox from '../components/edit/ItemParametersBox.vue'
 //: reportId 特意跟 store 里的同名 ref 区分开：本地这个只记「这次上传产生的 id」。
-import { settings, setReport, groupName, dataSource, totalMessages, reportId as storeReportId } from '../store'
+import { settings } from '../store'
 import { bytes, num } from '../lib/format'
 import type { AnalysisParameters, InputSettings, ItemParams, JsonValue, ParameterSpec } from '../types/analysis'
 
@@ -191,8 +191,7 @@ async function openHistory(item: HistoryItem) {
   busy.value = true
   errorMsg.value = ''
   try {
-    const report = await fetchAnalysisReport(item.id)
-    await openReport(report, 'api', item.id)
+    await router.push('/select/' + encodeURIComponent(item.id))
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -245,25 +244,6 @@ function onProgress(evt: ProgressEvent) {
     errorMsg.value = String(evt.error)
     busy.value = false
   }
-}
-
-type Destination = 'report' | 'analyze'
-
-//: dest 决定分析完之后落到哪一页：
-//: 「analyze」= 刚跑完分析的这次（去看这一轮全量算出了什么，然后去取舍）；
-//: 「report」= 打开一份既有 Analysis 并看成品。
-async function openReport(
-  report: any,
-  source: 'upload' | 'api',
-  id = '',
-  dest: Destination = 'report'
-) {
-  setReport(report, source, id)
-  progress.value = 1
-  stage.value = '完成'
-  if (!id) throw new Error('分析没有返回 ID')
-  const encoded = encodeURIComponent(id)
-  await router.push((dest === 'analyze' ? '/analyze/' : '/report/') + encoded)
 }
 
 //: 历史列表里的「取舍」入口：不重新分析，直接进取舍页。
@@ -364,9 +344,8 @@ async function start() {
         stage.value = '取回报告'
         progress.value = Math.max(progress.value, 0.98)
         try {
-          const report = await fetchAnalysisReport(id)
           cancelStream = null
-          await openReport(report, 'api', id, 'analyze')
+          await router.push('/select/' + encodeURIComponent(id))
         } catch (err) {
           errorMsg.value = err instanceof Error ? err.message : String(err)
         } finally {
@@ -404,29 +383,12 @@ async function cancel() {
 }
 
 function openLast() {
-  //: 只有后端分析有 ID，可用于刷新后重新读取。
-  const id = dataSource.value === 'api' ? storeReportId.value : ''
-  void router.push(id ? '/report/' + encodeURIComponent(id) : '/report')
-}
-
-//: Report.vue 三级降级全失败时会 replace('/') 回来，并在 sessionStorage 里留一句话；
-//: 由上传页接手显示（前端只有 hash 路由，不往地址里拼 query）。
-const NOTICE_KEY = 'groupreport.notice'
-
-function takeNotice() {
-  try {
-    const text = sessionStorage.getItem(NOTICE_KEY)
-    if (!text) return
-    sessionStorage.removeItem(NOTICE_KEY)
-    warnings.value = [text]
-  } catch {
-    /* 隐私模式禁用了存储：没有提示可读，忽略即可 */
-  }
+  const item=history.value.find(item=>item.exists)
+  if(item)void openSelect(item)
 }
 
 onMounted(() => {
   void loadParams()
-  takeNotice()
   void loadHistory()
 })
 
@@ -434,7 +396,8 @@ onBeforeUnmount(() => {
   if (cancelStream) cancelStream()
 })
 
-const hasLast = computed(() => dataSource.value !== 'none')
+const lastAnalysis=computed(()=>history.value.find(item=>item.exists))
+const hasLast=computed(()=>!!lastAnalysis.value)
 </script>
 
 <template>
@@ -585,7 +548,7 @@ const hasLast = computed(() => dataSource.value !== 'none')
           打开上次的报告
         </button>
         <span v-if="hasLast && !busy" class="tiny muted">
-          当前：{{ groupName }}<template v-if="totalMessages"> · {{ num(totalMessages) }} 条</template>
+          当前：{{ lastAnalysis?.groupName }}<template v-if="lastAnalysis?.totalMessages"> · {{ num(lastAnalysis.totalMessages) }} 条</template>
         </span>
       </div>
     </section>
@@ -641,7 +604,7 @@ const hasLast = computed(() => dataSource.value !== 'none')
             title="不重新分析，直接选择要导出的内容"
             @click="openSelect(item)"
           >
-            取舍
+            编辑
           </button>
           <button
             class="btn btn-sm btn-ghost history-del"
@@ -667,7 +630,7 @@ const hasLast = computed(() => dataSource.value !== 'none')
       </div>
       <div class="hint card">
         <h4>3 · 取舍与导出</h4>
-        <p>分析完先进取舍页挑要哪些分析项，再选一套报告模板导出单文件，随时发给群友。</p>
+        <p>分析完成后进入编辑器编排群聊与个人报告、校对数据，导出可上传静态托管的站点包。</p>
       </div>
     </section>
   </div>

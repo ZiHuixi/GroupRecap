@@ -118,7 +118,7 @@ function onSource(event: Event) {
 
 const canData = computed(
   () =>
-    canSource.value || hasCaption.value || !!limitSpan.value || canDrop.value || canRename.value
+    canSource.value || hasCaption.value || !!limitSpan.value || canDrop.value || canRename.value || contentOptions.value.length>0
 )
 
 /* ---------------------------------------------------------------- 外观（选项） */
@@ -135,7 +135,10 @@ const optionRows = computed<OptionRow[]>(() => {
   return Object.keys(schema).map((key) => ({ key, spec: schema[key] }))
 })
 
-const canLook = computed(() => optionRows.value.length > 0)
+const contentOptions = computed(()=>optionRows.value.filter(row=>row.spec.section==='content'))
+const appearanceOptions = computed(()=>optionRows.value.filter(row=>row.spec.section!=='content'))
+const activeOptions = computed(()=>activeTab.value==='data'?contentOptions.value:appearanceOptions.value)
+const canLook = computed(() => appearanceOptions.value.length > 0)
 
 /* ---------------------------------------------------------------- 本地草稿 */
 // 真值是 props（父组件重新解屏树后会回灌），这里只存「正在编辑的态」，
@@ -685,6 +688,106 @@ const sourceLabel = computed(() => {
       <div class="gp-body">
         <button v-if="instance?.source || Object.keys(module?.inputs || {}).length" class="btn btn-sm" type="button" @click="emit('review')">校对本项统计数据</button>
         <p v-if="canDrop" class="gp-hint">这里仅调整展示。隐藏的记录保留原统计名次，后续记录自动补位；识别错了的账号或词语请进入数据校对。</p>
+        <template v-if="activeOptions.length">
+          <div
+            v-for="row in activeOptions"
+            :key="row.key"
+            class="gp-field"
+            :class="{ 'gp-bool': row.spec.type === 'bool' }"
+          >
+            <span class="gp-label">{{ row.spec.label || row.key }}</span>
+
+            <input
+              v-if="row.spec.type === 'text'"
+              class="input"
+              type="text"
+              :aria-label="row.spec.label || row.key"
+              :value="textValue(row.key)"
+              @input="onOptionText(row.key, $event)"
+              @focus="onFocus('opt:' + row.key)"
+              @blur="onBlur('opt:' + row.key, $event)"
+            />
+
+            <textarea
+              v-else-if="row.spec.type === 'longtext'"
+              class="input gp-area"
+              rows="3"
+              :aria-label="row.spec.label || row.key"
+              :value="textValue(row.key)"
+              @input="onOptionText(row.key, $event)"
+              @focus="onFocus('opt:' + row.key)"
+              @blur="onBlur('opt:' + row.key, $event)"
+            ></textarea>
+
+            <input
+              v-else-if="row.spec.type === 'number'"
+              class="input"
+              type="number"
+              :min="row.spec.min"
+              :max="row.spec.max"
+              :step="row.spec.step"
+              :aria-label="row.spec.label || row.key"
+                :value="numberValue(row.key)"
+              @input="onOptionNumber(row.key, $event)"
+              @focus="onFocus('opt:' + row.key)"
+              @blur="onBlur('opt:' + row.key, $event)"
+            />
+
+            <div v-else-if="row.spec.type === 'range'" class="gp-limit">
+              <input
+                type="range"
+                class="gp-range"
+                :min="row.spec.min ?? 0"
+                :max="row.spec.max ?? 100"
+                :step="row.spec.step ?? 1"
+                :aria-label="row.spec.label || row.key"
+                :value="numberValue(row.key)"
+                @input="onOptionNumber(row.key, $event)"
+              />
+              <span class="gp-readout num">{{ numberValue(row.key) }}</span>
+            </div>
+
+            <label v-else-if="row.spec.type === 'bool'" class="gp-check">
+              <input type="checkbox" :checked="boolValue(row.key)" @change="onOptionBool(row.key, $event)" />
+              <span>{{ boolValue(row.key) ? '开' : '关' }}</span>
+            </label>
+
+            <select
+              v-else-if="row.spec.type === 'select'"
+              class="input"
+              :value="selectValue(row.key)"
+              @change="onOptionSelect(row.key, $event)"
+            >
+              <option v-for="choice in row.spec.choices ?? []" :key="choice.value" :value="choice.value">
+                {{ choice.label || choice.value }}
+              </option>
+            </select>
+
+            <div v-else-if="row.spec.type === 'color'" class="gp-color">
+              <input
+                type="color"
+                class="gp-swatch"
+                :value="colorValue(row.key)"
+                @input="onOptionColor(row.key, $event)"
+                @focus="onFocus('opt:' + row.key)"
+                @blur="onBlur('opt:' + row.key, $event)"
+              />
+              <input
+                class="input"
+                type="text"
+                :aria-label="row.spec.label || row.key"
+              :value="textValue(row.key)"
+                @input="onOptionText(row.key, $event)"
+                @focus="onFocus('opt:' + row.key)"
+                @blur="onBlur('opt:' + row.key, $event)"
+              />
+            </div>
+
+            <p v-if="row.spec.hint" class="gp-hint">{{ row.spec.hint }}</p>
+          </div>
+        </template>
+
+
         <!-- 数据页：只画 capability 开出来的操作，顺序固定 caption / limit / drop / rename -->
         <template v-if="activeTab === 'data' && canData">
           <label v-if="canSource" class="gp-field">
@@ -725,7 +828,7 @@ const sourceLabel = computed(() => {
           </label>
 
           <div v-if="limitSpan" class="gp-field">
-            <span class="gp-label">显示条数</span>
+            <span class="gp-label">展开后最多显示</span>
             <div class="gp-limit">
               <input
                 type="range"
@@ -742,6 +845,7 @@ const sourceLabel = computed(() => {
                 :min="limitSpan.min"
                 :max="limitSpan.max"
                 step="1"
+                aria-label="展开后最多显示"
                 :value="limitText"
                 @input="onLimitTyped"
                 @focus="onFocus('limit')"
@@ -789,101 +893,7 @@ const sourceLabel = computed(() => {
         </template>
 
         <!-- 外观页：只画主题声明过的选项，类型七选一 -->
-        <template v-else-if="activeTab === 'look' && canLook">
-          <div
-            v-for="row in optionRows"
-            :key="row.key"
-            class="gp-field"
-            :class="{ 'gp-bool': row.spec.type === 'bool' }"
-          >
-            <span class="gp-label">{{ row.spec.label || row.key }}</span>
-
-            <input
-              v-if="row.spec.type === 'text'"
-              class="input"
-              type="text"
-              :value="textValue(row.key)"
-              @input="onOptionText(row.key, $event)"
-              @focus="onFocus('opt:' + row.key)"
-              @blur="onBlur('opt:' + row.key, $event)"
-            />
-
-            <textarea
-              v-else-if="row.spec.type === 'longtext'"
-              class="input gp-area"
-              rows="3"
-              :value="textValue(row.key)"
-              @input="onOptionText(row.key, $event)"
-              @focus="onFocus('opt:' + row.key)"
-              @blur="onBlur('opt:' + row.key, $event)"
-            ></textarea>
-
-            <input
-              v-else-if="row.spec.type === 'number'"
-              class="input"
-              type="number"
-              :min="row.spec.min"
-              :max="row.spec.max"
-              :step="row.spec.step"
-              :value="numberValue(row.key)"
-              @input="onOptionNumber(row.key, $event)"
-              @focus="onFocus('opt:' + row.key)"
-              @blur="onBlur('opt:' + row.key, $event)"
-            />
-
-            <div v-else-if="row.spec.type === 'range'" class="gp-limit">
-              <input
-                type="range"
-                class="gp-range"
-                :min="row.spec.min ?? 0"
-                :max="row.spec.max ?? 100"
-                :step="row.spec.step ?? 1"
-                :value="numberValue(row.key)"
-                @input="onOptionNumber(row.key, $event)"
-              />
-              <span class="gp-readout num">{{ numberValue(row.key) }}</span>
-            </div>
-
-            <label v-else-if="row.spec.type === 'bool'" class="gp-check">
-              <input type="checkbox" :checked="boolValue(row.key)" @change="onOptionBool(row.key, $event)" />
-              <span>{{ boolValue(row.key) ? '开' : '关' }}</span>
-            </label>
-
-            <select
-              v-else-if="row.spec.type === 'select'"
-              class="input"
-              :value="selectValue(row.key)"
-              @change="onOptionSelect(row.key, $event)"
-            >
-              <option v-for="choice in row.spec.choices ?? []" :key="choice.value" :value="choice.value">
-                {{ choice.label || choice.value }}
-              </option>
-            </select>
-
-            <div v-else-if="row.spec.type === 'color'" class="gp-color">
-              <input
-                type="color"
-                class="gp-swatch"
-                :value="colorValue(row.key)"
-                @input="onOptionColor(row.key, $event)"
-                @focus="onFocus('opt:' + row.key)"
-                @blur="onBlur('opt:' + row.key, $event)"
-              />
-              <input
-                class="input"
-                type="text"
-                :value="textValue(row.key)"
-                @input="onOptionText(row.key, $event)"
-                @focus="onFocus('opt:' + row.key)"
-                @blur="onBlur('opt:' + row.key, $event)"
-              />
-            </div>
-
-            <p v-if="row.spec.hint" class="gp-hint">{{ row.spec.hint }}</p>
-          </div>
-        </template>
-
-        <p v-else class="gp-empty">这一处没有可调的值。</p>
+        <p v-if="!canData && !canLook" class="gp-empty">这一处没有可调的值。</p>
       </div>
 
       <footer class="gp-foot">

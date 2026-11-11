@@ -1,7 +1,7 @@
 // 版式（plan）的前端纯函数层。后端契约在 app/compose/expand.py。
 //
 // 这一层只做「内存里的版式树怎么改」，不做请求、不碰 DOM、不认识任何具体模块 id。
-// 组件拿它改完直接 POST /api/plan/{id} 存盘、POST /api/layout/{id} 要新屏树。
+// 组件拿它改完直接 PUT /api/plans/{id} 存盘、POST /api/analysis/{id}/scene 要新屏树。
 //
 // 三种编辑目标，改动落在三处（§5.3）：
 //   default 模式 —— 只写 overrides（按实例 id 定位），结构不动，所以能继续吃主题升级
@@ -14,7 +14,6 @@
 // 所以这里按分段精确归组，不与相邻的别的段混在一起。
 
 import type {
-  BoardEntry,
   LayoutScene,
   MotionSpec,
   Plan,
@@ -26,9 +25,6 @@ import type {
   PlanSlot
 } from '../types'
 
-/** 记住编辑计划的本地键。 */
-export const REMEMBER_KEY = 'groupreport.plan'
-
 /** 与后端对齐的上限（layout.py 的 MAX_SCENES / MAX_DEPTH / MAX_SLOT_MODULES）。 */
 export const MAX_SCENES = 120
 export const MAX_DEPTH = 3
@@ -36,20 +32,6 @@ export const MAX_SLOT_MODULES = 4
 
 /** 各档位的槽数（layout.py 的 SLOTS）。 */
 export const SLOTS: Record<string, number> = { full: 1, half: 2, third: 3 }
-
-/**
- * 一行的 plan 地址：与后端 values.py 的 ROW_KEY_FIELDS 同一条退化链
- * （key → sender_key → uin → name → label → word → x）。
- */
-export function rowKey(row: BoardEntry): string {
-  const raw = row as unknown as Record<string, unknown>
-  const fields = ['key', 'sender_key', 'uin', 'name', 'label', 'word', 'x']
-  for (const field of fields) {
-    const value = raw[field]
-    if (typeof value === 'string' && value) return value
-  }
-  return ''
-}
 
 /** 空 plan 的规范形状（layout.py 的 normalize_plan 对空输入给的就是这个）。 */
 export function emptyPlan(theme = ''): Plan {

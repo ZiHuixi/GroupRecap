@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { shutdownApp } from './api/settings'
-import { dataSource, groupName, report, reportId } from './store'
+import { reportId } from './store'
 
 const route = useRoute()
 const router = useRouter()
@@ -10,23 +10,11 @@ const router = useRouter()
 // 保留当前版本的 id；刷新或从取舍页进入名单时不能误开另一份报告。
 const currentId = computed(() => String(route.params.id || reportId.value || ''))
 const nav = computed(() => [
-  { name: 'upload', label: '上传', to: '/' },
-  { name: 'report', label: '报告', to: '/report' + (currentId.value ? '/' + encodeURIComponent(currentId.value) : '') },
-  { name: 'members', label: '成员', to: '/members' + (currentId.value ? '/' + encodeURIComponent(currentId.value) : '') },
+  { name: 'upload', label: '分析文件', to: '/' },
+  ...(currentId.value ? [{name:'select',label:'报告编辑器',to:'/select/'+encodeURIComponent(currentId.value)}] : []),
   { name: 'settings', label: '设置', to: '/settings' }
 ])
-
-//: 候选页与取舍页都属于「报告」这条线（同一份报告的不同阶段），
-//: 高亮跟着报告走，否则点进去顶部导航一个亮项都没有。
-const REPORT_ROUTES = new Set(['report', 'members', 'analyze', 'select'])
-
-const activeName = computed(() => {
-  if (REPORT_ROUTES.has(String(route.name ?? ''))) return 'report'
-  return String(route.name ?? '')
-})
-
-const hasData = computed(() => dataSource.value !== 'none' && !!report.value)
-
+const activeName = computed(() => String(route.name ?? ''))
 function go(to: string) {
   router.push(to)
 }
@@ -60,7 +48,7 @@ async function quit() {
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{'editor-shell':route.name==='select'}">
     <header class="topbar">
       <div class="wrap topbar-inner">
         <RouterLink to="/" class="brand">
@@ -78,8 +66,8 @@ async function quit() {
             </svg>
           </span>
           <span class="brand-text">
-            <strong>年度报告</strong>
-            <span class="brand-sub">{{ hasData ? groupName : 'QQ 群聊 · 本地渲染' }}</span>
+            <strong>GroupReport</strong>
+            <span class="brand-sub">{{route.name==='select'?'报告编辑工作台':'QQ 群聊报告'}}</span>
           </span>
         </RouterLink>
 

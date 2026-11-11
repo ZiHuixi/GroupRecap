@@ -1,5 +1,6 @@
 """Fill an instance from references without modifying analysis facts."""
 from copy import deepcopy
+import json
 
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.schemas import supports
@@ -9,7 +10,7 @@ from ..view.availability import has_payload
 from .manifest import LayoutError, accepts, source_ref
 
 
-def available(analysis, ref):
+def available(analysis, ref, cache=None):
     result = analysis.get("results", {}).get(ref["itemId"], {})
     measure = analysis.get("measures", {}).get(ref["itemId"], {}).get(ref["outputId"])
     if result.get("status") != "ok" or measure is None:
@@ -17,10 +18,24 @@ def available(analysis, ref):
     output = ITEMS_BY_ID[ref["itemId"]].outputs.get(ref["outputId"])
     if output is None or not supports(output, result.get("outputRevisions", {}).get(ref["outputId"])):
         return False
-    return has_payload(present(measure, output, analysis.get("roster", ())), output.prim)
+    return has_payload(_present(analysis, ref, {}, cache), output.prim)
 
 
-def paint(manifest, analysis, node, *, scope="group"):
+def _present(analysis, ref, ops, cache):
+    key = (ref["itemId"], ref["outputId"], json.dumps(ops, sort_keys=True, ensure_ascii=False))
+    cached = cache.get(key) if cache is not None else None
+    if cached is not None:
+        return cached
+    output = ITEMS_BY_ID[ref["itemId"]].outputs[ref["outputId"]]
+    value = present(analysis["measures"][ref["itemId"]][ref["outputId"]], output, analysis["roster"], ops=ops)
+    if cache is not None:
+        if len(cache) >= 256:
+            cache.pop(next(iter(cache), None), None)
+        cache[key] = value
+    return value
+
+
+def paint(manifest, analysis, node, *, scope="group", cache=None):
     module_id = node.get("module")
     module = manifest["modules"].get(module_id)
     if module is None:
@@ -39,14 +54,13 @@ def paint(manifest, analysis, node, *, scope="group"):
             if ops:
                 raise LayoutError("个人模块使用个人投影；请通过模块选项调整展示")
             return {"personalSource": ref["itemId"] + "::" + ref["outputId"], "prim": output.prim}
-        if not available(analysis, ref):
+        if not available(analysis, ref, cache):
             raise LayoutError(ITEMS_BY_ID[ref["itemId"]].name + "没有符合条件的展示结果，已略过")
         output = ITEMS_BY_ID[ref["itemId"]].outputs.get(ref["outputId"])
         state = analysis["results"][ref["itemId"]]
         if not supports(output, state.get("outputRevisions", {}).get(ref["outputId"])):
             raise LayoutError("分析输出结构不兼容，需要重新分析")
-        rendered = present(analysis["measures"][ref["itemId"]][ref["outputId"]], output,
-                           analysis["roster"], ops=ops)
+        rendered = _present(analysis, ref, ops, cache)
         return rendered
     if module.get("inputs"):
         instance["inputs"] = {alias: payload(source_ref(ref)) for alias, ref in module["inputs"].items()}
@@ -61,7 +75,7 @@ def paint(manifest, analysis, node, *, scope="group"):
                           for item in ITEMS_BY_ID.values() for output_id, output in item.outputs.items()
                           if (scope == "group" or output.subject == "person")
                           and accepts(module, {"itemId": item.id, "outputId": output_id}))
-            ref = next((ref for ref in candidates if scope == "person" or available(analysis, ref)), None)
+            ref = next((ref for ref in candidates if scope == "person" or available(analysis, ref, cache)), None)
             if ref is None:
                 raise LayoutError("模块没有可用的兼容输出")
         instance["source"] = ref["itemId"] + "::" + ref["outputId"]

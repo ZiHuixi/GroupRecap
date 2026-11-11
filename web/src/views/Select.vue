@@ -9,18 +9,20 @@ import PageEditor from '../components/edit/PageEditor.vue'
 import ReanalyzeBox from '../components/edit/ReanalyzeBox.vue'
 import TemplatePreview from '../components/edit/TemplatePreview.vue'
 import DataReview from '../components/edit/DataReview.vue'
+import { reportId as activeReportId } from '../store'
 import { DocumentHistory } from '../lib/history'
 import { fetchAnalysisPlan, saveAnalysisPlan } from '../api/plans'
 import { fetchLayout, fetchTemplateDetail, fetchTemplates } from '../api/templates'
 import { exportAnalysisReport } from '../api/export'
-import { fetchAnalysisReport, fetchBlocks } from '../api/analysis'
+import { fetchEditorData, fetchBlocks } from '../api/analysis'
+import type { EditorData } from '../api/analysis'
 import type { TemplateInfo } from '../api/templates'
 import { emptyPlan, normalizePlan, setOverride, toCustom } from '../lib/plan'
 import { sourceKey, sourceRef, } from '../lib/output-ref'
 import type { DragPayload } from '../components/edit/PageEditor.vue'
 import type {
   BlockCatalog, LayoutInstance, LayoutResult, LayoutScene, MotionSpec, Plan, PlanGroup, PlanNode, PlanScreen, PlanSlot,
-  PrimCapability, Report, ThemeCatalog, ThemeModule
+  PrimCapability, ThemeCatalog, ThemeModule
 } from '../types'
 
 const props = defineProps<{ id: string }>()
@@ -30,7 +32,7 @@ const reportId = computed(() => String(props.id || ''))
 
 const loading = ref(true)
 const error = ref('')
-const candidates = ref<Report | null>(null)
+const candidates = ref<EditorData | null>(null)
 
 
 /* ---------------------------------------------------------------- 主题与素材库 */
@@ -75,17 +77,8 @@ const layout = ref<LayoutResult | null>(null)
 const layoutError = ref('')
 const layoutBusy = ref(false)
 
-/**
- * 解版式的防抖。
- *
- * 旧实现 `watch(plan, …, {deep:true})` 直接调 —— 拖一次模块会触发十几次深变，
- * 每次都 POST /layout 全量重解。解一次虽是纯内存，但接口往返 + 屏树整个替换，
- * 下游 PageEditor 的 watch 跟着排队，画面就一直抖。**和存盘一样等 260ms**：
- * 手上的动作停下来了再解。
- *
- * 260 而不是 500：存盘晚一点无所谓，画面晚半秒才跟上会显得卡。
- */
-const LAYOUT_DEBOUNCE_MS = 260
+/** 合并连续输入与拖放，取消过期请求。预览复用此 Scene，避免再解析一次。 */
+const LAYOUT_DEBOUNCE_MS = 90
 let layoutTimer = 0
 let layoutAbort: AbortController | null = null
 
@@ -176,7 +169,7 @@ const gearInstance = computed<LayoutInstance | null>(() => {
   if (!scene || !hit || hit.slot < 0) return null
   return scene.modules[hit.slot] ?? null
 })
-const memberLabels = computed(()=>Object.fromEntries((candidates.value?.senders || []).map(m=>[m.key,m.name])))
+const memberLabels = computed(()=>Object.fromEntries((candidates.value?.roster || []).map(m=>[m.pid,m.name])))
 const gearCapability = computed<PrimCapability | null>(() => {
   const instance = gearInstance.value
   if (!instance) return null
@@ -661,9 +654,10 @@ async function load() {
   const templatesTask = loadTemplates()
   try {
     if (!id) throw new Error('地址里没有报告 id')
-    const [data, savedResult] = await Promise.all([fetchAnalysisReport(id, 200), fetchAnalysisPlan(id)])
+    const [data, savedResult] = await Promise.all([fetchEditorData(id), fetchAnalysisPlan(id)])
     const saved = savedResult.plan
     candidates.value = data
+    activeReportId.value=id
     void loadBlocks()
 
     //: 主题：存档 plan 里记着的那一份优先；没有就沿用清单给的默认主题。
@@ -676,7 +670,7 @@ async function load() {
     //: 版式：存档 plan 归一化后直接用。空 plan（什么都没改）也照常解析 ——
     //: 那正好是「照主题原本的样子」，右栏必须有东西可看。
     reportPlan.value = saved ? normalizePlan(saved, templateId.value) : emptyPlan(templateId.value)
-    if (!(data.senders || []).some(s => s.key === previewMember.value)) previewMember.value = data.senders?.[0]?.key || ''
+    if (!data.roster.some(s => s.pid === previewMember.value)) previewMember.value = data.roster[0]?.pid || ''
     await loadLayoutNow()
     history.reset(reportPlan.value); historyTick.value++
   } catch (err) {
@@ -782,7 +776,7 @@ function scheduleSave() {
  *
  * **这里必须防抖**：一次拖动会让 plan 深变十几次，旧实现每次都发一个 POST，
  * 于是接口排队、屏树反复替换、右栏跟着重排 —— 用户看到的「拖着拖着画面自己跳」
- * 就是这么来的。改成停手 260ms 再解一次，配合 loadLayout 里的 AbortController，
+ * 就是这么来的。改成停手后短暂合并再解一次，配合 loadLayout 里的 AbortController，
  * 在飞的那次会被下一次取消，永远不会有两个版本的屏树同时存在。
  */
 watch(plan, () => scheduleLayout(), { deep: true })
@@ -824,12 +818,6 @@ function goReanalyze() {
 async function exportAnyway() {
   askDirty.value=false
   await doExportTemplate(true)
-}
-
-async function backToReport() {
-  await flushSave()
-  if(saveError.value)return
-  await router.push('/report/' + encodeURIComponent(reportId.value))
 }
 
 /** 导出当前版面和主题为可上传静态托管的站点 ZIP，留在编辑器显示保存位置。 */
@@ -877,7 +865,7 @@ const outlineSearch = ref('')
 const overview = ref(false)
 const interactive = ref(false)
 const memberSearch = ref('')
-const previewMembers = computed(() => (candidates.value?.senders || []).filter(m => m.key===previewMember.value || (m.name+' '+m.key).toLowerCase().includes(memberSearch.value.toLowerCase())))
+const previewMembers = computed(() => (candidates.value?.roster || []).filter(m => m.pid===previewMember.value || (m.name+' '+m.pid).toLowerCase().includes(memberSearch.value.toLowerCase())))
 const selectedIndex = computed(() => Math.max(0,(layout.value?.scenes || []).findIndex(s=>s.id===gear.value?.sceneId)))
 function moduleLabel(id:string) { return catalog.value?.modules.find(m=>m.id===id)?.label || catalog.value?.groups.find(g=>g.id===id)?.name || catalog.value?.slotModules.find(m=>m.id===id)?.label || id }
 function sceneLabel(scene:LayoutScene) { return scene.modules.map(m=>m.module ? moduleLabel(m.module) : '空槽').join(' / ') || '空屏' }
@@ -991,7 +979,9 @@ watch(showRules,value=>{if(value)rulesMounted.value=true})
 const rulesItem=ref('')
 function openRules(itemId:string){rulesItem.value=itemId;reviewOpen.value=false;showRules.value=true;setTimeout(()=>reanalyzeRef.value?.expand(),0)}
 
-const groupLabel = computed(() => String(candidates.value?.meta?.group_name || '本群'))
+const readingPreview=ref(false)
+const readingWidth=ref(390)
+const groupLabel = computed(() => String(candidates.value?.group.name || '本群'))
 </script>
 
 <template>
@@ -1008,7 +998,7 @@ const groupLabel = computed(() => String(candidates.value?.meta?.group_name || '
       <label v-if="scope==='person'" class="member-preview">
 <input v-model="memberSearch" class="input" placeholder="搜索预览成员" aria-label="搜索预览成员">
 <select v-model="previewMember" class="select" aria-label="预览成员">
-<option v-for="m in previewMembers" :key="m.key" :value="m.key">{{m.name}}</option>
+<option v-for="m in previewMembers" :key="m.pid" :value="m.pid">{{m.name}}</option>
 </select>
 </label>
       <div class="workspace-actions">
@@ -1016,8 +1006,8 @@ const groupLabel = computed(() => String(candidates.value?.meta?.group_name || '
 <button class="btn btn-sm btn-ghost" :disabled="!canRedo" title="重做 Ctrl+Shift+Z" @click="redo">↷ 重做</button>
 <button class="btn btn-sm" :disabled="reviewLoading" @click="openReview()">{{reviewLoading?'正在打开…':'数据校对'}}</button>
 <button class="btn btn-sm" @click="showRules=!showRules; reanalyzeRef?.expand()">统计规则</button>
-<button class="btn btn-sm" :disabled="busyTemplate || loading" @click="doExportTemplate()">{{busyTemplate?'正在生成…':'导出站点包'}}</button>
-<button class="btn btn-sm btn-primary" @click="backToReport">报告总览</button>
+<button class="btn btn-sm btn-primary" :disabled="busyTemplate || loading" @click="doExportTemplate()">{{busyTemplate?'正在生成…':'导出站点包'}}</button>
+
 </div>
     </header>
     <p v-if="error || layoutError || exportError" class="workspace-message warn" role="alert">{{error || layoutError || exportError}}</p>
@@ -1061,7 +1051,7 @@ const groupLabel = computed(() => String(candidates.value?.meta?.group_name || '
 <button class="btn btn-sm btn-ghost" :disabled="!touched" @click="resetAll">恢复当前版式</button>
 </div>
 </div>
-        <LibraryPane v-else-if="catalog" :catalog="catalog" :report-id="reportId" :context="previewContext" :template="templateId" :blocks="blocks" :available-items="Object.keys(candidates.blocks?.items || {})" :dragging="dragging" @dragstart="onLibraryDragstart" @dragend="onLibraryDragend" @pick="onLibraryPick"/>
+        <LibraryPane v-else-if="catalog" :catalog="catalog" :report-id="reportId" :context="previewContext" :template="templateId" :blocks="blocks" :available-items="candidates.availableItems" :dragging="dragging" @dragstart="onLibraryDragstart" @dragend="onLibraryDragend" @pick="onLibraryPick"/>
         <p v-if="catalogError || blocksError || addHint" class="workspace-message warn">{{catalogError || blocksError || addHint}}</p>
       </aside>
       <section class="workspace-canvas">
@@ -1075,7 +1065,7 @@ const groupLabel = computed(() => String(candidates.value?.meta?.group_name || '
 <button class="btn btn-sm" :class="{on:interactive}" @click="interactive=!interactive">{{interactive?'返回编辑':'交互试读'}}</button>
 </div>
 </div>
-        <PageEditor v-if="catalog" :report-id="reportId" :template="templateId" :plan="reportPlan" :context="previewContext" :catalog="catalog" :blocks="blocks" :drag-payload="dragPayload" :selected-scene="gear?.sceneId" :selected-slot="gear?.slot" :overview="overview" :interactive="interactive" @history="$event==='undo'?undo():redo()" @gear="openGear" @remove="onRemove" @insert="requestInsert" @assign="requestAssign" @swap="requestAssign"/>
+        <PageEditor v-if="catalog && layout" :layout="layout" :report-id="reportId" :template="templateId" :plan="reportPlan" :context="previewContext" :catalog="catalog" :blocks="blocks" :drag-payload="dragPayload" :selected-scene="gear?.sceneId" :selected-slot="gear?.slot" :overview="overview" :interactive="interactive" @enlarge="readingPreview=true" @history="$event==='undo'?undo():redo()" @gear="openGear" @remove="onRemove" @insert="requestInsert" @assign="requestAssign" @swap="requestAssign"/>
         <div class="canvas-footer">
 <button class="btn btn-sm btn-ghost" :disabled="selectedIndex<=0" @click="selectAdjacent(-1)">← 上一屏</button>
 <span>{{layoutBusy?'正在更新…':issueHint || '群聊与个人版式分别编排，统计数据共用'}}</span>
@@ -1112,7 +1102,7 @@ const groupLabel = computed(() => String(candidates.value?.meta?.group_name || '
 <TemplatePreview v-if="insertPreview" :key="JSON.stringify(insertPreview)" :report-id="reportId" :template="templateId" :plan="insertPreview" :context="previewContext" :width="catalog?.page?.width || 390" :height="catalog?.page?.height || 844" full :scene-index="insertPreviewIndex" @scene-count="insertPreviewCount=$event"/>
 </div>
 <div class="insert-options">
-<h3>放在哪里？</h3>
+<h3>插入到报告</h3>
 <div v-if="insertPreviewCount>1" class="canvas-controls">
 <button class="btn btn-sm" :disabled="!insertPreviewIndex" @click="insertPreviewIndex--">上一屏</button>
 <span>{{insertPreviewIndex+1}} / {{insertPreviewCount}}</span>
@@ -1137,6 +1127,14 @@ const groupLabel = computed(() => String(candidates.value?.meta?.group_name || '
 </section>
 </div>
 </Teleport>
+    <Teleport to="body"><div v-if="readingPreview" class="insert-backdrop" @click.self="readingPreview=false">
+      <section class="insert-dialog reading-dialog" role="dialog" aria-modal="true" aria-label="放大预览">
+        <header><div><small>当前屏幕 · 实际主题排版</small><h2>{{gearScene ? sceneLabel(gearScene) : '报告预览'}}</h2></div>
+          <div class="canvas-controls"><button class="btn btn-sm" :class="{on:readingWidth===390}" @click="readingWidth=390">手机宽度</button><button class="btn btn-sm" :class="{on:readingWidth===720}" @click="readingWidth=720">宽屏阅读</button><button class="btn btn-sm" @click="readingPreview=false">关闭</button></div>
+        </header>
+        <div class="reading-preview-body"><TemplatePreview :report-id="reportId" :template="templateId" :plan="reportPlan" :context="previewContext" :width="readingWidth" :height="catalog?.page?.height || 844" full :scene-index="selectedIndex" :style="{width:readingWidth+'px',maxWidth:'100%'}"/></div>
+      </section>
+    </div></Teleport>
     <DataReview v-if="reviewOpen" :key="reportId" :report-id="reportId" :used="usedSources" :source="reviewSource" @close="reviewOpen=false" @created="onAnalysisCreated" @restore="onAnalysisCreated" @rules="openRules"/>
     <Teleport to="body">
 <div v-show="showRules" class="insert-backdrop" @click.self="showRules=false">
@@ -1156,7 +1154,7 @@ const groupLabel = computed(() => String(candidates.value?.meta?.group_name || '
 </template>
 
 <style scoped>
-.editor-workspace{display:flex;flex-direction:column;height:calc(100dvh - var(--topbar-h,62px));min-width:1120px;overflow:hidden;background:var(--bg);padding:0 16px 12px;gap:10px;box-sizing:border-box}
+.editor-workspace{display:flex;flex-direction:column;height:calc(100dvh - var(--topbar-h,62px));min-width:1120px;overflow:hidden;background:var(--bg);padding:0 20px 16px;gap:12px;box-sizing:border-box}
 .workspace-header{display:flex;align-items:center;gap:16px;min-height:60px;flex-wrap:wrap;padding:8px 0}
 .workspace-brand{min-width:140px;max-width:230px;display:flex;flex-direction:column;gap:4px}
 .workspace-brand strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
@@ -1168,7 +1166,7 @@ const groupLabel = computed(() => String(candidates.value?.meta?.group_name || '
 .member-preview{display:flex;gap:4px;max-width:280px}
 .member-preview input{width:105px}
 .member-preview select{max-width:160px}
-.workspace-columns{display:grid;grid-template-columns:260px minmax(400px,1fr) 300px;gap:12px;flex:1;min-height:0}
+.workspace-columns{display:grid;grid-template-columns:312px minmax(390px,1fr) 352px;gap:14px;flex:1;min-height:0}
 .workspace-left,.workspace-inspector{background:var(--panel);border:1px solid var(--border);border-radius:10px;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .workspace-tabs{border-bottom:1px solid var(--border);border-radius:0;justify-content:space-around;flex:none}
 .workspace-tabs small{opacity:.65}
@@ -1202,20 +1200,23 @@ const groupLabel = computed(() => String(candidates.value?.meta?.group_name || '
 .inspector-empty{padding:20px;font-size:13px;line-height:1.8;color:var(--muted)}
 .workspace-message{margin:0;padding:10px 15px;background:var(--panel);font-size:12px;overflow-wrap:anywhere}
 .insert-backdrop{position:fixed;inset:0;z-index:950;background:#15233377;display:grid;place-items:center;padding:20px}
-.insert-dialog,.rules-dialog{background:var(--panel);color:var(--fg);border-radius:14px;box-shadow:0 20px 80px #15233344;width:min(900px,95vw);max-height:94vh;overflow:auto}
+.insert-dialog,.rules-dialog{background:var(--panel);color:var(--fg);border-radius:14px;box-shadow:0 20px 80px #15233344;width:min(1040px,96vw);height:min(940px,94vh);overflow:hidden;display:flex;flex-direction:column}
 .insert-dialog header,.rules-dialog header{padding:16px 24px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
 .insert-dialog h2{font-size:19px;margin:4px 0 0}
 .insert-dialog small{color:var(--muted)}
-.insert-body{display:grid;grid-template-columns:minmax(350px,1fr) 290px;gap:28px;padding:24px}
-.insert-preview{max-width:390px;margin:auto;width:100%}
-.insert-options{display:flex;flex-direction:column;gap:16px;padding-top:10px}
+.insert-body{display:grid;grid-template-columns:minmax(0,1fr) 296px;gap:0;min-height:0;flex:1}
+.insert-preview{min-height:0;overflow:auto;padding:24px;display:flex;justify-content:center;background:var(--bg-soft)}
+.insert-preview :deep(.theme-preview){flex:none;max-width:100%;width:390px}
+.insert-options{display:flex;flex-direction:column;gap:18px;padding:24px;border-left:1px solid var(--border);overflow:auto}
 .insert-options h3{margin:0;font-size:18px}
 .insert-options label{display:flex;flex-direction:column;gap:8px;font-size:13px}
 .insert-options p{color:var(--muted);font-size:12px;line-height:1.8}
-.rules-dialog{padding-bottom:20px}
+.reading-preview-body{flex:1;min-height:0;overflow:auto;display:flex;justify-content:center;padding:24px;background:var(--bg-soft)}
+.reading-preview-body :deep(.theme-preview){flex:none}
+.rules-dialog{padding-bottom:20px;height:auto;max-height:94vh;overflow:auto}
 .rules-dialog :deep(.item-parameters){padding:20px}
 .rules-dialog header{position:sticky;top:0;background:var(--panel);z-index:2}
-@media(min-width:1700px){.workspace-columns{grid-template-columns:300px minmax(400px,1fr) 340px}
+@media(min-width:1700px){.workspace-columns{grid-template-columns:352px minmax(390px,1fr) 400px}
 }
 
 </style>

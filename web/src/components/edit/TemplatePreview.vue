@@ -81,7 +81,7 @@ function cacheKey(): string {
 
 const source = computed(() => html.value ? previewDocument(html.value.replace(
   '</head>',
-  '<style>html,body,#deck{margin:0!important;overflow:hidden!important}</style></head>'
+  '<style>html,body,#deck{margin:0!important;overflow:auto!important}#navigation,.personal-entry,.stage-overlay{display:none!important}html{scroll-behavior:auto!important}</style></head>'
 ),readyToken) : '')
 
 async function load() {
