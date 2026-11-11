@@ -1,27 +1,12 @@
 <script setup lang="ts">
-// 右栏：实时预览，**它本身就是版式条**（REPORT-TEMPLATE-EDITOR-STANDARD §5.4）。
-//
-// 没有单独的「屏卡列表」——用户看到的就是成品画面，编辑入口浮在画面上：
-//   · 鼠标移到某一屏 → 右上角出现 [⚙][✕]（作用于这一屏的背景模块）
-//   · 移到某个内容模块 → 出现它自己的 [⚙][✕]
-//   · 移到两屏之间 → 出现「＋ 在此插一屏」的缝
-//
-// 为什么这样实现：预览是 iframe 里的真渲染，屏的位置只有主题自己知道（它可能
-// 用任意布局）。所以这里不猜坐标，而是**读 iframe 内部 DOM** —— 主题给每屏写了
-// data-scene、每个模块写了 data-mod（REPORT-TEMPLATE-EDITOR-STANDARD §4.3），照着量就行。
-// sandbox 开了 allow-same-origin 正是为了这条路。
-//
-// 拖放（本次重做）：旧实现把每一屏的每个槽、每个模块、每条缝都渲染成一个
-// **独立的 Sortable 容器**，二十几屏就是上百个实例抢同一个指针，谁接住取决于
-// DOM 顺序与 z-index，于是「落点不可预测」。现在只留**一个**接收面，落点由
-// resolveHit() 按几何算出来，规则只有三条：
-//   ① 指针在某一屏内部 → 一定是这一屏的某个槽 / 模块（不再被「缝」抢走）；
-//   ② 指针在两屏之间的空隙里 → 才可能是一条缝；
-//   ③ 同一时刻只有一个命中，高亮与文案都跟着它走。
+// 主题真实预览：默认只显示当前屏，也可连续总览与交互试读。
+// 使用 data-scene / data-mod / data-slot 读取主题几何，点击选中由父级
+// 持久设置面板处理。拖放共用一个接收面，先确定目标，再交父级预览确认。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
 import type { DraggableEvent, MoveEvent } from 'vue-draggable-plus'
 import { previewHtml } from '../../api/templates'
+import { previewDocument } from '../../lib/preview-frame'
 import type { LibraryDragPayload } from './LibraryPane.vue'
 import type { BlockCatalog, Plan, ThemeCatalog } from '../../types'
 import { sourceRef } from '../../lib/output-ref'
@@ -30,6 +15,10 @@ import { sourceRef } from '../../lib/output-ref'
 export type DragPayload = LibraryDragPayload
 
 const props = defineProps<{
+  selectedScene?: string
+  selectedSlot?: number
+  overview?: boolean
+  interactive?: boolean
   /** 报告 id —— 预览接口按它找候选包 */
   context?: { scope?: 'group' | 'person'; member?: string }
   reportId: string
@@ -45,6 +34,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  (e: 'history', direction: 'undo' | 'redo'): void
   /** 打开齿轮面板。slot = -1 表示这一屏的背景模块 */
   (e: 'gear', sceneId: string, slot: number, anchor: { x: number; y: number }): void
   /** 删掉这一屏（slot = -1）或这一屏里的某个槽 */
@@ -79,6 +69,14 @@ const frontSide = ref<Side>('a')
 let pendingSide: Side | null = null
 /** 两层各自已经装好的内容，用来判定「内容没变就别重画」。 */
 const loadedText: Record<Side, string> = { a: '', b: '' }
+const sourceText: Record<Side, string> = { a: '', b: '' }
+let readyToken = ''
+function onPreviewReady(event: MessageEvent) {
+  const side=pendingSide
+  if (side && event.source===sideFrame(side)?.contentWindow && event.data?.type==='groupreport-preview-ready' && event.data.token===readyToken) onFrameLoad(side)
+}
+window.addEventListener('message',onPreviewReady)
+onBeforeUnmount(()=>window.removeEventListener('message',onPreviewReady))
 
 const busy = ref(false)
 const previewError = ref('')
@@ -124,7 +122,7 @@ function otherSide(side: Side): Side {
   return side === 'a' ? 'b' : 'a'
 }
 
-async function renderPreview() {
+async function renderPreview(force = false) {
   if (!props.reportId) return
   if (previewBroken.value) return
   //: 拖动时冻结画面 —— 否则指针底下的 DOM 被换掉，落点判定瞬间失效。
@@ -142,14 +140,17 @@ async function renderPreview() {
     if (controller.signal.aborted) return
     const target = otherSide(frontSide.value)
     //: 内容与隐藏层里已经装好的一模一样 —— 直接换层，零成本，也不闪。
-    if (loadedText[target] === text) {
+    if (!force && loadedText[target] === text) {
       switchFront(target)
       return
     }
     capturePreviewPosition()
     pendingSide = target
-    if (target === 'a') htmlA.value = text
-    else htmlB.value = text
+    readyToken=crypto.randomUUID()
+    sourceText[target]=text
+    const document=previewDocument(text,readyToken)
+    if (target === 'a') htmlA.value = document
+    else htmlB.value = document
   } catch (err) {
     if (controller.signal.aborted) return
     if (err instanceof DOMException && err.name === 'AbortError') return
@@ -746,12 +747,47 @@ function onFrameScroll() {
 
 let attachedDoc: Document | null = null
 
+function applySelection(doc: Document) {
+  for (const scene of doc.querySelectorAll<HTMLElement>('[data-scene]')) {
+    const active = !props.selectedScene || scene.dataset.scene === props.selectedScene
+    const wrapper = scene.parentElement?.classList.contains('pe-bleed') ? scene.parentElement : scene
+    wrapper.style.display = props.overview || active ? '' : 'none'
+    scene.querySelectorAll('[data-mod]').forEach((node,index) => node.classList.toggle('pe-selected',active && index === (props.selectedSlot ?? 0) && !props.interactive))
+  }
+  doc.documentElement.classList.toggle('pe-interactive',!!props.interactive)
+  doc.documentElement.classList.toggle('pe-single',!props.overview)
+  invalidateScenes()
+  if (!props.overview) doc.scrollingElement?.scrollTo({top:0,behavior:'instant'})
+  doc.defaultView?.dispatchEvent(new Event('resize'))
+}
+function onFrameClick(event: MouseEvent) {
+  if (props.interactive) return
+  event.preventDefault(); event.stopPropagation()
+  const node = event.target as HTMLElement | null
+  const scene = node?.closest<HTMLElement>('[data-scene]')
+  if (!scene) return
+  const module = node?.closest('[data-mod]')
+  const modules = [...scene.querySelectorAll('[data-mod]')]
+  const slotNode = node?.closest<HTMLElement>('[data-slot]')
+  const slot = slotNode ? Number(slotNode.dataset.slot) : Math.max(0,modules.indexOf(module!))
+  emit('gear',scene.dataset.scene || '',slot,{x:0,y:0})
+}
+function onFrameKey(event: KeyboardEvent) {
+  const target=event.target as HTMLElement|null
+  if(target?.closest('input,textarea,select,[contenteditable=true]'))return
+  if((event.ctrlKey || event.metaKey) && ['z','y'].includes(event.key.toLowerCase())){
+    event.preventDefault();emit('history',event.shiftKey || event.key.toLowerCase()==='y'?'redo':'undo')
+  }
+}
+
 function attachDoc(doc: Document) {
   if (attachedDoc === doc) return
   detachDoc()
   doc.addEventListener('mousemove', onFrameMove, { passive: true })
   doc.addEventListener('mouseleave', onFrameLeave, { passive: true })
   doc.addEventListener('scroll', onFrameScroll, { passive: true })
+  doc.addEventListener('click',onFrameClick,true)
+  doc.addEventListener('keydown',onFrameKey,true)
   attachedDoc = doc
 }
 
@@ -762,6 +798,8 @@ function detachDoc() {
   doc.removeEventListener('mousemove', onFrameMove)
   doc.removeEventListener('mouseleave', onFrameLeave)
   doc.removeEventListener('scroll', onFrameScroll)
+  doc.removeEventListener('click',onFrameClick,true)
+  doc.removeEventListener('keydown',onFrameKey,true)
 }
 
 /**
@@ -771,9 +809,9 @@ function detachDoc() {
  */
 function onFrameLoad(side: Side) {
   if (pendingSide !== side) return
-  pendingSide = null
   const doc = sideDoc(side)
-  if (!doc) return
+  if (!doc || doc.documentElement.dataset.editorPreview!==readyToken) return
+  pendingSide = null
 
   //: 屏与屏之间留出可见的空隙：拖放到缝里时才有个明确的目标
   const bleedStyle = doc.createElement('style')
@@ -791,6 +829,10 @@ function onFrameLoad(side: Side) {
     html.pe-dragging [data-scene] { outline: 2px dashed rgba(37, 99, 235, .55); outline-offset: -2px; }
     html.pe-dragging [data-slot] { background: rgba(37, 99, 235, .10); }
     html.pe-dragging [data-mod] { cursor: grabbing; }
+    .pe-selected { outline: 2px solid #4d8070 !important; outline-offset: -2px; }
+    html:not(.pe-interactive) [data-mod] { cursor: pointer; }
+    html.pe-single .pe-bleed { padding: 0; }
+    html.pe-single .pe-bleed::before, html.pe-single .pe-bleed::after { display:none; }
   `
   doc.head?.append(bleedStyle)
   Array.from(doc.querySelectorAll<HTMLElement>('[data-scene]')).forEach((scene) => {
@@ -805,8 +847,9 @@ function onFrameLoad(side: Side) {
   const rows = doc.querySelectorAll('[data-scene]')
   if (rows.length) rendered.value = true
   restorePreviewPosition(doc)
+  applySelection(doc)
 
-  loadedText[side] = side === 'a' ? htmlA.value : htmlB.value
+  loadedText[side] = sourceText[side]
   switchFront(side)
   //: 拖动还没结束就切了层（例如拖到一半松手触发重画），把描边补上
   if (props.dragPayload) doc.documentElement.classList.add('pe-dragging')
@@ -972,6 +1015,14 @@ watch(() => props.dragPayload, (payload) => {
 })
 
 defineExpose({ reload: renderPreview })
+watch(() => [props.selectedScene,props.selectedSlot,props.overview,props.interactive], () => {
+  const doc = docOf(); if (doc) applySelection(doc)
+})
+watch(()=>props.interactive,(active,previous)=>{
+  // A theme can navigate within its exported report during trial reading.
+  // Re-enter editing with a clean theme document and the same selected scene.
+  if(previous && !active)void renderPreview(true)
+})
 </script>
 
 <template>
@@ -982,10 +1033,11 @@ defineExpose({ reload: renderPreview })
       <span v-if="busy" class="pe-bar-busy">正在画…</span>
       <label class="pe-zoom">
         <span>缩放</span>
-        <input v-model.number="zoomPercent" type="range" min="50" max="120" step="5" aria-label="画布缩放" />
+        <input v-model.number="zoomPercent" type="range" min="50" max="250" step="5" aria-label="画布缩放" />
         <output>{{ displayPercent }}%</output>
       </label>
       <button class="pe-fit" type="button" title="适应可视区域" @click="zoomPercent = 100">适应</button>
+      <button class="pe-fit" type="button" title="按报告原始像素查看，可滚动阅读" @click="zoomPercent = Math.round(100 / phoneScale)">1:1</button>
       <button class="pe-bar-add" type="button" @click="insertAtEnd">＋ 末尾加一屏</button>
     </div>
 

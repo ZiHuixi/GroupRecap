@@ -21,10 +21,12 @@ def normalize_manifest(raw):
         raise LayoutError("模板缺少模块表")
     manifest = deepcopy(raw)
     for module_id, module in manifest["modules"].items():
-        if not isinstance(module, dict) or set(module) - {"name", "label", "description", "scope", "tier", "renderer", "inputs", "accepts", "data", "options", "slots"}:
+        if not isinstance(module, dict) or set(module) - {"name", "label", "description", "scope", "review", "tier", "renderer", "inputs", "accepts", "data", "options", "slots"}:
             raise LayoutError("模块定义包含无效字段")
         if module.get("scope", "group") not in ("group", "person"):
             raise LayoutError("模块 scope 必须是 group 或 person")
+        if module.get("review", "primary") not in ("primary", "reference"):
+            raise LayoutError("模块 review 必须是 primary 或 reference")
         module.setdefault("name", module.get("label", module_id))
         for entry in module.get("accepts", []):
             if not isinstance(entry, str) or not entry.startswith(("prim:", "domain:")):

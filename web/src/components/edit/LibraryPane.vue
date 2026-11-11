@@ -9,7 +9,7 @@ export type LibraryDragPayload =
 </script>
 
 <script setup lang="ts">
-// 编辑器只有两栏（REPORT-TEMPLATE-EDITOR-STANDARD §5.4）：左栏是**素材库**，右栏是实时预览本身。
+// 编辑器内容库：按当前群聊／个人视角展示可用组、模块、槽位和分析项。
 // 这个组件就是左栏的全部，它只回答两个问题：
 //   1. 主题声明了哪些模块（catalog.modules，按 full / half / third 分三组）
 //   2. 报告能算哪些分析项（blocks.items，按 domains 分组、可搜）
@@ -148,6 +148,7 @@ const itemGroups = computed<ItemGroup[]>(() => {
   const fallbackName = new Map<string, string>()
 
   for (const spec of catalog.items) {
+    if (!compatibleModules(spec).length) continue
     const list = byDomain.get(spec.domain)
     if (list) list.push(spec)
     else byDomain.set(spec.domain, [spec])
@@ -401,7 +402,7 @@ function compatibleModules(spec: BlockSpec): ThemeModule[] {
     module.accepts.some((rule) => acceptsSource(rule, spec)))
 }
 
-function modulePayloadFor(module: ThemeModule, spec: BlockSpec): LibraryDragPayload {
+function modulePayloadFor(module: ThemeModule, spec: BlockSpec): Extract<LibraryDragPayload,{kind:'module'}> {
   const rule = module.accepts.find(rule => acceptsSource(rule, spec))!
   const source = rule.startsWith('prim:') || rule.startsWith('domain:') ? sourceKey({ itemId: spec.key, outputId: 'main' }) : rule
   return { kind: 'module', id: module.id, tier: module.tier, source }
@@ -785,7 +786,7 @@ function isDragging(kind: LibraryDragPayload['kind'], id: string): boolean {
                       type="button"
                       :title="module.id + ' · ' + TIER_LABEL[module.tier]"
                       @click="pick(modulePayloadFor(module, spec))"
-                      @mouseenter="schedulePeek($event, modulePreview(module, spec.key), moduleLabel(module) + ' · ' + spec.name)"
+                      @mouseenter="schedulePeek($event, modulePreview(module, modulePayloadFor(module,spec).source || ''), moduleLabel(module) + ' · ' + spec.name)"
                       @mouseleave="scheduleHide"
                     >
                       <span class="lib-tier">{{ TIER_LABEL[module.tier] }}</span>
@@ -799,11 +800,11 @@ function isDragging(kind: LibraryDragPayload['kind'], id: string): boolean {
                       @click="pick(modulePayloadFor(module, spec))"
                     >
                       <TemplatePreview
-                        v-if="modulePreview(module, spec.key)"
+                        v-if="modulePreview(module, modulePayloadFor(module,spec).source || '')"
                         :report-id="reportId"
                   :context="context"
                         :template="template"
-                        :plan="modulePreview(module, spec.key)!"
+                        :plan="modulePreview(module, modulePayloadFor(module,spec).source || '')!"
                         :width="catalog.page.width"
                         :height="catalog.page.height"
                       />

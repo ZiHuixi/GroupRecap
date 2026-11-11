@@ -12,14 +12,14 @@ docs/REPORT-TEMPLATE-EDITOR-STANDARD.md §3.2 与 §3.6：
 错误」的图 —— 折线少一个点就不是那条折线，所以 series 只许截断长度，不许删点。
 
     操作      含义                        适用面
-    drop      按 key 划掉一行，名次重排      有行可寻址的原语（rank/person/pairs/cloud）
+    drop      按 key 隐藏一行，保留名次      有行可寻址的原语（rank/person/pairs/cloud）
     rename    改这一行的显示文字，不动数值  同上，但只能改白名单里的文本字段
     limit     只取前 N 条                  有序列的原语（另有连续型的区间限制）
     caption   改 unit 与 note              全部原语
 
 三条铁律（§2.4.3）：
 
-    R4 名次重排 —— drop 之后从 1 重新编号，画面上不留空号
+    R4 保留统计名次 —— drop 仅隐藏展示记录，完整候选的补位由 presenter 执行
     R5 只影响这一处 —— 同一个分析项的两个实例各有各的操作集
     R6 只改显示不改事实 —— value 永远不被碰到，也不许手动调顺序
 
@@ -162,7 +162,6 @@ def apply(payload: Any, prim: str, ops: Any) -> Any:
 
     rows: List[Any] = out[slot]
     new_rows: List[Any] = list(rows)
-    dropped = False
 
     # ---- drop：按 key 划掉
     if "drop" in allowed:
@@ -177,7 +176,6 @@ def apply(payload: Any, prim: str, ops: Any) -> Any:
                 ]
                 if len(kept) != len(new_rows):
                     new_rows = kept
-                    dropped = True
                     changed = True
 
     # ---- rename：改这一行的显示文字
@@ -217,15 +215,6 @@ def apply(payload: Any, prim: str, ops: Any) -> Any:
             if capped < len(new_rows):
                 new_rows = new_rows[:capped]
                 changed = True
-
-    # ---- R4 名次重排：只有真的删过行才重排，避免无谓地改写每个对象
-    if dropped:
-        ranked: List[Any] = []
-        for index, row in enumerate(new_rows):
-            if isinstance(row, dict) and "rank" in row:
-                row = dict(row, rank=index + 1)
-            ranked.append(row)
-        new_rows = ranked
 
     if changed:
         out = dict(out)

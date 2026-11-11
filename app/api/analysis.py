@@ -32,6 +32,7 @@ from ..ingest.analysis_privacy import apply_analysis_privacy
 from ..measure.analysis import AnalysisSession
 from ..view.blocks import blocks
 from ..view.roster import roster, summary
+from ..view.review import review_catalog, review_rows
 from ..compose.expand import expand
 from ..compose.manifest import LayoutError
 from ..deliver import html as template_files
@@ -440,6 +441,7 @@ def delete_analysis(request: Request, analysis_id: str):
             if exported.is_relative_to(paths.exports.resolve()):
                 exported.unlink(missing_ok=True)
         analysis_store.analysis_path(paths.plans, analysis_id).unlink(missing_ok=True)
+        analysis_store.analysis_path(paths.root / "reviews", analysis_id).unlink(missing_ok=True)
         db.delete_analysis_config(analysis_id)
         db.delete_analysis_exports(analysis_id)
         db.release_analysis_input(analysis_id)
@@ -663,6 +665,65 @@ async def reanalyze(request: Request, analysis_id: str, body: dict = Body(...)):
         with request.app.state.analysis_input_lock:
             request.app.state.db.release_analysis_input(next_id)
         raise
+
+
+@router.get("/{analysis_id}/review")
+def get_review(request: Request, analysis_id: str):
+    snapshot = _load(request, analysis_id)
+    saved = plan_store.read(request.app.state.paths.root / "reviews", analysis_id) or {}
+    return {"analysisId": analysis_id, "outputs": review_catalog(snapshot),
+            "checked": saved.get("checked", []),
+            "parentAnalysisId": snapshot["provenance"].get("parentAnalysisId"),
+            "inputSettings": snapshot["provenance"].get("inputSettings", {})}
+
+
+@router.put("/{analysis_id}/review")
+def save_review(request: Request, analysis_id: str, body: dict = Body(...)):
+    snapshot = _load(request, analysis_id)
+    valid = {row["source"] for row in review_catalog(snapshot)}
+    checked = body.get("checked")
+    if set(body) != {"checked"} or not isinstance(checked, list) or len(checked) > len(valid) or any(not isinstance(key, str) or key not in valid for key in checked):
+        raise HTTPException(400, "checked 必须是有效分析输出的数组")
+    saved = {"checked": sorted(set(checked))}
+    plan_store.write(request.app.state.paths.root / "reviews", analysis_id, saved)
+    return saved
+
+
+@router.get("/{analysis_id}/review/rows")
+def get_review_rows(request: Request, analysis_id: str, source: str, q: str = Query("", max_length=120),
+                    offset: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=200)):
+    snapshot = _load(request, analysis_id)
+    if source not in {row["source"] for row in review_catalog(snapshot)}:
+        raise HTTPException(400, "无效的分析输出")
+    return review_rows(snapshot, source, q, offset, limit)
+
+
+@router.post("/{analysis_id}/review/corrections")
+async def apply_review_corrections(request: Request, analysis_id: str, body: dict = Body(...)):
+    if set(body) - {"excludeMembers", "excludeWords"}:
+        raise HTTPException(400, "未知的校对操作")
+    snapshot = _load(request, analysis_id)
+    members, words = body.get("excludeMembers", []), body.get("excludeWords", [])
+    roster_ids = {row["pid"] for row in snapshot["roster"]}
+    if not isinstance(members, list) or any(not isinstance(pid, str) or pid not in roster_ids for pid in members):
+        raise HTTPException(400, "只能排除当前报告中的成员")
+    try:
+        normalize_settings({"excludedWords": words})
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+    operational = _operational_snapshot(request, snapshot)
+    settings = operational["provenance"]["inputSettings"]
+    changes = {}
+    if members:
+        # Existing exclusions may have been redacted publicly. Merge on the
+        # server so adding a visible alias cannot undo earlier corrections.
+        changes["filters"] = {"exclude_uins": list(dict.fromkeys([
+            *settings.get("filters", {}).get("exclude_uins", []), *members]))}
+    if words:
+        changes["excludedWords"] = list(dict.fromkeys([*settings.get("excludedWords", []), *words]))
+    if not changes:
+        raise HTTPException(400, "没有待应用的修正")
+    return await reanalyze(request, analysis_id, {"changes": {}, "inputSettings": changes})
 
 @router.post("/{analysis_id}/exports/png")
 async def export_png(request: Request, analysis_id: str, name: str = ""):

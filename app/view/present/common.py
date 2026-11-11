@@ -86,23 +86,22 @@ def select(measure, output, roster, override=None, ops=None):
     else:
         rows.sort(key=lambda row: (not numeric(row.get("v")), score(row.get("v"), rank), row["key"]))
         assign_ranks(rows, rank)
-    if rule.get("top") is not None:
-        rows = rows[:rule["top"]]
     ops = ops or {}
+    limit = ops.get("limit")
+    if limit is not None and (type(limit) is not int or not 1 <= limit <= 5000):
+        raise ValueError("Invalid instance limit")
     if ops.get("drop") and output.prim in ("rank", "person", "pairs", "cloud"):
         rows = [row for row in rows if row["key"] not in ops["drop"]]
-        if rank != "none":
-            assign_ranks(rows, rank)
+    # Presentation omissions fill from the complete candidate pool. They do
+    # not change statistical ranks (shared with personal reports).
+    top = limit if limit is not None else rule.get("top")
+    if top is not None:
+        rows = rows[:top]
     for row in rows:
         patch = ops.get("rename", {}).get(row["key"], {})
         for field in ("name", "label", "word"):
             if isinstance(patch.get(field), str):
                 row[field] = patch[field][:120]
-    limit = ops.get("limit")
-    if limit is not None:
-        if type(limit) is not int or not 1 <= limit <= 5000:
-            raise ValueError("Invalid instance limit")
-        rows = rows[:limit]
     return rows, rule
 
 

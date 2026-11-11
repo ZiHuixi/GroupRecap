@@ -346,6 +346,7 @@ export interface Plan {
 
 /** 主题声明的一个内容模块。 */
 export interface ThemeModule {
+  review?: 'primary' | 'reference';
   scope?: 'group' | 'person';
   id: string;
   tier: 'full' | 'half' | 'third';

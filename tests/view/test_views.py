@@ -16,7 +16,8 @@ def test_ranks_ties_negative_values_and_request_top_are_consistent():
     assert [row["value"] for row in result["rows"]] == [-8, 8, 2]
     assert measure == before
     trimmed = present(measure, output, ops={"drop": ["a"]})
-    assert [row["key"] for row in trimmed["rows"]] == ["b"]  # No automatic backfill.
+    assert [row["key"] for row in trimmed["rows"]] == ["b", "c"]
+    assert [row["rank"] for row in trimmed["rows"]] == [1, 3]
 
 
 def test_numeric_axis_and_graph_edges_stay_valid():

@@ -5,6 +5,7 @@ export type Primitive = 'rank' | 'pairs' | 'dist' | 'person' | 'stat' | 'record'
 export interface OutputRef { itemId: string; outputId: string }
 export interface Privacy { mode: 'private' | 'share' | 'public'; hide?: string[] }
 export interface InputSettings {
+  excludedWords?: string[]
   startMs?: number
   endMs?: number
   filters?: Record<string, boolean | number | string[]>

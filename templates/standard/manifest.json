@@ -22558,6 +22558,7 @@
     },
     "personal.appendix": {
       "name": "想再多看一点？",
+      "review": "reference",
       "tier": "full",
       "scope": "person",
       "renderer": "personal.appendix",
