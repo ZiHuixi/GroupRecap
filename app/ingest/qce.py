@@ -255,8 +255,11 @@ def load_export(
     limit 只用于测试/采样：截断消息条数，不影响 chatInfo。
     """
 
-    with _gc_frozen():
-        return _load_export(path, force_stream=force_stream, limit=limit)
+    from .bundle import export_source
+    with export_source(path) as source, _gc_frozen():
+        result = _load_export(str(source), force_stream=force_stream, limit=limit)
+        result.source_path = str(path)
+        return result
 
 
 def _load_export(
