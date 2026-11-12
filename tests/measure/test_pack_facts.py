@@ -19,7 +19,7 @@ def session_for(tmp_path, messages):
 
 
 def test_complete_propagation_counts_and_favorite_thresholds(tmp_path, monkeypatch):
-    import app.measure.domains.pack as domain
+    import app.measure.recipe_resources as domain
     def forbidden(*args, **kwargs):
         raise AssertionError("Sticker observations must not construct a ledger or payload")
     monkeypatch.setattr(InsightContext, "offer", forbidden, raising=False)

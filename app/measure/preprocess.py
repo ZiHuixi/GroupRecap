@@ -12,6 +12,7 @@ from .context import InsightContext
 from .datasets.temporal import TemporalDataset
 from .datasets.resources import ResourceDataset
 from .datasets.repeats import RepeatDataset
+from .datasets.gaps import GapDataset
 from .engine import SourceGraph
 from .metrics import MetricStore
 from .toolkit.chains import ChainOptions, CollapseOptions, collapse_repeats, detect_chains
@@ -61,7 +62,7 @@ class Preprocessing:
         self._activity = None
         self.metrics = MetricStore()
         self.graph = SourceGraph({
-            "messages": self.messages, "temporal": self.temporal, "resource_facts": self.resource_facts, "texts": self.texts,
+            "messages": self.messages, "temporal": self.temporal, "message_gaps": self.message_gaps, "resource_facts": self.resource_facts, "texts": self.texts,
             "bot_population": self.bot_population,
             "known_words": self.segmenter, "tokens": self.tokens,
             "word_freq": self.words,
@@ -90,6 +91,9 @@ class Preprocessing:
 
     def temporal(self, parents, values):
         return TemporalDataset.build(parents["messages"].kept, self.identity.key_of)
+
+    def message_gaps(self, parents, values):
+        return GapDataset.build(parents["messages"].kept, self.identity.key_of)
 
     def resource_facts(self, parents, values):
         return ResourceDataset.build(parents["messages"].kept, self.identity.key_of)
@@ -231,6 +235,7 @@ class Preprocessing:
         mining = sources.get("word_freq")
         optional = {key: sources.get(key) for key in ("chains", "repeats", "repeat_facts", "resource_facts", "extras", "memes", "short_memes", "numerics", "word_pairs")}
         optional["temporal"] = sources.get("temporal")
+        optional["message_gaps"] = sources.get("message_gaps")
         if self._activity is None:
             stamps = [m.timestamp_ms for m in self.export.messages]
             identity, events, excluded = self.member_scope()

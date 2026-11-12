@@ -332,6 +332,7 @@ class InsightContext:
         "numerics",
         "word_pairs",
         "temporal",
+        "message_gaps",
         "metrics",
         "scoped",
         "hidden_keys",
@@ -371,6 +372,7 @@ class InsightContext:
         numerics: Any = None,
         word_pairs: Any = None,
         temporal: Any = None,
+        message_gaps: Any = None,
         scoped: Optional[Sequence[NormalizedMessage]] = None,
         hidden_keys: Sequence[str] = (),
         events: Optional[Sequence[NormalizedMessage]] = None,
@@ -413,6 +415,7 @@ class InsightContext:
         #: 拼词建议（`mine_word_pairs` 的行）。word.pairs 直接用。
         self.word_pairs = word_pairs
         self.temporal = temporal
+        self.message_gaps = message_gaps
         self.metrics = None
         #: 时间窗内、但**尚未**按过滤规则裁过的全量消息（app/measure/analysis.py 的 scoped）。
         #: 撤回提示 / 互动动作 / 系统事件都是 system 消息，kept 里一条都没有，

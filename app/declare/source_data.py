@@ -1,5 +1,5 @@
 """Explicit preprocessing dependencies. Message selection is report-wide."""
-SOURCE_DATA = [('bot_population', ('messages',), ()), ('temporal', ('messages',), ()), ('resource_facts', ('messages',), ()), ('chains',
+SOURCE_DATA = [('bot_population', ('messages',), ()), ('temporal', ('messages',), ()), ('message_gaps', ('messages',), ()), ('resource_facts', ('messages',), ()), ('chains',
   ('messages',),
   ('chains.window_seconds',
    'chains.max_skipped',

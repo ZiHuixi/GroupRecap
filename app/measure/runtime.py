@@ -25,9 +25,15 @@ def register_item(item_id, *, context="aggregate"):
 
 
 def load_calculators():
+    from ..declare.recipes import RECIPES, validate_recipes
+    from ..declare.metrics import METRICS
+    from .metrics import METRIC_EVALUATORS
+    validate_recipes()
+    if set(METRIC_EVALUATORS) != set(METRICS):
+        raise ValueError("Metric implementation/catalog mismatch")
     for domain in DOMAIN_ORDER:
-        import_module(".domains." + domain, __package__)
-    from ..declare.recipes import RECIPES
+        if any(item.domain == domain and item.id not in RECIPES for item in ITEMS_BY_ID.values()):
+            import_module(".domains." + domain, __package__)
     if set(CALCULATORS) | set(RECIPES) != set(ITEMS_BY_ID) or set(CALCULATORS) & set(RECIPES):
         raise ValueError("Calculator/catalog mismatch")
     if not all(calculator.direct_emit for calculator in CALCULATORS.values()):

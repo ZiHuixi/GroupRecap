@@ -80,7 +80,7 @@ def test_dual_rank_calculators_do_not_build_presentations_or_ledger(monkeypatch)
     monkeypatch.setattr(InsightContext, "offer", forbidden, raising=False)
     monkeypatch.setattr(runtime, "emit_calculator_result", forbidden, raising=False)
     for domain in ("emoji", "market", "media", "meme"):
-        module = importlib.import_module("app.measure.domains." + domain)
+        module = importlib.import_module("app.measure.recipe_resources" if domain == "media" else "app.measure.domains." + domain)
         for name in ("hand", "rank_payload", "keyed_rows", "_text_rows"):
             if hasattr(module, name):
                 monkeypatch.setattr(module, name, forbidden)
