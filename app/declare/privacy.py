@@ -25,14 +25,14 @@ class PrivacySchema:
             return "person_name" if self.label_is_person else "content"
         if field == "filename":
             return "filename"
-        if field in ("ts", "timestamp", "start_ms", "end_ms", "start_ts", "first_ts", "last_ts", "time"):
+        if field in ("ts", "timestamp", "start_ms", "end_ms", "start_ts", "end_ts", "first_ts", "last_ts", "time"):
             return "precise_time"
         if field in ("uin",):
             return "account"
         if field == "imageUrl":
             return "remote_media"
         if field in ("pid", "topSenderPid", "sourcePid", "targetPid", "partnerPid", "sender_key",
-                     "like", "partner", "target", "to", "from", "a", "b", "topSender", "with", "key"):
+                     "like", "partner", "target", "to", "from", "a", "b", "topSender", "with", "key", "examples", "members"):
             return "person_ref"
         if field == "id" and self.graph_person_keys:
             return "person_ref"
@@ -49,6 +49,7 @@ def schema_for(item_id, output):
         "meme.chain": (("initiator", "person_ref"), ("initiatorName", "person_name")),
         "meme.repeat": (("initiator", "person_ref"), ("initiatorName", "person_name"), ("members", "person_ref")),
         "pack.top": (("members", "person_ref"),),
+        "emoji.top": (("members", "person_ref"),),
         "person.twin": (("referencePeople", "person_ref"),),
         "person.roster": (("aliases", "person_name"),),
         "cross.lengthCrowd": (("members", "person_ref"),),
@@ -61,8 +62,8 @@ def schema_for(item_id, output):
         "time.golden": (("text", "precise_time"), ("start", "time_minutes")),
         "rec.busiestMinute": (("text", "precise_time"), ("minute", "time_minutes")),
         "rec.sameSecond": (("text", "precise_time"), ("second", "time_seconds"), ("members", "person_ref")),
-        "life.silence": (("text", "person_name"),),
-        "hist.necro": (("text", "person_name"), ("replyPid", "person_ref")),
+        "life.silence": (("text", "content"),),
+        "hist.necro": (("text", "content"), ("replyPid", "person_ref")),
         "topic.cluster": (("source", "content"), ("target", "content"), ("id", "content")),
         "topic.cooccur": (("from", "content"), ("to", "content"), ("fromName", "content"), ("toName", "content")),
         "topic.migration": (("from", "content"), ("to", "content")),

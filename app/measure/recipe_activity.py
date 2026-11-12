@@ -8,6 +8,7 @@ from .people import write_projection
 from .people import write_people
 from .context import sample_min
 from .metric_activity import ARCHETYPES
+from .evidence import classification_examples
 
 
 SPAN_BUCKETS = (
@@ -197,6 +198,7 @@ def silence_recipe(operation, metric, ctx, out):
     write_projection(ctx, out, own, unit="小时" if operation == "silence" else "次")
     threshold = ctx.param("threshold.life.silence_seconds")
     if operation == "silence":
+        out.facts("main", records=[dict(row) for row in metric.records])
         if metric.longest is None:
             return
         gap, pid, source, before, after = metric.longest
@@ -254,7 +256,8 @@ def rhythm_recipe(metric, ctx, out):
         note = "；".join(
             "%s %d 人" % (label, counts[label]) for label in ARCHETYPES if counts[label]
         )
-        out.facts("main", note="按与原型曲线的相似度排序（" + note + "）", total=len(people))
+        out.facts("main", note="按与原型曲线的相似度分类（" + note + "）", total=len(people),
+                  typeGroups=classification_examples({pid:row[0] for pid,row in people.items()}, score={pid:row[1] for pid,row in people.items()}))
 
 
 def weekend_recipe(metric, ctx, out):
@@ -283,7 +286,8 @@ def weekend_recipe(metric, ctx, out):
             if counts[label]
         )
         out.facts(
-            "main", note="全群周末占比 %.1f%%（%s）" % (baseline * 100, note), total=len(eligible)
+            "main", note="全群周末占比 %.1f%%（%s）" % (baseline * 100, note), total=len(eligible),
+            typeGroups=classification_examples(labels, score={pid:abs(row[0]) for pid,row in eligible.items()})
         )
 
 
@@ -301,6 +305,7 @@ def lunch_recipe(metric, ctx, out):
     out.group("main", ".", v=round(index, 3), d="%.2f" % index)
     out.facts(
         "main",
+        lunch=lunch, around=around,
         note="%s：12–13 点平均 %.0f 条/小时，10/11/14/15 点平均 %.0f 条/小时"
         % (verdict, lunch, around),
     )

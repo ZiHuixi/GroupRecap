@@ -34,6 +34,7 @@ ITEMS = (
         },
     ),
     ItemDecl(
+        computeRevision=2,
         id="meme.repeat",
         name="复读榜",
         desc="被复读最多的那句话",
@@ -48,7 +49,7 @@ ITEMS = (
                 subject="group",
                 prim="rank",
                 schema="meme.repeat/main",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={
                     "unit": "条",
                     "references": (("initiator", "initiatorName"),),
@@ -63,7 +64,7 @@ ITEMS = (
                 subject="person",
                 prim="person",
                 schema="meme.repeat/personal",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={"unit": "段"},
                 rule={"rank": "desc", "filter": "all"},
             ),
@@ -147,15 +148,15 @@ ITEMS = (
         grade="二档",
         cost="实测 0.063s",
         layer="stats",
-        sources=("messages", "numerics", "numeric_facts"),
+        sources=('messages', 'numerics', 'numeric_facts', 'message_facts'),
         params=(),
-        computeRevision=2,
+        computeRevision=3,
         outputs={
             "main": OutputDecl(
                 subject="group",
                 prim="rank",
                 schema="meme.numeric/main",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={
                     "unit": "次",
                     "details": (
@@ -169,7 +170,7 @@ ITEMS = (
                 subject="person",
                 prim="person",
                 schema="meme.numeric/personal",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={"unit": "次"},
                 rule={"rank": "desc", "filter": "all"},
             ),
@@ -227,8 +228,9 @@ ITEMS = (
     ),
     ItemDecl(
         id="meme.repeatFollowers",
-        name="按被复读次数",
-        desc="谁的话最常被大家跟着复读",
+        name="接着复读的次数",
+        desc="按本人跟随发送次数计，包含两条形成的跟随和同人重复",
+        computeRevision=2,
         domain="meme",
         grade="二档",
         cost="<1ms",
@@ -240,7 +242,7 @@ ITEMS = (
                 subject="person",
                 prim="rank",
                 schema="meme.repeatFollowers/main",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={"unit": "次"},
                 rule={"rank": "desc", "filter": "nonzero"},
             )
@@ -248,8 +250,9 @@ ITEMS = (
     ),
     ItemDecl(
         id="meme.repeatInitiators",
-        name="按首发次数",
-        desc="谁最爱起头带节奏",
+        name="复读起头段数",
+        desc="按本人起头且达到门槛的复读段数计，不证明原创",
+        computeRevision=2,
         domain="meme",
         grade="二档",
         cost="<1ms",
@@ -261,7 +264,7 @@ ITEMS = (
                 subject="person",
                 prim="rank",
                 schema="meme.repeatInitiators/main",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={"unit": "次"},
                 rule={"rank": "desc", "filter": "nonzero"},
             )

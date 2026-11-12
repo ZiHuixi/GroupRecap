@@ -59,17 +59,22 @@ class SilenceSummary:
     hours: object
     longest_by_person: object
     personal_gaps: object
+    records: tuple
 
 
 def silence(dataset, *, seconds):
     count, longest = 0, None
     revived, hours, longest_by_person = Counter(), Counter(), {}
+    records = []
     for index in range(1, len(dataset.timestamps)):
         before, after = dataset.timestamps[index-1:index+1]
         gap = after-before
         if gap < seconds*1000:
             continue
         count += 1
+        records.append(dict(value=round(gap/3600000, 2), pid=dataset.people[index],
+                            sourcePid=dataset.people[index-1], ts=before, end_ts=after,
+                            text="收尾：" + dataset.texts[index-1][:600] + "\n再开口：" + dataset.texts[index][:600]))
         pid = dataset.people[index]
         if longest is None or gap > longest[0]:
             longest = gap, pid, dataset.people[index-1], before, after
@@ -77,7 +82,8 @@ def silence(dataset, *, seconds):
             revived[pid] += 1
             hours[pid] += gap/3600000
             longest_by_person[pid] = max(longest_by_person.get(pid, 0), gap/3600000)
-    return SilenceSummary(count, longest, freeze(revived), freeze(hours), freeze(longest_by_person), dataset.personal)
+    return SilenceSummary(count, longest, freeze(revived), freeze(hours), freeze(longest_by_person), dataset.personal,
+                          tuple(sorted(records, key=lambda r:(-r["value"],r["ts"]))[:20]))
 
 
 # Hand-authored reference curves, preserved from the experimental rhythm item.

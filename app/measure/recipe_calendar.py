@@ -5,7 +5,10 @@ from .people import write_projection
 
 
 def time_recipe(operation, metric, ctx, out):
-    group, personal = metric
+    if operation == "golden":
+        group, personal, windows = metric
+    else:
+        group, personal = metric
 
     def own(pid):
         row = personal.get(pid)
@@ -57,6 +60,9 @@ def time_recipe(operation, metric, ctx, out):
         min_n=minimum,
     )
     if operation == "golden":
+        from .evidence import window_samples
+        out.facts("main", records=window_samples(ctx.message_facts.rows,
+            [dict(value=n, ts=start*60000, end_ts=(start+15)*60000) for n,start in windows]))
         count, start, end = group
         if count:
             out.group(

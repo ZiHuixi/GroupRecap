@@ -71,7 +71,7 @@ def test_personal_habits_belong_to_text_sender_after_an_image(tmp_path):
         msg(
             msg_id=str(index),
             seq=index + 1,
-            ts=1793080800000 + index * 10000,
+            ts=1793080800000 + index * 86400000,
             sender=user("10002", "文字成员"),
             elements=[text_element("苹果 苹果 苹果 香蕉 葡萄 西瓜")],
         )

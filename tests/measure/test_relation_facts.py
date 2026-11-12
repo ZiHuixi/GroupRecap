@@ -43,7 +43,8 @@ def test_relation_pairs_and_shared_targets_are_complete_before_view_selection(tm
     assert hobby["v"] == 1 and hobby["x"]["sharedCount"] == 12
     assert len(hobby["x"]["sharedPids"]) == 12
     ignored = measures["rel.ignored"]["main"]["rows"]["30001"]
-    assert ignored["state"] == "insufficient" and ignored["n"] == 4 and ignored["minN"] >= 5
+    # Two mentions fall too close to the export end to observe the full window.
+    assert ignored["state"] == "insufficient" and ignored["n"] == 2 and ignored["minN"] >= 5
     assert "partnerName" not in measures["rel.closest"]["personal"]["rows"]["10001"]["x"]
     public = apply_analysis_privacy(snapshot, PrivacyPolicy.from_mode("public"), schemas_for_analysis(snapshot))
     validate_analysis(public)

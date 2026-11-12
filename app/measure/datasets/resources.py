@@ -1,10 +1,20 @@
 """Shared media facts used by resource, media and sticker views."""
 from collections import defaultdict
 from dataclasses import dataclass
+import hashlib
 from types import MappingProxyType
 from typing import Mapping
 
 from ...ingest.models import Resource
+
+
+def sticker_key(resource):
+    """A hash proves identity; a shared URL is a weaker, explicit fallback.
+
+    Filenames alone are not unique and must not conflate unrelated images.
+    """
+    return resource.md5 or ("url:" + hashlib.sha256(resource.url.encode('utf8')).hexdigest()
+                            if resource.url.startswith(("https://", "http://")) else "")
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,9 +65,9 @@ class ResourceDataset:
                 kind_counts[resource.kind] += 1
                 if person:
                     person_bytes[person] += size
-                if resource.kind == "image" and resource.subtype == "sticker" and resource.md5:
-                    sticker_events.append((resource.md5, person, message.timestamp_ms, size))
-                    sticker = stickers.setdefault(resource.md5, {"count": 0, "people": set(), "size": 0, "first_ts": message.timestamp_ms, "urls": set()})
+                if resource.kind == "image" and resource.subtype == "sticker" and (token := sticker_key(resource)):
+                    sticker_events.append((token, person, message.timestamp_ms, size))
+                    sticker = stickers.setdefault(token, {"count": 0, "people": set(), "size": 0, "first_ts": message.timestamp_ms, "urls": set()})
                     sticker["count"] += 1
                     if person:
                         sticker["people"].add(person)

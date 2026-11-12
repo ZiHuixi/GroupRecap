@@ -53,7 +53,8 @@ def topic_recipe(operation, metric, ctx, out):
     elif operation == "question":
         asked = {pid: n for pid, n in metric.question_count.items() if pid}
         floor = max(3, sample_min(ctx) // 2)
-        write_people(ctx, out, asked, unit="次", min_n=floor, n_of=lambda pid: asked.get(pid, 0))
+        write_people(ctx, out, asked, unit="次", min_n=floor, n_of=lambda pid: asked.get(pid, 0),
+                     extra_of=lambda pid: {"text":"\n\n".join(metric.question_examples.get(pid,()))})
         out.facts(
             "main",
             note="提问 = 含问号，或以句首/句尾疑问词开头结尾（只数问号会漏掉大部分）；全群 %d 条提问"
@@ -67,7 +68,7 @@ def topic_recipe(operation, metric, ctx, out):
         answered = len(delays)
         out.group("main", ".", v=round(answered / asks * 100, 1), n=asks)
         out.detail("main", "asks", v=asks, x={"label": "提问数"})
-        out.detail("main", "answered", v=answered, x={"label": "被回答"})
+        out.detail("main", "answered", v=answered, x={"label": "随后有人开口"})
         if delays:
             out.detail(
                 "main",
@@ -82,7 +83,7 @@ def topic_recipe(operation, metric, ctx, out):
             )
         out.facts(
             "main",
-            note="提问后 10 分钟内有人开口算被回答；共 %d 个提问，%d 个被回答" % (asks, answered),
+            note="提问后 10 分钟内有其他人开口算有后续互动；不判断语义上是否回答。共 %d 个提问，%d 个有后续互动" % (asks, answered),
             delaysSeconds=list(delays),
         )
     elif operation == "proper":

@@ -3,7 +3,7 @@
 from .context import fmt_num, hour_text, pct, sample_min, _PARTICLES
 from .people import write_people, write_unavailable, write_projection
 
-LENGTH_LABELS = ("0–5 点", "6–9 点", "10–12 点", "13–17 点", "18–22 点", "23 点")
+LENGTH_LABELS = tuple("%02d 点" % hour for hour in range(24))
 
 
 def message_recipe(operation, metric, ctx, out):
@@ -31,7 +31,7 @@ def message_recipe(operation, metric, ctx, out):
                 "按被回复者的回复时延中位数排序（越快越靠前）；只算 24 小时以内的回复，样本至少 %d 次；最快 %.0f 秒"
                 % (floor, min(scored.values()))
                 if operation == "latency"
-                else "相邻两条消息的间隔中位数（<1 小时才计入，至少 %d 个间隔）；越小说明越「秒回」"
+                else "本人前后两次发言相隔不超过 60 秒时的平均间隔；至少 %d 个间隔，中间可有他人发言，不代表打字速度或回复速度"
                 % floor
             )
             out.facts("main", note=note, total=len(scored))
@@ -43,20 +43,25 @@ def message_recipe(operation, metric, ctx, out):
         scored = {
             pid: value for pid, value in metric["scores"].items() if ctx.count_of(pid) >= floor
         }
-        write_people(ctx, out, scored, fmt=pct, min_n=floor)
+        write_people(ctx, out, scored, fmt=pct, min_n=floor,
+                     extra_of=lambda pid: dict(quietHours=round(metric["quietHours"].get(pid,0),2),
+                                               quietSegments=metric["quietSegments"].get(pid,0)))
         positive = sum(value > 0 for value in scored.values())
         if positive:
             out.facts(
                 "main",
-                note="发言后 %d 分钟内没有别人说话算一次冷场；全群 %.1f%%"
+                note="发言后 %d 分钟内没有别人说话的比例；末尾观察不足不参与。全群 %.1f%%；附加沉默总时长只计互不重叠的相邻消息间隔，归到上一位发言者作索引，不代表他造成冷场"
                 % (ctx.param("threshold.msg.dead_air_seconds") // 60, metric["overall"] * 100),
                 total=positive,
+                quietHours=round(sum(metric["quietHours"].values()),2),
             )
         return
     if operation == "flood":
-        segments, longest, best = metric
+        segments, longest = metric.segments, metric.longest
         write_people(
-            ctx, out, segments, unit="段", extra_of=lambda pid: {"longest": longest.get(pid, 0)}
+            ctx, out, longest, unit="条", extra_of=lambda pid: {
+                "longest": longest.get(pid, 0), "segments": segments.get(pid, 0),
+                "messages": metric.totals.get(pid, 0), **dict(metric.examples.get(pid, {}))}
         )
         if segments:
             out.facts(
@@ -70,6 +75,9 @@ def message_recipe(operation, metric, ctx, out):
             )
         return
     if operation == "longPost":
+        from heapq import nlargest
+        out.facts("main", records=[dict(pid=pid, ts=ts, value=chars, text=text[:12000], truncated=len(text)>12000)
+            for pid,ts,chars,text,images in nlargest(12,ctx.message_facts.rows,key=lambda r:r[2]) if chars])
         scored = {pid: n for pid, n in metric["counts"].items() if n}
         write_people(ctx, out, scored, unit="条")
         if scored:
@@ -89,21 +97,24 @@ def message_recipe(operation, metric, ctx, out):
         return
     if operation == "short":
         scored = {
-            pid: value for pid, value in metric["ratios"].items() if ctx.count_of(pid) >= floor
+            pid: value for pid, value in metric["ratios"].items() if metric["denominators"].get(pid, 0) >= floor
         }
-        write_people(ctx, out, scored, fmt=pct, min_n=floor)
+        write_people(ctx, out, scored, fmt=pct, min_n=floor,
+                     n_of=lambda pid: metric["denominators"].get(pid, 0))
         positive = sum(value > 0 for value in scored.values())
         if positive:
             out.facts(
                 "main",
-                note="长度 ≤%d 字的条数占比；全群 %.1f%%"
+                note="非空文本中长度 ≤%d 字的条数占比；全群 %.1f%%；纯图片等无正文消息不计入分母"
                 % (ctx.param("threshold.msg.short_max_chars"), metric["overall"] * 100),
                 total=positive,
             )
         return
     if operation == "particle":
         for word, value in metric["particles"].items():
-            out.group("main", word, v=value, d="%s 次" % fmt_num(value), x={"label": word})
+            top = sorted(metric["particle_people"].get(word,{}).items(),key=lambda r:(-r[1],r[0]))[:3]
+            out.group("main", word, v=value, d="%s 次" % fmt_num(value),
+                      x={"label": word,"senders":[dict(pid=pid,count=n) for pid,n in top]})
         if metric["particles"]:
             out.facts("main", note="句尾落在「%s」这 12 个字里的次数" % "".join(_PARTICLES))
         return
@@ -153,7 +164,7 @@ def message_recipe(operation, metric, ctx, out):
             values = [row[1] for row in rows]
             out.facts(
                 "main",
-                note="各时段消息字数中位数（极差 %.1f 字；差异很小就说明「写多长」与几点写无关）"
+                note="各小时消息字数平均值（极差 %.1f 字）；仅描述观察差异，不推断时间造成字数变化"
                 % (max(values) - min(values)),
             )
         return

@@ -47,7 +47,7 @@ ITEMS = (
     ),
     ItemDecl(
         id="topic.question",
-        computeRevision=2,
+        computeRevision=3,
         name="提问密度",
         desc="谁最爱提问（问号∪疑问词，不只数问号）",
         domain="topic",
@@ -64,7 +64,7 @@ ITEMS = (
                 subject="person",
                 prim="rank",
                 schema="topic.question/main",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={"unit": "次"},
                 rule={"rank": "desc", "filter": "nonzero"},
             )
@@ -72,8 +72,9 @@ ITEMS = (
     ),
     ItemDecl(
         id="topic.answerRate",
-        name="问句回答率",
-        desc="一个提问多久有人回答、多少没被回答",
+        name="问句后续互动率",
+        desc="引用或后续发言只表示互动，不等于语义回答",
+        computeRevision=2,
         domain="topic",
         grade="一档",
         cost="<10ms",
@@ -88,7 +89,7 @@ ITEMS = (
                 subject="group",
                 prim="stat",
                 schema="topic.answerRate/main",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={
                     "unit": "%",
                     "omitFacts": ("delaysSeconds",),

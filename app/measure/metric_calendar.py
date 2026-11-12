@@ -22,9 +22,23 @@ def densest_window(counts, minutes=15):
 
 
 def golden(dataset):
+    ordered = sorted(dataset.minute)
+    total, right, candidates = 0, 0, []
+    for left, minute in enumerate(ordered):
+        while right < len(ordered) and ordered[right] < minute + 15:
+            total += dataset.minute[ordered[right]]
+            right += 1
+        candidates.append((total, minute))
+        total -= dataset.minute[minute]
+    chosen = []
+    for count, minute in sorted(candidates, key=lambda r:(-r[0],r[1])):
+        if all(minute+15 <= start or minute >= start+15 for _,start in chosen):
+            chosen.append((count,minute))
+            if len(chosen) == 10:
+                break
     return densest_window(dataset.minute), freeze(
         {pid: densest_window(row) for pid, row in dataset.person_minute.items()}
-    )
+    ), tuple(chosen)
 
 
 def night_comparison(dataset, *, start, end):
@@ -95,6 +109,7 @@ def weekly(dataset):
 
 
 def daily_record(dataset):
+    from heapq import nlargest
     personal, best = {}, (0, "", 0)
     for pid, days in dataset.person_day.items():
         day = max(days, key=lambda day: (days[day], -day))
@@ -106,6 +121,8 @@ def daily_record(dataset):
         {
             "record": (*best, len(personal), sum(map(len, dataset.person_day.values()))),
             "personal": personal,
+            "records": [dict(pid=pid, ts=day*86400000-28800000, end_ts=(day+1)*86400000-28800000, value=n)
+                        for n,day,pid in nlargest(20, ((n,day,pid) for pid,days in dataset.person_day.items() for day,n in days.items()))],
         }
     )
 
@@ -116,13 +133,14 @@ def month_leaders(dataset, *, top, sort_keys):
     for pid, months in dataset.person_month.items():
         for month, count in months.items():
             by_month[month][pid] = count
-    appearances, champions = Counter(), []
+    appearances, champions, podium = Counter(), [], []
     for month, counts in sorted(by_month.items()):
         ordered = sorted(counts, key=lambda pid: (-counts[pid], order[pid]))
         appearances.update(ordered[:top])
-        winner = max(counts, key=lambda pid: (counts[pid], order[pid]))
+        winner = ordered[0]
         champions.append((month, winner, counts[winner]))
-    return freeze((len(by_month), appearances, champions))
+        podium.append((month, tuple((pid, counts[pid]) for pid in ordered[:3])))
+    return freeze((len(by_month), appearances, champions, podium))
 
 
 def half_period(dataset, *, start_day, end_day):

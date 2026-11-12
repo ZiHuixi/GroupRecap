@@ -23,6 +23,7 @@ def _necro(metric, ctx, out) -> None:
     if metric[0] is None:
         return
     best, at, reference, count, source, target, ts, text = metric[0]
+    out.facts("main", records=[dict(row) for row in metric[2]])
     if reference >= 0:
         out.group(
             "main",

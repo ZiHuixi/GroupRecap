@@ -12,6 +12,23 @@ from ..declare.params import PARAMS
 from ..declare.registry import ITEMS_BY_ID, DOMAIN_NAMES
 
 router = APIRouter(prefix="/api")
+
+
+@router.get("/templates/{template_id}/assets/{asset_path:path}")
+async def theme_asset(template_id: str, asset_path: str):
+    """Serve declared local theme assets without bloating every editor preview."""
+    from fastapi.responses import FileResponse
+    try:
+        base = templates_module.template_dir(template_id)
+        manifest = templates_module.read_manifest(base)
+        declared = {r["path"] for r in manifest.get("assets", [])}
+        if asset_path not in declared:
+            raise HTTPException(404, "主题未声明此资源")
+        path = templates_module._safe_member(base, asset_path, "assets")
+    except templates_module.TemplateError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=3600"})
+
 RESERVED_PREFIXES = frozenset({"api", "docs", "redoc", "openapi.json"})
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]", "::1", "testserver"})
 def _paths(request): return request.app.state.paths

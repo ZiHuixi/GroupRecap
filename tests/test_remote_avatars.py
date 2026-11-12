@@ -38,7 +38,8 @@ def test_remote_avatars_survive_reanalysis_and_export_without_download(tmp_path,
         assert data['avatars'] == {row['pid']: row['avatarUrl'] for row in snapshot['roster']}
         import zipfile
         with zipfile.ZipFile(result.json()['path']) as archive:
-            assert not any(name.startswith('assets/') for name in archive.namelist())
+            # Theme illustrations may be bundled; remote user avatars never are.
+            assert not any(name.endswith('.webp') for name in archive.namelist())
         for mode in ['share', 'public']:
             hidden = client.post(f'/api/analysis/{identity}/exports', json={'privacy': {'mode': mode}})
             assert hidden.status_code == 200, hidden.text

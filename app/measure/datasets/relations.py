@@ -39,6 +39,9 @@ class RelationDataset:
     answer_delays: tuple
     reply_samples: object
     reply_references: object
+    chain_targets: object
+    necro_records: tuple
+    question_examples: object
 
     @classmethod
     def build(cls, messages, identity, events):
@@ -57,7 +60,9 @@ class RelationDataset:
         last, necro, personal_necro = None, (0.0, -1, -1, 0), {}
         adjacent = []
         question_count, reply_references = Counter(), Counter()
+        question_examples = defaultdict(list)
         reply_samples = defaultdict(list)
+        chain_targets, necro_records = defaultdict(Counter), []
         answer_delays = []
         next_other = [None] * len(messages)
         first, second = None, None
@@ -73,6 +78,8 @@ class RelationDataset:
             pid, ts = keys[index], message.timestamp_ms
             if is_question(message.text):
                 question_count[pid] += 1
+                if len(question_examples[pid]) < 3:
+                    question_examples[pid].append(message.text[:600])
                 later = next_other[index]
                 if later is not None and messages[later].timestamp_ms - ts <= 600000:
                     answer_delays.append((messages[later].timestamp_ms - ts) / 1000)
@@ -98,6 +105,7 @@ class RelationDataset:
                     if pid:
                         if last == (pid, target):
                             reply_chain[pid] += 1
+                            chain_targets[pid][target] += 1
                         last = pid, target
                 if pid and reply.sender_uin and identity.key_of_uin(reply.sender_uin) == pid:
                     self_reply[pid] += 1
@@ -110,6 +118,11 @@ class RelationDataset:
                         qa[source, pid] += 1
                     if ref < index and ts > messages[ref].timestamp_ms:
                         days = (ts - messages[ref].timestamp_ms) / 86400000
+                        # A bounded heap keeps the longest references, not every message body.
+                        import heapq
+                        heapq.heappush(necro_records, (days, index, ref))
+                        if len(necro_records) > 20:
+                            heapq.heappop(necro_records)
                         best, at_index, reference, n = necro
                         necro = (
                             (days, index, ref, n + 1)
@@ -138,7 +151,7 @@ class RelationDataset:
                 ignored_gaps[target].append(
                     (messages[later[pos]].timestamp_ms - ts) / 1000
                     if pos < len(later)
-                    else float("inf")
+                    else -(messages[-1].timestamp_ms - ts) / 1000 - 1
                 )
         interactions, interaction_sent, interaction_received, verbs = (Counter() for _ in range(4))
         personal_verbs = defaultdict(Counter)
@@ -226,6 +239,12 @@ class RelationDataset:
                     tuple(answer_delays),
                     reply_samples,
                     reply_references,
+                    chain_targets,
+                    tuple(dict(value=round(days, 2), pid=keys[index], sourcePid=keys[ref],
+                               ts=messages[ref].timestamp_ms, end_ts=messages[index].timestamp_ms,
+                               text="原消息：" + messages[ref].text[:600] + "\n引用回复：" + messages[index].text[:600])
+                          for days, index, ref in sorted(necro_records, reverse=True)),
+                    question_examples,
                 )
             )
         )

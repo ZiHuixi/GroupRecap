@@ -24,7 +24,7 @@ def relation_recipe(operation, metric, ctx, out):
             overall = sum(row[0] * row[1] for row in metric.values()) / total
             out.facts(
                 "main",
-                note="被 @ 之后 %d 分钟内没说话，算被无视一次；全群平均 %.1f%%"
+                note="被 @ 后 %d 分钟内未开口的比例；末尾观察不足的事件不参与；不推断是否看见或故意不回应。全群 %.1f%%"
                 % (ctx.param("threshold.rel.ignored_seconds") // 60, overall * 100),
                 total=total,
             )
@@ -33,7 +33,10 @@ def relation_recipe(operation, metric, ctx, out):
         if not counts:
             write_unavailable(ctx, out)
             return
-        write_people(ctx, out, counts, unit="次")
+        targets = metric.chain_targets if operation == "chain" else {}
+        write_people(ctx, out, counts, unit="次", extra_of=lambda pid: (
+            {"target": max(targets[pid], key=targets[pid].get),
+             "targetTimes": max(targets[pid].values())} if pid in targets else None))
         out.facts(
             "main",
             note="同一个人连着回复同一个人的次数（中间没换目标才算）"
@@ -66,21 +69,23 @@ def relation_recipe(operation, metric, ctx, out):
             out.facts("main", note=note)
     elif operation == "oneArrow":
         rows, best = metric
-        for (a, b), (n, back) in rows.items():
-            out.group("main", fingerprint([a, b]), v=n, x={"from": a, "to": b, "back": back})
+        for (a, b), (n, back, score) in rows.items():
+            out.group("main", fingerprint([a, b]), v=round(score, 3),
+                      x={"from": a, "to": b, "back": back, "forward": n,
+                         "share": n / (n + back)})
         write_people(
             ctx,
             out,
             {pid: row[0] for pid, row in best.items()},
-            unit="次",
+            unit="分",
             extra_of=lambda pid: (
-                {"to": best[pid][1], "back": best[pid][2]} if pid in best else None
+                {"to": best[pid][1], "back": best[pid][2], "forward": best[pid][3]} if pid in best else None
             ),
         )
         if best:
             out.facts(
                 "main",
-                note="单向 ≥%d 次，且至少是对方向的 %.0f 倍"
+                note="单向 ≥%d 次、至少是反向的 %.0f 倍；分数 = (正向−反向) × 正向 ÷ 双向合计。同时展示原次数与方向份额，不代表感情"
                 % (
                     ctx.param("threshold.rel.one_arrow_min"),
                     ctx.param("threshold.rel.one_arrow_factor"),
@@ -122,11 +127,9 @@ def relation_recipe(operation, metric, ctx, out):
             write_unavailable(ctx, out)
             return
         write_people(ctx, out, scored, unit="次/条", fmt=lambda v: "%.2f 次/条" % v, min_n=floor)
-        lowest = sorted(scored, key=lambda pid: (scored[pid], ctx.sort_key(pid)))[:3]
         out.facts(
             "main",
-            note="被 @ 次数 + 被互动次数 ÷ 发言条数；最没人理的："
-            + "、".join("%s %.2f" % (ctx.name_of(pid), scored[pid]) for pid in lowest),
+            note="(被 @ 次数 + 被互动次数) ÷ 发言条数；只展示收到这些互动的成员，不给零值成员贴群欺标签",
             total=len(scored),
         )
     elif operation == "replyTendency":
@@ -136,7 +139,8 @@ def relation_recipe(operation, metric, ctx, out):
         if not scored:
             write_unavailable(ctx, out)
             return
-        write_people(ctx, out, scored, unit="%", fmt=lambda v: "%.1f%%" % (v * 100), min_n=minimum)
+        write_people(ctx, out, scored, unit="%", fmt=lambda v: "%.1f%%" % (v * 100), min_n=minimum,
+                     extra_of=lambda pid: {"count": round(scored.get(pid, 0) * ctx.count_of(pid))})
         out.facts(
             "main",
             note="发出的消息里有多少条是「回复」；只算发言 ≥%d 条的人" % minimum,

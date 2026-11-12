@@ -455,7 +455,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_activity.py:93](../app/measure/metric_activity.py#L93)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_activity.py:99](../app/measure/metric_activity.py#L99)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -478,8 +478,37 @@
       }
     },
     "facts": {
-      "note": "按与原型曲线的相似度排序（夜型 11 人；全天 3 人；脉冲 3 人）",
-      "total": 17
+      "note": "按与原型曲线的相似度分类（夜型 11 人；全天 3 人；脉冲 3 人）",
+      "total": 17,
+      "typeGroups": [
+        {
+          "label": "全天",
+          "people": 3,
+          "examples": [
+            "20000015",
+            "20000016",
+            "20000018"
+          ]
+        },
+        {
+          "label": "夜型",
+          "people": 11,
+          "examples": [
+            "20000010",
+            "20000002",
+            "20000011"
+          ]
+        },
+        {
+          "label": "脉冲",
+          "people": 3,
+          "examples": [
+            "20000006",
+            "20000009",
+            "20000001"
+          ]
+        }
+      ]
     }
   }
 }
@@ -543,7 +572,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_activity.py:106](../app/measure/metric_activity.py#L106)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_activity.py:112](../app/measure/metric_activity.py#L112)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -565,7 +594,25 @@
     },
     "facts": {
       "note": "全群周末占比 50.1%（周末型 16 人；均衡 1 人）",
-      "total": 17
+      "total": 17,
+      "typeGroups": [
+        {
+          "label": "周末型",
+          "people": 16,
+          "examples": [
+            "20000015",
+            "20000016",
+            "20000003"
+          ]
+        },
+        {
+          "label": "均衡",
+          "people": 1,
+          "examples": [
+            "20000018"
+          ]
+        }
+      ]
     }
   }
 }
@@ -573,7 +620,7 @@
 
 ## 011 · time.golden · 黄金 15 分钟
 
-本项计算：在时间序消息中用双指针求连续15分钟内最多消息的窗口；左端包含、右端不含，群级和个人窗口分别计算，保留实际起止与条数。
+本项计算：滑动半开分钟窗口[start,start+15)，按条数降序、时间升序贪心取最多10个互不重叠窗口，附3条摘录；不是最优窗口集合。
 
 共享数据：`temporal`；指标：`activity.denseWindow`；指标读数单位：条。
 
@@ -581,7 +628,7 @@
 
 配方操作：`time-window:golden`；实参绑定：`{}`。
 
-解读：全群和个人最密集的连续十五分钟。 边界：分钟桶采用终点不含的十五分钟区间，不推断消息意义。
+解读：滑动半开分钟窗口[start,start+15)，按条数降序、时间升序贪心取最多10个互不重叠窗口，附3条摘录；不是最优窗口集合。 边界：分钟桶采用终点不含的十五分钟区间，不推断消息意义。
 
 可调参数：无。
 
@@ -606,6 +653,176 @@
       }
     },
     "facts": {
+      "records": [
+        {
+          "value": 41,
+          "ts": 1781308800000,
+          "end_ts": 1781309700000,
+          "text": "换了个名片\n\n👍😂\n\n👍",
+          "people": 9,
+          "members": [
+            "20000001",
+            "20000002",
+            "20000003",
+            "20000004",
+            "20000005",
+            "20000006",
+            "20000007",
+            "20000008"
+          ]
+        },
+        {
+          "value": 16,
+          "ts": 1783612800000,
+          "end_ts": 1783613700000,
+          "text": "我想读绝版书吧\n\n要不读绝版书好了\n\n建议读绝版书成吗",
+          "people": 7,
+          "members": [
+            "20000001",
+            "20000002",
+            "20000003",
+            "20000004",
+            "20000005",
+            "20000010",
+            "20000011"
+          ]
+        },
+        {
+          "value": 16,
+          "ts": 1785937200000,
+          "end_ts": 1785938100000,
+          "text": "@闻笛 说句题外话，最近天气真的一秒入秋\n\n别卷了，十一点了都睡吧\n\n啊这",
+          "people": 7,
+          "members": [
+            "20000001",
+            "20000002",
+            "20000003",
+            "20000006",
+            "20000008",
+            "20000011",
+            "20000014"
+          ]
+        },
+        {
+          "value": 16,
+          "ts": 1796400000000,
+          "end_ts": 1796400900000,
+          "text": "这本书第三卷的节奏太慢了，我看了三天还没走出去\n\n有人看过他早期的短篇吗，比长篇锋利得多\n\n今晚八点老地方读书会，来不来",
+          "people": 16,
+          "members": [
+            "20000001",
+            "20000002",
+            "20000003",
+            "20000004",
+            "20000005",
+            "20000006",
+            "20000007",
+            "20000008"
+          ]
+        },
+        {
+          "value": 16,
+          "ts": 1796401200000,
+          "end_ts": 1796402100000,
+          "text": "有人看过他早期的短篇吗，比长篇锋利得多\n\n今晚八点老地方读书会，来不来\n\n我先把上个月欠的书评补了",
+          "people": 16,
+          "members": [
+            "20000001",
+            "20000002",
+            "20000003",
+            "20000004",
+            "20000005",
+            "20000006",
+            "20000007",
+            "20000008"
+          ]
+        },
+        {
+          "value": 16,
+          "ts": 1796402400000,
+          "end_ts": 1796403300000,
+          "text": "今晚八点老地方读书会，来不来\n\n我先把上个月欠的书评补了\n\n这个译者换人了，语气完全不一样",
+          "people": 16,
+          "members": [
+            "20000001",
+            "20000002",
+            "20000003",
+            "20000004",
+            "20000005",
+            "20000006",
+            "20000007",
+            "20000008"
+          ]
+        },
+        {
+          "value": 16,
+          "ts": 1796403600000,
+          "end_ts": 1796404500000,
+          "text": "我先把上个月欠的书评补了\n\n这个译者换人了，语气完全不一样\n\n笑死",
+          "people": 16,
+          "members": [
+            "20000001",
+            "20000002",
+            "20000003",
+            "20000004",
+            "20000005",
+            "20000006",
+            "20000007",
+            "20000008"
+          ]
+        },
+        {
+          "value": 16,
+          "ts": 1796404800000,
+          "end_ts": 1796405700000,
+          "text": "这个译者换人了，语气完全不一样\n\n笑死\n\n确实",
+          "people": 16,
+          "members": [
+            "20000001",
+            "20000002",
+            "20000003",
+            "20000004",
+            "20000005",
+            "20000006",
+            "20000007",
+            "20000008"
+          ]
+        },
+        {
+          "value": 16,
+          "ts": 1796406000000,
+          "end_ts": 1796406900000,
+          "text": "笑死\n\n确实\n\n好",
+          "people": 16,
+          "members": [
+            "20000001",
+            "20000002",
+            "20000003",
+            "20000004",
+            "20000005",
+            "20000006",
+            "20000007",
+            "20000008"
+          ]
+        },
+        {
+          "value": 16,
+          "ts": 1796407200000,
+          "end_ts": 1796408100000,
+          "text": "确实\n\n好\n\n？",
+          "people": 16,
+          "members": [
+            "20000001",
+            "20000002",
+            "20000003",
+            "20000004",
+            "20000005",
+            "20000006",
+            "20000007",
+            "20000008"
+          ]
+        }
+      ],
       "note": "按分钟桶滑动连续 15 分钟窗口，终点不含；同样密集时取最早的一段"
     }
   },
@@ -641,7 +858,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_activity.py:118](../app/measure/metric_activity.py#L118)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_activity.py:124](../app/measure/metric_activity.py#L124)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -657,6 +874,8 @@
       }
     },
     "facts": {
+      "lunch": 109.5,
+      "around": 69.75,
       "note": "午休反而是小高峰：12–13 点平均 110 条/小时，10/11/14/15 点平均 70 条/小时"
     }
   }
@@ -888,7 +1107,7 @@
 
 可调参数：`threshold.time.night_min_days`、`night.start_hour`、`night.end_hour`。
 
-指标实现：[app/measure/metric_calendar.py:30](../app/measure/metric_calendar.py#L30)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_calendar.py:44](../app/measure/metric_calendar.py#L44)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -945,7 +1164,7 @@
 
 可调参数：`threshold.time.drift_min_months`。
 
-指标实现：[app/measure/metric_calendar.py:62](../app/measure/metric_calendar.py#L62)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_calendar.py:76](../app/measure/metric_calendar.py#L76)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1031,21 +1250,21 @@
 }
 ```
 
-## 019 · msg.latency · 个人回复时延
+## 019 · msg.latency · 等到引用的时间
 
-本项计算：仅引用且能在已分析消息中定位到更早目标的消息；保留0–24小时延迟，按被回复消息的作者收集秒数，个人v=中位数；样本至少max(5,自适应门槛)。
+本项计算：引用回复与可定位原消息的时间差，仅取0–24小时，按原消息作者归类取中位数；不是回复者反应速度。
 
 共享数据：`message_facts`；指标：`message.gapMedians`；指标读数单位：秒。
 
-共享公式：本人相邻发言或被回复消息的间隔样本中位数
+共享公式：本人≤60秒相邻发言间隔取均值，被引用等待≤24小时取中位数
 
 配方操作：`message:latency`；实参绑定：`{"kind": "reply"}`。
 
-解读：同一消息读数可作排行、群体对照和个人卡。 边界：只描述导出范围内的发言行为，不推断真实能力或性格。
+解读：引用回复与可定位原消息的时间差，仅取0–24小时，按原消息作者归类取中位数；不是回复者反应速度。 边界：只描述导出范围内的发言行为，不推断真实能力或性格。
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_messages.py:64](../app/measure/metric_messages.py#L64)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:79](../app/measure/metric_messages.py#L79)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1072,19 +1291,19 @@
 
 ## 020 · msg.deadAir · 冷场制造者
 
-本项计算：每条消息找其后第一条其他成员消息，时间差达到阈值计冷场；同人连续发言各自使用真实的下一位他人消息。个人值=冷场消息数/本人的合格消息数。
+本项计算：发言至第一条他人消息的超时比例，末尾观察不足的事件排除；另累计超时相邻间隔作为不重叠沉默时长，前一发言者仅作索引，不作因果归因。
 
 共享数据：`message_facts`；指标：`message.coldShare`；指标读数单位：比例。
 
-共享公式：每条消息后的第一条他人消息超过时限，或没有后续他人消息，计一次；末条不作机会
+共享公式：下一他人消息的超时占比；另累计相邻不重叠沉默间隔；排除末尾观察不足
 
 配方操作：`message:deadAir`；实参绑定：`{"seconds": "$threshold.msg.dead_air_seconds"}`。
 
-解读：同一消息读数可作排行、群体对照和个人卡。 边界：只描述导出范围内的发言行为，不推断真实能力或性格。
+解读：发言至第一条他人消息的超时比例，末尾观察不足的事件排除；另累计超时相邻间隔作为不重叠沉默时长，前一发言者仅作索引，不作因果归因。 边界：只描述导出范围内的发言行为，不推断真实能力或性格。
 
 可调参数：`threshold.msg.dead_air_seconds`、`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_messages.py:69](../app/measure/metric_messages.py#L69)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:88](../app/measure/metric_messages.py#L88)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1098,20 +1317,25 @@
         "n": 298,
         "minN": 21,
         "v": 0.21476510067114093,
-        "d": "21.5%"
+        "d": "21.5%",
+        "x": {
+          "quietHours": 536.26,
+          "quietSegments": 54
+        }
       }
     },
     "facts": {
-      "note": "发言后 30 分钟内没有别人说话算一次冷场；全群 21.7%",
-      "total": 16
+      "note": "发言后 30 分钟内没有别人说话的比例；末尾观察不足不参与。全群 21.7%；附加沉默总时长只计互不重叠的相邻消息间隔，归到上一位发言者作索引，不代表他造成冷场",
+      "total": 16,
+      "quietHours": 5143.46
     }
   }
 }
 ```
 
-## 021 · msg.flood · 刷屏段
+## 021 · msg.flood · 最长连续发言
 
-本项计算：按全群时间序切同一人连续发言段，且相邻间隔不超过阈值；达到最少条数记段；按人输出段数并附最大段，不等同无时限连发。
+本项计算：同人连续发送、相邻≤阈值(默认60秒)、长度≥5条为事件；按最长段排序，同时输出总条数/段数及最长段摘录。
 
 共享数据：`message_facts`；指标：`message.floodRuns`；指标读数单位：段。
 
@@ -1119,11 +1343,11 @@
 
 配方操作：`message:flood`；实参绑定：`{"seconds": "$threshold.msg.flood_max_gap_seconds", "minimum": "$threshold.msg.flood_min_run"}`。
 
-解读：同一消息读数可作排行、群体对照和个人卡。 边界：只描述导出范围内的发言行为，不推断真实能力或性格。
+解读：同人连续发送、相邻≤阈值(默认60秒)、长度≥5条为事件；按最长段排序，同时输出总条数/段数及最长段摘录。 边界：只描述导出范围内的发言行为，不推断真实能力或性格。
 
 可调参数：`threshold.msg.flood_min_run`、`threshold.msg.flood_max_gap_seconds`。
 
-指标实现：[app/measure/metric_messages.py:82](../app/measure/metric_messages.py#L82)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:122](../app/measure/metric_messages.py#L122)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1135,15 +1359,20 @@
     "row": {
       "20000001": {
         "n": 298,
-        "v": 1,
+        "v": 12,
         "x": {
-          "longest": 12
+          "longest": 12,
+          "segments": 1,
+          "messages": 12,
+          "ts": 1781092800000,
+          "end_ts": 1781092856000,
+          "text": "刷屏测试第 1 条\n[无正文消息]\n！！！\n有人知道这本书第 1 章讲什么吗？\n今天心情很开心，真好\n刷屏测试第 2 条\n刷屏测试第 3 条\n刷屏测试第 4 条\n刷屏测试第 5 条\n刷屏测试第 6 条\n刷屏测试第 7 条\n刷屏测试第 8 条"
         }
       }
     },
     "facts": {
-      "note": "单人连续 ≥5 条且相邻 ≤30 秒算一段",
-      "total": 2
+      "note": "单人连续 ≥5 条且相邻 ≤60 秒算一段",
+      "total": 3
     }
   }
 }
@@ -1155,7 +1384,7 @@
 
 共享数据：`message_facts`；指标：`message.lengthThreshold`；指标读数单位：条/比例。
 
-共享公式：按消息长度阈值累计次数和个人总消息分母
+共享公式：阈值次数/对应分母；short仅统计非空正文
 
 配方操作：`message:longPost`；实参绑定：`{"limit": "$threshold.msg.long_post_chars", "mode": "long"}`。
 
@@ -1163,7 +1392,7 @@
 
 可调参数：`threshold.msg.long_post_chars`。
 
-指标实现：[app/measure/metric_messages.py:42](../app/measure/metric_messages.py#L42)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:51](../app/measure/metric_messages.py#L51)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1179,6 +1408,92 @@
       }
     },
     "facts": {
+      "records": [
+        {
+          "pid": "20000001",
+          "ts": 1781532000000,
+          "value": 377,
+          "text": "今天重读第三遍，终于明白作者为什么要把第一章写成那样。表面上是写一个人的一天，其实是在给整本书定调子：所有后来发生的事情，在这一天里都已经埋好了种子，只是当时的读者和当时的主人公都不知道。这种写法最狠的地方在于，它不靠悬念吊着你，它靠的是「你已经知道结局但还是要看一遍过程」的那种宿命感。我上一次有这种感觉是读《百年孤独》的最后一章，你知道那个家族要完，但你还是要一页一页看着它完。后来我又想起《白鲸》的开头，那种把一个行业写成宇宙的写法，其实是同一路数的野心：作者不是要讲一个故事，他是要你记住一种呼吸的节奏。我们读书会读到现在，最常吵的就是这一点：有人觉得这是炫技，有人觉得这就是文学本来的样子。我倾向于后者。因为真正的好句子不是把话说清楚，而是让你在读完之后，忽然听见自己心里的回声。这本书做到了。所以哪怕第三卷慢得像在泥里走，我还是愿意跟着走完。",
+          "truncated": false
+        },
+        {
+          "pid": "20000002",
+          "ts": 1781618400000,
+          "value": 377,
+          "text": "今天重读第三遍，终于明白作者为什么要把第一章写成那样。表面上是写一个人的一天，其实是在给整本书定调子：所有后来发生的事情，在这一天里都已经埋好了种子，只是当时的读者和当时的主人公都不知道。这种写法最狠的地方在于，它不靠悬念吊着你，它靠的是「你已经知道结局但还是要看一遍过程」的那种宿命感。我上一次有这种感觉是读《百年孤独》的最后一章，你知道那个家族要完，但你还是要一页一页看着它完。后来我又想起《白鲸》的开头，那种把一个行业写成宇宙的写法，其实是同一路数的野心：作者不是要讲一个故事，他是要你记住一种呼吸的节奏。我们读书会读到现在，最常吵的就是这一点：有人觉得这是炫技，有人觉得这就是文学本来的样子。我倾向于后者。因为真正的好句子不是把话说清楚，而是让你在读完之后，忽然听见自己心里的回声。这本书做到了。所以哪怕第三卷慢得像在泥里走，我还是愿意跟着走完。",
+          "truncated": false
+        },
+        {
+          "pid": "20000003",
+          "ts": 1781704800000,
+          "value": 377,
+          "text": "今天重读第三遍，终于明白作者为什么要把第一章写成那样。表面上是写一个人的一天，其实是在给整本书定调子：所有后来发生的事情，在这一天里都已经埋好了种子，只是当时的读者和当时的主人公都不知道。这种写法最狠的地方在于，它不靠悬念吊着你，它靠的是「你已经知道结局但还是要看一遍过程」的那种宿命感。我上一次有这种感觉是读《百年孤独》的最后一章，你知道那个家族要完，但你还是要一页一页看着它完。后来我又想起《白鲸》的开头，那种把一个行业写成宇宙的写法，其实是同一路数的野心：作者不是要讲一个故事，他是要你记住一种呼吸的节奏。我们读书会读到现在，最常吵的就是这一点：有人觉得这是炫技，有人觉得这就是文学本来的样子。我倾向于后者。因为真正的好句子不是把话说清楚，而是让你在读完之后，忽然听见自己心里的回声。这本书做到了。所以哪怕第三卷慢得像在泥里走，我还是愿意跟着走完。",
+          "truncated": false
+        },
+        {
+          "pid": "20000001",
+          "ts": 1781791200000,
+          "value": 377,
+          "text": "今天重读第三遍，终于明白作者为什么要把第一章写成那样。表面上是写一个人的一天，其实是在给整本书定调子：所有后来发生的事情，在这一天里都已经埋好了种子，只是当时的读者和当时的主人公都不知道。这种写法最狠的地方在于，它不靠悬念吊着你，它靠的是「你已经知道结局但还是要看一遍过程」的那种宿命感。我上一次有这种感觉是读《百年孤独》的最后一章，你知道那个家族要完，但你还是要一页一页看着它完。后来我又想起《白鲸》的开头，那种把一个行业写成宇宙的写法，其实是同一路数的野心：作者不是要讲一个故事，他是要你记住一种呼吸的节奏。我们读书会读到现在，最常吵的就是这一点：有人觉得这是炫技，有人觉得这就是文学本来的样子。我倾向于后者。因为真正的好句子不是把话说清楚，而是让你在读完之后，忽然听见自己心里的回声。这本书做到了。所以哪怕第三卷慢得像在泥里走，我还是愿意跟着走完。",
+          "truncated": false
+        },
+        {
+          "pid": "20000014",
+          "ts": 1780411180272,
+          "value": 44,
+          "text": "@顾长风 第八十七页那段写得真好，抄下来贴在桌上 —— 后来发现整页都是金句，根本抄不完",
+          "truncated": false
+        },
+        {
+          "pid": "20000003",
+          "ts": 1781787600000,
+          "value": 41,
+          "text": "这段话说得真好我抄下来了：一个人如果知道自己为什么而活，他就可以忍受任何一种生活。",
+          "truncated": false
+        },
+        {
+          "pid": "20000004",
+          "ts": 1781791200000,
+          "value": 41,
+          "text": "这段话说得真好我抄下来了：一个人如果知道自己为什么而活，他就可以忍受任何一种生活。",
+          "truncated": false
+        },
+        {
+          "pid": "20000005",
+          "ts": 1781794800000,
+          "value": 41,
+          "text": "这段话说得真好我抄下来了：一个人如果知道自己为什么而活，他就可以忍受任何一种生活。",
+          "truncated": false
+        },
+        {
+          "pid": "20000011",
+          "ts": 1779110876354,
+          "value": 40,
+          "text": "第八十七页那段写得真好，抄下来贴在桌上 —— 后来发现整页都是金句，根本抄不完🎉",
+          "truncated": false
+        },
+        {
+          "pid": "20000004",
+          "ts": 1791464274354,
+          "value": 40,
+          "text": "第八十七页那段写得真好，抄下来贴在桌上 —— 后来发现整页都是金句，根本抄不完📚",
+          "truncated": false
+        },
+        {
+          "pid": "20000001",
+          "ts": 1791982108202,
+          "value": 40,
+          "text": "第八十七页那段写得真好，抄下来贴在桌上 —— 后来发现整页都是金句，根本抄不完📚",
+          "truncated": false
+        },
+        {
+          "pid": "20000002",
+          "ts": 1778388441263,
+          "value": 39,
+          "text": "第八十七页那段写得真好，抄下来贴在桌上 —— 后来发现整页都是金句，根本抄不完",
+          "truncated": false
+        }
+      ],
       "note": "清洗后 ≥200 字的条数；全群共 4 条，最长 377 字",
       "total": 4,
       "record": {
@@ -1194,19 +1509,19 @@
 
 ## 023 · msg.short · 极短回复率
 
-本项计算：个人正文字符数≤threshold.msg.short_max_chars的消息数÷个人所有消息数；包含0字的图片等消息；最小样本按发言条数，分母不是仅文本消息。
+本项计算：仅统计非空正文；短句率=长度≤阈值的正文条数/非空正文条数，样本门槛也用文本条数。
 
 共享数据：`message_facts`；指标：`message.lengthThreshold`；指标读数单位：条/比例。
 
-共享公式：按消息长度阈值累计次数和个人总消息分母
+共享公式：阈值次数/对应分母；short仅统计非空正文
 
 配方操作：`message:short`；实参绑定：`{"limit": "$threshold.msg.short_max_chars", "mode": "short"}`。
 
-解读：同一消息读数可作排行、群体对照和个人卡。 边界：只描述导出范围内的发言行为，不推断真实能力或性格。
+解读：仅统计非空正文；短句率=长度≤阈值的正文条数/非空正文条数，样本门槛也用文本条数。 边界：只描述导出范围内的发言行为，不推断真实能力或性格。
 
 可调参数：`threshold.msg.short_max_chars`、`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_messages.py:42](../app/measure/metric_messages.py#L42)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:51](../app/measure/metric_messages.py#L51)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1217,14 +1532,14 @@
     "shape": "rank",
     "row": {
       "20000001": {
-        "n": 298,
+        "n": 267,
         "minN": 21,
-        "v": 0.2751677852348993,
-        "d": "27.5%"
+        "v": 0.19101123595505617,
+        "d": "19.1%"
       }
     },
     "facts": {
-      "note": "长度 ≤2 字的条数占比；全群 29.4%",
+      "note": "非空文本中长度 ≤2 字的条数占比；全群 20.9%；纯图片等无正文消息不计入分母",
       "total": 16
     }
   }
@@ -1245,7 +1560,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:13](../app/measure/metric_messages.py#L13)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:15](../app/measure/metric_messages.py#L15)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1269,21 +1584,21 @@
 }
 ```
 
-## 025 · msg.typing · 打字节奏
+## 025 · msg.typing · 连着聊的间隔
 
-本项计算：将同一人的相邻两条消息相减，仅保留0–3600秒间隔，再取中位数；按间隔样本门槛输出。中间可以夹着别人的消息，不是真实输入耗时。
+本项计算：本人相邻两次发言间隔在0–60秒内的算术平均；中间可以有别人发言，不是打字/回复速度。
 
 共享数据：`message_facts`；指标：`message.gapMedians`；指标读数单位：秒。
 
-共享公式：本人相邻发言或被回复消息的间隔样本中位数
+共享公式：本人≤60秒相邻发言间隔取均值，被引用等待≤24小时取中位数
 
 配方操作：`message:typing`；实参绑定：`{"kind": "typing"}`。
 
-解读：同一消息读数可作排行、群体对照和个人卡。 边界：只描述导出范围内的发言行为，不推断真实能力或性格。
+解读：本人相邻两次发言间隔在0–60秒内的算术平均；中间可以有别人发言，不是打字/回复速度。 边界：只描述导出范围内的发言行为，不推断真实能力或性格。
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_messages.py:64](../app/measure/metric_messages.py#L64)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:79](../app/measure/metric_messages.py#L79)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1294,15 +1609,15 @@
     "shape": "rank",
     "row": {
       "20000001": {
-        "n": 171,
+        "n": 30,
         "minN": 21,
-        "v": 197.7,
-        "d": "198 秒"
+        "v": 20.1,
+        "d": "20 秒"
       }
     },
     "facts": {
-      "note": "相邻两条消息的间隔中位数（<1 小时才计入，至少 21 个间隔）；越小说明越「秒回」",
-      "total": 16
+      "note": "本人前后两次发言相隔不超过 60 秒时的平均间隔；至少 21 个间隔，中间可有他人发言，不代表打字速度或回复速度",
+      "total": 7
     }
   }
 }
@@ -1322,7 +1637,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:13](../app/measure/metric_messages.py#L13)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:15](../app/measure/metric_messages.py#L15)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1336,7 +1651,21 @@
         "v": 138,
         "d": "138 次",
         "x": {
-          "label": "吧"
+          "label": "吧",
+          "senders": [
+            {
+              "pid": "20000001",
+              "count": 16
+            },
+            {
+              "pid": "20000008",
+              "count": 12
+            },
+            {
+              "pid": "20000014",
+              "count": 12
+            }
+          ]
         }
       }
     },
@@ -1361,7 +1690,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:13](../app/measure/metric_messages.py#L13)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:15](../app/measure/metric_messages.py#L15)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1398,7 +1727,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:13](../app/measure/metric_messages.py#L13)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:15](../app/measure/metric_messages.py#L15)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1435,7 +1764,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_messages.py:13](../app/measure/metric_messages.py#L13)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:15](../app/measure/metric_messages.py#L15)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1511,7 +1840,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_messages.py:105](../app/measure/metric_messages.py#L105)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:153](../app/measure/metric_messages.py#L153)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1598,21 +1927,21 @@
 }
 ```
 
-## 032 · msg.lengthHour · 长度×时段
+## 032 · msg.lengthHour · 每小时句长
 
-本项计算：按0–5、6–9、10–12、13–17、18–22、23点分6段，群级取各段消息字数中位数，至少2段有数据才输出；个人取自身中位字数最高的一段，并非小时均长。
+本项计算：东八区24个自然小时内，消息字数的算术平均；无正文媒体计0字，无样本小时不编造0均长。
 
 共享数据：`message_facts`；指标：`message.lengthByHour`；指标读数单位：字。
 
-共享公式：六个时段内消息长度的中位数，群级个人使用同一算法
+共享公式：东八区24小时消息字数算术平均数
 
 配方操作：`message:lengthHour`；实参绑定：`{}`。
 
-解读：同一消息读数可作排行、群体对照和个人卡。 边界：只描述导出范围内的发言行为，不推断真实能力或性格。
+解读：东八区24个自然小时内，消息字数的算术平均；无正文媒体计0字，无样本小时不编造0均长。 边界：只描述导出范围内的发言行为，不推断真实能力或性格。
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:147](../app/measure/metric_messages.py#L147)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:195](../app/measure/metric_messages.py#L195)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1622,16 +1951,16 @@
     "subject": "group",
     "shape": "dist",
     "row": {
-      "0–5 点": {
-        "v": 8.0,
-        "d": "8.0 字",
+      "00 点": {
+        "v": 7.9,
+        "d": "7.9 字",
         "x": {
-          "x": "0–5 点"
+          "x": "00 点"
         }
       }
     },
     "facts": {
-      "note": "各时段消息字数中位数（极差 4.0 字；差异很小就说明「写多长」与几点写无关）"
+      "note": "各小时消息字数平均值（极差 8.2 字）；仅描述观察差异，不推断时间造成字数变化"
     }
   },
   "personal": {
@@ -1640,10 +1969,10 @@
     "row": {
       "20000001": {
         "n": 298,
-        "v": 8.0,
-        "d": "0–5 点 · 8.0 字",
+        "v": 64.1,
+        "d": "22 点 · 64.1 字",
         "x": {
-          "bucket": "0–5 点",
+          "bucket": "22 点",
           "total": 298
         }
       }
@@ -1652,7 +1981,7 @@
 }
 ```
 
-## 033 · social.pagerank · 影响力 PageRank
+## 033 · social.pagerank · @ 网络中心性
 
 本项计算：在有向@网络按边次数加权做固定轮数PageRank，初始1/节点数，阻尼由参数给定；当前没有完整重分配悬挂节点质量，不是标准库精确版。
 
@@ -1666,7 +1995,7 @@
 
 可调参数：`threshold.social.pagerank_damping`、`threshold.social.pagerank_rounds`。
 
-指标实现：[app/measure/metric_relations.py:114](../app/measure/metric_relations.py#L114)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:126](../app/measure/metric_relations.py#L126)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1746,7 +2075,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_relations.py:226](../app/measure/metric_relations.py#L226)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:244](../app/measure/metric_relations.py#L244)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1777,7 +2106,7 @@
 
 共享数据：`relation_facts`；指标：`relation.topology`；指标读数单位：次/比例。
 
-共享公式：三角形数与顶点参与次数、二跳桥接分数、标签传播社区和互动度数
+共享公式：无向去重对象度数、闭环及实例；实验社区与二跳可达启发式
 
 配方操作：`social:triad`；实参绑定：`{}`。
 
@@ -1801,6 +2130,51 @@
       }
     },
     "facts": {
+      "examples": [
+        [
+          "20000001",
+          "20000002",
+          "20000005"
+        ],
+        [
+          "20000001",
+          "20000002",
+          "20000007"
+        ],
+        [
+          "20000001",
+          "20000002",
+          "20000010"
+        ],
+        [
+          "20000001",
+          "20000002",
+          "20000012"
+        ],
+        [
+          "20000001",
+          "20000004",
+          "20000005"
+        ],
+        [
+          "20000001",
+          "20000004",
+          "20000007"
+        ],
+        [
+          "20000001",
+          "20000005",
+          "20000007"
+        ],
+        [
+          "20000001",
+          "20000005",
+          "20000010"
+        ]
+      ],
+      "triangles": 102,
+      "nodes": 14,
+      "edges": 61,
       "note": "把 @ 与回复合并成无向图：14 人 / 61 条边 / 306 次三角形顶点参与（每个三点闭环计 3 次，独立闭环 102 个）"
     }
   }
@@ -1821,7 +2195,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:9](../app/measure/metric_messages.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:11](../app/measure/metric_messages.py#L11)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1870,7 +2244,10 @@
     "row": {
       "20000001": {
         "n": 298,
-        "v": 15.0
+        "v": 15.0,
+        "x": {
+          "share": 0.050335570469798654
+        }
       }
     },
     "facts": {
@@ -2006,7 +2383,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:9](../app/measure/metric_messages.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:11](../app/measure/metric_messages.py#L11)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2408,15 +2785,15 @@
 
 ## 051 · social.isolated · 孤立者
 
-本项计算：遍历@+引用每条不同方向的非自环成员边，给两端度数各+1；双向边会让同一邻居贡献2次，并非去重邻居数。主输出保存全员度数，facts给≤全群10%分位的人数，显示层再选择低分位成员。
+本项计算：@与引用回复合成无向邻接，度数为不同对象数，双向同对象只计1；群页展示最低度人数与实例。
 
 共享数据：`relation_facts`；指标：`relation.topology`；指标读数单位：次/比例。
 
-共享公式：三角形数与顶点参与次数、二跳桥接分数、标签传播社区和互动度数
+共享公式：无向去重对象度数、闭环及实例；实验社区与二跳可达启发式
 
 配方操作：`social:isolated`；实参绑定：`{}`。
 
-解读：关系事件指标的群体结构与个人位置。 边界：互动记录不能证明真实私交、情感或影响力。
+解读：@与引用回复合成无向邻接，度数为不同对象数，双向同对象只计1；群页展示最低度人数与实例。 边界：互动记录不能证明真实私交、情感或影响力。
 
 可调参数：无。
 
@@ -2432,7 +2809,7 @@
     "row": {
       "20000001": {
         "n": 298,
-        "v": 9.0,
+        "v": 6.0,
         "x": {
           "messages": 298
         }
@@ -2440,7 +2817,15 @@
     },
     "facts": {
       "note": "互动度数（@ + 回复的对手数）≤ 全群 10% 分位（0）的人，共 4 人；按度数升序",
-      "total": 4
+      "total": 4,
+      "minimumDegree": 0,
+      "minimumPeople": 4,
+      "examples": [
+        "20000015",
+        "20000016",
+        "20000017",
+        "20000018"
+      ]
     }
   }
 }
@@ -2452,7 +2837,7 @@
 
 共享数据：`relation_facts`；指标：`relation.topology`；指标读数单位：次/比例。
 
-共享公式：三角形数与顶点参与次数、二跳桥接分数、标签传播社区和互动度数
+共享公式：无向去重对象度数、闭环及实例；实验社区与二跳可达启发式
 
 配方操作：`social:bridge`；实参绑定：`{}`。
 
@@ -2489,7 +2874,7 @@
 
 共享数据：`relation_facts`；指标：`relation.topology`；指标读数单位：次/比例。
 
-共享公式：三角形数与顶点参与次数、二跳桥接分数、标签传播社区和互动度数
+共享公式：无向去重对象度数、闭环及实例；实验社区与二跳可达启发式
 
 配方操作：`social:community`；实参绑定：`{}`。
 
@@ -2531,27 +2916,27 @@
       }
     },
     "facts": {
-      "note": "标签传播 10 轮：1 个社区，最大 14 人、次大 0 人"
+      "note": "实验性标签传播 10 轮：1 个社区，最大 14 人、次大 0 人。一个标签吞并了绝大多数成员，未得到可解读的小圈划分，不宜据此讲关系故事。"
     }
   }
 }
 ```
 
-## 054 · rel.ignored · 谁总被无视
+## 054 · rel.ignored · 被点名后没开口
 
-本项计算：逐个非全体@定位目标，二分找其之后首次发言；缺后继或超过阈值算未响应，个人v=未响应次数÷收到@次数；最少收到次数后才写值。
+本项计算：按被@者统计窗口内未开口比例；导出末尾覆盖不足观察窗口的事件排除，不推断看见或故意无视。
 
 共享数据：`relation_facts`；指标：`relation.ignored`；指标读数单位：次/比例。
 
-共享公式：提及后超过时限才发言或未发言的次数除以提及次数
+共享公式：被@后未在窗口开口的比例，末尾未覆盖窗口的事件排除
 
 配方操作：`relation:ignored`；实参绑定：`{"seconds": "$threshold.rel.ignored_seconds"}`。
 
-解读：从同一份解析后的事件读取个人与配对结果。 边界：只描述导出里的联系，不推断感情或故意忽视。
+解读：按被@者统计窗口内未开口比例；导出末尾覆盖不足观察窗口的事件排除，不推断看见或故意无视。 边界：只描述导出里的联系，不推断感情或故意忽视。
 
 可调参数：`threshold.rel.ignored_seconds`、`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_relations.py:131](../app/measure/metric_relations.py#L131)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:143](../app/measure/metric_relations.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2569,7 +2954,7 @@
       }
     },
     "facts": {
-      "note": "被 @ 之后 30 分钟内没说话，算被无视一次；全群平均 40.4%",
+      "note": "被 @ 后 30 分钟内未开口的比例；末尾观察不足的事件不参与；不推断是否看见或故意不回应。全群 40.4%",
       "total": 141
     }
   }
@@ -2578,7 +2963,7 @@
 
 ## 055 · rel.chain · 追着回复
 
-本项计算：只遍历可解析的引用对，连续两个有效引用对的发起者和目标相同则发起者+1；普通非引用消息不会清空last，没有真正话题分段。
+本项计算：连续两次引用回复的发送者及目标均相同，后一次计1；附主要追着回复的对象和次数，非回复消息不重置引用序列。
 
 共享数据：`relation_facts`；指标：`relation.events`；指标读数单位：次/比例。
 
@@ -2586,7 +2971,7 @@
 
 配方操作：`relation:chain`；实参绑定：`{}`。
 
-解读：从同一份解析后的事件读取个人与配对结果。 边界：只描述导出里的联系，不推断感情或故意忽视。
+解读：连续两次引用回复的发送者及目标均相同，后一次计1；附主要追着回复的对象和次数，非回复消息不重置引用序列。 边界：只描述导出里的联系，不推断感情或故意忽视。
 
 可调参数：无。
 
@@ -2650,7 +3035,7 @@
 }
 ```
 
-## 057 · rel.pet · 群宠/群欺
+## 057 · rel.pet · 被点名与互动的份额
 
 本项计算：个人v=(收到@次数+收到拍戳等动作次数)÷个人发言量；不是单纯次数榜，不足发言门槛不比较，不能推断群宠/群欺。
 
@@ -2664,7 +3049,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_relations.py:205](../app/measure/metric_relations.py#L205)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:223](../app/measure/metric_relations.py#L223)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2682,14 +3067,14 @@
       }
     },
     "facts": {
-      "note": "被 @ 次数 + 被互动次数 ÷ 发言条数；最没人理的：霜序 0.00、陈默 0.00、孤舟 0.00",
+      "note": "(被 @ 次数 + 被互动次数) ÷ 发言条数；只展示收到这些互动的成员，不给零值成员贴群欺标签",
       "total": 17
     }
   }
 }
 ```
 
-## 058 · rel.replyTendency · 回复倾向
+## 058 · rel.replyTendency · 回复占比
 
 本项计算：个人引用回复发送数÷个人总消息数，达到最少发言量才参与；没有比较熟人/陌生人。
 
@@ -2703,7 +3088,7 @@
 
 可调参数：`threshold.rel.tendency_min_messages`。
 
-指标实现：[app/measure/metric_relations.py:205](../app/measure/metric_relations.py#L205)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:223](../app/measure/metric_relations.py#L223)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2717,7 +3102,10 @@
         "n": 298,
         "minN": 100,
         "v": 0.050335570469798654,
-        "d": "5.0%"
+        "d": "5.0%",
+        "x": {
+          "count": 15
+        }
       }
     },
     "facts": {
@@ -2781,21 +3169,21 @@
 }
 ```
 
-## 060 · rel.oneArrow · 单箭头榜
+## 060 · rel.oneArrow · 互动方向差
 
-本项计算：筛本方向达到最少次数，且反方向为0或本方向至少为反方向的设定倍数；输出双方和回向次数，个人取最大本方向值。
+本项计算：主向n达到minimum且n≥factor×反向back；评分=(n−back)×n/(n+back)，附原次数和方向份额，不解释为人际感情。
 
 共享数据：`relation_facts`；指标：`relation.oneArrow`；指标读数单位：次/比例。
 
-共享公式：前向次数达到门槛且不低于反向指定倍数
+共享公式：达标方向(n-back)*n/(n+back)与原始双向次数
 
 配方操作：`relation:oneArrow`；实参绑定：`{"minimum": "$threshold.rel.one_arrow_min", "factor": "$threshold.rel.one_arrow_factor"}`。
 
-解读：从同一份解析后的事件读取个人与配对结果。 边界：只描述导出里的联系，不推断感情或故意忽视。
+解读：主向n达到minimum且n≥factor×反向back；评分=(n−back)×n/(n+back)，附原次数和方向份额，不解释为人际感情。 边界：只描述导出里的联系，不推断感情或故意忽视。
 
 可调参数：`threshold.rel.one_arrow_min`、`threshold.rel.one_arrow_factor`。
 
-指标实现：[app/measure/metric_relations.py:172](../app/measure/metric_relations.py#L172)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:188](../app/measure/metric_relations.py#L188)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2806,16 +3194,18 @@
     "shape": "pairs",
     "row": {
       "sha256:c40a082e37f98bbcf03df0987eef818e91cc03dde2f9dce683b6ebec38335e2e": {
-        "v": 11,
+        "v": 9.167,
         "x": {
           "from": "20000008",
           "to": "20000005",
-          "back": 1
+          "back": 1,
+          "forward": 11,
+          "share": 0.9166666666666666
         }
       }
     },
     "facts": {
-      "note": "单向 ≥10 次，且至少是对方向的 3 倍"
+      "note": "单向 ≥10 次、至少是反向的 3 倍；分数 = (正向−反向) × 正向 ÷ 双向合计。同时展示原次数与方向份额，不代表感情"
     }
   },
   "personal": {
@@ -2831,7 +3221,7 @@
 }
 ```
 
-## 061 · rel.intimate · 亲密配对
+## 061 · rel.intimate · 快速接话搭档
 
 本项计算：仅比较全群相邻两条：作者不同且间隔≤设置秒数则该无向成员对+1；个人取最多的快速交替对象，不检查是否实际互相说话。
 
@@ -2845,7 +3235,7 @@
 
 可调参数：`threshold.rel.intimate_seconds`。
 
-指标实现：[app/measure/metric_relations.py:156](../app/measure/metric_relations.py#L156)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:172](../app/measure/metric_relations.py#L172)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2884,7 +3274,7 @@
 }
 ```
 
-## 062 · rel.interact · 拍一拍冤家
+## 062 · rel.interact · 最常互动的搭档
 
 本项计算：系统互动事件的发起→受者按无向配对双向合计；个人取与自己互动次数最多的搭档。
 
@@ -2898,7 +3288,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_relations.py:168](../app/measure/metric_relations.py#L168)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:184](../app/measure/metric_relations.py#L184)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2951,7 +3341,7 @@
 
 可调参数：`threshold.rel.hobby_top`、`threshold.rel.hobby_min_edges`。
 
-指标实现：[app/measure/metric_relations.py:184](../app/measure/metric_relations.py#L184)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:202](../app/measure/metric_relations.py#L202)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -3011,7 +3401,7 @@
 
 可调参数：`threshold.rel.tendency_min_messages`。
 
-指标实现：[app/measure/metric_relations.py:205](../app/measure/metric_relations.py#L205)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:223](../app/measure/metric_relations.py#L223)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -3036,7 +3426,7 @@
 }
 ```
 
-## 065 · word.density · 信息密度
+## 065 · word.density · 分词率实验
 
 本项计算：个人分词命中的词条数除以本人文本消息数；一条消息可以命中多个词，数值可以大于1。它表示词条密度，不代表语言能力。
 
@@ -3100,7 +3490,10 @@
     "row": {
       "20000001": {
         "n": 298,
-        "v": 2
+        "v": 2,
+        "x": {
+          "text": "今天重读第三遍，终于明白作者为什么要把第一章写成那样。表面上是写一个人的一天，其实是在给整本书定调子：所有后来发生的事情，在这一天里都已经埋好了种子，只是当时的读者和当时的主人公都不知道。这种写法最狠的地方在于，它不靠悬念吊着你，它靠的是「你已经知道结局但还是要看一遍过程」的那种宿命感。我上一次有这种感觉是读《百年孤独》的最后一章，你知道那个家族要完，但你还是要一页一页看着它完。后来我又想起《白鲸》的开头，那种把一个行业写成宇宙的写法，其实是同一路数的野心：作者不是要讲一个故事，他是要你记住一种呼吸的节奏。我们读书会读到现在，最常吵的就是这一点：有人觉得这是炫技，有人觉得这就是文学本来的样子。我倾向于后者。因为真正的好句子不是把话说清楚，而是让你在读完之后，忽然听见自己心里的回声。这本书做到了。所以哪怕第三卷慢得像在泥里走，我还是愿意跟着走完。"
+        }
       }
     },
     "facts": {
@@ -3163,7 +3556,7 @@
 
 可调参数：`topWords.keep`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`words.pmi_threshold`、`words.entropy_threshold`、`words.new_word_min_freq`、`words.merge_min_freq`、`words.merge_min_prob`、`words.merge_max_len`、`words.max_ngram`、`words.enable_merge`、`analyze.top_words`、`words.min_word_len`、`words.max_word_len`、`words.min_freq`、`words.single_min_solo_ratio`、`words.single_min_solo_count`、`collapse.window_seconds`、`collapse.max_skipped`、`collapse.min_count`、`collapse.min_chars`、`collapse.max_chars`、`analyze.collapse_repeats`。
 
-指标实现：[app/measure/metric_language.py:109](../app/measure/metric_language.py#L109)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:121](../app/measure/metric_language.py#L121)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -3177,6 +3570,25 @@
         "v": 131,
         "x": {
           "sample": "刚进群，大家好",
+          "samples": [
+            "刚进群，大家好",
+            "好",
+            "第八十七页那段写得真好，抄下来贴在桌上 —— 后来发现整页都是金句，根本抄不完"
+          ],
+          "senders": [
+            {
+              "pid": "20000001",
+              "count": 28
+            },
+            {
+              "pid": "20000004",
+              "count": 28
+            },
+            {
+              "pid": "20000002",
+              "count": 26
+            }
+          ],
           "topSenderPid": "20000002"
         }
       }
@@ -3193,9 +3605,9 @@
 }
 ```
 
-## 069 · word.abbrev · 缩写与字母词
+## 069 · word.abbrev · 缩写候选
 
-本项计算：正则抽取字母串，跳过skip词；全大写或长度≤5的串保留，按原字形计频。当前未严格区分英文/URL片段与网络缩写。
+本项计算：过滤URL/路径和常见英文后，取2–10个全大写字母的缩写候选；不自动认定为黑话。
 
 共享数据：`language_facts`；指标：`language.summary`；指标读数单位：次/比例。
 
@@ -3203,7 +3615,7 @@
 
 配方操作：`language:abbrev`；实参绑定：`{}`。
 
-解读：共享词表或对齐后的语言读数用于词云、偏好和个人表达。 边界：实验性语言风格不能推断人格、智力或真实情绪。
+解读：过滤URL/路径和常见英文后，取2–10个全大写字母的缩写候选；不自动认定为黑话。 边界：实验性语言风格不能推断人格、智力或真实情绪。
 
 可调参数：`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`。
 
@@ -3215,38 +3627,26 @@
 {
   "main": {
     "subject": "group",
-    "shape": "cloud",
-    "row": {
-      "xswl": {
-        "v": 73,
-        "x": {
-          "word": "xswl",
-          "label": "xswl"
-        }
-      }
-    },
-    "facts": {
-      "note": "全大写或 ≤5 字母的字母词：5 种、共 223 次"
-    }
+    "shape": "cloud"
   }
 }
 ```
 
-## 070 · word.habit · 口头禅
+## 070 · word.habit · 常用与特色词
 
-本项计算：个人每词次数≥3且词在全群词频中：score=个人次数²÷(全群该词次数÷全群总词频)；个人v取最大score，x带候选词及次数，原始偏好表不保证按score排序。
+本项计算：质量合格的2–16字词、本人至少3次且跨2天；评分=sqrt(次数)×log1p(上限30的平滑个人/全群频率比)。
 
 共享数据：`language_facts`；指标：`language.preferences`；指标读数单位：次/比例。
 
-共享公式：个人词频平方除以该词全群份额
+共享公式：质量合格、跨日重复词的平滑频率偏好
 
 配方操作：`language:habit`；实参绑定：`{"frequencies": "@frequencies"}`。
 
-解读：共享词表或对齐后的语言读数用于词云、偏好和个人表达。 边界：实验性语言风格不能推断人格、智力或真实情绪。
+解读：质量合格的2–16字词、本人至少3次且跨2天；评分=sqrt(次数)×log1p(上限30的平滑个人/全群频率比)。 边界：实验性语言风格不能推断人格、智力或真实情绪。
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`words.pmi_threshold`、`words.entropy_threshold`、`words.new_word_min_freq`、`words.merge_min_freq`、`words.merge_min_prob`、`words.merge_max_len`、`words.max_ngram`、`words.enable_merge`、`analyze.top_words`、`words.min_word_len`、`words.max_word_len`、`words.min_freq`、`words.single_min_solo_ratio`、`words.single_min_solo_count`、`collapse.window_seconds`、`collapse.max_skipped`、`collapse.min_count`、`collapse.min_chars`、`collapse.max_chars`、`analyze.collapse_repeats`。
 
-指标实现：[app/measure/metric_language.py:45](../app/measure/metric_language.py#L45)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:50](../app/measure/metric_language.py#L50)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -3259,567 +3659,267 @@
       "20000001": {
         "n": 298,
         "minN": 21,
-        "v": 436824.0,
+        "v": 8.591242027423865,
         "x": {
           "preferences": [
             {
-              "word": "凌晨",
-              "score": 15167.5,
-              "count": 5
-            },
-            {
-              "word": "0",
-              "score": 60670.0,
-              "count": 5
-            },
-            {
-              "word": "点",
-              "score": 15167.5,
-              "count": 5
-            },
-            {
-              "word": "还",
-              "score": 17273.105882352942,
-              "count": 11
-            },
-            {
-              "word": "太",
-              "score": 10810.29090909091,
-              "count": 7
-            },
-            {
               "word": "真实",
-              "score": 10810.29090909091,
+              "score": 2.5030753020958443,
               "count": 7
             },
             {
               "word": "111",
-              "score": 4527.611940298507,
+              "score": 1.5197021536483868,
               "count": 5
             },
             {
               "word": "有人",
-              "score": 69948.94117647059,
+              "score": 6.529733914705103,
               "count": 14
             },
             {
               "word": "确实",
-              "score": 7622.641025641025,
+              "score": 1.9841442627542756,
               "count": 7
             },
             {
               "word": "本书",
-              "score": 33764.17391304348,
+              "score": 4.415806343864879,
               "count": 16
             },
             {
               "word": "第三卷",
-              "score": 194144.0,
+              "score": 8.591242027423865,
               "count": 8
             },
             {
               "word": "节奏",
-              "score": 194144.0,
+              "score": 8.591242027423865,
               "count": 8
-            },
-            {
-              "word": "看",
-              "score": 5392.888888888889,
-              "count": 6
             },
             {
               "word": "三天",
-              "score": 6720.369230769231,
+              "score": 1.8974000457485303,
               "count": 6
-            },
-            {
-              "word": "没",
-              "score": 2496.137142857143,
-              "count": 6
-            },
-            {
-              "word": "走",
-              "score": 16621.91780821918,
-              "count": 10
             },
             {
               "word": "读完",
-              "score": 10218.105263157895,
+              "score": 2.3423969259552124,
               "count": 8
             },
             {
-              "word": "🎉",
-              "score": 9731.227722772277,
-              "count": 9
-            },
-            {
               "word": "新来",
-              "score": 6933.714285714285,
+              "score": 1.9383237990357716,
               "count": 6
             },
             {
               "word": "朋友",
-              "score": 6933.714285714285,
-              "count": 6
-            },
-            {
-              "word": "先",
-              "score": 11165.558685446009,
-              "count": 14
-            },
-            {
-              "word": "做",
-              "score": 7280.400000000001,
+              "score": 1.9383237990357716,
               "count": 6
             },
             {
               "word": "自我介绍",
-              "score": 7280.400000000001,
+              "score": 2.0033193135182916,
               "count": 6
-            },
-            {
-              "word": "这段",
-              "score": 3939.6103896103896,
-              "count": 5
-            },
-            {
-              "word": "念",
-              "score": 3939.6103896103896,
-              "count": 5
-            },
-            {
-              "word": "听",
-              "score": 3991.447368421053,
-              "count": 5
-            },
-            {
-              "word": "🥲",
-              "score": 15965.789473684212,
-              "count": 5
             },
             {
               "word": "今晚",
-              "score": 436824.0,
-              "count": 6
-            },
-            {
-              "word": "老",
-              "score": 6240.342857142857,
+              "score": 8.411516434235045,
               "count": 6
             },
             {
               "word": "地方",
-              "score": 10494.27027027027,
+              "score": 2.3845564845810854,
               "count": 8
             },
             {
               "word": "读书会",
-              "score": 10494.27027027027,
+              "score": 2.3845564845810854,
               "count": 8
             },
             {
-              "word": "不来",
-              "score": 6240.342857142857,
-              "count": 6
-            },
-            {
               "word": "救命",
-              "score": 1629.9402985074626,
+              "score": 0.8660733888231141,
               "count": 3
             },
             {
-              "word": "好",
-              "score": 20840.83969465649,
-              "count": 15
-            },
-            {
               "word": "作者",
-              "score": 18384.848484848484,
+              "score": 3.2680461719782157,
               "count": 10
             },
             {
               "word": "后记",
-              "score": 7531.448275862069,
+              "score": 2.0492699033633976,
               "count": 6
             },
             {
-              "word": "里",
-              "score": 12525.41935483871,
-              "count": 8
-            },
-            {
-              "word": "说",
-              "score": 11886.367346938776,
-              "count": 12
-            },
-            {
-              "word": "这本",
-              "score": 8546.55652173913,
-              "count": 9
-            },
-            {
               "word": "书写",
-              "score": 7800.428571428572,
+              "score": 2.0975085973141914,
               "count": 6
             },
             {
               "word": "七年",
-              "score": 7800.428571428572,
+              "score": 2.0975085973141914,
               "count": 6
             },
             {
               "word": "难怪",
-              "score": 7800.428571428572,
+              "score": 2.0975085973141914,
               "count": 6
             },
             {
               "word": "同意",
-              "score": 4272.5352112676055,
+              "score": 1.457579337961028,
               "count": 5
             },
             {
               "word": "有没有",
-              "score": 4396.376811594203,
+              "score": 1.4879688893236334,
               "count": 5
-            },
-            {
-              "word": "人",
-              "score": 7823.236842105263,
-              "count": 7
             },
             {
               "word": "读着",
-              "score": 4527.611940298507,
+              "score": 1.5197021536483868,
               "count": 5
             },
             {
-              "word": "读",
-              "score": 136062.58666666667,
-              "count": 29
-            },
-            {
               "word": "发呆",
-              "score": 4527.611940298507,
+              "score": 1.5197021536483868,
               "count": 5
             },
             {
               "word": "第八十七",
-              "score": 7531.448275862069,
-              "count": 6
-            },
-            {
-              "word": "页",
-              "score": 7531.448275862069,
-              "count": 6
-            },
-            {
-              "word": "那段",
-              "score": 7531.448275862069,
+              "score": 2.0492699033633976,
               "count": 6
             },
             {
               "word": "抄下来",
-              "score": 7161.049180327869,
-              "count": 6
-            },
-            {
-              "word": "贴",
-              "score": 7531.448275862069,
+              "score": 1.981149339199966,
               "count": 6
             },
             {
               "word": "桌上",
-              "score": 7531.448275862069,
+              "score": 2.0492699033633976,
               "count": 6
-            },
-            {
-              "word": "都",
-              "score": 26974.815384615384,
-              "count": 17
             },
             {
               "word": "金句",
-              "score": 7531.448275862069,
+              "score": 2.0492699033633976,
               "count": 6
-            },
-            {
-              "word": "抄",
-              "score": 7531.448275862069,
-              "count": 6
-            },
-            {
-              "word": "不",
-              "score": 10056.260273972603,
-              "count": 11
-            },
-            {
-              "word": "完",
-              "score": 24961.371428571427,
-              "count": 12
-            },
-            {
-              "word": "刷屏",
-              "score": 109206.00000000001,
-              "count": 9
-            },
-            {
-              "word": "测试",
-              "score": 109206.00000000001,
-              "count": 9
-            },
-            {
-              "word": "1",
-              "score": 16178.666666666666,
-              "count": 4
-            },
-            {
-              "word": "条",
-              "score": 8259.27731092437,
-              "count": 9
-            },
-            {
-              "word": "章",
-              "score": 22337.590909090908,
-              "count": 9
-            },
-            {
-              "word": "讲",
-              "score": 20502.275862068967,
-              "count": 7
             },
             {
               "word": "心情",
-              "score": 10111.666666666666,
-              "count": 5
-            },
-            {
-              "word": "很",
-              "score": 10111.666666666666,
+              "score": 2.5547486620165287,
               "count": 5
             },
             {
               "word": "开心",
-              "score": 10111.666666666666,
+              "score": 2.5547486620165287,
               "count": 5
-            },
-            {
-              "word": "真",
-              "score": 9192.424242424242,
-              "count": 5
-            },
-            {
-              "word": "7",
-              "score": 18201.0,
-              "count": 3
-            },
-            {
-              "word": "吹",
-              "score": 1733.4285714285713,
-              "count": 3
-            },
-            {
-              "word": "爆",
-              "score": 1733.4285714285713,
-              "count": 3
-            },
-            {
-              "word": "😂",
-              "score": 5177.173333333333,
-              "count": 8
-            },
-            {
-              "word": "🔥",
-              "score": 4044.666666666667,
-              "count": 3
             },
             {
               "word": "上个月",
-              "score": 6720.369230769231,
-              "count": 6
-            },
-            {
-              "word": "欠",
-              "score": 7045.548387096775,
+              "score": 1.8974000457485303,
               "count": 6
             },
             {
               "word": "书评",
-              "score": 7045.548387096775,
+              "score": 1.9594902600549964,
               "count": 6
-            },
-            {
-              "word": "补",
-              "score": 7045.548387096775,
-              "count": 6
-            },
-            {
-              "word": "笑",
-              "score": 4155.479452054795,
-              "count": 5
-            },
-            {
-              "word": "死",
-              "score": 4155.479452054795,
-              "count": 5
-            },
-            {
-              "word": "睡",
-              "score": 7389.87969924812,
-              "count": 9
             },
             {
               "word": "写成",
-              "score": 24268.0,
-              "count": 4
-            },
-            {
-              "word": "上",
-              "score": 24268.0,
+              "score": 3.9278490783415294,
               "count": 4
             },
             {
               "word": "一个",
-              "score": 25316.617283950618,
+              "score": 3.817679109863875,
               "count": 13
             },
             {
               "word": "写法",
-              "score": 24268.0,
-              "count": 4
-            },
-            {
-              "word": "那种",
-              "score": 24268.0,
+              "score": 3.9278490783415294,
               "count": 4
             },
             {
               "word": "一页",
-              "score": 24268.0,
+              "score": 3.9278490783415294,
               "count": 4
             },
             {
-              "word": "那本",
-              "score": 8616.898550724638,
-              "count": 7
-            },
-            {
               "word": "绝版",
-              "score": 198188.66666666666,
-              "count": 7
-            },
-            {
-              "word": "求",
-              "score": 9008.575757575758,
+              "score": 8.302410175267298,
               "count": 7
             },
             {
               "word": "语气",
-              "score": 1300.0714285714287,
+              "score": 0.7241031513246763,
               "count": 3
             },
             {
               "word": "yyds",
-              "score": 4155.479452054795,
+              "score": 1.428447284772686,
               "count": 5
             },
             {
               "word": "大概",
-              "score": 10218.105263157895,
-              "count": 4
-            },
-            {
-              "word": "事",
-              "score": 10218.105263157895,
+              "score": 2.64737968552179,
               "count": 4
             },
             {
               "word": "xswl",
-              "score": 2659.506849315069,
+              "score": 1.1137443729705436,
               "count": 4
             },
             {
               "word": "有点累",
-              "score": 10111.666666666666,
+              "score": 2.5547486620165287,
               "count": 5
             },
             {
               "word": "收到",
-              "score": 2396.8395061728397,
+              "score": 1.0286418050332529,
               "count": 4
             },
             {
-              "word": "想",
-              "score": 4272.5352112676055,
-              "count": 5
-            },
-            {
-              "word": "绝版书",
-              "score": 349459.2,
-              "count": 24
-            },
-            {
-              "word": "成",
-              "score": 7280.400000000001,
-              "count": 3
-            },
-            {
-              "word": "行不行",
-              "score": 7280.400000000001,
-              "count": 3
-            },
-            {
               "word": "承认",
-              "score": 4972.950819672131,
+              "score": 1.6239580418984048,
               "count": 5
             },
             {
               "word": "看不懂",
-              "score": 4972.950819672131,
+              "score": 1.6239580418984048,
               "count": 5
             },
             {
               "word": "两章",
-              "score": 4972.950819672131,
+              "score": 1.6239580418984048,
               "count": 5
             },
             {
               "word": "周五",
-              "score": 27301.5,
+              "score": 3.957303149688715,
               "count": 3
             },
             {
               "word": "场子",
-              "score": 27301.5,
+              "score": 3.957303149688715,
               "count": 3
             },
             {
               "word": "别卷",
-              "score": 9290.09375,
+              "score": 2.2689112176295736,
               "count": 7
             },
             {
               "word": "十一点",
-              "score": 9290.09375,
+              "score": 2.2689112176295736,
               "count": 7
             },
             {
-              "word": "╯",
-              "score": 1320.7074829931973,
-              "count": 4
-            },
-            {
-              "word": "段",
-              "score": 10111.666666666666,
-              "count": 10
-            },
-            {
-              "word": "理解",
-              "score": 10111.666666666666,
-              "count": 10
-            },
-            {
               "word": "打卡",
-              "score": 4461.029411764705,
+              "score": 1.5036618548728922,
               "count": 5
             }
           ]
@@ -3827,7 +3927,7 @@
       }
     },
     "facts": {
-      "note": "个人词频平方 × 全群词频倒数；只算发言 ≥21 条的人"
+      "note": "至少 3 次、跨 2 天出现的 2–16 字词；平滑后的个人/全群频率偏好，限制罕见词放大；只算发言 ≥21 条的人"
     }
   }
 }
@@ -3847,7 +3947,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`。
 
-指标实现：[app/measure/metric_language.py:85](../app/measure/metric_language.py#L85)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:97](../app/measure/metric_language.py#L97)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -3887,7 +3987,18 @@
       }
     },
     "facts": {
-      "note": "17 种标点的每千字密度向量做 k-means（k=2）：平稳型 17 人；只算发言 ≥21 条的人"
+      "note": "17 种标点的每千字密度向量做 k-means（k=2）：平稳型 17 人；只算发言 ≥21 条的人",
+      "typeGroups": [
+        {
+          "label": "平稳型",
+          "people": 17,
+          "examples": [
+            "20000001",
+            "20000002",
+            "20000003"
+          ]
+        }
+      ]
     }
   }
 }
@@ -3961,7 +4072,7 @@
 
 可调参数：`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`wordpair.min_freq`、`wordpair.min_pmi`、`wordpair.min_entropy`、`wordpair.max_token_len`、`wordpair.n_examples`、`wordpair.example_pool`、`wordpair.score_cutoff`。
 
-指标实现：[app/measure/metric_language.py:123](../app/measure/metric_language.py#L123)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:135](../app/measure/metric_language.py#L135)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -4018,7 +4129,7 @@
 
 可调参数：`threshold.word.kaomoji_max_chars`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`。
 
-指标实现：[app/measure/metric_language.py:37](../app/measure/metric_language.py#L37)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:42](../app/measure/metric_language.py#L42)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -4032,7 +4143,26 @@
         "v": 74,
         "x": {
           "word": "(╯‵□′)",
-          "label": "(╯‵□′)"
+          "label": "(╯‵□′)",
+          "samples": [
+            "(╯‵□′)╯",
+            "@陆小满 (╯‵□′)╯",
+            "@苏未 (╯‵□′)╯"
+          ],
+          "senders": [
+            {
+              "pid": "20000002",
+              "count": 9
+            },
+            {
+              "pid": "20000005",
+              "count": 7
+            },
+            {
+              "pid": "20000007",
+              "count": 7
+            }
+          ]
         }
       }
     },
@@ -4057,7 +4187,7 @@
 
 可调参数：`threshold.topic.surge_z`、`threshold.topic.surge_min_total`、`threshold.topic.surge_person_min`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`。
 
-指标实现：[app/measure/metric_language.py:188](../app/measure/metric_language.py#L188)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:200](../app/measure/metric_language.py#L200)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -4857,7 +4987,10 @@
       "20000001": {
         "n": 40,
         "minN": 10,
-        "v": 40
+        "v": 40,
+        "x": {
+          "text": "有人看过他早期的短篇吗，比长篇锋利得多\n\n？\n\n同意 ？"
+        }
       }
     },
     "facts": {
@@ -4868,7 +5001,7 @@
 }
 ```
 
-## 077 · topic.answerRate · 问句回答率
+## 077 · topic.answerRate · 问句后续互动率
 
 本项计算：问号/疑问词规则识别问句；其后10分钟内出现第一条其他成员消息即算被回答，不要求引用或语义相关。群级v=被回答问句数÷问句数×100，detail给两项计数及首次后继中位秒数；没有个人投影。
 
@@ -4898,7 +5031,7 @@
       }
     },
     "facts": {
-      "note": "提问后 10 分钟内有人开口算被回答；共 405 个提问，337 个被回答",
+      "note": "提问后 10 分钟内有其他人开口算有后续互动；不判断语义上是否回答。共 405 个提问，337 个有后续互动",
       "delaysSeconds": [
         108.902,
         156.609,
@@ -5254,7 +5387,7 @@
         "cell": {
           "v": 337,
           "x": {
-            "label": "被回答"
+            "label": "随后有人开口"
           }
         }
       },
@@ -5287,7 +5420,7 @@
 
 可调参数：`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`words.pmi_threshold`、`words.entropy_threshold`、`words.new_word_min_freq`、`words.merge_min_freq`、`words.merge_min_prob`、`words.merge_max_len`、`words.max_ngram`、`words.enable_merge`、`analyze.top_words`、`words.min_word_len`、`words.max_word_len`、`words.min_freq`、`words.single_min_solo_ratio`、`words.single_min_solo_count`、`collapse.window_seconds`、`collapse.max_skipped`、`collapse.min_count`、`collapse.min_chars`、`collapse.max_chars`、`analyze.collapse_repeats`。
 
-指标实现：[app/measure/metric_language.py:299](../app/measure/metric_language.py#L299)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:311](../app/measure/metric_language.py#L311)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -5322,7 +5455,7 @@
 
 可调参数：`threshold.topic.cooccur_min`、`threshold.topic.cooccur_top`、`threshold.topic.cooccur_person_min`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`words.pmi_threshold`、`words.entropy_threshold`、`words.new_word_min_freq`、`words.merge_min_freq`、`words.merge_min_prob`、`words.merge_max_len`、`words.max_ngram`、`words.enable_merge`、`analyze.top_words`、`words.min_word_len`、`words.max_word_len`、`words.min_freq`、`words.single_min_solo_ratio`、`words.single_min_solo_count`、`collapse.window_seconds`、`collapse.max_skipped`、`collapse.min_count`、`collapse.min_chars`、`collapse.max_chars`、`analyze.collapse_repeats`。
 
-指标实现：[app/measure/metric_language.py:235](../app/measure/metric_language.py#L235)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:247](../app/measure/metric_language.py#L247)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -5683,7 +5816,7 @@
 
 可调参数：`threshold.topic.migration_top`、`threshold.topic.migration_person_top`、`threshold.topic.migration_min_months`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`。
 
-指标实现：[app/measure/metric_language.py:256](../app/measure/metric_language.py#L256)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:268](../app/measure/metric_language.py#L268)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -7577,7 +7710,7 @@
 
 可调参数：`threshold.topic.sentiment_min_hits`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`。
 
-指标实现：[app/measure/metric_language.py:295](../app/measure/metric_language.py#L295)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:307](../app/measure/metric_language.py#L307)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -7633,7 +7766,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:227](../app/measure/metric_resources.py#L227)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:232](../app/measure/metric_resources.py#L232)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -7684,7 +7817,7 @@
 
 可调参数：`threshold.topic.cooccur_top`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`words.pmi_threshold`、`words.entropy_threshold`、`words.new_word_min_freq`、`words.merge_min_freq`、`words.merge_min_prob`、`words.merge_max_len`、`words.max_ngram`、`words.enable_merge`、`analyze.top_words`、`words.min_word_len`、`words.max_word_len`、`words.min_freq`、`words.single_min_solo_ratio`、`words.single_min_solo_count`、`collapse.window_seconds`、`collapse.max_skipped`、`collapse.min_count`、`collapse.min_chars`、`collapse.max_chars`、`analyze.collapse_repeats`。
 
-指标实现：[app/measure/metric_language.py:235](../app/measure/metric_language.py#L235)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:247](../app/measure/metric_language.py#L247)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8029,7 +8162,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:142](../app/measure/metric_resources.py#L142)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8043,7 +8176,8 @@
         "v": 99,
         "x": {
           "label": "图 iiiiiiii…",
-          "topSender": "20000004"
+          "topSender": "20000004",
+          "imageUrl": ""
         }
       }
     },
@@ -8084,7 +8218,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:142](../app/measure/metric_resources.py#L142)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8122,7 +8256,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:142](../app/measure/metric_resources.py#L142)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8176,7 +8310,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:142](../app/measure/metric_resources.py#L142)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8231,7 +8365,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:142](../app/measure/metric_resources.py#L142)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8285,7 +8419,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:142](../app/measure/metric_resources.py#L142)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8352,7 +8486,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:142](../app/measure/metric_resources.py#L142)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8391,7 +8525,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:142](../app/measure/metric_resources.py#L142)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8428,7 +8562,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:142](../app/measure/metric_resources.py#L142)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8469,7 +8603,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:142](../app/measure/metric_resources.py#L142)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8522,7 +8656,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:142](../app/measure/metric_resources.py#L142)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -9193,7 +9327,7 @@
 
 共享数据：`emote_facts`；指标：`expression.inventory`；指标读数单位：次/比特。
 
-共享公式：按种类汇总字形、归一化名称、使用人数、关键词类别、熵与基尼
+共享公式：命名字形计数与Unicode16.0示意分组，不推断人的情绪
 
 配方操作：`expression:face:count`；实参绑定：`{"kind": "face"}`。
 
@@ -9230,7 +9364,7 @@
 
 共享数据：`emote_facts`；指标：`expression.inventory`；指标读数单位：次/比特。
 
-共享公式：按种类汇总字形、归一化名称、使用人数、关键词类别、熵与基尼
+共享公式：命名字形计数与Unicode16.0示意分组，不推断人的情绪
 
 配方操作：`expression:face:top`；实参绑定：`{"kind": "face"}`。
 
@@ -9285,7 +9419,7 @@
 
 共享数据：`emote_facts`；指标：`expression.inventory`；指标读数单位：次/比特。
 
-共享公式：按种类汇总字形、归一化名称、使用人数、关键词类别、熵与基尼
+共享公式：命名字形计数与Unicode16.0示意分组，不推断人的情绪
 
 配方操作：`expression:face:mood`；实参绑定：`{"kind": "face"}`。
 
@@ -9338,7 +9472,7 @@
 
 共享数据：`emote_facts`；指标：`expression.inventory`；指标读数单位：次/比特。
 
-共享公式：按种类汇总字形、归一化名称、使用人数、关键词类别、熵与基尼
+共享公式：命名字形计数与Unicode16.0示意分组，不推断人的情绪
 
 配方操作：`expression:face:diversity`；实参绑定：`{"kind": "face"}`。
 
@@ -9680,7 +9814,7 @@
 
 ## 116 · pack.top · 最热表情包
 
-本项计算：配方 pack.top 引用共享指标 resource.stickers；数据集 resource_facts。公式：按图片 MD5 识别表情包，累计发送次数、参与成员和首次时间。操作：stickers。参数：{}。图片链接来自导出，可能失效；没有链接时不能凭 MD5 还原图片。
+本项计算：优先MD5、缺失时用完整URL识别自定义贴纸，不按可能重名的文件名合图；附可用导出图片地址。
 
 共享数据：`resource_facts`；指标：`resource.stickers`；指标读数单位：次。
 
@@ -9688,7 +9822,7 @@
 
 配方操作：`sticker:top`；实参绑定：`{}`。
 
-解读：表情包画廊、热度卡、个人最爱；图片加载失败仍保留统计。 边界：图片链接来自导出，可能失效；没有链接时不能凭 MD5 还原图片。
+解读：优先MD5、缺失时用完整URL识别自定义贴纸，不按可能重名的文件名合图；附可用导出图片地址。 边界：图片链接来自导出，可能失效；没有链接时不能凭 MD5 还原图片。
 
 可调参数：无。
 
@@ -9730,7 +9864,7 @@
       }
     },
     "facts": {
-      "note": "按图片 MD5 去重；图像来自导出链接，加载失败时保留次数。",
+      "note": "优先图片 MD5、缺失时用完整 URL 识别；不使用可能重名的文件名。图像来自导出链接，加载失败保留次数。",
       "total": 7
     }
   },
@@ -9912,7 +10046,8 @@
         "x": {
           "md5": "ssssssssssssssssssssssssssssssss",
           "total": 3,
-          "eligible": false
+          "eligible": false,
+          "imageUrl": ""
         }
       }
     },
@@ -10051,7 +10186,7 @@
 
 共享数据：`emote_facts`；指标：`expression.inventory`；指标读数单位：次/比特。
 
-共享公式：按种类汇总字形、归一化名称、使用人数、关键词类别、熵与基尼
+共享公式：命名字形计数与Unicode16.0示意分组，不推断人的情绪
 
 配方操作：`expression:emoji:count`；实参绑定：`{"kind": "emoji"}`。
 
@@ -10088,7 +10223,7 @@
 
 共享数据：`emote_facts`；指标：`expression.inventory`；指标读数单位：次/比特。
 
-共享公式：按种类汇总字形、归一化名称、使用人数、关键词类别、熵与基尼
+共享公式：命名字形计数与Unicode16.0示意分组，不推断人的情绪
 
 配方操作：`expression:emoji:top`；实参绑定：`{"kind": "emoji"}`。
 
@@ -10110,7 +10245,15 @@
         "v": 150,
         "x": {
           "label": "😂",
-          "users": 16
+          "users": 16,
+          "members": [
+            "20000004",
+            "20000003",
+            "20000006",
+            "20000008",
+            "20000002",
+            "20000014"
+          ]
         }
       }
     },
@@ -10138,13 +10281,13 @@
 }
 ```
 
-## 125 · emoji.mood · emoji 情绪分类
+## 125 · emoji.mood · Emoji 字形分类
 
-本项计算：有效emoji按固定类别表映射哭/笑/怒/惊/爱/赞/食/兽/物/杂等，累计次数；个人取最多类，食物/动物不是心理情绪。
+本项计算：查Unicode Emoji16.0官方示意字形分组，未收录字形单列；不再由自建哭笑词表推测人的情绪。
 
 共享数据：`emote_facts`；指标：`expression.inventory`；指标读数单位：次/比特。
 
-共享公式：按种类汇总字形、归一化名称、使用人数、关键词类别、熵与基尼
+共享公式：命名字形计数与Unicode16.0示意分组，不推断人的情绪
 
 配方操作：`expression:emoji:mood`；实参绑定：`{"kind": "emoji"}`。
 
@@ -10162,15 +10305,15 @@
     "subject": "group",
     "shape": "dist",
     "row": {
-      "笑": {
-        "v": 150,
+      "面部与情感符号": {
+        "v": 169,
         "x": {
-          "x": "笑"
+          "x": "面部与情感符号"
         }
       }
     },
     "facts": {
-      "note": "共 351 次 emoji，分 10 类情绪（哭/笑/怒/惊/爱/赞/食/兽/物/杂）"
+      "note": "共 351 次 emoji；按 Unicode Emoji 16.0 字形分组，不据此推断成员情绪"
     }
   },
   "personal": {
@@ -10179,10 +10322,10 @@
     "row": {
       "20000001": {
         "n": 298,
-        "v": 16,
-        "d": "杂",
+        "v": 13,
+        "d": "面部与情感符号",
         "x": {
-          "cat": "杂",
+          "cat": "面部与情感符号",
           "total": 29
         }
       }
@@ -10197,7 +10340,7 @@
 
 共享数据：`emote_facts`；指标：`expression.inventory`；指标读数单位：次/比特。
 
-共享公式：按种类汇总字形、归一化名称、使用人数、关键词类别、熵与基尼
+共享公式：命名字形计数与Unicode16.0示意分组，不推断人的情绪
 
 配方操作：`expression:emoji:diversity`；实参绑定：`{"kind": "emoji"}`。
 
@@ -10386,7 +10529,7 @@
 
 可调参数：`repeat.window_seconds`、`repeat.max_skipped`、`repeat.min_chars`、`repeat.max_chars`、`repeat.min_event_count`。
 
-指标实现：[app/measure/metric_culture.py:48](../app/measure/metric_culture.py#L48)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_culture.py:54](../app/measure/metric_culture.py#L54)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -10433,7 +10576,7 @@
       "20000001": {
         "n": 298,
         "v": 7.0,
-        "d": "起头被复读 7 段；自己被跟着复读 19 次",
+        "d": "起头 7 段；本人接着复读 19 次",
         "x": {
           "segments": 7,
           "followed": 19
@@ -10458,7 +10601,7 @@
 
 可调参数：`chains.window_seconds`、`chains.max_skipped`、`chains.min_count`、`chains.min_participants`、`chains.min_chars`、`chains.max_chars`。
 
-指标实现：[app/measure/metric_culture.py:68](../app/measure/metric_culture.py#L68)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_culture.py:74](../app/measure/metric_culture.py#L74)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -10587,6 +10730,11 @@
         "v": 67,
         "x": {
           "label": "111",
+          "samples": [
+            "111",
+            "同意 111",
+            "111🔥"
+          ],
           "senders": 16,
           "bareRatio": 0.925
         }
@@ -15617,9 +15765,9 @@
 }
 ```
 
-## 134 · meme.repeatFollowers · 按被复读次数
+## 134 · meme.repeatFollowers · 接着复读的次数
 
-本项计算：读取复读结果的followers映射按人输出被跟随复读的计数；具体事件定义由repeat源参数决定，不是本人跟随次数。
+本项计算：本人接着发送一次同文记1，含两条形成的跟随和同人重复；A→B→C→B得B2/C1/A0，不是A被跟随3次。
 
 共享数据：`repeat_facts`；指标：`repeat.summary`；指标读数单位：次/段。
 
@@ -15627,11 +15775,11 @@
 
 配方操作：`culture:repeatFollowers`；实参绑定：`{}`。
 
-解读：读取复读结果的followers映射按人输出被跟随复读的计数；具体事件定义由repeat源参数决定，不是本人跟随次数。 边界：命中数表示包含该候选的消息数；候选挖掘受阈值与语料影响，不保证它是群体认可的梗。
+解读：本人接着发送一次同文记1，含两条形成的跟随和同人重复；A→B→C→B得B2/C1/A0，不是A被跟随3次。 边界：命中数表示包含该候选的消息数；候选挖掘受阈值与语料影响，不保证它是群体认可的梗。
 
 可调参数：`repeat.window_seconds`、`repeat.max_skipped`、`repeat.min_chars`、`repeat.max_chars`、`repeat.min_event_count`。
 
-指标实现：[app/measure/metric_culture.py:48](../app/measure/metric_culture.py#L48)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_culture.py:54](../app/measure/metric_culture.py#L54)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -15647,16 +15795,16 @@
       }
     },
     "facts": {
-      "note": "共 15 人被跟着复读过",
+      "note": "共 15 人接着复读过；按本人跟随条数计，包含两条形成的跟随及同人重复",
       "total": 15
     }
   }
 }
 ```
 
-## 135 · meme.repeatInitiators · 按首发次数
+## 135 · meme.repeatInitiators · 复读起头段数
 
-本项计算：读取复读结果initiators映射，按人输出观测到的复读起头事件数；不证明原作者身份。
+本项计算：本人作为达到门槛的复读事件最早发送者，每段计1；附最长起头复读原文，不证明原创身份。
 
 共享数据：`repeat_facts`；指标：`repeat.summary`；指标读数单位：次/段。
 
@@ -15664,11 +15812,11 @@
 
 配方操作：`culture:repeatInitiators`；实参绑定：`{}`。
 
-解读：读取复读结果initiators映射，按人输出观测到的复读起头事件数；不证明原作者身份。 边界：命中数表示包含该候选的消息数；候选挖掘受阈值与语料影响，不保证它是群体认可的梗。
+解读：本人作为达到门槛的复读事件最早发送者，每段计1；附最长起头复读原文，不证明原创身份。 边界：命中数表示包含该候选的消息数；候选挖掘受阈值与语料影响，不保证它是群体认可的梗。
 
 可调参数：`repeat.window_seconds`、`repeat.max_skipped`、`repeat.min_chars`、`repeat.max_chars`、`repeat.min_event_count`。
 
-指标实现：[app/measure/metric_culture.py:48](../app/measure/metric_culture.py#L48)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_culture.py:54](../app/measure/metric_culture.py#L54)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -15680,11 +15828,14 @@
     "row": {
       "20000001": {
         "n": 298,
-        "v": 7
+        "v": 7,
+        "x": {
+          "text": "读到哪了"
+        }
       }
     },
     "facts": {
-      "note": "共 9 人起过头",
+      "note": "共 9 人起过头；按达到门槛的事件段数计，不证明原创",
       "total": 9
     }
   }
@@ -16123,7 +16274,7 @@
 
 ## 144 · life.silence · 沉默期
 
-本项计算：群级扫描相邻消息最大时间差换算小时；个人是自己相邻活跃间隔投影；报告外是否说话不可知。
+本项计算：相邻消息的观测间隔≥阈值，保留最长20段及边界人物/时刻/正文；不累计导出结束后的未知时长。
 
 共享数据：`message_gaps`；指标：`activity.silence`；指标读数单位：毫秒/次。
 
@@ -16135,7 +16286,7 @@
 
 可调参数：`threshold.life.silence_seconds`。
 
-指标实现：[app/measure/metric_activity.py:64](../app/measure/metric_activity.py#L64)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_activity.py:65](../app/measure/metric_activity.py#L65)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -16157,6 +16308,168 @@
       }
     },
     "facts": {
+      "records": [
+        {
+          "value": 353.08,
+          "pid": "20000001",
+          "sourcePid": "20000011",
+          "ts": 1794682500000,
+          "end_ts": 1795953600000,
+          "text": "收尾：@苏未 你觉得呢\n再开口："
+        },
+        {
+          "value": 111.37,
+          "pid": "20000008",
+          "sourcePid": "20000003",
+          "ts": 1794011865000,
+          "end_ts": 1794412800000,
+          "text": "收尾：我也这么觉得\n再开口：今晚谁来讲"
+        },
+        {
+          "value": 99.98,
+          "pid": "20000003",
+          "sourcePid": "20000001",
+          "ts": 1793620860000,
+          "end_ts": 1793980800000,
+          "text": "收尾：有点累，压力好大\n再开口：@叶青梧 说说呗"
+        },
+        {
+          "value": 95.98,
+          "pid": "20000001",
+          "sourcePid": "20000006",
+          "ts": 1793188860000,
+          "end_ts": 1793534400000,
+          "text": "收尾：有点累，压力好大\n再开口：有人知道这本书第 25 章讲什么吗？"
+        },
+        {
+          "value": 71.96,
+          "pid": "20000010",
+          "sourcePid": "20000009",
+          "ts": 1794412960000,
+          "end_ts": 1794672000000,
+          "text": "收尾：我来我来第 4 次\n再开口：@沈砚 你觉得呢"
+        },
+        {
+          "value": 38.58,
+          "pid": "20000008",
+          "sourcePid": "20000007",
+          "ts": 1779490318379,
+          "end_ts": 1779629215000,
+          "text": "收尾：谁有那本绝版的电子版，求一个\n再开口："
+        },
+        {
+          "value": 37.72,
+          "pid": "20000005",
+          "sourcePid": "20000005",
+          "ts": 1790461001950,
+          "end_ts": 1790596800000,
+          "text": "收尾：这本书第三卷的节奏太慢了，我看了三天还没走出去\n再开口：今天心情很开心，真好"
+        },
+        {
+          "value": 37.26,
+          "pid": "20000002",
+          "sourcePid": "20000007",
+          "ts": 1791758669071,
+          "end_ts": 1791892800000,
+          "text": "收尾：突然想起来，去年这个时候我们也在读这本\n再开口：今天心情很开心，真好"
+        },
+        {
+          "value": 27.8,
+          "pid": "20000002",
+          "sourcePid": "20000012",
+          "ts": 1790842320000,
+          "end_ts": 1790942400000,
+          "text": "收尾：\n再开口：有人知道这本书第 20 章讲什么吗？"
+        },
+        {
+          "value": 27.46,
+          "pid": "20000012",
+          "sourcePid": "20000001",
+          "ts": 1779362618972,
+          "end_ts": 1779461482000,
+          "text": "收尾：这段我要念给你听🥲\n再开口：读完了 🎉🎉"
+        },
+        {
+          "value": 27.28,
+          "pid": "20000002",
+          "sourcePid": "20000011",
+          "ts": 1778065316045,
+          "end_ts": 1778163510000,
+          "text": "收尾：笑死\n再开口：打卡"
+        },
+        {
+          "value": 25.98,
+          "pid": "20000007",
+          "sourcePid": "20000001",
+          "ts": 1779192571025,
+          "end_ts": 1779286109000,
+          "text": "收尾：读完了 🎉\n再开口："
+        },
+        {
+          "value": 25.51,
+          "pid": "20000007",
+          "sourcePid": "20000006",
+          "ts": 1784288008695,
+          "end_ts": 1784379836000,
+          "text": "收尾：突然想起来，去年这个时候我们也在读这本\n再开口："
+        },
+        {
+          "value": 25.36,
+          "pid": "20000002",
+          "sourcePid": "20000004",
+          "ts": 1785076224049,
+          "end_ts": 1785167526000,
+          "text": "收尾：\n再开口："
+        },
+        {
+          "value": 25.31,
+          "pid": "20000004",
+          "sourcePid": "20000010",
+          "ts": 1792069200572,
+          "end_ts": 1792160320000,
+          "text": "收尾：笑死\n再开口："
+        },
+        {
+          "value": 24.41,
+          "pid": "20000005",
+          "sourcePid": "20000007",
+          "ts": 1791555899667,
+          "end_ts": 1791643766000,
+          "text": "收尾：有没有人跟我一样，读着读着就开始发呆\n再开口：我承认我看不懂最后两章"
+        },
+        {
+          "value": 24.13,
+          "pid": "20000003",
+          "sourcePid": "20000013",
+          "ts": 1785246115146,
+          "end_ts": 1785332999000,
+          "text": "收尾：\n再开口：啊这"
+        },
+        {
+          "value": 24.1,
+          "pid": "20000009",
+          "sourcePid": "20000001",
+          "ts": 1779888354741,
+          "end_ts": 1779975127000,
+          "text": "收尾：\n再开口：这本书第三卷的节奏太慢了，我看了三天还没走出去"
+        },
+        {
+          "value": 24.0,
+          "pid": "20000002",
+          "sourcePid": "20000001",
+          "ts": 1795953600000,
+          "end_ts": 1796040000000,
+          "text": "收尾：\n再开口："
+        },
+        {
+          "value": 24.0,
+          "pid": "20000003",
+          "sourcePid": "20000002",
+          "ts": 1796040000000,
+          "end_ts": 1796126400000,
+          "text": "收尾：\n再开口："
+        }
+      ],
       "note": "相邻两条消息间隔 ≥12 小时的段：共 147 段"
     }
   },
@@ -16192,7 +16505,7 @@
 
 可调参数：`threshold.life.silence_seconds`。
 
-指标实现：[app/measure/metric_activity.py:64](../app/measure/metric_activity.py#L64)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_activity.py:65](../app/measure/metric_activity.py#L65)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -16248,7 +16561,7 @@
 
 可调参数：`night.start_hour`、`night.end_hour`。
 
-指标实现：[app/measure/metric_calendar.py:172](../app/measure/metric_calendar.py#L172)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_calendar.py:190](../app/measure/metric_calendar.py#L190)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -16449,7 +16762,7 @@
 }
 ```
 
-## 150 · life.span · 存活率曲线
+## 150 · life.span · 观测活跃跨度
 
 本项计算：个人首末发言日差+1天，群级按1、2–7、8–30、31–90、91–180、181–365、366+分桶；个人v为其跨度天数。
 
@@ -16506,7 +16819,7 @@
 }
 ```
 
-## 151 · life.halfLife · 半衰期
+## 151 · life.halfLife · 最近发言距数据末尾
 
 本项计算：报告末日−个人最后活跃日，群级按0、1–7、8–30、31–90、91–180、181+分桶；个人v为该天数，没有半衰期模型。
 
@@ -16628,7 +16941,7 @@
 
 可调参数：`threshold.cmp.month_start_max_day`、`threshold.life.phase_min_points`、`threshold.life.phase_min_change`。
 
-指标实现：[app/measure/metric_calendar.py:272](../app/measure/metric_calendar.py#L272)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_calendar.py:290](../app/measure/metric_calendar.py#L290)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -16684,7 +16997,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:201](../app/measure/metric_messages.py#L201)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:247](../app/measure/metric_messages.py#L247)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -16704,6 +17017,148 @@
       }
     },
     "facts": {
+      "records": [
+        {
+          "pid": "20000001",
+          "ts": 1781532000000,
+          "value": 377,
+          "text": "今天重读第三遍，终于明白作者为什么要把第一章写成那样。表面上是写一个人的一天，其实是在给整本书定调子：所有后来发生的事情，在这一天里都已经埋好了种子，只是当时的读者和当时的主人公都不知道。这种写法最狠的地方在于，它不靠悬念吊着你，它靠的是「你已经知道结局但还是要看一遍过程」的那种宿命感。我上一次有这种感觉是读《百年孤独》的最后一章，你知道那个家族要完，但你还是要一页一页看着它完。后来我又想起《白鲸》的开头，那种把一个行业写成宇宙的写法，其实是同一路数的野心：作者不是要讲一个故事，他是要你记住一种呼吸的节奏。我们读书会读到现在，最常吵的就是这一点：有人觉得这是炫技，有人觉得这就是文学本来的样子。我倾向于后者。因为真正的好句子不是把话说清楚，而是让你在读完之后，忽然听见自己心里的回声。这本书做到了。所以哪怕第三卷慢得像在泥里走，我还是愿意跟着走完。",
+          "truncated": false
+        },
+        {
+          "pid": "20000002",
+          "ts": 1781618400000,
+          "value": 377,
+          "text": "今天重读第三遍，终于明白作者为什么要把第一章写成那样。表面上是写一个人的一天，其实是在给整本书定调子：所有后来发生的事情，在这一天里都已经埋好了种子，只是当时的读者和当时的主人公都不知道。这种写法最狠的地方在于，它不靠悬念吊着你，它靠的是「你已经知道结局但还是要看一遍过程」的那种宿命感。我上一次有这种感觉是读《百年孤独》的最后一章，你知道那个家族要完，但你还是要一页一页看着它完。后来我又想起《白鲸》的开头，那种把一个行业写成宇宙的写法，其实是同一路数的野心：作者不是要讲一个故事，他是要你记住一种呼吸的节奏。我们读书会读到现在，最常吵的就是这一点：有人觉得这是炫技，有人觉得这就是文学本来的样子。我倾向于后者。因为真正的好句子不是把话说清楚，而是让你在读完之后，忽然听见自己心里的回声。这本书做到了。所以哪怕第三卷慢得像在泥里走，我还是愿意跟着走完。",
+          "truncated": false
+        },
+        {
+          "pid": "20000003",
+          "ts": 1781704800000,
+          "value": 377,
+          "text": "今天重读第三遍，终于明白作者为什么要把第一章写成那样。表面上是写一个人的一天，其实是在给整本书定调子：所有后来发生的事情，在这一天里都已经埋好了种子，只是当时的读者和当时的主人公都不知道。这种写法最狠的地方在于，它不靠悬念吊着你，它靠的是「你已经知道结局但还是要看一遍过程」的那种宿命感。我上一次有这种感觉是读《百年孤独》的最后一章，你知道那个家族要完，但你还是要一页一页看着它完。后来我又想起《白鲸》的开头，那种把一个行业写成宇宙的写法，其实是同一路数的野心：作者不是要讲一个故事，他是要你记住一种呼吸的节奏。我们读书会读到现在，最常吵的就是这一点：有人觉得这是炫技，有人觉得这就是文学本来的样子。我倾向于后者。因为真正的好句子不是把话说清楚，而是让你在读完之后，忽然听见自己心里的回声。这本书做到了。所以哪怕第三卷慢得像在泥里走，我还是愿意跟着走完。",
+          "truncated": false
+        },
+        {
+          "pid": "20000001",
+          "ts": 1781791200000,
+          "value": 377,
+          "text": "今天重读第三遍，终于明白作者为什么要把第一章写成那样。表面上是写一个人的一天，其实是在给整本书定调子：所有后来发生的事情，在这一天里都已经埋好了种子，只是当时的读者和当时的主人公都不知道。这种写法最狠的地方在于，它不靠悬念吊着你，它靠的是「你已经知道结局但还是要看一遍过程」的那种宿命感。我上一次有这种感觉是读《百年孤独》的最后一章，你知道那个家族要完，但你还是要一页一页看着它完。后来我又想起《白鲸》的开头，那种把一个行业写成宇宙的写法，其实是同一路数的野心：作者不是要讲一个故事，他是要你记住一种呼吸的节奏。我们读书会读到现在，最常吵的就是这一点：有人觉得这是炫技，有人觉得这就是文学本来的样子。我倾向于后者。因为真正的好句子不是把话说清楚，而是让你在读完之后，忽然听见自己心里的回声。这本书做到了。所以哪怕第三卷慢得像在泥里走，我还是愿意跟着走完。",
+          "truncated": false
+        },
+        {
+          "pid": "20000014",
+          "ts": 1780411180272,
+          "value": 44,
+          "text": "@顾长风 第八十七页那段写得真好，抄下来贴在桌上 —— 后来发现整页都是金句，根本抄不完",
+          "truncated": false
+        },
+        {
+          "pid": "20000003",
+          "ts": 1781787600000,
+          "value": 41,
+          "text": "这段话说得真好我抄下来了：一个人如果知道自己为什么而活，他就可以忍受任何一种生活。",
+          "truncated": false
+        },
+        {
+          "pid": "20000004",
+          "ts": 1781791200000,
+          "value": 41,
+          "text": "这段话说得真好我抄下来了：一个人如果知道自己为什么而活，他就可以忍受任何一种生活。",
+          "truncated": false
+        },
+        {
+          "pid": "20000005",
+          "ts": 1781794800000,
+          "value": 41,
+          "text": "这段话说得真好我抄下来了：一个人如果知道自己为什么而活，他就可以忍受任何一种生活。",
+          "truncated": false
+        },
+        {
+          "pid": "20000011",
+          "ts": 1779110876354,
+          "value": 40,
+          "text": "第八十七页那段写得真好，抄下来贴在桌上 —— 后来发现整页都是金句，根本抄不完🎉",
+          "truncated": false
+        },
+        {
+          "pid": "20000004",
+          "ts": 1791464274354,
+          "value": 40,
+          "text": "第八十七页那段写得真好，抄下来贴在桌上 —— 后来发现整页都是金句，根本抄不完📚",
+          "truncated": false
+        },
+        {
+          "pid": "20000001",
+          "ts": 1791982108202,
+          "value": 40,
+          "text": "第八十七页那段写得真好，抄下来贴在桌上 —— 后来发现整页都是金句，根本抄不完📚",
+          "truncated": false
+        },
+        {
+          "pid": "20000002",
+          "ts": 1778388441263,
+          "value": 39,
+          "text": "第八十七页那段写得真好，抄下来贴在桌上 —— 后来发现整页都是金句，根本抄不完",
+          "truncated": false
+        },
+        {
+          "pid": "20000002",
+          "ts": 1779637884559,
+          "value": 39,
+          "text": "第八十七页那段写得真好，抄下来贴在桌上 —— 后来发现整页都是金句，根本抄不完",
+          "truncated": false
+        },
+        {
+          "pid": "20000009",
+          "ts": 1780322289103,
+          "value": 39,
+          "text": "第八十七页那段写得真好，抄下来贴在桌上 —— 后来发现整页都是金句，根本抄不完",
+          "truncated": false
+        },
+        {
+          "pid": "20000001",
+          "ts": 1780665168057,
+          "value": 39,
+          "text": "第八十七页那段写得真好，抄下来贴在桌上 —— 后来发现整页都是金句，根本抄不完",
+          "truncated": false
+        },
+        {
+          "pid": "20000009",
+          "ts": 1780905393937,
+          "value": 39,
+          "text": "第八十七页那段写得真好，抄下来贴在桌上 —— 后来发现整页都是金句，根本抄不完",
+          "truncated": false
+        },
+        {
+          "pid": "20000004",
+          "ts": 1780905493493,
+          "value": 39,
+          "text": "第八十七页那段写得真好，抄下来贴在桌上 —— 后来发现整页都是金句，根本抄不完",
+          "truncated": false
+        },
+        {
+          "pid": "20000010",
+          "ts": 1781360026800,
+          "value": 39,
+          "text": "第八十七页那段写得真好，抄下来贴在桌上 —— 后来发现整页都是金句，根本抄不完",
+          "truncated": false
+        },
+        {
+          "pid": "20000001",
+          "ts": 1781445117689,
+          "value": 39,
+          "text": "第八十七页那段写得真好，抄下来贴在桌上 —— 后来发现整页都是金句，根本抄不完",
+          "truncated": false
+        },
+        {
+          "pid": "20000004",
+          "ts": 1781882699569,
+          "value": 39,
+          "text": "第八十七页那段写得真好，抄下来贴在桌上 —— 后来发现整页都是金句，根本抄不完",
+          "truncated": false
+        }
+      ],
       "note": "全群一共 3786 条消息，最长这条 377 字"
     }
   },
@@ -16739,7 +17194,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:201](../app/measure/metric_messages.py#L201)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:247](../app/measure/metric_messages.py#L247)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -16759,6 +17214,229 @@
       }
     },
     "facts": {
+      "records": [
+        {
+          "ts": 1781308800000,
+          "end_ts": 1781308860000,
+          "value": 41,
+          "people": 9,
+          "members": [
+            "20000001",
+            "20000002",
+            "20000003",
+            "20000004",
+            "20000005",
+            "20000006",
+            "20000007",
+            "20000008"
+          ]
+        },
+        {
+          "ts": 1781092800000,
+          "end_ts": 1781092860000,
+          "value": 12,
+          "people": 1,
+          "members": [
+            "20000001"
+          ]
+        },
+        {
+          "ts": 1781355600000,
+          "end_ts": 1781355660000,
+          "value": 6,
+          "people": 1,
+          "members": [
+            "20000004"
+          ]
+        },
+        {
+          "ts": 1781438400000,
+          "end_ts": 1781438460000,
+          "value": 5,
+          "people": 5,
+          "members": [
+            "20000005",
+            "20000006",
+            "20000007",
+            "20000008",
+            "20000009"
+          ]
+        },
+        {
+          "ts": 1781870400000,
+          "end_ts": 1781870460000,
+          "value": 5,
+          "people": 5,
+          "members": [
+            "20000001",
+            "20000002",
+            "20000003",
+            "20000004",
+            "20000005"
+          ]
+        },
+        {
+          "ts": 1781953200000,
+          "end_ts": 1781953260000,
+          "value": 5,
+          "people": 5,
+          "members": [
+            "20000001",
+            "20000002",
+            "20000003",
+            "20000004",
+            "20000005"
+          ]
+        },
+        {
+          "ts": 1783613400000,
+          "end_ts": 1783613460000,
+          "value": 4,
+          "people": 4,
+          "members": [
+            "20000003",
+            "20000004",
+            "20000010",
+            "20000011"
+          ]
+        },
+        {
+          "ts": 1779121680000,
+          "end_ts": 1779121740000,
+          "value": 3,
+          "people": 2,
+          "members": [
+            "20000013",
+            "20000014"
+          ]
+        },
+        {
+          "ts": 1779887820000,
+          "end_ts": 1779887880000,
+          "value": 3,
+          "people": 3,
+          "members": [
+            "20000002",
+            "20000005",
+            "20000009"
+          ]
+        },
+        {
+          "ts": 1779888000000,
+          "end_ts": 1779888060000,
+          "value": 3,
+          "people": 3,
+          "members": [
+            "20000005",
+            "20000009",
+            "20000011"
+          ]
+        },
+        {
+          "ts": 1781092860000,
+          "end_ts": 1781092920000,
+          "value": 3,
+          "people": 3,
+          "members": [
+            "20000001",
+            "20000002",
+            "20000003"
+          ]
+        },
+        {
+          "ts": 1781953260000,
+          "end_ts": 1781953320000,
+          "value": 3,
+          "people": 3,
+          "members": [
+            "20000001",
+            "20000002",
+            "20000006"
+          ]
+        },
+        {
+          "ts": 1782224520000,
+          "end_ts": 1782224580000,
+          "value": 3,
+          "people": 2,
+          "members": [
+            "20000007",
+            "20000009"
+          ]
+        },
+        {
+          "ts": 1783430880000,
+          "end_ts": 1783430940000,
+          "value": 3,
+          "people": 3,
+          "members": [
+            "20000002",
+            "20000003",
+            "20000008"
+          ]
+        },
+        {
+          "ts": 1783684800000,
+          "end_ts": 1783684860000,
+          "value": 3,
+          "people": 3,
+          "members": [
+            "20000001",
+            "20000006",
+            "20000008"
+          ]
+        },
+        {
+          "ts": 1784040420000,
+          "end_ts": 1784040480000,
+          "value": 3,
+          "people": 2,
+          "members": [
+            "20000004",
+            "20000005"
+          ]
+        },
+        {
+          "ts": 1785335820000,
+          "end_ts": 1785335880000,
+          "value": 3,
+          "people": 3,
+          "members": [
+            "20000004",
+            "20000009",
+            "20000014"
+          ]
+        },
+        {
+          "ts": 1786620240000,
+          "end_ts": 1786620300000,
+          "value": 3,
+          "people": 1,
+          "members": [
+            "20000006"
+          ]
+        },
+        {
+          "ts": 1789384560000,
+          "end_ts": 1789384620000,
+          "value": 3,
+          "people": 2,
+          "members": [
+            "20000001",
+            "20000003"
+          ]
+        },
+        {
+          "ts": 1789384800000,
+          "end_ts": 1789384860000,
+          "value": 3,
+          "people": 2,
+          "members": [
+            "20000001",
+            "20000006"
+          ]
+        }
+      ],
       "note": "这一分钟里有 9 个人同时说话"
     }
   },
@@ -16794,7 +17472,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:201](../app/measure/metric_messages.py#L201)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:247](../app/measure/metric_messages.py#L247)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -16824,6 +17502,199 @@
       }
     },
     "facts": {
+      "records": [
+        {
+          "ts": 1781308800000,
+          "end_ts": 1781308801000,
+          "value": 9,
+          "members": [
+            "20000001",
+            "20000002",
+            "20000003",
+            "20000004",
+            "20000005",
+            "20000006",
+            "20000007",
+            "20000008",
+            "20000009"
+          ]
+        },
+        {
+          "ts": 1781438400000,
+          "end_ts": 1781438401000,
+          "value": 5,
+          "members": [
+            "20000005",
+            "20000006",
+            "20000007",
+            "20000008",
+            "20000009"
+          ]
+        },
+        {
+          "ts": 1783684800000,
+          "end_ts": 1783684801000,
+          "value": 3,
+          "members": [
+            "20000001",
+            "20000006",
+            "20000008"
+          ]
+        },
+        {
+          "ts": 1777564800000,
+          "end_ts": 1777564801000,
+          "value": 2,
+          "members": [
+            "20000010",
+            "20000017"
+          ]
+        },
+        {
+          "ts": 1781791200000,
+          "end_ts": 1781791201000,
+          "value": 2,
+          "members": [
+            "20000001",
+            "20000004"
+          ]
+        },
+        {
+          "ts": 1782129600000,
+          "end_ts": 1782129601000,
+          "value": 2,
+          "members": [
+            "20000003",
+            "20000012"
+          ]
+        },
+        {
+          "ts": 1783166400000,
+          "end_ts": 1783166401000,
+          "value": 2,
+          "members": [
+            "20000004",
+            "20000005"
+          ]
+        },
+        {
+          "ts": 1783339200000,
+          "end_ts": 1783339201000,
+          "value": 2,
+          "members": [
+            "20000001",
+            "20000003"
+          ]
+        },
+        {
+          "ts": 1783468800000,
+          "end_ts": 1783468801000,
+          "value": 2,
+          "members": [
+            "20000001",
+            "20000006"
+          ]
+        },
+        {
+          "ts": 1785844800000,
+          "end_ts": 1785844801000,
+          "value": 2,
+          "members": [
+            "20000001",
+            "20000006"
+          ]
+        },
+        {
+          "ts": 1786204800000,
+          "end_ts": 1786204801000,
+          "value": 2,
+          "members": [
+            "20000001",
+            "20000016"
+          ]
+        },
+        {
+          "ts": 1786209840000,
+          "end_ts": 1786209841000,
+          "value": 2,
+          "members": [
+            "20000001",
+            "20000012"
+          ]
+        },
+        {
+          "ts": 1786216140000,
+          "end_ts": 1786216141000,
+          "value": 2,
+          "members": [
+            "20000003",
+            "20000004"
+          ]
+        },
+        {
+          "ts": 1786222440000,
+          "end_ts": 1786222441000,
+          "value": 2,
+          "members": [
+            "20000006",
+            "20000007"
+          ]
+        },
+        {
+          "ts": 1786228740000,
+          "end_ts": 1786228741000,
+          "value": 2,
+          "members": [
+            "20000009",
+            "20000010"
+          ]
+        },
+        {
+          "ts": 1786235040000,
+          "end_ts": 1786235041000,
+          "value": 2,
+          "members": [
+            "20000001",
+            "20000012"
+          ]
+        },
+        {
+          "ts": 1786241340000,
+          "end_ts": 1786241341000,
+          "value": 2,
+          "members": [
+            "20000003",
+            "20000004"
+          ]
+        },
+        {
+          "ts": 1786247640000,
+          "end_ts": 1786247641000,
+          "value": 2,
+          "members": [
+            "20000006",
+            "20000007"
+          ]
+        },
+        {
+          "ts": 1786253940000,
+          "end_ts": 1786253941000,
+          "value": 2,
+          "members": [
+            "20000009",
+            "20000010"
+          ]
+        },
+        {
+          "ts": 1786276800000,
+          "end_ts": 1786276801000,
+          "value": 2,
+          "members": [
+            "20000001",
+            "20000005"
+          ]
+        }
+      ],
       "note": "同一秒里不同发送者的最大人数；共 28 秒出现过多人同秒"
     }
   },
@@ -16851,7 +17722,7 @@
 
 共享数据：`message_facts`；指标：`message.contentRepetition`；指标读数单位：次/比例。
 
-共享公式：精确去首尾空白文本频次、复制段与个人不同正文数占比
+共享公式：非空去首尾空白正文频次、复制段与文本重复率
 
 配方操作：`record:copyPaste`；实参绑定：`{"min_chars": "$threshold.rec.copy_min_chars", "min_hits": "$threshold.rec.copy_min_hits"}`。
 
@@ -16859,7 +17730,7 @@
 
 可调参数：`threshold.rec.copy_min_chars`、`threshold.rec.copy_min_hits`。
 
-指标实现：[app/measure/metric_messages.py:165](../app/measure/metric_messages.py#L165)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:213](../app/measure/metric_messages.py#L213)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -16871,12 +17742,12 @@
     "row": {
       "20000001": {
         "n": 298,
-        "v": 3
+        "v": 82
       }
     },
     "facts": {
-      "note": "正文 ≥40 字且被发过 ≥2 次的段子：3 组；最大一组 4 条「今天重读第三遍，终于明白作者为什么要把第一章写成那样。表面上是写一个人的一天，其」",
-      "total": 3
+      "note": "正文 ≥10 字且被发过 ≥2 次的段子：27 组；最大一组 79 条「这个译者换人了，语气完全不一样」",
+      "total": 27
     }
   }
 }
@@ -16884,19 +17755,19 @@
 
 ## 158 · rec.repetitive · 最重复的人
 
-本项计算：对个人全部消息的strip正文取摘要集合，v=1−集合种数÷所有消息条数；无正文的不同图片/文件被视作同一空文本，是当前缺陷。
+本项计算：仅非空去首尾空白正文：1−不同正文种数/非空正文条数；图片等空正文不进入分母。
 
 共享数据：`message_facts`；指标：`message.contentRepetition`；指标读数单位：次/比例。
 
-共享公式：精确去首尾空白文本频次、复制段与个人不同正文数占比
+共享公式：非空去首尾空白正文频次、复制段与文本重复率
 
 配方操作：`record:repetitive`；实参绑定：`{"min_chars": 40, "min_hits": 2}`。
 
-解读：消息纪录与个人自己的高光时刻使用相同证据。 边界：纪录只描述所选数据，不推断行为动机。
+解读：仅非空去首尾空白正文：1−不同正文种数/非空正文条数；图片等空正文不进入分母。 边界：纪录只描述所选数据，不推断行为动机。
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_messages.py:165](../app/measure/metric_messages.py#L165)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:213](../app/measure/metric_messages.py#L213)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -16909,12 +17780,12 @@
       "20000001": {
         "n": 298,
         "minN": 21,
-        "v": 0.5906040268456376,
-        "d": "59.1%"
+        "v": 0.5468164794007491,
+        "d": "54.7%"
       }
     },
     "facts": {
-      "note": "重复率 = 1 − 不同正文条数 ÷ 总条数；只算发言 ≥21 条的人",
+      "note": "文本重复率 = 1 − 不同非空正文数 ÷ 非空正文条数；无正文媒体不参与；只算发言 ≥21 条的人",
       "total": 17
     }
   }
@@ -16927,7 +17798,7 @@
 
 共享数据：`message_facts`；指标：`message.contentRepetition`；指标读数单位：次/比例。
 
-共享公式：精确去首尾空白文本频次、复制段与个人不同正文数占比
+共享公式：非空去首尾空白正文频次、复制段与文本重复率
 
 配方操作：`record:topText`；实参绑定：`{"min_chars": 40, "min_hits": 2}`。
 
@@ -16935,7 +17806,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:165](../app/measure/metric_messages.py#L165)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:213](../app/measure/metric_messages.py#L213)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -16990,7 +17861,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:201](../app/measure/metric_messages.py#L201)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:247](../app/measure/metric_messages.py#L247)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -17019,9 +17890,9 @@
 }
 ```
 
-## 161 · rec.imageBurst · 图片连发
+## 161 · rec.imageBurst · 一分钟发图纪录
 
-本项计算：对每条普通图片消息开固定秒数向前窗口，统计同一作者在窗口内的图片张数，达阈值则该作者事件数+1；重叠窗口会重复记次。
+本项计算：每人滑动窗口内图片张数的最大值排行；达标窗口次数只作补充，重叠窗口不是独立爆发事件。
 
 共享数据：`message_facts`；指标：`message.imageBursts`；指标读数单位：次。
 
@@ -17029,11 +17900,11 @@
 
 配方操作：`record:imageBurst`；实参绑定：`{"seconds": "$threshold.rec.burst_window_seconds", "minimum": "$threshold.rec.burst_min_images"}`。
 
-解读：消息纪录与个人自己的高光时刻使用相同证据。 边界：纪录只描述所选数据，不推断行为动机。
+解读：每人滑动窗口内图片张数的最大值排行；达标窗口次数只作补充，重叠窗口不是独立爆发事件。 边界：纪录只描述所选数据，不推断行为动机。
 
 可调参数：`threshold.rec.burst_window_seconds`、`threshold.rec.burst_min_images`。
 
-指标实现：[app/measure/metric_messages.py:261](../app/measure/metric_messages.py#L261)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:316](../app/measure/metric_messages.py#L316)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -17045,7 +17916,10 @@
     "row": {
       "20000001": {
         "n": 298,
-        "v": 0.0
+        "v": 0.0,
+        "x": {
+          "windows": 0
+        }
       }
     },
     "facts": {
@@ -17058,19 +17932,19 @@
 
 ## 162 · rec.floodKing · 连续刷屏王
 
-本项计算：按全群顺序将相同作者连续消息合段，不限时间间隔；达到最少条数的段给作者+1；v是段数，最长段仅在facts，不是按最长连发值排名。
+本项计算：与msg.flood相同默认事件规则，按合格事件段数排序；两项仍允许独立调参，数字含义不同。
 
 共享数据：`message_facts`；指标：`message.floodRuns`；指标读数单位：段。
 
 共享公式：同人连续发送且相邻间隔不超过阈值的消息段
 
-配方操作：`record:floodKing`；实参绑定：`{"seconds": null, "minimum": "$threshold.rec.flood_king_min_run"}`。
+配方操作：`record:floodKing`；实参绑定：`{"seconds": "$threshold.msg.flood_max_gap_seconds", "minimum": "$threshold.msg.flood_min_run"}`。
 
-解读：消息纪录与个人自己的高光时刻使用相同证据。 边界：纪录只描述所选数据，不推断行为动机。
+解读：与msg.flood相同默认事件规则，按合格事件段数排序；两项仍允许独立调参，数字含义不同。 边界：纪录只描述所选数据，不推断行为动机。
 
-可调参数：`threshold.rec.flood_king_min_run`。
+可调参数：`threshold.msg.flood_min_run`、`threshold.msg.flood_max_gap_seconds`。
 
-指标实现：[app/measure/metric_messages.py:82](../app/measure/metric_messages.py#L82)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:122](../app/measure/metric_messages.py#L122)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -17082,12 +17956,12 @@
     "row": {
       "20000001": {
         "n": 298,
-        "v": 10
+        "v": 1
       }
     },
     "facts": {
-      "note": "单人连续发言 ≥3 条算一段（不限间隔）；最长一段 12 连（沈砚）",
-      "total": 144
+      "note": "与最长连续发言共用事件规则：连续 ≥5 条、相邻 ≤60 秒；这里按段数排序，最长 12 连（沈砚）",
+      "total": 3
     }
   }
 }
@@ -17107,7 +17981,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:201](../app/measure/metric_messages.py#L201)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:247](../app/measure/metric_messages.py#L247)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -17130,7 +18004,7 @@
 }
 ```
 
-## 164 · cmp.stability · 榜单稳定度
+## 164 · cmp.stability · 月榜常驻
 
 本项计算：每个自然月按发言量取topN成员，按人计入榜月份数；不是只统计冠军更换。
 
@@ -17144,7 +18018,7 @@
 
 可调参数：`threshold.cmp.stability_top`。
 
-指标实现：[app/measure/metric_calendar.py:113](../app/measure/metric_calendar.py#L113)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_calendar.py:130](../app/measure/metric_calendar.py#L130)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -17169,7 +18043,7 @@
 
 ## 165 · cmp.oneDayKing · 一日之王
 
-本项计算：每位成员每天计消息，全群取最大单人成员日；个人v为自己的单日最高条数。不是累计日冠天数。
+本项计算：单成员×自然日消息数，保留前20个组合，并给每个人自己的峰值日。
 
 共享数据：`temporal`；指标：`activity.dailyRecord`；指标读数单位：条。
 
@@ -17177,11 +18051,11 @@
 
 配方操作：`comparison:one_day_king`；实参绑定：`{}`。
 
-解读：单人单日消息数纪录及个人峰值。 边界：
+解读：单成员×自然日消息数，保留前20个组合，并给每个人自己的峰值日。 边界：
 
 可调参数：无。
 
-指标实现：[app/measure/metric_calendar.py:97](../app/measure/metric_calendar.py#L97)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_calendar.py:111](../app/measure/metric_calendar.py#L111)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -17201,7 +18075,129 @@
       }
     },
     "facts": {
-      "note": "全年单人单日条数的最高纪录；一共统计了 18 个人、1121 个「人 × 天」组合"
+      "note": "全年单人单日条数的最高纪录；一共统计了 18 个人、1121 个「人 × 天」组合",
+      "records": [
+        {
+          "pid": "20000001",
+          "ts": 1796400000000,
+          "end_ts": 1796486400000,
+          "value": 40
+        },
+        {
+          "pid": "20000002",
+          "ts": 1796400000000,
+          "end_ts": 1796486400000,
+          "value": 40
+        },
+        {
+          "pid": "20000003",
+          "ts": 1796400000000,
+          "end_ts": 1796486400000,
+          "value": 40
+        },
+        {
+          "pid": "20000004",
+          "ts": 1796400000000,
+          "end_ts": 1796486400000,
+          "value": 40
+        },
+        {
+          "pid": "20000005",
+          "ts": 1796400000000,
+          "end_ts": 1796486400000,
+          "value": 40
+        },
+        {
+          "pid": "20000006",
+          "ts": 1796400000000,
+          "end_ts": 1796486400000,
+          "value": 40
+        },
+        {
+          "pid": "20000007",
+          "ts": 1796400000000,
+          "end_ts": 1796486400000,
+          "value": 40
+        },
+        {
+          "pid": "20000008",
+          "ts": 1796400000000,
+          "end_ts": 1796486400000,
+          "value": 40
+        },
+        {
+          "pid": "20000009",
+          "ts": 1796400000000,
+          "end_ts": 1796486400000,
+          "value": 40
+        },
+        {
+          "pid": "20000010",
+          "ts": 1796400000000,
+          "end_ts": 1796486400000,
+          "value": 40
+        },
+        {
+          "pid": "20000011",
+          "ts": 1796400000000,
+          "end_ts": 1796486400000,
+          "value": 40
+        },
+        {
+          "pid": "20000012",
+          "ts": 1796400000000,
+          "end_ts": 1796486400000,
+          "value": 40
+        },
+        {
+          "pid": "20000013",
+          "ts": 1796400000000,
+          "end_ts": 1796486400000,
+          "value": 40
+        },
+        {
+          "pid": "20000014",
+          "ts": 1796400000000,
+          "end_ts": 1796486400000,
+          "value": 40
+        },
+        {
+          "pid": "20000015",
+          "ts": 1796400000000,
+          "end_ts": 1796486400000,
+          "value": 40
+        },
+        {
+          "pid": "20000016",
+          "ts": 1796400000000,
+          "end_ts": 1796486400000,
+          "value": 40
+        },
+        {
+          "pid": "20000002",
+          "ts": 1781280000000,
+          "end_ts": 1781366400000,
+          "value": 33
+        },
+        {
+          "pid": "20000004",
+          "ts": 1783612800000,
+          "end_ts": 1783699200000,
+          "value": 28
+        },
+        {
+          "pid": "20000002",
+          "ts": 1783612800000,
+          "end_ts": 1783699200000,
+          "value": 26
+        },
+        {
+          "pid": "20000002",
+          "ts": 1786204800000,
+          "end_ts": 1786291200000,
+          "value": 26
+        }
+      ]
     }
   },
   "personal": {
@@ -17236,7 +18232,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_messages.py:13](../app/measure/metric_messages.py#L13)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:15](../app/measure/metric_messages.py#L15)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -17263,7 +18259,7 @@
 
 ## 167 · cmp.monthlyChampion · 月度冠军
 
-本项计算：每个有记录自然月取消息最多成员，输出冠军、次数等；个人v为成为月冠的月份数，并列规则以当前实现排序为准。
+本项计算：按年月统计冠军并附每月前三位；同条数为并列，稳定成员顺序决定截断名额。个人仍统计夺冠次数。
 
 共享数据：`temporal`；指标：`activity.monthLeaders`；指标读数单位：次/月。
 
@@ -17271,11 +18267,11 @@
 
 配方操作：`comparison:monthly_champion`；实参绑定：`{"top": 10, "sort_keys": "@sort_keys"}`。
 
-解读：月冠军日历和个人获冠次数。 边界：同条数沿用稳定身份排序规则。
+解读：按年月统计冠军并附每月前三位；同条数为并列，稳定成员顺序决定截断名额。个人仍统计夺冠次数。 边界：同条数沿用稳定身份排序规则。
 
 可调参数：无。
 
-指标实现：[app/measure/metric_calendar.py:113](../app/measure/metric_calendar.py#L113)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_calendar.py:130](../app/measure/metric_calendar.py#L130)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -17289,12 +18285,150 @@
         "v": 39,
         "x": {
           "x": "2026-05",
-          "pid": "20000013"
+          "pid": "20000003"
         }
       }
     },
     "facts": {
-      "note": "8 个月的冠军一共换过 7 个人"
+      "note": "8 个月的冠军一共换过 6 个人",
+      "podium": [
+        {
+          "month": "2026-05",
+          "members": [
+            {
+              "pid": "20000003",
+              "count": 39
+            },
+            {
+              "pid": "20000013",
+              "count": 39
+            },
+            {
+              "pid": "20000002",
+              "count": 37
+            }
+          ]
+        },
+        {
+          "month": "2026-06",
+          "members": [
+            {
+              "pid": "20000018",
+              "count": 102
+            },
+            {
+              "pid": "20000002",
+              "count": 70
+            },
+            {
+              "pid": "20000001",
+              "count": 57
+            }
+          ]
+        },
+        {
+          "month": "2026-07",
+          "members": [
+            {
+              "pid": "20000004",
+              "count": 80
+            },
+            {
+              "pid": "20000001",
+              "count": 67
+            },
+            {
+              "pid": "20000002",
+              "count": 65
+            }
+          ]
+        },
+        {
+          "month": "2026-08",
+          "members": [
+            {
+              "pid": "20000008",
+              "count": 64
+            },
+            {
+              "pid": "20000003",
+              "count": 59
+            },
+            {
+              "pid": "20000007",
+              "count": 58
+            }
+          ]
+        },
+        {
+          "month": "2026-09",
+          "members": [
+            {
+              "pid": "20000004",
+              "count": 42
+            },
+            {
+              "pid": "20000005",
+              "count": 41
+            },
+            {
+              "pid": "20000006",
+              "count": 39
+            }
+          ]
+        },
+        {
+          "month": "2026-10",
+          "members": [
+            {
+              "pid": "20000007",
+              "count": 37
+            },
+            {
+              "pid": "20000012",
+              "count": 36
+            },
+            {
+              "pid": "20000004",
+              "count": 35
+            }
+          ]
+        },
+        {
+          "month": "2026-11",
+          "members": [
+            {
+              "pid": "20000010",
+              "count": 18
+            },
+            {
+              "pid": "20000011",
+              "count": 18
+            },
+            {
+              "pid": "20000007",
+              "count": 16
+            }
+          ]
+        },
+        {
+          "month": "2026-12",
+          "members": [
+            {
+              "pid": "20000003",
+              "count": 42
+            },
+            {
+              "pid": "20000001",
+              "count": 41
+            },
+            {
+              "pid": "20000002",
+              "count": 41
+            }
+          ]
+        }
+      ]
     }
   },
   "personal": {
@@ -17325,7 +18459,7 @@
 
 可调参数：`threshold.cmp.change_min_month`、`threshold.cmp.change_min_total`、`threshold.cmp.month_start_max_day`。
 
-指标实现：[app/measure/metric_calendar.py:254](../app/measure/metric_calendar.py#L254)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_calendar.py:272](../app/measure/metric_calendar.py#L272)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -17453,7 +18587,7 @@
 
 可调参数：`threshold.cmp.change_min_month`。
 
-指标实现：[app/measure/metric_calendar.py:128](../app/measure/metric_calendar.py#L128)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_calendar.py:146](../app/measure/metric_calendar.py#L146)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -17474,7 +18608,7 @@
       }
     },
     "facts": {
-      "note": "按时间轴对半分：前 109 天 vs 后 110 天；value 是后半段相对前半段的变化百分比",
+      "note": "按天数对半分：前半段 2026-05-01 至 2026-08-17（109 天），后半段 2026-08-18 至 2026-12-05（110 天）；变化相对前半段计算",
       "firstDays": 109,
       "secondDays": 110,
       "middleDate": "2026-08-18"
@@ -17572,7 +18706,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_calendar.py:81](../app/measure/metric_calendar.py#L81)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_calendar.py:95](../app/measure/metric_calendar.py#L95)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -17627,7 +18761,7 @@
 
 可调参数：`threshold.play.undercover_min_messages`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`words.pmi_threshold`、`words.entropy_threshold`、`words.new_word_min_freq`、`words.merge_min_freq`、`words.merge_min_prob`、`words.merge_max_len`、`words.max_ngram`、`words.enable_merge`、`analyze.top_words`、`words.min_word_len`、`words.max_word_len`、`words.min_freq`、`words.single_min_solo_ratio`、`words.single_min_solo_count`、`collapse.window_seconds`、`collapse.max_skipped`、`collapse.min_count`、`collapse.min_chars`、`collapse.max_chars`、`analyze.collapse_repeats`。
 
-指标实现：[app/measure/metric_language.py:138](../app/measure/metric_language.py#L138)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:150](../app/measure/metric_language.py#L150)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -17660,7 +18794,7 @@
 
 ## 173 · play.stickerCup · 表情包大赛
 
-本项计算：复用贴纸事件按MD5统计发送次数/使用者并给个人最爱，与pack.top同构；大赛只是呈现称呼。
+本项计算：与pack.top共用相同资源标识和事件；全群热度是同一数据的玩法，候选合并，不假装是独立发现。
 
 共享数据：`resource_facts`；指标：`resource.stickerPopularity`；指标读数单位：次。
 
@@ -17668,11 +18802,11 @@
 
 配方操作：`play:stickerCup`；实参绑定：`{}`。
 
-解读：复用贴纸事件按MD5统计发送次数/使用者并给个人最爱，与pack.top同构；大赛只是呈现称呼。 边界：娱乐性规则分类，不是心理测量；须展示样本不足和边界状态，不作人格诊断。
+解读：与pack.top共用相同资源标识和事件；全群热度是同一数据的玩法，候选合并，不假装是独立发现。 边界：娱乐性规则分类，不是心理测量；须展示样本不足和边界状态，不作人格诊断。
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:246](../app/measure/metric_resources.py#L246)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:251](../app/measure/metric_resources.py#L251)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -17749,7 +18883,7 @@
       }
     },
     "facts": {
-      "note": "按贴纸 md5 / URL / 文件名识别：7 种表情包、共 53 次",
+      "note": "与热门表情包共用资源标识：优先 MD5、其次完整 URL，不用文件名猜同图。7 种表情包、共 53 次",
       "total": 7
     }
   },
@@ -17772,7 +18906,7 @@
 }
 ```
 
-## 174 · play.mbti · 群内 MBTI
+## 174 · play.mbti · 群聊行为字母卡
 
 本项计算：四轴EI=(@次数+引用数)/消息数，SN=≥长文阈值消息数/消息数，TF=(图片+贴纸+QQ表情+商城表情)数/消息数，JP=个人活跃日/全群活跃日。至少4位达标成员，各轴≥中位数取前字母E/S/T/J，否则I/N/F/P，近中位阈值标edge；高长文率实际取S，高视觉率实际取T，与文字端点说明相反。类型在x.type，没有连续分值v；非心理测量。
 
@@ -17814,14 +18948,99 @@
       }
     },
     "facts": {
-      "note": "四轴按群内中位数切分；发言 <21 条标未定，距切点 <10% 标边界型（11 人）；仅供娱乐",
+      "note": "四轴按群内中位数切分：主动 @/回复占比高记 E，长文占比高记 S，视觉资源/消息比高记 T，活跃日占比高记 J，低者分别 I/N/F/P。发言 <21 条标未定，距切点 <10% 标边界型（11 人）；行为字母卡，不是心理测验",
       "cutoffs": {
         "EI": 0.0866,
         "SN": 0.0179,
         "TF": 0.1367,
         "JP": 0.3679
       },
-      "cohortPeople": 17
+      "cohortPeople": 17,
+      "typeGroups": [
+        {
+          "label": "ENFP",
+          "people": 1,
+          "examples": [
+            "20000012"
+          ]
+        },
+        {
+          "label": "ENTJ",
+          "people": 3,
+          "examples": [
+            "20000005",
+            "20000006",
+            "20000008"
+          ]
+        },
+        {
+          "label": "ENTP",
+          "people": 1,
+          "examples": [
+            "20000010"
+          ]
+        },
+        {
+          "label": "ESFJ",
+          "people": 2,
+          "examples": [
+            "20000003",
+            "20000011"
+          ]
+        },
+        {
+          "label": "ESTJ",
+          "people": 2,
+          "examples": [
+            "20000004",
+            "20000007"
+          ]
+        },
+        {
+          "label": "INFJ",
+          "people": 1,
+          "examples": [
+            "20000002"
+          ]
+        },
+        {
+          "label": "INFP",
+          "people": 1,
+          "examples": [
+            "20000018"
+          ]
+        },
+        {
+          "label": "INTP",
+          "people": 1,
+          "examples": [
+            "20000013"
+          ]
+        },
+        {
+          "label": "ISFJ",
+          "people": 1,
+          "examples": [
+            "20000001"
+          ]
+        },
+        {
+          "label": "ISFP",
+          "people": 2,
+          "examples": [
+            "20000015",
+            "20000016"
+          ]
+        },
+        {
+          "label": "ISTP",
+          "people": 2,
+          "examples": [
+            "20000009",
+            "20000014"
+          ]
+        }
+      ]
     }
   }
 }
@@ -18165,7 +19384,7 @@
 
 可调参数：`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`words.pmi_threshold`、`words.entropy_threshold`、`words.new_word_min_freq`、`words.merge_min_freq`、`words.merge_min_prob`、`words.merge_max_len`、`words.max_ngram`、`words.enable_merge`、`analyze.top_words`、`words.min_word_len`、`words.max_word_len`、`words.min_freq`、`words.single_min_solo_ratio`、`words.single_min_solo_count`、`collapse.window_seconds`、`collapse.max_skipped`、`collapse.min_count`、`collapse.min_chars`、`collapse.max_chars`、`analyze.collapse_repeats`。
 
-指标实现：[app/measure/metric_language.py:157](../app/measure/metric_language.py#L157)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:169](../app/measure/metric_language.py#L169)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -18223,7 +19442,7 @@
 
 可调参数：`threshold.struct.zipf_top`、`threshold.struct.zipf_person_min`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`words.pmi_threshold`、`words.entropy_threshold`、`words.new_word_min_freq`、`words.merge_min_freq`、`words.merge_min_prob`、`words.merge_max_len`、`words.max_ngram`、`words.enable_merge`、`analyze.top_words`、`words.min_word_len`、`words.max_word_len`、`words.min_freq`、`words.single_min_solo_ratio`、`words.single_min_solo_count`、`collapse.window_seconds`、`collapse.max_skipped`、`collapse.min_count`、`collapse.min_chars`、`collapse.max_chars`、`analyze.collapse_repeats`。
 
-指标实现：[app/measure/metric_language.py:157](../app/measure/metric_language.py#L157)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:169](../app/measure/metric_language.py#L169)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -18321,9 +19540,9 @@
 }
 ```
 
-## 184 · hist.necro · 化石级消息
+## 184 · hist.necro · 隔了很久的引用
 
-本项计算：定位所有引用的更早目标，按引用时间−目标时间取最长天数，并附双方和摘录；个人取自己的发言被延迟引用的最长间隔。
+本项计算：可定位且早于引用的原消息距引用的天数，保留最长20次与双方正文摘录；个人归到原消息作者。
 
 共享数据：`relation_facts`；指标：`relation.archaeology`；指标读数单位：天。
 
@@ -18331,7 +19550,7 @@
 
 配方操作：`history:necro`；实参绑定：`{}`。
 
-解读：定位所有引用的更早目标，按引用时间−目标时间取最长天数，并附双方和摘录；个人取自己的发言被延迟引用的最长间隔。 边界：引用、系统事件和类型仅在导出可解析范围内计数，缺失字段不应推断为没有发生。
+解读：可定位且早于引用的原消息距引用的天数，保留最长20次与双方正文摘录；个人归到原消息作者。 边界：引用、系统事件和类型仅在导出可解析范围内计数，缺失字段不应推断为没有发生。
 
 可调参数：无。
 
@@ -18357,6 +19576,168 @@
       }
     },
     "facts": {
+      "records": [
+        {
+          "value": 69.97,
+          "pid": "20000011",
+          "sourcePid": "20000003",
+          "ts": 1777642616500,
+          "end_ts": 1783688400000,
+          "text": "原消息：啊这\n引用回复：翻到两个月前这条，突然有话说"
+        },
+        {
+          "value": 5.54,
+          "pid": "20000006",
+          "sourcePid": "20000006",
+          "ts": 1787965716251,
+          "end_ts": 1788444098000,
+          "text": "原消息：这本书我吹爆 😂😂\n引用回复：同意 确实"
+        },
+        {
+          "value": 4.93,
+          "pid": "20000001",
+          "sourcePid": "20000012",
+          "ts": 1785421760448,
+          "end_ts": 1785847388000,
+          "text": "原消息：awsl\n引用回复：同意 。。。"
+        },
+        {
+          "value": 4.67,
+          "pid": "20000003",
+          "sourcePid": "20000011",
+          "ts": 1787920153265,
+          "end_ts": 1788323887000,
+          "text": "原消息：笑死\n引用回复：同意 太真实了"
+        },
+        {
+          "value": 4.08,
+          "pid": "20000005",
+          "sourcePid": "20000005",
+          "ts": 1781704743905,
+          "end_ts": 1782056941247,
+          "text": "原消息：笑死\n引用回复：同意 说句题外话，"
+        },
+        {
+          "value": 4.04,
+          "pid": "20000011",
+          "sourcePid": "20000013",
+          "ts": 1785588198226,
+          "end_ts": 1785937536922,
+          "text": "原消息：……\n引用回复：同意 yyds"
+        },
+        {
+          "value": 4.03,
+          "pid": "20000012",
+          "sourcePid": "20000013",
+          "ts": 1792586376414,
+          "end_ts": 1792934415101,
+          "text": "原消息：读完了 🎉\n引用回复：同意 新来的朋友先"
+        },
+        {
+          "value": 4.0,
+          "pid": "20000012",
+          "sourcePid": "20000012",
+          "ts": 1792244014788,
+          "end_ts": 1792589896000,
+          "text": "原消息：啊这\n引用回复：同意 yyds"
+        },
+        {
+          "value": 3.7,
+          "pid": "20000007",
+          "sourcePid": "20000007",
+          "ts": 1781176645843,
+          "end_ts": 1781496653000,
+          "text": "原消息：\n引用回复：同意 笑死"
+        },
+        {
+          "value": 3.5,
+          "pid": "20000004",
+          "sourcePid": "20000005",
+          "ts": 1783570830002,
+          "end_ts": 1783873221307,
+          "text": "原消息：今晚八点老地方读书会，来不来\n引用回复：同意 好"
+        },
+        {
+          "value": 3.41,
+          "pid": "20000007",
+          "sourcePid": "20000013",
+          "ts": 1778991382000,
+          "end_ts": 1779286371462,
+          "text": "原消息：这个译者换人了，语气完全不一样\n引用回复：同意 有没有人跟我"
+        },
+        {
+          "value": 3.06,
+          "pid": "20000008",
+          "sourcePid": "20000004",
+          "ts": 1788963119221,
+          "end_ts": 1789227871293,
+          "text": "原消息：收到\n引用回复：同意 说句题外话，"
+        },
+        {
+          "value": 3.06,
+          "pid": "20000005",
+          "sourcePid": "20000005",
+          "ts": 1784384445794,
+          "end_ts": 1784648711803,
+          "text": "原消息：我承认我看不懂最后两章\n引用回复：同意 这个译者换人"
+        },
+        {
+          "value": 3.05,
+          "pid": "20000007",
+          "sourcePid": "20000007",
+          "ts": 1780232838024,
+          "end_ts": 1780496410789,
+          "text": "原消息：这个译者换人了，语气完全不一样\n引用回复：同意 我先把上个月"
+        },
+        {
+          "value": 3.03,
+          "pid": "20000011",
+          "sourcePid": "20000004",
+          "ts": 1791210327025,
+          "end_ts": 1791471986962,
+          "text": "原消息：\n引用回复：同意 在的"
+        },
+        {
+          "value": 3.01,
+          "pid": "20000006",
+          "sourcePid": "20000006",
+          "ts": 1790772521282,
+          "end_ts": 1791032192806,
+          "text": "原消息：\n引用回复：同意 太真实了"
+        },
+        {
+          "value": 3.01,
+          "pid": "20000006",
+          "sourcePid": "20000006",
+          "ts": 1784981769470,
+          "end_ts": 1785241436868,
+          "text": "原消息：有没有人跟我一样，读着读着就开始发呆\n引用回复：同意 好"
+        },
+        {
+          "value": 2.98,
+          "pid": "20000007",
+          "sourcePid": "20000009",
+          "ts": 1786292088762,
+          "end_ts": 1786549691170,
+          "text": "原消息：\n引用回复：同意 (╯‵□′)"
+        },
+        {
+          "value": 2.98,
+          "pid": "20000011",
+          "sourcePid": "20000009",
+          "ts": 1786292088762,
+          "end_ts": 1786549545000,
+          "text": "原消息：\n引用回复：同意 有人看过他早"
+        },
+        {
+          "value": 2.93,
+          "pid": "20000001",
+          "sourcePid": "20000002",
+          "ts": 1785937779438,
+          "end_ts": 1786190981746,
+          "text": "原消息：周五的场子我订了，老规矩靠窗那桌\n引用回复：同意 笑死"
+        }
+      ],
       "note": "被回复的消息距自己发出多久；共 211 次有效回溯"
     }
   },

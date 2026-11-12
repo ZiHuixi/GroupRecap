@@ -26,6 +26,7 @@ ITEMS = (
         },
     ),
     ItemDecl(
+        computeRevision=2,
         id="play.stickerCup",
         name="表情包大赛",
         desc="单张表情被用最多的排行",
@@ -40,7 +41,7 @@ ITEMS = (
                 subject="group",
                 prim="rank",
                 schema="play.stickerCup/main",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={
                     "unit": "次",
                     "references": (("topSender", "topSenderName"),),
@@ -52,7 +53,7 @@ ITEMS = (
                 subject="person",
                 prim="person",
                 schema="play.stickerCup/personal",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={"unit": "次"},
                 rule={"rank": "desc", "filter": "all"},
             ),
@@ -60,8 +61,9 @@ ITEMS = (
     ),
     ItemDecl(
         id="play.mbti",
-        name="群内 MBTI",
-        desc="四轴二分出 16 型人格（M=Member，B=Behavior）",
+        name="群聊行为字母卡",
+        desc="按四种聊天行为相对分组，仅作娱乐分类",
+        computeRevision=2,
         domain="play",
         grade="二档",
         cost="<100ms",
@@ -79,7 +81,7 @@ ITEMS = (
                 subject="person",
                 prim="person",
                 schema="play.mbti/main",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={"unit": "", "typeCounts": True},
                 rule={"rank": "none", "filter": "all"},
             )

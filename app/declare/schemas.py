@@ -305,7 +305,8 @@ _SCHEMAS.update({
     "time.early/main": OutputSchema(obj(numerator=INTEGER, denominator=INTEGER), facts=obj(note=TEXT, total=INTEGER, numerator=INTEGER, denominator=INTEGER)),
     "msg.latency/main": OutputSchema(),
     "msg.deadAir/main": OutputSchema(),
-    "msg.flood/main": OutputSchema(obj(longest=INTEGER)),
+    "msg.flood/main": OutputSchema(obj(longest=INTEGER, segments=INTEGER, messages=INTEGER,
+                                       ts=INTEGER, end_ts=INTEGER, text=TEXT)),
     "msg.longPost/main": OutputSchema(facts=obj(note=TEXT, total=INTEGER,
         record=obj(who=TEXT, chars=INTEGER, time=TEXT, text=TEXT))),
     "msg.short/main": OutputSchema(),
@@ -320,8 +321,8 @@ _SCHEMAS.update({
         groupBins=seq(obj(label=TEXT, value=INTEGER, display=TEXT)))),
     "msg.lengthHour/main": OutputSchema(obj(x=TEXT), facts=obj(note=TEXT)),
     "msg.lengthHour/personal": OutputSchema(obj(bucket=TEXT, total=INTEGER), facts=EMPTY),
-    "word.cloud/main": OutputSchema(obj(sample=TEXT, topSenderPid=PERSON), facts=obj(truncated=BOOLEAN, totalOccurrences=INTEGER)),
-    "word.cloud/dedup": OutputSchema(obj(sample=TEXT, topSenderPid=PERSON), facts=obj(truncated=BOOLEAN, totalOccurrences=INTEGER)),
+    "word.cloud/main": OutputSchema(obj(sample=TEXT, topSenderPid=PERSON, samples=seq(TEXT), senders=seq(obj(pid=PERSON,count=INTEGER))), facts=obj(truncated=BOOLEAN, totalOccurrences=INTEGER)),
+    "word.cloud/dedup": OutputSchema(obj(sample=TEXT, topSenderPid=PERSON, samples=seq(TEXT), senders=seq(obj(pid=PERSON,count=INTEGER))), facts=obj(truncated=BOOLEAN, totalOccurrences=INTEGER)),
     "social.focus/main": OutputSchema(obj(target=PERSON)),
     "social.triad/main": OutputSchema(facts=obj(note=TEXT)),
     "social.at/main": OutputSchema(facts=obj(note=TEXT), person_nodes=True),
@@ -383,6 +384,45 @@ _SCHEMAS.update({
         facts=obj(note=TEXT, people=INTEGER, medianDays=NUMBER, quietPeople=INTEGER, thresholdDays=INTEGER)),
     "life.halfLife/personal": OutputSchema(obj(last=INTEGER, end=INTEGER), facts=EMPTY),
 })
+
+STORY_RECORD = obj(pid=PERSON, sourcePid=PERSON, members=seq(PERSON), value=NUMBER,
+                   ts=INTEGER, end_ts=INTEGER, text=TEXT, truncated=BOOLEAN, people=INTEGER)
+for _schema in ("rec.longest/main", "rec.busiestMinute/main", "rec.sameSecond/main", "time.golden/main",
+                "life.silence/main", "hist.necro/main", "cmp.oneDayKing/main", "msg.longPost/main"):
+    from dataclasses import replace
+    _old = _SCHEMAS[_schema]
+    _SCHEMAS[_schema] = replace(_old, facts=obj(**dict(_old.facts.fields), records=seq(STORY_RECORD)))
+
+def _extend_schema(key, *, extra=None, facts=None):
+    from dataclasses import replace
+    old = _SCHEMAS[key]
+    _SCHEMAS[key] = replace(old,
+        extra=obj(**{**dict(old.extra.fields), **(extra or {})}),
+        facts=obj(**{**dict(old.facts.fields), **(facts or {})}))
+
+
+SENDER_COUNTS = seq(obj(pid=PERSON, count=INTEGER))
+_extend_schema("social.replySent/main", extra=dict(share=NUMBER))
+_extend_schema("rel.replyTendency/main", extra=dict(count=INTEGER))
+for _key in ("msg.particle/main", "word.kaomoji/main"):
+    _extend_schema(_key, extra=dict(senders=SENDER_COUNTS, samples=seq(TEXT)))
+_extend_schema("meme.numeric/main", extra=dict(contributors=SENDER_COUNTS, samples=seq(TEXT)))
+for _key in ("word.repeatInMsg/main", "topic.question/main", "meme.repeatInitiators/main"):
+    _extend_schema(_key, extra=dict(text=TEXT))
+_extend_schema("msg.deadAir/main", extra=dict(quietHours=NUMBER, quietSegments=INTEGER), facts=dict(quietHours=NUMBER))
+_extend_schema("rec.imageBurst/main", extra=dict(windows=INTEGER))
+_extend_schema("rel.chain/main", extra=dict(target=PERSON, targetTimes=INTEGER))
+_extend_schema("rel.oneArrow/main", extra=dict(forward=INTEGER, share=NUMBER))
+_extend_schema("rel.oneArrow/personal", extra=dict(forward=INTEGER))
+_extend_schema("cmp.monthlyChampion/main", facts=dict(podium=seq(obj(month=TEXT, members=SENDER_COUNTS))))
+_extend_schema("time.lunch/main", facts=dict(lunch=NUMBER, around=NUMBER))
+_extend_schema("pack.favorite/main", extra=dict(imageUrl=TEXT))
+_extend_schema("media.hotImage/main", extra=dict(imageUrl=TEXT))
+_extend_schema("emoji.top/main", extra=dict(members=seq(PERSON)))
+_extend_schema("social.triad/main", facts=dict(examples=seq(seq(PERSON, 3)), triangles=INTEGER, nodes=INTEGER, edges=INTEGER))
+_extend_schema("social.isolated/main", facts=dict(minimumDegree=INTEGER, minimumPeople=INTEGER, examples=seq(PERSON)))
+for _key in ("time.rhythm/main", "time.weekend/main", "word.punctPersona/main", "play.mbti/main"):
+    _extend_schema(_key, facts=dict(typeGroups=seq(obj(label=TEXT, people=INTEGER, examples=seq(PERSON)))))
 
 SCHEMAS = MappingProxyType(_SCHEMAS)
 

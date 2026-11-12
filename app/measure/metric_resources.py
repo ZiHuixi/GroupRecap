@@ -137,6 +137,7 @@ class MediaSummary:
     person_extensions: object
     person_bytes: object
     kind_bytes: object
+    image_urls: object
 
 
 def media(dataset):
@@ -146,6 +147,7 @@ def media(dataset):
         defaultdict(Counter),
     )
     image_total, biggest = 0, None
+    image_urls = {}
     person_biggest, files = {}, {}
     apps, hosts, titles, months, groups, extensions = (Counter() for _ in range(6))
     person_apps, person_hosts, person_months, person_groups, person_extensions = (
@@ -167,6 +169,8 @@ def media(dataset):
             image_total += 1
             if resource.md5:
                 image_counts[resource.md5] += 1
+                if resource.url.startswith(("https://", "http://")):
+                    image_urls.setdefault(resource.md5, resource.url)
                 if pid:
                     image_people[resource.md5][pid] += 1
                     person_images[pid][resource.md5] += 1
@@ -219,6 +223,7 @@ def media(dataset):
                 person_extensions,
                 dataset.person_bytes,
                 dataset.kind_bytes,
+                image_urls,
             )
         )
     )
@@ -248,12 +253,7 @@ def sticker_popularity(dataset):
     from .datasets.frozen import freeze
 
     counts, senders, personal = Counter(), defaultdict(Counter), defaultdict(Counter)
-    for pid, ts, resource in dataset.resource_events:
-        if resource.kind != "image" or resource.subtype != "sticker":
-            continue
-        token = resource.md5 or resource.url or resource.filename
-        if not token:
-            continue
+    for token, pid, ts, size in dataset.sticker_events:
         counts[token] += 1
         if pid:
             senders[token][pid] += 1

@@ -72,7 +72,8 @@ def _top(metric, ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_top(metric, pid), unit="次")
     counts, users = _global_counts(metric)
     for glyph, count in counts.items():
-        out.group("main", glyph, v=count, x={"label": glyph, "users": users[glyph]})
+        out.group("main", glyph, v=count, x={"label": glyph, "users": users[glyph],
+                   "members":sorted(metric.dataset.users["emoji"].get(glyph,()), key=lambda pid:(-metric.personal[pid].get(glyph,0),pid))[:6]})
     if counts:
         out.facts("main", note="全群共 %d 种 emoji" % len(counts), total=len(counts))
 
@@ -86,7 +87,7 @@ def _mood(metric, ctx: InsightContext, out) -> None:
         out.group("main", category, v=count, x={"x": category})
     if total:
         out.facts(
-            "main", note="共 %d 次 emoji，分 10 类情绪（哭/笑/怒/惊/爱/赞/食/兽/物/杂）" % total
+            "main", note="共 %d 次 emoji；按 Unicode Emoji 16.0 字形分组，不据此推断成员情绪" % total
         )
 
 

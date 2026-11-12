@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 from dataclasses import replace
 import math
 
-from .context import kaomoji_of, date_label, entropy
+from .context import kaomoji_of, date_label, entropy, is_punct_only
 from .datasets.frozen import freeze
 from .datasets.language import PUNCT_FEATURES
 from .toolkit.words import WordMiningOptions, finalize_word_frequency
@@ -26,12 +26,17 @@ def lexical_density(dataset, *, minimum):
 
 
 def repeated_words(dataset, *, minimum):
-    return freeze(
-        {
+    counts = {
             pid: sum(n for maximum, n in rows.items() if maximum >= minimum)
             for pid, rows in dataset.repeat_maxima.items()
         }
-    )
+    examples = {}
+    for pid, day, text, tokens in dataset.rows:
+        clean = Counter(word for word in tokens if word and not is_punct_only(word))
+        maximum = max(clean.values(), default=0)
+        if maximum >= minimum and maximum > examples.get(pid, (0,''))[0]:
+            examples[pid] = maximum, text[:1200]
+    return freeze(dict(counts=counts, examples={pid:text for pid,(_,text) in examples.items()}))
 
 
 def kaomoji(dataset, *, maximum):
@@ -43,14 +48,21 @@ def kaomoji(dataset, *, maximum):
 
 
 def word_preferences(dataset, *, frequencies):
+    from .toolkit.words import is_plausible_word
     freq = dict(frequencies)
     total = sum(freq.values()) or 1
+    days = defaultdict(lambda: defaultdict(set))
+    for pid, day, text, tokens in dataset.rows:
+        for word in set(tokens):
+            if word in freq and len(word) >= 2:
+                days[pid][word].add(day)
     return freeze(
         {
             pid: [
-                {"word": word, "score": count * count / (freq[word] / total), "count": count}
+                {"word": word, "score": math.sqrt(count) * math.log1p(min(30,
+                    ((count+1)/(sum(counts.values())+20)) / ((freq[word]+1)/(total+20)))), "count": count}
                 for word, count in counts.items()
-                if count >= 3 and word in freq
+                if count >= 3 and word in freq and 2 <= len(word) <= 16 and len(days[pid][word]) >= 2 and is_plausible_word(word, freq)
             ]
             for pid, counts in dataset.profiles.items()
         }

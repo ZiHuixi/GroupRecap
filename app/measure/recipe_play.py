@@ -94,7 +94,7 @@ def _sticker_cup(metric, ctx, out):
     if counts:
         out.facts(
             "main",
-            note="按贴纸 md5 / URL / 文件名识别：%d 种表情包、共 %d 次"
+            note="与热门表情包共用资源标识：优先 MD5、其次完整 URL，不用文件名猜同图。%d 种表情包、共 %d 次"
             % (len(counts), sum(counts.values())),
             total=len(counts),
         )

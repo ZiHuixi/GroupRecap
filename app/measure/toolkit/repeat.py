@@ -10,7 +10,7 @@
 所以这里一次扫描同时产出三样东西（三榜共用，不重复扫）：
 
 1. **复读事件**：同一句话（去空白 + casefold）连续出现 >= min_event_count 条
-2. **复读者**：每被跟一次记 1 —— **包含只有两个人那种**，这是个人榜
+2. **复读者**：本人每接着复读一次记 1 —— **包含只有两个人那种**，包括同一个人重复，这是个人榜
 3. **首发者**：谁第一个刷，且这条事件够格（>= min_event_count 条）
 
 判据（与 `chains.detect_chains` 同构，只放宽规模）：
@@ -92,7 +92,7 @@ class RepeatResult:
 
     #: 事件榜（已按 count 降序，截到 top_n）
     events: List[RepeatEvent] = field(default_factory=list)
-    #: 复读者：key -> 被跟随次数（**含只有两个人的**）
+    #: 复读者：当前跟随发送者 key -> 跟随次数（含两条及同人重复）
     followers: Dict[str, int] = field(default_factory=dict)
     #: 首发者：key -> 发起过几条够格的复读事件
     initiators: Dict[str, int] = field(default_factory=dict)

@@ -29,7 +29,7 @@ def event_summary(dataset):
 
 
 def archaeology(dataset):
-    return dataset.necro, dataset.personal_necro
+    return dataset.necro, dataset.personal_necro, dataset.necro_records
 
 
 def qa_roles(dataset, *, floor):
