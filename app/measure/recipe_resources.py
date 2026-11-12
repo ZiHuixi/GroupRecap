@@ -53,7 +53,7 @@ def sticker_recipe(operation, metric, ctx, out):
             )
         out.facts(
             "main",
-            note="按图片 MD5 去重；图像来自导出链接，加载失败时保留次数。",
+            note="优先图片 MD5、缺失时用完整 URL 识别；不使用可能重名的文件名。图像来自导出链接，加载失败保留次数。",
             total=len(inventory),
         )
     elif operation == "count":
@@ -136,7 +136,9 @@ def sticker_recipe(operation, metric, ctx, out):
         for pid, counts in people.items():
             md5, count = Counter(counts).most_common(1)[0]
             values[pid] = count
-            details[pid] = {"md5": md5, "total": len(counts), "eligible": count >= minimum}
+            resource = inventory[md5]
+            details[pid] = {"md5": md5, "total": len(counts), "eligible": count >= minimum,
+                            "imageUrl":resource.urls[0] if resource.urls else ""}
         write_people(ctx, out, values, unit="次", extra_of=details.get)
         out.facts("main", note="每人取自己发得最多的那一张；默认展示至少 %d 次的记录" % minimum)
     elif operation == "timeline":
@@ -314,7 +316,8 @@ def media_recipe(operation, metric, ctx, out):
         for md5, count in repeated.items():
             senders = metric.image_people.get(md5, {})
             top = Counter(senders).most_common(1)[0][0] if senders else ""
-            out.group("main", md5, v=count, x={"label": "图 %s…" % md5[:8], "topSender": top})
+            out.group("main", md5, v=count, x={"label": "图 %s…" % md5[:8], "topSender": top,
+                      "imageUrl":metric.image_urls.get(md5,"")})
         if repeated:
             out.facts(
                 "main",

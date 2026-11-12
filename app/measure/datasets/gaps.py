@@ -9,6 +9,7 @@ class GapDataset:
     timestamps: tuple
     people: tuple
     personal: object
+    texts: tuple
 
     @classmethod
     def build(cls, messages, key_of):
@@ -22,4 +23,4 @@ class GapDataset:
                     count, longest = personal.get(pid, (0, 0))
                     personal[pid] = count+1, max(longest, ts-last[pid])
                 last[pid] = ts
-        return cls(tuple(timestamps), tuple(people), freeze(personal))
+        return cls(tuple(timestamps), tuple(people), freeze(personal), tuple(message.text for message in messages))

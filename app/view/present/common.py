@@ -31,7 +31,7 @@ def display(value, fmt):
     if fmt.get("style") == "percent":
         return f'{value * 100:.{fmt.get("digits", 1)}f}%'
     digits = fmt.get("digits", 1)
-    text = f"{value:,}" if type(value) is int else f"{value:,.{digits}f}"
+    text = f"{int(value):,}" if value == int(value) else f"{value:,.{digits}f}"
     return text + fmt.get("unit", "")
 
 

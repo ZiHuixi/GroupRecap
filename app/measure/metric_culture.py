@@ -13,11 +13,16 @@ def candidate_use(dataset):
     matcher = PhraseMatcher(row["text"] for row in rows)
     hits = defaultdict(Counter)
     distinct = defaultdict(set)
+    examples = defaultdict(list)
     for pid, ts, length, text, images in dataset.rows:
         if pid and text:
             found = matcher.matches(text)
             hits[pid].update(found)
             distinct[pid].update(found)
+            if dataset.mode == "numeric":
+                for phrase in found:
+                    if len(examples[phrase]) < 3 and text[:400] not in examples[phrase]:
+                        examples[phrase].append(text[:400])
     allowed = {row["text"] for row in shown}
     best = {}
     for pid, counts in hits.items():
@@ -41,6 +46,7 @@ def candidate_use(dataset):
             verdicts=dataset.verdicts,
             best=best,
             personal_verdicts=verdicts,
+            examples=examples,
         )
     )
 

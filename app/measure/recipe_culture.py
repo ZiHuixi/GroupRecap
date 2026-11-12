@@ -42,6 +42,7 @@ def culture_recipe(op, m, ctx, out):
                     v=row["count"],
                     x={
                         "label": row["text"],
+                        **({"samples": list(m["examples"].get(row["text"],()))} if op == "numeric" else {}),
                         **{k: v for k, v in thaw(row).items() if k not in ("text", "count")},
                     }
                     if op != "hot"
@@ -121,10 +122,17 @@ def culture_recipe(op, m, ctx, out):
         counts = m["followers" if op == "repeatFollowers" else "initiators"]
         if not counts:
             return write_unavailable(ctx, out)
-        write_people(ctx, out, counts, unit="次")
+        example = {}
+        if op == "repeatInitiators":
+            for event in m["events"]:
+                pid = event["initiator"]
+                if pid not in example or event["count"] > example[pid][0]:
+                    example[pid] = event["count"], event["text"]
+        write_people(ctx, out, counts, unit="次", extra_of=lambda pid: (
+            {"text":example[pid][1]} if pid in example else None))
         out.facts(
             "main",
-            note=("共 %d 人被跟着复读过" if op == "repeatFollowers" else "共 %d 人起过头")
+            note=("共 %d 人接着复读过；按本人跟随条数计，包含两条形成的跟随及同人重复" if op == "repeatFollowers" else "共 %d 人起过头；按达到门槛的事件段数计，不证明原创")
             % len(counts),
             total=len(counts),
         )
@@ -147,7 +155,7 @@ def culture_recipe(op, m, ctx, out):
                 return 0.0, "", None, 0
             return (
                 float(n),
-                "起头被复读 %d 段；自己被跟着复读 %d 次" % (n, followed) if n else "",
+                "起头 %d 段；本人接着复读 %d 次" % (n, followed),
                 {"segments": n, "followed": followed},
                 n or followed,
             )

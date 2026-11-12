@@ -17,7 +17,7 @@ def _month_champions(metric, ctx: InsightContext) -> List[Tuple[str, str, int]]:
 
 def _stability(metric, ctx: InsightContext, out) -> None:
     """每个月的前几名换了几拨人。"""
-    months, appearances, champions = metric
+    months, appearances, champions, podium = metric
     if not appearances:
         write_unavailable(ctx, out)
         return
@@ -45,7 +45,7 @@ def _one_day_king(metric, ctx: InsightContext, out) -> None:
         v=best_count,
         x={"pid": best_key, "ts": day_start_ms(best_day), "text": date_label(best_day)},
     )
-    out.facts("main", note=note)
+    out.facts("main", note=note, records=[dict(row) for row in sorted(metric["records"], key=lambda r:(-r["value"],r["ts"],r["pid"]))[:20]])
 
 
 def _monthly_champion(metric, ctx: InsightContext, out) -> None:
@@ -64,7 +64,8 @@ def _monthly_champion(metric, ctx: InsightContext, out) -> None:
         out.group("main", month, v=value, x={"x": month, "pid": key})
     distinct = len({key for _month, key, _value in champions})
     note = "%d 个月的冠军一共换过 %d 个人" % (len(champions), distinct)
-    out.facts("main", note=note)
+    out.facts("main", note=note, podium=[dict(month=month, members=[dict(pid=pid, count=n) for pid,n in members])
+                                      for month,members in metric[3]])
 
 
 def _month_over_month(metric, ctx: InsightContext, out) -> None:
@@ -156,10 +157,9 @@ def _half_year(metric, ctx: InsightContext, out) -> None:
             v=round(change, 1),
             x={"metric": label, "before": before, "after": after, "unit": unit},
         )
-    note = "按时间轴对半分：前 %d 天 vs 后 %d 天；value 是后半段相对前半段的变化百分比" % (
-        middle - ctx.start_day,
-        ctx.end_day - middle + 1,
-    )
+    note = "按天数对半分：前半段 %s 至 %s（%d 天），后半段 %s 至 %s（%d 天）；变化相对前半段计算" % (
+        date_label(ctx.start_day), date_label(middle-1), middle-ctx.start_day,
+        date_label(middle), date_label(ctx.end_day), ctx.end_day-middle+1)
     out.facts(
         "main",
         note=note,

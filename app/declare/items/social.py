@@ -5,8 +5,9 @@ from ..item import ItemDecl, OutputDecl
 ITEMS = (
     ItemDecl(
         id="social.pagerank",
-        name="影响力 PageRank",
-        desc="谁在这个 @ 网络里最核心",
+        name="@ 网络中心性",
+        desc="只描述明确 @ 网络中的连接位置，不代表综合影响力",
+        computeRevision=2,
         domain="social",
         grade="一档",
         cost="实测 0.0080s / 30 轮",
@@ -18,7 +19,7 @@ ITEMS = (
                 subject="person",
                 prim="rank",
                 schema="social.pagerank/main",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={"unit": ""},
                 rule={"rank": "desc", "filter": "nonzero"},
             )
@@ -67,6 +68,7 @@ ITEMS = (
         },
     ),
     ItemDecl(
+        computeRevision=2,
         id="social.triad",
         name="三元环",
         desc="三个人互相都说过话的组合有多少",
@@ -81,7 +83,7 @@ ITEMS = (
                 subject="group",
                 prim="stat",
                 schema="social.triad/main",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={"unit": ""},
                 rule={"rank": "none", "filter": "all"},
             )
@@ -110,6 +112,7 @@ ITEMS = (
     ),
     ItemDecl(
         id="social.replySent",
+        computeRevision=2,
         name="按回复条数",
         desc="谁最爱回复别人",
         domain="social",
@@ -123,7 +126,7 @@ ITEMS = (
                 subject="person",
                 prim="rank",
                 schema="social.replySent/main",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={"unit": "条"},
                 rule={"rank": "desc", "filter": "nonzero"},
             )
@@ -415,6 +418,7 @@ ITEMS = (
         },
     ),
     ItemDecl(
+        computeRevision=2,
         id="social.isolated",
         name="孤立者",
         desc="只跟一两个人说话的人",
@@ -429,7 +433,7 @@ ITEMS = (
                 subject="person",
                 prim="rank",
                 schema="social.isolated/main",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={"unit": "个"},
                 rule={"rank": "asc", "filter": "all", "pct": {"q": 0.1, "side": "low"}},
             )

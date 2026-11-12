@@ -7,10 +7,13 @@ from ..declare.analysis import fingerprint
 
 def language_recipe(operation, metric, ctx, out):
     if operation == "cloud":
+        from .evidence import phrase_evidence
+        samples = phrase_evidence(ctx.message_facts.rows,
+            [e[0] for row in metric.values() for e in sorted(row["entries"], key=lambda e:-e[1])[:150]])
         for output, row in metric.items():
             out.facts(output, truncated=row["truncated"], totalOccurrences=row["totalOccurrences"])
             for word, n, sample, sender in row["entries"]:
-                extra = {"sample": sample}
+                extra = {"sample": sample, **samples.get(word, {})}
                 if sender:
                     extra["topSenderPid"] = sender
                 out.group(output, word, v=n, x=extra)
@@ -26,8 +29,8 @@ def language_recipe(operation, metric, ctx, out):
                 total=positive,
             )
     elif operation == "repeatInMsg":
-        hits = {pid: n for pid, n in metric.items() if n}
-        write_people(ctx, out, hits, unit="条")
+        hits = {pid: n for pid, n in metric["counts"].items() if n}
+        write_people(ctx, out, hits, unit="条", extra_of=lambda pid: {"text":metric["examples"].get(pid,"")})
         if hits:
             out.facts(
                 "main",
@@ -54,11 +57,13 @@ def language_recipe(operation, metric, ctx, out):
             )
     elif operation in ("abbrev", "kaomoji"):
         counts = metric.abbreviations if operation == "abbrev" else metric
+        from .evidence import phrase_evidence
+        evidence = phrase_evidence(ctx.message_facts.rows, sorted(counts, key=lambda word:-counts[word])) if operation == "kaomoji" else {}
         for word, n in counts.items():
-            out.group("main", word, v=n, x={"word": word, "label": word})
+            out.group("main", word, v=n, x={"word": word, "label": word, **evidence.get(word,{})})
         if counts:
             note = (
-                "全大写或 ≤5 字母的字母词：%d 种、共 %d 次" % (len(counts), sum(counts.values()))
+                "过滤链接、路径与常见英文后，全大写 2–10 字母候选：%d 种、共 %d 次；未自动确认它们是黑话" % (len(counts), sum(counts.values()))
                 if operation == "abbrev"
                 else "括号里 1–%d 个字符、不含汉字与字母数字的片段：%d 种、共 %d 次"
                 % (ctx.param("threshold.word.kaomoji_max_chars"), len(counts), sum(counts.values()))
@@ -103,7 +108,7 @@ def language_recipe(operation, metric, ctx, out):
             extra_of=lambda pid: {"preferences": preferences[pid]} if pid in preferences else None,
         )
         if preferences:
-            out.facts("main", note="个人词频平方 × 全群词频倒数；只算发言 ≥%d 条的人" % floor)
+            out.facts("main", note="至少 3 次、跨 2 天出现的 2–16 字词；平滑后的个人/全群频率偏好，限制罕见词放大；只算发言 ≥%d 条的人" % floor)
     elif operation == "punctPersona":
         floor = sample_min(ctx)
         ctx.declare_floor(floor)
@@ -124,10 +129,12 @@ def language_recipe(operation, metric, ctx, out):
         from collections import Counter
 
         counts = Counter(persona.values())
+        from .evidence import classification_examples
         out.facts(
             "main",
             note="17 种标点的每千字密度向量做 k-means（k=2）：%s；只算发言 ≥%d 条的人"
             % (" / ".join("%s %d 人" % row for row in counts.most_common()), floor),
+            typeGroups=classification_examples(persona),
         )
     elif operation == "pairs":
 

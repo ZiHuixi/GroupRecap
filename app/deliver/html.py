@@ -578,7 +578,7 @@ def _join_files(chunks: List[Tuple[str, str]], kind: str) -> str:
     return "\n\n".join("/* %s */\n%s" % (name, body) for name, body in chunks)
 
 
-def _asset_table(base: Path, manifest: Mapping[str, Any]) -> Dict[str, str]:
+def _asset_table(base: Path, manifest: Mapping[str, Any], url_prefix=None) -> Dict[str, str]:
     """把清单声明的 assets 读成 data: URI，返回「包内路径 → data URI」。
 
     `assets` 以前只有校验器检查形状、没有任何代码读它 —— 作者照标准声明了
@@ -598,6 +598,10 @@ def _asset_table(base: Path, manifest: Mapping[str, Any]) -> Dict[str, str]:
         if not declared:
             continue
         path = _safe_member(base, declared, "assets.%s.path" % (asset_id or declared))
+        if url_prefix is not None:
+            from urllib.parse import quote
+            table[declared.lstrip("./")] = url_prefix + quote(declared.lstrip("./"), safe="/")
+            continue
         try:
             payload = path.read_bytes()
         except OSError as exc:
@@ -666,6 +670,7 @@ def render(
     data: Mapping[str, Any],
     layout: Mapping[str, Any],
     root: Optional[Path] = None,
+    *, asset_url_prefix=None,
 ) -> str:
     """把一份报告 + 一棵解析好的版式树，渲染成一个自包含的 HTML 字符串。
 
@@ -687,7 +692,7 @@ def render(
     styles = [(path.name, _read_text(path, "entry.styles")) for path in style_paths]
     scripts = [(path.name, _read_text(path, "entry.scripts")) for path in script_paths]
 
-    assets = _asset_table(base, manifest)
+    assets = _asset_table(base, manifest, asset_url_prefix)
     html = _inline_assets_in_html(html, assets)
     style = _inline_assets_in_css(_join_files(styles, "css"), assets)
     app = _join_files(scripts, "js")

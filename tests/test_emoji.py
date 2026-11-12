@@ -88,23 +88,22 @@ def test_bw_blacklist_is_a_string_set() -> None:
 @pytest.mark.parametrize(
     "glyph, expected",
     [
-        ("\U0001F62D", "哭"),   # 😭
-        ("\U0001F602", "笑"),   # 😂
-        ("\U0001F621", "怒"),   # 😡
-        ("\U0001F92F", "惊"),   # 🤯（😱/😨 同时也在「哭」里，按优先级先归哭）
-        ("\u2764", "爱"),       # ❤（剥掉 VS 之后）
-        ("\U0001F44D", "赞"),   # 👍
-        ("\U0001F37A", "食"),   # 🍺
-        ("\U0001F414", "兽"),   # 🐔
-        ("\U0001F308", "物"),   # 🌈
-        ("\u2705", "杂"),       # ✅ 不在九类里
+        ("\U0001F62D", "面部与情感符号"),
+        ("\U0001F602", "面部与情感符号"),
+        ("\U0001F621", "面部与情感符号"),
+        ("\U0001F92F", "面部与情感符号"),
+        ("\u2764", "面部与情感符号"),
+        ("\U0001F44D", "人物与身体"),
+        ("\U0001F37A", "食物与饮品"),
+        ("\U0001F414", "动物与自然"),
+        ("\U0001F308", "旅行与地点"),
+        ("\u2705", "符号"),
     ],
 )
-def test_cat_of_maps_glyphs_to_nine_categories(glyph: str, expected: str) -> None:
+def test_cat_of_uses_unicode_illustrative_groups(glyph: str, expected: str) -> None:
     assert cat_of(glyph) == expected
 
 
-def test_cat_order_covers_nine_categories_plus_misc() -> None:
-    """cats / catTop 永远给全 10 个键（九类 + 杂），前端不用判 undefined。"""
-
-    assert CAT_ORDER == ("哭", "笑", "怒", "惊", "爱", "赞", "食", "兽", "物", "杂")
+def test_category_order_is_about_glyphs_and_unknowns_are_explicit() -> None:
+    assert "人物与身体" in CAT_ORDER and "未收录字形" in CAT_ORDER
+    assert cat_of("not-an-emoji") == "未收录字形"

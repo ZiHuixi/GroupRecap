@@ -76,6 +76,17 @@ def graph_topology(dataset):
     triangles = sum(
         len(forward[node] & forward[other]) for node in forward for other in forward[node]
     )
+    examples = []
+    for node in sorted(forward):
+        for other in sorted(forward[node]):
+            for last in sorted(forward[node] & forward[other]):
+                examples.append((node, other, last))
+                if len(examples) >= 8:
+                    break
+            if len(examples) >= 8:
+                break
+        if len(examples) >= 8:
+            break
     bridge = {}
     for node, neighbours in adjacency.items():
         reach = set().union(*(adjacency[other] for other in neighbours)) if neighbours else set()
@@ -103,10 +114,11 @@ def graph_topology(dataset):
             "edges": sum(map(len, adjacency.values())) // 2,
             "triangleIncidences": triangles * 3,
             "triangles": triangles,
+            "examples": examples,
             "bridge": bridge,
             "communities": groups,
-            "degree": dataset.degree,
-            "degreeThreshold": quantile([dataset.degree.get(pid, 0) for pid in dataset.count], 0.1),
+            "degree": {pid: len(adjacency.get(pid, ())) for pid in dataset.count},
+            "degreeThreshold": quantile([len(adjacency.get(pid, ())) for pid in dataset.count], 0.1),
         }
     )
 
@@ -129,10 +141,14 @@ def pagerank(dataset, *, damping, rounds):
 
 
 def ignored(dataset, *, seconds):
+    # Negative values encode the observed tail without a later message. A tail
+    # shorter than the observation window is censored, never an infinite wait.
     return freeze(
         {
             pid: (sum(gap > seconds for gap in gaps) / len(gaps), len(gaps))
-            for pid, gaps in dataset.ignored_gaps.items()
+            for pid, raw in dataset.ignored_gaps.items()
+            if (gaps := [gap if gap >= 0 else -gap - 1 for gap in raw
+                         if gap >= 0 or -gap - 1 > seconds])
         }
     )
 
@@ -175,9 +191,11 @@ def one_arrow(dataset, *, minimum, factor):
         back = dataset.combined.get((target, source), 0)
         if n < minimum or back and n < factor * back:
             continue
-        rows[source, target] = n, back
-        if source not in best or n > best[source][0]:
-            best[source] = n, target, back
+        # Excess traffic is downweighted when the direction is more balanced.
+        score = (n - back) * n / (n + back)
+        rows[source, target] = n, back, score
+        if source not in best or score > best[source][0]:
+            best[source] = score, target, back, n
     return freeze((rows, best))
 
 

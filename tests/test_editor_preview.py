@@ -49,6 +49,13 @@ def test_editor_input_preview_and_private_reader_are_small_and_separate(tmp_path
         assert document.status_code==200
         assert 'preview-reader/' in document.text
         assert len(document.content)<2_000_000
+        # Paths must be declared in the current manifest; arbitrary files stay private.
+        assert client.get('/api/templates/standard/assets/manifest.json').status_code==404
+        manifest=read_manifest(template_dir('standard'))
+        face=next(r['path'] for r in manifest['assets'] if r['path'].endswith('.png'))
+        asset=client.get('/api/templates/standard/assets/'+face)
+        assert asset.status_code==200 and asset.headers['content-type']=='image/png'
+        assert '/api/templates/standard/assets/' in document.text
         # Normal delivery must keep all personal rows and must not depend on the local API.
         normal=client.post(base+'/html',json={'template':'standard','plan':None})
         assert normal.status_code==200 and 'preview-reader/' not in normal.text

@@ -34,4 +34,5 @@ def render_analysis(analysis, layout, *, root=None, avatars=None, preview=False)
             data["personalLayout"] = expand(manifest, analysis, layout.get("plan"), scope="person")
     if "personalLayout" in data:
         data["personalLayout"] = _without_copy_drafts(data["personalLayout"])
-    return render(layout["theme"], data, _without_copy_drafts(layout), root=root)
+    return render(layout["theme"], data, _without_copy_drafts(layout), root=root,
+                  asset_url_prefix=("/api/templates/" + layout["theme"] + "/assets/") if preview else None)

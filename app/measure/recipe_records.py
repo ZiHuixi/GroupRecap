@@ -65,6 +65,7 @@ def record_recipe(operation, metric, ctx, out):
             fmt=(lambda value: "%d 字" % value) if operation == "longest" else None,
         )
     if operation == "longest":
+        out.facts("main", records=[dict(row) for row in metric["longest_records"]])
         row = metric["longest"]
         if row and row[2]:
             pid, ts, chars, text, _ = row
@@ -76,6 +77,7 @@ def record_recipe(operation, metric, ctx, out):
             )
             out.facts("main", note="全群一共 %d 条消息，最长这条 %d 字" % (metric["total"], chars))
     elif operation == "busiestMinute":
+        out.facts("main", records=[dict(row, members=list(row["members"])) for row in metric["minute_records"]])
         minute, count, people = metric["minute"]
         if count:
             out.group(
@@ -86,6 +88,7 @@ def record_recipe(operation, metric, ctx, out):
             )
             out.facts("main", note="这一分钟里有 %d 个人同时说话" % people)
     elif operation == "sameSecond":
+        out.facts("main", records=[dict(row, members=list(row["members"])) for row in metric["second_records"]])
         second, members = metric["second"]
         if len(members) >= 2:
             out.group(
@@ -133,7 +136,7 @@ def record_recipe(operation, metric, ctx, out):
         write_people(ctx, out, scored, unit="%", fmt=lambda v: "%.1f%%" % (v * 100), min_n=floor)
         out.facts(
             "main",
-            note="重复率 = 1 − 不同正文条数 ÷ 总条数；只算发言 ≥%d 条的人" % floor,
+            note="文本重复率 = 1 − 不同非空正文数 ÷ 非空正文条数；无正文媒体不参与；只算发言 ≥%d 条的人" % floor,
             total=len(scored),
         )
     elif operation == "topText":
@@ -161,11 +164,11 @@ def record_recipe(operation, metric, ctx, out):
             best={"pid": pid, "count": best, "text": text.strip()[:60], "ts": ts},
         )
     elif operation == "imageBurst":
-        bursts, best, pid = metric
+        bursts, best, pid, maxima = metric
         if not bursts:
             write_unavailable(ctx, out)
             return
-        write_people(ctx, out, bursts, unit="次")
+        write_people(ctx, out, maxima, unit="张", extra_of=lambda pid: dict(windows=bursts.get(pid,0)))
         out.facts(
             "main",
             note="%d 秒内连发 ≥%d 张图算一次；最猛的一次 %d 张（%s）"
@@ -178,15 +181,15 @@ def record_recipe(operation, metric, ctx, out):
             total=sum(bursts.values()),
         )
     elif operation == "floodKing":
-        runs, longest, (best, pid) = metric
+        runs, longest, (best, pid) = metric.segments, metric.longest, metric.best
         if not runs:
             write_unavailable(ctx, out)
             return
         write_people(ctx, out, runs, unit="段")
         out.facts(
             "main",
-            note="单人连续发言 ≥%d 条算一段（不限间隔）；最长一段 %d 连（%s）"
-            % (ctx.param("threshold.rec.flood_king_min_run"), best, ctx.name_of(pid)),
+            note="与最长连续发言共用事件规则：连续 ≥%d 条、相邻 ≤%d 秒；这里按段数排序，最长 %d 连（%s）"
+            % (ctx.param("threshold.msg.flood_min_run"), ctx.param("threshold.msg.flood_max_gap_seconds"), best, ctx.name_of(pid)),
             total=sum(runs.values()),
         )
     elif operation == "sameMillisecond":

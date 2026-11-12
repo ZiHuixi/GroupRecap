@@ -97,14 +97,14 @@ def main():
         assert changes.locator('.hero-kicker').inner_text() != before
 
         connection = module('rel-closest')
-        before = connection.locator('.balance-people').inner_text()
-        connection.locator('select').select_option(index=1)
-        assert connection.locator('.balance-people').inner_text() != before
+        assert connection.locator('select').count() == 0
+        assert connection.locator('.pair-rank-story').count() > 1
+        assert connection.locator('.pair-rank-story .member-avatar').count() >= 4
 
         vector = module('word-punctPersona')
-        before = vector.locator('.hero-number').inner_text()
-        vector.locator('select').select_option(index=1)
-        assert vector.locator('.hero-number').inner_text() != before
+        assert vector.locator('select').count() == 0
+        assert vector.locator('.category-story').count() > 0
+        assert '有效样本' in vector.inner_text()
 
         memes = module('meme-hot')
         assert memes.locator('.quote-tile').count() == 6
@@ -125,12 +125,12 @@ def main():
         assert glyphs.locator('.hero-number').inner_text() == glyphs.locator('.glyph-symbol').nth(1).inner_text()
         assert module('word-habit').locator('.habit-portrait').count() > 0
         assert module('person-rename').locator('.name-passport .name-tags').count() > 0
-        assert module('cmp-monthlyChampion').locator('.month-champion .member-avatar').count() > 0
+        assert module('cmp-monthlyChampion').locator('.podium-month .member-avatar').count() > 0
         types = module('play-mbti')
         types.locator('.type-card-grid button').nth(1).click()
         assert types.locator('.type-card-grid button[aria-pressed=true]').count() == 1
         assert module('msg-flood').locator('.streak-ticket').count() > 0
-        assert module('time-golden').locator('.moment-value').count() == 1
+        assert module('time-golden').locator('.record-story').count() > 1
         stickers = module('pack-top')
         assert stickers.locator('.sticker-card').count() <= 6
         stickers.locator('.sticker-card').first.click()

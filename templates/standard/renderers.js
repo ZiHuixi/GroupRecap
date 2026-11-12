@@ -154,7 +154,7 @@
     var env={avatar:avatar,avatarUrl:function(key){return stage.avatarUrl(key);},detail:function(node,row,keys){if(opt.showDetails!==false)detail(node,row,keys);},name:function(pid){var member=data.roster.find(function(m){return m.pid===pid;});return member?member.name:S(pid);}};
     if(window.STANDARD_CHARTS && window.STANDARD_CHARTS.render(p,parent,cfg,opt,env)){
       if(opt.showDetails!==false){
-        var all=rows(p),isRank=p.prim==='rank'||p.prim==='person',shown=Math.max(1,Math.round(Number(opt.visibleCount)||(parent.closest('.slot')?3:6)));
+        var all=rows(p).filter(function(r){return !r.state;}),isRank=p.prim==='rank'||p.prim==='person',shown=Math.max(1,Math.round(Number(opt.visibleCount)||(parent.closest('.slot')?3:6)));
         var visible=['value','label','name','key','rank','display'];
         if(cfg.view==='change')visible=visible.concat(['from','to','before','after','metric','unit','change']);
         if(cfg.view==='memes')visible=visible.concat(['text','count','senders','days']);
@@ -163,7 +163,7 @@
         var hasExtra=extraFields.some(function(k){return all.some(function(row){return row[k]!==undefined;});}),detailCfg=Object.assign({},cfg,{fields:extraFields});
         if((isRank&&all.length>shown)||p.prim==='pairs'&&all.length>6||hasExtra){
           var more=E('details','chart-data-details'),label=isRank?(all.some(function(row){return row.rank!=null;})?'展开前 '+all.length+' 名':'展开 '+all.length+' 位成员')+(hasExtra?'与详细数据':''):p.prim==='pairs'?'展开 '+all.length+' 组记录':'查看补充数据';A(more,E('summary','',label));var loaded=false;
-          more.addEventListener('toggle',function(){if(!more.open||loaded)return;loaded=true;if(isRank)ranking(p,more,detailCfg,opt);else if(p.prim==='pairs')pairs(p,more,detailCfg,opt);else all.forEach(function(row){var supplement=E('article','supplemental-row');A(supplement,E('h3','',name(row)));detail(supplement,row,extraFields);A(more,supplement);});});A(parent,more);
+          more.addEventListener('toggle',function(){if(!more.open||loaded)return;loaded=true;if(isRank)ranking(Object.assign({},p,{rows:all}),more,detailCfg,opt);else if(p.prim==='pairs')pairs(p,more,detailCfg,opt);else all.forEach(function(row){var supplement=E('article','supplemental-row');A(supplement,E('h3','',name(row)));detail(supplement,row,extraFields);A(more,supplement);});});A(parent,more);
         }
       }
       return;

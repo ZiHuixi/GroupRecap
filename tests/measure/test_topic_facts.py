@@ -41,7 +41,8 @@ def test_migration_separates_new_and_removed_words_and_retains_full_sets(tmp_pat
     before = deepcopy(snapshot)
     payload = blocks(snapshot, items=["topic.migration"])["blocks"]["topic.migration"]["main"]
     assert payload["right"]["value"] == 1 and "1 个新词" in payload["delta"]
-    assert "beforeWords" not in str(payload)
+    assert payload['transitions'][0]['beforeWords'] == transition['beforeWords']
+    assert payload['transitions'][0]['afterWords'] == transition['afterWords']
     assert snapshot == before
 
 

@@ -4,6 +4,7 @@ from ..item import ItemDecl, OutputDecl
 
 ITEMS = (
     ItemDecl(
+        computeRevision=2,
         id="time.rhythm",
         name="昼夜节律指纹",
         desc="把每个人的作息归成晨型/夜型/双峰/全天/脉冲",
@@ -18,7 +19,7 @@ ITEMS = (
                 subject="person",
                 prim="rank",
                 schema="time.rhythm/main",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={"unit": ""},
                 rule={"rank": "none", "filter": "all"},
             )
@@ -53,6 +54,7 @@ ITEMS = (
         },
     ),
     ItemDecl(
+        computeRevision=2,
         id="time.weekend",
         name="周末偏移",
         desc="同一个人周末和平日的作息差多少",
@@ -67,7 +69,7 @@ ITEMS = (
                 subject="person",
                 prim="rank",
                 schema="time.weekend/main",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={"unit": ""},
                 rule={"rank": "absdesc", "filter": "nonzero"},
             )
@@ -77,18 +79,19 @@ ITEMS = (
         id="time.golden",
         name="黄金 15 分钟",
         desc="全群最密集的 15 分钟是哪一段",
+        computeRevision=2,
         domain="time",
         grade="一档",
         cost="<10ms",
         layer="stats",
-        sources=("messages", "temporal"),
+        sources=("messages", "temporal", "message_facts",),
         params=(),
         outputs={
             "main": OutputDecl(
                 subject="group",
                 prim="record",
                 schema="time.golden/main",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={"unit": "条"},
                 rule={"rank": "none", "filter": "all"},
             ),
@@ -96,13 +99,14 @@ ITEMS = (
                 subject="person",
                 prim="person",
                 schema="time.golden/personal",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={"unit": "条"},
                 rule={"rank": "desc", "filter": "all"},
             ),
         },
     ),
     ItemDecl(
+        computeRevision=2,
         id="time.lunch",
         name="午休塌陷",
         desc="12–13 点是不是真的比前后小时安静",
@@ -117,7 +121,7 @@ ITEMS = (
                 subject="group",
                 prim="stat",
                 schema="time.lunch/main",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={"unit": ""},
                 rule={"rank": "none", "filter": "all"},
             )

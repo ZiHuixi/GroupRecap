@@ -485,13 +485,16 @@ def kaomoji_of(text: str, *, max_chars: int = 12) -> str:
 
 
 def abbrevs(text: str) -> List[str]:
+    # Case is evidence for an abbreviation, not proof. Strip whole URL/path
+    # spans before tokenizing so their components cannot become fake slang.
+    text = re.sub(r"https?://\S+|www\.\S+|[A-Za-z]:[\\/][^\s]+|(?<!\w)(?:[\w.-]+[/\\]){1,}[\w./\\-]+", " ", text)
     found: List[str] = []
     for match in _ABBREV_RE.finditer(text):
         word = match.group(0)
         lowered = word.lower()
-        if lowered in _ABBREV_SKIP:
+        if lowered in _ABBREV_SKIP or lowered in {"hello", "world", "test", "this", "that", "with", "have", "the", "and", "you", "for", "not", "yes", "true", "false"}:
             continue
-        if word.isupper() or len(word) <= 5:
+        if word.isupper() and 2 <= len(word) <= 10:
             found.append(word)
     return found
 

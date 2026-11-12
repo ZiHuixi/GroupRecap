@@ -5,7 +5,7 @@
   var theme={fontFamily:'system-ui, -apple-system, Microsoft YaHei, sans-serif',color:'#53627b',fontSize:12};
   function number(v){return typeof v==='number' && isFinite(v);}
   function fmt(v){return number(v)?v.toLocaleString('zh-CN',{maximumFractionDigits:3}):U.s(v);}
-  function title(row){return U.s(row.name || row.label || row.word || row.text || row.x || row.key);}
+  function title(row){return U.s(row.name || row.x || (typeof row.label==='string'?row.label:'') || row.word || row.text || row.key);}
   function metric(row){return U.s(row.display) || fmt(row.value);}
   function svgText(v){return String(v).replace(/[{}]/g,'');}
   function hint(parent,message){A(parent,E('p','interaction-hint',message));}
@@ -30,15 +30,15 @@
     var hour=/Hour|\.hour|\.byHour/.test(cfg.itemId),week=/weekday|byWeek/.test(cfg.itemId),peak=all.reduce(function(best,r){return number(r.value) && (!best || r.value>best.value)?r:best;},null);
     var hero=selectedHero(parent);hero(hour?(cfg.personal?'你的时钟，最常亮在这里':'这个群的热闹时刻'):'这一段最突出',peak?title(peak):'暂无数值',peak?metric(peak):'');
     var status=E('p','chart-selection','轻点图形，看看每个时段的故事');
-    var ctl,view=hour?'clock':'line';
+    var ctl,view=hour?'clock':cfg.itemId==='time.month'?'bar':'line';
     function opts(){
-      var categories=all.map(function(r){return svgText(r.x || r.label || r.key);}),vals=all.map(function(r){return r.state || !number(r.value)?null:r.value;});
+      var categories=all.map(function(r){return svgText(r.x || r.key || r.label);}),vals=all.map(function(r){return r.state || !number(r.value)?null:r.value;});
       if(view==='clock')return {grid:[],xAxis:[],yAxis:[],polar:{radius:['22%','75%'],center:['50%','50%']},angleAxis:{type:'category',data:categories,startAngle:90,clockwise:true,axisLine:{show:false},axisTick:{show:false},axisLabel:{interval:0,fontSize:11,color:'#6d7c92',formatter:function(v,i){return i%6===0?String(i).padStart(2,'0')+':00':'';}}},radiusAxis:{show:false,min:0},series:[{type:'bar',coordinateSystem:'polar',name:cfg.title,roundCap:true,barWidth:'65%',data:vals.map(function(v,i){return {value:v,itemStyle:{color:i<6?'#a7a1d4':i<12?'#eab76b':i<18?'#5bb4a5':'#5b80d0'}};}),emphasis:{focus:'self',itemStyle:{color:'#294fba'}}}],tooltip:{trigger:'item',formatter:function(item){return categories[item.dataIndex]+'\n'+metric(all[item.dataIndex]);}},dataZoom:[]};
-      return {polar:[],angleAxis:[],radiusAxis:[],grid:{left:42,right:15,top:24,bottom:all.length>10?64:38},xAxis:{type:'category',data:categories,boundaryGap:week,axisLine:{lineStyle:{color:'#d6dfec'}},axisTick:{show:false},axisLabel:{fontSize:11,interval:week?0:Math.max(0,Math.floor(all.length/6)-1)}},yAxis:{type:'value',min:vals.some(function(v){return number(v) && v<0;})?undefined:0,splitNumber:3,axisLabel:{fontSize:10,formatter:function(v){return Math.abs(v)>=10000?(v/10000).toFixed(1)+'万':fmt(v);}},splitLine:{lineStyle:{color:'#edf1f7'}}},dataZoom:all.length>10?[{type:'slider',bottom:10,height:18,start:0,end:100,showDetail:false,borderColor:'transparent',fillerColor:'#4775df20',moveHandleSize:6},{type:'inside',zoomOnMouseWheel:false,moveOnMouseMove:false}]:[],series:[{type:week?'bar':'line',name:cfg.title,data:vals,symbol:'circle',symbolSize:7,showSymbol:all.length<35,connectNulls:false,lineStyle:{width:3},areaStyle:week?undefined:{color:new lib.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'#4775df45'},{offset:1,color:'#4775df02'}])},itemStyle:{color:'#5b80d0',borderRadius:week?[6,6,0,0]:undefined},emphasis:{focus:'series'},barMaxWidth:24}],tooltip:{trigger:'axis',formatter:function(items){var first=Array.isArray(items)?items[0]:items;return title(all[first.dataIndex])+'\n'+metric(all[first.dataIndex]);}}};
+      return {polar:[],angleAxis:[],radiusAxis:[],grid:{left:42,right:15,top:24,bottom:all.length>10?64:38},xAxis:{type:'category',data:categories,boundaryGap:week,axisLine:{lineStyle:{color:'#d6dfec'}},axisTick:{show:false},axisLabel:{fontSize:11,interval:week?0:Math.max(0,Math.floor(all.length/6)-1)}},yAxis:{type:'value',min:vals.some(function(v){return number(v) && v<0;})?undefined:0,splitNumber:3,axisLabel:{fontSize:10,formatter:function(v){return Math.abs(v)>=10000?(v/10000).toFixed(1)+'万':fmt(v);}},splitLine:{lineStyle:{color:'#edf1f7'}}},dataZoom:all.length>10?[{type:'slider',bottom:10,height:18,start:0,end:100,showDetail:false,borderColor:'transparent',fillerColor:'#4775df20',moveHandleSize:6},{type:'inside',zoomOnMouseWheel:false,moveOnMouseMove:false}]:[],series:[{type:week||view==='bar'?'bar':'line',name:cfg.title,data:vals,symbol:'circle',symbolSize:7,showSymbol:all.length<35,connectNulls:false,lineStyle:{width:3},areaStyle:week||view==='bar'?undefined:{color:new lib.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'#4775df45'},{offset:1,color:'#4775df02'}])},itemStyle:{color:'#5b80d0',borderRadius:week||view==='bar'?[6,6,0,0]:undefined},emphasis:{focus:'series'},barMaxWidth:24}],tooltip:{trigger:'axis',formatter:function(items){var first=Array.isArray(items)?items[0]:items;return title(all[first.dataIndex])+'\n'+metric(all[first.dataIndex]);}}};
     }
     if(hour)chips(parent,[{label:'一天的节律',value:'clock'},{label:'时间曲线',value:'line'}],function(value){view=value;ctl.set(opts());});
     ctl=chart(parent,opts(),{kind:hour?'rhythm':'timeline',className:hour?'rhythm-chart':'trend-chart',label:cfg.title+'，点按查看各时段，时间曲线可拖动下方范围条'});
-    ctl.on('click',function(event){var row=all[event.dataIndex];if(row){hero(hour?'这一小时的聊天':title(row),metric(row),title(row));status.textContent='已选 '+title(row)+' · '+metric(row);}});A(parent,status);hint(parent,hour?'点一格看时段 · 切换曲线可拖动范围条':'点按看详情'+(all.length>10?' · 拖动范围条放大一段时间':''));return true;
+    ctl.on('click',function(event){var row=all[event.dataIndex];if(row){var total=all.reduce(function(n,r){return n+(number(r.value)?r.value:0);},0),share=total?row.value/total:0;hero(hour?'这一小时的聊天':title(row),metric(row),title(row));status.textContent='已选 '+title(row)+' · '+metric(row)+(hour?' · 占全部时段 '+fmt(share*100)+'% · 约为各小时均量的 '+fmt(share*all.length)+' 倍':'');}});A(parent,status);hint(parent,hour?'点一格看时段 · 切换曲线可拖动范围条':'点按看详情'+(all.length>10?' · 拖动范围条放大一段时间':''));return true;
   }
   function ranking(p,parent,cfg,env){
     var all=rows(p),usable=all.filter(function(r){return number(r.value) && !r.state;});if(!usable.length)return false;
@@ -48,7 +48,13 @@
     function person(row,index){var line=E('div','portrait-rank'),head=E('div','portrait-head');
       if(env && cfg.subject==='person')A(head,env.avatar(row));else A(head,E('span','rank-medal',row.rank || index+1));
       var caption=E('div','portrait-caption');A(caption,E('strong','',title(row)),E('span','portrait-place','第 '+(row.rank || index+1)+' 名'));A(head,caption,E('b','portrait-number',metric(row)));A(line,head);
-      if(kind==='voices'){var speech=E('p','rank-speech','平均每条 '+metric(row));A(line,speech);}else{var track=E('div','portrait-track'),fill=E('i');fill.style.width=(max?Math.abs(row.value)/max*100:0)+'%';if(row.value<0)fill.className='negative';A(track,fill);A(line,track);}
+      var track=E('div','portrait-track'),fill=E('i'),ascending=cfg.rule&&cfg.rule.rank==='asc';fill.style.width=(max?(ascending?Math.max(.03,1-Math.abs(row.value)/max):Math.abs(row.value)/max)*100:0)+'%';if(row.value<0)fill.className='negative';A(track,fill);A(line,track);
+      if(ascending)A(line,E('p','interaction-hint','数值越小越靠前；轨道表示相对较短程度'));
+      if(row.target)A(line,E('p','interaction-hint','主要对象：'+env.name(row.target)+(row.targetTimes!==undefined?' · '+fmt(row.targetTimes)+' 次':'')));
+      if(cfg.itemId==='social.replySent'&&row.share!==undefined)A(line,E('p','interaction-hint','占自己的发言 '+fmt(row.share*100)+'%；本榜按回复条数排序。'));
+      if(cfg.itemId==='rel.replyTendency'&&row.count!==undefined)A(line,E('p','interaction-hint','实际发出 '+fmt(row.count)+' 条引用回复；本榜按占比排序，非熟人偏好。'));
+      if(row.quietHours!==undefined)A(line,E('p','interaction-hint','发言之后的独立沉默区间：'+fmt(row.quietHours)+' 小时 · '+fmt(row.quietSegments)+' 段；不表示由 TA 造成。'));
+      if(row.text&&window.STANDARD_STORIES)window.STANDARD_STORIES.excerpt(line,row.text,row.truncated);
       return line;
     }
     if(kind==='podium' && !compact){var podium=E('div','podium-portraits');show.slice(0,3).forEach(function(row,i){var card=E('div','podium-person place-'+(i+1));A(card,E('span','podium-medal',String(row.rank || i+1).padStart(2,'0')),env.avatar(row),E('strong','',title(row)),E('b','',metric(row)));A(podium,card);});A(board,podium);show.slice(3).forEach(function(row,i){A(board,person(row,i+3));});}
@@ -107,17 +113,17 @@
     var hours=ys.every(function(y){return /^\d{1,2}\s*点$/.test(y);});if(hours)ys=Array.from({length:24},function(_,i){return String(i).padStart(2,'0')+' 点';});var weekdays=['周一','周二','周三','周四','周五','周六','周日'];if(xs.every(function(x){return weekdays.includes(x);}))xs=weekdays;
     var ctl=chart(parent,{grid:{left:42,right:12,top:12,bottom:55},tooltip:{formatter:function(e){var r=cells[e.dataIndex];return r.x+' '+r.y+'\n'+metric(r);}},xAxis:{type:'category',data:xs,splitArea:{show:true},axisLine:{show:false},axisTick:{show:false},axisLabel:{fontSize:10}},yAxis:{type:'category',data:ys,inverse:true,axisLine:{show:false},axisTick:{show:false},axisLabel:{interval:hours?5:2,fontSize:10}},visualMap:{min:0,max:max,show:true,orient:'horizontal',left:'center',bottom:0,itemWidth:10,itemHeight:90,text:['多','少'],textStyle:{fontSize:10},inRange:{color:['#eef4fc','#a4bcf3','#4775df']}},series:[{type:'heatmap',data:cells.map(function(r){return [xs.indexOf(U.s(r.x)),ys.indexOf(U.s(r.y)),r.value || 0];}),itemStyle:{borderColor:'#fff',borderWidth:2,borderRadius:3},emphasis:{itemStyle:{borderColor:'#172033',borderWidth:2}}}]},{kind:'heatmap',className:'heat-chart'});ctl.on('click',function(e){var r=cells[e.dataIndex];if(r)selected.textContent=r.x+' '+r.y+' · '+metric(r);});A(parent,selected);hint(parent,'点按格子看明细 · 色阶表示同一图内的高低');return true;
   }
-  function cloud(p,parent,cfg){
-    var entries=(p.words || []).filter(function(r){return number(r.value)&&r.value>0;}).slice(0,80);if(!entries.length)return false;
+  function cloud(p,parent,cfg,env){
+    var entries=(p.words || []).filter(function(r){return number(r.value)&&r.value>0;}).slice(0,150);if(!entries.length)return false;
     var hero=selectedHero(parent);hero('那些反复出现的词',title(entries[0]),metric(entries[0]));
-    var node=document.createElementNS('http://www.w3.org/2000/svg','svg');node.setAttribute('viewBox','0 0 340 330');node.setAttribute('class','expressive-cloud');node.setAttribute('role','group');node.setAttribute('aria-label','词云，字号表示词频，点词查看次数');
+    var node=document.createElementNS('http://www.w3.org/2000/svg','svg');node.setAttribute('viewBox','0 0 640 720');node.setAttribute('class','expressive-cloud');node.setAttribute('role','group');node.setAttribute('aria-label','词云，字号表示词频，点词查看次数');
     var context=document.createElement('canvas').getContext('2d'),occupied=[],top=Math.max.apply(null,entries.map(function(r){return r.value;}));
-    entries.forEach(function(row,index){var label=title(row),size=13+Math.sqrt(row.value/top)*30,w,h,x,y,placed=false;
-      for(var shrink=0;shrink<3&&!placed;shrink++){context.font='600 '+size+'px system-ui, Microsoft YaHei, sans-serif';w=context.measureText(label).width+7;h=size*1.25+4;if(w>328){size*=.8;continue;}
-        for(var step=0;step<900;step++){var angle=step*.39+index*.7,radius=1.9*Math.sqrt(step)*2.4;x=170+Math.cos(angle)*radius-w/2;y=165+Math.sin(angle)*radius*.86-h/2;
-          if(x<4||x+w>336||y<4||y+h>326)continue;if(occupied.some(function(r){return x<r.x+r.w&&x+w>r.x&&y<r.y+r.h&&y+h>r.y;}))continue;placed=true;break;}if(!placed)size*=.82;}
-      if(!placed)return;occupied.push({x:x,y:y,w:w,h:h});var word=document.createElementNS(node.namespaceURI,'text');word.textContent=label;word.setAttribute('x',x+w/2);word.setAttribute('y',y+h*.77);word.setAttribute('text-anchor','middle');word.setAttribute('font-size',size);word.setAttribute('font-weight','600');word.setAttribute('fill',palette[index%palette.length]);word.setAttribute('role','button');word.setAttribute('tabindex','0');word.setAttribute('aria-label',label+' '+metric(row));word.onclick=function(){hero('我们常说的这一个词',label,metric(row));};word.onkeydown=function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();word.onclick();}};node.appendChild(word);
-    });A(parent,node);hint(parent,'词的大小随频次变化 · 点一个词，看看它出现了多少次');return true;
+    entries.forEach(function(row,index){var label=title(row),size=10+Math.pow(row.value/top,.7)*48,w,h,x,y,placed=false;
+      for(var shrink=0;shrink<5&&!placed;shrink++){context.font='600 '+size+'px system-ui, Microsoft YaHei, sans-serif';w=context.measureText(label).width+7;h=size*1.25+4;if(w>620){size*=.8;continue;}
+        for(var step=0;step<1800;step++){var angle=step*.39+index*.7,radius=1.9*Math.sqrt(step)*2.4;x=320+Math.cos(angle)*radius*1.8-w/2;y=360+Math.sin(angle)*radius*1.6-h/2;
+          if(x<4||x+w>636||y<4||y+h>716)continue;if(occupied.some(function(r){return x<r.x+r.w&&x+w>r.x&&y<r.y+r.h&&y+h>r.y;}))continue;placed=true;break;}if(!placed)size*=.82;}
+      if(!placed)return;occupied.push({x:x,y:y,w:w,h:h});var word=document.createElementNS(node.namespaceURI,'text');word.textContent=label;word.setAttribute('x',x+w/2);word.setAttribute('y',y+h*.77);word.setAttribute('text-anchor','middle');word.setAttribute('font-size',size);word.setAttribute('font-weight','600');word.setAttribute('fill',palette[index%palette.length]);word.setAttribute('role','button');word.setAttribute('tabindex','0');word.setAttribute('aria-label',label+' '+metric(row));word.onclick=function(){hero('我们常说的这一个词',label,metric(row));var old=parent.querySelector('.story-evidence');if(old)old.remove();var evidence=E('div','story-evidence');(row.samples||[row.sample]).filter(Boolean).forEach(function(text){A(evidence,E('blockquote','',text));});if(row.topSenderPid)A(evidence,E('p','','最常使用者：'+env.name(row.topSenderPid)));if(!evidence.children.length)A(evidence,E('p','','当前导出没有可展示的原文样本。'));A(parent,evidence);};word.onkeydown=function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();word.onclick();}};node.appendChild(word);
+    });var viewport=E('div','cloud-viewport');A(viewport,node);var drag=null;viewport.onpointerdown=function(e){if(e.pointerType==='mouse'&&e.button===0){drag={x:e.clientX,y:e.clientY,left:viewport.scrollLeft,top:viewport.scrollTop,moved:false};}};viewport.onpointermove=function(e){if(!drag||!(e.buttons&1))return;var dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>5)drag.moved=true;if(drag.moved){viewport.scrollLeft=drag.left-dx;viewport.scrollTop=drag.top-dy;e.preventDefault();}};viewport.onpointerup=function(){if(drag&&drag.moved){viewport.addEventListener('click',function(e){e.stopImmediatePropagation();},{capture:true,once:true});}drag=null;};viewport.onpointerleave=function(){drag=null;};var zoom=button('放大拖动',function(){var enlarged=viewport.classList.toggle('zoomed');zoom.textContent=enlarged?'看全词云':'放大拖动';viewport.scrollLeft=enlarged?(viewport.scrollWidth-viewport.clientWidth)/2:0;viewport.scrollTop=enlarged?(viewport.scrollHeight-viewport.clientHeight)/2:0;});A(parent,zoom,viewport);hint(parent,'字号随词频变化 · 放大后可拖动 · 点词查看例句');return true;
   }
   function vector(p,parent,cfg,env){
     var list=p.rows || [];if(!list.length)return false;
@@ -147,12 +153,12 @@
     var ctl=chart(parent,{grid:{left:30,right:20,top:20,bottom:35},xAxis:{type:'category',data:entries.map(function(r,i){return svgText(r.label || r.name || (i?'后侧':'前侧'));}),axisLabel:{fontSize:12,width:120,overflow:'truncate'},axisTick:{show:false},axisLine:{show:false}},yAxis:{type:'value',splitNumber:3,axisLabel:{fontSize:10},splitLine:{lineStyle:{color:'#edf1f7'}}},tooltip:{trigger:'item',formatter:function(e){return title(entries[e.dataIndex])+'\n'+metric(entries[e.dataIndex]);}},series:[{type:'bar',barMaxWidth:56,data:entries.map(function(r,i){return {value:r.state?null:r.value,itemStyle:{color:palette[i],borderRadius:[10,10,0,0]},label:{show:true,position:'top',formatter:svgText(metric(r)),fontSize:13}};})}]},{kind:'comparison',className:'comparison-chart'});hint(parent,'点按两组查看数值；样本不足的组不绘制数值');return true;
   }
   function memeCards(p,parent,cfg,env){
-    var list=rows(p);if(!list.length)return false;var wall=E('div','quote-wall');list.forEach(function(row,i){var card=E('article','quote-tile quote-'+i%3);A(card,E('span','quote-number',String(row.rank || i+1).padStart(2,'0')),E('blockquote','meme-quote',title(row)),E('strong','meme-value',fmt(row.value)+' 次被提起'));var facts=E('p','quote-facts');if(number(row.senders))facts.textContent=row.senders+' 人用过'+(number(row.days)?' · '+row.days+' 天出现':'');A(card,facts);env.detail(card,row,(cfg.fields || []).filter(function(k){return !['text','count','senders','days'].includes(k);}));A(wall,card);});A(parent,wall);return true;
+    var list=rows(p);if(!list.length)return false;var wall=E('div','quote-wall');list.forEach(function(row,i){var card=E('article','quote-tile quote-'+i%3);A(card,E('span','quote-number',String(row.rank || i+1).padStart(2,'0')),E('blockquote','meme-quote',title(row)),E('strong','meme-value',fmt(row.value)+' 次被提起'));var facts=E('p','quote-facts');if(number(row.senders))facts.textContent=row.senders+' 人用过'+(number(row.days)?' · '+row.days+' 天出现':'');A(card,facts);if(row.samples&&window.STANDARD_STORIES)window.STANDARD_STORIES.excerpt(card,row.samples.join('\n\n'));env.detail(card,row,(cfg.fields || []).filter(function(k){return !['text','count','senders','days'].includes(k);}));A(wall,card);});A(parent,wall);return true;
   }
-  function glyphGallery(p,parent){
+  function glyphGallery(p,parent,env){
     var list=rows(p);if(!list.length)return false;var hero=selectedHero(parent),wall=E('div','glyph-gallery');
     function pick(row){hero('这个表情，大家发过',title(row),metric(row));}pick(list[0]);
-    list.forEach(function(row){var b=button('',function(){pick(row);});A(b,E('span','glyph-symbol',title(row)),E('strong','',fmt(row.value)+' 次'));if(number(row.users))A(b,E('small','',row.users+' 人用过'));A(wall,b);});A(parent,wall);hint(parent,'点一个表情，把它的使用记录放大看看');return true;
+    list.forEach(function(row){var b=button('',function(){pick(row);});var glyph=E('span','glyph-symbol',title(row)),path=(window.STANDARD_FACE_ASSETS||{})[title(row).replace(/^\//,'')],url=path&&(window.__REPORT_ASSETS__||{})[path];if(url){glyph.textContent='';var img=E('img','qq-face-illustration');img.src=url;img.alt=title(row);A(glyph,img);}A(b,glyph,E('strong','',fmt(row.value)+' 次'));if(row.members&&env)A(b,E('small','',row.members.slice(0,3).map(env.name).join('、')));if(number(row.users))A(b,E('small','',row.users+' 人用过'));A(wall,b);});A(parent,wall);hint(parent,'点一个表情，把它的使用记录放大看看');return true;
   }
   function nameHistory(p,parent,env){
     var list=rows(p).filter(function(r){return !r.state&&r.names&&r.names.length;});if(!list.length)return false;var board=E('div','name-passports');
@@ -164,8 +170,8 @@
   }
   function typeCards(p,parent,env){
     if(!p.types||!p.types.length)return false;var hero=selectedHero(parent),grid=E('div','type-card-grid'),people=E('div','type-card-members');
-    function pick(row){hero('这张字母卡里，有这些成员',row.label,metric(row));U.clear(people);var members=rows(p).filter(function(r){return !r.state&&r.type===row.label;});members.slice(0,6).forEach(function(m){var person=E('div','');A(person,env.avatar(m),E('span','',title(m)));A(people,person);});if(!members.length)A(people,E('p','interaction-hint','当前展示范围内没有这一类的成员记录。'));}
-    p.types.forEach(function(row,i){var b=button('',function(){Array.from(grid.children).forEach(function(c){c.setAttribute('aria-pressed','false');});b.setAttribute('aria-pressed','true');pick(row);});A(b,E('strong','',row.label),E('span','',metric(row)));b.setAttribute('aria-pressed',i===0?'true':'false');A(grid,b);});pick(p.types[0]);A(parent,grid,people);hint(parent,'点字母卡看成员 · 实验分类，仅反映当前聊天数据 · 每类最多展示 6 人');return true;
+    function pick(row){hero('这张字母卡里，有这些成员',row.label,metric(row));U.clear(people);var group=(p.typeGroups||[]).find(function(g){return g.label===row.label;}),members=group?group.examples.map(function(pid){return {key:pid,name:env.name(pid)};}):rows(p).filter(function(r){return !r.state&&r.type===row.label;});members.slice(0,6).forEach(function(m){var person=E('div','');A(person,env.avatar(m),E('span','',title(m)));A(people,person);});if(!members.length)A(people,E('p','interaction-hint','当前展示范围内没有这一类的成员记录。'));}
+    p.types.forEach(function(row,i){var b=button('',function(){Array.from(grid.children).forEach(function(c){c.setAttribute('aria-pressed','false');});b.setAttribute('aria-pressed','true');pick(row);});A(b,E('strong','',row.label),E('span','',metric(row)));b.setAttribute('aria-pressed',i===0?'true':'false');A(grid,b);});pick(p.types[0]);A(parent,grid,people);hint(parent,'四轴以群内中位数切分：主动 @/回复高为 E、长文多为 S、视觉资源多为 T、活跃日多为 J；低者 I/N/F/P。仅是行为字母卡，不是心理测验。每类最多举 6 人。');return true;
   }
   function championGallery(p,parent,env){
     if(!p.cells||!p.cells.length||p.cells.some(function(r){return r.y!==undefined;}))return false;var wall=E('div','champion-calendar');
@@ -177,9 +183,10 @@
   }
   function streakTickets(p,parent,env){
     var list=rows(p).filter(function(r){return number(r.value)&&!r.state;});if(!list.length)return false;var tickets=E('div','streak-tickets');
-    list.forEach(function(row){var card=E('article','streak-ticket'),head=E('div','passport-head');A(head,env.avatar(row),E('strong','',title(row)),E('b','',metric(row)));A(card,head);if(number(row.longest)){var blocks=E('div','streak-blocks');blocks.setAttribute('aria-hidden','true');for(var i=0;i<Math.min(24,row.longest);i++)A(blocks,E('i'));A(card,blocks,E('p','interaction-hint','最长连续 '+row.longest+' 条'+(row.longest>24?' · 图中最多显示 24 格':'')));}A(tickets,card);});A(parent,tickets);return true;
+    list.forEach(function(row){var card=E('article','streak-ticket'),head=E('div','passport-head');A(head,env.avatar(row),E('strong','',title(row)),E('b','',metric(row)));A(card,head);if(number(row.messages))A(card,E('p','interaction-hint','连发消息 '+fmt(row.messages)+' 条 · '+fmt(row.segments)+' 段'));if(row.text&&window.STANDARD_STORIES)window.STANDARD_STORIES.excerpt(card,row.text,true);if(number(row.longest)){var blocks=E('div','streak-blocks');blocks.setAttribute('aria-hidden','true');for(var i=0;i<Math.min(24,row.longest);i++)A(blocks,E('i'));A(card,blocks,E('p','interaction-hint','最长连续 '+row.longest+' 条'+(row.longest>24?' · 图中最多显示 24 格':'')));}A(tickets,card);});A(parent,tickets);return true;
   }
-  function stickerGallery(p,parent){
+  function stickerGallery(p,parent,cfg,env){
+    if(!rows(p).some(function(r){return /^https?:\/\//i.test(String(r.imageUrl||''));})){A(parent,E('div','empty-state','导出没有可用图片地址，这一屏暂不具备图片展示条件。仍保留 '+rows(p).length+' 条热度记录供核对；不能仅凭 MD5 找回原图。'));return true;}
     var gallery=E('div','sticker-gallery');
     rows(p).forEach(function(row,index){
       var card=E('button','sticker-card'),frame=E('span','sticker-frame'),url=String(row.imageUrl || '');card.type='button';
@@ -187,26 +194,29 @@
       if(/^https?:\/\//i.test(url))picture(frame);else frame.textContent='导出中没有图片链接';
       A(card,frame,E('strong','','#'+(row.rank || index+1)+' · '+String(row.display || row.value || 0)),E('span','muted',row.users===undefined?'你的常用表情包':row.users+' 人用过'));
       if(/^https?:\/\//i.test(url)){card.setAttribute('aria-label','放大表情包 '+(index+1));card.onclick=function(){var dialog=E('dialog','sticker-dialog'),close=E('button','','关闭'),large=E('div','sticker-large');close.type='button';close.onclick=function(){dialog.close();dialog.remove();};picture(large);A(dialog,close,large);A(parent,dialog);dialog.oncancel=function(){dialog.remove();};dialog.showModal();};}else card.disabled=true;
-      A(gallery,card);
+      if(cfg&&cfg.itemId==='pack.favorite'&&env){var who=E('div','story-person');A(who,env.avatar(row),E('span','',title(row)));A(card,who);}A(gallery,card);
     });A(parent,gallery);return true;
   }
   function render(p,parent,cfg,opt,env){
-    if(cfg.itemId==='pack.top')return stickerGallery(Object.assign({},p,{rows:rows(p).slice(0,Math.min(30,Math.max(1,Number(opt.visibleCount)||6)))}),parent);
+    if(window.STANDARD_STORIES&&window.STANDARD_STORIES.render(p,parent,cfg,opt,env))return true;
+    if(['pack.top','pack.favorite','media.hotImage'].includes(cfg.itemId))return stickerGallery(Object.assign({},p,{rows:rows(p).slice(0,Math.min(30,Math.max(1,Number(opt.visibleCount)||6)))}),parent,cfg,env);
     if(!lib)return false;
-    if(p.prim==='rank' || p.prim==='person'){var count=Math.min(30,Math.max(1,Math.round(Number(opt.visibleCount)||(parent.closest('.slot')?3:6))));cfg=Object.assign({},cfg,{visibleCount:count});p=Object.assign({},p,{rows:rows(p).slice(0,count)});}
+    if(cfg.itemId==='emote.overview'&&p.detail)return composition({bins:p.detail.filter(function(r){return r.key!=='total';})},parent,cfg);
+    if(p.prim==='rank' || p.prim==='person'){var count=Math.min(30,Math.max(1,Math.round(Number(opt.visibleCount)||(parent.closest('.slot')?3:6))));cfg=Object.assign({},cfg,{visibleCount:count});if(cfg.itemId!=='play.mbti')p=Object.assign({},p,{rows:rows(p).filter(function(r){return !r.state;}).slice(0,count)});}
     if(opt && opt.density==='compact')parent.classList.add('compact-charts');
-    if(cfg.itemId==='emoji.top'&&p.prim==='rank')return glyphGallery(p,parent);
+    if(['emoji.top','face.top'].includes(cfg.itemId)&&p.prim==='rank')return glyphGallery(p,parent,env);
     if(cfg.itemId==='person.rename')return nameHistory(p,parent,env);
     if(cfg.itemId==='word.habit')return habitPortraits(p,parent,env);
     if(cfg.itemId==='play.mbti')return typeCards(p,parent,env);
     if(cfg.itemId==='cmp.monthlyChampion'&&p.prim==='calendar')return championGallery(p,parent,env);
     if(['time.golden','rec.sameSecond','rec.busiestMinute'].includes(cfg.itemId)&&p.prim==='record')return momentRecord(p,parent,cfg,env);
     if(cfg.itemId==='msg.flood'&&p.prim==='rank')return streakTickets(p,parent,env);
+    if(cfg.itemId==='msg.longPost'&&p.prim==='rank'){ranking(p,parent,cfg,env);if(p.records&&window.STANDARD_STORIES){A(parent,E('h3','','长文里的字数纪录'));window.STANDARD_STORIES.records(p,parent,cfg,{visibleCount:3},env);}return true;}
     if(p.prim==='rank' && cfg.view==='memes')return memeCards(p,parent,cfg,env);
     if(p.prim==='pairs' && cfg.itemId==='social.balance')return balance(p,parent,cfg,env);
     if(p.prim==='graph')return network(p,parent,cfg,opt,env);
     if(p.prim==='calendar')return heatmap(p,parent,cfg);
-    if(p.prim==='cloud')return cloud(p,parent,cfg);
+    if(p.prim==='cloud')return cloud(p,parent,cfg,env);
     if(p.prim==='compare')return comparison(p,parent,cfg);
     if(p.prim==='series' || p.prim==='dist' && (cfg.view==='columns'))return temporal(p,parent,cfg);
     if(p.prim==='dist')return distribution(p,parent,cfg);

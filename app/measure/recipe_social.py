@@ -73,6 +73,7 @@ def social_recipe(operation, metric, ctx, out):
         out.group("main", ".", v=t, d=fmt_num(t, " 个"))
         out.facts(
             "main",
+            examples=[list(row) for row in metric["examples"]], triangles=metric["triangles"], nodes=n, edges=e,
             note="把 @ 与回复合并成无向图：%d 人 / %d 条边 / %d 次三角形顶点参与（每个三点闭环计 3 次，独立闭环 %d 个）"
             % (n, e, t, metric["triangles"]),
         )
@@ -168,6 +169,7 @@ def social_recipe(operation, metric, ctx, out):
             return
         degree, threshold = metric["degree"], metric["degreeThreshold"]
         picked = sum(degree.get(pid, 0) <= threshold for pid in ctx.per)
+        minimum = min((degree.get(pid,0) for pid in ctx.per),default=0)
         write_people(
             ctx,
             out,
@@ -180,6 +182,9 @@ def social_recipe(operation, metric, ctx, out):
             note="互动度数（@ + 回复的对手数）≤ 全群 10%% 分位（%.0f）的人，共 %d 人；按度数升序"
             % (threshold, picked),
             total=picked,
+            minimumDegree=minimum,
+            minimumPeople=sum(degree.get(pid,0)==minimum for pid in ctx.per),
+            examples=sorted((pid for pid in ctx.per if degree.get(pid,0)==minimum),key=ctx.sort_key)[:6],
         )
     elif operation == "bridge":
         scored = metric["bridge"]
@@ -209,8 +214,9 @@ def social_recipe(operation, metric, ctx, out):
         sizes = sorted(map(len, groups.values()), reverse=True)
         out.facts(
             "main",
-            note="标签传播 10 轮：%d 个社区，最大 %d 人、次大 %d 人"
-            % (len(groups), sizes[0], sizes[1] if len(sizes) > 1 else 0),
+            note="实验性标签传播 10 轮：%d 个社区，最大 %d 人、次大 %d 人。%s"
+            % (len(groups), sizes[0], sizes[1] if len(sizes) > 1 else 0,
+               "一个标签吞并了绝大多数成员，未得到可解读的小圈划分，不宜据此讲关系故事。" if sizes[0]/sum(sizes)>.8 else "仅是图结构分组，不代表现实小圈子。"),
         )
     elif operation in ("interactSent", "interactRecv"):
         counts = (
@@ -272,6 +278,8 @@ def social_recipe(operation, metric, ctx, out):
             else getattr(metric, field)
         )
         scored = {pid: float(n) for pid, n in counts.items() if pid in ctx.per and n > 0}
-        write_people(ctx, out, scored, unit=unit)
+        write_people(ctx, out, scored, unit=unit,
+                     extra_of=(lambda pid: {"share": ratio(counts.get(pid, 0), ctx.count_of(pid))})
+                     if operation == "replySent" else None)
         if scored:
             out.facts("main", note=note % sum(scored.values()), total=len(scored))

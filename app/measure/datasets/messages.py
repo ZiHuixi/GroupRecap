@@ -79,7 +79,7 @@ class MessageDataset:
                 if body:
                     personal_texts[pid][body] += 1
                 else:
-                    # Empty bodies are part of the exact-content repetition denominator.
+                    # Keep the inventory aligned; text-only metrics explicitly omit this key.
                     personal_texts[pid][""] += 1
                 if pid not in personal_longest or length > personal_longest[pid][2]:
                     personal_longest[pid] = row
@@ -98,14 +98,15 @@ class MessageDataset:
             ):
                 reply_latency[rows[ref][0]].append((ts - rows[ref][1]) / 1000)
         # Nearest later message by another sender, O(messages), including tails
-        # with no later sender as infinity. The last message is no opportunity.
+        # Negative encodes an observed tail with no later other sender; metrics
+        # exclude it when that observation is shorter than their threshold.
         first, second = None, None
         for index in range(len(rows) - 1, -1, -1):
             pid, ts, *_ = rows[index]
             target = first if first is not None and first[0] != pid else second
             if index < len(rows) - 1 and pid:
                 chances[pid] += 1
-                other_gaps[pid].append((target[1] - ts) / 1000 if target else float("inf"))
+                other_gaps[pid].append((target[1] - ts) / 1000 if target else -(rows[-1][1]-ts)/1000-1)
             if first is None or first[0] != pid:
                 second, first = first, (pid, ts)
             else:
