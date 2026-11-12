@@ -1,0 +1,141 @@
+"""Indexed message observations and counts shared by behaviour and record metrics."""
+
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+
+from ..context import punct_count, _PARTICLES
+from .frozen import freeze
+
+
+@dataclass(frozen=True, slots=True)
+class MessageDataset:
+    rows: tuple
+    count: object
+    chars: object
+    length_counts: object
+    personal_lengths: object
+    hour_lengths: object
+    personal_hour_lengths: object
+    text_lengths: object
+    punctuation: object
+    particles: object
+    typing_gaps: object
+    reply_latency: object
+    other_gaps: object
+    chances: object
+    texts: object
+    personal_texts: object
+    longest: object
+    personal_longest: object
+    visual: object
+    second_people: object
+    minute_people: object
+    flags: object
+
+    @classmethod
+    def build(cls, messages, key_of):
+        rows = tuple(
+            (key_of(m.sender), m.timestamp_ms, m.char_count, m.text, m.image_count)
+            for m in messages
+        )
+        count, chars, length_counts = Counter(), Counter(), Counter()
+        personal_lengths, hour_lengths = defaultdict(Counter), defaultdict(list)
+        personal_hour_lengths = defaultdict(lambda: defaultdict(list))
+        text_lengths, punctuation, particles = Counter(), Counter(), Counter()
+        typing_gaps, reply_latency, other_gaps = (
+            defaultdict(list),
+            defaultdict(list),
+            defaultdict(list),
+        )
+        chances, texts, personal_texts = Counter(), Counter(), defaultdict(Counter)
+        longest, personal_longest, visual = None, {}, Counter()
+        second_people, minute_people = defaultdict(set), defaultdict(set)
+        ids = {m.message_id: i for i, m in enumerate(messages) if m.message_id}
+        flags = {"forwards": Counter(), "links": Counter()}
+        last = {}
+        for index, (message, row) in enumerate(zip(messages, rows)):
+            pid, ts, length, text, images = row
+            length_counts[length] += 1
+            hour_lengths[message.hour].append(length)
+            if longest is None or length > longest[2]:
+                longest = row
+            body = text.strip()
+            if body:
+                texts[body] += 1
+                if body[-1] in _PARTICLES:
+                    particles[body[-1]] += 1
+            if pid:
+                flags["forwards"][pid] += message.forward_count
+                flags["links"][pid] += bool(message.has_link)
+                count[pid] += 1
+                chars[pid] += length
+                personal_lengths[pid][length] += 1
+                personal_hour_lengths[pid][message.hour].append(length)
+                text_lengths[pid] += len(text)
+                punctuation[pid] += punct_count(text)
+                visual[pid] += (
+                    images + message.sticker_count + message.face_count + message.market_face_count
+                )
+                if body:
+                    personal_texts[pid][body] += 1
+                else:
+                    # Empty bodies are part of the exact-content repetition denominator.
+                    personal_texts[pid][""] += 1
+                if pid not in personal_longest or length > personal_longest[pid][2]:
+                    personal_longest[pid] = row
+                if pid in last and 0 <= ts - last[pid] <= 3600000:
+                    typing_gaps[pid].append((ts - last[pid]) / 1000)
+                last[pid] = ts
+                second_people[ts // 1000].add(pid)
+                minute_people[ts // 60000].add(pid)
+            reply = message.reply_to
+            ref = ids.get(reply.message_id) if reply and reply.message_id else None
+            if (
+                ref is not None
+                and ref < index
+                and 0 <= ts - rows[ref][1] <= 86400000
+                and rows[ref][0]
+            ):
+                reply_latency[rows[ref][0]].append((ts - rows[ref][1]) / 1000)
+        # Nearest later message by another sender, O(messages), including tails
+        # with no later sender as infinity. The last message is no opportunity.
+        first, second = None, None
+        for index in range(len(rows) - 1, -1, -1):
+            pid, ts, *_ = rows[index]
+            target = first if first is not None and first[0] != pid else second
+            if index < len(rows) - 1 and pid:
+                chances[pid] += 1
+                other_gaps[pid].append((target[1] - ts) / 1000 if target else float("inf"))
+            if first is None or first[0] != pid:
+                second, first = first, (pid, ts)
+            else:
+                first = pid, ts
+        return cls(
+            rows,
+            *(
+                freeze(value)
+                for value in (
+                    count,
+                    chars,
+                    length_counts,
+                    personal_lengths,
+                    hour_lengths,
+                    personal_hour_lengths,
+                    text_lengths,
+                    punctuation,
+                    particles,
+                    typing_gaps,
+                    reply_latency,
+                    other_gaps,
+                    chances,
+                    texts,
+                    personal_texts,
+                    longest,
+                    personal_longest,
+                    visual,
+                    second_people,
+                    minute_people,
+                    flags,
+                )
+            ),
+        )

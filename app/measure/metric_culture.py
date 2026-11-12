@@ -1,0 +1,89 @@
+"""Candidate use, verdict membership and repeat/chain summary metrics."""
+
+from collections import Counter, defaultdict
+from .datasets.frozen import freeze
+from .toolkit.matching import PhraseMatcher
+
+
+def candidate_use(dataset):
+    rows = dataset.candidates
+    shown = [
+        row for row in rows if dataset.mode != "meme" or row.get("verdict") in ("梗", "通用短语")
+    ]
+    matcher = PhraseMatcher(row["text"] for row in rows)
+    hits = defaultdict(Counter)
+    distinct = defaultdict(set)
+    for pid, ts, length, text, images in dataset.rows:
+        if pid and text:
+            found = matcher.matches(text)
+            hits[pid].update(found)
+            distinct[pid].update(found)
+    allowed = {row["text"] for row in shown}
+    best = {}
+    for pid, counts in hits.items():
+        valid = [(text, n) for text, n in counts.items() if text in allowed]
+        if valid:
+            best[pid] = min(valid, key=lambda row: (-row[1], row[0]))
+    verdicts = {}
+    for pid, found in distinct.items():
+        counts = Counter(
+            row["verdict"] for row in rows if row["text"] in found and row.get("verdict")
+        )
+        if counts:
+            verdicts[pid] = counts
+    return freeze(
+        dict(
+            mode=dataset.mode,
+            candidates=rows,
+            shown=shown,
+            suppressed=dataset.suppressed,
+            stats=dataset.stats,
+            verdicts=dataset.verdicts,
+            best=best,
+            personal_verdicts=verdicts,
+        )
+    )
+
+
+def repeat_summary(dataset):
+    events = []
+    for index, e in enumerate(dataset.events):
+        members = list(e.participant_keys)
+        events.append(
+            dict(
+                text=e.text,
+                count=e.count,
+                members=members,
+                senders=len(members) or e.sender_count,
+                initiator=e.initiator_key,
+                ts=e.start_ts,
+                durationSeconds=e.duration_seconds,
+                first_index=e.first_index,
+                index=index,
+            )
+        )
+    return freeze(dict(events=events, followers=dataset.followers, initiators=dataset.initiators))
+
+
+def chain_summary(dataset):
+    events = []
+    personal = defaultdict(list)
+    for index, e in enumerate(dataset):
+        events.append(
+            dict(
+                text=e.text,
+                count=e.count,
+                senders=e.sender_count,
+                initiator=e.initiator_key,
+                ts=e.start_ts,
+                durationSeconds=e.duration_seconds,
+                first_index=e.first_index,
+                index=index,
+            )
+        )
+        personal[e.initiator_key].append(e.count)
+    return freeze(
+        dict(
+            events=events, personal={pid: (len(rows), max(rows)) for pid, rows in personal.items()}
+        )
+    )

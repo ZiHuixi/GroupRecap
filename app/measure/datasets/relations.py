@@ -1,0 +1,231 @@
+"""Resolved reply, mention and interaction events plus reusable graph indices."""
+
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from bisect import bisect_right
+
+from ..context import is_question
+from .frozen import freeze
+
+
+@dataclass(frozen=True, slots=True)
+class RelationDataset:
+    at: object
+    replies: object
+    combined: object
+    outgoing: object
+    adjacency: object
+    weighted: object
+    degree: object
+    received: object
+    sent: object
+    mentioned: object
+    mentions_sent: object
+    count: object
+    interactions: object
+    interaction_sent: object
+    interaction_received: object
+    verbs: object
+    personal_verbs: object
+    reply_chain: object
+    self_reply: object
+    ignored_gaps: object
+    adjacent: tuple
+    qa: object
+    necro: object
+    personal_necro: object
+    sort_keys: object
+    question_count: object
+    answer_delays: tuple
+    reply_samples: object
+    reply_references: object
+
+    @classmethod
+    def build(cls, messages, identity, events):
+        keys = [identity.key_of(message.sender) for message in messages]
+        ids = {}
+        for i, message in enumerate(messages):
+            if message.message_id:
+                ids.setdefault(message.message_id, i)
+        at, replies, received, sent, mentioned, mentions_sent, count = (Counter() for _ in range(7))
+        positions = defaultdict(list)
+        for index, pid in enumerate(keys):
+            if pid:
+                positions[pid].append(index)
+        ignored_gaps, qa = defaultdict(list), Counter()
+        reply_chain, self_reply = Counter(), Counter()
+        last, necro, personal_necro = None, (0.0, -1, -1, 0), {}
+        adjacent = []
+        question_count, reply_references = Counter(), Counter()
+        reply_samples = defaultdict(list)
+        answer_delays = []
+        next_other = [None] * len(messages)
+        first, second = None, None
+        for index in range(len(messages) - 1, -1, -1):
+            pid = keys[index]
+            next_other[index] = first if first is not None and keys[first] != pid else second
+            if pid:
+                if first is None or keys[first] != pid:
+                    second, first = first, index
+                else:
+                    first = index
+        for index, message in enumerate(messages):
+            pid, ts = keys[index], message.timestamp_ms
+            if is_question(message.text):
+                question_count[pid] += 1
+                later = next_other[index]
+                if later is not None and messages[later].timestamp_ms - ts <= 600000:
+                    answer_delays.append((messages[later].timestamp_ms - ts) / 1000)
+            if pid:
+                count[pid] += 1
+            if index and keys[index - 1] and pid and keys[index - 1] != pid:
+                adjacent.append((keys[index - 1], pid, ts - messages[index - 1].timestamp_ms))
+            reply = message.reply_to
+            target, ref = "", None
+            if reply:
+                if pid and reply.message_id:
+                    reply_references[pid] += 1
+                if pid:
+                    sent[pid] += 1
+                target = identity.key_of_uin(reply.sender_uin) if reply.sender_uin else ""
+                ref = ids.get(reply.message_id) if reply.message_id else None
+                if not target and ref is not None:
+                    target = keys[ref]
+                if target:
+                    received[target] += 1
+                    if pid and pid != target:
+                        replies[pid, target] += 1
+                    if pid:
+                        if last == (pid, target):
+                            reply_chain[pid] += 1
+                        last = pid, target
+                if pid and reply.sender_uin and identity.key_of_uin(reply.sender_uin) == pid:
+                    self_reply[pid] += 1
+                if ref is not None:
+                    source = keys[ref]
+                    gap = (ts - messages[ref].timestamp_ms) / 1000
+                    if ref < index and source and pid and source != pid and 0 < gap <= 86400:
+                        reply_samples[pid, source].append(gap)
+                    if source and pid and source != pid and is_question(messages[ref].text):
+                        qa[source, pid] += 1
+                    if ref < index and ts > messages[ref].timestamp_ms:
+                        days = (ts - messages[ref].timestamp_ms) / 86400000
+                        best, at_index, reference, n = necro
+                        necro = (
+                            (days, index, ref, n + 1)
+                            if days > best
+                            else (best, at_index, reference, n + 1)
+                        )
+                        old = personal_necro.get(source, (0.0, -1, -1, 0))
+                        personal_necro[source] = (
+                            (days, index, ref, old[3] + 1)
+                            if days > old[0]
+                            else (*old[:3], old[3] + 1)
+                        )
+            for mention in message.mentions:
+                if mention.at_type == 1:
+                    continue
+                target = identity.key_of_mention(mention)
+                if pid:
+                    mentions_sent[pid] += 1
+                if not target:
+                    continue
+                mentioned[target] += 1
+                if pid and pid != target:
+                    at[pid, target] += 1
+                later = positions.get(target, ())
+                pos = bisect_right(later, index)
+                ignored_gaps[target].append(
+                    (messages[later[pos]].timestamp_ms - ts) / 1000
+                    if pos < len(later)
+                    else float("inf")
+                )
+        interactions, interaction_sent, interaction_received, verbs = (Counter() for _ in range(4))
+        personal_verbs = defaultdict(Counter)
+        for message in events:
+            action = message.interact
+            if action is None:
+                continue
+            source, target = (
+                identity.uid_to_key.get(action.from_uid),
+                identity.uid_to_key.get(action.to_uid),
+            )
+            if source:
+                interaction_sent[source] += 1
+            if target:
+                interaction_received[target] += 1
+            if source and target and source != target:
+                interactions[source, target] += 1
+            if action.verb:
+                verbs[action.verb] += 1
+                if source:
+                    personal_verbs[source][action.verb] += 1
+        combined = replies + at
+        outgoing, adjacency, weighted, degree = (
+            defaultdict(dict),
+            defaultdict(set),
+            defaultdict(Counter),
+            Counter(),
+        )
+        for (source, target), value in combined.items():
+            outgoing[source][target] = value
+            adjacency[source].add(target)
+            adjacency[target].add(source)
+            weighted[source][target] += value
+            weighted[target][source] += value
+            degree[source] += 1
+            degree[target] += 1
+
+        def evidence(row):
+            days, index, ref, n = row
+            return (
+                (
+                    days,
+                    index,
+                    ref,
+                    n,
+                    keys[ref],
+                    keys[index],
+                    messages[ref].timestamp_ms,
+                    messages[ref].text,
+                )
+                if ref >= 0
+                else None
+            )
+
+        return cls(
+            *(
+                freeze(value)
+                for value in (
+                    at,
+                    replies,
+                    combined,
+                    outgoing,
+                    adjacency,
+                    weighted,
+                    degree,
+                    received,
+                    sent,
+                    mentioned,
+                    mentions_sent,
+                    count,
+                    interactions,
+                    interaction_sent,
+                    interaction_received,
+                    verbs,
+                    personal_verbs,
+                    reply_chain,
+                    self_reply,
+                    ignored_gaps,
+                    tuple(adjacent),
+                    qa,
+                    evidence(necro),
+                    {pid: evidence(row) for pid, row in personal_necro.items()},
+                    {pid: identity.sort_key(pid) for pid in identity.senders},
+                    question_count,
+                    tuple(answer_delays),
+                    reply_samples,
+                    reply_references,
+                )
+            )
+        )

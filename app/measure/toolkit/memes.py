@@ -20,6 +20,7 @@
 「这是好事啊」「原来是这样吗」会被判成梗，因为它们在结构上和梗没有区别。
 所以产品上只能做成「候选列表 + 人工确认」，不能直接宣布「本群年度十大梗」。
 """
+
 from __future__ import annotations
 
 import math
@@ -37,8 +38,15 @@ URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.I)
 ASCII_RUN_RE = re.compile(r"[A-Za-z0-9_\-./:?=&%#+~]{12,}")
 #: emoji 区间（聚类时全部剥掉，避免「同一个梗配不同表情」被拆成多簇）。
 EMOJI_RE = re.compile(
-    "[" "\U0001F000-\U0001FAFF" "\U0001F1E6-\U0001F1FF" "\u2600-\u27BF"
-    "\u2B00-\u2BFF" "\uFE00-\uFE0F" "\u200D" "\u20E3" "]+"
+    "["
+    "\U0001f000-\U0001faff"
+    "\U0001f1e6-\U0001f1ff"
+    "\u2600-\u27bf"
+    "\u2b00-\u2bff"
+    "\ufe00-\ufe0f"
+    "\u200d"
+    "\u20e3"
+    "]+"
 )
 KEEP_RE = re.compile(r"[^\u4e00-\u9fff\u3400-\u4dbfA-Za-z0-9]+")
 CJK_RE = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf]")
@@ -251,6 +259,7 @@ class MemeResult:
             "verdictCounts": self.verdict_counts,
         }
 
+
 # ------------------------------------------------------------------ 文档集
 
 
@@ -431,7 +440,10 @@ def _persona_tails(
     out: Dict[str, Dict[str, int]] = {}
     for char, entry in tails.items():
         senders = entry["senders"]
-        if entry["clusters"] >= opt.persona_min_clusters and len(senders) >= opt.persona_min_senders:
+        if (
+            entry["clusters"] >= opt.persona_min_clusters
+            and len(senders) >= opt.persona_min_senders
+        ):
             out[char] = {
                 "clusters": int(entry["clusters"]),
                 "senders": len(senders),
@@ -446,8 +458,7 @@ def _copypasta_families(
     """长句之间共享 12-gram 即算同一 copypasta 家族（同一个人格模板的不同改写）。"""
     keys = [k for k in a1 if len(k) >= opt.copy_len]
     grams = {
-        k: {k[i : i + opt.copy_overlap] for i in range(len(k) - opt.copy_overlap + 1)}
-        for k in keys
+        k: {k[i : i + opt.copy_overlap] for i in range(len(k) - opt.copy_overlap + 1)} for k in keys
     }
     families: Dict[str, List[str]] = {}
     for key in keys:
@@ -519,9 +530,7 @@ def _stage_a2(
 # ------------------------------------------------------------------ 统计
 
 
-def _collect(
-    docs: Sequence[_Doc], candidates: Sequence[str]
-) -> Dict[str, Dict[str, object]]:
+def _collect(docs: Sequence[_Doc], candidates: Sequence[str]) -> Dict[str, Dict[str, object]]:
     """二次扫描：为每个候选收集出现次数、发送者、时间戳与「覆盖率」。
 
     cover 记的是 (候选长度 / 消息长度, 候选是否收到句尾)：
@@ -647,11 +656,19 @@ def _classify(row: Dict[str, object], opt: MemeOptions) -> str:
         return "通用短语"
     if senders <= 2 and share >= 0.6:
         return "模板"
-    if row["burst_share"] >= opt.burst_share_max and row["burst_dur_h"] <= opt.burst_dur_max_h and n >= 6:
+    if (
+        row["burst_share"] >= opt.burst_share_max
+        and row["burst_dur_h"] <= opt.burst_dur_max_h
+        and n >= 6
+    ):
         return "接龙"
     if row["bursts"] <= opt.burst_nb_max and n >= 8:
         return "接龙"
-    if row["bursts"] <= opt.meme_burst_nb_max and row["burst_share"] >= opt.meme_burst_share_max and n >= 6:
+    if (
+        row["bursts"] <= opt.meme_burst_nb_max
+        and row["burst_share"] >= opt.meme_burst_share_max
+        and n >= 6
+    ):
         return "接龙"
     if span_h >= 72 and days >= 3 and senders >= opt.meme_min_senders:
         return "梗" if row["cohesion"] >= opt.meme_cohesion_min else "通用短语"
@@ -660,6 +677,7 @@ def _classify(row: Dict[str, object], opt: MemeOptions) -> str:
     if senders >= opt.meme_min_senders and days >= 2:
         return "梗" if row["cohesion"] >= opt.meme_cohesion_min else "通用短语"
     return "长尾"
+
 
 # ------------------------------------------------------------------ 槽位
 
@@ -737,9 +755,7 @@ def mine_memes(
     opt = options or MemeOptions()
     docs = build_documents(messages, key_of=key_of, options=opt)
     tokens = [list(cut(doc.norm)) for doc in docs]
-    return _run_stage2(
-        docs, tokens, opt, cut=cut, format_ts=format_ts, message_count=len(messages)
-    )
+    return _run_stage2(docs, tokens, opt, cut=cut, format_ts=format_ts, message_count=len(messages))
 
 
 def mine_memes_cached(
@@ -791,7 +807,7 @@ def _run_stage2(
     a2 = _stage_a2(docs, list(a1), cut, opt, tokenized_all)
 
     candidates: Dict[str, int] = {}
-    for text in set(a1) | set(a2):
+    for text in sorted(set(a1) | set(a2)):
         count = max(len(a1.get(text, ())), a2.get(text, 0))
         if count < opt.min_count or not cjk_ratio_ok(text, opt.min_cjk_ratio):
             continue
@@ -897,16 +913,12 @@ def _run_stage2(
         )
 
     # ---- 子串抑制：分数降序贪心；被包含的记进 contains，同族只留一个代表
-    rows.sort(key=lambda r: (-r.score, -len(r.text)))
+    rows.sort(key=lambda r: (-r.score, -len(r.text), r.text))
     kept: List[MemeCandidate] = []
     suppressed: List[MemeCandidate] = []
     for row in rows:
         host = next(
-            (
-                k
-                for k in kept
-                if row.text != k.text and (row.text in k.text or k.text in row.text)
-            ),
+            (k for k in kept if row.text != k.text and (row.text in k.text or k.text in row.text)),
             None,
         )
         if host is None:
@@ -969,7 +981,16 @@ def _default_format_ts(timestamp_ms: int) -> str:
 
 
 def format_table(candidates: Sequence[MemeCandidate], limit: int = 40) -> str:
-    header = "%3s %-24s %4s %3s %8s %3s %7s %s" % ("#", "文本", "次", "人", "跨度h", "天", "score", "判定")
+    header = "%3s %-24s %4s %3s %8s %3s %7s %s" % (
+        "#",
+        "文本",
+        "次",
+        "人",
+        "跨度h",
+        "天",
+        "score",
+        "判定",
+    )
     lines = [header]
     for i, row in enumerate(candidates[:limit], 1):
         text = row.text if len(row.text) <= 22 else row.text[:21] + "…"

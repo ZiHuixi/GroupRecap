@@ -130,9 +130,7 @@ def normalize_message(raw: Dict[str, Any], index: int) -> NormalizedMessage:
     elements = content.get("elements") or ()
     is_system = bool(raw.get("system"))
     declared_type = str(raw.get("type") or "")
-    summary = summarize_elements(
-        elements, is_system=is_system, declared_type=declared_type
-    )
+    summary = summarize_elements(elements, is_system=is_system, declared_type=declared_type)
     timestamp_ms = _as_int(raw.get("timestamp"))
 
     return NormalizedMessage(
@@ -256,6 +254,7 @@ def load_export(
     """
 
     from .bundle import export_source
+
     with export_source(path) as source, _gc_frozen():
         result = _load_export(str(source), force_stream=force_stream, limit=limit)
         result.source_path = str(path)
@@ -317,18 +316,20 @@ def _load_export(
             meta_raw.get("exportedAt") or meta_raw.get("exportTime") or meta_raw.get("time") or ""
         ),
         # metadata.name 才是导出器名字（QQChatExporter），没有 exporter 字段
-        exporter=str(
-            meta_raw.get("exporter")
-            or meta_raw.get("name")
-            or meta_raw.get("app")
-            or ""
-        ),
+        exporter=str(meta_raw.get("exporter") or meta_raw.get("name") or meta_raw.get("app") or ""),
         qce_version=str(
-            meta_raw.get("version") or options_raw.get("version") or options_raw.get("qceVersion") or ""
+            meta_raw.get("version")
+            or options_raw.get("version")
+            or options_raw.get("qceVersion")
+            or ""
         ),
         raw=meta_raw,
     )
 
+    # Temporal algorithms use adjacent messages and forward windows. QCE files
+    # can contain out-of-order records; preserve input order only for timestamp
+    # ties, so split and single-file inputs have the same chronological contract.
+    messages.sort(key=lambda message: message.timestamp_ms)
     return QceExport(
         chat_info=chat_info,
         meta=meta,

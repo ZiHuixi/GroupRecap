@@ -1,4 +1,5 @@
 """Resource aggregations, computed once for all inventory and media recipes."""
+
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from os.path import splitext
@@ -8,11 +9,17 @@ from .datasets.frozen import freeze
 
 
 APP_HINTS = (
-    ("哔哩哔哩", ("bilibili", "b23.tv")), ("抖音", ("douyin", "iesdouyin")),
-    ("网易云音乐", ("music.163", "163cn")), ("QQ音乐", ("y.qq.com", "qqmusic")),
-    ("知乎", ("zhihu",)), ("微博", ("weibo",)), ("小红书", ("xiaohongshu", "xhslink")),
-    ("GitHub", ("github",)), ("淘宝", ("taobao", "tmall")),
-    ("微信", ("weixin", "mp.weixin")), ("YouTube", ("youtube", "youtu.be")),
+    ("哔哩哔哩", ("bilibili", "b23.tv")),
+    ("抖音", ("douyin", "iesdouyin")),
+    ("网易云音乐", ("music.163", "163cn")),
+    ("QQ音乐", ("y.qq.com", "qqmusic")),
+    ("知乎", ("zhihu",)),
+    ("微博", ("weibo",)),
+    ("小红书", ("xiaohongshu", "xhslink")),
+    ("GitHub", ("github",)),
+    ("淘宝", ("taobao", "tmall")),
+    ("微信", ("weixin", "mp.weixin")),
+    ("YouTube", ("youtube", "youtu.be")),
 )
 EXT_GROUPS = (
     ("图片", ("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic")),
@@ -26,7 +33,9 @@ EXT_GROUPS = (
 
 def app_of(url):
     host = domain_of(url)
-    return next((name for name, hints in APP_HINTS if any(hint in host for hint in hints)), host or "其他")
+    return next(
+        (name for name, hints in APP_HINTS if any(hint in host for hint in hints)), host or "其他"
+    )
 
 
 def group_of(ext):
@@ -68,9 +77,17 @@ def stickers(dataset):
             personal_new[pid][month] += 1
         if len(row.people) == 1:
             solo[row.people[0]] += 1
-    return StickerSummary(dataset.stickers, freeze(people), freeze(sends), freeze(new),
-                          freeze(months), freeze(personal_new), freeze(solo), sent_bytes,
-                          tuple(row.size for row in dataset.stickers.values() if row.size))
+    return StickerSummary(
+        dataset.stickers,
+        freeze(people),
+        freeze(sends),
+        freeze(new),
+        freeze(months),
+        freeze(personal_new),
+        freeze(solo),
+        sent_bytes,
+        tuple(row.size for row in dataset.stickers.values() if row.size),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,7 +107,7 @@ def sticker_spread(dataset, *, max_hours):
         first_ts, first = events[0]
         for ts, second in events[1:]:
             if second != first:
-                hours = (ts-first_ts)/3600000
+                hours = (ts - first_ts) / 3600000
                 if hours <= max_hours:
                     pairs[first, second].append(hours)
                     personal[first].append((second, hours))
@@ -123,11 +140,17 @@ class MediaSummary:
 
 
 def media(dataset):
-    image_counts, image_people, person_images = Counter(), defaultdict(Counter), defaultdict(Counter)
+    image_counts, image_people, person_images = (
+        Counter(),
+        defaultdict(Counter),
+        defaultdict(Counter),
+    )
     image_total, biggest = 0, None
     person_biggest, files = {}, {}
     apps, hosts, titles, months, groups, extensions = (Counter() for _ in range(6))
-    person_apps, person_hosts, person_months, person_groups, person_extensions = (defaultdict(Counter) for _ in range(5))
+    person_apps, person_hosts, person_months, person_groups, person_extensions = (
+        defaultdict(Counter) for _ in range(5)
+    )
     for pid, title, url in dataset.cards:
         apps[app_of(url)] += 1
         if pid:
@@ -172,7 +195,67 @@ def media(dataset):
             extensions[ext] += 1
             if pid:
                 person_extensions[pid][ext] += 1
-    return MediaSummary(*(freeze(value) for value in (
-        image_counts, image_people, person_images, image_total, biggest, person_biggest, files,
-        apps, person_apps, hosts, person_hosts, titles, months, person_months, groups,
-        person_groups, extensions, person_extensions, dataset.person_bytes, dataset.kind_bytes)))
+    return MediaSummary(
+        *(
+            freeze(value)
+            for value in (
+                image_counts,
+                image_people,
+                person_images,
+                image_total,
+                biggest,
+                person_biggest,
+                files,
+                apps,
+                person_apps,
+                hosts,
+                person_hosts,
+                titles,
+                months,
+                person_months,
+                groups,
+                person_groups,
+                extensions,
+                person_extensions,
+                dataset.person_bytes,
+                dataset.kind_bytes,
+            )
+        )
+    )
+
+
+def link_types(dataset):
+    from .toolkit.topic_labels import _link_type
+
+    group, personal = Counter(), defaultdict(Counter)
+    for pid, title, url in dataset.cards:
+        kind = _link_type(url)
+        if kind:
+            group[kind] += 1
+            if pid:
+                personal[pid][kind] += 1
+    for pid, ts, resource in dataset.resource_events:
+        kind = _link_type(resource.url)
+        if kind:
+            group[kind] += 1
+            if pid:
+                personal[pid][kind] += 1
+    return freeze((group, personal))
+
+
+def sticker_popularity(dataset):
+    from collections import Counter, defaultdict
+    from .datasets.frozen import freeze
+
+    counts, senders, personal = Counter(), defaultdict(Counter), defaultdict(Counter)
+    for pid, ts, resource in dataset.resource_events:
+        if resource.kind != "image" or resource.subtype != "sticker":
+            continue
+        token = resource.md5 or resource.url or resource.filename
+        if not token:
+            continue
+        counts[token] += 1
+        if pid:
+            senders[token][pid] += 1
+            personal[pid][token] += 1
+    return freeze((counts, senders, personal))

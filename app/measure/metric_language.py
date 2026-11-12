@@ -1,0 +1,307 @@
+"""Language formulae and experimental text algorithms; no named report outputs."""
+
+from collections import Counter, defaultdict
+from dataclasses import replace
+import math
+
+from .context import kaomoji_of, date_label, entropy
+from .datasets.frozen import freeze
+from .datasets.language import PUNCT_FEATURES
+from .toolkit.words import WordMiningOptions, finalize_word_frequency
+from .options import options_for
+
+
+def language_summary(dataset):
+    return dataset
+
+
+def lexical_density(dataset, *, minimum):
+    scores = {
+        pid: dataset.token_count.get(pid, 0) / count
+        for pid, count in dataset.cjk.items()
+        if count >= minimum
+    }
+    overall = sum(dataset.token_count.values()) / (sum(dataset.cjk.values()) or 1)
+    return freeze((scores, overall))
+
+
+def repeated_words(dataset, *, minimum):
+    return freeze(
+        {
+            pid: sum(n for maximum, n in rows.items() if maximum >= minimum)
+            for pid, rows in dataset.repeat_maxima.items()
+        }
+    )
+
+
+def kaomoji(dataset, *, maximum):
+    return freeze(
+        Counter(
+            face for _, _, text, _ in dataset.rows if (face := kaomoji_of(text, max_chars=maximum))
+        )
+    )
+
+
+def word_preferences(dataset, *, frequencies):
+    freq = dict(frequencies)
+    total = sum(freq.values()) or 1
+    return freeze(
+        {
+            pid: [
+                {"word": word, "score": count * count / (freq[word] / total), "count": count}
+                for word, count in counts.items()
+                if count >= 3 and word in freq
+            ]
+            for pid, counts in dataset.profiles.items()
+        }
+    )
+
+
+def kmeans(points, k, rounds=12):
+    if not points:
+        return []
+    if len(points) <= k:
+        return list(range(len(points)))
+    ordered = sorted(range(len(points)), key=lambda i: points[i][0])
+    centers = [list(points[ordered[len(points) * (j + 1) // (k + 1)]]) for j in range(k)]
+    labels = [0] * len(points)
+    for _ in range(rounds):
+        moved = False
+        for i, point in enumerate(points):
+            best = min(
+                range(k), key=lambda pos: sum((a - b) ** 2 for a, b in zip(point, centers[pos]))
+            )
+            if labels[i] != best:
+                labels[i], moved = best, True
+        for pos in range(k):
+            members = [points[i] for i in range(len(points)) if labels[i] == pos]
+            if members:
+                centers[pos] = [sum(values) / len(members) for values in zip(*members)]
+        if not moved:
+            break
+    return labels
+
+
+def punctuation_persona(dataset, *, minimum, counts):
+    population = dict(counts)
+    vectors = {
+        pid: tuple(row.get(char, 0) * 1000 / dataset.text_lengths[pid] for char in PUNCT_FEATURES)
+        for pid, row in dataset.punctuation.items()
+        if population.get(pid, 0) >= minimum and dataset.text_lengths[pid] >= 100
+    }
+    if len(vectors) < 4:
+        return freeze(({}, {}))
+    keys, points = list(vectors), list(vectors.values())
+    labels = kmeans(points, 2)
+    groups = defaultdict(list)
+    for index, label in enumerate(labels):
+        groups[label].append(index)
+    names = {}
+    for label, members in groups.items():
+        mean = [
+            sum(points[i][dim] for i in members) / len(members)
+            for dim in range(len(PUNCT_FEATURES))
+        ]
+        names[label] = "感叹型" if mean[2] + mean[3] >= mean[0] + mean[1] else "平稳型"
+    return freeze(({pid: names[labels[i]] for i, pid in enumerate(keys)}, vectors))
+
+
+def cloud(dataset, *, settings, keep):
+    options = replace(options_for("words", WordMiningOptions, dict(settings)), top_n=keep + 1)
+    rows = {}
+    for output, mining in (("main", dataset.raw), ("dedup", dataset.dedup)):
+        if mining is not None:
+            entries = finalize_word_frequency(mining, options)
+            rows[output] = {
+                "truncated": len(entries) > keep,
+                "totalOccurrences": sum(mining.word_freq.values()),
+                "entries": tuple((e.word, e.freq, e.sample, e.top_sender) for e in entries[:keep]),
+            }
+    return freeze(rows)
+
+
+def pair_contributions(dataset, *, pairs):
+    personal = defaultdict(Counter)
+    # Match each phrase once per message; operate once across the aligned rows.
+    phrases = tuple(str(row[2]) or str(row[0]) + str(row[1]) for row in pairs)
+    from .toolkit.matching import PhraseMatcher
+
+    matcher = PhraseMatcher(phrases)
+    multiplicity = Counter(phrases)
+    for pid, day, text, items in dataset.rows:
+        if pid:
+            for phrase in matcher.matches(text):
+                personal[pid][phrase] += multiplicity[phrase]
+    return freeze(personal)
+
+
+def vocabulary_divergence(dataset, *, frequencies):
+    freq = dict(frequencies)
+    total = sum(freq.values()) or 1
+    base = {word: n / total for word, n in freq.items()}
+    result = {}
+    for pid, profile in dataset.content_profiles.items():
+        n = sum(profile.values())
+        score = (
+            sum(
+                (value / n) * math.log((value / n) / max(base.get(word, 1e-9), 1e-9))
+                for word, value in profile.items()
+            )
+            if n and base
+            else None
+        )
+        result[pid] = score, n, len(profile)
+    return freeze((bool(base), result))
+
+
+def word_structure(dataset, *, frequencies, top):
+    freq = dict(frequencies)
+
+    def fit(counts, content=False):
+        rows = sorted(
+            ((word, n) for word, n in counts.items() if not content or len(word) >= 2),
+            key=lambda row: (-row[1], row[0]),
+        )[:top]
+        if not rows:
+            return (), 0.0, 0.0
+        xs = [math.log(i + 1.0) for i in range(len(rows))]
+        ys = [math.log(float(n)) for word, n in rows]
+        mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+        variance = sum((value - mx) ** 2 for value in xs)
+        slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / variance if variance else 0.0
+        return rows, slope, my - slope * mx
+
+    return freeze(
+        {
+            "group": fit(freq),
+            "personal": {
+                pid: (fit(row, True), sum(len(word) >= 2 for word in row))
+                for pid, row in dataset.profiles.items()
+            },
+            "entropy": entropy(list(freq.values())),
+            "distinct": len(freq),
+            "total": sum(freq.values()),
+        }
+    )
+
+
+def surge(dataset, *, start_day, end_day, minimum, z_limit, personal_minimum):
+    def inspect(daily, first, last, min_total, min_peak):
+        rows = []
+        span = last - first + 1
+        if span <= 0:
+            return rows
+        for word, counts in daily.items():
+            total = sum(counts.values())
+            if total < min_total:
+                continue
+            peak = max(counts.values())
+            if peak < min_peak:
+                continue
+            mean = total / span
+            variance = sum(n * n for n in counts.values()) / span - mean * mean
+            deviation = max(0.0, variance) ** 0.5
+            z = (peak - mean) / deviation if deviation else 0.0
+            day = min(day for day, n in counts.items() if n == peak)
+            rows.append(
+                {
+                    "word": word,
+                    "day": date_label(day),
+                    "count": peak,
+                    "z": z,
+                    "mean": mean,
+                    "deviation": deviation,
+                    "total": total,
+                }
+            )
+        return rows
+
+    group = [
+        row
+        for row in inspect(dataset.daily, start_day, end_day, minimum, 0)
+        if row["deviation"] and row["z"] >= z_limit
+    ]
+    personal = {}
+    for pid, daily in dataset.personal_daily.items():
+        first, last = dataset.first_last[pid]
+        rows = inspect(daily, first, last, 0, personal_minimum)
+        if rows:
+            personal[pid] = min(
+                rows, key=lambda row: (-round(row["z"], 12), -row["count"], row["word"], row["day"])
+            )
+    return freeze((group, personal))
+
+
+def cooccurrence(dataset, *, frequencies, top):
+    allowed = {word for word, n in sorted(frequencies, key=lambda row: (-row[1], row[0]))[:top]}
+    pairs, occurrences, total = Counter(), Counter(), 0
+    personal = defaultdict(Counter)
+    from itertools import combinations
+
+    for pid, day, text, tokens in dataset.rows:
+        words = sorted(set(tokens) & allowed)
+        if len(words) >= 2:
+            total += 1
+            occurrences.update(words)
+            pairs.update(combinations(words, 2))
+        if pid:
+            personal[pid].update(combinations(sorted(set(tokens)), 2))
+    readings = {
+        pair: (count, math.log2(count * total / (occurrences[pair[0]] * occurrences[pair[1]])))
+        for pair, count in pairs.items()
+    }
+    return freeze((allowed, readings, occurrences, total, personal))
+
+
+def topic_migration(dataset, *, top, personal_top):
+    def transitions(monthly, limit):
+        result = []
+        months = sorted(monthly)
+        for a, b in zip(months, months[1:]):
+            before = {
+                word
+                for word, n in sorted(monthly[a].items(), key=lambda row: (-row[1], row[0]))[:limit]
+            }
+            after = {
+                word
+                for word, n in sorted(monthly[b].items(), key=lambda row: (-row[1], row[0]))[:limit]
+            }
+            if before and after:
+                result.append(
+                    {
+                        "from": a,
+                        "to": b,
+                        "jaccard": round(len(before & after) / len(before | after), 3),
+                        "shared": len(before & after),
+                        "fresh": len(after - before),
+                        "removed": len(before - after),
+                        "beforeWords": sorted(before),
+                        "afterWords": sorted(after),
+                    }
+                )
+        return len(months), result
+
+    return freeze(
+        (
+            transitions(dataset.monthly, top),
+            {
+                pid: transitions(months, personal_top)
+                for pid, months in dataset.personal_monthly.items()
+            },
+        )
+    )
+
+
+def sentiment(dataset):
+    return dataset.sentiment, dataset.personal_sentiment
+
+
+def proper_words(dataset, *, frequencies, known_words):
+    known = set(known_words) if known_words is not None else None
+    return freeze(
+        {
+            word: n
+            for word, n in frequencies
+            if len(word) >= 2 and (known is None or word not in known)
+        }
+    )
