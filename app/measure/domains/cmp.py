@@ -138,27 +138,6 @@ def _image_text_ratio(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, total=len(scored))
 
 
-@register_item('cmp.dayNight')
-def _day_night(ctx: InsightContext, out) -> None:
-    """白天说话多还是夜里多。"""
-
-    floor = max(5, sample_min(ctx))
-    ctx.declare_floor(floor)
-    scored: Dict[str, float] = {}
-    for key, bucket in ctx.per.items():
-        if bucket.count < floor:
-            continue
-        scored[key] = ratio(bucket.nights, bucket.count)
-    if not scored:
-        write_unavailable(ctx, out)
-        return
-    write_people(ctx, out, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), min_n=floor)
-    nights = sum(bucket.nights for bucket in ctx.per.values())
-    note = "%d–%d 点（终点不含）发言 ÷ 总条数；全群 %.1f%%" % (
-        ctx.param("night.start_hour"), ctx.param("night.end_hour"), ratio(nights, ctx.total) * 100.0)
-    out.facts("main", note=note, total=len(scored))
-
-
 @register_item('cmp.monthlyChampion')
 def _monthly_champion(ctx: InsightContext, out) -> None:
     """每个月的发言冠军。"""

@@ -1657,7 +1657,7 @@
       }
     },
     "time-month": {
-      "name": "12 月分布",
+      "name": "月度分布",
       "tier": "full",
       "renderer": "analysis",
       "accepts": [
@@ -1683,7 +1683,7 @@
     },
     "time-month-half": {
       "aiSlots": {"commentary":{"label":"旁白","position":"after-heading","purpose":"用轻松、具体的语气解读本项事实，突出一个观察；不要推断个人性格或编造原因。","minChars":10,"maxChars":40,"inputs":["source"],"reportFields":[],"maxRows":24}},
-      "name": "12 月分布 · 半屏",
+      "name": "月度分布 · 半屏",
       "tier": "half",
       "renderer": "analysis",
       "accepts": [
@@ -1709,7 +1709,7 @@
     },
     "time-month-third": {
       "aiSlots": {"commentary":{"label":"旁白","position":"after-heading","purpose":"用轻松、具体的语气解读本项事实，突出一个观察；不要推断个人性格或编造原因。","minChars":10,"maxChars":28,"inputs":["source"],"reportFields":[],"maxRows":24}},
-      "name": "12 月分布 · 三分屏",
+      "name": "月度分布 · 三分屏",
       "tier": "third",
       "renderer": "analysis",
       "accepts": [
@@ -1734,7 +1734,7 @@
       }
     },
     "time-month-personal": {
-      "name": "12 月分布 · 个人明细",
+      "name": "月度分布 · 个人明细",
       "tier": "full",
       "renderer": "analysis",
       "accepts": [
@@ -15358,136 +15358,6 @@
         "limit": 12
       }
     },
-    "pack-reuse": {
-      "name": "表情包复用率",
-      "tier": "full",
-      "renderer": "analysis",
-      "accepts": [
-        "pack.reuse::main"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": ""
-        },
-        "showDescription": {
-          "type": "bool",
-          "label": "显示统计说明",
-          "default": true
-        },
-        "showDetails": {
-          "type": "bool",
-          "label": "显示辅助信息",
-          "default": true
-        }
-      }
-    },
-    "pack-reuse-half": {
-      "aiSlots": {"commentary":{"label":"旁白","position":"after-heading","purpose":"用轻松、具体的语气解读本项事实，突出一个观察；不要推断个人性格或编造原因。","minChars":10,"maxChars":40,"inputs":["source"],"reportFields":[],"maxRows":24}},
-      "name": "表情包复用率 · 半屏",
-      "tier": "half",
-      "renderer": "analysis",
-      "accepts": [
-        "pack.reuse::main"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": ""
-        },
-        "showDescription": {
-          "type": "bool",
-          "label": "显示统计说明",
-          "default": true
-        },
-        "showDetails": {
-          "type": "bool",
-          "label": "显示辅助信息",
-          "default": true
-        }
-      }
-    },
-    "pack-reuse-third": {
-      "aiSlots": {"commentary":{"label":"旁白","position":"after-heading","purpose":"用轻松、具体的语气解读本项事实，突出一个观察；不要推断个人性格或编造原因。","minChars":10,"maxChars":28,"inputs":["source"],"reportFields":[],"maxRows":24}},
-      "name": "表情包复用率 · 三分屏",
-      "tier": "third",
-      "renderer": "analysis",
-      "accepts": [
-        "pack.reuse::main"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": ""
-        },
-        "showDescription": {
-          "type": "bool",
-          "label": "显示统计说明",
-          "default": true
-        },
-        "showDetails": {
-          "type": "bool",
-          "label": "显示辅助信息",
-          "default": true
-        }
-      }
-    },
-    "pack-reuse-personal": {
-      "name": "表情包复用率 · 个人明细",
-      "tier": "full",
-      "renderer": "analysis",
-      "accepts": [
-        "pack.reuse::personal"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": ""
-        },
-        "showDescription": {
-          "type": "bool",
-          "label": "显示统计说明",
-          "default": true
-        },
-        "showDetails": {
-          "type": "bool",
-          "label": "显示辅助信息",
-          "default": true
-        },
-        "density": {
-          "type": "select",
-          "label": "显示密度",
-          "default": "comfortable",
-          "choices": [
-            {
-              "value": "comfortable",
-              "label": "宽松"
-            },
-            {
-              "value": "compact",
-              "label": "紧凑"
-            }
-          ]
-        },
-        "visibleCount": {
-          "type": "number",
-          "section": "content",
-          "label": "首屏显示条数",
-          "default": 6,
-          "min": 1,
-          "max": 30,
-          "step": 1,
-          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
-        }
-      },
-      "data": {
-        "limit": 12
-      }
-    },
     "pack-solo": {
       "name": "独占表情包",
       "tier": "full",
@@ -16926,220 +16796,6 @@
       "renderer": "analysis",
       "accepts": [
         "meme.hot::personal"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": ""
-        },
-        "showDescription": {
-          "type": "bool",
-          "label": "显示统计说明",
-          "default": true
-        },
-        "showDetails": {
-          "type": "bool",
-          "label": "显示辅助信息",
-          "default": true
-        },
-        "density": {
-          "type": "select",
-          "label": "显示密度",
-          "default": "comfortable",
-          "choices": [
-            {
-              "value": "comfortable",
-              "label": "宽松"
-            },
-            {
-              "value": "compact",
-              "label": "紧凑"
-            }
-          ]
-        },
-        "visibleCount": {
-          "type": "number",
-          "section": "content",
-          "label": "首屏显示条数",
-          "default": 6,
-          "min": 1,
-          "max": 30,
-          "step": 1,
-          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
-        }
-      },
-      "data": {
-        "limit": 50
-      }
-    },
-    "meme-long": {
-      "name": "长梗榜",
-      "tier": "full",
-      "renderer": "analysis",
-      "accepts": [
-        "meme.long::main"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": ""
-        },
-        "showDescription": {
-          "type": "bool",
-          "label": "显示统计说明",
-          "default": true
-        },
-        "showDetails": {
-          "type": "bool",
-          "label": "显示辅助信息",
-          "default": true
-        },
-        "density": {
-          "type": "select",
-          "label": "显示密度",
-          "default": "comfortable",
-          "choices": [
-            {
-              "value": "comfortable",
-              "label": "宽松"
-            },
-            {
-              "value": "compact",
-              "label": "紧凑"
-            }
-          ]
-        },
-        "visibleCount": {
-          "type": "number",
-          "section": "content",
-          "label": "首屏显示条数",
-          "default": 6,
-          "min": 1,
-          "max": 30,
-          "step": 1,
-          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
-        }
-      },
-      "data": {
-        "limit": 50
-      }
-    },
-    "meme-long-half": {
-      "aiSlots": {"commentary":{"label":"旁白","position":"after-heading","purpose":"用轻松、具体的语气解读本项事实，突出一个观察；不要推断个人性格或编造原因。","minChars":10,"maxChars":40,"inputs":["source"],"reportFields":[],"maxRows":24}},
-      "name": "长梗榜 · 半屏",
-      "tier": "half",
-      "renderer": "analysis",
-      "accepts": [
-        "meme.long::main"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": ""
-        },
-        "showDescription": {
-          "type": "bool",
-          "label": "显示统计说明",
-          "default": true
-        },
-        "showDetails": {
-          "type": "bool",
-          "label": "显示辅助信息",
-          "default": true
-        },
-        "density": {
-          "type": "select",
-          "label": "显示密度",
-          "default": "comfortable",
-          "choices": [
-            {
-              "value": "comfortable",
-              "label": "宽松"
-            },
-            {
-              "value": "compact",
-              "label": "紧凑"
-            }
-          ]
-        },
-        "visibleCount": {
-          "type": "number",
-          "section": "content",
-          "label": "首屏显示条数",
-          "default": 3,
-          "min": 1,
-          "max": 30,
-          "step": 1,
-          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
-        }
-      },
-      "data": {
-        "limit": 5
-      }
-    },
-    "meme-long-third": {
-      "aiSlots": {"commentary":{"label":"旁白","position":"after-heading","purpose":"用轻松、具体的语气解读本项事实，突出一个观察；不要推断个人性格或编造原因。","minChars":10,"maxChars":28,"inputs":["source"],"reportFields":[],"maxRows":24}},
-      "name": "长梗榜 · 三分屏",
-      "tier": "third",
-      "renderer": "analysis",
-      "accepts": [
-        "meme.long::main"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": ""
-        },
-        "showDescription": {
-          "type": "bool",
-          "label": "显示统计说明",
-          "default": true
-        },
-        "showDetails": {
-          "type": "bool",
-          "label": "显示辅助信息",
-          "default": true
-        },
-        "density": {
-          "type": "select",
-          "label": "显示密度",
-          "default": "comfortable",
-          "choices": [
-            {
-              "value": "comfortable",
-              "label": "宽松"
-            },
-            {
-              "value": "compact",
-              "label": "紧凑"
-            }
-          ]
-        },
-        "visibleCount": {
-          "type": "number",
-          "section": "content",
-          "label": "首屏显示条数",
-          "default": 3,
-          "min": 1,
-          "max": 30,
-          "step": 1,
-          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
-        }
-      },
-      "data": {
-        "limit": 3
-      }
-    },
-    "meme-long-personal": {
-      "name": "长梗榜 · 个人明细",
-      "tier": "full",
-      "renderer": "analysis",
-      "accepts": [
-        "meme.long::personal"
       ],
       "options": {
         "title": {
@@ -19034,167 +18690,6 @@
       },
       "data": {
         "limit": 50
-      }
-    },
-    "person-robotLike": {
-      "name": "最像机器人",
-      "tier": "full",
-      "renderer": "analysis",
-      "accepts": [
-        "person.robotLike::main"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": ""
-        },
-        "showDescription": {
-          "type": "bool",
-          "label": "显示统计说明",
-          "default": true
-        },
-        "showDetails": {
-          "type": "bool",
-          "label": "显示辅助信息",
-          "default": true
-        },
-        "density": {
-          "type": "select",
-          "label": "显示密度",
-          "default": "comfortable",
-          "choices": [
-            {
-              "value": "comfortable",
-              "label": "宽松"
-            },
-            {
-              "value": "compact",
-              "label": "紧凑"
-            }
-          ]
-        },
-        "visibleCount": {
-          "type": "number",
-          "section": "content",
-          "label": "首屏显示条数",
-          "default": 6,
-          "min": 1,
-          "max": 30,
-          "step": 1,
-          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
-        }
-      },
-      "data": {
-        "limit": 50
-      }
-    },
-    "person-robotLike-half": {
-      "aiSlots": {"commentary":{"label":"旁白","position":"after-heading","purpose":"用轻松、具体的语气解读本项事实，突出一个观察；不要推断个人性格或编造原因。","minChars":10,"maxChars":40,"inputs":["source"],"reportFields":[],"maxRows":24}},
-      "name": "最像机器人 · 半屏",
-      "tier": "half",
-      "renderer": "analysis",
-      "accepts": [
-        "person.robotLike::main"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": ""
-        },
-        "showDescription": {
-          "type": "bool",
-          "label": "显示统计说明",
-          "default": true
-        },
-        "showDetails": {
-          "type": "bool",
-          "label": "显示辅助信息",
-          "default": true
-        },
-        "density": {
-          "type": "select",
-          "label": "显示密度",
-          "default": "comfortable",
-          "choices": [
-            {
-              "value": "comfortable",
-              "label": "宽松"
-            },
-            {
-              "value": "compact",
-              "label": "紧凑"
-            }
-          ]
-        },
-        "visibleCount": {
-          "type": "number",
-          "section": "content",
-          "label": "首屏显示条数",
-          "default": 3,
-          "min": 1,
-          "max": 30,
-          "step": 1,
-          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
-        }
-      },
-      "data": {
-        "limit": 5
-      }
-    },
-    "person-robotLike-third": {
-      "aiSlots": {"commentary":{"label":"旁白","position":"after-heading","purpose":"用轻松、具体的语气解读本项事实，突出一个观察；不要推断个人性格或编造原因。","minChars":10,"maxChars":28,"inputs":["source"],"reportFields":[],"maxRows":24}},
-      "name": "最像机器人 · 三分屏",
-      "tier": "third",
-      "renderer": "analysis",
-      "accepts": [
-        "person.robotLike::main"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": ""
-        },
-        "showDescription": {
-          "type": "bool",
-          "label": "显示统计说明",
-          "default": true
-        },
-        "showDetails": {
-          "type": "bool",
-          "label": "显示辅助信息",
-          "default": true
-        },
-        "density": {
-          "type": "select",
-          "label": "显示密度",
-          "default": "comfortable",
-          "choices": [
-            {
-              "value": "comfortable",
-              "label": "宽松"
-            },
-            {
-              "value": "compact",
-              "label": "紧凑"
-            }
-          ]
-        },
-        "visibleCount": {
-          "type": "number",
-          "section": "content",
-          "label": "首屏显示条数",
-          "default": 3,
-          "min": 1,
-          "max": 30,
-          "step": 1,
-          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
-        }
-      },
-      "data": {
-        "limit": 3
       }
     },
     "person-rename": {
@@ -22097,167 +21592,6 @@
       "renderer": "analysis",
       "accepts": [
         "cmp.imageTextRatio::main"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": ""
-        },
-        "showDescription": {
-          "type": "bool",
-          "label": "显示统计说明",
-          "default": true
-        },
-        "showDetails": {
-          "type": "bool",
-          "label": "显示辅助信息",
-          "default": true
-        },
-        "density": {
-          "type": "select",
-          "label": "显示密度",
-          "default": "comfortable",
-          "choices": [
-            {
-              "value": "comfortable",
-              "label": "宽松"
-            },
-            {
-              "value": "compact",
-              "label": "紧凑"
-            }
-          ]
-        },
-        "visibleCount": {
-          "type": "number",
-          "section": "content",
-          "label": "首屏显示条数",
-          "default": 3,
-          "min": 1,
-          "max": 30,
-          "step": 1,
-          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
-        }
-      },
-      "data": {
-        "limit": 3
-      }
-    },
-    "cmp-dayNight": {
-      "name": "昼夜比",
-      "tier": "full",
-      "renderer": "analysis",
-      "accepts": [
-        "cmp.dayNight::main"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": ""
-        },
-        "showDescription": {
-          "type": "bool",
-          "label": "显示统计说明",
-          "default": true
-        },
-        "showDetails": {
-          "type": "bool",
-          "label": "显示辅助信息",
-          "default": true
-        },
-        "density": {
-          "type": "select",
-          "label": "显示密度",
-          "default": "comfortable",
-          "choices": [
-            {
-              "value": "comfortable",
-              "label": "宽松"
-            },
-            {
-              "value": "compact",
-              "label": "紧凑"
-            }
-          ]
-        },
-        "visibleCount": {
-          "type": "number",
-          "section": "content",
-          "label": "首屏显示条数",
-          "default": 6,
-          "min": 1,
-          "max": 30,
-          "step": 1,
-          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
-        }
-      },
-      "data": {
-        "limit": 12
-      }
-    },
-    "cmp-dayNight-half": {
-      "aiSlots": {"commentary":{"label":"旁白","position":"after-heading","purpose":"用轻松、具体的语气解读本项事实，突出一个观察；不要推断个人性格或编造原因。","minChars":10,"maxChars":40,"inputs":["source"],"reportFields":[],"maxRows":24}},
-      "name": "昼夜比 · 半屏",
-      "tier": "half",
-      "renderer": "analysis",
-      "accepts": [
-        "cmp.dayNight::main"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": ""
-        },
-        "showDescription": {
-          "type": "bool",
-          "label": "显示统计说明",
-          "default": true
-        },
-        "showDetails": {
-          "type": "bool",
-          "label": "显示辅助信息",
-          "default": true
-        },
-        "density": {
-          "type": "select",
-          "label": "显示密度",
-          "default": "comfortable",
-          "choices": [
-            {
-              "value": "comfortable",
-              "label": "宽松"
-            },
-            {
-              "value": "compact",
-              "label": "紧凑"
-            }
-          ]
-        },
-        "visibleCount": {
-          "type": "number",
-          "section": "content",
-          "label": "首屏显示条数",
-          "default": 3,
-          "min": 1,
-          "max": 30,
-          "step": 1,
-          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
-        }
-      },
-      "data": {
-        "limit": 5
-      }
-    },
-    "cmp-dayNight-third": {
-      "aiSlots": {"commentary":{"label":"旁白","position":"after-heading","purpose":"用轻松、具体的语气解读本项事实，突出一个观察；不要推断个人性格或编造原因。","minChars":10,"maxChars":28,"inputs":["source"],"reportFields":[],"maxRows":24}},
-      "name": "昼夜比 · 三分屏",
-      "tier": "third",
-      "renderer": "analysis",
-      "accepts": [
-        "cmp.dayNight::main"
       ],
       "options": {
         "title": {
@@ -26532,7 +25866,6 @@
         "pack.count::main": "pack.count::main",
         "pack.people::main": "pack.people::main",
         "pack.top::personal": "pack.top::personal",
-        "pack.reuse::personal": "pack.reuse::personal",
         "pack.solo::main": "pack.solo::main",
         "pack.spread::personal": "pack.spread::personal",
         "pack.density::main": "pack.density::main",
@@ -26543,7 +25876,6 @@
         "emoji.mood::personal": "emoji.mood::personal",
         "emoji.diversity::personal": "emoji.diversity::personal",
         "meme.hot::personal": "meme.hot::personal",
-        "meme.long::personal": "meme.long::personal",
         "meme.repeat::personal": "meme.repeat::personal",
         "meme.chain::personal": "meme.chain::personal",
         "meme.short::personal": "meme.short::personal",
@@ -26554,7 +25886,6 @@
         "person.ghost::main": "person.ghost::main",
         "person.roster::main": "person.roster::main",
         "person.twin::personal": "person.twin::personal",
-        "person.robotLike::main": "person.robotLike::main",
         "person.rename::main": "person.rename::main",
         "person.avatar::main": "person.avatar::main",
         "person.air::main": "person.air::main",
@@ -26581,7 +25912,6 @@
         "cmp.stability::main": "cmp.stability::main",
         "cmp.oneDayKing::personal": "cmp.oneDayKing::personal",
         "cmp.imageTextRatio::main": "cmp.imageTextRatio::main",
-        "cmp.dayNight::main": "cmp.dayNight::main",
         "cmp.monthlyChampion::personal": "cmp.monthlyChampion::personal",
         "cmp.monthOverMonth::personal": "cmp.monthOverMonth::personal",
         "cmp.halfYear::personal": "cmp.halfYear::personal",
@@ -26724,7 +26054,7 @@
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "0–5 点发言占个人总条数的比例"
+          "default": "本项设定的夜间时段内，发言占个人总条数的比例"
         },
         "showRanks": {
           "type": "bool",
@@ -26752,7 +26082,7 @@
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "0–5 点发言占个人总条数的比例"
+          "default": "本项设定的夜间时段内，发言占个人总条数的比例"
         },
         "showRanks": {
           "type": "bool",
@@ -26780,7 +26110,7 @@
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "0–5 点发言占个人总条数的比例"
+          "default": "本项设定的夜间时段内，发言占个人总条数的比例"
         },
         "showRanks": {
           "type": "bool",
@@ -27123,7 +26453,7 @@
       "inputs": {}
     },
     "personal.time.month.personal": {
-      "name": "12 月分布 · 个人",
+      "name": "月度分布 · 个人",
       "scope": "person",
       "tier": "full",
       "renderer": "personal.fact",
@@ -27134,12 +26464,12 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "12 月分布"
+          "default": "月度分布"
         },
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "一年里哪个月最吵"
+          "default": "按自然年月统计消息数，跨年不合并"
         },
         "showRanks": {
           "type": "bool",
@@ -27151,7 +26481,7 @@
     },
     "personal.time.month.personal.half": {
       "aiSlots": {"commentary":{"label":"个人旁白","position":"after-heading","purpose":"用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。","minChars":10,"maxChars":40,"inputs":["source"],"maxRows":24}},
-      "name": "12 月分布 · 个人 · half",
+      "name": "月度分布 · 个人 · half",
       "scope": "person",
       "tier": "half",
       "renderer": "personal.fact",
@@ -27162,12 +26492,12 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "12 月分布"
+          "default": "月度分布"
         },
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "一年里哪个月最吵"
+          "default": "按自然年月统计消息数，跨年不合并"
         },
         "showRanks": {
           "type": "bool",
@@ -27179,7 +26509,7 @@
     },
     "personal.time.month.personal.third": {
       "aiSlots": {"commentary":{"label":"个人旁白","position":"after-heading","purpose":"用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。","minChars":10,"maxChars":28,"inputs":["source"],"maxRows":24}},
-      "name": "12 月分布 · 个人 · third",
+      "name": "月度分布 · 个人 · third",
       "scope": "person",
       "tier": "third",
       "renderer": "personal.fact",
@@ -27190,12 +26520,12 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "12 月分布"
+          "default": "月度分布"
         },
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "一年里哪个月最吵"
+          "default": "按自然年月统计消息数，跨年不合并"
         },
         "showRanks": {
           "type": "bool",
@@ -34260,89 +33590,6 @@
       },
       "inputs": {}
     },
-    "personal.pack.reuse.personal": {
-      "name": "表情包复用率 · 个人",
-      "scope": "person",
-      "tier": "full",
-      "renderer": "personal.fact",
-      "accepts": [
-        "pack.reuse::personal"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": "表情包复用率"
-        },
-        "intro": {
-          "type": "longtext",
-          "label": "引导文案",
-          "default": "一张表情平均被发几次、多少张只被发过一次"
-        },
-        "showRanks": {
-          "type": "bool",
-          "label": "显示全群名次",
-          "default": true
-        }
-      },
-      "inputs": {}
-    },
-    "personal.pack.reuse.personal.half": {
-      "aiSlots": {"commentary":{"label":"个人旁白","position":"after-heading","purpose":"用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。","minChars":10,"maxChars":40,"inputs":["source"],"maxRows":24}},
-      "name": "表情包复用率 · 个人 · half",
-      "scope": "person",
-      "tier": "half",
-      "renderer": "personal.fact",
-      "accepts": [
-        "pack.reuse::personal"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": "表情包复用率"
-        },
-        "intro": {
-          "type": "longtext",
-          "label": "引导文案",
-          "default": "一张表情平均被发几次、多少张只被发过一次"
-        },
-        "showRanks": {
-          "type": "bool",
-          "label": "显示全群名次",
-          "default": true
-        }
-      },
-      "inputs": {}
-    },
-    "personal.pack.reuse.personal.third": {
-      "aiSlots": {"commentary":{"label":"个人旁白","position":"after-heading","purpose":"用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。","minChars":10,"maxChars":28,"inputs":["source"],"maxRows":24}},
-      "name": "表情包复用率 · 个人 · third",
-      "scope": "person",
-      "tier": "third",
-      "renderer": "personal.fact",
-      "accepts": [
-        "pack.reuse::personal"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": "表情包复用率"
-        },
-        "intro": {
-          "type": "longtext",
-          "label": "引导文案",
-          "default": "一张表情平均被发几次、多少张只被发过一次"
-        },
-        "showRanks": {
-          "type": "bool",
-          "label": "显示全群名次",
-          "default": true
-        }
-      },
-      "inputs": {}
-    },
     "personal.pack.solo.main": {
       "name": "独占表情包 · 个人",
       "scope": "person",
@@ -35173,89 +34420,6 @@
       },
       "inputs": {}
     },
-    "personal.meme.long.personal": {
-      "name": "长梗榜 · 个人",
-      "scope": "person",
-      "tier": "full",
-      "renderer": "personal.fact",
-      "accepts": [
-        "meme.long::personal"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": "长梗榜"
-        },
-        "intro": {
-          "type": "longtext",
-          "label": "引导文案",
-          "default": "多字短语型的长梗（≥4 字）"
-        },
-        "showRanks": {
-          "type": "bool",
-          "label": "显示全群名次",
-          "default": true
-        }
-      },
-      "inputs": {}
-    },
-    "personal.meme.long.personal.half": {
-      "aiSlots": {"commentary":{"label":"个人旁白","position":"after-heading","purpose":"用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。","minChars":10,"maxChars":40,"inputs":["source"],"maxRows":24}},
-      "name": "长梗榜 · 个人 · half",
-      "scope": "person",
-      "tier": "half",
-      "renderer": "personal.fact",
-      "accepts": [
-        "meme.long::personal"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": "长梗榜"
-        },
-        "intro": {
-          "type": "longtext",
-          "label": "引导文案",
-          "default": "多字短语型的长梗（≥4 字）"
-        },
-        "showRanks": {
-          "type": "bool",
-          "label": "显示全群名次",
-          "default": true
-        }
-      },
-      "inputs": {}
-    },
-    "personal.meme.long.personal.third": {
-      "aiSlots": {"commentary":{"label":"个人旁白","position":"after-heading","purpose":"用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。","minChars":10,"maxChars":28,"inputs":["source"],"maxRows":24}},
-      "name": "长梗榜 · 个人 · third",
-      "scope": "person",
-      "tier": "third",
-      "renderer": "personal.fact",
-      "accepts": [
-        "meme.long::personal"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": "长梗榜"
-        },
-        "intro": {
-          "type": "longtext",
-          "label": "引导文案",
-          "default": "多字短语型的长梗（≥4 字）"
-        },
-        "showRanks": {
-          "type": "bool",
-          "label": "显示全群名次",
-          "default": true
-        }
-      },
-      "inputs": {}
-    },
     "personal.meme.repeat.personal": {
       "name": "复读榜 · 个人",
       "scope": "person",
@@ -36077,89 +35241,6 @@
           "type": "longtext",
           "label": "引导文案",
           "default": "行为最像的两个人"
-        },
-        "showRanks": {
-          "type": "bool",
-          "label": "显示全群名次",
-          "default": true
-        }
-      },
-      "inputs": {}
-    },
-    "personal.person.robotLike.main": {
-      "name": "最像机器人 · 个人",
-      "scope": "person",
-      "tier": "full",
-      "renderer": "personal.fact",
-      "accepts": [
-        "person.robotLike::main"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": "最像机器人"
-        },
-        "intro": {
-          "type": "longtext",
-          "label": "引导文案",
-          "default": "发言规律得像定时任务的人"
-        },
-        "showRanks": {
-          "type": "bool",
-          "label": "显示全群名次",
-          "default": true
-        }
-      },
-      "inputs": {}
-    },
-    "personal.person.robotLike.main.half": {
-      "aiSlots": {"commentary":{"label":"个人旁白","position":"after-heading","purpose":"用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。","minChars":10,"maxChars":40,"inputs":["source"],"maxRows":24}},
-      "name": "最像机器人 · 个人 · half",
-      "scope": "person",
-      "tier": "half",
-      "renderer": "personal.fact",
-      "accepts": [
-        "person.robotLike::main"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": "最像机器人"
-        },
-        "intro": {
-          "type": "longtext",
-          "label": "引导文案",
-          "default": "发言规律得像定时任务的人"
-        },
-        "showRanks": {
-          "type": "bool",
-          "label": "显示全群名次",
-          "default": true
-        }
-      },
-      "inputs": {}
-    },
-    "personal.person.robotLike.main.third": {
-      "aiSlots": {"commentary":{"label":"个人旁白","position":"after-heading","purpose":"用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。","minChars":10,"maxChars":28,"inputs":["source"],"maxRows":24}},
-      "name": "最像机器人 · 个人 · third",
-      "scope": "person",
-      "tier": "third",
-      "renderer": "personal.fact",
-      "accepts": [
-        "person.robotLike::main"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": "最像机器人"
-        },
-        "intro": {
-          "type": "longtext",
-          "label": "引导文案",
-          "default": "发言规律得像定时任务的人"
         },
         "showRanks": {
           "type": "bool",
@@ -38318,89 +37399,6 @@
           "type": "longtext",
           "label": "引导文案",
           "default": "每个人图/文比例"
-        },
-        "showRanks": {
-          "type": "bool",
-          "label": "显示全群名次",
-          "default": true
-        }
-      },
-      "inputs": {}
-    },
-    "personal.cmp.dayNight.main": {
-      "name": "昼夜比 · 个人",
-      "scope": "person",
-      "tier": "full",
-      "renderer": "personal.fact",
-      "accepts": [
-        "cmp.dayNight::main"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": "昼夜比"
-        },
-        "intro": {
-          "type": "longtext",
-          "label": "引导文案",
-          "default": "每个人白天/夜里发言比例"
-        },
-        "showRanks": {
-          "type": "bool",
-          "label": "显示全群名次",
-          "default": true
-        }
-      },
-      "inputs": {}
-    },
-    "personal.cmp.dayNight.main.half": {
-      "aiSlots": {"commentary":{"label":"个人旁白","position":"after-heading","purpose":"用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。","minChars":10,"maxChars":40,"inputs":["source"],"maxRows":24}},
-      "name": "昼夜比 · 个人 · half",
-      "scope": "person",
-      "tier": "half",
-      "renderer": "personal.fact",
-      "accepts": [
-        "cmp.dayNight::main"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": "昼夜比"
-        },
-        "intro": {
-          "type": "longtext",
-          "label": "引导文案",
-          "default": "每个人白天/夜里发言比例"
-        },
-        "showRanks": {
-          "type": "bool",
-          "label": "显示全群名次",
-          "default": true
-        }
-      },
-      "inputs": {}
-    },
-    "personal.cmp.dayNight.main.third": {
-      "aiSlots": {"commentary":{"label":"个人旁白","position":"after-heading","purpose":"用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。","minChars":10,"maxChars":28,"inputs":["source"],"maxRows":24}},
-      "name": "昼夜比 · 个人 · third",
-      "scope": "person",
-      "tier": "third",
-      "renderer": "personal.fact",
-      "accepts": [
-        "cmp.dayNight::main"
-      ],
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": "昼夜比"
-        },
-        "intro": {
-          "type": "longtext",
-          "label": "引导文案",
-          "default": "每个人白天/夜里发言比例"
         },
         "showRanks": {
           "type": "bool",

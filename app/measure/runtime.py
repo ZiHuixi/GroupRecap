@@ -27,7 +27,8 @@ def register_item(item_id, *, context="aggregate"):
 def load_calculators():
     for domain in DOMAIN_ORDER:
         import_module(".domains." + domain, __package__)
-    if set(CALCULATORS) != set(ITEMS_BY_ID):
+    from ..declare.recipes import RECIPES
+    if set(CALCULATORS) | set(RECIPES) != set(ITEMS_BY_ID) or set(CALCULATORS) & set(RECIPES):
         raise ValueError("Calculator/catalog mismatch")
     if not all(calculator.direct_emit for calculator in CALCULATORS.values()):
         raise ValueError("All calculators must write named facts directly")
@@ -45,4 +46,6 @@ def computations(context_factory):
                 ctx.current_item = item_id
                 calculator(ctx, out)
         result[item_id] = compute
+    from .recipes import computations as recipe_computations
+    result.update(recipe_computations(context_factory))
     return result

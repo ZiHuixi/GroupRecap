@@ -22,10 +22,13 @@ def main():
     folder = ROOT / 'templates/standard'
     manifest = html.read_manifest(folder)
     snapshot = load_analysis(args.analysis)
+    test_sticker_url = 'https://theme-test.invalid/sticker.svg'
+    for row in snapshot['measures'].get('pack.top', {}).get('main', {}).get('rows', {}).values():
+        row.setdefault('x', {})['imageUrl'] = test_sticker_url
     modules = ['time-hour', 'social-balance', 'social-reply', 'emote-mix',
                'word-cloud', 'cmp-halfYear', 'rel-closest', 'word-punctPersona',
                'meme-hot', 'emote-heat', 'msg-count', 'cmp-monthOverMonth', 'emoji-top', 'word-habit', 'person-rename',
-               'cmp-monthlyChampion', 'play-mbti', 'msg-flood', 'time-golden']
+               'cmp-monthlyChampion', 'play-mbti', 'msg-flood', 'time-golden', 'pack-top']
     plan = {'theme': 'standard', 'mode': 'custom',
             'items': [module_node(manifest, key, i) for i, key in enumerate(modules)]}
     target = ROOT / 'tools/out/standard-interactions.html'
@@ -36,8 +39,9 @@ def main():
         page = browser.new_page(viewport={'width': 390, 'height': 844},
                                 is_mobile=True, has_touch=True, reduced_motion='reduce')
         errors, requests = [], []
+        page.route(test_sticker_url, lambda route: route.fulfill(content_type='image/svg+xml', body='<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#dbeafe"/><text x="60" y="70" text-anchor="middle" font-size="48">:)</text></svg>'))
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.on('request', lambda request: requests.append(request.url) if request.url.startswith(('http:', 'https:')) and not REMOTE_AVATAR.fullmatch(request.url) else None)
+        page.on('request', lambda request: requests.append(request.url) if request.url.startswith(('http:', 'https:')) and not REMOTE_AVATAR.fullmatch(request.url) and request.url != test_sticker_url else None)
         page.goto(target.as_uri())
 
         def module(key):
@@ -127,12 +131,19 @@ def main():
         assert types.locator('.type-card-grid button[aria-pressed=true]').count() == 1
         assert module('msg-flood').locator('.streak-ticket').count() > 0
         assert module('time-golden').locator('.moment-value').count() == 1
+        stickers = module('pack-top')
+        assert stickers.locator('.sticker-card').count() <= 6
+        stickers.locator('.sticker-card').first.click()
+        assert stickers.locator('dialog[open] img').count() == 1
+        stickers.get_by_role('button', name='关闭', exact=True).click()
+        assert stickers.locator('dialog').count() == 0
 
         ranks = module('msg-count')
         assert ranks.locator('.podium-person').count() == 3
         details = ranks.locator('.chart-data-details')
         assert details.locator('.rank-row').count() == 0  # Lazy, additional ranks.
         details.locator(':scope > summary').click()
+        page.wait_for_function('(el)=>el.querySelectorAll(".rank-row").length>6', arg=details.element_handle())
         assert details.locator('.rank-row').count() > 6
         pid = snapshot['roster'][-1]['pid']
         expected = page.evaluate('(pid)=>__REPORT_DATA__.reader.outputs["msg.count::main"].rows[pid]', pid)
@@ -150,6 +161,7 @@ def main():
         assert personal.locator('.interactive-chart').count() >= 1
         page.screenshot(path=str(ROOT / 'tools/out/standard-personal-mobile.png'))
         personal.locator('.personal-domain > summary').first.click()
+        personal.locator('.personal-domain .personal-stat').first.wait_for(state='attached')
         assert personal.locator('.personal-domain .personal-stat').count() > 0
         personal.get_by_role('button', name='返回群聊报告').click()
         page.wait_for_function('!document.body.classList.contains("personal-route")')

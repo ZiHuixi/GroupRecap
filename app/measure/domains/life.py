@@ -36,9 +36,9 @@ def _month_series(ctx: InsightContext) -> List[Tuple[str, int]]:
 def _curve(ctx: InsightContext, out) -> None:
     """每日条数及七日滑动均值，完整日期作为身份。"""
     write_projection(ctx, out, lambda key: _own_curve(ctx, key), unit="条")
-    if not ctx.day_totals or ctx.day_count <= 0:
+    if not ctx.temporal.group_day or ctx.day_count <= 0:
         return
-    values = [ctx.day_totals.get(ctx.start_day + offset, 0) for offset in range(ctx.day_count)]
+    values = [ctx.temporal.group_day.get(ctx.start_day + offset, 0) for offset in range(ctx.day_count)]
     for index, value in enumerate(values):
         chunk = values[max(0, index - 6):index + 1]
         out.group("main", date_label(ctx.start_day + index), v=value, x={"label": round(sum(chunk) / len(chunk), 2)})
@@ -51,9 +51,9 @@ def _curve(ctx: InsightContext, out) -> None:
 def _active_people(ctx: InsightContext, out) -> None:
     """按完整日期记录每日开口人数。"""
     write_projection(ctx, out, lambda key: _own_active_people(ctx, key), unit="天")
-    if not ctx.day_people or ctx.day_count <= 0:
+    if not ctx.temporal.day_people or ctx.day_count <= 0:
         return
-    values = [len(ctx.day_people.get(ctx.start_day + offset) or ()) for offset in range(ctx.day_count)]
+    values = [len(ctx.temporal.day_people.get(ctx.start_day + offset) or ()) for offset in range(ctx.day_count)]
     for index, value in enumerate(values):
         out.group("main", date_label(ctx.start_day + index), v=value)
     nonzero = [value for value in values if value > 0]
@@ -229,7 +229,7 @@ def _phase(ctx: InsightContext, out) -> None:
 def _own_curve(ctx: InsightContext, key: str):
     """他自己的活跃曲线：哪天发得最多。"""
 
-    days = ctx.day_by_key.get(key) or {}
+    days = ctx.temporal.days_for(key)
     if not days:
         return 0.0, "", None, 0
     best_day, peak = max(days.items(), key=lambda item: (item[1], -item[0]))
@@ -240,7 +240,7 @@ def _own_curve(ctx: InsightContext, key: str):
 def _own_active_people(ctx: InsightContext, key: str):
     """他自己开口过多少天（群级数的是「每天几个人」，个人版数「他把多少天点亮了」）。"""
 
-    days = ctx.day_by_key.get(key) or {}
+    days = ctx.temporal.days_for(key)
     if not days:
         return 0.0, "", None, 0
     label = "开口 %d 天（数据共 %d 天）" % (len(days), ctx.day_count)

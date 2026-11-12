@@ -68,10 +68,11 @@ def _rhythm(ctx: InsightContext, out) -> None:
     scored: Dict[str, Any] = {}
     labels: Dict[str, str] = {}
     archetypes = {name: _norm(curve) for name, curve in _ARCHETYPES.items()}
-    for key, bucket in ctx.per.items():
-        if bucket.count < floor:
+    for key, vector in ctx.temporal.person_hour.items():
+        total = sum(vector)
+        if total < floor:
             continue
-        vector = _norm([float(v) for v in ctx.hour_vector(key)])
+        vector = _norm([float(v) for v in vector])
         best = ""
         best_score = -2.0
         for name, curve in archetypes.items():
@@ -92,7 +93,7 @@ def _rhythm(ctx: InsightContext, out) -> None:
             "%s · 相似度 %.2f" % (labels[key], scored[key]) if key in labels else None
         ),
         extra_of=lambda key: (
-            {"label": labels[key], "score": scored[key], "messages": ctx.count_of(key)}
+            {"label": labels[key], "score": scored[key], "messages": sum(ctx.temporal.hours_for(key))}
             if key in labels
             else None
         ),
@@ -108,21 +109,6 @@ def _norm(vector: Sequence[float]) -> List[float]:
     if total <= 0:
         return [0.0] * len(vector)
     return [value / total for value in vector]
-
-
-@register_item('time.night')
-def _night(ctx: InsightContext, out) -> None:
-    """0–5 点发言占个人总条数的比例。"""
-
-    floor = sample_min(ctx)
-    scored = {key: ratio(bucket.nights, bucket.count) for key, bucket in ctx.per.items() if bucket.count >= floor}
-    write_people(ctx, out, scored, fmt=pct, min_n=floor)
-    positive = sum(value > 0 for value in scored.values())
-    if not positive:
-        return None
-    share = ratio(sum(b.nights for b in ctx.per.values()), ctx.total)
-    out.facts("main", note="全群 %.1f%% 的消息发生在深夜（%d–%d 点，终点不含）" %
-              (share * 100.0, ctx.param("night.start_hour"), ctx.param("night.end_hour")), total=positive)
 
 
 @register_item('time.weekend')
@@ -205,9 +191,7 @@ def _own_golden(ctx: InsightContext, key: str) -> Optional[Tuple[int, str, Dict[
 def _lunch(ctx: InsightContext, out) -> None:
     """12–13 点是不是真的比前后小时安静。"""
 
-    hours = [0] * 24
-    for hour in ctx.hours:
-        hours[hour] += 1
+    hours = list(ctx.temporal.group_hour)
     lunch = (hours[12] + hours[13]) / 2.0
     around = (hours[10] + hours[11] + hours[14] + hours[15]) / 4.0
     if around <= 0:
@@ -322,130 +306,3 @@ def _own_drift(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[st
     average = total / float(len(months) - 1)
     text = "最漂 %02d 月（%.3f）" % (worst[1], worst[0])
     return round(average, 4), text, {"months": len(months), "worst": round(worst[0], 4)}, len(months)
-
-
-@register_item('time.hour')
-def _hour_dist(ctx: InsightContext, out) -> None:
-    """24 小时分布：哪个小时最吵、哪个最静。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    def own(key):
-        value, text, extra = _own_hour(ctx, key)
-        return value, text, dict(extra, bins=list(ctx.hour_vector(key)))
-    write_projection(ctx, out, own, unit="条")
-    hours = [0] * 24
-    for hour in ctx.hours:
-        hours[hour] += 1
-    if not sum(hours):
-        return None
-    peak = max(range(24), key=lambda h: (hours[h], -h))
-    quiet = min(range(24), key=lambda h: (hours[h], h))
-    for hour, count in enumerate(hours):
-        out.group("main", str(hour), v=count, d="%d 条" % count, x={"x": "%02d 点" % hour})
-    out.facts("main", note="最吵 %02d 点（%d 条），最静 %02d 点（%d 条）" % (peak, hours[peak], quiet, hours[quiet]))
-
-
-@register_item('time.weekday')
-def _weekday_dist(ctx: InsightContext, out) -> None:
-    """7 星期分布：一周里哪天最吵。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    def own(key):
-        value, text, extra = _own_weekday(ctx, key)
-        return value, text, dict(extra, bins=list(ctx.weekday_vector(key)))
-    write_projection(ctx, out, own, unit="条")
-    names = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-    counts = [0] * 7
-    for day in ctx.days:
-        counts[weekday_of(day)] += 1
-    if not sum(counts):
-        return None
-    peak = max(range(7), key=lambda w: (counts[w], -w))
-    for index, count in enumerate(counts):
-        out.group("main", str(index), v=count, d="%d 条" % count, x={"x": names[index]})
-    out.facts("main", note="最吵 %s（%d 条）" % (names[peak], counts[peak]))
-
-
-@register_item('time.month')
-def _month_dist(ctx: InsightContext, out) -> None:
-    """12 月分布：一年里哪个月最吵。"""
-
-    #: 台账先交：本项算不出群级结果时也必须留下全员那一格（详见 projection.hand）。
-    write_projection(ctx, out, lambda key: _own_month(ctx, key), unit="条")
-    #: _month_of_day 返回 1..12，不是 0..11。原来直接拿它当下标，
-    #: 语料覆盖到 12 月时就会 IndexError —— 这一项在全年数据上必崩。
-    counts = [0] * 12
-    for day in ctx.days:
-        month = _month_of_day(day)
-        if 1 <= month <= 12:
-            counts[month - 1] += 1
-    if not sum(counts):
-        return None
-    used = [index for index, count in enumerate(counts) if count]
-    if len(used) < 2:
-        return None
-    peak = max(range(12), key=lambda m: (counts[m], -m))
-    for index in used:
-        key = "%02d 月" % (index + 1)
-        out.group("main", key, v=counts[index], d="%d 条" % counts[index], x={"x": key})
-    out.facts("main", note="最吵 %02d 月（%d 条）" % (peak + 1, counts[peak]))
-
-
-def _own_hour(ctx: InsightContext, key: str) -> Optional[Tuple[int, str, Dict[str, Any]]]:
-    """个人版 24 小时分布：他自己最吵的那个小时。"""
-
-    vector = ctx.hour_vector(key)
-    peak, value = argmax(vector)
-    if not value:
-        return None
-    text = "%02d 点 · 共 %d 条" % (peak, sum(vector))
-    return int(value), text, {"hour": peak, "total": int(sum(vector))}
-
-
-def _own_weekday(ctx: InsightContext, key: str) -> Optional[Tuple[int, str, Dict[str, Any]]]:
-    """个人版 7 星期分布：他自己最吵的那个星期几。"""
-
-    names = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-    vector = ctx.weekday_vector(key)
-    peak, value = argmax(vector)
-    if not value:
-        return None
-    text = "%s · 共 %d 条" % (names[peak], sum(vector))
-    return int(value), text, {"weekday": peak, "total": int(sum(vector))}
-
-
-def _own_month(ctx: InsightContext, key: str) -> Optional[Tuple[int, str, Dict[str, Any]]]:
-    """个人版 12 月分布：他自己最吵的那个月。"""
-
-    vector = ctx.month_vector(key)
-    peak, value = argmax(vector)
-    if not value:
-        return None
-    text = "%02d 月 · 共 %d 条" % (peak + 1, sum(vector))
-    return int(value), text, {"month": peak + 1, "total": int(sum(vector))}
-
-
-@register_item('time.early')
-def _early(ctx: InsightContext, out) -> None:
-    """5–8 点发言占比：看谁起得早。"""
-
-    floor = sample_min(ctx)
-    scored: Dict[str, Any] = {}
-    for key, bucket in ctx.per.items():
-        if bucket.count < floor:
-            continue
-        vector = ctx.hour_vector(key)
-        if not vector:
-            continue
-        early = sum(vector[5:8])
-        scored[key] = ratio(early, bucket.count)
-    write_people(ctx, out, scored, fmt=pct, min_n=floor)
-    positive = sum(value > 0 for value in scored.values())
-    if not positive:
-        return None
-    total_early = sum(sum(ctx.hour_vector(key)[5:8]) for key in ctx.per)
-    share = ratio(total_early, ctx.total)
-    out.facts("main",
-        note="全群 5–8 点的消息占 %.1f%%（发言少于 %d 条的人不判定）" % (share * 100.0, floor),
-        total=positive,
-    )

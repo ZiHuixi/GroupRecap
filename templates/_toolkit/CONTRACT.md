@@ -2,6 +2,8 @@
 
 本文件说明作者接口；可执行来源为 `app/compose/`、`app/view/`、`app/deliver/`。具体分析字段通过 `python tools/theme.py catalog` 从声明生成，不在这里复制一份固定清单。
 
+已迁移的配方及其共享指标见 [RECIPES.md](RECIPES.md)。目录同时提供 `metrics` 与逐项 `recipe`，用于核对公式和复用关系；实际绑定仍使用具名输出。没有 `recipe` 的项目尚未切换到声明式配方执行。
+
 ## 清单与入口
 
 `manifest.json` 的字段为 `id / name / description / tagline / default / theme / page / entry / assets / modules / slotModules / groups / defaultPlan / personalPlan / motions / defaultMotion / aiSlots`。模块可声明命名 AI 文案槽位，见 [AI.md](AI.md)。`page` 为正数 `{width,height}`，通常 390×844。entry 为 `{document,styles:[...],scripts:[...]}`，都使用主题内相对路径。

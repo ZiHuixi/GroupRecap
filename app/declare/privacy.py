@@ -29,6 +29,8 @@ class PrivacySchema:
             return "precise_time"
         if field in ("uin",):
             return "account"
+        if field == "imageUrl":
+            return "remote_media"
         if field in ("pid", "topSenderPid", "sourcePid", "targetPid", "partnerPid", "sender_key",
                      "like", "partner", "target", "to", "from", "a", "b", "topSender", "with", "key"):
             return "person_ref"

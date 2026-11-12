@@ -1,4 +1,4 @@
-# 207 项当前计算方法
+# 203 项当前计算方法
 
 本文描述当前代码，包含已知缺陷，**不是重做后的目标公式**。逐项参数与 A/B/C 实际输出见离线清单；真实词句与输出节选仅生成到本地 `tools/out/analysis-audit/explained.html`。
 
@@ -704,12 +704,6 @@ QQ face按频次降序，将前3名、4–10名、其余的出现次数作为群
 
 实现：[app/measure/domains/pack.py:153](../app/measure/domains/pack.py#L153) · `_top()`。
 
-## pack.reuse · 表情包复用率
-
-按每张贴纸MD5发送次数分1、2–5、6–20、21+桶计图种数；facts给总次数÷种数和一次性图种份额。个人v=(个人发送次数−个人不同MD5种数)÷个人发送次数，x另列用过≥2次的图种数。
-
-实现：[app/measure/domains/pack.py:164](../app/measure/domains/pack.py#L164) · `_reuse()`。
-
 ## pack.solo · 独占表情包
 
 每张贴纸MD5只由一个成员用过时归给该成员，按人累计这类图的种数；不证明原创。
@@ -775,12 +769,6 @@ QQ face按频次降序，将前3名、4–10名、其余的出现次数作为群
 长梗通道先清URL/长ASCII，再归一正文（NFKC、去emoji/标点、小写、去部分尾词），从整句和相邻多token串产候选。统计次数n、人数U、跨度h、出现天数D、整句/句尾份额与凝固度；评分=log2(1+n)×log2(1+U)×[1+log2(1+h)/4+log2(1+D)/4]×固定度²，再做子串抑制及模板/接龙/通用短语/梗/长尾规则分类。本项仅保留梗/通用短语，群级v是次数（不是评分）；个人原正文子串匹配取最常候选的消息命中数。
 
 实现：[app/measure/domains/meme.py:67](../app/measure/domains/meme.py#L67) · `_hot()`。
-
-## meme.long · 长梗榜
-
-在meme.hot同类候选上再加长度≥本项阈值；群级v为出现次数，个人v为最常用长候选的消息命中数；默认可能完全相同。
-
-实现：[app/measure/domains/meme.py:78](../app/measure/domains/meme.py#L78) · `_long()`。
 
 ## meme.repeat · 复读榜
 
@@ -859,12 +847,6 @@ QQ face按频次降序，将前3名、4–10名、其余的出现次数作为群
 行为向量含总量/均长/视觉比/表情比/夜间比/引用比/@比/链接比/活跃天数，按参考人群均值标准差归一后算欧氏距离；群级限前N，个人候选更宽，距离越小越像。
 
 实现：[app/measure/domains/person.py:85](../app/measure/domains/person.py#L85) · `_twin()`。
-
-## person.robotLike · 最像机器人
-
-个人所有消息正文strip后摘要去重，v=1−不同正文数÷总消息数；与rec.repetitive相同，空正文也共用一个摘要。
-
-实现：[app/measure/domains/person.py:155](../app/measure/domains/person.py#L155) · `_robot_like()`。
 
 ## person.rename · 改名史
 
@@ -1021,12 +1003,6 @@ QQ face按频次降序，将前3名、4–10名、其余的出现次数作为群
 个人(普通图片+贴纸+QQ表情+商城表情)元素次数÷个人所有消息数；不含Unicode emoji，一条多元素可使比例>1。达到max(5,自适应门槛)才比较；不是含图消息条数占比，也不是字节比例。
 
 实现：[app/measure/domains/cmp.py:114](../app/measure/domains/cmp.py#L114) · `_image_text_ratio()`。
-
-## cmp.dayNight · 昼夜比
-
-个人夜间消息÷个人总条数，与time.night默认相同，但本项参数独立；展示可转换为白/夜占比。
-
-实现：[app/measure/domains/cmp.py:141](../app/measure/domains/cmp.py#L141) · `_day_night()`。
 
 ## cmp.monthlyChampion · 月度冠军
 

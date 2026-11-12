@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Callable, Mapping
 
 from ..declare.analysis import fingerprint, validate_cell
@@ -10,6 +10,8 @@ from ..declare.params import effective_values
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.sources import SOURCES, effective_keys, source_order
 from ..declare.schemas import validate_measure
+from ..declare.recipes import RECIPES
+from ..declare.metrics import METRICS
 from .emit import Emit
 
 
@@ -102,7 +104,10 @@ class Engine:
             result = {"computeRevision": item.computeRevision, "outputRevisions": revisions}
             try:
                 signatures = self.graph.signatures(item.sources, params[key], input_fingerprint)
+                recipe = RECIPES.get(key)
                 signature = fingerprint({"item": key, "revision": item.computeRevision,
+                    "recipe": asdict(recipe) if recipe else None,
+                    "metric": asdict(METRICS[recipe.metric]) if recipe else None,
                     "outputs": revisions, "input": input_fingerprint, "params": params[key],
                     "sources": {name: signatures[name] for name in item.sources},
                     "roster": roster})

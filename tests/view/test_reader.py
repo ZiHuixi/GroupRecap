@@ -19,7 +19,7 @@ def test_reader_matches_personal_values_and_full_population_ranks_without_mutati
     analysis = sample()
     before = deepcopy(analysis)
     outputs = reader(analysis)['outputs']
-    assert len(outputs) == 165
+    assert len(outputs) == 161
     for member in analysis['roster']:
         view = personal(analysis, member['pid'])
         for source, spec in outputs.items():

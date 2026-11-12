@@ -39,45 +39,15 @@ def _events(ctx: InsightContext) -> List[Tuple[str, str, int, int]]:
     计数口径要与 sticker_count 一致）。
     """
 
-    cached = ctx._cache.get("pack.events")
-    if cached is not None:
-        return cached
-    events: List[Tuple[str, str, int, int]] = []
-    for msg in ctx.messages:
-        if not msg.sticker_count:
-            continue
-        key = ctx.identity.key_of(msg.sender)
-        for resource in msg.resources:
-            if resource.kind != "image" or resource.subtype != "sticker":
-                continue
-            md5 = str(resource.md5 or "")
-            if not md5:
-                continue
-            events.append((md5, key, int(msg.timestamp_ms), int(resource.size or 0)))
-    ctx._cache["pack.events"] = events
-    return events
+    return ctx.resource_facts.sticker_events
 
 
 def _per_md5(ctx: InsightContext) -> Dict[str, Dict[str, Any]]:
-    """按 md5 聚合：次数 / 用过的人 / 首次时间 / 体积。"""
-
-    cached = ctx._cache.get("pack.per_md5")
-    if cached is not None:
-        return cached
-    per: Dict[str, Dict[str, Any]] = {}
-    for md5, key, ts, size in _events(ctx):
-        item = per.get(md5)
-        if item is None:
-            item = per[md5] = {"count": 0, "keys": set(), "first": ts, "size": size}
-        item["count"] += 1
-        if key:
-            item["keys"].add(key)
-        if ts < item["first"]:
-            item["first"] = ts
-        if size > item["size"]:
-            item["size"] = size
-    ctx._cache["pack.per_md5"] = per
-    return per
+    if "pack.per_md5" not in ctx._cache:
+        ctx._cache["pack.per_md5"] = {
+            key: {"count": row.count, "keys": row.people, "first": row.first_ts, "size": row.size, "urls": row.urls}
+            for key, row in ctx.resource_facts.stickers.items()}
+    return ctx._cache["pack.per_md5"]
 
 
 def _per_key(ctx: InsightContext) -> Dict[str, Dict[str, Any]]:
@@ -148,33 +118,6 @@ def _people(ctx: InsightContext, out) -> None:
     single = sum(1 for value in counts if value == 1)
     out.facts("main", note="%d 人用过表情包；最多 %d 张、中位 %.0f 张、%d 人只有 1 张"
         % (len(counts), counts[0], mid, single), total=positive_count)
-
-
-@register_item('pack.top')
-def _top(ctx: InsightContext, out) -> None:
-    write_projection(ctx, out, lambda pid: _own_top(ctx, pid), unit="次")
-    inventory = _per_md5(ctx)
-    for md5, item in inventory.items():
-        out.group("main", md5, v=item["count"], x={"label": md5[:8], "users": len(item["keys"]),
-                  "members": sorted(item["keys"]), "bytes": item["size"], "first_ts": item["first"]})
-    if inventory:
-        out.facts("main", note="按图片 md5 去重后计数；label 是 md5 前 8 位（导出里没有表情包文件名）", total=len(inventory))
-
-
-@register_item('pack.reuse')
-def _reuse(ctx: InsightContext, out) -> None:
-    write_projection(ctx, out, lambda pid: _own_reuse(ctx, pid), unit="张")
-    inventory = _per_md5(ctx)
-    if not inventory:
-        return
-    distinct, total = len(inventory), sum(item["count"] for item in inventory.values())
-    for key, label, lower, upper in (("once", "只发过 1 次", 1, 1), ("few", "2–5 次", 2, 5),
-                                    ("many", "6–20 次", 6, 20), ("over20", "21 次以上", 21, None)):
-        count = sum(lower <= item["count"] and (upper is None or item["count"] <= upper) for item in inventory.values())
-        out.group("main", key, v=count, x={"label": label})
-    once = sum(item["count"] == 1 for item in inventory.values())
-    out.facts("main", note="%d 张不同的表情包被发了 %d 次，平均每张 %.2f 次；只发过一次的占 %.1f%%"
-              % (distinct, total, total/distinct, ratio(once, distinct)*100))
 
 
 @register_item('pack.solo')
@@ -323,42 +266,6 @@ def _space(ctx: InsightContext, out) -> None:
 # 期 2（Task 11）：这四项是「群形状」项，个人版一律取「他自己那一份」的
 # 一个可排序标量进 v、一句短文案进 d、少量标识符进 x —— 向量本身绝不进 x，
 # 否则 2000 人的切片会被撑爆（spec §6.1 实测：一格只能摊到 0.84 B）。
-
-
-def _own_top(ctx: InsightContext, key: str) -> Optional[Tuple[float, str, Dict[str, Any], int]]:
-    """他自己最常用的那张表情包：v=这张的次数，d=md5 前 8 位。"""
-
-    item = _per_key(ctx).get(key)
-    if item is None or not item["md5"]:
-        return 0.0, "", None, 0
-    md5, count = item["md5"].most_common(1)[0]
-    total = int(item["count"])
-    return (
-        float(count),
-        "%s · %d 次" % (md5[:8], count),
-        {"md5": md5[:8], "distinct": len(item["md5"]), "total": total},
-        total,
-    )
-
-
-def _own_reuse(
-    ctx: InsightContext, key: str
-) -> Optional[Tuple[float, str, Dict[str, Any], int]]:
-    """他自己的复用率：发过的次数里有多少落在「不止一次」的那几张上。"""
-
-    item = _per_key(ctx).get(key)
-    if item is None or not item["md5"]:
-        return 0.0, "", None, 0
-    total = int(item["count"])
-    distinct = len(item["md5"])
-    repeated = sum(1 for count in item["md5"].values() if count >= 2)
-    value = ratio(float(total - distinct), float(total)) if total else 0.0
-    return (
-        round(value, 4),
-        "%d 张里 %d 张复用（%.0f%%）" % (distinct, repeated, value * 100.0),
-        {"distinct": distinct, "repeated": repeated, "total": total},
-        total,
-    )
 
 
 def _own_spread(

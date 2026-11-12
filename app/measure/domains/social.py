@@ -207,24 +207,6 @@ def _arrow(ctx: InsightContext, out) -> None:
         out.facts("main", note="单向 ≥10 次、反向 0 次；共 %d 对" % matched)
 
 
-@register_item('social.repeatFaction')
-def _repeat_faction(ctx: InsightContext, out) -> None:
-    """按稳定成员标识计算复读共同参与关系。"""
-    write_projection(ctx, out, lambda key: _own_repeat_faction(ctx, key), unit="段")
-    pairs: Counter = Counter()
-    members = set()
-    for event in repeat_events(ctx):
-        keys = sorted(set(event.participant_keys))
-        members.update(keys)
-        for position, left in enumerate(keys):
-            for right in keys[position + 1:]:
-                pairs[(left, right)] += 1
-    for (left, right), value in pairs.items():
-        out.group("main", _relation_key(left, right), v=value, x={"a": left, "b": right})
-    if pairs:
-        out.facts("main", note="同一段复读里出现过的两个人计一次；共 %d 组、%d 人参与" % (len(pairs), len(members)))
-
-
 def _relation_key(source, target):
     value = json.dumps([source, target], ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(value.encode("utf8")).hexdigest()[:24]
@@ -550,32 +532,6 @@ def _own_arrow(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[st
     label = "对 %s 单向 %d 次" % (ctx.name_of(best_target), best_value)
     extra = {"target": best_target, "targetName": ctx.name_of(best_target)}
     return (best_value, label, extra, best_value)
-
-
-def _own_repeat_faction(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[str], Optional[Dict[str, Any]], Optional[int]]]:
-    """个人版：他自己参与过多少段复读（同一段只计一次）。"""
-
-    events = repeat_events(ctx)
-    if not events:
-        return (0, "", None, 0)
-    joined = 0
-    partners: Counter = Counter()
-    for event in events:
-        people = list(event.participant_keys)
-        if key not in people:
-            #: 起头的人不在 participants 里也算参与 —— 他确实是这一段的一员。
-            if getattr(event, "initiator_key", "") != key:
-                continue
-        joined += 1
-        for other in people:
-            if other != key:
-                partners[other] += 1
-    if not joined:
-        return (0, "", None, 0)
-    label = "参与复读 %d 段" % joined
-    if partners:
-        label += "，最常和 %s" % ctx.name_of(partners.most_common(1)[0][0])
-    return (joined, label, {"events": joined}, joined)
 
 
 def _own_interact_verbs(ctx: InsightContext, key: str) -> Optional[Tuple[Any, Optional[str], Optional[Dict[str, Any]], Optional[int]]]:

@@ -64,9 +64,7 @@ def _app_of(url: str) -> str:
 def _iter_resources(ctx: InsightContext):
     """遍历「(消息序号, 资源)」。"""
 
-    for index, msg in enumerate(ctx.messages):
-        for resource in msg.resources:
-            yield index, resource
+    yield from ctx.resource_facts.occurrences
 
 
 def _image_total(ctx: InsightContext) -> int:
@@ -94,17 +92,9 @@ def _hot_image(ctx: InsightContext, out) -> None:
 def _space(ctx: InsightContext, out) -> None:
     """按人算存储占用。"""
 
-    sizes: Counter = Counter()
-    kinds: Counter = Counter()
-    total = 0
-    for index, resource in _iter_resources(ctx):
-        if resource.size <= 0:
-            continue
-        key = ctx.keys[index]
-        total += resource.size
-        kinds[resource.kind] += resource.size
-        if key:
-            sizes[key] += resource.size
+    sizes = Counter(ctx.resource_facts.person_bytes)
+    kinds = Counter(ctx.resource_facts.kind_bytes)
+    total = sum(kinds.values())
     if not total:
         write_unavailable(ctx, out)
         return
