@@ -30,7 +30,7 @@ def test_upload_reanalysis_and_read_views(tmp_path):
         first = response.json()
         first_id = first["analysisId"]
         assert "version" not in first
-        assert len(first["results"]) == 207
+        assert len(first["results"]) == 203
         assert all(value["status"] == "ok" for value in first["results"].values())
         assert (root / "analyses" / (first_id + ".json")).exists()
         assert not list((root / "reports").glob("*.json"))
@@ -55,7 +55,7 @@ def test_upload_reanalysis_and_read_views(tmp_path):
         assert person.status_code == 200
         person_view = person.json()
         assert "main" in person_view["cells"]["msg.count"]
-        assert len(person_view["items"]) == 165
+        assert len(person_view["items"]) == 161
         assert person_view["items"][0]["itemId"] == "time.rhythm"
         assert all({"itemId", "outputId", "domainName", "sort", "minN"} <= set(row)
                    for row in person_view["items"])
@@ -132,7 +132,7 @@ def test_upload_configuration_catalog_seeds_each_item_independently(tmp_path):
         assert response.status_code == 200, response.text
         snapshot = response.json()
         assert snapshot["params"]["time.night"]["night.start_hour"] == 1
-        assert snapshot["params"]["cmp.dayNight"]["night.start_hour"] == 0
+        assert snapshot["params"]["life.cohort"]["night.start_hour"] == 0
         assert all(not key.startswith("filters.") for values in snapshot["params"].values() for key in values)
         assert snapshot["provenance"]["inputSettings"] == configuration["inputSettings"]
 
@@ -485,7 +485,7 @@ def test_member_addressing_uses_one_personal_contract_and_local_dictionary_seeds
             card = client.get(f'/api/analysis/{analysis_id}/members/{target["address"]}')
             assert card.status_code == 200, card.text
             view = card.json()
-            assert view["person"]["pid"] == target["pid"] and len(view["items"]) == 165
+            assert view["person"]["pid"] == target["pid"] and len(view["items"]) == 161
             assert view["cells"]["msg.count"]["main"]["v"] == member["messages"]
             lookup = client.post(f"/api/analysis/{analysis_id}/members/lookup", json={"uin": member["address"]})
             assert lookup.status_code == (400 if mode == "key" else 200)

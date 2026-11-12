@@ -123,7 +123,7 @@
     var list=p.rows || [];if(!list.length)return false;
     var first=list.find(function(r){return r.vector || r.counts || r.bins || r.buckets || r.axes;});if(!first)return false;
     var hero=selectedHero(parent),selector=E('select','member-select');selector.setAttribute('aria-label','选择成员');list.forEach(function(r,i){var option=E('option','',title(r));option.value=i;A(selector,option);});A(parent,selector);var ctl;
-    function payload(row){var value=row.vector || row.counts || row.bins || row.buckets || row.axes;var category=cfg.itemId==='word.punctPersona'?['，','。','！','？','、','；','：','…','～','—','（','）','“','”','《','》','·']:null;var series=Array.isArray(value)?value.map(function(v,i){return typeof v==='object'?{name:svgText(v.label || v.key || i),value:v.value}:{name:category?category[i]:String(i),value:v};}):Object.entries(value || {}).map(function(pair){return {name:pair[0],value:pair[1]};});return series.filter(function(r){return number(r.value);});}
+    function payload(row){var value=row.vector || row.counts || row.bins || row.buckets || row.axes;var category=row.labels || (cfg.itemId==='word.punctPersona'?['，','。','！','？','、','；','：','…','～','—','（','）','“','”','《','》','·']:null);var series=Array.isArray(value)?value.map(function(v,i){return typeof v==='object'?{name:svgText(v.label || v.key || i),value:v.value}:{name:category?category[i]:String(i),value:v};}):Object.entries(value || {}).map(function(pair){return {name:pair[0],value:pair[1]};});return series.filter(function(r){return number(r.value);});}
     function opts(row){var values=payload(row);if(values.length<=8 && values.length>=3 && values.every(function(v){return v.value>=0;}))return {xAxis:[],yAxis:[],radar:{indicator:values.map(function(v){return {name:v.name,max:Math.max.apply(null,[1].concat(values.map(function(r){return r.value;})))*1.1};}),radius:'65%',axisName:{fontSize:11},splitArea:{areaStyle:{color:['#f7f9fd','#fff']}},splitLine:{lineStyle:{color:'#e2e9f3'}}},series:[{type:'radar',data:[{value:values.map(function(v){return v.value;}),name:svgText(title(row))}],areaStyle:{opacity:.2},symbolSize:6,lineStyle:{width:2}}]};return {radar:[],grid:{left:42,right:15,top:20,bottom:35},xAxis:{type:'category',data:values.map(function(v){return v.name;}),axisLabel:{fontSize:10,interval:Math.max(0,Math.floor(values.length/8)-1)}},yAxis:{type:'value',splitNumber:3,axisLabel:{fontSize:10},splitLine:{lineStyle:{color:'#edf1f7'}}},series:[{type:'line',data:values.map(function(v){return v.value;}),areaStyle:{opacity:.12},showSymbol:false,lineStyle:{width:2}}]};}
     hero('你正在查看',title(first),metric(first));ctl=chart(parent,opts(first),{kind:'profile',className:'profile-chart'});selector.value=String(list.indexOf(first));selector.onchange=function(){var row=list[Number(selector.value)];hero('你正在查看',title(row),metric(row));ctl.set(opts(row));};hint(parent,'切换成员比较形态 · 点按图形查看特征值');return true;
   }
@@ -179,7 +179,19 @@
     var list=rows(p).filter(function(r){return number(r.value)&&!r.state;});if(!list.length)return false;var tickets=E('div','streak-tickets');
     list.forEach(function(row){var card=E('article','streak-ticket'),head=E('div','passport-head');A(head,env.avatar(row),E('strong','',title(row)),E('b','',metric(row)));A(card,head);if(number(row.longest)){var blocks=E('div','streak-blocks');blocks.setAttribute('aria-hidden','true');for(var i=0;i<Math.min(24,row.longest);i++)A(blocks,E('i'));A(card,blocks,E('p','interaction-hint','最长连续 '+row.longest+' 条'+(row.longest>24?' · 图中最多显示 24 格':'')));}A(tickets,card);});A(parent,tickets);return true;
   }
+  function stickerGallery(p,parent){
+    var gallery=E('div','sticker-gallery');
+    rows(p).forEach(function(row,index){
+      var card=E('button','sticker-card'),frame=E('span','sticker-frame'),url=String(row.imageUrl || '');card.type='button';
+      function picture(target){var img=E('img');img.alt='表情包 '+(index+1);img.loading='lazy';img.referrerPolicy='no-referrer';img.src=url;img.onerror=function(){target.textContent='图片链接已失效';};A(target,img);}
+      if(/^https?:\/\//i.test(url))picture(frame);else frame.textContent='导出中没有图片链接';
+      A(card,frame,E('strong','','#'+(row.rank || index+1)+' · '+String(row.display || row.value || 0)),E('span','muted',row.users===undefined?'你的常用表情包':row.users+' 人用过'));
+      if(/^https?:\/\//i.test(url)){card.setAttribute('aria-label','放大表情包 '+(index+1));card.onclick=function(){var dialog=E('dialog','sticker-dialog'),close=E('button','','关闭'),large=E('div','sticker-large');close.type='button';close.onclick=function(){dialog.close();dialog.remove();};picture(large);A(dialog,close,large);A(parent,dialog);dialog.oncancel=function(){dialog.remove();};dialog.showModal();};}else card.disabled=true;
+      A(gallery,card);
+    });A(parent,gallery);return true;
+  }
   function render(p,parent,cfg,opt,env){
+    if(cfg.itemId==='pack.top')return stickerGallery(Object.assign({},p,{rows:rows(p).slice(0,Math.min(30,Math.max(1,Number(opt.visibleCount)||6)))}),parent);
     if(!lib)return false;
     if(p.prim==='rank' || p.prim==='person'){var count=Math.min(30,Math.max(1,Math.round(Number(opt.visibleCount)||(parent.closest('.slot')?3:6))));cfg=Object.assign({},cfg,{visibleCount:count});p=Object.assign({},p,{rows:rows(p).slice(0,count)});}
     if(opt && opt.density==='compact')parent.classList.add('compact-charts');

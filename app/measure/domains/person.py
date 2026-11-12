@@ -152,30 +152,6 @@ def _twin(ctx: InsightContext, out) -> None:
     out.facts("main", note=note, referencePeople=keys, means=means, deviations=deviations)
 
 
-@register_item('person.robotLike')
-def _robot_like(ctx: InsightContext, out) -> None:
-    """发言规律得像定时任务的人。"""
-
-    floor = max(5, sample_min(ctx))
-    ctx.declare_floor(floor)
-    distinct: Dict[str, set] = defaultdict(set)
-    for index, msg in enumerate(ctx.messages):
-        key = ctx.keys[index]
-        if key:
-            distinct[key].add(_digest(msg.text.strip()))
-    scored: Dict[str, float] = {}
-    for key, bucket in ctx.per.items():
-        if bucket.count < floor:
-            continue
-        scored[key] = 1.0 - ratio(len(distinct.get(key) or ()), bucket.count)
-    if not scored:
-        write_unavailable(ctx, out)
-        return
-    write_people(ctx, out, scored, unit="%", fmt=lambda value: "%.1f%%" % (value * 100.0), min_n=floor)
-    note = "用「重复率」当代理：正文几乎不变的账号最像机器人；只算发言 ≥%d 条的人" % floor
-    out.facts("main", note=note, total=len(scored))
-
-
 @register_item('person.rename')
 def _rename(ctx: InsightContext, out) -> None:
     values, details = {}, {}

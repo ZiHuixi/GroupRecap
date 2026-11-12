@@ -115,7 +115,7 @@
       if(kind==='fact'){
         var cfg=window.STANDARD_ADAPTATIONS[instance.source]||{},s=chapter('fact','','',''),row=cell(instance.source);
         fact(s,instance.source,instance.options.title,'');
-        if(valid(row))chart(s,{prim:'person',rows:[row]},Object.assign({},cfg,{personal:true}));
+        if(valid(row))chart(s,{prim:'person',rows:[row]},Object.assign({},cfg,{itemId:instance.source.split('::')[0],personal:true}));
       }else if(renderers[kind])renderers[kind]();
       var node=mount.firstElementChild||E('article','module personal-chapter');
       var h=node.querySelector('h2');if(h)h.textContent=instance.options.title||h.textContent;

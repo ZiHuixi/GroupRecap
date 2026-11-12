@@ -12,7 +12,7 @@ def test_personal_values_vectors_and_rankings_derive_from_facts(tmp_path):
     before = deepcopy(snapshot)
     for member in snapshot["roster"]:
         view = personal(snapshot, member["pid"])
-        assert len(view["items"]) == 165
+        assert len(view["items"]) == 161
         assert len(view["shape"]["hour"]) == 24 and len(view["shape"]["week"]) == 7
         for spec in view["items"]:
             original = snapshot["measures"][spec["itemId"]][spec["outputId"]]["rows"].get(member["pid"], {})
@@ -30,5 +30,5 @@ def test_uncomputed_items_remain_explicit_in_personal_view():
     data = {"analysisId": "partial", "addressing": "uin", "roster": [{"pid": "a", "address": "a", "name": "A", "messages": 0}],
             "group": {}, "measures": {}, "results": {}}
     view = personal(data, "a")
-    assert len(view["items"]) == 165
+    assert len(view["items"]) == 161
     assert all(cell["state"] == "not_computed" for outputs in view["cells"].values() for cell in outputs.values())

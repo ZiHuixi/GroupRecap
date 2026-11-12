@@ -18,7 +18,7 @@ def test_catalog_import_does_not_load_algorithms():
 
 
 def test_all_declared_items_have_valid_parameters_and_main_output():
-    assert len(ITEMS_BY_ID) == 207
+    assert len(ITEMS_BY_ID) == 203
     for item in ITEMS:
         assert "main" in item.outputs
         effective_values(effective_keys(item))
@@ -48,4 +48,4 @@ def test_fingerprint_ignores_mapping_insertion_order():
 def test_joint_night_and_sample_validation():
     with pytest.raises(ValueError):
         effective_values(("night.start_hour", "night.end_hour"), changes={"night.start_hour": 4, "night.end_hour": 4})
-    assert len(ITEMS) == 207
+    assert len(ITEMS) == 203

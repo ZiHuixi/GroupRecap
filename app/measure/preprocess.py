@@ -3,14 +3,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from collections import Counter
+from copy import copy
 
 from .options import options_for
 from ..declare.input_settings import input_settings as normalize_input_settings
 from ..ingest.filters import apply_filters, FilterRules
 from .context import InsightContext
+from .datasets.temporal import TemporalDataset
+from .datasets.resources import ResourceDataset
+from .datasets.repeats import RepeatDataset
 from .engine import SourceGraph
+from .metrics import MetricStore
 from .toolkit.chains import ChainOptions, CollapseOptions, collapse_repeats, detect_chains
-from .toolkit.extra import ExtraBoards, compute_resource_stats
+from .toolkit.extra import ExtraBoards, RESOURCE_LABELS
 from .toolkit.memes import MemeOptions, build_stage1, mine_memes_cached
 from .toolkit.repeat import RepeatOptions, detect_repeats
 from .toolkit.segment import SegmentOptions, Segmenter, load_stopwords
@@ -53,15 +58,20 @@ class Preprocessing:
                        and (not self.input_settings["endMs"] or m.timestamp_ms <= self.input_settings["endMs"])]
         self._messages = None
         self._member_scope = None
+        self._activity = None
+        self.metrics = MetricStore()
         self.graph = SourceGraph({
-            "messages": self.messages, "texts": self.texts,
+            "messages": self.messages, "temporal": self.temporal, "resource_facts": self.resource_facts, "texts": self.texts,
             "bot_population": self.bot_population,
             "known_words": self.segmenter, "tokens": self.tokens,
             "word_freq": self.words,
-            "chains": self.chains, "repeats": self.repeats,
+            "chains": self.chains, "repeats": self.repeats, "repeat_facts": self.repeat_facts,
             "memes": self.memes, "short_memes": self.short_memes,
             "numerics": self.numerics, "word_pairs": self.word_pairs,
-            "extras": lambda p, v: ExtraBoards(resource_stats=compute_resource_stats(p["messages"].kept)),
+            "extras": lambda p, v: ExtraBoards(resource_stats={kind: {
+                "label": RESOURCE_LABELS.get(kind, kind), "count": count,
+                "mb": round(p["resource_facts"].kind_bytes[kind] / 1048576, 1)}
+                for kind, count in p["resource_facts"].kind_counts.items()}),
             "export": lambda p, v: self.export,
             "filter_stats": lambda p, v: p["messages"].stats,
             "scoped": lambda p, v: self.scoped,
@@ -77,6 +87,12 @@ class Preprocessing:
         kept, stats = apply_filters(self.scoped, self.identity, rules)
         self._messages = Messages(list(kept), stats, tuple(stats.bots))
         return self._messages
+
+    def temporal(self, parents, values):
+        return TemporalDataset.build(parents["messages"].kept, self.identity.key_of)
+
+    def resource_facts(self, parents, values):
+        return ResourceDataset.build(parents["messages"].kept, self.identity.key_of)
 
     def texts(self, parents, values):
         return [m.text for m in parents["messages"].kept if m.text]
@@ -138,6 +154,9 @@ class Preprocessing:
     def repeats(self, parents, values):
         return detect_repeats(parents["messages"].kept, options=options_for("repeat", RepeatOptions, values),
                               key_of=self.identity.key_of, name_of=self.identity.name_of, retain_all=True)
+
+    def repeat_facts(self, parents, values):
+        return RepeatDataset.build(parents["repeats"])
 
     def memes(self, parents, values):
         segmenter = parents["known_words"]
@@ -210,18 +229,34 @@ class Preprocessing:
         bundle = sources["messages"]
         tokens = sources.get("tokens")
         mining = sources.get("word_freq")
-        optional = {key: sources.get(key) for key in ("chains", "repeats", "extras", "memes", "short_memes", "numerics", "word_pairs")}
-        stamps = [m.timestamp_ms for m in self.export.messages]
-        identity, events, excluded = self.member_scope()
-        return InsightContext(bundle.kept, identity, raw_identity=self.identity,
-            texts=tokens.texts if tokens else sources.get("texts"), tokens=tokens.tokens if tokens else None,
-            word_freq=mining.raw.word_freq if mining else None,
-            known_words=tokens.segmenter.known_words if tokens else sources["known_words"].known_words if "known_words" in sources else None,
-            all_messages=self.export.messages, events=events, scoped=self.scoped, export=self.export, filter_stats=bundle.stats,
-            bot_keys=[bot.key for bot in bundle.bots], bot_senders=bundle.bots,
-            bot_population=sources.get("bot_population"),
-            hidden_keys=tuple(excluded),
-            start_ms=self.input_settings["startMs"] or min(stamps, default=0),
-            end_ms=self.input_settings["endMs"] or max(stamps, default=0),
-            params=context.params, **optional)
+        optional = {key: sources.get(key) for key in ("chains", "repeats", "repeat_facts", "resource_facts", "extras", "memes", "short_memes", "numerics", "word_pairs")}
+        optional["temporal"] = sources.get("temporal")
+        if self._activity is None:
+            stamps = [m.timestamp_ms for m in self.export.messages]
+            identity, events, excluded = self.member_scope()
+            self._activity = InsightContext(bundle.kept, identity, raw_identity=self.identity,
+                all_messages=self.export.messages, events=events, scoped=self.scoped, export=self.export,
+                filter_stats=bundle.stats, bot_keys=[bot.key for bot in bundle.bots], bot_senders=bundle.bots,
+                hidden_keys=tuple(excluded),
+                start_ms=self.input_settings["startMs"] or min(stamps, default=0),
+                end_ms=self.input_settings["endMs"] or max(stamps, default=0))
+        # Message/member scope is report-wide. Share its indices, but isolate
+        # recipe options, mutable buckets, floors and scratch computations.
+        ctx = copy(self._activity)
+        ctx._params = dict(context.params)
+        ctx._floors, ctx._cache = {}, {}
+        ctx.per = {key: replace(bucket) for key, bucket in self._activity.per.items()}
+        for key, bucket in ctx.per.items():
+            vector = ctx.hour_by_key[key]
+            bucket.nights = sum(count for hour, count in enumerate(vector) if ctx.in_night(hour))
+            bucket.mornings = sum(count for hour, count in enumerate(vector) if hour < 9 and not ctx.in_night(hour))
+        ctx.texts = tokens.texts if tokens else sources.get("texts")
+        ctx.tokens = tokens.tokens if tokens else None
+        ctx.word_freq = mining.raw.word_freq if mining else None
+        ctx.known_words = tokens.segmenter.known_words if tokens else sources["known_words"].known_words if "known_words" in sources else None
+        ctx.bot_population = sources.get("bot_population")
+        ctx.metrics = self.metrics
+        for name, value in optional.items():
+            setattr(ctx, name, value)
+        return ctx
 

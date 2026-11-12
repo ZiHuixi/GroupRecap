@@ -1,6 +1,6 @@
 # Agent 工作入口
 
-先读本文件与 [CONTRACT.md](CONTRACT.md)，再按 [GUIDE.md](GUIDE.md) 使用工具。最小实现看 `starter/`，完整适配与交互实现看 `../standard/`。
+先读本文件与 [CONTRACT.md](CONTRACT.md)、[RECIPES.md](RECIPES.md)，再按 [GUIDE.md](GUIDE.md) 使用工具。最小实现看 `starter/`，完整适配与交互实现看 `../standard/`。
 
 1. 继承用户已经明确的目标、设备、风格、默认内容与授权。仅在业务含义或影响结果的重要选择不明确时提问；普通排版、图形选择和可逆实现由你推进。用户要求“样板主题”也不代表默认展示全部输出。
 2. 读取现有清单与相关代码。运行 `catalog --item ...` 获取当前声明、字段、规则、参数和示例 payload；不要凭名称猜字段。全目录可用于规划覆盖面。

@@ -8,6 +8,8 @@ from app.declare.sources import effective_keys
 from app.declare.params import PARAMS
 from app.view.present import present
 from app.view.ops import capabilities
+from app.declare.metrics import METRICS
+from app.declare.recipes import RECIPES
 
 
 def catalog(analysis=None):
@@ -27,7 +29,8 @@ def catalog(analysis=None):
                 entry["computation"] = deepcopy(analysis.get("results", {}).get(item.id, {}))
             outputs[name] = entry
         rows.append({"id": item.id, "name": item.name, "description": item.desc,
+                     "recipe": asdict(RECIPES[item.id]) if item.id in RECIPES else None,
                      "domain": item.domain, "domainName": DOMAIN_NAMES[item.domain],
                      "outputs": outputs, "parameters": [asdict(PARAMS[key]) for key in effective_keys(item)]})
-    return {"items": rows, "capabilities": capabilities(),
+    return {"items": rows, "metrics": [asdict(metric) for metric in METRICS.values()], "capabilities": capabilities(),
             "counts": {"items": len(rows), "outputs": sum(len(row["outputs"]) for row in rows)}}

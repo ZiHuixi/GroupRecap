@@ -287,6 +287,8 @@ class InsightContext:
         "emoji",
         "chains",
         "repeats",
+        "repeat_facts",
+        "resource_facts",
         "extras",
         "start_ms",
         "end_ms",
@@ -329,6 +331,8 @@ class InsightContext:
         "short_memes",
         "numerics",
         "word_pairs",
+        "temporal",
+        "metrics",
         "scoped",
         "hidden_keys",
         "events",
@@ -350,6 +354,8 @@ class InsightContext:
         emoji: Optional[Mapping[str, Any]] = None,
         chains: Any = None,
         repeats: Any = None,
+        repeat_facts: Any = None,
+        resource_facts: Any = None,
         extras: Any = None,
         all_messages: Optional[Sequence[NormalizedMessage]] = None,
         known_words: Optional[Any] = None,
@@ -364,6 +370,7 @@ class InsightContext:
         short_memes: Any = None,
         numerics: Any = None,
         word_pairs: Any = None,
+        temporal: Any = None,
         scoped: Optional[Sequence[NormalizedMessage]] = None,
         hidden_keys: Sequence[str] = (),
         events: Optional[Sequence[NormalizedMessage]] = None,
@@ -384,6 +391,8 @@ class InsightContext:
         self.emoji = emoji
         self.chains = chains
         self.repeats = repeats
+        self.repeat_facts = repeat_facts
+        self.resource_facts = resource_facts
         self.extras = extras
         #: 被过滤规则判定为机器人的 key（`FilterStats.bots`）。机器人已被过滤出 kept，
         #: 所以「机器人 vs 人类」只能靠这份名单，`identity.senders[*].is_bot` 恒为 False。
@@ -403,6 +412,8 @@ class InsightContext:
         self.numerics = numerics
         #: 拼词建议（`mine_word_pairs` 的行）。word.pairs 直接用。
         self.word_pairs = word_pairs
+        self.temporal = temporal
+        self.metrics = None
         #: 时间窗内、但**尚未**按过滤规则裁过的全量消息（app/measure/analysis.py 的 scoped）。
         #: 撤回提示 / 互动动作 / 系统事件都是 system 消息，kept 里一条都没有，
         #: 但它们必须与正文吃同一个时间窗与剔除名单 —— 扫 all_messages 会让窗口外

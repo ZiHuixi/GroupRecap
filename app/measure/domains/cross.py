@@ -225,26 +225,6 @@ def _image_hour(ctx, out):
     out.facts("main", note="每条消息里平均带几张图")
 
 
-@register_item('cross.repeatNet')
-def _repeat_net(ctx, out):
-    edges, counts = Counter(), Counter()
-    for event in repeat_events(ctx):
-        participants = sorted({key for key in getattr(event, "participant_keys", ()) if key in out.roster})
-        if len(participants) < 2:
-            continue
-        counts.update(participants)
-        for left in range(len(participants)):
-            for right in range(left+1, len(participants)):
-                edges[participants[left], participants[right]] += 1
-    if not edges:
-        return
-    for key, count in counts.items():
-        out.group("main", key, v=count)
-    for (left, right), count in edges.items():
-        out.edge("main", fingerprint([left, right]), left, right, v=count)
-    out.facts("main", note="同一次复读里出现过的人两两计一条边；保留全部参与者")
-
-
 @register_item('cross.typeHour')
 def _type_hour(ctx, out):
     floor = max(5, sample_min(ctx))

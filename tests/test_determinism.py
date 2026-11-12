@@ -94,11 +94,11 @@ def test_表情包_id_用稳定哈希而不是内置_hash():
 
 
 
-def test_数据包覆盖全部_207_项():
-    """207 项分析项每一项都有 payload，否则主题开发看不出画法对不对。"""
+def test_数据包覆盖全部当前配方():
+    """当前每个分析配方都有 payload，否则主题开发看不出画法对不对。"""
 
     if not REPORT.exists():
         pytest.skip("数据包不在")
     data = json.loads(REPORT.read_text(encoding="utf-8"))
-    assert len(data["results"]) == 207
+    assert len(data["results"]) == 203
     assert all(row["status"] == "ok" for row in data["results"].values())

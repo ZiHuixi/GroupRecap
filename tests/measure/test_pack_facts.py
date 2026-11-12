@@ -44,7 +44,6 @@ def test_complete_propagation_counts_and_favorite_thresholds(tmp_path, monkeypat
     assert measures["pack.space"]["main"]["rows"]["."]["v"] == 21*(1234+2234)
     details = {row["key"]: row["cell"] for row in measures["pack.space"]["main"]["detail"]}
     assert details["unique"]["v"] == 21*2234
-    assert measures["pack.reuse"]["main"]["rows"]["few"]["v"] == 21
     assert not blocks(snapshot, items=["pack.favorite"])["blocks"]["pack.favorite"]["main"]["rows"]
     adjusted = session.run("lower-threshold", previous=snapshot, item_ids=items,
                            changes={"pack.favorite": {"threshold.pack.favorite_min": 1}})

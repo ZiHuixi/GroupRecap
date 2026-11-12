@@ -1,0 +1,78 @@
+"""Shared media facts used by resource, media and sticker views."""
+from collections import defaultdict
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Mapping
+
+from ...ingest.models import Resource
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceRecord:
+    key: str
+    count: int
+    people: tuple[str, ...]
+    size: int
+    first_ts: int
+    urls: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceDataset:
+    inventory: Mapping[str, ResourceRecord]
+    by_person: Mapping[str, Mapping[str, int]]
+    total: int
+    occurrences: tuple[tuple[int, Resource], ...]
+    sticker_events: tuple[tuple[str, str, int, int], ...]
+    stickers: Mapping[str, ResourceRecord]
+    person_bytes: Mapping[str, int]
+    kind_bytes: Mapping[str, int]
+    kind_counts: Mapping[str, int]
+
+    @classmethod
+    def build(cls, messages, key_of):
+        inventory = {}
+        people = defaultdict(lambda: defaultdict(int))
+        total = 0
+        occurrences, sticker_events = [], []
+        stickers, person_bytes, kind_bytes, kind_counts = {}, defaultdict(int), defaultdict(int), defaultdict(int)
+        for index, message in enumerate(messages):
+            person = key_of(message.sender)
+            for resource in message.resources:
+                total += 1
+                occurrences.append((index, resource))
+                size = max(0, int(resource.size or 0))
+                kind_bytes[resource.kind] += size
+                kind_counts[resource.kind] += 1
+                if person:
+                    person_bytes[person] += size
+                if resource.kind == "image" and resource.subtype == "sticker" and resource.md5:
+                    sticker_events.append((resource.md5, person, message.timestamp_ms, size))
+                    sticker = stickers.setdefault(resource.md5, {"count": 0, "people": set(), "size": 0, "first_ts": message.timestamp_ms, "urls": set()})
+                    sticker["count"] += 1
+                    if person:
+                        sticker["people"].add(person)
+                    sticker["size"] = max(sticker["size"], size)
+                    sticker["first_ts"] = min(sticker["first_ts"], message.timestamp_ms)
+                    if resource.url.startswith(("https://", "http://")):
+                        sticker["urls"].add(resource.url)
+                if not resource.md5:
+                    continue
+                key = resource.md5
+                row = inventory.setdefault(key, {"count": 0, "people": set(), "size": 0, "first_ts": message.timestamp_ms, "urls": set()})
+                row["count"] += 1
+                if person:
+                    row["people"].add(person)
+                    people[person][key] += 1
+                row["size"] = max(row["size"], int(resource.size or 0))
+                row["first_ts"] = min(row["first_ts"], message.timestamp_ms)
+                url = str(getattr(resource, "url", "") or "")
+                if url.startswith(("https://", "http://")):
+                    row["urls"].add(url)
+        frozen = {key: ResourceRecord(key, row["count"], tuple(sorted(row["people"])), row["size"], row["first_ts"], tuple(sorted(row["urls"]))) for key, row in inventory.items()}
+        sticker_rows = {key: ResourceRecord(key, row["count"], tuple(sorted(row["people"])), row["size"], row["first_ts"], tuple(sorted(row["urls"]))) for key, row in stickers.items()}
+        return cls(MappingProxyType(frozen), MappingProxyType({pid: MappingProxyType(dict(values)) for pid, values in people.items()}), total,
+                   tuple(occurrences), tuple(sticker_events), MappingProxyType(sticker_rows), MappingProxyType(dict(person_bytes)), MappingProxyType(dict(kind_bytes)), MappingProxyType(dict(kind_counts)))
+
+    def for_person(self, person):
+        return self.by_person.get(person, {})

@@ -75,16 +75,6 @@ def _hot(ctx: InsightContext, out) -> None:
                   note="共 %d 条候选，其中「梗」与「通用短语」%d 条" % (len(ctx.memes.candidates), len(shown)))
 
 
-@register_item('meme.long')
-def _long(ctx: InsightContext, out) -> None:
-    write_projection(ctx, out, lambda pid: _own_long(ctx, pid), unit="次")
-    threshold = ctx.param("threshold.meme.long_min_chars")
-    shown = [candidate for candidate in _shown_memes(ctx) if len(candidate.text) >= threshold]
-    _candidate_facts(out, shown)
-    if shown:
-        out.facts("main", note="≥%d 字的梗 %d 条（更短的在短梗通道里）" % (threshold, len(shown)), total=len(shown))
-
-
 @register_item('meme.short')
 def _short(ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_short(ctx, pid), unit="次")
@@ -264,13 +254,6 @@ def _own_hot(ctx: InsightContext, key: str):
     """梗榜个人版：候选梗里他自己说得最多的那一条。"""
 
     return _own_best_text(ctx, key, _shown_texts(ctx))
-
-
-def _own_long(ctx: InsightContext, key: str):
-    """长梗榜个人版：至少 4 字的候选梗里他自己说得最多的那一条。"""
-
-    texts = [text for text in _shown_texts(ctx) if len(text) >= ctx.param('threshold.meme.long_min_chars')]
-    return _own_best_text(ctx, key, texts)
 
 
 def _own_short(ctx: InsightContext, key: str):

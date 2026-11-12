@@ -91,6 +91,8 @@ def apply_analysis_privacy(analysis, policy, schemas):
         role = schema.role(field)
         identities = identities if identities is not None else {}
         if isinstance(node, str):
+            if role == "remote_media" and (hide_identity or hide_filename or hide_time):
+                return ""
             if role == "content":
                 return node
             if hide_filename and role == "filename":

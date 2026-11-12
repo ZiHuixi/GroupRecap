@@ -133,12 +133,15 @@ window.STANDARD_ADAPTATIONS = {
   },
   "time.night::main": {
     "title": "深夜份额",
-    "description": "0–5 点发言占个人总条数的比例",
+    "description": "本项设定的夜间时段内，发言占个人总条数的比例",
     "domain": "时间作息",
     "view": "ranking",
     "prim": "rank",
     "subject": "person",
-    "fields": [],
+    "fields": [
+      "numerator",
+      "denominator"
+    ],
     "format": {
       "unit": "",
       "style": "percent",
@@ -295,8 +298,8 @@ window.STANDARD_ADAPTATIONS = {
     }
   },
   "time.month::main": {
-    "title": "12 月分布",
-    "description": "一年里哪个月最吵",
+    "title": "月度分布",
+    "description": "按自然年月统计消息数，跨年不合并",
     "domain": "时间作息",
     "view": "columns",
     "prim": "dist",
@@ -311,8 +314,8 @@ window.STANDARD_ADAPTATIONS = {
     }
   },
   "time.month::personal": {
-    "title": "12 月分布 · 个人明细",
-    "description": "一年里哪个月最吵",
+    "title": "月度分布 · 个人明细",
+    "description": "按自然年月统计消息数，跨年不合并",
     "domain": "时间作息",
     "view": "profile",
     "prim": "person",
@@ -407,9 +410,14 @@ window.STANDARD_ADAPTATIONS = {
     "view": "ranking",
     "prim": "rank",
     "subject": "person",
-    "fields": [],
+    "fields": [
+      "numerator",
+      "denominator"
+    ],
     "format": {
-      "unit": ""
+      "unit": "",
+      "style": "percent",
+      "digits": 1
     },
     "rule": {
       "rank": "desc",
@@ -3206,54 +3214,6 @@ window.STANDARD_ADAPTATIONS = {
       "filter": "all"
     }
   },
-  "pack.reuse::main": {
-    "title": "表情包复用率",
-    "description": "一张表情平均被发几次、多少张只被发过一次",
-    "domain": "表情包",
-    "view": "histogram",
-    "prim": "dist",
-    "subject": "group",
-    "fields": [],
-    "format": {
-      "unit": "张",
-      "share": true,
-      "order": [
-        "once",
-        "few",
-        "many",
-        "over20",
-        "只发过 1 次",
-        "2–5 次",
-        "6–20 次",
-        "21 次以上"
-      ]
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    }
-  },
-  "pack.reuse::personal": {
-    "title": "表情包复用率 · 个人明细",
-    "description": "一张表情平均被发几次、多少张只被发过一次",
-    "domain": "表情包",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "distinct",
-      "repeated",
-      "total"
-    ],
-    "format": {
-      "unit": "%",
-      "style": "percent"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    }
-  },
   "pack.solo::main": {
     "title": "独占表情包",
     "description": "谁手里那些只有自己在用的表情包最多",
@@ -3646,74 +3606,6 @@ window.STANDARD_ADAPTATIONS = {
   "meme.hot::personal": {
     "title": "梗榜 · 个人明细",
     "description": "全群公认的梗，按出现次数排",
-    "domain": "梗文化",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "text",
-      "candidates"
-    ],
-    "format": {
-      "unit": "次"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    }
-  },
-  "meme.long::main": {
-    "title": "长梗榜",
-    "description": "多字短语型的长梗（≥4 字）",
-    "domain": "梗文化",
-    "view": "memes",
-    "prim": "rank",
-    "subject": "group",
-    "fields": [
-      "text",
-      "count",
-      "senders",
-      "verdict",
-      "span_hours",
-      "days",
-      "top_share",
-      "self_ratio",
-      "end_ratio",
-      "cohesion",
-      "fixedness",
-      "bursts",
-      "burst_share",
-      "burst_duration_h",
-      "score",
-      "source",
-      "first_ts",
-      "last_ts",
-      "persona",
-      "contained_in",
-      "copypasta",
-      "left_slots",
-      "right_slots",
-      "contains"
-    ],
-    "format": {
-      "unit": "次",
-      "details": [
-        [
-          "senders",
-          {
-            "unit": " 人用过"
-          }
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "nonzero"
-    }
-  },
-  "meme.long::personal": {
-    "title": "长梗榜 · 个人明细",
-    "description": "多字短语型的长梗（≥4 字）",
     "domain": "梗文化",
     "view": "profile",
     "prim": "person",
@@ -4169,22 +4061,6 @@ window.STANDARD_ADAPTATIONS = {
     "rule": {
       "rank": "asc",
       "filter": "all"
-    }
-  },
-  "person.robotLike::main": {
-    "title": "最像机器人",
-    "description": "发言规律得像定时任务的人",
-    "domain": "行为画像",
-    "view": "ranking",
-    "prim": "rank",
-    "subject": "person",
-    "fields": [],
-    "format": {
-      "unit": "%"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "nonzero"
     }
   },
   "person.rename::main": {
@@ -4973,22 +4849,6 @@ window.STANDARD_ADAPTATIONS = {
   "cmp.imageTextRatio::main": {
     "title": "图文比",
     "description": "每个人图/文比例",
-    "domain": "对比排名",
-    "view": "ranking",
-    "prim": "rank",
-    "subject": "person",
-    "fields": [],
-    "format": {
-      "unit": "%"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "nonzero"
-    }
-  },
-  "cmp.dayNight::main": {
-    "title": "昼夜比",
-    "description": "每个人白天/夜里发言比例",
     "domain": "对比排名",
     "view": "ranking",
     "prim": "rank",

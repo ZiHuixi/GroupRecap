@@ -73,7 +73,7 @@ def test_personal_best_uses_every_qualified_meme_candidate(tmp_path, monkeypatch
         assert not hasattr(domain, helper)
     session = session_for(tmp_path, [msg(msg_id="one", seq=1, ts=1793080800000, sender=user("10001", "甲"),
                                         elements=[text_element("候选编号32")])])
-    for item_id in ("meme.hot", "meme.long"):
+    for item_id in ("meme.hot",):
         item = ITEMS_BY_ID[item_id]
         params = effective_values(effective_keys(item))
         sources, _ = session.preprocessing.graph.resolve(item.sources, params, "full-candidates")
