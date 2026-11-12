@@ -1,4 +1,5 @@
 """Group rankings and their personal projections have separate durable addresses."""
+
 from pathlib import Path
 
 import pytest
@@ -21,15 +22,27 @@ from app.measure.toolkit.shortmeme import ShortMeme, ShortMemeResult, NumericStr
 from tests.measure.test_unicode_facts import session_for
 
 
-DUAL = ["emoji.top", "market.top", "media.cards", "media.links", "meme.short", "meme.numeric", "meme.chain"]
+DUAL = [
+    "emoji.top",
+    "market.top",
+    "media.cards",
+    "media.links",
+    "meme.short",
+    "meme.numeric",
+    "meme.chain",
+]
 
 
 @pytest.mark.parametrize("item_id", DUAL)
 def test_initial_person_only_contract_is_rejected(tmp_path, item_id):
     session = session_for(tmp_path, [("10001", "普通内容"), ("10002", "另一条内容")])
     historical = session.run("old", item_ids=["emoji.count"])
-    historical["results"] = {item_id: {"status": "ok", "computeRevision": 1, "outputRevisions": {"main": 1}}}
-    historical["measures"] = {item_id: {"main": {"subject": "person", "rows": {"10001": {"v": 2}, "10002": {"v": 1}}}}}
+    historical["results"] = {
+        item_id: {"status": "ok", "computeRevision": 1, "outputRevisions": {"main": 1}}
+    }
+    historical["measures"] = {
+        item_id: {"main": {"subject": "person", "rows": {"10001": {"v": 2}, "10002": {"v": 1}}}}
+    }
     with pytest.raises(ValueError):
         validate_analysis(historical)
 
@@ -37,7 +50,10 @@ def test_initial_person_only_contract_is_rejected(tmp_path, item_id):
 def test_full_candidate_pool_and_repeated_chain_texts_are_preserved(tmp_path):
     # Personal best hits must include candidates beyond the default 30-row view.
     session = session_for(tmp_path, [("10001", "候选31 9031"), ("10002", "普通内容")])
-    calculators = runtime.load_calculators()
+    from app.measure.recipes import execute
+    from app.declare.recipes import RECIPES
+    from app.measure.datasets.culture import CultureDataset
+
     for item_id in ("meme.short", "meme.numeric", "meme.chain"):
         item = ITEMS_BY_ID[item_id]
         params = effective_values(effective_keys(item))
@@ -45,26 +61,58 @@ def test_full_candidate_pool_and_repeated_chain_texts_are_preserved(tmp_path):
         ctx = session.preprocessing.context(Context(item_id, params, sources))
         ctx.current_item = item_id
         if item_id == "meme.short":
-            ctx.short_memes = ShortMemeResult([ShortMeme("候选%02d" % index, 100-index, 2, .5, "◇", False, 0, 0)
-                                              for index in range(32)])
+            ctx.short_memes = ShortMemeResult(
+                [
+                    ShortMeme("候选%02d" % index, 100 - index, 2, 0.5, "◇", False, 0, 0)
+                    for index in range(32)
+                ]
+            )
         elif item_id == "meme.numeric":
-            ctx.numerics = NumericResult([NumericString(str(9000 + index), 100-index, 2, 3, .25) for index in range(32)])
+            ctx.numerics = NumericResult(
+                [NumericString(str(9000 + index), 100 - index, 2, 3, 0.25) for index in range(32)]
+            )
         else:
-            ctx.chains = [Chain("重复正文", 5, ["同名"], 60, 1793080800000 + index * 60000,
-                                "同名", "10001", "10001", index) for index in range(2)]
+            ctx.chains = [
+                Chain(
+                    "重复正文",
+                    5,
+                    ["同名"],
+                    60,
+                    1793080800000 + index * 60000,
+                    "同名",
+                    "10001",
+                    "10001",
+                    index,
+                )
+                for index in range(2)
+            ]
         writer = Emit(item, session.roster())
-        calculators[item_id](ctx, writer)
+        if item_id == "meme.short":
+            ctx.short_meme_facts = CultureDataset.build(ctx.short_memes, ctx.message_facts, "short")
+        elif item_id == "meme.numeric":
+            ctx.numeric_facts = CultureDataset.build(ctx.numerics, ctx.message_facts, "numeric")
+        execute(RECIPES[item_id], ctx, writer)
         measures, _ = writer.commit()
         if item_id == "meme.chain":
             assert len(measures["main"]["rows"]) == 2
             assert measures["personal"]["rows"]["10001"]["v"] == 2
-            assert all(row["x"]["initiator"] == "10001" for row in measures["main"]["rows"].values())
+            assert all(
+                row["x"]["initiator"] == "10001" for row in measures["main"]["rows"].values()
+            )
             snapshot = session.run("privacy", item_ids=["emoji.count"])
-            snapshot["results"] = {item_id: {"status": "ok", "outputRevisions": {key: 2 for key in item.outputs}}}
+            snapshot["results"] = {
+                item_id: {"status": "ok", "outputRevisions": {key: 2 for key in item.outputs}}
+            }
             snapshot["measures"] = {item_id: measures}
-            schemas = {(item_id, output_id): schema_for(item_id, output) for output_id, output in item.outputs.items()}
+            schemas = {
+                (item_id, output_id): schema_for(item_id, output)
+                for output_id, output in item.outputs.items()
+            }
             public = apply_analysis_privacy(snapshot, PrivacyPolicy.from_mode("public"), schemas)
-            assert all(row["x"]["initiator"] != "10001" for row in public["measures"][item_id]["main"]["rows"].values())
+            assert all(
+                row["x"]["initiator"] != "10001"
+                for row in public["measures"][item_id]["main"]["rows"].values()
+            )
             validate_analysis(public)
         else:
             assert len(measures["main"]["rows"]) == 32
@@ -75,12 +123,22 @@ def test_full_candidate_pool_and_repeated_chain_texts_are_preserved(tmp_path):
 def test_dual_rank_calculators_do_not_build_presentations_or_ledger(monkeypatch):
     import importlib
     from app.measure.context import InsightContext
+
     def forbidden(*args, **kwargs):
         raise AssertionError("Group and personal facts must be written directly")
+
     monkeypatch.setattr(InsightContext, "offer", forbidden, raising=False)
     monkeypatch.setattr(runtime, "emit_calculator_result", forbidden, raising=False)
     for domain in ("emoji", "market", "media", "meme"):
-        module = importlib.import_module("app.measure.recipe_resources" if domain == "media" else "app.measure.domains." + domain)
+        module = importlib.import_module(
+            "app.measure.recipe_culture"
+            if domain == "meme"
+            else "app.measure.recipe_resources"
+            if domain == "media"
+            else "app.measure.recipe_" + domain
+            if domain in ("emoji", "market")
+            else "app.measure.domains." + domain
+        )
         for name in ("hand", "rank_payload", "keyed_rows", "_text_rows"):
             if hasattr(module, name):
                 monkeypatch.setattr(module, name, forbidden)

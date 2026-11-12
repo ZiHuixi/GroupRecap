@@ -1,4 +1,5 @@
 """Build source instances from a parsed export, using each insight's own options."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -13,18 +14,24 @@ from .datasets.temporal import TemporalDataset
 from .datasets.resources import ResourceDataset
 from .datasets.repeats import RepeatDataset
 from .datasets.gaps import GapDataset
+from .datasets.emotes import EmoteDataset
+from .datasets.messages import MessageDataset
+from .datasets.language import LanguageDataset
+from .datasets.relations import RelationDataset
 from .engine import SourceGraph
 from .metrics import MetricStore
 from .toolkit.chains import ChainOptions, CollapseOptions, collapse_repeats, detect_chains
-from .toolkit.extra import ExtraBoards, RESOURCE_LABELS
 from .toolkit.memes import MemeOptions, build_stage1, mine_memes_cached
 from .toolkit.repeat import RepeatOptions, detect_repeats
 from .toolkit.segment import SegmentOptions, Segmenter, load_stopwords
-from .toolkit.shortmeme import ShortMemeOptions, NumericOptions, mine_short_memes, mine_numeric_strings
+from .toolkit.shortmeme import (
+    ShortMemeOptions,
+    NumericOptions,
+    mine_short_memes,
+    mine_numeric_strings,
+)
 from .toolkit.wordpair import WordPairOptions, mine_word_pairs
-from .toolkit.words import WordMiner, WordMiningOptions, finalize_word_frequency
-
-
+from .toolkit.words import WordMiner, WordMiningOptions
 
 
 @dataclass
@@ -54,29 +61,54 @@ class Preprocessing:
     def __init__(self, export, identity, *, resources=None, input_settings=None):
         self.export, self.identity = export, identity
         self.input_settings = normalize_input_settings(input_settings)
-        self.scoped = [m for m in export.messages
-                       if (not self.input_settings["startMs"] or m.timestamp_ms >= self.input_settings["startMs"])
-                       and (not self.input_settings["endMs"] or m.timestamp_ms <= self.input_settings["endMs"])]
+        self.scoped = [
+            m
+            for m in export.messages
+            if (
+                not self.input_settings["startMs"]
+                or m.timestamp_ms >= self.input_settings["startMs"]
+            )
+            and (not self.input_settings["endMs"] or m.timestamp_ms <= self.input_settings["endMs"])
+        ]
+        from .context import local_day
+
+        days = [local_day(message.timestamp_ms) for message in export.messages]
+        self.coverage_days = (min(days, default=0), max(days, default=0))
         self._messages = None
         self._member_scope = None
         self._activity = None
         self.metrics = MetricStore()
-        self.graph = SourceGraph({
-            "messages": self.messages, "temporal": self.temporal, "message_gaps": self.message_gaps, "resource_facts": self.resource_facts, "texts": self.texts,
-            "bot_population": self.bot_population,
-            "known_words": self.segmenter, "tokens": self.tokens,
-            "word_freq": self.words,
-            "chains": self.chains, "repeats": self.repeats, "repeat_facts": self.repeat_facts,
-            "memes": self.memes, "short_memes": self.short_memes,
-            "numerics": self.numerics, "word_pairs": self.word_pairs,
-            "extras": lambda p, v: ExtraBoards(resource_stats={kind: {
-                "label": RESOURCE_LABELS.get(kind, kind), "count": count,
-                "mb": round(p["resource_facts"].kind_bytes[kind] / 1048576, 1)}
-                for kind, count in p["resource_facts"].kind_counts.items()}),
-            "export": lambda p, v: self.export,
-            "filter_stats": lambda p, v: p["messages"].stats,
-            "scoped": lambda p, v: self.scoped,
-        }, resources=resources)
+        self.graph = SourceGraph(
+            {
+                "numeric_facts": self.numeric_facts,
+                "short_meme_facts": self.short_meme_facts,
+                "meme_facts": self.meme_facts,
+                "member_facts": self.member_facts,
+                "report_facts": self.report_facts,
+                "event_facts": self.event_facts,
+                "language_facts": self.language_facts,
+                "relation_facts": self.relation_facts,
+                "message_facts": self.message_facts,
+                "emote_facts": self.emote_facts,
+                "messages": self.messages,
+                "temporal": self.temporal,
+                "message_gaps": self.message_gaps,
+                "resource_facts": self.resource_facts,
+                "texts": self.texts,
+                "bot_population": self.bot_population,
+                "known_words": self.segmenter,
+                "tokens": self.tokens,
+                "word_freq": self.words,
+                "chains": self.chains,
+                "repeats": self.repeats,
+                "repeat_facts": self.repeat_facts,
+                "memes": self.memes,
+                "short_memes": self.short_memes,
+                "numerics": self.numerics,
+                "word_pairs": self.word_pairs,
+            },
+            resources=resources,
+        )
 
     def messages(self, parents, values):
         if self._messages is not None:
@@ -88,6 +120,57 @@ class Preprocessing:
         kept, stats = apply_filters(self.scoped, self.identity, rules)
         self._messages = Messages(list(kept), stats, tuple(stats.bots))
         return self._messages
+
+    def event_facts(self, parents, values):
+        from .datasets.events import EventDataset
+
+        identity, events, _ = self.member_scope()
+        return EventDataset.build(parents["messages"].kept, events, identity)
+
+    def report_facts(self, parents, values):
+        from .datasets.report import ReportDataset
+
+        return ReportDataset.build(
+            self.export,
+            self.identity,
+            parents["messages"].kept,
+            parents["messages"].stats,
+            parents["resource_facts"],
+        )
+
+    def member_facts(self, parents, values):
+        from .datasets.members import MemberDataset
+
+        identity, _, _ = self.member_scope()
+        return MemberDataset.build(parents["messages"].kept, identity, parents["relation_facts"])
+
+    def meme_facts(self, parents, values):
+        from .datasets.culture import CultureDataset
+
+        return CultureDataset.build(parents["memes"], parents["message_facts"], "meme")
+
+    def short_meme_facts(self, parents, values):
+        from .datasets.culture import CultureDataset
+
+        return CultureDataset.build(parents["short_memes"], parents["message_facts"], "short")
+
+    def numeric_facts(self, parents, values):
+        from .datasets.culture import CultureDataset
+
+        return CultureDataset.build(parents["numerics"], parents["message_facts"], "numeric")
+
+    def language_facts(self, parents, values):
+        return LanguageDataset.build(parents["tokens"].messages, self.identity, parents["tokens"])
+
+    def relation_facts(self, parents, values):
+        identity, events, excluded = self.member_scope()
+        return RelationDataset.build(parents["messages"].kept, identity, events)
+
+    def message_facts(self, parents, values):
+        return MessageDataset.build(parents["messages"].kept, self.identity.key_of)
+
+    def emote_facts(self, parents, values):
+        return EmoteDataset.build(parents["messages"].kept, self.identity.key_of)
 
     def temporal(self, parents, values):
         return TemporalDataset.build(parents["messages"].kept, self.identity.key_of)
@@ -114,31 +197,47 @@ class Preprocessing:
 
     def segmenter(self, parents, values):
         options = options_for("segment", SegmentOptions, values)
-        return Segmenter(options, set(load_stopwords()) if options.use_stopwords else set(),
-                         excluded_words=self.input_settings.get("excludedWords", ()))
+        return Segmenter(
+            options,
+            set(load_stopwords()) if options.use_stopwords else set(),
+            excluded_words=self.input_settings.get("excludedWords", ()),
+        )
 
     def tokens(self, parents, values):
         segmenter = parents["known_words"]
         messages = [m for m in parents["messages"].kept if m.text]
         texts = [m.text for m in messages]
-        return Tokens(texts, [segmenter.cut_filtered(t) for t in texts],
-                      [self.identity.key_of(m.sender) for m in messages],
-                      [bool(m.has_link) for m in messages], segmenter, parents["messages"].kept)
+        return Tokens(
+            texts,
+            [segmenter.cut_filtered(t) for t in texts],
+            [self.identity.key_of(m.sender) for m in messages],
+            [bool(m.has_link) for m in messages],
+            segmenter,
+            parents["messages"].kept,
+        )
 
     def words(self, parents, values):
         data = parents["tokens"]
         options = options_for("words", WordMiningOptions, values)
-        raw = WordMiner(options, data.segmenter).discover(data.texts, data.tokens,
-                  freq_dict=data.segmenter.known_words, senders_per_text=data.keys)
+        raw = WordMiner(options, data.segmenter).discover(
+            data.texts,
+            data.tokens,
+            freq_dict=data.segmenter.known_words,
+            senders_per_text=data.keys,
+        )
         dedup = None
         if values.get("analyze.collapse_repeats", False):
-            messages, _, _ = collapse_repeats(data.messages, key_of=self.identity.key_of,
-                                            options=options_for("collapse", CollapseOptions, values))
+            messages, _, _ = collapse_repeats(
+                data.messages,
+                key_of=self.identity.key_of,
+                options=options_for("collapse", CollapseOptions, values),
+            )
             texts = [m.text for m in messages if m.text]
             keys = [self.identity.key_of(m.sender) for m in messages if m.text]
             tokens = [data.segmenter.cut_filtered(t) for t in texts]
-            dedup = WordMiner(options, data.segmenter).discover(texts, tokens,
-                    freq_dict=data.segmenter.known_words, senders_per_text=keys)
+            dedup = WordMiner(options, data.segmenter).discover(
+                texts, tokens, freq_dict=data.segmenter.known_words, senders_per_text=keys
+            )
         # The miner can rediscover phrases directly from raw text. Explicit
         # report corrections therefore also apply to its final vocabulary.
         for result in (raw, dedup):
@@ -152,36 +251,67 @@ class Preprocessing:
         return Mining(raw, dedup)
 
     def chains(self, parents, values):
-        return detect_chains(parents["messages"].kept, options=options_for("chains", ChainOptions, values),
-                             key_of=self.identity.key_of, name_of=self.identity.name_of, retain_all=True).chains
+        return detect_chains(
+            parents["messages"].kept,
+            options=options_for("chains", ChainOptions, values),
+            key_of=self.identity.key_of,
+            name_of=self.identity.name_of,
+            retain_all=True,
+        ).chains
 
     def repeats(self, parents, values):
-        return detect_repeats(parents["messages"].kept, options=options_for("repeat", RepeatOptions, values),
-                              key_of=self.identity.key_of, name_of=self.identity.name_of, retain_all=True)
+        return detect_repeats(
+            parents["messages"].kept,
+            options=options_for("repeat", RepeatOptions, values),
+            key_of=self.identity.key_of,
+            name_of=self.identity.name_of,
+            retain_all=True,
+        )
 
     def repeat_facts(self, parents, values):
         return RepeatDataset.build(parents["repeats"])
 
     def memes(self, parents, values):
         segmenter = parents["known_words"]
-        stage = build_stage1(parents["messages"].kept, key_of=self.identity.key_of, cut=segmenter.cut)
-        return mine_memes_cached(stage, cut=segmenter.cut, options=options_for("memes", MemeOptions, values), retain_all=True)
+        stage = build_stage1(
+            parents["messages"].kept, key_of=self.identity.key_of, cut=segmenter.cut
+        )
+        return mine_memes_cached(
+            stage,
+            cut=segmenter.cut,
+            options=options_for("memes", MemeOptions, values),
+            retain_all=True,
+        )
 
     def short_memes(self, parents, values):
         data = parents["tokens"]
-        return mine_short_memes(data.texts, data.tokens, data.keys, data.links,
-                  word_freq=parents["word_freq"].raw.word_freq, known_words=data.segmenter.known_words,
-                  options=replace(options_for("shortmeme", ShortMemeOptions, values), top_n=0))
+        return mine_short_memes(
+            data.texts,
+            data.tokens,
+            data.keys,
+            data.links,
+            word_freq=parents["word_freq"].raw.word_freq,
+            known_words=data.segmenter.known_words,
+            options=replace(options_for("shortmeme", ShortMemeOptions, values), top_n=0),
+        )
 
     def numerics(self, parents, values):
         messages = [m for m in parents["messages"].kept if m.text]
-        return mine_numeric_strings([m.text for m in messages], [self.identity.key_of(m.sender) for m in messages],
-                                    options=replace(options_for("numeric", NumericOptions, values), top_n=0))
+        return mine_numeric_strings(
+            [m.text for m in messages],
+            [self.identity.key_of(m.sender) for m in messages],
+            options=replace(options_for("numeric", NumericOptions, values), top_n=0),
+        )
 
     def word_pairs(self, parents, values):
         segmenter = parents["known_words"]
-        result = mine_word_pairs(parents["texts"], segmenter.cut,
-                  known_words=segmenter.known_words, options=options_for("wordpair", WordPairOptions, values), retain_all=True)
+        result = mine_word_pairs(
+            parents["texts"],
+            segmenter.cut,
+            known_words=segmenter.known_words,
+            options=options_for("wordpair", WordPairOptions, values),
+            retain_all=True,
+        )
         return [row.as_dict() for row in result.suggested]
 
     def member_scope(self):
@@ -189,79 +319,132 @@ class Preprocessing:
         if self._member_scope is not None:
             return self._member_scope
         bundle = self.messages({}, {})
-        excluded = {key for uin in self.input_settings["filters"]["exclude_uins"]
-                    if (key := (uin if uin in self.identity.senders else self.identity.key_of_uin(uin)))}
+        excluded = {
+            key
+            for uin in self.input_settings["filters"]["exclude_uins"]
+            if (key := (uin if uin in self.identity.senders else self.identity.key_of_uin(uin)))
+        }
         if self.input_settings["filters"]["drop_bots"]:
             excluded.update(bot.key for bot in bundle.bots)
         only = self.input_settings["filters"]["only_uins"]
         if only:
-            included = {uin if uin in self.identity.senders else self.identity.key_of_uin(uin) for uin in only}
+            included = {
+                uin if uin in self.identity.senders else self.identity.key_of_uin(uin)
+                for uin in only
+            }
             excluded.update(set(self.identity.senders) - included)
+
         # Event analyses need system/recalled messages before message-type
         # preprocessing, but still share the report's date and member universe.
         def visible_event(message):
             if message.interact is not None:
-                participants = {self.identity.uid_to_key.get(uid) for uid in
-                                (message.interact.from_uid, message.interact.to_uid)}
+                participants = {
+                    self.identity.uid_to_key.get(uid)
+                    for uid in (message.interact.from_uid, message.interact.to_uid)
+                }
                 return not participants.intersection(excluded)
             return self.identity.key_of(message.sender) not in excluded
+
         events = [message for message in self.scoped if visible_event(message)]
         participants = set()
         for message in events:
             if message.interact is not None:
-                participants.update(self.identity.uid_to_key.get(uid) for uid in
-                                    (message.interact.from_uid, message.interact.to_uid))
+                participants.update(
+                    self.identity.uid_to_key.get(uid)
+                    for uid in (message.interact.from_uid, message.interact.to_uid)
+                )
             else:
                 participants.add(self.identity.key_of(message.sender))
-            participants.update(self.identity.key_of_mention(mention) for mention in message.mentions if mention.at_type != 1)
+            participants.update(
+                self.identity.key_of_mention(mention)
+                for mention in message.mentions
+                if mention.at_type != 1
+            )
             if message.reply_to and message.reply_to.sender_uin:
                 participants.add(self.identity.key_of_uin(message.reply_to.sender_uin))
         participants.intersection_update(self.identity.senders)
         participants.difference_update(excluded)
-        scoped_identity = replace(self.identity,
-            senders={pid: sender for pid, sender in self.identity.senders.items() if pid in participants},
-            uid_to_key={uid: pid for uid, pid in self.identity.uid_to_key.items() if pid in participants},
-            uin_to_key={uin: pid for uin, pid in self.identity.uin_to_key.items() if pid in participants},
-            uid_to_uin={uid: uin for uid, uin in self.identity.uid_to_uin.items() if self.identity.uin_to_key.get(uin) in participants},
-            name_to_uin={name: uin for name, uin in self.identity.name_to_uin.items() if self.identity.uin_to_key.get(uin) in participants})
-        self._member_scope = scoped_identity, events, set(self.identity.senders)-participants
+        scoped_identity = replace(
+            self.identity,
+            senders={
+                pid: sender for pid, sender in self.identity.senders.items() if pid in participants
+            },
+            uid_to_key={
+                uid: pid for uid, pid in self.identity.uid_to_key.items() if pid in participants
+            },
+            uin_to_key={
+                uin: pid for uin, pid in self.identity.uin_to_key.items() if pid in participants
+            },
+            uid_to_uin={
+                uid: uin
+                for uid, uin in self.identity.uid_to_uin.items()
+                if self.identity.uin_to_key.get(uin) in participants
+            },
+            name_to_uin={
+                name: uin
+                for name, uin in self.identity.name_to_uin.items()
+                if self.identity.uin_to_key.get(uin) in participants
+            },
+        )
+        self._member_scope = scoped_identity, events, set(self.identity.senders) - participants
         return self._member_scope
-
 
     def context(self, context):
         sources = context.sources
         bundle = sources["messages"]
         tokens = sources.get("tokens")
         mining = sources.get("word_freq")
-        optional = {key: sources.get(key) for key in ("chains", "repeats", "repeat_facts", "resource_facts", "extras", "memes", "short_memes", "numerics", "word_pairs")}
+        optional = {
+            key: sources.get(key)
+            for key in (
+                "chains",
+                "repeats",
+                "repeat_facts",
+                "resource_facts",
+                "memes",
+                "short_memes",
+                "numerics",
+                "word_pairs",
+            )
+        }
+        optional["event_facts"] = sources.get("event_facts")
+        optional["report_facts"] = sources.get("report_facts")
+        optional["member_facts"] = sources.get("member_facts")
+        optional["meme_facts"] = sources.get("meme_facts")
+        optional["short_meme_facts"] = sources.get("short_meme_facts")
+        optional["numeric_facts"] = sources.get("numeric_facts")
+        optional["language_facts"] = sources.get("language_facts")
+        optional["word_mining"] = mining
+        optional["relation_facts"] = sources.get("relation_facts")
+        optional["message_facts"] = sources.get("message_facts")
+        optional["emote_facts"] = sources.get("emote_facts")
         optional["temporal"] = sources.get("temporal")
         optional["message_gaps"] = sources.get("message_gaps")
         if self._activity is None:
             stamps = [m.timestamp_ms for m in self.export.messages]
-            identity, events, excluded = self.member_scope()
-            self._activity = InsightContext(bundle.kept, identity, raw_identity=self.identity,
-                all_messages=self.export.messages, events=events, scoped=self.scoped, export=self.export,
-                filter_stats=bundle.stats, bot_keys=[bot.key for bot in bundle.bots], bot_senders=bundle.bots,
-                hidden_keys=tuple(excluded),
+            identity, _, _ = self.member_scope()
+            self._activity = InsightContext(
+                bundle.kept,
+                identity,
                 start_ms=self.input_settings["startMs"] or min(stamps, default=0),
-                end_ms=self.input_settings["endMs"] or max(stamps, default=0))
-        # Message/member scope is report-wide. Share its indices, but isolate
-        # recipe options, mutable buckets, floors and scratch computations.
+                end_ms=self.input_settings["endMs"] or max(stamps, default=0),
+            )
+        # The report scope is immutable; each recipe owns only its parameters
+        # and sample floors. Shared datasets remain in SourceGraph/MetricStore.
         ctx = copy(self._activity)
         ctx._params = dict(context.params)
-        ctx._floors, ctx._cache = {}, {}
-        ctx.per = {key: replace(bucket) for key, bucket in self._activity.per.items()}
-        for key, bucket in ctx.per.items():
-            vector = ctx.hour_by_key[key]
-            bucket.nights = sum(count for hour, count in enumerate(vector) if ctx.in_night(hour))
-            bucket.mornings = sum(count for hour, count in enumerate(vector) if hour < 9 and not ctx.in_night(hour))
-        ctx.texts = tokens.texts if tokens else sources.get("texts")
-        ctx.tokens = tokens.tokens if tokens else None
+        ctx._floors = {}
         ctx.word_freq = mining.raw.word_freq if mining else None
-        ctx.known_words = tokens.segmenter.known_words if tokens else sources["known_words"].known_words if "known_words" in sources else None
+        ctx.known_words = (
+            tokens.segmenter.known_words
+            if tokens
+            else sources["known_words"].known_words
+            if "known_words" in sources
+            else None
+        )
         ctx.bot_population = sources.get("bot_population")
+        ctx.coverage_days = self.coverage_days
         ctx.metrics = self.metrics
         for name, value in optional.items():
             setattr(ctx, name, value)
         return ctx
-

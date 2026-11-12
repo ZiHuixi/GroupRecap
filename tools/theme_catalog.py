@@ -1,4 +1,5 @@
 """Machine-readable authoring catalog, generated from live output declarations."""
+
 from dataclasses import asdict
 from copy import deepcopy
 
@@ -17,24 +18,51 @@ def catalog(analysis=None):
     for item in ITEMS:
         outputs = {}
         for name, output in item.outputs.items():
-            entry = {"ref": item.id + "::" + name, "subject": output.subject,
-                     "prim": output.prim, "schema": output.schema,
-                     "schemaRevision": output.schemaRevision,
-                     "format": dict(output.format), "rule": dict(output.rule),
-                     "enabledWhen": output.enabledWhen,
-                     "fields": asdict(SCHEMAS[output.schema])}
+            entry = {
+                "ref": item.id + "::" + name,
+                "subject": output.subject,
+                "prim": output.prim,
+                "schema": output.schema,
+                "schemaRevision": output.schemaRevision,
+                "format": dict(output.format),
+                "rule": dict(output.rule),
+                "enabledWhen": output.enabledWhen,
+                "fields": asdict(SCHEMAS[output.schema]),
+            }
             if analysis is not None:
                 measure = analysis.get("measures", {}).get(item.id, {}).get(name)
-                entry["example"] = present(measure, output, analysis["roster"]) if measure is not None else None
+                entry["example"] = (
+                    present(measure, output, analysis["roster"]) if measure is not None else None
+                )
                 entry["computation"] = deepcopy(analysis.get("results", {}).get(item.id, {}))
             outputs[name] = entry
-        rows.append({"id": item.id, "name": item.name, "description": item.desc,
-                     "recipe": asdict(RECIPES[item.id]) if item.id in RECIPES else None,
-                     "domain": item.domain, "domainName": DOMAIN_NAMES[item.domain],
-                     "outputs": outputs, "parameters": [asdict(PARAMS[key]) for key in effective_keys(item)]})
-    migration = {"recipes": len(RECIPES), "specialized": len(ITEMS)-len(RECIPES), "domains": {
-        domain: {"recipes": sum(item.id in RECIPES for item in ITEMS if item.domain == domain),
-                 "items": sum(item.domain == domain for item in ITEMS)}
-        for domain in dict.fromkeys(item.domain for item in ITEMS)}}
-    return {"items": rows, "metrics": [asdict(metric) for metric in METRICS.values()], "migration": migration, "capabilities": capabilities(),
-            "counts": {"items": len(rows), "outputs": sum(len(row["outputs"]) for row in rows)}}
+        rows.append(
+            {
+                "id": item.id,
+                "name": item.name,
+                "description": item.desc,
+                "recipe": asdict(RECIPES[item.id]),
+                "domain": item.domain,
+                "domainName": DOMAIN_NAMES[item.domain],
+                "outputs": outputs,
+                "parameters": [asdict(PARAMS[key]) for key in effective_keys(item)],
+            }
+        )
+    migration = {
+        "recipes": len(RECIPES),
+        "specialized": len(ITEMS) - len(RECIPES),
+        "domains": {
+            domain: {
+                "recipes": sum(item.id in RECIPES for item in ITEMS if item.domain == domain),
+                "items": sum(item.domain == domain for item in ITEMS),
+            }
+            for domain in dict.fromkeys(item.domain for item in ITEMS)
+        },
+    }
+    return {
+        "items": rows,
+        "metrics": [asdict(metric) for metric in METRICS.values()],
+        "migration": migration,
+        "capabilities": capabilities(),
+        "counts": {"items": len(rows), "outputs": sum(len(row["outputs"]) for row in rows)},
+    }

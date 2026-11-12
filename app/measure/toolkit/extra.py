@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from typing import Dict, Sequence
 
 from app.ingest.models import NormalizedMessage
@@ -25,13 +24,6 @@ RESOURCE_LABELS: Dict[str, str] = {
     "file": "文件",
     "audio": "语音",
 }
-
-
-@dataclass(slots=True)
-class ExtraBoards:
-    """资源总账。字段名保留 `resource_stats`，因为分析项按这个名字读。"""
-
-    resource_stats: Dict[str, Dict[str, object]] = field(default_factory=dict)
 
 
 def _mb(size: int) -> float:
