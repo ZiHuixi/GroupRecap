@@ -42,3 +42,16 @@ python tools/build.py
 数据目录优先级：`--data-dir`、`GROUPREPORT_DATA_DIR`、程序旁可写的 `data`、系统本地应用数据目录。保存的内容包括原始上传、Analysis、Plan、头像、缓存、日志及本机数据库；事实只存于 Analysis 文件。
 
 可运行 `python -m pytest -ra` 检查当前功能，再启动实际打包程序检查上传、浏览、编辑、个人页和 HTML 导出。
+
+
+## 分析配方与全量验收
+
+全部分析通过数据集、指标和配方执行。增加能力后更新公开合成夹具与方法说明：
+
+```powershell
+python templates/_toolkit/dataset/make_corpus.py --analysis
+python tools/build_analysis_methods.py
+python tools/theme.py coverage standard --require-all
+```
+
+容量工具 `benchmark_analysis_scale.py --items all` 支持全目录；不传 all 时使用逗号分隔的项。它在独立 worker 中施加内存、时限与系统可用内存保护；扩展复用正文和资源对象且固定成员，不能替代更大真实数据的正式容量验收。

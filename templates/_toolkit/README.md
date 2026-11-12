@@ -3,6 +3,7 @@
 这个目录提供当前程序可直接使用的作者工具。无需读取仓库外的设计文档，也不需要另一套报告格式。
 
 - [AGENT.md](AGENT.md)：交给 agent 的工作入口和验收流程。
+- [RECIPES.md](RECIPES.md)：共享指标、全部配方、图形案例和解释边界。
 - [GUIDE.md](GUIDE.md)：创建、预览、验证、发布的操作指南。
 - [CONTRACT.md](CONTRACT.md)：清单、Plan、Scene、数据与舞台接口。
 - [PROMPT.md](PROMPT.md)：可复制给 agent 的任务说明。
