@@ -1,15 +1,21 @@
 """Compile interpretation recipes into canonical, presentation-independent outputs."""
-from collections import Counter
 
 from ..declare.recipes import RECIPES
 from ..declare.analysis import fingerprint
 from .context import sample_min
 from .people import write_people
+from .recipe_resources import sticker_recipe, spread_recipe, media_recipe
+from .recipe_activity import calendar_recipe, silence_recipe, rhythm_recipe, weekend_recipe, lunch_recipe
 
 
 def execute(recipe, ctx, out):
-    arguments = {key: ctx.param(value[1:]) if isinstance(value, str) and value.startswith("$") else value
-                 for key, value in recipe.arguments}
+    def resolve(value):
+        if isinstance(value, str) and value.startswith("$"):
+            return ctx.param(value[1:])
+        if value in ("@start_day", "@end_day"):
+            return getattr(ctx, value[1:])
+        return value
+    arguments = {key: resolve(value) for key, value in recipe.arguments}
     metric = ctx.metrics.evaluate(ctx, recipe.metric, arguments)
     if recipe.operation == "person-share":
         group, people = metric
@@ -50,21 +56,22 @@ def execute(recipe, ctx, out):
             for (a, b), count in pairs.items():
                 out.edge("main", fingerprint([a, b]), a, b, v=count)
         out.facts("main", note="同一段复读每人计一次，每对成员共同参与计一次；共 %d 组关系" % len(pairs))
-    elif recipe.operation == "stickers":
-        personal = {}
-        for md5, pid, _ts, _size in metric.sticker_events:
-            personal.setdefault(pid, Counter())[md5] += 1
-        for key, row in metric.stickers.items():
-            out.group("main", key, v=row.count, x={"label": key[:8], "users": len(row.people), "members": list(row.people), "bytes": row.size, "first_ts": row.first_ts, "imageUrl": row.urls[0] if row.urls else ""})
-        for pid in sorted(out.roster):
-            counts = personal.get(pid)
-            if not counts:
-                out.person("personal", pid, v=0, n=0)
-                continue
-            md5, count = counts.most_common(1)[0]
-            row = metric.stickers[md5]
-            out.person("personal", pid, v=count, n=sum(counts.values()), x={"md5": md5[:8], "distinct": len(counts), "total": sum(counts.values()), "imageUrl": row.urls[0] if row.urls else ""})
-        out.facts("main", note="按图片 MD5 去重；图像来自导出链接，加载失败时保留次数。", total=len(metric.stickers))
+    elif recipe.operation.startswith("sticker:"):
+        sticker_recipe(recipe.operation.split(":", 1)[1], metric, ctx, out)
+    elif recipe.operation == "sticker-spread":
+        spread_recipe(metric, ctx, out)
+    elif recipe.operation.startswith("media:"):
+        media_recipe(recipe.operation.split(":", 1)[1], metric, ctx, out)
+    elif recipe.operation.startswith("calendar:"):
+        calendar_recipe(recipe.operation.split(":", 1)[1], metric, ctx, out)
+    elif recipe.operation.startswith("silence:"):
+        silence_recipe(recipe.operation.split(":", 1)[1], metric, ctx, out)
+    elif recipe.operation == "rhythm":
+        rhythm_recipe(metric, ctx, out)
+    elif recipe.operation == "weekend":
+        weekend_recipe(metric, ctx, out)
+    elif recipe.operation == "lunch":
+        lunch_recipe(metric, ctx, out)
     else:
         raise ValueError("Unknown recipe operation")
 

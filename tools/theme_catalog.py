@@ -32,5 +32,9 @@ def catalog(analysis=None):
                      "recipe": asdict(RECIPES[item.id]) if item.id in RECIPES else None,
                      "domain": item.domain, "domainName": DOMAIN_NAMES[item.domain],
                      "outputs": outputs, "parameters": [asdict(PARAMS[key]) for key in effective_keys(item)]})
-    return {"items": rows, "metrics": [asdict(metric) for metric in METRICS.values()], "capabilities": capabilities(),
+    migration = {"recipes": len(RECIPES), "specialized": len(ITEMS)-len(RECIPES), "domains": {
+        domain: {"recipes": sum(item.id in RECIPES for item in ITEMS if item.domain == domain),
+                 "items": sum(item.domain == domain for item in ITEMS)}
+        for domain in dict.fromkeys(item.domain for item in ITEMS)}}
+    return {"items": rows, "metrics": [asdict(metric) for metric in METRICS.values()], "migration": migration, "capabilities": capabilities(),
             "counts": {"items": len(rows), "outputs": sum(len(row["outputs"]) for row in rows)}}

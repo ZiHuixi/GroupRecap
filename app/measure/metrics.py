@@ -5,6 +5,8 @@ from typing import Mapping
 
 from ..declare.metrics import METRICS
 from ..declare.analysis import fingerprint
+from .metric_resources import stickers, sticker_spread, media
+from .metric_activity import calendar_summary, silence, rhythm, weekend_offset, hour_contrast
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +54,26 @@ def distribution(dataset, *, dimension):
     raise ValueError("Unknown calendar dimension")
 
 
+def co_participation(dataset):
+    """RepeatDataset already stores unique participants and member-pair counts."""
+    return dataset
+
+
+METRIC_EVALUATORS = MappingProxyType({
+    "activity.hourShare": hour_share,
+    "activity.distribution": distribution,
+    "repeat.coParticipation": co_participation,
+    "resource.stickers": stickers,
+    "resource.stickerSpread": sticker_spread,
+    "resource.media": media,
+    "activity.calendar": calendar_summary,
+    "activity.silence": silence,
+    "activity.rhythm": rhythm,
+    "activity.weekendOffset": weekend_offset,
+    "activity.hourContrast": hour_contrast,
+})
+
+
 class MetricStore:
     def __init__(self):
         self.cache = {}
@@ -64,12 +86,9 @@ class MetricStore:
         dataset = getattr(context, decl.dataset)
         key = metric_id, decl.computeRevision, id(dataset), fingerprint(arguments)
         if key not in self.cache:
-            if metric_id == "activity.hourShare":
-                value = hour_share(dataset, **arguments)
-            elif metric_id == "activity.distribution":
-                value = distribution(dataset, **arguments)
-            else:
-                value = dataset
+            if metric_id not in METRIC_EVALUATORS:
+                raise ValueError("Metric implementation unavailable: " + metric_id)
+            value = METRIC_EVALUATORS[metric_id](dataset, **arguments)
             self.cache[key] = value
             self.evaluations[metric_id] = self.evaluations.get(metric_id, 0) + 1
         return self.cache[key]

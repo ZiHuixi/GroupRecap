@@ -8,29 +8,16 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..context import (
     InsightContext,
-    cosine,
     hour_text,
     js_divergence,
     pct,
     ratio,
     register_item,
-    sample_min,
-    weekday_of,
     _month_of_day,
 )
-from ..projection import argmax, own_indices
-from ..people import write_people, write_projection
+from ..projection import own_indices
+from ..people import write_projection
 
-#: 作息原型曲线（24 维，人工给的 5 条）。归一化后与个人小时分布做余弦相似度。
-#: 这五条不是拟合出来的，是按「什么样的作息长什么样」直接画的：
-#: 晨型 6–8 点最高、夜型 0–2 点最高、双峰午晚两个峰、全天几乎平、脉冲只有一两个尖峰。
-_ARCHETYPES: Dict[str, List[float]] = {
-    "晨型": [1, 0.6, 0.3, 0.2, 0.2, 1, 6, 9, 8, 6, 5, 5, 6, 5, 5, 5, 5, 5, 6, 6, 5, 4, 3, 2],
-    "夜型": [9, 8, 6, 4, 2, 1, 1, 1, 2, 3, 4, 4, 5, 4, 4, 4, 4, 4, 5, 6, 7, 8, 9, 9],
-    "双峰": [2, 1, 1, 1, 1, 1, 2, 3, 4, 4, 4, 5, 9, 8, 6, 5, 5, 5, 6, 8, 9, 8, 6, 4],
-    "全天": [5, 4, 3, 3, 3, 3, 4, 5, 6, 6, 6, 6, 7, 6, 6, 6, 6, 6, 7, 7, 7, 7, 6, 6],
-    "脉冲": [2, 1, 1, 1, 1, 1, 1, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 5, 6, 8, 10, 9, 5, 3],
-}
 
 
 def _densest_window(counts: Counter) -> Tuple[int, int, int]:
@@ -54,99 +41,6 @@ def _densest_window(counts: Counter) -> Tuple[int, int, int]:
         if minutes[right] - minutes[left] <= 15 and acc > best[0]:
             best = (acc, minutes[left], minutes[right])
     return best
-
-
-@register_item('time.rhythm')
-def _rhythm(ctx: InsightContext, out) -> None:
-    """把每个人的作息归成晨型 / 夜型 / 双峰 / 全天 / 脉冲。
-
-    做法：个人 24 维小时分布归一化后，与 5 条原型曲线算余弦相似度取最像的一条。
-    发言少于「够样本」阈值的人不判定 —— 3 条消息也能凑出一个形状，但那是噪声。
-    """
-
-    floor = sample_min(ctx)
-    scored: Dict[str, Any] = {}
-    labels: Dict[str, str] = {}
-    archetypes = {name: _norm(curve) for name, curve in _ARCHETYPES.items()}
-    for key, vector in ctx.temporal.person_hour.items():
-        total = sum(vector)
-        if total < floor:
-            continue
-        vector = _norm([float(v) for v in vector])
-        best = ""
-        best_score = -2.0
-        for name, curve in archetypes.items():
-            score = cosine(vector, curve)
-            if score > best_score:
-                best, best_score = name, score
-        if not best:
-            continue
-        labels[key] = best
-        scored[key] = round(best_score, 3)
-
-    # Similarity remains numeric even when the default view does not rank it.
-    write_people(ctx, out,
-        scored,
-        unit="",
-        min_n=floor,
-        text_of=lambda key: (
-            "%s · 相似度 %.2f" % (labels[key], scored[key]) if key in labels else None
-        ),
-        extra_of=lambda key: (
-            {"label": labels[key], "score": scored[key], "messages": sum(ctx.temporal.hours_for(key))}
-            if key in labels
-            else None
-        ),
-    )
-    groups: Counter = Counter(labels.values())
-    note = "；".join("%s %d 人" % (name, groups.get(name, 0)) for name in _ARCHETYPES if groups.get(name))
-    if scored:
-        out.facts("main", note="按与原型曲线的相似度排序（" + note + "）", total=len(scored))
-
-
-def _norm(vector: Sequence[float]) -> List[float]:
-    total = sum(vector)
-    if total <= 0:
-        return [0.0] * len(vector)
-    return [value / total for value in vector]
-
-
-@register_item('time.weekend')
-def _weekend(ctx: InsightContext, out) -> None:
-    """周末偏移：个人周末发言占比 vs 全群周末占比。"""
-
-    floor = sample_min(ctx)
-    group_weekend = ratio(sum(b.weekends for b in ctx.per.values()), ctx.total)
-    scored: Dict[str, Any] = {}
-    labels: Dict[str, str] = {}
-    for key, bucket in ctx.per.items():
-        if bucket.count < floor:
-            continue
-        share = ratio(bucket.weekends, bucket.count)
-        scored[key] = share - group_weekend
-        if share > 0.40:
-            labels[key] = "周末型"
-        elif share < 0.20:
-            labels[key] = "工作日型"
-        else:
-            labels[key] = "均衡"
-    write_people(ctx, out,
-        {key: round(value, 4) for key, value in scored.items()},
-        unit="",
-        min_n=floor,
-        text_of=lambda key: (
-            "%s · 周末 %.1f%%"
-            % (labels[key], ratio(ctx.per[key].weekends, ctx.per[key].count) * 100.0)
-            if key in labels
-            else None
-        ),
-        extra_of=lambda key: {"label": labels[key]} if key in labels else None,
-    )
-    if not scored:
-        return None
-    groups: Counter = Counter(labels.values())
-    note = "；".join("%s %d 人" % (name, groups.get(name, 0)) for name in ("周末型", "均衡", "工作日型") if groups.get(name))
-    out.facts("main", note="全群周末占比 %.1f%%（%s）" % (group_weekend * 100.0, note), total=len(scored))
 
 
 @register_item('time.golden')
@@ -185,26 +79,6 @@ def _own_golden(ctx: InsightContext, key: str) -> Optional[Tuple[int, str, Dict[
     end_ms = end_minute * 60_000 + 59_999
     text = "%s – %s" % (hour_text(start_ms), hour_text(end_ms)[-5:])
     return count, text, {"start": start_minute, "count": int(count)}
-
-
-@register_item('time.lunch')
-def _lunch(ctx: InsightContext, out) -> None:
-    """12–13 点是不是真的比前后小时安静。"""
-
-    hours = list(ctx.temporal.group_hour)
-    lunch = (hours[12] + hours[13]) / 2.0
-    around = (hours[10] + hours[11] + hours[14] + hours[15]) / 4.0
-    if around <= 0:
-        return None
-    index = lunch / around
-    if index < 0.95:
-        verdict = "午休确实塌陷"
-    elif index > 1.05:
-        verdict = "午休反而是小高峰"
-    else:
-        verdict = "午休与前后基本持平"
-    out.group("main", ".", v=round(index, 3), d="%.2f" % index)
-    out.facts("main", note="%s：12–13 点平均 %.0f 条/小时，10/11/14/15 点平均 %.0f 条/小时" % (verdict, lunch, around))
 
 
 @register_item('time.allNight')

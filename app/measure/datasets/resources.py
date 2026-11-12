@@ -28,19 +28,28 @@ class ResourceDataset:
     person_bytes: Mapping[str, int]
     kind_bytes: Mapping[str, int]
     kind_counts: Mapping[str, int]
+    resource_events: tuple
+    cards: tuple
+    person_images: Mapping[str, int]
 
     @classmethod
     def build(cls, messages, key_of):
         inventory = {}
         people = defaultdict(lambda: defaultdict(int))
         total = 0
-        occurrences, sticker_events = [], []
+        occurrences, sticker_events, resource_events, cards = [], [], [], []
+        person_images = defaultdict(int)
         stickers, person_bytes, kind_bytes, kind_counts = {}, defaultdict(int), defaultdict(int), defaultdict(int)
         for index, message in enumerate(messages):
             person = key_of(message.sender)
+            if person:
+                person_images[person] += message.image_count
+            if message.card_title or message.card_url:
+                cards.append((person, message.card_title, message.card_url))
             for resource in message.resources:
                 total += 1
                 occurrences.append((index, resource))
+                resource_events.append((person, message.timestamp_ms, resource))
                 size = max(0, int(resource.size or 0))
                 kind_bytes[resource.kind] += size
                 kind_counts[resource.kind] += 1
@@ -72,7 +81,8 @@ class ResourceDataset:
         frozen = {key: ResourceRecord(key, row["count"], tuple(sorted(row["people"])), row["size"], row["first_ts"], tuple(sorted(row["urls"]))) for key, row in inventory.items()}
         sticker_rows = {key: ResourceRecord(key, row["count"], tuple(sorted(row["people"])), row["size"], row["first_ts"], tuple(sorted(row["urls"]))) for key, row in stickers.items()}
         return cls(MappingProxyType(frozen), MappingProxyType({pid: MappingProxyType(dict(values)) for pid, values in people.items()}), total,
-                   tuple(occurrences), tuple(sticker_events), MappingProxyType(sticker_rows), MappingProxyType(dict(person_bytes)), MappingProxyType(dict(kind_bytes)), MappingProxyType(dict(kind_counts)))
+                   tuple(occurrences), tuple(sticker_events), MappingProxyType(sticker_rows), MappingProxyType(dict(person_bytes)), MappingProxyType(dict(kind_bytes)), MappingProxyType(dict(kind_counts)),
+                   tuple(resource_events), tuple(cards), MappingProxyType(dict(person_images)))
 
     def for_person(self, person):
         return self.by_person.get(person, {})
