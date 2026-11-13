@@ -45,7 +45,7 @@ def sticker_recipe(operation, metric, ctx, out):
                 v=count,
                 n=totals[pid],
                 x={
-                    "md5": md5[:8],
+                    "md5": md5,
                     "distinct": len(counts),
                     "total": totals[pid],
                     "imageUrl": row.urls[0] if row.urls else "",
