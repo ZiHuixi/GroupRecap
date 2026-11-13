@@ -10,7 +10,7 @@ import httpx
 from ..infra import plan_store, asset_store
 from .plan import demand, settings
 from .images import prepare
-from . import qce, discovery
+from . import qce, discovery, cdn
 
 LOCK = threading.RLock()
 
@@ -95,8 +95,11 @@ def fetch(paths, snapshot, selected, input_path, job):
             config["bridgeUrl"] = live["url"]
     job.stage, job.message = "indexing", "正在定位清单中的原消息"
     refs = qce.references([input_path], wanted, job.cancel_flag)
-    candidates = qce.cache_index(config["cacheRoots"], wanted, job.cancel_flag)
+    sizes = {key: {ref["bytes"] for ref in rows if type(ref.get("bytes")) is int and ref["bytes"] > 0}
+             for key, rows in refs.items()}
+    candidates = qce.cache_index(config["cacheRoots"], wanted, job.cancel_flag, sizes=sizes)
     bridge = qce.Bridge(config["bridgeUrl"])
+    remote = cdn.Client()
     used = 0
     for key in wanted:
         asset = assets.get(key, {})
@@ -124,15 +127,26 @@ def fetch(paths, snapshot, selected, input_path, job):
                 continue
             try:
                 token = hashlib.sha256(key.encode()).hexdigest()
-                source, evidence = qce.acquire(
-                    key,
-                    refs.get(key, []),
-                    config,
-                    bridge,
-                    paths.cache / "qce-media" / analysis_id / (token + ".bin"),
-                    candidates.get(key, []),
-                    cancel=job.cancel_flag,
-                )
+                try:
+                    source, evidence = qce.acquire(
+                        key,
+                        refs.get(key, []),
+                        config,
+                        bridge,
+                        paths.cache / "qce-media" / analysis_id / (token + ".bin"),
+                        candidates.get(key, []),
+                        cancel=job.cancel_flag,
+                        remote=remote,
+                    )
+                except InterruptedError:
+                    raise
+                except (OSError, ValueError, httpx.HTTPError, sqlite3.Error) as error:
+                    try:
+                        source, evidence = remote.acquire(key, refs.get(key, []), job.cancel_flag)
+                    except ValueError:
+                        # Keep the actionable native failure; signed URLs stay private.
+                        raise ValueError((str(error) if isinstance(error, ValueError) else "本地及QCE取图失败")
+                                         + "；腾讯图片地址也未取到可校验原图") from None
                 data, info = prepare(source, options["edge"])
                 if used + len(data) > options["mediaBytes"]:
                     raise ValueError(
@@ -151,6 +165,8 @@ def fetch(paths, snapshot, selected, input_path, job):
                     **info,
                 )
                 used += len(data)
+            except InterruptedError:
+                raise
             except (OSError, ValueError, httpx.HTTPError, sqlite3.Error) as error:
                 reason = (
                     str(error)
@@ -170,6 +186,7 @@ def fetch(paths, snapshot, selected, input_path, job):
             ).unlink(missing_ok=True)
     finally:
         bridge.close()
+        remote.close()
     return dict(
         ready=sum(assets.get(key, {}).get("status") == "ready" for key in wanted),
         requested=len(wanted),
