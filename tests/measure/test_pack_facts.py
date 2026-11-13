@@ -68,3 +68,15 @@ def test_calendar_years_and_global_new_image_definition_are_preserved(tmp_path):
     assert output["main"]["rows"]["2026-01"]["x"]["new"] == 0
     assert output["personal"]["rows"]["10002"]["x"]["groupNew"] == 0
     assert "当月全群新增" in output["personal"]["rows"]["10002"]["d"]
+
+
+def test_personal_top_sticker_retains_full_resource_identity(tmp_path):
+    tokens = ["12345678" + suffix * 24 for suffix in ("a", "b")]
+    messages = [msg(msg_id=str(i), seq=i, ts=stamp("2026-01-01T00:00:00") + i,
+                    sender=user(str(10001 + i), "成员"),
+                    elements=[image_element("sticker", md5=token)])
+                for i, token in enumerate(tokens)]
+    snapshot = session_for(tmp_path, messages).run("identity", item_ids=["pack.top"])
+    output = snapshot["measures"]["pack.top"]
+    assert set(output["main"]["rows"]) == set(tokens)
+    assert {r["x"]["md5"] for r in output["personal"]["rows"].values()} == set(tokens)
