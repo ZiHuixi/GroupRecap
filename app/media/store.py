@@ -10,7 +10,7 @@ import httpx
 from ..infra import plan_store, asset_store
 from .plan import demand, settings
 from .images import prepare
-from . import qce
+from . import qce, discovery
 
 LOCK = threading.RLock()
 
@@ -83,9 +83,19 @@ def fetch(paths, snapshot, selected, input_path, job):
         save(paths, analysis_id, saved)
     assets = saved["assets"]
     wanted = selected["selected"]
+    detected = None
+    if config["autoLocate"]:
+        job.stage, job.message = "indexing", "正在查找本机 QQ/QCE 目录与桥接"
+        detected = discovery.locate(config)
+        config["cacheRoots"] = list(dict.fromkeys(config["cacheRoots"] + [r["path"] for r in detected["cacheRoots"]]))
+        config["rawCaches"] = list(dict.fromkeys([config["rawCache"]] + [r["path"] for r in detected["rawCaches"]]))
+        # Prefer the configured endpoint; use a proven live alternative if it moved.
+        live = next((r for r in detected["bridges"] if r.get("connected")), None)
+        if live:
+            config["bridgeUrl"] = live["url"]
     job.stage, job.message = "indexing", "正在定位清单中的原消息"
     refs = qce.references([input_path], wanted, job.cancel_flag)
-    candidates = qce.cache_index(config["cacheRoots"], wanted)
+    candidates = qce.cache_index(config["cacheRoots"], wanted, job.cancel_flag)
     bridge = qce.Bridge(config["bridgeUrl"])
     used = 0
     for key in wanted:
@@ -97,10 +107,13 @@ def fetch(paths, snapshot, selected, input_path, job):
             used += asset["bytes"]
         else:
             assets.pop(key, None)
-    try:
-        bridge.health()
-    except (ValueError, httpx.HTTPError):
-        bridge.available = False
+    if detected is not None:
+        bridge.available = any(r.get("connected") and r["url"] == config["bridgeUrl"] for r in detected["bridges"])
+    else:
+        try:
+            bridge.health()
+        except (ValueError, httpx.HTTPError):
+            bridge.available = False
     try:
         for index, key in enumerate(wanted):
             if job.cancel_flag.is_set():
@@ -118,6 +131,7 @@ def fetch(paths, snapshot, selected, input_path, job):
                     bridge,
                     paths.cache / "qce-media" / analysis_id / (token + ".bin"),
                     candidates.get(key, []),
+                    cancel=job.cancel_flag,
                 )
                 data, info = prepare(source, options["edge"])
                 if used + len(data) > options["mediaBytes"]:
