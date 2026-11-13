@@ -1,4 +1,4 @@
-"""QQ 自带表情（4 项）：次数榜 / 最常用 / 情绪分类 / 多样性。
+"""QQ 自带表情：次数与热榜。
 
 数据源是 NormalizedMessage.faces（Face 明细：名字 + id + faceType）。
 face_count 只是条数，判不出「最常用的是哪个」——名字才是这一域的原料。
@@ -36,27 +36,6 @@ def _own_top(metric: Inventory, key: str):
     return (count, "/" + label, {"label": label, "distinct": len(counts)})
 
 
-def _own_mood(metric: Inventory, key: str):
-    """这个人最常用的那类情绪（哭/笑/怒/惊/爱/赞/惨/其他）。"""
-    counts = _by_key(metric).get(key)
-    if not counts:
-        return None
-    buckets = metric.personal_categories[key]
-    mood, value = best_of(buckets)
-    return (value, mood, {"mood": mood, "total": int(sum(buckets.values()))})
-
-
-def _own_diversity(metric: Inventory, key: str):
-    """这个人的自带表情有多散：熵（比特）。"""
-    counts = _by_key(metric).get(key)
-    if not counts:
-        return None
-    values = [float(count) for count in counts.values()]
-    spread = round(metric.personal_spread[key], 3)
-    text = "%d 种 · 熵 %.2f 比特" % (len(counts), spread)
-    return (spread, text, {"distinct": len(counts), "total": int(sum(counts.values()))})
-
-
 def _count(metric, ctx: InsightContext, out) -> None:
     """按自带表情次数：谁发的 QQ 小黄脸最多。"""
     scored: Dict[str, float] = {}
@@ -86,47 +65,3 @@ def _top(metric, ctx: InsightContext, out) -> None:
             note="共 %d 种自带表情、%d 次" % (len(counts), sum(counts.values())),
             total=len(counts),
         )
-
-
-def _mood(metric, ctx: InsightContext, out) -> None:
-    write_projection(ctx, out, lambda pid: _own_mood(metric, pid), unit="次")
-    buckets = metric.categories
-    for mood, count in buckets.items():
-        out.group("main", mood, v=count, x={"x": mood})
-    if buckets:
-        out.facts(
-            "main",
-            note="按表情名字里的关键词归类（哭/笑/怒/惊/爱 是主五类，赞/惨兜动作类），归不进的进「其他」；共 %d 次"
-            % sum(buckets.values()),
-        )
-
-
-def _diversity(metric, ctx: InsightContext, out) -> None:
-    write_projection(
-        ctx,
-        out,
-        lambda pid: _own_diversity(metric, pid),
-        unit="",
-        fmt=lambda value: "%.2f 比特" % value,
-    )
-    counts = _face_counts(metric)
-    values = sorted(counts.values(), reverse=True)
-    total, people = (sum(values), len(ctx.per))
-    if not total or not people:
-        return
-    first3, first10 = (sum(values[:3]), sum(values[:10]))
-    for key, label, count in (
-        ("top3", "前 3 名", first3),
-        ("next7", "4–10 名", first10 - first3),
-        ("rest", "11 名以后", total - first10),
-    ):
-        out.group("main", key, v=count, x={"x": label})
-    out.facts(
-        "main",
-        occurrences=total,
-        distinct=len(counts),
-        perPerson=total / people,
-        gini=metric.concentration,
-        note="%d 种自带表情、%d 次、人均 %.2f 次；基尼 %.3f（越接近 0 越平均）"
-        % (len(counts), total, total / people, metric.concentration),
-    )

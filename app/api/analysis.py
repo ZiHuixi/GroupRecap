@@ -507,6 +507,9 @@ def delete_analysis(request: Request, analysis_id: str):
         job = request.app.state.analysis_jobs.get(analysis_id)
         if job and not job.done:
             raise HTTPException(409, "请先取消正在运行的分析")
+        from .media import active_job
+        if active_job(request, analysis_id):
+            raise HTTPException(409, "请先停止正在获取的素材")
         upload_id = snapshot["provenance"].get("uploadId", analysis_id)
         target = analysis_store.analysis_path(paths.analyses, analysis_id)
         try:
@@ -520,6 +523,7 @@ def delete_analysis(request: Request, analysis_id: str):
                 exported.unlink(missing_ok=True)
         analysis_store.analysis_path(paths.plans, analysis_id).unlink(missing_ok=True)
         analysis_store.analysis_path(paths.root / "reviews", analysis_id).unlink(missing_ok=True)
+        analysis_store.analysis_path(paths.root / "media" / "reports", analysis_id).unlink(missing_ok=True)
         db.delete_analysis_config(analysis_id)
         db.delete_analysis_exports(analysis_id)
         db.release_analysis_input(analysis_id)
@@ -623,14 +627,16 @@ def preview_html(request: Request, analysis_id: str, body: dict = Body(...)):
     snapshot, manifest, layout = _scene(request, analysis_id, body.get("template"), body.get("plan", _UNSET_PLAN), body.get("privacy"),
                                       scope=body.get("scope", "group"), member=body.get("member"))
     if body.get("editor") and body.get("privacy") is None:
+        from .media import render_bundle
+        media = render_bundle(request, snapshot, manifest, layout, preview=True, full_plan=body.get("plan", _UNSET_PLAN))
         layout = {**layout, "scenes": []}
         try:
             avatars = {row["pid"]: row.get("avatarUrl") or f"/api/analysis/{analysis_id}/assets/{row['avatarRef']}"
                        for row in snapshot["roster"] if row.get("avatarUrl") or row.get("avatarRef")}
-            return HTMLResponse(render_analysis(snapshot, layout, avatars=avatars, preview=True))
+            return HTMLResponse(render_analysis(snapshot, layout, avatars=avatars, preview=True, media=media))
         except (template_files.TemplateError, LayoutError) as error:
             raise HTTPException(400, str(error)) from None
-    return _html_with_assets(request, snapshot, manifest, layout)
+    return _html_with_assets(request, snapshot, manifest, layout, full_plan=body.get("plan", _UNSET_PLAN))
 
 
 @router.get("/{analysis_id}/editor")
@@ -673,9 +679,11 @@ def inline_avatars(request, snapshot):
     return result
 
 
-def _html_with_assets(request, snapshot, manifest, layout):
+def _html_with_assets(request, snapshot, manifest, layout, *, full_plan=_UNSET_PLAN):
+    from .media import render_bundle
     try:
-        return HTMLResponse(render_analysis(snapshot, layout, avatars=inline_avatars(request, snapshot)))
+        return HTMLResponse(render_analysis(snapshot, layout, avatars=inline_avatars(request, snapshot),
+                                            media=render_bundle(request, snapshot, manifest, layout, full_plan=full_plan)))
     except (template_files.TemplateError, LayoutError) as error:
         raise HTTPException(400, str(error)) from None
 
@@ -696,7 +704,9 @@ def export_report(request: Request, analysis_id: str, body: dict = Body(...)):
     snapshot, manifest, layout = _scene(request, analysis_id, body.get("template"),
                                         body.get("plan", _UNSET_PLAN), body.get("privacy"))
     try:
-        document = render_analysis(snapshot, layout, avatars=inline_avatars(request, snapshot))
+        from .media import render_bundle
+        document = render_analysis(snapshot, layout, avatars=inline_avatars(request, snapshot),
+                                   media=render_bundle(request, snapshot, manifest, layout))
         if export_format == "site":
             data, size_info = site_archive(document)
         else:

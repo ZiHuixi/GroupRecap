@@ -20,7 +20,7 @@ from .datasets.language import LanguageDataset
 from .datasets.relations import RelationDataset
 from .engine import SourceGraph
 from .metrics import MetricStore
-from .toolkit.chains import ChainOptions, CollapseOptions, collapse_repeats, detect_chains
+from .toolkit.chains import CollapseOptions, collapse_repeats
 from .toolkit.memes import MemeOptions, build_stage1, mine_memes_cached
 from .toolkit.repeat import RepeatOptions, detect_repeats
 from .toolkit.segment import SegmentOptions, Segmenter, load_stopwords
@@ -99,7 +99,6 @@ class Preprocessing:
                 "known_words": self.segmenter,
                 "tokens": self.tokens,
                 "word_freq": self.words,
-                "chains": self.chains,
                 "repeats": self.repeats,
                 "repeat_facts": self.repeat_facts,
                 "memes": self.memes,
@@ -147,7 +146,7 @@ class Preprocessing:
     def meme_facts(self, parents, values):
         from .datasets.culture import CultureDataset
 
-        return CultureDataset.build(parents["memes"], parents["message_facts"], "meme")
+        return CultureDataset.build(parents["memes"], parents["message_facts"], "meme", parents["short_meme_facts"])
 
     def short_meme_facts(self, parents, values):
         from .datasets.culture import CultureDataset
@@ -250,14 +249,6 @@ class Preprocessing:
                     result.merged.pop(word, None)
         return Mining(raw, dedup)
 
-    def chains(self, parents, values):
-        return detect_chains(
-            parents["messages"].kept,
-            options=options_for("chains", ChainOptions, values),
-            key_of=self.identity.key_of,
-            name_of=self.identity.name_of,
-            retain_all=True,
-        ).chains
 
     def repeats(self, parents, values):
         return detect_repeats(
@@ -397,7 +388,6 @@ class Preprocessing:
         optional = {
             key: sources.get(key)
             for key in (
-                "chains",
                 "repeats",
                 "repeat_facts",
                 "resource_facts",

@@ -138,7 +138,7 @@ python -m app.main
 可选依赖（按需装，不装也能跑）：
 
 ```bash
-pip install -e ".[avatars]"   # Pillow：报告内嵌压缩头像，不装则无头像
+# Pillow 与 httpx 已包含在基础依赖，用于头像压缩和报告素材获取
 pip install -e ".[pinyin]"    # pypinyin：实验模块 variants.py 的拼音通道，不装退回内置同音字表
 pip install -e ".[fastjson]"  # ijson + orjson：超大导出流式解析、更快的 JSON
 ```

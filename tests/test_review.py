@@ -37,7 +37,7 @@ def test_review_candidates_marks_corrections_and_original_snapshot(tmp_path):
         first = client.post("/api/analysis/sync", files={"file": ("chat.json", raw)}).json()
         base = "/api/analysis/" + first["analysisId"]
         review = client.get(base + "/review").json()
-        assert len(review["outputs"]) == 295
+        assert len(review["outputs"]) == 212
         assert review["checked"] == []
         assert client.put(base + "/review", json={"checked": ["msg.count::main"]}).status_code == 200
         assert client.get(base + "/review").json()["checked"] == ["msg.count::main"]

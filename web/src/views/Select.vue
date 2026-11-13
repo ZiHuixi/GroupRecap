@@ -8,6 +8,8 @@ import LibraryPane from '../components/edit/LibraryPane.vue'
 import PageEditor from '../components/edit/PageEditor.vue'
 import ReanalyzeBox from '../components/edit/ReanalyzeBox.vue'
 import TemplatePreview from '../components/edit/TemplatePreview.vue'
+import { clearPreviewCache } from '../components/edit/TemplatePreview.vue'
+import MediaPanel from '../components/edit/MediaPanel.vue'
 import DataReview from '../components/edit/DataReview.vue'
 import AiCopyPanel from '../components/edit/AiCopyPanel.vue'
 import { fetchCopySlots, type CopyContext, type CopyResult } from '../api/ai'
@@ -31,6 +33,8 @@ const props = defineProps<{ id: string }>()
 const router = useRouter()
 
 const reportId = computed(() => String(props.id || ''))
+const mediaOpen = ref(false), mediaRevision = ref(0)
+function mediaUpdated() { clearPreviewCache(); mediaRevision.value++ }
 
 const loading = ref(true)
 const error = ref('')
@@ -1050,6 +1054,7 @@ async function applyCopies(rows:CopyResult[]) {
 <button class="btn btn-sm" :disabled="reviewLoading" @click="openReview()">{{reviewLoading?'正在打开…':'数据校对'}}</button>
 <button class="btn btn-sm" @click="showRules=!showRules; reanalyzeRef?.expand()">统计规则</button>
 <button class="btn btn-sm" :disabled="loading || layoutBusy" @click="openCopy()">AI 文案</button>
+<button class="btn btn-sm" :disabled="loading || layoutBusy" @click="mediaOpen=true">报告素材</button>
 <button class="btn btn-sm btn-primary" :disabled="busyTemplate || loading" @click="doExportTemplate()">{{busyTemplate?'正在生成…':'导出站点包'}}</button>
 
 </div>
@@ -1110,7 +1115,7 @@ async function applyCopies(rows:CopyResult[]) {
 <button class="btn btn-sm" :class="{on:interactive}" @click="interactive=!interactive">{{interactive?'返回编辑':'交互试读'}}</button>
 </div>
 </div>
-        <PageEditor v-if="catalog && layout" :layout="layout" :report-id="reportId" :template="templateId" :plan="reportPlan" :context="previewContext" :catalog="catalog" :blocks="blocks" :drag-payload="dragPayload" :selected-scene="gear?.sceneId" :selected-slot="gear?.slot" :overview="overview" :interactive="interactive" @enlarge="readingPreview=true" @history="$event==='undo'?undo():redo()" @gear="openGear" @remove="onRemove" @insert="requestInsert" @assign="requestAssign" @swap="requestAssign"/>
+        <PageEditor v-if="catalog && layout" :key="mediaRevision" :layout="layout" :report-id="reportId" :template="templateId" :plan="reportPlan" :context="previewContext" :catalog="catalog" :blocks="blocks" :drag-payload="dragPayload" :selected-scene="gear?.sceneId" :selected-slot="gear?.slot" :overview="overview" :interactive="interactive" @enlarge="readingPreview=true" @history="$event==='undo'?undo():redo()" @gear="openGear" @remove="onRemove" @insert="requestInsert" @assign="requestAssign" @swap="requestAssign"/>
         <div class="canvas-footer">
 <button class="btn btn-sm btn-ghost" :disabled="selectedIndex<=0" @click="selectAdjacent(-1)">← 上一屏</button>
 <span>{{layoutBusy?'正在更新…':issueHint || '群聊与个人版式分别编排，统计数据共用'}}</span>
@@ -1179,9 +1184,10 @@ async function applyCopies(rows:CopyResult[]) {
         <header><div><small>当前屏幕 · 实际主题排版</small><h2>{{gearScene ? sceneLabel(gearScene) : '报告预览'}}</h2></div>
           <div class="canvas-controls"><button class="btn btn-sm" :class="{on:readingWidth===390}" @click="readingWidth=390">手机宽度</button><button class="btn btn-sm" :class="{on:readingWidth===720}" @click="readingWidth=720">宽屏阅读</button><button class="btn btn-sm" @click="readingPreview=false">关闭</button></div>
         </header>
-        <div class="reading-preview-body"><TemplatePreview :report-id="reportId" :template="templateId" :plan="reportPlan" :context="previewContext" :width="readingWidth" :height="catalog?.page?.height || 844" full :scene-index="selectedIndex" :style="{width:readingWidth+'px',maxWidth:'100%'}"/></div>
+        <div class="reading-preview-body"><TemplatePreview :key="mediaRevision" :report-id="reportId" :template="templateId" :plan="reportPlan" :context="previewContext" :width="readingWidth" :height="catalog?.page?.height || 844" full :scene-index="selectedIndex" :style="{width:readingWidth+'px',maxWidth:'100%'}"/></div>
       </section>
     </div></Teleport>
+    <MediaPanel v-if="mediaOpen" :report-id="reportId" :template="templateId" :plan="reportPlan" @close="mediaOpen=false" @updated="mediaUpdated"/>
     <DataReview v-if="reviewOpen" :key="reportId" :report-id="reportId" :used="usedSources" :source="reviewSource" @close="reviewOpen=false" @created="onAnalysisCreated" @restore="onAnalysisCreated" @rules="openRules"/>
     <Teleport to="body">
 <div v-show="showRules" class="insert-backdrop" @click.self="showRules=false">

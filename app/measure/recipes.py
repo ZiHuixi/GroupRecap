@@ -103,9 +103,11 @@ def execute(recipe, ctx, out):
             % (arguments["start"], arguments["end"], group.numerator, group.denominator, floor),
         )
     elif recipe.operation == "distribution":
+        from .recipe_calendar import distribution_details
+        details, personal_details, annotations = distribution_details(ctx, arguments["dimension"])
         for index, (label, count) in enumerate(zip(metric.labels, metric.group)):
             key = label if arguments["dimension"] == "month" else str(index)
-            out.group("main", key, v=count, x={"x": label})
+            out.group("main", key, v=count, x={"x": label, **details.get(key, {})})
         for pid in sorted(out.roster):
             vector = metric.people.get(pid, ())
             if not vector or not sum(vector):
@@ -120,7 +122,10 @@ def execute(recipe, ctx, out):
             }
             if field == "month":
                 extra["labels"] = list(metric.labels)
+            extra.update(personal_details.get(pid, {}))
             out.person("personal", pid, v=vector[peak], n=sum(vector), x=extra)
+        if annotations:
+            out.facts("main", **annotations)
         if sum(metric.group):
             peak = max(range(len(metric.group)), key=lambda index: (metric.group[index], -index))
             out.facts("main", note="最热闹 %s（%d 条）" % (metric.labels[peak], metric.group[peak]))
@@ -165,18 +170,9 @@ def execute(recipe, ctx, out):
         weekend_recipe(metric, ctx, out)
     elif recipe.operation == "lunch":
         lunch_recipe(metric, ctx, out)
-    elif recipe.operation.startswith("time-window:"):
-        from .recipe_calendar import time_recipe
-
-        time_recipe(recipe.operation.split(":")[1], metric, ctx, out)
-    elif recipe.operation == "cohort":
-        from .recipe_calendar import cohort_recipe
-
-        cohort_recipe(metric, ctx, out)
-    elif recipe.operation == "phase":
-        from .recipe_calendar import phase_recipe
-
-        phase_recipe(metric, ctx, out)
+    elif recipe.operation == "time-window:golden":
+        from .recipe_calendar import golden_recipe
+        golden_recipe(metric, ctx, out)
     elif recipe.operation.startswith("comparison:"):
         from . import recipe_comparison
 

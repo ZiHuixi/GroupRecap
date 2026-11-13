@@ -47,7 +47,7 @@ def social_recipe(operation, metric, ctx, out):
             out.facts(
                 "main",
                 note="最大出边占全部互动的比例；≥50%% 的「专一型」有 %d 人"
-                % sum(rows[pid][0] >= 0.5 for pid in scored),
+                % sum((rows[pid][0] >= 0.5 for pid in scored)),
                 total=len(scored),
             )
     elif operation == "cited":
@@ -57,7 +57,7 @@ def social_recipe(operation, metric, ctx, out):
             pid: value for pid, value in metric["scores"].items() if ctx.count_of(pid) >= floor
         }
         write_people(ctx, out, scored, fmt=pct, min_n=floor)
-        positive = sum(v > 0 for v in scored.values())
+        positive = sum((v > 0 for v in scored.values()))
         if positive:
             overall = metric["overall"]
             out.facts(
@@ -69,11 +69,14 @@ def social_recipe(operation, metric, ctx, out):
     elif operation == "triad":
         if not metric["nodes"]:
             return
-        n, e, t = metric["nodes"], metric["edges"], metric["triangleIncidences"]
+        n, e, t = (metric["nodes"], metric["edges"], metric["triangleIncidences"])
         out.group("main", ".", v=t, d=fmt_num(t, " 个"))
         out.facts(
             "main",
-            examples=[list(row) for row in metric["examples"]], triangles=metric["triangles"], nodes=n, edges=e,
+            examples=[list(row) for row in metric["examples"]],
+            triangles=metric["triangles"],
+            nodes=n,
+            edges=e,
             note="把 @ 与回复合并成无向图：%d 人 / %d 条边 / %d 次三角形顶点参与（每个三点闭环计 3 次，独立闭环 %d 个）"
             % (n, e, t, metric["triangles"]),
         )
@@ -83,7 +86,7 @@ def social_recipe(operation, metric, ctx, out):
         def own(pid):
             row = rows.get(pid)
             if not row:
-                return 0.0, "", None, 0
+                return (0.0, "", None, 0)
             if operation == "balance":
                 score, total, partner, forward, back = row
                 return (
@@ -147,7 +150,7 @@ def social_recipe(operation, metric, ctx, out):
             )
     elif operation in ("at", "reply"):
         edges = metric.at if operation == "at" else metric.replies
-        nodes = dict.fromkeys(pid for pair in edges for pid in pair)
+        nodes = dict.fromkeys((pid for pair in edges for pid in pair))
         if not edges:
             return
         for pid in nodes:
@@ -167,9 +170,9 @@ def social_recipe(operation, metric, ctx, out):
     elif operation == "isolated":
         if not ctx.per:
             return
-        degree, threshold = metric["degree"], metric["degreeThreshold"]
-        picked = sum(degree.get(pid, 0) <= threshold for pid in ctx.per)
-        minimum = min((degree.get(pid,0) for pid in ctx.per),default=0)
+        degree, threshold = (metric["degree"], metric["degreeThreshold"])
+        picked = sum((degree.get(pid, 0) <= threshold for pid in ctx.per))
+        minimum = min((degree.get(pid, 0) for pid in ctx.per), default=0)
         write_people(
             ctx,
             out,
@@ -183,40 +186,10 @@ def social_recipe(operation, metric, ctx, out):
             % (threshold, picked),
             total=picked,
             minimumDegree=minimum,
-            minimumPeople=sum(degree.get(pid,0)==minimum for pid in ctx.per),
-            examples=sorted((pid for pid in ctx.per if degree.get(pid,0)==minimum),key=ctx.sort_key)[:6],
-        )
-    elif operation == "bridge":
-        scored = metric["bridge"]
-        if not scored:
-            write_unavailable(ctx, out)
-            return
-        write_people(ctx, out, scored)
-        positive = sum(v > 0 for v in scored.values())
-        if positive:
-            out.facts(
-                "main",
-                note="近似介数：互动对手数 × 二跳能碰到的新面孔数（真介数中心性在 200 人规模上不划算）",
-                total=positive,
-            )
-    elif operation == "community":
-        groups = metric["communities"]
-        if not groups:
-            return
-        for label, members in groups.items():
-            out.group(
-                "main",
-                label,
-                v=len(members),
-                d="%d 人" % len(members),
-                x={"members": sorted(members)},
-            )
-        sizes = sorted(map(len, groups.values()), reverse=True)
-        out.facts(
-            "main",
-            note="实验性标签传播 10 轮：%d 个社区，最大 %d 人、次大 %d 人。%s"
-            % (len(groups), sizes[0], sizes[1] if len(sizes) > 1 else 0,
-               "一个标签吞并了绝大多数成员，未得到可解读的小圈划分，不宜据此讲关系故事。" if sizes[0]/sum(sizes)>.8 else "仅是图结构分组，不代表现实小圈子。"),
+            minimumPeople=sum((degree.get(pid, 0) == minimum for pid in ctx.per)),
+            examples=sorted(
+                (pid for pid in ctx.per if degree.get(pid, 0) == minimum), key=ctx.sort_key
+            )[:6],
         )
     elif operation in ("interactSent", "interactRecv"):
         counts = (
@@ -238,7 +211,7 @@ def social_recipe(operation, metric, ctx, out):
         def own(pid):
             mine = metric.personal_verbs.get(pid, {})
             if not mine:
-                return 0, "", None, 0
+                return (0, "", None, 0)
             verb, value = best_of(mine)
             return (
                 value,
@@ -278,8 +251,14 @@ def social_recipe(operation, metric, ctx, out):
             else getattr(metric, field)
         )
         scored = {pid: float(n) for pid, n in counts.items() if pid in ctx.per and n > 0}
-        write_people(ctx, out, scored, unit=unit,
-                     extra_of=(lambda pid: {"share": ratio(counts.get(pid, 0), ctx.count_of(pid))})
-                     if operation == "replySent" else None)
+        write_people(
+            ctx,
+            out,
+            scored,
+            unit=unit,
+            extra_of=(lambda pid: {"share": ratio(counts.get(pid, 0), ctx.count_of(pid))})
+            if operation == "replySent"
+            else None,
+        )
         if scored:
             out.facts("main", note=note % sum(scored.values()), total=len(scored))

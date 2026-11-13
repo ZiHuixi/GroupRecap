@@ -260,7 +260,6 @@ class InsightContext:
         "word_pairs",
         "coverage_days",
         "metrics",
-        "chains",
         "repeats",
         "repeat_facts",
         "resource_facts",

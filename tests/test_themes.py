@@ -51,7 +51,7 @@ def test_standard_default_plan_resolves_and_exports_self_contained_html() -> Non
     blocks = report.get("blocks") or {}
     manifest = templates_module.read_manifest(templates_module.template_dir("standard"))
     resolved = layout_module.expand(manifest, report)
-    assert len(resolved["scenes"]) == 45
+    assert len(resolved["scenes"]) == 41
     # Review diagnostics stay available as modules, outside the default story.
     assert not any(m.get('source','').split('::')[0] in {'group.filter','topic.cooccur','qa.seqGap'}
                    for scene in resolved['scenes'] for m in scene['modules'])

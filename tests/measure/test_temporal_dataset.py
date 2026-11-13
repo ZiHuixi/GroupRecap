@@ -6,7 +6,7 @@ from app.measure.datasets.temporal import TemporalDataset
 
 
 def message(pid, timestamp, hour):
-    return SimpleNamespace(sender=pid, timestamp_ms=timestamp, hour=hour, char_count=0)
+    return SimpleNamespace(sender=pid, timestamp_ms=timestamp, hour=hour, char_count=0, image_count=0, kind="text")
 
 
 def test_temporal_dataset_is_the_shared_calendar_fact_table():

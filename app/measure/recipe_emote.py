@@ -14,38 +14,10 @@ KIND_LABELS = (
 
 
 def emote_recipe(operation, metric, ctx, out):
-    counts, people = metric.kinds, metric.people_kinds
+    counts, people = (metric.kinds, metric.people_kinds)
     total = sum(counts.values())
 
     def own(pid):
-        mine = metric.personal_kinds.get(pid, {})
-        if operation in ("mix", "people"):
-            used = sum(value > 0 for value in mine.values())
-            if not used:
-                return None
-            if operation == "people":
-                names = "、".join(label for kind, label in KIND_LABELS if mine.get(kind, 0))
-                return float(used), "用过 %d 类表情（%s）" % (used, names), {"kinds": used}, used
-            kind, value = best_of(mine)
-            mine_total = sum(mine.values())
-            return (
-                float(value),
-                "%s %d 次（共 %d 次）" % (dict(KIND_LABELS)[kind], value, mine_total),
-                {"kind": kind, "total": mine_total, "kinds": used},
-                value,
-            )
-        if operation == "multi":
-            value = metric.personal_multi.get(pid, 0)
-            return (
-                (
-                    float(value),
-                    "一条里 ≥2 个 emoji 的 %d 条" % value,
-                    {"messages": value, "emoji": mine.get("emoji", 0)},
-                    value,
-                )
-                if value
-                else None
-            )
         dimension = {
             "byHour": "hour",
             "byWeek": "week",
@@ -81,14 +53,14 @@ def emote_recipe(operation, metric, ctx, out):
             if dimension != "day"
             else {"day": key, "days": len(vector)}
         )
-        return float(value), "%s · %d 次" % (label, value), extra, value
+        return (float(value), "%s · %d 次" % (label, value), extra, value)
 
-    if operation not in ("overview", "count", "bare"):
+    if operation not in ("overview", "count"):
         write_projection(
             ctx,
             out,
             own,
-            unit="类" if operation == "people" else "条" if operation == "multi" else "次",
+            unit="次",
         )
     if operation == "count":
         scored = {
@@ -96,7 +68,12 @@ def emote_recipe(operation, metric, ctx, out):
             for pid, row in metric.personal_kinds.items()
             if sum(row.values())
         }
-        write_people(ctx, out, scored, unit="次")
+        write_people(ctx, out, scored, unit="次", extra_of=lambda pid: {
+            "kinds": {kind: metric.personal_kinds.get(pid, {}).get(kind, 0) for kind, _ in KIND_LABELS},
+            "total": int(scored.get(pid, 0)),
+            "distinctFace": len(metric.personal_names["face"].get(pid, {})),
+            "distinctEmoji": len(metric.personal_names["emoji"].get(pid, {})),
+        })
         if scored:
             out.facts(
                 "main",
@@ -114,51 +91,14 @@ def emote_recipe(operation, metric, ctx, out):
                     "label": label,
                     "people": people[kind],
                     "share": ratio(counts.get(kind, 0), total),
+                    "participants": metric.people,
+                    "penetration": ratio(people[kind], metric.people),
                 },
             )
         out.detail(
             "main", "total", v=total, x={"label": "合计", "share": ratio(total, metric.messages)}
         )
         out.facts("main", note="四类互斥计数，一条消息可以带多个表情")
-    elif operation == "mix" and total:
-        for kind, label in KIND_LABELS:
-            out.group("main", kind, v=counts.get(kind, 0), x={"label": label})
-        out.facts("main", note="四类表情合计 %d 次" % total)
-    elif operation == "people" and sum(people.values()):
-        for kind, label in KIND_LABELS:
-            out.group(
-                "main",
-                kind,
-                v=people[kind],
-                x={"label": label, "share": ratio(people[kind], metric.people)},
-            )
-        out.facts(
-            "main",
-            note="分母是全部 %d 个发言人；同一个人可以使用多类表情" % metric.people,
-            people=metric.people,
-        )
-    elif operation == "bare" and metric.bare:
-        total_bare = sum(metric.bare.values())
-        out.group(
-            "main",
-            ".",
-            v=total_bare,
-            x={"people": len(metric.bare), "share": ratio(total_bare, metric.messages)},
-        )
-        out.facts(
-            "main",
-            byPerson=[
-                {"pid": pid, "count": count} for pid, count in sorted(metric.bare.items()) if pid
-            ],
-            note="单个 Unicode emoji 裸发 %d 条（占全群 %.1f%%），%d 个人干过"
-            % (total_bare, ratio(total_bare, metric.messages) * 100, len(metric.bare)),
-        )
-    elif operation == "multi" and metric.multi:
-        for key, label in (("repeat", "同一个表情重复"), ("mix", "不同表情混搭")):
-            out.group("main", key, v=metric.multi.get(key, 0), x={"label": label})
-        out.facts(
-            "main", note="一条消息里 ≥2 个 Unicode emoji 的共 %d 条" % sum(metric.multi.values())
-        )
     elif operation in ("byHour", "byWeek", "byMonth", "ribbon", "heat"):
         dimension = {
             "byHour": "hour",

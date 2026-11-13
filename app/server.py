@@ -30,6 +30,7 @@ from .api.system import RESERVED_PREFIXES, router as api_router
 from .api.analysis import router as analysis_router
 from .api.plans import router as plans_router
 from .api.members import router as members_router
+from .api.media import router as media_router
 from .infra import db as db_module
 from .infra import log as log_module
 from .infra import paths as paths_module
@@ -52,6 +53,7 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
     app.state.paths = data_paths
     app.state.db = database
     app.state.analysis_jobs = JobRegistry()
+    app.state.media_jobs = JobRegistry()
     app.state.analysis_input_lock = threading.RLock()
 
     #: 报告体与分析项都是几 MB 的 JSON，个人切片（2000 人）也有几百 KB。
@@ -70,6 +72,7 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
     app.include_router(analysis_router)
     app.include_router(plans_router)
     app.include_router(members_router)
+    app.include_router(media_router)
 
     dist = _web_dist()
     if dist is not None:

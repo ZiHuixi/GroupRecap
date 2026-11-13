@@ -49,11 +49,21 @@ class CultureDataset:
     rows: tuple
 
     @classmethod
-    def build(cls, mining, messages, mode):
+    def build(cls, mining, messages, mode, short=None):
         if mode == "meme":
             candidates = [candidate_data(c) for c in mining.candidates]
             suppressed = [candidate_data(c) for c in mining.suppressed]
-            verdicts = mining.verdict_counts
+            verdicts = dict(mining.verdict_counts)
+            # Both miners apply their own quality gates. Merge exact text once;
+            # overlapping miners do not add two counts for the same message.
+            known = {row["text"] for row in candidates + suppressed}
+            for row in short.candidates if short else ():
+                if row["text"] not in known:
+                    candidates.append(dict(text=row["text"], count=row["count"], senders=row["senders"],
+                                           verdict="梗", source="short", copypasta=False,
+                                           left_slots=[], right_slots=[], contains=[]))
+                    known.add(row["text"])
+                    verdicts["梗"] = verdicts.get("梗", 0) + 1
         else:
             candidates = [
                 dict(

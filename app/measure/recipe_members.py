@@ -7,38 +7,7 @@ from ..declare.analysis import fingerprint
 
 
 def member_recipe(op, m, ctx, out):
-    if op == "ghost":
-        counts = {pid: n for pid, n in m.items() if n}
-        if not counts:
-            return write_unavailable(ctx, out)
-        write_people(ctx, out, counts, unit="次")
-        out.facts(
-            "main",
-            note="相邻两次发言隔 ≥%d 天算一次；共 %d 人出现过 %d 次"
-            % (ctx.param("threshold.person.ghost_days"), len(counts), sum(counts.values())),
-            total=sum(counts.values()),
-        )
-    elif op == "air":
-        details = {
-            pid: {"count": ctx.count_of(pid), "days": ctx.active_days(pid)}
-            for pid, value in m.items()
-            if value
-        }
-        write_people(
-            ctx,
-            out,
-            {pid: float(value) for pid, value in m.items()},
-            unit="",
-            fmt=lambda value: "是" if value else "否",
-            extra_of=details.get,
-        )
-        if details:
-            out.facts(
-                "main",
-                note="发言 ≤%d 条、被 @ 与被回复都是 0；共 %d 人"
-                % (ctx.param("threshold.person.air_max_messages"), len(details)),
-            )
-    elif op == "twin":
+    if op == "twin":
         minimum = ctx.param("threshold.person.twin_min_messages")
         ctx.declare_floor(minimum)
         if m is None:
@@ -102,14 +71,14 @@ def member_recipe(op, m, ctx, out):
         )
         if op == "rename":
             note = "名字来自群名片、昵称、备注的并集；共 %d 人有多个名字" % sum(
-                row["eligible"] for row in details.values()
+                (row["eligible"] for row in details.values())
             )
         elif op == "roster":
             note = "共 %d 人；aliases 是导出里出现过的全部名字" % len(values)
         else:
             note = "%d 人里 %d 个能对上号（头像资源由交付层按隐私设置提供）" % (
                 len(details),
-                sum(row["hasAddress"] for row in details.values()),
+                sum((row["hasAddress"] for row in details.values())),
             )
         if details:
             out.facts("main", note=note)
@@ -147,13 +116,16 @@ def member_recipe(op, m, ctx, out):
             )
         else:
             from .evidence import classification_examples
+
             out.facts(
                 "main",
                 note="四轴按群内中位数切分：主动 @/回复占比高记 E，长文占比高记 S，视觉资源/消息比高记 T，活跃日占比高记 J，低者分别 I/N/F/P。发言 <%d 条标未定，距切点 <%d%% 标边界型（%d 人）；行为字母卡，不是心理测验"
                 % (floor, int(ctx.param("threshold.play.mbti_edge_ratio") * 100), m["edge_people"]),
                 cutoffs={axis: round(value, 4) for axis, value in m["cutoffs"].items()},
                 cohortPeople=len(raw),
-                typeGroups=classification_examples({pid:row["type"] for pid,row in detail.items()}, maximum=6),
+                typeGroups=classification_examples(
+                    {pid: row["type"] for pid, row in detail.items()}, maximum=6
+                ),
             )
     else:
         raise ValueError(op)

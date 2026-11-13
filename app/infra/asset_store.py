@@ -24,7 +24,7 @@ def publish(root, input_id, data):
     resource_id = hashlib.sha256(data).hexdigest()
     target = resource_path(root, input_id, resource_id)
     target.parent.mkdir(parents=True, exist_ok=True)
-    if not target.exists():
+    if not target.exists() or hashlib.sha256(target.read_bytes()).hexdigest() != resource_id:
         temp = target.with_name(target.name + "." + uuid.uuid4().hex + ".tmp")
         try:
             temp.write_bytes(data)

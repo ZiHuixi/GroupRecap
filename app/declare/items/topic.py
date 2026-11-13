@@ -12,11 +12,7 @@ ITEMS = (
         grade="一档",
         cost="实测 0.0636s",
         layer="mining",
-        sources=(
-            "messages",
-            "tokens",
-            "language_facts",
-        ),
+        sources=("messages", "tokens", "language_facts"),
         params=(
             "threshold.topic.surge_z",
             "threshold.topic.surge_min_total",
@@ -54,10 +50,7 @@ ITEMS = (
         grade="一档",
         cost="<10ms",
         layer="stats",
-        sources=(
-            "messages",
-            "relation_facts",
-        ),
+        sources=("messages", "relation_facts"),
         params=("samples.factor", "samples.minimum", "samples.maximum"),
         outputs={
             "main": OutputDecl(
@@ -79,10 +72,7 @@ ITEMS = (
         grade="一档",
         cost="<10ms",
         layer="stats",
-        sources=(
-            "messages",
-            "relation_facts",
-        ),
+        sources=("messages", "relation_facts"),
         params=(),
         outputs={
             "main": OutputDecl(
@@ -132,11 +122,7 @@ ITEMS = (
         grade="二档",
         cost="分词前置 8.4s",
         layer="mining",
-        sources=(
-            "messages",
-            "word_freq",
-            "language_facts",
-        ),
+        sources=("messages", "word_freq", "language_facts"),
         params=(
             "threshold.topic.cooccur_min",
             "threshold.topic.cooccur_top",
@@ -174,11 +160,7 @@ ITEMS = (
         grade="二档",
         cost="分词前置 8.4s",
         layer="mining",
-        sources=(
-            "messages",
-            "tokens",
-            "language_facts",
-        ),
+        sources=("messages", "tokens", "language_facts"),
         params=(
             "threshold.topic.migration_top",
             "threshold.topic.migration_person_top",
@@ -204,43 +186,6 @@ ITEMS = (
         },
     ),
     ItemDecl(
-        id="topic.sentiment",
-        computeRevision=2,
-        name="情绪倾向",
-        desc="按月看整体情绪正负变化",
-        domain="topic",
-        grade="二档",
-        cost="<10ms",
-        layer="mining",
-        sources=(
-            "messages",
-            "tokens",
-            "language_facts",
-        ),
-        params=("threshold.topic.sentiment_min_hits",),
-        outputs={
-            "main": OutputDecl(
-                subject="group",
-                prim="series",
-                schema="topic.sentiment/main",
-                schemaRevision=2,
-                format={
-                    "unit": "%",
-                    "details": (("positive", {"unit": "正词"}), ("negative", {"unit": "负词"})),
-                },
-                rule={"rank": "none", "filter": "all"},
-            ),
-            "personal": OutputDecl(
-                subject="person",
-                prim="person",
-                schema="topic.sentiment/personal",
-                schemaRevision=2,
-                format={"unit": "%"},
-                rule={"rank": "desc", "filter": "all"},
-            ),
-        },
-    ),
-    ItemDecl(
         id="topic.linkType",
         name="链接内容类型",
         desc="分享的链接是视频/文章/代码仓库",
@@ -248,10 +193,7 @@ ITEMS = (
         grade="二档",
         cost="<10ms",
         layer="stats",
-        sources=(
-            "messages",
-            "resource_facts",
-        ),
+        sources=("messages", "resource_facts"),
         params=(),
         outputs={
             "main": OutputDecl(
@@ -270,31 +212,6 @@ ITEMS = (
                 format={"unit": "条"},
                 rule={"rank": "desc", "filter": "all"},
             ),
-        },
-    ),
-    ItemDecl(
-        id="topic.cluster",
-        name="上下文话题聚类",
-        desc="把消息按话题自动聚成几堆",
-        domain="topic",
-        grade="三档",
-        cost="<100ms",
-        layer="mining",
-        sources=(
-            "messages",
-            "word_freq",
-            "language_facts",
-        ),
-        params=("threshold.topic.cooccur_top",),
-        outputs={
-            "main": OutputDecl(
-                subject="group",
-                prim="graph",
-                schema="topic.cluster/main",
-                schemaRevision=2,
-                format={"unit": ""},
-                rule={"rank": "none", "filter": "all"},
-            )
         },
     ),
 )

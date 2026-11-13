@@ -12,21 +12,6 @@ from tests._helpers import image_element, text_element
 from tests.measure.test_member_scope import message, session_for
 
 
-def test_monthly_sentiment_keeps_year_and_textless_authors_out_of_word_samples(tmp_path):
-    messages = [message(1, "10001", "2025-01-01T12:00:00", image_element()),
-                message(2, "10002", "2025-01-01T13:00:00", text_element("开心 " * 8)),
-                message(3, "10001", "2026-01-01T12:00:00", image_element()),
-                message(4, "10002", "2026-01-01T13:00:00", text_element("难过 " * 8))]
-    snapshot = session_for(tmp_path, messages, {}).run("sentiment-years", item_ids=["topic.sentiment"])
-    rows = snapshot["measures"]["topic.sentiment"]["main"]["rows"]
-    assert set(rows) == {"2025-01", "2026-01"}
-    assert rows["2025-01"]["v"] == 100 and rows["2026-01"]["v"] == 0
-    assert rows["2025-01"]["x"] == {"positive": 8, "negative": 0}
-    personal = snapshot["measures"]["topic.sentiment"]["personal"]["rows"]
-    assert personal["10001"]["n"] == 0 and personal["10001"]["state"] == "insufficient"
-    assert personal["10002"]["v"] == .5 and personal["10002"]["n"] == 16
-
-
 def test_migration_separates_new_and_removed_words_and_retains_full_sets(tmp_path):
     messages = [message(1, "10001", "2025-01-01T12:00:00", text_element("苹果 香蕉")),
                 message(2, "10001", "2026-01-01T12:00:00", text_element("香蕉 西瓜"))]

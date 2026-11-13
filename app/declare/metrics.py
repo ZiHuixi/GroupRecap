@@ -26,23 +26,6 @@ METRICS = MappingProxyType(
                 (),
             ),
             MetricDecl(
-                "relation.density",
-                "relation_facts",
-                "比例",
-                "无向非自环边数除以报告参与者完全图边数",
-                ("people",),
-            ),
-            MetricDecl(
-                "message.lengthEntropy",
-                "message_facts",
-                "bit",
-                "合并指定字数桶后的香农熵",
-                ("width",),
-            ),
-            MetricDecl(
-                "repeat.lengths", "repeat_facts", "条/段", "复读长度分布、个人最长段和参与段数", ()
-            ),
-            MetricDecl(
                 "event.summary",
                 "event_facts",
                 "次/比例",
@@ -57,13 +40,6 @@ METRICS = MappingProxyType(
                 (),
             ),
             MetricDecl(
-                "relation.qaRoles",
-                "relation_facts",
-                "次",
-                "回复问句的有向配对次数、个人问答次数与最强搭档",
-                ("floor",),
-            ),
-            MetricDecl(
                 "report.readings",
                 "report_facts",
                 "条/比例/天",
@@ -74,10 +50,7 @@ METRICS = MappingProxyType(
                 "member.summary", "member_facts", "个/条", "成员身份元信息与行为基础计数", ()
             ),
             MetricDecl(
-                "member.ghost", "member_facts", "次", "相邻活跃日差达到指定天数的次数", ("days",)
-            ),
-            MetricDecl(
-                "member.air", "member_facts", "布尔", "发言不超过门槛且未被提及和回复", ("maximum",)
+                "member.returns", "member_facts", "次", "相邻活跃日差达到指定天数的次数", ("days",)
             ),
             MetricDecl(
                 "member.twins",
@@ -94,32 +67,11 @@ METRICS = MappingProxyType(
                 ("floor", "long_chars", "edge_ratio"),
             ),
             MetricDecl(
-                "resource.stickerPopularity",
-                "resource_facts",
-                "次",
-                "贴纸按md5、URL、文件名依次识别，汇总群级与个人次数",
-                (),
-            ),
-            MetricDecl(
-                "cross.periods",
-                "member_facts",
-                "次/比例/秒",
-                "七时段消息、人群、资源比、主类型份额及个人极值",
-                ("mode",),
-            ),
-            MetricDecl(
                 "cross.cohorts",
                 "member_facts",
                 "次/比例/秒",
                 "成员中位数/头衔/冷场首尾四分位分组及其完整分母",
                 ("mode", "floor", "seconds"),
-            ),
-            MetricDecl(
-                "relation.replyBond",
-                "relation_facts",
-                "次/比例/秒",
-                "每对三个回复样本、至少四对关系，以互动20次分组比较中位时延",
-                (),
             ),
             MetricDecl(
                 "resource.cardCrowd",
@@ -151,7 +103,6 @@ METRICS = MappingProxyType(
             MetricDecl(
                 "repeat.summary", "repeat_facts", "次/段", "完整复读事件、首发段数与被跟随次数", ()
             ),
-            MetricDecl("chain.summary", "chains", "次/段", "接龙事件和个人发起段数及最长链", ()),
             MetricDecl(
                 "relation.participation",
                 "relation_facts",
@@ -170,9 +121,10 @@ METRICS = MappingProxyType(
                 "expression.inventory",
                 "emote_facts",
                 "次/比特",
-                '命名字形计数与Unicode16.0示意分组，不推断人的情绪',
+                "命名字形计数与Unicode16.0示意分组，不推断人的情绪",
                 ("kind",),
-            computeRevision=2,),
+                computeRevision=2,
+            ),
             MetricDecl(
                 "expression.summary",
                 "emote_facts",
@@ -187,34 +139,6 @@ METRICS = MappingProxyType(
                 (),
             ),
             MetricDecl(
-                "activity.nightComparison",
-                "temporal",
-                "条/比例",
-                "有指定时段消息的日期，其次日与前一日消息均值和变化率",
-                ("start", "end"),
-            ),
-            MetricDecl(
-                "activity.monthDrift",
-                "temporal",
-                "散度",
-                "相邻且各有消息的自然月小时向量之间的 JS 散度",
-                (),
-            ),
-            MetricDecl(
-                "activity.cohort",
-                "temporal",
-                "条/比例",
-                "按首次发言日分三批，汇总消息、字数、夜间份额与个人相对同批均值的偏差",
-                ("start", "end", "sort_keys"),
-            ),
-            MetricDecl(
-                "activity.phase",
-                "temporal",
-                "条/比例",
-                "相邻自然月变化，零基线不计算；阈值为 max(最低变化,2*变化率均方根)",
-                ("start_day", "end_day", "start_limit", "minimum_change", "minimum_points"),
-            ),
-            MetricDecl(
                 "activity.monthLeaders",
                 "temporal",
                 "次/月",
@@ -227,9 +151,6 @@ METRICS = MappingProxyType(
                 "条",
                 "成员逐日消息数的个人峰值及全群最高纪录",
                 (),
-            ),
-            MetricDecl(
-                "activity.weekly", "temporal", "条/人", "日序号除以七分桶，累计消息与成员集合", ()
             ),
             MetricDecl(
                 "activity.halfPeriod",
@@ -256,23 +177,26 @@ METRICS = MappingProxyType(
                 "message.lengthThreshold",
                 "message_facts",
                 "条/比例",
-                '阈值次数/对应分母；short仅统计非空正文',
+                "阈值次数/对应分母；short仅统计非空正文",
                 ("limit", "mode"),
-            computeRevision=2,),
+                computeRevision=2,
+            ),
             MetricDecl(
                 "message.gapMedians",
                 "message_facts",
                 "秒",
-                '本人≤60秒相邻发言间隔取均值，被引用等待≤24小时取中位数',
+                "本人≤60秒相邻发言间隔取均值，被引用等待≤24小时取中位数",
                 ("kind",),
-            computeRevision=2,),
+                computeRevision=2,
+            ),
             MetricDecl(
                 "message.coldShare",
                 "message_facts",
                 "比例",
-                '下一他人消息的超时占比；另累计相邻不重叠沉默间隔；排除末尾观察不足',
+                "下一他人消息的超时占比；另累计相邻不重叠沉默间隔；排除末尾观察不足",
                 ("seconds",),
-            computeRevision=2,),
+                computeRevision=2,
+            ),
             MetricDecl(
                 "message.floodRuns",
                 "message_facts",
@@ -281,26 +205,21 @@ METRICS = MappingProxyType(
                 ("seconds", "minimum"),
             ),
             MetricDecl(
-                "message.lengthShape",
-                "message_facts",
-                "比特/距离",
-                "长度直方图、熵、个人和全群累计分布的最大差",
-                ("width", "buckets"),
-            ),
-            MetricDecl(
                 "message.lengthByHour",
                 "message_facts",
                 "字",
-                '东八区24小时消息字数算术平均数',
+                "东八区24小时消息字数算术平均数",
                 (),
-            computeRevision=2,),
+                computeRevision=2,
+            ),
             MetricDecl(
                 "message.contentRepetition",
                 "message_facts",
                 "次/比例",
-                '非空去首尾空白正文频次、复制段与文本重复率',
+                "非空去首尾空白正文频次、复制段与文本重复率",
                 ("min_chars", "min_hits"),
-            computeRevision=2,),
+                computeRevision=2,
+            ),
             MetricDecl(
                 "message.records",
                 "message_facts",
@@ -334,9 +253,10 @@ METRICS = MappingProxyType(
                 "relation.topology",
                 "relation_facts",
                 "次/比例",
-                '无向去重对象度数、闭环及实例；实验社区与二跳可达启发式',
+                "无向去重对象度数、闭环及实例；实验社区与二跳可达启发式",
                 (),
-            computeRevision=2,),
+                computeRevision=2,
+            ),
             MetricDecl(
                 "relation.pagerank",
                 "relation_facts",
@@ -348,15 +268,9 @@ METRICS = MappingProxyType(
                 "relation.ignored",
                 "relation_facts",
                 "次/比例",
-                '被@后未在窗口开口的比例，末尾未覆盖窗口的事件排除',
+                "被@后未在窗口开口的比例，末尾未覆盖窗口的事件排除",
                 ("seconds",),
-            computeRevision=2,),
-            MetricDecl(
-                "relation.proximity",
-                "relation_facts",
-                "次/比例",
-                "不同成员相邻发言间隔不超过时限的配对次数",
-                ("seconds",),
+                computeRevision=2,
             ),
             MetricDecl(
                 "relation.interactions",
@@ -369,15 +283,9 @@ METRICS = MappingProxyType(
                 "relation.oneArrow",
                 "relation_facts",
                 "次/比例",
-                '达标方向(n-back)*n/(n+back)与原始双向次数',
+                "达标方向(n-back)*n/(n+back)与原始双向次数",
                 ("minimum", "factor"),
-            computeRevision=2,),
-            MetricDecl(
-                "relation.sharedTargets",
-                "relation_facts",
-                "次/比例",
-                "活跃成员共同互动对象的 Jaccard 比例",
-                ("top", "minimum"),
+                computeRevision=2,
             ),
             MetricDecl(
                 "language.cloud",
@@ -418,9 +326,10 @@ METRICS = MappingProxyType(
                 "language.preferences",
                 "language_facts",
                 "次/比例",
-                '质量合格、跨日重复词的平滑频率偏好',
+                "质量合格、跨日重复词的平滑频率偏好",
                 ("frequencies",),
-            computeRevision=2,),
+                computeRevision=2,
+            ),
             MetricDecl(
                 "language.punctuationPersona",
                 "language_facts",
@@ -443,13 +352,6 @@ METRICS = MappingProxyType(
                 ("frequencies",),
             ),
             MetricDecl(
-                "language.structure",
-                "language_facts",
-                "次/比例",
-                "词频熵与 log-log 频次排名线性拟合",
-                ("frequencies", "top"),
-            ),
-            MetricDecl(
                 "language.surge",
                 "language_facts",
                 "次/比例",
@@ -469,9 +371,6 @@ METRICS = MappingProxyType(
                 "次/比例",
                 "相邻有词月份 top 词集合 Jaccard 与新增移除集合",
                 ("top", "personal_top"),
-            ),
-            MetricDecl(
-                "language.sentiment", "language_facts", "次/比例", "规则正负词命中次数与占比", ()
             ),
             MetricDecl(
                 "language.proper",

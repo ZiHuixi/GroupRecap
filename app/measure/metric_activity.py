@@ -42,10 +42,20 @@ def calendar_summary(dataset, *, start_day, end_day):
     personal = {}
     for pid, counts in dataset.person_day.items():
         first, last = min(counts), max(counts)
+        run_start = previous = best_start = first
+        best_end = first
+        for day in sorted(counts):
+            if day > previous + 1:
+                run_start = day
+            if day - run_start > best_end - best_start:
+                best_start, best_end = run_start, day
+            previous = day
         peak_day = max(counts, key=lambda day: (counts[day], -day))
         shares = [mine/known_totals[day] for day, mine in counts.items() if known_totals.get(day)]
         personal[pid] = {"first": first, "last": last, "span": last-first+1, "quiet": end_day-last,
-                         "active": len(counts), "peak_day": peak_day, "peak": counts[peak_day],
+                         "active": len(counts), "streakDays": best_end-best_start+1,
+                         "streakStart": best_start, "streakEnd": best_end,
+                         "peak_day": peak_day, "peak": counts[peak_day],
                          "messages": sum(counts.values()), "months": len(dataset.months_for(pid)),
                          "day_share": sum(shares)/len(shares) if shares else 0}
     return CalendarSummary(days, volume, moving, active, freeze(monthly_people), freeze(concentration), freeze(personal))

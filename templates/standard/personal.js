@@ -17,7 +17,7 @@
   function fact(parent,ref,label,copy){var row=cell(ref),box=E('article','personal-stat');A(box,E('h3','',label));if(valid(row)){A(box,E('strong','',cellText(row)));rank(box,row);if(copy)paragraph(box,copy);}else paragraph(box,row?state(row):'这一项尚未计算','personal-state');A(parent,box);return box;}
   function chapter(id,no,title,intro){var s=E('article','module personal-chapter');s.id='personal-'+id;s.dataset.chapter=id;A(s,E('p','personal-eyebrow',no+' / YOUR CHAT STORY'),E('h2','',title));paragraph(s,intro);A(mount||body,s);return s;}
   function unavailable(parent,row){paragraph(parent,row?state(row):'这次没有可展示的个人记录','personal-state');if(row&&row.state==='insufficient')paragraph(parent,'已有 '+(row.n||0)+' 个样本，需要 '+(row.minN||0)+' 个。','personal-state');}
-  function chart(parent,payload,cfg){return window.STANDARD_CHARTS.render(payload,parent,cfg,{showDetails:false},{avatar:env.avatar,avatarUrl:function(pid){return window.QQ_STAGE.avatarUrl(pid);},name:function(pid){return (member(pid)||{}).name||pid;},detail:function(){}});}
+  function chart(parent,payload,cfg,options){return window.STANDARD_CHARTS.render(payload,parent,cfg,Object.assign({showDetails:false},options||{}),{sticker:function(key){return ((data.media||{}).images||{})[key]||'';},avatar:env.avatar,avatarUrl:function(pid){return window.QQ_STAGE.avatarUrl(pid);},name:function(pid){return (member(pid)||{}).name||pid;},detail:function(){}});}
   function markSelf(){selected=viewing;bindings.forEach(paintBinding);drawReport();}
   function paintBinding(binding){
     U.clear(binding.node);var spec=projection(binding.source),row=spec&&spec.rows[selected],who=member(selected);
@@ -54,15 +54,16 @@
     var grid=E('div','personal-highlights');fact(grid,'topic.question::main','把问题抛出来','这里按本项的问句识别规则，数一数你留下的提问。');fact(grid,'meme.repeatFollowers::main','你的话，被大家复读','同一句话被接力，也是一种群聊里的回声。');A(s,grid);
   }
   function people(){
-    var s=chapter('people','04','有些话，常常接向同一个人','下面几种相遇各有口径：来回回复、相邻交替和共同偏好，讲的是不同的故事。');
-    var partnerRefs=['rel.closest::personal','rel.intimate::personal','rel.hobby::personal'];if(!partnerRefs.some(function(ref){var r=cell(ref);return valid(r)&&member(r.partner||r.with||r.target);})){paragraph(s,'这次还没有留下可识别的搭档记录。已有的互动统计仍收在页尾，可以继续查看。','personal-state');return;}
-    [['rel.closest::personal','最常来回接话','按本项的双向互动记录'],['rel.intimate::personal','聊天中的熟悉搭档','按消息交替记录'],['rel.hobby::personal','偏好里的同路人','按共同偏好计算的相似结果']].forEach(function(spec){var row=cell(spec[0]),card=E('article','personal-partner');A(card,E('h3','',spec[1]));var pid=valid(row)&&(row.partner||row.with||row.target),who=member(pid);if(who){var pair=E('div','personal-partner-faces');A(pair,env.avatar({key:viewing,name:member(viewing).name}),E('span','','↔'),env.avatar({key:pid,name:who.name}));A(card,pair,E('strong','',who.name));paragraph(card,cellText(row));paragraph(card,spec[2]+'。','personal-state');}else unavailable(card,row);A(s,card);});
+    var s=chapter('people','04','有些话，常常接向同一个人','看看记录里，你最常和谁来回接话。');
+    var partnerRefs=['rel.closest::personal'];if(!partnerRefs.some(function(ref){var r=cell(ref);return valid(r)&&member(r.partner||r.with||r.target);})){paragraph(s,'这次还没有留下可识别的搭档记录。已有的互动统计仍收在页尾，可以继续查看。','personal-state');return;}
+    [['rel.closest::personal','最常来回接话','按本项的双向互动记录']].forEach(function(spec){var row=cell(spec[0]),card=E('article','personal-partner');A(card,E('h3','',spec[1]));var pid=valid(row)&&(row.partner||row.with||row.target),who=member(pid);if(who){var pair=E('div','personal-partner-faces');A(pair,env.avatar({key:viewing,name:member(viewing).name}),E('span','','↔'),env.avatar({key:pid,name:who.name}));A(card,pair,E('strong','',who.name));paragraph(card,cellText(row));paragraph(card,spec[2]+'。','personal-state');}else unavailable(card,row);A(s,card);});
   }
   function expressions(){
     var s=chapter('expressions','05','不打字的时候，你这样接话','有时一个表情就能接上整段对话。四类表情分别计数，下面的组成只比较这些记录。'),emoji=cell('emoji.top::personal');
     if(valid(emoji)&&emoji.glyph){var sticker=E('div','personal-favorite-emoji');A(sticker,E('span','',emoji.glyph),E('div',''));var caption=sticker.lastChild;A(caption,E('h3','','你常用的这一个'),E('strong','',fmt(emoji.value)+' 次'));paragraph(caption,'在可识别的 Unicode emoji 中，它最常出现。');A(s,sticker);}
     var refs=[['emoji.count::main','Unicode emoji'],['face.count::main','QQ 自带表情'],['market.count::main','商城表情'],['pack.count::main','表情包']],bins=refs.map(function(ref){var row=cell(ref[0]);return valid(row)&&numeric(row.value)?{key:ref[1],label:ref[1],value:row.value,display:cellText(row)}:null;}).filter(Boolean);
-    if(bins.some(function(r){return r.value>0;}))chart(s,{prim:'dist',bins:bins},{itemId:'emote.mix',title:'你的四类表情',view:'composition'});else{paragraph(s,'这次还没有足够的表情记录来画出组成。','personal-state');return;}
+    if(bins.some(function(r){return r.value>0;}))chart(s,{prim:'dist',bins:bins},{itemId:'emote.overview',title:'你的四类表情',view:'composition'});else{paragraph(s,'这次还没有足够的表情记录来画出组成。','personal-state');return;}
+    var favorites=((data.media||{}).personal||{})[viewing]||[];if(favorites.length&&cell('pack.top::personal')){A(s,E('h3','','你的常用表情包'));chart(s,{prim:'dist',rows:favorites.map(function(r){return {key:r.md5,md5:r.md5,value:r.count};})},{itemId:'pack.top'},{visibleCount:favorites.length});}
     var grid=E('div','personal-highlights');fact(grid,'pack.density::main','表情包的戏份','使用分析项给出的密度，和单纯的发送张数分开看。');A(s,grid);
   }
   function footprints(){
@@ -115,7 +116,7 @@
       if(kind==='fact'){
         var cfg=window.STANDARD_ADAPTATIONS[instance.source]||{},s=chapter('fact','','',''),row=cell(instance.source);
         fact(s,instance.source,instance.options.title,'');
-        if(valid(row))chart(s,{prim:'person',rows:[row]},Object.assign({},cfg,{itemId:instance.source.split('::')[0],personal:true}));
+        if(instance.source==='pack.top::personal'){var favorites=((data.media||{}).personal||{})[viewing]||[];chart(s,{prim:'dist',rows:favorites.map(function(r){return {key:r.md5,md5:r.md5,value:r.count};})},{itemId:'pack.top'},{visibleCount:favorites.length});}else if(valid(row))chart(s,{prim:'person',rows:[row]},Object.assign({},cfg,{itemId:instance.source.split('::')[0],personal:true}));
       }else if(renderers[kind])renderers[kind]();
       var node=mount.firstElementChild||E('article','module personal-chapter');
       var h=node.querySelector('h2');if(h)h.textContent=instance.options.title||h.textContent;

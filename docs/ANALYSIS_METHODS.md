@@ -1,6 +1,6 @@
 # 当前配方、公式与合成输出示例
 
-当前 203 个解读配方、85 个共享指标、295 个具名输出。全部由数据集 → 指标 → 配方执行。
+当前 153 个解读配方、66 个共享指标、212 个具名输出。全部由数据集 → 指标 → 配方执行。
 
 本文件由 `python tools/build_analysis_methods.py` 生成；逐项方法的人工说明保存在 `tools/analysis_methods.tsv`，绑定、边界、源码和示例读取当前运行目录。示例只来自公开合成语料，不是现实群聊结论。
 
@@ -455,7 +455,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_activity.py:99](../app/measure/metric_activity.py#L99)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_activity.py:109](../app/measure/metric_activity.py#L109)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -528,7 +528,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`、`night.start_hour`、`night.end_hour`。
 
-指标实现：[app/measure/metrics.py:97](../app/measure/metrics.py#L97)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metrics.py:74](../app/measure/metrics.py#L74)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -572,7 +572,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_activity.py:112](../app/measure/metric_activity.py#L112)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_activity.py:122](../app/measure/metric_activity.py#L122)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -632,7 +632,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_calendar.py:24](../app/measure/metric_calendar.py#L24)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_calendar.py:23](../app/measure/metric_calendar.py#L23)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -858,7 +858,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_activity.py:124](../app/measure/metric_activity.py#L124)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_activity.py:134](../app/measure/metric_activity.py#L134)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -884,7 +884,7 @@
 
 ## 013 · time.hour · 24 小时分布
 
-本项计算：配方 time.hour 引用共享指标 activity.distribution；数据集 temporal。公式：按小时、星期或自然月汇总消息条数；月份保留年份并补齐首末观测月之间的空月。操作：distribution。参数：{'dimension': 'hour'}。
+本项计算：配方 time.hour 引用共享指标 activity.distribution；数据集 temporal。公式：按小时、星期或自然月汇总消息条数；月份保留年份并补齐首末观测月之间的空月。操作：distribution。参数：{'dimension': 'hour'}。 同时提供每小时图片数、四类表情使用次数、参与人数/成员和消息类型计数；消息条数仍为主值与均量分母。
 
 共享数据：`temporal`；指标：`activity.distribution`；指标读数单位：条。
 
@@ -896,7 +896,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metrics.py:123](../app/measure/metrics.py#L123)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metrics.py:101](../app/measure/metrics.py#L101)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -909,7 +909,48 @@
       "0": {
         "v": 335,
         "x": {
-          "x": "00 点"
+          "x": "00 点",
+          "images": 7,
+          "expressions": 64,
+          "people": 18,
+          "members": [
+            "20000001",
+            "20000002",
+            "20000003",
+            "20000004",
+            "20000005",
+            "20000006",
+            "20000007",
+            "20000008",
+            "20000009",
+            "20000010",
+            "20000011",
+            "20000012",
+            "20000013",
+            "20000014",
+            "20000015",
+            "20000016",
+            "20000017",
+            "20000018"
+          ],
+          "types": [
+            {
+              "kind": "face",
+              "count": 24
+            },
+            {
+              "kind": "image",
+              "count": 7
+            },
+            {
+              "kind": "sticker",
+              "count": 4
+            },
+            {
+              "kind": "text",
+              "count": 300
+            }
+          ]
         }
       }
     },
@@ -952,6 +993,414 @@
             40,
             13,
             3
+          ],
+          "hours": [
+            {
+              "images": 0,
+              "expressions": 1,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "text",
+                  "count": 23
+                }
+              ]
+            },
+            {
+              "images": 0,
+              "expressions": 1,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "face",
+                  "count": 1
+                },
+                {
+                  "kind": "text",
+                  "count": 13
+                }
+              ]
+            },
+            {
+              "images": 0,
+              "expressions": 0,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "text",
+                  "count": 14
+                }
+              ]
+            },
+            {
+              "images": 0,
+              "expressions": 0,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "text",
+                  "count": 3
+                }
+              ]
+            },
+            {
+              "images": 0,
+              "expressions": 2,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "face",
+                  "count": 2
+                },
+                {
+                  "kind": "text",
+                  "count": 6
+                }
+              ]
+            },
+            {
+              "images": 0,
+              "expressions": 3,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "text",
+                  "count": 5
+                }
+              ]
+            },
+            {
+              "images": 0,
+              "expressions": 1,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "face",
+                  "count": 1
+                },
+                {
+                  "kind": "text",
+                  "count": 7
+                }
+              ]
+            },
+            {
+              "images": 0,
+              "expressions": 0,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "text",
+                  "count": 5
+                }
+              ]
+            },
+            {
+              "images": 0,
+              "expressions": 11,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "text",
+                  "count": 16
+                }
+              ]
+            },
+            {
+              "images": 0,
+              "expressions": 1,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "face",
+                  "count": 1
+                },
+                {
+                  "kind": "text",
+                  "count": 6
+                }
+              ]
+            },
+            {
+              "images": 0,
+              "expressions": 0,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "text",
+                  "count": 3
+                }
+              ]
+            },
+            {
+              "images": 0,
+              "expressions": 1,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "face",
+                  "count": 1
+                },
+                {
+                  "kind": "text",
+                  "count": 5
+                }
+              ]
+            },
+            {
+              "images": 0,
+              "expressions": 3,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "face",
+                  "count": 2
+                },
+                {
+                  "kind": "text",
+                  "count": 10
+                }
+              ]
+            },
+            {
+              "images": 0,
+              "expressions": 0,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "text",
+                  "count": 4
+                }
+              ]
+            },
+            {
+              "images": 0,
+              "expressions": 0,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "text",
+                  "count": 3
+                }
+              ]
+            },
+            {
+              "images": 0,
+              "expressions": 1,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "text",
+                  "count": 4
+                }
+              ]
+            },
+            {
+              "images": 0,
+              "expressions": 1,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "face",
+                  "count": 1
+                },
+                {
+                  "kind": "text",
+                  "count": 2
+                }
+              ]
+            },
+            {
+              "images": 0,
+              "expressions": 0,
+              "people": 0,
+              "members": [],
+              "types": []
+            },
+            {
+              "images": 0,
+              "expressions": 0,
+              "people": 0,
+              "members": [],
+              "types": []
+            },
+            {
+              "images": 1,
+              "expressions": 9,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "face",
+                  "count": 1
+                },
+                {
+                  "kind": "image",
+                  "count": 1
+                },
+                {
+                  "kind": "text",
+                  "count": 31
+                }
+              ]
+            },
+            {
+              "images": 1,
+              "expressions": 16,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "face",
+                  "count": 4
+                },
+                {
+                  "kind": "file",
+                  "count": 1
+                },
+                {
+                  "kind": "image",
+                  "count": 1
+                },
+                {
+                  "kind": "sticker",
+                  "count": 2
+                },
+                {
+                  "kind": "text",
+                  "count": 63
+                }
+              ]
+            },
+            {
+              "images": 3,
+              "expressions": 5,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "card",
+                  "count": 2
+                },
+                {
+                  "kind": "face",
+                  "count": 2
+                },
+                {
+                  "kind": "image",
+                  "count": 3
+                },
+                {
+                  "kind": "sticker",
+                  "count": 1
+                },
+                {
+                  "kind": "text",
+                  "count": 32
+                }
+              ]
+            },
+            {
+              "images": 1,
+              "expressions": 1,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "face",
+                  "count": 1
+                },
+                {
+                  "kind": "forward",
+                  "count": 1
+                },
+                {
+                  "kind": "image",
+                  "count": 1
+                },
+                {
+                  "kind": "text",
+                  "count": 10
+                }
+              ]
+            },
+            {
+              "images": 1,
+              "expressions": 1,
+              "people": 1,
+              "members": [
+                "20000001"
+              ],
+              "types": [
+                {
+                  "kind": "image",
+                  "count": 1
+                },
+                {
+                  "kind": "text",
+                  "count": 2
+                }
+              ]
+            }
           ]
         }
       }
@@ -974,7 +1423,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metrics.py:123](../app/measure/metrics.py#L123)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metrics.py:101](../app/measure/metrics.py#L101)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1023,7 +1472,7 @@
 
 ## 015 · time.month · 月度分布
 
-本项计算：配方 time.month 引用共享指标 activity.distribution；数据集 temporal。公式：按小时、星期或自然月汇总消息条数；月份保留年份并补齐首末观测月之间的空月。操作：distribution。参数：{'dimension': 'month'}。只表示所选导出范围，不等于完整自然月。
+本项计算：配方 time.month 引用共享指标 activity.distribution；数据集 temporal。公式：按小时、星期或自然月汇总消息条数；月份保留年份并补齐首末观测月之间的空月。操作：distribution。参数：{'dimension': 'month'}。只表示所选导出范围，不等于完整自然月。 附相邻自然月环比：空月为0，不虚构导出前月份；首月开始日晚于可设门槛（默认10日）不参与比较；0基线/样本不足有显式状态。
 
 共享数据：`temporal`；指标：`activity.distribution`；指标读数单位：条。
 
@@ -1033,9 +1482,9 @@
 
 解读：月度折线、月历、峰值月份；同一日计数可做逐日走势。 边界：只表示所选导出范围，不等于完整自然月。
 
-可调参数：无。
+可调参数：`threshold.cmp.month_start_max_day`、`threshold.cmp.change_min_month`、`threshold.cmp.change_min_total`。
 
-指标实现：[app/measure/metrics.py:123](../app/measure/metrics.py#L123)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metrics.py:101](../app/measure/metrics.py#L101)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1053,6 +1502,17 @@
       }
     },
     "facts": {
+      "comparisonMonths": [
+        "2026-05",
+        "2026-06",
+        "2026-07",
+        "2026-08",
+        "2026-09",
+        "2026-10",
+        "2026-11",
+        "2026-12"
+      ],
+      "excludedFirstMonth": "",
       "note": "最热闹 2026-06（652 条）"
     }
   },
@@ -1085,6 +1545,83 @@
             "2026-10",
             "2026-11",
             "2026-12"
+          ],
+          "changes": [
+            {
+              "previous": "2026-05",
+              "current": "2026-06",
+              "before": 26,
+              "after": 57,
+              "state": "ok",
+              "reason": "",
+              "n": 26,
+              "minN": 0,
+              "percent": 119.2
+            },
+            {
+              "previous": "2026-06",
+              "current": "2026-07",
+              "before": 57,
+              "after": 67,
+              "state": "ok",
+              "reason": "",
+              "n": 57,
+              "minN": 0,
+              "percent": 17.5
+            },
+            {
+              "previous": "2026-07",
+              "current": "2026-08",
+              "before": 67,
+              "after": 52,
+              "state": "ok",
+              "reason": "",
+              "n": 67,
+              "minN": 0,
+              "percent": -22.4
+            },
+            {
+              "previous": "2026-08",
+              "current": "2026-09",
+              "before": 52,
+              "after": 36,
+              "state": "ok",
+              "reason": "",
+              "n": 52,
+              "minN": 0,
+              "percent": -30.8
+            },
+            {
+              "previous": "2026-09",
+              "current": "2026-10",
+              "before": 36,
+              "after": 16,
+              "state": "ok",
+              "reason": "",
+              "n": 36,
+              "minN": 0,
+              "percent": -55.6
+            },
+            {
+              "previous": "2026-10",
+              "current": "2026-11",
+              "before": 16,
+              "after": 3,
+              "state": "insufficient",
+              "reason": "baseline_samples",
+              "n": 16,
+              "minN": 20
+            },
+            {
+              "previous": "2026-11",
+              "current": "2026-12",
+              "before": 3,
+              "after": 41,
+              "state": "insufficient",
+              "reason": "baseline_samples",
+              "n": 3,
+              "minN": 20
+            }
           ]
         }
       }
@@ -1093,120 +1630,7 @@
 }
 ```
 
-## 016 · time.allNight · 熬夜代价
-
-本项计算：找有夜间消息的日子d，分别求d+1与d−1的消息量均值；个人v=(次日均−前日均)÷前日均。边界范围外日当前按0，不能解释为因果代价。
-
-共享数据：`temporal`；指标：`activity.nightComparison`；指标读数单位：条/比例。
-
-共享公式：有指定时段消息的日期，其次日与前一日消息均值和变化率
-
-配方操作：`time-window:allNight`；实参绑定：`{"start": "$night.start_hour", "end": "$night.end_hour"}`。
-
-解读：深夜活跃日的次日与前一天消息量对照。 边界：观测相关不证明熬夜或因果，报告边缘未观测日期沿用零条口径。
-
-可调参数：`threshold.time.night_min_days`、`night.start_hour`、`night.end_hour`。
-
-指标实现：[app/measure/metric_calendar.py:44](../app/measure/metric_calendar.py#L44)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "compare",
-    "row": {
-      "left": {
-        "v": 15.1,
-        "d": "15.1 条",
-        "x": {
-          "label": "熬夜日的次日"
-        }
-      }
-    },
-    "facts": {
-      "delta": "-18.0%",
-      "note": "74 个「有深夜（0–6 点，终点不含）发言」的日子；对照取前一天，避开深夜发言抬高次日的偏差"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 13,
-        "minN": 3,
-        "v": 0.3,
-        "d": "熬夜后 1.0 条 → 前一天 0.8 条",
-        "x": {
-          "nights": 13,
-          "after": 1.0,
-          "before": 0.8
-        }
-      }
-    }
-  }
-}
-```
-
-## 017 · time.drift · 月度作息漂移
-
-本项计算：按YYYY-MM汇总24小时分布，只比较相邻自然月；任一月无分布则不计算JS散度。个人按自己的月分布计算，跨年不合并同名月份。
-
-共享数据：`temporal`；指标：`activity.monthDrift`；指标读数单位：散度。
-
-共享公式：相邻且各有消息的自然月小时向量之间的 JS 散度
-
-配方操作：`time-window:drift`；实参绑定：`{}`。
-
-解读：相邻自然月的小时分布变化。 边界：空月没有可归一化分布，跳过涉及空月的比较；跨年不合并。
-
-可调参数：`threshold.time.drift_min_months`。
-
-指标实现：[app/measure/metric_calendar.py:76](../app/measure/metric_calendar.py#L76)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "series",
-    "row": {
-      "2026-05→2026-06": {
-        "v": 0.0949,
-        "d": "0.095",
-        "x": {
-          "x": "2026-05→2026-06"
-        }
-      }
-    },
-    "facts": {
-      "note": "JS 散度：0 表示两个月分布相同；只比较相邻且各有消息的自然月，跨年保留年份。",
-      "axis": "x"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 8,
-        "minN": 2,
-        "v": 0.3846,
-        "d": "最漂 2026-12（0.917）",
-        "x": {
-          "months": 8,
-          "worst": 0.9169
-        }
-      }
-    }
-  }
-}
-```
-
-## 018 · time.early · 清晨份额
+## 016 · time.early · 清晨份额
 
 本项计算：配方 time.early 引用共享指标 activity.hourShare；数据集 temporal。公式：指定小时内消息数 ÷ 同一范围全部消息数；跨午夜按环形区间，终点不含。操作：person-share。参数：{'start': 5, 'end': 8}。早上发言不能证明早起，也不能推断职业。
 
@@ -1220,7 +1644,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metrics.py:97](../app/measure/metrics.py#L97)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metrics.py:74](../app/measure/metrics.py#L74)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1250,7 +1674,7 @@
 }
 ```
 
-## 019 · msg.latency · 等到引用的时间
+## 017 · msg.latency · 等到引用的时间
 
 本项计算：引用回复与可定位原消息的时间差，仅取0–24小时，按原消息作者归类取中位数；不是回复者反应速度。
 
@@ -1264,7 +1688,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_messages.py:79](../app/measure/metric_messages.py#L79)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:95](../app/measure/metric_messages.py#L95)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1289,7 +1713,7 @@
 }
 ```
 
-## 020 · msg.deadAir · 冷场制造者
+## 018 · msg.deadAir · 冷场制造者
 
 本项计算：发言至第一条他人消息的超时比例，末尾观察不足的事件排除；另累计超时相邻间隔作为不重叠沉默时长，前一发言者仅作索引，不作因果归因。
 
@@ -1303,7 +1727,7 @@
 
 可调参数：`threshold.msg.dead_air_seconds`、`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_messages.py:88](../app/measure/metric_messages.py#L88)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:109](../app/measure/metric_messages.py#L109)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1333,7 +1757,7 @@
 }
 ```
 
-## 021 · msg.flood · 最长连续发言
+## 019 · msg.flood · 最长连续发言
 
 本项计算：同人连续发送、相邻≤阈值(默认60秒)、长度≥5条为事件；按最长段排序，同时输出总条数/段数及最长段摘录。
 
@@ -1347,7 +1771,7 @@
 
 可调参数：`threshold.msg.flood_min_run`、`threshold.msg.flood_max_gap_seconds`。
 
-指标实现：[app/measure/metric_messages.py:122](../app/measure/metric_messages.py#L122)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:144](../app/measure/metric_messages.py#L144)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1378,7 +1802,7 @@
 }
 ```
 
-## 022 · msg.longPost · 长文轰炸
+## 020 · msg.longPost · 长文轰炸
 
 本项计算：按人累计正文长度达到长文最少字数的消息数，输出次数；文字长度来自 text 元素正文，不含媒体占位符。
 
@@ -1392,7 +1816,7 @@
 
 可调参数：`threshold.msg.long_post_chars`。
 
-指标实现：[app/measure/metric_messages.py:51](../app/measure/metric_messages.py#L51)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:61](../app/measure/metric_messages.py#L61)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1507,7 +1931,7 @@
 }
 ```
 
-## 023 · msg.short · 极短回复率
+## 021 · msg.short · 极短回复率
 
 本项计算：仅统计非空正文；短句率=长度≤阈值的正文条数/非空正文条数，样本门槛也用文本条数。
 
@@ -1521,7 +1945,7 @@
 
 可调参数：`threshold.msg.short_max_chars`、`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_messages.py:51](../app/measure/metric_messages.py#L51)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:61](../app/measure/metric_messages.py#L61)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1546,7 +1970,7 @@
 }
 ```
 
-## 024 · msg.punct · 标点密度
+## 022 · msg.punct · 标点密度
 
 本项计算：对实际文本消息逐条统计标点，并按对应发送者归属；空正文不会使文本下标与消息身份错位。标点率的分子为标点数、分母为正文字符数。
 
@@ -1560,7 +1984,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:15](../app/measure/metric_messages.py#L15)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:14](../app/measure/metric_messages.py#L14)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1584,7 +2008,7 @@
 }
 ```
 
-## 025 · msg.typing · 连着聊的间隔
+## 023 · msg.typing · 连着聊的间隔
 
 本项计算：本人相邻两次发言间隔在0–60秒内的算术平均；中间可以有别人发言，不是打字/回复速度。
 
@@ -1598,7 +2022,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_messages.py:79](../app/measure/metric_messages.py#L79)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:95](../app/measure/metric_messages.py#L95)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1623,7 +2047,7 @@
 }
 ```
 
-## 026 · msg.particle · 句尾语气词
+## 024 · msg.particle · 句尾语气词
 
 本项计算：正文去尾部标点后，检查是否以给定语气词结尾；个人v=命中条数÷个人消息数，并给出最常用尾词。
 
@@ -1637,7 +2061,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:15](../app/measure/metric_messages.py#L15)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:14](../app/measure/metric_messages.py#L14)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1676,7 +2100,7 @@
 }
 ```
 
-## 027 · msg.count · 按消息条数
+## 025 · msg.count · 按消息条数
 
 本项计算：按稳定成员标识累计过滤后消息条数；完整成员格包括零值，不把只有事件端点的成员当未导入。
 
@@ -1690,7 +2114,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:15](../app/measure/metric_messages.py#L15)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:14](../app/measure/metric_messages.py#L14)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1713,7 +2137,7 @@
 }
 ```
 
-## 028 · msg.chars · 按文本字数
+## 026 · msg.chars · 按文本字数
 
 本项计算：按人累加 text 元素拼接后的正文字符长度；不计图片/@占位符，不展开转发包内原文。
 
@@ -1727,7 +2151,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:15](../app/measure/metric_messages.py#L15)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:14](../app/measure/metric_messages.py#L14)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1750,9 +2174,9 @@
 }
 ```
 
-## 029 · msg.avgChars · 按平均每条字数
+## 027 · msg.avgChars · 按平均每条字数
 
-本项计算：个人正文字符总数÷个人所有消息条数，因此图片等无正文消息也在分母中；最少消息门槛后比较。
+本项计算：个人正文字符总数÷个人所有消息条数，因此图片等无正文消息也在分母中；最少消息门槛后比较。 另保留全群与个人消息长度分桶（0、1–5、6–20、21–50、51–100、101+），不保留KS距离独立评分。
 
 共享数据：`message_facts`；指标：`message.summary`；指标读数单位：条/字/比例。
 
@@ -1764,7 +2188,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_messages.py:15](../app/measure/metric_messages.py#L15)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:14](../app/measure/metric_messages.py#L14)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1778,10 +2202,74 @@
         "n": 298,
         "minN": 21,
         "v": 10.859060402684564,
-        "d": "10.9 字/条"
+        "d": "10.9 字/条",
+        "x": {
+          "lengthBins": [
+            {
+              "min": 0,
+              "max": 0,
+              "count": 31
+            },
+            {
+              "min": 1,
+              "max": 5,
+              "count": 94
+            },
+            {
+              "min": 6,
+              "max": 20,
+              "count": 158
+            },
+            {
+              "min": 21,
+              "max": 50,
+              "count": 13
+            },
+            {
+              "min": 51,
+              "max": 100,
+              "count": 0
+            },
+            {
+              "min": 101,
+              "count": 2
+            }
+          ]
+        }
       }
     },
     "facts": {
+      "lengthBins": [
+        {
+          "min": 0,
+          "max": 0,
+          "count": 407
+        },
+        {
+          "min": 1,
+          "max": 5,
+          "count": 1308
+        },
+        {
+          "min": 6,
+          "max": 20,
+          "count": 1934
+        },
+        {
+          "min": 21,
+          "max": 50,
+          "count": 133
+        },
+        {
+          "min": 51,
+          "max": 100,
+          "count": 0
+        },
+        {
+          "min": 101,
+          "count": 4
+        }
+      ],
       "note": "发言少于 21 条的人不判定（否则 1 条 200 字会霸榜）",
       "total": 17
     }
@@ -1789,7 +2277,7 @@
 }
 ```
 
-## 030 · msg.recall · 按撤回次数
+## 028 · msg.recall · 按撤回次数
 
 本项计算：扫描报告时间/成员范围内的scoped消息：is_system且system_subtype=1，或is_recalled=True便计撤回，按可解析发送者累计。只反映导出可见的撤回，不是从正常消息缺号推断。
 
@@ -1826,108 +2314,7 @@
 }
 ```
 
-## 031 · msg.lengthDist · 长度分布
-
-本项计算：构造个人与全群消息长度经验累计分布，取最大累计概率差（KS距离）；高值代表长度分布偏离群体，并非更优秀。
-
-共享数据：`message_facts`；指标：`message.lengthShape`；指标读数单位：比特/距离。
-
-共享公式：长度直方图、熵、个人和全群累计分布的最大差
-
-配方操作：`message:lengthDist`；实参绑定：`{"width": 10, "buckets": 12}`。
-
-解读：同一消息读数可作排行、群体对照和个人卡。 边界：只描述导出范围内的发言行为，不推断真实能力或性格。
-
-可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
-
-指标实现：[app/measure/metric_messages.py:153](../app/measure/metric_messages.py#L153)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "person",
-    "shape": "rank",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "minN": 21,
-        "v": 0.012,
-        "d": "KS 0.012"
-      }
-    },
-    "facts": {
-      "note": "KS 距离越大说明这个人的长度分布越不像全群",
-      "total": 17,
-      "groupBins": [
-        {
-          "label": "0–9 字",
-          "value": 2480,
-          "display": "2,480"
-        },
-        {
-          "label": "10–19 字",
-          "value": 1161,
-          "display": "1,161"
-        },
-        {
-          "label": "20–29 字",
-          "value": 80,
-          "display": "80"
-        },
-        {
-          "label": "30–39 字",
-          "value": 54,
-          "display": "54"
-        },
-        {
-          "label": "40–49 字",
-          "value": 7,
-          "display": "7"
-        },
-        {
-          "label": "50–59 字",
-          "value": 0,
-          "display": "0"
-        },
-        {
-          "label": "60–69 字",
-          "value": 0,
-          "display": "0"
-        },
-        {
-          "label": "70–79 字",
-          "value": 0,
-          "display": "0"
-        },
-        {
-          "label": "80–89 字",
-          "value": 0,
-          "display": "0"
-        },
-        {
-          "label": "90–99 字",
-          "value": 0,
-          "display": "0"
-        },
-        {
-          "label": "100–109 字",
-          "value": 0,
-          "display": "0"
-        },
-        {
-          "label": "110 字以上",
-          "value": 4,
-          "display": "4"
-        }
-      ]
-    }
-  }
-}
-```
-
-## 032 · msg.lengthHour · 每小时句长
+## 029 · msg.lengthHour · 每小时句长
 
 本项计算：东八区24个自然小时内，消息字数的算术平均；无正文媒体计0字，无样本小时不编造0均长。
 
@@ -1941,7 +2328,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:195](../app/measure/metric_messages.py#L195)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:178](../app/measure/metric_messages.py#L178)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -1981,7 +2368,7 @@
 }
 ```
 
-## 033 · social.pagerank · @ 网络中心性
+## 030 · social.pagerank · @ 网络中心性
 
 本项计算：在有向@网络按边次数加权做固定轮数PageRank，初始1/节点数，阻尼由参数给定；当前没有完整重分配悬挂节点质量，不是标准库精确版。
 
@@ -1995,7 +2382,7 @@
 
 可调参数：`threshold.social.pagerank_damping`、`threshold.social.pagerank_rounds`。
 
-指标实现：[app/measure/metric_relations.py:126](../app/measure/metric_relations.py#L126)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:125](../app/measure/metric_relations.py#L125)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2019,7 +2406,7 @@
 }
 ```
 
-## 034 · social.focus · 专注度
+## 031 · social.focus · 专注度
 
 本项计算：个人@+引用合并出边中最大对象的次数÷全部出边次数；附该对象。大值表示互动动作集中，不表示恋爱/现实关系。
 
@@ -2033,7 +2420,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_relations.py:13](../app/measure/metric_relations.py#L13)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:12](../app/measure/metric_relations.py#L12)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2061,7 +2448,7 @@
 }
 ```
 
-## 035 · social.cited · 被引用率
+## 032 · social.cited · 被引用率
 
 本项计算：个人被引用次数÷个人发言数；引用同一条多次可重复累计，不能保证是不同发言的覆盖比例。
 
@@ -2075,7 +2462,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_relations.py:244](../app/measure/metric_relations.py#L244)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:210](../app/measure/metric_relations.py#L210)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2100,7 +2487,7 @@
 }
 ```
 
-## 036 · social.triad · 三元环
+## 033 · social.triad · 三元环
 
 本项计算：在无向互动图上数闭合三角形：主读数保留每个闭环的3个顶点参与数，另提供独立闭环数；不是三人关系亲密度或实际会话分组。
 
@@ -2114,7 +2501,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_relations.py:68](../app/measure/metric_relations.py#L68)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:67](../app/measure/metric_relations.py#L67)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2181,7 +2568,7 @@
 }
 ```
 
-## 037 · social.forward · 按合并转发条数
+## 034 · social.forward · 按合并转发条数
 
 本项计算：按人累计合并转发消息/元素数量；转发包内包含多少条另有字段，不能当成原创消息量。
 
@@ -2195,7 +2582,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:11](../app/measure/metric_messages.py#L11)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:10](../app/measure/metric_messages.py#L10)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2218,7 +2605,7 @@
 }
 ```
 
-## 038 · social.replySent · 按回复条数
+## 035 · social.replySent · 按回复条数
 
 本项计算：按发送者累计带引用回复的消息数，非语义“回复”检测；没点引用的自然接话不会计入。
 
@@ -2232,7 +2619,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_relations.py:9](../app/measure/metric_relations.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:8](../app/measure/metric_relations.py#L8)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2258,7 +2645,7 @@
 }
 ```
 
-## 039 · social.replyRecv · 按被回复次数
+## 036 · social.replyRecv · 按被回复次数
 
 本项计算：将可解析引用的目标归到其作者，累计被引用次数；同一原消息被多人引用分别计数。
 
@@ -2272,7 +2659,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_relations.py:9](../app/measure/metric_relations.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:8](../app/measure/metric_relations.py#L8)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2295,7 +2682,7 @@
 }
 ```
 
-## 040 · social.atSent · 按发出 @ 次数
+## 037 · social.atSent · 按发出 @ 次数
 
 本项计算：按发送者累计@动作，排除@全体并按身份索引解析目标；一条消息@多人可贡献多次。
 
@@ -2309,7 +2696,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_relations.py:9](../app/measure/metric_relations.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:8](../app/measure/metric_relations.py#L8)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2332,7 +2719,7 @@
 }
 ```
 
-## 041 · social.atRecv · 按被 @ 次数
+## 038 · social.atRecv · 按被 @ 次数
 
 本项计算：按接收者累计能解析到自己的@动作；与消息条数不同，需有可解析目标身份。
 
@@ -2346,7 +2733,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_relations.py:9](../app/measure/metric_relations.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:8](../app/measure/metric_relations.py#L8)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2369,7 +2756,7 @@
 }
 ```
 
-## 042 · social.linkCount · 按带链接消息数
+## 039 · social.linkCount · 按带链接消息数
 
 本项计算：按人累计正文带链接标记的消息数；同条多个URL只计一条，不等于资源/卡片URL域名计数。
 
@@ -2383,7 +2770,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:11](../app/measure/metric_messages.py#L11)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:10](../app/measure/metric_messages.py#L10)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2406,7 +2793,7 @@
 }
 ```
 
-## 043 · social.interactSent · 按发出互动次数
+## 040 · social.interactSent · 按发出互动次数
 
 本项计算：从可见系统互动事件解析发起者和受者，按发起者累计拍戳等次数；事件统计不受普通系统消息剔除方式简单等同。
 
@@ -2420,7 +2807,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_relations.py:9](../app/measure/metric_relations.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:8](../app/measure/metric_relations.py#L8)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2443,7 +2830,7 @@
 }
 ```
 
-## 044 · social.interactRecv · 按被互动次数
+## 041 · social.interactRecv · 按被互动次数
 
 本项计算：同一互动事件按受者累计次数；无法解析动作端点的事件不建立可靠个人计数。
 
@@ -2457,7 +2844,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_relations.py:9](../app/measure/metric_relations.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:8](../app/measure/metric_relations.py#L8)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2480,7 +2867,7 @@
 }
 ```
 
-## 045 · social.balance · 双向对等度
+## 042 · social.balance · 双向对等度
 
 本项计算：@+引用有向成员对双向均>0，balance=min(正向,反向)÷max(正向,反向)。群级只写balance≥0.8的配对，但v为双向次数之和，比例在x.balance。个人取balance最大搭档，并列取总量最大，不限制≥0.8；个人v是0–1比例。
 
@@ -2494,7 +2881,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_relations.py:13](../app/measure/metric_relations.py#L13)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:12](../app/measure/metric_relations.py#L12)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2539,62 +2926,7 @@
 }
 ```
 
-## 046 · social.arrow · 纯单箭头
-
-本项计算：筛选合并互动有向边：本方向至少10次且反方向为0，输出配对；个人投影取最重单向联系，不是 rel.oneArrow 的全部定义。
-
-共享数据：`relation_facts`；指标：`relation.summary`；指标读数单位：次/比例。
-
-共享公式：双向权重、个人最大出边份额、对等度、单向联系和最强搭档
-
-配方操作：`social:arrow`；实参绑定：`{}`。
-
-解读：关系事件指标的群体结构与个人位置。 边界：互动记录不能证明真实私交、情感或影响力。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_relations.py:13](../app/measure/metric_relations.py#L13)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "pairs",
-    "row": {
-      "d716fc7638709c9b5765de18": {
-        "v": 12,
-        "d": "12 次 · 对方一次没回",
-        "x": {
-          "a": "20000006",
-          "b": "20000003"
-        }
-      }
-    },
-    "facts": {
-      "note": "单向 ≥10 次、反向 0 次；共 5 对"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 2,
-        "d": "对 林照 单向 2 次",
-        "x": {
-          "target": "20000002",
-          "targetName": "林照"
-        }
-      }
-    }
-  }
-}
-```
-
-## 047 · social.repeatFaction · 复读派系
+## 043 · social.repeatFaction · 复读派系
 
 本项计算：配方 social.repeatFaction 引用共享指标 repeat.coParticipation；数据集 repeat_facts。公式：同一复读事件每位成员计一次，每对不同成员共同参与计一次。操作：pairs。参数：{}。共同复读不能证明私交。
 
@@ -2608,7 +2940,7 @@
 
 可调参数：`repeat.window_seconds`、`repeat.max_skipped`、`repeat.min_chars`、`repeat.max_chars`、`repeat.min_event_count`。
 
-指标实现：[app/measure/metrics.py:161](../app/measure/metrics.py#L161)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metrics.py:141](../app/measure/metrics.py#L141)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2646,7 +2978,7 @@
 }
 ```
 
-## 048 · social.at · @ 有向图
+## 044 · social.at · @ 有向图
 
 本项计算：按发送者→被@者累计有向边权，输出成员节点与边；多次同方向合并，不做语义关系判断。
 
@@ -2660,7 +2992,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_relations.py:9](../app/measure/metric_relations.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:8](../app/measure/metric_relations.py#L8)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2687,7 +3019,7 @@
 }
 ```
 
-## 049 · social.reply · 回复网络
+## 045 · social.reply · 回复网络
 
 本项计算：按引用发送者→目标作者累计有向边权，输出引用网络；找不到目标的引用会影响覆盖。
 
@@ -2701,7 +3033,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_relations.py:9](../app/measure/metric_relations.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:8](../app/measure/metric_relations.py#L8)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2728,7 +3060,7 @@
 }
 ```
 
-## 050 · social.interactVerbs · 互动动词分布
+## 046 · social.interactVerbs · 互动动词分布
 
 本项计算：可见互动事件按动作动词分组计数，例如拍/戳/踢；个人取最多的动作及次数。
 
@@ -2742,7 +3074,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_relations.py:9](../app/measure/metric_relations.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:8](../app/measure/metric_relations.py#L8)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2783,7 +3115,7 @@
 }
 ```
 
-## 051 · social.isolated · 孤立者
+## 047 · social.isolated · 孤立者
 
 本项计算：@与引用回复合成无向邻接，度数为不同对象数，双向同对象只计1；群页展示最低度人数与实例。
 
@@ -2797,7 +3129,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_relations.py:68](../app/measure/metric_relations.py#L68)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:67](../app/measure/metric_relations.py#L67)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2831,98 +3163,7 @@
 }
 ```
 
-## 052 · social.bridge · 桥接者
-
-本项计算：在无向互动图中，分数=一跳邻居数×二跳可达但非一跳的新成员数；不是介数中心性，也未检验是否跨真实社区。
-
-共享数据：`relation_facts`；指标：`relation.topology`；指标读数单位：次/比例。
-
-共享公式：无向去重对象度数、闭环及实例；实验社区与二跳可达启发式
-
-配方操作：`social:bridge`；实参绑定：`{}`。
-
-解读：关系事件指标的群体结构与个人位置。 边界：互动记录不能证明真实私交、情感或影响力。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_relations.py:68](../app/measure/metric_relations.py#L68)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "person",
-    "shape": "rank",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 42
-      }
-    },
-    "facts": {
-      "note": "近似介数：互动对手数 × 二跳能碰到的新面孔数（真介数中心性在 200 人规模上不划算）",
-      "total": 14
-    }
-  }
-}
-```
-
-## 053 · social.community · 小团体
-
-本项计算：@+引用边无向化加权，初始每人独立标签，最多10轮按邻居标签总边权取最大标签（并列依标签排序）；输出最终标签组成员数。
-
-共享数据：`relation_facts`；指标：`relation.topology`；指标读数单位：次/比例。
-
-共享公式：无向去重对象度数、闭环及实例；实验社区与二跳可达启发式
-
-配方操作：`social:community`；实参绑定：`{}`。
-
-解读：关系事件指标的群体结构与个人位置。 边界：互动记录不能证明真实私交、情感或影响力。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_relations.py:68](../app/measure/metric_relations.py#L68)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "graph",
-    "row": {
-      "20000014": {
-        "v": 14,
-        "d": "14 人",
-        "x": {
-          "members": [
-            "20000001",
-            "20000002",
-            "20000003",
-            "20000004",
-            "20000005",
-            "20000006",
-            "20000007",
-            "20000008",
-            "20000009",
-            "20000010",
-            "20000011",
-            "20000012",
-            "20000013",
-            "20000014"
-          ]
-        }
-      }
-    },
-    "facts": {
-      "note": "实验性标签传播 10 轮：1 个社区，最大 14 人、次大 0 人。一个标签吞并了绝大多数成员，未得到可解读的小圈划分，不宜据此讲关系故事。"
-    }
-  }
-}
-```
-
-## 054 · rel.ignored · 被点名后没开口
+## 048 · rel.ignored · 被点名后没开口
 
 本项计算：按被@者统计窗口内未开口比例；导出末尾覆盖不足观察窗口的事件排除，不推断看见或故意无视。
 
@@ -2936,7 +3177,7 @@
 
 可调参数：`threshold.rel.ignored_seconds`、`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_relations.py:143](../app/measure/metric_relations.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:142](../app/measure/metric_relations.py#L142)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2961,7 +3202,7 @@
 }
 ```
 
-## 055 · rel.chain · 追着回复
+## 049 · rel.chain · 追着回复
 
 本项计算：连续两次引用回复的发送者及目标均相同，后一次计1；附主要追着回复的对象和次数，非回复消息不重置引用序列。
 
@@ -2975,7 +3216,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_relations.py:9](../app/measure/metric_relations.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:8](../app/measure/metric_relations.py#L8)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -2998,7 +3239,7 @@
 }
 ```
 
-## 056 · rel.selfReply · 自回复
+## 050 · rel.selfReply · 自回复
 
 本项计算：引用中的sender_uin解析为本人时计数；当前不对缺sender_uin但可用message_id的自引用补判。
 
@@ -3012,7 +3253,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_relations.py:9](../app/measure/metric_relations.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:8](../app/measure/metric_relations.py#L8)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -3035,7 +3276,7 @@
 }
 ```
 
-## 057 · rel.pet · 被点名与互动的份额
+## 051 · rel.pet · 被点名与互动的份额
 
 本项计算：个人v=(收到@次数+收到拍戳等动作次数)÷个人发言量；不是单纯次数榜，不足发言门槛不比较，不能推断群宠/群欺。
 
@@ -3049,7 +3290,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_relations.py:223](../app/measure/metric_relations.py#L223)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:189](../app/measure/metric_relations.py#L189)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -3074,7 +3315,7 @@
 }
 ```
 
-## 058 · rel.replyTendency · 回复占比
+## 052 · rel.replyTendency · 回复占比
 
 本项计算：个人引用回复发送数÷个人总消息数，达到最少发言量才参与；没有比较熟人/陌生人。
 
@@ -3088,7 +3329,7 @@
 
 可调参数：`threshold.rel.tendency_min_messages`。
 
-指标实现：[app/measure/metric_relations.py:223](../app/measure/metric_relations.py#L223)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:189](../app/measure/metric_relations.py#L189)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -3116,7 +3357,7 @@
 }
 ```
 
-## 059 · rel.closest · 最黏的一对
+## 053 · rel.closest · 最黏的一对
 
 本项计算：将@+引用有向边对同一成员对双向相加，按次数排列；个人取与自己合计次数最高的搭档。
 
@@ -3130,7 +3371,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_relations.py:13](../app/measure/metric_relations.py#L13)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:12](../app/measure/metric_relations.py#L12)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -3169,7 +3410,7 @@
 }
 ```
 
-## 060 · rel.oneArrow · 互动方向差
+## 054 · rel.oneArrow · 互动方向差
 
 本项计算：主向n达到minimum且n≥factor×反向back；评分=(n−back)×n/(n+back)，附原次数和方向份额，不解释为人际感情。
 
@@ -3183,7 +3424,7 @@
 
 可调参数：`threshold.rel.one_arrow_min`、`threshold.rel.one_arrow_factor`。
 
-指标实现：[app/measure/metric_relations.py:188](../app/measure/metric_relations.py#L188)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:176](../app/measure/metric_relations.py#L176)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -3221,60 +3462,7 @@
 }
 ```
 
-## 061 · rel.intimate · 快速接话搭档
-
-本项计算：仅比较全群相邻两条：作者不同且间隔≤设置秒数则该无向成员对+1；个人取最多的快速交替对象，不检查是否实际互相说话。
-
-共享数据：`relation_facts`；指标：`relation.proximity`；指标读数单位：次/比例。
-
-共享公式：不同成员相邻发言间隔不超过时限的配对次数
-
-配方操作：`relation:intimate`；实参绑定：`{"seconds": "$threshold.rel.intimate_seconds"}`。
-
-解读：从同一份解析后的事件读取个人与配对结果。 边界：只描述导出里的联系，不推断感情或故意忽视。
-
-可调参数：`threshold.rel.intimate_seconds`。
-
-指标实现：[app/measure/metric_relations.py:172](../app/measure/metric_relations.py#L172)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "pairs",
-    "row": {
-      "sha256:4653421b8900fe0a5a1cdc8ff5397f9ecba4e6513b2dfd180f126086b7109677": {
-        "v": 2,
-        "x": {
-          "a": "20000010",
-          "b": "20000017"
-        }
-      }
-    },
-    "facts": {
-      "note": "两个人交替发言、相邻两条间隔 ≤30 秒的次数"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 55,
-        "x": {
-          "partner": "20000002",
-          "total": 55
-        }
-      }
-    }
-  }
-}
-```
-
-## 062 · rel.interact · 最常互动的搭档
+## 055 · rel.interact · 最常互动的搭档
 
 本项计算：系统互动事件的发起→受者按无向配对双向合计；个人取与自己互动次数最多的搭档。
 
@@ -3288,7 +3476,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_relations.py:184](../app/measure/metric_relations.py#L184)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:172](../app/measure/metric_relations.py#L172)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -3327,106 +3515,7 @@
 }
 ```
 
-## 063 · rel.hobby · 同好配对
-
-本项计算：取活跃前N人，收集每人至少互动2次的对象集；至少指定对象数后两两算Jaccard=交集÷并集；个人取最大重合搭档。
-
-共享数据：`relation_facts`；指标：`relation.sharedTargets`；指标读数单位：次/比例。
-
-共享公式：活跃成员共同互动对象的 Jaccard 比例
-
-配方操作：`relation:hobby`；实参绑定：`{"top": "$threshold.rel.hobby_top", "minimum": "$threshold.rel.hobby_min_edges"}`。
-
-解读：从同一份解析后的事件读取个人与配对结果。 边界：只描述导出里的联系，不推断感情或故意忽视。
-
-可调参数：`threshold.rel.hobby_top`、`threshold.rel.hobby_min_edges`。
-
-指标实现：[app/measure/metric_relations.py:202](../app/measure/metric_relations.py#L202)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "pairs",
-    "row": {
-      "sha256:19d84859b281f634061396fe194113aae315bad5c60f8b05212864214e0413e1": {
-        "v": 0.3333333333333333,
-        "x": {
-          "from": "20000007",
-          "to": "20000011",
-          "sharedPids": [
-            "20000004",
-            "20000012",
-            "20000013"
-          ],
-          "sharedCount": 3
-        }
-      }
-    },
-    "facts": {
-      "referencePeople": [
-        "20000007",
-        "20000011",
-        "20000010"
-      ],
-      "note": "只比发言最多的 80 人，且 @ 对象 ≥5 个才参与；相似度 = 共同对象 ÷ 并集"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 0.0
-      }
-    }
-  }
-}
-```
-
-## 064 · rel.cold · 冷落者
-
-本项计算：个人发言达阈值，且被引用、被@、被系统互动三种计数均为0则v=1，否则0；不是连续冷场率。
-
-共享数据：`relation_facts`；指标：`relation.participation`；指标读数单位：比例/布尔。
-
-共享公式：被提及与互动次数比、回复倾向及无入向互动标记
-
-配方操作：`relation:cold`；实参绑定：`{"floor": "@active_floor", "minimum": "$threshold.rel.tendency_min_messages"}`。
-
-解读：从同一份解析后的事件读取个人与配对结果。 边界：只描述导出里的联系，不推断感情或故意忽视。
-
-可调参数：`threshold.rel.tendency_min_messages`。
-
-指标实现：[app/measure/metric_relations.py:223](../app/measure/metric_relations.py#L223)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "person",
-    "shape": "rank",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "minN": 100,
-        "v": 0.0,
-        "d": "否"
-      }
-    },
-    "facts": {
-      "note": "发言 ≥100 条，但被回复、被 @、被互动都是 0；共 1 人",
-      "total": 1
-    }
-  }
-}
-```
-
-## 065 · word.density · 分词率实验
+## 056 · word.density · 分词率实验
 
 本项计算：个人分词命中的词条数除以本人文本消息数；一条消息可以命中多个词，数值可以大于1。它表示词条密度，不代表语言能力。
 
@@ -3440,7 +3529,7 @@
 
 可调参数：`threshold.word.density_min_chars`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`。
 
-指标实现：[app/measure/metric_language.py:18](../app/measure/metric_language.py#L18)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:17](../app/measure/metric_language.py#L17)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -3464,7 +3553,7 @@
 }
 ```
 
-## 066 · word.repeatInMsg · 单条内词重复
+## 057 · word.repeatInMsg · 单条内词重复
 
 本项计算：每条分词后计各词次数，若某非标点词次数≥阈值，该消息给发送者+1；输出符合条件的消息条数，不是重复词的总次数。
 
@@ -3478,7 +3567,7 @@
 
 可调参数：`threshold.word.repeat_in_msg_min`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`。
 
-指标实现：[app/measure/metric_language.py:28](../app/measure/metric_language.py#L28)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:27](../app/measure/metric_language.py#L27)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -3504,7 +3593,7 @@
 }
 ```
 
-## 067 · word.punctOnly · 纯标点消息
+## 058 · word.punctOnly · 纯标点消息
 
 本项计算：去首尾空白后只剩预设标点和空白的消息给作者+1；按最少发言量门槛输出次数。
 
@@ -3518,7 +3607,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`。
 
-指标实现：[app/measure/metric_language.py:14](../app/measure/metric_language.py#L14)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:13](../app/measure/metric_language.py#L13)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -3542,7 +3631,7 @@
 }
 ```
 
-## 068 · word.cloud · 关键词云
+## 059 · word.cloud · 关键词云
 
 本项计算：分词→词频挖掘→统一质量筛选（垃圾词、单字独立性、长度等）→最多保留topWords.keep；可选dedup输出先走复读折叠，词频v是次数。
 
@@ -3556,7 +3645,7 @@
 
 可调参数：`topWords.keep`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`words.pmi_threshold`、`words.entropy_threshold`、`words.new_word_min_freq`、`words.merge_min_freq`、`words.merge_min_prob`、`words.merge_max_len`、`words.max_ngram`、`words.enable_merge`、`analyze.top_words`、`words.min_word_len`、`words.max_word_len`、`words.min_freq`、`words.single_min_solo_ratio`、`words.single_min_solo_count`、`collapse.window_seconds`、`collapse.max_skipped`、`collapse.min_count`、`collapse.min_chars`、`collapse.max_chars`、`analyze.collapse_repeats`。
 
-指标实现：[app/measure/metric_language.py:121](../app/measure/metric_language.py#L121)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:140](../app/measure/metric_language.py#L140)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -3605,7 +3694,7 @@
 }
 ```
 
-## 069 · word.abbrev · 缩写候选
+## 060 · word.abbrev · 缩写候选
 
 本项计算：过滤URL/路径和常见英文后，取2–10个全大写字母的缩写候选；不自动认定为黑话。
 
@@ -3619,7 +3708,7 @@
 
 可调参数：`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`。
 
-指标实现：[app/measure/metric_language.py:14](../app/measure/metric_language.py#L14)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:13](../app/measure/metric_language.py#L13)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -3632,7 +3721,7 @@
 }
 ```
 
-## 070 · word.habit · 常用与特色词
+## 061 · word.habit · 常用与特色词
 
 本项计算：质量合格的2–16字词、本人至少3次且跨2天；评分=sqrt(次数)×log1p(上限30的平滑个人/全群频率比)。
 
@@ -3646,7 +3735,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`words.pmi_threshold`、`words.entropy_threshold`、`words.new_word_min_freq`、`words.merge_min_freq`、`words.merge_min_prob`、`words.merge_max_len`、`words.max_ngram`、`words.enable_merge`、`analyze.top_words`、`words.min_word_len`、`words.max_word_len`、`words.min_freq`、`words.single_min_solo_ratio`、`words.single_min_solo_count`、`collapse.window_seconds`、`collapse.max_skipped`、`collapse.min_count`、`collapse.min_chars`、`collapse.max_chars`、`analyze.collapse_repeats`。
 
-指标实现：[app/measure/metric_language.py:50](../app/measure/metric_language.py#L50)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:53](../app/measure/metric_language.py#L53)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -3933,7 +4022,7 @@
 }
 ```
 
-## 071 · word.punctPersona · 标点人格
+## 062 · word.punctPersona · 标点人格
 
 本项计算：构造个人17种标点每千字频率向量，固定初始化k-means分组，再按组特征给标签；v为类别编号，0是有效分类而非零行为。
 
@@ -3947,7 +4036,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`。
 
-指标实现：[app/measure/metric_language.py:97](../app/measure/metric_language.py#L97)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:116](../app/measure/metric_language.py#L116)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -4004,61 +4093,7 @@
 }
 ```
 
-## 072 · word.emojiPos · 表情位置三态
-
-本项计算：含emoji正文按“几乎独立一个表情/最后6字符内/其他”分为单独、句尾、句中；群级计各类消息，个人取最多位置及次数，不是声明里的句首三态。
-
-共享数据：`language_facts`；指标：`language.summary`；指标读数单位：次/比例。
-
-共享公式：对齐发送者的词频、逐日逐月计数、标点与 emoji 位置
-
-配方操作：`language:emojiPos`；实参绑定：`{}`。
-
-解读：共享词表或对齐后的语言读数用于词云、偏好和个人表达。 边界：实验性语言风格不能推断人格、智力或真实情绪。
-
-可调参数：`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`。
-
-指标实现：[app/measure/metric_language.py:14](../app/measure/metric_language.py#L14)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "dist",
-    "row": {
-      "单独": {
-        "v": 28,
-        "x": {
-          "label": "单独"
-        }
-      }
-    },
-    "facts": {
-      "note": "带表情的消息里：整条几乎只有表情算「单独」，落在最后 6 个字符内算「句尾」，其余「句中」"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 11,
-        "d": "句中 · 11 条",
-        "x": {
-          "pos": "句中",
-          "total": 20,
-          "kinds": 3
-        }
-      }
-    }
-  }
-}
-```
-
-## 073 · word.pairs · 拼词建议
+## 063 · word.pairs · 拼词建议
 
 本项计算：先按标点切子句，枚举子句内相邻token对a/b；PMI=log2(对频次×相邻对总数÷[a在左位次数×b在右位次数])，同时求左右邻接熵−Σp·log2p，依频次/PMI/熵/长度/词典及功能词条件产拼词候选。群级v为候选频次，x仅写a/b/ab/PMI/评分，邻接熵未写入最终格；个人v为自己正文命中过的候选种数，非总命中次数。
 
@@ -4072,7 +4107,7 @@
 
 可调参数：`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`wordpair.min_freq`、`wordpair.min_pmi`、`wordpair.min_entropy`、`wordpair.max_token_len`、`wordpair.n_examples`、`wordpair.example_pool`、`wordpair.score_cutoff`。
 
-指标实现：[app/measure/metric_language.py:135](../app/measure/metric_language.py#L135)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:156](../app/measure/metric_language.py#L156)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -4115,7 +4150,7 @@
 }
 ```
 
-## 074 · word.kaomoji · 颜文字
+## 064 · word.kaomoji · 颜文字
 
 本项计算：每条正文正则查括号片段，限制内部长度、排除汉字及字母数字等；命中颜文字计频，不是完整Unicode颜文字标准识别。
 
@@ -4129,7 +4164,7 @@
 
 可调参数：`threshold.word.kaomoji_max_chars`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`。
 
-指标实现：[app/measure/metric_language.py:42](../app/measure/metric_language.py#L42)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:41](../app/measure/metric_language.py#L41)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -4173,7 +4208,7 @@
 }
 ```
 
-## 075 · topic.surge · 话题突增
+## 065 · topic.surge · 话题突增
 
 本项计算：词的每天出现量包含范围内0日；z=(峰值−日均)/总体标准差。群级套用总量和z门槛；个人按自身活跃起止和峰值门槛取最大z，z在12位小数内相同则优先峰值高、词典序小的词。
 
@@ -4187,7 +4222,7 @@
 
 可调参数：`threshold.topic.surge_z`、`threshold.topic.surge_min_total`、`threshold.topic.surge_person_min`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`。
 
-指标实现：[app/measure/metric_language.py:200](../app/measure/metric_language.py#L200)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:191](../app/measure/metric_language.py#L191)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -4960,7 +4995,7 @@
 }
 ```
 
-## 076 · topic.question · 提问密度
+## 066 · topic.question · 提问密度
 
 本项计算：按问号或预设句首/句尾疑问词规则识别疑似问句，按作者计数和样本门槛；没有语义模型。
 
@@ -4974,7 +5009,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_relations.py:9](../app/measure/metric_relations.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:8](../app/measure/metric_relations.py#L8)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -5001,7 +5036,7 @@
 }
 ```
 
-## 077 · topic.answerRate · 问句后续互动率
+## 067 · topic.answerRate · 问句后续互动率
 
 本项计算：问号/疑问词规则识别问句；其后10分钟内出现第一条其他成员消息即算被回答，不要求引用或语义相关。群级v=被回答问句数÷问句数×100，detail给两项计数及首次后继中位秒数；没有个人投影。
 
@@ -5015,7 +5050,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_relations.py:9](../app/measure/metric_relations.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_relations.py:8](../app/measure/metric_relations.py#L8)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -5406,7 +5441,7 @@
 }
 ```
 
-## 078 · topic.proper · 高频未登录词
+## 068 · topic.proper · 高频未登录词
 
 本项计算：读取高频未登录词候选，按词典不包含及频率等门槛筛选并计频；不知道是不是人名、专名或群梗。
 
@@ -5420,7 +5455,7 @@
 
 可调参数：`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`words.pmi_threshold`、`words.entropy_threshold`、`words.new_word_min_freq`、`words.merge_min_freq`、`words.merge_min_prob`、`words.merge_max_len`、`words.max_ngram`、`words.enable_merge`、`analyze.top_words`、`words.min_word_len`、`words.max_word_len`、`words.min_freq`、`words.single_min_solo_ratio`、`words.single_min_solo_count`、`collapse.window_seconds`、`collapse.max_skipped`、`collapse.min_count`、`collapse.min_chars`、`collapse.max_chars`、`analyze.collapse_repeats`。
 
-指标实现：[app/measure/metric_language.py:311](../app/measure/metric_language.py#L311)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:300](../app/measure/metric_language.py#L300)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -5441,7 +5476,7 @@
 }
 ```
 
-## 079 · topic.cooccur · 词共现绑定
+## 069 · topic.cooccur · 词共现绑定
 
 本项计算：限制高频前N词，每条消息按词集合两两计共现；达到共同出现次数后v=log2(共现次数×合格消息数÷左右词各自计数)，x保留次数；是PMI式指标。
 
@@ -5455,7 +5490,7 @@
 
 可调参数：`threshold.topic.cooccur_min`、`threshold.topic.cooccur_top`、`threshold.topic.cooccur_person_min`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`words.pmi_threshold`、`words.entropy_threshold`、`words.new_word_min_freq`、`words.merge_min_freq`、`words.merge_min_prob`、`words.merge_max_len`、`words.max_ngram`、`words.enable_merge`、`analyze.top_words`、`words.min_word_len`、`words.max_word_len`、`words.min_freq`、`words.single_min_solo_ratio`、`words.single_min_solo_count`、`collapse.window_seconds`、`collapse.max_skipped`、`collapse.min_count`、`collapse.min_chars`、`collapse.max_chars`、`analyze.collapse_repeats`。
 
-指标实现：[app/measure/metric_language.py:247](../app/measure/metric_language.py#L247)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:239](../app/measure/metric_language.py#L239)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -5802,7 +5837,7 @@
 }
 ```
 
-## 080 · topic.migration · 话题迁移
+## 070 · topic.migration · 话题迁移
 
 本项计算：各月取频次最高的前N词，频次并列按词典序；相邻有词月份比较Jaccard交集/并集，并保留共有、新增和退出词。该项不是自然月环比。
 
@@ -5816,7 +5851,7 @@
 
 可调参数：`threshold.topic.migration_top`、`threshold.topic.migration_person_top`、`threshold.topic.migration_min_months`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`。
 
-指标实现：[app/measure/metric_language.py:268](../app/measure/metric_language.py#L268)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:260](../app/measure/metric_language.py#L260)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -7696,63 +7731,7 @@
 }
 ```
 
-## 081 · topic.sentiment · 情绪倾向
-
-本项计算：逐词匹配固定正负词表；群级每月v=正词命中÷正负合计×100，个人为0–1比例；没有否定、反讽或语境分析。
-
-共享数据：`language_facts`；指标：`language.sentiment`；指标读数单位：次/比例。
-
-共享公式：规则正负词命中次数与占比
-
-配方操作：`topic:sentiment`；实参绑定：`{}`。
-
-解读：话题读数保留群级证据及个人对应观察。 边界：词表与先后回应只是规则读数，不代表真实情绪、语义回答或因果。
-
-可调参数：`threshold.topic.sentiment_min_hits`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`。
-
-指标实现：[app/measure/metric_language.py:307](../app/measure/metric_language.py#L307)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "series",
-    "row": {
-      "2026-06": {
-        "v": 50.0,
-        "n": 10,
-        "x": {
-          "positive": 5,
-          "negative": 5
-        }
-      }
-    },
-    "facts": {
-      "note": "自建正负词表，按月算正面词占比；只统计命中词的消息"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 10,
-        "minN": 5,
-        "v": 0.5,
-        "d": "5 正 / 5 负",
-        "x": {
-          "positive": 5,
-          "negative": 5
-        }
-      }
-    }
-  }
-}
-```
-
-## 082 · topic.linkType · 链接内容类型
+## 071 · topic.linkType · 链接内容类型
 
 本项计算：提取卡片URL和资源URL，按域名子串匹配视频/代码/文章等类别，其他归其他；群级按类计次数，个人取最多类。
 
@@ -7766,7 +7745,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:232](../app/measure/metric_resources.py#L232)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:229](../app/measure/metric_resources.py#L229)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -7803,352 +7782,7 @@
 }
 ```
 
-## 083 · topic.cluster · 上下文话题聚类
-
-本项计算：复用高频词共现统计；词不少于20且存在共同出现≥8次的词对时，写词频节点与共现次数边；没有真正语义聚类和话题边界。
-
-共享数据：`language_facts`；指标：`language.cooccurrence`；指标读数单位：次/比例。
-
-共享公式：同条唯一词集合配对，累计次数和 PMI；共现图共用此表
-
-配方操作：`topic:cluster`；实参绑定：`{"frequencies": "@frequencies", "top": "$threshold.topic.cooccur_top"}`。
-
-解读：话题读数保留群级证据及个人对应观察。 边界：词表与先后回应只是规则读数，不代表真实情绪、语义回答或因果。
-
-可调参数：`threshold.topic.cooccur_top`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`words.pmi_threshold`、`words.entropy_threshold`、`words.new_word_min_freq`、`words.merge_min_freq`、`words.merge_min_prob`、`words.merge_max_len`、`words.max_ngram`、`words.enable_merge`、`analyze.top_words`、`words.min_word_len`、`words.max_word_len`、`words.min_freq`、`words.single_min_solo_ratio`、`words.single_min_solo_count`、`collapse.window_seconds`、`collapse.max_skipped`、`collapse.min_count`、`collapse.min_chars`、`collapse.max_chars`、`analyze.collapse_repeats`。
-
-指标实现：[app/measure/metric_language.py:247](../app/measure/metric_language.py#L247)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "graph",
-    "row": {
-      "刚": {
-        "v": 4
-      }
-    },
-    "facts": {
-      "note": "前 300 高频词里同条共现 ≥8 次的词对构成话题网络；保留全部参与词节点",
-      "populationWords": [
-        "(",
-        ")",
-        "/",
-        "0",
-        "1",
-        "10",
-        "100",
-        "101",
-        "102",
-        "103",
-        "104",
-        "105",
-        "106",
-        "107",
-        "108",
-        "109",
-        "11",
-        "110",
-        "111",
-        "12",
-        "13",
-        "14",
-        "15",
-        "16",
-        "17",
-        "18",
-        "19",
-        "2",
-        "20",
-        "21",
-        "22",
-        "23",
-        "24",
-        "25",
-        "26",
-        "27",
-        "28",
-        "29",
-        "3",
-        "30",
-        "31",
-        "32",
-        "33",
-        "4",
-        "42",
-        "5",
-        "6",
-        "7",
-        "8",
-        "9",
-        "@",
-        "awsl",
-        "dddd",
-        "nsdd",
-        "u1s1",
-        "xswl",
-        "yyds",
-        "—",
-        "…",
-        "′",
-        "‵",
-        "╯",
-        "□",
-        "▽",
-        "。",
-        "《",
-        "「",
-        "」",
-        "一个",
-        "一点",
-        "一种",
-        "一秒入秋",
-        "一章",
-        "一页",
-        "七年",
-        "三天",
-        "上",
-        "上个月",
-        "不",
-        "不来",
-        "不读",
-        "不靠",
-        "两章",
-        "主人公",
-        "书",
-        "书写",
-        "书评",
-        "事",
-        "事情",
-        "人",
-        "人理",
-        "今晚八点",
-        "会儿",
-        "作者",
-        "倾向",
-        "做",
-        "先",
-        "写",
-        "写得真好",
-        "写成",
-        "写法",
-        "凌晨",
-        "刚",
-        "别卷",
-        "刷屏",
-        "十一点",
-        "压力好大",
-        "去年在读",
-        "发呆",
-        "发现整页",
-        "发生",
-        "句子",
-        "叶青梧",
-        "吊着",
-        "同意",
-        "名",
-        "名片",
-        "后者",
-        "后记",
-        "听",
-        "听见",
-        "吹",
-        "周五",
-        "周五场子",
-        "周迟",
-        "呼吸",
-        "回声",
-        "在于",
-        "地方",
-        "场子",
-        "埋好",
-        "大概",
-        "天气真的",
-        "太",
-        "好",
-        "宇宙",
-        "完",
-        "定",
-        "家族",
-        "宿命",
-        "就读",
-        "干脆",
-        "建议",
-        "开头",
-        "开心",
-        "很",
-        "心情",
-        "忍受",
-        "念",
-        "忽然",
-        "悬念",
-        "想",
-        "想起",
-        "感",
-        "感觉",
-        "慢得",
-        "成",
-        "我来",
-        "我订",
-        "或许",
-        "打卡",
-        "承认",
-        "抄",
-        "抄下来",
-        "换",
-        "收到",
-        "改个",
-        "故事",
-        "救命",
-        "整本书",
-        "文学",
-        "新来",
-        "早安",
-        "早期短篇",
-        "明天",
-        "明白",
-        "最常吵",
-        "最狠",
-        "有人",
-        "有人看过",
-        "有没有",
-        "有点累",
-        "朋友",
-        "本书",
-        "本书第三卷",
-        "本来",
-        "条",
-        "林照",
-        "样子",
-        "桌上",
-        "欠",
-        "次",
-        "死",
-        "段",
-        "毫秒",
-        "求",
-        "江宁",
-        "沈砚",
-        "没",
-        "泥里",
-        "测试",
-        "温叙",
-        "炫技",
-        "点",
-        "爆",
-        "理解",
-        "生活",
-        "白鲸",
-        "百年孤独",
-        "看",
-        "看一遍",
-        "看不懂",
-        "看着",
-        "真",
-        "真实",
-        "睡",
-        "确实",
-        "种子",
-        "程一鸣",
-        "章",
-        "笑",
-        "第一章",
-        "第三卷",
-        "第三遍",
-        "第八十七",
-        "终于",
-        "结局",
-        "绝版",
-        "绝版书",
-        "绝版电子版",
-        "老",
-        "老地",
-        "老规矩靠窗",
-        "而活",
-        "聊",
-        "自我介绍",
-        "自言自语",
-        "节奏",
-        "节奏太慢",
-        "苏未",
-        "行不行",
-        "行业",
-        "补",
-        "表面",
-        "让你在",
-        "记住",
-        "讲",
-        "许知白",
-        "译者换人",
-        "话",
-        "语气",
-        "说",
-        "说句题外话",
-        "读",
-        "读书会",
-        "读到",
-        "读完",
-        "读着",
-        "读绝版书",
-        "读者",
-        "调子",
-        "贴",
-        "走",
-        "跟着",
-        "路数",
-        "路过",
-        "过程",
-        "还",
-        "这是",
-        "这本",
-        "这段",
-        "这段话",
-        "进群",
-        "那本",
-        "那桌",
-        "那段",
-        "那种",
-        "都",
-        "里",
-        "重读",
-        "野心",
-        "金句",
-        "长篇锋利",
-        "长风",
-        "闻笛",
-        "陆小满",
-        "难怪",
-        "页",
-        "顾",
-        "！",
-        "，",
-        "：",
-        "？",
-        "￣",
-        "🎉",
-        "👍",
-        "📚",
-        "🔥",
-        "😂",
-        "🥲"
-      ],
-      "eligibleMessages": 2169,
-      "minimumCooccurrences": 8
-    },
-    "edge": {
-      "key": "好→，",
-      "source": "好",
-      "target": "，",
-      "v": 41
-    }
-  }
-}
-```
-
-## 084 · media.hotImage · 全群最热图片
+## 072 · media.hotImage · 全群最热图片
 
 本项计算：遍历kind=image且有MD5的资源，按MD5计发送次数，群级只列重复发送的图并附最常发者；个人取自己发最多的MD5。
 
@@ -8162,7 +7796,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:149](../app/measure/metric_resources.py#L149)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8204,7 +7838,7 @@
 }
 ```
 
-## 085 · media.space · 空间账单
+## 073 · media.space · 空间账单
 
 本项计算：仅资源size>0，按人和类型累加每次发送的字节数；个人v仍是字节，d格式化成KB/MB。多次发送同一资源重复累计。
 
@@ -8218,7 +7852,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:149](../app/measure/metric_resources.py#L149)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8242,7 +7876,7 @@
 }
 ```
 
-## 086 · media.cards · 卡片来源榜
+## 074 · media.cards · 卡片来源榜
 
 本项计算：只要有card_title或card_url便计卡片，按链接域名映射来源App，不能解析归其他；个人取最多的来源及次数。
 
@@ -8256,7 +7890,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:149](../app/measure/metric_resources.py#L149)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8296,7 +7930,7 @@
 }
 ```
 
-## 087 · media.links · 链接域名谱
+## 075 · media.links · 链接域名谱
 
 本项计算：从card_url及所有资源url解析域名并累加；未遍历普通正文的每个URL，所以不能泛称全部外链；个人取最多域名。
 
@@ -8310,7 +7944,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:149](../app/measure/metric_resources.py#L149)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8351,61 +7985,7 @@
 }
 ```
 
-## 088 · media.biggest · 最大的图
-
-本项计算：遍历kind=image资源取最大正size，写字节数、发送人、时间与文件名；个人各取一张，0/缺size不参与。
-
-共享数据：`resource_facts`；指标：`resource.media`；指标读数单位：次/字节。
-
-共享公式：一次聚合图片身份、发送者、卡片来源、域名、标题、扩展名、逐月体积与个人最大资源
-
-配方操作：`media:biggest`；实参绑定：`{}`。
-
-解读：全群及个人最大图片纪录。 边界：缺少有效体积时不产生最大值。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "record",
-    "row": {
-      ".": {
-        "v": 300005,
-        "x": {
-          "pid": "20000004",
-          "ts": 1781355645000,
-          "filename": "burst5.jpg"
-        }
-      }
-    },
-    "facts": {
-      "note": "全年单张图体积最大的一条；图片总数 158 张"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 240000.0,
-        "d": "p5.jpg · 234.4 KB",
-        "x": {
-          "size": 240000
-        }
-      }
-    }
-  }
-}
-```
-
-## 089 · media.dedup · 图片去重账本
+## 076 · media.dedup · 图片去重账本
 
 本项计算：image总发送次数−非空MD5种数=重复量，重复率=重复量÷总发送数；缺MD5也会进入总量但不进种数，因此可能高估重复。
 
@@ -8419,7 +7999,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:149](../app/measure/metric_resources.py#L149)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8472,46 +8052,7 @@
 }
 ```
 
-## 090 · media.shareTitles · 分享内容考古
-
-本项计算：把非空卡片标题strip后完全相同的文本计频，包含只分享1次的标题，不做语义归并。
-
-共享数据：`resource_facts`；指标：`resource.media`；指标读数单位：次/字节。
-
-共享公式：一次聚合图片身份、发送者、卡片来源、域名、标题、扩展名、逐月体积与个人最大资源
-
-配方操作：`media:shareTitles`；实参绑定：`{}`。
-
-解读：卡片标题频次，可作分享墙。 边界：相同标题不一定指向同一内容。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "cloud",
-    "row": {
-      "豆瓣读书 · 夜航船": {
-        "v": 1,
-        "x": {
-          "label": "豆瓣读书 · 夜航船",
-          "word": "豆瓣读书 · 夜航船"
-        }
-      }
-    },
-    "facts": {
-      "note": "卡片标题去重 6 个、共 6 次分享"
-    }
-  }
-}
-```
-
-## 091 · media.imageCount · 按图片张数
+## 077 · media.imageCount · 按图片张数
 
 本项计算：按个人bucket.images累计普通图片数（贴纸另计）；附注的资源图片总数可能包含其他image子类型，需区分。
 
@@ -8525,7 +8066,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:149](../app/measure/metric_resources.py#L149)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8548,7 +8089,7 @@
 }
 ```
 
-## 092 · media.fileSize · 按单文件体积
+## 078 · media.fileSize · 按单文件体积
 
 本项计算：遍历kind=file且size>0，每人取最大的单文件字节数和名字；不是总文件占用。
 
@@ -8562,7 +8103,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:149](../app/measure/metric_resources.py#L149)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8589,7 +8130,7 @@
 }
 ```
 
-## 093 · media.spaceTrend · 每月上传体积
+## 079 · media.spaceTrend · 每月上传体积
 
 本项计算：按消息所属YYYY-MM累计正size资源字节，v=字节÷1024²并保留bytes；个人取自己的最大上传月份。
 
@@ -8603,7 +8144,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:149](../app/measure/metric_resources.py#L149)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8642,7 +8183,7 @@
 }
 ```
 
-## 094 · media.fileTypes · 文件类型谱
+## 080 · media.fileTypes · 文件类型谱
 
 本项计算：从每个资源filename取扩展名并映射图片/视频/音频/文档/压缩包/代码/其他/无扩展名，按发送次数计数；个人取最高类型。
 
@@ -8656,7 +8197,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:143](../app/measure/metric_resources.py#L143)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:149](../app/measure/metric_resources.py#L149)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8726,9 +8267,9 @@
 }
 ```
 
-## 095 · emote.overview · 表情四类账本
+## 081 · emote.overview · 表情四类账本
 
-本项计算：逐消息统计QQ face、market_face、sticker次数，加正文Unicode有效emoji簇个数，累加四类总量/各类使用人数/份额。一条消息可以贡献多类多次。
+本项计算：逐消息统计QQ face、market_face、sticker次数，加正文Unicode有效emoji簇个数，累加四类总量/各类使用人数/份额。一条消息可以贡献多类多次。 各类另保留使用人数与参与人数分母；使用次数、成员渗透率为不同读数。
 
 共享数据：`emote_facts`；指标：`expression.summary`；指标读数单位：次/条。
 
@@ -8740,7 +8281,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_emotes.py:57](../app/measure/metric_emotes.py#L57)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_emotes.py:43](../app/measure/metric_emotes.py#L43)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8765,7 +8306,9 @@
           "x": {
             "label": "QQ 自带表情",
             "people": 14,
-            "share": 0.2538265306122449
+            "share": 0.2538265306122449,
+            "participants": 18,
+            "penetration": 0.7777777777777778
           }
         }
       },
@@ -8776,7 +8319,9 @@
           "x": {
             "label": "商城表情",
             "people": 14,
-            "share": 0.2308673469387755
+            "share": 0.2308673469387755,
+            "participants": 18,
+            "penetration": 0.7777777777777778
           }
         }
       },
@@ -8787,7 +8332,9 @@
           "x": {
             "label": "表情包",
             "people": 14,
-            "share": 0.06760204081632654
+            "share": 0.06760204081632654,
+            "participants": 18,
+            "penetration": 0.7777777777777778
           }
         }
       }
@@ -8796,63 +8343,9 @@
 }
 ```
 
-## 096 · emote.mix · 四类构成比
+## 082 · emote.count · 按表情总数
 
-本项计算：与四类总览同源，主输出v是四类各自次数，不是已经乘100的百分比；个人投影取自己最多的一类及次数。
-
-共享数据：`emote_facts`；指标：`expression.summary`；指标读数单位：次/条。
-
-共享公式：四类互斥出现次数、使用人数、裸发、多表情消息及群级和个人时间分布
-
-配方操作：`expression:emote:mix`；实参绑定：`{}`。
-
-解读：同一表情库存可作排行、情绪分布与个人偏好卡。 边界：情绪来自字形或名称规则，不代表成员真实情绪；未知名称不虚构。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_emotes.py:57](../app/measure/metric_emotes.py#L57)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "dist",
-    "row": {
-      "face": {
-        "v": 199,
-        "x": {
-          "label": "QQ 自带表情"
-        }
-      }
-    },
-    "facts": {
-      "note": "四类表情合计 784 次"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 29.0,
-        "d": "Unicode emoji 29 次（共 58 次）",
-        "x": {
-          "kind": "emoji",
-          "total": 58,
-          "kinds": 4
-        }
-      }
-    }
-  }
-}
-```
-
-## 097 · emote.count · 按表情总数
-
-本项计算：按人累计QQ表情、商城表情、贴纸次数，加有效Unicode emoji簇个数；v是出现次数，不是含表情消息条数。
+本项计算：按人累计QQ表情、商城表情、贴纸次数，加有效Unicode emoji簇个数；v是出现次数，不是含表情消息条数。 个人资料另保留四类计数、合计、不同QQ自带表情种数及Unicode字形种数。
 
 共享数据：`emote_facts`；指标：`expression.summary`；指标读数单位：次/条。
 
@@ -8864,7 +8357,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_emotes.py:57](../app/measure/metric_emotes.py#L57)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_emotes.py:43](../app/measure/metric_emotes.py#L43)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -8876,7 +8369,18 @@
     "row": {
       "20000001": {
         "n": 298,
-        "v": 58.0
+        "v": 58.0,
+        "x": {
+          "kinds": {
+            "face": 14,
+            "market": 12,
+            "sticker": 3,
+            "emoji": 29
+          },
+          "total": 58,
+          "distinctFace": 5,
+          "distinctEmoji": 6
+        }
       }
     },
     "facts": {
@@ -8887,175 +8391,7 @@
 }
 ```
 
-## 098 · emote.people · 四类渗透率
-
-本项计算：每类统计至少用过一次的成员数；share=该类人数÷统计成员数，可多类重叠；个人v=自己用过几类。
-
-共享数据：`emote_facts`；指标：`expression.summary`；指标读数单位：次/条。
-
-共享公式：四类互斥出现次数、使用人数、裸发、多表情消息及群级和个人时间分布
-
-配方操作：`expression:emote:people`；实参绑定：`{}`。
-
-解读：同一表情库存可作排行、情绪分布与个人偏好卡。 边界：情绪来自字形或名称规则，不代表成员真实情绪；未知名称不虚构。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_emotes.py:57](../app/measure/metric_emotes.py#L57)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "dist",
-    "row": {
-      "face": {
-        "v": 14,
-        "x": {
-          "label": "QQ 自带表情",
-          "share": 0.7777777777777778
-        }
-      }
-    },
-    "facts": {
-      "note": "分母是全部 18 个发言人；同一个人可以使用多类表情",
-      "people": 18
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 4.0,
-        "d": "用过 4 类表情（QQ 自带表情、商城表情、表情包、Unicode emoji）",
-        "x": {
-          "kinds": 4
-        }
-      }
-    }
-  }
-}
-```
-
-## 099 · emote.bare · 裸表情率
-
-本项计算：只匹配正文strip后等于唯一有效Unicode emoji簇的消息；主v为消息数，x给人数与占全部消息比例；其他QQ表情/贴纸不计。
-
-共享数据：`emote_facts`；指标：`expression.summary`；指标读数单位：次/条。
-
-共享公式：四类互斥出现次数、使用人数、裸发、多表情消息及群级和个人时间分布
-
-配方操作：`expression:emote:bare`；实参绑定：`{}`。
-
-解读：同一表情库存可作排行、情绪分布与个人偏好卡。 边界：情绪来自字形或名称规则，不代表成员真实情绪；未知名称不虚构。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_emotes.py:57](../app/measure/metric_emotes.py#L57)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "stat",
-    "row": {
-      ".": {
-        "v": 8,
-        "x": {
-          "people": 5,
-          "share": 0.0021130480718436345
-        }
-      }
-    },
-    "facts": {
-      "byPerson": [
-        {
-          "pid": "20000002",
-          "count": 2
-        },
-        {
-          "pid": "20000005",
-          "count": 1
-        },
-        {
-          "pid": "20000006",
-          "count": 2
-        },
-        {
-          "pid": "20000008",
-          "count": 2
-        },
-        {
-          "pid": "20000009",
-          "count": 1
-        }
-      ],
-      "note": "单个 Unicode emoji 裸发 8 条（占全群 0.2%），5 个人干过"
-    }
-  }
-}
-```
-
-## 100 · emote.multi · 多表情消息
-
-本项计算：只看Unicode有效emoji簇数≥2的消息，再分同一个字形重复或不同字形混搭；个人v为这类消息数，不统计四类间混搭。
-
-共享数据：`emote_facts`；指标：`expression.summary`；指标读数单位：次/条。
-
-共享公式：四类互斥出现次数、使用人数、裸发、多表情消息及群级和个人时间分布
-
-配方操作：`expression:emote:multi`；实参绑定：`{}`。
-
-解读：同一表情库存可作排行、情绪分布与个人偏好卡。 边界：情绪来自字形或名称规则，不代表成员真实情绪；未知名称不虚构。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_emotes.py:57](../app/measure/metric_emotes.py#L57)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "dist",
-    "row": {
-      "repeat": {
-        "v": 60,
-        "x": {
-          "label": "同一个表情重复"
-        }
-      }
-    },
-    "facts": {
-      "note": "一条消息里 ≥2 个 Unicode emoji 的共 94 条"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 8.0,
-        "d": "一条里 ≥2 个 emoji 的 8 条",
-        "x": {
-          "messages": 8,
-          "emoji": 29
-        }
-      }
-    }
-  }
-}
-```
-
-## 101 · emote.byHour · 表情分时
+## 083 · emote.byHour · 表情分时
 
 本项计算：将每条消息四类表情出现次数之和按小时累加；个人取最多表情的小时及该小时次数。
 
@@ -9069,7 +8405,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_emotes.py:57](../app/measure/metric_emotes.py#L57)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_emotes.py:43](../app/measure/metric_emotes.py#L43)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -9109,7 +8445,7 @@
 }
 ```
 
-## 102 · emote.byMonth · 表情分月
+## 084 · emote.byMonth · 表情分月
 
 本项计算：将四类表情出现次数按YYYY-MM累加；个人取自己最多的月份及次数。
 
@@ -9123,7 +8459,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_emotes.py:57](../app/measure/metric_emotes.py#L57)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_emotes.py:43](../app/measure/metric_emotes.py#L43)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -9163,7 +8499,7 @@
 }
 ```
 
-## 103 · emote.byWeek · 表情分星期
+## 085 · emote.byWeek · 表情分星期
 
 本项计算：将四类表情出现次数按星期累加；个人取自己最多的星期及次数。
 
@@ -9177,7 +8513,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_emotes.py:57](../app/measure/metric_emotes.py#L57)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_emotes.py:43](../app/measure/metric_emotes.py#L43)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -9217,7 +8553,7 @@
 }
 ```
 
-## 104 · emote.heat · 表情热力
+## 086 · emote.heat · 表情热力
 
 本项计算：将四类表情出现次数按星期×小时组合累计，输出非空热力格；个人取自己的最大格及次数。
 
@@ -9231,7 +8567,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_emotes.py:57](../app/measure/metric_emotes.py#L57)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_emotes.py:43](../app/measure/metric_emotes.py#L43)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -9271,7 +8607,7 @@
 }
 ```
 
-## 105 · emote.ribbon · 表情逐日丝带
+## 087 · emote.ribbon · 表情逐日丝带
 
 本项计算：在报告日范围逐日累计四类表情次数，空日补0；个人取自己最高日次数，不是自动输出个人全趋势。
 
@@ -9285,7 +8621,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_emotes.py:57](../app/measure/metric_emotes.py#L57)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_emotes.py:43](../app/measure/metric_emotes.py#L43)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -9321,7 +8657,7 @@
 }
 ```
 
-## 106 · face.count · 按自带表情次数
+## 088 · face.count · 按自带表情次数
 
 本项计算：按发送者累计QQ自带face元素个数，不混入商城表情和Unicode符号。
 
@@ -9335,7 +8671,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_emotes.py:27](../app/measure/metric_emotes.py#L27)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_emotes.py:19](../app/measure/metric_emotes.py#L19)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -9358,7 +8694,7 @@
 }
 ```
 
-## 107 · face.top · 最常用自带表情
+## 089 · face.top · 最常用自带表情
 
 本项计算：QQ face按可用标识/名称归一后计出现次数，附使用者等；个人取自己最常用的一个表情。
 
@@ -9372,7 +8708,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_emotes.py:27](../app/measure/metric_emotes.py#L27)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_emotes.py:19](../app/measure/metric_emotes.py#L19)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -9413,117 +8749,7 @@
 }
 ```
 
-## 108 · face.mood · 自带表情情绪
-
-本项计算：按预设face名称/ID映射到规则情绪类别，未命中另归类，按类别计数；个人取最多类别；并非发送者情感识别。
-
-共享数据：`emote_facts`；指标：`expression.inventory`；指标读数单位：次/比特。
-
-共享公式：命名字形计数与Unicode16.0示意分组，不推断人的情绪
-
-配方操作：`expression:face:mood`；实参绑定：`{"kind": "face"}`。
-
-解读：同一表情库存可作排行、情绪分布与个人偏好卡。 边界：情绪来自字形或名称规则，不代表成员真实情绪；未知名称不虚构。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_emotes.py:27](../app/measure/metric_emotes.py#L27)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "dist",
-    "row": {
-      "笑": {
-        "v": 88,
-        "x": {
-          "x": "笑"
-        }
-      }
-    },
-    "facts": {
-      "note": "按表情名字里的关键词归类（哭/笑/怒/惊/爱 是主五类，赞/惨兜动作类），归不进的进「其他」；共 199 次"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 5,
-        "d": "笑",
-        "x": {
-          "mood": "笑",
-          "total": 14
-        }
-      }
-    }
-  }
-}
-```
-
-## 109 · face.diversity · 自带表情多样性
-
-本项计算：QQ face按频次降序，将前3名、4–10名、其余的出现次数作为群级3格；facts给种数、总次数、人均次数与基尼系数。个人v=自己face分布的香农熵H=−Σp·log2p，x给种数/次数；群级v不是熵。
-
-共享数据：`emote_facts`；指标：`expression.inventory`；指标读数单位：次/比特。
-
-共享公式：命名字形计数与Unicode16.0示意分组，不推断人的情绪
-
-配方操作：`expression:face:diversity`；实参绑定：`{"kind": "face"}`。
-
-解读：同一表情库存可作排行、情绪分布与个人偏好卡。 边界：情绪来自字形或名称规则，不代表成员真实情绪；未知名称不虚构。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_emotes.py:27](../app/measure/metric_emotes.py#L27)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "dist",
-    "row": {
-      "top3": {
-        "v": 129,
-        "x": {
-          "x": "前 3 名"
-        }
-      }
-    },
-    "facts": {
-      "occurrences": 199,
-      "distinct": 5,
-      "perPerson": 11.055555555555555,
-      "gini": 0.07437185929648238,
-      "note": "5 种自带表情、199 次、人均 11.06 次；基尼 0.074（越接近 0 越平均）"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 2.271,
-        "d": "5 种 · 熵 2.27 比特",
-        "x": {
-          "distinct": 5,
-          "total": 14
-        }
-      }
-    }
-  }
-}
-```
-
-## 110 · market.count · 按商城表情次数
+## 090 · market.count · 按商城表情次数
 
 本项计算：按人累计market_face元素次数，与QQ自带face分开。
 
@@ -9537,7 +8763,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_emotes.py:57](../app/measure/metric_emotes.py#L57)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_emotes.py:43](../app/measure/metric_emotes.py#L43)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -9560,118 +8786,7 @@
 }
 ```
 
-## 111 · market.top · 最常用商城表情
-
-本项计算：商城表情以emojiId等可用标识归一计频；个人取最常用的商城表情，使用者与次数来自发送记录。
-
-共享数据：`emote_facts`；指标：`expression.summary`；指标读数单位：次/条。
-
-共享公式：四类互斥出现次数、使用人数、裸发、多表情消息及群级和个人时间分布
-
-配方操作：`expression:market:top`；实参绑定：`{}`。
-
-解读：同一表情库存可作排行、情绪分布与个人偏好卡。 边界：情绪来自字形或名称规则，不代表成员真实情绪；未知名称不虚构。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_emotes.py:57](../app/measure/metric_emotes.py#L57)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "rank",
-    "row": {
-      "聪明": {
-        "v": 35,
-        "x": {
-          "label": "[聪明]",
-          "users": 13
-        }
-      }
-    },
-    "facts": {
-      "note": "共 6 种商城表情、181 次",
-      "total": 6
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 3,
-        "d": "[doge]",
-        "x": {
-          "label": "doge",
-          "distinct": 5
-        }
-      }
-    }
-  }
-}
-```
-
-## 112 · market.package · 商城表情出处
-
-本项计算：按商城表情emojiPackageId/包信息归组计次数；个人取最多包，未知包号不会自动变成可读主题名。
-
-共享数据：`emote_facts`；指标：`expression.summary`；指标读数单位：次/条。
-
-共享公式：四类互斥出现次数、使用人数、裸发、多表情消息及群级和个人时间分布
-
-配方操作：`expression:market:package`；实参绑定：`{}`。
-
-解读：同一表情库存可作排行、情绪分布与个人偏好卡。 边界：情绪来自字形或名称规则，不代表成员真实情绪；未知名称不虚构。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_emotes.py:57](../app/measure/metric_emotes.py#L57)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "dist",
-    "row": {
-      "20": {
-        "v": 117,
-        "x": {
-          "x": "表情包 20",
-          "package": 20,
-          "distinct": 4
-        }
-      }
-    },
-    "facts": {
-      "note": "共 3 个表情包、181 次"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 6,
-        "d": "表情包 20 · 6 次",
-        "x": {
-          "package": 20,
-          "packages": 3,
-          "total": 12
-        }
-      }
-    }
-  }
-}
-```
-
-## 113 · pack.count · 按表情包发送次数
+## 091 · pack.count · 按表情包发送次数
 
 本项计算：仅消息含sticker且资源kind=image、subtype=sticker、有MD5时形成事件，按人计发送次数；缺MD5的贴纸不在本项中。
 
@@ -9685,7 +8800,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:62](../app/measure/metric_resources.py#L62)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:61](../app/measure/metric_resources.py#L61)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -9708,7 +8823,7 @@
 }
 ```
 
-## 114 · pack.inventory · 全群表情包库存
+## 092 · pack.inventory · 全群表情包库存
 
 本项计算：从有效贴纸事件按MD5去重：v为不同图数，detail含总发送次数、使用者数、被发过两次以上种数。
 
@@ -9722,7 +8837,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:62](../app/measure/metric_resources.py#L62)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:61](../app/measure/metric_resources.py#L61)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -9775,7 +8890,7 @@
 }
 ```
 
-## 115 · pack.people · 每人库存
+## 093 · pack.people · 每人库存
 
 本项计算：每位成员使用过的不同贴纸MD5种数；不等于用户收藏夹里有多少图。
 
@@ -9789,7 +8904,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:62](../app/measure/metric_resources.py#L62)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:61](../app/measure/metric_resources.py#L61)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -9812,9 +8927,9 @@
 }
 ```
 
-## 116 · pack.top · 最热表情包
+## 094 · pack.top · 最热表情包
 
-本项计算：优先MD5、缺失时用完整URL识别自定义贴纸，不按可能重名的文件名合图；附可用导出图片地址。
+本项计算：优先MD5、缺失时用完整URL识别自定义贴纸，不按可能重名的文件名合图；附可用导出图片地址。 完整MD5作为资源身份；个人保留前10候选供交付按去重预算选用。群级附范围内首次/末次观测及最早使用者，不声称原创或真实首发。
 
 共享数据：`resource_facts`；指标：`resource.stickers`；指标读数单位：次。
 
@@ -9826,7 +8941,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:62](../app/measure/metric_resources.py#L62)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:61](../app/measure/metric_resources.py#L61)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -9859,12 +8974,14 @@
           ],
           "bytes": 80000,
           "first_ts": 1778241995929,
+          "last_ts": 1792069107674,
+          "first_pid": "20000010",
           "imageUrl": ""
         }
       }
     },
     "facts": {
-      "note": "优先图片 MD5、缺失时用完整 URL 识别；不使用可能重名的文件名。图像来自导出链接，加载失败保留次数。",
+      "note": "点开图片查看使用记录；首次和末次仅指本次报告范围内观测，不能代表真实首发。",
       "total": 7
     }
   },
@@ -9876,7 +8993,21 @@
         "v": 1,
         "n": 3,
         "x": {
-          "md5": "ssssssss",
+          "md5": "ssssssssssssssssssssssssssssssss",
+          "top": [
+            {
+              "md5": "solo0xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "count": 1
+            },
+            {
+              "md5": "solo3xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "count": 1
+            },
+            {
+              "md5": "ssssssssssssssssssssssssssssssss",
+              "count": 1
+            }
+          ],
           "distinct": 3,
           "total": 3,
           "imageUrl": ""
@@ -9887,7 +9018,7 @@
 }
 ```
 
-## 117 · pack.solo · 独占表情包
+## 095 · pack.solo · 独占表情包
 
 本项计算：每张贴纸MD5只由一个成员用过时归给该成员，按人累计这类图的种数；不证明原创。
 
@@ -9901,7 +9032,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:62](../app/measure/metric_resources.py#L62)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:61](../app/measure/metric_resources.py#L61)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -9924,7 +9055,7 @@
 }
 ```
 
-## 118 · pack.spread · 表情包传播链
+## 096 · pack.spread · 表情包先后使用
 
 本项计算：每张图按时间排序，从首次发送找第一位不同成员的首次跟用，≤30天才保留；按首发→跟用成员对统计图数及延迟中位数。
 
@@ -9938,7 +9069,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:99](../app/measure/metric_resources.py#L99)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:108](../app/measure/metric_resources.py#L108)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -9961,7 +9092,7 @@
       }
     },
     "facts": {
-      "note": "口径：同一张表情包，第一个人用过之后 30 天内第二个人跟用；1 张有传播，中位 23.7 小时"
+      "note": "口径：同一张表情包，报告内最早观测使用者之后 30 天内第二人使用（不证明传播）；1 张出现先后使用，中位 23.7 小时"
     }
   },
   "personal": {
@@ -9977,7 +9108,7 @@
 }
 ```
 
-## 119 · pack.density · 表情包密度
+## 097 · pack.density · 表情包密度
 
 本项计算：个人有效MD5贴纸发送次数÷个人总消息条数，达到最少消息门槛；分子是贴纸次数，未必严格等于含贴纸消息数。
 
@@ -9991,7 +9122,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_resources.py:62](../app/measure/metric_resources.py#L62)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:61](../app/measure/metric_resources.py#L61)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -10016,7 +9147,7 @@
 }
 ```
 
-## 120 · pack.favorite · 个人最爱一张
+## 098 · pack.favorite · 个人最爱一张
 
 本项计算：每人按贴纸MD5计数，取频率最大的一张及次数；附种类数等，不是跨群收藏偏好。
 
@@ -10030,7 +9161,7 @@
 
 可调参数：`threshold.pack.favorite_min`。
 
-指标实现：[app/measure/metric_resources.py:62](../app/measure/metric_resources.py#L62)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:61](../app/measure/metric_resources.py#L61)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -10058,7 +9189,7 @@
 }
 ```
 
-## 121 · pack.timeline · 表情包月趋势
+## 099 · pack.timeline · 表情包月趋势
 
 本项计算：逐YYYY-MM统计贴纸发送次数及首次观测新MD5等信息；个人取最多发送的月份。
 
@@ -10072,7 +9203,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:62](../app/measure/metric_resources.py#L62)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:61](../app/measure/metric_resources.py#L61)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -10113,7 +9244,7 @@
 }
 ```
 
-## 122 · pack.space · 表情包体积
+## 100 · pack.space · 表情包体积
 
 本项计算：主v为每次贴纸发送的声明size之和；每个MD5取最大正size，detail列有size的去重图种数、发送总体积、去重总体积、单图size中位/最大/最小。无size不补估；没有个人投影。
 
@@ -10127,7 +9258,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_resources.py:62](../app/measure/metric_resources.py#L62)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_resources.py:61](../app/measure/metric_resources.py#L61)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -10180,7 +9311,7 @@
 }
 ```
 
-## 123 · emoji.count · 按 emoji 个数
+## 101 · emoji.count · 按 emoji 个数
 
 本项计算：对正文Unicode emoji分簇并按规则归一，剔除不支持的黑白符号/旗帜等，按人累计有效簇个数，非码点数。
 
@@ -10194,7 +9325,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_emotes.py:27](../app/measure/metric_emotes.py#L27)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_emotes.py:19](../app/measure/metric_emotes.py#L19)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -10217,7 +9348,7 @@
 }
 ```
 
-## 124 · emoji.top · 最常用 emoji
+## 102 · emoji.top · 最常用 emoji
 
 本项计算：对有效Unicode emoji簇归一后计频，附不同使用者；个人取自己最多的字形与次数。
 
@@ -10231,7 +9362,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_emotes.py:27](../app/measure/metric_emotes.py#L27)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_emotes.py:19](../app/measure/metric_emotes.py#L19)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -10281,7 +9412,7 @@
 }
 ```
 
-## 125 · emoji.mood · Emoji 字形分类
+## 103 · emoji.mood · Emoji 字形分类
 
 本项计算：查Unicode Emoji16.0官方示意字形分组，未收录字形单列；不再由自建哭笑词表推测人的情绪。
 
@@ -10295,7 +9426,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_emotes.py:27](../app/measure/metric_emotes.py#L27)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_emotes.py:19](../app/measure/metric_emotes.py#L19)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -10334,67 +9465,9 @@
 }
 ```
 
-## 126 · emoji.diversity · emoji 多样性
+## 104 · meme.hot · 梗榜
 
-本项计算：群级将emoji按频次降序，v分前10名、11–30名、其余的出现次数；facts给总次数、种数、前30覆盖份额、基尼和香农熵。个人v为自身emoji字形分布的熵，x给种数/次数，受使用量影响。
-
-共享数据：`emote_facts`；指标：`expression.inventory`；指标读数单位：次/比特。
-
-共享公式：命名字形计数与Unicode16.0示意分组，不推断人的情绪
-
-配方操作：`expression:emoji:diversity`；实参绑定：`{"kind": "emoji"}`。
-
-解读：同一表情库存可作排行、情绪分布与个人偏好卡。 边界：情绪来自字形或名称规则，不代表成员真实情绪；未知名称不虚构。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_emotes.py:27](../app/measure/metric_emotes.py#L27)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "dist",
-    "row": {
-      "top10": {
-        "v": 351,
-        "x": {
-          "x": "前 10 名"
-        }
-      }
-    },
-    "facts": {
-      "occurrences": 351,
-      "distinct": 6,
-      "top30Share": 1.0,
-      "gini": 0.43447293447293434,
-      "entropy": 2.110396454709005,
-      "note": "6 种 emoji 共 351 次；前 30 名覆盖 100.0%（基尼 0.434，熵 2.110 比特）"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 2.344,
-        "d": "6 种 · 熵 2.34 比特",
-        "x": {
-          "distinct": 6,
-          "total": 29
-        }
-      }
-    }
-  }
-}
-```
-
-## 127 · meme.hot · 梗榜
-
-本项计算：长梗通道先清URL/长ASCII，再归一正文（NFKC、去emoji/标点、小写、去部分尾词），从整句和相邻多token串产候选。统计次数n、人数U、跨度h、出现天数D、整句/句尾份额与凝固度；评分=log2(1+n)×log2(1+U)×[1+log2(1+h)/4+log2(1+D)/4]×固定度²，再做子串抑制及模板/接龙/通用短语/梗/长尾规则分类。本项仅保留梗/通用短语，群级v是次数（不是评分）；个人原正文子串匹配取最常候选的消息命中数。
+本项计算：长梗通道先清URL/长ASCII，再归一正文（NFKC、去emoji/标点、小写、去部分尾词），从整句和相邻多token串产候选。统计次数n、人数U、跨度h、出现天数D、整句/句尾份额与凝固度；评分=log2(1+n)×log2(1+U)×[1+log2(1+h)/4+log2(1+D)/4]×固定度²，再做子串抑制及模板/接龙/通用短语/梗/长尾规则分类。本项仅保留梗/通用短语，群级v是次数（不是评分）；个人原正文子串匹配取最常候选的消息命中数。 短候选也是统一候选输入；共享质量筛选并按原文去重，取消独立短梗产品项。
 
 共享数据：`meme_facts`；指标：`culture.memes`；指标读数单位：次/段。
 
@@ -10404,7 +9477,7 @@
 
 解读：长梗通道先清URL/长ASCII，再归一正文（NFKC、去emoji/标点、小写、去部分尾词），从整句和相邻多token串产候选。统计次数n、人数U、跨度h、出现天数D、整句/句尾份额与凝固度；评分=log2(1+n)×log2(1+U)×[1+log2(1+h)/4+log2(1+D)/4]×固定度²，再做子串抑制及模板/接龙/通用短语/梗/长尾规则分类。本项仅保留梗/通用短语，群级v是次数（不是评分）；个人原正文子串匹配取最常候选的消息命中数。 边界：命中数表示包含该候选的消息数；候选挖掘受阈值与语料影响，不保证它是群体认可的梗。
 
-可调参数：`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`analyze.meme_min_count`、`analyze.meme_min_len`、`memes.max_len`、`memes.max_tokens`、`analyze.meme_min_cjk_ratio`、`memes.doc_cap`、`memes.fixedness_min`、`memes.cohesion_min`、`memes.cohesion_full`、`memes.meme_cohesion_min`、`memes.meme_min_senders`、`memes.burst_gap_h`、`memes.burst_share_max`、`memes.burst_dur_max_h`、`memes.burst_nb_max`、`memes.meme_burst_share_max`、`memes.meme_burst_nb_max`、`memes.persona_min_clusters`、`memes.persona_min_senders`、`memes.persona_min_len`、`memes.persona_penalty`、`memes.copy_len`、`memes.copy_overlap`、`memes.pure_text_only`、`memes.slots_top`。
+可调参数：`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`analyze.meme_min_count`、`analyze.meme_min_len`、`memes.max_len`、`memes.max_tokens`、`analyze.meme_min_cjk_ratio`、`memes.doc_cap`、`memes.fixedness_min`、`memes.cohesion_min`、`memes.cohesion_full`、`memes.meme_cohesion_min`、`memes.meme_min_senders`、`memes.burst_gap_h`、`memes.burst_share_max`、`memes.burst_dur_max_h`、`memes.burst_nb_max`、`memes.meme_burst_share_max`、`memes.meme_burst_nb_max`、`memes.persona_min_clusters`、`memes.persona_min_senders`、`memes.persona_min_len`、`memes.persona_penalty`、`memes.copy_len`、`memes.copy_overlap`、`memes.pure_text_only`、`memes.slots_top`、`words.pmi_threshold`、`words.entropy_threshold`、`words.new_word_min_freq`、`words.merge_min_freq`、`words.merge_min_prob`、`words.merge_max_len`、`words.max_ngram`、`words.enable_merge`、`analyze.top_words`、`words.min_word_len`、`words.max_word_len`、`words.min_freq`、`words.single_min_solo_ratio`、`words.single_min_solo_count`、`collapse.window_seconds`、`collapse.max_skipped`、`collapse.min_count`、`collapse.min_chars`、`collapse.max_chars`、`analyze.collapse_repeats`、`shortmeme.min_freq`、`shortmeme.min_occ`、`shortmeme.min_senders`、`shortmeme.min_frame_share`、`shortmeme.max_link_ratio`、`shortmeme.max_span_tokens`。
 
 指标实现：[app/measure/metric_culture.py:8](../app/measure/metric_culture.py#L8)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
@@ -10429,7 +9502,7 @@
           "top_share": 0.011904761904761904,
           "self_ratio": 0.994922969187675,
           "end_ratio": 1.0,
-          "cohesion": 28.22428228676195,
+          "cohesion": 26.898677021378333,
           "fixedness": 1.0,
           "bursts": 56,
           "burst_share": 0.17857142857142858,
@@ -10454,47 +9527,27 @@
             }
           ],
           "right_slots": [],
-          "contains": [
-            {
-              "text": "这个译者换人",
-              "n": 86,
-              "senders": 16
-            },
-            {
-              "text": "译者换人",
-              "n": 86,
-              "senders": 16
-            },
-            {
-              "text": "这个译者",
-              "n": 86,
-              "senders": 16
-            }
-          ]
+          "contains": []
         }
       }
     },
     "facts": {
-      "total": 25,
+      "total": 129,
       "verdicts": [
         {
           "label": "接龙",
-          "count": 31
+          "count": 28
         },
         {
           "label": "梗",
-          "count": 21
+          "count": 124
         },
         {
           "label": "通用短语",
-          "count": 4
-        },
-        {
-          "label": "长尾",
-          "count": 4
+          "count": 5
         }
       ],
-      "note": "共 60 条候选，其中「梗」与「通用短语」25 条"
+      "note": "共 157 条候选，其中「梗」与「通用短语」129 条"
     }
   },
   "personal": {
@@ -10503,11 +9556,11 @@
     "row": {
       "20000001": {
         "n": 298,
-        "v": 7.0,
-        "d": "太真实了",
+        "v": 28.0,
+        "d": "不",
         "x": {
-          "text": "太真实了",
-          "candidates": 25
+          "text": "不",
+          "candidates": 129
         }
       }
     }
@@ -10515,7 +9568,7 @@
 }
 ```
 
-## 128 · meme.repeat · 复读榜
+## 105 · meme.repeat · 复读榜
 
 本项计算：正文去所有空白并casefold，按相同键追踪；相邻同文间隔≤window_seconds、夹杂消息≤max_skipped且长度合格便延续事件，条数达到min_event_count保留，不要求必须多人。群级v为段长度，x含去重参与者/起头者/时间；个人v为自己起头的合格段数。
 
@@ -10587,122 +9640,7 @@
 }
 ```
 
-## 129 · meme.chain · 接龙榜
-
-本项计算：正文去空白并casefold（标点保留），相邻同文时间间隔和夹杂消息数均不超参数即延续，整段同时达到条数与去重人数门槛才算接龙；不要求首末总时长小于window。群级v=段消息数；个人v=自己起头的段数，不是接龙总发言量。
-
-共享数据：`chains`；指标：`chain.summary`；指标读数单位：次/段。
-
-共享公式：接龙事件和个人发起段数及最长链
-
-配方操作：`culture:chain`；实参绑定：`{}`。
-
-解读：正文去空白并casefold（标点保留），相邻同文时间间隔和夹杂消息数均不超参数即延续，整段同时达到条数与去重人数门槛才算接龙；不要求首末总时长小于window。群级v=段消息数；个人v=自己起头的段数，不是接龙总发言量。 边界：命中数表示包含该候选的消息数；候选挖掘受阈值与语料影响，不保证它是群体认可的梗。
-
-可调参数：`chains.window_seconds`、`chains.max_skipped`、`chains.min_count`、`chains.min_participants`、`chains.min_chars`、`chains.max_chars`。
-
-指标实现：[app/measure/metric_culture.py:74](../app/measure/metric_culture.py#L74)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "rank",
-    "row": {
-      "sha256:dc0ef59f574c3cfceca51fb2cdfca7d47746f88b018a8b0ae3f10d8c8ee9ddb3": {
-        "v": 120,
-        "x": {
-          "text": "我觉得是这样",
-          "senders": 12,
-          "initiator": "20000004",
-          "ts": 1786206000000,
-          "durationSeconds": 50820.0,
-          "label": "我觉得是这样"
-        }
-      }
-    },
-    "facts": {
-      "note": "共 3 段接龙",
-      "total": 3
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 1.0,
-        "d": "起头 1 段接龙，最长 5 条",
-        "x": {
-          "segments": 1,
-          "best": 5
-        }
-      }
-    }
-  }
-}
-```
-
-## 130 · meme.short · 短梗通道
-
-本项计算：复用分词/新词统计的短候选，组合邻接token后统计出现次数、人数、前后框架与带链接比例；依min_freq/min_occ/min_senders/min_frame_share/max_link_ratio筛选含中文候选，词典命中仅作特征。群级v=occ；个人对原文子串匹配取最常候选的消息命中数，不宣称自动识别真梗。
-
-共享数据：`short_meme_facts`；指标：`culture.short`；指标读数单位：次/段。
-
-共享公式：短梗候选的个人逐消息命中次数
-
-配方操作：`culture:short`；实参绑定：`{}`。
-
-解读：复用分词/新词统计的短候选，组合邻接token后统计出现次数、人数、前后框架与带链接比例；依min_freq/min_occ/min_senders/min_frame_share/max_link_ratio筛选含中文候选，词典命中仅作特征。群级v=occ；个人对原文子串匹配取最常候选的消息命中数，不宣称自动识别真梗。 边界：命中数表示包含该候选的消息数；候选挖掘受阈值与语料影响，不保证它是群体认可的梗。
-
-可调参数：`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`words.pmi_threshold`、`words.entropy_threshold`、`words.new_word_min_freq`、`words.merge_min_freq`、`words.merge_min_prob`、`words.merge_max_len`、`words.max_ngram`、`words.enable_merge`、`analyze.top_words`、`words.min_word_len`、`words.max_word_len`、`words.min_freq`、`words.single_min_solo_ratio`、`words.single_min_solo_count`、`collapse.window_seconds`、`collapse.max_skipped`、`collapse.min_count`、`collapse.min_chars`、`collapse.max_chars`、`analyze.collapse_repeats`、`shortmeme.min_freq`、`shortmeme.min_occ`、`shortmeme.min_senders`、`shortmeme.min_frame_share`、`shortmeme.max_link_ratio`、`shortmeme.max_span_tokens`。
-
-指标实现：[app/measure/metric_culture.py:8](../app/measure/metric_culture.py#L8)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "rank",
-    "row": {
-      "没": {
-        "v": 175,
-        "x": {
-          "label": "没",
-          "senders": 17,
-          "inDict": true
-        }
-      }
-    },
-    "facts": {
-      "total": 103,
-      "note": "共 103 条短梗候选，其中 79 条在词典里（在不在词典只当特征，不当闸门）"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 28.0,
-        "d": "不",
-        "x": {
-          "text": "不",
-          "candidates": 103
-        }
-      }
-    }
-  }
-}
-```
-
-## 131 · meme.numeric · 纯数字串
+## 106 · meme.numeric · 纯数字串
 
 本项计算：正则[0-9]{2,}提取连续数字串，累计出现次数occ及整条正文只含该串的次数；裸发率=裸发次数÷occ，按min_occ/min_bare_ratio筛选。群级v=occ；个人原文子串匹配取最多候选的消息命中数，可能含更长数字串的子串，不自动证明是梗。
 
@@ -10763,7 +9701,7 @@
 }
 ```
 
-## 132 · meme.verdicts · 五类判定
+## 107 · meme.verdicts · 五类判定
 
 本项计算：将所有长梗候选按梗/接龙/模板/通用短语/长尾等判定计种数；个人v为命中候选最多类别的候选种数，不是该类词总出现次数。
 
@@ -10775,7 +9713,7 @@
 
 解读：将所有长梗候选按梗/接龙/模板/通用短语/长尾等判定计种数；个人v为命中候选最多类别的候选种数，不是该类词总出现次数。 边界：命中数表示包含该候选的消息数；候选挖掘受阈值与语料影响，不保证它是群体认可的梗。
 
-可调参数：`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`analyze.meme_min_count`、`analyze.meme_min_len`、`memes.max_len`、`memes.max_tokens`、`analyze.meme_min_cjk_ratio`、`memes.doc_cap`、`memes.fixedness_min`、`memes.cohesion_min`、`memes.cohesion_full`、`memes.meme_cohesion_min`、`memes.meme_min_senders`、`memes.burst_gap_h`、`memes.burst_share_max`、`memes.burst_dur_max_h`、`memes.burst_nb_max`、`memes.meme_burst_share_max`、`memes.meme_burst_nb_max`、`memes.persona_min_clusters`、`memes.persona_min_senders`、`memes.persona_min_len`、`memes.persona_penalty`、`memes.copy_len`、`memes.copy_overlap`、`memes.pure_text_only`、`memes.slots_top`。
+可调参数：`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`analyze.meme_min_count`、`analyze.meme_min_len`、`memes.max_len`、`memes.max_tokens`、`analyze.meme_min_cjk_ratio`、`memes.doc_cap`、`memes.fixedness_min`、`memes.cohesion_min`、`memes.cohesion_full`、`memes.meme_cohesion_min`、`memes.meme_min_senders`、`memes.burst_gap_h`、`memes.burst_share_max`、`memes.burst_dur_max_h`、`memes.burst_nb_max`、`memes.meme_burst_share_max`、`memes.meme_burst_nb_max`、`memes.persona_min_clusters`、`memes.persona_min_senders`、`memes.persona_min_len`、`memes.persona_penalty`、`memes.copy_len`、`memes.copy_overlap`、`memes.pure_text_only`、`memes.slots_top`、`words.pmi_threshold`、`words.entropy_threshold`、`words.new_word_min_freq`、`words.merge_min_freq`、`words.merge_min_prob`、`words.merge_max_len`、`words.max_ngram`、`words.enable_merge`、`analyze.top_words`、`words.min_word_len`、`words.max_word_len`、`words.min_freq`、`words.single_min_solo_ratio`、`words.single_min_solo_count`、`collapse.window_seconds`、`collapse.max_skipped`、`collapse.min_count`、`collapse.min_chars`、`collapse.max_chars`、`analyze.collapse_repeats`、`shortmeme.min_freq`、`shortmeme.min_occ`、`shortmeme.min_senders`、`shortmeme.min_frame_share`、`shortmeme.max_link_ratio`、`shortmeme.max_span_tokens`。
 
 指标实现：[app/measure/metric_culture.py:8](../app/measure/metric_culture.py#L8)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
@@ -10788,14 +9726,14 @@
     "shape": "dist",
     "row": {
       "梗": {
-        "v": 21,
+        "v": 124,
         "x": {
           "label": "梗"
         }
       }
     },
     "facts": {
-      "note": "共 60 条候选参与判定"
+      "note": "共 157 条候选参与判定"
     }
   },
   "personal": {
@@ -10804,12 +9742,12 @@
     "row": {
       "20000001": {
         "n": 298,
-        "v": 18.0,
-        "d": "「接龙」18 条",
+        "v": 103.0,
+        "d": "「梗」103 条",
         "x": {
-          "verdict": "接龙",
+          "verdict": "梗",
           "verdicts": 3,
-          "total": 27
+          "total": 124
         }
       }
     }
@@ -10817,7 +9755,7 @@
 }
 ```
 
-## 133 · meme.stats · 梗统计
+## 108 · meme.stats · 梗统计
 
 本项计算：直接输出挖掘器stats中的文档数、候选数、保留/抑制等计数；用于诊断，没有独立群行为公式。
 
@@ -10829,7 +9767,7 @@
 
 解读：直接输出挖掘器stats中的文档数、候选数、保留/抑制等计数；用于诊断，没有独立群行为公式。 边界：命中数表示包含该候选的消息数；候选挖掘受阈值与语料影响，不保证它是群体认可的梗。
 
-可调参数：`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`analyze.meme_min_count`、`analyze.meme_min_len`、`memes.max_len`、`memes.max_tokens`、`analyze.meme_min_cjk_ratio`、`memes.doc_cap`、`memes.fixedness_min`、`memes.cohesion_min`、`memes.cohesion_full`、`memes.meme_cohesion_min`、`memes.meme_min_senders`、`memes.burst_gap_h`、`memes.burst_share_max`、`memes.burst_dur_max_h`、`memes.burst_nb_max`、`memes.meme_burst_share_max`、`memes.meme_burst_nb_max`、`memes.persona_min_clusters`、`memes.persona_min_senders`、`memes.persona_min_len`、`memes.persona_penalty`、`memes.copy_len`、`memes.copy_overlap`、`memes.pure_text_only`、`memes.slots_top`。
+可调参数：`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`analyze.meme_min_count`、`analyze.meme_min_len`、`memes.max_len`、`memes.max_tokens`、`analyze.meme_min_cjk_ratio`、`memes.doc_cap`、`memes.fixedness_min`、`memes.cohesion_min`、`memes.cohesion_full`、`memes.meme_cohesion_min`、`memes.meme_min_senders`、`memes.burst_gap_h`、`memes.burst_share_max`、`memes.burst_dur_max_h`、`memes.burst_nb_max`、`memes.meme_burst_share_max`、`memes.meme_burst_nb_max`、`memes.persona_min_clusters`、`memes.persona_min_senders`、`memes.persona_min_len`、`memes.persona_penalty`、`memes.copy_len`、`memes.copy_overlap`、`memes.pure_text_only`、`memes.slots_top`、`words.pmi_threshold`、`words.entropy_threshold`、`words.new_word_min_freq`、`words.merge_min_freq`、`words.merge_min_prob`、`words.merge_max_len`、`words.max_ngram`、`words.enable_merge`、`analyze.top_words`、`words.min_word_len`、`words.max_word_len`、`words.min_freq`、`words.single_min_solo_ratio`、`words.single_min_solo_count`、`collapse.window_seconds`、`collapse.max_skipped`、`collapse.min_count`、`collapse.min_chars`、`collapse.max_chars`、`analyze.collapse_repeats`、`shortmeme.min_freq`、`shortmeme.min_occ`、`shortmeme.min_senders`、`shortmeme.min_frame_share`、`shortmeme.max_link_ratio`、`shortmeme.max_span_tokens`。
 
 指标实现：[app/measure/metric_culture.py:8](../app/measure/metric_culture.py#L8)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
@@ -10853,7 +9791,7 @@
           "top_share": 0.011904761904761904,
           "self_ratio": 0.994922969187675,
           "end_ratio": 1.0,
-          "cohesion": 28.22428228676195,
+          "cohesion": 26.898677021378333,
           "fixedness": 1.0,
           "bursts": 56,
           "burst_share": 0.17857142857142858,
@@ -10878,23 +9816,7 @@
             }
           ],
           "right_slots": [],
-          "contains": [
-            {
-              "text": "这个译者换人",
-              "n": 86,
-              "senders": 16
-            },
-            {
-              "text": "译者换人",
-              "n": 86,
-              "senders": 16
-            },
-            {
-              "text": "这个译者",
-              "n": 86,
-              "senders": 16
-            }
-          ]
+          "contains": []
         },
         {
           "text": "这段我要念给你听",
@@ -10906,7 +9828,7 @@
           "top_share": 0.013157894736842105,
           "self_ratio": 0.9921052631578946,
           "end_ratio": 1.0,
-          "cohesion": 25.4143031169852,
+          "cohesion": 24.15476470073981,
           "fixedness": 1.0,
           "bursts": 50,
           "burst_share": 0.21052631578947367,
@@ -10943,7 +9865,7 @@
           "top_share": 0.013157894736842105,
           "self_ratio": 0.990970072239422,
           "end_ratio": 1.0,
-          "cohesion": 29.457984346548585,
+          "cohesion": 28.198445930303194,
           "fixedness": 1.0,
           "bursts": 50,
           "burst_share": 0.21052631578947367,
@@ -10972,88 +9894,7 @@
             }
           ],
           "right_slots": [],
-          "contains": [
-            {
-              "text": "题外话最近天气真的一秒入秋",
-              "n": 76,
-              "senders": 16
-            },
-            {
-              "text": "最近天气真的一秒入秋",
-              "n": 76,
-              "senders": 16
-            },
-            {
-              "text": "天气真的一秒入秋",
-              "n": 76,
-              "senders": 16
-            },
-            {
-              "text": "真的一秒入秋",
-              "n": 76,
-              "senders": 16
-            },
-            {
-              "text": "题外话最近天气真的一秒",
-              "n": 76,
-              "senders": 16
-            },
-            {
-              "text": "题外话最近天气真的",
-              "n": 76,
-              "senders": 16
-            },
-            {
-              "text": "一秒入秋",
-              "n": 76,
-              "senders": 16
-            },
-            {
-              "text": "最近天气真的一秒",
-              "n": 76,
-              "senders": 16
-            },
-            {
-              "text": "题外话最近天气",
-              "n": 76,
-              "senders": 16
-            },
-            {
-              "text": "天气真的一秒",
-              "n": 76,
-              "senders": 16
-            },
-            {
-              "text": "最近天气真的",
-              "n": 76,
-              "senders": 16
-            },
-            {
-              "text": "说句题外话",
-              "n": 80,
-              "senders": 16
-            },
-            {
-              "text": "题外话最近",
-              "n": 76,
-              "senders": 16
-            },
-            {
-              "text": "天气真的",
-              "n": 76,
-              "senders": 16
-            },
-            {
-              "text": "最近天气",
-              "n": 76,
-              "senders": 16
-            },
-            {
-              "text": "真的一秒",
-              "n": 76,
-              "senders": 16
-            }
-          ]
+          "contains": []
         },
         {
           "text": "有人看过他早期的短篇吗比长篇锋利得多",
@@ -11065,7 +9906,7 @@
           "top_share": 0.014084507042253521,
           "self_ratio": 1.0,
           "end_ratio": 1.0,
-          "cohesion": 50.97664689145059,
+          "cohesion": 48.89261035015236,
           "fixedness": 1.0,
           "bursts": 49,
           "burst_share": 0.22535211267605634,
@@ -11089,7 +9930,7 @@
           "top_share": 0.014285714285714285,
           "self_ratio": 1.0,
           "end_ratio": 1.0,
-          "cohesion": 29.983975536065195,
+          "cohesion": 28.724437119819807,
           "fixedness": 1.0,
           "bursts": 47,
           "burst_share": 0.22857142857142856,
@@ -11113,7 +9954,7 @@
           "top_share": 0.014925373134328358,
           "self_ratio": 0.9984289080911233,
           "end_ratio": 1.0,
-          "cohesion": 44.80802762762942,
+          "cohesion": 42.70879693388711,
           "fixedness": 1.0,
           "bursts": 46,
           "burst_share": 0.23880597014925373,
@@ -11142,7 +9983,7 @@
           "top_share": 0.014705882352941176,
           "self_ratio": 0.9901960784313727,
           "end_ratio": 1.0,
-          "cohesion": 16.265296416249974,
+          "cohesion": 15.359537289614819,
           "fixedness": 1.0,
           "bursts": 41,
           "burst_share": 0.23529411764705882,
@@ -11179,7 +10020,7 @@
           "top_share": 0.015384615384615385,
           "self_ratio": 1.0,
           "end_ratio": 1.0,
-          "cohesion": 54.097586222749676,
+          "cohesion": 51.48996480764654,
           "fixedness": 1.0,
           "bursts": 47,
           "burst_share": 0.24615384615384617,
@@ -11191,13 +10032,7 @@
           "copypasta": false,
           "left_slots": [],
           "right_slots": [],
-          "contains": [
-            {
-              "text": "这本书第",
-              "n": 91,
-              "senders": 16
-            }
-          ]
+          "contains": []
         },
         {
           "text": "别卷了十一点了都睡",
@@ -11209,7 +10044,7 @@
           "top_share": 0.015625,
           "self_ratio": 0.9932528409090908,
           "end_ratio": 1.0,
-          "cohesion": 17.55903554953432,
+          "cohesion": 16.797132643135168,
           "fixedness": 1.0,
           "bursts": 45,
           "burst_share": 0.25,
@@ -11242,7 +10077,7 @@
           "top_share": 0.015151515151515152,
           "self_ratio": 1.0,
           "end_ratio": 1.0,
-          "cohesion": 32.87434091459921,
+          "cohesion": 31.432758461555025,
           "fixedness": 1.0,
           "bursts": 42,
           "burst_share": 0.24242424242424243,
@@ -11266,7 +10101,7 @@
           "top_share": 0.016129032258064516,
           "self_ratio": 0.996774193548387,
           "end_ratio": 1.0,
-          "cohesion": 30.2573293184169,
+          "cohesion": 28.749680016234485,
           "fixedness": 1.0,
           "bursts": 40,
           "burst_share": 0.25806451612903225,
@@ -11295,7 +10130,7 @@
           "top_share": 0.015873015873015872,
           "self_ratio": 0.9867724867724867,
           "end_ratio": 1.0,
-          "cohesion": 13.767302523847606,
+          "cohesion": 12.943320329439342,
           "fixedness": 1.0,
           "bursts": 40,
           "burst_share": 0.25396825396825395,
@@ -11328,7 +10163,7 @@
           "top_share": 0.01639344262295082,
           "self_ratio": 0.9964871194379391,
           "end_ratio": 1.0,
-          "cohesion": 18.948235291167627,
+          "cohesion": 17.89861994429647,
           "fixedness": 1.0,
           "bursts": 44,
           "burst_share": 0.26229508196721313,
@@ -11357,7 +10192,7 @@
           "top_share": 0.01694915254237288,
           "self_ratio": 0.9983050847457627,
           "end_ratio": 1.0,
-          "cohesion": 44.592497265985656,
+          "cohesion": 42.70318964161757,
           "fixedness": 1.0,
           "bursts": 42,
           "burst_share": 0.2711864406779661,
@@ -11386,7 +10221,7 @@
           "top_share": 0.016666666666666666,
           "self_ratio": 0.9966666666666666,
           "end_ratio": 1.0,
-          "cohesion": 25.00178529607268,
+          "cohesion": 23.770125912402726,
           "fixedness": 1.0,
           "bursts": 40,
           "burst_share": 0.26666666666666666,
@@ -11415,7 +10250,7 @@
           "top_share": 0.017241379310344827,
           "self_ratio": 0.9959432048681541,
           "end_ratio": 1.0,
-          "cohesion": 30.847495429552254,
+          "cohesion": 29.549769196744073,
           "fixedness": 1.0,
           "bursts": 36,
           "burst_share": 0.27586206896551724,
@@ -11454,7 +10289,7 @@
           "top_share": 0.017241379310344827,
           "self_ratio": 0.9985632183908046,
           "end_ratio": 1.0,
-          "cohesion": 89.9244686717085,
+          "cohesion": 86.38767134289643,
           "fixedness": 1.0,
           "bursts": 37,
           "burst_share": 0.27586206896551724,
@@ -11483,7 +10318,7 @@
           "top_share": 0.017857142857142856,
           "self_ratio": 0.9960317460317459,
           "end_ratio": 1.0,
-          "cohesion": 41.17015727318256,
+          "cohesion": 39.66652378897458,
           "fixedness": 1.0,
           "bursts": 36,
           "burst_share": 0.2857142857142857,
@@ -11516,7 +10351,7 @@
           "top_share": 0.03333333333333333,
           "self_ratio": 1.0,
           "end_ratio": 1.0,
-          "cohesion": 30.329671598864085,
+          "cohesion": 29.334504036015304,
           "fixedness": 1.0,
           "bursts": 30,
           "burst_share": 0.03333333333333333,
@@ -11540,7 +10375,7 @@
           "top_share": 0.03333333333333333,
           "self_ratio": 1.0,
           "end_ratio": 1.0,
-          "cohesion": 12.526068811667587,
+          "cohesion": 12.106222672919126,
           "fixedness": 1.0,
           "bursts": 30,
           "burst_share": 0.03333333333333333,
@@ -11564,7 +10399,7 @@
           "top_share": 0.04,
           "self_ratio": 0.3419047619047618,
           "end_ratio": 1.0,
-          "cohesion": 16.246615859136526,
+          "cohesion": 15.799438064292305,
           "fixedness": 1.0,
           "bursts": 25,
           "burst_share": 0.04,
@@ -11609,58 +10444,6 @@
             }
           ],
           "right_slots": [],
-          "contains": [
-            {
-              "text": "讲什么吗",
-              "n": 25,
-              "senders": 6
-            },
-            {
-              "text": "章讲什么",
-              "n": 25,
-              "senders": 6
-            }
-          ]
-        },
-        {
-          "text": "太真实了",
-          "count": 55,
-          "senders": 16,
-          "verdict": "通用短语",
-          "span_hours": 5030.218544444445,
-          "days": 35,
-          "top_share": 0.01818181818181818,
-          "self_ratio": 0.9619047619047619,
-          "end_ratio": 1.0,
-          "cohesion": 7.406205447053384,
-          "fixedness": 0.7128878404408365,
-          "bursts": 35,
-          "burst_share": 0.2909090909090909,
-          "burst_duration_h": 4.916666666666667,
-          "score": 64.74082366008307,
-          "source": "A1",
-          "first_ts": 1778332013240,
-          "last_ts": 1796440800000,
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "同意",
-              "count": 3
-            },
-            {
-              "word": "林照",
-              "count": 1
-            },
-            {
-              "word": "程一鸣",
-              "count": 1
-            },
-            {
-              "word": "江宁",
-              "count": 1
-            }
-          ],
-          "right_slots": [],
           "contains": []
         },
         {
@@ -11673,7 +10456,7 @@
           "top_share": 0.008333333333333333,
           "self_ratio": 0.7450174825174827,
           "end_ratio": 1.0,
-          "cohesion": 19.300965536670695,
+          "cohesion": 18.267060272888198,
           "fixedness": 1.0,
           "bursts": 1,
           "burst_share": 1.0,
@@ -11740,32 +10523,12 @@
               "senders": 12
             },
             {
-              "text": "怎么理解",
-              "n": 120,
-              "senders": 12
-            },
-            {
               "text": "问题这段怎么",
               "n": 120,
               "senders": 12
             },
             {
               "text": "个问题这段",
-              "n": 120,
-              "senders": 12
-            },
-            {
-              "text": "这段怎么",
-              "n": 120,
-              "senders": 12
-            },
-            {
-              "text": "问题这段",
-              "n": 120,
-              "senders": 12
-            },
-            {
-              "text": "个问题这",
               "n": 120,
               "senders": 12
             }
@@ -11781,12 +10544,12 @@
           "top_share": 0.008333333333333333,
           "self_ratio": 1.0,
           "end_ratio": 1.0,
-          "cohesion": 8.818034892370994,
-          "fixedness": 0.8011271807731871,
+          "cohesion": 8.1882656842483,
+          "fixedness": 0.7617666052655188,
           "bursts": 1,
           "burst_share": 1.0,
           "burst_duration_h": 14.116666666666667,
-          "score": 36.63547347642677,
+          "score": 33.12399687071225,
           "source": "A1",
           "first_ts": 1786206000000,
           "last_ts": 1786256820000,
@@ -11805,7 +10568,7 @@
           "top_share": 0.00909090909090909,
           "self_ratio": 0.7498092816274635,
           "end_ratio": 1.0,
-          "cohesion": 13.997722565426681,
+          "cohesion": 13.158030287929755,
           "fixedness": 1.0,
           "bursts": 1,
           "burst_share": 1.0,
@@ -11862,11 +10625,6 @@
               "senders": 1
             },
             {
-              "text": "没人理我",
-              "n": 110,
-              "senders": 1
-            },
-            {
               "text": "自言自语没人理",
               "n": 110,
               "senders": 1
@@ -11898,7 +10656,7 @@
           "top_share": 0.04,
           "self_ratio": 0.547047619047619,
           "end_ratio": 0.0,
-          "cohesion": 14.341409019986983,
+          "cohesion": 13.53207360154312,
           "fixedness": 0.547047619047619,
           "bursts": 25,
           "burst_share": 0.04,
@@ -11963,11 +10721,107 @@
               "text": "知道这本书",
               "n": 25,
               "senders": 6
+            }
+          ]
+        },
+        {
+          "text": "读绝版书成吗",
+          "count": 15,
+          "senders": 5,
+          "verdict": "接龙",
+          "span_hours": 2.8,
+          "days": 1,
+          "top_share": 0.06666666666666667,
+          "self_ratio": 0.75,
+          "end_ratio": 1.0,
+          "cohesion": 11.612130984621755,
+          "fixedness": 0.9757581865388597,
+          "bursts": 1,
+          "burst_share": 1.0,
+          "burst_duration_h": 2.8,
+          "score": 17.045945885392154,
+          "source": "A2",
+          "first_ts": 1783612980000,
+          "last_ts": 1783623060000,
+          "copypasta": false,
+          "left_slots": [
+            {
+              "word": "建议",
+              "count": 5
             },
             {
-              "text": "有人知道",
-              "n": 25,
-              "senders": 6
+              "word": "最好",
+              "count": 5
+            },
+            {
+              "word": "干脆",
+              "count": 5
+            }
+          ],
+          "right_slots": [],
+          "contains": [
+            {
+              "text": "绝版书成吗",
+              "n": 15,
+              "senders": 5
+            },
+            {
+              "text": "读绝版书成",
+              "n": 15,
+              "senders": 5
+            }
+          ]
+        },
+        {
+          "text": "读绝版书可以吗",
+          "count": 15,
+          "senders": 5,
+          "verdict": "接龙",
+          "span_hours": 2.8,
+          "days": 1,
+          "top_share": 0.06666666666666667,
+          "self_ratio": 0.777777777777778,
+          "end_ratio": 1.0,
+          "cohesion": 11.349096578787961,
+          "fixedness": 0.9593185361742476,
+          "bursts": 1,
+          "burst_share": 1.0,
+          "burst_duration_h": 2.8,
+          "score": 16.476401645924476,
+          "source": "A2",
+          "first_ts": 1783613250000,
+          "last_ts": 1783623330000,
+          "copypasta": false,
+          "left_slots": [
+            {
+              "word": "觉得",
+              "count": 5
+            },
+            {
+              "word": "要不",
+              "count": 5
+            },
+            {
+              "word": "或许",
+              "count": 5
+            }
+          ],
+          "right_slots": [],
+          "contains": [
+            {
+              "text": "绝版书可以吗",
+              "n": 15,
+              "senders": 5
+            },
+            {
+              "text": "读绝版书可以",
+              "n": 15,
+              "senders": 5
+            },
+            {
+              "text": "绝版书可以",
+              "n": 15,
+              "senders": 5
             }
           ]
         },
@@ -11981,12 +10835,12 @@
           "top_share": 0.0625,
           "self_ratio": 1.0,
           "end_ratio": 1.0,
-          "cohesion": 10.218572821954723,
-          "fixedness": 0.8886608013721702,
+          "cohesion": 9.588803613832027,
+          "fixedness": 0.8493002258645017,
           "bursts": 1,
           "burst_share": 1.0,
           "burst_duration_h": 8.25,
-          "score": 15.382569316007075,
+          "score": 14.050096658341086,
           "source": "A1",
           "first_ts": 1793982165000,
           "last_ts": 1794011865000,
@@ -12005,12 +10859,12 @@
           "top_share": 0.03125,
           "self_ratio": 1.0,
           "end_ratio": 1.0,
-          "cohesion": 8.586607133304803,
-          "fixedness": 0.7866629458315502,
+          "cohesion": 8.209829716448224,
+          "fixedness": 0.763114357278014,
           "bursts": 1,
           "burst_share": 1.0,
           "burst_duration_h": 8.433333333333334,
-          "score": 14.927418619320038,
+          "score": 14.047096727666451,
           "source": "A1",
           "first_ts": 1793980800000,
           "last_ts": 1794011160000,
@@ -12029,12 +10883,12 @@
           "top_share": 0.05263157894736842,
           "self_ratio": 0.52046783625731,
           "end_ratio": 0.0,
-          "cohesion": 10.882621443406897,
-          "fixedness": 0.48412036128041447,
+          "cohesion": 10.252852235284204,
+          "fixedness": 0.46363444771209583,
           "bursts": 19,
           "burst_share": 0.05263157894736842,
           "burst_duration_h": 0.0,
-          "score": 14.273333853992966,
+          "score": 13.090918502867327,
           "source": "A2",
           "first_ts": 1781092890000,
           "last_ts": 1793534490000,
@@ -12074,13 +10928,7 @@
               "count": 1
             }
           ],
-          "contains": [
-            {
-              "text": "大概是说",
-              "n": 19,
-              "senders": 6
-            }
-          ]
+          "contains": []
         },
         {
           "text": "换了个名片",
@@ -12092,12 +10940,12 @@
           "top_share": 0.03333333333333333,
           "self_ratio": 1.0,
           "end_ratio": 1.0,
-          "cohesion": 11.736354048745714,
-          "fixedness": 0.9835221280466071,
+          "cohesion": 11.250441060859021,
+          "fixedness": 0.9531525663036888,
           "bursts": 1,
           "burst_share": 1.0,
           "burst_duration_h": 23.2,
-          "score": 12.19860638238287,
+          "score": 11.456891232698398,
           "source": "A1",
           "first_ts": 1781265600000,
           "last_ts": 1781349120000,
@@ -12107,418 +10955,173 @@
           "contains": []
         },
         {
-          "text": "不如读绝版书行不行",
-          "count": 5,
+          "text": "那就读绝版书",
+          "count": 10,
           "senders": 5,
           "verdict": "接龙",
-          "span_hours": 2.4,
+          "span_hours": 2.7,
           "days": 1,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 14.312289520635847,
-          "fixedness": 1.0,
+          "top_share": 0.1,
+          "self_ratio": 0.8333333333333334,
+          "end_ratio": 0.5,
+          "cohesion": 11.691185173640282,
+          "fixedness": 0.8172492277937647,
           "bursts": 1,
           "burst_share": 1.0,
-          "burst_duration_h": 2.4,
-          "score": 11.301878446801132,
-          "source": "A1",
-          "first_ts": 1783614600000,
-          "last_ts": 1783623240000,
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [],
-          "contains": [
-            {
-              "text": "不如读绝版书",
-              "n": 10,
-              "senders": 5
-            }
-          ]
-        },
-        {
-          "text": "准备读绝版书怎么样",
-          "count": 5,
-          "senders": 5,
-          "verdict": "接龙",
-          "span_hours": 2.4,
-          "days": 1,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 14.312289520635847,
-          "fixedness": 1.0,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.4,
-          "score": 11.301878446801132,
-          "source": "A1",
-          "first_ts": 1783614870000,
-          "last_ts": 1783623510000,
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [],
-          "contains": [
-            {
-              "text": "准备读绝版书",
-              "n": 10,
-              "senders": 5
-            }
-          ]
-        },
-        {
-          "text": "咱们读绝版书行不行",
-          "count": 5,
-          "senders": 5,
-          "verdict": "接龙",
-          "span_hours": 2.4,
-          "days": 1,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 14.312289520635847,
-          "fixedness": 1.0,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.4,
-          "score": 11.301878446801132,
-          "source": "A1",
-          "first_ts": 1783613160000,
-          "last_ts": 1783621800000,
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [],
-          "contains": [
-            {
-              "text": "咱们读绝版书",
-              "n": 10,
-              "senders": 5
-            }
-          ]
-        },
-        {
-          "text": "我想读绝版书行不行",
-          "count": 5,
-          "senders": 5,
-          "verdict": "接龙",
-          "span_hours": 2.4,
-          "days": 1,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 13.099806645783202,
-          "fixedness": 1.0,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.4,
-          "score": 11.301878446801132,
-          "source": "A1",
-          "first_ts": 1783613880000,
-          "last_ts": 1783622520000,
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [],
-          "contains": [
-            {
-              "text": "我想读绝版书",
-              "n": 10,
-              "senders": 5
-            }
-          ]
-        },
-        {
-          "text": "或许读绝版书可以吗",
-          "count": 5,
-          "senders": 5,
-          "verdict": "接龙",
-          "span_hours": 2.4,
-          "days": 1,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 18.059308779465976,
-          "fixedness": 1.0,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.4,
-          "score": 11.301878446801132,
-          "source": "A1",
-          "first_ts": 1783614690000,
-          "last_ts": 1783623330000,
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [],
-          "contains": []
-        },
-        {
-          "text": "要不读绝版书可以吗",
-          "count": 5,
-          "senders": 5,
-          "verdict": "接龙",
-          "span_hours": 2.4,
-          "days": 1,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 19.000069576091303,
-          "fixedness": 1.0,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.4,
-          "score": 11.301878446801132,
-          "source": "A1",
-          "first_ts": 1783613970000,
-          "last_ts": 1783622610000,
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [],
-          "contains": []
-        },
-        {
-          "text": "觉得读绝版书可以吗",
-          "count": 5,
-          "senders": 5,
-          "verdict": "接龙",
-          "span_hours": 2.4,
-          "days": 1,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 13.873442234154643,
-          "fixedness": 1.0,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.4,
-          "score": 11.301878446801132,
-          "source": "A1",
-          "first_ts": 1783613250000,
-          "last_ts": 1783621890000,
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [],
-          "contains": []
-        },
-        {
-          "text": "还是读绝版书怎么样",
-          "count": 5,
-          "senders": 5,
-          "verdict": "接龙",
-          "span_hours": 2.4,
-          "days": 1,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 14.174785996885912,
-          "fixedness": 1.0,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.4,
-          "score": 11.301878446801132,
-          "source": "A1",
-          "first_ts": 1783613430000,
-          "last_ts": 1783622070000,
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [],
-          "contains": [
-            {
-              "text": "还是读绝版书",
-              "n": 10,
-              "senders": 5
-            }
-          ]
-        },
-        {
-          "text": "那就读绝版书怎么样",
-          "count": 5,
-          "senders": 5,
-          "verdict": "接龙",
-          "span_hours": 2.4,
-          "days": 1,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 18.37406571822254,
-          "fixedness": 1.0,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.4,
-          "score": 11.301878446801132,
-          "source": "A1",
-          "first_ts": 1783614150000,
+          "burst_duration_h": 2.7,
+          "score": 10.284217420122976,
+          "source": "A2",
+          "first_ts": 1783613070000,
           "last_ts": 1783622790000,
           "copypasta": false,
           "left_slots": [],
-          "right_slots": [],
+          "right_slots": [
+            {
+              "word": "怎么样",
+              "count": 5
+            }
+          ],
           "contains": [
             {
-              "text": "那就读绝版书",
+              "text": "就读绝版书",
               "n": 10,
               "senders": 5
             }
           ]
         },
         {
-          "text": "干脆读绝版书成吗",
-          "count": 5,
+          "text": "读绝版书好了",
+          "count": 15,
           "senders": 5,
           "verdict": "接龙",
-          "span_hours": 2.4,
+          "span_hours": 2.8,
           "days": 1,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
+          "top_share": 0.06666666666666667,
+          "self_ratio": 0.75,
           "end_ratio": 1.0,
-          "cohesion": 18.322343185299772,
-          "fixedness": 1.0,
+          "cohesion": 7.787433163518518,
+          "fixedness": 0.7367145727199074,
           "bursts": 1,
           "burst_share": 1.0,
-          "burst_duration_h": 2.4,
-          "score": 11.301878446801132,
-          "source": "A1",
-          "first_ts": 1783614420000,
-          "last_ts": 1783623060000,
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [],
-          "contains": [
-            {
-              "text": "干脆读绝版书",
-              "n": 10,
-              "senders": 5
-            }
-          ]
-        },
-        {
-          "text": "建议读绝版书成吗",
-          "count": 5,
-          "senders": 5,
-          "verdict": "接龙",
-          "span_hours": 2.4,
-          "days": 1,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 18.322343185299772,
-          "fixedness": 1.0,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.4,
-          "score": 11.301878446801132,
-          "source": "A1",
-          "first_ts": 1783612980000,
-          "last_ts": 1783621620000,
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [],
-          "contains": [
-            {
-              "text": "建议读绝版书",
-              "n": 10,
-              "senders": 5
-            }
-          ]
-        },
-        {
-          "text": "或许读绝版书好了",
-          "count": 5,
-          "senders": 5,
-          "verdict": "接龙",
-          "span_hours": 2.4,
-          "days": 1,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 14.481932773216627,
-          "fixedness": 1.0,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.4,
-          "score": 11.301878446801132,
-          "source": "A1",
-          "first_ts": 1783613610000,
-          "last_ts": 1783622250000,
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [],
-          "contains": []
-        },
-        {
-          "text": "最好读绝版书成吗",
-          "count": 5,
-          "senders": 5,
-          "verdict": "接龙",
-          "span_hours": 2.4,
-          "days": 1,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 18.322343185299772,
-          "fixedness": 1.0,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.4,
-          "score": 11.301878446801132,
-          "source": "A1",
-          "first_ts": 1783613700000,
-          "last_ts": 1783622340000,
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [],
-          "contains": [
-            {
-              "text": "最好读绝版书",
-              "n": 10,
-              "senders": 5
-            }
-          ]
-        },
-        {
-          "text": "要不读绝版书好了",
-          "count": 5,
-          "senders": 5,
-          "verdict": "接龙",
-          "span_hours": 2.4,
-          "days": 1,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 15.422693569841952,
-          "fixedness": 1.0,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.4,
-          "score": 11.301878446801132,
-          "source": "A1",
+          "burst_duration_h": 2.8,
+          "score": 9.717067491733964,
+          "source": "A2",
           "first_ts": 1783612890000,
-          "last_ts": 1783621530000,
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [],
-          "contains": []
-        },
-        {
-          "text": "觉得读绝版书好了",
-          "count": 5,
-          "senders": 5,
-          "verdict": "接龙",
-          "span_hours": 2.4,
-          "days": 1,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 10.296066227905294,
-          "fixedness": 0.8935041392440809,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.4,
-          "score": 9.02285066670356,
-          "source": "A1",
-          "first_ts": 1783614330000,
           "last_ts": 1783622970000,
           "copypasta": false,
-          "left_slots": [],
+          "left_slots": [
+            {
+              "word": "要不",
+              "count": 5
+            },
+            {
+              "word": "或许",
+              "count": 5
+            },
+            {
+              "word": "觉得",
+              "count": 5
+            }
+          ],
           "right_slots": [],
-          "contains": []
+          "contains": [
+            {
+              "text": "绝版书好了",
+              "n": 15,
+              "senders": 5
+            },
+            {
+              "text": "读绝版书好",
+              "n": 15,
+              "senders": 5
+            }
+          ]
+        },
+        {
+          "text": "读绝版书怎么样",
+          "count": 15,
+          "senders": 5,
+          "verdict": "接龙",
+          "span_hours": 2.8,
+          "days": 1,
+          "top_share": 0.06666666666666667,
+          "self_ratio": 0.777777777777778,
+          "end_ratio": 1.0,
+          "cohesion": 7.6294089760535915,
+          "fixedness": 0.7268380610033495,
+          "bursts": 1,
+          "burst_share": 1.0,
+          "burst_duration_h": 2.8,
+          "score": 9.458276814618241,
+          "source": "A2",
+          "first_ts": 1783613430000,
+          "last_ts": 1783623510000,
+          "copypasta": false,
+          "left_slots": [
+            {
+              "word": "还是",
+              "count": 5
+            },
+            {
+              "word": "那就",
+              "count": 5
+            },
+            {
+              "word": "准备",
+              "count": 5
+            }
+          ],
+          "right_slots": [],
+          "contains": [
+            {
+              "text": "绝版书怎么样",
+              "n": 15,
+              "senders": 5
+            }
+          ]
+        },
+        {
+          "text": "读绝版书行不行",
+          "count": 15,
+          "senders": 5,
+          "verdict": "接龙",
+          "span_hours": 2.8,
+          "days": 1,
+          "top_share": 0.06666666666666667,
+          "self_ratio": 0.777777777777778,
+          "end_ratio": 1.0,
+          "cohesion": 7.6294089760535915,
+          "fixedness": 0.7268380610033495,
+          "bursts": 1,
+          "burst_share": 1.0,
+          "burst_duration_h": 2.8,
+          "score": 9.458276814618241,
+          "source": "A2",
+          "first_ts": 1783613160000,
+          "last_ts": 1783623240000,
+          "copypasta": false,
+          "left_slots": [
+            {
+              "word": "咱们",
+              "count": 5
+            },
+            {
+              "word": "我想",
+              "count": 5
+            },
+            {
+              "word": "不如",
+              "count": 5
+            }
+          ],
+          "right_slots": [],
+          "contains": [
+            {
+              "text": "绝版书行不行",
+              "n": 15,
+              "senders": 5
+            }
+          ]
         },
         {
           "text": "我先看会儿书",
@@ -12530,7 +11133,7 @@
           "top_share": 0.0625,
           "self_ratio": 1.0,
           "end_ratio": 1.0,
-          "cohesion": 17.05055153098115,
+          "cohesion": 16.210859253484223,
           "fixedness": 1.0,
           "bursts": 1,
           "burst_share": 1.0,
@@ -12545,123 +11148,240 @@
           "contains": []
         },
         {
-          "text": "读到哪了",
-          "count": 5,
+          "text": "想读绝版书",
+          "count": 10,
           "senders": 5,
           "verdict": "接龙",
-          "span_hours": 0.005555555555555556,
+          "span_hours": 2.7,
           "days": 1,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 10.86563706569068,
-          "fixedness": 0.9291023166056676,
+          "top_share": 0.1,
+          "self_ratio": 0.6944444444444444,
+          "end_ratio": 0.5,
+          "cohesion": 12.0,
+          "fixedness": 0.6944444444444444,
           "bursts": 1,
           "burst_share": 1.0,
-          "burst_duration_h": 0.005555555555555556,
-          "score": 7.221697354723112,
-          "source": "A1",
-          "first_ts": 1781870400000,
-          "last_ts": 1781870420000,
+          "burst_duration_h": 2.7,
+          "score": 7.425697057790698,
+          "source": "A2",
+          "first_ts": 1783612800000,
+          "last_ts": 1783622520000,
           "copypasta": false,
-          "left_slots": [],
-          "right_slots": [],
+          "left_slots": [
+            {
+              "word": "我",
+              "count": 10
+            }
+          ],
+          "right_slots": [
+            {
+              "word": "行不行",
+              "count": 5
+            }
+          ],
           "contains": []
         },
         {
-          "text": "凌晨3点还在",
-          "count": 5,
-          "senders": 1,
-          "verdict": "长尾",
-          "span_hours": 19.2,
-          "days": 2,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 21.14909935322226,
-          "fixedness": 1.0,
+          "text": "干脆读绝版书",
+          "count": 10,
+          "senders": 5,
+          "verdict": "接龙",
+          "span_hours": 2.7,
+          "days": 1,
+          "top_share": 0.1,
+          "self_ratio": 0.875,
+          "end_ratio": 0.5,
+          "cohesion": 7.6294089760535915,
+          "fixedness": 0.6359833033779307,
           "bursts": 1,
           "burst_share": 1.0,
-          "burst_duration_h": 19.2,
-          "score": 6.411512145606922,
-          "source": "A1",
-          "first_ts": 1777934160000,
-          "last_ts": 1778003280000,
+          "burst_duration_h": 2.7,
+          "score": 6.228072221860262,
+          "source": "A2",
+          "first_ts": 1783613340000,
+          "last_ts": 1783623060000,
           "copypasta": false,
           "left_slots": [],
-          "right_slots": [],
+          "right_slots": [
+            {
+              "word": "成吗",
+              "count": 5
+            }
+          ],
           "contains": []
         },
         {
-          "text": "凌晨0点还在",
-          "count": 5,
-          "senders": 1,
-          "verdict": "长尾",
-          "span_hours": 19.2,
+          "text": "建议读绝版书",
+          "count": 10,
+          "senders": 5,
+          "verdict": "接龙",
+          "span_hours": 2.7,
           "days": 1,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 22.286602876972196,
-          "fixedness": 1.0,
+          "top_share": 0.1,
+          "self_ratio": 0.875,
+          "end_ratio": 0.5,
+          "cohesion": 7.6294089760535915,
+          "fixedness": 0.6359833033779307,
           "bursts": 1,
           "burst_share": 1.0,
-          "burst_duration_h": 19.2,
-          "score": 6.033485613433857,
-          "source": "A1",
-          "first_ts": 1777910400000,
-          "last_ts": 1777979520000,
+          "burst_duration_h": 2.7,
+          "score": 6.228072221860262,
+          "source": "A2",
+          "first_ts": 1783612980000,
+          "last_ts": 1783622700000,
           "copypasta": false,
           "left_slots": [],
-          "right_slots": [],
+          "right_slots": [
+            {
+              "word": "成吗",
+              "count": 5
+            }
+          ],
           "contains": []
         },
         {
-          "text": "凌晨1点还在",
-          "count": 5,
-          "senders": 1,
-          "verdict": "长尾",
-          "span_hours": 19.2,
+          "text": "最好读绝版书",
+          "count": 10,
+          "senders": 5,
+          "verdict": "接龙",
+          "span_hours": 2.7,
           "days": 1,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 21.14909935322226,
-          "fixedness": 1.0,
+          "top_share": 0.1,
+          "self_ratio": 0.875,
+          "end_ratio": 0.5,
+          "cohesion": 7.6294089760535915,
+          "fixedness": 0.6359833033779307,
           "bursts": 1,
           "burst_share": 1.0,
-          "burst_duration_h": 19.2,
-          "score": 6.033485613433857,
-          "source": "A1",
-          "first_ts": 1777918320000,
-          "last_ts": 1777987440000,
+          "burst_duration_h": 2.7,
+          "score": 6.228072221860262,
+          "source": "A2",
+          "first_ts": 1783613700000,
+          "last_ts": 1783623420000,
           "copypasta": false,
           "left_slots": [],
-          "right_slots": [],
+          "right_slots": [
+            {
+              "word": "成吗",
+              "count": 5
+            }
+          ],
           "contains": []
         },
         {
-          "text": "凌晨2点还在",
-          "count": 5,
-          "senders": 1,
-          "verdict": "长尾",
-          "span_hours": 19.2,
+          "text": "不如读绝版书",
+          "count": 10,
+          "senders": 5,
+          "verdict": "接龙",
+          "span_hours": 2.7,
           "days": 1,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 21.14909935322226,
-          "fixedness": 1.0,
+          "top_share": 0.1,
+          "self_ratio": 0.8333333333333334,
+          "end_ratio": 0.5,
+          "cohesion": 7.6294089760535915,
+          "fixedness": 0.6056983841694579,
           "bursts": 1,
           "burst_share": 1.0,
-          "burst_duration_h": 19.2,
-          "score": 6.033485613433857,
-          "source": "A1",
-          "first_ts": 1777926240000,
-          "last_ts": 1777995360000,
+          "burst_duration_h": 2.7,
+          "score": 5.649045099192982,
+          "source": "A2",
+          "first_ts": 1783613520000,
+          "last_ts": 1783623240000,
           "copypasta": false,
           "left_slots": [],
-          "right_slots": [],
+          "right_slots": [
+            {
+              "word": "行不行",
+              "count": 5
+            }
+          ],
+          "contains": []
+        },
+        {
+          "text": "准备读绝版书",
+          "count": 10,
+          "senders": 5,
+          "verdict": "接龙",
+          "span_hours": 2.7,
+          "days": 1,
+          "top_share": 0.1,
+          "self_ratio": 0.8333333333333334,
+          "end_ratio": 0.5,
+          "cohesion": 7.6294089760535915,
+          "fixedness": 0.6056983841694579,
+          "bursts": 1,
+          "burst_share": 1.0,
+          "burst_duration_h": 2.7,
+          "score": 5.649045099192982,
+          "source": "A2",
+          "first_ts": 1783613790000,
+          "last_ts": 1783623510000,
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [
+            {
+              "word": "怎么样",
+              "count": 5
+            }
+          ],
+          "contains": []
+        },
+        {
+          "text": "咱们读绝版书",
+          "count": 10,
+          "senders": 5,
+          "verdict": "接龙",
+          "span_hours": 2.7,
+          "days": 1,
+          "top_share": 0.1,
+          "self_ratio": 0.8333333333333334,
+          "end_ratio": 0.5,
+          "cohesion": 7.6294089760535915,
+          "fixedness": 0.6056983841694579,
+          "bursts": 1,
+          "burst_share": 1.0,
+          "burst_duration_h": 2.7,
+          "score": 5.649045099192982,
+          "source": "A2",
+          "first_ts": 1783613160000,
+          "last_ts": 1783622880000,
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [
+            {
+              "word": "行不行",
+              "count": 5
+            }
+          ],
+          "contains": []
+        },
+        {
+          "text": "还是读绝版书",
+          "count": 10,
+          "senders": 5,
+          "verdict": "接龙",
+          "span_hours": 2.7,
+          "days": 1,
+          "top_share": 0.1,
+          "self_ratio": 0.8333333333333334,
+          "end_ratio": 0.5,
+          "cohesion": 7.491905452303656,
+          "fixedness": 0.5985367423074821,
+          "bursts": 1,
+          "burst_share": 1.0,
+          "burst_duration_h": 2.7,
+          "score": 5.516248760324079,
+          "source": "A2",
+          "first_ts": 1783613430000,
+          "last_ts": 1783623150000,
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [
+            {
+              "word": "怎么样",
+              "count": 5
+            }
+          ],
           "contains": []
         },
         {
@@ -12674,7 +11394,7 @@
           "top_share": 0.16666666666666666,
           "self_ratio": 1.0,
           "end_ratio": 1.0,
-          "cohesion": 15.439737939907168,
+          "cohesion": 14.809968731784474,
           "fixedness": 1.0,
           "bursts": 1,
           "burst_share": 1.0,
@@ -12689,27 +11409,75 @@
           "contains": []
         },
         {
-          "text": "温叙在吗",
-          "count": 16,
-          "senders": 1,
-          "verdict": "接龙",
-          "span_hours": 1.25,
+          "text": "要不读绝版书",
+          "count": 10,
+          "senders": 5,
+          "verdict": "通用短语",
+          "span_hours": 2.7,
           "days": 1,
-          "top_share": 0.0625,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 7.592201149778025,
-          "fixedness": 0.7245125718611265,
+          "top_share": 0.1,
+          "self_ratio": 0.7083333333333334,
+          "end_ratio": 0.0,
+          "cohesion": 8.570169772678915,
+          "fixedness": 0.5564918909779728,
           "bursts": 1,
           "burst_share": 1.0,
-          "burst_duration_h": 1.25,
-          "score": 3.309524213489545,
-          "source": "A1",
-          "first_ts": 1793992800000,
-          "last_ts": 1793997300000,
+          "burst_duration_h": 2.7,
+          "score": 4.768479197830038,
+          "source": "A2",
+          "first_ts": 1783612890000,
+          "last_ts": 1783622610000,
           "copypasta": false,
           "left_slots": [],
-          "right_slots": [],
+          "right_slots": [
+            {
+              "word": "好了",
+              "count": 5
+            },
+            {
+              "word": "可以吗",
+              "count": 5
+            }
+          ],
+          "contains": [
+            {
+              "text": "不读绝版书",
+              "n": 10,
+              "senders": 5
+            }
+          ]
+        },
+        {
+          "text": "或许读绝版书",
+          "count": 10,
+          "senders": 5,
+          "verdict": "通用短语",
+          "span_hours": 2.7,
+          "days": 1,
+          "top_share": 0.1,
+          "self_ratio": 0.7083333333333334,
+          "end_ratio": 0.0,
+          "cohesion": 7.6294089760535915,
+          "fixedness": 0.5148436265440393,
+          "bursts": 1,
+          "burst_share": 1.0,
+          "burst_duration_h": 2.7,
+          "score": 4.08143508416693,
+          "source": "A2",
+          "first_ts": 1783613610000,
+          "last_ts": 1783623330000,
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [
+            {
+              "word": "好了",
+              "count": 5
+            },
+            {
+              "word": "可以吗",
+              "count": 5
+            }
+          ],
           "contains": []
         },
         {
@@ -12722,12 +11490,12 @@
           "top_share": 0.16666666666666666,
           "self_ratio": 1.0,
           "end_ratio": 1.0,
-          "cohesion": 7.60966294134948,
-          "fixedness": 0.7256039338343425,
+          "cohesion": 7.189816802601018,
+          "fixedness": 0.6993635501625637,
           "bursts": 1,
           "burst_share": 1.0,
           "burst_duration_h": 2.5,
-          "score": 2.5154459060993615,
+          "score": 2.33680090818601,
           "source": "A1",
           "first_ts": 1794672000000,
           "last_ts": 1794681000000,
@@ -12746,12 +11514,12 @@
           "top_share": 0.16666666666666666,
           "self_ratio": 1.0,
           "end_ratio": 1.0,
-          "cohesion": 7.60966294134948,
-          "fixedness": 0.7256039338343425,
+          "cohesion": 7.189816802601018,
+          "fixedness": 0.6993635501625637,
           "bursts": 1,
           "burst_share": 1.0,
           "burst_duration_h": 2.5,
-          "score": 2.5154459060993615,
+          "score": 2.33680090818601,
           "source": "A1",
           "first_ts": 1794673500000,
           "last_ts": 1794682500000,
@@ -12770,12 +11538,12 @@
           "top_share": 0.16666666666666666,
           "self_ratio": 1.0,
           "end_ratio": 1.0,
-          "cohesion": 7.439737939907168,
-          "fixedness": 0.714983621244198,
+          "cohesion": 7.019891801158706,
+          "fixedness": 0.6887432375724192,
           "bursts": 1,
           "burst_share": 1.0,
           "burst_duration_h": 2.5,
-          "score": 2.442350062348783,
+          "score": 2.2663679542793234,
           "source": "A1",
           "first_ts": 1794672600000,
           "last_ts": 1794681600000,
@@ -12794,12 +11562,12 @@
           "top_share": 0.16666666666666666,
           "self_ratio": 1.0,
           "end_ratio": 1.0,
-          "cohesion": 7.439737939907168,
-          "fixedness": 0.714983621244198,
+          "cohesion": 7.019891801158706,
+          "fixedness": 0.6887432375724192,
           "bursts": 1,
           "burst_share": 1.0,
           "burst_duration_h": 2.5,
-          "score": 2.442350062348783,
+          "score": 2.2663679542793234,
           "source": "A1",
           "first_ts": 1794672300000,
           "last_ts": 1794681300000,
@@ -12818,12 +11586,12 @@
           "top_share": 0.16666666666666666,
           "self_ratio": 1.0,
           "end_ratio": 1.0,
-          "cohesion": 7.024700440628324,
-          "fixedness": 0.6890437775392703,
+          "cohesion": 6.730385183963721,
+          "fixedness": 0.6706490739977325,
           "bursts": 1,
           "burst_share": 1.0,
           "burst_duration_h": 2.5,
-          "score": 2.268346290246978,
+          "score": 2.148851400617507,
           "source": "A1",
           "first_ts": 1794673200000,
           "last_ts": 1794682200000,
@@ -12842,12 +11610,12 @@
           "top_share": 0.1111111111111111,
           "self_ratio": 0.7142857142857143,
           "end_ratio": 0.0,
-          "cohesion": 11.005018074766625,
-          "fixedness": 0.6698668783377958,
+          "cohesion": 10.585171936018162,
+          "fixedness": 0.6511237471436679,
           "bursts": 1,
           "burst_share": 1.0,
           "burst_duration_h": 0.017777777777777778,
-          "score": 1.8727501205705035,
+          "score": 1.769415772172511,
           "source": "A2",
           "first_ts": 1781092800000,
           "last_ts": 1781092864000,
@@ -12887,33 +11655,1169 @@
               "count": 1
             }
           ],
-          "contains": [
-            {
-              "text": "刷屏测试",
-              "n": 9,
-              "senders": 1
-            }
-          ]
+          "contains": []
         },
         {
-          "text": "同意在的",
-          "count": 5,
-          "senders": 4,
+          "text": "觉得读绝版书",
+          "count": 10,
+          "senders": 5,
           "verdict": "通用短语",
-          "span_hours": 3819.1451041666664,
-          "days": 5,
-          "top_share": 0.2,
-          "self_ratio": 1.0,
-          "end_ratio": 1.0,
-          "cohesion": 2.7319259134446385,
+          "span_hours": 2.7,
+          "days": 1,
+          "top_share": 0.1,
+          "self_ratio": 0.7083333333333334,
+          "end_ratio": 0.0,
+          "cohesion": 3.4435424307422573,
           "fixedness": 0.0,
-          "bursts": 5,
-          "burst_share": 0.2,
-          "burst_duration_h": 0.0,
+          "bursts": 1,
+          "burst_share": 1.0,
+          "burst_duration_h": 2.7,
           "score": 0.0,
-          "source": "A1",
-          "first_ts": 1777895062153,
-          "last_ts": 1791643984528,
+          "source": "A2",
+          "first_ts": 1783613250000,
+          "last_ts": 1783622970000,
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [
+            {
+              "word": "可以吗",
+              "count": 5
+            },
+            {
+              "word": "好了",
+              "count": 5
+            }
+          ],
+          "contains": []
+        },
+        {
+          "text": "没",
+          "count": 175,
+          "senders": 17,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "不",
+          "count": 146,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "睡",
+          "count": 133,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "好",
+          "count": 131,
+          "senders": 17,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "都",
+          "count": 126,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "段",
+          "count": 120,
+          "senders": 12,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "理解",
+          "count": 120,
+          "senders": 12,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "绝版书",
+          "count": 120,
+          "senders": 5,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "这本",
+          "count": 115,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "有人",
+          "count": 103,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "译者换人",
+          "count": 86,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "还",
+          "count": 85,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "语气",
+          "count": 84,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "收到",
+          "count": 81,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "看",
+          "count": 81,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "说句题外话",
+          "count": 80,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "确实",
+          "count": 78,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "念",
+          "count": 77,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "这段",
+          "count": 77,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "天气真的",
+          "count": 76,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "听",
+          "count": 76,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "一秒入秋",
+          "count": 76,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "读完",
+          "count": 76,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "人",
+          "count": 76,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "今晚八点",
+          "count": 74,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "地方",
+          "count": 74,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "读书会",
+          "count": 74,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "有人看过",
+          "count": 73,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "笑",
+          "count": 73,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "死",
+          "count": 73,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "一个",
+          "count": 73,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "早期短篇",
+          "count": 71,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "长篇锋利",
+          "count": 71,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "想",
+          "count": 71,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "老",
+          "count": 70,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "不来",
+          "count": 70,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "有没有",
+          "count": 69,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "那本",
+          "count": 69,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "走",
+          "count": 69,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "明天",
+          "count": 68,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "聊",
+          "count": 68,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "打卡",
+          "count": 68,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "读着",
+          "count": 67,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "发呆",
+          "count": 67,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "救命",
+          "count": 67,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "求",
+          "count": 66,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "绝版电子版",
+          "count": 66,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "本书第三卷",
+          "count": 66,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "三天",
+          "count": 65,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "节奏太慢",
+          "count": 65,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "上个月",
+          "count": 65,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "十一点",
+          "count": 64,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "别卷",
+          "count": 64,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "吹",
+          "count": 63,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "朋友",
+          "count": 63,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "爆",
+          "count": 63,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "新来",
+          "count": 63,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "书评",
+          "count": 62,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "欠",
+          "count": 62,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "补",
+          "count": 62,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "周五场子",
+          "count": 62,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "里",
+          "count": 62,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "完",
+          "count": 62,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "作者",
+          "count": 62,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "看不懂",
+          "count": 61,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "承认",
+          "count": 61,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "两章",
+          "count": 61,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "抄下来",
+          "count": 61,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "做",
+          "count": 60,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "自我介绍",
+          "count": 60,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "去年在读",
+          "count": 59,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "写得真好",
+          "count": 58,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "发现整页",
+          "count": 58,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "后记",
+          "count": 58,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "我订",
+          "count": 58,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "抄",
+          "count": 58,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "桌上",
+          "count": 58,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "老规矩靠窗",
+          "count": 58,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "贴",
+          "count": 58,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "那段",
+          "count": 58,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "金句",
+          "count": 58,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "页",
+          "count": 58,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "第八十七",
+          "count": 58,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "那桌",
+          "count": 58,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "七年",
+          "count": 56,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "书写",
+          "count": 56,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "难怪",
+          "count": 56,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "真实",
+          "count": 55,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "太",
+          "count": 55,
+          "senders": 16,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "叶青梧",
+          "count": 35,
+          "senders": 5,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "真",
+          "count": 33,
+          "senders": 6,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "压力好大",
+          "count": 30,
+          "senders": 6,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "开心",
+          "count": 30,
+          "senders": 6,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "很",
+          "count": 30,
+          "senders": 6,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "心情",
+          "count": 30,
+          "senders": 6,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "有点累",
+          "count": 30,
+          "senders": 6,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "讲",
+          "count": 29,
+          "senders": 6,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "温叙",
+          "count": 20,
+          "senders": 4,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "事",
+          "count": 19,
+          "senders": 6,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "大概",
+          "count": 19,
+          "senders": 6,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "成",
+          "count": 15,
+          "senders": 5,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "行不行",
+          "count": 15,
+          "senders": 5,
+          "verdict": "梗",
+          "source": "short",
+          "copypasta": false,
+          "left_slots": [],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "早安",
+          "count": 12,
+          "senders": 6,
+          "verdict": "梗",
+          "source": "short",
           "copypasta": false,
           "left_slots": [],
           "right_slots": [],
@@ -12921,209 +12825,6 @@
         }
       ],
       "suppressedCandidates": [
-        {
-          "text": "题外话最近天气真的一秒入秋",
-          "count": 76,
-          "senders": 16,
-          "verdict": "梗",
-          "span_hours": 5200.598416944445,
-          "days": 49,
-          "top_share": 0.013157894736842105,
-          "self_ratio": 0.858840729274166,
-          "end_ratio": 1.0,
-          "cohesion": 24.535986858549858,
-          "fixedness": 1.0,
-          "bursts": 50,
-          "burst_share": 0.21052631578947367,
-          "burst_duration_h": 4.916666666666667,
-          "score": 140.81088183294187,
-          "source": "A2",
-          "first_ts": 1777706645699,
-          "last_ts": 1796428800000,
-          "contained_in": "说句题外话最近天气真的一秒入秋",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "说句",
-              "count": 71
-            },
-            {
-              "word": "闻笛说句",
-              "count": 2
-            },
-            {
-              "word": "顾长风说句",
-              "count": 1
-            },
-            {
-              "word": "陆小满说句",
-              "count": 1
-            },
-            {
-              "word": "温叙说句",
-              "count": 1
-            }
-          ],
-          "right_slots": [],
-          "contains": []
-        },
-        {
-          "text": "最近天气真的一秒入秋",
-          "count": 76,
-          "senders": 16,
-          "verdict": "梗",
-          "span_hours": 5200.598416944445,
-          "days": 49,
-          "top_share": 0.013157894736842105,
-          "self_ratio": 0.6606467148262808,
-          "end_ratio": 1.0,
-          "cohesion": 19.687989951994908,
-          "fixedness": 1.0,
-          "bursts": 50,
-          "burst_share": 0.21052631578947367,
-          "burst_duration_h": 4.916666666666667,
-          "score": 140.81088183294187,
-          "source": "A2",
-          "first_ts": 1777706645699,
-          "last_ts": 1796428800000,
-          "contained_in": "说句题外话最近天气真的一秒入秋",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "说句题外话",
-              "count": 71
-            },
-            {
-              "word": "笛说句题外话",
-              "count": 2
-            },
-            {
-              "word": "风说句题外话",
-              "count": 1
-            },
-            {
-              "word": "满说句题外话",
-              "count": 1
-            },
-            {
-              "word": "叙说句题外话",
-              "count": 1
-            }
-          ],
-          "right_slots": [],
-          "contains": []
-        },
-        {
-          "text": "天气真的一秒入秋",
-          "count": 76,
-          "senders": 16,
-          "verdict": "梗",
-          "span_hours": 5200.598416944445,
-          "days": 49,
-          "top_share": 0.013157894736842105,
-          "self_ratio": 0.5285173718610253,
-          "end_ratio": 1.0,
-          "cohesion": 14.76599246399618,
-          "fixedness": 1.0,
-          "bursts": 50,
-          "burst_share": 0.21052631578947367,
-          "burst_duration_h": 4.916666666666667,
-          "score": 140.81088183294187,
-          "source": "A2",
-          "first_ts": 1777706645699,
-          "last_ts": 1796428800000,
-          "contained_in": "说句题外话最近天气真的一秒入秋",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "句题外话最近",
-              "count": 76
-            }
-          ],
-          "right_slots": [],
-          "contains": []
-        },
-        {
-          "text": "真的一秒入秋",
-          "count": 76,
-          "senders": 16,
-          "verdict": "梗",
-          "span_hours": 5200.598416944445,
-          "days": 49,
-          "top_share": 0.013157894736842105,
-          "self_ratio": 0.3963880288957683,
-          "end_ratio": 1.0,
-          "cohesion": 9.843994975997454,
-          "fixedness": 0.8652496859998409,
-          "bursts": 50,
-          "burst_share": 0.21052631578947367,
-          "burst_duration_h": 4.916666666666667,
-          "score": 105.41905505310636,
-          "source": "A2",
-          "first_ts": 1777706645699,
-          "last_ts": 1796428800000,
-          "contained_in": "说句题外话最近天气真的一秒入秋",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "外话最近天气",
-              "count": 76
-            }
-          ],
-          "right_slots": [],
-          "contains": []
-        },
-        {
-          "text": "题外话最近天气真的一秒",
-          "count": 76,
-          "senders": 16,
-          "verdict": "梗",
-          "span_hours": 5200.598416944445,
-          "days": 49,
-          "top_share": 0.013157894736842105,
-          "self_ratio": 0.7267113863089101,
-          "end_ratio": 0.0,
-          "cohesion": 19.61398937055113,
-          "fixedness": 0.7267113863089101,
-          "bursts": 50,
-          "burst_share": 0.21052631578947367,
-          "burst_duration_h": 4.916666666666667,
-          "score": 74.36355580862545,
-          "source": "A2",
-          "first_ts": 1777706645699,
-          "last_ts": 1796428800000,
-          "contained_in": "说句题外话最近天气真的一秒入秋",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "说句",
-              "count": 71
-            },
-            {
-              "word": "闻笛说句",
-              "count": 2
-            },
-            {
-              "word": "顾长风说句",
-              "count": 1
-            },
-            {
-              "word": "陆小满说句",
-              "count": 1
-            },
-            {
-              "word": "温叙说句",
-              "count": 1
-            }
-          ],
-          "right_slots": [
-            {
-              "word": "入秋",
-              "count": 76
-            }
-          ],
-          "contains": []
-        },
         {
           "text": "问题这段怎么理解",
           "count": 120,
@@ -13134,7 +12835,7 @@
           "top_share": 0.008333333333333333,
           "self_ratio": 0.6622377622377613,
           "end_ratio": 1.0,
-          "cohesion": 15.845286052894505,
+          "cohesion": 15.021303858486242,
           "fixedness": 1.0,
           "bursts": 1,
           "burst_share": 1.0,
@@ -13183,64 +12884,6 @@
           "contains": []
         },
         {
-          "text": "讲什么吗",
-          "count": 25,
-          "senders": 6,
-          "verdict": "模板",
-          "span_hours": 3456.0,
-          "days": 25,
-          "top_share": 0.04,
-          "self_ratio": 0.2735238095238095,
-          "end_ratio": 1.0,
-          "cohesion": 10.53612247633151,
-          "fixedness": 0.9085076547707194,
-          "bursts": 25,
-          "burst_share": 0.04,
-          "burst_duration_h": 0.0,
-          "score": 55.69911473762291,
-          "source": "A2",
-          "first_ts": 1781092800000,
-          "last_ts": 1793534400000,
-          "contained_in": "章讲什么吗",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "这本书第1章",
-              "count": 1
-            },
-            {
-              "word": "这本书第2章",
-              "count": 1
-            },
-            {
-              "word": "这本书第3章",
-              "count": 1
-            },
-            {
-              "word": "这本书第4章",
-              "count": 1
-            },
-            {
-              "word": "这本书第5章",
-              "count": 1
-            },
-            {
-              "word": "这本书第6章",
-              "count": 1
-            },
-            {
-              "word": "这本书第7章",
-              "count": 1
-            },
-            {
-              "word": "这本书第8章",
-              "count": 1
-            }
-          ],
-          "right_slots": [],
-          "contains": []
-        },
-        {
           "text": "这段怎么理解",
           "count": 120,
           "senders": 12,
@@ -13250,12 +12893,12 @@
           "top_share": 0.008333333333333333,
           "self_ratio": 0.4966783216783214,
           "end_ratio": 1.0,
-          "cohesion": 11.582251647060712,
-          "fixedness": 0.9738907279412945,
+          "cohesion": 10.96819252202668,
+          "fixedness": 0.9355120326266675,
           "bursts": 1,
           "burst_share": 1.0,
           "burst_duration_h": 13.883333333333333,
-          "score": 54.00389137198635,
+          "score": 49.83142979819764,
           "source": "A2",
           "first_ts": 1786204800000,
           "last_ts": 1786254780000,
@@ -13299,138 +12942,6 @@
           "contains": []
         },
         {
-          "text": "题外话最近天气真的",
-          "count": 76,
-          "senders": 16,
-          "verdict": "梗",
-          "span_hours": 5200.598416944445,
-          "days": 49,
-          "top_share": 0.013157894736842105,
-          "self_ratio": 0.594582043343654,
-          "end_ratio": 0.0,
-          "cohesion": 14.691991882552404,
-          "fixedness": 0.594582043343654,
-          "bursts": 50,
-          "burst_share": 0.21052631578947367,
-          "burst_duration_h": 4.916666666666667,
-          "score": 49.78056215288156,
-          "source": "A2",
-          "first_ts": 1777706645699,
-          "last_ts": 1796428800000,
-          "contained_in": "说句题外话最近天气真的一秒入秋",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "说句",
-              "count": 71
-            },
-            {
-              "word": "闻笛说句",
-              "count": 2
-            },
-            {
-              "word": "顾长风说句",
-              "count": 1
-            },
-            {
-              "word": "陆小满说句",
-              "count": 1
-            },
-            {
-              "word": "温叙说句",
-              "count": 1
-            }
-          ],
-          "right_slots": [
-            {
-              "word": "一秒入秋",
-              "count": 76
-            }
-          ],
-          "contains": []
-        },
-        {
-          "text": "一秒入秋",
-          "count": 76,
-          "senders": 16,
-          "verdict": "模板",
-          "span_hours": 5200.598416944445,
-          "days": 49,
-          "top_share": 0.013157894736842105,
-          "self_ratio": 0.26425868593051266,
-          "end_ratio": 1.0,
-          "cohesion": 4.921997487998727,
-          "fixedness": 0.5576248429999204,
-          "bursts": 50,
-          "burst_share": 0.21052631578947367,
-          "burst_duration_h": 4.916666666666667,
-          "score": 43.78450520333051,
-          "source": "A2",
-          "first_ts": 1777706645699,
-          "last_ts": 1796428800000,
-          "contained_in": "说句题外话最近天气真的一秒入秋",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "最近天气真的",
-              "count": 76
-            }
-          ],
-          "right_slots": [],
-          "contains": []
-        },
-        {
-          "text": "最近天气真的一秒",
-          "count": 76,
-          "senders": 16,
-          "verdict": "通用短语",
-          "span_hours": 5200.598416944445,
-          "days": 49,
-          "top_share": 0.013157894736842105,
-          "self_ratio": 0.5285173718610253,
-          "end_ratio": 0.0,
-          "cohesion": 14.76599246399618,
-          "fixedness": 0.5285173718610253,
-          "bursts": 50,
-          "burst_share": 0.21052631578947367,
-          "burst_duration_h": 4.916666666666667,
-          "score": 39.33278984919029,
-          "source": "A2",
-          "first_ts": 1777706645699,
-          "last_ts": 1796428800000,
-          "contained_in": "说句题外话最近天气真的一秒入秋",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "说句题外话",
-              "count": 71
-            },
-            {
-              "word": "笛说句题外话",
-              "count": 2
-            },
-            {
-              "word": "风说句题外话",
-              "count": 1
-            },
-            {
-              "word": "满说句题外话",
-              "count": 1
-            },
-            {
-              "word": "叙说句题外话",
-              "count": 1
-            }
-          ],
-          "right_slots": [
-            {
-              "word": "入秋",
-              "count": 76
-            }
-          ],
-          "contains": []
-        },
-        {
           "text": "段怎么理解",
           "count": 120,
           "senders": 12,
@@ -13440,12 +12951,12 @@
           "top_share": 0.008333333333333333,
           "self_ratio": 0.41389860139860163,
           "end_ratio": 1.0,
-          "cohesion": 8.526068811667587,
-          "fixedness": 0.7828793007292242,
+          "cohesion": 8.106222672919126,
+          "fixedness": 0.7566389170574453,
           "bursts": 1,
           "burst_share": 1.0,
           "burst_duration_h": 13.883333333333333,
-          "score": 34.89749179658658,
+          "score": 32.597323538076246,
           "source": "A2",
           "first_ts": 1786204800000,
           "last_ts": 1786254780000,
@@ -13489,115 +13000,6 @@
           "contains": []
         },
         {
-          "text": "题外话最近天气",
-          "count": 76,
-          "senders": 16,
-          "verdict": "通用短语",
-          "span_hours": 5200.598416944445,
-          "days": 49,
-          "top_share": 0.013157894736842105,
-          "self_ratio": 0.4624527003783964,
-          "end_ratio": 0.0,
-          "cohesion": 9.769994394553677,
-          "fixedness": 0.39799819324729563,
-          "bursts": 50,
-          "burst_share": 0.21052631578947367,
-          "burst_duration_h": 4.916666666666667,
-          "score": 22.3048044156135,
-          "source": "A2",
-          "first_ts": 1777706645699,
-          "last_ts": 1796428800000,
-          "contained_in": "说句题外话最近天气真的一秒入秋",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "说句",
-              "count": 71
-            },
-            {
-              "word": "闻笛说句",
-              "count": 2
-            },
-            {
-              "word": "顾长风说句",
-              "count": 1
-            },
-            {
-              "word": "陆小满说句",
-              "count": 1
-            },
-            {
-              "word": "温叙说句",
-              "count": 1
-            }
-          ],
-          "right_slots": [
-            {
-              "word": "真的一秒入秋",
-              "count": 76
-            }
-          ],
-          "contains": []
-        },
-        {
-          "text": "自言自语没人理我",
-          "count": 110,
-          "senders": 1,
-          "verdict": "接龙",
-          "span_hours": 327.0,
-          "days": 14,
-          "top_share": 0.00909090909090909,
-          "self_ratio": 0.6664971392244111,
-          "end_ratio": 1.0,
-          "cohesion": 9.722615327292312,
-          "fixedness": 0.8576634579557695,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 327.0,
-          "score": 20.32193844036694,
-          "source": "A2",
-          "first_ts": 1780157100000,
-          "last_ts": 1781334300000,
-          "contained_in": "条自言自语没人理我",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "第1条",
-              "count": 1
-            },
-            {
-              "word": "第2条",
-              "count": 1
-            },
-            {
-              "word": "第3条",
-              "count": 1
-            },
-            {
-              "word": "第4条",
-              "count": 1
-            },
-            {
-              "word": "第5条",
-              "count": 1
-            },
-            {
-              "word": "第6条",
-              "count": 1
-            },
-            {
-              "word": "第7条",
-              "count": 1
-            },
-            {
-              "word": "第8条",
-              "count": 1
-            }
-          ],
-          "right_slots": [],
-          "contains": []
-        },
-        {
           "text": "个问题这段怎么",
           "count": 120,
           "senders": 12,
@@ -13607,7 +13009,7 @@
           "top_share": 0.008333333333333333,
           "self_ratio": 0.5794580419580423,
           "end_ratio": 0.0,
-          "cohesion": 15.0379311308369,
+          "cohesion": 14.213948936428636,
           "fixedness": 0.5794580419580423,
           "bursts": 1,
           "burst_share": 1.0,
@@ -13661,191 +13063,58 @@
           "contains": []
         },
         {
-          "text": "这个译者换人",
-          "count": 86,
-          "senders": 16,
-          "verdict": "通用短语",
-          "span_hours": 5224.415,
-          "days": 57,
-          "top_share": 0.011627906976744186,
-          "self_ratio": 0.4339212429157707,
-          "end_ratio": 0.023255813953488372,
-          "cohesion": 8.733676158167592,
-          "fixedness": 0.34533828658993737,
-          "bursts": 58,
-          "burst_share": 0.1744186046511628,
-          "burst_duration_h": 4.588888888888889,
-          "score": 17.438241679997443,
-          "source": "A2",
-          "first_ts": 1777638926000,
-          "last_ts": 1796446820000,
-          "contained_in": "这个译者换人了语气完全不一样",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "同意",
-              "count": 2
-            },
-            {
-              "word": "程一鸣",
-              "count": 1
-            },
-            {
-              "word": "苏未",
-              "count": 1
-            },
-            {
-              "word": "江宁",
-              "count": 1
-            }
-          ],
-          "right_slots": [
-            {
-              "word": "了语气完全不",
-              "count": 84
-            }
-          ],
-          "contains": []
-        },
-        {
-          "text": "天气真的一秒",
-          "count": 76,
-          "senders": 16,
-          "verdict": "通用短语",
-          "span_hours": 5200.598416944445,
-          "days": 49,
-          "top_share": 0.013157894736842105,
-          "self_ratio": 0.3963880288957683,
-          "end_ratio": 0.0,
-          "cohesion": 9.843994975997454,
-          "fixedness": 0.3429746175361594,
-          "bursts": 50,
-          "burst_share": 0.21052631578947367,
-          "burst_duration_h": 4.916666666666667,
-          "score": 16.563807676282018,
-          "source": "A2",
-          "first_ts": 1777706645699,
-          "last_ts": 1796428800000,
-          "contained_in": "说句题外话最近天气真的一秒入秋",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "句题外话最近",
-              "count": 76
-            }
-          ],
-          "right_slots": [
-            {
-              "word": "入秋",
-              "count": 76
-            }
-          ],
-          "contains": []
-        },
-        {
-          "text": "最近天气真的",
-          "count": 76,
-          "senders": 16,
-          "verdict": "通用短语",
-          "span_hours": 5200.598416944445,
-          "days": 49,
-          "top_share": 0.013157894736842105,
-          "self_ratio": 0.3963880288957683,
-          "end_ratio": 0.0,
-          "cohesion": 9.843994975997454,
-          "fixedness": 0.3429746175361594,
-          "bursts": 50,
-          "burst_share": 0.21052631578947367,
-          "burst_duration_h": 4.916666666666667,
-          "score": 16.563807676282018,
-          "source": "A2",
-          "first_ts": 1777706645699,
-          "last_ts": 1796428800000,
-          "contained_in": "说句题外话最近天气真的一秒入秋",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "说句题外话",
-              "count": 71
-            },
-            {
-              "word": "笛说句题外话",
-              "count": 2
-            },
-            {
-              "word": "风说句题外话",
-              "count": 1
-            },
-            {
-              "word": "满说句题外话",
-              "count": 1
-            },
-            {
-              "word": "叙说句题外话",
-              "count": 1
-            }
-          ],
-          "right_slots": [
-            {
-              "word": "一秒入秋",
-              "count": 76
-            }
-          ],
-          "contains": []
-        },
-        {
-          "text": "怎么理解",
-          "count": 120,
-          "senders": 12,
-          "verdict": "通用短语",
-          "span_hours": 13.883333333333333,
-          "days": 1,
-          "top_share": 0.008333333333333333,
-          "self_ratio": 0.33111888111888066,
+          "text": "自言自语没人理我",
+          "count": 110,
+          "senders": 1,
+          "verdict": "接龙",
+          "span_hours": 327.0,
+          "days": 14,
+          "top_share": 0.00909090909090909,
+          "self_ratio": 0.6664971392244111,
           "end_ratio": 1.0,
-          "cohesion": 4.2630344058337934,
-          "fixedness": 0.516439650364612,
+          "cohesion": 9.092846119169618,
+          "fixedness": 0.8183028824481011,
           "bursts": 1,
           "burst_share": 1.0,
-          "burst_duration_h": 13.883333333333333,
-          "score": 15.18601238355765,
+          "burst_duration_h": 327.0,
+          "score": 18.49947825168373,
           "source": "A2",
-          "first_ts": 1786204800000,
-          "last_ts": 1786254780000,
-          "contained_in": "个问题这段怎么理解",
+          "first_ts": 1780157100000,
+          "last_ts": 1781334300000,
+          "contained_in": "条自言自语没人理我",
           "copypasta": false,
           "left_slots": [
             {
-              "word": "1个问题这段",
-              "count": 12
+              "word": "第1条",
+              "count": 1
             },
             {
-              "word": "2个问题这段",
-              "count": 12
+              "word": "第2条",
+              "count": 1
             },
             {
-              "word": "3个问题这段",
-              "count": 12
+              "word": "第3条",
+              "count": 1
             },
             {
-              "word": "4个问题这段",
-              "count": 12
+              "word": "第4条",
+              "count": 1
             },
             {
-              "word": "5个问题这段",
-              "count": 12
+              "word": "第5条",
+              "count": 1
             },
             {
-              "word": "6个问题这段",
-              "count": 12
+              "word": "第6条",
+              "count": 1
             },
             {
-              "word": "7个问题这段",
-              "count": 12
+              "word": "第7条",
+              "count": 1
             },
             {
-              "word": "8个问题这段",
-              "count": 12
+              "word": "第8条",
+              "count": 1
             }
           ],
           "right_slots": [],
@@ -13861,12 +13130,12 @@
           "top_share": 0.04,
           "self_ratio": 0.47866666666666674,
           "end_ratio": 0.0,
-          "cohesion": 11.336390945220359,
-          "fixedness": 0.4588136957778425,
+          "cohesion": 10.736978596150728,
+          "fixedness": 0.44088127633484264,
           "bursts": 25,
           "burst_share": 0.04,
           "burst_duration_h": 0.0,
-          "score": 14.205739862200028,
+          "score": 13.116997069757016,
           "source": "A2",
           "first_ts": 1781092800000,
           "last_ts": 1793534400000,
@@ -13919,12 +13188,12 @@
           "top_share": 0.008333333333333333,
           "self_ratio": 0.4966783216783214,
           "end_ratio": 0.0,
-          "cohesion": 11.582251647060712,
-          "fixedness": 0.4837104122519608,
+          "cohesion": 10.96819252202668,
+          "fixedness": 0.4646485462748882,
           "bursts": 1,
           "burst_share": 1.0,
           "burst_duration_h": 13.883333333333333,
-          "score": 13.322185142206733,
+          "score": 12.292883286866898,
           "source": "A2",
           "first_ts": 1786204800000,
           "last_ts": 1786254780000,
@@ -13982,12 +13251,12 @@
           "top_share": 0.00909090909090909,
           "self_ratio": 0.6664971392244111,
           "end_ratio": 0.0,
-          "cohesion": 12.382386415662006,
-          "fixedness": 0.6664971392244111,
+          "cohesion": 11.752617207539311,
+          "fixedness": 0.6561921440076364,
           "bursts": 1,
           "burst_share": 1.0,
           "burst_duration_h": 327.0,
-          "score": 12.272354655803897,
+          "score": 11.895792260901676,
           "source": "A2",
           "first_ts": 1780157100000,
           "last_ts": 1781334300000,
@@ -14036,88 +13305,76 @@
           "contains": []
         },
         {
-          "text": "那就读绝版书",
-          "count": 10,
+          "text": "绝版书成吗",
+          "count": 15,
           "senders": 5,
           "verdict": "接龙",
-          "span_hours": 2.7,
+          "span_hours": 2.8,
           "days": 1,
-          "top_share": 0.1,
-          "self_ratio": 0.8333333333333334,
-          "end_ratio": 0.5,
-          "cohesion": 12.111031312388743,
-          "fixedness": 0.8333333333333334,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.7,
-          "score": 10.693003763218607,
-          "source": "A1",
-          "first_ts": 1783613070000,
-          "last_ts": 1783622790000,
-          "contained_in": "那就读绝版书怎么样",
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [
-            {
-              "word": "怎么样",
-              "count": 5
-            }
-          ],
-          "contains": []
-        },
-        {
-          "text": "没人理我",
-          "count": 110,
-          "senders": 1,
-          "verdict": "接龙",
-          "span_hours": 327.0,
-          "days": 14,
-          "top_share": 0.00909090909090909,
-          "self_ratio": 0.33324856961220556,
+          "top_share": 0.06666666666666667,
+          "self_ratio": 0.625,
           "end_ratio": 1.0,
-          "cohesion": 5.334050039374659,
-          "fixedness": 0.5833781274609162,
+          "cohesion": 8.035833345027728,
+          "fixedness": 0.752239584064233,
           "bursts": 1,
           "burst_share": 1.0,
-          "burst_duration_h": 327.0,
-          "score": 9.402245836560937,
+          "burst_duration_h": 2.8,
+          "score": 10.130924153903859,
           "source": "A2",
-          "first_ts": 1780157100000,
-          "last_ts": 1781334300000,
-          "contained_in": "条自言自语没人理我",
+          "first_ts": 1783612980000,
+          "last_ts": 1783623060000,
+          "contained_in": "读绝版书成吗",
           "copypasta": false,
           "left_slots": [
             {
-              "word": "1条自言自语",
-              "count": 11
+              "word": "建议读",
+              "count": 5
             },
             {
-              "word": "2条自言自语",
-              "count": 11
+              "word": "最好读",
+              "count": 5
             },
             {
-              "word": "3条自言自语",
-              "count": 11
+              "word": "干脆读",
+              "count": 5
+            }
+          ],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "绝版书可以吗",
+          "count": 15,
+          "senders": 5,
+          "verdict": "接龙",
+          "span_hours": 2.8,
+          "days": 1,
+          "top_share": 0.06666666666666667,
+          "self_ratio": 0.6666666666666665,
+          "end_ratio": 1.0,
+          "cohesion": 7.772798939193933,
+          "fixedness": 0.7357999336996208,
+          "bursts": 1,
+          "burst_share": 1.0,
+          "burst_duration_h": 2.8,
+          "score": 9.692954782718202,
+          "source": "A2",
+          "first_ts": 1783613250000,
+          "last_ts": 1783623330000,
+          "contained_in": "读绝版书可以吗",
+          "copypasta": false,
+          "left_slots": [
+            {
+              "word": "觉得读",
+              "count": 5
             },
             {
-              "word": "4条自言自语",
-              "count": 11
+              "word": "要不读",
+              "count": 5
             },
             {
-              "word": "5条自言自语",
-              "count": 11
-            },
-            {
-              "word": "6条自言自语",
-              "count": 11
-            },
-            {
-              "word": "7条自言自语",
-              "count": 11
-            },
-            {
-              "word": "8条自言自语",
-              "count": 11
+              "word": "或许读",
+              "count": 5
             }
           ],
           "right_slots": [],
@@ -14133,12 +13390,12 @@
           "top_share": 0.016129032258064516,
           "self_ratio": 0.350885515496521,
           "end_ratio": 0.0,
-          "cohesion": 7.678294560416867,
-          "fixedness": 0.2561090254345056,
+          "cohesion": 7.286327454243841,
+          "fixedness": 0.2475130516778055,
           "bursts": 38,
           "burst_share": 0.25806451612903225,
           "burst_duration_h": 4.916666666666667,
-          "score": 8.696461282175022,
+          "score": 8.122486725214532,
           "source": "A2",
           "first_ts": 1777642309430,
           "last_ts": 1796422800000,
@@ -14180,12 +13437,12 @@
           "top_share": 0.04,
           "self_ratio": 0.4102857142857145,
           "end_ratio": 0.0,
-          "cohesion": 9.80084063862428,
-          "fixedness": 0.3538929849475799,
+          "cohesion": 9.186781513590248,
+          "fixedness": 0.3381467545270644,
           "bursts": 25,
           "burst_share": 0.04,
           "burst_duration_h": 0.0,
-          "score": 8.451523799414057,
+          "score": 7.716165925101969,
           "source": "A2",
           "first_ts": 1781092800000,
           "last_ts": 1793534400000,
@@ -14243,12 +13500,12 @@
           "top_share": 0.008333333333333333,
           "self_ratio": 0.41389860139860163,
           "end_ratio": 0.0,
-          "cohesion": 10.774896725003108,
-          "fixedness": 0.38220681814297286,
+          "cohesion": 10.160837599969074,
+          "fixedness": 0.3663219298287457,
           "bursts": 1,
           "burst_share": 1.0,
           "burst_duration_h": 13.883333333333333,
-          "score": 8.317665540239727,
+          "score": 7.64065217403211,
           "source": "A2",
           "first_ts": 1786204800000,
           "last_ts": 1786254780000,
@@ -14297,325 +13554,6 @@
           "contains": []
         },
         {
-          "text": "干脆读绝版书",
-          "count": 10,
-          "senders": 5,
-          "verdict": "接龙",
-          "span_hours": 2.7,
-          "days": 1,
-          "top_share": 0.1,
-          "self_ratio": 0.875,
-          "end_ratio": 0.5,
-          "cohesion": 8.049255114802055,
-          "fixedness": 0.6589436390907374,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.7,
-          "score": 6.685882683276181,
-          "source": "A1",
-          "first_ts": 1783613340000,
-          "last_ts": 1783623060000,
-          "contained_in": "干脆读绝版书成吗",
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [
-            {
-              "word": "成吗",
-              "count": 5
-            }
-          ],
-          "contains": []
-        },
-        {
-          "text": "建议读绝版书",
-          "count": 10,
-          "senders": 5,
-          "verdict": "接龙",
-          "span_hours": 2.7,
-          "days": 1,
-          "top_share": 0.1,
-          "self_ratio": 0.875,
-          "end_ratio": 0.5,
-          "cohesion": 8.049255114802055,
-          "fixedness": 0.6589436390907374,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.7,
-          "score": 6.685882683276181,
-          "source": "A1",
-          "first_ts": 1783612980000,
-          "last_ts": 1783622700000,
-          "contained_in": "建议读绝版书成吗",
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [
-            {
-              "word": "成吗",
-              "count": 5
-            }
-          ],
-          "contains": []
-        },
-        {
-          "text": "最好读绝版书",
-          "count": 10,
-          "senders": 5,
-          "verdict": "接龙",
-          "span_hours": 2.7,
-          "days": 1,
-          "top_share": 0.1,
-          "self_ratio": 0.875,
-          "end_ratio": 0.5,
-          "cohesion": 8.049255114802055,
-          "fixedness": 0.6589436390907374,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.7,
-          "score": 6.685882683276181,
-          "source": "A1",
-          "first_ts": 1783613700000,
-          "last_ts": 1783623420000,
-          "contained_in": "最好读绝版书成吗",
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [
-            {
-              "word": "成吗",
-              "count": 5
-            }
-          ],
-          "contains": []
-        },
-        {
-          "text": "不如读绝版书",
-          "count": 10,
-          "senders": 5,
-          "verdict": "接龙",
-          "span_hours": 2.7,
-          "days": 1,
-          "top_share": 0.1,
-          "self_ratio": 0.8333333333333334,
-          "end_ratio": 0.5,
-          "cohesion": 8.049255114802055,
-          "fixedness": 0.6275653705626071,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.7,
-          "score": 6.064292683243702,
-          "source": "A1",
-          "first_ts": 1783613520000,
-          "last_ts": 1783623240000,
-          "contained_in": "不如读绝版书行不行",
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [
-            {
-              "word": "行不行",
-              "count": 5
-            }
-          ],
-          "contains": []
-        },
-        {
-          "text": "准备读绝版书",
-          "count": 10,
-          "senders": 5,
-          "verdict": "接龙",
-          "span_hours": 2.7,
-          "days": 1,
-          "top_share": 0.1,
-          "self_ratio": 0.8333333333333334,
-          "end_ratio": 0.5,
-          "cohesion": 8.049255114802055,
-          "fixedness": 0.6275653705626071,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.7,
-          "score": 6.064292683243702,
-          "source": "A1",
-          "first_ts": 1783613790000,
-          "last_ts": 1783623510000,
-          "contained_in": "准备读绝版书怎么样",
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [
-            {
-              "word": "怎么样",
-              "count": 5
-            }
-          ],
-          "contains": []
-        },
-        {
-          "text": "咱们读绝版书",
-          "count": 10,
-          "senders": 5,
-          "verdict": "接龙",
-          "span_hours": 2.7,
-          "days": 1,
-          "top_share": 0.1,
-          "self_ratio": 0.8333333333333334,
-          "end_ratio": 0.5,
-          "cohesion": 8.049255114802055,
-          "fixedness": 0.6275653705626071,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.7,
-          "score": 6.064292683243702,
-          "source": "A1",
-          "first_ts": 1783613160000,
-          "last_ts": 1783622880000,
-          "contained_in": "咱们读绝版书行不行",
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [
-            {
-              "word": "行不行",
-              "count": 5
-            }
-          ],
-          "contains": []
-        },
-        {
-          "text": "还是读绝版书",
-          "count": 10,
-          "senders": 5,
-          "verdict": "接龙",
-          "span_hours": 2.7,
-          "days": 1,
-          "top_share": 0.1,
-          "self_ratio": 0.8333333333333334,
-          "end_ratio": 0.5,
-          "cohesion": 7.911751591052119,
-          "fixedness": 0.6204037287006313,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 2.7,
-          "score": 5.926673605573613,
-          "source": "A1",
-          "first_ts": 1783613430000,
-          "last_ts": 1783623150000,
-          "contained_in": "还是读绝版书怎么样",
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [
-            {
-              "word": "怎么样",
-              "count": 5
-            }
-          ],
-          "contains": []
-        },
-        {
-          "text": "大概是说",
-          "count": 19,
-          "senders": 6,
-          "verdict": "通用短语",
-          "span_hours": 3456.0,
-          "days": 19,
-          "top_share": 0.05263157894736842,
-          "self_ratio": 0.4163742690058482,
-          "end_ratio": 0.0,
-          "cohesion": 7.8776033686402736,
-          "fixedness": 0.3090955262599371,
-          "bursts": 19,
-          "burst_share": 0.05263157894736842,
-          "burst_duration_h": 0.0,
-          "score": 5.818407913243283,
-          "source": "A2",
-          "first_ts": 1781092890000,
-          "last_ts": 1793534490000,
-          "contained_in": "大概是说第",
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [
-            {
-              "word": "第1章的事",
-              "count": 1
-            },
-            {
-              "word": "第2章的事",
-              "count": 1
-            },
-            {
-              "word": "第3章的事",
-              "count": 1
-            },
-            {
-              "word": "第5章的事",
-              "count": 1
-            },
-            {
-              "word": "第6章的事",
-              "count": 1
-            },
-            {
-              "word": "第7章的事",
-              "count": 1
-            },
-            {
-              "word": "第9章的事",
-              "count": 1
-            },
-            {
-              "word": "第10章的事",
-              "count": 1
-            }
-          ],
-          "contains": []
-        },
-        {
-          "text": "说句题外话",
-          "count": 80,
-          "senders": 16,
-          "verdict": "通用短语",
-          "span_hours": 5200.598416944445,
-          "days": 50,
-          "top_share": 0.0125,
-          "self_ratio": 0.34952147525676897,
-          "end_ratio": 0.05,
-          "cohesion": 4.921997487998727,
-          "fixedness": 0.19490185776515637,
-          "bursts": 52,
-          "burst_share": 0.2,
-          "burst_duration_h": 4.916666666666667,
-          "score": 5.418338793245873,
-          "source": "A2",
-          "first_ts": 1777706645699,
-          "last_ts": 1796428800000,
-          "contained_in": "说句题外话最近天气真的一秒入秋",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "同意",
-              "count": 4
-            },
-            {
-              "word": "闻笛",
-              "count": 2
-            },
-            {
-              "word": "顾长风",
-              "count": 1
-            },
-            {
-              "word": "陆小满",
-              "count": 1
-            },
-            {
-              "word": "温叙",
-              "count": 1
-            }
-          ],
-          "right_slots": [
-            {
-              "word": "最近天气真的",
-              "count": 76
-            }
-          ],
-          "contains": []
-        },
-        {
           "text": "自言自语没人理",
           "count": 110,
           "senders": 1,
@@ -14625,12 +13563,12 @@
           "top_share": 0.00909090909090909,
           "self_ratio": 0.5831849968213613,
           "end_ratio": 0.0,
-          "cohesion": 8.107279177527637,
-          "fixedness": 0.4412989730413618,
+          "cohesion": 7.687433038779174,
+          "fixedness": 0.42599597497314406,
           "bursts": 1,
           "burst_share": 1.0,
           "burst_duration_h": 327.0,
-          "score": 5.380184285281984,
+          "score": 5.013514893535868,
           "source": "A2",
           "first_ts": 1780157100000,
           "last_ts": 1781334300000,
@@ -14679,66 +13617,117 @@
           "contains": []
         },
         {
-          "text": "章讲什么",
-          "count": 25,
-          "senders": 6,
-          "verdict": "模板",
-          "span_hours": 3456.0,
-          "days": 25,
-          "top_share": 0.04,
-          "self_ratio": 0.2735238095238095,
-          "end_ratio": 0.0,
-          "cohesion": 12.236562194472603,
-          "fixedness": 0.2735238095238095,
-          "bursts": 25,
-          "burst_share": 0.04,
-          "burst_duration_h": 0.0,
-          "score": 5.048721143801861,
+          "text": "绝版书好了",
+          "count": 15,
+          "senders": 5,
+          "verdict": "通用短语",
+          "span_hours": 2.8,
+          "days": 1,
+          "top_share": 0.06666666666666667,
+          "self_ratio": 0.625,
+          "end_ratio": 1.0,
+          "cohesion": 4.211135523924489,
+          "fixedness": 0.5131959702452806,
+          "bursts": 1,
+          "burst_share": 1.0,
+          "burst_duration_h": 2.8,
+          "score": 4.715233164132928,
           "source": "A2",
-          "first_ts": 1781092800000,
-          "last_ts": 1793534400000,
-          "contained_in": "章讲什么吗",
+          "first_ts": 1783612890000,
+          "last_ts": 1783622970000,
+          "contained_in": "读绝版书好了",
           "copypasta": false,
           "left_slots": [
             {
-              "word": "道这本书第1",
-              "count": 1
+              "word": "要不读",
+              "count": 5
             },
             {
-              "word": "道这本书第2",
-              "count": 1
+              "word": "或许读",
+              "count": 5
             },
             {
-              "word": "道这本书第3",
-              "count": 1
-            },
-            {
-              "word": "道这本书第4",
-              "count": 1
-            },
-            {
-              "word": "道这本书第5",
-              "count": 1
-            },
-            {
-              "word": "道这本书第6",
-              "count": 1
-            },
-            {
-              "word": "道这本书第7",
-              "count": 1
-            },
-            {
-              "word": "道这本书第8",
-              "count": 1
+              "word": "觉得读",
+              "count": 5
             }
           ],
-          "right_slots": [
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "绝版书怎么样",
+          "count": 15,
+          "senders": 5,
+          "verdict": "通用短语",
+          "span_hours": 2.8,
+          "days": 1,
+          "top_share": 0.06666666666666667,
+          "self_ratio": 0.6666666666666665,
+          "end_ratio": 1.0,
+          "cohesion": 4.053111336459563,
+          "fixedness": 0.5033194585287226,
+          "bursts": 1,
+          "burst_share": 1.0,
+          "burst_duration_h": 2.8,
+          "score": 4.53548922459194,
+          "source": "A2",
+          "first_ts": 1783613430000,
+          "last_ts": 1783623510000,
+          "contained_in": "读绝版书怎么样",
+          "copypasta": false,
+          "left_slots": [
             {
-              "word": "吗",
-              "count": 25
+              "word": "还是读",
+              "count": 5
+            },
+            {
+              "word": "那就读",
+              "count": 5
+            },
+            {
+              "word": "准备读",
+              "count": 5
             }
           ],
+          "right_slots": [],
+          "contains": []
+        },
+        {
+          "text": "绝版书行不行",
+          "count": 15,
+          "senders": 5,
+          "verdict": "通用短语",
+          "span_hours": 2.8,
+          "days": 1,
+          "top_share": 0.06666666666666667,
+          "self_ratio": 0.6666666666666665,
+          "end_ratio": 1.0,
+          "cohesion": 4.053111336459563,
+          "fixedness": 0.5033194585287226,
+          "bursts": 1,
+          "burst_share": 1.0,
+          "burst_duration_h": 2.8,
+          "score": 4.53548922459194,
+          "source": "A2",
+          "first_ts": 1783613160000,
+          "last_ts": 1783623240000,
+          "contained_in": "读绝版书行不行",
+          "copypasta": false,
+          "left_slots": [
+            {
+              "word": "咱们读",
+              "count": 5
+            },
+            {
+              "word": "我想读",
+              "count": 5
+            },
+            {
+              "word": "不如读",
+              "count": 5
+            }
+          ],
+          "right_slots": [],
           "contains": []
         },
         {
@@ -14751,16 +13740,16 @@
           "top_share": 0.1,
           "self_ratio": 0.8333333333333334,
           "end_ratio": 0.5,
-          "cohesion": 6.8367722399494095,
-          "fixedness": 0.5644152208306984,
+          "cohesion": 6.207003031826715,
+          "fixedness": 0.5316147412409749,
           "bursts": 1,
           "burst_share": 1.0,
           "burst_duration_h": 2.7,
-          "score": 4.905233051248639,
-          "source": "A1",
+          "score": 4.351672883704016,
+          "source": "A2",
           "first_ts": 1783612800000,
           "last_ts": 1783622520000,
-          "contained_in": "我想读绝版书行不行",
+          "contained_in": "想读绝版书",
           "copypasta": false,
           "left_slots": [],
           "right_slots": [
@@ -14772,52 +13761,44 @@
           "contains": []
         },
         {
-          "text": "题外话最近",
-          "count": 76,
-          "senders": 16,
+          "text": "读绝版书可以",
+          "count": 15,
+          "senders": 5,
           "verdict": "通用短语",
-          "span_hours": 5200.598416944445,
-          "days": 49,
-          "top_share": 0.013157894736842105,
-          "self_ratio": 0.3303233574131404,
+          "span_hours": 2.8,
+          "days": 1,
+          "top_share": 0.06666666666666667,
+          "self_ratio": 0.6666666666666665,
           "end_ratio": 0.0,
-          "cohesion": 4.84799690655495,
-          "fixedness": 0.18266875278464448,
-          "bursts": 50,
-          "burst_share": 0.21052631578947367,
-          "burst_duration_h": 4.916666666666667,
-          "score": 4.698559656363042,
+          "cohesion": 7.366374570219797,
+          "fixedness": 0.4735989404258248,
+          "bursts": 1,
+          "burst_share": 1.0,
+          "burst_duration_h": 2.8,
+          "score": 4.015671165799129,
           "source": "A2",
-          "first_ts": 1777706645699,
-          "last_ts": 1796428800000,
-          "contained_in": "说句题外话最近天气真的一秒入秋",
+          "first_ts": 1783613250000,
+          "last_ts": 1783623330000,
+          "contained_in": "读绝版书可以吗",
           "copypasta": false,
           "left_slots": [
             {
-              "word": "说句",
-              "count": 71
+              "word": "觉得",
+              "count": 5
             },
             {
-              "word": "闻笛说句",
-              "count": 2
+              "word": "要不",
+              "count": 5
             },
             {
-              "word": "顾长风说句",
-              "count": 1
-            },
-            {
-              "word": "陆小满说句",
-              "count": 1
-            },
-            {
-              "word": "温叙说句",
-              "count": 1
+              "word": "或许",
+              "count": 5
             }
           ],
           "right_slots": [
             {
-              "word": "天气真的一秒",
-              "count": 76
+              "word": "吗",
+              "count": 15
             }
           ],
           "contains": []
@@ -14832,12 +13813,12 @@
           "top_share": 0.04,
           "self_ratio": 0.3419047619047618,
           "end_ratio": 0.0,
-          "cohesion": 7.4332524844729475,
-          "fixedness": 0.24431771678129688,
+          "cohesion": 7.043763204777548,
+          "fixedness": 0.2359947018163773,
           "bursts": 25,
           "burst_share": 0.04,
           "burst_duration_h": 0.0,
-          "score": 4.028107323292947,
+          "score": 3.7583361119524143,
           "source": "A2",
           "first_ts": 1781092800000,
           "last_ts": 1793534400000,
@@ -14881,6 +13862,49 @@
           "contains": []
         },
         {
+          "text": "读绝版书成",
+          "count": 15,
+          "senders": 5,
+          "verdict": "通用短语",
+          "span_hours": 2.8,
+          "days": 1,
+          "top_share": 0.06666666666666667,
+          "self_ratio": 0.625,
+          "end_ratio": 0.0,
+          "cohesion": 7.6294089760535915,
+          "fixedness": 0.4542737881270934,
+          "bursts": 1,
+          "burst_share": 1.0,
+          "burst_duration_h": 2.8,
+          "score": 3.69463938071025,
+          "source": "A2",
+          "first_ts": 1783612980000,
+          "last_ts": 1783623060000,
+          "contained_in": "读绝版书成吗",
+          "copypasta": false,
+          "left_slots": [
+            {
+              "word": "建议",
+              "count": 5
+            },
+            {
+              "word": "最好",
+              "count": 5
+            },
+            {
+              "word": "干脆",
+              "count": 5
+            }
+          ],
+          "right_slots": [
+            {
+              "word": "吗",
+              "count": 15
+            }
+          ],
+          "contains": []
+        },
+        {
           "text": "条自言自语没",
           "count": 110,
           "senders": 1,
@@ -14890,12 +13914,12 @@
           "top_share": 0.00909090909090909,
           "self_ratio": 0.49987285441830875,
           "end_ratio": 0.0,
-          "cohesion": 7.9938211277443525,
-          "fixedness": 0.3747116001567618,
+          "cohesion": 7.573974988995889,
+          "fixedness": 0.3615947446697181,
           "bursts": 1,
           "burst_share": 1.0,
           "burst_duration_h": 327.0,
-          "score": 3.8790519334601075,
+          "score": 3.6122311870715182,
           "source": "A2",
           "first_ts": 1780157100000,
           "last_ts": 1781334300000,
@@ -14944,57 +13968,6 @@
           "contains": []
         },
         {
-          "text": "译者换人",
-          "count": 86,
-          "senders": 16,
-          "verdict": "模板",
-          "span_hours": 5224.415,
-          "days": 57,
-          "top_share": 0.011627906976744186,
-          "self_ratio": 0.28928082861051374,
-          "end_ratio": 0.023255813953488372,
-          "cohesion": 4.743660246740214,
-          "fixedness": 0.15808583007911364,
-          "bursts": 58,
-          "burst_share": 0.1744186046511628,
-          "burst_duration_h": 4.588888888888889,
-          "score": 3.654257276934024,
-          "source": "A2",
-          "first_ts": 1777638926000,
-          "last_ts": 1796446820000,
-          "contained_in": "这个译者换人了语气完全不一样",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "这个",
-              "count": 81
-            },
-            {
-              "word": "同意这个",
-              "count": 2
-            },
-            {
-              "word": "程一鸣这个",
-              "count": 1
-            },
-            {
-              "word": "苏未这个",
-              "count": 1
-            },
-            {
-              "word": "江宁这个",
-              "count": 1
-            }
-          ],
-          "right_slots": [
-            {
-              "word": "了语气完全不",
-              "count": 84
-            }
-          ],
-          "contains": []
-        },
-        {
           "text": "知道这本书",
           "count": 25,
           "senders": 6,
@@ -15004,12 +13977,12 @@
           "top_share": 0.04,
           "self_ratio": 0.3419047619047618,
           "end_ratio": 0.0,
-          "cohesion": 6.795822563857655,
-          "fixedness": 0.23069644645386292,
+          "cohesion": 6.391686508197854,
+          "fixedness": 0.22206044383589454,
           "bursts": 25,
           "burst_share": 0.04,
           "burst_duration_h": 0.0,
-          "score": 3.5914756041154963,
+          "score": 3.327618407064089,
           "source": "A2",
           "first_ts": 1781092800000,
           "last_ts": 1793534400000,
@@ -15058,436 +14031,79 @@
           "contains": []
         },
         {
-          "text": "这段怎么",
-          "count": 120,
-          "senders": 12,
+          "text": "读绝版书好",
+          "count": 15,
+          "senders": 5,
           "verdict": "通用短语",
-          "span_hours": 13.883333333333333,
+          "span_hours": 2.8,
           "days": 1,
-          "top_share": 0.008333333333333333,
-          "self_ratio": 0.33111888111888066,
+          "top_share": 0.06666666666666667,
+          "self_ratio": 0.625,
           "end_ratio": 0.0,
-          "cohesion": 7.319217241226918,
-          "fixedness": 0.2342504092535375,
+          "cohesion": 5.8358598535210175,
+          "fixedness": 0.38421327552816475,
           "bursts": 1,
           "burst_share": 1.0,
-          "burst_duration_h": 13.883333333333333,
-          "score": 3.124390505896066,
+          "burst_duration_h": 2.8,
+          "score": 2.6429042634586524,
           "source": "A2",
-          "first_ts": 1786204800000,
-          "last_ts": 1786254780000,
-          "contained_in": "个问题这段怎么理解",
+          "first_ts": 1783612890000,
+          "last_ts": 1783622970000,
+          "contained_in": "读绝版书好了",
           "copypasta": false,
           "left_slots": [
             {
-              "word": "第1个问题",
-              "count": 1
+              "word": "要不",
+              "count": 5
             },
             {
-              "word": "第2个问题",
-              "count": 1
+              "word": "或许",
+              "count": 5
             },
             {
-              "word": "第3个问题",
-              "count": 1
-            },
-            {
-              "word": "第4个问题",
-              "count": 1
-            },
-            {
-              "word": "第5个问题",
-              "count": 1
-            },
-            {
-              "word": "第6个问题",
-              "count": 1
-            },
-            {
-              "word": "第7个问题",
-              "count": 1
-            },
-            {
-              "word": "第8个问题",
-              "count": 1
+              "word": "觉得",
+              "count": 5
             }
           ],
           "right_slots": [
             {
-              "word": "理解",
-              "count": 120
+              "word": "了",
+              "count": 15
             }
           ],
           "contains": []
         },
         {
-          "text": "问题这段",
-          "count": 120,
-          "senders": 12,
+          "text": "就读绝版书",
+          "count": 10,
+          "senders": 5,
           "verdict": "通用短语",
-          "span_hours": 13.883333333333333,
+          "span_hours": 2.7,
           "days": 1,
-          "top_share": 0.008333333333333333,
-          "self_ratio": 0.33111888111888066,
-          "end_ratio": 0.0,
-          "cohesion": 7.319217241226918,
-          "fixedness": 0.2342504092535375,
+          "top_share": 0.1,
+          "self_ratio": 0.6944444444444444,
+          "end_ratio": 0.5,
+          "cohesion": 4.053111336459562,
+          "fixedness": 0.34952740175605734,
           "bursts": 1,
           "burst_share": 1.0,
-          "burst_duration_h": 13.883333333333333,
-          "score": 3.124390505896066,
+          "burst_duration_h": 2.7,
+          "score": 1.8811553801851717,
           "source": "A2",
-          "first_ts": 1786204800000,
-          "last_ts": 1786254780000,
-          "contained_in": "个问题这段怎么理解",
+          "first_ts": 1783613070000,
+          "last_ts": 1783622790000,
+          "contained_in": "那就读绝版书",
           "copypasta": false,
           "left_slots": [
             {
-              "word": "第1个",
-              "count": 1
-            },
-            {
-              "word": "第2个",
-              "count": 1
-            },
-            {
-              "word": "第3个",
-              "count": 1
-            },
-            {
-              "word": "第4个",
-              "count": 1
-            },
-            {
-              "word": "第5个",
-              "count": 1
-            },
-            {
-              "word": "第6个",
-              "count": 1
-            },
-            {
-              "word": "第7个",
-              "count": 1
-            },
-            {
-              "word": "第8个",
-              "count": 1
+              "word": "那",
+              "count": 10
             }
           ],
           "right_slots": [
             {
-              "word": "怎么理解",
-              "count": 120
-            }
-          ],
-          "contains": []
-        },
-        {
-          "text": "天气真的",
-          "count": 76,
-          "senders": 16,
-          "verdict": "模板",
-          "span_hours": 5200.598416944445,
-          "days": 49,
-          "top_share": 0.013157894736842105,
-          "self_ratio": 0.26425868593051266,
-          "end_ratio": 0.0,
-          "cohesion": 4.921997487998727,
-          "fixedness": 0.1473572082533674,
-          "bursts": 50,
-          "burst_share": 0.21052631578947367,
-          "burst_duration_h": 4.916666666666667,
-          "score": 3.0575881625692785,
-          "source": "A2",
-          "first_ts": 1777706645699,
-          "last_ts": 1796428800000,
-          "contained_in": "说句题外话最近天气真的一秒入秋",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "句题外话最近",
-              "count": 76
-            }
-          ],
-          "right_slots": [
-            {
-              "word": "一秒入秋",
-              "count": 76
-            }
-          ],
-          "contains": []
-        },
-        {
-          "text": "最近天气",
-          "count": 76,
-          "senders": 16,
-          "verdict": "模板",
-          "span_hours": 5200.598416944445,
-          "days": 49,
-          "top_share": 0.013157894736842105,
-          "self_ratio": 0.26425868593051266,
-          "end_ratio": 0.0,
-          "cohesion": 4.921997487998727,
-          "fixedness": 0.1473572082533674,
-          "bursts": 50,
-          "burst_share": 0.21052631578947367,
-          "burst_duration_h": 4.916666666666667,
-          "score": 3.0575881625692785,
-          "source": "A2",
-          "first_ts": 1777706645699,
-          "last_ts": 1796428800000,
-          "contained_in": "说句题外话最近天气真的一秒入秋",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "说句题外话",
-              "count": 71
-            },
-            {
-              "word": "笛说句题外话",
-              "count": 2
-            },
-            {
-              "word": "风说句题外话",
-              "count": 1
-            },
-            {
-              "word": "满说句题外话",
-              "count": 1
-            },
-            {
-              "word": "叙说句题外话",
-              "count": 1
-            }
-          ],
-          "right_slots": [
-            {
-              "word": "真的一秒入秋",
-              "count": 76
-            }
-          ],
-          "contains": []
-        },
-        {
-          "text": "真的一秒",
-          "count": 76,
-          "senders": 16,
-          "verdict": "模板",
-          "span_hours": 5200.598416944445,
-          "days": 49,
-          "top_share": 0.013157894736842105,
-          "self_ratio": 0.26425868593051266,
-          "end_ratio": 0.0,
-          "cohesion": 4.921997487998727,
-          "fixedness": 0.1473572082533674,
-          "bursts": 50,
-          "burst_share": 0.21052631578947367,
-          "burst_duration_h": 4.916666666666667,
-          "score": 3.0575881625692785,
-          "source": "A2",
-          "first_ts": 1777706645699,
-          "last_ts": 1796428800000,
-          "contained_in": "说句题外话最近天气真的一秒入秋",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "外话最近天气",
-              "count": 76
-            }
-          ],
-          "right_slots": [
-            {
-              "word": "入秋",
-              "count": 76
-            }
-          ],
-          "contains": []
-        },
-        {
-          "text": "个问题这",
-          "count": 120,
-          "senders": 12,
-          "verdict": "通用短语",
-          "span_hours": 13.883333333333333,
-          "days": 1,
-          "top_share": 0.008333333333333333,
-          "self_ratio": 0.33111888111888066,
-          "end_ratio": 0.0,
-          "cohesion": 6.511862319169314,
-          "fixedness": 0.2175422555999416,
-          "bursts": 1,
-          "burst_share": 1.0,
-          "burst_duration_h": 13.883333333333333,
-          "score": 2.694584748277609,
-          "source": "A2",
-          "first_ts": 1786204800000,
-          "last_ts": 1786254780000,
-          "contained_in": "个问题这段怎么理解",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "第1",
-              "count": 1
-            },
-            {
-              "word": "第2",
-              "count": 1
-            },
-            {
-              "word": "第3",
-              "count": 1
-            },
-            {
-              "word": "第4",
-              "count": 1
-            },
-            {
-              "word": "第5",
-              "count": 1
-            },
-            {
-              "word": "第6",
-              "count": 1
-            },
-            {
-              "word": "第7",
-              "count": 1
-            },
-            {
-              "word": "第8",
-              "count": 1
-            }
-          ],
-          "right_slots": [
-            {
-              "word": "段怎么理解",
-              "count": 120
-            }
-          ],
-          "contains": []
-        },
-        {
-          "text": "这本书第",
-          "count": 91,
-          "senders": 16,
-          "verdict": "模板",
-          "span_hours": 5204.622204722222,
-          "days": 65,
-          "top_share": 0.01098901098901099,
-          "self_ratio": 0.21050853907996803,
-          "end_ratio": 0.0,
-          "cohesion": 5.302209009663543,
-          "fixedness": 0.12238715180254928,
-          "bursts": 68,
-          "burst_share": 0.17582417582417584,
-          "burst_duration_h": 4.916666666666667,
-          "score": 2.2356777119346436,
-          "source": "A2",
-          "first_ts": 1777706560063,
-          "last_ts": 1796443200000,
-          "contained_in": "这本书第三卷的节奏太慢了我看了三天还没走出去",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "有人知道",
-              "count": 25
-            },
-            {
-              "word": "同意",
-              "count": 1
-            }
-          ],
-          "right_slots": [
-            {
-              "word": "三卷的节奏太",
-              "count": 65
-            },
-            {
-              "word": "1章讲什么吗",
-              "count": 1
-            },
-            {
-              "word": "2章讲什么吗",
-              "count": 1
-            },
-            {
-              "word": "3章讲什么吗",
-              "count": 1
-            },
-            {
-              "word": "4章讲什么吗",
-              "count": 1
-            },
-            {
-              "word": "5章讲什么吗",
-              "count": 1
-            },
-            {
-              "word": "6章讲什么吗",
-              "count": 1
-            },
-            {
-              "word": "7章讲什么吗",
-              "count": 1
-            }
-          ],
-          "contains": []
-        },
-        {
-          "text": "有人知道",
-          "count": 25,
-          "senders": 6,
-          "verdict": "模板",
-          "span_hours": 3456.0,
-          "days": 25,
-          "top_share": 0.04,
-          "self_ratio": 0.2735238095238095,
-          "end_ratio": 0.0,
-          "cohesion": 4.377069649079823,
-          "fixedness": 0.1432080001914122,
-          "bursts": 25,
-          "burst_share": 0.04,
-          "burst_duration_h": 0.0,
-          "score": 1.3839667976985286,
-          "source": "A2",
-          "first_ts": 1781092800000,
-          "last_ts": 1793534400000,
-          "contained_in": "有人知道这本书第",
-          "copypasta": false,
-          "left_slots": [],
-          "right_slots": [
-            {
-              "word": "这本书第1章",
-              "count": 1
-            },
-            {
-              "word": "这本书第2章",
-              "count": 1
-            },
-            {
-              "word": "这本书第3章",
-              "count": 1
-            },
-            {
-              "word": "这本书第4章",
-              "count": 1
-            },
-            {
-              "word": "这本书第5章",
-              "count": 1
-            },
-            {
-              "word": "这本书第6章",
-              "count": 1
-            },
-            {
-              "word": "这本书第7章",
-              "count": 1
-            },
-            {
-              "word": "这本书第8章",
-              "count": 1
+              "word": "怎么样",
+              "count": 5
             }
           ],
           "contains": []
@@ -15502,12 +14118,12 @@
           "top_share": 0.00909090909090909,
           "self_ratio": 0.4165607120152575,
           "end_ratio": 0.0,
-          "cohesion": 4.275107238134369,
-          "fixedness": 0.2154427851949915,
+          "cohesion": 4.065184168760138,
+          "fixedness": 0.2099774287420566,
           "bursts": 1,
           "burst_share": 1.0,
           "burst_duration_h": 327.0,
-          "score": 1.2823164921342127,
+          "score": 1.2180820536828352,
           "source": "A2",
           "first_ts": 1780157100000,
           "last_ts": 1781334300000,
@@ -15556,59 +14172,83 @@
           "contains": []
         },
         {
-          "text": "刷屏测试",
-          "count": 9,
-          "senders": 1,
+          "text": "不读绝版书",
+          "count": 10,
+          "senders": 5,
           "verdict": "通用短语",
-          "span_hours": 0.017777777777777778,
+          "span_hours": 2.7,
           "days": 1,
-          "top_share": 0.1111111111111111,
-          "self_ratio": 0.5714285714285713,
+          "top_share": 0.1,
+          "self_ratio": 0.5902777777777778,
           "end_ratio": 0.0,
-          "cohesion": 8.0,
-          "fixedness": 0.4285714285714285,
+          "cohesion": 3.8015899514362714,
+          "fixedness": 0.0,
           "bursts": 1,
           "burst_share": 1.0,
-          "burst_duration_h": 0.017777777777777778,
-          "score": 0.7665654725475229,
+          "burst_duration_h": 2.7,
+          "score": 0.0,
           "source": "A2",
-          "first_ts": 1781092800000,
-          "last_ts": 1781092864000,
-          "contained_in": "刷屏测试第",
+          "first_ts": 1783612890000,
+          "last_ts": 1783622610000,
+          "contained_in": "要不读绝版书",
           "copypasta": false,
-          "left_slots": [],
+          "left_slots": [
+            {
+              "word": "要",
+              "count": 10
+            }
+          ],
           "right_slots": [
             {
-              "word": "第1条",
-              "count": 1
+              "word": "好了",
+              "count": 5
             },
             {
-              "word": "第2条",
-              "count": 1
+              "word": "可以吗",
+              "count": 5
+            }
+          ],
+          "contains": []
+        },
+        {
+          "text": "绝版书可以",
+          "count": 15,
+          "senders": 5,
+          "verdict": "通用短语",
+          "span_hours": 2.8,
+          "days": 1,
+          "top_share": 0.06666666666666667,
+          "self_ratio": 0.5555555555555555,
+          "end_ratio": 0.0,
+          "cohesion": 3.7900769306257684,
+          "fixedness": 0.0,
+          "bursts": 1,
+          "burst_share": 1.0,
+          "burst_duration_h": 2.8,
+          "score": 0.0,
+          "source": "A2",
+          "first_ts": 1783613250000,
+          "last_ts": 1783623330000,
+          "contained_in": "读绝版书可以吗",
+          "copypasta": false,
+          "left_slots": [
+            {
+              "word": "觉得读",
+              "count": 5
             },
             {
-              "word": "第3条",
-              "count": 1
+              "word": "要不读",
+              "count": 5
             },
             {
-              "word": "第4条",
-              "count": 1
-            },
+              "word": "或许读",
+              "count": 5
+            }
+          ],
+          "right_slots": [
             {
-              "word": "第5条",
-              "count": 1
-            },
-            {
-              "word": "第6条",
-              "count": 1
-            },
-            {
-              "word": "第7条",
-              "count": 1
-            },
-            {
-              "word": "第8条",
-              "count": 1
+              "word": "吗",
+              "count": 15
             }
           ],
           "contains": []
@@ -15623,7 +14263,7 @@
           "top_share": 0.00909090909090909,
           "self_ratio": 0.4165607120152575,
           "end_ratio": 0.0,
-          "cohesion": 3.7187138896099836,
+          "cohesion": 3.5087908202357525,
           "fixedness": 0.0,
           "bursts": 1,
           "burst_share": 1.0,
@@ -15675,57 +14315,6 @@
             }
           ],
           "contains": []
-        },
-        {
-          "text": "这个译者",
-          "count": 86,
-          "senders": 16,
-          "verdict": "模板",
-          "span_hours": 5224.415,
-          "days": 57,
-          "top_share": 0.011627906976744186,
-          "self_ratio": 0.28928082861051374,
-          "end_ratio": 0.0,
-          "cohesion": 3.990015911427378,
-          "fixedness": 0.0,
-          "bursts": 58,
-          "burst_share": 0.1744186046511628,
-          "burst_duration_h": 4.588888888888889,
-          "score": 0.0,
-          "source": "A2",
-          "first_ts": 1777638926000,
-          "last_ts": 1796446820000,
-          "contained_in": "这个译者换人了语气完全不一样",
-          "copypasta": false,
-          "left_slots": [
-            {
-              "word": "同意",
-              "count": 2
-            },
-            {
-              "word": "程一鸣",
-              "count": 1
-            },
-            {
-              "word": "苏未",
-              "count": 1
-            },
-            {
-              "word": "江宁",
-              "count": 1
-            }
-          ],
-          "right_slots": [
-            {
-              "word": "换人了语气完",
-              "count": 84
-            },
-            {
-              "word": "换人",
-              "count": 2
-            }
-          ],
-          "contains": []
         }
       ]
     },
@@ -15743,7 +14332,7 @@
       {
         "key": "documents",
         "cell": {
-          "v": 2304,
+          "v": 1992,
           "x": {
             "label": "参与统计的消息数",
             "ok": true
@@ -15753,7 +14342,7 @@
       {
         "key": "stageA1",
         "cell": {
-          "v": 66,
+          "v": 31,
           "x": {
             "label": "阶段 A1 候选",
             "ok": true
@@ -15765,7 +14354,7 @@
 }
 ```
 
-## 134 · meme.repeatFollowers · 接着复读的次数
+## 109 · meme.repeatFollowers · 接着复读的次数
 
 本项计算：本人接着发送一次同文记1，含两条形成的跟随和同人重复；A→B→C→B得B2/C1/A0，不是A被跟随3次。
 
@@ -15802,7 +14391,7 @@
 }
 ```
 
-## 135 · meme.repeatInitiators · 复读起头段数
+## 110 · meme.repeatInitiators · 复读起头段数
 
 本项计算：本人作为达到门槛的复读事件最早发送者，每段计1；附最长起头复读原文，不证明原创身份。
 
@@ -15842,7 +14431,7 @@
 }
 ```
 
-## 136 · meme.shortStats · 短梗统计
+## 111 · meme.shortStats · 短梗统计
 
 本项计算：直接输出短梗挖掘通道stats的输入、候选、筛选等统计，不是另一套短梗排名。
 
@@ -15904,7 +14493,7 @@
 }
 ```
 
-## 137 · meme.numericStats · 数字串统计
+## 112 · meme.numericStats · 数字串统计
 
 本项计算：直接输出数字串通道stats，如输入正文数、命中/保留候选数等，不是新内容发现。
 
@@ -15966,44 +14555,7 @@
 }
 ```
 
-## 138 · person.ghost · 装死者
-
-本项计算：把个人活跃日排序，相邻活跃日差≥设定天数则+1；v为长间隔回归次数，而非不发言人数。
-
-共享数据：`member_facts`；指标：`member.ghost`；指标读数单位：次。
-
-共享公式：相邻活跃日差达到指定天数的次数
-
-配方操作：`member:ghost`；实参绑定：`{"days": "$threshold.person.ghost_days"}`。
-
-解读：把个人活跃日排序，相邻活跃日差≥设定天数则+1；v为长间隔回归次数，而非不发言人数。 边界：只反映报告范围内的消息与事件，不据沉默、邻近距离或元信息判断现实性格与关系。
-
-可调参数：`threshold.person.ghost_days`。
-
-指标实现：[app/measure/metric_members.py:11](../app/measure/metric_members.py#L11)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "person",
-    "shape": "rank",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 0.0
-      }
-    },
-    "facts": {
-      "note": "相邻两次发言隔 ≥30 天算一次；共 3 人出现过 6 次",
-      "total": 6
-    }
-  }
-}
-```
-
-## 139 · person.roster · 成员名册
+## 113 · person.roster · 成员名册
 
 本项计算：按报告成员输出消息数v，x含文字量、活跃天数、首次日期、名字并集、头衔；用于选成员和核对。
 
@@ -16049,7 +14601,7 @@
 }
 ```
 
-## 140 · person.twin · 相似度双子
+## 114 · person.twin · 相似度双子
 
 本项计算：按参考队列标准化九维行为向量，以欧氏距离求精确最近邻。参考队列按发言量和稳定身份排序；个人邻居覆盖全部达标成员，KD树剪枝与穷举同值，平局按稳定身份。
 
@@ -16063,7 +14615,7 @@
 
 可调参数：`threshold.person.twin_min_messages`、`threshold.person.twin_top`、`night.start_hour`、`night.end_hour`。
 
-指标实现：[app/measure/metric_members.py:46](../app/measure/metric_members.py#L46)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_members.py:36](../app/measure/metric_members.py#L36)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -16152,7 +14704,7 @@
 }
 ```
 
-## 141 · person.rename · 改名史
+## 115 · person.rename · 改名史
 
 本项计算：从身份索引取群名片/昵称/备注别名集合，v=非空别名数，x含names；没有顺序和变更日期，不是修改次数。
 
@@ -16195,7 +14747,7 @@
 }
 ```
 
-## 142 · person.avatar · 头像映射
+## 116 · person.avatar · 头像映射
 
 本项计算：按成员输出头像资源映射/可用性等事实；v=0等可能只是占位，无行为统计意义。
 
@@ -16235,44 +14787,7 @@
 }
 ```
 
-## 143 · person.air · 空气人
-
-本项计算：发言≤设定上限，且被@与被引用为0时v=1，否则0；不能获知现实存在感，也不能推断未出现在导出中的群成员。
-
-共享数据：`member_facts`；指标：`member.air`；指标读数单位：布尔。
-
-共享公式：发言不超过门槛且未被提及和回复
-
-配方操作：`member:air`；实参绑定：`{"maximum": "$threshold.person.air_max_messages"}`。
-
-解读：发言≤设定上限，且被@与被引用为0时v=1，否则0；不能获知现实存在感，也不能推断未出现在导出中的群成员。 边界：只反映报告范围内的消息与事件，不据沉默、邻近距离或元信息判断现实性格与关系。
-
-可调参数：`threshold.person.air_max_messages`。
-
-指标实现：[app/measure/metric_members.py:20](../app/measure/metric_members.py#L20)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 0.0,
-        "d": "否"
-      }
-    },
-    "facts": {
-      "note": "发言 ≤30 条、被 @ 与被回复都是 0；共 1 人"
-    }
-  }
-}
-```
-
-## 144 · life.silence · 沉默期
+## 117 · life.silence · 沉默期
 
 本项计算：相邻消息的观测间隔≥阈值，保留最长20段及边界人物/时刻/正文；不累计导出结束后的未知时长。
 
@@ -16286,7 +14801,7 @@
 
 可调参数：`threshold.life.silence_seconds`。
 
-指标实现：[app/measure/metric_activity.py:65](../app/measure/metric_activity.py#L65)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_activity.py:75](../app/measure/metric_activity.py#L75)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -16491,9 +15006,9 @@
 }
 ```
 
-## 145 · life.revival · 复活事件
+## 118 · life.revival · 复活事件
 
-本项计算：相邻消息间隔达到设定小时阈值时，将后条作者计为复活发起者并记时长；个人v为此类事件数。
+本项计算：相邻消息间隔达到设定小时阈值时，将后条作者计为复活发起者并记时长；个人v为此类事件数。 个人长期无发言后回归另用personalReturnCount/returnDays记录，区别于全群沉默后再开口事件。
 
 共享数据：`message_gaps`；指标：`activity.silence`；指标读数单位：毫秒/次。
 
@@ -16503,9 +15018,9 @@
 
 解读：沉默后的首位开口者、次数和累计沉默时长。 边界：只表示相邻消息先后，不代表此人引发了后续讨论。
 
-可调参数：`threshold.life.silence_seconds`。
+可调参数：`threshold.life.silence_seconds`、`threshold.life.return_days`。
 
-指标实现：[app/measure/metric_activity.py:65](../app/measure/metric_activity.py#L65)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_activity.py:75](../app/measure/metric_activity.py#L75)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -16539,7 +15054,9 @@
         "d": "救活 12 次沉默，最长 353.1 小时",
         "x": {
           "times": 12,
-          "hours": 353.1
+          "hours": 353.1,
+          "personalReturnCount": 0,
+          "returnDays": 30
         }
       }
     }
@@ -16547,67 +15064,7 @@
 }
 ```
 
-## 146 · life.cohort · 老人 vs 新人
-
-本项计算：按首次观测发言日排序将成员分早/中/晚三组，输出各组消息与人数；个人v是自己消息量相对同组人均的变化百分比。
-
-共享数据：`temporal`；指标：`activity.cohort`；指标读数单位：条/比例。
-
-共享公式：按首次发言日分三批，汇总消息、字数、夜间份额与个人相对同批均值的偏差
-
-配方操作：`cohort`；实参绑定：`{"start": "$night.start_hour", "end": "$night.end_hour", "sort_keys": "@sort_keys"}`。
-
-解读：按首次发言分批，对照同批平均与个人偏差。 边界：首次观测发言不是真实入群时间。
-
-可调参数：`night.start_hour`、`night.end_hour`。
-
-指标实现：[app/measure/metric_calendar.py:190](../app/measure/metric_calendar.py#L190)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "compare",
-    "row": {
-      "left": {
-        "v": 1474,
-        "d": "6 人 / 1474 条 / 人均 246 条",
-        "x": {
-          "label": "早期",
-          "people": 6,
-          "average": 245.7,
-          "averageChars": 1987.2,
-          "nightShare": 22.8
-        }
-      }
-    },
-    "facts": {
-      "delta": "人均 246 → 158 条",
-      "note": "按首次发言日排序均分三段（每段约 1/3 的人），对比最早与最晚那批的行为差异；中期那批人均 227 条作参照"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 88.2,
-        "d": "他 298 条 / 同批人均 158 条",
-        "x": {
-          "mine": 298,
-          "cohort": 158.3,
-          "people": 6
-        }
-      }
-    }
-  }
-}
-```
-
-## 147 · life.curve · 活跃度曲线
+## 119 · life.curve · 活跃度曲线
 
 本项计算：报告范围逐日计消息，空日补0；个人v为自己最高发言日条数，x给日期和有发言天数，并非完整个人曲线。
 
@@ -16660,9 +15117,9 @@
 }
 ```
 
-## 148 · life.activePeople · 每日活跃人数
+## 120 · life.activePeople · 每日活跃人数
 
-本项计算：报告范围逐日统计不同发言成员数，空日补0；个人v为自己有发言的自然日数量。
+本项计算：报告范围逐日统计不同发言成员数，空日补0；个人v为自己有发言的自然日数量。 个人另附最长连续活跃天数与起止日期，仅指报告范围内发言。
 
 共享数据：`temporal`；指标：`activity.calendar`；指标读数单位：条/人/天。
 
@@ -16702,7 +15159,10 @@
         "d": "开口 92 天（数据共 219 天）",
         "x": {
           "days": 92,
-          "span": 219
+          "span": 219,
+          "streakDays": 10,
+          "streakStart": 20636,
+          "streakEnd": 20645
         }
       }
     }
@@ -16710,7 +15170,7 @@
 }
 ```
 
-## 149 · life.concentration · 参与集中度
+## 121 · life.concentration · 参与集中度
 
 本项计算：只对总消息≥10条的日子计算：按成员条数降序取max(1,round(当天人数×20%))人，群级v=其条数÷当天总条数×100。个人v为自己开口的各天中个人条数÷当天全群条数的算术平均（0–1）；个人不受每日10条限制。
 
@@ -16762,7 +15222,7 @@
 }
 ```
 
-## 150 · life.span · 观测活跃跨度
+## 122 · life.span · 观测活跃跨度
 
 本项计算：个人首末发言日差+1天，群级按1、2–7、8–30、31–90、91–180、181–365、366+分桶；个人v为其跨度天数。
 
@@ -16819,7 +15279,7 @@
 }
 ```
 
-## 151 · life.halfLife · 最近发言距数据末尾
+## 123 · life.halfLife · 最近发言距数据末尾
 
 本项计算：报告末日−个人最后活跃日，群级按0、1–7、8–30、31–90、91–180、181+分桶；个人v为该天数，没有半衰期模型。
 
@@ -16878,7 +15338,7 @@
 }
 ```
 
-## 152 · life.monthlyPeople · 月度活跃人数
+## 124 · life.monthlyPeople · 月度活跃人数
 
 本项计算：按YYYY-MM统计至少发言一次的成员数；个人v为自己发言跨越的不同月份数。
 
@@ -16927,63 +15387,7 @@
 }
 ```
 
-## 153 · life.phase · 生命阶段拐点
-
-本项计算：在报告年月轴上补无记录月为0；报告开始日超过可设纳入日期则排除首月。以月量波动和RMS阈值判断阶段，零基线不产生增长倍数。
-
-共享数据：`temporal`；指标：`activity.phase`；指标读数单位：条/比例。
-
-共享公式：相邻自然月变化，零基线不计算；阈值为 max(最低变化,2*变化率均方根)
-
-配方操作：`phase`；实参绑定：`{"start_day": "@coverage_start_day", "end_day": "@coverage_end_day", "start_limit": "$threshold.cmp.month_start_max_day", "minimum_change": "$threshold.life.phase_min_change", "minimum_points": "$threshold.life.phase_min_points"}`。
-
-解读：逐月活动量与实验性拐点。 边界：相邻自然月，空月记零，零基线不比较；阈值采用均方根，不称标准差。
-
-可调参数：`threshold.cmp.month_start_max_day`、`threshold.life.phase_min_points`、`threshold.life.phase_min_change`。
-
-指标实现：[app/measure/metric_calendar.py:290](../app/measure/metric_calendar.py#L290)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "series",
-    "row": {
-      "2026-05": {
-        "v": 407,
-        "x": {
-          "label": "无可比较基线",
-          "turning": false
-        }
-      }
-    },
-    "facts": {
-      "threshold": 3.105928171346222,
-      "note": "只比较相邻自然月，空月按 0，零基线不计算变化；首月起始日须在 10 日以内。拐点阈值取变化率均方根的 2 倍与 20% 中的大者：1 个。"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 1266.7,
-        "d": "2026-11 → 2026-12 变化 +1267%",
-        "x": {
-          "from": "2026-11",
-          "to": "2026-12",
-          "months": 8
-        }
-      }
-    }
-  }
-}
-```
-
-## 154 · rec.longest · 最长一条
+## 125 · rec.longest · 最长一条
 
 本项计算：遍历正文长度取全群最大，写时间和摘录；个人v为自己的最大消息长度，不是总字数。
 
@@ -16997,7 +15401,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:247](../app/measure/metric_messages.py#L247)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:239](../app/measure/metric_messages.py#L239)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -17180,7 +15584,7 @@
 }
 ```
 
-## 155 · rec.busiestMinute · 最热闹一分钟
+## 126 · rec.busiestMinute · 最热闹一分钟
 
 本项计算：消息按固定分钟桶计数，取最大桶并记录时间；个人v为自己最忙分钟桶条数，不是滑动60秒窗。
 
@@ -17194,7 +15598,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:247](../app/measure/metric_messages.py#L247)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:239](../app/measure/metric_messages.py#L239)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -17458,7 +15862,7 @@
 }
 ```
 
-## 156 · rec.sameSecond · 一秒多人
+## 127 · rec.sameSecond · 一秒多人
 
 本项计算：消息按时间戳整秒分桶，统计每桶不同作者人数，取最大；个人取自己参与过的最高并发人数。
 
@@ -17472,7 +15876,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:247](../app/measure/metric_messages.py#L247)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:239](../app/measure/metric_messages.py#L239)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -17716,7 +16120,7 @@
 }
 ```
 
-## 157 · rec.copyPaste · 复制粘贴怪
+## 128 · rec.copyPaste · 复制粘贴怪
 
 本项计算：先在全群按strip后相同正文分组，正文长度与全群重复次数达阈值则保留，再给每条的作者+1；个人v为参与这些重复正文的消息条数。无需本人重复同一正文，也不限接续或时间窗。
 
@@ -17730,7 +16134,7 @@
 
 可调参数：`threshold.rec.copy_min_chars`、`threshold.rec.copy_min_hits`。
 
-指标实现：[app/measure/metric_messages.py:213](../app/measure/metric_messages.py#L213)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:200](../app/measure/metric_messages.py#L200)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -17753,7 +16157,7 @@
 }
 ```
 
-## 158 · rec.repetitive · 最重复的人
+## 129 · rec.repetitive · 最重复的人
 
 本项计算：仅非空去首尾空白正文：1−不同正文种数/非空正文条数；图片等空正文不进入分母。
 
@@ -17767,7 +16171,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_messages.py:213](../app/measure/metric_messages.py#L213)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:200](../app/measure/metric_messages.py#L200)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -17792,7 +16196,7 @@
 }
 ```
 
-## 159 · rec.topText · 最高频文本
+## 130 · rec.topText · 最高频文本
 
 本项计算：群级strip正文完全相同计频，仅保留次数>1；个人每次重建全群候选，再数自己在候选中的最高频文本；v为自己的命中次数。
 
@@ -17806,7 +16210,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:213](../app/measure/metric_messages.py#L213)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:200](../app/measure/metric_messages.py#L200)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -17847,50 +16251,7 @@
 }
 ```
 
-## 160 · rec.emojiBomb · 表情轰炸
-
-本项计算：每人取单条正文Unicode emoji簇数量的最大值；群级facts附全群最高纪录，仅算Unicode，不含QQ表情与贴纸。
-
-共享数据：`message_facts`；指标：`message.records`；指标读数单位：字/人/次。
-
-共享公式：最长文本、同秒参与、相邻同毫秒、单条 Unicode 切簇最大数
-
-配方操作：`record:emojiBomb`；实参绑定：`{}`。
-
-解读：消息纪录与个人自己的高光时刻使用相同证据。 边界：纪录只描述所选数据，不推断行为动机。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_messages.py:247](../app/measure/metric_messages.py#L247)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "person",
-    "shape": "rank",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 3
-      }
-    },
-    "facts": {
-      "note": "一个人一条消息里最多塞过多少表情；只算 Unicode 表情字符，不含贴纸与 QQ 表情",
-      "total": 16,
-      "best": {
-        "pid": "20000005",
-        "count": 3,
-        "text": "😂📚😂",
-        "ts": 1781308800000
-      }
-    }
-  }
-}
-```
-
-## 161 · rec.imageBurst · 一分钟发图纪录
+## 131 · rec.imageBurst · 一分钟发图纪录
 
 本项计算：每人滑动窗口内图片张数的最大值排行；达标窗口次数只作补充，重叠窗口不是独立爆发事件。
 
@@ -17904,7 +16265,7 @@
 
 可调参数：`threshold.rec.burst_window_seconds`、`threshold.rec.burst_min_images`。
 
-指标实现：[app/measure/metric_messages.py:316](../app/measure/metric_messages.py#L316)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:319](../app/measure/metric_messages.py#L319)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -17930,44 +16291,7 @@
 }
 ```
 
-## 162 · rec.floodKing · 连续刷屏王
-
-本项计算：与msg.flood相同默认事件规则，按合格事件段数排序；两项仍允许独立调参，数字含义不同。
-
-共享数据：`message_facts`；指标：`message.floodRuns`；指标读数单位：段。
-
-共享公式：同人连续发送且相邻间隔不超过阈值的消息段
-
-配方操作：`record:floodKing`；实参绑定：`{"seconds": "$threshold.msg.flood_max_gap_seconds", "minimum": "$threshold.msg.flood_min_run"}`。
-
-解读：与msg.flood相同默认事件规则，按合格事件段数排序；两项仍允许独立调参，数字含义不同。 边界：纪录只描述所选数据，不推断行为动机。
-
-可调参数：`threshold.msg.flood_min_run`、`threshold.msg.flood_max_gap_seconds`。
-
-指标实现：[app/measure/metric_messages.py:122](../app/measure/metric_messages.py#L122)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "person",
-    "shape": "rank",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 1
-      }
-    },
-    "facts": {
-      "note": "与最长连续发言共用事件规则：连续 ≥5 条、相邻 ≤60 秒；这里按段数排序，最长 12 连（沈砚）",
-      "total": 3
-    }
-  }
-}
-```
-
-## 163 · rec.sameMillisecond · 同一毫秒连发
+## 132 · rec.sameMillisecond · 同一毫秒连发
 
 本项计算：全群相邻两条timestamp_ms完全相同则后条作者+1；不要求两条同一作者，且导出整秒精度会制造大量相同时间。
 
@@ -17981,7 +16305,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_messages.py:247](../app/measure/metric_messages.py#L247)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:239](../app/measure/metric_messages.py#L239)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -18004,7 +16328,7 @@
 }
 ```
 
-## 164 · cmp.stability · 月榜常驻
+## 133 · cmp.stability · 月榜常驻
 
 本项计算：每个自然月按发言量取topN成员，按人计入榜月份数；不是只统计冠军更换。
 
@@ -18018,7 +16342,7 @@
 
 可调参数：`threshold.cmp.stability_top`。
 
-指标实现：[app/measure/metric_calendar.py:130](../app/measure/metric_calendar.py#L130)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_calendar.py:92](../app/measure/metric_calendar.py#L92)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -18041,7 +16365,7 @@
 }
 ```
 
-## 165 · cmp.oneDayKing · 一日之王
+## 134 · cmp.oneDayKing · 一日之王
 
 本项计算：单成员×自然日消息数，保留前20个组合，并给每个人自己的峰值日。
 
@@ -18055,7 +16379,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_calendar.py:111](../app/measure/metric_calendar.py#L111)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_calendar.py:58](../app/measure/metric_calendar.py#L58)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -18218,7 +16542,7 @@
 }
 ```
 
-## 166 · cmp.imageTextRatio · 图文比
+## 135 · cmp.imageTextRatio · 图文比
 
 本项计算：个人图片资源出现次数除以本人消息数，比较发送资源次数和消息量；一条消息可含多图，数值可超过100%，不能称图片消息占比。
 
@@ -18232,7 +16556,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_messages.py:15](../app/measure/metric_messages.py#L15)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_messages.py:14](../app/measure/metric_messages.py#L14)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -18257,7 +16581,7 @@
 }
 ```
 
-## 167 · cmp.monthlyChampion · 月度冠军
+## 136 · cmp.monthlyChampion · 月度冠军
 
 本项计算：按年月统计冠军并附每月前三位；同条数为并列，稳定成员顺序决定截断名额。个人仍统计夺冠次数。
 
@@ -18271,7 +16595,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_calendar.py:130](../app/measure/metric_calendar.py#L130)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_calendar.py:92](../app/measure/metric_calendar.py#L92)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -18445,135 +16769,7 @@
 }
 ```
 
-## 168 · cmp.monthOverMonth · 环比变化
-
-本项计算：在观察范围内列相邻自然月，首月起始日超过阈值排除；空中间月按0；v=(本月−上月)÷上月×100，0基线不适用，另有最低样本。个人取有效变化绝对值最大一次。
-
-共享数据：`temporal`；指标：`activity.monthChanges`；指标读数单位：百分比。
-
-共享公式：(本月-上月)/上月*100，零基线不适用，分别校验基线和合计样本
-
-配方操作：`comparison:month_over_month`；实参绑定：`{"start_day": "@coverage_start_day", "end_day": "@coverage_end_day", "start_limit": "$threshold.cmp.month_start_max_day", "floor": "$threshold.cmp.change_min_month", "combined": "$threshold.cmp.change_min_total"}`。
-
-解读：相邻自然月变化及个人最大变化。 边界：首月纳入由起始日设置决定；零基线和样本不足分别呈现。
-
-可调参数：`threshold.cmp.change_min_month`、`threshold.cmp.change_min_total`、`threshold.cmp.month_start_max_day`。
-
-指标实现：[app/measure/metric_calendar.py:272](../app/measure/metric_calendar.py#L272)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "pairs",
-    "row": {
-      "2026-05→2026-06": {
-        "n": 407,
-        "x": {
-          "from": "2026-05",
-          "to": "2026-06",
-          "before": 407,
-          "after": 652
-        },
-        "v": 60.2
-      }
-    },
-    "facts": {
-      "note": "只比较导出与报告范围内相邻的自然月；首月起始日须在 10 日以内；上月 ≥20 条、两月合计 ≥100 条；无记录的中间月按 0 条，分母为 0 不比较。末月可能尚未结束。",
-      "months": [
-        "2026-05",
-        "2026-06",
-        "2026-07",
-        "2026-08",
-        "2026-09",
-        "2026-10",
-        "2026-11",
-        "2026-12"
-      ],
-      "excludedFirstMonth": "",
-      "startDayLimit": 10
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 26,
-        "x": {
-          "from": "2026-05",
-          "to": "2026-06",
-          "before": 26,
-          "after": 57,
-          "months": 8,
-          "transitions": [
-            {
-              "from": "2026-05",
-              "to": "2026-06",
-              "before": 26,
-              "after": 57,
-              "change": 119.2,
-              "state": "ok"
-            },
-            {
-              "from": "2026-06",
-              "to": "2026-07",
-              "before": 57,
-              "after": 67,
-              "change": 17.5,
-              "state": "ok"
-            },
-            {
-              "from": "2026-07",
-              "to": "2026-08",
-              "before": 67,
-              "after": 52,
-              "change": -22.4,
-              "state": "ok"
-            },
-            {
-              "from": "2026-08",
-              "to": "2026-09",
-              "before": 52,
-              "after": 36,
-              "change": -30.8,
-              "state": "ok"
-            },
-            {
-              "from": "2026-09",
-              "to": "2026-10",
-              "before": 36,
-              "after": 16,
-              "change": -55.6,
-              "state": "ok"
-            },
-            {
-              "from": "2026-10",
-              "to": "2026-11",
-              "before": 16,
-              "after": 3,
-              "state": "insufficient"
-            },
-            {
-              "from": "2026-11",
-              "to": "2026-12",
-              "before": 3,
-              "after": 41,
-              "state": "insufficient"
-            }
-          ]
-        },
-        "v": 119.2,
-        "minN": 20
-      }
-    }
-  }
-}
-```
-
-## 169 · cmp.halfYear · 前半段 vs 后半段
+## 137 · cmp.halfYear · 前半段 vs 后半段
 
 本项计算：按报告自然日数取中点，分前半段/后半段；分别求条数/字数/参与人数/人均等并比较百分比；不是自然年半年。个人比自身前后条数。
 
@@ -18587,7 +16783,7 @@
 
 可调参数：`threshold.cmp.change_min_month`。
 
-指标实现：[app/measure/metric_calendar.py:146](../app/measure/metric_calendar.py#L146)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_calendar.py:108](../app/measure/metric_calendar.py#L108)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -18634,120 +16830,7 @@
 }
 ```
 
-## 170 · cmp.qaRole · 提问/回答角色
-
-本项计算：仅引用且能定位别人疑似问句的消息形成提问者→回答者边，v为配对次数。所有边均写入，x.eligible按max(2,自适应门槛//4)标合格，全不达标则全放行。个人v为引用别人问句的次数，asked是自己的问句被引用次数，不是全部提问数。
-
-共享数据：`relation_facts`；指标：`relation.qaRoles`；指标读数单位：次。
-
-共享公式：回复问句的有向配对次数、个人问答次数与最强搭档
-
-配方操作：`history:qaRole`；实参绑定：`{"floor": "@qa_floor"}`。
-
-解读：仅引用且能定位别人疑似问句的消息形成提问者→回答者边，v为配对次数。所有边均写入，x.eligible按max(2,自适应门槛//4)标合格，全不达标则全放行。个人v为引用别人问句的次数，asked是自己的问句被引用次数，不是全部提问数。 边界：仅描述报告观测范围，不推断动机或因果。
-
-可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
-
-指标实现：[app/measure/metric_history.py:35](../app/measure/metric_history.py#L35)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "pairs",
-    "row": {
-      "sha256:313dc8364e2a043455c6c58c9642e1cabb9a0c06eb29876e441b34b83249e09f": {
-        "v": 1,
-        "x": {
-          "from": "20000013",
-          "to": "20000012",
-          "eligible": true
-        }
-      }
-    },
-    "facts": {
-      "note": "提问 = 含问号或句首/句尾疑问词；回答 = 回复别人的提问；同一对 ≥5 次才上榜",
-      "minimumPairCount": 5,
-      "fallbackToAll": true
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 0.0,
-        "x": {
-          "asked": 0,
-          "answered": 0,
-          "partner": "",
-          "partnerTimes": 0
-        }
-      }
-    }
-  }
-}
-```
-
-## 171 · cmp.weekly · 周榜
-
-本项计算：用东八区自然日序号day//7归桶（以Unix日序号锚定的7天，不是周一到周日），群级v为该桶消息数并附参与人数。个人取自己条数最高的桶，x.week从自己首个非空桶开始编号，不等于同一群周次。
-
-共享数据：`temporal`；指标：`activity.weekly`；指标读数单位：条/人。
-
-共享公式：日序号除以七分桶，累计消息与成员集合
-
-配方操作：`comparison:weekly`；实参绑定：`{}`。
-
-解读：每周消息数、开口人数与个人峰值。 边界：沿用自纪元日起七天分桶，桶首不是自然周一。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_calendar.py:95](../app/measure/metric_calendar.py#L95)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "series",
-    "row": {
-      "2026-04-30": {
-        "v": 89,
-        "x": {
-          "people": 15,
-          "week": 1
-        }
-      }
-    },
-    "facts": {
-      "note": "共 31 周；条数最多的一周 642 条"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 40.0,
-        "d": "第 32 周 · 40 条",
-        "x": {
-          "week": 32,
-          "weeks": 29,
-          "total": 298
-        }
-      }
-    }
-  }
-}
-```
-
-## 172 · play.undercover · 谁是卧底
+## 138 · play.undercover · 谁是卧底
 
 本项计算：个人取长度≥2的分词计频得p，全群质量筛选词频归一得q；v=Σp(w)·ln(p(w)/q(w))，q缺词用1e−9兜底，保留4位小数。个人发言达本项阈值且词出现≥20才求值；两边词表不完全一致，分值受缺词兜底影响，不等同标准同词表KL或真实卧底身份。
 
@@ -18761,7 +16844,7 @@
 
 可调参数：`threshold.play.undercover_min_messages`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`words.pmi_threshold`、`words.entropy_threshold`、`words.new_word_min_freq`、`words.merge_min_freq`、`words.merge_min_prob`、`words.merge_max_len`、`words.max_ngram`、`words.enable_merge`、`analyze.top_words`、`words.min_word_len`、`words.max_word_len`、`words.min_freq`、`words.single_min_solo_ratio`、`words.single_min_solo_count`、`collapse.window_seconds`、`collapse.max_skipped`、`collapse.min_count`、`collapse.min_chars`、`collapse.max_chars`、`analyze.collapse_repeats`。
 
-指标实现：[app/measure/metric_language.py:150](../app/measure/metric_language.py#L150)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_language.py:170](../app/measure/metric_language.py#L170)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -18792,121 +16875,7 @@
 }
 ```
 
-## 173 · play.stickerCup · 表情包大赛
-
-本项计算：与pack.top共用相同资源标识和事件；全群热度是同一数据的玩法，候选合并，不假装是独立发现。
-
-共享数据：`resource_facts`；指标：`resource.stickerPopularity`；指标读数单位：次。
-
-共享公式：贴纸按md5、URL、文件名依次识别，汇总群级与个人次数
-
-配方操作：`play:stickerCup`；实参绑定：`{}`。
-
-解读：与pack.top共用相同资源标识和事件；全群热度是同一数据的玩法，候选合并，不假装是独立发现。 边界：娱乐性规则分类，不是心理测量；须展示样本不足和边界状态，不作人格诊断。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_resources.py:251](../app/measure/metric_resources.py#L251)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "rank",
-    "row": {
-      "ssssssssssssssssssssssssssssssss": {
-        "v": 47,
-        "x": {
-          "label": "ssssssssssss",
-          "topSender": "20000006",
-          "senders": [
-            {
-              "pid": "20000001",
-              "count": 1
-            },
-            {
-              "pid": "20000002",
-              "count": 1
-            },
-            {
-              "pid": "20000003",
-              "count": 2
-            },
-            {
-              "pid": "20000004",
-              "count": 3
-            },
-            {
-              "pid": "20000005",
-              "count": 3
-            },
-            {
-              "pid": "20000006",
-              "count": 8
-            },
-            {
-              "pid": "20000007",
-              "count": 5
-            },
-            {
-              "pid": "20000008",
-              "count": 5
-            },
-            {
-              "pid": "20000009",
-              "count": 4
-            },
-            {
-              "pid": "20000010",
-              "count": 4
-            },
-            {
-              "pid": "20000011",
-              "count": 2
-            },
-            {
-              "pid": "20000012",
-              "count": 4
-            },
-            {
-              "pid": "20000013",
-              "count": 1
-            },
-            {
-              "pid": "20000014",
-              "count": 4
-            }
-          ]
-        }
-      }
-    },
-    "facts": {
-      "note": "与热门表情包共用资源标识：优先 MD5、其次完整 URL，不用文件名猜同图。7 种表情包、共 53 次",
-      "total": 7
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 1.0,
-        "d": "solo0xxxxxxx · 1 次",
-        "x": {
-          "token": "solo0xxxxxxxxxxxxxxxxxxxxxxxxxxx",
-          "distinct": 3,
-          "total": 3
-        }
-      }
-    }
-  }
-}
-```
-
-## 174 · play.mbti · 群聊行为字母卡
+## 139 · play.mbti · 群聊行为字母卡
 
 本项计算：四轴EI=(@次数+引用数)/消息数，SN=≥长文阈值消息数/消息数，TF=(图片+贴纸+QQ表情+商城表情)数/消息数，JP=个人活跃日/全群活跃日。至少4位达标成员，各轴≥中位数取前字母E/S/T/J，否则I/N/F/P，近中位阈值标edge；高长文率实际取S，高视觉率实际取T，与文字端点说明相反。类型在x.type，没有连续分值v；非心理测量。
 
@@ -18920,7 +16889,7 @@
 
 可调参数：`threshold.play.mbti_long_chars`、`threshold.play.mbti_edge_ratio`、`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_members.py:123](../app/measure/metric_members.py#L123)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_members.py:111](../app/measure/metric_members.py#L111)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -19046,43 +17015,7 @@
 }
 ```
 
-## 175 · struct.gini · 发言基尼
-
-本项计算：成员消息量排序后计算G=2Σ(i·x_i)/(人数·总量)−(人数+1)/人数；空/0值按实现保护，反映份额不均。
-
-共享数据：`temporal`；指标：`activity.structure`；指标读数单位：比例/bit。
-
-共享公式：消息份额的基尼、HHI、前20%份额和小时熵
-
-配方操作：`structure:gini`；实参绑定：`{}`。
-
-解读：成员消息量排序后计算G=2Σ(i·x_i)/(人数·总量)−(人数+1)/人数；空/0值按实现保护，反映份额不均。 边界：描述本报告的分布形状，不作群体健康、平等程度或现实社交关系的价值判断。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_structure.py:9](../app/measure/metric_structure.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "stat",
-    "row": {
-      ".": {
-        "v": 0.2533,
-        "d": "0.2533"
-      }
-    },
-    "facts": {
-      "note": "18 个人的发言条数基尼系数；0 = 绝对平均，1 = 全是一个人说的"
-    }
-  }
-}
-```
-
-## 176 · struct.pareto · 二八分布
+## 140 · struct.pareto · 二八分布
 
 本项计算：至少5位有发言成员，按消息降序取max(1,round(人数×20%))人；群级v=头部条数÷总量×100（1位小数），detail列总人数、头部人数、头部条数。round采用Python舍入规则，不是ceil。
 
@@ -19150,397 +17083,7 @@
 }
 ```
 
-## 177 · struct.entropy · 时间熵
-
-本项计算：24小时消息量归一为p，H=−Σp·log2p；高值表示小时分布更均匀，不代表活跃量更大。
-
-共享数据：`temporal`；指标：`activity.structure`；指标读数单位：比例/bit。
-
-共享公式：消息份额的基尼、HHI、前20%份额和小时熵
-
-配方操作：`structure:entropy`；实参绑定：`{}`。
-
-解读：24小时消息量归一为p，H=−Σp·log2p；高值表示小时分布更均匀，不代表活跃量更大。 边界：描述本报告的分布形状，不作群体健康、平等程度或现实社交关系的价值判断。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_structure.py:9](../app/measure/metric_structure.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "stat",
-    "row": {
-      ".": {
-        "v": 4.089,
-        "d": "4.089 bit"
-      }
-    },
-    "facts": {
-      "note": "24 维小时分布的香农熵；上限 4.585 bit（完全摊平）"
-    },
-    "detail": [
-      {
-        "key": "0",
-        "cell": {
-          "v": 4.089,
-          "d": "4.089 bit",
-          "x": {
-            "label": "实测"
-          }
-        }
-      },
-      {
-        "key": "1",
-        "cell": {
-          "v": 4.585,
-          "d": "4.585 bit",
-          "x": {
-            "label": "理论上限"
-          }
-        }
-      },
-      {
-        "key": "2",
-        "cell": {
-          "v": 0.8918,
-          "d": "89.2%",
-          "x": {
-            "label": "占比"
-          }
-        }
-      }
-    ]
-  }
-}
-```
-
-## 178 · struct.hhi · HHI
-
-本项计算：各成员消息份额p_i的平方和Σp_i²；越集中越大，不能与人数不同的群直接裸比。
-
-共享数据：`temporal`；指标：`activity.structure`；指标读数单位：比例/bit。
-
-共享公式：消息份额的基尼、HHI、前20%份额和小时熵
-
-配方操作：`structure:hhi`；实参绑定：`{}`。
-
-解读：各成员消息份额p_i的平方和Σp_i²；越集中越大，不能与人数不同的群直接裸比。 边界：描述本报告的分布形状，不作群体健康、平等程度或现实社交关系的价值判断。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_structure.py:9](../app/measure/metric_structure.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "stat",
-    "row": {
-      ".": {
-        "v": 0.0676,
-        "d": "0.0676"
-      }
-    },
-    "facts": {
-      "note": "赫芬达尔指数（份额平方和）；越接近 0 越分散，1 表示一个人说了全部"
-    }
-  }
-}
-```
-
-## 179 · struct.density · 网络密度
-
-本项计算：@+引用合并为无向图去自环，同成员对双向只算1边；节点数为ctx.per中的成员数。v=实际无向边数÷[节点数×(节点数−1)/2]，保留5位小数，d转换百分比；detail列节点/实际边/完全图边数。
-
-共享数据：`relation_facts`；指标：`relation.density`；指标读数单位：比例。
-
-共享公式：无向非自环边数除以报告参与者完全图边数
-
-配方操作：`structure:density`；实参绑定：`{"people": "@people"}`。
-
-解读：@+引用合并为无向图去自环，同成员对双向只算1边；节点数为ctx.per中的成员数。v=实际无向边数÷[节点数×(节点数−1)/2]，保留5位小数，d转换百分比；detail列节点/实际边/完全图边数。 边界：描述本报告的分布形状，不作群体健康、平等程度或现实社交关系的价值判断。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_structure.py:30](../app/measure/metric_structure.py#L30)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "stat",
-    "row": {
-      ".": {
-        "v": 0.39869,
-        "d": "39.87%"
-      }
-    },
-    "facts": {
-      "note": "18 人、61 条边；完全图会有 153 条边"
-    },
-    "detail": [
-      {
-        "key": "0",
-        "cell": {
-          "v": 18,
-          "d": "18 人",
-          "x": {
-            "label": "人数"
-          }
-        }
-      },
-      {
-        "key": "1",
-        "cell": {
-          "v": 61,
-          "d": "61 条",
-          "x": {
-            "label": "实际边数"
-          }
-        }
-      },
-      {
-        "key": "2",
-        "cell": {
-          "v": 153,
-          "d": "153 条",
-          "x": {
-            "label": "完全图边数"
-          }
-        }
-      }
-    ]
-  }
-}
-```
-
-## 180 · struct.lengthEntropy · 长度熵
-
-本项计算：按设定字数宽度给消息长度分桶，对桶消息数算香农熵；并列桶数；受桶宽和样本影响。
-
-共享数据：`message_facts`；指标：`message.lengthEntropy`；指标读数单位：bit。
-
-共享公式：合并指定字数桶后的香农熵
-
-配方操作：`structure:lengthEntropy`；实参绑定：`{"width": "$threshold.struct.length_bucket"}`。
-
-解读：按设定字数宽度给消息长度分桶，对桶消息数算香农熵；并列桶数；受桶宽和样本影响。 边界：描述本报告的分布形状，不作群体健康、平等程度或现实社交关系的价值判断。
-
-可调参数：`threshold.struct.length_bucket`。
-
-指标实现：[app/measure/metric_structure.py:43](../app/measure/metric_structure.py#L43)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "stat",
-    "row": {
-      ".": {
-        "v": 1.155,
-        "d": "1.155 bit"
-      }
-    },
-    "facts": {
-      "note": "按 10 字一桶算长度的香农熵；桶数 6"
-    },
-    "detail": [
-      {
-        "key": "0",
-        "cell": {
-          "v": 6,
-          "d": "6 桶",
-          "x": {
-            "label": "桶数"
-          }
-        }
-      }
-    ]
-  }
-}
-```
-
-## 181 · struct.textEntropy · 文本熵
-
-本项计算：对全群词频归一求香农熵，并列不同词数和出现次数；没有语义信息量定义。
-
-共享数据：`language_facts`；指标：`language.structure`；指标读数单位：次/比例。
-
-共享公式：词频熵与 log-log 频次排名线性拟合
-
-配方操作：`structure:textEntropy`；实参绑定：`{"frequencies": "@frequencies", "top": 500}`。
-
-解读：对全群词频归一求香农熵，并列不同词数和出现次数；没有语义信息量定义。 边界：描述本报告的分布形状，不作群体健康、平等程度或现实社交关系的价值判断。
-
-可调参数：`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`words.pmi_threshold`、`words.entropy_threshold`、`words.new_word_min_freq`、`words.merge_min_freq`、`words.merge_min_prob`、`words.merge_max_len`、`words.max_ngram`、`words.enable_merge`、`analyze.top_words`、`words.min_word_len`、`words.max_word_len`、`words.min_freq`、`words.single_min_solo_ratio`、`words.single_min_solo_count`、`collapse.window_seconds`、`collapse.max_skipped`、`collapse.min_count`、`collapse.min_chars`、`collapse.max_chars`、`analyze.collapse_repeats`。
-
-指标实现：[app/measure/metric_language.py:169](../app/measure/metric_language.py#L169)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "stat",
-    "row": {
-      ".": {
-        "v": 7.177,
-        "d": "7.18 bit"
-      }
-    },
-    "facts": {
-      "note": "400 个不同词、共 12134 次出现的香农熵；越高越不重复"
-    },
-    "detail": [
-      {
-        "key": "0",
-        "cell": {
-          "v": 400,
-          "d": "400 个",
-          "x": {
-            "label": "不同词"
-          }
-        }
-      },
-      {
-        "key": "1",
-        "cell": {
-          "v": 12134,
-          "d": "12134 次",
-          "x": {
-            "label": "出现次数"
-          }
-        }
-      }
-    ]
-  }
-}
-```
-
-## 182 · struct.zipf · 词频 Zipf
-
-本项计算：取高频前N词，回归log(频次)=斜率×log(名次)+截距；群级行v仍是频次，拟合系数在facts；个人独立对自己的词分布拟合。
-
-共享数据：`language_facts`；指标：`language.structure`；指标读数单位：次/比例。
-
-共享公式：词频熵与 log-log 频次排名线性拟合
-
-配方操作：`structure:zipf`；实参绑定：`{"frequencies": "@frequencies", "top": "$threshold.struct.zipf_top"}`。
-
-解读：取高频前N词，回归log(频次)=斜率×log(名次)+截距；群级行v仍是频次，拟合系数在facts；个人独立对自己的词分布拟合。 边界：描述本报告的分布形状，不作群体健康、平等程度或现实社交关系的价值判断。
-
-可调参数：`threshold.struct.zipf_top`、`threshold.struct.zipf_person_min`、`analyze.use_stopwords`、`segment.user_dict_paths`、`analyze.extra_words`、`segment.use_hmm`、`segment.max_token_length`、`words.pmi_threshold`、`words.entropy_threshold`、`words.new_word_min_freq`、`words.merge_min_freq`、`words.merge_min_prob`、`words.merge_max_len`、`words.max_ngram`、`words.enable_merge`、`analyze.top_words`、`words.min_word_len`、`words.max_word_len`、`words.min_freq`、`words.single_min_solo_ratio`、`words.single_min_solo_count`、`collapse.window_seconds`、`collapse.max_skipped`、`collapse.min_count`、`collapse.min_chars`、`collapse.max_chars`、`analyze.collapse_repeats`。
-
-指标实现：[app/measure/metric_language.py:169](../app/measure/metric_language.py#L169)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "dist",
-    "row": {
-      "第 1 名": {
-        "v": 1169,
-        "d": "1169 次",
-        "x": {
-          "label": "第 1 名",
-          "word": "，"
-        }
-      }
-    },
-    "facts": {
-      "note": "前 400 个词的 log-log 线性拟合：斜率 -1.48、截距 9.59（理想幂律斜率约 −1）",
-      "slope": -1.485,
-      "intercept": 9.592
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 175,
-        "minN": 8,
-        "v": -0.638,
-        "d": "斜率 -0.64 · 175 个词",
-        "x": {
-          "words": 175,
-          "distinct": 175
-        }
-      }
-    }
-  }
-}
-```
-
-## 183 · struct.repeatPower · 复读幂律
-
-本项计算：将复读事件按段长度分2、3–4、5–9、10–19、20–49、50+桶，v为事件数；未做幂律拟合。个人取参与事件数与最长段等。
-
-共享数据：`repeat_facts`；指标：`repeat.lengths`；指标读数单位：条/段。
-
-共享公式：复读长度分布、个人最长段和参与段数
-
-配方操作：`structure:repeatPower`；实参绑定：`{}`。
-
-解读：将复读事件按段长度分2、3–4、5–9、10–19、20–49、50+桶，v为事件数；未做幂律拟合。个人取参与事件数与最长段等。 边界：描述本报告的分布形状，不作群体健康、平等程度或现实社交关系的价值判断。
-
-可调参数：`repeat.window_seconds`、`repeat.max_skipped`、`repeat.min_chars`、`repeat.max_chars`、`repeat.min_event_count`。
-
-指标实现：[app/measure/metric_structure.py:50](../app/measure/metric_structure.py#L50)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "dist",
-    "row": {
-      "2 条": {
-        "v": 0,
-        "d": "0 段",
-        "x": {
-          "label": "2 条"
-        }
-      }
-    },
-    "facts": {
-      "note": "复读事件共 20 段，长度中位 4 条、最长 120 条"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 120.0,
-        "d": "最长一段 120 条 · 参与 9 段",
-        "x": {
-          "segments": 9,
-          "longest": 120
-        }
-      }
-    }
-  }
-}
-```
-
-## 184 · hist.necro · 隔了很久的引用
+## 141 · hist.necro · 隔了很久的引用
 
 本项计算：可定位且早于引用的原消息距引用的天数，保留最长20次与双方正文摘录；个人归到原消息作者。
 
@@ -19760,7 +17303,7 @@
 }
 ```
 
-## 185 · hist.types · 消息类型演化
+## 142 · hist.types · 消息类型演化
 
 本项计算：按YYYY-MM和标准消息类型计数，v为当月总数，x中各类百分比/次数；个人投影是自己最多消息类型及数量。
 
@@ -19831,7 +17374,7 @@
 }
 ```
 
-## 186 · hist.system · 系统消息史
+## 143 · hist.system · 系统消息史
 
 本项计算：从原始可见事件按系统子类型/事件类型计次数及历史信息；个人取与自己相关的系统事件数，不证明完整进退群历史。
 
@@ -19884,7 +17427,7 @@
 }
 ```
 
-## 187 · cross.cardCrowd · 卡片×人群
+## 144 · cross.cardCrowd · 卡片×人群
 
 本项计算：按成员计有卡片标题或URL的消息数，share=卡片条数÷自己的总发言数×100；不是先推断某类人口特征。
 
@@ -19898,7 +17441,7 @@
 
 可调参数：无。
 
-指标实现：[app/measure/metric_cross.py:161](../app/measure/metric_cross.py#L161)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_cross.py:94](../app/measure/metric_cross.py#L94)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -19937,540 +17480,7 @@
 }
 ```
 
-## 188 · cross.replyBond · 回复×关系强度
-
-本项计算：定位0<延迟≤24小时的非自引用，按有向成员对收集秒数。每对至少3个样本，至少4对合格关系才比较；强度=双向@+引用总次数，≥20为强组。群级v取组内各配对时延中位数的中位数；个人v仅是带目标ID的引用次数（未校验目标/非自引用），不是个人时延。
-
-共享数据：`relation_facts`；指标：`relation.replyBond`；指标读数单位：次/比例/秒。
-
-共享公式：每对三个回复样本、至少四对关系，以互动20次分组比较中位时延
-
-配方操作：`cross:replyBond`；实参绑定：`{}`。
-
-解读：定位0<延迟≤24小时的非自引用，按有向成员对收集秒数。每对至少3个样本，至少4对合格关系才比较；强度=双向@+引用总次数，≥20为强组。群级v取组内各配对时延中位数的中位数；个人v仅是带目标ID的引用次数（未校验目标/非自引用），不是个人时延。 边界：按观察到的消息行为分组作描述性对比；分组相关性不能解释为关系强弱或因果。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_cross.py:128](../app/measure/metric_cross.py#L128)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "compare",
-    "row": {
-      "left": {
-        "v": 802.5,
-        "n": 2,
-        "x": {
-          "label": "互动 ≥20 次",
-          "people": 2
-        }
-      }
-    },
-    "facts": {
-      "note": "每对至少 3 个回复样本；互动 ≥20 次算强关系；分组中位数使用全部合格关系，展示条数不改变统计。至少 4 对关系才展示对比。",
-      "pairs": [
-        {
-          "from": "20000008",
-          "to": "20000013",
-          "medianSeconds": 85231.8,
-          "strength": 1,
-          "count": 1,
-          "samplesSeconds": [
-            85231.846
-          ],
-          "eligible": false
-        },
-        {
-          "from": "20000014",
-          "to": "20000003",
-          "medianSeconds": 322.1,
-          "strength": 1,
-          "count": 1,
-          "samplesSeconds": [
-            322.058
-          ],
-          "eligible": false
-        },
-        {
-          "from": "20000001",
-          "to": "20000004",
-          "medianSeconds": 146.0,
-          "strength": 11,
-          "count": 1,
-          "samplesSeconds": [
-            145.991
-          ],
-          "eligible": false
-        },
-        {
-          "from": "20000001",
-          "to": "20000005",
-          "medianSeconds": 102.6,
-          "strength": 3,
-          "count": 1,
-          "samplesSeconds": [
-            102.6
-          ],
-          "eligible": false
-        },
-        {
-          "from": "20000010",
-          "to": "20000008",
-          "medianSeconds": 81385.7,
-          "strength": 1,
-          "count": 1,
-          "samplesSeconds": [
-            81385.731
-          ],
-          "eligible": false
-        },
-        {
-          "from": "20000013",
-          "to": "20000004",
-          "medianSeconds": 207.3,
-          "strength": 3,
-          "count": 1,
-          "samplesSeconds": [
-            207.309
-          ],
-          "eligible": false
-        },
-        {
-          "from": "20000008",
-          "to": "20000003",
-          "medianSeconds": 228.1,
-          "strength": 4,
-          "count": 1,
-          "samplesSeconds": [
-            228.148
-          ],
-          "eligible": false
-        },
-        {
-          "from": "20000004",
-          "to": "20000001",
-          "medianSeconds": 1560.0,
-          "strength": 11,
-          "count": 10,
-          "samplesSeconds": [
-            1200.0,
-            1920.0,
-            1740.0,
-            1560.0,
-            1380.0,
-            1200.0,
-            1920.0,
-            1740.0,
-            1560.0,
-            1380.0
-          ],
-          "eligible": true
-        },
-        {
-          "from": "20000005",
-          "to": "20000002",
-          "medianSeconds": 1620.0,
-          "strength": 11,
-          "count": 10,
-          "samplesSeconds": [
-            1260.0,
-            1980.0,
-            1800.0,
-            1620.0,
-            1440.0,
-            1260.0,
-            1980.0,
-            1800.0,
-            1620.0,
-            1440.0
-          ],
-          "eligible": true
-        },
-        {
-          "from": "20000006",
-          "to": "20000003",
-          "medianSeconds": 1680.0,
-          "strength": 12,
-          "count": 11,
-          "samplesSeconds": [
-            1320.0,
-            2040.0,
-            1860.0,
-            1680.0,
-            1500.0,
-            1320.0,
-            2040.0,
-            1860.0,
-            1680.0,
-            1500.0,
-            140.82
-          ],
-          "eligible": true
-        },
-        {
-          "from": "20000007",
-          "to": "20000004",
-          "medianSeconds": 1560.0,
-          "strength": 24,
-          "count": 10,
-          "samplesSeconds": [
-            1380.0,
-            1200.0,
-            1920.0,
-            1740.0,
-            1560.0,
-            1380.0,
-            1200.0,
-            1920.0,
-            1740.0,
-            1560.0
-          ],
-          "eligible": true
-        },
-        {
-          "from": "20000008",
-          "to": "20000005",
-          "medianSeconds": 1620.0,
-          "strength": 12,
-          "count": 10,
-          "samplesSeconds": [
-            1440.0,
-            1260.0,
-            1980.0,
-            1800.0,
-            1620.0,
-            1440.0,
-            1260.0,
-            1980.0,
-            1800.0,
-            1620.0
-          ],
-          "eligible": true
-        },
-        {
-          "from": "20000009",
-          "to": "20000006",
-          "medianSeconds": 1680.0,
-          "strength": 10,
-          "count": 10,
-          "samplesSeconds": [
-            1500.0,
-            1320.0,
-            2040.0,
-            1860.0,
-            1680.0,
-            1500.0,
-            1320.0,
-            2040.0,
-            1860.0,
-            1680.0
-          ],
-          "eligible": true
-        },
-        {
-          "from": "20000010",
-          "to": "20000007",
-          "medianSeconds": 1560.0,
-          "strength": 11,
-          "count": 11,
-          "samplesSeconds": [
-            1560.0,
-            1380.0,
-            1200.0,
-            1920.0,
-            1740.0,
-            1560.0,
-            1380.0,
-            1200.0,
-            1920.0,
-            1740.0,
-            189.539
-          ],
-          "eligible": true
-        },
-        {
-          "from": "20000011",
-          "to": "20000008",
-          "medianSeconds": 1620.0,
-          "strength": 12,
-          "count": 10,
-          "samplesSeconds": [
-            1620.0,
-            1440.0,
-            1260.0,
-            1980.0,
-            1800.0,
-            1620.0,
-            1440.0,
-            1260.0,
-            1980.0,
-            1800.0
-          ],
-          "eligible": true
-        },
-        {
-          "from": "20000012",
-          "to": "20000009",
-          "medianSeconds": 1680.0,
-          "strength": 10,
-          "count": 10,
-          "samplesSeconds": [
-            1680.0,
-            1500.0,
-            1320.0,
-            2040.0,
-            1860.0,
-            1680.0,
-            1500.0,
-            1320.0,
-            2040.0,
-            1860.0
-          ],
-          "eligible": true
-        },
-        {
-          "from": "20000001",
-          "to": "20000010",
-          "medianSeconds": 1560.0,
-          "strength": 16,
-          "count": 10,
-          "samplesSeconds": [
-            1740.0,
-            1560.0,
-            1380.0,
-            1200.0,
-            1920.0,
-            1740.0,
-            1560.0,
-            1380.0,
-            1200.0,
-            1920.0
-          ],
-          "eligible": true
-        },
-        {
-          "from": "20000002",
-          "to": "20000011",
-          "medianSeconds": 1620.0,
-          "strength": 16,
-          "count": 10,
-          "samplesSeconds": [
-            1800.0,
-            1620.0,
-            1440.0,
-            1260.0,
-            1980.0,
-            1800.0,
-            1620.0,
-            1440.0,
-            1260.0,
-            1980.0
-          ],
-          "eligible": true
-        },
-        {
-          "from": "20000003",
-          "to": "20000012",
-          "medianSeconds": 1680.0,
-          "strength": 11,
-          "count": 10,
-          "samplesSeconds": [
-            1860.0,
-            1680.0,
-            1500.0,
-            1320.0,
-            2040.0,
-            1860.0,
-            1680.0,
-            1500.0,
-            1320.0,
-            2040.0
-          ],
-          "eligible": true
-        },
-        {
-          "from": "20000008",
-          "to": "20000012",
-          "medianSeconds": 86222.3,
-          "strength": 2,
-          "count": 1,
-          "samplesSeconds": [
-            86222.263
-          ],
-          "eligible": false
-        },
-        {
-          "from": "20000002",
-          "to": "20000009",
-          "medianSeconds": 77.4,
-          "strength": 1,
-          "count": 1,
-          "samplesSeconds": [
-            77.369
-          ],
-          "eligible": false
-        },
-        {
-          "from": "20000010",
-          "to": "20000002",
-          "medianSeconds": 149.7,
-          "strength": 2,
-          "count": 1,
-          "samplesSeconds": [
-            149.682
-          ],
-          "eligible": false
-        },
-        {
-          "from": "20000002",
-          "to": "20000012",
-          "medianSeconds": 201.9,
-          "strength": 4,
-          "count": 1,
-          "samplesSeconds": [
-            201.878
-          ],
-          "eligible": false
-        },
-        {
-          "from": "20000007",
-          "to": "20000003",
-          "medianSeconds": 84321.5,
-          "strength": 15,
-          "count": 1,
-          "samplesSeconds": [
-            84321.501
-          ],
-          "eligible": false
-        },
-        {
-          "from": "20000009",
-          "to": "20000004",
-          "medianSeconds": 78.6,
-          "strength": 2,
-          "count": 1,
-          "samplesSeconds": [
-            78.62
-          ],
-          "eligible": false
-        },
-        {
-          "from": "20000013",
-          "to": "20000012",
-          "medianSeconds": 101.8,
-          "strength": 4,
-          "count": 1,
-          "samplesSeconds": [
-            101.798
-          ],
-          "eligible": false
-        },
-        {
-          "from": "20000005",
-          "to": "20000003",
-          "medianSeconds": 64.0,
-          "strength": 1,
-          "count": 1,
-          "samplesSeconds": [
-            64.05
-          ],
-          "eligible": false
-        },
-        {
-          "from": "20000006",
-          "to": "20000007",
-          "medianSeconds": 45.0,
-          "strength": 12,
-          "count": 4,
-          "samplesSeconds": [
-            45.0,
-            45.0,
-            45.0,
-            45.0
-          ],
-          "eligible": true
-        },
-        {
-          "from": "20000005",
-          "to": "20000007",
-          "medianSeconds": 45.0,
-          "strength": 13,
-          "count": 4,
-          "samplesSeconds": [
-            45.0,
-            45.0,
-            45.0,
-            45.0
-          ],
-          "eligible": true
-        },
-        {
-          "from": "20000004",
-          "to": "20000007",
-          "medianSeconds": 45.0,
-          "strength": 24,
-          "count": 4,
-          "samplesSeconds": [
-            45.0,
-            45.0,
-            45.0,
-            45.0
-          ],
-          "eligible": true
-        },
-        {
-          "from": "20000003",
-          "to": "20000007",
-          "medianSeconds": 45.0,
-          "strength": 15,
-          "count": 4,
-          "samplesSeconds": [
-            45.0,
-            45.0,
-            45.0,
-            45.0
-          ],
-          "eligible": true
-        },
-        {
-          "from": "20000009",
-          "to": "20000008",
-          "medianSeconds": 100.0,
-          "strength": 6,
-          "count": 4,
-          "samplesSeconds": [
-            40.0,
-            80.0,
-            120.0,
-            160.0
-          ],
-          "eligible": true
-        }
-      ]
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 15,
-        "d": "回别人 15 次",
-        "x": {
-          "total": 298
-        }
-      }
-    }
-  }
-}
-```
-
-## 189 · cross.lengthCrowd · 长度×人群
+## 145 · cross.lengthCrowd · 长度×人群
 
 本项计算：达标活跃成员按消息数中位数分多/少两组（并列不拆），每组v=总字数÷总条数；个人为自身均长。
 
@@ -20484,7 +17494,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_cross.py:43](../app/measure/metric_cross.py#L43)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_cross.py:9](../app/measure/metric_cross.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -20539,69 +17549,7 @@
 }
 ```
 
-## 190 · cross.titleBehavior · 头衔×行为
-
-本项计算：达标成员按消息身份title是否非空分有/无头衔，两组v为消息总数，x带人数、人均和均长；组规模不同不能只比v。
-
-共享数据：`member_facts`；指标：`cross.cohorts`；指标读数单位：次/比例/秒。
-
-共享公式：成员中位数/头衔/冷场首尾四分位分组及其完整分母
-
-配方操作：`cross:titleBehavior`；实参绑定：`{"mode": "title", "floor": "@active_floor", "seconds": 1800}`。
-
-解读：达标成员按消息身份title是否非空分有/无头衔，两组v为消息总数，x带人数、人均和均长；组规模不同不能只比v。 边界：按观察到的消息行为分组作描述性对比；分组相关性不能解释为关系强弱或因果。
-
-可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
-
-指标实现：[app/measure/metric_cross.py:43](../app/measure/metric_cross.py#L43)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "compare",
-    "row": {
-      "left": {
-        "v": 602,
-        "x": {
-          "people": 2,
-          "messages": 602,
-          "average": 301.0,
-          "charsPerMessage": 10.2,
-          "members": [
-            "20000001",
-            "20000003"
-          ],
-          "label": "有头衔"
-        }
-      }
-    },
-    "facts": {
-      "note": "头衔来自消息里的 title 字段；只比发言够多的人",
-      "sampleFloor": 21
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "minN": 21,
-        "v": 0.2469,
-        "d": "平均 10.9 字（全群 8.7）",
-        "x": {
-          "messages": 298
-        }
-      }
-    }
-  }
-}
-```
-
-## 191 · cross.botHuman · 机器人×人类
+## 146 · cross.botHuman · 机器人×人类
 
 本项计算：在同一报告消息/成员范围内临时保留机器人，再按检测名单划机器人/人类计数；个人为自己占人类消息份额，机器人标不适用。
 
@@ -20615,7 +17563,7 @@
 
 可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
 
-指标实现：[app/measure/metric_cross.py:173](../app/measure/metric_cross.py#L173)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_cross.py:106](../app/measure/metric_cross.py#L106)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -20657,342 +17605,7 @@
 }
 ```
 
-## 192 · cross.deadAirBond · 高低冷场率对比
-
-本项计算：按个人冷场率的高低四分位分组后比较群组读数，保留消息量和成员数；当前没有按关系强弱分组，不能解释为熟人关系造成冷场差异。
-
-共享数据：`member_facts`；指标：`cross.cohorts`；指标读数单位：次/比例/秒。
-
-共享公式：成员中位数/头衔/冷场首尾四分位分组及其完整分母
-
-配方操作：`cross:deadAirBond`；实参绑定：`{"mode": "cold", "floor": "@active_floor", "seconds": "$threshold.cross.dead_air_seconds"}`。
-
-解读：按个人冷场率的高低四分位分组后比较群组读数，保留消息量和成员数；当前没有按关系强弱分组，不能解释为熟人关系造成冷场差异。 边界：按观察到的消息行为分组作描述性对比；分组相关性不能解释为关系强弱或因果。
-
-可调参数：`threshold.cross.dead_air_seconds`、`samples.factor`、`samples.minimum`、`samples.maximum`。
-
-指标实现：[app/measure/metric_cross.py:43](../app/measure/metric_cross.py#L43)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "compare",
-    "row": {
-      "left": {
-        "v": 28.8,
-        "n": 957,
-        "x": {
-          "people": 4,
-          "chances": 957,
-          "cold": 276,
-          "members": [
-            "20000001",
-            "20000002",
-            "20000009",
-            "20000018"
-          ],
-          "label": "最容易冷场的四分之一"
-        }
-      }
-    },
-    "facts": {
-      "note": "实验项：相邻两条消息间隔超过 30 分钟算冷场；按个人比例取首尾各四分之一，不推断关系强弱。",
-      "observations": [
-        {
-          "pid": "20000001",
-          "chances": 298,
-          "cold": 54
-        },
-        {
-          "pid": "20000002",
-          "chances": 326,
-          "cold": 76
-        },
-        {
-          "pid": "20000003",
-          "chances": 304,
-          "cold": 51
-        },
-        {
-          "pid": "20000004",
-          "chances": 332,
-          "cold": 52
-        },
-        {
-          "pid": "20000005",
-          "chances": 300,
-          "cold": 47
-        },
-        {
-          "pid": "20000006",
-          "chances": 259,
-          "cold": 38
-        },
-        {
-          "pid": "20000007",
-          "chances": 261,
-          "cold": 43
-        },
-        {
-          "pid": "20000008",
-          "chances": 231,
-          "cold": 29
-        },
-        {
-          "pid": "20000009",
-          "chances": 223,
-          "cold": 46
-        },
-        {
-          "pid": "20000010",
-          "chances": 224,
-          "cold": 26
-        },
-        {
-          "pid": "20000011",
-          "chances": 238,
-          "cold": 26
-        },
-        {
-          "pid": "20000012",
-          "chances": 233,
-          "cold": 25
-        },
-        {
-          "pid": "20000013",
-          "chances": 158,
-          "cold": 17
-        },
-        {
-          "pid": "20000014",
-          "chances": 203,
-          "cold": 29
-        },
-        {
-          "pid": "20000015",
-          "chances": 40,
-          "cold": 0
-        },
-        {
-          "pid": "20000016",
-          "chances": 43,
-          "cold": 3
-        },
-        {
-          "pid": "20000018",
-          "chances": 110,
-          "cold": 100
-        }
-      ]
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "minN": 21,
-        "v": 18.121,
-        "d": "冷场 54/298 次",
-        "x": {
-          "chance": 298
-        }
-      }
-    }
-  }
-}
-```
-
-## 193 · cross.timeCrowd · 时段×人群
-
-本项计算：按固定7个小时段累计消息并附各段贡献成员；个人取自己最多的时段及次数，不是自动学习人群类型。
-
-共享数据：`member_facts`；指标：`cross.periods`；指标读数单位：次/比例/秒。
-
-共享公式：七时段消息、人群、资源比、主类型份额及个人极值
-
-配方操作：`cross:timeCrowd`；实参绑定：`{"mode": "time"}`。
-
-解读：按固定7个小时段累计消息并附各段贡献成员；个人取自己最多的时段及次数，不是自动学习人群类型。 边界：按观察到的消息行为分组作描述性对比；分组相关性不能解释为关系强弱或因果。
-
-可调参数：无。
-
-指标实现：[app/measure/metric_cross.py:9](../app/measure/metric_cross.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "dist",
-    "row": {
-      "凌晨 0–5": {
-        "v": 873,
-        "x": {
-          "people": 18,
-          "members": [
-            "20000001",
-            "20000002",
-            "20000003",
-            "20000004",
-            "20000005",
-            "20000006",
-            "20000007",
-            "20000008",
-            "20000009",
-            "20000010",
-            "20000011",
-            "20000012",
-            "20000013",
-            "20000014",
-            "20000015",
-            "20000016",
-            "20000017",
-            "20000018"
-          ]
-        }
-      }
-    },
-    "facts": {
-      "note": "按七个时段分桶，看条数与人数的分布"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "v": 157,
-        "d": "傍晚 18–22",
-        "x": {
-          "bucket": "傍晚 18–22",
-          "total": 298
-        }
-      }
-    }
-  }
-}
-```
-
-## 194 · cross.emojiHour · 表情×时段
-
-本项计算：按7时段求(QQ自带表情+商城表情+贴纸)元素次数÷消息数，保留3位小数，不含Unicode emoji；个人取自身该比值最大的非空时段，附该时段样本数。一条多表情可大于1。
-
-共享数据：`member_facts`；指标：`cross.periods`；指标读数单位：次/比例/秒。
-
-共享公式：七时段消息、人群、资源比、主类型份额及个人极值
-
-配方操作：`cross:emojiHour`；实参绑定：`{"mode": "emoji"}`。
-
-解读：按7时段求(QQ自带表情+商城表情+贴纸)元素次数÷消息数，保留3位小数，不含Unicode emoji；个人取自身该比值最大的非空时段，附该时段样本数。一条多表情可大于1。 边界：按观察到的消息行为分组作描述性对比；分组相关性不能解释为关系强弱或因果。
-
-可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
-
-指标实现：[app/measure/metric_cross.py:9](../app/measure/metric_cross.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "dist",
-    "row": {
-      "凌晨 0–5": {
-        "v": 0.065,
-        "n": 873,
-        "x": {
-          "messages": 873,
-          "amount": 57
-        }
-      }
-    },
-    "facts": {
-      "note": "每条消息里平均带几个 QQ 表情、商城表情和贴纸；本实验项不含 Unicode 表情"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "minN": 21,
-        "v": 0.333,
-        "d": "深夜 23 · 0.33 个/条",
-        "x": {
-          "bucket": "深夜 23",
-          "messages": 3
-        }
-      }
-    }
-  }
-}
-```
-
-## 195 · cross.imageHour · 图片×时段
-
-本项计算：按7时段求图片数÷消息数；分子可一条多图，非含图消息占比，个人按自己的时段统计。
-
-共享数据：`member_facts`；指标：`cross.periods`；指标读数单位：次/比例/秒。
-
-共享公式：七时段消息、人群、资源比、主类型份额及个人极值
-
-配方操作：`cross:imageHour`；实参绑定：`{"mode": "image"}`。
-
-解读：按7时段求图片数÷消息数；分子可一条多图，非含图消息占比，个人按自己的时段统计。 边界：按观察到的消息行为分组作描述性对比；分组相关性不能解释为关系强弱或因果。
-
-可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
-
-指标实现：[app/measure/metric_cross.py:9](../app/measure/metric_cross.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "dist",
-    "row": {
-      "凌晨 0–5": {
-        "v": 0.008,
-        "n": 873,
-        "x": {
-          "messages": 873,
-          "amount": 7
-        }
-      }
-    },
-    "facts": {
-      "note": "每条消息里平均带几张图"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "minN": 21,
-        "v": 0.333,
-        "d": "深夜 23 · 0.33 张/条",
-        "x": {
-          "bucket": "深夜 23",
-          "messages": 3
-        }
-      }
-    }
-  }
-}
-```
-
-## 196 · cross.repeatNet · 复读×人群
+## 147 · cross.repeatNet · 复读×人群
 
 本项计算：配方 cross.repeatNet 引用共享指标 repeat.coParticipation；数据集 repeat_facts。公式：同一复读事件每位成员计一次，每对不同成员共同参与计一次。操作：network。参数：{}。节点数和边权的含义不同；展示应限制可见节点。
 
@@ -21006,7 +17619,7 @@
 
 可调参数：`repeat.window_seconds`、`repeat.max_skipped`、`repeat.min_chars`、`repeat.max_chars`、`repeat.min_event_count`。
 
-指标实现：[app/measure/metrics.py:161](../app/measure/metrics.py#L161)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metrics.py:141](../app/measure/metrics.py#L141)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -21033,82 +17646,7 @@
 }
 ```
 
-## 197 · cross.typeHour · 类型×时段
-
-本项计算：7时段各计标准消息类型，输出该段最常见类型的百分比，x带主类型和消息数；个人为自己的最高类型份额时段。
-
-共享数据：`member_facts`；指标：`cross.periods`；指标读数单位：次/比例/秒。
-
-共享公式：七时段消息、人群、资源比、主类型份额及个人极值
-
-配方操作：`cross:typeHour`；实参绑定：`{"mode": "type"}`。
-
-解读：7时段各计标准消息类型，输出该段最常见类型的百分比，x带主类型和消息数；个人为自己的最高类型份额时段。 边界：按观察到的消息行为分组作描述性对比；分组相关性不能解释为关系强弱或因果。
-
-可调参数：`samples.factor`、`samples.minimum`、`samples.maximum`。
-
-指标实现：[app/measure/metric_cross.py:9](../app/measure/metric_cross.py#L9)；配方声明：[recipes.py](../app/declare/recipes.py)。
-
-合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
-
-```json
-{
-  "main": {
-    "subject": "group",
-    "shape": "dist",
-    "row": {
-      "凌晨 0–5": {
-        "v": 93.7,
-        "n": 873,
-        "x": {
-          "messages": 873,
-          "top": "text",
-          "counts": [
-            {
-              "kind": "face",
-              "count": 44
-            },
-            {
-              "kind": "image",
-              "count": 7
-            },
-            {
-              "kind": "sticker",
-              "count": 4
-            },
-            {
-              "kind": "text",
-              "count": 818
-            }
-          ]
-        }
-      }
-    },
-    "facts": {
-      "note": "每个时段里占比最高的消息类型；保留所有类型的完整计数"
-    }
-  },
-  "personal": {
-    "subject": "person",
-    "shape": "person",
-    "row": {
-      "20000001": {
-        "n": 298,
-        "minN": 21,
-        "v": 96.552,
-        "d": "早上 6–8 · text 占 96.6%",
-        "x": {
-          "bucket": "早上 6–8",
-          "top": "text",
-          "messages": 29
-        }
-      }
-    }
-  }
-}
-```
-
-## 198 · qa.seqGap · seq 缺口
+## 148 · qa.seqGap · seq 缺口
 
 本项计算：所有原始可用整数seq取[min,max]，缺号=区间长度−不同seq数；缺口占比=缺号÷区间长度，不等于真实丢消息数量。
 
@@ -21173,7 +17711,7 @@
 }
 ```
 
-## 199 · qa.emptyRef · 空引用
+## 149 · qa.emptyRef · 空引用
 
 本项计算：在整份导出的消息ID集合中检查引用是否存在；报告时间/成员筛选不制造假缺失。引用无ID和ID无法找到分别记录，只能提示导出内不可定位。
 
@@ -21238,7 +17776,7 @@
 }
 ```
 
-## 200 · qa.cardParse · 卡片解析失败
+## 150 · qa.cardParse · 卡片解析失败
 
 本项计算：原始标准类型为card的消息中，存在标题或URL视为可解析；解析率=有字段条数÷卡片条数，不校验全部卡片内容。
 
@@ -21303,7 +17841,7 @@
 }
 ```
 
-## 201 · qa.missingField · 字段缺失
+## 151 · qa.missingField · 字段缺失
 
 本项计算：扫描原始消息的seq/正文/发送者/资源等字段，输出缺失或空值次数；不同字段的适用分母需要看详情标签。
 
@@ -21368,7 +17906,7 @@
 }
 ```
 
-## 202 · qa.videoDuration · 视频时长全 0
+## 152 · qa.videoDuration · 视频时长全 0
 
 本项计算：逐个读取视频资源的duration字段，统计缺失、零时长与有效时长；不把视频subtype误作时长，不据此推断真实播放情况。
 
@@ -21434,7 +17972,7 @@
 }
 ```
 
-## 203 · qa.systemShare · 系统消息占比
+## 153 · qa.systemShare · 系统消息占比
 
 本项计算：原始消息is_system计数÷原始总消息数，列系统数/总数/比例；不受娱乐榜单过滤后分母替代。
 

@@ -151,7 +151,7 @@
     if(!p.left || !p.right){empty(parent);return;}var grid=E('div','compare-grid');['left','right'].forEach(function(side){var row=p[side],card=E('div','compare-side '+side);A(card,small(row.label || row.name || (side==='left'?'前侧':'后侧')),E('strong','',value(row)));if(row.state)A(card,small(stateLabel(row),'state'));if(opt.showDetails!==false)detail(card,row,cfg.fields);if(row.rows)row.rows.forEach(function(pair){A(card,small((pair.fromName || '')+' → '+(pair.toName || '')+' '+value(pair)));});A(grid,card);});A(parent,grid);if(p.delta)A(parent,small(p.delta,'compare-delta'));if(p.transitions)pairs({transitions:p.transitions},parent,cfg,opt);
   }
   function renderData(p,parent,cfg,opt){
-    var env={avatar:avatar,avatarUrl:function(key){return stage.avatarUrl(key);},detail:function(node,row,keys){if(opt.showDetails!==false)detail(node,row,keys);},name:function(pid){var member=data.roster.find(function(m){return m.pid===pid;});return member?member.name:S(pid);}};
+    var env={sticker:function(key){return ((data.media||{}).images||{})[key]||'';},avatar:avatar,avatarUrl:function(key){return stage.avatarUrl(key);},detail:function(node,row,keys){if(opt.showDetails!==false)detail(node,row,keys);},name:function(pid){var member=data.roster.find(function(m){return m.pid===pid;});return member?member.name:S(pid);}};
     if(window.STANDARD_CHARTS && window.STANDARD_CHARTS.render(p,parent,cfg,opt,env)){
       if(opt.showDetails!==false){
         var all=rows(p).filter(function(r){return !r.state;}),isRank=p.prim==='rank'||p.prim==='person',shown=Math.max(1,Math.round(Number(opt.visibleCount)||(parent.closest('.slot')?3:6)));

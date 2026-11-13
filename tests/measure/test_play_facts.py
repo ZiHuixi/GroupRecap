@@ -37,22 +37,6 @@ def test_undercover_uses_speech_and_word_samples_without_positional_shift(tmp_pa
     assert again["measures"] == snapshot["measures"]
 
 
-def test_sticker_pool_keeps_full_tokens_and_sender_evidence_under_privacy(tmp_path):
-    tokens = ["f%031d" % index for index in range(25)]
-    messages = [message(index+1, "10001", "2026-02-01T12:00:00", image_element("sticker", md5=token))
-                for index, token in enumerate(tokens)]
-    messages.append(message(26, "10002", "2026-02-01T13:00:00", image_element("sticker", md5=tokens[0])))
-    snapshot = session_for(tmp_path, messages, {}).run("stickers", item_ids=["play.stickerCup"])
-    output = snapshot["measures"]["play.stickerCup"]
-    assert len(output["main"]["rows"]) == 25
-    assert output["personal"]["rows"]["10001"]["x"]["token"] == tokens[0]
-    assert output["main"]["rows"][tokens[0]]["x"]["senders"] == [{"pid": "10001", "count": 1}, {"pid": "10002", "count": 1}]
-    before = deepcopy(snapshot)
-    shared = apply_analysis_privacy(snapshot, PrivacyPolicy.from_mode("public"), schemas_for_analysis(snapshot))
-    assert "10001" not in str(shared["measures"])
-    rows = blocks(shared, items=["play.stickerCup"])["blocks"]["play.stickerCup"]["main"]["rows"]
-    assert rows[0]["topSenderName"].startswith("群友")
-    assert snapshot == before
 
 
 def test_mbti_retains_axes_cutoffs_and_distinguishes_small_cohorts(tmp_path):

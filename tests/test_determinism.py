@@ -100,5 +100,5 @@ def test_数据包覆盖全部当前配方():
     if not REPORT.exists():
         pytest.skip("数据包不在")
     data = json.loads(REPORT.read_text(encoding="utf-8"))
-    assert len(data["results"]) == 203
+    assert len(data["results"]) == 153
     assert all(row["status"] == "ok" for row in data["results"].values())

@@ -351,81 +351,6 @@ window.STANDARD_ADAPTATIONS = {
     },
     "story": "按自然年月统计消息数，跨年不合并"
   },
-  "time.allNight::main": {
-    "title": "熬夜代价",
-    "description": "熬夜的第二天是不是话变少了",
-    "domain": "时间作息",
-    "view": "comparison",
-    "prim": "compare",
-    "subject": "group",
-    "fields": [],
-    "format": {
-      "unit": "条"
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "熬夜的第二天是不是话变少了"
-  },
-  "time.allNight::personal": {
-    "title": "熬夜代价",
-    "description": "熬夜的第二天是不是话变少了",
-    "domain": "时间作息",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "nights",
-      "after",
-      "before"
-    ],
-    "format": {
-      "unit": "条"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "熬夜的第二天是不是话变少了"
-  },
-  "time.drift::main": {
-    "title": "月度作息漂移",
-    "description": "每月作息分布和上个月差多远",
-    "domain": "时间作息",
-    "view": "trend",
-    "prim": "series",
-    "subject": "group",
-    "fields": [],
-    "format": {
-      "unit": ""
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "每月作息分布和上个月差多远"
-  },
-  "time.drift::personal": {
-    "title": "月度作息漂移",
-    "description": "每月作息分布和上个月差多远",
-    "domain": "时间作息",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "months",
-      "worst"
-    ],
-    "format": {
-      "unit": ""
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "每月作息分布和上个月差多远"
-  },
   "time.early::main": {
     "title": "清晨份额",
     "description": "5–8 点发言占比，看谁起得早",
@@ -653,23 +578,6 @@ window.STANDARD_ADAPTATIONS = {
       "filter": "nonzero"
     },
     "story": "谁最爱撤回"
-  },
-  "msg.lengthDist::main": {
-    "title": "长度分布",
-    "description": "他的消息长度分布和全群差多远（KS 距离）",
-    "domain": "消息行为",
-    "view": "vector",
-    "prim": "rank",
-    "subject": "person",
-    "fields": [],
-    "format": {
-      "unit": ""
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "nonzero"
-    },
-    "story": "他的消息长度分布和全群差多远（KS 距离）"
   },
   "msg.lengthHour::main": {
     "title": "每小时句长",
@@ -974,56 +882,6 @@ window.STANDARD_ADAPTATIONS = {
     },
     "story": "两个人互相回复的比例是否对等"
   },
-  "social.arrow::main": {
-    "title": "纯单箭头",
-    "description": "只有 A 找 B、B 从不找 A 的配对",
-    "domain": "社交网络",
-    "view": "pairs",
-    "prim": "pairs",
-    "subject": "group",
-    "fields": [
-      "a",
-      "b"
-    ],
-    "format": {
-      "unit": "次",
-      "references": [
-        [
-          "a",
-          "a_name"
-        ],
-        [
-          "b",
-          "b_name"
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "只有 A 找 B、B 从不找 A 的配对"
-  },
-  "social.arrow::personal": {
-    "title": "纯单箭头",
-    "description": "只有 A 找 B、B 从不找 A 的配对",
-    "domain": "社交网络",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "target",
-      "targetName"
-    ],
-    "format": {
-      "unit": "次"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "只有 A 找 B、B 从不找 A 的配对"
-  },
   "social.repeatFaction::main": {
     "title": "复读派系",
     "description": "一起复读同一句的人构成小圈子",
@@ -1169,43 +1027,6 @@ window.STANDARD_ADAPTATIONS = {
       }
     },
     "story": "只跟一两个人说话的人"
-  },
-  "social.bridge::main": {
-    "title": "桥接者",
-    "description": "连接两个圈子的人是谁",
-    "domain": "社交网络",
-    "view": "ranking",
-    "prim": "rank",
-    "subject": "person",
-    "fields": [],
-    "format": {
-      "unit": ""
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "nonzero"
-    },
-    "story": "连接两个圈子的人是谁"
-  },
-  "social.community::main": {
-    "title": "小团体",
-    "description": "用标签传播把群切成几个圈子",
-    "domain": "社交网络",
-    "view": "community",
-    "prim": "graph",
-    "subject": "group",
-    "fields": [
-      "members"
-    ],
-    "format": {
-      "unit": "",
-      "nodes": "community"
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "用标签传播把群切成几个圈子"
   },
   "rel.ignored::main": {
     "title": "被点名后没开口",
@@ -1416,64 +1237,6 @@ window.STANDARD_ADAPTATIONS = {
     },
     "story": "同时考虑互动量和方向偏差，并列出双向次数"
   },
-  "rel.intimate::main": {
-    "title": "快速接话搭档",
-    "description": "相邻短间隔交替发言的搭档，不保证在互相对话",
-    "domain": "关系情感",
-    "view": "pairs",
-    "prim": "pairs",
-    "subject": "group",
-    "fields": [
-      "a",
-      "b"
-    ],
-    "format": {
-      "unit": "次",
-      "references": [
-        [
-          "a",
-          "a_name"
-        ],
-        [
-          "b",
-          "b_name"
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all",
-      "top": 20
-    },
-    "story": "相邻短间隔交替发言的搭档，不保证在互相对话"
-  },
-  "rel.intimate::personal": {
-    "title": "快速接话搭档",
-    "description": "相邻短间隔交替发言的搭档，不保证在互相对话",
-    "domain": "关系情感",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "partner",
-      "total"
-    ],
-    "format": {
-      "unit": "次",
-      "references": [
-        [
-          "partner",
-          "partnerName"
-        ]
-      ],
-      "partnerVerb": "交替"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "相邻短间隔交替发言的搭档，不保证在互相对话"
-  },
   "rel.interact::main": {
     "title": "最常互动的搭档",
     "description": "拍戳等明确动作的双方合计次数",
@@ -1531,97 +1294,6 @@ window.STANDARD_ADAPTATIONS = {
       "filter": "all"
     },
     "story": "拍戳等明确动作的双方合计次数"
-  },
-  "rel.hobby::main": {
-    "title": "同好配对",
-    "description": "表情/链接/话题偏好最像的一对",
-    "domain": "关系情感",
-    "view": "pairs",
-    "prim": "pairs",
-    "subject": "group",
-    "fields": [
-      "from",
-      "to",
-      "sharedPids",
-      "sharedCount"
-    ],
-    "format": {
-      "unit": "",
-      "references": [
-        [
-          "from",
-          "fromName"
-        ],
-        [
-          "to",
-          "toName"
-        ]
-      ],
-      "listReferences": [
-        [
-          "sharedPids",
-          "shared",
-          5
-        ]
-      ],
-      "details": [
-        [
-          "sharedCount",
-          {
-            "unit": " 个共同对象"
-          }
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "表情/链接/话题偏好最像的一对"
-  },
-  "rel.hobby::personal": {
-    "title": "同好配对",
-    "description": "表情/链接/话题偏好最像的一对",
-    "domain": "关系情感",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "with"
-    ],
-    "format": {
-      "unit": "",
-      "references": [
-        [
-          "with",
-          "withName"
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "表情/链接/话题偏好最像的一对"
-  },
-  "rel.cold::main": {
-    "title": "冷落者",
-    "description": "发言很多但几乎没人回复的人",
-    "domain": "关系情感",
-    "view": "ranking",
-    "prim": "rank",
-    "subject": "person",
-    "fields": [
-      "count"
-    ],
-    "format": {
-      "unit": ""
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "nonzero"
-    },
-    "story": "发言很多但几乎没人回复的人"
   },
   "word.density::main": {
     "title": "分词率实验",
@@ -1774,50 +1446,6 @@ window.STANDARD_ADAPTATIONS = {
       "filter": "all"
     },
     "story": "用不用句号、几个感叹号，分成几种人"
-  },
-  "word.emojiPos::main": {
-    "title": "表情位置三态",
-    "description": "表情放句首/句中/句尾的偏好",
-    "domain": "语言文本",
-    "view": "composition",
-    "prim": "dist",
-    "subject": "group",
-    "fields": [],
-    "format": {
-      "unit": "条",
-      "share": true,
-      "order": [
-        "单独",
-        "句尾",
-        "句中"
-      ]
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "表情放句首/句中/句尾的偏好"
-  },
-  "word.emojiPos::personal": {
-    "title": "表情位置三态",
-    "description": "表情放句首/句中/句尾的偏好",
-    "domain": "语言文本",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "pos",
-      "total",
-      "kinds"
-    ],
-    "format": {
-      "unit": "条"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "表情放句首/句中/句尾的偏好"
   },
   "word.pairs::main": {
     "title": "拼词建议",
@@ -2124,60 +1752,6 @@ window.STANDARD_ADAPTATIONS = {
     },
     "story": "上个月聊的词这个月还在不在"
   },
-  "topic.sentiment::main": {
-    "title": "情绪倾向",
-    "description": "按月看整体情绪正负变化",
-    "domain": "话题语义",
-    "view": "trend",
-    "prim": "series",
-    "subject": "group",
-    "fields": [
-      "positive",
-      "negative"
-    ],
-    "format": {
-      "unit": "%",
-      "details": [
-        [
-          "positive",
-          {
-            "unit": "正词"
-          }
-        ],
-        [
-          "negative",
-          {
-            "unit": "负词"
-          }
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "按月看整体情绪正负变化"
-  },
-  "topic.sentiment::personal": {
-    "title": "情绪倾向",
-    "description": "按月看整体情绪正负变化",
-    "domain": "话题语义",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "positive",
-      "negative"
-    ],
-    "format": {
-      "unit": "%"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "按月看整体情绪正负变化"
-  },
   "topic.linkType::main": {
     "title": "链接内容类型",
     "description": "分享的链接是视频/文章/代码仓库",
@@ -2215,23 +1789,6 @@ window.STANDARD_ADAPTATIONS = {
       "filter": "all"
     },
     "story": "分享的链接是视频/文章/代码仓库"
-  },
-  "topic.cluster::main": {
-    "title": "上下文话题聚类",
-    "description": "把消息按话题自动聚成几堆",
-    "domain": "话题语义",
-    "view": "network",
-    "prim": "graph",
-    "subject": "group",
-    "fields": [],
-    "format": {
-      "unit": ""
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "把消息按话题自动聚成几堆"
   },
   "media.hotImage::main": {
     "title": "全群最热图片",
@@ -2371,46 +1928,6 @@ window.STANDARD_ADAPTATIONS = {
     },
     "story": "链接都指向哪些域名"
   },
-  "media.biggest::main": {
-    "title": "最大的图",
-    "description": "单张图体积最大的是哪张、谁发的",
-    "domain": "媒体文件",
-    "view": "record",
-    "prim": "record",
-    "subject": "group",
-    "fields": [
-      "ts",
-      "filename"
-    ],
-    "format": {
-      "unit": "MB",
-      "style": "bytes"
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "单张图体积最大的是哪张、谁发的"
-  },
-  "media.biggest::personal": {
-    "title": "最大的图",
-    "description": "单张图体积最大的是哪张、谁发的",
-    "domain": "媒体文件",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "size"
-    ],
-    "format": {
-      "unit": "MB"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "单张图体积最大的是哪张、谁发的"
-  },
   "media.dedup::main": {
     "title": "图片去重账本",
     "description": "发了多少张图、去重后多少张、重复率",
@@ -2443,25 +1960,6 @@ window.STANDARD_ADAPTATIONS = {
       "filter": "all"
     },
     "story": "发了多少张图、去重后多少张、重复率"
-  },
-  "media.shareTitles::main": {
-    "title": "分享内容考古",
-    "description": "被分享最多的标题是什么",
-    "domain": "媒体文件",
-    "view": "cloud",
-    "prim": "cloud",
-    "subject": "group",
-    "fields": [
-      "word"
-    ],
-    "format": {
-      "unit": "次"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "nonzero"
-    },
-    "story": "被分享最多的标题是什么"
   },
   "media.imageCount::main": {
     "title": "按图片张数",
@@ -2610,55 +2108,6 @@ window.STANDARD_ADAPTATIONS = {
     },
     "story": "QQ 自带表情 / 商城表情 / 表情包 / Unicode 表情符号，四类各多少条、多少人、多少种"
   },
-  "emote.mix::main": {
-    "title": "四类构成比",
-    "description": "四类各占表情总量的百分之几",
-    "domain": "表情总览",
-    "view": "composition",
-    "prim": "dist",
-    "subject": "group",
-    "fields": [],
-    "format": {
-      "unit": "次",
-      "share": true,
-      "order": [
-        "face",
-        "market",
-        "sticker",
-        "emoji",
-        "QQ 自带表情",
-        "商城表情",
-        "表情包",
-        "Unicode emoji"
-      ]
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "四类各占表情总量的百分之几"
-  },
-  "emote.mix::personal": {
-    "title": "四类构成比",
-    "description": "四类各占表情总量的百分之几",
-    "domain": "表情总览",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "kind",
-      "total",
-      "kinds"
-    ],
-    "format": {
-      "unit": "次"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "四类各占表情总量的百分之几"
-  },
   "emote.count::main": {
     "title": "按表情总数",
     "description": "把四类加起来，谁发得最多",
@@ -2675,130 +2124,6 @@ window.STANDARD_ADAPTATIONS = {
       "filter": "nonzero"
     },
     "story": "把四类加起来，谁发得最多"
-  },
-  "emote.people::main": {
-    "title": "四类渗透率",
-    "description": "每一类各有百分之几的人用过",
-    "domain": "表情总览",
-    "view": "composition",
-    "prim": "dist",
-    "subject": "group",
-    "fields": [
-      "share"
-    ],
-    "format": {
-      "unit": "人",
-      "details": [
-        [
-          "share",
-          {
-            "style": "percent"
-          }
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "每一类各有百分之几的人用过"
-  },
-  "emote.people::personal": {
-    "title": "四类渗透率",
-    "description": "每一类各有百分之几的人用过",
-    "domain": "表情总览",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "kinds"
-    ],
-    "format": {
-      "unit": "类"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "每一类各有百分之几的人用过"
-  },
-  "emote.bare::main": {
-    "title": "裸表情率",
-    "description": "只发表情、一个字不打的消息占多少",
-    "domain": "表情总览",
-    "view": "stat",
-    "prim": "stat",
-    "subject": "group",
-    "fields": [
-      "people",
-      "share"
-    ],
-    "format": {
-      "unit": "条",
-      "details": [
-        [
-          "people",
-          {
-            "unit": " 人"
-          }
-        ],
-        [
-          "share",
-          {
-            "style": "percent"
-          }
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "只发表情、一个字不打的消息占多少"
-  },
-  "emote.multi::main": {
-    "title": "多表情消息",
-    "description": "一条消息里塞了几个表情",
-    "domain": "表情总览",
-    "view": "composition",
-    "prim": "dist",
-    "subject": "group",
-    "fields": [],
-    "format": {
-      "unit": "条",
-      "share": true,
-      "order": [
-        "repeat",
-        "mix",
-        "同一个表情重复",
-        "不同表情混搭"
-      ]
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "一条消息里塞了几个表情"
-  },
-  "emote.multi::personal": {
-    "title": "多表情消息",
-    "description": "一条消息里塞了几个表情",
-    "domain": "表情总览",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "messages",
-      "emoji"
-    ],
-    "format": {
-      "unit": "条"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "一条消息里塞了几个表情"
   },
   "emote.byHour::main": {
     "title": "表情分时",
@@ -3054,100 +2379,6 @@ window.STANDARD_ADAPTATIONS = {
     },
     "story": "哪个小黄脸用得最多"
   },
-  "face.mood::main": {
-    "title": "自带表情情绪",
-    "description": "按哭/笑/怒/惊/爱 5 类情绪分",
-    "domain": "QQ 自带表情",
-    "view": "composition",
-    "prim": "dist",
-    "subject": "group",
-    "fields": [],
-    "format": {
-      "unit": "次",
-      "order": [
-        "哭",
-        "笑",
-        "怒",
-        "惊",
-        "爱",
-        "赞",
-        "惨",
-        "其他"
-      ],
-      "share": true
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "按哭/笑/怒/惊/爱 5 类情绪分"
-  },
-  "face.mood::personal": {
-    "title": "自带表情情绪",
-    "description": "按哭/笑/怒/惊/爱 5 类情绪分",
-    "domain": "QQ 自带表情",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "mood",
-      "total"
-    ],
-    "format": {
-      "unit": "次"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "按哭/笑/怒/惊/爱 5 类情绪分"
-  },
-  "face.diversity::main": {
-    "title": "自带表情多样性",
-    "description": "用过几种小黄脸，是不是只反复用那两三个",
-    "domain": "QQ 自带表情",
-    "view": "histogram",
-    "prim": "dist",
-    "subject": "group",
-    "fields": [],
-    "format": {
-      "unit": "次",
-      "order": [
-        "top3",
-        "next7",
-        "rest",
-        "前 3 名",
-        "4–10 名",
-        "11 名以后"
-      ],
-      "share": true
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "用过几种小黄脸，是不是只反复用那两三个"
-  },
-  "face.diversity::personal": {
-    "title": "自带表情多样性",
-    "description": "用过几种小黄脸，是不是只反复用那两三个",
-    "domain": "QQ 自带表情",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "distinct",
-      "total"
-    ],
-    "format": {
-      "unit": "比特"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "用过几种小黄脸，是不是只反复用那两三个"
-  },
   "market.count::main": {
     "title": "按商城表情次数",
     "description": "谁发的商城表情最多",
@@ -3164,94 +2395,6 @@ window.STANDARD_ADAPTATIONS = {
       "filter": "nonzero"
     },
     "story": "谁发的商城表情最多"
-  },
-  "market.top::main": {
-    "title": "最常用商城表情",
-    "description": "哪个商城表情用得最多",
-    "domain": "商城表情",
-    "view": "glyphs",
-    "prim": "rank",
-    "subject": "group",
-    "fields": [
-      "users"
-    ],
-    "format": {
-      "unit": "次",
-      "details": [
-        [
-          "users",
-          {
-            "unit": " 人用过"
-          }
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "nonzero"
-    },
-    "story": "哪个商城表情用得最多"
-  },
-  "market.top::personal": {
-    "title": "最常用商城表情",
-    "description": "哪个商城表情用得最多",
-    "domain": "商城表情",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "distinct"
-    ],
-    "format": {
-      "unit": "次"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "哪个商城表情用得最多"
-  },
-  "market.package::main": {
-    "title": "商城表情出处",
-    "description": "这些商城表情都来自哪些表情包",
-    "domain": "商城表情",
-    "view": "histogram",
-    "prim": "dist",
-    "subject": "group",
-    "fields": [
-      "package",
-      "distinct"
-    ],
-    "format": {
-      "unit": "次",
-      "share": true
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "这些商城表情都来自哪些表情包"
-  },
-  "market.package::personal": {
-    "title": "商城表情出处",
-    "description": "这些商城表情都来自哪些表情包",
-    "domain": "商城表情",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "package",
-      "packages",
-      "total"
-    ],
-    "format": {
-      "unit": "次"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "这些商城表情都来自哪些表情包"
   },
   "pack.count::main": {
     "title": "按表情包发送次数",
@@ -3305,7 +2448,7 @@ window.STANDARD_ADAPTATIONS = {
   },
   "pack.people::main": {
     "title": "每人库存",
-    "description": "谁收藏的表情包最多",
+    "description": "谁用过的不同表情包最多",
     "domain": "表情包",
     "view": "ranking",
     "prim": "rank",
@@ -3318,7 +2461,7 @@ window.STANDARD_ADAPTATIONS = {
       "rank": "desc",
       "filter": "nonzero"
     },
-    "story": "谁收藏的表情包最多"
+    "story": "谁用过的不同表情包最多"
   },
   "pack.top::main": {
     "title": "最热表情包",
@@ -3394,8 +2537,8 @@ window.STANDARD_ADAPTATIONS = {
     "story": "谁手里那些只有自己在用的表情包最多"
   },
   "pack.spread::main": {
-    "title": "表情包传播链",
-    "description": "第一个人用过之后，隔多久第二个人才跟用",
+    "title": "表情包先后使用",
+    "description": "报告内最早观测使用者之后，隔多久观测到第二人使用；不证明传播",
     "domain": "表情包",
     "view": "pairs",
     "prim": "pairs",
@@ -3434,11 +2577,11 @@ window.STANDARD_ADAPTATIONS = {
       "filter": "all",
       "top": 20
     },
-    "story": "第一个人用过之后，隔多久第二个人才跟用"
+    "story": "报告内最早观测使用者之后，隔多久观测到第二人使用；不证明传播"
   },
   "pack.spread::personal": {
-    "title": "表情包传播链",
-    "description": "第一个人用过之后，隔多久第二个人才跟用",
+    "title": "表情包先后使用",
+    "description": "报告内最早观测使用者之后，隔多久观测到第二人使用；不证明传播",
     "domain": "表情包",
     "view": "profile",
     "prim": "person",
@@ -3456,7 +2599,7 @@ window.STANDARD_ADAPTATIONS = {
       "rank": "desc",
       "filter": "all"
     },
-    "story": "第一个人用过之后，隔多久第二个人才跟用"
+    "story": "报告内最早观测使用者之后，隔多久观测到第二人使用；不证明传播"
   },
   "pack.density::main": {
     "title": "表情包密度",
@@ -3686,51 +2829,6 @@ window.STANDARD_ADAPTATIONS = {
     },
     "story": "按 Unicode 字形分组，不推断发言者情绪"
   },
-  "emoji.diversity::main": {
-    "title": "emoji 多样性",
-    "description": "用过多少种 emoji、集中度如何",
-    "domain": "Unicode 表情",
-    "view": "histogram",
-    "prim": "dist",
-    "subject": "group",
-    "fields": [],
-    "format": {
-      "unit": "次",
-      "order": [
-        "top10",
-        "next20",
-        "rest",
-        "前 10 名",
-        "11–30 名"
-      ],
-      "share": true
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "用过多少种 emoji、集中度如何"
-  },
-  "emoji.diversity::personal": {
-    "title": "emoji 多样性",
-    "description": "用过多少种 emoji、集中度如何",
-    "domain": "Unicode 表情",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "distinct",
-      "total"
-    ],
-    "format": {
-      "unit": "比特"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "用过多少种 emoji、集中度如何"
-  },
   "meme.hot::main": {
     "title": "梗榜",
     "description": "全群公认的梗，按出现次数排",
@@ -3863,121 +2961,6 @@ window.STANDARD_ADAPTATIONS = {
       "filter": "all"
     },
     "story": "被复读最多的那句话"
-  },
-  "meme.chain::main": {
-    "title": "接龙榜",
-    "description": "接龙事件最多的是哪一段",
-    "domain": "梗文化",
-    "view": "memes",
-    "prim": "rank",
-    "subject": "group",
-    "fields": [
-      "text",
-      "senders",
-      "durationSeconds",
-      "ts",
-      "initiator"
-    ],
-    "format": {
-      "unit": "条",
-      "references": [
-        [
-          "initiator",
-          "initiatorName"
-        ]
-      ],
-      "details": [
-        [
-          "senders",
-          {
-            "unit": " 人"
-          }
-        ],
-        [
-          "durationSeconds",
-          {
-            "scale": 0.016666666666666666,
-            "digits": 0,
-            "unit": " 分钟",
-            "prefix": "持续 "
-          }
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "nonzero"
-    },
-    "story": "接龙事件最多的是哪一段"
-  },
-  "meme.chain::personal": {
-    "title": "接龙榜",
-    "description": "接龙事件最多的是哪一段",
-    "domain": "梗文化",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "segments",
-      "best"
-    ],
-    "format": {
-      "unit": "段"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "接龙事件最多的是哪一段"
-  },
-  "meme.short::main": {
-    "title": "短梗通道",
-    "description": "2–4 字、词典里没有但用法固定的词",
-    "domain": "梗文化",
-    "view": "memes",
-    "prim": "rank",
-    "subject": "group",
-    "fields": [
-      "senders",
-      "inDict"
-    ],
-    "format": {
-      "unit": "次",
-      "details": [
-        [
-          "senders",
-          {
-            "unit": " 人用过"
-          }
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "nonzero",
-      "top": 30
-    },
-    "story": "2–4 字、词典里没有但用法固定的词"
-  },
-  "meme.short::personal": {
-    "title": "短梗通道",
-    "description": "2–4 字、词典里没有但用法固定的词",
-    "domain": "梗文化",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "text",
-      "candidates"
-    ],
-    "format": {
-      "unit": "次"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "2–4 字、词典里没有但用法固定的词"
   },
   "meme.numeric::main": {
     "title": "纯数字串",
@@ -4163,23 +3146,6 @@ window.STANDARD_ADAPTATIONS = {
     },
     "story": "数字串的统计明细"
   },
-  "person.ghost::main": {
-    "title": "装死者",
-    "description": "加群了但几乎不说话的人",
-    "domain": "行为画像",
-    "view": "ranking",
-    "prim": "rank",
-    "subject": "person",
-    "fields": [],
-    "format": {
-      "unit": "次"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "nonzero"
-    },
-    "story": "加群了但几乎不说话的人"
-  },
   "person.roster::main": {
     "title": "成员名册",
     "description": "每个成员的名字、号、发言量、首次出现",
@@ -4302,26 +3268,6 @@ window.STANDARD_ADAPTATIONS = {
     },
     "story": "成员和头像的对应关系"
   },
-  "person.air::main": {
-    "title": "空气人",
-    "description": "在群里但完全没存在感的人",
-    "domain": "行为画像",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "count",
-      "days"
-    ],
-    "format": {
-      "unit": ""
-    },
-    "rule": {
-      "rank": "asc",
-      "filter": "nonzero"
-    },
-    "story": "在群里但完全没存在感的人"
-  },
   "life.silence::main": {
     "title": "沉默期",
     "description": "连续多少天没人说话，最长一次多久",
@@ -4410,49 +3356,6 @@ window.STANDARD_ADAPTATIONS = {
       "filter": "all"
     },
     "story": "沉默很久之后谁第一个把群救活"
-  },
-  "life.cohort::main": {
-    "title": "老人 vs 新人",
-    "description": "建群就在的人和后来加入的人，行为差多少",
-    "domain": "生命周期",
-    "view": "comparison",
-    "prim": "compare",
-    "subject": "group",
-    "fields": [
-      "people",
-      "average",
-      "averageChars",
-      "nightShare"
-    ],
-    "format": {
-      "unit": "条"
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "建群就在的人和后来加入的人，行为差多少"
-  },
-  "life.cohort::personal": {
-    "title": "老人 vs 新人",
-    "description": "建群就在的人和后来加入的人，行为差多少",
-    "domain": "生命周期",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "mine",
-      "cohort",
-      "people"
-    ],
-    "format": {
-      "unit": "%"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "建群就在的人和后来加入的人，行为差多少"
   },
   "life.curve::main": {
     "title": "活跃度曲线",
@@ -4713,47 +3616,6 @@ window.STANDARD_ADAPTATIONS = {
     },
     "story": "按月看人数，不看条数"
   },
-  "life.phase::main": {
-    "title": "生命阶段拐点",
-    "description": "群的活跃度有没有明显的阶段性转折",
-    "domain": "生命周期",
-    "view": "trend",
-    "prim": "series",
-    "subject": "group",
-    "fields": [
-      "change",
-      "turning"
-    ],
-    "format": {
-      "unit": "条"
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "群的活跃度有没有明显的阶段性转折"
-  },
-  "life.phase::personal": {
-    "title": "生命阶段拐点",
-    "description": "群的活跃度有没有明显的阶段性转折",
-    "domain": "生命周期",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "from",
-      "to",
-      "months"
-    ],
-    "format": {
-      "unit": "%"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "群的活跃度有没有明显的阶段性转折"
-  },
   "rec.longest::main": {
     "title": "最长一条",
     "description": "全年最长的一条消息",
@@ -4952,30 +3814,6 @@ window.STANDARD_ADAPTATIONS = {
     },
     "story": "被发过最多遍的同一段文字"
   },
-  "rec.emojiBomb::main": {
-    "title": "表情轰炸",
-    "description": "一条消息里表情最多的",
-    "domain": "极端纪录",
-    "view": "ranking",
-    "prim": "rank",
-    "subject": "person",
-    "fields": [],
-    "format": {
-      "unit": "个",
-      "factReferences": [
-        [
-          "best",
-          "pid",
-          "who"
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "nonzero"
-    },
-    "story": "一条消息里表情最多的"
-  },
   "rec.imageBurst::main": {
     "title": "一分钟发图纪录",
     "description": "每人滑动窗口内最多发送的图片张数",
@@ -4992,23 +3830,6 @@ window.STANDARD_ADAPTATIONS = {
       "filter": "nonzero"
     },
     "story": "每人滑动窗口内最多发送的图片张数"
-  },
-  "rec.floodKing::main": {
-    "title": "连续刷屏王",
-    "description": "一口气连发最多条的人",
-    "domain": "极端纪录",
-    "view": "ranking",
-    "prim": "rank",
-    "subject": "person",
-    "fields": [],
-    "format": {
-      "unit": "段"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "nonzero"
-    },
-    "story": "一口气连发最多条的人"
   },
   "rec.sameMillisecond::main": {
     "title": "同一毫秒连发",
@@ -5145,62 +3966,6 @@ window.STANDARD_ADAPTATIONS = {
     },
     "story": "每个月的发言冠军是谁"
   },
-  "cmp.monthOverMonth::main": {
-    "title": "环比变化",
-    "description": "这个月比上个月多了还是少了",
-    "domain": "对比排名",
-    "view": "change",
-    "prim": "pairs",
-    "subject": "group",
-    "fields": [
-      "from",
-      "to",
-      "before",
-      "after"
-    ],
-    "format": {
-      "unit": "%",
-      "references": [
-        [
-          "from",
-          "fromName"
-        ],
-        [
-          "to",
-          "toName"
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "这个月比上个月多了还是少了"
-  },
-  "cmp.monthOverMonth::personal": {
-    "title": "环比变化",
-    "description": "这个月比上个月多了还是少了",
-    "domain": "对比排名",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "from",
-      "to",
-      "before",
-      "after",
-      "months",
-      "transitions"
-    ],
-    "format": {
-      "unit": "%"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "这个月比上个月多了还是少了"
-  },
   "cmp.halfYear::main": {
     "title": "前半段 vs 后半段",
     "description": "报告所选期间按天数对半分，比较前后两段的指标",
@@ -5245,106 +4010,6 @@ window.STANDARD_ADAPTATIONS = {
     },
     "story": "报告所选期间按天数对半分，比较前后两段的指标"
   },
-  "cmp.qaRole::main": {
-    "title": "提问/回答角色",
-    "description": "谁专门问、谁专门答",
-    "domain": "对比排名",
-    "view": "roles",
-    "prim": "pairs",
-    "subject": "group",
-    "fields": [
-      "from",
-      "to"
-    ],
-    "format": {
-      "unit": "次",
-      "eligibleField": "eligible",
-      "references": [
-        [
-          "from",
-          "fromName"
-        ],
-        [
-          "to",
-          "toName"
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "nonzero"
-    },
-    "story": "谁专门问、谁专门答"
-  },
-  "cmp.qaRole::personal": {
-    "title": "提问/回答角色",
-    "description": "谁专门问、谁专门答",
-    "domain": "对比排名",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "asked",
-      "answered",
-      "partner",
-      "partnerTimes"
-    ],
-    "format": {
-      "unit": "次",
-      "references": [
-        [
-          "partner",
-          "partnerName"
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "谁专门问、谁专门答"
-  },
-  "cmp.weekly::main": {
-    "title": "周榜",
-    "description": "按周排的冠军变化",
-    "domain": "对比排名",
-    "view": "trend",
-    "prim": "series",
-    "subject": "group",
-    "fields": [
-      "people",
-      "week"
-    ],
-    "format": {
-      "unit": "条"
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "按周排的冠军变化"
-  },
-  "cmp.weekly::personal": {
-    "title": "周榜",
-    "description": "按周排的冠军变化",
-    "domain": "对比排名",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "week",
-      "weeks",
-      "total"
-    ],
-    "format": {
-      "unit": "条"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "按周排的冠军变化"
-  },
   "play.undercover::main": {
     "title": "谁是卧底",
     "description": "用词最独特的人（卧底式玩法）",
@@ -5370,61 +4035,6 @@ window.STANDARD_ADAPTATIONS = {
     },
     "story": "用词最独特的人（卧底式玩法）"
   },
-  "play.stickerCup::main": {
-    "title": "表情包大赛",
-    "description": "单张表情被用最多的排行",
-    "domain": "可玩性",
-    "view": "ranking",
-    "prim": "rank",
-    "subject": "group",
-    "fields": [
-      "topSender",
-      "senders"
-    ],
-    "format": {
-      "unit": "次",
-      "references": [
-        [
-          "topSender",
-          "topSenderName"
-        ]
-      ],
-      "details": [
-        [
-          "topSenderName",
-          {
-            "prefix": "用最多的是 "
-          }
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "nonzero"
-    },
-    "story": "单张表情被用最多的排行"
-  },
-  "play.stickerCup::personal": {
-    "title": "表情包大赛",
-    "description": "单张表情被用最多的排行",
-    "domain": "可玩性",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "token",
-      "distinct",
-      "total"
-    ],
-    "format": {
-      "unit": "次"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "单张表情被用最多的排行"
-  },
   "play.mbti::main": {
     "title": "群聊行为字母卡",
     "description": "按四种聊天行为相对分组，仅作娱乐分类",
@@ -5449,23 +4059,6 @@ window.STANDARD_ADAPTATIONS = {
     },
     "story": "按四种聊天行为相对分组，仅作娱乐分类"
   },
-  "struct.gini::main": {
-    "title": "发言基尼",
-    "description": "发言是不是高度集中",
-    "domain": "结构统计",
-    "view": "stat",
-    "prim": "stat",
-    "subject": "group",
-    "fields": [],
-    "format": {
-      "unit": ""
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "发言是不是高度集中"
-  },
   "struct.pareto::main": {
     "title": "二八分布",
     "description": "前 20% 的人占了多少条",
@@ -5482,170 +4075,6 @@ window.STANDARD_ADAPTATIONS = {
       "filter": "all"
     },
     "story": "前 20% 的人占了多少条"
-  },
-  "struct.entropy::main": {
-    "title": "时间熵",
-    "description": "发言在 24 小时里摊得匀不匀",
-    "domain": "结构统计",
-    "view": "stat",
-    "prim": "stat",
-    "subject": "group",
-    "fields": [],
-    "format": {
-      "unit": "bit"
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "发言在 24 小时里摊得匀不匀"
-  },
-  "struct.hhi::main": {
-    "title": "HHI",
-    "description": "发言集中度指数",
-    "domain": "结构统计",
-    "view": "stat",
-    "prim": "stat",
-    "subject": "group",
-    "fields": [],
-    "format": {
-      "unit": ""
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "发言集中度指数"
-  },
-  "struct.density::main": {
-    "title": "网络密度",
-    "description": "@ 网络里实际连了多少条边",
-    "domain": "结构统计",
-    "view": "stat",
-    "prim": "stat",
-    "subject": "group",
-    "fields": [],
-    "format": {
-      "unit": "%"
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "@ 网络里实际连了多少条边"
-  },
-  "struct.lengthEntropy::main": {
-    "title": "长度熵",
-    "description": "消息长度分得散不散",
-    "domain": "结构统计",
-    "view": "stat",
-    "prim": "stat",
-    "subject": "group",
-    "fields": [],
-    "format": {
-      "unit": "bit"
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "消息长度分得散不散"
-  },
-  "struct.textEntropy::main": {
-    "title": "文本熵",
-    "description": "用词多样性",
-    "domain": "结构统计",
-    "view": "stat",
-    "prim": "stat",
-    "subject": "group",
-    "fields": [],
-    "format": {
-      "unit": "bit"
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "用词多样性"
-  },
-  "struct.zipf::main": {
-    "title": "词频 Zipf",
-    "description": "词频分布是不是符合幂律",
-    "domain": "结构统计",
-    "view": "zipf",
-    "prim": "dist",
-    "subject": "group",
-    "fields": [
-      "word"
-    ],
-    "format": {
-      "unit": "次",
-      "axis": "natural"
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all",
-      "top": 30
-    },
-    "story": "词频分布是不是符合幂律"
-  },
-  "struct.zipf::personal": {
-    "title": "词频 Zipf",
-    "description": "词频分布是不是符合幂律",
-    "domain": "结构统计",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "words",
-      "distinct"
-    ],
-    "format": {
-      "unit": "次"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "词频分布是不是符合幂律"
-  },
-  "struct.repeatPower::main": {
-    "title": "复读幂律",
-    "description": "复读次数分布的长尾有多长",
-    "domain": "结构统计",
-    "view": "histogram",
-    "prim": "dist",
-    "subject": "group",
-    "fields": [],
-    "format": {
-      "unit": "段",
-      "axis": "natural"
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "复读次数分布的长尾有多长"
-  },
-  "struct.repeatPower::personal": {
-    "title": "复读幂律",
-    "description": "复读次数分布的长尾有多长",
-    "domain": "结构统计",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "segments",
-      "longest"
-    ],
-    "format": {
-      "unit": "段"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "复读次数分布的长尾有多长"
   },
   "hist.necro::main": {
     "title": "隔了很久的引用",
@@ -5836,56 +4265,6 @@ window.STANDARD_ADAPTATIONS = {
     },
     "story": "爱发卡片的是哪类人"
   },
-  "cross.replyBond::main": {
-    "title": "回复×关系强度",
-    "description": "关系越近回复越快吗",
-    "domain": "跨维度",
-    "view": "comparison",
-    "prim": "compare",
-    "subject": "group",
-    "fields": [
-      "people"
-    ],
-    "format": {
-      "unit": "秒",
-      "relationPairs": true,
-      "omitFacts": [
-        "pairs"
-      ],
-      "details": [
-        [
-          "people",
-          {
-            "unit": "对关系"
-          }
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "关系越近回复越快吗"
-  },
-  "cross.replyBond::personal": {
-    "title": "回复×关系强度",
-    "description": "关系越近回复越快吗",
-    "domain": "跨维度",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "total"
-    ],
-    "format": {
-      "unit": "次"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "关系越近回复越快吗"
-  },
   "cross.lengthCrowd::main": {
     "title": "长度×人群",
     "description": "活跃的人说话更长还是更短",
@@ -5942,62 +4321,6 @@ window.STANDARD_ADAPTATIONS = {
     },
     "story": "活跃的人说话更长还是更短"
   },
-  "cross.titleBehavior::main": {
-    "title": "头衔×行为",
-    "description": "有头衔的人行为有没有不同",
-    "domain": "跨维度",
-    "view": "comparison",
-    "prim": "compare",
-    "subject": "group",
-    "fields": [
-      "people",
-      "messages",
-      "average",
-      "charsPerMessage",
-      "members"
-    ],
-    "format": {
-      "unit": "条",
-      "details": [
-        [
-          "people",
-          {
-            "unit": "人"
-          }
-        ],
-        [
-          "charsPerMessage",
-          {
-            "unit": "字/条"
-          }
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "有头衔的人行为有没有不同"
-  },
-  "cross.titleBehavior::personal": {
-    "title": "头衔×行为",
-    "description": "有头衔的人行为有没有不同",
-    "domain": "跨维度",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "messages"
-    ],
-    "format": {
-      "unit": ""
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "有头衔的人行为有没有不同"
-  },
   "cross.botHuman::main": {
     "title": "机器人×人类",
     "description": "机器人和人各占多少条",
@@ -6052,230 +4375,6 @@ window.STANDARD_ADAPTATIONS = {
     },
     "story": "机器人和人各占多少条"
   },
-  "cross.deadAirBond::main": {
-    "title": "高低冷场率对比",
-    "description": "实验项：按相邻消息间隔计算冷场率，对比最高与最低的四分之一人群",
-    "domain": "跨维度",
-    "view": "comparison",
-    "prim": "compare",
-    "subject": "group",
-    "fields": [
-      "people",
-      "chances",
-      "cold",
-      "members"
-    ],
-    "format": {
-      "unit": "%",
-      "omitFacts": [
-        "observations"
-      ],
-      "details": [
-        [
-          "chances",
-          {
-            "unit": "次机会"
-          }
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "实验项：按相邻消息间隔计算冷场率，对比最高与最低的四分之一人群"
-  },
-  "cross.deadAirBond::personal": {
-    "title": "高低冷场率对比",
-    "description": "实验项：按相邻消息间隔计算冷场率，对比最高与最低的四分之一人群",
-    "domain": "跨维度",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "chance"
-    ],
-    "format": {
-      "unit": "%"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "实验项：按相邻消息间隔计算冷场率，对比最高与最低的四分之一人群"
-  },
-  "cross.timeCrowd::main": {
-    "title": "时段×人群",
-    "description": "哪类人集中在哪个时段说话",
-    "domain": "跨维度",
-    "view": "histogram",
-    "prim": "dist",
-    "subject": "group",
-    "fields": [
-      "people",
-      "members"
-    ],
-    "format": {
-      "order": [
-        "凌晨 0–5",
-        "早上 6–8",
-        "上午 9–11",
-        "午间 12–13",
-        "下午 14–17",
-        "傍晚 18–22",
-        "深夜 23"
-      ],
-      "unit": "条",
-      "share": true,
-      "details": [
-        [
-          "people",
-          {
-            "unit": "人"
-          }
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "哪类人集中在哪个时段说话"
-  },
-  "cross.timeCrowd::personal": {
-    "title": "时段×人群",
-    "description": "哪类人集中在哪个时段说话",
-    "domain": "跨维度",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "bucket",
-      "total"
-    ],
-    "format": {
-      "unit": "条"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "哪类人集中在哪个时段说话"
-  },
-  "cross.emojiHour::main": {
-    "title": "表情×时段",
-    "description": "表情用量和时段的关系",
-    "domain": "跨维度",
-    "view": "histogram",
-    "prim": "dist",
-    "subject": "group",
-    "fields": [
-      "messages",
-      "amount"
-    ],
-    "format": {
-      "order": [
-        "凌晨 0–5",
-        "早上 6–8",
-        "上午 9–11",
-        "午间 12–13",
-        "下午 14–17",
-        "傍晚 18–22",
-        "深夜 23"
-      ],
-      "unit": "个/条",
-      "details": [
-        [
-          "messages",
-          {
-            "unit": "条消息"
-          }
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "表情用量和时段的关系"
-  },
-  "cross.emojiHour::personal": {
-    "title": "表情×时段",
-    "description": "表情用量和时段的关系",
-    "domain": "跨维度",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "bucket",
-      "messages"
-    ],
-    "format": {
-      "unit": "个/条"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "表情用量和时段的关系"
-  },
-  "cross.imageHour::main": {
-    "title": "图片×时段",
-    "description": "发图和时段的关系",
-    "domain": "跨维度",
-    "view": "histogram",
-    "prim": "dist",
-    "subject": "group",
-    "fields": [
-      "messages",
-      "amount"
-    ],
-    "format": {
-      "order": [
-        "凌晨 0–5",
-        "早上 6–8",
-        "上午 9–11",
-        "午间 12–13",
-        "下午 14–17",
-        "傍晚 18–22",
-        "深夜 23"
-      ],
-      "unit": "张/条",
-      "details": [
-        [
-          "messages",
-          {
-            "unit": "条消息"
-          }
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "发图和时段的关系"
-  },
-  "cross.imageHour::personal": {
-    "title": "图片×时段",
-    "description": "发图和时段的关系",
-    "domain": "跨维度",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "bucket",
-      "messages"
-    ],
-    "format": {
-      "unit": "张/条"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "发图和时段的关系"
-  },
   "cross.repeatNet::main": {
     "title": "复读×人群",
     "description": "复读网络里的圈子",
@@ -6293,71 +4392,6 @@ window.STANDARD_ADAPTATIONS = {
       "filter": "all"
     },
     "story": "复读网络里的圈子"
-  },
-  "cross.typeHour::main": {
-    "title": "类型×时段",
-    "description": "各时段偏爱哪种消息类型",
-    "domain": "跨维度",
-    "view": "histogram",
-    "prim": "dist",
-    "subject": "group",
-    "fields": [
-      "top",
-      "messages",
-      "counts"
-    ],
-    "format": {
-      "order": [
-        "凌晨 0–5",
-        "早上 6–8",
-        "上午 9–11",
-        "午间 12–13",
-        "下午 14–17",
-        "傍晚 18–22",
-        "深夜 23"
-      ],
-      "unit": "%",
-      "details": [
-        [
-          "top",
-          {
-            "prefix": "主类型 "
-          }
-        ],
-        [
-          "messages",
-          {
-            "unit": "条消息"
-          }
-        ]
-      ]
-    },
-    "rule": {
-      "rank": "none",
-      "filter": "all"
-    },
-    "story": "各时段偏爱哪种消息类型"
-  },
-  "cross.typeHour::personal": {
-    "title": "类型×时段",
-    "description": "各时段偏爱哪种消息类型",
-    "domain": "跨维度",
-    "view": "profile",
-    "prim": "person",
-    "subject": "person",
-    "fields": [
-      "bucket",
-      "top",
-      "messages"
-    ],
-    "format": {
-      "unit": "%"
-    },
-    "rule": {
-      "rank": "desc",
-      "filter": "all"
-    },
-    "story": "各时段偏爱哪种消息类型"
   },
   "qa.seqGap::main": {
     "title": "seq 缺口",

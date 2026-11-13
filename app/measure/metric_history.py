@@ -29,18 +29,4 @@ def event_summary(dataset):
 
 
 def archaeology(dataset):
-    return dataset.necro, dataset.personal_necro, dataset.necro_records
-
-
-def qa_roles(dataset, *, floor):
-    pairs = dataset.qa
-    scored = {pair: value for pair, value in pairs.items() if value >= floor} or dict(pairs)
-    roles = defaultdict(Counter)
-    partners = {}
-    for (source, target), value in pairs.items():
-        roles[source]["ask"] += value
-        roles[target]["answer"] += value
-        for me, other in ((source, target), (target, source)):
-            if me not in partners or value > partners[me][1]:
-                partners[me] = (other, value)
-    return freeze(dict(pairs=pairs, scored=scored, roles=roles, partners=partners, floor=floor))
+    return (dataset.necro, dataset.personal_necro, dataset.necro_records)

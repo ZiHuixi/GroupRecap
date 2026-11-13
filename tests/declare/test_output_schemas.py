@@ -27,7 +27,7 @@ def test_every_direct_writer_has_concrete_schemas_for_all_outputs():
         ("time.hour", "personal", {"v": 1, "x": {"bins": [False] * 24}}),
         ("word.cloud", "main", {"v": 1, "x": {"topSenderPid": "missing"}}),
         ("social.focus", "main", {"v": 0.5, "x": {"target": "missing"}}),
-        ("social.community", "main", {"v": 1, "x": {"members": ["missing"]}}),
+        ("time.hour", "main", {"v": 1, "x": {"members": ["missing"]}}),
     ],
 )
 def test_emit_rejects_invalid_extra_fields_before_item_commit(item_id, output_id, cell):
