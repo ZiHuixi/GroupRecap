@@ -148,6 +148,11 @@ class Bridge:
         )
         return read_image(path)
 
+    def original_url(self, pic):
+        # Let the user's own NapCat resolve access parameters. Never persist
+        # the signed address or include it in a report/job error.
+        return self.rpc("FileApi.getImageUrl", [pic])
+
 
 def read_image(path):
     path = Path(path)
@@ -193,6 +198,10 @@ def references(paths, keys, cancel=None):
                     peerUid=peer,
                     chatType=chat_type,
                 )
+                if url:
+                    ref["url"] = url
+                if type(data.get("size")) is int and 0 < data["size"] <= MAX_SOURCE_BYTES:
+                    ref["bytes"] = data["size"]
                 # Keep every selected occurrence for cheap indexed local lookups.
                 # A cached original may belong to a middle occurrence, not the ends.
                 token = (ref["messageId"], ref["peerUid"], ref["chatType"])
@@ -321,33 +330,74 @@ def occurrence_indices(count, limit):
     return list(dict.fromkeys(i for i in positions if 0 <= i < count))[:limit]
 
 
-def cache_index(roots, keys, cancel=None):
+def cache_index(roots, keys, cancel=None, *, sizes=None):
     result = {key: [] for key in keys}
+    by_size = {}
+    for key, values in (sizes or {}).items():
+        if key in result:
+            for size in values:
+                if type(size) is int and 0 < size <= MAX_SOURCE_BYTES:
+                    by_size.setdefault(size, set()).add(key)
     visited = set()
-    for root in roots:
-        path = Path(root).expanduser()
-        if not path.is_dir():
+    pending = [Path(root).expanduser() for root in roots]
+    while pending:
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError()
+        directory = pending.pop()
+        token = os.path.normcase(str(directory.absolute()))
+        if token in visited:
             continue
-        for directory, folders, files in os.walk(path, followlinks=False):
-            if cancel is not None and cancel.is_set():
-                raise InterruptedError()
-            folders[:] = [name for name in folders if "thumb" not in name.lower()]
-            if "thumb" in Path(directory).name.lower():
-                folders[:] = []
-                continue
-            token = os.path.normcase(str(Path(directory).resolve()))
-            if token in visited:
-                folders[:] = []
-                continue
-            visited.add(token)
-            for name in files:
-                match = re.match(r"([0-9a-fA-F]{32})(?:[_.-]|$)", name)
-                if match and match[1].lower() in result:
-                    result[match[1].lower()].append(Path(directory) / name)
+        visited.add(token)
+        try:
+            # Windows DirEntry supplies file sizes from directory enumeration;
+            # avoid a separate filesystem stat for every cached image.
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    if cancel is not None and cancel.is_set():
+                        raise InterruptedError()
+                    if entry.is_symlink():
+                        continue
+                    if entry.is_dir(follow_symlinks=False):
+                        if by_size or "thumb" not in entry.name.lower():
+                            pending.append(Path(entry.path))
+                        continue
+                    if not entry.is_file(follow_symlinks=False):
+                        continue
+                    path = Path(entry.path)
+                    match = re.match(r"([0-9a-fA-F]{32})(?:[_.-]|$)", entry.name)
+                    if match and match[1].lower() in result and "thumb" not in str(directory).lower():
+                        result[match[1].lower()].append(path)
+                    if not by_size:
+                        continue
+                    size = entry.stat(follow_symlinks=False).st_size
+                    if size not in by_size:
+                        continue
+                    # A renamed original (even in Thumb) is safe only when its
+                    # actual bytes match a selected source's exact MD5.
+                    with path.open("rb") as stream:
+                        digest = md5()
+                        remaining = size
+                        while remaining > 0:
+                            if cancel is not None and cancel.is_set():
+                                raise InterruptedError()
+                            data = stream.read(min(65536, remaining))
+                            if not data:
+                                break
+                            digest.update(data)
+                            remaining -= len(data)
+                        if remaining or stream.read(1):
+                            continue
+                    key = digest.hexdigest()
+                    if key in by_size[size] and path not in result[key]:
+                        result[key].append(path)
+        except InterruptedError:
+            raise
+        except OSError:
+            continue
     return result
 
 
-def acquire(key, refs, config, bridge, destination, candidates=(), cancel=None):
+def acquire(key, refs, config, bridge, destination, candidates=(), cancel=None, remote=None):
     def check_cancel():
         if cancel is not None and cancel.is_set():
             raise InterruptedError()
@@ -363,6 +413,7 @@ def acquire(key, refs, config, bridge, destination, candidates=(), cancel=None):
             continue
     online_refs = occurrence_indices(len(refs), config.get("onlineAttempts", 12))
     raw_for_online = {}
+    linked_fallback = None
     paths = config.get("rawCaches", [config.get("rawCache", "")])
     for index, (ref, local) in enumerate(local_records(paths, refs)):
         check_cancel()
@@ -371,10 +422,15 @@ def acquire(key, refs, config, bridge, destination, candidates=(), cancel=None):
         for raw in local:
             for element, pic in matching_elements(raw, key, ref):
                 try:
-                    return linked_image(pic, config.get("cacheRoots", []))
+                    linked = linked_image(pic, config.get("cacheRoots", []))
+                    if remote is None or md5(linked[0]).hexdigest() == key:
+                        return linked
+                    linked_fallback = linked_fallback or linked
                 except (OSError, ValueError):
                     pass
     if not getattr(bridge, "available", True):
+        if linked_fallback:
+            return linked_fallback
         raise ValueError("缓存未命中且 QCE 桥接未连接；请自动查找目录或启动同账号 QQ/QCE 后重试")
     deadline = time.monotonic() + 90
     bridge.deadline = deadline
@@ -398,16 +454,32 @@ def acquire(key, refs, config, bridge, destination, candidates=(), cancel=None):
                     for element, pic in matching_elements(raw, key, ref):
                         check_cancel()
                         try:
-                            return linked_image(pic, config.get("cacheRoots", []))
+                            linked = linked_image(pic, config.get("cacheRoots", []))
+                            if remote is None or md5(linked[0]).hexdigest() == key:
+                                return linked
+                            linked_fallback = linked_fallback or linked
                         except (OSError, ValueError):
                             pass
                         element_id = str(element.get("elementId") or "")
                         if element_id and element_id not in tried:
                             tried.add(element_id)
+                            if remote is not None:
+                                try:
+                                    url = bridge.original_url(pic)
+                                    data, _ = remote.original(key, url, cancel, deadline=deadline)
+                                    return data, "qce-url-md5"
+                                except InterruptedError:
+                                    raise
+                                except (OSError, ValueError, httpx.HTTPError):
+                                    pass
                             try:
                                 return bridge.download(ref, element_id, destination), "qce-native"
+                            except InterruptedError:
+                                raise
                             except (OSError, ValueError, httpx.HTTPError):
                                 continue
     finally:
         bridge.deadline = None
+    if linked_fallback:
+        return linked_fallback
     raise ValueError("未取到原图：请确认同账号 QQ 与 QCE 在线、原消息仍可访问；可增加实例尝试数或补充目录后重试")

@@ -71,7 +71,7 @@ async function save(test = false) {
         <p class="tiny muted">默认 12，最高 50；增大可尝试更多历史实例，也会更慢。每张图在线阶段约 90 秒预算，单次在途请求结束后可停止。过期或无权限的资源仍可能缺失。</p>
       </div>
     </details>
-    <p class="tiny muted">旧路径会按原消息里的 QQ 图片目录结构重新定位；身份不明或匹配冲突时保留缺图。设置和本机路径不会写入报告。</p>
+    <p class="tiny muted">旧路径会按原消息重新定位；改名缓存按文件大小与原图 MD5 核对。仍缺失时尝试 QQ/QCE 提供的腾讯图片地址，只接受 MD5 一致的网络原图。设置和本机路径不会写入报告。</p>
     <div class="qce-actions"><button class="btn" :disabled="busy" @click="save()">保存</button><button class="btn" :disabled="busy" @click="save(true)">保存并测试连接</button></div>
     <p role="status" aria-live="polite">{{message}}</p>
   </article>

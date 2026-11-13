@@ -132,6 +132,34 @@ def test_qq_image_folder_suffix_and_malformed_source(tmp_path):
         qce.linked_image(dict(sourcePath={"invalid": True}), [str(root)])
 
 
+def test_renamed_original_is_found_by_size_and_byte_hash_even_in_thumbnail_folder(tmp_path):
+    data = image(tmp_path / "Thumb/another-name.jpg")
+    key = md5(data).hexdigest()
+    original = tmp_path / "Thumb/another-name.jpg"
+    result = qce.cache_index([tmp_path, tmp_path / "Thumb"], [key], sizes={key: {len(data)}})
+    assert result[key] == [original]
+    class Offline:
+        available = False
+    assert qce.acquire(key, [], {}, Offline(), tmp_path / "unused", result[key]) == (data, "md5-cache")
+    # A merely similarly-sized image must not enter the candidates by content.
+    assert not qce.cache_index([tmp_path], ["a" * 32], sizes={"a" * 32: {len(data)}})["a" * 32]
+
+
+def test_size_matching_can_recover_animated_original_without_flattening(tmp_path):
+    stream = BytesIO()
+    frames = [Image.new("RGB", (12, 12), color) for color in ("red", "blue")]
+    frames[0].save(stream, format="GIF", save_all=True, append_images=frames[1:], duration=[80, 120], loop=2)
+    data = stream.getvalue()
+    path = tmp_path / "Thumb/unrelated_720.jpg"
+    path.parent.mkdir()
+    path.write_bytes(data)
+    key = md5(data).hexdigest()
+    result = qce.cache_index([tmp_path], [key], sizes={key: {len(data)}})
+    assert result[key] == [path]
+    with Image.open(BytesIO(qce.read_image(result[key][0]))) as image_file:
+        assert image_file.n_frames == 2 and image_file.info["loop"] == 2
+
+
 def test_native_retry_reaches_middle_occurrences_and_honors_cancellation(tmp_path):
     refs = [dict(messageId=str(i), seq=str(i), peerUid="group", chatType=2) for i in range(10)]
     data = image(tmp_path / "source.png")
