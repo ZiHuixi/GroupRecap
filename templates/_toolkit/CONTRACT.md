@@ -149,7 +149,7 @@ POST scene/html 接口额外接受 `{scope:"person",member:"发布后的 pid"}` 
 
 个人 Scene 的输入是 `{personalSource:"itemId::outputId",prim}`，由编排器生成。主题从 `data.reader.outputs[personalSource].rows[pid]` 读取该人的行。它只做绑定和阅读，不在浏览器复制屏树展开、选源或排名算法。状态非 ok 时 rows 为空；显示 status，无样本时保留模块而非整屏跳过。个人模块使用 options 调整标题、文案、名次显示等，不开放 group 的 drop/limit/rename（会造成全群名次和个人展示的歧义）。
 
-交付给主题的 data 只含 `analysisId / group / roster / addressing / privacy / avatars / reader / personalLayout`，不含原始消息、results、measures、参数和分析缓存。群聊图形从 layout.scenes 的 payload / inputs 取值。personalLayout 已按保存的 personal 分支编排，主题使用其 scenes 渲染个人入口；编辑器预览的 layout 本身也可能是 person。标准主题保留独立 #personal 阅读入口，`personal.js.render(instance)` 渲染模块，`renderers.js.sceneNode` 同时承载两个视角。
+交付给主题的 data 只含 `analysisId / group / roster / addressing / privacy / avatars / reader / personalLayout / media`，不含原始消息、results、measures、参数和分析缓存。群聊图形从 layout.scenes 的 payload / inputs 取值。personalLayout 已按保存的 personal 分支编排，主题使用其 scenes 渲染个人入口；编辑器预览的 layout 本身也可能是 person。标准主题保留独立 #personal 阅读入口，`personal.js.render(instance)` 渲染模块，`renderers.js.sceneNode` 同时承载两个视角。
 
 ## 可上传的静态站点
 
@@ -161,3 +161,12 @@ POST scene/html 接口额外接受 `{scope:"person",member:"发布后的 pid"}` 
 接口头像由报告 `<img>` 直接引用 `https://q1.qlogo.cn/g?b=qq&nk=QQ号&s=140`，不使用 fetch，不设置 crossOrigin，不要求接口 CORS。生成与导出不下载、不保存接口图片，也不设置人数上限；报告打开时由浏览器按需加载。图片地址会包含 QQ 号，隐藏号码或匿名寻址时删除远程地址，禁止通过接口 URL 绕过隐私设置。接口失败/断网回退昵称首字，remote 头像不占站点上传体积（地址文本本身仍计入）。ZIP 来源仍压缩并随包保存，以便完全离线阅读。舞台 `avatarUrl(pid)` 接受平台提供的受限远程地址，主题不能自行从匿名标识拼 QQ 号码。实例图形可以复用该地址，主题不要为它另建下载器或代理。图片采用 no-referrer，不发送报告所在页面地址。
 
 编辑器的轻量预览会只提供当前成员的 `reader`，仍使用全体人口排名；此时额外的 `data.readerUrl` 是可选的本机个人投影入口，后缀追加编码后的发布 pid。标准主题在交互试读切换成员时按需读取并缓存；主题只在存在该字段时使用。正常导出没有该字段，仍提供完整 reader，不能为了预览优化让导出依赖本机服务。
+
+
+## 按需报告素材
+
+`data.media.images` 是资源身份到可用图片地址的映射，`data.media.personal[pid]` 是该成员实际入选的 `{md5,count}` 列表，`summary` 给出入选、成功、字节数及省略数量。预览为本机素材路由，离线导出为打包后的地址。只使用映射内的图片；不要自行下载QQ缓存或从MD5拼地址。个人页共用同一份图片映射，不为每人重复复制图片。
+
+图像需求由当前Scene绑定和`visibleCount`计算。标准主题的图片输入是`pack.top::main`、`pack.favorite::main`、`media.hotImage::main`，个人图片输入为`pack.top::personal`（直接source或声明inputs）。图像只在这些语义来源中取；自定义个人模块需要在inputs明确声明`pack.top::personal`，不能偷偷从reader获取未声明素材。新类型需要同步引擎的素材需求解析与覆盖测试，不能在主题旁建立下载链路。
+
+默认最多100张不同图片，个人0–10张按所有成员去重并集推荐。每人1张仍超限时推荐1并明确提示部分覆盖，用户可设0仅保留统计。动画必须以原始动画或保留全部动画时序的压缩格式展示，禁止静态首帧代替动画；缺图保留占位。`pack.top`还包含范围内首次/末次观测、最早使用者和人数，可在图片详情中解释，不能称原创者或真实首发。设置、缓存路径及QCE原消息定位不进入交付数据。

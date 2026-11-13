@@ -125,6 +125,7 @@ def test_calendar_and_silence_share_results_with_independent_parameters(tmp_path
     assert not session.engine.errors
     assert session.preprocessing.metrics.evaluations == {
         "activity.calendar": 1,
+        "member.returns": 1,
         "activity.silence": 1,
     }
     rows = before["measures"]
@@ -144,6 +145,7 @@ def test_calendar_and_silence_share_results_with_independent_parameters(tmp_path
     assert after["measures"]["life.revival"] == rows["life.revival"]
     assert session.preprocessing.metrics.evaluations == {
         "activity.calendar": 1,
+        "member.returns": 1,
         "activity.silence": 2,
     }
     assert len(builds) == 1
@@ -184,4 +186,4 @@ def test_migration_catalog_reflects_live_recipe_status():
     assert migration["recipes"] == len(RECIPES)
     assert migration["specialized"] == len(ITEMS_BY_ID) - len(RECIPES)
     assert migration["domains"]["pack"] == {"items": 10, "recipes": 10}
-    assert migration["domains"]["media"] == {"items": 11, "recipes": 11}
+    assert migration["domains"]["media"] == {"items": 9, "recipes": 9}

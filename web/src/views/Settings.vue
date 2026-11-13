@@ -4,6 +4,7 @@
 // 「主题」一词从此只指报告模板（templates/<id>/），设置页不再管它。
 import { computed, ref } from 'vue'
 import { settings, type AvatarSource } from '../store'
+import QceSettings from '../components/edit/QceSettings.vue'
 
 const saved = ref(false)
 const reveal = ref(false)
@@ -42,6 +43,7 @@ const masked = computed(() => {
       <h1 class="page-title">设置</h1>
       <p class="page-sub muted">设置保存在这台电脑的浏览器里。主动生成 AI 文案时，本机后端会使用所填密钥请求指定的模型服务。</p>
     </header>
+    <QceSettings />
 
     <article class="card card-lg block">
       <div class="section-title">

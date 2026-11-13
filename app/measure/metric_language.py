@@ -3,7 +3,6 @@
 from collections import Counter, defaultdict
 from dataclasses import replace
 import math
-
 from .context import kaomoji_of, date_label, entropy, is_punct_only
 from .datasets.frozen import freeze
 from .datasets.language import PUNCT_FEATURES
@@ -27,28 +26,33 @@ def lexical_density(dataset, *, minimum):
 
 def repeated_words(dataset, *, minimum):
     counts = {
-            pid: sum(n for maximum, n in rows.items() if maximum >= minimum)
-            for pid, rows in dataset.repeat_maxima.items()
-        }
+        pid: sum((n for maximum, n in rows.items() if maximum >= minimum))
+        for pid, rows in dataset.repeat_maxima.items()
+    }
     examples = {}
     for pid, day, text, tokens in dataset.rows:
-        clean = Counter(word for word in tokens if word and not is_punct_only(word))
+        clean = Counter((word for word in tokens if word and (not is_punct_only(word))))
         maximum = max(clean.values(), default=0)
-        if maximum >= minimum and maximum > examples.get(pid, (0,''))[0]:
-            examples[pid] = maximum, text[:1200]
-    return freeze(dict(counts=counts, examples={pid:text for pid,(_,text) in examples.items()}))
+        if maximum >= minimum and maximum > examples.get(pid, (0, ""))[0]:
+            examples[pid] = (maximum, text[:1200])
+    return freeze(dict(counts=counts, examples={pid: text for pid, (_, text) in examples.items()}))
 
 
 def kaomoji(dataset, *, maximum):
     return freeze(
         Counter(
-            face for _, _, text, _ in dataset.rows if (face := kaomoji_of(text, max_chars=maximum))
+            (
+                face
+                for _, _, text, _ in dataset.rows
+                if (face := kaomoji_of(text, max_chars=maximum))
+            )
         )
     )
 
 
 def word_preferences(dataset, *, frequencies):
     from .toolkit.words import is_plausible_word
+
     freq = dict(frequencies)
     total = sum(freq.values()) or 1
     days = defaultdict(lambda: defaultdict(set))
@@ -59,10 +63,25 @@ def word_preferences(dataset, *, frequencies):
     return freeze(
         {
             pid: [
-                {"word": word, "score": math.sqrt(count) * math.log1p(min(30,
-                    ((count+1)/(sum(counts.values())+20)) / ((freq[word]+1)/(total+20)))), "count": count}
+                {
+                    "word": word,
+                    "score": math.sqrt(count)
+                    * math.log1p(
+                        min(
+                            30,
+                            (count + 1)
+                            / (sum(counts.values()) + 20)
+                            / ((freq[word] + 1) / (total + 20)),
+                        )
+                    ),
+                    "count": count,
+                }
                 for word, count in counts.items()
-                if count >= 3 and word in freq and 2 <= len(word) <= 16 and len(days[pid][word]) >= 2 and is_plausible_word(word, freq)
+                if count >= 3
+                and word in freq
+                and (2 <= len(word) <= 16)
+                and (len(days[pid][word]) >= 2)
+                and is_plausible_word(word, freq)
             ]
             for pid, counts in dataset.profiles.items()
         }
@@ -81,10 +100,10 @@ def kmeans(points, k, rounds=12):
         moved = False
         for i, point in enumerate(points):
             best = min(
-                range(k), key=lambda pos: sum((a - b) ** 2 for a, b in zip(point, centers[pos]))
+                range(k), key=lambda pos: sum(((a - b) ** 2 for a, b in zip(point, centers[pos])))
             )
             if labels[i] != best:
-                labels[i], moved = best, True
+                labels[i], moved = (best, True)
         for pos in range(k):
             members = [points[i] for i in range(len(points)) if labels[i] == pos]
             if members:
@@ -97,13 +116,13 @@ def kmeans(points, k, rounds=12):
 def punctuation_persona(dataset, *, minimum, counts):
     population = dict(counts)
     vectors = {
-        pid: tuple(row.get(char, 0) * 1000 / dataset.text_lengths[pid] for char in PUNCT_FEATURES)
+        pid: tuple((row.get(char, 0) * 1000 / dataset.text_lengths[pid] for char in PUNCT_FEATURES))
         for pid, row in dataset.punctuation.items()
         if population.get(pid, 0) >= minimum and dataset.text_lengths[pid] >= 100
     }
     if len(vectors) < 4:
         return freeze(({}, {}))
-    keys, points = list(vectors), list(vectors.values())
+    keys, points = (list(vectors), list(vectors.values()))
     labels = kmeans(points, 2)
     groups = defaultdict(list)
     for index, label in enumerate(labels):
@@ -111,7 +130,7 @@ def punctuation_persona(dataset, *, minimum, counts):
     names = {}
     for label, members in groups.items():
         mean = [
-            sum(points[i][dim] for i in members) / len(members)
+            sum((points[i][dim] for i in members)) / len(members)
             for dim in range(len(PUNCT_FEATURES))
         ]
         names[label] = "感叹型" if mean[2] + mean[3] >= mean[0] + mean[1] else "平稳型"
@@ -127,15 +146,16 @@ def cloud(dataset, *, settings, keep):
             rows[output] = {
                 "truncated": len(entries) > keep,
                 "totalOccurrences": sum(mining.word_freq.values()),
-                "entries": tuple((e.word, e.freq, e.sample, e.top_sender) for e in entries[:keep]),
+                "entries": tuple(
+                    ((e.word, e.freq, e.sample, e.top_sender) for e in entries[:keep])
+                ),
             }
     return freeze(rows)
 
 
 def pair_contributions(dataset, *, pairs):
     personal = defaultdict(Counter)
-    # Match each phrase once per message; operate once across the aligned rows.
-    phrases = tuple(str(row[2]) or str(row[0]) + str(row[1]) for row in pairs)
+    phrases = tuple((str(row[2]) or str(row[0]) + str(row[1]) for row in pairs))
     from .toolkit.matching import PhraseMatcher
 
     matcher = PhraseMatcher(phrases)
@@ -156,48 +176,20 @@ def vocabulary_divergence(dataset, *, frequencies):
         n = sum(profile.values())
         score = (
             sum(
-                (value / n) * math.log((value / n) / max(base.get(word, 1e-9), 1e-9))
-                for word, value in profile.items()
+                (
+                    value / n * math.log(value / n / max(base.get(word, 1e-09), 1e-09))
+                    for word, value in profile.items()
+                )
             )
             if n and base
             else None
         )
-        result[pid] = score, n, len(profile)
+        result[pid] = (score, n, len(profile))
     return freeze((bool(base), result))
 
 
-def word_structure(dataset, *, frequencies, top):
-    freq = dict(frequencies)
-
-    def fit(counts, content=False):
-        rows = sorted(
-            ((word, n) for word, n in counts.items() if not content or len(word) >= 2),
-            key=lambda row: (-row[1], row[0]),
-        )[:top]
-        if not rows:
-            return (), 0.0, 0.0
-        xs = [math.log(i + 1.0) for i in range(len(rows))]
-        ys = [math.log(float(n)) for word, n in rows]
-        mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
-        variance = sum((value - mx) ** 2 for value in xs)
-        slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / variance if variance else 0.0
-        return rows, slope, my - slope * mx
-
-    return freeze(
-        {
-            "group": fit(freq),
-            "personal": {
-                pid: (fit(row, True), sum(len(word) >= 2 for word in row))
-                for pid, row in dataset.profiles.items()
-            },
-            "entropy": entropy(list(freq.values())),
-            "distinct": len(freq),
-            "total": sum(freq.values()),
-        }
-    )
-
-
 def surge(dataset, *, start_day, end_day, minimum, z_limit, personal_minimum):
+
     def inspect(daily, first, last, min_total, min_peak):
         rows = []
         span = last - first + 1
@@ -211,10 +203,10 @@ def surge(dataset, *, start_day, end_day, minimum, z_limit, personal_minimum):
             if peak < min_peak:
                 continue
             mean = total / span
-            variance = sum(n * n for n in counts.values()) / span - mean * mean
+            variance = sum((n * n for n in counts.values())) / span - mean * mean
             deviation = max(0.0, variance) ** 0.5
             z = (peak - mean) / deviation if deviation else 0.0
-            day = min(day for day, n in counts.items() if n == peak)
+            day = min((day for day, n in counts.items() if n == peak))
             rows.append(
                 {
                     "word": word,
@@ -246,7 +238,7 @@ def surge(dataset, *, start_day, end_day, minimum, z_limit, personal_minimum):
 
 def cooccurrence(dataset, *, frequencies, top):
     allowed = {word for word, n in sorted(frequencies, key=lambda row: (-row[1], row[0]))[:top]}
-    pairs, occurrences, total = Counter(), Counter(), 0
+    pairs, occurrences, total = (Counter(), Counter(), 0)
     personal = defaultdict(Counter)
     from itertools import combinations
 
@@ -266,6 +258,7 @@ def cooccurrence(dataset, *, frequencies, top):
 
 
 def topic_migration(dataset, *, top, personal_top):
+
     def transitions(monthly, limit):
         result = []
         months = sorted(monthly)
@@ -291,7 +284,7 @@ def topic_migration(dataset, *, top, personal_top):
                         "afterWords": sorted(after),
                     }
                 )
-        return len(months), result
+        return (len(months), result)
 
     return freeze(
         (
@@ -302,10 +295,6 @@ def topic_migration(dataset, *, top, personal_top):
             },
         )
     )
-
-
-def sentiment(dataset):
-    return dataset.sentiment, dataset.personal_sentiment
 
 
 def proper_words(dataset, *, frequencies, known_words):

@@ -29,6 +29,8 @@ def sticker_recipe(operation, metric, ctx, out):
                     "members": list(row.people),
                     "bytes": row.size,
                     "first_ts": row.first_ts,
+                    "last_ts": metric.observed[key]["last_ts"],
+                    "first_pid": metric.observed[key]["first_pid"],
                     "imageUrl": row.urls[0] if row.urls else "",
                 },
             )
@@ -46,6 +48,8 @@ def sticker_recipe(operation, metric, ctx, out):
                 n=totals[pid],
                 x={
                     "md5": md5,
+                    "top": [dict(md5=key, count=value) for key, value in
+                            sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))[:10]],
                     "distinct": len(counts),
                     "total": totals[pid],
                     "imageUrl": row.urls[0] if row.urls else "",
@@ -53,7 +57,7 @@ def sticker_recipe(operation, metric, ctx, out):
             )
         out.facts(
             "main",
-            note="优先图片 MD5、缺失时用完整 URL 识别；不使用可能重名的文件名。图像来自导出链接，加载失败保留次数。",
+            note="点开图片查看使用记录；首次和末次仅指本次报告范围内观测，不能代表真实首发。",
             total=len(inventory),
         )
     elif operation == "count":
@@ -234,13 +238,13 @@ def spread_recipe(metric, ctx, out):
         delays = [hours for values in metric.pairs.values() for hours in values]
         out.facts(
             "main",
-            note="口径：同一张表情包，第一个人用过之后 30 天内第二个人跟用；%d 张有传播，中位 %s"
+            note="口径：同一张表情包，报告内最早观测使用者之后 30 天内第二人使用（不证明传播）；%d 张出现先后使用，中位 %s"
             % (len(delays), hours_text(median(delays))),
         )
 
 
 def media_recipe(operation, metric, ctx, out):
-    if operation in ("cards", "links", "fileTypes", "spaceTrend", "hotImage", "biggest"):
+    if operation in ("cards", "links", "fileTypes", "spaceTrend", "hotImage"):
 
         def own(pid):
             if operation == "hotImage":
@@ -252,15 +256,6 @@ def media_recipe(operation, metric, ctx, out):
                         "图 %s… · %d 次" % (md5[:8], value),
                         {"md5": md5[:8], "distinct": len(counts)},
                         value,
-                    )
-            elif operation == "biggest":
-                size, name = metric.person_biggest.get(pid, (0, ""))
-                if size:
-                    return (
-                        float(size),
-                        "%s · %s" % (name, human_bytes(size)) if name else human_bytes(size),
-                        {"size": size},
-                        1,
                     )
             elif operation == "spaceTrend":
                 months = metric.person_months.get(pid, {})
@@ -303,12 +298,9 @@ def media_recipe(operation, metric, ctx, out):
                 "fileTypes": "个",
                 "spaceTrend": "MB",
                 "hotImage": "次",
-                "biggest": "B",
             }[operation],
             fmt=(lambda value: "%.2f MB" % value)
             if operation == "spaceTrend"
-            else human_bytes
-            if operation == "biggest"
             else None,
         )
     if operation == "hotImage":
@@ -342,17 +334,14 @@ def media_recipe(operation, metric, ctx, out):
                 note="资源体积合计 %s（%s）" % (human_bytes(total), breakdown),
                 total=positive,
             )
-    elif operation in ("cards", "links", "shareTitles", "fileTypes"):
+    elif operation in ("cards", "links", "fileTypes"):
         counts = {
             "cards": metric.apps,
             "links": metric.hosts,
-            "shareTitles": metric.titles,
             "fileTypes": metric.groups,
         }[operation]
         for label, count in counts.items():
             extra = {"label": label}
-            if operation == "shareTitles":
-                extra["word"] = label
             out.group("main", label, v=count, x=extra)
         if counts:
             if operation == "cards":
@@ -367,11 +356,6 @@ def media_recipe(operation, metric, ctx, out):
                     note="卡片链接与资源 URL 共 %d 个域名" % len(counts),
                     total=sum(counts.values()),
                 )
-            elif operation == "shareTitles":
-                out.facts(
-                    "main",
-                    note="卡片标题去重 %d 个、共 %d 次分享" % (len(counts), sum(counts.values())),
-                )
             else:
                 out.facts(
                     "main",
@@ -385,16 +369,6 @@ def media_recipe(operation, metric, ctx, out):
                         for ext, count in Counter(metric.extensions).most_common(6)
                     ),
                 )
-    elif operation == "biggest":
-        if metric.biggest_image:
-            pid, ts, resource = metric.biggest_image
-            out.group(
-                "main",
-                ".",
-                v=resource.size,
-                x={"pid": pid, "ts": ts, "filename": resource.filename},
-            )
-            out.facts("main", note="全年单张图体积最大的一条；图片总数 %d 张" % metric.image_total)
     elif operation == "dedup":
         total, distinct = metric.image_total, len(metric.image_counts)
         if not total:

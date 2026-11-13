@@ -19,7 +19,7 @@ def message(index, pid, date, *elements, system=False):
 
 def run_all(session):
     snapshot = session.run("scoped-members")
-    assert len(snapshot["results"]) == 203
+    assert len(snapshot["results"]) == 153
     assert all(row["status"] == "ok" for row in snapshot["results"].values()), session.engine.errors
     return snapshot
 

@@ -34,13 +34,13 @@ dependencies = [
     "uvicorn[standard]>=0.27",
     "python-multipart>=0.0.9",
     "openai>=1.55.3",
+    "httpx>=0.27",
+    "pillow>=10.0",
     "jieba-fast>=0.53",
     "pydantic>=2.5",
 ]
 
 [project.optional-dependencies]
-# 报告里要内嵌压缩头像（96x96 webp）就需要 Pillow；不装则报告无头像。
-avatars = ["pillow>=10.0"]
 # 大文件（>80MB）流式解析与更快的 JSON 后端。
 fastjson = ["ijson>=3.2", "orjson>=3.9"]
 # 开发/测试与打包。

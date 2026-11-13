@@ -78,7 +78,7 @@ ITEMS = (
         grade="一档",
         cost="分词前置 8.4s",
         layer="mining",
-        sources=("word_freq", "message_facts",),
+        sources=("word_freq", "message_facts"),
         params=("topWords.keep",),
         outputs={
             "main": OutputDecl(
@@ -103,10 +103,10 @@ ITEMS = (
     ItemDecl(
         computeRevision=2,
         id="word.abbrev",
-        name='缩写候选',
-        desc='过滤链接和路径后的全大写字母候选，不自动认定为黑话',
-        domain='word',
-        grade='一档',
+        name="缩写候选",
+        desc="过滤链接和路径后的全大写字母候选，不自动认定为黑话",
+        domain="word",
+        grade="一档",
         cost="分词前置 8.4s",
         layer="mining",
         sources=("messages", "texts", "language_facts"),
@@ -167,35 +167,6 @@ ITEMS = (
         },
     ),
     ItemDecl(
-        id="word.emojiPos",
-        name="表情位置三态",
-        desc="表情放句首/句中/句尾的偏好",
-        domain="word",
-        grade="二档",
-        cost="<10ms",
-        layer="mining",
-        sources=("messages", "texts", "language_facts"),
-        params=(),
-        outputs={
-            "main": OutputDecl(
-                subject="group",
-                prim="dist",
-                schema="word.emojiPos/main",
-                schemaRevision=2,
-                format={"unit": "条", "share": True, "order": ("单独", "句尾", "句中")},
-                rule={"rank": "none", "filter": "all"},
-            ),
-            "personal": OutputDecl(
-                subject="person",
-                prim="person",
-                schema="word.emojiPos/personal",
-                schemaRevision=2,
-                format={"unit": "条"},
-                rule={"rank": "desc", "filter": "all"},
-            ),
-        },
-    ),
-    ItemDecl(
         id="word.pairs",
         name="拼词建议",
         desc="哪两个词老挨在一起，建议合成一个词",
@@ -239,7 +210,7 @@ ITEMS = (
         grade="三档",
         cost="<10ms",
         layer="mining",
-        sources=('messages', 'texts', 'language_facts', 'message_facts'),
+        sources=("messages", "texts", "language_facts", "message_facts"),
         params=("threshold.word.kaomoji_max_chars",),
         outputs={
             "main": OutputDecl(

@@ -125,10 +125,10 @@ ITEMS = (
     ),
     ItemDecl(
         id="msg.punct",
-        name='标点密度',
-        desc='每千字中文标点出现数',
-        domain='msg',
-        grade='一档',
+        name="标点密度",
+        desc="每千字中文标点出现数",
+        domain="msg",
+        grade="一档",
         cost="<10ms",
         layer="stats",
         sources=("message_facts",),
@@ -230,27 +230,7 @@ ITEMS = (
             )
         },
     ),
-    ItemDecl(
-        id="msg.avgChars",
-        name="按平均每条字数",
-        desc="谁一条平均最长",
-        domain="msg",
-        grade="一档",
-        cost="<1ms",
-        layer="stats",
-        sources=("message_facts",),
-        params=("samples.factor", "samples.minimum", "samples.maximum"),
-        outputs={
-            "main": OutputDecl(
-                subject="person",
-                prim="rank",
-                schema="msg.avgChars/main",
-                schemaRevision=2,
-                format={"unit": "字/条"},
-                rule={"rank": "desc", "filter": "nonzero"},
-            )
-        },
-    ),
+    ItemDecl(id='msg.avgChars', name='按平均每条字数', desc='谁一条平均最长', domain='msg', grade='一档', cost='<1ms', layer='stats', sources=('message_facts',), params=('samples.factor', 'samples.minimum', 'samples.maximum'), outputs={'main': OutputDecl(subject='person', prim='rank', schema='msg.avgChars/main', schemaRevision=3, format={'unit': '字/条'}, rule={'rank': 'desc', 'filter': 'nonzero'})}, computeRevision=2),
     ItemDecl(
         id="msg.recall",
         name="按撤回次数",
@@ -269,27 +249,6 @@ ITEMS = (
                 schema="msg.recall/main",
                 schemaRevision=2,
                 format={"unit": "次"},
-                rule={"rank": "desc", "filter": "nonzero"},
-            )
-        },
-    ),
-    ItemDecl(
-        id="msg.lengthDist",
-        name="长度分布",
-        desc="他的消息长度分布和全群差多远（KS 距离）",
-        domain="msg",
-        grade="二档",
-        cost="<10ms",
-        layer="stats",
-        sources=("message_facts",),
-        params=("samples.factor", "samples.minimum", "samples.maximum"),
-        outputs={
-            "main": OutputDecl(
-                subject="person",
-                prim="rank",
-                schema="msg.lengthDist/main",
-                schemaRevision=2,
-                format={"unit": ""},
                 rule={"rank": "desc", "filter": "nonzero"},
             )
         },

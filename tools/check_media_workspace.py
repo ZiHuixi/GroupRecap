@@ -1,0 +1,97 @@
+"""Check the media manifest panel, local settings and animated offline gallery."""
+import json
+from io import BytesIO
+from pathlib import Path
+import socket
+import sys
+import tempfile
+import threading
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from PIL import Image
+from playwright.sync_api import sync_playwright
+import uvicorn
+
+from app.compose.expand import expand
+from app.deliver.analysis import render_analysis
+from app.deliver.html import read_manifest
+from app.infra import analysis_store, asset_store, plan_store
+from app.media import store
+from app.media.images import prepare
+from app.server import create_app
+from tools.theme import browser_open
+
+
+def main():
+    snapshot = json.loads((ROOT / 'templates/_toolkit/dataset/analysis.json').read_text(encoding='utf8'))
+    manifest = read_manifest(ROOT / 'templates/standard')
+    plan = dict(theme='standard', mode='custom', items=[
+        dict(id='pictures', module='pack-top', source='pack.top::main', options=dict(visibleCount=10))])
+    group = expand(manifest, snapshot, plan)
+    personal = expand(manifest, snapshot, plan, scope='person')
+    out = ROOT / 'tools/out/media-workspace'
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='groupreport-media-') as directory:
+        app = create_app(directory)
+        analysis_store.publish(app.state.paths.analyses, snapshot)
+        plan_store.write(app.state.paths.plans, snapshot['analysisId'], plan)
+        selected = store.selection(app.state.paths, snapshot, group, personal)
+        assert selected['selected']
+        raw = BytesIO()
+        frames = [Image.new('RGB', (64, 64), color) for color in ('#4567dd', '#eb8759', '#7abb9c')]
+        frames[0].save(raw, format='GIF', save_all=True, append_images=frames[1:], duration=[120, 160, 120], loop=0)
+        data, info = prepare(raw.getvalue())
+        asset = asset_store.publish(app.state.paths.assets, snapshot['provenance'].get('uploadId', snapshot['analysisId']), data)
+        store.save(app.state.paths, snapshot['analysisId'], dict(options=selected['options'], assets={
+            key: dict(status='ready', resourceId=asset, edge=256, bytes=len(data), evidence='synthetic-test', **info)
+            for key in selected['selected']}))
+        document = render_analysis(snapshot, group, media=store.bundle(app.state.paths, snapshot, group, personal))
+        (out / 'synthetic-gallery.html').write_text(document, encoding='utf8')
+        listener = socket.socket()
+        listener.bind(('127.0.0.1', 0))
+        port = listener.getsockname()[1]
+        server = uvicorn.Server(uvicorn.Config(app, log_level='error'))
+        worker = threading.Thread(target=lambda: server.run(sockets=[listener]), daemon=True)
+        worker.start()
+        for _ in range(100):
+            if server.started:
+                break
+            time.sleep(.05)
+        try:
+            with sync_playwright() as pw:
+                browser = browser_open(pw)
+                page = browser.new_page(viewport=dict(width=1520, height=1020), reduced_motion='reduce')
+                errors = []
+                page.on('pageerror', lambda error: errors.append(str(error)))
+                page.route('**/*qlogo.cn/**', lambda route: route.abort())
+                page.goto(f'http://127.0.0.1:{port}/#/select/' + snapshot['analysisId'])
+                page.get_by_role('button', name='报告素材', exact=True).click()
+                page.locator('.media-grid img').first.wait_for()
+                page.screenshot(path=str(out / 'desktop-media.png'))
+                assert page.locator('.media-grid img').count() == len(selected['selected'])
+                page.get_by_role('button', name='关闭', exact=True).click()
+                page.goto(f'http://127.0.0.1:{port}/#/settings')
+                page.get_by_role('heading', name='QCE 表情包获取').wait_for()
+                page.locator('.qce-settings').screenshot(path=str(out / 'qce-settings.png'))
+                offline = browser.new_page(viewport=dict(width=390, height=844), reduced_motion='reduce')
+                offline.on('pageerror', lambda error: errors.append(str(error)))
+                offline.route('**/*qlogo.cn/**', lambda route: route.abort())
+                offline.goto((out / 'synthetic-gallery.html').as_uri())
+                offline.locator('.sticker-card img').first.wait_for()
+                offline.screenshot(path=str(out / 'mobile-gallery.png'))
+                offline.locator('.sticker-card').first.click()
+                offline.locator('.sticker-dialog[open]').wait_for()
+                offline.screenshot(path=str(out / 'mobile-detail.png'))
+                assert not errors, errors
+                browser.close()
+                print(json.dumps(dict(selected=len(selected['selected']), errors=errors, screenshots=str(out)), ensure_ascii=False))
+        finally:
+            server.should_exit = True
+            worker.join(timeout=10)
+
+
+if __name__ == '__main__':
+    main()

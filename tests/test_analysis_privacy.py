@@ -220,15 +220,15 @@ def test_duplicate_partner_names_follow_typed_reference_and_derived_views(snapsh
     owner, target = [row["pid"] for row in raw["roster"][:2]]
     for row in raw["roster"][:2]:
         row["name"], row["aliases"] = "同名", ["同名"]
-    raw["measures"]["social.arrow"]["personal"]["rows"][owner] = {
-        "v": 12, "n": 12, "d": "对 同名 单向 12 次", "x": {"target": target, "targetName": "同名"}}
+    raw["measures"]["rel.oneArrow"]["personal"]["rows"][owner] = {
+        "v": 12, "n": 12, "d": "12 分", "x": {"to": target, "back": 0, "forward": 12}}
     raw["measures"]["social.focus"]["main"]["rows"][owner] = {"v": .9, "n": 12, "x": {"target": target}}
     result = apply_analysis_privacy(raw, PrivacyPolicy.from_mode("share"), SCHEMAS)
     validate_analysis(result)
     aliases = {before["pid"]: after["pid"] for before, after in zip(raw["roster"], result["roster"])}
-    cell = result["measures"]["social.arrow"]["personal"]["rows"][aliases[owner]]
-    assert cell["x"]["targetName"] == aliases[target]
-    assert aliases[target] in cell["d"] and "同名" not in cell["d"]
+    cell = result["measures"]["rel.oneArrow"]["personal"]["rows"][aliases[owner]]
+    assert cell["x"]["to"] == aliases[target]
+    assert cell["d"] == "12 分"
     focused = blocks(result, items=["social.focus"])["blocks"]["social.focus"]["main"]["rows"]
     view = next(row for row in focused if row["key"] == aliases[owner])
     assert view["targetName"] == aliases[target]

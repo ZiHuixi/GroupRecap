@@ -8,21 +8,11 @@ def member_summary(dataset):
     return dataset
 
 
-def member_ghost(dataset, *, days):
+def member_returns(dataset, *, days):
     return freeze(
         {
-            pid: sum(b - a >= days for a, b in zip(sorted(row["days"]), sorted(row["days"])[1:]))
+            pid: sum((b - a >= days for a, b in zip(sorted(row["days"]), sorted(row["days"])[1:])))
             for pid, row in dataset.people.items()
-        }
-    )
-
-
-def member_air(dataset, *, maximum):
-    return freeze(
-        {
-            pid: row["count"] <= maximum and not row["received"] and not row["mentioned"]
-            for pid, row in dataset.people.items()
-            if row["count"]
         }
     )
 
@@ -35,7 +25,7 @@ def behaviour_vector(row, start, end):
         row["chars"] / count,
         (row["images"] + row["stickers"]) / count,
         (row["faces"] + row["market"]) / count,
-        sum(row["hours"][h] for h in hours) / count,
+        sum((row["hours"][h] for h in hours)) / count,
         row["replies"] / count,
         row["mentions"] / count,
         row["links"] / count,
@@ -51,35 +41,33 @@ def member_twins(dataset, *, minimum, top, start, end):
     if len(reference) < 2:
         return None
     vectors = {pid: behaviour_vector(row, start, end) for pid, row in eligible.items()}
-    means = [sum(vectors[pid][i] for pid in reference) / len(reference) for i in range(9)]
+    means = [sum((vectors[pid][i] for pid in reference)) / len(reference) for i in range(9)]
     deviations = [
         max(
-            (sum((vectors[pid][i] - means[i]) ** 2 for pid in reference) / len(reference)) ** 0.5,
-            1e-9,
+            (sum(((vectors[pid][i] - means[i]) ** 2 for pid in reference)) / len(reference)) ** 0.5,
+            1e-09,
         )
         for i in range(9)
     ]
     normal = {
-        pid: tuple((row[i] - means[i]) / deviations[i] for i in range(9))
+        pid: tuple(((row[i] - means[i]) / deviations[i] for i in range(9)))
         for pid, row in vectors.items()
     }
 
-    # Exact nearest neighbour lookup. The reference cohort only determines scale;
-    # every eligible member remains a candidate in the personal result.
     def tree(keys, depth=0):
         if not keys:
             return None
         axis = depth % 9
         keys = sorted(keys, key=lambda pid: (normal[pid][axis], pid))
         mid = len(keys) // 2
-        return keys[mid], axis, tree(keys[:mid], depth + 1), tree(keys[mid + 1 :], depth + 1)
+        return (keys[mid], axis, tree(keys[:mid], depth + 1), tree(keys[mid + 1 :], depth + 1))
 
     root = tree(list(normal))
     nearest = {}
     partners = {}
 
     def distance(a, b):
-        return sum((x - y) ** 2 for x, y in zip(normal[a], normal[b]))
+        return sum(((x - y) ** 2 for x, y in zip(normal[a], normal[b])))
 
     for pid in normal:
         best = [float("inf"), ""]
@@ -92,7 +80,7 @@ def member_twins(dataset, *, minimum, top, start, end):
             if other != pid:
                 value = distance(pid, other)
                 if (value, other) < tuple(best):
-                    best[:] = value, other
+                    best[:] = (value, other)
             near, far = (left, right) if delta < 0 else (right, left)
             visit(near)
             if delta * delta <= best[0]:
@@ -128,7 +116,7 @@ def playful_types(dataset, *, floor, long_chars, edge_ratio):
             continue
         raw[pid] = dict(
             EI=(row["mentions"] + row["replies"]) / n,
-            SN=sum(n for length, n in row["lengths"].items() if length >= long_chars) / n,
+            SN=sum((n for length, n in row["lengths"].items() if length >= long_chars)) / n,
             TF=(row["images"] + row["stickers"] + row["faces"] + row["market"]) / n,
             JP=len(row["days"]) / (dataset.active_days or 1),
         )
@@ -141,21 +129,26 @@ def playful_types(dataset, *, floor, long_chars, edge_ratio):
     for pid, row in raw.items():
         letters = "".join(
             (
-                ("E", "I")
-                if axis == "EI"
-                else ("S", "N")
-                if axis == "SN"
-                else ("T", "F")
-                if axis == "TF"
-                else ("J", "P")
-            )[0 if row[axis] >= cutoffs[axis] else 1]
-            for axis in cutoffs
+                (
+                    ("E", "I")
+                    if axis == "EI"
+                    else ("S", "N")
+                    if axis == "SN"
+                    else ("T", "F")
+                    if axis == "TF"
+                    else ("J", "P")
+                )[0 if row[axis] >= cutoffs[axis] else 1]
+                for axis in cutoffs
+            )
         )
         detail[pid] = dict(
             type=letters,
             edge=any(
-                cutoffs[axis] > 0 and abs(row[axis] - cutoffs[axis]) < cutoffs[axis] * edge_ratio
-                for axis in cutoffs
+                (
+                    cutoffs[axis] > 0
+                    and abs(row[axis] - cutoffs[axis]) < cutoffs[axis] * edge_ratio
+                    for axis in cutoffs
+                )
             ),
             axes={axis: round(value, 4) for axis, value in row.items()},
         )
@@ -164,6 +157,6 @@ def playful_types(dataset, *, floor, long_chars, edge_ratio):
             raw=raw,
             cutoffs=cutoffs,
             details=detail,
-            edge_people=sum(row["edge"] for row in detail.values()),
+            edge_people=sum((row["edge"] for row in detail.values())),
         )
     )

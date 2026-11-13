@@ -13,7 +13,7 @@ def test_installed_theme_passes():
 def test_showroom_theme_has_a_dedicated_module_for_each_named_output():
     manifest = json.loads((ROOT / "templates/standard/manifest.json").read_text(encoding="utf8"))
     result = theme.coverage(manifest)
-    assert result["total"] == result["covered"] == 295
+    assert result["total"] == result["covered"] == 212
     assert not result["missing"]
     assert all(any(manifest["modules"][key]["tier"] == "full"
                    and row["ref"] in manifest["modules"][key].get("accepts", [])

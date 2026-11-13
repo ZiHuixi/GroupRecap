@@ -14,7 +14,7 @@ def api(tmp_path):
 
 def test_directory_and_settings_use_declared_catalog(api):
     catalog = api.client.get("/api/blocks").json()
-    assert len(catalog["items"]) == 203
+    assert len(catalog["items"]) == 153
     assert all(row["outputs"] for row in catalog["items"])
     params = api.client.get("/api/params").json()
     assert params["groups"] and params["defaults"]

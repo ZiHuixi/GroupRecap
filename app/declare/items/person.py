@@ -4,27 +4,6 @@ from ..item import ItemDecl, OutputDecl
 
 ITEMS = (
     ItemDecl(
-        id="person.ghost",
-        name="装死者",
-        desc="加群了但几乎不说话的人",
-        domain="person",
-        grade="一档",
-        cost="<10ms",
-        layer="stats",
-        sources=("messages", "member_facts"),
-        params=("threshold.person.ghost_days",),
-        outputs={
-            "main": OutputDecl(
-                subject="person",
-                prim="rank",
-                schema="person.ghost/main",
-                schemaRevision=2,
-                format={"unit": "次"},
-                rule={"rank": "desc", "filter": "nonzero"},
-            )
-        },
-    ),
-    ItemDecl(
         id="person.roster",
         name="成员名册",
         desc="每个成员的名字、号、发言量、首次出现",
@@ -122,27 +101,6 @@ ITEMS = (
                 schemaRevision=2,
                 format={"unit": "", "accountLabel": True},
                 rule={"rank": "none", "filter": "all"},
-            )
-        },
-    ),
-    ItemDecl(
-        id="person.air",
-        name="空气人",
-        desc="在群里但完全没存在感的人",
-        domain="person",
-        grade="三档",
-        cost="<10ms",
-        layer="stats",
-        sources=("messages", "member_facts"),
-        params=("threshold.person.air_max_messages",),
-        outputs={
-            "main": OutputDecl(
-                subject="person",
-                prim="person",
-                schema="person.air/main",
-                schemaRevision=2,
-                format={"unit": ""},
-                rule={"rank": "asc", "filter": "nonzero"},
             )
         },
     ),

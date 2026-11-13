@@ -20,19 +20,11 @@ RECIPES = MappingProxyType(
         row.id: row
         for row in (
             RecipeDecl(
-                "meme.chain",
-                "chain.summary",
-                "culture:chain",
-                (),
-                "正文去空白并casefold（标点保留），相邻同文时间间隔和夹杂消息数均不超参数即延续，整段同时达到条数与去重人数门槛才算接龙；不要求首末总时长小于window。群级v=段消息数；个人v=自己起头的段数，不是接龙总发言量。",
-                "命中数表示包含该候选的消息数；候选挖掘受阈值与语料影响，不保证它是群体认可的梗。",
-            ),
-            RecipeDecl(
                 "meme.repeatInitiators",
                 "repeat.summary",
                 "culture:repeatInitiators",
                 (),
-                '本人作为达到门槛的复读事件最早发送者，每段计1；附最长起头复读原文，不证明原创身份。',
+                "本人作为达到门槛的复读事件最早发送者，每段计1；附最长起头复读原文，不证明原创身份。",
                 "命中数表示包含该候选的消息数；候选挖掘受阈值与语料影响，不保证它是群体认可的梗。",
             ),
             RecipeDecl(
@@ -40,7 +32,7 @@ RECIPES = MappingProxyType(
                 "repeat.summary",
                 "culture:repeatFollowers",
                 (),
-                '本人接着发送一次同文记1，含两条形成的跟随和同人重复；A→B→C→B得B2/C1/A0，不是A被跟随3次。',
+                "本人接着发送一次同文记1，含两条形成的跟随和同人重复；A→B→C→B得B2/C1/A0，不是A被跟随3次。",
                 "命中数表示包含该候选的消息数；候选挖掘受阈值与语料影响，不保证它是群体认可的梗。",
             ),
             RecipeDecl(
@@ -73,14 +65,6 @@ RECIPES = MappingProxyType(
                 "culture:shortStats",
                 (),
                 "直接输出短梗挖掘通道stats的输入、候选、筛选等统计，不是另一套短梗排名。",
-                "命中数表示包含该候选的消息数；候选挖掘受阈值与语料影响，不保证它是群体认可的梗。",
-            ),
-            RecipeDecl(
-                "meme.short",
-                "culture.short",
-                "culture:short",
-                (),
-                "复用分词/新词统计的短候选，组合邻接token后统计出现次数、人数、前后框架与带链接比例；依min_freq/min_occ/min_senders/min_frame_share/max_link_ratio筛选含中文候选，词典命中仅作特征。群级v=occ；个人对原文子串匹配取最常候选的消息命中数，不宣称自动识别真梗。",
                 "命中数表示包含该候选的消息数；候选挖掘受阈值与语料影响，不保证它是群体认可的梗。",
             ),
             RecipeDecl(
@@ -124,34 +108,6 @@ RECIPES = MappingProxyType(
                 "按观察到的消息行为分组作描述性对比；分组相关性不能解释为关系强弱或因果。",
             ),
             RecipeDecl(
-                "cross.replyBond",
-                "relation.replyBond",
-                "cross:replyBond",
-                (),
-                "定位0<延迟≤24小时的非自引用，按有向成员对收集秒数。每对至少3个样本，至少4对合格关系才比较；强度=双向@+引用总次数，≥20为强组。群级v取组内各配对时延中位数的中位数；个人v仅是带目标ID的引用次数（未校验目标/非自引用），不是个人时延。",
-                "按观察到的消息行为分组作描述性对比；分组相关性不能解释为关系强弱或因果。",
-            ),
-            RecipeDecl(
-                "cross.deadAirBond",
-                "cross.cohorts",
-                "cross:deadAirBond",
-                (
-                    ("mode", "cold"),
-                    ("floor", "@active_floor"),
-                    ("seconds", "$threshold.cross.dead_air_seconds"),
-                ),
-                "按个人冷场率的高低四分位分组后比较群组读数，保留消息量和成员数；当前没有按关系强弱分组，不能解释为熟人关系造成冷场差异。",
-                "按观察到的消息行为分组作描述性对比；分组相关性不能解释为关系强弱或因果。",
-            ),
-            RecipeDecl(
-                "cross.titleBehavior",
-                "cross.cohorts",
-                "cross:titleBehavior",
-                (("mode", "title"), ("floor", "@active_floor"), ("seconds", 1800)),
-                "达标成员按消息身份title是否非空分有/无头衔，两组v为消息总数，x带人数、人均和均长；组规模不同不能只比v。",
-                "按观察到的消息行为分组作描述性对比；分组相关性不能解释为关系强弱或因果。",
-            ),
-            RecipeDecl(
                 "cross.lengthCrowd",
                 "cross.cohorts",
                 "cross:lengthCrowd",
@@ -160,51 +116,11 @@ RECIPES = MappingProxyType(
                 "按观察到的消息行为分组作描述性对比；分组相关性不能解释为关系强弱或因果。",
             ),
             RecipeDecl(
-                "cross.typeHour",
-                "cross.periods",
-                "cross:typeHour",
-                (("mode", "type"),),
-                "7时段各计标准消息类型，输出该段最常见类型的百分比，x带主类型和消息数；个人为自己的最高类型份额时段。",
-                "按观察到的消息行为分组作描述性对比；分组相关性不能解释为关系强弱或因果。",
-            ),
-            RecipeDecl(
-                "cross.imageHour",
-                "cross.periods",
-                "cross:imageHour",
-                (("mode", "image"),),
-                "按7时段求图片数÷消息数；分子可一条多图，非含图消息占比，个人按自己的时段统计。",
-                "按观察到的消息行为分组作描述性对比；分组相关性不能解释为关系强弱或因果。",
-            ),
-            RecipeDecl(
-                "cross.emojiHour",
-                "cross.periods",
-                "cross:emojiHour",
-                (("mode", "emoji"),),
-                "按7时段求(QQ自带表情+商城表情+贴纸)元素次数÷消息数，保留3位小数，不含Unicode emoji；个人取自身该比值最大的非空时段，附该时段样本数。一条多表情可大于1。",
-                "按观察到的消息行为分组作描述性对比；分组相关性不能解释为关系强弱或因果。",
-            ),
-            RecipeDecl(
-                "cross.timeCrowd",
-                "cross.periods",
-                "cross:timeCrowd",
-                (("mode", "time"),),
-                "按固定7个小时段累计消息并附各段贡献成员；个人取自己最多的时段及次数，不是自动学习人群类型。",
-                "按观察到的消息行为分组作描述性对比；分组相关性不能解释为关系强弱或因果。",
-            ),
-            RecipeDecl(
                 "play.undercover",
                 "language.divergence",
                 "play:undercover",
                 (("frequencies", "@frequencies"),),
                 "个人取长度≥2的分词计频得p，全群质量筛选词频归一得q；v=Σp(w)·ln(p(w)/q(w))，q缺词用1e−9兜底，保留4位小数。个人发言达本项阈值且词出现≥20才求值；两边词表不完全一致，分值受缺词兜底影响，不等同标准同词表KL或真实卧底身份。",
-                "娱乐性规则分类，不是心理测量；须展示样本不足和边界状态，不作人格诊断。",
-            ),
-            RecipeDecl(
-                "play.stickerCup",
-                "resource.stickerPopularity",
-                "play:stickerCup",
-                (),
-                '与pack.top共用相同资源标识和事件；全群热度是同一数据的玩法，候选合并，不假装是独立发现。',
                 "娱乐性规则分类，不是心理测量；须展示样本不足和边界状态，不作人格诊断。",
             ),
             RecipeDecl(
@@ -230,22 +146,6 @@ RECIPES = MappingProxyType(
                     ("end", "$night.end_hour"),
                 ),
                 "按参考队列标准化九维行为向量，以欧氏距离求精确最近邻。参考队列按发言量和稳定身份排序；个人邻居覆盖全部达标成员，KD树剪枝与穷举同值，平局按稳定身份。",
-                "只反映报告范围内的消息与事件，不据沉默、邻近距离或元信息判断现实性格与关系。",
-            ),
-            RecipeDecl(
-                "person.air",
-                "member.air",
-                "member:air",
-                (("maximum", "$threshold.person.air_max_messages"),),
-                "发言≤设定上限，且被@与被引用为0时v=1，否则0；不能获知现实存在感，也不能推断未出现在导出中的群成员。",
-                "只反映报告范围内的消息与事件，不据沉默、邻近距离或元信息判断现实性格与关系。",
-            ),
-            RecipeDecl(
-                "person.ghost",
-                "member.ghost",
-                "member:ghost",
-                (("days", "$threshold.person.ghost_days"),),
-                "把个人活跃日排序，相邻活跃日差≥设定天数则+1；v为长间隔回归次数，而非不发言人数。",
                 "只反映报告范围内的消息与事件，不据沉默、邻近距离或元信息判断现实性格与关系。",
             ),
             RecipeDecl(
@@ -377,14 +277,6 @@ RECIPES = MappingProxyType(
                 "质量检查基于整份导出；报告规模基于统一筛选范围。缺号与无记录不证明导出不完整。",
             ),
             RecipeDecl(
-                "cmp.qaRole",
-                "relation.qaRoles",
-                "history:qaRole",
-                (("floor", "@qa_floor"),),
-                "仅引用且能定位别人疑似问句的消息形成提问者→回答者边，v为配对次数。所有边均写入，x.eligible按max(2,自适应门槛//4)标合格，全不达标则全放行。个人v为引用别人问句的次数，asked是自己的问句被引用次数，不是全部提问数。",
-                "仅描述报告观测范围，不推断动机或因果。",
-            ),
-            RecipeDecl(
                 "msg.recall",
                 "event.summary",
                 "history:recall",
@@ -397,7 +289,7 @@ RECIPES = MappingProxyType(
                 "relation.archaeology",
                 "history:necro",
                 (),
-                '可定位且早于引用的原消息距引用的天数，保留最长20次与双方正文摘录；个人归到原消息作者。',
+                "可定位且早于引用的原消息距引用的天数，保留最长20次与双方正文摘录；个人归到原消息作者。",
                 "引用、系统事件和类型仅在导出可解析范围内计数，缺失字段不应推断为没有发生。",
             ),
             RecipeDecl(
@@ -417,75 +309,11 @@ RECIPES = MappingProxyType(
                 "引用、系统事件和类型仅在导出可解析范围内计数，缺失字段不应推断为没有发生。",
             ),
             RecipeDecl(
-                "struct.repeatPower",
-                "repeat.lengths",
-                "structure:repeatPower",
-                (),
-                "将复读事件按段长度分2、3–4、5–9、10–19、20–49、50+桶，v为事件数；未做幂律拟合。个人取参与事件数与最长段等。",
-                "描述本报告的分布形状，不作群体健康、平等程度或现实社交关系的价值判断。",
-            ),
-            RecipeDecl(
-                "struct.zipf",
-                "language.structure",
-                "structure:zipf",
-                (("frequencies", "@frequencies"), ("top", "$threshold.struct.zipf_top")),
-                "取高频前N词，回归log(频次)=斜率×log(名次)+截距；群级行v仍是频次，拟合系数在facts；个人独立对自己的词分布拟合。",
-                "描述本报告的分布形状，不作群体健康、平等程度或现实社交关系的价值判断。",
-            ),
-            RecipeDecl(
-                "struct.textEntropy",
-                "language.structure",
-                "structure:textEntropy",
-                (("frequencies", "@frequencies"), ("top", 500)),
-                "对全群词频归一求香农熵，并列不同词数和出现次数；没有语义信息量定义。",
-                "描述本报告的分布形状，不作群体健康、平等程度或现实社交关系的价值判断。",
-            ),
-            RecipeDecl(
-                "struct.lengthEntropy",
-                "message.lengthEntropy",
-                "structure:lengthEntropy",
-                (("width", "$threshold.struct.length_bucket"),),
-                "按设定字数宽度给消息长度分桶，对桶消息数算香农熵；并列桶数；受桶宽和样本影响。",
-                "描述本报告的分布形状，不作群体健康、平等程度或现实社交关系的价值判断。",
-            ),
-            RecipeDecl(
-                "struct.density",
-                "relation.density",
-                "structure:density",
-                (("people", "@people"),),
-                "@+引用合并为无向图去自环，同成员对双向只算1边；节点数为ctx.per中的成员数。v=实际无向边数÷[节点数×(节点数−1)/2]，保留5位小数，d转换百分比；detail列节点/实际边/完全图边数。",
-                "描述本报告的分布形状，不作群体健康、平等程度或现实社交关系的价值判断。",
-            ),
-            RecipeDecl(
-                "struct.hhi",
-                "activity.structure",
-                "structure:hhi",
-                (),
-                "各成员消息份额p_i的平方和Σp_i²；越集中越大，不能与人数不同的群直接裸比。",
-                "描述本报告的分布形状，不作群体健康、平等程度或现实社交关系的价值判断。",
-            ),
-            RecipeDecl(
-                "struct.entropy",
-                "activity.structure",
-                "structure:entropy",
-                (),
-                "24小时消息量归一为p，H=−Σp·log2p；高值表示小时分布更均匀，不代表活跃量更大。",
-                "描述本报告的分布形状，不作群体健康、平等程度或现实社交关系的价值判断。",
-            ),
-            RecipeDecl(
                 "struct.pareto",
                 "activity.structure",
                 "structure:pareto",
                 (),
                 "至少5位有发言成员，按消息降序取max(1,round(人数×20%))人；群级v=头部条数÷总量×100（1位小数），detail列总人数、头部人数、头部条数。round采用Python舍入规则，不是ceil。",
-                "描述本报告的分布形状，不作群体健康、平等程度或现实社交关系的价值判断。",
-            ),
-            RecipeDecl(
-                "struct.gini",
-                "activity.structure",
-                "structure:gini",
-                (),
-                "成员消息量排序后计算G=2Σ(i·x_i)/(人数·总量)−(人数+1)/人数；空/0值按实现保护，反映份额不均。",
                 "描述本报告的分布形状，不作群体健康、平等程度或现实社交关系的价值判断。",
             ),
             *(
@@ -498,24 +326,12 @@ RECIPES = MappingProxyType(
                     "情绪来自字形或名称规则，不代表成员真实情绪；未知名称不虚构。",
                 )
                 for domain, operations in (
-                    ("emoji", ("count", "top", "mood", "diversity")),
-                    ("face", ("count", "top", "mood", "diversity")),
-                    ("market", ("count", "top", "package")),
+                    ("emoji", ("count", "top", "mood")),
+                    ("face", ("count", "top")),
+                    ("market", ("count",)),
                     (
                         "emote",
-                        (
-                            "overview",
-                            "mix",
-                            "people",
-                            "count",
-                            "bare",
-                            "multi",
-                            "byHour",
-                            "byMonth",
-                            "byWeek",
-                            "heat",
-                            "ribbon",
-                        ),
+                        ("overview", "count", "byHour", "byMonth", "byWeek", "heat", "ribbon"),
                     ),
                 )
                 for op in operations
@@ -524,51 +340,8 @@ RECIPES = MappingProxyType(
                 "time.golden",
                 "activity.denseWindow",
                 "time-window:golden",
-                explanation='滑动半开分钟窗口[start,start+15)，按条数降序、时间升序贪心取最多10个互不重叠窗口，附3条摘录；不是最优窗口集合。',
+                explanation="滑动半开分钟窗口[start,start+15)，按条数降序、时间升序贪心取最多10个互不重叠窗口，附3条摘录；不是最优窗口集合。",
                 boundary="分钟桶采用终点不含的十五分钟区间，不推断消息意义。",
-                computeRevision=2,
-            ),
-            RecipeDecl(
-                "time.allNight",
-                "activity.nightComparison",
-                "time-window:allNight",
-                (("start", "$night.start_hour"), ("end", "$night.end_hour")),
-                "深夜活跃日的次日与前一天消息量对照。",
-                "观测相关不证明熬夜或因果，报告边缘未观测日期沿用零条口径。",
-            ),
-            RecipeDecl(
-                "time.drift",
-                "activity.monthDrift",
-                "time-window:drift",
-                explanation="相邻自然月的小时分布变化。",
-                boundary="空月没有可归一化分布，跳过涉及空月的比较；跨年不合并。",
-                computeRevision=2,
-            ),
-            RecipeDecl(
-                "life.cohort",
-                "activity.cohort",
-                "cohort",
-                (
-                    ("start", "$night.start_hour"),
-                    ("end", "$night.end_hour"),
-                    ("sort_keys", "@sort_keys"),
-                ),
-                "按首次发言分批，对照同批平均与个人偏差。",
-                "首次观测发言不是真实入群时间。",
-            ),
-            RecipeDecl(
-                "life.phase",
-                "activity.phase",
-                "phase",
-                (
-                    ("start_day", "@coverage_start_day"),
-                    ("end_day", "@coverage_end_day"),
-                    ("start_limit", "$threshold.cmp.month_start_max_day"),
-                    ("minimum_change", "$threshold.life.phase_min_change"),
-                    ("minimum_points", "$threshold.life.phase_min_points"),
-                ),
-                "逐月活动量与实验性拐点。",
-                "相邻自然月，空月记零，零基线不比较；阈值采用均方根，不称标准差。",
                 computeRevision=2,
             ),
             RecipeDecl(
@@ -584,21 +357,14 @@ RECIPES = MappingProxyType(
                 "activity.monthLeaders",
                 "comparison:monthly_champion",
                 (("top", 10), ("sort_keys", "@sort_keys")),
-                '按年月统计冠军并附每月前三位；同条数为并列，稳定成员顺序决定截断名额。个人仍统计夺冠次数。',
+                "按年月统计冠军并附每月前三位；同条数为并列，稳定成员顺序决定截断名额。个人仍统计夺冠次数。",
                 "同条数沿用稳定身份排序规则。",
             ),
             RecipeDecl(
                 "cmp.oneDayKing",
                 "activity.dailyRecord",
                 "comparison:one_day_king",
-                explanation='单成员×自然日消息数，保留前20个组合，并给每个人自己的峰值日。',
-            ),
-            RecipeDecl(
-                "cmp.weekly",
-                "activity.weekly",
-                "comparison:weekly",
-                explanation="每周消息数、开口人数与个人峰值。",
-                boundary="沿用自纪元日起七天分桶，桶首不是自然周一。",
+                explanation="单成员×自然日消息数，保留前20个组合，并给每个人自己的峰值日。",
             ),
             RecipeDecl(
                 "cmp.halfYear",
@@ -609,25 +375,11 @@ RECIPES = MappingProxyType(
                 "前后天数可能相差一天，不是自然半年度。",
             ),
             RecipeDecl(
-                "cmp.monthOverMonth",
-                "activity.monthChanges",
-                "comparison:month_over_month",
-                (
-                    ("start_day", "@coverage_start_day"),
-                    ("end_day", "@coverage_end_day"),
-                    ("start_limit", "$threshold.cmp.month_start_max_day"),
-                    ("floor", "$threshold.cmp.change_min_month"),
-                    ("combined", "$threshold.cmp.change_min_total"),
-                ),
-                "相邻自然月变化及个人最大变化。",
-                "首月纳入由起始日设置决定；零基线和样本不足分别呈现。",
-            ),
-            RecipeDecl(
                 "msg.latency",
                 "message.gapMedians",
                 "message:latency",
                 (("kind", "reply"),),
-                '引用回复与可定位原消息的时间差，仅取0–24小时，按原消息作者归类取中位数；不是回复者反应速度。',
+                "引用回复与可定位原消息的时间差，仅取0–24小时，按原消息作者归类取中位数；不是回复者反应速度。",
                 "只描述导出范围内的发言行为，不推断真实能力或性格。",
             ),
             RecipeDecl(
@@ -635,7 +387,7 @@ RECIPES = MappingProxyType(
                 "message.gapMedians",
                 "message:typing",
                 (("kind", "typing"),),
-                '本人相邻两次发言间隔在0–60秒内的算术平均；中间可以有别人发言，不是打字/回复速度。',
+                "本人相邻两次发言间隔在0–60秒内的算术平均；中间可以有别人发言，不是打字/回复速度。",
                 "只描述导出范围内的发言行为，不推断真实能力或性格。",
             ),
             RecipeDecl(
@@ -683,7 +435,7 @@ RECIPES = MappingProxyType(
                 "message.coldShare",
                 "message:deadAir",
                 (("seconds", "$threshold.msg.dead_air_seconds"),),
-                '发言至第一条他人消息的超时比例，末尾观察不足的事件排除；另累计超时相邻间隔作为不重叠沉默时长，前一发言者仅作索引，不作因果归因。',
+                "发言至第一条他人消息的超时比例，末尾观察不足的事件排除；另累计超时相邻间隔作为不重叠沉默时长，前一发言者仅作索引，不作因果归因。",
                 "只描述导出范围内的发言行为，不推断真实能力或性格。",
             ),
             RecipeDecl(
@@ -694,7 +446,7 @@ RECIPES = MappingProxyType(
                     ("seconds", "$threshold.msg.flood_max_gap_seconds"),
                     ("minimum", "$threshold.msg.flood_min_run"),
                 ),
-                '同人连续发送、相邻≤阈值(默认60秒)、长度≥5条为事件；按最长段排序，同时输出总条数/段数及最长段摘录。',
+                "同人连续发送、相邻≤阈值(默认60秒)、长度≥5条为事件；按最长段排序，同时输出总条数/段数及最长段摘录。",
                 "只描述导出范围内的发言行为，不推断真实能力或性格。",
             ),
             RecipeDecl(
@@ -702,7 +454,7 @@ RECIPES = MappingProxyType(
                 "message.lengthThreshold",
                 "message:short",
                 (("limit", "$threshold.msg.short_max_chars"), ("mode", "short")),
-                '仅统计非空正文；短句率=长度≤阈值的正文条数/非空正文条数，样本门槛也用文本条数。',
+                "仅统计非空正文；短句率=长度≤阈值的正文条数/非空正文条数，样本门槛也用文本条数。",
                 "只描述导出范围内的发言行为，不推断真实能力或性格。",
             ),
             RecipeDecl(
@@ -714,19 +466,11 @@ RECIPES = MappingProxyType(
                 "只描述导出范围内的发言行为，不推断真实能力或性格。",
             ),
             RecipeDecl(
-                "msg.lengthDist",
-                "message.lengthShape",
-                "message:lengthDist",
-                (("width", 10), ("buckets", 12)),
-                "同一消息读数可作排行、群体对照和个人卡。",
-                "只描述导出范围内的发言行为，不推断真实能力或性格。",
-            ),
-            RecipeDecl(
                 "msg.lengthHour",
                 "message.lengthByHour",
                 "message:lengthHour",
                 (),
-                '东八区24个自然小时内，消息字数的算术平均；无正文媒体计0字，无样本小时不编造0均长。',
+                "东八区24个自然小时内，消息字数的算术平均；无正文媒体计0字，无样本小时不编造0均长。",
                 "只描述导出范围内的发言行为，不推断真实能力或性格。",
             ),
             RecipeDecl(
@@ -761,14 +505,6 @@ RECIPES = MappingProxyType(
                 "纪录只描述所选数据，不推断行为动机。",
             ),
             RecipeDecl(
-                "rec.emojiBomb",
-                "message.records",
-                "record:emojiBomb",
-                (),
-                "消息纪录与个人自己的高光时刻使用相同证据。",
-                "纪录只描述所选数据，不推断行为动机。",
-            ),
-            RecipeDecl(
                 "rec.sameMillisecond",
                 "message.records",
                 "record:sameMillisecond",
@@ -789,7 +525,7 @@ RECIPES = MappingProxyType(
                 "message.contentRepetition",
                 "record:repetitive",
                 (("min_chars", 40), ("min_hits", 2)),
-                '仅非空去首尾空白正文：1−不同正文种数/非空正文条数；图片等空正文不进入分母。',
+                "仅非空去首尾空白正文：1−不同正文种数/非空正文条数；图片等空正文不进入分母。",
                 "纪录只描述所选数据，不推断行为动机。",
             ),
             RecipeDecl(
@@ -811,15 +547,7 @@ RECIPES = MappingProxyType(
                     ("seconds", "$threshold.rec.burst_window_seconds"),
                     ("minimum", "$threshold.rec.burst_min_images"),
                 ),
-                '每人滑动窗口内图片张数的最大值排行；达标窗口次数只作补充，重叠窗口不是独立爆发事件。',
-                "纪录只描述所选数据，不推断行为动机。",
-            ),
-            RecipeDecl(
-                "rec.floodKing",
-                "message.floodRuns",
-                "record:floodKing",
-                (("seconds", "$threshold.msg.flood_max_gap_seconds"), ("minimum", "$threshold.msg.flood_min_run")),
-                '与msg.flood相同默认事件规则，按合格事件段数排序；两项仍允许独立调参，数字含义不同。',
+                "每人滑动窗口内图片张数的最大值排行；达标窗口次数只作补充，重叠窗口不是独立爆发事件。",
                 "纪录只描述所选数据，不推断行为动机。",
             ),
             RecipeDecl(
@@ -850,25 +578,9 @@ RECIPES = MappingProxyType(
                 "互动记录不能证明真实私交、情感或影响力。",
             ),
             RecipeDecl(
-                "social.arrow",
-                "relation.summary",
-                "social:arrow",
-                (),
-                "关系事件指标的群体结构与个人位置。",
-                "互动记录不能证明真实私交、情感或影响力。",
-            ),
-            RecipeDecl(
                 "social.triad",
                 "relation.topology",
                 "social:triad",
-                (),
-                "关系事件指标的群体结构与个人位置。",
-                "互动记录不能证明真实私交、情感或影响力。",
-            ),
-            RecipeDecl(
-                "social.bridge",
-                "relation.topology",
-                "social:bridge",
                 (),
                 "关系事件指标的群体结构与个人位置。",
                 "互动记录不能证明真实私交、情感或影响力。",
@@ -878,15 +590,7 @@ RECIPES = MappingProxyType(
                 "relation.topology",
                 "social:isolated",
                 (),
-                '@与引用回复合成无向邻接，度数为不同对象数，双向同对象只计1；群页展示最低度人数与实例。',
-                "互动记录不能证明真实私交、情感或影响力。",
-            ),
-            RecipeDecl(
-                "social.community",
-                "relation.topology",
-                "social:community",
-                (),
-                "关系事件指标的群体结构与个人位置。",
+                "@与引用回复合成无向邻接，度数为不同对象数，双向同对象只计1；群页展示最低度人数与实例。",
                 "互动记录不能证明真实私交、情感或影响力。",
             ),
             RecipeDecl(
@@ -986,7 +690,7 @@ RECIPES = MappingProxyType(
                 "relation.ignored",
                 "relation:ignored",
                 (("seconds", "$threshold.rel.ignored_seconds"),),
-                '按被@者统计窗口内未开口比例；导出末尾覆盖不足观察窗口的事件排除，不推断看见或故意无视。',
+                "按被@者统计窗口内未开口比例；导出末尾覆盖不足观察窗口的事件排除，不推断看见或故意无视。",
                 "只描述导出里的联系，不推断感情或故意忽视。",
             ),
             RecipeDecl(
@@ -994,14 +698,6 @@ RECIPES = MappingProxyType(
                 "relation.summary",
                 "relation:closest",
                 (),
-                "从同一份解析后的事件读取个人与配对结果。",
-                "只描述导出里的联系，不推断感情或故意忽视。",
-            ),
-            RecipeDecl(
-                "rel.intimate",
-                "relation.proximity",
-                "relation:intimate",
-                (("seconds", "$threshold.rel.intimate_seconds"),),
                 "从同一份解析后的事件读取个人与配对结果。",
                 "只描述导出里的联系，不推断感情或故意忽视。",
             ),
@@ -1021,18 +717,7 @@ RECIPES = MappingProxyType(
                     ("minimum", "$threshold.rel.one_arrow_min"),
                     ("factor", "$threshold.rel.one_arrow_factor"),
                 ),
-                '主向n达到minimum且n≥factor×反向back；评分=(n−back)×n/(n+back)，附原次数和方向份额，不解释为人际感情。',
-                "只描述导出里的联系，不推断感情或故意忽视。",
-            ),
-            RecipeDecl(
-                "rel.hobby",
-                "relation.sharedTargets",
-                "relation:hobby",
-                (
-                    ("top", "$threshold.rel.hobby_top"),
-                    ("minimum", "$threshold.rel.hobby_min_edges"),
-                ),
-                "从同一份解析后的事件读取个人与配对结果。",
+                "主向n达到minimum且n≥factor×反向back；评分=(n−back)×n/(n+back)，附原次数和方向份额，不解释为人际感情。",
                 "只描述导出里的联系，不推断感情或故意忽视。",
             ),
             RecipeDecl(
@@ -1040,7 +725,7 @@ RECIPES = MappingProxyType(
                 "relation.events",
                 "relation:chain",
                 (),
-                '连续两次引用回复的发送者及目标均相同，后一次计1；附主要追着回复的对象和次数，非回复消息不重置引用序列。',
+                "连续两次引用回复的发送者及目标均相同，后一次计1；附主要追着回复的对象和次数，非回复消息不重置引用序列。",
                 "只描述导出里的联系，不推断感情或故意忽视。",
             ),
             RecipeDecl(
@@ -1063,14 +748,6 @@ RECIPES = MappingProxyType(
                 "rel.replyTendency",
                 "relation.participation",
                 "relation:replyTendency",
-                (("floor", "@active_floor"), ("minimum", "$threshold.rel.tendency_min_messages")),
-                "从同一份解析后的事件读取个人与配对结果。",
-                "只描述导出里的联系，不推断感情或故意忽视。",
-            ),
-            RecipeDecl(
-                "rel.cold",
-                "relation.participation",
-                "relation:cold",
                 (("floor", "@active_floor"), ("minimum", "$threshold.rel.tendency_min_messages")),
                 "从同一份解析后的事件读取个人与配对结果。",
                 "只描述导出里的联系，不推断感情或故意忽视。",
@@ -1112,15 +789,7 @@ RECIPES = MappingProxyType(
                 "language.summary",
                 "language:abbrev",
                 (),
-                '过滤URL/路径和常见英文后，取2–10个全大写字母的缩写候选；不自动认定为黑话。',
-                "实验性语言风格不能推断人格、智力或真实情绪。",
-            ),
-            RecipeDecl(
-                "word.emojiPos",
-                "language.summary",
-                "language:emojiPos",
-                (),
-                "共享词表或对齐后的语言读数用于词云、偏好和个人表达。",
+                "过滤URL/路径和常见英文后，取2–10个全大写字母的缩写候选；不自动认定为黑话。",
                 "实验性语言风格不能推断人格、智力或真实情绪。",
             ),
             RecipeDecl(
@@ -1136,7 +805,7 @@ RECIPES = MappingProxyType(
                 "language.preferences",
                 "language:habit",
                 (("frequencies", "@frequencies"),),
-                '质量合格的2–16字词、本人至少3次且跨2天；评分=sqrt(次数)×log1p(上限30的平滑个人/全群频率比)。',
+                "质量合格的2–16字词、本人至少3次且跨2天；评分=sqrt(次数)×log1p(上限30的平滑个人/全群频率比)。",
                 "实验性语言风格不能推断人格、智力或真实情绪。",
             ),
             RecipeDecl(
@@ -1202,14 +871,6 @@ RECIPES = MappingProxyType(
                 "词表与先后回应只是规则读数，不代表真实情绪、语义回答或因果。",
             ),
             RecipeDecl(
-                "topic.cluster",
-                "language.cooccurrence",
-                "topic:cluster",
-                (("frequencies", "@frequencies"), ("top", "$threshold.topic.cooccur_top")),
-                "话题读数保留群级证据及个人对应观察。",
-                "词表与先后回应只是规则读数，不代表真实情绪、语义回答或因果。",
-            ),
-            RecipeDecl(
                 "topic.migration",
                 "language.migration",
                 "topic:migration",
@@ -1217,14 +878,6 @@ RECIPES = MappingProxyType(
                     ("top", "$threshold.topic.migration_top"),
                     ("personal_top", "$threshold.topic.migration_person_top"),
                 ),
-                "话题读数保留群级证据及个人对应观察。",
-                "词表与先后回应只是规则读数，不代表真实情绪、语义回答或因果。",
-            ),
-            RecipeDecl(
-                "topic.sentiment",
-                "language.sentiment",
-                "topic:sentiment",
-                (),
                 "话题读数保留群级证据及个人对应观察。",
                 "词表与先后回应只是规则读数，不代表真实情绪、语义回答或因果。",
             ),
@@ -1296,7 +949,7 @@ RECIPES = MappingProxyType(
                 "resource.stickers",
                 "sticker:top",
                 (),
-                '优先MD5、缺失时用完整URL识别自定义贴纸，不按可能重名的文件名合图；附可用导出图片地址。',
+                "优先MD5、缺失时用完整URL识别自定义贴纸，不按可能重名的文件名合图；附可用导出图片地址。",
                 "图片链接来自导出，可能失效；没有链接时不能凭 MD5 还原图片。",
             ),
             *(
@@ -1383,13 +1036,11 @@ RECIPES = MappingProxyType(
                         "卡片和资源地址的域名分布。",
                         "同一消息的多个链接分别计数，不是唯一消息数。",
                     ),
-                    ("biggest", "全群及个人最大图片纪录。", "缺少有效体积时不产生最大值。"),
                     (
                         "dedup",
                         "图片发送次数与 MD5 去重数量对照。",
                         "沿用图片总数减已知 MD5 种数口径；缺 MD5 时不能当作真实重复率。",
                     ),
-                    ("shareTitles", "卡片标题频次，可作分享墙。", "相同标题不一定指向同一内容。"),
                     (
                         "spaceTrend",
                         "按自然年月累计体积与个人峰值月。",
@@ -1526,7 +1177,7 @@ def validate_recipes():
         "@active_floor": "messages",
     }
     for recipe in RECIPES.values():
-        item, metric = ITEMS_BY_ID[recipe.id], METRICS[recipe.metric]
+        item, metric = (ITEMS_BY_ID[recipe.id], METRICS[recipe.metric])
         arguments = dict(recipe.arguments)
         if len(arguments) != len(recipe.arguments) or set(arguments) != set(metric.parameters):
             raise ValueError("Recipe metric argument mismatch: " + recipe.id)
@@ -1534,7 +1185,7 @@ def validate_recipes():
             raise ValueError("Recipe dataset is not declared: " + recipe.id)
         keys = effective_keys(item)
         for value in arguments.values():
-            if isinstance(value, str) and value.startswith("$") and value[1:] not in keys:
+            if isinstance(value, str) and value.startswith("$") and (value[1:] not in keys):
                 raise ValueError("Recipe parameter is not declared: " + recipe.id)
             if isinstance(value, str) and value.startswith("@"):
                 if value not in bindings:

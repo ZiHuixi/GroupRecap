@@ -29,9 +29,9 @@ def culture_recipe(op, m, ctx, out):
         def own(pid):
             row = m["best"].get(pid)
             if row is None:
-                return 0.0, "", None, 0
+                return (0.0, "", None, 0)
             text, n = row
-            return float(n), text, {"text": text, "candidates": len(m["shown"])}, n
+            return (float(n), text, {"text": text, "candidates": len(m["shown"])}, n)
 
         write_projection(ctx, out, own, unit="次")
         for row in m["shown"]:
@@ -42,7 +42,11 @@ def culture_recipe(op, m, ctx, out):
                     v=row["count"],
                     x={
                         "label": row["text"],
-                        **({"samples": list(m["examples"].get(row["text"],()))} if op == "numeric" else {}),
+                        **(
+                            {"samples": list(m["examples"].get(row["text"], ()))}
+                            if op == "numeric"
+                            else {}
+                        ),
                         **{k: v for k, v in thaw(row).items() if k not in ("text", "count")},
                     }
                     if op != "hot"
@@ -59,13 +63,6 @@ def culture_recipe(op, m, ctx, out):
                     note="共 %d 条候选，其中「梗」与「通用短语」%d 条"
                     % (len(m["candidates"]), len(m["shown"])),
                 )
-            elif op == "short":
-                out.facts(
-                    "main",
-                    total=len(m["shown"]),
-                    note="共 %d 条短梗候选，其中 %d 条在词典里（在不在词典只当特征，不当闸门）"
-                    % (len(m["shown"]), sum(bool(row["inDict"]) for row in m["shown"])),
-                )
             else:
                 out.facts(
                     "main",
@@ -78,7 +75,7 @@ def culture_recipe(op, m, ctx, out):
         def own(pid):
             rows = m["personal_verdicts"].get(pid, {})
             if not rows:
-                return 0.0, "", None, 0
+                return (0.0, "", None, 0)
             verdict, n = best_of(rows)
             return (
                 float(n),
@@ -127,32 +124,31 @@ def culture_recipe(op, m, ctx, out):
             for event in m["events"]:
                 pid = event["initiator"]
                 if pid not in example or event["count"] > example[pid][0]:
-                    example[pid] = event["count"], event["text"]
-        write_people(ctx, out, counts, unit="次", extra_of=lambda pid: (
-            {"text":example[pid][1]} if pid in example else None))
+                    example[pid] = (event["count"], event["text"])
+        write_people(
+            ctx,
+            out,
+            counts,
+            unit="次",
+            extra_of=lambda pid: {"text": example[pid][1]} if pid in example else None,
+        )
         out.facts(
             "main",
-            note=("共 %d 人接着复读过；按本人跟随条数计，包含两条形成的跟随及同人重复" if op == "repeatFollowers" else "共 %d 人起过头；按达到门槛的事件段数计，不证明原创")
+            note=(
+                "共 %d 人接着复读过；按本人跟随条数计，包含两条形成的跟随及同人重复"
+                if op == "repeatFollowers"
+                else "共 %d 人起过头；按达到门槛的事件段数计，不证明原创"
+            )
             % len(counts),
             total=len(counts),
         )
     elif op in ("repeat", "chain"):
 
         def own(pid):
-            if op == "chain":
-                n, best = m["personal"].get(pid, (0, 0))
-                if not n:
-                    return 0.0, "", None, 0
-                return (
-                    float(n),
-                    "起头 %d 段接龙，最长 %d 条" % (n, best),
-                    {"segments": n, "best": best},
-                    n,
-                )
             n = m["initiators"].get(pid, 0)
             followed = m["followers"].get(pid, 0)
-            if not n and not followed:
-                return 0.0, "", None, 0
+            if not n and (not followed):
+                return (0.0, "", None, 0)
             return (
                 float(n),
                 "起头 %d 段；本人接着复读 %d 次" % (n, followed),

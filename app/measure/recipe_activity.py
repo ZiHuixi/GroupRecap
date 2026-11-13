@@ -46,7 +46,8 @@ def calendar_recipe(operation, metric, ctx, out):
             return (
                 float(row["active"]),
                 "开口 %d 天（数据共 %d 天）" % (row["active"], ctx.day_count),
-                {"days": row["active"], "span": ctx.day_count},
+                {"days": row["active"], "span": ctx.day_count,
+                 **{key: row[key] for key in ("streakDays", "streakStart", "streakEnd")}},
                 row["active"],
             )
         if operation == "concentration":
@@ -176,6 +177,8 @@ def calendar_recipe(operation, metric, ctx, out):
 
 
 def silence_recipe(operation, metric, ctx, out):
+    returns = (ctx.metrics.evaluate(ctx, "member.returns", {"days": ctx.param("threshold.life.return_days")})
+               if operation == "revival" else {})
     def own(pid):
         if operation == "silence":
             count, longest = metric.personal_gaps.get(pid, (0, 0))
@@ -185,13 +188,12 @@ def silence_recipe(operation, metric, ctx, out):
             label = "%.1f 小时" % hours if hours < 48 else "%.1f 天" % (hours / 24)
             return round(hours, 2), label, {"gaps": count, "hours": round(hours, 2)}, count
         count = metric.revived.get(pid, 0)
-        if not count:
-            return 0.0, "", None, 0
-        longest = metric.longest_by_person[pid]
+        longest = metric.longest_by_person.get(pid, 0)
         return (
             float(count),
             "救活 %d 次沉默，最长 %.1f 小时" % (count, longest),
-            {"times": count, "hours": round(longest, 1)},
+            {"times": count, "hours": round(longest, 1), "personalReturnCount": returns.get(pid, 0),
+             "returnDays": ctx.param("threshold.life.return_days")},
             count,
         )
 

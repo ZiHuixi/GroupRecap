@@ -8,8 +8,15 @@ from ..declare.analysis import fingerprint
 def language_recipe(operation, metric, ctx, out):
     if operation == "cloud":
         from .evidence import phrase_evidence
-        samples = phrase_evidence(ctx.message_facts.rows,
-            [e[0] for row in metric.values() for e in sorted(row["entries"], key=lambda e:-e[1])[:150]])
+
+        samples = phrase_evidence(
+            ctx.message_facts.rows,
+            [
+                e[0]
+                for row in metric.values()
+                for e in sorted(row["entries"], key=lambda e: -e[1])[:150]
+            ],
+        )
         for output, row in metric.items():
             out.facts(output, truncated=row["truncated"], totalOccurrences=row["totalOccurrences"])
             for word, n, sample, sender in row["entries"]:
@@ -20,7 +27,7 @@ def language_recipe(operation, metric, ctx, out):
     elif operation == "density":
         scores, overall = metric
         write_people(ctx, out, scores, fmt=lambda v: "%.3f 词/字" % v)
-        positive = sum(v > 0 for v in scores.values())
+        positive = sum((v > 0 for v in scores.values()))
         if positive:
             out.facts(
                 "main",
@@ -30,7 +37,13 @@ def language_recipe(operation, metric, ctx, out):
             )
     elif operation == "repeatInMsg":
         hits = {pid: n for pid, n in metric["counts"].items() if n}
-        write_people(ctx, out, hits, unit="条", extra_of=lambda pid: {"text":metric["examples"].get(pid,"")})
+        write_people(
+            ctx,
+            out,
+            hits,
+            unit="条",
+            extra_of=lambda pid: {"text": metric["examples"].get(pid, "")},
+        )
         if hits:
             out.facts(
                 "main",
@@ -58,47 +71,30 @@ def language_recipe(operation, metric, ctx, out):
     elif operation in ("abbrev", "kaomoji"):
         counts = metric.abbreviations if operation == "abbrev" else metric
         from .evidence import phrase_evidence
-        evidence = phrase_evidence(ctx.message_facts.rows, sorted(counts, key=lambda word:-counts[word])) if operation == "kaomoji" else {}
+
+        evidence = (
+            phrase_evidence(ctx.message_facts.rows, sorted(counts, key=lambda word: -counts[word]))
+            if operation == "kaomoji"
+            else {}
+        )
         for word, n in counts.items():
-            out.group("main", word, v=n, x={"word": word, "label": word, **evidence.get(word,{})})
+            out.group("main", word, v=n, x={"word": word, "label": word, **evidence.get(word, {})})
         if counts:
             note = (
-                "过滤链接、路径与常见英文后，全大写 2–10 字母候选：%d 种、共 %d 次；未自动确认它们是黑话" % (len(counts), sum(counts.values()))
+                "过滤链接、路径与常见英文后，全大写 2–10 字母候选：%d 种、共 %d 次；未自动确认它们是黑话"
+                % (len(counts), sum(counts.values()))
                 if operation == "abbrev"
                 else "括号里 1–%d 个字符、不含汉字与字母数字的片段：%d 种、共 %d 次"
                 % (ctx.param("threshold.word.kaomoji_max_chars"), len(counts), sum(counts.values()))
             )
             out.facts("main", note=note)
-    elif operation == "emojiPos":
-
-        def own(pid):
-            counts = metric.personal_positions.get(pid, {})
-            if not counts:
-                return 0, "", None, 0
-            pos = min(counts, key=lambda key: (-counts[key], key))
-            return (
-                counts[pos],
-                "%s · %d 条" % (pos, counts[pos]),
-                {"pos": pos, "total": sum(counts.values()), "kinds": len(counts)},
-                sum(counts.values()),
-            )
-
-        write_projection(ctx, out, own, unit="条")
-        if metric.positions:
-            for label in ("单独", "句尾", "句中"):
-                out.group("main", label, v=metric.positions.get(label, 0), x={"label": label})
-            out.facts(
-                "main",
-                note="带表情的消息里：整条几乎只有表情算「单独」，落在最后 6 个字符内算「句尾」，其余「句中」",
-            )
     elif operation == "habit":
         floor = sample_min(ctx)
         ctx.declare_floor(floor)
         preferences = {
             pid: list(rows) for pid, rows in metric.items() if rows and ctx.count_of(pid) >= floor
         }
-        scores = {pid: max(row["score"] for row in rows) for pid, rows in preferences.items()}
-        # thaw values for the mutable JSON emission contract.
+        scores = {pid: max((row["score"] for row in rows)) for pid, rows in preferences.items()}
         preferences = {pid: [dict(row) for row in rows] for pid, rows in preferences.items()}
         write_people(
             ctx,
@@ -108,7 +104,11 @@ def language_recipe(operation, metric, ctx, out):
             extra_of=lambda pid: {"preferences": preferences[pid]} if pid in preferences else None,
         )
         if preferences:
-            out.facts("main", note="至少 3 次、跨 2 天出现的 2–16 字词；平滑后的个人/全群频率偏好，限制罕见词放大；只算发言 ≥%d 条的人" % floor)
+            out.facts(
+                "main",
+                note="至少 3 次、跨 2 天出现的 2–16 字词；平滑后的个人/全群频率偏好，限制罕见词放大；只算发言 ≥%d 条的人"
+                % floor,
+            )
     elif operation == "punctPersona":
         floor = sample_min(ctx)
         ctx.declare_floor(floor)
@@ -130,10 +130,11 @@ def language_recipe(operation, metric, ctx, out):
 
         counts = Counter(persona.values())
         from .evidence import classification_examples
+
         out.facts(
             "main",
             note="17 种标点的每千字密度向量做 k-means（k=2）：%s；只算发言 ≥%d 条的人"
-            % (" / ".join("%s %d 人" % row for row in counts.most_common()), floor),
+            % (" / ".join(("%s %d 人" % row for row in counts.most_common())), floor),
             typeGroups=classification_examples(persona),
         )
     elif operation == "pairs":
@@ -141,7 +142,7 @@ def language_recipe(operation, metric, ctx, out):
         def own(pid):
             mine = metric.get(pid, {})
             if not mine:
-                return 0, "", None, 0
+                return (0, "", None, 0)
             best = max(mine, key=mine.get)
             return (
                 len(mine),
@@ -152,7 +153,7 @@ def language_recipe(operation, metric, ctx, out):
 
         write_projection(ctx, out, own, unit="条")
         for row in ctx.word_pairs or ():
-            a, b = str(row.get("a", "")), str(row.get("b", ""))
+            a, b = (str(row.get("a", "")), str(row.get("b", "")))
             ab = str(row.get("ab", "")) or a + b
             out.group(
                 "main",

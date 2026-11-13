@@ -10,7 +10,7 @@ def candidate_use(dataset):
     shown = [
         row for row in rows if dataset.mode != "meme" or row.get("verdict") in ("梗", "通用短语")
     ]
-    matcher = PhraseMatcher(row["text"] for row in rows)
+    matcher = PhraseMatcher((row["text"] for row in rows))
     hits = defaultdict(Counter)
     distinct = defaultdict(set)
     examples = defaultdict(list)
@@ -32,7 +32,7 @@ def candidate_use(dataset):
     verdicts = {}
     for pid, found in distinct.items():
         counts = Counter(
-            row["verdict"] for row in rows if row["text"] in found and row.get("verdict")
+            (row["verdict"] for row in rows if row["text"] in found and row.get("verdict"))
         )
         if counts:
             verdicts[pid] = counts
@@ -69,27 +69,3 @@ def repeat_summary(dataset):
             )
         )
     return freeze(dict(events=events, followers=dataset.followers, initiators=dataset.initiators))
-
-
-def chain_summary(dataset):
-    events = []
-    personal = defaultdict(list)
-    for index, e in enumerate(dataset):
-        events.append(
-            dict(
-                text=e.text,
-                count=e.count,
-                senders=e.sender_count,
-                initiator=e.initiator_key,
-                ts=e.start_ts,
-                durationSeconds=e.duration_seconds,
-                first_index=e.first_index,
-                index=index,
-            )
-        )
-        personal[e.initiator_key].append(e.count)
-    return freeze(
-        dict(
-            events=events, personal={pid: (len(rows), max(rows)) for pid, rows in personal.items()}
-        )
-    )

@@ -5,6 +5,7 @@
 
 const HTML_CACHE_LIMIT = 32
 const htmlCache = new Map<string, string>()
+export function clearPreviewCache() { htmlCache.clear() }
 
 export function cachedHtml(key: string): string | undefined {
   const hit = htmlCache.get(key)

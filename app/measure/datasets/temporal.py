@@ -29,6 +29,8 @@ class TemporalDataset:
     person_day_hour: object
     day_chars: object
     person_chars: object
+    hour_details: object
+    person_hour_details: object
 
     @classmethod
     def build(cls, messages, key_of):
@@ -48,6 +50,10 @@ class TemporalDataset:
         )
         day_hour, person_day_hour = defaultdict(set), defaultdict(lambda: defaultdict(set))
         day_chars, person_chars = Counter(), Counter()
+        def detail():
+            return dict(images=0, kinds=Counter(), members=set())
+        hour_details = defaultdict(detail)
+        person_hour_details = defaultdict(lambda: defaultdict(detail))
 
         for message in messages:
             key = key_of(message.sender)
@@ -56,6 +62,11 @@ class TemporalDataset:
             month = date_label(day)[:7]
             weekday = weekday_of(day)
             group_hour[hour] += 1
+            for row in (hour_details[hour], person_hour_details[key][hour]) if key else (hour_details[hour],):
+                row["images"] += message.image_count
+                row["kinds"][str(getattr(message.kind, "value", message.kind))] += 1
+                if key:
+                    row["members"].add(key)
             group_day[day] += 1
             group_month[month] += 1
             group_weekday[weekday] += 1
@@ -100,6 +111,8 @@ class TemporalDataset:
                     person_day_hour,
                     day_chars,
                     person_chars,
+                    hour_details,
+                    person_hour_details,
                 )
             ),
         )

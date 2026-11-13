@@ -28,9 +28,6 @@ class EmoteDataset:
     personal_kinds: object
     temporal: object
     personal_temporal: object
-    bare: object
-    multi: object
-    personal_multi: object
     messages: int
     people: int
 
@@ -44,7 +41,7 @@ class EmoteDataset:
         axes = ("hour", "week", "month", "day", "heat")
         temporal = {axis: Counter() for axis in axes}
         personal_temporal = {axis: defaultdict(Counter) for axis in axes}
-        bare, multi, personal_multi, senders = Counter(), Counter(), Counter(), set()
+        senders = set()
         for message in messages:
             pid = key_of(message.sender)
             if pid:
@@ -90,12 +87,6 @@ class EmoteDataset:
             kinds.update(counts)
             if pid:
                 personal_kinds[pid].update(counts)
-            if len(glyphs) == 1 and message.text.strip() == glyphs[0]:
-                bare[pid] += 1
-            if len(glyphs) >= 2:
-                multi["repeat" if len(set(glyphs)) == 1 else "mix"] += 1
-                if pid:
-                    personal_multi[pid] += 1
             total = sum(counts.values())
             if total:
                 day = local_day(message.timestamp_ms)
@@ -124,9 +115,6 @@ class EmoteDataset:
                     personal_kinds,
                     temporal,
                     personal_temporal,
-                    bare,
-                    multi,
-                    personal_multi,
                 )
             ),
             len(messages),

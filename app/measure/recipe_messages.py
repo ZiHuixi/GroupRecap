@@ -3,7 +3,7 @@
 from .context import fmt_num, hour_text, pct, sample_min, _PARTICLES
 from .people import write_people, write_unavailable, write_projection
 
-LENGTH_LABELS = tuple("%02d 点" % hour for hour in range(24))
+LENGTH_LABELS = tuple(("%02d 点" % hour for hour in range(24)))
 
 
 def message_recipe(operation, metric, ctx, out):
@@ -14,7 +14,7 @@ def message_recipe(operation, metric, ctx, out):
         if operation in ("latency", "typing", "imageTextRatio")
         else 0
     )
-    scored, positive = {}, 0
+    scored, positive = ({}, 0)
     if operation in ("latency", "typing"):
         scored = {pid: row[0] for pid, row in metric.items() if row[1] >= floor}
         write_people(
@@ -43,25 +43,40 @@ def message_recipe(operation, metric, ctx, out):
         scored = {
             pid: value for pid, value in metric["scores"].items() if ctx.count_of(pid) >= floor
         }
-        write_people(ctx, out, scored, fmt=pct, min_n=floor,
-                     extra_of=lambda pid: dict(quietHours=round(metric["quietHours"].get(pid,0),2),
-                                               quietSegments=metric["quietSegments"].get(pid,0)))
-        positive = sum(value > 0 for value in scored.values())
+        write_people(
+            ctx,
+            out,
+            scored,
+            fmt=pct,
+            min_n=floor,
+            extra_of=lambda pid: dict(
+                quietHours=round(metric["quietHours"].get(pid, 0), 2),
+                quietSegments=metric["quietSegments"].get(pid, 0),
+            ),
+        )
+        positive = sum((value > 0 for value in scored.values()))
         if positive:
             out.facts(
                 "main",
                 note="发言后 %d 分钟内没有别人说话的比例；末尾观察不足不参与。全群 %.1f%%；附加沉默总时长只计互不重叠的相邻消息间隔，归到上一位发言者作索引，不代表他造成冷场"
                 % (ctx.param("threshold.msg.dead_air_seconds") // 60, metric["overall"] * 100),
                 total=positive,
-                quietHours=round(sum(metric["quietHours"].values()),2),
+                quietHours=round(sum(metric["quietHours"].values()), 2),
             )
         return
     if operation == "flood":
-        segments, longest = metric.segments, metric.longest
+        segments, longest = (metric.segments, metric.longest)
         write_people(
-            ctx, out, longest, unit="条", extra_of=lambda pid: {
-                "longest": longest.get(pid, 0), "segments": segments.get(pid, 0),
-                "messages": metric.totals.get(pid, 0), **dict(metric.examples.get(pid, {}))}
+            ctx,
+            out,
+            longest,
+            unit="条",
+            extra_of=lambda pid: {
+                "longest": longest.get(pid, 0),
+                "segments": segments.get(pid, 0),
+                "messages": metric.totals.get(pid, 0),
+                **dict(metric.examples.get(pid, {})),
+            },
         )
         if segments:
             out.facts(
@@ -76,8 +91,17 @@ def message_recipe(operation, metric, ctx, out):
         return
     if operation == "longPost":
         from heapq import nlargest
-        out.facts("main", records=[dict(pid=pid, ts=ts, value=chars, text=text[:12000], truncated=len(text)>12000)
-            for pid,ts,chars,text,images in nlargest(12,ctx.message_facts.rows,key=lambda r:r[2]) if chars])
+
+        out.facts(
+            "main",
+            records=[
+                dict(pid=pid, ts=ts, value=chars, text=text[:12000], truncated=len(text) > 12000)
+                for pid, ts, chars, text, images in nlargest(
+                    12, ctx.message_facts.rows, key=lambda r: r[2]
+                )
+                if chars
+            ],
+        )
         scored = {pid: n for pid, n in metric["counts"].items() if n}
         write_people(ctx, out, scored, unit="条")
         if scored:
@@ -97,11 +121,19 @@ def message_recipe(operation, metric, ctx, out):
         return
     if operation == "short":
         scored = {
-            pid: value for pid, value in metric["ratios"].items() if metric["denominators"].get(pid, 0) >= floor
+            pid: value
+            for pid, value in metric["ratios"].items()
+            if metric["denominators"].get(pid, 0) >= floor
         }
-        write_people(ctx, out, scored, fmt=pct, min_n=floor,
-                     n_of=lambda pid: metric["denominators"].get(pid, 0))
-        positive = sum(value > 0 for value in scored.values())
+        write_people(
+            ctx,
+            out,
+            scored,
+            fmt=pct,
+            min_n=floor,
+            n_of=lambda pid: metric["denominators"].get(pid, 0),
+        )
+        positive = sum((value > 0 for value in scored.values()))
         if positive:
             out.facts(
                 "main",
@@ -112,33 +144,18 @@ def message_recipe(operation, metric, ctx, out):
         return
     if operation == "particle":
         for word, value in metric["particles"].items():
-            top = sorted(metric["particle_people"].get(word,{}).items(),key=lambda r:(-r[1],r[0]))[:3]
-            out.group("main", word, v=value, d="%s 次" % fmt_num(value),
-                      x={"label": word,"senders":[dict(pid=pid,count=n) for pid,n in top]})
+            top = sorted(
+                metric["particle_people"].get(word, {}).items(), key=lambda r: (-r[1], r[0])
+            )[:3]
+            out.group(
+                "main",
+                word,
+                v=value,
+                d="%s 次" % fmt_num(value),
+                x={"label": word, "senders": [dict(pid=pid, count=n) for pid, n in top]},
+            )
         if metric["particles"]:
             out.facts("main", note="句尾落在「%s」这 12 个字里的次数" % "".join(_PARTICLES))
-        return
-    if operation == "lengthDist":
-        if not metric["histogram"]:
-            return
-        scored = {pid: value for pid, value in metric["ks"].items() if ctx.count_of(pid) >= floor}
-        write_people(ctx, out, scored, fmt=lambda v: "KS %.3f" % v, min_n=floor)
-        positive = sum(value > 0 for value in scored.values())
-        if positive:
-            bins = [
-                {
-                    "label": "%d–%d 字" % (pos * 10, pos * 10 + 9) if pos < 11 else "110 字以上",
-                    "value": metric["histogram"].get(pos, 0),
-                    "display": fmt_num(metric["histogram"].get(pos, 0)),
-                }
-                for pos in range(12)
-            ]
-            out.facts(
-                "main",
-                note="KS 距离越大说明这个人的长度分布越不像全群",
-                total=positive,
-                groupBins=bins,
-            )
         return
     if operation == "lengthHour":
         group, personal = metric
@@ -146,9 +163,9 @@ def message_recipe(operation, metric, ctx, out):
         def own(pid):
             rows = [(pos, row) for pos, row in enumerate(personal.get(pid, ())) if row]
             if not rows:
-                return 0.0, "", None, 0
+                return (0.0, "", None, 0)
             pos, (value, n) = max(rows, key=lambda row: row[1][0])
-            total = sum(row[1][1] for row in rows)
+            total = sum((row[1][1] for row in rows))
             return (
                 value,
                 "%s · %.1f 字" % (LENGTH_LABELS[pos], value),
@@ -188,12 +205,15 @@ def message_recipe(operation, metric, ctx, out):
         "punct": lambda v: "%.1f‰" % v,
         "imageTextRatio": lambda v: "%.1f%%" % (v * 100),
     }.get(operation)
-    if operation == "imageTextRatio" and not scored:
+    if operation == "imageTextRatio" and (not scored):
         ctx.declare_floor(floor)
         write_unavailable(ctx, out)
         return
-    write_people(ctx, out, scored, unit=unit, fmt=fmt, min_n=floor)
-    positive = sum(value > 0 for value in scored.values())
+    write_people(ctx, out, scored, unit=unit, fmt=fmt, min_n=floor,
+                 extra_of=(lambda pid: {"lengthBins": [dict(row) for row in metric["personalLengthBins"].get(pid, ())]}) if operation == "avgChars" else None)
+    if operation == "avgChars":
+        out.facts("main", lengthBins=[dict(row) for row in metric["lengthBins"]])
+    positive = sum((value > 0 for value in scored.values()))
     if not positive:
         return
     if operation == "count":
