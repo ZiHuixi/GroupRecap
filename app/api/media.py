@@ -10,7 +10,7 @@ from .system import _require_local_origin
 from ..compose.expand import expand
 from ..infra import analysis_store, asset_store, plan_store
 from ..infra.jobs import start_task
-from ..media import plan, qce, store
+from ..media import plan, qce, store, discovery
 
 router = APIRouter(prefix="/api")
 
@@ -44,6 +44,15 @@ def test_connection(request: Request):
         )
     finally:
         bridge.close()
+
+
+@router.post("/settings/qce/discover")
+def discover(request: Request, body: dict = Body(...)):
+    _require_local_origin(request)
+    try:
+        return discovery.locate(qce.settings(body))
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
 
 
 def layouts(request, analysis_id, body):

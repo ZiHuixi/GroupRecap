@@ -6,7 +6,9 @@ running QQ. No claim is made that its public HTTP API exposes this operation.
 """
 
 from hashlib import md5, sha256
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+import os
+import time
 from io import BytesIO
 from PIL import Image
 import json
@@ -20,7 +22,8 @@ import httpx
 from ..ingest.bundle import _sources, _messages
 from .images import MAX_SOURCE_BYTES
 
-DEFAULTS = dict(bridgeUrl="http://127.0.0.1:40654", cacheRoots=[], rawCache="")
+DEFAULTS = dict(bridgeUrl="http://127.0.0.1:40654", cacheRoots=[], rawCache="",
+                autoLocate=True, searchRoots=[], onlineAttempts=12)
 
 
 def settings(value=None):
@@ -44,29 +47,41 @@ def settings(value=None):
         or parsed.path not in {"", "/"}
     ):
         raise ValueError("QCE 桥接地址须为本机 HTTP 地址，如 http://127.0.0.1:40654")
-    if (
-        not isinstance(result["cacheRoots"], list)
-        or len(result["cacheRoots"]) > 20
-        or any(not isinstance(p, str) for p in result["cacheRoots"])
-    ):
-        raise ValueError("缓存目录须为最多 20 个本地目录")
+    for field in ("cacheRoots", "searchRoots"):
+        if (not isinstance(result[field], list) or len(result[field]) > 20
+                or any(not isinstance(p, str) for p in result[field])):
+            raise ValueError("缓存/查找目录须为最多 20 个本地目录")
+        result[field] = list(dict.fromkeys(os.path.expandvars(p.strip().strip('"'))
+                                         for p in result[field] if p.strip()))
     if not isinstance(result["rawCache"], str):
         raise ValueError("原始消息缓存须为本地文件路径")
+    result["rawCache"] = os.path.expandvars(result["rawCache"].strip().strip('"'))
+    if not isinstance(result["autoLocate"], bool):
+        raise ValueError("自动定位须为开关")
+    if type(result["onlineAttempts"]) is not int or not 1 <= result["onlineAttempts"] <= 50:
+        raise ValueError("每张图的在线实例尝试数须为 1–50")
     result["bridgeUrl"] = result["bridgeUrl"].rstrip("/")
     return result
 
 
 class Bridge:
-    def __init__(self, url, *, transport=None):
+    def __init__(self, url, *, transport=None, timeout=25):
         self.available = True
-        self.client = httpx.Client(base_url=url, timeout=25, trust_env=False, transport=transport)
+        self.client = httpx.Client(base_url=url, timeout=timeout, trust_env=False, transport=transport)
 
     def close(self):
         self.client.close()
 
     def rpc(self, method, params):
+        cancel = getattr(self, "cancel", None)
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError()
+        deadline = getattr(self, "deadline", None)
+        if deadline is not None and deadline <= time.monotonic():
+            raise ValueError("本张图片在线获取超时")
         response = self.client.post(
-            "/rpc", json=dict(id="groupreport", method=method, params=params)
+            "/rpc", json=dict(id="groupreport", method=method, params=params),
+            **({"timeout": min(25, max(.1, deadline - time.monotonic()))} if deadline else {}),
         )
         response.raise_for_status()
         body = response.json()
@@ -212,91 +227,187 @@ def matching_elements(raw, key, ref):
             yield element, pic
 
 
-def local_records(path, refs):
-    db = None
+def local_records(paths, refs):
+    """Reuse read-only connections, including caches from several export sets."""
+    if isinstance(paths, (str, Path)):
+        paths = [paths]
+    databases = []
     try:
-        if path and Path(path).is_file():
+        for path in dict.fromkeys(str(p) for p in paths if p):
             try:
-                db = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
+                if Path(path).is_file():
+                    databases.append(sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=.2))
             except sqlite3.Error:
-                pass
+                continue
         for ref in refs:
             records = []
-            if db is not None:
+            for db in databases:
                 try:
-                    row = db.execute(
-                        "SELECT raw FROM messages WHERE id=?", (ref["messageId"],)
-                    ).fetchone()
+                    row = db.execute("SELECT raw FROM messages WHERE id=?", (ref["messageId"],)).fetchone()
                     if row:
-                        records = [
-                            json.loads(
-                                zlib.decompress(row[0]) if isinstance(row[0], bytes) else row[0]
-                            )
-                        ]
-                except (ValueError, sqlite3.Error, zlib.error):
-                    pass
+                        record = json.loads(zlib.decompress(row[0]) if isinstance(row[0], bytes) else row[0])
+                        if isinstance(record, dict):
+                            records.append(record)
+                except (ValueError, TypeError, sqlite3.Error, zlib.error, UnicodeError):
+                    continue
             yield ref, records
     finally:
-        if db is not None:
+        for db in databases:
             db.close()
 
 
-def cache_index(roots, keys):
+def relocated_paths(source, roots):
+    """Map a raw message's stable QQ suffix to current roots, without fuzzy search."""
+    parts = PureWindowsPath(str(source)).parts
+    lower = [part.casefold() for part in parts]
+    account = next((p for p in parts if re.fullmatch(r"[1-9]\d{4,12}", p)), "")
+    anchors = {"nt_data", "nt_qq", "emoji", "resources", "image", "images", "pic"}
+    seen = set()
+    for directory in roots:
+        root = Path(directory).expanduser()
+        root_parts = root.parts
+        root_account = next((p for p in root_parts if re.fullmatch(r"[1-9]\d{4,12}", p)), "")
+        if account and root_account and account != root_account:
+            continue
+        root_lower = [p.casefold() for p in root_parts]
+        for i, part in enumerate(lower):
+            if part not in anchors:
+                continue
+            # Root may be nt_data itself, a subfolder, or its owning account.
+            for j in range(i, len(parts) - 1):
+                suffix = lower[i:j + 1]
+                if len(root_lower) >= len(suffix) and root_lower[-len(suffix):] == suffix:
+                    target = root.joinpath(*parts[j + 1:])
+                    token = os.path.normcase(str(target))
+                    if token not in seen:
+                        seen.add(token)
+                        yield target
+            if account and root_account == account and root.name == account:
+                target = root.joinpath(*parts[i:])
+                token = os.path.normcase(str(target))
+                if token not in seen:
+                    seen.add(token)
+                    yield target
+
+
+def linked_image(pic, roots):
+    source = pic.get("sourcePath")
+    if not isinstance(source, str) or not source:
+        raise ValueError("原消息未提供本地图片路径")
+    try:
+        return read_image(source), "raw-message-cache"
+    except (OSError, ValueError):
+        pass
+    matches = {}
+    for path in relocated_paths(source, roots):
+        try:
+            data = read_image(path)
+            # Re-encoded bytes are allowed only by an unambiguous raw-record link.
+            matches[sha256(data).hexdigest()] = data
+        except (OSError, ValueError):
+            continue
+    if len(matches) == 1:
+        return next(iter(matches.values())), "relocated-message-cache"
+    raise ValueError("旧路径无可确认的唯一原图")
+
+
+def occurrence_indices(count, limit):
+    """Recent first, then oldest and spread-out occurrences, without duplicates."""
+    if not count:
+        return []
+    positions = [count - 1, 0, count - 2, 1]
+    positions += [round(i * (count - 1) / max(1, limit - 1)) for i in range(limit)]
+    positions += list(range(count - 1, -1, -1))
+    return list(dict.fromkeys(i for i in positions if 0 <= i < count))[:limit]
+
+
+def cache_index(roots, keys, cancel=None):
     result = {key: [] for key in keys}
+    visited = set()
     for root in roots:
         path = Path(root).expanduser()
         if not path.is_dir():
             continue
-        for candidate in path.rglob("*"):
-            if not candidate.is_file() or "thumb" in str(candidate.parent).lower():
+        for directory, folders, files in os.walk(path, followlinks=False):
+            if cancel is not None and cancel.is_set():
+                raise InterruptedError()
+            folders[:] = [name for name in folders if "thumb" not in name.lower()]
+            if "thumb" in Path(directory).name.lower():
+                folders[:] = []
                 continue
-            match = re.match(r"([0-9a-fA-F]{32})(?:[_.-]|$)", candidate.name)
-            if match and match[1].lower() in result:
-                result[match[1].lower()].append(candidate)
+            token = os.path.normcase(str(Path(directory).resolve()))
+            if token in visited:
+                folders[:] = []
+                continue
+            visited.add(token)
+            for name in files:
+                match = re.match(r"([0-9a-fA-F]{32})(?:[_.-]|$)", name)
+                if match and match[1].lower() in result:
+                    result[match[1].lower()].append(Path(directory) / name)
     return result
 
 
-def acquire(key, refs, config, bridge, destination, candidates=()):
+def acquire(key, refs, config, bridge, destination, candidates=(), cancel=None):
+    def check_cancel():
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError()
+
     # Filename alone is never sufficient evidence of image identity.
     for path in candidates:
+        check_cancel()
         try:
             data = read_image(path)
             if md5(data).hexdigest() == key:
                 return data, "md5-cache"
         except (OSError, ValueError):
             continue
-    online_refs = list(
-        dict.fromkeys(range(min(2, len(refs))))
-        | dict.fromkeys(range(max(0, len(refs) - 2), len(refs)))
-    )
+    online_refs = occurrence_indices(len(refs), config.get("onlineAttempts", 12))
     raw_for_online = {}
-    for index, (ref, local) in enumerate(local_records(config["rawCache"], refs)):
+    paths = config.get("rawCaches", [config.get("rawCache", "")])
+    for index, (ref, local) in enumerate(local_records(paths, refs)):
+        check_cancel()
         if index in online_refs:
             raw_for_online[index] = local
         for raw in local:
             for element, pic in matching_elements(raw, key, ref):
-                source = pic.get("sourcePath")
-                if source:
+                try:
+                    return linked_image(pic, config.get("cacheRoots", []))
+                except (OSError, ValueError):
+                    pass
+    if not getattr(bridge, "available", True):
+        raise ValueError("缓存未命中且 QCE 桥接未连接；请自动查找目录或启动同账号 QQ/QCE 后重试")
+    deadline = time.monotonic() + 90
+    bridge.deadline = deadline
+    bridge.cancel = cancel
+    try:
+        for index in online_refs:
+            check_cancel()
+            if time.monotonic() >= deadline:
+                break
+            ref = refs[index]
+            tried = set()
+            for stage in ("local", "online"):
+                if stage == "local":
+                    records = raw_for_online.get(index, [])
+                else:
                     try:
-                        # Exact raw message + matching MD5 is a traceable link;
-                        # QQ may have re-encoded the cached bytes.
-                        return read_image(source), "raw-message-cache"
-                    except (OSError, ValueError):
-                        pass
-    for index in online_refs:
-        ref = refs[index]
-        local = raw_for_online.get(index, [])
-        try:
-            online = list(raw_messages(bridge.messages(ref)))
-        except (ValueError, httpx.HTTPError):
-            online = []
-        for raw in online + local:
-            for element, pic in matching_elements(raw, key, ref):
-                if element.get("elementId"):
-                    try:
-                        return bridge.download(
-                            ref, str(element["elementId"]), destination
-                        ), "qce-native"
-                    except (OSError, ValueError, httpx.HTTPError):
-                        continue
-    raise ValueError("未取到原图：请确认同账号 QQ 与 QCE 在线、原消息仍可访问；可补充缓存后重试")
+                        records = list(raw_messages(bridge.messages(ref)))
+                    except (ValueError, httpx.HTTPError):
+                        records = []
+                for raw in records:
+                    for element, pic in matching_elements(raw, key, ref):
+                        check_cancel()
+                        try:
+                            return linked_image(pic, config.get("cacheRoots", []))
+                        except (OSError, ValueError):
+                            pass
+                        element_id = str(element.get("elementId") or "")
+                        if element_id and element_id not in tried:
+                            tried.add(element_id)
+                            try:
+                                return bridge.download(ref, element_id, destination), "qce-native"
+                            except (OSError, ValueError, httpx.HTTPError):
+                                continue
+    finally:
+        bridge.deadline = None
+    raise ValueError("未取到原图：请确认同账号 QQ 与 QCE 在线、原消息仍可访问；可增加实例尝试数或补充目录后重试")

@@ -163,7 +163,7 @@ def test_media_api_recovers_assets_and_exports_one_animated_file(tmp_path, monke
     from app.server import create_app
     from app.deliver.html import read_manifest, template_dir
     from app.infra import asset_store
-    from app.media import qce, store
+    from app.media import qce, store, discovery
     from tests._helpers import msg, user, image_element, write_export, site_scripts
     from pathlib import Path
 
@@ -217,6 +217,7 @@ def test_media_api_recovers_assets_and_exports_one_animated_file(tmp_path, monke
             raise ValueError("offline")
 
     monkeypatch.setattr(qce, "Bridge", Offline)
+    monkeypatch.setattr(discovery, "locate", lambda config: dict(cacheRoots=[], rawCaches=[], bridges=[]))
     theme = read_manifest(template_dir("standard"))
 
     def node(source, scope):
