@@ -384,3 +384,36 @@ def test_warm_up_returns_seconds_and_does_not_raise() -> None:
 
     seconds = warm_up()
     assert seconds >= 0.0
+
+@pytest.mark.parametrize('link', [
+    'https://www.bilibili.com/video/BV123?source=share',
+    'HTTP://B23.TV/123456?source=share', 'www.bilibili.com/?source=test',
+    'b23.tv/123456', 'bilibili.com/video/BV123?source=share',
+])
+def test_all_segment_entry_points_drop_url_components(seg, link):
+    for cut in (seg.cut, seg.cut_clean, seg.cut_filtered):
+        words = cut('前文 ' + link + ' 后文')
+        joined = ''.join(words).lower()
+        assert '前文' in joined and '后文' in joined
+        assert not any(word in joined for word in ('source', 'bilibili', '123456', 'share', 'http'))
+
+
+def test_urls_preserve_neighboring_chinese_and_ordinary_english(seg):
+    from app.measure.toolkit.text_clean import strip_urls
+    assert strip_urls('链接https://b23.tv/abcd，接着聊') == '链接 ，接着聊'
+    assert 'source' in seg.cut('source bilibili')
+    assert 'bilibili' in seg.cut('source bilibili')
+
+
+def test_dictionary_cache_is_project_local_for_both_tokenizers(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app.infra import paths
+    import app.measure.toolkit.segment as segment
+    fake_paths = SimpleNamespace(cache=tmp_path / 'project' / 'cache')
+    monkeypatch.setattr(paths, 'get', lambda: fake_paths)
+    plain = Segmenter()
+    private = Segmenter(SegmentOptions(extra_words=('自己的词典',)))
+    expected = str(fake_paths.cache / 'jieba')
+    assert plain._jieba.dt.tmp_dir == expected
+    assert private._tokenizer.tmp_dir == expected
+    assert (fake_paths.cache / 'jieba' / 'jieba.cache').is_file()

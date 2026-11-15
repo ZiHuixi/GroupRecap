@@ -7,6 +7,10 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
+from .log import get as task_logger
+
+_LOG = task_logger("tasks")
+
 @dataclass(slots=True)
 class Job:
     """一次分析的运行状态。SSE 直接从 events 里读增量。"""
@@ -39,8 +43,24 @@ class Job:
 
         return self.cancel_flag.is_set() and not self.done
 
+    _logged_stage: str = field(default="", repr=False)
+    _logged_at: float = field(default=0.0, repr=False)
+    _logged_percent: int = field(default=-1, repr=False)
+
     def push(self, event: str, payload: Dict[str, Any]) -> None:
         self.events.append((event, payload))
+        now = time.monotonic()
+        percent = min(100, max(0, round(self.progress * 100)))
+        terminal = self.done or event in ("error", "cancelled", "done")
+        if terminal or self.stage != self._logged_stage or now - self._logged_at >= 4 or percent >= self._logged_percent + 10:
+            # Log status labels only; payloads may contain original chat text.
+            label = {"queued": "排队", "load": "读取消息", "measure": "分析统计", "publish": "校验并保存",
+                     "done": "完成", "cancelled": "已取消", "error": "失败"}.get(self.stage, "处理中")
+            message = self.message if self.stage == "measure" and self.message.startswith("正在分析：") else label
+            log = _LOG.error if self.stage == "error" else _LOG.info
+            log("任务 %s · %s · %d%%%s", self.analysis_id[-8:], message, percent,
+                " · 用时 %.1f 秒" % self.seconds if terminal else "")
+            self._logged_stage, self._logged_at, self._logged_percent = self.stage, now, percent
 
     def snapshot(self) -> Dict[str, Any]:
         """给 /status 用的完整快照。"""
@@ -107,6 +127,7 @@ class JobRegistry:
 def start_task(registry: JobRegistry, job_id: str, work: Callable[[Job], Any]) -> Job:
     """Run caller-supplied work; only the caller knows its input/output schema."""
     job = registry.create(job_id)
+    _LOG.info("任务 %s · 已开始", job_id[-8:])
 
     def worker():
         try:
