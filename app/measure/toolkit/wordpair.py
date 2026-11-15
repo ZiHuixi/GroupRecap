@@ -72,6 +72,8 @@ class WordPairCandidate:
     func_risk: bool
     examples: List[str]
     score: float
+    left_positions: int = 0
+    right_positions: int = 0
 
     def as_dict(self) -> Dict[str, object]:
         return {
@@ -88,6 +90,8 @@ class WordPairCandidate:
             "func_risk": self.func_risk,
             "examples": list(self.examples),
             "score": round(self.score, 3),
+            "left_positions": self.left_positions,
+            "right_positions": self.right_positions,
         }
 
 
@@ -343,6 +347,8 @@ def mine_word_pairs(
                 func_risk=(a in FUNC_TOKEN or b in FUNC_TOKEN or a in FUNC_MULTI or b in FUNC_MULTI),
                 examples=pick_examples(examples.get((a, b), ()), ab, limit=opt.n_examples),
                 score=_score(count, pmi, hl, hr),
+                left_positions=n_left,
+                right_positions=n_right,
             )
         )
 

@@ -78,6 +78,9 @@ class Preprocessing:
         self.coverage_days = (min(days, default=0), max(days, default=0))
         merges = self.input_settings.get("mergedWords", {})
         self._lexical_merges = merges
+        self._joined_words = self.input_settings.get("joinedWords", ())
+        self._split_words = self.input_settings.get("splitWords", {})
+        self._forced_split_words = frozenset(self._split_words)
         patterns = []
         for alias in sorted(merges, key=lambda value: (-len(value), value)):
             left = r"(?<![A-Za-z0-9_])" if alias[0].isascii() and (alias[0].isalnum() or alias[0] == "_") else ""
@@ -149,6 +152,21 @@ class Preprocessing:
             if "suppressed" in mining.stats:
                 mining.stats["suppressed"] = len(getattr(mining, "suppressed", ()))
         return mining
+
+    def protected_split_token_spans(self, texts, token_lists):
+        """Protect only split parts in messages that contain their source word."""
+        spans = []
+        for text, tokens in zip(texts, token_lists):
+            protected = set()
+            for source, parts in self._split_words.items():
+                if source not in text:
+                    continue
+                width = len(parts)
+                for start in range(len(tokens) - width + 1):
+                    if tokens[start:start + width] == parts:
+                        protected.update(range(start, start + width))
+            spans.append(protected)
+        return spans
 
     def messages(self, parents, values):
         if self._messages is not None:
@@ -242,6 +260,8 @@ class Preprocessing:
             options,
             set(load_stopwords()) if options.use_stopwords else set(),
             excluded_words=self.input_settings.get("excludedWords", ()),
+            joined_words=self._joined_words,
+            split_words=self._split_words,
         )
 
     def tokens(self, parents, values):
@@ -265,6 +285,9 @@ class Preprocessing:
             data.tokens,
             freq_dict=data.segmenter.known_words,
             senders_per_text=data.keys,
+            blocked_words=self._forced_split_words,
+            protected_words=self._joined_words,
+            protected_token_spans=self.protected_split_token_spans(data.texts, data.tokens),
         )
         dedup = None
         if values.get("analyze.collapse_repeats", False):
@@ -277,13 +300,15 @@ class Preprocessing:
             keys = [self.identity.key_of(m.sender) for m in messages if m.text]
             tokens = [data.segmenter.cut_filtered(t) for t in texts]
             dedup = WordMiner(options, data.segmenter).discover(
-                texts, tokens, freq_dict=data.segmenter.known_words, senders_per_text=keys
+                texts, tokens, freq_dict=data.segmenter.known_words, senders_per_text=keys,
+                blocked_words=self._forced_split_words, protected_words=self._joined_words,
+                protected_token_spans=self.protected_split_token_spans(texts, tokens),
             )
         # The miner can rediscover phrases directly from raw text. Explicit
         # report corrections therefore also apply to its final vocabulary.
         for result in (raw, dedup):
             if result is not None:
-                for word in self.input_settings.get("excludedWords", ()):
+                for word in (*self.input_settings.get("excludedWords", ()), *self._forced_split_words):
                     result.word_freq.pop(word, None)
                     result.word_contributors.pop(word, None)
                     result.word_samples.pop(word, None)
@@ -345,7 +370,8 @@ class Preprocessing:
             options=options_for("wordpair", WordPairOptions, values),
             retain_all=True,
         )
-        return [row.as_dict() for row in result.suggested if row.ab not in self.input_settings.get("excludedWords", ())]
+        suppressed = set(self.input_settings.get("excludedWords", ())) | self._forced_split_words
+        return [row.as_dict() for row in result.suggested if row.ab not in suppressed]
 
     def member_scope(self):
         """One report-wide participant universe, including visible event endpoints."""

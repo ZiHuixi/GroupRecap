@@ -1,11 +1,101 @@
 """Per-report lexical review, separate from immutable measurements."""
+import math
+
 from ..declare.analysis import fingerprint
 
 SOURCES = {'word.cloud', 'word.abbrev', 'word.kaomoji', 'meme.hot', 'meme.numeric', 'word.pairs'}
 
 
+def _number(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def _evidence(source, kind, label, value, unit=None, **details):
+    result = dict(source=source, kind=kind, label=label, value=value)
+    result.update(details)
+    if unit:
+        result['unit'] = unit
+    return result
+
+
+def _append_unique(values, value):
+    if value not in values:
+        values.append(value)
+
+
+def _join_suggestion(word, count, extra, source):
+    parts = [extra.get('a'), extra.get('b')]
+    if any(not isinstance(part, str) or not part.strip() for part in parts) or ''.join(parts) != word:
+        return None
+    evidence = [_evidence(source, 'adjacent_count', '相邻词组实际出现次数', count, '次')]
+    for key, label in (('pmi', '相邻词关联强度 PMI'), ('h_left', '左邻接熵'),
+                       ('h_right', '右邻接熵'), ('score', '合词审核倾向分')):
+        if _number(extra.get(key)):
+            evidence.append(_evidence(source, 'heuristic_score' if key == 'score' else key, label, extra[key]))
+    for key, kind, label in (
+        ('left_positions', 'right_given_left', '「%s」后接「%s」的观察比例（仅有后继的位置）' % tuple(parts)),
+        ('right_positions', 'left_given_right', '「%s」前为「%s」的观察比例（仅有前驱的位置）' % (parts[1], parts[0])),
+    ):
+        denominator = extra.get(key)
+        if type(denominator) is int and denominator >= count:
+            evidence.append(_evidence(source, kind, label, round(count / denominator * 100, 2), '%',
+                                      numerator=count, denominator=denominator))
+    reasons = ['分词边界中实际观察到「%s」与「%s」相邻，可核对是否应作为整词。' % tuple(parts)]
+    if count < 5:
+        reasons.append('相邻观察仅 %s 次，样本较少；即使连用比例高也应保守判断。' % count)
+    if _number(extra.get('pmi')):
+        reasons.append('PMI 衡量相邻关联，不代表合词正确率。')
+    if not all(_number(extra.get(key)) for key in ('h_left', 'h_right')):
+        reasons.append('当前结果未保存完整左右邻接熵，不能据此断言词边界稳定。')
+    if any(entry['kind'] in ('right_given_left', 'left_given_right') for entry in evidence):
+        reasons.append('连用率只描述此次语料中有相邻位置的实际比例，不是成词准确率，也不含句首句尾缺少相邻词的位置。')
+    risky = extra.get('func_risk') is True
+    if risky:
+        reasons.append('含功能词，可能只是语法搭配；降低审核优先级，不建议仅凭高连用率合词。')
+    strong = count >= 20 and all(_number(extra.get(key)) and extra[key] >= threshold
+        for key, threshold in (('pmi', 3), ('score', 4.5), ('h_left', .8), ('h_right', .8)))
+    return dict(action='join', word=word, parts=parts, support='heuristic',
+                priority='low' if risky or count < 5 else 'high' if strong else 'medium',
+                reasons=reasons, evidence=evidence)
+
+
+def _split_suggestion(word, vocabulary, protected):
+    """Offer only a complete decomposition into observed multi-character tokens.
+
+    Independently observed component frequencies cannot establish an original
+    token boundary or a conditional probability. Never divide them by the
+    compound frequency: the mining and token populations may differ.
+    """
+    if word in protected or len(word) < 4 or len(word) > 30:
+        return None
+    possibilities = []
+
+    def visit(start, parts):
+        if len(parts) >= 3:
+            return
+        for end in range(start + 2, len(word) + 1):
+            part = word[start:end]
+            if part not in vocabulary or part == word:
+                continue
+            following = parts + [part]
+            if end == len(word) and len(following) >= 2:
+                possibilities.append(following)
+            elif end < len(word):
+                visit(end, following)
+
+    visit(0, [])
+    if not possibilities:
+        return None
+    parts = min(possibilities, key=lambda parts: (-min(vocabulary[p][0] for p in parts), len(parts), parts))
+    return dict(action='split', word=word, parts=parts, support='heuristic', priority='low',
+                reasons=['可完整拆为本报告词表中也出现过的多字成分：%s。' % ' + '.join(parts),
+                         '成分词频不能证明原消息中的切分边界；请结合例句核对，群内专有词也可能包含这些成分。'],
+                evidence=[_evidence(vocabulary[part][1], 'component_count',
+                                    '成分「%s」的分词观察次数' % part, vocabulary[part][0], '次') for part in parts])
+
+
 def review_token(snapshot):
-    return fingerprint({'analysis': snapshot['analysisId'], 'results': snapshot['results'], 'measures': snapshot['measures'], 'group':snapshot['group'],
+    return fingerprint({'workflow': 'context-and-segmentation-review', 'analysis': snapshot['analysisId'], 'results': snapshot['results'], 'measures': snapshot['measures'], 'group':snapshot['group'],
                         'settings': snapshot['provenance']['inputSettings']})
 
 
@@ -18,27 +108,71 @@ def candidates(snapshot):
     """
     found = {}
 
-    def add(word, count, source):
+    def add(word, count, source, extra=None):
         if not isinstance(word, str) or not word.strip() or word == '.' or len(word) > 120:
             return
-        if type(count) not in (int, float) or count <= 0:
+        if not _number(count) or count <= 0:
             return
-        row = found.setdefault(word, {'word': word, 'count': 0, 'sources': [], 'counts': {}})
+        extra = extra if isinstance(extra, dict) else {}
+        row = found.setdefault(word, {'word': word, 'count': 0, 'sources': [], 'counts': {},
+                                     'reasons': [], 'warnings': [], 'evidence': [], 'suggestions': []})
         row['count'] = max(row['count'], count)
         row['counts'][source] = max(row['counts'].get(source, 0), count)
         if source not in row['sources']:
             row['sources'].append(source)
+        if source.startswith('word.cloud::'):
+            reason, label = '分词词频候选；请核对是否为完整词、无效词或群内专有写法。', '分词观察次数'
+        elif source.startswith('word.pairs::'):
+            reason, label = '相邻分词挖掘候选；需要人工判断是否遗漏了合词。', '相邻词组出现次数'
+        elif source.startswith('meme.stats::'):
+            reason, label = '来自挖梗候选池，包含尚未展示或被子串抑制的候选；不等于已经确认为梗。', '候选消息出现次数'
+        elif source.startswith('meme.'):
+            reason, label = '文本挖掘候选；高频与算法判定不能代替群内语义审核。', '候选消息出现次数'
+        elif source.startswith('word.abbrev::'):
+            reason, label = '缩写形式候选；请核对是否为有效缩写或残留代码片段。', '缩写出现次数'
+        else:
+            reason, label = '颜文字形式候选；请核对是否为完整表达。', '颜文字出现次数'
+        _append_unique(row['reasons'], reason)
+        # Keep a single current observation per source, matching counts[].
+        row['evidence'] = [entry for entry in row['evidence'] if not
+                           (entry['kind'] == 'frequency' and entry['source'] == source)]
+        row['evidence'].append(_evidence(source, 'frequency', label, row['counts'][source], '次'))
+        if source.startswith('word.pairs::'):
+            suggestion = _join_suggestion(word, count, extra, source)
+            if suggestion:
+                _append_unique(row['suggestions'], suggestion)
+                for entry in suggestion['evidence'][1:]:
+                    _append_unique(row['evidence'], entry)
 
     for item_id, outputs in snapshot.get('measures', {}).items():
         for output_id, measure in outputs.items():
             source = item_id + '::' + output_id
             if item_id in SOURCES and measure.get('subject') == 'group':
                 for key, cell in measure.get('rows', {}).items():
-                    extra = cell.get('x', {})
+                    extra = cell.get('x', {}) or {}
                     word = extra.get('ab') if item_id == 'word.pairs' else extra.get('word') or extra.get('text') or key
-                    add(word, cell.get('v', 0), source)
+                    add(word, cell.get('v', 0), source, extra)
             if item_id == 'meme.stats':
                 for pool in ('allCandidates', 'suppressedCandidates'):
                     for candidate in measure.get('facts', {}).get(pool, []):
-                        add(candidate.get('text'), candidate.get('count', 0), source + '::' + pool)
+                        add(candidate.get('text'), candidate.get('count', 0), source + '::' + pool, candidate)
+    vocabulary = {}
+    for word, row in found.items():
+        observations = [(count, source) for source, count in row['counts'].items() if source.startswith('word.cloud::')]
+        if observations:
+            vocabulary[word] = max(observations)
+    settings = snapshot.get('provenance', {}).get('inputSettings', {})
+    protected = set(settings.get('mergedWords', {}).values()) | set(settings.get('joinedWords', ()))
+    explicitly_split = set(settings.get('splitWords', {}))
+    for word, row in found.items():
+        if word in explicitly_split or word in protected:
+            row['suggestions'] = [suggestion for suggestion in row['suggestions'] if suggestion['action'] != 'join']
+        if row['count'] < 5:
+            row['warnings'].append('当前可见来源最多仅观察到 %s 次，样本较少，建议保守判断。' % row['count'])
+        if len(row['counts']) > 1:
+            row['warnings'].append('各来源的分词次数与消息次数口径不同；列表频次取最大观察值，不累加，也不用于计算连用率。')
+        if word not in explicitly_split and not any(suggestion['action'] == 'join' for suggestion in row['suggestions']):
+            suggestion = _split_suggestion(word, vocabulary, protected)
+            if suggestion:
+                row['suggestions'].append(suggestion)
     return sorted(found.values(), key=lambda row: (-row['count'], row['word']))

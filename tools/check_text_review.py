@@ -15,6 +15,7 @@ from app.infra import analysis_store
 from app.ingest.qce import load_export
 from app.ingest.identity import build_identity_index
 from app.measure.analysis import AnalysisSession
+from app.view.text_review import candidates
 from tools.theme import browser_open
 
 
@@ -24,6 +25,8 @@ def main():
     snapshot=AnalysisSession(export,build_identity_index(export.messages),'placeholder').run('audit-browser')
     import hashlib
     snapshot['provenance']['inputFingerprint']='sha256:'+hashlib.sha256(source.read_bytes()).hexdigest()
+    joined = next(row['word'] for row in candidates(snapshot)
+                  if any(suggestion['action']=='join' for suggestion in row['suggestions']))
     with tempfile.TemporaryDirectory(prefix='review-browser-',dir=ROOT/'tools/out') as directory:
         app=create_app(directory)
         analysis_store.publish(app.state.paths.analyses,snapshot)
@@ -40,17 +43,43 @@ def main():
                 errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                 page.route('**/*qlogo.cn/**',lambda route:route.abort())
                 page.goto(f'http://127.0.0.1:{port}/#/select/audit-browser')
-                expect(page.get_by_role('heading',name='先检查词语和梗')).to_be_visible(timeout=30000)
+                expect(page.get_by_role('heading',name='让这些词，读起来更准确。')).to_be_visible(timeout=30000)
                 assert '#/audit/' in page.url
-                page.get_by_placeholder('手动添加无效词').fill('debugsource')
-                page.get_by_role('button',name='添加剔除词',exact=True).click()
-                expect(page.get_by_role('button',name='确认审计，进入报告编辑器')).to_be_disabled()
+                page.get_by_placeholder('搜索词语、梗或数字…').fill(joined)
+                page.get_by_role('button',name=joined,exact=True).click()
+                expect(page.locator('.example-card').first).to_be_visible(timeout=30000)
+                expect(page.locator('.example-card mark').first).to_contain_text(joined)
+                expect(page.locator('.suggestion-box').first).to_contain_text('观察比例')
+                page.screenshot(path=str(ROOT/'tools/out/text-review-evidence.png'))
+                page.get_by_role('button',name='加入规则草稿',exact=True).first.click()
+                editor=page.locator('#audit-rule-editor')
+                def add_rule(kind, word, value=''):
+                    editor.get_by_role('button',name=kind,exact=False).click()
+                    editor.locator('input').nth(0).fill(word)
+                    if value:editor.locator('input').nth(1).fill(value)
+                    editor.get_by_role('button',name='加入规则草稿',exact=True).click()
+                    assert not editor.locator('[role=alert]').count()
+                add_rule('拆为多个词','南京市','南京 / 市')
+                add_rule('不同写法归一','b站','哔哩哔哩')
+                add_rule('剔除','debugsource')
+                page.get_by_placeholder('输入原文，或从上方例句选择一句').fill(joined+' 南京市 b站')
+                page.get_by_role('button',name='预览草稿分词',exact=True).click()
+                expect(page.locator('.preview-result')).to_contain_text(joined,timeout=30000)
+                expect(page.locator('.preview-result')).to_contain_text('哔哩哔哩')
+                assert page.locator('.preview-result .token').all_text_contents()[-2:] != ['南京市','b站']
+                assert '南京市' not in page.locator('.preview-result .token').all_text_contents()
+                page.screenshot(path=str(ROOT/'tools/out/text-review-rules.png'),full_page=True)
+                expect(page.get_by_role('button',name='确认审计，继续 →')).to_be_disabled()
                 page.get_by_role('button',name='应用规则并重新分析',exact=True).click()
-                expect(page.get_by_role('button',name='确认审计，进入报告编辑器')).to_be_disabled()
-                page.wait_for_function("!document.querySelector('button.btn-primary')?.textContent.includes('正在重新')",timeout=120000)
                 page.wait_for_url('**/#/audit/20*',timeout=120000)
-                page.get_by_role('checkbox',name='我已检查本报告的词语与梗结果').check()
-                page.get_by_role('button',name='确认审计，进入报告编辑器',exact=True).click()
+                expect(page.locator('.saved-rule')).to_have_count(4,timeout=30000)
+                next_id=page.url.split('/audit/')[-1]
+                saved=page.request.get(f'http://127.0.0.1:{port}/api/analysis/{next_id}/text-review').json()
+                assert saved['joinedWords']==[joined] and saved['splitWords']=={'南京市':['南京','市']}
+                assert saved['mergedWords']=={'b站':'哔哩哔哩'} and saved['excludedWords']==['debugsource']
+                assert not saved['confirmed']
+                page.get_by_role('checkbox',name='我已对照原文检查词语与梗，确认可以继续').check()
+                page.get_by_role('button',name='确认审计，继续 →',exact=True).click()
                 expect(page.locator('iframe.pe-frame.is-front')).to_be_visible(timeout=30000)
                 page.get_by_role('button',name='分享隐私',exact=True).click()
                 dialog=page.get_by_role('dialog',name='分享隐私')

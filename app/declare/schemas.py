@@ -359,7 +359,8 @@ _SCHEMAS.update(
             obj(label=TEXT, vector=seq(NUMBER, 17)), facts=obj(note=TEXT)
         ),
         "word.pairs/main": OutputSchema(
-            obj(a=TEXT, b=TEXT, ab=TEXT, pmi=NUMBER, score=NUMBER), facts=obj(note=TEXT)
+            obj(a=TEXT, b=TEXT, ab=TEXT, pmi=NUMBER, score=NUMBER, h_left=NUMBER, h_right=NUMBER,
+                left_positions=INTEGER, right_positions=INTEGER, func_risk=BOOLEAN), facts=obj(note=TEXT)
         ),
         "word.pairs/personal": OutputSchema(obj(pairs=INTEGER, best=TEXT), facts=EMPTY),
         "emote.overview/main": OutputSchema(

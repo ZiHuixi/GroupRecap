@@ -168,6 +168,7 @@ ITEMS = (
     ),
     ItemDecl(
         id="word.pairs",
+        computeRevision=2,
         name="拼词建议",
         desc="哪两个词老挨在一起，建议合成一个词",
         domain="word",
@@ -181,7 +182,7 @@ ITEMS = (
                 subject="group",
                 prim="pairs",
                 schema="word.pairs/main",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={
                     "unit": "次",
                     "details": (

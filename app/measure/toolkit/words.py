@@ -196,6 +196,9 @@ class WordMiner:
         *,
         freq_dict: Optional[Mapping[str, int]] = None,
         senders_per_text: Optional[Sequence[str]] = None,
+        blocked_words: Iterable[str] = (),
+        protected_words: Iterable[str] = (),
+        protected_token_spans: Optional[Sequence[Iterable[int]]] = None,
     ) -> WordMiningResult:
         """跑完整流程：发现新词 -> 合并词组 -> 重算词频。
 
@@ -212,6 +215,8 @@ class WordMiner:
             raise ValueError(
                 "senders_per_text 必须与 texts 等长：%d != %d" % (len(senders_per_text), len(texts))
             )
+        if protected_token_spans is not None and len(protected_token_spans) != len(texts):
+            raise ValueError("protected_token_spans 必须与 texts 等长")
 
         # freq_dict 是「已知词表」，用来做子串剪枝：左右两半都是已知多字词
         # 的候选直接丢（「住了」+「摸鱼中」被熵粘起来的那种）。
@@ -220,9 +225,15 @@ class WordMiner:
         if freq_dict is None and self._segmenter is not None:
             freq_dict = self._segmenter.known_words
 
-        discovered = self._discover_new_words(texts, freq_dict)
+        blocked_words = frozenset(blocked_words)
+        protected_words = frozenset(protected_words)
+        discovered = self._discover_new_words(texts, freq_dict) - blocked_words
         merged = self._merge_word_pairs(tokens_per_text) if self.options.enable_merge else {}
-        result = self._reprocess(texts, tokens_per_text, discovered, merged, senders_per_text)
+        for word in blocked_words:
+            merged.pop(word, None)
+        result = self._reprocess(texts, tokens_per_text, discovered, merged, senders_per_text,
+                                 blocked_words=blocked_words, protected_words=protected_words,
+                                 protected_token_spans=protected_token_spans)
         result.single_char_stats = analyze_single_chars(texts)
         return result
 
@@ -366,6 +377,10 @@ class WordMiner:
         discovered: Set[str],
         merged: Dict[str, Tuple[str, str, int, float]],
         senders_per_text: Optional[Sequence[str]] = None,
+        *,
+        blocked_words: Iterable[str] = (),
+        protected_words: Iterable[str] = (),
+        protected_token_spans: Optional[Sequence[Iterable[int]]] = None,
     ) -> WordMiningResult:
         """把新词合并回词频表。
 
@@ -383,6 +398,8 @@ class WordMiner:
         new_terms = set(discovered) | set(merged)
         max_len = max((len(w) for w in new_terms), default=0)
         pattern = _alternation(new_terms)
+        blocked_pattern = _alternation(blocked_words) if blocked_words else None
+        protected_words = frozenset(protected_words)
         hits = 0
 
         for idx, words in enumerate(tokens_per_text):
@@ -396,7 +413,11 @@ class WordMiner:
                     final_words = words
                 else:
                     hits += 1
-                    final_words = _greedy_merge(words, new_terms, max_len)
+                    final_words = _greedy_merge(words, new_terms, max_len,
+                                                blocked_pattern=blocked_pattern,
+                                                protected_words=protected_words,
+                                                protected_token_indices=(protected_token_spans[idx]
+                                                                         if protected_token_spans is not None else ()))
 
             sender_key = senders_per_text[idx] if senders_per_text is not None else ""
             for word in final_words:
@@ -429,16 +450,27 @@ def _alternation(terms: Iterable[str]) -> re.Pattern:
     return re.compile("|".join(re.escape(t) for t in ordered))
 
 
-def _greedy_merge(words: Sequence[str], new_terms: Set[str], max_len: int) -> List[str]:
+def _greedy_merge(words: Sequence[str], new_terms: Set[str], max_len: int, *,
+                  blocked_pattern=None, protected_words=frozenset(), protected_token_indices=()) -> List[str]:
     """在 token 序列上做贪心最长匹配合并。"""
 
     merged: List[str] = []
     i = 0
     total = len(words)
+    protected_token_indices = frozenset(protected_token_indices)
     while i < total:
+        if words[i] in protected_words or i in protected_token_indices:
+            merged.append(words[i])
+            i += 1
+            continue
         limit = min(max_len, total - i)
         for size in range(limit, 0, -1):
+            if (protected_words and any(word in protected_words for word in words[i + 1 : i + size])
+                    or protected_token_indices and any(index in protected_token_indices for index in range(i + 1, i + size))):
+                continue
             candidate = "".join(words[i : i + size])
+            if blocked_pattern is not None and blocked_pattern.search(candidate):
+                continue
             if candidate in new_terms:
                 merged.append(candidate)
                 i += size
