@@ -1,5 +1,7 @@
 # GroupReport · QQ 群年度报告生成器
 
+> 新增 QQ 直接获取：本项目管理 NapCat 启停，支持选群、日期、分段获取和中断续传。见 [使用说明](docs/NAPCAT_USAGE.md) 与 [实施及验证记录](docs/NAPCAT_INTEGRATION.md)；冻结版首次部署验证状态以验证记录为准。
+
 把一份 QQ 群聊天记录（QQ Chat Exporter 导出的 JSON）变成一份可翻阅、可分享的年度报告：
 **207 个分析项**（23 个域：群史 / 作息 / 消息 / 用词 / 四类表情 / 话题 / 社交网络 / 关系 /
 人物画像 / 极端纪录 / 梗 / 结构 / 对比 / 考古 / 交叉 / 玩法 / 数据质量），最后导出成一个**单文件 HTML**。
@@ -258,7 +260,7 @@ repo/
 │  ├─ _workshop/            #   主题开发工作区（不入库、不进包）：<id>/ 里写、refs/<id>/ 里收参考
 │  ├─ ring/                 #   默认主题（暖金年轮，37 屏，39 个模块）
 │  └─ README.md             #   主题目录入口
-├─ tests/                   # pytest 用例（32 个 test_*.py / 1080 条 + 夹具）
+├─ tests/                   # pytest 用例（48 个 test_*.py / 1271 条 + 夹具）
 ├─ tools/
 │  ├─ build.py              # PyInstaller 打包脚本
 │  ├─ build.spec            # 打包配置

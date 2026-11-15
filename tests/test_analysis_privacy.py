@@ -33,8 +33,8 @@ def test_all_named_outputs_preserve_integrity_after_privacy(snapshot, mode):
     result = apply_analysis_privacy(snapshot, PrivacyPolicy.from_mode(mode), SCHEMAS)
     validate_analysis(result)
     assert snapshot == before
-    if mode == "private":
-        assert result == snapshot
+    if mode in ("private", "share"):
+        assert result == {**snapshot, "privacy": {"mode": mode, "hide": []}}
         return
     identities = {row["pid"] for row in result["roster"]}
     originals = {after["pid"]: before["pid"] for before, after in zip(snapshot["roster"], result["roster"])}
@@ -76,12 +76,12 @@ def test_typed_identity_fields_are_distinct_from_vocabulary(snapshot):
     result = apply_analysis_privacy(raw, PrivacyPolicy.from_mode("public"), SCHEMAS)
     alias = result["roster"][0]["pid"]
     word = result["measures"]["word.cloud"]["main"]["rows"][name]
-    assert word["x"] == {"word": name, "sample": name, "topSenderPid": alias}
+    assert word["x"] == {"word": name, "topSenderPid": alias}
     file = result["measures"]["media.fileSize"]["main"]["rows"][alias]
     assert file == {"v": 12, "x": {"filename": ""}}
     record = result["measures"]["rec.longest"]["main"]
     assert record["rows"]["."]["x"]["who"] == alias
-    assert record["rows"]["."]["x"]["text"] == name
+    assert "text" not in record["rows"]["."]["x"]
     assert record["rows"]["."]["x"]["ts"] % 86400000 == 57600000
     assert record["rows"]["."]["x"]["start_ms"] == 0
     assert record["facts"]["note"] == alias + " 连发最多"
@@ -100,8 +100,8 @@ def test_redacted_configuration_is_explicit(snapshot):
 
 
 def test_privacy_can_tighten_without_rekeying_or_restoring_removed_values(snapshot):
-    share = apply_analysis_privacy(snapshot, PrivacyPolicy.from_mode("share"), SCHEMAS)
-    assert apply_analysis_privacy(share, PrivacyPolicy.from_mode("share"), SCHEMAS) == share
+    share = apply_analysis_privacy(snapshot, PrivacyPolicy.custom(["group_id", "uin", "nickname", "filename"], mode="share"), SCHEMAS)
+    assert apply_analysis_privacy(share, PrivacyPolicy.custom(["group_id", "uin", "nickname", "filename"], mode="share"), SCHEMAS) == share
     public = apply_analysis_privacy(share, PrivacyPolicy.from_mode("public"), SCHEMAS)
     assert public["roster"] == share["roster"]
     assert apply_analysis_privacy(public, PrivacyPolicy.from_mode("public"), SCHEMAS) == public
@@ -124,7 +124,7 @@ def test_repeat_network_uses_identity_keys_even_when_nicknames_match(tmp_path):
     assert all(cell["v"] == 1 for cell in faction["personal"]["rows"].values())
     assert set(measure["rows"]) == {row["pid"] for row in raw["roster"]}
     assert len(measure["rows"]) == len(measure["edges"]) == 3
-    result = apply_analysis_privacy(raw, PrivacyPolicy.from_mode("share"), SCHEMAS)
+    result = apply_analysis_privacy(raw, PrivacyPolicy.custom(["group_id", "uin", "nickname", "filename"], mode="share"), SCHEMAS)
     for pid, cell in result["measures"]["cross.repeatNet"]["main"]["rows"].items():
         assert pid.startswith("群友") and cell["v"] == 1
         assert "x" not in cell  # Names and IDs are derived by the graph view.
@@ -223,7 +223,7 @@ def test_duplicate_partner_names_follow_typed_reference_and_derived_views(snapsh
     raw["measures"]["rel.oneArrow"]["personal"]["rows"][owner] = {
         "v": 12, "n": 12, "d": "12 分", "x": {"to": target, "back": 0, "forward": 12}}
     raw["measures"]["social.focus"]["main"]["rows"][owner] = {"v": .9, "n": 12, "x": {"target": target}}
-    result = apply_analysis_privacy(raw, PrivacyPolicy.from_mode("share"), SCHEMAS)
+    result = apply_analysis_privacy(raw, PrivacyPolicy.custom(["group_id", "uin", "nickname", "filename"], mode="share"), SCHEMAS)
     validate_analysis(result)
     aliases = {before["pid"]: after["pid"] for before, after in zip(raw["roster"], result["roster"])}
     cell = result["measures"]["rel.oneArrow"]["personal"]["rows"][aliases[owner]]

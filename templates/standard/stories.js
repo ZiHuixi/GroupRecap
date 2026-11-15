@@ -27,7 +27,7 @@
       if(r.share!==undefined)A(card,E('p','muted','主方向占双向合计 '+fmt(r.share*100)+'%'));
       if(cfg.itemId==='person.twin')A(card,E('p','muted','比较发言量、句长、图文、表情、时段、回复、@、链接和活跃天数，校正量纲后寻找差异最小的搭档；距离不表示真实关系。'));
       env.detail(card,r,(cfg.fields||[]).filter(function(k){return !['a','b','from','to','back'].includes(k);}));A(wall,card);
-    });A(parent,wall,E('p','interaction-hint','前 '+Math.min(limit,list.length)+' 组 · 点头像查看个人报告；名次沿用分析口径。'));return true;
+    });A(parent,wall,E('p','interaction-hint','前 '+Math.min(limit,list.length)+' 组 · 名次沿用分析口径。'));return true;
   }
   function records(p,parent,cfg,opt,env){
     if(!p.records||!p.records.length)return false;var list=p.records,wall=E('div','record-stories');

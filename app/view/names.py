@@ -6,6 +6,8 @@ def extra_names(extra, output, members):
     if output.format.get("wordsTop") and "preferences" in extra:
         ranked = sorted(extra["preferences"], key=lambda row: (-row["score"], row["word"]))
         result["words"] = [row["word"] for row in ranked[:output.format["wordsTop"]]]
+        result["wordDetails"] = [{"word": row["word"], "count": row["count"]}
+                                 for row in ranked[:output.format["wordsTop"]] if "count" in row]
         result.pop("preferences", None)
     for reference, name_field in output.format.get("references", ()):
         if result.get(reference):

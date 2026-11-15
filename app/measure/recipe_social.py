@@ -236,6 +236,29 @@ def social_recipe(operation, metric, ctx, out):
                 note="共 %d 次互动，%d 种动词（动词由 QQ 随机分配，名字取最多那个）"
                 % (total, len(verbs)),
             )
+    elif operation == "forward":
+        counts = metric["forwards"]
+        values = {pid: int(counts.get(pid, 0)) for pid in out.roster}
+        write_people(ctx, out, values, unit="份", extra_of=lambda pid: {
+            "messages": int(metric["forward_messages"].get(pid, 0)),
+            "share": ratio(metric["forward_messages"].get(pid, 0), ctx.count_of(pid)),
+            "containedMessages": int(metric["forward_contained"].get(pid, 0)),
+            "unexpanded": int(metric["forward_unknown"].get(pid, 0)),
+        })
+        total = sum(values.values())
+        people = sum(n > 0 for n in values.values())
+        contained = sum(metric["forward_contained"].values())
+        unknown = sum(metric["forward_unknown"].values())
+        note = "每个顶层合并聊天记录记一份，不把内含消息归于搬运者；未提供内含数量的份数单独标记。"
+        out.facts("main", note=note, total=people)
+        out.group("summary", ".", v=total, x={"people": people,
+                  "messages": sum(metric["forward_messages"].values()),
+                  "containedMessages": contained, "unexpanded": unknown})
+        out.facts("summary", note=note)
+        for key, label, value in (("people", "参与搬运人数", people),
+                                  ("contained", "已知内含消息数", contained),
+                                  ("unknown", "内含数量未知的份数", unknown)):
+            out.detail("summary", key, v=value, x={"label": label})
     else:
         field, unit, note = {
             "forward": ("forwards", "条", "全群合并转发 %d 条"),

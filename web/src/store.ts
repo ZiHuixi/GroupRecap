@@ -1,5 +1,6 @@
 // Local preferences and the current analysis identity.
 import {reactive,ref,watch} from 'vue'
+import type { CostOptions } from './api/ai'
 
 /* ------------------------------------------------------------------ 设置 */
 
@@ -13,13 +14,14 @@ export interface Settings {
   apiKey: string
   aiBaseUrl: string
   aiModel: string
+  aiCostProfiles: Record<string, CostOptions>
   avatarSource: AvatarSource
 }
 
 const SETTINGS_KEY = 'groupreport.settings'
 
 function loadSettings(): Settings {
-  const fallback: Settings = { aiEnabled: false, apiKey: '', aiBaseUrl: '', aiModel: 'gpt-4o-mini', avatarSource: 'api' }
+  const fallback: Settings = { aiEnabled: false, apiKey: '', aiBaseUrl: '', aiModel: 'gpt-4o-mini', aiCostProfiles: {}, avatarSource: 'api' }
   try {
     const raw = localStorage.getItem(SETTINGS_KEY)
     if (!raw) return fallback
@@ -29,6 +31,7 @@ function loadSettings(): Settings {
       apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
       aiBaseUrl: typeof parsed.aiBaseUrl === 'string' ? parsed.aiBaseUrl : '',
       aiModel: typeof parsed.aiModel === 'string' && parsed.aiModel ? parsed.aiModel : 'gpt-4o-mini',
+      aiCostProfiles: parsed.aiCostProfiles && typeof parsed.aiCostProfiles === 'object' && !Array.isArray(parsed.aiCostProfiles) ? parsed.aiCostProfiles : {},
       avatarSource:
         parsed.avatarSource === 'zip' || parsed.avatarSource === 'auto' || parsed.avatarSource === 'none'
           ? parsed.avatarSource

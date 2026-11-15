@@ -18,6 +18,7 @@ METRICS = MappingProxyType(
     {
         row.id: row
         for row in (
+            MetricDecl("event.newcomers", "event_facts", "人/条/天", "结构化入群事件去重成员，以及入群后发言和活跃日"),
             MetricDecl(
                 "activity.structure",
                 "temporal",
@@ -93,6 +94,7 @@ METRICS = MappingProxyType(
                 "次/段",
                 "完整候选的个人逐消息命中次数、最常用候选和判定类别命中种数",
                 (),
+                computeRevision=2,
             ),
             MetricDecl(
                 "culture.short", "short_meme_facts", "次/段", "短梗候选的个人逐消息命中次数", ()

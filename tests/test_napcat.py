@@ -1,0 +1,874 @@
+"""Synthetic failure/recovery tests. Never reads the user's QQ history."""
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.napcat.client import AccountChanged, ConnectionError, NativeError, page
+from app.napcat.history import History, Tasks, TZ, date_range
+from app.ingest.napcat import NativeParser
+from app.ingest.qce import load_export
+
+
+BASE = int(datetime(2026, 1, 1, tzinfo=TZ).timestamp())
+
+
+def message(n, seq=None):
+    return dict(msgId=str(100000000000000000 + n), msgSeq=str(seq or n), msgTime=str(BASE + n),
+                peerUid='456', chatType=2, senderUin='123', senderUid='u_test', sendNickName='测试',
+                elements=[dict(elementType=1, textElement=dict(content='消息' + str(n)))])
+
+
+class Fake:
+    def __init__(self, messages=(), cap=500):
+        self.messages = list(messages)
+        self.cap = cap
+        self.account = '123'
+        self.calls = []
+        self.hook = None
+
+    def status(self):
+        return dict(account=dict(uin=self.account))
+
+    def query(self, op, account, **p):
+        self.calls.append((op, p))
+        if self.hook:
+            result = self.hook(op, p)
+            if result is not None:
+                return result
+        assert account == self.account
+        ordered = sorted(self.messages, key=lambda m: (int(m['msgSeq']), int(m['msgTime']), int(m['msgId'])), reverse=True)
+        if op == 'history':
+            selected = [m for m in ordered if p['start'] <= int(m['msgTime']) <= p['end'] and (not int(p['cursor']) or int(m['msgSeq']) <= int(p['cursor']))]
+            if p.get('ascending'):
+                selected.reverse()
+        elif op == 'historyById':
+            ids = [m['msgId'] for m in ordered]
+            selected = ordered[ids.index(p['message']):]
+        else:
+            raise AssertionError(op)
+        return dict(result=0, msgList=selected[:min(self.cap, p['count'])])
+
+
+def task(tmp_path, fake, **kwargs):
+    ident = History.create(tmp_path, '123', '456', '测试群', '2026-01-01', '2026-01-07')
+    return History(tmp_path, ident, fake, wait=lambda _: None, **kwargs)
+
+
+def test_short_pages_continue_and_native_snapshot_can_be_analyzed(tmp_path):
+    fake = Fake([message(n) for n in range(1, 3100)], cap=90)
+    h = task(tmp_path, fake)
+    try:
+        result = h.run()
+        assert result['status'] == 'complete' and result['messages'] == 3099
+        export = load_export(str(h.root / 'messages.json'))
+        assert len(export.messages) == 3099
+        assert export.messages[0].message_id == message(1)['msgId']
+        assert export.meta.raw['source'] == 'napcat'
+        assert len(fake.calls) > 30
+    finally:
+        h.close()
+
+
+def test_same_sequence_full_pages_are_backfilled_by_id(tmp_path):
+    fake = Fake([message(n, 42) for n in range(1, 33)], cap=7)
+    h = task(tmp_path, fake)
+    try:
+        result = h.run()
+        assert result['status'] == 'complete' and result['messages'] == 32
+        assert any(op == 'historyById' for op, _ in fake.calls)
+    finally:
+        h.close()
+
+
+def test_resume_after_cancel_keeps_committed_cursor_and_no_duplicates(tmp_path):
+    fake = Fake([message(n) for n in range(1, 100)], cap=10)
+    cancel = threading.Event()
+    h = task(tmp_path, fake, cancel=cancel)
+    def stop(op, p):
+        if len(fake.calls) == 3:
+            cancel.set()
+    fake.hook = stop
+    ident = h.job_id
+    assert h.run()['status'] == 'paused'
+    count = h.db.execute('SELECT COUNT(*) FROM messages').fetchone()[0]
+    assert 0 < count < 99
+    h.close()
+    fake.hook = None
+    resumed = History(tmp_path, ident, fake, wait=lambda _: None)
+    try:
+        assert resumed.run()['messages'] == 99
+        assert resumed.db.execute('SELECT COUNT(DISTINCT id) FROM messages').fetchone()[0] == 99
+    finally:
+        resumed.close()
+
+
+def test_message_and_cursor_rollback_together(tmp_path):
+    h = task(tmp_path, Fake())
+    try:
+        row = h.db.execute('SELECT * FROM segments').fetchone()
+        h.spec['maxMessages'] = 0
+        with pytest.raises(AccountChanged):
+            h.save(row, h.validate([message(1)], row), 1)
+        assert h.db.execute('SELECT COUNT(*) FROM messages').fetchone()[0] == 0
+        assert h.db.execute('SELECT cursor FROM segments').fetchone()[0] == 0
+    finally:
+        h.close()
+
+
+def test_changed_account_stops_before_query(tmp_path):
+    fake = Fake([message(1)])
+    h = task(tmp_path, fake)
+    fake.account = '789'
+    try:
+        assert h.run()['status'] == 'paused'
+        assert not fake.calls
+    finally:
+        h.close()
+
+
+def test_wrong_group_never_saved_or_split(tmp_path):
+    raw = message(1)
+    raw['peerUid'] = '999'
+    h = task(tmp_path, Fake([raw]))
+    try:
+        assert h.run()['status'] == 'paused'
+        assert h.db.execute('SELECT COUNT(*) FROM messages').fetchone()[0] == 0
+        assert h.db.execute('SELECT COUNT(*) FROM segments').fetchone()[0] == 1
+    finally:
+        h.close()
+
+
+@pytest.mark.parametrize('code', [2004007, 9999])
+def test_native_failure_never_becomes_empty_success(code):
+    with pytest.raises(NativeError):
+        page(dict(result=code, msgList=[]))
+    assert page(dict(result=2004000, msgList=[message(1)])) == ([message(1)], True)
+
+
+def test_transient_empty_retries_before_completing(tmp_path):
+    fake = Fake([message(1)])
+    fake.hook = lambda op, p: dict(result=0, msgList=[]) if len(fake.calls) == 1 else None
+    h = task(tmp_path, fake)
+    try:
+        assert h.run()['messages'] == 1
+    finally:
+        h.close()
+
+
+def test_failed_queries_shrink_and_have_finite_retries(tmp_path):
+    fake = Fake([message(1)])
+    fake.hook = lambda op, p: dict(result=2004007, msgList=[]) if len(fake.calls) < 3 else None
+    h = task(tmp_path, fake)
+    try:
+        assert h.run()['messages'] == 1
+        assert [p['count'] for _, p in fake.calls[:3]] == [1000, 500, 250]
+    finally:
+        h.close()
+
+
+def test_snapshot_cutoff_frozen_and_unsafe_id_rejected(tmp_path):
+    start, end = date_range('2026-01-01', '2026-01-07', BASE + 3600)
+    assert end == BASE + 3600
+    assert start == BASE
+    with pytest.raises(ValueError):
+        History(tmp_path, '../oops', Fake())
+
+
+def test_parser_keeps_typed_mentions_reply_sticker_and_interaction():
+    first = message(1)
+    second = message(2)
+    second['elements'] += [dict(textElement=dict(atType=2, atUid='123', atNtUid='u_test', content='@测试')),
+                           dict(replyElement=dict(replayMsgSeq='1')),
+                           dict(picElement=dict(fileName='a.gif', fileSize='10', md5HexStr='a'*32, picSubType=1))]
+    third = message(3)
+    third['elements'] = [dict(grayTipElement=dict(subElementType=17, jsonGrayTipElement=dict(jsonStr=json.dumps(dict(items=[
+        dict(type='qq', uid='u_test', nm='测试'), dict(type='img', src='nudgeaction'), dict(type='nor', txt='拍了拍'),
+        dict(type='qq', uid='u_other', nm='对方')])))))]
+    p = NativeParser([first, second, third])
+    normalized = p.normalize(second, 1)
+    assert normalized.reply_to.message_id == first['msgId']
+    assert normalized.mentions[0].uid == 'u_test'
+    assert normalized.sticker_count == 1 and normalized.resources[0].md5 == 'a'*32
+    assert p.normalize(third, 2).interact.verb == '拍了拍'
+
+
+def test_ambiguous_reply_is_not_guessed():
+    a, b, c = message(1, 8), message(2, 8), message(3)
+    c['elements'].append(dict(replyElement=dict(replayMsgSeq='8')))
+    p = NativeParser([a,b,c])
+    assert p.normalize(c, 2).reply_to.message_id == ''
+    assert p.warnings['unresolvedReplies'] == 1
+
+
+def test_api_rejects_foreign_origins_and_download_without_completed_task(tmp_path):
+    from app.server import create_app
+    app = create_app(str(tmp_path))
+    with TestClient(app) as client:
+        assert client.post('/api/napcat/start', headers={'Origin':'https://example.com'}).status_code == 403
+        ident = History.create(app.state.napcat.root, '123', '456', '测试', '2026-01-01', '2026-01-02')
+        assert client.get('/api/napcat/tasks/'+ident+'/download').status_code == 409
+        assert client.post('/api/napcat/tasks/'+ident+'/analyze', json={}).status_code == 409
+        assert client.get('/api/napcat/tasks').json()[0]['id'] == ident
+
+
+def test_restart_marks_interrupted_tasks_resumable(tmp_path):
+    from types import SimpleNamespace
+    fake = Fake([message(1)])
+    h = task(tmp_path, fake)
+    h.state('running', '获取中')
+    h.close()
+    tasks = Tasks(SimpleNamespace(root=tmp_path))
+    assert tasks.get(h.job_id)['status'] == 'paused'
+
+
+def test_source_probe_accepts_existing_media_directory(tmp_path):
+    from app.ingest.napcat import is_native
+    assert not is_native(tmp_path)
+    assert not is_native(tmp_path / 'absent.json')
+
+
+def test_continuous_native_errors_pause_with_bounded_queries(tmp_path):
+    fake = Fake()
+    fake.hook = lambda op, p: dict(result=2004007, msgList=[])
+    h = task(tmp_path, fake)
+    try:
+        assert h.run()['status'] == 'paused'
+        assert len(fake.calls) == 10
+        assert h.db.execute('SELECT COUNT(*) FROM segments').fetchone()[0] <= 3
+    finally:
+        h.close()
+
+
+def test_disconnect_wait_preserves_segment_and_cursor(tmp_path):
+    fake = Fake([message(n) for n in range(1, 80)], cap=10)
+    h = task(tmp_path, fake)
+    failed_cursor = []
+    def disconnect(op, p):
+        if len(fake.calls) == 3:
+            failed_cursor.append(p['cursor'])
+            raise ConnectionError('offline')
+    fake.hook = disconnect
+    try:
+        result = h.run()
+        assert result['status'] == 'complete' and result['messages'] == 79
+        assert fake.calls[3][1]['cursor'] == failed_cursor[0]
+        assert h.db.execute('SELECT COUNT(*) FROM segments').fetchone()[0] == 1
+    finally:
+        h.close()
+
+
+def test_forwards_remain_user_messages_and_missing_forward_can_be_retried(tmp_path):
+    outer = message(1)
+    outer['msgType'] = 8
+    outer['elements'] = [dict(multiForwardMsgElement=dict(resId='root', xmlContent=''))]
+    fake = Fake([outer])
+    fake.hook = lambda op, p: dict(result=0, msgList=[]) if op == 'forwards' else None
+    h = task(tmp_path, fake)
+    try:
+        assert h.run()['status'] == 'complete_with_warnings'
+        export = load_export(str(h.root / 'messages.json'))
+        assert len(export.messages) == 1 and not export.messages[0].is_system
+        assert export.meta.raw['diagnostics']['unexpandedForwards'] == 1
+        fake.hook = lambda op, p: dict(result=0, msgList=[message(2), message(3)]) if op == 'forwards' else None
+        assert h.run()['status'] == 'complete'
+        export = load_export(str(h.root / 'messages.json'))
+        assert export.messages[0].forward_message_count == 2
+        assert len(export.messages) == 1
+        assert all(p['root'] == outer['msgId'] for op, p in fake.calls if op == 'forwards')
+    finally:
+        h.close()
+
+
+def test_cyclic_forwards_are_bounded_and_outer_card_is_preserved(tmp_path):
+    outer = message(1)
+    outer['elements'] = [dict(multiForwardMsgElement=dict(resId='root'))]
+    fake = Fake([outer])
+    fake.hook = lambda op, p: dict(result=0, msgList=[outer]) if op == 'forwards' else None
+    h = task(tmp_path, fake)
+    try:
+        result = h.run()
+        assert result['status'] == 'complete_with_warnings' and result['messages'] == 1
+        assert sum(op == 'forwards' for op, _ in fake.calls) == 1
+    finally:
+        h.close()
+
+
+def test_second_instance_does_not_relabel_or_start_running_history(tmp_path):
+    from types import SimpleNamespace
+    from app.napcat.locking import Lease
+    h = task(tmp_path, Fake())
+    h.state('running')
+    h.close()
+    lease = Lease(tmp_path / 'tasks.lock')
+    assert lease.acquire()
+    try:
+        second = Tasks(SimpleNamespace(root=tmp_path))
+        assert second.get(h.job_id)['status'] == 'running'
+        with pytest.raises(ValueError, match='另一个'):
+            second.start(h.job_id)
+    finally:
+        lease.release()
+    recovered = Tasks(SimpleNamespace(root=tmp_path))
+    assert recovered.get(h.job_id)['status'] == 'paused'
+
+
+def test_runtime_is_clean_pinned_and_package_rejects_local_extension(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app.napcat.runtime import Runtime, CORE_FILES
+    from tools.package_napcat import package
+    source = tmp_path / 'source'
+    source.mkdir()
+    for name in CORE_FILES:
+        (source / name).write_bytes(b'const OFFICIAL_PLUGIN_IDS = /* @__PURE__ */ new Set([]);' if name == 'napcat.mjs' else b'synthetic')
+    (source / 'config').mkdir()
+    (source / 'config' / 'secret.json').write_text('private')
+    (source / 'plugins').mkdir()
+    (source / 'plugins' / 'qce.js').write_text('private')
+    qq = tmp_path / 'QQ.exe'
+    qq.write_bytes(b'synthetic')
+    deployment = package(source, tmp_path / 'deployment')
+    assert (deployment / 'distribution.json').is_file()
+    assert not (deployment / 'config').exists() and not (deployment / 'plugins').exists()
+    runtime = Runtime(SimpleNamespace(root=tmp_path / 'data'))
+    runtime.home = tmp_path / 'managed'
+    monkeypatch.setattr(runtime, 'status', lambda: {})
+    try:
+        runtime.prepare(deployment, str(qq))
+        assert not (runtime.home / 'plugins' / 'qce.js').exists()
+        assert not (runtime.home / 'config' / 'secret.json').exists()
+        manifest = json.loads((runtime.root / 'runtime-manifest.json').read_text(encoding='utf-8'))
+        assert 'localExtension' in manifest and manifest['originalFiles'] != manifest['files']
+        with pytest.raises(ValueError, match='本机适配'):
+            package(runtime.home, tmp_path / 'bad-deployment')
+        (deployment / 'nativeLoader.cjs').write_bytes(b'corrupt')
+        with pytest.raises(ValueError, match='校验失败'):
+            runtime.prepare(deployment, str(qq))
+        assert runtime.configured()
+    finally:
+        runtime.close()
+
+
+def test_native_analysis_privacy_reanalysis_and_image_md5(tmp_path, monkeypatch):
+    from io import BytesIO
+    from hashlib import md5
+    import time
+    from PIL import Image
+    from app.server import create_app
+    from app.napcat import media
+    from app.infra.jobs import Job
+    from app.media import store
+    from app.infra.paths import init
+    stream = BytesIO()
+    frames = [Image.new('RGB', (16, 16), c) for c in ('red', 'blue')]
+    frames[0].save(stream, format='GIF', save_all=True, append_images=frames[1:], duration=[80,120], loop=0)
+    original = stream.getvalue()
+    key = md5(original).hexdigest()
+    pic = tmp_path / 'original.gif'
+    pic.write_bytes(original)
+    raw = message(1)
+    raw['elements'] = [dict(picElement=dict(md5HexStr=key, picSubType=1, sourcePath=str(pic)))]
+    root = tmp_path / 'data'
+    h = task(root / 'napcat', Fake([raw]))
+    assert h.run()['status'] == 'complete'
+    source, ident = h.root / 'messages.json', h.job_id
+    h.close()
+    with TestClient(create_app(str(root))) as client:
+        r = client.post(f'/api/napcat/tasks/{ident}/analyze',json={'privacy':{
+            'mode':'share', 'hide':['uin', 'nickname', 'group_id']}})
+        assert r.status_code == 200
+        aid = r.json()['analysisId']
+        deadline = time.monotonic()+30
+        while time.monotonic()<deadline:
+            status = client.get(f'/api/analysis/{aid}/status').json()
+            if status.get('done'):
+                break
+            time.sleep(.02)
+        assert status['done'] and not status.get('error')
+        snapshot = client.get(f'/api/analysis/{aid}').json()
+        from app.declare.registry import ITEMS_BY_ID
+        assert len(snapshot['results']) == len(ITEMS_BY_ID) and snapshot['privacy']['mode']=='share'
+        assert snapshot['roster'][0]['pid'] != '123'
+        response = client.post(f'/api/analysis/{aid}/reanalyze',json={'changes':{}})
+        assert response.status_code == 200 and response.json()['analysisId'] != aid
+        assert client.post(f'/api/analysis/{aid}/media/manifest',json={}).json()['acquisitionSource']=='napcat'
+        saved = client.get(f'/api/napcat/tasks/{ident}').json()['analyses']
+        assert saved[0]['analysisId'] == aid and saved[0]['stage'] == 'done'
+        from tests._helpers import confirm_text_review
+        confirm_text_review(client, aid)
+    # The report link survives a process restart without QQ or a live SSE job.
+    with TestClient(create_app(str(root))) as client:
+        saved = client.get(f'/api/napcat/tasks/{ident}').json()['analyses']
+        assert saved[0]['analysisId'] == aid and saved[0]['done']
+        assert client.get(f'/api/analysis/{aid}/editor').status_code == 200
+        # Upgrade a pre-link task: recover the existing analysis by its input
+        # fingerprint instead of forcing another costly capture or calculation.
+        (source.parent / 'analyses.json').unlink()
+        recovered = client.get(f'/api/napcat/tasks/{ident}').json()['analyses']
+        assert aid in [row['analysisId'] for row in recovered]
+    paths = init(override=str(root))
+    chosen = {'selected':[key], 'options':{}}
+    snapshot = {'analysisId':'synthetic', 'provenance':{}}
+    # Native download returns the wrong bytes: never publish an asset under
+    # the requested MD5 merely because the RPC succeeded.
+    class ImageClient:
+        def __init__(self, root): pass
+        def close(self): pass
+        def status(self): return {'account':{'uin':'123'}}
+        def query(self, *a, **kw): return {'url':'', 'path':str(pic)}
+    monkeypatch.setattr(media, 'Client', ImageClient)
+    assert media.fetch(paths,snapshot,chosen,source,Job('image'))['ready']==1
+    asset = store.state(paths,'synthetic')['assets'][key]
+    assert asset['animated'] and asset['frames']==2
+    (paths.cache/'napcat-media'/f'{key}.bin').unlink()
+    pic.write_bytes(b'wrong image')
+    snapshot['analysisId']='wrong-md5'
+    assert media.fetch(paths,snapshot,chosen,source,Job('image'))['ready']==0
+    assert store.state(paths,'wrong-md5')['assets'][key]['status']=='missing'
+
+
+def test_external_process_does_not_inherit_packaged_dll_search_path(tmp_path):
+    import sys
+    import os
+    import ctypes
+    if sys.platform != 'win32':
+        pytest.skip('Windows QQ process ownership')
+    from app.napcat.process import OwnedProcess
+    k = ctypes.WinDLL('kernel32', use_last_error=True)
+    k.GetDllDirectoryW.argtypes = [ctypes.c_ulong, ctypes.c_wchar_p]
+    k.SetDllDirectoryW.argtypes = [ctypes.c_wchar_p]
+    before = ctypes.create_unicode_buffer(32768)
+    k.GetDllDirectoryW(len(before),before)
+    assert k.SetDllDirectoryW(str(tmp_path))
+    target = tmp_path / 'child-dll-path.txt'
+    code = ('import ctypes,pathlib; b=ctypes.create_unicode_buffer(32768); '
+            'ctypes.windll.kernel32.GetDllDirectoryW(len(b),b); '
+            f'pathlib.Path({str(target)!r}).write_text(b.value,encoding="utf-8")')
+    owner = None
+    try:
+        owner = OwnedProcess([sys.executable,'-c',code], tmp_path, os.environ.copy())
+        owner.process.wait(timeout=20)
+        assert owner.process.returncode == 0 and target.read_text(encoding='utf-8') == ''
+        restored = ctypes.create_unicode_buffer(32768)
+        k.GetDllDirectoryW(len(restored),restored)
+        assert restored.value == str(tmp_path)
+    finally:
+        if owner:
+            owner.close()
+        k.SetDllDirectoryW(before.value or None)
+
+
+@pytest.mark.parametrize('failure', ['save', 'thread'])
+def test_task_start_failure_releases_cross_instance_lease(tmp_path, monkeypatch, failure):
+    from types import SimpleNamespace
+    from app.napcat import history
+    from app.napcat.locking import Lease
+    h = task(tmp_path, Fake())
+    h.close()
+    manager = Tasks(SimpleNamespace(root=tmp_path))
+    def fail(*args, **kwargs):
+        raise OSError('synthetic startup failure')
+    if failure == 'save':
+        monkeypatch.setattr(history, 'atomic_json', fail)
+    else:
+        monkeypatch.setattr(history.threading.Thread, 'start', fail)
+    with pytest.raises(OSError, match='synthetic'):
+        manager.start(h.job_id)
+    other = Lease(tmp_path / 'tasks.lock')
+    try:
+        assert other.acquire()
+        assert manager.active is None and manager.thread is None
+    finally:
+        other.release()
+
+
+def test_runtime_reports_exited_qq_and_closes_old_owner_before_retry(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app.napcat.runtime import Runtime
+    runtime = Runtime(SimpleNamespace(root=tmp_path))
+    closed = []
+    runtime.owner = SimpleNamespace(running=lambda: False, close=lambda: closed.append(True))
+    def offline():
+        raise ConnectionError('offline')
+    monkeypatch.setattr(runtime.client, 'status', offline)
+    monkeypatch.setattr(runtime, 'configured', lambda: True)
+    assert '已退出' in runtime.status()['message']
+    def restart():
+        assert runtime.owner is None
+        assert closed == [True]
+        return {'restarted': True}
+    monkeypatch.setattr(runtime, '_start_owned', restart)
+    try:
+        assert runtime.start() == {'restarted': True}
+    finally:
+        runtime.close()
+
+
+def synthetic_framework(tmp_path):
+    from app.napcat.runtime import CORE_FILES
+    source = tmp_path / 'Framework'
+    source.mkdir()
+    for name in CORE_FILES:
+        (source / name).write_bytes(b'synthetic')
+    qq = tmp_path / 'QQ install' / 'QQ.exe'
+    qq.parent.mkdir()
+    qq.write_bytes(b'synthetic')
+    return source, qq
+
+
+def test_fresh_runtime_uses_data_directory_and_portable_manifest(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app.napcat.runtime import Runtime
+    source, qq = synthetic_framework(tmp_path)
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'unwritable-user-area'))
+    paths = SimpleNamespace(root=tmp_path / 'data')
+    runtime = Runtime(paths)
+    monkeypatch.setattr(runtime, 'status', lambda: {})
+    assert runtime.home == paths.root / 'napcat/runtime'
+    try:
+        runtime.prepare(f'"{source}"', f'"{qq.parent}"')
+        manifest = json.loads((runtime.root / 'runtime-manifest.json').read_text(encoding='utf-8'))
+        assert manifest['runtimeHome'] == 'runtime' and manifest['qq'] == str(qq.resolve())
+        moved = tmp_path / 'moved-data'
+        paths.root.rename(moved)
+        restored = Runtime(SimpleNamespace(root=moved))
+        try:
+            assert restored.home == moved / 'napcat/runtime'
+            assert restored.configured()
+        finally:
+            restored.close()
+        assert not (tmp_path / 'unwritable-user-area').exists()
+    finally:
+        runtime.close()
+
+
+def test_legacy_stage_permission_denied_falls_back_without_acl_changes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app.napcat.runtime import Runtime
+    source, qq = synthetic_framework(tmp_path)
+    runtime = Runtime(SimpleNamespace(root=tmp_path / 'data'))
+    legacy = tmp_path / 'legacy-restricted'
+    runtime.home = legacy / 'runtime'
+    monkeypatch.setattr(runtime, 'status', lambda: {})
+    original_mkdir = Path.mkdir
+    def mkdir(path, *args, **kwargs):
+        if path.parent == legacy and path.name.startswith('prepare-'):
+            raise PermissionError(13, 'synthetic denied', str(path))
+        return original_mkdir(path, *args, **kwargs)
+    monkeypatch.setattr(Path, 'mkdir', mkdir)
+    try:
+        runtime.prepare(source, str(qq))
+        assert runtime.home == runtime.root / 'runtime' and runtime.configured()
+        restored = Runtime(SimpleNamespace(root=tmp_path / 'data'))
+        try:
+            assert restored.home == runtime.home and restored.configured()
+        finally:
+            restored.close()
+    finally:
+        runtime.close()
+
+
+def test_environment_status_prefills_bundled_framework_and_saved_qq(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app.napcat.runtime import Runtime, INTEGRATION_REVISION
+    source, qq = synthetic_framework(tmp_path)
+    runtime = Runtime(SimpleNamespace(root=tmp_path / 'data'))
+    runtime.bundled = source
+    runtime.root.mkdir(parents=True)
+    (runtime.root / 'runtime-manifest.json').write_text(json.dumps({'qq': str(qq)}), encoding='utf-8')
+    def offline():
+        raise ConnectionError('offline')
+    monkeypatch.setattr(runtime.client, 'status', offline)
+    try:
+        result = runtime.status()
+        assert result['frameworkSource'] == str(source)
+        assert result['qqPath'] == str(qq.resolve())
+        assert result['integrationVersion'] == INTEGRATION_REVISION
+        monkeypatch.setattr(runtime, 'status', lambda: {})
+        # Empty UI fields use the bundled runtime and the previously valid QQ path.
+        runtime.prepare('', '')
+        assert runtime.configured()
+    finally:
+        runtime.close()
+
+
+@pytest.mark.parametrize('failure, expected', [
+    (ValueError('未找到有效的 QQ.exe'), '未找到有效的 QQ.exe'),
+    (PermissionError(13, 'denied', 'synthetic-runtime'), 'synthetic-runtime'),
+    (OSError(28, 'full'), '磁盘空间不足'),
+])
+def test_prepare_api_returns_specific_actionable_error(tmp_path, monkeypatch, failure, expected):
+    from app.server import create_app
+    app = create_app(data_dir=str(tmp_path / 'data'))
+    def fail(*args, **kwargs):
+        raise failure
+    monkeypatch.setattr(app.state.napcat, 'prepare', fail)
+    response = TestClient(app).post('/api/napcat/prepare', json={})
+    assert response.status_code == 400 and expected in response.json()['message']
+
+
+@pytest.mark.parametrize('levels', [(4096, None), (8192, 4096), (0, 8192)])
+def test_low_integrity_parent_or_launcher_is_rejected_before_start(monkeypatch, levels):
+    from app.napcat import process
+    monkeypatch.setattr(process, 'integrity_levels', lambda _: levels)
+    # Reject before creating a job or process; no token/ACL changes and no
+    # repeated QQ crashes just to discover the launch environment is unusable.
+    with pytest.raises(ValueError, match='低完整性.*完整 ZIP'):
+        process.OwnedProcess(['synthetic.exe'], '.', {})
+
+
+@pytest.mark.parametrize('levels', [(8192, None), (8192, 8192), (12288, 8192), (None, None)])
+def test_ordinary_integrity_environment_has_no_false_startup_warning(monkeypatch, levels):
+    from app.napcat import process
+    monkeypatch.setattr(process, 'integrity_levels', lambda _: levels)
+    assert process.startup_issue('synthetic.exe') == ''
+
+
+def test_extend_keeps_history_and_fetches_only_new_intervals(tmp_path):
+    from types import SimpleNamespace
+    from app.napcat.runtime import atomic_json
+    fake = Fake([message(1), message(8 * 86400)])
+    h = task(tmp_path, fake)
+    assert h.run()['messages'] == 1
+    ident = h.job_id
+    snapshot = (h.root / 'messages.json').read_bytes()
+    atomic_json(h.root / 'analyses.json', [dict(analysisId='saved-editor', stage='done')])
+    h.close()
+    fake.calls.clear()
+    manager = Tasks(SimpleNamespace(root=tmp_path, client=fake))
+    result = manager.extend(ident, '2026-01-01', '2026-01-10')
+    assert result['messages'] == 1 and result['status'] == 'paused'
+    assert result['analyses'][0]['analysisId'] == 'saved-editor'
+    h = History(tmp_path, ident, fake, wait=lambda _: None)
+    try:
+        assert (h.root / 'messages.json').read_bytes() == snapshot
+        old = h.db.execute('SELECT status FROM segments WHERE id=1').fetchone()[0]
+        assert old == 'complete'
+        assert h.run()['messages'] == 2
+        starts = [p['start'] for op, p in fake.calls if op == 'history']
+        assert starts and min(starts) == BASE + 7 * 86400
+        assert manager.get(ident)['analyses'][0]['analysisId'] == 'saved-editor'
+    finally:
+        h.close()
+    fake.account = '999'
+    with pytest.raises(AccountChanged):
+        manager.extend(ident, '2026-01-01', '2026-01-11')
+    assert manager.lease.handle is None
+
+
+def test_duplicate_capture_reuses_saved_task_and_group_cache_is_account_bound(tmp_path, monkeypatch):
+    from app.server import create_app
+    root = tmp_path / 'data'
+    h = task(root / 'napcat', Fake([message(1)]))
+    assert h.run()['status'] == 'complete'
+    ident = h.job_id
+    h.close()
+    app = create_app(str(root))
+    fake = Fake()
+    def query(*args, **kwargs):
+        return [dict(groupCode='456', groupName='Synthetic group', memberCount=12)]
+    monkeypatch.setattr(app.state.napcat.client, 'status', fake.status)
+    monkeypatch.setattr(app.state.napcat.client, 'query', query)
+    client = TestClient(app)
+    response = client.post('/api/napcat/tasks', json=dict(group='456', start='2026-01-01', end='2026-01-07'))
+    assert response.status_code == 200
+    assert response.json()['id'] == ident and response.json()['reused']
+    assert len(list((root / 'napcat/tasks').iterdir())) == 1
+    groups = client.get('/api/napcat/groups').json()
+    assert groups[0]['avatar'] == 'https://p.qlogo.cn/gh/456/456/100'
+    def fail(*args, **kwargs):
+        raise AssertionError('A cache read must not query the native group list')
+    monkeypatch.setattr(app.state.napcat.client, 'query', fail)
+    assert client.get('/api/napcat/groups?cached=true').json() == groups
+    fake.account = '999'
+    assert client.get('/api/napcat/groups?cached=true').json() == []
+
+
+def test_sparse_ranges_coalesce_without_dropping_messages(tmp_path):
+    from datetime import timedelta
+    ident = History.create(tmp_path, '123', '456', '测试', '2026-01-01', '2026-06-30')
+    messages = []
+    for day in range(181):
+        raw = message(day + 1)
+        raw['msgTime'] = str(BASE + day * 86400 + 10)
+        messages.append(raw)
+    fake = Fake(messages)
+    h = History(tmp_path, ident, fake, wait=lambda _: None)
+    try:
+        state = h.run()
+        assert state['status'] == 'complete' and state['messages'] == len(messages)
+        assert any(p['end']-p['start']+1 == 28*86400 for op,p in fake.calls if op == 'history')
+        assert state['totalSegments'] < 10
+        assert all(p['count'] <= 1000 for _,p in fake.calls)
+        assert h.db.execute('SELECT COUNT(DISTINCT id) FROM messages').fetchone()[0] == len(messages)
+    finally:
+        h.close()
+
+
+def test_sparse_coalesce_does_not_rewrite_started_or_failed_segments(tmp_path):
+    ident = History.create(tmp_path, '123', '456', '测试', '2026-01-01', '2026-03-01')
+    h = History(tmp_path, ident, Fake(), wait=lambda _: None)
+    try:
+        rows = h.db.execute('SELECT * FROM segments ORDER BY start').fetchall()
+        with h.db:
+            h.db.execute('UPDATE segments SET cursor=123,pages=1,status="running" WHERE id=?', (rows[2]['id'],))
+        h.coalesce_sparse(rows[0])
+        assert h.db.execute('SELECT COUNT(*) FROM segments').fetchone()[0] == len(rows)
+        assert h.db.execute('SELECT cursor FROM segments WHERE id=?', (rows[2]['id'],)).fetchone()[0] == 123
+        with h.db:
+            h.db.execute('UPDATE segments SET cursor=0,pages=0,status="failed",error="retry" WHERE id=?', (rows[2]['id'],))
+        h.coalesce_sparse(rows[0])
+        assert h.db.execute('SELECT COUNT(*) FROM segments').fetchone()[0] == len(rows)
+    finally:
+        h.close()
+
+
+def test_extension_committed_before_state_crash_is_recovered(tmp_path):
+    from types import SimpleNamespace
+    h = task(tmp_path, Fake([message(1)]))
+    assert h.run()['status'] == 'complete'
+    spec = dict(h.spec, end=h.spec['end']+7*86400)
+    with h.db:
+        h.db.execute('INSERT INTO segments(start,end) VALUES(?,?)', (h.spec['end']+1, spec['end']))
+        h.db.execute('UPDATE metadata SET value=? WHERE key="spec"', (json.dumps(spec),))
+    h.close()  # Simulates a crash before history.state('paused').
+    tasks = Tasks(SimpleNamespace(root=tmp_path))
+    state = tasks.get(h.job_id)
+    assert state['status'] == 'paused' and state['spec']['end'] == spec['end']
+    assert state['totalSegments'] == 2 and state['completedSegments'] == 1
+
+
+def test_native_static_transcode_evidence_cache_and_preview_rejection(tmp_path):
+    from hashlib import md5
+    from io import BytesIO
+    from PIL import Image
+    from app.napcat.media import accept_image, read_cache, save_cache
+    key = 'a'*32
+    stream = BytesIO()
+    Image.new('RGB', (80, 60), 'red').save(stream, format='JPEG')
+    data = stream.getvalue()
+    source = tmp_path / 'Pic' / 'Ori' / (key+'.png')
+    source.parent.mkdir(parents=True)
+    pic = dict(picType=1000, picWidth=80, picHeight=60, thumbPath={'0':str(source)})
+    assert md5(data).hexdigest() != key
+    assert accept_image(data, key, pic, source=str(source)) == 'reencoded'
+    for static_type in (1001, 1003):
+        assert accept_image(data, key, {**pic,'picType':static_type}, source=str(source)) == 'reencoded'
+    for bad_pic, path in [
+        ({**pic,'picType':2000}, source),
+        ({**pic,'picType':2001}, source),
+        ({**pic,'picType':1002}, source),
+        ({**pic,'picType':None}, source),
+        ({**pic,'picWidth':40}, source),
+        ({**pic,'thumbPath':{'1':str(source)}}, source),
+        (pic, source.parent/'unknown.png'),
+        (pic, source.parent.parent/'Thumb'/(key+'.png')),
+    ]:
+        with pytest.raises(ValueError):
+            accept_image(data, key, bad_pic, source=str(path))
+    with pytest.raises(ValueError):
+        accept_image(data, key, pic)
+    assert accept_image(data, key, pic, bound=True) == 'reencoded'
+    cached = tmp_path/'cache'/(key+'.bin')
+    save_cache(cached, data, '123', 'napcat-message-source-reencoded')
+    assert read_cache(cached, key, '123', [('1',pic)])[0] == data
+    with pytest.raises(ValueError):
+        read_cache(cached, key, 'other-account', [('1',pic)])
+    with pytest.raises(ValueError):
+        read_cache(cached, key, '123', [('1',{**pic,'picType':2000})])
+    cached.write_bytes(data+b'tamper')
+    with pytest.raises(ValueError):
+        read_cache(cached, key, '123', [('1',pic)])
+
+
+def test_forward_cache_budget_stops_before_extra_write(tmp_path):
+    from app.napcat.client import NativeError
+    raw = message(1)
+    raw['elements'] = [dict(multiForwardMsgElement=dict(resId='forward'))]
+    fake = Fake([raw])
+    h = task(tmp_path, fake)
+    row = h.db.execute('SELECT * FROM segments').fetchone()
+    h.save(row, h.validate([raw], row), 1)
+    h.spec['maxBytes'] = h.message_bytes
+    fake.hook = lambda op,p: dict(result=0,msgList=[message(2)]) if op == 'forwards' else None
+    try:
+        with pytest.raises(AccountChanged, match='预算'):
+            h.enrich()
+        assert h.db.execute('SELECT COUNT(*) FROM extras').fetchone()[0] == 0
+        assert h.message_count == 1
+    finally:
+        h.close()
+
+
+def test_native_source_cache_eviction_keeps_report_assets(tmp_path):
+    import os
+    from app.napcat.media import prune_cache
+    folder = tmp_path/'cache'
+    folder.mkdir()
+    for i in range(3):
+        path = folder/(str(i)*32+'.bin')
+        path.write_bytes(b'image')
+        path.with_suffix('.json').write_text('{}')
+        os.utime(path, (100+i,100+i))
+    unrelated=folder/'not-owned.bin'
+    unrelated.write_bytes(b'keep')
+    report=tmp_path/'assets'/'saved.webp'
+    report.parent.mkdir();report.write_bytes(b'report')
+    prune_cache(folder, max_bytes=10, max_files=2)
+    assert not (folder/('0'*32+'.bin')).exists()
+    assert not (folder/('0'*32+'.json')).exists()
+    assert (folder/('2'*32+'.bin')).exists()
+    assert unrelated.read_bytes() == b'keep' and report.read_bytes() == b'report'
+
+@pytest.mark.parametrize('already_prepared', [False, True])
+def test_napcat_launch_requires_explicit_start_request(tmp_path, monkeypatch, already_prepared):
+    from app.server import create_app
+    from app.infra import paths
+
+    # Include a bundled Framework so first-run preparation is exercised too.
+    program = tmp_path / 'program'
+    (program / 'napcat-runtime').mkdir(parents=True)
+    monkeypatch.setattr(paths, 'program_dir', lambda: program)
+    app = create_app(str(tmp_path / 'data'))
+    runtime = app.state.napcat
+    prepared = already_prepared
+    starts = []
+    preparations = []
+
+    def prepare(source, qq=''):
+        nonlocal prepared
+        preparations.append((source, qq))
+        prepared = True
+
+    def status():
+        return dict(prepared=prepared, running=bool(starts), connected=False,
+                    account=None, message='manual startup')
+
+    def start():
+        starts.append(True)
+        return status()
+
+    monkeypatch.setattr(runtime, 'configured', lambda: prepared)
+    monkeypatch.setattr(runtime, 'prepare', prepare)
+    monkeypatch.setattr(runtime, 'status', status)
+    monkeypatch.setattr(runtime, 'start', start)
+    with TestClient(app) as client:
+        assert len(preparations) == (0 if already_prepared else 1)
+        assert starts == []
+        # Opening/reloading pages and polling status must never launch QQ.
+        for _ in range(2):
+            client.get('/')
+            assert client.get('/api/napcat/status').json()['running'] is False
+        response = client.post('/api/napcat/prepare', json={'source': 'framework', 'qq': 'QQ.exe'})
+        assert response.status_code == 200
+        assert response.json()['prepared'] is True
+        assert starts == []
+        response = client.post('/api/napcat/start')
+        assert response.status_code == 200 and response.json()['running'] is True
+        assert len(starts) == 1

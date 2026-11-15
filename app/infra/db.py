@@ -17,6 +17,14 @@ from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence
 
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS ai_manual_packages (id TEXT PRIMARY KEY, report_id TEXT NOT NULL, template TEXT NOT NULL, value TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS ai_jobs (id TEXT PRIMARY KEY, report_id TEXT NOT NULL, template TEXT NOT NULL, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS ai_job_units (job_id TEXT NOT NULL, id INTEGER NOT NULL, value TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'queued', kind TEXT NOT NULL DEFAULT 'copy', revision INTEGER NOT NULL DEFAULT 0,
+    slots INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(job_id,id));
+CREATE TABLE IF NOT EXISTS ai_image_cache (id TEXT PRIMARY KEY, value TEXT NOT NULL);
+
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -51,6 +59,13 @@ CREATE TABLE IF NOT EXISTS analysis_inputs (
     upload_id TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_analysis_inputs ON analysis_inputs(upload_id);
+CREATE TABLE IF NOT EXISTS ai_requests (
+    request_id TEXT PRIMARY KEY,
+    analysis_id TEXT NOT NULL,
+    value TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_requests_analysis ON ai_requests(analysis_id);
+CREATE INDEX IF NOT EXISTS idx_ai_requests_job ON ai_requests(json_extract(value,'$.jobId'));
 """
 
 
@@ -77,6 +92,97 @@ class Database:
     def initialize(self) -> None:
         with self.connect() as conn:
             conn.executescript(_SCHEMA)
+            # Extend the operational queue created by early development builds.
+            columns = {r['name'] for r in conn.execute('PRAGMA table_info(ai_job_units)')}
+            for name, declaration in (('status', "TEXT NOT NULL DEFAULT 'queued'"), ('kind', "TEXT NOT NULL DEFAULT 'copy'"),
+                                      ('revision', 'INTEGER NOT NULL DEFAULT 0'), ('slots', 'INTEGER NOT NULL DEFAULT 0')):
+                if name not in columns:
+                    conn.execute('ALTER TABLE ai_job_units ADD COLUMN '+name+' '+declaration)
+            if not {'status', 'kind', 'revision', 'slots'} <= columns:
+                conn.execute("UPDATE ai_job_units SET status=json_extract(value,'$.status'), kind=json_extract(value,'$.kind'), "
+                             "revision=COALESCE(json_extract(value,'$.revision'),0), slots=COALESCE(json_array_length(value,'$.tasks'),0)")
+            conn.execute('CREATE INDEX IF NOT EXISTS idx_ai_units_progress ON ai_job_units(job_id,kind,status,revision)')
+
+    def save_ai_manual(self, value):
+        with self.connect() as conn:
+            conn.execute('INSERT INTO ai_manual_packages VALUES(?,?,?,?)',
+                         (value['id'], value['report_id'], value['template'], json.dumps(value, ensure_ascii=False)))
+
+    def get_ai_manual(self, package_id):
+        with self.connect() as conn:
+            row = conn.execute('SELECT value FROM ai_manual_packages WHERE id=?', (package_id,)).fetchone()
+        return json.loads(row['value']) if row else None
+
+    def latest_ai_manual(self, report_id, template, mode='batch', scope='group', member=''):
+        with self.connect() as conn:
+            row = conn.execute("SELECT value FROM ai_manual_packages WHERE report_id=? AND template=? AND json_extract(value,'$.mode')=? "
+                               "AND (?='batch' OR (json_extract(value,'$.scope')=? AND json_extract(value,'$.member')=?)) ORDER BY rowid DESC LIMIT 1",
+                               (report_id, template, mode, mode, scope, member)).fetchone()
+        return json.loads(row['value']) if row else None
+
+    def save_ai_job(self, value):
+        with self.connect() as conn:
+            conn.execute("INSERT INTO ai_jobs VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
+                         (value['id'], value['report_id'], value['template'], json.dumps(value, ensure_ascii=False)))
+
+    def get_ai_job(self, job_id):
+        with self.connect() as conn:
+            row = conn.execute("SELECT value FROM ai_jobs WHERE id=?", (job_id,)).fetchone()
+        return json.loads(row['value']) if row else None
+
+    def list_ai_jobs(self):
+        with self.connect() as conn:
+            rows = conn.execute("SELECT value FROM ai_jobs ORDER BY rowid DESC").fetchall()
+        return [json.loads(r['value']) for r in rows]
+
+    @staticmethod
+    def _ai_unit_values(job_id, unit):
+        return (job_id, unit['id'], json.dumps(unit, ensure_ascii=False), unit['status'], unit['kind'], unit.get('revision', 0), len(unit.get('tasks', [])))
+
+    def create_ai_job(self, value, units):
+        with self.connect() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            try:
+                conn.execute('INSERT INTO ai_jobs VALUES(?,?,?,?)',
+                             (value['id'], value['report_id'], value['template'], json.dumps(value, ensure_ascii=False)))
+                conn.executemany('INSERT INTO ai_job_units(job_id,id,value,status,kind,revision,slots) VALUES(?,?,?,?,?,?,?)',
+                                 [self._ai_unit_values(value['id'], unit) for unit in units])
+                conn.execute('COMMIT')
+            except Exception:
+                conn.execute('ROLLBACK')
+                raise
+
+    def save_ai_unit(self, job_id, unit):
+        with self.connect() as conn:
+            conn.execute("INSERT INTO ai_job_units(job_id,id,value,status,kind,revision,slots) VALUES(?,?,?,?,?,?,?) "
+                         "ON CONFLICT(job_id,id) DO UPDATE SET value=excluded.value,status=excluded.status,kind=excluded.kind,revision=excluded.revision,slots=excluded.slots",
+                         self._ai_unit_values(job_id, unit))
+
+    def ai_units(self, job_id):
+        with self.connect() as conn:
+            rows = conn.execute("SELECT value FROM ai_job_units WHERE job_id=? ORDER BY id", (job_id,)).fetchall()
+        return [json.loads(r['value']) for r in rows]
+
+    def ai_unit_summaries(self, job_id):
+        with self.connect() as conn:
+            rows = conn.execute('SELECT id,kind,status,revision,slots FROM ai_job_units WHERE job_id=? ORDER BY id', (job_id,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def ai_finished_units(self, job_id, after):
+        with self.connect() as conn:
+            rows = conn.execute("SELECT value FROM ai_job_units WHERE job_id=? AND kind='copy' AND status='success' AND revision>? ORDER BY id",
+                                (job_id, after)).fetchall()
+        return [json.loads(r['value']) for r in rows]
+
+    def get_ai_image(self, cache_id):
+        with self.connect() as conn:
+            row = conn.execute("SELECT value FROM ai_image_cache WHERE id=?", (cache_id,)).fetchone()
+        return json.loads(row['value']) if row else None
+
+    def save_ai_image(self, cache_id, value):
+        with self.connect() as conn:
+            conn.execute("INSERT INTO ai_image_cache VALUES(?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
+                         (cache_id, json.dumps(value, ensure_ascii=False)))
 
     # ------------------------------------------------------------ lexicon
     def add_lexicon(
@@ -172,6 +278,23 @@ class Database:
             except json.JSONDecodeError:
                 out[row["key"]] = row["value"]
         return out
+
+    def save_ai_request(self, record: Dict[str, Any]) -> None:
+        with self.connect() as conn:
+            conn.execute("INSERT INTO ai_requests(request_id, analysis_id, value) VALUES(?, ?, ?) "
+                         "ON CONFLICT(request_id) DO UPDATE SET value=excluded.value",
+                         (record["id"], record["analysisId"], json.dumps(record, ensure_ascii=False, allow_nan=False)))
+
+    def list_ai_requests(self, analysis_id=None, limit=200) -> List[Dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute("SELECT value FROM ai_requests " + ("WHERE analysis_id=? " if analysis_id else "") +
+                                "ORDER BY rowid DESC LIMIT ?", ((analysis_id, limit) if analysis_id else (limit,))).fetchall()
+        return [json.loads(row["value"]) for row in rows]
+
+    def list_ai_job_requests(self, job_id):
+        with self.connect() as conn:
+            rows = conn.execute("SELECT value FROM ai_requests WHERE json_extract(value,'$.jobId')=? ORDER BY rowid", (job_id,)).fetchall()
+        return [json.loads(row['value']) for row in rows]
 
     def save_analysis_config(self, analysis_id: str, value: Dict[str, Any]) -> None:
         with self.connect() as conn:

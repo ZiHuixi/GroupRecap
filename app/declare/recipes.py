@@ -19,6 +19,9 @@ RECIPES = MappingProxyType(
     {
         row.id: row
         for row in (
+            RecipeDecl("life.newcomers", "event.newcomers", "history:newcomers",
+                       explanation="仅据结构化入群事件统计成员，活跃度仅计事件之后的消息。",
+                       boundary="入群事件不证明首次入群，缺失事件不以首次发言补齐。"),
             RecipeDecl(
                 "meme.repeatInitiators",
                 "repeat.summary",
@@ -677,7 +680,7 @@ RECIPES = MappingProxyType(
                 "social.forward",
                 "message.flags",
                 "social:forward",
-                explanation="按成员累计消息行为。",
+                explanation="按成员累计合并转发份数；已知内含消息不归属于转发者。",
             ),
             RecipeDecl(
                 "social.linkCount",

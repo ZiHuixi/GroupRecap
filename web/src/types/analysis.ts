@@ -6,6 +6,7 @@ export interface OutputRef { itemId: string; outputId: string }
 export interface Privacy { mode: 'private' | 'share' | 'public'; hide?: string[] }
 export interface InputSettings {
   excludedWords?: string[]
+  mergedWords?: Record<string,string>
   startMs?: number
   endMs?: number
   filters?: Record<string, boolean | number | string[]>

@@ -3,7 +3,7 @@
 from ..item import ItemDecl, OutputDecl
 
 ITEMS = (
-    ItemDecl(id='meme.hot', computeRevision=3, name='梗榜', desc='全群公认的梗，按出现次数排', domain='meme', grade='一档', cost='实测 2.11s（阶段1）＋ 1.0–4.9s（阶段2）', layer='stats', sources=('messages', 'memes', 'meme_facts'), params=(), outputs={'main': OutputDecl(subject='group', prim='rank', schema='meme.hot/main', schemaRevision=3, format={'unit': '次', 'details': (('senders', {'unit': ' 人用过'}),)}, rule={'rank': 'desc', 'filter': 'nonzero'}), 'personal': OutputDecl(subject='person', prim='person', schema='meme.hot/personal', schemaRevision=3, format={'unit': '次'}, rule={'rank': 'desc', 'filter': 'all'})}),
+    ItemDecl(id='meme.hot', computeRevision=4, name='梗榜', desc='全群公认的梗，按出现次数排', domain='meme', grade='一档', cost='实测 2.11s（阶段1）＋ 1.0–4.9s（阶段2）', layer='stats', sources=('messages', 'memes', 'meme_facts'), params=(), outputs={'main': OutputDecl(subject='group', prim='rank', schema='meme.hot/main', schemaRevision=3, format={'unit': '次', 'details': (('senders', {'unit': ' 人用过'}),)}, rule={'rank': 'desc', 'filter': 'nonzero'}), 'personal': OutputDecl(subject='person', prim='person', schema='meme.hot/personal', schemaRevision=4, format={'unit': '次'}, rule={'rank': 'desc', 'filter': 'all'})}),
     ItemDecl(
         computeRevision=2,
         id="meme.repeat",

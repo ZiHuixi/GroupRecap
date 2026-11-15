@@ -123,6 +123,11 @@ def pyinstaller_args(*, windowed: bool) -> list[str]:
         # ModuleNotFoundError: No module named 'app.main'。必须显式给 --paths。
         "--paths", str(ROOT),
         "--collect-submodules", "app",  # app/ 自己的子包全部收全，免得漏路由
+        "--collect-submodules", "tiktoken_ext",
+        "--add-data", f"{ROOT / 'app' / 'deliver' / 'ai_data'}{os.pathsep}app/deliver/ai_data",
+        "--add-data", f"{ROOT / 'app' / 'napcat' / 'plugin'}{os.pathsep}app/napcat/plugin",
+        "--add-data", f"{ROOT / 'app' / 'napcat' / 'NAPCAT-LICENSE'}{os.pathsep}app/napcat",
+        "--add-data", f"{ROOT / 'app' / 'ingest' / 'data'}{os.pathsep}app/ingest/data",
         "--add-data", f"{ROOT / 'app' / 'measure' / 'toolkit' / 'resources' / 'baidu_stopwords.txt'}{os.pathsep}app/measure/toolkit/resources",
         # web/dist 与 templates 刻意**不**走 --add-data：它们由下面 copy_web_dist()
         # 与 copy_templates() 摆到 exe 同级，而 template_root() / _web_dist() 只看
@@ -228,6 +233,10 @@ def make_zip(ver: str) -> Path:
         for file in sorted(src.rglob("*")):
             if not file.is_file():
                 continue
+            # --keep may preserve a deployment that has already been used.
+            # Runtime tasks, connection secrets and reports never belong in a release.
+            if file.relative_to(src).parts[0] == 'data':
+                continue
             # 运行期产物不进包：jieba 第一次分词会在**当前工作目录**写一个
             # 9 MB 的 jieba.cache（.gitignore 已忽略同名文件）。只要构建前
             # 从这个目录启动过一次程序，它就会躺在这里被压进 zip 里。
@@ -243,6 +252,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--windowed", action="store_true", help="无控制台构建（默认带控制台窗口）")
     parser.add_argument("--no-zip", action="store_true", help="不生成 zip")
     parser.add_argument("--keep", action="store_true", help="不清 dist/build，增量构建")
+    parser.add_argument("--napcat-runtime", type=Path, help="将未经修改的 NapCat Framework 一起放入离线部署包")
     ns = parser.parse_args(argv)
 
     if not ENTRY.exists():
@@ -268,6 +278,14 @@ def main(argv: list[str] | None = None) -> int:
 
     copy_web_dist()
     copy_templates()
+    delivery = DIST / NAME
+    shutil.copy2(ROOT / 'LICENSE', delivery / 'GROUPREPORT-LICENSE.txt')
+    for name in ('NAPCAT_USAGE.md', 'NAPCAT_INTEGRATION.md'):
+        shutil.copy2(ROOT / 'docs' / name, delivery / name)
+    if ns.napcat_runtime:
+        from tools.package_napcat import package
+        package(ns.napcat_runtime, DIST / NAME)
+        print("[build] 已加入不含账号数据的 NapCat 运行环境")
 
     ver = version()
     size, count = dir_size(DIST / NAME)

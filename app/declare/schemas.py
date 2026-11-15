@@ -735,6 +735,17 @@ HOUR_DETAILS = dict(images=INTEGER, expressions=INTEGER, people=INTEGER, members
                     types=seq(obj(kind=TEXT, count=INTEGER)))
 _extend_schema("time.hour/main", extra=HOUR_DETAILS)
 _extend_schema("time.hour/personal", extra=dict(hours=seq(obj(**HOUR_DETAILS), 24)))
+_extend_schema("meme.hot/personal", extra=dict(top=seq(obj(text=TEXT, count=INTEGER))))
+_extend_schema("rec.longest/personal", extra=dict(text=TEXT, truncated=BOOLEAN))
+_SCHEMAS["life.newcomers/main"] = OutputSchema(obj(events=INTEGER, activePeople=INTEGER,
+    silentPeople=INTEGER, messages=INTEGER, activeShare=NUMBER, knownPeople=INTEGER,
+    unresolvedPeople=INTEGER), facts=obj(note=TEXT))
+_SCHEMAS["life.newcomers/people"] = OutputSchema(obj(joined=BOOLEAN, joinTs=INTEGER,
+    days=INTEGER, events=INTEGER), facts=obj(note=TEXT))
+_SCHEMAS["social.forward/main"] = OutputSchema(obj(messages=INTEGER, share=NUMBER,
+    containedMessages=INTEGER, unexpanded=INTEGER))
+_SCHEMAS["social.forward/summary"] = OutputSchema(obj(people=INTEGER, messages=INTEGER,
+    containedMessages=INTEGER, unexpanded=INTEGER), facts=obj(note=TEXT), detail=obj(label=TEXT))
 SCHEMAS = MappingProxyType(_SCHEMAS)
 
 

@@ -164,7 +164,7 @@ def test_media_api_recovers_assets_and_exports_one_animated_file(tmp_path, monke
     from app.deliver.html import read_manifest, template_dir
     from app.infra import asset_store
     from app.media import qce, store, discovery
-    from tests._helpers import msg, user, image_element, write_export, site_scripts
+    from tests._helpers import msg, user, image_element, write_export, site_scripts, confirm_text_review
     from pathlib import Path
 
     stream = BytesIO()
@@ -280,6 +280,7 @@ def test_media_api_recovers_assets_and_exports_one_animated_file(tmp_path, monke
         assert client.post(base + "/media/manifest", json=context).json()["ready"] == 0
         fetch()
         assert client.get(base + "/media/image/" + key).status_code == 200
+        confirm_text_review(client, snapshot["analysisId"])
         response = client.post(base + "/exports", json={**context, "format": "site"})
         assert response.status_code == 200, response.text
         output = Path(response.json()["path"])

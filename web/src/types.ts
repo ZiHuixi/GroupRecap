@@ -195,6 +195,7 @@ export interface LayoutInstance {
 }
 
 export interface CopySlot {
+  targetChars?: number;
   label: string;
   position: string;
   purpose: string;
@@ -203,6 +204,7 @@ export interface CopySlot {
   inputs?: string[];
   reportFields?: string[];
   maxRows?: number;
+  allowEmpty?: boolean;
 }
 
 /** 屏树里的背景模块（恒占整屏，开 2 或 3 个槽）。 */

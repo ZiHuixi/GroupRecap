@@ -34,3 +34,17 @@ try{
  assert.equal(documents,1,'Plan changes must reuse the theme document')
  console.log('Preview checks passed: facts/inputs/scope survive transport, safe inline data, reused documents')
 }finally{globalThis.fetch=originalFetch}
+
+const {previewDocument}=await import(url(compile('../src/lib/preview-frame.ts')))
+for(const interactive of [false,true]){
+ const html=previewDocument('<html><head><script>boot()</script></head><body></body></html>','ready-token',interactive)
+ const document={documentElement:{dataset:{}},addEventListener:(name,fn)=>fn()}
+ const messages=[]
+ for(const match of html.matchAll(/<script>([\s\S]*?)<\/script>/g))vm.runInNewContext(match[1],{
+  document,parent:{postMessage:message=>messages.push(message)},
+  boot:()=>assert.equal(document.documentElement.dataset.editorMotion,interactive?'interactive':'static')
+ })
+ assert.equal(document.documentElement.dataset.editorPreview,'ready-token')
+ assert.equal(messages[0].token,'ready-token')
+}
+console.log('Preview motion checks passed: mode is available before theme boot, readiness preserved')

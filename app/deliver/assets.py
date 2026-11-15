@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """User-provided ZIP avatars: match accounts and encode local 96x96 WebP assets.
 
-API avatars are remote image URLs declared in app/declare/avatars.py and are
-never fetched by this module or downloaded while generating a report.
+API avatars remain remote image URLs declared in app/declare/avatars.py.
+This module never fetches them; explicit canvas export requests are handled
+separately by raster_avatars.py.
 """
 
 from __future__ import annotations

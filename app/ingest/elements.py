@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from .models import Face, Interact, MarketFace, MessageKind, Mention, ReplyRef, Resource
+from .models import Face, Interact, MarketFace, MessageKind, Mention, ReplyRef, Resource, SenderRef
 
 #: 正文里出现这些就算「分享了链接」。json 卡片（小程序/分享）单独判。
 _URL_RE = re.compile(r"https?://|www\.", re.IGNORECASE)
@@ -44,6 +44,8 @@ class ElementSummary:
     market_face_count: int = 0
     forward_count: int = 0
     forward_message_count: int = 0
+    forward_unknown_count: int = 0
+    joined_members: Tuple[SenderRef, ...] = ()
     card_title: str = ""
     #: 卡片链接（json 元素的 data.url / data.preview）。正文里的裸 URL 已被剥掉，
     #: 所以「链接指向哪个域名」「卡片来自哪个 App」只能靠这个字段。
@@ -174,6 +176,35 @@ def _parse_interact(items: Any) -> Optional[Interact]:
     )
 
 
+def joined_members(data):
+    """Accept identified system targets, never a sender or a display-name guess."""
+    group = data.get("groupElement") or {}
+    if isinstance(group, dict) and group.get("type") in (1, "1") and isinstance(group.get("memberAdd"), dict):
+        uid = str(group.get("memberUid") or "")
+        uin = str(group.get("memberUin") or "")
+        if uid or (uin and uin != "0"):
+            return (SenderRef(uid=uid or None, uin=uin or None,
+                              name=str(group.get("memberNick") or "")),)
+    # JSON/XML gray tips retain typed qq nodes. In invitation tips the joining
+    # target is the qq node immediately before the explicit join action.
+    previous = None
+    result = []
+    for item in data.get("items") or ():
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") == "qq":
+            previous = item
+        elif item.get("type") in ("nor", "text") and re.match(r"^\s*(?:加入(?:了)?(?:本群|群聊|群)|已加入(?:本群|群聊|群))", str(item.get("text") or item.get("txt") or "")):
+            if previous:
+                uid = str(previous.get("uid") or "")
+                uin = str(previous.get("uin") or "")
+                if uid or (uin and uin != "0"):
+                    result.append(SenderRef(uid=uid or None, uin=uin or None,
+                                            name=str(previous.get("text") or previous.get("nm") or "")))
+            previous = None
+    return tuple(result)
+
+
 def summarize_elements(
     elements: Optional[Sequence[Dict[str, Any]]],
     *,
@@ -227,6 +258,8 @@ def summarize_elements(
     market_face_count = 0
     forward_count = 0
     forward_message_count = 0
+    forward_unknown_count = 0
+    joins = []
     card_title = ""
     card_url = ""
     system_subtype: Optional[int] = None
@@ -329,7 +362,9 @@ def summarize_elements(
                 card_url = str(data.get("preview") or "")
         elif etype == "forward":
             forward_count += 1
-            forward_message_count += _as_int(data.get("messageCount"))
+            inner_count = max(0, _as_int(data.get("messageCount")))
+            forward_message_count += inner_count
+            forward_unknown_count += int(inner_count == 0)
         elif etype == "video":
             has_video = True
             resources.append(_media_resource("video", data))
@@ -344,6 +379,7 @@ def summarize_elements(
         elif etype == "system":
             system_subtype = _as_int(data.get("subType"), -1)
             system_text = str(data.get("text") or "")
+            joins.extend(joined_members(data))
             # 互动动作（拍/戳/踢那一类）只在 subType=17 里出现。
             # 判「是不是互动」用**结构**：items 里必须有一个 nudge 图标，
             # 图标后面第一个 nor 是动词，动词前面最近的 qq 是发起者、
@@ -395,6 +431,8 @@ def summarize_elements(
         market_face_count=market_face_count,
         forward_count=forward_count,
         forward_message_count=forward_message_count,
+        forward_unknown_count=forward_unknown_count,
+        joined_members=tuple(joins),
         card_title=card_title,
         card_url=card_url,
         system_subtype=system_subtype,

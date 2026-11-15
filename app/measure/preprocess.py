@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from collections import Counter
 from copy import copy
+import re
 
 from .options import options_for
 from ..declare.input_settings import input_settings as normalize_input_settings
@@ -24,6 +25,7 @@ from .toolkit.chains import CollapseOptions, collapse_repeats
 from .toolkit.memes import MemeOptions, build_stage1, mine_memes_cached
 from .toolkit.repeat import RepeatOptions, detect_repeats
 from .toolkit.segment import SegmentOptions, Segmenter, load_stopwords
+from .toolkit.text_clean import strip_urls
 from .toolkit.shortmeme import (
     ShortMemeOptions,
     NumericOptions,
@@ -74,6 +76,14 @@ class Preprocessing:
 
         days = [local_day(message.timestamp_ms) for message in export.messages]
         self.coverage_days = (min(days, default=0), max(days, default=0))
+        merges = self.input_settings.get("mergedWords", {})
+        self._lexical_merges = merges
+        patterns = []
+        for alias in sorted(merges, key=lambda value: (-len(value), value)):
+            left = r"(?<![A-Za-z0-9_])" if alias[0].isascii() and (alias[0].isalnum() or alias[0] == "_") else ""
+            right = r"(?![A-Za-z0-9_])" if alias[-1].isascii() and (alias[-1].isalnum() or alias[-1] == "_") else ""
+            patterns.append(left + re.escape(alias) + right)
+        self._merge_pattern = re.compile("|".join(patterns)) if patterns else None
         self._messages = None
         self._member_scope = None
         self._activity = None
@@ -108,6 +118,37 @@ class Preprocessing:
             },
             resources=resources,
         )
+
+    def lexical_text(self, text):
+        """Report-specific corrections affect linguistic inputs, never source records."""
+        cleaned = strip_urls(text)
+        if self._merge_pattern:
+            cleaned = self._merge_pattern.sub(lambda match: self._lexical_merges[match.group()], cleaned)
+        return cleaned
+
+    def lexical_messages(self, messages):
+        return [replace(message, text=self.lexical_text(message.text)) if message.text else message for message in messages]
+
+    def culture_messages(self, dataset):
+        # Phrase-use attribution must use the same corrected text as mining.
+        return replace(dataset, rows=tuple((pid, ts, length, self.lexical_text(text), images)
+                                          for pid, ts, length, text, images in dataset.rows))
+
+    def filter_candidates(self, mining):
+        excluded = set(self.input_settings.get("excludedWords", ()))
+        if excluded:
+            for field in ("candidates", "suppressed", "items"):
+                if hasattr(mining, field):
+                    setattr(mining, field, [row for row in getattr(mining, field) if row.text not in excluded])
+            for candidate in (*getattr(mining, "candidates", ()), *getattr(mining, "suppressed", ())):
+                candidate.contains = [row for row in candidate.contains if row["text"] not in excluded]
+                if candidate.contained_in in excluded:
+                    candidate.contained_in = None
+            if "kept" in mining.stats:
+                mining.stats["kept"] = len(getattr(mining, "candidates", getattr(mining, "items", ())))
+            if "suppressed" in mining.stats:
+                mining.stats["suppressed"] = len(getattr(mining, "suppressed", ()))
+        return mining
 
     def messages(self, parents, values):
         if self._messages is not None:
@@ -146,17 +187,17 @@ class Preprocessing:
     def meme_facts(self, parents, values):
         from .datasets.culture import CultureDataset
 
-        return CultureDataset.build(parents["memes"], parents["message_facts"], "meme", parents["short_meme_facts"])
+        return CultureDataset.build(parents["memes"], self.culture_messages(parents["message_facts"]), "meme", parents["short_meme_facts"])
 
     def short_meme_facts(self, parents, values):
         from .datasets.culture import CultureDataset
 
-        return CultureDataset.build(parents["short_memes"], parents["message_facts"], "short")
+        return CultureDataset.build(parents["short_memes"], self.culture_messages(parents["message_facts"]), "short")
 
     def numeric_facts(self, parents, values):
         from .datasets.culture import CultureDataset
 
-        return CultureDataset.build(parents["numerics"], parents["message_facts"], "numeric")
+        return CultureDataset.build(parents["numerics"], self.culture_messages(parents["message_facts"]), "numeric")
 
     def language_facts(self, parents, values):
         return LanguageDataset.build(parents["tokens"].messages, self.identity, parents["tokens"])
@@ -181,7 +222,7 @@ class Preprocessing:
         return ResourceDataset.build(parents["messages"].kept, self.identity.key_of)
 
     def texts(self, parents, values):
-        return [m.text for m in parents["messages"].kept if m.text]
+        return [self.lexical_text(m.text) for m in parents["messages"].kept if m.text]
 
     def bot_population(self, parents, values):
         # Compare the same date/member/type scope on both sides. Temporarily
@@ -196,6 +237,7 @@ class Preprocessing:
 
     def segmenter(self, parents, values):
         options = options_for("segment", SegmentOptions, values)
+        options = replace(options, extra_words=tuple(dict.fromkeys((*options.extra_words, *self._lexical_merges.values()))))
         return Segmenter(
             options,
             set(load_stopwords()) if options.use_stopwords else set(),
@@ -205,7 +247,7 @@ class Preprocessing:
     def tokens(self, parents, values):
         segmenter = parents["known_words"]
         messages = [m for m in parents["messages"].kept if m.text]
-        texts = [m.text for m in messages]
+        texts = [self.lexical_text(m.text) for m in messages]
         return Tokens(
             texts,
             [segmenter.cut_filtered(t) for t in texts],
@@ -231,7 +273,7 @@ class Preprocessing:
                 key_of=self.identity.key_of,
                 options=options_for("collapse", CollapseOptions, values),
             )
-            texts = [m.text for m in messages if m.text]
+            texts = [self.lexical_text(m.text) for m in messages if m.text]
             keys = [self.identity.key_of(m.sender) for m in messages if m.text]
             tokens = [data.segmenter.cut_filtered(t) for t in texts]
             dedup = WordMiner(options, data.segmenter).discover(
@@ -265,18 +307,18 @@ class Preprocessing:
     def memes(self, parents, values):
         segmenter = parents["known_words"]
         stage = build_stage1(
-            parents["messages"].kept, key_of=self.identity.key_of, cut=segmenter.cut
+            self.lexical_messages(parents["messages"].kept), key_of=self.identity.key_of, cut=segmenter.cut
         )
-        return mine_memes_cached(
+        return self.filter_candidates(mine_memes_cached(
             stage,
             cut=segmenter.cut,
             options=options_for("memes", MemeOptions, values),
             retain_all=True,
-        )
+        ))
 
     def short_memes(self, parents, values):
         data = parents["tokens"]
-        return mine_short_memes(
+        return self.filter_candidates(mine_short_memes(
             data.texts,
             data.tokens,
             data.keys,
@@ -284,15 +326,15 @@ class Preprocessing:
             word_freq=parents["word_freq"].raw.word_freq,
             known_words=data.segmenter.known_words,
             options=replace(options_for("shortmeme", ShortMemeOptions, values), top_n=0),
-        )
+        ))
 
     def numerics(self, parents, values):
         messages = [m for m in parents["messages"].kept if m.text]
-        return mine_numeric_strings(
-            [m.text for m in messages],
+        return self.filter_candidates(mine_numeric_strings(
+            [self.lexical_text(m.text) for m in messages],
             [self.identity.key_of(m.sender) for m in messages],
             options=replace(options_for("numeric", NumericOptions, values), top_n=0),
-        )
+        ))
 
     def word_pairs(self, parents, values):
         segmenter = parents["known_words"]
@@ -303,7 +345,7 @@ class Preprocessing:
             options=options_for("wordpair", WordPairOptions, values),
             retain_all=True,
         )
-        return [row.as_dict() for row in result.suggested]
+        return [row.as_dict() for row in result.suggested if row.ab not in self.input_settings.get("excludedWords", ())]
 
     def member_scope(self):
         """One report-wide participant universe, including visible event endpoints."""
@@ -328,6 +370,8 @@ class Preprocessing:
         # Event analyses need system/recalled messages before message-type
         # preprocessing, but still share the report's date and member universe.
         def visible_event(message):
+            if message.joined_members:
+                return any(self.identity.key_of(target) not in excluded for target in message.joined_members)
             if message.interact is not None:
                 participants = {
                     self.identity.uid_to_key.get(uid)
@@ -339,6 +383,7 @@ class Preprocessing:
         events = [message for message in self.scoped if visible_event(message)]
         participants = set()
         for message in events:
+            participants.update(self.identity.key_of(target) for target in message.joined_members)
             if message.interact is not None:
                 participants.update(
                     self.identity.uid_to_key.get(uid)
@@ -437,4 +482,6 @@ class Preprocessing:
         ctx.metrics = self.metrics
         for name, value in optional.items():
             setattr(ctx, name, value)
+        if context.item_id == "word.cloud" and ctx.message_facts:
+            ctx.message_facts = self.culture_messages(ctx.message_facts)
         return ctx

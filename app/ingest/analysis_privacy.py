@@ -37,6 +37,8 @@ def apply_analysis_privacy(analysis, policy, schemas):
     result = deepcopy(analysis)
     policy = PrivacyPolicy.custom(set(policy.hide) | set(analysis.get("privacy", {}).get("hide", [])), mode=policy.mode)
     hide_identity = policy.hides("uin")
+    anonymize = hide_identity or policy.hides("nickname")
+    hide_names = policy.hides("nickname")
     hide_time = policy.hides("precise_time")
     hide_filename = policy.hides("filename")
     result["privacy"] = {"mode": policy.mode, "hide": sorted(policy.hide)}
@@ -51,23 +53,30 @@ def apply_analysis_privacy(analysis, policy, schemas):
     senders = [{"key": row["pid"], "uin": row.get("address", ""), "message_count": row.get("messages", 0)}
                for row in analysis["roster"]]
     already_anonymous = "uin" in analysis.get("privacy", {}).get("hide", [])
-    aliases = ({row["pid"]: row["pid"] for row in analysis["roster"]} if already_anonymous else build_alias_map(senders)) if hide_identity else {}
+    aliases = ({row["pid"]: row["pid"] for row in analysis["roster"]} if already_anonymous else build_alias_map(senders)) if anonymize else {}
     names = {}
-    if hide_identity:
+    if anonymize:
         for row in sorted(analysis["roster"], key=lambda r: (-r.get("messages", 0), r["pid"])):
             pseudo = aliases[row["pid"]]
             address = row.get("address")
             if address:
                 aliases.setdefault(address, pseudo)
             for name in [row.get("name"), *row.get("aliases", [])]:
-                if isinstance(name, str) and name:
+                if hide_names and isinstance(name, str) and name:
                     names.setdefault(name, pseudo)
-        result["addressing"] = "alias"
+        if hide_identity:
+            result["addressing"] = "alias"
         for row in result["roster"]:
-            row["pid"] = aliases[row["pid"]]
-            row["address"] = row["pid"]
-            row["name"] = row["pid"]
-            row["aliases"] = []
+            pseudo = aliases[row["pid"]]
+            if hide_identity:
+                row["pid"] = pseudo
+                row["address"] = pseudo
+            if hide_names:
+                row["name"] = pseudo
+                row["aliases"] = []
+            elif hide_identity:
+                row["name"] = aliases.get(row["name"], row["name"])
+                row["aliases"] = [aliases.get(name, name) for name in row.get("aliases", [])]
     for field, privacy_field in (("name", "group_name"), ("id", "group_id")):
         if policy.hides(privacy_field):
             result["group"][field] = ""
@@ -91,15 +100,21 @@ def apply_analysis_privacy(analysis, policy, schemas):
         role = schema.role(field)
         identities = identities if identities is not None else {}
         if isinstance(node, str):
+            if role == "excerpt":
+                return _replace_known(node, {**names, **(aliases if hide_identity else {})})
             if role == "remote_media" and (hide_identity or hide_filename or hide_time):
                 return ""
             if role == "content":
+                # Vocabulary is a statistic; original-message excerpts may
+                # mention identities directly and follow the selected controls.
+                if field in ("sample", "samples", "examples", "excerpts") or field == "text" and not item_id.startswith(("word.", "meme.", "topic.")):
+                    return _replace_known(node, {**names, **(aliases if hide_identity else {})})
                 return node
             if hide_filename and role == "filename":
                 return ""
             if hide_identity and role == "account":
                 return ""
-            if hide_identity and role in ("person_ref", "person_name"):
+            if hide_identity and role == "person_ref" or hide_names and role == "person_name":
                 rewritten = person(node, name=role == "person_name")
                 if rewritten != node:
                     identities[node] = rewritten
@@ -110,7 +125,12 @@ def apply_analysis_privacy(analysis, policy, schemas):
         if isinstance(node, list):
             return [scrub(value, schema, field, identities) for value in node]
         if isinstance(node, dict):
-            transformed = {key: scrub(value, schema, key, identities) for key, value in node.items()}
+            quote_fields = {"sample", "samples", "examples", "excerpts", "evidence"}
+            lexical = item_id.startswith(("word.", "meme.", "topic."))
+            transformed = {key: scrub(value, schema, key, identities) for key, value in node.items()
+                           if not (policy.hides("excerpts") and (schema.role(key) == "excerpt" or key in quote_fields
+                               or key == "messages" and isinstance(value, (str, list, dict))
+                               or key == "text" and not lexical))}
             if hide_identity:
                 for reference, label in (("partner", "partnerName"), ("target", "targetName"),
                                          ("a", "a_name"), ("b", "b_name"),
@@ -119,7 +139,7 @@ def apply_analysis_privacy(analysis, policy, schemas):
                                          ("topSender", "topSenderName")):
                     value = node.get(reference)
                     is_reference = schema.role(reference) == "person_ref" or schema.graph_person_keys and reference in ("source", "target")
-                    if is_reference and isinstance(value, str) and value in aliases and isinstance(node.get(label), str):
+                    if hide_names and is_reference and isinstance(value, str) and value in aliases and isinstance(node.get(label), str):
                         alias = aliases[value]
                         transformed[label] = alias
                         if node[label]:
@@ -137,7 +157,7 @@ def apply_analysis_privacy(analysis, policy, schemas):
         identities = {}
         if "x" in raw:
             transformed["x"] = scrub(raw["x"], schema, identities=identities)
-            if hide_identity and owner in aliases:
+            if hide_names and owner in aliases:
                 # Row identity resolves duplicate nicknames without guessing.
                 for field in ("name", "label"):
                     if schema.role(field) == "person_name" and field in raw["x"]:
@@ -149,6 +169,8 @@ def apply_analysis_privacy(analysis, policy, schemas):
                         if schema.role(field) == "person_name" and isinstance(previous, list):
                             transformed["x"][field] = [aliases[owner] for _ in previous]
                             identities.update({name: aliases[owner] for name in previous if isinstance(name, str) and name})
+        if policy.hides("excerpts") and item_id.startswith(("rec.", "hist.")):
+            transformed.pop("d", None)
         if "d" in transformed:
             text = transformed["d"]
             text = _replace_known(text, identities)
@@ -179,8 +201,8 @@ def apply_analysis_privacy(analysis, policy, schemas):
                 measure["facts"] = scrub(measure["facts"], schema)
                 if isinstance(measure["facts"].get("note"), str):
                     note = measure["facts"]["note"]
-                    if hide_identity:
-                        note = _replace_known(note, {**names, **aliases})
+                    if anonymize:
+                        note = _replace_known(note, {**names, **(aliases if hide_identity else {})})
                     measure["facts"]["note"] = _coarsen(note) if hide_time else note
             for detail in measure.get("detail", []):
                 detail["cell"] = cell(detail["cell"], schema)

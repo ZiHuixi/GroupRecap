@@ -174,7 +174,7 @@ async function renderPreview(force = false) {
     pendingSide = target
     readyToken=crypto.randomUUID()
     sourceText[target]=text
-    const document=previewDocument(text,readyToken)
+    const document=previewDocument(text,readyToken,!!props.interactive)
     if (target === 'a') htmlA.value = document
     else htmlB.value = document
   } catch (err) {
@@ -1046,10 +1046,10 @@ defineExpose({ reload: renderPreview })
 watch(() => [props.selectedScene,props.selectedSlot,props.overview,props.interactive], () => {
   const doc = docOf(); if (doc) applySelection(doc)
 })
-watch(()=>props.interactive,(active,previous)=>{
-  // A theme can navigate within its exported report during trial reading.
-  // Re-enter editing with a clean theme document and the same selected scene.
-  if(previous && !active)void renderPreview(true)
+watch(()=>props.interactive,()=>{
+  // Motion/paging listeners are installed at theme boot. Rebuild in either
+  // direction so trial reading animates and editing always shows settled pages.
+  void renderPreview(true)
 })
 </script>
 

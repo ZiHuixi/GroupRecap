@@ -3,6 +3,13 @@
 from ..item import ItemDecl, OutputDecl
 
 ITEMS = (
+    ItemDecl(id="life.newcomers", name="新面孔", desc="有入群事件证据的成员人数及入群后活跃情况",
+        domain="life", grade="一档", cost="<10ms", layer="stats", sources=("event_facts",), params=(),
+        outputs={
+            "main": OutputDecl(subject="group", prim="stat", schema="life.newcomers/main", schemaRevision=1,
+                               format={"unit": "人"}, rule={"rank": "none", "filter": "all"}),
+            "people": OutputDecl(subject="person", prim="rank", schema="life.newcomers/people", schemaRevision=1,
+                                 format={"unit": "条"}, rule={"rank": "desc", "filter": "all"})}),
     ItemDecl(
         id="life.silence",
         name="沉默期",

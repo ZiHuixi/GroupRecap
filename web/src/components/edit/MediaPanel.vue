@@ -5,7 +5,7 @@ import type { Plan } from '../../types'
 const props = defineProps<{reportId:string; template:string; plan:Plan}>()
 const emit = defineEmits<{(e:'close'):void; (e:'updated'):void}>()
 type Options = {limit:number; personalTop:number; edge:number; mediaBytes:number}
-type Manifest = {activeJob:string|null; options:Options; recommendedPersonalTop:number; recommendationComplete:boolean; requestedDistinct:number; selected:string[];
+type Manifest = {activeJob:string|null; acquisitionSource?:string; options:Options; recommendedPersonalTop:number; recommendationComplete:boolean; requestedDistinct:number; selected:string[];
   groupDistinct:number; personalMembers:number; affectedMembers:number; omitted:number; ready:number; bytes:number;
   choices:{personalTop:number;distinct:number;fits:boolean}[];
   resources:{key:string;status:string;bytes?:number;animated?:boolean;evidence?:string;reason?:string}[]}
@@ -58,7 +58,8 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
       <header><div><small>当前群聊与个人版式 · 共用一份素材</small><h2>报告素材</h2></div><button class="btn" @click="emit('close')">关闭</button></header>
       <div class="media-body">
         <p>只获取版式会展示的图片。全群榜单与所有个人页先按资源身份去重，共享同一张图片；动图保留动画。</p>
-        <p class="muted">在设置页配置本机 QCE 桥接后，点击下方获取。历史原消息或资源已失效时可能仍无法获取；缺失项会保留统计和原因，支持重试。</p>
+        <p v-if="manifest?.acquisitionSource==='napcat'" class="muted">图片通过本项目管理的 QQ 连接获取。请保持原账号登录；缺失项会保留统计和原因，支持重试。</p>
+        <p v-else class="muted">在设置页配置本机 QCE 桥接后，点击下方获取。历史原消息或资源已失效时可能仍无法获取；缺失项会保留统计和原因，支持重试。</p>
         <div v-if="error" class="warn" role="alert">{{error}}</div><p v-if="busy" role="status">正在计算需求…</p>
         <template v-if="manifest">
           <div class="media-summary"><span><b>{{manifest.requestedDistinct}}</b> 张去重需求</span><span><b>{{manifest.selected.length}} / {{manifest.options.limit}}</b> 张纳入</span><span><b>{{manifest.ready}}</b> 张已获取 · {{mb(manifest.bytes)}}</span></div>

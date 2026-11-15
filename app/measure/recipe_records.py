@@ -12,11 +12,11 @@ def record_recipe(operation, metric, ctx, out):
             row = metric["personal_longest"].get(pid)
             if not row or not row[2]:
                 return (0.0, "", None, 0)
-            _, ts, chars, *_ = row
+            _, ts, chars, text, *_ = row
             return (
                 float(chars),
                 "%d 字 · %s" % (chars, hour_text(ts)),
-                {"chars": chars, "ts": ts},
+                {"chars": chars, "ts": ts, "text": text[:12000], "truncated": len(text) > 12000},
                 chars,
             )
         if operation == "busiestMinute":

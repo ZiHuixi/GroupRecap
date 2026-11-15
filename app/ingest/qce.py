@@ -158,6 +158,8 @@ def normalize_message(raw: Dict[str, Any], index: int) -> NormalizedMessage:
         market_face_count=summary.market_face_count,
         forward_count=summary.forward_count,
         forward_message_count=summary.forward_message_count,
+        forward_unknown_count=summary.forward_unknown_count,
+        joined_members=summary.joined_members,
         card_title=summary.card_title,
         card_url=summary.card_url,
         has_video=summary.has_video,
@@ -267,6 +269,9 @@ def _load_export(
     force_stream: bool = False,
     limit: Optional[int] = None,
 ) -> QceExport:
+    from .napcat import is_native, load_native
+    if is_native(path):
+        return load_native(path, limit=limit)
     size = os.path.getsize(path)
     streamed = force_stream or size >= STREAM_THRESHOLD_BYTES
 

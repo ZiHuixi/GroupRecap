@@ -1,0 +1,8 @@
+{
+  "name": "napcat-plugin-groupreport",
+  "plugin": "GroupReport 历史记录连接",
+  "version": "1.0.0",
+  "main": "index.mjs",
+  "type": "module",
+  "description": "按用户指定范围查询历史及按需获取图片；不监听或发送消息"
+}

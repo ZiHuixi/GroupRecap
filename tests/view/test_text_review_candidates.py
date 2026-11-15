@@ -1,0 +1,35 @@
+"""Review candidates represent vocabulary, not metadata and duplicate observations."""
+from app.view.text_review import candidates
+
+
+def measure(rows=None, facts=None, subject='group'):
+    return {'rows': rows or {}, 'facts': facts or {}, 'subject': subject}
+
+
+def test_review_uses_actual_pools_and_pair_text_with_independent_counts():
+    snapshot = {'measures': {
+        'word.cloud': {'main': measure({'热词': {'v': 12}}), 'dedup': measure({'热词': {'v': 7}})},
+        'meme.hot': {'main': measure({'热词': {'v': 8, 'x': {'text': '热词'}}}),
+                     'personal': measure({'10001': {'v': 5}}, subject='person')},
+        'meme.stats': {'main': measure({'documents': {'v': 500}}, {
+            'allCandidates': [{'text': '热词', 'count': 8}, {'text': '短梗', 'count': 9}],
+            'suppressedCandidates': [{'text': '子串候选', 'count': 3}]})},
+        'word.pairs': {'main': measure({'opaque-sha256-id': {'v': 6, 'x': {'a': '猫', 'b': '咪', 'ab': '猫咪'}}})},
+        'word.abbrev': {'main': measure({'ABC': {'v': 4}})},
+        'word.kaomoji': {'main': measure({'(☆)': {'v': 2}})},
+        'meme.shortStats': {'main': measure({'vocabulary': {'v': 1000}})},
+    }}
+    rows = {row['word']: row for row in candidates(snapshot)}
+    assert set(rows) == {'热词', '短梗', '子串候选', '猫咪', 'ABC', '(☆)'}
+    assert rows['热词']['count'] == 12
+    assert rows['热词']['counts']['word.cloud::dedup'] == 7
+    assert rows['猫咪']['count'] == 6
+    assert len(rows['热词']['sources']) == len(set(rows['热词']['sources']))
+
+
+def test_review_ignores_invalid_or_empty_words_and_non_counts():
+    snapshot = {'measures': {'word.cloud': {'main': measure({
+        '.': {'v': 1}, '': {'v': 1}, 'x': {'v': 'invalid'}, 'zero': {'v': 0},
+        'ok': {'v': 2}, 'a'*121: {'v': 1}, 'negative': {'v': -1},
+    })}}}
+    assert [row['word'] for row in candidates(snapshot)] == ['ok']

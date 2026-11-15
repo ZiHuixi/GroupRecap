@@ -44,7 +44,7 @@ def kaomoji(dataset, *, maximum):
             (
                 face
                 for _, _, text, _ in dataset.rows
-                if (face := kaomoji_of(text, max_chars=maximum))
+                if (face := kaomoji_of(text, max_chars=maximum)) and face not in dataset.excluded_words
             )
         )
     )

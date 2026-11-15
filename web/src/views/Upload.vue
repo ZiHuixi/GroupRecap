@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import PrivacySettings from '../components/PrivacySettings.vue'
+import type { Privacy } from '../types/analysis'
+
 // 上传页：拖入 QCE 导出（.json）+ 可选头像 zip。
 // 原始 QCE 导出 → Analysis，订阅进度，再读取报告视图。
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { type PrivacyMode, type ProgressEvent } from '../api/progress'
+import { type ProgressEvent } from '../api/progress'
 import { cancelAnalysis, deleteAnalysis, fetchAnalyses, fetchAnalysisCatalog, startAnalysis, streamAnalysisProgress } from '../api/analysis'
 import { fetchParamSchema } from '../api/params'
 import ItemParametersBox from '../components/edit/ItemParametersBox.vue'
@@ -44,24 +47,7 @@ const dateRangeInvalid = computed(
 
 //: 隐私档在**生成时**生效：被隐藏的字段不会写进分析快照。
 //: 所以这个是「一次性选择」，改它必须重新分析，不存在「切个开关看效果」。
-const privacyMode = ref<PrivacyMode>('private')
-const PRIVACY_OPTIONS: { value: PrivacyMode; label: string; hint: string }[] = [
-  {
-    value: 'private',
-    label: '自己看',
-    hint: '不做脱敏：群名、群号、QQ 号、头像都保留'
-  },
-  {
-    value: 'share',
-    label: '分享',
-    hint: '隐藏群号、QQ 号、文件名'
-  },
-  {
-    value: 'public',
-    label: '公开',
-    hint: '再隐藏群名、精确时间和头像'
-  }
-]
+const privacy = ref<Privacy>({mode:'share',hide:[]})
 
 //: 历史分析列表：状态拆开，刷新失败时仍可单独重试
 type HistoryItem = {
@@ -309,7 +295,7 @@ async function start() {
     const handle = await startAnalysis(jsonFiles.value, {
       avatarZip: zipFile.value,
       avatarSource: avatarSourceForUpload(),
-      privacy: { mode: privacyMode.value },
+      privacy: privacy.value,
       params: itemParams.value,
       inputSettings: { ...inputSettings.value,
         startMs: startDate.value ? Date.parse(startDate.value + 'T00:00:00+08:00') : 0,
@@ -407,6 +393,7 @@ const hasLast=computed(()=>!!lastAnalysis.value)
 
 <template>
   <div class="wrap upload-page">
+    <section class="card card-lg" style="margin-top:24px;display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap"><div><strong>直接从 QQ 获取聊天记录</strong><p class="muted">选群、选日期，获取后直接分析。支持暂停和断点续传。</p></div><RouterLink class="btn btn-primary" to="/acquire">连接 QQ 并获取</RouterLink></section>
     <!-- Hero -->
     <section class="hero rise">
       <p class="eyebrow">QQ GROUP ANNUAL REPORT</p>
@@ -505,27 +492,7 @@ const hasLast=computed(()=>!!lastAnalysis.value)
       <p v-if="dateRangeInvalid" class="tiny muted">起始日期晚于结束日期，请调整后再开始分析。</p>
 
       <!-- 隐私档：生成时生效，不是渲染时打码 -->
-      <div class="privacy-box">
-        <div class="privacy-head">
-          <span class="privacy-label">隐私档</span>
-          <span class="tiny muted">隐藏的字段不会写入分析文件；后续导出也可进一步收紧隐私。</span>
-        </div>
-        <div class="privacy-options">
-          <label
-            v-for="opt in PRIVACY_OPTIONS"
-            :key="opt.value"
-            class="privacy-option"
-            :class="{ active: privacyMode === opt.value }"
-          >
-            <input v-model="privacyMode" type="radio" :value="opt.value" :disabled="busy" />
-            <span class="privacy-name">{{ opt.label }}</span>
-            <span class="privacy-hint">{{ opt.hint }}</span>
-          </label>
-        </div>
-        <p v-if="privacyMode !== 'private'" class="tiny muted privacy-warn">
-          隐私在生成时就生效：被隐藏的字段不会写进报告文件，而不是渲染时再打码。
-        </p>
-      </div>
+      <details class="privacy-box"><summary>分析数据隐私：可逐项设置</summary><p class="tiny muted">这里隐藏的数据不写入分析文件，重新显示需要重跑分析。编辑器中还可以独立设置最终导出的隐私。</p><PrivacySettings v-model="privacy" :disabled="busy" /></details>
 
       <!-- 参数（§1.6）：分析之前就能摆旋钮，不用先跑一遍再改 -->
       <p v-if="paramsLoading" class="tiny muted">正在读取分析参数…</p>

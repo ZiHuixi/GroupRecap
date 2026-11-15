@@ -24,11 +24,12 @@ def candidate_use(dataset):
                     if len(examples[phrase]) < 3 and text[:400] not in examples[phrase]:
                         examples[phrase].append(text[:400])
     allowed = {row["text"] for row in shown}
-    best = {}
+    best, personal_top = {}, {}
     for pid, counts in hits.items():
         valid = [(text, n) for text, n in counts.items() if text in allowed]
         if valid:
             best[pid] = min(valid, key=lambda row: (-row[1], row[0]))
+            personal_top[pid] = [dict(text=text, count=n) for text, n in sorted(valid, key=lambda row: (-row[1], row[0]))[:8]]
     verdicts = {}
     for pid, found in distinct.items():
         counts = Counter(
@@ -45,6 +46,7 @@ def candidate_use(dataset):
             stats=dataset.stats,
             verdicts=dataset.verdicts,
             best=best,
+            personal_top=personal_top,
             personal_verdicts=verdicts,
             examples=examples,
         )

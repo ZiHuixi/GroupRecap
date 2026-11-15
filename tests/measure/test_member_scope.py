@@ -2,6 +2,7 @@
 from app.ingest.identity import build_identity_index
 from app.ingest.qce import load_export
 from app.measure.analysis import AnalysisSession
+from app.declare.registry import ITEMS_BY_ID
 from app.view.addressing import addressed, members
 from tests._helpers import msg, user, text_element, at_element, reply_element, interact_element, write_export
 from tests.measure.test_lifecycle_facts import stamp
@@ -19,7 +20,7 @@ def message(index, pid, date, *elements, system=False):
 
 def run_all(session):
     snapshot = session.run("scoped-members")
-    assert len(snapshot["results"]) == 153
+    assert len(snapshot["results"]) == len(ITEMS_BY_ID)
     assert all(row["status"] == "ok" for row in snapshot["results"].values()), session.engine.errors
     return snapshot
 

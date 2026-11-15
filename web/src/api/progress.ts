@@ -1,5 +1,5 @@
 // reports: HTTP resource functions and their response readers.
-import { API_BASE, ApiError } from './http'
+import { API_BASE } from './http'
 
 export interface ProgressEvent {
   stage?: string
@@ -32,6 +32,29 @@ export function streamProgress(
   let closed = false
   let lastBeat = Date.now()
   let pollTimer: number | undefined
+  let checking = false
+
+  // A delayed or missed SSE terminal frame must not hide a saved result.
+  const checkStatus = async () => {
+    if (closed || checking) return
+    checking = true
+    try {
+      const res = await fetch(base + '/status')
+      if (closed) return
+      if (!res.ok) {
+        if (res.status === 404 && Date.now() - lastBeat > 20000) {
+          finish()
+          onError(new Error('这次分析未保存或已被移除，请从已保存的聊天任务重新分析'))
+        }
+        return
+      }
+      const data = (await res.json()) as ProgressEvent
+      if (closed) return
+      onEvent(data)
+      if (data.done || data.error) finish()
+    } catch { /* Keep the stream and the next status check alive. */ }
+    finally { checking = false }
+  }
 
   const finish = () => {
     if (closed) return
@@ -41,6 +64,7 @@ export function streamProgress(
   }
 
   const handle = (raw: string) => {
+    if (closed) return
     lastBeat = Date.now()
     if (!raw) return
     try {
@@ -58,6 +82,7 @@ export function streamProgress(
     source.addEventListener('progress', (ev) => handle((ev as MessageEvent).data))
     source.addEventListener('stage', (ev) => handle((ev as MessageEvent).data))
     source.addEventListener('done', (ev) => {
+      if (closed) return
       let payload: ProgressEvent = { done: true, progress: 1 }
       try {
         payload = { ...(JSON.parse((ev as MessageEvent).data) as ProgressEvent), done: true, progress: 1 }
@@ -68,38 +93,34 @@ export function streamProgress(
       finish()
     })
     source.addEventListener('cancelled', (ev) => {
+      if (closed) return
       let payload: ProgressEvent = {}
       try { payload = JSON.parse((ev as MessageEvent).data) as ProgressEvent } catch { /* Invalid event; the next status update remains authoritative. */ }
       onEvent({ ...payload, done: true, cancelled: true, message: '已取消' })
       finish()
     })
     source.addEventListener('error', (ev) => {
+      if (closed) return
       const payload = (ev as MessageEvent).data
       if (payload) {
         onEvent({ error: String(payload) })
         finish()
         return
       }
-      // 网络层错误：EventSource 会自动重连；连续 3 次无心跳才判定失败
+      // Keep status polling alive if the event stream cannot recover.
       if (Date.now() - lastBeat > 20000) {
-        finish()
-        onError(new ApiError('进度连接中断，请重试或直接打开报告'))
+        source?.close()
+        source = null
+        void checkStatus()
       }
     })
   } catch {
     // 环境不支持 EventSource 时退化为轮询
-    pollTimer = window.setInterval(async () => {
-      try {
-        const res = await fetch(base + '/status')
-        if (!res.ok) return
-        const data = (await res.json()) as ProgressEvent
-        onEvent(data)
-        if (data.done || data.error) finish()
-      } catch {
-        /* 下一拍再试 */
-      }
-    }, 1200)
+    // Polling below also supports environments without EventSource.
   }
+
+  pollTimer = window.setInterval(() => { void checkStatus() }, 1200)
+  void checkStatus()
 
   return finish
 }

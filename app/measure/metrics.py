@@ -5,7 +5,7 @@ from .metric_calendar import daily_record, golden, half_period, month_changes, m
 from .metric_cross import card_crowd, cohort_comparison, population_comparison
 from .metric_culture import candidate_use, repeat_summary
 from .metric_emotes import expression_summary, inventory
-from .metric_history import archaeology, event_summary
+from .metric_history import archaeology, event_summary, newcomers
 from .metric_language import (
     cloud,
     cooccurrence,
@@ -161,6 +161,7 @@ METRIC_EVALUATORS = MappingProxyType(
         "report.readings": report_readings,
         "relation.archaeology": archaeology,
         "event.summary": event_summary,
+        "event.newcomers": newcomers,
         "activity.structure": activity_structure,
         "expression.inventory": inventory,
         "expression.summary": expression_summary,

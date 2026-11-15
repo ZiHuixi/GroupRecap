@@ -252,6 +252,9 @@ class _Logs:
     def __init__(self) -> None:
         self.lines: list[str] = []
 
+    def debug(self, fmt, *args):
+        self.lines.append(fmt % args if args else fmt)
+
     def info(self, fmt, *args):
         self.lines.append(fmt % args if args else fmt)
 

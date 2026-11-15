@@ -18,7 +18,8 @@ def _without_copy_drafts(value):
 def render_analysis(analysis, layout, *, root=None, avatars=None, preview=False, media=None):
     data = {key: deepcopy(analysis[key]) for key in
             ("analysisId", "group", "roster", "addressing", "privacy") if key in analysis}
-    data["avatars"] = deepcopy(avatars or {})
+    hide = set(analysis.get("privacy", {}).get("hide", []))
+    data["avatars"] = {} if "avatar" in hide else deepcopy(avatars or {})
     data["media"] = deepcopy(media or {"images": {}, "personal": {}, "summary": {}})
     if analysis.get("addressing") == "uin" and not {"uin", "avatar"}.intersection(analysis.get("privacy", {}).get("hide", [])):
         data["avatars"].update({row["pid"]: row["avatarUrl"] for row in analysis.get("roster", []) if row.get("avatarUrl")})
@@ -26,14 +27,34 @@ def render_analysis(analysis, layout, *, root=None, avatars=None, preview=False,
     if preview:
         data["readerUrl"] = "/api/analysis/" + analysis["analysisId"] + "/preview-reader/"
     manifest = read_manifest(template_dir(layout["theme"], root))
-    if "personalPlan" in manifest:
+    if manifest.get('rasterAvatars'):
         if preview:
-            data["personalLayout"] = {"scenes": []}
-        elif layout.get("scope") == "person":
-            data["personalLayout"] = layout
+            from urllib.parse import quote
+            data['rasterAvatarsUrl'] = '/api/analysis/' + analysis['analysisId'] + '/preview-raster-avatars?template=' + quote(layout['theme'], safe='')
         else:
-            data["personalLayout"] = expand(manifest, analysis, layout.get("plan"), scope="person")
+            from .raster_avatars import prepare
+            data['media']['rasterAvatars'] = prepare(analysis, layout, manifest, data['avatars'])
+    if "personalPlan" in manifest and "personal_entry" not in hide:
+        plan = {'theme': manifest['id'], 'personal': layout.get('plan')} if layout.get('scope') == 'person' else layout.get('plan')
+        data["personalLayout"] = expand(manifest, analysis, plan, scope="person")
+        if any(it.get('personalWhen') for sc in data['personalLayout']['scenes'] for it in sc['modules']):
+            from ..compose.visibility import scene_ids
+            reading = reader(analysis) if preview else data['reader']
+            data['personalSceneIds'] = {m['pid']: scene_ids(data['personalLayout'], reading, m['pid']) for m in data['roster']}
+    if "personal_entry" in hide:
+        data.pop("reader", None)
+        data.pop("readerUrl", None)
+        data.pop("personalSceneIds", None)
+        data.pop("personalLayout", None)
+        data["media"]["personal"] = {}
     if "personalLayout" in data:
         data["personalLayout"] = _without_copy_drafts(data["personalLayout"])
-    return render(layout["theme"], data, _without_copy_drafts(layout), root=root,
+    published_layout = _without_copy_drafts(layout)
+    if not preview:
+        # Resolved scenes are sufficient for a published report. Editable plans
+        # contain exclusions, stale text and IDs that must not be shipped.
+        published_layout.pop("plan", None)
+        if "personalLayout" in data:
+            data["personalLayout"].pop("plan", None)
+    return render(layout["theme"], data, published_layout, root=root,
                   asset_url_prefix=("/api/templates/" + layout["theme"] + "/assets/") if preview else None)

@@ -67,6 +67,8 @@ def test_context_excludes_identities_quotes_and_untrusted_display(data, theme):
 
 
 def test_multiple_slots_survive_save_and_invalidate_on_data_or_requirements(data, theme):
+    # Exercise an explicit cover, independently of the theme's editorial default.
+    theme['defaultPlan'] = [{'id': 'cover', 'module': 'cover'}]
     theme['modules']['cover']['aiSlots'] = {
         'intro': {'label': '引言', 'purpose': '轻松开场', 'position': 'after-heading', 'maxChars': 30},
         'footer': {'label': '收尾', 'purpose': '邀请阅读', 'position': 'footer', 'maxChars': 20}}
@@ -179,8 +181,12 @@ def test_overlong_output_and_duplicate_ids_preserve_existing_copy(monkeypatch, d
         monkeypatch.setitem(sys.modules, 'openai', SimpleNamespace(OpenAI=lambda **kw: SimpleNamespace(
             chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **kw: SimpleNamespace(
                 choices=[SimpleNamespace(message=SimpleNamespace(content=reply))]))))))
-        with pytest.raises(ValueError, match='格式或字数'):
-            compose_module_copies(picked, api_key='TEST_SECRET')
+        if len(rows) == 1:
+            result = compose_module_copies(picked, api_key='TEST_SECRET')
+            assert result == {picked[0]['id']: ''} and result.notices[0]['kind'] == 'fallback'
+        else:
+            with pytest.raises(ValueError, match='格式或字数'):
+                compose_module_copies(picked, api_key='TEST_SECRET')
 
 
 def test_personal_requires_member_and_api_rejects_invalid_config(api, data):
@@ -224,3 +230,59 @@ def test_fact_projection_drops_identity_dictionary_keys_and_display_strings():
     encoded = json.dumps(result)
     assert 'SECRET' not in encoded
     assert result['statistics']['rows'][0]['value'] == 12
+
+
+def test_allow_empty_retains_default_without_relaxing_nonempty_length(monkeypatch, data, theme):
+    picked = tasks(data, theme)[:1]
+    assert picked[0]['slot']['allowEmpty']
+    def provider(text):
+        return SimpleNamespace(OpenAI=lambda **kw: SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(
+            create=lambda **kw: SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps({
+                'items': [{'id': picked[0]['id'], 'text': text}]})))])))))
+    monkeypatch.setitem(sys.modules, 'openai', provider(''))
+    assert compose_module_copies(picked, api_key='test') == {picked[0]['id']: ''}
+    monkeypatch.setitem(sys.modules, 'openai', provider('短'))
+    result = compose_module_copies(picked, api_key='test')
+    assert result == {picked[0]['id']: ''} and result.notices[0]['kind'] == 'fallback'
+
+
+@pytest.mark.parametrize('style', [{'tone': []}, {'examples': ['a']*9}, {'avoid': 'bad'}, {'unknown': True}])
+def test_invalid_theme_voice_is_rejected(theme, style):
+    theme['aiStyle'] = style
+    with pytest.raises(LayoutError):
+        normalize_manifest(theme)
+
+
+def test_api_cross_batch_context_is_validated_and_preserves_usage(api, data, monkeypatch):
+    analysis_store.publish(api.client.app.state.paths.analyses, data)
+    body = {'report_id': data['analysisId'], 'template': 'standard', 'plan': {'theme': 'standard'}, 'scope': 'group'}
+    found = api.client.post('/api/ai/slots', json=body).json()['tasks']
+    captured = []
+    def provider(rows, **kwargs):
+        captured.extend(rows)
+        return {row['id']: '这几位，谁也没少说。' for row in rows}
+    monkeypatch.setattr('app.deliver.ai.compose_module_copies', provider)
+    response = api.client.post('/api/ai/modules', json={**body, 'tasks': [found[1]['id']], 'covered_tasks': [found[0]['id']]}, headers={'X-API-Key': 'test'})
+    assert response.status_code == 200, response.text
+    assert captured[0]['coveredTasks'] == [found[0]['id']]
+    assert api.client.post('/api/ai/modules', json={**body, 'tasks': [found[1]['id']], 'covered_tasks': ['secret-draft']}, headers={'X-API-Key': 'test'}).status_code == 400
+    assert len(captured) == 1
+
+
+@pytest.mark.parametrize(('content', 'finish_reason', 'refusal', 'reason'), [
+    ('', 'stop', None, '正文为空'),
+    ('not json', 'stop', None, '不是有效 JSON'),
+    ('{"items": []}', 'stop', None, '非空数组'),
+    ('{"items":', 'length', None, '输出被截断'),
+    ('', 'content_filter', None, '内容过滤'),
+    ('', 'stop', 'refusal text must not be echoed', '拒绝生成'),
+])
+def test_invalid_response_reports_specific_reason_without_echoing_content(monkeypatch, data, theme, content, finish_reason, refusal, reason):
+    response = SimpleNamespace(choices=[SimpleNamespace(finish_reason=finish_reason,
+        message=SimpleNamespace(content=content, refusal=refusal))])
+    monkeypatch.setitem(sys.modules, 'openai', SimpleNamespace(OpenAI=lambda **kw: SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **kw: response)))))
+    with pytest.raises(ValueError) as error:
+        compose_module_copies(tasks(data, theme)[:1], api_key='TEST_SECRET')
+    assert reason in str(error.value) and '校验模型返回内容' in str(error.value)
+    assert 'not json' not in str(error.value) and 'refusal text' not in str(error.value)

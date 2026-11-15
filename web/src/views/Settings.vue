@@ -4,6 +4,7 @@
 // 「主题」一词从此只指报告模板（templates/<id>/），设置页不再管它。
 import { computed, ref } from 'vue'
 import { settings, type AvatarSource } from '../store'
+import AiCostSettings from '../components/edit/AiCostSettings.vue'
 import QceSettings from '../components/edit/QceSettings.vue'
 
 const saved = ref(false)
@@ -99,10 +100,12 @@ const masked = computed(() => {
       </div>
       <div class="field">
         <label for="ai-model">模型名称</label>
-        <input id="ai-model" v-model.trim="settings.aiModel" class="input" placeholder="填写服务商支持的模型名称" @change="save" />
+        <input id="ai-model" v-model.trim="settings.aiModel" list="ai-provider-models" class="input" placeholder="填写服务商支持的模型名称" @change="save" />
         <p class="tiny muted">模型需支持聊天接口并能返回 JSON 文本。请按所用服务填写，不自动切换模型或重复请求。</p>
       </div>
     </article>
+
+    <AiCostSettings />
 
     <article class="card card-lg block">
       <div class="section-title">

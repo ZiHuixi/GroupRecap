@@ -48,6 +48,9 @@ class EventDataset:
     personal_systems: object
     recalls: object
     event_count: int
+    joins: object
+    join_unknown: int
+    messages: tuple
 
     @classmethod
     def build(cls, messages, events, identity):
@@ -59,8 +62,22 @@ class EventDataset:
             if pid:
                 personal[pid][kind] += 1
         systems, own, recalls = Counter(), defaultdict(Counter), Counter()
+        joins, join_unknown = {}, 0
+        seen_join_events = set()
         for m in events:
             pid = identity.key_of(m.sender)
+            if m.is_system:
+                event_key = m.message_id or (m.timestamp_ms, m.seq)
+                if event_key not in seen_join_events:
+                    seen_join_events.add(event_key)
+                    if m.system_subtype == 4 and not m.joined_members:
+                        join_unknown += 1
+                    for target in m.joined_members:
+                        joined = identity.key_of(target)
+                        if joined in identity.senders:
+                            row = joins.setdefault(joined, {"ts": m.timestamp_ms, "events": 0})
+                            row["ts"] = min(row["ts"], m.timestamp_ms)
+                            row["events"] += 1
             if m.is_system:
                 label = SYSTEM_SUBTYPES.get(m.system_subtype, "其他")
                 systems[label] += 1
@@ -75,4 +92,7 @@ class EventDataset:
             freeze(own),
             freeze(recalls),
             len(events),
+            freeze(joins),
+            join_unknown,
+            tuple((identity.key_of(m.sender), m.timestamp_ms) for m in messages),
         )

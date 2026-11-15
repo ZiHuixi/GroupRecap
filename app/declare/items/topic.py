@@ -26,7 +26,7 @@ ITEMS = (
                 schemaRevision=2,
                 format={
                     "unit": "次",
-                    "omitFacts": ("candidates",),
+                    "candidateLimit": 12,
                     "details": (("day", {}), ("z", {"prefix": "z=", "digits": 1})),
                 },
                 rule={"rank": "none", "filter": "all"},

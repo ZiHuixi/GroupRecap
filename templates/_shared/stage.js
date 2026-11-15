@@ -37,6 +37,7 @@
 
   var enterListeners = [];  // onSceneEnter：fn(el, index)
   var pageListeners = [];   // onPageChange：fn({ from, to, fromEl, toEl, direction, done })
+  var beforeListeners = []; // Capture shared elements while the outgoing page is still visible.
 
   var seen = [];            // 屏元素，按 DOM 顺序
   var segments = [];        // 每屏所属分段号，跨屏测量只在同一段内配对
@@ -164,6 +165,10 @@
 
   function onPageChange(fn) {
     if (typeof fn === "function" && pageListeners.indexOf(fn) < 0) pageListeners.push(fn);
+  }
+
+  function onBeforePageChange(fn) {
+    if (typeof fn === 'function' && beforeListeners.indexOf(fn) < 0) beforeListeners.push(fn);
   }
 
   // ---------------------------------------------------------------- 滚动驱动
@@ -338,6 +343,9 @@
 
     var instant = options.instant === undefined ? driver === "theme" || reduced : !!options.instant;
     var top = el.getBoundingClientRect().top + window.scrollY;
+    if (target !== active || Math.abs(window.scrollY - top) > 1) beforeListeners.forEach(function(fn) {
+      try { fn({from: active, to: target, fromEl: seen[active] || null, toEl: el}); } catch (err) { /* Theme failure must not block navigation. */ }
+    });
     if (instant) window.scrollTo(0, top);
     else window.scrollTo({ top: top, behavior: "smooth" });
 
@@ -522,9 +530,13 @@
     deck: deck, data: data, manifest: manifest, layout: layout, plan: plan,
     overlay: null, driver: driver, reducedMotion: reduced,
     start: start, scenes: scenes, avatarUrl: avatarUrl,
-    onSceneEnter: onSceneEnter, onPageChange: onPageChange,
+    onSceneEnter: onSceneEnter, onPageChange: onPageChange, onBeforePageChange: onBeforePageChange,
     settle: settle, fail: fail,
-    goTo: goTo, current: current, measureShared: measureShared
+    goTo: goTo, current: current, measureShared: measureShared,
+    personalScenes: function(pid){
+      var all=(data.personalLayout||{}).scenes||[],ids=(data.personalSceneIds||{})[pid];
+      return all.filter(function(sc){return !ids||ids.indexOf(sc.id)!==-1;}).map(function(sc,i){return Object.assign({},sc,{index:i,no:String(i+1).padStart(2,'0')});});
+    }
   };
 
   window.QQ_STAGE = stage;

@@ -36,8 +36,10 @@ dependencies = [
     "openai>=1.55.3",
     "httpx>=0.27",
     "pillow>=10.0",
+    "tiktoken>=0.9",
     "jieba-fast>=0.53",
     "pydantic>=2.5",
+    "ijson>=3.2",
 ]
 
 [project.optional-dependencies]
@@ -70,7 +72,7 @@ include = ["app", "app.*"]
 [tool.setuptools.package-data]
 # app/measure/toolkit/segment.py 用 Path(__file__).parent / "resources" / "baidu_stopwords.txt"
 # 读停用词表，必须随包分发，否则安装后分词会退化成不过滤停用词。
-app = ["measure/toolkit/resources/*.txt"]
+app = ["ingest/data/*", "napcat/plugin/*.mjs", "napcat/plugin/*.json", "napcat/NAPCAT-LICENSE", "measure/toolkit/resources/*.txt", "deliver/ai_data/*.json", "deliver/ai_data/*.tiktoken", "deliver/ai_data/*.txt"]
 
 [tool.pytest.ini_options]
 minversion = "8.0"

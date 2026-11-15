@@ -6,7 +6,7 @@
 
 ## 清单与入口
 
-`manifest.json` 的字段为 `id / name / description / tagline / default / theme / page / entry / assets / modules / slotModules / groups / defaultPlan / personalPlan / motions / defaultMotion / aiSlots`。模块可声明命名 AI 文案槽位，见 [AI.md](AI.md)。`page` 为正数 `{width,height}`，通常 390×844。entry 为 `{document,styles:[...],scripts:[...]}`，都使用主题内相对路径。
+`manifest.json` 的字段为 `id / name / description / tagline / default / theme / page / entry / assets / modules / slotModules / groups / defaultPlan / personalPlan / motions / defaultMotion / aiSlots / aiStyle / rasterAvatars`。模块可声明命名 AI 文案槽位与主题语气，见 [AI.md](AI.md)。`page` 为正数 `{width,height}`，通常 390×844。entry 为 `{document,styles:[...],scripts:[...]}`，都使用主题内相对路径。
 
 入口保留以下锚点各一次，交付层按清单拼入样式和脚本，不需要自己拼 HTML：
 
@@ -22,6 +22,10 @@
 ```
 
 需要基础原语时在 stage 前加 `_shared/primitives.js`，需要交互图表时加 `_shared/echarts.js`。共享脚本按入口出现顺序内联。资源用 `assets:[{path:"assets/example.svg"}]` 声明并在 HTML/CSS 用相对路径引用；入口及资源不能逃出主题目录。禁止导出时残留外部脚本、样式和未声明的图片依赖；用户选择接口头像时，允许平台提供的 QQ 头像图片地址。字体采用系统字体或声明的本地资源。
+
+交付层在模板渲染前准备 `window.__REPORT_ASSETS__`（包内路径到资源 URL）。大型字体等同时被 CSS 和脚本引用时，共享该表中的单份资源，并同步安装样式；轻量预览复用资源 URL 前缀。作者仍使用普通相对路径声明 CSS 和资源，不需要自行加载字体、解压或内联。单文件与站点导出维持同一运行时资源表；站点打包进一步把相同二进制内容保存为同一个文件。
+
+大型清单中的重复字符串可在传输时共享，渲染前恢复完整 `window.__REPORT_TEMPLATE__`。作者读取普通对象，不依赖导出 HTML 中该赋值的源码形状，也无需实现解码。
 
 ## 模块与行槽
 
@@ -60,6 +64,7 @@
 ```
 
 - `inputs`：别名到固定具名输出的映射；供组合模块使用。
+- `optionalInputs`：可选的输入别名数组，必须属于 `inputs`。群聊中缺失或不可用时只省略该别名，其余输入继续呈现；不把缺失变成 0。默认输入均必需。`requiresAnyInput:true` 要求至少一个固定输入可用，否则由同一编排器省略整页；适合全部输入可选的数据总览。个人 scope 仍保留个人投影绑定和样本状态。
 - `accepts`：精确输出列表，也可用 `prim:rank` 或 `domain:time`，后两者仅匹配 main。不要声明渲染器实际无法处理的来源。
 - `source`：只写 `itemId::outputId` 字符串。`main / personal / dedup` 等输出各有独立声明，不推断默认输出。
 - `tier`：`full` 整屏，`half` 上下两个全宽行，`third` 上下三个全宽行。不是左右列；空槽保留位置。
@@ -106,10 +111,12 @@ Compose 产物为 `{theme,mode,scenes,issues,...}`。Scene 重要字段：`id / 
 
 | QQ_STAGE 接口 | 用法 |
 | --- | --- |
-| avatarUrl(pid) | 返回内联 data URI 或空串；空时使用名字首字等占位 |
+| avatarUrl(pid) | 返回平台提供的内联 data URI、受限接口 URL 或空串；空时使用名字首字等占位 |
 | goTo(index)、current() | 跳转、读取当前屏；索引从 0 开始 |
 | onSceneEnter(fn) | `fn(element,index)` |
+| onBeforePageChange(fn) | `fn({from,to,fromEl,toEl})`；`goTo` 改变滚动位置前同步触发，用于记录离开屏的实际可见坐标；原生滚动不触发 |
 | onPageChange(fn) | `fn({from,to,fromEl,toEl,direction,done})` |
+| personalScenes(pid) | 返回已发布的该成员个人 Scene 集合，顺序来自同一编排器，并重新编号 |
 | measureShared(key,{from,to}) | 测量同分段两屏中 data-share=key 的元素，返回 fromRect/toRect/fromEl/toEl 或 null |
 | settle() | 在 DOM 完成后收集屏元素与状态，通常由 start 负责 |
 | fail(message) | 展示启动失败，不吞掉错误 |
@@ -125,6 +132,17 @@ Compose 产物为 `{theme,mode,scenes,issues,...}`。Scene 重要字段：`id / 
 ## 离线个人阅读数据
 
 `render(data, manifest, layout)` 的 `data.reader.outputs` 是交付时生成的个人阅读投影，键为精确的 `itemId::outputId`，只包含声明为 person 的输出。每项包含 `name / description / domain / itemId / outputId / prim / status / rows`，rows 按已经隐私处理的 pid 索引。行使用与 payload 相同的 `value / display / state / n / minN` 及声明额外字段；可排序的有效结果另有 `rank / of`，并列按竞争排名，显式零参与排名。无可排序值的项目不生成排名。
+
+运行 `catalog` 后，每个 person 输出的 `reader` 描述投影路径与额外接口；`readerExample` 给出已格式化的真实或合成行。原始 extra 字段仍在 `fields.extra`，不要从群聊 payload 猜个人字段。
+
+`meme.hot::personal` 的 `top:[{text,count}]` 最多八项，按本人命中消息数降序；同条消息对同候选只计一次。原有 `value/text` 的最多项语义保持一致。`rec.longest::personal` 的 `text` 保留最多 12,000 字符，`truncated` 明确说明是否截断；`chars/value` 仍为完整正文长度。两项个人 schema 已升级到 revision 4，旧快照需重新分析以得到新字段。
+
+`meme.repeat::personal` 可提供 `examples`，最多八条不同原话，来自本人实际参与的合格事件。每条含 `text/count/members/initiator` 和可选 `ts/durationSeconds`；count 是整段消息总数，不是本人跟随次数。参与者与发起者均经过发布隐私处理。
+
+个人关系行可以额外提供有上限的 `partners:[{pid,name,value,display}]`：`rel.closest::personal / rel.interact::personal` 为双边合计；`social.replySent / social.atSent` 为当前成员发往对方，`social.replyRecv / social.atRecv` 为对方发往当前成员。每行最多 12 位，只保留已发布的其他成员和有效正数边，顺序沿用已发布权重；缺失或不足不补成 0。该列表来自同一分析的关系事实，不扫描原消息，不据此推断现实关系。
+
+`play.mbti::main` 的可选 `context` 提供 `behaviorMaps / people`，用于本人坐标与群内参照。两张图各含轴名、阈值、群内最大值、分界位置和 `{key,x,y}` 归一化坐标；尺度与群聊图相同，轻量个人预览也保留完整合格群体的尺度与坐标，不能只按当前成员重缩放。`people` 只包含已发布的 `{key,name,type}`；它不是该成员的个人结果行，样本状态仍读 `rows[pid]`。更换参照头像只改变展示子集，不能改变本人位置。
+
 
 它基于整份报告当前成员与消息范围，不受某个模块的展示 limit/drop/rename 影响；不要把“全群第几名”标成“图中第几名”。它不改变持久化 Analysis，也不是另一个导入格式。只对实际声明的个人输出建立入口，不为纯群体数据编造个人结果。输出 status 非 ok 时 rows 为空，主题应展示对应状态。
 
@@ -147,9 +165,17 @@ POST scene/html 接口额外接受 `{scope:"person",member:"发布后的 pid"}` 
 
 桌面编辑器以大纲／当前屏／持久设置三栏组织，插入与替换前会用真实数据预览。模块组支持逐屏预览，槽内替换预览保留同屏的其他模块。因此需要持续提供准确的 `data-scene / data-mod / data-slot` 标记；编辑器编辑模式拦截点击用于选中模块，交互试读模式才执行主题的图表点击。两者都使用真实主题渲染，不需要为编辑器另写一套组件。编辑器会反复调用舞台启动及 `QQ_THEME.render` 更新 Scene，必须在重新渲染前释放旧图表、观察器和临时监听，不能依赖页面刷新才能重画。
 
-个人 Scene 的输入是 `{personalSource:"itemId::outputId",prim}`，由编排器生成。主题从 `data.reader.outputs[personalSource].rows[pid]` 读取该人的行。它只做绑定和阅读，不在浏览器复制屏树展开、选源或排名算法。状态非 ok 时 rows 为空；显示 status，无样本时保留模块而非整屏跳过。个人模块使用 options 调整标题、文案、名次显示等，不开放 group 的 drop/limit/rename（会造成全群名次和个人展示的歧义）。
+个人 Scene 的输入是 `{personalSource:"itemId::outputId",prim}`，由编排器生成。主题从 `data.reader.outputs[personalSource].rows[pid]` 读取该人的行。它只做绑定和阅读，不在浏览器复制屏树展开、选源或排名算法。状态非 ok 时 rows 为空；显示 status。默认保留模块的不足状态；需要按成员缩短叙事时，用下面的 personalWhen 交给统一编排器判断。个人模块使用 options 调整标题、文案、名次显示等，不开放 group 的 drop/limit/rename（会造成全群名次和个人展示的歧义）。
 
-交付给主题的 data 只含 `analysisId / group / roster / addressing / privacy / avatars / reader / personalLayout / media`，不含原始消息、results、measures、参数和分析缓存。群聊图形从 layout.scenes 的 payload / inputs 取值。personalLayout 已按保存的 personal 分支编排，主题使用其 scenes 渲染个人入口；编辑器预览的 layout 本身也可能是 person。标准主题保留独立 #personal 阅读入口，`personal.js.render(instance)` 渲染模块，`renderers.js.sceneNode` 同时承载两个视角。
+交付给主题的 data 只含 `analysisId / group / roster / addressing / privacy / avatars / reader / personalLayout / personalSceneIds / media`（编辑器另有按需 readerUrl / rasterAvatarsUrl），不含原始消息、results、measures、参数和分析缓存。群聊图形从 layout.scenes 的 payload / inputs 取值。personalLayout 已按保存的 personal 分支编排，主题使用其 scenes 渲染个人入口；编辑器预览的 layout 本身也可能是 person。标准主题保留独立 #personal 阅读入口，`personal.js.render(instance)` 渲染模块，`renderers.js.sceneNode` 同时承载两个视角。
+
+`meme.repeat::personal` 的 `examples / startedExamples / followedExamples` 分别为参与混合、本人起头、接过他人的已发布片段。每组独立按整段次数选择、按原话去重，最多八条；不得先截混合列表再推断另一组没有记录。`followedExamples` 只含起头者明确为其他已发布成员的片段；跟随统计还包含两条跟随和同人重复，因此展示片段不穷举总次数。起头/跟随名次分别绑定 `meme.repeatInitiators::main` 与 `meme.repeatFollowers::main`；不要把个人复合行的 rank 用于两个不同数字。
+
+### 按成员缩短叙事
+
+个人模块可以声明 `personalWhen:[{input:"某个已声明别名",field:"value",test:"positive"}]`，最多十二个条件，任意一个满足即可显示。field 必须是该输出声明或 reader 扩展中的字段；test 为 `valid`（行有效，0 也保留）、`positive`（数值大于 0）、`nonempty`（非空字符串/数组/对象）。没有此声明时沿用原有不足样本展示。此能力不提供任意 JS、统计公式或原消息访问。
+
+编排器对独立成员预览直接应用条件；离线与轻量预览同时提供完整 `personalLayout` 和 `personalSceneIds[pid]`。主题调用 `QQ_STAGE.personalScenes(pid)` 获取已筛选、按当前顺序编号的 Scene，不自己推算条件或重排章节。没有 personalSceneIds 的旧主题仍返回原 Scene。槽位屏在任一实际模块有效时保留原槽位；空槽不重排。浏览成员只改变当前成员的 Scene 集合，不修改 Plan.personal。
 
 ## 可上传的静态站点
 
@@ -158,7 +184,7 @@ POST scene/html 接口额外接受 `{scope:"person",member:"发布后的 pid"}` 
 文件限制按保守十进制：单文件 25,000,000 字节，全站解压后总和 100,000,000 字节，边界值允许。JS 分片约 2 MB；头像按内容去重并作为二进制资源。检查包括 HTML、CSS、分片、图片、说明文件；不按 ZIP 压缩大小判断。超限直接报错并给出主要资源，不删减成员和结果。单 HTML 仍可通过导出 API 的 `format:"html"` 明确选择，同样检查上传预算；开发用 render 不受上传预算约束。压缩只改变传输方式，不是加密。
 
 
-接口头像由报告 `<img>` 直接引用 `https://q1.qlogo.cn/g?b=qq&nk=QQ号&s=140`，不使用 fetch，不设置 crossOrigin，不要求接口 CORS。生成与导出不下载、不保存接口图片，也不设置人数上限；报告打开时由浏览器按需加载。图片地址会包含 QQ 号，隐藏号码或匿名寻址时删除远程地址，禁止通过接口 URL 绕过隐私设置。接口失败/断网回退昵称首字，remote 头像不占站点上传体积（地址文本本身仍计入）。ZIP 来源仍压缩并随包保存，以便完全离线阅读。舞台 `avatarUrl(pid)` 接受平台提供的受限远程地址，主题不能自行从匿名标识拼 QQ 号码。实例图形可以复用该地址，主题不要为它另建下载器或代理。图片采用 no-referrer，不发送报告所在页面地址。
+接口头像由报告 `<img>` 直接引用 `https://q1.qlogo.cn/g?b=qq&nk=QQ号&s=140`，不使用 fetch，不设置 crossOrigin，不要求接口 CORS。普通阅读不下载、保存接口图片，也不设置人数上限；报告打开时由浏览器按需加载。唯一例外是清单显式声明 rasterAvatars 的图片导出需求：平台交付层为允许发布的成员准备 96×96 WebP，供浏览器 Canvas 导出真实头像；模板不得自行下载或代理。编辑器只在点击生成海报时按需请求，静态导出随包提供。图片地址会包含 QQ 号，隐藏号码或匿名寻址时删除远程地址，禁止通过接口 URL 绕过隐私设置。接口失败/断网回退昵称首字，remote 头像不占站点上传体积（地址文本本身仍计入）。ZIP 来源仍压缩并随包保存，以便完全离线阅读。舞台 `avatarUrl(pid)` 接受平台提供的受限远程地址，主题不能自行从匿名标识拼 QQ 号码。实例图形可以复用该地址，主题不要为它另建下载器或代理。图片采用 no-referrer，不发送报告所在页面地址。
 
 编辑器的轻量预览会只提供当前成员的 `reader`，仍使用全体人口排名；此时额外的 `data.readerUrl` 是可选的本机个人投影入口，后缀追加编码后的发布 pid。标准主题在交互试读切换成员时按需读取并缓存；主题只在存在该字段时使用。正常导出没有该字段，仍提供完整 reader，不能为了预览优化让导出依赖本机服务。
 
@@ -170,3 +196,12 @@ POST scene/html 接口额外接受 `{scope:"person",member:"发布后的 pid"}` 
 图像需求由当前Scene绑定和`visibleCount`计算。标准主题的图片输入是`pack.top::main`、`pack.favorite::main`、`media.hotImage::main`，个人图片输入为`pack.top::personal`（直接source或声明inputs）。图像只在这些语义来源中取；自定义个人模块需要在inputs明确声明`pack.top::personal`，不能偷偷从reader获取未声明素材。新类型需要同步引擎的素材需求解析与覆盖测试，不能在主题旁建立下载链路。
 
 默认最多100张不同图片，个人0–10张按所有成员去重并集推荐。每人1张仍超限时推荐1并明确提示部分覆盖，用户可设0仅保留统计。动画必须以原始动画或保留全部动画时序的压缩格式展示，禁止静态首帧代替动画；缺图保留占位。`pack.top`还包含范围内首次/末次观测、最早使用者和人数，可在图片详情中解释，不能称原创者或真实首发。设置、缓存路径及QCE原消息定位不进入交付数据。
+
+
+## 可导出图片中的头像
+
+`rasterAvatars` 是可选需求，最多 4 条。`{"source":"msg.count::main","limit":3}` 选择正式已编排的 person/rank 输出前几位（limit 为 1–12 的整数），`{"scope":"person"}` 为存在 personalPlan 或个人 scope 的已发布名单准备头像；未声明则没有请求。普通 `data.avatars` 与舞台头像接口保持原有行为。
+
+交付结果在 `data.media.rasterAvatars[pid] = {mime:"image/webp", base64:"..."}`，浏览器绘图时再拼接 data URI。独立编码避免站点打包把头像改为会污染 file:// Canvas 的外链资源。隐藏头像或号码时不准备；匿名寻址不下载远程头像，已有合法包内头像可复用。仅允许发布名单中的受限 QQ URL，拒绝重定向、损坏或过大图片，失败保留昵称首字。
+
+编辑器为 `data.rasterAvatarsUrl` 提供同源按需接口；只在生成图片时读取结果，避免增加初始预览体积。静态交付没有该接口依赖。模板不得从匿名标识重建账号，不另建网络代理。
