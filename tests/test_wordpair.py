@@ -375,6 +375,8 @@ def test_candidate_as_dict_keys_and_rounding() -> None:
         "func_risk",
         "examples",
         "score",
+        "left_positions",
+        "right_positions",
     }
     assert payload["pmi"] == 3.7      # round(3.7, 2)
     assert payload["score"] == 3.182  # round(3.182, 3)

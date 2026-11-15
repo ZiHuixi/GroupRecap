@@ -907,7 +907,54 @@ def text_review(request: Request, analysis_id: str):
     settings = snapshot["provenance"]["inputSettings"]
     return {"analysisId": analysis_id, "token": token, "confirmed": saved.get("token") == token,
             "candidates": candidates(snapshot), "excludedWords": settings.get("excludedWords", []),
-            "mergedWords": settings.get("mergedWords", {})}
+            "mergedWords": settings.get("mergedWords", {}), "joinedWords": settings.get("joinedWords", []),
+            "splitWords": settings.get("splitWords", {})}
+
+
+@router.get("/{analysis_id}/text-review/context")
+def text_review_context(request: Request, analysis_id: str, word: str = Query(..., min_length=1, max_length=120),
+                        limit: int = Query(5, ge=1, le=20), offset: int = Query(0, ge=0, le=10000)):
+    from ..view.text_review_context import source, context, settings_json
+    snapshot = _load(request, analysis_id)
+    if not word.strip():
+        raise HTTPException(400, "请选择需要查看的词语")
+    empty = {"analysisId": analysis_id, "word": word, "available": False, "totalMatches": 0,
+             "matchedMessages": 0, "examples": [], "hasMore": False}
+    if "excerpts" in snapshot.get("privacy", {}).get("hide", []):
+        return dict(empty, reason="分析阶段已隐藏原文。请使用保留原文的本地分析进行审核。")
+    operational = _operational_snapshot(request, snapshot)
+    path = analysis_store.analysis_path(request.app.state.paths.uploads,
+        snapshot["provenance"].get("uploadId", analysis_id))
+    try:
+        stamp = path.stat()
+        evidence_source = source(str(path), (stamp.st_mtime_ns, stamp.st_size),
+            snapshot["provenance"]["inputFingerprint"], settings_json(operational["provenance"]["inputSettings"]))
+    except (OSError, ValueError) as error:
+        reason = "找不到原始聊天文件，请重新导入以查看例句" if isinstance(error, OSError) else str(error)
+        return dict(empty, reason=reason)
+    return context(snapshot, evidence_source, word.strip(), limit=limit, offset=offset)
+
+
+@router.post("/{analysis_id}/text-review/preview")
+def preview_text_review(request: Request, analysis_id: str, body: dict = Body(...)):
+    from ..view.text_review import review_token
+    from ..view.text_review_context import preview
+    snapshot = _load(request, analysis_id)
+    keys = {"excludedWords", "mergedWords", "joinedWords", "splitWords"}
+    if set(body) - keys - {"token", "text"}:
+        raise HTTPException(400, "未知文字预览设置")
+    if body.get("token") != review_token(snapshot):
+        raise HTTPException(409, "分析结果已变化，请重新检查文字审计")
+    text = body.get("text")
+    if not isinstance(text, str) or not text.strip() or len(text) > 2000:
+        raise HTTPException(400, "预览文字不能为空且最多2000字")
+    settings = dict(snapshot["provenance"]["inputSettings"])
+    settings.update({key: body[key] for key in keys if key in body})
+    try:
+        settings = normalize_settings(settings)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+    return preview(snapshot, text, settings)
 
 
 @router.post("/{analysis_id}/text-review/confirm")
@@ -925,11 +972,12 @@ def confirm_text_review(request: Request, analysis_id: str, body: dict = Body(..
 async def apply_text_review(request: Request, analysis_id: str, body: dict = Body(...)):
     from ..view.text_review import review_token
     snapshot = _load(request, analysis_id)
-    if set(body) - {"token", "excludedWords", "mergedWords"}:
+    fields = {"excludedWords": [], "mergedWords": {}, "joinedWords": [], "splitWords": {}}
+    if set(body) - {"token", *fields}:
         raise HTTPException(400, "未知文字审计设置")
     if body.get("token") != review_token(snapshot):
         raise HTTPException(409, "分析结果已变化，请重新检查文字审计")
-    settings = {key: body.get(key, [] if key == "excludedWords" else {}) for key in ("excludedWords", "mergedWords")}
+    settings = {key: body.get(key, default) for key, default in fields.items()}
     try:
         normalize_settings(settings)
     except ValueError as error:

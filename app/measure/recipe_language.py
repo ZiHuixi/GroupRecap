@@ -165,6 +165,11 @@ def language_recipe(operation, metric, ctx, out):
                     "ab": ab,
                     "pmi": float(row.get("pmi", 0) or 0),
                     "score": float(row.get("score", 0) or 0),
+                    "h_left": float(row.get("h_left", 0) or 0),
+                    "h_right": float(row.get("h_right", 0) or 0),
+                    "left_positions": int(row.get("left_positions", 0) or 0),
+                    "right_positions": int(row.get("right_positions", 0) or 0),
+                    "func_risk": bool(row.get("func_risk", False)),
                 },
             )
         if ctx.word_pairs:

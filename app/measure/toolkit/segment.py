@@ -189,6 +189,9 @@ class Segmenter:
         "_options",
         "_stopwords",
         "_excluded",
+        "_forced_words",
+        "_forced_split",
+        "_force_pattern",
         "_tokenizer",
         "_cache",
         "_cache_chars",
@@ -209,11 +212,20 @@ class Segmenter:
     #: 超过这个长度的文本不进缓存：长文极少重复，缓存它只占内存不省时间。
     CACHE_MAX_TEXT = 512
 
-    def __init__(self, options: Optional[SegmentOptions] = None, stopwords: Optional[Set[str]] = None, *, excluded_words=()) -> None:
+    def __init__(self, options: Optional[SegmentOptions] = None, stopwords: Optional[Set[str]] = None, *, excluded_words=(), joined_words=(), split_words=None) -> None:
         self._options = options or SegmentOptions()
         self._jieba, self._backend = _load_jieba()
         self._stopwords = stopwords if stopwords is not None else set()
         self._excluded = frozenset(excluded_words)
+        self._forced_words = frozenset(joined_words)
+        self._forced_split = dict(split_words or {})
+        forced = sorted(self._forced_words | self._forced_split.keys(), key=lambda word: (-len(word), word))
+        self._force_pattern = re.compile("|".join(
+            (r"(?<![A-Za-z0-9_])" if word[0].isascii() and (word[0].isalnum() or word[0] == "_") else "")
+            + re.escape(word)
+            + (r"(?![A-Za-z0-9_])" if word[-1].isascii() and (word[-1].isalnum() or word[-1] == "_") else "")
+            for word in forced
+        )) if forced else None
 
         # 自定义词典必须落在**私有** Tokenizer 上：模块级的 jieba.dt 是进程
         # 共享的，往里加词等于给同一进程里后续所有报告偷偷改词典。
@@ -231,13 +243,15 @@ class Segmenter:
             cache_dir.mkdir(parents=True, exist_ok=True)
             self._jieba.dt.tmp_dir = str(cache_dir)
             self._jieba.setLogLevel(30)  # dictionary internals are not task progress
-            if self._options.user_dict_paths or self._options.extra_words:
+            if self._options.user_dict_paths or self._options.extra_words or self._forced_words:
                 tokenizer = self._jieba.Tokenizer()
                 tokenizer.tmp_dir = str(cache_dir)
                 tokenizer.initialize()
                 for path in self._options.user_dict_paths:
                     tokenizer.load_userdict(path)
                 for word in self._options.extra_words:
+                    tokenizer.add_word(word)
+                for word in self._forced_words:
                     tokenizer.add_word(word)
                 self._tokenizer = tokenizer
             else:
@@ -295,9 +309,27 @@ class Segmenter:
             cached = cache.get(text)
             if cached is not None:
                 return list(cached)
-        tokens = [token for token in self._cut_uncached(text) if token not in self._excluded]
+        tokens = [token for token in self._cut_with_rules(text) if token not in self._excluded]
         if len(text) <= self.CACHE_MAX_TEXT:
             self._remember(text, tokens)
+        return tokens
+
+    def _cut_with_rules(self, text: str) -> List[str]:
+        if self._force_pattern is None:
+            return self._cut_uncached(text)
+        tokens = []
+        cursor = 0
+        for match in self._force_pattern.finditer(text):
+            if match.start() > cursor:
+                tokens.extend(self._cut_uncached(text[cursor:match.start()]))
+            word = match.group()
+            if word in self._forced_words:
+                tokens.append(word)
+            else:
+                tokens.extend(self._forced_split[word])
+            cursor = match.end()
+        if cursor < len(text):
+            tokens.extend(self._cut_uncached(text[cursor:]))
         return tokens
 
     def _cut_uncached(self, text: str) -> List[str]:
