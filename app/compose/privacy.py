@@ -25,7 +25,7 @@ def redact_plan(plan, original, hidden):
     pattern=re.compile('|'.join(re.escape(key) for key in sorted(replacements,key=len,reverse=True))) if replacements else None
     def walk(value,field=''):
         if isinstance(value,str):
-            if field in {'title','subtitle','text','story','intro','outro','caption','label','description','content','name'} and pattern:
+            if field in {'title','subtitle','edition','text','story','intro','outro','caption','label','description','content','name'} and pattern:
                 return pattern.sub(lambda match:replacements[match.group()],value)
             if field in {'drop','keys','member','person','pid'}:
                 return replacements.get(value,value)

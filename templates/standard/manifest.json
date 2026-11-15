@@ -38375,6 +38375,59 @@
       "data": {
         "limit": 60
       }
+    },
+    "life-newcomers-people": {
+      "name": "新群友入群后活跃排行",
+      "tier": "full",
+      "renderer": "analysis",
+      "accepts": [
+        "life.newcomers::people"
+      ],
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": ""
+        },
+        "showDescription": {
+          "type": "bool",
+          "label": "显示统计说明",
+          "default": true
+        },
+        "showDetails": {
+          "type": "bool",
+          "label": "显示辅助信息",
+          "default": true
+        },
+        "density": {
+          "type": "select",
+          "label": "显示密度",
+          "default": "comfortable",
+          "choices": [
+            {
+              "value": "comfortable",
+              "label": "宽松"
+            },
+            {
+              "value": "compact",
+              "label": "紧凑"
+            }
+          ]
+        },
+        "visibleCount": {
+          "type": "number",
+          "section": "content",
+          "label": "首屏显示条数",
+          "default": 6,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "hint": "直接出现在画面中的记录数；不超过展开列表的上限。"
+        }
+      },
+      "data": {
+        "limit": 50
+      }
     }
   },
   "slotModules": {

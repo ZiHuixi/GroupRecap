@@ -110,7 +110,7 @@ ITEMS = (
                 rule={"rank": "desc", "filter": "nonzero"},
             ),
             "summary": OutputDecl(subject="group", prim="stat", schema="social.forward/summary",
-                schemaRevision=1, format={"unit": "份"}, rule={"rank": "none", "filter": "all"})
+                schemaRevision=2, format={"unit": "份"}, rule={"rank": "none", "filter": "all"})
         },
     ),
     ItemDecl(
