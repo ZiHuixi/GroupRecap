@@ -10,6 +10,7 @@ import math
 from pathlib import Path, PurePosixPath
 import sqlite3
 import tempfile
+from ..infra import paths as data_paths
 import zipfile
 
 MAX_INPUT_BYTES = 512 * 1024 * 1024
@@ -133,7 +134,7 @@ def merge_exports(paths, target):
     if total_bytes > MAX_INPUT_BYTES:
         raise ValueError("选中的消息文件总量超过 512 MiB，请缩小导出范围")
     count = duplicates = 0
-    with tempfile.TemporaryDirectory(prefix="groupreport-merge-") as directory:
+    with tempfile.TemporaryDirectory(prefix="merge-", dir=data_paths.get().cache) as directory:
         db = sqlite3.connect(str(Path(directory) / "merge.sqlite3"))
         try:
             db.execute("CREATE TABLE messages (identity TEXT PRIMARY KEY, stamp INTEGER, seq INTEGER, digest TEXT, payload TEXT)")
@@ -207,7 +208,7 @@ def export_source(path):
         if not manifest:
             yield path
             return
-    with tempfile.TemporaryDirectory(prefix="groupreport-input-") as directory:
+    with tempfile.TemporaryDirectory(prefix="input-", dir=data_paths.get().cache) as directory:
         root = Path(directory)
         if path.suffix.lower() == ".zip":
             with zipfile.ZipFile(path) as archive:

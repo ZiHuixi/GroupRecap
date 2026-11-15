@@ -24,10 +24,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
+from .text_clean import strip_urls
+
 #: 句读切分（新词发现的「句子」粒度）。
 SENTENCE_SPLIT_RE = re.compile(r"[，。！？、；：""''（）\s\n\r,\.!?\(\)]")
-#: 链接
-URL_RE = re.compile(r"https?://\S+|www\.\S+")
 #: 空白
 WS_RE = re.compile(r"\s+")
 #: 方括号内容（表情名 / 占位符）
@@ -83,8 +83,7 @@ def clean_text(text: str) -> str:
         return ""
     if "[" in text:
         text = BRACKET_RE.sub(" ", text)
-    if "http" in text or "www." in text:
-        text = URL_RE.sub(" ", text)
+    text = strip_urls(text)
     if "\n" in text or "\t" in text:
         text = WS_RE.sub(" ", text)
     return text.strip()
@@ -225,8 +224,16 @@ class Segmenter:
         #: 可能同时走到这里，两个线程一起建词典会抢同一份 jieba.cache 文件。
         #: 初始化完成之后这把锁就只剩一次无竞争的 acquire，代价可以忽略。
         with _INIT_LOCK:
+            # Both jieba backends otherwise use the OS temp folder. Configure
+            # shared and private tokenizers before either can initialize.
+            from ...infra.paths import get as data_paths
+            cache_dir = data_paths().cache / "jieba"
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            self._jieba.dt.tmp_dir = str(cache_dir)
+            self._jieba.setLogLevel(30)  # dictionary internals are not task progress
             if self._options.user_dict_paths or self._options.extra_words:
                 tokenizer = self._jieba.Tokenizer()
+                tokenizer.tmp_dir = str(cache_dir)
                 tokenizer.initialize()
                 for path in self._options.user_dict_paths:
                     tokenizer.load_userdict(path)
@@ -241,6 +248,14 @@ class Segmenter:
         #: 惰性建：不做分词的分析（比如只读 meta）不必付这份内存。
         self._cache: Optional[Dict[str, Tuple[str, ...]]] = None
         self._cache_chars = 0
+
+    @property
+    def excluded_words(self):
+        return self._excluded
+
+    def excludes(self, word: str) -> bool:
+        """Whether a final lexical candidate was removed by this report review."""
+        return word in self._excluded
 
     @property
     def backend(self) -> str:
@@ -272,7 +287,8 @@ class Segmenter:
         返回的是新 list，调用方随便改；缓存里存的是 tuple，不会被改到。
         """
 
-        if not text:
+        text = strip_urls(text)
+        if not text.strip():
             return []
         cache = self._cache
         if cache is not None:
