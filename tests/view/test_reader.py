@@ -3,7 +3,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 
-from app.declare.registry import ITEMS_BY_ID
+from app.declare.registry import ITEMS_BY_ID, PERSON_OUTPUTS
 from app.declare.privacy import schema_for
 from app.ingest.analysis_privacy import apply_analysis_privacy
 from app.ingest.privacy import PrivacyPolicy
@@ -19,7 +19,7 @@ def test_reader_matches_personal_values_and_full_population_ranks_without_mutati
     analysis = sample()
     before = deepcopy(analysis)
     outputs = reader(analysis)['outputs']
-    assert len(outputs) == 121
+    assert len(outputs) == len(PERSON_OUTPUTS)
     for member in analysis['roster']:
         view = personal(analysis, member['pid'])
         for source, spec in outputs.items():

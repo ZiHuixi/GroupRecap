@@ -67,5 +67,14 @@ def main():
                 print('Text review and granular privacy browser workflow passed')
         finally:
             server.should_exit=True;worker.join(10)
+            # Windows cannot remove the temporary data directory while the
+            # rotating application log still holds its file handle.
+            import logging
+            for name in ('app','groupreport'):
+                logger=logging.getLogger(name)
+                for handler in logger.handlers[:]:
+                    logger.removeHandler(handler)
+                    handler.close()
+            logging.shutdown()
 
 if __name__=='__main__':main()

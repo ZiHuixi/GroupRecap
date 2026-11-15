@@ -34,7 +34,8 @@ def test_longest_body_is_bounded_with_explicit_truncation_and_precise_time_priva
     assert cell['x']['chars'] == cell['v']
     public = apply_analysis_privacy(snapshot, PrivacyPolicy.from_mode('public'), schemas_for_analysis(snapshot))
     row = next(iter(reader(public)['outputs']['rec.longest::personal']['rows'].values()))
-    assert row['text'] == body[:12000]
+    assert 'text' not in row
+    assert 'literal' not in str(row)
     assert '10001' not in public['measures']['rec.longest']['personal']['rows']
 
 

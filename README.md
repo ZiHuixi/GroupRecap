@@ -1,5 +1,7 @@
 # GroupReport · QQ 群年度报告生成器
 
+> 当前使用流程和分享设置见 [报告生成与分享流程](docs/REPORT-WORKFLOW.md)：文字审计是进入编辑器和导出前的必经步骤；QQ 连接改为手动启动；默认分享保留号码，可逐项隐藏。
+
 > 新增 QQ 直接获取：本项目管理 NapCat 启停，支持选群、日期、分段获取和中断续传。见 [使用说明](docs/NAPCAT_USAGE.md) 与 [实施及验证记录](docs/NAPCAT_INTEGRATION.md)；冻结版首次部署验证状态以验证记录为准。
 
 把一份 QQ 群聊天记录（QQ Chat Exporter 导出的 JSON）变成一份可翻阅、可分享的年度报告：
