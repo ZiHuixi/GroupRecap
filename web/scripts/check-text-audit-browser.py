@@ -17,10 +17,10 @@ suggestion = {'action':'join','word':'原神启动','parts':['原神','启动'],
 
 def review(identity):
     return {'analysisId':identity,'token':'token-'+identity,'confirmed':False,'joinedWords':[],'splitWords':{},'excludedWords':[],'mergedWords':{},'candidates':[
-        {'word':'原神启动','count':24,'sources':['word.pairs::main'],'suggestions':[suggestion],'reasons':['由相邻词组生成。'],'evidence':evidence},
-        {'word':'超级研究','count':10,'sources':['word.cloud::main'],'suggestions':[]},
-        {'word':'b站','count':8,'sources':['meme.hot::main'],'suggestions':[]},
-        *[{'word':'示例词'+str(i),'count':i+1,'sources':['word.cloud::main'],'suggestions':[]} for i in range(45)]]}
+        {'word':'原神启动','count':999,'counts':{'word.pairs::main':24},'sources':['word.pairs::main'],'suggestions':[suggestion],'reasons':['由相邻词组生成。'],'evidence':evidence},
+        {'word':'超级研究','count':999,'counts':{'word.cloud::main':18,'word.cloud::dedup':10,'meme.hot::main':116},'sources':['word.cloud::main'],'suggestions':[]},
+        {'word':'b站','count':999,'counts':{'meme.hot::main':8},'sources':['meme.hot::main'],'suggestions':[]},
+        *[{'word':'示例词'+str(i),'count':999,'counts':{'word.cloud::main':i+1},'sources':['word.cloud::main'],'suggestions':[]} for i in range(45)]]}
 
 def main():
     calls, pending, errors = [], {}, []
@@ -58,34 +58,59 @@ def main():
         page.goto(BASE+'#/audit/demo');expect(page.get_by_role('heading',name='让这些词，读起来更准确。')).to_be_visible()
         expect(page.locator('.candidate-row')).to_have_count(40)
         assert not any(path.endswith('/context') for _,path in calls), 'Contexts must load only on demand'
+        row=page.locator('.candidate-row').filter(has=page.get_by_role('button',name='超级研究',exact=True))
+        expect(row.locator('.candidate-count')).to_have_text('18')
+        page.get_by_label('筛选来源',exact=True).select_option('meme.hot::main')
+        expect(row.locator('.candidate-count')).to_have_text('116')
+        page.get_by_label('筛选来源',exact=True).select_option('all')
+        page.get_by_placeholder('搜索词语、梗或数字…').fill('原神启动')
+        expect(page.locator('.candidate-count')).to_have_text('词频榜未列出')
         page.get_by_role('button',name='原神启动',exact=True).click()
         expect(page.locator('mark')).to_have_text('原神启动')
+        expect(page.locator('[data-source="word.cloud::main"]')).to_contain_text('词频榜未列出')
+        expect(page.locator('[data-source="word.pairs::main"]')).to_contain_text('24')
+        page.locator('.suggestion-details summary').click()
         expect(page.locator('.suggestion-box')).to_contain_text('90%（18 / 20）')
         page.screenshot(path=str(OUTPUT/'desktop-evidence.png'))
-        page.get_by_role('button',name='加入规则草稿',exact=True).first.click()
+        page.get_by_role('button',name='采用这条建议',exact=True).click()
         expect(page.locator('.saved-rule')).to_contain_text('原神启动')
         expect(page.locator('.audit-confirm input')).to_be_disabled()
         page.get_by_role('button',name='用这句试分词').click()
         page.get_by_role('button',name='预览草稿分词').click()
         expect(page.locator('.preview-result')).to_contain_text('原神启动')
-        # A malformed split stays outside the draft.
-        page.locator('.rule-tab').filter(has_text='拆为多个词').click()
-        fields=page.locator('.rule-fields input');fields.nth(0).fill('超级研究');fields.nth(1).fill('超级 / 学习')
-        page.locator('.rule-fields').get_by_role('button',name='加入规则草稿').click()
-        expect(page.locator('.rule-editor [role=alert]')).to_contain_text('拼接')
-        fields.nth(1).fill('超级 / 研究');page.locator('.rule-fields').get_by_role('button',name='加入规则草稿').click()
-        page.locator('.rule-tab').filter(has_text='不同写法归一').click();fields.nth(0).fill('b站');fields.nth(1).fill('哔哩哔哩');page.locator('.rule-fields').get_by_role('button',name='加入规则草稿').click()
+        # Same-word changes replace mutually exclusive rules in place.
+        page.get_by_label('本词处理',exact=True).select_option('split')
+        fields=page.locator('#audit-rule-editor .rule-fields input')
+        expect(fields.nth(0)).to_have_attribute('readonly','')
+        fields.nth(1).fill('原神 / 启动');page.get_by_role('button',name='保存规则修改',exact=True).click()
+        expect(page.locator('.saved-rule')).to_have_count(1)
+        expect(page.locator('.saved-rule .rule-type')).to_have_text('拆为多个词')
+        page.get_by_label('本词处理',exact=True).select_option('join');page.get_by_role('button',name='保存规则修改',exact=True).click()
+        expect(page.locator('.saved-rule .rule-type')).to_have_text('合为一个词')
+        # A malformed split stays outside the draft; other words use the search above.
+        def inspect_word(word):
+            page.get_by_label('要查看原文的词语',exact=True).fill(word)
+            page.get_by_role('button',name='查原文',exact=True).click()
+            expect(page.locator('.audit-detail h2')).to_have_text(word)
+        inspect_word('超级研究')
+        expect(page.locator('[data-source="word.cloud::main"]')).to_contain_text('18')
+        expect(page.locator('[data-source="word.cloud::dedup"]')).to_contain_text('10')
+        page.get_by_label('本词处理',exact=True).select_option('split')
+        fields.nth(1).fill('超级 / 学习');page.get_by_role('button',name='加入待应用规则',exact=True).click()
+        expect(page.locator('#audit-rule-editor [role=alert]')).to_contain_text('拼接')
+        fields.nth(1).fill('超级 / 研究');page.get_by_role('button',name='加入待应用规则',exact=True).click()
+        inspect_word('b站');page.get_by_label('本词处理',exact=True).select_option('merge');fields.nth(1).fill('哔哩哔哩');page.get_by_role('button',name='加入待应用规则',exact=True).click()
         expect(page.locator('.saved-rule')).to_have_count(3)
-        # Editing must replace a rule instead of leaving duplicate aliases behind.
+        # Editing changes the target only; the source cannot silently become a new word.
         rule=page.locator('.saved-rule').filter(has_text='b站')
-        rule.get_by_role('button',name='编辑',exact=True).click();fields.nth(1).fill('哔哩哔哩视频')
+        rule.get_by_role('button',name='编辑',exact=True).click();expect(fields.nth(0)).to_have_attribute('readonly','');fields.nth(1).fill('哔哩哔哩视频')
         page.get_by_role('button',name='保存规则修改',exact=True).click()
         expect(rule).to_contain_text('哔哩哔哩视频');expect(page.locator('.saved-rule')).to_have_count(3)
         rule.get_by_role('button',name='编辑',exact=True).click();fields.nth(1).fill('哔哩哔哩')
         page.get_by_role('button',name='保存规则修改',exact=True).click()
-        # A temporary exclusion can be revoked without touching other rule types.
-        page.locator('.rule-tab').filter(has_text='剔除').click();fields.nth(0).fill('无效词')
-        page.locator('.rule-fields').get_by_role('button',name='加入规则草稿').click()
+        # A temporary exclusion can be revoked without touching other words.
+        inspect_word('无效词');page.get_by_label('本词处理',exact=True).select_option('exclude')
+        page.get_by_role('button',name='加入待应用规则',exact=True).click()
         page.locator('.saved-rule').filter(has_text='无效词').get_by_role('button',name='撤销',exact=True).click()
         expect(page.locator('.saved-rule')).to_have_count(3)
         page.get_by_placeholder('搜索词语、梗或数字…').fill('b站');expect(page.locator('.candidate-row')).to_have_count(1)
@@ -100,6 +125,15 @@ def main():
         expect(page).to_have_url(BASE+'#/audit/next')
         expect(page.locator('.saved-rule')).to_have_count(3)
         expect(page.locator('.audit-confirm input')).not_to_be_checked()
+        inspect_word('原神启动')
+        page.get_by_label('本词处理',exact=True).select_option('split')
+        page.get_by_label('拆分结果',exact=True).fill('原神 / 启动')
+        page.get_by_role('button',name='保存规则修改',exact=True).click()
+        page.get_by_role('button',name='撤销全部未应用修改',exact=True).click()
+        expect(page.get_by_label('本词处理',exact=True)).to_have_value('join')
+        page.get_by_label('本词处理',exact=True).select_option('split')
+        page.get_by_role('button',name='取消编辑',exact=True).click()
+        expect(page.get_by_label('本词处理',exact=True)).to_have_value('join')
         # Late previous-report responses must not replace a newly selected report.
         page.evaluate("location.hash='#/audit/old'")
         page.wait_for_timeout(100)

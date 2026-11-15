@@ -26,7 +26,7 @@
 .check-label{display:flex;gap:8px;align-items:center;font-size:12px;line-height:1.7;cursor:pointer}
 .check-label input,.row-checkbox input{width:15px;height:15px;accent-color:var(--fg);flex-shrink:0}
 .selection-bar{display:flex;align-items:center;gap:15px;background:#f4f5f8;padding:10px 12px;border-radius:6px;font-size:12px;margin-bottom:10px}
-.candidate-head,.candidate-row{display:grid;grid-template-columns:32px minmax(0,1fr) 55px 74px;gap:12px;align-items:center}
+.candidate-head,.candidate-row{display:grid;grid-template-columns:32px minmax(0,1fr) 100px 65px;gap:10px;align-items:center}
 .candidate-head{font-size:10px;color:var(--muted);padding:9px 10px;background:#f7f8fa;border-radius:5px}
 .candidate-row{padding:13px 10px;border-bottom:1px solid #edf0f3;transition:background .15s}
 .candidate-row.is-active{background:#f4f6ff}
@@ -35,6 +35,26 @@
 .word-button{padding:0;text-align:left;font-weight:600;font-size:14px;overflow-wrap:anywhere;border:0;background:none;cursor:pointer}
 .candidate-word small{font-size:10px;color:var(--muted);line-height:1.5}
 .candidate-count{font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.candidate-count strong{font-weight:500;color:var(--fg)}
+.candidate-count small{font-size:10px;line-height:1.5;display:block}
+.word-counts{margin:18px 0;background:#f7f8fa;border-radius:7px;padding:12px 14px;display:grid;gap:8px}
+.word-counts>div{display:flex;align-items:baseline;justify-content:space-between;gap:14px;font-size:11px;color:var(--muted)}
+.word-counts>div:first-child{color:var(--fg)}
+.word-counts strong{font-size:17px;font-weight:550;font-variant-numeric:tabular-nums}
+.word-counts small{font-size:10px;white-space:nowrap}
+.word-counts>p,.context-count-note{font-size:10px;color:var(--muted);line-height:1.8}
+.word-counts>p{border-top:1px solid var(--border);padding-top:8px;margin-top:3px}
+.example-list{max-height:280px;overflow-y:auto;margin-top:12px;scrollbar-width:thin}
+.word-treatment{border:1px solid #dce0e7;padding:16px;border-radius:8px;margin:20px 0;background:#fafbfc;scroll-margin-block:100px}
+.treatment-select{display:grid;gap:9px;font-size:12px;font-weight:600}
+.treatment-select select{width:100%;font-weight:400;background:white}
+.word-treatment .rule-fields{display:grid;grid-template-columns:minmax(0,1fr);margin-bottom:14px}
+.word-treatment .rule-explanation{font-size:11px;margin:12px 0}
+.word-treatment .small-copy,.word-treatment .inline-error{margin-top:12px}
+.word-treatment>.text-button{margin-left:14px}
+.current-word-rules{font-size:10px;line-height:1.8;color:var(--muted);border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:12px;overflow-wrap:anywhere}
+.suggestion-details{margin-top:20px;font-size:11px;color:var(--muted)}
+.suggestion-details>summary{cursor:pointer;margin-bottom:12px;line-height:1.8}
 .row-checkbox{display:flex;align-items:center}
 .row-badges{display:flex;gap:4px;flex-wrap:wrap}
 .row-badges:empty{display:none}
@@ -143,7 +163,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .audit-overview strong{font-size:23px}
 .audit-overview span{font-size:10px}
 .audit-overview b{display:block}
-.candidate-head,.candidate-row{grid-template-columns:22px minmax(0,1fr) 37px 61px;gap:8px;padding-inline:2px}
+.candidate-head,.candidate-row{grid-template-columns:20px minmax(0,1fr) 72px 48px;gap:7px;padding-inline:2px}
 .candidate-count,.candidate-row>.text-button{font-size:10px}
 .word-button{font-size:13px}
 .section-title h2{font-size:17px}

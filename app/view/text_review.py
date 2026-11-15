@@ -102,9 +102,10 @@ def review_token(snapshot):
 def candidates(snapshot):
     """Unify identical spellings without adding overlapping algorithm counts.
 
-    `count` is the maximum observed frequency; `counts` retains each source's
-    own denominator (tokens versus messages). Statistic/check row keys and
-    opaque pair ids must never become vocabulary candidates.
+    `count` is a priority/sort hint only. `counts` preserves distinct source
+    units; `wordFrequency` is the final non-overlapping cloud/main count when
+    present. Never treat a candidate hit as a final token count or subtract
+    overlapping observations across sources.
     """
     found = {}
 
@@ -158,6 +159,8 @@ def candidates(snapshot):
                         add(candidate.get('text'), candidate.get('count', 0), source + '::' + pool, candidate)
     vocabulary = {}
     for word, row in found.items():
+        row['wordFrequency'] = row['counts'].get('word.cloud::main')
+        row['deduplicatedWordFrequency'] = row['counts'].get('word.cloud::dedup')
         observations = [(count, source) for source, count in row['counts'].items() if source.startswith('word.cloud::')]
         if observations:
             vocabulary[word] = max(observations)
@@ -170,7 +173,7 @@ def candidates(snapshot):
         if row['count'] < 5:
             row['warnings'].append('当前可见来源最多仅观察到 %s 次，样本较少，建议保守判断。' % row['count'])
         if len(row['counts']) > 1:
-            row['warnings'].append('各来源的分词次数与消息次数口径不同；列表频次取最大观察值，不累加，也不用于计算连用率。')
+            row['warnings'].append('最终词频、去复读词频、相邻词组与梗候选分别计数，不能相加或直接相减；梗命中不代表已被识别为完整词。')
         if word not in explicitly_split and not any(suggestion['action'] == 'join' for suggestion in row['suggestions']):
             suggestion = _split_suggestion(word, vocabulary, protected)
             if suggestion:
