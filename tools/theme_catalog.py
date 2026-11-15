@@ -11,10 +11,13 @@ from app.view.present import present
 from app.view.ops import capabilities
 from app.declare.metrics import METRICS
 from app.declare.recipes import RECIPES
+from app.view.reader import reader
+from app.view.reader_contract import contract
 
 
 def catalog(analysis=None):
     rows = []
+    reading = reader(analysis)['outputs'] if analysis is not None else {}
     for item in ITEMS:
         outputs = {}
         for name, output in item.outputs.items():
@@ -29,6 +32,11 @@ def catalog(analysis=None):
                 "enabledWhen": output.enabledWhen,
                 "fields": asdict(SCHEMAS[output.schema]),
             }
+            if output.subject == 'person':
+                entry['reader'] = contract(entry['ref'])
+                if entry['ref'] in reading:
+                    spec = reading[entry['ref']]
+                    entry['readerExample'] = {'status': spec['status'], 'rows': dict(list(spec['rows'].items())[:3])}
             if analysis is not None:
                 measure = analysis.get("measures", {}).get(item.id, {}).get(name)
                 entry["example"] = (

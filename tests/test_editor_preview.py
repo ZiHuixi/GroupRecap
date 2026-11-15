@@ -30,12 +30,20 @@ def test_cached_paint_matches_fresh_after_drop_source_and_limit_changes():
     assert snapshot==before
 
 
-def test_editor_input_preview_and_private_reader_are_small_and_separate(tmp_path):
+def test_editor_input_preview_and_private_reader_are_small_and_separate(tmp_path, monkeypatch):
     snapshot=sample(); analysis_id=snapshot['analysisId']
     root=tmp_path/'data';(root/'analyses').mkdir(parents=True)
     path=root/'analyses'/(analysis_id+'.json');path.write_text(json.dumps(snapshot),encoding='utf8')
+    prepared=[]
+    def raster_assets(*args):
+        prepared.append(True)
+        return {'test-member': {'mime': 'image/webp', 'base64': 'YXZhdGFy'}}
+    monkeypatch.setattr('app.deliver.raster_avatars.prepare', raster_assets)
     with TestClient(create_app(str(root))) as client:
         base='/api/analysis/'+analysis_id
+        review=client.get(base+'/text-review').json()
+        assert client.get(base+'/editor').status_code==409
+        assert client.post(base+'/text-review/confirm',json={'token':review['token']}).status_code==200
         info=client.get(base+'/editor').json()
         assert info['roster']==snapshot['roster'] and info['group']==snapshot['group']
         assert not {'measures','reader','blocks','results'}.intersection(info)
@@ -48,7 +56,13 @@ def test_editor_input_preview_and_private_reader_are_small_and_separate(tmp_path
                     'member':pid,'plan':{'theme':'standard','mode':'custom','items':[]}})
         assert document.status_code==200
         assert 'preview-reader/' in document.text
-        assert len(document.content)<2_000_000
+        assert len(document.content)<2_100_000
+        assert 'preview-raster-avatars?template=standard' in document.text
+        assert not prepared  # Ordinary editor preview never downloads the roster.
+        raster=client.get(base+'/preview-raster-avatars?template=standard')
+        assert raster.status_code==200
+        assert raster.json()['test-member']['base64']=='YXZhdGFy'
+        assert len(prepared)==1
         # Paths must be declared in the current manifest; arbitrary files stay private.
         assert client.get('/api/templates/standard/assets/manifest.json').status_code==404
         manifest=read_manifest(template_dir('standard'))
@@ -67,6 +81,8 @@ def test_editor_input_preview_and_private_reader_are_small_and_separate(tmp_path
         assert _validated_snapshot.cache_info().hits>cached
         changed=deepcopy(snapshot);changed['group']['name']='new snapshot revision'
         path.write_text(json.dumps(changed),encoding='utf8')
+        review=client.get(base+'/text-review').json()
+        client.post(base+'/text-review/confirm',json={'token':review['token']})
         assert client.get(base+'/editor').json()['group']['name']=='new snapshot revision'
         path.unlink()
         assert client.get(base+'/editor').status_code==404

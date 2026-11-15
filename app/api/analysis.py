@@ -292,7 +292,7 @@ async def _prepare_upload(request, file, params, input_settings, privacy):
     analysis_id = _identity()
     path = analysis_store.analysis_path(request.app.state.paths.uploads, analysis_id)
     try:
-        with tempfile.TemporaryDirectory(prefix="groupreport-upload-") as directory:
+        with tempfile.TemporaryDirectory(prefix="upload-", dir=request.app.state.paths.cache) as directory:
             root = Path(directory)
             staged, total = [], 0
             for upload in file:
@@ -595,7 +595,10 @@ def _scene(request, analysis_id, template_id=None, plan=_UNSET_PLAN, privacy=Non
     if not template_id:
         template_id = (plan.get("theme") if isinstance(plan, dict) else None) or template_files.default_template()
     if privacy is not None:
+        original = snapshot
         snapshot = apply_analysis_privacy(snapshot, _policy(privacy), schemas_for_analysis(snapshot))
+        from ..compose.privacy import redact_plan
+        plan = redact_plan(plan, original, snapshot)
     try:
         manifest = template_files.read_manifest(template_files.template_dir(template_id))
         layout = expand(manifest, snapshot, plan, scope=scope, member=member,
@@ -642,6 +645,8 @@ def preview_html(request: Request, analysis_id: str, body: dict = Body(...)):
 @router.get("/{analysis_id}/editor")
 def editor_data(request: Request, analysis_id: str):
     snapshot = _load(request, analysis_id)
+    if not text_review(request, analysis_id)["confirmed"]:
+        raise HTTPException(409, "请先完成文字审计，再进入报告编辑器")
     return {"group": snapshot["group"], "roster": snapshot["roster"],
             "availableItems": [key for key, state in snapshot["results"].items() if state.get("status") == "ok"]}
 
@@ -679,6 +684,16 @@ def inline_avatars(request, snapshot):
     return result
 
 
+@router.get("/{analysis_id}/preview-raster-avatars")
+def preview_raster_avatars(request: Request, analysis_id: str, template: str):
+    """Prepare optional export images only when the editor's poster tool opens."""
+    from ..deliver.raster_avatars import prepare
+    snapshot, manifest, layout = _scene(request, analysis_id, template)
+    if not manifest.get('rasterAvatars'):
+        return {}
+    return prepare(snapshot, layout, manifest, inline_avatars(request, snapshot))
+
+
 def _html_with_assets(request, snapshot, manifest, layout, *, full_plan=_UNSET_PLAN):
     from .media import render_bundle
     try:
@@ -696,13 +711,17 @@ def get_asset(request: Request, analysis_id: str, resource_id: str):
 
 @router.post("/{analysis_id}/exports")
 def export_report(request: Request, analysis_id: str, body: dict = Body(...)):
+    _require_text_review(request, analysis_id)
     if set(body) - {"template", "plan", "name", "privacy", "format"}:
         raise HTTPException(400, "导出包含未知选项")
     export_format = body.get("format", "site")
     if export_format not in ("site", "html"):
         raise HTTPException(400, "导出格式必须是 site 或 html")
+    privacy = body.get("privacy")
+    if privacy is None:
+        privacy = export_privacy(request, analysis_id)
     snapshot, manifest, layout = _scene(request, analysis_id, body.get("template"),
-                                        body.get("plan", _UNSET_PLAN), body.get("privacy"))
+                                        body.get("plan", _UNSET_PLAN), privacy)
     try:
         from .media import render_bundle
         document = render_analysis(snapshot, layout, avatars=inline_avatars(request, snapshot),
@@ -741,6 +760,7 @@ def list_exports(request: Request, analysis_id: str):
 
 def save_client_export(request, analysis_id, suffix, data, name):
     """Record a browser-rendered artifact against its immutable source snapshot."""
+    _require_text_review(request, analysis_id)
     snapshot = _load(request, analysis_id)
     export_id = _identity()
     content_hash = "sha256:" + hashlib.sha256(data).hexdigest()
@@ -769,11 +789,24 @@ async def reanalyze(request: Request, analysis_id: str, body: dict = Body(...)):
         operational = _operational_snapshot(request, previous)
         upload_id = previous["provenance"].get("uploadId", analysis_id)
         request.app.state.db.reserve_analysis_input(next_id, upload_id)
+    logger = logging.getLogger(__name__)
+    started = time.monotonic()
+    logger.info("重新分析开始 · %s", next_id[:8])
+    last_percent = -10
+    def progress(item_id, index, total):
+        nonlocal last_percent
+        percent = int(100 * index / max(total, 1))
+        if percent >= last_percent + 10 or not item_id:
+            logger.info("重新分析 %d%% · %s", percent, ITEMS_BY_ID[item_id].name if item_id else "校验并保存")
+            last_percent = percent
     try:
         session = await run_in_threadpool(_session, request, operational, body.get("inputSettings"))
-        return await run_in_threadpool(_compute_publish, request, session, next_id,
-                 previous=operational, changes=body["changes"], policy=policy, upload_id=upload_id)
+        result = await run_in_threadpool(_compute_publish, request, session, next_id,
+                 previous=operational, changes=body["changes"], policy=policy, upload_id=upload_id, progress=progress)
+        logger.info("重新分析完成 · %.1f 秒", time.monotonic() - started)
+        return result
     except Exception:
+        logger.exception("重新分析失败 · %s", next_id[:8])
         with request.app.state.analysis_input_lock:
             request.app.state.db.release_analysis_input(next_id)
         raise
@@ -858,3 +891,70 @@ def merge_words(request: Request, analysis_id: str, body: dict = Body(...)):
         raise HTTPException(400, "weight 必须是整数")
     entry_id = request.app.state.db.add_lexicon(word, group_id=snapshot["group"]["id"], kind="word", weight=weight)
     return {"ok": True, "id": entry_id, "word": word}
+
+
+def _require_text_review(request, analysis_id):
+    if not text_review(request, analysis_id)["confirmed"]:
+        raise HTTPException(409, "请先完成文字审计，再导出报告")
+
+
+@router.get("/{analysis_id}/text-review")
+def text_review(request: Request, analysis_id: str):
+    from ..view.text_review import candidates, review_token
+    snapshot = _load(request, analysis_id)
+    token = review_token(snapshot)
+    saved = plan_store.read(request.app.state.paths.root / "text-reviews", analysis_id) or {}
+    settings = snapshot["provenance"]["inputSettings"]
+    return {"analysisId": analysis_id, "token": token, "confirmed": saved.get("token") == token,
+            "candidates": candidates(snapshot), "excludedWords": settings.get("excludedWords", []),
+            "mergedWords": settings.get("mergedWords", {})}
+
+
+@router.post("/{analysis_id}/text-review/confirm")
+def confirm_text_review(request: Request, analysis_id: str, body: dict = Body(...)):
+    from ..view.text_review import review_token
+    token = review_token(_load(request, analysis_id))
+    if body.get("token") != token:
+        raise HTTPException(409, "分析结果已变化，请重新检查文字审计")
+    plan_store.write(request.app.state.paths.root / "text-reviews", analysis_id,
+                     {"token": token, "confirmedAt": datetime.now(timezone(timedelta(hours=8))).isoformat()})
+    return {"analysisId": analysis_id, "confirmed": True}
+
+
+@router.post("/{analysis_id}/text-review")
+async def apply_text_review(request: Request, analysis_id: str, body: dict = Body(...)):
+    from ..view.text_review import review_token
+    snapshot = _load(request, analysis_id)
+    if set(body) - {"token", "excludedWords", "mergedWords"}:
+        raise HTTPException(400, "未知文字审计设置")
+    if body.get("token") != review_token(snapshot):
+        raise HTTPException(409, "分析结果已变化，请重新检查文字审计")
+    settings = {key: body.get(key, [] if key == "excludedWords" else {}) for key in ("excludedWords", "mergedWords")}
+    try:
+        normalize_settings(settings)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+    next_snapshot = await reanalyze(request, analysis_id, {"changes": {}, "inputSettings": settings})
+    next_id = next_snapshot["analysisId"]
+    plan = _saved_plan(request, analysis_id)
+    if plan:
+        plan_store.write(request.app.state.paths.plans, next_id, plan)
+    privacy = plan_store.read(request.app.state.paths.root / "export-privacy", analysis_id)
+    if privacy:
+        plan_store.write(request.app.state.paths.root / "export-privacy", next_id, privacy)
+    return {"analysisId": next_id}
+
+
+@router.get("/{analysis_id}/export-privacy")
+def export_privacy(request: Request, analysis_id: str):
+    _load(request, analysis_id)
+    return plan_store.read(request.app.state.paths.root / "export-privacy", analysis_id) or {"mode": "share", "hide": []}
+
+
+@router.put("/{analysis_id}/export-privacy")
+def save_export_privacy(request: Request, analysis_id: str, body: dict = Body(...)):
+    _load(request, analysis_id)
+    policy = _policy(body)
+    value = {"mode": policy.mode, "hide": sorted(policy.hide)}
+    plan_store.write(request.app.state.paths.root / "export-privacy", analysis_id, value)
+    return value

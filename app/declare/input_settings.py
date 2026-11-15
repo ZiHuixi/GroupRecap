@@ -7,7 +7,7 @@ FILTER_SPECS = {spec.field: PARAMS.get(spec.derived_from, spec) if spec.derived 
 
 def input_settings(raw=None):
     raw = {} if raw is None else raw
-    if not isinstance(raw, dict) or set(raw) - {"startMs", "endMs", "filters", "excludedWords"}:
+    if not isinstance(raw, dict) or set(raw) - {"startMs", "endMs", "filters", "excludedWords", "mergedWords"}:
         raise ValueError("Unknown report input settings")
     filters = raw.get("filters", {})
     if not isinstance(filters, dict) or set(filters) - set(FILTER_SPECS):
@@ -18,6 +18,23 @@ def input_settings(raw=None):
         raise ValueError("excludedWords must contain at most 10000 nonempty words, each at most 120 characters")
     if words:
         result["excludedWords"] = list(dict.fromkeys(word.strip() for word in words))
+    merged = raw.get("mergedWords", {})
+    if not isinstance(merged, dict) or len(merged) > 10000:
+        raise ValueError("mergedWords must be a map of at most 10000 aliases")
+    normalized = {}
+    for alias, target in merged.items():
+        if any(not isinstance(word, str) or not word.strip() or len(word) > 120 for word in (alias, target)):
+            raise ValueError("归并词不能为空，且每个词不能超过120字")
+        alias, target = alias.strip(), target.strip()
+        if alias == target:
+            raise ValueError("归并前后的词不能相同")
+        if alias in normalized and normalized[alias] != target:
+            raise ValueError("同一个词不能归并到多个目标")
+        normalized[alias] = target
+    if set(normalized) & set(normalized.values()):
+        raise ValueError("不能链式或循环归并，请直接选择最终统一写法")
+    if normalized:
+        result["mergedWords"] = normalized
     for field, spec in FILTER_SPECS.items():
         default = list(spec.default) if isinstance(spec.default, tuple) else spec.default
         result["filters"][field] = spec.validate(filters.get(field, default))

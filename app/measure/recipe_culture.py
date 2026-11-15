@@ -31,7 +31,10 @@ def culture_recipe(op, m, ctx, out):
             if row is None:
                 return (0.0, "", None, 0)
             text, n = row
-            return (float(n), text, {"text": text, "candidates": len(m["shown"])}, n)
+            extra = {"text": text, "candidates": len(m["shown"])}
+            if op == "hot":
+                extra["top"] = [dict(row) for row in m["personal_top"].get(pid, ())]
+            return (float(n), text, extra, n)
 
         write_projection(ctx, out, own, unit="次")
         for row in m["shown"]:

@@ -1,0 +1,17 @@
+.rc-poster-dialog{width:min(920px,calc(100vw - 28px));max-width:none;padding:24px;border-radius:4px}
+.rc-poster-dialog .rc-dialog-head{margin-bottom:20px;border-bottom:1px solid #e7e7ec;padding-bottom:16px}
+.rc-poster-dialog .rc-dialog-head .rc-button{border:0;padding:8px 0;color:#77777f}
+.rc-poster-body{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(220px,1fr);gap:28px;align-items:start}
+.rc-poster-frame{background:#eeeef4;padding:12px;min-height:200px;display:flex;align-items:center;justify-content:center}
+.rc-poster-preview{display:block;width:100%;height:auto;box-shadow:0 3px 16px #19191d0b}
+.rc-poster-controls{position:sticky;top:0;padding:8px 0;min-width:0}
+.rc-poster-status{font-size:14px;color:#19191d;line-height:1.9;margin:0 0 28px}
+.rc-poster-link-label{font-size:11px;color:#93939e;line-height:1.7;margin:0 0 8px}
+.rc-poster-address{font-size:12px;color:#77777f;line-height:1.8;overflow-wrap:anywhere;user-select:all;margin:0 0 28px;padding-bottom:20px;border-bottom:1px solid #e7e7ec}
+.rc-poster-save{display:block;width:100%;padding:13px 18px;min-height:46px;text-align:center;background:#4255ed;color:#fff;font:inherit;font-size:13px;text-decoration:none;border:0;border-radius:3px;line-height:1.6}
+.rc-poster-save[aria-disabled=true]{pointer-events:none;opacity:.4}
+.rc-poster-save:focus-visible{outline:2px solid #4255ed;outline-offset:3px}
+.rc-poster-hint{font-size:11px;color:#93939e;line-height:1.9;white-space:pre-line;margin:16px 0 0}
+.rc-index-share{display:block;min-height:44px;padding:0 0 12px;margin-bottom:4px;border:0;background:transparent;color:#4255ed;font:inherit;font-size:12px;text-align:left}
+.rc-share-poster{align-self:flex-start;border:0;border-bottom:1px solid #4255ed;background:transparent;color:#4255ed;font:inherit;font-size:3.3cqw;padding:2cqw 0;min-height:10cqw}
+@media(max-width:650px){.rc-poster-dialog{padding:18px}.rc-poster-body{grid-template-columns:minmax(0,1fr);gap:20px}.rc-poster-controls{position:static;padding:0}.rc-poster-status{font-size:12px;margin-bottom:16px}.rc-poster-frame{padding:8px}.rc-poster-address{margin-bottom:16px;padding-bottom:16px}.rc-poster-dialog .rc-dialog-head h2{font-size:18px}}

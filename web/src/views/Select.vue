@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import PrivacySettings from '../components/PrivacySettings.vue'
+import type { Privacy } from '../types/analysis'
+import { requestJSON } from '../api/http'
+
 // 编辑器直接维护当前 Plan，素材能力由模板清单声明。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -12,7 +16,7 @@ import { clearPreviewCache } from '../components/edit/TemplatePreview.vue'
 import MediaPanel from '../components/edit/MediaPanel.vue'
 import DataReview from '../components/edit/DataReview.vue'
 import AiCopyPanel from '../components/edit/AiCopyPanel.vue'
-import { fetchCopySlots, type CopyContext, type CopyResult } from '../api/ai'
+import { applyCopyResults, type CopyContext, type CopyResult } from '../api/ai'
 import { reportId as activeReportId } from '../store'
 import { DocumentHistory } from '../lib/history'
 import { fetchAnalysisPlan, saveAnalysisPlan } from '../api/plans'
@@ -810,6 +814,10 @@ const issueHint = computed(() => {
 /* ---------------------------------------------------------------- 导出 */
 
 const exportError = ref('')
+const privacyOpen=ref(false), exportPrivacy=ref<Privacy>({mode:'share',hide:[]})
+watch(reportId,async id=>{try{exportPrivacy.value=await requestJSON<Privacy>('/analysis/'+encodeURIComponent(id)+'/export-privacy')}catch(e){exportError.value=String(e)}},{immediate:true})
+async function savePrivacy(){try{await requestJSON('/analysis/'+encodeURIComponent(reportId.value)+'/export-privacy',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(exportPrivacy.value)});privacyOpen.value=false}catch(e){exportError.value=String(e)}}
+
 //: 参数改动还没重跑就去导出 —— 这时导出的仍是上一次分析的结果。
 //: 不直接拦死：用旧结果导出也是一个真实需求（只是必须先讲清楚）。
 const dirtyParams = ref<string[]>([])
@@ -842,7 +850,7 @@ async function doExportTemplate(force = false) {
   try {
     await flushSave()
     if (saveError.value) throw new Error(saveError.value)
-    const result = await exportAnalysisReport(reportId.value, { template: templateId.value })
+    const result = await exportAnalysisReport(reportId.value, { template: templateId.value, privacy: exportPrivacy.value })
     const size = result.bytes >= 1024 * 1024
       ? (result.bytes / 1024 / 1024).toFixed(1) + ' MB'
       : Math.round(result.bytes / 1024) + ' KB'
@@ -1004,30 +1012,12 @@ async function applyCopies(rows:CopyResult[]) {
   copyMessage.value = '正在核对文案与当前版面…'
   try {
     const revision = JSON.stringify(reportPlan.value)
-    const [result,currentLayout] = await Promise.all([
-      fetchCopySlots({...opened.context,plan:reportPlan.value}),
-      fetchLayout(reportId.value,reportPlan.value,templateId.value,undefined,
-        {scope:opened.context.scope,member:opened.context.member})])
+    const result = await applyCopyResults({...opened.context,plan:reportPlan.value},rows)
     if(revision!==JSON.stringify(reportPlan.value))throw new Error('版面正在变化，请重新打开文案工作台后采用')
-    let branch:Plan = opened.context.scope==='person' ? (reportPlan.value.personal || emptyPlan(templateId.value)) : reportPlan.value
-    let applied=0
-    for(const row of rows){
-      const fresh = result.tasks.find(task=>task.id===row.id && task.fingerprint===row.fingerprint)
-      if(!fresh)continue
-      const instance=currentLayout.scenes.flatMap(scene=>scene.modules.map((module,i)=>({
-        id:scene.background?scene.id+'.'+i:scene.id,module}))).find(entry=>entry.id===row.nodeId)?.module
-      const currentOptions = branch.overrides?.[row.nodeId]?.options || {}
-      const existing = currentOptions._aiCopy || instance?.options._aiCopy || {}
-      const storage = JSON.parse(JSON.stringify(existing))
-      storage[row.member] = {...(storage[row.member] || {}),[row.slotId]:{text:row.text,fingerprint:row.fingerprint}}
-      branch=setOverride(branch,row.nodeId,{options:{...currentOptions,_aiCopy:storage}})
-      applied++
-    }
-    if(opened.context.scope==='person')reportPlan.value={...reportPlan.value,personal:branch}
-    else reportPlan.value={...branch,...(reportPlan.value.personal?{personal:reportPlan.value.personal}:{})}
+    reportPlan.value=result.plan
     scheduleSave()
-    copyMessage.value='已采用 '+applied+' 处文案'+(applied<rows.length?'；已跳过数据发生变化的模块':'，可撤销')
-  } catch(cause){copyMessage.value=cause instanceof Error?cause.message:String(cause)}
+    copyMessage.value='已采用 '+result.applied+' 处文案'+(result.skipped?'；已跳过 '+result.skipped+' 处数据发生变化的模块':'，可撤销')
+  } catch(cause){copyMessage.value=cause instanceof Error?cause.message:String(cause);throw cause}
 }
 </script>
 
@@ -1111,6 +1101,7 @@ async function applyCopies(rows:CopyResult[]) {
 <span>{{interactive?'试读模式：可以操作图表':'编辑模式：点击画面中的模块进行设置'}}</span>
 </div>
 <div class="canvas-controls">
+<button class="btn btn-sm" @click="router.push('/audit/'+encodeURIComponent(reportId))">文字审计</button><button class="btn btn-sm" @click="privacyOpen=true">分享隐私</button>
 <button class="btn btn-sm" :class="{on:overview}" @click="overview=!overview">{{overview?'返回当前屏':'连续总览'}}</button>
 <button class="btn btn-sm" :class="{on:interactive}" @click="interactive=!interactive">{{interactive?'返回编辑':'交互试读'}}</button>
 </div>
@@ -1139,7 +1130,7 @@ async function applyCopies(rows:CopyResult[]) {
 </aside>
     </div>
     <Teleport to="body">
-<AiCopyPanel v-if="copyPanel" v-bind="copyPanel" @close="copyPanel=null" @apply="applyCopies"/>
+<AiCopyPanel v-if="copyPanel" v-bind="copyPanel" @close="copyPanel=null" :apply-copies="applyCopies"/>
 <div v-if="pendingInsert" class="insert-backdrop" @click.self="pendingInsert=null">
 <section class="insert-dialog" role="dialog" aria-modal="true" aria-label="插入前预览">
 <header>
@@ -1188,6 +1179,7 @@ async function applyCopies(rows:CopyResult[]) {
       </section>
     </div></Teleport>
     <MediaPanel v-if="mediaOpen" :report-id="reportId" :template="templateId" :plan="reportPlan" @close="mediaOpen=false" @updated="mediaUpdated"/>
+    <div v-if="privacyOpen" class="privacy-modal" role="dialog" aria-label="分享隐私"><div class="card"><h2>分享与导出隐私</h2><p class="muted">这些设置仅影响最终导出，本机编辑内容保留。分析阶段已移除的信息无法恢复。</p><PrivacySettings v-model="exportPrivacy"/><div class="privacy-modal-actions"><button class="btn" @click="privacyOpen=false">关闭</button><button class="btn btn-primary" @click="savePrivacy">保存设置</button></div></div></div>
     <DataReview v-if="reviewOpen" :key="reportId" :report-id="reportId" :used="usedSources" :source="reviewSource" @close="reviewOpen=false" @created="onAnalysisCreated" @restore="onAnalysisCreated" @rules="openRules"/>
     <Teleport to="body">
 <div v-show="showRules" class="insert-backdrop" @click.self="showRules=false">
@@ -1272,4 +1264,8 @@ async function applyCopies(rows:CopyResult[]) {
 @media(min-width:1700px){.workspace-columns{grid-template-columns:352px minmax(390px,1fr) 400px}
 }
 
+</style>
+
+<style scoped>
+.privacy-modal{position:fixed;inset:0;background:#0006;z-index:200;display:grid;place-items:center;padding:24px}.privacy-modal>.card{width:min(560px,100%);max-height:85vh;overflow:auto;padding:28px;background:var(--bg,#fff);display:grid;gap:16px}.privacy-modal-actions{display:flex;gap:12px;justify-content:end}
 </style>

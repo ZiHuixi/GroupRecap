@@ -26,6 +26,15 @@ if str(PROJECT_ROOT) not in sys.path:
 TS_2026_10_27_0600Z = 1793080800000
 
 
+def confirm_text_review(client, analysis_id):
+    """Explicitly complete the required review before testing report delivery."""
+    base = "/api/analysis/" + analysis_id + "/text-review"
+    review = client.get(base)
+    assert review.status_code == 200, review.text
+    response = client.post(base + "/confirm", json={"token": review.json()["token"]})
+    assert response.status_code == 200, response.text
+
+
 # --------------------------------------------------------------- 元素构造器
 
 def text_element(text: str) -> Dict[str, Any]:

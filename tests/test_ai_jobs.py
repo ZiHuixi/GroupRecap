@@ -1,0 +1,262 @@
+"""Content boundaries, genuine multi-owner requests and durable queue behavior."""
+import json
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from tests.test_api import api as api
+from tests.test_ai_batch import context as context
+from app.deliver.ai import request_messages
+from app.deliver.ai_content import cleaner, evidence
+from app.deliver.ai_jobs import Jobs
+from app.infra import asset_store
+from app.media import store
+
+
+def options(ctx, snapshot, count=6):
+    return {**ctx, 'members': [r['pid'] for r in sorted(snapshot['roster'], key=lambda r: -r.get('messages', 0))[:count]],
+            'include_group': False, 'only_missing': True, 'content_mode': True, 'analyze_images': False,
+            'batch_members': 2, 'concurrency': 2, 'image_limit': 20, 'model': 'mock', 'base_url': ''}
+
+
+def until(client, job_id, status='completed'):
+    deadline = time.monotonic()+12
+    while time.monotonic() < deadline:
+        result = client.get('/api/ai/jobs/'+job_id).json()
+        if result['status'] == status:
+            return result
+        time.sleep(.03)
+    pytest.fail('Job did not reach '+status+': '+str(result))
+
+
+def fake(tasks, **kwargs):
+    return {t['id']: '这聊天阵仗，键盘先申请工伤。' for t in tasks}
+
+
+def test_content_is_explicit_bounded_and_scrubbed():
+    clean = cleaner([{'pid': '12345678', 'name': '小明同学'}])
+    payload = {'wordDetails': [{'word': '小明同学', 'count': 5}, {'word': '开摆', 'count': 4}], 'password': 'DO_NOT_SEND'}
+    result, images = evidence(payload, 'word.habit::main', clean)
+    assert result['words'][1]['word'] == '开摆' and result['words'][0]['word'] == '[成员]'
+    assert 'DO_NOT_SEND' not in json.dumps(result) and not images
+    result, _ = evidence({'startedExamples': [{'text': '小明同学 @某人 https://example.com 12345678 '+('长'*150), 'count': 4}]}, 'meme.repeat::personal', clean)
+    text = result['startedExamples'][0]['text']
+    assert len(text) == 120 and all(v not in text for v in ('小明同学', '12345678', 'example.com', '@某人'))
+    result, _ = evidence({'words': [{'word': '开摆', 'value': 5, 'sample': '今天开摆'}]*20}, 'word.cloud::main', clean)
+    assert len(result['words']) == 8
+
+
+def test_preview_and_estimate_use_same_multi_owner_packing_without_calling_model(api, context, monkeypatch):
+    snapshot, ctx = context
+    monkeypatch.setattr('app.deliver.ai.compose_module_copies', lambda *a, **k: pytest.fail('Preview is local'))
+    body = options(ctx, snapshot)
+    preview = api.client.post('/api/ai/batch-preview', json=body)
+    assert preview.status_code == 200, preview.text
+    result = preview.json()
+    estimate = api.client.post('/api/ai/estimate', json=body).json()
+    assert result['batchCount'] == estimate['requests'] == 3
+    user = json.loads(result['messages'][1]['content'])
+    assert len(user['subjects']) == 2 and len(user['slots']) > 8
+    assert len({r['subject'] for r in user['slots']}) == 2
+    sent = json.dumps(result['messages'], ensure_ascii=False)
+    assert all(row['pid'] not in sent and row['name'] not in sent for row in snapshot['roster'])
+    assert any('contentEvidence' in row for row in user['slots'])
+    body['content_mode'] = False
+    user = json.loads(api.client.post('/api/ai/batch-preview', json=body).json()['messages'][1]['content'])
+    assert all('contentEvidence' not in row for row in user['slots'])
+    assert api.client.get('/api/ai/usage').json()['totalRequests'] == 0
+
+
+def test_concurrent_whole_member_batches_pause_resume_and_checkpoint(api, context, monkeypatch):
+    snapshot, ctx = context
+    started, release = threading.Event(), threading.Event()
+    lock = threading.Lock()
+    calls, active = [], [0, 0]
+    def blocked(tasks, **kwargs):
+        with lock:
+            calls.append([t['id'] for t in tasks]);active[0] += 1;active[1] = max(active)
+            if active[0] == 2:
+                started.set()
+        assert release.wait(5)
+        with lock:
+            active[0] -= 1
+        return fake(tasks)
+    monkeypatch.setattr('app.deliver.ai.compose_module_copies', blocked)
+    body = options(ctx, snapshot)
+    result = api.client.post('/api/ai/jobs', json=body, headers={'X-API-Key': 'NEVER_STORE_THIS_KEY'})
+    assert result.status_code == 200, result.text
+    job_id = result.json()['id']
+    try:
+        assert started.wait(5), calls
+        assert api.client.post('/api/ai/jobs/'+job_id+'/pause').status_code == 200
+    finally:
+        release.set()
+    paused = until(api.client, job_id, 'paused')
+    assert len(calls) == 2 and active[1] == 2
+    assert paused['completedRequests'] == 2 and len(paused['copies']) > 16
+    after = api.client.get('/api/ai/jobs/'+job_id, params={'after': paused['revision']}).json()
+    assert after['copies'] == []
+    persisted = json.dumps(api.client.app.state.db.get_ai_job(job_id)) + json.dumps(api.client.app.state.db.ai_units(job_id))
+    assert 'NEVER_STORE_THIS_KEY' not in persisted
+    assert api.client.post('/api/ai/jobs/'+job_id+'/resume', headers={'X-API-Key': 'MOCK'}).status_code == 200
+    done = until(api.client, job_id)
+    assert done['completedRequests'] == done['totalRequests'] == 3
+    ids = [i for batch in calls for i in batch]
+    assert len(ids) == len(set(ids)) == len(done['copies'])
+    assert len({r['member'] for r in done['copies']}) == 6
+    assert api.client.get('/api/ai/jobs/latest', params={'report_id': ctx['report_id'], 'template': ctx['template']}).json()['job']['id'] == job_id
+    rows = [{k: r[k] for k in ('id', 'nodeId', 'slotId', 'member', 'fingerprint', 'text')} for r in done['copies']]
+    adopted = api.client.post('/api/ai/apply-copies', json={**ctx, 'copies': rows})
+    assert adopted.status_code == 200 and adopted.json()['applied'] == len(rows)
+
+
+def test_failure_pauses_and_only_failed_units_are_retried(api, context, monkeypatch):
+    snapshot, ctx = context
+    calls = []
+    def failure(tasks, **kwargs):
+        calls.append([t['id'] for t in tasks])
+        if len(calls) == 2:
+            raise ValueError('模拟 HTTP 429：限流')
+        return fake(tasks)
+    monkeypatch.setattr('app.deliver.ai.compose_module_copies', failure)
+    body = options(ctx, snapshot)
+    body['concurrency'] = 1
+    created = api.client.post('/api/ai/jobs', json=body, headers={'X-API-Key': 'MOCK'}).json()
+    paused = until(api.client, created['id'], 'paused')
+    assert paused['completedRequests'] == 1 and paused['failedRequests'] == 1 and '429' in paused['error']
+    assert api.client.post('/api/ai/jobs/'+created['id']+'/resume', headers={'X-API-Key': 'MOCK'}).status_code == 200
+    done = until(api.client, created['id'])
+    assert len(calls) == 4 and calls[0] != calls[2] and calls[1] == calls[2]
+    assert done['completedRequests'] == 3
+
+
+def test_restart_marks_inflight_uncertain_and_never_automatically_retries(api, context):
+    _, ctx = context
+    db, paths = api.client.app.state.db, api.client.app.state.paths
+    db.save_ai_job({'id': 'interrupted', 'report_id': ctx['report_id'], 'template': 'standard', 'status': 'running'})
+    db.save_ai_unit('interrupted', {'id': 0, 'kind': 'copy', 'status': 'running', 'tasks': []})
+    restarted = Jobs(db, paths)
+    assert db.get_ai_job('interrupted')['status'] == 'paused'
+    assert db.ai_units('interrupted')[0]['status'] == 'uncertain'
+    assert not restarted.active
+    with pytest.raises(ValueError, match='API Key'):
+        restarted.resume('interrupted', '')
+    restarted.close()
+
+
+def test_image_description_uses_thumbnail_caches_and_records_usage(api, context, monkeypatch):
+    from PIL import Image
+    import io
+    from app.deliver import ai_images
+    snapshot, ctx = context
+    paths, db = api.client.app.state.paths, api.client.app.state.db
+    buf = io.BytesIO();Image.new('RGB', (640, 480), 'red').save(buf, 'WEBP')
+    upload_id = snapshot['provenance'].get('uploadId', snapshot['analysisId'])
+    resource_id = asset_store.publish(paths.assets, upload_id, buf.getvalue())
+    key = 'a'*32
+    store.save(paths, snapshot['analysisId'], {'options': None, 'assets': {key: {'status': 'ready', 'resourceId': resource_id}}})
+    tasks = [[{'_imageKeys': [key], 'contentEvidence': []}]*3]
+    config = {**ctx, 'model': 'vision-mock', 'image_limit': 20}
+    resources, summary = ai_images.plan(paths, snapshot, tasks, config, db)
+    assert summary['new'] == 1 and len(resources) == 1
+    calls = []
+    def create(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"description":"一只捂脸的小猫，旁边写着累了。"}'))], usage=SimpleNamespace(prompt_tokens=250, completion_tokens=30))
+    monkeypatch.setattr('openai.OpenAI', lambda **kwargs: SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))))
+    ai_images.describe(paths, db, resources[0], config, 'NOT_STORED', snapshot['roster'])
+    ai_images.describe(paths, db, resources[0], config, 'NOT_STORED', snapshot['roster'])
+    assert len(calls) == 1 and calls[0]['messages'][1]['content'][0]['image_url']['detail'] == 'low'
+    _, summary = ai_images.plan(paths, snapshot, tasks, config, db)
+    assert summary['cached'] == 1 and summary['new'] == 0
+    ai_images.hydrate(tasks[0], resources, db)
+    assert '小猫' in tasks[0][0]['contentEvidence'][0]['images'][0]['description']
+    usage = api.client.get('/api/ai/usage').json()
+    assert usage['totalRequests'] == 1 and usage['records'][0]['scope'] == 'image'
+
+
+def test_optional_failed_images_can_be_skipped_without_inventing_captions(api, context, monkeypatch):
+    snapshot, ctx = context
+    monkeypatch.setattr('app.deliver.ai_images.plan', lambda *a: ([{'key': 'a'*32, 'cacheId': 'b'*64}, {'key': 'c'*32, 'cacheId': 'd'*64}],
+                        {'referenced': 2, 'cached': 0, 'new': 2, 'missing': 0, 'omitted': 0, 'limit': 20}))
+    def failed_vision(*args):
+        raise ValueError('模拟接口不支持图片（HTTP 400）')
+    monkeypatch.setattr('app.deliver.ai_images.describe', failed_vision)
+    seen = []
+    def copies(tasks, **kwargs):
+        seen.extend(tasks)
+        return fake(tasks)
+    monkeypatch.setattr('app.deliver.ai.compose_module_copies', copies)
+    body = options(ctx, snapshot, 2);body['analyze_images'] = True;body['concurrency'] = 1
+    created = api.client.post('/api/ai/jobs', json=body, headers={'X-API-Key': 'MOCK'})
+    assert created.status_code == 200, created.text
+    job_id = created.json()['id']
+    paused = until(api.client, job_id, 'paused')
+    assert paused['failedImages'] == 1 and not seen
+    assert api.client.post('/api/ai/jobs/'+job_id+'/resume', json={'skip_images': True}, headers={'X-API-Key': 'MOCK'}).status_code == 200
+    done = until(api.client, job_id)
+    assert done['warnings'] and done['failedImages'] == 0 and seen
+    assert all(not any('images' in e for e in t.get('contentEvidence', [])) for t in seen)
+
+
+def test_group_content_slots_have_real_evidence_and_statistics_mode_stays_private(api, context):
+    _, ctx = context
+    content = api.client.post('/api/ai/slots', json={**ctx, 'content_mode': True}).json()['tasks']
+    stats = api.client.post('/api/ai/slots', json={**ctx, 'content_mode': False}).json()['tasks']
+    for ending in ('/cloud', '/repeat', '/memes'):
+        task = next(t for t in content if t['nodeId'].endswith(ending))
+        assert task['eligible'] and task['contentEvidence'], ending
+    assert all(not t['contentEvidence'] for t in stats)
+
+
+def test_packed_output_budget_splits_large_custom_templates():
+    from app.deliver.ai_packing import prepare
+    tasks = [{'id': str(i), 'member': 'private-owner', 'fingerprint': 'f'*64, 'fresh': False, 'eligible': True,
+              'templateContext': {}, 'slot': {'purpose': '评论', 'position': 'footer', 'maxChars': 600},
+              'facts': {'outputs': [], 'scope': 'person'}, 'recapOutline': []} for i in range(40)]
+    batches, _ = prepare([('private-owner', tasks)], {})
+    assert len(batches) == 4 and all(sum(t['slot']['maxChars'] for t in b) <= 6000 for b in batches)
+    assert all('private-owner' not in json.dumps(request_messages(b)) for b in batches)
+
+
+def test_job_creation_is_atomic_and_progress_matches_stored_units(api):
+    db = api.client.app.state.db
+    job = {'id': 'atomic', 'report_id': 'report', 'template': 'standard', 'status': 'paused'}
+    unit = {'id': 0, 'kind': 'copy', 'status': 'queued', 'tasks': []}
+    with pytest.raises(Exception):
+        db.create_ai_job(job, [unit, unit])
+    assert db.get_ai_job('atomic') is None and not db.ai_units('atomic')
+    db.create_ai_job(job, [unit])
+    assert db.ai_unit_summaries('atomic') == [{'id': 0, 'kind': 'copy', 'status': 'queued', 'revision': 0, 'slots': 0}]
+
+
+def test_cached_image_requests_do_not_distort_text_cost_calibration(api):
+    from app.deliver.ai_cost import matching_history, service_id
+    db = api.client.app.state.db
+    for scope in ('image', 'batch'):
+        db.save_ai_request({'id': scope, 'analysisId': 'report', 'scope': scope, 'model': 'mock',
+                            'serviceId': service_id(''), 'usage': {'reported': True, 'input': 100, 'output': 20}})
+    assert [r['scope'] for r in matching_history(db, 'mock', '')] == ['batch']
+
+
+def test_picture_descriptions_preserve_missing_positions_and_counts():
+    from app.deliver.ai_content import image_usage
+    from app.deliver.ai_images import hydrate
+    first, third = 'a'*32, 'c'*32
+    usage = image_usage({'top': [{'md5': first, 'count': 30}, {'md5': 'b'*32, 'count': 20},
+                                  {'md5': third, 'count': 7}]}, 'pack.top::personal')
+    task = {'_imageKeys': [first, 'b'*32, third], '_imageUsage': usage, 'contentEvidence': []}
+    db = SimpleNamespace(get_ai_image=lambda key: {'description': '一只捂脸的小猫'})
+    hydrate([task], [{'key': third, 'cacheId': 'cached-third'}], db)
+    image = task['contentEvidence'][0]['images'][0]
+    assert image == {'description': '一只捂脸的小猫', 'position': 3, 'count': 7}
+
+
+@pytest.mark.parametrize('field,value', [('concurrency', 0), ('batch_members', 5), ('content_mode', 'yes'), ('analyze_images', 'yes')])
+def test_invalid_queue_options_are_rejected(api, context, field, value):
+    snapshot, ctx = context
+    body = options(ctx, snapshot);body[field] = value
+    assert api.client.post('/api/ai/jobs', json=body, headers={'X-API-Key': 'MOCK'}).status_code == 400

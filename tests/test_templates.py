@@ -165,6 +165,65 @@ def theme_root(tmp_path: Path) -> Path:
     return root
 
 
+def test_large_css_assets_share_the_public_resource_table(theme_root, tmp_path):
+    """A bundled Chinese font must not be embedded once per CSS/JS reference."""
+    import base64
+    from app.deliver.site import site_archive
+    from tests._helpers import site_scripts
+
+    folder = theme_root / 'mini'
+    font = b'font-test-' * 10_000
+    (folder / 'type.woff2').write_bytes(font)
+    manifest = _manifest(assets=[{'path': 'type.woff2'}])
+    (folder / 'manifest.json').write_text(json.dumps(manifest), encoding='utf8')
+    (folder / 'style.css').write_text(
+        '@font-face{font-family:Test;src:url("./type.woff2")}\n'
+        '.test{background:url("./type.woff2")}\n'
+        '/* </script><script>window.injected=true</script> */', encoding='utf8')
+    document = render('mini', {}, {'scenes': []}, root=theme_root)
+    encoded = base64.b64encode(font).decode()
+    assert document.count(encoded) == 1
+    assert document.count('window.__REPORT_ASSETS__ = ') == 1
+    assert document.count('window.__REPORT_ASSETS__["type.woff2"]') == 2
+    assert '</script><script>window.injected' not in document
+    archive, _ = site_archive(document)
+    target = tmp_path / 'site.zip'
+    target.write_bytes(archive)
+    code = site_scripts(target)
+    assert encoded not in code
+    assert 'document.head.appendChild(style)' in code
+
+
+def test_preview_asset_urls_share_prefix_without_embedding_binary(theme_root):
+    folder = theme_root / 'mini'
+    (folder / 'icon.png').write_bytes(b'not downloaded during preview')
+    (folder / 'manifest.json').write_text(
+        json.dumps(_manifest(assets=[{'path': 'icon.png'}])), encoding='utf8')
+    document = render('mini', {}, {'scenes': []}, root=theme_root,
+                      asset_url_prefix='/api/templates/mini/assets/')
+    assert 'Object.fromEntries((window.__REPORT_TEMPLATE__.assets||[]).map' in document
+    assert 'not downloaded during preview' not in document
+    assert 'encodeURIComponent(path)' in document
+
+
+def test_repeated_manifest_metadata_restores_exact_values_without_executing_text():
+    import shutil
+    import subprocess
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('Node is required to execute the offline metadata decoder')
+    text = '中文 metadata </script> \\ \\0 " ${literal} \u2028 ' * 6
+    manifest = {'modules': {str(i): {'description': text, 'options': [text, i]} for i in range(80)}}
+    expression = templates_module._manifest_expression(manifest)
+    assert len(expression) < len(templates_module._embed(manifest))
+    assert '</script>' not in expression
+    result = subprocess.run([node, '-e', 'process.stdout.write(JSON.stringify(' + expression + '))'],
+                            check=True, capture_output=True, encoding='utf8')
+    assert json.loads(result.stdout) == manifest
+    manifest['literal'] = '\0this string is authored'
+    assert templates_module._manifest_expression(manifest) == templates_module._embed(manifest)
+
+
 @pytest.fixture()
 def board():
     """一棵手工造的版式树。render 只把它原样内联，不重新解析。"""

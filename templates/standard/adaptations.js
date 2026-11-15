@@ -693,15 +693,15 @@ window.STANDARD_ADAPTATIONS = {
     "story": "三个人互相都说过话的组合有多少"
   },
   "social.forward::main": {
-    "title": "按合并转发条数",
-    "description": "谁转发得最多",
+    "title": "搬运工",
+    "description": "谁分享的合并聊天记录最多",
     "domain": "社交网络",
     "view": "ranking",
     "prim": "rank",
     "subject": "person",
-    "fields": [],
+    "fields": ["messages", "share", "containedMessages", "unexpanded"],
     "format": {
-      "unit": "条"
+      "unit": "份"
     },
     "rule": {
       "rank": "desc",

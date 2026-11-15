@@ -73,6 +73,7 @@ config.local.py
 # 报告模板的清单（templates/<id>/manifest.json）是仓库里要维护的源文件，
 # 和 package.json 一样不能被上面那条通用规则吃掉。
 !templates/**/*.json
+!app/deliver/ai_data/prices.json
 
 # ---- 主题开发工作区：整棵不进版本库 ----
 # templates/_workshop/ 是「写主题时的草稿纸」：脚手架、半成品、截图、参考图都在这儿。
@@ -131,3 +132,9 @@ desktop.ini
 # 本地服务日志（开发时 nohup 起服务用）
 _srv.err
 _srv.log
+
+# NapCat native adapter data (no account/runtime configuration)
+!app/ingest/data/qq_faces.json
+
+# Temporary runtime directories from local development probes
+/tmp*/

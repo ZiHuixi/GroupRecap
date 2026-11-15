@@ -91,8 +91,9 @@ ITEMS = (
     ),
     ItemDecl(
         id="social.forward",
-        name="按合并转发条数",
-        desc="谁转发得最多",
+        computeRevision=3,
+        name="搬运工",
+        desc="谁分享合并聊天记录最多，以及全群转发份数和内含消息数",
         domain="social",
         grade="一档",
         cost="<1ms",
@@ -104,10 +105,12 @@ ITEMS = (
                 subject="person",
                 prim="rank",
                 schema="social.forward/main",
-                schemaRevision=2,
-                format={"unit": "条"},
+                schemaRevision=3,
+                format={"unit": "份"},
                 rule={"rank": "desc", "filter": "nonzero"},
-            )
+            ),
+            "summary": OutputDecl(subject="group", prim="stat", schema="social.forward/summary",
+                schemaRevision=1, format={"unit": "份"}, rule={"rank": "none", "filter": "all"})
         },
     ),
     ItemDecl(

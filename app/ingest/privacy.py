@@ -3,23 +3,21 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, FrozenSet, Iterable, Mapping, Sequence, Tuple
 import re
 MODE_FIELDS: Dict[str, FrozenSet[str]] = {
-    #: 自己看的那份报告不该被动手脚：uin、群名、头像全留着，否则榜单上
-    #: 全是「群友 07」，用户第一眼就会以为程序坏了。隐私是**导出分享时**的事。
     "private": frozenset(),
-    "share": frozenset({"group_id", "uin", "filename"}),
-    "public": frozenset(
-        {"group_name", "group_id", "uin", "filename", "precise_time", "avatar"}
-    ),
+    "share": frozenset(),
+    "public": frozenset({"group_name", "group_id", "uin", "nickname", "filename", "precise_time", "avatar", "excerpts", "personal_entry"}),
 }
 
-#: 界面上的开关名称与说明（前端直接渲染这张表，不写死文案）。
 FIELD_LABELS: Tuple[Tuple[str, str, str], ...] = (
-    ("group_name", "群名称", "群名出现在标题和页脚"),
-    ("group_id", "群号", "群号可以直接搜到群"),
-    ("uin", "成员 QQ 号", "换成「群友 01」这样的假名，保持同一人前后一致"),
-    ("filename", "文件名", "群友上传的文件名经常含真名"),
-    ("precise_time", "精确时间", "只保留到「日」，不暴露几点几分"),
-    ("avatar", "头像", "头像本身可以识别人"),
+    ("group_name", "群名称", "隐藏报告标题、页脚及群资料中的群名称"),
+    ("group_id", "群号", "不发布可用于搜索群聊的群号码"),
+    ("uin", "成员 QQ 号", "用稳定内部代号替换号码，保留昵称；远程头像地址也会移除"),
+    ("nickname", "成员昵称与历史昵称", "用群友代号替换昵称，成员之间的统计关系保留"),
+    ("avatar", "成员头像", "移除头像和头像资源引用"),
+    ("excerpts", "聊天原文与例句", "保留统计、词语和梗本身，移除原消息摘录与例句"),
+    ("filename", "文件名", "保留文件统计，移除文件名"),
+    ("precise_time", "精确时间", "事件时间仅保留到日期，小时/月度汇总仍保留"),
+    ("personal_entry", "个人报告", "不发布个人报告入口、个人阅读数据和个人版式"),
 )
 
 #: 分享模式下的假名前缀

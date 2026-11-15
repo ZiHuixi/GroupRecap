@@ -46,6 +46,8 @@ def paint(manifest, analysis, node, *, scope="group", member=None, cache=None):
     options = {key: deepcopy(spec.get("default")) for key, spec in module.get("options", {}).items()}
     options.update(deepcopy(node.get("options", {})))
     instance = {"module": module_id, "tier": module.get("tier", "full"), "ops": ops, "options": options}
+    if scope == 'person' and module.get('personalWhen'):
+        instance['personalWhen'] = deepcopy(module['personalWhen'])
     def payload(ref):
         if scope == "person":
             output = ITEMS_BY_ID[ref["itemId"]].outputs[ref["outputId"]]
@@ -63,7 +65,15 @@ def paint(manifest, analysis, node, *, scope="group", member=None, cache=None):
         rendered = _present(analysis, ref, ops, cache)
         return rendered
     if module.get("inputs"):
-        instance["inputs"] = {alias: payload(source_ref(ref)) for alias, ref in module["inputs"].items()}
+        instance["inputs"] = {}
+        optional = set(module.get("optionalInputs", []))
+        for alias, raw_ref in module["inputs"].items():
+            ref = source_ref(raw_ref)
+            if scope == "group" and alias in optional and not available(analysis, ref, cache):
+                continue
+            instance["inputs"][alias] = payload(ref)
+        if module.get("requiresAnyInput") and not instance["inputs"]:
+            raise LayoutError("组合模块没有符合条件的展示结果，已略过")
     if module.get("accepts"):
         ref = node.get("source")
         if ref:

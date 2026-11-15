@@ -70,11 +70,11 @@ def member_recipe(op, m, ctx, out):
             extra_of=details.get,
         )
         if op == "rename":
-            note = "名字来自群名片、昵称、备注的并集；共 %d 人有多个名字" % sum(
+            note = "名字来自群名片与 QQ 昵称，已排除导出者私人备注；共 %d 人有多个名字" % sum(
                 (row["eligible"] for row in details.values())
             )
         elif op == "roster":
-            note = "共 %d 人；aliases 是导出里出现过的全部名字" % len(values)
+            note = "共 %d 人；aliases 是导出里出现过的公开名字，不包含私人备注" % len(values)
         else:
             note = "%d 人里 %d 个能对上号（头像资源由交付层按隐私设置提供）" % (
                 len(details),

@@ -39,6 +39,7 @@ app.js 检查该标志后调 QQ_STAGE.start() 完成 —— 单文件版与网�
 from __future__ import annotations
 
 import base64
+from collections import Counter
 import json
 import mimetypes
 import re
@@ -459,7 +460,91 @@ def _embed(value: Any) -> str:
     return text.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
-def _boot_block(manifest: Mapping[str, Any], assets: Optional[Mapping[str, str]] = None) -> str:
+def _asset_assignment(assets: Mapping[str, str], url_prefix=None, *, manifest_paths=False) -> str:
+    """Keep the public resource table, sharing preview URL prefixes on the wire."""
+    if url_prefix is not None:
+        paths = ("(window.__REPORT_TEMPLATE__.assets||[]).map(function(asset){"
+                 "return asset.path.replace(/^[./]+/,'');})") if manifest_paths else _embed(list(assets))
+        # Match urllib.parse.quote(..., safe='/'), including unusual declared paths.
+        return ("window.__REPORT_ASSETS__ = Object.fromEntries(%s.map(function(path){"
+                "return [path,%s+encodeURIComponent(path).replace(/[!'()*]/g,function(c){"
+                "return '%%'+c.charCodeAt(0).toString(16).toUpperCase();}).replace(/%%2F/g,'/')];}));\n"
+                % (paths, _embed(url_prefix)))
+    return "window.__REPORT_ASSETS__ = %s;\n" % _embed(dict(assets))
+
+
+def _manifest_expression(manifest: Mapping[str, Any]) -> str:
+    """Share repeated metadata strings on the wire, restoring the exact public object."""
+    counts = Counter()
+
+    def visit(value):
+        if isinstance(value, str):
+            counts[value] += 1
+        elif isinstance(value, Mapping):
+            for child in value.values():
+                visit(child)
+        elif isinstance(value, (list, tuple)):
+            for child in value:
+                visit(child)
+
+    visit(manifest)
+    plain = _embed(dict(manifest))
+    # Reserve the marker only when it cannot collide with any authored string.
+    if any(value.startswith('\0') for value in counts):
+        return plain
+    strings = [value for value, count in counts.items() if count >= 3 and len(value) >= 24]
+    indexes = {value: '\0' + str(index) for index, value in enumerate(strings)}
+
+    def packed(value):
+        if isinstance(value, str):
+            return indexes.get(value, value)
+        if isinstance(value, Mapping):
+            return {key: packed(child) for key, child in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [packed(child) for child in value]
+        return value
+
+    expression = ("(function(){var strings=%s;function restore(value){"
+                  "if(typeof value==='string'&&value.charAt(0)==='\\0')return strings[Number(value.slice(1))];"
+                  "if(Array.isArray(value))return value.map(restore);"
+                  "if(value&&typeof value==='object')Object.keys(value).forEach(function(key){value[key]=restore(value[key]);});"
+                  "return value;}return restore(%s);})()"
+                  % (_embed(strings), _embed(packed(manifest))))
+    return expression if len(plain.encode('utf8')) - len(expression.encode('utf8')) >= 2048 else plain
+
+
+def _style_block(style: str, assets: Mapping[str, str]) -> Tuple[str, bool]:
+    """Share large CSS resources with the JS table instead of embedding them twice.
+
+    The style is installed synchronously in the head, before report rendering. Static
+    site packaging carries this script through the same offline script transport.
+    Small styles retain their readable, ordinary style element.
+    """
+    shared = {value: key for key, value in assets.items()
+              if len(value) >= 65_536 and value.startswith("data:") and value in style}
+    if not shared:
+        return "<style>\n%s\n</style>" % style, False
+    chunks = [(False, style)]
+    for value, key in shared.items():
+        replaced = []
+        for reference, chunk in chunks:
+            if reference:
+                replaced.append((reference, chunk))
+                continue
+            for index, literal in enumerate(chunk.split(value)):
+                if index:
+                    replaced.append((True, key))
+                replaced.append((False, literal))
+        chunks = replaced
+    parts = ["window.__REPORT_ASSETS__[%s]" % _embed(chunk) if reference else _embed(chunk)
+             for reference, chunk in chunks]
+    return ("<script>\n" + _asset_assignment(assets) +
+            "(function(){var style=document.createElement('style');style.textContent=" +
+            "+".join(parts) + ";document.head.appendChild(style);})();\n</script>", True)
+
+
+def _boot_block(manifest: Mapping[str, Any], assets: Optional[Mapping[str, str]] = None,
+                *, assets_ready=False, asset_url_prefix=None) -> str:
     """启动块的正文。
 
     写入 `__REPORT_BOOT_MANUAL__ = true`、内联的 `__REPORT_TEMPLATE__`，以及
@@ -471,8 +556,8 @@ def _boot_block(manifest: Mapping[str, Any], assets: Optional[Mapping[str, str]]
     parts = [
         "<script>\n",
         "window.__REPORT_BOOT_MANUAL__ = true;\n",
-        "window.__REPORT_TEMPLATE__ = %s;\n" % _embed(dict(manifest)),
-        "window.__REPORT_ASSETS__ = %s;\n" % _embed(dict(assets or {})),
+        "window.__REPORT_TEMPLATE__ = %s;\n" % _manifest_expression(manifest),
+        "" if assets_ready else _asset_assignment(assets or {}, asset_url_prefix, manifest_paths=True),
         "</script>",
     ]
     return "".join(parts)
@@ -482,6 +567,7 @@ def _replace_boot_block(
     html: str,
     manifest: Mapping[str, Any],
     assets: Optional[Mapping[str, str]] = None,
+    *, assets_ready=False, asset_url_prefix=None,
 ) -> str:
     """把主题里那个占位启动块整块换成真的启动块。
 
@@ -499,7 +585,8 @@ def _replace_boot_block(
     tail = html.find("</script>", at)
     if tail < 0:
         raise TemplateError("启动块没有收尾标签")
-    return html[:head] + _boot_block(manifest, assets) + html[tail + len("</script>"):]
+    return html[:head] + _boot_block(manifest, assets, assets_ready=assets_ready,
+                                    asset_url_prefix=asset_url_prefix) + html[tail + len("</script>"):]
 
 
 #: 向上找共享层目录时最多爬几层。正式主题是 `<root>/<id>/`（一层），开发工作区是
@@ -697,7 +784,8 @@ def render(
     style = _inline_assets_in_css(_join_files(styles, "css"), assets)
     app = _join_files(scripts, "js")
 
-    html = _swap(html, STYLE_ANCHOR, "<style>\n%s\n</style>" % style)
+    style_block, assets_ready = _style_block(style, assets)
+    html = _swap(html, STYLE_ANCHOR, style_block)
     html = _inline_shared(html, base)
     html = _swap(
         html, DATA_ANCHOR,
@@ -708,7 +796,8 @@ def render(
         "<script>\nwindow.__REPORT_LAYOUT__ = %s;\n</script>" % _embed(dict(layout)),
     )
     html = _swap(html, APP_ANCHOR, "<script>\n%s\n</script>" % app)
-    html = _replace_boot_block(html, manifest, assets)
+    html = _replace_boot_block(html, manifest, assets, assets_ready=assets_ready,
+                               asset_url_prefix=asset_url_prefix)
 
     leftover = _EXTERNAL_REF.search(html)
     if leftover:

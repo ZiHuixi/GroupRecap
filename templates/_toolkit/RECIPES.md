@@ -63,3 +63,5 @@ python tools/theme.py catalog --item time.hour,time.night,time.early,time.month,
 5. 运行 catalog、主题覆盖率与群/个人 all-modules 验证；检查真实数据、参数隔离和上传站点预算。
 
 样本不足、未计算、不适用和有效0必须在图形中可区别。最先读取 `state`，随后解释 `v / n / minN / x`；不可把所有空值用0补齐。合成样例用于字段和视觉验证，不能据它评价现实统计效果。
+
+Canvas 海报中需要真实头像时，声明 CONTRACT 的 `rasterAvatars`，使用平台准备的 `data.media.rasterAvatars`。普通远程表情/媒体规则不变，不得把头像导出能力用于任意 URL 下载。

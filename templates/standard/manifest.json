@@ -1,26 +1,35 @@
 {
   "id": "standard",
-  "name": "标准",
-  "description": "朴素、清晰的群聊报告；全部分析项的展示参考与主题开发样板。",
+  "name": "群聊 Recap",
+  "description": "简约的群聊回顾：多人叙事、头像地图与三屏数据总览。",
   "default": true,
   "theme": {
-    "accent": "#2563eb",
-    "accent2": "#0f766e",
-    "paper": "#f5f6f8",
-    "ink": "#172033"
+    "accent": "#4255ed",
+    "accent2": "#202026",
+    "paper": "#ffffff",
+    "ink": "#19191d"
   },
   "entry": {
     "document": "index.html",
     "styles": [
       "style.css",
-      "personal.css"
+      "personal.css",
+      "recap.css",
+      "recap-scenes.css",
+      "personal-recap.css",
+      "recap-poster.css"
     ],
     "scripts": [
       "adaptations.js",
       "faces.js",
       "stories.js",
       "charts.js",
+      "personal-recap.js",
       "personal.js",
+      "vendor/qrcode.js",
+      "recap-poster.js",
+      "recap.js",
+      "recap-motion.js",
       "renderers.js"
     ]
   },
@@ -1006,6 +1015,21 @@
     },
     {
       "path": "assets/faces/515.png"
+    },
+    {
+      "path": "assets/fonts/inter-latin.woff2"
+    },
+    {
+      "path": "assets/fonts/OFL.txt"
+    },
+    {
+      "path": "assets/fonts/noto-sans-sc.woff2"
+    },
+    {
+      "path": "assets/fonts/NotoSansSC-OFL.txt"
+    },
+    {
+      "path": "vendor/qrcode-LICENSE.txt"
     }
   ],
   "aiSlots": {
@@ -1020,7 +1044,8 @@
           "source"
         ],
         "reportFields": [],
-        "maxRows": 24
+        "maxRows": 24,
+        "allowEmpty": true
       }
     },
     "cover": {
@@ -1036,7 +1061,8 @@
           "selectedDays",
           "participantCount"
         ],
-        "maxRows": 24
+        "maxRows": 24,
+        "allowEmpty": true
       }
     },
     "summary": {
@@ -1056,7 +1082,8 @@
           "selectedDays",
           "participantCount"
         ],
-        "maxRows": 24
+        "maxRows": 24,
+        "allowEmpty": true
       }
     },
     "section": {
@@ -1068,7 +1095,8 @@
         "maxChars": 60,
         "inputs": [],
         "reportFields": [],
-        "maxRows": 24
+        "maxRows": 24,
+        "allowEmpty": true
       }
     },
     "closing": {
@@ -1084,7 +1112,8 @@
           "selectedDays",
           "participantCount"
         ],
-        "maxRows": 24
+        "maxRows": 24,
+        "allowEmpty": true
       }
     },
     "personal.cover": {
@@ -1095,7 +1124,8 @@
         "minChars": 10,
         "maxChars": 80,
         "inputs": [],
-        "maxRows": 24
+        "maxRows": 24,
+        "allowEmpty": true
       }
     },
     "personal.rhythm": {
@@ -1106,7 +1136,8 @@
         "minChars": 10,
         "maxChars": 80,
         "inputs": [],
-        "maxRows": 24
+        "maxRows": 24,
+        "allowEmpty": true
       }
     },
     "personal.voice": {
@@ -1117,7 +1148,8 @@
         "minChars": 10,
         "maxChars": 80,
         "inputs": [],
-        "maxRows": 24
+        "maxRows": 24,
+        "allowEmpty": true
       }
     },
     "personal.words": {
@@ -1128,7 +1160,8 @@
         "minChars": 10,
         "maxChars": 80,
         "inputs": [],
-        "maxRows": 24
+        "maxRows": 24,
+        "allowEmpty": true
       }
     },
     "personal.people": {
@@ -1139,7 +1172,8 @@
         "minChars": 10,
         "maxChars": 80,
         "inputs": [],
-        "maxRows": 24
+        "maxRows": 24,
+        "allowEmpty": true
       }
     },
     "personal.expressions": {
@@ -1150,7 +1184,8 @@
         "minChars": 10,
         "maxChars": 80,
         "inputs": [],
-        "maxRows": 24
+        "maxRows": 24,
+        "allowEmpty": true
       }
     },
     "personal.footprints": {
@@ -1161,7 +1196,8 @@
         "minChars": 10,
         "maxChars": 80,
         "inputs": [],
-        "maxRows": 24
+        "maxRows": 24,
+        "allowEmpty": true
       }
     },
     "personal.play": {
@@ -1172,7 +1208,8 @@
         "minChars": 10,
         "maxChars": 80,
         "inputs": [],
-        "maxRows": 24
+        "maxRows": 24,
+        "allowEmpty": true
       }
     },
     "personal.fact": {
@@ -1185,7 +1222,8 @@
         "inputs": [
           "source"
         ],
-        "maxRows": 24
+        "maxRows": 24,
+        "allowEmpty": true
       }
     }
   },
@@ -6358,7 +6396,7 @@
       }
     },
     "social-forward": {
-      "name": "按合并转发条数",
+      "name": "搬运工",
       "tier": "full",
       "renderer": "analysis",
       "accepts": [
@@ -6425,7 +6463,7 @@
           "maxRows": 24
         }
       },
-      "name": "按合并转发条数 · 半屏",
+      "name": "搬运工 · 半屏",
       "tier": "half",
       "renderer": "analysis",
       "accepts": [
@@ -6492,7 +6530,7 @@
           "maxRows": 24
         }
       },
-      "name": "按合并转发条数 · 三分屏",
+      "name": "搬运工 · 三分屏",
       "tier": "third",
       "renderer": "analysis",
       "accepts": [
@@ -23474,7 +23512,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 80,
           "inputs": [
@@ -23519,7 +23557,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 80,
           "inputs": [
@@ -23564,7 +23602,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 80,
           "inputs": [
@@ -23611,7 +23649,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 80,
           "inputs": [
@@ -23656,7 +23694,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 80,
           "inputs": [
@@ -23695,7 +23733,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 80,
           "inputs": [
@@ -23746,7 +23784,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 80,
           "inputs": [
@@ -23789,7 +23827,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 80,
           "inputs": [
@@ -24001,7 +24039,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -24040,7 +24078,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -24105,7 +24143,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -24144,7 +24182,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -24209,7 +24247,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -24248,7 +24286,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -24313,7 +24351,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -24352,7 +24390,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -24417,7 +24455,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -24456,7 +24494,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -24521,7 +24559,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -24560,7 +24598,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -24625,7 +24663,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -24664,7 +24702,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -24729,7 +24767,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -24768,7 +24806,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -24833,7 +24871,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -24872,7 +24910,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -24937,7 +24975,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -24976,7 +25014,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -25041,7 +25079,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -25080,7 +25118,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -25145,7 +25183,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -25184,7 +25222,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -25249,7 +25287,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -25288,7 +25326,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -25353,7 +25391,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -25392,7 +25430,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -25457,7 +25495,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -25496,7 +25534,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -25561,7 +25599,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -25600,7 +25638,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -25665,7 +25703,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -25704,7 +25742,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -25769,7 +25807,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -25808,7 +25846,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -25873,7 +25911,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -25912,7 +25950,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -25977,7 +26015,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -26016,7 +26054,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -26081,7 +26119,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -26120,7 +26158,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -26185,7 +26223,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -26224,7 +26262,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -26289,7 +26327,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -26328,7 +26366,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -26393,7 +26431,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -26432,7 +26470,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -26497,7 +26535,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -26536,7 +26574,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -26601,7 +26639,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -26640,7 +26678,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -26705,7 +26743,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -26744,7 +26782,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -26809,7 +26847,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -26848,7 +26886,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -26913,7 +26951,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -26952,7 +26990,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -27017,7 +27055,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -27056,7 +27094,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -27121,7 +27159,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -27160,7 +27198,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -27225,7 +27263,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -27264,7 +27302,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -27329,7 +27367,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -27368,7 +27406,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -27433,7 +27471,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -27472,7 +27510,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -27537,7 +27575,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -27576,7 +27614,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -27641,7 +27679,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -27680,7 +27718,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -27745,7 +27783,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -27784,7 +27822,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -27849,7 +27887,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -27888,7 +27926,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -27953,7 +27991,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -27992,7 +28030,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -28057,7 +28095,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -28096,7 +28134,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -28161,7 +28199,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -28200,7 +28238,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -28265,7 +28303,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -28304,7 +28342,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -28369,7 +28407,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -28408,7 +28446,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -28473,7 +28511,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -28512,7 +28550,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -28577,7 +28615,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -28616,7 +28654,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -28681,7 +28719,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -28720,7 +28758,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -28785,7 +28823,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -28824,7 +28862,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -28889,7 +28927,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -28928,7 +28966,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -28993,7 +29031,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -29032,7 +29070,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -29097,7 +29135,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -29136,7 +29174,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -29201,7 +29239,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -29240,7 +29278,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -29305,7 +29343,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -29344,7 +29382,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -29409,7 +29447,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -29448,7 +29486,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -29513,7 +29551,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -29552,7 +29590,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -29617,7 +29655,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -29656,7 +29694,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -29721,7 +29759,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -29760,7 +29798,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -29825,7 +29863,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -29864,7 +29902,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -29929,7 +29967,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -29968,7 +30006,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -30033,7 +30071,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -30072,7 +30110,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -30137,7 +30175,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -30176,7 +30214,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -30241,7 +30279,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -30280,7 +30318,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -30345,7 +30383,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -30384,7 +30422,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -30449,7 +30487,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -30488,7 +30526,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -30553,7 +30591,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -30592,7 +30630,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -30657,7 +30695,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -30696,7 +30734,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -30761,7 +30799,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -30800,7 +30838,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -30865,7 +30903,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -30904,7 +30942,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -30969,7 +31007,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -31008,7 +31046,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -31073,7 +31111,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -31112,7 +31150,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -31177,7 +31215,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -31216,7 +31254,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -31281,7 +31319,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -31320,7 +31358,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -31385,7 +31423,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -31424,7 +31462,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -31489,7 +31527,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -31528,7 +31566,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -31593,7 +31631,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -31632,7 +31670,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -31697,7 +31735,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -31736,7 +31774,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -31801,7 +31839,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -31840,7 +31878,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -31905,7 +31943,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -31944,7 +31982,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -32009,7 +32047,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -32048,7 +32086,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -32113,7 +32151,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -32152,7 +32190,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -32217,7 +32255,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -32256,7 +32294,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -32321,7 +32359,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -32360,7 +32398,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -32425,7 +32463,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -32464,7 +32502,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -32529,7 +32567,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -32568,7 +32606,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -32633,7 +32671,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -32672,7 +32710,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -32737,7 +32775,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -32776,7 +32814,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -32841,7 +32879,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -32880,7 +32918,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -32945,7 +32983,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -32984,7 +33022,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -33049,7 +33087,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -33088,7 +33126,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -33153,7 +33191,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -33192,7 +33230,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -33257,7 +33295,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -33296,7 +33334,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -33361,7 +33399,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -33400,7 +33438,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -33465,7 +33503,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -33504,7 +33542,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -33569,7 +33607,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -33608,7 +33646,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -33673,7 +33711,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -33712,7 +33750,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -33777,7 +33815,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -33816,7 +33854,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -33881,7 +33919,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -33920,7 +33958,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -33985,7 +34023,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -34024,7 +34062,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -34089,7 +34127,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -34128,7 +34166,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -34193,7 +34231,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -34232,7 +34270,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -34297,7 +34335,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -34336,7 +34374,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -34401,7 +34439,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -34440,7 +34478,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -34505,7 +34543,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -34544,7 +34582,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -34609,7 +34647,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -34648,7 +34686,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -34713,7 +34751,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -34752,7 +34790,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -34817,7 +34855,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -34856,7 +34894,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -34921,7 +34959,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -34960,7 +34998,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -35025,7 +35063,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -35064,7 +35102,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -35129,7 +35167,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -35168,7 +35206,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -35233,7 +35271,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -35272,7 +35310,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -35337,7 +35375,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -35376,7 +35414,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -35441,7 +35479,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -35480,7 +35518,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -35545,7 +35583,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -35584,7 +35622,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -35649,7 +35687,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -35688,7 +35726,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -35753,7 +35791,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -35792,7 +35830,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -35857,7 +35895,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -35896,7 +35934,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -35961,7 +35999,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -36000,7 +36038,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -36065,7 +36103,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -36104,7 +36142,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -36170,7 +36208,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -36210,7 +36248,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -36276,7 +36314,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -36315,7 +36353,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -36380,7 +36418,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -36419,7 +36457,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -36485,7 +36523,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 40,
           "inputs": [
@@ -36525,7 +36563,7 @@
         "commentary": {
           "label": "个人旁白",
           "position": "after-heading",
-          "purpose": "用第二人称，轻松地串联这一章中已经提供的个人事实；不要作心理、性格或关系推断。",
+          "purpose": "用第二人称点评这一章中的一个聊天行为特点；数据是评价依据，不逐项复述数字。不作心理、真实性格或现实关系推断。",
           "minChars": 10,
           "maxChars": 28,
           "inputs": [
@@ -36559,6 +36597,1784 @@
         }
       },
       "review": "reference"
+    },
+    "recap-cover": {
+      "name": "〔群名〕 / Recap",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "profile": "group.profile::main",
+        "span": "group.span::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "〔群名〕 / Recap"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {},
+      "optionalInputs": [
+        "profile",
+        "span"
+      ],
+      "requiresAnyInput": true
+    },
+    "recap-volume": {
+      "name": "这段时间，聊了这么多",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {},
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "这段时间，聊了这么多"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {
+        "observation": {
+          "label": "数据短评",
+          "position": "after-heading",
+          "purpose": "写一句有角度的群聊行为评价，不复述图上数字。从消息量、正文与参与规模中选一个具体观察作开场；只评价这一屏，不预告作息或关系，不罗列所有大数字。【吐槽落点】找这群人在本项上的反差，像群友顺手损一句，不报幕、不客气总结；涉及人时照顾多人，别把群聊写成对榜首的个人吐槽。这里只有消息规模和平均长度，没有增长曲线，不能说越聊越多；从总量大但单条短等已有反差找吐槽。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "source"
+          ],
+          "maxRows": 12,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "accepts": [
+        "group.volume::main"
+      ],
+      "data": {
+        "limit": 60
+      }
+    },
+    "recap-voices": {
+      "name": "群里谁比较能聊",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "chars": "msg.chars::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "群里谁比较能聊"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {
+        "observation": {
+          "label": "数据短评",
+          "position": "after-heading",
+          "purpose": "写一句有角度的群聊行为评价，不复述图上数字。观察已展示的多位成员发言量如何接近或拉开；照顾多人，不只夸第一名，不颁话痨奖，不再报一遍榜首数值。【吐槽落点】找这群人在本项上的反差，像群友顺手损一句，不报幕、不客气总结；涉及人时照顾多人，别把群聊写成对榜首的个人吐槽。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "source"
+          ],
+          "maxRows": 12,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "optionalInputs": [
+        "chars"
+      ],
+      "accepts": [
+        "msg.count::main"
+      ],
+      "data": {
+        "limit": 5000
+      }
+    },
+    "recap-stickers": {
+      "name": "常用的表情包",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "inventory": "pack.inventory::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "常用的表情包"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        },
+        "visibleCount": {
+          "type": "number",
+          "label": "图片候选数量",
+          "default": 24,
+          "min": 8,
+          "max": 30,
+          "step": 1
+        }
+      },
+      "aiSlots": {
+        "observation": {
+          "label": "本屏短评",
+          "purpose": "根据画面描述与使用次数，点评这群人拿表情包代替说话的具体招数；有画面描述时抓一个可见细节作包袱，无描述时只评使用行为，不能编造画面或发送意图。",
+          "position": "after-heading",
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 32,
+          "inputs": [
+            "source"
+          ],
+          "maxRows": 8,
+          "allowEmpty": true
+        }
+      },
+      "optionalInputs": [
+        "inventory"
+      ],
+      "accepts": [
+        "pack.top::main"
+      ],
+      "data": {
+        "limit": 60
+      }
+    },
+    "recap-cloud": {
+      "name": "群里都在说什么",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "dedup": "word.cloud::dedup"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "群里都在说什么"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {
+        "observation": {
+          "label": "本屏短评",
+          "purpose": "从提供的词语和有限例句中选一个有辨识度的词，写一句针对群聊说话方式的锐利短评；可以轻巧地借词作包袱，不总结整个群的话题，不复述词频数字。",
+          "position": "after-heading",
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 32,
+          "inputs": [
+            "source"
+          ],
+          "maxRows": 8,
+          "allowEmpty": true
+        }
+      },
+      "optionalInputs": [
+        "dedup"
+      ],
+      "accepts": [
+        "word.cloud::main"
+      ],
+      "data": {
+        "limit": 60
+      }
+    },
+    "recap-inventory": {
+      "name": "谁用过的表情包比较多",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "count": "pack.count::main",
+        "density": "pack.density::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "谁用过的表情包比较多"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {
+        "observation": {
+          "label": "数据短评",
+          "position": "after-heading",
+          "purpose": "写一句有角度的群聊行为评价，不复述图上数字。只观察几位成员使用过的表情包种数的接近或差异；库存种数不是发送次数，不推断图片内容、收藏或性格。【吐槽落点】找这群人在本项上的反差，像群友顺手损一句，不报幕、不客气总结；涉及人时照顾多人，别把群聊写成对榜首的个人吐槽。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "source"
+          ],
+          "maxRows": 12,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "optionalInputs": [
+        "count",
+        "density"
+      ],
+      "accepts": [
+        "pack.people::main"
+      ],
+      "data": {
+        "limit": 5000
+      }
+    },
+    "recap-repeat": {
+      "name": "又说了一遍",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "initiators": "meme.repeatInitiators::main",
+        "followers": "meme.repeatFollowers::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "又说了一遍"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {
+        "observation": {
+          "label": "本屏短评",
+          "purpose": "从本屏复读原句和规模中找出跟读的笑点，像群友现场吐槽一句，原句只借短片段，不整句照抄；别把起头和跟读混为一谈，也别猜现实意图。",
+          "position": "after-heading",
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 32,
+          "inputs": [
+            "source"
+          ],
+          "maxRows": 8,
+          "allowEmpty": true
+        }
+      },
+      "optionalInputs": [
+        "initiators",
+        "followers"
+      ],
+      "accepts": [
+        "meme.repeat::main"
+      ],
+      "data": {
+        "limit": 60
+      }
+    },
+    "recap-names": {
+      "name": "这些名字，都见过吗？",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {},
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "这些名字，都见过吗？"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {},
+      "accepts": [
+        "person.rename::main"
+      ],
+      "data": {
+        "limit": 5000
+      }
+    },
+    "recap-habits": {
+      "name": "不看名字，认得出来吗？",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "punctuation": "word.punctPersona::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "不看名字，认得出来吗？"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {},
+      "optionalInputs": [
+        "punctuation"
+      ],
+      "accepts": [
+        "word.habit::main"
+      ],
+      "data": {
+        "limit": 5000
+      }
+    },
+    "recap-rhythm": {
+      "name": "一般什么时候聊",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "weekday": "time.weekday::main",
+        "night": "time.night::main",
+        "early": "time.early::main",
+        "rhythm": "time.rhythm::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "一般什么时候聊"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {
+        "observation": {
+          "label": "数据短评",
+          "position": "after-heading",
+          "purpose": "写一句有角度的群聊行为评价，不复述图上数字。根据完整24小时统计指出一个明显时段特点；不要根据半天数据判断全天，不把发言时间推断成睡眠或工作，不套夜猫子称号。【吐槽落点】找这群人在本项上的反差，像群友顺手损一句，不报幕、不客气总结；涉及人时照顾多人，别把群聊写成对榜首的个人吐槽。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "source",
+            "weekday"
+          ],
+          "maxRows": 24,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "optionalInputs": [
+        "weekday",
+        "night",
+        "early",
+        "rhythm"
+      ],
+      "accepts": [
+        "time.hour::main"
+      ],
+      "data": {
+        "limit": 60
+      }
+    },
+    "recap-memes": {
+      "name": "群里常见的梗",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "personal": "meme.hot::personal"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "群里常见的梗"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {
+        "observation": {
+          "label": "本屏短评",
+          "purpose": "从本屏提供的梗文本中抓一个具体词句作包袱，点评反复搬用或接梗的方式。不要写通用的这群人很会玩梗，不编造词的出处和含义，不罗列次数。",
+          "position": "after-heading",
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 32,
+          "inputs": [
+            "source"
+          ],
+          "maxRows": 8,
+          "allowEmpty": true
+        }
+      },
+      "optionalInputs": [
+        "personal"
+      ],
+      "accepts": [
+        "meme.hot::main",
+        "rec.topText::main"
+      ],
+      "data": {
+        "limit": 60
+      }
+    },
+    "recap-actions": {
+      "name": "群里的小动作",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "verbs": "social.interactVerbs::main",
+        "sent": "social.interactSent::main",
+        "received": "social.interactRecv::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "群里的小动作"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {},
+      "optionalInputs": [
+        "verbs",
+        "sent",
+        "received"
+      ],
+      "accepts": [
+        "rel.interact::main"
+      ],
+      "data": {
+        "limit": 60
+      }
+    },
+    "recap-calendar": {
+      "name": "这段时间，哪天比较热闹",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "people": "life.activePeople::main",
+        "months": "cmp.monthlyChampion::main",
+        "stability": "cmp.stability::main",
+        "silence": "life.silence::main",
+        "revival": "life.revival::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "这段时间，哪天比较热闹"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {
+        "observation": {
+          "label": "数据短评",
+          "position": "after-heading",
+          "purpose": "点评某一天突然聊开、平时与高峰的反差。日期和峰值已在图上，不再写“某月某日尤其突出、起伏不小”这样的统计播报。列表被截取时不能据部分行描述整段走势；峰值不是最后一天，不写“最后一天、前面一直”等无据顺序。不猜现实事件原因，没明显特点就留空。【吐槽落点】找这群人在本项上的反差，像群友顺手损一句，不报幕、不客气总结；涉及人时照顾多人，别把群聊写成对榜首的个人吐槽。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "source"
+          ],
+          "maxRows": 24,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "optionalInputs": [
+        "people",
+        "months",
+        "stability",
+        "silence",
+        "revival"
+      ],
+      "accepts": [
+        "life.curve::main"
+      ],
+      "data": {
+        "limit": 5000
+      }
+    },
+    "recap-mbti": {
+      "name": "群聊 MBTI",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {},
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "群聊 MBTI"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {},
+      "accepts": [
+        "play.mbti::main"
+      ],
+      "data": {
+        "limit": 5000
+      }
+    },
+    "recap-partners": {
+      "name": "谁和谁聊得比较多",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "balance": "social.balance::main",
+        "direction": "rel.oneArrow::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "谁和谁聊得比较多"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {
+        "observation": {
+          "label": "数据短评",
+          "position": "after-heading",
+          "purpose": "点评几组搭档的接话方式，如某几组聊着就能接下去，或来回比较均匀。说自然的人话，不用频道、连线、轻巧、各有侧重等抽象措辞。照顾多组，不报次数，不猜现实关系。【吐槽落点】找这群人在本项上的反差，像群友顺手损一句，不报幕、不客气总结；涉及人时照顾多人，别把群聊写成对榜首的个人吐槽。次数只能支撑频繁或集中，不能说回复快、聊得停不下，也不能替收到回复的人编造后续反应。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "source"
+          ],
+          "maxRows": 12,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "optionalInputs": [
+        "balance",
+        "direction"
+      ],
+      "accepts": [
+        "rel.closest::main"
+      ],
+      "data": {
+        "limit": 60
+      }
+    },
+    "recap-surge": {
+      "name": "那天，大家在说这个",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {},
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "那天，大家在说这个"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {
+        "observation": {
+          "label": "数据短评",
+          "position": "after-heading",
+          "purpose": "写一句有角度的群聊行为评价，不复述图上数字。仅根据某个匿名候选词的单日次数与标准化突增读数观察变化；看不到具体词语，不能解释主题，也不能说首次出现；无可讲差异就留空。【吐槽落点】找这群人在本项上的反差，像群友顺手损一句，不报幕、不客气总结；涉及人时照顾多人，别把群聊写成对榜首的个人吐槽。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "source"
+          ],
+          "maxRows": 12,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "accepts": [
+        "topic.surge::main",
+        "topic.cooccur::main"
+      ],
+      "data": {
+        "limit": 60
+      }
+    },
+    "recap-numeric": {
+      "name": "这些数字，也经常出现",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "personal": "meme.numeric::personal"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "这些数字，也经常出现"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {},
+      "optionalInputs": [
+        "personal"
+      ],
+      "accepts": [
+        "meme.numeric::main"
+      ],
+      "data": {
+        "limit": 60
+      }
+    },
+    "recap-replies": {
+      "name": "群里的对话",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "received": "social.replyRecv::main",
+        "graph": "social.reply::main",
+        "mentions": "social.at::main",
+        "latency": "msg.latency::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "群里的对话"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {
+        "observation": {
+          "label": "数据短评",
+          "position": "after-heading",
+          "purpose": "点评多位成员发出回复与收到回复的方向差异，如有人更常主动接话、有人接到的回复多。两份榜单可以包含同一批人，不能把名次差异说成“完全两拨人”；不推断受欢迎、影响力或现实关系，不报次数。【吐槽落点】找这群人在本项上的反差，像群友顺手损一句，不报幕、不客气总结；涉及人时照顾多人，别把群聊写成对榜首的个人吐槽。次数只能支撑频繁或集中，不能说回复快、聊得停不下，也不能替收到回复的人编造后续反应。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "source",
+            "received"
+          ],
+          "maxRows": 12,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "optionalInputs": [
+        "received",
+        "graph",
+        "mentions",
+        "latency"
+      ],
+      "accepts": [
+        "social.replySent::main"
+      ],
+      "data": {
+        "limit": 5000
+      }
+    },
+    "recap-lengths": {
+      "name": "一句话有多长",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "short": "msg.short::main",
+        "long": "msg.longPost::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "一句话有多长"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {
+        "observation": {
+          "label": "数据短评",
+          "position": "after-heading",
+          "purpose": "写一句有角度的群聊行为评价，不复述图上数字。观察几位成员平均每条正文字数的差异或接近；字数不是消息数，不推断敷衍或认真，不重复发言总量榜。【吐槽落点】找这群人在本项上的反差，像群友顺手损一句，不报幕、不客气总结；涉及人时照顾多人，别把群聊写成对榜首的个人吐槽。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "source"
+          ],
+          "maxRows": 12,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "optionalInputs": [
+        "short",
+        "long"
+      ],
+      "accepts": [
+        "msg.avgChars::main"
+      ],
+      "data": {
+        "limit": 5000
+      }
+    },
+    "recap-shared": {
+      "name": "用过同样表情包的人",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {},
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "用过同样表情包的人"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {},
+      "accepts": [
+        "pack.spread::main"
+      ],
+      "data": {
+        "limit": 60
+      }
+    },
+    "recap-links": {
+      "name": "群里分享了些什么",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "cards": "media.cards::main",
+        "types": "topic.linkType::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "群里分享了些什么"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {},
+      "optionalInputs": [
+        "cards",
+        "types"
+      ],
+      "accepts": [
+        "media.links::main",
+        "media.cards::main"
+      ],
+      "data": {
+        "limit": 60
+      }
+    },
+    "recap-faces": {
+      "name": "常用的表情",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "faces": "face.top::main",
+        "emoji": "emoji.top::main",
+        "overview": "emote.overview::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "常用的表情"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {},
+      "optionalInputs": [
+        "faces",
+        "emoji",
+        "overview"
+      ],
+      "accepts": [
+        "face.top::main",
+        "emoji.top::main"
+      ],
+      "data": {
+        "limit": 60
+      }
+    },
+    "recap-longreads": {
+      "name": "几条长消息",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "flood": "msg.flood::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "几条长消息"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {},
+      "optionalInputs": [
+        "flood"
+      ],
+      "accepts": [
+        "rec.longest::main"
+      ],
+      "data": {
+        "limit": 60
+      }
+    },
+    "recap-oldreplies": {
+      "name": "隔了很久，又被回复",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {},
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "隔了很久，又被回复"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {},
+      "accepts": [
+        "hist.necro::main"
+      ],
+      "data": {
+        "limit": 60
+      }
+    },
+    "recap-details-language": {
+      "name": "还有这些聊天习惯",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "recall": "msg.recall::main",
+        "punctOnly": "word.punctOnly::main",
+        "repeatInMsg": "word.repeatInMsg::main",
+        "kaomoji": "word.kaomoji::main",
+        "punct": "msg.punct::main",
+        "particle": "msg.particle::main",
+        "weekend": "time.weekend::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "还有这些聊天习惯"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {},
+      "optionalInputs": [
+        "recall",
+        "punctOnly",
+        "repeatInMsg",
+        "kaomoji",
+        "punct",
+        "particle",
+        "weekend"
+      ],
+      "requiresAnyInput": true,
+      "review": "reference"
+    },
+    "recap-details-social": {
+      "name": "互动的其他数据",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "selfReply": "rel.selfReply::main",
+        "chain": "rel.chain::main",
+        "atSent": "social.atSent::main",
+        "atRecv": "social.atRecv::main",
+        "repeatFaction": "social.repeatFaction::main",
+        "cited": "social.cited::main",
+        "tendency": "rel.replyTendency::main",
+        "forward": "social.forward::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "互动的其他数据"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {},
+      "optionalInputs": [
+        "selfReply",
+        "chain",
+        "atSent",
+        "atRecv",
+        "repeatFaction",
+        "cited",
+        "tendency",
+        "forward"
+      ],
+      "requiresAnyInput": true,
+      "review": "reference"
+    },
+    "recap-details-media": {
+      "name": "表情包和分享的其他数据",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "favorite": "pack.favorite::main",
+        "solo": "pack.solo::main",
+        "ratio": "cmp.imageTextRatio::main",
+        "fileTypes": "media.fileTypes::main",
+        "fileSize": "media.fileSize::main",
+        "timeline": "pack.timeline::main",
+        "space": "media.space::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "表情包和分享的其他数据"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {},
+      "optionalInputs": [
+        "favorite",
+        "solo",
+        "ratio",
+        "fileTypes",
+        "fileSize",
+        "timeline",
+        "space"
+      ],
+      "requiresAnyInput": true,
+      "review": "reference"
+    },
+    "recap-ending": {
+      "name": "〔群名〕 / Recap",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "volume": "group.volume::main",
+        "cloud": "word.cloud::main",
+        "stickers": "pack.top::main",
+        "memes": "meme.hot::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "〔群名〕 / Recap"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "aiSlots": {},
+      "optionalInputs": [
+        "volume",
+        "cloud",
+        "stickers",
+        "memes"
+      ],
+      "requiresAnyInput": true
+    },
+    "personal-recap.identity": {
+      "name": "你的群聊行为名片",
+      "tier": "full",
+      "scope": "person",
+      "renderer": "personal-recap.identity",
+      "inputs": {
+        "play.mbti::main": "play.mbti::main",
+        "msg.count::main": "msg.count::main",
+        "msg.chars::main": "msg.chars::main",
+        "life.activePeople::personal": "life.activePeople::personal",
+        "person.rename::main": "person.rename::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": ""
+        },
+        "intro": {
+          "type": "longtext",
+          "label": "短旁白",
+          "default": ""
+        },
+        "showRanks": {
+          "type": "bool",
+          "label": "显示全群名次",
+          "default": true
+        }
+      },
+      "aiSlots": {
+        "commentary": {
+          "label": "个人短旁白",
+          "position": "story-bottom",
+          "purpose": "从发言规模、名次与活跃日中挑一个鲜明特点，点评本人在聊天记录中的存在感。不要直接报数、复述MBTI类型或下真实性格结论；先不讲作息、搭档，开场是一句评价。【吐槽落点】落点要比“有存在感”更损一点：调侃本人占用聊天记录的程度，别恭维常驻。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "play.mbti::main",
+            "msg.count::main",
+            "msg.chars::main",
+            "life.activePeople::personal",
+            "person.rename::main"
+          ],
+          "maxRows": 12,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      }
+    },
+    "personal-recap.gallery": {
+      "name": "这些图，你常用。",
+      "tier": "full",
+      "scope": "person",
+      "renderer": "personal-recap.gallery",
+      "inputs": {
+        "pack.top::personal": "pack.top::personal",
+        "pack.count::main": "pack.count::main",
+        "emoji.top::personal": "emoji.top::personal",
+        "face.top::personal": "face.top::personal"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": ""
+        },
+        "intro": {
+          "type": "longtext",
+          "label": "短旁白",
+          "default": ""
+        },
+        "showRanks": {
+          "type": "bool",
+          "label": "显示全群名次",
+          "default": true
+        }
+      },
+      "aiSlots": {
+        "commentary": {
+          "label": "个人短旁白",
+          "position": "story-bottom",
+          "purpose": "点评本人用图习惯的反差，不再报次数。有 contentEvidence 的画面描述或实际看过附件时，优先借一个可见动作、表情或短字作包袱，结合反复复用／换图行为开涮；图片表情不代表本人现实情绪或发送意图。没有画面证据时只评使用行为，不虚构图意、设备收藏或没见过的细节。避免“几张图轮流打卡”这类通用装饰。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "pack.top::personal",
+            "pack.count::main",
+            "emoji.top::personal",
+            "face.top::personal"
+          ],
+          "maxRows": 12,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "personalWhen": [
+        {
+          "input": "pack.count::main",
+          "field": "value",
+          "test": "positive"
+        },
+        {
+          "input": "emoji.top::personal",
+          "field": "glyph",
+          "test": "nonempty"
+        },
+        {
+          "input": "face.top::personal",
+          "field": "value",
+          "test": "positive"
+        }
+      ]
+    },
+    "personal-recap.connections": {
+      "name": "聊着聊着，又碰上这几位。",
+      "tier": "full",
+      "scope": "person",
+      "renderer": "personal-recap.connections",
+      "inputs": {
+        "rel.closest::personal": "rel.closest::personal",
+        "rel.interact::personal": "rel.interact::personal",
+        "social.replySent::main": "social.replySent::main",
+        "social.replyRecv::main": "social.replyRecv::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": ""
+        },
+        "intro": {
+          "type": "longtext",
+          "label": "短旁白",
+          "default": ""
+        }
+      },
+      "aiSlots": {
+        "commentary": {
+          "label": "个人短旁白",
+          "position": "story-bottom",
+          "purpose": "点评本人接话的参与方式：来回集中、对象分散或方向有差异时各写其特点；不报互动次数，不只围着最多一位写。不说“到处插话、社交圈、频道、连线”，不由互动集中推断不理别人，不猜现实友情、亲密或受欢迎程度。【吐槽落点】抓反复接同几个人、到处都有来回或方向不对称这些实际操作开涮，不绕成“熟面孔接得上话”的客气评语。不说“固定路线巡检、频道连线”这种机械比喻；用日常会说的拆台短句。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "rel.closest::personal",
+            "rel.interact::personal",
+            "social.replySent::main",
+            "social.replyRecv::main"
+          ],
+          "maxRows": 12,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "personalWhen": [
+        {
+          "input": "rel.closest::personal",
+          "field": "partners",
+          "test": "nonempty"
+        },
+        {
+          "input": "rel.interact::personal",
+          "field": "partners",
+          "test": "nonempty"
+        },
+        {
+          "input": "social.replySent::main",
+          "field": "partners",
+          "test": "nonempty"
+        },
+        {
+          "input": "social.replyRecv::main",
+          "field": "partners",
+          "test": "nonempty"
+        }
+      ]
+    },
+    "personal-recap.expressions": {
+      "name": "这几个词，有点眼熟。",
+      "tier": "full",
+      "scope": "person",
+      "renderer": "personal-recap.expressions",
+      "inputs": {
+        "word.habit::main": "word.habit::main",
+        "meme.hot::personal": "meme.hot::personal",
+        "rec.topText::personal": "rec.topText::personal"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": ""
+        },
+        "intro": {
+          "type": "longtext",
+          "label": "短旁白",
+          "default": ""
+        }
+      },
+      "aiSlots": {
+        "commentary": {
+          "label": "个人短旁白",
+          "position": "story-bottom",
+          "purpose": "从 contentEvidence 中选一个本人确实使用过的词或短句，借这个具体表达来吐槽反复使用的方式，尽量让换成别人就不成立；不罗列次数，不写“这几个词很熟练、输入法不用猜”等可套给所有人的泛评。只借很短片段，不搬全文、不编造梗的出处或含义。没有词语或原文证据时，才仅按命中／重复行为评价；无特点可留空。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "word.habit::main",
+            "meme.hot::personal",
+            "rec.topText::personal"
+          ],
+          "maxRows": 12,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "personalWhen": [
+        {
+          "input": "word.habit::main",
+          "field": "wordDetails",
+          "test": "nonempty"
+        },
+        {
+          "input": "meme.hot::personal",
+          "field": "top",
+          "test": "nonempty"
+        },
+        {
+          "input": "rec.topText::personal",
+          "field": "text",
+          "test": "nonempty"
+        }
+      ]
+    },
+    "personal-recap.rhythm": {
+      "name": "一般这时候，你在群里。",
+      "tier": "full",
+      "scope": "person",
+      "renderer": "personal-recap.rhythm",
+      "inputs": {
+        "time.hour::personal": "time.hour::personal",
+        "time.month::personal": "time.month::personal",
+        "time.weekday::personal": "time.weekday::personal",
+        "life.activePeople::personal": "life.activePeople::personal",
+        "msg.count::main": "msg.count::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": ""
+        },
+        "intro": {
+          "type": "longtext",
+          "label": "短旁白",
+          "default": ""
+        }
+      },
+      "aiSlots": {
+        "commentary": {
+          "label": "个人短旁白",
+          "position": "story-bottom",
+          "purpose": "点评本人聊天出现的时段特点，如高峰集中、周内偏重或各时段分散；完整小时与星期统计是依据，不用“星期几、几点最高”的报数句。小时和星期是独立分布，不能拼出“周一傍晚”或“先露面再来一轮”等时间顺序。不要推断睡眠、工作或生活状态。【吐槽落点】把发言时段偏重写成一句带包袱的吐槽，不是客气播报“入夜更有存在感”。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "time.hour::personal",
+            "time.weekday::personal"
+          ],
+          "maxRows": 24,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "personalWhen": [
+        {
+          "input": "msg.count::main",
+          "field": "value",
+          "test": "positive"
+        }
+      ]
+    },
+    "personal-recap.lengths": {
+      "name": "一句话，通常这么长。",
+      "tier": "full",
+      "scope": "person",
+      "renderer": "personal-recap.lengths",
+      "inputs": {
+        "msg.avgChars::main": "msg.avgChars::main",
+        "msg.short::main": "msg.short::main",
+        "msg.longPost::main": "msg.longPost::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": ""
+        },
+        "intro": {
+          "type": "longtext",
+          "label": "短旁白",
+          "default": ""
+        },
+        "showRanks": {
+          "type": "bool",
+          "label": "显示全群名次",
+          "default": true
+        }
+      },
+      "aiSlots": {
+        "commentary": {
+          "label": "个人短旁白",
+          "position": "story-bottom",
+          "purpose": "点评本人说话长短的风格和反差，如平时短句、偶有长文；允许利落、惜字、偶尔展开这样的表达评价，不把短句说成敷衍或长文说成认真。不要再念均值或长文条数。【吐槽落点】有长短反差就戳反差，只有短句就调侃省字；不用“利落、偶尔展开成篇”这种工作评价。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "msg.avgChars::main",
+            "msg.short::main",
+            "msg.longPost::main"
+          ],
+          "maxRows": 12,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "personalWhen": [
+        {
+          "input": "msg.avgChars::main",
+          "field": "lengthBins",
+          "test": "nonempty"
+        }
+      ]
+    },
+    "personal-recap.repetition": {
+      "name": "这句，你也接过。",
+      "tier": "full",
+      "scope": "person",
+      "renderer": "personal-recap.repetition",
+      "inputs": {
+        "meme.repeat::personal": "meme.repeat::personal",
+        "meme.repeatInitiators::main": "meme.repeatInitiators::main",
+        "meme.repeatFollowers::main": "meme.repeatFollowers::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": ""
+        },
+        "intro": {
+          "type": "longtext",
+          "label": "短旁白",
+          "default": ""
+        },
+        "showRanks": {
+          "type": "bool",
+          "label": "显示全群名次",
+          "default": true
+        }
+      },
+      "aiSlots": {
+        "commentary": {
+          "label": "个人短旁白",
+          "position": "story-bottom",
+          "purpose": "点评本人在复读接力里的参与方式，可结合起头与跟随各自的群内名次找角度，如起头较靠前而跟随较少；只有零值可明确说没起头。不要只说“两种都参与”，不报两项数值，不将不同单位相减或计算占比，不推断原创能力。【吐槽落点】点破本人起头或复制的参与方式，让吐槽落在操作上，不用“两边都参与、总能跟上”的客套总结。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "meme.repeat::personal",
+            "meme.repeatInitiators::main",
+            "meme.repeatFollowers::main"
+          ],
+          "maxRows": 12,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "personalWhen": [
+        {
+          "input": "meme.repeat::personal",
+          "field": "examples",
+          "test": "nonempty"
+        }
+      ]
+    },
+    "personal-recap.records": {
+      "name": "这段聊天，展开看看。",
+      "tier": "full",
+      "scope": "person",
+      "renderer": "personal-recap.records",
+      "inputs": {
+        "rec.longest::personal": "rec.longest::personal",
+        "msg.flood::main": "msg.flood::main",
+        "topic.surge::personal": "topic.surge::personal"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": ""
+        },
+        "intro": {
+          "type": "longtext",
+          "label": "短旁白",
+          "default": ""
+        },
+        "showRanks": {
+          "type": "bool",
+          "label": "显示全群名次",
+          "default": true
+        }
+      },
+      "aiSlots": {
+        "commentary": {
+          "label": "个人短旁白",
+          "position": "story-bottom",
+          "purpose": "挑一项最突出的单次记录来点评，只评价那一条消息或那一串连发，不由单次纪录推断“经常这样”。可以调侃这一次展开或一口气接着说，不再念最长字数和连发条数。没有原文语义，不解释话题与原因，不把高频说成首次出现。【吐槽落点】用聊天框的具体使用场景作冷幽默；只吐槽这条或这串，不抽象赞气势。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "rec.longest::personal",
+            "msg.flood::main",
+            "topic.surge::personal"
+          ],
+          "maxRows": 12,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "personalWhen": [
+        {
+          "input": "rec.longest::personal",
+          "field": "text",
+          "test": "nonempty"
+        },
+        {
+          "input": "msg.flood::main",
+          "field": "value",
+          "test": "positive"
+        },
+        {
+          "input": "topic.surge::personal",
+          "field": "word",
+          "test": "nonempty"
+        }
+      ]
+    },
+    "personal-recap.extras": {
+      "name": "还有这些，顺手记下了。",
+      "tier": "full",
+      "scope": "person",
+      "renderer": "personal-recap.extras",
+      "inputs": {
+        "time.rhythm::main": "time.rhythm::main",
+        "time.night::main": "time.night::main",
+        "time.weekend::main": "time.weekend::main",
+        "time.golden::personal": "time.golden::personal",
+        "time.hour::personal": "time.hour::personal",
+        "time.weekday::personal": "time.weekday::personal",
+        "time.month::personal": "time.month::personal",
+        "time.early::main": "time.early::main",
+        "msg.latency::main": "msg.latency::main",
+        "msg.deadAir::main": "msg.deadAir::main",
+        "msg.flood::main": "msg.flood::main",
+        "msg.longPost::main": "msg.longPost::main",
+        "msg.short::main": "msg.short::main",
+        "msg.punct::main": "msg.punct::main",
+        "msg.typing::main": "msg.typing::main",
+        "msg.count::main": "msg.count::main",
+        "msg.chars::main": "msg.chars::main",
+        "msg.avgChars::main": "msg.avgChars::main",
+        "msg.recall::main": "msg.recall::main",
+        "msg.lengthHour::personal": "msg.lengthHour::personal",
+        "social.pagerank::main": "social.pagerank::main",
+        "social.focus::main": "social.focus::main",
+        "social.cited::main": "social.cited::main",
+        "social.forward::main": "social.forward::main",
+        "social.replySent::main": "social.replySent::main",
+        "social.replyRecv::main": "social.replyRecv::main",
+        "social.atSent::main": "social.atSent::main",
+        "social.atRecv::main": "social.atRecv::main",
+        "social.linkCount::main": "social.linkCount::main",
+        "social.interactSent::main": "social.interactSent::main",
+        "social.interactRecv::main": "social.interactRecv::main",
+        "social.balance::personal": "social.balance::personal",
+        "social.repeatFaction::personal": "social.repeatFaction::personal",
+        "social.interactVerbs::personal": "social.interactVerbs::personal",
+        "social.isolated::main": "social.isolated::main",
+        "rel.ignored::main": "rel.ignored::main",
+        "rel.chain::main": "rel.chain::main",
+        "rel.selfReply::main": "rel.selfReply::main",
+        "rel.pet::main": "rel.pet::main",
+        "rel.replyTendency::main": "rel.replyTendency::main",
+        "rel.closest::personal": "rel.closest::personal",
+        "rel.oneArrow::personal": "rel.oneArrow::personal",
+        "rel.interact::personal": "rel.interact::personal",
+        "word.density::main": "word.density::main",
+        "word.repeatInMsg::main": "word.repeatInMsg::main",
+        "word.punctOnly::main": "word.punctOnly::main",
+        "word.habit::main": "word.habit::main",
+        "word.punctPersona::main": "word.punctPersona::main",
+        "word.pairs::personal": "word.pairs::personal",
+        "topic.surge::personal": "topic.surge::personal",
+        "topic.question::main": "topic.question::main",
+        "topic.cooccur::personal": "topic.cooccur::personal",
+        "topic.migration::personal": "topic.migration::personal",
+        "topic.linkType::personal": "topic.linkType::personal",
+        "media.hotImage::personal": "media.hotImage::personal",
+        "media.space::main": "media.space::main",
+        "media.cards::personal": "media.cards::personal",
+        "media.links::personal": "media.links::personal",
+        "media.imageCount::main": "media.imageCount::main",
+        "media.fileSize::main": "media.fileSize::main",
+        "media.spaceTrend::personal": "media.spaceTrend::personal",
+        "media.fileTypes::personal": "media.fileTypes::personal",
+        "emote.count::main": "emote.count::main",
+        "emote.byHour::personal": "emote.byHour::personal",
+        "emote.byMonth::personal": "emote.byMonth::personal",
+        "emote.byWeek::personal": "emote.byWeek::personal",
+        "emote.heat::personal": "emote.heat::personal",
+        "emote.ribbon::personal": "emote.ribbon::personal",
+        "face.count::main": "face.count::main",
+        "face.top::personal": "face.top::personal",
+        "market.count::main": "market.count::main",
+        "pack.count::main": "pack.count::main",
+        "pack.people::main": "pack.people::main",
+        "pack.top::personal": "pack.top::personal",
+        "pack.solo::main": "pack.solo::main",
+        "pack.spread::personal": "pack.spread::personal",
+        "pack.density::main": "pack.density::main",
+        "pack.favorite::main": "pack.favorite::main",
+        "pack.timeline::personal": "pack.timeline::personal",
+        "emoji.count::main": "emoji.count::main",
+        "emoji.top::personal": "emoji.top::personal",
+        "emoji.mood::personal": "emoji.mood::personal",
+        "meme.hot::personal": "meme.hot::personal",
+        "meme.repeat::personal": "meme.repeat::personal",
+        "meme.numeric::personal": "meme.numeric::personal",
+        "meme.verdicts::personal": "meme.verdicts::personal",
+        "meme.repeatFollowers::main": "meme.repeatFollowers::main",
+        "meme.repeatInitiators::main": "meme.repeatInitiators::main",
+        "person.roster::main": "person.roster::main",
+        "person.twin::personal": "person.twin::personal",
+        "person.rename::main": "person.rename::main",
+        "person.avatar::main": "person.avatar::main",
+        "life.silence::personal": "life.silence::personal",
+        "life.revival::personal": "life.revival::personal",
+        "life.curve::personal": "life.curve::personal",
+        "life.activePeople::personal": "life.activePeople::personal",
+        "life.concentration::personal": "life.concentration::personal",
+        "life.span::personal": "life.span::personal",
+        "life.halfLife::personal": "life.halfLife::personal",
+        "life.monthlyPeople::personal": "life.monthlyPeople::personal",
+        "rec.longest::personal": "rec.longest::personal",
+        "rec.busiestMinute::personal": "rec.busiestMinute::personal",
+        "rec.sameSecond::personal": "rec.sameSecond::personal",
+        "rec.copyPaste::main": "rec.copyPaste::main",
+        "rec.repetitive::main": "rec.repetitive::main",
+        "rec.topText::personal": "rec.topText::personal",
+        "rec.imageBurst::main": "rec.imageBurst::main",
+        "rec.sameMillisecond::main": "rec.sameMillisecond::main",
+        "cmp.stability::main": "cmp.stability::main",
+        "cmp.oneDayKing::personal": "cmp.oneDayKing::personal",
+        "cmp.imageTextRatio::main": "cmp.imageTextRatio::main",
+        "cmp.monthlyChampion::personal": "cmp.monthlyChampion::personal",
+        "cmp.halfYear::personal": "cmp.halfYear::personal",
+        "play.undercover::main": "play.undercover::main",
+        "play.mbti::main": "play.mbti::main",
+        "hist.necro::personal": "hist.necro::personal",
+        "hist.types::personal": "hist.types::personal",
+        "hist.system::personal": "hist.system::personal",
+        "cross.cardCrowd::personal": "cross.cardCrowd::personal",
+        "cross.lengthCrowd::personal": "cross.lengthCrowd::personal",
+        "cross.botHuman::personal": "cross.botHuman::personal",
+        "life.newcomers::people": "life.newcomers::people"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": ""
+        },
+        "intro": {
+          "type": "longtext",
+          "label": "短旁白",
+          "default": ""
+        },
+        "showRanks": {
+          "type": "bool",
+          "label": "显示全群名次",
+          "default": true
+        }
+      },
+      "aiSlots": {},
+      "review": "reference"
+    },
+    "personal-recap.closing": {
+      "name": "这一份，是你的。",
+      "tier": "full",
+      "scope": "person",
+      "renderer": "personal-recap.closing",
+      "inputs": {
+        "play.mbti::main": "play.mbti::main",
+        "msg.count::main": "msg.count::main",
+        "life.activePeople::personal": "life.activePeople::personal",
+        "pack.top::personal": "pack.top::personal",
+        "rel.closest::personal": "rel.closest::personal",
+        "msg.chars::main": "msg.chars::main",
+        "meme.repeatFollowers::main": "meme.repeatFollowers::main",
+        "word.habit::main": "word.habit::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": ""
+        },
+        "intro": {
+          "type": "longtext",
+          "label": "短旁白",
+          "default": ""
+        },
+        "showRanks": {
+          "type": "bool",
+          "label": "显示全群名次",
+          "default": true
+        }
+      },
+      "aiSlots": {
+        "commentary": {
+          "label": "个人短旁白",
+          "position": "story-bottom",
+          "purpose": "把两项互补的聊天表现合成一句适合截图的评价，让人觉得“这说的就是我在群里的样子”。评价行为特点，不复述MBTI、名次和计数，不照抄前屏，不写陪伴、祝福或真实性格结论。【吐槽落点】选最鲜明且反复有证据的一个行为反差写适合截图的熟人吐槽；可由两项事实支撑，但不要每项都提。不要把平均短句、偶有长文概括成平时都写长文，也不把接话等同复读。别复用前页聊天框、文档、返场等道具。不写“常在场、接得住、熟悉的图”三项温吞拼盘，不以夸奖兜底。",
+          "minChars": 12,
+          "maxChars": 40,
+          "inputs": [
+            "play.mbti::main",
+            "life.activePeople::personal",
+            "msg.chars::main",
+            "meme.repeatFollowers::main",
+            "pack.top::personal",
+            "rel.closest::personal"
+          ],
+          "maxRows": 12,
+          "allowEmpty": true,
+          "targetChars": 32
+        }
+      }
+    },
+    "recap-newcomers": {
+      "name": "这段时间，新来的群友",
+      "tier": "full",
+      "renderer": "recap",
+      "accepts": [
+        "life.newcomers::main"
+      ],
+      "inputs": {
+        "people": "life.newcomers::people"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "这段时间，新来的群友"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "optionalInputs": [
+        "people"
+      ],
+      "aiSlots": {},
+      "data": {
+        "limit": 60
+      }
+    },
+    "recap-forward": {
+      "name": "聊天记录搬运工",
+      "tier": "full",
+      "renderer": "recap",
+      "accepts": [
+        "social.forward::summary"
+      ],
+      "inputs": {
+        "people": "social.forward::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "聊天记录搬运工"
+        },
+        "subtitle": {
+          "type": "text",
+          "label": "副文案",
+          "default": ""
+        }
+      },
+      "optionalInputs": [
+        "people"
+      ],
+      "aiSlots": {},
+      "data": {
+        "limit": 60
+      }
     }
   },
   "slotModules": {
@@ -37146,40 +38962,178 @@
           }
         }
       ]
+    },
+    "recap-opening": {
+      "name": "开场与表达",
+      "motion": "fade",
+      "items": [
+        {
+          "id": "cover",
+          "module": "recap-cover"
+        },
+        {
+          "id": "volume",
+          "module": "recap-volume"
+        },
+        {
+          "id": "voices",
+          "module": "recap-voices"
+        },
+        {
+          "id": "stickers",
+          "module": "recap-stickers"
+        },
+        {
+          "id": "cloud",
+          "module": "recap-cloud"
+        },
+        {
+          "id": "inventory",
+          "module": "recap-inventory"
+        },
+        {
+          "id": "repeat",
+          "module": "recap-repeat"
+        }
+      ]
+    },
+    "recap-people": {
+      "name": "名字与习惯",
+      "motion": "fade",
+      "items": [
+        {
+          "id": "names",
+          "module": "recap-names"
+        },
+        {
+          "id": "habits",
+          "module": "recap-habits"
+        },
+        {
+          "id": "rhythm",
+          "module": "recap-rhythm"
+        },
+        {
+          "id": "memes",
+          "module": "recap-memes"
+        },
+        {
+          "id": "actions",
+          "module": "recap-actions"
+        },
+        {
+          "id": "calendar",
+          "module": "recap-calendar"
+        },
+        {
+          "id": "mbti",
+          "module": "recap-mbti"
+        },
+        {
+          "id": "newcomers",
+          "module": "recap-newcomers"
+        }
+      ]
+    },
+    "recap-stories": {
+      "name": "对话与记录",
+      "motion": "fade",
+      "items": [
+        {
+          "id": "partners",
+          "module": "recap-partners"
+        },
+        {
+          "id": "surge",
+          "module": "recap-surge"
+        },
+        {
+          "id": "numeric",
+          "module": "recap-numeric"
+        },
+        {
+          "id": "replies",
+          "module": "recap-replies"
+        },
+        {
+          "id": "lengths",
+          "module": "recap-lengths"
+        },
+        {
+          "id": "shared",
+          "module": "recap-shared"
+        },
+        {
+          "id": "links",
+          "module": "recap-links"
+        },
+        {
+          "id": "faces",
+          "module": "recap-faces"
+        },
+        {
+          "id": "longreads",
+          "module": "recap-longreads"
+        },
+        {
+          "id": "oldreplies",
+          "module": "recap-oldreplies"
+        },
+        {
+          "id": "forward",
+          "module": "recap-forward"
+        }
+      ]
+    },
+    "recap-data": {
+      "name": "更多数据",
+      "motion": "fade",
+      "items": [
+        {
+          "id": "details-language",
+          "module": "recap-details-language"
+        },
+        {
+          "id": "details-social",
+          "module": "recap-details-social"
+        },
+        {
+          "id": "details-media",
+          "module": "recap-details-media"
+        }
+      ]
+    },
+    "recap-end": {
+      "name": "Recap",
+      "motion": "fade",
+      "items": [
+        {
+          "id": "ending",
+          "module": "recap-ending"
+        }
+      ]
     }
   },
   "defaultPlan": [
     {
-      "id": "overview",
-      "group": "overview"
+      "id": "recap-opening",
+      "group": "recap-opening"
     },
     {
-      "id": "time",
-      "group": "time"
+      "id": "recap-people",
+      "group": "recap-people"
     },
     {
-      "id": "people",
-      "group": "people"
+      "id": "recap-stories",
+      "group": "recap-stories"
     },
     {
-      "id": "language",
-      "group": "language"
+      "id": "recap-data",
+      "group": "recap-data"
     },
     {
-      "id": "expressions",
-      "group": "expressions"
-    },
-    {
-      "id": "changes",
-      "group": "changes"
-    },
-    {
-      "id": "playful",
-      "group": "playful"
-    },
-    {
-      "id": "notes",
-      "group": "notes"
+      "id": "recap-end",
+      "group": "recap-end"
     }
   ],
   "motions": {
@@ -37191,40 +39145,77 @@
   "defaultMotion": "cut",
   "personalPlan": [
     {
-      "id": "opening",
-      "module": "personal.opening"
+      "id": "identity",
+      "module": "personal-recap.identity"
     },
     {
-      "id": "rhythm",
-      "module": "personal.rhythm"
-    },
-    {
-      "id": "voice",
-      "module": "personal.voice"
-    },
-    {
-      "id": "words",
-      "module": "personal.words"
-    },
-    {
-      "id": "people",
-      "module": "personal.people"
+      "id": "gallery",
+      "module": "personal-recap.gallery"
     },
     {
       "id": "expressions",
-      "module": "personal.expressions"
+      "module": "personal-recap.expressions"
     },
     {
-      "id": "footprints",
-      "module": "personal.footprints"
+      "id": "rhythm",
+      "module": "personal-recap.rhythm"
     },
     {
-      "id": "play",
-      "module": "personal.play"
+      "id": "connections",
+      "module": "personal-recap.connections"
     },
     {
-      "id": "appendix",
-      "module": "personal.appendix"
+      "id": "lengths",
+      "module": "personal-recap.lengths"
+    },
+    {
+      "id": "repetition",
+      "module": "personal-recap.repetition"
+    },
+    {
+      "id": "records",
+      "module": "personal-recap.records"
+    },
+    {
+      "id": "extras",
+      "module": "personal-recap.extras"
+    },
+    {
+      "id": "closing",
+      "module": "personal-recap.closing"
     }
-  ]
+  ],
+  "tagline": "看看群里都聊了些什么",
+  "rasterAvatars": [
+    {
+      "source": "msg.count::main",
+      "limit": 3
+    },
+    {
+      "scope": "person"
+    }
+  ],
+  "aiStyle": {
+    "tone": "熟人互损式冷幽默，有点损，但损的是这段聊天操作。别端着做温和观察员：不写“有存在感、接得上话、熟面孔、说得利落”这种客气评语。找数据里最值得吐槽的反差，用一句口语戳出来：前半句给事实影子，后半句拆台，或用一个贴切比喻揭底。宁可短、直、有落点，不绕成文艺旁白。允许适度夸张和拟人，但只是把图说成上班、聊天框说成下班还不够，要有点被揭穿的意思。夸张只能放大已有特点，不能编造事件、心理或真实关系。别堆“篝火、长跑、警报”这类不贴切的比喻。一句只留一个包袱，短句后半截该停就停，不再补一句解释或夸奖。先在心里试三种不同角度，选最贴事实且有笑点的一句，只交最终句。通常不报数字、名次、MBTI；不颁奖、不鸡汤、不硬押韵、不套“主打一个”。示例只学落点，不抄原句。同批不重复笑点、句式或中心道具，尤其别每屏都说聊天框、返场。没有证据就留空，不为损人牵强解读。",
+    "examples": [
+      "前提：本人消息量靠前，跨多日参与。温吞：你在群里很有存在感。更合适：群聊是免费的，你是真没客气。写作手法是把持续大量参与轻轻拆台，不要套给低活跃成员。",
+      "前提：少量老图反复使用。温吞：有几张图反复上场。更合适：这几张图，退休申请又被你驳回了。只能调侃复用，不猜图意。",
+      "前提：某些表达反复命中。温吞：有些表达已经很熟悉。更合适：这几句话，输入法都快背下来了。不猜具体词语，不断言真的有快捷输入功能。",
+      "前提：本人晚间发言集中。温吞：入夜后更有存在感。更合适：天一黑，你的聊天额度就解冻了。不推断熬夜、作息或工作。",
+      "前提：平均句子短，但确有少量长文。温吞：平时利落，偶尔展开成篇。更合适：平时按字计费，偶尔像开了包月。单纯短句而无长文不能用后半句。",
+      "前提：没起过复读头，跟随记录较多。温吞：不抢开头，总能跟上。更合适：开头你不写，复制倒没耽误。不据此说没有原创能力。",
+      "前提：有一条特别长的消息。温吞：像临时加长了聊天篇幅。更合适：这一条，聊天框差点以为自己是文档。只点评这一条，不说平时总这样。",
+      "搭档页要损“反复接同几个人的话”这个操作，可用反复串门等日常比喻；不猜恋爱、私交，不说没人理。分享卡只留最有辨识度的一刀，不把多项读数重新串成客气总结。"
+    ],
+    "avoid": [
+      "这份群聊记录里，你几乎总能被碰见。（温吞，没落点）",
+      "接话有熟面孔，也不只盯着一处。（绕着说，没有笑点）",
+      "多半说得利落，偶尔也会展开成篇。（像工作评语）",
+      "图不少，但总有几张反复回来值班。（只给行为穿了件修辞外衣）",
+      "你用表情包构筑了独特的精神宇宙。（文艺拔高）",
+      "恭喜荣获本群话痨之王！（颁奖套话）",
+      "最高一项命中114次，发言排第2。（只是复述数据）",
+      "没人愿意理你、你没朋友、你没有原创能力。（从聊天统计攻击真实人品或关系）"
+    ]
+  }
 }

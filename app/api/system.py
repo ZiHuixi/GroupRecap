@@ -235,7 +235,14 @@ def _copy_context(request, body):
     snapshot, manifest, layout = _scene(request, str(body.get("report_id") or ""),
         body.get("template"), body["plan"], scope=body.get("scope", "group"), member=member)
     try:
-        return copy_tasks(snapshot, manifest, layout, member=member)
+        if type(body.get('content_mode', False)) is not bool:
+            raise ValueError('内容模式无效')
+        tasks = copy_tasks(snapshot, manifest, layout, member=member, content=body.get("content_mode", False))
+        if body.get('content_mode'):
+            from ..deliver import ai_images
+            resources, _ = ai_images.plan(request.app.state.paths, snapshot, [tasks], {**body, 'image_limit': 0}, request.app.state.db)
+            ai_images.hydrate(tasks, resources, request.app.state.db)
+        return tasks
     except ValueError as error:
         raise _bad(str(error)) from None
 
@@ -251,7 +258,7 @@ def ai_slots(request: Request, body: dict):
 @router.post("/ai/modules")
 def ai_modules(request: Request, body: dict):
     """Blocking provider work runs in FastAPI's thread pool, never its event loop."""
-    from ..deliver.ai import compose_module_copies, validate_config, BATCH_SIZE
+    from ..deliver.ai import validate_config, generation_tasks, BATCH_SIZE
     key = request.headers.get("X-API-Key", "").strip()
     if not key:
         raise _bad("请先在设置里填写 API Key")
@@ -265,10 +272,17 @@ def ai_modules(request: Request, body: dict):
     available = {task["id"]: task for task in _copy_context(request, body)}
     if set(ids) - set(available):
         raise _bad("部分模块已变化，请重新读取文案槽位")
-    tasks = [available[i] for i in ids]
     try:
-        copies = compose_module_copies(tasks, api_key=key, base_url=body.get("base_url", ""), model=body.get("model", ""))
+        tasks = generation_tasks(list(available.values()), ids, body.get('covered_tasks', []))
+    except ValueError as error:
+        raise _bad(str(error)) from None
+    from ..deliver import ai_cost as cost
+    from ..deliver.ai_run import execute
+    try:
+        cost.resolved_options(_database(request), body.get('cost_options'))
+    except ValueError as error:
+        raise _bad(str(error)) from None
+    try:
+        return execute(_database(request), tasks, body, key)
     except ValueError as error:
         raise _bad(str(error), 502) from None
-    return {"copies": [{"id": task["id"], "nodeId": task["nodeId"], "slotId": task["slotId"],
-                        "member": task["member"], "fingerprint": task["fingerprint"], "text": copies[task["id"]]} for task in tasks]}

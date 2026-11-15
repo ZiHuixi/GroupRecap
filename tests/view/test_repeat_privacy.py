@@ -1,0 +1,83 @@
+"""Repeated whole messages obey excerpt and identity publication controls."""
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+
+from app.declare.analysis import validate_analysis
+from app.declare.privacy import schemas_for_analysis
+from app.ingest.analysis_privacy import apply_analysis_privacy
+from app.ingest.identity import build_identity_index
+from app.ingest.privacy import PrivacyPolicy
+from app.ingest.qce import load_export
+from app.measure.analysis import AnalysisSession
+from app.view.reader import reader
+
+
+@pytest.fixture(scope="module")
+def repeated_snapshot():
+    export = load_export(str(Path("templates/_toolkit/dataset/corpus.json")))
+    snapshot = AnalysisSession(export, build_identity_index(export.messages), "synthetic").run("repeat-privacy")
+    person = snapshot["roster"][0]
+    phrase = f"{person['name']} 联系 {person['address']}，周五靠窗那桌"
+    snapshot["measures"]["meme.repeat"]["main"]["rows"] = {
+        "repeat-event": {"v": 4, "x": {"label": phrase, "members": [person["pid"]],
+            "senders": 1, "initiator": person["pid"], "ts": 1786206000000,
+            "durationSeconds": 30.0}}}
+    snapshot["measures"]["meme.repeatInitiators"]["main"]["rows"][person["pid"]] = {
+        "v": 1, "x": {"text": phrase}}
+    return snapshot, phrase
+
+
+@pytest.mark.parametrize("hidden", ["nickname", "uin"])
+def test_repeat_message_identity_is_scrubbed_without_hiding_the_message(repeated_snapshot, hidden):
+    snapshot, phrase = repeated_snapshot
+    original = snapshot["roster"][0]
+    result = apply_analysis_privacy(snapshot, PrivacyPolicy.custom([hidden]), schemas_for_analysis(snapshot))
+    validate_analysis(result)
+    expected_hidden = original["name"] if hidden == "nickname" else original["address"]
+    label = result["measures"]["meme.repeat"]["main"]["rows"]["repeat-event"]["x"]["label"]
+    assert expected_hidden not in label
+    assert "周五靠窗那桌" in label
+    projected = reader(result)["outputs"]["meme.repeat::personal"]["rows"]
+    examples = projected[result["roster"][0]["pid"]]["examples"]
+    assert examples and examples[0]["text"] == label
+    assert snapshot["measures"]["meme.repeat"]["main"]["rows"]["repeat-event"]["x"]["label"] == phrase
+
+
+def test_hiding_excerpts_removes_repeat_quotes_and_keeps_counts_and_relations(repeated_snapshot):
+    snapshot, phrase = repeated_snapshot
+    result = apply_analysis_privacy(snapshot, PrivacyPolicy.custom(["excerpts"]), schemas_for_analysis(snapshot))
+    validate_analysis(result)
+    original = snapshot["measures"]["meme.repeat"]["main"]["rows"]["repeat-event"]
+    row = result["measures"]["meme.repeat"]["main"]["rows"]["repeat-event"]
+    assert row == {"v": original["v"], "x": {k: v for k, v in original["x"].items() if k != "label"}}
+    person = snapshot["roster"][0]["pid"]
+    assert result["measures"]["meme.repeatInitiators"]["main"]["rows"][person] == {"v": 1, "x": {}}
+    projected = reader(result)["outputs"]["meme.repeat::personal"]["rows"]
+    assert all(not {"examples", "startedExamples", "followedExamples"}.intersection(row) for row in projected.values())
+
+
+def test_reader_never_regenerates_repeat_excerpts_from_unredacted_old_labels(repeated_snapshot):
+    snapshot, _ = repeated_snapshot
+    snapshot = deepcopy(snapshot)
+    snapshot["privacy"] = {"mode": "share", "hide": ["excerpts"]}
+    rows = reader(snapshot)["outputs"]["meme.repeat::personal"]["rows"]
+    assert all(not {"examples", "startedExamples", "followedExamples"}.intersection(row) for row in rows.values())
+
+
+def test_hiding_excerpts_preserves_message_counters_in_newcomers_and_forwarding(repeated_snapshot):
+    snapshot, _ = repeated_snapshot
+    result = apply_analysis_privacy(snapshot, PrivacyPolicy.custom(["excerpts"]), schemas_for_analysis(snapshot))
+    validate_analysis(result)
+    checked = set()
+    for item_id in ("life.newcomers", "social.forward", "time.rhythm", "social.isolated"):
+        for output_id, original in snapshot["measures"][item_id].items():
+            for key, cell in original.get("rows", {}).items():
+                if "messages" in cell.get("x", {}):
+                    actual = result["measures"][item_id][output_id]["rows"][key]
+                    assert actual["x"]["messages"] == cell["x"]["messages"]
+                    checked.add(item_id)
+    assert checked == {"life.newcomers", "social.forward", "time.rhythm", "social.isolated"}
+    assert any("text" in row.get("x", {}) for row in snapshot["measures"]["rec.longest"]["main"]["rows"].values())
+    assert all("text" not in row.get("x", {}) for row in result["measures"]["rec.longest"]["main"]["rows"].values())

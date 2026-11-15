@@ -76,9 +76,6 @@ _console_handler = None
 #: 取 3 秒留出余量；等不到就直接返回，由系统强杀（此时也不会丢数据）。
 _CLOSE_GRACE_SECONDS = 3.0
 
-_BANNER_RULE = "=" * 60
-
-
 def _free_port(start: int = BASE_PORT, tries: int = PORT_PROBES) -> int:
     for offset in range(tries):
         port = start + offset
@@ -126,7 +123,7 @@ def open_page(url: str, logger=None) -> bool:
 
     if logger is not None:
         if opened:
-            logger.info("已在默认浏览器打开：%s", url)
+            logger.debug("已在默认浏览器打开：%s", url)
         else:
             logger.warning("没能自动打开浏览器，请手动访问：%s", url)
     return opened
@@ -142,14 +139,9 @@ def announce(url: str, logger=None) -> str:
     text = "\n".join(
         [
             "",
-            _BANNER_RULE,
-            "  GroupReport 已经启动",
-            "",
-            "  请在浏览器里打开：",
-            "      %s" % url,
-            "",
-            "  关掉这个窗口就退出程序（数据都在这台电脑上，不联网）",
-            _BANNER_RULE,
+            "  GroupReport 已经启动 · %s" % url,
+            "  关掉这个窗口就退出程序；下方显示任务进度与结果。",
+            "  QQ 连接需在页面手动启动。",
             "",
         ]
     )
@@ -158,7 +150,7 @@ def announce(url: str, logger=None) -> str:
     except Exception:  # noqa: BLE001 - 控制台流坏掉也不该让服务起不来
         pass
     if logger is not None:
-        logger.info("访问地址：%s（关掉控制台窗口即退出）", url)
+        logger.debug("访问地址：%s（关掉控制台窗口即退出）", url)
     return text
 
 
@@ -262,7 +254,7 @@ def run(
     if not _wait_ready(url + "/api/health"):
         logger.error("服务没能在 20 秒内起来，端口 %d", bind_port)
         return 1
-    logger.info("服务已就绪：%s", url)
+    logger.debug("服务已就绪：%s", url)
 
     # 先打印地址再开浏览器：浏览器慢/失败时，用户至少立刻知道该敲什么。
     announce(url, logger)
@@ -336,7 +328,7 @@ def _start_warm_up(logger) -> None:
             from .measure.toolkit import segment
 
             seconds = segment.warm_up(set(segment.load_stopwords()))
-            logger.info("分词器预热完成，用时 %.2fs", seconds)
+            logger.debug("分词器预热完成，用时 %.2fs", seconds)
         except Exception:  # pragma: no cover - 预热失败不影响可用性
             logger.warning("分词器预热失败，第一次分析会稍慢", exc_info=True)
 

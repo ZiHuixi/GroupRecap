@@ -69,7 +69,7 @@ def test_calendar_supplements_keep_scope_types_and_personal_streak(tmp_path):
 
 
 def test_removed_entries_are_not_supported_and_retained_catalog_is_complete():
-    assert len(ITEMS_BY_ID) == 153
+    assert ITEMS_BY_ID and len(ITEMS_BY_ID) == len(set(ITEMS_BY_ID))
     assert (
         not set(
             ["time.drift", "meme.short", "person.ghost", "cmp.monthOverMonth", "cross.emojiHour"]

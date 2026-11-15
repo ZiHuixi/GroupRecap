@@ -22,14 +22,18 @@ def validate_slots(slots):
     for key, spec in slots.items():
         if not isinstance(key, str) or not SLOT_KEY.fullmatch(key) or not isinstance(spec, dict):
             raise LayoutError("AI 槽位名称或定义无效")
-        if set(spec) - {"label", "purpose", "position", "minChars", "maxChars", "inputs", "reportFields", "maxRows"}:
+        if set(spec) - {"label", "purpose", "position", "minChars", "maxChars", "targetChars", "inputs", "reportFields", "maxRows", "allowEmpty"}:
             raise LayoutError("AI 槽位包含未知字段")
+        if 'allowEmpty' in spec and type(spec['allowEmpty']) is not bool:
+            raise LayoutError('AI allowEmpty 必须为布尔值')
         for field in ("label", "purpose", "position"):
             if not isinstance(spec.get(field), str) or not spec[field].strip() or len(spec[field]) > 600:
                 raise LayoutError("AI 槽位必须声明 label / purpose / position")
         low, high = spec.get("minChars", 1), spec.get("maxChars")
         if type(low) is not int or type(high) is not int or not 1 <= low <= high <= 600:
             raise LayoutError("AI 槽位字数范围必须在 1–600 之间")
+        if 'targetChars' in spec and (type(spec['targetChars']) is not int or not low <= spec['targetChars'] <= high):
+            raise LayoutError('AI targetChars 必须在 minChars 与 maxChars 之间')
         if type(spec.get("maxRows", 12)) is not int or not 1 <= spec.get("maxRows", 12) <= 24:
             raise LayoutError("AI 摘要每组最多取 1–24 行")
         inputs = spec.get("inputs", [])
@@ -53,7 +57,17 @@ def validate_storage(value):
                 raise LayoutError("AI 文案长度或数据指纹无效")
 
 
-def fingerprint(analysis, instance, slot, *, member=""):
+def validate_style(style):
+    if not isinstance(style, dict) or set(style) - {'tone', 'examples', 'avoid'}:
+        raise LayoutError('aiStyle 只能声明 tone / examples / avoid')
+    if 'tone' in style and (not isinstance(style['tone'], str) or not 1 <= len(style['tone']) <= 600):
+        raise LayoutError('AI tone 需要 1–600 字符')
+    for key in ('examples', 'avoid'):
+        if key in style and (not isinstance(style[key], list) or len(style[key]) > 8 or any(not isinstance(s, str) or not 1 <= len(s) <= 160 for s in style[key])):
+            raise LayoutError('AI 风格示例和禁用示例最多各八条，每条 1–160 字符')
+
+
+def fingerprint(analysis, instance, slot, *, member="", style=None):
     refs = {}
     if member:
         for payload in [instance.get("payload", {}), *instance.get("inputs", {}).values()]:
@@ -62,7 +76,7 @@ def fingerprint(analysis, instance, slot, *, member=""):
                 item, output = ref.split("::")
                 refs[ref] = {"cell": analysis.get("measures", {}).get(item, {}).get(output, {}).get("rows", {}).get(member),
                              "state": analysis.get("results", {}).get(item)}
-    value = {"analysis": analysis.get("analysisId"), "member": member, "module": instance["module"],
+    value = {"copyRevision": 3, "style": style or {}, "analysis": analysis.get("analysisId"), "member": member, "module": instance["module"],
              "source": instance.get("source"), "slot": slot, "group": analysis.get("group"),
              "options": {k: v for k, v in instance["options"].items() if k != STORAGE_KEY},
              "payload": instance.get("payload"), "inputs": instance.get("inputs"), "personal": refs}
@@ -80,7 +94,7 @@ def attach_copy(manifest, analysis, module, instance, *, scope="group", member=N
     for owner in owners:
         valid = {}
         for key, spec in slots.items():
-            digest = fingerprint(analysis, instance, spec, member=owner)
+            digest = fingerprint(analysis, instance, spec, member=owner, style=manifest.get('aiStyle'))
             if owner == (member or ""):
                 fingerprints[key] = digest
             entry = saved.get(owner, {}).get(key, {})

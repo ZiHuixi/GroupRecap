@@ -21,6 +21,7 @@ import httpx
 
 from ..ingest.bundle import _sources, _messages
 from .images import MAX_SOURCE_BYTES
+from .local import read_image, occurrence_indices
 
 DEFAULTS = dict(bridgeUrl="http://127.0.0.1:40654", cacheRoots=[], rawCache="",
                 autoLocate=True, searchRoots=[], onlineAttempts=12)
@@ -152,20 +153,6 @@ class Bridge:
         # Let the user's own NapCat resolve access parameters. Never persist
         # the signed address or include it in a report/job error.
         return self.rpc("FileApi.getImageUrl", [pic])
-
-
-def read_image(path):
-    path = Path(path)
-    if not path.is_file() or path.stat().st_size > MAX_SOURCE_BYTES:
-        raise ValueError("图片文件缺失或过大")
-    data = path.read_bytes()
-    if not data:
-        raise ValueError("图片文件为空")
-    with Image.open(BytesIO(data)) as image:
-        if image.format not in {"PNG", "JPEG", "GIF", "WEBP"}:
-            raise ValueError("缓存文件不是支持的图片")
-        image.verify()
-    return data
 
 
 def references(paths, keys, cancel=None):
@@ -318,16 +305,6 @@ def linked_image(pic, roots):
     if len(matches) == 1:
         return next(iter(matches.values())), "relocated-message-cache"
     raise ValueError("旧路径无可确认的唯一原图")
-
-
-def occurrence_indices(count, limit):
-    """Recent first, then oldest and spread-out occurrences, without duplicates."""
-    if not count:
-        return []
-    positions = [count - 1, 0, count - 2, 1]
-    positions += [round(i * (count - 1) / max(1, limit - 1)) for i in range(limit)]
-    positions += list(range(count - 1, -1, -1))
-    return list(dict.fromkeys(i for i in positions if 0 <= i < count))[:limit]
 
 
 def cache_index(roots, keys, cancel=None, *, sizes=None):

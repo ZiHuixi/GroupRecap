@@ -237,13 +237,30 @@ def test_multiple_group_cards_merge_into_one_sender() -> None:
     assert sender.uin == "10031"
     assert len(sender.group_cards) == 6
     assert set(sender.group_cards) == set(cards)
-    # aliases = 群名片 + 昵称 + 备注 + name，去重后 7 个（6 张名片 + 1 个昵称）
+    # Public aliases include the six group cards and QQ nickname, never personal remarks.
     assert "合成成员" in sender.aliases
     for card in cards:
         assert card in sender.aliases
     assert sender.display_name in cards  # 展示名必须是某张真实群名片
     assert identity.merged_keys == ("10031",)
     assert identity.raw_multi_card_uins == ("10031",)
+
+
+def test_exporter_private_remark_is_not_a_public_alias_or_display_name():
+    rows = [
+        msg(msg_id="remark-card", seq=1, ts=TS_2026_10_27_0600Z,
+            sender=user("76543", "家人专用备注", nickname="QQ昵称", group_card="群名片",
+                         remark="家人专用备注"), elements=[text_element("hi")]),
+        msg(msg_id="remark-nick", seq=2, ts=TS_2026_10_27_0600Z + 1000,
+            sender=user("76543", "家人专用备注", nickname="QQ昵称", remark="家人专用备注"),
+            elements=[text_element("again")]),
+    ]
+    _, identity = build(rows)
+    sender = identity.senders["76543"]
+    assert sender.display_name == "群名片"
+    assert sender.aliases == ("群名片", "QQ昵称")
+    assert "家人专用备注" not in sender.aliases
+    assert identity.renamed_nicknames == ()
 
 
 def test_same_uin_different_uid_still_one_person() -> None:
@@ -607,3 +624,20 @@ def test_limit_truncates_messages(tmp_path: Path) -> None:
     ]
     export = load_export(str(write_export(tmp_path, messages)), limit=3)
     assert len(export.messages) == 3
+
+
+def test_exporter_private_remark_is_not_a_public_alias_or_display_name():
+    rows = [
+        msg(msg_id="remark-card", seq=1, ts=TS_2026_10_27_0600Z,
+            sender=user("76543", "家人专用备注", nickname="QQ昵称", group_card="群名片",
+                         remark="家人专用备注"), elements=[text_element("hi")]),
+        msg(msg_id="remark-nick", seq=2, ts=TS_2026_10_27_0600Z + 1000,
+            sender=user("76543", "家人专用备注", nickname="QQ昵称", remark="家人专用备注"),
+            elements=[text_element("again")]),
+    ]
+    _, identity = build(rows)
+    sender = identity.senders["76543"]
+    assert sender.display_name == "群名片"
+    assert sender.aliases == ("群名片", "QQ昵称")
+    assert "家人专用备注" not in sender.aliases
+    assert identity.renamed_nicknames == ()

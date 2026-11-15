@@ -9467,7 +9467,7 @@
 
 ## 104 · meme.hot · 梗榜
 
-本项计算：长梗通道先清URL/长ASCII，再归一正文（NFKC、去emoji/标点、小写、去部分尾词），从整句和相邻多token串产候选。统计次数n、人数U、跨度h、出现天数D、整句/句尾份额与凝固度；评分=log2(1+n)×log2(1+U)×[1+log2(1+h)/4+log2(1+D)/4]×固定度²，再做子串抑制及模板/接龙/通用短语/梗/长尾规则分类。本项仅保留梗/通用短语，群级v是次数（不是评分）；个人原正文子串匹配取最常候选的消息命中数。 短候选也是统一候选输入；共享质量筛选并按原文去重，取消独立短梗产品项。
+本项计算：长梗通道先清URL/长ASCII，再归一正文（NFKC、去emoji/标点、小写、去部分尾词），从整句和相邻多token串产候选。统计次数n、人数U、跨度h、出现天数D、整句/句尾份额与凝固度；评分=log2(1+n)×log2(1+U)×[1+log2(1+h)/4+log2(1+D)/4]×固定度²，再做子串抑制及模板/接龙/通用短语/梗/长尾规则分类。本项仅保留梗/通用短语，群级v是次数（不是评分）；个人原正文子串匹配取最常候选的消息命中数，同时提供命中最多的八个候选及各自消息命中数。 短候选也是统一候选输入；共享质量筛选并按原文去重，取消独立短梗产品项。
 
 共享数据：`meme_facts`；指标：`culture.memes`；指标读数单位：次/段。
 
@@ -9560,7 +9560,41 @@
         "d": "不",
         "x": {
           "text": "不",
-          "candidates": 129
+          "candidates": 129,
+          "top": [
+            {
+              "text": "不",
+              "count": 28
+            },
+            {
+              "text": "好",
+              "count": 28
+            },
+            {
+              "text": "真",
+              "count": 25
+            },
+            {
+              "text": "这本",
+              "count": 25
+            },
+            {
+              "text": "绝版书",
+              "count": 24
+            },
+            {
+              "text": "段",
+              "count": 21
+            },
+            {
+              "text": "人",
+              "count": 20
+            },
+            {
+              "text": "看",
+              "count": 18
+            }
+          ]
         }
       }
     }
@@ -9582,7 +9616,7 @@
 
 可调参数：`repeat.window_seconds`、`repeat.max_skipped`、`repeat.min_chars`、`repeat.max_chars`、`repeat.min_event_count`。
 
-指标实现：[app/measure/metric_culture.py:54](../app/measure/metric_culture.py#L54)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_culture.py:56](../app/measure/metric_culture.py#L56)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -14368,7 +14402,7 @@
 
 可调参数：`repeat.window_seconds`、`repeat.max_skipped`、`repeat.min_chars`、`repeat.max_chars`、`repeat.min_event_count`。
 
-指标实现：[app/measure/metric_culture.py:54](../app/measure/metric_culture.py#L54)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_culture.py:56](../app/measure/metric_culture.py#L56)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -14405,7 +14439,7 @@
 
 可调参数：`repeat.window_seconds`、`repeat.max_skipped`、`repeat.min_chars`、`repeat.max_chars`、`repeat.min_event_count`。
 
-指标实现：[app/measure/metric_culture.py:54](../app/measure/metric_culture.py#L54)；配方声明：[recipes.py](../app/declare/recipes.py)。
+指标实现：[app/measure/metric_culture.py:56](../app/measure/metric_culture.py#L56)；配方声明：[recipes.py](../app/declare/recipes.py)。
 
 合成输出节选（每个具名输出各取一行；完整数据请用 catalog）：
 
@@ -15389,7 +15423,7 @@
 
 ## 125 · rec.longest · 最长一条
 
-本项计算：遍历正文长度取全群最大，写时间和摘录；个人v为自己的最大消息长度，不是总字数。
+本项计算：遍历正文长度取全群最大，写时间和摘录；个人v为自己的最大消息长度，不是总字数；附个人原文（最多12000字符）与明确的truncated标记。
 
 共享数据：`message_facts`；指标：`message.records`；指标读数单位：字/人/次。
 
@@ -15576,7 +15610,9 @@
         "d": "377 字 · 06-15 22:00",
         "x": {
           "chars": 377,
-          "ts": 1781532000000
+          "ts": 1781532000000,
+          "text": "今天重读第三遍，终于明白作者为什么要把第一章写成那样。表面上是写一个人的一天，其实是在给整本书定调子：所有后来发生的事情，在这一天里都已经埋好了种子，只是当时的读者和当时的主人公都不知道。这种写法最狠的地方在于，它不靠悬念吊着你，它靠的是「你已经知道结局但还是要看一遍过程」的那种宿命感。我上一次有这种感觉是读《百年孤独》的最后一章，你知道那个家族要完，但你还是要一页一页看着它完。后来我又想起《白鲸》的开头，那种把一个行业写成宇宙的写法，其实是同一路数的野心：作者不是要讲一个故事，他是要你记住一种呼吸的节奏。我们读书会读到现在，最常吵的就是这一点：有人觉得这是炫技，有人觉得这就是文学本来的样子。我倾向于后者。因为真正的好句子不是把话说清楚，而是让你在读完之后，忽然听见自己心里的回声。这本书做到了。所以哪怕第三卷慢得像在泥里走，我还是愿意跟着走完。",
+          "truncated": false
         }
       }
     }

@@ -156,7 +156,31 @@ def _qa_role(metric, ctx, out) -> None:
     )
 
 
+def _newcomers(metric, ctx, out):
+    people = metric["people"]
+    all_messages = sum(row["messages"] for row in people.values())
+    active = sum(row["messages"] > 0 for row in people.values())
+    total_events = sum(row["events"] for row in people.values())
+    out.group("main", ".", v=len(people), x={
+        "events": total_events,
+        "activePeople": active,
+        "silentPeople": len(people) - active,
+        "messages": all_messages,
+        "activeShare": active / len(people) if people else 0.0,
+        "knownPeople": len(people),
+        "unresolvedPeople": metric["unresolvedEvents"],
+    }, state="ok" if people else "not_applicable")
+    out.facts("main", note="仅统计有结构化目标身份的加群事件；首次出现不等于入群，入群不等于首次入群。")
+    for pid, row in sorted(people.items(), key=lambda pair: ctx.sort_key(pair[0])):
+        out.person("people", pid, v=row["messages"], n=row["messages"],
+                   d="%d 条 · %d 天活跃" % (row["messages"], row["days"]),
+                   x={key: row[key] for key in ("joined", "joinTs", "days", "events")})
+    out.facts("people", note="发言数只计最早可证实入群事件之后的消息；无发言成员仍计入群级人数。")
+
+
 def history_recipe(op, metric, ctx, out):
+    if op == "newcomers":
+        return _newcomers(metric, ctx, out)
     {"necro": _necro, "types": _types, "system": _system, "recall": _recall, "qaRole": _qa_role}[
         op
     ](metric, ctx, out)

@@ -75,3 +75,18 @@ def test_build_cli_defaults_to_console(monkeypatch):
 
         build.main(["--no-zip", "--keep", "--windowed"])
         assert seen == [False, True]
+
+
+def test_zip_excludes_used_deployment_data(tmp_path, monkeypatch):
+    import zipfile
+    monkeypatch.setattr(build, 'DIST', tmp_path)
+    root = tmp_path / build.NAME
+    (root / 'data' / 'napcat').mkdir(parents=True)
+    (root / 'data' / 'napcat' / 'connection.json').write_text('synthetic secret')
+    (root / 'data' / 'history.json').write_text('synthetic private messages')
+    (root / 'GroupReport.exe').write_bytes(b'synthetic executable')
+    (root / 'napcat-runtime').mkdir()
+    (root / 'napcat-runtime' / 'distribution.json').write_text('{}')
+    with zipfile.ZipFile(build.make_zip('test')) as archive:
+        names = archive.namelist()
+        assert names == ['GroupReport/GroupReport.exe', 'GroupReport/napcat-runtime/distribution.json']

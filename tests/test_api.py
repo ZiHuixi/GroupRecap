@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from app.server import create_app
 from app.infra import lifecycle
+from app.declare.registry import ITEMS_BY_ID
 
 @pytest.fixture
 def api(tmp_path):
@@ -14,7 +15,7 @@ def api(tmp_path):
 
 def test_directory_and_settings_use_declared_catalog(api):
     catalog = api.client.get("/api/blocks").json()
-    assert len(catalog["items"]) == 153
+    assert len(catalog["items"]) == len(ITEMS_BY_ID)
     assert all(row["outputs"] for row in catalog["items"])
     params = api.client.get("/api/params").json()
     assert params["groups"] and params["defaults"]

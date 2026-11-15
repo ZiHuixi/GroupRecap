@@ -30,10 +30,10 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
+from .text_clean import strip_urls
+
 # ------------------------------------------------------------------ 正则与常量
 
-#: URL 先剥掉：真人会发淘宝/森空岛邀请，不剥的话 https 会顶到榜首。
-URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.I)
 #: 长串 ASCII（下载链接、哈希）连字都算不上，直接空白化。
 ASCII_RUN_RE = re.compile(r"[A-Za-z0-9_\-./:?=&%#+~]{12,}")
 #: emoji 区间（聚类时全部剥掉，避免「同一个梗配不同表情」被拆成多簇）。
@@ -58,7 +58,7 @@ GAME_INVITE_RE = re.compile(r"邀请你加入.{0,12}(绝境|险境|模拟)|返�
 
 def clean_text(text: str) -> str:
     """剥 URL 与长 ASCII 串，为归一化做准备（不改动中文正文）。"""
-    return ASCII_RUN_RE.sub(" ", URL_RE.sub(" ", text or ""))
+    return ASCII_RUN_RE.sub(" ", strip_urls(text))
 
 
 def normalize_text(text: str) -> str:

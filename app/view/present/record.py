@@ -4,6 +4,14 @@ from .stat import present as scalar
 
 def present(measure, output, roster=(), rule=None, ops=None):
     payload = scalar(measure, output, roster, rule, ops)
+    candidate_limit = output.format.get("candidateLimit")
+    if candidate_limit and "candidates" in payload:
+        candidates = payload["candidates"]
+        payload["candidateCount"] = len(candidates)
+        payload["candidates"] = sorted(
+            candidates,
+            key=lambda row: (-row["z"], -row["count"], row["word"], row["day"]),
+        )[:candidate_limit]
     members = {row["pid"]: row for row in roster}
     if "pid" in payload:
         payload["who"] = members.get(payload["pid"], {}).get("name", payload["pid"])

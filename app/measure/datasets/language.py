@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from ..context import cjk_count, is_punct_only, abbrevs, emoji_position, date_label, local_day
 from ..toolkit.topic_labels import POSITIVE_WORDS, NEGATIVE_WORDS
 from .frozen import freeze
+from ..toolkit.text_clean import strip_urls
 
 PUNCT_FEATURES = (
     "，",
@@ -50,10 +51,12 @@ class LanguageDataset:
     personal_sentiment: object
     personal_rows: object
     first_last: object
+    excluded_words: tuple = ()
 
     @classmethod
     def build(cls, messages, identity, tokens=None):
         token_rows = iter(tokens.tokens) if tokens else None
+        lexical_rows = iter(tokens.texts) if tokens else None
         profiles, content_profiles = defaultdict(Counter), defaultdict(Counter)
         cjk, token_count, punct_only, abbreviations, positions, text_lengths = (
             Counter() for _ in range(6)
@@ -77,10 +80,12 @@ class LanguageDataset:
             text = message.text
             items = tuple(next(token_rows)) if token_rows is not None else ()
             month = date_label(day)[:7]
-            row = pid, day, text, items
+            lexical = next(lexical_rows) if lexical_rows is not None else strip_urls(text)
+            row = pid, day, lexical, items
             rows.append(row)
-            for word in abbrevs(text):
-                abbreviations[word] += 1
+            for word in abbrevs(lexical):
+                if tokens is None or not tokens.segmenter.excludes(word):
+                    abbreviations[word] += 1
             if position := emoji_position(text):
                 positions[position] += 1
                 if pid:
@@ -138,4 +143,5 @@ class LanguageDataset:
                     first_last,
                 )
             ),
+            excluded_words=tuple(tokens.segmenter.excluded_words) if tokens else (),
         )

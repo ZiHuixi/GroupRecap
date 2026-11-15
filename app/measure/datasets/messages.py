@@ -51,7 +51,7 @@ class MessageDataset:
         longest, personal_longest, visual = None, {}, Counter()
         second_people, minute_people = defaultdict(set), defaultdict(set)
         ids = {m.message_id: i for i, m in enumerate(messages) if m.message_id}
-        flags = {"forwards": Counter(), "links": Counter()}
+        flags = {key: Counter() for key in ("forwards", "forward_messages", "forward_contained", "forward_unknown", "links")}
         last = {}
         for index, (message, row) in enumerate(zip(messages, rows)):
             pid, ts, length, text, images = row
@@ -66,6 +66,9 @@ class MessageDataset:
                     particles[body[-1]] += 1
             if pid:
                 flags["forwards"][pid] += message.forward_count
+                flags["forward_messages"][pid] += int(message.forward_count > 0)
+                flags["forward_contained"][pid] += message.forward_message_count
+                flags["forward_unknown"][pid] += message.forward_unknown_count
                 flags["links"][pid] += bool(message.has_link)
                 count[pid] += 1
                 chars[pid] += length

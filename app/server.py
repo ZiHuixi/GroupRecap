@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 from pathlib import Path
 from typing import Optional
@@ -30,7 +31,17 @@ from .api.system import RESERVED_PREFIXES, router as api_router
 from .api.analysis import router as analysis_router
 from .api.plans import router as plans_router
 from .api.members import router as members_router
+from .api.ai_cost import router as ai_cost_router
+from .api.ai_batch import router as ai_batch_router
+from .api.ai_jobs import router as ai_jobs_router
+from .api.ai_manual import router as ai_manual_router
+from .deliver.ai_jobs import Jobs as AiCopyJobs
 from .api.media import router as media_router
+from .api.napcat import router as napcat_router
+from .napcat.runtime import Runtime, error_message as napcat_error_message
+from .napcat.history import Tasks
+from contextlib import asynccontextmanager
+from starlette.concurrency import run_in_threadpool
 from .infra import db as db_module
 from .infra import log as log_module
 from .infra import paths as paths_module
@@ -48,12 +59,36 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
     database = db_module.init(data_paths.db)
     database.initialize()
 
-    app = FastAPI(title="GroupReport", version=__version__, docs_url=None, redoc_url=None)
+    runtime = Runtime(data_paths)
+    history_tasks = Tasks(runtime)
+    ai_copy_jobs = AiCopyJobs(database, data_paths)
+    @asynccontextmanager
+    async def lifespan(app):
+        bundled = paths_module.program_dir() / 'napcat-runtime'
+        if not runtime.configured() and bundled.is_dir():
+            try:
+                await run_in_threadpool(runtime.prepare, bundled)
+            except (OSError, ValueError) as error:
+                logging.getLogger(__name__).exception('Bundled NapCat preparation failed')
+                runtime.error = napcat_error_message(error)
+        # Preparing bundled files must not launch QQ. Only /api/napcat/start
+        # starts the managed runtime after the user clicks Start connection.
+        try:
+            yield
+        finally:
+            await run_in_threadpool(ai_copy_jobs.close)
+            await run_in_threadpool(history_tasks.close)
+            await run_in_threadpool(runtime.close)
+
+    app = FastAPI(title="GroupReport", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
     #: 本 app 自己的数据目录与数据库；接口层优先用它（见 api/system.py 的 _paths）
     app.state.paths = data_paths
     app.state.db = database
+    app.state.ai_copy_jobs = ai_copy_jobs
     app.state.analysis_jobs = JobRegistry()
     app.state.media_jobs = JobRegistry()
+    app.state.napcat = runtime
+    app.state.napcat_tasks = history_tasks
     app.state.analysis_input_lock = threading.RLock()
 
     #: 报告体与分析项都是几 MB 的 JSON，个人切片（2000 人）也有几百 KB。
@@ -72,7 +107,12 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
     app.include_router(analysis_router)
     app.include_router(plans_router)
     app.include_router(members_router)
+    app.include_router(ai_cost_router)
+    app.include_router(ai_batch_router)
+    app.include_router(ai_jobs_router)
+    app.include_router(ai_manual_router)
     app.include_router(media_router)
+    app.include_router(napcat_router)
 
     dist = _web_dist()
     if dist is not None:

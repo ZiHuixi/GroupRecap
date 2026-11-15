@@ -72,7 +72,7 @@ class Sender:
     """身份归并后的一个人。
 
     key 是归并主键：真实 uin 优先，否则 uid:<uid>，否则 unknown。
-    aliases 依次是群名片 / 昵称 / 备注 / 其余出现过的 name（去重、保序）。
+    aliases 只包含群名片、昵称及非私人备注的导出名称（去重、保序）。
     """
 
     key: str
@@ -198,6 +198,10 @@ class NormalizedMessage:
     market_face_count: int = 0
     forward_count: int = 0
     forward_message_count: int = 0
+    #: 合并转发中未提供内含消息数量的份数；不能把未知内含量当成零。
+    forward_unknown_count: int = 0
+    #: 仅来自系统结构化入群证据的目标身份，绝不由首次发言推断。
+    joined_members: Tuple[SenderRef, ...] = ()
     card_title: str = ""
     #: 卡片链接（json 卡片才有），用于「链接域名」「卡片来源」两类分析项。
     card_url: str = ""

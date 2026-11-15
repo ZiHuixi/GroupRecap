@@ -127,6 +127,11 @@ def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", mem
     for key in overrides:
         if key not in used:
             issues.append({"where": key, "code": "unused_override", "message": "没有找到唯一的节点；重复模块组请使用完整节点标识"})
+    if scope == 'person' and member is not None and any(it.get('personalWhen') for sc in scenes for it in sc['modules']):
+        from .visibility import scene_ids
+        from ..view.reader import reader
+        allowed = set(scene_ids({'scenes': scenes}, reader(analysis, member=member), member))
+        scenes = [sc for sc in scenes if sc['id'] in allowed]
     annotate(scenes)
     assign(scenes, manifest)
     for index, scene in enumerate(scenes):

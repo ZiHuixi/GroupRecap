@@ -16,7 +16,8 @@ from fastapi.testclient import TestClient
 from app.infra import analysis_store
 from app.server import create_app
 from app.measure.analysis import AnalysisSession
-from tests._helpers import site_scripts, leaderboard_fixture, write_export
+from app.declare.registry import ITEMS_BY_ID, PERSON_OUTPUTS
+from tests._helpers import site_scripts, leaderboard_fixture, write_export, confirm_text_review
 
 
 def test_upload_reanalysis_and_read_views(tmp_path):
@@ -30,7 +31,7 @@ def test_upload_reanalysis_and_read_views(tmp_path):
         first = response.json()
         first_id = first["analysisId"]
         assert "version" not in first
-        assert len(first["results"]) == 153
+        assert len(first["results"]) == len(ITEMS_BY_ID)
         assert all(value["status"] == "ok" for value in first["results"].values())
         assert (root / "analyses" / (first_id + ".json")).exists()
         assert not list((root / "reports").glob("*.json"))
@@ -55,7 +56,7 @@ def test_upload_reanalysis_and_read_views(tmp_path):
         assert person.status_code == 200
         person_view = person.json()
         assert "main" in person_view["cells"]["msg.count"]
-        assert len(person_view["items"]) == 121
+        assert len(person_view["items"]) == len(PERSON_OUTPUTS)
         assert person_view["items"][0]["itemId"] == "time.rhythm"
         assert all({"itemId", "outputId", "domainName", "sort", "minN"} <= set(row)
                    for row in person_view["items"])
@@ -157,7 +158,7 @@ def test_privacy_is_published_before_return_and_survives_reanalysis(tmp_path, mo
     app = create_app(str(root))
     with TestClient(app) as client:
         first_response = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)}, data={
-            "privacy": json.dumps({"mode": mode}),
+            "privacy": json.dumps({"mode": mode, "hide": ["uin", "nickname"]}),
             "input_settings": json.dumps({"filters": {"exclude_uins": ["10003"]}})})
         assert first_response.status_code == 200, first_response.text
         first = first_response.json()
@@ -209,6 +210,7 @@ def test_exports_are_tracked_and_privacy_is_part_of_their_identity(tmp_path):
         snapshot = response.json()
         analysis_id = snapshot["analysisId"]
         exports = []
+        confirm_text_review(client, analysis_id)
         for privacy in ("private", "public", "public"):
             response = client.post(f"/api/analysis/{analysis_id}/exports", json={"privacy": {"mode": privacy}})
             assert response.status_code == 200, response.text
@@ -251,6 +253,7 @@ def test_editor_preview_finalize_and_exports_do_not_write_derived_facts(tmp_path
         instance = layout.json()["scenes"][0]["modules"][0]
         assert instance["prim"] == "rank"
         assert instance["outline"]["count"] == 1
+        confirm_text_review(client, analysis_id)
         response = client.post(f"/api/analysis/{analysis_id}/exports", json={})
         assert response.status_code == 200, response.text
         html = client.get(f"/api/analysis/{analysis_id}/html")
@@ -317,6 +320,7 @@ def test_avatar_resources_follow_privacy_reanalysis_export_and_retention(tmp_pat
         assert client.delete(f"/api/analysis/{analysis_id}").json()["inputRetained"]
         if resources:
             assert client.get(f"/api/analysis/{child_id}/assets/{next(iter(resources))}").status_code == 200
+        confirm_text_review(client, child_id)
         exported = client.post(f"/api/analysis/{child_id}/exports", json={"privacy": {"mode": "public"}})
         assert exported.status_code == 200, exported.text
         assert "data:image/webp;base64," not in site_scripts(exported.json()["path"])
@@ -420,6 +424,7 @@ def test_deletion_preserves_shared_input_until_the_last_snapshot_is_removed(tmp_
         first_id = first["analysisId"]
         second = client.post(f"/api/analysis/{first_id}/reanalyze", json={"changes": {}}).json()
         second_id = second["analysisId"]
+        confirm_text_review(client, first_id)
         exported = client.post(f"/api/analysis/{first_id}/exports", json={}).json()
         original_input = root / "uploads" / (first_id + ".json")
         assert app.state.db.analysis_input_references(first_id) == 2
@@ -485,7 +490,7 @@ def test_member_addressing_uses_one_personal_contract_and_local_dictionary_seeds
             card = client.get(f'/api/analysis/{analysis_id}/members/{target["address"]}')
             assert card.status_code == 200, card.text
             view = card.json()
-            assert view["person"]["pid"] == target["pid"] and len(view["items"]) == 121
+            assert view["person"]["pid"] == target["pid"] and len(view["items"]) == len(PERSON_OUTPUTS)
             assert view["cells"]["msg.count"]["main"]["v"] == member["messages"]
             lookup = client.post(f"/api/analysis/{analysis_id}/members/lookup", json={"uin": member["address"]})
             assert lookup.status_code == (400 if mode == "key" else 200)

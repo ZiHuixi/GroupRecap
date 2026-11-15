@@ -80,6 +80,9 @@ def render_bundle(request, snapshot, manifest, layout, *, preview=False, full_pl
 def manifest(request: Request, analysis_id: str, body: dict = Body(...)):
     snapshot, group, personal = layouts(request, analysis_id, body)
     result = store.selection(request.app.state.paths, snapshot, group, personal)
+    from ..ingest.napcat import is_native
+    source = analysis_store.analysis_path(request.app.state.paths.uploads, snapshot['provenance'].get('uploadId', analysis_id))
+    result['acquisitionSource'] = 'napcat' if is_native(source) else 'qce'
     active = active_job(request, analysis_id)
     result["activeJob"] = active.analysis_id if active else None
     return result
@@ -124,7 +127,7 @@ def fetch(request: Request, analysis_id: str, body: dict = Body(...)):
         request.app.state.paths.uploads, snapshot["provenance"].get("uploadId", analysis_id)
     )
     if not input_path.is_file():
-        raise HTTPException(424, "缺少原始导出，无法定位 QCE 消息；请重新上传")
+        raise HTTPException(424, "缺少原始聊天文件，无法定位消息；请重新获取或上传")
     job_id = "media-" + uuid.uuid4().hex
 
     def work(job):

@@ -9,12 +9,17 @@ from app.declare.avatars import remote_avatar
 from app.declare.analysis import validate_analysis
 from app.view.addressing import addressed
 from app.server import create_app
-from tests._helpers import leaderboard_fixture, write_export, site_scripts
+from tests._helpers import leaderboard_fixture, write_export, site_scripts, confirm_text_review
 
 
 @pytest.mark.parametrize('source', ['api', 'auto'])
-def test_remote_avatars_survive_reanalysis_and_export_without_download(tmp_path, monkeypatch, source):
+def test_remote_avatars_stay_remote_except_explicit_poster_assets(tmp_path, monkeypatch, source):
     monkeypatch.setattr('urllib.request.urlopen', lambda *a, **k: pytest.fail('Server must not download API avatars'))
+    prepared = []
+    def poster_avatar(url):
+        prepared.append(url)
+        return 'data:image/webp;base64,YXZhdGFy'
+    monkeypatch.setattr('app.deliver.raster_avatars.fetch_avatar', poster_avatar)
     folder = tmp_path / 'source'
     folder.mkdir()
     raw = write_export(folder, leaderboard_fixture()).read_bytes()
@@ -31,20 +36,31 @@ def test_remote_avatars_survive_reanalysis_and_export_without_download(tmp_path,
         child = client.post(f'/api/analysis/{identity}/reanalyze', json={'changes': {'time.night': {'night.start_hour': 1}}})
         assert child.status_code == 200, child.text
         assert [r['avatarUrl'] for r in child.json()['roster']] == [r['avatarUrl'] for r in snapshot['roster']]
+        assert not prepared  # Analysis/reanalysis still only publish remote URLs.
+        confirm_text_review(client, identity)
         result = client.post(f'/api/analysis/{identity}/exports', json={})
         assert result.status_code == 200, result.text
         code = site_scripts(result.json()['path'])
         data = json.loads(re.search(r'window\.__REPORT_DATA__ = (.*?);\n', code).group(1))
         assert data['avatars'] == {row['pid']: row['avatarUrl'] for row in snapshot['roster']}
+        assert 0 < len(data['media']['rasterAvatars']) <= len(snapshot['roster'])
         import zipfile
         with zipfile.ZipFile(result.json()['path']) as archive:
             # Theme illustrations may be bundled; remote user avatars never are.
             assert not any(name.endswith('.webp') for name in archive.namelist())
-        for mode in ['share', 'public']:
-            hidden = client.post(f'/api/analysis/{identity}/exports', json={'privacy': {'mode': mode}})
+        shared = client.post(f'/api/analysis/{identity}/exports', json={'privacy': {'mode': 'share'}})
+        assert shared.status_code == 200, shared.text
+        shared_data = json.loads(re.search(r'window\.__REPORT_DATA__ = (.*?);\n', site_scripts(shared.json()['path'])).group(1))
+        assert shared_data['avatars'] == data['avatars']
+        assert shared_data['media']['rasterAvatars']
+        requested = len(prepared)
+        for privacy in [{'mode': 'share', 'hide': ['uin', 'avatar']}, {'mode': 'public'}]:
+            hidden = client.post(f'/api/analysis/{identity}/exports', json={'privacy': privacy})
             assert hidden.status_code == 200, hidden.text
             delivered = json.loads(re.search(r'window\.__REPORT_DATA__ = (.*?);\n', site_scripts(hidden.json()['path'])).group(1))
             assert not delivered['avatars'] and all('avatarUrl' not in row for row in delivered['roster'])
+            assert not delivered['media'].get('rasterAvatars')
+            assert len(prepared) == requested
         # Both anonymous member views must strip URLs which disclose the account.
         for address in ['key', 'hmac']:
             anonymous = addressed(snapshot, address=address, hmac_key='local-secret')

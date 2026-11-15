@@ -52,6 +52,13 @@ def _dedupe(values: Iterable[str]) -> Tuple[str, ...]:
     return tuple(seen)
 
 
+def public_names(ref: SenderRef) -> Tuple[str, ...]:
+    """QCE name may be the exporter's private remark; never publish that alias."""
+    card, nick, name, remark = ((value or "").strip() for value in
+                                (ref.group_card, ref.nickname, ref.name, ref.remark))
+    return _dedupe((card, nick, name if name != remark or name in (card, nick) else ""))
+
+
 def _key_for(uin: str, uid: str) -> str:
     if uin:
         return uin
@@ -99,7 +106,7 @@ class IdentityIndex:
         uid = (ref.uid or "").strip()
         uin = _norm(ref.uin) or self.uid_to_uin.get(uid, "")
         if not uin:
-            for candidate in (ref.group_card, ref.name, ref.nickname):
+            for candidate in public_names(ref):
                 text = (candidate or "").strip()
                 if text:
                     resolved = self.name_to_uin.get(text, "")
@@ -150,13 +157,17 @@ class IdentityIndex:
 def build_identity_index(messages: Sequence[NormalizedMessage]) -> IdentityIndex:
     """三遍扫描完成归并，见模块 docstring。"""
 
+    # Structured event endpoints include members who never spoke. They belong
+    # to the identity universe, but must not inflate any sender message count.
+    refs = [(message.sender, True) for message in messages]
+    refs.extend((target, False) for message in messages for target in message.joined_members)
+
     # ---- pass 1: uid -> 真实 uin（取出现次数最多的那个） ----
     uid_uin_counter: Dict[str, Counter] = defaultdict(Counter)
     null_uin_messages = 0
     no_identity_messages = 0
 
-    for message in messages:
-        ref = message.sender
+    for ref, count_sender in refs:
         uin = _norm(ref.uin)
         uid = (ref.uid or "").strip()
         if ref.uin is not None and not uin:
@@ -172,12 +183,11 @@ def build_identity_index(messages: Sequence[NormalizedMessage]) -> IdentityIndex
 
     # ---- pass 2: name -> 唯一真实 uin ----
     name_candidates: Dict[str, set] = defaultdict(set)
-    for message in messages:
-        ref = message.sender
+    for ref, count_sender in refs:
         uin = _norm(ref.uin) or uid_to_uin.get((ref.uid or "").strip(), "")
         if not uin:
             continue
-        for candidate in (ref.group_card, ref.name, ref.nickname):
+        for candidate in public_names(ref):
             text = (candidate or "").strip()
             if text:
                 name_candidates[text].add(uin)
@@ -199,12 +209,11 @@ def build_identity_index(messages: Sequence[NormalizedMessage]) -> IdentityIndex
     name_backfilled = 0
     raw_card_map: Dict[str, set] = defaultdict(set)
 
-    for message in messages:
-        ref: SenderRef = message.sender
+    for ref, count_sender in refs:
         raw_uid = (ref.uid or "").strip()
         uin = _norm(ref.uin) or uid_to_uin.get(raw_uid, "")
         if not uin:
-            for candidate in (ref.group_card, ref.name, ref.nickname):
+            for candidate in public_names(ref):
                 text = (candidate or "").strip()
                 if text:
                     resolved = name_to_uin.get(text, "")
@@ -213,7 +222,7 @@ def build_identity_index(messages: Sequence[NormalizedMessage]) -> IdentityIndex
                         name_backfilled += 1
                         break
         key = _key_for(uin, raw_uid)
-        counts[key] += 1
+        counts[key] += int(count_sender)
         if raw_uid and key not in uid_of_key:
             uid_of_key[key] = raw_uid
         if uin:
@@ -227,7 +236,7 @@ def build_identity_index(messages: Sequence[NormalizedMessage]) -> IdentityIndex
             nicknames[key].append(ref.nickname.strip())
         if ref.remark:
             remarks[key].append(ref.remark.strip())
-        if ref.name:
+        if ref.name and ref.name.strip() in public_names(ref):
             names[key].append(ref.name.strip())
             name_counter[key][ref.name.strip()] += 1
         if ref.group_card:
@@ -239,7 +248,7 @@ def build_identity_index(messages: Sequence[NormalizedMessage]) -> IdentityIndex
         nicks = _dedupe(nicknames[key])
         rems = _dedupe(remarks[key])
         other_names = _dedupe(names[key])
-        aliases = _dedupe(list(cards) + list(nicks) + list(rems) + list(other_names))
+        aliases = _dedupe(list(cards) + list(nicks) + list(other_names))
         display = _pick_display_name(
             cards, card_counter[key], _dedupe(names[key]), name_counter[key], nicks, rems, key
         )
@@ -266,7 +275,7 @@ def build_identity_index(messages: Sequence[NormalizedMessage]) -> IdentityIndex
         senders=senders,
         uid_to_uin=uid_to_uin,
         name_to_uin=name_to_uin,
-        uid_to_key={uid: _key_for(uid_to_uin.get(uid, ""), uid) for uid in uid_uin_counter},
+        uid_to_key={uid: key for key, uid in uid_of_key.items()},
         uin_to_key=uin_to_key,
         merged_keys=merged,
         raw_multi_card_uins=raw_multi,
@@ -290,23 +299,19 @@ def _pick_display_name(
 
     1. 出现次数最多的群名片（同票取最后出现的）—— 年度报告里「他在这个群
        最常用的名字」比「最后一次改名」更有代表性
-    2. 出现次数最多的 sender.name —— preferGroupMemberName 下 name 就是群名片，
-       两者 54177 条完全一致；没有 groupCard 的 26839 条里 name 仍有值
-    3. 昵称
-    4. 备注
-    5. uin:<uin> / uid:<uid> / unknown
+    2. QQ 昵称
+    3. 已排除导出者私人备注的 sender.name
+    4. uin / uid:<uid> / unknown。私人备注不作为公开展示名或别名。
     """
 
     if cards:
         order = {name: index for index, name in enumerate(cards)}
         return max(cards, key=lambda name: (card_counts[name], order[name]))
+    if nicknames:
+        return nicknames[-1]
     if names:
         order = {name: index for index, name in enumerate(names)}
         return max(names, key=lambda name: (name_counts[name], order[name]))
-    if nicknames:
-        return nicknames[-1]
-    if remarks:
-        return remarks[-1]
     return key
 
 

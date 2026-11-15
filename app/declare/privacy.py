@@ -45,7 +45,8 @@ class PrivacySchema:
 def schema_for(item_id, output):
     overrides = {
         "word.pairs": (("a", "content"), ("b", "content")),
-        "meme.repeat": (("initiator", "person_ref"), ("initiatorName", "person_name"), ("members", "person_ref")),
+        "meme.repeat": (("label", "excerpt"), ("initiator", "person_ref"), ("initiatorName", "person_name"), ("members", "person_ref")),
+        "meme.repeatInitiators": (("text", "excerpt"),),
         "pack.top": (("members", "person_ref"), ("first_pid", "person_ref")),
         "emoji.top": (("members", "person_ref"),),
         "person.twin": (("referencePeople", "person_ref"),),

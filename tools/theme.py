@@ -33,8 +33,13 @@ def require_id(value):
 
 
 def folder_for(value):
+    # A published ID always means the shipped theme. A workshop checkout may
+    # share that ID, so require an explicit local path when testing that draft.
+    explicit = Path(value)
+    if (explicit.is_absolute() or '/' in value or '\\' in value) and (explicit / 'manifest.json').is_file():
+        return explicit.resolve()
     name = require_id(value)
-    for folder in (WORKSHOP / name, THEMES / name):
+    for folder in (THEMES / name, WORKSHOP / name):
         if (folder / 'manifest.json').is_file():
             return folder
     raise ValueError('找不到主题：' + name)

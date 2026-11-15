@@ -3,7 +3,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 from app.server import create_app
-from tests._helpers import site_scripts, leaderboard_fixture, write_export
+from tests._helpers import site_scripts, leaderboard_fixture, write_export, confirm_text_review
 
 
 def test_saved_plan_drives_scene_and_export_and_invalid_writes_are_atomic(tmp_path):
@@ -36,6 +36,7 @@ def test_saved_plan_drives_scene_and_export_and_invalid_writes_are_atomic(tmp_pa
         before = path.read_bytes()
         assert client.post(f"/api/plan/{analysis_id}", json={"plan": None}).status_code == 404
         assert path.read_bytes() == before
+        confirm_text_review(client, analysis_id)
         exported = client.post(f"/api/analysis/{analysis_id}/exports", json={})
         assert exported.status_code == 200, exported.text
         html = site_scripts(exported.json()["path"])
@@ -103,6 +104,7 @@ def test_personal_plan_round_trips_preview_context_and_export(tmp_path):
         assert client.get(f'/api/plans/{identity}').json()['plan'] == stored
         assert len(client.get(f'/api/analysis/{identity}/scene').json()['scenes']) == 1
         assert client.post(f'/api/analysis/{identity}/scene', json={'scope': 'person', 'member': 'missing'}).status_code == 400
+        confirm_text_review(client, identity)
         exported = client.post(f'/api/analysis/{identity}/exports', json={}).json()
         assert exported['format'] == 'site' and exported['site']['deployedBytes'] < 100_000_000
         code = site_scripts(exported['path'])
@@ -114,5 +116,6 @@ def test_personal_plan_round_trips_preview_context_and_export(tmp_path):
         assert 'measures' not in delivered and 'params' not in delivered and 'results' not in delivered
         assert len(delivered['personalLayout']['scenes']) == 2
         single = client.post(f'/api/analysis/{identity}/exports', json={'format': 'html'})
-        assert single.status_code == 200 and single.json()['format'] == 'html'
+        assert single.status_code == 200, single.text
+        assert single.json()['format'] == 'html'
         assert Path(single.json()['path']).suffix == '.html'
