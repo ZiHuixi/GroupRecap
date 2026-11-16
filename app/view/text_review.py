@@ -5,6 +5,7 @@ from ..declare.analysis import fingerprint
 from ..measure.toolkit.segment import load_stopwords
 from ..measure.toolkit.wordpair import FUNC_MULTI
 from ..measure.toolkit.word_keys import word_key, word_labels
+from .expression_families import legacy_family_owners
 
 SOURCES = {'word.cloud', 'word.abbrev', 'word.kaomoji', 'meme.hot', 'meme.numeric', 'word.pairs'}
 REVIEW_WORKFLOW = 'separate-word-and-meme-review-v2'
@@ -140,6 +141,7 @@ def candidates(snapshot):
     overlapping observations across sources.
     """
     found, source_spellings = {}, {}
+    legacy_owners = legacy_family_owners(snapshot)
     settings = snapshot.get('provenance', {}).get('inputSettings', {})
     main_forms = {}
     main = snapshot.get('measures', {}).get('word.cloud', {}).get('main', {})
@@ -242,14 +244,25 @@ def candidates(snapshot):
                         add(candidate.get('text'), candidate.get('count', 0), source + '::' + pool, candidate)
                 for family in measure.get('facts', {}).get('families', []):
                     family_source = source + '::family::' + family.get('id', '')
-                    if family.get('candidateText'):
+                    legacy_owner = legacy_owners.get((item_id, output_id, family.get('id', '')))
+                    owner = family.get('candidateText') or legacy_owner
+                    metadata = {key: family[key] for key in
+                                ('id', 'template', 'count', 'senders', 'days', 'bursts') if key in family}
+                    metadata['members'] = [{'text': m['text'], 'count': m.get('count', 0)}
+                                           for m in family.get('members', ()) if isinstance(m.get('text'), str)]
+                    metadata['scope'] = 'subset' if family.get('groupId') else 'legacy' if not family.get('candidateText') else 'group'
+                    if owner:
                         # This family already owns one actual candidate with
                         # union support; members are spellings, not extra items.
-                        add(family['candidateText'], family.get('count', 0), family_source,
+                        add(owner, family.get('count', 0), family_source,
                             {'variants': family.get('members', []), 'senders': family.get('senders'),
                              'days': family.get('days'), 'reuse_episodes': family.get('bursts')})
-                        row = found.get(('meme', family['candidateText']))
+                        row = found.get(('meme', owner))
                         if row is not None:
+                            _append_unique(row.setdefault('expressionFamilies', []), metadata)
+                            if legacy_owner:
+                                row['supportScope'] = 'legacy_family'
+                                row['exclusionTargets'] = [m['text'] for m in metadata['members']]
                             if family.get('groupId'):
                                 reason = '本组内有 %s 条消息符合子句式「%s」；已包含在统一表达的消息并集中，不另加计。' % (family.get('count', 0), family.get('template', ''))
                             else:
@@ -264,6 +277,7 @@ def candidates(snapshot):
                         add(word, member.get('count', 0), family_source, {})
                         row = found.get(('meme', word))
                         if row is not None:
+                            _append_unique(row.setdefault('expressionFamilies', []), metadata)
                             _append_unique(row['reasons'], '与其他表达共享句式「%s」；这是待审核的形式关系，不代表已确认为同一个梗。' % family.get('template', ''))
                             _append_unique(row['evidence'], _evidence(
                                 family_source, 'family_support', '表达家族命中消息数',

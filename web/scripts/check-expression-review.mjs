@@ -15,7 +15,11 @@ for(const word of ['死亡搁浅2','742研习社','12.5','-12','12 34','第2',''
 const evidence=(senders,days,episodes)=>[{source:'meme.hot::main',kind:'senders',value:senders},{source:'meme.hot::main',kind:'days',value:days},{source:'meme.hot::main',kind:'reuse_episodes',value:episodes}]
 const burst={word:'今晚我们起飞',count:30,evidence:evidence(18,1,1)}
 const mundane={word:'通用',count:1000,evidence:[...evidence(80,100,100),{source:'meme.hot::main',kind:'review_stopword',value:1}]}
-assert.ok(recapScore(burst,30)>recapScore(mundane,1000),'A supported one-day burst can outrank a very frequent stopword; dates are never a gate')
+assert.ok(recapScore({...burst,evidence:evidence(64,1,1)},512)>recapScore(mundane,1000),'A large one-day burst can still outrank a frequent stopword without a cross-day gate')
+for(const [kind,low,high] of [['count',64,256],['senders',16,48],['days',14,120],['reuse_episodes',12,120]]){
+ const sample=value=>({...burst,evidence:[{source:'meme.hot::main',kind,value}]})
+ assert.ok(recapScore(sample(high),kind==='count'?high:30)>recapScore(sample(low),kind==='count'?low:30),kind+' must retain ordering information beyond the previous cap')
+}
 const variantRow={...burst,variants:Array.from({length:4},(_,i)=>({text:'写法'+i,count:1}))}
 assert.equal(recapScore(variantRow,30),recapScore({...variantRow,variants:Array.from({length:200},(_,i)=>({text:'写法'+i,count:1}))},30),'Variant contribution must saturate')
 const rows=[{...burst,word:'今天一起去看海边星空',count:64,evidence:evidence(16,14,12)},{...burst,word:'一起去看海边星空',count:63,evidence:evidence(16,14,12)},{...burst,word:'火锅研究正式启动',count:50,evidence:evidence(16,14,12)},mundane]
@@ -69,6 +73,8 @@ const renderMore=await templateRenderer(descriptor.template.content.match(/<butt
 const renderRetry=await templateRenderer(descriptor.template.content.match(/<p v-if="contextError"[\s\S]*?<\/p>/)[0])
 const renderVariantNote=await templateRenderer(descriptor.template.content.match(/<p v-if="context\?\.exampleScope==='variant'"[\s\S]*?<\/p>/)[0])
 const renderRuleBadge=await templateRenderer(descriptor.template.content.match(/<span v-for="rule in rulesForWord\(row.word\)"[\s\S]*?<\/span>/)[0])
+assert.doesNotMatch(descriptor.template.content,/class="family-review-list"/,'Family evidence must not create a second list above the ordered candidates')
+const renderFamilies=await templateRenderer(descriptor.template.content.match(/<details v-if="row.domain==='meme'&&row.expressionFamilies[\s\S]*?<\/details>/)[0])
 const vnodeText=node=>node==null?'':Array.isArray(node)?node.map(vnodeText).join(''):typeof node==='object'?vnodeText(node.children):String(node)
 const vnodeButtons=node=>node==null||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(vnodeButtons):[...(node.type==='button'?[node]:[]),...vnodeButtons(node.children)]
 component.render=()=>null
@@ -169,6 +175,13 @@ assert.equal(vm.context,null,'A late variant result cannot replace the group vie
 pending.at(-1).resolve(contextResponse(groupContext));await mainInspection
 assert.equal(vm.context.totalMatches,26);assert.equal(vm.context.exampleScope,undefined)
 assert.deepEqual(vm.draft.value,rulesBeforeRelated,'Switching between same-text variant and group contexts never alters rules')
+const familyMarkup=renderFamilies({row:{...group,expressionFamilies:[{id:'subset',template:'今天【槽位】正式开课',scope:'subset',count:6,senders:5,days:3,bursts:3,members:[{text:'今天742研习社正式开课',count:6}]}]},inspect:vm.inspect},[])
+assert.match(vnodeText(familyMarkup),/6 条消息/)
+assert.match(vnodeText(familyMarkup),/只覆盖本行部分写法/)
+assert.doesNotMatch(vnodeText(familyMarkup),/26 条消息/,'Subset template support must not borrow its full owner count')
+vm.query='今天742';await nextTick()
+assert.ok(vm.filtered.some(row=>row.word===group.word),'Searching saved spellings finds their unified expression row')
+vm.query='';await nextTick()
 const variantBeforeSwitch=vm.inspect(group.word,5,true);await nextTick();const switchRequest=pending.at(-1)
 vm.memeView='numeric';await nextTick();assert.equal(vm.contextVariantOnly,false);assert.equal(switchRequest.signal.aborted,true)
 switchRequest.resolve(contextResponse(variantContext));await variantBeforeSwitch
@@ -206,6 +219,18 @@ assert.equal(vm.rulesForWord('AI').length,1);assert.equal(vm.rulesForWord('ai').
 vm.active='AI';vm.syncEditor('AI');assert.equal(vm.processing,'excludeMeme')
 vm.processing='keep';vm.saveRule();await nextTick()
 assert.equal(vm.rulesForWord('AI').length,0);assert.equal(vm.rulesForWord('ai').length,1,'Expression keep removes only its exact spelling')
+const legacy={domain:'meme',word:'状态第一版',count:6,counts:{'meme.stats::main::family::legacy':6},sources:['meme.stats::main::family::legacy'],supportScope:'legacy_family',exclusionTargets:['状态第一版','状态第二版'],variants:[{text:'状态第一版',count:4},{text:'状态第二版',count:2}]}
+fixture.candidates.push(legacy)
+vm.active='';vm.domain='word';await nextTick();vm.domain='meme';await nextTick()
+vm.selected=[legacy.word];vm.excludeSelected();await nextTick()
+assert.ok(vm.draft.value.excludedMemes.includes('状态第一版')&&vm.draft.value.excludedMemes.includes('状态第二版'),'Bulk excluding a family-only row writes exact rules for all saved members')
+vm.active=legacy.word;vm.processing='keep';vm.saveRule();await nextTick()
+assert.ok(!vm.draft.value.excludedMemes.includes('状态第一版')&&!vm.draft.value.excludedMemes.includes('状态第二版'))
+vm.processing='excludeMeme';vm.chooseProcessing();vm.saveRule();await nextTick()
+assert.ok(vm.draft.value.excludedMemes.includes('状态第一版')&&vm.draft.value.excludedMemes.includes('状态第二版'),'The row editor uses the same family exclusion scope as bulk selection')
+const legacyInspection=vnodeButtons(renderVariants({row:legacy,inspect:vm.inspect},[]))[0].props.onClick();await nextTick()
+assert.equal(new URL('http://test'+pending.at(-1).url).searchParams.get('variantOnly'),'true')
+pending.at(-1).resolve(contextResponse({word:legacy.word,available:true,totalMatches:4,matchedMessages:4,exampleScope:'variant',examples:[],hasMore:false}));await legacyInspection
 app.unmount()
 delete globalThis.__auditFixture
 Object.assign(globalThis,previousGlobals)

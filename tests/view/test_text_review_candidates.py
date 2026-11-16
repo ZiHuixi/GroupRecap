@@ -15,12 +15,28 @@ def test_family_members_are_reviewable_without_counting_template_as_a_real_phras
         'members': [{'text': '今天的快乐由猫猫提供', 'count': 3},
                     {'text': '今天的快乐由狗狗提供', 'count': 4}],
     }]})}}}
-    rows = candidates(snapshot)
-    assert {row['word'] for row in rows} == {'今天的快乐由猫猫提供', '今天的快乐由狗狗提供'}
-    assert sorted(row['count'] for row in rows) == [3, 4]
-    assert all(row['domain'] == 'meme' and not row['classifications'] for row in rows)
-    assert all(any(entry['kind'] == 'family_support' and entry['value'] == 7
-                   for entry in row['evidence']) for row in rows)
+    before = deepcopy(snapshot)
+    row, = candidates(snapshot)
+    assert row['word'] == '今天的快乐由狗狗提供' and row['count'] == 7
+    assert row['domain'] == 'meme' and not row['classifications']
+    assert row['supportScope'] == 'legacy_family'
+    assert row['expressionFamilies'][0]['scope'] == 'legacy'
+    assert set(row['exclusionTargets']) == {'今天的快乐由猫猫提供', '今天的快乐由狗狗提供'}
+    assert sorted(member['count'] for member in row['variants']) == [3, 4]
+    assert snapshot == before
+
+
+def test_legacy_family_does_not_absorb_independent_member_sources():
+    snapshot = {'measures': {'meme.stats': {'main': measure(facts={'families': [{
+        'id': 'relation', 'template': '一起去【槽位】', 'count': 7,
+        'members': [{'text': '一起去看海', 'count': 3}, {'text': '一起去看山', 'count': 4}],
+    }]})}, 'meme.hot': {'main': measure({'一起去看海': {'v': 20}})}}}
+    rows = {row['word']: row for row in candidates(snapshot)}
+    assert set(rows) == {'一起去看海', '一起去看山'}
+    assert rows['一起去看海']['counts']['meme.hot::main'] == 20
+    assert rows['一起去看山']['count'] == 4
+    assert all(row['expressionFamilies'][0]['count'] == 7 for row in rows.values())
+    assert all('exclusionTargets' not in row for row in rows.values())
 
 
 def test_family_groups_are_bounded_and_strip_private_evidence():
@@ -63,6 +79,8 @@ def test_reconciled_child_family_is_evidence_on_its_owner_not_a_second_review_ca
     rows = candidates(snapshot)
     assert len(rows) == 1 and rows[0]['word'] == '研习社'
     assert rows[0]['counts']['meme.stats::main::allCandidates'] == 8
+    assert rows[0]['expressionFamilies'][0]['scope'] == 'subset'
+    assert rows[0]['expressionFamilies'][0]['count'] == 3
     assert any(item['kind'] == 'family_support' and item['value'] == 3
                and item['label'] == '组内子句式命中消息数' for item in rows[0]['evidence'])
     snapshot['measures']['meme.stats']['main']['facts']['allCandidates'] = []
