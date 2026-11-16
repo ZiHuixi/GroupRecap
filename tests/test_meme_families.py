@@ -160,3 +160,34 @@ def test_default_span_captures_real_tokenizer_variants_of_laughing_expression():
     item = result.items[0]
     assert item.occ == 12
     assert {row["text"] for row in item.variants} == {"笑死", "笑死我", "笑死我了"}
+
+
+def test_internal_fragments_cannot_reuse_full_expression_support():
+    segmenter = Segmenter()
+    texts = ["笑死了"] * 24 + ["笑死我了"] * 16
+    result = mine_short_memes(
+        texts, [segmenter.cut(text) for text in texts],
+        ["member-%d" % (i % 4) for i in range(len(texts))], [False] * len(texts),
+    )
+    assert [item.text for item in result.items] == ["笑死"]
+    assert result.items[0].occ == 40
+    assert sum(result.candidate_usage["笑死"].values()) == 40
+
+
+def test_independent_fragment_in_same_message_survives_with_its_own_evidence():
+    segmenter = Segmenter()
+    texts = ["笑死了"] * 24 + ["笑死了，死了"] * 12
+    senders = ["laugher-%d" % (i % 4) for i in range(24)] + ["other"] * 12
+    stamps = [1_800_000_000_000 + i * 86_400_000 for i in range(36)]
+    result = mine_short_memes(
+        texts, [segmenter.cut(text) for text in texts], senders, [False] * 36,
+        timestamps_per_text=stamps,
+        options=ShortMemeOptions(min_senders=1),
+    )
+    items = {item.text: item for item in result.items}
+    assert items["笑死"].occ == 36
+    assert items["死了"].occ == 12
+    assert items["死了"].senders == 1
+    assert items["死了"].variants == [{"text": "死了", "count": 12}]
+    assert result.candidate_usage["死了"] == {"other": 12}
+    assert result.temporal_evidence["死了"]["days"] == 12

@@ -154,6 +154,8 @@ def _candidate_frames(
     tokens: Sequence[str],
     max_span: int,
     wanted: Mapping[str, int],
+    *,
+    positions: bool = False,
 ) -> List[tuple]:
     """按 token 边界列出这条消息里所有「在候选核里」的跨度。
 
@@ -176,7 +178,8 @@ def _candidate_frames(
                 continue
             left = "" if start == 0 else tokens[start - 1]
             right = "" if end >= size else tokens[end]
-            out.append((text, left, right, span))
+            row = (text, left, right, span)
+            out.append((*row, start, end) if positions else row)
     return out
 
 
@@ -190,6 +193,62 @@ def _family_core(text: str) -> Optional[str]:
     if text.endswith("我") and text[:-1].endswith("死") and len(text) >= 3:
         return text[:-1]
     return None
+
+
+def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, opts):
+    """Recount shortlisted expressions after removing covered internal spans.
+
+    Coverage is positional, not merely a substring relation: a separate use of
+    the fragment in the same message still counts. Family spellings share one
+    owner, so their overlapping spans continue to contribute once per message.
+    Only admitted expressions can cover fragments; arbitrary longer n-grams
+    cannot erase a short expression's evidence.
+    """
+    owners = {v["text"]: item.text for item in items for v in item.variants}
+    wanted = dict.fromkeys(owners, 1)
+    support = defaultdict(list)
+    counts = defaultdict(Counter)
+    frames = defaultdict(Counter)
+    for index, tokens in enumerate(tokens_per_text):
+        matches = _candidate_frames(tokens, opts.max_span_tokens, wanted, positions=True)
+        surviving = defaultdict(list)
+        covering = defaultdict(list)
+        for row in sorted(matches, key=lambda row: -row[3]):
+            phrase, _left, _right, _span, start, end = row
+            owner = owners[phrase]
+            if any(other != owner and end <= high
+                   for low in range(max(0, end - opts.max_span_tokens), start + 1)
+                   for high, other in covering.get(low, ())):
+                continue
+            surviving[owner].append(row)
+            covering[start].append((end, owner))
+        for owner, rows in surviving.items():
+            support[owner].append(index)
+            counts[owner].update({row[0] for row in rows})
+            chosen = max(rows, key=lambda row: (row[3], len(row[0]), row[0]))
+            frames[owner][chosen[1:3]] += 1
+
+    kept = []
+    for item in items:
+        indices = support[item.text]
+        people = len({sender_keys[index] for index in indices})
+        if len(indices) < opts.min_occ or people < opts.min_senders:
+            continue
+        frame, hits = frames[item.text].most_common(1)[0]
+        share = hits / len(indices)
+        link_ratio = sum(bool(has_link[index]) for index in indices) / len(indices)
+        if share < opts.min_frame_share or link_ratio >= opts.max_link_ratio:
+            continue
+        item.occ = len(indices)
+        item.senders = people
+        item.frame_share = share
+        item.frame = "%s◇%s" % frame
+        item.link_ratio = link_ratio
+        item.examples = list(dict.fromkeys(texts[index][:80] for index in indices[:2]))
+        item.variants = [{"text": text, "count": n} for text, n in sorted(
+            counts[item.text].items(), key=lambda row: (-row[1], row[0]))]
+        kept.append(item)
+    return kept, support
 
 
 def mine_short_memes(
@@ -257,7 +316,6 @@ def mine_short_memes(
 
     occ: Counter = Counter()
     senders: Dict[str, set] = defaultdict(set)
-    sender_counts: Dict[str, Counter] = defaultdict(Counter)
     frames: Dict[str, Counter] = defaultdict(Counter)
     links: Counter = Counter()
     samples: Dict[str, List[str]] = defaultdict(list)
@@ -274,7 +332,6 @@ def mine_short_memes(
             seen.add(span_text)
             occ[span_text] += 1
             senders[span_text].add(key)
-            sender_counts[span_text][key] += 1
             frames[span_text][(left, right)] += 1
             if span_text in family_related:
                 message_frames[span_text][index] = (left, right, span)
@@ -304,8 +361,6 @@ def mine_short_memes(
         grouped[find(text)].add(text)
 
     items: List[ShortMeme] = []
-    item_variants: Dict[str, set] = {}
-    item_message_indices: Dict[str, set] = {}
     scanned = len(grouped)
     for group_key, variants in grouped.items():
         group_frames = Counter()
@@ -363,10 +418,9 @@ def mine_short_memes(
             examples=group_examples,
             variants=[{"text": text, "count": n} for text, n in variant_counts],
         ))
-        item_variants[representative] = variants
-        if is_family:
-            item_message_indices[representative] = matched_indices
 
+    items, independent_support = _independent_support(
+        items, tokens_per_text, sender_keys, has_link, texts, opts)
     items.sort(key=lambda item: (-item.occ, -item.frame_share, item.text))
     total = len(items)
     if opts.top_n > 0:
@@ -375,19 +429,9 @@ def mine_short_memes(
     temporal: Dict[str, Dict[str, object]] = {}
     kept = {item.text for item in items}
     if timestamps_per_text is not None and kept:
-        observations: Dict[str, List[tuple]] = defaultdict(list)
-        variant_owner = {variant: item.text for item in items
-                         for variant in item_variants[item.text]}
-        wanted_kept = {variant: 1 for variant in variant_owner}
-        for index, tokens in enumerate(tokens_per_text):
-            matched = set()
-            for phrase, _left, _right, _span in _candidate_frames(tokens, opts.max_span_tokens, wanted_kept):
-                owner = variant_owner.get(phrase)
-                if owner is not None and owner not in matched:
-                    matched.add(owner)
-                    observations[owner].append((sender_keys[index], timestamps_per_text[index]))
         for phrase in kept:
-            rows = observations.get(phrase, ())
+            rows = [(sender_keys[index], timestamps_per_text[index])
+                    for index in independent_support[phrase]]
             sender_count = Counter(sender for sender, _ts in rows)
             usage[phrase] = dict(sender_count)
             stamps = sorted(ts for _sender, ts in rows)
@@ -418,12 +462,8 @@ def mine_short_memes(
             "kept": len(items),
             "inDict": sum(1 for item in items if item.in_dict),
         },
-        candidate_usage=usage or {
-            item.text: (dict(Counter(sender_keys[index] for index in item_message_indices[item.text]))
-                        if item.text in item_message_indices
-                        else dict(sender_counts[item.text]))
-            for item in items
-        },
+        candidate_usage=usage or {item.text: dict(Counter(
+            sender_keys[index] for index in independent_support[item.text])) for item in items},
         temporal_evidence=temporal,
     )
 

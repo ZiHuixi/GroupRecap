@@ -47,3 +47,21 @@ def test_rare_variants_reach_review_without_becoming_fabricated_hot_phrase(tmp_p
     assert remaining
     assert all(row['count'] == 6 for row in remaining)
     assert all(texts[0] not in {member['text'] for member in row['members']} for row in remaining)
+
+
+def test_short_expression_reaches_report_and_audit_as_one_item(tmp_path):
+    texts = ['笑死了'] * 24 + ['笑死我了'] * 16
+    messages = [msg(msg_id=str(i), seq=i + 1, ts=1793080800000 + i * 86400000,
+                    sender=user(str(10001 + i % 4), '成员'), elements=[text_element(text)])
+                for i, text in enumerate(texts)]
+    export = load_export(str(write_export(tmp_path, messages)))
+    identity = build_identity_index(export.messages)
+    session = AnalysisSession(export, identity, 'short-expression-pipeline')
+    result = session.run('short-expression-pipeline', item_ids=['meme.hot', 'meme.stats'])
+    assert not session.engine.errors
+    rows = [row for row in candidates(result) if row['domain'] == 'meme']
+    assert [row['word'] for row in rows] == ['笑死']
+    assert rows[0]['count'] == 40
+    assert {row['text'] for row in rows[0]['variants']} == {'笑死', '笑死了', '笑死我', '笑死我了'}
+    personal = result['measures']['meme.hot']['personal']['rows']
+    assert sum(row['v'] for row in personal.values()) == 40
