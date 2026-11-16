@@ -79,6 +79,7 @@ MEME_CANDIDATE = obj(
     burst_duration_h=NUMBER,
     score=NUMBER,
     source=TEXT,
+    supportScope=TEXT,
     first_ts=INTEGER,
     last_ts=INTEGER,
     persona=TEXT,
@@ -99,7 +100,7 @@ MEME_CANDIDATE = obj(
     boundary_completion=obj(source=TEXT, left=TEXT, right=TEXT, share=NUMBER),
 )
 MEME_FAMILY = obj(
-    id=TEXT, template=TEXT, candidateText=TEXT, members=seq(obj(text=TEXT, count=INTEGER)),
+    id=TEXT, template=TEXT, candidateText=TEXT, groupId=TEXT, members=seq(obj(text=TEXT, count=INTEGER)),
     count=INTEGER, senders=INTEGER, days=INTEGER, bursts=INTEGER,
     first_ts=INTEGER, last_ts=INTEGER, reviewStatus=TEXT,
     evidence=obj(relation=TEXT, invariantChars=INTEGER, variantCount=INTEGER,

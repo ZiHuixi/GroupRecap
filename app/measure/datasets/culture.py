@@ -248,9 +248,16 @@ class CultureDataset:
     usage: object = None
     families: tuple = ()
     temporal_evidence: object = None
+    _candidate_evidence: object = None
+    _source_documents: object = None
+    _source_options: object = None
+    _excluded_texts: tuple = ()
 
     @classmethod
     def build(cls, mining, messages, mode, short=None):
+        from .culture_groups import private_short_data, reconcile_expression_groups
+        families = list(getattr(mining, 'family_records', ()))
+        stats = dict(mining.stats or {})
         short_candidates = list(short.candidates) if short is not None else (list(mining.items) if mode == "short" else [])
         short_evidence = (getattr(short, "temporal_evidence", {}) or {}) if short is not None else \
                          (getattr(mining, "temporal_evidence", {}) or {})
@@ -314,17 +321,27 @@ class CultureDataset:
             ]
             suppressed = []
             verdicts = {}
+        usage = {**_candidate_usage(mining, candidates, short, mode, messages.rows), **grouped_usage}
+        if mode == 'meme':
+            candidates, usage, families, diagnostics = reconcile_expression_groups(
+                candidates, mining, short, messages.rows, usage, families)
+            stats.update(diagnostics)
+            stats['families'] = [{key: value for key, value in family.items() if not key.startswith('_')}
+                                 for family in families]
+            verdicts = dict(Counter(row.get('verdict', '') for row in candidates))
+        private = private_short_data(mining) if mode == 'short' else ({}, {}, None, ())
         return cls(
             mode,
             freeze(candidates),
             freeze(suppressed),
-            freeze(mining.stats or {}),
+            freeze(stats),
             freeze(verdicts),
             messages.rows,
-            freeze({**_candidate_usage(mining, candidates, short, mode, messages.rows), **grouped_usage}),
+            freeze(usage),
             freeze([{k: v for k, v in row.items() if not k.startswith("_")}
-                    for row in getattr(mining, "family_records", ())]),
+                    for row in families]),
             freeze(short_evidence),
+            *private,
         )
 
 

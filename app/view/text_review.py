@@ -106,8 +106,14 @@ def family_groups(snapshot, *, limit=20):
     """Return bounded, review-only family cards without private member evidence."""
     measure = snapshot.get('measures', {}).get('meme.stats', {}).get('main', {})
     families = measure.get('facts', {}).get('families', ())
+    grouped_owners = {row.get('text') for row in measure.get('facts', {}).get('allCandidates', ())
+                      if row.get('supportScope') == 'validated_bodies'}
     groups = []
     for family in families:
+        # Its complete spellings are already expandable on the unified owner.
+        # Retain orphaned/legacy families instead of trusting a dangling link.
+        if family.get('groupId') and family.get('candidateText') in grouped_owners:
+            continue
         members = family.get('members', ())
         if len(members) < 2:
             continue
@@ -147,6 +153,8 @@ def candidates(snapshot):
         if source not in row['sources']:
             row['sources'].append(source)
         if domain == 'meme':
+            if extra.get('supportScope') == 'validated_bodies':
+                row['supportScope'] = 'validated_bodies'
             completion = extra.get('boundary_completion', extra.get('boundaryCompletion'))
             if isinstance(completion, dict) and _number(completion.get('share')):
                 _append_unique(row['reasons'], '原片段几乎总伴随固定延伸，按连续上下文补全；仍需结合原文核对。')
@@ -215,9 +223,13 @@ def candidates(snapshot):
                              'days': family.get('days'), 'reuse_episodes': family.get('bursts')})
                         row = found.get(('meme', family['candidateText']))
                         if row is not None:
-                            _append_unique(row['reasons'], '完整表达共享有序固定句式「%s」，按命中消息并集归为一个待审核模板。' % family.get('template', ''))
+                            if family.get('groupId'):
+                                reason = '本组内有 %s 条消息符合子句式「%s」；已包含在统一表达的消息并集中，不另加计。' % (family.get('count', 0), family.get('template', ''))
+                            else:
+                                reason = '完整表达共享有序固定句式「%s」，按命中消息并集归为一个待审核模板。' % family.get('template', '')
+                            _append_unique(row['reasons'], reason)
                             _append_unique(row['evidence'], _evidence(family_source, 'family_support',
-                                '完整表达家族命中消息数', family.get('count', 0), '条',
+                                '组内子句式命中消息数' if family.get('groupId') else '完整表达家族命中消息数', family.get('count', 0), '条',
                                 template=family.get('template', ''), relation=family.get('evidence', {}).get('relation', '')))
                         continue
                     for member in family.get('members', []):

@@ -35,6 +35,7 @@ class ReviewSource:
         self._segmenters = {}
         self._searches = OrderedDict()
         self._redactions = OrderedDict()
+        self._numeric_patterns = OrderedDict()
         self._lock = threading.RLock()
 
     def segmenter(self, values_json, *, domain='word'):
@@ -136,6 +137,8 @@ def _terms_pattern(word, settings, variants=()):
 
 
 def _hits(text, pattern):
+    if isinstance(pattern, _NumericPattern):
+        return pattern.numeric_hits(text)
     if isinstance(pattern, _NormalizedPattern):
         return pattern.hits(text)
     # Most messages do not contain the candidate. URL matching is significantly
@@ -223,6 +226,26 @@ class _NormalizedPattern:
         return [_Span(spans[match.start()][0], spans[match.end() - 1][1]) for match in matches]
 
 
+class _ValidatedBodyPattern(_NormalizedPattern):
+    """Reconciled evidence admits only saved, source-qualified whole bodies."""
+    def __init__(self, terms):
+        self.terms = frozenset(terms)
+        self.pattern = ('validated-bodies', tuple(sorted(self.terms)))
+
+    def accepts(self, message):
+        return True  # Each saved body already passed its contributing source.
+
+    def hits(self, text):
+        from ..measure.toolkit.memes import clean_text, normalize_text
+        normalized = normalize_text(clean_text(text))
+        if not normalized or normalized not in self.terms:
+            return []
+        projected, spans = _normalization_map(text)
+        if projected != normalized:
+            raise ValueError('原文规范化规则已变化，无法准确定位例句')
+        return [_Span(spans[0][0], spans[-1][1])]
+
+
 def _redaction(snapshot, evidence_source):
     hide = set(snapshot.get('privacy', {}).get('hide', ()))
     visible = {member['pid']: member for member in snapshot['roster']}
@@ -296,6 +319,8 @@ def _long_candidate_source(snapshot, word):
     def observed(row):
         return row.get('text') == word or any(variant.get('text') == word for variant in row.get('variants', ())
                                               if isinstance(variant, dict))
+    def long(row):
+        return row.get('source') in sources or row.get('supportScope') == 'validated_bodies'
     # A candidate can be present in both outputs; prefer its published hot
     # scope, then the stats pool's own independently configured scope.
     for item_id in ('meme.hot', 'meme.stats'):
@@ -303,11 +328,11 @@ def _long_candidate_source(snapshot, word):
         for measure in outputs.values():
             for key, row in measure.get('rows', {}).items():
                 extra = row.get('x') or {}
-                if extra.get('source') in sources and (observed(extra) or (extra.get('word') or key) == word):
+                if long(extra) and (observed(extra) or (extra.get('word') or key) == word):
                     return item_id
             facts = measure.get('facts', {})
             for pool in ('allCandidates', 'suppressedCandidates'):
-                if any(row.get('source') in sources and observed(row) for row in facts.get(pool, ())):
+                if any(long(row) and observed(row) for row in facts.get(pool, ())):
                     return item_id
             if any(family.get('candidateText') == word or any(member.get('text') == word for member in family.get('members', ()))
                    for family in facts.get('families', ())):
@@ -319,6 +344,170 @@ def _is_long_candidate(snapshot, word):
     return _long_candidate_source(snapshot, word) is not None
 
 
+def _validated_body_terms(snapshot, word, item_id, *, variant_only=False):
+    for measure in snapshot.get('measures', {}).get(item_id, {}).values():
+        candidates = list(measure.get('facts', {}).get('allCandidates', ()))
+        for key, cell in measure.get('rows', {}).items():
+            extra = cell.get('x') or {}
+            candidates.append(dict(extra, text=extra.get('text') or extra.get('word') or key))
+        for row in candidates:
+            if row.get('supportScope') != 'validated_bodies':
+                continue
+            bodies = {variant['text'] for variant in row.get('variants', ())
+                      if isinstance(variant, dict) and isinstance(variant.get('text'), str) and variant['text']}
+            if variant_only and word in bodies:
+                return {word}
+            if row.get('text') == word:
+                return bodies
+            if word in bodies:
+                return {word}
+    return None
+
+
+def _accepted_expressions(snapshot):
+    """Read only accepted expression outputs, never words or suppressed pools."""
+    found = {}
+    for item_id in ('meme.hot', 'meme.stats'):
+        for measure in snapshot.get('measures', {}).get(item_id, {}).values():
+            candidates = list(measure.get('facts', {}).get('allCandidates', ()))
+            if item_id == 'meme.hot':
+                for key, cell in measure.get('rows', {}).items():
+                    extra = cell.get('x') or {}
+                    candidates.append(dict(extra, text=extra.get('text') or extra.get('word') or key,
+                                           count=cell.get('v', 0)))
+            for candidate in candidates:
+                word, count = candidate.get('text'), candidate.get('count', 0)
+                if not isinstance(word, str) or not word or not isinstance(count, (int, float)) or count <= 0:
+                    continue
+                if word.isascii() and word.isdigit():
+                    continue
+                variants = {row['text'] for row in candidate.get('variants', ())
+                            if isinstance(row, dict) and isinstance(row.get('text'), str) and row['text']}
+                validated = candidate.get('supportScope') == 'validated_bodies'
+                if candidate.get('source') == 'group' and not validated:
+                    continue  # Reconciled rows need explicit source-qualified bodies.
+                if not validated:
+                    variants.add(word)
+                prior = found.get(word)
+                if prior:
+                    # Priority chooses scope; spellings present only in a
+                    # differently configured output cannot expand that scope.
+                    if prior['item'] == item_id:
+                        prior['terms'].update(variants)
+                        prior['count'] = max(prior['count'], count)
+                    continue
+                found[word] = dict(word=word, count=count, item=item_id, terms=variants,
+                                   supportScope=candidate.get('supportScope'),
+                                   long=candidate.get('source') in {'A1', 'A2', 'shared', 'family'})
+    return [dict(row, terms=sorted(row['terms'])) for row in sorted(found.values(), key=lambda row: row['word'])]
+
+
+class _ExpressionCoverage:
+    """One multi-pattern matcher per accepted expression document scope."""
+    def __init__(self, expressions, params):
+        from ..measure.toolkit.matching import PhraseMatcher
+        self.groups = {}
+        for row in expressions:
+            validated = row['supportScope'] == 'validated_bodies'
+            scope = _ValidatedBodyPattern(row['terms']) if validated else (
+                _NormalizedPattern(row['terms'], params.get(row['item'], {})) if row['long'] else None)
+            key = ('validated-bodies',) if validated else scope.pattern[2:] if scope else ('raw',)
+            group = self.groups.setdefault(key, dict(scope=scope, terms={}))
+            for term in row['terms']:
+                group['terms'].setdefault(term, set()).add(row['word'])
+        for group in self.groups.values():
+            group['matcher'] = PhraseMatcher(group['terms'])
+            group['raw_patterns'] = {term: _terms_pattern(term, {}) for term in group['terms']} if not group['scope'] else {}
+
+    def spans(self, message):
+        from ..measure.toolkit.memes import clean_text, normalize_text
+        text, normalized, mapped = message.text or '', None, None
+        result = {}
+        for group in self.groups.values():
+            scope = group['scope']
+            if scope:
+                if not scope.accepts(message):
+                    continue
+                if normalized is None:
+                    normalized = normalize_text(clean_text(text))
+                if not isinstance(scope, _ValidatedBodyPattern) and not scope.options.min_len <= len(normalized) <= scope.options.doc_cap:
+                    continue
+                searched = normalized
+            else:
+                searched = text
+            terms = group['matcher'].matches(searched)
+            if terms and scope and mapped is None:
+                projected, mapped = _normalization_map(text)
+                if projected != normalized:
+                    raise ValueError('原文规范化规则已变化，无法准确定位例句')
+            for term in terms:
+                if isinstance(scope, _ValidatedBodyPattern) and term != normalized:
+                    continue
+                if scope:
+                    positions, start = [], 0
+                    while (start := searched.find(term, start)) >= 0:
+                        positions.append((mapped[start][0], mapped[start + len(term) - 1][1],
+                                          tuple(mapped[start:start + len(term)])))
+                        start += 1
+                else:
+                    positions = [(hit.start(), hit.end(), None) for hit in _hits(text, group['raw_patterns'][term])]
+                for owner in group['terms'][term]:
+                    result.setdefault(owner, set()).update(positions)
+        return result
+
+
+class _NumericPattern:
+    def __init__(self, word, expressions, coverage, signature):
+        self.word = word
+        self.expressions = {row['word']: row for row in expressions}
+        self.coverage = coverage
+        self.pattern = ('independent-numeric', word, signature)
+
+    def numeric_hits(self, text):
+        from ..measure.toolkit.shortmeme import NUMERIC_RE
+        # Numeric mining observes complete digit runs, including those next to
+        # ASCII letters. Never search the queried spelling inside a longer run.
+        matches = [match for match in NUMERIC_RE.finditer(text) if match.group() == self.word]
+        if not matches:
+            return []
+        urls = [(match.start(), match.end()) for match in URL_RE.finditer(text)]
+        return [match for match in matches if not any(match.start() < right and match.end() > left for left, right in urls)]
+
+    def classify(self, message):
+        matches = self.numeric_hits(message.text or '')
+        if not matches:
+            return [], [], {}
+        coverage = self.coverage.spans(message)
+        independent, embedded, owners = [], [], {}
+        for match in matches:
+            containing = [word for word, spans in coverage.items()
+                          if any(left <= match.start() and match.end() <= right
+                                 and (projected is None or all(any(start <= index < end for start, end in projected)
+                                     for index in range(match.start(), match.end())))
+                                 for left, right, projected in spans)]
+            (embedded if containing else independent).append(match)
+            for word in containing:
+                owners[word] = owners.get(word, 0) + 1
+        return independent, embedded, owners
+
+
+def _numeric_pattern(snapshot, evidence_source, word):
+    expressions = _accepted_expressions(snapshot)
+    params = {item: snapshot.get('params', {}).get(item, {}) for item in ('meme.hot', 'meme.stats')}
+    signature = hashlib.sha256(settings_json(dict(expressions=expressions, params=params)).encode()).hexdigest()
+    key = word, signature
+    if key not in evidence_source._numeric_patterns:
+        coverage = next((pattern.coverage for cached_key, pattern in evidence_source._numeric_patterns.items()
+                         if cached_key[1] == signature), None)
+        if coverage is None:
+            coverage = _ExpressionCoverage(expressions, params)
+        evidence_source._numeric_patterns[key] = _NumericPattern(word, expressions, coverage, signature)
+        while len(evidence_source._numeric_patterns) > 4:
+            evidence_source._numeric_patterns.popitem(last=False)
+    evidence_source._numeric_patterns.move_to_end(key)
+    return evidence_source._numeric_patterns[key]
+
+
 def _search(evidence_source, pattern, *, progress=None, should_stop=None):
     key = pattern.pattern
     total = len(evidence_source.messages)
@@ -328,6 +517,9 @@ def _search(evidence_source, pattern, *, progress=None, should_stop=None):
         return evidence_source._searches[key]
     seen, indices = set(), []
     total_matches = matched_messages = 0
+    numeric = isinstance(pattern, _NumericPattern)
+    counts = dict(independentMatches=0, independentMessages=0, embeddedMatches=0, embeddedMessages=0)
+    related = {}
     _notify(progress, should_stop, 'scan', scanned=0, total=total)
     for index, message in enumerate(evidence_source.messages):
         if index and index % 512 == 0:
@@ -335,11 +527,28 @@ def _search(evidence_source, pattern, *, progress=None, should_stop=None):
         text = message.text or ''
         if isinstance(pattern, _NormalizedPattern) and not pattern.accepts(message):
             continue
-        matches = _hits(text, pattern)
-        if not matches:
-            continue
+        if numeric:
+            matches, embedded, owners = pattern.classify(message)
+            if not matches and not embedded:
+                continue
+            counts['independentMatches'] += len(matches)
+            counts['independentMessages'] += bool(matches)
+            counts['embeddedMatches'] += len(embedded)
+            counts['embeddedMessages'] += bool(embedded)
+            for word, hits in owners.items():
+                row = related.setdefault(word, dict(word=word, count=pattern.expressions[word]['count'],
+                                                    embeddedMatches=0, embeddedMessages=0))
+                row['embeddedMatches'] += hits
+                row['embeddedMessages'] += 1
+            total_matches += len(embedded)
+        else:
+            matches = _hits(text, pattern)
+            if not matches:
+                continue
         matched_messages += 1
         total_matches += len(matches)
+        if not matches:
+            continue
         if text not in seen:
             seen.add(text)
             # API pagination is bounded to offset 10000 + limit 20. Keep exact
@@ -347,26 +556,29 @@ def _search(evidence_source, pattern, *, progress=None, should_stop=None):
             if len(indices) < 10020:
                 indices.append(index)
     _notify(progress, should_stop, 'scan', scanned=total, total=total)
-    result = total_matches, matched_messages, len(seen), indices
+    summary = dict(counts, exampleScope='independent-numeric',
+                   relatedExpressions=sorted(related.values(), key=lambda row: (-row['embeddedMessages'], row['word']))) if numeric else {}
+    result = total_matches, matched_messages, len(seen), indices, summary
     evidence_source._searches[key] = result
     while len(evidence_source._searches) > 12:
         evidence_source._searches.popitem(last=False)
     return result
 
 
-def context(snapshot, evidence_source, word, *, limit=5, offset=0, domain='word', progress=None, should_stop=None):
+def context(snapshot, evidence_source, word, *, limit=5, offset=0, domain='word', progress=None, should_stop=None,
+            variant_only=False):
     if not evidence_source._lock.acquire(blocking=False):
         _notify(progress, should_stop, 'waiting')
         while not evidence_source._lock.acquire(timeout=.1):
             _notify(None, should_stop, 'waiting')
     try:
         return _context(snapshot, evidence_source, word, limit=limit, offset=offset, domain=domain,
-                        progress=progress, should_stop=should_stop)
+                        progress=progress, should_stop=should_stop, variant_only=variant_only)
     finally:
         evidence_source._lock.release()
 
 
-def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress, should_stop):
+def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress, should_stop, variant_only):
     if domain not in ('word', 'meme'):
         raise ValueError('未知文字审核领域')
     hide = set(snapshot.get('privacy', {}).get('hide', ()))
@@ -375,17 +587,28 @@ def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress
     if 'excerpts' in hide:
         return dict(result, available=False, reason='本报告在分析时已隐藏聊天原文，无法展示原文例句。请使用保留原文的本地分析进行审核。')
     prep = evidence_source.preprocessing
-    variants = _variants(snapshot, word) if domain == 'meme' else ()
-    long_source = _long_candidate_source(snapshot, word) if domain == 'meme' else None
-    if long_source:
-        pattern = _NormalizedPattern({word, *variants}, snapshot.get('params', {}).get(long_source, {}))
-        result['matchScope'] = dict(normalization='long-expression', pureTextOnly=pattern.options.pure_text_only,
-                                   minLength=pattern.options.min_len, maxLength=pattern.options.doc_cap)
+    numeric = domain == 'meme' and re.fullmatch(r'[0-9]{2,}', word) is not None
+    variants = _variants(snapshot, word) if domain == 'meme' and not numeric else ()
+    long_source = _long_candidate_source(snapshot, word) if domain == 'meme' and not numeric else None
+    if numeric:
+        pattern = _numeric_pattern(snapshot, evidence_source, word)
+    elif long_source:
+        bodies = _validated_body_terms(snapshot, word, long_source, variant_only=variant_only)
+        if bodies is not None:
+            pattern = _ValidatedBodyPattern(bodies)
+            result['matchScope'] = dict(normalization='long-expression', wholeBody=True, supportScope='validated_bodies')
+            if variant_only and bodies == {word}:
+                result['exampleScope'] = 'variant'
+        else:
+            pattern = _NormalizedPattern({word, *variants}, snapshot.get('params', {}).get(long_source, {}))
+            result['matchScope'] = dict(normalization='long-expression', pureTextOnly=pattern.options.pure_text_only,
+                                       minLength=pattern.options.min_len, maxLength=pattern.options.doc_cap)
     else:
         pattern = _terms_pattern(word, prep.input_settings if domain == 'word' else {}, variants)
-    total_matches, matched_messages, distinct, indices = _search(evidence_source, pattern, progress=progress, should_stop=should_stop)
+    total_matches, matched_messages, distinct, indices, summary = _search(evidence_source, pattern, progress=progress, should_stop=should_stop)
     result.update(totalMatches=total_matches, matchedMessages=matched_messages,
                   hasMore=distinct > offset + limit)
+    result.update(summary)
     page = indices[offset:offset + limit]
     if not page:
         return result
@@ -406,12 +629,25 @@ def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress
         _notify(None, should_stop, 'examples')
         message = evidence_source.messages[index]
         text = message.text or ''
-        matches = _hits(text, pattern)
+        matches = pattern.classify(message)[0] if numeric else _hits(text, pattern)
         start = max(0, matches[0].start() - 240)
         end = min(len(text), max(start + 1000, matches[0].end() + 240))
         excerpt = ('…' if start else '') + text[start:end] + ('…' if end < len(text) else '')
-        excerpt = redact(excerpt)
-        highlights = [{'start': match.start(), 'end': match.end()} for match in _hits(excerpt, pattern)]
+        redacted = redact(excerpt)
+        if numeric:
+            spans = [(match.start() - start + bool(start), match.end() - start + bool(start))
+                     for match in matches if start <= match.start() and match.end() <= end]
+            if excerpt != redacted:
+                from difflib import SequenceMatcher
+                # Only retain highlights in unchanged original text. Privacy
+                # replacements can contain digits but are never new evidence.
+                blocks = SequenceMatcher(None, excerpt, redacted, autojunk=False).get_matching_blocks()
+                spans = [(block.b + left - block.a, block.b + right - block.a) for left, right in spans
+                         for block in blocks if block.a <= left and right <= block.a + block.size]
+            highlights = [dict(start=left, end=right) for left, right in spans]
+        else:
+            highlights = [{'start': match.start(), 'end': match.end()} for match in _hits(redacted, pattern)]
+        excerpt = redacted
         analysis_text = prep.lexical_text(excerpt) if domain == 'word' else strip_urls(excerpt)
         instant = datetime.fromtimestamp(message.timestamp_ms / 1000, timezone(timedelta(hours=8)))
         result['examples'].append({'id': 'message-' + str(index), 'name': member_name(message),
