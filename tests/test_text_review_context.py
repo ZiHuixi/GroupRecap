@@ -10,7 +10,7 @@ from app.ingest.analysis_privacy import apply_analysis_privacy
 from app.ingest.privacy import PrivacyPolicy
 from app.declare.privacy import schemas_for_analysis
 from tests._helpers import msg, user, text_element, write_export
-from app.view.text_review_context import context, source, settings_json, _parsed_source
+from app.view.text_review_context import context, settings_json
 
 
 @pytest.fixture
@@ -88,6 +88,7 @@ def test_evidence_respects_analysis_privacy_and_source_integrity(report):
     client, app, snapshot = report
     hidden = apply_analysis_privacy(snapshot, PrivacyPolicy.custom(['uin', 'nickname', 'precise_time']), schemas_for_analysis(snapshot))
     hidden['analysisId'] = 'hidden-review'
+    app.state.db.save_analysis_config('hidden-review', {'dataset': snapshot['provenance']['dataset'], 'inputSettings': snapshot['provenance']['inputSettings']})
     analysis_store.publish(app.state.paths.analyses, hidden)
     evidence = client.get('/api/analysis/hidden-review/text-review/context', params={'word': '赛博功德'}).json()
     assert evidence['available'] and evidence['examples']
@@ -101,7 +102,7 @@ def test_evidence_respects_analysis_privacy_and_source_integrity(report):
     source = app.state.paths.uploads / (snapshot['analysisId'] + '.json')
     source.write_text('{}', encoding='utf8')
     replaced = client.get('/api/analysis/' + snapshot['analysisId'] + '/text-review/context', params={'word': '赛博功德'}).json()
-    assert not replaced['available'] and not replaced['examples'] and '变化' in replaced['reason']
+    assert replaced['available'] and replaced['examples']  # Immutable corpus no longer depends on the upload.
 
 
 def test_evidence_uses_the_reports_selected_date_and_member_scope(report):
@@ -123,11 +124,28 @@ def test_evidence_uses_the_reports_selected_date_and_member_scope(report):
 
 
 def evidence_source(app, snapshot, settings=None):
-    path = app.state.paths.uploads / (snapshot['analysisId'] + '.json')
-    stat = path.stat()
-    return source(str(path), (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size),
-                  snapshot['provenance']['inputFingerprint'],
-                  settings_json(settings if settings is not None else snapshot['provenance']['inputSettings']))
+    return app.state.text_review_sources.get_corpus(app.state.paths.root / 'napcat',
+        snapshot['provenance']['dataset'],
+        settings_json(settings if settings is not None else snapshot['provenance']['inputSettings']))
+
+
+def test_known_candidate_after_restart_reads_only_indexed_excerpt_pages(report,monkeypatch):
+    from app.corpus.snapshot import MessageSequence,ScopedMessageSequence
+    client,app,snapshot = report
+    base = '/api/analysis/'+snapshot['analysisId']
+    catalog = client.get(base+'/text-review',params={'domain':'word','limit':1}).json()
+    assert catalog['candidates'] and catalog['total']>=1
+    word = catalog['candidates'][0]['word']
+    app.state.text_review_sources.sources.clear()
+    def forbidden(*args,**kwargs):
+        raise AssertionError('Known evidence must not iterate the corpus after restart')
+    monkeypatch.setattr(MessageSequence,'__iter__',forbidden)
+    monkeypatch.setattr(ScopedMessageSequence,'__iter__',forbidden)
+    response = client.get(base+'/text-review/context',params={'word':word,'limit':1})
+    assert response.status_code==200,response.text
+    result = response.json()
+    assert result['available'] and result['examples']
+    assert len(result['examples'])==1
 
 
 def test_word_and_meme_contexts_apply_separate_aliases_and_token_rules(report):
@@ -165,35 +183,18 @@ def test_context_segmenter_cache_isolated_by_domain_and_effective_parameters(rep
         modified, evidence, '南京市', domain='meme')['examples'][0]['tokens']
 
 
-def test_rule_changes_reuse_parsed_input_but_file_revision_and_fingerprint_are_checked(tmp_path, monkeypatch):
-    import app.view.text_review_context as module
-    path = write_export(tmp_path, [msg(msg_id='1', seq=1, ts=1793080800000,
-        sender=user('10001', '成员'), elements=[text_element('猫猫')])])
-    expected = 'sha256:' + hashlib.sha256(path.read_bytes()).hexdigest()
-    stat = path.stat()
-    stamp = stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size
-    source.cache_clear()
-    _parsed_source.cache_clear()
-    load = module.load_export
-    calls = []
-    def counted_load(path):
-        calls.append(path)
-        return load(path)
-    monkeypatch.setattr(module, 'load_export', counted_load)
-    first = source(str(path), stamp, expected, settings_json({}))
-    second = source(str(path), stamp, expected, settings_json({'mergedWords': {'猫猫': '喵星人'}}))
+def test_rule_changes_use_separate_scopes_and_dataset_fingerprint_is_checked(report):
+    client, app, snapshot = report
+    first = evidence_source(app, snapshot)
+    second = evidence_source(app, snapshot, dict(snapshot['provenance']['inputSettings'], mergedWords={'猫猫': '喵星人'}))
     assert first is not second
-    assert first.preprocessing.export is second.preprocessing.export
-    assert first.identity is second.identity
-    assert len(calls) == 1
-    with pytest.raises(ValueError, match='变化'):
-        source(str(path), stamp, 'sha256:incorrect', settings_json({}))
-    path.write_text('{}', encoding='utf8')
-    replaced_stat = path.stat()
-    replaced_stamp = replaced_stat.st_mtime_ns, replaced_stat.st_ctime_ns, replaced_stat.st_size
-    with pytest.raises(ValueError, match='变化'):
-        source(str(path), replaced_stamp, expected, settings_json({}))
-    assert len(calls) == 1  # Reject before parsing unrelated input.
+    assert first.messages.dataset == second.messages.dataset
+    broken = deepcopy(snapshot)
+    broken['analysisId'] = 'wrong-dataset-fingerprint'
+    broken['provenance']['inputFingerprint'] = 'sha256:incorrect'
+    analysis_store.publish(app.state.paths.analyses, broken)
+    result = client.get('/api/analysis/wrong-dataset-fingerprint/text-review/context', params={'word':'猫猫'}).json()
+    assert not result['available'] and '引用不匹配' in result['reason']
 
 
 def test_stream_reports_real_scan_counts_and_reuses_match_index_for_pagination(report, monkeypatch):
@@ -205,7 +206,7 @@ def test_stream_reports_real_scan_counts_and_reuses_match_index_for_pagination(r
     assert events[0] == {'type': 'progress', 'stage': 'source'}
     assert events[-1]['type'] == 'result'
     scan = [row for row in events if row.get('stage') == 'scan']
-    assert scan[0]['scanned'] == 0
+    assert scan[0]['cached']  # Known candidates were indexed before report publication.
     assert scan[-1]['scanned'] == scan[-1]['total'] == 7
     first = events[-1]['result']
     original_hits = module._hits
@@ -220,7 +221,9 @@ def test_stream_reports_real_scan_counts_and_reuses_match_index_for_pagination(r
     assert second['totalMatches'] == first['totalMatches']
     assert second['examples'][0]['text'] != first['examples'][0]['text']
     assert len(calls) == 2  # Only the selected excerpt and its highlights, never the corpus.
-    assert client.get(base, params={'word': '猫猫', 'offset': 10001, 'stream': True}).status_code == 422
+    deep = client.get(base,params={'word':'猫猫','offset':10001,'stream':True})
+    assert deep.status_code == 200
+    assert json.loads(deep.text.splitlines()[-1])['result']['examples'] == []
     assert client.get(base, params={'word': '猫猫', 'domain': 'unknown', 'stream': True}).status_code == 422
     assert client.get(base, params={'word': ' ', 'stream': True}).status_code == 400
 
@@ -251,7 +254,7 @@ def test_cancelled_search_is_not_cached_and_search_cache_is_bounded(report):
         if event['stage'] == 'scan':
             stop[0] = True
     with pytest.raises(ContextCancelled):
-        context(snapshot, evidence, '猫猫', progress=progress, should_stop=lambda: stop[0])
+        context(snapshot, evidence, '不存在的临时查询', progress=progress, should_stop=lambda: stop[0])
     assert not evidence._searches
     assert context(snapshot, evidence, '猫猫')['matchedMessages'] > 0
     for index in range(20):
@@ -259,26 +262,20 @@ def test_cancelled_search_is_not_cached_and_search_cache_is_bounded(report):
     assert len(evidence._searches) == 12
 
 
-def test_app_source_caches_are_isolated_and_revision_keys_include_creation_stamp(report, tmp_path, monkeypatch):
+def test_app_source_caches_are_isolated_and_scope_settings_are_keyed(report, tmp_path):
     from app.view.text_review_context import ReviewSourceCache
-    import app.view.text_review_context as module
-    client, app, snapshot = report
+    _, app, snapshot = report
     other = create_app(str(tmp_path / 'other-app'))
     assert app.state.text_review_sources is not other.state.text_review_sources
-    assert not other.state.text_review_sources.parsed
-    settings = settings_json(snapshot['provenance']['inputSettings'])
-    path = app.state.paths.uploads / (snapshot['analysisId'] + '.json')
-    stat = path.stat()
+    assert not other.state.text_review_sources.sources
     cache = ReviewSourceCache()
-    initial = cache.get(str(path), (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size), snapshot['provenance']['inputFingerprint'], settings)
-    calls = []
-    load = module._load_parsed_source
-    def counted(*args, **kwargs):
-        calls.append(args)
-        return load(*args, **kwargs)
-    monkeypatch.setattr(module, '_load_parsed_source', counted)
-    next_revision = cache.get(str(path), (stat.st_mtime_ns, stat.st_ctime_ns + 1, stat.st_size), snapshot['provenance']['inputFingerprint'], settings)
-    assert initial is not next_revision and len(calls) == 1
+    args = app.state.paths.root / 'napcat', snapshot['provenance']['dataset']
+    settings = settings_json(snapshot['provenance']['inputSettings'])
+    initial = cache.get_corpus(*args, settings)
+    assert cache.get_corpus(*args, settings) is initial
+    changed = cache.get_corpus(*args, settings_json(dict(snapshot['provenance']['inputSettings'], excludedWords=['猫猫'])))
+    assert initial is not changed
+    other.state.analysis_supervisor.close()
 
 
 def test_hidden_original_stream_never_loads_source(report, monkeypatch):
@@ -290,33 +287,22 @@ def test_hidden_original_stream_never_loads_source(report, monkeypatch):
     analysis_store.publish(app.state.paths.analyses, hidden)
     def forbidden(*args, **kwargs):
         raise AssertionError('Hidden excerpts must not load original messages')
-    monkeypatch.setattr(app.state.text_review_sources, 'get', forbidden)
+    monkeypatch.setattr(app.state.text_review_sources, 'get_corpus', forbidden)
     events = [json.loads(line) for line in client.get('/api/analysis/stream-hidden/text-review/context',
         params={'word': '猫猫', 'stream': True}).text.splitlines()]
     assert events[-1]['type'] == 'result' and not events[-1]['result']['available']
     assert not events[-1]['result']['examples']
 
 
-def test_switching_words_during_cold_parse_keeps_verified_input_for_next_request(report, monkeypatch):
+def test_cancelled_corpus_scope_does_not_poison_next_request(report):
     from app.view.text_review_context import ReviewSourceCache, ContextCancelled
-    import app.view.text_review_context as module
     _, app, snapshot = report
-    path = app.state.paths.uploads / (snapshot['analysisId'] + '.json')
-    stat = path.stat()
-    cache, stop, calls = ReviewSourceCache(), [False], []
-    load = module.load_export
-    def switched_during_parse(path):
-        calls.append(path)
-        result = load(path)
-        stop[0] = True
-        return result
-    monkeypatch.setattr(module, 'load_export', switched_during_parse)
-    args = str(path), (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size), snapshot['provenance']['inputFingerprint'], settings_json(snapshot['provenance']['inputSettings'])
+    cache = ReviewSourceCache()
+    args = app.state.paths.root / 'napcat', snapshot['provenance']['dataset'], settings_json(snapshot['provenance']['inputSettings'])
     with pytest.raises(ContextCancelled):
-        cache.get(*args, should_stop=lambda: stop[0])
-    assert len(cache.parsed) == 1 and not cache.sources
-    next_source = cache.get(*args)
-    assert len(calls) == 1
+        cache.get_corpus(*args, should_stop=lambda: True)
+    assert not cache.sources
+    next_source = cache.get_corpus(*args)
     assert context(snapshot, next_source, '猫猫', domain='meme')['matchedMessages'] > 0
 
 

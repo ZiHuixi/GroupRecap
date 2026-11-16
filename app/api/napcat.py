@@ -13,7 +13,6 @@ from .system import _require_local_origin
 from ..napcat.history import History, date_range, TZ
 from ..napcat.client import ConnectionError
 from ..infra import analysis_store
-from ..infra.jobs import start_task
 from ..napcat.runtime import atomic_json, error_message
 from ..corpus import Corpus
 from ..corpus.store import corpus_path
@@ -108,15 +107,16 @@ def _analysis_states(request, state):
         for file in request.app.state.paths.analyses.glob('*.json'):
             try:
                 snapshot = analysis_store.read(request.app.state.paths.analyses, file.stem)
-                if snapshot.get('provenance', {}).get('dataset') == state['dataset']:
+                from .analysis import _dataset_reference
+                if _dataset_reference(request,snapshot) == state['dataset']:
                     recovered.append(dict(analysisId=file.stem, stage='done', done=True,
                                           privacy=snapshot.get('privacy', {}).get('mode', 'private')))
-            except (OSError, ValueError):
+            except (OSError, ValueError, HTTPException):
                 continue
         state['analyses'] = list(reversed(recovered))
         atomic_json(folder / 'analyses.json', state['analyses'])
     for row in state.get('analyses', []):
-        job = request.app.state.analysis_jobs.get(row['analysisId'])
+        job = request.app.state.analysis_supervisor.refresh(row['analysisId'])
         if job:
             row.update(job.snapshot())
         elif analysis_store.analysis_path(request.app.state.paths.analyses, row['analysisId']).is_file():
@@ -224,9 +224,8 @@ def download(request: Request, job_id: str):
 
 @router.post('/tasks/{job_id}/analyze')
 def analyze(request: Request, job_id: str, body: dict = Body(default={})):
-    from .analysis import _identity, _corpus_session, _compute_publish, _policy
+    from .analysis import _identity, _policy
     from ..declare.input_settings import input_settings
-    from ..declare.registry import ITEMS_BY_ID
     state = task(request, job_id)
     if state['status'] not in ('complete', 'complete_with_warnings'):
         raise HTTPException(409, '请先完成并核验聊天获取任务')
@@ -237,17 +236,6 @@ def analyze(request: Request, job_id: str, body: dict = Body(default={})):
         raise HTTPException(400, str(error)) from None
     analysis_id = _identity()
     folder = request.app.state.napcat.root / 'tasks' / job_id
-    def work(job):
-        job.stage, job.message = 'load', '正在读取已获取的聊天记录'
-        session = _corpus_session(request.app.state.napcat.root,reference,settings)
-        def progress(item_id, index, total):
-            job.stage = 'measure' if item_id else 'publish'
-            job.message = '正在分析：' + ITEMS_BY_ID[item_id].name if item_id else '正在保存分析'
-            job.progress = .05 + .9 * index / max(total, 1)
-            job.push('progress', job.snapshot())
-        result = _compute_publish(request, session, analysis_id, policy=policy, progress=progress,
-                                  should_stop=job.cancel_flag.is_set, avatar_source='api')
-        return dict(analysisId=result['analysisId'])
     manager = request.app.state.napcat_tasks
     with manager.lock:
         state = task(request, job_id)
@@ -262,13 +250,10 @@ def analyze(request: Request, job_id: str, body: dict = Body(default={})):
         rows.insert(0, dict(analysisId=analysis_id, created=int(time.time()), stage='queued',
                             privacy=policy.mode, dataset=state['dataset']))
         reference = state['dataset']
-        # Durable input pin precedes queueing. Capture tasks can change range,
-        # while this worker keeps the exact selected version.
-        with Corpus(corpus_path(request.app.state.napcat.root,reference['corpusId'])) as corpus:
-            corpus.pin(analysis_id,corpus.dataset(reference['datasetId']))
         try:
             atomic_json(folder / 'analyses.json', rows)
-            start_task(request.app.state.analysis_jobs, analysis_id, work)
+            request.app.state.analysis_supervisor.submit(dict(operation='native',analysisId=analysis_id,
+                dataset=reference,settings=settings,privacy=dict(mode=policy.mode,hide=sorted(policy.hide))))
         except Exception:
             with Corpus(corpus_path(request.app.state.napcat.root,reference['corpusId'])) as corpus:
                 corpus.unpin(analysis_id)

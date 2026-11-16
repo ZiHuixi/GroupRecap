@@ -118,3 +118,75 @@ def test_backup_includes_uncheckpointed_wal_and_pins(store,tmp_path):
         assert copied.dataset(dataset.dataset_id).revision == dataset.revision
     export = open_export(tmp_path,dataset.as_dict())
     assert export.chat_info.name == '冻结群名' and len(export.messages) == 1
+
+
+def test_gc_retains_shared_frozen_versions_until_the_last_pin_is_released(store):
+    store.ingest([raw(1,'旧正文')])
+    store.project()
+    old = store.freeze(0,2**53)
+    store.pin('first',old)
+    store.pin('second',old)
+    store.ingest([raw(1,'新正文')])
+    store.project()
+    new = store.freeze(0,2**53)
+    store.pin('new',new)
+    store.unpin('first')
+    store.prune()
+    assert MessageSequence(store.path,old)[0].text == '旧正文'
+    store.unpin('second')
+    result = store.prune()
+    assert result['datasets']==1 and result['versions']>=1 and result['bodies']==1
+    assert MessageSequence(store.path,new)[0].text == '新正文'
+    with pytest.raises(ValueError,match='不存在'):
+        store.dataset(old.dataset_id)
+    assert store.db.execute('SELECT count(*) FROM body_fts WHERE body_fts MATCH ?',('旧正文',)).fetchone()[0] == 0
+
+
+def test_streaming_qce_adapter_keeps_fields_millisecond_order_and_group_metadata(tmp_path):
+    from dataclasses import replace
+    from app.corpus.import_qce import import_qce
+    from app.ingest.qce import load_export
+    from tests._helpers import msg,user,text_element,image_element,reply_element,write_export
+    records = [msg(msg_id='second',seq=9,ts=1793080800900,sender=user('123','昵称'),
+        elements=[text_element('文字😀'),image_element(),reply_element('first','123','昵称')]),
+        msg(msg_id='first',seq=8,ts=1793080800123,sender=user('123','昵称'),elements=[text_element('更早')])]
+    path = write_export(tmp_path,records)
+    expected = load_export(str(path))
+    actual = import_qce(tmp_path/'napcat',path,'sha256:synthetic-qce')
+    assert [asdict(row) for row in actual.messages] == [asdict(replace(row,index=n)) for n,row in enumerate(expected.messages)]
+    assert actual.chat_info == expected.chat_info
+    assert actual.meta.exported_at == expected.meta.exported_at
+    with Corpus(actual.messages.path) as corpus:
+        point = corpus.freeze(1793080800123,1793080800123)
+        assert len(MessageSequence(corpus.path,point))==1
+def test_frozen_diagnostics_are_part_of_dataset_identity(tmp_path):
+    from app.corpus.snapshot import open_export
+    root = tmp_path/'napcat'
+    ident = corpus_id('123','456')
+    with Corpus(corpus_path(root,ident),account='123',group='456') as corpus:
+        corpus.ingest([raw()])
+        corpus.project()
+        first = corpus.freeze(0,2**53,diagnostics={'unresolved':1})
+        second = corpus.freeze(0,2**53,diagnostics={'unresolved':2})
+        assert first.dataset_id!=second.dataset_id
+        assert corpus.freeze(0,2**53,diagnostics={'unresolved':1})==first
+    assert open_export(root,first.as_dict()).meta.raw['diagnostics']=={'unresolved':1}
+    assert open_export(root,second.as_dict()).meta.raw['diagnostics']=={'unresolved':2}
+
+
+def test_qce_duplicate_original_ids_preserve_messages_and_reply_lookup(tmp_path):
+    from app.corpus.import_qce import import_qce
+    from tests._helpers import msg,user,text_element,reply_element,write_export
+    records = [msg(msg_id='same',seq=n,ts=1793080800000+n*1000,sender=user('123','成员'),
+        elements=[text_element('第'+str(n)+'条')]) for n in range(2)]
+    records.append(msg(msg_id='reply',seq=2,ts=1793080802000,sender=user('456','另一位'),
+        elements=[reply_element('same','123','成员'),text_element('回复')]))
+    actual = import_qce(tmp_path/'napcat',write_export(tmp_path,records),'synthetic-duplicate-ids')
+    assert len(actual.messages)==3
+    assert [row.message_id for row in actual.messages]==['same','same','reply']
+    positions = actual.messages.id_positions()
+    try:
+        assert positions.get('same')==1
+        assert positions.get('reply')==2
+    finally:
+        positions.close()

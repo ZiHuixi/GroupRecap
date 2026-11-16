@@ -250,7 +250,7 @@ class InsightContext:
     __slots__ = (
         "identity",
         "per",
-        "day_by_key",
+        "active_day_counts",
         "total",
         "start_day",
         "end_day",
@@ -260,6 +260,7 @@ class InsightContext:
         "word_pairs",
         "coverage_days",
         "metrics",
+        "source_signatures",
         "repeats",
         "repeat_facts",
         "resource_facts",
@@ -300,7 +301,7 @@ class InsightContext:
                 counts[key] += 1
                 active[key].add(day)
         self.per = MappingProxyType(dict(counts))
-        self.day_by_key = MappingProxyType({key: frozenset(days) for key, days in active.items()})
+        self.active_day_counts = MappingProxyType({key: len(days) for key, days in active.items()})
         self.total = sum(counts.values())
         self.start_day = local_day(start_ms) if start_ms else (first or 0)
         self.end_day = local_day(end_ms) if end_ms else (last or 0)
@@ -310,6 +311,7 @@ class InsightContext:
             else 0
         )
         self.current_item = ""
+        self.source_signatures = {}
         self._floors, self._params = {}, {}
 
     def name_of(self, key):
@@ -325,7 +327,7 @@ class InsightContext:
         return self.identity.sort_key(key)
 
     def active_days(self, key):
-        return len(self.day_by_key.get(key, ()))
+        return self.active_day_counts.get(key, 0)
 
     def param(self, key):
         from ..declare.params import PARAMS

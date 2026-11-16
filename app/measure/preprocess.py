@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, replace, asdict
 from collections import Counter
 from copy import copy
 import re
 from typing import Sequence
 
 from .options import options_for
+from ..declare.analysis import fingerprint
 from ..declare.input_settings import input_settings as normalize_input_settings
 from ..ingest.filters import apply_filters, FilterRules
 from .context import InsightContext
@@ -74,7 +75,11 @@ class Preprocessing:
     def __init__(self, export, identity, *, resources=None, input_settings=None):
         self.export, self.identity = export, identity
         self.input_settings = normalize_input_settings(input_settings)
-        self.scoped = [
+        from ..corpus.snapshot import MessageSequence
+        from .artifacts import ArtifactStore
+        self.artifacts = ArtifactStore(export.messages.path.parent / 'derived',should_stop=self.stopped) if isinstance(export.messages,MessageSequence) else None
+        def scoped():
+            return (
             m
             for m in export.messages
             if (
@@ -82,11 +87,15 @@ class Preprocessing:
                 or m.timestamp_ms >= self.input_settings["startMs"]
             )
             and (not self.input_settings["endMs"] or m.timestamp_ms <= self.input_settings["endMs"])
-        ]
+            )
+        self.scoped = export.messages.select(fingerprint(['scope-v1',export.messages.dataset.as_dict(),self.input_settings['startMs'],self.input_settings['endMs']]),scoped) if self.artifacts else list(scoped())
         from .context import local_day
 
-        days = [local_day(message.timestamp_ms) for message in export.messages]
-        self.coverage_days = (min(days, default=0), max(days, default=0))
+        if isinstance(export.messages,MessageSequence):
+            self.coverage_days = (local_day(export.messages[0].timestamp_ms),local_day(export.messages[-1].timestamp_ms)) if export.messages else (0,0)
+        else:
+            self.coverage_days = (min((local_day(m.timestamp_ms) for m in export.messages),default=0),
+                max((local_day(m.timestamp_ms) for m in export.messages),default=0))
         merges = self.input_settings.get("mergedWords", {})
         self._lexical_merges = {word_key(alias): target for alias, target in merges.items()}
         self._joined_words = self.input_settings.get("joinedWords", ())
@@ -101,7 +110,7 @@ class Preprocessing:
         self._messages = None
         self._member_scope = None
         self._activity = None
-        self.metrics = MetricStore()
+        self.metrics = MetricStore(self.artifacts)
         self.graph = SourceGraph(
             {
                 "numeric_facts": self.numeric_facts,
@@ -135,6 +144,23 @@ class Preprocessing:
             },
             resources=resources,
         )
+        self.graph.artifacts = self.artifacts
+
+    def stopped(self):
+        graph = getattr(self,'graph',None)
+        return bool(graph and graph.should_stop and graph.should_stop())
+
+    def rows(self,label,values):
+        if self.artifacts:
+            signature = self.graph.building_signature or fingerprint(['local-rows',self.export.meta.raw['dataset'],self.input_settings,label])
+            return self.artifacts.rows(signature,label,values)
+        return tuple(values)
+
+    def selected(self,label,messages,predicate):
+        if self.artifacts:
+            signature = fingerprint(['selection-v1',self.export.meta.raw['dataset'],self.input_settings,label])
+            return messages.select(signature,lambda:(m for m in messages if predicate(m)))
+        return [m for m in messages if predicate(m)]
 
     def lexical_text(self, text):
         """Report-specific corrections affect linguistic inputs, never source records."""
@@ -148,12 +174,12 @@ class Preprocessing:
 
     def culture_messages(self, dataset):
         # Meme attribution shares URL cleaning, never word-specific corrections.
-        return replace(dataset, rows=tuple((pid, ts, length, strip_urls(text), images)
-                                          for pid, ts, length, text, images in dataset.rows))
+        return replace(dataset, rows=self.rows('culture-message-rows',((pid, ts, length, strip_urls(text), images)
+                                          for pid, ts, length, text, images in dataset.rows)))
 
     def word_messages(self, dataset):
-        return replace(dataset, rows=tuple((pid, ts, length, self.lexical_text(text), images)
-                                          for pid, ts, length, text, images in dataset.rows))
+        return replace(dataset, rows=self.rows('word-message-rows',((pid, ts, length, self.lexical_text(text), images)
+                                          for pid, ts, length, text, images in dataset.rows)))
 
     def filter_candidates(self, mining):
         excluded = set(self.input_settings.get("excludedMemes", ()))
@@ -178,10 +204,20 @@ class Preprocessing:
                 mining.stats["kept"] = len(getattr(mining, "candidates", getattr(mining, "items", ())))
             if "suppressed" in mining.stats:
                 mining.stats["suppressed"] = len(getattr(mining, "suppressed", ()))
+        return self.externalize_mining(mining)
+
+    def externalize_mining(self,mining):
+        if self.artifacts:
+            from .datasets.frozen import freeze
+            for field in ('word_freq','word_contributors','word_samples','word_forms','word_labels','merged','discovery_evidence','applied_terms','candidate_usage','temporal_evidence','_candidate_evidence','_source_documents'):
+                if hasattr(mining,field):
+                    setattr(mining,field,freeze(getattr(mining,field)))
         return mining
 
     def protected_split_token_spans(self, texts, token_lists):
         """Protect only split parts in messages that contain their source word."""
+        if not self._split_words:
+            return None
         spans = []
         for text, tokens in zip(texts, token_lists):
             protected = set()
@@ -202,8 +238,25 @@ class Preprocessing:
         for key in ("exclude_uins", "only_uins"):
             selected[key] = frozenset(selected[key])
         rules = FilterRules(**selected)
-        kept, stats = apply_filters(self.scoped, self.identity, rules)
-        self._messages = Messages(list(kept), stats, tuple(stats.bots))
+        if self.artifacts:
+            import json
+            from ..corpus import Corpus
+            from ..corpus.snapshot import ScopedMessageSequence
+            from ..ingest.filters import FilterStats,BotCandidate
+            signature = fingerprint(['filtered-v1',self.export.meta.raw['dataset'],self.input_settings['startMs'],self.input_settings['endMs'],self.input_settings['filters']])
+            with Corpus(self.scoped.path,readonly=True) as store:
+                cached = store.db.execute('SELECT scope_id,metadata FROM message_scopes WHERE signature=?',(signature,)).fetchone()
+            if cached and cached['metadata'] != '{}':
+                data = json.loads(cached['metadata'])
+                data['bots'] = [BotCandidate(**dict(row,reasons=tuple(row['reasons']))) for row in data['bots']]
+                stats = FilterStats(**data)
+                kept = ScopedMessageSequence(self.scoped.path,self.scoped.dataset,cached['scope_id'])
+            else:
+                kept,stats = apply_filters(self.scoped,self.identity,rules,
+                    collector=lambda rows,stats:self.scoped.select(signature,lambda:rows,metadata=lambda:asdict(stats)))
+        else:
+            kept,stats = apply_filters(self.scoped,self.identity,rules)
+        self._messages = Messages(kept, stats, tuple(stats.bots))
         return self._messages
 
     def event_facts(self, parents, values):
@@ -252,7 +305,8 @@ class Preprocessing:
         return RelationDataset.build(parents["messages"].kept, identity, events)
 
     def message_facts(self, parents, values):
-        return MessageDataset.build(parents["messages"].kept, self.identity.key_of)
+        return MessageDataset.build(parents["messages"].kept, self.identity.key_of,
+            rows_factory=lambda rows:self.rows('message-fact-rows',rows))
 
     def emote_facts(self, parents, values):
         return EmoteDataset.build(parents["messages"].kept, self.identity.key_of)
@@ -270,15 +324,15 @@ class Preprocessing:
         corpus = parents["clean_corpus"]
         if not self._merge_pattern:
             return corpus.texts
-        return [self._merge_pattern.sub(lambda match: self._lexical_merges[word_key(match.group())], text)
-                for text in corpus.texts]
+        return self.rows('lexical-texts',(self._merge_pattern.sub(lambda match: self._lexical_merges[word_key(match.group())], text)
+                for text in corpus.texts))
 
     def clean_corpus(self, parents, values):
-        messages = tuple(parents["messages"].kept)
-        textual = [message for message in messages if message.text]
-        return CleanCorpus(tuple(strip_urls(message.text) for message in textual),
-                      tuple(self.identity.key_of(message.sender) for message in textual),
-                      tuple(bool(message.has_link) for message in textual), messages)
+        messages = parents["messages"].kept
+        textual = self.selected('textual',messages,lambda message:bool(message.text))
+        return CleanCorpus(self.rows('clean-texts',(strip_urls(message.text) for message in textual)),
+                      self.rows('text-keys',(self.identity.key_of(message.sender) for message in textual)),
+                      self.rows('text-links',(bool(message.has_link) for message in textual)), messages)
 
     def baseline_segmenter(self, parents, values):
         options = options_for("segment", SegmentOptions, values)
@@ -286,22 +340,22 @@ class Preprocessing:
 
     def baseline_tokens(self, parents, values):
         corpus, segmenter = parents["clean_corpus"], parents["baseline_segmenter"]
-        raw, filtered = [], []
-        for text in corpus.texts:
-            tokens = segmenter.cut(text)
-            filtered.append(tuple(segmenter.filter_stopwords(tokens)))
-            # cut() omits whitespace/overlong tokens. Preserve those gaps as
-            # barriers, so short-meme spans cannot fabricate a contiguous phrase.
-            bounded, cursor = [], 0
-            for token in tokens:
-                start = text.find(token, cursor)
-                if start > cursor:
-                    bounded.append("")
-                bounded.append(token)
-                cursor = start + len(token)
-            raw.append(tuple(bounded))
-        return Tokens(corpus.texts, tuple(filtered), corpus.keys, corpus.links,
-                      segmenter, corpus.messages, tuple(raw))
+        from .artifacts import ColumnSequence
+        def token_rows():
+            for text in corpus.texts:
+                tokens = segmenter.cut(text)
+                filtered = tuple(segmenter.filter_stopwords(tokens))
+                bounded,cursor = [],0
+                for token in tokens:
+                    start = text.find(token,cursor)
+                    if start > cursor:
+                        bounded.append('')
+                    bounded.append(token)
+                    cursor = start+len(token)
+                yield filtered,tuple(bounded)
+        rows = self.rows('baseline-token-rows',token_rows())
+        return Tokens(corpus.texts,ColumnSequence(rows,0),corpus.keys,corpus.links,
+            segmenter,corpus.messages,ColumnSequence(rows,1))
 
     def bot_population(self, parents, values):
         # Compare the same date/member/type scope on both sides. Temporarily
@@ -335,15 +389,16 @@ class Preprocessing:
             return baseline
         # Direct callers can still supply a message bundle; the DAG uses the shared corpus.
         corpus = parents.get("clean_corpus")
-        messages = [m for m in (corpus.messages if corpus else parents["messages"].kept) if m.text]
+        all_messages = corpus.messages if corpus else parents["messages"].kept
+        messages = self.selected('token-textual',all_messages,lambda m:bool(m.text))
         texts = parents.get("texts")
         if texts is None:
-            texts = [self.lexical_text(m.text) for m in messages]
+            texts = self.rows('token-texts',(self.lexical_text(m.text) for m in messages))
         return Tokens(
             texts,
-            [segmenter.cut_filtered(t) for t in texts],
-            [self.identity.key_of(m.sender) for m in messages],
-            [bool(m.has_link) for m in messages],
+            self.rows('filtered-tokens',(segmenter.cut_filtered(t) for t in texts)),
+            corpus.keys if corpus else self.rows('token-keys',(self.identity.key_of(m.sender) for m in messages)),
+            corpus.links if corpus else self.rows('token-links',(bool(m.has_link) for m in messages)),
             segmenter,
             corpus.messages if corpus else parents["messages"].kept,
         )
@@ -396,7 +451,7 @@ class Preprocessing:
             # repetition collapse must not rename the same lexical key.
             dedup.word_labels = {key: raw.word_labels.get(key, label)
                                  for key, label in dedup.word_labels.items()}
-        return Mining(raw, dedup)
+        return Mining(self.externalize_mining(raw), self.externalize_mining(dedup) if dedup is not None else None)
 
 
     def repeats(self, parents, values):
@@ -416,10 +471,14 @@ class Preprocessing:
         data = parents["baseline_tokens"]
         options = options_for("memes", MemeOptions, values)
         cleaned = iter(data.texts)
+        def pair_factory(label,values):
+            from .artifacts import ColumnSequence
+            rows = self.rows(label,values)
+            return ColumnSequence(rows,0),ColumnSequence(rows,1)
         stage = build_stage1(
-            [replace(message, text=next(cleaned)) if message.text else message
-             for message in data.messages], key_of=self.identity.key_of, cut=segmenter.cut,
-            options=options,
+            (replace(message, text=next(cleaned)) if message.text else message
+             for message in data.messages), key_of=self.identity.key_of, cut=segmenter.cut,
+            options=options,pair_factory=pair_factory if self.artifacts else None,
         )
         return self.filter_candidates(mine_memes_cached(
             stage,
@@ -435,20 +494,19 @@ class Preprocessing:
             data.raw_tokens,
             data.keys,
             data.links,
-            timestamps_per_text=tuple(message.timestamp_ms for message in data.messages if message.text),
+            timestamps_per_text=self.rows('short-text-stamps',(message.timestamp_ms for message in data.messages if message.text)),
             word_freq=None,
             known_words=data.segmenter.known_words,
             options=replace(options_for("shortmeme", ShortMemeOptions, values), top_n=0),
         )
         # Text arrays omit empty/nontext messages; preserve the shared retained
         # message position instead of guessing identity from sender/timestamp.
-        source_indices = [index for index, message in enumerate(data.messages) if message.text]
-        result._candidate_evidence = {
-            name: {source_indices[index]: rows for index, rows in evidence.items()}
-            for name, evidence in result._candidate_evidence.items()}
-        result._source_documents = {
-            source_indices[index]: dict(row, message=source_indices[index])
-            for index, row in result._source_documents.items()}
+        from .datasets.frozen import freeze_pairs
+        source_indices = self.rows('short-text-indices',(index for index,message in enumerate(data.messages) if message.text))
+        result._candidate_evidence = freeze_pairs((name,freeze_pairs((source_indices[index],rows)
+            for index,rows in evidence.items())) for name,evidence in result._candidate_evidence.items())
+        result._source_documents = freeze_pairs((source_indices[index],dict(row,message=source_indices[index]))
+            for index,row in result._source_documents.items())
         return self.filter_candidates(result)
 
     def numerics(self, parents, values):
@@ -504,7 +562,7 @@ class Preprocessing:
                 return not participants.intersection(excluded)
             return self.identity.key_of(message.sender) not in excluded
 
-        events = [message for message in self.scoped if visible_event(message)]
+        events = self.selected('events',self.scoped,visible_event)
         participants = set()
         for message in events:
             participants.update(self.identity.key_of(target) for target in message.joined_members)
@@ -580,7 +638,11 @@ class Preprocessing:
         optional["temporal"] = sources.get("temporal")
         optional["message_gaps"] = sources.get("message_gaps")
         if self._activity is None:
-            stamps = [m.timestamp_ms for m in self.export.messages]
+            from ..corpus.snapshot import MessageSequence
+            if isinstance(self.export.messages,MessageSequence):
+                stamps = [self.export.messages[0].timestamp_ms,self.export.messages[-1].timestamp_ms] if self.export.messages else []
+            else:
+                stamps = [m.timestamp_ms for m in self.export.messages]
             identity, _, _ = self.member_scope()
             self._activity = InsightContext(
                 bundle.kept,
@@ -604,8 +666,11 @@ class Preprocessing:
         ctx.bot_population = sources.get("bot_population")
         ctx.coverage_days = self.coverage_days
         ctx.metrics = self.metrics
+        ctx.source_signatures = dict(getattr(context,'signatures',None) or {})
         for name, value in optional.items():
             setattr(ctx, name, value)
         if context.item_id == "word.cloud" and ctx.message_facts:
             ctx.message_facts = self.word_messages(ctx.message_facts)
+            ctx.source_signatures['message_facts'] = fingerprint([ctx.source_signatures.get('message_facts'),
+                'lexical-message-rows',self.input_settings.get('mergedWords',{})])
         return ctx

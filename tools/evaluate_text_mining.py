@@ -13,7 +13,7 @@ whole process (including import/ingest), not only the selected mining stage.
 from __future__ import annotations
 
 import argparse
-from collections import Counter
+from collections import Counter, OrderedDict
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
 import hashlib
@@ -102,7 +102,7 @@ def environment():
             'trackedDiffFingerprint': 'sha256:' + hashlib.sha256(git('diff', 'HEAD', '--', 'app')).hexdigest()}
 
 
-class CacheProbe(dict):
+class CacheProbe(OrderedDict):
     """Observe actual memoization lookups without changing materialization."""
     def __init__(self):
         super().__init__()

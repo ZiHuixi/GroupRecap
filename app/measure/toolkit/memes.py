@@ -362,6 +362,7 @@ class MemeStage1:
     tokens: List[List[str]] = field(default_factory=list)
     messages: int = 0
     pure_text_only: bool = True
+    pair_factory: object = None
 
     def narrow(self, opt: MemeOptions) -> Tuple[List[_Doc], List[List[str]]]:
         """按当前 min_len / doc_cap 取子集（tokens 与 docs 一一对应）。"""
@@ -376,15 +377,13 @@ class MemeStage1:
                 "MemeStage1 只缓存 len >= %d 的文档，min_len=%d 需要重新建阶段 1"
                 % (STAGE1_MIN_LEN, opt.min_len)
             )
-        docs: List[_Doc] = []
-        tokens: List[List[str]] = []
-        for doc, token in zip(self.docs, self.tokens):
-            size = len(doc.norm)
-            if size < opt.min_len or size > opt.doc_cap:
-                continue
-            docs.append(doc)
-            tokens.append(token)
-        return docs, tokens
+        def selected():
+            return ((doc,token) for doc,token in zip(self.docs,self.tokens)
+                    if opt.min_len <= len(doc.norm) <= opt.doc_cap)
+        if self.pair_factory:
+            return self.pair_factory('meme-narrow',selected())
+        pairs = list(selected())
+        return [doc for doc,token in pairs],[token for doc,token in pairs]
 
 
 def build_stage1(
@@ -393,6 +392,7 @@ def build_stage1(
     key_of: Callable[[object], str],
     cut: Callable[[str], Sequence[str]],
     options: Optional[MemeOptions] = None,
+    pair_factory=None,
 ) -> MemeStage1:
     """建阶段 1 缓存：归一化 + 纯文本筛选 + 全量分词（7.4 万条约 1.6 秒）。
 
@@ -401,25 +401,24 @@ def build_stage1(
     """
 
     opt = options or MemeOptions()
-    docs: List[_Doc] = []
-    for source_index, msg in enumerate(messages):
-        text = msg.text or ""
-        if not text:
-            continue
-        if opt.pure_text_only and not _is_pure_text(msg):
-            continue
-        norm = normalize_text(clean_text(text))
-        if len(norm) < STAGE1_MIN_LEN:
-            continue
-        docs.append(_Doc(norm=norm, sender=key_of(msg.sender), ts=msg.timestamp_ms,
-                         source_index=source_index))
-    tokens = [list(cut(doc.norm)) for doc in docs]
-    return MemeStage1(
-        docs=docs,
-        tokens=tokens,
-        messages=len(messages),
-        pure_text_only=opt.pure_text_only,
-    )
+    message_count = 0
+    def pairs():
+        nonlocal message_count
+        for source_index,msg in enumerate(messages):
+            message_count += 1
+            text = msg.text or ''
+            if not text or (opt.pure_text_only and not _is_pure_text(msg)):
+                continue
+            norm = normalize_text(clean_text(text))
+            if len(norm)<STAGE1_MIN_LEN:
+                continue
+            yield _Doc(norm=norm,sender=key_of(msg.sender),ts=msg.timestamp_ms,source_index=source_index),list(cut(norm))
+    if pair_factory:
+        docs,tokens = pair_factory('meme-stage1',pairs())
+    else:
+        rows = list(pairs())
+        docs,tokens = [doc for doc,token in rows],[token for doc,token in rows]
+    return MemeStage1(docs=docs,tokens=tokens,messages=message_count,pure_text_only=opt.pure_text_only,pair_factory=pair_factory)
 
 
 # ------------------------------------------------------------------ 阶段 A1
@@ -433,7 +432,8 @@ def _stage_a1(docs: Sequence[_Doc], opt: MemeOptions) -> Dict[str, List[Tuple[st
     clusters: Dict[str, List[Tuple[str, int]]] = defaultdict(list)
     for doc in docs:
         clusters[doc.norm].append((doc.sender, doc.ts))
-    return {k: v for k, v in clusters.items() if len(v) >= opt.min_count}
+    from ..datasets.frozen import freeze_pairs
+    return freeze_pairs((k, v) for k, v in clusters.items() if len(v) >= opt.min_count)
 
 
 def _persona_tails(
@@ -571,6 +571,10 @@ def _collect(docs: Sequence[_Doc], candidates: Sequence[str], *, blocked_spans=N
       * self_ratio 高说明候选自己就撑起一条消息（真梗的典型形态）
       * end_ratio 高说明候选总在句尾收束（「恩情还不完」这类）
     """
+    from ..artifacts import CURRENT_BUILD
+    if CURRENT_BUILD.get():
+        from .meme_storage import collect
+        return collect(docs,candidates,blocked_spans=blocked_spans)
     by_length: Dict[int, set] = defaultdict(set)
     for candidate in candidates:
         by_length[len(candidate)].add(candidate)
@@ -611,16 +615,29 @@ def _collect(docs: Sequence[_Doc], candidates: Sequence[str], *, blocked_spans=N
 
 def _support_from_positions(docs, text, positions):
     """Recompute every statistic from surviving message/position evidence."""
-    sender_counts = Counter(docs[index].sender for index in positions)
-    return dict(n=len(positions), occurrences=sum(map(len, positions.values())),
-                senders=set(sender_counts), sender_counts=sender_counts,
-                ts=[docs[index].ts for index in positions], docHits=len(positions),
-                cover=[(len(text) / len(docs[index].norm),
-                        any(end == len(docs[index].norm) for _start, end in spans))
-                       for index, spans in positions.items()], positions=positions)
+    sender_counts,stamps,covers,occurrences = Counter(),[],[],0
+    # Indexed documents can live on disk. Reading each document four separate
+    # times amplified sparse-candidate scans into repeated whole page reads.
+    for index,spans in positions.items():
+        doc = docs[index]
+        sender_counts[doc.sender] += 1
+        stamps.append(doc.ts)
+        covers.append((len(text)/len(doc.norm),any(end==len(doc.norm) for _start,end in spans)))
+        occurrences += len(spans)
+    return dict(n=len(positions),occurrences=occurrences,senders=set(sender_counts),
+        sender_counts=sender_counts,ts=stamps,docHits=len(positions),cover=covers,positions=positions)
 
 
 def _expression_ownership(docs, collected, opt, family_documents, family_candidates):
+    from ..artifacts import CURRENT_BUILD
+    if CURRENT_BUILD.get():
+        from .meme_storage import Owners,working_database
+        with working_database() as db:
+            return _expression_ownership_impl(docs,collected,opt,family_documents,family_candidates,Owners(db))
+    return _expression_ownership_impl(docs,collected,opt,family_documents,family_candidates,defaultdict(list))
+
+
+def _expression_ownership_impl(docs, collected, opt, family_documents, family_candidates, owners):
     """Let complete expressions own only the occurrences they actually cover.
 
     Longest supported expressions are admitted first. One containing owner
@@ -631,14 +648,19 @@ def _expression_ownership(docs, collected, opt, family_documents, family_candida
     may also contain both an owned and an independent occurrence. Rejected
     expressions cannot swallow another candidate.
     """
-    owners = defaultdict(list)
+    from ..datasets.frozen import freeze
+    def own(index, spans):
+        if hasattr(owners,'add'):
+            owners.add(index,spans)
+        else:
+            owners[index].extend(spans)
     for family in family_documents:
         if family["id"] not in family_candidates:
             continue
         for records in family["_memberEvidence"].values():
             for record in records:
                 for start, end in record["spans"]:
-                    owners[record["message"]].append((start, end, family["id"]))
+                    own(record["message"],[(start, end, family["id"])])
     retained, absorbed = {}, defaultdict(list)
     for text in sorted(collected, key=lambda value: (-len(value), value)):
         positions, covered = {}, defaultdict(dict)
@@ -660,10 +682,12 @@ def _expression_ownership(docs, collected, opt, family_documents, family_candida
         if shared_trunk:
             positions = original
         if len(positions) >= opt.min_count:
-            retained[text] = _support_from_positions(docs, text, positions)
-            retained[text]["shared_trunk"] = shared_trunk
+            support = _support_from_positions(docs, text, positions)
+            support["shared_trunk"] = shared_trunk
+            from ..artifacts import CURRENT_BUILD
+            retained[text] = freeze(support) if CURRENT_BUILD.get() else support
             for index, spans in positions.items():
-                owners[index].extend((start, end, text) for start, end in spans)
+                own(index,((start, end, text) for start, end in spans))
         for owner, evidence in covered.items():
             support = _support_from_positions(docs, text, evidence)
             absorbed[owner].append(dict(text=text, n=support["n"],
@@ -1018,6 +1042,17 @@ def mine_memes_cached(
     )
 
 
+class _TokenDocs:
+    def __init__(self,tokens,docs):
+        self.tokens,self.docs = tokens,docs
+    def __len__(self):
+        return len(self.docs)
+    def __iter__(self):
+        return zip(self.tokens,self.docs)
+    def __getitem__(self,index):
+        return self.tokens[index],self.docs[index]
+
+
 def _run_stage2(
     docs: List["_Doc"],
     tokenized_all: List[List[str]],
@@ -1033,7 +1068,7 @@ def _run_stage2(
     `mine_memes` 与 `mine_memes_cached` 都走这里，参数相同则结果逐条相同。
     """
     fmt = format_ts or _default_format_ts
-    tokenized_all = list(zip(tokenized_all, docs))
+    tokenized_all = _TokenDocs(tokenized_all,docs)
     a1 = _stage_a1(docs, opt)
     persona = _persona_tails(a1, opt)
     families = _copypasta_families(a1, opt)
@@ -1191,6 +1226,7 @@ def _run_stage2(
         "families": [{k: v for k, v in row.items() if not k.startswith("_")}
                      for row in family_documents],
     }
+    from ..datasets.frozen import freeze_pairs
     return MemeResult(
         candidates=kept if retain_all else kept[: opt.top_n * 5],
         suppressed=suppressed if retain_all else suppressed[:80],
@@ -1203,13 +1239,13 @@ def _run_stage2(
         family_documents=family_documents,
         family_options=opt,
         family_records=family_documents,
-        _candidate_evidence={text: {docs[index].source_index: tuple(spans)
-                                   for index, spans in entry['positions'].items()
-                                   if docs[index].source_index is not None}
-                             for text, entry in collected.items()},
-        _source_documents={index: dict(message=doc.source_index, body=doc.norm,
-                                      sender=doc.sender, ts=doc.ts)
-                           for index, doc in enumerate(docs) if doc.source_index is not None},
+        _candidate_evidence=freeze_pairs((text,freeze_pairs((docs[index].source_index,tuple(spans))
+                                   for index,spans in entry['positions'].items()
+                                   if docs[index].source_index is not None))
+                             for text,entry in collected.items()),
+        _source_documents=freeze_pairs((index,dict(message=doc.source_index,body=doc.norm,
+                                      sender=doc.sender,ts=doc.ts))
+                           for index,doc in enumerate(docs) if doc.source_index is not None),
     )
 
 

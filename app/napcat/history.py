@@ -391,6 +391,9 @@ class History:
         self.check()
         dataset = self.corpus.freeze(self.spec['start']*1000,self.spec['end']*1000+999,
             self.spec['name'],diagnostics=diagnostics)
+        with self.corpus.db:
+            self.corpus.db.execute('INSERT OR REPLACE INTO dataset_pins VALUES(?,?)',
+                ('capture:'+self.job_id,dataset.dataset_id))
         failures = self.db.execute('''SELECT COALESCE(SUM(v.forward_failures),0) FROM messages m
             JOIN message_versions v ON v.mvid=m.current_mvid WHERE m.ts BETWEEN ? AND ?''',
             (self.spec['start'],self.spec['end'])).fetchone()[0]

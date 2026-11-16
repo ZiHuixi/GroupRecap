@@ -1,5 +1,4 @@
 """Bounded, local source evidence and previews for per-report lexical review."""
-from functools import lru_cache
 from collections import OrderedDict
 import hashlib
 import json
@@ -8,7 +7,6 @@ import threading
 import unicodedata
 from datetime import datetime, timezone, timedelta
 
-from ..ingest.qce import load_export
 from ..ingest.identity import build_identity_index
 from ..ingest.privacy import build_alias_map
 from ..measure.preprocess import Preprocessing
@@ -34,11 +32,37 @@ class ReviewSource:
         _notify(progress, should_stop, 'scope')
         self.preprocessing = Preprocessing(export, self.identity, input_settings=settings)
         self.messages = self.preprocessing.messages({}, {}).kept
+        self.evidence = None
+        if hasattr(self.messages,'scope_id'):
+            from ..corpus.evidence import EvidenceStore
+            self.evidence = EvidenceStore(self.messages,settings)
         self._segmenters = {}
         self._searches = OrderedDict()
         self._redactions = OrderedDict()
         self._numeric_patterns = OrderedDict()
         self._lock = threading.RLock()
+
+    def private_roster(self,rows=None):
+        if self.evidence:
+            import zstandard
+            with self.evidence.connect() as db:
+                if rows is not None:
+                    db.execute('INSERT OR REPLACE INTO review_rosters VALUES(?,?)',
+                        (self.evidence.base,zstandard.ZstdCompressor(level=3).compress(json.dumps(rows,ensure_ascii=False).encode())))
+                    return rows
+                row = db.execute('SELECT payload FROM review_rosters WHERE signature=?',(self.evidence.base,)).fetchone()
+                if row:
+                    return json.loads(zstandard.ZstdDecompressor().decompress(row[0]))
+        counts = {}
+        for message in self.messages:
+            key = self.identity.key_of(message.sender)
+            counts[key] = counts.get(key,0)+1
+        identity,_,_ = self.preprocessing.member_scope()
+        rows = [dict(pid=key,address=member.uin or key,name=member.display_name,
+            aliases=list(member.aliases),messages=counts.get(key,0)) for key,member in identity.senders.items()]
+        if self.evidence:
+            self.private_roster(rows)
+        return rows
 
     def segmenter(self, values_json, *, domain='word'):
         if domain not in ('word', 'meme'):
@@ -52,70 +76,25 @@ class ReviewSource:
         return self._segmenters[key]
 
 
-def _load_parsed_source(path, expected_fingerprint, progress=None, should_stop=None):
-    # Check the same immutable input as reanalysis. A replacement file must not
-    # silently supply unrelated quotations, even when its filename is unchanged.
-    digest = hashlib.sha256()
-    _notify(progress, should_stop, 'verify')
-    with open(path, 'rb') as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
-            _notify(None, should_stop, 'verify')
-            digest.update(chunk)
-    if 'sha256:' + digest.hexdigest() != expected_fingerprint:
-        raise ValueError('原始聊天文件已变化，请重新导入后审核')
-    _notify(progress, should_stop, 'parse')
-    export = load_export(path)
-    # Parsing cannot be interrupted inside the import layer. Finish its small
-    # identity index and retain this verified source even if the first browser
-    # has switched words, so the next request does not parse the same file twice.
-    _notify(progress, None, 'identity')
-    return export, build_identity_index(export.messages)
-
-
-@lru_cache(maxsize=2)
-def _parsed_source(path, stamp, expected_fingerprint):
-    return _load_parsed_source(path, expected_fingerprint)
-
-
-@lru_cache(maxsize=2)
-def source(path, stamp, expected_fingerprint, settings_json):
-    export, identity = _parsed_source(path, stamp, expected_fingerprint)
-    return ReviewSource(export, json.loads(settings_json), identity=identity)
-
-
 class ReviewSourceCache:
-    """App-owned sources: at most two parsed inputs and two filtered scopes.
-
-    Serial construction prevents duplicate cold parses when users switch words.
-    A cancelled waiter exits without creating another copy of the source.
-    """
+    """Two corpus-backed filtered scopes, serialized during cold construction."""
     def __init__(self):
-        self.parsed = OrderedDict()
         self.sources = OrderedDict()
         self.lock = threading.Lock()
 
-    def get(self, path, stamp, expected_fingerprint, settings, *, progress=None, should_stop=None):
-        if not self.lock.acquire(blocking=False):
-            _notify(progress, should_stop, 'waiting')
-            while not self.lock.acquire(timeout=.1):
-                _notify(None, should_stop, 'waiting')
+    def get_corpus(self,root,reference,settings,*,progress=None,should_stop=None):
+        from ..corpus.snapshot import open_export
+        from ..corpus.identity import identity_index
+        key = ('corpus',str(root),settings_json(reference),settings)
+        while not self.lock.acquire(timeout=.1):
+            _notify(progress,should_stop,'waiting')
         try:
-            _notify(progress, should_stop, 'source')
-            parsed_key = path, stamp, expected_fingerprint
-            key = parsed_key + (settings,)
+            _notify(progress,should_stop,'source')
             if key not in self.sources:
-                if parsed_key not in self.parsed:
-                    self.parsed[parsed_key] = _load_parsed_source(path, expected_fingerprint, progress, should_stop)
-                    while len(self.parsed) > 2:
-                        expired, _ = self.parsed.popitem(last=False)
-                        for scoped_key in list(self.sources):
-                            if scoped_key[:3] == expired:
-                                del self.sources[scoped_key]
-                self.parsed.move_to_end(parsed_key)
-                export, identity = self.parsed[parsed_key]
-                self.sources[key] = ReviewSource(export, json.loads(settings), identity=identity,
-                                                 progress=progress, should_stop=should_stop)
-                while len(self.sources) > 2:
+                export = open_export(root,reference)
+                self.sources[key] = ReviewSource(export,json.loads(settings),identity=identity_index(export),
+                    progress=progress,should_stop=should_stop)
+                while len(self.sources)>2:
                     self.sources.popitem(last=False)
             self.sources.move_to_end(key)
             return self.sources[key]
@@ -212,6 +191,7 @@ class _NormalizedPattern:
         # These are already normalized mining keys. Applying tail-particle
         # removal a second time could alter a candidate mined inside a sentence.
         normalized = set(terms)
+        self.terms = frozenset(normalized)
         self.regex = re.compile('|'.join(re.escape(term) for term in sorted(normalized - {''}, key=lambda term: (-len(term), term))))
         self.pattern = ('normalized-long', self.regex.pattern, self.options.pure_text_only,
                         self.options.min_len, self.options.doc_cap)
@@ -264,27 +244,23 @@ def _redaction(snapshot, evidence_source):
             key = evidence_source.identity.key_of(message.sender)
             return visible.get(key, {}).get('name', evidence_source.identity.name_of(key))
         return lambda text: text, member_name
-    counts = {}
-    for message in evidence_source.messages:
-        key = evidence_source.identity.key_of(message.sender)
-        counts[key] = counts.get(key, 0) + 1
     # Include non-speaking, evidenced members in the same alias ordering used
     # by AnalysisSession.roster so pseudonyms agree with the current report.
-    scoped_identity, _, _ = evidence_source.preprocessing.member_scope()
-    senders = [{'key': key, 'uin': member.uin or key, 'message_count': counts.get(key, 0)}
-               for key, member in scoped_identity.senders.items()]
+    private_roster = evidence_source.private_roster()
+    senders = [{'key': row['pid'], 'uin': row['address'], 'message_count': row['messages']} for row in private_roster]
+    people = {row['pid']:row for row in private_roster}
     aliases = build_alias_map(senders)
     replacements = {}
     for member in senders:
         key = member['key']
-        person = evidence_source.identity.senders.get(key) or scoped_identity.senders[key]
+        person = people[key]
         pseudo = aliases[key]
         if 'uin' in hide:
-            for raw in (key, person.uin):
+            for raw in (key, person['address']):
                 if raw:
                     replacements.setdefault(raw, pseudo)
         if 'nickname' in hide:
-            for raw in (person.display_name, *person.aliases):
+            for raw in (person['name'], *person['aliases']):
                 if raw:
                     replacements.setdefault(raw, pseudo)
     for field, key in (('group_name', 'name'), ('group_id', 'group_id')):
@@ -523,10 +499,27 @@ def _numeric_pattern(snapshot, evidence_source, word):
 def _search(evidence_source, pattern, *, progress=None, should_stop=None):
     key = pattern.pattern
     total = len(evidence_source.messages)
+    evidence = getattr(evidence_source,'evidence',None)
+    if evidence:
+        stored = evidence.get(key)
+        if stored is not None:
+            _notify(progress,should_stop,'scan',scanned=total,total=total,cached=True)
+            return stored
     if key in evidence_source._searches:
         evidence_source._searches.move_to_end(key)
         _notify(progress, should_stop, 'scan', scanned=total, total=total, cached=True)
         return evidence_source._searches[key]
+    writer = evidence.begin(key) if evidence else None
+    try:
+        return _scan_search(evidence_source,pattern,writer,progress,should_stop)
+    except BaseException:
+        if writer:
+            writer.abort()
+        raise
+
+
+def _scan_search(evidence_source,pattern,writer,progress,should_stop):
+    key,total = pattern.pattern,len(evidence_source.messages)
     seen, indices = set(), []
     total_matches = matched_messages = 0
     numeric = isinstance(pattern, _NumericPattern)
@@ -559,18 +552,18 @@ def _search(evidence_source, pattern, *, progress=None, should_stop=None):
                 continue
         matched_messages += 1
         total_matches += len(matches)
+        if writer:
+            writer.append(index,len(matches))
+            continue
         if not matches:
             continue
         if text not in seen:
             seen.add(text)
-            # API pagination is bounded to offset 10000 + limit 20. Keep exact
-            # corpus counts without retaining an unbounded per-candidate index.
-            if len(indices) < 10020:
-                indices.append(index)
+            indices.append(index)
     _notify(progress, should_stop, 'scan', scanned=total, total=total)
     summary = dict(counts, exampleScope='independent-numeric',
                    relatedExpressions=sorted(related.values(), key=lambda row: (-row['embeddedMessages'], row['word']))) if numeric else {}
-    result = total_matches, matched_messages, len(seen), indices, summary
+    result = writer.finish(total_matches,matched_messages,summary) if writer else (total_matches, matched_messages, len(seen), indices, summary)
     evidence_source._searches[key] = result
     while len(evidence_source._searches) > 12:
         evidence_source._searches.popitem(last=False)
@@ -590,14 +583,8 @@ def context(snapshot, evidence_source, word, *, limit=5, offset=0, domain='word'
         evidence_source._lock.release()
 
 
-def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress, should_stop, variant_only):
-    if domain not in ('word', 'meme'):
-        raise ValueError('未知文字审核领域')
-    hide = set(snapshot.get('privacy', {}).get('hide', ()))
-    result = {'analysisId': snapshot['analysisId'], 'word': word, 'domain': domain, 'available': True,
-              'reason': None, 'totalMatches': 0, 'matchedMessages': 0, 'examples': [], 'hasMore': False}
-    if 'excerpts' in hide:
-        return dict(result, available=False, reason='本报告在分析时已隐藏聊天原文，无法展示原文例句。请使用保留原文的本地分析进行审核。')
+def _review_pattern(snapshot, evidence_source, word, domain, variant_only=False):
+    result = {}
     prep = evidence_source.preprocessing
     numeric = domain == 'meme' and re.fullmatch(r'[0-9]{2,}', word) is not None
     variants = _variants(snapshot, word) if domain == 'meme' and not numeric else ()
@@ -630,6 +617,25 @@ def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress
     else:
         pattern = _terms_pattern(word, prep.input_settings if domain == 'word' else {}, variants,
                                  ascii_casefold=domain == 'word')
+    return pattern,result
+
+
+def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress, should_stop, variant_only):
+    if domain not in ('word', 'meme'):
+        raise ValueError('未知文字审核领域')
+    hide = set(snapshot.get('privacy', {}).get('hide', ()))
+    result = {'analysisId': snapshot['analysisId'], 'word': word, 'domain': domain, 'available': True,
+              'reason': None, 'totalMatches': 0, 'matchedMessages': 0, 'examples': [], 'hasMore': False}
+    if 'excerpts' in hide:
+        return dict(result, available=False, reason='本报告在分析时已隐藏聊天原文，无法展示原文例句。请使用保留原文的本地分析进行审核。')
+    saved_pattern = None
+    if evidence_source.evidence:
+        from ..corpus.report_evidence import load_pattern
+        saved_pattern = load_pattern(evidence_source.evidence,snapshot['analysisId'],domain,word,variant_only)
+    pattern,scope = saved_pattern or _review_pattern(snapshot,evidence_source,word,domain,variant_only)
+    result.update(scope)
+    prep = evidence_source.preprocessing
+    numeric = isinstance(pattern,_NumericPattern)
     total_matches, matched_messages, distinct, indices, summary = _search(evidence_source, pattern, progress=progress, should_stop=should_stop)
     result.update(totalMatches=total_matches, matchedMessages=matched_messages,
                   hasMore=distinct > offset + limit)

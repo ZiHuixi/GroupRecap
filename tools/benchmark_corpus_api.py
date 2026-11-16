@@ -1,0 +1,91 @@
+"""Exercise the actual spawned worker/publication and indexed review endpoints.
+
+Use only an isolated --data directory. Its napcat directory may be a junction
+to a private capacity corpus; never run alongside another analysis of that corpus.
+No raw messages, candidate words or identities are written to benchmark output.
+"""
+from __future__ import annotations
+import argparse
+import json
+from pathlib import Path
+import sys
+import time
+import uuid
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+
+
+def main():
+    from fastapi.testclient import TestClient
+    from app.server import create_app
+    from app.corpus.store import Corpus
+    from app.corpus.snapshot import MessageSequence
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--data',type=Path,required=True)
+    parser.add_argument('--dataset-id',required=True)
+    parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--analysis-id')
+    args = parser.parse_args()
+    path = next((args.data/'napcat').glob('corpora/*/corpus.sqlite3'))
+    with Corpus(path,readonly=True) as corpus:
+        reference = corpus.dataset(args.dataset_id).as_dict()
+    ident = args.analysis_id or 'capacity-'+uuid.uuid4().hex
+    result = dict(dataset=reference,analysisId=ident,transport='ASGI TestClient; actual spawned production worker')
+    started = time.perf_counter()
+    app = create_app(str(args.data.resolve()))
+    with TestClient(app) as client:
+        if not args.analysis_id:
+            job = app.state.analysis_supervisor.submit(dict(operation='native',analysisId=ident,
+                dataset=reference,settings={},privacy={'mode':'private','hide':[]}))
+            previous = None
+            while not job.done:
+                state = (job.stage,job.message)
+                if state!=previous:
+                    print(json.dumps(dict(stage=job.stage,progress=job.progress,seconds=time.perf_counter()-started)),flush=True)
+                    previous = state
+                time.sleep(.5)
+            if job.stage!='done':
+                raise RuntimeError('Production analysis failed; inspect isolated logs')
+        result['publishSeconds'] = time.perf_counter()-started
+        response = client.get('/api/analysis/'+ident)
+        response.raise_for_status()
+        snapshot = response.json()
+        assert len(snapshot['results'])==154
+        assert all(row['status']=='ok' for row in snapshot['results'].values())
+        result['items'] = len(snapshot['results'])
+        result['reportBytes'] = (app.state.paths.analyses/(ident+'.json')).stat().st_size
+    # A fresh app/context cache models a restart. Count iterations to prove an
+    # existing candidate uses persisted evidence rather than scanning messages.
+    app = create_app(str(args.data.resolve()))
+    with TestClient(app) as client:
+        start = time.perf_counter()
+        catalog = client.get('/api/analysis/'+ident+'/text-review',params=dict(limit=100))
+        catalog.raise_for_status()
+        candidates = catalog.json()['candidates']
+        result['restartCatalogMs'] = (time.perf_counter()-start)*1000
+        assert candidates
+        original = MessageSequence.__iter__
+        def forbidden(self):
+            raise AssertionError('Known-candidate context attempted a corpus scan')
+        MessageSequence.__iter__ = forbidden
+        timings = []
+        try:
+            for index in range(100):
+                row = candidates[index%len(candidates)]
+                start = time.perf_counter()
+                response = client.get('/api/analysis/'+ident+'/text-review/context',
+                    params=dict(word=row['word'],domain=row['domain'],limit=5))
+                response.raise_for_status()
+                assert response.json()['available']
+                timings.append((time.perf_counter()-start)*1000)
+        finally:
+            MessageSequence.__iter__ = original
+        result.update(contextSamples=100,contextP95Ms=sorted(timings)[94],contextMaxMs=max(timings),knownCandidateFullScans=0)
+    args.output.write_text(json.dumps(result,indent=2),encoding='utf-8')
+    print(json.dumps(result),flush=True)
+
+
+if __name__=='__main__':
+    import multiprocessing
+    multiprocessing.freeze_support()
+    main()

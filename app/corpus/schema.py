@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS message_versions(
 CREATE UNIQUE INDEX IF NOT EXISTS one_current_version ON message_versions(mid) WHERE valid_to IS NULL;
 CREATE INDEX IF NOT EXISTS version_bodies ON message_versions(body_id,mid,valid_from,valid_to);
 CREATE INDEX IF NOT EXISTS version_senders ON message_versions(sender_id,mid,valid_from,valid_to);
+CREATE INDEX IF NOT EXISTS imported_message_ids ON message_versions(json_extract(detail,'$._message_id'),mvid)
+    WHERE json_extract(detail,'$._message_id') IS NOT NULL;
 CREATE TABLE IF NOT EXISTS media_occurrences(
     mvid INTEGER NOT NULL REFERENCES message_versions, element_no INTEGER NOT NULL,
     resource_key TEXT NOT NULL, kind TEXT NOT NULL, native TEXT NOT NULL,
@@ -51,7 +53,7 @@ CREATE INDEX IF NOT EXISTS media_keys ON media_occurrences(resource_key,mvid);
 CREATE TABLE IF NOT EXISTS datasets(
     snapshot_id INTEGER PRIMARY KEY, dataset_id TEXT NOT NULL UNIQUE, revision INTEGER NOT NULL, start_ms INTEGER NOT NULL,
     end_ms INTEGER NOT NULL, created INTEGER NOT NULL, name TEXT NOT NULL, diagnostics TEXT NOT NULL);
-CREATE UNIQUE INDEX IF NOT EXISTS dataset_revisions ON datasets(revision,start_ms,end_ms,name);
+CREATE UNIQUE INDEX IF NOT EXISTS dataset_revisions ON datasets(revision,start_ms,end_ms,name,diagnostics);
 CREATE TABLE IF NOT EXISTS dataset_messages(
     snapshot_id INTEGER NOT NULL REFERENCES datasets, ordinal INTEGER NOT NULL,
     mvid INTEGER NOT NULL REFERENCES message_versions,

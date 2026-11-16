@@ -63,10 +63,16 @@ class AnalysisSession:
         result = self.engine.run(input_fingerprint=calculation_input, roster=roster,
                                  previous=previous, changes=changes, item_ids=item_ids,
                                  progress=progress, should_stop=should_stop)
-        dates = [datetime.fromtimestamp(m.timestamp_ms / 1000, timezone(timedelta(hours=8))).date()
-                 for m in self.export.messages]
-        low = self.preprocessing.input_settings["startMs"] or min((m.timestamp_ms for m in self.export.messages), default=0)
-        high = self.preprocessing.input_settings["endMs"] or max((m.timestamp_ms for m in self.export.messages), default=0)
+        from .context import date_label
+        coverage = self.preprocessing.coverage_days
+        dates = [date_label(day) for day in coverage] if self.export.messages else []
+        from ..corpus.snapshot import MessageSequence
+        if isinstance(self.export.messages,MessageSequence):
+            bounds = (self.export.messages[0].timestamp_ms,self.export.messages[-1].timestamp_ms) if self.export.messages else (0,0)
+        else:
+            bounds = (min((m.timestamp_ms for m in self.export.messages),default=0),max((m.timestamp_ms for m in self.export.messages),default=0))
+        low = self.preprocessing.input_settings['startMs'] or bounds[0]
+        high = self.preprocessing.input_settings['endMs'] or bounds[1]
         selected_dates = [str(datetime.fromtimestamp(value/1000, timezone(timedelta(hours=8))).date()) for value in (low, high)] if low and high >= low else []
         selected_days = (datetime.fromtimestamp(high/1000, timezone(timedelta(hours=8))).date()-datetime.fromtimestamp(low/1000, timezone(timedelta(hours=8))).date()).days+1 if selected_dates else 0
         chat = self.export.chat_info
@@ -75,7 +81,7 @@ class AnalysisSession:
                  "analyzedMessages": len(messages),
                  "scopeMessages": len(self.preprocessing.scoped), "selectedRange": selected_dates, "selectedDays": selected_days,
                  "range": [str(min(dates)), str(max(dates))] if dates else [],
-                 "days": (max(dates) - min(dates)).days + 1 if dates else 0}
+                 "days": coverage[1]-coverage[0]+1 if dates else 0}
         snapshot = {"analysisId": analysis_id,
             "createdAt": datetime.now(timezone(timedelta(hours=8))).isoformat(),
             "addressing": "uin", "privacy": {"mode": "private", "hide": []},

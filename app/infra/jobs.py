@@ -25,6 +25,8 @@ class Job:
     result: Optional[Dict[str, Any]] = None
     #: 事件流：[(event_name, payload_dict)]，SSE 用它补齐错过的中间状态
     events: List[Any] = field(default_factory=list)
+    event_base: int = 0
+    persist: Optional[Callable] = field(default=None,repr=False)
     started_at: float = field(default_factory=time.time)
     finished_at: float = 0.0
     seconds: float = 0.0
@@ -36,6 +38,8 @@ class Job:
     cancelled: bool = False
     def request_cancel(self) -> None:
         self.cancel_flag.set()
+        if self.persist:
+            self.persist(self)
 
     @property
     def cancelling(self) -> bool:
@@ -49,6 +53,12 @@ class Job:
 
     def push(self, event: str, payload: Dict[str, Any]) -> None:
         self.events.append((event, payload))
+        if len(self.events)>256:
+            removed = len(self.events)-256
+            del self.events[:removed]
+            self.event_base += removed
+        if self.persist:
+            self.persist(self)
         now = time.monotonic()
         percent = min(100, max(0, round(self.progress * 100)))
         terminal = self.done or event in ("error", "cancelled", "done")
@@ -95,14 +105,7 @@ class JobRegistry:
 
     def create(self, analysis_id: str) -> Job:
         job = Job(analysis_id=analysis_id)
-        with self._lock:
-            self._jobs[analysis_id] = job
-            if len(self._jobs) > self._max:
-                for key in sorted(self._jobs, key=lambda k: self._jobs[k].started_at)[
-                    : len(self._jobs) - self._max
-                ]:
-                    if self._jobs[key].done or self._jobs[key].error:
-                        self._jobs.pop(key, None)
+        self.put(job)
         return job
 
     def get(self, analysis_id: str) -> Optional[Job]:
@@ -112,6 +115,9 @@ class JobRegistry:
     def put(self, job: Job) -> None:
         with self._lock:
             self._jobs[job.analysis_id] = job
+            completed = sorted((value for value in self._jobs.values() if value.done),key=lambda value:value.started_at)
+            for expired in completed[:max(0,len(self._jobs)-self._max)]:
+                self._jobs.pop(expired.analysis_id,None)
 
     def all(self) -> List[Job]:
         with self._lock:

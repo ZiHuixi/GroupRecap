@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from collections import OrderedDict
 import json
 
 from .codec import decode_message, SCALARS
@@ -25,10 +26,13 @@ class MessageSequence(Sequence):
             if frozen != dataset:
                 raise ValueError('数据集版本不匹配')
             self.snapshot_id = store.db.execute('SELECT snapshot_id FROM datasets WHERE dataset_id=?', (dataset.dataset_id,)).fetchone()[0]
-            self.length = store.db.execute('SELECT COUNT(*) FROM dataset_messages WHERE snapshot_id=?', (self.snapshot_id,)).fetchone()[0]
+            self.length = store.db.execute('SELECT COALESCE(MAX(ordinal)+1,0) FROM dataset_messages WHERE snapshot_id=?', (self.snapshot_id,)).fetchone()[0]
         self.select_sql = SELECT_MESSAGE.replace('d.ordinal,','d.ordinal,d.ordinal AS source_ordinal,',1)
         self.scope_column = 'snapshot_id'
         self.scope_id = self.snapshot_id
+        self.should_stop = None
+        self._pages = OrderedDict()
+        self._page_bytes = 0
 
     def __len__(self):
         return self.length
@@ -37,6 +41,10 @@ class MessageSequence(Sequence):
         with Corpus(self.path, readonly=True) as store:
             after = -1
             while True:
+                from ..measure.artifacts import CURRENT_BUILD
+                build = CURRENT_BUILD.get()
+                if (self.should_stop and self.should_stop()) or (build and build[0].should_stop()):
+                    raise InterruptedError()
                 rows = store.db.execute(self.select_sql + f' WHERE d.{self.scope_column}=? AND d.ordinal>? ORDER BY d.ordinal LIMIT 256',
                     (self.scope_id,after)).fetchall()
                 if not rows:
@@ -52,9 +60,28 @@ class MessageSequence(Sequence):
             key += len(self)
         if not 0 <= key < len(self):
             raise IndexError(key)
+        first = key // 128 * 128
+        # Indexed algorithms repeatedly inspect neighbours and reply targets.
+        # Keep a byte-bounded set of small pages, never one connection per row.
+        pages = getattr(self,'_pages',None)
+        if pages is None:
+            self._pages,self._page_bytes = OrderedDict(),0
+            pages = self._pages
+        if first in pages:
+            pages.move_to_end(first)
+            return pages[first][0][key-first]
         with Corpus(self.path, readonly=True) as store:
-            row = store.db.execute(self.select_sql + f' WHERE d.{self.scope_column}=? AND d.ordinal=?', (self.scope_id,key)).fetchone()
-            return decode_message(row,row['source_ordinal'])
+            rows = store.db.execute(self.select_sql + f' WHERE d.{self.scope_column}=? AND d.ordinal>=? AND d.ordinal<? ORDER BY d.ordinal',
+                (self.scope_id,first,first+128)).fetchall()
+        values = [decode_message(row,row['source_ordinal']) for row in rows]
+        size = sum(len(row['original_text'].encode('utf-8'))+len(row['detail'].encode('utf-8'))+1024 for row in rows)
+        if size <= 1024*1024:
+            while pages and self._page_bytes+size > 1024*1024:
+                _,(_,removed) = pages.popitem(last=False)
+                self._page_bytes -= removed
+            pages[first] = (values,size)
+            self._page_bytes += size
+        return values[key-first]
 
     def message(self, message_id):
         with Corpus(self.path, readonly=True) as store:
@@ -63,7 +90,10 @@ class MessageSequence(Sequence):
                 raise KeyError(message_id)
             return decode_message(row,row['source_ordinal'])
 
-    def select(self, signature, build):
+    def id_positions(self):
+        return IdPositions(self)
+
+    def select(self, signature, build, *, metadata=None):
         """Persist a lazy filter's integer membership; never collect message objects.
 
         build() yields messages and optionally updates metadata. A completed
@@ -93,7 +123,8 @@ class MessageSequence(Sequence):
                         store.db.execute('DELETE FROM message_scopes WHERE scope_id=?',(scope,))
                         scope = ready[0]
                     else:
-                        store.db.execute('UPDATE message_scopes SET signature=? WHERE scope_id=?',(signature,scope))
+                        store.db.execute('UPDATE message_scopes SET signature=?,metadata=? WHERE scope_id=?',
+                            (signature,dumps(metadata() if metadata else {}),scope))
                 return ScopedMessageSequence(self.path,self.dataset,scope)
             except BaseException:
                 with store.db:
@@ -107,17 +138,24 @@ class MessageSequence(Sequence):
                 store.db.executemany('''INSERT INTO scoped_messages
                     SELECT ?,?,?,mvid FROM dataset_messages WHERE snapshot_id=? AND ordinal=?''',batch)
 
-    def media(self, keys, *, limit=24):
+    def media(self, keys, *, limit=24,kind='image'):
         """Bounded per-resource occurrence samples, using the resource-key index."""
         result = {}
         with Corpus(self.path, readonly=True) as store:
             for key in keys:
-                rows = store.db.execute('''SELECT m.id,o.native FROM media_occurrences o
+                sql = '''SELECT m.id,m.seq,o.native FROM media_occurrences o
                     JOIN dataset_messages d ON d.mvid=o.mvid AND d.snapshot_id=?
                     JOIN message_versions v ON v.mvid=o.mvid JOIN messages m ON m.mid=v.mid
-                    WHERE o.resource_key=? AND o.kind='image' ORDER BY d.ordinal LIMIT ?''',
-                    (self.snapshot_id,key,limit)).fetchall()
-                result[key] = [(row['id'],json.loads(row['native'])) for row in rows]
+                    WHERE o.resource_key=? AND o.kind=? ORDER BY d.ordinal {direction} LIMIT ?'''
+                args = (self.snapshot_id,key,kind,max(1,limit//2))
+                rows = store.db.execute(sql.format(direction='ASC'),args).fetchall()
+                tail = store.db.execute(sql.format(direction='DESC'),args).fetchall()
+                rows = list({(row['id'],row['native']):row for row in [*rows,*reversed(tail)]}.values())
+                if kind == 'qce-image':
+                    result[key] = [dict(messageId=row['id'],seq=str(row['seq']),peerUid=store.meta['group'],chatType=2,
+                        **json.loads(row['native'])) for row in rows]
+                else:
+                    result[key] = [(row['id'],json.loads(row['native'])) for row in rows]
         return result
 
     def search(self, query, *, after=-1, limit=50, should_stop=lambda: False):
@@ -136,6 +174,26 @@ class MessageSequence(Sequence):
                 if len(query) >= 3:
                     predicate = ' AND v.body_id IN (SELECT rowid FROM body_fts WHERE body_fts MATCH ?)'
                     args.append('"' + query.replace('"','""') + '"')
+                    # Scope/order-first is excellent for common phrases but
+                    # otherwise scans millions of messages just to find zero
+                    # hits. Bound a version-index probe, then force FTS-first
+                    # for selective queries; exact matching still uses instr.
+                    probe = store.db.execute('''SELECT v.mvid FROM body_fts
+                        CROSS JOIN message_versions v INDEXED BY version_bodies
+                        ON v.body_id=body_fts.rowid WHERE body_fts MATCH ? LIMIT 4097''',args).fetchall()
+                    if len(probe)<=4096:
+                        source = 'scoped_messages' if self.scope_column=='scope_id' else 'dataset_messages'
+                        index = 'scoped_versions' if self.scope_column=='scope_id' else 'snapshot_versions'
+                        selection = self.select_sql.split('FROM ',1)[0]
+                        rows = store.db.execute(selection+f'''FROM body_fts
+                            CROSS JOIN message_versions v INDEXED BY version_bodies ON v.body_id=body_fts.rowid
+                            CROSS JOIN {source} d INDEXED BY {index} ON d.mvid=v.mvid
+                            JOIN messages m ON m.mid=v.mid JOIN message_bodies b ON b.body_id=v.body_id
+                            JOIN senders s ON s.sender_id=v.sender_id
+                            WHERE body_fts MATCH ? AND d.{self.scope_column}=? AND d.ordinal>?
+                            AND instr(b.original_text,?)>0 ORDER BY d.ordinal LIMIT ?''',
+                            [args[0],self.scope_id,after,query,limit]).fetchall()
+                        return [decode_message(row,row['source_ordinal']) for row in rows]
                 position = after
                 while len(found) < limit:
                     if should_stop():
@@ -165,7 +223,31 @@ class ScopedMessageSequence(MessageSequence):
         self.select_sql = SELECT_MESSAGE.replace('FROM dataset_messages d','FROM scoped_messages d').replace(
             'd.ordinal,','d.ordinal,d.source_ordinal,',1)
         with Corpus(path,readonly=True) as store:
-            self.length = store.db.execute('SELECT COUNT(*) FROM scoped_messages WHERE scope_id=?',(scope_id,)).fetchone()[0]
+            self.length = store.db.execute('SELECT COALESCE(MAX(ordinal)+1,0) FROM scoped_messages WHERE scope_id=?',(scope_id,)).fetchone()[0]
+
+
+class IdPositions:
+    def __init__(self,messages):
+        import sqlite3
+        self.messages = messages
+        self.db = sqlite3.connect(messages.path.resolve().as_uri()+'?mode=ro',uri=True)
+        self.imported = self.db.execute("SELECT 1 FROM corpus_meta WHERE key='qce_header'").fetchone() is not None
+    def get(self,message_id,default=None):
+        source = 'scoped_messages' if self.messages.scope_column == 'scope_id' else 'dataset_messages'
+        if self.imported:
+            row = self.db.execute(f'''SELECT d.ordinal FROM message_versions v
+                JOIN {source} d ON d.mvid=v.mvid
+                WHERE json_extract(v.detail,'$._message_id')=? AND d.{self.messages.scope_column}=?
+                ORDER BY d.ordinal DESC LIMIT 1''',(message_id,self.messages.scope_id)).fetchone()
+            return row[0] if row else default
+        row = self.db.execute(f'''SELECT d.ordinal FROM messages m JOIN message_versions v ON v.mid=m.mid
+            JOIN {source} d ON d.mvid=v.mvid WHERE m.id=? AND d.{self.messages.scope_column}=?''',
+            (message_id,self.messages.scope_id)).fetchone()
+        return row[0] if row else default
+    def close(self):
+        self.db.close()
+    def __del__(self):
+        self.close()
 
 
 @dataclass
@@ -188,6 +270,18 @@ def open_export(root, reference):
             raise ValueError('数据集引用不匹配')
         row = store.db.execute('SELECT name,diagnostics FROM datasets WHERE dataset_id=?', (dataset.dataset_id,)).fetchone()
         meta = dict(source='corpus', account=store.meta['account'], dataset=reference,diagnostics=json.loads(row['diagnostics']))
-        return CorpusExport(ChatInfo(name=row['name'],group_id=store.meta['group']),
-            ExportMeta(exporter='GroupReport / NapCat',raw=meta),{},MessageSequence(path,dataset),
-            str(path),path.stat().st_size)
+        header = json.loads(store.meta.get('qce_header','{}'))
+        if header:
+            meta['importFormat'] = 'qce'
+            if (header.get('metadata') or {}).get('groupReportImport'):
+                meta['groupReportImport'] = header['metadata']['groupReportImport']
+        chat = header.get('chatInfo') or {}
+        original = header.get('metadata') or {}
+        options = header.get('exportOptions') or {}
+        statistics = header.get('statistics') or {}
+        return CorpusExport(ChatInfo(name=row['name'],group_id=store.meta['group'],raw=chat,
+            member_count=int(chat.get('memberCount') or len(statistics.get('senders') or ()))),
+            ExportMeta(exporter=str(original.get('exporter') or original.get('name') or original.get('app') or 'GroupReport / NapCat'),
+                exported_at=str(original.get('exportedAt') or original.get('exportTime') or original.get('time') or ''),
+                qce_version=str(original.get('version') or options.get('version') or options.get('qceVersion') or ''),raw=meta),
+            statistics,MessageSequence(path,dataset),str(path),path.stat().st_size)

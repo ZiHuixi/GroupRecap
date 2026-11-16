@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from collections import OrderedDict
 from dataclasses import asdict, dataclass
 from typing import Callable, Mapping
 
@@ -20,6 +21,7 @@ class Context:
     item_id: str
     params: Mapping
     sources: Mapping
+    signatures: Mapping = None
 
     def param(self, key):
         return self.params[key]
@@ -39,7 +41,13 @@ class SourceGraph:
         # every transitive dependency, so shared baselines remain independent
         # of corrections read only by a later branch.
         self.input_resolver = None
-        self.cache = {}
+        self.cache = OrderedDict()
+        self.artifacts = None
+        self.building_signature = None
+        self.should_stop = None
+        self.cache_bytes = 0
+        self.cache_budget = 256 * 1024 * 1024
+        self._charges = {}
 
     def signatures(self, names, params, input_fingerprint):
         signatures = {}
@@ -60,15 +68,39 @@ class SourceGraph:
     def materialize(self, names, params, signatures):
         values = {}
         for name in source_order(names):
+            if self.should_stop and self.should_stop():
+                raise InterruptedError('Analysis cancelled')
             decl, signature = SOURCES[name], signatures[name]
             if signature not in self.cache:
                 if name not in self.builders:
                     raise ValueError("Missing source builder: " + name)
-                self.cache[signature] = self.builders[name](
-                    {key: values[key] for key in decl.sources},
-                    {key: params[key] for key in decl.params},
-                )
+                stored = self.artifacts.load(signature) if self.artifacts else None
+                if stored is not None:
+                    value,charge = stored
+                else:
+                    self.building_signature = signature
+                    from .artifacts import CURRENT_BUILD
+                    token = CURRENT_BUILD.set((self.artifacts,signature) if self.artifacts else None)
+                    if self.artifacts:
+                        self.artifacts.freeze_counter = 0
+                    try:
+                        value = self.builders[name](
+                            {key: values[key] for key in decl.sources},
+                            {key: params[key] for key in decl.params},
+                        )
+                    finally:
+                        CURRENT_BUILD.reset(token)
+                        self.building_signature = None
+                    charge = self.artifacts.save(signature,value) if self.artifacts else 0
+                self.cache[signature] = value
+                self._charges[signature] = charge
+                self.cache_bytes += charge
+            self.cache.move_to_end(signature)
             values[name] = self.cache[signature]
+            if self.artifacts:
+                while self.cache_bytes > self.cache_budget and self.cache:
+                    expired,_ = self.cache.popitem(last=False)
+                    self.cache_bytes -= self._charges.pop(expired)
         return values
 
     def resolve(self, names, params, input_fingerprint):
@@ -85,6 +117,9 @@ class Engine:
 
     def run(self, *, input_fingerprint, roster, previous=None, changes=None, item_ids=None, progress=None, should_stop=None):
         previous, changes = previous or {}, changes or {}
+        self.graph.should_stop = should_stop
+        if self.graph.artifacts:
+            self.graph.artifacts.should_stop = should_stop or (lambda:False)
         self.errors = {}
         unknown = set(changes) - set(self.catalog)
         if unknown:
@@ -130,15 +165,17 @@ class Engine:
                 for output_id, output in item.outputs.items():
                     if output.enabledWhen and not params[key].get(output.enabledWhen, False):
                         writer.skip(output_id, "disabled_by_parameter")
-                self.computations[key](Context(key, params[key], sources), writer)
+                self.computations[key](Context(key, params[key], sources,signatures), writer)
                 item_measures, skipped = writer.commit()
                 measures[key] = item_measures
                 if skipped:
                     result["outputStates"] = skipped
                 results[key] = dict(result, status="ok")
+            except (InterruptedError,MemoryError):
+                raise
             except Exception as error:
                 # Never store arbitrary exception strings: they may include user text or paths.
-                self.errors[key] = error
+                self.errors[key] = error.with_traceback(None)
                 results[key] = dict(result, status="failed", reasonCode="computation_failed")
         if should_stop and should_stop():
             raise InterruptedError("Analysis cancelled")

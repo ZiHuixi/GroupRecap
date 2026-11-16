@@ -78,7 +78,7 @@ ITEMS = (
         },
     ),
     ItemDecl(id='meme.verdicts', name='表达使用概况', desc='多人、跨日、多轮与字面变体的候选种数；维度非互斥，不可相加', domain='meme', grade='二档', cost='<10ms', layer='stats', sources=('messages', 'memes', 'meme_facts'), params=(), outputs={'main': OutputDecl(subject='group', prim='rank', schema='meme.verdicts/main', schemaRevision=4, format={'unit': '种'}, rule={'rank': 'desc', 'filter': 'all'}), 'personal': OutputDecl(subject='person', prim='person', schema='meme.verdicts/personal', schemaRevision=4, format={'unit': '种'}, rule={'rank': 'desc', 'filter': 'all'})}, computeRevision=3),
-    ItemDecl(id='meme.stats', name='表达候选统计', desc='候选数、保留数、抑制数与可核对的使用证据', domain='meme', grade='二档', cost='<1ms', layer='stats', sources=('messages', 'memes', 'meme_facts'), params=(), outputs={'main': OutputDecl(subject='group', prim='meta', schema='meme.stats/main', schemaRevision=4, format={'unit': '', 'omitFacts': ('allCandidates', 'suppressedCandidates', 'families')}, rule={'rank': 'none', 'filter': 'all'})}, computeRevision=3),
+    ItemDecl(id='meme.stats', name='表达候选统计', desc='候选数、保留数、抑制数与可核对的使用证据', domain='meme', grade='二档', cost='<1ms', layer='stats', sources=('messages', 'memes', 'meme_facts'), params=(), outputs={'main': OutputDecl(subject='group', prim='meta', schema='meme.stats/main', schemaRevision=5, format={'unit': '', 'omitFacts': ('allCandidates', 'suppressedCandidates', 'families')}, rule={'rank': 'none', 'filter': 'all'})}, computeRevision=3),
     ItemDecl(
         id="meme.repeatFollowers",
         name="接着复读的次数",

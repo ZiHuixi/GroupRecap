@@ -12,11 +12,16 @@ export function fetchItemParameters(id: string, itemId: string): Promise<ItemPar
 }
 
 /** A reanalysis creates another immutable snapshot and returns its new ID. */
-export function reanalyzeItems(id: string, changes: ItemParams, inputSettings?: InputSettings, privacy?: Privacy): Promise<Analysis> {
-  return requestJSON('/analysis/' + encodeURIComponent(id) + '/reanalyze', {
+export async function reanalyzeItems(id: string, changes: ItemParams, inputSettings?: InputSettings, privacy?: Privacy): Promise<Analysis> {
+  const job=await requestJSON<{analysisId:string}>('/analysis/' + encodeURIComponent(id) + '/reanalyze?wait=false', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ changes, ...(inputSettings ? { inputSettings } : {}), ...(privacy ? { privacy } : {}) })
   })
+  while(true){
+    const state=await requestJSON<{done:boolean;error?:string;cancelled?:boolean;message?:string}>('/analysis/'+encodeURIComponent(job.analysisId)+'/status')
+    if(state.done){if(state.error||state.cancelled)throw new ApiError(state.error||state.message||'分析已取消');return requestJSON<Analysis>('/analysis/'+encodeURIComponent(job.analysisId))}
+    await new Promise(resolve=>setTimeout(resolve,500))
+  }
 }
 
 /* ------------------------------------------------- 参数注册表（§1.6 参数全开放） */

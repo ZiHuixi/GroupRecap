@@ -34,6 +34,10 @@ class TemporalDataset:
 
     @classmethod
     def build(cls, messages, key_of):
+        from ..artifacts import CURRENT_BUILD
+        if CURRENT_BUILD.get() and hasattr(messages,'scope_id'):
+            from .temporal_sql import build
+            return build(messages,key_of)
         group_hour = [0] * 24
         person_hour = defaultdict(lambda: [0] * 24)
         group_day = Counter()
@@ -87,18 +91,14 @@ class TemporalDataset:
 
         return cls(
             tuple(group_hour),
-            MappingProxyType({key: tuple(values) for key, values in person_hour.items()}),
-            MappingProxyType(dict(group_day)),
-            MappingProxyType(
-                {key: MappingProxyType(dict(values)) for key, values in person_day.items()}
-            ),
-            MappingProxyType({day: frozenset(keys) for day, keys in day_people.items()}),
-            MappingProxyType(dict(group_month)),
-            MappingProxyType(
-                {key: MappingProxyType(dict(values)) for key, values in person_month.items()}
-            ),
+            freeze(person_hour),
+            freeze(group_day),
+            freeze(person_day),
+            freeze(day_people),
+            freeze(group_month),
+            freeze(person_month),
             tuple(group_weekday),
-            MappingProxyType({key: tuple(values) for key, values in person_weekday.items()}),
+            freeze(person_weekday),
             len(messages),
             *(
                 freeze(value)
