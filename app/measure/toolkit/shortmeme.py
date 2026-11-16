@@ -91,9 +91,10 @@ class ShortMeme:
     link_ratio: float
     examples: List[str] = field(default_factory=list)
     variants: List[Dict[str, object]] = field(default_factory=list)
+    boundary_completion: Optional[Dict[str, object]] = None
 
     def as_dict(self) -> Dict[str, object]:
-        return {
+        data = {
             "text": self.text,
             "occ": self.occ,
             "senders": self.senders,
@@ -105,6 +106,9 @@ class ShortMeme:
             "examples": list(self.examples),
             "variants": list(self.variants),
         }
+        if self.boundary_completion:
+            data["boundaryCompletion"] = dict(self.boundary_completion)
+        return data
 
 
 @dataclass(slots=True)
@@ -195,7 +199,167 @@ def _family_core(text: str) -> Optional[str]:
     return None
 
 
-def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, opts):
+def _neighbor_chars(tokens, start, end, limit=4):
+    """Bounded literal neighbors, without crossing punctuation or removed gaps."""
+    left, right = "", ""
+    for index in range(start - 1, -1, -1):
+        token = tokens[index]
+        if is_junk_token(token):
+            break
+        left = token + left
+        if len(left) >= limit:
+            break
+    for index in range(end, len(tokens)):
+        token = tokens[index]
+        if is_junk_token(token):
+            break
+        right += token
+        if len(right) >= limit:
+            break
+    left_match = re.search(r"[\u4e00-\u9fff]{1,%d}$" % limit, left)
+    right_match = re.match(r"[\u4e00-\u9fff]{1,%d}" % limit, right)
+    return (left_match.group() if left_match else "",
+            right_match.group() if right_match else "")
+
+
+def _complete_boundaries(items, tokens_per_text, opts, known):
+    """Close strongly dependent fragment boundaries using observed characters.
+
+    At least 90% of supporting messages must carry the same literal extension.
+    This is a general boundary test, independent of a list of known expressions.
+    A family already represents optional endings, so only single forms are
+    eligible. Completion is bounded to four characters and a 12-character result.
+    """
+    eligible = {item.text: item for item in items
+                if len(item.variants) == 1 and item.occ >= max(6, opts.min_occ)
+                and len(item.text) < 12}
+    neighbors = defaultdict(Counter)
+    message_contexts = defaultdict(Counter)
+    for tokens in tokens_per_text:
+        contexts = defaultdict(list)
+        for phrase, _l, _r, _width, start, end in _candidate_frames(
+                tokens, opts.max_span_tokens, eligible, positions=True):
+            # One extra character verifies that a four-character extension
+            # really closes the boundary rather than hiding truncation.
+            left, right = _neighbor_chars(tokens, start, end, limit=5)
+            contexts[phrase].append((left[::-1], right))
+        for phrase, rows in contexts.items():
+            message_contexts[phrase][tuple(rows)] += 1
+            # A bare use in the same message prevents extending that boundary.
+            common = []
+            for side in (0, 1):
+                shortest = min((row[side] for row in rows), key=len)
+                size = 0
+                for index, char in enumerate(shortest):
+                    if any(row[side][index] != char for row in rows):
+                        break
+                    size += 1
+                common.append(shortest[:size])
+            neighbors[phrase][tuple(common)] += 1
+    completions = {}
+    rejected = set()
+    for phrase, item in eligible.items():
+        rows = neighbors[phrase]
+        choices = []
+        for side in (0, 1):
+            prefixes = Counter()
+            for context, n in rows.items():
+                for size in range(1, min(len(context[side]), 12 - len(phrase), 4) + 1):
+                    prefixes[context[side][:size]] += n
+            viable = [text for text, n in prefixes.items()
+                      if n >= opts.min_occ and n / item.occ >= 0.9]
+            choices.append(max(viable, key=lambda text: (len(text), prefixes[text], text),
+                               default=""))
+        left_rev, right = choices
+        if not (left_rev or right):
+            continue
+        if len(left_rev) + len(right) > min(4, 12 - len(phrase)):
+            # Prefer the stronger side when the combined extension exceeds bounds.
+            left_share = sum(n for ctx, n in rows.items() if ctx[0].startswith(left_rev))
+            right_share = sum(n for ctx, n in rows.items() if ctx[1].startswith(right))
+            if right_share >= left_share:
+                left_rev = ""
+            else:
+                right = ""
+        support = sum(n for ctx, n in rows.items()
+                      if ctx[0].startswith(left_rev) and ctx[1].startswith(right))
+        if support < opts.min_occ or support / item.occ < 0.9:
+            continue
+        # A completed form is still a fragment when at least half of its
+        # admitted supporting messages require the same next literal character.
+        # Count each character once per message over all of its occurrences;
+        # punctuation and natural edges are not a shared empty-character vote.
+        residuals = [Counter(), Counter()]
+        for contexts, n in message_contexts[phrase].items():
+            if not all(before.startswith(left_rev) and after.startswith(right)
+                       for before, after in contexts):
+                continue
+            for side, extension in enumerate((left_rev, right)):
+                chars = {context[side][len(extension):len(extension) + 1] for context in contexts}
+                residuals[side].update({char: n for char in chars if char})
+        if any(max(counts.values(), default=0) / support >= .5 for counts in residuals):
+            rejected.add(id(item))
+            continue
+        left = left_rev[::-1]
+        completed = left + phrase + right
+        item.boundary_completion = dict(source=phrase, left=left, right=right,
+                                        share=round(support / item.occ, 3))
+        item.text = completed
+        item.in_dict = completed in known
+        item.jieba_freq = int(known.get(completed, 0))
+        item.variants = [{"text": completed, "count": support}]
+        completions[phrase] = (completed, left, right)
+    # Falling back to the original dependent fragment would undo the boundary
+    # check; preserve neither that fragment nor an artificially truncated form.
+    items[:] = [item for item in items if id(item) not in rejected]
+    return completions
+
+
+def _expression_frames(tokens, opts, owners, completions):
+    """Keep original token anchors while allowing a completed edge inside a token."""
+    wanted = dict.fromkeys(owners, 1)
+    wanted.update(dict.fromkeys(completions, 1))
+    offsets = [0]
+    for token in tokens:
+        offsets.append(offsets[-1] + max(1, len(token)))
+    out = []
+    for phrase, left, right, _width, start, end in _candidate_frames(
+            tokens, opts.max_span_tokens, wanted, positions=True):
+        low, high = offsets[start], offsets[end]
+        if phrase in completions:
+            completed, prefix, suffix = completions[phrase]
+            before, after = _neighbor_chars(tokens, start, end)
+            if not before.endswith(prefix) or not after.startswith(suffix):
+                continue
+            low -= len(prefix)
+            high += len(suffix)
+            remaining = len(prefix)
+            token_index = start - 1
+            while remaining and token_index >= 0:
+                token = tokens[token_index]
+                if remaining < len(token):
+                    left = token[:-remaining]
+                    break
+                remaining -= len(token)
+                token_index -= 1
+                left = tokens[token_index] if token_index >= 0 else ""
+            remaining = len(suffix)
+            token_index = end
+            while remaining and token_index < len(tokens):
+                token = tokens[token_index]
+                if remaining < len(token):
+                    right = token[remaining:]
+                    break
+                remaining -= len(token)
+                token_index += 1
+                right = tokens[token_index] if token_index < len(tokens) else ""
+            phrase = completed
+        out.append((phrase, left, right, high - low, low, high))
+    return out
+
+
+def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, opts,
+                         completions=None):
     """Recount shortlisted expressions after removing covered internal spans.
 
     Coverage is positional, not merely a substring relation: a separate use of
@@ -205,19 +369,20 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
     cannot erase a short expression's evidence.
     """
     owners = {v["text"]: item.text for item in items for v in item.variants}
-    wanted = dict.fromkeys(owners, 1)
+    completions = completions or {}
+    max_width = max((len(phrase) for phrase in owners), default=1)
     support = defaultdict(list)
     counts = defaultdict(Counter)
     frames = defaultdict(Counter)
     for index, tokens in enumerate(tokens_per_text):
-        matches = _candidate_frames(tokens, opts.max_span_tokens, wanted, positions=True)
+        matches = _expression_frames(tokens, opts, owners, completions)
         surviving = defaultdict(list)
         covering = defaultdict(list)
         for row in sorted(matches, key=lambda row: -row[3]):
             phrase, _left, _right, _span, start, end = row
             owner = owners[phrase]
             if any(other != owner and end <= high
-                   for low in range(max(0, end - opts.max_span_tokens), start + 1)
+                   for low in range(max(0, end - max_width), start + 1)
                    for high, other in covering.get(low, ())):
                 continue
             surviving[owner].append(row)
@@ -237,7 +402,8 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
         frame, hits = frames[item.text].most_common(1)[0]
         share = hits / len(indices)
         link_ratio = sum(bool(has_link[index]) for index in indices) / len(indices)
-        if share < opts.min_frame_share or link_ratio >= opts.max_link_ratio:
+        if ((share < opts.min_frame_share and not item.boundary_completion)
+                or link_ratio >= opts.max_link_ratio):
             continue
         item.occ = len(indices)
         item.senders = people
@@ -419,8 +585,19 @@ def mine_short_memes(
             variants=[{"text": text, "count": n} for text, n in variant_counts],
         ))
 
+    completions = (_complete_boundaries(items, tokens_per_text, opts, known)
+                   if word_freq is None else {})
+    # Multiple initial fragments can converge on the same completed expression.
+    unique_items = {}
+    family_terms = {variant["text"]: item.text for item in items if len(item.variants) > 1
+                    for variant in item.variants}
+    for item in sorted(items, key=lambda item: (-len(item.variants), -item.occ, item.text)):
+        if item.text in family_terms and family_terms[item.text] != item.text:
+            continue
+        unique_items.setdefault(item.text, item)
     items, independent_support = _independent_support(
-        items, tokens_per_text, sender_keys, has_link, texts, opts)
+        list(unique_items.values()), tokens_per_text, sender_keys, has_link, texts, opts,
+        completions)
     items.sort(key=lambda item: (-item.occ, -item.frame_share, item.text))
     total = len(items)
     if opts.top_n > 0:

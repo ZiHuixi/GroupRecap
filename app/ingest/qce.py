@@ -208,14 +208,19 @@ def iter_raw_messages(path: str, *, force_stream: bool = False) -> Iterator[Dict
                 yield raw
 
 
-def _read_header(path: str) -> Dict[str, Any]:
-    """流式分支里单独读一遍顶层小对象（chatInfo / metadata / statistics）。"""
+def _read_header(path: str, *, keys=("chatInfo", "metadata", "exportOptions", "statistics")) -> Dict[str, Any]:
+    """Project requested top-level headers, including those after messages.
+
+    Native exports do not have QCE's optional exportOptions/statistics fields;
+    requesting them would scan the entire large file once per absent field.
+    Keep ijson's C-level projection so skipped message objects stay unbuilt.
+    """
 
     import ijson
 
     header: Dict[str, Any] = {}
     with open(path, "rb") as handle:
-        for key in ("chatInfo", "metadata", "exportOptions", "statistics"):
+        for key in keys:
             handle.seek(0)
             for value in ijson.items(handle, key):
                 header[key] = value

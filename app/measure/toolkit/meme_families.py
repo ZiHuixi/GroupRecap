@@ -1,11 +1,14 @@
-"""Bounded, review-only discovery of single-slot phrase families."""
+"""Bounded discovery of literal, ordered phrase-template families."""
 
 from collections import Counter, defaultdict
 from datetime import datetime, timezone, timedelta
 from hashlib import sha1
+from difflib import SequenceMatcher
+from .matching import PhraseMatcher
 
 SHANGHAI = timezone(timedelta(hours=8))
 MAX_DOCS = 5000
+MAX_INDEX_DOCS = 20_000
 MAX_SIGNATURES = 250_000
 MAX_VARIANTS = 24
 MAX_FAMILIES = 300
@@ -13,12 +16,111 @@ MIN_SUPPORT = 6
 MIN_INVARIANT = 8
 MIN_GAP = 1
 MAX_GAP = 8
+MAX_PAIR_BUCKET = 80
+MAX_PAIR_CHECKS = 60_000
+MAX_SLOTS = 3
+
+
+def _aligned_signature(left, right):
+    """Align complete messages; a shared bag of fragments is insufficient.
+
+    Every nonempty literal is an ordered exact anchor. Short matching islands
+    inside a replacement are folded into that replacement, avoiding accidental
+    one-character anchors. Both messages must fit the same bounded slots.
+    """
+    blocks = [block for block in SequenceMatcher(None, left, right, autojunk=False).get_matching_blocks()
+              if block.size >= 3]
+    if len(blocks) < 2:
+        return None
+    literals, a, b, slots = [], 0, 0, 0
+    for block in blocks:
+        gap_a, gap_b = block.a - a, block.b - b
+        if gap_a or gap_b:
+            if not (MIN_GAP <= gap_a <= MAX_GAP and MIN_GAP <= gap_b <= MAX_GAP):
+                return None
+            slots += 1
+        elif literals:
+            return None
+        literals.append(left[block.a:block.a + block.size])
+        a, b = block.a + block.size, block.b + block.size
+    tail_a, tail_b = len(left) - a, len(right) - b
+    if tail_a or tail_b:
+        if not (MIN_GAP <= tail_a <= MAX_GAP and MIN_GAP <= tail_b <= MAX_GAP):
+            return None
+        slots += 1
+    # Include empty edge literals so edge slots have explicit boundaries.
+    if blocks[0].a:
+        literals.insert(0, "")
+    if tail_a:
+        literals.append("")
+    invariant = sum(map(len, literals))
+    if not 1 <= slots <= MAX_SLOTS or invariant < MIN_INVARIANT:
+        return None
+    if invariant / max(len(left), len(right)) < .65:
+        return None
+    return tuple(literals)
+
+
+def _multi_signatures(observed):
+    """Use rare internal 4-grams as a retrieval index, with fixed work caps."""
+    eligible = sorted((text for text in observed if MIN_INVARIANT + MIN_GAP <= len(text) <= 60),
+                      key=lambda text: (-len(observed[text]), sha1(text.encode()).hexdigest()))
+    total = len(eligible)
+    index_truncated = total > MAX_INDEX_DOCS
+    index = defaultdict(list)
+    # Bound memory before building postings, not just later pair/output work.
+    for text in eligible[:MAX_INDEX_DOCS]:
+        for gram in sorted({text[i:i + 4] for i in range(len(text) - 3)}):
+            index[gram].append(text)
+    viable = set()
+    for members in index.values():
+        if 2 <= len(members) <= MAX_PAIR_BUCKET and sum(len(observed[t]) for t in members) >= MIN_SUPPORT:
+            viable.update(members)
+    selected = sorted(viable, key=lambda t: (-len(observed[t]), sha1(t.encode()).hexdigest()))[:MAX_DOCS]
+    chosen = set(selected)
+    signatures = defaultdict(set)
+    checked = set()
+    for text in selected:
+        neighbors = Counter()
+        for gram in {text[i:i + 4] for i in range(len(text) - 3)}:
+            bucket = index[gram]
+            if len(bucket) <= MAX_PAIR_BUCKET:
+                neighbors.update(other for other in bucket if other in chosen and other != text)
+        for other, _weight in sorted(neighbors.items(), key=lambda item: (-item[1], item[0]))[:64]:
+            pair = tuple(sorted((text, other)))
+            if pair in checked:
+                continue
+            if len(checked) >= MAX_PAIR_CHECKS:
+                return signatures, total, len(selected), index_truncated or len(viable) > MAX_DOCS, True
+            checked.add(pair)
+            signature = _aligned_signature(*pair)
+            if signature is not None:
+                signatures[signature].update(pair)
+    return signatures, total, len(selected), index_truncated or len(viable) > MAX_DOCS, False
 
 
 class FamilyBuild(list):
     def __init__(self, rows=(), **diagnostics):
         super().__init__(rows)
         self.diagnostics = diagnostics
+
+
+def union_records(family, members=None):
+    """Retain different messages even when their author and timestamp match."""
+    found = {}
+    for member in family["members"] if members is None else members:
+        for index, record in enumerate(family.get("_memberEvidence", {}).get(member["text"], ())):
+            key = record.get("message", (member["text"], index))
+            found.setdefault(key, record)
+    return list(found.values())
+
+
+def family_occurrences(family):
+    spans = {(record["message"], start, end)
+             for member in family["members"]
+             for record in family["_memberEvidence"][member["text"]]
+             for start, end in record.get("spans", ())}
+    return len(spans) if spans else len(union_records(family))
 
 
 def _day(ts):
@@ -44,11 +146,11 @@ def _burst_sizes(stamps, gap_hours=6):
 
 
 def build_families(docs):
-    """Find exact-prefix/suffix templates with one bounded variable span.
+    """Find complete literal templates with up to three bounded variable spans.
 
     Variants are grouped by a literal invariant signature. This intentionally
     avoids transitive similarity chaining: every member shares the same exact
-    prefix and suffix. The work and output both have hard limits.
+    ordered literal anchors. The work and output both have hard limits.
     """
     observed = defaultdict(list)
     for doc in docs:
@@ -113,32 +215,65 @@ def build_families(docs):
         selected_by_signature[cluster_key] = (prefix, suffix, invariant)
         candidates[cluster_key] = invariant
 
+    multi, multi_total, multi_scanned, multi_truncated, multi_work_truncated = _multi_signatures(observed)
+    structures = {members: ((prefix, suffix), invariant)
+                  for members, (prefix, suffix, invariant) in selected_by_signature.items()}
+    for literals, member_set in multi.items():
+        if not 2 <= len(member_set) <= MAX_VARIANTS:
+            continue
+        members = tuple(sorted(member_set))
+        if sum(len(observed[text]) for text in members) < MIN_SUPPORT:
+            continue
+        invariant = sum(map(len, literals))
+        if members not in structures or invariant > structures[members][1]:
+            structures[members] = (literals, invariant)
     completed = {}
-    for members, (prefix, suffix, invariant) in selected_by_signature.items():
+    # A concrete variant belongs to one strongest family, never a transitive
+    # similarity component or several overlapping pair-specific templates.
+    assigned = set()
+    for members, (literals, invariant) in sorted(structures.items(), key=lambda item: (
+            -sum(len(observed[t]) for t in item[0]), -len(item[0]), -item[1][1], item[0])):
+        if assigned.intersection(members):
+            continue
+        assigned.update(members)
         member_docs = [doc for text in members for doc in observed[text]]
         stamps = sorted(doc.ts for doc in member_docs)
         sender_counts = Counter(doc.sender for doc in member_docs)
         unique_days = {_day(ts) for ts in stamps}
         completed[members] = {
-            "prefix": prefix, "suffix": suffix, "invariant": invariant,
+            "literals": literals, "invariant": invariant,
                 "member_docs": member_docs, "stamps": stamps,
                 "sender_counts": sender_counts, "days": unique_days,
         }
 
+    # Retrieve concrete variants in one exact multi-pattern pass. Multiple
+    # variants or repeated occurrences in a message still contribute one hit.
+    matched = defaultdict(list)
+    matcher = PhraseMatcher(text for members in completed for text in members)
+    for index, doc in enumerate(docs):
+        for text in matcher.matches(doc.norm):
+            spans, start = [], 0
+            while (start := doc.norm.find(text, start)) >= 0:
+                spans.append((start, start + len(text)))
+                start += 1
+            matched[text].append(dict(message=index, ts=doc.ts, sender=doc.sender,
+                                      spans=spans, length=len(doc.norm)))
     families = []
     for members, data in completed.items():
-        member_rows = [{"text": text, "count": len(observed[text])} for text in members]
-        count = len(data["member_docs"])
+        member_rows = [{"text": text, "count": len(matched[text])} for text in members]
+        private = {text: matched[text] for text in members}
+        records = union_records(dict(members=member_rows, _memberEvidence=private))
+        data["stamps"] = sorted(record["ts"] for record in records)
+        data["sender_counts"] = Counter(record["sender"] for record in records)
+        data["days"] = {_day(ts) for ts in data["stamps"]}
+        count = len(records)
         burst_sizes = _burst_sizes(data["stamps"])
         bursts = len(burst_sizes)
         top_share = max(data["sender_counts"].values()) / count
         burst_share = max(burst_sizes) / count
-        private = defaultdict(list)
-        for text in members:
-            private[text] = [{"ts": doc.ts, "sender": doc.sender} for doc in observed[text]]
         families.append({
-            "id": sha1((data["prefix"] + "【槽位】" + data["suffix"]).encode("utf-8")).hexdigest()[:12],
-            "template": data["prefix"] + "【槽位】" + data["suffix"],
+            "id": sha1("【槽位】".join(data["literals"]).encode("utf-8")).hexdigest()[:12],
+            "template": "【槽位】".join(data["literals"]),
             "members": member_rows,
             "count": count,
             "senders": len(data["sender_counts"]),
@@ -148,7 +283,7 @@ def build_families(docs):
             "last_ts": data["stamps"][-1],
             "reviewStatus": "needs_review",
             "evidence": {
-                "relation": "single_slot",
+                "relation": "single_slot" if len(data["literals"]) == 2 else "multi_slot",
                 "invariantChars": data["invariant"],
                 "variantCount": len(members),
                 "topSenderShare": round(top_share, 3),
@@ -163,9 +298,10 @@ def build_families(docs):
     families.sort(key=lambda row: (-row["count"], -row["senders"], row["template"], row["id"]))
     total_families = len(families)
     return FamilyBuild(
-        families[:MAX_FAMILIES], candidateTermsTotal=len(viable),
-        candidateTermsScanned=scanned_terms,
-        candidateTermsTruncated=truncated, workTruncated=work_truncated,
+        families[:MAX_FAMILIES], candidateTermsTotal=max(len(viable), multi_total),
+        candidateTermsScanned=max(scanned_terms, multi_scanned),
+        candidateTermsTruncated=truncated or multi_truncated,
+        workTruncated=work_truncated or multi_work_truncated,
         familyCandidateCount=total_families, familiesTruncated=total_families > MAX_FAMILIES,
     )
 
@@ -176,6 +312,7 @@ def prune_families(mining, excluded):
     if not hasattr(mining, "family_records"):
         return
     diagnostics = getattr(mining.family_records, "diagnostics", {})
+    old_candidates = {row.get("candidateText") for row in mining.family_records}
     rows = []
     for family in mining.family_records:
         members = [m for m in family["members"] if m["text"] not in excluded]
@@ -184,7 +321,7 @@ def prune_families(mining, excluded):
         # Family support is recomputed from retained member observations when
         # they were stored; otherwise conservatively omit the family.
         evidence = family.get("_memberEvidence", {})
-        records = [record for member in members for record in evidence.get(member["text"], ())]
+        records = union_records(family, members)
         if not records:
             continue
         stamps = sorted(row["ts"] for row in records)
@@ -216,6 +353,27 @@ def prune_families(mining, excluded):
             judgment=judgment)
         rows.append(family)
     mining.family_records = FamilyBuild(rows, **diagnostics)
+    if hasattr(mining, "candidates") and getattr(mining, "family_options", None) is not None:
+        from .memes import _family_candidate
+        for field in ("candidates", "suppressed"):
+            setattr(mining, field, [candidate for candidate in getattr(mining, field)
+                                  if candidate.source != "family"])
+        for text in old_candidates:
+            mining.candidate_usage.pop(text, None)
+        for family in rows:
+            candidate = _family_candidate(family, mining.family_options)
+            if candidate is not None:
+                family["candidateText"] = candidate.text
+                for fragment in family.get("_absorbedTexts", ()):
+                    hits = union_records(family, [member for member in family["members"] if fragment in member["text"]])
+                    if hits:
+                        candidate.contains.append(dict(text=fragment, n=len(hits),
+                                                       senders=len({record["sender"] for record in hits})))
+                mining.candidates.append(candidate)
+                mining.candidate_usage[candidate.text] = dict(Counter(record["sender"] for record in union_records(family)))
+            else:
+                family.pop("candidateText", None)
+        mining.candidates.sort(key=lambda candidate: (-candidate.score, -len(candidate.text), candidate.text))
     mining.stats["familyCount"] = len(rows)
     mining.stats.update(diagnostics)
     mining.stats["families"] = [

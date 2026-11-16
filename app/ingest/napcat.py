@@ -198,7 +198,7 @@ class NativeParser:
 def load_native(path, limit=None):
     from .qce import QceExport, ChatInfo, ExportMeta, iter_raw_messages, _read_header
     # Native raw messages are larger than parsed exports; always stream.
-    header = _read_header(path)
+    header = _read_header(path, keys=('chatInfo', 'metadata'))
     parser = NativeParser(iter_raw_messages(path, force_stream=True))
     messages = []
     for i, raw in enumerate(iter_raw_messages(path, force_stream=True)):

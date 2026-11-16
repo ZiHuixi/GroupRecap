@@ -145,6 +145,13 @@ def candidates(snapshot):
         if source not in row['sources']:
             row['sources'].append(source)
         if domain == 'meme':
+            completion = extra.get('boundary_completion', extra.get('boundaryCompletion'))
+            if isinstance(completion, dict) and _number(completion.get('share')):
+                _append_unique(row['reasons'], '原片段几乎总伴随固定延伸，按连续上下文补全；仍需结合原文核对。')
+                _append_unique(row['evidence'], _evidence(source, 'boundary_completion',
+                    '固定延伸的命中比例', round(completion['share'] * 100, 2), '%',
+                    sourceText=completion.get('source', ''), left=completion.get('left', ''),
+                    right=completion.get('right', '')))
             verdict = extra.get('verdict')
             if isinstance(verdict, str) and verdict.strip():
                 _append_unique(row['classifications'], verdict.strip())
@@ -191,6 +198,18 @@ def candidates(snapshot):
                         add(candidate.get('text'), candidate.get('count', 0), source + '::' + pool, candidate)
                 for family in measure.get('facts', {}).get('families', []):
                     family_source = source + '::family::' + family.get('id', '')
+                    if family.get('candidateText'):
+                        # This family already owns one actual candidate with
+                        # union support; members are spellings, not extra items.
+                        add(family['candidateText'], family.get('count', 0), family_source,
+                            {'variants': family.get('members', [])})
+                        row = found.get(('meme', family['candidateText']))
+                        if row is not None:
+                            _append_unique(row['reasons'], '完整表达共享有序固定句式「%s」，按命中消息并集归为一个待审核模板。' % family.get('template', ''))
+                            _append_unique(row['evidence'], _evidence(family_source, 'family_support',
+                                '完整表达家族命中消息数', family.get('count', 0), '条',
+                                template=family.get('template', ''), relation=family.get('evidence', {}).get('relation', '')))
+                        continue
                     for member in family.get('members', []):
                         word = member.get('text')
                         add(word, member.get('count', 0), family_source, {})
