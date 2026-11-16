@@ -190,3 +190,31 @@ def test_qce_duplicate_original_ids_preserve_messages_and_reply_lookup(tmp_path)
         assert positions.get('reply')==2
     finally:
         positions.close()
+
+
+def test_media_location_refresh_preserves_dataset_and_analysis_signatures(store):
+    from copy import deepcopy
+    record = raw()
+    record['elements'] = [dict(picElement=dict(md5HexStr='b'*32,picWidth=120,picHeight=60,
+        originImageUrl='https://example.invalid/original?token=old',sourcePath='old-path',thumbPath={'0':'old-thumb'}))]
+    store.ingest([record]);store.project()
+    dataset = store.freeze(0,2**53)
+    store.pin('published',dataset)
+    revision = store.revision
+    refreshed = deepcopy(record)
+    refreshed['elements'][0]['picElement'].update(originImageUrl='https://example.invalid/original?token=new',
+        sourcePath='new-path',thumbPath={'0':'new-thumb'})
+    assert store.ingest([refreshed])==0
+    assert store.revision==revision and store.project()[0]==0
+    assert store.freeze(0,2**53)==dataset
+    observed = store.db.execute('SELECT raw_id FROM raw_observations').fetchone()[0]
+    assert store.raw(observed)==refreshed
+    sequence = MessageSequence(store.path,dataset)
+    assert sequence.media(['b'*32])['b'*32][0][1]['sourcePath']=='new-path'
+    store.prune()
+    assert store.raw(observed)==refreshed
+    changed = deepcopy(refreshed)
+    changed['elements'][0]['picElement']['picWidth']=121
+    assert store.ingest([changed])==1
+    assert store.revision>revision
+    assert store.db.execute('SELECT count(*) FROM raw_observations').fetchone()[0]==0

@@ -143,9 +143,10 @@ class MessageSequence(Sequence):
         result = {}
         with Corpus(self.path, readonly=True) as store:
             for key in keys:
-                sql = '''SELECT m.id,m.seq,o.native FROM media_occurrences o
+                sql = '''SELECT m.id,m.seq,COALESCE(json_extract(a.media,'$."'||o.element_no||'"'),o.native) native FROM media_occurrences o
                     JOIN dataset_messages d ON d.mvid=o.mvid AND d.snapshot_id=?
                     JOIN message_versions v ON v.mvid=o.mvid JOIN messages m ON m.mid=v.mid
+                    LEFT JOIN raw_observations a ON a.mid=m.mid
                     WHERE o.resource_key=? AND o.kind=? ORDER BY d.ordinal {direction} LIMIT ?'''
                 args = (self.snapshot_id,key,kind,max(1,limit//2))
                 rows = store.db.execute(sql.format(direction='ASC'),args).fetchall()
