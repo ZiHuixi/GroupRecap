@@ -33,11 +33,15 @@ class MessageDataset:
     flags: object
 
     @classmethod
-    def build(cls, messages, key_of):
-        rows = tuple(
+    def build(cls, messages, key_of, *, rows_factory=tuple):
+        rows = rows_factory(
             (key_of(m.sender), m.timestamp_ms, m.char_count, m.text, m.image_count)
             for m in messages
         )
+        from ..artifacts import CURRENT_BUILD
+        if CURRENT_BUILD.get() and hasattr(messages,'id_positions'):
+            from .messages_sql import build
+            return build(messages,key_of,rows)
         count, chars, length_counts = Counter(), Counter(), Counter()
         personal_lengths, hour_lengths = defaultdict(Counter), defaultdict(list)
         personal_hour_lengths = defaultdict(lambda: defaultdict(list))
@@ -50,7 +54,7 @@ class MessageDataset:
         chances, texts, personal_texts = Counter(), Counter(), defaultdict(Counter)
         longest, personal_longest, visual = None, {}, Counter()
         second_people, minute_people = defaultdict(set), defaultdict(set)
-        ids = {m.message_id: i for i, m in enumerate(messages) if m.message_id}
+        ids = messages.id_positions() if hasattr(messages,'id_positions') else {m.message_id: i for i, m in enumerate(messages) if m.message_id}
         flags = {key: Counter() for key in ("forwards", "forward_messages", "forward_contained", "forward_unknown", "links")}
         last = {}
         for index, (message, row) in enumerate(zip(messages, rows)):

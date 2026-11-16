@@ -29,6 +29,7 @@ from dataclasses import dataclass, field, replace
 from typing import Dict, List, Mapping, Optional, Sequence
 
 from app.measure.toolkit.segment import is_junk_token
+from ..datasets.frozen import freeze_pairs
 
 #: 数字串：两位以上连续数字。单个数字（「1」「2」这种楼层号/序号）不要。
 NUMERIC_RE = re.compile(r"[0-9]{2,}")
@@ -432,7 +433,8 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
     owners = {v["text"]: item.text for item in items for v in item.variants}
     completions = completions or {}
     max_width = max((len(phrase) for phrase in owners), default=1)
-    support = defaultdict(list)
+    workspace = SHORT_WORKSPACE.get()
+    support = workspace.table(vectors=True) if workspace else defaultdict(list)
     counts = defaultdict(Counter)
     frames = defaultdict(Counter)
     for index, tokens in enumerate(tokens_per_text):
@@ -501,6 +503,10 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
     return kept, support
 
 
+from .meme_storage import external_short_working_sets,SHORT_WORKSPACE
+
+
+@external_short_working_sets
 def mine_short_memes(
     texts: Sequence[str],
     tokens_per_text: Sequence[Sequence[str]],
@@ -569,7 +575,8 @@ def mine_short_memes(
     frames: Dict[str, Counter] = defaultdict(Counter)
     links: Counter = Counter()
     samples: Dict[str, List[str]] = defaultdict(list)
-    message_frames: Dict[str, Dict[int, tuple]] = defaultdict(dict)
+    workspace = SHORT_WORKSPACE.get()
+    message_frames = workspace.table() if workspace else defaultdict(dict)
 
     for index, tokens in enumerate(tokens_per_text):
         key = sender_keys[index]
@@ -683,7 +690,7 @@ def mine_short_memes(
         if item.text in family_terms and family_terms[item.text] != item.text:
             continue
         unique_items.setdefault(item.text, item)
-    admitted_evidence = {}
+    admitted_evidence = workspace.table() if workspace else {}
     items, independent_support = _independent_support(
         list(unique_items.values()), tokens_per_text, sender_keys, has_link, texts, opts,
         completions, admitted_evidence)
@@ -718,6 +725,13 @@ def mine_short_memes(
                                     top_share=round(top_share, 3),
                                     burst_share=round(burst_share, 3),
                                     reuse_episodes=bursts)
+    if workspace:
+        workspace.db.execute('CREATE TEMP TABLE kept_owners(owner TEXT PRIMARY KEY)')
+        workspace.db.executemany('INSERT INTO kept_owners VALUES(?)',((name,) for name in kept))
+        document_indices = (row[0] for row in workspace.db.execute('''SELECT DISTINCT n.key FROM nested n
+            JOIN kept_owners k ON k.owner=n.owner WHERE n.space=? ORDER BY n.key''',(admitted_evidence.space,)))
+    else:
+        document_indices = {index for name in kept for index in admitted_evidence.get(name, ())}
     return ShortMemeResult(
         items=items,
         stats={
@@ -731,12 +745,11 @@ def mine_short_memes(
         candidate_usage=usage or {item.text: dict(Counter(
             sender_keys[index] for index in independent_support[item.text])) for item in items},
         temporal_evidence=temporal,
-        _candidate_evidence={name: positions for name, positions in admitted_evidence.items() if name in kept},
-        _source_documents={index: dict(message=index, body=text, sender=sender_keys[index],
+        _candidate_evidence=freeze_pairs((name,freeze_pairs(positions.items())) for name,positions in admitted_evidence.items() if name in kept),
+        _source_documents=freeze_pairs((index,dict(message=index, body=text, sender=sender_keys[index],
                                       ts=timestamps_per_text[index] if timestamps_per_text is not None else 0,
-                                      link=bool(has_link[index]))
-                           for index in {index for name in kept for index in admitted_evidence.get(name, ())}
-                           for text in (texts[index],)},
+                                      link=bool(has_link[index])))
+                           for index in document_indices for text in (texts[index],)),
         _options=opts,
     )
 

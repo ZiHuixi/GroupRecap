@@ -75,7 +75,8 @@ def selection(paths, snapshot, group, personal):
 
 def fetch(paths, snapshot, selected, input_path, job):
     from ..ingest.napcat import is_native
-    if snapshot.get('provenance',{}).get('dataset') or is_native(input_path):
+    corpus_input = hasattr(input_path,'messages')
+    if corpus_input and input_path.meta.raw.get('importFormat') != 'qce' or not corpus_input and is_native(input_path):
         from ..napcat.media import fetch as fetch_native
         return fetch_native(paths, snapshot, selected, input_path, job)
     analysis_id = snapshot["analysisId"]
@@ -98,7 +99,7 @@ def fetch(paths, snapshot, selected, input_path, job):
         if live:
             config["bridgeUrl"] = live["url"]
     job.stage, job.message = "indexing", "正在定位清单中的原消息"
-    refs = qce.references([input_path], wanted, job.cancel_flag)
+    refs = input_path.messages.media(wanted,kind='qce-image') if corpus_input else qce.references([input_path], wanted, job.cancel_flag)
     sizes = {key: {ref["bytes"] for ref in rows if type(ref.get("bytes")) is int and ref["bytes"] > 0}
              for key, rows in refs.items()}
     candidates = qce.cache_index(config["cacheRoots"], wanted, job.cancel_flag, sizes=sizes)

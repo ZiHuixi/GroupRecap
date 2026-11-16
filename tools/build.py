@@ -69,8 +69,8 @@ EXCLUDES = [
     # PIL 的 AVIF 编解码器单文件 7.5 MiB，头像只可能是 jpg/png/webp。
     "PIL.AvifImagePlugin", "PIL._avif",
     # tzdata 是 zoneinfo 的后备数据，本程序零处用 zoneinfo/pytz（报告里的
-    # 时间全部按本地时间算）；zstandard 是 httpx 的可选解码器，服务端不请求外网。
-    "tzdata", "zstandard",
+    # 时间全部按本地时间算）。
+    "tzdata",
 ]
 
 #: uvicorn 靠字符串动态 import 的模块，静态分析看不到，必须显式声明。

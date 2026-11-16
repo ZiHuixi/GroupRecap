@@ -9,26 +9,26 @@ from .datasets.frozen import freeze
 def densest_window(counts, minutes=15):
     """Half-open minute window [start, start+minutes), earliest maximum wins."""
     best, left, total = ((0, 0, 0), 0, 0)
-    ordered = sorted(counts)
-    for right, minute in enumerate(ordered):
-        total += counts[minute]
-        while minute - ordered[left] >= minutes:
-            total -= counts[ordered[left]]
+    ordered = sorted(counts.items())
+    for right, (minute,count) in enumerate(ordered):
+        total += count
+        while minute - ordered[left][0] >= minutes:
+            total -= ordered[left][1]
             left += 1
         if total > best[0]:
-            best = (total, ordered[left], minute)
+            best = (total, ordered[left][0], minute)
     return best
 
 
 def golden(dataset):
-    ordered = sorted(dataset.minute)
+    ordered = sorted(dataset.minute.items())
     total, right, candidates = (0, 0, [])
-    for left, minute in enumerate(ordered):
-        while right < len(ordered) and ordered[right] < minute + 15:
-            total += dataset.minute[ordered[right]]
+    for left, (minute,count) in enumerate(ordered):
+        while right < len(ordered) and ordered[right][0] < minute + 15:
+            total += ordered[right][1]
             right += 1
         candidates.append((total, minute))
-        total -= dataset.minute[minute]
+        total -= count
     chosen = []
     for count, minute in sorted(candidates, key=lambda r: (-r[0], r[1])):
         if all((minute + 15 <= start or minute >= start + 15 for _, start in chosen)):

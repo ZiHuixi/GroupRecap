@@ -376,23 +376,17 @@ def test_cancelling_job_publishes_no_partial_snapshot(tmp_path, monkeypatch):
     source = tmp_path / "source"
     source.mkdir()
     raw = write_export(source, leaderboard_fixture()).read_bytes()
-    entered, release = threading.Event(), threading.Event()
-    original = AnalysisSession.run
-    def held_run(self, *args, **kwargs):
-        entered.set()
-        assert release.wait(10)
-        return original(self, *args, **kwargs)
-    monkeypatch.setattr(AnalysisSession, "run", held_run)
     root = tmp_path / "data"
-    with TestClient(create_app(str(root))) as client:
+    app = create_app(str(root))
+    with TestClient(app) as client:
+        app.state.analysis_supervisor.semaphore.acquire()
         response = client.post("/api/analysis", files={"file": ("qce.json", raw)})
         assert response.status_code == 200
         analysis_id = response.json()["analysisId"]
         try:
-            assert entered.wait(5)
             assert client.post(f"/api/analysis/{analysis_id}/cancel").json()["cancelling"]
         finally:
-            release.set()
+            app.state.analysis_supervisor.semaphore.release()
         state = _wait_job(client, analysis_id)
         assert state["cancelled"] and state["stage"] == "cancelled"
         assert not list((root / "analyses").glob("*.json"))
@@ -430,7 +424,7 @@ def test_deletion_preserves_shared_input_until_the_last_snapshot_is_removed(tmp_
         assert app.state.db.analysis_input_references(first_id) == 2
         removed = client.delete(f"/api/analysis/{first_id}")
         assert removed.status_code == 200, removed.text
-        assert removed.json()["inputRetained"] and original_input.is_file()
+        assert removed.json()["inputRetained"] and not original_input.exists()  # Corpus replaced the staging upload.
         assert not Path(exported["path"]).exists()
         assert app.state.db.get_analysis_config(first_id) is None
         assert not app.state.db.list_analysis_exports(first_id)
@@ -444,33 +438,25 @@ def test_deletion_preserves_shared_input_until_the_last_snapshot_is_removed(tmp_
         assert client.get("/api/analysis").json()["analyses"] == []
 
 
-def test_deleting_parent_during_reanalysis_keeps_the_input_lease(tmp_path, monkeypatch):
-    source = tmp_path / "source"
+def test_deleting_parent_during_reanalysis_is_blocked_until_worker_finishes(tmp_path):
+    source = tmp_path / 'source'
     source.mkdir()
-    raw = write_export(source, leaderboard_fixture()).read_bytes()
-    root = tmp_path / "data"
-    with TestClient(create_app(str(root))) as client:
-        first_id = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)}).json()["analysisId"]
-        entered, release = threading.Event(), threading.Event()
-        original = AnalysisSession.run
-        def held(self, *args, **kwargs):
-            entered.set()
-            assert release.wait(10)
-            return original(self, *args, **kwargs)
-        monkeypatch.setattr(AnalysisSession, "run", held)
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            future = pool.submit(client.post, f"/api/analysis/{first_id}/reanalyze", json={"changes": {}})
-            try:
-                assert entered.wait(5)
-                deleted = client.delete(f"/api/analysis/{first_id}")
-                assert deleted.status_code == 200 and deleted.json()["inputRetained"]
-                assert (root / "uploads" / (first_id + ".json")).is_file()
-            finally:
-                release.set()
-            second = future.result(timeout=10)
-            assert second.status_code == 200, second.text
-        assert client.delete(f'/api/analysis/{second.json()["analysisId"]}').json()["removed"]
-        assert not list((root / "uploads").glob("*.json"))
+    raw = write_export(source,leaderboard_fixture()).read_bytes()
+    app = create_app(str(tmp_path/'data'))
+    with TestClient(app) as client:
+        parent = client.post('/api/analysis/sync',files={'file':('qce.json',raw)}).json()['analysisId']
+        app.state.analysis_supervisor.semaphore.acquire()
+        try:
+            response = client.post(f'/api/analysis/{parent}/reanalyze?wait=false',json={'changes':{}})
+            assert response.status_code == 200,response.text
+            child = response.json()['analysisId']
+            assert app.state.db.analysis_input_references(parent) == 2
+            assert client.delete(f'/api/analysis/{parent}').status_code == 409
+        finally:
+            app.state.analysis_supervisor.semaphore.release()
+        assert _wait_job(client,child)['stage'] == 'done'
+        assert client.delete(f'/api/analysis/{parent}').json()['removed']
+        assert client.delete(f'/api/analysis/{child}').json()['removed']
 
 
 def test_member_addressing_uses_one_personal_contract_and_local_dictionary_seeds_new_analysis(tmp_path):

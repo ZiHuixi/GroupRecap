@@ -367,6 +367,8 @@ _SCHEMAS.update(
                 note=TEXT,
                 allCandidates=seq(MEME_CANDIDATE),
                 suppressedCandidates=seq(MEME_CANDIDATE),
+                allCandidatesCount=INTEGER,
+                suppressedCandidatesCount=INTEGER,
                 families=seq(MEME_FAMILY),
             ),
             detail=obj(label=TEXT, ok=BOOLEAN),
@@ -570,7 +572,7 @@ _SCHEMAS.update(
                 senders=seq(obj(pid=PERSON, count=INTEGER)),
             ),
             facts=obj(truncated=BOOLEAN, totalOccurrences=INTEGER,
-                      discoveryEvidence=seq(WORD_DISCOVERY), discoverySummary=WORD_DISCOVERY_SUMMARY),
+                      discoveryEvidence=seq(WORD_DISCOVERY), discoveryEvidenceCount=INTEGER, discoverySummary=WORD_DISCOVERY_SUMMARY),
         ),
         "word.cloud/dedup": OutputSchema(
             obj(
@@ -580,7 +582,7 @@ _SCHEMAS.update(
                 senders=seq(obj(pid=PERSON, count=INTEGER)),
             ),
             facts=obj(truncated=BOOLEAN, totalOccurrences=INTEGER,
-                      discoveryEvidence=seq(WORD_DISCOVERY), discoverySummary=WORD_DISCOVERY_SUMMARY),
+                      discoveryEvidence=seq(WORD_DISCOVERY), discoveryEvidenceCount=INTEGER, discoverySummary=WORD_DISCOVERY_SUMMARY),
         ),
         "social.focus/main": OutputSchema(obj(target=PERSON)),
         "social.triad/main": OutputSchema(facts=obj(note=TEXT)),

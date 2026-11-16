@@ -46,6 +46,8 @@ from .infra import db as db_module
 from .infra import log as log_module
 from .infra import paths as paths_module
 from .infra.jobs import JobRegistry
+from .infra.analysis_worker import AnalysisSupervisor
+from .infra.input_lock import InputLock
 from .view.text_review_context import ReviewSourceCache
 
 
@@ -77,6 +79,7 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
         try:
             yield
         finally:
+            await run_in_threadpool(app.state.analysis_supervisor.close)
             await run_in_threadpool(ai_copy_jobs.close)
             await run_in_threadpool(history_tasks.close)
             await run_in_threadpool(runtime.close)
@@ -87,10 +90,11 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
     app.state.db = database
     app.state.ai_copy_jobs = ai_copy_jobs
     app.state.analysis_jobs = JobRegistry()
+    app.state.analysis_input_lock = InputLock(data_paths.root/'jobs/inputs.lock')
+    app.state.analysis_supervisor = AnalysisSupervisor(data_paths,database,app.state.analysis_jobs,app.state.analysis_input_lock)
     app.state.media_jobs = JobRegistry()
     app.state.napcat = runtime
     app.state.napcat_tasks = history_tasks
-    app.state.analysis_input_lock = threading.RLock()
     app.state.text_review_sources = ReviewSourceCache()
 
     #: 报告体与分析项都是几 MB 的 JSON，个人切片（2000 人）也有几百 KB。

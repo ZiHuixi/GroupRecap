@@ -56,11 +56,10 @@ class Corpus:
         if not readonly:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         uri = self.path.resolve().as_uri() + ('?mode=ro' if readonly else '?mode=rwc')
-        self.db = sqlite3.connect(uri, uri=True, timeout=30)
+        self.db = sqlite3.connect(uri, uri=True, timeout=300)
         self.db.row_factory = sqlite3.Row
         self.db.execute('PRAGMA foreign_keys=ON')
-        self.db.execute('PRAGMA foreign_keys=ON')
-        self.db.execute('PRAGMA busy_timeout=30000')
+        self.db.execute('PRAGMA busy_timeout=300000')
         self.db.execute('PRAGMA cache_size=-16384')
         if not readonly:
             self.db.execute('PRAGMA journal_mode=WAL')
@@ -152,6 +151,15 @@ class Corpus:
                                 key = str(value.get('md5HexStr') or value.get('fileMd5') or '').lower()
                                 self.db.execute('INSERT INTO media_occurrences VALUES(?,?,?,?,?)', (mvid,no,key,kind,dumps(value)))
                                 break
+                    if '_qce' in raw:
+                        for no,element in enumerate((raw['_qce'].get('content') or {}).get('elements') or ()):
+                            if element.get('type') == 'image':
+                                value = element.get('data') or {}
+                                key = str(value.get('md5') or '').lower()
+                                if not key and str(value.get('url','')).startswith(('http://','https://')):
+                                    key = 'url:'+sha256(value['url'].encode()).hexdigest()
+                                self.db.execute('INSERT INTO media_occurrences VALUES(?,?,?,?,?)',
+                                    (mvid,no,key,'qce-image',dumps(value)))
                     count += 1
                 entries, size = [], 0
             for raw in raws:
@@ -230,14 +238,22 @@ class Corpus:
             if not rows:
                 break
             with self.db:
+                self.db.execute('BEGIN IMMEDIATE')
                 revision = None
                 for row in rows:
                     if should_stop():
                         raise InterruptedError()
                     after = row['mid']
                     raw = self.raw(row['raw_id'])
-                    message = parser.normalize(raw, row['mid'])
+                    if '_qce' in raw:
+                        from ..ingest.qce import normalize_message
+                        message = normalize_message(raw['_qce'],row['mid'])
+                    else:
+                        message = parser.normalize(raw, row['mid'])
                     sender, scalars, detail = split_message(message)
+                    if '_qce' in raw:
+                        detail = dumps(dict(json.loads(detail),_timestamp_ms=message.timestamp_ms,
+                            _seq=message.seq,_message_id=message.message_id))
                     semantic = sha256(dumps([message.text,sender,message.kind.value,scalars,detail]).encode()).digest()
                     if semantic == row['semantic_hash']:
                         continue
@@ -264,24 +280,26 @@ class Corpus:
     def freeze(self, start_ms, end_ms, name='', *, diagnostics=None):
         if start_ms > end_ms:
             raise ValueError('数据集时间范围无效')
-        pending = self.db.execute('''SELECT 1 FROM messages m JOIN message_versions v ON v.mvid=m.current_mvid
-            WHERE m.ts*1000 BETWEEN ? AND ? AND v.body_id IS NULL LIMIT 1''', (start_ms,end_ms)).fetchone()
-        if pending:
-            raise ValueError('消息归一化未完成，不能发布数据集')
         ident = uuid.uuid4().hex
         with self.db:
             self.db.execute('BEGIN IMMEDIATE')
+            pending = self.db.execute('''SELECT 1 FROM messages m JOIN message_versions v ON v.mvid=m.current_mvid
+                WHERE m.ts BETWEEN ? AND ? AND v.body_id IS NULL LIMIT 1''', (start_ms//1000,end_ms//1000)).fetchone()
+            if pending:
+                raise ValueError('消息归一化未完成，不能发布数据集')
             revision = self.revision
-            existing = self.db.execute('SELECT dataset_id FROM datasets WHERE revision=? AND start_ms=? AND end_ms=? AND name=?',
-                (revision,start_ms,end_ms,name)).fetchone()
+            existing = self.db.execute('SELECT dataset_id FROM datasets WHERE revision=? AND start_ms=? AND end_ms=? AND name=? AND diagnostics=?',
+                (revision,start_ms,end_ms,name,dumps(diagnostics or {}))).fetchone()
             if existing:
                 return self.dataset(existing[0])
             snapshot_id = self.db.execute('INSERT INTO datasets(dataset_id,revision,start_ms,end_ms,created,name,diagnostics) VALUES(?,?,?,?,?,?,?)',
                 (ident,revision,start_ms,end_ms,int(time.time()),name,dumps(diagnostics or {}))).lastrowid
-            self.db.execute('''INSERT INTO dataset_messages
-                SELECT ?,ROW_NUMBER() OVER(ORDER BY m.ts,m.seq,length(m.id),m.id)-1,v.mvid
+            timestamp = "COALESCE(json_extract(v.detail,'$._timestamp_ms'),m.ts*1000)" if self.meta.get('qce_header') else 'm.ts*1000'
+            order = timestamp+',m.seq,length(m.id),m.id' if self.meta.get('qce_header') else 'm.ts,m.seq,length(m.id),m.id'
+            self.db.execute(f'''INSERT INTO dataset_messages
+                SELECT ?,ROW_NUMBER() OVER(ORDER BY {order})-1,v.mvid
                 FROM messages m JOIN message_versions v ON v.mvid=m.current_mvid
-                WHERE m.ts BETWEEN ? AND ? AND m.ts*1000 BETWEEN ? AND ?''',
+                WHERE m.ts BETWEEN ? AND ? AND {timestamp} BETWEEN ? AND ?''',
                 (snapshot_id,start_ms//1000,end_ms//1000,start_ms,end_ms))
         return Dataset(self.ident,ident,revision,start_ms,end_ms)
 
@@ -295,7 +313,10 @@ class Corpus:
         if self.dataset(dataset.dataset_id) != dataset:
             raise ValueError('数据集版本不匹配')
         with self.db:
-            self.db.execute('INSERT INTO dataset_pins VALUES(?,?)', (owner,dataset.dataset_id))
+            old = self.db.execute('SELECT dataset_id FROM dataset_pins WHERE owner=?',(owner,)).fetchone()
+            if old and old[0] != dataset.dataset_id:
+                raise ValueError('分析引用已固定到其他数据集')
+            self.db.execute('INSERT OR IGNORE INTO dataset_pins VALUES(?,?)', (owner,dataset.dataset_id))
 
     def unpin(self, owner):
         with self.db:
@@ -304,3 +325,29 @@ class Corpus:
     def backup(self, target):
         with sqlite3.connect(target) as output:
             self.db.backup(output, pages=256)
+
+    def prune(self):
+        """Collect unreachable revisions; callers hold capture/worker leases.
+
+        Current messages are the user's archive, even without a report. Never
+        infer consent to erase that archive from deletion of a derived report.
+        """
+        counts = {}
+        with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            orphan = 'SELECT dataset_id FROM datasets WHERE dataset_id NOT IN (SELECT dataset_id FROM dataset_pins)'
+            counts['scopes'] = self.db.execute('DELETE FROM message_scopes WHERE dataset_id IN ('+orphan+')').rowcount
+            counts['memberships'] = self.db.execute('DELETE FROM dataset_messages WHERE snapshot_id IN (SELECT snapshot_id FROM datasets WHERE dataset_id IN ('+orphan+'))').rowcount
+            counts['datasets'] = self.db.execute('DELETE FROM datasets WHERE dataset_id NOT IN (SELECT dataset_id FROM dataset_pins)').rowcount
+            obsolete = '''SELECT mvid FROM message_versions WHERE mvid NOT IN (SELECT current_mvid FROM messages)
+                AND mvid NOT IN (SELECT mvid FROM dataset_messages) AND mvid NOT IN (SELECT mvid FROM scoped_messages)'''
+            self.db.execute('DELETE FROM media_occurrences WHERE mvid IN ('+obsolete+')')
+            counts['versions'] = self.db.execute('DELETE FROM message_versions WHERE mvid IN ('+obsolete+')').rowcount
+            self.db.execute('DELETE FROM raw_records WHERE raw_id NOT IN (SELECT raw_id FROM message_versions)')
+            counts['blocks'] = self.db.execute('DELETE FROM raw_blocks WHERE block_id NOT IN (SELECT block_id FROM raw_records)').rowcount
+            unused = self.db.execute('SELECT body_id,original_text FROM message_bodies WHERE body_id NOT IN (SELECT body_id FROM message_versions WHERE body_id IS NOT NULL)')
+            for row in unused:
+                self.db.execute("INSERT INTO body_fts(body_fts,rowid,original_text) VALUES('delete',?,?)",tuple(row))
+            counts['bodies'] = self.db.execute('DELETE FROM message_bodies WHERE body_id NOT IN (SELECT body_id FROM message_versions WHERE body_id IS NOT NULL)').rowcount
+            self.db.execute('DELETE FROM senders WHERE sender_id NOT IN (SELECT sender_id FROM message_versions WHERE sender_id IS NOT NULL)')
+        return counts

@@ -15,7 +15,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['paddleocr', 'paddle', 'paddlepaddle', 'paddlex', 'cv2', 'matplotlib', 'pandas', 'scipy', 'IPython', 'tkinter', 'PyQt5', 'PySide6', 'PyQt6', 'playwright', 'patchright', 'selenium', 'notebook', 'jupyter', 'jupyterlab', 'nbformat', 'pytest', '_pytest', 'torch', 'transformers', 'sklearn', 'numba', 'llvmlite', 'sympy', 'tensorflow', 'chromadb', 'onnxruntime', 'modelscope', 'numpy', 'pandas', 'imageio', 'imageio_ffmpeg', 'nltk', 'babel', 'Crypto', 'cryptography', 'lxml', 'grpc', 'kubernetes', 'sqlalchemy', 'jieba', 'openai._extras', 'sounddevice', '_sounddevice_data', 'watchfiles', 'yaml', 'Pythonwin', 'pythonwin', 'win32com', 'pywintypes', 'pywin32_bootstrap', 'pythonnet', 'clr_loader', 'clr', 'PIL.AvifImagePlugin', 'PIL._avif', 'tzdata', 'zstandard'],
+    excludes=['paddleocr', 'paddle', 'paddlepaddle', 'paddlex', 'cv2', 'matplotlib', 'pandas', 'scipy', 'IPython', 'tkinter', 'PyQt5', 'PySide6', 'PyQt6', 'playwright', 'patchright', 'selenium', 'notebook', 'jupyter', 'jupyterlab', 'nbformat', 'pytest', '_pytest', 'torch', 'transformers', 'sklearn', 'numba', 'llvmlite', 'sympy', 'tensorflow', 'chromadb', 'onnxruntime', 'modelscope', 'numpy', 'pandas', 'imageio', 'imageio_ffmpeg', 'nltk', 'babel', 'Crypto', 'cryptography', 'lxml', 'grpc', 'kubernetes', 'sqlalchemy', 'jieba', 'openai._extras', 'sounddevice', '_sounddevice_data', 'watchfiles', 'yaml', 'Pythonwin', 'pythonwin', 'win32com', 'pywintypes', 'pywin32_bootstrap', 'pythonnet', 'clr_loader', 'clr', 'PIL.AvifImagePlugin', 'PIL._avif', 'tzdata'],
     noarchive=False,
     optimize=0,
 )

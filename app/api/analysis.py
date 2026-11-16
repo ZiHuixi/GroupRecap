@@ -29,9 +29,7 @@ from ..declare.privacy import schemas_for_analysis
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.sources import effective_keys
 from ..infra import analysis_store, asset_store, plan_store
-from ..infra.jobs import start_task
 from ..ingest.identity import build_identity_index
-from ..ingest.qce import load_export
 from ..ingest.bundle import MAX_INPUT_BYTES, safe_relative, export_source, merge_exports
 from ..ingest.privacy import PrivacyPolicy, build_alias_map
 from ..ingest.analysis_privacy import apply_analysis_privacy
@@ -71,18 +69,35 @@ def _operational_snapshot(request, snapshot):
     """Restore only redacted settings locally; anonymous facts are never reused."""
     restored = deepcopy(snapshot)
     provenance = snapshot["provenance"]
-    if provenance.get("inputSettingsRedacted") or provenance.get("redactedParams"):
+    if provenance.get("inputSettingsRedacted") or provenance.get("redactedParams") or provenance.get('datasetRedacted'):
         config = request.app.state.db.get_analysis_config(snapshot["analysisId"])
         if config is None:
             raise HTTPException(424, "缺少本地私有配置，需要重新上传并设置消息范围、成员筛选和词典路径")
         if provenance.get("inputSettingsRedacted"):
             restored["provenance"]["inputSettings"] = config["inputSettings"]
+        if provenance.get('datasetRedacted'):
+            restored['provenance']['dataset'] = config['dataset']
         for item_id, values in config.get("params", {}).items():
             restored["params"][item_id].update(values)
     if snapshot.get("privacy", {}).get("hide"):
         restored["results"] = {}
         restored["measures"] = {}
+    elif provenance.get('localEvidence') and 'measures' in restored:
+        from ..corpus.report_evidence import restore_pools
+        from ..corpus.store import corpus_path
+        reference = restored['provenance']['dataset']
+        restore_pools(corpus_path(request.app.state.paths.root/'napcat',reference['corpusId']).parent/'evidence.sqlite3',restored)
     return restored
+
+
+def _dataset_reference(request, snapshot):
+    provenance = snapshot['provenance']
+    if provenance.get('datasetRedacted'):
+        config = request.app.state.db.get_analysis_config(snapshot['analysisId'])
+        if not config or 'dataset' not in config:
+            raise HTTPException(424, '缺少本地消息库引用，需要重新获取聊天记录')
+        return config['dataset']
+    return provenance.get('dataset')
 
 
 def _identity():
@@ -134,21 +149,14 @@ def _load(request, analysis_id):
 
 def _session(request, snapshot, settings_changes=None):
     reference = snapshot['provenance'].get('dataset')
-    if reference:
-        from ..corpus.snapshot import open_export
-        export = open_export(request.app.state.paths.root / 'napcat',reference)
-        raw_fingerprint = fingerprint(reference)
-    else:
-        upload_id = snapshot["provenance"].get("uploadId", snapshot["analysisId"])
-        path = analysis_store.analysis_path(request.app.state.paths.uploads, upload_id)
-        try:
-            raw_fingerprint = _input_fingerprint(path)
-        except OSError:
-            raise HTTPException(424, "原始导出文件不存在，需要重新上传") from None
-        export = load_export(str(path))
+    if not reference:
+        raise HTTPException(424,'缺少本地消息库引用，需要重新获取或导入')
+    from ..corpus.snapshot import open_export
+    export = open_export(request.app.state.paths.root / 'napcat',reference)
+    raw_fingerprint = fingerprint(reference)
     if raw_fingerprint != snapshot["provenance"]["inputFingerprint"]:
         raise HTTPException(409, "分析输入已变化，需要重新分析")
-    identity = build_identity_index(export.messages)
+    identity = _corpus_identity(export) if reference else build_identity_index(export.messages)
     settings = dict(snapshot["provenance"].get("inputSettings", {}))
     if settings_changes is not None:
         if not isinstance(settings_changes, dict):
@@ -189,9 +197,14 @@ def _session(request, snapshot, settings_changes=None):
 def _corpus_session(root, reference, settings):
     from ..corpus.snapshot import open_export
     export = open_export(root,reference)
-    session = AnalysisSession(export,build_identity_index(export.messages),fingerprint(reference),input_settings=settings)
+    session = AnalysisSession(export,_corpus_identity(export),fingerprint(reference),input_settings=settings)
     session.preprocessing.graph.resource_resolver = _dictionary_fingerprints
     return session
+
+
+def _corpus_identity(export):
+    from ..corpus.identity import identity_index
+    return identity_index(export)
 
 
 def _compute_publish(request, session, analysis_id, **kwargs):
@@ -226,9 +239,13 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
     snapshot["provenance"]["uploadId"] = upload_id or analysis_id
+    if session.engine.errors:
+        raise RuntimeError('Analysis contains failed computations: '+','.join(session.engine.errors))
     reference = session.export.meta.raw.get('dataset')
     if reference:
         snapshot['provenance']['dataset'] = reference
+        from ..corpus.review_build import build_review
+        build_review(snapshot,session.export,session.identity,should_stop=should_stop)
     policy = policy or PrivacyPolicy.from_mode("private")
     if not policy.hides("avatar") and "avatar" not in (previous or {}).get("privacy", {}).get("hide", []):
         if previous is not None:
@@ -255,10 +272,16 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
                     if asset:
                         row["avatarRef"] = asset_store.publish(request.app.state.paths.assets, analysis_id, asset.payload)
     published = apply_analysis_privacy(snapshot, policy, schemas_for_analysis(snapshot))
+    if reference:
+        from ..corpus.evidence import EvidenceStore
+        from ..corpus.report_evidence import publish_projection
+        publish_projection(EvidenceStore(session.preprocessing.messages({},{}).kept,session.preprocessing.input_settings),snapshot,published)
     validate_analysis(published)
     # Keep only settings omitted from the public artifact, in a local table.
     # This is not another copy of the facts or their views.
     config = {}
+    if published['provenance'].get('datasetRedacted'):
+        config['dataset'] = reference
     if published["provenance"].get("inputSettingsRedacted"):
         config["inputSettings"] = snapshot["provenance"]["inputSettings"]
     for field in published["provenance"].get("redactedParams", []):
@@ -391,67 +414,37 @@ async def _prepare_avatars(request, analysis_id, avatars, avatar_source):
     (request.app.state.paths.uploads / (analysis_id + "-avatars.zip")).write_bytes(raw)
 
 
-def _uploaded_session(path, raw_fingerprint, settings):
+async def _queue_import(request, file, params, input_settings, privacy, avatars, avatar_source, *, wait):
+    ident,path,digest,changes,settings,policy = await _prepare_upload(request,file,params,input_settings,privacy)
     try:
-        export = load_export(str(path))
-    except (ValueError, KeyError, TypeError):
-        path.unlink(missing_ok=True)
-        raise HTTPException(400, "不能解析这份 QCE 导出文件") from None
-    try:
-        session = AnalysisSession(export, build_identity_index(export.messages), raw_fingerprint,
-                                  input_settings=settings)
-    except ValueError as error:
-        path.unlink(missing_ok=True)
-        raise HTTPException(400, str(error)) from None
-    session.preprocessing.graph.resource_resolver = _dictionary_fingerprints
-    return session
-
-
-@router.post("/sync")
-async def analyze(request: Request, file: list[UploadFile] = File(...), params: str = Form("{}"),
-                  input_settings: str = Form("{}"), privacy: str = Form("{}"),
-                  avatars: UploadFile | None = File(None), avatar_source: str = Form("none")):
-    analysis_id, path, raw_fingerprint, changes, settings, policy = await _prepare_upload(request, file, params, input_settings, privacy)
-    try:
-        await _prepare_avatars(request, analysis_id, avatars, avatar_source)
-        session = await run_in_threadpool(_uploaded_session, path, raw_fingerprint, settings)
-        return await run_in_threadpool(_compute_publish, request, session, analysis_id, changes=changes, policy=policy, avatar_source=avatar_source)
-    except Exception:
-        path.unlink(missing_ok=True)
-        (path.parent / (analysis_id + "-avatars.zip")).unlink(missing_ok=True)
-        raise
-
-
-@router.post("")
-async def start_analysis(request: Request, file: list[UploadFile] = File(...), params: str = Form("{}"),
-                         input_settings: str = Form("{}"), privacy: str = Form("{}"),
-                         avatars: UploadFile | None = File(None), avatar_source: str = Form("none")):
-    analysis_id, path, raw_fingerprint, changes, settings, policy = await _prepare_upload(request, file, params, input_settings, privacy)
-    try:
-        await _prepare_avatars(request, analysis_id, avatars, avatar_source)
+        await _prepare_avatars(request,ident,avatars,avatar_source)
+        job = request.app.state.analysis_supervisor.submit(dict(operation='import',analysisId=ident,
+            inputFingerprint=digest,settings=settings,changes=changes,avatarSource=avatar_source,
+            privacy=dict(mode=policy.mode,hide=sorted(policy.hide))))
     except Exception:
         path.unlink(missing_ok=True)
         raise
-    def work(job):
-        job.stage, job.message = "load", "正在读取导出文件"
-        job.push("progress", job.snapshot())
-        session = _uploaded_session(path, raw_fingerprint, settings)
-        imported = session.export.meta.raw.get("groupReportImport")
-        if imported:
-            job.message = "已合并 %d 份、%d 个消息文件，去除 %d 条重叠消息" % (imported["parts"], imported["chunks"], imported["duplicateMessages"])
-            job.push("progress", job.snapshot())
-        def progress(item_id, index, total):
-            job.stage = "measure" if item_id else "publish"
-            job.message = "正在分析：" + ITEMS_BY_ID[item_id].name if item_id else "正在校验并保存分析"
-            job.progress = .05 + .9 * index / max(total, 1)
-            job.push("progress", job.snapshot())
-        snapshot = _compute_publish(request, session, analysis_id, changes=changes, policy=policy,
-                                    progress=progress, should_stop=job.cancel_flag.is_set, avatar_source=avatar_source)
-        target = analysis_store.analysis_path(request.app.state.paths.analyses, analysis_id)
-        job.json_path, job.json_bytes = str(target), target.stat().st_size
-        return {"analysisId": snapshot["analysisId"]}
-    start_task(request.app.state.analysis_jobs, analysis_id, work)
-    return {"analysisId": analysis_id, "stage": "queued"}
+    if not wait:
+        return dict(analysisId=ident,stage=job.stage)
+    while not job.done:
+        await asyncio.sleep(.05)
+    if job.error or job.cancelled:
+        raise HTTPException(400,job.error or job.message)
+    return _load(request,ident)
+
+
+@router.post('/sync')
+async def analyze(request: Request, file: list[UploadFile] = File(...), params: str = Form('{}'),
+                  input_settings: str = Form('{}'), privacy: str = Form('{}'),
+                  avatars: UploadFile | None = File(None), avatar_source: str = Form('none')):
+    return await _queue_import(request,file,params,input_settings,privacy,avatars,avatar_source,wait=True)
+
+
+@router.post('')
+async def start_analysis(request: Request, file: list[UploadFile] = File(...), params: str = Form('{}'),
+                         input_settings: str = Form('{}'), privacy: str = Form('{}'),
+                         avatars: UploadFile | None = File(None), avatar_source: str = Form('none')):
+    return await _queue_import(request,file,params,input_settings,privacy,avatars,avatar_source,wait=False)
 
 
 @router.get("")
@@ -470,7 +463,7 @@ def list_analyses(request: Request, limit: int = Query(50, ge=1, le=500)):
 
 @router.get("/{analysis_id}/status")
 def analysis_status(request: Request, analysis_id: str):
-    job = request.app.state.analysis_jobs.get(analysis_id)
+    job = request.app.state.analysis_supervisor.refresh(analysis_id)
     if job:
         return dict(job.snapshot(), analysisId=analysis_id)
     snapshot = _load(request, analysis_id)
@@ -479,25 +472,27 @@ def analysis_status(request: Request, analysis_id: str):
 
 @router.post("/{analysis_id}/cancel")
 def cancel_analysis(request: Request, analysis_id: str):
-    job = request.app.state.analysis_jobs.get(analysis_id)
+    job = request.app.state.analysis_supervisor.refresh(analysis_id)
     if job is None:
         return dict(analysis_status(request, analysis_id), cancelled=False)
     if not job.done:
         job.request_cancel()
+        request.app.state.analysis_supervisor.cancel(analysis_id)
     return dict(job.snapshot(), analysisId=analysis_id)
 
 
 @router.get("/{analysis_id}/events")
 def analysis_events(request: Request, analysis_id: str):
-    job = request.app.state.analysis_jobs.get(analysis_id)
+    job = request.app.state.analysis_supervisor.refresh(analysis_id)
     if job is None:
         state = analysis_status(request, analysis_id)
         return StreamingResponse(iter(["event: done\ndata: " + json.dumps(state, ensure_ascii=False) + "\n\n"]), media_type="text/event-stream")
     async def events():
-        cursor, heartbeat, terminal_seen = 0, time.monotonic(), False
+        cursor, heartbeat, terminal_seen = job.event_base, time.monotonic(), False
         while True:
-            while cursor < len(job.events):
-                event, payload = job.events[cursor]
+            request.app.state.analysis_supervisor.refresh(analysis_id)
+            cursor = max(cursor,job.event_base)
+            for event,payload in list(job.events[cursor-job.event_base:]):
                 cursor += 1
                 terminal_seen = terminal_seen or event in ("done", "cancelled", "error")
                 yield "event: " + event + "\ndata: " + json.dumps(dict(payload, analysisId=analysis_id), ensure_ascii=False) + "\n\n"
@@ -525,10 +520,13 @@ def delete_analysis(request: Request, analysis_id: str):
         job = request.app.state.analysis_jobs.get(analysis_id)
         if job and not job.done:
             raise HTTPException(409, "请先取消正在运行的分析")
+        if request.app.state.analysis_supervisor.references_parent(analysis_id):
+            raise HTTPException(409, '有任务正在使用这份分析，请先完成或取消任务')
         from .media import active_job
         if active_job(request, analysis_id):
             raise HTTPException(409, "请先停止正在获取的素材")
         upload_id = snapshot["provenance"].get("uploadId", analysis_id)
+        reference = _dataset_reference(request,snapshot)
         target = analysis_store.analysis_path(paths.analyses, analysis_id)
         try:
             target.unlink()
@@ -545,6 +543,10 @@ def delete_analysis(request: Request, analysis_id: str):
         db.delete_analysis_config(analysis_id)
         db.delete_analysis_exports(analysis_id)
         db.release_analysis_input(analysis_id)
+        if reference:
+            from ..corpus.store import Corpus,corpus_path
+            with Corpus(corpus_path(paths.root/'napcat',reference['corpusId'])) as corpus:
+                corpus.unpin(analysis_id)
         retained = bool(db.analysis_input_references(upload_id))
         if not retained:
             asset_store.delete_input(paths.assets, upload_id)
@@ -554,6 +556,7 @@ def delete_analysis(request: Request, analysis_id: str):
             if avatar_zip.resolve().parent == paths.uploads.resolve():
                 avatar_zip.unlink(missing_ok=True)
         request.app.state.analysis_jobs.discard(analysis_id)
+        request.app.state.analysis_supervisor.forget(analysis_id)
     return {"analysisId": analysis_id, "removed": True, "inputRetained": retained}
 
 
@@ -797,7 +800,7 @@ def save_client_export(request, analysis_id, suffix, data, name):
 
 
 @router.post("/{analysis_id}/reanalyze")
-async def reanalyze(request: Request, analysis_id: str, body: dict = Body(...)):
+async def reanalyze(request: Request, analysis_id: str, body: dict = Body(...), wait: bool = True):
     if not set(body) <= {"changes", "inputSettings", "privacy"} or "changes" not in body or not isinstance(body["changes"], dict) or any(not isinstance(v, dict) for v in body["changes"].values()):
         raise HTTPException(400, "请求必须包含按分析项分组的 changes")
     next_id = _identity()
@@ -807,27 +810,20 @@ async def reanalyze(request: Request, analysis_id: str, body: dict = Body(...)):
         operational = _operational_snapshot(request, previous)
         upload_id = previous["provenance"].get("uploadId", analysis_id)
         request.app.state.db.reserve_analysis_input(next_id, upload_id)
-    logger = logging.getLogger(__name__)
-    started = time.monotonic()
-    logger.info("重新分析开始 · %s", next_id[:8])
-    last_percent = -10
-    def progress(item_id, index, total):
-        nonlocal last_percent
-        percent = int(100 * index / max(total, 1))
-        if percent >= last_percent + 10 or not item_id:
-            logger.info("重新分析 %d%% · %s", percent, ITEMS_BY_ID[item_id].name if item_id else "校验并保存")
-            last_percent = percent
-    try:
-        session = await run_in_threadpool(_session, request, operational, body.get("inputSettings"))
-        result = await run_in_threadpool(_compute_publish, request, session, next_id,
-                 previous=operational, changes=body["changes"], policy=policy, upload_id=upload_id, progress=progress)
-        logger.info("重新分析完成 · %.1f 秒", time.monotonic() - started)
-        return result
-    except Exception:
-        logger.exception("重新分析失败 · %s", next_id[:8])
-        with request.app.state.analysis_input_lock:
+        try:
+            job = request.app.state.analysis_supervisor.submit(dict(operation='reanalyze',analysisId=next_id,
+                previousId=analysis_id,dataset=operational['provenance'].get('dataset'),uploadId=upload_id,
+                changes=body['changes'],settingsChanges=body.get('inputSettings'),privacy=dict(mode=policy.mode,hide=sorted(policy.hide))))
+        except Exception:
             request.app.state.db.release_analysis_input(next_id)
-        raise
+            raise
+    if not wait:
+        return dict(analysisId=next_id,stage=job.stage)
+    while not job.done:
+        await asyncio.sleep(.05)
+    if job.error or job.cancelled:
+        raise HTTPException(400,job.error or job.message)
+    return _load(request,next_id)
 
 
 @router.get("/{analysis_id}/review")
@@ -920,14 +916,26 @@ def _require_text_review(request, analysis_id):
 
 
 @router.get("/{analysis_id}/text-review")
-def text_review(request: Request, analysis_id: str):
+def text_review(request: Request, analysis_id: str, offset: int = 0, limit: int = 200,
+                domain: str = '', q: str = ''):
     from ..view.text_review import candidates, family_groups, review_token
     snapshot = _load(request, analysis_id)
     token = review_token(snapshot)
     saved = plan_store.read(request.app.state.paths.root / "text-reviews", analysis_id) or {}
     settings = snapshot["provenance"]["inputSettings"]
+    if not 0 <= offset or not 1 <= limit <= 1000 or domain not in ('','word','meme') or len(q)>1000:
+        raise HTTPException(400,'审核分页参数无效')
+    if snapshot['provenance'].get('localEvidence'):
+        from ..corpus.report_evidence import projection
+        from ..corpus.store import corpus_path
+        reference = _dataset_reference(request,snapshot)
+        projected = projection(corpus_path(request.app.state.paths.root/'napcat',reference['corpusId']).parent/'evidence.sqlite3',
+            analysis_id,offset=offset,limit=limit,domain=domain,query=q)
+    else:
+        rows = candidates(snapshot)
+        projected = dict(candidates=rows[offset:offset+limit],familyGroups=family_groups(snapshot),total=len(rows),hasMore=offset+limit<len(rows))
     return {"analysisId": analysis_id, "token": token, "confirmed": saved.get("token") == token,
-            "candidates": candidates(snapshot), "familyGroups": family_groups(snapshot),
+            **projected,
             "excludedWords": settings.get("excludedWords", []),
             "excludedMemes": settings.get("excludedMemes", []),
             "mergedWords": settings.get("mergedWords", {}), "joinedWords": settings.get("joinedWords", []),
@@ -937,7 +945,7 @@ def text_review(request: Request, analysis_id: str):
 @router.get("/{analysis_id}/text-review/context")
 def text_review_context(request: Request, analysis_id: str, word: str = Query(..., min_length=1, max_length=1000),
                         domain: str = Query("word", pattern="^(word|meme)$"),
-                        limit: int = Query(5, ge=1, le=20), offset: int = Query(0, ge=0, le=10000),
+                        limit: int = Query(5, ge=1, le=20), offset: int = Query(0, ge=0),
                         stream: bool = Query(False), variant_only: bool = Query(False, alias="variantOnly")):
     # Complete repeated bodies can exceed a lexical query's limit. Keep the
     # word-domain bound while allowing saved expression representatives.
@@ -953,11 +961,15 @@ def text_review_context(request: Request, analysis_id: str, word: str = Query(..
     async def events():
         from ..view.text_review_context import ContextCancelled
         loop = asyncio.get_running_loop()
-        queue = asyncio.Queue()
+        queue = asyncio.Queue(maxsize=32)
         cancelled = threading.Event()
         def push(event):
             if not cancelled.is_set():
-                loop.call_soon_threadsafe(queue.put_nowait, event)
+                def deliver():
+                    if queue.full():
+                        queue.get_nowait()
+                    queue.put_nowait(event)
+                loop.call_soon_threadsafe(deliver)
         def work():
             try:
                 result = _text_review_context(request, snapshot, word.strip(), domain=domain, limit=limit,
@@ -996,15 +1008,16 @@ def _text_review_context(request, snapshot, word, *, domain, limit, offset, vari
     # Context only needs local input settings and tokenization parameters.
     # Copying the full report's measurements for every clicked word is wasteful.
     operational = _operational_snapshot(request, {key: snapshot[key] for key in ('analysisId', 'provenance', 'params')})
-    path = analysis_store.analysis_path(request.app.state.paths.uploads,
-        snapshot["provenance"].get("uploadId", analysis_id))
     try:
-        stamp = path.stat()
-        evidence_source = request.app.state.text_review_sources.get(str(path.resolve()),
-            (stamp.st_mtime_ns, stamp.st_ctime_ns, stamp.st_size), snapshot["provenance"]["inputFingerprint"],
-            settings_json(operational["provenance"]["inputSettings"]), progress=progress, should_stop=should_stop)
+        reference = operational['provenance'].get('dataset')
+        if not reference:
+            raise ValueError('分析缺少固定数据集，请重新采集或导入')
+        if fingerprint(reference) != snapshot['provenance']['inputFingerprint']:
+            raise ValueError('消息库版本引用不匹配')
+        evidence_source = request.app.state.text_review_sources.get_corpus(request.app.state.paths.root / 'napcat',
+            reference,settings_json(operational['provenance']['inputSettings']),progress=progress,should_stop=should_stop)
     except (OSError, ValueError) as error:
-        reason = "找不到原始聊天文件，请重新导入以查看例句" if isinstance(error, OSError) else str(error)
+        reason = "找不到消息数据集，请重新采集或导入以查看例句" if isinstance(error, OSError) else str(error)
         return dict(empty, reason=reason)
     return context(dict(snapshot, params=operational['params']), evidence_source, word,
                    domain=domain, limit=limit, offset=offset, variant_only=variant_only,

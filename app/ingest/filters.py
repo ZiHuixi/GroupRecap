@@ -299,6 +299,7 @@ def apply_filters(
     rules: Optional[FilterRules] = None,
     *,
     sender_keys: Optional[Sequence[str]] = None,
+    collector=None,
 ) -> Tuple[List[NormalizedMessage], FilterStats]:
     """三层过滤。返回 (保留的消息, 统计)。
 
@@ -314,16 +315,19 @@ def apply_filters(
     bot_keys = frozenset(b.key for b in bots) if rule_set.drop_bots else frozenset()
 
     stats = FilterStats(total_input=len(messages), bots=list(bots))
-    keys = sender_keys if sender_keys is not None else [identity.key_of(m.sender) for m in messages]
-    kept: List[NormalizedMessage] = []
-    for message, sender_key in zip(messages, keys):
-        reason = _drop_reason(message, sender_key, rule_set, bot_keys)
-        if reason is None:
-            kept.append(message)
-            continue
-        attr = _ATTR_BY_REASON[reason]
-        setattr(stats, attr, getattr(stats, attr) + 1)
-    stats.kept = len(kept)
-    stats.text_messages = sum(1 for m in kept if m.text)
+    keys = iter(sender_keys) if sender_keys is not None else None
+    def retained():
+        for message in messages:
+            sender_key = next(keys) if keys is not None else identity.key_of(message.sender)
+            reason = _drop_reason(message, sender_key, rule_set, bot_keys)
+            if reason is None:
+                stats.kept += 1
+                stats.text_messages += bool(message.text)
+                yield message
+                continue
+            attr = _ATTR_BY_REASON[reason]
+            setattr(stats, attr, getattr(stats, attr) + 1)
+        stats.textless_kept = stats.kept - stats.text_messages
+    kept = collector(retained(),stats) if collector is not None else list(retained())
     stats.textless_kept = stats.kept - stats.text_messages
     return kept, stats

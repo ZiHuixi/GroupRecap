@@ -1,0 +1,123 @@
+"""Private candidate pools and public review projections, outside report JSON."""
+from __future__ import annotations
+
+from dataclasses import asdict
+import json
+import re
+import sqlite3
+import zstandard
+
+from .codec import dumps
+
+POOLS = ('allCandidates','suppressedCandidates','discoveryEvidence')
+DDL = '''
+CREATE TABLE IF NOT EXISTS report_pools(analysis_id TEXT,item TEXT,output TEXT,payload BLOB,
+    PRIMARY KEY(analysis_id,item,output)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS review_catalog(analysis_id TEXT,domain TEXT,word TEXT,rank INTEGER,summary TEXT,
+    PRIMARY KEY(analysis_id,domain,word)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS review_order ON review_catalog(analysis_id,rank);
+CREATE TABLE IF NOT EXISTS review_patterns(analysis_id TEXT,domain TEXT,word TEXT,variant INTEGER,spec TEXT,scope TEXT,
+    PRIMARY KEY(analysis_id,domain,word,variant)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS numeric_context(analysis_id TEXT PRIMARY KEY,payload TEXT);
+CREATE TABLE IF NOT EXISTS review_meta(analysis_id TEXT PRIMARY KEY,families TEXT);
+'''
+
+
+def initialize(store):
+    with store.connect() as db:
+        db.executescript(DDL)
+
+
+def save_pattern(db,analysis_id,domain,word,variant,pattern,scope,snapshot):
+    from ..view.text_review_context import _NumericPattern,_ValidatedBodyPattern,_NormalizedPattern,_accepted_expressions
+    if isinstance(pattern,_NumericPattern):
+        spec = dict(kind='numeric',word=word,signature=pattern.pattern[2])
+        payload = dict(expressions=_accepted_expressions(snapshot),params={item:snapshot['params'].get(item,{}) for item in ('meme.hot','meme.stats')})
+        db.execute('INSERT OR IGNORE INTO numeric_context VALUES(?,?)',(analysis_id,dumps(payload)))
+    elif isinstance(pattern,_ValidatedBodyPattern):
+        spec = dict(kind='bodies',terms=sorted(pattern.terms))
+    elif isinstance(pattern,_NormalizedPattern):
+        spec = dict(kind='normalized',terms=sorted(pattern.terms),options=asdict(pattern.options))
+    else:
+        spec = dict(kind='regex',pattern=pattern.pattern,flags=pattern.flags)
+    db.execute('INSERT OR REPLACE INTO review_patterns VALUES(?,?,?,?,?,?)',
+        (analysis_id,domain,word,int(variant),dumps(spec),dumps(scope)))
+
+
+def load_pattern(store,analysis_id,domain,word,variant):
+    from ..view.text_review_context import _NumericPattern,_ValidatedBodyPattern,_NormalizedPattern,_ExpressionCoverage
+    from ..measure.toolkit.memes import MemeOptions
+    with store.connect() as db:
+        row = db.execute('SELECT spec,scope FROM review_patterns WHERE analysis_id=? AND domain=? AND word=? AND variant=?',
+            (analysis_id,domain,word,int(variant))).fetchone()
+        if row is None:
+            return None
+        spec,scope = json.loads(row[0]),json.loads(row[1])
+        if spec['kind'] == 'numeric':
+            payload = json.loads(db.execute('SELECT payload FROM numeric_context WHERE analysis_id=?',(analysis_id,)).fetchone()[0])
+    if spec['kind'] == 'regex':
+        pattern = re.compile(spec['pattern'],spec['flags'])
+    elif spec['kind'] == 'bodies':
+        pattern = _ValidatedBodyPattern(spec['terms'])
+    elif spec['kind'] == 'normalized':
+        pattern = _NormalizedPattern(spec['terms'],{})
+        pattern.options = MemeOptions(**spec['options'])
+        pattern.pattern = ('normalized-long',pattern.regex.pattern,pattern.options.pure_text_only,pattern.options.min_len,pattern.options.doc_cap)
+    else:
+        pattern = _NumericPattern(word,payload['expressions'],_ExpressionCoverage(payload['expressions'],payload['params']),spec['signature'])
+    return pattern,scope
+
+
+def publish_projection(store,private,published):
+    from ..view.text_review import candidates,family_groups
+    initialize(store)
+    ident = private['analysisId']
+    with store.connect() as db:
+        for item,outputs in private['measures'].items():
+            for output,measure in outputs.items():
+                values = {key:measure.get('facts',{})[key] for key in POOLS if key in measure.get('facts',{})}
+                if values:
+                    db.execute('INSERT OR REPLACE INTO report_pools VALUES(?,?,?,?)',
+                        (ident,item,output,zstandard.ZstdCompressor(level=3).compress(dumps(values).encode())))
+        db.execute('DELETE FROM review_catalog WHERE analysis_id=?',(ident,))
+        for rank,row in enumerate(candidates(published)):
+            db.execute('INSERT INTO review_catalog VALUES(?,?,?,?,?)',(ident,row['domain'],row['word'],rank,dumps(row)))
+        db.execute('INSERT OR REPLACE INTO review_meta VALUES(?,?)',(ident,dumps(family_groups(published))))
+    for outputs in published['measures'].values():
+        for measure in outputs.values():
+            for key in POOLS:
+                pool = measure.get('facts',{}).pop(key,None)
+                if pool is not None:
+                    measure['facts'][key+'Count'] = len(pool)
+    published['provenance']['localEvidence'] = True
+
+
+def restore_pools(path,snapshot):
+    with sqlite3.connect(path) as db:
+        rows = db.execute('SELECT item,output,payload FROM report_pools WHERE analysis_id=?',(snapshot['analysisId'],)).fetchall()
+    for item,output,payload in rows:
+        values = json.loads(zstandard.ZstdDecompressor().decompress(payload))
+        facts = snapshot['measures'][item][output]['facts']
+        for key,value in values.items():
+            facts.pop(key+'Count',None)
+            facts[key] = value
+
+
+def projection(path,ident,*,offset=0,limit=200,domain='',query=''):
+    with sqlite3.connect(path) as db:
+        where,args = 'analysis_id=?',[ident]
+        if domain:
+            where += ' AND domain=?'
+            args.append(domain)
+        if query:
+            where += ''' AND (instr(lower(word),lower(?))>0 OR EXISTS(
+                SELECT 1 FROM json_each(json_extract(summary,'$.variants')) term
+                WHERE instr(lower(json_extract(term.value,'$.text')),lower(?))>0) OR EXISTS(
+                SELECT 1 FROM json_each(json_extract(summary,'$.expressionFamilies')) family
+                WHERE instr(lower(family.value),lower(?))>0))'''
+            args.extend([query]*3)
+        total = db.execute('SELECT COUNT(*) FROM review_catalog WHERE '+where,args).fetchone()[0]
+        rows = db.execute('SELECT summary FROM review_catalog WHERE '+where+' ORDER BY rank LIMIT ? OFFSET ?',[*args,limit,offset]).fetchall()
+        families = db.execute('SELECT families FROM review_meta WHERE analysis_id=?',(ident,)).fetchone()
+    return dict(candidates=[json.loads(row[0]) for row in rows],familyGroups=json.loads(families[0]) if families else [],
+        total=total,hasMore=offset+limit<total)

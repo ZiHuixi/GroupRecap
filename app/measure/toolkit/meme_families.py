@@ -373,9 +373,9 @@ def build_families(docs):
     separately validated, substantial shared body and bounded closing text.
     The work and output both have hard limits, without similarity chaining.
     """
-    observed = defaultdict(list)
-    for doc in docs:
-        observed[doc.norm].append(doc)
+    # Only cluster sizes participate in signature selection. Holding every Doc
+    # here duplicated the paged message store; exact evidence is retrieved below.
+    observed = {text: range(count) for text,count in Counter(doc.norm for doc in docs).items()}
     # Cheap exact 4+4 anchors find variant-bearing text before the expensive
     # bounded signature pass. Support still uses all documents for each kept
     # text, including rare variants whose combined family support is strong.
@@ -458,14 +458,8 @@ def build_families(docs):
         if assigned.intersection(members):
             continue
         assigned.update(members)
-        member_docs = [doc for text in members for doc in observed[text]]
-        stamps = sorted(doc.ts for doc in member_docs)
-        sender_counts = Counter(doc.sender for doc in member_docs)
-        unique_days = {_day(ts) for ts in stamps}
         completed[members] = {
             "literals": literals, "invariant": invariant,
-                "member_docs": member_docs, "stamps": stamps,
-                "sender_counts": sender_counts, "days": unique_days,
         }
 
     # Retrieve concrete variants in one exact multi-pattern pass. Multiple

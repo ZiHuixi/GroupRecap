@@ -50,6 +50,7 @@ from .metric_resources import link_types, media, sticker_spread, stickers
 from .metric_structure import activity_structure
 from dataclasses import dataclass
 from types import MappingProxyType
+from collections import OrderedDict
 from typing import Mapping
 from ..declare.metrics import METRICS
 from ..declare.analysis import fingerprint
@@ -217,9 +218,12 @@ METRIC_EVALUATORS = MappingProxyType(
 
 
 class MetricStore:
-    def __init__(self):
-        self.cache = {}
+    def __init__(self,artifacts=None):
+        self.cache = OrderedDict()
         self.evaluations = {}
+        self.artifacts = artifacts
+        self.charges,self.cache_bytes = {},0
+        self.budget = 128*1024*1024
 
     def evaluate(self, context, metric_id, arguments):
         decl = METRICS[metric_id]
@@ -228,11 +232,33 @@ class MetricStore:
         dataset = (
             context.word_mining if decl.dataset == "word_freq" else getattr(context, decl.dataset)
         )
-        key = (metric_id, decl.computeRevision, id(dataset), fingerprint(arguments))
+        source_identity = getattr(context,'source_signatures',{}).get(decl.dataset)
+        key = (metric_id, decl.computeRevision, source_identity or id(dataset), fingerprint(arguments))
         if key not in self.cache:
             if metric_id not in METRIC_EVALUATORS:
                 raise ValueError("Metric implementation unavailable: " + metric_id)
-            value = METRIC_EVALUATORS[metric_id](dataset, **arguments)
+            signature = fingerprint(['metric-v1',key])
+            artifacts = self.artifacts if source_identity else None
+            stored = artifacts.load(signature) if artifacts else None
+            if stored is not None:
+                value,charge = stored
+            else:
+                from .artifacts import CURRENT_BUILD
+                token = CURRENT_BUILD.set((artifacts,signature) if artifacts else None)
+                if artifacts:
+                    artifacts.freeze_counter = 0
+                try:
+                    value = METRIC_EVALUATORS[metric_id](dataset, **arguments)
+                finally:
+                    CURRENT_BUILD.reset(token)
+                charge = artifacts.save(signature,value) if artifacts else 0
+                self.evaluations[metric_id] = self.evaluations.get(metric_id, 0) + 1
             self.cache[key] = value
-            self.evaluations[metric_id] = self.evaluations.get(metric_id, 0) + 1
-        return self.cache[key]
+            self.charges[key] = charge
+            self.cache_bytes += charge
+        self.cache.move_to_end(key)
+        value = self.cache[key]
+        while self.cache_bytes > self.budget and self.cache:
+            expired,_ = self.cache.popitem(last=False)
+            self.cache_bytes -= self.charges.pop(expired)
+        return value

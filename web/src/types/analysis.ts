@@ -56,6 +56,9 @@ export interface Analysis {
   privacy: Privacy
   provenance: {
     inputFingerprint: string
+    dataset?: { corpusId: string; datasetId: string; revision: number; startMs: number; endMs: number }
+    datasetRedacted?: boolean
+    localEvidence?: boolean
     inputSettings: InputSettings
     uploadId?: string
     parentAnalysisId?: string

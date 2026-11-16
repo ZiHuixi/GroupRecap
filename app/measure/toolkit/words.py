@@ -730,7 +730,7 @@ def finalize_word_frequency(
         contributors = result.word_contributors.get(word) or Counter()
         top_key = ""
         if contributors:
-            top_key = contributors.most_common(1)[0][0]
+            top_key = max(contributors, key=contributors.get)
         top_name = ""
         if identity is not None and top_key:
             top_name = identity.name_of(top_key)

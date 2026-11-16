@@ -159,15 +159,20 @@ def build_identity_index(messages: Sequence[NormalizedMessage]) -> IdentityIndex
 
     # Structured event endpoints include members who never spoke. They belong
     # to the identity universe, but must not inflate any sender message count.
-    refs = [(message.sender, True) for message in messages]
-    refs.extend((target, False) for message in messages for target in message.joined_members)
+    def refs():
+        # Preserve the original ordering: all senders, then event endpoints.
+        for message in messages:
+            yield message.sender, True
+        for message in messages:
+            for target in message.joined_members:
+                yield target, False
 
     # ---- pass 1: uid -> 真实 uin（取出现次数最多的那个） ----
     uid_uin_counter: Dict[str, Counter] = defaultdict(Counter)
     null_uin_messages = 0
     no_identity_messages = 0
 
-    for ref, count_sender in refs:
+    for ref, count_sender in refs():
         uin = _norm(ref.uin)
         uid = (ref.uid or "").strip()
         if ref.uin is not None and not uin:
@@ -183,7 +188,7 @@ def build_identity_index(messages: Sequence[NormalizedMessage]) -> IdentityIndex
 
     # ---- pass 2: name -> 唯一真实 uin ----
     name_candidates: Dict[str, set] = defaultdict(set)
-    for ref, count_sender in refs:
+    for ref, count_sender in refs():
         uin = _norm(ref.uin) or uid_to_uin.get((ref.uid or "").strip(), "")
         if not uin:
             continue
@@ -196,11 +201,12 @@ def build_identity_index(messages: Sequence[NormalizedMessage]) -> IdentityIndex
     }
 
     # ---- pass 3: 聚合 ----
-    group_cards: Dict[str, List[str]] = defaultdict(list)
-    nicknames: Dict[str, List[str]] = defaultdict(list)
-    remarks: Dict[str, List[str]] = defaultdict(list)
-    names: Dict[str, List[str]] = defaultdict(list)
-    titles: Dict[str, List[str]] = defaultdict(list)
+    group_cards = defaultdict(dict)
+    nicknames = defaultdict(dict)
+    remarks = defaultdict(dict)
+    names = defaultdict(dict)
+    title_counts = defaultdict(Counter)
+    title_last = defaultdict(dict)
     card_counter: Dict[str, Counter] = defaultdict(Counter)
     name_counter: Dict[str, Counter] = defaultdict(Counter)
     counts: Counter = Counter()
@@ -209,7 +215,7 @@ def build_identity_index(messages: Sequence[NormalizedMessage]) -> IdentityIndex
     name_backfilled = 0
     raw_card_map: Dict[str, set] = defaultdict(set)
 
-    for ref, count_sender in refs:
+    for position,(ref, count_sender) in enumerate(refs()):
         raw_uid = (ref.uid or "").strip()
         uin = _norm(ref.uin) or uid_to_uin.get(raw_uid, "")
         if not uin:
@@ -228,16 +234,17 @@ def build_identity_index(messages: Sequence[NormalizedMessage]) -> IdentityIndex
         if uin:
             uin_of_key[key] = uin
         if ref.group_card:
-            group_cards[key].append(ref.group_card.strip())
+            group_cards[key][ref.group_card.strip()] = None
             card_counter[key][ref.group_card.strip()] += 1
         if ref.title:
-            titles[key].append(ref.title.strip())
+            title_counts[key][ref.title.strip()] += 1
+            title_last[key][ref.title.strip()] = position
         if ref.nickname:
-            nicknames[key].append(ref.nickname.strip())
+            nicknames[key][ref.nickname.strip()] = None
         if ref.remark:
-            remarks[key].append(ref.remark.strip())
+            remarks[key][ref.remark.strip()] = None
         if ref.name and ref.name.strip() in public_names(ref):
-            names[key].append(ref.name.strip())
+            names[key][ref.name.strip()] = None
             name_counter[key][ref.name.strip()] += 1
         if ref.group_card:
             raw_card_map[_norm(ref.uin) or "0"].add(ref.group_card.strip())
@@ -263,7 +270,7 @@ def build_identity_index(messages: Sequence[NormalizedMessage]) -> IdentityIndex
             remarks=rems,
             message_count=count,
             is_bot=False,
-            title=_pick_title(titles[key]),
+            title=max(title_counts[key],key=lambda title:(title_counts[key][title],title_last[key][title]),default=''),
         )
 
     merged = tuple(sorted(k for k, s in senders.items() if len(s.group_cards) > 1))

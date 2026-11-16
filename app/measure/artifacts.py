@@ -1,0 +1,466 @@
+"""Private rebuildable source artifacts and bounded page sequences.
+
+Only artifacts produced by this application are unpickled. Raw imports and
+downloaded files never enter this codec. Authoritative messages/evidence use
+the corpus's explicit schema; derived files may always be rebuilt.
+"""
+from __future__ import annotations
+
+from collections import OrderedDict
+from collections.abc import Sequence, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+from hashlib import sha256
+import io
+import json
+import os
+from pathlib import Path
+import pickle
+import shutil
+import sqlite3
+import threading
+import time
+from types import MappingProxyType
+import uuid
+
+import zstandard
+
+FORMAT = 1
+PAGE_BYTES = 512 * 1024
+CURRENT_BUILD = ContextVar('derived_source_build',default=None)
+_values = OrderedDict()
+_values_bytes = 0
+_values_lock = threading.Lock()
+VALUE_CACHE_BYTES = 32*1024*1024
+DISK_CACHE_BYTES = 8*1024**3
+DISK_WORK_BYTES = 32*1024**3
+DISK_RESERVE_BYTES = 256*1024**2
+
+
+def trim_cache(root,max_bytes=DISK_CACHE_BYTES):
+    """Evict a disposable cache generation only while holding the worker lease.
+
+    Corpus facts, frozen identity and published review evidence live elsewhere.
+    Evicting the whole generation preserves dependency consistency between heads
+    and nested page/mapping files. An active computation may use up to 32 GiB.
+    """
+    root = Path(root).resolve()
+    files = [path for path in root.glob('*') if path.is_file()]
+    removed = 0
+    for path in list(files):
+        if '.tmp' in path.name:
+            removed += path.stat().st_size
+            close_readers(path)
+            path.unlink()
+            files.remove(path)
+    total = sum(path.stat().st_size for path in files)
+    if total <= max_bytes:
+        return removed
+    for path in files:
+        close_readers(path)
+        path.unlink()
+    return total+removed
+
+
+
+_readers = OrderedDict()
+_readers_lock = threading.RLock()
+
+
+def close_readers(path=None):
+    """A fixed eight SQLite handles, shared only by immutable artifact reads."""
+    with _readers_lock:
+        for token in list(_readers):
+            if path is None or token[0] == str(Path(path).resolve()):
+                _readers.pop(token).close()
+
+
+def _query_one(revision,sql,args=()):
+    with _readers_lock:
+        if revision not in _readers:
+            db = sqlite3.connect(Path(revision[0]).as_uri()+'?mode=ro',uri=True,check_same_thread=False)
+            db.execute('PRAGMA cache_size=-1024')
+            _readers[revision] = db
+            while len(_readers)>8:
+                _readers.popitem(last=False)[1].close()
+        _readers.move_to_end(revision)
+        try:
+            return _readers[revision].execute(sql,args).fetchone()
+        except sqlite3.DatabaseError as error:
+            close_readers(revision[0])
+            Path(revision[0]).unlink(missing_ok=True)
+            raise ArtifactCorruption('派生索引损坏，重试将重建缓存') from error
+
+
+class ArtifactCorruption(ValueError):
+    """Disposable data failed validation; remove it so a retry rebuilds it."""
+
+
+@contextmanager
+def _artifact_db(path):
+    db = None
+    try:
+        db = sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True)
+        yield db
+    except (sqlite3.DatabaseError,ArtifactCorruption) as error:
+        if db is not None:
+            db.close()
+            db = None
+        close_readers(path)
+        path.unlink(missing_ok=True)
+        raise ArtifactCorruption(str(path.name)) from error
+    finally:
+        if db is not None:
+            db.close()
+
+
+def _unpack(payload,root,*,size=0,digest=None):
+    try:
+        raw = zstandard.ZstdDecompressor().decompress(payload,max_output_size=size)
+        if digest is not None and (len(raw)!=size or sha256(raw).digest()!=digest):
+            raise ValueError('page checksum mismatch')
+        return ArtifactUnpickler(io.BytesIO(raw),root).load()
+    except (ValueError,EOFError,pickle.UnpicklingError,zstandard.ZstdError) as error:
+        raise ArtifactCorruption('派生数据校验失败，重试将重建缓存') from error
+
+
+def _restore_proxy(value):
+    return MappingProxyType(value)
+
+
+def _restore_segmenter(options,stopwords,excluded,joined,split,preferred):
+    from .toolkit.segment import Segmenter
+    return Segmenter(options,set(stopwords),excluded_words=excluded,joined_words=joined,
+        split_words=split,preferred_words=preferred)
+
+
+class ArtifactPickler(pickle.Pickler):
+    def __init__(self,file,root):
+        super().__init__(file,protocol=5)
+        self.root = Path(root)
+
+    def reducer_override(self,value):
+        from .toolkit.segment import Segmenter
+        if isinstance(value,MappingProxyType):
+            return _restore_proxy,(dict(value),)
+        if isinstance(value,Segmenter):
+            return _restore_segmenter,(value._options,value._stopwords,value._excluded,
+                value._forced_words,value._forced_split,value._preferred_words)
+        return NotImplemented
+
+    def persistent_id(self,value):
+        from ..corpus.snapshot import MessageSequence,ScopedMessageSequence
+        if isinstance(value,(PagedSequence,PagedMapping)):
+            if isinstance(value,PagedMapping):
+                return ('mapping',os.path.relpath(value.path,self.root))
+            return ('rows',os.path.relpath(value.path,self.root))
+        if isinstance(value,MessageSequence):
+            return ('messages',os.path.relpath(value.path,self.root),value.dataset,
+                value.scope_id if isinstance(value,ScopedMessageSequence) else None)
+        return None
+
+
+class ArtifactUnpickler(pickle.Unpickler):
+    def __init__(self,file,root):
+        super().__init__(file)
+        self.root = Path(root)
+
+    def persistent_load(self,reference):
+        from ..corpus.snapshot import MessageSequence,ScopedMessageSequence
+        kind,path,*args = reference
+        path = (self.root / path).resolve()
+        # Derived message handles may refer to the adjacent corpus, never to
+        # another account/group or an arbitrary filesystem location.
+        if not path.is_relative_to(self.root.parent.resolve()):
+            raise ValueError('派生产物引用越界')
+        if kind == 'rows':
+            return PagedSequence(path)
+        if kind == 'mapping':
+            return PagedMapping(path)
+        if kind == 'messages':
+            dataset,scope = args
+            return MessageSequence(path,dataset) if scope is None else ScopedMessageSequence(path,dataset,scope)
+        raise ValueError('未知派生产物引用')
+
+
+class PagedSequence(Sequence):
+    def __init__(self,path):
+        self.path = Path(path)
+        stat = self.path.stat()
+        self.revision = (str(self.path.resolve()),stat.st_mtime_ns,stat.st_size)
+        with self.connect() as db:
+            self.length = int(db.execute("SELECT value FROM info WHERE key='length'").fetchone()[0])
+        self._page = None
+
+    @contextmanager
+    def connect(self):
+        with _artifact_db(self.path) as db:
+            yield db
+
+    def __getstate__(self):
+        return {'path':self.path,'length':self.length,'revision':self.revision,'_page':None}
+
+    def __len__(self):
+        return self.length
+
+    def _decode(self,row):
+        first,count,payload,raw_bytes,digest = row
+        try:
+            return first,_unpack(payload,self.path.parent,size=raw_bytes,digest=digest)
+        except ArtifactCorruption:
+            # Iteration also closes its live read connection before unlinking.
+            close_readers(self.path)
+            try: self.path.unlink(missing_ok=True)
+            except PermissionError: pass
+            raise
+
+    def __iter__(self):
+        after = -1
+        with self.connect() as db:
+            while True:
+                build = CURRENT_BUILD.get()
+                if build and build[0].should_stop():
+                    raise InterruptedError()
+                row = db.execute('SELECT * FROM pages WHERE first>? ORDER BY first LIMIT 1',(after,)).fetchone()
+                if row is None:
+                    break
+                first,items = self._decode(row)
+                after = first
+                yield from items
+
+    def __getitem__(self,key):
+        if isinstance(key,slice):
+            start,end,step = key.indices(len(self))
+            return [self[index] for index in range(start,end,step)]
+        if key < 0:
+            key += len(self)
+        if not 0 <= key < len(self):
+            raise IndexError(key)
+        if self._page and self._page[0] <= key < self._page[0]+len(self._page[1]):
+            return self._page[1][key-self._page[0]]
+        row = _query_one(self.revision,'SELECT * FROM pages WHERE first<=? ORDER BY first DESC LIMIT 1',(key,))
+        page = self._decode(row)
+        if row[3] <= PAGE_BYTES*2:
+            self._page = page
+        return page[1][key-page[0]]
+
+
+class ColumnSequence(Sequence):
+    def __init__(self,rows,column):
+        self.rows,self.column = rows,column
+    def __len__(self):
+        return len(self.rows)
+    def __iter__(self):
+        return (row[self.column] for row in self.rows)
+    def __getitem__(self,key):
+        if isinstance(key,slice):
+            return [row[self.column] for row in self.rows[key]]
+        return self.rows[key][self.column]
+    def __eq__(self,other):
+        if not isinstance(other,Sequence):
+            return NotImplemented
+        if isinstance(other,ColumnSequence) and isinstance(self.rows,PagedSequence) and isinstance(other.rows,PagedSequence):
+            if self.rows.path == other.rows.path and self.column == other.column:
+                return True
+        return len(self) == len(other) and all(left == right for left,right in zip(self,other))
+
+
+class PagedMapping(Mapping):
+    """Immutable aggregate table with streaming items(), no all-keys cache."""
+    def __init__(self,path):
+        self.path = Path(path)
+        stat = self.path.stat()
+        self.revision = (str(self.path.resolve()),stat.st_mtime_ns,stat.st_size)
+        with self.connect() as db:
+            self.length = db.execute('SELECT count(*) FROM entries').fetchone()[0]
+    @contextmanager
+    def connect(self):
+        with _artifact_db(self.path) as db:
+            yield db
+    def __len__(self):
+        return self.length
+    def __iter__(self):
+        return (key for key,value in self.items())
+    def __getitem__(self,key):
+        global _values_bytes
+        encoded = pickle.dumps(key,protocol=5)
+        token = (self.revision,encoded)
+        with _values_lock:
+            if token in _values:
+                _values.move_to_end(token)
+                return _values[token][0]
+        row = _query_one(self.revision,'SELECT value FROM entries WHERE key=?',(encoded,))
+        if row is None:
+            raise KeyError(key)
+        try:
+            value = _unpack(row[0],self.path.parent)
+        except ArtifactCorruption:
+            close_readers(self.path)
+            self.path.unlink(missing_ok=True)
+            raise
+        charge = max(len(row[0]),zstandard.frame_content_size(row[0]))*4+len(encoded)+512
+        if charge <= VALUE_CACHE_BYTES//8:
+            with _values_lock:
+                if token not in _values:
+                    while _values and _values_bytes+charge > VALUE_CACHE_BYTES:
+                        _,(_,removed) = _values.popitem(last=False)
+                        _values_bytes -= removed
+                    _values[token] = (value,charge)
+                    _values_bytes += charge
+        return value
+    def items(self):
+        after = 0
+        with self.connect() as db:
+            while True:
+                rows = db.execute('SELECT rowid,key,value FROM entries WHERE rowid>? ORDER BY rowid LIMIT 256',(after,)).fetchall()
+                if not rows:
+                    return
+                for position,key,value in rows:
+                    after = position
+                    yield pickle.loads(key),_unpack(value,self.path.parent)
+    def values(self):
+        return (value for key,value in self.items())
+
+
+class ArtifactStore:
+    def __init__(self,root,*,should_stop=lambda:False):
+        self.root = Path(root)
+        self.root.mkdir(parents=True,exist_ok=True)
+        self.should_stop = should_stop
+        self.builds = self.hits = 0
+        self.freeze_counter = 0
+        self._space_checked = -1.0
+
+    def check_space(self):
+        now = time.monotonic()
+        if now-self._space_checked<1:
+            return
+        self._space_checked = now
+        if shutil.disk_usage(self.root).free < DISK_RESERVE_BYTES:
+            raise OSError('磁盘可用空间不足 256 MiB，请释放空间后重试')
+        if sum(path.stat().st_size for path in self.root.glob('*') if path.is_file()) > DISK_WORK_BYTES:
+            raise OSError('单群分析缓存超过 32 GiB 工作预算，请清理缓存或缩小分析范围')
+
+    def key(self,*parts):
+        return sha256(json.dumps([FORMAT,*parts],sort_keys=True,ensure_ascii=True).encode()).hexdigest()
+
+    def rows(self,signature,label,values,*,force=False):
+        target = self.root / (self.key(signature,label)+'.rows.sqlite3')
+        if target.exists() and not force:
+            return PagedSequence(target)
+        self.check_space()
+        temporary = target.with_suffix('.'+uuid.uuid4().hex+'.tmp')
+        try:
+            db = sqlite3.connect(temporary)
+            try:
+                db.executescript('CREATE TABLE info(key TEXT PRIMARY KEY,value TEXT); CREATE TABLE pages(first INTEGER PRIMARY KEY,count INTEGER,payload BLOB,raw_bytes INTEGER,digest BLOB);')
+                batch,size,count = [],0,0
+                def flush():
+                    nonlocal count,batch,size
+                    if not batch:
+                        return
+                    buffer = io.BytesIO()
+                    ArtifactPickler(buffer,self.root).dump(batch)
+                    raw = buffer.getvalue()
+                    db.execute('INSERT INTO pages VALUES(?,?,?,?,?)',(count,len(batch),zstandard.ZstdCompressor(level=3).compress(raw),len(raw),sha256(raw).digest()))
+                    count += len(batch)
+                    batch,size = [],0
+                    db.commit()
+                    self.check_space()
+                for value in values:
+                    if self.should_stop():
+                        raise InterruptedError()
+                    batch.append(value)
+                    buffer = io.BytesIO()
+                    ArtifactPickler(buffer,self.root).dump(value)
+                    size += buffer.tell()
+                    if size >= PAGE_BYTES:
+                        flush()
+                flush()
+                db.execute('INSERT INTO info VALUES(?,?)',('length',str(count)))
+                db.commit()
+            finally:
+                db.close()
+            close_readers(target)
+            os.replace(temporary,target)
+            return PagedSequence(target)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def load(self,signature):
+        target = self.root / (self.key(signature)+'.source.zst')
+        if not target.exists():
+            return None
+        try:
+            with target.open('rb') as file, zstandard.ZstdDecompressor().stream_reader(file) as reader:
+                unpickler = ArtifactUnpickler(reader,self.root)
+                metadata = unpickler.load()
+                if metadata['format'] != FORMAT or metadata['signature'] != signature:
+                    raise ValueError('源产物签名不匹配')
+                value = unpickler.load()
+                charge = unpickler.load()['memoryBytes']
+                if reader.read(1):
+                    raise ValueError('源产物存在多余内容')
+            self.hits += 1
+            return value,charge
+        except (OSError,EOFError,ValueError,KeyError,TypeError,pickle.UnpicklingError,zstandard.ZstdError):
+            # A partial/corrupt disposable artifact can be regenerated.
+            target.unlink(missing_ok=True)
+            return None
+
+    def save(self,signature,value):
+        target = self.root / (self.key(signature)+'.source.zst')
+        self.check_space()
+        temporary = target.with_suffix('.'+uuid.uuid4().hex+'.tmp')
+        memory = 0
+        class Counter:
+            def __init__(self,file): self.file = file
+            def write(self,data):
+                nonlocal memory
+                memory += len(data)
+                return self.file.write(data)
+        try:
+            with temporary.open('wb') as file, zstandard.ZstdCompressor(level=3,write_checksum=True).stream_writer(file,closefd=False) as writer:
+                pickler = ArtifactPickler(Counter(writer),self.root)
+                pickler.dump(dict(format=FORMAT,signature=signature))
+                pickler.dump(value)
+                charge = max(memory*3,1024)
+                if hasattr(value,'segmenter') or type(value).__name__ == 'Segmenter':
+                    charge += 64*1024*1024
+                pickler.dump(dict(memoryBytes=charge))
+            close_readers(target)
+            os.replace(temporary,target)
+            self.builds += 1
+            return charge
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def mapping(self,signature,values):
+        self.freeze_counter += 1
+        target = self.root / (self.key(signature,'mapping',self.freeze_counter)+'.mapping.sqlite3')
+        self.check_space()
+        temporary = target.with_suffix('.'+uuid.uuid4().hex+'.tmp')
+        from .datasets.frozen import freeze
+        try:
+            db = sqlite3.connect(temporary)
+            try:
+                db.execute('CREATE TABLE entries(key BLOB UNIQUE NOT NULL,value BLOB NOT NULL)')
+                db.executescript('PRAGMA cache_size=-16384; PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;')
+                compressor = zstandard.ZstdCompressor(level=3,write_checksum=True)
+                for index,(key,value) in enumerate(values.items() if isinstance(values,Mapping) else values):
+                    if index%256 == 0 and self.should_stop():
+                        raise InterruptedError()
+                    buffer = io.BytesIO()
+                    ArtifactPickler(buffer,self.root).dump(freeze(value))
+                    db.execute('INSERT INTO entries VALUES(?,?)',(pickle.dumps(key,protocol=5),compressor.compress(buffer.getvalue())))
+                    if index%256 == 0:
+                        db.commit()
+                        self.check_space()
+                db.commit()
+            finally:
+                db.close()
+            close_readers(target)
+            os.replace(temporary,target)
+            return PagedMapping(target)
+        finally:
+            temporary.unlink(missing_ok=True)

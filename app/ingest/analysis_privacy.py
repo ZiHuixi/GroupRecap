@@ -44,6 +44,10 @@ def apply_analysis_privacy(analysis, policy, schemas):
     result["privacy"] = {"mode": policy.mode, "hide": sorted(policy.hide)}
     if not policy.hide:
         return result
+    # Corpus references contain exact capture bounds and belong to local
+    # operational state, never to a redacted shareable report.
+    if result['provenance'].pop('dataset', None):
+        result['provenance']['datasetRedacted'] = True
     if hide_identity or policy.hides("avatar"):
         for row in result["roster"]:
             row.pop("avatarUrl", None)

@@ -4,6 +4,18 @@ from types import MappingProxyType
 
 
 def freeze(value):
+    from ..artifacts import CURRENT_BUILD,PagedMapping,PagedSequence
+    if isinstance(value,(PagedMapping,PagedSequence)):
+        return value
+    build = CURRENT_BUILD.get()
+    if build and isinstance(value,Mapping) and len(value)>4096:
+        store,signature = build
+        return store.mapping(signature,value)
+    if build and isinstance(value,(list,tuple)) and len(value)>4096:
+        store,signature = build
+        store.freeze_counter += 1
+        label = 'frozen-sequence-'+str(store.freeze_counter)
+        return store.rows(signature,label,(freeze(item) for item in value),force=True)
     if isinstance(value, Mapping):
         return MappingProxyType({key: freeze(item) for key, item in value.items()})
     if isinstance(value, (list, tuple)):
@@ -11,3 +23,12 @@ def freeze(value):
     if isinstance(value, (set, frozenset)):
         return frozenset(value)
     return value
+
+
+def freeze_pairs(items):
+    """Stream a private evidence table without first allocating its whole dict."""
+    from ..artifacts import CURRENT_BUILD
+    build = CURRENT_BUILD.get()
+    if build:
+        return build[0].mapping(build[1],items)
+    return dict(items)

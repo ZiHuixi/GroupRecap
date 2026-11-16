@@ -42,6 +42,6 @@ def decode_message(row, index):
     for key, cls in (('reply_to', ReplyRef), ('interact', Interact)):
         if detail.get(key) is not None:
             detail[key] = cls(**detail[key])
-    return NormalizedMessage(index=index, message_id=row['id'], seq=str(row['seq']),
-        timestamp_ms=row['ts'] * 1000, text=row['original_text'],
+    return NormalizedMessage(index=index, message_id=detail.pop('_message_id',row['id']), seq=detail.pop('_seq',str(row['seq'])),
+        timestamp_ms=detail.pop('_timestamp_ms',row['ts'] * 1000), text=row['original_text'],
         sender=SenderRef(**json.loads(row['sender'])), kind=MessageKind(row['kind']), **detail)

@@ -40,3 +40,13 @@ class PhraseMatcher:
             node = self.edges[node].get(char, 0)
             found.update(self.output[node])
         return found
+
+    def spans(self, text):
+        """Yield every overlapping literal occurrence in one pass."""
+        node = 0
+        for end, char in enumerate(text, 1):
+            while node and char not in self.edges[node]:
+                node = self.fail[node]
+            node = self.edges[node].get(char, 0)
+            for phrase in self.output[node]:
+                yield phrase, end-len(phrase), end
