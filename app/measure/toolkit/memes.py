@@ -31,7 +31,8 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from .text_clean import strip_urls
-from .meme_families import build_families
+from .meme_families import build_families, union_records, family_occurrences
+from .matching import PhraseMatcher
 
 # ------------------------------------------------------------------ 正则与常量
 
@@ -180,6 +181,8 @@ class MemeCandidate:
     contains: List[Dict[str, object]] = field(default_factory=list)
     occurrences: int = 0
     reuse_episodes: int = 0
+    variants: List[Dict[str, object]] = field(default_factory=list)
+    template: Optional[str] = None
 
     @property
     def slot_profile(self) -> str:
@@ -235,6 +238,8 @@ class MemeCandidate:
                 "contains": self.contains,
                 "occurrences": self.occurrences,
                 "reuse_episodes": self.reuse_episodes,
+                "variants": self.variants,
+                "template": self.template,
             }
         )
         return payload
@@ -553,7 +558,7 @@ def _stage_a2(
 # ------------------------------------------------------------------ 统计
 
 
-def _collect(docs: Sequence[_Doc], candidates: Sequence[str]) -> Dict[str, Dict[str, object]]:
+def _collect(docs: Sequence[_Doc], candidates: Sequence[str], *, blocked_spans=None) -> Dict[str, Dict[str, object]]:
     """二次扫描：为每个候选收集出现次数、发送者、时间戳与「覆盖率」。
 
     cover 记的是 (候选长度 / 消息长度, 候选是否收到句尾)：
@@ -568,7 +573,7 @@ def _collect(docs: Sequence[_Doc], candidates: Sequence[str]) -> Dict[str, Dict[
         candidate: {"n": 0, "occurrences": 0, "senders": set(), "sender_counts": Counter(), "ts": [], "cover": [], "docHits": 0}
         for candidate in candidates
     }
-    for doc in docs:
+    for doc_index, doc in enumerate(docs):
         text = doc.norm
         total = len(text)
         hit_here = set()
@@ -579,6 +584,9 @@ def _collect(docs: Sequence[_Doc], candidates: Sequence[str]) -> Dict[str, Dict[
             for i in range(total - n + 1):
                 gram = text[i : i + n]
                 if gram in bucket:
+                    if blocked_spans and any(start <= i and i + n <= end
+                                             for start, end in blocked_spans.get(doc_index, ())):
+                        continue
                     entry = stats[gram]
                     entry["occurrences"] += 1
                     if gram not in hit_here:
@@ -831,6 +839,8 @@ def _run_stage2(
     persona = _persona_tails(a1, opt)
     families = _copypasta_families(a1, opt)
     family_documents = build_families(docs)
+    family_candidates = {family["id"]: candidate for family in family_documents
+                         if (candidate := _family_candidate(family, opt, fmt)) is not None}
     a2 = _stage_a2(docs, list(a1), cut, opt, tokenized_all)
 
     candidates: Dict[str, int] = {}
@@ -843,6 +853,32 @@ def _run_stage2(
         candidates[text] = count
 
     collected = _collect(docs, list(candidates))
+    # A family owns only occurrences inside its exact, complete variants.
+    # Coincidental co-occurrence elsewhere cannot attach an unrelated phrase.
+    family_spans = defaultdict(set)
+    for family in family_documents:
+        if family["id"] in family_candidates:
+            for records in family["_memberEvidence"].values():
+                for record in records:
+                    family_spans[record["message"]].update(record["spans"])
+    absorbed = defaultdict(list)
+    owners_by_text = defaultdict(list)
+    candidate_matcher = PhraseMatcher(collected)
+    for family in family_documents:
+        if family["id"] in family_candidates:
+            matches = set().union(*(candidate_matcher.matches(member["text"]) for member in family["members"]))
+            for text in matches:
+                owners_by_text[text].append(family)
+    independent_rows = _collect(docs, list(owners_by_text), blocked_spans=family_spans)
+    for text, owners in owners_by_text.items():
+        independent = independent_rows[text]
+        if independent["n"] < opt.min_count:
+            for owner in owners:
+                absorbed[owner["id"]].append({"text": text, "n": collected[text]["n"],
+                                              "senders": len(collected[text]["senders"])})
+            del collected[text]
+        else:
+            collected[text] = independent
     token_doc_freq: Counter = Counter()
     for tokens, _doc in tokenized_all:
         for token in set(tokens):
@@ -941,13 +977,22 @@ def _run_stage2(
             )
         )
 
+    for family in family_documents:
+        candidate = family_candidates.get(family["id"])
+        if candidate is not None:
+            candidate.contains = absorbed[family["id"]]
+            family["_absorbedTexts"] = [fragment["text"] for fragment in candidate.contains]
+            family["candidateText"] = candidate.text
+            rows.append(candidate)
+
     # ---- 子串抑制：分数降序贪心；被包含的记进 contains，同族只留一个代表
     rows.sort(key=lambda r: (-r.score, -len(r.text), r.text))
     kept: List[MemeCandidate] = []
     suppressed: List[MemeCandidate] = []
     for row in rows:
         host = next(
-            (k for k in kept if row.text != k.text and (row.text in k.text or k.text in row.text)),
+            (k for k in kept if row.source != "family" and k.source != "family"
+             and row.text != k.text and (row.text in k.text or k.text in row.text)),
             None,
         )
         if host is None:
@@ -977,11 +1022,49 @@ def _run_stage2(
         suppressed=suppressed if retain_all else suppressed[:80],
         stats=stats,
         persona_tails=persona,
-        candidate_usage={text: dict(entry["sender_counts"]) for text, entry in collected.items()},
+        candidate_usage={**{text: dict(entry["sender_counts"]) for text, entry in collected.items()},
+                         **{family["candidateText"]: dict(Counter(record["sender"]
+                              for record in union_records(family)))
+                            for family in family_documents if "candidateText" in family}},
         family_documents=family_documents,
         family_options=opt,
         family_records=family_documents,
     )
+
+
+def _family_candidate(family, opt, fmt=None):
+    """Promote observed whole variants using their union of message evidence."""
+    if family["count"] < opt.min_count:
+        return None
+    members = family["members"]
+    if any(not opt.min_len <= len(member["text"]) <= opt.max_len for member in members):
+        return None
+    if any(not cjk_ratio_ok(member["text"], opt.min_cjk_ratio) for member in members):
+        return None
+    representative = min(members, key=lambda member: (-member["count"], member["text"]))["text"]
+    records = union_records(family)
+    stamps = sorted(record["ts"] for record in records)
+    counts = Counter(record["sender"] for record in records)
+    bursts = _bursts(stamps, opt.burst_gap_h)
+    biggest = max(bursts, key=len)
+    n = len(records)
+    span = (stamps[-1] - stamps[0]) / 3_600_000
+    days = len({_day_key(ts) for ts in stamps})
+    row = dict(n=n, senders=len(counts), span_h=span, days=days,
+               top_share=max(counts.values()) / n, self_ratio=1., end_ratio=1.,
+               cohesion=0., fixedness=1., bursts=len(bursts),
+               burst_share=len(biggest) / n, burst_dur_h=(biggest[-1] - biggest[0]) / 3_600_000,
+               game_invite=any(GAME_INVITE_RE.search(member["text"]) for member in members))
+    fmt = fmt or _default_format_ts
+    return MemeCandidate(text=representative, count=n, senders=len(counts), span_hours=span,
+        days=days, top_share=row["top_share"], self_ratio=1., end_ratio=1.,
+        cohesion=row["cohesion"], fixedness=1., bursts=len(bursts), burst_share=row["burst_share"],
+        burst_duration_h=row["burst_dur_h"], score=_score(n, len(counts), span, days, 1.),
+        # Literal template evidence cannot establish lexical cohesion or turn
+        # a common sentence frame into a confirmed meme.
+        verdict="模板", source="family", first_ts=stamps[0], last_ts=stamps[-1],
+        first_text=fmt(stamps[0]), last_text=fmt(stamps[-1]), occurrences=family_occurrences(family),
+        reuse_episodes=len(bursts), variants=[dict(member) for member in members], template=family["template"])
 
 
 def _bursts(stamps: Sequence[int], gap_hours: float) -> List[List[int]]:

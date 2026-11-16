@@ -22,3 +22,22 @@ assert.deepEqual(highlighted('😀原神启动！',[[1,5]]),[{text:'😀',match:
 assert.deepEqual(highlighted('<script>x</script>',[[0,8]]),[{text:'<script>',match:true},{text:'x</script>',match:false}],'Highlight output stays text; the component renders without v-html')
 const independent=rulesFromRows([{kind:'join',word:'笑死',value:''},{kind:'exclude',word:'笑死',value:''},{kind:'excludeMeme',word:'笑死',value:''}]);assert.deepEqual(independent.joinedWords,['笑死']);assert.deepEqual(independent.excludedWords,['笑死']);assert.deepEqual(independent.excludedMemes,['笑死']);assert.equal(ruleRows(independent).length,3)
 console.log('Text audit checks passed: four rule kinds, exact split validation, conflicts, stable change detection, Unicode highlights')
+
+const streamCode=ts.transpileModule(readFileSync(new URL('../src/lib/context-stream.ts',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText
+const {readContextStream,contextProgressLabel}=await import('data:text/javascript;base64,'+Buffer.from(streamCode).toString('base64'))
+function chunkedResponse(events){
+ const bytes=new TextEncoder().encode(events)
+ return new Response(new ReadableStream({start(controller){for(const byte of bytes)controller.enqueue(new Uint8Array([byte]));controller.close()}}))
+}
+const progress=[]
+const streamed=await readContextStream(chunkedResponse('{"type":"progress","stage":"parse"}\n{"type":"progress","stage":"scan","scanned":512,"total":1024}\n{"type":"result","result":{"text":"😀猫猫"}}\n'),event=>progress.push(event))
+assert.deepEqual(streamed,{text:'😀猫猫'},'NDJSON must preserve multibyte text across arbitrary transport chunks')
+assert.deepEqual(progress.map(event=>event.stage),['parse','scan'])
+assert.match(contextProgressLabel(progress[1]),/512.*1,024/)
+assert.match(contextProgressLabel({stage:'scan',scanned:10,total:10,cached:true}),/复用/)
+await assert.rejects(()=>readContextStream(chunkedResponse('{"type":"progress","stage":"parse"}\n'),()=>{}),/中断/,'A disconnected stream must not appear to complete')
+await assert.rejects(()=>readContextStream(chunkedResponse('{"type":"error","message":"缺少本地配置"}\n'),()=>{}),/缺少本地配置/)
+const abort=new AbortController(),cancelledProgress=[]
+await assert.rejects(()=>readContextStream(chunkedResponse('{"type":"progress","stage":"parse"}\n{"type":"progress","stage":"scan"}\n{"type":"result","result":{}}\n'),event=>{cancelledProgress.push(event);abort.abort()},abort.signal),error=>error.name==='AbortError')
+assert.equal(cancelledProgress.length,1,'Cancellation must suppress subsequent progress and results')
+console.log('Context stream checks passed: split UTF-8, actual scan counts, explicit failure, truncation, cancellation')

@@ -95,9 +95,11 @@ MEME_CANDIDATE = obj(
     in_dict=BOOLEAN,
     link_ratio=NUMBER,
     variants=seq(obj(text=TEXT, count=INTEGER)),
+    template=TEXT,
+    boundary_completion=obj(source=TEXT, left=TEXT, right=TEXT, share=NUMBER),
 )
 MEME_FAMILY = obj(
-    id=TEXT, template=TEXT, members=seq(obj(text=TEXT, count=INTEGER)),
+    id=TEXT, template=TEXT, candidateText=TEXT, members=seq(obj(text=TEXT, count=INTEGER)),
     count=INTEGER, senders=INTEGER, days=INTEGER, bursts=INTEGER,
     first_ts=INTEGER, last_ts=INTEGER, reviewStatus=TEXT,
     evidence=obj(relation=TEXT, invariantChars=INTEGER, variantCount=INTEGER,

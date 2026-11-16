@@ -11,6 +11,7 @@ import time
 import shutil
 import tempfile
 import zipfile
+import threading
 from functools import lru_cache
 from copy import deepcopy
 from datetime import datetime
@@ -919,26 +920,71 @@ def text_review(request: Request, analysis_id: str):
 @router.get("/{analysis_id}/text-review/context")
 def text_review_context(request: Request, analysis_id: str, word: str = Query(..., min_length=1, max_length=120),
                         domain: str = Query("word", pattern="^(word|meme)$"),
-                        limit: int = Query(5, ge=1, le=20), offset: int = Query(0, ge=0, le=10000)):
-    from ..view.text_review_context import source, context, settings_json
+                        limit: int = Query(5, ge=1, le=20), offset: int = Query(0, ge=0, le=10000),
+                        stream: bool = Query(False)):
     snapshot = _load(request, analysis_id)
     if not word.strip():
         raise HTTPException(400, "请选择需要查看的词语")
+    if not stream:
+        return _text_review_context(request, snapshot, word.strip(), domain=domain, limit=limit, offset=offset)
+
+    async def events():
+        from ..view.text_review_context import ContextCancelled
+        loop = asyncio.get_running_loop()
+        queue = asyncio.Queue()
+        cancelled = threading.Event()
+        def push(event):
+            if not cancelled.is_set():
+                loop.call_soon_threadsafe(queue.put_nowait, event)
+        def work():
+            try:
+                result = _text_review_context(request, snapshot, word.strip(), domain=domain, limit=limit,
+                    offset=offset, progress=lambda value: push(dict(type="progress", **value)), should_stop=cancelled.is_set)
+                push({"type": "result", "result": result})
+            except ContextCancelled:
+                pass
+            except Exception as error:
+                logging.getLogger(__name__).exception("原文例句查找失败")
+                push({"type": "error", "message": str(error.detail) if isinstance(error, HTTPException) else "查找原文失败，请重试"})
+        task = asyncio.create_task(run_in_threadpool(work))
+        try:
+            yield json.dumps({"type": "progress", "stage": "source"}) + "\n"
+            while True:
+                event = await queue.get()
+                yield json.dumps(event, ensure_ascii=False) + "\n"
+                if event["type"] in ("result", "error"):
+                    break
+        finally:
+            cancelled.set()
+            # Threadpool work observes cancellation at phase/scan boundaries.
+            # Keep its wrapper alive to consume completion after disconnect.
+            task.add_done_callback(lambda completed: completed.exception() if not completed.cancelled() else None)
+    return StreamingResponse(events(), media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-store", "Content-Encoding": "identity", "X-Accel-Buffering": "no"})
+
+
+def _text_review_context(request, snapshot, word, *, domain, limit, offset, progress=None, should_stop=None):
+    from ..view.text_review_context import context, settings_json
+    analysis_id = snapshot['analysisId']
     empty = {"analysisId": analysis_id, "word": word, "domain": domain, "available": False, "totalMatches": 0,
              "matchedMessages": 0, "examples": [], "hasMore": False}
     if "excerpts" in snapshot.get("privacy", {}).get("hide", []):
         return dict(empty, reason="分析阶段已隐藏原文。请使用保留原文的本地分析进行审核。")
-    operational = _operational_snapshot(request, snapshot)
+    # Context only needs local input settings and tokenization parameters.
+    # Copying the full report's measurements for every clicked word is wasteful.
+    operational = _operational_snapshot(request, {key: snapshot[key] for key in ('analysisId', 'provenance', 'params')})
     path = analysis_store.analysis_path(request.app.state.paths.uploads,
         snapshot["provenance"].get("uploadId", analysis_id))
     try:
         stamp = path.stat()
-        evidence_source = source(str(path), (stamp.st_mtime_ns, stamp.st_size),
-            snapshot["provenance"]["inputFingerprint"], settings_json(operational["provenance"]["inputSettings"]))
+        evidence_source = request.app.state.text_review_sources.get(str(path.resolve()),
+            (stamp.st_mtime_ns, stamp.st_ctime_ns, stamp.st_size), snapshot["provenance"]["inputFingerprint"],
+            settings_json(operational["provenance"]["inputSettings"]), progress=progress, should_stop=should_stop)
     except (OSError, ValueError) as error:
         reason = "找不到原始聊天文件，请重新导入以查看例句" if isinstance(error, OSError) else str(error)
         return dict(empty, reason=reason)
-    return context(snapshot, evidence_source, word.strip(), domain=domain, limit=limit, offset=offset)
+    return context(dict(snapshot, params=operational['params']), evidence_source, word,
+                   domain=domain, limit=limit, offset=offset, progress=progress, should_stop=should_stop)
 
 
 @router.post("/{analysis_id}/text-review/preview")

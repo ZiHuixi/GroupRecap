@@ -40,6 +40,10 @@ def candidate_data(candidate):
     for field in ("left_slots", "right_slots"):
         data[field] = [{"word": word, "count": n} for word, n in getattr(candidate, field, ())]
     data["contains"] = list(getattr(candidate, "contains", ()))
+    if getattr(candidate, "variants", None):
+        data["variants"] = list(candidate.variants)
+    if getattr(candidate, "template", None):
+        data["template"] = candidate.template
     return data
 
 
@@ -67,6 +71,8 @@ class CultureDataset:
             # Both miners apply their own quality gates. Merge exact text once;
             # overlapping miners do not add two counts for the same message.
             known = {row["text"] for row in candidates + suppressed}
+            known.update(fragment["text"] for row in candidates if row.get("source") == "family"
+                         for fragment in row.get("contains", ()))
             for row in short.candidates if short else ():
                 if row["text"] not in known:
                     temporal = short_evidence.get(row["text"], _empty_short_evidence())
@@ -79,6 +85,9 @@ class CultureDataset:
                                  burst_share=temporal["burst_share"])
                     if row.get("variants"):
                         extra["variants"] = list(row["variants"])
+                    completion = row.get("boundary_completion", row.get("boundaryCompletion"))
+                    if completion:
+                        extra["boundary_completion"] = dict(completion)
                     for target, source in (("frame_share", "frameShare"), ("frame", "frame"),
                                            ("in_dict", "inDict"), ("link_ratio", "linkRatio")):
                         value = row.get(target, row.get(source))
@@ -103,6 +112,8 @@ class CultureDataset:
                     **({"frame_share": c.frame_share, "frame": c.frame, "link_ratio": c.link_ratio,
                         "in_dict": c.in_dict, "variants": list(getattr(c, "variants", ())) }
                        if mode == "short" else {}),
+                    **({"boundary_completion": dict(c.boundary_completion)}
+                       if getattr(c, "boundary_completion", None) else {}),
                 )
                 for c in mining.items
             ]

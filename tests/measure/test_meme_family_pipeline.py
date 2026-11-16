@@ -11,7 +11,7 @@ from app.view.text_review import candidates
 from tests._helpers import msg, user, text_element, write_export
 
 
-def test_rare_variants_reach_review_without_becoming_fabricated_hot_phrase(tmp_path):
+def test_rare_variants_reach_report_and_review_as_an_observed_whole_family(tmp_path):
     texts = ['今天我们一起去看天上的星星', '今天我们马上去看天上的星星',
              '今天我们都要去看天上的星星']
     messages = [msg(msg_id=str(i), seq=i + 1, ts=1793080800000 + i * 86400000,
@@ -34,7 +34,13 @@ def test_rare_variants_reach_review_without_becoming_fabricated_hot_phrase(tmp_p
     assert family['reviewStatus'] == 'needs_review'
     assert family['template'] not in result['measures']['meme.hot']['main']['rows']
     review = candidates(result)
-    assert set(texts) <= {row['word'] for row in review}
+    family_rows = [row for row in review if row['domain'] == 'meme']
+    assert len(family_rows) == 1
+    assert family_rows[0]['word'] == family['candidateText']
+    assert family_rows[0]['count'] == 9
+    assert {row['text'] for row in family_rows[0]['variants']} == set(texts)
+    pool = result['measures']['meme.stats']['main']['facts']['allCandidates']
+    assert next(row for row in pool if row['text'] == family['candidateText'])['count'] == 9
     assert '_memberEvidence' not in json.dumps(result)
     public = apply_analysis_privacy(result, PrivacyPolicy.from_mode('public'), schemas_for_analysis(result))
     public_family = next(row for row in public['measures']['meme.stats']['main']['facts']['families']

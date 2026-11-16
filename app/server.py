@@ -46,6 +46,7 @@ from .infra import db as db_module
 from .infra import log as log_module
 from .infra import paths as paths_module
 from .infra.jobs import JobRegistry
+from .view.text_review_context import ReviewSourceCache
 
 
 def create_app(data_dir: Optional[str] = None) -> FastAPI:
@@ -90,6 +91,7 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
     app.state.napcat = runtime
     app.state.napcat_tasks = history_tasks
     app.state.analysis_input_lock = threading.RLock()
+    app.state.text_review_sources = ReviewSourceCache()
 
     #: 报告体与分析项都是几 MB 的 JSON，个人切片（2000 人）也有几百 KB。
     #: 本机回环也吃这一趟：序列化后压缩比常在 10 倍以上，而解压是浏览器的事。

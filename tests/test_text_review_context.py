@@ -143,7 +143,7 @@ def test_word_and_meme_contexts_apply_separate_aliases_and_token_rules(report):
     assert original['matchedMessages'] == word['matchedMessages']
     assert '猫猫' in original['examples'][0]['analysisText']
     assert '喵星人' not in original['examples'][0]['tokens']
-    assert '南京市' in original['examples'][0]['tokens']
+    assert original['examples'][0]['tokens'] == []  # Meme review never displays tokenization.
 
 
 def test_context_segmenter_cache_isolated_by_domain_and_effective_parameters(report):
@@ -194,3 +194,127 @@ def test_rule_changes_reuse_parsed_input_but_file_revision_and_fingerprint_are_c
     with pytest.raises(ValueError, match='变化'):
         source(str(path), replaced_stamp, expected, settings_json({}))
     assert len(calls) == 1  # Reject before parsing unrelated input.
+
+
+def test_stream_reports_real_scan_counts_and_reuses_match_index_for_pagination(report, monkeypatch):
+    import json
+    import app.view.text_review_context as module
+    client, app, snapshot = report
+    base = '/api/analysis/' + snapshot['analysisId'] + '/text-review/context'
+    events = [json.loads(line) for line in client.get(base, params={'word': '猫猫', 'stream': True, 'limit': 1}).text.splitlines()]
+    assert events[0] == {'type': 'progress', 'stage': 'source'}
+    assert events[-1]['type'] == 'result'
+    scan = [row for row in events if row.get('stage') == 'scan']
+    assert scan[0]['scanned'] == 0
+    assert scan[-1]['scanned'] == scan[-1]['total'] == 7
+    first = events[-1]['result']
+    original_hits = module._hits
+    calls = []
+    def counted_hits(text, pattern):
+        calls.append(text)
+        return original_hits(text, pattern)
+    monkeypatch.setattr(module, '_hits', counted_hits)
+    cached = [json.loads(line) for line in client.get(base, params={'word': '猫猫', 'stream': True, 'limit': 1, 'offset': 1}).text.splitlines()]
+    assert any(row.get('cached') for row in cached)
+    second = cached[-1]['result']
+    assert second['totalMatches'] == first['totalMatches']
+    assert second['examples'][0]['text'] != first['examples'][0]['text']
+    assert len(calls) == 2  # Only the selected excerpt and its highlights, never the corpus.
+    assert client.get(base, params={'word': '猫猫', 'offset': 10001, 'stream': True}).status_code == 422
+    assert client.get(base, params={'word': '猫猫', 'domain': 'unknown', 'stream': True}).status_code == 422
+    assert client.get(base, params={'word': ' ', 'stream': True}).status_code == 400
+
+
+def test_meme_context_unions_saved_variants_without_tokenizer_or_word_aliases(report, monkeypatch):
+    _, app, snapshot = report
+    evidence = evidence_source(app, snapshot, dict(snapshot['provenance']['inputSettings'], mergedWords={'猫猫': '喵星人'}))
+    modified = deepcopy(snapshot)
+    modified['measures']['meme.stats'] = {'main': {'facts': {'allCandidates': [{
+        'text': '猫猫', 'count': 5, 'variants': [{'text': 'cat'}, {'text': 'bilibili'}]}]}}}
+    def forbidden(*args, **kwargs):
+        raise AssertionError('Meme context must not construct a tokenizer')
+    monkeypatch.setattr(evidence, 'segmenter', forbidden)
+    found = context(modified, evidence, '猫猫', domain='meme')
+    assert found['matchedMessages'] == 6  # URL-only line does not count.
+    assert all(row['tokens'] == [] for row in found['examples'])
+    assert any('cat scatter' in row['text'] for row in found['examples'])
+    assert not context(modified, evidence, '喵星人', domain='meme')['matchedMessages']
+
+
+def test_cancelled_search_is_not_cached_and_search_cache_is_bounded(report):
+    from app.view.text_review_context import ContextCancelled
+    _, app, snapshot = report
+    evidence = evidence_source(app, snapshot)
+    evidence._searches.clear()
+    stop = [False]
+    def progress(event):
+        if event['stage'] == 'scan':
+            stop[0] = True
+    with pytest.raises(ContextCancelled):
+        context(snapshot, evidence, '猫猫', progress=progress, should_stop=lambda: stop[0])
+    assert not evidence._searches
+    assert context(snapshot, evidence, '猫猫')['matchedMessages'] > 0
+    for index in range(20):
+        context(snapshot, evidence, '不存在' + str(index), domain='meme')
+    assert len(evidence._searches) == 12
+
+
+def test_app_source_caches_are_isolated_and_revision_keys_include_creation_stamp(report, tmp_path, monkeypatch):
+    from app.view.text_review_context import ReviewSourceCache
+    import app.view.text_review_context as module
+    client, app, snapshot = report
+    other = create_app(str(tmp_path / 'other-app'))
+    assert app.state.text_review_sources is not other.state.text_review_sources
+    assert not other.state.text_review_sources.parsed
+    settings = settings_json(snapshot['provenance']['inputSettings'])
+    path = app.state.paths.uploads / (snapshot['analysisId'] + '.json')
+    stat = path.stat()
+    cache = ReviewSourceCache()
+    initial = cache.get(str(path), (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size), snapshot['provenance']['inputFingerprint'], settings)
+    calls = []
+    load = module._load_parsed_source
+    def counted(*args, **kwargs):
+        calls.append(args)
+        return load(*args, **kwargs)
+    monkeypatch.setattr(module, '_load_parsed_source', counted)
+    next_revision = cache.get(str(path), (stat.st_mtime_ns, stat.st_ctime_ns + 1, stat.st_size), snapshot['provenance']['inputFingerprint'], settings)
+    assert initial is not next_revision and len(calls) == 1
+
+
+def test_hidden_original_stream_never_loads_source(report, monkeypatch):
+    import json
+    client, app, snapshot = report
+    hidden = deepcopy(snapshot)
+    hidden['analysisId'] = 'stream-hidden'
+    hidden['privacy']['hide'] = ['excerpts']
+    analysis_store.publish(app.state.paths.analyses, hidden)
+    def forbidden(*args, **kwargs):
+        raise AssertionError('Hidden excerpts must not load original messages')
+    monkeypatch.setattr(app.state.text_review_sources, 'get', forbidden)
+    events = [json.loads(line) for line in client.get('/api/analysis/stream-hidden/text-review/context',
+        params={'word': '猫猫', 'stream': True}).text.splitlines()]
+    assert events[-1]['type'] == 'result' and not events[-1]['result']['available']
+    assert not events[-1]['result']['examples']
+
+
+def test_switching_words_during_cold_parse_keeps_verified_input_for_next_request(report, monkeypatch):
+    from app.view.text_review_context import ReviewSourceCache, ContextCancelled
+    import app.view.text_review_context as module
+    _, app, snapshot = report
+    path = app.state.paths.uploads / (snapshot['analysisId'] + '.json')
+    stat = path.stat()
+    cache, stop, calls = ReviewSourceCache(), [False], []
+    load = module.load_export
+    def switched_during_parse(path):
+        calls.append(path)
+        result = load(path)
+        stop[0] = True
+        return result
+    monkeypatch.setattr(module, 'load_export', switched_during_parse)
+    args = str(path), (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size), snapshot['provenance']['inputFingerprint'], settings_json(snapshot['provenance']['inputSettings'])
+    with pytest.raises(ContextCancelled):
+        cache.get(*args, should_stop=lambda: stop[0])
+    assert len(cache.parsed) == 1 and not cache.sources
+    next_source = cache.get(*args)
+    assert len(calls) == 1
+    assert context(snapshot, next_source, '猫猫', domain='meme')['matchedMessages'] > 0
