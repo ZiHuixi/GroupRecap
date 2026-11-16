@@ -8,6 +8,11 @@ from .datasets.frozen import freeze
 from .datasets.language import PUNCT_FEATURES
 from .toolkit.words import WordMiningOptions, finalize_word_frequency
 from .options import options_for
+from .toolkit.word_keys import word_key, fold_counts
+
+
+def _word_label(dataset, key):
+    return (getattr(dataset, 'word_labels', None) or {}).get(key, key)
 
 
 def language_summary(dataset):
@@ -31,7 +36,7 @@ def repeated_words(dataset, *, minimum):
     }
     examples = {}
     for pid, day, text, tokens in dataset.rows:
-        clean = Counter((word for word in tokens if word and (not is_punct_only(word))))
+        clean = Counter((word_key(word) for word in tokens if word and (not is_punct_only(word))))
         maximum = max(clean.values(), default=0)
         if maximum >= minimum and maximum > examples.get(pid, (0, ""))[0]:
             examples[pid] = (maximum, text[:1200])
@@ -53,18 +58,18 @@ def kaomoji(dataset, *, maximum):
 def word_preferences(dataset, *, frequencies):
     from .toolkit.words import is_plausible_word
 
-    freq = dict(frequencies)
+    freq = fold_counts(dict(frequencies))
     total = sum(freq.values()) or 1
     days = defaultdict(lambda: defaultdict(set))
     for pid, day, text, tokens in dataset.rows:
-        for word in set(tokens):
+        for word in {word_key(token) for token in tokens}:
             if word in freq and len(word) >= 2:
                 days[pid][word].add(day)
     return freeze(
         {
             pid: [
                 {
-                    "word": word,
+                    "word": _word_label(dataset, word),
                     "score": math.sqrt(count)
                     * math.log1p(
                         min(
@@ -145,12 +150,12 @@ def cloud(dataset, *, settings, keep):
             entries = finalize_word_frequency(mining, options)
             evidence = [
                 {"text": word, **mining.discovery_evidence[word],
-                 "appliedCount": mining.word_freq.get(word, 0)}
+                 "appliedCount": mining.applied_count(word)}
                 for word in sorted(mining.discovery_evidence,
                                    key=lambda word: (-mining.discovery_evidence[word]["freq"], -len(word), word))
                 if word in mining.discovered
             ]
-            applied = sum(mining.word_freq.get(word, 0) > 0 for word in mining.discovered)
+            applied = sum(mining.applied_count(word) > 0 for word in mining.discovered)
             rows[output] = {
                 "truncated": len(entries) > keep,
                 "totalOccurrences": sum(mining.word_freq.values()),
@@ -179,7 +184,7 @@ def pair_contributions(dataset, *, pairs):
 
 
 def vocabulary_divergence(dataset, *, frequencies):
-    freq = dict(frequencies)
+    freq = fold_counts(dict(frequencies))
     total = sum(freq.values()) or 1
     base = {word: n / total for word, n in freq.items()}
     result = {}
@@ -220,7 +225,7 @@ def surge(dataset, *, start_day, end_day, minimum, z_limit, personal_minimum):
             day = min((day for day, n in counts.items() if n == peak))
             rows.append(
                 {
-                    "word": word,
+                    "word": _word_label(dataset, word),
                     "day": date_label(day),
                     "count": peak,
                     "z": z,
@@ -248,24 +253,31 @@ def surge(dataset, *, start_day, end_day, minimum, z_limit, personal_minimum):
 
 
 def cooccurrence(dataset, *, frequencies, top):
-    allowed = {word for word, n in sorted(frequencies, key=lambda row: (-row[1], row[0]))[:top]}
+    allowed = {word for word, n in sorted(fold_counts(dict(frequencies)).items(), key=lambda row: (-row[1], row[0]))[:top]}
     pairs, occurrences, total = (Counter(), Counter(), 0)
     personal = defaultdict(Counter)
     from itertools import combinations
 
     for pid, day, text, tokens in dataset.rows:
-        words = sorted(set(tokens) & allowed)
+        canonical = {word_key(token) for token in tokens}
+        words = sorted(canonical & allowed)
         if len(words) >= 2:
             total += 1
             occurrences.update(words)
             pairs.update(combinations(words, 2))
         if pid:
-            personal[pid].update(combinations(sorted(set(tokens)), 2))
+            personal[pid].update(combinations(sorted(canonical), 2))
     readings = {
         pair: (count, math.log2(count * total / (occurrences[pair[0]] * occurrences[pair[1]])))
         for pair, count in pairs.items()
     }
-    return freeze((allowed, readings, occurrences, total, personal))
+    label = lambda word: _word_label(dataset, word)
+    pair_label = lambda pair: tuple(map(label, pair))
+    return freeze(({label(word) for word in allowed},
+                   {pair_label(pair): value for pair, value in readings.items()},
+                   {label(word): count for word, count in occurrences.items()}, total,
+                   {pid: {pair_label(pair): count for pair, count in counts.items()}
+                    for pid, counts in personal.items()}))
 
 
 def topic_migration(dataset, *, top, personal_top):
@@ -291,8 +303,8 @@ def topic_migration(dataset, *, top, personal_top):
                         "shared": len(before & after),
                         "fresh": len(after - before),
                         "removed": len(before - after),
-                        "beforeWords": sorted(before),
-                        "afterWords": sorted(after),
+                        "beforeWords": sorted(_word_label(dataset, word) for word in before),
+                        "afterWords": sorted(_word_label(dataset, word) for word in after),
                     }
                 )
         return (len(months), result)
@@ -309,11 +321,11 @@ def topic_migration(dataset, *, top, personal_top):
 
 
 def proper_words(dataset, *, frequencies, known_words):
-    known = set(known_words) if known_words is not None else None
+    known = {word_key(word) for word in known_words} if known_words is not None else None
     return freeze(
         {
-            word: n
-            for word, n in frequencies
+            _word_label(dataset, word): n
+            for word, n in fold_counts(dict(frequencies)).items()
             if len(word) >= 2 and (known is None or word not in known)
         }
     )

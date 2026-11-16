@@ -35,6 +35,7 @@ from .toolkit.shortmeme import (
 )
 from .toolkit.wordpair import WordPairOptions, mine_word_pairs
 from .toolkit.words import WordMiner, WordMiningOptions
+from .toolkit.word_keys import word_key
 
 
 @dataclass
@@ -87,7 +88,7 @@ class Preprocessing:
         days = [local_day(message.timestamp_ms) for message in export.messages]
         self.coverage_days = (min(days, default=0), max(days, default=0))
         merges = self.input_settings.get("mergedWords", {})
-        self._lexical_merges = merges
+        self._lexical_merges = {word_key(alias): target for alias, target in merges.items()}
         self._joined_words = self.input_settings.get("joinedWords", ())
         self._split_words = self.input_settings.get("splitWords", {})
         self._forced_split_words = frozenset(self._split_words)
@@ -96,7 +97,7 @@ class Preprocessing:
             left = r"(?<![A-Za-z0-9_])" if alias[0].isascii() and (alias[0].isalnum() or alias[0] == "_") else ""
             right = r"(?![A-Za-z0-9_])" if alias[-1].isascii() and (alias[-1].isalnum() or alias[-1] == "_") else ""
             patterns.append(left + re.escape(alias) + right)
-        self._merge_pattern = re.compile("|".join(patterns)) if patterns else None
+        self._merge_pattern = re.compile("|".join(patterns), re.IGNORECASE | re.ASCII) if patterns else None
         self._messages = None
         self._member_scope = None
         self._activity = None
@@ -139,7 +140,7 @@ class Preprocessing:
         """Report-specific corrections affect linguistic inputs, never source records."""
         cleaned = strip_urls(text)
         if self._merge_pattern:
-            cleaned = self._merge_pattern.sub(lambda match: self._lexical_merges[match.group()], cleaned)
+            cleaned = self._merge_pattern.sub(lambda match: self._lexical_merges[word_key(match.group())], cleaned)
         return cleaned
 
     def lexical_messages(self, messages):
@@ -185,11 +186,11 @@ class Preprocessing:
         for text, tokens in zip(texts, token_lists):
             protected = set()
             for source, parts in self._split_words.items():
-                if source not in text:
+                if word_key(source) not in word_key(text):
                     continue
                 width = len(parts)
                 for start in range(len(tokens) - width + 1):
-                    if tuple(tokens[start:start + width]) == tuple(parts):
+                    if tuple(map(word_key, tokens[start:start + width])) == tuple(map(word_key, parts)):
                         protected.update(range(start, start + width))
             spans.append(protected)
         return spans
@@ -269,7 +270,7 @@ class Preprocessing:
         corpus = parents["clean_corpus"]
         if not self._merge_pattern:
             return corpus.texts
-        return [self._merge_pattern.sub(lambda match: self._lexical_merges[match.group()], text)
+        return [self._merge_pattern.sub(lambda match: self._lexical_merges[word_key(match.group())], text)
                 for text in corpus.texts]
 
     def clean_corpus(self, parents, values):
@@ -324,6 +325,7 @@ class Preprocessing:
             excluded_words=self.input_settings.get("excludedWords", ()),
             joined_words=self._joined_words,
             split_words=self._split_words,
+            preferred_words=tuple(self._lexical_merges.values()),
         )
 
     def tokens(self, parents, values):
@@ -378,14 +380,22 @@ class Preprocessing:
         for result in (raw, dedup):
             if result is not None:
                 for word in (*self.input_settings.get("excludedWords", ()), *self._forced_split_words):
-                    result.word_freq.pop(word, None)
-                    result.word_contributors.pop(word, None)
-                    result.word_samples.pop(word, None)
-                    result.discovered.discard(word)
-                    result.merged.pop(word, None)
-                    result.discovery_evidence.pop(word, None)
-                    result.applied_terms.pop(word, None)
-                    result.unapplied_discovered.discard(word)
+                    key = word_key(word)
+                    for field in ('word_freq', 'word_contributors', 'word_samples', 'word_forms', 'word_labels'):
+                        getattr(result, field).pop(key, None)
+                    for field in ('merged', 'discovery_evidence', 'applied_terms'):
+                        table = getattr(result, field)
+                        for variant in tuple(table):
+                            if word_key(variant) == key:
+                                table.pop(variant, None)
+                    for field in ('discovered', 'unapplied_discovered'):
+                        table = getattr(result, field)
+                        table.difference_update(variant for variant in tuple(table) if word_key(variant) == key)
+        if dedup is not None:
+            # A deduplicated count uses the same group-wide display spelling;
+            # repetition collapse must not rename the same lexical key.
+            dedup.word_labels = {key: raw.word_labels.get(key, label)
+                                 for key, label in dedup.word_labels.items()}
         return Mining(raw, dedup)
 
 

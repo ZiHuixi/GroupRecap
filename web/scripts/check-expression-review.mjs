@@ -51,7 +51,8 @@ const httpURL=moduleURL(`export const API_BASE='/api';export async function requ
 const routerURL=moduleURL(`export function useRouter(){return {replace:async()=>{},push:async()=>{}}}`)
 const streamURL=moduleURL(transpile(readFileSync(new URL('../src/lib/context-stream.ts',import.meta.url),'utf8')))
 const rulesURL=moduleURL(transpile(readFileSync(new URL('../src/lib/text-audit.ts',import.meta.url),'utf8')))
-let source=readFileSync(new URL('../src/views/TextAudit.vue',import.meta.url),'utf8').replace('</script>',`defineExpose({domain,memeView,memeOrder,source,page,selected,filtered,visible,sourceOptions,currentCandidate,active,context,contextBusy,contextError,contextCount,contextVariantOnly,rules,inspect,excludeSelected,editRule,countSource,countFor,query,processing,chooseProcessing,saveRule,draft,inspectRelatedExpression,independentNumeric,emptyContextMessage})\n</script>`)
+const {ruleNames}=await import(rulesURL)
+let source=readFileSync(new URL('../src/views/TextAudit.vue',import.meta.url),'utf8').replace('</script>',`defineExpose({domain,memeView,memeOrder,source,page,selected,filtered,visible,sourceOptions,currentCandidate,active,context,contextBusy,contextError,contextCount,contextVariantOnly,rules,inspect,excludeSelected,editRule,countSource,countFor,query,processing,chooseProcessing,saveRule,draft,inspectRelatedExpression,independentNumeric,emptyContextMessage,sameWord,rulesForWord,syncEditor,activeRules,editor,hasRule,suggestionKey})\n</script>`)
 const {descriptor}=parse(source)
 const require=createRequire(import.meta.url),vueURL=pathToFileURL(require.resolve('vue/dist/vue.runtime.esm-bundler.js')).href
 let compiled=transpile(compileScript(descriptor,{id:'audit-test'}).content)
@@ -67,6 +68,7 @@ const renderMainButton=await templateRenderer(descriptor.template.content.match(
 const renderMore=await templateRenderer(descriptor.template.content.match(/<button v-if="context&&context.hasMore[\s\S]*?<\/button>/)[0])
 const renderRetry=await templateRenderer(descriptor.template.content.match(/<p v-if="contextError"[\s\S]*?<\/p>/)[0])
 const renderVariantNote=await templateRenderer(descriptor.template.content.match(/<p v-if="context\?\.exampleScope==='variant'"[\s\S]*?<\/p>/)[0])
+const renderRuleBadge=await templateRenderer(descriptor.template.content.match(/<span v-for="rule in rulesForWord\(row.word\)"[\s\S]*?<\/span>/)[0])
 const vnodeText=node=>node==null?'':Array.isArray(node)?node.map(vnodeText).join(''):typeof node==='object'?vnodeText(node.children):String(node)
 const vnodeButtons=node=>node==null||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(vnodeButtons):[...(node.type==='button'?[node]:[]),...vnodeButtons(node.children)]
 component.render=()=>null
@@ -171,6 +173,39 @@ const variantBeforeSwitch=vm.inspect(group.word,5,true);await nextTick();const s
 vm.memeView='numeric';await nextTick();assert.equal(vm.contextVariantOnly,false);assert.equal(switchRequest.signal.aborted,true)
 switchRequest.resolve(contextResponse(variantContext));await variantBeforeSwitch
 assert.equal(vm.context,null)
+// Word identity folds ASCII case throughout the saved-rule UI; expression
+// rules still retain their original exact spelling and separate domain.
+fixture.candidates.push({domain:'word',word:'ai',count:9,counts:{'word.cloud::main':9},sources:['word.cloud::main']})
+vm.domain='word';await nextTick()
+vm.rules=[{kind:'join',word:'AI',value:''},{kind:'join',word:'aI',value:''},{kind:'exclude',word:'Ai',value:''},
+          {kind:'excludeMeme',word:'AI',value:''},{kind:'excludeMeme',word:'ai',value:''}]
+const inspectCase=vm.inspect('ai');await nextTick()
+pending.at(-1).resolve(contextResponse({word:'ai',available:true,totalMatches:9,matchedMessages:9,examples:[],hasMore:false}));await inspectCase
+assert.equal(vm.currentCandidate.word,'ai')
+assert.equal(vm.processing,'join','The representative ai must find its saved uppercase AI join rule')
+assert.equal(vm.editor.word,'AI');assert.equal(vm.activeRules.length,3)
+assert.match(vnodeText(renderRuleBadge({rulesForWord:vm.rulesForWord,ruleNames,row:{word:'ai'}},[])),/合为一个词/)
+assert.equal(vm.hasRule({action:'join',word:'ai',parts:['a','i']}),true)
+assert.equal(vm.suggestionKey({action:'join',word:'AI',parts:['A','I']}),vm.suggestionKey({action:'join',word:'ai',parts:['a','i']}))
+assert.equal(vm.sameWord('I','ı'),false,'ASCII identity must not fold Unicode dotless i')
+const editingCase=vm.editRule(0);await nextTick();await nextTick()
+pending.at(-1).resolve(contextResponse({word:'AI',available:true,totalMatches:9,matchedMessages:9,examples:[],hasMore:false}));await editingCase
+assert.equal(vm.processing,'join');assert.equal(vm.editor.word,'AI');assert.equal(vm.currentCandidate.word,'ai')
+vm.active='ai';vm.processing='join';vm.chooseProcessing();vm.saveRule();await nextTick()
+assert.equal(vm.rules.filter(row=>row.kind==='join'&&vm.sameWord(row.word,'ai','word')).length,1,'Replacing a saved rule removes older casing duplicates')
+assert.equal(vm.rulesForWord('AI').filter(row=>row.kind==='exclude').length,1,'Word exclusion remains compatible with a join rule')
+assert.equal(vm.rules.filter(row=>row.kind==='excludeMeme').length,2,'Word edits preserve both exact expression exclusions')
+vm.selected=['AI','ai','Ai'];vm.excludeSelected();await nextTick()
+assert.equal(vm.rulesForWord('ai').filter(row=>row.kind==='exclude').length,1,'Bulk exclusion cannot add case-only duplicates')
+vm.processing='keep';vm.saveRule();await nextTick()
+assert.equal(vm.rulesForWord('AI').length,0,'Keep removes every word rule for the canonical spelling')
+assert.equal(vm.rules.filter(row=>row.kind==='excludeMeme').length,2)
+vm.domain='meme';await nextTick()
+assert.equal(vm.sameWord('AI','ai'),false)
+assert.equal(vm.rulesForWord('AI').length,1);assert.equal(vm.rulesForWord('ai').length,1)
+vm.active='AI';vm.syncEditor('AI');assert.equal(vm.processing,'excludeMeme')
+vm.processing='keep';vm.saveRule();await nextTick()
+assert.equal(vm.rulesForWord('AI').length,0);assert.equal(vm.rulesForWord('ai').length,1,'Expression keep removes only its exact spelling')
 app.unmount()
 delete globalThis.__auditFixture
 Object.assign(globalThis,previousGlobals)

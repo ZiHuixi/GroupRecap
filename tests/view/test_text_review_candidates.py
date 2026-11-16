@@ -1,4 +1,6 @@
 """Review candidates represent vocabulary, not metadata and duplicate observations."""
+from copy import deepcopy
+
 from app.view.text_review import REVIEW_WORKFLOW, candidates, family_groups, review_token
 from app.declare.analysis import fingerprint
 
@@ -171,3 +173,93 @@ def test_long_expression_is_reviewable_without_relaxing_word_length_limit():
     rows = candidates(snapshot)
     assert len(rows) == 1
     assert rows[0]['domain'] == 'meme' and rows[0]['word'] == long_text
+
+
+def test_casefolded_cloud_owns_word_display_without_adding_other_source_counts():
+    # Source order must not let the abbreviation's spelling create a second row.
+    snapshot = {'measures': {
+        'word.abbrev': {'main': measure({'AI': {'v': 60}})},
+        'word.cloud': {'main': measure({'ai': {'v': 129}})},
+        'meme.hot': {'main': measure({'AI': {'v': 8}, 'ai': {'v': 9}})},
+    }}
+    before = deepcopy(snapshot)
+    rows = candidates(snapshot)
+    word, = [row for row in rows if row['domain'] == 'word']
+    assert word['word'] == 'ai'
+    assert word['wordFrequency'] == word['count'] == 129
+    assert word['counts'] == {'word.abbrev::main': 60, 'word.cloud::main': 129}
+    assert {entry['source']: entry['value'] for entry in word['evidence']
+            if entry['kind'] == 'frequency'} == word['counts']
+    assert {(row['word'], row['count']) for row in rows if row['domain'] == 'meme'} == {('AI', 8), ('ai', 9)}
+    assert snapshot == before
+
+
+def test_legacy_case_variants_sum_within_source_but_same_spelling_observations_are_max():
+    snapshot = {'measures': {'word.cloud': {
+        'main': measure({'ai': {'v': 69}, 'AI': {'v': 60},
+                         'duplicate-observation': {'v': 50, 'x': {'word': 'ai'}}}),
+        'dedup': measure({'AI': {'v': 30}, 'ai': {'v': 40}}),
+    }, 'word.abbrev': {'main': measure({'AI': {'v': 60}})}}}
+    row, = candidates(snapshot)
+    assert row['word'] == 'ai'
+    assert row['wordFrequency'] == row['count'] == 129
+    assert row['deduplicatedWordFrequency'] == 70
+    assert row['counts'] == {'word.cloud::main': 129, 'word.cloud::dedup': 70, 'word.abbrev::main': 60}
+    assert len([entry for entry in row['evidence'] if entry['kind'] == 'frequency']) == 3
+
+
+def test_cloud_common_spelling_and_explicit_merge_target_determine_case_display():
+    snapshot = {'measures': {'word.cloud': {'main': measure({'AI': {'v': 70}, 'ai': {'v': 60}})},
+                            'word.abbrev': {'main': measure({'Ai': {'v': 200}})}}}
+    row, = candidates(snapshot)
+    assert row['word'] == 'AI' and row['wordFrequency'] == 130 and row['count'] == 200
+    snapshot['provenance'] = {'inputSettings': {'mergedWords': {'别名': 'aI'}}}
+    row, = candidates(snapshot)
+    assert row['word'] == 'aI' and row['wordFrequency'] == 130
+
+
+def test_only_ascii_case_is_folded_and_discovery_keeps_its_observed_text():
+    snapshot = {'measures': {'word.cloud': {'main': measure(
+        {'ai游戏': {'v': 10}, 'Ä': {'v': 4}, 'ä': {'v': 5}},
+        {'discoveryEvidence': [{'text': 'AI游戏', 'documentFreq': 8, 'appliedCount': 6}]})}}}
+    rows = {row['word']: row for row in candidates(snapshot)}
+    assert set(rows) == {'ai游戏', 'Ä', 'ä'}
+    evidence, = [entry for entry in rows['ai游戏']['evidence'] if entry['kind'] == 'documentFreq']
+    assert evidence['value'] == 8 and evidence['observedText'] == 'AI游戏'
+    assert rows['ai游戏']['wordFrequency'] == 10
+
+
+def test_pair_suggestion_retains_actual_parts_when_cloud_uses_another_case():
+    snapshot = {'measures': {
+        'word.cloud': {'main': measure({'steam游戏': {'v': 30}})},
+        'word.pairs': {'main': measure({'pair': {'v': 12,
+            'x': {'a': 'STEAM', 'b': '游戏', 'ab': 'STEAM游戏', 'left_positions': 15}}})},
+    }}
+    row, = candidates(snapshot)
+    suggestion, = row['suggestions']
+    assert row['word'] == 'steam游戏'
+    assert suggestion['word'] == 'STEAM游戏'
+    assert suggestion['parts'] == ['STEAM', '游戏']
+    assert ''.join(suggestion['parts']) == suggestion['word']
+    ratio, = [entry for entry in suggestion['evidence'] if entry['kind'] == 'right_given_left']
+    assert (ratio['numerator'], ratio['denominator']) == (12, 15)
+    for settings in ({'joinedWords': ['Steam游戏']},
+                     {'splitWords': {'Steam游戏': ['Steam', '游戏']}},
+                     {'mergedWords': {'另一个词': 'Steam游戏'}}):
+        snapshot['provenance'] = {'inputSettings': settings}
+        assert not candidates(snapshot)[0]['suggestions']
+
+
+def test_casefolded_split_matches_observed_components_and_preserves_exact_rule_spelling():
+    snapshot = {'measures': {'word.cloud': {'main': measure(
+        {'ai游戏': {'v': 6}, 'AI': {'v': 20}, '游戏': {'v': 10}})}}}
+    row = next(row for row in candidates(snapshot) if row['word'] == 'ai游戏')
+    suggestion, = row['suggestions']
+    assert suggestion['word'] == 'ai游戏' and suggestion['parts'] == ['ai', '游戏']
+    assert ''.join(suggestion['parts']) == suggestion['word']
+    assert [entry['value'] for entry in suggestion['evidence']] == [20, 10]
+    assert suggestion['evidence'][0]['observedText'] == 'AI'
+    for settings in ({'joinedWords': ['AI游戏']},
+                     {'splitWords': {'AI游戏': ['AI', '游戏']}}):
+        snapshot['provenance'] = {'inputSettings': settings}
+        assert not next(row for row in candidates(snapshot) if row['word'] == 'ai游戏')['suggestions']

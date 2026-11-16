@@ -12,18 +12,25 @@ def classification_examples(labels, *, score=None, maximum=3):
             for label,ids in sorted(groups.items())]
 
 
-def phrase_evidence(rows, phrases, *, maximum=150):
+def phrase_evidence(rows, phrases, *, maximum=150, fold_ascii_case=False):
     phrases = tuple(dict.fromkeys(phrases))[:maximum]
-    matcher = PhraseMatcher(phrases)
+    from .toolkit.word_keys import word_key
+
+    key = word_key if fold_ascii_case else str
+    names = defaultdict(list)
+    for phrase in phrases:
+        names[key(phrase)].append(phrase)
+    matcher = PhraseMatcher(names)
     samples, users = defaultdict(list), defaultdict(Counter)
     for pid, ts, chars, text, images in rows:
         if not text:
             continue
-        for phrase in matcher.matches(text):
-            if pid:
-                users[phrase][pid] += 1
-            if len(samples[phrase]) < 3 and text[:400] not in samples[phrase]:
-                samples[phrase].append(text[:400])
+        for matched in matcher.matches(key(text)):
+            for phrase in names[matched]:
+                if pid:
+                    users[phrase][pid] += 1
+                if len(samples[phrase]) < 3 and text[:400] not in samples[phrase]:
+                    samples[phrase].append(text[:400])
     return {phrase: dict(samples=samples[phrase],
                          senders=[dict(pid=pid, count=n) for pid,n in sorted(users[phrase].items(), key=lambda r:(-r[1],r[0]))[:3]])
             for phrase in phrases}

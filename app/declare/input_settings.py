@@ -1,5 +1,6 @@
 """Report-wide message selection and explicit vocabulary corrections."""
 from .params import PARAMS
+from ..core.word_keys import word_key
 
 FILTER_SPECS = {spec.field: PARAMS.get(spec.derived_from, spec) if spec.derived else spec
                 for spec in PARAMS.values() if spec.group == "filters"}
@@ -36,7 +37,15 @@ def input_settings(raw=None):
         if alias in normalized and normalized[alias] != target:
             raise ValueError("同一个词不能归并到多个目标")
         normalized[alias] = target
-    if set(normalized) & set(normalized.values()):
+    folded_merges = {}
+    for alias, target in normalized.items():
+        key = word_key(alias)
+        if key in folded_merges and folded_merges[key] != target:
+            raise ValueError("同一个词的大小写变体不能归并到多个目标写法")
+        folded_merges[key] = target
+    if any(word_key(target) != alias and word_key(target) in folded_merges
+           and word_key(folded_merges[word_key(target)]) != word_key(target)
+           for alias, target in folded_merges.items()):
         raise ValueError("不能链式或循环归并，请直接选择最终统一写法")
     if normalized:
         result["mergedWords"] = normalized
@@ -50,6 +59,7 @@ def input_settings(raw=None):
     if not isinstance(split, dict) or len(split) > 10000:
         raise ValueError("splitWords must be a map of at most 10000 forced splits")
     normalized_split = {}
+    split_keys = {}
     for word, parts in split.items():
         if not isinstance(word, str) or not word.strip() or len(word) > 120:
             raise ValueError("拆分词不能为空，且不能超过120字")
@@ -61,11 +71,16 @@ def input_settings(raw=None):
         parts = [part.strip() for part in parts]
         if "".join(parts) != word:
             raise ValueError("拆分部分必须按顺序拼接成原词")
+        split_key = word_key(word)
+        folded_parts = tuple(word_key(part) for part in parts)
+        if split_key in split_keys and split_keys[split_key] != folded_parts:
+            raise ValueError("同一个词的大小写变体不能使用不同的拆分边界")
+        split_keys[split_key] = folded_parts
         normalized_split[word] = parts
-    if set(joined) & set(normalized_split):
+    if {word_key(word) for word in joined} & set(split_keys):
         raise ValueError("同一个词不能同时强制成词和强制拆词")
-    override_words = set(joined) | set(normalized_split)
-    if override_words & set(normalized):
+    override_words = {word_key(word) for word in joined} | set(split_keys)
+    if override_words & set(folded_merges):
         raise ValueError("强制成词/拆词不能同时作为归并别名")
     if joined:
         result["joinedWords"] = joined
