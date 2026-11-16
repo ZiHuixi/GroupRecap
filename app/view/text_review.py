@@ -152,9 +152,16 @@ def candidates(snapshot):
                     '固定延伸的命中比例', round(completion['share'] * 100, 2), '%',
                     sourceText=completion.get('source', ''), left=completion.get('left', ''),
                     right=completion.get('right', '')))
-            verdict = extra.get('verdict')
-            if isinstance(verdict, str) and verdict.strip():
-                _append_unique(row['classifications'], verdict.strip())
+            # Legacy classifier output is not a content type. Present observed
+            # support instead, including when opening a snapshot from older code.
+            for key, label, unit in (('senders', '使用人数', '人'),
+                                     ('days', '出现日期数', '天'),
+                                     ('reuse_episodes', '复用时段数', '个')):
+                if _number(extra.get(key)) and extra[key] >= 0:
+                    _append_unique(row['evidence'], _evidence(source, key, label, extra[key], unit))
+            if _number(extra.get('top_share')) and 0 <= extra['top_share'] <= 1:
+                _append_unique(row['evidence'], _evidence(source, 'top_share',
+                    '最高使用者的消息占比', round(extra['top_share'] * 100, 2), '%'))
             for variant in extra.get('variants', ()):
                 if isinstance(variant, dict) and isinstance(variant.get('text'), str):
                     _append_unique(row['variants'], variant)
@@ -163,9 +170,9 @@ def candidates(snapshot):
         elif source.startswith('word.pairs::'):
             reason, label = '相邻分词挖掘候选；需要人工判断是否遗漏了合词。', '相邻词组出现次数'
         elif source.startswith('meme.stats::'):
-            reason, label = '来自挖梗候选池，包含尚未展示或被子串抑制的候选；不等于已经确认为梗。', '候选消息出现次数'
+            reason, label = '按连续原文或完整变体发现的表达候选；使用次数和复用关系不代表已被确认为梗。', '候选命中消息数'
         elif source.startswith('meme.hot::'):
-            reason, label = '热门短语候选；具体类别由固定度、复用人数、时间分布和接龙特征判定。', '热门短语候选出现次数'
+            reason, label = '通过支持条件的表达候选；结合使用人数、时间和原文选择适合报告的内容。', '表达候选命中消息数'
         elif source.startswith('meme.'):
             reason, label = '文本挖掘候选；高频与算法判定不能代替群内语义审核。', '候选消息出现次数'
         elif source.startswith('word.abbrev::'):
@@ -202,7 +209,8 @@ def candidates(snapshot):
                         # This family already owns one actual candidate with
                         # union support; members are spellings, not extra items.
                         add(family['candidateText'], family.get('count', 0), family_source,
-                            {'variants': family.get('members', [])})
+                            {'variants': family.get('members', []), 'senders': family.get('senders'),
+                             'days': family.get('days'), 'reuse_episodes': family.get('bursts')})
                         row = found.get(('meme', family['candidateText']))
                         if row is not None:
                             _append_unique(row['reasons'], '完整表达共享有序固定句式「%s」，按命中消息并集归为一个待审核模板。' % family.get('template', ''))

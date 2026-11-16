@@ -68,7 +68,7 @@ def test_review_uses_actual_pools_and_pair_text_with_independent_counts():
     assert word['count'] == 12 and meme['count'] == 8
     assert word['wordFrequency'] == 12
     assert word['deduplicatedWordFrequency'] == 7
-    assert word['classifications'] == [] and meme['classifications'] == ['通用短语']
+    assert word['classifications'] == [] and meme['classifications'] == []
     assert word['counts']['word.cloud::dedup'] == 7
     assert set(word['counts']) == {'word.cloud::main', 'word.cloud::dedup'}
     assert all(source.startswith('meme.') for source in meme['counts'])
@@ -98,14 +98,17 @@ def test_final_word_frequency_does_not_take_maximum_or_subtract_meme_hits():
     assert rows['meme', '笑']['wordFrequency'] is None
 
 
-def test_meme_pool_classification_stays_in_meme_domain():
+def test_legacy_classification_is_not_presented_as_a_content_type():
     snapshot = {'measures': {
         'word.cloud': {'main': measure({'同名': {'v': 2}})},
         'meme.stats': {'main': measure(facts={'allCandidates': [
-            {'text': '同名', 'count': 8, 'verdict': '模板'}]})},
+            {'text': '同名', 'count': 8, 'verdict': '模板', 'senders': 3,
+             'days': 4, 'reuse_episodes': 5, 'top_share': .5}]})},
     }}
     rows = {(row['domain'], row['word']): row for row in candidates(snapshot)}
-    assert rows['meme', '同名']['classifications'] == ['模板']
+    assert rows['meme', '同名']['classifications'] == []
+    evidence = {entry['kind']: entry['value'] for entry in rows['meme', '同名']['evidence']}
+    assert (evidence['senders'], evidence['days'], evidence['reuse_episodes'], evidence['top_share']) == (3, 4, 5, 50)
     assert rows['word', '同名']['classifications'] == []
     assert all(entry['source'].startswith('meme.') for entry in rows['meme', '同名']['evidence'])
 

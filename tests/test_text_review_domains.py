@@ -27,7 +27,7 @@ def report(tmp_path, monkeypatch):
         item = ITEMS_BY_ID[item_id]
         out = Emit(item, [])
         out.group('main', '同名候选', v=7 if item_id == 'word.cloud' else 12,
-                  **({'x': {'verdict': '梗'}} if item_id == 'meme.hot' else {}))
+                  **({'x': {'senders': 2, 'days': 1}} if item_id == 'meme.hot' else {}))
         snapshot['measures'][item_id] = out.commit()[0]
         snapshot['results'][item_id] = {'status': 'ok', 'computeRevision': item.computeRevision,
                                       'outputRevisions': {key: output.schemaRevision for key, output in item.outputs.items()}}

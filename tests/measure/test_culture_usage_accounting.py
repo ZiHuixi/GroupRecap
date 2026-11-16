@@ -2,6 +2,9 @@
 from types import SimpleNamespace
 
 from app.measure.metric_culture import candidate_use
+from app.measure.recipe_culture import culture_recipe
+from app.measure.emit import Emit
+from app.declare.registry import ITEMS_BY_ID
 
 
 def test_authoritative_usage_does_not_rematch_ineligible_or_unnormalized_text():
@@ -51,3 +54,89 @@ def test_complete_usage_avoids_a_second_scan_of_the_message_corpus():
         usage={"固定表达": {"a": 2}},
     )
     assert candidate_use(dataset)["best"]["a"] == ("固定表达", 2)
+
+
+def _evidence_dataset():
+    labels = ("梗", "通用短语", "接龙", "模板", "长尾")
+    return SimpleNamespace(
+        mode="meme",
+        candidates=tuple(dict(text="合格表达%d" % index, count=4, senders=2,
+                              days=2, reuse_episodes=2, verdict=label,
+                              variants=[dict(text="原文甲%d" % index, count=2),
+                                        dict(text="原文乙%d" % index, count=2)])
+                         for index, label in enumerate(labels)),
+        suppressed=({"text": "已被所有权抑制", "count": 8, "verdict": "模板"},),
+        stats={"candidates": 5, "verdictCounts": {"梗": 1}},
+        verdicts={label: 1 for label in labels},
+        rows=(("a", 1, 1, "已被所有权抑制", 0),),
+        usage={"合格表达%d" % index: {"a": 1, "b": 3} for index in range(5)},
+    )
+
+
+def _render(item_id, metric):
+    ctx = SimpleNamespace(keys_of=lambda: ("a", "b", "c"),
+                          sort_key=lambda pid: pid, count_of=lambda pid: 20)
+    out = Emit(ITEMS_BY_ID[item_id], ("a", "b", "c"))
+    culture_recipe(item_id.split(".")[1], metric, ctx, out)
+    return out.commit()[0]
+
+
+def test_diagnostic_verdict_never_excludes_qualified_candidates_or_their_usage():
+    result = candidate_use(_evidence_dataset())
+    assert len(result["shown"]) == 5
+    assert result["personal_totals"] == {"a": 5, "b": 5}
+    assert "已被所有权抑制" not in {row["text"] for row in result["shown"]}
+    hot = _render("meme.hot", result)
+    assert len(hot["main"]["rows"]) == 5
+    assert hot["personal"]["rows"]["a"]["v"] == 1
+    assert hot["personal"]["rows"]["b"]["v"] == 3
+    assert sum(row["count"] for row in result["personal_top"]["a"]) == 5
+    assert "verdict" not in str(hot)
+    stats = _render("meme.stats", result)
+    assert "verdict" not in str(stats)
+
+
+def test_usage_overview_counts_overlapping_group_evidence_and_actual_personal_use():
+    result = candidate_use(_evidence_dataset())
+    assert result["evidence"] == {"多人使用": 5, "跨日使用": 5,
+                                  "多轮复用": 5, "有字面变体": 5}
+    overview = _render("meme.verdicts", result)
+    assert sum(row["v"] for row in overview["main"]["rows"].values()) == 20
+    assert overview["main"]["facts"]["total"] == 5
+    assert "非互斥，不可相加" in overview["main"]["facts"]["note"]
+    # a's entire actual usage could be on one day. Group evidence never claims
+    # that a personally used the expression on multiple days or occasions.
+    personal = overview["personal"]["rows"]["a"]
+    assert personal["v"] == 5
+    assert personal["d"] == "使用过 5 种表达"
+    assert personal["x"] == {"total": 5}
+    assert overview["personal"]["rows"]["c"]["x"] == {"total": 0}
+
+
+def test_usage_dimensions_require_distinct_attested_variants_and_independent_thresholds():
+    dataset = _evidence_dataset()
+    dataset.candidates = (
+        dict(text="边界表达", count=2, senders=1, days=1, reuse_episodes=1,
+             variants=[dict(text="同一原文", count=1), dict(text="同一原文", count=1),
+                       dict(text="没有命中", count=0)]),
+    )
+    dataset.usage = {"边界表达": {"a": 2}}
+    result = candidate_use(dataset)
+    assert all(value == 0 for value in result["evidence"].values())
+    assert result["personal_totals"] == {"a": 1}
+
+
+def test_shared_core_absorbs_only_short_forms_with_identical_scope_and_containing_positions():
+    from app.measure.datasets.culture import _shared_short_aliases
+
+    core = dict(text='星光格外明亮', count=3, source='shared')
+    short = SimpleNamespace(candidates=[dict(text='星光格外明亮啊', count=2,
+        variants=[dict(text='星光格外明亮啊', count=2)])])
+    rows = (('a', 1, 8, '星光格外明亮啊', 0), ('b', 2, 8, '星光格外明亮啊', 0),
+            ('c', 3, 8, '星光格外明亮呢', 0))
+    assert _shared_short_aliases([core], short, rows) == {'星光格外明亮啊'}
+    assert not _shared_short_aliases([dict(core, count=2)], short, rows)  # different source scope
+    assert not _shared_short_aliases([core], short, rows + (('d', 4, 8, '星光格外明亮啊', 1),))
+    independent = SimpleNamespace(candidates=[dict(text='星光格外', count=4,
+        variants=[dict(text='星光格外', count=4)])])
+    assert not _shared_short_aliases([core], independent, rows + (('d', 4, 4, '星光格外', 0),))

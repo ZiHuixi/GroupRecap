@@ -98,7 +98,7 @@ class MemeOptions:
 
     #: 至少出现这么多次才进候选
     min_count: int = 6
-    #: 归一化后的长度区间（5 字以下交给热词榜，60 字以上基本是接龙长文）
+    #: 短语发现的长度区间；重复整句可保留至 doc_cap，避免截成碎片。
     min_len: int = 5
     max_len: int = 60
     #: A2 阶段最多拼 8 个 token
@@ -570,7 +570,8 @@ def _collect(docs: Sequence[_Doc], candidates: Sequence[str], *, blocked_spans=N
         by_length[len(candidate)].add(candidate)
     lengths = sorted(by_length)
     stats: Dict[str, Dict[str, object]] = {
-        candidate: {"n": 0, "occurrences": 0, "senders": set(), "sender_counts": Counter(), "ts": [], "cover": [], "docHits": 0}
+        candidate: {"n": 0, "occurrences": 0, "senders": set(), "sender_counts": Counter(), "ts": [], "cover": [], "docHits": 0,
+                    "positions": defaultdict(list)}
         for candidate in candidates
     }
     for doc_index, doc in enumerate(docs):
@@ -588,6 +589,7 @@ def _collect(docs: Sequence[_Doc], candidates: Sequence[str], *, blocked_spans=N
                                              for start, end in blocked_spans.get(doc_index, ())):
                         continue
                     entry = stats[gram]
+                    entry["positions"][doc_index].append((i, i + n))
                     entry["occurrences"] += 1
                     if gram not in hit_here:
                         entry["n"] += 1
@@ -599,6 +601,197 @@ def _collect(docs: Sequence[_Doc], candidates: Sequence[str], *, blocked_spans=N
         for gram in hit_here:
             stats[gram]["docHits"] += 1
     return stats
+
+
+def _support_from_positions(docs, text, positions):
+    """Recompute every statistic from surviving message/position evidence."""
+    sender_counts = Counter(docs[index].sender for index in positions)
+    return dict(n=len(positions), occurrences=sum(map(len, positions.values())),
+                senders=set(sender_counts), sender_counts=sender_counts,
+                ts=[docs[index].ts for index in positions], docHits=len(positions),
+                cover=[(len(text) / len(docs[index].norm),
+                        any(end == len(docs[index].norm) for _start, end in spans))
+                       for index, spans in positions.items()], positions=positions)
+
+
+def _expression_ownership(docs, collected, opt, family_documents, family_candidates):
+    """Let complete expressions own only the occurrences they actually cover.
+
+    Longest supported expressions are admitted first. One containing owner
+    removes only its covered positions. Several different expressions may
+    share a reusable trunk: when none owns at least 90% of its messages, that
+    trunk keeps its full support. Such different levels may overlap; internal
+    fragments still belong to their single dominant trunk. The same message
+    may also contain both an owned and an independent occurrence. Rejected
+    expressions cannot swallow another candidate.
+    """
+    owners = defaultdict(list)
+    for family in family_documents:
+        if family["id"] not in family_candidates:
+            continue
+        for records in family["_memberEvidence"].values():
+            for record in records:
+                for start, end in record["spans"]:
+                    owners[record["message"]].append((start, end, family["id"]))
+    retained, absorbed = {}, defaultdict(list)
+    for text in sorted(collected, key=lambda value: (-len(value), value)):
+        positions, covered = {}, defaultdict(dict)
+        for index, spans in collected[text]["positions"].items():
+            independent = []
+            for start, end in spans:
+                covering = {owner for left, right, owner in owners.get(index, ())
+                            if left <= start and end <= right}
+                if covering:
+                    for owner in covering:
+                        covered[owner].setdefault(index, []).append((start, end))
+                else:
+                    independent.append((start, end))
+            if independent:
+                positions[index] = independent
+        original = collected[text]["positions"]
+        dominant = max((len(evidence) for evidence in covered.values()), default=0)
+        shared_trunk = len(covered) > 1 and dominant < .9 * len(original)
+        if shared_trunk:
+            positions = original
+        if len(positions) >= opt.min_count:
+            retained[text] = _support_from_positions(docs, text, positions)
+            retained[text]["shared_trunk"] = shared_trunk
+            for index, spans in positions.items():
+                owners[index].extend((start, end, text) for start, end in spans)
+        for owner, evidence in covered.items():
+            support = _support_from_positions(docs, text, evidence)
+            absorbed[owner].append(dict(text=text, n=support["n"],
+                senders=len(support["senders"]), occurrences=support["occurrences"],
+                first_ts=min(support["ts"]), last_ts=max(support["ts"])))
+    return retained, absorbed
+
+
+def _shared_expression_groups(docs, original, retained, absorbed, *, min_overlap=4):
+    """Fold attested expansions into an already established shared expression.
+
+    Only a trunk discovered from several non-dominant owners can collect
+    expansions. Every observed occurrence of an expansion must contain an
+    actual retained trunk position in the same message. A coincidental trunk
+    elsewhere in that message is insufficient. Counts remain the trunk's
+    existing message union; complete observed bodies are bounded examples,
+    never additional support or an alternative search that broadens it.
+    """
+    def explains(core, core_positions, text, positions):
+        offsets, start = [], 0
+        while (start := text.find(core, start)) >= 0:
+            offsets.append(start)
+            start += 1
+        return bool(offsets) and all(
+            any((left + offset, left + offset + len(core)) in core_positions.get(index, ())
+                for offset in offsets)
+            for index, spans in positions.items() for left, _right in spans)
+
+    seeds = [text for text, entry in retained.items() if entry.get("shared_trunk")]
+    expansions = defaultdict(list)
+    matcher = PhraseMatcher(seeds)
+    for text in original:
+        for core in matcher.matches(text):
+            if text != core:
+                expansions[core].append(text)
+
+    def closed(core):
+        # A shared trunk cannot itself be an internal truncation with an
+        # always-present longer literal. Use original, unpartitioned evidence
+        # here, so independent shorter uses cannot be erased by partial owners.
+        for text in expansions[core]:
+            entry = original[text]
+            if entry["n"] == original[core]["n"]:
+                projected = defaultdict(set)
+                for index, spans in entry["positions"].items():
+                    for left, _right in spans:
+                        start = 0
+                        while (start := text.find(core, start)) >= 0:
+                            projected[index].add((left + start, left + start + len(core)))
+                            start += 1
+                if all(set(spans) <= projected.get(index, set())
+                       for index, spans in original[core]["positions"].items()):
+                    return False
+        return True
+
+    groups = {}
+    trunks = sorted((text for text in seeds if closed(text)),
+                    key=lambda text: (-retained[text]["n"], len(text), text))
+    for core in trunks:
+        if core not in retained:
+            continue
+        core_positions = {index: set(spans) for index, spans in retained[core]["positions"].items()}
+        merged = []
+        for text in expansions[core]:
+            if text not in retained:
+                continue
+            if not explains(core, core_positions, text, original[text]["positions"]):
+                continue
+            support = _support_from_positions(docs, text, original[text]["positions"])
+            evidence = dict(text=text, n=support["n"], senders=len(support["senders"]),
+                            occurrences=support["occurrences"], first_ts=min(support["ts"]),
+                            last_ts=max(support["ts"]))
+            absorbed[core].append(evidence)
+            merged.append(text)
+        if not merged:
+            continue
+        # A window may start before the core and stop inside it. Fold such
+        # truncations only through already verified expansions, never through
+        # mere message co-occurrence or a short shared word elsewhere.
+        verified_spans = defaultdict(list)
+        for text in merged:
+            for index, spans in original[text]["positions"].items():
+                for left, right in spans:
+                    verified_spans[index].extend((left, right, start, end)
+                        for start, end in core_positions.get(index, ())
+                        if left <= start and end <= right)
+        for text in list(retained):
+            if text == core or text in merged:
+                continue
+            if not all(any(low <= left and right <= high
+                           and min(right, core_end) - max(left, core_start) >= min_overlap
+                           for low, high, core_start, core_end in verified_spans.get(index, ()))
+                       for index, spans in original[text]["positions"].items()
+                       for left, right in spans):
+                continue
+            support = original[text]
+            absorbed[core].append(dict(text=text, n=support["n"], senders=len(support["senders"]),
+                occurrences=support["occurrences"], first_ts=min(support["ts"]), last_ts=max(support["ts"])))
+            merged.append(text)
+        # Transfer the folded owners' evidence as a flat union, counting
+        # actual positions once when several expansion windows overlap.
+        evidence_names = {row["text"] for row in absorbed[core]}
+        evidence_names.update(row["text"] for text in merged for row in absorbed[text])
+        evidence_names.discard(core)
+        contexts = defaultdict(set)
+        for index, spans in core_positions.items():
+            contexts[index].update(spans)
+        for text in merged:
+            for index, spans in original[text]["positions"].items():
+                contexts[index].update(spans)
+        flat = []
+        for text in sorted(evidence_names, key=lambda value: (-len(value), value)):
+            if text not in original:
+                continue
+            positions = {index: [span for span in spans
+                                 if any(low <= span[0] and span[1] <= high
+                                        for low, high in contexts.get(index, ()))]
+                         for index, spans in original[text]["positions"].items() if index in contexts}
+            positions = {index: spans for index, spans in positions.items() if spans}
+            if not positions:
+                continue
+            support = _support_from_positions(docs, text, positions)
+            flat.append(dict(text=text, n=support["n"], senders=len(support["senders"]),
+                             occurrences=support["occurrences"], first_ts=min(support["ts"]),
+                             last_ts=max(support["ts"])))
+        absorbed[core] = flat
+        for text in merged:
+            del retained[text]
+        bodies = defaultdict(list)
+        for index in core_positions:
+            bodies[docs[index].norm].append(index)
+        groups[core] = [dict(text=text, count=len(indices))
+                        for text, indices in sorted(bodies.items(), key=lambda row: (-len(row[1]), row[0]))[:24]]
+    return groups
 
 
 def _cohesion(
@@ -848,52 +1041,26 @@ def _run_stage2(
         count = max(len(a1.get(text, ())), a2.get(text, 0))
         if count < opt.min_count or not cjk_ratio_ok(text, opt.min_cjk_ratio):
             continue
-        if not (opt.min_len <= len(text) <= opt.max_len):
+        if len(set(text)) <= 2:
+            continue
+        # Exact repeated messages are complete observations even when longer
+        # than the A2 phrase window. Never turn a long repeated sentence into
+        # an arbitrary max_tokens/max_len fragment.
+        limit = min(opt.doc_cap, 300) if text in a1 else opt.max_len
+        if not (opt.min_len <= len(text) <= limit):
             continue
         candidates[text] = count
 
-    collected = _collect(docs, list(candidates))
-    # A family owns only occurrences inside its exact, complete variants.
-    # Coincidental co-occurrence elsewhere cannot attach an unrelated phrase.
-    family_spans = defaultdict(set)
-    for family in family_documents:
-        if family["id"] in family_candidates:
-            for records in family["_memberEvidence"].values():
-                for record in records:
-                    family_spans[record["message"]].update(record["spans"])
-    absorbed = defaultdict(list)
-    owners_by_text = defaultdict(list)
-    candidate_matcher = PhraseMatcher(collected)
-    for family in family_documents:
-        if family["id"] in family_candidates:
-            matches = set().union(*(candidate_matcher.matches(member["text"]) for member in family["members"]))
-            for text in matches:
-                owners_by_text[text].append(family)
-    independent_rows = _collect(docs, list(owners_by_text), blocked_spans=family_spans)
-    for text, owners in owners_by_text.items():
-        independent = independent_rows[text]
-        if independent["n"] < opt.min_count:
-            for owner in owners:
-                absorbed[owner["id"]].append({"text": text, "n": collected[text]["n"],
-                                              "senders": len(collected[text]["senders"])})
-            del collected[text]
-        else:
-            collected[text] = independent
+    original = _collect(docs, list(candidates))
+    collected, absorbed = _expression_ownership(
+        docs, original, opt, family_documents, family_candidates)
+    shared_groups = _shared_expression_groups(
+        docs, original, collected, absorbed, min_overlap=max(4, opt.min_len))
     token_doc_freq: Counter = Counter()
     for tokens, _doc in tokenized_all:
         for token in set(tokens):
             token_doc_freq[token] += 1
     total_docs = len(docs)
-    #: 字符级倒排索引，只给 _slots 用；见 _slots 里的说明。
-    char_docs: Dict[str, List[int]] = {}
-    for doc_index, doc in enumerate(docs):
-        for char in set(doc.norm):
-            bucket = char_docs.get(char)
-            if bucket is None:
-                char_docs[char] = [doc_index]
-            else:
-                bucket.append(doc_index)
-
     rows: List[MemeCandidate] = []
     for text, entry in collected.items():
         count = int(entry["n"])
@@ -945,7 +1112,16 @@ def _run_stage2(
             verdict = "模板"
             score *= opt.persona_penalty
 
-        left_slots, right_slots = _slots(text, docs, opt, char_docs)
+        # Context slots obey the same surviving evidence as counts and dates.
+        left, right = Counter(), Counter()
+        for index, spans in entry["positions"].items():
+            norm = docs[index].norm
+            for start, end in spans:
+                if start:
+                    left[norm[max(0, start - _SLOT_WINDOW):start]] += 1
+                if end < len(norm):
+                    right[norm[end:end + _SLOT_WINDOW]] += 1
+        left_slots, right_slots = left.most_common(opt.slots_top), right.most_common(opt.slots_top)
         rows.append(
             MemeCandidate(
                 text=text,
@@ -963,7 +1139,7 @@ def _run_stage2(
                 burst_duration_h=burst_duration_h,
                 score=score,
                 verdict=verdict,
-                source="A1" if text in a1 else "A2",
+                source="shared" if text in shared_groups else "A1" if text in a1 else "A2",
                 first_ts=stamps[0],
                 last_ts=stamps[-1],
                 first_text=fmt(stamps[0]),
@@ -974,6 +1150,8 @@ def _run_stage2(
                 right_slots=[(w, c) for w, c in right_slots],
                 occurrences=int(entry["occurrences"]),
                 reuse_episodes=len(bursts),
+                contains=absorbed[text],
+                variants=shared_groups.get(text, []),
             )
         )
 
@@ -985,23 +1163,12 @@ def _run_stage2(
             family["candidateText"] = candidate.text
             rows.append(candidate)
 
-    # ---- 子串抑制：分数降序贪心；被包含的记进 contains，同族只留一个代表
+    # Ownership has already separated complete and independent evidence.
+    # Score ordering must never suppress a genuine independent use merely
+    # because another retained expression contains the same literal string.
     rows.sort(key=lambda r: (-r.score, -len(r.text), r.text))
-    kept: List[MemeCandidate] = []
+    kept: List[MemeCandidate] = rows
     suppressed: List[MemeCandidate] = []
-    for row in rows:
-        host = next(
-            (k for k in kept if row.source != "family" and k.source != "family"
-             and row.text != k.text and (row.text in k.text or k.text in row.text)),
-            None,
-        )
-        if host is None:
-            kept.append(row)
-            continue
-        row.contained_in = host.text
-        if row.text in host.text:
-            host.contains.append({"text": row.text, "n": row.count, "senders": row.senders})
-        suppressed.append(row)
 
     stats: Dict[str, object] = {
         "messages": message_count,
@@ -1012,6 +1179,7 @@ def _run_stage2(
         "candidates": len(candidates),
         "kept": len(kept),
         "suppressed": len(suppressed),
+        "ownedFragments": len(candidates) - len(collected),
         "familyCount": len(family_documents),
         **family_documents.diagnostics,
         "families": [{k: v for k, v in row.items() if not k.startswith("_")}

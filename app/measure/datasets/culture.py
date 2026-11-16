@@ -47,6 +47,52 @@ def candidate_data(candidate):
     return data
 
 
+def _shared_short_aliases(candidates, short, rows):
+    """Absorb only short forms explained by the same observed shared core.
+
+    Both miners have different eligibility rules. A complete raw-message pass
+    must reproduce each support count and every variant position must overlap
+    its core by containment before we join the records. Any scope mismatch or
+    separate occurrence keeps the short candidate independent.
+    """
+    import re
+    from ..toolkit.matching import PhraseMatcher
+
+    shared = [row for row in candidates if row.get('source') == 'shared']
+    proposals = {}
+    for row in short.candidates if short else ():
+        variants = {v['text'] for v in row.get('variants', ())} or {row['text']}
+        hosts = [host for host in shared if row['text'] != host['text'] and all(
+            (term in host['text'] or host['text'] in term)
+            and min(len(term), len(host['text'])) / max(len(term), len(host['text'])) >= .65
+            for term in variants)]
+        if hosts:
+            proposals[row['text']] = (row, variants, min(hosts, key=lambda host: (-host['count'], host['text'])))
+    if not proposals:
+        return set()
+    terms = {term for _row, variants, host in proposals.values() for term in (*variants, host['text'])}
+    matcher = PhraseMatcher(terms)
+    hits, occurrences = defaultdict(set), defaultdict(dict)
+    for index, (_pid, _ts, _length, text, _images) in enumerate(rows):
+        for term in matcher.matches(text):
+            spans = [(match.start(), match.start() + len(term))
+                     for match in re.finditer('(?=' + re.escape(term) + ')', text)]
+            hits[term].add(index)
+            occurrences[term][index] = spans
+    absorbed = set()
+    for name, (row, variants, host) in proposals.items():
+        support = set().union(*(hits[term] for term in variants))
+        core = host['text']
+        if len(support) != row['count'] or len(hits[core]) != host['count']:
+            continue
+        if not all(any((left <= start and end <= right) or (start <= left and right <= end)
+                       for left, right in occurrences[core].get(index, ()))
+                   for term in variants for index, spans in occurrences[term].items() for start, end in spans):
+            continue
+        absorbed.add(name)
+    return absorbed
+
+
 @dataclass(frozen=True, slots=True)
 class CultureDataset:
     mode: str
@@ -73,6 +119,7 @@ class CultureDataset:
             known = {row["text"] for row in candidates + suppressed}
             known.update(fragment["text"] for row in candidates if row.get("source") == "family"
                          for fragment in row.get("contains", ()))
+            known.update(_shared_short_aliases(candidates, short, messages.rows))
             for row in short.candidates if short else ():
                 if row["text"] not in known:
                     temporal = short_evidence.get(row["text"], _empty_short_evidence())

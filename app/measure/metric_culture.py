@@ -1,15 +1,38 @@
-"""Candidate use, verdict membership and repeat/chain summary metrics."""
+"""Candidate use, observed reuse evidence and repeat/chain summary metrics."""
 
 from collections import Counter, defaultdict
+from collections.abc import Mapping
 from .datasets.frozen import freeze
 from .toolkit.matching import PhraseMatcher
 
 
+def _report_evidence(value):
+    """Keep miner diagnostics out of the public evidence contract."""
+    if isinstance(value, Mapping):
+        return {key: _report_evidence(child) for key, child in value.items()
+                if key not in {"verdict", "verdicts", "verdictCounts", "verdict_counts",
+                               "梗", "通用短语", "接龙", "模板", "长尾"}}
+    if isinstance(value, (list, tuple)):
+        return [_report_evidence(child) for child in value]
+    return value
+
+
+def _usage_dimensions(row):
+    variants = {variant["text"] for variant in row.get("variants", ())
+                if variant.get("text") and variant.get("count", 0) > 0}
+    return {
+        "多人使用": row.get("senders", 0) >= 2,
+        "跨日使用": row.get("days", 0) >= 2,
+        "多轮复用": row.get("reuse_episodes", 0) >= 2,
+        "有字面变体": len(variants) >= 2,
+    }
+
+
 def candidate_use(dataset):
-    rows = dataset.candidates
-    shown = [
-        row for row in rows if dataset.mode != "meme" or row.get("verdict") in ("梗", "通用短语")
-    ]
+    # The miners have already applied support and ownership gates. A diagnostic
+    # classification must not silently remove otherwise qualified expressions.
+    rows = [_report_evidence(row) for row in dataset.candidates]
+    shown = rows
     authoritative = getattr(dataset, "usage", {}) or {}
     fallback_phrases = [row["text"] for row in rows
                         if dataset.mode == "numeric" or row["text"] not in authoritative]
@@ -41,23 +64,21 @@ def candidate_use(dataset):
         if valid:
             best[pid] = min(valid, key=lambda row: (-row[1], row[0]))
             personal_top[pid] = [dict(text=text, count=n) for text, n in sorted(valid, key=lambda row: (-row[1], row[0]))[:8]]
-    verdicts = {}
-    verdict_by_text = {row["text"]: row["verdict"] for row in rows if row.get("verdict")}
-    for pid, found in distinct.items():
-        counts = Counter(verdict_by_text[text] for text in found if text in verdict_by_text)
-        if counts:
-            verdicts[pid] = counts
+    evidence = Counter({label: 0 for label in ("多人使用", "跨日使用", "多轮复用", "有字面变体")})
+    for row in rows:
+        evidence.update(label for label, present in _usage_dimensions(row).items() if present)
+    personal_totals = {pid: len(found & allowed) for pid, found in distinct.items()}
     return freeze(
         dict(
             mode=dataset.mode,
             candidates=rows,
             shown=shown,
-            suppressed=dataset.suppressed,
-            stats=dataset.stats,
-            verdicts=dataset.verdicts,
+            suppressed=_report_evidence(dataset.suppressed),
+            stats=_report_evidence(dataset.stats),
+            evidence=evidence,
             best=best,
             personal_top=personal_top,
-            personal_verdicts=verdicts,
+            personal_totals=personal_totals,
             examples=examples,
         )
     )

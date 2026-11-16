@@ -159,3 +159,93 @@ def test_retrieval_index_is_capped_before_postings_are_built(monkeypatch):
     assert scanned == 6
     assert truncated
     assert len(set().union(*signatures.values())) <= 6
+
+
+def test_subtype_templates_share_one_validated_literal_skeleton():
+    # Neither participant names nor the domain vocabulary are special cases.
+    # One subtype varies its group; the other varies its course level.
+    texts = ['青山邀请你参加年度培训甲组初级课程', '白云邀请你参加年度培训乙组初级课程',
+             '红日邀请你参加年度培训丙组初级课程', '青山邀请你参加年度培训乙组进阶课程',
+             '白云邀请你参加年度培训乙组高级课程', '红日邀请你参加年度培训乙组特级课程']
+    families = build_families(_docs(texts * 2))
+    assert len(families) == 1
+    family = families[0]
+    assert family['template'] == '【槽位】邀请你参加年度培训【槽位】课程'
+    assert {member['text'] for member in family['members']} == set(texts)
+    assert family['count'] == 12
+    public = lambda rows: [{key: value for key, value in row.items() if not key.startswith('_')}
+                           for row in rows]
+    assert public(build_families(list(reversed(_docs(texts * 2))))) == public(families)
+
+
+def test_common_skeleton_retrieves_rare_long_and_empty_edge_variants():
+    from app.measure.toolkit.meme_families import family_occurrences
+
+    core = ['青山邀请你参加年度专项培训甲组初级课程', '白云邀请你参加年度专项培训乙组高级课程',
+            '红日邀请你参加年度专项培训丙组特级课程']
+    rare = ['abcdefghi邀请你参加年度专项培训丁组进阶课程', '邀请你参加年度专项培训甲组初级课程']
+    unrelated = '青山邀请你参加户外聚会甲组初级课程'
+    docs = _docs(core * 2 + rare + [unrelated] * 3 + [core[0] + '说明' + rare[1]])
+    families = build_families(docs)
+    family = next(row for row in families if '年度专项培训' in row['template'])
+    assert {member['text'] for member in family['members']} == set(core + rare)
+    assert family['count'] == 9
+    assert family_occurrences(family) == 10
+    # The empty edge variant owns its separate uses, not the same suffix inside
+    # every named variant; message totals remain a union throughout exclusion.
+    assert next(member['count'] for member in family['members'] if member['text'] == rare[1]) == 2
+    mining = SimpleNamespace(family_records=families, stats={})
+    prune_families(mining, {core[0]})
+    retained = next(row for row in mining.family_records if '年度专项培训' in row['template'])
+    assert retained['count'] == 7
+    assert family_occurrences(retained) == 7
+
+
+def test_merge_validates_complete_union_instead_of_similarity_chaining():
+    from app.measure.toolkit.meme_families import _common_signature, _consolidate_structures
+    from collections import defaultdict
+
+    a = '青山参加年度培训活动甲组初级课程'
+    bridge = '白云参加年度培训活动乙组初级课程'
+    c = '白云参加城市游览活动乙组初级课程'
+    first, second = _common_signature((a, bridge)), _common_signature((bridge, c))
+    assert first is not None and second is not None
+    assert _common_signature((a, bridge, c)) is None
+    observed = defaultdict(list)
+    for doc in _docs([a, bridge, c] * 3):
+        observed[doc.norm].append(doc)
+    structures = {(a, bridge): (first, sum(map(len, first))),
+                  (bridge, c): (second, sum(map(len, second)))}
+    merged, _checks, _truncated = _consolidate_structures(structures, observed)
+    assert all(len(members) < 3 for members in merged)
+
+
+def test_family_merge_caps_stop_alignment_work_and_keep_diagnostics(monkeypatch):
+    from collections import defaultdict
+    from app.measure.toolkit import meme_families
+
+    texts = ['青山邀请你参加年度培训甲组初级课程', '白云邀请你参加年度培训乙组高级课程']
+    observed = defaultdict(list)
+    for doc in _docs(texts * 3):
+        observed[doc.norm].append(doc)
+    signature = meme_families._common_signature(tuple(texts))
+    structures = {tuple(texts): (signature, sum(map(len, signature)))}
+    monkeypatch.setattr(meme_families, 'MAX_MERGE_CHECKS', 0)
+    monkeypatch.setattr(meme_families, '_common_signature',
+                        lambda _members: pytest.fail('alignment continued after work cap'))
+    result, checks, truncated = meme_families._consolidate_structures(structures, observed)
+    assert result == structures and checks == 0 and truncated
+    monkeypatch.setattr(meme_families, 'MAX_MERGE_STRUCTURES', 0)
+    result, checks, truncated = meme_families._consolidate_structures(structures, observed)
+    assert result == structures and checks == 0 and truncated
+
+
+def test_build_reports_family_merge_truncation(monkeypatch):
+    from app.measure.toolkit import meme_families
+
+    monkeypatch.setattr(meme_families, 'MAX_MERGE_CHECKS', 0)
+    families = build_families(_docs(['今天我们一起去看天上的星星', '今天我们马上去看天上的星星'] * 3))
+    assert families
+    assert families.diagnostics['familyMergeTruncated']
+    assert families.diagnostics['workTruncated']
+    assert families.diagnostics['familyMergeChecks'] == 0
