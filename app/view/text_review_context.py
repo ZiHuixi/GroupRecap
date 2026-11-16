@@ -9,26 +9,30 @@ from ..ingest.qce import load_export
 from ..ingest.identity import build_identity_index
 from ..ingest.privacy import build_alias_map
 from ..measure.preprocess import Preprocessing
-from ..measure.toolkit.text_clean import URL_RE
+from ..measure.toolkit.text_clean import URL_RE, strip_urls
 
 
 class ReviewSource:
-    def __init__(self, export, settings):
-        self.identity = build_identity_index(export.messages)
+    def __init__(self, export, settings, *, identity=None):
+        self.identity = identity if identity is not None else build_identity_index(export.messages)
         self.preprocessing = Preprocessing(export, self.identity, input_settings=settings)
         self.messages = self.preprocessing.messages({}, {}).kept
         self._segmenters = {}
 
-    def segmenter(self, values_json):
-        if values_json not in self._segmenters:
+    def segmenter(self, values_json, *, domain='word'):
+        if domain not in ('word', 'meme'):
+            raise ValueError('未知文字审核领域')
+        key = domain, values_json
+        if key not in self._segmenters:
             if len(self._segmenters) >= 4:
                 self._segmenters.clear()
-            self._segmenters[values_json] = self.preprocessing.segmenter({}, json.loads(values_json))
-        return self._segmenters[values_json]
+            build = self.preprocessing.baseline_segmenter if domain == 'meme' else self.preprocessing.segmenter
+            self._segmenters[key] = build({}, json.loads(values_json))
+        return self._segmenters[key]
 
 
 @lru_cache(maxsize=2)
-def source(path, stamp, expected_fingerprint, settings_json):
+def _parsed_source(path, stamp, expected_fingerprint):
     # Check the same immutable input as reanalysis. A replacement file must not
     # silently supply unrelated quotations, even when its filename is unchanged.
     digest = hashlib.sha256()
@@ -37,7 +41,14 @@ def source(path, stamp, expected_fingerprint, settings_json):
             digest.update(chunk)
     if 'sha256:' + digest.hexdigest() != expected_fingerprint:
         raise ValueError('原始聊天文件已变化，请重新导入后审核')
-    return ReviewSource(load_export(path), json.loads(settings_json))
+    export = load_export(path)
+    return export, build_identity_index(export.messages)
+
+
+@lru_cache(maxsize=2)
+def source(path, stamp, expected_fingerprint, settings_json):
+    export, identity = _parsed_source(path, stamp, expected_fingerprint)
+    return ReviewSource(export, json.loads(settings_json), identity=identity)
 
 
 def settings_json(settings):
@@ -101,17 +112,19 @@ def _redaction(snapshot, evidence_source):
     return redact, member_name
 
 
-def context(snapshot, evidence_source, word, *, limit=5, offset=0):
+def context(snapshot, evidence_source, word, *, limit=5, offset=0, domain='word'):
+    if domain not in ('word', 'meme'):
+        raise ValueError('未知文字审核领域')
     hide = set(snapshot.get('privacy', {}).get('hide', ()))
-    result = {'analysisId': snapshot['analysisId'], 'word': word, 'available': True,
+    result = {'analysisId': snapshot['analysisId'], 'word': word, 'domain': domain, 'available': True,
               'reason': None, 'totalMatches': 0, 'matchedMessages': 0, 'examples': [], 'hasMore': False}
     if 'excerpts' in hide:
         return dict(result, available=False, reason='本报告在分析时已隐藏聊天原文，无法展示原文例句。请使用保留原文的本地分析进行审核。')
     prep = evidence_source.preprocessing
-    pattern = _terms_pattern(word, prep.input_settings)
+    pattern = _terms_pattern(word, prep.input_settings if domain == 'word' else {})
     redact, member_name = _redaction(snapshot, evidence_source)
-    values = snapshot.get('params', {}).get('word.cloud', {})
-    segmenter = evidence_source.segmenter(settings_json(values))
+    values = snapshot.get('params', {}).get('meme.hot' if domain == 'meme' else 'word.cloud', {})
+    segmenter = evidence_source.segmenter(settings_json(values), domain=domain)
     seen = set()
     distinct = 0
     for index, message in enumerate(evidence_source.messages):
@@ -134,7 +147,7 @@ def context(snapshot, evidence_source, word, *, limit=5, offset=0):
         excerpt = ('…' if start else '') + text[start:end] + ('…' if end < len(text) else '')
         excerpt = redact(excerpt)
         highlights = [{'start': match.start(), 'end': match.end()} for match in _hits(excerpt, pattern)]
-        analysis_text = prep.lexical_text(excerpt)
+        analysis_text = prep.lexical_text(excerpt) if domain == 'word' else strip_urls(excerpt)
         instant = datetime.fromtimestamp(message.timestamp_ms / 1000, timezone(timedelta(hours=8)))
         result['examples'].append({'id': 'message-' + str(index), 'name': member_name(message),
             'time': instant.strftime('%Y-%m-%d' if 'precise_time' in hide else '%Y-%m-%d %H:%M:%S'),

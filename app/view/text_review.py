@@ -4,6 +4,7 @@ import math
 from ..declare.analysis import fingerprint
 
 SOURCES = {'word.cloud', 'word.abbrev', 'word.kaomoji', 'meme.hot', 'meme.numeric', 'word.pairs'}
+REVIEW_WORKFLOW = 'separate-word-and-meme-review-v2'
 
 
 def _number(value):
@@ -95,12 +96,12 @@ def _split_suggestion(word, vocabulary, protected):
 
 
 def review_token(snapshot):
-    return fingerprint({'workflow': 'context-and-segmentation-review', 'analysis': snapshot['analysisId'], 'results': snapshot['results'], 'measures': snapshot['measures'], 'group':snapshot['group'],
+    return fingerprint({'workflow': REVIEW_WORKFLOW, 'analysis': snapshot['analysisId'], 'results': snapshot['results'], 'measures': snapshot['measures'], 'group':snapshot['group'],
                         'settings': snapshot['provenance']['inputSettings']})
 
 
 def candidates(snapshot):
-    """Unify identical spellings without adding overlapping algorithm counts.
+    """Unify identical spellings within each independent review domain.
 
     `count` is a priority/sort hint only. `counts` preserves distinct source
     units; `wordFrequency` is the final non-overlapping cloud/main count when
@@ -115,13 +116,18 @@ def candidates(snapshot):
         if not _number(count) or count <= 0:
             return
         extra = extra if isinstance(extra, dict) else {}
-        row = found.setdefault(word, {'word': word, 'count': 0, 'sources': [], 'counts': {},
+        domain = 'meme' if source.startswith('meme.') else 'word'
+        row = found.setdefault((domain, word), {'domain': domain, 'word': word, 'count': 0, 'sources': [], 'counts': {},
                                      'classifications': [], 'reasons': [], 'warnings': [],
                                      'evidence': [], 'suggestions': []})
         row['count'] = max(row['count'], count)
         row['counts'][source] = max(row['counts'].get(source, 0), count)
         if source not in row['sources']:
             row['sources'].append(source)
+        if domain == 'meme':
+            verdict = extra.get('verdict')
+            if isinstance(verdict, str) and verdict.strip():
+                _append_unique(row['classifications'], verdict.strip())
         if source.startswith('word.cloud::'):
             reason, label = '分词词频候选；请核对是否为完整词、无效词或群内专有写法。', '分词观察次数'
         elif source.startswith('word.pairs::'):
@@ -130,9 +136,6 @@ def candidates(snapshot):
             reason, label = '来自挖梗候选池，包含尚未展示或被子串抑制的候选；不等于已经确认为梗。', '候选消息出现次数'
         elif source.startswith('meme.hot::'):
             reason, label = '热门短语候选；具体类别由固定度、复用人数、时间分布和接龙特征判定。', '热门短语候选出现次数'
-            verdict = extra.get('verdict')
-            if isinstance(verdict, str) and verdict.strip():
-                _append_unique(row['classifications'], verdict.strip())
         elif source.startswith('meme.'):
             reason, label = '文本挖掘候选；高频与算法判定不能代替群内语义审核。', '候选消息出现次数'
         elif source.startswith('word.abbrev::'):
@@ -164,24 +167,25 @@ def candidates(snapshot):
                     for candidate in measure.get('facts', {}).get(pool, []):
                         add(candidate.get('text'), candidate.get('count', 0), source + '::' + pool, candidate)
     vocabulary = {}
-    for word, row in found.items():
+    for (domain, word), row in found.items():
         row['wordFrequency'] = row['counts'].get('word.cloud::main')
         row['deduplicatedWordFrequency'] = row['counts'].get('word.cloud::dedup')
         observations = [(count, source) for source, count in row['counts'].items() if source.startswith('word.cloud::')]
-        if observations:
+        if domain == 'word' and observations:
             vocabulary[word] = max(observations)
     settings = snapshot.get('provenance', {}).get('inputSettings', {})
     protected = set(settings.get('mergedWords', {}).values()) | set(settings.get('joinedWords', ()))
     explicitly_split = set(settings.get('splitWords', {}))
-    for word, row in found.items():
+    for (domain, word), row in found.items():
         if word in explicitly_split or word in protected:
             row['suggestions'] = [suggestion for suggestion in row['suggestions'] if suggestion['action'] != 'join']
         if row['count'] < 5:
             row['warnings'].append('当前可见来源最多仅观察到 %s 次，样本较少，建议保守判断。' % row['count'])
         if len(row['counts']) > 1:
-            row['warnings'].append('最终词频、去复读词频、相邻词组与梗候选分别计数，不能相加或直接相减；梗命中不代表已被识别为完整词。')
-        if word not in explicitly_split and not any(suggestion['action'] == 'join' for suggestion in row['suggestions']):
+            row['warnings'].append('词频、去复读词频与相邻词组分别计数，不能相加或直接相减。' if domain == 'word'
+                                   else '展示候选和各候选池的观察可能重叠，不能累加；梗命中不代表已被识别为完整词。')
+        if domain == 'word' and word not in explicitly_split and not any(suggestion['action'] == 'join' for suggestion in row['suggestions']):
             suggestion = _split_suggestion(word, vocabulary, protected)
             if suggestion:
                 row['suggestions'].append(suggestion)
-    return sorted(found.values(), key=lambda row: (-row['count'], row['word']))
+    return sorted(found.values(), key=lambda row: (-row['count'], row['word'], row['domain']))

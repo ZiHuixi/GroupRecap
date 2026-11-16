@@ -76,6 +76,32 @@ def test_human_boundary_choices_are_not_suggested_again_or_reversed():
         assert not row['suggestions']
 
 
+def test_same_spelling_meme_never_inherits_word_boundary_suggestions():
+    data = snapshot(words={'住了摸鱼中': 6, '住了': 20, '摸鱼中': 10}, pairs=[
+        (24, dict(a='终末', b='地上', ab='终末地上', pmi=6, score=5))])
+    data['measures']['meme.hot'] = {'main': {'subject': 'group', 'rows': {
+        '住了摸鱼中': {'v': 60, 'x': {'verdict': '模板'}},
+        '终末地上': {'v': 80, 'x': {'verdict': '梗'}},
+    }}}
+    rows = {(row['domain'], row['word']): row for row in candidates(data)}
+    assert rows['word', '住了摸鱼中']['suggestions'][0]['action'] == 'split'
+    assert rows['word', '终末地上']['suggestions'][0]['action'] == 'join'
+    for word in ('住了摸鱼中', '终末地上'):
+        assert rows['meme', word]['suggestions'] == []
+        assert rows['meme', word]['classifications']
+        assert rows['meme', word]['evidence']
+        assert all(entry['source'].startswith('meme.') for entry in rows['meme', word]['evidence'])
+
+
+def test_meme_components_cannot_manufacture_split_evidence_for_a_word():
+    data = snapshot(words={'住了摸鱼中': 6})
+    data['measures']['meme.hot'] = {'main': {'subject': 'group', 'rows': {
+        '住了': {'v': 20}, '摸鱼中': {'v': 10},
+    }}}
+    rows = candidates(data)
+    assert not any(row['suggestions'] for row in rows)
+
+
 def test_nonfinite_observations_do_not_reach_json_output():
     rows = candidates(snapshot(words={'有效': 2, '无穷': math.inf, '非法': math.nan, '布尔': True}))
     assert [row['word'] for row in rows] == ['有效']

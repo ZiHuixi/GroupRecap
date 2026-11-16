@@ -36,13 +36,17 @@ def test_merges_keep_english_boundaries_and_private_dictionary(tmp_path):
     assert segmenter.cut(prep.lexical_text(original.text)).count('喵星人') == 3
 
 
-def test_merged_word_and_culture_use_counts_stay_aligned(tmp_path):
+def test_merged_words_change_word_counts_without_changing_meme_inputs(tmp_path):
     texts = ['猫猫 猫咪 666' for _ in range(18)]
     analysis = session(tmp_path, texts, {'mergedWords': {'猫猫': '喵星人', '猫咪': '喵星人'}, 'excludedWords': ['666']})
     result = analysis.run('merged', item_ids=['word.cloud', 'word.habit', 'meme.numeric', 'meme.shortStats', 'meme.hot'])
     assert not analysis.engine.errors
-    assert '猫猫' not in str(result['measures']) and '猫咪' not in str(result['measures'])
-    assert '666' not in result['measures']['meme.numeric']['main']['rows']
+    word_outputs = {key: value for key, value in result['measures'].items() if key.startswith('word.')}
+    assert '猫猫' not in str(word_outputs) and '猫咪' not in str(word_outputs)
+    numeric = result['measures']['meme.numeric']['main']['rows']['666']
+    assert numeric['v'] == 18
+    assert numeric['x']['samples'] == [texts[0]]
+    assert '喵星人' not in str({key: value for key, value in result['measures'].items() if key.startswith('meme.')})
     words = result['measures']['word.cloud']['main']['rows']
     assert words['喵星人']['v'] == 36
     assert result['group']['totalMessages'] == 18

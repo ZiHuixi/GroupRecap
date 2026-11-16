@@ -26,7 +26,7 @@ def main():
     import hashlib
     snapshot['provenance']['inputFingerprint']='sha256:'+hashlib.sha256(source.read_bytes()).hexdigest()
     joined = next(row['word'] for row in candidates(snapshot)
-                  if any(suggestion['action']=='join' for suggestion in row['suggestions']))
+                  if row['domain']=='word' and any(suggestion['action']=='join' for suggestion in row['suggestions']))
     with tempfile.TemporaryDirectory(prefix='review-browser-',dir=ROOT/'tools/out') as directory:
         app=create_app(directory)
         analysis_store.publish(app.state.paths.analyses,snapshot)
@@ -74,16 +74,30 @@ def main():
                 assert page.locator('.preview-result .token').all_text_contents()[-2:] != ['南京市','b站']
                 assert '南京市' not in page.locator('.preview-result .token').all_text_contents()
                 page.screenshot(path=str(ROOT/'tools/out/text-review-rules.png'),full_page=True)
+                page.get_by_role('tab',name='梗候选审核',exact=False).click()
+                page.get_by_label('要查看原文的词语',exact=True).fill(joined)
+                page.get_by_role('button',name='查原文',exact=True).click()
+                expect(page.locator('.audit-detail h2')).to_have_text(joined)
+                expect(editor.get_by_label('本候选处理',exact=True)).to_have_value('keep')
+                assert page.locator('.draft-preview,.suggestion-details,.example-card .token-line').count()==0
+                editor.get_by_label('本候选处理',exact=True).select_option('excludeMeme')
+                editor.get_by_role('button',name='加入待应用规则',exact=True).click()
+                expect(page.locator('.saved-rule')).to_have_count(5)
+                page.get_by_role('tab',name='词语审核',exact=False).click()
+                expect(editor.get_by_label('本词处理',exact=True)).to_have_value('join')
                 expect(page.get_by_role('button',name='确认审计，继续 →')).to_be_disabled()
                 page.get_by_role('button',name='应用规则并重新分析',exact=True).click()
                 page.wait_for_url('**/#/audit/20*',timeout=120000)
-                expect(page.locator('.saved-rule')).to_have_count(4,timeout=30000)
+                expect(page.locator('.saved-rule')).to_have_count(5,timeout=30000)
                 next_id=page.url.split('/audit/')[-1]
                 saved=page.request.get(f'http://127.0.0.1:{port}/api/analysis/{next_id}/text-review').json()
                 assert saved['joinedWords']==[joined] and saved['splitWords']=={'南京市':['南京','市']}
                 assert saved['mergedWords']=={'b站':'哔哩哔哩'} and saved['excludedWords']==['debugsource']
+                assert saved['excludedMemes']==[joined]
+                assert all(row['domain'] in ('word','meme') for row in saved['candidates'])
+                assert all(not row['suggestions'] for row in saved['candidates'] if row['domain']=='meme')
                 assert not saved['confirmed']
-                page.get_by_role('checkbox',name='我已对照原文检查词语与梗，确认可以继续').check()
+                page.get_by_role('checkbox',name='我已分别检查词语与梗候选两套结果，确认可以继续').check()
                 page.get_by_role('button',name='确认审计，继续 →',exact=True).click()
                 expect(page.locator('iframe.pe-frame.is-front')).to_be_visible(timeout=30000)
                 page.get_by_role('button',name='分享隐私',exact=True).click()

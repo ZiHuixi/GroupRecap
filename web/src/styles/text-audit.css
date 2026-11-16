@@ -1,4 +1,11 @@
 .audit-page{max-width:1360px;padding-block:36px 24px;display:grid;gap:22px}
+.audit-domain-tabs{display:flex;border-bottom:1px solid var(--border);gap:22px}
+.audit-domain-tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:10px 2px 13px;cursor:pointer;font-size:14px;color:var(--muted)}
+.audit-domain-tabs button[aria-selected=true]{color:var(--fg);border-bottom-color:var(--fg);font-weight:600}
+.audit-domain-tabs button small{font-size:10px;margin-left:8px;color:var(--muted)}
+.audit-domain-tabs button:disabled{cursor:default;opacity:.5}
+.audit-domain-note{font-size:12px;line-height:1.9;color:var(--muted);margin-top:-12px}
+.rule-type small{display:block;font-size:9px;color:#9299a6;margin-bottom:3px}
 .audit-header{display:flex;justify-content:space-between;align-items:flex-start;gap:24px}
 .audit-header h1{font-size:clamp(25px,3vw,36px);letter-spacing:-.045em;line-height:1.3;margin:14px 0 12px}
 .audit-header .muted{max-width:780px;font-size:14px;line-height:1.8}

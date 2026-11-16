@@ -845,15 +845,16 @@ def get_review_rows(request: Request, analysis_id: str, source: str, q: str = Qu
 
 @router.post("/{analysis_id}/review/corrections")
 async def apply_review_corrections(request: Request, analysis_id: str, body: dict = Body(...)):
-    if set(body) - {"excludeMembers", "excludeWords"}:
+    if set(body) - {"excludeMembers", "excludeWords", "excludeMemes"}:
         raise HTTPException(400, "未知的校对操作")
     snapshot = _load(request, analysis_id)
     members, words = body.get("excludeMembers", []), body.get("excludeWords", [])
+    memes = body.get("excludeMemes", [])
     roster_ids = {row["pid"] for row in snapshot["roster"]}
     if not isinstance(members, list) or any(not isinstance(pid, str) or pid not in roster_ids for pid in members):
         raise HTTPException(400, "只能排除当前报告中的成员")
     try:
-        normalize_settings({"excludedWords": words})
+        normalize_settings({"excludedWords": words, "excludedMemes": memes})
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
     operational = _operational_snapshot(request, snapshot)
@@ -866,6 +867,8 @@ async def apply_review_corrections(request: Request, analysis_id: str, body: dic
             *settings.get("filters", {}).get("exclude_uins", []), *members]))}
     if words:
         changes["excludedWords"] = list(dict.fromkeys([*settings.get("excludedWords", []), *words]))
+    if memes:
+        changes["excludedMemes"] = list(dict.fromkeys([*settings.get("excludedMemes", []), *memes]))
     if not changes:
         raise HTTPException(400, "没有待应用的修正")
     return await reanalyze(request, analysis_id, {"changes": {}, "inputSettings": changes})
@@ -907,18 +910,20 @@ def text_review(request: Request, analysis_id: str):
     settings = snapshot["provenance"]["inputSettings"]
     return {"analysisId": analysis_id, "token": token, "confirmed": saved.get("token") == token,
             "candidates": candidates(snapshot), "excludedWords": settings.get("excludedWords", []),
+            "excludedMemes": settings.get("excludedMemes", []),
             "mergedWords": settings.get("mergedWords", {}), "joinedWords": settings.get("joinedWords", []),
             "splitWords": settings.get("splitWords", {})}
 
 
 @router.get("/{analysis_id}/text-review/context")
 def text_review_context(request: Request, analysis_id: str, word: str = Query(..., min_length=1, max_length=120),
+                        domain: str = Query("word", pattern="^(word|meme)$"),
                         limit: int = Query(5, ge=1, le=20), offset: int = Query(0, ge=0, le=10000)):
     from ..view.text_review_context import source, context, settings_json
     snapshot = _load(request, analysis_id)
     if not word.strip():
         raise HTTPException(400, "请选择需要查看的词语")
-    empty = {"analysisId": analysis_id, "word": word, "available": False, "totalMatches": 0,
+    empty = {"analysisId": analysis_id, "word": word, "domain": domain, "available": False, "totalMatches": 0,
              "matchedMessages": 0, "examples": [], "hasMore": False}
     if "excerpts" in snapshot.get("privacy", {}).get("hide", []):
         return dict(empty, reason="分析阶段已隐藏原文。请使用保留原文的本地分析进行审核。")
@@ -932,7 +937,7 @@ def text_review_context(request: Request, analysis_id: str, word: str = Query(..
     except (OSError, ValueError) as error:
         reason = "找不到原始聊天文件，请重新导入以查看例句" if isinstance(error, OSError) else str(error)
         return dict(empty, reason=reason)
-    return context(snapshot, evidence_source, word.strip(), limit=limit, offset=offset)
+    return context(snapshot, evidence_source, word.strip(), domain=domain, limit=limit, offset=offset)
 
 
 @router.post("/{analysis_id}/text-review/preview")
@@ -972,12 +977,13 @@ def confirm_text_review(request: Request, analysis_id: str, body: dict = Body(..
 async def apply_text_review(request: Request, analysis_id: str, body: dict = Body(...)):
     from ..view.text_review import review_token
     snapshot = _load(request, analysis_id)
-    fields = {"excludedWords": [], "mergedWords": {}, "joinedWords": [], "splitWords": {}}
+    fields = {"excludedWords", "mergedWords", "joinedWords", "splitWords", "excludedMemes"}
     if set(body) - {"token", *fields}:
         raise HTTPException(400, "未知文字审计设置")
     if body.get("token") != review_token(snapshot):
         raise HTTPException(409, "分析结果已变化，请重新检查文字审计")
-    settings = {key: body.get(key, default) for key, default in fields.items()}
+    # A submission from either domain must preserve rules in the other domain.
+    settings = {key: body[key] for key in fields if key in body}
     try:
         normalize_settings(settings)
     except ValueError as error:
