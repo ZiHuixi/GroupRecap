@@ -77,6 +77,8 @@ class CultureDataset:
                                  reuse_episodes=temporal["reuse_episodes"],
                                  days=temporal["days"], top_share=temporal["top_share"],
                                  burst_share=temporal["burst_share"])
+                    if row.get("variants"):
+                        extra["variants"] = list(row["variants"])
                     for target, source in (("frame_share", "frameShare"), ("frame", "frame"),
                                            ("in_dict", "inDict"), ("link_ratio", "linkRatio")):
                         value = row.get(target, row.get(source))
@@ -99,7 +101,8 @@ class CultureDataset:
                     ),
                     **(short_evidence.get(c.text, _empty_short_evidence()) if mode == "short" else {}),
                     **({"frame_share": c.frame_share, "frame": c.frame, "link_ratio": c.link_ratio,
-                        "in_dict": c.in_dict} if mode == "short" else {}),
+                        "in_dict": c.in_dict, "variants": list(getattr(c, "variants", ())) }
+                       if mode == "short" else {}),
                 )
                 for c in mining.items
             ]

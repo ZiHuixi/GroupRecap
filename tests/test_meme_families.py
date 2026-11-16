@@ -2,6 +2,7 @@ from types import SimpleNamespace
 
 from app.measure.toolkit.meme_families import build_families, prune_families
 from app.measure.toolkit.memes import MemeOptions, _collect, _stage_a2
+from app.measure.toolkit.segment import Segmenter
 from app.measure.toolkit.shortmeme import ShortMemeOptions, mine_short_memes
 
 
@@ -102,3 +103,60 @@ def test_short_temporal_evidence_uses_only_admitted_token_spans():
     assert result.candidate_usage["固定短语"] == {"member-%d" % index: 3 for index in range(4)}
     assert evidence["days"] == 3
     assert evidence["reuse_episodes"] == 3
+
+
+def test_short_expression_variants_are_aggregated_before_frequency_and_temporal_gates():
+    texts, tokens, senders, links, stamps = [], [], [], [], []
+    base = 1_800_000_000_000
+    for index in range(12):
+        if index < 6:
+            texts.append("笑死")
+            tokens.append(("笑", "死"))
+        elif index < 10:
+            texts.append("笑死了")
+            tokens.append(("笑", "死了"))
+        else:
+            # Both spellings occur in one message, but support must count once.
+            texts.append("笑死笑死了")
+            tokens.append(("笑", "死", "笑", "死了"))
+        senders.append("member-%d" % index)
+        links.append(False)
+        stamps.append(base + (index // 4) * 86_400_000 + index * 1000)
+    result = mine_short_memes(
+        texts, tokens, senders, links, timestamps_per_text=stamps,
+        options=ShortMemeOptions(min_freq=10, min_occ=10, min_senders=4,
+                                 min_frame_share=0, max_link_ratio=1),
+    )
+    assert len(result.items) == 1
+    item = result.items[0]
+    assert item.text == "笑死"
+    assert item.occ == 12
+    assert item.senders == 12
+    assert {row["text"] for row in item.variants} == {"笑死", "笑死了"}
+    assert result.candidate_usage[item.text] == {"member-%d" % index: 1 for index in range(12)}
+    assert result.temporal_evidence[item.text]["days"] == 3
+
+
+def test_single_character_fragments_are_not_short_expression_candidates():
+    result = mine_short_memes(
+        ["笑", "笑", "笑", "笑"], [("笑",)] * 4,
+        ["a", "b", "c", "d"], [False] * 4,
+        options=ShortMemeOptions(min_freq=1, min_occ=1, min_senders=1,
+                                 min_frame_share=0, max_link_ratio=1),
+    )
+    assert result.items == []
+
+
+def test_default_span_captures_real_tokenizer_variants_of_laughing_expression():
+    segmenter = Segmenter()
+    texts = ["笑死"] * 4 + ["笑死我"] * 2 + ["笑死我了"] * 6
+    tokens = [segmenter.cut(text) for text in texts]
+    result = mine_short_memes(
+        texts, tokens, ["member-%d" % i for i in range(12)], [False] * 12,
+        options=ShortMemeOptions(min_freq=10, min_occ=10, min_senders=4,
+                                 min_frame_share=0, max_link_ratio=1),
+    )
+    assert len(result.items) == 1
+    item = result.items[0]
+    assert item.occ == 12
+    assert {row["text"] for row in item.variants} == {"笑死", "笑死我", "笑死我了"}

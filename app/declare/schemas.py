@@ -94,6 +94,7 @@ MEME_CANDIDATE = obj(
     frame=TEXT,
     in_dict=BOOLEAN,
     link_ratio=NUMBER,
+    variants=seq(obj(text=TEXT, count=INTEGER)),
 )
 MEME_FAMILY = obj(
     id=TEXT, template=TEXT, members=seq(obj(text=TEXT, count=INTEGER)),
