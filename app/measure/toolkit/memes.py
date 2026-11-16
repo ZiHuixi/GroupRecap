@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from .text_clean import strip_urls
-from .meme_families import build_families, union_records, family_occurrences
+from .meme_families import MAX_BODY_LEN, build_families, union_records, family_occurrences
 from .matching import PhraseMatcher
 
 # ------------------------------------------------------------------ 正则与常量
@@ -1205,7 +1205,10 @@ def _family_candidate(family, opt, fmt=None):
     if family["count"] < opt.min_count:
         return None
     members = family["members"]
-    if any(not opt.min_len <= len(member["text"]) <= opt.max_len for member in members):
+    # A validated long-copy family describes complete observed bodies, just
+    # like A1. The phrase-discovery window must not truncate those bodies.
+    limit = min(opt.doc_cap, MAX_BODY_LEN) if all(len(member["text"]) > 60 for member in members) else opt.max_len
+    if any(not opt.min_len <= len(member["text"]) <= limit for member in members):
         return None
     if any(not cjk_ratio_ok(member["text"], opt.min_cjk_ratio) for member in members):
         return None

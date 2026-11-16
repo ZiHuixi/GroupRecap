@@ -130,3 +130,25 @@ def test_review_token_invalidates_confirmation_from_combined_workflow():
                        'results': {}, 'measures': {}, 'group': {}, 'settings': {}})
     assert review_token(snapshot) != old
     assert REVIEW_WORKFLOW == 'separate-word-and-meme-review-v2'
+
+
+def test_recap_stopword_evidence_uses_existing_resources_without_filtering_candidates():
+    snapshot = {'measures': {'meme.hot': {'main': measure({
+        '主要': {'v': 20}, '事情': {'v': 15}, '事情研究所': {'v': 5},
+    })}, 'word.cloud': {'main': measure({'主要': {'v': 30}})}}}
+    rows = {(row['domain'], row['word']): row for row in candidates(snapshot)}
+    assert len(rows) == 4
+    assert all(any(item['kind'] == 'review_stopword' for item in rows['meme', word]['evidence'])
+               for word in ('主要', '事情'))
+    assert not any(item['kind'] == 'review_stopword' for item in rows['meme', '事情研究所']['evidence'])
+    assert not any(item['kind'] == 'review_stopword' for item in rows['word', '主要']['evidence'])
+    assert rows['meme', '主要']['counts'] == {'meme.hot::main': 20}
+
+
+def test_long_expression_is_reviewable_without_relaxing_word_length_limit():
+    long_text = '长' * 152
+    snapshot = {'measures': {'meme.hot': {'main': measure({long_text: {'v': 7}})},
+                            'word.cloud': {'main': measure({long_text: {'v': 20}})}}}
+    rows = candidates(snapshot)
+    assert len(rows) == 1
+    assert rows[0]['domain'] == 'meme' and rows[0]['word'] == long_text

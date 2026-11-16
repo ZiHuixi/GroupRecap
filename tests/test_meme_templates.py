@@ -249,3 +249,80 @@ def test_build_reports_family_merge_truncation(monkeypatch):
     assert families.diagnostics['familyMergeTruncated']
     assert families.diagnostics['workTruncated']
     assert families.diagnostics['familyMergeChecks'] == 0
+
+
+def _long_copy_variants():
+    # The body has internal insertions/replacements as well as an optional
+    # closing paragraph. No arbitrary token window contains the complete copy.
+    first = '我们约好下次休息一起乘坐清晨第一班列车去远处看看从未见过的景色'
+    second = '还要带上相机记录沿途每一处美丽风景'
+    third = '最后记得给留在家中的朋友寄一张明信片'
+    ending = ('如果路上忽然下雨就找一间安静的小店坐一会等天气晴朗再继续出发'
+              '晚上回到住处以后整理照片把这次旅行的故事写下来慢慢分享给大家')
+    return [
+        '你们已经准备好了' + first + second + '顺路' + third + ending,
+        '你们明天就要出发了' + first + second + '记住' + third + ending,
+        '今天终于出发了' + first + '朋友' + second + '请务必' + third + '早点回来',
+        '明天终于出发了' + first + '朋友' + second + '请务必' + third + '早点回来',
+        '下个月大家一起出发了' + first + second + '顺路' + third + ending,
+    ]
+
+
+def test_long_copy_bodies_merge_complete_variants_and_rare_closing_expansions():
+    variants = _long_copy_variants()
+    texts = variants[:4] * 3 + variants[4:]
+    result = _mine(texts)
+    whole = next(row for row in result.candidates if row.source == 'family')
+    assert whole.count == whole.occurrences == 13
+    assert whole.senders == 4
+    assert whole.days == whole.reuse_episodes == 13
+    assert {row['text'] for row in whole.variants} == set(variants)
+    assert sum(result.candidate_usage[whole.text].values()) == 13
+    assert all(len(row.text) > 60 for row in result.candidates + result.suppressed)
+    public = lambda rows: [{key: value for key, value in row.items() if not key.startswith('_')}
+                           for row in rows]
+    assert public(build_families(_docs(texts))) == public(build_families(list(reversed(_docs(texts)))))
+
+
+def test_long_copy_owns_only_its_spans_and_preserves_independent_phrase_evidence():
+    variants = _long_copy_variants()
+    fragment = '寄一张明信片'
+    extended = [variants[index % 4] + '甲乙丙丁戊己'[index] * 100 + fragment
+                for index in range(6)]
+    result = _mine(variants[:4] * 3 + extended + [fragment] * 6)
+    whole = next(row for row in result.candidates if row.source == 'family')
+    independent = next(row for row in result.candidates if row.text == fragment)
+    assert whole.count == whole.occurrences == 18
+    assert independent.count == independent.occurrences == 12
+    assert independent.first_ts == 1_800_000_000_000 + 12 * 86_400_000
+    assert sum(result.candidate_usage[independent.text].values()) == 12
+
+
+def test_long_copy_requires_substantial_shared_body_and_bounded_internal_gaps():
+    common = '我们约好下次休息一起乘坐清晨第一班列车去远处看看从未见过的景色'
+    # A common opening cannot unify mostly unrelated long posts.
+    unrelated = [common + '甲' * 100, common + '乙' * 100]
+    assert not build_families(_docs(unrelated * 3))
+    suffix = '还要带上相机记录沿途每一处美丽风景最后记得给朋友寄一张明信片'
+    distant = [common + '甲' * 12 + suffix, common + '乙' * 12 + suffix]
+    assert not build_families(_docs(distant * 3))
+    assert not build_families(_docs([text + '甲' * 300 for text in _long_copy_variants()] * 2))
+
+
+def test_long_copy_family_cannot_merge_through_a_similarity_bridge():
+    from app.measure.toolkit.meme_families import _common_signature, _consolidate_structures
+
+    prefix = '我们约好下次休息一起乘坐清晨第一班列车去远处看看从未见过的景色'
+    middle = '还要带上相机记录沿途每一处美丽风景最后记得给朋友寄一张明信片'
+    suffix = '晚上回到住处以后整理照片把这次旅行的故事写下来慢慢分享给大家'
+    prefix = prefix[:30]
+    middle += '一起分享旅途中的新鲜见闻'
+    a, bridge, c = prefix + middle, prefix + middle + suffix, middle + suffix
+    assert _common_signature((a, bridge, c)) is None
+    first, second = _common_signature((a, bridge)), _common_signature((bridge, c))
+    assert first and second
+    observed = {text: [object()] * 3 for text in (a, bridge, c)}
+    structures = {(a, bridge): (first, sum(map(len, first))),
+                  (bridge, c): (second, sum(map(len, second)))}
+    merged, _checks, _truncated = _consolidate_structures(structures, observed)
+    assert all(len(members) < 3 for members in merged)

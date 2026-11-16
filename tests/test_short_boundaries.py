@@ -132,3 +132,50 @@ def test_two_completed_sources_share_positions_without_sharing_support():
     counts = {row.text: row.occ for row in kept}
     assert counts == {'云海星': 6, '云海星光': 14}
     assert set(support['云海星']).isdisjoint(support['云海星光'])
+
+
+def test_major_fixed_branch_owns_only_its_positions_and_keeps_independent_remainder():
+    surroundings = ['春天', '夏日', '秋风', '冬雪', '星光', '月色', '小河', '森林',
+                    '白云', '山谷', '清晨', '深夜', '晴空', '细雨', '远山', '绿草',
+                    '飞鸟', '长夜', '晨曦', '晚霞']
+    tokens = [[outside, '云', '海', '星', '，'] for outside in surroundings]
+    tokens += [['海', '星', '，']] * 12
+    result = mine(tokens)
+    items = {item.text: item for item in result.items}
+    assert items['云海星'].occ == 20
+    assert items['海星'].occ == 12
+    assert items['云海星'].boundary_completion == {
+        'source': '海星', 'left': '云', 'right': '', 'share': .625,
+    }
+    assert sum(result.candidate_usage['云海星'].values()) == 20
+    assert sum(result.candidate_usage['海星'].values()) == 12
+
+
+def test_ascii_continuation_is_not_a_natural_boundary_for_short_completion():
+    from types import SimpleNamespace
+    from app.measure.toolkit.shortmeme import _complete_boundaries
+
+    items = [SimpleNamespace(text='海星', variants=[{'text': '海星', 'count': 12}], occ=12)]
+    assert not _complete_boundaries(items, [['海', '星', 'abcde', '，']] * 12,
+                                    ShortMemeOptions(), {})
+    assert items == []
+
+
+def test_fixed_branch_must_have_its_own_sender_and_link_eligibility():
+    from app.measure.toolkit.shortmeme import ShortMeme, _complete_boundaries
+
+    def item():
+        return ShortMeme('海星', 32, 4, .5, '云◇', False, 0, 0.,
+                         variants=[{'text': '海星', 'count': 32}])
+
+    tokens = [[prefix, '云', '海', '星', '，'] for prefix in
+              ['春天', '夏日', '秋风', '冬雪', '星光', '月色', '小河', '森林', '白云', '山谷'] * 2]
+    tokens += [['海', '星', '，']] * 12
+    senders = ['solo'] * 20 + ['member%d' % (i % 4) for i in range(12)]
+    items = [item()]
+    assert not _complete_boundaries(items, tokens, ShortMemeOptions(), {}, sender_keys=senders)
+    assert len(items) == 1 and items[0].text == '海星'
+    items = [item()]
+    assert not _complete_boundaries(items, tokens, ShortMemeOptions(), {},
+                                    has_link=[True] * 20 + [False] * 12)
+    assert len(items) == 1 and items[0].text == '海星'

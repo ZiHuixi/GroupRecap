@@ -918,10 +918,14 @@ def text_review(request: Request, analysis_id: str):
 
 
 @router.get("/{analysis_id}/text-review/context")
-def text_review_context(request: Request, analysis_id: str, word: str = Query(..., min_length=1, max_length=120),
+def text_review_context(request: Request, analysis_id: str, word: str = Query(..., min_length=1, max_length=1000),
                         domain: str = Query("word", pattern="^(word|meme)$"),
                         limit: int = Query(5, ge=1, le=20), offset: int = Query(0, ge=0, le=10000),
                         stream: bool = Query(False)):
+    # Complete repeated bodies can exceed a lexical query's limit. Keep the
+    # word-domain bound while allowing saved expression representatives.
+    if domain == "word" and len(word) > 120:
+        raise HTTPException(422, "词语查询不能超过 120 个字符")
     snapshot = _load(request, analysis_id)
     if not word.strip():
         raise HTTPException(400, "请选择需要查看的词语")

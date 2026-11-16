@@ -16,7 +16,7 @@ export function ruleRows(rules:Rules):RuleRow[]{return [
 export function parseRule(row:RuleRow):RuleRow{
   const word=row.word.trim(),value=row.value.trim()
   if(!word)throw new Error('请填写要处理的词语或连续原文。')
-  if(Array.from(word).length>120||Array.from(value).length>120&&row.kind==='merge')throw new Error('词语最多 120 个字符。')
+  if(Array.from(word).length>(row.kind==='excludeMeme'?1000:120)||Array.from(value).length>120&&row.kind==='merge')throw new Error(row.kind==='excludeMeme'?'表达候选最多 1000 个字符。':'词语最多 120 个字符。')
   if(row.kind==='split'){
     const parts=splitParts(value.replaceAll('/', ' '))
     if(parts.length<2)throw new Error('请用空格、逗号或 / 分隔至少两个词。')

@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Mapping, Optional, Sequence
 
 from app.measure.toolkit.segment import is_junk_token
@@ -216,17 +216,19 @@ def _neighbor_chars(tokens, start, end, limit=4):
         right += token
         if len(right) >= limit:
             break
-    left_match = re.search(r"[\u4e00-\u9fff]{1,%d}$" % limit, left)
-    right_match = re.match(r"[\u4e00-\u9fff]{1,%d}" % limit, right)
+    left_match = re.search(r"[\u4e00-\u9fffA-Za-z0-9_]{1,%d}$" % limit, left)
+    right_match = re.match(r"[\u4e00-\u9fffA-Za-z0-9_]{1,%d}" % limit, right)
     return (left_match.group() if left_match else "",
             right_match.group() if right_match else "")
 
 
-def _complete_boundaries(items, tokens_per_text, opts, known):
+def _complete_boundaries(items, tokens_per_text, opts, known, *, sender_keys=None, has_link=None):
     """Close strongly dependent fragment boundaries using observed characters.
 
-    At least 90% of supporting messages must carry the same literal extension.
-    This is a general boundary test, independent of a list of known expressions.
+    A 90% dependency completes the whole expression. A majority dependency
+    with enough independent messages also proposes its completed branch;
+    positional recounting then preserves any eligible unextended remainder.
+    This is a general boundary test, independent of known expressions.
     Families preserve optional endings while completing a shared outer edge.
     Completion is bounded to four characters and a 12-character result.
     """
@@ -237,7 +239,9 @@ def _complete_boundaries(items, tokens_per_text, opts, known):
                      for variant in item.variants}
     neighbors = defaultdict(Counter)
     message_contexts = defaultdict(Counter)
-    for tokens in tokens_per_text:
+    context_senders = defaultdict(lambda: defaultdict(set))
+    context_links = defaultdict(Counter)
+    for index, tokens in enumerate(tokens_per_text):
         contexts = defaultdict(list)
         positions = _candidate_frames(tokens, opts.max_span_tokens, variant_owner, positions=True)
         accepted = defaultdict(list)
@@ -257,17 +261,23 @@ def _complete_boundaries(items, tokens_per_text, opts, known):
             for side in (0, 1):
                 shortest = min((row[side] for row in rows), key=len)
                 size = 0
-                for index, char in enumerate(shortest):
-                    if any(row[side][index] != char for row in rows):
+                for offset, char in enumerate(shortest):
+                    if any(row[side][offset] != char for row in rows):
                         break
                     size += 1
                 common.append(shortest[:size])
             neighbors[phrase][tuple(common)] += 1
+            if sender_keys is not None:
+                context_senders[phrase][tuple(common)].add(sender_keys[index])
+            if has_link is not None:
+                context_links[phrase][tuple(common)] += bool(has_link[index])
     completions = {}
     rejected = set()
+    branches = []
     for phrase, item in eligible.items():
         rows = neighbors[phrase]
         choices = []
+        branch_choices = []
         for side in (0, 1):
             prefixes = Counter()
             for context, n in rows.items():
@@ -277,7 +287,21 @@ def _complete_boundaries(items, tokens_per_text, opts, known):
                       if n >= opts.min_occ and n / item.occ >= 0.9]
             choices.append(max(viable, key=lambda text: (len(text), prefixes[text], text),
                                default=""))
+            branch_choices.append(max(
+                (text for text, n in prefixes.items()
+                 if n >= opts.min_occ and n / item.occ >= .5),
+                key=lambda text: (prefixes[text], len(text), text), default=""))
         left_rev, right = choices
+        is_branch = not (left_rev or right)
+        if is_branch:
+            # One major branch per candidate bounds the extra work and avoids
+            # turning arbitrary variable contexts into a second n-gram miner.
+            side = max(range(2), key=lambda side: sum(
+                n for ctx, n in rows.items()
+                if branch_choices[side] and ctx[side].startswith(branch_choices[side])))
+            choices = ["", ""]
+            choices[side] = branch_choices[side]
+            left_rev, right = choices
         if not (left_rev or right):
             continue
         if len(left_rev) + len(right) > min(4, 12 - len(phrase)):
@@ -290,8 +314,17 @@ def _complete_boundaries(items, tokens_per_text, opts, known):
                 right = ""
         support = sum(n for ctx, n in rows.items()
                       if ctx[0].startswith(left_rev) and ctx[1].startswith(right))
-        if support < opts.min_occ or support / item.occ < 0.9:
+        if support < opts.min_occ or support / item.occ < (.5 if is_branch else .9):
             continue
+        admitted_contexts = [ctx for ctx in rows
+                             if ctx[0].startswith(left_rev) and ctx[1].startswith(right)]
+        if is_branch:
+            if (sender_keys is not None and len(set().union(*(
+                    context_senders[phrase][ctx] for ctx in admitted_contexts))) < opts.min_senders):
+                continue
+            if (has_link is not None and sum(context_links[phrase][ctx] for ctx in admitted_contexts)
+                    / support >= opts.max_link_ratio):
+                continue
         # A completed form is still a fragment when at least half of its
         # admitted supporting messages require the same next literal character.
         # Count each character once per message over all of its occurrences;
@@ -305,10 +338,14 @@ def _complete_boundaries(items, tokens_per_text, opts, known):
                 chars = {context[side][len(extension):len(extension) + 1] for context in contexts}
                 residuals[side].update({char: n for char in chars if char})
         if any(max(counts.values(), default=0) / support >= .5 for counts in residuals):
-            rejected.add(id(item))
+            if not is_branch:
+                rejected.add(id(item))
             continue
         left = left_rev[::-1]
         completed = left + phrase + right
+        if is_branch:
+            item = replace(item, examples=list(item.examples), variants=list(item.variants))
+            branches.append(item)
         item.boundary_completion = dict(source=phrase, left=left, right=right,
                                         share=round(support / item.occ, 3))
         item.text = completed
@@ -318,10 +355,12 @@ def _complete_boundaries(items, tokens_per_text, opts, known):
         item.variants = [{"text": left + variant['text'] + right, "count": variant['count']}
                          for variant in original_variants]
         for variant in original_variants:
-            completions[variant['text']] = (left + variant['text'] + right, left, right)
+            completions.setdefault(variant['text'], []).append(
+                (left + variant['text'] + right, left, right))
     # Falling back to the original dependent fragment would undo the boundary
     # check; preserve neither that fragment nor an artificially truncated form.
     items[:] = [item for item in items if id(item) not in rejected]
+    items.extend(branches)
     return completions
 
 
@@ -336,35 +375,43 @@ def _expression_frames(tokens, opts, owners, completions):
     for phrase, left, right, _width, start, end in _candidate_frames(
             tokens, opts.max_span_tokens, wanted, positions=True):
         low, high = offsets[start], offsets[end]
-        if phrase in completions:
-            completed, prefix, suffix = completions[phrase]
+        if phrase in owners:
+            out.append((phrase, left, right, high - low, low, high))
+        proposals = completions.get(phrase, ())
+        if proposals and isinstance(proposals[0], str):
+            proposals = (proposals,)  # Compatibility for direct low-level callers.
+        for completed, prefix, suffix in proposals:
+            if completed not in owners:
+                continue
+            completed_low, completed_high = low, high
+            completed_left, completed_right = left, right
             before, after = _neighbor_chars(tokens, start, end)
             if not before.endswith(prefix) or not after.startswith(suffix):
                 continue
-            low -= len(prefix)
-            high += len(suffix)
+            completed_low -= len(prefix)
+            completed_high += len(suffix)
             remaining = len(prefix)
             token_index = start - 1
             while remaining and token_index >= 0:
                 token = tokens[token_index]
                 if remaining < len(token):
-                    left = token[:-remaining]
+                    completed_left = token[:-remaining]
                     break
                 remaining -= len(token)
                 token_index -= 1
-                left = tokens[token_index] if token_index >= 0 else ""
+                completed_left = tokens[token_index] if token_index >= 0 else ""
             remaining = len(suffix)
             token_index = end
             while remaining and token_index < len(tokens):
                 token = tokens[token_index]
                 if remaining < len(token):
-                    right = token[remaining:]
+                    completed_right = token[remaining:]
                     break
                 remaining -= len(token)
                 token_index += 1
-                right = tokens[token_index] if token_index < len(tokens) else ""
-            phrase = completed
-        out.append((phrase, left, right, high - low, low, high))
+                completed_right = tokens[token_index] if token_index < len(tokens) else ""
+            out.append((completed, completed_left, completed_right,
+                        completed_high - completed_low, completed_low, completed_high))
     return out
 
 
@@ -595,7 +642,8 @@ def mine_short_memes(
             variants=[{"text": text, "count": n} for text, n in variant_counts],
         ))
 
-    completions = (_complete_boundaries(items, tokens_per_text, opts, known)
+    completions = (_complete_boundaries(items, tokens_per_text, opts, known,
+                                       sender_keys=sender_keys, has_link=has_link)
                    if word_freq is None else {})
     # Multiple initial fragments can converge on the same completed expression.
     unique_items = {}
