@@ -2,6 +2,8 @@
 import math
 
 from ..declare.analysis import fingerprint
+from ..measure.toolkit.segment import load_stopwords
+from ..measure.toolkit.wordpair import FUNC_MULTI
 
 SOURCES = {'word.cloud', 'word.abbrev', 'word.kaomoji', 'meme.hot', 'meme.numeric', 'word.pairs'}
 REVIEW_WORKFLOW = 'separate-word-and-meme-review-v2'
@@ -131,12 +133,12 @@ def candidates(snapshot):
     found = {}
 
     def add(word, count, source, extra=None):
-        if not isinstance(word, str) or not word.strip() or word == '.' or len(word) > 120:
+        domain = 'meme' if source.startswith('meme.') else 'word'
+        if not isinstance(word, str) or not word.strip() or word == '.' or len(word) > (1000 if domain == 'meme' else 120):
             return
         if not _number(count) or count <= 0:
             return
         extra = extra if isinstance(extra, dict) else {}
-        domain = 'meme' if source.startswith('meme.') else 'word'
         row = found.setdefault((domain, word), {'domain': domain, 'word': word, 'count': 0, 'sources': [], 'counts': {},
                                      'classifications': [], 'reasons': [], 'warnings': [],
                                      'evidence': [], 'suggestions': [], 'variants': []})
@@ -247,7 +249,11 @@ def candidates(snapshot):
     settings = snapshot.get('provenance', {}).get('inputSettings', {})
     protected = set(settings.get('mergedWords', {}).values()) | set(settings.get('joinedWords', ()))
     explicitly_split = set(settings.get('splitWords', {}))
+    review_stopwords = load_stopwords() | FUNC_MULTI
     for (domain, word), row in found.items():
+        if domain == 'meme' and word in review_stopwords:
+            row['evidence'].append(_evidence(row['sources'][0], 'review_stopword',
+                '完整文本收录于项目默认停用词或功能词表（仅降低回顾展示顺序）', 1))
         if word in explicitly_split or word in protected:
             row['suggestions'] = [suggestion for suggestion in row['suggestions'] if suggestion['action'] != 'join']
         if row['count'] < 5:

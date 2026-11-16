@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import ts from 'typescript'
+import './check-expression-review.mjs'
 const code=ts.transpileModule(readFileSync(new URL('../src/lib/text-audit.ts',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText
 const {parseRule,ruleRows,rulesFromRows,rulesKey,highlighted}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'))
 
@@ -21,6 +22,9 @@ assert.equal(rulesKey({...rules,joinedWords:['原神启动','新词'],mergedWord
 assert.deepEqual(highlighted('😀原神启动！',[[1,5]]),[{text:'😀',match:false},{text:'原神启动',match:true},{text:'！',match:false}],'Python Unicode ranges must not be treated as UTF-16 offsets')
 assert.deepEqual(highlighted('<script>x</script>',[[0,8]]),[{text:'<script>',match:true},{text:'x</script>',match:false}],'Highlight output stays text; the component renders without v-html')
 const independent=rulesFromRows([{kind:'join',word:'笑死',value:''},{kind:'exclude',word:'笑死',value:''},{kind:'excludeMeme',word:'笑死',value:''}]);assert.deepEqual(independent.joinedWords,['笑死']);assert.deepEqual(independent.excludedWords,['笑死']);assert.deepEqual(independent.excludedMemes,['笑死']);assert.equal(ruleRows(independent).length,3)
+assert.equal(parseRule({kind:'excludeMeme',word:'长'.repeat(1000),value:''}).word.length,1000)
+assert.throws(()=>parseRule({kind:'excludeMeme',word:'长'.repeat(1001),value:''}),/1000/)
+assert.throws(()=>parseRule({kind:'exclude',word:'长'.repeat(121),value:''}),/120/)
 console.log('Text audit checks passed: four rule kinds, exact split validation, conflicts, stable change detection, Unicode highlights')
 
 const streamCode=ts.transpileModule(readFileSync(new URL('../src/lib/context-stream.ts',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText

@@ -140,3 +140,103 @@ def test_shared_core_absorbs_only_short_forms_with_identical_scope_and_containin
     independent = SimpleNamespace(candidates=[dict(text='星光格外', count=4,
         variants=[dict(text='星光格外', count=4)])])
     assert not _shared_short_aliases([core], independent, rows + (('d', 4, 4, '星光格外', 0),))
+
+
+def _overlapping_windows():
+    from collections import Counter
+
+    first, second = '长夜星光明亮', '星光明亮如水'
+    common = ['长夜星光明亮如水'] * 3 + ['长夜星光明亮如水远方'] * 3
+    bodies = common + ['长夜星光明亮银河'] * 2 + ['星光明亮如水河岸'] * 2
+    rows = tuple(('m%d' % (i % 4), i * 86_400_000, len(body), body, 0)
+                 for i, body in enumerate(bodies))
+    candidates, usage = [], {}
+    for name in (first, second):
+        supported = [row for row in rows if name in row[3]]
+        candidates.append(dict(text=name, source='shared', count=len(supported), senders=4,
+                               verdict='梗', variants=[dict(text=body, count=n) for body, n in
+                                                     Counter(row[3] for row in supported).items()]))
+        usage[name] = dict(Counter(row[0] for row in supported))
+    return candidates, rows, usage
+
+
+def test_shared_overlapping_windows_keep_all_independent_continuations_in_one_union():
+    from app.measure.datasets.culture import _overlapping_shared_groups
+
+    candidates, rows, usage = _overlapping_windows()
+    grouped, attribution = _overlapping_shared_groups(candidates, rows, usage)
+    assert len(grouped) == 1
+    row = grouped[0]
+    assert row['text'] == '长夜星光明亮如水'
+    assert row['count'] == row['occurrences'] == 10
+    assert sum(attribution[row['text']].values()) == 10
+    assert sum(variant['count'] for variant in row['variants']) == 10
+    assert {variant['text'] for variant in row['variants']} == {record[3] for record in rows}
+    assert row['days'] == row['reuse_episodes'] == 10
+
+
+def test_shared_group_requires_reproducing_counts_complete_bodies_and_sender_scope():
+    from app.measure.datasets.culture import _overlapping_shared_groups
+
+    candidates, rows, usage = _overlapping_windows()
+    wrong = dict(usage, **{candidates[0]['text']: {'other-member': 8}})
+    assert _overlapping_shared_groups(candidates, rows, wrong) == (candidates, {})
+    extra = rows + (('unexpected', 1, 8, rows[0][3], 0),)
+    assert _overlapping_shared_groups(candidates, extra, usage) == (candidates, {})
+    incomplete = [dict(candidates[0], variants=candidates[0]['variants'][:-1]), candidates[1]]
+    assert _overlapping_shared_groups(incomplete, rows, usage) == (incomplete, {})
+
+
+def test_repeated_full_message_cooccurrence_cannot_replace_overlapping_positions():
+    from app.measure.datasets.culture import _overlapping_shared_groups
+
+    candidates, rows, usage = _overlapping_windows()
+    first, second = (candidate['text'] for candidate in candidates)
+    replaced = [(first + '，另一个故事，' + second + ('远方' if i >= 3 else ''))
+                for i in range(6)]
+    rows = tuple((row[0], row[1], len(replaced[i]), replaced[i], row[4]) if i < 6 else row
+                 for i, row in enumerate(rows))
+    from collections import Counter
+    for candidate in candidates:
+        candidate['variants'] = [dict(text=body.replace('，', ''), count=n) for body, n in Counter(
+            row[3] for row in rows if candidate['text'] in row[3]).items()]
+    assert _overlapping_shared_groups(candidates, rows, usage) == (candidates, {})
+
+def test_shared_overlap_group_cannot_grow_through_a_transitive_chain():
+    from app.measure.datasets.culture import _overlapping_shared_groups
+    from collections import Counter
+
+    body = '甲乙丙丁戊己庚辛壬癸子丑寅'
+    bodies = [body] * 3 + [body + '远方'] * 3
+    rows = tuple(('m%d' % (index % 3), index, len(text), text, 0)
+                 for index, text in enumerate(bodies))
+    names = ('甲乙丙丁戊己庚', '丁戊己庚辛壬癸', '庚辛壬癸子丑寅')
+    candidates = [dict(text=name, source='shared', count=6, senders=3,
+                       variants=[dict(text=text, count=count) for text, count in Counter(bodies).items()])
+                  for name in names]
+    usage = {name: {'m0': 2, 'm1': 2, 'm2': 2} for name in names}
+    grouped, _ = _overlapping_shared_groups(candidates, rows, usage)
+    assert len(grouped) == 2
+    assert body in {row['text'] for row in grouped}
+    assert sum(row['text'] in names for row in grouped) == 1
+
+
+def test_repeated_core_positions_require_explicit_occurrence_scope():
+    from app.measure.datasets.culture import _overlapping_shared_groups
+
+    candidates, rows, usage = _overlapping_windows()
+    # Matching message totals alone cannot certify an overlapping miner's
+    # ownership when it has two literal occurrences in each shared body.
+    bodies = {row[3]: row[3] + row[3] for row in rows}
+    rows = tuple((pid, ts, length * 2, bodies[text], images)
+                 for pid, ts, length, text, images in rows)
+    for candidate in candidates:
+        candidate['variants'] = [dict(variant, text=bodies[variant['text']])
+                                 for variant in candidate['variants']]
+    assert _overlapping_shared_groups(candidates, rows, usage) == (candidates, {})
+
+    # Even authoritative occurrence totals cannot make a message union an
+    # occurrence union. Repeated positions need a separate ownership model.
+    for candidate in candidates:
+        candidate['occurrences'] = 2 * candidate['count']
+    assert _overlapping_shared_groups(candidates, rows, usage) == (candidates, {})

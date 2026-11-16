@@ -23,13 +23,28 @@ MAX_SLOTS = 3
 MAX_EDGE_GAP = 16
 MAX_MERGE_CHECKS = 12_000
 MAX_MERGE_STRUCTURES = 3000
+MAX_BODY_LEN = 300
+LONG_MIN_INVARIANT = 48
+LONG_MIN_ANCHOR = 24
+LONG_MAX_SLOTS = 5
+LONG_PREFIX_GAP = 32
+LONG_SUFFIX_GAP = 96
 
 
-def _signature_pattern(literals):
+def _long_literals(literals):
+    return (sum(map(len, literals)) >= LONG_MIN_INVARIANT
+            and max(map(len, literals)) >= LONG_MIN_ANCHOR)
+
+
+def _signature_pattern(literals, *, long_body=False):
     """Match the whole observation, including optional variable edge text."""
     parts = [re.escape(literals[0])]
     for index, literal in enumerate(literals[1:], 1):
         cap = MAX_EDGE_GAP if (index == 1 and not literals[0]) or not literal else MAX_GAP
+        if long_body and index == 1 and not literals[0]:
+            cap = LONG_PREFIX_GAP
+        elif long_body and not literal:
+            cap = LONG_SUFFIX_GAP
         parts.extend((f'.{{0,{cap}}}', re.escape(literal)))
     return re.compile(''.join(parts))
 
@@ -39,9 +54,13 @@ def _common_signature(members):
 
     Intersect matching positions on a fixed reference. Trying three stable
     references limits repeated-text alignment ambiguity without unbounded LCS
-    search. A long exact anchor permits a shorter suffix such as a word ending;
-    the whole family must still retain at least half of every message literally.
+    search. Short templates retain at least half of every message literally.
+    Longer complete copies use their separate substantial-body validator.
     """
+    if min(map(len, members)) > 60:
+        return _long_common_signature(members)
+    if max(map(len, members)) > 60:
+        return None
     choices = []
     for reference in sorted(members, key=lambda text: (-len(text), text))[:3]:
         shared = set(range(len(reference)))
@@ -72,6 +91,53 @@ def _common_signature(members):
         if ratio < .65 and not (ratio >= .5 and max(map(len, literals)) >= 8 and invariant >= 10):
             continue
         pattern = _signature_pattern(literals)
+        if all(pattern.fullmatch(text) for text in members):
+            choices.append((invariant, literals))
+    return max(choices, default=(0, None))[1]
+
+
+def _long_common_signature(members):
+    """Validate a bounded copy-body skeleton against every complete variant.
+
+    Long copies may add a closing paragraph. The shared body must still have
+    48 literal characters, a 24-character anchor, and cover 65% of the shortest
+    and 35% of the longest variant. Only the closing edge gets a larger gap;
+    internal replacements retain the ordinary eight-character cap. Matching
+    block boundaries also split runs at insertions in the other variant.
+    """
+    if max(map(len, members)) > MAX_BODY_LEN:
+        return None
+    choices = []
+    for reference in sorted(members, key=lambda text: (-len(text), text))[:3]:
+        shared, boundaries = set(range(len(reference))), set()
+        for text in members:
+            if text == reference:
+                continue
+            blocks = SequenceMatcher(None, reference, text, autojunk=False).get_matching_blocks()
+            shared.intersection_update(index for block in blocks
+                                       for index in range(block.a, block.a + block.size))
+            boundaries.update(block.a for block in blocks)
+            boundaries.update(block.a + block.size for block in blocks)
+        runs = []
+        for position in sorted(shared):
+            if runs and position == runs[-1][1] and position not in boundaries:
+                runs[-1] = (runs[-1][0], position + 1)
+            else:
+                runs.append((position, position + 1))
+        runs = [(start, end) for start, end in runs if end - start >= 4]
+        if not runs:
+            continue
+        literals = tuple(reference[start:end] for start, end in runs)
+        if runs[0][0]:
+            literals = ('',) + literals
+        if runs[-1][1] < len(reference):
+            literals += ('',)
+        invariant = sum(map(len, literals))
+        if not _long_literals(literals) or not 1 <= len(literals) - 1 <= LONG_MAX_SLOTS:
+            continue
+        if invariant < .65 * min(map(len, members)) or invariant < .35 * max(map(len, members)):
+            continue
+        pattern = _signature_pattern(literals, long_body=True)
         if all(pattern.fullmatch(text) for text in members):
             choices.append((invariant, literals))
     return max(choices, default=(0, None))[1]
@@ -126,7 +192,7 @@ def _consolidate_structures(structures, observed):
             groups.append((members, (literals, invariant)))
             for gram in grams(literals):
                 postings[gram].add(group)
-    eligible = sorted((text for text in observed if MIN_INVARIANT + MIN_GAP <= len(text) <= 60),
+    eligible = sorted((text for text in observed if MIN_INVARIANT + MIN_GAP <= len(text) <= MAX_BODY_LEN),
                       key=lambda text: (-len(observed[text]), sha1(text.encode()).hexdigest()))
     index = defaultdict(list)
     for text in eligible[:MAX_INDEX_DOCS]:
@@ -175,6 +241,10 @@ def _aligned_signature(left, right):
     inside a replacement are folded into that replacement, avoiding accidental
     one-character anchors. Both messages must fit the same bounded slots.
     """
+    if min(len(left), len(right)) > 60:
+        return _long_common_signature((left, right))
+    if max(len(left), len(right)) > 60:
+        return None
     blocks = [block for block in SequenceMatcher(None, left, right, autojunk=False).get_matching_blocks()
               if block.size >= 3]
     if len(blocks) < 2:
@@ -210,7 +280,7 @@ def _aligned_signature(left, right):
 
 def _multi_signatures(observed):
     """Use rare internal 4-grams as a retrieval index, with fixed work caps."""
-    eligible = sorted((text for text in observed if MIN_INVARIANT + MIN_GAP <= len(text) <= 60),
+    eligible = sorted((text for text in observed if MIN_INVARIANT + MIN_GAP <= len(text) <= MAX_BODY_LEN),
                       key=lambda text: (-len(observed[text]), sha1(text.encode()).hexdigest()))
     total = len(eligible)
     index_truncated = total > MAX_INDEX_DOCS
@@ -293,13 +363,15 @@ def _burst_sizes(stamps, gap_hours=6):
 
 
 def build_families(docs):
-    """Find complete literal templates with up to three bounded variable spans.
+    """Find complete literal templates with bounded variable spans.
 
     Pair-specific subtypes are consolidated only when the complete union fits
     one ordered literal signature. At least 65% remains literal, or at least
     50% with an 8-character anchor and 10 total invariant characters. Internal
-    slots span at most 8 characters; optional edge text spans at most 16. The
-    work and output both have hard limits, without similarity chaining.
+    short-template slots span at most 8 characters; optional edge text spans
+    at most 16. The long-body pass accepts messages up to 300 characters with a
+    separately validated, substantial shared body and bounded closing text.
+    The work and output both have hard limits, without similarity chaining.
     """
     observed = defaultdict(list)
     for doc in docs:

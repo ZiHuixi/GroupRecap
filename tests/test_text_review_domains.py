@@ -67,6 +67,8 @@ def test_get_review_publishes_distinct_domains_and_independent_exclusions(report
     ({'excludeMemes': ['新梗', '旧梗']}, {'excludedMemes': ['旧梗', '新梗']}),
     ({'excludeWords': ['新词'], 'excludeMemes': ['新梗']},
      {'excludedWords': ['旧词', '新词'], 'excludedMemes': ['旧梗', '新梗']}),
+    ({'excludeMemes': ['完整复读正文' * 30]},
+     {'excludedMemes': ['旧梗', '完整复读正文' * 30]}),
 ])
 def test_additive_review_corrections_append_only_the_requested_domain(report, payload, expected):
     client, snapshot, calls = report
@@ -81,6 +83,7 @@ def test_additive_review_corrections_append_only_the_requested_domain(report, pa
 @pytest.mark.parametrize('payload', [
     {'excludedWords': []}, {'excludedWords': ['新词'], 'joinedWords': ['新合词']},
     {'excludedMemes': []}, {'excludedMemes': ['新梗']},
+    {'excludedMemes': ['完整复读正文' * 30]},
 ])
 def test_text_review_submission_preserves_absent_fields_in_both_domains(report, payload):
     client, snapshot, calls = report
@@ -101,3 +104,23 @@ def test_context_rejects_invalid_domain_before_reading_source(report, domain):
     assert response.status_code == 422, response.text
     assert any(error['loc'] == ['query', 'domain'] for error in response.json()['detail'])
     assert not calls
+
+
+def test_context_accepts_complete_long_expressions_without_expanding_word_queries(report, monkeypatch):
+    client, _snapshot, _calls = report
+    captured = []
+
+    def capture(_request, _snapshot, word, **options):
+        captured.append((word, options['domain']))
+        return {'word': word, 'domain': options['domain'], 'examples': []}
+
+    monkeypatch.setattr(api, '_text_review_context', capture)
+    long_body = '完整的复读正文' * 24
+    response = client.get('/api/analysis/domain-review/text-review/context',
+                          params={'word': long_body, 'domain': 'meme'})
+    assert response.status_code == 200
+    assert captured == [(long_body, 'meme')]
+    for domain, word in (('word', long_body), ('meme', '长' * 1001)):
+        assert client.get('/api/analysis/domain-review/text-review/context',
+                          params={'word': word, 'domain': domain}).status_code == 422
+    assert len(captured) == 1

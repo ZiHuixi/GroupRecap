@@ -93,6 +93,150 @@ def _shared_short_aliases(candidates, short, rows):
     return absorbed
 
 
+def _overlapping_shared_groups(candidates, rows, usage, options=None):
+    """Join overlapping windows only through repeated complete observations.
+
+    Two windows need two distinct repeated whole-message spellings, covering
+    at least 65% of each window's evidence. Every occurrence must overlap in
+    those spellings. Complete-link groups prevent a chain of unrelated cores.
+    Before joining, both whole-message histograms and the literal core scope
+    must reproduce the miner's counts and sender attribution exactly.
+    """
+    from itertools import combinations
+    from ..toolkit.matching import PhraseMatcher
+    from ..toolkit.memes import clean_text, normalize_text
+
+    shared = {row['text']: row for row in candidates if row.get('source') == 'shared'}
+    # Candidate count is caller-controlled; decline expensive reconciliation
+    # outside the bounded shortlist rather than silently truncating evidence.
+    if len(shared) > 512:
+        return candidates, {}
+    variants = {name: {v['text']: int(v['count']) for v in row.get('variants', ())}
+                for name, row in shared.items()}
+    body_owners = defaultdict(list)
+    for name, bodies in variants.items():
+        if sum(bodies.values()) == shared[name]['count']:
+            for body in bodies:
+                body_owners[body].append(name)
+
+    def overlapping(body, first, second):
+        def positions(term):
+            spans, start = [], 0
+            while (start := body.find(term, start)) >= 0:
+                spans.append((start, start + len(term)))
+                start += 1
+            return spans
+        left, right = positions(first), positions(second)
+        minimum = max(4, (min(len(first), len(second)) + 1) // 2)
+        return bool(left and right) and all(
+            any(min(end, high) - max(start, low) >= minimum for low, high in other)
+            for own, other in ((left, right), (right, left)) for start, end in own)
+
+    witnessed = defaultdict(set)
+    for body, names in body_owners.items():
+        # A body with many possible owners is weak, expensive evidence.
+        if len(names) > 24:
+            continue
+        for first, second in combinations(sorted(names), 2):
+            if (min(variants[first][body], variants[second][body]) >= 2
+                    and overlapping(body, first, second)):
+                witnessed[first, second].add(body)
+    pairs = {pair for pair, bodies in witnessed.items() if len(bodies) >= 2
+             and all(sum(variants[name][body] for body in bodies) / shared[name]['count'] >= .65
+                     for name in pair)}
+    if not pairs:
+        return candidates, {}
+
+    wanted = {name for pair in pairs for name in pair}
+    matcher = PhraseMatcher(wanted)
+    support, body_hits = defaultdict(set), defaultdict(set)
+    normalized = {}
+    min_len = getattr(options, 'min_len', 2)
+    doc_cap = getattr(options, 'doc_cap', 300)
+    for index, (pid, _ts, _length, text, images) in enumerate(rows):
+        if not pid or not text or (getattr(options, 'pure_text_only', False) and images):
+            continue
+        body = normalize_text(clean_text(text))
+        if not min_len <= len(body) <= doc_cap:
+            continue
+        hits = matcher.matches(body)
+        if not hits:
+            continue
+        normalized[index] = body
+        body_hits[body].add(index)
+        for name in hits:
+            support[name].add(index)
+    valid = set()
+    for name in wanted:
+        indices = support[name]
+        observed = set().union(*(body_hits[body] for body in variants[name]))
+        sender_counts = dict(Counter(rows[index][0] for index in indices))
+        literal_occurrences = sum(sum(body.startswith(name, start) for start in range(len(body)))
+                                  for body in (normalized[index] for index in indices))
+        if (len(indices) == shared[name]['count'] and indices == observed
+                and all(len(body_hits[body]) == count for body, count in variants[name].items())
+                and literal_occurrences == len(indices)
+                and literal_occurrences == shared[name].get('occurrences', shared[name]['count'])
+                and usage.get(name) is not None and sender_counts == dict(usage[name])):
+            valid.add(name)
+    pairs = {pair for pair in pairs if set(pair) <= valid}
+    groups = []
+    for name in sorted(valid, key=lambda name: (-shared[name]['count'], name)):
+        for group in groups:
+            if all(tuple(sorted((name, other))) in pairs for other in group):
+                group.append(name)
+                break
+        else:
+            groups.append([name])
+
+    replacements, removed, grouped_usage = {}, set(), {}
+    for group in groups:
+        if len(group) < 2:
+            continue
+        if len({body for name in group for body in variants[name]}) > 24:
+            continue
+        indices = set().union(*(support[name] for name in group))
+        bodies = Counter(normalized[index] for index in indices)
+        representative = min(bodies, key=lambda body: (-bodies[body], body))
+        # A separately admitted expression with this spelling owns its scope.
+        if any(row['text'] == representative and row['text'] not in group for row in candidates):
+            continue
+        primary = max(group, key=lambda name: (shared[name]['count'], name))
+        row = dict(shared[primary])
+        people = Counter(rows[index][0] for index in indices)
+        stamps = sorted(rows[index][1] for index in indices)
+        gap = getattr(options, 'burst_gap_h', 6.) * 3_600_000
+        bursts = [1]
+        for first, second in zip(stamps, stamps[1:]):
+            if second - first > gap:
+                bursts.append(1)
+            else:
+                bursts[-1] += 1
+        row.update(text=representative, count=len(indices), senders=len(people),
+                   occurrences=len(indices), reuse_episodes=len(bursts), bursts=len(bursts),
+                   first_ts=stamps[0], last_ts=stamps[-1],
+                   span_hours=(stamps[-1] - stamps[0]) / 3_600_000,
+                   days=len({(ts + 8 * 3_600_000) // 86_400_000 for ts in stamps}),
+                   top_share=max(people.values()) / len(indices),
+                   burst_share=max(bursts) / len(indices),
+                   variants=[dict(text=body, count=count) for body, count in sorted(
+                       bodies.items(), key=lambda item: (-item[1], item[0]))])
+        # Old window-boundary diagnostics do not describe the new whole forms.
+        for key in ('self_ratio', 'end_ratio', 'cohesion', 'fixedness', 'burst_duration_h'):
+            row.pop(key, None)
+        row['left_slots'], row['right_slots'] = [], []
+        fragments = {fragment['text']: dict(fragment) for name in group
+                     for fragment in shared[name].get('contains', ())}
+        for name in group:
+            fragments[name] = dict(text=name, n=shared[name]['count'],
+                                   senders=shared[name]['senders'])
+        row['contains'] = sorted(fragments.values(), key=lambda fragment: (-len(fragment['text']), fragment['text']))
+        replacements[primary] = row
+        removed.update(set(group) - {primary})
+        grouped_usage[representative] = dict(people)
+    return [replacements.get(row['text'], row) for row in candidates if row['text'] not in removed], grouped_usage
+
+
 @dataclass(frozen=True, slots=True)
 class CultureDataset:
     mode: str
@@ -112,8 +256,11 @@ class CultureDataset:
                          (getattr(mining, "temporal_evidence", {}) or {})
         if mode == "meme":
             candidates = [candidate_data(c) for c in mining.candidates]
+            candidates, grouped_usage = _overlapping_shared_groups(
+                candidates, messages.rows, getattr(mining, 'candidate_usage', {}) or {},
+                getattr(mining, 'family_options', None))
             suppressed = [candidate_data(c) for c in mining.suppressed]
-            verdicts = dict(mining.verdict_counts)
+            verdicts = dict(Counter(row['verdict'] for row in candidates))
             # Both miners apply their own quality gates. Merge exact text once;
             # overlapping miners do not add two counts for the same message.
             known = {row["text"] for row in candidates + suppressed}
@@ -145,6 +292,7 @@ class CultureDataset:
                     verdict = temporal["verdict"]
                     verdicts[verdict] = verdicts.get(verdict, 0) + 1
         else:
+            grouped_usage = {}
             candidates = [
                 dict(
                     text=c.text,
@@ -173,7 +321,7 @@ class CultureDataset:
             freeze(mining.stats or {}),
             freeze(verdicts),
             messages.rows,
-            freeze(_candidate_usage(mining, candidates, short, mode, messages.rows)),
+            freeze({**_candidate_usage(mining, candidates, short, mode, messages.rows), **grouped_usage}),
             freeze([{k: v for k, v in row.items() if not k.startswith("_")}
                     for row in getattr(mining, "family_records", ())]),
             freeze(short_evidence),

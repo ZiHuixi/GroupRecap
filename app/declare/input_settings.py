@@ -19,8 +19,8 @@ def input_settings(raw=None):
     if words:
         result["excludedWords"] = list(dict.fromkeys(word.strip() for word in words))
     memes = raw.get("excludedMemes", [])
-    if not isinstance(memes, list) or len(memes) > 10000 or any(not isinstance(text, str) or not text.strip() or len(text) > 120 for text in memes):
-        raise ValueError("excludedMemes must contain at most 10000 nonempty expressions, each at most 120 characters")
+    if not isinstance(memes, list) or len(memes) > 10000 or any(not isinstance(text, str) or not text.strip() or len(text) > 1000 for text in memes):
+        raise ValueError("excludedMemes must contain at most 10000 nonempty expressions, each at most 1000 characters")
     if memes:
         result["excludedMemes"] = list(dict.fromkeys(text.strip() for text in memes))
     merged = raw.get("mergedWords", {})
