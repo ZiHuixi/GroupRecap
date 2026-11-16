@@ -14,8 +14,8 @@ function saturated(value:number,cap:number){return Math.min(1,Math.log1p(Math.ma
 /** Every positive term saturates. A one-day burst remains eligible at full count/sender support. */
 export function recapScore(row:ExpressionCandidate,count:number){
  const length=Array.from(row.word).length
- return 1.8*saturated(count,64)+1.3*saturated(observed(row,'senders'),16)
-  +.4*saturated(observed(row,'days'),14)+.4*saturated(observed(row,'reuse_episodes'),12)
+ return 2.6*saturated(count,512)+1.8*saturated(observed(row,'senders'),64)
+  +.8*saturated(observed(row,'days'),180)+.8*saturated(observed(row,'reuse_episodes'),180)
   +.15*Math.min(1,Math.max(0,length-2)/3)
   +.35*saturated(new Set((row.variants||[]).map(item=>item.text)).size,4)
   -(observed(row,'review_stopword')?2:0)
