@@ -19,7 +19,7 @@ def review(identity):
     return {'analysisId':identity,'token':'token-'+identity,'confirmed':False,'joinedWords':[],'splitWords':{},'excludedWords':[],'mergedWords':{},'candidates':[
         {'word':'原神启动','count':999,'counts':{'word.pairs::main':24},'sources':['word.pairs::main'],'suggestions':[suggestion],'reasons':['由相邻词组生成。'],'evidence':evidence},
         {'word':'超级研究','count':999,'counts':{'word.cloud::main':18,'word.cloud::dedup':10,'meme.hot::main':116},'sources':['word.cloud::main'],'suggestions':[]},
-        {'word':'b站','count':999,'counts':{'meme.hot::main':8},'sources':['meme.hot::main'],'suggestions':[]},
+        {'word':'b站','count':999,'counts':{'meme.hot::main':8},'sources':['meme.hot::main'],'classifications':['通用短语'],'suggestions':[]},
         *[{'word':'示例词'+str(i),'count':999,'counts':{'word.cloud::main':i+1},'sources':['word.cloud::main'],'suggestions':[]} for i in range(45)]]}
 
 def main():
@@ -62,6 +62,8 @@ def main():
         expect(row.locator('.candidate-count')).to_have_text('18')
         page.get_by_label('筛选来源',exact=True).select_option('meme.hot::main')
         expect(row.locator('.candidate-count')).to_have_text('116')
+        expect(page.locator('.verdict-tag')).to_have_text('通用短语')
+        expect(page.get_by_label('筛选来源',exact=True).locator('option:checked')).to_have_text('热门短语候选命中')
         page.get_by_label('筛选来源',exact=True).select_option('all')
         page.get_by_placeholder('搜索词语、梗或数字…').fill('原神启动')
         expect(page.locator('.candidate-count')).to_have_text('词频榜未列出')

@@ -9,7 +9,7 @@ def measure(rows=None, facts=None, subject='group'):
 def test_review_uses_actual_pools_and_pair_text_with_independent_counts():
     snapshot = {'measures': {
         'word.cloud': {'main': measure({'热词': {'v': 12}}), 'dedup': measure({'热词': {'v': 7}})},
-        'meme.hot': {'main': measure({'热词': {'v': 8, 'x': {'text': '热词'}}}),
+        'meme.hot': {'main': measure({'热词': {'v': 8, 'x': {'text': '热词', 'verdict': '通用短语'}}}),
                      'personal': measure({'10001': {'v': 5}}, subject='person')},
         'meme.stats': {'main': measure({'documents': {'v': 500}}, {
             'allCandidates': [{'text': '热词', 'count': 8}, {'text': '短梗', 'count': 9}],
@@ -24,6 +24,7 @@ def test_review_uses_actual_pools_and_pair_text_with_independent_counts():
     assert rows['热词']['count'] == 12
     assert rows['热词']['wordFrequency'] == 12
     assert rows['热词']['deduplicatedWordFrequency'] == 7
+    assert rows['热词']['classifications'] == ['通用短语']
     assert rows['热词']['counts']['word.cloud::dedup'] == 7
     assert rows['猫咪']['count'] == 6
     assert rows['猫咪']['wordFrequency'] is None

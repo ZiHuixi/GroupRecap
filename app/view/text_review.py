@@ -116,7 +116,8 @@ def candidates(snapshot):
             return
         extra = extra if isinstance(extra, dict) else {}
         row = found.setdefault(word, {'word': word, 'count': 0, 'sources': [], 'counts': {},
-                                     'reasons': [], 'warnings': [], 'evidence': [], 'suggestions': []})
+                                     'classifications': [], 'reasons': [], 'warnings': [],
+                                     'evidence': [], 'suggestions': []})
         row['count'] = max(row['count'], count)
         row['counts'][source] = max(row['counts'].get(source, 0), count)
         if source not in row['sources']:
@@ -127,6 +128,11 @@ def candidates(snapshot):
             reason, label = '相邻分词挖掘候选；需要人工判断是否遗漏了合词。', '相邻词组出现次数'
         elif source.startswith('meme.stats::'):
             reason, label = '来自挖梗候选池，包含尚未展示或被子串抑制的候选；不等于已经确认为梗。', '候选消息出现次数'
+        elif source.startswith('meme.hot::'):
+            reason, label = '热门短语候选；具体类别由固定度、复用人数、时间分布和接龙特征判定。', '热门短语候选出现次数'
+            verdict = extra.get('verdict')
+            if isinstance(verdict, str) and verdict.strip():
+                _append_unique(row['classifications'], verdict.strip())
         elif source.startswith('meme.'):
             reason, label = '文本挖掘候选；高频与算法判定不能代替群内语义审核。', '候选消息出现次数'
         elif source.startswith('word.abbrev::'):
