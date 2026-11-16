@@ -903,13 +903,15 @@ def _require_text_review(request, analysis_id):
 
 @router.get("/{analysis_id}/text-review")
 def text_review(request: Request, analysis_id: str):
-    from ..view.text_review import candidates, family_groups, review_token
+    from ..view.text_review import candidates, family_groups, short_expression_groups, review_token
     snapshot = _load(request, analysis_id)
     token = review_token(snapshot)
     saved = plan_store.read(request.app.state.paths.root / "text-reviews", analysis_id) or {}
     settings = snapshot["provenance"]["inputSettings"]
+    review_candidates = candidates(snapshot)
     return {"analysisId": analysis_id, "token": token, "confirmed": saved.get("token") == token,
-            "candidates": candidates(snapshot), "familyGroups": family_groups(snapshot),
+            "candidates": review_candidates, "familyGroups": family_groups(snapshot),
+            "shortExpressionGroups": short_expression_groups(review_candidates),
             "excludedWords": settings.get("excludedWords", []),
             "excludedMemes": settings.get("excludedMemes", []),
             "mergedWords": settings.get("mergedWords", {}), "joinedWords": settings.get("joinedWords", []),
