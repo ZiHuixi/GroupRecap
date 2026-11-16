@@ -1,6 +1,8 @@
 """Mining candidates and message evidence without named report outputs."""
 
 from dataclasses import dataclass
+from collections import Counter, defaultdict
+from datetime import datetime, timezone, timedelta
 from .frozen import freeze
 
 
@@ -10,6 +12,8 @@ def candidate_data(candidate):
         "count": candidate.count,
         "senders": candidate.senders,
         "verdict": candidate.verdict,
+        "occurrences": int(getattr(candidate, "occurrences", candidate.count)),
+        "reuse_episodes": int(getattr(candidate, "reuse_episodes", 0)),
     }
     for field in (
         "span_hours",
@@ -47,9 +51,15 @@ class CultureDataset:
     stats: object
     verdicts: object
     rows: tuple
+    usage: object = None
+    families: tuple = ()
+    temporal_evidence: object = None
 
     @classmethod
     def build(cls, mining, messages, mode, short=None):
+        short_candidates = list(short.candidates) if short is not None else (list(mining.items) if mode == "short" else [])
+        short_evidence = (getattr(short, "temporal_evidence", {}) or {}) if short is not None else \
+                         (getattr(mining, "temporal_evidence", {}) or {})
         if mode == "meme":
             candidates = [candidate_data(c) for c in mining.candidates]
             suppressed = [candidate_data(c) for c in mining.suppressed]
@@ -59,11 +69,23 @@ class CultureDataset:
             known = {row["text"] for row in candidates + suppressed}
             for row in short.candidates if short else ():
                 if row["text"] not in known:
-                    candidates.append(dict(text=row["text"], count=row["count"], senders=row["senders"],
-                                           verdict="梗", source="short", copypasta=False,
-                                           left_slots=[], right_slots=[], contains=[]))
+                    temporal = short_evidence.get(row["text"], _empty_short_evidence())
+                    extra = dict(text=row["text"], count=row["count"], senders=row["senders"],
+                                 verdict=temporal["verdict"], source="short", copypasta=False,
+                                 left_slots=[], right_slots=[], contains=[],
+                                 occurrences=row.get("occurrences", row["count"]),
+                                 reuse_episodes=temporal["reuse_episodes"],
+                                 days=temporal["days"], top_share=temporal["top_share"],
+                                 burst_share=temporal["burst_share"])
+                    for target, source in (("frame_share", "frameShare"), ("frame", "frame"),
+                                           ("in_dict", "inDict"), ("link_ratio", "linkRatio")):
+                        value = row.get(target, row.get(source))
+                        if value is not None:
+                            extra[target] = value
+                    candidates.append(extra)
                     known.add(row["text"])
-                    verdicts["梗"] = verdicts.get("梗", 0) + 1
+                    verdict = temporal["verdict"]
+                    verdicts[verdict] = verdicts.get(verdict, 0) + 1
         else:
             candidates = [
                 dict(
@@ -75,6 +97,9 @@ class CultureDataset:
                         if mode == "short"
                         else {"bareRatio": round(c.bare_ratio, 3)}
                     ),
+                    **(short_evidence.get(c.text, _empty_short_evidence()) if mode == "short" else {}),
+                    **({"frame_share": c.frame_share, "frame": c.frame, "link_ratio": c.link_ratio,
+                        "in_dict": c.in_dict} if mode == "short" else {}),
                 )
                 for c in mining.items
             ]
@@ -87,4 +112,42 @@ class CultureDataset:
             freeze(mining.stats or {}),
             freeze(verdicts),
             messages.rows,
+            freeze(_candidate_usage(mining, candidates, short, mode, messages.rows)),
+            freeze([{k: v for k, v in row.items() if not k.startswith("_")}
+                    for row in getattr(mining, "family_records", ())]),
+            freeze(short_evidence),
         )
+
+
+def _usage_from_rows(candidates, rows):
+    """Fallback attribution for non-long-meme candidate sets."""
+    from ..toolkit.matching import PhraseMatcher
+
+    matcher = PhraseMatcher(row["text"] for row in candidates)
+    usage = {}
+    for pid, _ts, _length, text, _images in rows:
+        if not pid or not text:
+            continue
+        for phrase in matcher.matches(text):
+            senders = usage.setdefault(phrase, {})
+            senders[pid] = senders.get(pid, 0) + 1
+    return usage
+
+
+def _candidate_usage(mining, candidates, short, mode, rows):
+    """Use miner-scoped support when available, with legacy fallback for mocks."""
+    accepted = {row["text"] for row in candidates}
+    usage = {text: dict(counts) for text, counts in
+             (getattr(mining, "candidate_usage", {}) or {}).items() if text in accepted}
+    if short is not None and mode == "meme":
+        for text, counts in (getattr(short, "usage", {}) or {}).items():
+            if text in accepted and text not in usage:
+                usage[text] = dict(counts)
+    if not usage and mode != "numeric":
+        return _usage_from_rows(candidates, rows)
+    return usage
+
+
+def _empty_short_evidence():
+    return {"verdict": "通用短语", "days": 0, "top_share": 1.0,
+            "burst_share": 1.0, "reuse_episodes": 0}

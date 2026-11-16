@@ -88,7 +88,29 @@ MEME_CANDIDATE = obj(
     left_slots=seq(obj(word=TEXT, count=INTEGER)),
     right_slots=seq(obj(word=TEXT, count=INTEGER)),
     contains=seq(obj(text=TEXT, n=INTEGER, senders=INTEGER)),
+    occurrences=INTEGER,
+    reuse_episodes=INTEGER,
+    frame_share=NUMBER,
+    frame=TEXT,
+    in_dict=BOOLEAN,
+    link_ratio=NUMBER,
 )
+MEME_FAMILY = obj(
+    id=TEXT, template=TEXT, members=seq(obj(text=TEXT, count=INTEGER)),
+    count=INTEGER, senders=INTEGER, days=INTEGER, bursts=INTEGER,
+    first_ts=INTEGER, last_ts=INTEGER, reviewStatus=TEXT,
+    evidence=obj(relation=TEXT, invariantChars=INTEGER, variantCount=INTEGER,
+                 topSenderShare=NUMBER, burstShare=NUMBER, reuseEpisodes=INTEGER,
+                 judgment=TEXT, candidateTermsTotal=INTEGER, candidateTermsScanned=INTEGER,
+                 candidateTermsTruncated=BOOLEAN, workTruncated=BOOLEAN, signatureCount=INTEGER,
+                 familyCandidatesTotal=INTEGER, familiesTruncated=BOOLEAN),
+)
+WORD_DISCOVERY = obj(
+    text=TEXT, freq=INTEGER, documentFreq=INTEGER, minPMI=NUMBER,
+    leftEntropy=NUMBER, rightEntropy=NUMBER,
+    leftAccessorVariety=INTEGER, rightAccessorVariety=INTEGER, appliedCount=INTEGER,
+)
+WORD_DISCOVERY_SUMMARY = obj(discovered=INTEGER, applied=INTEGER, unapplied=INTEGER)
 
 
 @dataclass(frozen=True)
@@ -341,6 +363,7 @@ _SCHEMAS.update(
                 note=TEXT,
                 allCandidates=seq(MEME_CANDIDATE),
                 suppressedCandidates=seq(MEME_CANDIDATE),
+                families=seq(MEME_FAMILY),
             ),
             detail=obj(label=TEXT, ok=BOOLEAN),
         ),
@@ -542,7 +565,8 @@ _SCHEMAS.update(
                 samples=seq(TEXT),
                 senders=seq(obj(pid=PERSON, count=INTEGER)),
             ),
-            facts=obj(truncated=BOOLEAN, totalOccurrences=INTEGER),
+            facts=obj(truncated=BOOLEAN, totalOccurrences=INTEGER,
+                      discoveryEvidence=seq(WORD_DISCOVERY), discoverySummary=WORD_DISCOVERY_SUMMARY),
         ),
         "word.cloud/dedup": OutputSchema(
             obj(
@@ -551,7 +575,8 @@ _SCHEMAS.update(
                 samples=seq(TEXT),
                 senders=seq(obj(pid=PERSON, count=INTEGER)),
             ),
-            facts=obj(truncated=BOOLEAN, totalOccurrences=INTEGER),
+            facts=obj(truncated=BOOLEAN, totalOccurrences=INTEGER,
+                      discoveryEvidence=seq(WORD_DISCOVERY), discoverySummary=WORD_DISCOVERY_SUMMARY),
         ),
         "social.focus/main": OutputSchema(obj(target=PERSON)),
         "social.triad/main": OutputSchema(facts=obj(note=TEXT)),

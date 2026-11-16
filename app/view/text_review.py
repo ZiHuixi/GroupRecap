@@ -100,6 +100,26 @@ def review_token(snapshot):
                         'settings': snapshot['provenance']['inputSettings']})
 
 
+def family_groups(snapshot, *, limit=20):
+    """Return bounded, review-only family cards without private member evidence."""
+    measure = snapshot.get('measures', {}).get('meme.stats', {}).get('main', {})
+    families = measure.get('facts', {}).get('families', ())
+    groups = []
+    for family in families:
+        members = family.get('members', ())
+        if len(members) < 2:
+            continue
+        group = {key: family[key] for key in
+                 ('id', 'template', 'count', 'senders', 'days', 'bursts', 'reviewStatus', 'evidence')
+                 if key in family}
+        group['members'] = [{'text': member['text'], 'count': member.get('count', 0)}
+                            for member in members if isinstance(member.get('text'), str)]
+        if len(group['members']) >= 2:
+            groups.append(group)
+    groups.sort(key=lambda row: (-row.get('count', 0), -row.get('senders', 0), row.get('id', '')))
+    return groups[:max(0, int(limit))]
+
+
 def candidates(snapshot):
     """Unify identical spellings within each independent review domain.
 
@@ -166,6 +186,27 @@ def candidates(snapshot):
                 for pool in ('allCandidates', 'suppressedCandidates'):
                     for candidate in measure.get('facts', {}).get(pool, []):
                         add(candidate.get('text'), candidate.get('count', 0), source + '::' + pool, candidate)
+                for family in measure.get('facts', {}).get('families', []):
+                    family_source = source + '::family::' + family.get('id', '')
+                    for member in family.get('members', []):
+                        word = member.get('text')
+                        add(word, member.get('count', 0), family_source, {})
+                        row = found.get(('meme', word))
+                        if row is not None:
+                            _append_unique(row['reasons'], '与其他表达共享句式「%s」；这是待审核的形式关系，不代表已确认为同一个梗。' % family.get('template', ''))
+                            _append_unique(row['evidence'], _evidence(
+                                family_source, 'family_support', '表达家族命中消息数',
+                                family.get('count', 0), '条'))
+            if item_id == 'word.cloud':
+                for evidence in measure.get('facts', {}).get('discoveryEvidence', []):
+                    row = found.get(('word', evidence.get('text')))
+                    if row is None:
+                        continue
+                    for key, label in (('documentFreq', '新词支持消息数'), ('minPMI', '最小切分 PMI'),
+                                       ('leftEntropy', '左邻接熵'), ('rightEntropy', '右邻接熵'),
+                                       ('appliedCount', '实际分词计数')):
+                        if _number(evidence.get(key)):
+                            _append_unique(row['evidence'], _evidence(source, key, label, evidence[key]))
     vocabulary = {}
     for (domain, word), row in found.items():
         row['wordFrequency'] = row['counts'].get('word.cloud::main')

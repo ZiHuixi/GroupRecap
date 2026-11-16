@@ -20,6 +20,12 @@ _STAT_LABELS = {
     "passed": "通过筛选数",
     "inDict": "已在词典中的数量",
     "distinct": "不同数字串数",
+    "familyCount": "待审核表达家族数",
+    "familyCandidateCount": "表达家族候选总数",
+    "familiesTruncated": "家族输出达到上限",
+    "candidateTermsTotal": "家族检索原始表达数",
+    "candidateTermsScanned": "家族检索已扫描表达数",
+    "candidateTermsTruncated": "家族检索达到上限",
 }
 
 
@@ -94,7 +100,8 @@ def culture_recipe(op, m, ctx, out):
             out.facts("main", note="共 %d 条候选参与判定" % sum(m["verdicts"].values()))
     elif op in ("stats", "shortStats", "numericStats"):
         for key, n in m["stats"].items():
-            out.detail("main", key, v=int(n), x={"label": _STAT_LABELS.get(key, key), "ok": True})
+            if isinstance(n, (int, float)):
+                out.detail("main", key, v=int(n), x={"label": _STAT_LABELS.get(key, key), "ok": True})
         if op == "stats":
             out.detail(
                 "main",
@@ -107,6 +114,7 @@ def culture_recipe(op, m, ctx, out):
                 note="两阶段挖梗：相同输入与参数的预处理结果可以复用",
                 allCandidates=thaw(m["candidates"]),
                 suppressedCandidates=thaw(m["suppressed"]),
+                families=thaw(m["stats"].get("families", ())),
             )
         else:
             out.detail(
@@ -114,7 +122,7 @@ def culture_recipe(op, m, ctx, out):
             )
             out.facts(
                 "main",
-                note="短梗通道：复用现成词频，按 token 边界扫 1–3 连续 token"
+                note="短表达通道：按原文连续边界发现候选，结合跨日复用与使用人数判断"
                 if op == "shortStats"
                 else "数字串清单不自动判定为梗，裸发率只是一列读数",
             )

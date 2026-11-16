@@ -1,10 +1,51 @@
 """Review candidates represent vocabulary, not metadata and duplicate observations."""
-from app.view.text_review import REVIEW_WORKFLOW, candidates, review_token
+from app.view.text_review import REVIEW_WORKFLOW, candidates, family_groups, review_token
 from app.declare.analysis import fingerprint
 
 
 def measure(rows=None, facts=None, subject='group'):
     return {'rows': rows or {}, 'facts': facts or {}, 'subject': subject}
+
+
+def test_family_members_are_reviewable_without_counting_template_as_a_real_phrase():
+    snapshot = {'measures': {'meme.stats': {'main': measure(facts={'families': [{
+        'id': 'family-one', 'template': '今天的快乐由【槽位】提供', 'count': 7,
+        'members': [{'text': '今天的快乐由猫猫提供', 'count': 3},
+                    {'text': '今天的快乐由狗狗提供', 'count': 4}],
+    }]})}}}
+    rows = candidates(snapshot)
+    assert {row['word'] for row in rows} == {'今天的快乐由猫猫提供', '今天的快乐由狗狗提供'}
+    assert sorted(row['count'] for row in rows) == [3, 4]
+    assert all(row['domain'] == 'meme' and not row['classifications'] for row in rows)
+    assert all(any(entry['kind'] == 'family_support' and entry['value'] == 7
+                   for entry in row['evidence']) for row in rows)
+
+
+def test_family_groups_are_bounded_and_strip_private_evidence():
+    snapshot = {'measures': {'meme.stats': {'main': measure(facts={'families': [{
+        'id': 'family-one', 'template': '今天的快乐由【槽位】提供', 'count': 7,
+        'senders': 5, 'days': 3, 'bursts': 2, 'reviewStatus': 'needs_review',
+        'evidence': {'judgment': 'reused'},
+        '_memberEvidence': {'猫猫': [{'ts': 123456789, 'sender': 'private-id'}]},
+        'members': [{'text': '今天的快乐由猫猫提供', 'count': 3},
+                    {'text': '今天的快乐由狗狗提供', 'count': 4}],
+    }]})}}}
+    groups = family_groups(snapshot)
+    assert len(groups) == 1
+    assert groups[0]['members'][0] == {'text': '今天的快乐由猫猫提供', 'count': 3}
+    assert '_memberEvidence' not in groups[0]
+    assert 'private-id' not in repr(groups)
+
+
+def test_word_discovery_evidence_does_not_replace_observed_word_frequency():
+    snapshot = {'measures': {'word.cloud': {'main': measure({'星际鲸落': {'v': 12}}, {
+        'discoveryEvidence': [{'text': '星际鲸落', 'freq': 40, 'documentFreq': 18,
+                               'minPMI': 4.0, 'leftEntropy': 1.2, 'rightEntropy': 1.5,
+                               'appliedCount': 12}],
+    })}}}
+    row = candidates(snapshot)[0]
+    assert row['count'] == row['wordFrequency'] == 12
+    assert any(entry['kind'] == 'documentFreq' and entry['value'] == 18 for entry in row['evidence'])
 
 
 def test_review_uses_actual_pools_and_pair_text_with_independent_counts():

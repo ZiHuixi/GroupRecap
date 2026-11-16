@@ -10,15 +10,26 @@ def candidate_use(dataset):
     shown = [
         row for row in rows if dataset.mode != "meme" or row.get("verdict") in ("梗", "通用短语")
     ]
-    matcher = PhraseMatcher((row["text"] for row in rows))
+    authoritative = getattr(dataset, "usage", {}) or {}
+    fallback_phrases = [row["text"] for row in rows
+                        if dataset.mode == "numeric" or row["text"] not in authoritative]
+    matcher = PhraseMatcher(fallback_phrases)
     hits = defaultdict(Counter)
     distinct = defaultdict(set)
     examples = defaultdict(list)
-    for pid, ts, length, text, images in dataset.rows:
+    for phrase, counts in authoritative.items():
+        for pid, count in counts.items():
+            if pid and count:
+                hits[pid][phrase] = count
+                distinct[pid].add(phrase)
+    for pid, ts, length, text, images in (dataset.rows if fallback_phrases else ()):
         if pid and text:
             found = matcher.matches(text)
-            hits[pid].update(found)
-            distinct[pid].update(found)
+            # dict_keys is not a set: set subtraction may walk every known
+            # phrase for every message. Probe only the actual matches.
+            unmatched = {phrase for phrase in found if phrase not in authoritative}
+            hits[pid].update(unmatched)
+            distinct[pid].update(unmatched)
             if dataset.mode == "numeric":
                 for phrase in found:
                     if len(examples[phrase]) < 3 and text[:400] not in examples[phrase]:
@@ -31,10 +42,9 @@ def candidate_use(dataset):
             best[pid] = min(valid, key=lambda row: (-row[1], row[0]))
             personal_top[pid] = [dict(text=text, count=n) for text, n in sorted(valid, key=lambda row: (-row[1], row[0]))[:8]]
     verdicts = {}
+    verdict_by_text = {row["text"]: row["verdict"] for row in rows if row.get("verdict")}
     for pid, found in distinct.items():
-        counts = Counter(
-            (row["verdict"] for row in rows if row["text"] in found and row.get("verdict"))
-        )
+        counts = Counter(verdict_by_text[text] for text in found if text in verdict_by_text)
         if counts:
             verdicts[pid] = counts
     return freeze(

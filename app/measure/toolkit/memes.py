@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from .text_clean import strip_urls
+from .meme_families import build_families
 
 # ------------------------------------------------------------------ 正则与常量
 
@@ -177,6 +178,8 @@ class MemeCandidate:
     right_slots: List[Tuple[str, int]] = field(default_factory=list)
     contained_in: Optional[str] = None
     contains: List[Dict[str, object]] = field(default_factory=list)
+    occurrences: int = 0
+    reuse_episodes: int = 0
 
     @property
     def slot_profile(self) -> str:
@@ -230,6 +233,8 @@ class MemeCandidate:
                 "last_ts": self.last_ts,
                 "contained_in": self.contained_in,
                 "contains": self.contains,
+                "occurrences": self.occurrences,
+                "reuse_episodes": self.reuse_episodes,
             }
         )
         return payload
@@ -241,6 +246,10 @@ class MemeResult:
     suppressed: List[MemeCandidate] = field(default_factory=list)
     stats: Dict[str, object] = field(default_factory=dict)
     persona_tails: Dict[str, Dict[str, int]] = field(default_factory=dict)
+    candidate_usage: Dict[str, Dict[str, int]] = field(default_factory=dict)
+    family_documents: Dict[str, List[Dict[str, object]]] = field(default_factory=dict)
+    family_options: Optional["MemeOptions"] = None
+    family_records: List[Dict[str, object]] = field(default_factory=list)
 
     @property
     def verdict_counts(self) -> Dict[str, int]:
@@ -457,15 +466,28 @@ def _copypasta_families(
 ) -> Dict[str, List[str]]:
     """长句之间共享 12-gram 即算同一 copypasta 家族（同一个人格模板的不同改写）。"""
     keys = [k for k in a1 if len(k) >= opt.copy_len]
-    grams = {
-        k: {k[i : i + opt.copy_overlap] for i in range(len(k) - opt.copy_overlap + 1)} for k in keys
-    }
-    families: Dict[str, List[str]] = {}
+    postings: Dict[str, List[str]] = defaultdict(list)
     for key in keys:
-        mates = [other for other in keys if other != key and grams[key] & grams[other]]
-        if len(mates) >= 3:
-            families[key] = mates
-    return families
+        for i in range(len(key) - opt.copy_overlap + 1):
+            postings[key[i : i + opt.copy_overlap]].append(key)
+    neighbors: Dict[str, set] = defaultdict(set)
+    pair_budget = 100_000
+    for members in postings.values():
+        members = sorted(set(members))
+        if len(members) > 80:
+            continue
+        for i, key in enumerate(members):
+            for other in members[i + 1 :]:
+                neighbors[key].add(other)
+                neighbors[other].add(key)
+                pair_budget -= 1
+                if pair_budget <= 0:
+                    break
+            if pair_budget <= 0:
+                break
+        if pair_budget <= 0:
+            break
+    return {key: sorted(mates) for key, mates in neighbors.items() if len(mates) >= 3}
 
 
 # ------------------------------------------------------------------ 阶段 A2
@@ -492,7 +514,8 @@ def _stage_a2(
     #: 主流程会把「全量分词」传进来复用（token_doc_freq 要用同一批 token），
     #: 这里只负责按 exclude_set 剔除 A1 已经命中的文档 —— 那批词由 A1 记账，
     #: 再进 A2 会自增计数，破坏 min_count 口径。
-    tokenized = [(tokens, doc) for tokens, doc in tokenized if doc.norm not in exclude_set]
+    # Exact-message docs remain available to A2. Candidate support is derived
+    # from unique matching messages in _collect, never summed across A1 and A2.
     previous: Optional[Dict[Tuple[str, ...], int]] = None
     levels: Dict[int, Dict[Tuple[str, ...], int]] = {}
     for k in range(1, opt.max_tokens + 1):
@@ -542,7 +565,7 @@ def _collect(docs: Sequence[_Doc], candidates: Sequence[str]) -> Dict[str, Dict[
         by_length[len(candidate)].add(candidate)
     lengths = sorted(by_length)
     stats: Dict[str, Dict[str, object]] = {
-        candidate: {"n": 0, "senders": set(), "ts": [], "cover": [], "docHits": 0}
+        candidate: {"n": 0, "occurrences": 0, "senders": set(), "sender_counts": Counter(), "ts": [], "cover": [], "docHits": 0}
         for candidate in candidates
     }
     for doc in docs:
@@ -557,10 +580,13 @@ def _collect(docs: Sequence[_Doc], candidates: Sequence[str]) -> Dict[str, Dict[
                 gram = text[i : i + n]
                 if gram in bucket:
                     entry = stats[gram]
-                    entry["n"] += 1
-                    entry["senders"].add(doc.sender)
-                    entry["ts"].append(doc.ts)
-                    entry["cover"].append((n / total, i + n == total))
+                    entry["occurrences"] += 1
+                    if gram not in hit_here:
+                        entry["n"] += 1
+                        entry["senders"].add(doc.sender)
+                        entry["sender_counts"][doc.sender] += 1
+                        entry["ts"].append(doc.ts)
+                        entry["cover"].append((n / total, text.endswith(gram)))
                     hit_here.add(gram)
         for gram in hit_here:
             stats[gram]["docHits"] += 1
@@ -804,6 +830,7 @@ def _run_stage2(
     a1 = _stage_a1(docs, opt)
     persona = _persona_tails(a1, opt)
     families = _copypasta_families(a1, opt)
+    family_documents = build_families(docs)
     a2 = _stage_a2(docs, list(a1), cut, opt, tokenized_all)
 
     candidates: Dict[str, int] = {}
@@ -842,7 +869,7 @@ def _run_stage2(
             continue
         span_hours = (stamps[-1] - stamps[0]) / 3_600_000.0
         days = len({_day_key(ts) for ts in stamps})
-        top_share = max(Counter(entry["ts"]).values()) / count
+        top_share = max(entry["sender_counts"].values()) / count
         covers = entry["cover"]
         self_ratio = sum(c[0] for c in covers) / len(covers)
         end_ratio = sum(1 for c in covers if c[1]) / len(covers)
@@ -909,6 +936,8 @@ def _run_stage2(
                 is_copypasta=text in families,
                 left_slots=[(w, c) for w, c in left_slots],
                 right_slots=[(w, c) for w, c in right_slots],
+                occurrences=int(entry["occurrences"]),
+                reuse_episodes=len(bursts),
             )
         )
 
@@ -938,12 +967,20 @@ def _run_stage2(
         "candidates": len(candidates),
         "kept": len(kept),
         "suppressed": len(suppressed),
+        "familyCount": len(family_documents),
+        **family_documents.diagnostics,
+        "families": [{k: v for k, v in row.items() if not k.startswith("_")}
+                     for row in family_documents],
     }
     return MemeResult(
         candidates=kept if retain_all else kept[: opt.top_n * 5],
         suppressed=suppressed if retain_all else suppressed[:80],
         stats=stats,
         persona_tails=persona,
+        candidate_usage={text: dict(entry["sender_counts"]) for text, entry in collected.items()},
+        family_documents=family_documents,
+        family_options=opt,
+        family_records=family_documents,
     )
 
 

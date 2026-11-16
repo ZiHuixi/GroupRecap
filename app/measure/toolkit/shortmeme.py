@@ -125,6 +125,8 @@ class NumericString:
 class ShortMemeResult:
     items: List[ShortMeme] = field(default_factory=list)
     stats: Dict[str, int] = field(default_factory=dict)
+    candidate_usage: Dict[str, Dict[str, int]] = field(default_factory=dict)
+    temporal_evidence: Dict[str, Dict[str, object]] = field(default_factory=dict)
 
     def as_dict(self) -> Dict[str, object]:
         return {"items": [i.as_dict() for i in self.items], "stats": dict(self.stats)}
@@ -175,6 +177,7 @@ def mine_short_memes(
     sender_keys: Sequence[str],
     has_link: Sequence[bool],
     *,
+    timestamps_per_text: Optional[Sequence[int]] = None,
     word_freq: Optional[Mapping[str, int]] = None,
     known_words: Optional[Mapping[str, int]] = None,
     options: Optional[ShortMemeOptions] = None,
@@ -199,6 +202,8 @@ def mine_short_memes(
             "texts / tokens / sender_keys / has_link 必须等长：%d / %d / %d / %d"
             % (len(texts), len(tokens_per_text), len(sender_keys), len(has_link))
         )
+    if timestamps_per_text is not None and len(timestamps_per_text) != len(texts):
+        raise ValueError("timestamps_per_text must align with texts")
 
     wanted: Dict[str, int] = {
         word: freq
@@ -221,6 +226,7 @@ def mine_short_memes(
 
     occ: Counter = Counter()
     senders: Dict[str, set] = defaultdict(set)
+    sender_counts: Dict[str, Counter] = defaultdict(Counter)
     frames: Dict[str, Counter] = defaultdict(Counter)
     links: Counter = Counter()
     samples: Dict[str, List[str]] = defaultdict(list)
@@ -236,6 +242,7 @@ def mine_short_memes(
             seen.add(span_text)
             occ[span_text] += 1
             senders[span_text].add(key)
+            sender_counts[span_text][key] += 1
             frames[span_text][(left, right)] += 1
             if link:
                 links[span_text] += 1
@@ -279,6 +286,40 @@ def mine_short_memes(
     total = len(items)
     if opts.top_n > 0:
         items = items[: opts.top_n]
+    usage: Dict[str, Dict[str, int]] = {}
+    temporal: Dict[str, Dict[str, object]] = {}
+    kept = {item.text for item in items}
+    if timestamps_per_text is not None and kept:
+        observations: Dict[str, List[tuple]] = defaultdict(list)
+        wanted_kept = {text: 1 for text in kept}
+        for index, tokens in enumerate(tokens_per_text):
+            matched = set()
+            for phrase, _left, _right, _span in _candidate_frames(tokens, opts.max_span_tokens, wanted_kept):
+                if phrase in kept and phrase not in matched:
+                    matched.add(phrase)
+                    observations[phrase].append((sender_keys[index], timestamps_per_text[index]))
+        for phrase in kept:
+            rows = observations.get(phrase, ())
+            sender_count = Counter(sender for sender, _ts in rows)
+            usage[phrase] = dict(sender_count)
+            stamps = sorted(ts for _sender, ts in rows)
+            bursts = 1 + sum(b - a > 6 * 3_600_000 for a, b in zip(stamps, stamps[1:])) if stamps else 0
+            burst_sizes = [1] if stamps else []
+            for a, b in zip(stamps, stamps[1:]):
+                if b - a > 6 * 3_600_000:
+                    burst_sizes.append(1)
+                else:
+                    burst_sizes[-1] += 1
+            days = len({(ts + 8 * 3_600_000) // 86_400_000 for ts in stamps})
+            total_hits = len(rows)
+            top_share = max(sender_count.values()) / total_hits if total_hits else 1.0
+            burst_share = max(burst_sizes) / total_hits if total_hits else 1.0
+            verdict = "梗" if (len(sender_count) >= 4 and days >= 3 and bursts >= 3
+                               and top_share <= 0.5 and burst_share <= 0.6) else "通用短语"
+            temporal[phrase] = dict(verdict=verdict, days=days,
+                                    top_share=round(top_share, 3),
+                                    burst_share=round(burst_share, 3),
+                                    reuse_episodes=bursts)
     return ShortMemeResult(
         items=items,
         stats={
@@ -289,6 +330,8 @@ def mine_short_memes(
             "kept": len(items),
             "inDict": sum(1 for item in items if item.in_dict),
         },
+        candidate_usage=usage or {text: dict(sender_counts[text]) for text in kept},
+        temporal_evidence=temporal,
     )
 
 
