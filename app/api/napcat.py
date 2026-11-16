@@ -1,14 +1,13 @@
 """One entry point for managed QQ startup, durable acquisition and analysis."""
 from __future__ import annotations
 
-import shutil
 import logging
 import json
 import time
 from datetime import datetime
 
 from fastapi import APIRouter, Body, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import StreamingResponse
 
 from .system import _require_local_origin
 from ..napcat.history import History, date_range, TZ
@@ -16,6 +15,9 @@ from ..napcat.client import ConnectionError
 from ..infra import analysis_store
 from ..infra.jobs import start_task
 from ..napcat.runtime import atomic_json, error_message
+from ..corpus import Corpus
+from ..corpus.store import corpus_path
+from ..corpus.snapshot import open_export,SELECT_MESSAGE
 
 router = APIRouter(prefix='/api/napcat')
 
@@ -101,13 +103,12 @@ def tasks(request: Request):
 
 def _analysis_states(request, state):
     folder = request.app.state.napcat.root / 'tasks' / state['id']
-    if 'analyses' not in state and state.get('sha256'):
-        # Recover editor links created before explicit task/report associations.
+    if 'analyses' not in state and state.get('dataset'):
         recovered = []
         for file in request.app.state.paths.analyses.glob('*.json'):
             try:
                 snapshot = analysis_store.read(request.app.state.paths.analyses, file.stem)
-                if snapshot.get('provenance', {}).get('inputFingerprint') == 'sha256:' + state['sha256']:
+                if snapshot.get('provenance', {}).get('dataset') == state['dataset']:
                     recovered.append(dict(analysisId=file.stem, stage='done', done=True,
                                           privacy=snapshot.get('privacy', {}).get('mode', 'private')))
             except (OSError, ValueError):
@@ -191,13 +192,39 @@ def download(request: Request, job_id: str):
     state = task(request, job_id)
     if state['status'] not in ('complete', 'complete_with_warnings'):
         raise HTTPException(409, '任务尚未完成，请先续传')
-    return FileResponse(request.app.state.napcat.root / 'tasks' / job_id / 'messages.json',
-                        filename='napcat-history.json', media_type='application/json')
+    reference = state['dataset']
+    root = request.app.state.napcat.root
+    def stream():
+        import zstandard
+        from ..corpus.codec import dumps
+        compressor = zstandard.ZstdCompressor(level=3).compressobj()
+        with Corpus(corpus_path(root,reference['corpusId']),readonly=True) as corpus:
+            dataset = corpus.dataset(reference['datasetId'])
+            if dataset.as_dict() != reference:
+                raise ValueError('数据集版本不匹配')
+            snapshot = corpus.db.execute('SELECT snapshot_id FROM datasets WHERE dataset_id=?',(dataset.dataset_id,)).fetchone()[0]
+            header = dict(format='groupreport-raw-ndjson',version=1,dataset=reference,
+                account=corpus.meta['account'],group=corpus.meta['group'],name=state['spec']['name'])
+            yield compressor.compress((dumps(header)+'\n').encode())
+            after = -1
+            while True:
+                rows = corpus.db.execute('''SELECT d.ordinal,v.raw_id FROM dataset_messages d JOIN message_versions v ON v.mvid=d.mvid
+                    WHERE d.snapshot_id=? AND d.ordinal>? ORDER BY d.ordinal LIMIT 128''',(snapshot,after)).fetchall()
+                if not rows:
+                    break
+                for row in rows:
+                    after = row['ordinal']
+                    block = compressor.compress((dumps(corpus.raw(row['raw_id']))+'\n').encode())
+                    if block:
+                        yield block
+            yield compressor.flush()
+    return StreamingResponse(stream(),media_type='application/zstd',
+        headers={'Content-Disposition':'attachment; filename="napcat-history.jsonl.zst"'})
 
 
 @router.post('/tasks/{job_id}/analyze')
 def analyze(request: Request, job_id: str, body: dict = Body(default={})):
-    from .analysis import _identity, _input_fingerprint, _uploaded_session, _compute_publish, _policy
+    from .analysis import _identity, _corpus_session, _compute_publish, _policy
     from ..declare.input_settings import input_settings
     from ..declare.registry import ITEMS_BY_ID
     state = task(request, job_id)
@@ -209,18 +236,10 @@ def analyze(request: Request, job_id: str, body: dict = Body(default={})):
     except (ValueError, TypeError) as error:
         raise HTTPException(400, str(error)) from None
     analysis_id = _identity()
-    target = analysis_store.analysis_path(request.app.state.paths.uploads, analysis_id)
-    source = request.app.state.napcat.root / 'tasks' / job_id / 'messages.json'
+    folder = request.app.state.napcat.root / 'tasks' / job_id
     def work(job):
         job.stage, job.message = 'load', '正在读取已获取的聊天记录'
-        # Independent input retained for reanalysis even if acquisition history is archived.
-        shutil.copyfile(source, target)
-        fingerprint = _input_fingerprint(target)
-        if fingerprint != 'sha256:' + state['sha256']:
-            target.unlink(missing_ok=True)
-            raise ValueError('消息快照已变化，请重新核验')
-        session = _uploaded_session(target, fingerprint, settings)
-        atomic_json(source.parent / 'diagnostics.json', session.export.meta.raw.get('diagnostics', {}))
+        session = _corpus_session(request.app.state.napcat.root,reference,settings)
         def progress(item_id, index, total):
             job.stage = 'measure' if item_id else 'publish'
             job.message = '正在分析：' + ITEMS_BY_ID[item_id].name if item_id else '正在保存分析'
@@ -241,7 +260,17 @@ def analyze(request: Request, job_id: str, body: dict = Body(default={})):
         # erase it, and opening the app again must not require re-fetching QQ.
         rows = state.get('analyses', [])
         rows.insert(0, dict(analysisId=analysis_id, created=int(time.time()), stage='queued',
-                            privacy=policy.mode, snapshotSha256=state['sha256']))
-        atomic_json(source.parent / 'analyses.json', rows)
-        start_task(request.app.state.analysis_jobs, analysis_id, work)
+                            privacy=policy.mode, dataset=state['dataset']))
+        reference = state['dataset']
+        # Durable input pin precedes queueing. Capture tasks can change range,
+        # while this worker keeps the exact selected version.
+        with Corpus(corpus_path(request.app.state.napcat.root,reference['corpusId'])) as corpus:
+            corpus.pin(analysis_id,corpus.dataset(reference['datasetId']))
+        try:
+            atomic_json(folder / 'analyses.json', rows)
+            start_task(request.app.state.analysis_jobs, analysis_id, work)
+        except Exception:
+            with Corpus(corpus_path(request.app.state.napcat.root,reference['corpusId'])) as corpus:
+                corpus.unpin(analysis_id)
+            raise
     return dict(analysisId=analysis_id, stage='queued')

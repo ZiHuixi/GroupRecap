@@ -14,6 +14,7 @@ from app.napcat.client import AccountChanged, ConnectionError, NativeError, page
 from app.napcat.history import History, Tasks, TZ, date_range
 from app.ingest.napcat import NativeParser
 from app.ingest.qce import load_export
+from app.corpus.snapshot import open_export
 
 
 BASE = int(datetime(2026, 1, 1, tzinfo=TZ).timestamp())
@@ -67,10 +68,11 @@ def test_short_pages_continue_and_native_snapshot_can_be_analyzed(tmp_path):
     try:
         result = h.run()
         assert result['status'] == 'complete' and result['messages'] == 3099
-        export = load_export(str(h.root / 'messages.json'))
+        export = open_export(tmp_path,result['dataset'])
         assert len(export.messages) == 3099
         assert export.messages[0].message_id == message(1)['msgId']
-        assert export.meta.raw['source'] == 'napcat'
+        assert export.meta.raw['source'] == 'corpus'
+        assert not (h.root / 'messages.json').exists()
         assert len(fake.calls) > 30
     finally:
         h.close()
@@ -113,13 +115,32 @@ def test_message_and_cursor_rollback_together(tmp_path):
     h = task(tmp_path, Fake())
     try:
         row = h.db.execute('SELECT * FROM segments').fetchone()
-        h.spec['maxMessages'] = 0
+        # A checkpoint not owned by this task must roll back the whole page.
+        wrong_row = dict(row,id=999999)
         with pytest.raises(AccountChanged):
-            h.save(row, h.validate([message(1)], row), 1)
+            h.save(wrong_row, h.validate([message(1)], row), 1)
         assert h.db.execute('SELECT COUNT(*) FROM messages').fetchone()[0] == 0
         assert h.db.execute('SELECT cursor FROM segments').fetchone()[0] == 0
     finally:
         h.close()
+
+
+def test_two_captures_share_records_and_freeze_independent_scope(tmp_path):
+    first = task(tmp_path,Fake([message(1)]))
+    initial = first.run()['dataset']
+    first.close()
+    second = task(tmp_path,Fake([message(1),message(2)]))
+    try:
+        updated = second.run()['dataset']
+        assert second.db.execute('SELECT COUNT(*) FROM messages').fetchone()[0] == 2
+        assert second.db.execute('SELECT COUNT(*) FROM raw_records').fetchone()[0] == 2
+        assert initial['corpusId'] == updated['corpusId']
+        assert len(open_export(tmp_path,initial).messages) == 1
+        assert len(open_export(tmp_path,updated).messages) == 2
+        assert len(list(tmp_path.rglob('corpus.sqlite3'))) == 1
+        assert not list(tmp_path.rglob('messages.json'))
+    finally:
+        second.close()
 
 
 def test_changed_account_stops_before_query(tmp_path):
@@ -272,13 +293,15 @@ def test_forwards_remain_user_messages_and_missing_forward_can_be_retried(tmp_pa
     fake.hook = lambda op, p: dict(result=0, msgList=[]) if op == 'forwards' else None
     h = task(tmp_path, fake)
     try:
-        assert h.run()['status'] == 'complete_with_warnings'
-        export = load_export(str(h.root / 'messages.json'))
+        result = h.run()
+        assert result['status'] == 'complete_with_warnings'
+        export = open_export(tmp_path,result['dataset'])
         assert len(export.messages) == 1 and not export.messages[0].is_system
         assert export.meta.raw['diagnostics']['unexpandedForwards'] == 1
         fake.hook = lambda op, p: dict(result=0, msgList=[message(2), message(3)]) if op == 'forwards' else None
-        assert h.run()['status'] == 'complete'
-        export = load_export(str(h.root / 'messages.json'))
+        result = h.run()
+        assert result['status'] == 'complete'
+        export = open_export(tmp_path,result['dataset'])
         assert export.messages[0].forward_message_count == 2
         assert len(export.messages) == 1
         assert all(p['root'] == outer['msgId'] for op, p in fake.calls if op == 'forwards')
@@ -376,8 +399,10 @@ def test_native_analysis_privacy_reanalysis_and_image_md5(tmp_path, monkeypatch)
     raw['elements'] = [dict(picElement=dict(md5HexStr=key, picSubType=1, sourcePath=str(pic)))]
     root = tmp_path / 'data'
     h = task(root / 'napcat', Fake([raw]))
-    assert h.run()['status'] == 'complete'
-    source, ident = h.root / 'messages.json', h.job_id
+    state = h.run()
+    assert state['status'] == 'complete'
+    source, ident = open_export(root / 'napcat',state['dataset']), h.job_id
+    task_folder = h.root
     h.close()
     with TestClient(create_app(str(root))) as client:
         r = client.post(f'/api/napcat/tasks/{ident}/analyze',json={'privacy':{
@@ -409,7 +434,7 @@ def test_native_analysis_privacy_reanalysis_and_image_md5(tmp_path, monkeypatch)
         assert client.get(f'/api/analysis/{aid}/editor').status_code == 200
         # Upgrade a pre-link task: recover the existing analysis by its input
         # fingerprint instead of forcing another costly capture or calculation.
-        (source.parent / 'analyses.json').unlink()
+        (task_folder / 'analyses.json').unlink()
         recovered = client.get(f'/api/napcat/tasks/{ident}').json()['analyses']
         assert aid in [row['analysisId'] for row in recovered]
     paths = init(override=str(root))
@@ -637,7 +662,7 @@ def test_extend_keeps_history_and_fetches_only_new_intervals(tmp_path):
     h = task(tmp_path, fake)
     assert h.run()['messages'] == 1
     ident = h.job_id
-    snapshot = (h.root / 'messages.json').read_bytes()
+    snapshot = json.loads((h.root / 'state.json').read_text(encoding='utf-8'))['dataset']
     atomic_json(h.root / 'analyses.json', [dict(analysisId='saved-editor', stage='done')])
     h.close()
     fake.calls.clear()
@@ -647,7 +672,7 @@ def test_extend_keeps_history_and_fetches_only_new_intervals(tmp_path):
     assert result['analyses'][0]['analysisId'] == 'saved-editor'
     h = History(tmp_path, ident, fake, wait=lambda _: None)
     try:
-        assert (h.root / 'messages.json').read_bytes() == snapshot
+        assert len(open_export(tmp_path,snapshot).messages) == 1
         old = h.db.execute('SELECT status FROM segments WHERE id=1').fetchone()[0]
         assert old == 'complete'
         assert h.run()['messages'] == 2
@@ -735,8 +760,8 @@ def test_extension_committed_before_state_crash_is_recovered(tmp_path):
     assert h.run()['status'] == 'complete'
     spec = dict(h.spec, end=h.spec['end']+7*86400)
     with h.db:
-        h.db.execute('INSERT INTO segments(start,end) VALUES(?,?)', (h.spec['end']+1, spec['end']))
-        h.db.execute('UPDATE metadata SET value=? WHERE key="spec"', (json.dumps(spec),))
+        h.db.execute('INSERT INTO segments(task_id,start,end) VALUES(?,?,?)', (h.job_id,h.spec['end']+1, spec['end']))
+        h.db.execute('UPDATE capture_tasks SET spec=? WHERE id=?', (json.dumps(spec),h.job_id))
     h.close()  # Simulates a crash before history.state('paused').
     tasks = Tasks(SimpleNamespace(root=tmp_path))
     state = tasks.get(h.job_id)
@@ -787,7 +812,7 @@ def test_native_static_transcode_evidence_cache_and_preview_rejection(tmp_path):
         read_cache(cached, key, '123', [('1',pic)])
 
 
-def test_forward_cache_budget_stops_before_extra_write(tmp_path):
+def test_forward_record_budget_rolls_back_raw_version(tmp_path,monkeypatch):
     from app.napcat.client import NativeError
     raw = message(1)
     raw['elements'] = [dict(multiForwardMsgElement=dict(resId='forward'))]
@@ -795,12 +820,14 @@ def test_forward_cache_budget_stops_before_extra_write(tmp_path):
     h = task(tmp_path, fake)
     row = h.db.execute('SELECT * FROM segments').fetchone()
     h.save(row, h.validate([raw], row), 1)
-    h.spec['maxBytes'] = h.message_bytes
+    from app.corpus import store
+    raw_count = h.db.execute('SELECT COUNT(*) FROM raw_records').fetchone()[0]
+    monkeypatch.setattr(store,'MAX_RECORD_BYTES',10)
     fake.hook = lambda op,p: dict(result=0,msgList=[message(2)]) if op == 'forwards' else None
     try:
-        with pytest.raises(AccountChanged, match='预算'):
+        with pytest.raises(ValueError, match='单条'):
             h.enrich()
-        assert h.db.execute('SELECT COUNT(*) FROM extras').fetchone()[0] == 0
+        assert h.db.execute('SELECT COUNT(*) FROM raw_records').fetchone()[0] == raw_count
         assert h.message_count == 1
     finally:
         h.close()

@@ -1,0 +1,306 @@
+"""Revisioned corpus writer. Connections belong to their calling thread/process.
+
+Pages are small transactions; raw blocks are bounded by decompressed bytes. A
+dataset is a durable revision predicate, not a long-lived SQLite read transaction.
+"""
+from __future__ import annotations
+
+from collections import OrderedDict
+from dataclasses import dataclass
+from hashlib import sha256
+import json
+from pathlib import Path
+import shutil
+import sqlite3
+import time
+import uuid
+
+import zstandard
+
+from .codec import dumps, split_message, SCALARS
+from .schema import DDL, SCHEMA_VERSION
+
+BLOCK_BYTES = 1024 * 1024
+MAX_RECORD_BYTES = 32 * 1024 * 1024
+DISK_RESERVE_BYTES = 256 * 1024 * 1024
+
+
+def corpus_id(account, group):
+    return sha256(dumps([str(account), str(group)]).encode()).hexdigest()[:32]
+
+
+def corpus_path(root, ident):
+    if len(ident) != 32 or any(c not in '0123456789abcdef' for c in ident):
+        raise ValueError('无效的消息库标识')
+    return Path(root) / 'corpora' / ident / 'corpus.sqlite3'
+
+
+@dataclass(frozen=True)
+class Dataset:
+    corpus_id: str
+    dataset_id: str
+    revision: int
+    start_ms: int
+    end_ms: int
+
+    def as_dict(self):
+        return dict(corpusId=self.corpus_id, datasetId=self.dataset_id,
+                    revision=self.revision, startMs=self.start_ms, endMs=self.end_ms)
+
+
+class Corpus:
+    def __init__(self, path, *, account=None, group=None, name='', readonly=False):
+        self.path = Path(path)
+        self.ident = self.path.parent.name
+        self.readonly = readonly
+        if not readonly:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        uri = self.path.resolve().as_uri() + ('?mode=ro' if readonly else '?mode=rwc')
+        self.db = sqlite3.connect(uri, uri=True, timeout=30)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute('PRAGMA foreign_keys=ON')
+        self.db.execute('PRAGMA foreign_keys=ON')
+        self.db.execute('PRAGMA busy_timeout=30000')
+        self.db.execute('PRAGMA cache_size=-16384')
+        if not readonly:
+            self.db.execute('PRAGMA journal_mode=WAL')
+            self.db.execute('PRAGMA synchronous=FULL')
+            self.db.executescript(DDL)
+            with self.db:
+                for key, value in (('schema', SCHEMA_VERSION), ('revision', 0),
+                                   ('account', account), ('group', group), ('name', name)):
+                    if value is not None:
+                        self.db.execute('INSERT OR IGNORE INTO corpus_meta VALUES(?,?)', (key, str(value)))
+        self.meta = dict(self.db.execute('SELECT key,value FROM corpus_meta'))
+        if int(self.meta.get('schema', 0)) != SCHEMA_VERSION:
+            self.close()
+            raise ValueError('消息库结构版本不支持')
+        for key, expected in (('account', account), ('group', group)):
+            if expected is not None and self.meta.get(key) != str(expected):
+                self.close()
+                raise ValueError('消息库账号或群不匹配')
+        self._blocks = OrderedDict()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def close(self):
+        self.db.close()
+
+    @property
+    def revision(self):
+        return int(self.db.execute("SELECT value FROM corpus_meta WHERE key='revision'").fetchone()[0])
+
+    def _advance(self):
+        self.db.execute("UPDATE corpus_meta SET value=CAST(value AS INTEGER)+1 WHERE key='revision'")
+        return self.revision
+
+    def _raw_block(self, entries):
+        payload = b''.join(value for _, value in entries)
+        block_id = self.db.execute('INSERT INTO raw_blocks(payload,raw_bytes,sha256) VALUES(?,?,?)',
+            (zstandard.ZstdCompressor(level=3).compress(payload), len(payload), sha256(payload).digest())).lastrowid
+        offset = 0
+        output = []
+        for raw, value in entries:
+            digest = sha256(value).digest()
+            raw_id = self.db.execute('INSERT INTO raw_records(block_id,byte_offset,byte_length,sha256) VALUES(?,?,?,?)',
+                (block_id, offset, len(value), digest)).lastrowid
+            output.append((raw, raw_id, digest))
+            offset += len(value)
+        return output
+
+    def ingest(self, raws, *, checkpoint=None, forward_failures=-1):
+        """Insert one bounded page and optional (task_id,segment_id,cursor).
+
+        A conflicting source ID or any failure rolls back blocks, facts and cursor.
+        Duplicate pages do not generate new raw records or revisions.
+        """
+        if shutil.disk_usage(self.path.parent).free < DISK_RESERVE_BYTES:
+            raise OSError('消息库磁盘可用空间不足 256 MiB，请释放空间后续传')
+        count = 0
+        with self.db:
+            # Acquire the writer before comparing current versions.
+            self.db.execute('BEGIN IMMEDIATE')
+            entries, size, seen = [], 0, {}
+            revision = None
+            def flush():
+                nonlocal entries, size, count, revision
+                if not entries:
+                    return
+                if revision is None:
+                    revision = self._advance()
+                for raw, raw_id, digest in self._raw_block(entries):
+                    ident, seq, stamp = str(raw['msgId']), int(raw['msgSeq']), int(raw['msgTime'])
+                    sender = dumps({key: raw.get(key) or '' for key in (
+                        'senderUid','senderUin','sendMemberName','sendNickName','sendRemarkName')})
+                    self.db.execute('INSERT OR IGNORE INTO messages(id,seq,ts,client_seq,native_sender) VALUES(?,?,?,?,?)',
+                        (ident, seq, stamp, str(raw.get('clientSeq') or ''), sender))
+                    message = self.db.execute('SELECT mid,current_mvid FROM messages WHERE id=?', (ident,)).fetchone()
+                    if message['current_mvid'] is not None:
+                        self.db.execute('UPDATE message_versions SET valid_to=? WHERE mvid=?', (revision, message['current_mvid']))
+                    mvid = self.db.execute('INSERT INTO message_versions(mid,valid_from,raw_id,raw_hash,forward_failures) VALUES(?,?,?,?,?)',
+                        (message['mid'], revision, raw_id, digest, forward_failures)).lastrowid
+                    self.db.execute('UPDATE messages SET current_mvid=?,native_sender=?,client_seq=? WHERE mid=?',
+                        (mvid,sender,str(raw.get('clientSeq') or ''),message['mid']))
+                    for no, element in enumerate(raw.get('elements') or ()):
+                        for field, kind in (('picElement','image'),('videoElement','video'),('fileElement','file'),('pttElement','audio')):
+                            value = element.get(field)
+                            if isinstance(value, dict):
+                                key = str(value.get('md5HexStr') or value.get('fileMd5') or '').lower()
+                                self.db.execute('INSERT INTO media_occurrences VALUES(?,?,?,?,?)', (mvid,no,key,kind,dumps(value)))
+                                break
+                    count += 1
+                entries, size = [], 0
+            for raw in raws:
+                ident = str(raw['msgId'])
+                value = dumps(raw).encode('utf-8')
+                if len(value) > MAX_RECORD_BYTES:
+                    raise ValueError('单条原生消息超过 32 MiB，请核对异常转发或服务响应')
+                digest = sha256(value).digest()
+                existing = self.db.execute('SELECT m.seq,m.ts,v.raw_hash FROM messages m JOIN message_versions v ON v.mvid=m.current_mvid WHERE m.id=?', (ident,)).fetchone()
+                if existing and (existing['seq'],existing['ts']) != (int(raw['msgSeq']),int(raw['msgTime'])):
+                    raise ValueError('相同消息 ID 的序号或时间发生冲突')
+                if ident in seen:
+                    if seen[ident] != digest:
+                        raise ValueError('同一页面包含相同消息 ID 的冲突内容')
+                    continue
+                seen[ident] = digest
+                if existing and existing['raw_hash'] == digest:
+                    if forward_failures >= 0:
+                        self.db.execute('UPDATE message_versions SET forward_failures=? WHERE mvid=(SELECT current_mvid FROM messages WHERE id=?)', (forward_failures,ident))
+                    continue
+                if entries and size + len(value) > BLOCK_BYTES:
+                    flush()
+                entries.append((raw,value))
+                size += len(value)
+            flush()
+            if checkpoint is not None:
+                task, segment, cursor = checkpoint
+                result = self.db.execute('UPDATE segments SET cursor=?,pages=pages+1,status=\'running\',error=\'\' WHERE id=? AND task_id=?',
+                    (cursor,segment,task))
+                if result.rowcount != 1:
+                    raise ValueError('采集断点不属于当前任务')
+        return count
+
+    def raw(self, raw_id):
+        row = self.db.execute('SELECT * FROM raw_records WHERE raw_id=?', (raw_id,)).fetchone()
+        if row is None:
+            raise KeyError(raw_id)
+        block_id = row['block_id']
+        payload = self._blocks.pop(block_id, None)
+        if payload is None:
+            block = self.db.execute('SELECT * FROM raw_blocks WHERE block_id=?', (block_id,)).fetchone()
+            payload = zstandard.ZstdDecompressor().decompress(block['payload'], max_output_size=block['raw_bytes'])
+            if len(payload) != block['raw_bytes'] or sha256(payload).digest() != block['sha256']:
+                raise ValueError('原生消息块校验失败')
+        self._blocks[block_id] = payload
+        # Keep at most two ordinary blocks; a large single record is not cached.
+        while self._blocks and sum(map(len,self._blocks.values())) > 2 * BLOCK_BYTES:
+            self._blocks.popitem(last=False)
+        value = payload[row['byte_offset']:row['byte_offset']+row['byte_length']]
+        if sha256(value).digest() != row['sha256']:
+            raise ValueError('原生消息记录校验失败')
+        return json.loads(value)
+
+    def current_raws(self, start=0, end=2**63-1, *, batch_size=256):
+        after = 0
+        while True:
+            rows = self.db.execute('SELECT m.mid,v.raw_id FROM messages m JOIN message_versions v ON v.mvid=m.current_mvid WHERE m.mid>? AND m.ts BETWEEN ? AND ? ORDER BY m.mid LIMIT ?',
+                (after,start,end,batch_size)).fetchall()
+            if not rows:
+                return
+            for row in rows:
+                after = row['mid']
+                yield self.raw(row['raw_id'])
+
+    def project(self, *, should_stop=lambda: False, progress=None):
+        """Resolve native references against complete indexed history, bounded batches.
+
+        Re-running creates versions only for changed facts; published revisions
+        retain their original facts, including formerly unresolved references.
+        """
+        from .resolver import parser_for
+        parser = parser_for(self)
+        after, count = 0, 0
+        while True:
+            rows = self.db.execute('SELECT m.*,v.raw_id,v.forward_failures,v.semantic_hash FROM messages m JOIN message_versions v ON v.mvid=m.current_mvid WHERE m.mid>? ORDER BY m.mid LIMIT 256', (after,)).fetchall()
+            if not rows:
+                break
+            with self.db:
+                revision = None
+                for row in rows:
+                    if should_stop():
+                        raise InterruptedError()
+                    after = row['mid']
+                    raw = self.raw(row['raw_id'])
+                    message = parser.normalize(raw, row['mid'])
+                    sender, scalars, detail = split_message(message)
+                    semantic = sha256(dumps([message.text,sender,message.kind.value,scalars,detail]).encode()).digest()
+                    if semantic == row['semantic_hash']:
+                        continue
+                    if revision is None:
+                        revision = self._advance()
+                    body_hash = sha256(message.text.encode()).digest()
+                    body = self.db.execute('SELECT body_id FROM message_bodies WHERE body_hash=? AND original_text=?', (body_hash,message.text)).fetchone()
+                    body_id = body[0] if body else self.db.execute('INSERT INTO message_bodies(body_hash,original_text) VALUES(?,?)', (body_hash,message.text)).lastrowid
+                    self.db.execute('INSERT OR IGNORE INTO senders(value) VALUES(?)', (sender,))
+                    sender_id = self.db.execute('SELECT sender_id FROM senders WHERE value=?', (sender,)).fetchone()[0]
+                    self.db.execute('UPDATE message_versions SET valid_to=? WHERE mvid=?', (revision,row['current_mvid']))
+                    columns = ','.join(SCALARS)
+                    placeholders = ','.join('?' for _ in SCALARS)
+                    mvid = self.db.execute(f'''INSERT INTO message_versions(mid,valid_from,raw_id,raw_hash,body_id,sender_id,kind,detail,semantic_hash,forward_failures,{columns})
+                        SELECT mid,?,raw_id,raw_hash,?,?,?,?,?,forward_failures,{placeholders} FROM message_versions WHERE mvid=?''',
+                        (revision,body_id,sender_id,message.kind.value,detail,semantic,*scalars.values(),row['current_mvid'])).lastrowid
+                    self.db.execute('UPDATE messages SET current_mvid=? WHERE mid=?', (mvid,row['mid']))
+                    self.db.execute('INSERT INTO media_occurrences SELECT ?,element_no,resource_key,kind,native FROM media_occurrences WHERE mvid=?', (mvid,row['current_mvid']))
+                    count += 1
+            if progress:
+                progress(after)
+        return count, dict(parser.warnings)
+
+    def freeze(self, start_ms, end_ms, name='', *, diagnostics=None):
+        if start_ms > end_ms:
+            raise ValueError('数据集时间范围无效')
+        pending = self.db.execute('''SELECT 1 FROM messages m JOIN message_versions v ON v.mvid=m.current_mvid
+            WHERE m.ts*1000 BETWEEN ? AND ? AND v.body_id IS NULL LIMIT 1''', (start_ms,end_ms)).fetchone()
+        if pending:
+            raise ValueError('消息归一化未完成，不能发布数据集')
+        ident = uuid.uuid4().hex
+        with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            revision = self.revision
+            existing = self.db.execute('SELECT dataset_id FROM datasets WHERE revision=? AND start_ms=? AND end_ms=? AND name=?',
+                (revision,start_ms,end_ms,name)).fetchone()
+            if existing:
+                return self.dataset(existing[0])
+            snapshot_id = self.db.execute('INSERT INTO datasets(dataset_id,revision,start_ms,end_ms,created,name,diagnostics) VALUES(?,?,?,?,?,?,?)',
+                (ident,revision,start_ms,end_ms,int(time.time()),name,dumps(diagnostics or {}))).lastrowid
+            self.db.execute('''INSERT INTO dataset_messages
+                SELECT ?,ROW_NUMBER() OVER(ORDER BY m.ts,m.seq,length(m.id),m.id)-1,v.mvid
+                FROM messages m JOIN message_versions v ON v.mvid=m.current_mvid
+                WHERE m.ts BETWEEN ? AND ? AND m.ts*1000 BETWEEN ? AND ?''',
+                (snapshot_id,start_ms//1000,end_ms//1000,start_ms,end_ms))
+        return Dataset(self.ident,ident,revision,start_ms,end_ms)
+
+    def dataset(self, ident):
+        row = self.db.execute('SELECT * FROM datasets WHERE dataset_id=?', (ident,)).fetchone()
+        if not row:
+            raise ValueError('数据集不存在')
+        return Dataset(self.ident,ident,row['revision'],row['start_ms'],row['end_ms'])
+
+    def pin(self, owner, dataset):
+        if self.dataset(dataset.dataset_id) != dataset:
+            raise ValueError('数据集版本不匹配')
+        with self.db:
+            self.db.execute('INSERT INTO dataset_pins VALUES(?,?)', (owner,dataset.dataset_id))
+
+    def unpin(self, owner):
+        with self.db:
+            self.db.execute('DELETE FROM dataset_pins WHERE owner=?', (owner,))
+
+    def backup(self, target):
+        with sqlite3.connect(target) as output:
+            self.db.backup(output, pages=256)

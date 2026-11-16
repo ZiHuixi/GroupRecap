@@ -40,6 +40,7 @@ dependencies = [
     "jieba-fast>=0.53",
     "pydantic>=2.5",
     "ijson>=3.2",
+    "zstandard>=0.22",
 ]
 
 [project.optional-dependencies]
