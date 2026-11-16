@@ -398,3 +398,195 @@ def test_long_normalization_projection_matches_mining_and_maps_only_original_spa
     assert len(normalized) == len(spans)
     assert all(0 <= start < end <= len(text) for start, end in spans)
     assert spans == sorted(spans)
+
+
+def numeric_context_fixture():
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from app.ingest.qce import ChatInfo, normalize_message
+    from app.view.text_review_context import ReviewSource
+    texts = ['456研讨会今天开始', '独立456然后456研讨会今天开始', '456', '1456', 'abc456',
+             'https://example.com/456', '456研讨会今天开始', '456研讨会今天开始' + '文' * 301,
+             '【456】研讨会，今天开始', '456读书会 456', '789研讨会今天开始',
+             '456未接受表达', '456词语表达', '456研讨会今天开始', '456仅旧结果']
+    messages = [normalize_message(msg(msg_id=str(i), seq=i, ts=1793080800000 + i * 1000,
+        sender=user('10001', '成员'), elements=[text_element(text)]), i) for i, text in enumerate(texts)]
+    messages[6] = replace(messages[6], image_count=1)
+    evidence = ReviewSource(SimpleNamespace(messages=messages, chat_info=ChatInfo()), {})
+    accepted = [{'text': '456研讨会今天开始', 'source': 'family', 'count': 4,
+                 'variants': [{'text': '456研讨会今天开始'}, {'text': '789研讨会今天开始'}]},
+                {'text': '456读书会', 'source': 'short', 'count': 1}]
+    snapshot = {'analysisId': 'numeric-context', 'privacy': {'hide': []},
+                'roster': [{'pid': '10001', 'name': '成员'}], 'params': {'meme.stats': {}},
+                'measures': {'meme.stats': {'main': {'facts': {'allCandidates': accepted,
+                    'suppressedCandidates': [{'text': '456未接受表达', 'source': 'A1', 'count': 1}]}}},
+                    'word.cloud': {'main': {'rows': {'456词语表达': {'v': 1}}}}}}
+    return snapshot, evidence
+
+
+def test_numeric_context_preserves_complete_run_totals_but_samples_only_independent_positions():
+    snapshot, evidence = numeric_context_fixture()
+    found = context(snapshot, evidence, '456', domain='meme', limit=20)
+    assert found['totalMatches'] == 14 and found['matchedMessages'] == 12
+    assert found['embeddedMatches'] == found['embeddedMessages'] == 5
+    assert found['independentMatches'] == found['independentMessages'] == 9
+    assert found['exampleScope'] == 'independent-numeric'
+    assert len(found['examples']) == 9 and not found['hasMore']
+    assert {row['word']: (row['count'], row['embeddedMatches'], row['embeddedMessages'])
+            for row in found['relatedExpressions']} == {
+        '456研讨会今天开始': (4, 4, 4), '456读书会': (1, 1, 1)}
+    examples = {row['id']: row for row in found['examples']}
+    # The same message may have both kinds of occurrence; only the independent
+    # original position is highlighted, never another number in that message.
+    assert examples['message-1']['highlights'] == [{'start': 2, 'end': 5}]
+    assert examples['message-9']['highlights'] == [{'start': 7, 'end': 10}]
+    assert all(row['text'][span['start']:span['end']] == '456'
+               for row in found['examples'] for span in row['highlights'])
+    assert 'message-4' in examples  # NUMERIC_RE counts abc456 as numeric 456.
+    assert 'message-3' not in examples  # Complete run 1456 never becomes 456.
+    assert 'message-5' not in examples  # URL bodies are not lexical evidence.
+    assert 'message-10' not in examples  # Family's 789 variant cannot expand numeric search.
+    assert 'message-6' in examples and 'message-7' in examples  # Long eligibility stays exact.
+    assert 'message-11' in examples and 'message-12' in examples  # Suppressed/word outputs cannot own it.
+    # Word review remains the literal word-query route with no numeric owners.
+    word = context(snapshot, evidence, '456', domain='word')
+    assert 'embeddedMatches' not in word and word['examples']
+
+
+def test_numeric_cache_includes_accepted_scope_and_does_not_rescan_on_pagination(monkeypatch):
+    import app.view.text_review_context as module
+    snapshot, evidence = numeric_context_fixture()
+    first = context(snapshot, evidence, '456', domain='meme', limit=1)
+    pattern = next(iter(evidence._numeric_patterns.values()))
+    calls = []
+    classify = pattern.classify
+    def counted(message):
+        calls.append(message)
+        return classify(message)
+    monkeypatch.setattr(pattern, 'classify', counted)
+    second = context(snapshot, evidence, '456', domain='meme', limit=1, offset=1)
+    assert len(evidence._numeric_patterns) == 1
+    assert len(calls) == 1  # Selected example only; the corpus result is cached.
+    assert first['examples'][0]['id'] != second['examples'][0]['id']
+    assert first['embeddedMatches'] == second['embeddedMatches']
+    context(snapshot, evidence, '789', domain='meme')
+    assert all(item.coverage is pattern.coverage for item in evidence._numeric_patterns.values())
+    changed = deepcopy(snapshot)
+    changed['measures']['meme.stats']['main']['facts']['allCandidates'].append(
+        {'text': '456仅旧结果', 'source': 'A1', 'count': 1})
+    new = context(changed, evidence, '456', domain='meme', limit=20)
+    assert new['totalMatches'] == first['totalMatches']
+    assert new['embeddedMessages'] == first['embeddedMessages'] + 1
+    assert new['independentMessages'] == first['independentMessages'] - 1
+    assert len(evidence._numeric_patterns) == 3
+    changed['params']['meme.stats']['memes.pure_text_only'] = False
+    expanded = context(changed, evidence, '456', domain='meme')
+    assert expanded['embeddedMessages'] == new['embeddedMessages'] + 1
+    assert len(evidence._numeric_patterns) == 4
+
+
+def test_all_embedded_numeric_query_keeps_totals_and_cancelled_scan_is_not_cached():
+    from app.view.text_review_context import ContextCancelled
+    snapshot, evidence = numeric_context_fixture()
+    snapshot['measures']['meme.stats']['main']['facts']['allCandidates'] = [
+        {'text': '789研讨会今天开始', 'source': 'A1', 'count': 1}]
+    result = context(snapshot, evidence, '789', domain='meme')
+    assert result['totalMatches'] == result['matchedMessages'] == result['embeddedMessages'] == 1
+    assert result['independentMessages'] == 0 and not result['examples'] and not result['hasMore']
+    assert result['relatedExpressions'][0]['word'] == '789研讨会今天开始'
+    before = dict(evidence._searches)
+    stopped = [False]
+    def progress(event):
+        if event['stage'] == 'scan':
+            stopped[0] = True
+    with pytest.raises(ContextCancelled):
+        context(snapshot, evidence, '456', domain='meme', progress=progress, should_stop=lambda: stopped[0])
+    assert dict(evidence._searches) == before
+
+
+def test_numeric_privacy_redaction_never_creates_or_shifts_original_highlights():
+    from dataclasses import replace
+    snapshot, evidence = numeric_context_fixture()
+    evidence.messages[-1] = replace(evidence.messages[-1], text='成员456仅旧结果')
+    # A visible roster name can be longer than the identity being hidden.
+    hidden = deepcopy(snapshot)
+    hidden['privacy']['hide'] = ['nickname', 'uin', 'precise_time']
+    result = context(hidden, evidence, '456', domain='meme', limit=20)
+    assert result['matchedMessages'] == 12 and result['independentMessages'] == 9
+    assert all('10001' not in row['text'] and len(row['time']) == 10 for row in result['examples'])
+    assert all(row['text'][span['start']:span['end']] == '456'
+               for row in result['examples'] for span in row['highlights'])
+    replaced = next(row for row in result['examples'] if row['id'] == 'message-14')
+    assert '成员' not in replaced['text']
+    assert replaced['highlights'][0]['start'] == replaced['text'].index('456') > len('成员')
+
+
+def test_validated_whole_bodies_share_expression_and_numeric_scope_without_expanding_core():
+    snapshot, evidence = numeric_context_fixture()
+    snapshot['params']['meme.stats'] = {'memes.pure_text_only': True, 'memes.doc_cap': 5}
+    candidate = {'text': '研讨会', 'source': 'group', 'supportScope': 'validated_bodies', 'count': 5,
+                 'variants': [{'text': '456研讨会今天开始', 'count': 4}, {'text': '789研讨会今天开始', 'count': 1}]}
+    snapshot['measures']['meme.stats']['main']['facts']['allCandidates'] = [candidate]
+    grouped = context(snapshot, evidence, '研讨会', domain='meme', limit=20)
+    assert grouped['matchedMessages'] == grouped['totalMatches'] == 5
+    assert grouped['matchScope']['wholeBody'] is True
+    assert grouped['matchScope']['supportScope'] == 'validated_bodies'
+    assert all(row['id'] not in {'message-1', 'message-7'} for row in grouped['examples'])
+    member = context(snapshot, evidence, '789研讨会今天开始', domain='meme')
+    assert member['matchedMessages'] == 1  # A member never expands to the whole group.
+    numeric = context(snapshot, evidence, '456', domain='meme', limit=20)
+    assert numeric['totalMatches'] == 14 and numeric['matchedMessages'] == 12
+    assert numeric['embeddedMatches'] == numeric['embeddedMessages'] == 4
+    assert numeric['independentMatches'] == 10 and numeric['independentMessages'] == 8
+    assert numeric['relatedExpressions'] == [dict(word='研讨会', count=5, embeddedMatches=4, embeddedMessages=4)]
+    ids = {row['id'] for row in numeric['examples']}
+    assert 'message-6' not in ids  # Source-qualified image body is covered.
+    assert 'message-1' in ids and 'message-7' in ids  # Arbitrary containing bodies are not.
+    changed = deepcopy(snapshot)
+    del changed['measures']['meme.stats']['main']['facts']['allCandidates'][0]['supportScope']
+    assert context(changed, evidence, '456', domain='meme')['embeddedMatches'] == 0
+    assert len(evidence._numeric_patterns) == 2  # supportScope participates in its signature.
+
+
+def test_digit_only_family_cannot_expand_numeric_query_to_a_different_digit_run():
+    snapshot, evidence = numeric_context_fixture()
+    snapshot['measures']['meme.stats']['main']['facts']['allCandidates'] = [{
+        'text': '456', 'source': 'family', 'count': 13, 'variants': [{'text': '456'}, {'text': '789'}]}]
+    found = context(snapshot, evidence, '456', domain='meme', limit=20)
+    assert found['matchedMessages'] == 12 and found['totalMatches'] == 14
+    assert found['embeddedMatches'] == 0 and not found['relatedExpressions']
+
+
+def test_numeric_run_removed_by_expression_cleaning_is_not_owned_by_its_surrounding_span():
+    from dataclasses import replace
+    snapshot, evidence = numeric_context_fixture()
+    evidence.messages = [replace(evidence.messages[0], text='星河abc456abcdefghijkl研究今天开始')]
+    snapshot['measures']['meme.stats']['main']['facts']['allCandidates'] = [{
+        'text': '星河研究今天开始', 'source': 'shared', 'count': 1}]
+    result = context(snapshot, evidence, '456', domain='meme')
+    assert result['matchedMessages'] == result['independentMessages'] == 1
+    assert result['embeddedMatches'] == 0 and not result['relatedExpressions']
+
+
+def test_explicit_validated_variant_disambiguates_representative_body_and_group_cache():
+    snapshot, evidence = numeric_context_fixture()
+    representative = '456研讨会今天开始'
+    snapshot['measures']['meme.stats']['main']['facts']['allCandidates'] = [{
+        'text': representative, 'source': 'group', 'supportScope': 'validated_bodies', 'count': 5,
+        'variants': [{'text': representative, 'count': 4}, {'text': '789研讨会今天开始', 'count': 1}]}]
+    grouped = context(snapshot, evidence, representative, domain='meme')
+    assert grouped['matchedMessages'] == 5 and grouped['totalMatches'] == 5
+    assert 'exampleScope' not in grouped
+    variant = context(snapshot, evidence, representative, domain='meme', variant_only=True)
+    assert variant['matchedMessages'] == variant['totalMatches'] == 4
+    assert variant['exampleScope'] == 'variant'
+    assert context(snapshot, evidence, representative, domain='meme')['matchedMessages'] == 5
+    assert len(evidence._searches) == 2  # Full group and exact body never share a search key.
+    # The explicit flag cannot claim exact-variant semantics for ordinary
+    # normalized expressions or numeric queries without this saved contract.
+    old = deepcopy(snapshot)
+    candidate = old['measures']['meme.stats']['main']['facts']['allCandidates'][0]
+    candidate['source'] = 'family'
+    del candidate['supportScope']
+    assert 'exampleScope' not in context(old, evidence, representative, domain='meme', variant_only=True)
+    assert context(snapshot, evidence, '456', domain='meme', variant_only=True)['exampleScope'] == 'independent-numeric'

@@ -156,6 +156,8 @@ class Preprocessing:
 
     def filter_candidates(self, mining):
         excluded = set(self.input_settings.get("excludedMemes", ()))
+        if hasattr(mining, '_excluded_texts'):
+            mining._excluded_texts = tuple(sorted(excluded))
         if excluded:
             if hasattr(mining, "family_documents"):
                 from .toolkit.meme_families import prune_families
@@ -418,7 +420,7 @@ class Preprocessing:
 
     def short_memes(self, parents, values):
         data = parents["baseline_tokens"]
-        return self.filter_candidates(mine_short_memes(
+        result = mine_short_memes(
             data.texts,
             data.raw_tokens,
             data.keys,
@@ -427,7 +429,17 @@ class Preprocessing:
             word_freq=None,
             known_words=data.segmenter.known_words,
             options=replace(options_for("shortmeme", ShortMemeOptions, values), top_n=0),
-        ))
+        )
+        # Text arrays omit empty/nontext messages; preserve the shared retained
+        # message position instead of guessing identity from sender/timestamp.
+        source_indices = [index for index, message in enumerate(data.messages) if message.text]
+        result._candidate_evidence = {
+            name: {source_indices[index]: rows for index, rows in evidence.items()}
+            for name, evidence in result._candidate_evidence.items()}
+        result._source_documents = {
+            source_indices[index]: dict(row, message=source_indices[index])
+            for index, row in result._source_documents.items()}
+        return self.filter_candidates(result)
 
     def numerics(self, parents, values):
         corpus = parents["clean_corpus"]

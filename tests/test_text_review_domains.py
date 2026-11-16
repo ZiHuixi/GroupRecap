@@ -124,3 +124,23 @@ def test_context_accepts_complete_long_expressions_without_expanding_word_querie
         assert client.get('/api/analysis/domain-review/text-review/context',
                           params={'word': word, 'domain': domain}).status_code == 422
     assert len(captured) == 1
+
+
+@pytest.mark.parametrize('stream', [False, True])
+def test_context_forwards_explicit_single_variant_scope_for_sync_and_stream(report, monkeypatch, stream):
+    import json
+    client, _snapshot, _calls = report
+    captured = []
+
+    def capture(_request, _snapshot, word, **options):
+        captured.append((word, options['variant_only']))
+        return {'word': word, 'examples': [], 'exampleScope': 'variant', 'matchedMessages': 4}
+
+    monkeypatch.setattr(api, '_text_review_context', capture)
+    response = client.get('/api/analysis/domain-review/text-review/context', params={
+        'word': '742研习社', 'domain': 'meme', 'variantOnly': True, 'stream': stream})
+    assert response.status_code == 200
+    result = next(json.loads(line)['result'] for line in response.text.splitlines()
+                  if json.loads(line)['type'] == 'result') if stream else response.json()
+    assert captured == [('742研习社', True)]
+    assert result['exampleScope'] == 'variant' and result['matchedMessages'] == 4

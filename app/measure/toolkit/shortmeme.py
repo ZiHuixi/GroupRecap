@@ -140,6 +140,10 @@ class ShortMemeResult:
     stats: Dict[str, int] = field(default_factory=dict)
     candidate_usage: Dict[str, Dict[str, int]] = field(default_factory=dict)
     temporal_evidence: Dict[str, Dict[str, object]] = field(default_factory=dict)
+    _candidate_evidence: Dict = field(default_factory=dict, repr=False)
+    _source_documents: Dict = field(default_factory=dict, repr=False)
+    _options: Optional[ShortMemeOptions] = None
+    _excluded_texts: tuple = ()
 
     def as_dict(self) -> Dict[str, object]:
         return {"items": [i.as_dict() for i in self.items], "stats": dict(self.stats)}
@@ -416,7 +420,7 @@ def _expression_frames(tokens, opts, owners, completions):
 
 
 def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, opts,
-                         completions=None):
+                         completions=None, evidence=None):
     """Recount shortlisted expressions after removing covered internal spans.
 
     Coverage is positional, not merely a substring relation: a separate use of
@@ -449,6 +453,29 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
             counts[owner].update({row[0] for row in rows})
             chosen = max(rows, key=lambda row: (row[3], len(row[0]), row[0]))
             frames[owner][chosen[1:3]] += 1
+            if evidence is not None:
+                # Frame offsets use a virtual one-character gap barrier. Map
+                # tokens back to actual source offsets before exporting them.
+                boundaries, virtual, cursor = {}, 0, 0
+                for token in tokens:
+                    if not token:
+                        virtual += 1
+                        continue
+                    low = texts[index].find(token, cursor)
+                    if low < 0:
+                        boundaries.clear()
+                        break
+                    boundaries.update((virtual + offset, low + offset)
+                                      for offset in range(len(token) + 1))
+                    cursor = low + len(token)
+                    virtual += len(token)
+                admitted = []
+                for phrase, left, right, _width, low, high in rows:
+                    start, end = boundaries.get(low), boundaries.get(high)
+                    if start is not None and end is not None and texts[index][start:end] == phrase:
+                        admitted.append(dict(text=phrase, span=(start, end), left=left, right=right))
+                if admitted:
+                    evidence.setdefault(owner, {})[index] = admitted
 
     kept = []
     for item in items:
@@ -656,9 +683,10 @@ def mine_short_memes(
         if item.text in family_terms and family_terms[item.text] != item.text:
             continue
         unique_items.setdefault(item.text, item)
+    admitted_evidence = {}
     items, independent_support = _independent_support(
         list(unique_items.values()), tokens_per_text, sender_keys, has_link, texts, opts,
-        completions)
+        completions, admitted_evidence)
     items.sort(key=lambda item: (-item.occ, -item.frame_share, item.text))
     total = len(items)
     if opts.top_n > 0:
@@ -703,6 +731,13 @@ def mine_short_memes(
         candidate_usage=usage or {item.text: dict(Counter(
             sender_keys[index] for index in independent_support[item.text])) for item in items},
         temporal_evidence=temporal,
+        _candidate_evidence={name: positions for name, positions in admitted_evidence.items() if name in kept},
+        _source_documents={index: dict(message=index, body=text, sender=sender_keys[index],
+                                      ts=timestamps_per_text[index] if timestamps_per_text is not None else 0,
+                                      link=bool(has_link[index]))
+                           for index in {index for name in kept for index in admitted_evidence.get(name, ())}
+                           for text in (texts[index],)},
+        _options=opts,
     )
 
 

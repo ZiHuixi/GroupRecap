@@ -3,15 +3,15 @@ import {readFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {pathToFileURL} from 'node:url'
 import ts from 'typescript'
-import {parse,compileScript} from 'vue/compiler-sfc'
+import {parse,compileScript,compileTemplate} from 'vue/compiler-sfc'
 import {createRenderer,nextTick} from 'vue'
 
 const moduleURL=source=>'data:text/javascript;base64,'+Buffer.from(source).toString('base64')
 const transpile=source=>ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText
 const helperURL=moduleURL(transpile(readFileSync(new URL('../src/lib/expression-review.ts',import.meta.url),'utf8')))
 const {expressionView,recapScore,orderExpressions}=await import(helperURL)
-for(const word of ['325',' 666 ','１２３','١٢٣'])assert.equal(expressionView(word),'numeric')
-for(const word of ['死亡搁浅2','325大学习','12.5','-12','12 34','第2',''])assert.equal(expressionView(word),'expression')
+for(const word of ['742',' 666 ','１２３','١٢٣'])assert.equal(expressionView(word),'numeric')
+for(const word of ['死亡搁浅2','742研习社','12.5','-12','12 34','第2',''])assert.equal(expressionView(word),'expression')
 const evidence=(senders,days,episodes)=>[{source:'meme.hot::main',kind:'senders',value:senders},{source:'meme.hot::main',kind:'days',value:days},{source:'meme.hot::main',kind:'reuse_episodes',value:episodes}]
 const burst={word:'今晚我们起飞',count:30,evidence:evidence(18,1,1)}
 const mundane={word:'通用',count:1000,evidence:[...evidence(80,100,100),{source:'meme.hot::main',kind:'review_stopword',value:1}]}
@@ -36,9 +36,11 @@ const fixture={analysisId:'demo',token:'token',joinedWords:[],splitWords:{},merg
  ...Array.from({length:45},(_,i)=>({domain:'meme',word:'表达'+i,count:i+1,counts:{'meme.hot::main':i+1},sources:['meme.hot::main']})),
  {domain:'meme',word:'死亡搁浅2',count:5,counts:{'meme.hot::main':5},sources:['meme.hot::main']},
  {domain:'meme',word:'完整长表达'.repeat(31),count:7,counts:{'meme.hot::main':7},sources:['meme.hot::main']},
- {domain:'meme',word:'325',count:20,counts:{'meme.numeric::main':20},sources:['meme.numeric::main']},
+ {domain:'meme',word:'742研习社',count:26,counts:{'meme.hot::main':26},sources:['meme.hot::main'],supportScope:'validated_bodies',variants:[{text:'742研习社',count:4},{text:'今天742研习社正式开课',count:22}]},
+ {domain:'meme',word:'742',count:20,counts:{'meme.numeric::main':20},sources:['meme.numeric::main']},
  {domain:'meme',word:'666',count:30,counts:{'meme.numeric::main':30},sources:['meme.numeric::main']},
 ]}
+const contextResponse=value=>new Response(JSON.stringify({type:'result',result:value})+'\n')
 const pending=[]
 const previousGlobals={innerWidth:globalThis.innerWidth,fetch:globalThis.fetch,document:globalThis.document}
 globalThis.innerWidth=1440
@@ -49,48 +51,126 @@ const httpURL=moduleURL(`export const API_BASE='/api';export async function requ
 const routerURL=moduleURL(`export function useRouter(){return {replace:async()=>{},push:async()=>{}}}`)
 const streamURL=moduleURL(transpile(readFileSync(new URL('../src/lib/context-stream.ts',import.meta.url),'utf8')))
 const rulesURL=moduleURL(transpile(readFileSync(new URL('../src/lib/text-audit.ts',import.meta.url),'utf8')))
-let source=readFileSync(new URL('../src/views/TextAudit.vue',import.meta.url),'utf8').replace('</script>',`defineExpose({domain,memeView,memeOrder,source,page,selected,filtered,visible,sourceOptions,currentCandidate,active,context,contextBusy,rules,inspect,excludeSelected,editRule,countSource,countFor,query,processing,chooseProcessing,saveRule,draft})\n</script>`)
+let source=readFileSync(new URL('../src/views/TextAudit.vue',import.meta.url),'utf8').replace('</script>',`defineExpose({domain,memeView,memeOrder,source,page,selected,filtered,visible,sourceOptions,currentCandidate,active,context,contextBusy,contextError,contextCount,contextVariantOnly,rules,inspect,excludeSelected,editRule,countSource,countFor,query,processing,chooseProcessing,saveRule,draft,inspectRelatedExpression,independentNumeric,emptyContextMessage})\n</script>`)
 const {descriptor}=parse(source)
 const require=createRequire(import.meta.url),vueURL=pathToFileURL(require.resolve('vue/dist/vue.runtime.esm-bundler.js')).href
 let compiled=transpile(compileScript(descriptor,{id:'audit-test'}).content)
 for(const [from,to] of [['vue',vueURL],['vue-router',routerURL],['../api/http',httpURL],['../lib/context-stream',streamURL],['../lib/text-audit',rulesURL],['../lib/expression-review',helperURL]])compiled=compiled.replaceAll(`from '${from}'`,`from '${to}'`).replaceAll(`from "${from}"`,`from '${to}'`)
 const component=(await import(moduleURL(compiled+'\n//# sourceURL=text-audit-check.js'))).default
+const numericTemplate=descriptor.template.content.slice(descriptor.template.content.indexOf(' <section v-if="independentNumeric&&context"'),descriptor.template.content.indexOf(' <p v-if="context" class="context-count-note"'))
+const numericRenderCode=compileTemplate({source:'<div>'+numericTemplate+'</div>',id:'numeric-context-check'}).code.replaceAll('from "vue"',`from '${vueURL}'`)
+const {render:renderNumericContext}=await import(moduleURL(numericRenderCode))
+async function templateRenderer(template){const code=compileTemplate({source:template,id:'audit-variant-check'}).code.replaceAll('from "vue"',`from '${vueURL}'`);return (await import(moduleURL(code))).render}
+const variantsTemplate=descriptor.template.content.match(/<details v-if="row.domain==='meme'&&row.variants[\s\S]*?<\/details>/)[0]
+const renderVariants=await templateRenderer(variantsTemplate)
+const renderMainButton=await templateRenderer(descriptor.template.content.match(/<button class="word-button"[\s\S]*?<\/button>/)[0])
+const renderMore=await templateRenderer(descriptor.template.content.match(/<button v-if="context&&context.hasMore[\s\S]*?<\/button>/)[0])
+const renderRetry=await templateRenderer(descriptor.template.content.match(/<p v-if="contextError"[\s\S]*?<\/p>/)[0])
+const renderVariantNote=await templateRenderer(descriptor.template.content.match(/<p v-if="context\?\.exampleScope==='variant'"[\s\S]*?<\/p>/)[0])
+const vnodeText=node=>node==null?'':Array.isArray(node)?node.map(vnodeText).join(''):typeof node==='object'?vnodeText(node.children):String(node)
+const vnodeButtons=node=>node==null||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(vnodeButtons):[...(node.type==='button'?[node]:[]),...vnodeButtons(node.children)]
 component.render=()=>null
 const renderer=createRenderer({createComment:()=>({}),insert(){},remove(){},parentNode:()=>null,nextSibling:()=>null})
 const app=renderer.createApp(component,{id:'demo'}),vm=app.mount({})
 await nextTick();await nextTick()
 vm.domain='meme';await nextTick()
-assert.equal(vm.filtered.length,47);assert.equal(vm.filtered.some(row=>row.word==='325'),false)
+assert.equal(vm.filtered.length,48);assert.equal(vm.filtered.some(row=>row.word==='742'),false)
 assert.equal(vm.sourceOptions.includes('meme.numeric::main'),false)
 vm.memeOrder='count';vm.page=1;vm.selected=['表达44'];vm.source='meme.hot::main';await nextTick()
-vm.page=1;await nextTick();assert.equal(vm.visible.length,7)
+vm.page=1;await nextTick();assert.equal(vm.visible.length,8)
 const inspection=vm.inspect('表达44');await nextTick();assert.equal(vm.contextBusy,true)
 vm.memeView='numeric';await nextTick()
 assert.equal(pending[0].signal.aborted,true,'Changing numeric/expression views aborts the in-flight context')
 assert.equal(vm.contextBusy,false);assert.equal(vm.active,'');assert.equal(vm.context,null)
 assert.equal(vm.page,0);assert.deepEqual(vm.selected,[]);assert.equal(vm.source,'all')
-assert.deepEqual(vm.filtered.map(row=>row.word),['666','325'])
+assert.deepEqual(vm.filtered.map(row=>row.word),['666','742'])
 assert.deepEqual(vm.sourceOptions,['meme.numeric::main'])
-pending[0].resolve(new Response(JSON.stringify({word:'表达44',examples:[],available:true})));await inspection
+pending[0].resolve(contextResponse({word:'表达44',examples:[],available:true}));await inspection
 assert.equal(vm.context,null,'A late expression result cannot populate the numeric tab')
-vm.selected=['325'];vm.excludeSelected();await nextTick()
-assert.equal(vm.rules.filter(row=>row.word==='325').length,1)
-vm.selected=['325'];vm.excludeSelected();await nextTick()
-assert.equal(vm.rules.filter(row=>row.word==='325').length,1,'Repeated exclusion does not duplicate a rule')
+vm.selected=['742'];vm.excludeSelected();await nextTick()
+assert.equal(vm.rules.filter(row=>row.word==='742').length,1)
+vm.selected=['742'];vm.excludeSelected();await nextTick()
+assert.equal(vm.rules.filter(row=>row.word==='742').length,1,'Repeated exclusion does not duplicate a rule')
 vm.memeView='expression';await nextTick()
 assert.ok(vm.rules.some(row=>row.word==='既有表达排除'));assert.ok(vm.rules.some(row=>row.word==='词语保留'))
-const editing=vm.editRule(vm.rules.findIndex(row=>row.word==='325'));await nextTick();await nextTick()
-assert.equal(vm.memeView,'numeric');assert.equal(vm.active,'325')
-assert.equal(vm.currentCandidate.word,'325');assert.equal(vm.countSource(vm.currentCandidate),'meme.numeric::main')
-pending.at(-1).resolve(new Response(JSON.stringify({word:'325',examples:[],available:true})));await editing
+const editing=vm.editRule(vm.rules.findIndex(row=>row.word==='742'));await nextTick();await nextTick()
+assert.equal(vm.memeView,'numeric');assert.equal(vm.active,'742')
+assert.equal(vm.currentCandidate.word,'742');assert.equal(vm.countSource(vm.currentCandidate),'meme.numeric::main')
+pending.at(-1).resolve(contextResponse({word:'742',examples:[],available:true}));await editing
 vm.memeView='expression';await nextTick()
 const longWord='完整长表达'.repeat(31),longInspection=vm.inspect(longWord);await nextTick()
 assert.equal(new URL('http://test'+pending.at(-1).url).searchParams.get('word'),longWord,'Long display previews must still query the complete expression')
-pending.at(-1).resolve(new Response(JSON.stringify({word:longWord,examples:[],available:true})));await longInspection
+pending.at(-1).resolve(contextResponse({word:longWord,examples:[],available:true}));await longInspection
 vm.processing='excludeMeme';vm.chooseProcessing();vm.saveRule();await nextTick()
 assert.ok(vm.draft.value.excludedMemes.includes(longWord),'Full long expression survives editing and rules serialization')
-assert.ok(vm.draft.value.excludedMemes.includes('325'));assert.ok(vm.draft.value.excludedMemes.includes('既有表达排除'))
+assert.ok(vm.draft.value.excludedMemes.includes('742'));assert.ok(vm.draft.value.excludedMemes.includes('既有表达排除'))
 assert.deepEqual(vm.draft.value.excludedWords,['词语保留'])
+// Numeric total observations and expression-internal observations remain separate;
+// examples are already scoped by the server to independent numeric positions.
+vm.memeView='numeric';await nextTick()
+const numericInspection=vm.inspect('742');await nextTick()
+const numericContext={analysisId:'demo',word:'742',available:true,reason:null,totalMatches:44,matchedMessages:40,independentMatches:12,independentMessages:11,embeddedMatches:32,embeddedMessages:31,exampleScope:'independent-numeric',relatedExpressions:[{word:'742研习社',count:26,embeddedMatches:32,embeddedMessages:31}],examples:[{id:'mixed',name:'群友',time:'',text:'742，欢迎来到742研习社',highlights:[{start:0,end:3}],tokens:[],analysisText:'',truncated:false}],hasMore:true}
+pending.at(-1).resolve(contextResponse(numericContext));await numericInspection
+assert.equal(vm.independentNumeric,true)
+assert.equal(vm.context.totalMatches,44);assert.equal(vm.context.matchedMessages,40)
+assert.equal(vm.context.independentMessages+vm.context.embeddedMessages,42,'The two message populations can overlap and must not overwrite total matched messages')
+assert.deepEqual(vm.context.examples[0].highlights,[{start:0,end:3}],'Only independent positions are highlighted in a mixed message')
+assert.equal(vm.context.relatedExpressions[0].count,26,'Expression support remains distinct from its numeric observations')
+const numericMarkup=renderNumericContext(vm,[]),numericText=vnodeText(numericMarkup)
+assert.match(numericText,/数字总命中44 处 · 40 条消息/)
+assert.match(numericText,/相关表达内部使用32 处 · 31 条消息/)
+assert.match(numericText,/其余语境（独立出现）12 处 · 11 条消息/)
+assert.match(numericText,/两类消息数可能交叉/);assert.match(numericText,/独立数字例句/)
+assert.match(numericText,/表达 26 条消息 · 其中数字 32 处 \/ 31 条消息/)
+const numericMore=vm.inspect('742',10);await nextTick()
+assert.equal(new URL('http://test'+pending.at(-1).url).searchParams.get('limit'),'10')
+pending.at(-1).resolve(contextResponse({...numericContext,examples:[],independentMatches:0,independentMessages:0,embeddedMatches:44,embeddedMessages:40,hasMore:false}));await numericMore
+assert.match(vm.emptyContextMessage,/均已计入相关表达/);assert.doesNotMatch(vm.emptyContextMessage,/没有找到/)
+const rulesBeforeRelated=structuredClone(vm.draft.value)
+const lateNumeric=vm.inspect('742');await nextTick();const staleNumericRequest=pending.at(-1)
+const relatedInspection=vnodeButtons(numericMarkup)[0].props.onClick();await nextTick();await nextTick()
+assert.equal(staleNumericRequest.signal.aborted,true,'Opening a related expression cancels the numeric request')
+assert.equal(vm.memeView,'expression');assert.equal(vm.active,'742研习社')
+const relatedRequest=pending.at(-1)
+assert.equal(new URL('http://test'+relatedRequest.url).searchParams.get('word'),'742研习社')
+assert.equal(new URL('http://test'+relatedRequest.url).searchParams.get('domain'),'meme')
+assert.equal(relatedRequest.signal.aborted,false,'The view watcher must finish before the related-expression inspection starts')
+staleNumericRequest.resolve(contextResponse(numericContext));await lateNumeric
+assert.equal(vm.context,null,'Late numeric context cannot populate the related-expression view')
+relatedRequest.resolve(contextResponse({word:'742研习社',available:true,reason:null,totalMatches:26,matchedMessages:26,examples:[],hasMore:false}));await relatedInspection
+assert.equal(vm.active,'742研习社');assert.equal(vm.context.word,'742研习社');assert.equal(vm.independentNumeric,false)
+assert.deepEqual(vm.draft.value,rulesBeforeRelated,'Opening a related expression preserves all expression and word rule drafts')
+assert.equal(new URL('http://test'+relatedRequest.url).searchParams.has('variantOnly'),false,'Related-expression navigation always opens the complete group')
+const group=fixture.candidates.find(row=>row.word==='742研习社')
+const groupContext={word:group.word,available:true,reason:null,totalMatches:26,matchedMessages:26,examples:[],hasMore:false}
+const variantContext={...groupContext,totalMatches:4,matchedMessages:4,exampleScope:'variant',hasMore:true}
+const variantInspection=vnodeButtons(renderVariants({row:group,inspect:vm.inspect},[]))[0].props.onClick();await nextTick()
+assert.equal(vm.contextVariantOnly,true)
+assert.equal(new URL('http://test'+pending.at(-1).url).searchParams.get('variantOnly'),'true','The representative spelling button must request its four-message body rather than its 26-message group')
+pending.at(-1).resolve(contextResponse(variantContext));await variantInspection
+assert.equal(vm.context.totalMatches,4);assert.equal(vm.currentCandidate.count,26)
+assert.match(vnodeText(renderVariantNote(vm,[])),/当前仅查看这一种完整写法；该表达各口径统计为整组/)
+const variantMore=vnodeButtons(renderMore(vm,[]))[0].props.onClick();await nextTick()
+assert.equal(new URL('http://test'+pending.at(-1).url).searchParams.get('variantOnly'),'true')
+assert.equal(new URL('http://test'+pending.at(-1).url).searchParams.get('limit'),'10')
+pending.at(-1).resolve(new Response('',{status:500}));await variantMore
+assert.equal(vm.context,null);assert.equal(vm.contextVariantOnly,true)
+const variantRetry=vnodeButtons(renderRetry(vm,[]))[0].props.onClick();await nextTick()
+assert.equal(new URL('http://test'+pending.at(-1).url).searchParams.get('variantOnly'),'true','Retry preserves variant scope even while no context result is available')
+const staleVariantRequest=pending.at(-1)
+const mainInspection=vnodeButtons(renderMainButton({row:group,inspect:vm.inspect},[]))[0].props.onClick();await nextTick()
+assert.equal(staleVariantRequest.signal.aborted,true)
+assert.equal(vm.contextVariantOnly,false)
+assert.equal(new URL('http://test'+pending.at(-1).url).searchParams.has('variantOnly'),false,'The main representative button returns to group scope')
+staleVariantRequest.resolve(contextResponse(variantContext));await variantRetry
+assert.equal(vm.context,null,'A late variant result cannot replace the group view for the same spelling')
+pending.at(-1).resolve(contextResponse(groupContext));await mainInspection
+assert.equal(vm.context.totalMatches,26);assert.equal(vm.context.exampleScope,undefined)
+assert.deepEqual(vm.draft.value,rulesBeforeRelated,'Switching between same-text variant and group contexts never alters rules')
+const variantBeforeSwitch=vm.inspect(group.word,5,true);await nextTick();const switchRequest=pending.at(-1)
+vm.memeView='numeric';await nextTick();assert.equal(vm.contextVariantOnly,false);assert.equal(switchRequest.signal.aborted,true)
+switchRequest.resolve(contextResponse(variantContext));await variantBeforeSwitch
+assert.equal(vm.context,null)
 app.unmount()
 delete globalThis.__auditFixture
 Object.assign(globalThis,previousGlobals)

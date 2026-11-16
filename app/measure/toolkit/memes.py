@@ -255,6 +255,9 @@ class MemeResult:
     family_documents: Dict[str, List[Dict[str, object]]] = field(default_factory=dict)
     family_options: Optional["MemeOptions"] = None
     family_records: List[Dict[str, object]] = field(default_factory=list)
+    _candidate_evidence: Dict = field(default_factory=dict, repr=False)
+    _source_documents: Dict = field(default_factory=dict, repr=False)
+    _excluded_texts: tuple = ()
 
     @property
     def verdict_counts(self) -> Dict[str, int]:
@@ -284,6 +287,7 @@ class _Doc:
     norm: str
     sender: str
     ts: int
+    source_index: Optional[int] = None
 
 
 def _is_pure_text(msg: object) -> bool:
@@ -321,7 +325,7 @@ def build_documents(
     """
     opt = options or MemeOptions()
     docs: List[_Doc] = []
-    for msg in messages:
+    for source_index, msg in enumerate(messages):
         text = msg.text or ""
         if not text:
             continue
@@ -330,7 +334,8 @@ def build_documents(
         norm = normalize_text(clean_text(text))
         if len(norm) < opt.min_len or len(norm) > opt.doc_cap:
             continue
-        docs.append(_Doc(norm=norm, sender=key_of(msg.sender), ts=msg.timestamp_ms))
+        docs.append(_Doc(norm=norm, sender=key_of(msg.sender), ts=msg.timestamp_ms,
+                         source_index=source_index))
     return docs
 
 
@@ -397,7 +402,7 @@ def build_stage1(
 
     opt = options or MemeOptions()
     docs: List[_Doc] = []
-    for msg in messages:
+    for source_index, msg in enumerate(messages):
         text = msg.text or ""
         if not text:
             continue
@@ -406,7 +411,8 @@ def build_stage1(
         norm = normalize_text(clean_text(text))
         if len(norm) < STAGE1_MIN_LEN:
             continue
-        docs.append(_Doc(norm=norm, sender=key_of(msg.sender), ts=msg.timestamp_ms))
+        docs.append(_Doc(norm=norm, sender=key_of(msg.sender), ts=msg.timestamp_ms,
+                         source_index=source_index))
     tokens = [list(cut(doc.norm)) for doc in docs]
     return MemeStage1(
         docs=docs,
@@ -1197,6 +1203,13 @@ def _run_stage2(
         family_documents=family_documents,
         family_options=opt,
         family_records=family_documents,
+        _candidate_evidence={text: {docs[index].source_index: tuple(spans)
+                                   for index, spans in entry['positions'].items()
+                                   if docs[index].source_index is not None}
+                             for text, entry in collected.items()},
+        _source_documents={index: dict(message=doc.source_index, body=doc.norm,
+                                      sender=doc.sender, ts=doc.ts)
+                           for index, doc in enumerate(docs) if doc.source_index is not None},
     )
 
 

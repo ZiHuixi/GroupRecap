@@ -48,6 +48,25 @@ def test_word_discovery_evidence_does_not_replace_observed_word_frequency():
     assert any(entry['kind'] == 'documentFreq' and entry['value'] == 18 for entry in row['evidence'])
 
 
+def test_reconciled_child_family_is_evidence_on_its_owner_not_a_second_review_card():
+    family = {'id': 'child', 'groupId': 'expression:研习社', 'candidateText': '研习社',
+              'template': '已完成【槽位】研习社', 'count': 3,
+              'members': [{'text': '已完成742研习社', 'count': 2},
+                          {'text': '已完成963研习社', 'count': 1}]}
+    owner = {'text': '研习社', 'count': 8, 'source': 'group', 'supportScope': 'validated_bodies',
+             'variants': family['members']}
+    snapshot = {'measures': {'meme.stats': {'main': measure(
+        facts={'allCandidates': [owner], 'families': [family]})}}}
+    assert family_groups(snapshot) == []
+    rows = candidates(snapshot)
+    assert len(rows) == 1 and rows[0]['word'] == '研习社'
+    assert rows[0]['counts']['meme.stats::main::allCandidates'] == 8
+    assert any(item['kind'] == 'family_support' and item['value'] == 3
+               and item['label'] == '组内子句式命中消息数' for item in rows[0]['evidence'])
+    snapshot['measures']['meme.stats']['main']['facts']['allCandidates'] = []
+    assert len(family_groups(snapshot)) == 1  # Broken links cannot hide evidence.
+
+
 def test_review_uses_actual_pools_and_pair_text_with_independent_counts():
     snapshot = {'measures': {
         'word.cloud': {'main': measure({'热词': {'v': 12}}), 'dedup': measure({'热词': {'v': 7}})},

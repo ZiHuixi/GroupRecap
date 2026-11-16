@@ -921,7 +921,7 @@ def text_review(request: Request, analysis_id: str):
 def text_review_context(request: Request, analysis_id: str, word: str = Query(..., min_length=1, max_length=1000),
                         domain: str = Query("word", pattern="^(word|meme)$"),
                         limit: int = Query(5, ge=1, le=20), offset: int = Query(0, ge=0, le=10000),
-                        stream: bool = Query(False)):
+                        stream: bool = Query(False), variant_only: bool = Query(False, alias="variantOnly")):
     # Complete repeated bodies can exceed a lexical query's limit. Keep the
     # word-domain bound while allowing saved expression representatives.
     if domain == "word" and len(word) > 120:
@@ -930,7 +930,8 @@ def text_review_context(request: Request, analysis_id: str, word: str = Query(..
     if not word.strip():
         raise HTTPException(400, "请选择需要查看的词语")
     if not stream:
-        return _text_review_context(request, snapshot, word.strip(), domain=domain, limit=limit, offset=offset)
+        return _text_review_context(request, snapshot, word.strip(), domain=domain, limit=limit, offset=offset,
+                                    variant_only=variant_only)
 
     async def events():
         from ..view.text_review_context import ContextCancelled
@@ -943,7 +944,8 @@ def text_review_context(request: Request, analysis_id: str, word: str = Query(..
         def work():
             try:
                 result = _text_review_context(request, snapshot, word.strip(), domain=domain, limit=limit,
-                    offset=offset, progress=lambda value: push(dict(type="progress", **value)), should_stop=cancelled.is_set)
+                    offset=offset, variant_only=variant_only,
+                    progress=lambda value: push(dict(type="progress", **value)), should_stop=cancelled.is_set)
                 push({"type": "result", "result": result})
             except ContextCancelled:
                 pass
@@ -967,7 +969,7 @@ def text_review_context(request: Request, analysis_id: str, word: str = Query(..
         headers={"Cache-Control": "no-store", "Content-Encoding": "identity", "X-Accel-Buffering": "no"})
 
 
-def _text_review_context(request, snapshot, word, *, domain, limit, offset, progress=None, should_stop=None):
+def _text_review_context(request, snapshot, word, *, domain, limit, offset, variant_only=False, progress=None, should_stop=None):
     from ..view.text_review_context import context, settings_json
     analysis_id = snapshot['analysisId']
     empty = {"analysisId": analysis_id, "word": word, "domain": domain, "available": False, "totalMatches": 0,
@@ -988,7 +990,8 @@ def _text_review_context(request, snapshot, word, *, domain, limit, offset, prog
         reason = "找不到原始聊天文件，请重新导入以查看例句" if isinstance(error, OSError) else str(error)
         return dict(empty, reason=reason)
     return context(dict(snapshot, params=operational['params']), evidence_source, word,
-                   domain=domain, limit=limit, offset=offset, progress=progress, should_stop=should_stop)
+                   domain=domain, limit=limit, offset=offset, variant_only=variant_only,
+                   progress=progress, should_stop=should_stop)
 
 
 @router.post("/{analysis_id}/text-review/preview")
