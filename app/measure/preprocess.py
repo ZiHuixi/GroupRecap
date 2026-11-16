@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from collections import Counter
 from copy import copy
 import re
+from typing import Sequence
 
 from .options import options_for
 from ..declare.input_settings import input_settings as normalize_input_settings
@@ -43,14 +44,23 @@ class Messages:
     bots: tuple
 
 
-@dataclass
+@dataclass(frozen=True)
+class CleanCorpus:
+    texts: tuple[str, ...]
+    keys: tuple[str, ...]
+    links: tuple[bool, ...]
+    messages: tuple
+
+
+@dataclass(frozen=True)
 class Tokens:
-    texts: list
-    tokens: list
-    keys: list
-    links: list
+    texts: Sequence[str]
+    tokens: Sequence[Sequence[str]]
+    keys: Sequence[str]
+    links: Sequence[bool]
     segmenter: Segmenter
-    messages: list
+    messages: Sequence
+    raw_tokens: Sequence[Sequence[str]] = ()
 
 
 @dataclass
@@ -104,6 +114,9 @@ class Preprocessing:
                 "message_facts": self.message_facts,
                 "emote_facts": self.emote_facts,
                 "messages": self.messages,
+                "clean_corpus": self.clean_corpus,
+                "baseline_segmenter": self.baseline_segmenter,
+                "baseline_tokens": self.baseline_tokens,
                 "temporal": self.temporal,
                 "message_gaps": self.message_gaps,
                 "resource_facts": self.resource_facts,
@@ -133,12 +146,16 @@ class Preprocessing:
         return [replace(message, text=self.lexical_text(message.text)) if message.text else message for message in messages]
 
     def culture_messages(self, dataset):
-        # Phrase-use attribution must use the same corrected text as mining.
+        # Meme attribution shares URL cleaning, never word-specific corrections.
+        return replace(dataset, rows=tuple((pid, ts, length, strip_urls(text), images)
+                                          for pid, ts, length, text, images in dataset.rows))
+
+    def word_messages(self, dataset):
         return replace(dataset, rows=tuple((pid, ts, length, self.lexical_text(text), images)
                                           for pid, ts, length, text, images in dataset.rows))
 
     def filter_candidates(self, mining):
-        excluded = set(self.input_settings.get("excludedWords", ()))
+        excluded = set(self.input_settings.get("excludedMemes", ()))
         if excluded:
             for field in ("candidates", "suppressed", "items"):
                 if hasattr(mining, field):
@@ -163,7 +180,7 @@ class Preprocessing:
                     continue
                 width = len(parts)
                 for start in range(len(tokens) - width + 1):
-                    if tokens[start:start + width] == parts:
+                    if tuple(tokens[start:start + width]) == tuple(parts):
                         protected.update(range(start, start + width))
             spans.append(protected)
         return spans
@@ -240,7 +257,41 @@ class Preprocessing:
         return ResourceDataset.build(parents["messages"].kept, self.identity.key_of)
 
     def texts(self, parents, values):
-        return [self.lexical_text(m.text) for m in parents["messages"].kept if m.text]
+        corpus = parents["clean_corpus"]
+        if not self._merge_pattern:
+            return corpus.texts
+        return [self._merge_pattern.sub(lambda match: self._lexical_merges[match.group()], text)
+                for text in corpus.texts]
+
+    def clean_corpus(self, parents, values):
+        messages = tuple(parents["messages"].kept)
+        textual = [message for message in messages if message.text]
+        return CleanCorpus(tuple(strip_urls(message.text) for message in textual),
+                      tuple(self.identity.key_of(message.sender) for message in textual),
+                      tuple(bool(message.has_link) for message in textual), messages)
+
+    def baseline_segmenter(self, parents, values):
+        options = options_for("segment", SegmentOptions, values)
+        return Segmenter(options, set(load_stopwords()) if options.use_stopwords else set())
+
+    def baseline_tokens(self, parents, values):
+        corpus, segmenter = parents["clean_corpus"], parents["baseline_segmenter"]
+        raw, filtered = [], []
+        for text in corpus.texts:
+            tokens = segmenter.cut(text)
+            filtered.append(tuple(segmenter.filter_stopwords(tokens)))
+            # cut() omits whitespace/overlong tokens. Preserve those gaps as
+            # barriers, so short-meme spans cannot fabricate a contiguous phrase.
+            bounded, cursor = [], 0
+            for token in tokens:
+                start = text.find(token, cursor)
+                if start > cursor:
+                    bounded.append("")
+                bounded.append(token)
+                cursor = start + len(token)
+            raw.append(tuple(bounded))
+        return Tokens(corpus.texts, tuple(filtered), corpus.keys, corpus.links,
+                      segmenter, corpus.messages, tuple(raw))
 
     def bot_population(self, parents, values):
         # Compare the same date/member/type scope on both sides. Temporarily
@@ -254,6 +305,8 @@ class Preprocessing:
         return {"counts": dict(counts), "botKeys": sorted(bots & counts.keys())}
 
     def segmenter(self, parents, values):
+        if not any(self.input_settings.get(key) for key in ("mergedWords", "joinedWords", "splitWords", "excludedWords")) and "baseline_segmenter" in parents:
+            return parents["baseline_segmenter"]
         options = options_for("segment", SegmentOptions, values)
         options = replace(options, extra_words=tuple(dict.fromkeys((*options.extra_words, *self._lexical_merges.values()))))
         return Segmenter(
@@ -266,15 +319,22 @@ class Preprocessing:
 
     def tokens(self, parents, values):
         segmenter = parents["known_words"]
-        messages = [m for m in parents["messages"].kept if m.text]
-        texts = [self.lexical_text(m.text) for m in messages]
+        baseline = parents.get("baseline_tokens")
+        if baseline is not None and segmenter is baseline.segmenter and parents["texts"] is baseline.texts:
+            return baseline
+        # Direct callers can still supply a message bundle; the DAG uses the shared corpus.
+        corpus = parents.get("clean_corpus")
+        messages = [m for m in (corpus.messages if corpus else parents["messages"].kept) if m.text]
+        texts = parents.get("texts")
+        if texts is None:
+            texts = [self.lexical_text(m.text) for m in messages]
         return Tokens(
             texts,
             [segmenter.cut_filtered(t) for t in texts],
             [self.identity.key_of(m.sender) for m in messages],
             [bool(m.has_link) for m in messages],
             segmenter,
-            parents["messages"].kept,
+            corpus.messages if corpus else parents["messages"].kept,
         )
 
     def words(self, parents, values):
@@ -330,9 +390,12 @@ class Preprocessing:
         return RepeatDataset.build(parents["repeats"])
 
     def memes(self, parents, values):
-        segmenter = parents["known_words"]
+        segmenter = parents["baseline_segmenter"]
+        data = parents["baseline_tokens"]
+        cleaned = iter(data.texts)
         stage = build_stage1(
-            self.lexical_messages(parents["messages"].kept), key_of=self.identity.key_of, cut=segmenter.cut
+            [replace(message, text=next(cleaned)) if message.text else message
+             for message in data.messages], key_of=self.identity.key_of, cut=segmenter.cut
         )
         return self.filter_candidates(mine_memes_cached(
             stage,
@@ -342,22 +405,22 @@ class Preprocessing:
         ))
 
     def short_memes(self, parents, values):
-        data = parents["tokens"]
+        data = parents["baseline_tokens"]
         return self.filter_candidates(mine_short_memes(
             data.texts,
-            data.tokens,
+            data.raw_tokens,
             data.keys,
             data.links,
-            word_freq=parents["word_freq"].raw.word_freq,
+            word_freq=None,
             known_words=data.segmenter.known_words,
             options=replace(options_for("shortmeme", ShortMemeOptions, values), top_n=0),
         ))
 
     def numerics(self, parents, values):
-        messages = [m for m in parents["messages"].kept if m.text]
+        corpus = parents["clean_corpus"]
         return self.filter_candidates(mine_numeric_strings(
-            [self.lexical_text(m.text) for m in messages],
-            [self.identity.key_of(m.sender) for m in messages],
+            corpus.texts,
+            corpus.keys,
             options=replace(options_for("numeric", NumericOptions, values), top_n=0),
         ))
 
@@ -509,5 +572,5 @@ class Preprocessing:
         for name, value in optional.items():
             setattr(ctx, name, value)
         if context.item_id == "word.cloud" and ctx.message_facts:
-            ctx.message_facts = self.culture_messages(ctx.message_facts)
+            ctx.message_facts = self.word_messages(ctx.message_facts)
         return ctx

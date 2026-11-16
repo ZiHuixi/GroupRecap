@@ -39,7 +39,7 @@ CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 class ShortMemeOptions:
     """短梗通道阈值，可按群聊语料调整。"""
 
-    #: 候选核的最低词频（复用现成的新词统计，不额外分词）
+    #: 基础 token 连续跨度的最低消息数（不依赖词频挖掘结果）
     min_freq: int = 12
     #: 至少出现这么多次才当候选
     min_occ: int = 12
@@ -158,6 +158,8 @@ def _candidate_frames(
             end = start + span
             if end > size:
                 break
+            if is_junk_token(tokens[end - 1]):
+                break
             text = "".join(tokens[start:end])
             if text not in wanted:
                 continue
@@ -173,17 +175,21 @@ def mine_short_memes(
     sender_keys: Sequence[str],
     has_link: Sequence[bool],
     *,
-    word_freq: Mapping[str, int],
+    word_freq: Optional[Mapping[str, int]] = None,
     known_words: Optional[Mapping[str, int]] = None,
     options: Optional[ShortMemeOptions] = None,
 ) -> ShortMemeResult:
-    """短梗通道：复用现成词频，按 token 边界扫 1–3 个 token 的固定搭配。
+    """Find short candidates from baseline spans, independently of word mining.
+
+    Without an explicit candidate kernel, count each span once per message.
+    The optional kernel is a low-level caller-supplied restriction, never the
+    report's final word frequency. No WordMiner dependency is required.
 
     texts / tokens_per_text / sender_keys / has_link 必须等长且一一对应
     （都是「有正文的保留消息」，调用方在 pipeline 里一次建好）。
 
-    复杂度的关键是 **只扫候选核里的跨度**：`wanted` 是 freq >= min_freq 的词，
-    实测 2,854 个，其余几百万个跨度根本不用拼字符串。
+    扫描上限由 max_span_tokens 限定；先按消息计数建立候选核，再累计框架。
+    tokens 应保留标点和空白间隔屏障，不能传入已删除停用词后的序列来拼跨度。
     """
 
     opts = options or ShortMemeOptions()
@@ -196,9 +202,22 @@ def mine_short_memes(
 
     wanted: Dict[str, int] = {
         word: freq
-        for word, freq in word_freq.items()
+        for word, freq in (word_freq or {}).items()
         if freq >= opts.min_freq and not is_junk_token(word)
     }
+    if word_freq is None:
+        spans = Counter()
+        for tokens in tokens_per_text:
+            seen = set()
+            for start in range(len(tokens)):
+                for width in range(1, min(opts.max_span_tokens, len(tokens) - start) + 1):
+                    if is_junk_token(tokens[start + width - 1]):
+                        break
+                    phrase = "".join(tokens[start:start + width])
+                    if phrase and not is_junk_token(phrase):
+                        seen.add(phrase)
+            spans.update(seen)
+        wanted = {text: count for text, count in spans.items() if count >= opts.min_freq}
 
     occ: Counter = Counter()
     senders: Dict[str, set] = defaultdict(set)

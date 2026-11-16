@@ -35,6 +35,10 @@ class SourceGraph:
         self.builders = dict(builders)
         self.resources = dict(resources or {})
         self.resource_resolver = None
+        # Optional per-source input projection. Parent signatures still carry
+        # every transitive dependency, so shared baselines remain independent
+        # of corrections read only by a later branch.
+        self.input_resolver = None
         self.cache = {}
 
     def signatures(self, names, params, input_fingerprint):
@@ -45,7 +49,7 @@ class SourceGraph:
             resources = self.resource_resolver(source_params) if self.resource_resolver else self.resources
             signature = fingerprint({
                 "source": name, "revision": decl.computeRevision,
-                "input": input_fingerprint,
+                "input": self.input_resolver(name, input_fingerprint) if self.input_resolver else input_fingerprint,
                 "parents": {key: signatures[key] for key in decl.sources},
                 "params": source_params,
                 "resources": resources,

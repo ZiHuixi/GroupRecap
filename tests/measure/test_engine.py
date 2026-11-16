@@ -60,7 +60,9 @@ def test_cold_reanalysis_does_not_build_sources_for_reused_items():
                     raise AssertionError("Unchanged source was rebuilt: " + name)
                 return [name]
             return build
-        return SourceGraph({"messages": source("messages", forbid_messages), "texts": source("texts", forbid_texts)})
+        return SourceGraph({"messages": source("messages", forbid_messages),
+                            "clean_corpus": source("clean_corpus", forbid_texts),
+                            "texts": source("texts", forbid_texts)})
     args = {"input_fingerprint": "same", "roster": [{"pid": "p1"}]}
     computations = {key: calculate for key in catalog}
     first = Engine(build_graph(), computations, catalog=catalog).run(**args)
@@ -107,6 +109,9 @@ def test_indirect_token_parameter_invalidates_only_its_item():
         token_calls.append(parents["known_words"])
         return parents["known_words"]
     sources = SourceGraph({"messages": lambda p, v: [], "texts": lambda p, v: [],
+                           "clean_corpus": lambda p, v: [],
+                           "baseline_segmenter": lambda p, v: v["segment.max_token_length"],
+                           "baseline_tokens": lambda p, v: [],
                            "known_words": lambda p, v: v["segment.max_token_length"], "tokens": tokens})
     catalog = {key: replace(item(key), sources=("tokens",), params=()) for key in ("test.a", "test.b")}
     def calculate(ctx, out):

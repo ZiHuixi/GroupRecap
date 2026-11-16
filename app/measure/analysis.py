@@ -7,14 +7,45 @@ from .preprocess import Preprocessing
 from .runtime import computations
 
 
+# Every source that directly reads a correction must declare it here. Other
+# nodes inherit corrections through their parent signatures. New, unclassified
+# input settings stay in the common scope fingerprint (fail closed).
+SOURCE_INPUT_SETTINGS = {
+    "texts": ("mergedWords",),
+    "known_words": ("excludedWords", "mergedWords", "joinedWords", "splitWords"),
+    "word_freq": ("excludedWords", "joinedWords", "splitWords"),
+    "word_pairs": ("excludedWords", "splitWords"),
+    "memes": ("excludedMemes",),
+    "short_memes": ("excludedMemes",),
+    "numerics": ("excludedMemes",),
+}
+CORRECTION_SETTINGS = frozenset(key for keys in SOURCE_INPUT_SETTINGS.values() for key in keys)
+INPUT_SEMANTICS_REVISION = 2
+
+
 class AnalysisSession:
     def __init__(self, export, identity, input_fingerprint, *, resources=None, input_settings=None):
         self.export = export
         self.identity = identity
         self.input_fingerprint = input_fingerprint
         self.preprocessing = Preprocessing(export, identity, resources=resources, input_settings=input_settings)
+        self.preprocessing.graph.input_resolver = self._source_input
         calculators = computations(self.preprocessing.context)
         self.engine = Engine(self.preprocessing.graph, calculators)
+
+    def _source_input(self, name, base):
+        settings = self.preprocessing.input_settings
+        return fingerprint({"base": base, "settings": {
+            key: settings[key] for key in SOURCE_INPUT_SETTINGS.get(name, ()) if key in settings}})
+
+    def _calculation_input(self):
+        chat = self.export.chat_info
+        return fingerprint({"semantics": INPUT_SEMANTICS_REVISION,
+                            "export": self.input_fingerprint,
+                            "group": {"id": str(getattr(chat, "group_id", "")),
+                                      "name": getattr(chat, "name", "")},
+                            "scope": {key: value for key, value in self.preprocessing.input_settings.items()
+                                      if key not in CORRECTION_SETTINGS}})
 
     def roster(self):
         from collections import Counter
@@ -28,7 +59,7 @@ class AnalysisSession:
     def run(self, analysis_id, *, previous=None, changes=None, item_ids=None, progress=None, should_stop=None):
         messages = self.preprocessing.messages({}, {}).kept
         roster = self.roster()
-        calculation_input = fingerprint({"export": self.input_fingerprint, "settings": self.preprocessing.input_settings})
+        calculation_input = self._calculation_input()
         result = self.engine.run(input_fingerprint=calculation_input, roster=roster,
                                  previous=previous, changes=changes, item_ids=item_ids,
                                  progress=progress, should_stop=should_stop)
