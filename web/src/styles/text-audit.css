@@ -58,8 +58,9 @@
 .row-checkbox{display:flex;align-items:center}
 .row-badges{display:flex;gap:4px;flex-wrap:wrap}
 .row-badges:empty{display:none}
-.suggestion-tag,.rule-tag{display:inline-block;font-size:9px;padding:1px 5px;border-radius:3px;background:#eef0fd;color:#4b55a1}
+.suggestion-tag,.rule-tag,.verdict-tag{display:inline-block;font-size:9px;padding:1px 5px;border-radius:3px;background:#eef0fd;color:#4b55a1}
 .rule-tag{background:#f1f2f4;color:#5c6471}
+.verdict-tag{background:#fff3df;color:#87520a}
 .text-button{font-size:12px;padding:3px 0;background:none;border:0;text-align:left;color:#535d7b;cursor:pointer;line-height:1.6}
 .text-button:hover:not(:disabled){text-decoration:underline;color:#202b50}
 .text-button:disabled{opacity:.4;cursor:default}
