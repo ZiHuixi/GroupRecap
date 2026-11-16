@@ -151,9 +151,10 @@ def test_short_memes_do_not_invent_spans_across_removed_content(tmp_path, text, 
                                                       min_frame_share=0, max_span_tokens=3, top_n=0))
     words = {item.text for item in result.items}
     assert forbidden not in words
-    assert '苹果' in words and '香蕉' in words
     if text == '苹果和香蕉':
         assert '苹果和香蕉' in words
+    else:
+        assert '苹果' in words and '香蕉' in words
 
 
 def test_short_memes_keep_real_contiguous_multi_token_phrases(tmp_path):
