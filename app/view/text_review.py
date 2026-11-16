@@ -120,70 +120,6 @@ def family_groups(snapshot, *, limit=20):
     return groups[:max(0, int(limit))]
 
 
-def short_expression_groups(rows, *, limit=20):
-    """Group overlapping short candidates for review without merging their counts.
-
-    Only common light suffix variants around a short shared core are grouped.
-    Other contained phrases are shown separately as fragments. This is a way to
-    review one expression neighborhood together, not a claim of shared meaning.
-    """
-    light_extensions = {'了', '啊', '呀', '呢', '吧', '哦', '耶', '啦', '哈', '哈哈',
-                        '了啊', '了呀', '了呢', '了吧', '了哦', '我了', '我啊', '我呀',
-                        '我了啊', '我了呀', '我了哈哈', '我笑了', '死了', '死我了',
-                        '到我了', '不行了', '真的', '哈哈哈', '哈哈哈哈'}
-    candidates_by_text = {}
-    for row in rows:
-        text = row.get('word')
-        if (row.get('domain') != 'meme' or not isinstance(text, str)
-                or not 1 <= len(text) <= 12 or not any('\u4e00' <= char <= '\u9fff' for char in text)):
-            continue
-        candidates_by_text[text] = row
-    phrases = sorted((text for text in candidates_by_text if len(text) >= 2),
-                     key=lambda text: (-candidates_by_text[text]['count'], -len(text), text))
-    single_fragments = {text for text in candidates_by_text if len(text) == 1}
-    proposals = []
-    for anchor in phrases:
-        if len(anchor) > 4:
-            continue
-        members = {anchor}
-        members.update(text for text in phrases if text.startswith(anchor)
-                       and text[len(anchor):] in light_extensions)
-        if len(members) < 2:
-            continue
-        fragments = {text for text in set(phrases) | single_fragments
-                     if text not in members and any(text in phrase for phrase in members)}
-        proposals.append((members, fragments, anchor))
-    proposals.sort(key=lambda item: (-len(item[0]),
-                                     -sum(candidates_by_text[t]['count'] for t in item[0]),
-                                     item[2]))
-    groups = []
-    covered = set()
-    for members, fragments, anchor in proposals:
-        remaining = members - covered
-        if len(remaining) < 2:
-            continue
-        related_fragments = {text for text in fragments if text not in covered}
-        group_variants = sorted(remaining,
-                                key=lambda text: (-candidates_by_text[text]['count'], text))
-        group_fragments = sorted(related_fragments,
-                                 key=lambda text: (-candidates_by_text[text]['count'], text))
-        groups.append({
-            'id': 'short-' + str(len(groups) + 1),
-            'anchor': anchor,
-            'members': [{'text': text, 'count': candidates_by_text[text]['count']}
-                        for text in group_variants],
-            'fragments': [{'text': text, 'count': candidates_by_text[text]['count']}
-                          for text in group_fragments],
-            'selectionReasons': ['多个短候选存在连续字面包含关系',
-                                 '分别查看原文；短语次数不相加，关系不代表语义相同'],
-        })
-        covered.update(group_variants)
-        covered.update(group_fragments)
-        if len(groups) >= max(0, int(limit)):
-            break
-    return groups
-
-
 def candidates(snapshot):
     """Unify identical spellings within each independent review domain.
 
@@ -203,7 +139,7 @@ def candidates(snapshot):
         domain = 'meme' if source.startswith('meme.') else 'word'
         row = found.setdefault((domain, word), {'domain': domain, 'word': word, 'count': 0, 'sources': [], 'counts': {},
                                      'classifications': [], 'reasons': [], 'warnings': [],
-                                     'evidence': [], 'suggestions': []})
+                                     'evidence': [], 'suggestions': [], 'variants': []})
         row['count'] = max(row['count'], count)
         row['counts'][source] = max(row['counts'].get(source, 0), count)
         if source not in row['sources']:
@@ -212,6 +148,9 @@ def candidates(snapshot):
             verdict = extra.get('verdict')
             if isinstance(verdict, str) and verdict.strip():
                 _append_unique(row['classifications'], verdict.strip())
+            for variant in extra.get('variants', ()):
+                if isinstance(variant, dict) and isinstance(variant.get('text'), str):
+                    _append_unique(row['variants'], variant)
         if source.startswith('word.cloud::'):
             reason, label = '分词词频候选；请核对是否为完整词、无效词或群内专有写法。', '分词观察次数'
         elif source.startswith('word.pairs::'):

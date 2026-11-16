@@ -1,6 +1,5 @@
 """Review candidates represent vocabulary, not metadata and duplicate observations."""
-from app.view.text_review import (REVIEW_WORKFLOW, candidates, family_groups,
-                                  short_expression_groups, review_token)
+from app.view.text_review import REVIEW_WORKFLOW, candidates, family_groups, review_token
 from app.declare.analysis import fingerprint
 
 
@@ -36,47 +35,6 @@ def test_family_groups_are_bounded_and_strip_private_evidence():
     assert groups[0]['members'][0] == {'text': '今天的快乐由猫猫提供', 'count': 3}
     assert '_memberEvidence' not in groups[0]
     assert 'private-id' not in repr(groups)
-
-
-def test_short_expression_groups_surface_overlapping_forms_without_adding_counts():
-    rows = [
-        {'domain': 'meme', 'word': '死', 'count': 152},
-        {'domain': 'meme', 'word': '笑', 'count': 116},
-        {'domain': 'meme', 'word': '死了', 'count': 103},
-        {'domain': 'meme', 'word': '笑死', 'count': 98},
-        {'domain': 'meme', 'word': '笑死了', 'count': 78},
-        {'domain': 'meme', 'word': '笑死我了', 'count': 29},
-        {'domain': 'word', 'word': '笑死了', 'count': 200},
-    ]
-    groups = short_expression_groups(rows)
-    assert len(groups) == 1
-    assert {member['text'] for member in groups[0]['members']} == {
-        '笑死', '笑死了', '笑死我了'}
-    assert {fragment['text'] for fragment in groups[0]['fragments']} == {'死', '笑', '死了'}
-    assert '次数不相加' in groups[0]['selectionReasons'][1]
-
-
-def test_short_expression_groups_do_not_join_unrelated_shared_substrings():
-    rows = [
-        {'domain': 'meme', 'word': '今天下雨', 'count': 40},
-        {'domain': 'meme', 'word': '今天开会', 'count': 30},
-        {'domain': 'meme', 'word': '今天很好', 'count': 20},
-        {'domain': 'meme', 'word': '不相关表达', 'count': 99},
-    ]
-    assert short_expression_groups(rows) == []
-
-
-def test_two_literal_suffix_forms_are_enough_for_a_review_group():
-    groups = short_expression_groups([
-        {'domain': 'meme', 'word': '死', 'count': 152},
-        {'domain': 'meme', 'word': '笑', 'count': 116},
-        {'domain': 'meme', 'word': '死了', 'count': 103},
-        {'domain': 'meme', 'word': '笑死', 'count': 98},
-        {'domain': 'meme', 'word': '笑死了', 'count': 78},
-    ])
-    assert len(groups) == 1
-    assert {member['text'] for member in groups[0]['members']} == {'笑死', '笑死了'}
-    assert {fragment['text'] for fragment in groups[0]['fragments']} == {'死', '笑', '死了'}
 
 
 def test_word_discovery_evidence_does_not_replace_observed_word_frequency():
@@ -150,6 +108,17 @@ def test_meme_pool_classification_stays_in_meme_domain():
     assert rows['meme', '同名']['classifications'] == ['模板']
     assert rows['word', '同名']['classifications'] == []
     assert all(entry['source'].startswith('meme.') for entry in rows['meme', '同名']['evidence'])
+
+
+def test_review_candidate_keeps_mining_aggregated_variant_evidence():
+    snapshot = {'measures': {'meme.hot': {'main': measure({
+        '笑死': {'v': 12, 'x': {'text': '笑死', 'count': 12, 'source': 'short',
+                               'variants': [{'text': '笑死', 'count': 7},
+                                            {'text': '笑死了', 'count': 6}]}}})}}}
+    row = candidates(snapshot)[0]
+    assert row['word'] == '笑死'
+    assert row['count'] == 12
+    assert row['variants'] == [{'text': '笑死', 'count': 7}, {'text': '笑死了', 'count': 6}]
 
 
 def test_review_token_invalidates_confirmation_from_combined_workflow():

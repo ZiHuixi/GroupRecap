@@ -125,6 +125,7 @@ ITEMS = (
     ),
     ItemDecl(
         id="meme.shortStats",
+        computeRevision=3,
         name="短梗统计",
         desc="短梗通道的统计明细",
         domain="meme",

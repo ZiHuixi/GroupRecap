@@ -156,8 +156,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .family-member{font-size:10px;line-height:1.6;padding:3px 6px;border:1px solid #e4e7ec;border-radius:4px;background:white;overflow-wrap:anywhere;max-width:100%;text-align:left}
 .family-member small{color:var(--muted);white-space:nowrap}
 .family-review-note{padding:8px 13px 10px;border-top:1px solid #edf0f3;font-size:10px;line-height:1.7;color:var(--muted)}
-.family-fragment{margin-left:5px;border:0;background:none;color:#586276;text-decoration:underline;font-size:10px;cursor:pointer}
-.short-expression-list .family-review-content>strong{line-height:1.8}
+.candidate-variants{font-size:10px;color:var(--muted);line-height:1.7}
+.candidate-variants summary{cursor:pointer}
+.candidate-variants .family-member{margin:5px 4px 0 0}
 .candidate-head{position:sticky;top:0;z-index:1}
 .audit-detail .section-title h2{max-width:300px}
 .audit-detail .examples-title small{white-space:nowrap;margin-left:12px}

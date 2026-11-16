@@ -3,7 +3,7 @@
 
 这两个通道解决的是长梗挖掘（`app/measure/toolkit/memes.py`）结构上抓不到的两类东西：
 
-1. **短梗**（2–3 个 token 的固定搭配）。长梗榜默认 `min_len=5`，2–4 字的
+1. **短梗**（少量连续 token 的固定搭配）。长梗榜默认 `min_len=5`，2–4 字的
    说法根本进不去；把 `min_len` 降到 3 又会让候选从两百多条暴涨到四千条，
    而且绝大多数是「来我这」「的头发」这种跨词碎片。
 2. **纯数字**（666 / 325 / 799）。数字串在 jieba 里是**单 token**，而长梗的
@@ -13,7 +13,9 @@
 两个通道都只**产出候选**，不做「这是不是梗」的判定：
 用户要的是在取舍页上自己勾（见 docs/UX-UPGRADE-PLAN.md §1.1）。
 
-短梗候选按频率、人数、用法一致性和链接占比筛选。数字串另行计算裸发率。
+候选仅供 recap 挖掘与人工取舍，不代表自动判定“是梗”。短表达变体在候选挖掘阶段按消息并集合并：同一消息写出核心形式和轻后缀形式时只贡献一次，保留各字面变体的独立消息数用于解释。变体关系只覆盖少量语气词和笑声尾缀，不做任意相似串聚类。
+
+跨度、频次、人数、框架占比与链接率均可配置。**「不在 jieba 词典」只标一列，不当硬闸门**；常见说法与群内黑话都可能值得进入候选。
 
 两者都**不做「梗 / 不是梗」的二分类**，理由见 `memes.py` 顶部关于「梗根」的
 负结果：任何基于「上下文多样性」的判据都会把高频虚词排在真梗前面。
@@ -33,6 +35,11 @@ NUMERIC_RE = re.compile(r"[0-9]{2,}")
 
 #: 只认含中文的短梗：纯英文串（`ok` / `wc`）与符号串交给别的通道。
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+LIGHT_SUFFIXES = (
+    "了哈哈", "哈哈哈", "哈哈", "我了", "我啊", "我呀",
+    "了呀", "了啊", "了呢", "了吧", "了哦", "了", "啊", "呀", "呢", "吧", "哦",
+    "耶", "啦", "哈",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,8 +56,8 @@ class ShortMemeOptions:
     min_frame_share: float = 0.5
     #: 出现在带链接消息里的比例上限（剔掉 URL 碎片）
     max_link_ratio: float = 0.2
-    #: 一个跨度最多拼几个 token
-    max_span_tokens: int = 3
+    #: 短文本在中文分词下可能切成多个 token（如「笑死我了」），保留足够跨度。
+    max_span_tokens: int = 4
     #: 输出条数（0 = 不限制）
     top_n: int = 300
 
@@ -83,6 +90,7 @@ class ShortMeme:
     jieba_freq: int
     link_ratio: float
     examples: List[str] = field(default_factory=list)
+    variants: List[Dict[str, object]] = field(default_factory=list)
 
     def as_dict(self) -> Dict[str, object]:
         return {
@@ -95,6 +103,7 @@ class ShortMeme:
             "jiebaFreq": self.jieba_freq,
             "linkRatio": round(self.link_ratio, 3),
             "examples": list(self.examples),
+            "variants": list(self.variants),
         }
 
 
@@ -163,12 +172,24 @@ def _candidate_frames(
             if is_junk_token(tokens[end - 1]):
                 break
             text = "".join(tokens[start:end])
-            if text not in wanted:
+            if len(text) < 2 or text not in wanted:
                 continue
             left = "" if start == 0 else tokens[start - 1]
             right = "" if end >= size else tokens[end]
             out.append((text, left, right, span))
     return out
+
+
+def _family_core(text: str) -> Optional[str]:
+    """Strip one known light suffix while preserving a multi-character core."""
+    for suffix in LIGHT_SUFFIXES:
+        if text.endswith(suffix) and len(text) - len(suffix) >= 2:
+            return text[:-len(suffix)]
+    # In hyperbolic expressions such as "笑死我", the first-person object is
+    # optional; keep this narrow to avoid merging arbitrary "X我" phrases.
+    if text.endswith("我") and text[:-1].endswith("死") and len(text) >= 3:
+        return text[:-1]
+    return None
 
 
 def mine_short_memes(
@@ -208,7 +229,7 @@ def mine_short_memes(
     wanted: Dict[str, int] = {
         word: freq
         for word, freq in (word_freq or {}).items()
-        if freq >= opts.min_freq and not is_junk_token(word)
+        if freq >= opts.min_freq and len(word) >= 2 and not is_junk_token(word)
     }
     if word_freq is None:
         spans = Counter()
@@ -222,7 +243,17 @@ def mine_short_memes(
                     if phrase and not is_junk_token(phrase):
                         seen.add(phrase)
             spans.update(seen)
-        wanted = {text: count for text, count in spans.items() if count >= opts.min_freq}
+        family_pairs = {
+            (core, text) for text, count in spans.items()
+            if count >= 2 and (core := _family_core(text)) in spans and spans[core] >= 2
+        }
+        family_members = {text for pair in family_pairs for text in pair}
+        wanted = {text: count for text, count in spans.items()
+                  if count >= opts.min_freq or text in family_members}
+
+    possible_cores = {_family_core(text) for text in wanted}
+    family_related = {text for text in wanted
+                      if _family_core(text) is not None or text in possible_cores}
 
     occ: Counter = Counter()
     senders: Dict[str, set] = defaultdict(set)
@@ -230,13 +261,14 @@ def mine_short_memes(
     frames: Dict[str, Counter] = defaultdict(Counter)
     links: Counter = Counter()
     samples: Dict[str, List[str]] = defaultdict(list)
+    message_frames: Dict[str, Dict[int, tuple]] = defaultdict(dict)
 
     for index, tokens in enumerate(tokens_per_text):
         key = sender_keys[index]
         link = bool(has_link[index])
         text = texts[index]
         seen = set()
-        for span_text, left, right, _span in _candidate_frames(tokens, opts.max_span_tokens, wanted):
+        for span_text, left, right, span in _candidate_frames(tokens, opts.max_span_tokens, wanted):
             if span_text in seen:
                 continue
             seen.add(span_text)
@@ -244,43 +276,96 @@ def mine_short_memes(
             senders[span_text].add(key)
             sender_counts[span_text][key] += 1
             frames[span_text][(left, right)] += 1
+            if span_text in family_related:
+                message_frames[span_text][index] = (left, right, span)
             if link:
                 links[span_text] += 1
             bucket = samples[span_text]
             if len(bucket) < 2:
                 bucket.append(text[:80])
 
+    # Aggregate light suffix variants from per-message evidence before applying
+    # frequency, sender, and frame gates. Each message contributes at most once
+    # to a family even if it contains several of its spellings.
+    parent = {text: text for text in occ}
+
+    def find(text):
+        while parent[text] != text:
+            parent[text] = parent[parent[text]]
+            text = parent[text]
+        return text
+
+    for text in occ:
+        core = _family_core(text)
+        if core is not None and core in occ:
+            parent[find(text)] = find(core)
+    grouped: Dict[str, set] = defaultdict(set)
+    for text in occ:
+        grouped[find(text)].add(text)
+
     items: List[ShortMeme] = []
-    scanned = 0
-    for text, count in occ.items():
-        scanned += 1
-        if count < opts.min_occ:
+    item_variants: Dict[str, set] = {}
+    item_message_indices: Dict[str, set] = {}
+    scanned = len(grouped)
+    for group_key, variants in grouped.items():
+        group_frames = Counter()
+        is_family = len(variants) > 1
+        matched_indices = (set().union(*(message_frames[text].keys() for text in variants))
+                           if is_family else set())
+        if is_family:
+            group_senders = set()
+            group_links = 0
+            group_examples = []
+            for index in matched_indices:
+                observed = [text for text in variants if index in message_frames[text]]
+                # Prefer the widest observed spelling so an optional suffix is
+                # not mistaken for a changing right-hand frame.
+                chosen = max(observed, key=lambda text: (
+                    message_frames[text][index][2], occ[text], text))
+                left, right, _span = message_frames[chosen][index]
+                group_frames[(left, right)] += 1
+                group_senders.add(sender_keys[index])
+                group_links += bool(has_link[index])
+                if len(group_examples) < 2 and texts[index][:80] not in group_examples:
+                    group_examples.append(texts[index][:80])
+            count = len(matched_indices)
+            people = len(group_senders)
+        else:
+            text = next(iter(variants))
+            count = occ[text]
+            people = len(senders[text])
+            group_frames = frames[text]
+            group_links = links[text]
+            group_examples = samples[text]
+        if count < opts.min_occ or people < opts.min_senders:
             continue
-        people = len(senders[text])
-        if people < opts.min_senders:
+        if not CJK_RE.search(group_key):
             continue
-        if not CJK_RE.search(text):
-            continue
-        frame, frame_hits = frames[text].most_common(1)[0]
+        frame, frame_hits = group_frames.most_common(1)[0]
         share = frame_hits / count
         if share < opts.min_frame_share:
             continue
-        link_ratio = links[text] / count
+        link_ratio = group_links / count
         if link_ratio >= opts.max_link_ratio:
             continue
-        items.append(
-            ShortMeme(
-                text=text,
-                occ=count,
-                senders=people,
-                frame_share=share,
-                frame="%s◇%s" % (frame[0], frame[1]),
-                in_dict=text in known,
-                jieba_freq=int(known.get(text, 0)),
-                link_ratio=link_ratio,
-                examples=list(samples[text]),
-            )
-        )
+        variant_counts = sorted(((text, occ[text]) for text in variants),
+                                key=lambda row: (-row[1], row[0]))
+        representative = variant_counts[0][0]
+        items.append(ShortMeme(
+            text=representative,
+            occ=count,
+            senders=people,
+            frame_share=share,
+            frame="%s◇%s" % (frame[0], frame[1]),
+            in_dict=representative in known,
+            jieba_freq=int(known.get(representative, 0)),
+            link_ratio=link_ratio,
+            examples=group_examples,
+            variants=[{"text": text, "count": n} for text, n in variant_counts],
+        ))
+        item_variants[representative] = variants
+        if is_family:
+            item_message_indices[representative] = matched_indices
 
     items.sort(key=lambda item: (-item.occ, -item.frame_share, item.text))
     total = len(items)
@@ -291,13 +376,16 @@ def mine_short_memes(
     kept = {item.text for item in items}
     if timestamps_per_text is not None and kept:
         observations: Dict[str, List[tuple]] = defaultdict(list)
-        wanted_kept = {text: 1 for text in kept}
+        variant_owner = {variant: item.text for item in items
+                         for variant in item_variants[item.text]}
+        wanted_kept = {variant: 1 for variant in variant_owner}
         for index, tokens in enumerate(tokens_per_text):
             matched = set()
             for phrase, _left, _right, _span in _candidate_frames(tokens, opts.max_span_tokens, wanted_kept):
-                if phrase in kept and phrase not in matched:
-                    matched.add(phrase)
-                    observations[phrase].append((sender_keys[index], timestamps_per_text[index]))
+                owner = variant_owner.get(phrase)
+                if owner is not None and owner not in matched:
+                    matched.add(owner)
+                    observations[owner].append((sender_keys[index], timestamps_per_text[index]))
         for phrase in kept:
             rows = observations.get(phrase, ())
             sender_count = Counter(sender for sender, _ts in rows)
@@ -330,7 +418,12 @@ def mine_short_memes(
             "kept": len(items),
             "inDict": sum(1 for item in items if item.in_dict),
         },
-        candidate_usage=usage or {text: dict(sender_counts[text]) for text in kept},
+        candidate_usage=usage or {
+            item.text: (dict(Counter(sender_keys[index] for index in item_message_indices[item.text]))
+                        if item.text in item_message_indices
+                        else dict(sender_counts[item.text]))
+            for item in items
+        },
         temporal_evidence=temporal,
     )
 

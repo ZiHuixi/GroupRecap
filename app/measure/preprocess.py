@@ -162,7 +162,11 @@ class Preprocessing:
                 prune_families(mining, excluded)
             for field in ("candidates", "suppressed", "items"):
                 if hasattr(mining, field):
-                    setattr(mining, field, [row for row in getattr(mining, field) if row.text not in excluded])
+                    setattr(mining, field, [
+                        row for row in getattr(mining, field)
+                        if row.text not in excluded and not any(
+                            variant.get("text") in excluded
+                            for variant in getattr(row, "variants", ()))])
             for candidate in (*getattr(mining, "candidates", ()), *getattr(mining, "suppressed", ())):
                 candidate.contains = [row for row in candidate.contains if row["text"] not in excluded]
                 if candidate.contained_in in excluded:
