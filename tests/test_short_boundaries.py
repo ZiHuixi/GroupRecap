@@ -92,6 +92,24 @@ def test_natural_edges_are_not_counted_as_a_shared_residual_character():
     assert item.boundary_completion['right'] == '鱼'
 
 
+def test_optional_suffix_family_completes_a_shared_prefix_without_losing_variants():
+    from app.measure.toolkit.shortmeme import ShortMeme, _complete_boundaries, _independent_support
+
+    tokens = [['蓝', '鲸', '鱼', '啊', '，']] * 14 + [['蓝', '鲸', '鱼', '呢', '，']] * 12
+    items = [ShortMeme(text='鲸鱼', occ=26, senders=4, frame_share=1., frame='蓝◇',
+                       in_dict=False, jieba_freq=0, link_ratio=0.,
+                       variants=[{'text': '鲸鱼', 'count': 26}, {'text': '鲸鱼啊', 'count': 14},
+                                 {'text': '鲸鱼呢', 'count': 12}])]
+    options = ShortMemeOptions()
+    completions = _complete_boundaries(items, tokens, options, {})
+    kept, _support = _independent_support(items, tokens, ['m%d' % (i % 4) for i in range(26)],
+                                        [False] * 26, [''.join(row) for row in tokens], options, completions)
+    item = kept[0]
+    assert item.text == '蓝鲸鱼' and item.occ == 26
+    assert {variant['text'] for variant in item.variants} == {'蓝鲸鱼', '蓝鲸鱼啊', '蓝鲸鱼呢'}
+    assert item.boundary_completion['left'] == '蓝'
+
+
 def test_two_completed_sources_share_positions_without_sharing_support():
     from app.measure.toolkit.shortmeme import ShortMeme, _independent_support
 

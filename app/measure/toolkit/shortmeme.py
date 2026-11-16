@@ -227,18 +227,25 @@ def _complete_boundaries(items, tokens_per_text, opts, known):
 
     At least 90% of supporting messages must carry the same literal extension.
     This is a general boundary test, independent of a list of known expressions.
-    A family already represents optional endings, so only single forms are
-    eligible. Completion is bounded to four characters and a 12-character result.
+    Families preserve optional endings while completing a shared outer edge.
+    Completion is bounded to four characters and a 12-character result.
     """
     eligible = {item.text: item for item in items
-                if len(item.variants) == 1 and item.occ >= max(6, opts.min_occ)
+                if item.occ >= max(6, opts.min_occ)
                 and len(item.text) < 12}
+    variant_owner = {variant['text']: item.text for item in eligible.values()
+                     for variant in item.variants}
     neighbors = defaultdict(Counter)
     message_contexts = defaultdict(Counter)
     for tokens in tokens_per_text:
         contexts = defaultdict(list)
-        for phrase, _l, _r, _width, start, end in _candidate_frames(
-                tokens, opts.max_span_tokens, eligible, positions=True):
+        positions = _candidate_frames(tokens, opts.max_span_tokens, variant_owner, positions=True)
+        accepted = defaultdict(list)
+        for variant, _l, _r, _width, start, end in sorted(positions, key=lambda row: -row[3]):
+            phrase = variant_owner[variant]
+            if any(low <= start and end <= high for low, high in accepted[phrase]):
+                continue
+            accepted[phrase].append((start, end))
             # One extra character verifies that a four-character extension
             # really closes the boundary rather than hiding truncation.
             left, right = _neighbor_chars(tokens, start, end, limit=5)
@@ -307,8 +314,11 @@ def _complete_boundaries(items, tokens_per_text, opts, known):
         item.text = completed
         item.in_dict = completed in known
         item.jieba_freq = int(known.get(completed, 0))
-        item.variants = [{"text": completed, "count": support}]
-        completions[phrase] = (completed, left, right)
+        original_variants = item.variants
+        item.variants = [{"text": left + variant['text'] + right, "count": variant['count']}
+                         for variant in original_variants]
+        for variant in original_variants:
+            completions[variant['text']] = (left + variant['text'] + right, left, right)
     # Falling back to the original dependent fragment would undo the boundary
     # check; preserve neither that fragment nor an artificially truncated form.
     items[:] = [item for item in items if id(item) not in rejected]
@@ -589,8 +599,11 @@ def mine_short_memes(
                    if word_freq is None else {})
     # Multiple initial fragments can converge on the same completed expression.
     unique_items = {}
-    family_terms = {variant["text"]: item.text for item in items if len(item.variants) > 1
-                    for variant in item.variants}
+    family_terms = {}
+    for item in sorted(items, key=lambda item: (bool(item.boundary_completion), -len(item.variants), -item.occ)):
+        if len(item.variants) > 1:
+            for variant in item.variants:
+                family_terms.setdefault(variant['text'], item.text)
     for item in sorted(items, key=lambda item: (-len(item.variants), -item.occ, item.text)):
         if item.text in family_terms and family_terms[item.text] != item.text:
             continue

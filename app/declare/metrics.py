@@ -92,9 +92,9 @@ METRICS = MappingProxyType(
                 "culture.memes",
                 "meme_facts",
                 "次/段",
-                "完整候选的个人逐消息命中次数、最常用候选和判定类别命中种数",
+                "所有合格表达候选的个人逐消息命中次数、最常用候选、本人使用种数及群级非互斥使用证据种数",
                 (),
-                computeRevision=3,
+                computeRevision=4,
             ),
             MetricDecl(
                 "culture.short", "short_meme_facts", "次/段", "短梗候选的个人逐消息命中次数", ()

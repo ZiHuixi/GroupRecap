@@ -88,7 +88,7 @@ def test_same_spelling_meme_never_inherits_word_boundary_suggestions():
     assert rows['word', '终末地上']['suggestions'][0]['action'] == 'join'
     for word in ('住了摸鱼中', '终末地上'):
         assert rows['meme', word]['suggestions'] == []
-        assert rows['meme', word]['classifications']
+        assert rows['meme', word]['classifications'] == []
         assert rows['meme', word]['evidence']
         assert all(entry['source'].startswith('meme.') for entry in rows['meme', word]['evidence'])
 

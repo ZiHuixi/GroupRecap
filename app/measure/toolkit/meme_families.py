@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone, timedelta
 from hashlib import sha1
 from difflib import SequenceMatcher
+import re
 from .matching import PhraseMatcher
 
 SHANGHAI = timezone(timedelta(hours=8))
@@ -19,6 +20,152 @@ MAX_GAP = 8
 MAX_PAIR_BUCKET = 80
 MAX_PAIR_CHECKS = 60_000
 MAX_SLOTS = 3
+MAX_EDGE_GAP = 16
+MAX_MERGE_CHECKS = 12_000
+MAX_MERGE_STRUCTURES = 3000
+
+
+def _signature_pattern(literals):
+    """Match the whole observation, including optional variable edge text."""
+    parts = [re.escape(literals[0])]
+    for index, literal in enumerate(literals[1:], 1):
+        cap = MAX_EDGE_GAP if (index == 1 and not literals[0]) or not literal else MAX_GAP
+        parts.extend((f'.{{0,{cap}}}', re.escape(literal)))
+    return re.compile(''.join(parts))
+
+
+def _common_signature(members):
+    """Infer literal anchors shared by *every* member, never a similarity chain.
+
+    Intersect matching positions on a fixed reference. Trying three stable
+    references limits repeated-text alignment ambiguity without unbounded LCS
+    search. A long exact anchor permits a shorter suffix such as a word ending;
+    the whole family must still retain at least half of every message literally.
+    """
+    choices = []
+    for reference in sorted(members, key=lambda text: (-len(text), text))[:3]:
+        shared = set(range(len(reference)))
+        for text in members:
+            if text == reference:
+                continue
+            positions = {index for block in SequenceMatcher(None, reference, text, autojunk=False).get_matching_blocks()
+                         for index in range(block.a, block.a + block.size)}
+            shared.intersection_update(positions)
+        runs = []
+        for position in sorted(shared):
+            if runs and position == runs[-1][1]:
+                runs[-1] = (runs[-1][0], position + 1)
+            else:
+                runs.append((position, position + 1))
+        runs = [(start, end) for start, end in runs if end - start >= 2]
+        if len(runs) < 2:
+            continue
+        literals = tuple(reference[start:end] for start, end in runs)
+        if runs[0][0]:
+            literals = ('',) + literals
+        if runs[-1][1] < len(reference):
+            literals += ('',)
+        invariant = sum(map(len, literals))
+        ratio = invariant / max(map(len, members))
+        if not 1 <= len(literals) - 1 <= MAX_SLOTS or invariant < MIN_INVARIANT:
+            continue
+        if ratio < .65 and not (ratio >= .5 and max(map(len, literals)) >= 8 and invariant >= 10):
+            continue
+        pattern = _signature_pattern(literals)
+        if all(pattern.fullmatch(text) for text in members):
+            choices.append((invariant, literals))
+    return max(choices, default=(0, None))[1]
+
+
+def _consolidate_structures(structures, observed):
+    """Unify overlapping/subtype templates under a validated common skeleton.
+
+    Anchor postings only propose neighbors. Every accepted merge re-infers and
+    validates one whole-message signature against the complete member union.
+    Retrieval then admits rare/optional-edge variants using that same signature.
+    Candidate, pair, posting and variant caps bound both time and memory.
+    """
+    ranked = sorted(structures.items(), key=lambda item: (
+        -sum(len(observed[t]) for t in item[0]), -len(item[0]), -item[1][1], item[0]))
+    groups, postings = [], defaultdict(set)
+    checks = 0
+    truncated = len(ranked) > MAX_MERGE_STRUCTURES
+
+    def grams(literals):
+        return {literal[i:i + 4] for literal in literals for i in range(len(literal) - 3)}
+
+    for members, (literals, invariant) in ranked[:MAX_MERGE_STRUCTURES]:
+        if checks >= MAX_MERGE_CHECKS:
+            truncated = True
+            groups.append((members, (literals, invariant)))
+            continue
+        neighbors = Counter(group for gram in grams(literals)
+                            if len(postings[gram]) <= MAX_PAIR_BUCKET for group in postings[gram])
+        merged = False
+        for group in sorted(neighbors, key=lambda index: (-neighbors[index], index))[:64]:
+            if checks >= MAX_MERGE_CHECKS:
+                truncated = True
+                break
+            checks += 1
+            union = tuple(sorted(set(members).union(groups[group][0])))
+            if len(union) > MAX_VARIANTS:
+                continue
+            if union == groups[group][0]:
+                merged = True
+                break
+            common = _common_signature(union)
+            if common is None:
+                continue
+            groups[group] = (union, (common, sum(map(len, common))))
+            for gram in grams(common):
+                postings[gram].add(group)
+            merged = True
+            break
+        if not merged:
+            group = len(groups)
+            groups.append((members, (literals, invariant)))
+            for gram in grams(literals):
+                postings[gram].add(group)
+    eligible = sorted((text for text in observed if MIN_INVARIANT + MIN_GAP <= len(text) <= 60),
+                      key=lambda text: (-len(observed[text]), sha1(text.encode()).hexdigest()))
+    index = defaultdict(list)
+    for text in eligible[:MAX_INDEX_DOCS]:
+        for gram in {text[i:i + 4] for i in range(len(text) - 3)}:
+            index[gram].append(text)
+    expanded = {}
+    for members, (literals, invariant) in groups:
+        if checks >= MAX_MERGE_CHECKS:
+            truncated = True
+            expanded.setdefault(members, (literals, invariant))
+            continue
+        # Generalization also removes subtype-specific matching islands when
+        # this group did not need an explicit merge.
+        checks += 1
+        common = _common_signature(members) or literals
+        neighbors = Counter(text for gram in grams(common)
+                            if len(index[gram]) <= MAX_PAIR_BUCKET for text in index[gram])
+        found = set(members)
+        for text in sorted(neighbors, key=lambda text: (-neighbors[text], text))[:64]:
+            if text in found or len(found) >= MAX_VARIANTS:
+                continue
+            if checks >= MAX_MERGE_CHECKS:
+                truncated = True
+                break
+            checks += 1
+            expanded_members = tuple(sorted(found | {text}))
+            verified = _common_signature(expanded_members)
+            if verified is not None:
+                found.add(text)
+                common = verified
+                literals, invariant = verified, sum(map(len, verified))
+        members = tuple(sorted(found))
+        prior = expanded.get(members)
+        if prior is None or invariant > prior[1]:
+            expanded[members] = (literals, invariant)
+    # Unprocessed originals remain eligible without spending more LCS work.
+    for members, structure in ranked[MAX_MERGE_STRUCTURES:]:
+        expanded.setdefault(members, structure)
+    return expanded, checks, truncated
 
 
 def _aligned_signature(left, right):
@@ -148,9 +295,11 @@ def _burst_sizes(stamps, gap_hours=6):
 def build_families(docs):
     """Find complete literal templates with up to three bounded variable spans.
 
-    Variants are grouped by a literal invariant signature. This intentionally
-    avoids transitive similarity chaining: every member shares the same exact
-    ordered literal anchors. The work and output both have hard limits.
+    Pair-specific subtypes are consolidated only when the complete union fits
+    one ordered literal signature. At least 65% remains literal, or at least
+    50% with an 8-character anchor and 10 total invariant characters. Internal
+    slots span at most 8 characters; optional edge text spans at most 16. The
+    work and output both have hard limits, without similarity chaining.
     """
     observed = defaultdict(list)
     for doc in docs:
@@ -227,6 +376,7 @@ def build_families(docs):
         invariant = sum(map(len, literals))
         if members not in structures or invariant > structures[members][1]:
             structures[members] = (literals, invariant)
+    structures, merge_checks, merge_truncated = _consolidate_structures(structures, observed)
     completed = {}
     # A concrete variant belongs to one strongest family, never a transitive
     # similarity component or several overlapping pair-specific templates.
@@ -249,15 +399,28 @@ def build_families(docs):
     # Retrieve concrete variants in one exact multi-pattern pass. Multiple
     # variants or repeated occurrences in a message still contribute one hit.
     matched = defaultdict(list)
+    owners = {text: members for members in completed for text in members}
     matcher = PhraseMatcher(text for members in completed for text in members)
     for index, doc in enumerate(docs):
+        observations = {}
         for text in matcher.matches(doc.norm):
             spans, start = [], 0
             while (start := doc.norm.find(text, start)) >= 0:
                 spans.append((start, start + len(text)))
                 start += 1
-            matched[text].append(dict(message=index, ts=doc.ts, sender=doc.sender,
-                                      spans=spans, length=len(doc.norm)))
+            observations[text] = spans
+        for text, spans in observations.items():
+            # An optional edge can make one observed variant a substring of
+            # another. Own its enclosing occurrence once; a separate shorter
+            # occurrence elsewhere in the same message still survives.
+            enclosing = [span for other, other_spans in observations.items()
+                         if len(other) > len(text) and owners[other] == owners[text]
+                         for span in other_spans]
+            spans = [(start, end) for start, end in spans
+                     if not any(left <= start and end <= right for left, right in enclosing)]
+            if spans:
+                matched[text].append(dict(message=index, ts=doc.ts, sender=doc.sender,
+                                          spans=spans, length=len(doc.norm)))
     families = []
     for members, data in completed.items():
         member_rows = [{"text": text, "count": len(matched[text])} for text in members]
@@ -301,7 +464,8 @@ def build_families(docs):
         families[:MAX_FAMILIES], candidateTermsTotal=max(len(viable), multi_total),
         candidateTermsScanned=max(scanned_terms, multi_scanned),
         candidateTermsTruncated=truncated or multi_truncated,
-        workTruncated=work_truncated or multi_work_truncated,
+        workTruncated=work_truncated or multi_work_truncated or merge_truncated,
+        familyMergeChecks=merge_checks, familyMergeTruncated=merge_truncated,
         familyCandidateCount=total_families, familiesTruncated=total_families > MAX_FAMILIES,
     )
 

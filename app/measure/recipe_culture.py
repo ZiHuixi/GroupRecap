@@ -1,7 +1,6 @@
 """Culture metric evidence projected as report facts."""
 
 from .people import write_people, write_projection, write_unavailable
-from .projection import best_of
 from .recipe_topic import thaw
 from ..declare.analysis import fingerprint
 
@@ -66,11 +65,8 @@ def culture_recipe(op, m, ctx, out):
                 out.facts(
                     "main",
                     total=len(m["shown"]),
-                    verdicts=[
-                        {"label": label, "count": n} for label, n in sorted(m["verdicts"].items())
-                    ],
-                    note="共 %d 条候选，其中「梗」与「通用短语」%d 条"
-                    % (len(m["candidates"]), len(m["shown"])),
+                    note="共 %d 种通过独立支持筛选的表达候选；按命中消息数排列，不自动判定为梗"
+                    % len(m["shown"]),
                 )
             else:
                 out.facts(
@@ -82,22 +78,23 @@ def culture_recipe(op, m, ctx, out):
     elif op == "verdicts":
 
         def own(pid):
-            rows = m["personal_verdicts"].get(pid, {})
-            if not rows:
-                return (0.0, "", None, 0)
-            verdict, n = best_of(rows)
+            n = m["personal_totals"].get(pid, 0)
             return (
                 float(n),
-                "「%s」%d 条" % (verdict, n),
-                {"verdict": verdict, "verdicts": len(rows), "total": sum(rows.values())},
-                sum(rows.values()),
+                "使用过 %d 种表达" % n,
+                {"total": n},
+                n,
             )
 
-        write_projection(ctx, out, own, unit="条")
-        for label, n in m["verdicts"].items():
+        write_projection(ctx, out, own, unit="种")
+        for label, n in m["evidence"].items():
             out.group("main", label, v=n, x={"label": label})
-        if m["verdicts"]:
-            out.facts("main", note="共 %d 条候选参与判定" % sum(m["verdicts"].values()))
+        out.facts(
+            "main",
+            total=len(m["candidates"]),
+            note="共 %d 种表达候选；多人使用（≥2人）、跨日使用（≥2天）、多轮复用（≥2轮）、有字面变体（≥2种原文）分别计候选种数。维度非互斥，不可相加；不自动判定为梗。"
+            % len(m["candidates"]),
+        )
     elif op in ("stats", "shortStats", "numericStats"):
         for key, n in m["stats"].items():
             if isinstance(n, (int, float)):
@@ -111,7 +108,7 @@ def culture_recipe(op, m, ctx, out):
             )
             out.facts(
                 "main",
-                note="两阶段挖梗：相同输入与参数的预处理结果可以复用",
+                note="表达候选挖掘：保留使用证据与筛选统计，不自动判定为梗；相同输入与参数的预处理结果可以复用",
                 allCandidates=thaw(m["candidates"]),
                 suppressedCandidates=thaw(m["suppressed"]),
                 families=thaw(m["stats"].get("families", ())),

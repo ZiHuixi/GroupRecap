@@ -318,3 +318,83 @@ def test_switching_words_during_cold_parse_keeps_verified_input_for_next_request
     next_source = cache.get(*args)
     assert len(calls) == 1
     assert context(snapshot, next_source, '猫猫', domain='meme')['matchedMessages'] > 0
+
+
+@pytest.mark.parametrize('candidate_source', ['family', 'shared', 'A1', 'A2'])
+def test_long_expression_context_uses_normalized_variants_and_original_highlight_spans(candidate_source):
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from app.ingest.qce import ChatInfo, normalize_message
+    from app.view.text_review_context import ReviewSource
+    from app.measure.toolkit.memes import normalize_text, clean_text
+    first = '😀小甲发布《星河》\n第１期 ＡＢＣ！'
+    second = '小乙发布《星河》 第２期 abc！'
+    texts = [first, first, second, first, first + '背景' * 160,
+             'https://example.com/long-download-token ' + first]
+    messages = [normalize_message(msg(msg_id=str(i), seq=i, ts=1793080800000 + i * 1000,
+        sender=user('10001', '成员'), elements=[text_element(text)]), i) for i, text in enumerate(texts)]
+    messages[3] = replace(messages[3], image_count=1)
+    export = SimpleNamespace(messages=messages, chat_info=ChatInfo())
+    evidence = ReviewSource(export, {})
+    representative, variant = normalize_text(clean_text(first)), normalize_text(clean_text(second))
+    snapshot = {'analysisId': 'normalized-evidence', 'privacy': {'hide': []},
+                'roster': [{'pid': '10001', 'name': '成员'}], 'params': {'meme.stats': {}},
+                'measures': {'meme.stats': {'main': {'facts': {'allCandidates': [{
+                    'text': representative, 'source': candidate_source,
+                    'variants': [{'text': representative}, {'text': variant}]}]}}}}}
+    found = context(snapshot, evidence, representative, domain='meme', limit=1)
+    assert found['matchedMessages'] == found['totalMatches'] == 4
+    assert found['hasMore'] and len(found['examples']) == 1
+    example = found['examples'][0]
+    assert example['text'] == first
+    highlight = example['highlights'][0]
+    assert first[highlight['start']:highlight['end']] == '小甲发布《星河》\n第１期 ＡＢＣ'
+    assert highlight['start'] == 1  # Python codepoints after an astral emoji.
+    assert found['matchScope'] == {'normalization': 'long-expression', 'pureTextOnly': True,
+                                   'minLength': 5, 'maxLength': 300}
+    more = context(snapshot, evidence, representative, domain='meme', limit=10)
+    assert len(more['examples']) == 3 and all(row['highlights'] for row in more['examples'])
+    assert not context(snapshot, evidence, representative, domain='word')['matchedMessages']
+    member_only = context(snapshot, evidence, variant, domain='meme')
+    assert member_only['matchedMessages'] == 1
+    assert member_only['examples'][0]['text'] == second
+    raw = deepcopy(snapshot)
+    raw['measures']['meme.stats']['main']['facts']['allCandidates'][0]['source'] = 'short'
+    assert not context(raw, evidence, representative, domain='meme')['matchedMessages']
+    changed = deepcopy(snapshot)
+    changed['params']['meme.stats'] = {'memes.pure_text_only': False, 'memes.doc_cap': 1000}
+    assert context(changed, evidence, representative, domain='meme')['matchedMessages'] == 6
+    # An unrelated hot item/config must not override a stats-only candidate.
+    changed['params']['meme.hot'] = {'memes.pure_text_only': True, 'memes.doc_cap': 30}
+    changed['measures']['meme.hot'] = {'main': {'rows': {}}}
+    assert context(changed, evidence, representative, domain='meme')['matchedMessages'] == 6
+    # When the same trusted variant is published in hot, its scope wins even
+    # though stats was inserted first in the snapshot's measures dictionary.
+    changed['measures']['meme.hot']['main']['rows'][representative] = {'x': {
+        'text': representative, 'source': candidate_source,
+        'variants': [{'text': representative}, {'text': variant}]}}
+    assert context(changed, evidence, representative, domain='meme')['matchedMessages'] == 4
+    assert context(changed, evidence, variant, domain='meme')['matchedMessages'] == 1
+    if candidate_source == 'family':
+        family_only = deepcopy(snapshot)
+        family_only['measures']['meme.stats']['main']['facts'] = {'families': [{
+            'candidateText': representative, 'members': [{'text': representative}, {'text': variant}]}]}
+        assert context(family_only, evidence, representative, domain='meme')['matchedMessages'] == 4
+        assert context(family_only, evidence, variant, domain='meme')['matchedMessages'] == 1
+
+
+@pytest.mark.parametrize('text', [
+    '😀星河《研究》 第１期 ＡＢＣ呀！',
+    '第一期 https://example.com/a-long-link 第二期',
+    '第一期 abcdefghijklmnopqrst 第二期',
+    '星河e\u0301研究ﬃ测试',
+    '星河㍿研究①测试',
+])
+def test_long_normalization_projection_matches_mining_and_maps_only_original_spans(text):
+    from app.view.text_review_context import _normalization_map
+    from app.measure.toolkit.memes import normalize_text, clean_text
+    normalized, spans = _normalization_map(text)
+    assert normalized == normalize_text(clean_text(text))
+    assert len(normalized) == len(spans)
+    assert all(0 <= start < end <= len(text) for start, end in spans)
+    assert spans == sorted(spans)

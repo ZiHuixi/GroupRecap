@@ -67,7 +67,6 @@ MEME_CANDIDATE = obj(
     text=TEXT,
     count=INTEGER,
     senders=INTEGER,
-    verdict=TEXT,
     span_hours=NUMBER,
     days=INTEGER,
     top_share=NUMBER,
@@ -87,7 +86,8 @@ MEME_CANDIDATE = obj(
     copypasta=BOOLEAN,
     left_slots=seq(obj(word=TEXT, count=INTEGER)),
     right_slots=seq(obj(word=TEXT, count=INTEGER)),
-    contains=seq(obj(text=TEXT, n=INTEGER, senders=INTEGER)),
+    contains=seq(obj(text=TEXT, n=INTEGER, senders=INTEGER, occurrences=INTEGER,
+                     first_ts=INTEGER, last_ts=INTEGER)),
     occurrences=INTEGER,
     reuse_episodes=INTEGER,
     frame_share=NUMBER,
@@ -343,7 +343,7 @@ _SCHEMAS.update(
         "pack.space/main": OutputSchema(facts=obj(note=TEXT), detail=obj(label=TEXT, ok=BOOLEAN)),
         "meme.hot/main": OutputSchema(
             obj(label=TEXT, **dict(MEME_CANDIDATE.fields)),
-            facts=obj(note=TEXT, total=INTEGER, verdicts=seq(obj(label=TEXT, count=INTEGER))),
+            facts=obj(note=TEXT, total=INTEGER),
         ),
         "meme.hot/personal": OutputSchema(obj(text=TEXT, candidates=INTEGER), facts=EMPTY),
         "meme.repeat/main": OutputSchema(
@@ -357,9 +357,9 @@ _SCHEMAS.update(
             )
         ),
         "meme.repeat/personal": OutputSchema(obj(segments=INTEGER, followed=INTEGER), facts=EMPTY),
-        "meme.verdicts/main": OutputSchema(obj(label=TEXT), facts=obj(note=TEXT)),
+        "meme.verdicts/main": OutputSchema(obj(label=TEXT), facts=obj(note=TEXT, total=INTEGER)),
         "meme.verdicts/personal": OutputSchema(
-            obj(verdict=TEXT, verdicts=INTEGER, total=INTEGER), facts=EMPTY
+            obj(total=INTEGER), facts=EMPTY
         ),
         "meme.stats/main": OutputSchema(
             facts=obj(

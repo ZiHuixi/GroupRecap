@@ -269,7 +269,8 @@ def test_baseline_group_meme_is_mined_as_one_candidate() -> None:
     assert result.stats["stageA1"] == 1
     assert result.stats["stageA2"] > 0
     assert result.stats["candidates"] > 1
-    assert result.stats["suppressed"] == result.stats["candidates"] - 1
+    assert result.stats["ownedFragments"] == result.stats["candidates"] - 1
+    assert not result.suppressed
     assert result.stats["familyCount"] == 0
     candidate = result.candidates[0]
     assert candidate.text == "群主什么时候cos蒂蒂"
@@ -289,6 +290,7 @@ def test_stats_keys_are_always_complete() -> None:
         "candidates",
         "kept",
         "suppressed",
+        "ownedFragments",
         "familyCount",
         "families",
         "candidateTermsTotal",
@@ -297,6 +299,8 @@ def test_stats_keys_are_always_complete() -> None:
         "workTruncated",
         "familyCandidateCount",
         "familiesTruncated",
+        "familyMergeChecks",
+        "familyMergeTruncated",
     }
 
 

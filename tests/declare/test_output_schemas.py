@@ -1,6 +1,8 @@
 """Closed extras prevent type/identity drift; only current revisions are accepted."""
 
 import pytest
+import json
+from pathlib import Path
 
 from app.declare.analysis import validate_analysis
 from app.declare.registry import ITEMS_BY_ID
@@ -16,6 +18,20 @@ def test_every_direct_writer_has_concrete_schemas_for_all_outputs():
         for output in item.outputs.values():
             assert output.schema in SCHEMAS
             assert output.schemaRevision >= 2
+
+
+def test_shipped_toolkit_fixture_uses_current_output_contracts():
+    path = Path(__file__).resolve().parents[2] / "templates/_toolkit/dataset/analysis.json"
+    snapshot = json.loads(path.read_text(encoding="utf-8"))
+    # AI, review, editor and theme tools share this example. Recompute affected
+    # facts when their contract changes; relabeling old facts as current would
+    # conceal incompatible semantics such as the old exclusive meme categories.
+    validate_analysis(snapshot)
+    evidence = snapshot["measures"]["meme.verdicts"]
+    assert set(evidence["main"]["rows"]) == {"多人使用", "跨日使用", "多轮复用", "有字面变体"}
+    for row in evidence["personal"]["rows"].values():
+        assert row["v"] == row["x"]["total"]
+        assert row["d"] == "使用过 %d 种表达" % row["v"]
 
 
 @pytest.mark.parametrize(

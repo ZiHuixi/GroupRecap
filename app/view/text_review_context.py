@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import threading
+import unicodedata
 from datetime import datetime, timezone, timedelta
 
 from ..ingest.qce import load_export
@@ -135,6 +136,8 @@ def _terms_pattern(word, settings, variants=()):
 
 
 def _hits(text, pattern):
+    if isinstance(pattern, _NormalizedPattern):
+        return pattern.hits(text)
     # Most messages do not contain the candidate. URL matching is significantly
     # more expensive and only needed after a possible candidate was found.
     matches = list(pattern.finditer(text))
@@ -143,6 +146,81 @@ def _hits(text, pattern):
     urls = [(match.start(), match.end()) for match in URL_RE.finditer(text)]
     return [match for match in matches
             if not any(match.start() < end and match.end() > start for start, end in urls)]
+
+
+class _Span:
+    def __init__(self, start, end):
+        self.left, self.right = start, end
+
+    def start(self):
+        return self.left
+
+    def end(self):
+        return self.right
+
+
+def _normalization_map(text):
+    """Mirror long-expression normalization while retaining original offsets.
+
+    Canonical combining sequences are normalized together. Compatibility
+    expansions (e.g. full-width letters or ligatures) retain their source span;
+    punctuation removed between matched characters stays inside the highlight.
+    """
+    from ..measure.toolkit.memes import ASCII_RUN_RE, EMOJI_RE, KEEP_RE, TAIL_PARTICLES
+    removed = [False] * len(text)
+    for regex in (URL_RE, ASCII_RUN_RE):
+        # clean_text strips URLs before looking for long ASCII sequences.
+        cleaned = ''.join(' ' if removed[i] else char for i, char in enumerate(text))
+        for match in regex.finditer(cleaned):
+            removed[match.start():match.end()] = [True] * (match.end() - match.start())
+    chars, spans = [], []
+    start = 0
+    while start < len(text):
+        end = start + 1
+        while end < len(text) and unicodedata.combining(text[end]):
+            end += 1
+        chunk = ''.join(' ' if removed[i] else text[i] for i in range(start, end))
+        normalized = KEEP_RE.sub('', EMOJI_RE.sub('', unicodedata.normalize('NFKC', chunk))).lower()
+        chars.extend(normalized)
+        spans.extend([(start, end)] * len(normalized))
+        start = end
+    while len(chars) > 5 and chars[-1] in TAIL_PARTICLES:
+        chars.pop()
+        spans.pop()
+    return ''.join(chars), spans
+
+
+class _NormalizedPattern:
+    """Saved long-expression evidence uses mining's normalized document scope."""
+    def __init__(self, terms, values):
+        from ..measure.toolkit.memes import MemeOptions
+        from ..measure.options import options_for
+        self.options = options_for('memes', MemeOptions, values)
+        # These are already normalized mining keys. Applying tail-particle
+        # removal a second time could alter a candidate mined inside a sentence.
+        normalized = set(terms)
+        self.regex = re.compile('|'.join(re.escape(term) for term in sorted(normalized - {''}, key=lambda term: (-len(term), term))))
+        self.pattern = ('normalized-long', self.regex.pattern, self.options.pure_text_only,
+                        self.options.min_len, self.options.doc_cap)
+
+    def accepts(self, message):
+        from ..measure.toolkit.memes import _is_pure_text
+        return not self.options.pure_text_only or _is_pure_text(message)
+
+    def hits(self, text):
+        from ..measure.toolkit.memes import clean_text, normalize_text
+        normalized = normalize_text(clean_text(text))
+        if not self.options.min_len <= len(normalized) <= self.options.doc_cap:
+            return []
+        matches = list(self.regex.finditer(normalized))
+        if not matches:
+            return []
+        mapped, spans = _normalization_map(text)
+        if mapped != normalized:
+            # Avoid attaching an incorrect highlight if a future normalization
+            # rule changes without its source-offset projection being updated.
+            raise ValueError('原文规范化规则已变化，无法准确定位例句')
+        return [_Span(spans[match.start()][0], spans[match.end() - 1][1]) for match in matches]
 
 
 def _redaction(snapshot, evidence_source):
@@ -213,6 +291,34 @@ def _variants(snapshot, word):
     return terms
 
 
+def _long_candidate_source(snapshot, word):
+    sources = {'A1', 'A2', 'shared', 'family'}
+    def observed(row):
+        return row.get('text') == word or any(variant.get('text') == word for variant in row.get('variants', ())
+                                              if isinstance(variant, dict))
+    # A candidate can be present in both outputs; prefer its published hot
+    # scope, then the stats pool's own independently configured scope.
+    for item_id in ('meme.hot', 'meme.stats'):
+        outputs = snapshot.get('measures', {}).get(item_id, {})
+        for measure in outputs.values():
+            for key, row in measure.get('rows', {}).items():
+                extra = row.get('x') or {}
+                if extra.get('source') in sources and (observed(extra) or (extra.get('word') or key) == word):
+                    return item_id
+            facts = measure.get('facts', {})
+            for pool in ('allCandidates', 'suppressedCandidates'):
+                if any(row.get('source') in sources and observed(row) for row in facts.get(pool, ())):
+                    return item_id
+            if any(family.get('candidateText') == word or any(member.get('text') == word for member in family.get('members', ()))
+                   for family in facts.get('families', ())):
+                return item_id
+    return None
+
+
+def _is_long_candidate(snapshot, word):
+    return _long_candidate_source(snapshot, word) is not None
+
+
 def _search(evidence_source, pattern, *, progress=None, should_stop=None):
     key = pattern.pattern
     total = len(evidence_source.messages)
@@ -227,6 +333,8 @@ def _search(evidence_source, pattern, *, progress=None, should_stop=None):
         if index and index % 512 == 0:
             _notify(progress, should_stop, 'scan', scanned=index, total=total)
         text = message.text or ''
+        if isinstance(pattern, _NormalizedPattern) and not pattern.accepts(message):
+            continue
         matches = _hits(text, pattern)
         if not matches:
             continue
@@ -267,8 +375,14 @@ def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress
     if 'excerpts' in hide:
         return dict(result, available=False, reason='本报告在分析时已隐藏聊天原文，无法展示原文例句。请使用保留原文的本地分析进行审核。')
     prep = evidence_source.preprocessing
-    pattern = _terms_pattern(word, prep.input_settings if domain == 'word' else {},
-                             _variants(snapshot, word) if domain == 'meme' else ())
+    variants = _variants(snapshot, word) if domain == 'meme' else ()
+    long_source = _long_candidate_source(snapshot, word) if domain == 'meme' else None
+    if long_source:
+        pattern = _NormalizedPattern({word, *variants}, snapshot.get('params', {}).get(long_source, {}))
+        result['matchScope'] = dict(normalization='long-expression', pureTextOnly=pattern.options.pure_text_only,
+                                   minLength=pattern.options.min_len, maxLength=pattern.options.doc_cap)
+    else:
+        pattern = _terms_pattern(word, prep.input_settings if domain == 'word' else {}, variants)
     total_matches, matched_messages, distinct, indices = _search(evidence_source, pattern, progress=progress, should_stop=should_stop)
     result.update(totalMatches=total_matches, matchedMessages=matched_messages,
                   hasMore=distinct > offset + limit)
