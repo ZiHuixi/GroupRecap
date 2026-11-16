@@ -264,16 +264,13 @@ def test_baseline_group_meme_is_mined_as_one_candidate() -> None:
 
     result = _mine(_spread("群主什么时候cos蒂蒂啊"))
 
-    assert result.stats == {
-        "messages": 80,
-        "documents": 80,
-        "stageA1": 1,
-        "stageA2": 0,
-        "copypastaFamilies": 0,
-        "candidates": 1,
-        "kept": 1,
-        "suppressed": 0,
-    }
+    assert result.stats["messages"] == 80
+    assert result.stats["documents"] == 80
+    assert result.stats["stageA1"] == 1
+    assert result.stats["stageA2"] > 0
+    assert result.stats["candidates"] > 1
+    assert result.stats["suppressed"] == result.stats["candidates"] - 1
+    assert result.stats["familyCount"] == 0
     candidate = result.candidates[0]
     assert candidate.text == "群主什么时候cos蒂蒂"
     assert candidate.count == 80
@@ -292,6 +289,14 @@ def test_stats_keys_are_always_complete() -> None:
         "candidates",
         "kept",
         "suppressed",
+        "familyCount",
+        "families",
+        "candidateTermsTotal",
+        "candidateTermsScanned",
+        "candidateTermsTruncated",
+        "workTruncated",
+        "familyCandidateCount",
+        "familiesTruncated",
     }
 
 

@@ -40,6 +40,7 @@ from app.measure.toolkit.words import (
     WordMiningResult,
     _alternation,
     _greedy_merge,
+    _ngram_frequencies,
     analyze_single_chars,
     calculate_entropy,
     finalize_word_frequency,
@@ -459,3 +460,69 @@ def test_finalize_is_json_serializable() -> None:
         "rank", "word", "freq", "length", "is_single_char", "top_sender", "top_sender_name", "sample"
     }
     assert json.loads(json.dumps(payload, ensure_ascii=False)) == payload
+
+
+@pytest.mark.parametrize("candidate,max_ngram", [("星际鲸落者", 5), ("星际鲸落使者", 6)])
+def test_discovery_includes_configured_maximum_length(candidate, max_ngram):
+    texts = _corpus(candidate)
+    result = WordMiner(WordMiningOptions(max_ngram=max_ngram, new_word_min_freq=5,
+                                         enable_merge=False)).discover(
+        texts, [[text] for text in texts], freq_dict={})
+    assert candidate in result.discovered
+    evidence = result.discovery_evidence[candidate]
+    assert evidence["freq"] == evidence["documentFreq"] == len(texts)
+    assert evidence["minPMI"] >= 2
+    assert evidence["leftEntropy"] >= .5 and evidence["rightEntropy"] >= .5
+    assert evidence["leftAccessorVariety"] > 1 and evidence["rightAccessorVariety"] > 1
+    # Discovery cannot silently split existing tokens or overwrite manual rules.
+    assert candidate in result.unapplied_discovered
+    assert candidate not in result.applied_terms
+
+
+def test_merge_honors_six_character_limit_and_applied_diagnostics():
+    texts = ["宇宙星鲸落者"] * 4
+    tokens = [["宇宙星", "鲸落者"]] * 4
+    options = WordMiningOptions(new_word_min_freq=100, merge_min_freq=2, merge_max_len=6)
+    result = WordMiner(options).discover(texts, tokens)
+    assert result.merged["宇宙星鲸落者"][2] == 4
+    assert result.word_freq == Counter({"宇宙星鲸落者": 4})
+    assert result.applied_terms == {"宇宙星鲸落者": 4}
+
+
+def test_single_message_repetition_does_not_manufacture_document_support():
+    word = "星际鲸落"
+    text = "，".join(_corpus(word))
+    miner = WordMiner(WordMiningOptions(new_word_min_freq=5, enable_merge=False))
+    assert word not in miner.discover([text], [[text]], freq_dict={}).discovered
+    repeated = miner.discover([text, text], [[text], [text]], freq_dict={})
+    assert word in repeated.discovered
+    assert repeated.discovery_evidence[word]["freq"] == 120
+    assert repeated.discovery_evidence[word]["documentFreq"] == 2
+
+
+def test_merge_requires_message_support_when_frequency_threshold_exceeds_one():
+    tokens = ["破防", "了"] * 40
+    miner = WordMiner(WordMiningOptions(merge_min_freq=2))
+    assert miner._merge_word_pairs([tokens]) == {}
+    assert miner._merge_word_pairs([tokens, tokens])["破防了"][2] == 80
+    permissive = WordMiner(WordMiningOptions(merge_min_freq=1))
+    assert permissive._merge_word_pairs([["破防", "了"]])["破防了"][2] == 1
+
+
+def test_weighted_ngram_counts_match_expanded_occurrence_reference():
+    sentences = ["春日星际鲸落", "春日星际鲸落", "鲸落鲸落", "鲸落鲸落", "夏夜鲸落"]
+    actual_ngrams, actual_chars = _ngram_frequencies(Counter(sentences), 5)
+    expected = Counter(sentence[i:i + n] for sentence in sentences
+                       for n in range(2, 6) for i in range(len(sentence) - n + 1))
+    assert actual_ngrams == expected
+    assert actual_chars == Counter("".join(sentences))
+
+
+def test_accessor_variety_excludes_sentence_boundaries():
+    word = "星际鲸落"
+    texts = [word, "春" + word, word + "秋", "夏" + word + "冬"] * 4
+    result = WordMiner(WordMiningOptions(new_word_min_freq=2, enable_merge=False,
+                                         pmi_threshold=0)).discover(
+        texts, [[text] for text in texts], freq_dict={})
+    assert result.discovery_evidence[word]["leftAccessorVariety"] == 2
+    assert result.discovery_evidence[word]["rightAccessorVariety"] == 2

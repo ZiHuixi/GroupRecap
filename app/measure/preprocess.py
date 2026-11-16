@@ -157,6 +157,9 @@ class Preprocessing:
     def filter_candidates(self, mining):
         excluded = set(self.input_settings.get("excludedMemes", ()))
         if excluded:
+            if hasattr(mining, "family_documents"):
+                from .toolkit.meme_families import prune_families
+                prune_families(mining, excluded)
             for field in ("candidates", "suppressed", "items"):
                 if hasattr(mining, field):
                     setattr(mining, field, [row for row in getattr(mining, field) if row.text not in excluded])
@@ -374,6 +377,9 @@ class Preprocessing:
                     result.word_samples.pop(word, None)
                     result.discovered.discard(word)
                     result.merged.pop(word, None)
+                    result.discovery_evidence.pop(word, None)
+                    result.applied_terms.pop(word, None)
+                    result.unapplied_discovered.discard(word)
         return Mining(raw, dedup)
 
 
@@ -392,15 +398,17 @@ class Preprocessing:
     def memes(self, parents, values):
         segmenter = parents["baseline_segmenter"]
         data = parents["baseline_tokens"]
+        options = options_for("memes", MemeOptions, values)
         cleaned = iter(data.texts)
         stage = build_stage1(
             [replace(message, text=next(cleaned)) if message.text else message
-             for message in data.messages], key_of=self.identity.key_of, cut=segmenter.cut
+             for message in data.messages], key_of=self.identity.key_of, cut=segmenter.cut,
+            options=options,
         )
         return self.filter_candidates(mine_memes_cached(
             stage,
             cut=segmenter.cut,
-            options=options_for("memes", MemeOptions, values),
+            options=options,
             retain_all=True,
         ))
 
@@ -411,6 +419,7 @@ class Preprocessing:
             data.raw_tokens,
             data.keys,
             data.links,
+            timestamps_per_text=tuple(message.timestamp_ms for message in data.messages if message.text),
             word_freq=None,
             known_words=data.segmenter.known_words,
             options=replace(options_for("shortmeme", ShortMemeOptions, values), top_n=0),

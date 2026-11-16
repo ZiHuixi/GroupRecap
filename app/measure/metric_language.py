@@ -143,9 +143,20 @@ def cloud(dataset, *, settings, keep):
     for output, mining in (("main", dataset.raw), ("dedup", dataset.dedup)):
         if mining is not None:
             entries = finalize_word_frequency(mining, options)
+            evidence = [
+                {"text": word, **mining.discovery_evidence[word],
+                 "appliedCount": mining.word_freq.get(word, 0)}
+                for word in sorted(mining.discovery_evidence,
+                                   key=lambda word: (-mining.discovery_evidence[word]["freq"], -len(word), word))
+                if word in mining.discovered
+            ]
+            applied = sum(mining.word_freq.get(word, 0) > 0 for word in mining.discovered)
             rows[output] = {
                 "truncated": len(entries) > keep,
                 "totalOccurrences": sum(mining.word_freq.values()),
+                "discoveryEvidence": evidence,
+                "discoverySummary": {"discovered": len(mining.discovered), "applied": applied,
+                                     "unapplied": len(mining.discovered) - applied},
                 "entries": tuple(
                     ((e.word, e.freq, e.sample, e.top_sender) for e in entries[:keep])
                 ),

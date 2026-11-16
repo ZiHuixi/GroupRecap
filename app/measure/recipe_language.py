@@ -18,7 +18,9 @@ def language_recipe(operation, metric, ctx, out):
             ],
         )
         for output, row in metric.items():
-            out.facts(output, truncated=row["truncated"], totalOccurrences=row["totalOccurrences"])
+            out.facts(output, truncated=row["truncated"], totalOccurrences=row["totalOccurrences"],
+                      discoveryEvidence=[dict(evidence) for evidence in row["discoveryEvidence"]],
+                      discoverySummary=dict(row["discoverySummary"]))
             for word, n, sample, sender in row["entries"]:
                 extra = {"sample": sample, **samples.get(word, {})}
                 if sender:

@@ -95,14 +95,15 @@ def calculate_entropy(neighbor_freq: Mapping[str, int]) -> float:
     return entropy
 
 
-def is_plausible_word(word: str, freq_dict: Optional[Mapping[str, int]] = None) -> bool:
+def is_plausible_word(word: str, freq_dict: Optional[Mapping[str, int]] = None, *,
+                      max_length: int = MAX_NGRAM) -> bool:
     """新词合法性剪枝：首尾虚词、长度、字符类型、已知词的纯拼接。
 
     邻接熵 + PMI 只保证「这个串内部结合紧、外部能自由替换」，
     并不保证它是一个「词」。这一层用语言学先验把明显的垃圾挡掉。
     """
 
-    if not word or len(word) < 2 or len(word) > MAX_NGRAM:
+    if not word or len(word) < 2 or len(word) > max_length:
         return False
     if WORD_BAD_CHARS.search(word):
         return False
@@ -141,6 +142,11 @@ class WordMiningResult:
     scanned_messages: int = 0
     #: 单字独立性统计（finalize 用）
     single_char_stats: Dict[str, Tuple[int, float, float]] = field(default_factory=dict)
+    #: 自动发现的可核对证据；documentFreq 按消息计，不把单条刷屏当多条支持。
+    discovery_evidence: Dict[str, Dict[str, float | int]] = field(default_factory=dict)
+    #: 进入最终 token 词频的自动候选及次数；未应用的新词不强行切开原 token。
+    applied_terms: Dict[str, int] = field(default_factory=dict)
+    unapplied_discovered: Set[str] = field(default_factory=set)
 
 
 def _split_all(texts: Sequence[str]) -> List[str]:
@@ -154,40 +160,42 @@ def _split_all(texts: Sequence[str]) -> List[str]:
 
 
 def _ngram_frequencies(
-    sentences: Sequence[str], max_ngram: int
+    sentences: Sequence[str] | Mapping[str, int], max_ngram: int
 ) -> Tuple[CounterType[str], CounterType[str]]:
-    """统计 n-gram 与单字频次（2..max_ngram）。
-
-    每个 n 只调用一次 Counter.update（传生成器），而不是逐句 update：
-    实测 257k 次 update 调用 -> 4 次，2.15s -> 1.4s。
-    """
+    """按唯一句子加权计频；非重复句保持 Counter.update 的批量快路径。"""
 
     ngram_freq: CounterType[str] = Counter()
     char_freq: CounterType[str] = Counter()
-    char_freq.update(ch for sentence in sentences for ch in sentence)
+    weighted = sentences if isinstance(sentences, Mapping) else Counter(sentences)
+    single_sentences = [sentence for sentence, weight in weighted.items() if weight == 1]
+    repeated_sentences = [(sentence, weight) for sentence, weight in weighted.items() if weight != 1]
+    char_freq.update(char for sentence in single_sentences for char in sentence)
+    for sentence, weight in repeated_sentences:
+        for char, count in Counter(sentence).items():
+            char_freq[char] += count * weight
 
-    update_ngram = ngram_freq.update
     for n in range(2, max_ngram + 1):
-        # 先把「长度够 n」的句子筛出来，再交给切片生成器。原写法把
-        # `len(sentence) >= n` 留在生成器里，等于每条句子在每个 n 上都
-        # 还要过一次 Python 层的 len + 比较（n=2..5，共 4 轮）。
-        long_sentences = [sentence for sentence in sentences if len(sentence) >= n]
-        update_ngram(
-            sentence[i : i + n]
-            for sentence in long_sentences
-            for i in range(len(sentence) - n + 1)
-        )
+        long_sentences = [sentence for sentence in single_sentences if len(sentence) >= n]
+        ngram_freq.update(sentence[i:i + n] for sentence in long_sentences
+                          for i in range(len(sentence) - n + 1))
+        for sentence, weight in repeated_sentences:
+            if len(sentence) < n:
+                continue
+            counts = Counter(sentence[i : i + n] for i in range(len(sentence) - n + 1))
+            for gram, count in counts.items():
+                ngram_freq[gram] += count * weight
     return ngram_freq, char_freq
 
 
 class WordMiner:
     """一次新词发现流程。所有状态都在实例上，可并发跑多份。"""
 
-    __slots__ = ("options", "_segmenter")
+    __slots__ = ("options", "_segmenter", "_discovery_evidence")
 
     def __init__(self, options: Optional[WordMiningOptions] = None, segmenter: Optional[Segmenter] = None) -> None:
         self.options = options or WordMiningOptions()
         self._segmenter = segmenter
+        self._discovery_evidence = {}
 
     def discover(
         self,
@@ -227,14 +235,25 @@ class WordMiner:
 
         blocked_words = frozenset(blocked_words)
         protected_words = frozenset(protected_words)
+        self._discovery_evidence = {}
         discovered = self._discover_new_words(texts, freq_dict) - blocked_words
-        merged = self._merge_word_pairs(tokens_per_text) if self.options.enable_merge else {}
+        # 过滤后的 token 不一定相邻：空白、停用词、被排除词均是不可跨越的边界。
+        if self.options.enable_merge:
+            bounded_tokens = [_bounded_tokens(text, words) for text, words in zip(texts, tokens_per_text)]
+            merged = self._merge_word_pairs(bounded_tokens)
+        else:
+            merged = {}
         for word in blocked_words:
             merged.pop(word, None)
         result = self._reprocess(texts, tokens_per_text, discovered, merged, senders_per_text,
                                  blocked_words=blocked_words, protected_words=protected_words,
                                  protected_token_spans=protected_token_spans)
         result.single_char_stats = analyze_single_chars(texts)
+        result.discovery_evidence = {word: self._discovery_evidence[word]
+                                     for word in sorted(discovered) if word in self._discovery_evidence}
+        result.applied_terms = {word: result.word_freq[word] for word in sorted(discovered | set(merged))
+                                if result.word_freq[word] > 0}
+        result.unapplied_discovered = discovered - result.applied_terms.keys()
         return result
 
     # ---------------------------------------------------------------- discover
@@ -252,7 +271,13 @@ class WordMiner:
         PMI 只依赖 ngram/char 频次，与邻接无关，所以这个顺序调换是安全的。
         """
 
-        sentences = _split_all(texts)
+        self._discovery_evidence = {}
+        # 重复整条消息与共享子句只计算一次，然后以真实消息次数加权。
+        documents = [(tuple(split_sentences(text)), weight) for text, weight in Counter(texts).items()]
+        sentences: CounterType[str] = Counter()
+        for parts, weight in documents:
+            for sentence in parts:
+                sentences[sentence] += weight
         ngram_freq, char_freq = _ngram_frequencies(sentences, self.options.max_ngram)
         min_freq = self.options.new_word_min_freq
         if not any(freq >= min_freq for freq in ngram_freq.values()):
@@ -266,11 +291,12 @@ class WordMiner:
         entropy_threshold = self.options.entropy_threshold
         pmi_threshold = self.options.pmi_threshold
         candidates: Set[str] = set()
+        candidate_pmi: Dict[str, float] = {}
 
         for word, freq in ngram_freq.items():
             if freq < min_freq:
                 continue
-            if not is_plausible_word(word, freq_dict):
+            if not is_plausible_word(word, freq_dict, max_length=self.options.max_ngram):
                 continue
             min_pmi = float("inf")
             for i in range(1, len(word)):
@@ -284,6 +310,7 @@ class WordMiner:
             if min_pmi == float("inf") or min_pmi < pmi_threshold:
                 continue
             candidates.add(word)
+            candidate_pmi[word] = min_pmi
 
         if not candidates:
             return set()
@@ -291,24 +318,46 @@ class WordMiner:
         left_neighbors: Dict[str, CounterType[str]] = defaultdict(Counter)
         right_neighbors: Dict[str, CounterType[str]] = defaultdict(Counter)
 
-        for sentence in sentences:
+        sentence_candidates: Dict[str, Set[str]] = {}
+        for sentence, weight in sentences.items():
             length = len(sentence)
-            for n in range(2, min(self.options.max_ngram, length + 1)):
+            seen: Set[str] = set()
+            for n in range(2, min(self.options.max_ngram, length) + 1):
                 for i in range(length - n + 1):
                     gram = sentence[i : i + n]
                     if gram not in candidates:
                         continue
-                    left_neighbors[gram][sentence[i - 1] if i else "<BOS>"] += 1
-                    right_neighbors[gram][sentence[i + n] if i + n < length else "<EOS>"] += 1
+                    seen.add(gram)
+                    left_neighbors[gram][sentence[i - 1] if i else "<BOS>"] += weight
+                    right_neighbors[gram][sentence[i + n] if i + n < length else "<EOS>"] += weight
+            if seen:
+                sentence_candidates[sentence] = seen
+
+        document_freq: CounterType[str] = Counter()
+        for parts, weight in documents:
+            seen = set()
+            for part in parts:
+                seen.update(sentence_candidates.get(part, ()))
+            for word in seen:
+                document_freq[word] += weight
 
         discovered: Set[str] = set()
+        # freq=1 是调用方明确允许的一次性候选；更高词频至少需要两条消息支持。
+        min_documents = min(2, max(1, min_freq))
         for word in candidates:
-            if min(
-                calculate_entropy(left_neighbors[word]),
-                calculate_entropy(right_neighbors[word]),
-            ) < entropy_threshold:
+            left_entropy = calculate_entropy(left_neighbors[word])
+            right_entropy = calculate_entropy(right_neighbors[word])
+            if document_freq[word] < min_documents or min(left_entropy, right_entropy) < entropy_threshold:
                 continue
             discovered.add(word)
+            self._discovery_evidence[word] = {
+                "freq": ngram_freq[word], "documentFreq": document_freq[word],
+                "minPMI": candidate_pmi[word], "leftEntropy": left_entropy,
+                "rightEntropy": right_entropy,
+                # 边界标记参与熵，但 accessor variety 只统计真实相邻字符种类。
+                "leftAccessorVariety": len(left_neighbors[word].keys() - {"<BOS>"}),
+                "rightAccessorVariety": len(right_neighbors[word].keys() - {"<EOS>"}),
+            }
 
         return discovered
 
@@ -322,12 +371,14 @@ class WordMiner:
 
         bigram_counter: CounterType[Tuple[str, str]] = Counter()
         word_right_counter: CounterType[str] = Counter()
+        pair_documents: CounterType[Tuple[str, str]] = Counter()
         match = DIGIT_SYMBOL_PATTERN.match
         # 先把「纯数字/纯符号」的 token 一次性标出来。原写法在 bigram 双重循环
         # 里对同一个 token 反复 match（实测 61 万次调用），而词表只有 3.5 万项。
         bad_tokens = {word for words in tokens_per_text for word in words if word and match(word)}
 
         for words in tokens_per_text:
+            seen = set()
             for i in range(len(words) - 1):
                 w1, w2 = words[i], words[i + 1]
                 if not w1 or not w2:
@@ -336,6 +387,8 @@ class WordMiner:
                     continue
                 bigram_counter[(w1, w2)] += 1
                 word_right_counter[w1] += 1
+                seen.add((w1, w2))
+            pair_documents.update(seen)
 
         max_len = self.options.merge_max_len
         min_freq = self.options.merge_min_freq
@@ -344,7 +397,7 @@ class WordMiner:
 
         for (w1, w2), count in bigram_counter.items():
             candidate = w1 + w2
-            if len(candidate) > max_len or count < min_freq:
+            if len(candidate) > max_len or count < min_freq or pair_documents[(w1, w2)] < min(2, max(1, min_freq)):
                 continue
             total_right = word_right_counter[w1]
             if total_right <= 0:
@@ -362,7 +415,7 @@ class WordMiner:
             # "中早"+"八" -> "中早八" 拒绝）
             if len(w2) < 2 and w2 not in SENTENCE_FINAL_PARTICLES:
                 continue
-            if not is_plausible_word(candidate):
+            if not is_plausible_word(candidate, max_length=max_len):
                 continue
             merged[candidate] = (w1, w2, count, prob)
 
@@ -388,7 +441,7 @@ class WordMiner:
         1. add_word 写的是进程级全局词典，A 用户发现的词会污染 B 用户的分词；
         2. 整篇重切等于把 pass1 的分词成本再付一次。
         这里在已缓存的 token 上做后处理合并：只在命中新词的句子里做贪心最长匹配，
-        结果与 add_word 等价，但零全局副作用、且只需 O(命中句) 而非 O(全部)。
+        并要求 token 在原文连续。不会拆开既有 token；不能应用的发现词另有诊断。
         """
 
         word_freq: CounterType[str] = Counter()
@@ -398,6 +451,7 @@ class WordMiner:
         new_terms = set(discovered) | set(merged)
         max_len = max((len(w) for w in new_terms), default=0)
         pattern = _alternation(new_terms)
+        term_prefixes = frozenset(word[:end] for word in new_terms for end in range(1, len(word) + 1))
         blocked_pattern = _alternation(blocked_words) if blocked_words else None
         protected_words = frozenset(protected_words)
         hits = 0
@@ -417,7 +471,9 @@ class WordMiner:
                                                 blocked_pattern=blocked_pattern,
                                                 protected_words=protected_words,
                                                 protected_token_indices=(protected_token_spans[idx]
-                                                                         if protected_token_spans is not None else ()))
+                                                                         if protected_token_spans is not None else ()),
+                                                token_spans=_align_token_spans(text, words),
+                                                term_prefixes=term_prefixes)
 
             sender_key = senders_per_text[idx] if senders_per_text is not None else ""
             for word in final_words:
@@ -450,31 +506,84 @@ def _alternation(terms: Iterable[str]) -> re.Pattern:
     return re.compile("|".join(re.escape(t) for t in ordered))
 
 
+def _align_token_spans(text: str, words: Sequence[str]) -> List[Optional[Tuple[int, int]]]:
+    """把保留下来的 token 按原顺序定位；未知 token 不猜位置，也不跨越它合并。
+
+    过滤前的原始偏移不在当前接口内：同形 token 若也出现在先前被删掉的大词里，
+    只能定位到最早匹配，可能漏掉真实的后续合并。保守保留原 token，不补造计数；
+    完全消除此歧义需要分词阶段提供字符偏移。
+    """
+
+    spans: List[Optional[Tuple[int, int]]] = []
+    cursor = 0
+    for word in words:
+        start = text.find(word, cursor) if word else -1
+        if start < 0:
+            spans.append(None)
+        else:
+            cursor = start + len(word)
+            spans.append((start, cursor))
+    return spans
+
+
+def _bounded_tokens(text: str, words: Sequence[str]) -> List[str]:
+    """只给计邻接用的序列插入空边界，不改变人工拆词使用的原 token 下标。"""
+
+    bounded: List[str] = []
+    previous_end = None
+    for word, span in zip(words, _align_token_spans(text, words)):
+        if span is None or previous_end is not None and span[0] != previous_end:
+            bounded.append("")
+        bounded.append(word if span is not None else "")
+        previous_end = span[1] if span is not None else None
+    return bounded
+
+
 def _greedy_merge(words: Sequence[str], new_terms: Set[str], max_len: int, *,
-                  blocked_pattern=None, protected_words=frozenset(), protected_token_indices=()) -> List[str]:
+                  blocked_pattern=None, protected_words=frozenset(), protected_token_indices=(),
+                  token_spans: Optional[Sequence[Optional[Tuple[int, int]]]] = None,
+                  term_prefixes: Optional[Set[str]] = None) -> List[str]:
     """在 token 序列上做贪心最长匹配合并。"""
 
     merged: List[str] = []
     i = 0
     total = len(words)
     protected_token_indices = frozenset(protected_token_indices)
+    if term_prefixes is None:
+        term_prefixes = frozenset(word[:end] for word in new_terms for end in range(1, len(word) + 1))
+    # 每个起点能连续使用多少个 token，只算一次。逐候选切片检查会把热路径变成 O(n*k²)。
+    run_lengths = None
+    if token_spans is not None:
+        run_lengths = [0] * total
+        for index in range(total - 1, -1, -1):
+            span = token_spans[index]
+            if span is not None:
+                run_lengths[index] = 1
+                if index + 1 < total and token_spans[index + 1] is not None and span[1] == token_spans[index + 1][0]:
+                    run_lengths[index] += run_lengths[index + 1]
     while i < total:
         if words[i] in protected_words or i in protected_token_indices:
             merged.append(words[i])
             i += 1
             continue
         limit = min(max_len, total - i)
-        for size in range(limit, 0, -1):
-            if (protected_words and any(word in protected_words for word in words[i + 1 : i + size])
-                    or protected_token_indices and any(index in protected_token_indices for index in range(i + 1, i + size))):
-                continue
-            candidate = "".join(words[i : i + size])
-            if blocked_pattern is not None and blocked_pattern.search(candidate):
-                continue
-            if candidate in new_terms:
-                merged.append(candidate)
-                i += size
+        if run_lengths is not None:
+            limit = min(limit, run_lengths[i])
+        candidate = ""
+        best, best_size = None, 0
+        for offset in range(limit):
+            index = i + offset
+            if offset and (words[index] in protected_words or index in protected_token_indices):
                 break
+            candidate += words[index]
+            if len(candidate) > max_len or candidate not in term_prefixes:
+                break
+            if candidate in new_terms:
+                if blocked_pattern is None or blocked_pattern.search(candidate) is None:
+                    best, best_size = candidate, offset + 1
+        if best is not None:
+            merged.append(best)
+            i += best_size
         else:
             merged.append(words[i])
             i += 1
