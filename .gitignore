@@ -65,6 +65,7 @@ config.local.py
 # 主题等需要入库的 JSON 放开，别被通用 json 规则误伤
 *.json
 !docs/review/feedback.json
+!docs/audit/message-storage-design/evidence.json
 !package.json
 !package-lock.json
 !tsconfig*.json
