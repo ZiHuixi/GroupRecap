@@ -133,15 +133,21 @@ def _load(request, analysis_id):
 
 
 def _session(request, snapshot, settings_changes=None):
-    upload_id = snapshot["provenance"].get("uploadId", snapshot["analysisId"])
-    path = analysis_store.analysis_path(request.app.state.paths.uploads, upload_id)
-    try:
-        raw_fingerprint = _input_fingerprint(path)
-    except OSError:
-        raise HTTPException(424, "原始导出文件不存在，需要重新上传") from None
+    reference = snapshot['provenance'].get('dataset')
+    if reference:
+        from ..corpus.snapshot import open_export
+        export = open_export(request.app.state.paths.root / 'napcat',reference)
+        raw_fingerprint = fingerprint(reference)
+    else:
+        upload_id = snapshot["provenance"].get("uploadId", snapshot["analysisId"])
+        path = analysis_store.analysis_path(request.app.state.paths.uploads, upload_id)
+        try:
+            raw_fingerprint = _input_fingerprint(path)
+        except OSError:
+            raise HTTPException(424, "原始导出文件不存在，需要重新上传") from None
+        export = load_export(str(path))
     if raw_fingerprint != snapshot["provenance"]["inputFingerprint"]:
-        raise HTTPException(409, "原始导出文件已变化，需要重新上传")
-    export = load_export(str(path))
+        raise HTTPException(409, "分析输入已变化，需要重新分析")
     identity = build_identity_index(export.messages)
     settings = dict(snapshot["provenance"].get("inputSettings", {}))
     if settings_changes is not None:
@@ -180,6 +186,14 @@ def _session(request, snapshot, settings_changes=None):
     return session
 
 
+def _corpus_session(root, reference, settings):
+    from ..corpus.snapshot import open_export
+    export = open_export(root,reference)
+    session = AnalysisSession(export,build_identity_index(export.messages),fingerprint(reference),input_settings=settings)
+    session.preprocessing.graph.resource_resolver = _dictionary_fingerprints
+    return session
+
+
 def _compute_publish(request, session, analysis_id, **kwargs):
     with request.app.state.analysis_input_lock:
         request.app.state.db.reserve_analysis_input(analysis_id, kwargs.get("upload_id") or analysis_id)
@@ -212,6 +226,9 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
     snapshot["provenance"]["uploadId"] = upload_id or analysis_id
+    reference = session.export.meta.raw.get('dataset')
+    if reference:
+        snapshot['provenance']['dataset'] = reference
     policy = policy or PrivacyPolicy.from_mode("private")
     if not policy.hides("avatar") and "avatar" not in (previous or {}).get("privacy", {}).get("hide", []):
         if previous is not None:

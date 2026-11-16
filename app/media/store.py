@@ -75,7 +75,7 @@ def selection(paths, snapshot, group, personal):
 
 def fetch(paths, snapshot, selected, input_path, job):
     from ..ingest.napcat import is_native
-    if is_native(input_path):
+    if snapshot.get('provenance',{}).get('dataset') or is_native(input_path):
         from ..napcat.media import fetch as fetch_native
         return fetch_native(paths, snapshot, selected, input_path, job)
     analysis_id = snapshot["analysisId"]

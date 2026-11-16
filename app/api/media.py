@@ -82,7 +82,7 @@ def manifest(request: Request, analysis_id: str, body: dict = Body(...)):
     result = store.selection(request.app.state.paths, snapshot, group, personal)
     from ..ingest.napcat import is_native
     source = analysis_store.analysis_path(request.app.state.paths.uploads, snapshot['provenance'].get('uploadId', analysis_id))
-    result['acquisitionSource'] = 'napcat' if is_native(source) else 'qce'
+    result['acquisitionSource'] = 'napcat' if snapshot['provenance'].get('dataset') or is_native(source) else 'qce'
     active = active_job(request, analysis_id)
     result["activeJob"] = active.analysis_id if active else None
     return result
@@ -126,7 +126,10 @@ def fetch(request: Request, analysis_id: str, body: dict = Body(...)):
     input_path = analysis_store.analysis_path(
         request.app.state.paths.uploads, snapshot["provenance"].get("uploadId", analysis_id)
     )
-    if not input_path.is_file():
+    if snapshot['provenance'].get('dataset'):
+        from ..corpus.snapshot import open_export
+        input_path = open_export(request.app.state.paths.root / 'napcat',snapshot['provenance']['dataset'])
+    elif not input_path.is_file():
         raise HTTPException(424, "缺少原始聊天文件，无法定位消息；请重新获取或上传")
     job_id = "media-" + uuid.uuid4().hex
 

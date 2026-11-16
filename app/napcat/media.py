@@ -128,20 +128,24 @@ def prune_cache(folder, max_bytes=512_000_000, max_files=1000):
 def fetch(paths, snapshot, selected, input_path, job):
     from ..media import store
     from ..media.plan import settings
-    header = _read_header(str(input_path))
-    account, group = header['metadata']['account'], header['chatInfo']['peerUid']
     wanted = selected['selected']
-    refs = {key: [] for key in wanted}
-    for raw in iter_raw_messages(str(input_path), force_stream=True):
-        if job.cancel_flag.is_set():
-            raise InterruptedError()
-        for element in raw.get('elements') or []:
-            pic = element.get('picElement') or {}
-            key = str(pic.get('md5HexStr') or '').lower()
-            if key in refs:
-                if len(refs[key]) >= 24:
-                    refs[key].pop(12)
-                refs[key].append((str(raw['msgId']), pic))
+    if hasattr(input_path,'messages') and hasattr(input_path.messages,'media'):
+        account,group = input_path.meta.raw['account'],input_path.chat_info.group_id
+        refs = input_path.messages.media(wanted)
+    else:
+        header = _read_header(str(input_path))
+        account, group = header['metadata']['account'], header['chatInfo']['peerUid']
+        refs = {key: [] for key in wanted}
+        for raw in iter_raw_messages(str(input_path), force_stream=True):
+            if job.cancel_flag.is_set():
+                raise InterruptedError()
+            for element in raw.get('elements') or []:
+                pic = element.get('picElement') or {}
+                key = str(pic.get('md5HexStr') or '').lower()
+                if key in refs:
+                    if len(refs[key]) >= 24:
+                        refs[key].pop(12)
+                    refs[key].append((str(raw['msgId']), pic))
     with store.LOCK:
         saved = store.state(paths, snapshot['analysisId'])
     options = settings(selected['options'])

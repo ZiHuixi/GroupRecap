@@ -6,21 +6,19 @@ and QQ Chat Exporter batch_fetcher.rs. The transport and snapshot are native.
 from __future__ import annotations
 
 from datetime import date, datetime, time as daytime, timedelta, timezone
-import hashlib
 import json
 import logging
 from pathlib import Path
 import random
-import os
-import sqlite3
 import threading
 import time
 import uuid
-import zlib
 
 from .client import AccountChanged, Client, ConnectionError, NativeError, page
 from .runtime import atomic_json
 from .locking import Lease
+from ..corpus import Corpus
+from ..corpus.store import corpus_id, corpus_path
 
 TZ = timezone(timedelta(hours=8))
 ACTIVE = ('queued', 'running', 'waiting', 'verifying')
@@ -47,14 +45,11 @@ class History:
         self.client = client
         self.cancel = cancel or threading.Event()
         self.wait = wait or self._wait
-        self.db = sqlite3.connect(self.root / 'history.sqlite3', timeout=30)
-        self.db.row_factory = sqlite3.Row
-        self.db.execute('PRAGMA journal_mode=WAL')
-        self.db.execute('PRAGMA synchronous=FULL')
-        self.db.execute('CREATE TABLE IF NOT EXISTS extras(id TEXT PRIMARY KEY,raw BLOB,failures INTEGER DEFAULT 0)')
-        self.spec = json.loads(self.db.execute('SELECT value FROM metadata WHERE key="spec"').fetchone()[0])
-        self.message_count, self.message_bytes = self.db.execute('SELECT COUNT(*),COALESCE(SUM(LENGTH(raw)),0) FROM messages').fetchone()
-        self.extra_bytes = self.db.execute('SELECT COALESCE(SUM(LENGTH(raw)),0) FROM extras').fetchone()[0]
+        manifest = json.loads((self.root / 'corpus.json').read_text(encoding='utf-8'))
+        self.corpus = Corpus(corpus_path(root,manifest['corpusId']))
+        self.db = self.corpus.db
+        self.spec = json.loads(self.db.execute('SELECT spec FROM capture_tasks WHERE id=?',(job_id,)).fetchone()[0])
+        self.message_count = self.count()
         self.page_size = 1000
         self.successes = 0
         self.last_query = 0.0
@@ -68,26 +63,24 @@ class History:
         job_id = uuid.uuid4().hex
         folder = Path(root) / 'tasks' / job_id
         folder.mkdir(parents=True)
-        with sqlite3.connect(folder / 'history.sqlite3') as db:
-            db.executescript('''
-                CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
-                CREATE TABLE messages(id TEXT PRIMARY KEY,seq INTEGER NOT NULL,ts INTEGER NOT NULL,raw BLOB NOT NULL);
-                CREATE INDEX times ON messages(ts,seq,id);
-                CREATE INDEX seqs ON messages(seq);
-                CREATE TABLE segments(id INTEGER PRIMARY KEY,start INTEGER,end INTEGER,cursor INTEGER DEFAULT 0,
-                    status TEXT DEFAULT 'pending',error TEXT DEFAULT '',pages INTEGER DEFAULT 0);
-            ''')
+        ident = corpus_id(account,group)
+        atomic_json(folder / 'corpus.json',dict(corpusId=ident))
+        with Corpus(corpus_path(root,ident),account=account,group=group,name=name) as corpus, corpus.db as db:
             spec = dict(account=str(account), group=str(group), name=str(name)[:200], start=start, end=end,
-                        created=int(time.time()), maxMessages=1000000, maxBytes=2_000_000_000)
-            db.execute('INSERT INTO metadata VALUES("spec",?)', (json.dumps(spec, ensure_ascii=False),))
+                        created=int(time.time()), corpusId=ident)
+            db.execute('INSERT INTO capture_tasks VALUES(?,?)', (job_id,json.dumps(spec, ensure_ascii=False)))
             for first in range(start, end + 1, 7 * 86400):
-                db.execute('INSERT INTO segments(start,end) VALUES(?,?)', (first, min(first + 7 * 86400 - 1, end)))
+                db.execute('INSERT INTO segments(task_id,start,end) VALUES(?,?,?)', (job_id,first, min(first + 7 * 86400 - 1, end)))
         atomic_json(folder / 'state.json', dict(id=job_id, status='paused', messages=0, spec=spec,
                                              message='任务已保存，可以开始获取'))
         return job_id
 
     def close(self):
-        self.db.close()
+        self.corpus.close()
+
+    def count(self):
+        return self.db.execute('SELECT COUNT(*) FROM messages WHERE ts BETWEEN ? AND ?',
+            (self.spec['start'],self.spec['end'])).fetchone()[0]
 
     def _wait(self, seconds):
         if self.cancel.wait(seconds):
@@ -105,7 +98,7 @@ class History:
             raise ConnectionError('QQ 已断线，等待重新登录后续传')
 
     def state(self, status, message='', **extra):
-        rows = [dict(r) for r in self.db.execute('SELECT * FROM segments WHERE status!="split" ORDER BY start')]
+        rows = [dict(r) for r in self.db.execute('SELECT * FROM segments WHERE task_id=? AND status!="split" ORDER BY start',(self.job_id,))]
         value = dict(id=self.job_id, spec=self.spec, status=status, message=message,
                      messages=self.message_count,
                      completedSegments=sum(r['status'] == 'complete' for r in rows), totalSegments=len(rows),
@@ -162,27 +155,18 @@ class History:
                     raise ValueError()
                 if cursor and seq > cursor:
                     raise ValueError()
-                result.append((ident, seq, stamp, zlib.compress(json.dumps(raw, ensure_ascii=False, separators=(',', ':')).encode(), 3)))
+                result.append((ident, seq, stamp, raw))
             except (KeyError, ValueError, TypeError):
                 # Non-retryable: don't split wrong-account/wrong-peer/invalid-cursor responses.
                 raise AccountChanged('消息会话、标识、时间或游标不符合任务，已停止且保留原断点') from None
         return result
 
     def save(self, row, records, cursor):
-        count, size = self.message_count, self.message_bytes
-        with self.db:
-            for ident, seq, stamp, raw in records:
-                existing = self.db.execute('SELECT seq,ts FROM messages WHERE id=?', (ident,)).fetchone()
-                if existing and tuple(existing) != (seq, stamp):
-                    raise AccountChanged('相同消息 ID 的序号或时间发生冲突，停止以便核查')
-                if not existing:
-                    self.db.execute('INSERT INTO messages VALUES(?,?,?,?)', (ident, seq, stamp, raw))
-                    count += 1
-                    size += len(raw)
-            self.db.execute('UPDATE segments SET cursor=?,pages=pages+1,status="running",error="" WHERE id=?', (cursor, row['id']))
-            if count > self.spec['maxMessages'] or size + self.extra_bytes > self.spec['maxBytes']:
-                raise AccountChanged('已达到本次任务的数据预算，请缩小日期范围')
-        self.message_count, self.message_bytes = count, size
+        try:
+            self.corpus.ingest((r[3] for r in records), checkpoint=(self.job_id,row['id'],cursor))
+        except ValueError as error:
+            raise AccountChanged(str(error)) from None
+        self.message_count = self.count()
         self.state('running', '已保存本批消息与断点')
 
     def boundary(self, row, cursor):
@@ -245,12 +229,12 @@ class History:
             self.db.execute('UPDATE segments SET status="complete",error="" WHERE id=?', (row['id'],))
 
     def split(self, row):
-        if row['end'] - row['start'] + 1 < 7200 or self.db.execute('SELECT COUNT(*) FROM segments').fetchone()[0] >= 8191:
+        if row['end'] - row['start'] + 1 < 7200 or self.db.execute('SELECT COUNT(*) FROM segments WHERE task_id=?',(self.job_id,)).fetchone()[0] >= 8191:
             return False
         middle = (row['start'] + row['end']) // 2
         with self.db:
             self.db.execute('UPDATE segments SET status="split" WHERE id=?', (row['id'],))
-            self.db.executemany('INSERT INTO segments(start,end) VALUES(?,?)', [(row['start'], middle), (middle + 1, row['end'])])
+            self.db.executemany('INSERT INTO segments(task_id,start,end) VALUES(?,?,?)', [(self.job_id,row['start'], middle), (self.job_id,middle + 1, row['end'])])
         return True
 
     def coalesce_sparse(self, completed):
@@ -266,8 +250,8 @@ class History:
                                 (completed['start'], completed['end'])).fetchone()[0]
         if count > 250:
             return
-        rows = self.db.execute('SELECT * FROM segments WHERE status!="split" AND start>? ORDER BY start LIMIT 4',
-                               (completed['end'],)).fetchall()
+        rows = self.db.execute('SELECT * FROM segments WHERE task_id=? AND status!="split" AND start>? ORDER BY start LIMIT 4',
+                               (self.job_id,completed['end'])).fetchall()
         if len(rows) < 2 or rows[0]['start'] != completed['end'] + 1:
             return
         selected = []
@@ -281,7 +265,7 @@ class History:
             return
         with self.db:
             self.db.executemany('UPDATE segments SET status="split" WHERE id=?', [(r['id'],) for r in selected])
-            self.db.execute('INSERT INTO segments(start,end) VALUES(?,?)', (selected[0]['start'], selected[-1]['end']))
+            self.db.execute('INSERT INTO segments(task_id,start,end) VALUES(?,?,?)', (self.job_id,selected[0]['start'], selected[-1]['end']))
 
     def run(self):
         self.state('running', '正在读取历史记录')
@@ -289,7 +273,7 @@ class History:
             for pass_index in range(3):
                 attempted = set()
                 while True:
-                    rows = self.db.execute('SELECT * FROM segments WHERE status NOT IN ("complete","split") ORDER BY start').fetchall()
+                    rows = self.db.execute('SELECT * FROM segments WHERE task_id=? AND status NOT IN ("complete","split") ORDER BY start',(self.job_id,)).fetchall()
                     row = next((r for r in rows if r['id'] not in attempted), None)
                     if row is None:
                         break
@@ -313,7 +297,7 @@ class History:
                                 self.db.execute('UPDATE segments SET status="failed",error=? WHERE id=?', (str(error), row['id']))
                             self.split(row)
                             break
-                remaining = self.db.execute('SELECT COUNT(*) FROM segments WHERE status NOT IN ("complete","split")').fetchone()[0]
+                remaining = self.db.execute('SELECT COUNT(*) FROM segments WHERE task_id=? AND status NOT IN ("complete","split")',(self.job_id,)).fetchone()[0]
                 if not remaining:
                     self.enrich()
                     return self.publish()
@@ -375,68 +359,47 @@ class History:
             if additions:
                 raw = dict(raw, _groupreportForwards=additions)
             return raw, failures
-        ids = self.db.execute('SELECT id FROM messages WHERE id NOT IN (SELECT id FROM extras WHERE failures=0) ORDER BY ts')
-        for (ident,) in ids:
-            if self.cancel.is_set():
-                raise InterruptedError()
-            # Keys include the outer message ID, so no entry can be reused by
-            # another outer record. Do not retain hundreds of rich-media pages.
-            cache.clear()
-            raw = json.loads(zlib.decompress(self.db.execute('SELECT raw FROM messages WHERE id=?', (ident,)).fetchone()[0]))
-            if not any(e.get('multiForwardMsgElement') or e.get('arkElement') for e in raw.get('elements') or []):
-                continue
-            enriched, failures = expand(raw, 0, set(), [10000], str(raw['msgId']))
-            compressed = zlib.compress(json.dumps(enriched, ensure_ascii=False, separators=(',', ':')).encode(), 3)
-            previous = self.db.execute('SELECT LENGTH(raw) FROM extras WHERE id=?', (ident,)).fetchone()
-            extra_bytes = self.extra_bytes + len(compressed) - (previous[0] if previous else 0)
-            if self.message_bytes + extra_bytes > self.spec['maxBytes']:
-                raise AccountChanged('合并转发缓存达到本次任务的数据预算，已保留断点；请缩小日期范围')
+        after = 0
+        while True:
+            rows = self.db.execute('''SELECT m.mid,m.id,v.raw_id FROM messages m JOIN message_versions v ON v.mvid=m.current_mvid
+                WHERE m.mid>? AND m.ts BETWEEN ? AND ? AND v.forward_failures!=0 ORDER BY m.mid LIMIT 128''',
+                (after,self.spec['start'],self.spec['end'])).fetchall()
+            if not rows:
+                break
+            for entry in rows:
+                after = entry['mid']
+                self.enrich_one(entry,cache,expand)
+
+    def enrich_one(self, entry, cache, expand):
+        if self.cancel.is_set():
+            raise InterruptedError()
+        # Native expansion keys include the outer message ID. Retain at most
+        # this outer message's bounded expansion tree.
+        cache.clear()
+        raw = self.corpus.raw(entry['raw_id'])
+        if not any(e.get('multiForwardMsgElement') or e.get('arkElement') for e in raw.get('elements') or []):
             with self.db:
-                self.db.execute('INSERT OR REPLACE INTO extras VALUES(?,?,?)', (ident, compressed, failures))
-            self.extra_bytes = extra_bytes
+                self.db.execute('UPDATE message_versions SET forward_failures=0 WHERE mvid=(SELECT current_mvid FROM messages WHERE mid=?)',(entry['mid'],))
+            return
+        enriched, failures = expand(raw, 0, set(), [10000], str(raw['msgId']))
+        self.corpus.ingest([enriched],forward_failures=failures)
 
     def publish(self):
         self.check()
-        self.state('verifying', '正在生成并核验原生消息快照')
-        target = self.root / 'messages.json'
-        temp = target.with_suffix('.json.tmp')
-        digest = hashlib.sha256()
-        count = 0
-        def write(file, data):
-            file.write(data)
-            digest.update(data)
-        header = dict(metadata=dict(source='napcat', name='GroupReport', taskId=self.job_id, account=self.spec['account'],
-                                    snapshotThrough=self.spec['end'], requestedStart=self.spec['start']),
-                      chatInfo=dict(name=self.spec['name'], peerUid=self.spec['group'], type='group'))
-        try:
-            with temp.open('wb') as file:
-                write(file, json.dumps(header, ensure_ascii=False).encode()[:-1] + b',"messages":[')
-                for ident, seq, stamp, compressed in self.db.execute('SELECT m.id,m.seq,m.ts,COALESCE(e.raw,m.raw) FROM messages m LEFT JOIN extras e ON e.id=m.id ORDER BY m.ts,m.seq,LENGTH(m.id),m.id'):
-                    if self.cancel.is_set():
-                        raise InterruptedError()
-                    raw = zlib.decompress(compressed)
-                    obj = json.loads(raw)
-                    if str(obj['msgId']) != ident or int(obj['msgSeq']) != seq or int(obj['msgTime']) != stamp:
-                        raise ValueError('缓存核验失败')
-                    if count:
-                        write(file, b',')
-                    write(file, raw)
-                    count += 1
-                    if file.tell() > self.spec['maxBytes']:
-                        raise AccountChanged('原生快照超过本次任务字节预算，请缩小范围')
-                write(file, b']}')
-                file.flush()
-                os.fsync(file.fileno())
-            # Flush disk data before marking complete; an interrupted temp is never consumed.
-            temp.replace(target)
-            failures = self.db.execute('SELECT COALESCE(SUM(failures),0) FROM extras').fetchone()[0]
-            atomic_json(self.root / 'verification.json', dict(messages=count, sha256=digest.hexdigest(), bytes=target.stat().st_size, forwardFailures=failures,
-                        scope='已获取消息到文件的一致性及分段首尾样本；不保证 QQ 服务端历史完整'))
-            return self.state('complete_with_warnings' if failures else 'complete',
-                              f'消息已核验；{failures} 处合并转发未展开，保留外层卡片，可重试或分析' if failures else '消息已获取并通过核验，可以开始分析',
-                              sha256=digest.hexdigest(), forwardFailures=failures)
-        finally:
-            temp.unlink(missing_ok=True)
+        self.state('verifying','正在建立可查询的消息版本与引用索引')
+        _, diagnostics = self.corpus.project(should_stop=self.cancel.is_set)
+        self.check()
+        dataset = self.corpus.freeze(self.spec['start']*1000,self.spec['end']*1000+999,
+            self.spec['name'],diagnostics=diagnostics)
+        failures = self.db.execute('''SELECT COALESCE(SUM(v.forward_failures),0) FROM messages m
+            JOIN message_versions v ON v.mvid=m.current_mvid WHERE m.ts BETWEEN ? AND ?''',
+            (self.spec['start'],self.spec['end'])).fetchone()[0]
+        atomic_json(self.root / 'diagnostics.json',diagnostics)
+        atomic_json(self.root / 'verification.json',dict(messages=self.count(),dataset=dataset.as_dict(),forwardFailures=failures,
+            scope='已保存消息、归一化版本及分段首尾样本；不保证 QQ 服务端历史完整'))
+        return self.state('complete_with_warnings' if failures else 'complete',
+            f'消息已核验；{failures} 处合并转发未展开，保留外层卡片，可重试或分析' if failures else '消息已获取并通过核验，可以开始分析',
+            dataset=dataset.as_dict(),forwardFailures=failures)
 
 
 class Tasks:
@@ -451,6 +414,8 @@ class Tasks:
         if self.lease.acquire():
             try:
                 for path in (self.root / 'tasks').glob('*/state.json'):
+                    if not (path.parent / 'corpus.json').is_file():
+                        continue
                     value = json.loads(path.read_text(encoding='utf-8'))
                     if value['status'] in ACTIVE:
                         value.update(status='paused', message='程序已重启，可以从已保存断点续传')
@@ -461,6 +426,8 @@ class Tasks:
     def list(self):
         result = []
         for path in (self.root / 'tasks').glob('*/state.json'):
+            if not (path.parent / 'corpus.json').is_file():
+                continue
             value = self.get(path.parent.name)
             result.append(value)
         return sorted(result, key=lambda v: v['spec']['created'], reverse=True)
@@ -474,14 +441,17 @@ class Tasks:
             # The SQLite extension commits before state.json. Recover a crash
             # in that gap instead of treating the old completed snapshot as
             # the newly extended range.
-            with sqlite3.connect((folder / 'history.sqlite3').resolve().as_uri() + '?mode=ro', uri=True) as db:
-                db.row_factory = sqlite3.Row
-                spec = json.loads(db.execute('SELECT value FROM metadata WHERE key="spec"').fetchone()[0])
+            manifest = json.loads((folder / 'corpus.json').read_text(encoding='utf-8'))
+            with Corpus(corpus_path(self.root,manifest['corpusId']),readonly=True) as corpus:
+                db = corpus.db
+                db = corpus.db
+                spec = json.loads(db.execute('SELECT spec FROM capture_tasks WHERE id=?',(job_id,)).fetchone()[0])
                 if value['spec'] != spec:
-                    rows = [dict(r) for r in db.execute('SELECT * FROM segments WHERE status!="split" ORDER BY start')]
+                    rows = [dict(r) for r in db.execute('SELECT * FROM segments WHERE task_id=? AND status!="split" ORDER BY start',(job_id,))]
                     value.update(spec=spec, status='paused', completedSegments=sum(r['status'] == 'complete' for r in rows),
                                  totalSegments=len(rows), segments=rows,
                                  message='日期范围已保存，可以继续获取新增区间；旧报告仍可打开')
+                    value.pop('dataset',None)
                     atomic_json(folder / 'state.json', value)
             if (folder / 'diagnostics.json').is_file():
                 value['diagnostics'] = json.loads((folder / 'diagnostics.json').read_text(encoding='utf-8'))
@@ -517,10 +487,10 @@ class Tasks:
                     with history.db:
                         for left, right in additions:
                             for segment in range(left, right + 1, 7 * 86400):
-                                history.db.execute('INSERT INTO segments(start,end) VALUES(?,?)',
-                                                   (segment, min(segment + 7 * 86400 - 1, right)))
-                        history.db.execute('UPDATE metadata SET value=? WHERE key="spec"',
-                                           (json.dumps(spec, ensure_ascii=False),))
+                                history.db.execute('INSERT INTO segments(task_id,start,end) VALUES(?,?,?)',
+                                                   (job_id,segment, min(segment + 7 * 86400 - 1, right)))
+                        history.db.execute('UPDATE capture_tasks SET spec=? WHERE id=?',
+                                           (json.dumps(spec, ensure_ascii=False),job_id))
                     history.spec = spec
                     history.state('paused', '范围已扩展，已有消息保留；继续时只获取新增区间')
                 return self.get(job_id)
