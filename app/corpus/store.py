@@ -25,6 +25,16 @@ MAX_RECORD_BYTES = 32 * 1024 * 1024
 DISK_RESERVE_BYTES = 256 * 1024 * 1024
 
 
+def native_business(value,*,picture=False):
+    """Only known image locators are volatile; card/text URLs remain facts."""
+    if isinstance(value,dict):
+        return {key:native_business(item,picture=key=='picElement') for key,item in value.items()
+                if not (picture and key in {'originImageUrl','sourcePath','thumbPath'})}
+    if isinstance(value,list):
+        return [native_business(item) for item in value]
+    return value
+
+
 def corpus_id(account, group):
     return sha256(dumps([str(account), str(group)]).encode()).hexdigest()[:32]
 
@@ -138,6 +148,7 @@ class Corpus:
                     self.db.execute('INSERT OR IGNORE INTO messages(id,seq,ts,client_seq,native_sender) VALUES(?,?,?,?,?)',
                         (ident, seq, stamp, str(raw.get('clientSeq') or ''), sender))
                     message = self.db.execute('SELECT mid,current_mvid FROM messages WHERE id=?', (ident,)).fetchone()
+                    self.db.execute('DELETE FROM raw_observations WHERE mid=?',(message['mid'],))
                     if message['current_mvid'] is not None:
                         self.db.execute('UPDATE message_versions SET valid_to=? WHERE mvid=?', (revision, message['current_mvid']))
                     mvid = self.db.execute('INSERT INTO message_versions(mid,valid_from,raw_id,raw_hash,forward_failures) VALUES(?,?,?,?,?)',
@@ -168,7 +179,10 @@ class Corpus:
                 if len(value) > MAX_RECORD_BYTES:
                     raise ValueError('单条原生消息超过 32 MiB，请核对异常转发或服务响应')
                 digest = sha256(value).digest()
-                existing = self.db.execute('SELECT m.seq,m.ts,v.raw_hash FROM messages m JOIN message_versions v ON v.mvid=m.current_mvid WHERE m.id=?', (ident,)).fetchone()
+                existing = self.db.execute('''SELECT m.mid,m.seq,m.ts,COALESCE(o.raw_hash,v.raw_hash) raw_hash,
+                    COALESCE(o.raw_id,v.raw_id) raw_id FROM messages m
+                    JOIN message_versions v ON v.mvid=m.current_mvid LEFT JOIN raw_observations o ON o.mid=m.mid
+                    WHERE m.id=?''', (ident,)).fetchone()
                 if existing and (existing['seq'],existing['ts']) != (int(raw['msgSeq']),int(raw['msgTime'])):
                     raise ValueError('相同消息 ID 的序号或时间发生冲突')
                 if ident in seen:
@@ -179,6 +193,13 @@ class Corpus:
                 if existing and existing['raw_hash'] == digest:
                     if forward_failures >= 0:
                         self.db.execute('UPDATE message_versions SET forward_failures=? WHERE mvid=(SELECT current_mvid FROM messages WHERE id=?)', (forward_failures,ident))
+                    continue
+                if existing and '_qce' not in raw and native_business(raw)==native_business(self.raw(existing['raw_id'])):
+                    for observed,raw_id,raw_hash in self._raw_block([(raw,value)]):
+                        media = {str(no):element['picElement'] for no,element in enumerate(observed.get('elements') or ())
+                                 if element.get('picElement') is not None}
+                        self.db.execute('INSERT OR REPLACE INTO raw_observations VALUES(?,?,?,?)',
+                            (existing['mid'],raw_id,raw_hash,dumps(media)))
                     continue
                 if entries and size + len(value) > BLOCK_BYTES:
                     flush()
@@ -343,7 +364,8 @@ class Corpus:
                 AND mvid NOT IN (SELECT mvid FROM dataset_messages) AND mvid NOT IN (SELECT mvid FROM scoped_messages)'''
             self.db.execute('DELETE FROM media_occurrences WHERE mvid IN ('+obsolete+')')
             counts['versions'] = self.db.execute('DELETE FROM message_versions WHERE mvid IN ('+obsolete+')').rowcount
-            self.db.execute('DELETE FROM raw_records WHERE raw_id NOT IN (SELECT raw_id FROM message_versions)')
+            self.db.execute('''DELETE FROM raw_records WHERE raw_id NOT IN (SELECT raw_id FROM message_versions)
+                AND raw_id NOT IN (SELECT raw_id FROM raw_observations)''')
             counts['blocks'] = self.db.execute('DELETE FROM raw_blocks WHERE block_id NOT IN (SELECT block_id FROM raw_records)').rowcount
             unused = self.db.execute('SELECT body_id,original_text FROM message_bodies WHERE body_id NOT IN (SELECT body_id FROM message_versions WHERE body_id IS NOT NULL)')
             for row in unused:

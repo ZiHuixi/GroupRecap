@@ -33,6 +33,9 @@ CREATE TABLE IF NOT EXISTS messages(
 CREATE INDEX IF NOT EXISTS times ON messages(ts,seq,length(id),id);
 CREATE INDEX IF NOT EXISTS seqs ON messages(seq);
 CREATE INDEX IF NOT EXISTS client_seqs ON messages(client_seq);
+CREATE TABLE IF NOT EXISTS raw_observations(
+    mid INTEGER PRIMARY KEY REFERENCES messages,raw_id INTEGER NOT NULL REFERENCES raw_records,
+    raw_hash BLOB NOT NULL,media TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS message_versions(
     mvid INTEGER PRIMARY KEY, mid INTEGER NOT NULL REFERENCES messages,
     valid_from INTEGER NOT NULL, valid_to INTEGER, raw_id INTEGER NOT NULL REFERENCES raw_records,
