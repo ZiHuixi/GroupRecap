@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 from .text_clean import strip_urls
+from .word_keys import word_key
 
 #: 句读切分（新词发现的「句子」粒度）。
 SENTENCE_SPLIT_RE = re.compile(r"[，。！？、；：""''（）\s\n\r,\.!?\(\)]")
@@ -191,6 +192,7 @@ class Segmenter:
         "_excluded",
         "_forced_words",
         "_forced_split",
+        "_preferred_words",
         "_force_pattern",
         "_tokenizer",
         "_cache",
@@ -212,20 +214,21 @@ class Segmenter:
     #: 超过这个长度的文本不进缓存：长文极少重复，缓存它只占内存不省时间。
     CACHE_MAX_TEXT = 512
 
-    def __init__(self, options: Optional[SegmentOptions] = None, stopwords: Optional[Set[str]] = None, *, excluded_words=(), joined_words=(), split_words=None) -> None:
+    def __init__(self, options: Optional[SegmentOptions] = None, stopwords: Optional[Set[str]] = None, *, excluded_words=(), joined_words=(), split_words=None, preferred_words=()) -> None:
         self._options = options or SegmentOptions()
         self._jieba, self._backend = _load_jieba()
-        self._stopwords = stopwords if stopwords is not None else set()
-        self._excluded = frozenset(excluded_words)
-        self._forced_words = frozenset(joined_words)
-        self._forced_split = dict(split_words or {})
+        self._stopwords = frozenset(word_key(word) for word in (stopwords or ()))
+        self._excluded = frozenset(word_key(word) for word in excluded_words)
+        self._forced_words = frozenset(word_key(word) for word in joined_words)
+        self._forced_split = {word_key(word): parts for word, parts in (split_words or {}).items()}
+        self._preferred_words = tuple(preferred_words)
         forced = sorted(self._forced_words | self._forced_split.keys(), key=lambda word: (-len(word), word))
         self._force_pattern = re.compile("|".join(
             (r"(?<![A-Za-z0-9_])" if word[0].isascii() and (word[0].isalnum() or word[0] == "_") else "")
             + re.escape(word)
             + (r"(?![A-Za-z0-9_])" if word[-1].isascii() and (word[-1].isalnum() or word[-1] == "_") else "")
             for word in forced
-        )) if forced else None
+        ), flags=re.IGNORECASE | re.ASCII) if forced else None
 
         # 自定义词典必须落在**私有** Tokenizer 上：模块级的 jieba.dt 是进程
         # 共享的，往里加词等于给同一进程里后续所有报告偷偷改词典。
@@ -267,9 +270,13 @@ class Segmenter:
     def excluded_words(self):
         return self._excluded
 
+    @property
+    def preferred_words(self):
+        return self._preferred_words
+
     def excludes(self, word: str) -> bool:
         """Whether a final lexical candidate was removed by this report review."""
-        return word in self._excluded
+        return word_key(word) in self._excluded
 
     @property
     def backend(self) -> str:
@@ -309,7 +316,7 @@ class Segmenter:
             cached = cache.get(text)
             if cached is not None:
                 return list(cached)
-        tokens = [token for token in self._cut_with_rules(text) if token not in self._excluded]
+        tokens = [token for token in self._cut_with_rules(text) if not self.excludes(token)]
         if len(text) <= self.CACHE_MAX_TEXT:
             self._remember(text, tokens)
         return tokens
@@ -323,10 +330,13 @@ class Segmenter:
             if match.start() > cursor:
                 tokens.extend(self._cut_uncached(text[cursor:match.start()]))
             word = match.group()
-            if word in self._forced_words:
+            if word_key(word) in self._forced_words:
                 tokens.append(word)
             else:
-                tokens.extend(self._forced_split[word])
+                offset = 0
+                for part in self._forced_split[word_key(word)]:
+                    tokens.append(word[offset:offset + len(part)])
+                    offset += len(part)
             cursor = match.end()
         if cursor < len(text):
             tokens.extend(self._cut_uncached(text[cursor:]))
@@ -384,13 +394,13 @@ class Segmenter:
         if not self._options.use_stopwords or not self._stopwords:
             return tokens
         stop = self._stopwords
-        return [t for t in tokens if t not in stop]
+        return [t for t in tokens if word_key(t) not in stop]
 
     def filter_stopwords(self, tokens: Iterable[str]) -> List[str]:
         if not self._options.use_stopwords or not self._stopwords:
             return list(tokens)
         stop = self._stopwords
-        return [t for t in tokens if t not in stop]
+        return [t for t in tokens if word_key(t) not in stop]
 
 
 #: 随包分发的默认停用词表（百度停用词 1395 条，已去重去注释）。

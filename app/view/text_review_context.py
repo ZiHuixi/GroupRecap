@@ -13,6 +13,7 @@ from ..ingest.identity import build_identity_index
 from ..ingest.privacy import build_alias_map
 from ..measure.preprocess import Preprocessing
 from ..measure.toolkit.text_clean import URL_RE, strip_urls
+from ..measure.toolkit.word_keys import word_key
 
 
 class ContextCancelled(Exception):
@@ -125,14 +126,22 @@ def settings_json(settings):
     return json.dumps(settings, sort_keys=True, ensure_ascii=False)
 
 
-def _terms_pattern(word, settings, variants=()):
-    terms = {word, *(alias for alias, target in settings.get('mergedWords', {}).items() if target == word)}
+def _terms_pattern(word, settings, variants=(), *, ascii_casefold=False):
+    key = word_key if ascii_casefold else lambda text: text
+    terms = {word, *(alias for alias, target in settings.get('mergedWords', {}).items() if key(target) == key(word))}
     terms.update(term for term in variants if isinstance(term, str) and term)
+    if ascii_casefold:
+        terms = {key(term) for term in terms}
     patterns = []
     for term in sorted(terms, key=lambda x: (-len(x), x)):
         left = r'(?<![A-Za-z0-9_])' if term[0].isascii() and (term[0].isalnum() or term[0] == '_') else ''
         right = r'(?![A-Za-z0-9_])' if term[-1].isascii() and (term[-1].isalnum() or term[-1] == '_') else ''
-        patterns.append(left + re.escape(term) + right)
+        # ASCII folding follows the token-count identity without introducing
+        # Unicode IGNORECASE equivalences such as I/ı or K/K. Character classes
+        # preserve every original codepoint and its highlight offsets.
+        literal = ''.join('[' + char + char.upper() + ']' if ascii_casefold and 'a' <= char <= 'z'
+                          else re.escape(char) for char in term)
+        patterns.append(left + literal + right)
     return re.compile('|'.join(patterns))
 
 
@@ -604,7 +613,8 @@ def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress
             result['matchScope'] = dict(normalization='long-expression', pureTextOnly=pattern.options.pure_text_only,
                                        minLength=pattern.options.min_len, maxLength=pattern.options.doc_cap)
     else:
-        pattern = _terms_pattern(word, prep.input_settings if domain == 'word' else {}, variants)
+        pattern = _terms_pattern(word, prep.input_settings if domain == 'word' else {}, variants,
+                                 ascii_casefold=domain == 'word')
     total_matches, matched_messages, distinct, indices, summary = _search(evidence_source, pattern, progress=progress, should_stop=should_stop)
     result.update(totalMatches=total_matches, matchedMessages=matched_messages,
                   hasMore=distinct > offset + limit)

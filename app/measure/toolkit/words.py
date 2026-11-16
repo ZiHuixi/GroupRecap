@@ -29,6 +29,7 @@ from typing import Counter as CounterType
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from app.measure.toolkit.segment import Segmenter, is_junk_token, split_sentences
+from .word_keys import fold_counts, word_key, word_labels
 
 #: n-gram 上限。PMI 对 5 字以上几乎不可能通过，而每提高一档 n 的代价线性增长。
 MAX_NGRAM = 5
@@ -147,6 +148,14 @@ class WordMiningResult:
     #: 进入最终 token 词频的自动候选及次数；未应用的新词不强行切开原 token。
     applied_terms: Dict[str, int] = field(default_factory=dict)
     unapplied_discovered: Set[str] = field(default_factory=set)
+    word_forms: Dict[str, CounterType[str]] = field(default_factory=dict)
+    word_labels: Dict[str, str] = field(default_factory=dict)
+
+    def applied_count(self, original: str) -> int:
+        """Count the observed candidate spelling, retaining legacy result support."""
+        key = word_key(original)
+        forms = self.word_forms.get(key)
+        return forms.get(original, 0) if forms is not None else self.word_freq.get(key, 0)
 
 
 def _split_all(texts: Sequence[str]) -> List[str]:
@@ -236,23 +245,24 @@ class WordMiner:
         blocked_words = frozenset(blocked_words)
         protected_words = frozenset(protected_words)
         self._discovery_evidence = {}
-        discovered = self._discover_new_words(texts, freq_dict) - blocked_words
+        blocked_keys = {word_key(word) for word in blocked_words}
+        discovered = {word for word in self._discover_new_words(texts, freq_dict)
+                      if word_key(word) not in blocked_keys}
         # 过滤后的 token 不一定相邻：空白、停用词、被排除词均是不可跨越的边界。
         if self.options.enable_merge:
             bounded_tokens = [_bounded_tokens(text, words) for text, words in zip(texts, tokens_per_text)]
             merged = self._merge_word_pairs(bounded_tokens)
         else:
             merged = {}
-        for word in blocked_words:
-            merged.pop(word, None)
+        merged = {word: evidence for word, evidence in merged.items() if word_key(word) not in blocked_keys}
         result = self._reprocess(texts, tokens_per_text, discovered, merged, senders_per_text,
                                  blocked_words=blocked_words, protected_words=protected_words,
                                  protected_token_spans=protected_token_spans)
         result.single_char_stats = analyze_single_chars(texts)
         result.discovery_evidence = {word: self._discovery_evidence[word]
                                      for word in sorted(discovered) if word in self._discovery_evidence}
-        result.applied_terms = {word: result.word_freq[word] for word in sorted(discovered | set(merged))
-                                if result.word_freq[word] > 0}
+        result.applied_terms = {word: count for word in sorted(discovered | set(merged))
+                                if (count := result.applied_count(word)) > 0}
         result.unapplied_discovered = discovered - result.applied_terms.keys()
         return result
 
@@ -447,12 +457,13 @@ class WordMiner:
         word_freq: CounterType[str] = Counter()
         word_samples: Dict[str, List[str]] = defaultdict(list)
         word_contributors: Dict[str, CounterType[str]] = defaultdict(Counter)
+        word_forms: Dict[str, CounterType[str]] = defaultdict(Counter)
 
         new_terms = set(discovered) | set(merged)
         max_len = max((len(w) for w in new_terms), default=0)
         pattern = _alternation(new_terms)
         term_prefixes = frozenset(word[:end] for word in new_terms for end in range(1, len(word) + 1))
-        blocked_pattern = _alternation(blocked_words) if blocked_words else None
+        blocked_pattern = re.compile(_alternation(blocked_words).pattern, re.IGNORECASE | re.ASCII) if blocked_words else None
         protected_words = frozenset(protected_words)
         hits = 0
 
@@ -480,11 +491,13 @@ class WordMiner:
                 word = word.strip()
                 if not word:
                     continue
-                word_freq[word] += 1
+                key = word_key(word)
+                word_freq[key] += 1
+                word_forms[key][word] += 1
                 if sender_key:
-                    word_contributors[word][sender_key] += 1
-                if len(word_samples[word]) < 30:
-                    word_samples[word].append(text)
+                    word_contributors[key][sender_key] += 1
+                if len(word_samples[key]) < 30:
+                    word_samples[key].append(text)
 
         return WordMiningResult(
             discovered=discovered,
@@ -494,6 +507,8 @@ class WordMiner:
             word_samples=word_samples,
             regex_hits=hits,
             scanned_messages=len(texts),
+            word_forms=dict(word_forms),
+            word_labels=word_labels(word_forms, getattr(self._segmenter, 'preferred_words', ())),
         )
 
 
@@ -549,6 +564,7 @@ def _greedy_merge(words: Sequence[str], new_terms: Set[str], max_len: int, *,
     i = 0
     total = len(words)
     protected_token_indices = frozenset(protected_token_indices)
+    protected_words = frozenset(word_key(word) for word in protected_words)
     if term_prefixes is None:
         term_prefixes = frozenset(word[:end] for word in new_terms for end in range(1, len(word) + 1))
     # 每个起点能连续使用多少个 token，只算一次。逐候选切片检查会把热路径变成 O(n*k²)。
@@ -562,7 +578,7 @@ def _greedy_merge(words: Sequence[str], new_terms: Set[str], max_len: int, *,
                 if index + 1 < total and token_spans[index + 1] is not None and span[1] == token_spans[index + 1][0]:
                     run_lengths[index] += run_lengths[index + 1]
     while i < total:
-        if words[i] in protected_words or i in protected_token_indices:
+        if word_key(words[i]) in protected_words or i in protected_token_indices:
             merged.append(words[i])
             i += 1
             continue
@@ -573,7 +589,7 @@ def _greedy_merge(words: Sequence[str], new_terms: Set[str], max_len: int, *,
         best, best_size = None, 0
         for offset in range(limit):
             index = i + offset
-            if offset and (words[index] in protected_words or index in protected_token_indices):
+            if offset and (word_key(words[index]) in protected_words or index in protected_token_indices):
                 break
             candidate += words[index]
             if len(candidate) > max_len or candidate not in term_prefixes:
@@ -608,7 +624,7 @@ def analyze_single_chars(texts: Sequence[str]) -> Dict[str, Tuple[int, float, fl
     原实现用「独立性」筛：一个真正常用的单字（"喵"、"草"、"6"）会经常
     单独成句或出现在句子首尾，而纯语法虚词几乎总是嵌在句中。
 
-    返回 {char: (total, independent, ratio)}。
+    返回 {char: (total, independent, ratio)}，ASCII 字母使用统一小写键。
     """
 
     total_count: CounterType[str] = Counter()
@@ -641,6 +657,9 @@ def analyze_single_chars(texts: Sequence[str]) -> Dict[str, Tuple[int, float, fl
             if left_ok and right_ok:
                 boundary_count[text[i]] += 1
 
+    total_count = fold_counts(total_count)
+    solo_count = fold_counts(solo_count)
+    boundary_count = fold_counts(boundary_count)
     result: Dict[str, Tuple[int, float, float]] = {}
     for char, total in total_count.items():
         independent = solo_count[char] + boundary_count[char] * 0.5
@@ -720,7 +739,7 @@ def finalize_word_frequency(
         entries.append(
             WordEntry(
                 rank=rank,
-                word=word,
+                word=result.word_labels.get(word, word),
                 freq=freq,
                 length=len(word),
                 is_single_char=len(word) == 1,

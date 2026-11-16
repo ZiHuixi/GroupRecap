@@ -7,6 +7,7 @@ from ..context import cjk_count, is_punct_only, abbrevs, emoji_position, date_la
 from ..toolkit.topic_labels import POSITIVE_WORDS, NEGATIVE_WORDS
 from .frozen import freeze
 from ..toolkit.text_clean import strip_urls
+from ..toolkit.word_keys import word_key, word_labels
 
 PUNCT_FEATURES = (
     "，",
@@ -52,6 +53,7 @@ class LanguageDataset:
     personal_rows: object
     first_last: object
     excluded_words: tuple = ()
+    word_labels: object = None
 
     @classmethod
     def build(cls, messages, identity, tokens=None):
@@ -70,6 +72,8 @@ class LanguageDataset:
         monthly, personal_monthly = defaultdict(Counter), defaultdict(lambda: defaultdict(Counter))
         sentiment, personal_sentiment = defaultdict(lambda: [0, 0]), defaultdict(lambda: [0, 0])
         personal_rows, first_last, rows = defaultdict(list), {}, []
+        forms = defaultdict(Counter)
+        abbreviation_forms = defaultdict(Counter)
         for message in messages:
             pid, day = identity.key_of(message.sender), local_day(message.timestamp_ms)
             if pid:
@@ -85,12 +89,15 @@ class LanguageDataset:
             rows.append(row)
             for word in abbrevs(lexical):
                 if tokens is None or not tokens.segmenter.excludes(word):
-                    abbreviations[word] += 1
+                    abbreviations[word_key(word)] += 1
+                    abbreviation_forms[word_key(word)][word] += 1
             if position := emoji_position(text):
                 positions[position] += 1
                 if pid:
                     personal_positions[pid][position] += 1
-            contents = [word for word in items if len(word) >= 2]
+            for word in items:
+                forms[word_key(word)][word] += 1
+            contents = [word_key(word) for word in items if len(word) >= 2]
             monthly[month].update(contents)
             for word in contents:
                 daily[word][day] += 1
@@ -102,7 +109,7 @@ class LanguageDataset:
             if not pid:
                 continue
             personal_rows[pid].append(row)
-            clean = [word for word in items if word and not is_punct_only(word)]
+            clean = [word_key(word) for word in items if word and not is_punct_only(word)]
             profiles[pid].update(clean)
             content_profiles[pid].update(contents)
             cjk[pid] += cjk_count(text)
@@ -117,6 +124,9 @@ class LanguageDataset:
                 personal_daily[pid][word][day] += 1
             personal_sentiment[pid][0] += pos
             personal_sentiment[pid][1] += neg
+        for key, counts in abbreviation_forms.items():
+            if key not in forms:
+                forms[key] = counts
         return cls(
             tuple(rows),
             *(
@@ -144,4 +154,5 @@ class LanguageDataset:
                 )
             ),
             excluded_words=tuple(tokens.segmenter.excluded_words) if tokens else (),
+            word_labels=freeze(word_labels(forms, getattr(tokens.segmenter, 'preferred_words', ()) if tokens else ())),
         )

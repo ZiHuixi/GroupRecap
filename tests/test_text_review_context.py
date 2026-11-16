@@ -590,3 +590,57 @@ def test_explicit_validated_variant_disambiguates_representative_body_and_group_
     del candidate['supportScope']
     assert 'exampleScope' not in context(old, evidence, representative, domain='meme', variant_only=True)
     assert context(snapshot, evidence, '456', domain='meme', variant_only=True)['exampleScope'] == 'independent-numeric'
+
+
+def english_context_fixture(lines, settings=None):
+    from types import SimpleNamespace
+    from app.ingest.qce import ChatInfo, normalize_message
+    from app.view.text_review_context import ReviewSource
+    messages = [normalize_message(msg(msg_id=str(i), seq=i, ts=1793080800000 + i * 1000,
+        sender=user('10001', '成员'), elements=[text_element(text)]), i) for i, text in enumerate(lines)]
+    evidence = ReviewSource(SimpleNamespace(messages=messages, chat_info=ChatInfo()), settings or {})
+    snapshot = {'analysisId': 'english-case-context', 'privacy': {'hide': []},
+                'roster': [{'pid': '10001', 'name': '成员'}], 'params': {}, 'measures': {}}
+    return snapshot, evidence
+
+
+def test_word_context_matches_all_ascii_case_spellings_with_original_offsets_and_boundaries():
+    lines = ['😀AI ai Ai aI，AI助手 ai助手', 'said AI2 _AI AI_ xAI AIx ai',
+             'https://example.com/AI?ai=AI', 'ＡＩ ıi İi ai']
+    snapshot, evidence = english_context_fixture(lines)
+    found = context(snapshot, evidence, 'AI')
+    assert found['matchedMessages'] == 3 and found['totalMatches'] == 8
+    assert found['examples'][0]['text'] == lines[0]
+    assert found['examples'][0]['highlights'][0] == {'start': 1, 'end': 3}
+    assert [row['text'][hit['start']:hit['end']] for row in found['examples'] for hit in row['highlights']] == [
+        'AI', 'ai', 'Ai', 'aI', 'AI', 'ai', 'ai', 'ai']
+    assert all(row['analysisText'] == row['text'] for row in found['examples'])
+    # Query casing shares the same canonical search key, but each response
+    # retains its own requested spelling and immutable original quotations.
+    again = context(snapshot, evidence, 'aI')
+    assert again['word'] == 'aI' and again['examples'] == found['examples']
+    assert len(evidence._searches) == 1
+    meme = context(snapshot, evidence, 'ai', domain='meme')
+    assert meme['totalMatches'] == 4 and len(evidence._searches) == 2
+    mixed = context(snapshot, evidence, 'aI助手')
+    assert mixed['totalMatches'] == 2
+
+
+def test_word_context_merged_aliases_compare_canonical_targets_and_find_original_cases():
+    snapshot, evidence = english_context_fixture(['ML ml Ml，AI ai', 'HTML UML ML2'],
+                                                 {'mergedWords': {'ML': 'aI'}})
+    found = context(snapshot, evidence, 'AI')
+    assert found['matchedMessages'] == 1 and found['totalMatches'] == 5
+    example = found['examples'][0]
+    assert example['text'] == 'ML ml Ml，AI ai'
+    assert [example['text'][hit['start']:hit['end']] for hit in example['highlights']] == ['ML', 'ml', 'Ml', 'AI', 'ai']
+    assert context(snapshot, evidence, 'ai')['totalMatches'] == 5
+    assert context(snapshot, evidence, 'AI', domain='meme')['totalMatches'] == 1
+
+
+def test_ascii_casefold_does_not_add_unicode_case_or_compatibility_equivalences():
+    from app.view.text_review_context import _terms_pattern, _hits
+    text = 'I i ı İ K k K S s ſ Ｉ Ｋ Ｓ'
+    for word, spellings in [('I', ['I', 'i']), ('K', ['K', 'k']), ('S', ['S', 's'])]:
+        pattern = _terms_pattern(word, {}, ascii_casefold=True)
+        assert [text[hit.start():hit.end()] for hit in _hits(text, pattern)] == spellings

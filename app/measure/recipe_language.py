@@ -16,6 +16,7 @@ def language_recipe(operation, metric, ctx, out):
                 for row in metric.values()
                 for e in sorted(row["entries"], key=lambda e: -e[1])[:150]
             ],
+            fold_ascii_case=True,
         )
         for output, row in metric.items():
             out.facts(output, truncated=row["truncated"], totalOccurrences=row["totalOccurrences"],
@@ -80,6 +81,8 @@ def language_recipe(operation, metric, ctx, out):
             else {}
         )
         for word, n in counts.items():
+            if operation == "abbrev":
+                word = metric.word_labels.get(word, word)
             out.group("main", word, v=n, x={"word": word, "label": word, **evidence.get(word, {})})
         if counts:
             note = (
