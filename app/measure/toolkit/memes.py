@@ -377,8 +377,18 @@ class MemeStage1:
                 "MemeStage1 只缓存 len >= %d 的文档，min_len=%d 需要重新建阶段 1"
                 % (STAGE1_MIN_LEN, opt.min_len)
             )
+        from ..artifacts import ColumnSequence, SelectedRows, paired_columns
+        from ..progress import report
+        report('长梗：筛选文档范围（按分析项计数的总进度暂不变化）')
+        if (isinstance(self.docs, ColumnSequence) and isinstance(self.tokens, ColumnSequence)
+                and self.docs.rows is self.tokens.rows):
+            from array import array
+            positions = array('q', (index for index, doc in enumerate(self.docs)
+                                   if opt.min_len <= len(doc.norm) <= opt.doc_cap))
+            rows = self.docs.rows if len(positions) == len(self.docs) else SelectedRows(self.docs.rows, positions)
+            return ColumnSequence(rows, self.docs.column), ColumnSequence(rows, self.tokens.column)
         def selected():
-            return ((doc,token) for doc,token in zip(self.docs,self.tokens)
+            return ((doc,token) for doc,token in paired_columns(self.docs,self.tokens)
                     if opt.min_len <= len(doc.norm) <= opt.doc_cap)
         if self.pair_factory:
             return self.pair_factory('meme-narrow',selected())
@@ -402,6 +412,8 @@ def build_stage1(
 
     opt = options or MemeOptions()
     message_count = 0
+    from ..progress import report
+    report('长梗：构建规范化文档与分词索引')
     def pairs():
         nonlocal message_count
         for source_index,msg in enumerate(messages):
@@ -519,7 +531,6 @@ def _stage_a2(
     实现上逐层扩展：第 k 层的 (k-1)-gram 必须先在上一层的命中集里，才允许扩展成
     k-gram。这样每个 token 序列只从「有希望的种子」长出来，不用枚举全部组合。
     """
-    exclude_set = set(exclude)
     if tokenized is None:
         tokenized = [(list(cut(doc.norm)), doc) for doc in docs]
     #: 主流程会把「全量分词」传进来复用（token_doc_freq 要用同一批 token），
@@ -527,17 +538,25 @@ def _stage_a2(
     #: 再进 A2 会自增计数，破坏 min_count 口径。
     # Exact-message docs remain available to A2. Candidate support is derived
     # from unique matching messages in _collect, never summed across A1 and A2.
+    from .meme_storage import weighted_tokens
+    with weighted_tokens(tokenized) as rows:
+        return _weighted_a2(rows, opt)
+
+
+def _weighted_a2(rows, opt):
     previous: Optional[Dict[Tuple[str, ...], int]] = None
     levels: Dict[int, Dict[Tuple[str, ...], int]] = {}
     for k in range(1, opt.max_tokens + 1):
+        from ..progress import report
+        report(f'长梗：候选扩展第 {k}/{opt.max_tokens} 轮')
         counts: Counter = Counter()
         if k == 1:
-            for tokens, _doc in tokenized:
+            for tokens, weight in rows():
                 for token in set(tokens):
-                    counts[(token,)] += 1
+                    counts[(token,)] += weight
         else:
             assert previous is not None
-            for tokens, _doc in tokenized:
+            for tokens, weight in rows():
                 length = len(tokens)
                 if length < k:
                     continue
@@ -546,7 +565,7 @@ def _stage_a2(
                     if tuple(tokens[i : i + k - 1]) in previous:
                         seen.add(tuple(tokens[i : i + k]))
                 for gram in seen:
-                    counts[gram] += 1
+                    counts[gram] += weight
         level = {gram: c for gram, c in counts.items() if c >= opt.min_count}
         levels[k] = level
         previous = level
@@ -1058,7 +1077,8 @@ class _TokenDocs:
     def __len__(self):
         return len(self.docs)
     def __iter__(self):
-        return zip(self.tokens,self.docs)
+        from ..artifacts import paired_columns
+        return paired_columns(self.tokens,self.docs)
     def __getitem__(self,index):
         return self.tokens[index],self.docs[index]
 
@@ -1079,9 +1099,12 @@ def _run_stage2(
     """
     fmt = format_ts or _default_format_ts
     tokenized_all = _TokenDocs(tokenized_all,docs)
+    from ..progress import report
+    report('长梗：统计整句复读')
     a1 = _stage_a1(docs, opt)
     persona = _persona_tails(a1, opt)
     families = _copypasta_families(a1, opt)
+    report('长梗：识别表达家族')
     family_documents = build_families(docs)
     family_candidates = {family["id"]: candidate for family in family_documents
                          if (candidate := _family_candidate(family, opt, fmt)) is not None}
@@ -1102,11 +1125,14 @@ def _run_stage2(
             continue
         candidates[text] = count
 
+    report('长梗：收集候选原文证据')
     original = _collect(docs, list(candidates))
+    report('长梗：判定表达归属')
     collected, absorbed = _expression_ownership(
         docs, original, opt, family_documents, family_candidates)
     shared_groups = _shared_expression_groups(
         docs, original, collected, absorbed, min_overlap=max(4, opt.min_len))
+    report('长梗：汇总评分与上下文')
     token_doc_freq: Counter = Counter()
     for tokens, _doc in tokenized_all:
         for token in set(tokens):

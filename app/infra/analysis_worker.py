@@ -77,6 +77,10 @@ def _worker(descriptor,events,cancel,gate):
             notify('progress',stage='measure' if item else 'publish',
                 message='正在分析：'+ITEMS_BY_ID[item].name if item else '正在保存分析',
                 progress=.05+.9*index/max(total,1))
+        def detail(item,index,total,message):
+            notify('progress',stage='measure',message=message,
+                progress=.05+.9*index/max(total,1))
+        progress.detail = detail
         result = _compute_publish(request,session,descriptor['analysisId'],previous=previous,
             changes=descriptor.get('changes'),upload_id=descriptor.get('uploadId'),
             policy=_policy(descriptor['privacy']),progress=progress,should_stop=cancel.is_set,
