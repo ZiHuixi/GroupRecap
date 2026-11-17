@@ -366,7 +366,7 @@ METRICS = MappingProxyType(
                 "次/比例",
                 "同条唯一词集合配对，累计次数和 PMI；共现图共用此表",
                 ("frequencies", "top"),
-                computeRevision=2,
+                computeRevision=3,
             ),
             MetricDecl(
                 "language.migration",

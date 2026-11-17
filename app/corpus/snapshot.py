@@ -144,6 +144,77 @@ class MessageSequence(Sequence):
                             for target in json.loads(row['value'] or '[]'):
                                 yield SenderRef(**target), False
 
+    def _projected_rows(self, columns, *, textual=False, bodies=True):
+        """Read selected facts without constructing full message objects."""
+        from ..measure.artifacts import CURRENT_BUILD
+        table = 'scoped_messages' if self.scope_column == 'scope_id' else 'dataset_messages'
+        sql = (f'SELECT d.ordinal,{columns} FROM {table} d '
+               'JOIN message_versions v ON v.mvid=d.mvid '
+               'JOIN senders s ON s.sender_id=v.sender_id '
+               'JOIN messages m ON m.mid=v.mid '
+               + ('JOIN message_bodies b ON b.body_id=v.body_id ' if bodies else ''))
+        with Corpus(self.path, readonly=True) as store:
+            after = -1
+            while True:
+                build = CURRENT_BUILD.get()
+                if (self.should_stop and self.should_stop()) or (build and build[0].should_stop()):
+                    raise InterruptedError()
+                rows = store.db.execute(sql + f'WHERE d.{self.scope_column}=? AND d.ordinal>? '
+                    + ("AND b.original_text<>'' " if textual else '')
+                    + 'ORDER BY d.ordinal LIMIT 256', (self.scope_id, after)).fetchall()
+                if not rows:
+                    return
+                for row in rows:
+                    after = row['ordinal']
+                    yield row
+
+    def text_rows(self):
+        """Nonempty text, sender and link flag in retained scope order."""
+        from ..ingest.models import SenderRef
+        for row in self._projected_rows('b.original_text,s.value AS sender,v.has_link', textual=True):
+            yield row['original_text'], SenderRef(**json.loads(row['sender'])), bool(row['has_link'])
+
+    def sender_counts(self):
+        """Count frozen sender versions without decoding bodies or detail JSON."""
+        from ..ingest.models import SenderRef
+        from ..measure.artifacts import CURRENT_BUILD
+        table = 'scoped_messages' if self.scope_column == 'scope_id' else 'dataset_messages'
+        def stopped():
+            build = CURRENT_BUILD.get()
+            return bool((self.should_stop and self.should_stop()) or (build and build[0].should_stop()))
+        with Corpus(self.path, readonly=True) as store:
+            store.db.set_progress_handler(lambda: int(stopped()), 1000)
+            try:
+                if stopped():
+                    raise InterruptedError()
+                rows = store.db.execute(f'''SELECT s.value,count(*) AS n FROM {table} d
+                    JOIN message_versions v ON v.mvid=d.mvid JOIN senders s ON s.sender_id=v.sender_id
+                    WHERE d.{self.scope_column}=? GROUP BY s.sender_id ORDER BY min(d.ordinal)''', (self.scope_id,))
+                for row in rows:
+                    if stopped():
+                        raise InterruptedError()
+                    yield SenderRef(**json.loads(row['value'])), row['n']
+            except Exception as error:
+                if stopped():
+                    raise InterruptedError() from error
+                raise
+            finally:
+                store.db.set_progress_handler(None, 0)
+
+    def activity_rows(self):
+        """Frozen sender and exact millisecond timestamp, without reading bodies."""
+        from ..ingest.models import SenderRef
+        for row in self._projected_rows("s.value AS sender,COALESCE(json_extract(v.detail,'$._timestamp_ms'),m.ts*1000) AS stamp", bodies=False):
+            yield SenderRef(**json.loads(row['sender'])), row['stamp']
+
+    def calendar_rows(self):
+        """Calendar inputs without constructing nested message/media objects."""
+        from ..ingest.models import SenderRef
+        for row in self._projected_rows("s.value AS sender,b.original_text,v.hour,v.image_count,v.kind,COALESCE(json_extract(v.detail,'$._timestamp_ms'),m.ts*1000) AS stamp"):
+            # SQLite length stops at NUL; Python len matches char_count.
+            yield (SenderRef(**json.loads(row['sender'])),row['stamp'],row['hour'],
+                   len(row['original_text']),row['image_count'],row['kind'])
+
     def select(self, signature, build, *, metadata=None):
         """Persist a lazy filter's integer membership; never collect message objects.
 

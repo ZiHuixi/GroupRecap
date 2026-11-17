@@ -292,11 +292,13 @@ class InsightContext:
         self.identity = identity
         counts, active = Counter(), defaultdict(set)
         first, last = None, None
-        for message in messages:
-            day = local_day(message.timestamp_ms)
+        source = (messages.activity_rows() if hasattr(messages, 'activity_rows') else
+                  ((message.sender, message.timestamp_ms) for message in messages))
+        for sender, stamp in source:
+            day = local_day(stamp)
             first = day if first is None else min(first, day)
             last = day if last is None else max(last, day)
-            key = identity.key_of(message.sender)
+            key = identity.key_of(sender)
             if key:
                 counts[key] += 1
                 active[key].add(day)

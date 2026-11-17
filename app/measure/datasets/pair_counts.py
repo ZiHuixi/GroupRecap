@@ -4,6 +4,10 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 import sqlite3
+from collections import OrderedDict
+from itertools import combinations
+import os
+import uuid
 
 from ..artifacts import CURRENT_BUILD
 from ..toolkit.meme_storage import working_database
@@ -50,85 +54,139 @@ def personal_pair_counts():
 
 class MemoryCounts:
     def __init__(self): self.values = defaultdict(Counter)
-    def update(self,pid,pairs): self.values[pid].update(pairs)
+    def update(self,pid,pairs): self.update_weighted(pid,pairs)
+    def update_weighted(self,pid,pairs,weight=1):
+        _validate_weight(weight)
+        counts = self.values[pid]
+        for pair in pairs: counts[pair] += weight
+    def update_tokens(self,pid,tokens,weight=1):
+        self.update_weighted(pid,combinations(tokens,2),weight)
     def freeze(self,label):
         rows = {pid:{tuple(map(label,pair)):n for pair,n in counts.items()}
                 for pid,counts in self.values.items()}
         return PersonalPairs(freeze(rows), freeze({pid:_summary(counts) for pid,counts in rows.items()}))
 
 
+def _validate_weight(weight):
+    if type(weight) is not int or weight < 1:
+        raise ValueError('词对权重必须是正整数')
+
+
 class DiskCounts:
     def __init__(self,db):
         self.db,self.buffer,self.serial,self.people = db,{},0,{}
+        self.word_cache = OrderedDict()
         store,_ = CURRENT_BUILD.get()
         db.set_progress_handler(lambda:1 if store.should_stop() else 0,1000)
-        db.execute('CREATE TABLE counts(pid TEXT,a TEXT,b TEXT,n INTEGER,seq INTEGER,PRIMARY KEY(pid,a,b)) WITHOUT ROWID')
-    def update(self,pid,pairs):
-        self.people.setdefault(pid,len(self.people))
+        db.execute('CREATE TABLE words(id INTEGER PRIMARY KEY,word TEXT UNIQUE NOT NULL,label TEXT)')
+        db.execute('CREATE TABLE counts(pid INTEGER,a INTEGER,b INTEGER,n INTEGER,seq INTEGER,PRIMARY KEY(pid,a,b)) WITHOUT ROWID')
+
+    def word_id(self, word):
+        if word in self.word_cache:
+            self.word_cache.move_to_end(word)
+            return self.word_cache[word]
+        row = self.db.execute('SELECT id FROM words WHERE word=?',(word,)).fetchone()
+        if row is None:
+            value = self.db.execute('INSERT INTO words(word) VALUES(?)',(word,)).lastrowid
+        else:
+            value = row[0]
+        self.word_cache[word] = value
+        if len(self.word_cache)>16384: self.word_cache.popitem(last=False)
+        return value
+
+    def update(self,pid,pairs): self.update_weighted(pid,pairs)
+
+    def update_weighted(self,pid,pairs,weight=1):
+        _validate_weight(weight)
+        person = self.people.setdefault(pid,len(self.people))
+        self._update(person,((self.word_id(a),self.word_id(b)) for a,b in pairs),weight)
+
+    def update_tokens(self,pid,tokens,weight=1):
+        _validate_weight(weight)
+        person = self.people.setdefault(pid,len(self.people))
+        tokens = tuple(tokens)
+        if len(tokens)<2: return
+        words = [self.word_id(word) for word in tokens]
+        self._update(person,combinations(words,2),weight)
+
+    def _update(self,person,pairs,weight):
         for a,b in pairs:
-            key = pid,a,b
+            key = person,a,b
             if key in self.buffer:
                 n,seq = self.buffer[key]
-                self.buffer[key] = n+1,seq
+                self.buffer[key] = n+weight,seq
             else:
-                self.buffer[key] = 1,self.serial
+                self.buffer[key] = weight,self.serial
             self.serial += 1
             if len(self.buffer)>=4096: self.flush()
+
     def flush(self):
         self.db.executemany('''INSERT INTO counts VALUES(?,?,?,?,?) ON CONFLICT(pid,a,b)
             DO UPDATE SET n=counts.n+excluded.n''',
             ((pid,a,b,n,seq) for (pid,a,b),(n,seq) in self.buffer.items()))
         self.db.commit()
         self.buffer.clear()
+        self.check()
+
+    def check(self):
         store,_ = CURRENT_BUILD.get()
-        store.check_space()
         if store.should_stop(): raise InterruptedError()
+        store.check_space()
+
     def freeze(self,label):
+        from .pair_storage import PairPeople,PairSummaries
         self.flush()
-        # Resolve each distinct token once. Per-edge label point reads used to
-        # churn the bounded artifact cache for vocabularies larger than its LRU.
-        self.db.execute('CREATE TABLE labels(word TEXT PRIMARY KEY,label TEXT NOT NULL) WITHOUT ROWID')
-        cursor = self.db.execute('SELECT a FROM counts UNION SELECT b FROM counts')
-        store,_ = CURRENT_BUILD.get()
+        cursor = self.db.execute('SELECT id,word FROM words ORDER BY id')
         while batch := cursor.fetchmany(256):
-            self.db.executemany('INSERT INTO labels VALUES(?,?)',((word,label(word)) for word, in batch))
-            if store.should_stop(): raise InterruptedError()
-            store.check_space()
-        self.db.execute('CREATE INDEX label_values ON labels(label)')
-        collisions = self.db.execute('SELECT 1 FROM labels GROUP BY label HAVING count(*)>1 LIMIT 1').fetchone()
-        if collisions:
-            # Match dict assignment exactly: retain first key order but the last
-            # source pair's value, rather than summing unrelated canonical keys.
-            self.db.execute('CREATE TABLE displayed(pid TEXT,a TEXT,b TEXT,n INTEGER,seq INTEGER,PRIMARY KEY(pid,a,b)) WITHOUT ROWID')
-            self.db.execute('''INSERT INTO displayed SELECT c.pid,l.label,r.label,c.n,c.seq
-                FROM counts c JOIN labels l ON l.word=c.a JOIN labels r ON r.word=c.b
-                WHERE 1 ORDER BY c.seq ON CONFLICT(pid,a,b) DO UPDATE SET n=excluded.n''')
-            self.db.execute('CREATE INDEX displayed_order ON displayed(pid,seq)')
-            query = 'SELECT a,b,n FROM displayed WHERE pid=? ORDER BY seq'
-        else:
-            self.db.execute('CREATE INDEX count_order ON counts(pid,seq)')
-            query = '''SELECT l.label,r.label,c.n FROM counts c
-                JOIN labels l ON l.word=c.a JOIN labels r ON r.word=c.b
-                WHERE c.pid=? ORDER BY c.seq'''
-        self.db.execute('CREATE TABLE summaries(pid TEXT PRIMARY KEY,a TEXT,b TEXT,n INTEGER,pairs INTEGER) WITHOUT ROWID')
-
-        def people():
-            for pid in self.people:
-                best, size = None, 0
-                def pairs():
-                    nonlocal best, size
-                    for a,b,n in self.db.execute(query,(pid,)):
-                        pair = a,b
-                        size += 1
-                        if best is None or (-n,pair)<(-best[1],best[0]):
-                            best = pair,n
-                        yield pair,n
-                rows = freeze_pairs(pairs())
-                self.db.execute('INSERT INTO summaries VALUES(?,?,?,?,?)',
-                    (pid,*best[0],best[1],size) if best is not None else (pid,None,None,0,0))
-                yield pid,rows
-
-        rows = freeze_pairs(people())
-        summaries = freeze_pairs((pid,((a,b),n,size) if size else None)
-            for pid,a,b,n,size in self.db.execute('SELECT pid,a,b,n,pairs FROM summaries'))
-        return PersonalPairs(rows,summaries)
+            self.db.executemany('UPDATE words SET label=? WHERE id=?',((label(word),wid) for wid,word in batch))
+            self.check()
+        self.db.execute('CREATE INDEX labels ON words(label)')
+        self.db.execute('CREATE TABLE aliases AS SELECT w.id,g.display FROM words w JOIN (SELECT label,min(id) AS display FROM words GROUP BY label) g ON g.label=w.label')
+        self.db.execute('CREATE UNIQUE INDEX alias_ids ON aliases(id)')
+        store,_ = CURRENT_BUILD.get()
+        target = store.root / (uuid.uuid4().hex+'.pairs.sqlite3')
+        temporary = target.with_suffix('.tmp')
+        db = sqlite3.connect(temporary)
+        try:
+            db.set_progress_handler(lambda:1 if store.should_stop() else 0,1000)
+            db.executescript('''PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA cache_size=-16384;
+                PRAGMA temp_store=FILE;
+                CREATE TABLE words(id INTEGER PRIMARY KEY,label TEXT UNIQUE NOT NULL);
+                CREATE TABLE people(id INTEGER PRIMARY KEY,person TEXT UNIQUE NOT NULL,
+                    best_a INTEGER,best_b INTEGER,best_n INTEGER,pairs INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE pairs(person INTEGER,a INTEGER,b INTEGER,n INTEGER,seq INTEGER,
+                    PRIMARY KEY(person,a,b)) WITHOUT ROWID;''')
+            # Copy compact fixed-schema rows, never serialize each edge as an object.
+            self.db.commit()
+            # The working DB may be in-memory in focused tests; backup a compact
+            # SQL projection through bounded executemany batches in either case.
+            def copy(sql,query,args=()):
+                cursor = self.db.execute(query,args)
+                while rows := cursor.fetchmany(4096):
+                    db.executemany(sql,rows)
+                    db.commit()
+                    self.check()
+            copy('INSERT INTO words VALUES(?,?)','SELECT min(id),label FROM words GROUP BY label')
+            db.executemany('INSERT INTO people(id,person) VALUES(?,?)',((index,pid) for pid,index in self.people.items()))
+            collisions = self.db.execute('SELECT 1 FROM words GROUP BY label HAVING count(*)>1 LIMIT 1').fetchone()
+            copy('''INSERT INTO pairs VALUES(?,?,?,?,?) ON CONFLICT(person,a,b)
+                DO UPDATE SET n=excluded.n''','''SELECT c.pid,a.display,b.display,c.n,c.seq FROM counts c
+                JOIN aliases a ON a.id=c.a JOIN aliases b ON b.id=c.b''' + (' ORDER BY c.seq' if collisions else ''))
+            db.execute('CREATE INDEX pair_order ON pairs(person,seq)')
+            for pid,person in self.people.items():
+                self.check()
+                size = db.execute('SELECT count(*) FROM pairs WHERE person=?',(person,)).fetchone()[0]
+                best = db.execute('''SELECT p.a,p.b,p.n FROM pairs p JOIN words a ON a.id=p.a
+                    JOIN words b ON b.id=p.b WHERE person=? ORDER BY p.n DESC,a.label,b.label LIMIT 1''',(person,)).fetchone()
+                db.execute('UPDATE people SET best_a=?,best_b=?,best_n=?,pairs=? WHERE id=?',
+                    (*(best if best else (None,None,0)),size,person))
+            db.execute('PRAGMA user_version=1')
+            db.commit()
+            self.check()
+            db.close()
+            os.replace(temporary,target)
+            rows = PairPeople(target)
+            return PersonalPairs(rows,PairSummaries(rows))
+        finally:
+            db.close()
+            temporary.unlink(missing_ok=True)
