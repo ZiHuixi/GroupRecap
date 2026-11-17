@@ -90,8 +90,8 @@ class MessageSequence(Sequence):
                 raise KeyError(message_id)
             return decode_message(row,row['source_ordinal'])
 
-    def id_positions(self):
-        return IdPositions(self)
+    def id_positions(self, *, first=False):
+        return IdPositions(self, first=first)
 
     def select(self, signature, build, *, metadata=None):
         """Persist a lazy filter's integer membership; never collect message objects.
@@ -228,9 +228,10 @@ class ScopedMessageSequence(MessageSequence):
 
 
 class IdPositions:
-    def __init__(self,messages):
+    def __init__(self,messages, *, first=False):
         import sqlite3
         self.messages = messages
+        self.first = first
         self.db = sqlite3.connect(messages.path.resolve().as_uri()+'?mode=ro',uri=True)
         self.imported = self.db.execute("SELECT 1 FROM corpus_meta WHERE key='qce_header'").fetchone() is not None
     def get(self,message_id,default=None):
@@ -239,7 +240,7 @@ class IdPositions:
             row = self.db.execute(f'''SELECT d.ordinal FROM message_versions v
                 JOIN {source} d ON d.mvid=v.mvid
                 WHERE json_extract(v.detail,'$._message_id')=? AND d.{self.messages.scope_column}=?
-                ORDER BY d.ordinal DESC LIMIT 1''',(message_id,self.messages.scope_id)).fetchone()
+                ORDER BY d.ordinal {"ASC" if self.first else "DESC"} LIMIT 1''',(message_id,self.messages.scope_id)).fetchone()
             return row[0] if row else default
         row = self.db.execute(f'''SELECT d.ordinal FROM messages m
             CROSS JOIN message_versions v INDEXED BY message_version_ids ON v.mid=m.mid

@@ -1,8 +1,10 @@
 """Resolved reply, mention and interaction events plus reusable graph indices."""
 
 from collections import Counter, defaultdict
+from ..artifacts import spooled, row_buffer
 from dataclasses import dataclass
 from bisect import bisect_right
+from array import array
 
 from ..context import is_question
 from .frozen import freeze
@@ -44,31 +46,39 @@ class RelationDataset:
     question_examples: object
 
     @classmethod
+    @spooled
     def build(cls, messages, identity, events):
-        keys = [identity.key_of(message.sender) for message in messages]
-        ids = {}
-        for i, message in enumerate(messages):
-            if message.message_id:
-                ids.setdefault(message.message_id, i)
+        interned = {key:key for key in identity.senders}
+        keys = [interned.setdefault(key,key)
+                for key in (identity.key_of(message.sender) for message in messages)]
+        if hasattr(messages, "id_positions"):
+            from ..artifacts import close_after_build
+            ids = close_after_build(messages.id_positions(first=True))
+        else:
+            ids = {}
+            for i, message in enumerate(messages):
+                if message.message_id:
+                    ids.setdefault(message.message_id, i)
         at, replies, received, sent, mentioned, mentions_sent, count = (Counter() for _ in range(7))
-        positions = defaultdict(list)
+        positions = defaultdict(lambda: array("q"))
         for index, pid in enumerate(keys):
             if pid:
                 positions[pid].append(index)
-        ignored_gaps, qa = defaultdict(list), Counter()
+        ignored_gaps, qa = defaultdict(lambda: array("d")), Counter()
         reply_chain, self_reply = Counter(), Counter()
         last, necro, personal_necro = None, (0.0, -1, -1, 0), {}
-        adjacent = []
+        adjacent = row_buffer("relation-adjacent")
         question_count, reply_references = Counter(), Counter()
         question_examples = defaultdict(list)
-        reply_samples = defaultdict(list)
+        reply_samples = defaultdict(lambda: array("d"))
         chain_targets, necro_records = defaultdict(Counter), []
-        answer_delays = []
-        next_other = [None] * len(messages)
+        answer_delays = row_buffer("relation-answer-delays")
+        next_other = array("q", [-1]) * len(messages)
         first, second = None, None
         for index in range(len(messages) - 1, -1, -1):
             pid = keys[index]
-            next_other[index] = first if first is not None and keys[first] != pid else second
+            target = first if first is not None and keys[first] != pid else second
+            next_other[index] = target if target is not None else -1
             if pid:
                 if first is None or keys[first] != pid:
                     second, first = first, index
@@ -81,7 +91,7 @@ class RelationDataset:
                 if len(question_examples[pid]) < 3:
                     question_examples[pid].append(message.text[:600])
                 later = next_other[index]
-                if later is not None and messages[later].timestamp_ms - ts <= 600000:
+                if later >= 0 and messages[later].timestamp_ms - ts <= 600000:
                     answer_delays.append((messages[later].timestamp_ms - ts) / 1000)
             if pid:
                 count[pid] += 1
@@ -230,13 +240,13 @@ class RelationDataset:
                     reply_chain,
                     self_reply,
                     ignored_gaps,
-                    tuple(adjacent),
+                    adjacent.finish(),
                     qa,
                     evidence(necro),
                     {pid: evidence(row) for pid, row in personal_necro.items()},
                     {pid: identity.sort_key(pid) for pid in identity.senders},
                     question_count,
-                    tuple(answer_delays),
+                    answer_delays.finish(),
                     reply_samples,
                     reply_references,
                     chain_targets,

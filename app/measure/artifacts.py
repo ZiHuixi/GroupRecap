@@ -20,7 +20,9 @@ import shutil
 import sqlite3
 import threading
 import time
+import tempfile
 from types import MappingProxyType
+from functools import wraps
 import uuid
 
 import zstandard
@@ -35,6 +37,78 @@ VALUE_CACHE_BYTES = 32*1024*1024
 DISK_CACHE_BYTES = 8*1024**3
 DISK_WORK_BYTES = 32*1024**3
 DISK_RESERVE_BYTES = 256*1024**2
+_ROW_BUFFERS = ContextVar('analysis_row_buffers', default=None)
+
+
+def spooled(function):
+    """Close every intermediate row spool on success, cancellation or failure."""
+    @wraps(function)
+    def run(*args, **kwargs):
+        buffers = []
+        token = _ROW_BUFFERS.set(buffers)
+        try:
+            return function(*args, **kwargs)
+        finally:
+            _ROW_BUFFERS.reset(token)
+            for buffer in buffers:
+                buffer.close()
+    return run
+
+
+class _MemoryRows(list):
+    def finish(self):
+        return tuple(self)
+
+
+def row_buffer(label):
+    build = CURRENT_BUILD.get()
+    return RowBuffer(*build, label) if build else _MemoryRows()
+
+
+def close_after_build(resource):
+    buffers = _ROW_BUFFERS.get()
+    if buffers is None:
+        raise RuntimeError('Resources require a spooled build scope')
+    buffers.append(resource)
+    return resource
+
+
+class RowBuffer:
+    """Append observations with at most one MiB of temporary rows in memory."""
+    def __init__(self, store, signature, label):
+        buffers = _ROW_BUFFERS.get()
+        if buffers is None:
+            raise RuntimeError('Row buffers require a spooled build scope')
+        self.store, self.signature, self.label = store, signature, label
+        store.check_space()
+        self.file = tempfile.SpooledTemporaryFile(max_size=PAGE_BYTES, dir=store.root)
+        self.length = 0
+        buffers.append(self)
+
+    def __len__(self):
+        return self.length
+
+    def append(self, value):
+        if self.length % 256 == 0:
+            if self.store.should_stop():
+                raise InterruptedError()
+            self.store.check_space()
+        ArtifactPickler(self.file, self.store.root).dump(value)
+        self.length += 1
+
+    def finish(self, *, indexed=False):
+        self.file.seek(0)
+        def values():
+            # Each append is an independent pickle; do not retain memoized rows.
+            for _ in range(self.length):
+                yield ArtifactUnpickler(self.file, self.store.root).load()
+        writer = self.store.indexed_rows if indexed else self.store.rows
+        result = writer(self.signature, self.label, values())
+        self.close()
+        return result
+
+    def close(self):
+        self.file.close()
 
 
 def trim_cache(root,max_bytes=DISK_CACHE_BYTES):

@@ -1,6 +1,7 @@
 """Report-scoped system observations and monthly message types."""
 
 from collections import Counter, defaultdict
+from ..artifacts import spooled, row_buffer
 from dataclasses import dataclass
 from .frozen import freeze
 from ..context import date_label, local_day
@@ -53,6 +54,7 @@ class EventDataset:
     messages: tuple
 
     @classmethod
+    @spooled
     def build(cls, messages, events, identity):
         monthly, personal = defaultdict(Counter), defaultdict(Counter)
         for m in messages:
@@ -85,6 +87,10 @@ class EventDataset:
                     own[pid][label] += 1
             if pid and ((m.is_system and m.system_subtype == 1) or m.is_recalled):
                 recalls[pid] += 1
+        observations = row_buffer("event-message-observations")
+        for message in messages:
+            observations.append((identity.key_of(message.sender), message.timestamp_ms))
+        observations = observations.finish()
         return cls(
             freeze(monthly),
             freeze(personal),
@@ -94,5 +100,5 @@ class EventDataset:
             len(events),
             freeze(joins),
             join_unknown,
-            tuple((identity.key_of(m.sender), m.timestamp_ms) for m in messages),
+            observations,
         )

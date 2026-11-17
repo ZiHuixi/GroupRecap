@@ -1,6 +1,7 @@
 """Text and token facts aligned with their actual sender and calendar day."""
 
 from collections import Counter, defaultdict
+from ..artifacts import spooled, row_buffer
 from dataclasses import dataclass
 
 from ..context import cjk_count, is_punct_only, abbrevs, emoji_position, date_label, local_day
@@ -50,12 +51,12 @@ class LanguageDataset:
     personal_monthly: object
     sentiment: object
     personal_sentiment: object
-    personal_rows: object
     first_last: object
     excluded_words: tuple = ()
     word_labels: object = None
 
     @classmethod
+    @spooled
     def build(cls, messages, identity, tokens=None):
         token_rows = iter(tokens.tokens) if tokens else None
         lexical_rows = iter(tokens.texts) if tokens else None
@@ -71,7 +72,7 @@ class LanguageDataset:
         daily, personal_daily = defaultdict(Counter), defaultdict(lambda: defaultdict(Counter))
         monthly, personal_monthly = defaultdict(Counter), defaultdict(lambda: defaultdict(Counter))
         sentiment, personal_sentiment = defaultdict(lambda: [0, 0]), defaultdict(lambda: [0, 0])
-        personal_rows, first_last, rows = defaultdict(list), {}, []
+        first_last, rows = {}, row_buffer("language-rows")
         forms = defaultdict(Counter)
         abbreviation_forms = defaultdict(Counter)
         for message in messages:
@@ -108,7 +109,6 @@ class LanguageDataset:
                 sentiment[month][1] += neg
             if not pid:
                 continue
-            personal_rows[pid].append(row)
             clean = [word_key(word) for word in items if word and not is_punct_only(word)]
             profiles[pid].update(clean)
             content_profiles[pid].update(contents)
@@ -128,7 +128,7 @@ class LanguageDataset:
             if key not in forms:
                 forms[key] = counts
         return cls(
-            tuple(rows),
+            rows.finish(),
             *(
                 freeze(value)
                 for value in (
@@ -149,7 +149,6 @@ class LanguageDataset:
                     personal_monthly,
                     sentiment,
                     personal_sentiment,
-                    personal_rows,
                     first_last,
                 )
             ),

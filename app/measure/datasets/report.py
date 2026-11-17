@@ -3,6 +3,8 @@
 from collections import Counter
 from dataclasses import dataclass
 from .frozen import freeze
+from ..artifacts import spooled, CURRENT_BUILD, close_after_build
+from contextlib import ExitStack
 from ..context import local_day
 
 
@@ -18,15 +20,33 @@ class ReportDataset:
     source_bytes: int
 
     @classmethod
+    @spooled
     def build(cls, export, identity, messages, stats, resources):
         seqs = set()
         valid_seq = 0
-        ids = {m.message_id for m in export.messages if m.message_id}
+        external = CURRENT_BUILD.get() and hasattr(export.messages, 'id_positions')
+        if external:
+            from ..toolkit.meme_storage import working_database
+            stack = close_after_build(ExitStack())
+            sequence_db = stack.enter_context(working_database())
+            sequence_db.execute('CREATE TABLE sequences(value TEXT PRIMARY KEY) WITHOUT ROWID')
+            ids = close_after_build(export.messages.id_positions())
+        else:
+            ids = {m.message_id for m in export.messages if m.message_id}
+        seq_low, seq_high = None, None
         raw = Counter(total=len(export.messages))
         fields = Counter({k: 0 for k in ("无 QQ 号", "无群名片", "无昵称", "无消息 ID", "无文本")})
-        for m in export.messages:
+        for position, m in enumerate(export.messages):
+            if external and position % 256 == 0:
+                CURRENT_BUILD.get()[0].check_space()
             if m.seq and str(m.seq).isdigit():
-                seqs.add(int(m.seq))
+                sequence = int(m.seq)
+                if external:
+                    sequence_db.execute('INSERT OR IGNORE INTO sequences VALUES(?)', (str(sequence),))
+                else:
+                    seqs.add(sequence)
+                seq_low = sequence if seq_low is None else min(seq_low, sequence)
+                seq_high = sequence if seq_high is None else max(seq_high, sequence)
                 valid_seq += 1
             for label, missing in zip(
                 fields,
@@ -49,7 +69,7 @@ class ReportDataset:
                 raw["empty_text"] += 1
             if m.reply_to is not None:
                 raw["replies"] += 1
-                raw["dangling"] += not m.reply_to.message_id or m.reply_to.message_id not in ids
+                raw["dangling"] += not m.reply_to.message_id or (ids.get(m.reply_to.message_id) is None if external else m.reply_to.message_id not in ids)
             if str(getattr(m.kind, "value", m.kind)) == "card":
                 raw["cards"] += 1
                 raw["parsed_cards"] += bool(m.card_title or m.card_url)
@@ -64,17 +84,20 @@ class ReportDataset:
         observations = dict(
             raw,
             fields=fields,
-            seq_low=min(seqs, default=None),
-            seq_high=max(seqs, default=None),
-            distinct_seqs=len(seqs),
+            seq_low=seq_low,
+            seq_high=seq_high,
+            distinct_seqs=sequence_db.execute('SELECT count(*) FROM sequences').fetchone()[0] if external else len(seqs),
             valid_seqs=valid_seq,
         )
-        day = Counter(local_day(m.timestamp_ms) for m in messages)
-        people = {identity.key_of(m.sender) for m in messages}
+        day, people, chars = Counter(), set(), 0
+        for message in messages:
+            day[local_day(message.timestamp_ms)] += 1
+            people.add(identity.key_of(message.sender))
+            chars += message.char_count
         people.discard("")
         selected = dict(
             total=len(messages),
-            chars=sum(m.char_count for m in messages),
+            chars=chars,
             people=len(people),
             days=day,
         )

@@ -1,9 +1,10 @@
 """Shared media facts used by resource, media and sticker views."""
 from collections import defaultdict
+from ..artifacts import spooled, row_buffer
 from dataclasses import dataclass
 import hashlib
-from types import MappingProxyType
 from typing import Mapping
+from .frozen import freeze, freeze_pairs
 
 from ...ingest.models import Resource
 
@@ -43,11 +44,13 @@ class ResourceDataset:
     person_images: Mapping[str, int]
 
     @classmethod
+    @spooled
     def build(cls, messages, key_of):
         inventory = {}
         people = defaultdict(lambda: defaultdict(int))
         total = 0
-        occurrences, sticker_events, resource_events, cards = [], [], [], []
+        occurrences, sticker_events, resource_events, cards = (row_buffer("resource-"+label)
+            for label in ("occurrences", "stickers", "events", "cards"))
         person_images = defaultdict(int)
         stickers, person_bytes, kind_bytes, kind_counts = {}, defaultdict(int), defaultdict(int), defaultdict(int)
         for index, message in enumerate(messages):
@@ -88,11 +91,11 @@ class ResourceDataset:
                 url = str(getattr(resource, "url", "") or "")
                 if url.startswith(("https://", "http://")):
                     row["urls"].add(url)
-        frozen = {key: ResourceRecord(key, row["count"], tuple(sorted(row["people"])), row["size"], row["first_ts"], tuple(sorted(row["urls"]))) for key, row in inventory.items()}
-        sticker_rows = {key: ResourceRecord(key, row["count"], tuple(sorted(row["people"])), row["size"], row["first_ts"], tuple(sorted(row["urls"]))) for key, row in stickers.items()}
-        return cls(MappingProxyType(frozen), MappingProxyType({pid: MappingProxyType(dict(values)) for pid, values in people.items()}), total,
-                   tuple(occurrences), tuple(sticker_events), MappingProxyType(sticker_rows), MappingProxyType(dict(person_bytes)), MappingProxyType(dict(kind_bytes)), MappingProxyType(dict(kind_counts)),
-                   tuple(resource_events), tuple(cards), MappingProxyType(dict(person_images)))
+        frozen = freeze_pairs((key, ResourceRecord(key, row["count"], tuple(sorted(row["people"])), row["size"], row["first_ts"], tuple(sorted(row["urls"])))) for key, row in inventory.items())
+        sticker_rows = freeze_pairs((key, ResourceRecord(key, row["count"], tuple(sorted(row["people"])), row["size"], row["first_ts"], tuple(sorted(row["urls"])))) for key, row in stickers.items())
+        return cls(freeze(frozen), freeze(people), total,
+                   occurrences.finish(), sticker_events.finish(), freeze(sticker_rows), freeze(person_bytes), freeze(kind_bytes), freeze(kind_counts),
+                   resource_events.finish(), cards.finish(), freeze(person_images))
 
     def for_person(self, person):
         return self.by_person.get(person, {})
