@@ -76,3 +76,12 @@ python tools/corpus_maintenance.py --data E:\实际的数据目录 --corpus 群�
 `tools/benchmark_corpus_capacity.py` 测量合成归档，`tools/benchmark_dataset.py` 测量冻结快照全项分析，`tools/benchmark_corpus_api.py` 测量实际 worker 发布和重启后审核接口。最后一个工具应只对隔离目录使用，禁止和同群的另一个基准分析并发修改派生缓存。
 
 基准结果只记录数量、耗时和资源指标，不输出原文、候选词和成员身份。真实数据的中间目录仍包含私有聊天记录，不应提交或发布。
+## 分析性能配置与本机临时文件
+
+
+
+整个分析任务（根 worker 加计算后代）共用 3 GiB Windows Job 提交内存预算。监控中的 `treePeakCommitBytes`、`treeCpuSeconds` 是整个 Job 的峰值提交内存和累计 CPU；原字段仍表示根 worker。不要把两个口径相加，也不要把 CPU 秒当作实际等待秒数。
+
+分析临时文件位于数据目录 `cache/worker-temp`，子进程继承；桌面服务使用 `cache/server-temp` 接收上传缓冲。系统临时目录不可写时仍可完成 SQLite 落盘处理。取消会停止整棵分析进程树；若无法确认全部退出，程序保留任务引用并提示关闭后重开，避免在进程仍工作时释放输入或启动第二轮。QQ/NapCat 不属于分析 Job。
+
+最新实测与验收范围见 [算法、数据读取与多核实施](ANALYSIS-OPTIMIZATION-ROADMAP.md)。463,299 条的单核首次报告与缓存重跑计时不包含消息采集/首次入库；三百万条完整报告尚未验收。
