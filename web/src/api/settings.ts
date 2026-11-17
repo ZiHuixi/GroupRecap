@@ -1,6 +1,23 @@
 // settings: HTTP resource functions and their response readers.
 import { API_BASE, ApiError, readError } from './http'
 
+export type AnalysisExecution = { maxWorkers: 1 | 2 | 4; memoryLimitBytes: number }
+
+export async function fetchAnalysisExecution(): Promise<AnalysisExecution> {
+  const res = await fetch(API_BASE + '/settings/analysis-execution')
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  return res.json()
+}
+
+export async function saveAnalysisExecution(maxWorkers: 1 | 2 | 4): Promise<AnalysisExecution> {
+  const res = await fetch(API_BASE + '/settings/analysis-execution', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ maxWorkers }),
+  })
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  return res.json()
+}
+
 /**
  * 请后端退出（桌面壳会跟着收工）。
  *

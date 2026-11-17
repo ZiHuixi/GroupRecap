@@ -45,3 +45,16 @@ def test_local_shutdown_origin_and_heartbeat(api):
 
 def test_reveal_rejects_paths_outside_export_directory(api):
     assert api.client.post("/api/export/reveal",json={"path":str(api.src)}).status_code == 403
+
+
+def test_execution_settings_are_local_validated_and_separate_from_report_parameters(api):
+    endpoint = '/api/settings/analysis-execution'
+    before = api.client.get('/api/params').json()
+    assert api.client.get(endpoint).json() == dict(maxWorkers=2,memoryLimitBytes=3*1024**3)
+    assert api.client.put(endpoint,json={'maxWorkers':4}).json()['maxWorkers'] == 4
+    assert api.client.get(endpoint).json()['maxWorkers'] == 4
+    assert api.client.app.state.db.get_setting('analysis_execution') == {'maxWorkers':4}
+    for invalid in ({'maxWorkers':True},{'maxWorkers':3},{'maxWorkers':8},{'memoryLimitBytes':100}):
+        assert api.client.put(endpoint,json=invalid).status_code == 400
+    assert api.client.get(endpoint).json()['maxWorkers'] == 4
+    assert api.client.get('/api/params').json() == before

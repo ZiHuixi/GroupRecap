@@ -6,6 +6,7 @@ import { computed, ref } from 'vue'
 import { settings, type AvatarSource } from '../store'
 import AiCostSettings from '../components/edit/AiCostSettings.vue'
 import QceSettings from '../components/edit/QceSettings.vue'
+import AnalysisExecution from '../components/edit/AnalysisExecution.vue'
 
 const saved = ref(false)
 const reveal = ref(false)
@@ -42,9 +43,10 @@ const masked = computed(() => {
     <header class="page-head">
       <p class="eyebrow">SETTINGS</p>
       <h1 class="page-title">设置</h1>
-      <p class="page-sub muted">设置保存在这台电脑的浏览器里。主动生成 AI 文案时，本机后端会使用所填密钥请求指定的模型服务。</p>
+      <p class="page-sub muted">分析性能与运行设置保存在本机程序中；AI 密钥等个人偏好保存在这台电脑的浏览器里。</p>
     </header>
     <QceSettings />
+    <AnalysisExecution />
 
     <article class="card card-lg block">
       <div class="section-title">

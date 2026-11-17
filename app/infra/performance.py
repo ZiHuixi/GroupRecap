@@ -23,8 +23,18 @@ def memory():
     counters.cb = ctypes.sizeof(counters)
     if not ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.c_void_p(-1), ctypes.byref(counters), counters.cb):
         return {}
-    return {key+'Bytes': getattr(counters, key) for key in
-            ('workingSet', 'peakWorkingSet', 'commit', 'peakCommit', 'private')}
+    result = {key+'Bytes': getattr(counters, key) for key in
+              ('workingSet', 'peakWorkingSet', 'commit', 'peakCommit', 'private')}
+    from .analysis_execution import supervised
+    if supervised():
+        from .analysis_job import current_job_usage
+        if usage := current_job_usage():
+            result.update(treePeakCommitBytes=usage['peakCommitBytes'],
+                treeCpuSeconds=usage['cpuSeconds'], rootCpuSeconds=time.process_time(),
+                treeActiveProcesses=usage['activeProcesses'],
+                treeTotalProcesses=usage['totalProcesses'],
+                treeMemoryLimitBytes=usage['memoryLimitBytes'])
+    return result
 
 
 class Recorder:
@@ -32,6 +42,7 @@ class Recorder:
         self.path, self.limit, self.count = Path(path), limit, 0
         self.started, self.stack = time.perf_counter(), []
         self.disabled = False
+        self.next_sample = 0.
 
     def write(self, event):
         if self.disabled:
@@ -61,6 +72,14 @@ def recording(path):
     finally:
         recorder.write(dict(event='stop', memory=memory()))
         CURRENT.reset(token)
+
+
+def sample_resources():
+    """At most one operational sample per two seconds during long count loops."""
+    recorder = CURRENT.get()
+    if recorder is not None and time.perf_counter() >= recorder.next_sample:
+        recorder.next_sample = time.perf_counter() + 2.
+        recorder.write(dict(event='resources', memory=memory()))
 
 
 @contextmanager

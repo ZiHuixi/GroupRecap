@@ -241,6 +241,8 @@ def run(
     #: 用 get() 而不是 init()：main.py 可能已经用 --data-dir 初始化过了
     data_paths = paths_module.get()
     data_paths.ensure()
+    from .infra.process_temp import configure_temp_directory
+    configure_temp_directory(data_paths.root,'server')
     logger = log_module.setup(data_paths.logs)
     bind_port = port or _free_port()
     url = "http://%s:%d" % (host, bind_port)

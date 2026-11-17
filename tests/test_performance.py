@@ -111,3 +111,43 @@ def test_dead_worker_does_not_accumulate_fictitious_runtime(monkeypatch):
     timings = Timings()
     timings.started, timings.elapsed, timings.pid = time.time()-3600, 42, 123
     assert timings.summary()['elapsed'] == 42
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='Windows process and Job accounting')
+def test_job_memory_is_only_queried_inside_supervised_scope(monkeypatch):
+    from app.infra import performance, analysis_job
+    from app.infra.analysis_execution import execution_scope
+    calls = []
+    def usage():
+        calls.append(True)
+        return dict(peakCommitBytes=123, cpuSeconds=5., activeProcesses=3,
+                    totalProcesses=4, memoryLimitBytes=456)
+    monkeypatch.setattr(analysis_job, 'current_job_usage', usage)
+    assert 'treePeakCommitBytes' not in performance.memory()
+    assert not calls
+    with execution_scope({'maxWorkers': 2}, supervised=True):
+        result = performance.memory()
+        assert result['treePeakCommitBytes'] == 123
+        assert result['treeCpuSeconds'] == 5.
+        assert result['treeMemoryLimitBytes'] == 456
+        assert result['treeActiveProcesses'] == 3
+    assert calls == [True]
+
+
+def test_resource_sampling_is_bounded_and_retains_exited_child_cpu(tmp_path, monkeypatch):
+    from app.infra import performance
+    from tools.analysis_performance import Timings
+    path = tmp_path/'resources.jsonl'
+    monkeypatch.setattr(performance, 'memory', lambda: dict(
+        treePeakCommitBytes=1000, treeCpuSeconds=80., rootCpuSeconds=50.))
+    with recording(path):
+        for _ in range(100): performance.sample_resources()
+    assert len([row for row in events(path) if row['event']=='resources']) == 1
+    monkeypatch.setattr('tools.analysis_performance.live_process',
+        lambda *_args: dict(processAlive=True, liveCpuSeconds=60.))
+    reader = Timings()
+    reader.read(path)
+    # A stopped log never invents further worker CPU or runtime.
+    assert reader.summary()['treeCpuSeconds'] == 80.
+    reader.stopped = False
+    assert reader.summary()['treeCpuSeconds'] == 90.
