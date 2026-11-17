@@ -22,15 +22,17 @@ def live_process(pid, started=None):
         return dict(processAlive=None if ctypes.get_last_error() == 5 else False)
     try:
         # A diagnostic query handle; never signal or terminate a process.
-        if started is not None:
-            from ctypes import wintypes
-            kernel.GetProcessTimes.argtypes = [ctypes.c_void_p]+[ctypes.POINTER(wintypes.FILETIME)]*4
-            creation, exit_time, cpu_kernel, cpu_user = (wintypes.FILETIME() for _ in range(4))
-            if kernel.GetProcessTimes(handle, ctypes.byref(creation), ctypes.byref(exit_time),
-                                      ctypes.byref(cpu_kernel), ctypes.byref(cpu_user)):
-                created = ((creation.dwHighDateTime<<32)|creation.dwLowDateTime)/10**7-11644473600
-                if created > started+1:
-                    return dict(processAlive=False)  # PID now belongs to a newer process.
+        from ctypes import wintypes
+        kernel.GetProcessTimes.argtypes = [ctypes.c_void_p]+[ctypes.POINTER(wintypes.FILETIME)]*4
+        creation, exit_time, cpu_kernel, cpu_user = (wintypes.FILETIME() for _ in range(4))
+        cpu = {}
+        if kernel.GetProcessTimes(handle, ctypes.byref(creation), ctypes.byref(exit_time),
+                                  ctypes.byref(cpu_kernel), ctypes.byref(cpu_user)):
+            ticks = lambda value: (value.dwHighDateTime<<32)|value.dwLowDateTime
+            created = ticks(creation)/10**7-11644473600
+            if started is not None and created > started+1:
+                return dict(processAlive=False)  # PID now belongs to a newer process.
+            cpu['liveCpuSeconds'] = (ticks(cpu_kernel)+ticks(cpu_user))/10**7
         class Counters(ctypes.Structure):
             _fields_ = [('cb', ctypes.c_ulong), ('faults', ctypes.c_ulong)] + [
                 (name, ctypes.c_size_t) for name in ('peakWorkingSet', 'workingSet', 'peakPaged',
@@ -40,7 +42,7 @@ def live_process(pid, started=None):
         current = {}
         if ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.c_void_p(handle), ctypes.byref(value), value.cb):
             current = {key+'Bytes': getattr(value, key) for key in ('workingSet', 'peakWorkingSet', 'commit', 'peakCommit')}
-        return dict(processAlive=kernel.WaitForSingleObject(handle, 0) != 0, liveMemory=current)
+        return dict(processAlive=kernel.WaitForSingleObject(handle, 0) != 0, liveMemory=current, **cpu)
     finally:
         kernel.CloseHandle(handle)
 
@@ -114,8 +116,9 @@ def main():
             active = value['active'][-1] if value['active'] else {}
             peak = max(value['memory'].get('peakCommitBytes', 0), value.get('liveMemory', {}).get('peakCommitBytes', 0))
             status = value['outcome'] or ('进程已退出，缺少完成标记' if value.get('processAlive') is False else '运行中')
+            cpu = f" | 累计 CPU {value['liveCpuSeconds']:.1f} 秒" if 'liveCpuSeconds' in value else ''
             print(time.strftime('[%H:%M:%S]')+f" {status} | {active.get('kind','')}.{active.get('name','等待阶段')}"
-                  +f" | 已运行 {value['elapsed']/60:.1f} 分钟 | 峰值提交 {peak/1024**3:.2f} GiB", flush=True)
+                  +f" | 已运行 {value['elapsed']/60:.1f} 分钟 | 峰值提交 {peak/1024**3:.2f} GiB"+cpu, flush=True)
         else:
             print(json.dumps(value, ensure_ascii=False), flush=True)
         if not args.watch or timings.stopped or timings.truncated or value.get('processAlive') is False:
