@@ -100,7 +100,8 @@ def test_roster_records_each_call_once(tmp_path):
 @pytest.mark.skipif(os.name != 'nt', reason='Windows process diagnostic handle')
 def test_live_monitor_ignores_a_pid_reused_after_the_log_started():
     from tools.analysis_performance import live_process
-    assert live_process(os.getpid(), time.time())['processAlive'] is True
+    value = live_process(os.getpid(), time.time())
+    assert value['processAlive'] is True and value['liveCpuSeconds'] >= 0
     assert live_process(os.getpid(), 0)['processAlive'] is False
 
 
