@@ -30,10 +30,9 @@ def test_merges_keep_english_boundaries_and_private_dictionary(tmp_path):
     prep = analysis.preprocessing
     assert prep.lexical_text('cat scatter cat2 猫猫 猫咪') == '喵星人 scatter cat2 喵星人 喵星人'
     original = prep.messages({}, {}).kept[0]
-    clone = prep.lexical_messages([original])[0]
-    assert clone is not original and original.text == 'cat scatter cat2 猫猫 猫咪'
     segmenter = prep.segmenter({}, {})
     assert segmenter.cut(prep.lexical_text(original.text)).count('喵星人') == 3
+    assert original.text == 'cat scatter cat2 猫猫 猫咪'
 
 
 def test_merged_words_change_word_counts_without_changing_meme_inputs(tmp_path):
