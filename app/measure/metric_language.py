@@ -65,6 +65,7 @@ def word_preferences(dataset, *, frequencies):
         for word in {word_key(token) for token in tokens}:
             if word in freq and len(word) >= 2:
                 days[pid][word].add(day)
+    profile_totals = {pid:sum(counts.values()) for pid,counts in dataset.profiles.items()}
     return freeze(
         {
             pid: [
@@ -75,7 +76,7 @@ def word_preferences(dataset, *, frequencies):
                         min(
                             30,
                             (count + 1)
-                            / (sum(counts.values()) + 20)
+                            / (profile_totals[pid] + 20)
                             / ((freq[word] + 1) / (total + 20)),
                         )
                     ),
@@ -253,31 +254,33 @@ def surge(dataset, *, start_day, end_day, minimum, z_limit, personal_minimum):
 
 
 def cooccurrence(dataset, *, frequencies, top):
+    from functools import lru_cache
+    from .datasets.pair_counts import personal_pair_counts
     allowed = {word for word, n in sorted(fold_counts(dict(frequencies)).items(), key=lambda row: (-row[1], row[0]))[:top]}
     pairs, occurrences, total = (Counter(), Counter(), 0)
-    personal = defaultdict(Counter)
     from itertools import combinations
 
-    for pid, day, text, tokens in dataset.rows:
-        canonical = {word_key(token) for token in tokens}
-        words = sorted(canonical & allowed)
-        if len(words) >= 2:
-            total += 1
-            occurrences.update(words)
-            pairs.update(combinations(words, 2))
-        if pid:
-            personal[pid].update(combinations(sorted(canonical), 2))
+    label = lru_cache(maxsize=16384)(lambda word:_word_label(dataset,word))
+    with personal_pair_counts() as personal:
+        for pid, day, text, tokens in dataset.rows:
+            canonical = {word_key(token) for token in tokens}
+            words = sorted(canonical & allowed)
+            if len(words) >= 2:
+                total += 1
+                occurrences.update(words)
+                pairs.update(combinations(words, 2))
+            if pid:
+                personal.update(pid,combinations(sorted(canonical), 2))
+        personal = personal.freeze(label)
     readings = {
         pair: (count, math.log2(count * total / (occurrences[pair[0]] * occurrences[pair[1]])))
         for pair, count in pairs.items()
     }
-    label = lambda word: _word_label(dataset, word)
     pair_label = lambda pair: tuple(map(label, pair))
     return freeze(({label(word) for word in allowed},
                    {pair_label(pair): value for pair, value in readings.items()},
                    {label(word): count for word, count in occurrences.items()}, total,
-                   {pid: {pair_label(pair): count for pair, count in counts.items()}
-                    for pid, counts in personal.items()}))
+                   personal))
 
 
 def topic_migration(dataset, *, top, personal_top):

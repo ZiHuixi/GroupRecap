@@ -103,6 +103,23 @@ def test_emit_does_not_accept_unknown_people_or_dangling_edges():
         out.commit()
 
 
+def test_emit_duplicate_indexes_are_scoped_to_each_output():
+    graph_item = replace(item('test.a'),outputs={
+        name:OutputDecl('group','graph','graph') for name in ('main','second')})
+    out = Emit(graph_item,['p1'])
+    for name in ('main','second'):
+        out.group(name,'p1',v=1)
+        for n in range(1000):
+            out.edge(name,str(n),'p1','p1',v=n)
+            out.detail(name,str(n),v=n)
+        with pytest.raises(ValueError,match='Duplicate edge'):
+            out.edge(name,'999','p1','p1',v=2)
+        with pytest.raises(ValueError,match='Duplicate detail'):
+            out.detail(name,'999',v=2)
+    measures,_ = out.commit()
+    assert all(len(row['edges'])==1000 and len(row['detail'])==1000 for row in measures.values())
+
+
 def test_indirect_token_parameter_invalidates_only_its_item():
     token_calls = []
     def tokens(parents, params):

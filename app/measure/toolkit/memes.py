@@ -746,6 +746,11 @@ def _shared_expression_groups(docs, original, retained, absorbed, *, min_overlap
         return True
 
     groups = {}
+    # A folded truncation must be a literal substring of a verified expansion:
+    # every one of its spans has to fit inside that expansion's span. Use this
+    # necessary condition before opening disk evidence for unrelated phrases.
+    truncations = PhraseMatcher(retained)
+    retained_order = {text:index for index,text in enumerate(retained)}
     trunks = sorted((text for text in seeds if closed(text)),
                     key=lambda text: (-retained[text]["n"], len(text), text))
     for core in trunks:
@@ -776,7 +781,10 @@ def _shared_expression_groups(docs, original, retained, absorbed, *, min_overlap
                     verified_spans[index].extend((left, right, start, end)
                         for start, end in core_positions.get(index, ())
                         if left <= start and end <= right)
-        for text in list(retained):
+        possible = set().union(*(truncations.matches(text) for text in merged))
+        for text in sorted(possible,key=retained_order.__getitem__):
+            if text not in retained:
+                continue
             if text == core or text in merged:
                 continue
             if not all(any(low <= left and right <= high

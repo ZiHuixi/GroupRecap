@@ -34,6 +34,7 @@ def test_integer_evidence_namespaces_share_one_file_and_survive_restart(tmp_path
     assert len(list(tmp_path.glob('*.positions.sqlite3'))) == 1
     store.save('source',evidence)
     close_readers()
+
     loaded,_ = ArtifactStore(tmp_path).load('source')
     for n in range(100):
         rows = loaded[str(n)]
@@ -48,6 +49,52 @@ def test_integer_evidence_namespaces_share_one_file_and_survive_restart(tmp_path
     with pytest.raises(ArtifactCorruption):
         rows[0]
     assert not rows.path.exists()
+
+
+def test_individually_indexed_documents_preserve_order_slices_and_restart(tmp_path):
+    from app.measure.artifacts import IndexedSequence,ColumnSequence,close_readers
+    from app.measure.toolkit.memes import _Doc
+    store = ArtifactStore(tmp_path)
+    expected = [(_Doc(norm='合成文档'+str(n),sender=str(n%4),ts=n,source_index=n),('测试',str(n))) for n in range(1000)]
+    rows = store.indexed_rows('sig','documents',iter(expected))
+    assert isinstance(rows,IndexedSequence)
+    assert list(rows)==expected
+    assert rows[997]==expected[997] and rows[-1]==expected[-1]
+    assert rows[10:50:3]==expected[10:50:3]
+    with pytest.raises(IndexError): rows[len(rows)]
+    store.save('indexed-source',ColumnSequence(rows,0))
+    close_readers()
+    loaded,_ = ArtifactStore(tmp_path).load('indexed-source')
+    assert list(loaded)==[row[0] for row in expected]
+
+
+def test_external_cooccurrence_matches_all_personal_pairs_and_empty_people(tmp_path):
+    from app.measure.artifacts import CURRENT_BUILD
+    from app.measure.metric_language import cooccurrence
+    from types import SimpleNamespace
+    from collections.abc import Mapping,Sequence
+    words = tuple('项目'+str(n) for n in range(110))
+    data = SimpleNamespace(rows=[('p',1,'',words),('q',2,'',('AI','工具')),
+        ('empty',3,'',()),('p',4,'',words)],word_labels={'ai':'AI'})
+    frequencies = [(word,2) for word in words]+[('AI',1),('工具',1)]
+    def plain(value):
+        if isinstance(value,Mapping): return {key:plain(row) for key,row in value.items()}
+        if isinstance(value,Sequence) and not isinstance(value,(str,bytes)): return [plain(row) for row in value]
+        return value
+    expected = cooccurrence(data,frequencies=frequencies,top=5)
+    store = ArtifactStore(tmp_path)
+    token = CURRENT_BUILD.set((store,'cooccurrence-parity'))
+    try:
+        actual = cooccurrence(data,frequencies=frequencies,top=5)
+        assert plain(actual)==plain(expected)
+        assert len(actual[4]['p'])==5995
+        assert not actual[4]['empty']
+        assert not list(tmp_path.glob('*.tmp'))
+        store.save('cooccurrence',actual)
+    finally:
+        CURRENT_BUILD.reset(token)
+    restored,_ = ArtifactStore(tmp_path).load('cooccurrence')
+    assert plain(restored)==plain(expected)
 
 
 def test_cancelled_rows_never_publish_and_corrupt_cache_rebuilds(tmp_path):
