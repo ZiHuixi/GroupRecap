@@ -148,7 +148,7 @@ def language_recipe(operation, metric, ctx, out):
             mine = metric.get(pid, {})
             if not mine:
                 return (0, "", None, 0)
-            best = max(mine, key=mine.get)
+            best = min(mine, key=lambda phrase: (-mine[phrase], phrase))
             return (
                 len(mine),
                 "推动 %d 条拼词，最常用「%s」" % (len(mine), best),

@@ -15,6 +15,20 @@ from app.view.present import present
 from tests._helpers import msg, user, text_element, image_element, write_export
 
 
+def test_personal_pair_representative_is_stable_when_counts_tie(monkeypatch):
+    from types import SimpleNamespace
+    import app.measure.recipe_language as domain
+    readings = []
+    monkeypatch.setattr(domain, 'write_projection', lambda ctx, out, compute, **kwargs:
+        readings.append(compute('member')))
+    for phrases in (('银河证据', '星际统计'), ('星际统计', '银河证据')):
+        counts = {phrase: 4 for phrase in phrases}
+        counts['低频表达'] = 1
+        domain.language_recipe('pairs', {'member': counts}, SimpleNamespace(word_pairs=()), None)
+    assert readings[0] == readings[1]
+    assert readings[0][0] == 3 and readings[0][2] == {'pairs': 3, 'best': '星际统计'}
+
+
 def test_cloud_pool_and_kaomoji_length_are_independent_of_display_limits(tmp_path):
     words = ["A" + chr(65 + index // 26) + chr(65 + index % 26) for index in range(100)]
     face = "(" + "☆" * 16 + ")"

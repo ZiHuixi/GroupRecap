@@ -168,7 +168,7 @@ ITEMS = (
     ),
     ItemDecl(
         id="word.pairs",
-        computeRevision=2,
+        computeRevision=3,
         name="拼词建议",
         desc="哪两个词老挨在一起，建议合成一个词",
         domain="word",
