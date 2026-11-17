@@ -160,7 +160,13 @@ class Engine:
                 if key not in self.computations:
                     results[key] = dict(result, status="skipped", reasonCode="implementation_unavailable")
                     continue
-                sources = self.graph.materialize(item.sources, params[key], signatures)
+                from .progress import DETAIL
+                detail = getattr(progress, 'detail', None)
+                token = DETAIL.set((lambda message: detail(key, index, len(wanted), message)) if detail else None)
+                try:
+                    sources = self.graph.materialize(item.sources, params[key], signatures)
+                finally:
+                    DETAIL.reset(token)
                 writer = Emit(item, roster)
                 for output_id, output in item.outputs.items():
                     if output.enabledWhen and not params[key].get(output.enabledWhen, False):

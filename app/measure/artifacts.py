@@ -328,6 +328,38 @@ class PagedSequence(Sequence):
         return page[1][key-page[0]]
 
 
+class SelectedRows(Sequence):
+    """A compact, ordered selection of immutable rows, without copying payloads."""
+    def __init__(self, rows, positions):
+        self.rows, self.positions = rows, positions
+
+    def __len__(self):
+        return len(self.positions)
+
+    def __getitem__(self, key):
+        if isinstance(key, slice):
+            return SelectedRows(self.rows, self.positions[key])
+        return self.rows[self.positions[key]]
+
+    def __iter__(self):
+        wanted = iter(self.positions)
+        target = next(wanted, None)
+        if target is None:
+            return
+        for index, row in enumerate(self.rows):
+            if index == target:
+                yield row
+                target = next(wanted, None)
+                if target is None:
+                    return
+
+
+def paired_columns(left, right):
+    if isinstance(left, ColumnSequence) and isinstance(right, ColumnSequence) and left.rows is right.rows:
+        return ((row[left.column], row[right.column]) for row in left.rows)
+    return zip(left, right)
+
+
 class ColumnSequence(Sequence):
     def __init__(self,rows,column):
         self.rows,self.column = rows,column

@@ -107,6 +107,8 @@ class Vector(Sequence):
 @contextmanager
 def working_database():
     store, _signature = CURRENT_BUILD.get()
+    if store.should_stop():
+        raise InterruptedError()
     store.check_space()
     path = store.root / (uuid.uuid4().hex+'.mining.tmp')
     db = sqlite3.connect(path)
@@ -119,16 +121,59 @@ def working_database():
         path.unlink(missing_ok=True)
 
 
+@contextmanager
+def weighted_tokens(tokenized):
+    """Count identical token sequences once; weights retain message frequency."""
+    from ..progress import report
+    report('长梗：聚合相同分词序列，保留全部消息权重')
+    if not CURRENT_BUILD.get():
+        yield lambda: ((tokens, 1) for tokens, _doc in tokenized)
+        return
+    store, _signature = CURRENT_BUILD.get()
+    with working_database() as db:
+        db.execute('CREATE TABLE token_sequences(tokens BLOB PRIMARY KEY,weight INTEGER NOT NULL) WITHOUT ROWID')
+        # The candidate loop never uses documents. Avoid decoding their column
+        # through a second cursor when a token-only view is available.
+        tokens = getattr(tokenized, 'tokens', None)
+        source = tokens if tokens is not None else (row[0] for row in tokenized)
+        batch = []
+        for index, row in enumerate(source):
+            if index % 100000 == 0:
+                report(f'长梗：分词序列聚合，已处理 {index:,} 条')
+            batch.append((pickle.dumps(tuple(row), protocol=5),))
+            if len(batch) >= 4096:
+                db.executemany('INSERT INTO token_sequences VALUES(?,1) ON CONFLICT(tokens) DO UPDATE SET weight=weight+1', batch)
+                batch.clear()
+                db.commit()
+                store.check_space()
+                if store.should_stop():
+                    raise InterruptedError()
+        db.executemany('INSERT INTO token_sequences VALUES(?,1) ON CONFLICT(tokens) DO UPDATE SET weight=weight+1', batch)
+        db.commit()
+        def rows():
+            for index, (payload, weight) in enumerate(db.execute('SELECT tokens,weight FROM token_sequences')):
+                if index % 4096 == 0 and store.should_stop():
+                    raise InterruptedError()
+                yield pickle.loads(payload), weight
+        yield rows
+
+
 def collect(docs, candidates, *, blocked_spans=None):
     """Scan once to disk; materialize one candidate's support at a time."""
-    from .memes import _support_from_positions
     store, signature = CURRENT_BUILD.get()
     names = dict(zip(candidates, range(len(candidates))))
     matcher = PhraseMatcher(candidates)
     with working_database() as db:
         db.execute('CREATE TABLE hits(candidate INTEGER,doc INTEGER,spans BLOB)')
+        db.execute('CREATE TABLE documents(doc INTEGER PRIMARY KEY,sender TEXT,ts INTEGER,length INTEGER)')
         batch = []
         for index, doc in enumerate(docs):
+            if index % 4096 == 0:
+                db.commit()
+                store.check_space()
+                if store.should_stop():
+                    raise InterruptedError()
+            db.execute('INSERT INTO documents VALUES(?,?,?,?)', (index,doc.sender,doc.ts,len(doc.norm)))
             positions = defaultdict(list)
             for text, start, end in matcher.spans(doc.norm):
                 if blocked_spans and any(left <= start and end <= right
@@ -148,10 +193,27 @@ def collect(docs, candidates, *, blocked_spans=None):
         db.execute('CREATE INDEX hit_candidate ON hits(candidate,doc)')
         db.commit()
         def entries():
+            from collections import Counter
             for text, number in names.items():
-                positions = store.positions(signature,((index,pickle.loads(spans)) for index,spans in
-                    db.execute('SELECT doc,spans FROM hits WHERE candidate=? ORDER BY doc',(number,))))
-                yield text,freeze(_support_from_positions(docs,text,positions))
+                sender_counts, stamps, covers = Counter(), [], []
+                occurrences = 0
+                def support():
+                    nonlocal occurrences
+                    # Join compact facts once instead of querying and decoding
+                    # the original document separately for every candidate hit.
+                    for index,payload,sender,ts,length in db.execute('''
+                        SELECT h.doc,h.spans,d.sender,d.ts,d.length FROM hits h
+                        JOIN documents d ON d.doc=h.doc WHERE h.candidate=? ORDER BY h.doc''',(number,)):
+                        spans = pickle.loads(payload)
+                        sender_counts[sender] += 1
+                        stamps.append(ts)
+                        covers.append((len(text)/length,any(end==length for _start,end in spans)))
+                        occurrences += len(spans)
+                        yield index,spans
+                positions = store.positions(signature,support())
+                yield text,freeze(dict(n=len(positions),occurrences=occurrences,
+                    senders=set(sender_counts),sender_counts=sender_counts,ts=stamps,
+                    docHits=len(positions),cover=covers,positions=positions))
         return dict(entries())
 
 

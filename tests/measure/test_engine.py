@@ -17,6 +17,24 @@ def graph():
     return SourceGraph({"messages": lambda parents, params: [1, 2, 3]})
 
 
+def test_source_stage_details_are_optional_and_context_is_reset():
+    from app.measure.progress import report, DETAIL
+    calls = []
+    def builder(parents, params):
+        report('test phase')
+        return []
+    def progress(key, index, total):
+        pass
+    progress.detail = lambda key, index, total, message: calls.append((key, index, total, message))
+    def calculate(ctx, out):
+        out.person('main', 'p1', v=1)
+    engine = Engine(SourceGraph({'messages': builder}), {'test.a': calculate}, catalog={'test.a': item('test.a')})
+    result = engine.run(input_fingerprint='detail', roster=['p1'], progress=progress)
+    assert result['results']['test.a']['status'] == 'ok'
+    assert calls == [('test.a', 0, 1, 'test phase')]
+    assert DETAIL.get() is None
+
+
 def test_changing_one_item_does_not_change_another_or_previous_snapshot():
     calls = []
     def calculate(ctx, out):
