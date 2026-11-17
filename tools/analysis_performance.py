@@ -9,7 +9,7 @@ from pathlib import Path
 import time
 
 
-def live_process(pid):
+def live_process(pid, started=None):
     if os.name != 'nt' or not pid:
         return {}
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)
@@ -22,6 +22,15 @@ def live_process(pid):
         return dict(processAlive=None if ctypes.get_last_error() == 5 else False)
     try:
         # A diagnostic query handle; never signal or terminate a process.
+        if started is not None:
+            from ctypes import wintypes
+            kernel.GetProcessTimes.argtypes = [ctypes.c_void_p]+[ctypes.POINTER(wintypes.FILETIME)]*4
+            creation, exit_time, cpu_kernel, cpu_user = (wintypes.FILETIME() for _ in range(4))
+            if kernel.GetProcessTimes(handle, ctypes.byref(creation), ctypes.byref(exit_time),
+                                      ctypes.byref(cpu_kernel), ctypes.byref(cpu_user)):
+                created = ((creation.dwHighDateTime<<32)|creation.dwLowDateTime)/10**7-11644473600
+                if created > started+1:
+                    return dict(processAlive=False)  # PID now belongs to a newer process.
         class Counters(ctypes.Structure):
             _fields_ = [('cb', ctypes.c_ulong), ('faults', ctypes.c_ulong)] + [
                 (name, ctypes.c_size_t) for name in ('peakWorkingSet', 'workingSet', 'peakPaged',
@@ -81,10 +90,12 @@ class Timings:
                     self.peak[key] = max(self.peak.get(key, 0), amount)
 
     def summary(self):
-        elapsed = max(self.elapsed, time.time()-self.started) if self.started and not self.stopped else self.elapsed
+        process = live_process(self.pid, self.started)
+        live = self.started and not self.stopped and process.get('processAlive') is not False
+        elapsed = max(self.elapsed, time.time()-self.started) if live else self.elapsed
         return dict(elapsed=elapsed, lastEventElapsed=self.elapsed, stopped=self.stopped, outcome=self.outcome,
                     truncated=self.truncated, memory=self.peak,
-                    **live_process(self.pid),
+                    **process,
                     active=[dict(kind=v['kind'], name=v['name'], since=v['elapsed']) for v in self.active.values()],
                     timings=[dict(kind=kind, name=name, cache=cache, **values)
                              for (kind, name, cache), values in sorted(self.groups.items(), key=lambda row: -row[1]['selfSeconds'])])
