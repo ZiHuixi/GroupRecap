@@ -899,3 +899,24 @@ def test_napcat_launch_requires_explicit_start_request(tmp_path, monkeypatch, al
         response = client.post('/api/napcat/start')
         assert response.status_code == 200 and response.json()['running'] is True
         assert len(starts) == 1
+
+
+def test_atomic_state_retries_transient_windows_sharing_and_cleans_failure(tmp_path,monkeypatch):
+    from app.napcat import runtime
+    target = tmp_path/'state.json'
+    runtime.atomic_json(target,{'stage':'old'})
+    replace = runtime.os.replace
+    attempts = []
+    def transient(source,destination):
+        attempts.append(1)
+        if len(attempts)<3: raise PermissionError('sharing violation')
+        return replace(source,destination)
+    monkeypatch.setattr(runtime.os,'replace',transient)
+    monkeypatch.setattr(runtime.time,'sleep',lambda seconds:None)
+    runtime.atomic_json(target,{'stage':'new'})
+    assert len(attempts)==3 and json.loads(target.read_text())=={'stage':'new'}
+    def blocked(source,destination): raise PermissionError('permanent')
+    monkeypatch.setattr(runtime.os,'replace',blocked)
+    with pytest.raises(PermissionError): runtime.atomic_json(target,{'stage':'failed'})
+    assert json.loads(target.read_text())=={'stage':'new'}
+    assert not list(tmp_path.glob('*.tmp'))

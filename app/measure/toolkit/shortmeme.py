@@ -22,6 +22,7 @@
 """
 
 from __future__ import annotations
+from itertools import repeat
 
 import re
 from collections import Counter, defaultdict
@@ -246,7 +247,9 @@ def _complete_boundaries(items, tokens_per_text, opts, known, *, sender_keys=Non
     message_contexts = defaultdict(Counter)
     context_senders = defaultdict(lambda: defaultdict(set))
     context_links = defaultdict(Counter)
-    for index, tokens in enumerate(tokens_per_text):
+    keys = sender_keys if sender_keys is not None else repeat(None)
+    flags = has_link if has_link is not None else repeat(None)
+    for tokens, sender, linked in zip(tokens_per_text,keys,flags):
         contexts = defaultdict(list)
         positions = _candidate_frames(tokens, opts.max_span_tokens, variant_owner, positions=True)
         accepted = defaultdict(list)
@@ -273,9 +276,9 @@ def _complete_boundaries(items, tokens_per_text, opts, known, *, sender_keys=Non
                 common.append(shortest[:size])
             neighbors[phrase][tuple(common)] += 1
             if sender_keys is not None:
-                context_senders[phrase][tuple(common)].add(sender_keys[index])
+                context_senders[phrase][tuple(common)].add(sender)
             if has_link is not None:
-                context_links[phrase][tuple(common)] += bool(has_link[index])
+                context_links[phrase][tuple(common)] += bool(linked)
     completions = {}
     rejected = set()
     branches = []
@@ -437,7 +440,7 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
     support = workspace.table(vectors=True) if workspace else defaultdict(list)
     counts = defaultdict(Counter)
     frames = defaultdict(Counter)
-    for index, tokens in enumerate(tokens_per_text):
+    for index, (tokens,text) in enumerate(zip(tokens_per_text,texts)):
         matches = _expression_frames(tokens, opts, owners, completions)
         surviving = defaultdict(list)
         covering = defaultdict(list)
@@ -463,7 +466,7 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
                     if not token:
                         virtual += 1
                         continue
-                    low = texts[index].find(token, cursor)
+                    low = text.find(token, cursor)
                     if low < 0:
                         boundaries.clear()
                         break
@@ -474,7 +477,7 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
                 admitted = []
                 for phrase, left, right, _width, low, high in rows:
                     start, end = boundaries.get(low), boundaries.get(high)
-                    if start is not None and end is not None and texts[index][start:end] == phrase:
+                    if start is not None and end is not None and text[start:end] == phrase:
                         admitted.append(dict(text=phrase, span=(start, end), left=left, right=right))
                 if admitted:
                     evidence.setdefault(owner, {})[index] = admitted
@@ -578,10 +581,8 @@ def mine_short_memes(
     workspace = SHORT_WORKSPACE.get()
     message_frames = workspace.table() if workspace else defaultdict(dict)
 
-    for index, tokens in enumerate(tokens_per_text):
-        key = sender_keys[index]
-        link = bool(has_link[index])
-        text = texts[index]
+    for index, (tokens,key,linked,text) in enumerate(zip(tokens_per_text,sender_keys,has_link,texts)):
+        link = bool(linked)
         seen = set()
         for span_text, left, right, span in _candidate_frames(tokens, opts.max_span_tokens, wanted):
             if span_text in seen:

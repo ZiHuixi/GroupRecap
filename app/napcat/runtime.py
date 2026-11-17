@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 
 from .client import Client, ConnectionError
 from .locking import Lease
@@ -55,7 +56,20 @@ def atomic_json(path, value):
         temp.chmod(0o600)
     except OSError:
         pass
-    os.replace(temp, path)
+    try:
+        for attempt in range(8):
+            try:
+                os.replace(temp, path)
+                break
+            except PermissionError:
+                # A concurrent Windows reader or antivirus can briefly hold
+                # the destination without delete sharing. Keep the previous
+                # complete state and retry only this transient replacement.
+                if attempt==7:
+                    raise
+                time.sleep(.01*(attempt+1))
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def sha256(path):

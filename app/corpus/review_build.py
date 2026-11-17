@@ -5,12 +5,15 @@ from collections import defaultdict
 
 from ..view.text_review import candidates
 from ..view.text_review_context import (ReviewSource,_review_pattern,_hits,_NumericPattern,
-    _NormalizedPattern,_ValidatedBodyPattern,_variants,_notify)
+    _NormalizedPattern,_ValidatedBodyPattern,_notify)
 from ..measure.toolkit.matching import PhraseMatcher
 from ..measure.toolkit.word_keys import word_key
 from ..measure.toolkit.memes import clean_text,normalize_text
+from .evidence import bulk_review
+from .review_plan import ReviewPlan
 
 
+@bulk_review
 def build_review(snapshot,export,identity,*,should_stop=None,progress=None):
     source = ReviewSource(export,snapshot['provenance']['inputSettings'],identity=identity,
         should_stop=should_stop)
@@ -19,6 +22,7 @@ def build_review(snapshot,export,identity,*,should_stop=None,progress=None):
         return
     source.private_roster(snapshot['roster'])
     catalog = candidates(snapshot)
+    prepared = ReviewPlan(snapshot)
     from .report_evidence import save_pattern
     plans,raw,normalized = {},defaultdict(set),defaultdict(set)
     patterns = []
@@ -27,7 +31,7 @@ def build_review(snapshot,export,identity,*,should_stop=None,progress=None):
         for variant in row.get('variants',()) if isinstance(variant,dict) and isinstance(variant.get('text'),str))
     for domain,word in sorted(targets):
         for variant_only in (False,True) if domain == 'meme' else (False,):
-            pattern,scope = _review_pattern(snapshot,source,word,domain,variant_only)
+            pattern,scope = _review_pattern(snapshot,source,word,domain,variant_only,prepared=prepared)
             patterns.append((domain,word,variant_only,pattern,scope))
             key = store.key(pattern.pattern)
             if key in plans or store.get(pattern.pattern) is not None:
@@ -38,9 +42,9 @@ def build_review(snapshot,export,identity,*,should_stop=None,progress=None):
             if isinstance(pattern,_ValidatedBodyPattern):
                 terms = pattern.terms
             elif isinstance(pattern,_NormalizedPattern):
-                terms = {word,*_variants(snapshot,word)}
+                terms = {word,*prepared.variants.get(word,())}
             else:
-                terms = {word,*(_variants(snapshot,word) if domain == 'meme' else ())}
+                terms = {word,*(prepared.variants.get(word,()) if domain == 'meme' else ())}
                 if domain == 'word':
                     terms.update(alias for alias,target in source.preprocessing.input_settings.get('mergedWords',{}).items()
                         if word_key(target) == word_key(word))
