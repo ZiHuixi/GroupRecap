@@ -1,4 +1,6 @@
 import json
+import os
+import time
 
 import pytest
 
@@ -93,3 +95,18 @@ def test_roster_records_each_call_once(tmp_path):
         assert len(session.roster()) == 1
     calls = [row for row in events(path) if row['event']=='end' and row['name']=='roster']
     assert len(calls) == 1
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='Windows process diagnostic handle')
+def test_live_monitor_ignores_a_pid_reused_after_the_log_started():
+    from tools.analysis_performance import live_process
+    assert live_process(os.getpid(), time.time())['processAlive'] is True
+    assert live_process(os.getpid(), 0)['processAlive'] is False
+
+
+def test_dead_worker_does_not_accumulate_fictitious_runtime(monkeypatch):
+    from tools.analysis_performance import Timings
+    monkeypatch.setattr('tools.analysis_performance.live_process', lambda *args: {'processAlive': False})
+    timings = Timings()
+    timings.started, timings.elapsed, timings.pid = time.time()-3600, 42, 123
+    assert timings.summary()['elapsed'] == 42
