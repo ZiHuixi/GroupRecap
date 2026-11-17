@@ -93,6 +93,57 @@ class MessageSequence(Sequence):
     def id_positions(self, *, first=False):
         return IdPositions(self, first=first)
 
+    def identity_references(self):
+        """Three-pass identity input without decoding bodies or media details.
+
+        Preserve sender-first ordering and every event endpoint occurrence: both
+        majority ties and display-name/title choices depend on that order.
+        """
+        from ..ingest.models import SenderRef
+        from ..measure.artifacts import CURRENT_BUILD
+
+        senders, sender_bytes = OrderedDict(), 0
+
+        def sender(key, value):
+            nonlocal sender_bytes
+            if key in senders:
+                senders.move_to_end(key)
+                return senders[key][0]
+            result = SenderRef(**json.loads(value))
+            charge = len(value.encode('utf-8'))*4+512
+            if charge <= 2*1024*1024:
+                while senders and sender_bytes+charge > 2*1024*1024:
+                    _, (_, removed) = senders.popitem(last=False)
+                    sender_bytes -= removed
+                senders[key] = result, charge
+                sender_bytes += charge
+            return result
+
+        table = 'scoped_messages' if self.scope_column == 'scope_id' else 'dataset_messages'
+        source = f' FROM {table} d JOIN message_versions v ON v.mvid=d.mvid'
+        queries = (
+            ('SELECT d.ordinal,s.sender_id,s.value AS value'+source+' JOIN senders s ON s.sender_id=v.sender_id', True),
+            ("SELECT d.ordinal,json_extract(v.detail,'$.joined_members') AS value"+source, False),
+        )
+        with Corpus(self.path, readonly=True) as store:
+            for query, count_sender in queries:
+                after = -1
+                while True:
+                    build = CURRENT_BUILD.get()
+                    if (self.should_stop and self.should_stop()) or (build and build[0].should_stop()):
+                        raise InterruptedError()
+                    rows = store.db.execute(query + f' WHERE d.{self.scope_column}=? AND d.ordinal>? ORDER BY d.ordinal LIMIT 256',
+                        (self.scope_id, after)).fetchall()
+                    if not rows:
+                        break
+                    for row in rows:
+                        after = row['ordinal']
+                        if count_sender:
+                            yield sender(row['sender_id'], row['value']), True
+                        else:
+                            for target in json.loads(row['value'] or '[]'):
+                                yield SenderRef(**target), False
+
     def select(self, signature, build, *, metadata=None):
         """Persist a lazy filter's integer membership; never collect message objects.
 

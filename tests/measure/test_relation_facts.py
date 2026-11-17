@@ -9,8 +9,37 @@ from app.ingest.qce import load_export
 from app.measure import runtime
 from app.measure.analysis import AnalysisSession
 from app.measure.context import InsightContext
+from app.measure.datasets.relations import RelationDataset
 from app.view.blocks import blocks
 from tests._helpers import msg, user, text_element, at_element, write_export
+
+
+def test_neighbours_questions_and_mentions_need_no_random_message_pages(tmp_path):
+    rows = [
+        msg(msg_id='a', seq=1, ts=1793080800000, sender=user('10001', '甲'),
+            elements=[text_element('有人吗？'), at_element('10002', '乙')]),
+        msg(msg_id='b', seq=2, ts=1793080830000, sender=user('10002', '乙'),
+            elements=[text_element('在'), at_element('10001', '甲')]),
+        msg(msg_id='c', seq=3, ts=1793080920000, sender=user('10001', '甲'),
+            elements=[text_element('谢谢'), at_element('10002', '乙')]),
+    ]
+    messages = load_export(str(write_export(tmp_path, rows))).messages
+
+    class SequentialOnly:
+        def __len__(self):
+            return len(messages)
+
+        def __iter__(self):
+            return iter(messages)
+
+        def __getitem__(self, index):
+            raise AssertionError('A neighbour lookup must not decode a corpus page')
+
+    actual = RelationDataset.build(SequentialOnly(), build_identity_index(messages), ())
+    assert tuple(actual.answer_delays) == (30.0,)
+    assert tuple(actual.adjacent) == (('10001', '10002', 30000), ('10002', '10001', 90000))
+    assert tuple(actual.ignored_gaps['10002']) == (30.0, -1.0)
+    assert tuple(actual.ignored_gaps['10001']) == (90.0,)
 
 def test_relation_pairs_and_shared_targets_are_complete_before_view_selection(tmp_path, monkeypatch):
 

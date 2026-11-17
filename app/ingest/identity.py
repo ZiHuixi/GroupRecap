@@ -154,18 +154,20 @@ class IdentityIndex:
         return "1" + key
 
 
-def build_identity_index(messages: Sequence[NormalizedMessage]) -> IdentityIndex:
-    """三遍扫描完成归并，见模块 docstring。"""
+def build_identity_index(messages: Sequence[NormalizedMessage], *, references=None) -> IdentityIndex:
+    """三遍扫描完成归并；references 可提供可重复调用的 (SenderRef, 是否发言) 流工厂。"""
 
     # Structured event endpoints include members who never spoke. They belong
     # to the identity universe, but must not inflate any sender message count.
-    def refs():
+    def message_refs():
         # Preserve the original ordering: all senders, then event endpoints.
         for message in messages:
             yield message.sender, True
         for message in messages:
             for target in message.joined_members:
                 yield target, False
+
+    refs = references if references is not None else message_refs
 
     # ---- pass 1: uid -> 真实 uin（取出现次数最多的那个） ----
     uid_uin_counter: Dict[str, Counter] = defaultdict(Counter)

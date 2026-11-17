@@ -248,3 +248,61 @@ def test_native_reply_lookup_uses_message_version_and_scope_indexes(store):
             assert 'message_version_ids' in details
         finally:
             positions.close()
+
+
+def test_identity_projection_preserves_every_reference_and_three_pass_order(tmp_path, monkeypatch):
+    from app.corpus.import_qce import import_qce
+    from app.ingest.identity import build_identity_index
+    from tests._helpers import msg, user, text_element, image_element, write_export
+    rows = []
+    for i in range(620):
+        # UID majorities, first-seen ties, ambiguous names, private remarks and
+        # equally frequent titles must all resolve exactly as the full decoder.
+        sender = user(str(10000+i%4), '私有备注' if i%5 else '同名', uid='u_'+str(i%3),
+            group_card='群名片'+str(i%6), nickname='昵称'+str(i%2), remark='私有备注',
+            title='头衔'+str(i%2))
+        if i%7 == 0:
+            sender['uin'] = '0'
+        if i%11 == 0:
+            sender = {'name': '同名'}
+        elements = [text_element('合成正文'+str(i)), image_element()]
+        if i%19 == 0:
+            elements.append({'type': 'system', 'data': {'items': [
+                {'type': 'qq', 'uin': '20000', 'uid': 'u_event', 'text': '仅事件成员'},
+                {'type': 'nor', 'text': '加入了本群'}]}})
+        rows.append(msg(msg_id=str(i), seq=i, ts=1793080800000+i,
+            sender=sender, elements=elements))
+    export = import_qce(tmp_path/'napcat', write_export(tmp_path, rows), 'identity-projection')
+    sequence = export.messages
+    selected = sequence.select('identity-subset', lambda: (m for m in sequence if m.index%3))
+    cases = []
+    for messages in (sequence, selected):
+        full = list(messages)
+        refs = [(m.sender, True) for m in full]+[(ref, False) for m in full for ref in m.joined_members]
+        assert any(not count for _, count in refs)
+        cases.append((messages, refs, build_identity_index(full)))
+
+    def forbidden(*args):
+        raise AssertionError('Identity must not decode full messages')
+    monkeypatch.setattr('app.corpus.snapshot.decode_message', forbidden)
+    for messages, refs, expected in cases:
+        assert list(messages.identity_references()) == refs
+        assert build_identity_index(messages, references=messages.identity_references) == expected
+        assert expected.senders['20000'].message_count == 0
+    sequence.should_stop = lambda: True
+    with pytest.raises(InterruptedError):
+        next(sequence.identity_references())
+
+
+def test_identity_projection_reads_the_frozen_sender_version(store):
+    from app.ingest.identity import build_identity_index
+    record = raw(1)
+    record['sendNickName'] = '旧昵称'
+    store.ingest([record]); store.project()
+    old = MessageSequence(store.path, store.freeze(0, 2**53))
+    expected = build_identity_index(list(old))
+    record = dict(record, sendNickName='新昵称')
+    store.ingest([record]); store.project()
+    assert build_identity_index(old, references=old.identity_references) == expected
+    new = MessageSequence(store.path, store.freeze(0, 2**53))
+    assert build_identity_index(new, references=new.identity_references) == build_identity_index(list(new))

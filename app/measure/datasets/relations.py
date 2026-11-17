@@ -49,8 +49,15 @@ class RelationDataset:
     @spooled
     def build(cls, messages, identity, events):
         interned = {key:key for key in identity.senders}
-        keys = [interned.setdefault(key,key)
-                for key in (identity.key_of(message.sender) for message in messages)]
+        keys, stamps, questions = [], array('q'), bytearray()
+        # Repeated timestamp/question point reads used to decode whole corpus
+        # pages, including unrelated media. These immutable columns cost 9 bytes
+        # per message and serve all neighbours, reply targets and mention gaps.
+        for message in messages:
+            key = identity.key_of(message.sender)
+            keys.append(interned.setdefault(key,key))
+            stamps.append(message.timestamp_ms)
+            questions.append(is_question(message.text))
         if hasattr(messages, "id_positions"):
             from ..artifacts import close_after_build
             ids = close_after_build(messages.id_positions(first=True))
@@ -86,17 +93,17 @@ class RelationDataset:
                     first = index
         for index, message in enumerate(messages):
             pid, ts = keys[index], message.timestamp_ms
-            if is_question(message.text):
+            if questions[index]:
                 question_count[pid] += 1
                 if len(question_examples[pid]) < 3:
                     question_examples[pid].append(message.text[:600])
                 later = next_other[index]
-                if later >= 0 and messages[later].timestamp_ms - ts <= 600000:
-                    answer_delays.append((messages[later].timestamp_ms - ts) / 1000)
+                if later >= 0 and stamps[later] - ts <= 600000:
+                    answer_delays.append((stamps[later] - ts) / 1000)
             if pid:
                 count[pid] += 1
             if index and keys[index - 1] and pid and keys[index - 1] != pid:
-                adjacent.append((keys[index - 1], pid, ts - messages[index - 1].timestamp_ms))
+                adjacent.append((keys[index - 1], pid, ts - stamps[index - 1]))
             reply = message.reply_to
             target, ref = "", None
             if reply:
@@ -121,13 +128,13 @@ class RelationDataset:
                     self_reply[pid] += 1
                 if ref is not None:
                     source = keys[ref]
-                    gap = (ts - messages[ref].timestamp_ms) / 1000
+                    gap = (ts - stamps[ref]) / 1000
                     if ref < index and source and pid and source != pid and 0 < gap <= 86400:
                         reply_samples[pid, source].append(gap)
-                    if source and pid and source != pid and is_question(messages[ref].text):
+                    if source and pid and source != pid and questions[ref]:
                         qa[source, pid] += 1
-                    if ref < index and ts > messages[ref].timestamp_ms:
-                        days = (ts - messages[ref].timestamp_ms) / 86400000
+                    if ref < index and ts > stamps[ref]:
+                        days = (ts - stamps[ref]) / 86400000
                         # A bounded heap keeps the longest references, not every message body.
                         import heapq
                         heapq.heappush(necro_records, (days, index, ref))
@@ -159,9 +166,9 @@ class RelationDataset:
                 later = positions.get(target, ())
                 pos = bisect_right(later, index)
                 ignored_gaps[target].append(
-                    (messages[later[pos]].timestamp_ms - ts) / 1000
+                    (stamps[later[pos]] - ts) / 1000
                     if pos < len(later)
-                    else -(messages[-1].timestamp_ms - ts) / 1000 - 1
+                    else -(stamps[-1] - ts) / 1000 - 1
                 )
         interactions, interaction_sent, interaction_received, verbs = (Counter() for _ in range(4))
         personal_verbs = defaultdict(Counter)
@@ -209,7 +216,7 @@ class RelationDataset:
                     n,
                     keys[ref],
                     keys[index],
-                    messages[ref].timestamp_ms,
+                    stamps[ref],
                     messages[ref].text,
                 )
                 if ref >= 0
@@ -251,7 +258,7 @@ class RelationDataset:
                     reply_references,
                     chain_targets,
                     tuple(dict(value=round(days, 2), pid=keys[index], sourcePid=keys[ref],
-                               ts=messages[ref].timestamp_ms, end_ts=messages[index].timestamp_ms,
+                               ts=stamps[ref], end_ts=stamps[index],
                                text="原消息：" + messages[ref].text[:600] + "\n引用回复：" + messages[index].text[:600])
                           for days, index, ref in sorted(necro_records, reverse=True)),
                     question_examples,
