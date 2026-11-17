@@ -226,6 +226,11 @@ class MetricStore:
         self.budget = 128*1024*1024
 
     def evaluate(self, context, metric_id, arguments):
+        from ..infra.performance import span
+        with span('metric', metric_id) as measurement:
+            return self._evaluate(context, metric_id, arguments, measurement)
+
+    def _evaluate(self, context, metric_id, arguments, measurement):
         decl = METRICS[metric_id]
         if set(arguments) != set(decl.parameters):
             raise ValueError("Metric argument mismatch")
@@ -234,6 +239,7 @@ class MetricStore:
         )
         source_identity = getattr(context,'source_signatures',{}).get(decl.dataset)
         key = (metric_id, decl.computeRevision, source_identity or id(dataset), fingerprint(arguments))
+        measurement['cache'] = 'memory'
         if key not in self.cache:
             if metric_id not in METRIC_EVALUATORS:
                 raise ValueError("Metric implementation unavailable: " + metric_id)
@@ -242,7 +248,9 @@ class MetricStore:
             stored = artifacts.load(signature) if artifacts else None
             if stored is not None:
                 value,charge = stored
+                measurement['cache'] = 'disk'
             else:
+                measurement['cache'] = 'build'
                 from .artifacts import CURRENT_BUILD
                 token = CURRENT_BUILD.set((artifacts,signature) if artifacts else None)
                 if artifacts:

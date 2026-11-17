@@ -23,6 +23,7 @@ from .datasets.language import LanguageDataset
 from .datasets.relations import RelationDataset
 from .engine import SourceGraph
 from .metrics import MetricStore
+from ..infra.performance import timed
 from .toolkit.chains import CollapseOptions, collapse_repeats
 from .toolkit.memes import MemeOptions, build_stage1, mine_memes_cached
 from .toolkit.repeat import RepeatOptions, detect_repeats
@@ -72,6 +73,7 @@ class Mining:
 
 
 class Preprocessing:
+    @timed('pipeline', 'preprocessing.init')
     def __init__(self, export, identity, *, resources=None, input_settings=None):
         self.export, self.identity = export, identity
         self.input_settings = normalize_input_settings(input_settings)
@@ -228,6 +230,7 @@ class Preprocessing:
             spans.append(protected)
         return spans
 
+    @timed('pipeline', 'messages.select')
     def messages(self, parents, values):
         if self._messages is not None:
             return self._messages
@@ -543,6 +546,7 @@ class Preprocessing:
         suppressed = set(self.input_settings.get("excludedWords", ())) | self._forced_split_words
         return [row.as_dict() for row in result.suggested if row.ab not in suppressed]
 
+    @timed('pipeline', 'members.scope')
     def member_scope(self):
         """One report-wide participant universe, including visible event endpoints."""
         if self._member_scope is not None:

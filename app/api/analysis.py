@@ -29,6 +29,7 @@ from ..declare.privacy import schemas_for_analysis
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.sources import effective_keys
 from ..infra import analysis_store, asset_store, plan_store
+from ..infra.performance import timed, span
 from ..ingest.bundle import MAX_INPUT_BYTES, safe_relative, export_source, merge_exports
 from ..ingest.privacy import PrivacyPolicy, build_alias_map
 from ..ingest.analysis_privacy import apply_analysis_privacy
@@ -220,6 +221,7 @@ def _session(request, snapshot, settings_changes=None):
     return session
 
 
+@timed('pipeline', 'session.open')
 def _corpus_session(root, reference, settings):
     from ..corpus.snapshot import open_export
     export = open_export(root,reference)
@@ -248,6 +250,7 @@ def _compute_publish(request, session, analysis_id, **kwargs):
         raise
 
 
+@timed('pipeline', 'compute_publish')
 def _calculate_publish(request, session, analysis_id, *, previous=None, changes=None, item_ids=None, upload_id=None, policy=None, progress=None, should_stop=None, avatar_source="none"):
     if previous is None:
         # Local vocabulary seeds each new analysis. It becomes an explicit
@@ -271,7 +274,8 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
     if reference:
         snapshot['provenance']['dataset'] = reference
         from ..corpus.review_build import build_review
-        build_review(snapshot,session.export,session.identity,should_stop=should_stop)
+        with span('pipeline', 'review.build'):
+            build_review(snapshot,session.export,session.identity,should_stop=should_stop)
     policy = policy or PrivacyPolicy.from_mode("private")
     if not policy.hides("avatar") and "avatar" not in (previous or {}).get("privacy", {}).get("hide", []):
         if previous is not None:
@@ -297,12 +301,15 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
                     asset = bundle.assets.get(row["address"])
                     if asset:
                         row["avatarRef"] = asset_store.publish(request.app.state.paths.assets, analysis_id, asset.payload)
-    published = apply_analysis_privacy(snapshot, policy, schemas_for_analysis(snapshot))
+    with span('pipeline', 'privacy.project'):
+        published = apply_analysis_privacy(snapshot, policy, schemas_for_analysis(snapshot))
     if reference:
         from ..corpus.evidence import EvidenceStore
         from ..corpus.report_evidence import publish_projection
-        publish_projection(EvidenceStore(session.preprocessing.messages({},{}).kept,session.preprocessing.input_settings),snapshot,published)
-    validate_analysis(published)
+        with span('pipeline', 'review.project'):
+            publish_projection(EvidenceStore(session.preprocessing.messages({},{}).kept,session.preprocessing.input_settings),snapshot,published)
+    with span('pipeline', 'report.validate'):
+        validate_analysis(published)
     # Keep only settings omitted from the public artifact, in a local table.
     # This is not another copy of the facts or their views.
     config = {}
@@ -318,9 +325,10 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
     try:
         if should_stop and should_stop():
             raise InterruptedError("Analysis cancelled")
-        target = analysis_store.publish(request.app.state.paths.analyses, published)
-        stat = target.stat()
-        request.app.state.db.save_review_header(analysis_id,(stat.st_mtime_ns,stat.st_ctime_ns,stat.st_size),_review_header(published))
+        with span('pipeline', 'report.publish'):
+            target = analysis_store.publish(request.app.state.paths.analyses, published)
+            stat = target.stat()
+            request.app.state.db.save_review_header(analysis_id,(stat.st_mtime_ns,stat.st_ctime_ns,stat.st_size),_review_header(published))
     except Exception:
         if target is not None:
             target.unlink(missing_ok=True)

@@ -5,6 +5,8 @@ from ..declare.analysis import validate_analysis, fingerprint
 from .engine import Engine
 from .preprocess import Preprocessing
 from .runtime import computations
+from ..infra.performance import timed
+from ..infra.performance import timed
 
 
 # Every source that directly reads a correction must declare it here. Other
@@ -47,6 +49,8 @@ class AnalysisSession:
                             "scope": {key: value for key, value in self.preprocessing.input_settings.items()
                                       if key not in CORRECTION_SETTINGS}})
 
+    @timed('pipeline', 'roster')
+    @timed('pipeline', 'roster')
     def roster(self):
         from collections import Counter
         messages = self.preprocessing.messages({}, {}).kept
@@ -56,6 +60,7 @@ class AnalysisSession:
                    "aliases": list(sender.aliases), "messages": counts.get(key, 0)}
                   for key, sender in identity.senders.items()]
 
+    @timed('pipeline', 'analysis')
     def run(self, analysis_id, *, previous=None, changes=None, item_ids=None, progress=None, should_stop=None):
         messages = self.preprocessing.messages({}, {}).kept
         roster = self.roster()
