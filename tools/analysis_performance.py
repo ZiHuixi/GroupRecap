@@ -53,6 +53,7 @@ class Timings:
         self.active, self.groups, self.peak = {}, defaultdict(lambda: dict(calls=0, seconds=0., selfSeconds=0., cpuSeconds=0., selfCpuSeconds=0.)), {}
         self.stopped, self.outcome, self.truncated, self.elapsed = False, None, False, 0.
         self.started, self.pid = None, None
+        self.tree_cpu_offset = 0.
 
     def read(self, path):
         if not path.exists():
@@ -90,11 +91,18 @@ class Timings:
                     self.truncated = True
                 for key, amount in value.get('memory', {}).items():
                     self.peak[key] = max(self.peak.get(key, 0), amount)
+                snapshot = value.get('memory', {})
+                if 'treeCpuSeconds' in snapshot and 'rootCpuSeconds' in snapshot:
+                    self.tree_cpu_offset = max(self.tree_cpu_offset,
+                        snapshot['treeCpuSeconds'] - snapshot['rootCpuSeconds'])
 
     def summary(self):
         process = live_process(self.pid, self.started)
         live = self.started and not self.stopped and process.get('processAlive') is not False
         elapsed = max(self.elapsed, time.time()-self.started) if live else self.elapsed
+        if 'treeCpuSeconds' in self.peak:
+            process['treeCpuSeconds'] = max(self.peak['treeCpuSeconds'],
+                process.get('liveCpuSeconds', 0.)+self.tree_cpu_offset) if live else self.peak['treeCpuSeconds']
         return dict(elapsed=elapsed, lastEventElapsed=self.elapsed, stopped=self.stopped, outcome=self.outcome,
                     truncated=self.truncated, memory=self.peak,
                     **process,
@@ -114,9 +122,10 @@ def main():
         value = timings.summary()
         if args.watch:
             active = value['active'][-1] if value['active'] else {}
-            peak = max(value['memory'].get('peakCommitBytes', 0), value.get('liveMemory', {}).get('peakCommitBytes', 0))
+            peak = max(value['memory'].get('treePeakCommitBytes', 0), value['memory'].get('peakCommitBytes', 0), value.get('liveMemory', {}).get('peakCommitBytes', 0))
             status = value['outcome'] or ('进程已退出，缺少完成标记' if value.get('processAlive') is False else '运行中')
-            cpu = f" | 累计 CPU {value['liveCpuSeconds']:.1f} 秒" if 'liveCpuSeconds' in value else ''
+            cpu_seconds = value.get('treeCpuSeconds', value.get('liveCpuSeconds'))
+            cpu = f" | 累计 CPU {cpu_seconds:.1f} 秒" if cpu_seconds is not None else ''
             print(time.strftime('[%H:%M:%S]')+f" {status} | {active.get('kind','')}.{active.get('name','等待阶段')}"
                   +f" | 已运行 {value['elapsed']/60:.1f} 分钟 | 峰值提交 {peak/1024**3:.2f} GiB"+cpu, flush=True)
         else:

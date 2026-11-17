@@ -36,6 +36,7 @@ class Job:
     cancel_flag: threading.Event = field(default_factory=threading.Event, repr=False)
     #: 已经确认停下（线程走完了取消分支）。取消请求刚发出时这里是 False。
     cancelled: bool = False
+    cleanup_pending: bool = False
     def request_cancel(self) -> None:
         self.cancel_flag.set()
         if self.persist:
@@ -86,6 +87,8 @@ class Job:
         }
         if self.error:
             data["error"] = self.error
+        if self.cleanup_pending:
+            data['cleanupPending'] = True
         if self.cancelled or self.cancelling:
             data["cancelled"] = self.cancelled
             data["cancelling"] = self.cancelling

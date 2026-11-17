@@ -274,8 +274,18 @@ def cooccurrence(dataset, *, frequencies, top):
             if pid:
                 yield pid,tuple(sorted(canonical))
     with weighted_personal_rows(personal_rows()) as grouped, personal_pair_counts() as personal:
-        for pid,words,weight in grouped:
-            personal.update_tokens(pid,words,weight)
+        from ..infra.analysis_execution import counting_workers
+        from .artifacts import CURRENT_BUILD
+        workers = counting_workers() if CURRENT_BUILD.get() and len(dataset.rows) >= 20000 else 1
+        if workers > 1:
+            from .datasets.pair_parallel import populate_parallel
+            from ..infra.performance import span
+            from dataclasses import asdict
+            with span('parallel', 'personal_pairs') as attributes:
+                attributes.update(asdict(populate_parallel(personal,grouped,workers)))
+        else:
+            for pid,words,weight in grouped:
+                personal.update_tokens(pid,words,weight)
         personal = personal.freeze(label)
     readings = {
         pair: (count, math.log2(count * total / (occurrences[pair[0]] * occurrences[pair[1]])))

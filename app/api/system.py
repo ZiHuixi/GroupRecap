@@ -197,6 +197,24 @@ def get_param_schema(request: Request):
             "values": {spec.key: saved.get(spec.key, spec.as_dict()["default"]) for spec in specs},
             "total": len(specs)}
 
+
+@router.get('/settings/analysis-execution')
+def get_analysis_execution(request: Request):
+    from ..infra.analysis_execution import SETTING_KEY, MEMORY_BYTES, normalize_execution
+    return dict(**normalize_execution(_database(request).get_setting(SETTING_KEY)),
+                memoryLimitBytes=MEMORY_BYTES)
+
+
+@router.put('/settings/analysis-execution')
+async def save_analysis_execution(request: Request):
+    from ..infra.analysis_execution import SETTING_KEY, MEMORY_BYTES, normalize_execution
+    try:
+        value = normalize_execution(await _json_body(request))
+    except ValueError as error:
+        raise _bad(str(error)) from None
+    _database(request).set_setting(SETTING_KEY,value)
+    return dict(**value,memoryLimitBytes=MEMORY_BYTES)
+
 @router.post("/params/defaults")
 async def save_param_defaults(request: Request):
     body = await _json_body(request)
