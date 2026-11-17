@@ -29,7 +29,7 @@ from dataclasses import dataclass, field, replace
 from typing import Dict, List, Mapping, Optional, Sequence
 
 from app.measure.toolkit.segment import is_junk_token
-from ..datasets.frozen import freeze_pairs
+from ..datasets.frozen import freeze_pairs,freeze_positions
 
 #: 数字串：两位以上连续数字。单个数字（「1」「2」这种楼层号/序号）不要。
 NUMERIC_RE = re.compile(r"[0-9]{2,}")
@@ -745,7 +745,7 @@ def mine_short_memes(
         candidate_usage=usage or {item.text: dict(Counter(
             sender_keys[index] for index in independent_support[item.text])) for item in items},
         temporal_evidence=temporal,
-        _candidate_evidence=freeze_pairs((name,freeze_pairs(positions.items())) for name,positions in admitted_evidence.items() if name in kept),
+        _candidate_evidence=freeze_pairs((name,freeze_positions(positions.items())) for name,positions in admitted_evidence.items() if name in kept),
         _source_documents=freeze_pairs((index,dict(message=index, body=text, sender=sender_keys[index],
                                       ts=timestamps_per_text[index] if timestamps_per_text is not None else 0,
                                       link=bool(has_link[index])))

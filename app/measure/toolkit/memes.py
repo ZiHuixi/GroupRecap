@@ -682,6 +682,8 @@ def _expression_ownership_impl(docs, collected, opt, family_documents, family_ca
         if shared_trunk:
             positions = original
         if len(positions) >= opt.min_count:
+            from ..datasets.frozen import freeze_positions
+            positions = freeze_positions(positions.items())
             support = _support_from_positions(docs, text, positions)
             support["shared_trunk"] = shared_trunk
             from ..artifacts import CURRENT_BUILD
@@ -1226,7 +1228,7 @@ def _run_stage2(
         "families": [{k: v for k, v in row.items() if not k.startswith("_")}
                      for row in family_documents],
     }
-    from ..datasets.frozen import freeze_pairs
+    from ..datasets.frozen import freeze_pairs,freeze_positions
     return MemeResult(
         candidates=kept if retain_all else kept[: opt.top_n * 5],
         suppressed=suppressed if retain_all else suppressed[:80],
@@ -1239,7 +1241,7 @@ def _run_stage2(
         family_documents=family_documents,
         family_options=opt,
         family_records=family_documents,
-        _candidate_evidence=freeze_pairs((text,freeze_pairs((docs[index].source_index,tuple(spans))
+        _candidate_evidence=freeze_pairs((text,freeze_positions((docs[index].source_index,tuple(spans))
                                    for index,spans in entry['positions'].items()
                                    if docs[index].source_index is not None))
                              for text,entry in collected.items()),

@@ -20,7 +20,22 @@ def main():
     parser.add_argument('--dataset-id')
     parser.add_argument('--evidence',action='store_true')
     parser.add_argument('--profile',action='store_true')
+    parser.add_argument('--trace-interval',type=float,default=0,
+                        help='Print Python frame locations only; never message values')
     args = parser.parse_args()
+    if args.trace_interval>0:
+        import threading
+        main_thread = threading.get_ident()
+        def trace_locations():
+            while True:
+                time.sleep(args.trace_interval)
+                frame = sys._current_frames().get(main_thread)
+                frames = []
+                while frame is not None:
+                    frames.append([frame.f_code.co_filename,frame.f_lineno,frame.f_code.co_name])
+                    frame = frame.f_back
+                print(json.dumps(dict(pythonFrames=frames[:12])),flush=True)
+        threading.Thread(target=trace_locations,daemon=True).start()
     path = next(args.root.glob('corpora/*/corpus.sqlite3'))
     with Corpus(path,readonly=True) as corpus:
         reference = corpus.dataset(args.dataset_id or corpus.db.execute('SELECT dataset_id FROM datasets ORDER BY created DESC LIMIT 1').fetchone()[0]).as_dict()

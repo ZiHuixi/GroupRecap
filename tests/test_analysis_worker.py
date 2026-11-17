@@ -96,3 +96,23 @@ def test_input_reference_lock_is_reentrant_and_serializes_another_app(tmp_path):
             assert not acquired.wait(.1)
     thread.join(timeout=2)
     assert acquired.is_set()
+def test_queue_budget_is_shared_by_instances_started_before_submission(tmp_path):
+    import pytest
+    paths,db,dataset = setup_store(tmp_path)
+    first = AnalysisSupervisor(paths,db,JobRegistry())
+    second = AnalysisSupervisor(paths,db,JobRegistry())
+    first.semaphore.acquire()
+    queued = []
+    try:
+        for index in range(8):
+            ident = 'shared-queue-'+str(index)
+            queued.append(ident)
+            first.submit(dict(operation='native',analysisId=ident,dataset=dataset.as_dict(),settings={},privacy={'mode':'private'}))
+        with pytest.raises(ValueError,match='队列已满'):
+            second.submit(dict(operation='native',analysisId='overflow',dataset=dataset.as_dict(),settings={},privacy={'mode':'private'}))
+    finally:
+        for ident in queued:
+            first.cancel(ident)
+        first.semaphore.release()
+        first.close()
+        second.close()

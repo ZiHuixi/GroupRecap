@@ -150,7 +150,9 @@ class ArtifactPickler(pickle.Pickler):
 
     def persistent_id(self,value):
         from ..corpus.snapshot import MessageSequence,ScopedMessageSequence
-        if isinstance(value,(PagedSequence,PagedMapping)):
+        if isinstance(value,(PagedSequence,PagedMapping,IndexedMapping)):
+            if isinstance(value,IndexedMapping):
+                return ('positions',os.path.relpath(value.path,self.root),value.namespace)
             if isinstance(value,PagedMapping):
                 return ('mapping',os.path.relpath(value.path,self.root))
             return ('rows',os.path.relpath(value.path,self.root))
@@ -177,6 +179,8 @@ class ArtifactUnpickler(pickle.Unpickler):
             return PagedSequence(path)
         if kind == 'mapping':
             return PagedMapping(path)
+        if kind == 'positions':
+            return IndexedMapping(path,args[0])
         if kind == 'messages':
             dataset,scope = args
             return MessageSequence(path,dataset) if scope is None else ScopedMessageSequence(path,dataset,scope)
@@ -322,6 +326,39 @@ class PagedMapping(Mapping):
         return (value for key,value in self.items())
 
 
+class IndexedMapping(Mapping):
+    """Integer evidence namespaces share one file instead of thousands of DBs."""
+    def __init__(self,path,namespace):
+        self.path,self.namespace = Path(path),namespace
+        stat = self.path.stat()
+        self.revision = str(self.path.resolve()),stat.st_mtime_ns,stat.st_size,namespace
+        with _artifact_db(self.path) as db:
+            row = db.execute('SELECT length FROM namespaces WHERE namespace=?',(namespace,)).fetchone()
+            if row is None: raise ArtifactCorruption('缺少完整证据命名空间')
+            self.length = row[0]
+    def __len__(self): return self.length
+    def __iter__(self): return (key for key,value in self.items())
+    def __getitem__(self,key):
+        row = _query_one(self.revision,'SELECT value FROM positions WHERE namespace=? AND position=?',(self.namespace,key))
+        if row is None: raise KeyError(key)
+        try:
+            return _unpack(row[0],self.path.parent)
+        except ArtifactCorruption:
+            close_readers(self.path)
+            self.path.unlink(missing_ok=True)
+            raise
+    def items(self):
+        after = -1
+        with _artifact_db(self.path) as db:
+            while True:
+                rows = db.execute('SELECT position,value FROM positions WHERE namespace=? AND position>? ORDER BY position LIMIT 256',
+                    (self.namespace,after)).fetchall()
+                if not rows: return
+                for key,value in rows:
+                    after = key
+                    yield key,_unpack(value,self.path.parent)
+
+
 class ArtifactStore:
     def __init__(self,root,*,should_stop=lambda:False):
         self.root = Path(root)
@@ -464,3 +501,36 @@ class ArtifactStore:
             return PagedMapping(target)
         finally:
             temporary.unlink(missing_ok=True)
+
+    def positions(self,signature,values):
+        self.freeze_counter += 1
+        namespace = self.freeze_counter
+        target = self.root/(self.key(signature,'integer-evidence')+'.positions.sqlite3')
+        self.check_space()
+        db = sqlite3.connect(target)
+        try:
+            db.executescript('''PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA cache_size=-16384;
+                CREATE TABLE IF NOT EXISTS positions(namespace INTEGER,position INTEGER,value BLOB,
+                    PRIMARY KEY(namespace,position)) WITHOUT ROWID;
+                CREATE TABLE IF NOT EXISTS namespaces(namespace INTEGER PRIMARY KEY,length INTEGER);''')
+            db.execute('DELETE FROM positions WHERE namespace=?',(namespace,))
+            db.execute('DELETE FROM namespaces WHERE namespace=?',(namespace,))
+            compressor = zstandard.ZstdCompressor(level=3,write_checksum=True)
+            count = 0
+            from .datasets.frozen import freeze
+            for key,value in values:
+                if type(key) is not int or key<0:
+                    raise ValueError('证据索引必须使用非负整数消息位置')
+                buffer = io.BytesIO()
+                ArtifactPickler(buffer,self.root).dump(freeze(value))
+                db.execute('INSERT INTO positions VALUES(?,?,?)',(namespace,key,compressor.compress(buffer.getvalue())))
+                count += 1
+                if count%256==0:
+                    db.commit()
+                    self.check_space()
+                    if self.should_stop(): raise InterruptedError()
+            db.execute('INSERT INTO namespaces VALUES(?,?)',(namespace,count))
+            db.commit()
+        finally:
+            db.close()
+        return IndexedMapping(target,namespace)

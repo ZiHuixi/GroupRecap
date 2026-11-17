@@ -4,8 +4,8 @@ from types import MappingProxyType
 
 
 def freeze(value):
-    from ..artifacts import CURRENT_BUILD,PagedMapping,PagedSequence
-    if isinstance(value,(PagedMapping,PagedSequence)):
+    from ..artifacts import CURRENT_BUILD,PagedMapping,PagedSequence,IndexedMapping
+    if isinstance(value,(PagedMapping,PagedSequence,IndexedMapping)):
         return value
     build = CURRENT_BUILD.get()
     if build and isinstance(value,Mapping) and len(value)>4096:
@@ -32,3 +32,9 @@ def freeze_pairs(items):
     if build:
         return build[0].mapping(build[1],items)
     return dict(items)
+
+
+def freeze_positions(items):
+    from ..artifacts import CURRENT_BUILD
+    build = CURRENT_BUILD.get()
+    return build[0].positions(build[1],items) if build else dict(items)

@@ -501,9 +501,9 @@ class Preprocessing:
         )
         # Text arrays omit empty/nontext messages; preserve the shared retained
         # message position instead of guessing identity from sender/timestamp.
-        from .datasets.frozen import freeze_pairs
+        from .datasets.frozen import freeze_pairs,freeze_positions
         source_indices = self.rows('short-text-indices',(index for index,message in enumerate(data.messages) if message.text))
-        result._candidate_evidence = freeze_pairs((name,freeze_pairs((source_indices[index],rows)
+        result._candidate_evidence = freeze_pairs((name,freeze_positions((source_indices[index],rows)
             for index,rows in evidence.items())) for name,evidence in result._candidate_evidence.items())
         result._source_documents = freeze_pairs((source_indices[index],dict(row,message=source_indices[index]))
             for index,row in result._source_documents.items())

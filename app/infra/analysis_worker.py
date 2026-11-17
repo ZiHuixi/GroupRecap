@@ -270,7 +270,17 @@ class AnalysisSupervisor:
     def _submit(self,descriptor):
         if self.closing.is_set():
             raise ValueError('程序正在退出，请重新打开后分析')
-        if sum(not job.done for job in self.registry.all())>=8:
+        active = {job.analysis_id for job in self.registry.all() if not job.done}
+        # All app instances share this directory and the input lock. A registry
+        # loaded before another instance queues work is not the global queue.
+        for path in self.root.glob('*.request.json'):
+            ident = path.name.removesuffix('.request.json')
+            job = self.refresh(ident)
+            if job and not job.done:
+                active.add(ident)
+            else:
+                active.discard(ident)
+        if len(active)>=8:
             raise ValueError('分析队列已满，请先完成或取消已有任务')
         descriptor = dict(descriptor,dataRoot=str(self.paths.root),ownerToken=self.owner_token)
         ident = descriptor['analysisId']

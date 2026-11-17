@@ -26,6 +26,30 @@ def test_paged_rows_random_reverse_and_restart(tmp_path):
         loaded['total'] = 1
 
 
+def test_integer_evidence_namespaces_share_one_file_and_survive_restart(tmp_path):
+    from app.measure.artifacts import IndexedMapping,close_readers,ArtifactCorruption
+    import sqlite3
+    store = ArtifactStore(tmp_path)
+    evidence = {str(n):store.positions('shared',[(0,((n,n+2),)),(100,((n+3,n+5),))]) for n in range(100)}
+    assert len(list(tmp_path.glob('*.positions.sqlite3'))) == 1
+    store.save('source',evidence)
+    close_readers()
+    loaded,_ = ArtifactStore(tmp_path).load('source')
+    for n in range(100):
+        rows = loaded[str(n)]
+        assert isinstance(rows,IndexedMapping)
+        assert len(rows)==2 and list(rows)==[0,100]
+        assert dict(rows.items()) == {0:((n,n+2),),100:((n+3,n+5),)}
+    rows = loaded['0']
+    close_readers()
+    with sqlite3.connect(rows.path) as db:
+        db.execute('UPDATE positions SET value=? WHERE namespace=?',(b'corrupt',rows.namespace))
+    db.close()
+    with pytest.raises(ArtifactCorruption):
+        rows[0]
+    assert not rows.path.exists()
+
+
 def test_cancelled_rows_never_publish_and_corrupt_cache_rebuilds(tmp_path):
     store = ArtifactStore(tmp_path,should_stop=lambda:True)
     with pytest.raises(InterruptedError):
