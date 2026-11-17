@@ -144,14 +144,118 @@ class MessageSequence(Sequence):
                             for target in json.loads(row['value'] or '[]'):
                                 yield SenderRef(**target), False
 
-    def _projected_rows(self, columns, *, textual=False, bodies=True):
+    def weighted_identity_references(self):
+        """Count frozen sender observations while preserving first/last positions.
+
+        All sender observations precede joined-member observations, exactly as
+        identity_references(). SQL grouping reduces repeated historical sender
+        versions to one row; its count and extrema retain identity tie semantics.
+        """
+        import sqlite3
+        from ..ingest.models import SenderRef
+        self._check_selection()
+        cached = getattr(self, '_weighted_identity_refs', None)
+        if cached is not None:
+            for index, row in enumerate(cached):
+                if index % 256 == 0:
+                    self._check_selection()
+                yield row
+            return
+        table = 'scoped_messages' if self.scope_column == 'scope_id' else 'dataset_messages'
+        scope = f'd.{self.scope_column}=?'
+        source = f'FROM {table} d JOIN message_versions v ON v.mvid=d.mvid '
+        queries = (
+            (f'''SELECT s.value,count(*),min(d.ordinal),max(d.ordinal) {source}
+                JOIN senders s ON s.sender_id=v.sender_id WHERE {scope}
+                GROUP BY s.sender_id ORDER BY min(d.ordinal)''', (self.scope_id,), True),
+            (f'''WITH endpoints AS (
+                SELECT j.value AS value,row_number() OVER(ORDER BY d.ordinal,CAST(j.key AS INTEGER))-1+? AS position
+                {source} JOIN json_each(v.detail,'$.joined_members') j WHERE {scope})
+                SELECT value,count(*),min(position),max(position) FROM endpoints
+                GROUP BY value ORDER BY min(position)''', (len(self),self.scope_id), False),
+        )
+        saved, charge = [], 0
+        with Corpus(self.path, readonly=True) as store:
+            store.db.set_progress_handler(lambda: int(self._selection_stopped()), 1000)
+            try:
+                for query, arguments, count_sender in queries:
+                    for index, (value, weight, first, last) in enumerate(store.db.execute(query, arguments)):
+                        if index % 256 == 0:
+                            self._check_selection()
+                        row = SenderRef(**json.loads(value)), count_sender, weight, first, last
+                        if saved is not None:
+                            charge += len(value.encode('utf8')) * 4 + 768
+                            if charge <= 8 * 1024 * 1024:
+                                saved.append(row)
+                            else:
+                                saved = None
+                        yield row
+            except sqlite3.OperationalError as error:
+                if self._selection_stopped():
+                    raise InterruptedError() from error
+                raise
+            finally:
+                store.db.set_progress_handler(None, 0)
+        self._check_selection()
+        if saved is not None:
+            self._weighted_identity_refs = tuple(saved)
+
+    def participant_keys(self, identity):
+        """Resolve the exact event participant set from distinct narrow facts.
+
+        Membership is unordered. Repeated sender versions and endpoint values
+        need identity resolution only once, including references to silent users.
+        """
+        import sqlite3
+        from ..ingest.models import Mention, SenderRef
+        table = 'scoped_messages' if self.scope_column == 'scope_id' else 'dataset_messages'
+        source = f' FROM {table} d JOIN message_versions v ON v.mvid=d.mvid '
+        where = f' WHERE d.{self.scope_column}=? '
+        query = ("SELECT s.value,o.joined,o.interact,o.source_uid,o.target_uid,o.mentions,o.reply FROM ("
+                 "SELECT DISTINCT v.sender_id,json_extract(v.detail,'$.joined_members') joined,"
+                 "json_type(v.detail,'$.interact') interact,json_extract(v.detail,'$.interact.from_uid') source_uid,"
+                 "json_extract(v.detail,'$.interact.to_uid') target_uid,json_extract(v.detail,'$.mentions') mentions,"
+                 "json_extract(v.detail,'$.reply_to.sender_uin') reply" + source + where
+                 + ') o JOIN senders s ON s.sender_id=o.sender_id')
+        participants = set()
+        self._check_selection()
+        with Corpus(self.path, readonly=True) as store:
+            store.db.set_progress_handler(lambda: int(self._selection_stopped()), 1000)
+            try:
+                for index, row in enumerate(store.db.execute(query, (self.scope_id,))):
+                    if index % 256 == 0:
+                        self._check_selection()
+                    sender, joined, interact, source_uid, target_uid, mentions, reply = row
+                    participants.update(identity.key_of(SenderRef(**target))
+                                        for target in json.loads(joined or '[]'))
+                    if interact == 'object':
+                        participants.update(identity.uid_to_key.get(uid) for uid in (source_uid, target_uid))
+                    else:
+                        participants.add(identity.key_of(SenderRef(**json.loads(sender))))
+                    for value in json.loads(mentions or '[]'):
+                        mention = Mention(**value)
+                        if mention.at_type != 1:
+                            participants.add(identity.key_of_mention(mention))
+                    if reply:
+                        participants.add(identity.key_of_uin(reply))
+            except sqlite3.OperationalError as error:
+                if self._selection_stopped():
+                    raise InterruptedError() from error
+                raise
+            finally:
+                store.db.set_progress_handler(None, 0)
+        self._check_selection()
+        participants.intersection_update(identity.senders)
+        return participants
+
+    def _projected_rows(self, columns, *, textual=False, bodies=True, senders=True, headers=True):
         """Read selected facts without constructing full message objects."""
         from ..measure.artifacts import CURRENT_BUILD
         table = 'scoped_messages' if self.scope_column == 'scope_id' else 'dataset_messages'
         sql = (f'SELECT d.ordinal,{columns} FROM {table} d '
                'JOIN message_versions v ON v.mvid=d.mvid '
-               'JOIN senders s ON s.sender_id=v.sender_id '
-               'JOIN messages m ON m.mid=v.mid '
+               + ('JOIN senders s ON s.sender_id=v.sender_id ' if senders else '')
+               + ('JOIN messages m ON m.mid=v.mid ' if headers else '')
                + ('JOIN message_bodies b ON b.body_id=v.body_id ' if bodies else ''))
         with Corpus(self.path, readonly=True) as store:
             after = -1
@@ -168,11 +272,16 @@ class MessageSequence(Sequence):
                     after = row['ordinal']
                     yield row
 
+    def fact_rows(self, fields):
+        """Exact selected normalized attributes without full-message decoding."""
+        from .projections import projected_facts
+        return projected_facts(self, fields)
+
     def text_rows(self):
         """Nonempty text, sender and link flag in retained scope order."""
-        from ..ingest.models import SenderRef
-        for row in self._projected_rows('b.original_text,s.value AS sender,v.has_link', textual=True):
-            yield row['original_text'], SenderRef(**json.loads(row['sender'])), bool(row['has_link'])
+        for row in self.fact_rows(('text', 'sender', 'has_link')):
+            if row.text:
+                yield row.text, row.sender, row.has_link
 
     def sender_counts(self):
         """Count frozen sender versions without decoding bodies or detail JSON."""
@@ -203,17 +312,13 @@ class MessageSequence(Sequence):
 
     def activity_rows(self):
         """Frozen sender and exact millisecond timestamp, without reading bodies."""
-        from ..ingest.models import SenderRef
-        for row in self._projected_rows("s.value AS sender,COALESCE(json_extract(v.detail,'$._timestamp_ms'),m.ts*1000) AS stamp", bodies=False):
-            yield SenderRef(**json.loads(row['sender'])), row['stamp']
+        for row in self.fact_rows(('sender', 'timestamp_ms')):
+            yield row.sender, row.timestamp_ms
 
     def calendar_rows(self):
         """Calendar inputs without constructing nested message/media objects."""
-        from ..ingest.models import SenderRef
-        for row in self._projected_rows("s.value AS sender,b.original_text,v.hour,v.image_count,v.kind,COALESCE(json_extract(v.detail,'$._timestamp_ms'),m.ts*1000) AS stamp"):
-            # SQLite length stops at NUL; Python len matches char_count.
-            yield (SenderRef(**json.loads(row['sender'])),row['stamp'],row['hour'],
-                   len(row['original_text']),row['image_count'],row['kind'])
+        for row in self.fact_rows(('sender', 'timestamp_ms', 'hour', 'char_count', 'image_count', 'kind')):
+            yield row.sender, row.timestamp_ms, row.hour, row.char_count, row.image_count, row.kind.value
 
     def select(self, signature, build, *, metadata=None):
         """Persist a lazy filter's integer membership; never collect message objects.
@@ -232,12 +337,15 @@ class MessageSequence(Sequence):
             try:
                 batch,position = [],0
                 for message in build():
+                    if position % 256 == 0:
+                        self._check_selection()
                     batch.append((scope,position,message.index,self.snapshot_id,message.index))
                     position += 1
                     if len(batch) >= 256:
                         self._save_selection(store, batch)
                         batch.clear()
                 self._save_selection(store,batch)
+                self._check_selection()
                 with store.db:
                     # Concurrent identical builders can discard their staging.
                     ready = store.db.execute('SELECT scope_id FROM message_scopes WHERE signature=?',(signature,)).fetchone()
@@ -256,9 +364,85 @@ class MessageSequence(Sequence):
     @staticmethod
     def _save_selection(store,batch):
         if batch:
+            # One prepared statement per batch, rather than one indexed SELECT
+            # and INSERT per retained message. Two parameters per row also fit
+            # the conservative SQLite limit of 999 variables.
+            rows = ','.join('(?,?)' for _ in batch)
+            values = [value for row in batch for value in (row[1], row[2])]
             with store.db:
-                store.db.executemany('''INSERT INTO scoped_messages
-                    SELECT ?,?,?,mvid FROM dataset_messages WHERE snapshot_id=? AND ordinal=?''',batch)
+                store.db.execute(f'''WITH selected(ordinal,source_ordinal) AS (VALUES {rows})
+                    INSERT INTO scoped_messages
+                    SELECT ?,s.ordinal,s.source_ordinal,d.mvid FROM selected s
+                    JOIN dataset_messages d ON d.snapshot_id=? AND d.ordinal=s.source_ordinal
+                    ORDER BY s.ordinal''', (*values,batch[0][0],batch[0][3]))
+
+    def _check_selection(self):
+        if self._selection_stopped():
+            raise InterruptedError()
+
+    def _selection_stopped(self):
+        from ..measure.artifacts import CURRENT_BUILD
+        build = CURRENT_BUILD.get()
+        return bool((self.should_stop and self.should_stop()) or (build and build[0].should_stop()))
+
+    def select_range(self, signature, start_ms=0, end_ms=0):
+        """Freeze an inclusive date range directly in SQLite, preserving indices.
+
+        Zero bounds mean unbounded, matching report input settings. An unbounded
+        range reuses this immutable handle without creating a redundant scope.
+        """
+        import sqlite3
+        if not start_ms and not end_ms:
+            return self
+        self._check_selection()
+        with Corpus(self.path) as store:
+            ready = store.db.execute('SELECT scope_id FROM message_scopes WHERE signature=? AND dataset_id=?',
+                (signature,self.dataset.dataset_id)).fetchone()
+            if ready:
+                return ScopedMessageSequence(self.path,self.dataset,ready[0])
+            with store.db:
+                scope = store.db.execute('INSERT INTO message_scopes(dataset_id) VALUES(?)',
+                    (self.dataset.dataset_id,)).lastrowid
+            table = 'scoped_messages' if self.scope_column == 'scope_id' else 'dataset_messages'
+            original = 'd.source_ordinal' if self.scope_column == 'scope_id' else 'd.ordinal'
+            stamp = "COALESCE(json_extract(v.detail,'$._timestamp_ms'),m.ts*1000)"
+            where, arguments = [f'd.{self.scope_column}=?'], [self.scope_id]
+            if start_ms:
+                where.append(stamp + '>=?')
+                arguments.append(start_ms)
+            if end_ms:
+                where.append(stamp + '<=?')
+                arguments.append(end_ms)
+            try:
+                with store.db:
+                    store.db.set_progress_handler(lambda: int(self._selection_stopped()), 1000)
+                    try:
+                        store.db.execute(f'''INSERT INTO scoped_messages
+                            SELECT ?,row_number() OVER(ORDER BY d.ordinal)-1,{original},d.mvid
+                            FROM {table} d JOIN message_versions v ON v.mvid=d.mvid
+                            JOIN messages m ON m.mid=v.mid WHERE {' AND '.join(where)}
+                            ORDER BY d.ordinal''', (scope,*arguments))
+                    except sqlite3.OperationalError as error:
+                        if self._selection_stopped():
+                            raise InterruptedError() from error
+                        raise
+                    finally:
+                        store.db.set_progress_handler(None, 0)
+                self._check_selection()
+                with store.db:
+                    ready = store.db.execute('SELECT scope_id FROM message_scopes WHERE signature=?',
+                        (signature,)).fetchone()
+                    if ready:
+                        store.db.execute('DELETE FROM message_scopes WHERE scope_id=?', (scope,))
+                        scope = ready[0]
+                    else:
+                        store.db.execute('UPDATE message_scopes SET signature=? WHERE scope_id=?',
+                            (signature,scope))
+                return ScopedMessageSequence(self.path,self.dataset,scope)
+            except BaseException:
+                with store.db:
+                    store.db.execute('DELETE FROM message_scopes WHERE scope_id=? AND signature IS NULL', (scope,))
+                raise
 
     def media(self, keys, *, limit=24,kind='image'):
         """Bounded per-resource occurrence samples, using the resource-key index."""

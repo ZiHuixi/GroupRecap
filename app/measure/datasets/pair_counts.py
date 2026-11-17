@@ -141,8 +141,10 @@ class DiskCounts:
             self.db.executemany('UPDATE words SET label=? WHERE id=?',((label(word),wid) for wid,word in batch))
             self.check()
         self.db.execute('CREATE INDEX labels ON words(label)')
-        self.db.execute('CREATE TABLE aliases AS SELECT w.id,g.display FROM words w JOIN (SELECT label,min(id) AS display FROM words GROUP BY label) g ON g.label=w.label')
-        self.db.execute('CREATE UNIQUE INDEX alias_ids ON aliases(id)')
+        collisions = self.db.execute('SELECT 1 FROM words GROUP BY label HAVING count(*)>1 LIMIT 1').fetchone()
+        if collisions:
+            self.db.execute('CREATE TABLE aliases AS SELECT w.id,g.display FROM words w JOIN (SELECT label,min(id) AS display FROM words GROUP BY label) g ON g.label=w.label')
+            self.db.execute('CREATE UNIQUE INDEX alias_ids ON aliases(id)')
         store,_ = CURRENT_BUILD.get()
         target = store.root / (uuid.uuid4().hex+'.pairs.sqlite3')
         temporary = target.with_suffix('.tmp')
@@ -156,7 +158,9 @@ class DiskCounts:
                     best_a INTEGER,best_b INTEGER,best_n INTEGER,pairs INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE pairs(person INTEGER,a INTEGER,b INTEGER,n INTEGER,seq INTEGER,
                     PRIMARY KEY(person,a,b)) WITHOUT ROWID;''')
-            # Copy compact fixed-schema rows, never serialize each edge as an object.
+            # Publish compact fixed-schema rows. File-backed working sets use
+            # SQLite's native INSERT SELECT, avoiding millions of Python tuple
+            # allocations and individual prepared-statement executions.
             self.db.commit()
             # The working DB may be in-memory in focused tests; backup a compact
             # SQL projection through bounded executemany batches in either case.
@@ -168,10 +172,7 @@ class DiskCounts:
                     self.check()
             copy('INSERT INTO words VALUES(?,?)','SELECT min(id),label FROM words GROUP BY label')
             db.executemany('INSERT INTO people(id,person) VALUES(?,?)',((index,pid) for pid,index in self.people.items()))
-            collisions = self.db.execute('SELECT 1 FROM words GROUP BY label HAVING count(*)>1 LIMIT 1').fetchone()
-            copy('''INSERT INTO pairs VALUES(?,?,?,?,?) ON CONFLICT(person,a,b)
-                DO UPDATE SET n=excluded.n''','''SELECT c.pid,a.display,b.display,c.n,c.seq FROM counts c
-                JOIN aliases a ON a.id=c.a JOIN aliases b ON b.id=c.b''' + (' ORDER BY c.seq' if collisions else ''))
+            self._copy_pairs(db, bool(collisions), copy)
             db.execute('CREATE INDEX pair_order ON pairs(person,seq)')
             for pid,person in self.people.items():
                 self.check()
@@ -190,3 +191,35 @@ class DiskCounts:
         finally:
             db.close()
             temporary.unlink(missing_ok=True)
+
+    def _copy_pairs(self, target, collisions, copy):
+        path = next(row[2] for row in self.db.execute('PRAGMA database_list') if row[1] == 'main')
+        if not path:
+            # Focused consumers can deliberately use an in-memory working DB.
+            query = ('SELECT c.pid,a.display,b.display,c.n,c.seq FROM counts c '
+                     'JOIN aliases a ON a.id=c.a JOIN aliases b ON b.id=c.b ORDER BY c.seq'
+                     if collisions else 'SELECT pid,a,b,n,seq FROM counts')
+            copy('''INSERT INTO pairs VALUES(?,?,?,?,?) ON CONFLICT(person,a,b)
+                DO UPDATE SET n=excluded.n''', query)
+            return
+        store,_ = CURRENT_BUILD.get()
+        self.check()
+        target.execute('ATTACH DATABASE ? AS pair_work', (path,))
+        try:
+            if collisions:
+                # Display-label collisions overwrite the count on later source
+                # pairs while retaining the earliest pair's insertion position.
+                target.execute('''INSERT INTO pairs SELECT c.pid,a.display,b.display,c.n,c.seq
+                    FROM pair_work.counts c JOIN pair_work.aliases a ON a.id=c.a
+                    JOIN pair_work.aliases b ON b.id=c.b WHERE 1 ORDER BY c.seq
+                    ON CONFLICT(person,a,b) DO UPDATE SET n=excluded.n''')
+            else:
+                target.execute('INSERT INTO pairs SELECT pid,a,b,n,seq FROM pair_work.counts')
+            target.commit()
+            self.check()
+        finally:
+            target.rollback()
+            # A pending cancel must not interrupt detaching the private source.
+            target.set_progress_handler(None, 0)
+            target.execute('DETACH DATABASE pair_work')
+            target.set_progress_handler(lambda: 1 if store.should_stop() else 0, 1000)

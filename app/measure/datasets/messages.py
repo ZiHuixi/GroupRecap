@@ -1,6 +1,7 @@
 """Indexed message observations and counts shared by behaviour and record metrics."""
 
 from collections import Counter, defaultdict
+from ...corpus.projections import fact_rows
 from dataclasses import dataclass
 
 from ..context import punct_count, _PARTICLES
@@ -34,14 +35,14 @@ class MessageDataset:
 
     @classmethod
     def build(cls, messages, key_of, *, rows_factory=tuple):
-        rows = rows_factory(
-            (key_of(m.sender), m.timestamp_ms, m.char_count, m.text, m.image_count)
-            for m in messages
-        )
         from ..artifacts import CURRENT_BUILD
         if CURRENT_BUILD.get() and hasattr(messages,'id_positions'):
             from .messages_sql import build
-            return build(messages,key_of,rows)
+            return build(messages,key_of,rows_factory=rows_factory)
+        rows = rows_factory(
+            (key_of(m.sender), m.timestamp_ms, m.char_count, m.text, m.image_count)
+            for m in fact_rows(messages, ('sender', 'timestamp_ms', 'char_count', 'text', 'image_count'))
+        )
         count, chars, length_counts = Counter(), Counter(), Counter()
         personal_lengths, hour_lengths = defaultdict(Counter), defaultdict(list)
         personal_hour_lengths = defaultdict(lambda: defaultdict(list))

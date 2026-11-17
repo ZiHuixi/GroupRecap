@@ -23,6 +23,7 @@
 
 from __future__ import annotations
 from itertools import repeat
+from functools import lru_cache
 
 import re
 from collections import Counter, defaultdict
@@ -188,23 +189,41 @@ def _candidate_frames(
     拿整句前后缀当框架会被句首句尾的噪声淹掉（试过，Top 全是虚词）。
     """
 
-    out: List[tuple] = []
+    return _scan_frames(tokens, max_span, wanted, positions=positions)
+
+
+def _scan_frames(tokens, max_span, wanted, *, positions=False, prefixes=None, junk=is_junk_token):
+    """Walk each token span once, stopping as soon as no candidate can extend it."""
+    out = []
     size = len(tokens)
+    barriers = [junk(token) for token in tokens]
     for start in range(size):
-        for span in range(1, max_span + 1):
-            end = start + span
-            if end > size:
+        text = ""
+        for end in range(start + 1, min(size, start + max_span) + 1):
+            if barriers[end - 1]:
                 break
-            if is_junk_token(tokens[end - 1]):
+            text += tokens[end - 1]
+            if prefixes is not None and text not in prefixes:
                 break
-            text = "".join(tokens[start:end])
             if len(text) < 2 or text not in wanted:
                 continue
             left = "" if start == 0 else tokens[start - 1]
             right = "" if end >= size else tokens[end]
-            row = (text, left, right, span)
+            row = (text, left, right, end - start)
             out.append((*row, start, end) if positions else row)
     return out
+
+
+class _FrameMatcher:
+    """A phase-local candidate index with bounded reusable token classifications."""
+    def __init__(self, wanted, max_span):
+        self.wanted, self.max_span = wanted, max_span
+        self.prefixes = {text[:end] for text in wanted for end in range(1, len(text) + 1)}
+        self.junk = lru_cache(maxsize=16384)(is_junk_token)
+
+    def __call__(self, tokens, *, positions=False):
+        return _scan_frames(tokens, self.max_span, self.wanted, positions=positions,
+                            prefixes=self.prefixes, junk=self.junk)
 
 
 def _family_core(text: str) -> Optional[str]:
@@ -264,9 +283,10 @@ def _complete_boundaries(items, tokens_per_text, opts, known, *, sender_keys=Non
     context_links = defaultdict(Counter)
     keys = sender_keys if sender_keys is not None else repeat(None)
     flags = has_link if has_link is not None else repeat(None)
+    matcher = _FrameMatcher(variant_owner, opts.max_span_tokens)
     for tokens, sender, linked in zip(tokens_per_text,keys,flags):
         contexts = defaultdict(list)
-        positions = _candidate_frames(tokens, opts.max_span_tokens, variant_owner, positions=True)
+        positions = matcher(tokens, positions=True)
         accepted = defaultdict(list)
         for variant, _l, _r, _width, start, end in sorted(positions, key=lambda row: -row[3]):
             phrase = variant_owner[variant]
@@ -387,7 +407,7 @@ def _complete_boundaries(items, tokens_per_text, opts, known, *, sender_keys=Non
     return completions
 
 
-def _expression_frames(tokens, opts, owners, completions, wanted=None):
+def _expression_frames(tokens, opts, owners, completions, wanted=None, matcher=None):
     """Keep original token anchors while allowing a completed edge inside a token."""
     if wanted is None:
         wanted = dict.fromkeys(owners, 1)
@@ -396,8 +416,9 @@ def _expression_frames(tokens, opts, owners, completions, wanted=None):
     for token in tokens:
         offsets.append(offsets[-1] + max(1, len(token)))
     out = []
-    for phrase, left, right, _width, start, end in _candidate_frames(
-            tokens, opts.max_span_tokens, wanted, positions=True):
+    matches = (matcher(tokens, positions=True) if matcher is not None else
+               _candidate_frames(tokens, opts.max_span_tokens, wanted, positions=True))
+    for phrase, left, right, _width, start, end in matches:
         low, high = offsets[start], offsets[end]
         if phrase in owners:
             out.append((phrase, left, right, high - low, low, high))
@@ -460,8 +481,9 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
     counts = defaultdict(Counter)
     frames = defaultdict(Counter)
     people, links, examples = ShortPeople(workspace), Counter(), defaultdict(list)
+    matcher = _FrameMatcher(wanted, opts.max_span_tokens)
     for index, (tokens,text,sender,linked) in enumerate(zip(tokens_per_text,texts,sender_keys,has_link)):
-        matches = _expression_frames(tokens, opts, owners, completions, wanted)
+        matches = _expression_frames(tokens, opts, owners, completions, wanted, matcher)
         surviving = defaultdict(list)
         covering = defaultdict(list)
         for row in sorted(matches, key=lambda row: -row[3]):
@@ -577,15 +599,19 @@ def mine_short_memes(
     }
     if word_freq is None:
         spans = Counter()
+        junk = lru_cache(maxsize=16384)(is_junk_token)
         for tokens in _phase_rows('candidate_spans', tokens_per_text):
             seen = set()
+            barriers = [junk(token) for token in tokens]
             for start in range(len(tokens)):
+                phrase = ""
                 for width in range(1, min(opts.max_span_tokens, len(tokens) - start) + 1):
-                    if is_junk_token(tokens[start + width - 1]):
+                    if barriers[start + width - 1]:
                         break
-                    phrase = "".join(tokens[start:start + width])
-                    if phrase and not is_junk_token(phrase):
-                        seen.add(phrase)
+                    phrase += tokens[start + width - 1]
+                    # Every admitted token already contains a meaningful
+                    # character or emoji; concatenation cannot become junk.
+                    seen.add(phrase)
             spans.update(seen)
         family_pairs = {
             (core, text) for text, count in spans.items()
@@ -594,10 +620,13 @@ def mine_short_memes(
         family_members = {text for pair in family_pairs for text in pair}
         wanted = {text: count for text, count in spans.items()
                   if count >= opts.min_freq or text in family_members}
+        del spans, family_pairs, family_members, junk
 
+    vocabulary = len(wanted)
     possible_cores = {_family_core(text) for text in wanted}
     family_related = {text for text in wanted
                       if _family_core(text) is not None or text in possible_cores}
+    del possible_cores
 
     occ: Counter = Counter()
     senders: Dict[str, set] = defaultdict(set)
@@ -609,11 +638,12 @@ def mine_short_memes(
     message_frames = workspace.table() if workspace else defaultdict(dict)
 
     stamps = timestamps_per_text if timestamps_per_text is not None else repeat(0)
+    matcher = _FrameMatcher(wanted, opts.max_span_tokens)
     for index, (tokens,key,linked,text,stamp) in enumerate(_phase_rows('frames', zip(tokens_per_text,sender_keys,has_link,texts,stamps))):
         documents.append(index, key, linked, text, stamp)
         link = bool(linked)
         seen = set()
-        for span_text, left, right, span in _candidate_frames(tokens, opts.max_span_tokens, wanted):
+        for span_text, left, right, span in matcher(tokens):
             if span_text in seen:
                 continue
             seen.add(span_text)
@@ -627,6 +657,7 @@ def mine_short_memes(
             bucket = samples[span_text]
             if len(bucket) < 2:
                 bucket.append(text[:80])
+    del matcher, wanted, family_related
 
     # Aggregate light suffix variants from per-message evidence before applying
     # frequency, sender, and frame gates. Each message contributes at most once
@@ -650,12 +681,21 @@ def mine_short_memes(
     items: List[ShortMeme] = []
     scanned = len(grouped)
     for group_key, variants in _phase_rows('families', grouped.items()):
+        if not CJK_RE.search(group_key):
+            continue
         group_frames = Counter()
         is_family = len(variants) > 1
         matched_indices = (set().union(*(message_frames[text].keys() for text in variants))
                            if is_family else set())
         if is_family:
-            group_senders = set()
+            count = len(matched_indices)
+            group_senders = set().union(*(senders[text] for text in variants))
+            people = len(group_senders)
+            # These exact union gates do not need frames, bodies or timestamps.
+            # Rare suffix families otherwise reread all support only to fail
+            # the same thresholds immediately afterwards.
+            if count < opts.min_occ or people < opts.min_senders:
+                continue
             group_links = 0
             group_examples = []
             for (index,sender,linked,body,_stamp), observed in documents.family_rows(message_frames, variants, matched_indices):
@@ -665,12 +705,9 @@ def mine_short_memes(
                     observed[text][2], occ[text], text))
                 left, right, _span = observed[chosen]
                 group_frames[(left, right)] += 1
-                group_senders.add(sender)
                 group_links += bool(linked)
                 if len(group_examples) < 2 and body[:80] not in group_examples:
                     group_examples.append(body[:80])
-            count = len(matched_indices)
-            people = len(group_senders)
         else:
             text = next(iter(variants))
             count = occ[text]
@@ -679,8 +716,6 @@ def mine_short_memes(
             group_links = links[text]
             group_examples = samples[text]
         if count < opts.min_occ or people < opts.min_senders:
-            continue
-        if not CJK_RE.search(group_key):
             continue
         frame, frame_hits = group_frames.most_common(1)[0]
         share = frame_hits / count
@@ -705,6 +740,9 @@ def mine_short_memes(
             variants=[{"text": text, "count": n} for text, n in variant_counts],
         ))
 
+    # The following passes use admitted candidates only. Release the much
+    # larger discovery vocabulary and its frames before allocating contexts.
+    del senders, frames, links, samples, grouped, message_frames
     completions = (_complete_boundaries(items, tokens_per_text, opts, known,
                                        sender_keys=sender_keys, has_link=has_link)
                    if word_freq is None else {})
@@ -765,7 +803,7 @@ def mine_short_memes(
         items=items,
         stats={
             "texts": len(texts),
-            "vocabulary": len(wanted),
+            "vocabulary": vocabulary,
             "scannedSpans": scanned,
             "passed": total,
             "kept": len(items),

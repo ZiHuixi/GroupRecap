@@ -12,6 +12,7 @@ def identity_index(export):
     cached = artifacts.load(signature)
     if cached:
         return cached[0]
-    identity = build_identity_index(export.messages, references=export.messages.identity_references)
+    identity = build_identity_index(export.messages,
+        weighted_references=export.messages.weighted_identity_references)
     artifacts.save(signature,identity)
     return identity

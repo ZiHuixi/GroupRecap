@@ -51,6 +51,31 @@ def test_integer_evidence_namespaces_share_one_file_and_survive_restart(tmp_path
     assert not rows.path.exists()
 
 
+def test_namespace_metadata_reads_shared_file_once_and_rejects_deleted_namespace(tmp_path, monkeypatch):
+    import sqlite3
+    import app.measure.artifacts as artifacts
+    store = ArtifactStore(tmp_path)
+    evidence = {str(n): store.positions('shared', [(n, ((n, n + 1),))]) for n in range(40)}
+    store.save('source', evidence)
+    artifacts.close_readers()
+    original = sqlite3.connect
+    connections = []
+    def connect(*args, **kwargs):
+        connections.append(args[0])
+        return original(*args, **kwargs)
+    monkeypatch.setattr(sqlite3, 'connect', connect)
+    restored, _charge = store.load('source')
+    assert len(connections) == 1
+    assert all(len(rows) == 1 for rows in restored.values())
+    rows = restored['0']
+    with original(rows.path) as db:
+        db.execute('DELETE FROM namespaces WHERE namespace=?', (rows.namespace,))
+    db.close()
+    with pytest.raises(artifacts.ArtifactCorruption):
+        artifacts.IndexedMapping(rows.path, rows.namespace)
+    assert not rows.path.exists()
+
+
 def test_individually_indexed_documents_preserve_order_slices_and_restart(tmp_path):
     from app.measure.artifacts import IndexedSequence,ColumnSequence,close_readers
     from app.measure.toolkit.memes import _Doc

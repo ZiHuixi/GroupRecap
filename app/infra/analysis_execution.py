@@ -9,7 +9,7 @@ from .analysis_job import ANALYSIS_MEMORY_BYTES
 
 MEMORY_BYTES = ANALYSIS_MEMORY_BYTES
 SETTING_KEY = 'analysis_execution'
-WORKER_CHOICES = (1, 2, 4)
+WORKER_CHOICES = (1, 2, 4, 8)
 DEFAULT_WORKERS = 2
 
 
@@ -19,7 +19,7 @@ def normalize_execution(value=None):
         raise ValueError('分析执行设置只接受 maxWorkers')
     workers = value.get('maxWorkers', DEFAULT_WORKERS)
     if type(workers) is not int or workers not in WORKER_CHOICES:
-        raise ValueError('分析计算进程数必须为 1、2 或 4')
+        raise ValueError('分析计算进程数必须为 1、2、4 或 8')
     return {'maxWorkers': workers}
 
 

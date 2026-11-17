@@ -1,5 +1,6 @@
 """Member observations and seven-period cross tables, collected once."""
 
+from ...corpus.projections import fact_rows
 from dataclasses import dataclass
 from collections import Counter, defaultdict
 from .frozen import freeze
@@ -63,7 +64,7 @@ class MemberDataset:
         days = set()
         def observations():
             previous = None
-            for m in messages:
+            for m in fact_rows(messages, ('sender', 'timestamp_ms', 'hour', 'kind', 'char_count', 'image_count', 'face_count', 'market_face_count', 'sticker_count', 'reply_to', 'mentions', 'has_link')):
                 pid = identity.key_of(m.sender)
                 day = local_day(m.timestamp_ms)
                 days.add(day)

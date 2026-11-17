@@ -11,7 +11,8 @@ def freeze(value):
         return value
     from .pair_counts import PersonalPairs
     from .pair_storage import PairPeople, PairRows, PairSummaries
-    if isinstance(value, (PersonalPairs, PairPeople, PairRows, PairSummaries)):
+    from .source_documents import SourceDocuments
+    if isinstance(value, (PersonalPairs, PairPeople, PairRows, PairSummaries, SourceDocuments)):
         return value
     from ..toolkit.meme_storage import WorkingPositions
     if isinstance(value, WorkingPositions):

@@ -40,6 +40,40 @@ DISK_RESERVE_BYTES = 256*1024**2
 _ROW_BUFFERS = ContextVar('analysis_row_buffers', default=None)
 
 
+def _row_charge(value, depth=0):
+    """Bound a page without serializing every observation twice.
+
+    Common rows contain only scalar columns and small nested token tuples.
+    Unicode uses its maximum four-byte representation and container charges
+    deliberately overestimate pickle framing. Exotic rows retain the codec
+    fallback, including its persistent references to other artifacts.
+    """
+    kind = type(value)
+    if kind is str:
+        return 64 + len(value)*4
+    if kind is bytes:
+        return 64 + len(value)
+    if kind in (int, float, bool, type(None)):
+        return 32 if kind is not int else 32 + (value.bit_length()+7)//8
+    if depth < 8 and kind in (tuple, list):
+        charge = 64
+        for item in value:
+            size = _row_charge(item, depth+1)
+            if size is None:
+                return None
+            charge += size
+        return charge
+    if depth < 8 and kind is dict:
+        charge = 64
+        for key, item in value.items():
+            left, right = _row_charge(key, depth+1), _row_charge(item, depth+1)
+            if left is None or right is None:
+                return None
+            charge += left + right
+        return charge
+    return None
+
+
 def spooled(function):
     """Close every intermediate row spool on success, cancellation or failure."""
     @wraps(function)
@@ -139,14 +173,60 @@ def trim_cache(root,max_bytes=DISK_CACHE_BYTES):
 
 _readers = OrderedDict()
 _readers_lock = threading.RLock()
+_namespace_files = OrderedDict()
+_reference_paths = OrderedDict()
+_NAMESPACE_LIMIT = 65536
 
 
 def close_readers(path=None):
     """A fixed eight SQLite handles, shared only by immutable artifact reads."""
     with _readers_lock:
+        _namespace_files.clear()
+        _reference_paths.clear()
         for token in list(_readers):
             if path is None or token[0] == str(Path(path).resolve()):
                 _readers.pop(token).close()
+
+
+def _reference_path(root, relative):
+    """Validate a shared reference once per bounded reader lifetime."""
+    token = str(root), str(relative)
+    with _readers_lock:
+        if token not in _reference_paths:
+            path = (root / relative).resolve()
+            if not path.is_relative_to(root.parent.resolve()):
+                raise ValueError('派生产物引用越界')
+            _reference_paths[token] = path
+            while len(_reference_paths) > 256:
+                _reference_paths.popitem(last=False)
+        _reference_paths.move_to_end(token)
+        return _reference_paths[token]
+
+
+def _namespace_length(path, revision, namespace):
+    """Validate every requested namespace against shared file metadata."""
+    file_revision = revision[:3]
+    with _readers_lock:
+        if file_revision not in _namespace_files:
+            with _artifact_db(path, immutable=False) as db:
+                rows = db.execute('SELECT namespace,length FROM namespaces LIMIT ?',
+                                  (_NAMESPACE_LIMIT + 1,)).fetchall()
+            _namespace_files[file_revision] = dict(rows) if len(rows) <= _NAMESPACE_LIMIT else None
+            while len(_namespace_files) > 8:
+                _namespace_files.popitem(last=False)
+        _namespace_files.move_to_end(file_revision)
+        lengths = _namespace_files[file_revision]
+        if lengths is None:
+            row = _query_one(file_revision, 'SELECT length FROM namespaces WHERE namespace=?',
+                             (namespace,), immutable=False)
+            length = row[0] if row else None
+        else:
+            length = lengths.get(namespace)
+        if length is None:
+            close_readers(path)
+            path.unlink(missing_ok=True)
+            raise ArtifactCorruption('缺少完整证据命名空间')
+        return length
 
 
 def _query_one(revision,sql,args=(),*,immutable=True):
@@ -228,6 +308,9 @@ class ArtifactPickler(pickle.Pickler):
             return None
         from ..corpus.snapshot import MessageSequence,ScopedMessageSequence
         from .datasets.pair_storage import PairPeople
+        from .datasets.source_documents import SourceDocuments
+        if isinstance(value,SourceDocuments):
+            return ('source_documents',os.path.relpath(value.path,self.root))
         if isinstance(value,PairPeople):
             return ('personal_pairs',os.path.relpath(value.path,self.root))
         if isinstance(value,IndexedSequence):
@@ -252,11 +335,12 @@ class ArtifactUnpickler(pickle.Unpickler):
     def persistent_load(self,reference):
         from ..corpus.snapshot import MessageSequence,ScopedMessageSequence
         kind,path,*args = reference
-        path = (self.root / path).resolve()
+        path = _reference_path(self.root, path)
         # Derived message handles may refer to the adjacent corpus, never to
         # another account/group or an arbitrary filesystem location.
-        if not path.is_relative_to(self.root.parent.resolve()):
-            raise ValueError('派生产物引用越界')
+        if kind == 'source_documents':
+            from .datasets.source_documents import SourceDocuments
+            return SourceDocuments(path)
         if kind == 'rows':
             return PagedSequence(path)
         if kind == 'personal_pairs':
@@ -447,15 +531,17 @@ class PagedMapping(Mapping):
 
 class IndexedMapping(Mapping):
     """Integer evidence namespaces share one file instead of thousands of DBs."""
-    def __init__(self,path,namespace):
+    def __init__(self,path,namespace,*,_known=None):
         self.path,self.namespace = Path(path),namespace
         self.immutable = False
-        stat = self.path.stat()
-        self.revision = str(self.path.resolve()),stat.st_mtime_ns,stat.st_size,namespace
-        with _artifact_db(self.path,immutable=False) as db:
-            row = db.execute('SELECT length FROM namespaces WHERE namespace=?',(namespace,)).fetchone()
-            if row is None: raise ArtifactCorruption('缺少完整证据命名空间')
-            self.length = row[0]
+        if _known is not None:
+            self.revision, self.length = _known
+        else:
+            stat = self.path.stat()
+            # Persistent references have already passed root validation.
+            self.path = _reference_path(self.path.parent, self.path.name)
+            self.revision = str(self.path),stat.st_mtime_ns,stat.st_size,namespace
+            self.length = _namespace_length(self.path,self.revision,namespace)
     def __len__(self): return self.length
     def __iter__(self): return (key for key,value in self.items())
     def __getitem__(self,key):
@@ -552,9 +638,12 @@ class ArtifactStore:
                     if self.should_stop():
                         raise InterruptedError()
                     batch.append(value)
-                    buffer = io.BytesIO()
-                    ArtifactPickler(buffer,self.root).dump(value)
-                    size += buffer.tell()
+                    charge = _row_charge(value)
+                    if charge is None:
+                        buffer = io.BytesIO()
+                        ArtifactPickler(buffer,self.root).dump(value)
+                        charge = buffer.tell()
+                    size += charge
                     if size >= PAGE_BYTES:
                         flush()
                 flush()
@@ -677,7 +766,10 @@ class ArtifactStore:
             db.commit()
         finally:
             db.close()
-        return IndexedMapping(target,namespace)
+        stat = target.stat()
+        canonical = _reference_path(self.root, target.name)
+        revision = str(canonical),stat.st_mtime_ns,stat.st_size,namespace
+        return IndexedMapping(canonical,namespace,_known=(revision,count))
 
     def indexed_rows(self,signature,label,values):
         # A failed source may be rebuilt while a previous handle is still

@@ -132,6 +132,16 @@ class EvidenceWriter:
         if len(self.batch) >= 256:
             self.flush()
 
+    def append_resolved(self,position,occurrences,mvid,body_id):
+        """Append IDs read in the same immutable scope pass as the match.
+
+        The bulk builder already has these frozen IDs. Retaining them avoids
+        resolving every matching position through the corpus a second time.
+        """
+        self.batch.append((position,occurrences,mvid,body_id))
+        if len(self.batch) >= 256:
+            self.flush()
+
     def flush(self):
         if not self.batch:
             return
@@ -140,22 +150,31 @@ class EvidenceWriter:
         # ATTACH is read-only here. All result publication happens in the
         # evidence DB; no transaction is claimed across the two databases.
         with self.store.connect() as db:
-            if not any(row[1]=='corpus' for row in db.execute('PRAGMA database_list')):
+            if len(self.batch[0]) == 2 and not any(row[1]=='corpus' for row in db.execute('PRAGMA database_list')):
                 db.execute('ATTACH DATABASE ? AS corpus',(str(self.store.messages.path),))
-            db.execute('CREATE TEMP TABLE IF NOT EXISTS incoming(position INTEGER PRIMARY KEY,occurrences INTEGER)')
-            db.execute('DELETE FROM incoming')
-            db.execute('DROP TABLE IF EXISTS temp.resolved')
-            db.executemany('INSERT INTO incoming VALUES(?,?)',self.batch)
-            db.execute('''CREATE TEMP TABLE resolved AS SELECT i.position,i.occurrences,d.mvid,v.body_id
-                FROM incoming i CROSS JOIN corpus.scoped_messages d ON d.ordinal=i.position
-                CROSS JOIN corpus.message_versions v ON v.mvid=d.mvid WHERE d.scope_id=?''',
-                (self.store.messages.scope_id,))
+            # Reuse a single fixed-schema table for every candidate batch.
+            # Repeated DROP/CREATE invalidated SQLite statements thousands of
+            # times during complete-catalog publication.
+            db.execute('''CREATE TEMP TABLE IF NOT EXISTS resolved(
+                position INTEGER PRIMARY KEY,occurrences INTEGER,mvid INTEGER,body_id INTEGER)''')
+            db.execute('DELETE FROM resolved')
+            if len(self.batch[0]) == 4:
+                db.executemany('INSERT INTO resolved VALUES(?,?,?,?)',self.batch)
+            else:
+                db.execute('CREATE TEMP TABLE IF NOT EXISTS incoming(position INTEGER PRIMARY KEY,occurrences INTEGER)')
+                db.execute('DELETE FROM incoming')
+                db.executemany('INSERT INTO incoming VALUES(?,?)',self.batch)
+                db.execute('''INSERT INTO resolved SELECT i.position,i.occurrences,d.mvid,v.body_id
+                    FROM incoming i CROSS JOIN corpus.scoped_messages d ON d.ordinal=i.position
+                    CROSS JOIN corpus.message_versions v ON v.mvid=d.mvid WHERE d.scope_id=?''',
+                    (self.store.messages.scope_id,))
             if db.execute('SELECT count(*) FROM resolved').fetchone()[0]!=len(self.batch):
                 raise ValueError('审核证据消息范围不一致')
             db.execute('INSERT INTO review_matches SELECT ?,position,mvid,occurrences FROM resolved',(self.query_id,))
             db.execute('''INSERT INTO review_examples SELECT ?,?+row_number() OVER(ORDER BY position)-1,position,body_id
                 FROM (SELECT body_id,min(position) position FROM resolved WHERE occurrences>0
-                    AND body_id NOT IN (SELECT body_id FROM review_examples WHERE query_id=?) GROUP BY body_id)''',
+                    AND NOT EXISTS (SELECT 1 FROM review_examples e
+                        WHERE e.query_id=? AND e.body_id=resolved.body_id) GROUP BY body_id)''',
                 (self.query_id,self.distinct,self.query_id))
             self.distinct += db.execute('SELECT changes()').fetchone()[0]
             if BULK_CONNECTION.get() is not None and db.total_changes-getattr(self.store,'_bulk_committed',0)>=65536:

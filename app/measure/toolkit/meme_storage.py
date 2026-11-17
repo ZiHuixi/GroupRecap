@@ -52,6 +52,40 @@ def support_rows(docs, positions):
             yield index, spans, sender, ts, length
 
 
+def document_rows(docs, positions):
+    """Read original bodies and source positions without per-hit artifact decoding."""
+    db = PHRASE_WORKSPACE.get()
+    if db is None:
+        for index, spans in positions.items():
+            doc = docs[index]
+            yield index, spans, doc.norm, doc.source_index
+        return
+    from itertools import islice
+    rows = iter(positions.items())
+    while batch := list(islice(rows, 256)):
+        if CURRENT_BUILD.get()[0].should_stop():
+            raise InterruptedError()
+        facts = {index: (body, source) for index, body, source in db.execute(
+            'SELECT doc,body,source FROM documents WHERE doc IN (' + ','.join('?' for _ in batch) + ')',
+            [index for index, _spans in batch])}
+        for index, spans in batch:
+            body, source = facts[index]
+            yield index, spans, body, source
+
+
+def source_documents(docs):
+    """Keep every source-bearing document using the already populated facts."""
+    db = PHRASE_WORKSPACE.get()
+    if db is not None:
+        from ..datasets.source_documents import seal_documents
+        store, signature = CURRENT_BUILD.get()
+        return seal_documents(db, store, signature)
+    from ..datasets.frozen import freeze_pairs
+    return freeze_pairs((index, dict(message=doc.source_index, body=doc.norm,
+                                   sender=doc.sender, ts=doc.ts))
+                        for index, doc in enumerate(docs) if doc.source_index is not None)
+
+
 def support_summary(docs, text, positions):
     senders, occurrences, count = set(), 0, 0
     first = last = None
@@ -302,7 +336,7 @@ def collect(docs, candidates, *, blocked_spans=None):
     matcher = PhraseMatcher(candidates)
     with collection_database() as db:
         db.execute('CREATE TABLE hits(candidate INTEGER,doc INTEGER,spans BLOB)')
-        db.execute('CREATE TABLE documents(doc INTEGER PRIMARY KEY,sender TEXT,ts INTEGER,length INTEGER)')
+        db.execute('CREATE TABLE documents(doc INTEGER PRIMARY KEY,sender TEXT,ts INTEGER,length INTEGER,body TEXT,source INTEGER)')
         batch = []
         for index, doc in enumerate(docs):
             if index % 100000 == 0:
@@ -312,7 +346,8 @@ def collect(docs, candidates, *, blocked_spans=None):
                 store.check_space()
                 if store.should_stop():
                     raise InterruptedError()
-            db.execute('INSERT INTO documents VALUES(?,?,?,?)', (index,doc.sender,doc.ts,len(doc.norm)))
+            db.execute('INSERT INTO documents VALUES(?,?,?,?,?,?)',
+                (index,doc.sender,doc.ts,len(doc.norm),doc.norm,doc.source_index))
             positions = defaultdict(list)
             for text, start, end in matcher.spans(doc.norm):
                 if blocked_spans and any(left <= start and end <= right

@@ -1,6 +1,7 @@
 """Shared media facts used by resource, media and sticker views."""
 from collections import defaultdict
 from ..artifacts import spooled, row_buffer
+from ...corpus.projections import fact_rows
 from dataclasses import dataclass
 import hashlib
 from typing import Mapping
@@ -53,7 +54,7 @@ class ResourceDataset:
             for label in ("occurrences", "stickers", "events", "cards"))
         person_images = defaultdict(int)
         stickers, person_bytes, kind_bytes, kind_counts = {}, defaultdict(int), defaultdict(int), defaultdict(int)
-        for index, message in enumerate(messages):
+        for index, message in enumerate(fact_rows(messages, ('sender', 'timestamp_ms', 'image_count', 'card_title', 'card_url', 'resources'))):
             person = key_of(message.sender)
             if person:
                 person_images[person] += message.image_count

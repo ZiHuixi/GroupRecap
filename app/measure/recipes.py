@@ -14,7 +14,7 @@ from .recipe_activity import (
 )
 
 
-def execute(recipe, ctx, out):
+def resolve_arguments(recipe, ctx):
     def resolve(value):
         if isinstance(value, str) and value.startswith("$"):
             return ctx.param(value[1:])
@@ -49,7 +49,11 @@ def execute(recipe, ctx, out):
             return getattr(ctx, value[1:])
         return value
 
-    arguments = {key: resolve(value) for key, value in recipe.arguments}
+    return {key: resolve(value) for key, value in recipe.arguments}
+
+
+def execute(recipe, ctx, out):
+    arguments = resolve_arguments(recipe, ctx)
     metric = ctx.metrics.evaluate(ctx, recipe.metric, arguments)
     if recipe.operation.startswith("culture:"):
         from .recipe_culture import culture_recipe

@@ -1,8 +1,8 @@
 """Message readings keep their formula, denominator and evidence outside recipes."""
 
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, OrderedDict
 from dataclasses import dataclass
-from heapq import nlargest, nsmallest
+from heapq import heappush, heapreplace, nsmallest
 from itertools import islice
 from .context import median
 from .datasets.frozen import freeze
@@ -238,41 +238,79 @@ def content_repetition(dataset, *, min_chars, min_hits):
 
 
 def message_records(dataset):
-    seconds = dataset.second_people
-    best_second = max(seconds, key=lambda second: len(seconds[second])) if seconds else 0
+    # The persisted mapping is cheap to stream but expensive to query once per
+    # message. Retain only integer cardinalities, and select group records in the
+    # same pass. Mapping order decides the original max() tie.
+    second_sizes, second_heap = {}, []
+    best_second, best_people, best_size, multi_seconds = 0, (), -1, 0
+    for second, people in dataset.second_people.items():
+        size = len(people)
+        second_sizes[second] = size
+        multi_seconds += size >= 2
+        if size > best_size:
+            best_second, best_people, best_size = second, tuple(people), size
+        entry = (size, -second, second, people)
+        if len(second_heap) < 20:
+            heappush(second_heap, entry)
+        elif entry[:2] > second_heap[0][:2]:
+            heapreplace(second_heap, entry)
     personal_seconds = {}
-    for pid, ts, *_ in dataset.rows:
-        second = ts // 1000
-        people = seconds.get(second, ())
-        if pid and (pid not in personal_seconds or len(people) > personal_seconds[pid][0]):
-            personal_seconds[pid] = (len(people), second)
-    equal = Counter()
-    equal_total = 0
-    minute, personal_minutes = (Counter(), defaultdict(Counter))
-    bomb, personal_bombs = ((0, None), {})
+    equal, equal_total = Counter(), 0
+    minute, personal_minutes = Counter(), defaultdict(Counter)
+    bomb, personal_bombs = (0, None), {}
+    longest, previous_stamp = [], None
     from .toolkit.emoji import clusters
+    from sys import getsizeof
 
-    for row in dataset.rows:
+    # A repeated exact body has exactly the same glyph count. Keep the cache
+    # byte-bounded, including keys and bookkeeping, instead of retaining every
+    # unique message or allowing one giant body to exhaust the budget.
+    glyph_cache, glyph_bytes = OrderedDict(), 0
+    glyph_budget = 2 * 1024 * 1024
+    for index, row in enumerate(dataset.rows):
         pid, ts, length, text, images = row
-        minute[ts // 60000] += 1
+        second, this_minute = ts // 1000, ts // 60000
+        size = second_sizes.get(second, 0)
+        if pid and (pid not in personal_seconds or size > personal_seconds[pid][0]):
+            personal_seconds[pid] = size, second
+        minute[this_minute] += 1
         if pid:
-            personal_minutes[pid][ts // 60000] += 1
-        glyphs = len(clusters(text)) if text else 0
+            personal_minutes[pid][this_minute] += 1
+        if index and previous_stamp == ts:
+            equal_total += 1
+            if pid:
+                equal[pid] += 1
+        previous_stamp = ts
+        entry = (length, -index, row)
+        if len(longest) < 20:
+            heappush(longest, entry)
+        elif length > longest[0][0]:
+            heapreplace(longest, entry)
+        glyphs = 0
+        if text:
+            cached = glyph_cache.get(text)
+            if cached is not None:
+                glyph_cache.move_to_end(text)
+                glyphs = cached[0]
+            else:
+                glyphs = len(clusters(text))
+                charge = getsizeof(text) + 256
+                if charge <= glyph_budget:
+                    while glyph_cache and glyph_bytes + charge > glyph_budget:
+                        _, (_, removed) = glyph_cache.popitem(last=False)
+                        glyph_bytes -= removed
+                    glyph_cache[text] = glyphs, charge
+                    glyph_bytes += charge
         if glyphs > bomb[0]:
-            bomb = (glyphs, row)
+            bomb = glyphs, row
         if pid and glyphs > personal_bombs.get(pid, 0):
             personal_bombs[pid] = glyphs
     peak_minute = max(minute, key=lambda key: (minute[key], -key)) if minute else 0
-    for before, after in zip(dataset.rows, islice(dataset.rows, 1, None)):
-        if before[1] == after[1]:
-            equal_total += 1
-            if after[0]:
-                equal[after[0]] += 1
     return freeze(
         {
             "longest_records": [
                 dict(pid=pid, ts=ts, value=chars, text=text[:12000], truncated=len(text) > 12000)
-                for pid, ts, chars, text, images in nlargest(20, dataset.rows, key=lambda r: r[2])
+                for _, _, (pid, ts, chars, text, images) in sorted(longest, reverse=True)
                 if chars
             ],
             "minute_records": [
@@ -287,14 +325,14 @@ def message_records(dataset):
             ],
             "second_records": [
                 dict(ts=s * 1000, end_ts=(s + 1) * 1000, value=len(pids), members=sorted(pids))
-                for s, pids in nsmallest(20, seconds.items(), key=lambda r: (-len(r[1]), r[0]))
+                for _, _, s, pids in sorted(second_heap, reverse=True)
                 if len(pids) > 1
             ],
             "longest": dataset.longest,
             "personal_longest": dataset.personal_longest,
-            "second": (best_second, tuple(seconds.get(best_second, ()))),
+            "second": (best_second, best_people),
             "personal_seconds": personal_seconds,
-            "multi_seconds": sum((len(people) >= 2 for people in seconds.values())),
+            "multi_seconds": multi_seconds,
             "equal": equal,
             "equal_total": equal_total,
             "minute": (

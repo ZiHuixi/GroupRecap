@@ -2,7 +2,7 @@
 from types import SimpleNamespace
 
 from app.measure.toolkit.memes import (
-    MemeOptions, _collect, _expression_ownership, _shared_expression_groups, mine_memes,
+    MemeOptions, _Doc, _collect, _expression_ownership, _shared_expression_groups, mine_memes,
 )
 
 
@@ -10,8 +10,8 @@ BASE = 1_800_000_000_000
 
 
 def _docs(texts):
-    return [SimpleNamespace(norm=text, sender='person-%d' % (index % 4),
-                            ts=BASE + index * 86_400_000)
+    return [_Doc(norm=text, sender='person-%d' % (index % 4),
+                 ts=BASE + index * 86_400_000, source_index=index)
             for index, text in enumerate(texts)]
 
 

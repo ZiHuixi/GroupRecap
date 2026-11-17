@@ -194,7 +194,8 @@ def detect_bots(
     rule_set = rules or FilterRules()
     counts: Dict[str, int] = {}
     template_hits: Dict[str, int] = {}
-    for message in messages:
+    from ..corpus.projections import fact_rows
+    for message in fact_rows(messages, ('sender', 'text')):
         key = identity.key_of(message.sender)
         if key not in identity.senders:
             continue
@@ -317,7 +318,13 @@ def apply_filters(
     stats = FilterStats(total_input=len(messages), bots=list(bots))
     keys = iter(sender_keys) if sender_keys is not None else None
     def retained():
-        for message in messages:
+        from ..corpus.projections import fact_rows
+        # A collector retains immutable corpus ordinals, so unrelated message
+        # details need never be decoded. Ordinary callers still receive the
+        # original complete message objects.
+        observations = fact_rows(messages, ('index', 'sender', 'text', 'kind',
+            'is_system', 'is_recalled', 'sticker_count')) if collector else messages
+        for message in observations:
             sender_key = next(keys) if keys is not None else identity.key_of(message.sender)
             reason = _drop_reason(message, sender_key, rule_set, bot_keys)
             if reason is None:
