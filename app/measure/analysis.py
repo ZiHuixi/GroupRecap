@@ -6,7 +6,6 @@ from .engine import Engine
 from .preprocess import Preprocessing
 from .runtime import computations
 from ..infra.performance import timed
-from ..infra.performance import timed
 
 
 # Every source that directly reads a correction must declare it here. Other
@@ -49,7 +48,6 @@ class AnalysisSession:
                             "scope": {key: value for key, value in self.preprocessing.input_settings.items()
                                       if key not in CORRECTION_SETTINGS}})
 
-    @timed('pipeline', 'roster')
     @timed('pipeline', 'roster')
     def roster(self):
         from collections import Counter
