@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from collections import OrderedDict
 import json
 import re
 import sqlite3
@@ -46,8 +47,32 @@ def save_pattern(db,analysis_id,domain,word,variant,pattern,scope,snapshot):
         (analysis_id,domain,word,int(variant),dumps(spec),dumps(scope)))
 
 
+def numeric_pattern(store,analysis_id,word,signature=None):
+    from ..view.text_review_context import _NumericPattern,_ExpressionCoverage
+    cache = getattr(store,'_numeric_contexts',None)
+    if cache is None:
+        cache = store._numeric_contexts = OrderedDict()
+    if analysis_id in cache:
+        payload,coverage,charge = cache[analysis_id]
+        cache.move_to_end(analysis_id)
+    else:
+        with store.connect() as db:
+            row = db.execute('SELECT payload FROM numeric_context WHERE analysis_id=?',(analysis_id,)).fetchone()
+        if row is None:
+            return None
+        payload = json.loads(row[0])
+        payload['expressions'] = {value['word']:value for value in payload['expressions']}
+        coverage = _ExpressionCoverage(payload['expressions'].values(),payload['params'])
+        charge = len(row[0].encode('utf-8'))*8
+        if charge<=16*1024**2:
+            while cache and (len(cache)>=2 or sum(value[2] for value in cache.values())+charge>16*1024**2):
+                cache.popitem(last=False)
+            cache[analysis_id] = payload,coverage,charge
+    return _NumericPattern(word,payload['expressions'],coverage,signature or payload['signature'])
+
+
 def load_pattern(store,analysis_id,domain,word,variant):
-    from ..view.text_review_context import _NumericPattern,_ValidatedBodyPattern,_NormalizedPattern,_ExpressionCoverage
+    from ..view.text_review_context import _ValidatedBodyPattern,_NormalizedPattern
     from ..measure.toolkit.memes import MemeOptions
     with store.connect() as db:
         row = db.execute('SELECT spec,scope FROM review_patterns WHERE analysis_id=? AND domain=? AND word=? AND variant=?',
@@ -55,8 +80,6 @@ def load_pattern(store,analysis_id,domain,word,variant):
         if row is None:
             return None
         spec,scope = json.loads(row[0]),json.loads(row[1])
-        if spec['kind'] == 'numeric':
-            payload = json.loads(db.execute('SELECT payload FROM numeric_context WHERE analysis_id=?',(analysis_id,)).fetchone()[0])
     if spec['kind'] == 'regex':
         pattern = re.compile(spec['pattern'],spec['flags'])
     elif spec['kind'] == 'bodies':
@@ -66,7 +89,7 @@ def load_pattern(store,analysis_id,domain,word,variant):
         pattern.options = MemeOptions(**spec['options'])
         pattern.pattern = ('normalized-long',pattern.regex.pattern,pattern.options.pure_text_only,pattern.options.min_len,pattern.options.doc_cap)
     else:
-        pattern = _NumericPattern(word,payload['expressions'],_ExpressionCoverage(payload['expressions'],payload['params']),spec['signature'])
+        pattern = numeric_pattern(store,analysis_id,word,spec['signature'])
     return pattern,scope
 
 

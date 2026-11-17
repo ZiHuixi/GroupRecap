@@ -47,6 +47,9 @@ CREATE TABLE IF NOT EXISTS analysis_configs (
     analysis_id TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS analysis_review_headers (
+    analysis_id TEXT PRIMARY KEY, revision TEXT NOT NULL, value TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS analysis_exports (
     export_id TEXT PRIMARY KEY,
@@ -309,6 +312,17 @@ class Database:
     def delete_analysis_config(self, analysis_id: str) -> None:
         with self.connect() as conn:
             conn.execute("DELETE FROM analysis_configs WHERE analysis_id=?", (analysis_id,))
+            conn.execute("DELETE FROM analysis_review_headers WHERE analysis_id=?", (analysis_id,))
+
+    def save_review_header(self, analysis_id, revision, value):
+        with self.connect() as conn:
+            conn.execute('INSERT OR REPLACE INTO analysis_review_headers VALUES(?,?,?)',
+                (analysis_id,json.dumps(revision),json.dumps(value,ensure_ascii=False,allow_nan=False)))
+
+    def get_review_header(self, analysis_id, revision):
+        with self.connect() as conn:
+            row = conn.execute('SELECT revision,value FROM analysis_review_headers WHERE analysis_id=?',(analysis_id,)).fetchone()
+        return json.loads(row['value']) if row and json.loads(row['revision'])==list(revision) else None
 
     def save_analysis_export(self, record: Dict[str, Any]) -> None:
         with self.connect() as conn:
