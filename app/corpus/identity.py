@@ -1,8 +1,10 @@
 """Identity versions are bound to frozen facts, reusable across report scopes."""
 from ..declare.analysis import fingerprint
 from ..ingest.identity import build_identity_index
+from ..infra.performance import timed
 
 
+@timed('pipeline', 'identity')
 def identity_index(export):
     from ..measure.artifacts import ArtifactStore
     artifacts = ArtifactStore(export.messages.path.parent / 'identity')

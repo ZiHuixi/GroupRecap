@@ -24,6 +24,13 @@ def _worker(descriptor,events,cancel,gate):
     """Spawn entry point. Never initialize a server, NapCat or QQ runtime."""
     if not gate.wait(15):
         return
+    from .performance import recording
+    with recording(Path(descriptor['dataRoot'])/'logs'/('analysis-'+descriptor['analysisId']+'.performance.jsonl')) as recorder:
+        outcome = _execute_worker(descriptor,events,cancel)
+        recorder.write(dict(event='outcome', status=outcome))
+
+
+def _execute_worker(descriptor,events,cancel):
     try:
         from .paths import init
         from .db import Database
@@ -88,13 +95,16 @@ def _worker(descriptor,events,cancel,gate):
         if descriptor['operation']=='import':
             (paths.uploads/(descriptor['analysisId']+'-avatars.zip')).unlink(missing_ok=True)
         notify('done',analysisId=result['analysisId'])
+        return 'done'
     except InterruptedError:
         try: events.put(dict(kind='cancelled'),timeout=.2)
         except queue.Full: pass
+        return 'cancelled'
     except BaseException:
         logging.getLogger(__name__).exception('Isolated analysis worker failed')
         try: events.put(dict(kind='error',message='分析未完成，请检查本地日志、磁盘空间和参数后重试'),timeout=.2)
         except queue.Full: pass
+        return 'error'
 
 
 class WindowsJob:

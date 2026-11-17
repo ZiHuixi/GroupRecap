@@ -64,7 +64,7 @@ def main():
             while not job.done:
                 state = (job.stage,job.message)
                 if state!=previous:
-                    print(json.dumps(dict(stage=job.stage,progress=job.progress,seconds=time.perf_counter()-started)),flush=True)
+                    print(json.dumps(dict(stage=job.stage,message=job.message,progress=job.progress,seconds=time.perf_counter()-started)),flush=True)
                     previous = state
                 time.sleep(.5)
             if job.stage!='done':
@@ -77,6 +77,10 @@ def main():
         assert all(row['status']=='ok' for row in snapshot['results'].values())
         result['items'] = len(snapshot['results'])
         result['reportBytes'] = (app.state.paths.analyses/(ident+'.json')).stat().st_size
+    from tools.analysis_performance import Timings
+    timings = Timings()
+    timings.read(args.data/'logs'/('analysis-'+ident+'.performance.jsonl'))
+    result['performance'] = timings.summary()
     # A fresh app/context cache models a restart. Count iterations to prove an
     # existing candidate uses persisted evidence rather than scanning messages.
     app = create_app(str(args.data.resolve()))

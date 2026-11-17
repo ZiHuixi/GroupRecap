@@ -14,6 +14,7 @@ from ..declare.schemas import validate_measure
 from ..declare.recipes import RECIPES
 from ..declare.metrics import METRICS
 from .emit import Emit
+from ..infra.performance import span, timed
 
 
 @dataclass(frozen=True)
@@ -70,38 +71,45 @@ class SourceGraph:
         for name in source_order(names):
             if self.should_stop and self.should_stop():
                 raise InterruptedError('Analysis cancelled')
-            decl, signature = SOURCES[name], signatures[name]
-            if signature not in self.cache:
-                if name not in self.builders:
-                    raise ValueError("Missing source builder: " + name)
-                stored = self.artifacts.load(signature) if self.artifacts else None
-                if stored is not None:
-                    value,charge = stored
-                else:
-                    self.building_signature = signature
-                    from .artifacts import CURRENT_BUILD
-                    token = CURRENT_BUILD.set((self.artifacts,signature) if self.artifacts else None)
-                    if self.artifacts:
-                        self.artifacts.freeze_counter = 0
-                    try:
-                        value = self.builders[name](
-                            {key: values[key] for key in decl.sources},
-                            {key: params[key] for key in decl.params},
-                        )
-                    finally:
-                        CURRENT_BUILD.reset(token)
-                        self.building_signature = None
-                    charge = self.artifacts.save(signature,value) if self.artifacts else 0
-                self.cache[signature] = value
-                self._charges[signature] = charge
-                self.cache_bytes += charge
-            self.cache.move_to_end(signature)
-            values[name] = self.cache[signature]
-            if self.artifacts:
-                while self.cache_bytes > self.cache_budget and self.cache:
-                    expired,_ = self.cache.popitem(last=False)
-                    self.cache_bytes -= self._charges.pop(expired)
+            with span('source', name) as measurement:
+                self._materialize_one(name, params, signatures, values, measurement)
         return values
+
+    def _materialize_one(self, name, params, signatures, values, measurement):
+        decl, signature = SOURCES[name], signatures[name]
+        measurement['cache'] = 'memory'
+        if signature not in self.cache:
+            if name not in self.builders:
+                raise ValueError("Missing source builder: " + name)
+            stored = self.artifacts.load(signature) if self.artifacts else None
+            if stored is not None:
+                value,charge = stored
+                measurement['cache'] = 'disk'
+            else:
+                measurement['cache'] = 'build'
+                self.building_signature = signature
+                from .artifacts import CURRENT_BUILD
+                token = CURRENT_BUILD.set((self.artifacts,signature) if self.artifacts else None)
+                if self.artifacts:
+                    self.artifacts.freeze_counter = 0
+                try:
+                    value = self.builders[name](
+                        {key: values[key] for key in decl.sources},
+                        {key: params[key] for key in decl.params},
+                    )
+                finally:
+                    CURRENT_BUILD.reset(token)
+                    self.building_signature = None
+                charge = self.artifacts.save(signature,value) if self.artifacts else 0
+            self.cache[signature] = value
+            self._charges[signature] = charge
+            self.cache_bytes += charge
+        self.cache.move_to_end(signature)
+        values[name] = self.cache[signature]
+        if self.artifacts:
+            while self.cache_bytes > self.cache_budget and self.cache:
+                expired,_ = self.cache.popitem(last=False)
+                self.cache_bytes -= self._charges.pop(expired)
 
     def resolve(self, names, params, input_fingerprint):
         signatures = self.signatures(names, params, input_fingerprint)
@@ -115,6 +123,7 @@ class Engine:
         self.catalog = ITEMS_BY_ID if catalog is None else catalog
         self.errors = {}
 
+    @timed('pipeline', 'engine.run')
     def run(self, *, input_fingerprint, roster, previous=None, changes=None, item_ids=None, progress=None, should_stop=None):
         previous, changes = previous or {}, changes or {}
         self.graph.should_stop = should_stop
@@ -171,8 +180,9 @@ class Engine:
                 for output_id, output in item.outputs.items():
                     if output.enabledWhen and not params[key].get(output.enabledWhen, False):
                         writer.skip(output_id, "disabled_by_parameter")
-                self.computations[key](Context(key, params[key], sources,signatures), writer)
-                item_measures, skipped = writer.commit()
+                with span('item', key):
+                    self.computations[key](Context(key, params[key], sources,signatures), writer)
+                    item_measures, skipped = writer.commit()
                 measures[key] = item_measures
                 if skipped:
                     result["outputStates"] = skipped
