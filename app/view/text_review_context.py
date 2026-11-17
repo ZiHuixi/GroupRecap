@@ -639,8 +639,12 @@ def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress
         return dict(result, available=False, reason='本报告在分析时已隐藏聊天原文，无法展示原文例句。请使用保留原文的本地分析进行审核。')
     saved_pattern = None
     if evidence_source.evidence:
-        from ..corpus.report_evidence import load_pattern
+        from ..corpus.report_evidence import load_pattern,numeric_pattern
         saved_pattern = load_pattern(evidence_source.evidence,snapshot['analysisId'],domain,word,variant_only)
+        if saved_pattern is None and domain=='meme' and re.fullmatch(r'[0-9]{2,}',word):
+            numeric = numeric_pattern(evidence_source.evidence,snapshot['analysisId'],word)
+            if numeric is not None:
+                saved_pattern = numeric,{}
     pattern,scope = saved_pattern or _review_pattern(snapshot,evidence_source,word,domain,variant_only)
     result.update(scope)
     prep = evidence_source.preprocessing

@@ -146,6 +146,33 @@ def _load(request, analysis_id):
         raise HTTPException(400, "无效的分析标识或文件") from None
 
 
+def _review_load(request, analysis_id):
+    try:
+        _,revision = _revision(request,analysis_id)
+        header = request.app.state.db.get_review_header(analysis_id,revision)
+        if header is not None:
+            return header
+    except (FileNotFoundError,ValueError):
+        pass
+    snapshot = _load(request,analysis_id)
+    if snapshot['provenance'].get('localEvidence'):
+        header = _review_header(snapshot)
+        request.app.state.db.save_review_header(analysis_id,_revision(request,analysis_id)[1],header)
+        return header
+    return snapshot
+
+
+def _review_header(snapshot):
+    from ..view.text_review import review_token
+    header = {key:snapshot[key] for key in ('analysisId','provenance','params','group','roster','privacy')}
+    return dict(header,_reviewToken=review_token(snapshot))
+
+
+def _review_token(snapshot):
+    from ..view.text_review import review_token
+    return snapshot['_reviewToken'] if '_reviewToken' in snapshot else review_token(snapshot)
+
+
 def _session(request, snapshot, settings_changes=None):
     reference = snapshot['provenance'].get('dataset')
     if not reference:
@@ -287,13 +314,17 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
         config.setdefault("params", {}).setdefault(field["itemId"], {})[field["key"]] = snapshot["params"][field["itemId"]][field["key"]]
     if config:
         request.app.state.db.save_analysis_config(analysis_id, config)
+    target = None
     try:
         if should_stop and should_stop():
             raise InterruptedError("Analysis cancelled")
         target = analysis_store.publish(request.app.state.paths.analyses, published)
+        stat = target.stat()
+        request.app.state.db.save_review_header(analysis_id,(stat.st_mtime_ns,stat.st_ctime_ns,stat.st_size),_review_header(published))
     except Exception:
-        if config:
-            request.app.state.db.delete_analysis_config(analysis_id)
+        if target is not None:
+            target.unlink(missing_ok=True)
+        request.app.state.db.delete_analysis_config(analysis_id)
         raise
     return published
 
@@ -917,9 +948,9 @@ def _require_text_review(request, analysis_id):
 @router.get("/{analysis_id}/text-review")
 def text_review(request: Request, analysis_id: str, offset: int = 0, limit: int = 200,
                 domain: str = '', q: str = ''):
-    from ..view.text_review import candidates, family_groups, review_token
-    snapshot = _load(request, analysis_id)
-    token = review_token(snapshot)
+    from ..view.text_review import candidates, family_groups
+    snapshot = _review_load(request, analysis_id)
+    token = _review_token(snapshot)
     saved = plan_store.read(request.app.state.paths.root / "text-reviews", analysis_id) or {}
     settings = snapshot["provenance"]["inputSettings"]
     if not 0 <= offset or not 1 <= limit <= 1000 or domain not in ('','word','meme') or len(q)>1000:
@@ -950,7 +981,7 @@ def text_review_context(request: Request, analysis_id: str, word: str = Query(..
     # word-domain bound while allowing saved expression representatives.
     if domain == "word" and len(word) > 120:
         raise HTTPException(422, "词语查询不能超过 120 个字符")
-    snapshot = _load(request, analysis_id)
+    snapshot = _review_load(request, analysis_id)
     if not word.strip():
         raise HTTPException(400, "请选择需要查看的词语")
     if not stream:
@@ -1025,13 +1056,12 @@ def _text_review_context(request, snapshot, word, *, domain, limit, offset, vari
 
 @router.post("/{analysis_id}/text-review/preview")
 def preview_text_review(request: Request, analysis_id: str, body: dict = Body(...)):
-    from ..view.text_review import review_token
     from ..view.text_review_context import preview
-    snapshot = _load(request, analysis_id)
+    snapshot = _review_load(request, analysis_id)
     keys = {"excludedWords", "mergedWords", "joinedWords", "splitWords"}
     if set(body) - keys - {"token", "text"}:
         raise HTTPException(400, "未知文字预览设置")
-    if body.get("token") != review_token(snapshot):
+    if body.get("token") != _review_token(snapshot):
         raise HTTPException(409, "分析结果已变化，请重新检查文字审计")
     text = body.get("text")
     if not isinstance(text, str) or not text.strip() or len(text) > 2000:
@@ -1047,8 +1077,7 @@ def preview_text_review(request: Request, analysis_id: str, body: dict = Body(..
 
 @router.post("/{analysis_id}/text-review/confirm")
 def confirm_text_review(request: Request, analysis_id: str, body: dict = Body(...)):
-    from ..view.text_review import review_token
-    token = review_token(_load(request, analysis_id))
+    token = _review_token(_review_load(request, analysis_id))
     if body.get("token") != token:
         raise HTTPException(409, "分析结果已变化，请重新检查文字审计")
     plan_store.write(request.app.state.paths.root / "text-reviews", analysis_id,

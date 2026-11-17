@@ -95,6 +95,11 @@ def build_review(snapshot,export,identity,*,should_stop=None,progress=None):
         # The catalog is private and independently queryable, with exact source
         # signatures; a report becomes ready only after its catalog is complete.
         with store.connect() as db:
+            expressions,signature,_ = prepared.numeric_context()
+            from .codec import dumps
+            db.execute('INSERT OR IGNORE INTO numeric_context VALUES(?,?)',(snapshot['analysisId'],dumps(dict(
+                expressions=list(expressions.values()),signature=signature,
+                params={item:snapshot['params'].get(item,{}) for item in ('meme.hot','meme.stats')}))))
             for domain,word,variant,pattern,scope in patterns:
                 save_pattern(db,snapshot['analysisId'],domain,word,variant,pattern,scope,snapshot)
                 db.execute('INSERT OR IGNORE INTO review_query_pins VALUES(?,?)',(snapshot['analysisId'],store.key(pattern.pattern)))

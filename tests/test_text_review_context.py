@@ -130,6 +130,7 @@ def evidence_source(app, snapshot, settings=None):
 
 
 def test_known_candidate_after_restart_reads_only_indexed_excerpt_pages(report,monkeypatch):
+    from app.api import analysis as api
     from app.corpus.snapshot import MessageSequence,ScopedMessageSequence
     client,app,snapshot = report
     base = '/api/analysis/'+snapshot['analysisId']
@@ -141,11 +142,44 @@ def test_known_candidate_after_restart_reads_only_indexed_excerpt_pages(report,m
         raise AssertionError('Known evidence must not iterate the corpus after restart')
     monkeypatch.setattr(MessageSequence,'__iter__',forbidden)
     monkeypatch.setattr(ScopedMessageSequence,'__iter__',forbidden)
+    api._validated_snapshot.cache_clear()
+    monkeypatch.setattr(api,'_validated_snapshot',forbidden)
+    again = client.get(base+'/text-review',params={'domain':'word','limit':1})
+    assert again.status_code==200 and again.json()==catalog
     response = client.get(base+'/text-review/context',params={'word':word,'limit':1})
     assert response.status_code==200,response.text
     result = response.json()
     assert result['available'] and result['examples']
     assert len(result['examples'])==1
+    assert client.post(base+'/text-review/confirm',json={'token':catalog['token']}).status_code==200
+
+
+def test_review_header_never_masks_a_changed_or_deleted_report(report):
+    client,app,snapshot = report
+    ident = snapshot['analysisId']
+    path = analysis_store.analysis_path(app.state.paths.analyses,ident)
+    assert app.state.db.get_review_header(ident,(path.stat().st_mtime_ns,path.stat().st_ctime_ns,path.stat().st_size))
+    changed = deepcopy(snapshot)
+    changed['privacy']['hide'] = ['excerpts']
+    path.write_text(__import__('json').dumps(changed,ensure_ascii=False),encoding='utf-8')
+    response = client.get('/api/analysis/'+ident+'/text-review/context',params={'word':'猫猫'})
+    assert response.status_code==200 and not response.json()['available']
+    path.unlink()
+    assert client.get('/api/analysis/'+ident+'/text-review').status_code==404
+
+
+def test_new_numeric_query_uses_saved_report_ownership_without_full_snapshot(report,monkeypatch):
+    from app.api import analysis as api
+    client,_,snapshot = report
+    def forbidden(*args,**kwargs):
+        raise AssertionError('Review should use its versioned header and private numeric context')
+    api._validated_snapshot.cache_clear()
+    monkeypatch.setattr(api,'_validated_snapshot',forbidden)
+    response = client.get('/api/analysis/'+snapshot['analysisId']+'/text-review/context',
+        params={'word':'123456789','domain':'meme'})
+    assert response.status_code==200,response.text
+    result = response.json()
+    assert result['available'] and result['totalMatches']==0 and result['independentMatches']==0
 
 
 def test_word_and_meme_contexts_apply_separate_aliases_and_token_rules(report):
