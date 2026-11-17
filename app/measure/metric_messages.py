@@ -2,7 +2,8 @@
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from heapq import nlargest
+from heapq import nlargest, nsmallest
+from itertools import islice
 from .context import median
 from .datasets.frozen import freeze
 
@@ -113,7 +114,7 @@ def cold_share(dataset, *, seconds):
     }
     cold = {pid: sum((gap > seconds for gap in gaps)) for pid, gaps in observed.items() if gaps}
     quiet, segments = (Counter(), Counter())
-    for before, after in zip(dataset.rows, dataset.rows[1:]):
+    for before, after in zip(dataset.rows, islice(dataset.rows, 1, None)):
         gap = (after[1] - before[1]) / 1000
         if before[0] and gap > seconds:
             quiet[before[0]] += gap / 3600
@@ -262,7 +263,7 @@ def message_records(dataset):
         if pid and glyphs > personal_bombs.get(pid, 0):
             personal_bombs[pid] = glyphs
     peak_minute = max(minute, key=lambda key: (minute[key], -key)) if minute else 0
-    for before, after in zip(dataset.rows, dataset.rows[1:]):
+    for before, after in zip(dataset.rows, islice(dataset.rows, 1, None)):
         if before[1] == after[1]:
             equal_total += 1
             if after[0]:
@@ -282,11 +283,11 @@ def message_records(dataset):
                     people=len(dataset.minute_people.get(m, ())),
                     members=sorted(dataset.minute_people.get(m, ()))[:8],
                 )
-                for m, n in sorted(minute.items(), key=lambda r: (-r[1], r[0]))[:20]
+                for m, n in nsmallest(20, minute.items(), key=lambda r: (-r[1], r[0]))
             ],
             "second_records": [
                 dict(ts=s * 1000, end_ts=(s + 1) * 1000, value=len(pids), members=sorted(pids))
-                for s, pids in sorted(seconds.items(), key=lambda r: (-len(r[1]), r[0]))[:20]
+                for s, pids in nsmallest(20, seconds.items(), key=lambda r: (-len(r[1]), r[0]))
                 if len(pids) > 1
             ],
             "longest": dataset.longest,
