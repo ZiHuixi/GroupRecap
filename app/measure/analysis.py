@@ -53,7 +53,13 @@ class AnalysisSession:
         from collections import Counter
         messages = self.preprocessing.messages({}, {}).kept
         identity, _, _ = self.preprocessing.member_scope()
-        counts = Counter(self.identity.key_of(m.sender) for m in messages)
+        if hasattr(messages, 'sender_counts'):
+            counts = Counter()
+            # Different historical sender records may resolve to one person.
+            for sender, count in messages.sender_counts():
+                counts[self.identity.key_of(sender)] += count
+        else:
+            counts = Counter(self.identity.key_of(m.sender) for m in messages)
         return [{"pid": key, "address": sender.uin or key, "name": sender.display_name,
                    "aliases": list(sender.aliases), "messages": counts.get(key, 0)}
                   for key, sender in identity.senders.items()]

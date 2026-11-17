@@ -148,3 +148,174 @@ def test_label_phase_cancellation_closes_scratch_and_never_returns_partial_metri
     finally:
         CURRENT_BUILD.reset(token)
         close_readers()
+
+
+def test_weighted_tokens_match_repeated_messages_and_integer_storage(tmp_path):
+    import sqlite3
+    memory = MemoryCounts()
+    tokens = ('甲词', '乙词', '丙词')
+    memory.update_tokens('p', tokens, 9)
+    memory.update_tokens('p', ('乙词', '丁词'), 4)
+    memory.update_tokens('empty', (), 3)
+    expected = memory.freeze(str)
+    store = ArtifactStore(tmp_path)
+    token = CURRENT_BUILD.set((store, 'weighted'))
+    db = sqlite3.connect(':memory:')
+    try:
+        disk = DiskCounts(db)
+        disk.update_tokens('p', tokens, 9)
+        disk.update_tokens('p', ('乙词', '丁词'), 4)
+        disk.update_tokens('empty', (), 3)
+        assert {row[0] for row in db.execute('SELECT typeof(pid) FROM counts')} <= {'integer'}
+        actual = disk.freeze(str)
+        assert plain(actual) == plain(expected)
+        assert list(actual['p']) == list(expected['p'])
+        assert actual.summary('p') == expected.summary('p')
+        assert len(list(tmp_path.glob('*.pairs.sqlite3'))) == 1
+        assert not list(tmp_path.glob('*.mapping.sqlite3'))
+    finally:
+        db.close()
+        CURRENT_BUILD.reset(token)
+        close_readers()
+
+
+def test_specialized_pairs_restore_after_cache_directory_move(tmp_path):
+    import shutil
+    from app.measure.datasets.pair_counts import personal_pair_counts
+    source = tmp_path/'source'
+    store = ArtifactStore(source)
+    token = CURRENT_BUILD.set((store, 'move'))
+    try:
+        with personal_pair_counts() as counts:
+            counts.update_tokens('p', ('甲词', '乙词', '丙词'), 2)
+            counts.update('empty', ())
+            result = counts.freeze(str)
+        expected = plain(result)
+        expected_summary = result.summary('p')
+        store.save('result', result)
+    finally:
+        CURRENT_BUILD.reset(token)
+        close_readers()
+    destination = tmp_path/'destination'
+    shutil.move(str(source), str(destination))
+    loaded, _ = ArtifactStore(destination).load('result')
+    assert plain(loaded) == expected
+    assert loaded.rows.path.parent == destination
+    assert loaded.summary('p') == expected_summary
+    assert loaded['p'][('甲词', '乙词')] == 2
+    assert loaded.summary('empty') is None and loaded.summary('missing') is None
+    with pytest.raises(KeyError): loaded['missing']
+    close_readers()
+
+
+def test_pair_seal_failure_never_publishes_partial_file(tmp_path, monkeypatch):
+    from app.measure.datasets.pair_counts import personal_pair_counts
+    import app.measure.datasets.pair_counts as module
+    store = ArtifactStore(tmp_path)
+    token = CURRENT_BUILD.set((store, 'failure'))
+    monkeypatch.setattr(module.os, 'replace', lambda *args: (_ for _ in ()).throw(OSError('synthetic')))
+    try:
+        with pytest.raises(OSError):
+            with personal_pair_counts() as counts:
+                counts.update_tokens('p', ('甲词', '乙词'))
+                counts.freeze(str)
+        assert not list(tmp_path.glob('*.tmp'))
+        assert not list(tmp_path.glob('*.pairs.sqlite3'))
+    finally:
+        CURRENT_BUILD.reset(token)
+        close_readers()
+
+
+def test_corrupt_specialized_pair_file_invalidates_source_head(tmp_path):
+    from app.measure.datasets.pair_counts import personal_pair_counts
+    store = ArtifactStore(tmp_path)
+    token = CURRENT_BUILD.set((store, 'corrupt'))
+    try:
+        with personal_pair_counts() as counts:
+            counts.update_tokens('p', ('甲词', '乙词'))
+            result = counts.freeze(str)
+        store.save('result', result)
+        close_readers()
+        result.rows.path.write_bytes(b'synthetic corruption')
+        assert store.load('result') is None
+        assert not list(tmp_path.glob('*.source.zst'))
+    finally:
+        CURRENT_BUILD.reset(token)
+        close_readers()
+
+
+def test_specialized_pair_iteration_observes_cancellation(tmp_path):
+    from app.measure.datasets.pair_counts import personal_pair_counts
+    store = ArtifactStore(tmp_path)
+    token = CURRENT_BUILD.set((store, 'read-cancel'))
+    try:
+        with personal_pair_counts() as counts:
+            counts.update_tokens('p', tuple(str(n) for n in range(30)))
+            result = counts.freeze(str)
+        rows = result['p']
+        store.should_stop = lambda: True
+        with pytest.raises(InterruptedError): list(rows.items())
+        with pytest.raises(InterruptedError): list(result.items())
+    finally:
+        CURRENT_BUILD.reset(token)
+        close_readers()
+
+
+@pytest.mark.parametrize('weight', (0, -1, True, 1.5))
+def test_weighted_pairs_reject_invalid_counts(weight):
+    with pytest.raises(ValueError): MemoryCounts().update_tokens('p', ('a', 'b'), weight)
+
+
+@pytest.mark.parametrize('disk', (False, True))
+def test_weighted_sets_preserve_all_pairs_order_collisions_and_empty_people(tmp_path, disk):
+    import random
+    from app.measure.datasets.pair_groups import weighted_personal_rows
+    from app.measure.datasets.pair_counts import personal_pair_counts
+    randomizer = random.Random(2301)
+    patterns = [(), ('single',), ('a','b'), ('a','c','d'), ('b','c'), ('c','d')]
+    source = [(str(randomizer.randrange(8)), randomizer.choice(patterns)) for _ in range(9000)]
+    expected = MemoryCounts()
+    label = lambda word: 'alias' if word in ('a','c') else word
+    for pid,tokens in source: expected.update_tokens(pid,tokens)
+    expected = expected.freeze(label)
+    store = ArtifactStore(tmp_path)
+    token = CURRENT_BUILD.set((store,'weighted-sets')) if disk else None
+    scans = []
+    def rows():
+        for row in source:
+            scans.append(None)
+            yield row
+    try:
+        with personal_pair_counts() as actual:
+            with weighted_personal_rows(rows()) as grouped:
+                groups = list(grouped)
+                assert len(groups) <= len(patterns)*8
+                assert sum(n for _,_,n in groups) == len(source)
+                for pid,tokens,n in groups: actual.update_tokens(pid,tokens,n)
+            actual = actual.freeze(label)
+        assert len(scans) == len(source)
+        assert list(actual) == list(expected)
+        assert plain(actual) == plain(expected)
+        for pid in actual:
+            assert list(actual[pid].items()) == list(expected[pid].items())
+            assert actual.summary(pid) == expected.summary(pid)
+        assert not list(tmp_path.glob('*.tmp'))
+    finally:
+        if token is not None: CURRENT_BUILD.reset(token)
+        close_readers()
+
+
+def test_weighted_sets_cancel_and_release_scratch(tmp_path):
+    from app.measure.datasets.pair_groups import weighted_personal_rows
+    store = ArtifactStore(tmp_path)
+    token = CURRENT_BUILD.set((store,'cancel-sets'))
+    def rows():
+        yield 'p', ('a','b')
+        store.should_stop = lambda: True
+        for _ in range(500): yield 'p', ('c','d')
+    try:
+        with pytest.raises(InterruptedError):
+            with weighted_personal_rows(rows()): pytest.fail('partial sets escaped cancellation')
+        assert not list(tmp_path.glob('*.tmp'))
+    finally:
+        CURRENT_BUILD.reset(token)

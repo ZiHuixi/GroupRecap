@@ -9,6 +9,10 @@ def freeze(value):
     # They are already immutable; avoid generic container/ABC checks for each.
     if type(value) in (str, int, float, bool, bytes, type(None)):
         return value
+    from .pair_counts import PersonalPairs
+    from .pair_storage import PairPeople, PairRows, PairSummaries
+    if isinstance(value, (PersonalPairs, PairPeople, PairRows, PairSummaries)):
+        return value
     from ..toolkit.meme_storage import WorkingPositions
     if isinstance(value, WorkingPositions):
         return value

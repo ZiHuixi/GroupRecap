@@ -1,12 +1,12 @@
 """Text and token facts aligned with their actual sender and calendar day."""
 
 from collections import Counter, defaultdict
-from ..artifacts import spooled, row_buffer
+from ..artifacts import spooled, row_buffer, CURRENT_BUILD
 from dataclasses import dataclass
 
 from ..context import cjk_count, is_punct_only, abbrevs, emoji_position, date_label, local_day
 from ..toolkit.topic_labels import POSITIVE_WORDS, NEGATIVE_WORDS
-from .frozen import freeze
+from .frozen import freeze, freeze_pairs
 from ..toolkit.text_clean import strip_urls
 from ..toolkit.word_keys import word_key, word_labels
 
@@ -127,10 +127,18 @@ class LanguageDataset:
         for key, counts in abbreviation_forms.items():
             if key not in forms:
                 forms[key] = counts
+        # These tables can contain millions of nested entries even with fewer
+        # than 4096 people. Seal per-person values separately so loading a source
+        # only restores lightweight references, not every person's vocabulary.
+        external = (profiles, content_profiles, personal_daily, personal_monthly)
+        def seal(value):
+            if CURRENT_BUILD.get() and any(value is table for table in external):
+                return freeze_pairs(value.items())
+            return freeze(value)
         return cls(
             rows.finish(),
             *(
-                freeze(value)
+                seal(value)
                 for value in (
                     profiles,
                     content_profiles,

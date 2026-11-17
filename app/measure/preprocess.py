@@ -329,11 +329,18 @@ class Preprocessing:
                 for text in corpus.texts))
 
     def clean_corpus(self, parents, values):
+        from .artifacts import ColumnSequence
         messages = parents["messages"].kept
-        textual = self.selected('textual',messages,lambda message:bool(message.text))
-        return CleanCorpus(self.rows('clean-texts',(strip_urls(message.text) for message in textual)),
-                      self.rows('text-keys',(self.identity.key_of(message.sender) for message in textual)),
-                      self.rows('text-links',(bool(message.has_link) for message in textual)), messages)
+        source = (messages.text_rows() if hasattr(messages, 'text_rows') else
+                  ((message.text, message.sender, message.has_link)
+                   for message in messages if message.text))
+        # Keep aligned columns together: decoding messages separately for each
+        # column repeated the same body, sender and unrelated event/media work.
+        rows = self.rows('clean-text-rows', (
+            (strip_urls(text), self.identity.key_of(sender), bool(linked))
+            for text, sender, linked in source))
+        return CleanCorpus(ColumnSequence(rows, 0), ColumnSequence(rows, 1),
+                           ColumnSequence(rows, 2), messages)
 
     def baseline_segmenter(self, parents, values):
         options = options_for("segment", SegmentOptions, values)

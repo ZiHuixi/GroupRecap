@@ -256,12 +256,14 @@ def surge(dataset, *, start_day, end_day, minimum, z_limit, personal_minimum):
 def cooccurrence(dataset, *, frequencies, top):
     from functools import lru_cache
     from .datasets.pair_counts import personal_pair_counts
+    from .datasets.pair_groups import weighted_personal_rows
     allowed = {word for word, n in sorted(fold_counts(dict(frequencies)).items(), key=lambda row: (-row[1], row[0]))[:top]}
     pairs, occurrences, total = (Counter(), Counter(), 0)
     from itertools import combinations
 
     label = lru_cache(maxsize=16384)(lambda word:_word_label(dataset,word))
-    with personal_pair_counts() as personal:
+    def personal_rows():
+        nonlocal total
         for pid, day, text, tokens in dataset.rows:
             canonical = {word_key(token) for token in tokens}
             words = sorted(canonical & allowed)
@@ -270,7 +272,10 @@ def cooccurrence(dataset, *, frequencies, top):
                 occurrences.update(words)
                 pairs.update(combinations(words, 2))
             if pid:
-                personal.update(pid,combinations(sorted(canonical), 2))
+                yield pid,tuple(sorted(canonical))
+    with weighted_personal_rows(personal_rows()) as grouped, personal_pair_counts() as personal:
+        for pid,words,weight in grouped:
+            personal.update_tokens(pid,words,weight)
         personal = personal.freeze(label)
     readings = {
         pair: (count, math.log2(count * total / (occurrences[pair[0]] * occurrences[pair[1]])))

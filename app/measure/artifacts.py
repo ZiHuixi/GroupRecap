@@ -227,6 +227,9 @@ class ArtifactPickler(pickle.Pickler):
         if type(value) in (str, int, float, bool, bytes, tuple, list, dict, set, frozenset, type(None)):
             return None
         from ..corpus.snapshot import MessageSequence,ScopedMessageSequence
+        from .datasets.pair_storage import PairPeople
+        if isinstance(value,PairPeople):
+            return ('personal_pairs',os.path.relpath(value.path,self.root))
         if isinstance(value,IndexedSequence):
             return ('indexed_rows',os.path.relpath(value.mapping.path,self.root),value.mapping.namespace)
         if isinstance(value,(PagedSequence,PagedMapping,IndexedMapping)):
@@ -256,6 +259,9 @@ class ArtifactUnpickler(pickle.Unpickler):
             raise ValueError('派生产物引用越界')
         if kind == 'rows':
             return PagedSequence(path)
+        if kind == 'personal_pairs':
+            from .datasets.pair_storage import PairPeople
+            return PairPeople(path)
         if kind == 'mapping':
             return PagedMapping(path)
         if kind == 'positions':

@@ -16,11 +16,13 @@ def build(messages,key_of):
         db.set_progress_handler(lambda: 1 if store.should_stop() else 0,1000)
         db.execute('CREATE TABLE facts(person TEXT,minute INTEGER,hour INTEGER,day INTEGER,month TEXT,weekday INTEGER,chars INTEGER,images INTEGER,kind TEXT)')
         batch = []
-        for message in messages:
-            day = local_day(message.timestamp_ms)
-            batch.append((key_of(message.sender) or None,message.timestamp_ms//60000,int(message.hour),
-                day,date_label(day)[:7],weekday_of(day),message.char_count,message.image_count,
-                str(getattr(message.kind,'value',message.kind))))
+        observations = (messages.calendar_rows() if hasattr(messages, 'calendar_rows') else
+            ((m.sender,m.timestamp_ms,m.hour,m.char_count,m.image_count,
+              str(getattr(m.kind,'value',m.kind))) for m in messages))
+        for sender,stamp,hour,chars,images,kind in observations:
+            day = local_day(stamp)
+            batch.append((key_of(sender) or None,stamp//60000,int(hour),
+                day,date_label(day)[:7],weekday_of(day),chars,images,kind))
             if len(batch)>=1024:
                 db.executemany('INSERT INTO facts VALUES(?,?,?,?,?,?,?,?,?)',batch)
                 batch.clear()
