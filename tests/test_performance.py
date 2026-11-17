@@ -78,3 +78,18 @@ def test_incremental_reader_handles_live_partial_lines_and_new_attempt(tmp_path)
     reader.read(path)
     assert reader.stopped and reader.outcome is None
     assert len(reader.summary()['timings']) == 1
+
+
+def test_roster_records_each_call_once(tmp_path):
+    from app.ingest.identity import build_identity_index
+    from app.ingest.qce import load_export
+    from app.measure.analysis import AnalysisSession
+    from tests._helpers import msg, user, text_element, write_export
+    export = load_export(str(write_export(tmp_path, [msg(msg_id='1', seq=1,
+        ts=1793080800000, sender=user('10001', '合成成员'), elements=[text_element('你好')])])))
+    session = AnalysisSession(export, build_identity_index(export.messages), 'timing-roster')
+    path = tmp_path/'roster.jsonl'
+    with recording(path):
+        assert len(session.roster()) == 1
+    calls = [row for row in events(path) if row['event']=='end' and row['name']=='roster']
+    assert len(calls) == 1
