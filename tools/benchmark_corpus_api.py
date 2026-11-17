@@ -15,6 +15,24 @@ import uuid
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 
 
+def _traced_worker(interval,*args):
+    """Diagnostic frames only, with no local values or original chat content."""
+    import threading
+    from app.infra.analysis_worker import _worker
+    ident = threading.get_ident()
+    def trace():
+        while True:
+            time.sleep(interval)
+            frame = sys._current_frames().get(ident)
+            stack = []
+            while frame is not None:
+                stack.append([frame.f_code.co_filename,frame.f_lineno,frame.f_code.co_name])
+                frame = frame.f_back
+            print(json.dumps(dict(pythonFrames=stack[:12])),flush=True)
+    threading.Thread(target=trace,daemon=True).start()
+    return _worker(*args)
+
+
 def main():
     from fastapi.testclient import TestClient
     from app.server import create_app
@@ -25,7 +43,12 @@ def main():
     parser.add_argument('--dataset-id',required=True)
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--analysis-id')
+    parser.add_argument('--trace-interval',type=float,default=0)
     args = parser.parse_args()
+    if args.trace_interval>0:
+        from functools import partial
+        from app.infra import analysis_worker
+        analysis_worker._worker = partial(_traced_worker,args.trace_interval)
     path = next((args.data/'napcat').glob('corpora/*/corpus.sqlite3'))
     with Corpus(path,readonly=True) as corpus:
         reference = corpus.dataset(args.dataset_id).as_dict()

@@ -13,6 +13,8 @@ class Emit:
         self.roster = frozenset(row["pid"] if isinstance(row, dict) else row for row in roster)
         self._measures = {key: {"subject": out.subject, "rows": {}} for key, out in item.outputs.items()}
         self._skipped = {}
+        self._edge_keys = {key:set() for key in item.outputs}
+        self._detail_keys = {key:set() for key in item.outputs}
 
     def _output(self, output_id):
         if output_id not in self._measures or output_id in self._skipped:
@@ -57,8 +59,9 @@ class Emit:
             validate_json(x)
             edge["x"] = deepcopy(x)
         edges = self._output(output_id).setdefault("edges", [])
-        if any(e["key"] == key for e in edges):
+        if key in self._edge_keys[output_id]:
             raise ValueError("Duplicate edge key")
+        self._edge_keys[output_id].add(key)
         edges.append(edge)
 
     def detail(self, output_id, key, **cell):
@@ -66,8 +69,9 @@ class Emit:
             raise ValueError("Detail requires a stable key")
         validate_cell(cell)
         rows = self._output(output_id).setdefault("detail", [])
-        if any(row["key"] == key for row in rows):
+        if key in self._detail_keys[output_id]:
             raise ValueError("Duplicate detail key")
+        self._detail_keys[output_id].add(key)
         rows.append({"key": key, "cell": deepcopy(cell)})
 
     def skip(self, output_id, reason_code):

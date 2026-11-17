@@ -29,7 +29,6 @@ from ..declare.privacy import schemas_for_analysis
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.sources import effective_keys
 from ..infra import analysis_store, asset_store, plan_store
-from ..ingest.identity import build_identity_index
 from ..ingest.bundle import MAX_INPUT_BYTES, safe_relative, export_source, merge_exports
 from ..ingest.privacy import PrivacyPolicy, build_alias_map
 from ..ingest.analysis_privacy import apply_analysis_privacy
@@ -156,7 +155,7 @@ def _session(request, snapshot, settings_changes=None):
     raw_fingerprint = fingerprint(reference)
     if raw_fingerprint != snapshot["provenance"]["inputFingerprint"]:
         raise HTTPException(409, "分析输入已变化，需要重新分析")
-    identity = _corpus_identity(export) if reference else build_identity_index(export.messages)
+    identity = _corpus_identity(export)
     settings = dict(snapshot["provenance"].get("inputSettings", {}))
     if settings_changes is not None:
         if not isinstance(settings_changes, dict):

@@ -75,10 +75,11 @@ def close_readers(path=None):
                 _readers.pop(token).close()
 
 
-def _query_one(revision,sql,args=()):
+def _query_one(revision,sql,args=(),*,immutable=True):
+    revision = (*revision,immutable)
     with _readers_lock:
         if revision not in _readers:
-            db = sqlite3.connect(Path(revision[0]).as_uri()+'?mode=ro',uri=True,check_same_thread=False)
+            db = sqlite3.connect(Path(revision[0]).as_uri()+'?mode=ro'+('&immutable=1' if immutable else ''),uri=True,check_same_thread=False)
             db.execute('PRAGMA cache_size=-1024')
             _readers[revision] = db
             while len(_readers)>8:
@@ -97,10 +98,10 @@ class ArtifactCorruption(ValueError):
 
 
 @contextmanager
-def _artifact_db(path):
+def _artifact_db(path,*,immutable=True):
     db = None
     try:
-        db = sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True)
+        db = sqlite3.connect(path.resolve().as_uri()+'?mode=ro'+('&immutable=1' if immutable else ''),uri=True)
         yield db
     except (sqlite3.DatabaseError,ArtifactCorruption) as error:
         if db is not None:
@@ -150,6 +151,8 @@ class ArtifactPickler(pickle.Pickler):
 
     def persistent_id(self,value):
         from ..corpus.snapshot import MessageSequence,ScopedMessageSequence
+        if isinstance(value,IndexedSequence):
+            return ('indexed_rows',os.path.relpath(value.mapping.path,self.root),value.mapping.namespace)
         if isinstance(value,(PagedSequence,PagedMapping,IndexedMapping)):
             if isinstance(value,IndexedMapping):
                 return ('positions',os.path.relpath(value.path,self.root),value.namespace)
@@ -181,6 +184,8 @@ class ArtifactUnpickler(pickle.Unpickler):
             return PagedMapping(path)
         if kind == 'positions':
             return IndexedMapping(path,args[0])
+        if kind == 'indexed_rows':
+            return IndexedSequence(IndexedMapping(path,args[0]))
         if kind == 'messages':
             dataset,scope = args
             return MessageSequence(path,dataset) if scope is None else ScopedMessageSequence(path,dataset,scope)
@@ -330,16 +335,17 @@ class IndexedMapping(Mapping):
     """Integer evidence namespaces share one file instead of thousands of DBs."""
     def __init__(self,path,namespace):
         self.path,self.namespace = Path(path),namespace
+        self.immutable = False
         stat = self.path.stat()
         self.revision = str(self.path.resolve()),stat.st_mtime_ns,stat.st_size,namespace
-        with _artifact_db(self.path) as db:
+        with _artifact_db(self.path,immutable=False) as db:
             row = db.execute('SELECT length FROM namespaces WHERE namespace=?',(namespace,)).fetchone()
             if row is None: raise ArtifactCorruption('缺少完整证据命名空间')
             self.length = row[0]
     def __len__(self): return self.length
     def __iter__(self): return (key for key,value in self.items())
     def __getitem__(self,key):
-        row = _query_one(self.revision,'SELECT value FROM positions WHERE namespace=? AND position=?',(self.namespace,key))
+        row = _query_one(self.revision,'SELECT value FROM positions WHERE namespace=? AND position=?',(self.namespace,key),immutable=self.immutable)
         if row is None: raise KeyError(key)
         try:
             return _unpack(row[0],self.path.parent)
@@ -349,7 +355,7 @@ class IndexedMapping(Mapping):
             raise
     def items(self):
         after = -1
-        with _artifact_db(self.path) as db:
+        with _artifact_db(self.path,immutable=self.immutable) as db:
             while True:
                 rows = db.execute('SELECT position,value FROM positions WHERE namespace=? AND position>? ORDER BY position LIMIT 256',
                     (self.namespace,after)).fetchall()
@@ -357,6 +363,23 @@ class IndexedMapping(Mapping):
                 for key,value in rows:
                     after = key
                     yield key,_unpack(value,self.path.parent)
+
+
+class IndexedSequence(Sequence):
+    """Compressed individual rows for frequently random-accessed documents."""
+    def __init__(self,mapping):
+        self.mapping = mapping
+        # indexed_rows has a dedicated file per label; it is complete before
+        # any reader receives this handle. Shared evidence namespaces remain
+        # mutable until their source completes and must retain normal locks.
+        self.mapping.immutable = True
+    def __len__(self): return len(self.mapping)
+    def __iter__(self): return (value for key,value in self.mapping.items())
+    def __getitem__(self,key):
+        if isinstance(key,slice): return [self[n] for n in range(*key.indices(len(self)))]
+        if key<0: key += len(self)
+        if not 0<=key<len(self): raise IndexError(key)
+        return self.mapping[key]
 
 
 class ArtifactStore:
@@ -375,7 +398,11 @@ class ArtifactStore:
         self._space_checked = now
         if shutil.disk_usage(self.root).free < DISK_RESERVE_BYTES:
             raise OSError('磁盘可用空间不足 256 MiB，请释放空间后重试')
-        if sum(path.stat().st_size for path in self.root.glob('*') if path.is_file()) > DISK_WORK_BYTES:
+        # Windows directory enumeration already supplies sizes and attributes.
+        # Path.stat() would reopen every file on each budget check.
+        with os.scandir(self.root) as entries:
+            work_bytes = sum(entry.stat().st_size for entry in entries if entry.is_file())
+        if work_bytes > DISK_WORK_BYTES:
             raise OSError('单群分析缓存超过 32 GiB 工作预算，请清理缓存或缩小分析范围')
 
     def key(self,*parts):
@@ -534,3 +561,9 @@ class ArtifactStore:
         finally:
             db.close()
         return IndexedMapping(target,namespace)
+
+    def indexed_rows(self,signature,label,values):
+        # A failed source may be rebuilt while a previous handle is still
+        # alive. Give each sealed document file its own identity; immutable
+        # SQLite readers must never observe a subsequently modified file.
+        return IndexedSequence(self.positions([signature,label,uuid.uuid4().hex],enumerate(values)))

@@ -473,7 +473,9 @@ class Preprocessing:
         cleaned = iter(data.texts)
         def pair_factory(label,values):
             from .artifacts import ColumnSequence
-            rows = self.rows(label,values)
+            # Candidate hits revisit scattered documents. A single compressed
+            # row avoids decompressing a 512 KiB sequential page per hit.
+            rows = self.artifacts.indexed_rows(self.graph.building_signature,label,values)
             return ColumnSequence(rows,0),ColumnSequence(rows,1)
         stage = build_stage1(
             (replace(message, text=next(cleaned)) if message.text else message
