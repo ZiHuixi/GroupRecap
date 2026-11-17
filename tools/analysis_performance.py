@@ -1,9 +1,39 @@
 """Read/watch a bounded performance log without loading private analysis facts."""
 from collections import defaultdict
 import argparse
+import ctypes
+from datetime import datetime
 import json
+import os
 from pathlib import Path
 import time
+
+
+def live_process(pid):
+    if os.name != 'nt' or not pid:
+        return {}
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel.OpenProcess(0x1000 | 0x100000, False, pid)
+    if not handle:
+        return dict(processAlive=None if ctypes.get_last_error() == 5 else False)
+    try:
+        # A diagnostic query handle; never signal or terminate a process.
+        class Counters(ctypes.Structure):
+            _fields_ = [('cb', ctypes.c_ulong), ('faults', ctypes.c_ulong)] + [
+                (name, ctypes.c_size_t) for name in ('peakWorkingSet', 'workingSet', 'peakPaged',
+                    'paged', 'peakNonpaged', 'nonpaged', 'commit', 'peakCommit', 'private')]
+        value = Counters()
+        value.cb = ctypes.sizeof(value)
+        current = {}
+        if ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.c_void_p(handle), ctypes.byref(value), value.cb):
+            current = {key+'Bytes': getattr(value, key) for key in ('workingSet', 'peakWorkingSet', 'commit', 'peakCommit')}
+        return dict(processAlive=kernel.WaitForSingleObject(handle, 0) != 0, liveMemory=current)
+    finally:
+        kernel.CloseHandle(handle)
 
 
 class Timings:
@@ -11,6 +41,7 @@ class Timings:
         self.offset = 0
         self.active, self.groups, self.peak = {}, defaultdict(lambda: dict(calls=0, seconds=0., selfSeconds=0., cpuSeconds=0., selfCpuSeconds=0.)), {}
         self.stopped, self.outcome, self.truncated, self.elapsed = False, None, False, 0.
+        self.started, self.pid = None, None
 
     def read(self, path):
         if not path.exists():
@@ -29,6 +60,9 @@ class Timings:
                     self.__init__()
                     self.offset = offset
                 self.elapsed = value.get('elapsed', self.elapsed)
+                self.pid = value.get('pid', self.pid)
+                if value['event'] == 'start':
+                    self.started = datetime.fromisoformat(value['utc']).timestamp()
                 if value['event'] == 'begin':
                     self.active[value['id']] = value
                 elif value['event'] == 'end':
@@ -47,8 +81,10 @@ class Timings:
                     self.peak[key] = max(self.peak.get(key, 0), amount)
 
     def summary(self):
-        return dict(elapsed=self.elapsed, stopped=self.stopped, outcome=self.outcome,
+        elapsed = max(self.elapsed, time.time()-self.started) if self.started and not self.stopped else self.elapsed
+        return dict(elapsed=elapsed, lastEventElapsed=self.elapsed, stopped=self.stopped, outcome=self.outcome,
                     truncated=self.truncated, memory=self.peak,
+                    **live_process(self.pid),
                     active=[dict(kind=v['kind'], name=v['name'], since=v['elapsed']) for v in self.active.values()],
                     timings=[dict(kind=kind, name=name, cache=cache, **values)
                              for (kind, name, cache), values in sorted(self.groups.items(), key=lambda row: -row[1]['selfSeconds'])])
@@ -64,9 +100,14 @@ def main():
         timings.read(args.log)
         value = timings.summary()
         if args.watch:
-            value['timings'] = value['timings'][:8]
-        print(json.dumps(value, ensure_ascii=False), flush=True)
-        if not args.watch or timings.stopped or timings.truncated:
+            active = value['active'][-1] if value['active'] else {}
+            peak = max(value['memory'].get('peakCommitBytes', 0), value.get('liveMemory', {}).get('peakCommitBytes', 0))
+            status = value['outcome'] or ('进程已退出，缺少完成标记' if value.get('processAlive') is False else '运行中')
+            print(time.strftime('[%H:%M:%S]')+f" {status} | {active.get('kind','')}.{active.get('name','等待阶段')}"
+                  +f" | 已运行 {value['elapsed']/60:.1f} 分钟 | 峰值提交 {peak/1024**3:.2f} GiB", flush=True)
+        else:
+            print(json.dumps(value, ensure_ascii=False), flush=True)
+        if not args.watch or timings.stopped or timings.truncated or value.get('processAlive') is False:
             break
         time.sleep(2)
 
