@@ -241,8 +241,9 @@ class IdPositions:
                 WHERE json_extract(v.detail,'$._message_id')=? AND d.{self.messages.scope_column}=?
                 ORDER BY d.ordinal DESC LIMIT 1''',(message_id,self.messages.scope_id)).fetchone()
             return row[0] if row else default
-        row = self.db.execute(f'''SELECT d.ordinal FROM messages m JOIN message_versions v ON v.mid=m.mid
-            JOIN {source} d ON d.mvid=v.mvid WHERE m.id=? AND d.{self.messages.scope_column}=?''',
+        row = self.db.execute(f'''SELECT d.ordinal FROM messages m
+            CROSS JOIN message_versions v INDEXED BY message_version_ids ON v.mid=m.mid
+            CROSS JOIN {source} d ON d.mvid=v.mvid WHERE m.id=? AND d.{self.messages.scope_column}=?''',
             (message_id,self.messages.scope_id)).fetchone()
         return row[0] if row else default
     def close(self):

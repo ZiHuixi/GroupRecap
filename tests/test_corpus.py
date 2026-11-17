@@ -218,3 +218,26 @@ def test_media_location_refresh_preserves_dataset_and_analysis_signatures(store)
     assert store.ingest([changed])==1
     assert store.revision>revision
     assert store.db.execute('SELECT count(*) FROM raw_observations').fetchone()[0]==0
+
+
+def test_native_reply_lookup_uses_message_version_and_scope_indexes(store):
+    records = [raw(n) for n in range(1,101)]
+    store.ingest(records)
+    store.project()
+    sequence = MessageSequence(store.path,store.freeze(0,2**53))
+    selected = sequence.select('reply-index',lambda:iter(sequence))
+    for messages in (sequence,selected):
+        positions = messages.id_positions()
+        try:
+            assert positions.get(records[73]['msgId']) == 73
+            assert positions.get('missing') is None
+            source = 'scoped_messages' if messages.scope_column=='scope_id' else 'dataset_messages'
+            plan = positions.db.execute(f'''EXPLAIN QUERY PLAN SELECT d.ordinal FROM messages m
+                CROSS JOIN message_versions v INDEXED BY message_version_ids ON v.mid=m.mid
+                CROSS JOIN {source} d ON d.mvid=v.mvid
+                WHERE m.id=? AND d.{messages.scope_column}=?''',(records[73]['msgId'],messages.scope_id)).fetchall()
+            details = ' '.join(row[3] for row in plan)
+            assert 'SCAN' not in details,details
+            assert 'message_version_ids' in details
+        finally:
+            positions.close()

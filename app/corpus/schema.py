@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS message_versions(
     forward_failures INTEGER NOT NULL DEFAULT -1,
     __SCALARS__);
 CREATE UNIQUE INDEX IF NOT EXISTS one_current_version ON message_versions(mid) WHERE valid_to IS NULL;
+CREATE INDEX IF NOT EXISTS message_version_ids ON message_versions(mid,mvid);
 CREATE INDEX IF NOT EXISTS version_bodies ON message_versions(body_id,mid,valid_from,valid_to);
 CREATE INDEX IF NOT EXISTS version_senders ON message_versions(sender_id,mid,valid_from,valid_to);
 CREATE INDEX IF NOT EXISTS imported_message_ids ON message_versions(json_extract(detail,'$._message_id'),mvid)

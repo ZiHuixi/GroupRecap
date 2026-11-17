@@ -149,7 +149,7 @@ def collect(docs, candidates, *, blocked_spans=None):
         db.commit()
         def entries():
             for text, number in names.items():
-                positions = store.mapping(signature,((index,pickle.loads(spans)) for index,spans in
+                positions = store.positions(signature,((index,pickle.loads(spans)) for index,spans in
                     db.execute('SELECT doc,spans FROM hits WHERE candidate=? ORDER BY doc',(number,))))
                 yield text,freeze(_support_from_positions(docs,text,positions))
         return dict(entries())
