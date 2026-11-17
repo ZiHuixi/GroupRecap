@@ -212,7 +212,7 @@ def _restore_segmenter(options,stopwords,excluded,joined,split,preferred):
 class ArtifactPickler(pickle.Pickler):
     def __init__(self,file,root):
         super().__init__(file,protocol=5)
-        self.root = Path(root)
+        self.root = root if isinstance(root, Path) else Path(root)
 
     def reducer_override(self,value):
         from .toolkit.segment import Segmenter
@@ -224,6 +224,8 @@ class ArtifactPickler(pickle.Pickler):
         return NotImplemented
 
     def persistent_id(self,value):
+        if type(value) in (str, int, float, bool, bytes, tuple, list, dict, set, frozenset, type(None)):
+            return None
         from ..corpus.snapshot import MessageSequence,ScopedMessageSequence
         if isinstance(value,IndexedSequence):
             return ('indexed_rows',os.path.relpath(value.mapping.path,self.root),value.mapping.namespace)
@@ -242,7 +244,7 @@ class ArtifactPickler(pickle.Pickler):
 class ArtifactUnpickler(pickle.Unpickler):
     def __init__(self,file,root):
         super().__init__(file)
-        self.root = Path(root)
+        self.root = root if isinstance(root, Path) else Path(root)
 
     def persistent_load(self,reference):
         from ..corpus.snapshot import MessageSequence,ScopedMessageSequence

@@ -5,6 +5,13 @@ from array import array
 
 
 def freeze(value):
+    # Evidence contains millions of primitive span coordinates and timestamps.
+    # They are already immutable; avoid generic container/ABC checks for each.
+    if type(value) in (str, int, float, bool, bytes, type(None)):
+        return value
+    from ..toolkit.meme_storage import WorkingPositions
+    if isinstance(value, WorkingPositions):
+        return value
     from ..artifacts import CURRENT_BUILD,PagedMapping,PagedSequence,IndexedMapping,IndexedSequence
     if isinstance(value,(PagedMapping,PagedSequence,IndexedMapping,IndexedSequence)):
         return value
