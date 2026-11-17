@@ -1,6 +1,7 @@
 """Freeze aggregate tables so consumers cannot corrupt a shared metric instance."""
 from collections.abc import Mapping
 from types import MappingProxyType
+from array import array
 
 
 def freeze(value):
@@ -11,14 +12,14 @@ def freeze(value):
     if build and isinstance(value,Mapping) and len(value)>4096:
         store,signature = build
         return store.mapping(signature,value)
-    if build and isinstance(value,(list,tuple)) and len(value)>4096:
+    if build and isinstance(value,(list,tuple,array)) and len(value)>4096:
         store,signature = build
         store.freeze_counter += 1
         label = 'frozen-sequence-'+str(store.freeze_counter)
         return store.rows(signature,label,(freeze(item) for item in value),force=True)
     if isinstance(value, Mapping):
         return MappingProxyType({key: freeze(item) for key, item in value.items()})
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, (list, tuple, array)):
         return tuple(freeze(item) for item in value)
     if isinstance(value, (set, frozenset)):
         return frozenset(value)

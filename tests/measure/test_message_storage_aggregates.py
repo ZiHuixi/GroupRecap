@@ -97,3 +97,146 @@ def test_member_adjacency_streams_to_paged_artifact_without_message_random_acces
     finally:
         CURRENT_BUILD.reset(token)
         close_readers()
+
+
+def test_all_remaining_observation_sources_match_memory_and_restart(tmp_path):
+    from dataclasses import replace
+    from app.ingest.qce import load_export
+    from app.ingest.identity import build_identity_index
+    from app.measure.datasets.gaps import GapDataset
+    from app.measure.datasets.events import EventDataset
+    from app.measure.datasets.language import LanguageDataset
+    from app.measure.datasets.resources import ResourceDataset
+    from app.measure.datasets.relations import RelationDataset
+    from app.measure.datasets.report import ReportDataset
+    from tests._helpers import write_export, leaderboard_fixture
+
+    original = load_export(str(write_export(tmp_path, leaderboard_fixture()))).messages
+    messages = [replace(original[index % len(original)], index=index,
+        timestamp_ms=1700000000000 + index * 700000,
+        message_id=str(index // 2)) for index in range(5200)]
+    identity = build_identity_index(messages)
+
+    class IndexedMessages(list):
+        first_requested = False
+        def id_positions(self, *, first=False):
+            self.first_requested |= first
+            class Positions(dict):
+                closed = False
+                def close(self): self.closed = True
+            positions = Positions()
+            for index, message in enumerate(self):
+                if message.message_id:
+                    if first:
+                        positions.setdefault(message.message_id, index)
+                    else:
+                        positions[message.message_id] = index
+            self.positions = positions
+            return positions
+
+    indexed = IndexedMessages(messages)
+    builders = (
+        lambda rows: GapDataset.build(rows, identity.key_of),
+        lambda rows: EventDataset.build(rows, rows, identity),
+        lambda rows: LanguageDataset.build(rows, identity),
+        lambda rows: ResourceDataset.build(rows, identity.key_of),
+        lambda rows: RelationDataset.build(rows, identity, rows),
+        lambda rows: ReportDataset.build(SimpleNamespace(messages=rows), identity, rows,
+            SimpleNamespace(as_dict=lambda: {}), SimpleNamespace(kind_counts={}, kind_bytes={})),
+    )
+    store = ArtifactStore(tmp_path / 'derived')
+    for index, build in enumerate(builders):
+        expected = build(messages)
+        token = CURRENT_BUILD.set((store, 'observations-'+str(index)))
+        try:
+            actual = build(indexed)
+            for field in fields(expected):
+                assert plain(getattr(actual, field.name)) == plain(getattr(expected, field.name)), (index, field.name)
+            store.save('observations-'+str(index), actual)
+        finally:
+            CURRENT_BUILD.reset(token)
+        restored, _ = ArtifactStore(store.root).load('observations-'+str(index))
+        for field in fields(expected):
+            assert plain(getattr(restored, field.name)) == plain(getattr(expected, field.name)), (index, field.name)
+    assert indexed.first_requested and indexed.positions.closed
+
+
+def test_repeat_spooling_preserves_event_order_and_collapsed_scope(tmp_path):
+    from app.measure.toolkit.repeat import detect_repeats, RepeatOptions
+    from app.measure.toolkit.chains import collapse_repeats, CollapseOptions
+
+    texts = ['重复内容甲', '重复内容乙', '重复内容甲', '重复内容甲',
+             '重复内容乙', '重复内容乙', 'x', '结束文本', '重复内容甲', '重复内容甲']
+    messages = [SimpleNamespace(text=text, timestamp_ms=index*1000,
+        sender=SimpleNamespace(uin=str(index%3), name='成员'+str(index%3)))
+        for index, text in enumerate(texts)]
+    options = RepeatOptions(max_skipped=2, min_event_count=2)
+    expected = detect_repeats(messages, options=options, retain_all=True)
+    expected_kept, expected_dropped, expected_chains = collapse_repeats(messages,
+        options=CollapseOptions(max_skipped=2, min_count=3))
+    token = CURRENT_BUILD.set((ArtifactStore(tmp_path), 'repeat-scope'))
+    try:
+        actual = detect_repeats(messages, options=options, retain_all=True)
+        assert list(actual.events) == expected.events
+        assert actual.stats == expected.stats
+        assert actual.followers == expected.followers and actual.initiators == expected.initiators
+        captured = []
+        def collect(retained):
+            captured.extend(retained)
+            return 'frozen-scope'
+        result, dropped, chains = collapse_repeats(messages,
+            options=CollapseOptions(max_skipped=2, min_count=3), collector=collect)
+        assert result == 'frozen-scope'
+        assert (captured, dropped, chains) == (expected_kept, expected_dropped, expected_chains)
+    finally:
+        CURRENT_BUILD.reset(token)
+        close_readers()
+
+
+def test_row_spools_close_after_failure_and_observe_cancellation(tmp_path):
+    import pytest
+    from app.measure.artifacts import spooled, row_buffer
+
+    store = ArtifactStore(tmp_path)
+    captured = []
+    @spooled
+    def failed():
+        rows = row_buffer('failure')
+        captured.append(rows)
+        rows.append('x' * 600000)
+        raise ValueError('intentional interruption')
+    token = CURRENT_BUILD.set((store, 'failure'))
+    try:
+        with pytest.raises(ValueError): failed()
+        assert captured[0].file.closed
+        store.should_stop = lambda: True
+        with pytest.raises(InterruptedError): failed()
+        assert captured[1].file.closed
+        assert not list(tmp_path.iterdir())
+    finally:
+        CURRENT_BUILD.reset(token)
+
+
+def test_complete_corpus_outputs_match_memory_with_repeat_collapse_enabled(tmp_path):
+    from dataclasses import replace
+    from app.ingest.qce import load_export
+    from app.ingest.identity import build_identity_index
+    from app.corpus.import_qce import import_qce
+    from app.measure.analysis import AnalysisSession
+    from app.api.analysis import _corpus_session
+    from tests._helpers import write_export, leaderboard_fixture
+
+    path = write_export(tmp_path, leaderboard_fixture())
+    export = load_export(str(path))
+    changes = {'word.cloud': {'analyze.collapse_repeats': True}}
+    native = import_qce(tmp_path/'napcat', path, 'spool-parity')
+    corpus = _corpus_session(tmp_path/'napcat', native.meta.raw['dataset'], {})
+    # Physical storage size intentionally changes from JSON bytes to corpus bytes.
+    export = replace(export, source_bytes=corpus.export.source_bytes)
+    memory = AnalysisSession(export, build_identity_index(export.messages), 'memory-parity')
+    expected = memory.run('memory', changes=changes)
+    assert all(row['status'] == 'ok' for row in expected['results'].values()), memory.engine.errors
+    actual = corpus.run('corpus', changes=changes)
+    assert all(row['status'] == 'ok' for row in actual['results'].values()), corpus.engine.errors
+    assert actual['params'] == expected['params']
+    assert actual['measures'] == expected['measures']

@@ -191,6 +191,13 @@ def test_qce_duplicate_original_ids_preserve_messages_and_reply_lookup(tmp_path)
     finally:
         positions.close()
 
+    first = actual.messages.id_positions(first=True)
+    try:
+        assert first.get('same') == 0
+        assert first.get('reply') == 2
+    finally:
+        first.close()
+
 
 def test_media_location_refresh_preserves_dataset_and_analysis_signatures(store):
     from copy import deepcopy

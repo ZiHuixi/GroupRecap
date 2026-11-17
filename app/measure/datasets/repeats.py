@@ -4,6 +4,8 @@ from collections import Counter
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping
+from .frozen import freeze
+from ..artifacts import CURRENT_BUILD
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,7 +19,9 @@ class RepeatDataset:
 
     @classmethod
     def build(cls, repeat_result):
-        events = tuple(getattr(repeat_result, "events", repeat_result or ()) or ())
+        events = getattr(repeat_result, "events", repeat_result or ()) or ()
+        if not CURRENT_BUILD.get():
+            events = tuple(events)
         pairs = Counter()
         members = Counter()
         for event in events:
@@ -28,8 +32,8 @@ class RepeatDataset:
                     pairs[(left, right)] += 1
         return cls(
             events,
-            MappingProxyType(dict(pairs)),
-            MappingProxyType(dict(members)),
+            freeze(pairs),
+            freeze(members),
             MappingProxyType(dict(getattr(repeat_result, "followers", {}) or {})),
             MappingProxyType(dict(getattr(repeat_result, "initiators", {}) or {})),
         )

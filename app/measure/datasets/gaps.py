@@ -1,4 +1,5 @@
 """Adjacent message timestamps and personal gap summaries, independent of thresholds."""
+from ..artifacts import spooled, row_buffer
 from dataclasses import dataclass
 
 from .frozen import freeze
@@ -12,15 +13,18 @@ class GapDataset:
     texts: tuple
 
     @classmethod
+    @spooled
     def build(cls, messages, key_of):
-        timestamps, people, last, personal = [], [], {}, {}
+        from ..artifacts import ColumnSequence
+        rows, last, personal = row_buffer('gap-observations'), {}, {}
         for message in messages:
             ts, pid = message.timestamp_ms, key_of(message.sender)
-            timestamps.append(ts)
-            people.append(pid)
+            rows.append((ts, pid, message.text))
             if pid:
                 if pid in last:
                     count, longest = personal.get(pid, (0, 0))
                     personal[pid] = count+1, max(longest, ts-last[pid])
                 last[pid] = ts
-        return cls(tuple(timestamps), tuple(people), freeze(personal), tuple(message.text for message in messages))
+        observations = rows.finish()
+        return cls(ColumnSequence(observations, 0), ColumnSequence(observations, 1),
+                   freeze(personal), ColumnSequence(observations, 2))

@@ -6,6 +6,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, Tuple
 import re
+from collections import deque
+from array import array
+from contextlib import ExitStack
+from ..artifacts import CURRENT_BUILD, spooled, close_after_build
 
 _WS = re.compile(r"\s+")
 
@@ -33,11 +37,13 @@ class CollapseOptions:
     max_chars: int = 200
 
 
+@spooled
 def collapse_repeats(
     messages: Sequence,
     *,
     key_of=None,
     options: Optional[CollapseOptions] = None,
+    collector=None,
 ) -> Tuple[List, int, int]:
     """把接龙式复读折叠成一条，返回 (保留的消息, 折叠掉的条数, 链数)。
 
@@ -56,6 +62,14 @@ def collapse_repeats(
     #: norm -> [last_pos, last_ts, [pos, ...]]
     active: Dict[str, List] = {}
     dropped_positions: List[int] = []
+    recent = deque()
+    if CURRENT_BUILD.get():
+        from .meme_storage import working_database
+        stack = close_after_build(ExitStack())
+        db = stack.enter_context(working_database())
+        db.execute('CREATE TABLE dropped(position INTEGER PRIMARY KEY)')
+    else:
+        db = None
     chain_count = 0
 
     def close(state: List) -> None:
@@ -63,15 +77,25 @@ def collapse_repeats(
         positions = state[2]
         if len(positions) >= opt.min_count:
             chain_count += 1
-            dropped_positions.extend(positions[1:])
+            if db is None:
+                dropped_positions.extend(positions[1:])
+            else:
+                from itertools import islice
+                db.executemany('INSERT OR IGNORE INTO dropped VALUES(?)', ((pos,) for pos in islice(positions, 1, None)))
 
     for pos, msg in enumerate(messages):
+        while recent and recent[0][0] < pos - opt.max_skipped - 1:
+            old_position, old_norm = recent.popleft()
+            previous = active.get(old_norm)
+            if previous is not None and previous[0] == old_position:
+                close(active.pop(old_norm))
         text = msg.text or ""
         if len(text) < opt.min_chars or len(text) > opt.max_chars:
             continue
         norm = norm_fn(text)
         if not norm:
             continue
+        recent.append((pos, norm))
         state = active.get(norm)
         if state is not None:
             gap_ok = (msg.timestamp_ms - state[1]) <= window_ms
@@ -83,11 +107,24 @@ def collapse_repeats(
                 continue
             active.pop(norm, None)
             close(state)
-        active[norm] = [pos, msg.timestamp_ms, [pos]]
+        active[norm] = [pos, msg.timestamp_ms, array("q", [pos])]
 
     for state in active.values():
         close(state)
 
-    dropped = set(dropped_positions)
-    kept = [msg for pos, msg in enumerate(messages) if pos not in dropped]
-    return kept, len(dropped), chain_count
+    if db is None:
+        dropped = set(dropped_positions)
+        count = len(dropped)
+        retained = (msg for pos, msg in enumerate(messages) if pos not in dropped)
+    else:
+        count = db.execute('SELECT count(*) FROM dropped').fetchone()[0]
+        def keep():
+            dropped = iter(db.execute('SELECT position FROM dropped ORDER BY position'))
+            next_drop = next(dropped, (None,))[0]
+            for pos, message in enumerate(messages):
+                if pos == next_drop:
+                    next_drop = next(dropped, (None,))[0]
+                else:
+                    yield message
+        retained = keep()
+    return (collector(retained) if collector else list(retained)), count, chain_count

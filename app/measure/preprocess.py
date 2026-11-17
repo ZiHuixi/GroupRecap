@@ -169,9 +169,6 @@ class Preprocessing:
             cleaned = self._merge_pattern.sub(lambda match: self._lexical_merges[word_key(match.group())], cleaned)
         return cleaned
 
-    def lexical_messages(self, messages):
-        return [replace(message, text=self.lexical_text(message.text)) if message.text else message for message in messages]
-
     def culture_messages(self, dataset):
         # Meme attribution shares URL cleaning, never word-specific corrections.
         return replace(dataset, rows=self.rows('culture-message-rows',((pid, ts, length, strip_urls(text), images)
@@ -421,10 +418,16 @@ class Preprocessing:
                 data.messages,
                 key_of=self.identity.key_of,
                 options=options_for("collapse", CollapseOptions, values),
+                collector=(lambda kept: data.messages.select(fingerprint(["collapsed-v2", self.graph.building_signature]), lambda: kept)) if self.artifacts else None,
             )
-            texts = [self.lexical_text(m.text) for m in messages if m.text]
-            keys = [self.identity.key_of(m.sender) for m in messages if m.text]
-            tokens = [data.segmenter.cut_filtered(t) for t in texts]
+            from .artifacts import ColumnSequence
+            def collapsed_rows():
+                for message in messages:
+                    if message.text:
+                        text = self.lexical_text(message.text)
+                        yield text, self.identity.key_of(message.sender), tuple(data.segmenter.cut_filtered(text))
+            rows = self.rows('collapsed-word-rows', collapsed_rows())
+            texts, keys, tokens = (ColumnSequence(rows, column) for column in range(3))
             dedup = WordMiner(options, data.segmenter).discover(
                 texts, tokens, freq_dict=data.segmenter.known_words, senders_per_text=keys,
                 blocked_words=self._forced_split_words, protected_words=self._joined_words,

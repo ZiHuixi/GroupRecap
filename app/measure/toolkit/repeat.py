@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from app.measure.toolkit.chains import normalize_chain_text
+from ..artifacts import CURRENT_BUILD, spooled, row_buffer
+from collections import deque
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +126,7 @@ class _Open:
             self.participants.append(name or uin or key)
 
 
+@spooled
 def detect_repeats(
     messages: Sequence,
     *,
@@ -148,12 +151,43 @@ def detect_repeats(
     #: 归一化文本 -> (上一次的时间戳, 上一次的位置, 上一次的 key)
     last: Dict[str, Tuple[int, int, str]] = {}
     open_events: Dict[str, _Open] = {}
-    finished: List[_Open] = []
+    events = row_buffer("repeat-events")
+    recent = deque()
+    at_least_two = 0
     followers: Dict[str, int] = {}
     initiators: Dict[str, int] = {}
     follows = 0
 
+    def finish(state):
+        nonlocal at_least_two
+        at_least_two += 1
+        if state.count < opt.min_event_count:
+            return
+        initiators[state.initiator_key] = initiators.get(state.initiator_key, 0) + 1
+        events.append(
+            RepeatEvent(
+                text=state.text,
+                count=state.count,
+                participants=tuple(state.participants),
+                duration_seconds=max(0.0, (state.last_ts - state.first_ts) / 1000.0),
+                start_ts=state.first_ts,
+                initiator=state.initiator,
+                initiator_uin=state.initiator_uin,
+                initiator_key=state.initiator_key,
+                first_index=state.first_index,
+                participant_keys=tuple(state.seen),
+            )
+        )
+
+
     for pos, msg in enumerate(messages):
+        while recent and recent[0][0] < pos - opt.max_skipped - 1:
+            old_position, old_norm = recent.popleft()
+            if last.get(old_norm, (None,None,None))[1] == old_position:
+                last.pop(old_norm, None)
+                expired = open_events.pop(old_norm, None)
+                if expired is not None:
+                    finish(expired)
         raw = msg.text or ""
         text = raw.strip()
         if len(text) < min_chars or len(text) > max_chars:
@@ -171,15 +205,20 @@ def detect_repeats(
 
         prev = last.get(norm)
         last[norm] = (ts, pos, key)
+        recent.append((pos, norm))
         if prev is None:
-            open_events.pop(norm, None)
+            expired = open_events.pop(norm, None)
+            if expired is not None:
+                finish(expired)
             continue
 
         gap_ok = (ts - prev[0]) <= window_ms
         skipped_ok = (pos - prev[1] - 1) <= opt.max_skipped
         if not (gap_ok and skipped_ok):
-            #: 断了：这句话之前那一轮收尾（已经在 finished 里的不动）
-            open_events.pop(norm, None)
+            #: 时间或间隔越界，立即封存这句话上一轮的完整事件。
+            expired = open_events.pop(norm, None)
+            if expired is not None:
+                finish(expired)
             continue
 
         follows += 1
@@ -205,34 +244,27 @@ def detect_repeats(
                 seen={prev[2]: 1},
             )
             open_events[norm] = state
-            finished.append(state)
         state.add(key, name, uin, ts, pos)
 
-    events: List[RepeatEvent] = []
-    for state in finished:
-        if state.count < opt.min_event_count:
-            continue
-        initiators[state.initiator_key] = initiators.get(state.initiator_key, 0) + 1
-        events.append(
-            RepeatEvent(
-                text=state.text,
-                count=state.count,
-                participants=tuple(state.participants),
-                duration_seconds=max(0.0, (state.last_ts - state.first_ts) / 1000.0),
-                start_ts=state.first_ts,
-                initiator=state.initiator,
-                initiator_uin=state.initiator_uin,
-                initiator_key=state.initiator_key,
-                first_index=state.first_index,
-                participant_keys=tuple(state.seen),
-            )
-        )
-
-    events.sort(key=lambda e: (-e.count, -e.duration_seconds, e.first_index))
+    for state in open_events.values():
+        finish(state)
+    if CURRENT_BUILD.get():
+        from .meme_storage import working_database
+        store, signature = CURRENT_BUILD.get()
+        rows = events.finish(indexed=True)
+        with working_database() as db:
+            db.execute('CREATE TABLE ordering(position INTEGER PRIMARY KEY,n INTEGER,duration REAL,first_index INTEGER)')
+            db.executemany('INSERT INTO ordering VALUES(?,?,?,?)',
+                ((index,event.count,event.duration_seconds,event.first_index) for index,event in enumerate(rows)))
+            events = store.rows(signature,'repeat-ordered',(rows[index] for index, in
+                db.execute('SELECT position FROM ordering ORDER BY n DESC,duration DESC,first_index')))
+    else:
+        events = list(events.finish())
+        events.sort(key=lambda e: (-e.count, -e.duration_seconds, e.first_index))
     stats = {
         "messages": len(messages),
         "events": len(events),
-        "eventsAtLeastTwo": sum(1 for s in finished if s.count >= 2),
+        "eventsAtLeastTwo": at_least_two,
         "follows": follows,
         "followers": len(followers),
         "initiators": len(initiators),
