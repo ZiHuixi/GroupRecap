@@ -36,3 +36,64 @@ def test_external_message_statistics_preserve_all_fields_and_observation_orders(
     finally:
         CURRENT_BUILD.reset(token)
         close_readers()
+
+
+def test_message_record_and_cold_metrics_stream_adjacent_rows():
+    from app.measure.metric_messages import cold_share, message_records
+
+    messages = [SimpleNamespace(sender=str(index % 3), timestamp_ms=(index // 2) * 33000,
+        hour=index % 24, char_count=index % 7, text='测试' * (index % 4), image_count=0,
+        sticker_count=0, face_count=0, market_face_count=0, forward_count=0,
+        forward_message_count=0, forward_unknown_count=0, has_link=False,
+        message_id=str(index), reply_to=None) for index in range(240)]
+    dataset = MessageDataset.build(messages, lambda sender: sender)
+    expected = (plain(cold_share(dataset, seconds=10)), plain(message_records(dataset)))
+
+    class StreamingRows(Sequence):
+        def __len__(self): return len(dataset.rows)
+        def __iter__(self): return iter(dataset.rows)
+        def __getitem__(self, key):
+            raise AssertionError('Sequential metrics must not materialize a row slice')
+
+    guarded = SimpleNamespace(**{field.name: getattr(dataset, field.name) for field in fields(dataset)})
+    guarded.rows = StreamingRows()
+    assert (plain(cold_share(guarded, seconds=10)), plain(message_records(guarded))) == expected
+    records = expected[1]
+    assert tuple(row['ts'] for row in records['second_records']) == tuple(
+        second * 1000 for second, people in sorted(dataset.second_people.items(),
+            key=lambda row: (-len(row[1]), row[0]))[:20] if len(people) > 1)
+
+
+def test_member_adjacency_streams_to_paged_artifact_without_message_random_access(tmp_path):
+    from app.measure.datasets.members import MemberDataset
+    from app.measure.artifacts import PagedSequence
+
+    sender = SimpleNamespace(aliases=(), title='', uin='1')
+    identity = SimpleNamespace(senders={'p': sender}, key_of=lambda sender: sender,
+        sort_key=lambda pid: pid)
+    relations = SimpleNamespace(received={}, mentioned={})
+    messages = [SimpleNamespace(sender='p' if index % 3 else None,
+        timestamp_ms=1700000000000 + index * 1300, hour=index % 24,
+        char_count=3, image_count=0, sticker_count=0, face_count=0,
+        market_face_count=0, reply_to=None, mentions=(), has_link=False,
+        kind='text') for index in range(8000)]
+    expected = MemberDataset.build(messages, identity, relations)
+
+    class StreamingMessages:
+        def __iter__(self): return iter(messages)
+        def __getitem__(self, key):
+            raise AssertionError('Member facts must use sequential messages')
+
+    store = ArtifactStore(tmp_path)
+    token = CURRENT_BUILD.set((store, 'member-adjacency'))
+    try:
+        actual = MemberDataset.build(StreamingMessages(), identity, relations)
+        assert isinstance(actual.adjacent, PagedSequence)
+        for field in fields(expected):
+            assert plain(getattr(actual, field.name)) == plain(getattr(expected, field.name)), field.name
+        store.save('members', actual)
+        loaded, _ = ArtifactStore(tmp_path).load('members')
+        assert plain(loaded.adjacent) == plain(expected.adjacent)
+    finally:
+        CURRENT_BUILD.reset(token)
+        close_readers()

@@ -13,7 +13,7 @@ class SourceDecl:
     computeRevision: int = 1
 
 
-SOURCES = MappingProxyType({name: SourceDecl(name, parents, keys, computeRevision={"messages": 4, "message_facts": 3, "temporal": 4, "meme_facts": 6, "short_meme_facts": 3, "word_freq": 4, "language_facts": 2, "baseline_segmenter": 2, "known_words": 2, "texts": 2, "resource_facts": 2, "memes": 11, "short_memes": 13, "numerics": 2, "word_pairs": 2, "repeats": 2}.get(name, 1))
+SOURCES = MappingProxyType({name: SourceDecl(name, parents, keys, computeRevision={"messages": 4, "message_facts": 3, "member_facts": 2, "temporal": 4, "meme_facts": 6, "short_meme_facts": 3, "word_freq": 4, "language_facts": 2, "baseline_segmenter": 2, "known_words": 2, "texts": 2, "resource_facts": 2, "memes": 11, "short_memes": 13, "numerics": 2, "word_pairs": 2, "repeats": 2}.get(name, 1))
                             for name, parents, keys in SOURCE_DATA})
 
 
