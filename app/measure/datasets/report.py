@@ -1,6 +1,7 @@
 """Export-wide quality observations and report-scoped metadata, collected once."""
 
 from collections import Counter
+from ...corpus.projections import fact_rows
 from dataclasses import dataclass
 from .frozen import freeze
 from ..artifacts import spooled, CURRENT_BUILD, close_after_build
@@ -36,7 +37,7 @@ class ReportDataset:
         seq_low, seq_high = None, None
         raw = Counter(total=len(export.messages))
         fields = Counter({k: 0 for k in ("无 QQ 号", "无群名片", "无昵称", "无消息 ID", "无文本")})
-        for position, m in enumerate(export.messages):
+        for position, m in enumerate(fact_rows(export.messages, ('seq', 'sender', 'message_id', 'text', 'is_system', 'is_recalled', 'kind', 'reply_to', 'card_title', 'card_url', 'resources'))):
             if external and position % 256 == 0:
                 CURRENT_BUILD.get()[0].check_space()
             if m.seq and str(m.seq).isdigit():
@@ -90,7 +91,7 @@ class ReportDataset:
             valid_seqs=valid_seq,
         )
         day, people, chars = Counter(), set(), 0
-        for message in messages:
+        for message in fact_rows(messages, ('timestamp_ms', 'sender', 'char_count')):
             day[local_day(message.timestamp_ms)] += 1
             people.add(identity.key_of(message.sender))
             chars += message.char_count

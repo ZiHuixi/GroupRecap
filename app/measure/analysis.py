@@ -33,6 +33,15 @@ class AnalysisSession:
         self.preprocessing.graph.input_resolver = self._source_input
         calculators = computations(self.preprocessing.context)
         self.engine = Engine(self.preprocessing.graph, calculators)
+        self.preprocessing.graph.prebuild = self._prebuild
+
+    def _prebuild(self, wanted, params, input_fingerprint, should_stop, progress=None, roster=None):
+        from ..infra.analysis_execution import counting_workers
+        if (self.preprocessing.artifacts and len(self.export.messages) >= 20000
+                and counting_workers() > 1):
+            from .parallel_sources import prebuild
+            prebuild(self.preprocessing, self.engine.catalog, wanted, params,
+                     input_fingerprint, roster, should_stop=should_stop, progress=progress)
 
     def _source_input(self, name, base):
         settings = self.preprocessing.input_settings

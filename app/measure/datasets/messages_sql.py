@@ -1,4 +1,5 @@
 """External message aggregates; sequences keep the original observation order."""
+from ...corpus.projections import fact_rows
 from itertools import groupby,islice,chain
 import json
 
@@ -8,7 +9,7 @@ from ..toolkit.meme_storage import working_database
 from .frozen import freeze_pairs,freeze
 
 
-def build(messages,key_of,rows):
+def build(messages,key_of,*,rows_factory=tuple):
     from .messages import MessageDataset
     store,signature = CURRENT_BUILD.get()
     def sequence(items):
@@ -23,34 +24,45 @@ def build(messages,key_of,rows):
         db.execute('''CREATE TABLE facts(ordinal INTEGER PRIMARY KEY,person TEXT,ts INTEGER,hour INTEGER,
             n INTEGER,body TEXT,text_size INTEGER,punct INTEGER,particle TEXT,visual INTEGER,
             forwards INTEGER,forward_messages INTEGER,forward_contained INTEGER,forward_unknown INTEGER,
-            links INTEGER,reply_person TEXT,reply_seconds REAL)''')
+            links INTEGER,reply_person TEXT,reply_seconds REAL,reply_ref INTEGER)''')
         ids = messages.id_positions()
-        try:
+        def observations():
             batch = []
-            for index,(message,row) in enumerate(zip(messages,rows)):
+            source = fact_rows(messages, ('sender', 'timestamp_ms', 'char_count', 'text',
+                'image_count', 'reply_to', 'hour', 'sticker_count', 'face_count',
+                'market_face_count', 'forward_count', 'forward_message_count',
+                'forward_unknown_count', 'has_link'))
+            for index,message in enumerate(source):
+                row = (key_of(message.sender),message.timestamp_ms,message.char_count,
+                       message.text,message.image_count)
                 pid,ts,n,text,images = row
                 body = text.strip()
                 reply = message.reply_to
                 ref = ids.get(reply.message_id) if reply and reply.message_id else None
-                reply_person,reply_seconds = None,None
-                if ref is not None and ref<index:
-                    target = rows[ref]
-                    if target[0] and 0<=ts-target[1]<=86400000:
-                        reply_person,reply_seconds = target[0],(ts-target[1])/1000
                 batch.append((index,pid or None,ts,message.hour,n,body,len(text),punct_count(text),
                     body[-1] if body and body[-1] in _PARTICLES else None,
                     images+message.sticker_count+message.face_count+message.market_face_count,
                     message.forward_count,int(message.forward_count>0),message.forward_message_count,
-                    message.forward_unknown_count,int(bool(message.has_link)),reply_person,reply_seconds))
+                    message.forward_unknown_count,int(bool(message.has_link)),None,None,
+                    ref if ref is not None and ref<index else None))
                 if len(batch)>=1024:
-                    db.executemany('INSERT INTO facts VALUES('+','.join('?'*17)+')',batch)
+                    db.executemany('INSERT INTO facts VALUES('+','.join('?'*18)+')',batch)
                     batch.clear()
                     db.commit()
                     store.check_space()
-            db.executemany('INSERT INTO facts VALUES('+','.join('?'*17)+')',batch)
+                yield row
+            db.executemany('INSERT INTO facts VALUES('+','.join('?'*18)+')',batch)
             db.commit()
+        try:
+            rows = rows_factory(observations())
         finally:
             ids.close()
+        # Resolve targets in the compact integer-indexed table. Reading every
+        # target from a paged observation artifact repeatedly decoded pages.
+        db.execute('''UPDATE facts AS reply SET reply_person=target.person,
+            reply_seconds=(reply.ts-target.ts)/1000.0 FROM facts AS target
+            WHERE target.ordinal=reply.reply_ref AND target.person IS NOT NULL
+            AND reply.ts-target.ts BETWEEN 0 AND 86400000''')
 
         def mapping(dims,value='count(*)',where='',*,nested=False):
             sql = f'SELECT {dims},{value} FROM facts'+(' WHERE '+where if where else '')+f' GROUP BY {dims} ORDER BY {dims}'

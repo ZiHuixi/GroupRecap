@@ -57,6 +57,57 @@ def test_changing_one_item_does_not_change_another_or_previous_snapshot():
     assert cold["measures"] == second["measures"]
 
 
+def test_parallel_plan_excludes_previous_complete_items_after_cache_eviction():
+    catalog = {key: item(key) for key in ('test.a', 'test.b')}
+    def calculate(ctx, out):
+        out.person('main', 'p1', v=ctx.param('night.start_hour'))
+    args = {'input_fingerprint': 'same', 'roster': ['p1']}
+    first = Engine(graph(), {key: calculate for key in catalog}, catalog=catalog).run(**args)
+    planned = []
+    sources = graph()
+    sources.prebuild = lambda wanted, *rest: planned.append(wanted)
+    engine = Engine(sources, {key: calculate for key in catalog}, catalog=catalog)
+    result = engine.run(**args, previous=first)
+    assert planned == [()]
+    assert result['reused'] == ['test.a', 'test.b']
+    assert not sources.cache
+    planned.clear()
+    result = engine.run(**args, previous=first, changes={'test.a': {'night.start_hour': 2}})
+    assert planned == [('test.a',)]
+    assert result['reused'] == ['test.b']
+
+
+def test_parallel_prescreen_rechecks_signature_when_resource_changes_during_prebuild():
+    resource = {'digest':'before','value':1}
+    catalog = {'test.a':item('test.a')}
+    calls = []
+    def source_graph():
+        sources = SourceGraph({'messages':lambda parents,params:resource['value']})
+        sources.resource_resolver = lambda params:{'digest':resource['digest']}
+        return sources
+    def calculate(ctx,out):
+        calls.append(ctx.source('messages'))
+        out.person('main','p1',v=ctx.source('messages'))
+    args = {'input_fingerprint':'same','roster':['p1']}
+    previous = Engine(source_graph(),{'test.a':calculate},catalog=catalog).run(**args)
+    original = deepcopy(previous)
+    sources = source_graph()
+    planned = []
+    def prebuild(wanted,*rest):
+        planned.append(wanted)
+        # A user dictionary can change after the initial previous-item check.
+        resource.update(digest='after',value=2)
+    sources.prebuild = prebuild
+    actual = Engine(sources,{'test.a':calculate},catalog=catalog).run(**args,previous=previous)
+    assert planned == [()]
+    assert actual['reused'] == []
+    assert actual['results']['test.a']['status'] == 'ok'
+    assert actual['results']['test.a']['signature'] != previous['results']['test.a']['signature']
+    assert actual['measures']['test.a']['main']['rows']['p1']['v'] == 2
+    assert calls == [1,2]
+    assert previous == original
+
+
 def test_partial_item_failure_publishes_no_rows_or_old_values():
     def broken(ctx, out):
         out.person("main", "p1", v=10)

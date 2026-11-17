@@ -75,23 +75,19 @@ class Mining:
 
 class Preprocessing:
     @timed('pipeline', 'preprocessing.init')
-    def __init__(self, export, identity, *, resources=None, input_settings=None):
+    def __init__(self, export, identity, *, resources=None, input_settings=None, prepared=None):
         self.export, self.identity = export, identity
         self.input_settings = normalize_input_settings(input_settings)
         from ..corpus.snapshot import MessageSequence
         from .artifacts import ArtifactStore
         self.artifacts = ArtifactStore(export.messages.path.parent / 'derived',should_stop=self.stopped) if isinstance(export.messages,MessageSequence) else None
-        def scoped():
-            return (
-            m
-            for m in export.messages
-            if (
-                not self.input_settings["startMs"]
-                or m.timestamp_ms >= self.input_settings["startMs"]
-            )
-            and (not self.input_settings["endMs"] or m.timestamp_ms <= self.input_settings["endMs"])
-            )
-        self.scoped = export.messages.select(fingerprint(['scope-v1',export.messages.dataset.as_dict(),self.input_settings['startMs'],self.input_settings['endMs']]),scoped) if self.artifacts else list(scoped())
+        self.scoped = (prepared['scoped'] if prepared else
+            export.messages.select_range(fingerprint(['scope-v1',export.messages.dataset.as_dict(),
+                self.input_settings['startMs'],self.input_settings['endMs']]),
+                start_ms=self.input_settings['startMs'], end_ms=self.input_settings['endMs'])
+            if self.artifacts else [message for message in export.messages
+                if (not self.input_settings['startMs'] or message.timestamp_ms >= self.input_settings['startMs'])
+                and (not self.input_settings['endMs'] or message.timestamp_ms <= self.input_settings['endMs'])])
         from .context import local_day
 
         if isinstance(export.messages,MessageSequence):
@@ -110,9 +106,9 @@ class Preprocessing:
             right = r"(?![A-Za-z0-9_])" if alias[-1].isascii() and (alias[-1].isalnum() or alias[-1] == "_") else ""
             patterns.append(left + re.escape(alias) + right)
         self._merge_pattern = re.compile("|".join(patterns), re.IGNORECASE | re.ASCII) if patterns else None
-        self._messages = None
-        self._member_scope = None
-        self._activity = None
+        self._messages = prepared['messages'] if prepared else None
+        self._member_scope = prepared['member_scope'] if prepared else None
+        self._activity = prepared.get('activity') if prepared else None
         self.metrics = MetricStore(self.artifacts)
         self.graph = SourceGraph(
             {
@@ -159,10 +155,12 @@ class Preprocessing:
             return self.artifacts.rows(signature,label,values)
         return tuple(values)
 
-    def selected(self,label,messages,predicate):
+    def selected(self,label,messages,predicate,*,fields=None):
         if self.artifacts:
+            from ..corpus.projections import fact_rows
             signature = fingerprint(['selection-v1',self.export.meta.raw['dataset'],self.input_settings,label])
-            return messages.select(signature,lambda:(m for m in messages if predicate(m)))
+            return messages.select(signature,lambda:(m for m in
+                (fact_rows(messages, ('index', *fields)) if fields else messages) if predicate(m)))
         return [m for m in messages if predicate(m)]
 
     def lexical_text(self, text):
@@ -371,8 +369,10 @@ class Preprocessing:
         selected = dict(self.input_settings["filters"], drop_bots=False)
         for key in ("exclude_uins", "only_uins"):
             selected[key] = frozenset(selected[key])
-        messages, _stats = apply_filters(self.scoped, self.identity, FilterRules(**selected))
-        counts = Counter(self.identity.key_of(message.sender) for message in messages)
+        counts = Counter()
+        def collect(rows, stats):
+            counts.update(self.identity.key_of(message.sender) for message in rows)
+        apply_filters(self.scoped, self.identity, FilterRules(**selected), collector=collect)
         bots = {candidate.key for candidate in parents["messages"].bots}
         return {"counts": dict(counts), "botKeys": sorted(bots & counts.keys())}
 
@@ -393,12 +393,13 @@ class Preprocessing:
     def tokens(self, parents, values):
         segmenter = parents["known_words"]
         baseline = parents.get("baseline_tokens")
-        if baseline is not None and segmenter is baseline.segmenter and parents["texts"] is baseline.texts:
+        if baseline is not None and not any(self.input_settings.get(key) for key in
+                ("mergedWords", "joinedWords", "splitWords", "excludedWords")):
             return baseline
         # Direct callers can still supply a message bundle; the DAG uses the shared corpus.
         corpus = parents.get("clean_corpus")
         all_messages = corpus.messages if corpus else parents["messages"].kept
-        messages = self.selected('token-textual',all_messages,lambda m:bool(m.text))
+        messages = self.selected('token-textual',all_messages,lambda m:bool(m.text),fields=('text',))
         texts = parents.get("texts")
         if texts is None:
             texts = self.rows('token-texts',(self.lexical_text(m.text) for m in messages))
@@ -484,17 +485,22 @@ class Preprocessing:
         segmenter = parents["baseline_segmenter"]
         data = parents["baseline_tokens"]
         options = options_for("memes", MemeOptions, values)
-        cleaned = iter(data.texts)
+        from ..corpus.projections import fact_rows
+        fields = ('sender', 'text', 'timestamp_ms')
+        if options.pure_text_only:
+            fields += ('image_count', 'sticker_count', 'forward_count', 'card_title',
+                       'has_video', 'has_audio', 'has_file', 'has_wallet')
         def pair_factory(label,values):
             from .artifacts import ColumnSequence
-            # Candidate hits revisit scattered documents. A single compressed
-            # row avoids decompressing a 512 KiB sequential page per hit.
-            rows = self.artifacts.indexed_rows(self.graph.building_signature,label,values)
+            # Mining scans these columns sequentially. Candidate support reads
+            # compact working facts in batches, so documents need no per-row
+            # compressed artifact or recursive freezing of every token.
+            rows = self.artifacts.rows(self.graph.building_signature,label,values,force=True)
             return ColumnSequence(rows,0),ColumnSequence(rows,1)
         stage = build_stage1(
-            (replace(message, text=next(cleaned)) if message.text else message
-             for message in data.messages), key_of=self.identity.key_of, cut=segmenter.cut,
+            fact_rows(data.messages, fields), key_of=self.identity.key_of, cut=segmenter.cut,
             options=options,pair_factory=pair_factory if self.artifacts else None,
+            cleaned_texts=data.texts,
         )
         return self.filter_candidates(mine_memes_cached(
             stage,
@@ -510,7 +516,8 @@ class Preprocessing:
         # and keep 16 bytes per text, avoiding a duplicate metadata database and
         # millions of random compressed ordinal lookups during evidence sealing.
         stamps,source_indices = array('q'),array('q')
-        for index,message in enumerate(data.messages):
+        from ..corpus.projections import fact_rows
+        for index,message in enumerate(fact_rows(data.messages, ('text', 'timestamp_ms'))):
             if index % 256 == 0 and self.stopped():
                 raise InterruptedError()
             if message.text:
@@ -589,9 +596,13 @@ class Preprocessing:
                 return not participants.intersection(excluded)
             return self.identity.key_of(message.sender) not in excluded
 
-        events = self.selected('events',self.scoped,visible_event)
+        fields = ('sender', 'joined_members', 'interact', 'mentions', 'reply_to')
+        events = self.selected('events',self.scoped,visible_event,fields=fields) if excluded else self.scoped
         participants = set()
-        for message in events:
+        from ..corpus.projections import fact_rows
+        if hasattr(events, 'participant_keys'):
+            participants = events.participant_keys(self.identity)
+        for message in (() if hasattr(events, 'participant_keys') else fact_rows(events, fields)):
             participants.update(self.identity.key_of(target) for target in message.joined_members)
             if message.interact is not None:
                 participants.update(

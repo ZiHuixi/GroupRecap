@@ -86,17 +86,24 @@ def _execute_worker(descriptor,events,cancel):
             session = _session(request,previous,descriptor.get('settingsChanges'))
         if cancel.is_set():
             raise InterruptedError()
+        preparing_progress = 0.
         def progress(item,index,total):
             if cancel.is_set():
                 raise InterruptedError()
             from ..declare.registry import ITEMS_BY_ID
             notify('progress',stage='measure' if item else 'publish',
                 message='正在分析：'+ITEMS_BY_ID[item].name if item else '正在保存分析',
-                progress=.05+.9*index/max(total,1))
+                progress=(.7+.25*index/max(total,1)) if preparing_progress else (.05+.9*index/max(total,1)))
         def detail(item,index,total,message):
             notify('progress',stage='measure',message=message,
-                progress=.05+.9*index/max(total,1))
+                progress=(.7+.25*index/max(total,1)) if preparing_progress else (.05+.9*index/max(total,1)))
+        def preparing(completed,total):
+            nonlocal preparing_progress
+            preparing_progress = max(preparing_progress, .05+.65*completed/max(total,1))
+            notify('progress',stage='measure',message=f'正在准备完整分析：已完成 {completed}/{total} 个阶段',
+                   progress=preparing_progress)
         progress.detail = detail
+        progress.preparing = preparing
         result = _compute_publish(request,session,descriptor['analysisId'],previous=previous,
             changes=descriptor.get('changes'),upload_id=descriptor.get('uploadId'),
             policy=_policy(descriptor['privacy']),progress=progress,should_stop=cancel.is_set,

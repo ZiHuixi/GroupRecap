@@ -38,6 +38,28 @@ def test_paired_columns_use_one_underlying_iteration():
     assert rows.reads == 100
 
 
+def test_projected_stage_documents_preserve_cleaned_alignment_and_source_indices(tmp_path):
+    from types import SimpleNamespace
+    from app.measure.toolkit.memes import build_stage1
+    messages = [SimpleNamespace(text=text, sender=str(index), timestamp_ms=index,
+                                image_count=index == 2)
+                for index, text in enumerate(('原始聊天消息', '', '带图的消息正文', '最后的聊天消息'))]
+    cleaned = ['清理后第一条正文', '清理后图片正文', '清理后最后正文']
+    source = iter(cleaned)
+    expected = build_stage1((SimpleNamespace(**dict(vars(message), text=next(source)))
+                            if message.text else message for message in messages),
+                           key_of=str, cut=list)
+    store = ArtifactStore(tmp_path)
+    def pages(label, values):
+        rows = store.rows('projected', label, values, force=True)
+        return ColumnSequence(rows, 0), ColumnSequence(rows, 1)
+    actual = build_stage1(messages, key_of=str, cut=list, cleaned_texts=iter(cleaned), pair_factory=pages)
+    assert list(actual.docs) == expected.docs
+    assert list(actual.tokens) == expected.tokens
+    assert actual.messages == expected.messages == 4
+    assert [doc.source_index for doc in actual.docs] == [0, 3]
+
+
 def test_weighted_scan_cancellation_removes_scratch(tmp_path):
     from app.measure.toolkit.meme_storage import weighted_tokens
     store = ArtifactStore(tmp_path, should_stop=lambda: True)
@@ -93,7 +115,9 @@ def test_weighted_candidate_discovery_matches_exhaustive_message_counts(tmp_path
             if count >= opt.min_count and opt.min_len <= len(text) <= opt.max_len and cjk_ratio_ok(text, opt.min_cjk_ratio):
                 expected[text] = max(expected.get(text, 0), count)
         docs = [_Doc(''.join(row), str(n % 7), n, n) for n, row in enumerate(tokens)]
-        assert _stage_a2(docs, [], None, opt, _TokenDocs(tokens, docs)) == expected
+        token_counts = Counter()
+        assert _stage_a2(docs, [], None, opt, _TokenDocs(tokens, docs), token_counts) == expected
+        assert token_counts == Counter(token for row in tokens for token in set(row))
         store = ArtifactStore(tmp_path / str(case))
         token = CURRENT_BUILD.set((store, 'weighted'))
         try:

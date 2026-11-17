@@ -154,8 +154,9 @@ class IdentityIndex:
         return "1" + key
 
 
-def build_identity_index(messages: Sequence[NormalizedMessage], *, references=None) -> IdentityIndex:
-    """三遍扫描完成归并；references 可提供可重复调用的 (SenderRef, 是否发言) 流工厂。"""
+def build_identity_index(messages: Sequence[NormalizedMessage], *, references=None,
+                         weighted_references=None) -> IdentityIndex:
+    """三遍身份归并；加权观察保留首见顺序、次数及最后一次原始位置。"""
 
     # Structured event endpoints include members who never spoke. They belong
     # to the identity universe, but must not inflate any sender message count.
@@ -167,22 +168,27 @@ def build_identity_index(messages: Sequence[NormalizedMessage], *, references=No
             for target in message.joined_members:
                 yield target, False
 
-    refs = references if references is not None else message_refs
+    def refs():
+        if weighted_references is not None:
+            return weighted_references()
+        source = references if references is not None else message_refs
+        return ((ref, count_sender, 1, position, position)
+                for position, (ref, count_sender) in enumerate(source()))
 
     # ---- pass 1: uid -> 真实 uin（取出现次数最多的那个） ----
     uid_uin_counter: Dict[str, Counter] = defaultdict(Counter)
     null_uin_messages = 0
     no_identity_messages = 0
 
-    for ref, count_sender in refs():
+    for ref, count_sender, weight, _first, _last in refs():
         uin = _norm(ref.uin)
         uid = (ref.uid or "").strip()
         if ref.uin is not None and not uin:
-            null_uin_messages += 1
+            null_uin_messages += weight
         if not uin and not uid:
-            no_identity_messages += 1
+            no_identity_messages += weight
         if uid and uin:
-            uid_uin_counter[uid][uin] += 1
+            uid_uin_counter[uid][uin] += weight
 
     uid_to_uin: Dict[str, str] = {
         uid: counter.most_common(1)[0][0] for uid, counter in uid_uin_counter.items()
@@ -190,7 +196,7 @@ def build_identity_index(messages: Sequence[NormalizedMessage], *, references=No
 
     # ---- pass 2: name -> 唯一真实 uin ----
     name_candidates: Dict[str, set] = defaultdict(set)
-    for ref, count_sender in refs():
+    for ref, count_sender, _weight, _first, _last in refs():
         uin = _norm(ref.uin) or uid_to_uin.get((ref.uid or "").strip(), "")
         if not uin:
             continue
@@ -217,7 +223,7 @@ def build_identity_index(messages: Sequence[NormalizedMessage], *, references=No
     name_backfilled = 0
     raw_card_map: Dict[str, set] = defaultdict(set)
 
-    for position,(ref, count_sender) in enumerate(refs()):
+    for ref, count_sender, weight, _first, last in refs():
         raw_uid = (ref.uid or "").strip()
         uin = _norm(ref.uin) or uid_to_uin.get(raw_uid, "")
         if not uin:
@@ -227,27 +233,27 @@ def build_identity_index(messages: Sequence[NormalizedMessage], *, references=No
                     resolved = name_to_uin.get(text, "")
                     if resolved:
                         uin = resolved
-                        name_backfilled += 1
+                        name_backfilled += weight
                         break
         key = _key_for(uin, raw_uid)
-        counts[key] += int(count_sender)
+        counts[key] += int(count_sender) * weight
         if raw_uid and key not in uid_of_key:
             uid_of_key[key] = raw_uid
         if uin:
             uin_of_key[key] = uin
         if ref.group_card:
             group_cards[key][ref.group_card.strip()] = None
-            card_counter[key][ref.group_card.strip()] += 1
+            card_counter[key][ref.group_card.strip()] += weight
         if ref.title:
-            title_counts[key][ref.title.strip()] += 1
-            title_last[key][ref.title.strip()] = position
+            title_counts[key][ref.title.strip()] += weight
+            title_last[key][ref.title.strip()] = max(last, title_last[key].get(ref.title.strip(), -1))
         if ref.nickname:
             nicknames[key][ref.nickname.strip()] = None
         if ref.remark:
             remarks[key][ref.remark.strip()] = None
         if ref.name and ref.name.strip() in public_names(ref):
             names[key][ref.name.strip()] = None
-            name_counter[key][ref.name.strip()] += 1
+            name_counter[key][ref.name.strip()] += weight
         if ref.group_card:
             raw_card_map[_norm(ref.uin) or "0"].add(ref.group_card.strip())
 

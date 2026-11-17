@@ -2,6 +2,7 @@
 
 from collections import Counter, defaultdict
 from ..artifacts import spooled, row_buffer
+from ...corpus.projections import fact_rows
 from dataclasses import dataclass
 from bisect import bisect_right
 from array import array
@@ -53,7 +54,7 @@ class RelationDataset:
         # Repeated timestamp/question point reads used to decode whole corpus
         # pages, including unrelated media. These immutable columns cost 9 bytes
         # per message and serve all neighbours, reply targets and mention gaps.
-        for message in messages:
+        for message in fact_rows(messages, ('sender', 'timestamp_ms', 'text')):
             key = identity.key_of(message.sender)
             keys.append(interned.setdefault(key,key))
             stamps.append(message.timestamp_ms)
@@ -91,7 +92,7 @@ class RelationDataset:
                     second, first = first, index
                 else:
                     first = index
-        for index, message in enumerate(messages):
+        for index, message in enumerate(fact_rows(messages, ('timestamp_ms', 'text', 'reply_to', 'mentions'))):
             pid, ts = keys[index], message.timestamp_ms
             if questions[index]:
                 question_count[pid] += 1
@@ -172,7 +173,7 @@ class RelationDataset:
                 )
         interactions, interaction_sent, interaction_received, verbs = (Counter() for _ in range(4))
         personal_verbs = defaultdict(Counter)
-        for message in events:
+        for message in fact_rows(events, ('interact',)):
             action = message.interact
             if action is None:
                 continue

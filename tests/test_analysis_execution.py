@@ -4,13 +4,13 @@ import pytest
 from app.infra import analysis_execution as execution
 
 
-@pytest.mark.parametrize('workers', (1, 2, 4))
+@pytest.mark.parametrize('workers', (1, 2, 4, 8))
 def test_supported_execution_settings(workers):
     assert execution.normalize_execution({'maxWorkers': workers}) == {'maxWorkers': workers}
 
 
 @pytest.mark.parametrize('value', ([], 2, {'maxWorkers': True}, {'maxWorkers': 3},
-                                  {'maxWorkers': 8}, {'unknown': 1}))
+                                  {'maxWorkers': 16}, {'unknown': 1}))
 def test_invalid_execution_settings_are_rejected(value):
     with pytest.raises(ValueError): execution.normalize_execution(value)
 

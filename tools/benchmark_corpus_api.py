@@ -44,6 +44,8 @@ def main():
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--analysis-id')
     parser.add_argument('--trace-interval',type=float,default=0)
+    from app.infra.analysis_execution import WORKER_CHOICES
+    parser.add_argument('--workers', type=int, choices=WORKER_CHOICES)
     args = parser.parse_args()
     if args.trace_interval>0:
         from functools import partial
@@ -57,6 +59,11 @@ def main():
     started = time.perf_counter()
     app = create_app(str(args.data.resolve()))
     with TestClient(app) as client:
+        if args.workers is not None:
+            configured = client.put('/api/settings/analysis-execution',
+                                    json={'maxWorkers': args.workers})
+            configured.raise_for_status()
+            result['execution'] = configured.json()
         if not args.analysis_id:
             job = app.state.analysis_supervisor.submit(dict(operation='native',analysisId=ident,
                 dataset=reference,settings={},privacy={'mode':'private','hide':[]}))

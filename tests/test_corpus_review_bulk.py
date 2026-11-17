@@ -1,0 +1,84 @@
+"""Bulk publication preserves the independent interactive evidence oracle."""
+from types import SimpleNamespace
+
+import pytest
+
+from app.corpus import Corpus
+from app.corpus.identity import identity_index
+from app.corpus.review_build import build_review
+from app.corpus.snapshot import open_export
+from app.corpus.store import corpus_id,corpus_path
+from app.measure.toolkit.memes import clean_text,normalize_text
+from app.view.text_review import candidates
+from app.view.text_review_context import (
+    ReviewSource,_NormalizedPattern,_ValidatedBodyPattern,_review_pattern,_search,
+)
+
+
+@pytest.mark.parametrize('text',[
+    '😀小甲发布《星河》 第１期 ＡＢＣ！',
+    '小甲发布星河第1期abc小甲发布星河第1期abc',
+    'https://example.com/a 小甲发布星河第1期abc',
+    'e\u0301 ﬃ 第１期，小甲发布星河',
+    '短句', '背景'*180,
+])
+def test_count_only_normalized_path_matches_source_highlights(text):
+    normalized = normalize_text(clean_text(text))
+    for pattern in (
+        _NormalizedPattern({'小甲发布星河','发布星河','第1期abc'},{}),
+        _NormalizedPattern({normalized},{'memes.min_len':1,'memes.doc_cap':1000}),
+        _ValidatedBodyPattern({normalized}),
+    ):
+        assert pattern.count(normalized) == len(pattern.hits(text))
+
+
+def test_complete_bulk_catalog_matches_independent_scans_across_batches(tmp_path):
+    lines = ['456研讨会今天开始','独立456然后456研讨会今天开始','456','1456','abc456',
+        'https://example.com/456','【456】研讨会，今天开始','456读书会 456',
+        '789研讨会今天开始','cat CAT scatter cat2 K K ı I',
+        'https://example.com/cat cat','😀小甲发布《星河》 第１期 ＡＢＣ！',
+        '小乙发布《星河》 第２期 abc！','456研讨会今天开始'+'文'*301]
+    with Corpus(corpus_path(tmp_path,corpus_id('123','456')),account='123',group='456') as corpus:
+        for n in range(620):
+            elements = [dict(textElement=dict(content=lines[n%len(lines)]))]
+            if n%19 == 0:
+                elements.append(dict(picElement=dict(fileName='synthetic.jpg')))
+            corpus.ingest([dict(msgId=str(n+1),msgSeq=str(n+1),msgTime=str(1700000000+n),
+                peerUid='456',chatType=2,senderUin='123',elements=elements)])
+        corpus.project()
+        reference = corpus.freeze(0,2**53).as_dict()
+    export = open_export(tmp_path,reference)
+    identity = identity_index(export)
+    original = ReviewSource(SimpleNamespace(messages=tuple(export.messages),chat_info=export.chat_info),{},identity=identity)
+    first,second = (normalize_text(clean_text(lines[index])) for index in (11,12))
+    snapshot = dict(analysisId='bulk-test',privacy={'hide':[]},roster=[],params={'meme.stats':{}},
+        provenance={'inputSettings':{}},measures={
+            'word.cloud':{'main':{'rows':{word:{'v':1} for word in ('cat','K','I','456词语表达')}}},
+            'meme.stats':{'main':{'facts':{'allCandidates':[
+                dict(text='456',source='short',count=1),
+                dict(text='789',source='short',count=1),
+                dict(text='456研讨会今天开始',source='family',count=4,
+                    variants=[dict(text='456研讨会今天开始'),dict(text='789研讨会今天开始')]),
+                dict(text='456读书会',source='short',count=1),
+                dict(text=first,source='A1',count=2,variants=[dict(text=first),dict(text=second)]),
+                dict(text='研讨会',source='A2',count=2,supportScope='validated_bodies',
+                    variants=[dict(text='456研讨会今天开始')]),
+            ]}}}})
+    targets = {(row['domain'],row['word']) for row in candidates(snapshot)}
+    targets.update(('meme',value) for value in (first,second,'789研讨会今天开始'))
+    expected = {}
+    for domain,word in sorted(targets):
+        for variant in (False,True) if domain=='meme' else (False,):
+            pattern,_ = _review_pattern(snapshot,original,word,domain,variant)
+            found = _search(original,pattern)
+            expected[pattern.pattern] = (*found[:3],list(found[3]),found[4])
+    build_review(snapshot,export,identity)
+    persisted = ReviewSource(export,{},identity=identity)
+    for pattern,wanted in expected.items():
+        found = persisted.evidence.get(pattern)
+        assert found is not None
+        assert (*found[:3],list(found[3]),found[4]) == wanted
+    # Repeated publication must reuse exact signatures and preserve deep pages.
+    build_review(snapshot,export,identity)
+    with persisted.evidence.connect() as db:
+        assert db.execute('SELECT count(*) FROM review_queries').fetchone()[0] == len(expected)

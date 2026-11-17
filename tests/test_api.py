@@ -54,7 +54,8 @@ def test_execution_settings_are_local_validated_and_separate_from_report_paramet
     assert api.client.put(endpoint,json={'maxWorkers':4}).json()['maxWorkers'] == 4
     assert api.client.get(endpoint).json()['maxWorkers'] == 4
     assert api.client.app.state.db.get_setting('analysis_execution') == {'maxWorkers':4}
-    for invalid in ({'maxWorkers':True},{'maxWorkers':3},{'maxWorkers':8},{'memoryLimitBytes':100}):
+    assert api.client.put(endpoint,json={'maxWorkers':8}).json()['maxWorkers'] == 8
+    for invalid in ({'maxWorkers':True},{'maxWorkers':3},{'maxWorkers':16},{'memoryLimitBytes':100}):
         assert api.client.put(endpoint,json=invalid).status_code == 400
-    assert api.client.get(endpoint).json()['maxWorkers'] == 4
+    assert api.client.get(endpoint).json()['maxWorkers'] == 8
     assert api.client.get('/api/params').json() == before

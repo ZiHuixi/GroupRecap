@@ -29,11 +29,12 @@ import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from ...infra.performance import timed, span
 
 from .text_clean import strip_urls
 from .meme_families import MAX_BODY_LEN, build_families, union_records, family_occurrences
 from .matching import PhraseMatcher
-from .meme_storage import phrase_working_set, support_rows, support_summary, time_bounds
+from .meme_storage import phrase_working_set, support_rows, support_summary, time_bounds, document_rows, source_documents
 
 # ------------------------------------------------------------------ 正则与常量
 
@@ -397,6 +398,7 @@ class MemeStage1:
         return [doc for doc,token in pairs],[token for doc,token in pairs]
 
 
+@timed('long', 'stage1')
 def build_stage1(
     messages: Sequence,
     *,
@@ -404,6 +406,7 @@ def build_stage1(
     cut: Callable[[str], Sequence[str]],
     options: Optional[MemeOptions] = None,
     pair_factory=None,
+    cleaned_texts=None,
 ) -> MemeStage1:
     """建阶段 1 缓存：归一化 + 纯文本筛选 + 全量分词（7.4 万条约 1.6 秒）。
 
@@ -413,13 +416,14 @@ def build_stage1(
 
     opt = options or MemeOptions()
     message_count = 0
+    cleaned = iter(cleaned_texts) if cleaned_texts is not None else None
     from ..progress import report
     report('长梗：构建规范化文档与分词索引')
     def pairs():
         nonlocal message_count
         for source_index,msg in enumerate(messages):
             message_count += 1
-            text = msg.text or ''
+            text = (next(cleaned) if cleaned is not None else msg.text) if msg.text else ''
             if not text or (opt.pure_text_only and not _is_pure_text(msg)):
                 continue
             norm = normalize_text(clean_text(text))
@@ -437,6 +441,7 @@ def build_stage1(
 # ------------------------------------------------------------------ 阶段 A1
 
 
+@timed('long', 'whole_messages')
 def _stage_a1(docs: Sequence[_Doc], opt: MemeOptions) -> Dict[str, List[Tuple[str, int]]]:
     """整句聚类：归一化后完全相同、且出现次数达标的整条消息。
 
@@ -517,12 +522,14 @@ def _copypasta_families(
 # ------------------------------------------------------------------ 阶段 A2
 
 
+@timed('long', 'candidate_spans')
 def _stage_a2(
     docs: Sequence[_Doc],
     exclude: Sequence[str],
     cut: Callable[[str], Sequence[str]],
     opt: MemeOptions,
     tokenized: Optional[Sequence[Tuple[List[str], _Doc]]] = None,
+    token_doc_freq=None,
 ) -> Dict[str, int]:
     """词边界子串：只在 jieba 词边界上拼相邻 token（2 到 8 个），不切穿词。
 
@@ -538,12 +545,15 @@ def _stage_a2(
     # from unique matching messages in _collect, never summed across A1 and A2.
     from .meme_storage import weighted_tokens
     with weighted_tokens(tokenized) as rows:
-        return _weighted_a2(rows, opt)
+        return _weighted_a2(rows, opt, token_doc_freq=token_doc_freq)
 
 
-def _weighted_a2(rows, opt):
+def _weighted_a2(rows, opt, *, token_doc_freq=None):
     previous: Optional[Dict[Tuple[str, ...], int]] = None
     levels: Dict[int, Dict[Tuple[str, ...], int]] = {}
+    if opt.max_tokens < 1 and token_doc_freq is not None:
+        for tokens, weight in rows():
+            token_doc_freq.update(dict.fromkeys(set(tokens), weight))
     for k in range(1, opt.max_tokens + 1):
         from ..progress import report
         report(f'长梗：候选扩展第 {k}/{opt.max_tokens} 轮')
@@ -552,6 +562,8 @@ def _weighted_a2(rows, opt):
             for tokens, weight in rows():
                 for token in set(tokens):
                     counts[(token,)] += weight
+            if token_doc_freq is not None:
+                token_doc_freq.update({gram[0]: count for gram, count in counts.items()})
         else:
             assert previous is not None
             for tokens, weight in rows():
@@ -581,6 +593,7 @@ def _weighted_a2(rows, opt):
 # ------------------------------------------------------------------ 统计
 
 
+@timed('long', 'collect')
 def _collect(docs: Sequence[_Doc], candidates: Sequence[str], *, blocked_spans=None) -> Dict[str, Dict[str, object]]:
     """二次扫描：为每个候选收集出现次数、发送者、时间戳与「覆盖率」。
 
@@ -644,6 +657,7 @@ def _support_from_positions(docs, text, positions):
         sender_counts=sender_counts,ts=stamps,docHits=len(positions),cover=covers,positions=positions)
 
 
+@timed('long', 'ownership')
 def _expression_ownership(docs, collected, opt, family_documents, family_candidates):
     from ..artifacts import CURRENT_BUILD
     if CURRENT_BUILD.get():
@@ -723,6 +737,7 @@ def _expression_ownership_impl(docs, collected, opt, family_documents, family_ca
     return retained, absorbed
 
 
+@timed('long', 'shared_expressions')
 def _shared_expression_groups(docs, original, retained, absorbed, *, min_overlap=4):
     """Fold attested expansions into an already established shared expression.
 
@@ -852,8 +867,8 @@ def _shared_expression_groups(docs, original, retained, absorbed, *, min_overlap
         for text in merged:
             del retained[text]
         bodies = defaultdict(list)
-        for index in core_positions:
-            bodies[docs[index].norm].append(index)
+        for index, _spans, norm, _source_index in document_rows(docs, core_positions):
+            bodies[norm].append(index)
         groups[core] = [dict(text=text, count=len(indices))
                         for text, indices in sorted(bodies.items(), key=lambda row: (-len(row[1]), row[0]))[:24]]
     return groups
@@ -1112,10 +1127,12 @@ def _run_stage2(
     persona = _persona_tails(a1, opt)
     families = _copypasta_families(a1, opt)
     report('长梗：识别表达家族')
-    family_documents = build_families(docs)
+    with span('long', 'families'):
+        family_documents = build_families(docs)
     family_candidates = {family["id"]: candidate for family in family_documents
                          if (candidate := _family_candidate(family, opt, fmt)) is not None}
-    a2 = _stage_a2(docs, list(a1), cut, opt, tokenized_all)
+    token_doc_freq: Counter = Counter()
+    a2 = _stage_a2(docs, list(a1), cut, opt, tokenized_all, token_doc_freq=token_doc_freq)
 
     candidates: Dict[str, int] = {}
     for text in sorted(set(a1) | set(a2)):
@@ -1141,10 +1158,6 @@ def _run_stage2(
     shared_groups = _shared_expression_groups(
         docs, original, collected, absorbed, min_overlap=max(4, opt.min_len))
     report('长梗：汇总评分与上下文')
-    token_doc_freq: Counter = Counter()
-    for tokens, _doc in tokenized_all:
-        for token in set(tokens):
-            token_doc_freq[token] += 1
     total_docs = len(docs)
     rows: List[MemeCandidate] = []
     for text, entry in collected.items():
@@ -1199,8 +1212,7 @@ def _run_stage2(
 
         # Context slots obey the same surviving evidence as counts and dates.
         left, right = Counter(), Counter()
-        for index, spans in entry["positions"].items():
-            norm = docs[index].norm
+        for index, spans, norm, _source_index in document_rows(docs, entry["positions"]):
             for start, end in spans:
                 if start:
                     left[norm[max(0, start - _SLOT_WINDOW):start]] += 1
@@ -1283,13 +1295,11 @@ def _run_stage2(
         family_documents=family_documents,
         family_options=opt,
         family_records=family_documents,
-        _candidate_evidence=freeze_pairs((text,freeze_positions((docs[index].source_index,tuple(spans))
-                                   for index,spans in entry['positions'].items()
-                                   if docs[index].source_index is not None))
+        _candidate_evidence=freeze_pairs((text,freeze_positions((source_index,tuple(spans))
+                                   for _index,spans,_norm,source_index in document_rows(docs,entry['positions'])
+                                   if source_index is not None))
                              for text,entry in collected.items()),
-        _source_documents=freeze_pairs((index,dict(message=doc.source_index,body=doc.norm,
-                                      sender=doc.sender,ts=doc.ts))
-                           for index,doc in enumerate(docs) if doc.source_index is not None),
+        _source_documents=source_documents(docs),
     )
 
 

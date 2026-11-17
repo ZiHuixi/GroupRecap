@@ -1,16 +1,101 @@
 """Build exact candidate evidence in one message pass before publication."""
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import defaultdict,namedtuple,OrderedDict
 
 from ..view.text_review import candidates
-from ..view.text_review_context import (ReviewSource,_review_pattern,_hits,_NumericPattern,
+from ..view.text_review_context import (ReviewSource,_review_pattern,_NumericPattern,
     _NormalizedPattern,_ValidatedBodyPattern,_notify)
 from ..measure.toolkit.matching import PhraseMatcher
 from ..measure.toolkit.word_keys import word_key
-from ..measure.toolkit.memes import clean_text,normalize_text
+from ..measure.toolkit.memes import clean_text,normalize_text,_is_pure_text
+from ..measure.toolkit.text_clean import URL_RE
 from .evidence import bulk_review
 from .review_plan import ReviewPlan
+
+
+_REVIEW_FIELDS = ('text','image_count','sticker_count','forward_count','card_title',
+    'has_video','has_audio','has_file','has_wallet')
+_ReviewMessage = namedtuple('ReviewMessage',_REVIEW_FIELDS)
+
+
+class _ReviewCache:
+    """Reuse immutable body scores, never source positions or mutable totals."""
+    def __init__(self, budget=16*1024**2, entries=32768):
+        self.budget,self.limit,self.bytes,self.values = budget,entries,0,OrderedDict()
+
+    def get(self,key,text):
+        if len(text)>16384:
+            return None
+        found = self.values.get(key)
+        if found is not None:
+            self.values.move_to_end(key)
+            return found[0]
+        return None
+
+    def put(self,key,text,scores):
+        if len(text)>16384:
+            return
+        size = 512+4*len(text)+sum(256+sum(192+4*len(owner) for owner,_ in owners)
+            for _,_,_,owners in scores)
+        if size>self.budget:
+            return
+        while self.values and (self.bytes+size>self.budget or len(self.values)>=self.limit):
+            _,(_,removed) = self.values.popitem(last=False)
+            self.bytes -= removed
+        self.values[key] = scores,size
+        self.bytes += size
+
+
+def _score_message(message,plans,raw,raw_matcher,normalized,normalized_matcher,bodies):
+    """Evaluate one body/scope; repeated messages still publish separate rows."""
+    text = message.text or ''
+    keys = set()
+    for term in raw_matcher.matches(word_key(text)):
+        keys.update(raw[term])
+    normalized_text = normalize_text(clean_text(text)) if normalized or bodies else None
+    if normalized:
+        # Mining normalization already lowercases every ASCII letter.
+        for term in normalized_matcher.matches(normalized_text):
+            keys.update(normalized[term])
+    if bodies:
+        keys.update(bodies.get(normalized_text,()))
+    coverage_cache,urls,scores = {},None,[]
+    for key in keys:
+        pattern = plans[key]['pattern']
+        if isinstance(pattern,_NormalizedPattern) and not pattern.accepts(message):
+            continue
+        embedded_count,owners = 0,()
+        if isinstance(pattern,_NumericPattern):
+            hits = pattern.numeric_hits(text)
+            if not hits:
+                continue
+            coverage_key = id(pattern.coverage)
+            if coverage_key not in coverage_cache:
+                coverage_cache[coverage_key] = pattern.coverage.spans(message)
+            hits,embedded,related = pattern.classify(message,coverage=coverage_cache[coverage_key],matches=hits)
+            count,embedded_count,owners = len(hits),len(embedded),tuple(related.items())
+        elif isinstance(pattern,_NormalizedPattern):
+            count = pattern.count(normalized_text)
+        else:
+            if urls is None:
+                urls = [(match.start(),match.end()) for match in URL_RE.finditer(text)]
+            count = sum(1 for match in pattern.finditer(text)
+                if not any(match.start()<end and match.end()>start for start,end in urls))
+        if count or embedded_count:
+            scores.append((key,count,embedded_count,owners))
+    return tuple(scores)
+
+
+def _review_messages(messages):
+    """Read only evidence matching inputs, retaining immutable source IDs."""
+    if hasattr(messages,'_projected_rows'):
+        columns = 'b.original_text AS text,v.mvid,v.body_id,' + ','.join('v.'+field for field in _REVIEW_FIELDS[1:])
+        for row in messages._projected_rows(columns):
+            yield _ReviewMessage(*(row[field] for field in _REVIEW_FIELDS)),row['mvid'],row['body_id']
+    else:
+        for message in messages:
+            yield message,None,None
 
 
 @bulk_review
@@ -24,7 +109,7 @@ def build_review(snapshot,export,identity,*,should_stop=None,progress=None):
     catalog = candidates(snapshot)
     prepared = ReviewPlan(snapshot)
     from .report_evidence import save_pattern
-    plans,raw,normalized = {},defaultdict(set),defaultdict(set)
+    plans,raw,normalized,bodies = {},defaultdict(set),defaultdict(set),defaultdict(set)
     patterns = []
     targets = {(row['domain'],row['word']) for row in catalog}
     targets.update(('meme',variant['text']) for row in catalog if row['domain']=='meme'
@@ -48,46 +133,44 @@ def build_review(snapshot,export,identity,*,should_stop=None,progress=None):
                 if domain == 'word':
                     terms.update(alias for alias,target in source.preprocessing.input_settings.get('mergedWords',{}).items()
                         if word_key(target) == word_key(word))
-            target = normalized if isinstance(pattern,_NormalizedPattern) else raw
+            target = bodies if isinstance(pattern,_ValidatedBodyPattern) else normalized if isinstance(pattern,_NormalizedPattern) else raw
             for term in terms:
-                target[word_key(term)].add(key)
+                if not term:
+                    continue
+                target[term if target is bodies else word_key(term)].add(key)
     raw_matcher,normalized_matcher = PhraseMatcher(raw),PhraseMatcher(normalized)
+    score_cache = _ReviewCache()
     try:
         if plans:
-            for position,message in enumerate(source.messages):
+            for position,(message,mvid,body_id) in enumerate(_review_messages(source.messages)):
                 if position%256 == 0:
                     _notify(progress,should_stop,'evidence',scanned=position,total=len(source.messages))
                 text = message.text or ''
-                keys = set()
-                for term in raw_matcher.matches(word_key(text)):
-                    keys.update(raw[term])
-                if normalized:
-                    for term in normalized_matcher.matches(word_key(normalize_text(clean_text(text)))):
-                        keys.update(normalized[term])
-                for key in keys:
+                # All matching predicates use only body text and the pure-text
+                # predicate. IDs and append order always come from this message.
+                cache_key = (body_id if body_id is not None else text,_is_pure_text(message))
+                scores = score_cache.get(cache_key,text)
+                if scores is None:
+                    scores = _score_message(message,plans,raw,raw_matcher,normalized,normalized_matcher,bodies)
+                    score_cache.put(cache_key,text,scores)
+                for key,count,embedded,owners in scores:
                     plan,pattern = plans[key],plans[key]['pattern']
-                    if isinstance(pattern,_NormalizedPattern) and not pattern.accepts(message):
-                        continue
                     if isinstance(pattern,_NumericPattern):
-                        hits,embedded,owners = pattern.classify(message)
-                        if not hits and not embedded:
-                            continue
-                        for label,count in (('independentMatches',len(hits)),('independentMessages',bool(hits)),
-                            ('embeddedMatches',len(embedded)),('embeddedMessages',bool(embedded))):
-                            plan['counts'][label] += count
-                        for owner,count in owners.items():
+                        for label,value in (('independentMatches',count),('independentMessages',bool(count)),
+                            ('embeddedMatches',embedded),('embeddedMessages',bool(embedded))):
+                            plan['counts'][label] += value
+                        for owner,value in owners:
                             related = plan['related'].setdefault(owner,dict(word=owner,count=pattern.expressions[owner]['count'],
                                 embeddedMatches=0,embeddedMessages=0))
-                            related['embeddedMatches'] += count
+                            related['embeddedMatches'] += value
                             related['embeddedMessages'] += 1
-                        plan['total'] += len(embedded)
-                    else:
-                        hits = _hits(text,pattern)
-                        if not hits:
-                            continue
-                    plan['total'] += len(hits)
+                        plan['total'] += embedded
+                    plan['total'] += count
                     plan['messages'] += 1
-                    plan['writer'].append(position,len(hits))
+                    if mvid is None:
+                        plan['writer'].append(position,count)
+                    else:
+                        plan['writer'].append_resolved(position,count,mvid,body_id)
             for plan in plans.values():
                 summary = dict(plan['counts'],exampleScope='independent-numeric',
                     relatedExpressions=sorted(plan['related'].values(),key=lambda row:(-row['embeddedMessages'],row['word']))) if isinstance(plan['pattern'],_NumericPattern) else {}

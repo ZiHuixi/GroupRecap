@@ -5,6 +5,7 @@ counts without names. Temporal rows include all four categories, once per use.
 """
 
 from collections import Counter, defaultdict
+from ...corpus.projections import fact_rows
 from dataclasses import dataclass
 
 from ..context import local_day, date_label, weekday_of
@@ -42,7 +43,7 @@ class EmoteDataset:
         temporal = {axis: Counter() for axis in axes}
         personal_temporal = {axis: defaultdict(Counter) for axis in axes}
         senders = set()
-        for message in messages:
+        for message in fact_rows(messages, ('sender', 'timestamp_ms', 'text', 'faces', 'market_faces', 'face_count', 'market_face_count', 'sticker_count')):
             pid = key_of(message.sender)
             if pid:
                 senders.add(pid)

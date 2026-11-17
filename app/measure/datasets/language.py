@@ -1,8 +1,10 @@
 """Text and token facts aligned with their actual sender and calendar day."""
 
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, OrderedDict
 from ..artifacts import spooled, row_buffer, CURRENT_BUILD
 from dataclasses import dataclass
+from functools import lru_cache
+from types import MappingProxyType
 
 from ..context import cjk_count, is_punct_only, abbrevs, emoji_position, date_label, local_day
 from ..toolkit.topic_labels import POSITIVE_WORDS, NEGATIVE_WORDS
@@ -29,6 +31,44 @@ PUNCT_FEATURES = (
     "】",
     "·",
 )
+_PUNCT_FEATURE_SET = frozenset(PUNCT_FEATURES)
+
+
+class _FeatureCache:
+    """Build-local LRU with conservative retained-byte and entry limits.
+
+    A large or evicted input is still computed in full. Cached values are
+    immutable observations; aggregation and insertion order always follow the
+    original message and token streams.
+    """
+    def __init__(self, build, budget, charge, *, entries=32768):
+        self.build,self.budget,self.charge = build,budget,charge
+        self.limit,self.bytes,self.values = entries,0,OrderedDict()
+
+    def get(self, key):
+        found = self.values.get(key)
+        if found is not None:
+            self.values.move_to_end(key)
+            return found[0]
+        value = self.build(key)
+        size = self.charge(key,value)
+        if size <= self.budget:
+            while self.values and (self.bytes+size>self.budget or len(self.values)>=self.limit):
+                _,(_,removed) = self.values.popitem(last=False)
+                self.bytes -= removed
+            self.values[key] = value,size
+            self.bytes += size
+        return value
+
+
+def _token_features(word):
+    return (word_key(word),len(word)>=2,bool(word) and not is_punct_only(word),
+            word in POSITIVE_WORDS,word in NEGATIVE_WORDS)
+
+
+def _body_features(text):
+    marks = Counter(char for char in text if char in _PUNCT_FEATURE_SET)
+    return cjk_count(text),is_punct_only(text),emoji_position(text),len(text),MappingProxyType(marks)
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,7 +115,18 @@ class LanguageDataset:
         first_last, rows = {}, row_buffer("language-rows")
         forms = defaultdict(Counter)
         abbreviation_forms = defaultdict(Counter)
-        for message in messages:
+        token_features = _FeatureCache(_token_features,16*1024**2,
+            lambda word,value:512+8*len(word))
+        body_features = _FeatureCache(_body_features,8*1024**2,
+            lambda text,value:512+4*len(text)+192*len(value[4]))
+        def lexical_features(text):
+            return tuple((word_key(word),word) for word in abbrevs(text)
+                if tokens is None or not tokens.segmenter.excludes(word))
+        lexical_abbreviations = _FeatureCache(lexical_features,4*1024**2,
+            lambda text,value:512+4*len(text)+sum(256+8*len(word) for _,word in value))
+        month_of = lru_cache(maxsize=4096)(lambda day:date_label(day)[:7])
+        from ...corpus.projections import fact_rows
+        for message in fact_rows(messages, ('sender', 'timestamp_ms', 'text')):
             pid, day = identity.key_of(message.sender), local_day(message.timestamp_ms)
             if pid:
                 first, last = first_last.get(pid, (day, day))
@@ -84,41 +135,46 @@ class LanguageDataset:
                 continue
             text = message.text
             items = tuple(next(token_rows)) if token_rows is not None else ()
-            month = date_label(day)[:7]
+            month = month_of(day)
             lexical = next(lexical_rows) if lexical_rows is not None else strip_urls(text)
             row = pid, day, lexical, items
             rows.append(row)
-            for word in abbrevs(lexical):
-                if tokens is None or not tokens.segmenter.excludes(word):
-                    abbreviations[word_key(word)] += 1
-                    abbreviation_forms[word_key(word)][word] += 1
-            if position := emoji_position(text):
+            for key,word in lexical_abbreviations.get(lexical):
+                abbreviations[key] += 1
+                abbreviation_forms[key][word] += 1
+            cjk_size,only_punct,position,text_size,marks = body_features.get(text)
+            if position:
                 positions[position] += 1
                 if pid:
                     personal_positions[pid][position] += 1
+            contents,clean,pos,neg = [],[],0,0
             for word in items:
-                forms[word_key(word)][word] += 1
-            contents = [word_key(word) for word in items if len(word) >= 2]
+                key,is_content,is_clean,positive,negative = token_features.get(word)
+                forms[key][word] += 1
+                if is_content:
+                    contents.append(key)
+                if pid and is_clean:
+                    clean.append(key)
+                pos += positive
+                neg += negative
             monthly[month].update(contents)
             for word in contents:
                 daily[word][day] += 1
-            pos = sum(word in POSITIVE_WORDS for word in items)
-            neg = sum(word in NEGATIVE_WORDS for word in items)
             if pos or neg:
                 sentiment[month][0] += pos
                 sentiment[month][1] += neg
             if not pid:
                 continue
-            clean = [word_key(word) for word in items if word and not is_punct_only(word)]
             profiles[pid].update(clean)
             content_profiles[pid].update(contents)
-            cjk[pid] += cjk_count(text)
+            cjk[pid] += cjk_size
             token_count[pid] += len(clean)
             if clean:
                 repeat_maxima[pid][max(Counter(clean).values())] += 1
-            punct_only[pid] += is_punct_only(text)
-            punctuation[pid].update(char for char in text if char in PUNCT_FEATURES)
-            text_lengths[pid] += len(text)
+            punct_only[pid] += only_punct
+            # Cached punctuation counts retain first appearance within a body.
+            punctuation[pid].update(marks)
+            text_lengths[pid] += text_size
             personal_monthly[pid][month].update(contents)
             for word in contents:
                 personal_daily[pid][word][day] += 1

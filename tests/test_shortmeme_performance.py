@@ -2,6 +2,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import fields, is_dataclass
 import sqlite3
+import random
 
 import pytest
 
@@ -112,3 +113,30 @@ def test_large_family_batches_all_spellings_and_preserves_duplicate_source_order
                 assert observed == {variant: ('left', 'right', metadata[0]) for variant in variants}
     finally:
         CURRENT_BUILD.reset(token)
+
+
+def test_indexed_frames_match_independent_exhaustive_spans():
+    from app.measure.toolkit.shortmeme import _FrameMatcher, _candidate_frames
+    from app.measure.toolkit.segment import is_junk_token
+    rng = random.Random(515)
+    for _case in range(200):
+        tokens = rng.choices(('今天', '好', '啊', '测试', '😀', '1', '，', '', ' x', '好啊'),
+                             k=rng.randrange(30))
+        width = rng.randrange(1, 9)
+        wanted = {''.join(tokens[start:end]): 1
+                  for start in range(len(tokens))
+                  for end in range(start + 1, min(len(tokens), start + width) + 1)
+                  if rng.random() < .5}
+        expected = []
+        for start in range(len(tokens)):
+            for end in range(start + 1, min(len(tokens), start + width) + 1):
+                if any(is_junk_token(token) for token in tokens[start:end]):
+                    continue
+                text = ''.join(tokens[start:end])
+                if len(text) >= 2 and text in wanted:
+                    expected.append((text, tokens[start - 1] if start else '',
+                        tokens[end] if end < len(tokens) else '', end - start, start, end))
+        matcher = _FrameMatcher(wanted, width)
+        assert matcher(tokens, positions=True) == expected
+        assert _candidate_frames(tokens, width, wanted, positions=True) == expected
+        assert matcher(tokens) == [row[:4] for row in expected]

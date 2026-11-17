@@ -180,7 +180,8 @@ def detect_repeats(
         )
 
 
-    for pos, msg in enumerate(messages):
+    from ...corpus.projections import fact_rows
+    for pos, msg in enumerate(fact_rows(messages, ('index', 'text', 'timestamp_ms', 'sender'))):
         while recent and recent[0][0] < pos - opt.max_skipped - 1:
             old_position, old_norm = recent.popleft()
             if last.get(old_norm, (None,None,None))[1] == old_position:

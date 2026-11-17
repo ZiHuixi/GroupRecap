@@ -12,7 +12,8 @@ import time
 CURRENT = ContextVar('analysis_performance', default=None)
 
 
-def memory():
+def process_memory(handle=-1):
+    """Read current commit for an owned process handle; never open another PID."""
     if os.name != 'nt':
         return {}
     class Counters(ctypes.Structure):
@@ -21,10 +22,16 @@ def memory():
                 'peakPaged', 'paged', 'peakNonpaged', 'nonpaged', 'commit', 'peakCommit', 'private')]
     counters = Counters()
     counters.cb = ctypes.sizeof(counters)
-    if not ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.c_void_p(-1), ctypes.byref(counters), counters.cb):
+    if not ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.c_void_p(handle), ctypes.byref(counters), counters.cb):
         return {}
-    result = {key+'Bytes': getattr(counters, key) for key in
+    return {key+'Bytes': getattr(counters, key) for key in
               ('workingSet', 'peakWorkingSet', 'commit', 'peakCommit', 'private')}
+
+
+def memory():
+    result = process_memory()
+    if not result:
+        return result
     from .analysis_execution import supervised
     if supervised():
         from .analysis_job import current_job_usage

@@ -1,0 +1,356 @@
+"""Build exact source, metric and recipe branches inside the supervised job.
+
+Only descriptors and completion signals cross process boundaries. Message rows
+and sealed artifacts remain on disk. Each worker owns its graph, SQLite handles,
+signature namespace and caches; no mutable builder is shared across threads.
+"""
+from __future__ import annotations
+
+from contextlib import nullcontext
+import gc
+import multiprocessing
+from pathlib import Path
+import tempfile
+import time
+
+from ..declare.analysis import fingerprint
+from ..declare.metrics import METRICS
+from ..declare.recipes import RECIPES
+from ..declare.sources import source_order, SOURCES
+from ..infra.analysis_execution import counting_workers, execution_scope
+from ..infra.performance import CURRENT, recording, span
+from ..infra.analysis_execution import MEMORY_BYTES
+from .artifacts import ArtifactPickler, ArtifactUnpickler, close_readers
+from .engine import Context, Engine
+
+
+# Scheduling estimates affect only which ready branch starts first. Every
+# source, metric and recipe still runs in full with its exact semantic key.
+_COST = {'memes': 125, 'short_memes': 130, 'word_freq': 75,
+         'baseline_tokens': 31, 'language_facts': 90, 'message_facts': 84,
+         'relation_facts': 42, 'meme_facts': 21, 'word_pairs': 32,
+         'language.cooccurrence': 79, 'message.records': 7,
+         'message.contentRepetition': 7, 'language.preferences': 8,
+         'word.cloud': 10}
+
+# Admission estimates are scheduling hints, not allocations or a replacement
+# for the Windows Job's hard whole-tree limit. Include retained worker memory
+# in every decision; starting eight large sources together can exceed that cap.
+_MIB = 1024**2
+_PEAK = {'word_freq': 1100, 'word_pairs': 850, 'short_memes': 600,
+         'language_facts': 420, 'message_facts': 420, 'memes': 340,
+         'language.cooccurrence': 420}
+
+
+def _task_peak(task):
+    kind, name = task[:2]
+    if kind == 'metric':
+        name = RECIPES[name].metric
+    return _PEAK.get(name, 160 if kind == 'source' else 96) * _MIB
+
+
+def _admit_task(ready, child, children, tasks, commits, root_commit, *, budget=MEMORY_BYTES):
+    """Choose a ready task whose projected live process tree fits the budget."""
+    active = any(row['key'] for row in children)
+    # If an OS query fails, serialize until it recovers. Do not silently infer
+    # that a process with unknown usage consumes no memory.
+    if root_commit is None or any(value is None for value in commits):
+        return ready[0] if ready and not active else None
+    used = root_commit + 128 * _MIB
+    for row, commit in zip(children, commits):
+        used += max(commit, _task_peak(tasks[row['key']]['task'])) if row['key'] else commit
+    blocked_large = False
+    for key in ready:
+        peak = _task_peak(tasks[key]['task'])
+        if blocked_large and peak > 256 * _MIB:
+            continue
+        index = children.index(child)
+        growth = max(0, peak - commits[index])
+        if used + growth <= budget:
+            return key
+        # Keep capacity available for the longest waiting branch. Otherwise a
+        # stream of smaller, but still large, sources can postpone a critical
+        # vocabulary→cooccurrence chain until every other source finishes.
+        blocked_large |= peak > 256 * _MIB
+    # One source must be able to make progress even on an unusually large
+    # input. Its actual allocations remain guarded by the hard Job budget.
+    return ready[0] if ready and not active else None
+
+
+def _build_task(preprocessing, engine, task, roster):
+    """Release branch-local sources and outputs before the next admission."""
+    from ..declare.registry import ITEMS_BY_ID
+    graph = preprocessing.graph
+    kind, name, params, signatures, output_key = task
+    if kind == 'source':
+        graph.materialize((name,), params, signatures)
+    elif kind == 'metric':
+        values = graph.materialize(ITEMS_BY_ID[name].sources, params, signatures)
+        context = preprocessing.context(Context(name, params, values, signatures))
+        from .recipes import resolve_arguments
+        recipe = RECIPES[name]
+        preprocessing.metrics.evaluate(context, recipe.metric, resolve_arguments(recipe, context))
+    else:
+        values = graph.materialize(ITEMS_BY_ID[name].sources, params, signatures)
+        result = engine.compute_item(name, params, values, signatures, roster)
+        graph.artifacts.save(output_key, result)
+
+
+def _worker(bootstrap, connection, cancel, log):
+    """One persistent spawn child; the parent's Windows job contains its life."""
+    from .preprocess import Preprocessing
+    path = Path(bootstrap)
+    with path.open('rb') as file:
+        export, identity, resources, settings, prepared, roster = ArtifactUnpickler(file, path.parent).load()
+    preprocessing = Preprocessing(export, identity, resources=resources,
+                                  input_settings=settings, prepared=prepared)
+    graph = preprocessing.graph
+    graph.should_stop = cancel.is_set
+    graph.artifacts.should_stop = cancel.is_set
+    graph.cache_budget = 32 * 1024 * 1024
+    preprocessing.metrics.budget = 24 * 1024 * 1024
+    from .runtime import computations
+    engine = Engine(graph, computations(preprocessing.context))
+    # The shared process budget is spent on independent DAG branches. A metric
+    # here counts locally rather than creating another nested process pool.
+    with execution_scope({'maxWorkers': 1}, supervised=True), (
+            recording(log) if log else nullcontext()):
+        try:
+            while not cancel.is_set():
+                task = connection.recv()
+                if task is None:
+                    break
+                try:
+                    _build_task(preprocessing, engine, task, roster)
+                    # Cycles in a completed branch should not reserve memory
+                    # while another independent branch is admitted.
+                    gc.collect()
+                    connection.send(True)
+                except BaseException as error:
+                    recorder = CURRENT.get()
+                    if recorder:
+                        recorder.write({'event': 'branchFailure', 'errorType': type(error).__name__})
+                    connection.send(False)
+                    break
+        except (EOFError, BrokenPipeError):
+            pass
+        finally:
+            close_readers()
+            connection.close()
+
+
+def _source_tasks(graph, catalog, wanted, parameters, calculation_input):
+    tasks = {}
+    metrics = []
+    for item_id in wanted:
+        item, params = catalog[item_id], parameters[item_id]
+        signatures = graph.signatures(item.sources, params, calculation_input)
+        for name in source_order(item.sources):
+            signature = signatures[name]
+            tasks.setdefault(signature, {
+                'task': ('source', name, params, signatures, None),
+                'parents': frozenset(signatures[parent] for parent in SOURCES[name].sources),
+                'cost': _COST.get(name, 5)})
+        recipe = RECIPES.get(item_id)
+        if recipe:
+            metrics.append((item_id, params, signatures,
+                            frozenset(signatures[name] for name in item.sources)))
+    names = {node['task'][1] for node in tasks.values()}
+    if {'memes', 'short_memes', 'language_facts'} <= names:
+        # These three text kernels become ready together. Starting the long
+        # independent message aggregate beforehand occupied their fourth CPU
+        # and delayed the language→cooccurrence chain. This is a scheduling
+        # barrier only; semantic declarations and artifact keys stay intact.
+        baselines = frozenset(key for key, node in tasks.items()
+                              if node['task'][1] == 'baseline_tokens')
+        for node in tasks.values():
+            if node['task'][1] == 'message_facts':
+                node['parents'] |= baselines
+    return tasks, metrics
+
+
+def _ranks(tasks, metric_plans):
+    children = {key: [] for key in tasks}
+    for key, node in tasks.items():
+        for parent in node['parents']:
+            children[parent].append(key)
+    ranks = {}
+    tails = {}
+    for item_id, params, signatures, parents in metric_plans:
+        cost = _COST.get(RECIPES[item_id].metric, 3) + _COST.get(item_id, 1)
+        for parent in parents:
+            tails[parent] = max(tails.get(parent, 0), cost)
+    def visit(key):
+        if key not in ranks:
+            ranks[key] = tasks[key]['cost'] + max(tails.get(key, 0),
+                max((visit(child) for child in children[key]), default=0))
+        return ranks[key]
+    for key in tasks:
+        visit(key)
+    return ranks
+
+
+def prebuild(preprocessing, catalog, wanted, parameters, calculation_input, roster, *, should_stop=None,
+             progress=None):
+    graph, store = preprocessing.graph, preprocessing.artifacts
+    tasks, metric_plans = _source_tasks(graph, catalog, wanted, parameters, calculation_input)
+    # Count each requested recipe's metric and output once even when several
+    # recipes share a metric. This denominator is known before work starts;
+    # discovering ready metrics must not change the meaning of the percentage.
+    progress_weights = dict.fromkeys(tasks, 1)
+    total_work = len(tasks) + 2 * len(metric_plans)
+    if not tasks:
+        return
+    done = set()
+    for key in tasks:
+        if should_stop and should_stop():
+            raise InterruptedError('Analysis cancelled')
+        if key in graph.cache or store.load(key) is not None:
+            done.add(key)
+    if len(done) == len(tasks) and not metric_plans:
+        return
+    ranks = _ranks(tasks, metric_plans)
+    # Build the small shared participant scope once. Child initialization never
+    # repeats date filtering, bot detection, scope membership or active days.
+    bundle = preprocessing.messages({}, {})
+    preprocessing.context(Context('', {}, {'messages': bundle}, {}))
+    prepared = {'scoped': preprocessing.scoped, 'messages': bundle,
+                'member_scope': preprocessing.member_scope(), 'activity': preprocessing._activity}
+    context = multiprocessing.get_context('spawn')
+    cancel = context.Event()
+    children, pending = [], set(tasks) - done
+    metric_keys = set()
+    item_keys = set()
+    recorder = CURRENT.get()
+    def resolve_ready_metrics():
+        # Resolve actual arguments before deduplication, so two recipes sharing
+        # a metric write one and only one immutable namespace.
+        for plan in tuple(metric_plans):
+            item_id, params, signatures, parents = plan
+            if not parents <= done:
+                continue
+            metric_plans.remove(plan)
+            values = graph.materialize(catalog[item_id].sources, params, signatures)
+            scope = preprocessing.context(Context(item_id, params, values, signatures))
+            from .recipes import resolve_arguments
+            recipe = RECIPES[item_id]
+            arguments = resolve_arguments(recipe, scope)
+            source_id = scope.source_signatures[METRICS[recipe.metric].dataset]
+            key = fingerprint(['metric-v1', (recipe.metric,
+                METRICS[recipe.metric].computeRevision, source_id, fingerprint(arguments))])
+            progress_weights[key] = progress_weights.get(key, 0) + 1
+            if key not in metric_keys:
+                metric_keys.add(key)
+                tasks[key] = {'task': ('metric', item_id, params, signatures, None),
+                              'parents': parents, 'cost': _COST.get(recipe.metric, 3)}
+                ranks[key] = _COST.get(recipe.metric, 3) + _COST.get(item_id, 1)
+                if store.load(key) is not None:
+                    done.add(key)
+                else:
+                    pending.add(key)
+            item_key = Engine.item_key(Engine._signature(item_id, catalog[item_id], params,
+                                                       signatures, calculation_input, roster))
+            progress_weights[item_key] = progress_weights.get(item_key, 0) + 1
+            if item_key not in item_keys:
+                item_keys.add(item_key)
+                tasks[item_key] = {'task': ('item', item_id, params, signatures, item_key),
+                    'parents': parents | {key}, 'cost': _COST.get(item_id, 1)}
+                ranks[item_key] = _COST.get(item_id, 1)
+                if store.load(item_key) is not None:
+                    done.add(item_key)
+                else:
+                    pending.add(item_key)
+    resolve_ready_metrics()
+    if not pending and not metric_plans:
+        return
+    notify = getattr(progress, 'preparing', None)
+    last_state = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=store.root, suffix='.dag.tmp', delete=False) as file:
+            bootstrap = Path(file.name)
+            ArtifactPickler(file, store.root).dump((preprocessing.export, preprocessing.identity,
+                graph.resources, preprocessing.input_settings, prepared, roster))
+        with span('pipeline', 'sources.prebuild') as measurement:
+            for index in range(min(counting_workers(), len(pending)+len(metric_plans))):
+                parent, child = context.Pipe()
+                log = str(recorder.path.with_name(recorder.path.stem + f'.dag-{index}.jsonl')) if recorder else None
+                process = context.Process(target=_worker,
+                    args=(str(bootstrap), child, cancel, log), name='analysis-source')
+                try:
+                    process.start()
+                except BaseException:
+                    parent.close()
+                    child.close()
+                    process.close()
+                    raise
+                child.close()
+                children.append({'process': process, 'connection': parent, 'key': None})
+            while pending or any(child['key'] for child in children) or metric_plans:
+                if should_stop and should_stop():
+                    raise InterruptedError('Analysis cancelled')
+                for child in children:
+                    key, connection = child['key'], child['connection']
+                    try:
+                        available = key and connection.poll()
+                        if available:
+                            success = connection.recv()
+                    except (OSError, EOFError):
+                        raise RuntimeError('Parallel analysis process connection failed') from None
+                    if available:
+                        if not success:
+                            raise RuntimeError('Parallel analysis branch failed')
+                        done.add(key)
+                        child['key'] = None
+                    if not child['process'].is_alive():
+                        raise RuntimeError('Parallel analysis process exited')
+                resolve_ready_metrics()
+                state = sum(progress_weights[key] for key in done), total_work
+                if notify and state != last_state:
+                    notify(*state)
+                    last_state = state
+                ready = sorted((key for key in pending if tasks[key]['parents'] <= done),
+                               key=lambda key: (-ranks[key], key))
+                from ..infra.performance import process_memory
+                commits = [process_memory(row['process'].sentinel).get('commitBytes') for row in children]
+                root_commit = process_memory().get('commitBytes')
+                for child in children:
+                    if child['key'] is None and ready:
+                        key = _admit_task(ready, child, children, tasks, commits, root_commit)
+                        if key is None:
+                            continue
+                        ready.remove(key)
+                        try:
+                            child['connection'].send(tasks[key]['task'])
+                        except (OSError, EOFError):
+                            raise RuntimeError('Parallel analysis process connection failed') from None
+                        child['key'] = key
+                        pending.remove(key)
+                if pending and not any(child['key'] for child in children):
+                    raise RuntimeError('Analysis dependency graph cannot advance')
+                time.sleep(.02)
+            measurement.update(processes=len(children), sources=len(tasks)-len(metric_keys)-len(item_keys),
+                               metrics=len(metric_keys), items=len(item_keys))
+    finally:
+        cancel.set()
+        for child in children:
+            try:
+                child['connection'].send(None)
+            except (OSError, EOFError):
+                pass
+        deadline = time.monotonic() + 2
+        for child in children:
+            process = child['process']
+            process.join(max(0, deadline-time.monotonic()))
+        for child in children:
+            process = child['process']
+            if process.is_alive():
+                process.terminate()
+            process.join(2)
+            if process.is_alive():
+                process.kill()
+                process.join(2)
+            child['connection'].close()
+            if not process.is_alive():
+                process.close()
+        if 'bootstrap' in locals():
+            bootstrap.unlink(missing_ok=True)

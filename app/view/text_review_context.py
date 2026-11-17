@@ -201,6 +201,16 @@ class _NormalizedPattern:
         from ..measure.toolkit.memes import _is_pure_text
         return not self.options.pure_text_only or _is_pure_text(message)
 
+    def count(self, normalized):
+        """Count exact nonoverlapping matches without constructing highlights.
+
+        Bulk publication already normalized this body. Source offset projection
+        is needed only when the reader actually requests highlighted examples.
+        """
+        if not self.options.min_len <= len(normalized) <= self.options.doc_cap:
+            return 0
+        return sum(1 for _ in self.regex.finditer(normalized))
+
     def hits(self, text):
         from ..measure.toolkit.memes import clean_text, normalize_text
         normalized = normalize_text(clean_text(text))
@@ -225,6 +235,9 @@ class _ValidatedBodyPattern(_NormalizedPattern):
 
     def accepts(self, message):
         return True  # Each saved body already passed its contributing source.
+
+    def count(self, normalized):
+        return int(normalized in self.terms)
 
     def hits(self, text):
         from ..measure.toolkit.memes import clean_text, normalize_text
@@ -396,10 +409,17 @@ class _ExpressionCoverage:
     def __init__(self, expressions, params):
         from ..measure.toolkit.matching import PhraseMatcher
         self.groups = {}
+        scopes = {}
         for row in expressions:
             validated = row['supportScope'] == 'validated_bodies'
-            scope = _ValidatedBodyPattern(row['terms']) if validated else (
-                _NormalizedPattern(row['terms'], params.get(row['item'], {})) if row['long'] else None)
+            # Coverage uses the grouped literal matcher below; each scope only
+            # supplies its document predicate. Compiling another regex for
+            # every accepted expression adds no information to that predicate.
+            scope_key = ('bodies',) if validated else ('long',row['item']) if row['long'] else ('raw',)
+            if scope_key not in scopes:
+                scopes[scope_key] = _ValidatedBodyPattern(()) if validated else (
+                    _NormalizedPattern((),params.get(row['item'],{})) if row['long'] else None)
+            scope = scopes[scope_key]
             key = ('validated-bodies',) if validated else scope.pattern[2:] if scope else ('raw',)
             group = self.groups.setdefault(key, dict(scope=scope, terms={}))
             for term in row['terms']:
@@ -462,11 +482,13 @@ class _NumericPattern:
         urls = [(match.start(), match.end()) for match in URL_RE.finditer(text)]
         return [match for match in matches if not any(match.start() < right and match.end() > left for left, right in urls)]
 
-    def classify(self, message):
-        matches = self.numeric_hits(message.text or '')
+    def classify(self, message, *, coverage=None, matches=None):
+        if matches is None:
+            matches = self.numeric_hits(message.text or '')
         if not matches:
             return [], [], {}
-        coverage = self.coverage.spans(message)
+        if coverage is None:
+            coverage = self.coverage.spans(message)
         independent, embedded, owners = [], [], {}
         for match in matches:
             containing = [word for word, spans in coverage.items()

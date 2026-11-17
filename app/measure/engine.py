@@ -49,6 +49,7 @@ class SourceGraph:
         self.cache_bytes = 0
         self.cache_budget = 256 * 1024 * 1024
         self._charges = {}
+        self.prebuild = None
 
     def signatures(self, names, params, input_fingerprint):
         signatures = {}
@@ -141,6 +142,30 @@ class Engine:
         # Validate the whole request before building any source or publishing anything.
         params = {key: effective_values(effective_keys(self.catalog[key]),
                   previous.get("params", {}).get(key), changes.get(key)) for key in wanted}
+        reusable = {}
+        if self.graph.prebuild:
+            # A complete prior item needs no sources at all. In particular,
+            # cache eviction must never turn a no-op reanalysis into a rebuild.
+            build_wanted = []
+            for key in wanted:
+                if key not in self.computations:
+                    continue
+                item = self.catalog[key]
+                try:
+                    signatures = self.graph.signatures(item.sources, params[key], input_fingerprint)
+                    signature = self._signature(key, item, params[key], signatures, input_fingerprint, roster)
+                    old = previous.get('results', {}).get(key, {})
+                    if (old.get('status') == 'ok' and old.get('signature') == signature
+                            and self._complete(item, previous, key, roster)):
+                        reusable[key] = signature
+                        continue
+                except (InterruptedError, MemoryError):
+                    raise
+                except Exception:
+                    # The ordinary per-item path owns error classification.
+                    continue
+                build_wanted.append(key)
+            self.graph.prebuild(tuple(build_wanted), params, input_fingerprint, should_stop, progress, roster)
         measures, results, reused = {}, {}, []
         for index, key in enumerate(wanted):
             if should_stop and should_stop():
@@ -152,16 +177,10 @@ class Engine:
             result = {"computeRevision": item.computeRevision, "outputRevisions": revisions}
             try:
                 signatures = self.graph.signatures(item.sources, params[key], input_fingerprint)
-                recipe = RECIPES.get(key)
-                signature = fingerprint({"item": key, "revision": item.computeRevision,
-                    "recipe": asdict(recipe) if recipe else None,
-                    "metric": asdict(METRICS[recipe.metric]) if recipe else None,
-                    "outputs": revisions, "input": input_fingerprint, "params": params[key],
-                    "sources": {name: signatures[name] for name in item.sources},
-                    "roster": roster})
+                signature = self._signature(key, item, params[key], signatures, input_fingerprint, roster)
                 result["signature"] = signature
                 old = previous.get("results", {}).get(key, {})
-                if old.get("status") == "ok" and old.get("signature") == signature and self._complete(item, previous, key, roster):
+                if reusable.get(key) == signature or (old.get("status") == "ok" and old.get("signature") == signature and self._complete(item, previous, key, roster)):
                     measures[key] = deepcopy(previous["measures"][key])
                     results[key] = deepcopy(old)
                     reused.append(key)
@@ -169,20 +188,20 @@ class Engine:
                 if key not in self.computations:
                     results[key] = dict(result, status="skipped", reasonCode="implementation_unavailable")
                     continue
-                from .progress import DETAIL
-                detail = getattr(progress, 'detail', None)
-                token = DETAIL.set((lambda message: detail(key, index, len(wanted), message)) if detail else None)
-                try:
-                    sources = self.graph.materialize(item.sources, params[key], signatures)
-                finally:
-                    DETAIL.reset(token)
-                writer = Emit(item, roster)
-                for output_id, output in item.outputs.items():
-                    if output.enabledWhen and not params[key].get(output.enabledWhen, False):
-                        writer.skip(output_id, "disabled_by_parameter")
-                with span('item', key):
-                    self.computations[key](Context(key, params[key], sources,signatures), writer)
-                    item_measures, skipped = writer.commit()
+                stored = self.graph.artifacts.load(self.item_key(signature)) if self.graph.artifacts else None
+                if stored is not None:
+                    with span('item', key) as measurement:
+                        measurement['cache'] = 'disk'
+                        item_measures, skipped = stored[0]
+                else:
+                    from .progress import DETAIL
+                    detail = getattr(progress, 'detail', None)
+                    token = DETAIL.set((lambda message: detail(key, index, len(wanted), message)) if detail else None)
+                    try:
+                        sources = self.graph.materialize(item.sources, params[key], signatures)
+                    finally:
+                        DETAIL.reset(token)
+                    item_measures, skipped = self.compute_item(key, params[key], sources, signatures, roster)
                 measures[key] = item_measures
                 if skipped:
                     result["outputStates"] = skipped
@@ -198,6 +217,30 @@ class Engine:
         if progress:
             progress("", len(wanted), len(wanted))
         return {"params": params, "measures": measures, "results": results, "reused": reused}
+
+    @staticmethod
+    def item_key(signature):
+        return fingerprint(['item-build-v1', signature])
+
+    def compute_item(self, key, params, sources, signatures, roster):
+        item = self.catalog[key]
+        writer = Emit(item, roster)
+        for output_id, output in item.outputs.items():
+            if output.enabledWhen and not params.get(output.enabledWhen, False):
+                writer.skip(output_id, 'disabled_by_parameter')
+        with span('item', key):
+            self.computations[key](Context(key, params, sources, signatures), writer)
+            return writer.commit()
+
+    @staticmethod
+    def _signature(key, item, params, signatures, input_fingerprint, roster):
+        recipe = RECIPES.get(key)
+        return fingerprint({'item': key, 'revision': item.computeRevision,
+            'recipe': asdict(recipe) if recipe else None,
+            'metric': asdict(METRICS[recipe.metric]) if recipe else None,
+            'outputs': {name: output.schemaRevision for name, output in item.outputs.items()},
+            'input': input_fingerprint, 'params': params,
+            'sources': {name: signatures[name] for name in item.sources}, 'roster': roster})
 
     @staticmethod
     def _complete(item, previous, key, roster):

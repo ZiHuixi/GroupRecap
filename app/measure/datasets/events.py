@@ -3,6 +3,7 @@
 from collections import Counter, defaultdict
 from ..artifacts import spooled, row_buffer
 from dataclasses import dataclass
+from ...corpus.projections import fact_rows
 from .frozen import freeze
 from ..context import date_label, local_day
 
@@ -57,16 +58,19 @@ class EventDataset:
     @spooled
     def build(cls, messages, events, identity):
         monthly, personal = defaultdict(Counter), defaultdict(Counter)
-        for m in messages:
+        observations = row_buffer("event-message-observations")
+        for m in fact_rows(messages, ('kind', 'timestamp_ms', 'sender')):
             kind = m.kind.value if hasattr(m.kind, "value") else str(m.kind)
             monthly[date_label(local_day(m.timestamp_ms))[:7]][kind] += 1
             pid = identity.key_of(m.sender)
+            observations.append((pid, m.timestamp_ms))
             if pid:
                 personal[pid][kind] += 1
         systems, own, recalls = Counter(), defaultdict(Counter), Counter()
         joins, join_unknown = {}, 0
         seen_join_events = set()
-        for m in events:
+        for m in fact_rows(events, ('sender', 'is_system', 'message_id', 'timestamp_ms',
+                                   'seq', 'system_subtype', 'joined_members', 'is_recalled')):
             pid = identity.key_of(m.sender)
             if m.is_system:
                 event_key = m.message_id or (m.timestamp_ms, m.seq)
@@ -87,9 +91,6 @@ class EventDataset:
                     own[pid][label] += 1
             if pid and ((m.is_system and m.system_subtype == 1) or m.is_recalled):
                 recalls[pid] += 1
-        observations = row_buffer("event-message-observations")
-        for message in messages:
-            observations.append((identity.key_of(message.sender), message.timestamp_ms))
         observations = observations.finish()
         return cls(
             freeze(monthly),
