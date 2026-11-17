@@ -107,16 +107,16 @@ def topic_recipe(operation, metric, ctx, out):
         if operation == "cooccur":
 
             def own(pid):
-                rows = personal.get(pid, {})
-                if not rows:
+                row = personal.summary(pid)
+                if row is None:
                     return None
-                (a, b), n = min(rows.items(), key=lambda row: (-row[1], row[0]))
+                (a,b),n,size = row
                 if n < ctx.param("threshold.topic.cooccur_person_min"):
                     return None
                 return (
                     n,
                     "「%s + %s」同条 %d 次" % (a, b, n),
-                    {"left": a, "right": b, "pairs": len(rows)},
+                    {"left": a, "right": b, "pairs": size},
                     n,
                 )
 

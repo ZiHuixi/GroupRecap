@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace, asdict
 from collections import Counter
+from array import array
 from copy import copy
 import re
 from typing import Sequence
@@ -498,12 +499,16 @@ class Preprocessing:
     def short_memes(self, parents, values):
         data = parents["baseline_tokens"]
         keys,links,texts = data.keys,data.links,data.texts
-        stamps = self.rows('short-text-stamps',(message.timestamp_ms for message in data.messages if message.text))
-        if self.artifacts:
-            from .artifacts import ColumnSequence
-            metadata = self.artifacts.indexed_rows(self.graph.building_signature,'short-metadata',zip(keys,links,texts,stamps))
-            keys,links = ColumnSequence(metadata,0),ColumnSequence(metadata,1)
-            texts,stamps = ColumnSequence(metadata,2),ColumnSequence(metadata,3)
+        # Only these integer columns need to survive mining. Read messages once
+        # and keep 16 bytes per text, avoiding a duplicate metadata database and
+        # millions of random compressed ordinal lookups during evidence sealing.
+        stamps,source_indices = array('q'),array('q')
+        for index,message in enumerate(data.messages):
+            if index % 256 == 0 and self.stopped():
+                raise InterruptedError()
+            if message.text:
+                stamps.append(message.timestamp_ms)
+                source_indices.append(index)
         result = mine_short_memes(
             texts,
             data.raw_tokens,
@@ -517,9 +522,6 @@ class Preprocessing:
         # Text arrays omit empty/nontext messages; preserve the shared retained
         # message position instead of guessing identity from sender/timestamp.
         from .datasets.frozen import freeze_pairs,freeze_positions
-        indices = (index for index,message in enumerate(data.messages) if message.text)
-        source_indices = (self.artifacts.indexed_rows(self.graph.building_signature,'short-text-indices',indices)
-                          if self.artifacts else self.rows('short-text-indices',indices))
         result._candidate_evidence = freeze_pairs((name,freeze_positions((source_indices[index],rows)
             for index,rows in evidence.items())) for name,evidence in result._candidate_evidence.items())
         result._source_documents = freeze_pairs((source_indices[index],dict(row,message=source_indices[index]))

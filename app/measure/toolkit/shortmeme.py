@@ -31,6 +31,8 @@ from typing import Dict, List, Mapping, Optional, Sequence
 
 from app.measure.toolkit.segment import is_junk_token
 from ..datasets.frozen import freeze_pairs,freeze_positions
+from ...infra.performance import timed, span
+from .short_storage import ShortDocuments, ShortPeople
 
 #: 数字串：两位以上连续数字。单个数字（「1」「2」这种楼层号/序号）不要。
 NUMERIC_RE = re.compile(r"[0-9]{2,}")
@@ -42,6 +44,18 @@ LIGHT_SUFFIXES = (
     "了呀", "了啊", "了呢", "了吧", "了哦", "了", "啊", "呀", "呢", "吧", "哦",
     "耶", "啦", "哈",
 )
+
+
+def _phase_rows(name, rows):
+    """Include loop work in the phase while checking cancellation regularly."""
+    from ..artifacts import CURRENT_BUILD
+    with span('short', name):
+        for index, row in enumerate(rows):
+            if index % 256 == 0:
+                build = CURRENT_BUILD.get()
+                if build and build[0].should_stop():
+                    raise InterruptedError()
+            yield row
 
 
 @dataclass(frozen=True, slots=True)
@@ -228,6 +242,7 @@ def _neighbor_chars(tokens, start, end, limit=4):
             right_match.group() if right_match else "")
 
 
+@timed('short', 'boundaries')
 def _complete_boundaries(items, tokens_per_text, opts, known, *, sender_keys=None, has_link=None):
     """Close strongly dependent fragment boundaries using observed characters.
 
@@ -372,10 +387,11 @@ def _complete_boundaries(items, tokens_per_text, opts, known, *, sender_keys=Non
     return completions
 
 
-def _expression_frames(tokens, opts, owners, completions):
+def _expression_frames(tokens, opts, owners, completions, wanted=None):
     """Keep original token anchors while allowing a completed edge inside a token."""
-    wanted = dict.fromkeys(owners, 1)
-    wanted.update(dict.fromkeys(completions, 1))
+    if wanted is None:
+        wanted = dict.fromkeys(owners, 1)
+        wanted.update(dict.fromkeys(completions, 1))
     offsets = [0]
     for token in tokens:
         offsets.append(offsets[-1] + max(1, len(token)))
@@ -423,6 +439,7 @@ def _expression_frames(tokens, opts, owners, completions):
     return out
 
 
+@timed('short', 'independent_support')
 def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, opts,
                          completions=None, evidence=None):
     """Recount shortlisted expressions after removing covered internal spans.
@@ -435,13 +452,16 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
     """
     owners = {v["text"]: item.text for item in items for v in item.variants}
     completions = completions or {}
+    wanted = dict.fromkeys(owners, 1)
+    wanted.update(dict.fromkeys(completions, 1))
     max_width = max((len(phrase) for phrase in owners), default=1)
     workspace = SHORT_WORKSPACE.get()
     support = workspace.table(vectors=True) if workspace else defaultdict(list)
     counts = defaultdict(Counter)
     frames = defaultdict(Counter)
-    for index, (tokens,text) in enumerate(zip(tokens_per_text,texts)):
-        matches = _expression_frames(tokens, opts, owners, completions)
+    people, links, examples = ShortPeople(workspace), Counter(), defaultdict(list)
+    for index, (tokens,text,sender,linked) in enumerate(zip(tokens_per_text,texts,sender_keys,has_link)):
+        matches = _expression_frames(tokens, opts, owners, completions, wanted)
         surviving = defaultdict(list)
         covering = defaultdict(list)
         for row in sorted(matches, key=lambda row: -row[3]):
@@ -453,27 +473,33 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
                 continue
             surviving[owner].append(row)
             covering[start].append((end, owner))
+        boundaries = None
         for owner, rows in surviving.items():
             support[owner].append(index)
+            people.add(owner, sender)
+            links[owner] += bool(linked)
+            if len(examples[owner]) < 2:
+                examples[owner].append(text[:80])
             counts[owner].update({row[0] for row in rows})
             chosen = max(rows, key=lambda row: (row[3], len(row[0]), row[0]))
             frames[owner][chosen[1:3]] += 1
             if evidence is not None:
                 # Frame offsets use a virtual one-character gap barrier. Map
                 # tokens back to actual source offsets before exporting them.
-                boundaries, virtual, cursor = {}, 0, 0
-                for token in tokens:
-                    if not token:
-                        virtual += 1
-                        continue
-                    low = text.find(token, cursor)
-                    if low < 0:
-                        boundaries.clear()
-                        break
-                    boundaries.update((virtual + offset, low + offset)
-                                      for offset in range(len(token) + 1))
-                    cursor = low + len(token)
-                    virtual += len(token)
+                if boundaries is None:
+                    boundaries, virtual, cursor = {}, 0, 0
+                    for token in tokens:
+                        if not token:
+                            virtual += 1
+                            continue
+                        low = text.find(token, cursor)
+                        if low < 0:
+                            boundaries.clear()
+                            break
+                        boundaries.update((virtual + offset, low + offset)
+                                          for offset in range(len(token) + 1))
+                        cursor = low + len(token)
+                        virtual += len(token)
                 admitted = []
                 for phrase, left, right, _width, low, high in rows:
                     start, end = boundaries.get(low), boundaries.get(high)
@@ -485,21 +511,21 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
     kept = []
     for item in items:
         indices = support[item.text]
-        people = len({sender_keys[index] for index in indices})
-        if len(indices) < opts.min_occ or people < opts.min_senders:
+        person_count = people.count(item.text)
+        if len(indices) < opts.min_occ or person_count < opts.min_senders:
             continue
         frame, hits = frames[item.text].most_common(1)[0]
         share = hits / len(indices)
-        link_ratio = sum(bool(has_link[index]) for index in indices) / len(indices)
+        link_ratio = links[item.text] / len(indices)
         if ((share < opts.min_frame_share and not item.boundary_completion)
                 or link_ratio >= opts.max_link_ratio):
             continue
         item.occ = len(indices)
-        item.senders = people
+        item.senders = person_count
         item.frame_share = share
         item.frame = "%s◇%s" % frame
         item.link_ratio = link_ratio
-        item.examples = list(dict.fromkeys(texts[index][:80] for index in indices[:2]))
+        item.examples = list(dict.fromkeys(examples[item.text]))
         item.variants = [{"text": text, "count": n} for text, n in sorted(
             counts[item.text].items(), key=lambda row: (-row[1], row[0]))]
         kept.append(item)
@@ -551,7 +577,7 @@ def mine_short_memes(
     }
     if word_freq is None:
         spans = Counter()
-        for tokens in tokens_per_text:
+        for tokens in _phase_rows('candidate_spans', tokens_per_text):
             seen = set()
             for start in range(len(tokens)):
                 for width in range(1, min(opts.max_span_tokens, len(tokens) - start) + 1):
@@ -579,9 +605,12 @@ def mine_short_memes(
     links: Counter = Counter()
     samples: Dict[str, List[str]] = defaultdict(list)
     workspace = SHORT_WORKSPACE.get()
+    documents = ShortDocuments(workspace, texts, sender_keys, has_link, timestamps_per_text)
     message_frames = workspace.table() if workspace else defaultdict(dict)
 
-    for index, (tokens,key,linked,text) in enumerate(zip(tokens_per_text,sender_keys,has_link,texts)):
+    stamps = timestamps_per_text if timestamps_per_text is not None else repeat(0)
+    for index, (tokens,key,linked,text,stamp) in enumerate(_phase_rows('frames', zip(tokens_per_text,sender_keys,has_link,texts,stamps))):
+        documents.append(index, key, linked, text, stamp)
         link = bool(linked)
         seen = set()
         for span_text, left, right, span in _candidate_frames(tokens, opts.max_span_tokens, wanted):
@@ -620,7 +649,7 @@ def mine_short_memes(
 
     items: List[ShortMeme] = []
     scanned = len(grouped)
-    for group_key, variants in grouped.items():
+    for group_key, variants in _phase_rows('families', grouped.items()):
         group_frames = Counter()
         is_family = len(variants) > 1
         matched_indices = (set().union(*(message_frames[text].keys() for text in variants))
@@ -629,18 +658,17 @@ def mine_short_memes(
             group_senders = set()
             group_links = 0
             group_examples = []
-            for index in matched_indices:
-                observed = [text for text in variants if index in message_frames[text]]
+            for (index,sender,linked,body,_stamp), observed in documents.family_rows(message_frames, variants, matched_indices):
                 # Prefer the widest observed spelling so an optional suffix is
                 # not mistaken for a changing right-hand frame.
                 chosen = max(observed, key=lambda text: (
-                    message_frames[text][index][2], occ[text], text))
-                left, right, _span = message_frames[chosen][index]
+                    observed[text][2], occ[text], text))
+                left, right, _span = observed[chosen]
                 group_frames[(left, right)] += 1
-                group_senders.add(sender_keys[index])
-                group_links += bool(has_link[index])
-                if len(group_examples) < 2 and texts[index][:80] not in group_examples:
-                    group_examples.append(texts[index][:80])
+                group_senders.add(sender)
+                group_links += bool(linked)
+                if len(group_examples) < 2 and body[:80] not in group_examples:
+                    group_examples.append(body[:80])
             count = len(matched_indices)
             people = len(group_senders)
         else:
@@ -703,9 +731,9 @@ def mine_short_memes(
     temporal: Dict[str, Dict[str, object]] = {}
     kept = {item.text for item in items}
     if timestamps_per_text is not None and kept:
-        for phrase in kept:
-            rows = [(sender_keys[index], timestamps_per_text[index])
-                    for index in independent_support[phrase]]
+        for phrase in _phase_rows('temporal', kept):
+            rows = [(sender, stamp) for _index,sender,_link,_body,stamp
+                    in documents.rows(independent_support[phrase], bodies=False)]
             sender_count = Counter(sender for sender, _ts in rows)
             usage[phrase] = dict(sender_count)
             stamps = sorted(ts for _sender, ts in rows)
@@ -744,13 +772,12 @@ def mine_short_memes(
             "inDict": sum(1 for item in items if item.in_dict),
         },
         candidate_usage=usage or {item.text: dict(Counter(
-            sender_keys[index] for index in independent_support[item.text])) for item in items},
+            sender for _index,sender,_link,_body,_stamp in documents.rows(independent_support[item.text], bodies=False))) for item in items},
         temporal_evidence=temporal,
         _candidate_evidence=freeze_pairs((name,freeze_positions(positions.items())) for name,positions in admitted_evidence.items() if name in kept),
-        _source_documents=freeze_pairs((index,dict(message=index, body=text, sender=sender_keys[index],
-                                      ts=timestamps_per_text[index] if timestamps_per_text is not None else 0,
-                                      link=bool(has_link[index])))
-                           for index in document_indices for text in (texts[index],)),
+        _source_documents=freeze_pairs((index,dict(message=index, body=body, sender=sender,
+                                      ts=stamp,link=bool(linked)))
+                           for index,sender,linked,body,stamp in documents.rows(document_indices)),
         _options=opts,
     )
 

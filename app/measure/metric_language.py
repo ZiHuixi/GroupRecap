@@ -277,10 +277,12 @@ def cooccurrence(dataset, *, frequencies, top):
         for pair, count in pairs.items()
     }
     pair_label = lambda pair: tuple(map(label, pair))
-    return freeze(({label(word) for word in allowed},
+    # PersonalPairs already seals all rows and its exact summaries. Passing it
+    # through generic Mapping freeze would re-read and discard those summaries.
+    return (*freeze(({label(word) for word in allowed},
                    {pair_label(pair): value for pair, value in readings.items()},
-                   {label(word): count for word, count in occurrences.items()}, total,
-                   personal))
+                   {label(word): count for word, count in occurrences.items()}, total)),
+            personal)
 
 
 def topic_migration(dataset, *, top, personal_top):
