@@ -512,6 +512,7 @@ const hasLast=computed(()=>!!lastAnalysis.value)
         <div class="progress-track">
           <i :style="{ width: Math.max(3, progress * 100) + '%' }"></i>
         </div>
+        <p v-if="busy" class="progress-hint">各处理步骤耗时不同，百分比不代表耗时比例。</p>
         <ul v-if="stageLog.length" class="progress-log">
           <li v-for="(l, i) in stageLog" :key="i">{{ l.text }}</li>
         </ul>
@@ -895,6 +896,12 @@ const hasLast=computed(()=>!!lastAnalysis.value)
   display: flex;
   flex-direction: column;
   gap: 1px;
+}
+
+.progress-hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--muted);
 }
 
 .actions {

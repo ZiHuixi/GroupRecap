@@ -33,6 +33,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 from .text_clean import strip_urls
 from .meme_families import MAX_BODY_LEN, build_families, union_records, family_occurrences
 from .matching import PhraseMatcher
+from .meme_storage import phrase_working_set, support_rows, support_summary, time_bounds
 
 # ------------------------------------------------------------------ 正则与常量
 
@@ -533,9 +534,6 @@ def _stage_a2(
     """
     if tokenized is None:
         tokenized = [(list(cut(doc.norm)), doc) for doc in docs]
-    #: 主流程会把「全量分词」传进来复用（token_doc_freq 要用同一批 token），
-    #: 这里只负责按 exclude_set 剔除 A1 已经命中的文档 —— 那批词由 A1 记账，
-    #: 再进 A2 会自增计数，破坏 min_count 口径。
     # Exact-message docs remain available to A2. Candidate support is derived
     # from unique matching messages in _collect, never summed across A1 and A2.
     from .meme_storage import weighted_tokens
@@ -637,11 +635,10 @@ def _support_from_positions(docs, text, positions):
     sender_counts,stamps,covers,occurrences = Counter(),[],[],0
     # Indexed documents can live on disk. Reading each document four separate
     # times amplified sparse-candidate scans into repeated whole page reads.
-    for index,spans in positions.items():
-        doc = docs[index]
-        sender_counts[doc.sender] += 1
-        stamps.append(doc.ts)
-        covers.append((len(text)/len(doc.norm),any(end==len(doc.norm) for _start,end in spans)))
+    for index,spans,sender,ts,length in support_rows(docs, positions):
+        sender_counts[sender] += 1
+        stamps.append(ts)
+        covers.append((len(text)/length,any(end==length for _start,end in spans)))
         occurrences += len(spans)
     return dict(n=len(positions),occurrences=occurrences,senders=set(sender_counts),
         sender_counts=sender_counts,ts=stamps,docHits=len(positions),cover=covers,positions=positions)
@@ -650,8 +647,8 @@ def _support_from_positions(docs, text, positions):
 def _expression_ownership(docs, collected, opt, family_documents, family_candidates):
     from ..artifacts import CURRENT_BUILD
     if CURRENT_BUILD.get():
-        from .meme_storage import Owners,working_database
-        with working_database() as db:
+        from .meme_storage import Owners,collection_database
+        with collection_database() as db:
             return _expression_ownership_impl(docs,collected,opt,family_documents,family_candidates,Owners(db))
     return _expression_ownership_impl(docs,collected,opt,family_documents,family_candidates,defaultdict(list))
 
@@ -668,6 +665,7 @@ def _expression_ownership_impl(docs, collected, opt, family_documents, family_ca
     expressions cannot swallow another candidate.
     """
     from ..datasets.frozen import freeze
+    from ..progress import report
     def own(index, spans):
         if hasattr(owners,'add'):
             owners.add(index,spans)
@@ -681,12 +679,20 @@ def _expression_ownership_impl(docs, collected, opt, family_documents, family_ca
                 for start, end in record["spans"]:
                     own(record["message"],[(start, end, family["id"])])
     retained, absorbed = {}, defaultdict(list)
-    for text in sorted(collected, key=lambda value: (-len(value), value)):
+    for ordinal, text in enumerate(sorted(collected, key=lambda value: (-len(value), value))):
+        if ordinal % 128 == 0:
+            report(f'长梗：判定表达归属 {ordinal:,}/{len(collected):,}')
         positions, covered = {}, defaultdict(dict)
-        for index, spans in collected[text]["positions"].items():
+        original_entry = collected[text]
+        original = original_entry['positions']
+        rows = (owners.rows(original) if hasattr(owners, 'rows') else
+                ((index, spans, owners.get(index, ())) for index, spans in original.items()))
+        for checked, (index, spans, existing) in enumerate(rows, 1):
+            if checked % 100000 == 0:
+                report(f'长梗：归属候选 {ordinal+1:,}/{len(collected):,}，已检查 {checked:,} 条证据')
             independent = []
             for start, end in spans:
-                covering = {owner for left, right, owner in owners.get(index, ())
+                covering = {owner for left, right, owner in existing
                             if left <= start and end <= right}
                 if covering:
                     for owner in covering:
@@ -695,25 +701,25 @@ def _expression_ownership_impl(docs, collected, opt, family_documents, family_ca
                     independent.append((start, end))
             if independent:
                 positions[index] = independent
-        original = collected[text]["positions"]
         dominant = max((len(evidence) for evidence in covered.values()), default=0)
         shared_trunk = len(covered) > 1 and dominant < .9 * len(original)
         if shared_trunk:
             positions = original
         if len(positions) >= opt.min_count:
             from ..datasets.frozen import freeze_positions
-            positions = freeze_positions(positions.items())
-            support = _support_from_positions(docs, text, positions)
+            if shared_trunk or not covered:
+                positions = original
+                support = dict(original_entry)
+            else:
+                positions = freeze_positions(positions.items())
+                support = _support_from_positions(docs, text, positions)
             support["shared_trunk"] = shared_trunk
             from ..artifacts import CURRENT_BUILD
             retained[text] = freeze(support) if CURRENT_BUILD.get() else support
             for index, spans in positions.items():
                 own(index,((start, end, text) for start, end in spans))
         for owner, evidence in covered.items():
-            support = _support_from_positions(docs, text, evidence)
-            absorbed[owner].append(dict(text=text, n=support["n"],
-                senders=len(support["senders"]), occurrences=support["occurrences"],
-                first_ts=min(support["ts"]), last_ts=max(support["ts"])))
+            absorbed[owner].append(support_summary(docs, text, evidence))
     return retained, absorbed
 
 
@@ -772,7 +778,9 @@ def _shared_expression_groups(docs, original, retained, absorbed, *, min_overlap
     retained_order = {text:index for index,text in enumerate(retained)}
     trunks = sorted((text for text in seeds if closed(text)),
                     key=lambda text: (-retained[text]["n"], len(text), text))
-    for core in trunks:
+    from ..progress import report
+    for ordinal, core in enumerate(trunks, 1):
+        report(f'长梗：整理共享表达 {ordinal:,}/{len(trunks):,}')
         if core not in retained:
             continue
         core_positions = {index: set(spans) for index, spans in retained[core]["positions"].items()}
@@ -782,10 +790,10 @@ def _shared_expression_groups(docs, original, retained, absorbed, *, min_overlap
                 continue
             if not explains(core, core_positions, text, original[text]["positions"]):
                 continue
-            support = _support_from_positions(docs, text, original[text]["positions"])
-            evidence = dict(text=text, n=support["n"], senders=len(support["senders"]),
-                            occurrences=support["occurrences"], first_ts=min(support["ts"]),
-                            last_ts=max(support["ts"]))
+            support = original[text]
+            first, last = time_bounds(support['ts'])
+            evidence = dict(text=text, n=support['n'], senders=len(support['senders']),
+                            occurrences=support['occurrences'], first_ts=first, last_ts=last)
             absorbed[core].append(evidence)
             merged.append(text)
         if not merged:
@@ -813,8 +821,9 @@ def _shared_expression_groups(docs, original, retained, absorbed, *, min_overlap
                        for left, right in spans):
                 continue
             support = original[text]
+            first, last = time_bounds(support['ts'])
             absorbed[core].append(dict(text=text, n=support["n"], senders=len(support["senders"]),
-                occurrences=support["occurrences"], first_ts=min(support["ts"]), last_ts=max(support["ts"])))
+                occurrences=support["occurrences"], first_ts=first, last_ts=last))
             merged.append(text)
         # Transfer the folded owners' evidence as a flat union, counting
         # actual positions once when several expansion windows overlap.
@@ -838,10 +847,7 @@ def _shared_expression_groups(docs, original, retained, absorbed, *, min_overlap
             positions = {index: spans for index, spans in positions.items() if spans}
             if not positions:
                 continue
-            support = _support_from_positions(docs, text, positions)
-            flat.append(dict(text=text, n=support["n"], senders=len(support["senders"]),
-                             occurrences=support["occurrences"], first_ts=min(support["ts"]),
-                             last_ts=max(support["ts"])))
+            flat.append(support_summary(docs, text, positions))
         absorbed[core] = flat
         for text in merged:
             del retained[text]
@@ -1083,6 +1089,7 @@ class _TokenDocs:
         return self.tokens[index],self.docs[index]
 
 
+@phrase_working_set
 def _run_stage2(
     docs: List["_Doc"],
     tokenized_all: List[List[str]],
@@ -1130,6 +1137,7 @@ def _run_stage2(
     report('长梗：判定表达归属')
     collected, absorbed = _expression_ownership(
         docs, original, opt, family_documents, family_candidates)
+    report('长梗：整理共享表达与派生证据')
     shared_groups = _shared_expression_groups(
         docs, original, collected, absorbed, min_overlap=max(4, opt.min_len))
     report('长梗：汇总评分与上下文')

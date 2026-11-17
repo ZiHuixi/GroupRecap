@@ -13,6 +13,141 @@ from ..datasets.frozen import freeze
 from .matching import PhraseMatcher
 
 SHORT_WORKSPACE = ContextVar('short_mining_workspace',default=None)
+PHRASE_WORKSPACE = ContextVar('phrase_working_facts', default=None)
+
+
+def phrase_working_set(function):
+    """Share compact document facts for the duration of one complete source."""
+    @wraps(function)
+    def run(*args, **kwargs):
+        if not CURRENT_BUILD.get():
+            return function(*args, **kwargs)
+        with working_database() as db:
+            token = PHRASE_WORKSPACE.set(db)
+            try:
+                return function(*args, **kwargs)
+            finally:
+                PHRASE_WORKSPACE.reset(token)
+    return run
+
+
+def support_rows(docs, positions):
+    """Read compact facts in bounded batches, preserving evidence order."""
+    db = PHRASE_WORKSPACE.get()
+    if db is None:
+        for index, spans in positions.items():
+            doc = docs[index]
+            yield index, spans, doc.sender, doc.ts, len(doc.norm)
+        return
+    from itertools import islice
+    rows = iter(positions.items())
+    while batch := list(islice(rows, 256)):
+        if CURRENT_BUILD.get()[0].should_stop():
+            raise InterruptedError()
+        facts = {row[0]: row[1:] for row in db.execute(
+            'SELECT doc,sender,ts,length FROM documents WHERE doc IN (' + ','.join('?' for _ in batch) + ')',
+            [index for index, spans in batch])}
+        for index, spans in batch:
+            sender, ts, length = facts[index]
+            yield index, spans, sender, ts, length
+
+
+def support_summary(docs, text, positions):
+    senders, occurrences, count = set(), 0, 0
+    first = last = None
+    for _index, spans, sender, ts, _length in support_rows(docs, positions):
+        senders.add(sender)
+        occurrences += len(spans)
+        count += 1
+        first = ts if first is None else min(first, ts)
+        last = ts if last is None else max(last, ts)
+    return dict(text=text, n=count, senders=len(senders), occurrences=occurrences,
+                first_ts=first, last_ts=last)
+
+
+def time_bounds(stamps):
+    if isinstance(stamps, WorkingSupportColumn):
+        return stamps.bounds
+    return min(stamps), max(stamps)
+
+
+class WorkingSupportColumn(Sequence):
+    """Sequential statistics, read only if a candidate needs full scoring.
+
+    Most collected candidates are absorbed. Keep their timestamps/coverage in
+    the working tables rather than eagerly freezing millions of unused rows.
+    These views never leave the source; published evidence is sealed separately.
+    """
+    def __init__(self, positions, *, coverage=False, bounds=None):
+        self.positions, self.coverage, self.bounds = positions, coverage, bounds
+
+    def __len__(self):
+        return len(self.positions)
+
+    def _query(self, suffix='', args=()):
+        columns = 'd.length,h.spans' if self.coverage else 'd.ts'
+        return self.positions.db.execute(
+            'SELECT ' + columns + ' FROM hits h JOIN documents d ON d.doc=h.doc '
+            'WHERE h.candidate=? ORDER BY h.doc' + suffix, (self.positions.candidate, *args))
+
+    def _value(self, row):
+        if not self.coverage:
+            return row[0]
+        length, payload = row
+        return (len(self.positions.text)/length,
+                any(end == length for _start, end in pickle.loads(payload)))
+
+    def __iter__(self):
+        for index, row in enumerate(self._query()):
+            if index % 4096 == 0 and CURRENT_BUILD.get()[0].should_stop():
+                raise InterruptedError()
+            yield self._value(row)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return tuple(self[n] for n in range(*index.indices(len(self))))
+        if index < 0:
+            index += len(self)
+        if not 0 <= index < len(self):
+            raise IndexError(index)
+        return self._value(self._query(' LIMIT 1 OFFSET ?', (index,)).fetchone())
+
+
+class WorkingPositions(Mapping):
+    """Immutable candidate view, valid only inside the source's working set.
+
+    Final source evidence is explicitly sealed by freeze_positions before the
+    working database closes; intermediate support need not be recompressed.
+    """
+    def __init__(self, db, candidate, text=''):
+        self.db, self.candidate, self.text = db, candidate, text
+        self.length = db.execute('SELECT count(*) FROM hits WHERE candidate=?', (candidate,)).fetchone()[0]
+
+    def __len__(self):
+        return self.length
+
+    def __iter__(self):
+        return (row[0] for row in self.db.execute('SELECT doc FROM hits WHERE candidate=? ORDER BY doc', (self.candidate,)))
+
+    def __getitem__(self, index):
+        row = self.db.execute('SELECT spans FROM hits WHERE candidate=? AND doc=?', (self.candidate, index)).fetchone()
+        if row is None:
+            raise KeyError(index)
+        return tuple(pickle.loads(row[0]))
+
+    def items(self):
+        return ((index, tuple(pickle.loads(payload))) for index, payload in self.db.execute(
+            'SELECT doc,spans FROM hits WHERE candidate=? ORDER BY doc', (self.candidate,)))
+
+
+@contextmanager
+def collection_database():
+    db = PHRASE_WORKSPACE.get()
+    if db is not None:
+        yield db
+    else:
+        with working_database() as db:
+            yield db
 
 
 def external_short_working_sets(function):
@@ -161,13 +296,17 @@ def weighted_tokens(tokenized):
 def collect(docs, candidates, *, blocked_spans=None):
     """Scan once to disk; materialize one candidate's support at a time."""
     store, signature = CURRENT_BUILD.get()
+    from ..progress import report
+    total_label = f'/{len(docs):,}' if hasattr(docs, '__len__') else ''
     names = dict(zip(candidates, range(len(candidates))))
     matcher = PhraseMatcher(candidates)
-    with working_database() as db:
+    with collection_database() as db:
         db.execute('CREATE TABLE hits(candidate INTEGER,doc INTEGER,spans BLOB)')
         db.execute('CREATE TABLE documents(doc INTEGER PRIMARY KEY,sender TEXT,ts INTEGER,length INTEGER)')
         batch = []
         for index, doc in enumerate(docs):
+            if index % 100000 == 0:
+                report(f'长梗：匹配候选原文，已处理 {index:,}{total_label} 条')
             if index % 4096 == 0:
                 db.commit()
                 store.check_space()
@@ -194,11 +333,17 @@ def collect(docs, candidates, *, blocked_spans=None):
         db.commit()
         def entries():
             from collections import Counter
-            for text, number in names.items():
+            shared = PHRASE_WORKSPACE.get() is not None
+            for ordinal, (text, number) in enumerate(names.items()):
+                if ordinal % 128 == 0:
+                    report(f'长梗：汇总候选证据 {ordinal:,}/{len(names):,}')
+                    if store.should_stop():
+                        raise InterruptedError()
                 sender_counts, stamps, covers = Counter(), [], []
                 occurrences = 0
+                first = last = None
                 def support():
-                    nonlocal occurrences
+                    nonlocal occurrences, first, last
                     # Join compact facts once instead of querying and decoding
                     # the original document separately for every candidate hit.
                     for index,payload,sender,ts,length in db.execute('''
@@ -206,11 +351,22 @@ def collect(docs, candidates, *, blocked_spans=None):
                         JOIN documents d ON d.doc=h.doc WHERE h.candidate=? ORDER BY h.doc''',(number,)):
                         spans = pickle.loads(payload)
                         sender_counts[sender] += 1
-                        stamps.append(ts)
-                        covers.append((len(text)/length,any(end==length for _start,end in spans)))
+                        first = ts if first is None else min(first, ts)
+                        last = ts if last is None else max(last, ts)
+                        if not shared:
+                            stamps.append(ts)
+                            covers.append((len(text)/length,any(end==length for _start,end in spans)))
                         occurrences += len(spans)
                         yield index,spans
-                positions = store.positions(signature,support())
+                if shared:
+                    positions = WorkingPositions(db, number, text)
+                    # Populate statistics through the compact fact join once.
+                    for _ in support():
+                        pass
+                    stamps = WorkingSupportColumn(positions, bounds=(first, last))
+                    covers = WorkingSupportColumn(positions, coverage=True)
+                else:
+                    positions = store.positions(signature,support())
                 yield text,freeze(dict(n=len(positions),occurrences=occurrences,
                     senders=set(sender_counts),sender_counts=sender_counts,ts=stamps,
                     docHits=len(positions),cover=covers,positions=positions))
@@ -225,8 +381,19 @@ class Owners:
         db.execute('CREATE TABLE owners(doc INTEGER,start INTEGER,end INTEGER,owner TEXT)')
         db.execute('CREATE INDEX owner_doc ON owners(doc)')
 
-    def get(self,index,default=()):
-        return self.db.execute('SELECT start,end,owner FROM owners WHERE doc=?',(index,)).fetchall()
+    def rows(self, positions):
+        from itertools import islice
+        rows = iter(positions.items())
+        while batch := list(islice(rows, 256)):
+            owners = defaultdict(list)
+            for index, start, end, owner in self.db.execute(
+                'SELECT doc,start,end,owner FROM owners WHERE doc IN (' + ','.join('?' for _ in batch) + ')',
+                [index for index, spans in batch]):
+                owners[index].append((start, end, owner))
+            if CURRENT_BUILD.get()[0].should_stop():
+                raise InterruptedError()
+            for index, spans in batch:
+                yield index, spans, owners[index]
 
     def add(self,index,spans):
         self.db.executemany('INSERT INTO owners VALUES(?,?,?,?)',((index,*span) for span in spans))
