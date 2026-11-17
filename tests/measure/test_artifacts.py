@@ -221,3 +221,14 @@ def test_disk_phrase_working_sets_preserve_overlaps_and_ownership(tmp_path):
         assert not list(tmp_path.glob('*.tmp'))
     finally:
         CURRENT_BUILD.reset(token)
+
+
+def test_paged_aggregate_thaw_is_valid_public_json(tmp_path):
+    from app.measure.recipe_topic import thaw
+    from app.declare.analysis import validate_json
+    store = ArtifactStore(tmp_path)
+    rows = store.rows('public','candidates',({'word':str(n),'values':(n,n+1)} for n in range(5000)))
+    actual = thaw({'candidates':rows})
+    validate_json(actual)
+    assert len(actual['candidates'])==5000
+    assert actual['candidates'][-1]=={'word':'4999','values':[4999,5000]}

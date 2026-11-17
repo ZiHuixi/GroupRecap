@@ -369,6 +369,7 @@ class IndexedSequence(Sequence):
     """Compressed individual rows for frequently random-accessed documents."""
     def __init__(self,mapping):
         self.mapping = mapping
+        self._last = None
         # indexed_rows has a dedicated file per label; it is complete before
         # any reader receives this handle. Shared evidence namespaces remain
         # mutable until their source completes and must retain normal locks.
@@ -379,7 +380,9 @@ class IndexedSequence(Sequence):
         if isinstance(key,slice): return [self[n] for n in range(*key.indices(len(self)))]
         if key<0: key += len(self)
         if not 0<=key<len(self): raise IndexError(key)
-        return self.mapping[key]
+        if self._last is None or self._last[0]!=key:
+            self._last = key,self.mapping[key]
+        return self._last[1]
 
 
 class ArtifactStore:

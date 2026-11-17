@@ -6,11 +6,11 @@ from .projection import best_of
 
 
 def thaw(value):
-    from collections.abc import Mapping
+    from collections.abc import Mapping,Sequence
 
     if isinstance(value, Mapping):
         return {key: thaw(row) for key, row in value.items()}
-    if isinstance(value, (tuple, list, frozenset)):
+    if (isinstance(value,Sequence) and not isinstance(value,(str,bytes))) or isinstance(value,frozenset):
         return [thaw(row) for row in value]
     return value
 

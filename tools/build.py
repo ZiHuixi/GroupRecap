@@ -280,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
     copy_templates()
     delivery = DIST / NAME
     shutil.copy2(ROOT / 'LICENSE', delivery / 'GROUPREPORT-LICENSE.txt')
-    for name in ('NAPCAT_USAGE.md', 'NAPCAT_INTEGRATION.md'):
+    for name in ('NAPCAT_USAGE.md', 'NAPCAT_INTEGRATION.md', 'CORPUS-OPERATIONS.md'):
         shutil.copy2(ROOT / 'docs' / name, delivery / name)
     if ns.napcat_runtime:
         from tools.package_napcat import package

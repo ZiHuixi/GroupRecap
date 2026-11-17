@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from contextvars import ContextVar
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -10,6 +11,32 @@ import shutil
 from .store import DISK_RESERVE_BYTES
 
 from .codec import dumps
+from functools import wraps
+
+
+def bulk_review(function):
+    @wraps(function)
+    def wrapped(snapshot,export,identity,**kwargs):
+        # This private build may share one connection across all candidates.
+        # Published readers use their own short read transactions as before.
+        token = BULK_CONNECTION.set({})
+        succeeded = False
+        try:
+            result = function(snapshot,export,identity,**kwargs)
+            succeeded = True
+            return result
+        finally:
+            connections = BULK_CONNECTION.get()
+            BULK_CONNECTION.reset(token)
+            for db in connections.values():
+                try:
+                    if succeeded: db.commit()
+                    else: db.rollback()
+                finally: db.close()
+    return wrapped
+
+
+BULK_CONNECTION = ContextVar('review_bulk_connection',default=None)
 
 DDL = '''
 CREATE TABLE IF NOT EXISTS review_query_pins(analysis_id TEXT,signature TEXT,PRIMARY KEY(analysis_id,signature));
@@ -40,6 +67,15 @@ class EvidenceStore:
 
     @contextmanager
     def connect(self):
+        shared = BULK_CONNECTION.get()
+        if shared is not None:
+            if self.path not in shared:
+                db = sqlite3.connect(self.path,timeout=30)
+                db.execute('PRAGMA foreign_keys=ON')
+                db.execute('PRAGMA journal_mode=WAL')
+                shared[self.path] = db
+            yield shared[self.path]
+            return
         db = sqlite3.connect(self.path,timeout=30)
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('PRAGMA journal_mode=WAL')
@@ -104,12 +140,15 @@ class EvidenceWriter:
         # ATTACH is read-only here. All result publication happens in the
         # evidence DB; no transaction is claimed across the two databases.
         with self.store.connect() as db:
-            db.execute('ATTACH DATABASE ? AS corpus',(str(self.store.messages.path),))
-            db.execute('CREATE TEMP TABLE incoming(position INTEGER PRIMARY KEY,occurrences INTEGER)')
+            if not any(row[1]=='corpus' for row in db.execute('PRAGMA database_list')):
+                db.execute('ATTACH DATABASE ? AS corpus',(str(self.store.messages.path),))
+            db.execute('CREATE TEMP TABLE IF NOT EXISTS incoming(position INTEGER PRIMARY KEY,occurrences INTEGER)')
+            db.execute('DELETE FROM incoming')
+            db.execute('DROP TABLE IF EXISTS temp.resolved')
             db.executemany('INSERT INTO incoming VALUES(?,?)',self.batch)
             db.execute('''CREATE TEMP TABLE resolved AS SELECT i.position,i.occurrences,d.mvid,v.body_id
-                FROM incoming i JOIN corpus.scoped_messages d ON d.ordinal=i.position
-                JOIN corpus.message_versions v ON v.mvid=d.mvid WHERE d.scope_id=?''',
+                FROM incoming i CROSS JOIN corpus.scoped_messages d ON d.ordinal=i.position
+                CROSS JOIN corpus.message_versions v ON v.mvid=d.mvid WHERE d.scope_id=?''',
                 (self.store.messages.scope_id,))
             if db.execute('SELECT count(*) FROM resolved').fetchone()[0]!=len(self.batch):
                 raise ValueError('审核证据消息范围不一致')
@@ -119,6 +158,9 @@ class EvidenceWriter:
                     AND body_id NOT IN (SELECT body_id FROM review_examples WHERE query_id=?) GROUP BY body_id)''',
                 (self.query_id,self.distinct,self.query_id))
             self.distinct += db.execute('SELECT changes()').fetchone()[0]
+            if BULK_CONNECTION.get() is not None and db.total_changes-getattr(self.store,'_bulk_committed',0)>=65536:
+                db.commit()
+                self.store._bulk_committed = db.total_changes
         self.batch.clear()
 
     def finish(self,total,messages,summary):

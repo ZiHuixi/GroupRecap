@@ -491,12 +491,19 @@ class Preprocessing:
 
     def short_memes(self, parents, values):
         data = parents["baseline_tokens"]
+        keys,links,texts = data.keys,data.links,data.texts
+        stamps = self.rows('short-text-stamps',(message.timestamp_ms for message in data.messages if message.text))
+        if self.artifacts:
+            from .artifacts import ColumnSequence
+            metadata = self.artifacts.indexed_rows(self.graph.building_signature,'short-metadata',zip(keys,links,texts,stamps))
+            keys,links = ColumnSequence(metadata,0),ColumnSequence(metadata,1)
+            texts,stamps = ColumnSequence(metadata,2),ColumnSequence(metadata,3)
         result = mine_short_memes(
-            data.texts,
+            texts,
             data.raw_tokens,
-            data.keys,
-            data.links,
-            timestamps_per_text=self.rows('short-text-stamps',(message.timestamp_ms for message in data.messages if message.text)),
+            keys,
+            links,
+            timestamps_per_text=stamps,
             word_freq=None,
             known_words=data.segmenter.known_words,
             options=replace(options_for("shortmeme", ShortMemeOptions, values), top_n=0),
@@ -504,7 +511,9 @@ class Preprocessing:
         # Text arrays omit empty/nontext messages; preserve the shared retained
         # message position instead of guessing identity from sender/timestamp.
         from .datasets.frozen import freeze_pairs,freeze_positions
-        source_indices = self.rows('short-text-indices',(index for index,message in enumerate(data.messages) if message.text))
+        indices = (index for index,message in enumerate(data.messages) if message.text)
+        source_indices = (self.artifacts.indexed_rows(self.graph.building_signature,'short-text-indices',indices)
+                          if self.artifacts else self.rows('short-text-indices',indices))
         result._candidate_evidence = freeze_pairs((name,freeze_positions((source_indices[index],rows)
             for index,rows in evidence.items())) for name,evidence in result._candidate_evidence.items())
         result._source_documents = freeze_pairs((source_indices[index],dict(row,message=source_indices[index]))

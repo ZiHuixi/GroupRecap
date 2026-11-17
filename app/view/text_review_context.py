@@ -1,5 +1,6 @@
 """Bounded, local source evidence and previews for per-report lexical review."""
 from collections import OrderedDict
+from collections.abc import Mapping
 import hashlib
 import json
 import re
@@ -447,7 +448,7 @@ class _ExpressionCoverage:
 class _NumericPattern:
     def __init__(self, word, expressions, coverage, signature):
         self.word = word
-        self.expressions = {row['word']: row for row in expressions}
+        self.expressions = expressions if isinstance(expressions,Mapping) else {row['word']: row for row in expressions}
         self.coverage = coverage
         self.pattern = ('independent-numeric', word, signature)
 
@@ -479,14 +480,18 @@ class _NumericPattern:
         return independent, embedded, owners
 
 
-def _numeric_pattern(snapshot, evidence_source, word):
-    expressions = _accepted_expressions(snapshot)
-    params = {item: snapshot.get('params', {}).get(item, {}) for item in ('meme.hot', 'meme.stats')}
-    signature = hashlib.sha256(settings_json(dict(expressions=expressions, params=params)).encode()).hexdigest()
+def _numeric_pattern(snapshot, evidence_source, word, prepared=None):
+    if prepared is not None:
+        expressions, signature, coverage = prepared.numeric_context()
+    else:
+        expressions = _accepted_expressions(snapshot)
+        params = {item: snapshot.get('params', {}).get(item, {}) for item in ('meme.hot', 'meme.stats')}
+        signature = hashlib.sha256(settings_json(dict(expressions=expressions, params=params)).encode()).hexdigest()
+        coverage = None
     key = word, signature
     if key not in evidence_source._numeric_patterns:
-        coverage = next((pattern.coverage for cached_key, pattern in evidence_source._numeric_patterns.items()
-                         if cached_key[1] == signature), None)
+        coverage = coverage or next((pattern.coverage for cached_key, pattern in evidence_source._numeric_patterns.items()
+                                    if cached_key[1] == signature), None)
         if coverage is None:
             coverage = _ExpressionCoverage(expressions, params)
         evidence_source._numeric_patterns[key] = _NumericPattern(word, expressions, coverage, signature)
@@ -583,28 +588,32 @@ def context(snapshot, evidence_source, word, *, limit=5, offset=0, domain='word'
         evidence_source._lock.release()
 
 
-def _review_pattern(snapshot, evidence_source, word, domain, variant_only=False):
+def _review_pattern(snapshot, evidence_source, word, domain, variant_only=False, *, prepared=None):
     result = {}
     prep = evidence_source.preprocessing
     numeric = domain == 'meme' and re.fullmatch(r'[0-9]{2,}', word) is not None
-    variants = _variants(snapshot, word) if domain == 'meme' and not numeric else ()
+    variants = ((prepared.variants.get(word, ()) if prepared is not None else _variants(snapshot, word))
+                if domain == 'meme' and not numeric else ())
     if variant_only and domain == 'meme' and not numeric:
         # Family-only legacy rows have a presentation owner but no mined
         # candidateText. Its representative button must still mean one spelling.
-        owners = legacy_family_owners(snapshot)
-        if owners and any(
+        owners = legacy_family_owners(snapshot) if prepared is None else None
+        legacy_member = word in prepared.legacy_members if prepared is not None else owners and any(
                 (item, output, family.get('id', '')) in owners
                 and any(member.get('text') == word for member in family.get('members', ()))
                 for item, outputs in snapshot.get('measures', {}).items()
                 for output, measure in outputs.items()
-                for family in measure.get('facts', {}).get('families', ())):
+                for family in measure.get('facts', {}).get('families', ()))
+        if legacy_member:
             variants = ()
             result['exampleScope'] = 'variant'
-    long_source = _long_candidate_source(snapshot, word) if domain == 'meme' and not numeric else None
+    long_source = ((prepared.long_sources.get(word) if prepared is not None else _long_candidate_source(snapshot, word))
+                   if domain == 'meme' and not numeric else None)
     if numeric:
-        pattern = _numeric_pattern(snapshot, evidence_source, word)
+        pattern = _numeric_pattern(snapshot, evidence_source, word, prepared)
     elif long_source:
-        bodies = _validated_body_terms(snapshot, word, long_source, variant_only=variant_only)
+        bodies = (prepared.bodies.get((long_source,word,variant_only)) if prepared is not None
+                  else _validated_body_terms(snapshot, word, long_source, variant_only=variant_only))
         if bodies is not None:
             pattern = _ValidatedBodyPattern(bodies)
             result['matchScope'] = dict(normalization='long-expression', wholeBody=True, supportScope='validated_bodies')

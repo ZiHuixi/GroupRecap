@@ -29,11 +29,13 @@ def initialize(store):
 
 
 def save_pattern(db,analysis_id,domain,word,variant,pattern,scope,snapshot):
-    from ..view.text_review_context import _NumericPattern,_ValidatedBodyPattern,_NormalizedPattern,_accepted_expressions
+    from ..view.text_review_context import _NumericPattern,_ValidatedBodyPattern,_NormalizedPattern
     if isinstance(pattern,_NumericPattern):
         spec = dict(kind='numeric',word=word,signature=pattern.pattern[2])
-        payload = dict(expressions=_accepted_expressions(snapshot),params={item:snapshot['params'].get(item,{}) for item in ('meme.hot','meme.stats')})
-        db.execute('INSERT OR IGNORE INTO numeric_context VALUES(?,?)',(analysis_id,dumps(payload)))
+        if db.execute('SELECT 1 FROM numeric_context WHERE analysis_id=?',(analysis_id,)).fetchone() is None:
+            payload = dict(expressions=list(pattern.expressions.values()),
+                params={item:snapshot['params'].get(item,{}) for item in ('meme.hot','meme.stats')})
+            db.execute('INSERT INTO numeric_context VALUES(?,?)',(analysis_id,dumps(payload)))
     elif isinstance(pattern,_ValidatedBodyPattern):
         spec = dict(kind='bodies',terms=sorted(pattern.terms))
     elif isinstance(pattern,_NormalizedPattern):
