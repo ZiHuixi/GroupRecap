@@ -155,6 +155,15 @@ class WordMiningResult:
         return forms.get(original, 0) if forms is not None else self.word_freq.get(key, 0)
 
 
+def _text_weights(texts):
+    from ..artifacts import ColumnSequence
+    from ..datasets.lexical_rows import LexicalRows
+
+    if isinstance(texts, ColumnSequence) and isinstance(texts.rows, LexicalRows) and texts.column == 0:
+        return texts.rows.body_weights()
+    return Counter(texts).items()
+
+
 def _split_all(texts: Sequence[str]) -> List[str]:
     """先把所有文本切成句子，两个 pass 共用（切句本身不便宜）。"""
 
@@ -247,8 +256,17 @@ class WordMiner:
                       if word_key(word) not in blocked_keys}
         # 过滤后的 token 不一定相邻：空白、停用词、被排除词均是不可跨越的边界。
         if self.options.enable_merge:
-            bounded_tokens = (_bounded_tokens(text, words) for text, words in zip(texts, tokens_per_text))
-            merged = self._merge_word_pairs(bounded_tokens)
+            from ..artifacts import aligned_columns
+            from ..datasets.lexical_rows import LexicalRows
+            token_rows = getattr(tokens_per_text, 'rows', None)
+            if (isinstance(token_rows, LexicalRows) and getattr(texts, 'rows', None) is token_rows
+                    and texts.column == 0 and tokens_per_text.column == 5):
+                bounded_tokens = ((_bounded_tokens(text, words), weight)
+                                  for text, words, weight in token_rows.token_weights('filtered'))
+            else:
+                bounded_tokens = ((_bounded_tokens(text, words), 1)
+                                  for text, words in aligned_columns(texts, tokens_per_text))
+            merged = self._merge_word_pairs(bounded_tokens, weighted=True)
         else:
             merged = {}
         merged = {word: evidence for word, evidence in merged.items() if word_key(word) not in blocked_keys}
@@ -280,7 +298,7 @@ class WordMiner:
 
         self._discovery_evidence = {}
         # 重复整条消息与共享子句只计算一次，然后以真实消息次数加权。
-        documents = [(tuple(split_sentences(text)), weight) for text, weight in Counter(texts).items()]
+        documents = [(tuple(split_sentences(text)), weight) for text, weight in _text_weights(texts)]
         sentences: CounterType[str] = Counter()
         for parts, weight in documents:
             for sentence in parts:
@@ -373,6 +391,7 @@ class WordMiner:
     def _merge_word_pairs(
         self,
         tokens_per_text: Iterable[Sequence[str]],
+        *, weighted=False,
     ) -> Dict[str, Tuple[str, str, int, float]]:
         """词组合并：复用 pass1 缓存的 token，合并在单条消息内进行。"""
 
@@ -387,7 +406,8 @@ class WordMiner:
         def eligible(word):
             return bool(word) and DIGIT_SYMBOL_PATTERN.match(word) is None
 
-        for words in tokens_per_text:
+        rows = tokens_per_text if weighted else ((words, 1) for words in tokens_per_text)
+        for words, weight in rows:
             valid = [eligible(word) for word in words]
             seen = set()
             for i in range(len(words) - 1):
@@ -396,14 +416,14 @@ class WordMiner:
                 w1, w2 = words[i], words[i + 1]
                 # The denominator includes every eligible adjacency, even
                 # when its pair can never pass the merge rules.
-                word_right_counter[w1] += 1
+                word_right_counter[w1] += weight
                 if (len(w1) < 2 or w1[0] in WORD_LEAD_STOP_MERGE or len(w1) + len(w2) > max_len
                         or (len(w2) < 2 and w2 not in SENTENCE_FINAL_PARTICLES)):
                     continue
                 pair = (w1, w2)
-                bigram_counter[pair] += 1
+                bigram_counter[pair] += weight
                 seen.add(pair)
-            pair_documents.update(seen)
+            pair_documents.update(dict.fromkeys(seen, weight))
 
         merged: Dict[str, Tuple[str, str, int, float]] = {}
 
@@ -472,8 +492,9 @@ class WordMiner:
         cached = lru_cache(maxsize=16384)(reprocess)
         senders = senders_per_text if senders_per_text is not None else repeat("")
         protection = protected_token_spans if protected_token_spans is not None else repeat(())
-        for text, words, sender_key, protected in zip(texts, tokens_per_text, senders, protection):
-            final_words = words
+        from ..artifacts import aligned_columns
+        for (text, words, sender_key), protected in zip(aligned_columns(texts, tokens_per_text, senders), protection):
+            matched, final_words = False, words
             if matches_term is not None:
                 if not protected and len(text) <= 128 and len(words) <= 24:
                     matched, final_words = cached(text, tuple(words), ())
@@ -627,7 +648,7 @@ def analyze_single_chars(texts: Sequence[str]) -> Dict[str, Tuple[int, float, fl
     invalid_search = _INVALID_CHAR_PATTERN.search
     punctuation = _SINGLE_CHAR_PUNCT
 
-    for text in texts:
+    for text, weight in _text_weights(texts):
         length = len(text)
         # 快路径：整条消息都是有效字符（绝大多数情况），不用建 positions 列表。
         # 判定改用「无效字符」正则的一次 search：与 all(map(match, text)) 等价，
@@ -641,14 +662,14 @@ def analyze_single_chars(texts: Sequence[str]) -> Dict[str, Tuple[int, float, fl
                 continue
             single = len(positions) == 1
         for i in positions:
-            total_count[text[i]] += 1
+            total_count[text[i]] += weight
         if single:
-            solo_count[text[positions[0]]] += 1
+            solo_count[text[positions[0]]] += weight
         for i in positions:
             left_ok = i == 0 or text[i - 1] in punctuation or text[i - 1].isspace()
             right_ok = i == length - 1 or text[i + 1] in punctuation or text[i + 1].isspace()
             if left_ok and right_ok:
-                boundary_count[text[i]] += 1
+                boundary_count[text[i]] += weight
 
     total_count = fold_counts(total_count)
     solo_count = fold_counts(solo_count)

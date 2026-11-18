@@ -264,6 +264,14 @@ def _count_document_spans(tokens_per_text, maximum):
         for phrase in seen:
             spans[phrase] += weight
 
+    from ..artifacts import ColumnSequence
+    from ..datasets.lexical_rows import LexicalRows
+    if (isinstance(tokens_per_text, ColumnSequence) and tokens_per_text.column == 6
+            and isinstance(tokens_per_text.rows, LexicalRows)):
+        for _, tokens, weight in _phase_rows('candidate_spans', tokens_per_text.rows.token_weights('bounded')):
+            add(tokens, weight)
+        return spans
+
     for tokens in _phase_rows('candidate_spans', tokens_per_text):
         if len(tokens) > 16 or sum(map(len, tokens)) > 256:
             add(tokens, 1)
@@ -438,8 +446,7 @@ def _complete_boundaries(items, tokens_per_text, opts, known, *, sender_keys=Non
     matcher = _FrameMatcher(variant_owner, opts.max_span_tokens)
     boundary_rows = _reuse_token_rows(lambda tokens: _boundary_rows(tokens, matcher, variant_owner))
     minimum = opts.min_senders if sender_keys is not None else 0
-    inputs = ((tokens, sender, linked) for tokens, (sender, linked)
-              in zip(tokens_per_text, aligned_columns(keys, flags)))
+    inputs = aligned_columns(tokens_per_text, keys, flags)
     for tokens, weight, linked, senders in _boundary_observations(_checked_rows(inputs), minimum):
         for phrase, rows, common in boundary_rows(tokens):
             message_contexts[phrase][rows] += weight
@@ -659,8 +666,8 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
     independent_rows = _reuse_token_rows(lambda tokens: _independent_rows(
         tokens, opts, owners, completions, wanted, matcher, max_width))
     cached_boundaries = lru_cache(maxsize=8192)(_source_boundaries)
-    for index, (tokens, (text, sender, linked)) in enumerate(_checked_rows(
-            zip(tokens_per_text, aligned_columns(texts, sender_keys, has_link)))):
+    for index, (tokens, text, sender, linked) in enumerate(_checked_rows(
+            aligned_columns(tokens_per_text, texts, sender_keys, has_link))):
         boundaries = None
         for owner, rows, spellings, frame in independent_rows(tokens):
             support.add(owner, index, sender)
@@ -797,7 +804,8 @@ def mine_short_memes(
         return rows
 
     ordinals = source_indices if source_indices is not None else count_from_zero()
-    frames_input = zip(tokens_per_text, aligned_columns(sender_keys,has_link,texts,stamps,ordinals))
+    frames_input = ((tokens, metadata) for tokens, *metadata in aligned_columns(
+        tokens_per_text, sender_keys, has_link, texts, stamps, ordinals))
     observations = _frame_observations(frames_input, documents, bool(workspace))
     for tokens, indices, people, linked_count, examples in _phase_rows('frames', observations):
         count = len(indices)
@@ -813,7 +821,7 @@ def mine_short_memes(
             bucket = samples[span_text]
             if len(bucket) < 2 or examples[0][0] < bucket[-1][0]:
                 bucket[:] = sorted((*bucket, *examples))[:2]
-        message_frames.append_group(indices, family_frames)
+        message_frames.append_group(indices, family_frames, linked_count)
     message_frames.finish()
     del first_frames, matcher, wanted, family_related
 
@@ -843,29 +851,47 @@ def mine_short_memes(
             continue
         group_frames = Counter()
         is_family = len(variants) > 1
-        matched_indices = (set().union(*(message_frames.indices(text) for text in variants))
-                           if is_family else set())
         if is_family:
-            count = len(matched_indices)
             group_senders = set().union(*(senders[text] for text in variants))
             people = len(group_senders)
-            # These exact union gates do not need frames, bodies or timestamps.
-            # Rare suffix families otherwise reread all support only to fail
-            # the same thresholds immediately afterwards.
-            if count < opts.min_occ or people < opts.min_senders:
+            if people < opts.min_senders:
                 continue
-            group_links = 0
+            weighted = message_frames.family_counts(variants, occ) if workspace else None
+            if weighted is not None:
+                count, group_frames, group_links = weighted
+                if count < opts.min_occ:
+                    continue
+                maximum = max(group_frames.values())
+                if maximum / count < opts.min_frame_share or group_links / count >= opts.max_link_ratio:
+                    continue
+                leaders = {frame for frame, hits in group_frames.items() if hits == maximum}
+                best_frame = next(iter(leaders)) if len(leaders) == 1 else None
+            else:
+                group_links = 0
+            matched_indices = set().union(*(message_frames.indices(text) for text in variants))
+            count = len(matched_indices)
+            if count < opts.min_occ:
+                continue
             group_examples = []
-            for (index,sender,linked,body,_stamp), observed in documents.family_rows(message_frames, variants, matched_indices):
-                # Prefer the widest observed spelling so an optional suffix is
-                # not mistaken for a changing right-hand frame.
-                chosen = max(observed, key=lambda text: (
-                    observed[text][2], occ[text], text))
-                left, right, _span = observed[chosen]
-                group_frames[(left, right)] += 1
-                group_links += bool(linked)
+            for (_index, _sender, linked, body, _stamp), observed in documents.family_rows(
+                    message_frames, variants, matched_indices):
+                # Use the original position traversal for the few examples and
+                # for fixed-frame ties. Equal-count modes keep the first frame.
+                if weighted is None or best_frame is None:
+                    chosen = max(observed, key=lambda text: (observed[text][2], occ[text], text))
+                    left, right, _span = observed[chosen]
+                    frame = (left, right)
+                    if weighted is None:
+                        group_frames[frame] += 1
+                        group_links += bool(linked)
+                    elif frame in leaders:
+                        best_frame = frame
                 if len(group_examples) < 2 and body[:80] not in group_examples:
                     group_examples.append(body[:80])
+                if weighted is not None and best_frame is not None and len(group_examples) == 2:
+                    break
+            if weighted is not None:
+                group_frames = Counter({best_frame: maximum})
         else:
             text = next(iter(variants))
             count = occ[text]

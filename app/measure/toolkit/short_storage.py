@@ -110,6 +110,7 @@ class ShortFamilyFrames:
         self.owner_ids, self.spellings = {}, []
         self.pending = []
         self.pending_frames = []
+        self.pending_totals = []
         self.group = 0
         if workspace:
             workspace.db.execute('''CREATE TABLE short_family_frames(
@@ -117,6 +118,7 @@ class ShortFamilyFrames:
                 PRIMARY KEY(frame_group,owner)) WITHOUT ROWID''')
             workspace.db.execute('CREATE INDEX short_frames_by_owner ON short_family_frames(owner,frame_group)')
             workspace.db.execute('CREATE TABLE short_frame_docs(doc INTEGER PRIMARY KEY,frame_group INTEGER)')
+            workspace.db.execute('CREATE TABLE short_frame_totals(frame_group INTEGER PRIMARY KEY,n INTEGER,links INTEGER)')
 
     def project(self, owner, left, right, width):
         if self.workspace is None:
@@ -128,7 +130,7 @@ class ShortFamilyFrames:
             self.owner_ids[owner] = owner_id
         return owner_id, (left, right, width)
 
-    def append_group(self, indices, frames):
+    def append_group(self, indices, frames, linked_count=0):
         if not frames:
             return
         if self.workspace is None:
@@ -137,6 +139,7 @@ class ShortFamilyFrames:
             return
         group = self.group
         self.group += 1
+        self.pending_totals.append((group, len(indices), linked_count))
         self.pending_frames.extend((group, owner, *value) for owner, value in frames)
         pending = iter(indices)
         while batch := list(islice(pending, 4096)):
@@ -147,8 +150,10 @@ class ShortFamilyFrames:
     def flush(self):
         if not (self.pending or self.pending_frames):
             return
+        self.workspace.db.executemany('INSERT INTO short_frame_totals VALUES(?,?,?)', self.pending_totals)
         self.workspace.db.executemany('INSERT INTO short_family_frames VALUES(?,?,?,?,?)', self.pending_frames)
         self.workspace.db.executemany('INSERT INTO short_frame_docs VALUES(?,?)', self.pending)
+        self.pending_totals.clear()
         self.pending_frames.clear()
         self.pending.clear()
         self.workspace.db.commit()
@@ -168,6 +173,33 @@ class ShortFamilyFrames:
         return (doc for (doc,) in self.workspace.db.execute(
             'SELECT d.doc FROM short_family_frames f CROSS JOIN short_frame_docs d '
             'ON d.frame_group=f.frame_group WHERE f.owner=? ORDER BY d.doc', (self.owner_ids[owner],)))
+
+
+    def family_counts(self, variants, occurrences):
+        """Weigh each admitted token group once, with the same spelling priority."""
+        selected = {}
+        for text in variants:
+            rows = self.workspace.db.execute('''SELECT f.frame_group,f.left_token,f.right_token,
+                       f.width,t.n,t.links FROM short_family_frames f
+                CROSS JOIN short_frame_totals t ON t.frame_group=f.frame_group WHERE f.owner=?''',
+                (self.owner_ids[text],))
+            for index, (group, left, right, width, count, links) in enumerate(rows):
+                if index % 4096 == 0 and CURRENT_BUILD.get()[0].should_stop():
+                    raise InterruptedError()
+                priority = (width, occurrences[text], text)
+                previous = selected.get(group)
+                if previous is None or priority > previous[0]:
+                    selected[group] = (priority, (left, right), count, links)
+                # Very diverse corpora stay within the original streaming bound.
+                if len(selected) >= 65536:
+                    return None
+        counts = Counter()
+        linked = total = 0
+        for _, frame, count, links in selected.values():
+            counts[frame] += count
+            total += count
+            linked += links
+        return total, counts, linked
 
 
 def match_record(row):

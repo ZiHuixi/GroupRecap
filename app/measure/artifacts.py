@@ -308,9 +308,13 @@ class ArtifactPickler(pickle.Pickler):
         if type(value) in (str, int, float, bool, bytes, tuple, list, dict, set, frozenset, type(None)):
             return None
         from ..corpus.snapshot import MessageSequence,ScopedMessageSequence
+        from .datasets.lexical_rows import LexicalRows
         from .datasets.message_buckets import BucketPeople
         from .datasets.pair_storage import PairPeople
         from .datasets.source_documents import SourceDocuments
+        if isinstance(value, LexicalRows):
+            return ('lexical', os.path.relpath(value.path, self.root),
+                    os.path.relpath(value.token_path, self.root) if value.token_path else None)
         if isinstance(value,BucketPeople):
             return ('bucket_people',os.path.relpath(value.path,self.root),value.seconds)
         if isinstance(value,SourceDocuments):
@@ -348,6 +352,9 @@ class ArtifactUnpickler(pickle.Unpickler):
         if kind == 'bucket_people':
             from .datasets.message_buckets import BucketPeople
             return BucketPeople(path,args[0])
+        if kind == 'lexical':
+            from .datasets.lexical_rows import LexicalRows
+            return LexicalRows(path, _reference_path(self.root, args[0]) if args[0] else None)
         if kind == 'rows':
             return PagedSequence(path)
         if kind == 'personal_pairs':
@@ -457,7 +464,9 @@ def aligned_columns(*columns):
     if len(columns) > 1 and all(isinstance(col, ColumnSequence) for col in columns):
         rows = columns[0].rows
         if all(col.rows is rows for col in columns):
-            return map(itemgetter(*(col.column for col in columns)), rows)
+            indices = tuple(col.column for col in columns)
+            projection = getattr(rows, 'project', None)
+            return projection(indices) if projection else map(itemgetter(*indices), rows)
     return zip(*columns)
 
 
@@ -467,7 +476,10 @@ class ColumnSequence(Sequence):
     def __len__(self):
         return len(self.rows)
     def __iter__(self):
-        return (row[self.column] for row in self.rows)
+        projection = getattr(self.rows, 'project', None)
+        if projection:
+            return map(itemgetter(0), projection((self.column,)))
+        return map(itemgetter(self.column), self.rows)
     def __getitem__(self,key):
         if isinstance(key,slice):
             return [row[self.column] for row in self.rows[key]]
