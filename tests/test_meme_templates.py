@@ -146,14 +146,13 @@ def test_exclusion_deduplicates_remaining_variants_inside_one_message():
 
 
 def test_retrieval_index_is_capped_before_postings_are_built(monkeypatch):
-    from collections import defaultdict
     from app.measure.toolkit import meme_families
 
     monkeypatch.setattr(meme_families, 'MAX_INDEX_DOCS', 6)
     monkeypatch.setattr(meme_families, 'MAX_DOCS', 6)
-    observed = defaultdict(list)
+    observed = {}
     for doc in _docs(['固定前缀模板片段%02d固定后缀表达' % index for index in range(20)]):
-        observed[doc.norm].append(doc)
+        observed[doc.norm] = 1
     signatures, total, scanned, truncated, _work_truncated = meme_families._multi_signatures(observed)
     assert total == 20
     assert scanned == 6
@@ -203,7 +202,7 @@ def test_common_skeleton_retrieves_rare_long_and_empty_edge_variants():
 
 def test_merge_validates_complete_union_instead_of_similarity_chaining():
     from app.measure.toolkit.meme_families import _common_signature, _consolidate_structures
-    from collections import defaultdict
+    from collections import Counter
 
     a = '青山参加年度培训活动甲组初级课程'
     bridge = '白云参加年度培训活动乙组初级课程'
@@ -211,9 +210,7 @@ def test_merge_validates_complete_union_instead_of_similarity_chaining():
     first, second = _common_signature((a, bridge)), _common_signature((bridge, c))
     assert first is not None and second is not None
     assert _common_signature((a, bridge, c)) is None
-    observed = defaultdict(list)
-    for doc in _docs([a, bridge, c] * 3):
-        observed[doc.norm].append(doc)
+    observed = Counter(doc.norm for doc in _docs([a, bridge, c] * 3))
     structures = {(a, bridge): (first, sum(map(len, first))),
                   (bridge, c): (second, sum(map(len, second)))}
     merged, _checks, _truncated = _consolidate_structures(structures, observed)
@@ -221,13 +218,11 @@ def test_merge_validates_complete_union_instead_of_similarity_chaining():
 
 
 def test_family_merge_caps_stop_alignment_work_and_keep_diagnostics(monkeypatch):
-    from collections import defaultdict
+    from collections import Counter
     from app.measure.toolkit import meme_families
 
     texts = ['青山邀请你参加年度培训甲组初级课程', '白云邀请你参加年度培训乙组高级课程']
-    observed = defaultdict(list)
-    for doc in _docs(texts * 3):
-        observed[doc.norm].append(doc)
+    observed = Counter(doc.norm for doc in _docs(texts * 3))
     signature = meme_families._common_signature(tuple(texts))
     structures = {tuple(texts): (signature, sum(map(len, signature)))}
     monkeypatch.setattr(meme_families, 'MAX_MERGE_CHECKS', 0)
@@ -321,7 +316,7 @@ def test_long_copy_family_cannot_merge_through_a_similarity_bridge():
     assert _common_signature((a, bridge, c)) is None
     first, second = _common_signature((a, bridge)), _common_signature((bridge, c))
     assert first and second
-    observed = {text: [object()] * 3 for text in (a, bridge, c)}
+    observed = dict.fromkeys((a, bridge, c), 3)
     structures = {(a, bridge): (first, sum(map(len, first))),
                   (bridge, c): (second, sum(map(len, second)))}
     merged, _checks, _truncated = _consolidate_structures(structures, observed)

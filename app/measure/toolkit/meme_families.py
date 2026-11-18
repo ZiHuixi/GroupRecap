@@ -152,7 +152,7 @@ def _consolidate_structures(structures, observed):
     Candidate, pair, posting and variant caps bound both time and memory.
     """
     ranked = sorted(structures.items(), key=lambda item: (
-        -sum(len(observed[t]) for t in item[0]), -len(item[0]), -item[1][1], item[0]))
+        -sum(observed[t] for t in item[0]), -len(item[0]), -item[1][1], item[0]))
     groups, postings = [], defaultdict(set)
     checks = 0
     truncated = len(ranked) > MAX_MERGE_STRUCTURES
@@ -193,7 +193,7 @@ def _consolidate_structures(structures, observed):
             for gram in grams(literals):
                 postings[gram].add(group)
     eligible = sorted((text for text in observed if MIN_INVARIANT + MIN_GAP <= len(text) <= MAX_BODY_LEN),
-                      key=lambda text: (-len(observed[text]), sha1(text.encode()).hexdigest()))
+                      key=lambda text: (-observed[text], sha1(text.encode()).hexdigest()))
     index = defaultdict(list)
     for text in eligible[:MAX_INDEX_DOCS]:
         for gram in {text[i:i + 4] for i in range(len(text) - 3)}:
@@ -281,7 +281,7 @@ def _aligned_signature(left, right):
 def _multi_signatures(observed):
     """Use rare internal 4-grams as a retrieval index, with fixed work caps."""
     eligible = sorted((text for text in observed if MIN_INVARIANT + MIN_GAP <= len(text) <= MAX_BODY_LEN),
-                      key=lambda text: (-len(observed[text]), sha1(text.encode()).hexdigest()))
+                      key=lambda text: (-observed[text], sha1(text.encode()).hexdigest()))
     total = len(eligible)
     index_truncated = total > MAX_INDEX_DOCS
     index = defaultdict(list)
@@ -291,9 +291,9 @@ def _multi_signatures(observed):
             index[gram].append(text)
     viable = set()
     for members in index.values():
-        if 2 <= len(members) <= MAX_PAIR_BUCKET and sum(len(observed[t]) for t in members) >= MIN_SUPPORT:
+        if 2 <= len(members) <= MAX_PAIR_BUCKET and sum(observed[t] for t in members) >= MIN_SUPPORT:
             viable.update(members)
-    selected = sorted(viable, key=lambda t: (-len(observed[t]), sha1(t.encode()).hexdigest()))[:MAX_DOCS]
+    selected = sorted(viable, key=lambda t: (-observed[t], sha1(t.encode()).hexdigest()))[:MAX_DOCS]
     chosen = set(selected)
     signatures = defaultdict(set)
     checked = set()
@@ -362,7 +362,7 @@ def _burst_sizes(stamps, gap_hours=6):
     return sizes
 
 
-def build_families(docs):
+def build_families(docs, *, counts=None):
     """Find complete literal templates with bounded variable spans.
 
     Pair-specific subtypes are consolidated only when the complete union fits
@@ -375,7 +375,7 @@ def build_families(docs):
     """
     # Only cluster sizes participate in signature selection. Holding every Doc
     # here duplicated the paged message store; exact evidence is retrieved below.
-    observed = {text: range(count) for text,count in Counter(doc.norm for doc in docs).items()}
+    observed = counts if counts is not None else Counter(doc.norm for doc in docs)
     # Cheap exact 4+4 anchors find variant-bearing text before the expensive
     # bounded signature pass. Support still uses all documents for each kept
     # text, including rare variants whose combined family support is strong.
@@ -386,10 +386,10 @@ def build_families(docs):
         anchors[(text[:4], text[-4:])].add(text)
     viable = set()
     for members in anchors.values():
-        if len(members) >= 2 and sum(len(observed[text]) for text in members) >= MIN_SUPPORT:
+        if len(members) >= 2 and sum(observed[text] for text in members) >= MIN_SUPPORT:
             viable.update(members)
     truncated = len(viable) > MAX_DOCS
-    selected = sorted(viable, key=lambda text: (-len(observed[text]), sha1(text.encode("utf-8")).hexdigest()))[:MAX_DOCS]
+    selected = sorted(viable, key=lambda text: (-observed[text], sha1(text.encode("utf-8")).hexdigest()))[:MAX_DOCS]
 
     signatures = defaultdict(set)
     work = 0
@@ -425,7 +425,7 @@ def build_families(docs):
         if any(not (len(text) > len(prefix) + len(suffix)
                     and text.startswith(prefix) and text.endswith(suffix)) for text in members):
             continue
-        support = sum(len(observed[text]) for text in members)
+        support = sum(observed[text] for text in members)
         if support < MIN_SUPPORT:
             continue
         cluster_key = tuple(members)
@@ -443,7 +443,7 @@ def build_families(docs):
         if not 2 <= len(member_set) <= MAX_VARIANTS:
             continue
         members = tuple(sorted(member_set))
-        if sum(len(observed[text]) for text in members) < MIN_SUPPORT:
+        if sum(observed[text] for text in members) < MIN_SUPPORT:
             continue
         invariant = sum(map(len, literals))
         if members not in structures or invariant > structures[members][1]:
@@ -454,7 +454,7 @@ def build_families(docs):
     # similarity component or several overlapping pair-specific templates.
     assigned = set()
     for members, (literals, invariant) in sorted(structures.items(), key=lambda item: (
-            -sum(len(observed[t]) for t in item[0]), -len(item[0]), -item[1][1], item[0])):
+            -sum(observed[t] for t in item[0]), -len(item[0]), -item[1][1], item[0])):
         if assigned.intersection(members):
             continue
         assigned.update(members)

@@ -178,12 +178,11 @@ def _source_tasks(graph, catalog, wanted, parameters, calculation_input):
                             frozenset(signatures[name] for name in item.sources)))
     names = {node['task'][1] for node in tasks.values()}
     if {'memes', 'short_memes', 'language_facts'} <= names:
-        # These three text kernels become ready together. Starting the long
-        # independent message aggregate beforehand occupied their fourth CPU
-        # and delayed the language→cooccurrence chain. This is a scheduling
-        # barrier only; semantic declarations and artifact keys stay intact.
-        baselines = frozenset(key for key, node in tasks.items()
-                              if node['task'][1] == 'baseline_tokens')
+        # Keep the initial corpus read lane free for the shared text stream.
+        # With more workers the message aggregate can overlap segmentation.
+        # In a two-process pool, let the short and language branches get ready first.
+        barrier = 'clean_corpus' if counting_workers() >= 4 else 'baseline_tokens'
+        baselines = frozenset(key for key, node in tasks.items() if node['task'][1] == barrier)
         for node in tasks.values():
             if node['task'][1] == 'message_facts':
                 node['parents'] |= baselines
