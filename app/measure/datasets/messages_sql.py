@@ -2,12 +2,12 @@
 from ...corpus.projections import fact_rows
 from ...infra.performance import span
 from itertools import groupby,islice,chain
-import json
 
 from ..artifacts import CURRENT_BUILD
 from ..context import punct_count,_PARTICLES
 from ..toolkit.meme_storage import working_database
 from .frozen import freeze_pairs,freeze
+from .message_buckets import seal_people
 
 
 def build(messages,key_of,*,rows_factory=tuple):
@@ -31,9 +31,9 @@ def build(messages,key_of,*,rows_factory=tuple):
         db.execute('CREATE TABLE message_texts(person TEXT, body TEXT NOT NULL)')
         insert_facts = 'INSERT INTO facts VALUES(' + ','.join('?' * 17) + ')'
         ids = messages.id_positions()
-        longest, longest_by_person, end_ts, cached_bytes = None, {}, 0, 0
+        longest, longest_by_person, end_ts, last_person, cached_bytes = None, {}, 0, None, 0
         def observations():
-            nonlocal longest, end_ts, cached_bytes
+            nonlocal longest, end_ts, last_person, cached_bytes
             batch, bodies = [], []
 
             def flush():
@@ -54,6 +54,7 @@ def build(messages,key_of,*,rows_factory=tuple):
                 pid,ts,n,text,images = row
                 if longest is None or n > longest[2]:
                     longest = row
+                last_person = pid
                 previous = longest_by_person.get(pid) if pid else None
                 if pid and (previous is None or n > previous[0]):
                     if previous is not None:
@@ -124,8 +125,19 @@ def build(messages,key_of,*,rows_factory=tuple):
             for column in ('messages',*columns))
         flags = freeze(dict(zip(flag_names,flag_values)))
         db.execute('DROP TABLE personal_totals')
-        length_counts = mapping('n')
-        personal_lengths = mapping('person,n',where=personal,nested=True)
+        length_counts = {}
+        def personal_length_rows():
+            records = db.execute('SELECT person,n,count(*) FROM facts GROUP BY person,n ORDER BY person,n')
+            for pid, group in groupby(records, lambda row: row[0]):
+                lengths = {}
+                for _, length, total in group:
+                    length_counts[length] = length_counts.get(length, 0) + total
+                    if pid is not None:
+                        lengths[length] = total
+                if pid is not None:
+                    yield pid, lengths
+        personal_lengths = freeze_pairs(personal_length_rows())
+        length_counts = freeze_pairs(sorted(length_counts.items()))
         hour_lengths = vectors('SELECT hour,n FROM facts ORDER BY hour,ordinal')
         personal_hour_lengths = vectors('SELECT person,hour,n FROM facts WHERE '+personal+' ORDER BY person,hour,ordinal',True)
         particles = mapping('particle',where='particle IS NOT NULL')
@@ -156,16 +168,18 @@ def build(messages,key_of,*,rows_factory=tuple):
                 db.commit()
                 store.check_space()
             other_gaps = vectors('SELECT person,seconds FROM gaps ORDER BY person,ordinal DESC')
-        chances = mapping('person',where=personal+f' AND ordinal<{len(rows)-1}')
+        # Chances count personal messages except the final observation. Reuse
+        # the already aggregated total instead of grouping the full table again.
+        final_person = last_person if len(rows) else None
+        chances = freeze_pairs((pid, total - int(pid == final_person))
+            for pid, total in count.items() if total > int(pid == final_person))
         with span('message', 'text_totals'):
             texts = mapping('body',where="body<>''",table='message_texts')
             personal_texts = mapping('person,body',where=personal,nested=True,table='message_texts')
         personal_longest = freeze_pairs((pid, row if row is not None else rows[index])
             for pid, (_, index, row, _) in sorted(longest_by_person.items()))
-        second_people = freeze_pairs((second,frozenset(json.loads(people))) for second,people in
-            db.execute('SELECT ts/1000,json_group_array(DISTINCT person) FROM facts WHERE person IS NOT NULL GROUP BY ts/1000 ORDER BY ts/1000'))
-        minute_people = freeze_pairs((minute,frozenset(json.loads(people))) for minute,people in
-            db.execute('SELECT ts/60000,json_group_array(DISTINCT person) FROM facts WHERE person IS NOT NULL GROUP BY ts/60000 ORDER BY ts/60000'))
+        with span('message', 'participant_buckets'):
+            second_people, minute_people = seal_people(db, store, signature)
         return MessageDataset(rows,count,chars,length_counts,personal_lengths,hour_lengths,personal_hour_lengths,
             text_lengths,punctuation,particles,typing_gaps,reply_latency,other_gaps,chances,texts,personal_texts,
             longest,personal_longest,visual,second_people,minute_people,flags)

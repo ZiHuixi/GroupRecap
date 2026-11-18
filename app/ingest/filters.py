@@ -195,16 +195,32 @@ def detect_bots(
     rule_set = rules or FilterRules()
     counts: Dict[str, int] = {}
     template_hits: Dict[str, int] = {}
-    from ..corpus.projections import fact_rows
     cached_template_hit = lru_cache(maxsize=32768)(_template_hit)
-    for message in fact_rows(messages, ('sender', 'text')):
-        key = identity.key_of(message.sender)
-        if key not in identity.senders:
-            continue
-        counts[key] = counts.get(key, 0) + 1
-        text = message.text
-        if (cached_template_hit(text) if len(text or '') <= 128 else _template_hit(text)):
-            template_hits[key] = template_hits.get(key, 0) + 1
+    weighted_texts = getattr(messages, 'weighted_sender_texts', None)
+    if callable(weighted_texts):
+        import json
+        from .models import SenderRef
+        last_sender, key = None, None
+        for sender_id, raw_sender, text, weight in weighted_texts():
+            if sender_id != last_sender:
+                last_sender = sender_id
+                key = identity.key_of(SenderRef(**json.loads(raw_sender)))
+            if key not in identity.senders:
+                continue
+            counts[key] = counts.get(key, 0) + weight
+            matched = (cached_template_hit(text) if len(text or '') <= 128 else _template_hit(text))
+            if matched:
+                template_hits[key] = template_hits.get(key, 0) + weight
+    else:
+        from ..corpus.projections import fact_rows
+        for message in fact_rows(messages, ('sender', 'text')):
+            key = identity.key_of(message.sender)
+            if key not in identity.senders:
+                continue
+            counts[key] = counts.get(key, 0) + 1
+            text = message.text
+            if (cached_template_hit(text) if len(text or '') <= 128 else _template_hit(text)):
+                template_hits[key] = template_hits.get(key, 0) + 1
 
     found: List[BotCandidate] = []
     for key, sender in identity.senders.items():

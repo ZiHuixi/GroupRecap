@@ -48,11 +48,48 @@ CREATE TABLE IF NOT EXISTS review_matches(
     query_id INTEGER NOT NULL REFERENCES review_queries ON DELETE CASCADE,
     position INTEGER NOT NULL, mvid INTEGER NOT NULL, occurrences INTEGER NOT NULL,
     PRIMARY KEY(query_id,position)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS review_match_groups(
+    group_id INTEGER PRIMARY KEY, build_id TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS review_groups_by_build ON review_match_groups(build_id);
+CREATE TABLE IF NOT EXISTS review_group_scores(
+    group_id INTEGER NOT NULL REFERENCES review_match_groups ON DELETE CASCADE,
+    query_id INTEGER NOT NULL REFERENCES review_queries ON DELETE CASCADE,
+    occurrences INTEGER NOT NULL, PRIMARY KEY(group_id,query_id)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS review_scores_by_query ON review_group_scores(query_id,group_id);
+CREATE TABLE IF NOT EXISTS review_group_messages(
+    group_id INTEGER NOT NULL REFERENCES review_match_groups ON DELETE CASCADE,
+    position INTEGER NOT NULL, mvid INTEGER NOT NULL,
+    PRIMARY KEY(group_id,position)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS review_examples(
     query_id INTEGER NOT NULL REFERENCES review_queries ON DELETE CASCADE,
     ordinal INTEGER NOT NULL, position INTEGER NOT NULL, body_id INTEGER NOT NULL,
     PRIMARY KEY(query_id,ordinal), UNIQUE(query_id,body_id)) WITHOUT ROWID;
 '''
+
+
+def prune_match_groups(db, build_id=None):
+    """Remove message groups whose last attached query has been removed."""
+    if build_id is None and not db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='review_match_groups'"
+    ).fetchone():
+        return
+    condition = 'build_id=? AND ' if build_id is not None else ''
+    db.execute(f'''DELETE FROM review_match_groups WHERE {condition}NOT EXISTS (
+        SELECT 1 FROM review_group_scores s WHERE s.group_id=review_match_groups.group_id)''',
+        (build_id,) if build_id is not None else ())
+
+
+def match_rows(db, query_id):
+    """Read per-message occurrences in source order from either storage format."""
+    direct = 'SELECT position,mvid,occurrences FROM review_matches WHERE query_id=?'
+    if not db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='review_group_scores'"
+    ).fetchone():
+        return db.execute(direct + ' ORDER BY position', (query_id,))
+    return db.execute(direct + ''' UNION ALL
+        SELECT m.position,m.mvid,s.occurrences FROM review_group_scores s
+        CROSS JOIN review_group_messages m ON m.group_id=s.group_id
+        WHERE s.query_id=? ORDER BY position''', (query_id, query_id))
 
 
 class EvidenceStore:
@@ -70,13 +107,13 @@ class EvidenceStore:
         shared = BULK_CONNECTION.get()
         if shared is not None:
             if self.path not in shared:
-                db = sqlite3.connect(self.path,timeout=30)
+                db = sqlite3.connect(self.path,timeout=30,uri=True)
                 db.execute('PRAGMA foreign_keys=ON')
                 db.execute('PRAGMA journal_mode=WAL')
                 shared[self.path] = db
             yield shared[self.path]
             return
-        db = sqlite3.connect(self.path,timeout=30)
+        db = sqlite3.connect(self.path,timeout=30,uri=True)
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('PRAGMA journal_mode=WAL')
         try:
@@ -133,16 +170,6 @@ class EvidenceWriter:
         if len(self.batch) >= 256:
             self.flush()
 
-    def append_resolved(self,position,occurrences,mvid,body_id):
-        """Append IDs read in the same immutable scope pass as the match.
-
-        The bulk builder already has these frozen IDs. Retaining them avoids
-        resolving every matching position through the corpus a second time.
-        """
-        self.batch.append((position,occurrences,mvid,body_id))
-        if len(self.batch) >= 256:
-            self.flush()
-
     def flush(self):
         if not self.batch:
             return
@@ -151,35 +178,11 @@ class EvidenceWriter:
         # ATTACH is read-only here. All result publication happens in the
         # evidence DB; no transaction is claimed across the two databases.
         with self.store.connect() as db:
-            if len(self.batch[0]) == 4:
-                self._write_resolved(db)
-            else:
-                self._write_unresolved(db)
+            self._write_unresolved(db)
             if BULK_CONNECTION.get() is not None and db.total_changes-getattr(self.store,'_bulk_committed',0)>=65536:
                 db.commit()
                 self.store._bulk_committed = db.total_changes
         self.batch.clear()
-
-    def _write_resolved(self, db):
-        query = self.query_id
-        db.executemany('INSERT INTO review_matches VALUES(?,?,?,?)',
-            ((query, position, mvid, occurrences) for position, occurrences, mvid, _ in self.batch))
-        first = {}
-        for position, occurrences, _, body_id in self.batch:
-            if occurrences > 0 and body_id not in self.recent_examples:
-                first[body_id] = min(position, first.get(body_id, position))
-        if not first:
-            return
-        db.execute('CREATE TEMP TABLE IF NOT EXISTS example_batch(body_id INTEGER PRIMARY KEY,position INTEGER)')
-        db.execute('DELETE FROM example_batch')
-        db.executemany('INSERT INTO example_batch VALUES(?,?)', first.items())
-        self._write_examples(db, 'SELECT body_id,position FROM example_batch')
-        # Every body in this batch now has its first example in the index.
-        # On overflow keep the hot start of the stream; SQLite checks the rest.
-        remaining = 256 - len(self.recent_examples)
-        if remaining:
-            from itertools import islice
-            self.recent_examples.update(islice(first, remaining))
 
     def _write_unresolved(self, db):
         if not any(row[1] == 'corpus' for row in db.execute('PRAGMA database_list')):

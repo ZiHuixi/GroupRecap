@@ -265,7 +265,7 @@ class MessageSequence(Sequence):
                     raise InterruptedError()
                 rows = store.db.execute(sql + f'WHERE d.{self.scope_column}=? AND d.ordinal>? '
                     + ("AND b.original_text<>'' " if textual else '')
-                    + 'ORDER BY d.ordinal LIMIT 256', (self.scope_id, after)).fetchall()
+                    + 'ORDER BY d.ordinal LIMIT 1024', (self.scope_id, after)).fetchall()
                 if not rows:
                     return
                 for row in rows:
@@ -310,13 +310,38 @@ class MessageSequence(Sequence):
             finally:
                 store.db.set_progress_handler(None, 0)
 
+    def weighted_sender_texts(self):
+        """Yield exact sender/body multiplicities for repeated-text classifiers."""
+        import sqlite3
+        table = 'scoped_messages' if self.scope_column == 'scope_id' else 'dataset_messages'
+        self._check_selection()
+        with Corpus(self.path, readonly=True) as store:
+            store.db.set_progress_handler(lambda: int(self._selection_stopped()), 1000)
+            try:
+                rows = store.db.execute(f'''WITH weights AS (
+                    SELECT v.sender_id,v.body_id,count(*) AS weight
+                    FROM {table} d JOIN message_versions v ON v.mvid=d.mvid
+                    WHERE d.{self.scope_column}=? GROUP BY v.sender_id,v.body_id
+                    ) SELECT w.sender_id,s.value,b.original_text,w.weight FROM weights w
+                    JOIN senders s ON s.sender_id=w.sender_id
+                    JOIN message_bodies b ON b.body_id=w.body_id''', (self.scope_id,))
+                for index, row in enumerate(rows):
+                    if index % 256 == 0:
+                        self._check_selection()
+                    yield row
+            except sqlite3.OperationalError:
+                self._check_selection()
+                raise
+            finally:
+                store.db.set_progress_handler(None, 0)
+
     def activity_rows(self):
         """Frozen sender and exact millisecond timestamp, without reading bodies."""
         for row in self.fact_rows(('sender', 'timestamp_ms')):
             yield row.sender, row.timestamp_ms
 
-    def activity_counts(self):
-        """Weighted local days in order of each sender/day's first message."""
+    def activity_summary(self, key_of):
+        """Counts and distinct local days per identity, in first-message order."""
         import sqlite3
 
         from ..ingest.models import SenderRef, SHANGHAI_OFFSET_SECONDS
@@ -327,23 +352,25 @@ class MessageSequence(Sequence):
         day = f'({adjusted}/86400000-({adjusted}%86400000<0))'
         self._check_selection()
         with Corpus(self.path, readonly=True) as store:
-            store.db.set_progress_handler(lambda: int(self._selection_stopped()), 1000)
+            db = store.db
+            db.set_progress_handler(lambda: int(self._selection_stopped()), 8192)
             try:
-                rows = store.db.execute(f'''SELECT s.value,a.day,a.weight FROM (
-                    SELECT v.sender_id,{day} AS day,count(*) AS weight,min(d.ordinal) AS first
+                db.execute('CREATE TEMP TABLE sender_keys(sender_id INTEGER PRIMARY KEY, person TEXT)')
+                db.executemany('INSERT INTO sender_keys VALUES(?,?)',
+                    ((sender_id, key_of(SenderRef(**json.loads(sender))) or None)
+                     for sender_id, sender in db.execute('SELECT sender_id,value FROM senders')))
+                yield from db.execute(f'''SELECT k.person,count(*),count(DISTINCT {day}),
+                    min({day}),max({day})
                     FROM {table} d CROSS JOIN message_versions v ON v.mvid=d.mvid
                     CROSS JOIN messages m ON m.mid=v.mid
-                    WHERE d.{self.scope_column}=? GROUP BY v.sender_id,day
-                    ) a CROSS JOIN senders s ON s.sender_id=a.sender_id ORDER BY a.first''', (self.scope_id,))
-                for index, (sender, day, weight) in enumerate(rows):
-                    if index % 256 == 0:
-                        self._check_selection()
-                    yield SenderRef(**json.loads(sender)), day, weight
+                    CROSS JOIN sender_keys k ON k.sender_id=v.sender_id
+                    WHERE d.{self.scope_column}=? GROUP BY k.person ORDER BY min(d.ordinal)''', (self.scope_id,))
+                self._check_selection()
             except sqlite3.OperationalError:
                 self._check_selection()
                 raise
             finally:
-                store.db.set_progress_handler(None, 0)
+                db.set_progress_handler(None, 0)
 
     def calendar_rows(self):
         """Calendar inputs without constructing nested message/media objects."""

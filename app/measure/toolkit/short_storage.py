@@ -17,18 +17,34 @@ class ShortDocuments:
     def __init__(self, workspace, texts, senders, links, stamps):
         self.workspace = workspace
         self.texts, self.senders, self.links, self.stamps = texts, senders, links, stamps
+        self.pending = []
+        self.pending_bytes = 0
         if workspace:
             workspace.db.execute('''CREATE TABLE short_documents(
                 doc INTEGER PRIMARY KEY,sender TEXT,linked INTEGER,body TEXT,ts INTEGER,source INTEGER)''')
 
     def append(self, index, sender, linked, body, stamp, source=None):
         if self.workspace:
-            self.workspace.db.execute('INSERT INTO short_documents VALUES(?,?,?,?,?,?)',
-                (index, sender, bool(linked), body, stamp, index if source is None else source))
-            self.workspace.wrote()
+            self.pending.append((index, sender, bool(linked), body, stamp, index if source is None else source))
+            self.pending_bytes += 256 + 4 * len(body)
+            if len(self.pending) >= 4096 or self.pending_bytes >= 2 * 1024**2:
+                self.flush()
+
+    def flush(self):
+        if not self.pending:
+            return
+        store, _ = CURRENT_BUILD.get()
+        if store.should_stop():
+            raise InterruptedError()
+        self.workspace.db.executemany('INSERT INTO short_documents VALUES(?,?,?,?,?,?)', self.pending)
+        self.pending.clear()
+        self.pending_bytes = 0
+        self.workspace.db.commit()
+        store.check_space()
 
     def rows(self, indices, *, bodies=True):
         """Preserve caller order, including set order used for legacy examples."""
+        self.flush()
         if not self.workspace:
             for index in indices:
                 yield index, self.senders[index], bool(self.links[index]), self.texts[index] if bodies else '', (
@@ -59,8 +75,9 @@ class ShortDocuments:
                         raise InterruptedError()
                     owners = variants[start:start+128]
                     for offset, (owner, index, left, right, width) in enumerate(self.workspace.db.execute(
-                        'SELECT owner,doc,left_token,right_token,width FROM short_family_frames WHERE owner IN ('
-                        + ','.join('?' for _ in owners)+') AND doc IN ('
+                        'SELECT f.owner,d.doc,f.left_token,f.right_token,f.width FROM short_frame_docs d '
+                        'CROSS JOIN short_family_frames f ON f.frame_group=d.frame_group WHERE f.owner IN ('
+                        + ','.join('?' for _ in owners)+') AND d.doc IN ('
                         + ','.join('?' for _ in batch)+')', (*map(frames.owner_ids.__getitem__, owners), *batch))):
                         if offset % 256 == 0 and CURRENT_BUILD.get()[0].should_stop():
                             raise InterruptedError()
@@ -73,16 +90,20 @@ class ShortDocuments:
 
 
 class ShortFamilyFrames:
-    """Batch exact per-message family frames without per-hit pickles."""
+    """Store a frame template once for each group of identical token rows."""
     def __init__(self, workspace):
         self.workspace = workspace
         self.memory = defaultdict(dict) if workspace is None else None
         self.owner_ids, self.spellings = {}, []
         self.pending = []
+        self.pending_frames = []
+        self.group = 0
         if workspace:
             workspace.db.execute('''CREATE TABLE short_family_frames(
-                owner INTEGER,doc INTEGER,left_token TEXT,right_token TEXT,width INTEGER,
-                PRIMARY KEY(owner,doc)) WITHOUT ROWID''')
+                frame_group INTEGER,owner INTEGER,left_token TEXT,right_token TEXT,width INTEGER,
+                PRIMARY KEY(frame_group,owner)) WITHOUT ROWID''')
+            workspace.db.execute('CREATE INDEX short_frames_by_owner ON short_family_frames(owner,frame_group)')
+            workspace.db.execute('CREATE TABLE short_frame_docs(doc INTEGER PRIMARY KEY,frame_group INTEGER)')
 
     def project(self, owner, left, right, width):
         if self.workspace is None:
@@ -94,19 +115,28 @@ class ShortFamilyFrames:
             self.owner_ids[owner] = owner_id
         return owner_id, (left, right, width)
 
-    def append(self, index, frame):
-        owner, value = frame
+    def append_group(self, indices, frames):
+        if not frames:
+            return
         if self.workspace is None:
-            self.memory[owner][index] = value
-        else:
-            self.pending.append((owner, index, *value))
-            if len(self.pending) >= 4096:
+            for owner, value in frames:
+                self.memory[owner].update(dict.fromkeys(indices, value))
+            return
+        group = self.group
+        self.group += 1
+        self.pending_frames.extend((group, owner, *value) for owner, value in frames)
+        pending = iter(indices)
+        while batch := list(islice(pending, 4096)):
+            self.pending.extend((index, group) for index in batch)
+            if len(self.pending) + len(self.pending_frames) >= 4096:
                 self.flush()
 
     def flush(self):
-        if not self.pending:
+        if not (self.pending or self.pending_frames):
             return
-        self.workspace.db.executemany('INSERT INTO short_family_frames VALUES(?,?,?,?,?)', self.pending)
+        self.workspace.db.executemany('INSERT INTO short_family_frames VALUES(?,?,?,?,?)', self.pending_frames)
+        self.workspace.db.executemany('INSERT INTO short_frame_docs VALUES(?,?)', self.pending)
+        self.pending_frames.clear()
         self.pending.clear()
         self.workspace.db.commit()
         store, _ = CURRENT_BUILD.get()
@@ -114,11 +144,17 @@ class ShortFamilyFrames:
         if store.should_stop():
             raise InterruptedError()
 
+    def finish(self):
+        self.flush()
+        if self.workspace:
+            self.workspace.db.execute('CREATE INDEX short_docs_by_group ON short_frame_docs(frame_group,doc)')
+
     def indices(self, owner):
         if self.workspace is None:
             return self.memory[owner].keys()
         return (doc for (doc,) in self.workspace.db.execute(
-            'SELECT doc FROM short_family_frames WHERE owner=? ORDER BY doc', (self.owner_ids[owner],)))
+            'SELECT d.doc FROM short_family_frames f CROSS JOIN short_frame_docs d '
+            'ON d.frame_group=f.frame_group WHERE f.owner=? ORDER BY d.doc', (self.owner_ids[owner],)))
 
 
 def match_record(row):
@@ -160,6 +196,7 @@ class ShortEvidence:
         self.workspace.wrote()
 
     def seal(self, kept, documents, source_index):
+        documents.flush()
         if self.workspace is None:
             with span('short', 'seal_positions'):
                 positions = {owner: {source_index(index): rows for index, rows in matches.items()}

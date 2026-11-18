@@ -7,12 +7,12 @@ from app.measure.artifacts import ArtifactStore, CURRENT_BUILD, close_readers
 from app.measure.preprocess import Preprocessing
 from app.measure.toolkit.meme_storage import Workspace, working_database
 from app.measure.toolkit.short_storage import ShortDocuments, ShortEvidence
-from app.measure.toolkit.shortmeme import mine_short_memes
 
 
 @pytest.mark.parametrize('disk', (False, True))
-def test_short_source_preserves_sparse_evidence_and_documents(tmp_path, monkeypatch, disk):
-    messages = [SimpleNamespace(text='' if n % 3 == 0 else '合成文本', timestamp_ms=n // 4)
+def test_short_source_preserves_sparse_evidence_and_documents(tmp_path, disk):
+    messages = [SimpleNamespace(text='' if n % 3 == 0 else '合成文本', timestamp_ms=n // 4,
+                                sender=f'p{n % 7}', has_link=n % 23 == 0)
                 for n in range(900)]
     positions = [n for n, row in enumerate(messages) if row.text]
     class Messages:
@@ -22,22 +22,19 @@ def test_short_source_preserves_sparse_evidence_and_documents(tmp_path, monkeypa
             assert self.scans == 1, 'source must not decode messages a second time'
             return iter(messages)
     rows = Messages()
-    texts = ['合成文本'] * len(positions)
-    data = SimpleNamespace(messages=rows, texts=texts,
-                           keys=[f'p{n % 7}' for n in positions],
-                           links=[n % 23 == 0 for n in positions],
-                           raw_tokens=[('合成', '文本')]*len(texts),
-                           segmenter=SimpleNamespace(known_words={}))
-    def mine(given_texts, tokens, keys, links, **kwargs):
-        assert given_texts is texts
-        assert list(kwargs['timestamps_per_text']) == [messages[n].timestamp_ms for n in positions]
-        assert kwargs['options'].top_n == 0
-        return mine_short_memes(given_texts, tokens, keys, links, **kwargs)
-    monkeypatch.setattr('app.measure.preprocess.mine_short_memes', mine)
     store = ArtifactStore(tmp_path) if disk else None
-    owner = SimpleNamespace(artifacts=store, stopped=lambda: False, filter_candidates=lambda x: x)
+    owner = SimpleNamespace(artifacts=store, stopped=lambda: False, filter_candidates=lambda x: x,
+        identity=SimpleNamespace(key_of=str), rows=(lambda label, values: store.rows('shared', label, values)) if disk
+        else (lambda _, values: tuple(values)))
     token = CURRENT_BUILD.set((store, 'short-positions')) if disk else None
     try:
+        shared = Preprocessing.clean_corpus(owner, {'messages': SimpleNamespace(kept=rows)}, {})
+        texts = shared.texts
+        data = SimpleNamespace(texts=texts, keys=shared.keys, links=shared.links,
+            stamps=shared.stamps, positions=shared.positions, raw_tokens=[('合成', '文本')]*len(texts),
+            segmenter=SimpleNamespace(known_words={}))
+        assert list(shared.stamps) == [messages[n].timestamp_ms for n in positions]
+        assert list(shared.positions) == positions
         result = Preprocessing.short_memes(owner, {'baseline_tokens': data}, {})
         if disk:
             store.save('short-result', result)

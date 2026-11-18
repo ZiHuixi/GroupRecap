@@ -12,6 +12,8 @@ from ..measure.toolkit.memes import clean_text,normalize_text,_is_pure_text
 from ..measure.toolkit.text_clean import URL_RE
 from .evidence import bulk_review
 from .review_plan import ReviewPlan
+from .review_batch import ReviewBatch
+from .snapshot import MessageSequence
 
 
 _REVIEW_FIELDS = ('text','image_count','sticker_count','forward_count','card_title',
@@ -111,15 +113,21 @@ def _score_message(message,plans,raw,raw_matcher,normalized,normalized_matcher,b
     return tuple(scores)
 
 
-def _review_messages(messages):
-    """Read only evidence matching inputs, retaining immutable source IDs."""
-    if hasattr(messages,'_projected_rows'):
-        columns = 'b.original_text AS text,v.mvid,v.body_id,' + ','.join('v.'+field for field in _REVIEW_FIELDS[1:])
-        for row in messages._projected_rows(columns, senders=False, headers=False):
-            yield _ReviewMessage(row[1], *row[4:]), row[2], row[3]
-    else:
-        for message in messages:
-            yield message,None,None
+def _count_scores(plans, scores, weight=1):
+    for key, count, embedded, owners in scores:
+        plan = plans[key]
+        pattern = plan['pattern']
+        if isinstance(pattern, _NumericPattern):
+            for label, value in (('independentMatches', count), ('independentMessages', bool(count)),
+                                 ('embeddedMatches', embedded), ('embeddedMessages', bool(embedded))):
+                plan['counts'][label] += value * weight
+            for owner, value in owners:
+                related = plan['related'].setdefault(owner, dict(word=owner,
+                    count=pattern.expressions[owner]['count'], embeddedMatches=0, embeddedMessages=0))
+                related['embeddedMatches'] += value * weight
+                related['embeddedMessages'] += weight
+        plan['total'] += (count + embedded) * weight
+        plan['messages'] += weight
 
 
 @bulk_review
@@ -164,41 +172,38 @@ def build_review(snapshot,export,identity,*,should_stop=None,progress=None):
                 target[term if target is bodies else word_key(term)].add(key)
     raw_matcher,normalized_matcher = PhraseMatcher(raw),PhraseMatcher(normalized)
     score_cache = _ReviewCache()
+    batch = None
     try:
         if plans:
-            for position,(message,mvid,body_id) in enumerate(_review_messages(source.messages)):
-                if position%256 == 0:
-                    _notify(progress,should_stop,'evidence',scanned=position,total=len(source.messages))
-                text = message.text or ''
-                # All matching predicates use only body text and the pure-text
-                # predicate. IDs and append order always come from this message.
-                cache_key = (body_id if body_id is not None else text,_is_pure_text(message))
-                scores = score_cache.get(cache_key,text)
-                if scores is None:
-                    scores = _score_message(message,plans,raw,raw_matcher,normalized,normalized_matcher,bodies)
-                    score_cache.put(cache_key,text,scores)
-                for key,count,embedded,owners in scores:
-                    plan,pattern = plans[key],plans[key]['pattern']
-                    if isinstance(pattern,_NumericPattern):
-                        for label,value in (('independentMatches',count),('independentMessages',bool(count)),
-                            ('embeddedMatches',embedded),('embeddedMessages',bool(embedded))):
-                            plan['counts'][label] += value
-                        for owner,value in owners:
-                            related = plan['related'].setdefault(owner,dict(word=owner,count=pattern.expressions[owner]['count'],
-                                embeddedMatches=0,embeddedMessages=0))
-                            related['embeddedMatches'] += value
-                            related['embeddedMessages'] += 1
-                        plan['total'] += embedded
-                    plan['total'] += count
-                    plan['messages'] += 1
-                    if mvid is None:
-                        plan['writer'].append(position,count)
-                    else:
-                        plan['writer'].append_resolved(position,count,mvid,body_id)
+            def score(message):
+                return _score_message(message, plans, raw, raw_matcher, normalized, normalized_matcher, bodies)
+
+            def notify(scanned):
+                _notify(progress, should_stop, 'evidence', scanned=scanned, total=len(source.messages))
+
+            if isinstance(source.messages, MessageSequence):
+                batch = ReviewBatch(store, plans, _count_scores, should_stop)
+                batch.run(lambda text, pure: score(_ReviewMessage(text, not pure, 0, 0, None,
+                    False, False, False, False)), notify)
+            else:
+                for position, message in enumerate(source.messages):
+                    if position % 256 == 0:
+                        notify(position)
+                    text = message.text or ''
+                    cache_key = (text, _is_pure_text(message))
+                    scores = score_cache.get(cache_key, text)
+                    if scores is None:
+                        scores = score(message)
+                        score_cache.put(cache_key, text, scores)
+                    _count_scores(plans, scores)
+                    for key, count, _, _ in scores:
+                        plans[key]['writer'].append(position, count)
             for plan in plans.values():
                 summary = dict(plan['counts'],exampleScope='independent-numeric',
                     relatedExpressions=sorted(plan['related'].values(),key=lambda row:(-row['embeddedMessages'],row['word']))) if isinstance(plan['pattern'],_NumericPattern) else {}
                 plan['writer'].finish(plan['total'],plan['messages'],summary)
+            if batch:
+                batch.prune()
         # The catalog is private and independently queryable, with exact source
         # signatures; a report becomes ready only after its catalog is complete.
         with store.connect() as db:
@@ -214,6 +219,8 @@ def build_review(snapshot,export,identity,*,should_stop=None,progress=None):
     except BaseException:
         for plan in plans.values():
             plan['writer'].abort()
+        if batch:
+            batch.prune()
         raise
     finally:
         from ..infra.performance import CURRENT

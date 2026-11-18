@@ -3,6 +3,8 @@ from pathlib import Path
 import json
 import sqlite3
 
+from .evidence import prune_match_groups
+
 
 def prune_evidence(path, data_root):
     path, data_root = Path(path), Path(data_root)
@@ -26,5 +28,6 @@ def prune_evidence(path, data_root):
         for table in ('report_pools','review_catalog','review_patterns','numeric_context','review_meta','review_query_pins','review_scope_pins'):
             db.execute(f'DELETE FROM {table} WHERE analysis_id NOT IN (SELECT analysis_id FROM live)')
         db.execute('DELETE FROM review_queries WHERE signature IS NULL OR signature NOT IN (SELECT signature FROM review_query_pins)')
+        prune_match_groups(db)
         db.execute('DELETE FROM review_rosters WHERE signature NOT IN (SELECT signature FROM review_scope_pins)')
     return removed

@@ -92,7 +92,7 @@ def test_projections_match_all_fields_and_calendar_aggregates(tmp_path, monkeypa
             assert plain(restored) == plain(reference)
             store.should_stop = lambda: True
             for method in (sequence.text_rows, sequence.sender_counts, sequence.calendar_rows,
-                           sequence.activity_rows, sequence.activity_counts):
+                               sequence.activity_rows, lambda: sequence.activity_summary(identity.key_of)):
                 with pytest.raises(InterruptedError):
                     next(method())
         finally:
