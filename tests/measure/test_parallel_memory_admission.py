@@ -13,13 +13,13 @@ def test_admission_reserves_running_peak_and_chooses_a_smaller_ready_branch():
     tasks, children = plan()
     commits = [200*_MIB, 80*_MIB, 80*_MIB]
     selected = _admit_task(['language_facts', 'messages'], children[1], children,
-        tasks, commits, 100*_MIB, budget=1700*_MIB)
+        tasks, commits, 100*_MIB, budget=1400*_MIB)
     assert selected == 'messages'
     children[1]['key'] = selected
     # Reserving this first dispatch must prevent a second dispatch from
     # spending the same free memory, even before its OS commit rises.
     assert _admit_task(['language_facts'], children[2], children,
-        tasks, commits, 100*_MIB, budget=1700*_MIB) is None
+        tasks, commits, 100*_MIB, budget=1400*_MIB) is None
 
 
 def test_idle_retained_memory_counts_even_when_it_exceeds_the_task_estimate():

@@ -416,6 +416,68 @@ class MessageSequence(Sequence):
         build = CURRENT_BUILD.get()
         return bool((self.should_stop and self.should_stop()) or (build and build[0].should_stop()))
 
+    def select_default_filter(self, signature, identity):
+        """Apply the default scope to frozen versions without decoding each row."""
+        from .codec import dumps
+        from dataclasses import asdict
+        from ..ingest.filters import detect_bots, FilterStats
+        from ..ingest.models import SenderRef
+        import json
+        import sqlite3
+
+        bots = detect_bots(self, identity)
+        bot_keys = {bot.key for bot in bots}
+        stats = FilterStats(bots=list(bots))
+        table = 'scoped_messages' if self.scope_column == 'scope_id' else 'dataset_messages'
+        original = 'd.source_ordinal' if self.scope_column == 'scope_id' else 'd.ordinal'
+        system = "(COALESCE(v.is_system,0) OR v.kind='system')"
+        recalled = 'COALESCE(v.is_recalled,0)'
+        bot = 'v.sender_id IN (SELECT id FROM filter_bots)' if bots else '0'
+        kept = f'NOT ({system} OR {recalled} OR {bot})'
+        source = f'FROM {table} d CROSS JOIN message_versions v ON v.mvid=d.mvid'
+        scope_filter = f'WHERE d.{self.scope_column}=?'
+        self._check_selection()
+        with Corpus(self.path) as store:
+            db = store.db
+            db.set_progress_handler(lambda: int(self._selection_stopped()), 4096)
+            try:
+                with db:
+                    if bots:
+                        db.execute('CREATE TEMP TABLE filter_bots(id INTEGER PRIMARY KEY)')
+                        db.executemany('INSERT INTO filter_bots VALUES(?)',
+                            ((sid,) for sid, raw in db.execute('SELECT sender_id,value FROM senders')
+                             if identity.key_of(SenderRef(**json.loads(raw))) in bot_keys))
+                    stats.total_input, stats.dropped_system, stats.dropped_recalled, stats.dropped_bot, stats.text_messages = db.execute(f'''
+                        SELECT count(*),count(*) FILTER(WHERE {system}),
+                        count(*) FILTER(WHERE NOT {system} AND {recalled}),
+                        count(*) FILTER(WHERE NOT {system} AND NOT {recalled} AND {bot}),
+                        count(*) FILTER(WHERE {kept} AND b.original_text<>'')
+                        {source} CROSS JOIN message_bodies b ON b.body_id=v.body_id {scope_filter}''',
+                        (self.scope_id,)).fetchone()
+                    stats.kept = stats.total_input-stats.dropped_system-stats.dropped_recalled-stats.dropped_bot
+                    stats.textless_kept = stats.kept-stats.text_messages
+                    cursor = db.execute('INSERT OR IGNORE INTO message_scopes(dataset_id,signature,metadata) VALUES(?,?,?)',
+                        (self.dataset.dataset_id, signature, dumps(asdict(stats))))
+                    if not cursor.rowcount:
+                        scope_id = db.execute('SELECT scope_id FROM message_scopes WHERE signature=?',
+                                             (signature,)).fetchone()[0]
+                    else:
+                        scope_id = cursor.lastrowid
+                        if stats.kept == stats.total_input:
+                            db.execute(f'''INSERT INTO scoped_messages SELECT ?,d.ordinal,{original},d.mvid
+                                FROM {table} d WHERE d.{self.scope_column}=? ORDER BY d.ordinal''', (scope_id,self.scope_id))
+                        else:
+                            db.execute(f'''INSERT INTO scoped_messages
+                                SELECT ?,row_number() OVER(ORDER BY d.ordinal)-1,{original},d.mvid
+                                {source} {scope_filter} AND {kept} ORDER BY d.ordinal''', (scope_id,self.scope_id))
+                    self._check_selection()
+            except sqlite3.OperationalError:
+                self._check_selection()
+                raise
+            finally:
+                db.set_progress_handler(None, 0)
+        return ScopedMessageSequence(self.path,self.dataset,scope_id), stats
+
     def select_range(self, signature, start_ms=0, end_ms=0):
         """Freeze an inclusive date range directly in SQLite, preserving indices.
 

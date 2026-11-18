@@ -12,6 +12,8 @@ from app.corpus.store import corpus_id, corpus_path
 from app.measure.artifacts import CURRENT_BUILD, ArtifactStore, close_readers
 from app.measure.context import InsightContext
 from app.measure.datasets.temporal import TemporalDataset
+from app.ingest.filters import apply_filters
+from app.ingest.identity import build_identity_index
 from tests.test_corpus import raw
 
 
@@ -23,6 +25,32 @@ def plain(value):
     if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
         return tuple(map(plain, value))
     return value
+
+
+@pytest.mark.parametrize('scoped', (False, True))
+def test_default_filter_matches_order_and_reason_precedence(tmp_path, scoped):
+    with Corpus(corpus_path(tmp_path, corpus_id('123','456')), account='123', group='456') as corpus:
+        records = [raw(n, 'BiliBili \u8fd4\u56de\u9519\u8bef\u4ee3\u7801') for n in range(1, 9)]
+        records += [dict(raw(n, '' if n % 2 else 'text'), senderUid='u_124', senderUin='124') for n in range(9, 14)]
+        corpus.ingest(records)
+        corpus.project()
+        sequence = MessageSequence(corpus.path, corpus.freeze(0,2**53,'filter parity'))
+        with corpus.db:
+            corpus.db.execute('''UPDATE message_versions SET is_system=1,is_recalled=1
+                WHERE mvid=(SELECT mvid FROM dataset_messages WHERE snapshot_id=? AND ordinal=0)''',
+                (sequence.snapshot_id,))
+            corpus.db.execute('''UPDATE message_versions SET is_recalled=1
+                WHERE mvid=(SELECT mvid FROM dataset_messages WHERE snapshot_id=? AND ordinal=1)''',
+                (sequence.snapshot_id,))
+        if scoped:
+            sequence = sequence.select('subset', lambda: (m for m in sequence if m.index != 8))
+        identity = build_identity_index(sequence)
+        expected, stats = apply_filters(tuple(sequence), identity)
+        actual, actual_stats = sequence.select_default_filter('default-filter', identity)
+        assert stats.dropped_system == stats.dropped_recalled == 1
+        assert stats.dropped_bot == 6
+        assert actual_stats == stats
+        assert list(actual) == expected
 
 
 @pytest.mark.parametrize('scoped', (False, True))

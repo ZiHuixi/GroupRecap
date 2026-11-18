@@ -72,7 +72,7 @@ def test_personal_best_uses_every_qualified_meme_candidate(tmp_path, monkeypatch
         from app.measure.datasets.culture import CultureDataset
         from app.measure.recipes import execute
         from app.declare.recipes import RECIPES
-        ctx.meme_facts = CultureDataset.build(ctx.memes, ctx.message_facts, 'meme')
+        ctx.meme_facts = CultureDataset.build(ctx.memes, sources['culture_messages'], 'meme')
         execute(RECIPES[item_id], ctx, writer)
         outputs, _ = writer.commit()
         assert len(outputs['main']['rows']) == 33
