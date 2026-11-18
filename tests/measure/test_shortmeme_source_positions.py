@@ -5,6 +5,7 @@ import pytest
 
 from app.measure.artifacts import ArtifactStore, CURRENT_BUILD, close_readers
 from app.measure.preprocess import Preprocessing
+from app.measure.toolkit.shortmeme import mine_short_memes
 
 
 @pytest.mark.parametrize('disk', (False, True))
@@ -20,18 +21,16 @@ def test_short_source_preserves_sparse_evidence_and_documents(tmp_path, monkeypa
             return iter(messages)
     rows = Messages()
     texts = ['合成文本'] * len(positions)
-    data = SimpleNamespace(messages=rows, texts=texts, keys=['p']*len(texts),
-                           links=[False]*len(texts), raw_tokens=[('合成', '文本')]*len(texts),
-                           segmenter=SimpleNamespace(known_words=set()))
-    evidence = {'合成': {0: ((0, 2),), 254: ((0, 2),), 599: ((0, 2),)},
-                '文本': {1: ((2, 4),), 254: ((2, 4),)}}
-    documents = {n: dict(text=texts[n], sender='p', ts=messages[positions[n]].timestamp_ms,
-                         message=n) for n in (0, 1, 254, 599)}
+    data = SimpleNamespace(messages=rows, texts=texts,
+                           keys=[f'p{n % 7}' for n in positions],
+                           links=[n % 23 == 0 for n in positions],
+                           raw_tokens=[('合成', '文本')]*len(texts),
+                           segmenter=SimpleNamespace(known_words={}))
     def mine(given_texts, tokens, keys, links, **kwargs):
         assert given_texts is texts
         assert list(kwargs['timestamps_per_text']) == [messages[n].timestamp_ms for n in positions]
         assert kwargs['options'].top_n == 0
-        return SimpleNamespace(_candidate_evidence=evidence, _source_documents=documents)
+        return mine_short_memes(given_texts, tokens, keys, links, **kwargs)
     monkeypatch.setattr('app.measure.preprocess.mine_short_memes', mine)
     store = ArtifactStore(tmp_path) if disk else None
     owner = SimpleNamespace(artifacts=store, stopped=lambda: False, filter_candidates=lambda x: x)
@@ -42,10 +41,16 @@ def test_short_source_preserves_sparse_evidence_and_documents(tmp_path, monkeypa
             store.save('short-result', result)
             close_readers()
             result, _ = ArtifactStore(tmp_path).load('short-result')
-        assert {name: dict(hits.items()) for name, hits in result._candidate_evidence.items()} == {
-            name: {positions[n]: spans for n, spans in hits.items()} for name, hits in evidence.items()}
+        assert list(result._candidate_evidence) == ['合成文本']
+        hits = result._candidate_evidence['合成文本']
+        assert sorted(hits) == positions
+        for hit in hits.values():
+            # The full match and the completions from both halves retain their
+            # separate evidence rows even when they share an original span.
+            assert list(hit) == [dict(text='合成文本', span=(0, 4), left='', right='')] * 3
         assert dict(result._source_documents.items()) == {
-            positions[n]: dict(row, message=positions[n]) for n, row in documents.items()}
+            n: dict(message=n, body=texts[i], sender=data.keys[i], link=data.links[i],
+                    ts=messages[n].timestamp_ms) for i, n in enumerate(positions)}
         assert rows.scans == 1
     finally:
         if token is not None:
