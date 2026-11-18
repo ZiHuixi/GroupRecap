@@ -5,6 +5,8 @@ from io import BytesIO
 from itertools import islice
 from types import MappingProxyType
 
+import pickle
+
 import zstandard
 
 from ..artifacts import ArtifactPickler, CURRENT_BUILD, IndexedMapping
@@ -14,17 +16,21 @@ from ...infra.performance import span
 
 
 class ShortDocuments:
-    def __init__(self, workspace, texts, senders, links, stamps):
+    def __init__(self, workspace, texts, senders, links, stamps, lexical=None):
         self.workspace = workspace
         self.texts, self.senders, self.links, self.stamps = texts, senders, links, stamps
         self.pending = []
         self.pending_bytes = 0
-        if workspace:
+        self.lexical = lexical
+        if lexical:
+            uri = lexical.path.resolve().as_uri() + '?mode=ro&immutable=1'
+            workspace.db.execute('ATTACH DATABASE ? AS lexical', (uri,))
+        elif workspace:
             workspace.db.execute('''CREATE TABLE short_documents(
                 doc INTEGER PRIMARY KEY,sender TEXT,linked INTEGER,body TEXT,ts INTEGER,source INTEGER)''')
 
     def append(self, index, sender, linked, body, stamp, source=None):
-        if self.workspace:
+        if self.workspace and self.lexical is None:
             self.pending.append((index, sender, bool(linked), body, stamp, index if source is None else source))
             self.pending_bytes += 256 + 4 * len(body)
             if len(self.pending) >= 4096 or self.pending_bytes >= 2 * 1024**2:
@@ -54,11 +60,40 @@ class ShortDocuments:
         while batch := list(islice(source, 256)):
             if CURRENT_BUILD.get()[0].should_stop():
                 raise InterruptedError()
-            rows = {row[0]: row for row in self.workspace.db.execute(
-                'SELECT doc,sender,linked,'+('body' if bodies else "''")+',ts FROM short_documents WHERE doc IN ('
-                + ','.join('?' for _ in batch)+')', batch)}
+            marks = ','.join('?' for _ in batch)
+            if self.lexical is not None:
+                select = 'SELECT d.doc-1,d.person,d.link,' + ('b.text' if bodies else "''") + ',d.ts'
+                tables = ' FROM lexical.documents d' + (
+                    ' CROSS JOIN lexical.bodies b ON b.id=d.body' if bodies else '')
+                result = self.workspace.db.execute(select + tables + f' WHERE d.doc IN ({marks})',
+                                                   [index + 1 for index in batch])
+            else:
+                select = 'SELECT doc,sender,linked,' + ('body' if bodies else "''") + ',ts'
+                result = self.workspace.db.execute(select + f' FROM short_documents WHERE doc IN ({marks})', batch)
+            rows = {row[0]: row for row in result}
             for index in batch:
                 yield rows[index]
+
+    def weighted_bodies(self, *, with_people=False):
+        """Yield exact message weights, link counts and first two source positions."""
+        db = self.workspace.db
+        if not any(name == 'lexical_tokens' for _, name, _ in db.execute('PRAGMA database_list')):
+            db.execute('ATTACH DATABASE ? AS lexical_tokens',
+                       (self.lexical.token_path.resolve().as_uri() + '?mode=ro&immutable=1',))
+        sql = '''SELECT b.id,b.text,t.bounded,b.n,b.links,b.first_doc-1,
+                  (SELECT d.doc-1 FROM lexical.documents d
+                   WHERE d.body=b.id AND d.doc>b.first_doc ORDER BY d.doc LIMIT 1)
+          FROM lexical.bodies b CROSS JOIN lexical_tokens.tokens t ON t.body=b.id ORDER BY b.first_doc'''
+        cursor = db.execute(sql)
+        try:
+            for ident, text, payload, count, links, first, second in cursor:
+                people = ()
+                if with_people:
+                    people = {person for person, in db.execute(
+                        'SELECT DISTINCT person FROM lexical.documents WHERE body=?', (ident,))}
+                yield ident, text, pickle.loads(payload), count, links, first, second, people
+        finally:
+            cursor.close()
 
     def family_rows(self, frames, variants, indices):
         """Read all spellings for a bounded document batch in one query."""
@@ -71,9 +106,14 @@ class ShortDocuments:
         source = iter(indices)
         while batch := list(islice(source, batch_size)):
             if self.workspace:
-                lookup = dict(self.workspace.db.execute(
-                    'SELECT doc,frame_group FROM short_frame_docs WHERE doc IN ('
-                    + ','.join('?' for _ in batch)+')', batch))
+                if self.lexical is not None:
+                    lookup = dict(self.workspace.db.execute(
+                        'SELECT doc-1,body FROM lexical.documents WHERE doc IN ('
+                        + ','.join('?' for _ in batch)+')', [index + 1 for index in batch]))
+                else:
+                    lookup = dict(self.workspace.db.execute(
+                        'SELECT doc,frame_group FROM short_frame_docs WHERE doc IN ('
+                        + ','.join('?' for _ in batch)+')', batch))
                 missing = tuple(group for group in dict.fromkeys(lookup.values()) if group not in recent)
                 found = {group: {} for group in missing}
                 if missing:
@@ -104,8 +144,9 @@ class ShortDocuments:
 
 class ShortFamilyFrames:
     """Store a frame template once for each group of identical token rows."""
-    def __init__(self, workspace):
+    def __init__(self, workspace, *, lexical=False):
         self.workspace = workspace
+        self.lexical = lexical
         self.memory = defaultdict(dict) if workspace is None else None
         self.owner_ids, self.spellings = {}, []
         self.pending = []
@@ -117,7 +158,8 @@ class ShortFamilyFrames:
                 frame_group INTEGER,owner INTEGER,left_token TEXT,right_token TEXT,width INTEGER,
                 PRIMARY KEY(frame_group,owner)) WITHOUT ROWID''')
             workspace.db.execute('CREATE INDEX short_frames_by_owner ON short_family_frames(owner,frame_group)')
-            workspace.db.execute('CREATE TABLE short_frame_docs(doc INTEGER PRIMARY KEY,frame_group INTEGER)')
+            if not lexical:
+                workspace.db.execute('CREATE TABLE short_frame_docs(doc INTEGER PRIMARY KEY,frame_group INTEGER)')
             workspace.db.execute('CREATE TABLE short_frame_totals(frame_group INTEGER PRIMARY KEY,n INTEGER,links INTEGER)')
 
     def project(self, owner, left, right, width):
@@ -147,12 +189,20 @@ class ShortFamilyFrames:
             if len(self.pending) + len(self.pending_frames) >= 4096:
                 self.flush()
 
+    def append_body(self, body, count, links, frames):
+        if frames:
+            self.pending_totals.append((body, count, links))
+            self.pending_frames.extend((body, owner, *value) for owner, value in frames)
+            if len(self.pending_frames) >= 4096:
+                self.flush()
+
     def flush(self):
         if not (self.pending or self.pending_frames):
             return
         self.workspace.db.executemany('INSERT INTO short_frame_totals VALUES(?,?,?)', self.pending_totals)
         self.workspace.db.executemany('INSERT INTO short_family_frames VALUES(?,?,?,?,?)', self.pending_frames)
-        self.workspace.db.executemany('INSERT INTO short_frame_docs VALUES(?,?)', self.pending)
+        if self.pending:
+            self.workspace.db.executemany('INSERT INTO short_frame_docs VALUES(?,?)', self.pending)
         self.pending_totals.clear()
         self.pending_frames.clear()
         self.pending.clear()
@@ -164,15 +214,17 @@ class ShortFamilyFrames:
 
     def finish(self):
         self.flush()
-        if self.workspace:
+        if self.workspace and not self.lexical:
             self.workspace.db.execute('CREATE INDEX short_docs_by_group ON short_frame_docs(frame_group,doc)')
 
     def indices(self, owner):
         if self.workspace is None:
             return self.memory[owner].keys()
-        return (doc for (doc,) in self.workspace.db.execute(
-            'SELECT d.doc FROM short_family_frames f CROSS JOIN short_frame_docs d '
-            'ON d.frame_group=f.frame_group WHERE f.owner=? ORDER BY d.doc', (self.owner_ids[owner],)))
+        sql = ('''SELECT d.doc-1 FROM short_family_frames f CROSS JOIN lexical.documents d
+                  ON d.body=f.frame_group WHERE f.owner=? ORDER BY d.doc''' if self.lexical else
+               '''SELECT d.doc FROM short_family_frames f CROSS JOIN short_frame_docs d
+                  ON d.frame_group=f.frame_group WHERE f.owner=? ORDER BY d.doc''')
+        return (doc for doc, in self.workspace.db.execute(sql, (self.owner_ids[owner],)))
 
 
     def family_counts(self, variants, occurrences):
@@ -209,8 +261,9 @@ def match_record(row):
 
 class ShortEvidence:
     """Encode match groups once, then copy only retained groups in SQLite."""
-    def __init__(self, workspace):
+    def __init__(self, workspace, *, grouped=False):
         self.workspace = workspace
+        self.grouped = grouped
         self.memory = {} if workspace is None else None
         self.pending = []
         self.pending_bytes = 0
@@ -285,20 +338,30 @@ class ShortEvidence:
                 owners = db.execute('''SELECT owner FROM kept_owners k
                     WHERE EXISTS (SELECT 1 FROM short_hits h WHERE h.owner=k.owner) ORDER BY owner''')
                 for namespace, (owner,) in enumerate(owners, 1):
-                    count = db.execute('''INSERT INTO sealed.positions
-                        SELECT ?,d.source,h.value FROM short_hits h
-                        CROSS JOIN short_documents d ON d.doc=h.doc WHERE h.owner=?''', (namespace, owner)).rowcount
+                    if self.grouped:
+                        sql = '''SELECT ?,d.position,h.value FROM short_hits h
+                            CROSS JOIN lexical.documents d ON d.body=h.doc WHERE h.owner=? ORDER BY d.position'''
+                    else:
+                        sql = '''SELECT ?,d.source,h.value FROM short_hits h
+                            CROSS JOIN short_documents d ON d.doc=h.doc WHERE h.owner=?'''
+                    count = db.execute('INSERT INTO sealed.positions ' + sql, (namespace, owner)).rowcount
                     db.execute('INSERT INTO sealed.namespaces VALUES(?,?)', (namespace, count))
                     namespaces.append((owner, namespace, count))
             with span('short', 'seal_documents'):
                 db.execute('''CREATE TABLE sealed.documents(doc INTEGER PRIMARY KEY,
                     message INTEGER,body TEXT,sender TEXT,ts INTEGER,linked INTEGER)''')
                 db.execute('CREATE TABLE sealed.info(key TEXT PRIMARY KEY,value INTEGER) WITHOUT ROWID')
-                count = db.execute('''INSERT INTO sealed.documents
-                    SELECT d.doc,d.source,d.body,d.sender,d.ts,d.linked FROM (
-                        SELECT DISTINCT h.doc FROM kept_owners k
-                        CROSS JOIN short_hits h ON h.owner=k.owner ORDER BY h.doc
-                    ) AS hits CROSS JOIN short_documents d ON d.doc=hits.doc''').rowcount
+                if self.grouped:
+                    sql = '''SELECT d.doc-1,d.position,b.text,d.person,d.ts,d.link FROM lexical.documents d
+                        CROSS JOIN lexical.bodies b ON b.id=d.body WHERE d.body IN (
+                            SELECT DISTINCT h.doc FROM kept_owners k CROSS JOIN short_hits h ON h.owner=k.owner
+                        ) ORDER BY d.doc'''
+                else:
+                    sql = '''SELECT d.doc,d.source,d.body,d.sender,d.ts,d.linked FROM (
+                            SELECT DISTINCT h.doc FROM kept_owners k
+                            CROSS JOIN short_hits h ON h.owner=k.owner ORDER BY h.doc
+                        ) AS hits CROSS JOIN short_documents d ON d.doc=hits.doc'''
+                count = db.execute('INSERT INTO sealed.documents ' + sql).rowcount
                 db.execute('CREATE UNIQUE INDEX sealed.document_message ON documents(message)')
                 db.execute("INSERT INTO sealed.info VALUES('linked',1),('length',?)", (count,))
         stat = target.stat()
@@ -310,8 +373,9 @@ class ShortEvidence:
 
 class ShortSupport:
     """Keep exact support positions in source order and derive distinct senders."""
-    def __init__(self, workspace):
+    def __init__(self, workspace, *, grouped=False):
         self.workspace = workspace
+        self.grouped = grouped
         self.memory = defaultdict(list) if workspace is None else None
         self.people = defaultdict(set) if workspace is None else None
         self.counts = Counter()
@@ -320,8 +384,8 @@ class ShortSupport:
             workspace.db.execute('''CREATE TABLE short_support(
                 owner TEXT,doc INTEGER,PRIMARY KEY(owner,doc)) WITHOUT ROWID''')
 
-    def add(self, owner, index, sender):
-        self.counts[owner] += 1
+    def add(self, owner, index, sender, weight=1):
+        self.counts[owner] += weight
         if self.workspace:
             self.pending.append((owner, index))
             if len(self.pending) >= 4096:
@@ -343,6 +407,10 @@ class ShortSupport:
     def people_count(self, owner):
         if self.workspace is None:
             return len(self.people.get(owner, ()))
+        if self.grouped:
+            return self.workspace.db.execute('''SELECT count(*) FROM (
+                SELECT DISTINCT d.person FROM short_support s CROSS JOIN lexical.documents d
+                ON d.body=s.doc WHERE s.owner=?)''', (owner,)).fetchone()[0]
         return self.workspace.db.execute('''SELECT count(*) FROM (
             SELECT DISTINCT d.sender FROM short_support s
             CROSS JOIN short_documents d ON d.doc=s.doc WHERE s.owner=?)''', (owner,)).fetchone()[0]
@@ -350,5 +418,7 @@ class ShortSupport:
     def indices(self, owner):
         if self.workspace is None:
             return iter(self.memory.get(owner, ()))
-        return (index for (index,) in self.workspace.db.execute(
-            'SELECT doc FROM short_support WHERE owner=? ORDER BY doc', (owner,)))
+        sql = ('SELECT d.doc-1 FROM short_support s CROSS JOIN lexical.documents d ON d.body=s.doc '
+               'WHERE s.owner=? ORDER BY d.doc' if self.grouped else
+               'SELECT doc FROM short_support WHERE owner=? ORDER BY doc')
+        return (index for (index,) in self.workspace.db.execute(sql, (owner,)))

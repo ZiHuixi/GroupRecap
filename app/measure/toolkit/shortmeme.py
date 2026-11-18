@@ -643,7 +643,7 @@ def _source_boundaries(text, tokens):
 
 @timed('short', 'independent_support')
 def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, opts,
-                         completions=None, evidence=None):
+                         completions=None, evidence=None, documents=None):
     """Recount shortlisted expressions after removing covered internal spans.
 
     Coverage is positional, not merely a substring relation: a separate use of
@@ -658,7 +658,8 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
     wanted.update(dict.fromkeys(completions, 1))
     max_width = max((len(phrase) for phrase in owners), default=1)
     workspace = SHORT_WORKSPACE.get()
-    support = ShortSupport(workspace)
+    grouped = documents is not None and documents.lexical is not None
+    support = ShortSupport(workspace, grouped=grouped)
     counts = defaultdict(Counter)
     frames = defaultdict(Counter)
     links, examples = Counter(), defaultdict(list)
@@ -666,19 +667,29 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
     independent_rows = _reuse_token_rows(lambda tokens: _independent_rows(
         tokens, opts, owners, completions, wanted, matcher, max_width))
     cached_boundaries = lru_cache(maxsize=8192)(_source_boundaries)
-    for index, (tokens, text, sender, linked) in enumerate(_checked_rows(
-            aligned_columns(tokens_per_text, texts, sender_keys, has_link))):
+    if grouped:
+        observations = ((body, tokens, text, None, weight, linked, first, second)
+                        for body, text, tokens, weight, linked, first, second, _ in documents.weighted_bodies())
+    else:
+        observations = ((index, tokens, text, sender, 1, int(bool(linked)), index, None)
+                        for index, (tokens, text, sender, linked) in enumerate(
+                            aligned_columns(tokens_per_text, texts, sender_keys, has_link)))
+    for index, tokens, text, sender, weight, linked, first, second in _checked_rows(observations):
         boundaries = None
         for owner, rows, spellings, frame in independent_rows(tokens):
-            support.add(owner, index, sender)
-            links[owner] += bool(linked)
-            if len(examples[owner]) < 2:
-                examples[owner].append(text[:80])
-            counts[owner].update(spellings)
-            frames[owner][frame] += 1
+            support.add(owner, index, sender, weight)
+            links[owner] += linked
+            bucket = examples[owner]
+            if len(bucket) < 2 or first < bucket[-1][0]:
+                observed = [(first, text[:80])]
+                if second is not None:
+                    observed.append((second, text[:80]))
+                bucket[:] = sorted((*bucket, *observed))[:2]
+            for spelling in spellings:
+                counts[owner][spelling] += weight
+            frames[owner][frame] += weight
             if evidence is not None:
-                # Frame offsets use a virtual one-character gap barrier. Map
-                # tokens back to actual source offsets before exporting them.
+                # Map the virtual token offsets onto the actual cleaned body.
                 if boundaries is None:
                     boundaries = (cached_boundaries(text, tuple(tokens)) if len(text) <= 96 and len(tokens) <= 12
                                   else _source_boundaries(text, tokens))
@@ -712,7 +723,7 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
         item.frame_share = share
         item.frame = "%s◇%s" % frame
         item.link_ratio = link_ratio
-        item.examples = list(dict.fromkeys(examples[item.text]))
+        item.examples = list(dict.fromkeys(example for _, example in examples[item.text]))
         item.variants = [{"text": text, "count": n} for text, n in sorted(
             counts[item.text].items(), key=lambda row: (-row[1], row[0]))]
         kept.append(item)
@@ -784,8 +795,16 @@ def mine_short_memes(
     links: Counter = Counter()
     samples = defaultdict(list)
     workspace = SHORT_WORKSPACE.get()
-    documents = ShortDocuments(workspace, texts, sender_keys, has_link, timestamps_per_text)
-    message_frames = ShortFamilyFrames(workspace)
+    from ..datasets.lexical_rows import LexicalRows
+    lexical = getattr(texts, 'rows', None)
+    if not (workspace and isinstance(lexical, LexicalRows) and lexical.token_path
+            and all(getattr(column, 'rows', None) is lexical and column.column == index
+                    for column, index in ((texts, 0), (sender_keys, 1), (has_link, 2),
+                                          (timestamps_per_text, 3), (source_indices, 4),
+                                          (tokens_per_text, 6)))):
+        lexical = None
+    documents = ShortDocuments(workspace, texts, sender_keys, has_link, timestamps_per_text, lexical)
+    message_frames = ShortFamilyFrames(workspace, lexical=lexical is not None)
 
     stamps = timestamps_per_text if timestamps_per_text is not None else repeat(0)
     source_index = source_indices.__getitem__ if source_indices is not None else int
@@ -804,11 +823,21 @@ def mine_short_memes(
         return rows
 
     ordinals = source_indices if source_indices is not None else count_from_zero()
-    frames_input = ((tokens, metadata) for tokens, *metadata in aligned_columns(
-        tokens_per_text, sender_keys, has_link, texts, stamps, ordinals))
-    observations = _frame_observations(frames_input, documents, bool(workspace))
-    for tokens, indices, people, linked_count, examples in _phase_rows('frames', observations):
-        count = len(indices)
+    if lexical is not None:
+        def frame_bodies():
+            for body, text, tokens, count, linked, first, second, people in documents.weighted_bodies(with_people=True):
+                examples = [(first, text[:80])]
+                if second is not None:
+                    examples.append((second, text[:80]))
+                yield tokens, body, count, people, linked, examples
+        observations = frame_bodies()
+    else:
+        frames_input = ((tokens, metadata) for tokens, *metadata in aligned_columns(
+            tokens_per_text, sender_keys, has_link, texts, stamps, ordinals))
+        observations = ((tokens, indices, len(indices), people, linked, examples)
+                        for tokens, indices, people, linked, examples
+                        in _frame_observations(frames_input, documents, bool(workspace)))
+    for tokens, indices, count, people, linked_count, examples in _phase_rows('frames', observations):
         family_frames = []
         for span_text, frame, family in first_frames(tokens):
             occ[span_text] += count
@@ -821,7 +850,10 @@ def mine_short_memes(
             bucket = samples[span_text]
             if len(bucket) < 2 or examples[0][0] < bucket[-1][0]:
                 bucket[:] = sorted((*bucket, *examples))[:2]
-        message_frames.append_group(indices, family_frames, linked_count)
+        if lexical is not None:
+            message_frames.append_body(indices, count, linked_count, family_frames)
+        else:
+            message_frames.append_group(indices, family_frames, linked_count)
     message_frames.finish()
     del first_frames, matcher, wanted, family_related
 
@@ -941,10 +973,10 @@ def mine_short_memes(
         if item.text in family_terms and family_terms[item.text] != item.text:
             continue
         unique_items.setdefault(item.text, item)
-    admitted_evidence = ShortEvidence(workspace)
+    admitted_evidence = ShortEvidence(workspace, grouped=lexical is not None)
     items, independent_support = _independent_support(
         list(unique_items.values()), tokens_per_text, sender_keys, has_link, texts, opts,
-        completions, admitted_evidence)
+        completions, admitted_evidence, documents)
     items.sort(key=lambda item: (-item.occ, -item.frame_share, item.text))
     total = len(items)
     if opts.top_n > 0:

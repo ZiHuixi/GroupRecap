@@ -39,7 +39,7 @@ def test_windowed_build_is_opt_in():
     assert "--console" not in args
 
 
-def test_build_cli_defaults_to_console(monkeypatch):
+def test_build_cli_defaults_to_console(tmp_path, monkeypatch):
     """命令行默认不传 --windowed；只有显式传了才走无控制台。"""
 
     seen: list[bool] = []
@@ -55,26 +55,27 @@ def test_build_cli_defaults_to_console(monkeypatch):
     monkeypatch.setattr(build, "dir_size", lambda _p: (0, 0))
     monkeypatch.setattr(build, "make_zip", lambda _v: Path("fake.zip"))
     monkeypatch.setattr(build, "version", lambda: "0.0.0")
-    monkeypatch.setattr(build, "ENTRY", build.ENTRY)
-    monkeypatch.setattr(build, "DIST", build.DIST)
-    monkeypatch.setattr(build, "BUILD", build.BUILD)
+    # This checks CLI flags without relying on a generated frontend bundle.
+    frontend = tmp_path / "web" / "dist"
+    frontend.mkdir(parents=True)
+    (frontend / "index.html").touch()
+    (tmp_path / "LICENSE").touch()
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    for name in ("NAPCAT_USAGE.md", "NAPCAT_INTEGRATION.md", "CORPUS-OPERATIONS.md"):
+        (docs / name).touch()
+    dist = tmp_path / "dist"
+    binary = dist / "GroupReport" / "GroupReport.exe"
+    binary.parent.mkdir(parents=True)
+    binary.touch()
+    monkeypatch.setattr(build, "ROOT", tmp_path)
+    monkeypatch.setattr(build, "DIST", dist)
+    monkeypatch.setattr(build, "BUILD", tmp_path / "build")
 
-    # 产物必须「存在」才能过 main() 的检查，用 tmp 目录骗过去
-    import tempfile
-
-    with tempfile.TemporaryDirectory() as tmp:
-        dist = Path(tmp) / "GroupReport"
-        dist.mkdir()
-        (dist / "GroupReport.exe").write_bytes(b"x")
-        monkeypatch.setattr(build, "DIST", Path(tmp))
-        monkeypatch.setattr(build, "BUILD", Path(tmp) / "build")
-
-        # --keep：main() 默认会先 rmtree(DIST)，那会把上面那个假 exe 一起删掉
-        build.main(["--no-zip", "--keep"])
-        assert seen == [False], "默认构建必须走带控制台那条"
-
-        build.main(["--no-zip", "--keep", "--windowed"])
-        assert seen == [False, True]
+    build.main(["--no-zip", "--keep"])
+    assert seen == [False]
+    build.main(["--no-zip", "--keep", "--windowed"])
+    assert seen == [False, True]
 
 
 def test_zip_excludes_used_deployment_data(tmp_path, monkeypatch):

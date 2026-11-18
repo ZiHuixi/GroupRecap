@@ -133,7 +133,7 @@ def project_text(messages, key_of):
         with seal_database(db, store, target):
             db.execute('''CREATE TABLE sealed.documents(
                 doc INTEGER PRIMARY KEY,body INTEGER,person TEXT,link INTEGER,ts INTEGER,position INTEGER)''')
-            db.execute('CREATE TABLE sealed.bodies(id INTEGER PRIMARY KEY,text TEXT,n INTEGER,first_doc INTEGER)')
+            db.execute('CREATE TABLE sealed.bodies(id INTEGER PRIMARY KEY,text TEXT,n INTEGER,first_doc INTEGER,links INTEGER)')
             db.execute('CREATE TABLE sealed.info(count INTEGER NOT NULL)')
             count = db.execute(f'''INSERT INTO sealed.documents(body,person,link,ts,position)
                 SELECT v.body_id,k.person,v.has_link,{TIMESTAMP_SQL},d.ordinal FROM corpus.{table} d
@@ -143,9 +143,10 @@ def project_text(messages, key_of):
                 CROSS JOIN lexical_senders k ON k.id=v.sender_id
                 WHERE d.{column}=? AND b.original_text<>'' ORDER BY d.ordinal''', (messages.scope_id,)).rowcount
             db.execute('''INSERT INTO sealed.bodies
-                SELECT g.body,strip_urls(b.original_text),g.n,g.first_doc
-                FROM (SELECT body,count(*) AS n,min(doc) AS first_doc FROM sealed.documents GROUP BY body) g
+                SELECT g.body,strip_urls(b.original_text),g.n,g.first_doc,g.links
+                FROM (SELECT body,count(*) AS n,min(doc) AS first_doc,sum(link) AS links FROM sealed.documents GROUP BY body) g
                 CROSS JOIN corpus.message_bodies b ON b.body_id=g.body''')
+            db.execute('CREATE INDEX sealed.documents_by_body ON documents(body,doc)')
             db.execute('INSERT INTO sealed.info VALUES(?)', (count,))
     return LexicalRows(target)
 
