@@ -33,6 +33,7 @@ from typing import Dict, List, Mapping, Optional, Sequence
 from app.measure.toolkit.segment import is_junk_token
 from ..datasets.frozen import freeze_pairs,freeze_positions
 from ...infra.performance import timed, span
+from .meme_storage import SHORT_WORKSPACE, external_short_working_sets
 from .short_storage import ShortDocuments, ShortPeople
 
 #: 数字串：两位以上连续数字。单个数字（「1」「2」这种楼层号/序号）不要。
@@ -47,16 +48,19 @@ LIGHT_SUFFIXES = (
 )
 
 
+def _checked_rows(rows):
+    from ..artifacts import CURRENT_BUILD
+    build = CURRENT_BUILD.get()
+    for index, row in enumerate(rows):
+        if index % 256 == 0 and build and build[0].should_stop():
+            raise InterruptedError()
+        yield row
+
+
 def _phase_rows(name, rows):
     """Include loop work in the phase while checking cancellation regularly."""
-    from ..artifacts import CURRENT_BUILD
     with span('short', name):
-        for index, row in enumerate(rows):
-            if index % 256 == 0:
-                build = CURRENT_BUILD.get()
-                if build and build[0].should_stop():
-                    raise InterruptedError()
-            yield row
+        yield from _checked_rows(rows)
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,6 +230,18 @@ class _FrameMatcher:
                             prefixes=self.prefixes, junk=self.junk)
 
 
+def _reuse_token_rows(project):
+    """Reuse immutable phase results without retaining long messages."""
+    cached = lru_cache(maxsize=32768)(project)
+
+    def rows(tokens):
+        if len(tokens) <= 16 and sum(map(len, tokens)) <= 256:
+            return cached(tuple(tokens))
+        return project(tokens)
+
+    return rows
+
+
 def _family_core(text: str) -> Optional[str]:
     """Strip one known light suffix while preserving a multi-character core."""
     for suffix in LIGHT_SUFFIXES:
@@ -238,27 +254,62 @@ def _family_core(text: str) -> Optional[str]:
     return None
 
 
-def _neighbor_chars(tokens, start, end, limit=4):
+@lru_cache(maxsize=2)
+def _neighbor_patterns(limit):
+    chars = r"[\u4e00-\u9fffA-Za-z0-9_]{1,%d}" % limit
+    return re.compile(chars + '$'), re.compile(chars)
+
+
+def _neighbor_chars(tokens, start, end, limit=4, *, junk=is_junk_token):
     """Bounded literal neighbors, without crossing punctuation or removed gaps."""
     left, right = "", ""
     for index in range(start - 1, -1, -1):
         token = tokens[index]
-        if is_junk_token(token):
+        if junk(token):
             break
         left = token + left
         if len(left) >= limit:
             break
     for index in range(end, len(tokens)):
         token = tokens[index]
-        if is_junk_token(token):
+        if junk(token):
             break
         right += token
         if len(right) >= limit:
             break
-    left_match = re.search(r"[\u4e00-\u9fffA-Za-z0-9_]{1,%d}$" % limit, left)
-    right_match = re.match(r"[\u4e00-\u9fffA-Za-z0-9_]{1,%d}" % limit, right)
+    left_pattern, right_pattern = _neighbor_patterns(limit)
+    left_match = left_pattern.search(left)
+    right_match = right_pattern.match(right)
     return (left_match.group() if left_match else "",
             right_match.group() if right_match else "")
+
+
+def _boundary_rows(tokens, matcher, variant_owner):
+    contexts = defaultdict(list)
+    accepted = defaultdict(list)
+    for variant, _l, _r, _width, start, end in sorted(
+            matcher(tokens, positions=True), key=lambda row: -row[3]):
+        phrase = variant_owner[variant]
+        if any(low <= start and end <= high for low, high in accepted[phrase]):
+            continue
+        accepted[phrase].append((start, end))
+        # One extra character distinguishes complete edges from truncation.
+        left, right = _neighbor_chars(tokens, start, end, limit=5, junk=matcher.junk)
+        contexts[phrase].append((left[::-1], right))
+    result = []
+    for phrase, rows in contexts.items():
+        # A bare use in the same message prevents extending that boundary.
+        common = []
+        for side in (0, 1):
+            shortest = min((row[side] for row in rows), key=len)
+            size = 0
+            for offset, char in enumerate(shortest):
+                if any(row[side][offset] != char for row in rows):
+                    break
+                size += 1
+            common.append(shortest[:size])
+        result.append((phrase, tuple(rows), tuple(common)))
+    return tuple(result)
 
 
 @timed('short', 'boundaries')
@@ -284,36 +335,16 @@ def _complete_boundaries(items, tokens_per_text, opts, known, *, sender_keys=Non
     keys = sender_keys if sender_keys is not None else repeat(None)
     flags = has_link if has_link is not None else repeat(None)
     matcher = _FrameMatcher(variant_owner, opts.max_span_tokens)
-    for tokens, sender, linked in zip(tokens_per_text,keys,flags):
-        contexts = defaultdict(list)
-        positions = matcher(tokens, positions=True)
-        accepted = defaultdict(list)
-        for variant, _l, _r, _width, start, end in sorted(positions, key=lambda row: -row[3]):
-            phrase = variant_owner[variant]
-            if any(low <= start and end <= high for low, high in accepted[phrase]):
-                continue
-            accepted[phrase].append((start, end))
-            # One extra character verifies that a four-character extension
-            # really closes the boundary rather than hiding truncation.
-            left, right = _neighbor_chars(tokens, start, end, limit=5)
-            contexts[phrase].append((left[::-1], right))
-        for phrase, rows in contexts.items():
-            message_contexts[phrase][tuple(rows)] += 1
-            # A bare use in the same message prevents extending that boundary.
-            common = []
-            for side in (0, 1):
-                shortest = min((row[side] for row in rows), key=len)
-                size = 0
-                for offset, char in enumerate(shortest):
-                    if any(row[side][offset] != char for row in rows):
-                        break
-                    size += 1
-                common.append(shortest[:size])
-            neighbors[phrase][tuple(common)] += 1
+    boundary_rows = _reuse_token_rows(lambda tokens: _boundary_rows(tokens, matcher, variant_owner))
+    for tokens, sender, linked in _checked_rows(zip(tokens_per_text, keys, flags)):
+        for phrase, rows, common in boundary_rows(tokens):
+            message_contexts[phrase][rows] += 1
+            neighbors[phrase][common] += 1
             if sender_keys is not None:
-                context_senders[phrase][tuple(common)].add(sender)
+                context_senders[phrase][common].add(sender)
             if has_link is not None:
-                context_links[phrase][tuple(common)] += bool(linked)
+                context_links[phrase][common] += bool(linked)
+    del boundary_rows
     completions = {}
     rejected = set()
     branches = []
@@ -430,7 +461,8 @@ def _expression_frames(tokens, opts, owners, completions, wanted=None, matcher=N
                 continue
             completed_low, completed_high = low, high
             completed_left, completed_right = left, right
-            before, after = _neighbor_chars(tokens, start, end)
+            before, after = _neighbor_chars(tokens, start, end,
+                                           junk=matcher.junk if matcher is not None else is_junk_token)
             if not before.endswith(prefix) or not after.startswith(suffix):
                 continue
             completed_low -= len(prefix)
@@ -460,6 +492,24 @@ def _expression_frames(tokens, opts, owners, completions, wanted=None, matcher=N
     return out
 
 
+def _independent_rows(tokens, opts, owners, completions, wanted, matcher, max_width):
+    matches = _expression_frames(tokens, opts, owners, completions, wanted, matcher)
+    surviving = defaultdict(list)
+    covering = defaultdict(list)
+    for row in sorted(matches, key=lambda row: -row[3]):
+        phrase, _left, _right, _span, start, end = row
+        owner = owners[phrase]
+        if any(other != owner and end <= high
+               for low in range(max(0, end - max_width), start + 1)
+               for high, other in covering.get(low, ())):
+            continue
+        surviving[owner].append(row)
+        covering[start].append((end, owner))
+    return tuple((owner, tuple(rows), frozenset(row[0] for row in rows),
+                  max(rows, key=lambda row: (row[3], len(row[0]), row[0]))[1:3])
+                 for owner, rows in surviving.items())
+
+
 @timed('short', 'independent_support')
 def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, opts,
                          completions=None, evidence=None):
@@ -482,29 +532,19 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
     frames = defaultdict(Counter)
     people, links, examples = ShortPeople(workspace), Counter(), defaultdict(list)
     matcher = _FrameMatcher(wanted, opts.max_span_tokens)
-    for index, (tokens,text,sender,linked) in enumerate(zip(tokens_per_text,texts,sender_keys,has_link)):
-        matches = _expression_frames(tokens, opts, owners, completions, wanted, matcher)
-        surviving = defaultdict(list)
-        covering = defaultdict(list)
-        for row in sorted(matches, key=lambda row: -row[3]):
-            phrase, _left, _right, _span, start, end = row
-            owner = owners[phrase]
-            if any(other != owner and end <= high
-                   for low in range(max(0, end - max_width), start + 1)
-                   for high, other in covering.get(low, ())):
-                continue
-            surviving[owner].append(row)
-            covering[start].append((end, owner))
+    independent_rows = _reuse_token_rows(lambda tokens: _independent_rows(
+        tokens, opts, owners, completions, wanted, matcher, max_width))
+    for index, (tokens, text, sender, linked) in enumerate(_checked_rows(
+            zip(tokens_per_text, texts, sender_keys, has_link))):
         boundaries = None
-        for owner, rows in surviving.items():
+        for owner, rows, spellings, frame in independent_rows(tokens):
             support[owner].append(index)
             people.add(owner, sender)
             links[owner] += bool(linked)
             if len(examples[owner]) < 2:
                 examples[owner].append(text[:80])
-            counts[owner].update({row[0] for row in rows})
-            chosen = max(rows, key=lambda row: (row[3], len(row[0]), row[0]))
-            frames[owner][chosen[1:3]] += 1
+            counts[owner].update(spellings)
+            frames[owner][frame] += 1
             if evidence is not None:
                 # Frame offsets use a virtual one-character gap barrier. Map
                 # tokens back to actual source offsets before exporting them.
@@ -529,6 +569,7 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
                         admitted.append(dict(text=phrase, span=(start, end), left=left, right=right))
                 if admitted:
                     evidence.setdefault(owner, {})[index] = admitted
+    del independent_rows
 
     kept = []
     for item in items:
@@ -554,9 +595,6 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
     return kept, support
 
 
-from .meme_storage import external_short_working_sets,SHORT_WORKSPACE
-
-
 @external_short_working_sets
 def mine_short_memes(
     texts: Sequence[str],
@@ -565,6 +603,7 @@ def mine_short_memes(
     has_link: Sequence[bool],
     *,
     timestamps_per_text: Optional[Sequence[int]] = None,
+    source_indices: Optional[Sequence[int]] = None,
     word_freq: Optional[Mapping[str, int]] = None,
     known_words: Optional[Mapping[str, int]] = None,
     options: Optional[ShortMemeOptions] = None,
@@ -577,6 +616,7 @@ def mine_short_memes(
 
     texts / tokens_per_text / sender_keys / has_link 必须等长且一一对应
     （都是「有正文的保留消息」，调用方在 pipeline 里一次建好）。
+    source_indices 将文本序号映射到包含无正文消息的保留序号，供证据查询使用。
 
     扫描上限由 max_span_tokens 限定；先按消息计数建立候选核，再累计框架。
     tokens 应保留标点和空白间隔屏障，不能传入已删除停用词后的序列来拼跨度。
@@ -591,6 +631,8 @@ def mine_short_memes(
         )
     if timestamps_per_text is not None and len(timestamps_per_text) != len(texts):
         raise ValueError("timestamps_per_text must align with texts")
+    if source_indices is not None and len(source_indices) != len(texts):
+        raise ValueError("source_indices must align with texts")
 
     wanted: Dict[str, int] = {
         word: freq
@@ -643,7 +685,7 @@ def mine_short_memes(
         documents.append(index, key, linked, text, stamp)
         link = bool(linked)
         seen = set()
-        for span_text, left, right, span in matcher(tokens):
+        for span_text, left, right, width in matcher(tokens):
             if span_text in seen:
                 continue
             seen.add(span_text)
@@ -651,7 +693,7 @@ def mine_short_memes(
             senders[span_text].add(key)
             frames[span_text][(left, right)] += 1
             if span_text in family_related:
-                message_frames[span_text][index] = (left, right, span)
+                message_frames[span_text][index] = (left, right, width)
             if link:
                 links[span_text] += 1
             bucket = samples[span_text]
@@ -799,6 +841,16 @@ def mine_short_memes(
             JOIN kept_owners k ON k.owner=n.owner WHERE n.space=? ORDER BY n.key''',(admitted_evidence.space,)))
     else:
         document_indices = {index for name in kept for index in admitted_evidence.get(name, ())}
+    source_index = source_indices.__getitem__ if source_indices is not None else int
+    with span('short', 'seal_positions'):
+        candidate_evidence = freeze_pairs(
+            (name, freeze_positions((source_index(index), rows) for index, rows in positions.items()))
+            for name, positions in admitted_evidence.items() if name in kept)
+    with span('short', 'seal_documents'):
+        source_documents = freeze_pairs(
+            (source, dict(message=source, body=body, sender=sender, ts=stamp, link=bool(linked)))
+            for index, sender, linked, body, stamp in documents.rows(document_indices)
+            for source in (source_index(index),))
     return ShortMemeResult(
         items=items,
         stats={
@@ -812,10 +864,8 @@ def mine_short_memes(
         candidate_usage=usage or {item.text: dict(Counter(
             sender for _index,sender,_link,_body,_stamp in documents.rows(independent_support[item.text], bodies=False))) for item in items},
         temporal_evidence=temporal,
-        _candidate_evidence=freeze_pairs((name,freeze_positions(positions.items())) for name,positions in admitted_evidence.items() if name in kept),
-        _source_documents=freeze_pairs((index,dict(message=index, body=body, sender=sender,
-                                      ts=stamp,link=bool(linked)))
-                           for index,sender,linked,body,stamp in documents.rows(document_indices)),
+        _candidate_evidence=candidate_evidence,
+        _source_documents=source_documents,
         _options=opts,
     )
 

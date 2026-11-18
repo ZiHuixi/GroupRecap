@@ -512,9 +512,8 @@ class Preprocessing:
     def short_memes(self, parents, values):
         data = parents["baseline_tokens"]
         keys,links,texts = data.keys,data.links,data.texts
-        # Only these integer columns need to survive mining. Read messages once
-        # and keep 16 bytes per text, avoiding a duplicate metadata database and
-        # millions of random compressed ordinal lookups during evidence sealing.
+        # Text columns omit empty/nontext messages. Map evidence to the shared
+        # retained message positions when the miner seals it.
         stamps,source_indices = array('q'),array('q')
         from ..corpus.projections import fact_rows
         for index,message in enumerate(fact_rows(data.messages, ('text', 'timestamp_ms'))):
@@ -529,17 +528,11 @@ class Preprocessing:
             keys,
             links,
             timestamps_per_text=stamps,
+            source_indices=source_indices,
             word_freq=None,
             known_words=data.segmenter.known_words,
             options=replace(options_for("shortmeme", ShortMemeOptions, values), top_n=0),
         )
-        # Text arrays omit empty/nontext messages; preserve the shared retained
-        # message position instead of guessing identity from sender/timestamp.
-        from .datasets.frozen import freeze_pairs,freeze_positions
-        result._candidate_evidence = freeze_pairs((name,freeze_positions((source_indices[index],rows)
-            for index,rows in evidence.items())) for name,evidence in result._candidate_evidence.items())
-        result._source_documents = freeze_pairs((source_indices[index],dict(row,message=source_indices[index]))
-            for index,row in result._source_documents.items())
         return self.filter_candidates(result)
 
     def numerics(self, parents, values):

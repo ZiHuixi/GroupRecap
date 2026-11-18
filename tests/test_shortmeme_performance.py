@@ -93,6 +93,19 @@ def test_cancelled_short_scan_resets_workspace_and_removes_scratch(tmp_path):
     assert not list(store.root.glob('*.tmp'))
 
 
+def test_repeated_tokens_keep_each_messages_real_source_offsets():
+    tokens = [('前文', '', '合成', '文本')] * 4
+    texts = ['前文 合成文本', '前文     合成文本'] * 2
+    result = mine_short_memes(texts, tokens, ['a', 'b', 'c', 'd'],
+        [False, True, False, False], word_freq={'合成文本': 4},
+        options=ShortMemeOptions(min_occ=1, min_freq=1, max_link_ratio=.5))
+    item, = result.items
+    assert (item.occ, item.senders, item.link_ratio) == (4, 4, .25)
+    evidence = result._candidate_evidence[item.text]
+    assert list(evidence) == [0, 1, 2, 3]
+    assert [rows[0]['span'] for rows in evidence.values()] == [(3, 7), (7, 11)] * 2
+
+
 def test_large_family_batches_all_spellings_and_preserves_duplicate_source_order(tmp_path):
     store = ArtifactStore(tmp_path/'derived')
     token = CURRENT_BUILD.set((store, 'short-large-family'))
