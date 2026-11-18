@@ -173,9 +173,13 @@ class Preprocessing:
 
     def culture_messages(self, parents, values):
         # Meme attribution shares URL cleaning, never word-specific corrections.
-        dataset = parents['message_facts']
-        return replace(dataset, rows=self.rows('culture-message-rows',((pid, ts, length, strip_urls(text), images)
-                                          for pid, ts, length, text, images in dataset.rows)))
+        from ..corpus.projections import fact_rows
+        messages = parents['messages'].kept
+        source = fact_rows(messages, ('sender', 'timestamp_ms', 'char_count', 'text', 'image_count'))
+        return self.rows('culture-message-rows', (
+            (self.identity.key_of(message.sender), message.timestamp_ms, message.char_count,
+             strip_urls(message.text), message.image_count)
+            for message in source))
 
     def word_messages(self, dataset):
         return replace(dataset, rows=self.rows('word-message-rows',((pid, ts, length, self.lexical_text(text), images)
@@ -252,6 +256,8 @@ class Preprocessing:
                 data['bots'] = [BotCandidate(**dict(row,reasons=tuple(row['reasons']))) for row in data['bots']]
                 stats = FilterStats(**data)
                 kept = ScopedMessageSequence(self.scoped.path,self.scoped.dataset,cached['scope_id'])
+            elif rules == FilterRules() and not cached:
+                kept,stats = self.scoped.select_default_filter(signature,self.identity)
             else:
                 kept,stats = apply_filters(self.scoped,self.identity,rules,
                     collector=lambda rows,stats:self.scoped.select(signature,lambda:rows,metadata=lambda:asdict(stats)))

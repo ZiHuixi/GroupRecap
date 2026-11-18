@@ -2,7 +2,7 @@
 SOURCE_DATA = [('numeric_facts', ('numerics', 'culture_messages'), ()),
  ('short_meme_facts', ('short_memes', 'culture_messages'), ()),
  ('meme_facts', ('memes', 'culture_messages', 'short_meme_facts'), ()),
- ('culture_messages', ('message_facts',), ()),
+ ('culture_messages', ('messages',), ()),
  ('member_facts', ('messages', 'relation_facts'), ()),
  ('report_facts', ('messages', 'resource_facts'), ()),
  ('event_facts', ('messages',), ()),

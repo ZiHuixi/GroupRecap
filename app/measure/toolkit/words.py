@@ -8,15 +8,9 @@ _reprocess_word_frequency 移植，保留全部质量闸门：
 * PMI 的 1-gram 概率必须来自**字符级频次**（不能用分词结果）
 * 合并的左半边必须 >= 2 字，右半边单字只允许句末语气词
 
-**关键性能修复**：原实现 _reprocess_word_frequency 用
-    if not any(t in joined for t in new_terms)
-在 2596 个新词 x 59131 条消息上耗时 6.028s。这里换成单条交替正则
-    re.compile("|".join(sorted(escape, key=len, reverse=True)))
-用 pat.search() 判断是否命中，实测 0.389s（15.5x），命中数完全一致。
-
-为什么交替正则等价：把所有 new_terms 按长度降序拼成 a|b|c，Python 的
-re 引擎是回溯式的，在最左位置会优先尝试更长的分支；而这里只需要
-「是否存在任一命中」，顺序不影响布尔结果。
+Reprocessing uses one literal matcher for the discovered vocabulary and
+reuses the result of merging identical short token rows. Each occurrence
+still contributes its own sender counts and original sample text.
 """
 
 from __future__ import annotations
@@ -26,10 +20,12 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from functools import lru_cache
+from itertools import repeat
 from typing import Counter as CounterType
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from app.measure.toolkit.segment import Segmenter, is_junk_token, split_sentences
+from .matching import PhraseMatcher
 from .word_keys import fold_counts, word_key, word_labels
 
 #: n-gram 上限。PMI 对 5 字以上几乎不可能通过，而每提高一档 n 的代价线性增长。
@@ -457,32 +453,33 @@ class WordMiner:
 
         new_terms = set(discovered) | set(merged)
         max_len = max((len(w) for w in new_terms), default=0)
-        pattern = _alternation(new_terms)
+        matches_term = PhraseMatcher(new_terms).contains if new_terms else None
         term_prefixes = frozenset(word[:end] for word in new_terms for end in range(1, len(word) + 1))
         blocked_pattern = re.compile(_alternation(blocked_words).pattern, re.IGNORECASE | re.ASCII) if blocked_words else None
         protected_words = frozenset(protected_words)
         hits = 0
 
-        for idx, words in enumerate(tokens_per_text):
-            text = texts[idx]
-            if not new_terms:
-                final_words: Sequence[str] = words
-            else:
-                # 关键优化：单条交替正则代替 any(t in joined for t in new_terms)。
-                # 实测 59131 条消息 / 2596 个新词：6.028s -> 0.389s。
-                if pattern.search(text) is None:
-                    final_words = words
-                else:
-                    hits += 1
-                    final_words = _greedy_merge(words, new_terms, max_len,
-                                                blocked_pattern=blocked_pattern,
-                                                protected_words=protected_words,
-                                                protected_token_indices=(protected_token_spans[idx]
-                                                                         if protected_token_spans is not None else ()),
-                                                token_spans=_align_token_spans(text, words),
-                                                term_prefixes=term_prefixes)
+        def reprocess(text, words, protected):
+            if not matches_term(text):
+                return False, words
+            return True, _greedy_merge(words, new_terms, max_len,
+                                       blocked_pattern=blocked_pattern,
+                                       protected_words=protected_words,
+                                       protected_token_indices=protected,
+                                       token_spans=_align_token_spans(text, words),
+                                       term_prefixes=term_prefixes)
 
-            sender_key = senders_per_text[idx] if senders_per_text is not None else ""
+        cached = lru_cache(maxsize=16384)(reprocess)
+        senders = senders_per_text if senders_per_text is not None else repeat("")
+        protection = protected_token_spans if protected_token_spans is not None else repeat(())
+        for text, words, sender_key, protected in zip(texts, tokens_per_text, senders, protection):
+            final_words = words
+            if matches_term is not None:
+                if not protected and len(text) <= 128 and len(words) <= 24:
+                    matched, final_words = cached(text, tuple(words), ())
+                else:
+                    matched, final_words = reprocess(text, words, protected)
+                hits += matched
             for word in final_words:
                 word = word.strip()
                 if not word:

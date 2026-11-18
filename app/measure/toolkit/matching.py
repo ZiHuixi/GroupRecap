@@ -50,3 +50,15 @@ class PhraseMatcher:
             node = self.edges[node].get(char, 0)
             for phrase in self.output[node]:
                 yield phrase, end-len(phrase), end
+
+    def contains(self, text):
+        """Return as soon as any literal matches."""
+        edges, fail, output = self.edges, self.fail, self.output
+        node = 0
+        for char in text:
+            while node and char not in edges[node]:
+                node = fail[node]
+            node = edges[node].get(char, 0)
+            if output[node]:
+                return True
+        return False

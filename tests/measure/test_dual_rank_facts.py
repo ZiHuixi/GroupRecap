@@ -42,7 +42,7 @@ def test_full_candidate_pool_and_repeated_chain_texts_are_preserved(tmp_path):
             ctx.numerics = NumericResult([NumericString(str(9000 + index), 100 - index, 2, 3, 0.25) for index in range(32)])
         writer = Emit(item, session.roster())
         if item_id == 'meme.numeric':
-            ctx.numeric_facts = CultureDataset.build(ctx.numerics, ctx.message_facts, 'numeric')
+            ctx.numeric_facts = CultureDataset.build(ctx.numerics, ctx.message_facts.rows, 'numeric')
         execute(RECIPES[item_id], ctx, writer)
         measures, _ = writer.commit()
         assert len(measures['main']['rows']) == 32

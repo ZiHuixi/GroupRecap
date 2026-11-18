@@ -37,7 +37,9 @@ _COST = {'memes': 125, 'short_memes': 130, 'word_freq': 75,
 # for the Windows Job's hard whole-tree limit. Include retained worker memory
 # in every decision; starting eight large sources together can exceed that cap.
 _MIB = 1024**2
-_PEAK = {'word_freq': 1100, 'word_pairs': 850, 'short_memes': 600,
+# The hot-word merge streams adjacency rows; reserve headroom for vocabulary
+# counters rather than the former corpus-wide sequence of Python lists.
+_PEAK = {'word_freq': 768, 'word_pairs': 850, 'short_memes': 600,
          'language_facts': 420, 'message_facts': 420, 'memes': 340,
          'language.cooccurrence': 420}
 

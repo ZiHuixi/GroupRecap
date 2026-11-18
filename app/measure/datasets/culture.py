@@ -305,7 +305,7 @@ class CultureDataset:
     _excluded_texts: tuple = ()
 
     @classmethod
-    def build(cls, mining, messages, mode, short=None):
+    def build(cls, mining, rows, mode, short=None):
         from .culture_groups import private_short_data, reconcile_expression_groups
         families = list(getattr(mining, 'family_records', ()))
         stats = dict(mining.stats or {})
@@ -315,7 +315,7 @@ class CultureDataset:
         if mode == "meme":
             candidates = [candidate_data(c) for c in mining.candidates]
             candidates, grouped_usage = _overlapping_shared_groups(
-                candidates, messages.rows, getattr(mining, 'candidate_usage', {}) or {},
+                candidates, rows, getattr(mining, 'candidate_usage', {}) or {},
                 getattr(mining, 'family_options', None))
             suppressed = [candidate_data(c) for c in mining.suppressed]
             verdicts = dict(Counter(row['verdict'] for row in candidates))
@@ -324,7 +324,7 @@ class CultureDataset:
             known = {row["text"] for row in candidates + suppressed}
             known.update(fragment["text"] for row in candidates if row.get("source") == "family"
                          for fragment in row.get("contains", ()))
-            known.update(_shared_short_aliases(candidates, short, messages.rows))
+            known.update(_shared_short_aliases(candidates, short, rows))
             for row in short.candidates if short else ():
                 if row["text"] not in known:
                     temporal = short_evidence.get(row["text"], _empty_short_evidence())
@@ -372,10 +372,10 @@ class CultureDataset:
             ]
             suppressed = []
             verdicts = {}
-        usage = {**_candidate_usage(mining, candidates, short, mode, messages.rows), **grouped_usage}
+        usage = {**_candidate_usage(mining, candidates, short, mode, rows), **grouped_usage}
         if mode == 'meme':
             candidates, usage, families, diagnostics = reconcile_expression_groups(
-                candidates, mining, short, messages.rows, usage, families)
+                candidates, mining, short, rows, usage, families)
             stats.update(diagnostics)
             stats['families'] = [{key: value for key, value in family.items() if not key.startswith('_')}
                                  for family in families]
@@ -387,7 +387,7 @@ class CultureDataset:
             freeze(suppressed),
             freeze(stats),
             freeze(verdicts),
-            messages.rows,
+            rows,
             freeze(usage),
             freeze([{k: v for k, v in row.items() if not k.startswith("_")}
                     for row in families]),
