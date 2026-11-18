@@ -26,7 +26,7 @@ from .engine import SourceGraph
 from .metrics import MetricStore
 from ..infra.performance import timed
 from .toolkit.chains import CollapseOptions, collapse_repeats
-from .toolkit.memes import MemeOptions, build_stage1, mine_memes_cached
+from .toolkit.memes import MemeOptions, build_stage1, mine_memes_cached, stage_row_charge
 from .toolkit.repeat import RepeatOptions, detect_repeats
 from .toolkit.segment import SegmentOptions, Segmenter, load_stopwords
 from .toolkit.text_clean import strip_urls
@@ -483,7 +483,7 @@ class Preprocessing:
 
     def memes(self, parents, values):
         segmenter = parents["baseline_segmenter"]
-        data = parents["baseline_tokens"]
+        messages = parents["messages"].kept
         options = options_for("memes", MemeOptions, values)
         from ..corpus.projections import fact_rows
         fields = ('sender', 'text', 'timestamp_ms')
@@ -495,12 +495,13 @@ class Preprocessing:
             # Mining scans these columns sequentially. Candidate support reads
             # compact working facts in batches, so documents need no per-row
             # compressed artifact or recursive freezing of every token.
-            rows = self.artifacts.rows(self.graph.building_signature,label,values,force=True)
+            rows = self.artifacts.rows(self.graph.building_signature,label,values,force=True,
+                                       row_charge=stage_row_charge)
             return ColumnSequence(rows,0),ColumnSequence(rows,1)
         stage = build_stage1(
-            fact_rows(data.messages, fields), key_of=self.identity.key_of, cut=segmenter.cut,
+            fact_rows(messages, fields), key_of=self.identity.key_of, cut=segmenter.cut,
             options=options,pair_factory=pair_factory if self.artifacts else None,
-            cleaned_texts=data.texts,
+            strip_input_urls=True,narrow=True,
         )
         return self.filter_candidates(mine_memes_cached(
             stage,

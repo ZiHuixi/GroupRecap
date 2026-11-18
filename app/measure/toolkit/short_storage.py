@@ -1,8 +1,8 @@
 """Bounded short-expression metadata and evidence storage."""
 from functools import lru_cache
+from collections import defaultdict
 from io import BytesIO
 from itertools import islice
-import pickle
 from types import MappingProxyType
 
 import zstandard
@@ -58,18 +58,67 @@ class ShortDocuments:
                     if CURRENT_BUILD.get()[0].should_stop():
                         raise InterruptedError()
                     owners = variants[start:start+128]
-                    for offset, (owner, index, value) in enumerate(self.workspace.db.execute(
-                        'SELECT owner,key,value FROM nested WHERE space=? AND owner IN ('
-                        + ','.join('?' for _ in owners)+') AND key IN ('
-                        + ','.join('?' for _ in batch)+')', (frames.space, *owners, *batch))):
+                    for offset, (owner, index, left, right, width) in enumerate(self.workspace.db.execute(
+                        'SELECT owner,doc,left_token,right_token,width FROM short_family_frames WHERE owner IN ('
+                        + ','.join('?' for _ in owners)+') AND doc IN ('
+                        + ','.join('?' for _ in batch)+')', (*map(frames.owner_ids.__getitem__, owners), *batch))):
                         if offset % 256 == 0 and CURRENT_BUILD.get()[0].should_stop():
                             raise InterruptedError()
-                        found.setdefault(index, {})[owner] = pickle.loads(value)
+                        found.setdefault(index, {})[frames.spellings[owner]] = (left, right, width)
             else:
-                found = {index: {text: frames[text][index] for text in variants
-                                 if index in frames[text]} for index in batch}
+                found = {index: {text: frames.memory[text][index] for text in variants
+                                 if index in frames.memory[text]} for index in batch}
             for row in self.rows(batch):
                 yield row, found[row[0]]
+
+
+class ShortFamilyFrames:
+    """Batch exact per-message family frames without per-hit pickles."""
+    def __init__(self, workspace):
+        self.workspace = workspace
+        self.memory = defaultdict(dict) if workspace is None else None
+        self.owner_ids, self.spellings = {}, []
+        self.pending = []
+        if workspace:
+            workspace.db.execute('''CREATE TABLE short_family_frames(
+                owner INTEGER,doc INTEGER,left_token TEXT,right_token TEXT,width INTEGER,
+                PRIMARY KEY(owner,doc)) WITHOUT ROWID''')
+
+    def project(self, owner, left, right, width):
+        if self.workspace is None:
+            return owner, (left, right, width)
+        owner_id = self.owner_ids.get(owner)
+        if owner_id is None:
+            owner_id = len(self.spellings)
+            self.spellings.append(owner)
+            self.owner_ids[owner] = owner_id
+        return owner_id, (left, right, width)
+
+    def append(self, index, frame):
+        owner, value = frame
+        if self.workspace is None:
+            self.memory[owner][index] = value
+        else:
+            self.pending.append((owner, index, *value))
+            if len(self.pending) >= 4096:
+                self.flush()
+
+    def flush(self):
+        if not self.pending:
+            return
+        self.workspace.db.executemany('INSERT INTO short_family_frames VALUES(?,?,?,?,?)', self.pending)
+        self.pending.clear()
+        self.workspace.db.commit()
+        store, _ = CURRENT_BUILD.get()
+        store.check_space()
+        if store.should_stop():
+            raise InterruptedError()
+
+    def indices(self, owner):
+        if self.workspace is None:
+            return self.memory[owner].keys()
+        return (doc for (doc,) in self.workspace.db.execute(
+            'SELECT doc FROM short_family_frames WHERE owner=? ORDER BY doc', (self.owner_ids[owner],)))
 
 
 def match_record(row):

@@ -26,7 +26,9 @@ def build(messages,key_of,*,rows_factory=tuple):
             forwards INTEGER,forward_messages INTEGER,forward_contained INTEGER,forward_unknown INTEGER,
             links INTEGER,reply_person TEXT,reply_seconds REAL,reply_ref INTEGER)''')
         ids = messages.id_positions()
+        longest, longest_by_person, end_ts, cached_bytes = None, {}, 0, 0
         def observations():
+            nonlocal longest, end_ts, cached_bytes
             batch = []
             source = fact_rows(messages, ('sender', 'timestamp_ms', 'char_count', 'text',
                 'image_count', 'reply_to', 'hour', 'sticker_count', 'face_count',
@@ -36,6 +38,21 @@ def build(messages,key_of,*,rows_factory=tuple):
                 row = (key_of(message.sender),message.timestamp_ms,message.char_count,
                        message.text,message.image_count)
                 pid,ts,n,text,images = row
+                if longest is None or n > longest[2]:
+                    longest = row
+                previous = longest_by_person.get(pid) if pid else None
+                if pid and (previous is None or n > previous[0]):
+                    if previous is not None:
+                        cached_bytes -= previous[3]
+                    size = 256 + 4 * len(text)
+                    # A group can contain many long posts. Keep only the
+                    # position for a winner whose payload exceeds the budget.
+                    if cached_bytes + size <= 16 * 1024**2:
+                        longest_by_person[pid] = n, index, row, size
+                        cached_bytes += size
+                    else:
+                        longest_by_person[pid] = n, index, None, 0
+                end_ts = ts
                 body = text.strip()
                 reply = message.reply_to
                 ref = ids.get(reply.message_id) if reply and reply.message_id else None
@@ -106,7 +123,6 @@ def build(messages,key_of,*,rows_factory=tuple):
         db.execute('''CREATE TABLE boundaries AS SELECT run,lead(start_ts) OVER(ORDER BY run) next_ts FROM
             (SELECT run,ts start_ts FROM runs GROUP BY run HAVING ordinal=min(ordinal))''')
         db.execute('CREATE UNIQUE INDEX boundary_number ON boundaries(run)')
-        end_ts = rows[-1][1] if rows else 0
         other_gaps = vectors(f'''SELECT r.person,CASE WHEN b.next_ts IS NULL
             THEN -({int(end_ts)}-r.ts)/1000.0-1 ELSE (b.next_ts-r.ts)/1000.0 END
             FROM runs r JOIN boundaries b ON b.run=r.run WHERE r.person IS NOT NULL
@@ -114,11 +130,8 @@ def build(messages,key_of,*,rows_factory=tuple):
         chances = mapping('person',where=personal+f' AND ordinal<{len(rows)-1}')
         texts = mapping('body',where="body<>''")
         personal_texts = mapping('person,body',where=personal,nested=True)
-        row = db.execute('SELECT ordinal FROM facts ORDER BY n DESC,ordinal LIMIT 1').fetchone()
-        longest = rows[row[0]] if row else None
-        personal_longest = freeze_pairs((pid,rows[index]) for pid,index in db.execute('''SELECT person,ordinal FROM
-            (SELECT person,ordinal,row_number() OVER(PARTITION BY person ORDER BY n DESC,ordinal) rank
-             FROM facts WHERE person IS NOT NULL) WHERE rank=1 ORDER BY person'''))
+        personal_longest = freeze_pairs((pid, row if row is not None else rows[index])
+            for pid, (_, index, row, _) in sorted(longest_by_person.items()))
         visual = mapping('person','sum(visual)',personal)
         second_people = freeze_pairs((second,frozenset(json.loads(people))) for second,people in
             db.execute('SELECT ts/1000,json_group_array(DISTINCT person) FROM facts WHERE person IS NOT NULL GROUP BY ts/1000 ORDER BY ts/1000'))

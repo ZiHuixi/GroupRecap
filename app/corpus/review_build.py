@@ -103,7 +103,7 @@ def _score_message(message,plans,raw,raw_matcher,normalized,normalized_matcher,b
             count = pattern.count(normalized_text)
         else:
             if urls is None:
-                urls = [(match.start(),match.end()) for match in URL_RE.finditer(text)]
+                urls = [(match.start(),match.end()) for match in URL_RE.finditer(text)] if ':' in text or '.' in text else []
             count = sum(1 for match in pattern.finditer(text)
                 if not any(match.start()<end and match.end()>start for start,end in urls))
         if count or embedded_count:
@@ -115,8 +115,8 @@ def _review_messages(messages):
     """Read only evidence matching inputs, retaining immutable source IDs."""
     if hasattr(messages,'_projected_rows'):
         columns = 'b.original_text AS text,v.mvid,v.body_id,' + ','.join('v.'+field for field in _REVIEW_FIELDS[1:])
-        for row in messages._projected_rows(columns):
-            yield _ReviewMessage(*(row[field] for field in _REVIEW_FIELDS)),row['mvid'],row['body_id']
+        for row in messages._projected_rows(columns, senders=False, headers=False):
+            yield _ReviewMessage(row[1], *row[4:]), row[2], row[3]
     else:
         for message in messages:
             yield message,None,None

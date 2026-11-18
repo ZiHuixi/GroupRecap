@@ -336,15 +336,18 @@ class MessageSequence(Sequence):
                 scope = store.db.execute('INSERT INTO message_scopes(dataset_id) VALUES(?)',(self.dataset.dataset_id,)).lastrowid
             try:
                 batch,position = [],0
-                for message in build():
-                    if position % 256 == 0:
-                        self._check_selection()
-                    batch.append((scope,position,message.index,self.snapshot_id,message.index))
-                    position += 1
-                    if len(batch) >= 256:
-                        self._save_selection(store, batch)
-                        batch.clear()
-                self._save_selection(store,batch)
+                with store.db:
+                    for message in build():
+                        if position % 256 == 0:
+                            self._check_selection()
+                        batch.append((position,message.index))
+                        position += 1
+                        if len(batch) >= 256:
+                            self._save_selection(store,scope,batch)
+                            batch.clear()
+                            if position % 8192 == 0:
+                                store.db.commit()
+                    self._save_selection(store,scope,batch)
                 self._check_selection()
                 with store.db:
                     # Concurrent identical builders can discard their staging.
@@ -361,20 +364,18 @@ class MessageSequence(Sequence):
                     store.db.execute('DELETE FROM message_scopes WHERE scope_id=? AND signature IS NULL',(scope,))
                 raise
 
-    @staticmethod
-    def _save_selection(store,batch):
+    def _save_selection(self,store,scope,batch):
         if batch:
             # One prepared statement per batch, rather than one indexed SELECT
             # and INSERT per retained message. Two parameters per row also fit
             # the conservative SQLite limit of 999 variables.
             rows = ','.join('(?,?)' for _ in batch)
-            values = [value for row in batch for value in (row[1], row[2])]
-            with store.db:
-                store.db.execute(f'''WITH selected(ordinal,source_ordinal) AS (VALUES {rows})
-                    INSERT INTO scoped_messages
-                    SELECT ?,s.ordinal,s.source_ordinal,d.mvid FROM selected s
-                    JOIN dataset_messages d ON d.snapshot_id=? AND d.ordinal=s.source_ordinal
-                    ORDER BY s.ordinal''', (*values,batch[0][0],batch[0][3]))
+            values = [value for row in batch for value in row]
+            store.db.execute(f'''WITH selected(ordinal,source_ordinal) AS (VALUES {rows})
+                INSERT INTO scoped_messages
+                SELECT ?,s.ordinal,s.source_ordinal,d.mvid FROM selected s
+                JOIN dataset_messages d ON d.snapshot_id=? AND d.ordinal=s.source_ordinal
+                ORDER BY s.ordinal''', (*values,scope,self.snapshot_id))
 
     def _check_selection(self):
         if self._selection_stopped():

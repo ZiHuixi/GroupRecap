@@ -17,4 +17,9 @@ URL_RE = re.compile(
 
 def strip_urls(text: str) -> str:
     """Remove actual URL spans, preserving ordinary words such as bilibili/source."""
-    return URL_RE.sub(" ", text or "")
+    if not text:
+        return ""
+    # Every supported spelling must have either a scheme colon or a dot.
+    if ':' not in text and '.' not in text:
+        return text
+    return URL_RE.sub(" ", text)

@@ -38,26 +38,35 @@ def test_paired_columns_use_one_underlying_iteration():
     assert rows.reads == 100
 
 
-def test_projected_stage_documents_preserve_cleaned_alignment_and_source_indices(tmp_path):
+def test_projected_stage_documents_preserve_cleaning_bounds_and_source_indices(tmp_path):
+    from dataclasses import replace
     from types import SimpleNamespace
-    from app.measure.toolkit.memes import build_stage1
+    from app.measure.toolkit.memes import build_stage1, stage_row_charge
+    from app.measure.toolkit.text_clean import strip_urls
     messages = [SimpleNamespace(text=text, sender=str(index), timestamp_ms=index,
                                 image_count=index == 2)
-                for index, text in enumerate(('原始聊天消息', '', '带图的消息正文', '最后的聊天消息'))]
-    cleaned = ['清理后第一条正文', '清理后图片正文', '清理后最后正文']
-    source = iter(cleaned)
-    expected = build_stage1((SimpleNamespace(**dict(vars(message), text=next(source)))
-                            if message.text else message for message in messages),
-                           key_of=str, cut=list)
+                for index, text in enumerate(('https://example.com一条聊天正文', '', '带图的消息正文',
+                                              '同上', 'https://example.com一条聊天正文', '不同长度的聊天正文'))]
+    options = MemeOptions(min_len=5, doc_cap=6)
+    expected = build_stage1((SimpleNamespace(**dict(vars(message), text=strip_urls(message.text)))
+                             for message in messages), key_of=str, cut=list)
     store = ArtifactStore(tmp_path)
     def pages(label, values):
-        rows = store.rows('projected', label, values, force=True)
+        rows = store.rows('projected', label, values, force=True, row_charge=stage_row_charge)
         return ColumnSequence(rows, 0), ColumnSequence(rows, 1)
-    actual = build_stage1(messages, key_of=str, cut=list, cleaned_texts=iter(cleaned), pair_factory=pages)
-    assert list(actual.docs) == expected.docs
-    assert list(actual.tokens) == expected.tokens
-    assert actual.messages == expected.messages == 4
-    assert [doc.source_index for doc in actual.docs] == [0, 3]
+    calls = []
+    def cut(text):
+        calls.append(text)
+        return list(text)
+    actual = build_stage1(messages, key_of=str, cut=cut, options=options, strip_input_urls=True,
+                          narrow=True, pair_factory=pages)
+    assert list(paired_columns(*actual.narrow(options))) == list(paired_columns(*expected.narrow(options)))
+    assert actual.messages == expected.messages == 6
+    assert [doc.source_index for doc in actual.docs] == [0, 4]
+    assert list(doc.sender for doc in actual.docs) == ['0', '4']
+    assert calls == ['一条聊天正文']
+    with pytest.raises(ValueError, match='different length bounds'):
+        actual.narrow(replace(options, doc_cap=7))
 
 
 def test_weighted_scan_cancellation_removes_scratch(tmp_path):
