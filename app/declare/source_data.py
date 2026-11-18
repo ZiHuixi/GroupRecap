@@ -1,7 +1,8 @@
 """Explicit preprocessing dependencies; word corrections never feed meme discovery."""
-SOURCE_DATA = [('numeric_facts', ('numerics', 'message_facts'), ()),
- ('short_meme_facts', ('short_memes', 'message_facts'), ()),
- ('meme_facts', ('memes', 'message_facts', 'short_meme_facts'), ()),
+SOURCE_DATA = [('numeric_facts', ('numerics', 'culture_messages'), ()),
+ ('short_meme_facts', ('short_memes', 'culture_messages'), ()),
+ ('meme_facts', ('memes', 'culture_messages', 'short_meme_facts'), ()),
+ ('culture_messages', ('message_facts',), ()),
  ('member_facts', ('messages', 'relation_facts'), ()),
  ('report_facts', ('messages', 'resource_facts'), ()),
  ('event_facts', ('messages',), ()),

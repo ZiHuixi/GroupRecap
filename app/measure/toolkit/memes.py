@@ -494,20 +494,29 @@ def build_stage1(
 
 
 @timed('long', 'whole_messages')
-def _stage_a1(docs: Sequence[_Doc], opt: MemeOptions) -> Dict[str, List[Tuple[str, int]]]:
+def _stage_a1(docs: Sequence[_Doc], opt: MemeOptions):
     """整句聚类：归一化后完全相同、且出现次数达标的整条消息。
 
     这一层抓的是「一字不差的复读」——群梗里最硬的那一类（「我去不早说」）。
     """
-    clusters: Dict[str, List[Tuple[str, int]]] = defaultdict(list)
+    counts: Counter[str] = Counter()
+    senders: dict[str, str | set[str]] = {}
     for doc in docs:
-        clusters[doc.norm].append((doc.sender, doc.ts))
-    from ..datasets.frozen import freeze_pairs
-    return freeze_pairs((k, v) for k, v in clusters.items() if len(v) >= opt.min_count)
+        text = doc.norm
+        counts[text] += 1
+        if len(text) < opt.persona_min_len:
+            continue
+        previous = senders.setdefault(text, doc.sender)
+        if isinstance(previous, set):
+            previous.add(doc.sender)
+        elif previous != doc.sender:
+            senders[text] = {previous, doc.sender}
+    qualified = {text: count for text, count in counts.items() if count >= opt.min_count}
+    return qualified, _persona_tails(qualified, senders, opt), counts
 
 
 def _persona_tails(
-    a1: Dict[str, List[Tuple[str, int]]], opt: MemeOptions
+    a1: Dict[str, int], by_body: dict[str, str | set[str]], opt: MemeOptions
 ) -> Dict[str, Dict[str, int]]:
     """找出「群体说话风格」的句尾字（实测只有「喵」达标：20 簇 / 57 人）。
 
@@ -520,13 +529,17 @@ def _persona_tails(
     tails: Dict[str, Dict[str, object]] = defaultdict(
         lambda: {"clusters": 0, "senders": set(), "messages": 0}
     )
-    for key, hits in a1.items():
+    for key, count in a1.items():
         if len(key) < opt.persona_min_len:
             continue
         entry = tails[key[-1]]
         entry["clusters"] += 1
-        entry["senders"] |= {sender for sender, _ in hits}
-        entry["messages"] += len(hits)
+        senders = by_body[key]
+        if isinstance(senders, set):
+            entry["senders"].update(senders)
+        else:
+            entry["senders"].add(senders)
+        entry["messages"] += count
     out: Dict[str, Dict[str, int]] = {}
     for char, entry in tails.items():
         senders = entry["senders"]
@@ -543,7 +556,7 @@ def _persona_tails(
 
 
 def _copypasta_families(
-    a1: Dict[str, List[Tuple[str, int]]], opt: MemeOptions
+    a1: Dict[str, int], opt: MemeOptions
 ) -> Dict[str, List[str]]:
     """长句之间共享 12-gram 即算同一 copypasta 家族（同一个人格模板的不同改写）。"""
     keys = [k for k in a1 if len(k) >= opt.copy_len]
@@ -1208,12 +1221,12 @@ def _run_stage2(
     tokenized_all = _TokenDocs(tokenized_all,docs)
     from ..progress import report
     report('长梗：统计整句复读')
-    a1 = _stage_a1(docs, opt)
-    persona = _persona_tails(a1, opt)
+    a1, persona, body_counts = _stage_a1(docs, opt)
     families = _copypasta_families(a1, opt)
     report('长梗：识别表达家族')
     with span('long', 'families'):
-        family_documents = build_families(docs)
+        family_documents = build_families(docs, counts=body_counts)
+    del body_counts
     family_candidates = {family["id"]: candidate for family in family_documents
                          if (candidate := _family_candidate(family, opt, fmt)) is not None}
     token_doc_freq: Counter = Counter()
@@ -1221,7 +1234,7 @@ def _run_stage2(
 
     candidates: Dict[str, int] = {}
     for text in sorted(set(a1) | set(a2)):
-        count = max(len(a1.get(text, ())), a2.get(text, 0))
+        count = max(a1.get(text, 0), a2.get(text, 0))
         if count < opt.min_count or not cjk_ratio_ok(text, opt.min_cjk_ratio):
             continue
         if len(set(text)) <= 2:

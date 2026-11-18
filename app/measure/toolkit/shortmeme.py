@@ -643,7 +643,9 @@ def mine_short_memes(
     if word_freq is None:
         spans = Counter()
         junk = lru_cache(maxsize=16384)(is_junk_token)
-        for tokens in _phase_rows('candidate_spans', tokens_per_text):
+
+        @_reuse_token_rows
+        def document_spans(tokens):
             seen = set()
             barriers = [junk(token) for token in tokens]
             for start in range(len(tokens)):
@@ -655,7 +657,10 @@ def mine_short_memes(
                     # Every admitted token already contains a meaningful
                     # character or emoji; concatenation cannot become junk.
                     seen.add(phrase)
-            spans.update(seen)
+            return tuple(seen)
+
+        for tokens in _phase_rows('candidate_spans', tokens_per_text):
+            spans.update(document_spans(tokens))
         family_pairs = {
             (core, text) for text, count in spans.items()
             if count >= 2 and (core := _family_core(text)) in spans and spans[core] >= 2
@@ -663,7 +668,7 @@ def mine_short_memes(
         family_members = {text for pair in family_pairs for text in pair}
         wanted = {text: count for text, count in spans.items()
                   if count >= opts.min_freq or text in family_members}
-        del spans, family_pairs, family_members, junk
+        del spans, family_pairs, family_members, junk, document_spans
 
     vocabulary = len(wanted)
     family_related = {member for text in wanted if (core := _family_core(text)) in wanted

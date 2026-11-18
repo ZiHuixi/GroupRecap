@@ -115,6 +115,7 @@ class Preprocessing:
                 "numeric_facts": self.numeric_facts,
                 "short_meme_facts": self.short_meme_facts,
                 "meme_facts": self.meme_facts,
+                "culture_messages": self.culture_messages,
                 "member_facts": self.member_facts,
                 "report_facts": self.report_facts,
                 "event_facts": self.event_facts,
@@ -170,8 +171,9 @@ class Preprocessing:
             cleaned = self._merge_pattern.sub(lambda match: self._lexical_merges[word_key(match.group())], cleaned)
         return cleaned
 
-    def culture_messages(self, dataset):
+    def culture_messages(self, parents, values):
         # Meme attribution shares URL cleaning, never word-specific corrections.
+        dataset = parents['message_facts']
         return replace(dataset, rows=self.rows('culture-message-rows',((pid, ts, length, strip_urls(text), images)
                                           for pid, ts, length, text, images in dataset.rows)))
 
@@ -284,17 +286,17 @@ class Preprocessing:
     def meme_facts(self, parents, values):
         from .datasets.culture import CultureDataset
 
-        return CultureDataset.build(parents["memes"], self.culture_messages(parents["message_facts"]), "meme", parents["short_meme_facts"])
+        return CultureDataset.build(parents["memes"], parents["culture_messages"], "meme", parents["short_meme_facts"])
 
     def short_meme_facts(self, parents, values):
         from .datasets.culture import CultureDataset
 
-        return CultureDataset.build(parents["short_memes"], self.culture_messages(parents["message_facts"]), "short")
+        return CultureDataset.build(parents["short_memes"], parents["culture_messages"], "short")
 
     def numeric_facts(self, parents, values):
         from .datasets.culture import CultureDataset
 
-        return CultureDataset.build(parents["numerics"], self.culture_messages(parents["message_facts"]), "numeric")
+        return CultureDataset.build(parents["numerics"], parents["culture_messages"], "numeric")
 
     def language_facts(self, parents, values):
         return LanguageDataset.build(parents["tokens"].messages, self.identity, parents["tokens"])
