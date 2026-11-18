@@ -33,7 +33,7 @@ from typing import Dict, List, Mapping, Optional, Sequence
 from app.measure.toolkit.segment import is_junk_token
 from ...infra.performance import timed, span
 from .meme_storage import SHORT_WORKSPACE, external_short_working_sets
-from .short_storage import ShortDocuments, ShortEvidence, ShortPeople
+from .short_storage import ShortDocuments, ShortEvidence, ShortFamilyFrames, ShortPeople
 
 #: 数字串：两位以上连续数字。单个数字（「1」「2」这种楼层号/序号）不要。
 NUMERIC_RE = re.compile(r"[0-9]{2,}")
@@ -664,10 +664,8 @@ def mine_short_memes(
         del spans, family_pairs, family_members, junk
 
     vocabulary = len(wanted)
-    possible_cores = {_family_core(text) for text in wanted}
-    family_related = {text for text in wanted
-                      if _family_core(text) is not None or text in possible_cores}
-    del possible_cores
+    family_related = {member for text in wanted if (core := _family_core(text)) in wanted
+                      for member in (text, core)}
 
     occ: Counter = Counter()
     senders: Dict[str, set] = defaultdict(set)
@@ -676,31 +674,41 @@ def mine_short_memes(
     samples: Dict[str, List[str]] = defaultdict(list)
     workspace = SHORT_WORKSPACE.get()
     documents = ShortDocuments(workspace, texts, sender_keys, has_link, timestamps_per_text)
-    message_frames = workspace.table() if workspace else defaultdict(dict)
+    message_frames = ShortFamilyFrames(workspace)
 
     stamps = timestamps_per_text if timestamps_per_text is not None else repeat(0)
     source_index = source_indices.__getitem__ if source_indices is not None else int
     matcher = _FrameMatcher(wanted, opts.max_span_tokens)
+
+    @_reuse_token_rows
+    def first_frames(tokens):
+        seen = set()
+        rows = []
+        for text, left, right, width in matcher(tokens):
+            if text in seen:
+                continue
+            seen.add(text)
+            family = message_frames.project(text, left, right, width) if text in family_related else None
+            rows.append((text, (left, right), family))
+        return rows
+
     for index, (tokens,key,linked,text,stamp) in enumerate(_phase_rows('frames', zip(tokens_per_text,sender_keys,has_link,texts,stamps))):
         if workspace:
             documents.append(index, key, linked, text, stamp, source_index(index))
         link = bool(linked)
-        seen = set()
-        for span_text, left, right, width in matcher(tokens):
-            if span_text in seen:
-                continue
-            seen.add(span_text)
+        for span_text, frame, family in first_frames(tokens):
             occ[span_text] += 1
             senders[span_text].add(key)
-            frames[span_text][(left, right)] += 1
-            if span_text in family_related:
-                message_frames[span_text][index] = (left, right, width)
+            frames[span_text][frame] += 1
+            if family is not None:
+                message_frames.append(index, family)
             if link:
                 links[span_text] += 1
             bucket = samples[span_text]
             if len(bucket) < 2:
                 bucket.append(text[:80])
-    del matcher, wanted, family_related
+    message_frames.flush()
+    del first_frames, matcher, wanted, family_related
 
     # Aggregate light suffix variants from per-message evidence before applying
     # frequency, sender, and frame gates. Each message contributes at most once
@@ -728,7 +736,7 @@ def mine_short_memes(
             continue
         group_frames = Counter()
         is_family = len(variants) > 1
-        matched_indices = (set().union(*(message_frames[text].keys() for text in variants))
+        matched_indices = (set().union(*(message_frames.indices(text) for text in variants))
                            if is_family else set())
         if is_family:
             count = len(matched_indices)

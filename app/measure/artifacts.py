@@ -611,7 +611,7 @@ class ArtifactStore:
     def key(self,*parts):
         return sha256(json.dumps([FORMAT,*parts],sort_keys=True,ensure_ascii=True).encode()).hexdigest()
 
-    def rows(self,signature,label,values,*,force=False):
+    def rows(self,signature,label,values,*,force=False,row_charge=_row_charge):
         target = self.root / (self.key(signature,label)+'.rows.sqlite3')
         if target.exists() and not force:
             return PagedSequence(target)
@@ -620,7 +620,11 @@ class ArtifactStore:
         try:
             db = sqlite3.connect(temporary)
             try:
+                # Readers only open the sealed file. An interrupted build is
+                # disposable and does not need a journal or fsync on every page.
+                db.executescript('PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;')
                 db.executescript('CREATE TABLE info(key TEXT PRIMARY KEY,value TEXT); CREATE TABLE pages(first INTEGER PRIMARY KEY,count INTEGER,payload BLOB,raw_bytes INTEGER,digest BLOB);')
+                compressor = zstandard.ZstdCompressor(level=3)
                 batch,size,count = [],0,0
                 def flush():
                     nonlocal count,batch,size
@@ -629,7 +633,7 @@ class ArtifactStore:
                     buffer = io.BytesIO()
                     ArtifactPickler(buffer,self.root).dump(batch)
                     raw = buffer.getvalue()
-                    db.execute('INSERT INTO pages VALUES(?,?,?,?,?)',(count,len(batch),zstandard.ZstdCompressor(level=3).compress(raw),len(raw),sha256(raw).digest()))
+                    db.execute('INSERT INTO pages VALUES(?,?,?,?,?)',(count,len(batch),compressor.compress(raw),len(raw),sha256(raw).digest()))
                     count += len(batch)
                     batch,size = [],0
                     db.commit()
@@ -638,7 +642,7 @@ class ArtifactStore:
                     if self.should_stop():
                         raise InterruptedError()
                     batch.append(value)
-                    charge = _row_charge(value)
+                    charge = row_charge(value)
                     if charge is None:
                         buffer = io.BytesIO()
                         ArtifactPickler(buffer,self.root).dump(value)

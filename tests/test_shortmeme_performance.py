@@ -8,7 +8,7 @@ import pytest
 
 from app.measure.artifacts import ArtifactStore, CURRENT_BUILD, close_readers
 from app.measure.toolkit.meme_storage import SHORT_WORKSPACE, Workspace
-from app.measure.toolkit.short_storage import ShortDocuments
+from app.measure.toolkit.short_storage import ShortDocuments, ShortFamilyFrames
 from app.measure.toolkit.shortmeme import ShortMemeOptions, mine_short_memes
 
 
@@ -113,13 +113,14 @@ def test_large_family_batches_all_spellings_and_preserves_duplicate_source_order
         with sqlite3.connect(':memory:') as db:
             db.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 999)
             workspace = Workspace(db)
-            frames = workspace.table()
+            frames = ShortFamilyFrames(workspace)
             variants = [f'variant-{index}' for index in range(1100)]
             documents = ShortDocuments(workspace, None, None, None, None)
             for index in range(3):
                 documents.append(index, f'member-{index}', False, f'body-{index}', index)
                 for variant in variants:
-                    frames[variant][index] = ('left', 'right', index)
+                    frames.append(index, frames.project(variant, 'left', 'right', index))
+            frames.flush()
             rows = list(documents.family_rows(frames, variants, [2, 0, 2, 1]))
             assert [row[0][0] for row in rows] == [2, 0, 2, 1]
             for metadata, observed in rows:

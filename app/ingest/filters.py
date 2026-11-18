@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 from .identity import IdentityIndex
@@ -195,12 +196,14 @@ def detect_bots(
     counts: Dict[str, int] = {}
     template_hits: Dict[str, int] = {}
     from ..corpus.projections import fact_rows
+    cached_template_hit = lru_cache(maxsize=32768)(_template_hit)
     for message in fact_rows(messages, ('sender', 'text')):
         key = identity.key_of(message.sender)
         if key not in identity.senders:
             continue
         counts[key] = counts.get(key, 0) + 1
-        if _template_hit(message.text):
+        text = message.text
+        if (cached_template_hit(text) if len(text or '') <= 128 else _template_hit(text)):
             template_hits[key] = template_hits.get(key, 0) + 1
 
     found: List[BotCandidate] = []

@@ -26,10 +26,11 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
-from collections import Counter, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 from ...infra.performance import timed, span
+from ..artifacts import _row_charge
 
 from .text_clean import strip_urls
 from .meme_families import MAX_BODY_LEN, build_families, union_records, family_occurrences
@@ -62,7 +63,8 @@ GAME_INVITE_RE = re.compile(r"邀请你加入.{0,12}(绝境|险境|模拟)|返�
 
 def clean_text(text: str) -> str:
     """剥 URL 与长 ASCII 串，为归一化做准备（不改动中文正文）。"""
-    return ASCII_RUN_RE.sub(" ", strip_urls(text))
+    text = strip_urls(text)
+    return ASCII_RUN_RE.sub(" ", text) if len(text) >= 12 else text
 
 
 def normalize_text(text: str) -> str:
@@ -292,6 +294,12 @@ class _Doc:
     source_index: Optional[int] = None
 
 
+def stage_row_charge(row):
+    doc, tokens = row
+    charge = _row_charge((doc.norm, doc.sender, doc.ts, doc.source_index, tokens))
+    return charge + 128 if charge is not None else None
+
+
 def _is_pure_text(msg: object) -> bool:
     """纯文本消息：带图 / 表情包 / 卡片 / 合并转发 / 视频 / 文件 / 红包 / 语音的一律不算。
 
@@ -365,6 +373,7 @@ class MemeStage1:
     messages: int = 0
     pure_text_only: bool = True
     pair_factory: object = None
+    bounds: Optional[Tuple[int, int]] = None
 
     def narrow(self, opt: MemeOptions) -> Tuple[List[_Doc], List[List[str]]]:
         """按当前 min_len / doc_cap 取子集（tokens 与 docs 一一对应）。"""
@@ -379,6 +388,10 @@ class MemeStage1:
                 "MemeStage1 只缓存 len >= %d 的文档，min_len=%d 需要重新建阶段 1"
                 % (STAGE1_MIN_LEN, opt.min_len)
             )
+        if self.bounds is not None:
+            if self.bounds != (opt.min_len, opt.doc_cap):
+                raise ValueError('This document stage was built for different length bounds')
+            return self.docs, self.tokens
         from ..artifacts import ColumnSequence, SelectedRows, paired_columns
         from ..progress import report
         report('长梗：筛选文档范围（按分析项计数的总进度暂不变化）')
@@ -406,36 +419,74 @@ def build_stage1(
     cut: Callable[[str], Sequence[str]],
     options: Optional[MemeOptions] = None,
     pair_factory=None,
-    cleaned_texts=None,
+    strip_input_urls=False,
+    narrow=False,
 ) -> MemeStage1:
-    """建阶段 1 缓存：归一化 + 纯文本筛选 + 全量分词（7.4 万条约 1.6 秒）。
-
-    和 build_documents 的差别只有一处：这里**不按长度截断**（只丢 len < 2），
-    这样 min_len / doc_cap 怎么调都能从同一份缓存里精确取子集。
-    """
+    """Normalize and tokenize documents; seal only the requested range for a single run."""
 
     opt = options or MemeOptions()
     message_count = 0
-    cleaned = iter(cleaned_texts) if cleaned_texts is not None else None
+    if narrow and opt.min_len < STAGE1_MIN_LEN:
+        raise ValueError(f'MemeStage1 requires min_len >= {STAGE1_MIN_LEN}')
+    min_len, max_len = (opt.min_len, opt.doc_cap) if narrow else (STAGE1_MIN_LEN, None)
+
+    def analyze(text):
+        # The report previously consumed clean_corpus, which strips URLs once
+        # before the miner applies its own cleaning rules.
+        norm = normalize_text(clean_text(strip_urls(text) if strip_input_urls else text))
+        if len(norm) < min_len or (max_len is not None and len(norm) > max_len):
+            return None
+        return norm, tuple(cut(norm))
+
+    cache, charge, budget = OrderedDict(), 0, 24 * 1024**2
+
+    def body(text):
+        nonlocal charge
+        if len(text) > 128:
+            return analyze(text)
+        entry = cache.get(text)
+        if entry is not None:
+            cache.move_to_end(text)
+            return entry[0]
+        content = analyze(text)
+        size = 256 + 4 * len(text)
+        if content is not None:
+            norm, tokens = content
+            size += 128 + 4 * len(norm) + sum(88 + 4 * len(token) for token in tokens)
+        if size <= budget:
+            while charge + size > budget:
+                _, (_, removed) = cache.popitem(last=False)
+                charge -= removed
+            cache[text] = content, size
+            charge += size
+        return content
     from ..progress import report
     report('长梗：构建规范化文档与分词索引')
     def pairs():
         nonlocal message_count
         for source_index,msg in enumerate(messages):
             message_count += 1
-            text = (next(cleaned) if cleaned is not None else msg.text) if msg.text else ''
+            text = msg.text
             if not text or (opt.pure_text_only and not _is_pure_text(msg)):
                 continue
-            norm = normalize_text(clean_text(text))
-            if len(norm)<STAGE1_MIN_LEN:
+            content = body(text)
+            if content is None:
                 continue
-            yield _Doc(norm=norm,sender=key_of(msg.sender),ts=msg.timestamp_ms,source_index=source_index),list(cut(norm))
-    if pair_factory:
-        docs,tokens = pair_factory('meme-stage1',pairs())
-    else:
-        rows = list(pairs())
-        docs,tokens = [doc for doc,token in rows],[token for doc,token in rows]
-    return MemeStage1(docs=docs,tokens=tokens,messages=message_count,pure_text_only=opt.pure_text_only,pair_factory=pair_factory)
+            norm, tokens = content
+            yield _Doc(norm=norm,sender=key_of(msg.sender),ts=msg.timestamp_ms,source_index=source_index),tokens
+    with span('long', 'stage1.rows') as stats:
+        try:
+            if pair_factory:
+                docs,tokens = pair_factory('meme-stage1',pairs())
+            else:
+                rows = list(pairs())
+                docs,tokens = [doc for doc,token in rows],[token for doc,token in rows]
+        finally:
+            stats.update(cacheEntries=len(cache), cacheChargeBytes=charge)
+            cache.clear()
+    return MemeStage1(docs=docs, tokens=tokens, messages=message_count,
+                      pure_text_only=opt.pure_text_only, pair_factory=pair_factory,
+                      bounds=(min_len, max_len) if narrow else None)
 
 
 # ------------------------------------------------------------------ 阶段 A1
