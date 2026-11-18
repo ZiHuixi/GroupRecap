@@ -248,7 +248,7 @@ class MessageSequence(Sequence):
         participants.intersection_update(identity.senders)
         return participants
 
-    def _projected_rows(self, columns, *, textual=False, bodies=True, senders=True, headers=True):
+    def _projected_rows(self, columns, *, textual=False, bodies=True, senders=True, headers=True, predicate=''):
         """Read selected facts without constructing full message objects."""
         from ..measure.artifacts import CURRENT_BUILD
         table = 'scoped_messages' if self.scope_column == 'scope_id' else 'dataset_messages'
@@ -265,6 +265,7 @@ class MessageSequence(Sequence):
                     raise InterruptedError()
                 rows = store.db.execute(sql + f'WHERE d.{self.scope_column}=? AND d.ordinal>? '
                     + ("AND b.original_text<>'' " if textual else '')
+                    + (f'AND ({predicate}) ' if predicate else '')
                     + 'ORDER BY d.ordinal LIMIT 1024', (self.scope_id, after)).fetchall()
                 if not rows:
                     return

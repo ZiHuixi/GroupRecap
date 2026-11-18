@@ -176,12 +176,44 @@ class LanguageDataset:
         from ...corpus.projections import fact_rows
         def input_rows():
             if direct:
-                yield from lexical_rows.project((1, 3, 7, 0, 5))
+                for pid, timestamp, lexical, items in lexical_rows.project((1, 3, 0, 5)):
+                    yield pid, timestamp, True, lexical, items
                 return
             for message in fact_rows(messages, ('sender', 'timestamp_ms', 'text')):
                 raw = message.text
                 lexical, items = next(token_rows) if raw and token_rows is not None else (strip_urls(raw) if raw else '', ())
                 yield identity.key_of(message.sender), message.timestamp_ms, raw, lexical, tuple(items)
+
+        def token_stats(items):
+            return token_observations.get(items) if len(items) <= 24 else token_observation(items)
+
+        def count_body(pid, text, lexical, stats, weight):
+            for key, word in lexical_abbreviations.get(lexical):
+                abbreviations[key] += weight
+                abbreviation_forms[key][word] += weight
+            cjk_size, only_punct, position, text_size, marks = body_features.get(text)
+            if position:
+                positions[position] += weight
+                if pid:
+                    personal_positions[pid][position] += weight
+            contents, clean, spellings, _, _, clean_size, max_repeats = stats
+            peak = repeat_examples.get(pid)
+            if peak is None or max_repeats > peak[0]:
+                repeat_examples[pid] = (max_repeats, lexical[:1200])
+            for (key, word), count in spellings.items():
+                forms[key][word] += count * weight
+            if not pid:
+                return
+            for table, counts in ((profiles, clean), (content_profiles, contents), (punctuation, marks)):
+                target = table[pid]
+                for key, count in counts.items():
+                    target[key] += count * weight
+            cjk[pid] += cjk_size * weight
+            token_count[pid] += clean_size * weight
+            if max_repeats:
+                repeat_maxima[pid][max_repeats] += weight
+            punct_only[pid] += only_punct * weight
+            text_lengths[pid] += text_size * weight
 
         def observations():
             for pid, timestamp, text, lexical, items in input_rows():
@@ -197,48 +229,36 @@ class LanguageDataset:
                 if not text:
                     continue
                 month = month_of(day)
-                for key,word in lexical_abbreviations.get(lexical):
-                    abbreviations[key] += 1
-                    abbreviation_forms[key][word] += 1
-                cjk_size,only_punct,position,text_size,marks = body_features.get(text)
-                if position:
-                    positions[position] += 1
-                    if pid:
-                        personal_positions[pid][position] += 1
-                contents, clean, spellings, pos, neg, clean_size, max_repeats = (
-                    token_observations.get(items) if len(items) <= 24 else token_observation(items))
-                peak = repeat_examples.get(pid)
-                if peak is None or max_repeats > peak[0]:
-                    repeat_examples[pid] = (max_repeats, lexical[:1200])
-                for (key, word), count in spellings.items():
-                    forms[key][word] += count
-                monthly[month].update(contents)
-                for word, count in contents.items():
-                    daily[word][day] += count
+                stats = token_stats(items)
+                if lexical_rows is None:
+                    count_body(pid, text, lexical, stats, 1)
+                contents, _, _, pos, neg, _, _ = stats
+                group_month = monthly[month]
+                if pid:
+                    member_month = personal_monthly[pid][month]
+                    if contents:
+                        member_day = personal_daily[pid]
+                        for word, count in contents.items():
+                            group_month[word] += count
+                            member_month[word] += count
+                            daily[word][day] += count
+                            member_day[word][day] += count
+                    personal_sentiment[pid][0] += pos
+                    personal_sentiment[pid][1] += neg
+                else:
+                    group_month.update(contents)
+                    for word, count in contents.items():
+                        daily[word][day] += count
                 if pos or neg:
                     sentiment[month][0] += pos
                     sentiment[month][1] += neg
-                if pid:
-                    profiles[pid].update(clean)
-                    content_profiles[pid].update(contents)
-                    cjk[pid] += cjk_size
-                    token_count[pid] += clean_size
-                    if max_repeats:
-                        repeat_maxima[pid][max_repeats] += 1
-                    punct_only[pid] += only_punct
-                    # Preserve the first appearance of punctuation within a body.
-                    punctuation[pid].update(marks)
-                    text_lengths[pid] += text_size
-                    personal_monthly[pid][month].update(contents)
-                    if contents:
-                        person_daily = personal_daily[pid]
-                        for word, count in contents.items():
-                            person_daily[word][day] += count
-                    personal_sentiment[pid][0] += pos
-                    personal_sentiment[pid][1] += neg
                 yield pid, day, lexical, items
 
         build = CURRENT_BUILD.get()
+        if lexical_rows is not None:
+            with span('language', 'body_counts'):
+                for pid, items, weight, text, lexical in lexical_rows.person_token_weights(include_text=True):
+                    count_body(pid, text, lexical, token_stats(items), weight)
         with span('language', 'observations') as timing:
             if lexical_rows is not None:
                 for _ in observations():
