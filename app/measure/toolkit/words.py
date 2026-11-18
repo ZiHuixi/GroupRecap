@@ -25,6 +25,7 @@ import math
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Counter as CounterType
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
@@ -250,7 +251,7 @@ class WordMiner:
                       if word_key(word) not in blocked_keys}
         # 过滤后的 token 不一定相邻：空白、停用词、被排除词均是不可跨越的边界。
         if self.options.enable_merge:
-            bounded_tokens = [_bounded_tokens(text, words) for text, words in zip(texts, tokens_per_text)]
+            bounded_tokens = (_bounded_tokens(text, words) for text, words in zip(texts, tokens_per_text))
             merged = self._merge_word_pairs(bounded_tokens)
         else:
             merged = {}
@@ -375,39 +376,43 @@ class WordMiner:
 
     def _merge_word_pairs(
         self,
-        tokens_per_text: Sequence[Sequence[str]],
+        tokens_per_text: Iterable[Sequence[str]],
     ) -> Dict[str, Tuple[str, str, int, float]]:
         """词组合并：复用 pass1 缓存的 token，合并在单条消息内进行。"""
 
         bigram_counter: CounterType[Tuple[str, str]] = Counter()
         word_right_counter: CounterType[str] = Counter()
         pair_documents: CounterType[Tuple[str, str]] = Counter()
-        match = DIGIT_SYMBOL_PATTERN.match
-        # 先把「纯数字/纯符号」的 token 一次性标出来。原写法在 bigram 双重循环
-        # 里对同一个 token 反复 match（实测 61 万次调用），而词表只有 3.5 万项。
-        bad_tokens = {word for words in tokens_per_text for word in words if word and match(word)}
-
-        for words in tokens_per_text:
-            seen = set()
-            for i in range(len(words) - 1):
-                w1, w2 = words[i], words[i + 1]
-                if not w1 or not w2:
-                    continue
-                if w1 in bad_tokens or w2 in bad_tokens:
-                    continue
-                bigram_counter[(w1, w2)] += 1
-                word_right_counter[w1] += 1
-                seen.add((w1, w2))
-            pair_documents.update(seen)
-
         max_len = self.options.merge_max_len
         min_freq = self.options.merge_min_freq
         min_prob = self.options.merge_min_prob
+
+        @lru_cache(maxsize=32768)
+        def eligible(word):
+            return bool(word) and DIGIT_SYMBOL_PATTERN.match(word) is None
+
+        for words in tokens_per_text:
+            valid = [eligible(word) for word in words]
+            seen = set()
+            for i in range(len(words) - 1):
+                if not valid[i] or not valid[i + 1]:
+                    continue
+                w1, w2 = words[i], words[i + 1]
+                # The denominator includes every eligible adjacency, even
+                # when its pair can never pass the merge rules.
+                word_right_counter[w1] += 1
+                if (len(w1) < 2 or w1[0] in WORD_LEAD_STOP_MERGE or len(w1) + len(w2) > max_len
+                        or (len(w2) < 2 and w2 not in SENTENCE_FINAL_PARTICLES)):
+                    continue
+                pair = (w1, w2)
+                bigram_counter[pair] += 1
+                seen.add(pair)
+            pair_documents.update(seen)
+
         merged: Dict[str, Tuple[str, str, int, float]] = {}
 
         for (w1, w2), count in bigram_counter.items():
-            candidate = w1 + w2
-            if len(candidate) > max_len or count < min_freq or pair_documents[(w1, w2)] < min(2, max(1, min_freq)):
+            if count < min_freq or pair_documents[(w1, w2)] < min(2, max(1, min_freq)):
                 continue
             total_right = word_right_counter[w1]
             if total_right <= 0:
@@ -415,16 +420,7 @@ class WordMiner:
             prob = count / total_right
             if prob < min_prob:
                 continue
-            # 合并的左半边必须 >= 2 字。单字左半边几乎全是切分边界残留
-            # （"中"+"上号" -> "中上号"、"了"+"哈哈哈" -> "了哈哈哈"）。
-            if len(w1) < 2:
-                continue
-            if candidate[0] in WORD_LEAD_STOP_MERGE:
-                continue
-            # 右半边允许单字，但只能是句末语气词（"破防了" 保留，
-            # "中早"+"八" -> "中早八" 拒绝）
-            if len(w2) < 2 and w2 not in SENTENCE_FINAL_PARTICLES:
-                continue
+            candidate = w1 + w2
             if not is_plausible_word(candidate, max_length=max_len):
                 continue
             merged[candidate] = (w1, w2, count, prob)
