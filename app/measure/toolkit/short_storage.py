@@ -22,7 +22,7 @@ class ShortDocuments:
         self.pending = []
         self.pending_bytes = 0
         self.lexical = lexical
-        if lexical:
+        if lexical is not None:
             uri = lexical.path.resolve().as_uri() + '?mode=ro&immutable=1'
             workspace.db.execute('ATTACH DATABASE ? AS lexical', (uri,))
         elif workspace:

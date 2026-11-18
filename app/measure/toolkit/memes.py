@@ -1274,20 +1274,13 @@ def _run_stage2(
         if count < opt.min_count:
             continue
         senders = len(entry["senders"])
-        positions = entry["positions"]
-        whole = positions.whole_body_timestamps() if isinstance(positions, WorkingPositions) else None
-        stamps = sorted(ts for ts in (whole if whole is not None else entry["ts"]) if isinstance(ts, int))
+        with span('long', 'candidate_projections'):
+            stamps, self_ratio, end_ratio, left_slots, right_slots = _scoring_evidence(docs, entry, text, opt)
         if not stamps:
             continue
         span_hours = (stamps[-1] - stamps[0]) / 3_600_000.0
         days = len({local_day(ts) for ts in stamps})
         top_share = max(entry["sender_counts"].values()) / count
-        if whole is not None:
-            self_ratio = end_ratio = 1.0
-        else:
-            covers = entry["cover"]
-            self_ratio = sum(c[0] for c in covers) / len(covers)
-            end_ratio = sum(1 for c in covers if c[1]) / len(covers)
         doc_hits = int(entry["docHits"])
         cohesion = _cohesion(text, doc_hits, total_docs, token_doc_freq, cut, opt)
         fixedness = _fixedness(self_ratio, end_ratio, cohesion, opt)
@@ -1324,15 +1317,6 @@ def _run_stage2(
             verdict = "模板"
             score *= opt.persona_penalty
 
-        # Context slots obey the same surviving evidence as counts and dates.
-        left, right = Counter(), Counter()
-        for index, spans, norm, _source_index in (() if whole is not None else document_rows(docs, positions)):
-            for start, end in spans:
-                if start:
-                    left[norm[max(0, start - _SLOT_WINDOW):start]] += 1
-                if end < len(norm):
-                    right[norm[end:end + _SLOT_WINDOW]] += 1
-        left_slots, right_slots = left.most_common(opt.slots_top), right.most_common(opt.slots_top)
         rows.append(
             MemeCandidate(
                 text=text,
@@ -1415,6 +1399,50 @@ def _run_stage2(
         _candidate_evidence=candidate_evidence,
         _source_documents=source_docs,
     )
+
+
+def _scoring_evidence(docs, entry, text, opt):
+    positions = entry['positions']
+    left, right = Counter(), Counter()
+
+    def add_slots(norm, spans, weight):
+        for start, end in spans:
+            if start:
+                left[norm[max(0, start - _SLOT_WINDOW):start]] += weight
+            if end < len(norm):
+                right[norm[end:end + _SLOT_WINDOW]] += weight
+
+    if isinstance(positions, WorkingPositions):
+        coverage, ending = {}, 0
+        for body, norm, spans, weight in positions.scoring_bodies():
+            coverage[body] = len(text) / len(norm)
+            if any(end == len(norm) for _, end in spans):
+                ending += weight
+            add_slots(norm, spans, weight)
+        if all(ratio == 1.0 for ratio in coverage.values()):
+            stamps = [ts for ts, _ in positions.scoring_rows(by_body=True) if isinstance(ts, int)]
+            coverage_ratio = 1.0
+        else:
+            stamps = []
+
+            def ordered_coverage():
+                # Preserve the reference sum's floating-point addition order.
+                for ts, body in positions.scoring_rows():
+                    if isinstance(ts, int):
+                        stamps.append(ts)
+                    yield coverage[body]
+
+            coverage_ratio = sum(ordered_coverage()) / len(positions)
+        ending_ratio = ending / len(positions)
+    else:
+        stamps = [ts for ts in entry['ts'] if isinstance(ts, int)]
+        covers = entry['cover']
+        coverage_ratio = sum(c[0] for c in covers) / len(covers)
+        ending_ratio = sum(1 for c in covers if c[1]) / len(covers)
+        for _, spans, norm, _ in document_rows(docs, positions):
+            add_slots(norm, spans, 1)
+    stamps.sort()
+    return stamps, coverage_ratio, ending_ratio, left.most_common(opt.slots_top), right.most_common(opt.slots_top)
 
 
 def _family_candidate(family, opt, fmt=None):

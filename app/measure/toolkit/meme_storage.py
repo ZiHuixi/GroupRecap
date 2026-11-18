@@ -241,14 +241,25 @@ class WorkingPositions(Mapping):
     def rows(self, columns):
         return checked(self.query('d.doc,' + columns))
 
-    def whole_body_timestamps(self):
-        """Use an ordered covering scan when all matches are the complete body."""
-        bodies = self.db.execute('''SELECT b.id,b.body FROM hits h
-            CROSS JOIN bodies b ON b.id=h.body WHERE h.candidate=? LIMIT 2''', (self.candidate,)).fetchall()
-        if len(bodies) != 1 or bodies[0][1] != self.text:
-            return None
-        return (stamp for stamp, in checked(self.db.execute(
-            'SELECT ts FROM documents WHERE body_id=? ORDER BY doc', (bodies[0][0],))))
+    def scoring_bodies(self):
+        """Return span/weight facts in first-document order for stable slot ties."""
+        rows = self.db.execute("""SELECT b.id,b.body,h.spans,b.weight FROM hits h
+            CROSS JOIN bodies b ON b.id=h.body WHERE h.candidate=?
+            ORDER BY (SELECT min(s.first_doc) FROM body_senders s WHERE s.body=b.id)""",
+            (self.candidate,))
+        return ((body, text, decode_spans(payload), weight)
+                for body, text, payload, weight in checked(rows))
+
+    def scoring_rows(self, *, by_body=False):
+        # For unit coverage, timestamp order can be discarded. Use the covering
+        # body index without making SQLite sort or reload document pages.
+        if by_body:
+            rows = self.db.execute("""SELECT d.ts,d.body_id FROM hits h
+                CROSS JOIN documents d ON d.body_id=h.body WHERE h.candidate=?""",
+                (self.candidate,))
+        else:
+            rows = self.query('d.ts,d.body_id')
+        return checked(rows)
 
     def bodies(self):
         return ((body, decode_spans(payload), weight) for body, payload, weight in checked(self.db.execute(
