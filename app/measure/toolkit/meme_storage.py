@@ -8,7 +8,9 @@ import pickle
 import sqlite3
 import uuid
 
-from ..artifacts import CURRENT_BUILD
+import zstandard
+
+from ..artifacts import CURRENT_BUILD, IndexedMapping
 from ..datasets.frozen import freeze
 from .matching import PhraseMatcher
 
@@ -92,6 +94,63 @@ def source_documents(docs):
     return freeze_pairs((index, dict(message=doc.source_index, body=doc.norm,
                                    sender=doc.sender, ts=doc.ts))
                         for index, doc in enumerate(docs) if doc.source_index is not None)
+
+
+def seal_long_positions(docs, collected):
+    """Write exact source positions, encoding shared spans once per stored body."""
+    from ..datasets.frozen import freeze_pairs
+
+    db = PHRASE_WORKSPACE.get()
+    if db is None:
+        return {text: {source: tuple(spans) for _, spans, _, source in document_rows(docs, entry['positions'])
+                       if source is not None} for text, entry in collected.items()}
+
+    from ..datasets.source_documents import seal_database
+    store, signature = CURRENT_BUILD.get()
+    target = store.root / (store.key(signature, 'long-spans', uuid.uuid4().hex) + '.positions.sqlite3')
+    compressor = zstandard.ZstdCompressor(level=3, write_checksum=True)
+
+    def encode(spans):
+        return compressor.compress(pickle.dumps(spans, protocol=5))
+
+    cached = lru_cache(maxsize=4096)(encode)
+
+    def encode_bounded(spans):
+        return cached(spans) if len(spans) <= 16 else encode(spans)
+
+    db.create_function('encode_long_spans', 1, lambda payload: encode_bounded(tuple(pickle.loads(payload))),
+                       deterministic=True)
+    namespaces = []
+    try:
+        with seal_database(db, store, target):
+            db.execute('''CREATE TABLE sealed.positions(namespace INTEGER,position INTEGER CHECK(position>=0),
+                value BLOB,PRIMARY KEY(namespace,position)) WITHOUT ROWID''')
+            db.execute('CREATE TABLE sealed.namespaces(namespace INTEGER PRIMARY KEY,length INTEGER)')
+            for namespace, (text, entry) in enumerate(collected.items(), 1):
+                positions = entry['positions']
+                if isinstance(positions, WorkingPositions):
+                    count = db.execute('''WITH encoded AS MATERIALIZED (
+                        SELECT body,encode_long_spans(spans) AS payload FROM hits WHERE candidate=?
+                    ) INSERT INTO sealed.positions
+                    SELECT ?,d.source,e.payload FROM encoded e
+                    CROSS JOIN documents d ON d.body_id=e.body
+                    WHERE d.source IS NOT NULL ORDER BY d.source''', (positions.candidate, namespace)).rowcount
+                    # sqlite3 reports -1 for an INSERT prefixed by a CTE.
+                    if count < 0:
+                        count = db.execute('SELECT changes()').fetchone()[0]
+                else:
+                    count = db.executemany('INSERT INTO sealed.positions VALUES(?,?,?)',
+                        ((namespace, source, encode_bounded(tuple(spans)))
+                         for _, spans, _, source in document_rows(docs, positions) if source is not None)).rowcount
+                db.execute('INSERT INTO sealed.namespaces VALUES(?,?)', (namespace, count))
+                namespaces.append((text, namespace, count))
+    finally:
+        db.create_function('encode_long_spans', 1, None)
+        cached.cache_clear()
+    stat = target.stat()
+    revision = str(target.resolve()), stat.st_mtime_ns, stat.st_size
+    return freeze_pairs((text, IndexedMapping(target, namespace, _known=((*revision, namespace), count)))
+                        for text, namespace, count in namespaces)
 
 
 def support_summary(docs, text, positions):

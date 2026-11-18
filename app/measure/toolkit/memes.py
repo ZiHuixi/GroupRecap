@@ -35,7 +35,8 @@ from ..artifacts import _row_charge
 from .text_clean import strip_urls
 from .meme_families import MAX_BODY_LEN, build_families, union_records, family_occurrences
 from .matching import PhraseMatcher
-from .meme_storage import phrase_working_set, support_rows, support_summary, document_rows, source_documents
+from .meme_storage import (phrase_working_set, support_rows, support_summary, document_rows,
+                           seal_long_positions, source_documents)
 
 # ------------------------------------------------------------------ 正则与常量
 
@@ -1366,7 +1367,10 @@ def _run_stage2(
         "families": [{k: v for k, v in row.items() if not k.startswith("_")}
                      for row in family_documents],
     }
-    from ..datasets.frozen import freeze_pairs,freeze_positions
+    with span('long', 'seal_positions'):
+        candidate_evidence = seal_long_positions(docs, collected)
+    with span('long', 'seal_documents'):
+        source_docs = source_documents(docs)
     return MemeResult(
         candidates=kept if retain_all else kept[: opt.top_n * 5],
         suppressed=suppressed if retain_all else suppressed[:80],
@@ -1379,11 +1383,8 @@ def _run_stage2(
         family_documents=family_documents,
         family_options=opt,
         family_records=family_documents,
-        _candidate_evidence=freeze_pairs((text,freeze_positions((source_index,tuple(spans))
-                                   for _index,spans,_norm,source_index in document_rows(docs,entry['positions'])
-                                   if source_index is not None))
-                             for text,entry in collected.items()),
-        _source_documents=source_documents(docs),
+        _candidate_evidence=candidate_evidence,
+        _source_documents=source_docs,
     )
 
 
