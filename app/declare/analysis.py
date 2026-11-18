@@ -62,7 +62,8 @@ def fingerprint(value: Any) -> str:
 def validate_json(value: Any, *, depth: int = 0) -> None:
     if depth > 24:
         raise ValueError("Fact nesting exceeds 24 levels")
-    if value is None or isinstance(value, (str, bool, int)):
+    kind = type(value)
+    if kind in (str, int, bool, type(None)) or isinstance(value, (str, bool, int)):
         return
     if isinstance(value, float):
         if not math.isfinite(value):
@@ -82,8 +83,16 @@ def validate_json(value: Any, *, depth: int = 0) -> None:
         raise ValueError("Fact is not JSON serializable")
 
 
+_CELL_FIELDS = frozenset({"v", "n", "minN", "state", "reasonCode", "d", "x"})
+
+
 def validate_cell(cell: dict) -> None:
-    if not isinstance(cell, dict) or not cell or set(cell) - {"v", "n", "minN", "state", "reasonCode", "d", "x"}:
+    _validate_cell_fields(cell)
+    validate_json(cell)
+
+
+def _validate_cell_fields(cell: dict) -> None:
+    if not isinstance(cell, dict) or not cell or not cell.keys() <= _CELL_FIELDS:
         raise ValueError("Invalid cell fields")
     if "v" in cell and (isinstance(cell["v"], bool) or not isinstance(cell["v"], (int, float)) or not math.isfinite(cell["v"])):
         raise ValueError("v must be a finite number")
@@ -98,7 +107,6 @@ def validate_cell(cell: dict) -> None:
         raise ValueError("Unknown cell state")
     if cell.get("state") == "insufficient" and ("v" in cell or "n" not in cell or "minN" not in cell or cell["n"] >= cell["minN"]):
         raise ValueError("Insufficient cells require n < minN and no v")
-    validate_json(cell)
 
 
 def validate_analysis(analysis: dict, *, catalog=None) -> None:
@@ -113,8 +121,8 @@ def validate_analysis(analysis: dict, *, catalog=None) -> None:
         raise ValueError("Analysis requires a roster")
     if any(not isinstance(row, dict) or not isinstance(row.get("pid"), str) or not row["pid"] for row in roster):
         raise ValueError("Invalid roster identity")
-    people = [row["pid"] for row in roster]
-    if len(people) != len(set(people)):
+    people = {row["pid"] for row in roster}
+    if len(people) != len(roster):
         raise ValueError("Duplicate roster identity")
     for row in roster:
         if "avatarUrl" in row:
@@ -172,7 +180,7 @@ def validate_analysis(analysis: dict, *, catalog=None) -> None:
             for key, cell in measure.get("rows", {}).items():
                 if not isinstance(key, str) or not key or output.subject == "person" and key not in people:
                     raise ValueError("Invalid output row identity")
-                validate_cell(cell)
+                _validate_cell_fields(cell)
             for edge in measure.get("edges", []):
                 if not isinstance(edge, dict) or set(edge) - {"key", "source", "target", "v", "x"} or not all(isinstance(edge.get(key), str) and edge[key] for key in ("key", "source", "target")):
                     raise ValueError("Invalid graph edge")
@@ -181,7 +189,7 @@ def validate_analysis(analysis: dict, *, catalog=None) -> None:
                 if edge.get("source") not in measure["rows"] or edge.get("target") not in measure["rows"]:
                     raise ValueError("Missing graph endpoint")
                 if "v" in edge:
-                    validate_cell({"v": edge["v"]})
+                    _validate_cell_fields({"v": edge["v"]})
                 if "x" in edge and not isinstance(edge["x"], dict):
                     raise ValueError("Invalid graph edge extras")
             if len({edge["key"] for edge in measure.get("edges", [])}) != len(measure.get("edges", [])):
@@ -189,7 +197,7 @@ def validate_analysis(analysis: dict, *, catalog=None) -> None:
             for detail in measure.get("detail", []):
                 if not isinstance(detail, dict) or set(detail) != {"key", "cell"} or not isinstance(detail["key"], str) or not detail["key"]:
                     raise ValueError("Invalid detail row")
-                validate_cell(detail["cell"])
+                _validate_cell_fields(detail["cell"])
             if len({row["key"] for row in measure.get("detail", [])}) != len(measure.get("detail", [])):
                 raise ValueError("Duplicate detail key")
             validate_measure(output, measure, people, revision=revision)

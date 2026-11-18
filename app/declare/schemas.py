@@ -4,6 +4,7 @@ Only the current declared output revision is accepted.
 """
 
 from dataclasses import dataclass
+from functools import cached_property
 from types import MappingProxyType
 
 
@@ -14,12 +15,17 @@ class Field:
     item: "Field | None" = None
     length: int | None = None
 
+    @cached_property
+    def field_map(self):
+        return MappingProxyType(dict(self.fields))
+
     def validate(self, value, people):
         if self.kind == "object":
-            if not isinstance(value, dict) or set(value) - set(dict(self.fields)):
+            field_map = self.field_map
+            if not isinstance(value, dict) or not value.keys() <= field_map.keys():
                 raise ValueError("Unknown or invalid structured fact field")
             for key, child in value.items():
-                dict(self.fields)[key].validate(child, people)
+                field_map[key].validate(child, people)
         elif self.kind == "list":
             if not isinstance(value, list) or (
                 self.length is not None and len(value) != self.length

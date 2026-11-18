@@ -118,20 +118,22 @@ class LanguageDataset:
         token_features = _FeatureCache(_token_features,16*1024**2,
             lambda word,value:512+8*len(word))
         def token_observation(items):
-            contents, clean, spellings, pos, neg = [], [], Counter(), 0, 0
+            contents, clean, spellings = Counter(), Counter(), Counter()
+            pos = neg = clean_size = 0
             for word in items:
                 key, is_content, is_clean, positive, negative = token_features.get(word)
                 spellings[key, word] += 1
                 if is_content:
-                    contents.append(key)
+                    contents[key] += 1
                 if is_clean:
-                    clean.append(key)
+                    clean[key] += 1
+                    clean_size += 1
                 pos += positive
                 neg += negative
-            return contents, clean, spellings, pos, neg, max(Counter(clean).values(), default=0)
+            return contents, clean, spellings, pos, neg, clean_size, max(clean.values(), default=0)
 
         token_observations = _FeatureCache(token_observation,16*1024**2,
-            lambda items,value:768+sum(240+12*len(word) for word in items))
+            lambda items,value:1024+sum(300+12*len(word) for word in items))
         body_features = _FeatureCache(_body_features,8*1024**2,
             lambda text,value:512+4*len(text)+192*len(value[4]))
         def lexical_features(text):
@@ -161,13 +163,13 @@ class LanguageDataset:
                     positions[position] += 1
                     if pid:
                         personal_positions[pid][position] += 1
-                contents, clean, spellings, pos, neg, max_repeats = (
+                contents, clean, spellings, pos, neg, clean_size, max_repeats = (
                     token_observations.get(items) if len(items) <= 24 else token_observation(items))
                 for (key, word), count in spellings.items():
                     forms[key][word] += count
                 monthly[month].update(contents)
-                for word in contents:
-                    daily[word][day] += 1
+                for word, count in contents.items():
+                    daily[word][day] += count
                 if pos or neg:
                     sentiment[month][0] += pos
                     sentiment[month][1] += neg
@@ -175,7 +177,7 @@ class LanguageDataset:
                     profiles[pid].update(clean)
                     content_profiles[pid].update(contents)
                     cjk[pid] += cjk_size
-                    token_count[pid] += len(clean)
+                    token_count[pid] += clean_size
                     if max_repeats:
                         repeat_maxima[pid][max_repeats] += 1
                     punct_only[pid] += only_punct
@@ -183,8 +185,10 @@ class LanguageDataset:
                     punctuation[pid].update(marks)
                     text_lengths[pid] += text_size
                     personal_monthly[pid][month].update(contents)
-                    for word in contents:
-                        personal_daily[pid][word][day] += 1
+                    if contents:
+                        person_daily = personal_daily[pid]
+                        for word, count in contents.items():
+                            person_daily[word][day] += count
                     personal_sentiment[pid][0] += pos
                     personal_sentiment[pid][1] += neg
                 yield pid, day, lexical, items

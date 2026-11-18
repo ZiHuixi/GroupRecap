@@ -131,7 +131,7 @@ def test_two_completed_sources_share_positions_without_sharing_support():
     )
     counts = {row.text: row.occ for row in kept}
     assert counts == {'云海星': 6, '云海星光': 14}
-    assert set(support['云海星']).isdisjoint(support['云海星光'])
+    assert set(support.indices('云海星')).isdisjoint(support.indices('云海星光'))
 
 
 def test_major_fixed_branch_owns_only_its_positions_and_keeps_independent_remainder():

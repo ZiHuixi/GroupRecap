@@ -201,19 +201,22 @@ def _scan_frames(tokens, max_span, wanted, *, positions=False, prefixes=None, ju
     size = len(tokens)
     barriers = [junk(token) for token in tokens]
     for start in range(size):
-        text = ""
-        for end in range(start + 1, min(size, start + max_span) + 1):
-            if barriers[end - 1]:
+        text = tokens[start]
+        if barriers[start] or (prefixes is not None and text not in prefixes):
+            continue
+        left = "" if start == 0 else tokens[start - 1]
+        end, limit = start + 1, min(size, start + max_span)
+        while end <= limit:
+            if len(text) >= 2 and text in wanted:
+                right = "" if end == size else tokens[end]
+                row = (text, left, right, end - start)
+                out.append((*row, start, end) if positions else row)
+            if end == limit or barriers[end]:
                 break
-            text += tokens[end - 1]
+            text += tokens[end]
             if prefixes is not None and text not in prefixes:
                 break
-            if len(text) < 2 or text not in wanted:
-                continue
-            left = "" if start == 0 else tokens[start - 1]
-            right = "" if end >= size else tokens[end]
-            row = (text, left, right, end - start)
-            out.append((*row, start, end) if positions else row)
+            end += 1
     return out
 
 

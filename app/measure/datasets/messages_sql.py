@@ -23,14 +23,27 @@ def build(messages,key_of,*,rows_factory=tuple):
     with working_database() as db:
         db.set_progress_handler(lambda: 1 if store.should_stop() else 0,1000)
         db.execute('''CREATE TABLE facts(ordinal INTEGER PRIMARY KEY,person TEXT,ts INTEGER,hour INTEGER,
-            n INTEGER,body TEXT,text_size INTEGER,punct INTEGER,particle TEXT,visual INTEGER,
+            n INTEGER,text_size INTEGER,punct INTEGER,particle TEXT,visual INTEGER,
             forwards INTEGER,forward_messages INTEGER,forward_contained INTEGER,forward_unknown INTEGER,
             links INTEGER,reply_person TEXT,reply_seconds REAL,reply_ref INTEGER)''')
+        # Most passes only read scalar metadata. Store bodies separately so
+        # every numeric sort and full scan can use the narrower facts table.
+        db.execute('CREATE TABLE message_texts(person TEXT, body TEXT NOT NULL)')
+        insert_facts = 'INSERT INTO facts VALUES(' + ','.join('?' * 17) + ')'
         ids = messages.id_positions()
         longest, longest_by_person, end_ts, cached_bytes = None, {}, 0, 0
         def observations():
             nonlocal longest, end_ts, cached_bytes
-            batch = []
+            batch, bodies = [], []
+
+            def flush():
+                db.executemany(insert_facts, batch)
+                db.executemany('INSERT INTO message_texts VALUES(?,?)', bodies)
+                batch.clear()
+                bodies.clear()
+                db.commit()
+                store.check_space()
+
             source = fact_rows(messages, ('sender', 'timestamp_ms', 'char_count', 'text',
                 'image_count', 'reply_to', 'hour', 'sticker_count', 'face_count',
                 'market_face_count', 'forward_count', 'forward_message_count',
@@ -57,22 +70,21 @@ def build(messages,key_of,*,rows_factory=tuple):
                 body = text.strip()
                 reply = message.reply_to
                 ref = ids.get(reply.message_id) if reply and reply.message_id else None
-                batch.append((index,pid or None,ts,message.hour,n,body,len(text),punct_count(text),
+                bodies.append((pid or None, body))
+                batch.append((index,pid or None,ts,message.hour,n,len(text),punct_count(text),
                     body[-1] if body and body[-1] in _PARTICLES else None,
                     images+message.sticker_count+message.face_count+message.market_face_count,
                     message.forward_count,int(message.forward_count>0),message.forward_message_count,
                     message.forward_unknown_count,int(bool(message.has_link)),None,None,
                     ref if ref is not None and ref<index else None))
                 if len(batch)>=1024:
-                    db.executemany('INSERT INTO facts VALUES('+','.join('?'*18)+')',batch)
-                    batch.clear()
-                    db.commit()
-                    store.check_space()
+                    flush()
                 yield row
-            db.executemany('INSERT INTO facts VALUES('+','.join('?'*18)+')',batch)
-            db.commit()
+            if batch:
+                flush()
         try:
-            rows = rows_factory(observations())
+            with span('message', 'observations'):
+                rows = rows_factory(observations())
         finally:
             ids.close()
         # Resolve targets in the compact integer-indexed table. Reading every
@@ -82,8 +94,8 @@ def build(messages,key_of,*,rows_factory=tuple):
             WHERE target.ordinal=reply.reply_ref AND target.person IS NOT NULL
             AND reply.ts-target.ts BETWEEN 0 AND 86400000''')
 
-        def mapping(dims,value='count(*)',where='',*,nested=False):
-            sql = f'SELECT {dims},{value} FROM facts'+(' WHERE '+where if where else '')+f' GROUP BY {dims} ORDER BY {dims}'
+        def mapping(dims,value='count(*)',where='',*,nested=False,table='facts'):
+            sql = f'SELECT {dims},{value} FROM {table}'+(' WHERE '+where if where else '')+f' GROUP BY {dims} ORDER BY {dims}'
             records = db.execute(sql)
             if nested:
                 return freeze_pairs((key,{row[1]:row[2] for row in group})
@@ -145,8 +157,9 @@ def build(messages,key_of,*,rows_factory=tuple):
                 store.check_space()
             other_gaps = vectors('SELECT person,seconds FROM gaps ORDER BY person,ordinal DESC')
         chances = mapping('person',where=personal+f' AND ordinal<{len(rows)-1}')
-        texts = mapping('body',where="body<>''")
-        personal_texts = mapping('person,body',where=personal,nested=True)
+        with span('message', 'text_totals'):
+            texts = mapping('body',where="body<>''",table='message_texts')
+            personal_texts = mapping('person,body',where=personal,nested=True,table='message_texts')
         personal_longest = freeze_pairs((pid, row if row is not None else rows[index])
             for pid, (_, index, row, _) in sorted(longest_by_person.items()))
         second_people = freeze_pairs((second,frozenset(json.loads(people))) for second,people in

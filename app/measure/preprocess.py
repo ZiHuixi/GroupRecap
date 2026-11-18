@@ -150,10 +150,10 @@ class Preprocessing:
         graph = getattr(self,'graph',None)
         return bool(graph and graph.should_stop and graph.should_stop())
 
-    def rows(self,label,values):
+    def rows(self,label,values,*,force=False):
         if self.artifacts:
             signature = self.graph.building_signature or fingerprint(['local-rows',self.export.meta.raw['dataset'],self.input_settings,label])
-            return self.artifacts.rows(signature,label,values)
+            return self.artifacts.rows(signature,label,values,force=force)
         return tuple(values)
 
     def selected(self,label,messages,predicate,*,fields=None):
@@ -313,7 +313,7 @@ class Preprocessing:
 
     def message_facts(self, parents, values):
         return MessageDataset.build(parents["messages"].kept, self.identity.key_of,
-            rows_factory=lambda rows:self.rows('message-fact-rows',rows))
+            rows_factory=lambda rows:self.rows('message-fact-rows',rows,force=True))
 
     def emote_facts(self, parents, values):
         return EmoteDataset.build(parents["messages"].kept, self.identity.key_of)
