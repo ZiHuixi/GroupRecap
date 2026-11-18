@@ -51,14 +51,17 @@ def event_facts(messages, fields, *, interactions=False):
     return fact_rows(messages, fields)
 
 
-def reply_facts(messages):
-    """Keep original scope positions while skipping rows without replies or mentions."""
+def reply_facts(messages, *, mentions=True):
+    """Keep scope positions while skipping rows without these references."""
     from .snapshot import MessageSequence
+    fields = ('reply_to', 'mentions') if mentions else ('reply_to',)
     if isinstance(messages, MessageSequence):
+        predicate = "json_type(v.detail,'$.reply_to')='object'"
+        if mentions:
+            predicate += " OR json_array_length(v.detail,'$.mentions')>0"
         return ((row.scope_position, row) for row in projected_facts(
-            messages, ('scope_position', 'reply_to', 'mentions'),
-            predicate="json_type(v.detail,'$.reply_to')='object' OR json_array_length(v.detail,'$.mentions')>0"))
-    return enumerate(fact_rows(messages, ('reply_to', 'mentions')))
+            messages, ('scope_position', *fields), predicate=predicate))
+    return enumerate(fact_rows(messages, fields))
 
 
 def projected_facts(sequence, fields, *, predicate=''):

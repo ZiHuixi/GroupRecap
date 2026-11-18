@@ -10,7 +10,7 @@ import uuid
 
 import zstandard
 
-from ..artifacts import CURRENT_BUILD, IndexedMapping
+from ..artifacts import BodyPositions, CURRENT_BUILD, IndexedMapping
 from ..datasets.frozen import freeze
 from .matching import PhraseMatcher
 
@@ -126,31 +126,40 @@ def seal_long_positions(docs, collected):
             db.execute('''CREATE TABLE sealed.positions(namespace INTEGER,position INTEGER CHECK(position>=0),
                 value BLOB,PRIMARY KEY(namespace,position)) WITHOUT ROWID''')
             db.execute('CREATE TABLE sealed.namespaces(namespace INTEGER PRIMARY KEY,length INTEGER)')
+            grouped = any(isinstance(entry['positions'], WorkingPositions) for entry in collected.values())
+            if grouped:
+                db.executescript("""CREATE TABLE sealed.evidence_docs(position INTEGER PRIMARY KEY,body INTEGER);
+                    CREATE TABLE sealed.body_hits(namespace INTEGER,body INTEGER,value BLOB,
+                        PRIMARY KEY(namespace,body)) WITHOUT ROWID;""")
+                db.execute("""INSERT INTO sealed.evidence_docs
+                    SELECT source,body_id FROM documents WHERE source IS NOT NULL AND body_id IS NOT NULL
+                    ORDER BY source""")
+                db.execute("""CREATE TEMP TABLE evidence_counts AS
+                    SELECT body,count(*) AS n FROM sealed.evidence_docs GROUP BY body""")
             for namespace, (text, entry) in enumerate(collected.items(), 1):
                 positions = entry['positions']
                 if isinstance(positions, WorkingPositions):
-                    count = db.execute('''WITH encoded AS MATERIALIZED (
-                        SELECT body,encode_long_spans(spans) AS payload FROM hits WHERE candidate=?
-                    ) INSERT INTO sealed.positions
-                    SELECT ?,d.source,e.payload FROM encoded e
-                    CROSS JOIN documents d ON d.body_id=e.body
-                    WHERE d.source IS NOT NULL ORDER BY d.source''', (positions.candidate, namespace)).rowcount
-                    # sqlite3 reports -1 for an INSERT prefixed by a CTE.
-                    if count < 0:
-                        count = db.execute('SELECT changes()').fetchone()[0]
+                    db.execute("""INSERT INTO sealed.body_hits
+                        SELECT ?,body,encode_long_spans(spans) FROM hits WHERE candidate=?""",
+                        (namespace, positions.candidate))
+                    count = db.execute("""SELECT coalesce(sum(c.n),0) FROM evidence_counts c
+                        CROSS JOIN sealed.body_hits h ON h.body=c.body AND h.namespace=?""",
+                        (namespace,)).fetchone()[0]
+                    mapping = BodyPositions
                 else:
                     count = db.executemany('INSERT INTO sealed.positions VALUES(?,?,?)',
                         ((namespace, source, encode_bounded(tuple(spans)))
                          for _, spans, _, source in document_rows(docs, positions) if source is not None)).rowcount
+                    mapping = IndexedMapping
                 db.execute('INSERT INTO sealed.namespaces VALUES(?,?)', (namespace, count))
-                namespaces.append((text, namespace, count))
+                namespaces.append((text, namespace, count, mapping))
     finally:
         db.create_function('encode_long_spans', 1, None)
         cached.cache_clear()
     stat = target.stat()
     revision = str(target.resolve()), stat.st_mtime_ns, stat.st_size
-    return freeze_pairs((text, IndexedMapping(target, namespace, _known=((*revision, namespace), count)))
-                        for text, namespace, count in namespaces)
+    return freeze_pairs((text, mapping(target, namespace, _known=((*revision, namespace), count)))
+                        for text, namespace, count, mapping in namespaces)
 
 
 def support_summary(docs, text, positions):
