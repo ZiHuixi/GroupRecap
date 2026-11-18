@@ -50,7 +50,7 @@ def candidate_data(candidate):
 
 
 @timed('culture', 'shared_short_aliases')
-def _shared_short_aliases(candidates, short, rows):
+def _shared_short_aliases(candidates, short, rows, body_weights=None):
     """Absorb only short forms explained by the same observed shared core.
 
     Both miners have different eligibility rules. A complete raw-message pass
@@ -81,14 +81,18 @@ def _shared_short_aliases(candidates, short, rows):
     for name, (_row, variants, _host) in proposals.items():
         for term in variants:
             variant_owners[term].add(name)
-    for index, (_pid, _ts, _length, text, _images) in enumerate(rows):
+    observations = (body_weights() if body_weights is not None else
+                    ((text, 1) for _, _, _, text, _ in rows))
+    for index, (text, weight) in enumerate(observations):
         check_work(index)
         occurrences = defaultdict(list)
         for term, start, end in matcher.spans(text):
             occurrences[term].append((start, end))
-        counts.update(occurrences.keys())
+        for term in occurrences:
+            counts[term] += weight
         owners = set().union(*(variant_owners[term] for term in occurrences))
-        supports.update(owners)
+        for name in owners:
+            supports[name] += weight
         for name in owners - invalid:
             _row, variants, host = proposals[name]
             core_spans = occurrences.get(host['text'], ())
@@ -305,7 +309,7 @@ class CultureDataset:
     _excluded_texts: tuple = ()
 
     @classmethod
-    def build(cls, mining, rows, mode, short=None):
+    def build(cls, mining, rows, mode, short=None, *, body_weights=None):
         from .culture_groups import private_short_data, reconcile_expression_groups
         families = list(getattr(mining, 'family_records', ()))
         stats = dict(mining.stats or {})
@@ -324,7 +328,7 @@ class CultureDataset:
             known = {row["text"] for row in candidates + suppressed}
             known.update(fragment["text"] for row in candidates if row.get("source") == "family"
                          for fragment in row.get("contains", ()))
-            known.update(_shared_short_aliases(candidates, short, rows))
+            known.update(_shared_short_aliases(candidates, short, rows, body_weights))
             for row in short.candidates if short else ():
                 if row["text"] not in known:
                     temporal = short_evidence.get(row["text"], _empty_short_evidence())

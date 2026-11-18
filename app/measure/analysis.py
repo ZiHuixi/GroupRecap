@@ -65,7 +65,13 @@ class AnalysisSession:
         if hasattr(messages, 'sender_counts'):
             counts = Counter()
             # Different historical sender records may resolve to one person.
-            for sender, count in messages.sender_counts():
+            cached = None
+            frozen = getattr(self, 'export', None)
+            scope = getattr(self.preprocessing, 'scoped', None)
+            if (scope is not None and frozen is not None and scope is frozen.messages
+                    and len(scope) == len(messages) and hasattr(scope, 'cached_sender_counts')):
+                cached = scope.cached_sender_counts()
+            for sender, count in (messages.sender_counts() if cached is None else cached):
                 counts[self.identity.key_of(sender)] += count
         else:
             counts = Counter(self.identity.key_of(m.sender) for m in messages)

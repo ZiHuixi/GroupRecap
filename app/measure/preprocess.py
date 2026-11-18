@@ -298,7 +298,12 @@ class Preprocessing:
     def meme_facts(self, parents, values):
         from .datasets.culture import CultureDataset
 
-        return CultureDataset.build(parents["memes"], parents["culture_messages"], "meme", parents["short_meme_facts"])
+        from .datasets.lexical_rows import LexicalRows
+        texts = parents['clean_corpus'].texts
+        lexical = getattr(texts, 'rows', None)
+        return CultureDataset.build(parents['memes'], parents['culture_messages'], 'meme',
+                                    parents['short_meme_facts'],
+                                    body_weights=lexical.body_weights if isinstance(lexical, LexicalRows) else None)
 
     def short_meme_facts(self, parents, values):
         from .datasets.culture import CultureDataset
