@@ -1,6 +1,7 @@
 """Text and token facts aligned with their actual sender and calendar day."""
 
 from collections import Counter, defaultdict, OrderedDict
+from collections.abc import Sequence
 from ..artifacts import CURRENT_BUILD
 from ...infra.performance import span
 from dataclasses import dataclass
@@ -75,9 +76,29 @@ def _body_features(text):
     return cjk_count(text),is_punct_only(text),emoji_position(text),len(text),MappingProxyType(marks)
 
 
+class LanguageRows(Sequence):
+    """Source-ordered language evidence backed by the shared lexical projection."""
+
+    def __init__(self, lexical):
+        self.lexical = lexical
+
+    def __len__(self):
+        return len(self.lexical)
+
+    def __iter__(self):
+        for person, timestamp, text, tokens in self.lexical.project((1, 3, 0, 5)):
+            yield person, local_day(timestamp), text, tokens
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [self[key] for key in range(*index.indices(len(self)))]
+        text, person, _, timestamp, _, tokens, _ = self.lexical[index]
+        return person, local_day(timestamp), text, tokens
+
+
 @dataclass(frozen=True, slots=True)
 class LanguageDataset:
-    rows: tuple
+    rows: Sequence
     profiles: object
     content_profiles: object
     cjk: object
@@ -103,7 +124,12 @@ class LanguageDataset:
     @classmethod
     def build(cls, messages, identity, tokens=None):
         from ..artifacts import aligned_columns
-        token_rows = iter(aligned_columns(tokens.texts, tokens.tokens)) if tokens else None
+        from .lexical_rows import LexicalRows
+        lexical_rows = getattr(tokens.tokens, 'rows', None) if tokens else None
+        if not isinstance(lexical_rows, LexicalRows) or getattr(tokens.texts, 'rows', None) is not lexical_rows:
+            lexical_rows = None
+        direct = lexical_rows is not None and len(lexical_rows) == len(messages)
+        token_rows = iter(aligned_columns(tokens.texts, tokens.tokens)) if tokens and not direct else None
         profiles, content_profiles = defaultdict(Counter), defaultdict(Counter)
         cjk, token_count, punct_only, abbreviations, positions, text_lengths = (
             Counter() for _ in range(6)
@@ -148,9 +174,18 @@ class LanguageDataset:
             lambda text,value:512+4*len(text)+sum(256+8*len(word) for _,word in value))
         month_of = lru_cache(maxsize=4096)(lambda day:date_label(day)[:7])
         from ...corpus.projections import fact_rows
-        def observations():
+        def input_rows():
+            if direct:
+                yield from lexical_rows.project((1, 3, 7, 0, 5))
+                return
             for message in fact_rows(messages, ('sender', 'timestamp_ms', 'text')):
-                pid, day = identity.key_of(message.sender), local_day(message.timestamp_ms)
+                raw = message.text
+                lexical, items = next(token_rows) if raw and token_rows is not None else (strip_urls(raw) if raw else '', ())
+                yield identity.key_of(message.sender), message.timestamp_ms, raw, lexical, tuple(items)
+
+        def observations():
+            for pid, timestamp, text, lexical, items in input_rows():
+                day = local_day(timestamp)
                 if pid:
                     bounds = first_last.get(pid)
                     if bounds is None:
@@ -159,14 +194,8 @@ class LanguageDataset:
                         first_last[pid] = (day, bounds[1])
                     elif day > bounds[1]:
                         first_last[pid] = (bounds[0], day)
-                if not message.text:
+                if not text:
                     continue
-                text = message.text
-                if token_rows is not None:
-                    lexical, items = next(token_rows)
-                    items = tuple(items)
-                else:
-                    lexical, items = strip_urls(text), ()
                 month = month_of(day)
                 for key,word in lexical_abbreviations.get(lexical):
                     abbreviations[key] += 1
@@ -211,7 +240,14 @@ class LanguageDataset:
 
         build = CURRENT_BUILD.get()
         with span('language', 'observations') as timing:
-            rows = build[0].rows(build[1], 'language-rows', observations(), force=True, plain=True) if build else tuple(observations())
+            if lexical_rows is not None:
+                for _ in observations():
+                    pass
+                rows = LanguageRows(lexical_rows)
+            elif build:
+                rows = build[0].rows(build[1], 'language-rows', observations(), force=True, plain=True)
+            else:
+                rows = tuple(observations())
             timing.update(tokenCacheHits=token_observations.hits, tokenCacheMisses=token_observations.misses,
                           bodyCacheHits=body_features.hits, bodyCacheMisses=body_features.misses)
         for cache in (token_features, token_observations, body_features, lexical_abbreviations):

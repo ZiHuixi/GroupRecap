@@ -98,3 +98,45 @@ def test_projections_match_all_fields_and_calendar_aggregates(tmp_path, monkeypa
         finally:
             CURRENT_BUILD.reset(token)
             close_readers()
+
+
+@pytest.mark.parametrize('empty', (False, True))
+def test_reloaded_lexical_columns_share_rows_and_match_language_oracle(tmp_path, empty):
+    from app.measure.artifacts import ColumnSequence
+    from app.measure.datasets.language import LanguageDataset, LanguageRows
+    from app.measure.datasets.lexical_rows import project_text, project_tokens
+    from tests.measure._language_oracle import OracleLanguageDataset
+    from tests.measure.test_language_feature_cache import ordered
+
+    with Corpus(corpus_path(tmp_path, corpus_id('123', '456')), account='123', group='456') as corpus:
+        corpus.ingest([dict(raw(n, '' if empty and n % 3 == 0 else 'AI 你好😀！'),
+                            senderUin=str(123 + n % 4), senderUid='u_' + str(n % 4))
+                       for n in range(1, 35)])
+        corpus.project()
+        messages = MessageSequence(corpus.path, corpus.freeze(0, 2**53, 'lexical parity'))
+        store = ArtifactStore(corpus.path.parent / 'derived')
+        identity = SimpleNamespace(key_of=lambda sender: sender.uin)
+        segmenter = SimpleNamespace(excludes=None, excluded_words=(), preferred_words=())
+        # The segmenter is only needed during calculation. Persist the aligned
+        # columns alone to exercise the worker's artifact reloading boundary.
+        segmenter.excludes = segmenter.excluded_words.__contains__
+        build = CURRENT_BUILD.set((store, 'lexical-parity'))
+        try:
+            rows = project_text(messages, identity.key_of)
+            rows = project_tokens(rows, lambda text: (tuple(text.split()), tuple(text.split())))
+            store.save('lexical-columns', [ColumnSequence(rows, n) for n in (0, 5)])
+            close_readers()
+            (texts, tokens), _ = store.load('lexical-columns')
+            assert texts.rows is tokens.rows
+            aligned = SimpleNamespace(texts=texts, tokens=tokens, segmenter=segmenter)
+            actual = LanguageDataset.build(messages, identity, aligned)
+            expected = OracleLanguageDataset.build(list(messages), identity, aligned)
+            assert isinstance(actual.rows, LanguageRows)
+            store.save('language', actual)
+            close_readers()
+            restored, _ = store.load('language')
+            for field in fields(expected):
+                assert ordered(getattr(restored, field.name)) == ordered(getattr(expected, field.name)), field.name
+        finally:
+            CURRENT_BUILD.reset(build)
+            close_readers()
