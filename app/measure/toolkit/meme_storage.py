@@ -3,7 +3,7 @@ from collections import defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
 from collections.abc import Mapping,Sequence
-from functools import wraps
+from functools import lru_cache, wraps
 import pickle
 import sqlite3
 import uuid
@@ -33,6 +33,10 @@ def phrase_working_set(function):
 
 def support_rows(docs, positions):
     """Read compact facts in bounded batches, preserving evidence order."""
+    if isinstance(positions, WorkingPositions):
+        for index, payload, sender, ts, length in positions.rows('h.spans,d.sender,d.ts,d.length'):
+            yield index, decode_spans(payload), sender, ts, length
+        return
     db = PHRASE_WORKSPACE.get()
     if db is None:
         for index, spans in positions.items():
@@ -54,6 +58,10 @@ def support_rows(docs, positions):
 
 def document_rows(docs, positions):
     """Read original bodies and source positions without per-hit artifact decoding."""
+    if isinstance(positions, WorkingPositions):
+        for index, payload, body, source in positions.rows('h.spans,d.body,d.source'):
+            yield index, decode_spans(payload), body, source
+        return
     db = PHRASE_WORKSPACE.get()
     if db is None:
         for index, spans in positions.items():
@@ -99,12 +107,6 @@ def support_summary(docs, text, positions):
                 first_ts=first, last_ts=last)
 
 
-def time_bounds(stamps):
-    if isinstance(stamps, WorkingSupportColumn):
-        return stamps.bounds
-    return min(stamps), max(stamps)
-
-
 class WorkingSupportColumn(Sequence):
     """Sequential statistics, read only if a candidate needs full scoring.
 
@@ -112,24 +114,22 @@ class WorkingSupportColumn(Sequence):
     the working tables rather than eagerly freezing millions of unused rows.
     These views never leave the source; published evidence is sealed separately.
     """
-    def __init__(self, positions, *, coverage=False, bounds=None):
-        self.positions, self.coverage, self.bounds = positions, coverage, bounds
+    def __init__(self, positions, *, coverage=False):
+        self.positions, self.coverage = positions, coverage
 
     def __len__(self):
         return len(self.positions)
 
     def _query(self, suffix='', args=()):
         columns = 'd.length,h.spans' if self.coverage else 'd.ts'
-        return self.positions.db.execute(
-            'SELECT ' + columns + ' FROM hits h JOIN documents d ON d.doc=h.doc '
-            'WHERE h.candidate=? ORDER BY h.doc' + suffix, (self.positions.candidate, *args))
+        return self.positions.query(columns, suffix, args)
 
     def _value(self, row):
         if not self.coverage:
             return row[0]
         length, payload = row
         return (len(self.positions.text)/length,
-                any(end == length for _start, end in pickle.loads(payload)))
+                any(end == length for _start, end in decode_spans(payload)))
 
     def __iter__(self):
         for index, row in enumerate(self._query()):
@@ -147,31 +147,61 @@ class WorkingSupportColumn(Sequence):
         return self._value(self._query(' LIMIT 1 OFFSET ?', (index,)).fetchone())
 
 
+def checked(rows):
+    store, _signature = CURRENT_BUILD.get()
+    for index, row in enumerate(rows):
+        if index % 4096 == 0 and store.should_stop():
+            raise InterruptedError()
+        yield row
+
+
+@lru_cache(maxsize=4096)
+def decode_spans(payload):
+    return tuple(pickle.loads(payload))
+
+
 class WorkingPositions(Mapping):
     """Immutable candidate view, valid only inside the source's working set.
 
     Final source evidence is explicitly sealed by freeze_positions before the
     working database closes; intermediate support need not be recompressed.
     """
-    def __init__(self, db, candidate, text=''):
+    def __init__(self, db, candidate, text, length, document_count):
         self.db, self.candidate, self.text = db, candidate, text
-        self.length = db.execute('SELECT count(*) FROM hits WHERE candidate=?', (candidate,)).fetchone()[0]
+        self.length, self.document_count = length, document_count
+
+    def query(self, columns, suffix='', args=()):
+        # An ordinal scan avoids sorting millions of rows for prevalent hits.
+        if self.length * 3 > self.document_count:
+            source = 'documents d CROSS JOIN hits h ON h.body=d.body_id AND h.candidate=?'
+        else:
+            source = 'hits h CROSS JOIN documents d ON d.body_id=h.body WHERE h.candidate=?'
+        return self.db.execute(f'SELECT {columns} FROM {source} ORDER BY d.doc' + suffix,
+                               (self.candidate, *args))
+
+    def rows(self, columns):
+        return checked(self.query('d.doc,' + columns))
+
+    def bodies(self):
+        return ((body, decode_spans(payload), weight) for body, payload, weight in checked(self.db.execute(
+            'SELECT h.body,h.spans,b.weight FROM hits h JOIN bodies b ON b.id=h.body WHERE h.candidate=?',
+            (self.candidate,))))
 
     def __len__(self):
         return self.length
 
     def __iter__(self):
-        return (row[0] for row in self.db.execute('SELECT doc FROM hits WHERE candidate=? ORDER BY doc', (self.candidate,)))
+        return (row[0] for row in checked(self.query('d.doc')))
 
     def __getitem__(self, index):
-        row = self.db.execute('SELECT spans FROM hits WHERE candidate=? AND doc=?', (self.candidate, index)).fetchone()
+        row = self.db.execute('SELECT spans FROM documents d JOIN hits h ON h.body=d.body_id '
+                              'WHERE h.candidate=? AND d.doc=?', (self.candidate, index)).fetchone()
         if row is None:
             raise KeyError(index)
-        return tuple(pickle.loads(row[0]))
+        return decode_spans(row[0])
 
     def items(self):
-        return ((index, tuple(pickle.loads(payload))) for index, payload in self.db.execute(
-            'SELECT doc,spans FROM hits WHERE candidate=? ORDER BY doc', (self.candidate,)))
+        return ((index, decode_spans(payload)) for index, payload in self.rows('h.spans'))
 
 
 @contextmanager
@@ -327,85 +357,127 @@ def weighted_tokens(tokenized):
         yield rows
 
 
-def collect(docs, candidates, *, blocked_spans=None):
-    """Scan once to disk; materialize one candidate's support at a time."""
-    store, signature = CURRENT_BUILD.get()
+def collect(docs, candidates):
+    """Reuse exact body matches without collapsing message ordinals."""
+    from collections import Counter
     from ..progress import report
-    total_label = f'/{len(docs):,}' if hasattr(docs, '__len__') else ''
+    store, signature = CURRENT_BUILD.get()
     names = dict(zip(candidates, range(len(candidates))))
     matcher = PhraseMatcher(candidates)
+    shared = PHRASE_WORKSPACE.get() is not None
     with collection_database() as db:
-        db.execute('CREATE TABLE hits(candidate INTEGER,doc INTEGER,spans BLOB)')
-        db.execute('CREATE TABLE documents(doc INTEGER PRIMARY KEY,sender TEXT,ts INTEGER,length INTEGER,body TEXT,source INTEGER)')
-        batch = []
+        db.executescript('''
+            CREATE TABLE bodies(id INTEGER PRIMARY KEY, body TEXT UNIQUE, weight INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE documents(doc INTEGER PRIMARY KEY,sender TEXT,ts INTEGER,length INTEGER,
+                                   body TEXT,source INTEGER,body_id INTEGER);
+            CREATE TABLE hits(candidate INTEGER,body INTEGER,spans BLOB,occurrences INTEGER,
+                              PRIMARY KEY(candidate,body)) WITHOUT ROWID;
+        ''')
+
+        @lru_cache(maxsize=32768)
+        def body_id(text, /):
+            positions = defaultdict(list)
+            for phrase, start, end in matcher.spans(text):
+                positions[phrase].append((start, end))
+            # Most bodies in a diverse corpus have no match. They still belong
+            # in documents, but need no candidate index or support rows.
+            if not positions:
+                return None
+            row = db.execute('SELECT id FROM bodies WHERE body=?', (text,)).fetchone()
+            if row is not None:
+                return row[0]
+            body = db.execute('INSERT INTO bodies(body) VALUES(?)', (text,)).lastrowid
+            db.executemany('INSERT INTO hits VALUES(?,?,?,?)',
+                ((names[phrase], body, pickle.dumps(spans, protocol=5), len(spans))
+                 for phrase, spans in positions.items()))
+            return body
+
+        pending = []
+        document_count = 0
+        total_label = f'/{len(docs):,}' if hasattr(docs, '__len__') else ''
         for index, doc in enumerate(docs):
             if index % 100000 == 0:
                 report(f'长梗：匹配候选原文，已处理 {index:,}{total_label} 条')
-            if index % 4096 == 0:
+            pending.append((index, doc.sender, doc.ts, len(doc.norm), doc.norm, doc.source_index, body_id(doc.norm)))
+            if len(pending) >= 4096:
+                db.executemany('INSERT INTO documents VALUES(?,?,?,?,?,?,?)', pending)
+                pending.clear()
                 db.commit()
                 store.check_space()
                 if store.should_stop():
                     raise InterruptedError()
-            db.execute('INSERT INTO documents VALUES(?,?,?,?,?,?)',
-                (index,doc.sender,doc.ts,len(doc.norm),doc.norm,doc.source_index))
-            positions = defaultdict(list)
-            for text, start, end in matcher.spans(doc.norm):
-                if blocked_spans and any(left <= start and end <= right
-                                        for left, right in blocked_spans.get(index, ())):
-                    continue
-                positions[text].append((start,end))
-            batch.extend((names[text],index,pickle.dumps(spans,protocol=5))
-                         for text,spans in positions.items())
-            if len(batch)>=4096:
-                db.executemany('INSERT INTO hits VALUES(?,?,?)',batch)
-                batch.clear()
-                db.commit()
-                store.check_space()
-                if store.should_stop():
-                    raise InterruptedError()
-        db.executemany('INSERT INTO hits VALUES(?,?,?)',batch)
-        db.execute('CREATE INDEX hit_candidate ON hits(candidate,doc)')
+            document_count += 1
+        db.executemany('INSERT INTO documents VALUES(?,?,?,?,?,?,?)', pending)
+        body_id.cache_clear()
+        report('长梗：汇总重复正文的成员与时间')
+        db.set_progress_handler(lambda: int(store.should_stop()), 10000)
+        try:
+            db.executescript('''
+                CREATE INDEX document_body ON documents(body_id) WHERE body_id IS NOT NULL;
+                UPDATE bodies SET weight=(SELECT count(*) FROM documents d WHERE d.body_id=bodies.id);
+                CREATE TABLE body_senders(body INTEGER,sender TEXT,weight INTEGER,first_doc INTEGER,
+                                          first_ts INTEGER,last_ts INTEGER,PRIMARY KEY(body,sender)) WITHOUT ROWID;
+                INSERT INTO body_senders SELECT body_id,sender,count(*),min(doc),min(ts),max(ts)
+                    FROM documents WHERE body_id IS NOT NULL GROUP BY body_id,sender;
+            ''')
+        except sqlite3.OperationalError:
+            if store.should_stop():
+                raise InterruptedError() from None
+            raise
+        finally:
+            db.set_progress_handler(None, 0)
         db.commit()
-        def entries():
-            from collections import Counter
-            shared = PHRASE_WORKSPACE.get() is not None
-            for ordinal, (text, number) in enumerate(names.items()):
-                if ordinal % 128 == 0:
-                    report(f'长梗：汇总候选证据 {ordinal:,}/{len(names):,}')
-                    if store.should_stop():
-                        raise InterruptedError()
-                sender_counts, stamps, covers = Counter(), [], []
-                occurrences = 0
-                first = last = None
-                def support():
-                    nonlocal occurrences, first, last
-                    # Join compact facts once instead of querying and decoding
-                    # the original document separately for every candidate hit.
-                    for index,payload,sender,ts,length in db.execute('''
-                        SELECT h.doc,h.spans,d.sender,d.ts,d.length FROM hits h
-                        JOIN documents d ON d.doc=h.doc WHERE h.candidate=? ORDER BY h.doc''',(number,)):
-                        spans = pickle.loads(payload)
-                        sender_counts[sender] += 1
-                        first = ts if first is None else min(first, ts)
-                        last = ts if last is None else max(last, ts)
-                        if not shared:
-                            stamps.append(ts)
-                            covers.append((len(text)/length,any(end==length for _start,end in spans)))
-                        occurrences += len(spans)
-                        yield index,spans
-                if shared:
-                    positions = WorkingPositions(db, number, text)
-                    # Populate statistics through the compact fact join once.
-                    for _ in support():
-                        pass
-                    stamps = WorkingSupportColumn(positions, bounds=(first, last))
-                    covers = WorkingSupportColumn(positions, coverage=True)
-                else:
-                    positions = store.positions(signature,support())
-                yield text,freeze(dict(n=len(positions),occurrences=occurrences,
-                    senders=set(sender_counts),sender_counts=sender_counts,ts=stamps,
-                    docHits=len(positions),cover=covers,positions=positions))
-        return dict(entries())
+        store.check_space()
+
+        entries = {}
+        for ordinal, (text, number) in enumerate(names.items()):
+            if ordinal % 128 == 0:
+                report(f'长梗：汇总候选证据 {ordinal:,}/{len(names):,}')
+                if store.should_stop():
+                    raise InterruptedError()
+            support = working_support(db, number, text, document_count)
+            if not shared:
+                positions = support['positions']
+                support['ts'] = list(support['ts'])
+                support['cover'] = list(support['cover'])
+                support['positions'] = store.positions(signature, positions.items())
+            entries[text] = freeze(support)
+        return entries
+
+
+def working_support(db, number, text, document_count):
+    from collections import Counter
+    count, occurrences = db.execute('''SELECT coalesce(sum(b.weight),0), coalesce(sum(b.weight*h.occurrences),0)
+        FROM hits h JOIN bodies b ON b.id=h.body WHERE h.candidate=?''', (number,)).fetchone()
+    sender_counts = Counter()
+    for sender, weight in checked(db.execute('''
+        SELECT s.sender,sum(s.weight)
+        FROM hits h CROSS JOIN body_senders s ON s.body=h.body WHERE h.candidate=?
+        GROUP BY s.sender ORDER BY min(s.first_doc)''', (number,))):
+        sender_counts[sender] = weight
+    positions = WorkingPositions(db, number, text, count, document_count)
+    return dict(n=count, occurrences=occurrences, senders=set(sender_counts), sender_counts=sender_counts,
+                ts=WorkingSupportColumn(positions), docHits=count,
+                cover=WorkingSupportColumn(positions, coverage=True), positions=positions)
+
+
+def body_summary(db, text, spans_by_body):
+    from itertools import islice
+    senders, count, occurrences = set(), 0, 0
+    first = last = None
+    bodies = iter(spans_by_body)
+    while batch := list(islice(bodies, 256)):
+        keys = ','.join('?' for _ in batch)
+        for body, sender, weight, low, high in checked(db.execute(
+            f'SELECT body,sender,weight,first_ts,last_ts FROM body_senders WHERE body IN ({keys})', batch
+        )):
+            senders.add(sender)
+            count += weight
+            occurrences += weight * len(spans_by_body[body])
+            first = low if first is None else min(first, low)
+            last = high if last is None else max(last, high)
+    return dict(text=text, n=count, senders=len(senders), occurrences=occurrences,
+                first_ts=first, last_ts=last)
 
 
 class Owners:
@@ -417,18 +489,24 @@ class Owners:
         db.execute('CREATE INDEX owner_doc ON owners(doc)')
 
     def rows(self, positions):
+        for index, spans, _weight, existing in self.weighted_rows(
+            (index, spans, 1) for index, spans in positions.items()
+        ):
+            yield index, spans, existing
+
+    def weighted_rows(self, positions):
         from itertools import islice
-        rows = iter(positions.items())
+        rows = iter(positions)
         while batch := list(islice(rows, 256)):
             owners = defaultdict(list)
             for index, start, end, owner in self.db.execute(
                 'SELECT doc,start,end,owner FROM owners WHERE doc IN (' + ','.join('?' for _ in batch) + ')',
-                [index for index, spans in batch]):
+                [index for index, _spans, _weight in batch]):
                 owners[index].append((start, end, owner))
             if CURRENT_BUILD.get()[0].should_stop():
                 raise InterruptedError()
-            for index, spans in batch:
-                yield index, spans, owners[index]
+            for index, spans, weight in batch:
+                yield index, spans, weight, owners[index]
 
     def add(self,index,spans):
         self.db.executemany('INSERT INTO owners VALUES(?,?,?,?)',((index,*span) for span in spans))
