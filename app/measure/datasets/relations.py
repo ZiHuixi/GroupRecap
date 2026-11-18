@@ -2,7 +2,8 @@
 
 from collections import Counter, defaultdict
 from ..artifacts import spooled, row_buffer
-from ...corpus.projections import event_facts, fact_rows
+from ...corpus.projections import event_facts, fact_rows, reply_facts
+from functools import lru_cache
 from dataclasses import dataclass
 from bisect import bisect_right
 from array import array
@@ -51,14 +52,29 @@ class RelationDataset:
     def build(cls, messages, identity, events):
         interned = {key:key for key in identity.senders}
         keys, stamps, questions = [], array('q'), bytearray()
+        adjacent = row_buffer("relation-adjacent")
+        question_count, count = Counter(), Counter()
+        question_examples = defaultdict(list)
+        recognize = lru_cache(maxsize=16384)(is_question)
         # Repeated timestamp/question point reads used to decode whole corpus
         # pages, including unrelated media. These immutable columns cost 9 bytes
         # per message and serve all neighbours, reply targets and mention gaps.
         for message in fact_rows(messages, ('sender', 'timestamp_ms', 'text')):
             key = identity.key_of(message.sender)
-            keys.append(interned.setdefault(key,key))
-            stamps.append(message.timestamp_ms)
-            questions.append(is_question(message.text))
+            stamp = message.timestamp_ms
+            if key:
+                count[key] += 1
+                if keys and keys[-1] and keys[-1] != key:
+                    adjacent.append((keys[-1], key, stamp - stamps[-1]))
+            keys.append(interned.setdefault(key, key))
+            stamps.append(stamp)
+            text = message.text
+            question = recognize(text) if len(text) <= 128 else is_question(text)
+            questions.append(question)
+            if question:
+                question_count[key] += 1
+                if len(question_examples[key]) < 3:
+                    question_examples[key].append(text[:600])
         if hasattr(messages, "id_positions"):
             from ..artifacts import close_after_build
             ids = close_after_build(messages.id_positions(first=True))
@@ -67,7 +83,7 @@ class RelationDataset:
             for i, message in enumerate(messages):
                 if message.message_id:
                     ids.setdefault(message.message_id, i)
-        at, replies, received, sent, mentioned, mentions_sent, count = (Counter() for _ in range(7))
+        at, replies, received, sent, mentioned, mentions_sent = (Counter() for _ in range(6))
         positions = defaultdict(lambda: array("q"))
         for index, pid in enumerate(keys):
             if pid:
@@ -75,36 +91,28 @@ class RelationDataset:
         ignored_gaps, qa = defaultdict(lambda: array("d")), Counter()
         reply_chain, self_reply = Counter(), Counter()
         last, necro, personal_necro = None, (0.0, -1, -1, 0), {}
-        adjacent = row_buffer("relation-adjacent")
-        question_count, reply_references = Counter(), Counter()
-        question_examples = defaultdict(list)
+        reply_references = Counter()
         reply_samples = defaultdict(lambda: array("d"))
         chain_targets, necro_records = defaultdict(Counter), []
         answer_delays = row_buffer("relation-answer-delays")
-        next_other = array("q", [-1]) * len(messages)
-        first, second = None, None
-        for index in range(len(messages) - 1, -1, -1):
-            pid = keys[index]
-            target = first if first is not None and keys[first] != pid else second
-            next_other[index] = target if target is not None else -1
-            if pid:
-                if first is None or keys[first] != pid:
-                    second, first = first, index
-                else:
-                    first = index
-        for index, message in enumerate(fact_rows(messages, ('timestamp_ms', 'text', 'reply_to', 'mentions'))):
-            pid, ts = keys[index], message.timestamp_ms
-            if questions[index]:
-                question_count[pid] += 1
-                if len(question_examples[pid]) < 3:
-                    question_examples[pid].append(message.text[:600])
-                later = next_other[index]
-                if later >= 0 and stamps[later] - ts <= 600000:
-                    answer_delays.append((stamps[later] - ts) / 1000)
-            if pid:
-                count[pid] += 1
-            if index and keys[index - 1] and pid and keys[index - 1] != pid:
-                adjacent.append((keys[index - 1], pid, ts - stamps[index - 1]))
+        if question_count:
+            next_other = array("q", [-1]) * len(messages)
+            first, second = None, None
+            for index in range(len(messages) - 1, -1, -1):
+                pid = keys[index]
+                if questions[index]:
+                    target = first if first is not None and keys[first] != pid else second
+                    next_other[index] = target if target is not None else -1
+                if pid:
+                    if first is None or keys[first] != pid:
+                        second, first = first, index
+                    else:
+                        first = index
+            for index, later in enumerate(next_other):
+                if later >= 0 and stamps[later] - stamps[index] <= 600000:
+                    answer_delays.append((stamps[later] - stamps[index]) / 1000)
+        for index, message in reply_facts(messages):
+            pid, ts = keys[index], stamps[index]
             reply = message.reply_to
             target, ref = "", None
             if reply:

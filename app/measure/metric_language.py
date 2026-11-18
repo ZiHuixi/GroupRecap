@@ -5,7 +5,7 @@ from dataclasses import replace
 import math
 from .context import kaomoji_of, date_label, entropy, is_punct_only
 from .datasets.frozen import freeze
-from .datasets.language import PUNCT_FEATURES
+from .datasets.language import LanguageRows, PUNCT_FEATURES
 from .toolkit.words import WordMiningOptions, finalize_word_frequency
 from .options import options_for
 from .toolkit.word_keys import word_key, fold_counts
@@ -40,15 +40,15 @@ def repeated_words(dataset, *, minimum):
 
 
 def kaomoji(dataset, *, maximum):
-    return freeze(
-        Counter(
-            (
-                face
-                for _, _, text, _ in dataset.rows
-                if (face := kaomoji_of(text, max_chars=maximum)) and face not in dataset.excluded_words
-            )
-        )
-    )
+    rows = dataset.rows
+    observations = (rows.lexical.body_weights() if isinstance(rows, LanguageRows) else
+                    ((text, 1) for _, _, text, _ in rows))
+    counts = Counter()
+    for text, weight in observations:
+        face = kaomoji_of(text, max_chars=maximum)
+        if face and face not in dataset.excluded_words:
+            counts[face] += weight
+    return freeze(counts)
 
 
 def word_preferences(dataset, *, frequencies):
@@ -153,6 +153,8 @@ def cloud(dataset, *, settings, keep):
 def pair_contributions(dataset, *, pairs):
     personal = defaultdict(Counter)
     phrases = tuple((str(row[2]) or str(row[0]) + str(row[1]) for row in pairs))
+    if not phrases:
+        return freeze(personal)
     from .toolkit.matching import PhraseMatcher
 
     matcher = PhraseMatcher(phrases)
@@ -163,11 +165,15 @@ def pair_contributions(dataset, *, pairs):
     def short_matches(text):
         return tuple(matcher.matches(text))
 
-    for pid, day, text, items in dataset.rows:
+    rows = dataset.rows
+    observations = (((pid, text, weight) for pid, _, weight, text in
+                     rows.lexical.person_token_weights(include_text='cleaned')) if isinstance(rows, LanguageRows) else
+                    ((pid, text, 1) for pid, _, text, _ in rows))
+    for pid, text, weight in observations:
         if pid:
             matches = short_matches(text) if len(text) <= 128 else matcher.matches(text)
             for phrase in matches:
-                personal[pid][phrase] += multiplicity[phrase]
+                personal[pid][phrase] += multiplicity[phrase] * weight
     return freeze(personal)
 
 
@@ -249,7 +255,6 @@ def cooccurrence(dataset, *, frequencies, top):
     from itertools import combinations
 
     label = lru_cache(maxsize=16384)(lambda word:_word_label(dataset,word))
-    from .datasets.language import LanguageRows
     rows = dataset.rows
     observations = (rows.lexical.person_token_weights() if isinstance(rows, LanguageRows) else
                     ((pid, tokens, 1) for pid, _, _, tokens in rows))

@@ -22,7 +22,7 @@ PURE_TEXT_SQL = '''NOT (COALESCE(v.image_count,0) OR COALESCE(v.sticker_count,0)
     OR COALESCE(v.forward_count,0) OR COALESCE(v.card_title,'')<>''
     OR COALESCE(v.has_video,0) OR COALESCE(v.has_audio,0)
     OR COALESCE(v.has_file,0) OR COALESCE(v.has_wallet,0))'''
-_DIRECT = {'sender': 's.value', 'text': 'b.original_text',
+_DIRECT = {'scope_position': 'd.ordinal', 'sender': 's.value', 'text': 'b.original_text',
            'char_count': 'b.original_text', 'kind': 'v.kind',
            'timestamp_ms': TIMESTAMP_SQL,
            'message_id': "COALESCE(json_extract(v.detail,'$._message_id'),m.id)",
@@ -49,6 +49,16 @@ def event_facts(messages, fields, *, interactions=False):
                      'v.is_system OR v.is_recalled')
         return projected_facts(messages, fields, predicate=predicate)
     return fact_rows(messages, fields)
+
+
+def reply_facts(messages):
+    """Keep original scope positions while skipping rows without replies or mentions."""
+    from .snapshot import MessageSequence
+    if isinstance(messages, MessageSequence):
+        return ((row.scope_position, row) for row in projected_facts(
+            messages, ('scope_position', 'reply_to', 'mentions'),
+            predicate="json_type(v.detail,'$.reply_to')='object' OR json_array_length(v.detail,'$.mentions')>0"))
+    return enumerate(fact_rows(messages, ('reply_to', 'mentions')))
 
 
 def projected_facts(sequence, fields, *, predicate=''):

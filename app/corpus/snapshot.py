@@ -165,9 +165,10 @@ class MessageSequence(Sequence):
         scope = f'd.{self.scope_column}=?'
         source = f'FROM {table} d JOIN message_versions v ON v.mvid=d.mvid '
         queries = (
-            (f'''SELECT s.value,count(*),min(d.ordinal),max(d.ordinal) {source}
-                JOIN senders s ON s.sender_id=v.sender_id WHERE {scope}
-                GROUP BY s.sender_id ORDER BY min(d.ordinal)''', (self.scope_id,), True),
+            (f"""SELECT s.value,g.n,g.first,g.last FROM (
+                SELECT v.sender_id,count(*) AS n,min(d.ordinal) AS first,max(d.ordinal) AS last
+                {source} WHERE {scope} GROUP BY v.sender_id
+                ) g CROSS JOIN senders s ON s.sender_id=g.sender_id ORDER BY g.first""", (self.scope_id,), True),
             (f'''WITH endpoints AS (
                 SELECT j.value AS value,row_number() OVER(ORDER BY d.ordinal,CAST(j.key AS INTEGER))-1+? AS position
                 {source} JOIN json_each(v.detail,'$.joined_members') j WHERE {scope})
@@ -284,6 +285,14 @@ class MessageSequence(Sequence):
             if row.text:
                 yield row.text, row.sender, row.has_link
 
+    def cached_sender_counts(self):
+        """Use the frozen sender totals already collected for identity resolution."""
+        cached = getattr(self, '_weighted_identity_refs', None)
+        if cached is None:
+            return None
+        self._check_selection()
+        return ((sender, count) for sender, is_sender, count, _, _ in cached if is_sender)
+
     def sender_counts(self):
         """Count frozen sender versions without decoding bodies or detail JSON."""
         from ..ingest.models import SenderRef
@@ -297,9 +306,11 @@ class MessageSequence(Sequence):
             try:
                 if stopped():
                     raise InterruptedError()
-                rows = store.db.execute(f'''SELECT s.value,count(*) AS n FROM {table} d
-                    JOIN message_versions v ON v.mvid=d.mvid JOIN senders s ON s.sender_id=v.sender_id
-                    WHERE d.{self.scope_column}=? GROUP BY s.sender_id ORDER BY min(d.ordinal)''', (self.scope_id,))
+                rows = store.db.execute(f"""SELECT s.value,g.n FROM (
+                    SELECT v.sender_id,count(*) AS n,min(d.ordinal) AS first
+                    FROM {table} d CROSS JOIN message_versions v ON v.mvid=d.mvid
+                    WHERE d.{self.scope_column}=? GROUP BY v.sender_id
+                    ) g CROSS JOIN senders s ON s.sender_id=g.sender_id ORDER BY g.first""", (self.scope_id,))
                 for row in rows:
                     if stopped():
                         raise InterruptedError()
