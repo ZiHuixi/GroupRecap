@@ -342,6 +342,7 @@ class ArtifactUnpickler(pickle.Unpickler):
     def __init__(self,file,root):
         super().__init__(file)
         self.root = root if isinstance(root, Path) else Path(root)
+        self._lexical_rows = {}
 
     def persistent_load(self,reference):
         from ..corpus.snapshot import MessageSequence,ScopedMessageSequence
@@ -360,7 +361,14 @@ class ArtifactUnpickler(pickle.Unpickler):
             return MinuteCounts(path)
         if kind == 'lexical':
             from .datasets.lexical_rows import LexicalRows
-            return LexicalRows(path, _reference_path(self.root, args[0]) if args[0] else None)
+            token_path = _reference_path(self.root, args[0]) if args[0] else None
+            key = path, token_path
+            rows = self._lexical_rows.get(key)
+            if rows is None:
+                # Persistent IDs bypass pickle's own object memo. Keep aligned
+                # columns aligned when a worker reloads the parent artifact.
+                rows = self._lexical_rows[key] = LexicalRows(*key)
+            return rows
         if kind == 'rows':
             return PagedSequence(path)
         if kind == 'personal_pairs':

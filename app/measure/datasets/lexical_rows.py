@@ -29,17 +29,17 @@ class LexicalRows(Sequence):
                    (self.token_path.resolve().as_uri() + '?mode=ro&immutable=1',))
 
     def _query(self, columns):
-        names = ('b.text', 'd.person', 'd.link', 'd.ts', 'd.position', 't.filtered', 't.bounded')
+        names = ('b.text', 'd.person', 'd.link', 'd.ts', 'd.position', 't.filtered', 't.bounded', 'b.original')
         select = ','.join(names[column] for column in columns)
         joins = ' FROM documents d'
-        if 0 in columns:
+        if 0 in columns or 7 in columns:
             joins += ' CROSS JOIN bodies b ON b.id=d.body'
-        if any(column >= 5 for column in columns):
+        if any(column in (5, 6) for column in columns):
             joins += ' CROSS JOIN token_data.tokens t ON t.body=d.body'
         return 'SELECT ' + select + joins
 
     def project(self, columns):
-        token_indices = tuple(i for i, column in enumerate(columns) if column >= 5)
+        token_indices = tuple(i for i, column in enumerate(columns) if column in (5, 6))
         link_indices = tuple(i for i, column in enumerate(columns) if column == 2)
         decode = lru_cache(maxsize=16384)(pickle.loads)
         build = CURRENT_BUILD.get()
@@ -133,7 +133,8 @@ def project_text(messages, key_of):
         with seal_database(db, store, target):
             db.execute('''CREATE TABLE sealed.documents(
                 doc INTEGER PRIMARY KEY,body INTEGER,person TEXT,link INTEGER,ts INTEGER,position INTEGER)''')
-            db.execute('CREATE TABLE sealed.bodies(id INTEGER PRIMARY KEY,text TEXT,n INTEGER,first_doc INTEGER,links INTEGER)')
+            db.execute('''CREATE TABLE sealed.bodies(
+                id INTEGER PRIMARY KEY,text TEXT,n INTEGER,first_doc INTEGER,links INTEGER,original TEXT)''')
             db.execute('CREATE TABLE sealed.info(count INTEGER NOT NULL)')
             count = db.execute(f'''INSERT INTO sealed.documents(body,person,link,ts,position)
                 SELECT v.body_id,k.person,v.has_link,{TIMESTAMP_SQL},d.ordinal FROM corpus.{table} d
@@ -143,7 +144,7 @@ def project_text(messages, key_of):
                 CROSS JOIN lexical_senders k ON k.id=v.sender_id
                 WHERE d.{column}=? AND b.original_text<>'' ORDER BY d.ordinal''', (messages.scope_id,)).rowcount
             db.execute('''INSERT INTO sealed.bodies
-                SELECT g.body,strip_urls(b.original_text),g.n,g.first_doc,g.links
+                SELECT g.body,strip_urls(b.original_text),g.n,g.first_doc,g.links,b.original_text
                 FROM (SELECT body,count(*) AS n,min(doc) AS first_doc,sum(link) AS links FROM sealed.documents GROUP BY body) g
                 CROSS JOIN corpus.message_bodies b ON b.body_id=g.body''')
             db.execute('CREATE INDEX sealed.documents_by_body ON documents(body,doc)')
