@@ -178,3 +178,27 @@ def test_native_long_stage_preserves_eligibility_weights_and_positions(tmp_path,
         finally:
             CURRENT_BUILD.reset(build)
             close_readers()
+
+
+def test_native_message_aggregates_keep_original_rows_and_timestamps(tmp_path):
+    from app.measure.datasets.messages import MessageDataset
+
+    with Corpus(corpus_path(tmp_path, corpus_id('123', '456')), account='123', group='456') as corpus:
+        records = [dict(raw(n, ('', '原文\x00长一点？', ' 你好呢  ', '原文😀')[n % 4]),
+                        senderUin=str(123 + n % 3), senderUid='u_' + str(n % 3),
+                        msgTime=str(1700000000 + n * 1850)) for n in range(1, 60)]
+        corpus.ingest(records)
+        corpus.project()
+        messages = MessageSequence(corpus.path, corpus.freeze(0, 2**53, 'message parity'))
+        messages = messages.select('subset', lambda: (m for m in messages if m.index % 3 != 2))
+        def key_of(sender):
+            return sender.uin if sender.uin != '124' else ''
+        expected = MessageDataset.build(list(messages), key_of)
+        store = ArtifactStore(corpus.path.parent / 'derived')
+        build = CURRENT_BUILD.set((store, 'native-message-parity'))
+        try:
+            actual = MessageDataset.build(messages, key_of)
+            assert plain(actual) == plain(expected)
+        finally:
+            CURRENT_BUILD.reset(build)
+            close_readers()

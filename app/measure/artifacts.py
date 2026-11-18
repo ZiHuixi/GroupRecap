@@ -328,7 +328,8 @@ class ArtifactPickler(pickle.Pickler):
             return ('indexed_rows',os.path.relpath(value.mapping.path,self.root),value.mapping.namespace)
         if isinstance(value,(PagedSequence,PagedMapping,IndexedMapping)):
             if isinstance(value,IndexedMapping):
-                return ('positions',os.path.relpath(value.path,self.root),value.namespace)
+                kind = 'body_positions' if isinstance(value, BodyPositions) else 'positions'
+                return (kind,os.path.relpath(value.path,self.root),value.namespace)
             if isinstance(value,PagedMapping):
                 return ('mapping',os.path.relpath(value.path,self.root))
             return ('rows',os.path.relpath(value.path,self.root))
@@ -378,6 +379,8 @@ class ArtifactUnpickler(pickle.Unpickler):
             return PagedMapping(path)
         if kind == 'positions':
             return IndexedMapping(path,args[0])
+        if kind == 'body_positions':
+            return BodyPositions(path, args[0])
         if kind == 'indexed_rows':
             return IndexedSequence(IndexedMapping(path,args[0]))
         if kind == 'messages':
@@ -598,6 +601,45 @@ class IndexedMapping(Mapping):
                 for key,value in rows:
                     after = key
                     yield key,_unpack(value,self.path.parent)
+
+
+class BodyPositions(IndexedMapping):
+    """An immutable hit list backed by one span payload per exact body."""
+
+    def __init__(self, path, namespace, *, _known=None):
+        super().__init__(path, namespace, _known=_known)
+        self.immutable = True
+
+    def __iter__(self):
+        with _artifact_db(self.path) as db:
+            yield from (position for position, in db.execute("""SELECT d.position FROM evidence_docs d
+                CROSS JOIN body_hits h ON h.body=d.body AND h.namespace=? ORDER BY d.position""",
+                (self.namespace,)))
+
+    def __getitem__(self, key):
+        if type(key) is not int:
+            raise KeyError(key)
+        row = _query_one(self.revision, """SELECT h.value FROM evidence_docs d
+            CROSS JOIN body_hits h ON h.body=d.body AND h.namespace=? WHERE d.position=?""",
+            (self.namespace, key))
+        if row is None:
+            raise KeyError(key)
+        return _unpack(row[0], self.path.parent)
+
+    def items(self):
+        decode = _unpack
+        from functools import lru_cache
+        cached = lru_cache(maxsize=2048)(decode)
+        build = CURRENT_BUILD.get()
+        with _artifact_db(self.path) as db:
+            rows = db.execute("""SELECT d.position,h.value FROM evidence_docs d
+                CROSS JOIN body_hits h ON h.body=d.body AND h.namespace=? ORDER BY d.position""",
+                (self.namespace,))
+            for index, (position, payload) in enumerate(rows):
+                if build and index % 4096 == 0 and build[0].should_stop():
+                    raise InterruptedError()
+                value = cached(payload, self.path.parent) if len(payload) <= 1024 else decode(payload, self.path.parent)
+                yield position, value
 
 
 class IndexedSequence(Sequence):

@@ -1,6 +1,10 @@
 """External message aggregates; sequences keep the original observation order."""
-from ...corpus.projections import fact_rows
+from ...corpus.projections import TIMESTAMP_SQL, fact_rows, reply_facts
+from ...corpus.snapshot import MessageSequence
+from ...ingest.models import SenderRef
+import json
 from ...infra.performance import span
+from contextlib import closing
 from itertools import groupby,islice,chain
 
 from ..artifacts import CURRENT_BUILD
@@ -8,6 +12,54 @@ from ..context import punct_count,_PARTICLES
 from ..toolkit.meme_storage import working_database
 from .frozen import freeze_pairs,freeze
 from .message_buckets import seal_people
+
+
+def _native_projection(db, messages, key_of, store):
+    """Read narrow frozen columns and calculate body features once per body."""
+    table = 'scoped_messages' if messages.scope_column == 'scope_id' else 'dataset_messages'
+    db.execute('ATTACH DATABASE ? AS corpus', (messages.path.resolve().as_uri() + '?mode=ro',))
+    db.executescript("""CREATE TEMP TABLE message_senders(id INTEGER PRIMARY KEY,person TEXT);
+        CREATE TABLE observed_bodies(id INTEGER PRIMARY KEY,original TEXT,trimmed TEXT,n INTEGER,
+                                     punctuation INTEGER,particle TEXT);""")
+    db.executemany('INSERT INTO message_senders VALUES(?,?)', (
+        (ident, key_of(SenderRef(**json.loads(value))))
+        for ident, value in db.execute('SELECT sender_id,value FROM corpus.senders')))
+
+    def body_rows():
+        source = db.execute(f"""SELECT b.body_id,b.original_text FROM (
+                SELECT DISTINCT v.body_id FROM corpus.{table} d
+                CROSS JOIN corpus.message_versions v ON v.mvid=d.mvid WHERE d.{messages.scope_column}=?
+            ) ids CROSS JOIN corpus.message_bodies b ON b.body_id=ids.body_id""", (messages.scope_id,))
+        for ident, text in source:
+            body = text.strip()
+            yield ident, text, body, len(text), punct_count(text), body[-1:] if body[-1:] in _PARTICLES else None
+
+    db.executemany('INSERT INTO observed_bodies VALUES(?,?,?,?,?,?)', body_rows())
+    store.check_space()
+    db.execute(f"""INSERT INTO facts
+        SELECT d.ordinal,nullif(s.person,''),{TIMESTAMP_SQL},v.hour,b.n,b.n,b.punctuation,b.particle,
+            v.image_count+v.sticker_count+v.face_count+v.market_face_count,
+            v.forward_count,v.forward_count>0,v.forward_message_count,v.forward_unknown_count,
+            v.has_link,NULL,NULL,NULL,b.id,v.image_count,s.person
+        FROM corpus.{table} d CROSS JOIN corpus.message_versions v ON v.mvid=d.mvid
+        CROSS JOIN corpus.messages m ON m.mid=v.mid
+        CROSS JOIN observed_bodies b ON b.id=v.body_id
+        CROSS JOIN message_senders s ON s.id=v.sender_id
+        WHERE d.{messages.scope_column}=? ORDER BY d.ordinal""", (messages.scope_id,))
+    db.commit()
+    db.execute('DETACH DATABASE corpus')
+    store.check_space()
+    with closing(messages.id_positions()) as ids:
+        def replies():
+            for ordinal, message in reply_facts(messages, mentions=False):
+                ref = ids.get(message.reply_to.message_id) if message.reply_to and message.reply_to.message_id else None
+                if ref is not None and ref < ordinal:
+                    yield ref, ordinal
+        db.executemany('UPDATE facts SET reply_ref=? WHERE ordinal=?', replies())
+    db.execute("""CREATE VIEW message_texts AS SELECT f.person,b.trimmed AS body FROM facts f
+        CROSS JOIN observed_bodies b ON b.id=f.body_id""")
+    return db.execute("""SELECT f.ord_person,f.ts,f.n,b.original,f.images FROM facts f
+        CROSS JOIN observed_bodies b ON b.id=f.body_id ORDER BY f.ordinal""")
 
 
 def build(messages,key_of,*,rows_factory=tuple):
@@ -25,16 +77,34 @@ def build(messages,key_of,*,rows_factory=tuple):
         db.execute('''CREATE TABLE facts(ordinal INTEGER PRIMARY KEY,person TEXT,ts INTEGER,hour INTEGER,
             n INTEGER,text_size INTEGER,punct INTEGER,particle TEXT,visual INTEGER,
             forwards INTEGER,forward_messages INTEGER,forward_contained INTEGER,forward_unknown INTEGER,
-            links INTEGER,reply_person TEXT,reply_seconds REAL,reply_ref INTEGER)''')
-        # Most passes only read scalar metadata. Store bodies separately so
-        # every numeric sort and full scan can use the narrower facts table.
-        db.execute('CREATE TABLE message_texts(person TEXT, body TEXT NOT NULL)')
-        insert_facts = 'INSERT INTO facts VALUES(' + ','.join('?' * 17) + ')'
-        ids = messages.id_positions()
+            links INTEGER,reply_person TEXT,reply_seconds REAL,reply_ref INTEGER,
+            body_id INTEGER,images INTEGER,ord_person TEXT)''')
         longest, longest_by_person, end_ts, last_person, cached_bytes = None, {}, 0, None, 0
-        def observations():
+
+        def track(rows):
             nonlocal longest, end_ts, last_person, cached_bytes
+            for index, row in enumerate(rows):
+                pid, ts, n, text, _ = row
+                if longest is None or n > longest[2]:
+                    longest = row
+                last_person = pid
+                end_ts = ts
+                previous = longest_by_person.get(pid) if pid else None
+                if pid and (previous is None or n > previous[0]):
+                    if previous is not None:
+                        cached_bytes -= previous[3]
+                    size = 256 + 4 * len(text)
+                    if cached_bytes + size <= 16 * 1024**2:
+                        longest_by_person[pid] = n, index, row, size
+                        cached_bytes += size
+                    else:
+                        longest_by_person[pid] = n, index, None, 0
+                yield row
+
+        def python_observations(ids):
             batch, bodies = [], []
+            db.execute('CREATE TABLE message_texts(person TEXT, body TEXT NOT NULL)')
+            insert_facts = 'INSERT INTO facts VALUES(' + ','.join('?' * 17) + ',NULL,NULL,NULL)'
 
             def flush():
                 db.executemany(insert_facts, batch)
@@ -48,26 +118,8 @@ def build(messages,key_of,*,rows_factory=tuple):
                 'image_count', 'reply_to', 'hour', 'sticker_count', 'face_count',
                 'market_face_count', 'forward_count', 'forward_message_count',
                 'forward_unknown_count', 'has_link'))
-            for index,message in enumerate(source):
-                row = (key_of(message.sender),message.timestamp_ms,message.char_count,
-                       message.text,message.image_count)
-                pid,ts,n,text,images = row
-                if longest is None or n > longest[2]:
-                    longest = row
-                last_person = pid
-                previous = longest_by_person.get(pid) if pid else None
-                if pid and (previous is None or n > previous[0]):
-                    if previous is not None:
-                        cached_bytes -= previous[3]
-                    size = 256 + 4 * len(text)
-                    # A group can contain many long posts. Keep only the
-                    # position for a winner whose payload exceeds the budget.
-                    if cached_bytes + size <= 16 * 1024**2:
-                        longest_by_person[pid] = n, index, row, size
-                        cached_bytes += size
-                    else:
-                        longest_by_person[pid] = n, index, None, 0
-                end_ts = ts
+            for index, message in enumerate(source):
+                pid, ts, n, text, images = key_of(message.sender), message.timestamp_ms, message.char_count, message.text, message.image_count
                 body = text.strip()
                 reply = message.reply_to
                 ref = ids.get(reply.message_id) if reply and reply.message_id else None
@@ -80,14 +132,24 @@ def build(messages,key_of,*,rows_factory=tuple):
                     ref if ref is not None and ref<index else None))
                 if len(batch)>=1024:
                     flush()
-                yield row
+                yield pid, ts, n, text, images
             if batch:
                 flush()
-        try:
-            with span('message', 'observations'):
-                rows = rows_factory(observations())
-        finally:
-            ids.close()
+
+        with span('message', 'observations'):
+            if isinstance(messages, MessageSequence):
+                with span('message', 'native_projection'):
+                    source = _native_projection(db, messages, key_of, store)
+                try:
+                    rows = rows_factory(track(source))
+                finally:
+                    source.close()
+            else:
+                ids = messages.id_positions()
+                try:
+                    rows = rows_factory(track(python_observations(ids)))
+                finally:
+                    ids.close()
         # Resolve targets in the compact integer-indexed table. Reading every
         # target from a paged observation artifact repeatedly decoded pages.
         db.execute('''UPDATE facts AS reply SET reply_person=target.person,
