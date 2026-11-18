@@ -33,7 +33,7 @@ from typing import Dict, List, Mapping, Optional, Sequence
 from app.measure.toolkit.segment import is_junk_token
 from ...infra.performance import timed, span
 from .meme_storage import SHORT_WORKSPACE, external_short_working_sets
-from .short_storage import ShortDocuments, ShortEvidence, ShortFamilyFrames, ShortPeople
+from .short_storage import ShortDocuments, ShortEvidence, ShortFamilyFrames, ShortSupport
 
 #: 数字串：两位以上连续数字。单个数字（「1」「2」这种楼层号/序号）不要。
 NUMERIC_RE = re.compile(r"[0-9]{2,}")
@@ -526,10 +526,10 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
     wanted.update(dict.fromkeys(completions, 1))
     max_width = max((len(phrase) for phrase in owners), default=1)
     workspace = SHORT_WORKSPACE.get()
-    support = workspace.table(vectors=True) if workspace else defaultdict(list)
+    support = ShortSupport(workspace)
     counts = defaultdict(Counter)
     frames = defaultdict(Counter)
-    people, links, examples = ShortPeople(workspace), Counter(), defaultdict(list)
+    links, examples = Counter(), defaultdict(list)
     matcher = _FrameMatcher(wanted, opts.max_span_tokens)
     independent_rows = _reuse_token_rows(lambda tokens: _independent_rows(
         tokens, opts, owners, completions, wanted, matcher, max_width))
@@ -537,8 +537,7 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
             zip(tokens_per_text, texts, sender_keys, has_link))):
         boundaries = None
         for owner, rows, spellings, frame in independent_rows(tokens):
-            support[owner].append(index)
-            people.add(owner, sender)
+            support.add(owner, index, sender)
             links[owner] += bool(linked)
             if len(examples[owner]) < 2:
                 examples[owner].append(text[:80])
@@ -569,20 +568,23 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
                 if admitted:
                     evidence.add(owner, index, admitted)
     del independent_rows
+    support.flush()
 
     kept = []
     for item in items:
-        indices = support[item.text]
-        person_count = people.count(item.text)
-        if len(indices) < opts.min_occ or person_count < opts.min_senders:
+        count = support.counts[item.text]
+        if count < opts.min_occ:
+            continue
+        person_count = support.people_count(item.text)
+        if person_count < opts.min_senders:
             continue
         frame, hits = frames[item.text].most_common(1)[0]
-        share = hits / len(indices)
-        link_ratio = links[item.text] / len(indices)
+        share = hits / count
+        link_ratio = links[item.text] / count
         if ((share < opts.min_frame_share and not item.boundary_completion)
                 or link_ratio >= opts.max_link_ratio):
             continue
-        item.occ = len(indices)
+        item.occ = count
         item.senders = person_count
         item.frame_share = share
         item.frame = "%s◇%s" % frame
@@ -822,7 +824,7 @@ def mine_short_memes(
     if timestamps_per_text is not None and kept:
         for phrase in _phase_rows('temporal', kept):
             rows = [(sender, stamp) for _index,sender,_link,_body,stamp
-                    in documents.rows(independent_support[phrase], bodies=False)]
+                    in documents.rows(independent_support.indices(phrase), bodies=False)]
             sender_count = Counter(sender for sender, _ts in rows)
             usage[phrase] = dict(sender_count)
             stamps = sorted(ts for _sender, ts in rows)
@@ -855,7 +857,7 @@ def mine_short_memes(
             "inDict": sum(1 for item in items if item.in_dict),
         },
         candidate_usage=usage or {item.text: dict(Counter(
-            sender for _index,sender,_link,_body,_stamp in documents.rows(independent_support[item.text], bodies=False))) for item in items},
+            sender for _index,sender,_link,_body,_stamp in documents.rows(independent_support.indices(item.text), bodies=False))) for item in items},
         temporal_evidence=temporal,
         _candidate_evidence=candidate_evidence,
         _source_documents=source_documents,

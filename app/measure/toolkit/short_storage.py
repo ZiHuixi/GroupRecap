@@ -1,6 +1,6 @@
 """Bounded short-expression metadata and evidence storage."""
 from functools import lru_cache
-from collections import defaultdict
+from collections import Counter, defaultdict
 from io import BytesIO
 from itertools import islice
 from types import MappingProxyType
@@ -209,22 +209,47 @@ class ShortEvidence:
         return positions, SourceDocuments(target)
 
 
-class ShortPeople:
-    """Distinct support senders on disk; no second all-candidate sender graph."""
+class ShortSupport:
+    """Keep exact support positions in source order and derive distinct senders."""
     def __init__(self, workspace):
         self.workspace = workspace
-        self.people = {} if workspace is None else None
+        self.memory = defaultdict(list) if workspace is None else None
+        self.people = defaultdict(set) if workspace is None else None
+        self.counts = Counter()
+        self.pending = []
         if workspace:
-            workspace.db.execute('CREATE TABLE short_people(owner TEXT,sender TEXT,PRIMARY KEY(owner,sender)) WITHOUT ROWID')
+            workspace.db.execute('''CREATE TABLE short_support(
+                owner TEXT,doc INTEGER,PRIMARY KEY(owner,doc)) WITHOUT ROWID''')
 
-    def add(self, owner, sender):
+    def add(self, owner, index, sender):
+        self.counts[owner] += 1
         if self.workspace:
-            self.workspace.db.execute('INSERT OR IGNORE INTO short_people VALUES(?,?)', (owner,sender))
-            self.workspace.wrote()
+            self.pending.append((owner, index))
+            if len(self.pending) >= 4096:
+                self.flush()
         else:
-            self.people.setdefault(owner, set()).add(sender)
+            self.memory[owner].append(index)
+            self.people[owner].add(sender)
 
-    def count(self, owner):
-        if self.workspace:
-            return self.workspace.db.execute('SELECT count(*) FROM short_people WHERE owner=?', (owner,)).fetchone()[0]
-        return len(self.people.get(owner, ()))
+    def flush(self):
+        if self.pending:
+            self.workspace.db.executemany('INSERT INTO short_support VALUES(?,?)', self.pending)
+            self.pending.clear()
+            self.workspace.db.commit()
+            store, _ = CURRENT_BUILD.get()
+            store.check_space()
+            if store.should_stop():
+                raise InterruptedError()
+
+    def people_count(self, owner):
+        if self.workspace is None:
+            return len(self.people.get(owner, ()))
+        return self.workspace.db.execute('''SELECT count(*) FROM (
+            SELECT DISTINCT d.sender FROM short_support s
+            CROSS JOIN short_documents d ON d.doc=s.doc WHERE s.owner=?)''', (owner,)).fetchone()[0]
+
+    def indices(self, owner):
+        if self.workspace is None:
+            return iter(self.memory.get(owner, ()))
+        return (index for (index,) in self.workspace.db.execute(
+            'SELECT doc FROM short_support WHERE owner=? ORDER BY doc', (owner,)))
