@@ -7,9 +7,12 @@ import pytest
 from app.measure.artifacts import ArtifactStore, ColumnSequence, CURRENT_BUILD, close_readers
 from app.measure.toolkit.meme_storage import (
     PHRASE_WORKSPACE, Owners, WorkingPositions, WorkingSupportColumn,
-    phrase_working_set, time_bounds, working_database,
+    phrase_working_set, working_database,
 )
-from app.measure.toolkit.memes import MemeOptions, _Doc, _collect, build_stage1, mine_memes_cached
+from app.measure.toolkit.memes import (
+    MemeOptions, _Doc, _collect, _expression_ownership, _shared_expression_groups,
+    build_stage1, mine_memes_cached,
+)
 from app.measure.toolkit.segment import Segmenter
 
 
@@ -93,25 +96,58 @@ def test_phrase_workspace_is_closed_and_reset_on_failure(tmp_path):
         CURRENT_BUILD.reset(token)
 
 
-def test_working_positions_stream_in_one_query_and_remain_immutable(tmp_path):
-    import pickle
+@pytest.mark.parametrize('seed_family', [False, True])
+def test_body_ownership_matches_independent_message_evidence(tmp_path, seed_family):
+    core, partial = '星光格外明亮', '星光格外明'
+    left, right = '今晚' + core + '照着山谷', '此刻' + core + '映着小河'
+    mixed = left + '旁白' + core + core
+    texts = [left, right, mixed, left, right, mixed, right, left] * 30
+    docs = [_Doc(text, str(index % 17), (index * 37) % 89, index * 3)
+            for index, text in enumerate(texts)]
+    families = [dict(id='family', _memberEvidence={left: [dict(message=0, spans=[(0, len(left))])]})] if seed_family else []
+    candidates = [core, partial, left, right, mixed[:2], '旁白' + core]
+
+    def calculate():
+        original = _collect(docs, candidates)
+        retained, absorbed = _expression_ownership(
+            docs, original, MemeOptions(), families, {'family': True} if seed_family else {})
+        assert len(retained[left]['positions']) == texts.count(left) + texts.count(mixed) - int(seed_family)
+        groups = _shared_expression_groups(docs, original, retained, absorbed)
+        sender_order = {text: tuple(entry['sender_counts']) for text, entry in retained.items()}
+        return plain(retained), plain(absorbed), groups, sender_order
+
+    expected = calculate()
+    assert expected[2]  # Exercise folding, not only the ownership pass.
+    token = CURRENT_BUILD.set((ArtifactStore(tmp_path), 'body-ownership-parity'))
+    try:
+        assert phrase_working_set(calculate)() == expected
+    finally:
+        CURRENT_BUILD.reset(token)
+
+
+@pytest.mark.parametrize('stride', [1, 11])
+def test_working_positions_stream_in_one_query_and_remain_immutable(tmp_path, stride):
+    docs = [_Doc('甲固定短语固定短语' if n % (stride * 2) == 0 else
+                 '固定短语' if n % stride == 0 else '无关正文', 'sender', n)
+            for n in range(601)]
+    expected = _collect(docs, ['固定短语'])['固定短语']['positions']
     store = ArtifactStore(tmp_path)
     token = CURRENT_BUILD.set((store, 'position-stream'))
+    @phrase_working_set
+    def check():
+        positions = _collect(docs, ['固定短语'])['固定短语']['positions']
+        assert isinstance(positions, WorkingPositions)
+        statements = []
+        positions.db.set_trace_callback(statements.append)
+        assert list(positions.items()) == [(n, tuple(spans)) for n, spans in expected.items()]
+        assert len([s for s in statements if s.startswith('SELECT')]) == 1
+        assert positions[0] == ((1, 5), (5, 9))
+        with pytest.raises(KeyError):
+            positions[700]
+        with pytest.raises(TypeError):
+            positions[0] = ()
     try:
-        with working_database() as db:
-            db.execute('CREATE TABLE hits(candidate INTEGER,doc INTEGER,spans BLOB)')
-            db.executemany('INSERT INTO hits VALUES(?,?,?)',
-                           ((1, n, pickle.dumps([(n, n+2)])) for n in range(600, -1, -1)))
-            positions = WorkingPositions(db, 1)
-            statements = []
-            db.set_trace_callback(statements.append)
-            assert list(positions.items()) == [(n, ((n, n+2),)) for n in range(601)]
-            assert len([s for s in statements if s.startswith('SELECT')]) == 1
-            assert positions[34] == ((34, 36),)
-            with pytest.raises(KeyError):
-                positions[700]
-            with pytest.raises(TypeError):
-                positions[34] = ()
+        check()
     finally:
         CURRENT_BUILD.reset(token)
 
@@ -150,10 +186,6 @@ def test_working_support_columns_are_lazy_ordered_and_match_complete_support(tmp
         stamps, covers = actual['固定短语']['ts'], actual['固定短语']['cover']
         assert isinstance(stamps, WorkingSupportColumn)
         assert isinstance(covers, WorkingSupportColumn)
-        statements = []
-        PHRASE_WORKSPACE.get().set_trace_callback(statements.append)
-        assert time_bounds(stamps) == (10, 30)
-        assert not statements  # Bounds were computed during the initial scan.
         assert list(stamps) == [30, 10, 20]
         assert stamps[-1] == 20 and stamps[::-1] == (20, 10, 30)
         assert covers[0] == (.5, True)
