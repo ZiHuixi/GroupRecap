@@ -505,16 +505,22 @@ def _stage_a1(docs: Sequence[_Doc], opt: MemeOptions):
     """
     counts: Counter[str] = Counter()
     senders: dict[str, str | set[str]] = {}
-    for doc in docs:
-        text = doc.norm
-        counts[text] += 1
-        if len(text) < opt.persona_min_len:
-            continue
-        previous = senders.setdefault(text, doc.sender)
-        if isinstance(previous, set):
-            previous.add(doc.sender)
-        elif previous != doc.sender:
-            senders[text] = {previous, doc.sender}
+    from .long_stage import LongDocuments
+    if isinstance(docs, LongDocuments):
+        counts.update(dict(docs.frequencies()))
+        for body, sender in docs.persona_senders(opt.persona_min_len):
+            senders.setdefault(body, set()).add(sender)
+    else:
+        for doc in docs:
+            text = doc.norm
+            counts[text] += 1
+            if len(text) < opt.persona_min_len:
+                continue
+            previous = senders.setdefault(text, doc.sender)
+            if isinstance(previous, set):
+                previous.add(doc.sender)
+            elif previous != doc.sender:
+                senders[text] = {previous, doc.sender}
     qualified = {text: count for text, count in counts.items() if count >= opt.min_count}
     return qualified, _persona_tails(qualified, senders, opt), counts
 

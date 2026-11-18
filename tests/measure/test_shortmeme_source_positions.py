@@ -24,8 +24,8 @@ def test_short_source_preserves_sparse_evidence_and_documents(tmp_path, disk):
     rows = Messages()
     store = ArtifactStore(tmp_path) if disk else None
     owner = SimpleNamespace(artifacts=store, stopped=lambda: False, filter_candidates=lambda x: x,
-        identity=SimpleNamespace(key_of=str), rows=(lambda label, values: store.rows('shared', label, values)) if disk
-        else (lambda _, values: tuple(values)))
+        identity=SimpleNamespace(key_of=str), rows=(lambda label, values, **kwargs: store.rows('shared', label, values, **kwargs)) if disk
+        else (lambda _, values, **kwargs: tuple(values)))
     token = CURRENT_BUILD.set((store, 'short-positions')) if disk else None
     try:
         shared = Preprocessing.clean_corpus(owner, {'messages': SimpleNamespace(kept=rows)}, {})

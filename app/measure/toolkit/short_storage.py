@@ -66,27 +66,40 @@ class ShortDocuments:
         # Bound both SQL parameters and the decoded frame matrix. Families can
         # contain many spellings; batching must never drop any of them.
         batch_size = min(256, max(1, 32768 // max(1, len(variants))))
+        group_limit = max(1, 8192 // max(1, len(variants)))
+        recent = {}
         source = iter(indices)
         while batch := list(islice(source, batch_size)):
             if self.workspace:
-                found = {}
-                for start in range(0, len(variants), 128):
-                    if CURRENT_BUILD.get()[0].should_stop():
-                        raise InterruptedError()
-                    owners = variants[start:start+128]
-                    for offset, (owner, index, left, right, width) in enumerate(self.workspace.db.execute(
-                        'SELECT f.owner,d.doc,f.left_token,f.right_token,f.width FROM short_frame_docs d '
-                        'CROSS JOIN short_family_frames f ON f.frame_group=d.frame_group WHERE f.owner IN ('
-                        + ','.join('?' for _ in owners)+') AND d.doc IN ('
-                        + ','.join('?' for _ in batch)+')', (*map(frames.owner_ids.__getitem__, owners), *batch))):
-                        if offset % 256 == 0 and CURRENT_BUILD.get()[0].should_stop():
+                lookup = dict(self.workspace.db.execute(
+                    'SELECT doc,frame_group FROM short_frame_docs WHERE doc IN ('
+                    + ','.join('?' for _ in batch)+')', batch))
+                missing = tuple(group for group in dict.fromkeys(lookup.values()) if group not in recent)
+                found = {group: {} for group in missing}
+                if missing:
+                    for start in range(0, len(variants), 128):
+                        if CURRENT_BUILD.get()[0].should_stop():
                             raise InterruptedError()
-                        found.setdefault(index, {})[frames.spellings[owner]] = (left, right, width)
-            else:
-                found = {index: {text: frames.memory[text][index] for text in variants
-                                 if index in frames.memory[text]} for index in batch}
+                        owners = variants[start:start+128]
+                        for owner, group, left, right, width in self.workspace.db.execute(
+                            'SELECT owner,frame_group,left_token,right_token,width FROM short_family_frames '
+                            'WHERE owner IN (' + ','.join('?' for _ in owners)+') AND frame_group IN ('
+                            + ','.join('?' for _ in missing)+')',
+                            (*map(frames.owner_ids.__getitem__, owners), *missing)):
+                            found[group][frames.spellings[owner]] = (left, right, width)
+                for row in self.rows(batch):
+                    group = lookup[row[0]]
+                    yield row, found.get(group) or recent[group]
+                # Keep the decoded vocabulary bounded even with wide families.
+                for group, rows in found.items():
+                    recent[group] = rows
+                    if len(recent) > group_limit:
+                        recent.pop(next(iter(recent)))
+                continue
             for row in self.rows(batch):
-                yield row, found[row[0]]
+                index = row[0]
+                yield row, {text: frames.memory[text][index] for text in variants
+                            if index in frames.memory[text]}
 
 
 class ShortFamilyFrames:
@@ -167,6 +180,8 @@ class ShortEvidence:
     def __init__(self, workspace):
         self.workspace = workspace
         self.memory = {} if workspace is None else None
+        self.pending = []
+        self.pending_bytes = 0
         if workspace:
             workspace.db.execute('''CREATE TABLE short_hits(
                 owner TEXT,doc INTEGER,value BLOB,PRIMARY KEY(owner,doc)) WITHOUT ROWID''')
@@ -192,10 +207,25 @@ class ShortEvidence:
             value = self.reuse(tuple(matches))
         else:
             value = self.encode(matches)
-        self.workspace.db.execute('INSERT INTO short_hits VALUES(?,?,?)', (owner, index, value))
-        self.workspace.wrote()
+        self.pending.append((owner, index, value))
+        self.pending_bytes += 128 + 4 * len(owner) + len(value)
+        if len(self.pending) >= 4096 or self.pending_bytes >= 2 * 1024**2:
+            self.flush()
+
+    def flush(self):
+        if not self.pending:
+            return
+        store, _ = CURRENT_BUILD.get()
+        if store.should_stop():
+            raise InterruptedError()
+        self.workspace.db.executemany('INSERT INTO short_hits VALUES(?,?,?)', self.pending)
+        self.pending.clear()
+        self.pending_bytes = 0
+        self.workspace.db.commit()
+        store.check_space()
 
     def seal(self, kept, documents, source_index):
+        self.flush()
         documents.flush()
         if self.workspace is None:
             with span('short', 'seal_positions'):

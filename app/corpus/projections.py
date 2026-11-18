@@ -16,9 +16,10 @@ _SENDER_CACHE_BYTES = 8 * 1024**2
 _NESTED = {'mentions': Mention, 'resources': Resource, 'faces': Face,
            'market_faces': MarketFace, 'joined_members': SenderRef}
 _OPTIONAL = {'reply_to': ReplyRef, 'interact': Interact}
+TIMESTAMP_SQL = "COALESCE(json_extract(v.detail,'$._timestamp_ms'),m.ts*1000)"
 _DIRECT = {'sender': 's.value', 'text': 'b.original_text',
            'char_count': 'b.original_text', 'kind': 'v.kind',
-           'timestamp_ms': "COALESCE(json_extract(v.detail,'$._timestamp_ms'),m.ts*1000)",
+           'timestamp_ms': TIMESTAMP_SQL,
            'message_id': "COALESCE(json_extract(v.detail,'$._message_id'),m.id)",
            'seq': "COALESCE(json_extract(v.detail,'$._seq'),CAST(m.seq AS TEXT))"}
 

@@ -467,14 +467,15 @@ def build_families(docs, *, counts=None):
     matched = defaultdict(list)
     owners = {text: members for members in completed for text in members}
     matcher = PhraseMatcher(text for members in completed for text in members)
-    for index, doc in enumerate(docs):
+    def observations_of(body):
         observations = {}
-        for text in matcher.matches(doc.norm):
+        for text in matcher.matches(body):
             spans, start = [], 0
-            while (start := doc.norm.find(text, start)) >= 0:
+            while (start := body.find(text, start)) >= 0:
                 spans.append((start, start + len(text)))
                 start += 1
             observations[text] = spans
+        accepted = {}
         for text, spans in observations.items():
             # An optional edge can make one observed variant a substring of
             # another. Own its enclosing occurrence once; a separate shorter
@@ -485,8 +486,39 @@ def build_families(docs, *, counts=None):
             spans = [(start, end) for start, end in spans
                      if not any(left <= start and end <= right for left, right in enclosing)]
             if spans:
+                accepted[text] = spans
+        return accepted
+
+    if completed:
+        from .long_stage import LongDocuments
+        from ..artifacts import CURRENT_BUILD
+        if isinstance(docs, LongDocuments):
+            # The common case has few distinct matching bodies. Keep bounded
+            # shared spans and fall back to a streamed exact pass on diversity.
+            observations_by_id = {}
+            charge = 0
+            store, _ = CURRENT_BUILD.get()
+            for index, (ident, body) in enumerate(docs.bodies()):
+                if index % 256 == 0 and store.should_stop():
+                    raise InterruptedError()
+                observations = observations_of(body)
+                if observations:
+                    observations_by_id[ident] = observations
+                    charge += 384 + sum(192 + len(spans) * 128 for spans in observations.values())
+                    if charge > 24 * 1024**2:
+                        observations_by_id = None
+                        break
+        else:
+            observations_by_id = None
+        if observations_by_id is None:
+            rows = ((index, doc, observations_of(doc.norm)) for index, doc in enumerate(docs))
+        else:
+            rows = ((index, doc, observations_by_id[ident])
+                    for index, ident, doc in docs.matching_bodies(observations_by_id))
+        for index, doc, observations in rows:
+            for text, spans in observations.items():
                 matched[text].append(dict(message=index, ts=doc.ts, sender=doc.sender,
-                                          spans=spans, length=len(doc.norm)))
+                                          spans=list(spans), length=len(doc.norm)))
     families = []
     for members, data in completed.items():
         member_rows = [{"text": text, "count": len(matched[text])} for text in members]
