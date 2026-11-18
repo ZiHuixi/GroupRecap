@@ -9,16 +9,21 @@ from ..toolkit.meme_storage import working_database
 
 
 @contextmanager
-def weighted_personal_rows(rows):
+def weighted_personal_rows(rows, *, weighted=False):
     """Consume (person, canonical word tuple), yield (person, words, weight).
 
     Canonicalization and group-wide statistics belong to the caller's input
     generator, which is consumed once. Empty word sets still represent people.
     Repeated messages are weighted, never removed from their frequency counts.
+    With weighted=True, inputs already include an exact count as a third field.
     """
+    if not weighted:
+        rows = ((pid, words, 1) for pid, words in rows)
     build = CURRENT_BUILD.get()
     if build is None:
-        counts = Counter((pid,tuple(words)) for pid,words in rows)
+        counts = Counter()
+        for pid, words, weight in rows:
+            counts[pid, tuple(words)] += weight
         yield ((pid,words,n) for (pid,words),n in counts.items())
         return
     store,_ = build
@@ -28,11 +33,11 @@ def weighted_personal_rows(rows):
             db.execute('''CREATE TABLE word_sets(person TEXT,words BLOB,n INTEGER,first INTEGER,
                 PRIMARY KEY(person,words)) WITHOUT ROWID''')
             batch = []
-            for index,(pid,words) in enumerate(rows):
+            for index,(pid,words,weight) in enumerate(rows):
                 if index % 256 == 0:
                     if store.should_stop(): raise InterruptedError()
                     store.check_space()
-                batch.append((pid,pickle.dumps(tuple(words),protocol=5),1,index))
+                batch.append((pid,pickle.dumps(tuple(words),protocol=5),weight,index))
                 if len(batch)>=4096:
                     _write(db,batch)
             _write(db,batch)

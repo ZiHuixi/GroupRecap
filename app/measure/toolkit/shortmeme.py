@@ -422,7 +422,7 @@ def _boundary_observations(rows, minimum):
 
 
 @timed('short', 'boundaries')
-def _complete_boundaries(items, tokens_per_text, opts, known, *, sender_keys=None, has_link=None):
+def _complete_boundaries(items, tokens_per_text, opts, known, *, sender_keys=None, has_link=None, documents=None):
     """Close strongly dependent fragment boundaries using observed characters.
 
     A 90% dependency completes the whole expression. A majority dependency
@@ -437,6 +437,8 @@ def _complete_boundaries(items, tokens_per_text, opts, known, *, sender_keys=Non
                 and len(item.text) < 12}
     variant_owner = {variant['text']: item.text for item in eligible.values()
                      for variant in item.variants}
+    if not variant_owner:
+        return {}
     neighbors = defaultdict(Counter)
     message_contexts = defaultdict(Counter)
     context_senders = defaultdict(lambda: defaultdict(set))
@@ -446,8 +448,13 @@ def _complete_boundaries(items, tokens_per_text, opts, known, *, sender_keys=Non
     matcher = _FrameMatcher(variant_owner, opts.max_span_tokens)
     boundary_rows = _reuse_token_rows(lambda tokens: _boundary_rows(tokens, matcher, variant_owner))
     minimum = opts.min_senders if sender_keys is not None else 0
-    inputs = aligned_columns(tokens_per_text, keys, flags)
-    for tokens, weight, linked, senders in _boundary_observations(_checked_rows(inputs), minimum):
+    if documents is not None and documents.lexical is not None:
+        observations = ((tokens, weight, linked, people) for _, _, tokens, weight, linked, _, _, people in
+                        documents.weighted_bodies(with_people=bool(minimum)))
+    else:
+        inputs = aligned_columns(tokens_per_text, keys, flags)
+        observations = _boundary_observations(_checked_rows(inputs), minimum)
+    for tokens, weight, linked, senders in _checked_rows(observations):
         for phrase, rows, common in boundary_rows(tokens):
             message_contexts[phrase][rows] += weight
             neighbors[phrase][common] += weight
@@ -960,7 +967,7 @@ def mine_short_memes(
     # larger discovery vocabulary and its frames before allocating contexts.
     del senders, frames, links, samples, grouped, message_frames
     completions = (_complete_boundaries(items, tokens_per_text, opts, known,
-                                       sender_keys=sender_keys, has_link=has_link)
+                                       sender_keys=sender_keys, has_link=has_link, documents=documents)
                    if word_freq is None else {})
     # Multiple initial fragments can converge on the same completed expression.
     unique_items = {}

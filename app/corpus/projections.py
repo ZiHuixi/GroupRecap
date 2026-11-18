@@ -17,6 +17,11 @@ _NESTED = {'mentions': Mention, 'resources': Resource, 'faces': Face,
            'market_faces': MarketFace, 'joined_members': SenderRef}
 _OPTIONAL = {'reply_to': ReplyRef, 'interact': Interact}
 TIMESTAMP_SQL = "COALESCE(json_extract(v.detail,'$._timestamp_ms'),m.ts*1000)"
+# Face and mention counts do not affect pure-text eligibility.
+PURE_TEXT_SQL = '''NOT (COALESCE(v.image_count,0) OR COALESCE(v.sticker_count,0)
+    OR COALESCE(v.forward_count,0) OR COALESCE(v.card_title,'')<>''
+    OR COALESCE(v.has_video,0) OR COALESCE(v.has_audio,0)
+    OR COALESCE(v.has_file,0) OR COALESCE(v.has_wallet,0))'''
 _DIRECT = {'sender': 's.value', 'text': 'b.original_text',
            'char_count': 'b.original_text', 'kind': 'v.kind',
            'timestamp_ms': TIMESTAMP_SQL,
