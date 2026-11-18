@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace, asdict
-from collections import Counter
+from collections import Counter, OrderedDict
 from array import array
 from copy import copy
 import re
@@ -347,19 +347,40 @@ class Preprocessing:
     def baseline_tokens(self, parents, values):
         corpus, segmenter = parents["clean_corpus"], parents["baseline_segmenter"]
         from .artifacts import ColumnSequence
+        def tokenize(text):
+            tokens = segmenter.cut(text)
+            filtered = tuple(segmenter.filter_stopwords(tokens))
+            bounded, cursor = [], 0
+            for token in tokens:
+                start = text.find(token, cursor)
+                if start > cursor:
+                    bounded.append('')
+                bounded.append(token)
+                cursor = start + len(token)
+            return filtered, tuple(bounded)
+
         def token_rows():
+            cache, charged, limit = OrderedDict(), 0, 24 * 1024**2
             for text in corpus.texts:
-                tokens = segmenter.cut(text)
-                filtered = tuple(segmenter.filter_stopwords(tokens))
-                bounded,cursor = [],0
-                for token in tokens:
-                    start = text.find(token,cursor)
-                    if start > cursor:
-                        bounded.append('')
-                    bounded.append(token)
-                    cursor = start+len(token)
-                yield filtered,tuple(bounded)
+                if len(text) > 128:
+                    yield tokenize(text)
+                    continue
+                hit = cache.get(text)
+                if hit is not None:
+                    cache.move_to_end(text)
+                    yield hit[0]
+                    continue
+                value = tokenize(text)
+                size = 320 + 4 * len(text) + 8 * len(value[0]) + sum(88 + 4 * len(token) for token in value[1])
+                if size <= limit:
+                    while charged + size > limit:
+                        _, (_, old_size) = cache.popitem(last=False)
+                        charged -= old_size
+                    cache[text] = value, size
+                    charged += size
+                yield value
         rows = self.rows('baseline-token-rows',token_rows())
+        segmenter.clear_cache()
         return Tokens(corpus.texts,ColumnSequence(rows,0),corpus.keys,corpus.links,
             segmenter,corpus.messages,ColumnSequence(rows,1))
 

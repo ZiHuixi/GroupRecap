@@ -290,11 +290,7 @@ def external_short_working_sets(function):
 
 class Workspace:
     def __init__(self,db):
-        self.db,self.serial,self.pending = db,0,0
-        db.execute('CREATE TABLE nested(space INTEGER,owner TEXT,key INTEGER,value BLOB,PRIMARY KEY(space,owner,key)) WITHOUT ROWID')
-    def table(self,*,vectors=False):
-        self.serial += 1
-        return Nested(self,self.serial,vectors)
+        self.db,self.pending = db,0
     def wrote(self):
         self.pending += 1
         if self.pending>=4096:
@@ -303,63 +299,6 @@ class Workspace:
             store,_ = CURRENT_BUILD.get()
             store.check_space()
             if store.should_stop(): raise InterruptedError()
-
-
-class Nested(Mapping):
-    def __init__(self,workspace,space,vectors):
-        self.workspace,self.space,self.vectors = workspace,space,vectors
-        self.lengths = {}
-    def __iter__(self):
-        return (row[0] for row in self.workspace.db.execute('SELECT DISTINCT owner FROM nested WHERE space=? ORDER BY owner',(self.space,)))
-    def __len__(self):
-        return self.workspace.db.execute('SELECT count(DISTINCT owner) FROM nested WHERE space=?',(self.space,)).fetchone()[0]
-    def __getitem__(self,key):
-        return Vector(self,key) if self.vectors else Inner(self,key)
-    def get(self,key,default=None):
-        return self[key] if len(self[key]) else default
-    def setdefault(self,key,default=None):
-        return self[key]
-
-
-class Inner(Mapping):
-    def __init__(self,parent,owner):
-        self.parent,self.owner = parent,owner
-    @property
-    def args(self): return self.parent.space,self.owner
-    @property
-    def db(self): return self.parent.workspace.db
-    def __len__(self):
-        return self.db.execute('SELECT count(*) FROM nested WHERE space=? AND owner=?',self.args).fetchone()[0]
-    def __iter__(self):
-        return (row[0] for row in self.db.execute('SELECT key FROM nested WHERE space=? AND owner=? ORDER BY key',self.args))
-    def __getitem__(self,key):
-        row = self.db.execute('SELECT value FROM nested WHERE space=? AND owner=? AND key=?',(*self.args,key)).fetchone()
-        if row is None: raise KeyError(key)
-        return pickle.loads(row[0])
-    def __setitem__(self,key,value):
-        self.db.execute('INSERT OR REPLACE INTO nested VALUES(?,?,?,?)',(*self.args,key,pickle.dumps(value,protocol=5)))
-        self.parent.workspace.wrote()
-    def items(self):
-        return ((key,pickle.loads(value)) for key,value in self.db.execute(
-            'SELECT key,value FROM nested WHERE space=? AND owner=? ORDER BY key',self.args))
-
-
-class Vector(Sequence):
-    def __init__(self,parent,owner):
-        self.inner = Inner(parent,owner)
-    def __len__(self): return len(self.inner)
-    def __iter__(self): return (value for key,value in self.inner.items())
-    def __getitem__(self,key):
-        if isinstance(key,slice):
-            return [self[index] for index in range(*key.indices(len(self)))]
-        if key<0: key += len(self)
-        try: return self.inner[key]
-        except KeyError as error: raise IndexError(key) from error
-    def append(self,value):
-        counts = self.inner.parent.lengths
-        index = counts.get(self.inner.owner,0)
-        self.inner[index] = value
-        counts[self.inner.owner] = index+1
 
 
 @contextmanager

@@ -126,6 +126,7 @@ class EvidenceWriter:
             self.query_id = db.execute('INSERT INTO review_queries DEFAULT VALUES').lastrowid
         self.batch = []
         self.distinct = 0
+        self.recent_examples = set()
 
     def append(self,position,occurrences):
         self.batch.append((position,occurrences))
@@ -150,37 +151,61 @@ class EvidenceWriter:
         # ATTACH is read-only here. All result publication happens in the
         # evidence DB; no transaction is claimed across the two databases.
         with self.store.connect() as db:
-            if len(self.batch[0]) == 2 and not any(row[1]=='corpus' for row in db.execute('PRAGMA database_list')):
-                db.execute('ATTACH DATABASE ? AS corpus',(str(self.store.messages.path),))
-            # Reuse a single fixed-schema table for every candidate batch.
-            # Repeated DROP/CREATE invalidated SQLite statements thousands of
-            # times during complete-catalog publication.
-            db.execute('''CREATE TEMP TABLE IF NOT EXISTS resolved(
-                position INTEGER PRIMARY KEY,occurrences INTEGER,mvid INTEGER,body_id INTEGER)''')
-            db.execute('DELETE FROM resolved')
             if len(self.batch[0]) == 4:
-                db.executemany('INSERT INTO resolved VALUES(?,?,?,?)',self.batch)
+                self._write_resolved(db)
             else:
-                db.execute('CREATE TEMP TABLE IF NOT EXISTS incoming(position INTEGER PRIMARY KEY,occurrences INTEGER)')
-                db.execute('DELETE FROM incoming')
-                db.executemany('INSERT INTO incoming VALUES(?,?)',self.batch)
-                db.execute('''INSERT INTO resolved SELECT i.position,i.occurrences,d.mvid,v.body_id
-                    FROM incoming i CROSS JOIN corpus.scoped_messages d ON d.ordinal=i.position
-                    CROSS JOIN corpus.message_versions v ON v.mvid=d.mvid WHERE d.scope_id=?''',
-                    (self.store.messages.scope_id,))
-            if db.execute('SELECT count(*) FROM resolved').fetchone()[0]!=len(self.batch):
-                raise ValueError('审核证据消息范围不一致')
-            db.execute('INSERT INTO review_matches SELECT ?,position,mvid,occurrences FROM resolved',(self.query_id,))
-            db.execute('''INSERT INTO review_examples SELECT ?,?+row_number() OVER(ORDER BY position)-1,position,body_id
-                FROM (SELECT body_id,min(position) position FROM resolved WHERE occurrences>0
-                    AND NOT EXISTS (SELECT 1 FROM review_examples e
-                        WHERE e.query_id=? AND e.body_id=resolved.body_id) GROUP BY body_id)''',
-                (self.query_id,self.distinct,self.query_id))
-            self.distinct += db.execute('SELECT changes()').fetchone()[0]
+                self._write_unresolved(db)
             if BULK_CONNECTION.get() is not None and db.total_changes-getattr(self.store,'_bulk_committed',0)>=65536:
                 db.commit()
                 self.store._bulk_committed = db.total_changes
         self.batch.clear()
+
+    def _write_resolved(self, db):
+        query = self.query_id
+        db.executemany('INSERT INTO review_matches VALUES(?,?,?,?)',
+            ((query, position, mvid, occurrences) for position, occurrences, mvid, _ in self.batch))
+        first = {}
+        for position, occurrences, _, body_id in self.batch:
+            if occurrences > 0 and body_id not in self.recent_examples:
+                first[body_id] = min(position, first.get(body_id, position))
+        if not first:
+            return
+        db.execute('CREATE TEMP TABLE IF NOT EXISTS example_batch(body_id INTEGER PRIMARY KEY,position INTEGER)')
+        db.execute('DELETE FROM example_batch')
+        db.executemany('INSERT INTO example_batch VALUES(?,?)', first.items())
+        self._write_examples(db, 'SELECT body_id,position FROM example_batch')
+        # Every body in this batch now has its first example in the index.
+        # On overflow keep the hot start of the stream; SQLite checks the rest.
+        remaining = 256 - len(self.recent_examples)
+        if remaining:
+            from itertools import islice
+            self.recent_examples.update(islice(first, remaining))
+
+    def _write_unresolved(self, db):
+        if not any(row[1] == 'corpus' for row in db.execute('PRAGMA database_list')):
+            db.execute('ATTACH DATABASE ? AS corpus', (str(self.store.messages.path),))
+        db.execute('CREATE TEMP TABLE IF NOT EXISTS incoming(position INTEGER PRIMARY KEY,occurrences INTEGER)')
+        db.execute('DELETE FROM incoming')
+        db.executemany('INSERT INTO incoming VALUES(?,?)', self.batch)
+        db.execute('''CREATE TEMP TABLE IF NOT EXISTS resolved(
+            position INTEGER PRIMARY KEY,occurrences INTEGER,mvid INTEGER,body_id INTEGER)''')
+        db.execute('DELETE FROM resolved')
+        count = db.execute('''INSERT INTO resolved SELECT i.position,i.occurrences,d.mvid,v.body_id
+            FROM incoming i CROSS JOIN corpus.scoped_messages d ON d.ordinal=i.position
+            CROSS JOIN corpus.message_versions v ON v.mvid=d.mvid WHERE d.scope_id=?''',
+            (self.store.messages.scope_id,)).rowcount
+        if count != len(self.batch):
+            raise ValueError('审核证据消息范围不一致')
+        db.execute('INSERT INTO review_matches SELECT ?,position,mvid,occurrences FROM resolved', (self.query_id,))
+        self._write_examples(db, 'SELECT body_id,min(position) AS position FROM resolved WHERE occurrences>0 GROUP BY body_id')
+
+    def _write_examples(self, db, examples_sql):
+        cursor = db.execute(f'''INSERT INTO review_examples
+            SELECT ?,?+row_number() OVER(ORDER BY candidate.position)-1,candidate.position,candidate.body_id
+            FROM ({examples_sql}) AS candidate WHERE NOT EXISTS (SELECT 1 FROM review_examples AS example
+                WHERE example.query_id=? AND example.body_id=candidate.body_id)''',
+            (self.query_id, self.distinct, self.query_id))
+        self.distinct += cursor.rowcount
 
     def finish(self,total,messages,summary):
         self.flush()
