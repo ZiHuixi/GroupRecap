@@ -292,15 +292,18 @@ class InsightContext:
         self.identity = identity
         counts, active = Counter(), defaultdict(set)
         first, last = None, None
-        source = (messages.activity_rows() if hasattr(messages, 'activity_rows') else
-                  ((message.sender, message.timestamp_ms) for message in messages))
-        for sender, stamp in source:
-            day = local_day(stamp)
+        if hasattr(messages, 'activity_counts'):
+            observations = messages.activity_counts()
+        else:
+            source = (messages.activity_rows() if hasattr(messages, 'activity_rows') else
+                      ((message.sender, message.timestamp_ms) for message in messages))
+            observations = ((sender, local_day(stamp), 1) for sender, stamp in source)
+        for sender, day, weight in observations:
             first = day if first is None else min(first, day)
             last = day if last is None else max(last, day)
             key = identity.key_of(sender)
             if key:
-                counts[key] += 1
+                counts[key] += weight
                 active[key].add(day)
         self.per = MappingProxyType(dict(counts))
         self.active_day_counts = MappingProxyType({key: len(days) for key, days in active.items()})

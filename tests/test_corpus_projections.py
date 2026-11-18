@@ -2,6 +2,7 @@
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, fields, is_dataclass
+from types import SimpleNamespace
 
 import pytest
 
@@ -9,6 +10,7 @@ from app.corpus import Corpus
 from app.corpus.snapshot import MessageSequence
 from app.corpus.store import corpus_id, corpus_path
 from app.measure.artifacts import CURRENT_BUILD, ArtifactStore, close_readers
+from app.measure.context import InsightContext
 from app.measure.datasets.temporal import TemporalDataset
 from tests.test_corpus import raw
 
@@ -46,6 +48,11 @@ def test_projections_match_all_fields_and_calendar_aggregates(tmp_path, monkeypa
         assert {tuple(asdict(sender).items()): n for sender,n in sequence.sender_counts()} == counts
         assert list(sequence.calendar_rows()) == calendar
         assert list(sequence.activity_rows()) == [(m.sender,m.timestamp_ms) for m in expected]
+        identity = SimpleNamespace(key_of=lambda sender: sender.uin)
+        baseline, projected = InsightContext(expected, identity), InsightContext(sequence, identity)
+        assert projected.keys_of() == baseline.keys_of()
+        for attr in ('per', 'active_day_counts', 'total', 'start_day', 'end_day', 'day_count'):
+            assert getattr(projected, attr) == getattr(baseline, attr)
         store = ArtifactStore(tmp_path/'derived')
         token = CURRENT_BUILD.set((store,'projected-calendar'))
         try:
@@ -56,7 +63,8 @@ def test_projections_match_all_fields_and_calendar_aggregates(tmp_path, monkeypa
             restored,_ = store.load('calendar')
             assert plain(restored) == plain(reference)
             store.should_stop = lambda: True
-            for method in (sequence.text_rows, sequence.sender_counts, sequence.calendar_rows, sequence.activity_rows):
+            for method in (sequence.text_rows, sequence.sender_counts, sequence.calendar_rows,
+                           sequence.activity_rows, sequence.activity_counts):
                 with pytest.raises(InterruptedError):
                     next(method())
         finally:
