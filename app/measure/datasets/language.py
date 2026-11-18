@@ -1,7 +1,8 @@
 """Text and token facts aligned with their actual sender and calendar day."""
 
 from collections import Counter, defaultdict, OrderedDict
-from ..artifacts import spooled, row_buffer, CURRENT_BUILD
+from ..artifacts import CURRENT_BUILD
+from ...infra.performance import span
 from dataclasses import dataclass
 from functools import lru_cache
 from types import MappingProxyType
@@ -96,7 +97,6 @@ class LanguageDataset:
     word_labels: object = None
 
     @classmethod
-    @spooled
     def build(cls, messages, identity, tokens=None):
         token_rows = iter(tokens.tokens) if tokens else None
         lexical_rows = iter(tokens.texts) if tokens else None
@@ -112,7 +112,7 @@ class LanguageDataset:
         daily, personal_daily = defaultdict(Counter), defaultdict(lambda: defaultdict(Counter))
         monthly, personal_monthly = defaultdict(Counter), defaultdict(lambda: defaultdict(Counter))
         sentiment, personal_sentiment = defaultdict(lambda: [0, 0]), defaultdict(lambda: [0, 0])
-        first_last, rows = {}, row_buffer("language-rows")
+        first_last = {}
         forms = defaultdict(Counter)
         abbreviation_forms = defaultdict(Counter)
         token_features = _FeatureCache(_token_features,16*1024**2,
@@ -126,60 +126,63 @@ class LanguageDataset:
             lambda text,value:512+4*len(text)+sum(256+8*len(word) for _,word in value))
         month_of = lru_cache(maxsize=4096)(lambda day:date_label(day)[:7])
         from ...corpus.projections import fact_rows
-        for message in fact_rows(messages, ('sender', 'timestamp_ms', 'text')):
-            pid, day = identity.key_of(message.sender), local_day(message.timestamp_ms)
-            if pid:
-                first, last = first_last.get(pid, (day, day))
-                first_last[pid] = min(first, day), max(last, day)
-            if not message.text:
-                continue
-            text = message.text
-            items = tuple(next(token_rows)) if token_rows is not None else ()
-            month = month_of(day)
-            lexical = next(lexical_rows) if lexical_rows is not None else strip_urls(text)
-            row = pid, day, lexical, items
-            rows.append(row)
-            for key,word in lexical_abbreviations.get(lexical):
-                abbreviations[key] += 1
-                abbreviation_forms[key][word] += 1
-            cjk_size,only_punct,position,text_size,marks = body_features.get(text)
-            if position:
-                positions[position] += 1
+        def observations():
+            for message in fact_rows(messages, ('sender', 'timestamp_ms', 'text')):
+                pid, day = identity.key_of(message.sender), local_day(message.timestamp_ms)
                 if pid:
-                    personal_positions[pid][position] += 1
-            contents,clean,pos,neg = [],[],0,0
-            for word in items:
-                key,is_content,is_clean,positive,negative = token_features.get(word)
-                forms[key][word] += 1
-                if is_content:
-                    contents.append(key)
-                if pid and is_clean:
-                    clean.append(key)
-                pos += positive
-                neg += negative
-            monthly[month].update(contents)
-            for word in contents:
-                daily[word][day] += 1
-            if pos or neg:
-                sentiment[month][0] += pos
-                sentiment[month][1] += neg
-            if not pid:
-                continue
-            profiles[pid].update(clean)
-            content_profiles[pid].update(contents)
-            cjk[pid] += cjk_size
-            token_count[pid] += len(clean)
-            if clean:
-                repeat_maxima[pid][max(Counter(clean).values())] += 1
-            punct_only[pid] += only_punct
-            # Cached punctuation counts retain first appearance within a body.
-            punctuation[pid].update(marks)
-            text_lengths[pid] += text_size
-            personal_monthly[pid][month].update(contents)
-            for word in contents:
-                personal_daily[pid][word][day] += 1
-            personal_sentiment[pid][0] += pos
-            personal_sentiment[pid][1] += neg
+                    first, last = first_last.get(pid, (day, day))
+                    first_last[pid] = min(first, day), max(last, day)
+                if not message.text:
+                    continue
+                text = message.text
+                items = tuple(next(token_rows)) if token_rows is not None else ()
+                month = month_of(day)
+                lexical = next(lexical_rows) if lexical_rows is not None else strip_urls(text)
+                for key,word in lexical_abbreviations.get(lexical):
+                    abbreviations[key] += 1
+                    abbreviation_forms[key][word] += 1
+                cjk_size,only_punct,position,text_size,marks = body_features.get(text)
+                if position:
+                    positions[position] += 1
+                    if pid:
+                        personal_positions[pid][position] += 1
+                contents,clean,pos,neg = [],[],0,0
+                for word in items:
+                    key,is_content,is_clean,positive,negative = token_features.get(word)
+                    forms[key][word] += 1
+                    if is_content:
+                        contents.append(key)
+                    if is_clean:
+                        clean.append(key)
+                    pos += positive
+                    neg += negative
+                monthly[month].update(contents)
+                for word in contents:
+                    daily[word][day] += 1
+                if pos or neg:
+                    sentiment[month][0] += pos
+                    sentiment[month][1] += neg
+                if pid:
+                    profiles[pid].update(clean)
+                    content_profiles[pid].update(contents)
+                    cjk[pid] += cjk_size
+                    token_count[pid] += len(clean)
+                    if clean:
+                        repeat_maxima[pid][max(Counter(clean).values())] += 1
+                    punct_only[pid] += only_punct
+                    # Preserve the first appearance of punctuation within a body.
+                    punctuation[pid].update(marks)
+                    text_lengths[pid] += text_size
+                    personal_monthly[pid][month].update(contents)
+                    for word in contents:
+                        personal_daily[pid][word][day] += 1
+                    personal_sentiment[pid][0] += pos
+                    personal_sentiment[pid][1] += neg
+                yield pid, day, lexical, items
+
+        build = CURRENT_BUILD.get()
+        with span('language', 'observations'):
+            rows = build[0].rows(build[1], 'language-rows', observations(), force=True) if build else tuple(observations())
         for key, counts in abbreviation_forms.items():
             if key not in forms:
                 forms[key] = counts
@@ -192,7 +195,7 @@ class LanguageDataset:
                 return freeze_pairs(value.items())
             return freeze(value)
         return cls(
-            rows.finish(),
+            rows,
             *(
                 seal(value)
                 for value in (
