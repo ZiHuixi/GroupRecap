@@ -22,7 +22,7 @@ def phrase_working_set(function):
     """Share compact document facts for the duration of one complete source."""
     @wraps(function)
     def run(*args, **kwargs):
-        if not CURRENT_BUILD.get():
+        if not CURRENT_BUILD.get() or PHRASE_WORKSPACE.get() is not None:
             return function(*args, **kwargs)
         with working_database() as db:
             token = PHRASE_WORKSPACE.set(db)
@@ -308,7 +308,7 @@ def working_database():
         raise InterruptedError()
     store.check_space()
     path = store.root / (uuid.uuid4().hex+'.mining.tmp')
-    db = sqlite3.connect(path)
+    db = sqlite3.connect(path, uri=True)
     try:
         # This is restartable scratch work, never the authoritative corpus.
         db.executescript('PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA cache_size=-16384; PRAGMA temp_store=FILE;')
@@ -325,6 +325,10 @@ def weighted_tokens(tokenized):
     report('长梗：聚合相同分词序列，保留全部消息权重')
     if not CURRENT_BUILD.get():
         yield lambda: ((tokens, 1) for tokens, _doc in tokenized)
+        return
+    from .long_stage import LongTokens
+    if isinstance(getattr(tokenized, 'tokens', None), LongTokens):
+        yield tokenized.tokens.weighted
         return
     store, _signature = CURRENT_BUILD.get()
     with working_database() as db:
@@ -403,22 +407,46 @@ def collect(docs, candidates):
                  for phrase, spans in positions.items()))
             return body
 
-        pending = []
-        document_count = 0
-        total_label = f'/{len(docs):,}' if hasattr(docs, '__len__') else ''
-        for index, doc in enumerate(docs):
-            if index % 100000 == 0:
-                report(f'长梗：匹配候选原文，已处理 {index:,}{total_label} 条')
-            pending.append((index, doc.sender, doc.ts, len(doc.norm), doc.norm, doc.source_index, body_id(doc.norm)))
-            if len(pending) >= 4096:
-                db.executemany('INSERT INTO documents VALUES(?,?,?,?,?,?,?)', pending)
-                pending.clear()
-                db.commit()
-                store.check_space()
-                if store.should_stop():
+        from .long_stage import LongDocuments
+        if isinstance(docs, LongDocuments) and docs.db is db:
+            db.execute('CREATE TEMP TABLE staged_hits(staged_body INTEGER PRIMARY KEY, body_id INTEGER)')
+            for index, (ident, text) in enumerate(docs.bodies()):
+                if index % 256 == 0 and store.should_stop():
                     raise InterruptedError()
-            document_count += 1
-        db.executemany('INSERT INTO documents VALUES(?,?,?,?,?,?,?)', pending)
+                match = body_id(text)
+                if match is not None:
+                    db.execute('INSERT INTO staged_hits VALUES(?,?)', (ident, match))
+            db.set_progress_handler(lambda: int(store.should_stop()), 10000)
+            try:
+                db.execute('''INSERT INTO documents
+                    SELECT d.doc,d.sender,d.ts,b.length,b.norm,d.source,h.body_id
+                    FROM stage_docs d CROSS JOIN stage_bodies b ON b.id=d.body
+                    LEFT JOIN staged_hits h ON h.staged_body=b.id ORDER BY d.doc''')
+            except sqlite3.OperationalError:
+                if store.should_stop():
+                    raise InterruptedError() from None
+                raise
+            finally:
+                db.set_progress_handler(None, 0)
+            db.execute('DROP TABLE staged_hits')
+            document_count = len(docs)
+        else:
+            pending = []
+            document_count = 0
+            total_label = f'/{len(docs):,}' if hasattr(docs, '__len__') else ''
+            for index, doc in enumerate(docs):
+                if index % 100000 == 0:
+                    report(f'长梗：匹配候选原文，已处理 {index:,}{total_label} 条')
+                pending.append((index, doc.sender, doc.ts, len(doc.norm), doc.norm, doc.source_index, body_id(doc.norm)))
+                if len(pending) >= 4096:
+                    db.executemany('INSERT INTO documents VALUES(?,?,?,?,?,?,?)', pending)
+                    pending.clear()
+                    db.commit()
+                    store.check_space()
+                    if store.should_stop():
+                        raise InterruptedError()
+                document_count += 1
+            db.executemany('INSERT INTO documents VALUES(?,?,?,?,?,?,?)', pending)
         body_id.cache_clear()
         report('长梗：汇总重复正文的成员与时间')
         db.set_progress_handler(lambda: int(store.should_stop()), 10000)

@@ -50,8 +50,18 @@ def test_every_language_field_and_nested_order_matches_original_algorithm(monkey
         monkeypatch.setattr(language,'_FeatureCache',lambda build,budget,charge:
             original(build,min(budget,1100),charge,entries=2))
     actual = language.LanguageDataset.build(messages,identity,tokens)
-    for field in fields(actual):
+    for field in fields(expected):
         assert ordered(getattr(actual,field.name)) == ordered(getattr(expected,field.name)),field.name
+    from app.measure.metric_language import repeated_words
+    for minimum in (1, 2, 4):
+        examples = {}
+        for pid, _, text, items in expected.rows:
+            counts = Counter(language.word_key(word) for word in items if word and not language.is_punct_only(word))
+            peak = max(counts.values(), default=0)
+            if peak >= minimum and peak > examples.get(pid, (0, ''))[0]:
+                examples[pid] = (peak, text[:1200])
+        assert repeated_words(actual, minimum=minimum)['examples'] == {
+            pid: text for pid, (_, text) in examples.items()}
 
 
 def test_repeated_features_are_computed_once_per_build(monkeypatch):
@@ -90,7 +100,7 @@ def test_sealed_language_fields_keep_original_nested_order(tmp_path):
             finally:
                 CURRENT_BUILD.reset(token)
         before,after = results
-        for field in fields(after):
+        for field in fields(before):
             assert ordered(getattr(after,field.name)) == ordered(getattr(before,field.name)),field.name
     finally:
         close_readers()

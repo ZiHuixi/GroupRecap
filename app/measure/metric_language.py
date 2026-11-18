@@ -34,13 +34,9 @@ def repeated_words(dataset, *, minimum):
         pid: sum((n for maximum, n in rows.items() if maximum >= minimum))
         for pid, rows in dataset.repeat_maxima.items()
     }
-    examples = {}
-    for pid, day, text, tokens in dataset.rows:
-        clean = Counter((word_key(word) for word in tokens if word and (not is_punct_only(word))))
-        maximum = max(clean.values(), default=0)
-        if maximum >= minimum and maximum > examples.get(pid, (0, ""))[0]:
-            examples[pid] = (maximum, text[:1200])
-    return freeze(dict(counts=counts, examples={pid: text for pid, (_, text) in examples.items()}))
+    examples = {pid: text for pid, (peak, text) in dataset.repeat_examples.items()
+                if peak >= minimum and peak > 0}
+    return freeze(dict(counts=counts, examples=examples))
 
 
 def kaomoji(dataset, *, maximum):
@@ -60,38 +56,22 @@ def word_preferences(dataset, *, frequencies):
 
     freq = fold_counts(dict(frequencies))
     total = sum(freq.values()) or 1
-    days = defaultdict(lambda: defaultdict(set))
-    for pid, day, text, tokens in dataset.rows:
-        for word in {word_key(token) for token in tokens}:
-            if word in freq and len(word) >= 2:
-                days[pid][word].add(day)
-    profile_totals = {pid:sum(counts.values()) for pid,counts in dataset.profiles.items()}
-    return freeze(
-        {
-            pid: [
-                {
-                    "word": _word_label(dataset, word),
-                    "score": math.sqrt(count)
-                    * math.log1p(
-                        min(
-                            30,
-                            (count + 1)
-                            / (profile_totals[pid] + 20)
-                            / ((freq[word] + 1) / (total + 20)),
-                        )
-                    ),
-                    "count": count,
-                }
-                for word, count in counts.items()
-                if count >= 3
-                and word in freq
-                and (2 <= len(word) <= 16)
-                and (len(days[pid][word]) >= 2)
-                and is_plausible_word(word, freq)
-            ]
-            for pid, counts in dataset.profiles.items()
-        }
-    )
+    preferences = {}
+    for pid, counts in dataset.profiles.items():
+        profile_total = sum(counts.values())
+        days = dataset.personal_daily.get(pid, {})
+        preferences[pid] = [
+            {
+                'word': _word_label(dataset, word),
+                'score': math.sqrt(count) * math.log1p(min(
+                    30, (count + 1) / (profile_total + 20) / ((freq[word] + 1) / (total + 20)))),
+                'count': count,
+            }
+            for word, count in counts.items()
+            if count >= 3 and word in freq and 2 <= len(word) <= 16
+            and len(days.get(word, ())) >= 2 and is_plausible_word(word, freq)
+        ]
+    return freeze(preferences)
 
 
 def kmeans(points, k, rounds=12):
@@ -177,9 +157,16 @@ def pair_contributions(dataset, *, pairs):
 
     matcher = PhraseMatcher(phrases)
     multiplicity = Counter(phrases)
+    from functools import lru_cache
+
+    @lru_cache(maxsize=16384)
+    def short_matches(text):
+        return tuple(matcher.matches(text))
+
     for pid, day, text, items in dataset.rows:
         if pid:
-            for phrase in matcher.matches(text):
+            matches = short_matches(text) if len(text) <= 128 else matcher.matches(text)
+            for phrase in matches:
                 personal[pid][phrase] += multiplicity[phrase]
     return freeze(personal)
 

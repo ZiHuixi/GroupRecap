@@ -25,7 +25,8 @@ from .engine import SourceGraph
 from .metrics import MetricStore
 from ..infra.performance import timed
 from .toolkit.chains import CollapseOptions, collapse_repeats
-from .toolkit.memes import MemeOptions, build_stage1, mine_memes_cached, stage_row_charge
+from .toolkit.memes import MemeOptions, build_stage1, mine_memes_cached
+from .toolkit.meme_storage import phrase_working_set
 from .toolkit.repeat import RepeatOptions, detect_repeats
 from .toolkit.segment import SegmentOptions, Segmenter, load_stopwords
 from .toolkit.text_clean import strip_urls
@@ -154,10 +155,10 @@ class Preprocessing:
         graph = getattr(self,'graph',None)
         return bool(graph and graph.should_stop and graph.should_stop())
 
-    def rows(self,label,values,*,force=False):
+    def rows(self,label,values,*,force=False,plain=False):
         if self.artifacts:
             signature = self.graph.building_signature or fingerprint(['local-rows',self.export.meta.raw['dataset'],self.input_settings,label])
-            return self.artifacts.rows(signature,label,values,force=force)
+            return self.artifacts.rows(signature,label,values,force=force,plain=plain)
         return tuple(values)
 
     def selected(self,label,messages,predicate,*,fields=None):
@@ -183,7 +184,7 @@ class Preprocessing:
         return self.rows('culture-message-rows', (
             (self.identity.key_of(message.sender), message.timestamp_ms, message.char_count,
              strip_urls(message.text), message.image_count)
-            for message in source))
+            for message in source), plain=True)
 
     def word_messages(self, dataset):
         return replace(dataset, rows=self.rows('word-message-rows',((pid, ts, length, self.lexical_text(text), images)
@@ -317,7 +318,7 @@ class Preprocessing:
 
     def message_facts(self, parents, values):
         return MessageDataset.build(parents["messages"].kept, self.identity.key_of,
-            rows_factory=lambda rows:self.rows('message-fact-rows',rows,force=True))
+            rows_factory=lambda rows:self.rows('message-fact-rows',rows,force=True,plain=True))
 
     def emote_facts(self, parents, values):
         return EmoteDataset.build(parents["messages"].kept, self.identity.key_of)
@@ -345,7 +346,7 @@ class Preprocessing:
         source = fact_rows(messages, ('text', 'sender', 'has_link', 'timestamp_ms'))
         rows = self.rows('clean-text-rows', (
             (strip_urls(m.text), self.identity.key_of(m.sender), bool(m.has_link), m.timestamp_ms, index)
-            for index, m in enumerate(source) if m.text))
+            for index, m in enumerate(source) if m.text), plain=True)
         return CleanCorpus(ColumnSequence(rows, 0), ColumnSequence(rows, 1),
                            ColumnSequence(rows, 2), messages, ColumnSequence(rows, 3), ColumnSequence(rows, 4))
 
@@ -388,7 +389,7 @@ class Preprocessing:
                     cache[text] = value, size
                     charged += size
                 yield value
-        rows = self.rows('baseline-token-rows',token_rows())
+        rows = self.rows('baseline-token-rows',token_rows(),plain=True)
         segmenter.clear_cache()
         return Tokens(corpus.texts,ColumnSequence(rows,0),corpus.keys,corpus.links,
             segmenter,corpus.messages,ColumnSequence(rows,1),corpus.stamps,corpus.positions)
@@ -511,6 +512,7 @@ class Preprocessing:
     def repeat_facts(self, parents, values):
         return RepeatDataset.build(parents["repeats"])
 
+    @phrase_working_set
     def memes(self, parents, values):
         segmenter = parents["baseline_segmenter"]
         messages = parents["messages"].kept
@@ -520,17 +522,11 @@ class Preprocessing:
         if options.pure_text_only:
             fields += ('image_count', 'sticker_count', 'forward_count', 'card_title',
                        'has_video', 'has_audio', 'has_file', 'has_wallet')
-        def pair_factory(label,values):
-            from .artifacts import ColumnSequence
-            # Mining scans these columns sequentially. Candidate support reads
-            # compact working facts in batches, so documents need no per-row
-            # compressed artifact or recursive freezing of every token.
-            rows = self.artifacts.rows(self.graph.building_signature,label,values,force=True,
-                                       row_charge=stage_row_charge,plain=True)
-            return ColumnSequence(rows,0),ColumnSequence(rows,1)
+        from .toolkit.long_stage import stage_documents
+        from .toolkit.meme_storage import PHRASE_WORKSPACE
         stage = build_stage1(
             fact_rows(messages, fields), key_of=self.identity.key_of, cut=segmenter.cut,
-            options=options,pair_factory=pair_factory if self.artifacts else None,
+            options=options,pair_factory=stage_documents if PHRASE_WORKSPACE.get() is not None else None,
             strip_input_urls=True,narrow=True,
         )
         return self.filter_candidates(mine_memes_cached(

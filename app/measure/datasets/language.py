@@ -96,6 +96,7 @@ class LanguageDataset:
     sentiment: object
     personal_sentiment: object
     first_last: object
+    repeat_examples: object
     excluded_words: tuple = ()
     word_labels: object = None
 
@@ -116,6 +117,7 @@ class LanguageDataset:
         monthly, personal_monthly = defaultdict(Counter), defaultdict(lambda: defaultdict(Counter))
         sentiment, personal_sentiment = defaultdict(lambda: [0, 0]), defaultdict(lambda: [0, 0])
         first_last = {}
+        repeat_examples = {}
         forms = defaultdict(Counter)
         abbreviation_forms = defaultdict(Counter)
         token_features = _FeatureCache(_token_features,16*1024**2,
@@ -150,8 +152,13 @@ class LanguageDataset:
             for message in fact_rows(messages, ('sender', 'timestamp_ms', 'text')):
                 pid, day = identity.key_of(message.sender), local_day(message.timestamp_ms)
                 if pid:
-                    first, last = first_last.get(pid, (day, day))
-                    first_last[pid] = min(first, day), max(last, day)
+                    bounds = first_last.get(pid)
+                    if bounds is None:
+                        first_last[pid] = (day, day)
+                    elif day < bounds[0]:
+                        first_last[pid] = (day, bounds[1])
+                    elif day > bounds[1]:
+                        first_last[pid] = (bounds[0], day)
                 if not message.text:
                     continue
                 text = message.text
@@ -168,6 +175,9 @@ class LanguageDataset:
                         personal_positions[pid][position] += 1
                 contents, clean, spellings, pos, neg, clean_size, max_repeats = (
                     token_observations.get(items) if len(items) <= 24 else token_observation(items))
+                peak = repeat_examples.get(pid)
+                if peak is None or max_repeats > peak[0]:
+                    repeat_examples[pid] = (max_repeats, lexical[:1200])
                 for (key, word), count in spellings.items():
                     forms[key][word] += count
                 monthly[month].update(contents)
@@ -237,6 +247,7 @@ class LanguageDataset:
                     sentiment,
                     personal_sentiment,
                     first_last,
+                    repeat_examples,
                 )
             ),
             excluded_words=tuple(tokens.segmenter.excluded_words) if tokens else (),
