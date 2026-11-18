@@ -102,8 +102,8 @@ class LanguageDataset:
 
     @classmethod
     def build(cls, messages, identity, tokens=None):
-        token_rows = iter(tokens.tokens) if tokens else None
-        lexical_rows = iter(tokens.texts) if tokens else None
+        from ..artifacts import aligned_columns
+        token_rows = iter(aligned_columns(tokens.texts, tokens.tokens)) if tokens else None
         profiles, content_profiles = defaultdict(Counter), defaultdict(Counter)
         cjk, token_count, punct_only, abbreviations, positions, text_lengths = (
             Counter() for _ in range(6)
@@ -162,9 +162,12 @@ class LanguageDataset:
                 if not message.text:
                     continue
                 text = message.text
-                items = tuple(next(token_rows)) if token_rows is not None else ()
+                if token_rows is not None:
+                    lexical, items = next(token_rows)
+                    items = tuple(items)
+                else:
+                    lexical, items = strip_urls(text), ()
                 month = month_of(day)
-                lexical = next(lexical_rows) if lexical_rows is not None else strip_urls(text)
                 for key,word in lexical_abbreviations.get(lexical):
                     abbreviations[key] += 1
                     abbreviation_forms[key][word] += 1

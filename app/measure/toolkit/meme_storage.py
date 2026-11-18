@@ -289,16 +289,8 @@ def external_short_working_sets(function):
 
 
 class Workspace:
-    def __init__(self,db):
-        self.db,self.pending = db,0
-    def wrote(self):
-        self.pending += 1
-        if self.pending>=4096:
-            self.db.commit()
-            self.pending = 0
-            store,_ = CURRENT_BUILD.get()
-            store.check_space()
-            if store.should_stop(): raise InterruptedError()
+    def __init__(self, db):
+        self.db = db
 
 
 @contextmanager

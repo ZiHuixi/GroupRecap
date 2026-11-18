@@ -27,6 +27,7 @@ from ..infra.performance import timed
 from .toolkit.chains import CollapseOptions, collapse_repeats
 from .toolkit.memes import MemeOptions, build_stage1, mine_memes_cached
 from .toolkit.meme_storage import phrase_working_set
+from .artifacts import CURRENT_BUILD
 from .toolkit.repeat import RepeatOptions, detect_repeats
 from .toolkit.segment import SegmentOptions, Segmenter, load_stopwords
 from .toolkit.text_clean import strip_urls
@@ -343,10 +344,15 @@ class Preprocessing:
         from .artifacts import ColumnSequence
         from ..corpus.projections import fact_rows
         messages = parents["messages"].kept
-        source = fact_rows(messages, ('text', 'sender', 'has_link', 'timestamp_ms'))
-        rows = self.rows('clean-text-rows', (
-            (strip_urls(m.text), self.identity.key_of(m.sender), bool(m.has_link), m.timestamp_ms, index)
-            for index, m in enumerate(source) if m.text), plain=True)
+        from ..corpus.snapshot import MessageSequence
+        if CURRENT_BUILD.get() and isinstance(messages, MessageSequence):
+            from .datasets.lexical_rows import project_text
+            rows = project_text(messages, self.identity.key_of)
+        else:
+            source = fact_rows(messages, ('text', 'sender', 'has_link', 'timestamp_ms'))
+            rows = self.rows('clean-text-rows', (
+                (strip_urls(m.text), self.identity.key_of(m.sender), bool(m.has_link), m.timestamp_ms, index)
+                for index, m in enumerate(source) if m.text), plain=True)
         return CleanCorpus(ColumnSequence(rows, 0), ColumnSequence(rows, 1),
                            ColumnSequence(rows, 2), messages, ColumnSequence(rows, 3), ColumnSequence(rows, 4))
 
@@ -368,6 +374,14 @@ class Preprocessing:
                 bounded.append(token)
                 cursor = start + len(token)
             return filtered, tuple(bounded)
+
+        from .datasets.lexical_rows import LexicalRows, project_tokens
+        if CURRENT_BUILD.get() and isinstance(getattr(corpus.texts, 'rows', None), LexicalRows):
+            rows = project_tokens(corpus.texts.rows, tokenize)
+            segmenter.clear_cache()
+            return Tokens(ColumnSequence(rows, 0), ColumnSequence(rows, 5), ColumnSequence(rows, 1),
+                ColumnSequence(rows, 2), segmenter, corpus.messages, ColumnSequence(rows, 6),
+                ColumnSequence(rows, 3), ColumnSequence(rows, 4))
 
         def token_rows():
             cache, charged, limit = OrderedDict(), 0, 24 * 1024**2
