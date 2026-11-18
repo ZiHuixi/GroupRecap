@@ -41,7 +41,17 @@ def fact_rows(messages, fields):
     return iter(messages)
 
 
-def projected_facts(sequence, fields):
+def event_facts(messages, fields, *, interactions=False):
+    """Decode only versions capable of contributing to an event aggregate."""
+    from .snapshot import MessageSequence
+    if isinstance(messages, MessageSequence):
+        predicate = ("json_type(v.detail,'$.interact')='object'" if interactions else
+                     'v.is_system OR v.is_recalled')
+        return projected_facts(messages, fields, predicate=predicate)
+    return fact_rows(messages, fields)
+
+
+def projected_facts(sequence, fields, *, predicate=''):
     fields = tuple(fields)
     row_type = _row_type(fields)
     source_index = 'd.source_ordinal' if sequence.scope_column == 'scope_id' else 'd.ordinal'
@@ -96,7 +106,8 @@ def projected_facts(sequence, fields):
     for row in sequence._projected_rows(','.join(expressions),
                                         bodies=bool({'text', 'char_count'} & set(fields)),
                                         senders='sender' in fields,
-                                        headers=bool({'timestamp_ms', 'message_id', 'seq'} & set(fields))):
+                                        headers=bool({'timestamp_ms', 'message_id', 'seq'} & set(fields)),
+                                        predicate=predicate):
         values = list(row[1:])
         for index, decoder in decoders:
             values[index] = decoder(values[index])

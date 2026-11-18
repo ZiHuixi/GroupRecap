@@ -2,7 +2,7 @@
 
 from collections import Counter, defaultdict
 from ..artifacts import spooled, row_buffer
-from ...corpus.projections import fact_rows
+from ...corpus.projections import event_facts, fact_rows
 from dataclasses import dataclass
 from bisect import bisect_right
 from array import array
@@ -173,7 +173,7 @@ class RelationDataset:
                 )
         interactions, interaction_sent, interaction_received, verbs = (Counter() for _ in range(4))
         personal_verbs = defaultdict(Counter)
-        for message in fact_rows(events, ('interact',)):
+        for message in event_facts(events, ('interact',), interactions=True):
             action = message.interact
             if action is None:
                 continue

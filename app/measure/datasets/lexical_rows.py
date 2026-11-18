@@ -108,24 +108,25 @@ class LexicalRows(Sequence):
                     raise InterruptedError()
                 yield text, pickle.loads(payload), count
 
-    def person_token_weights(self):
-        """Yield person and token counts in order of their first messages."""
+    def person_token_weights(self, *, include_text=False):
+        """Yield weighted person/body groups in first-message order."""
         build = CURRENT_BUILD.get()
         with _artifact_db(self.path) as db:
             self._attach_tokens(db)
             if build:
                 db.set_progress_handler(lambda: int(build[0].should_stop()), 8192)
+            # First occurrence order preserves all downstream tie breaks.
+            text_columns = ',b.original,b.text' if include_text else ''
+            text_join = ' CROSS JOIN bodies b ON b.id=g.body' if include_text else ''
             try:
-                # JSON-free grouping of integer IDs preserves person boundaries.
-                # Sort by first occurrence so downstream ties retain their ordering.
-                rows = db.execute("""SELECT g.person,t.filtered,g.n FROM (
+                rows = db.execute(f"""SELECT g.person,t.filtered,g.n{text_columns} FROM (
                     SELECT d.person,d.body,count(*) AS n,min(d.doc) AS first_doc
                     FROM documents d GROUP BY d.person,d.body
-                ) g CROSS JOIN token_data.tokens t ON t.body=g.body ORDER BY g.first_doc""")
+                ) g CROSS JOIN token_data.tokens t ON t.body=g.body{text_join} ORDER BY g.first_doc""")
                 decode = lru_cache(maxsize=16384)(pickle.loads)
-                for person, payload, weight in rows:
+                for person, payload, weight, *texts in rows:
                     tokens = decode(payload) if len(payload) <= 384 else pickle.loads(payload)
-                    yield person, tokens, weight
+                    yield person, tokens, weight, *texts
             except sqlite3.OperationalError:
                 if build and build[0].should_stop():
                     raise InterruptedError() from None

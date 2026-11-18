@@ -102,7 +102,7 @@ def test_force_split_preserves_part_counts_against_other_auto_merges(tmp_path, m
     })
     from app.measure.toolkit.words import WordMiner
     monkeypatch.setattr(WordMiner, '_discover_new_words', lambda self, texts, freq_dict: {'鲸落很漂亮'})
-    monkeypatch.setattr(WordMiner, '_merge_word_pairs', lambda self, tokens: {})
+    monkeypatch.setattr(WordMiner, '_merge_word_pairs', lambda self, tokens, *, weighted=False: {})
     result = analysis.run('split-no-remerge', item_ids=['word.cloud', 'word.pairs'])
     assert not analysis.engine.errors
     words = result['measures']['word.cloud']['main']['rows']
