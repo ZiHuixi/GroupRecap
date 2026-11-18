@@ -1,5 +1,6 @@
 """Review score reuse never reuses a message's identity, version or position."""
 from types import SimpleNamespace
+import json
 
 import pytest
 
@@ -77,6 +78,33 @@ def test_score_cache_separates_pure_scope_and_bounds_storage():
     assert not small.values
 
 
+@pytest.mark.parametrize('memory_gib,expected_mib',[(3,96),(4,128),(6,128)])
+def test_score_cache_budget_tracks_the_frozen_execution_budget(memory_gib,expected_mib):
+    from app.infra.analysis_execution import execution_scope
+    with execution_scope({'maxWorkers':1,'maxMemoryGiB':memory_gib}):
+        cache = _ReviewCache()
+    assert cache.budget == expected_mib * 1024**2
+    assert cache.limit == cache.budget//512
+
+
+def test_score_cache_replacement_and_operational_counts_are_bounded_and_private():
+    cache = _ReviewCache(budget=4096,entries=2)
+    scores = (('private-pattern-key',1,0,()),)
+    cache.put(('private-body',True),'private text',scores)
+    before = cache.bytes
+    cache.put(('private-body',True),'private text',scores)
+    assert cache.bytes == before
+    assert cache.get(('private-body',True),'private text') == scores
+    assert cache.get(('other-body',True),'private text') is None
+    cache.put(('other-body',True),'private text',scores)
+    cache.put(('third-body',True),'private text',scores)
+    cache.put(('large-body',True),'文'*16385,())
+    stats = cache.statistics()
+    assert stats['hits'] == stats['misses'] == stats['evictions'] == stats['skippedWrites'] == 1
+    assert stats['entries'] == 2 and stats['peakChargeBytes'] <= cache.budget
+    assert 'private' not in json.dumps(stats)
+
+
 def test_whole_body_lookup_does_not_use_substring_prefilter():
     plans = {'body':dict(pattern=_ValidatedBodyPattern({'完整原句abc'}))}
     class ForbiddenMatcher:
@@ -91,7 +119,8 @@ def test_whole_body_lookup_does_not_use_substring_prefilter():
 
 
 @pytest.mark.parametrize('resolved_ids',[True,False])
-def test_repeated_bodies_keep_every_version_and_match_across_batches(tmp_path,monkeypatch,resolved_ids):
+@pytest.mark.parametrize('cache_budget',[1,96*1024**2])
+def test_repeated_bodies_keep_every_version_and_match_across_batches(tmp_path,monkeypatch,resolved_ids,cache_budget):
     from app.corpus import review_build
     lines = ['456研讨会今天开始','独立456然后456研讨会今天开始',
         'https://example.com/456 456研讨会今天开始','456 789',
@@ -140,11 +169,23 @@ def test_repeated_bodies_keep_every_version_and_match_across_batches(tmp_path,mo
         scored.append((message.text,_is_pure_text(message)))
         return score(message,*args)
     monkeypatch.setattr(review_build,'_score_message',observe)
+    cache_type = review_build._ReviewCache
+    monkeypatch.setattr(review_build,'_ReviewCache',lambda:cache_type(budget=cache_budget))
     if not resolved_ids:
         monkeypatch.setattr(review_build,'_review_messages',lambda messages:
             ((message,None,None) for message in messages))
-    build_review(snapshot,export,identity)
-    assert len(scored) == len(set(scored)) < len(source.messages)
+    from app.infra.performance import recording
+    log = tmp_path/'review-cache.performance.jsonl'
+    with recording(log):
+        build_review(snapshot,export,identity)
+    statistics = next(row for row in map(json.loads,log.read_text().splitlines())
+        if row['event']=='reviewScoreCache')
+    assert statistics['hits']+statistics['misses'] == len(source.messages)
+    if cache_budget == 1:
+        assert len(scored) == len(source.messages) and statistics['hits'] == 0
+    else:
+        assert len(scored) == len(set(scored)) < len(source.messages)
+        assert statistics['hits'] > 0 and statistics['evictions'] == 0
     with source.evidence.connect() as db:
         scope = list(source.messages._projected_rows('v.mvid,v.body_id'))
         for signature,(pattern,wanted) in expected.items():

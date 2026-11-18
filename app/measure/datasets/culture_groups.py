@@ -4,9 +4,11 @@ No new candidates are mined here. A shared expression and a literal family
 need repeated complete spellings and directly overlapping admitted positions.
 Short evidence can extend their scope only by an already validated whole body.
 """
-from collections import Counter, defaultdict
+from collections import ChainMap, Counter, defaultdict
 from .frozen import freeze
 from ..toolkit.memes import clean_text, normalize_text
+from ..artifacts import spooled
+from ...infra.performance import timed
 
 MAX_GROUP_CANDIDATES = 512
 MAX_GROUP_CHECKS = 4096
@@ -72,6 +74,8 @@ def _outer(spans):
         other != span and other[0] <= span[0] and span[1] <= other[1] for other in values)]
 
 
+@spooled
+@timed('culture', 'expression_groups')
 def reconcile_expression_groups(candidates, mining, short, rows, usage, families):
     """Return an immutable projection without mutating cached mining sources."""
     diagnostics = dict(expressionGroupChecks=0, expressionGroups=0,
@@ -82,7 +86,6 @@ def reconcile_expression_groups(candidates, mining, short, rows, usage, families
     admitted = getattr(mining, '_candidate_evidence', {}) or {}
     if not source_docs or not admitted:
         return unchanged
-    docs = {record['message']: record for record in source_docs.values()}
     excluded = {_norm(text) for text in getattr(mining, '_excluded_texts', ())}
     excluded.update(_norm(text) for text in getattr(short, '_excluded_texts', ()) if short is not None)
     by_name = {row['text']: row for row in candidates}
@@ -95,6 +98,9 @@ def reconcile_expression_groups(candidates, mining, short, rows, usage, families
         return unchanged
     if not seeds or not family_rows:
         return unchanged
+
+    from .culture_documents import MessageDocuments, NormalizedDocuments, BodyIndex
+    docs = MessageDocuments(source_docs)
 
     def document_valid(index, record):
         return (isinstance(index, int) and 0 <= index < len(rows)
@@ -147,6 +153,7 @@ def reconcile_expression_groups(candidates, mining, short, rows, usage, families
     projected_families = [dict(family) for family in families]
     short_evidence = getattr(short, '_candidate_evidence', {}) or {}
     short_docs = getattr(short, '_source_documents', {}) or {}
+    residual_docs = NormalizedDocuments(short_docs, _norm)
     short_options = getattr(short, '_source_options', None)
     body_index = None
 
@@ -214,7 +221,7 @@ def reconcile_expression_groups(candidates, mining, short, rows, usage, families
             body_contexts[docs[index]['body']].update(observations)
 
         short_partitions = {}
-        group_docs = dict(docs)
+        group_docs = ChainMap({}, docs)
         # Only a short literal contained in the original seed can contribute.
         # Its independent continuations never become new complete variants.
         for row in candidates:
@@ -263,14 +270,14 @@ def reconcile_expression_groups(candidates, mining, short, rows, usage, families
         # including media and exclusions. A missing source certificate cannot
         # silently admit every other message with the same spelling.
         if body_index is None:
-            body_index = defaultdict(set)
-            for index, (_pid, _ts, _length, text, _images) in enumerate(rows):
-                if text:
-                    body = _norm(text)
-                    if len(body) <= MAX_GROUP_BODY:
-                        body_index[body].add(index)
-        expected = set().union(*(body_index[body] for body in bodies))
-        if set(positions) != expected or any(group_docs[index]['body'] not in bodies for index in positions):
+            body_index = BodyIndex(rows, _norm, MAX_GROUP_BODY)
+        # Each message has one normalized body. Membership sets for distinct
+        # bodies are disjoint, so counts plus streamed membership prove the
+        # same union equality without another all-message Python set.
+        expected = [body_index[body] for body in bodies]
+        if (len(positions) != sum(map(len, expected))
+                or any(index not in positions for matches in expected for index in matches)
+                or any(group_docs[index]['body'] not in bodies for index in positions)):
             continue
         # All public variants remain exact complete bodies. Reject an embedded
         # family use that this scope could not represent without extra hits.
@@ -349,7 +356,6 @@ def reconcile_expression_groups(candidates, mining, short, rows, usage, families
             # retain raw frames when reapplying the original short gates.
             normalized_rest = {index: [_project(short_docs[index]['body'], match['span'], _norm(short_docs[index]['body']))
                                        for match in matches] for index, matches in rest.items()}
-            residual_docs = {index: dict(record, body=_norm(record['body'])) for index, record in short_docs.items()}
             residual, residual_usage = _summarize(row, normalized_rest, residual_docs)
             frames = Counter()
             for matches in rest.values():

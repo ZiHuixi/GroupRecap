@@ -21,30 +21,54 @@ _ReviewMessage = namedtuple('ReviewMessage',_REVIEW_FIELDS)
 
 class _ReviewCache:
     """Reuse immutable body scores, never source positions or mutable totals."""
-    def __init__(self, budget=16*1024**2, entries=32768):
-        self.budget,self.limit,self.bytes,self.values = budget,entries,0,OrderedDict()
+    def __init__(self, budget=None, entries=None):
+        from ..infra.analysis_execution import memory_budget_bytes
+        # A sequential corpus can revisit a body only after thousands of other
+        # distinct spellings. A small fixed cache discarded the whole working
+        # set before that reuse. Keep a bounded fraction of the same hard task
+        # budget, even when a task is run outside the supervised worker.
+        self.budget = min(128*1024**2, max(16*1024**2, memory_budget_bytes()//32)) if budget is None else budget
+        self.limit = max(1, self.budget//512) if entries is None else entries
+        self.bytes,self.values = 0,OrderedDict()
+        self.hits = self.misses = self.evictions = self.skipped = self.peak = 0
 
     def get(self,key,text):
         if len(text)>16384:
+            self.misses += 1
             return None
         found = self.values.get(key)
         if found is not None:
+            self.hits += 1
             self.values.move_to_end(key)
             return found[0]
+        self.misses += 1
         return None
 
     def put(self,key,text,scores):
         if len(text)>16384:
+            self.skipped += 1
             return
         size = 512+4*len(text)+sum(256+sum(192+4*len(owner) for owner,_ in owners)
             for _,_,_,owners in scores)
         if size>self.budget:
+            self.skipped += 1
             return
+        previous = self.values.pop(key,None)
+        if previous is not None:
+            self.bytes -= previous[1]
         while self.values and (self.bytes+size>self.budget or len(self.values)>=self.limit):
             _,(_,removed) = self.values.popitem(last=False)
             self.bytes -= removed
+            self.evictions += 1
         self.values[key] = scores,size
         self.bytes += size
+        self.peak = max(self.peak,self.bytes)
+
+    def statistics(self):
+        """Operational counts only; never expose text, IDs, keys or scores."""
+        return dict(budgetBytes=self.budget,entryLimit=self.limit,entries=len(self.values),
+            currentChargeBytes=self.bytes,peakChargeBytes=self.peak,hits=self.hits,
+            misses=self.misses,evictions=self.evictions,skippedWrites=self.skipped)
 
 
 def _score_message(message,plans,raw,raw_matcher,normalized,normalized_matcher,bodies):
@@ -191,3 +215,7 @@ def build_review(snapshot,export,identity,*,should_stop=None,progress=None):
         for plan in plans.values():
             plan['writer'].abort()
         raise
+    finally:
+        from ..infra.performance import CURRENT
+        if recorder := CURRENT.get():
+            recorder.write(dict(event='reviewScoreCache',**score_cache.statistics()))

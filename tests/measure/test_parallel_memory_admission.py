@@ -54,3 +54,16 @@ def test_large_waiting_critical_branch_is_not_starved_by_later_large_sources():
     ready = ['word_freq', 'memes', 'messages']
     assert _admit_task(ready, children[1], children, tasks,
         [100*_MIB]*3, 100*_MIB, budget=1400*_MIB) == 'messages'
+
+
+def test_admission_uses_the_current_task_budget_instead_of_import_time_default():
+    from app.infra.analysis_execution import execution_scope
+    tasks, children = plan()
+    children[0]['key'] = 'memes'
+    commits = [1400*_MIB, 600*_MIB, 600*_MIB]
+    with execution_scope({'maxWorkers': 8, 'maxMemoryGiB': 3}, supervised=True):
+        assert _admit_task(['word_freq'], children[1], children, tasks,
+                           commits, 200*_MIB) is None
+    with execution_scope({'maxWorkers': 8, 'maxMemoryGiB': 4}, supervised=True):
+        assert _admit_task(['word_freq'], children[1], children, tasks,
+                           commits, 200*_MIB) == 'word_freq'

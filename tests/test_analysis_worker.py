@@ -31,9 +31,9 @@ def test_live_queued_owner_survives_second_app_and_remote_cancel_releases_pin(tm
     try:
         job = first.submit(dict(operation='native',analysisId='queued',dataset=dataset.as_dict(),settings={},privacy={'mode':'private'}))
         descriptor = json.loads((paths.root/'jobs/queued.request.json').read_text(encoding='utf-8'))
-        assert descriptor['execution'] == {'maxWorkers':2}
-        db.set_setting('analysis_execution',{'maxWorkers':4})
-        assert json.loads((paths.root/'jobs/queued.request.json').read_text(encoding='utf-8'))['execution'] == {'maxWorkers':2}
+        assert descriptor['execution'] == {'maxWorkers':2,'maxMemoryGiB':3}
+        db.set_setting('analysis_execution',{'maxWorkers':4,'maxMemoryGiB':6})
+        assert json.loads((paths.root/'jobs/queued.request.json').read_text(encoding='utf-8'))['execution'] == {'maxWorkers':2,'maxMemoryGiB':3}
         with Corpus(corpus_path(paths.root/'napcat',dataset.corpus_id),readonly=True) as corpus:
             assert corpus.db.execute('SELECT dataset_id FROM dataset_pins WHERE owner=?',('queued',)).fetchone()[0] == dataset.dataset_id
         second = AnalysisSupervisor(paths,db,JobRegistry())

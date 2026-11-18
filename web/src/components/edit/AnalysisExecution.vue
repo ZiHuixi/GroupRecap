@@ -3,19 +3,24 @@ import { onMounted, ref } from 'vue'
 import { fetchAnalysisExecution, saveAnalysisExecution, type AnalysisExecution } from '../../api/settings'
 
 const workers = ref<AnalysisExecution['maxWorkers']>(2)
+const memoryGiB = ref<AnalysisExecution['maxMemoryGiB']>(3)
 const ready = ref(false)
 const busy = ref(false)
 const message = ref('')
 onMounted(async () => {
   try {
-    workers.value = (await fetchAnalysisExecution()).maxWorkers
+    const value = await fetchAnalysisExecution()
+    workers.value = value.maxWorkers
+    memoryGiB.value = value.maxMemoryGiB
     ready.value = true
   } catch (error) { message.value = String(error) }
 })
 async function save() {
   busy.value = true
   try {
-    workers.value = (await saveAnalysisExecution(workers.value)).maxWorkers
+    const value = await saveAnalysisExecution({ maxWorkers: workers.value, maxMemoryGiB: memoryGiB.value })
+    workers.value = value.maxWorkers
+    memoryGiB.value = value.maxMemoryGiB
     message.value = '已保存，从下一个分析任务开始生效。'
   } catch (error) { message.value = String(error) }
   finally { busy.value = false }
@@ -34,9 +39,18 @@ async function save() {
         <option :value="4">4 个 · 更多 CPU</option>
         <option :value="8">8 个 · 充分使用多核 CPU</option>
       </select>
+    </div>
+    <label for="analysis-memory">工作内存上限</label>
+    <div class="execution-actions">
+      <select id="analysis-memory" v-model.number="memoryGiB" class="input" :disabled="!ready || busy">
+        <option :value="3">3 GiB · 默认</option>
+        <option :value="4">4 GiB · 更多并行空间</option>
+        <option :value="6">6 GiB · 需要充足可用内存</option>
+      </select>
       <button class="btn btn-sm" :disabled="!ready || busy" @click="save">{{ busy ? '正在保存…' : '保存' }}</button>
     </div>
-    <p class="muted">大数据集的文本、消息、关系等独立分析阶段可同时计算；依赖同一结果的阶段会等待它完成。系统会根据 CPU 数量和数据规模减少进程数，整个分析任务共用 3 GiB 工作内存预算。</p>
+    <p class="muted">大数据集的文本、消息、关系等独立分析阶段可同时计算；依赖同一结果的阶段会等待它完成。系统根据 CPU 数量和工作内存预算安排并行计算，所有分析进程共用上述内存上限。</p>
+    <p class="muted">提高上限可能让更多阶段同时运行。请选择电脑可承担的预算，为系统、QQ、NapCat 和其他应用保留内存；可用内存不足时，磁盘换页反而会降低速度。上限不会预先占用对应内存，也不保证缩短每个计算阶段。</p>
     <p class="muted">此设置保存在本机程序的数据目录，下一次排队时生效。统计结果与原文证据保持一致，已有分析缓存仍可复用。</p>
     <p v-if="message" role="status">{{ message }}</p>
   </article>

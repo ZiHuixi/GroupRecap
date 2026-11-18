@@ -19,7 +19,7 @@ from ..declare.recipes import RECIPES
 from ..declare.sources import source_order, SOURCES
 from ..infra.analysis_execution import counting_workers, execution_scope
 from ..infra.performance import CURRENT, recording, span
-from ..infra.analysis_execution import MEMORY_BYTES
+from ..infra.analysis_execution import memory_budget_bytes
 from .artifacts import ArtifactPickler, ArtifactUnpickler, close_readers
 from .engine import Context, Engine
 
@@ -49,8 +49,10 @@ def _task_peak(task):
     return _PEAK.get(name, 160 if kind == 'source' else 96) * _MIB
 
 
-def _admit_task(ready, child, children, tasks, commits, root_commit, *, budget=MEMORY_BYTES):
+def _admit_task(ready, child, children, tasks, commits, root_commit, *, budget=None):
     """Choose a ready task whose projected live process tree fits the budget."""
+    if budget is None:
+        budget = memory_budget_bytes()
     active = any(row['key'] for row in children)
     # If an OS query fails, serialize until it recovers. Do not silently infer
     # that a process with unknown usage consumes no memory.
@@ -96,7 +98,23 @@ def _build_task(preprocessing, engine, task, roster):
         graph.artifacts.save(output_key, result)
 
 
-def _worker(bootstrap, connection, cancel, log):
+def _failure_details(error):
+    """Record code locations only: exception messages and locals can contain chat."""
+    root = Path(__file__).resolve().parents[2]
+    frames, trace = [], error.__traceback__
+    while trace is not None and len(frames) < 64:
+        code = trace.tb_frame.f_code
+        path = Path(code.co_filename)
+        try:
+            filename = path.resolve().relative_to(root).as_posix()
+        except ValueError:
+            filename = path.name
+        frames.append(dict(file=filename, function=code.co_name, line=trace.tb_lineno))
+        trace = trace.tb_next
+    return dict(event='branchFailure', errorType=type(error).__name__, stack=frames)
+
+
+def _worker(bootstrap, connection, cancel, log, memory_gib=3):
     """One persistent spawn child; the parent's Windows job contains its life."""
     from .preprocess import Preprocessing
     path = Path(bootstrap)
@@ -113,7 +131,7 @@ def _worker(bootstrap, connection, cancel, log):
     engine = Engine(graph, computations(preprocessing.context))
     # The shared process budget is spent on independent DAG branches. A metric
     # here counts locally rather than creating another nested process pool.
-    with execution_scope({'maxWorkers': 1}, supervised=True), (
+    with execution_scope({'maxWorkers': 1, 'maxMemoryGiB': memory_gib}, supervised=True), (
             recording(log) if log else nullcontext()):
         try:
             while not cancel.is_set():
@@ -129,7 +147,10 @@ def _worker(bootstrap, connection, cancel, log):
                 except BaseException as error:
                     recorder = CURRENT.get()
                     if recorder:
-                        recorder.write({'event': 'branchFailure', 'errorType': type(error).__name__})
+                        try:
+                            recorder.write(_failure_details(error))
+                        except MemoryError:
+                            pass
                     connection.send(False)
                     break
         except (EOFError, BrokenPipeError):
@@ -275,7 +296,8 @@ def prebuild(preprocessing, catalog, wanted, parameters, calculation_input, rost
                 parent, child = context.Pipe()
                 log = str(recorder.path.with_name(recorder.path.stem + f'.dag-{index}.jsonl')) if recorder else None
                 process = context.Process(target=_worker,
-                    args=(str(bootstrap), child, cancel, log), name='analysis-source')
+                    args=(str(bootstrap), child, cancel, log, memory_budget_bytes() // 1024**3),
+                    name='analysis-source')
                 try:
                     process.start()
                 except BaseException:

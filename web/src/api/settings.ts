@@ -1,7 +1,7 @@
 // settings: HTTP resource functions and their response readers.
 import { API_BASE, ApiError, readError } from './http'
 
-export type AnalysisExecution = { maxWorkers: 1 | 2 | 4 | 8; memoryLimitBytes: number }
+export type AnalysisExecution = { maxWorkers: 1 | 2 | 4 | 8; maxMemoryGiB: 3 | 4 | 6; memoryLimitBytes: number }
 
 export async function fetchAnalysisExecution(): Promise<AnalysisExecution> {
   const res = await fetch(API_BASE + '/settings/analysis-execution')
@@ -9,10 +9,10 @@ export async function fetchAnalysisExecution(): Promise<AnalysisExecution> {
   return res.json()
 }
 
-export async function saveAnalysisExecution(maxWorkers: AnalysisExecution['maxWorkers']): Promise<AnalysisExecution> {
+export async function saveAnalysisExecution(value: Pick<AnalysisExecution, 'maxWorkers' | 'maxMemoryGiB'>): Promise<AnalysisExecution> {
   const res = await fetch(API_BASE + '/settings/analysis-execution', {
     method: 'PUT', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ maxWorkers }),
+    body: JSON.stringify(value),
   })
   if (!res.ok) throw new ApiError(await readError(res), res.status)
   return res.json()

@@ -184,6 +184,7 @@ class Harness:
         return json.loads(self.request_path.read_text(encoding='utf-8'))
 
     def create_owner(self, process, **_kwargs):
+        self.assigned_memory_bytes = _kwargs['memory_bytes']
         self.owner = FakeJob(self, process)
         return self.owner
 
@@ -259,6 +260,16 @@ def test_cancel_grace_uses_whole_job_termination_instead_of_root_only(make_harne
     assert 'root.terminate' not in harness.calls
     assert harness.job.done and harness.job.cancelled
     assert harness.pins() == 0 and harness.input_references() == 0
+
+
+@pytest.mark.parametrize('memory_gib', (3, 4, 6))
+def test_supervisor_assigns_the_frozen_execution_budget_to_entire_job(make_harness, memory_gib):
+    harness = make_harness()
+    harness.descriptor['execution'] = {'maxWorkers': 4, 'maxMemoryGiB': memory_gib}
+    harness.database.set_setting('analysis_execution', {'maxWorkers': 8, 'maxMemoryGiB': 3})
+    harness.run()
+    assert harness.assigned_memory_bytes == memory_gib * 1024**3
+    assert harness.calls.index('job.assign') < harness.calls.index('gate.set')
 
 
 @pytest.mark.parametrize('mode', ['start-failure', 'assign-failure'])

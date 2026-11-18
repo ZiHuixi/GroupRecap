@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from collections import Counter, defaultdict
 from datetime import datetime, timezone, timedelta
 from .frozen import freeze
+from .culture_support import check_work, observation_db
+from ...infra.performance import timed
 
 
 def candidate_data(candidate):
@@ -47,6 +49,7 @@ def candidate_data(candidate):
     return data
 
 
+@timed('culture', 'shared_short_aliases')
 def _shared_short_aliases(candidates, short, rows):
     """Absorb only short forms explained by the same observed shared core.
 
@@ -55,7 +58,6 @@ def _shared_short_aliases(candidates, short, rows):
     its core by containment before we join the records. Any scope mismatch or
     separate occurrence keeps the short candidate independent.
     """
-    import re
     from ..toolkit.matching import PhraseMatcher
 
     shared = [row for row in candidates if row.get('source') == 'shared']
@@ -72,27 +74,37 @@ def _shared_short_aliases(candidates, short, rows):
         return set()
     terms = {term for _row, variants, host in proposals.values() for term in (*variants, host['text'])}
     matcher = PhraseMatcher(terms)
-    hits, occurrences = defaultdict(set), defaultdict(dict)
+    # Counts and containment can be certified independently for each message.
+    # Retaining millions of message IDs/spans supplies no additional evidence.
+    counts, supports, invalid = Counter(), Counter(), set()
+    variant_owners = defaultdict(set)
+    for name, (_row, variants, _host) in proposals.items():
+        for term in variants:
+            variant_owners[term].add(name)
     for index, (_pid, _ts, _length, text, _images) in enumerate(rows):
-        for term in matcher.matches(text):
-            spans = [(match.start(), match.start() + len(term))
-                     for match in re.finditer('(?=' + re.escape(term) + ')', text)]
-            hits[term].add(index)
-            occurrences[term][index] = spans
+        check_work(index)
+        occurrences = defaultdict(list)
+        for term, start, end in matcher.spans(text):
+            occurrences[term].append((start, end))
+        counts.update(occurrences.keys())
+        owners = set().union(*(variant_owners[term] for term in occurrences))
+        supports.update(owners)
+        for name in owners - invalid:
+            _row, variants, host = proposals[name]
+            core_spans = occurrences.get(host['text'], ())
+            if not all(any((left <= start and end <= right) or (start <= left and right <= end)
+                           for left, right in core_spans)
+                       for term in variants for start, end in occurrences.get(term, ())):
+                invalid.add(name)
     absorbed = set()
     for name, (row, variants, host) in proposals.items():
-        support = set().union(*(hits[term] for term in variants))
         core = host['text']
-        if len(support) != row['count'] or len(hits[core]) != host['count']:
-            continue
-        if not all(any((left <= start and end <= right) or (start <= left and right <= end)
-                       for left, right in occurrences[core].get(index, ()))
-                   for term in variants for index, spans in occurrences[term].items() for start, end in spans):
-            continue
-        absorbed.add(name)
+        if supports[name] == row['count'] and counts[core] == host['count'] and name not in invalid:
+            absorbed.add(name)
     return absorbed
 
 
+@timed('culture', 'overlapping_shared_groups')
 def _overlapping_shared_groups(candidates, rows, usage, options=None):
     """Join overlapping windows only through repeated complete observations.
 
@@ -103,8 +115,6 @@ def _overlapping_shared_groups(candidates, rows, usage, options=None):
     must reproduce the miner's counts and sender attribution exactly.
     """
     from itertools import combinations
-    from ..toolkit.matching import PhraseMatcher
-    from ..toolkit.memes import clean_text, normalize_text
 
     shared = {row['text']: row for row in candidates if row.get('source') == 'shared'}
     # Candidate count is caller-controlled; decline expensive reconciliation
@@ -147,94 +157,135 @@ def _overlapping_shared_groups(candidates, rows, usage, options=None):
     if not pairs:
         return candidates, {}
 
+    return _observed_shared_groups(candidates, rows, usage, options, shared, variants, pairs)
+
+
+def _observed_shared_groups(candidates, rows, usage, options, shared, variants, pairs):
+    """Compare exact row scopes and aggregate unions without Python ID sets."""
+    from ..toolkit.matching import PhraseMatcher
+    from ..toolkit.memes import clean_text, normalize_text
+
     wanted = {name for pair in pairs for name in pair}
     matcher = PhraseMatcher(wanted)
-    support, body_hits = defaultdict(set), defaultdict(set)
-    normalized = {}
     min_len = getattr(options, 'min_len', 2)
     doc_cap = getattr(options, 'doc_cap', 300)
-    for index, (pid, _ts, _length, text, images) in enumerate(rows):
-        if not pid or not text or (getattr(options, 'pure_text_only', False) and images):
-            continue
-        body = normalize_text(clean_text(text))
-        if not min_len <= len(body) <= doc_cap:
-            continue
-        hits = matcher.matches(body)
-        if not hits:
-            continue
-        normalized[index] = body
-        body_hits[body].add(index)
-        for name in hits:
-            support[name].add(index)
-    valid = set()
-    for name in wanted:
-        indices = support[name]
-        observed = set().union(*(body_hits[body] for body in variants[name]))
-        sender_counts = dict(Counter(rows[index][0] for index in indices))
-        literal_occurrences = sum(sum(body.startswith(name, start) for start in range(len(body)))
-                                  for body in (normalized[index] for index in indices))
-        if (len(indices) == shared[name]['count'] and indices == observed
-                and all(len(body_hits[body]) == count for body, count in variants[name].items())
-                and literal_occurrences == len(indices)
-                and literal_occurrences == shared[name].get('occurrences', shared[name]['count'])
-                and usage.get(name) is not None and sender_counts == dict(usage[name])):
-            valid.add(name)
-    pairs = {pair for pair in pairs if set(pair) <= valid}
-    groups = []
-    for name in sorted(valid, key=lambda name: (-shared[name]['count'], name)):
-        for group in groups:
-            if all(tuple(sorted((name, other))) in pairs for other in group):
-                group.append(name)
-                break
-        else:
-            groups.append([name])
-
-    replacements, removed, grouped_usage = {}, set(), {}
-    for group in groups:
-        if len(group) < 2:
-            continue
-        if len({body for name in group for body in variants[name]}) > 24:
-            continue
-        indices = set().union(*(support[name] for name in group))
-        bodies = Counter(normalized[index] for index in indices)
-        representative = min(bodies, key=lambda body: (-bodies[body], body))
-        # A separately admitted expression with this spelling owns its scope.
-        if any(row['text'] == representative and row['text'] not in group for row in candidates):
-            continue
-        primary = max(group, key=lambda name: (shared[name]['count'], name))
-        row = dict(shared[primary])
-        people = Counter(rows[index][0] for index in indices)
-        stamps = sorted(rows[index][1] for index in indices)
-        gap = getattr(options, 'burst_gap_h', 6.) * 3_600_000
-        bursts = [1]
-        for first, second in zip(stamps, stamps[1:]):
-            if second - first > gap:
-                bursts.append(1)
+    with observation_db() as db:
+        db.executescript('''CREATE TABLE observations(
+                idx INTEGER PRIMARY KEY,body TEXT,pid TEXT,ts INTEGER);
+            CREATE TABLE hits(name TEXT,idx INTEGER,occ INTEGER,
+                PRIMARY KEY(name,idx)) WITHOUT ROWID;
+            CREATE TABLE variants(name TEXT,body TEXT,expected INTEGER,
+                PRIMARY KEY(name,body)) WITHOUT ROWID;''')
+        db.executemany('INSERT INTO variants VALUES(?,?,?)',
+            ((name, body, count) for name in wanted for body, count in variants[name].items()))
+        for index, (pid, ts, _length, text, images) in enumerate(rows):
+            check_work(index)
+            if not pid or not text or (getattr(options, 'pure_text_only', False) and images):
+                continue
+            body = normalize_text(clean_text(text))
+            if not min_len <= len(body) <= doc_cap:
+                continue
+            occurrences = Counter(term for term, _start, _end in matcher.spans(body))
+            if not occurrences:
+                continue
+            db.execute('INSERT INTO observations VALUES(?,?,?,?)', (index, body, pid, ts))
+            db.executemany('INSERT INTO hits VALUES(?,?,?)',
+                ((name, index, count) for name, count in occurrences.items()))
+        db.execute('CREATE INDEX observed_body ON observations(body)')
+        db.execute('CREATE INDEX observed_time ON observations(ts)')
+        db.commit()
+        valid = set()
+        for position, name in enumerate(wanted):
+            check_work(position)
+            count, occurrences = db.execute(
+                'SELECT count(*),coalesce(sum(occ),0) FROM hits WHERE name=?', (name,)).fetchone()
+            if (count != shared[name]['count'] or occurrences != count
+                    or occurrences != shared[name].get('occurrences', shared[name]['count'])):
+                continue
+            # Symmetric difference of matching rows and declared whole bodies.
+            outside = db.execute('''SELECT 1 FROM hits h JOIN observations o ON o.idx=h.idx
+                WHERE h.name=? AND NOT EXISTS(SELECT 1 FROM variants v
+                    WHERE v.name=? AND v.body=o.body) LIMIT 1''', (name, name)).fetchone()
+            missing = db.execute('''SELECT 1 FROM variants v JOIN observations o ON o.body=v.body
+                WHERE v.name=? AND NOT EXISTS(SELECT 1 FROM hits h
+                    WHERE h.name=? AND h.idx=o.idx) LIMIT 1''', (name, name)).fetchone()
+            if outside or missing:
+                continue
+            wrong_body_count = db.execute('''SELECT 1 FROM variants v WHERE v.name=?
+                AND v.expected != (SELECT count(*) FROM observations o WHERE o.body=v.body)
+                LIMIT 1''', (name,)).fetchone()
+            if wrong_body_count:
+                continue
+            sender_counts = dict(db.execute('''SELECT o.pid,count(*) FROM hits h
+                JOIN observations o ON o.idx=h.idx WHERE h.name=? GROUP BY o.pid''', (name,)))
+            if usage.get(name) is not None and sender_counts == dict(usage[name]):
+                valid.add(name)
+        pairs = {pair for pair in pairs if set(pair) <= valid}
+        groups = []
+        for name in sorted(valid, key=lambda name: (-shared[name]['count'], name)):
+            for group in groups:
+                if all(tuple(sorted((name, other))) in pairs for other in group):
+                    group.append(name)
+                    break
             else:
-                bursts[-1] += 1
-        row.update(text=representative, count=len(indices), senders=len(people),
-                   occurrences=len(indices), reuse_episodes=len(bursts), bursts=len(bursts),
-                   first_ts=stamps[0], last_ts=stamps[-1],
-                   span_hours=(stamps[-1] - stamps[0]) / 3_600_000,
-                   days=len({(ts + 8 * 3_600_000) // 86_400_000 for ts in stamps}),
-                   top_share=max(people.values()) / len(indices),
-                   burst_share=max(bursts) / len(indices),
-                   variants=[dict(text=body, count=count) for body, count in sorted(
-                       bodies.items(), key=lambda item: (-item[1], item[0]))])
-        # Old window-boundary diagnostics do not describe the new whole forms.
-        for key in ('self_ratio', 'end_ratio', 'cohesion', 'fixedness', 'burst_duration_h'):
-            row.pop(key, None)
-        row['left_slots'], row['right_slots'] = [], []
-        fragments = {fragment['text']: dict(fragment) for name in group
-                     for fragment in shared[name].get('contains', ())}
-        for name in group:
-            fragments[name] = dict(text=name, n=shared[name]['count'],
-                                   senders=shared[name]['senders'])
-        row['contains'] = sorted(fragments.values(), key=lambda fragment: (-len(fragment['text']), fragment['text']))
-        replacements[primary] = row
-        removed.update(set(group) - {primary})
-        grouped_usage[representative] = dict(people)
-    return [replacements.get(row['text'], row) for row in candidates if row['text'] not in removed], grouped_usage
+                groups.append([name])
+
+        replacements, removed, grouped_usage = {}, set(), {}
+        db.execute('CREATE TABLE group_rows(idx INTEGER PRIMARY KEY) WITHOUT ROWID')
+        db.create_function('local_day', 1, lambda ts: (ts + 8 * 3_600_000) // 86_400_000)
+        for group in groups:
+            if len(group) < 2 or len({body for name in group for body in variants[name]}) > 24:
+                continue
+            db.execute('DELETE FROM group_rows')
+            for name in group:
+                db.execute('INSERT OR IGNORE INTO group_rows SELECT idx FROM hits WHERE name=?', (name,))
+            bodies = dict(db.execute('''SELECT o.body,count(*) FROM group_rows g
+                JOIN observations o ON o.idx=g.idx GROUP BY o.body'''))
+            representative = min(bodies, key=lambda body: (-bodies[body], body))
+            if any(row['text'] == representative and row['text'] not in group for row in candidates):
+                continue
+            primary = max(group, key=lambda name: (shared[name]['count'], name))
+            row = dict(shared[primary])
+            people = dict(db.execute('''SELECT o.pid,count(*) FROM group_rows g
+                JOIN observations o ON o.idx=g.idx GROUP BY o.pid'''))
+            count = sum(bodies.values())
+            first_ts = last_ts = previous = None
+            bursts = 1
+            current_burst = max_burst = 0
+            gap = getattr(options, 'burst_gap_h', 6.) * 3_600_000
+            for (stamp,) in db.execute('''SELECT o.ts FROM group_rows g
+                    JOIN observations o ON o.idx=g.idx ORDER BY o.ts'''):
+                if first_ts is None:
+                    first_ts = stamp
+                if previous is not None and stamp - previous > gap:
+                    max_burst = max(max_burst, current_burst)
+                    current_burst = 0
+                    bursts += 1
+                current_burst += 1
+                previous = last_ts = stamp
+            max_burst = max(max_burst, current_burst)
+            days = db.execute('''SELECT count(DISTINCT local_day(o.ts)) FROM group_rows g
+                JOIN observations o ON o.idx=g.idx''').fetchone()[0]
+            row.update(text=representative, count=count, senders=len(people),
+                       occurrences=count, reuse_episodes=bursts, bursts=bursts,
+                       first_ts=first_ts, last_ts=last_ts,
+                       span_hours=(last_ts - first_ts) / 3_600_000, days=days,
+                       top_share=max(people.values()) / count,
+                       burst_share=max_burst / count,
+                       variants=[dict(text=body, count=n) for body, n in sorted(
+                           bodies.items(), key=lambda item: (-item[1], item[0]))])
+            for key in ('self_ratio', 'end_ratio', 'cohesion', 'fixedness', 'burst_duration_h'):
+                row.pop(key, None)
+            row['left_slots'], row['right_slots'] = [], []
+            fragments = {fragment['text']: dict(fragment) for name in group
+                         for fragment in shared[name].get('contains', ())}
+            for name in group:
+                fragments[name] = dict(text=name, n=shared[name]['count'], senders=shared[name]['senders'])
+            row['contains'] = sorted(fragments.values(), key=lambda fragment: (-len(fragment['text']), fragment['text']))
+            replacements[primary] = row
+            removed.update(set(group) - {primary})
+            grouped_usage[representative] = people
+        return [replacements.get(row['text'], row) for row in candidates if row['text'] not in removed], grouped_usage
 
 
 @dataclass(frozen=True, slots=True)
