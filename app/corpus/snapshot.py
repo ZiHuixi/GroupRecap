@@ -315,6 +315,36 @@ class MessageSequence(Sequence):
         for row in self.fact_rows(('sender', 'timestamp_ms')):
             yield row.sender, row.timestamp_ms
 
+    def activity_counts(self):
+        """Weighted local days in order of each sender/day's first message."""
+        import sqlite3
+
+        from ..ingest.models import SenderRef, SHANGHAI_OFFSET_SECONDS
+        table = 'scoped_messages' if self.scope_column == 'scope_id' else 'dataset_messages'
+        offset = SHANGHAI_OFFSET_SECONDS * 1000
+        adjusted = f"(COALESCE(json_extract(v.detail,'$._timestamp_ms'),m.ts*1000)+{offset})"
+        # SQLite divides negative integers toward zero; local_day floors them.
+        day = f'({adjusted}/86400000-({adjusted}%86400000<0))'
+        self._check_selection()
+        with Corpus(self.path, readonly=True) as store:
+            store.db.set_progress_handler(lambda: int(self._selection_stopped()), 1000)
+            try:
+                rows = store.db.execute(f'''SELECT s.value,a.day,a.weight FROM (
+                    SELECT v.sender_id,{day} AS day,count(*) AS weight,min(d.ordinal) AS first
+                    FROM {table} d CROSS JOIN message_versions v ON v.mvid=d.mvid
+                    CROSS JOIN messages m ON m.mid=v.mid
+                    WHERE d.{self.scope_column}=? GROUP BY v.sender_id,day
+                    ) a CROSS JOIN senders s ON s.sender_id=a.sender_id ORDER BY a.first''', (self.scope_id,))
+                for index, (sender, day, weight) in enumerate(rows):
+                    if index % 256 == 0:
+                        self._check_selection()
+                    yield SenderRef(**json.loads(sender)), day, weight
+            except sqlite3.OperationalError:
+                self._check_selection()
+                raise
+            finally:
+                store.db.set_progress_handler(None, 0)
+
     def calendar_rows(self):
         """Calendar inputs without constructing nested message/media objects."""
         for row in self.fact_rows(('sender', 'timestamp_ms', 'hour', 'char_count', 'image_count', 'kind')):
