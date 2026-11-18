@@ -1,5 +1,6 @@
 """External message aggregates; sequences keep the original observation order."""
 from ...corpus.projections import fact_rows
+from ...infra.performance import span
 from itertools import groupby,islice,chain
 import json
 
@@ -99,46 +100,59 @@ def build(messages,key_of,*,rows_factory=tuple):
                                 for key,group in groupby(records,lambda row:row[0]))
 
         personal = 'person IS NOT NULL'
-        count,chars = mapping('person',where=personal),mapping('person','sum(n)',personal)
+        flag_names = ('forwards','forward_messages','forward_contained','forward_unknown','links')
+        columns = ('n','text_size','punct','visual',*flag_names)
+        aliases = ','.join(f'sum({column}) AS {column}' for column in columns)
+        with span('message', 'personal_totals'):
+            db.execute(f'''CREATE TEMP TABLE personal_totals AS
+                SELECT person,count(*) AS messages,{aliases} FROM facts
+                WHERE {personal} GROUP BY person ORDER BY person''')
+        count, chars, text_lengths, punctuation, visual, *flag_values = (
+            freeze_pairs(db.execute(f'SELECT person,{column} FROM personal_totals ORDER BY person'))
+            for column in ('messages',*columns))
+        flags = freeze(dict(zip(flag_names,flag_values)))
+        db.execute('DROP TABLE personal_totals')
         length_counts = mapping('n')
         personal_lengths = mapping('person,n',where=personal,nested=True)
         hour_lengths = vectors('SELECT hour,n FROM facts ORDER BY hour,ordinal')
         personal_hour_lengths = vectors('SELECT person,hour,n FROM facts WHERE '+personal+' ORDER BY person,hour,ordinal',True)
-        text_lengths = mapping('person','sum(text_size)',personal)
-        punctuation = mapping('person','sum(punct)',personal)
         particles = mapping('particle',where='particle IS NOT NULL')
         typing_gaps = vectors('''SELECT person,(ts-prev)/1000.0 FROM
             (SELECT person,ordinal,ts,lag(ts) OVER(PARTITION BY person ORDER BY ordinal) prev
              FROM facts WHERE person IS NOT NULL)
             WHERE prev IS NOT NULL AND ts-prev BETWEEN 0 AND 3600000 ORDER BY person,ordinal''')
         reply_latency = vectors('SELECT reply_person,reply_seconds FROM facts WHERE reply_person IS NOT NULL ORDER BY reply_person,ordinal')
-        # A consecutive sender run ends immediately before the nearest later
-        # different sender, including unknown senders. Reproduce the old reverse
-        # observation order and its negative encoding for a run reaching the tail.
-        db.execute('''CREATE TABLE runs AS SELECT ordinal,person,ts,
-            sum(changed) OVER(ORDER BY ordinal) run FROM
-            (SELECT ordinal,person,ts,CASE WHEN person IS lag(person) OVER(ORDER BY ordinal)
-             THEN 0 ELSE 1 END changed FROM facts)''')
-        db.execute('CREATE INDEX run_number ON runs(run,ordinal)')
-        db.execute('''CREATE TABLE boundaries AS SELECT run,lead(start_ts) OVER(ORDER BY run) next_ts FROM
-            (SELECT run,ts start_ts FROM runs GROUP BY run HAVING ordinal=min(ordinal))''')
-        db.execute('CREATE UNIQUE INDEX boundary_number ON boundaries(run)')
-        other_gaps = vectors(f'''SELECT r.person,CASE WHEN b.next_ts IS NULL
-            THEN -({int(end_ts)}-r.ts)/1000.0-1 ELSE (b.next_ts-r.ts)/1000.0 END
-            FROM runs r JOIN boundaries b ON b.run=r.run WHERE r.person IS NOT NULL
-            AND r.ordinal<{len(rows)-1} ORDER BY r.person,r.ordinal DESC''')
+        # The latest two distinct senders suffice to identify the nearest later
+        # different sender, including unknown senders. Keep only the result on disk.
+        with span('message', 'other_gaps'):
+            db.execute('CREATE TABLE gaps(person TEXT,ordinal INTEGER,seconds REAL)')
+            def gaps():
+                first, second = None, None
+                last_ordinal = len(rows)-1
+                for ordinal, person, ts in db.execute('SELECT ordinal,person,ts FROM facts ORDER BY ordinal DESC'):
+                    target = first if first is not None and first[0] != person else second
+                    if ordinal < last_ordinal and person is not None:
+                        yield person, ordinal, (target[1]-ts)/1000 if target else -(end_ts-ts)/1000-1
+                    if first is None or first[0] != person:
+                        second = first
+                    first = person, ts
+            pending = iter(gaps())
+            while batch := list(islice(pending, 4096)):
+                if store.should_stop():
+                    raise InterruptedError()
+                db.executemany('INSERT INTO gaps VALUES(?,?,?)', batch)
+                db.commit()
+                store.check_space()
+            other_gaps = vectors('SELECT person,seconds FROM gaps ORDER BY person,ordinal DESC')
         chances = mapping('person',where=personal+f' AND ordinal<{len(rows)-1}')
         texts = mapping('body',where="body<>''")
         personal_texts = mapping('person,body',where=personal,nested=True)
         personal_longest = freeze_pairs((pid, row if row is not None else rows[index])
             for pid, (_, index, row, _) in sorted(longest_by_person.items()))
-        visual = mapping('person','sum(visual)',personal)
         second_people = freeze_pairs((second,frozenset(json.loads(people))) for second,people in
             db.execute('SELECT ts/1000,json_group_array(DISTINCT person) FROM facts WHERE person IS NOT NULL GROUP BY ts/1000 ORDER BY ts/1000'))
         minute_people = freeze_pairs((minute,frozenset(json.loads(people))) for minute,people in
             db.execute('SELECT ts/60000,json_group_array(DISTINCT person) FROM facts WHERE person IS NOT NULL GROUP BY ts/60000 ORDER BY ts/60000'))
-        flags = freeze({name:mapping('person','sum('+name+')',personal) for name in
-            ('forwards','forward_messages','forward_contained','forward_unknown','links')})
         return MessageDataset(rows,count,chars,length_counts,personal_lengths,hour_lengths,personal_hour_lengths,
             text_lengths,punctuation,particles,typing_gaps,reply_latency,other_gaps,chances,texts,personal_texts,
             longest,personal_longest,visual,second_people,minute_people,flags)
