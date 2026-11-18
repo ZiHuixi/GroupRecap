@@ -23,12 +23,7 @@ class TemporalDataset:
     message_count: int
     minute: object
     person_minute: object
-    month_hour: object
-    person_month_hour: object
-    day_hour: object
-    person_day_hour: object
     day_chars: object
-    person_chars: object
     hour_details: object
     person_hour_details: object
 
@@ -48,12 +43,7 @@ class TemporalDataset:
         group_weekday = [0] * 7
         person_weekday = defaultdict(lambda: [0] * 7)
         minute, person_minute = Counter(), defaultdict(Counter)
-        month_hour, person_month_hour = (
-            defaultdict(lambda: [0] * 24),
-            defaultdict(lambda: defaultdict(lambda: [0] * 24)),
-        )
-        day_hour, person_day_hour = defaultdict(set), defaultdict(lambda: defaultdict(set))
-        day_chars, person_chars = Counter(), Counter()
+        day_chars = Counter()
         def detail():
             return dict(images=0, kinds=Counter(), members=set())
         hour_details = defaultdict(detail)
@@ -75,14 +65,9 @@ class TemporalDataset:
             group_month[month] += 1
             group_weekday[weekday] += 1
             minute[message.timestamp_ms // 60000] += 1
-            month_hour[month][hour] += 1
-            day_hour[day].add(hour)
             day_chars[day] += message.char_count
             if key:
                 person_minute[key][message.timestamp_ms // 60000] += 1
-                person_month_hour[key][month][hour] += 1
-                person_day_hour[key][day].add(hour)
-                person_chars[key] += message.char_count
                 person_hour[key][hour] += 1
                 person_day[key][day] += 1
                 day_people[day].add(key)
@@ -105,12 +90,7 @@ class TemporalDataset:
                 for value in (
                     minute,
                     person_minute,
-                    month_hour,
-                    person_month_hour,
-                    day_hour,
-                    person_day_hour,
                     day_chars,
-                    person_chars,
                     hour_details,
                     person_hour_details,
                 )

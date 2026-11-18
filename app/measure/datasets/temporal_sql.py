@@ -99,20 +99,6 @@ def build(messages,key_of):
                                     for key,counts in mapping.items())
             return tuple(mapping.get(index,0) for index in range(size))
 
-        def hour_vectors(personal=False):
-            dims = ('person,' if personal else '')+'month,hour'
-            where = ' WHERE person IS NOT NULL' if personal else ''
-            rows = db.execute(f'SELECT {dims},sum(n) FROM facts{where} GROUP BY {dims} ORDER BY {dims}')
-            def months(items):
-                result = {}
-                for month,group in groupby(items,lambda row:row[-3]):
-                    counts = {row[-2]:row[-1] for row in group}
-                    result[month] = tuple(counts.get(index,0) for index in range(24))
-                return result
-            if personal:
-                return freeze_pairs((key,months(group)) for key,group in groupby(rows,lambda row:row[0]))
-            return freeze_pairs(months(rows).items())
-
         def details(personal=False):
             dims = ('person,' if personal else '')+'hour,kind'
             where = ' WHERE person IS NOT NULL' if personal else ''
@@ -137,14 +123,11 @@ def build(messages,key_of):
             'SELECT day,json_group_array(DISTINCT person) FROM facts WHERE person IS NOT NULL GROUP BY day ORDER BY day'))
         group_month,person_month = aggregate('month'),aggregate('month',personal=True)
         group_weekday,person_weekday = vector('weekday',7),vector('weekday',7,personal=True)
-        minute,person_minute = aggregate('minute',source='minute_facts'),aggregate('minute',personal=True,source='minute_facts')
-        month_hour,person_month_hour = hour_vectors(),hour_vectors(True)
-        hours = lambda value:frozenset(map(int,value.split(',')))
-        day_hour = aggregate('day','group_concat(DISTINCT hour)',convert=hours)
-        person_day_hour = aggregate('day','group_concat(DISTINCT hour)',personal=True,convert=hours)
+        from .minute_counts import seal_minutes
+        minute = seal_minutes(db, store, CURRENT_BUILD.get()[1])
+        person_minute = aggregate('minute',personal=True,source='minute_facts')
         day_chars = aggregate('day','sum(chars)')
-        person_chars = freeze_pairs(db.execute('SELECT person,sum(chars) FROM facts WHERE person IS NOT NULL GROUP BY person ORDER BY person'))
         hour_details,person_hour_details = details(),details(True)
         return TemporalDataset(group_hour,person_hour,group_day,person_day,people,group_month,person_month,
-            group_weekday,person_weekday,len(messages),minute,person_minute,month_hour,person_month_hour,
-            day_hour,person_day_hour,day_chars,person_chars,hour_details,person_hour_details)
+            group_weekday,person_weekday,len(messages),minute,person_minute,
+            day_chars,hour_details,person_hour_details)
