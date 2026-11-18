@@ -393,7 +393,7 @@ class MemeStage1:
             if self.bounds != (opt.min_len, opt.doc_cap):
                 raise ValueError('This document stage was built for different length bounds')
             return self.docs, self.tokens
-        from ..artifacts import ColumnSequence, SelectedRows, paired_columns
+        from ..artifacts import ColumnSequence, SelectedRows, aligned_columns
         from ..progress import report
         report('长梗：筛选文档范围（按分析项计数的总进度暂不变化）')
         if (isinstance(self.docs, ColumnSequence) and isinstance(self.tokens, ColumnSequence)
@@ -404,7 +404,7 @@ class MemeStage1:
             rows = self.docs.rows if len(positions) == len(self.docs) else SelectedRows(self.docs.rows, positions)
             return ColumnSequence(rows, self.docs.column), ColumnSequence(rows, self.tokens.column)
         def selected():
-            return ((doc,token) for doc,token in paired_columns(self.docs,self.tokens)
+            return ((doc,token) for doc,token in aligned_columns(self.docs,self.tokens)
                     if opt.min_len <= len(doc.norm) <= opt.doc_cap)
         if self.pair_factory:
             return self.pair_factory('meme-narrow',selected())
@@ -439,16 +439,20 @@ def build_stage1(
             return None
         return norm, tuple(cut(norm))
 
-    cache, charge, budget = OrderedDict(), 0, 24 * 1024**2
+    cache, charge, budget = OrderedDict(), 0, 48 * 1024**2
+    hits, misses = 0, 0
 
     def body(text):
-        nonlocal charge
+        nonlocal charge, hits, misses
         if len(text) > 128:
+            misses += 1
             return analyze(text)
         entry = cache.get(text)
         if entry is not None:
+            hits += 1
             cache.move_to_end(text)
             return entry[0]
+        misses += 1
         content = analyze(text)
         size = 256 + 4 * len(text)
         if content is not None:
@@ -483,7 +487,7 @@ def build_stage1(
                 rows = list(pairs())
                 docs,tokens = [doc for doc,token in rows],[token for doc,token in rows]
         finally:
-            stats.update(cacheEntries=len(cache), cacheChargeBytes=charge)
+            stats.update(cacheEntries=len(cache), cacheChargeBytes=charge, cacheHits=hits, cacheMisses=misses)
             cache.clear()
     return MemeStage1(docs=docs, tokens=tokens, messages=message_count,
                       pure_text_only=opt.pure_text_only, pair_factory=pair_factory,
@@ -1196,8 +1200,8 @@ class _TokenDocs:
     def __len__(self):
         return len(self.docs)
     def __iter__(self):
-        from ..artifacts import paired_columns
-        return paired_columns(self.tokens,self.docs)
+        from ..artifacts import aligned_columns
+        return aligned_columns(self.tokens,self.docs)
     def __getitem__(self,index):
         return self.tokens[index],self.docs[index]
 

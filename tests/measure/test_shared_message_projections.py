@@ -29,10 +29,11 @@ class Projected:
     def __iter__(self):
         raise AssertionError('projection consumer decoded complete messages')
 
-    def text_rows(self):
+    def fact_rows(self, fields):
+        assert fields == ('text', 'sender', 'has_link', 'timestamp_ms')
         self.scans += 1
         assert self.scans == 1
-        return ((row.text, row.sender, row.has_link) for row in self.rows if row.text)
+        return iter(self.rows)
 
 
 @pytest.mark.parametrize('projected', [False, True])
@@ -40,7 +41,7 @@ class Projected:
 def test_clean_corpus_one_pass_alignment_and_restart(tmp_path, projected, disk):
     texts = ('', '   ', '😀合成\0文本', 'https://example.test/path', '甲 https://a.test 乙')
     rows = [SimpleNamespace(text=texts[n % len(texts)], sender=SenderRef(uin=str(n % 3)),
-                            has_link=n % 7 == 0) for n in range(1200)]
+                            has_link=n % 7 == 0, timestamp_ms=n * 13) for n in range(1200)]
     messages = Projected(rows) if projected else Once(rows)
     owner = object.__new__(Preprocessing)
     owner.identity = SimpleNamespace(key_of=lambda sender: sender.uin)
@@ -48,18 +49,21 @@ def test_clean_corpus_one_pass_alignment_and_restart(tmp_path, projected, disk):
     owner.graph = SimpleNamespace(building_signature='clean-one-pass')
     result = owner.clean_corpus({'messages': SimpleNamespace(kept=messages)}, {})
     assert result.messages is messages
+    columns = (result.texts, result.keys, result.links, result.stamps, result.positions)
     if disk:
         # The nonpersistent test adapter is not a production message handle.
-        owner.artifacts.save('columns', (result.texts, result.keys, result.links))
+        owner.artifacts.save('columns', columns)
         close_readers()
         restored, _ = ArtifactStore(tmp_path).load('columns')
         actual = tuple(list(column) for column in restored)
     else:
-        actual = tuple(list(column) for column in (result.texts, result.keys, result.links))
+        actual = tuple(list(column) for column in columns)
     selected = [row for row in rows if row.text]
     assert actual == ([strip_urls(row.text) for row in selected],
                       [row.sender.uin for row in selected],
-                      [bool(row.has_link) for row in selected])
+                      [bool(row.has_link) for row in selected],
+                      [row.timestamp_ms for row in selected],
+                      [index for index, row in enumerate(rows) if row.text])
     assert messages.scans == 1
     close_readers()
 

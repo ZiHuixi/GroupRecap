@@ -22,16 +22,18 @@
 """
 
 from __future__ import annotations
-from itertools import repeat
+from itertools import count as count_from_zero, repeat
 from functools import lru_cache
 
 import re
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, OrderedDict
+from array import array
 from dataclasses import dataclass, field, replace
 from typing import Dict, List, Mapping, Optional, Sequence
 
 from app.measure.toolkit.segment import is_junk_token
 from ...infra.performance import timed, span
+from ..artifacts import aligned_columns
 from .meme_storage import SHORT_WORKSPACE, external_short_working_sets
 from .short_storage import ShortDocuments, ShortEvidence, ShortFamilyFrames, ShortSupport
 
@@ -244,6 +246,77 @@ def _reuse_token_rows(project):
     return rows
 
 
+def _count_document_spans(tokens_per_text, maximum):
+    junk = lru_cache(maxsize=16384)(is_junk_token)
+    spans, pending = Counter(), OrderedDict()
+
+    def add(tokens, weight):
+        seen = set()
+        barriers = [junk(token) for token in tokens]
+        size = len(tokens)
+        for start in range(size):
+            phrase = ""
+            for end in range(start, min(size, start + maximum)):
+                if barriers[end]:
+                    break
+                phrase += tokens[end]
+                seen.add(phrase)
+        for phrase in seen:
+            spans[phrase] += weight
+
+    for tokens in _phase_rows('candidate_spans', tokens_per_text):
+        if len(tokens) > 16 or sum(map(len, tokens)) > 256:
+            add(tokens, 1)
+            continue
+        tokens = tuple(tokens)
+        pending[tokens] = pending.get(tokens, 0) + 1
+        pending.move_to_end(tokens)
+        if len(pending) > 32768:
+            key, count = pending.popitem(last=False)
+            add(key, count)
+    for tokens, count in _checked_rows(pending.items()):
+        add(tokens, count)
+    return spans
+
+
+def _frame_observations(inputs, documents, grouped):
+    """Keep complete support positions while grouping repeated token rows."""
+    pending, charge = {}, 0
+    for index, (tokens, (sender, linked, text, stamp, position)) in enumerate(_checked_rows(inputs)):
+        documents.append(index, sender, linked, text, stamp, position)
+        if not grouped or len(tokens) > 16 or sum(map(len, tokens)) > 256:
+            # Earlier first occurrences must reach Counter before this row.
+            for key, (indices, senders, links, samples) in _checked_rows(pending.items()):
+                yield key, indices, senders, links[0], samples
+            pending.clear()
+            charge = 0
+            yield tokens, (index,), {sender}, int(bool(linked)), [(index, text[:80])]
+            continue
+        tokens = tuple(tokens)
+        entry = pending.get(tokens)
+        if entry is None:
+            entry = pending[tokens] = (array('q'), set(), [0], [])
+            charge += 896 + sum(128 + 4 * len(token) for token in tokens)
+        indices, senders, links, samples = entry
+        indices.append(index)
+        charge += 16
+        if sender not in senders:
+            senders.add(sender)
+            charge += 128 + (4 * len(sender) if isinstance(sender, str) else 0)
+        links[0] += bool(linked)
+        if len(samples) < 2:
+            samples.append((index, text[:80]))
+            charge += 512
+        if charge >= 64 * 1024**2:
+            for key, (indices, senders, links, samples) in _checked_rows(pending.items()):
+                yield key, indices, senders, links[0], samples
+            pending.clear()
+            charge = 0
+    for key, (indices, senders, links, samples) in _checked_rows(pending.items()):
+        yield key, indices, senders, links[0], samples
+    documents.flush()
+
+
 def _family_core(text: str) -> Optional[str]:
     """Strip one known light suffix while preserving a multi-character core."""
     for suffix in LIGHT_SUFFIXES:
@@ -314,6 +387,32 @@ def _boundary_rows(tokens, matcher, variant_owner):
     return tuple(result)
 
 
+def _boundary_observations(rows, minimum):
+    """Aggregate repeat token rows before counting candidate boundary contexts."""
+    pending, charge = {}, 0
+    for tokens, sender, linked in rows:
+        if len(tokens) > 16 or sum(map(len, tokens)) > 256:
+            yield tokens, 1, int(bool(linked)), {sender} if minimum else ()
+            continue
+        tokens = tuple(tokens)
+        entry = pending.get(tokens)
+        if entry is None:
+            entry = pending[tokens] = [0, 0, set()]
+            charge += 768 + sum(128 + 4 * len(token) for token in tokens)
+        entry[0] += 1
+        entry[1] += bool(linked)
+        if len(entry[2]) < minimum and sender not in entry[2]:
+            entry[2].add(sender)
+            charge += 128 + (4 * len(sender) if isinstance(sender, str) else 0)
+        if charge >= 48 * 1024**2:
+            for key, value in _checked_rows(pending.items()):
+                yield key, *value
+            pending.clear()
+            charge = 0
+    for key, value in _checked_rows(pending.items()):
+        yield key, *value
+
+
 @timed('short', 'boundaries')
 def _complete_boundaries(items, tokens_per_text, opts, known, *, sender_keys=None, has_link=None):
     """Close strongly dependent fragment boundaries using observed characters.
@@ -338,14 +437,21 @@ def _complete_boundaries(items, tokens_per_text, opts, known, *, sender_keys=Non
     flags = has_link if has_link is not None else repeat(None)
     matcher = _FrameMatcher(variant_owner, opts.max_span_tokens)
     boundary_rows = _reuse_token_rows(lambda tokens: _boundary_rows(tokens, matcher, variant_owner))
-    for tokens, sender, linked in _checked_rows(zip(tokens_per_text, keys, flags)):
+    minimum = opts.min_senders if sender_keys is not None else 0
+    inputs = ((tokens, sender, linked) for tokens, (sender, linked)
+              in zip(tokens_per_text, aligned_columns(keys, flags)))
+    for tokens, weight, linked, senders in _boundary_observations(_checked_rows(inputs), minimum):
         for phrase, rows, common in boundary_rows(tokens):
-            message_contexts[phrase][rows] += 1
-            neighbors[phrase][common] += 1
-            if sender_keys is not None:
-                context_senders[phrase][common].add(sender)
+            message_contexts[phrase][rows] += weight
+            neighbors[phrase][common] += weight
+            if minimum:
+                # Only a distinct-sender threshold is consumed below. Once
+                # a context reaches it, the exact union also passes it.
+                bucket = context_senders[phrase][common]
+                if len(bucket) < minimum:
+                    bucket.update(senders)
             if has_link is not None:
-                context_links[phrase][common] += bool(linked)
+                context_links[phrase][common] += linked
     del boundary_rows
     completions = {}
     rejected = set()
@@ -512,6 +618,22 @@ def _independent_rows(tokens, opts, owners, completions, wanted, matcher, max_wi
                  for owner, rows in surviving.items())
 
 
+def _source_boundaries(text, tokens):
+    """Map the matcher's virtual gap offsets back to the original text."""
+    boundaries, virtual, cursor = {}, 0, 0
+    for token in tokens:
+        if not token:
+            virtual += 1
+            continue
+        low = text.find(token, cursor)
+        if low < 0:
+            return {}
+        boundaries.update((virtual + offset, low + offset) for offset in range(len(token) + 1))
+        cursor = low + len(token)
+        virtual += len(token)
+    return boundaries
+
+
 @timed('short', 'independent_support')
 def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, opts,
                          completions=None, evidence=None):
@@ -536,8 +658,9 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
     matcher = _FrameMatcher(wanted, opts.max_span_tokens)
     independent_rows = _reuse_token_rows(lambda tokens: _independent_rows(
         tokens, opts, owners, completions, wanted, matcher, max_width))
-    for index, (tokens, text, sender, linked) in enumerate(_checked_rows(
-            zip(tokens_per_text, texts, sender_keys, has_link))):
+    cached_boundaries = lru_cache(maxsize=8192)(_source_boundaries)
+    for index, (tokens, (text, sender, linked)) in enumerate(_checked_rows(
+            zip(tokens_per_text, aligned_columns(texts, sender_keys, has_link)))):
         boundaries = None
         for owner, rows, spellings, frame in independent_rows(tokens):
             support.add(owner, index, sender)
@@ -550,19 +673,8 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
                 # Frame offsets use a virtual one-character gap barrier. Map
                 # tokens back to actual source offsets before exporting them.
                 if boundaries is None:
-                    boundaries, virtual, cursor = {}, 0, 0
-                    for token in tokens:
-                        if not token:
-                            virtual += 1
-                            continue
-                        low = text.find(token, cursor)
-                        if low < 0:
-                            boundaries.clear()
-                            break
-                        boundaries.update((virtual + offset, low + offset)
-                                          for offset in range(len(token) + 1))
-                        cursor = low + len(token)
-                        virtual += len(token)
+                    boundaries = (cached_boundaries(text, tuple(tokens)) if len(text) <= 96 and len(tokens) <= 12
+                                  else _source_boundaries(text, tokens))
                 admitted = []
                 for phrase, left, right, _width, low, high in rows:
                     start, end = boundaries.get(low), boundaries.get(high)
@@ -571,6 +683,7 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
                 if admitted:
                     evidence.add(owner, index, admitted)
     del independent_rows
+    cached_boundaries.cache_clear()
     support.flush()
 
     kept = []
@@ -644,26 +757,7 @@ def mine_short_memes(
         if freq >= opts.min_freq and len(word) >= 2 and not is_junk_token(word)
     }
     if word_freq is None:
-        spans = Counter()
-        junk = lru_cache(maxsize=16384)(is_junk_token)
-
-        @_reuse_token_rows
-        def document_spans(tokens):
-            seen = set()
-            barriers = [junk(token) for token in tokens]
-            for start in range(len(tokens)):
-                phrase = ""
-                for width in range(1, min(opts.max_span_tokens, len(tokens) - start) + 1):
-                    if barriers[start + width - 1]:
-                        break
-                    phrase += tokens[start + width - 1]
-                    # Every admitted token already contains a meaningful
-                    # character or emoji; concatenation cannot become junk.
-                    seen.add(phrase)
-            return tuple(seen)
-
-        for tokens in _phase_rows('candidate_spans', tokens_per_text):
-            spans.update(document_spans(tokens))
+        spans = _count_document_spans(tokens_per_text, opts.max_span_tokens)
         family_pairs = {
             (core, text) for text, count in spans.items()
             if count >= 2 and (core := _family_core(text)) in spans and spans[core] >= 2
@@ -671,7 +765,7 @@ def mine_short_memes(
         family_members = {text for pair in family_pairs for text in pair}
         wanted = {text: count for text, count in spans.items()
                   if count >= opts.min_freq or text in family_members}
-        del spans, family_pairs, family_members, junk, document_spans
+        del spans, family_pairs, family_members
 
     vocabulary = len(wanted)
     family_related = {member for text in wanted if (core := _family_core(text)) in wanted
@@ -681,7 +775,7 @@ def mine_short_memes(
     senders: Dict[str, set] = defaultdict(set)
     frames: Dict[str, Counter] = defaultdict(Counter)
     links: Counter = Counter()
-    samples: Dict[str, List[str]] = defaultdict(list)
+    samples = defaultdict(list)
     workspace = SHORT_WORKSPACE.get()
     documents = ShortDocuments(workspace, texts, sender_keys, has_link, timestamps_per_text)
     message_frames = ShortFamilyFrames(workspace)
@@ -691,7 +785,7 @@ def mine_short_memes(
     matcher = _FrameMatcher(wanted, opts.max_span_tokens)
 
     @_reuse_token_rows
-    def first_frames(tokens):
+    def first_frames(tokens, matcher=matcher, message_frames=message_frames, family_related=family_related):
         seen = set()
         rows = []
         for text, left, right, width in matcher(tokens):
@@ -702,22 +796,25 @@ def mine_short_memes(
             rows.append((text, (left, right), family))
         return rows
 
-    for index, (tokens,key,linked,text,stamp) in enumerate(_phase_rows('frames', zip(tokens_per_text,sender_keys,has_link,texts,stamps))):
-        if workspace:
-            documents.append(index, key, linked, text, stamp, source_index(index))
-        link = bool(linked)
+    ordinals = source_indices if source_indices is not None else count_from_zero()
+    frames_input = zip(tokens_per_text, aligned_columns(sender_keys,has_link,texts,stamps,ordinals))
+    observations = _frame_observations(frames_input, documents, bool(workspace))
+    for tokens, indices, people, linked_count, examples in _phase_rows('frames', observations):
+        count = len(indices)
+        family_frames = []
         for span_text, frame, family in first_frames(tokens):
-            occ[span_text] += 1
-            senders[span_text].add(key)
-            frames[span_text][frame] += 1
+            occ[span_text] += count
+            senders[span_text].update(people)
+            frames[span_text][frame] += count
             if family is not None:
-                message_frames.append(index, family)
-            if link:
-                links[span_text] += 1
+                family_frames.append(family)
+            if linked_count:
+                links[span_text] += linked_count
             bucket = samples[span_text]
-            if len(bucket) < 2:
-                bucket.append(text[:80])
-    message_frames.flush()
+            if len(bucket) < 2 or examples[0][0] < bucket[-1][0]:
+                bucket[:] = sorted((*bucket, *examples))[:2]
+        message_frames.append_group(indices, family_frames)
+    message_frames.finish()
     del first_frames, matcher, wanted, family_related
 
     # Aggregate light suffix variants from per-message evidence before applying
@@ -775,7 +872,7 @@ def mine_short_memes(
             people = len(senders[text])
             group_frames = frames[text]
             group_links = links[text]
-            group_examples = samples[text]
+            group_examples = [sample for _, sample in samples[text]]
         if count < opts.min_occ or people < opts.min_senders:
             continue
         frame, frame_hits = group_frames.most_common(1)[0]

@@ -4,7 +4,7 @@ import random
 import pytest
 from collections.abc import Mapping, Sequence
 
-from app.measure.artifacts import ArtifactStore, ColumnSequence, CURRENT_BUILD, SelectedRows, paired_columns
+from app.measure.artifacts import ArtifactStore, ColumnSequence, CURRENT_BUILD, SelectedRows, aligned_columns
 from app.measure.toolkit.memes import MemeOptions, MemeStage1, _Doc, _stage_a2, _TokenDocs, cjk_ratio_ok
 
 
@@ -16,17 +16,17 @@ def test_selected_document_views_read_once_and_survive_restart(tmp_path):
     docs, tokens = stage.narrow(MemeOptions(min_len=7, doc_cap=12))
     selected = [row for row in expected if 7 <= len(row[0].norm) <= 12]
     assert isinstance(docs.rows, SelectedRows)
-    assert list(paired_columns(docs, tokens)) == selected
+    assert list(aligned_columns(docs, tokens)) == selected
     assert docs[0] == selected[0][0] and docs[-1] == selected[-1][0]
     store.save('selection', (docs, tokens))
     restored, _charge = store.load('selection')
-    assert list(paired_columns(*restored)) == selected
+    assert list(aligned_columns(*restored)) == selected
     assert not list(SelectedRows(rows, array('q')))
     all_docs, _tokens = stage.narrow(MemeOptions(min_len=4, doc_cap=300))
     assert all_docs.rows is rows
 
 
-def test_paired_columns_use_one_underlying_iteration():
+def test_aligned_columns_use_one_underlying_iteration():
     class Rows:
         reads = 0
         def __iter__(self):
@@ -34,7 +34,7 @@ def test_paired_columns_use_one_underlying_iteration():
                 self.reads += 1
                 yield n, str(n)
     rows = Rows()
-    assert list(paired_columns(ColumnSequence(rows, 0), ColumnSequence(rows, 1))) == [(n, str(n)) for n in range(100)]
+    assert list(aligned_columns(ColumnSequence(rows, 0), ColumnSequence(rows, 1))) == [(n, str(n)) for n in range(100)]
     assert rows.reads == 100
 
 
@@ -60,7 +60,7 @@ def test_projected_stage_documents_preserve_cleaning_bounds_and_source_indices(t
         return list(text)
     actual = build_stage1(messages, key_of=str, cut=cut, options=options, strip_input_urls=True,
                           narrow=True, pair_factory=pages)
-    assert list(paired_columns(*actual.narrow(options))) == list(paired_columns(*expected.narrow(options)))
+    assert list(aligned_columns(*actual.narrow(options))) == list(aligned_columns(*expected.narrow(options)))
     assert actual.messages == expected.messages == 6
     assert [doc.source_index for doc in actual.docs] == [0, 4]
     assert list(doc.sender for doc in actual.docs) == ['0', '4']

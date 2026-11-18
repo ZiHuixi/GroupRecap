@@ -45,12 +45,15 @@ class _FeatureCache:
     def __init__(self, build, budget, charge, *, entries=32768):
         self.build,self.budget,self.charge = build,budget,charge
         self.limit,self.bytes,self.values = entries,0,OrderedDict()
+        self.hits = self.misses = 0
 
     def get(self, key):
         found = self.values.get(key)
         if found is not None:
+            self.hits += 1
             self.values.move_to_end(key)
             return found[0]
+        self.misses += 1
         value = self.build(key)
         size = self.charge(key,value)
         if size <= self.budget:
@@ -132,9 +135,9 @@ class LanguageDataset:
                 neg += negative
             return contents, clean, spellings, pos, neg, clean_size, max(clean.values(), default=0)
 
-        token_observations = _FeatureCache(token_observation,16*1024**2,
+        token_observations = _FeatureCache(token_observation,64*1024**2,
             lambda items,value:1024+sum(300+12*len(word) for word in items))
-        body_features = _FeatureCache(_body_features,8*1024**2,
+        body_features = _FeatureCache(_body_features,24*1024**2,
             lambda text,value:512+4*len(text)+192*len(value[4]))
         def lexical_features(text):
             return tuple((word_key(word),word) for word in abbrevs(text)
@@ -194,8 +197,12 @@ class LanguageDataset:
                 yield pid, day, lexical, items
 
         build = CURRENT_BUILD.get()
-        with span('language', 'observations'):
-            rows = build[0].rows(build[1], 'language-rows', observations(), force=True) if build else tuple(observations())
+        with span('language', 'observations') as timing:
+            rows = build[0].rows(build[1], 'language-rows', observations(), force=True, plain=True) if build else tuple(observations())
+            timing.update(tokenCacheHits=token_observations.hits, tokenCacheMisses=token_observations.misses,
+                          bodyCacheHits=body_features.hits, bodyCacheMisses=body_features.misses)
+        for cache in (token_features, token_observations, body_features, lexical_abbreviations):
+            cache.values.clear()
         for key, counts in abbreviation_forms.items():
             if key not in forms:
                 forms[key] = counts

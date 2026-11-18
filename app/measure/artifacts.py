@@ -13,6 +13,7 @@ from contextvars import ContextVar
 from hashlib import sha256
 import io
 import json
+from operator import itemgetter
 import os
 from pathlib import Path
 import pickle
@@ -307,8 +308,11 @@ class ArtifactPickler(pickle.Pickler):
         if type(value) in (str, int, float, bool, bytes, tuple, list, dict, set, frozenset, type(None)):
             return None
         from ..corpus.snapshot import MessageSequence,ScopedMessageSequence
+        from .datasets.message_buckets import BucketPeople
         from .datasets.pair_storage import PairPeople
         from .datasets.source_documents import SourceDocuments
+        if isinstance(value,BucketPeople):
+            return ('bucket_people',os.path.relpath(value.path,self.root),value.seconds)
         if isinstance(value,SourceDocuments):
             return ('source_documents',os.path.relpath(value.path,self.root))
         if isinstance(value,PairPeople):
@@ -341,6 +345,9 @@ class ArtifactUnpickler(pickle.Unpickler):
         if kind == 'source_documents':
             from .datasets.source_documents import SourceDocuments
             return SourceDocuments(path)
+        if kind == 'bucket_people':
+            from .datasets.message_buckets import BucketPeople
+            return BucketPeople(path,args[0])
         if kind == 'rows':
             return PagedSequence(path)
         if kind == 'personal_pairs':
@@ -446,10 +453,12 @@ class SelectedRows(Sequence):
                     return
 
 
-def paired_columns(left, right):
-    if isinstance(left, ColumnSequence) and isinstance(right, ColumnSequence) and left.rows is right.rows:
-        return ((row[left.column], row[right.column]) for row in left.rows)
-    return zip(left, right)
+def aligned_columns(*columns):
+    if len(columns) > 1 and all(isinstance(col, ColumnSequence) for col in columns):
+        rows = columns[0].rows
+        if all(col.rows is rows for col in columns):
+            return map(itemgetter(*(col.column for col in columns)), rows)
+    return zip(*columns)
 
 
 class ColumnSequence(Sequence):
@@ -611,7 +620,7 @@ class ArtifactStore:
     def key(self,*parts):
         return sha256(json.dumps([FORMAT,*parts],sort_keys=True,ensure_ascii=True).encode()).hexdigest()
 
-    def rows(self,signature,label,values,*,force=False,row_charge=_row_charge):
+    def rows(self,signature,label,values,*,force=False,row_charge=_row_charge,plain=False):
         target = self.root / (self.key(signature,label)+'.rows.sqlite3')
         if target.exists() and not force:
             return PagedSequence(target)
@@ -630,16 +639,20 @@ class ArtifactStore:
                     nonlocal count,batch,size
                     if not batch:
                         return
-                    buffer = io.BytesIO()
-                    ArtifactPickler(buffer,self.root).dump(batch)
-                    raw = buffer.getvalue()
+                    if plain:
+                        # Self-contained rows have no artifact references or custom reducers.
+                        raw = pickle.dumps(batch, protocol=5)
+                    else:
+                        buffer = io.BytesIO()
+                        ArtifactPickler(buffer,self.root).dump(batch)
+                        raw = buffer.getvalue()
                     db.execute('INSERT INTO pages VALUES(?,?,?,?,?)',(count,len(batch),compressor.compress(raw),len(raw),sha256(raw).digest()))
                     count += len(batch)
                     batch,size = [],0
                     db.commit()
                     self.check_space()
-                for value in values:
-                    if self.should_stop():
+                for index, value in enumerate(values):
+                    if index % 256 == 0 and self.should_stop():
                         raise InterruptedError()
                     batch.append(value)
                     charge = row_charge(value)
@@ -651,6 +664,8 @@ class ArtifactStore:
                     if size >= PAGE_BYTES:
                         flush()
                 flush()
+                if self.should_stop():
+                    raise InterruptedError()
                 db.execute('INSERT INTO info VALUES(?,?)',('length',str(count)))
                 db.commit()
             finally:

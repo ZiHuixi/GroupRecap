@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace, asdict
 from collections import Counter, OrderedDict
-from array import array
 from copy import copy
 import re
 from typing import Sequence
@@ -54,6 +53,8 @@ class CleanCorpus:
     keys: tuple[str, ...]
     links: tuple[bool, ...]
     messages: tuple
+    stamps: Sequence[int]
+    positions: Sequence[int]
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,8 @@ class Tokens:
     segmenter: Segmenter
     messages: Sequence
     raw_tokens: Sequence[Sequence[str]] = ()
+    stamps: Sequence[int] = ()
+    positions: Sequence[int] = ()
 
 
 @dataclass
@@ -108,7 +111,8 @@ class Preprocessing:
         self._merge_pattern = re.compile("|".join(patterns), re.IGNORECASE | re.ASCII) if patterns else None
         self._messages = prepared['messages'] if prepared else None
         self._member_scope = prepared['member_scope'] if prepared else None
-        self._activity = prepared.get('activity') if prepared else None
+        self._activity = None
+        self._activity_signature = prepared.get('activity_signature') if prepared else None
         self.metrics = MetricStore(self.artifacts)
         self.graph = SourceGraph(
             {
@@ -336,17 +340,14 @@ class Preprocessing:
 
     def clean_corpus(self, parents, values):
         from .artifacts import ColumnSequence
+        from ..corpus.projections import fact_rows
         messages = parents["messages"].kept
-        source = (messages.text_rows() if hasattr(messages, 'text_rows') else
-                  ((message.text, message.sender, message.has_link)
-                   for message in messages if message.text))
-        # Keep aligned columns together: decoding messages separately for each
-        # column repeated the same body, sender and unrelated event/media work.
+        source = fact_rows(messages, ('text', 'sender', 'has_link', 'timestamp_ms'))
         rows = self.rows('clean-text-rows', (
-            (strip_urls(text), self.identity.key_of(sender), bool(linked))
-            for text, sender, linked in source))
+            (strip_urls(m.text), self.identity.key_of(m.sender), bool(m.has_link), m.timestamp_ms, index)
+            for index, m in enumerate(source) if m.text))
         return CleanCorpus(ColumnSequence(rows, 0), ColumnSequence(rows, 1),
-                           ColumnSequence(rows, 2), messages)
+                           ColumnSequence(rows, 2), messages, ColumnSequence(rows, 3), ColumnSequence(rows, 4))
 
     def baseline_segmenter(self, parents, values):
         options = options_for("segment", SegmentOptions, values)
@@ -390,7 +391,7 @@ class Preprocessing:
         rows = self.rows('baseline-token-rows',token_rows())
         segmenter.clear_cache()
         return Tokens(corpus.texts,ColumnSequence(rows,0),corpus.keys,corpus.links,
-            segmenter,corpus.messages,ColumnSequence(rows,1))
+            segmenter,corpus.messages,ColumnSequence(rows,1),corpus.stamps,corpus.positions)
 
     def bot_population(self, parents, values):
         # Compare the same date/member/type scope on both sides. Temporarily
@@ -525,7 +526,7 @@ class Preprocessing:
             # compact working facts in batches, so documents need no per-row
             # compressed artifact or recursive freezing of every token.
             rows = self.artifacts.rows(self.graph.building_signature,label,values,force=True,
-                                       row_charge=stage_row_charge)
+                                       row_charge=stage_row_charge,plain=True)
             return ColumnSequence(rows,0),ColumnSequence(rows,1)
         stage = build_stage1(
             fact_rows(messages, fields), key_of=self.identity.key_of, cut=segmenter.cut,
@@ -540,25 +541,17 @@ class Preprocessing:
         ))
 
     def short_memes(self, parents, values):
+        if self.stopped():
+            raise InterruptedError()
         data = parents["baseline_tokens"]
         keys,links,texts = data.keys,data.links,data.texts
-        # Text columns omit empty/nontext messages. Map evidence to the shared
-        # retained message positions when the miner seals it.
-        stamps,source_indices = array('q'),array('q')
-        from ..corpus.projections import fact_rows
-        for index,message in enumerate(fact_rows(data.messages, ('text', 'timestamp_ms'))):
-            if index % 256 == 0 and self.stopped():
-                raise InterruptedError()
-            if message.text:
-                stamps.append(message.timestamp_ms)
-                source_indices.append(index)
         result = mine_short_memes(
             texts,
             data.raw_tokens,
             keys,
             links,
-            timestamps_per_text=stamps,
-            source_indices=source_indices,
+            timestamps_per_text=data.stamps,
+            source_indices=data.positions,
             word_freq=None,
             known_words=data.segmenter.known_words,
             options=replace(options_for("shortmeme", ShortMemeOptions, values), top_n=0),
@@ -668,6 +661,29 @@ class Preprocessing:
         self._member_scope = scoped_identity, events, set(self.identity.senders) - participants
         return self._member_scope
 
+    @timed('pipeline', 'activity.summary')
+    def activity(self, bundle):
+        if self._activity is not None:
+            return self._activity
+        if self._activity_signature:
+            stored = self.artifacts.load(self._activity_signature)
+            if stored is not None:
+                self._activity = stored[0]
+                return self._activity
+        from ..corpus.snapshot import MessageSequence
+        messages = self.export.messages
+        if isinstance(messages, MessageSequence):
+            stamps = [messages[0].timestamp_ms, messages[-1].timestamp_ms] if messages else []
+        else:
+            stamps = [m.timestamp_ms for m in messages]
+        identity, _, _ = self.member_scope()
+        self._activity = InsightContext(
+            bundle.kept, identity,
+            start_ms=self.input_settings['startMs'] or min(stamps, default=0),
+            end_ms=self.input_settings['endMs'] or max(stamps, default=0),
+        )
+        return self._activity
+
     def context(self, context):
         sources = context.sources
         bundle = sources["messages"]
@@ -698,22 +714,9 @@ class Preprocessing:
         optional["emote_facts"] = sources.get("emote_facts")
         optional["temporal"] = sources.get("temporal")
         optional["message_gaps"] = sources.get("message_gaps")
-        if self._activity is None:
-            from ..corpus.snapshot import MessageSequence
-            if isinstance(self.export.messages,MessageSequence):
-                stamps = [self.export.messages[0].timestamp_ms,self.export.messages[-1].timestamp_ms] if self.export.messages else []
-            else:
-                stamps = [m.timestamp_ms for m in self.export.messages]
-            identity, _, _ = self.member_scope()
-            self._activity = InsightContext(
-                bundle.kept,
-                identity,
-                start_ms=self.input_settings["startMs"] or min(stamps, default=0),
-                end_ms=self.input_settings["endMs"] or max(stamps, default=0),
-            )
         # The report scope is immutable; each recipe owns only its parameters
         # and sample floors. Shared datasets remain in SourceGraph/MetricStore.
-        ctx = copy(self._activity)
+        ctx = copy(self._activity if self._activity is not None else self.activity(bundle))
         ctx._params = dict(context.params)
         ctx._floors = {}
         ctx.word_freq = mining.raw.word_freq if mining else None

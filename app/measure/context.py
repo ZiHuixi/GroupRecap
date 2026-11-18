@@ -290,23 +290,30 @@ class InsightContext:
         from types import MappingProxyType
 
         self.identity = identity
-        counts, active = Counter(), defaultdict(set)
+        counts, active_day_counts = {}, {}
         first, last = None, None
-        if hasattr(messages, 'activity_counts'):
-            observations = messages.activity_counts()
+        if hasattr(messages, 'activity_summary'):
+            for pid, count, days, low, high in messages.activity_summary(identity.key_of):
+                first = low if first is None else min(first, low)
+                last = high if last is None else max(last, high)
+                if pid:
+                    counts[pid] = count
+                    active_day_counts[pid] = days
         else:
+            counts, active = Counter(), defaultdict(set)
             source = (messages.activity_rows() if hasattr(messages, 'activity_rows') else
                       ((message.sender, message.timestamp_ms) for message in messages))
-            observations = ((sender, local_day(stamp), 1) for sender, stamp in source)
-        for sender, day, weight in observations:
-            first = day if first is None else min(first, day)
-            last = day if last is None else max(last, day)
-            key = identity.key_of(sender)
-            if key:
-                counts[key] += weight
-                active[key].add(day)
+            for sender, stamp in source:
+                day = local_day(stamp)
+                first = day if first is None else min(first, day)
+                last = day if last is None else max(last, day)
+                pid = identity.key_of(sender)
+                if pid:
+                    counts[pid] += 1
+                    active[pid].add(day)
+            active_day_counts = {key: len(days) for key, days in active.items()}
         self.per = MappingProxyType(dict(counts))
-        self.active_day_counts = MappingProxyType({key: len(days) for key, days in active.items()})
+        self.active_day_counts = MappingProxyType(active_day_counts)
         self.total = sum(counts.values())
         self.start_day = local_day(start_ms) if start_ms else (first or 0)
         self.end_day = local_day(end_ms) if end_ms else (last or 0)

@@ -118,9 +118,9 @@ def test_large_family_batches_all_spellings_and_preserves_duplicate_source_order
             documents = ShortDocuments(workspace, None, None, None, None)
             for index in range(3):
                 documents.append(index, f'member-{index}', False, f'body-{index}', index)
-                for variant in variants:
-                    frames.append(index, frames.project(variant, 'left', 'right', index))
-            frames.flush()
+                frames.append_group((index,), [frames.project(variant, 'left', 'right', index)
+                                                for variant in variants])
+            frames.finish()
             rows = list(documents.family_rows(frames, variants, [2, 0, 2, 1]))
             assert [row[0][0] for row in rows] == [2, 0, 2, 1]
             for metadata, observed in rows:

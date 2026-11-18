@@ -172,16 +172,19 @@ def test_repeated_bodies_keep_every_version_and_match_across_batches(tmp_path,mo
     cache_type = review_build._ReviewCache
     monkeypatch.setattr(review_build,'_ReviewCache',lambda:cache_type(budget=cache_budget))
     if not resolved_ids:
-        monkeypatch.setattr(review_build,'_review_messages',lambda messages:
-            ((message,None,None) for message in messages))
+        monkeypatch.setattr(review_build, 'MessageSequence', type('LegacyOnly', (), {}))
     from app.infra.performance import recording
     log = tmp_path/'review-cache.performance.jsonl'
     with recording(log):
         build_review(snapshot,export,identity)
     statistics = next(row for row in map(json.loads,log.read_text().splitlines())
         if row['event']=='reviewScoreCache')
-    assert statistics['hits']+statistics['misses'] == len(source.messages)
-    if cache_budget == 1:
+    if not resolved_ids:
+        assert statistics['hits'] + statistics['misses'] == len(source.messages)
+    if resolved_ids:
+        assert statistics['hits'] == statistics['misses'] == 0
+        assert len(scored) == len(set(scored)) < len(source.messages)
+    elif cache_budget == 1:
         assert len(scored) == len(source.messages) and statistics['hits'] == 0
     else:
         assert len(scored) == len(set(scored)) < len(source.messages)
@@ -206,7 +209,7 @@ def test_repeated_bodies_keep_every_version_and_match_across_batches(tmp_path,mo
                     if not hits:
                         continue
                 matched.append((position,scope[position]['mvid'],len(hits)))
-            actual = db.execute('SELECT position,mvid,occurrences FROM review_matches WHERE query_id=? ORDER BY position',
-                (query,)).fetchall()
+            from app.corpus.evidence import match_rows
+            actual = match_rows(db, query).fetchall()
             assert actual == matched
         assert max(value[1][1] for value in expected.values())>256

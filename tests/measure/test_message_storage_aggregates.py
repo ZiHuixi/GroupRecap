@@ -27,11 +27,21 @@ def test_external_message_statistics_preserve_all_fields_and_observation_orders(
             forward_message_count=index%4,forward_unknown_count=index%5,has_link=index%2,
             message_id=str(index),reply_to=SimpleNamespace(message_id=str(index-3)) if index>2 else None))
     expected = MessageDataset.build(messages,lambda sender:sender)
-    token = CURRENT_BUILD.set((ArtifactStore(tmp_path),'message-statistics-parity'))
+    store = ArtifactStore(tmp_path)
+    token = CURRENT_BUILD.set((store,'message-statistics-parity'))
     try:
         actual = MessageDataset.build(messages,lambda sender:sender)
         for field in fields(expected):
             assert plain(getattr(actual,field.name))==plain(getattr(expected,field.name)),field.name
+        store.save('message-statistics-parity', actual)
+        close_readers()
+        restored, _ = ArtifactStore(tmp_path).load('message-statistics-parity')
+        for field in ('second_people', 'minute_people'):
+            buckets, reference = getattr(restored, field), getattr(expected, field)
+            assert list(buckets) == list(reference)
+            assert list(buckets.items()) == list(reference.items())
+            assert buckets[next(iter(reference))] == next(iter(reference.values()))
+            assert buckets.get(-1) is None
         assert not list(tmp_path.glob('*.tmp'))
     finally:
         CURRENT_BUILD.reset(token)

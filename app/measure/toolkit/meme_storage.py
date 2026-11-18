@@ -1,5 +1,5 @@
 """Disposable disk working sets for exact, untruncated phrase evidence."""
-from collections import defaultdict
+from collections import Counter, defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
 from collections.abc import Mapping,Sequence
@@ -333,20 +333,33 @@ def weighted_tokens(tokenized):
         # through a second cursor when a token-only view is available.
         tokens = getattr(tokenized, 'tokens', None)
         source = tokens if tokens is not None else (row[0] for row in tokenized)
-        batch = []
+        counts = Counter()
+        charge = 0
+
+        def flush():
+            db.executemany('''INSERT INTO token_sequences VALUES(?,?)
+                ON CONFLICT(tokens) DO UPDATE SET weight=weight+excluded.weight''',
+                ((pickle.dumps(tokens, protocol=5), weight) for tokens, weight in counts.items()))
+            counts.clear()
+            db.commit()
+            store.check_space()
+
         for index, row in enumerate(source):
+            if index % 4096 == 0 and store.should_stop():
+                raise InterruptedError()
             if index % 100000 == 0:
                 report(f'长梗：分词序列聚合，已处理 {index:,} 条')
-            batch.append((pickle.dumps(tuple(row), protocol=5),))
-            if len(batch) >= 4096:
-                db.executemany('INSERT INTO token_sequences VALUES(?,1) ON CONFLICT(tokens) DO UPDATE SET weight=weight+1', batch)
-                batch.clear()
-                db.commit()
-                store.check_space()
-                if store.should_stop():
-                    raise InterruptedError()
-        db.executemany('INSERT INTO token_sequences VALUES(?,1) ON CONFLICT(tokens) DO UPDATE SET weight=weight+1', batch)
-        db.commit()
+            row = tuple(row)
+            previous = counts.get(row)
+            if previous is None:
+                charge += 256 + sum(128 + 4 * len(token) for token in row)
+                counts[row] = 1
+                if charge >= 48 * 1024**2:
+                    flush()
+                    charge = 0
+            else:
+                counts[row] = previous + 1
+        flush()
         def rows():
             for index, (payload, weight) in enumerate(db.execute('SELECT tokens,weight FROM token_sequences')):
                 if index % 4096 == 0 and store.should_stop():

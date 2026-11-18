@@ -20,7 +20,7 @@ from ..declare.sources import source_order, SOURCES
 from ..infra.analysis_execution import counting_workers, execution_scope
 from ..infra.performance import CURRENT, recording, span
 from ..infra.analysis_execution import memory_budget_bytes
-from .artifacts import ArtifactPickler, ArtifactUnpickler, close_readers
+from .artifacts import CURRENT_BUILD, ArtifactPickler, ArtifactUnpickler, close_readers
 from .engine import Context, Engine
 
 
@@ -41,7 +41,7 @@ _MIB = 1024**2
 # person/word/day counters, while the message and vocabulary builders spill
 # their largest intermediates to disk. Keep headroom above the measured peaks.
 _PEAK = {'word_freq': 576, 'word_pairs': 850, 'short_memes': 600,
-         'language_facts': 736, 'message_facts': 192, 'memes': 340,
+         'language_facts': 800, 'message_facts': 192, 'memes': 340,
          'language.cooccurrence': 420}
 
 
@@ -89,6 +89,13 @@ def _build_task(preprocessing, engine, task, roster):
     kind, name, params, signatures, output_key = task
     if kind == 'source':
         graph.materialize((name,), params, signatures)
+    elif kind == 'activity':
+        token = CURRENT_BUILD.set((graph.artifacts, output_key))
+        try:
+            summary = preprocessing.activity(preprocessing.messages({}, {}))
+            graph.artifacts.save(output_key, summary)
+        finally:
+            CURRENT_BUILD.reset(token)
     elif kind == 'metric':
         values = graph.materialize(ITEMS_BY_ID[name].sources, params, signatures)
         context = preprocessing.context(Context(name, params, values, signatures))
@@ -217,13 +224,20 @@ def prebuild(preprocessing, catalog, wanted, parameters, calculation_input, rost
              progress=None):
     graph, store = preprocessing.graph, preprocessing.artifacts
     tasks, metric_plans = _source_tasks(graph, catalog, wanted, parameters, calculation_input)
+    if not tasks:
+        return
+    activity_key = None
+    if metric_plans:
+        activity_key = fingerprint(['activity-summary-v1', calculation_input])
+        tasks[activity_key] = {'task': ('activity', 'activity', {}, {}, activity_key),
+                               'parents': frozenset(), 'cost': 105}
+        metric_plans = [(item, params, signatures, parents | {activity_key})
+                        for item, params, signatures, parents in metric_plans]
     # Count each requested recipe's metric and output once even when several
     # recipes share a metric. This denominator is known before work starts;
     # discovering ready metrics must not change the meaning of the percentage.
     progress_weights = dict.fromkeys(tasks, 1)
     total_work = len(tasks) + 2 * len(metric_plans)
-    if not tasks:
-        return
     done = set()
     for key in tasks:
         if should_stop and should_stop():
@@ -233,12 +247,10 @@ def prebuild(preprocessing, catalog, wanted, parameters, calculation_input, rost
     if len(done) == len(tasks) and not metric_plans:
         return
     ranks = _ranks(tasks, metric_plans)
-    # Build the small shared participant scope once. Child initialization never
-    # repeats date filtering, bot detection, scope membership or active days.
     bundle = preprocessing.messages({}, {})
-    preprocessing.context(Context('', {}, {'messages': bundle}, {}))
+    preprocessing._activity_signature = activity_key
     prepared = {'scoped': preprocessing.scoped, 'messages': bundle,
-                'member_scope': preprocessing.member_scope(), 'activity': preprocessing._activity}
+                'member_scope': preprocessing.member_scope(), 'activity_signature': activity_key}
     context = multiprocessing.get_context('spawn')
     cancel = context.Event()
     children, pending = [], set(tasks) - done

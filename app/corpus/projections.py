@@ -12,6 +12,7 @@ from ..ingest.models import (
     Face, Interact, MarketFace, Mention, MessageKind, ReplyRef, Resource, SenderRef,
 )
 
+_SENDER_CACHE_BYTES = 8 * 1024**2
 _NESTED = {'mentions': Mention, 'resources': Resource, 'faces': Face,
            'market_faces': MarketFace, 'joined_members': SenderRef}
 _OPTIONAL = {'reply_to': ReplyRef, 'interact': Interact}
@@ -62,8 +63,8 @@ def projected_facts(sequence, fields):
             return cached[0]
         value = SenderRef(**json.loads(text))
         charge = len(text.encode('utf8')) * 4 + 512
-        if charge <= 2 * 1024 * 1024:
-            while senders and sender_bytes + charge > 2 * 1024 * 1024:
+        if charge <= _SENDER_CACHE_BYTES:
+            while senders and sender_bytes + charge > _SENDER_CACHE_BYTES:
                 _, (_, removed) = senders.popitem(last=False)
                 sender_bytes -= removed
             senders[text] = value, charge
@@ -84,10 +85,13 @@ def projected_facts(sequence, fields):
                    or (nested(_NESTED[field]) if field in _NESTED else None)
                    or (optional(_OPTIONAL[field]) if field in _OPTIONAL else None)
                    or (bool if field in BOOLEANS else None))
-        decoders.append((index, decoder))
+        if decoder is not None:
+            decoders.append((index - 1, decoder))
     for row in sequence._projected_rows(','.join(expressions),
                                         bodies=bool({'text', 'char_count'} & set(fields)),
                                         senders='sender' in fields,
                                         headers=bool({'timestamp_ms', 'message_id', 'seq'} & set(fields))):
-        yield row_type(*(decoder(row[index]) if decoder else row[index]
-                         for index, decoder in decoders))
+        values = list(row[1:])
+        for index, decoder in decoders:
+            values[index] = decoder(values[index])
+        yield row_type._make(values)
