@@ -31,12 +31,13 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 from ...infra.performance import timed, span
 from ..artifacts import _row_charge
+from ..context import local_day
 
 from .text_clean import strip_urls
 from .meme_families import MAX_BODY_LEN, build_families, union_records, family_occurrences
 from .matching import PhraseMatcher
 from .meme_storage import (phrase_working_set, support_rows, support_summary, document_rows,
-                           seal_long_positions, source_documents)
+                           seal_long_positions, source_documents, WorkingPositions)
 
 # ------------------------------------------------------------------ 正则与常量
 
@@ -1273,15 +1274,20 @@ def _run_stage2(
         if count < opt.min_count:
             continue
         senders = len(entry["senders"])
-        stamps = sorted(ts for ts in entry["ts"] if isinstance(ts, int))
+        positions = entry["positions"]
+        whole = positions.whole_body_timestamps() if isinstance(positions, WorkingPositions) else None
+        stamps = sorted(ts for ts in (whole if whole is not None else entry["ts"]) if isinstance(ts, int))
         if not stamps:
             continue
         span_hours = (stamps[-1] - stamps[0]) / 3_600_000.0
-        days = len({_day_key(ts) for ts in stamps})
+        days = len({local_day(ts) for ts in stamps})
         top_share = max(entry["sender_counts"].values()) / count
-        covers = entry["cover"]
-        self_ratio = sum(c[0] for c in covers) / len(covers)
-        end_ratio = sum(1 for c in covers if c[1]) / len(covers)
+        if whole is not None:
+            self_ratio = end_ratio = 1.0
+        else:
+            covers = entry["cover"]
+            self_ratio = sum(c[0] for c in covers) / len(covers)
+            end_ratio = sum(1 for c in covers if c[1]) / len(covers)
         doc_hits = int(entry["docHits"])
         cohesion = _cohesion(text, doc_hits, total_docs, token_doc_freq, cut, opt)
         fixedness = _fixedness(self_ratio, end_ratio, cohesion, opt)
@@ -1320,7 +1326,7 @@ def _run_stage2(
 
         # Context slots obey the same surviving evidence as counts and dates.
         left, right = Counter(), Counter()
-        for index, spans, norm, _source_index in document_rows(docs, entry["positions"]):
+        for index, spans, norm, _source_index in (() if whole is not None else document_rows(docs, positions)):
             for start, end in spans:
                 if start:
                     left[norm[max(0, start - _SLOT_WINDOW):start]] += 1
@@ -1431,7 +1437,7 @@ def _family_candidate(family, opt, fmt=None):
     biggest = max(bursts, key=len)
     n = len(records)
     span = (stamps[-1] - stamps[0]) / 3_600_000
-    days = len({_day_key(ts) for ts in stamps})
+    days = len({local_day(ts) for ts in stamps})
     row = dict(n=n, senders=len(counts), span_h=span, days=days,
                top_share=max(counts.values()) / n, self_ratio=1., end_ratio=1.,
                cohesion=0., fixedness=1., bursts=len(bursts),
@@ -1459,19 +1465,6 @@ def _bursts(stamps: Sequence[int], gap_hours: float) -> List[List[int]]:
         else:
             bursts[-1].append(stamp)
     return bursts
-
-
-def _day_key(timestamp_ms: int) -> str:
-    """毫秒时间戳 -> 东八区 YYYY-MM-DD。
-
-    别复用 _default_format_ts 再切片：那个是展示格式 "MM-DD HH:MM"，切 :5 丢掉
-    年份，跨年同月日（2025-12-31 与 2026-12-31）会被并成同一天，days 少算。
-    """
-
-    import datetime as _dt
-
-    tz = _dt.timezone(_dt.timedelta(hours=8))
-    return _dt.datetime.fromtimestamp(timestamp_ms / 1000.0, tz).strftime("%Y-%m-%d")
 
 
 def _default_format_ts(timestamp_ms: int) -> str:

@@ -241,6 +241,15 @@ class WorkingPositions(Mapping):
     def rows(self, columns):
         return checked(self.query('d.doc,' + columns))
 
+    def whole_body_timestamps(self):
+        """Use an ordered covering scan when all matches are the complete body."""
+        bodies = self.db.execute('''SELECT b.id,b.body FROM hits h
+            CROSS JOIN bodies b ON b.id=h.body WHERE h.candidate=? LIMIT 2''', (self.candidate,)).fetchall()
+        if len(bodies) != 1 or bodies[0][1] != self.text:
+            return None
+        return (stamp for stamp, in checked(self.db.execute(
+            'SELECT ts FROM documents WHERE body_id=? ORDER BY doc', (bodies[0][0],))))
+
     def bodies(self):
         return ((body, decode_spans(payload), weight) for body, payload, weight in checked(self.db.execute(
             'SELECT h.body,h.spans,b.weight FROM hits h JOIN bodies b ON b.id=h.body WHERE h.candidate=?',
@@ -444,7 +453,7 @@ def collect(docs, candidates):
         db.set_progress_handler(lambda: int(store.should_stop()), 10000)
         try:
             db.executescript('''
-                CREATE INDEX document_body ON documents(body_id) WHERE body_id IS NOT NULL;
+                CREATE INDEX document_body ON documents(body_id,doc,ts) WHERE body_id IS NOT NULL;
                 UPDATE bodies SET weight=(SELECT count(*) FROM documents d WHERE d.body_id=bodies.id);
                 CREATE TABLE body_senders(body INTEGER,sender TEXT,weight INTEGER,first_doc INTEGER,
                                           first_ts INTEGER,last_ts INTEGER,PRIMARY KEY(body,sender)) WITHOUT ROWID;

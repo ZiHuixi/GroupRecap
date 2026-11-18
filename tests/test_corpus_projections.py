@@ -140,3 +140,41 @@ def test_reloaded_lexical_columns_share_rows_and_match_language_oracle(tmp_path,
         finally:
             CURRENT_BUILD.reset(build)
             close_readers()
+
+
+@pytest.mark.parametrize('pure', (False, True))
+def test_native_long_stage_preserves_eligibility_weights_and_positions(tmp_path, pure):
+    from app.measure.toolkit.long_stage import stage_frozen_messages
+    from app.measure.toolkit.meme_storage import PHRASE_WORKSPACE, working_database
+    from app.measure.toolkit.memes import MemeOptions, build_stage1
+
+    with Corpus(corpus_path(tmp_path, corpus_id('123', '456')), account='123', group='456') as corpus:
+        records = [raw(n, ('', '原文消息一二三', '原文消息一二三 https://a.test', '短')[n % 4])
+                   for n in range(1, 30)]
+        records[0]['elements'].append(dict(picElement=dict(md5HexStr='a' * 32, picWidth=120, picHeight=60)))
+        records[1]['elements'].append(dict(faceElement=dict(faceIndex=14, faceType=1)))
+        corpus.ingest(records)
+        corpus.project()
+        messages = MessageSequence(corpus.path, corpus.freeze(0, 2**53, 'long parity'))
+        messages = messages.select('subset', lambda: (m for m in messages if m.index % 3 != 2))
+        options = MemeOptions(pure_text_only=pure)
+        def key_of(sender):
+            return sender.uin
+        expected = build_stage1(list(messages), key_of=key_of, cut=list,
+                                options=options, strip_input_urls=True, narrow=True)
+        store = ArtifactStore(corpus.path.parent / 'derived')
+        build = CURRENT_BUILD.set((store, 'native-long-parity'))
+        try:
+            with working_database() as db:
+                workspace = PHRASE_WORKSPACE.set(db)
+                try:
+                    actual = stage_frozen_messages(messages, key_of=key_of, cut=list, options=options)
+                    assert actual.messages == expected.messages
+                    assert list(actual.docs) == expected.docs
+                    assert list(actual.tokens) == expected.tokens
+                    assert list(actual.docs.frequencies()) == list(Counter(doc.norm for doc in expected.docs).items())
+                finally:
+                    PHRASE_WORKSPACE.reset(workspace)
+        finally:
+            CURRENT_BUILD.reset(build)
+            close_readers()

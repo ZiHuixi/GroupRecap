@@ -249,18 +249,30 @@ def cooccurrence(dataset, *, frequencies, top):
     from itertools import combinations
 
     label = lru_cache(maxsize=16384)(lambda word:_word_label(dataset,word))
+    from .datasets.language import LanguageRows
+    rows = dataset.rows
+    observations = (rows.lexical.person_token_weights() if isinstance(rows, LanguageRows) else
+                    ((pid, tokens, 1) for pid, _, _, tokens in rows))
+
+    def canonicalize(tokens):
+        canonical = {word_key(token) for token in tokens}
+        return tuple(sorted(canonical)), tuple(sorted(canonical & allowed))
+
+    cached = lru_cache(maxsize=16384)(canonicalize)
     def personal_rows():
         nonlocal total
-        for pid, day, text, tokens in dataset.rows:
-            canonical = {word_key(token) for token in tokens}
-            words = sorted(canonical & allowed)
+        for pid, tokens, weight in observations:
+            tokens = tuple(tokens)
+            canonical, words = cached(tokens) if len(tokens) <= 16 else canonicalize(tokens)
             if len(words) >= 2:
-                total += 1
-                occurrences.update(words)
-                pairs.update(combinations(words, 2))
+                total += weight
+                for word in words:
+                    occurrences[word] += weight
+                for pair in combinations(words, 2):
+                    pairs[pair] += weight
             if pid:
-                yield pid,tuple(sorted(canonical))
-    with weighted_personal_rows(personal_rows()) as grouped, personal_pair_counts() as personal:
+                yield pid, canonical, weight
+    with weighted_personal_rows(personal_rows(), weighted=True) as grouped, personal_pair_counts() as personal:
         from ..infra.analysis_execution import counting_workers
         from .artifacts import CURRENT_BUILD
         workers = counting_workers() if CURRENT_BUILD.get() and len(dataset.rows) >= 20000 else 1

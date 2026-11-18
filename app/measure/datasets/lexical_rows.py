@@ -4,6 +4,7 @@ from functools import lru_cache
 import json
 from pathlib import Path
 import pickle
+import sqlite3
 import uuid
 
 from ..artifacts import CURRENT_BUILD, _artifact_db, _query_one
@@ -106,6 +107,29 @@ class LexicalRows(Sequence):
                 if index % 256 == 0 and build and build[0].should_stop():
                     raise InterruptedError()
                 yield text, pickle.loads(payload), count
+
+    def person_token_weights(self):
+        """Yield person and token counts in order of their first messages."""
+        build = CURRENT_BUILD.get()
+        with _artifact_db(self.path) as db:
+            self._attach_tokens(db)
+            if build:
+                db.set_progress_handler(lambda: int(build[0].should_stop()), 8192)
+            try:
+                # JSON-free grouping of integer IDs preserves person boundaries.
+                # Sort by first occurrence so downstream ties retain their ordering.
+                rows = db.execute("""SELECT g.person,t.filtered,g.n FROM (
+                    SELECT d.person,d.body,count(*) AS n,min(d.doc) AS first_doc
+                    FROM documents d GROUP BY d.person,d.body
+                ) g CROSS JOIN token_data.tokens t ON t.body=g.body ORDER BY g.first_doc""")
+                decode = lru_cache(maxsize=16384)(pickle.loads)
+                for person, payload, weight in rows:
+                    tokens = decode(payload) if len(payload) <= 384 else pickle.loads(payload)
+                    yield person, tokens, weight
+            except sqlite3.OperationalError:
+                if build and build[0].should_stop():
+                    raise InterruptedError() from None
+                raise
 
 
 def _target(store, signature, label):

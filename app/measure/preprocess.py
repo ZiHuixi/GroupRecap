@@ -532,17 +532,23 @@ class Preprocessing:
         messages = parents["messages"].kept
         options = options_for("memes", MemeOptions, values)
         from ..corpus.projections import fact_rows
-        fields = ('sender', 'text', 'timestamp_ms')
-        if options.pure_text_only:
-            fields += ('image_count', 'sticker_count', 'forward_count', 'card_title',
-                       'has_video', 'has_audio', 'has_file', 'has_wallet')
-        from .toolkit.long_stage import stage_documents
+        from ..corpus.snapshot import MessageSequence
+        from .toolkit.long_stage import stage_frozen_messages
         from .toolkit.meme_storage import PHRASE_WORKSPACE
-        stage = build_stage1(
-            fact_rows(messages, fields), key_of=self.identity.key_of, cut=segmenter.cut,
-            options=options,pair_factory=stage_documents if PHRASE_WORKSPACE.get() is not None else None,
-            strip_input_urls=True,narrow=True,
-        )
+        if PHRASE_WORKSPACE.get() is not None and isinstance(messages, MessageSequence):
+            stage = stage_frozen_messages(messages, key_of=self.identity.key_of,
+                                          cut=segmenter.cut, options=options)
+        else:
+            fields = ('sender', 'text', 'timestamp_ms')
+            if options.pure_text_only:
+                fields += ('image_count', 'sticker_count', 'forward_count', 'card_title',
+                           'has_video', 'has_audio', 'has_file', 'has_wallet')
+            from .toolkit.long_stage import stage_documents
+            stage = build_stage1(
+                fact_rows(messages, fields), key_of=self.identity.key_of, cut=segmenter.cut,
+                options=options, pair_factory=stage_documents if PHRASE_WORKSPACE.get() is not None else None,
+                strip_input_urls=True, narrow=True,
+            )
         return self.filter_candidates(mine_memes_cached(
             stage,
             cut=segmenter.cut,

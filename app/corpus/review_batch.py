@@ -5,16 +5,9 @@ from contextlib import contextmanager
 from uuid import uuid4
 
 from .evidence import prune_match_groups
+from .projections import PURE_TEXT_SQL
 
 from .store import DISK_RESERVE_BYTES
-
-
-# Keep this predicate aligned with toolkit.memes._is_pure_text. Face and @
-# counts do not affect eligibility, and empty strings behave like SQL NULLs.
-_PURE = '''NOT (COALESCE(v.image_count,0) OR COALESCE(v.sticker_count,0)
-    OR COALESCE(v.forward_count,0) OR COALESCE(v.card_title,'')<>''
-    OR COALESCE(v.has_video,0) OR COALESCE(v.has_audio,0)
-    OR COALESCE(v.has_file,0) OR COALESCE(v.has_wallet,0))'''
 
 
 @contextmanager
@@ -60,7 +53,7 @@ class ReviewBatch:
             try:
                 with _interruptible(db, self.should_stop):
                     db.execute(f'''INSERT INTO review_native_documents
-                        SELECT d.ordinal,d.mvid,v.body_id,{_PURE} FROM corpus.{table} d
+                        SELECT d.ordinal,d.mvid,v.body_id,{PURE_TEXT_SQL} FROM corpus.{table} d
                         CROSS JOIN corpus.message_versions v ON v.mvid=d.mvid
                         WHERE d.{column}=? AND v.body_id IS NOT NULL ORDER BY d.ordinal''',
                         (messages.scope_id,))
