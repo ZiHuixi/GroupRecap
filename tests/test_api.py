@@ -50,12 +50,18 @@ def test_reveal_rejects_paths_outside_export_directory(api):
 def test_execution_settings_are_local_validated_and_separate_from_report_parameters(api):
     endpoint = '/api/settings/analysis-execution'
     before = api.client.get('/api/params').json()
-    assert api.client.get(endpoint).json() == dict(maxWorkers=2,memoryLimitBytes=3*1024**3)
+    assert api.client.get(endpoint).json() == dict(maxWorkers=2,maxMemoryGiB=3,memoryLimitBytes=3*1024**3)
     assert api.client.put(endpoint,json={'maxWorkers':4}).json()['maxWorkers'] == 4
     assert api.client.get(endpoint).json()['maxWorkers'] == 4
-    assert api.client.app.state.db.get_setting('analysis_execution') == {'maxWorkers':4}
+    assert api.client.app.state.db.get_setting('analysis_execution') == {'maxWorkers':4,'maxMemoryGiB':3}
     assert api.client.put(endpoint,json={'maxWorkers':8}).json()['maxWorkers'] == 8
     for invalid in ({'maxWorkers':True},{'maxWorkers':3},{'maxWorkers':16},{'memoryLimitBytes':100}):
         assert api.client.put(endpoint,json=invalid).status_code == 400
     assert api.client.get(endpoint).json()['maxWorkers'] == 8
+    assert api.client.put(endpoint,json={'maxWorkers':8,'maxMemoryGiB':4}).json() == dict(
+        maxWorkers=8,maxMemoryGiB=4,memoryLimitBytes=4*1024**3)
+    assert api.client.get(endpoint).json()['maxMemoryGiB'] == 4
+    for invalid in ({'maxMemoryGiB':True},{'maxMemoryGiB':2},{'maxMemoryGiB':8}):
+        assert api.client.put(endpoint,json=invalid).status_code == 400
+    assert api.client.get(endpoint).json()['maxMemoryGiB'] == 4
     assert api.client.get('/api/params').json() == before

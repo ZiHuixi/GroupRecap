@@ -15,7 +15,7 @@ from . import analysis_store
 from .jobs import Job
 from .input_lock import InputLock
 from .analysis_job import WindowsJob
-from .analysis_execution import SETTING_KEY, execution_scope, normalize_execution
+from .analysis_execution import SETTING_KEY, execution_scope, normalize_execution, memory_limit_bytes
 from ..napcat.locking import Lease
 from ..napcat.runtime import atomic_json
 
@@ -344,7 +344,7 @@ class AnalysisSupervisor:
             events,cancel,gate = context.Queue(maxsize=32),context.Event(),context.Event()
             process = context.Process(target=_worker,args=(descriptor,events,cancel,gate),name='groupreport-analysis')
             process.start()
-            owner = WindowsJob(process)
+            owner = WindowsJob(process, memory_bytes=memory_limit_bytes(descriptor.get('execution')))
             gate.set()
             job.stage,job.message = 'load','正在打开已保存的数据集'
             job.started_at = time.time()

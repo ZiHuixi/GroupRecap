@@ -200,20 +200,20 @@ def get_param_schema(request: Request):
 
 @router.get('/settings/analysis-execution')
 def get_analysis_execution(request: Request):
-    from ..infra.analysis_execution import SETTING_KEY, MEMORY_BYTES, normalize_execution
-    return dict(**normalize_execution(_database(request).get_setting(SETTING_KEY)),
-                memoryLimitBytes=MEMORY_BYTES)
+    from ..infra.analysis_execution import SETTING_KEY, memory_limit_bytes, normalize_execution
+    value = normalize_execution(_database(request).get_setting(SETTING_KEY))
+    return dict(**value, memoryLimitBytes=memory_limit_bytes(value))
 
 
 @router.put('/settings/analysis-execution')
 async def save_analysis_execution(request: Request):
-    from ..infra.analysis_execution import SETTING_KEY, MEMORY_BYTES, normalize_execution
+    from ..infra.analysis_execution import SETTING_KEY, memory_limit_bytes, normalize_execution
     try:
         value = normalize_execution(await _json_body(request))
     except ValueError as error:
         raise _bad(str(error)) from None
     _database(request).set_setting(SETTING_KEY,value)
-    return dict(**value,memoryLimitBytes=MEMORY_BYTES)
+    return dict(**value,memoryLimitBytes=memory_limit_bytes(value))
 
 @router.post("/params/defaults")
 async def save_param_defaults(request: Request):

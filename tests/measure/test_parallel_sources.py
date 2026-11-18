@@ -97,3 +97,19 @@ def test_abrupt_child_exit_fails_and_reaps_entire_pool(tmp_path, monkeypatch):
     assert {child.pid for child in multiprocessing.active_children()} <= before
     assert not list(session.preprocessing.artifacts.root.glob('*.dag.tmp'))
     close_readers()
+
+
+def test_branch_failure_diagnostics_record_locations_without_user_text():
+    import json
+    from app.measure.parallel_sources import _failure_details
+    private_text = 'private chat and exception argument must not be logged'
+    try:
+        raise RuntimeError(private_text)
+    except RuntimeError as error:
+        event = _failure_details(error)
+    assert event['event'] == 'branchFailure'
+    assert event['errorType'] == 'RuntimeError'
+    assert event['stack'][-1]['file'] == 'tests/measure/test_parallel_sources.py'
+    assert event['stack'][-1]['function'] == 'test_branch_failure_diagnostics_record_locations_without_user_text'
+    assert isinstance(event['stack'][-1]['line'], int)
+    assert private_text not in json.dumps(event)
