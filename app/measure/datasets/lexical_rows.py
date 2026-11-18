@@ -116,7 +116,7 @@ class LexicalRows(Sequence):
             if build:
                 db.set_progress_handler(lambda: int(build[0].should_stop()), 8192)
             # First occurrence order preserves all downstream tie breaks.
-            text_columns = ',b.original,b.text' if include_text else ''
+            text_columns = (',b.text' if include_text == 'cleaned' else ',b.original,b.text') if include_text else ''
             text_join = ' CROSS JOIN bodies b ON b.id=g.body' if include_text else ''
             try:
                 rows = db.execute(f"""SELECT g.person,t.filtered,g.n{text_columns} FROM (
@@ -127,6 +127,27 @@ class LexicalRows(Sequence):
                 for person, payload, weight, *texts in rows:
                     tokens = decode(payload) if len(payload) <= 384 else pickle.loads(payload)
                     yield person, tokens, weight, *texts
+            except sqlite3.OperationalError:
+                if build and build[0].should_stop():
+                    raise InterruptedError() from None
+                raise
+
+    def text_sample_rows(self, limit):
+        """Emit only the first `limit` occurrences of each body in source order."""
+        build = CURRENT_BUILD.get()
+        with _artifact_db(self.path) as db:
+            self._attach_tokens(db)
+            if build:
+                db.set_progress_handler(lambda: int(build[0].should_stop()), 8192)
+            try:
+                rows = db.execute("""SELECT b.text,t.filtered FROM bodies b
+                    CROSS JOIN token_data.tokens t ON t.body=b.id
+                    CROSS JOIN documents d ON d.doc IN (
+                        SELECT doc FROM documents WHERE body=b.id ORDER BY doc LIMIT ?
+                    ) ORDER BY d.doc""", (limit,))
+                decode = lru_cache(maxsize=16384)(pickle.loads)
+                for text, payload in rows:
+                    yield text, decode(payload) if len(payload) <= 384 else pickle.loads(payload)
             except sqlite3.OperationalError:
                 if build and build[0].should_stop():
                     raise InterruptedError() from None

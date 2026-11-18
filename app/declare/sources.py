@@ -13,7 +13,7 @@ class SourceDecl:
     computeRevision: int = 1
 
 
-SOURCES = MappingProxyType({name: SourceDecl(name, parents, keys, computeRevision={"messages": 4, "message_facts": 4, "member_facts": 2, "temporal": 6, "meme_facts": 6, "short_meme_facts": 3, "word_freq": 4, "language_facts": 7, "relation_facts": 3, "event_facts": 3, "message_gaps": 2, "baseline_segmenter": 2, "known_words": 2, "texts": 2, "clean_corpus": 6, "resource_facts": 3, "memes": 15, "short_memes": 17, "numerics": 2, "word_pairs": 2, "repeats": 3, "repeat_facts": 2, "report_facts": 2, "words": 2}.get(name, 1))
+SOURCES = MappingProxyType({name: SourceDecl(name, parents, keys, computeRevision={"messages": 4, "message_facts": 4, "member_facts": 2, "temporal": 6, "meme_facts": 6, "short_meme_facts": 3, "word_freq": 5, "language_facts": 7, "relation_facts": 3, "event_facts": 3, "message_gaps": 2, "baseline_segmenter": 2, "known_words": 2, "texts": 2, "clean_corpus": 6, "resource_facts": 3, "emote_facts": 2, "memes": 16, "short_memes": 17, "numerics": 2, "word_pairs": 2, "repeats": 3, "repeat_facts": 2, "report_facts": 2, "words": 3}.get(name, 1))
                             for name, parents, keys in SOURCE_DATA})
 
 

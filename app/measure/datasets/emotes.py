@@ -7,6 +7,7 @@ counts without names. Temporal rows include all four categories, once per use.
 from collections import Counter, defaultdict
 from ...corpus.projections import fact_rows
 from dataclasses import dataclass
+from functools import lru_cache
 
 from ..context import local_day, date_label, weekday_of
 from ..toolkit.emoji import BW, FLAG_OK, clusters, norm
@@ -43,15 +44,25 @@ class EmoteDataset:
         temporal = {axis: Counter() for axis in axes}
         personal_temporal = {axis: defaultdict(Counter) for axis in axes}
         senders = set()
+        def glyph_inventory(text):
+            return tuple(glyph for cluster, kind in clusters(text)
+                         if (glyph := norm(cluster)) and glyph[0] not in BW and (kind != "flag" or FLAG_OK))
+
+        cached_glyphs = lru_cache(maxsize=16384)(glyph_inventory)
+        zero_counts = dict.fromkeys(KINDS, 0)
         for message in fact_rows(messages, ('sender', 'timestamp_ms', 'text', 'faces', 'market_faces', 'face_count', 'market_face_count', 'sticker_count')):
             pid = key_of(message.sender)
             if pid:
                 senders.add(pid)
-            glyphs = [
-                glyph
-                for cluster, kind in clusters(message.text or "")
-                if (glyph := norm(cluster)) and glyph[0] not in BW and (kind != "flag" or FLAG_OK)
-            ]
+            text = message.text or ""
+            glyphs = cached_glyphs(text) if len(text) <= 128 else glyph_inventory(text)
+            if not (glyphs or message.faces or message.market_faces or message.face_count
+                    or message.market_face_count or message.sticker_count):
+                if not kinds:
+                    kinds.update(zero_counts)
+                if pid and pid not in personal_kinds:
+                    personal_kinds[pid].update(zero_counts)
+                continue
             # Unicode inventories have always excluded unresolvable senders;
             # temporal totals still include their observable expressions.
             inventories = {

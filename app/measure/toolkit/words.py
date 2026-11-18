@@ -491,27 +491,56 @@ class WordMiner:
 
         cached = lru_cache(maxsize=16384)(reprocess)
         senders = senders_per_text if senders_per_text is not None else repeat("")
-        protection = protected_token_spans if protected_token_spans is not None else repeat(())
         from ..artifacts import aligned_columns
-        for (text, words, sender_key), protected in zip(aligned_columns(texts, tokens_per_text, senders), protection):
+        from ..datasets.lexical_rows import LexicalRows
+        lexical = getattr(texts, 'rows', None)
+        weighted = (isinstance(lexical, LexicalRows) and protected_token_spans is None
+                    and all(getattr(column, 'rows', None) is lexical and column.column == index
+                            for column, index in ((texts, 0), (tokens_per_text, 5), (senders, 1))))
+
+        def finalized(text, words, protected=()):
             matched, final_words = False, words
             if matches_term is not None:
                 if not protected and len(text) <= 128 and len(words) <= 24:
                     matched, final_words = cached(text, tuple(words), ())
                 else:
                     matched, final_words = reprocess(text, words, protected)
+            return matched, tuple((word_key(word), word) for raw in final_words if (word := raw.strip()))
+
+        if weighted:
+            # All occurrences of a frozen body share the same final word list.
+            # The first 30 occurrences of every body suffice for every word's
+            # first 30 samples, taken in the original cross-body message order.
+            fast = lru_cache(maxsize=16384)(finalized)
+
+            def body_words(text, words):
+                return fast(text, words) if len(text) <= 128 and len(words) <= 24 else finalized(text, words)
+
+            for sender_key, words, weight, text in lexical.person_token_weights(include_text='cleaned'):
+                matched, final_words = body_words(text, words)
+                hits += matched * weight
+                for key, word in final_words:
+                    word_freq[key] += weight
+                    word_forms[key][word] += weight
+                    if sender_key:
+                        word_contributors[key][sender_key] += weight
+            for text, words in lexical.text_sample_rows(30):
+                _, final_words = body_words(text, words)
+                for key, _ in final_words:
+                    if len(word_samples[key]) < 30:
+                        word_samples[key].append(text)
+        else:
+            protection = protected_token_spans if protected_token_spans is not None else repeat(())
+            for (text, words, sender_key), protected in zip(aligned_columns(texts, tokens_per_text, senders), protection):
+                matched, final_words = finalized(text, words, protected)
                 hits += matched
-            for word in final_words:
-                word = word.strip()
-                if not word:
-                    continue
-                key = word_key(word)
-                word_freq[key] += 1
-                word_forms[key][word] += 1
-                if sender_key:
-                    word_contributors[key][sender_key] += 1
-                if len(word_samples[key]) < 30:
-                    word_samples[key].append(text)
+                for key, word in final_words:
+                    word_freq[key] += 1
+                    word_forms[key][word] += 1
+                    if sender_key:
+                        word_contributors[key][sender_key] += 1
+                    if len(word_samples[key]) < 30:
+                        word_samples[key].append(text)
 
         return WordMiningResult(
             discovered=discovered,
