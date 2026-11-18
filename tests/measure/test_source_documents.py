@@ -71,6 +71,26 @@ def test_cancelled_sql_copy_preserves_previous_target_and_cleans_attachment(tmp_
     close_readers()
 
 
+def test_sql_copy_reports_disk_budget_failure_and_cleans_attachment(tmp_path):
+    store = ArtifactStore(tmp_path)
+    checks = 0
+
+    def check_space():
+        nonlocal checks
+        checks += 1
+        if checks == 2:
+            raise OSError('disk budget exceeded')
+
+    store.check_space = check_space
+    with sqlite3.connect(':memory:') as db:
+        working_documents(db, 5000)
+        with pytest.raises(OSError, match='disk budget exceeded'):
+            seal_documents(db, store, 'source')
+        assert [row[1] for row in db.execute('PRAGMA database_list')] == ['main']
+        assert db.execute('SELECT count(*) FROM documents').fetchone()[0] == 5000
+    assert not list(tmp_path.iterdir())
+
+
 def test_same_signature_rebuild_preserves_every_existing_document_handle(tmp_path):
     store = ArtifactStore(tmp_path)
     with sqlite3.connect(':memory:') as db:

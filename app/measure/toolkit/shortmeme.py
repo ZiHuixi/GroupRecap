@@ -31,10 +31,9 @@ from dataclasses import dataclass, field, replace
 from typing import Dict, List, Mapping, Optional, Sequence
 
 from app.measure.toolkit.segment import is_junk_token
-from ..datasets.frozen import freeze_pairs,freeze_positions
 from ...infra.performance import timed, span
 from .meme_storage import SHORT_WORKSPACE, external_short_working_sets
-from .short_storage import ShortDocuments, ShortPeople
+from .short_storage import ShortDocuments, ShortEvidence, ShortPeople
 
 #: 数字串：两位以上连续数字。单个数字（「1」「2」这种楼层号/序号）不要。
 NUMERIC_RE = re.compile(r"[0-9]{2,}")
@@ -566,9 +565,9 @@ def _independent_support(items, tokens_per_text, sender_keys, has_link, texts, o
                 for phrase, left, right, _width, low, high in rows:
                     start, end = boundaries.get(low), boundaries.get(high)
                     if start is not None and end is not None and text[start:end] == phrase:
-                        admitted.append(dict(text=phrase, span=(start, end), left=left, right=right))
+                        admitted.append((phrase, start, end, left, right))
                 if admitted:
-                    evidence.setdefault(owner, {})[index] = admitted
+                    evidence.add(owner, index, admitted)
     del independent_rows
 
     kept = []
@@ -680,9 +679,11 @@ def mine_short_memes(
     message_frames = workspace.table() if workspace else defaultdict(dict)
 
     stamps = timestamps_per_text if timestamps_per_text is not None else repeat(0)
+    source_index = source_indices.__getitem__ if source_indices is not None else int
     matcher = _FrameMatcher(wanted, opts.max_span_tokens)
     for index, (tokens,key,linked,text,stamp) in enumerate(_phase_rows('frames', zip(tokens_per_text,sender_keys,has_link,texts,stamps))):
-        documents.append(index, key, linked, text, stamp)
+        if workspace:
+            documents.append(index, key, linked, text, stamp, source_index(index))
         link = bool(linked)
         seen = set()
         for span_text, left, right, width in matcher(tokens):
@@ -799,7 +800,7 @@ def mine_short_memes(
         if item.text in family_terms and family_terms[item.text] != item.text:
             continue
         unique_items.setdefault(item.text, item)
-    admitted_evidence = workspace.table() if workspace else {}
+    admitted_evidence = ShortEvidence(workspace)
     items, independent_support = _independent_support(
         list(unique_items.values()), tokens_per_text, sender_keys, has_link, texts, opts,
         completions, admitted_evidence)
@@ -834,23 +835,7 @@ def mine_short_memes(
                                     top_share=round(top_share, 3),
                                     burst_share=round(burst_share, 3),
                                     reuse_episodes=bursts)
-    if workspace:
-        workspace.db.execute('CREATE TEMP TABLE kept_owners(owner TEXT PRIMARY KEY)')
-        workspace.db.executemany('INSERT INTO kept_owners VALUES(?)',((name,) for name in kept))
-        document_indices = (row[0] for row in workspace.db.execute('''SELECT DISTINCT n.key FROM nested n
-            JOIN kept_owners k ON k.owner=n.owner WHERE n.space=? ORDER BY n.key''',(admitted_evidence.space,)))
-    else:
-        document_indices = {index for name in kept for index in admitted_evidence.get(name, ())}
-    source_index = source_indices.__getitem__ if source_indices is not None else int
-    with span('short', 'seal_positions'):
-        candidate_evidence = freeze_pairs(
-            (name, freeze_positions((source_index(index), rows) for index, rows in positions.items()))
-            for name, positions in admitted_evidence.items() if name in kept)
-    with span('short', 'seal_documents'):
-        source_documents = freeze_pairs(
-            (source, dict(message=source, body=body, sender=sender, ts=stamp, link=bool(linked)))
-            for index, sender, linked, body, stamp in documents.rows(document_indices)
-            for source in (source_index(index),))
+    candidate_evidence, source_documents = admitted_evidence.seal(kept, documents, source_index)
     return ShortMemeResult(
         items=items,
         stats={

@@ -1,8 +1,16 @@
-"""Bounded metadata reads for short-expression evidence inside one source."""
+"""Bounded short-expression metadata and evidence storage."""
+from functools import lru_cache
+from io import BytesIO
 from itertools import islice
 import pickle
+from types import MappingProxyType
 
-from ..artifacts import CURRENT_BUILD
+import zstandard
+
+from ..artifacts import ArtifactPickler, CURRENT_BUILD, IndexedMapping
+from ..datasets.frozen import freeze_pairs
+from ..datasets.source_documents import SourceDocuments, document_target, seal_database
+from ...infra.performance import span
 
 
 class ShortDocuments:
@@ -11,12 +19,12 @@ class ShortDocuments:
         self.texts, self.senders, self.links, self.stamps = texts, senders, links, stamps
         if workspace:
             workspace.db.execute('''CREATE TABLE short_documents(
-                doc INTEGER PRIMARY KEY,sender TEXT,linked INTEGER,body TEXT,ts INTEGER)''')
+                doc INTEGER PRIMARY KEY,sender TEXT,linked INTEGER,body TEXT,ts INTEGER,source INTEGER)''')
 
-    def append(self, index, sender, linked, body, stamp):
+    def append(self, index, sender, linked, body, stamp, source=None):
         if self.workspace:
-            self.workspace.db.execute('INSERT INTO short_documents VALUES(?,?,?,?,?)',
-                (index, sender, bool(linked), body, stamp))
+            self.workspace.db.execute('INSERT INTO short_documents VALUES(?,?,?,?,?,?)',
+                (index, sender, bool(linked), body, stamp, index if source is None else source))
             self.workspace.wrote()
 
     def rows(self, indices, *, bodies=True):
@@ -62,6 +70,94 @@ class ShortDocuments:
                                  if index in frames[text]} for index in batch}
             for row in self.rows(batch):
                 yield row, found[row[0]]
+
+
+def match_record(row):
+    text, start, end, left, right = row
+    return dict(text=text, span=(start, end), left=left, right=right)
+
+
+class ShortEvidence:
+    """Encode match groups once, then copy only retained groups in SQLite."""
+    def __init__(self, workspace):
+        self.workspace = workspace
+        self.memory = {} if workspace is None else None
+        if workspace:
+            workspace.db.execute('''CREATE TABLE short_hits(
+                owner TEXT,doc INTEGER,value BLOB,PRIMARY KEY(owner,doc)) WITHOUT ROWID''')
+            root = CURRENT_BUILD.get()[0].root
+            compressor = zstandard.ZstdCompressor(level=3, write_checksum=True)
+
+            def encode(matches):
+                buffer = BytesIO()
+                ArtifactPickler(buffer, root).dump(tuple(MappingProxyType(match_record(row)) for row in matches))
+                return compressor.compress(buffer.getvalue())
+
+            self.encode = encode
+            self.reuse = lru_cache(maxsize=4096)(encode)
+
+    def add(self, owner, index, matches):
+        if self.workspace is None:
+            self.memory.setdefault(owner, {})[index] = [match_record(row) for row in matches]
+            return
+        # Reuse exact spellings, contexts and original offsets; cap both key
+        # size and entry count so an unusual message cannot inflate the cache.
+        if len(matches) <= 8 and sum(len(text) + len(left) + len(right)
+                                      for text, _, _, left, right in matches) <= 256:
+            value = self.reuse(tuple(matches))
+        else:
+            value = self.encode(matches)
+        self.workspace.db.execute('INSERT INTO short_hits VALUES(?,?,?)', (owner, index, value))
+        self.workspace.wrote()
+
+    def seal(self, kept, documents, source_index):
+        if self.workspace is None:
+            with span('short', 'seal_positions'):
+                positions = {owner: {source_index(index): rows for index, rows in matches.items()}
+                             for owner, matches in self.memory.items() if owner in kept}
+            with span('short', 'seal_documents'):
+                indices = {index for name in kept for index in self.memory.get(name, ())}
+                source_docs = {source: dict(message=source, body=body, sender=sender, ts=stamp, link=bool(linked))
+                               for index, sender, linked, body, stamp in documents.rows(indices)
+                               for source in (source_index(index),)}
+            return positions, source_docs
+
+        self.reuse.cache_clear()
+        db = self.workspace.db
+        store, signature = CURRENT_BUILD.get()
+        target = document_target(store, signature)
+        db.execute('CREATE TEMP TABLE kept_owners(owner TEXT PRIMARY KEY) WITHOUT ROWID')
+        db.executemany('INSERT INTO kept_owners VALUES(?)', ((name,) for name in sorted(kept)))
+        namespaces = []
+        with seal_database(db, store, target):
+            with span('short', 'seal_positions'):
+                db.execute('''CREATE TABLE sealed.positions(namespace INTEGER,position INTEGER CHECK(position>=0),
+                    value BLOB,PRIMARY KEY(namespace,position)) WITHOUT ROWID''')
+                db.execute('CREATE TABLE sealed.namespaces(namespace INTEGER PRIMARY KEY,length INTEGER)')
+                owners = db.execute('''SELECT owner FROM kept_owners k
+                    WHERE EXISTS (SELECT 1 FROM short_hits h WHERE h.owner=k.owner) ORDER BY owner''')
+                for namespace, (owner,) in enumerate(owners, 1):
+                    count = db.execute('''INSERT INTO sealed.positions
+                        SELECT ?,d.source,h.value FROM short_hits h
+                        CROSS JOIN short_documents d ON d.doc=h.doc WHERE h.owner=?''', (namespace, owner)).rowcount
+                    db.execute('INSERT INTO sealed.namespaces VALUES(?,?)', (namespace, count))
+                    namespaces.append((owner, namespace, count))
+            with span('short', 'seal_documents'):
+                db.execute('''CREATE TABLE sealed.documents(doc INTEGER PRIMARY KEY,
+                    message INTEGER,body TEXT,sender TEXT,ts INTEGER,linked INTEGER)''')
+                db.execute('CREATE TABLE sealed.info(key TEXT PRIMARY KEY,value INTEGER) WITHOUT ROWID')
+                count = db.execute('''INSERT INTO sealed.documents
+                    SELECT d.doc,d.source,d.body,d.sender,d.ts,d.linked FROM (
+                        SELECT DISTINCT h.doc FROM kept_owners k
+                        CROSS JOIN short_hits h ON h.owner=k.owner ORDER BY h.doc
+                    ) AS hits CROSS JOIN short_documents d ON d.doc=hits.doc''').rowcount
+                db.execute('CREATE UNIQUE INDEX sealed.document_message ON documents(message)')
+                db.execute("INSERT INTO sealed.info VALUES('linked',1),('length',?)", (count,))
+        stat = target.stat()
+        revision = str(target.resolve()), stat.st_mtime_ns, stat.st_size
+        positions = freeze_pairs((owner, IndexedMapping(target, namespace,
+                                 _known=((*revision, namespace), count))) for owner, namespace, count in namespaces)
+        return positions, SourceDocuments(target)
 
 
 class ShortPeople:

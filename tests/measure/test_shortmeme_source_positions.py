@@ -5,6 +5,8 @@ import pytest
 
 from app.measure.artifacts import ArtifactStore, CURRENT_BUILD, close_readers
 from app.measure.preprocess import Preprocessing
+from app.measure.toolkit.meme_storage import Workspace, working_database
+from app.measure.toolkit.short_storage import ShortDocuments, ShortEvidence
 from app.measure.toolkit.shortmeme import mine_short_memes
 
 
@@ -43,7 +45,7 @@ def test_short_source_preserves_sparse_evidence_and_documents(tmp_path, monkeypa
             result, _ = ArtifactStore(tmp_path).load('short-result')
         assert list(result._candidate_evidence) == ['合成文本']
         hits = result._candidate_evidence['合成文本']
-        assert sorted(hits) == positions
+        assert list(hits) == positions
         for hit in hits.values():
             # The full match and the completions from both halves retain their
             # separate evidence rows even when they share an original span.
@@ -51,6 +53,12 @@ def test_short_source_preserves_sparse_evidence_and_documents(tmp_path, monkeypa
         assert dict(result._source_documents.items()) == {
             n: dict(message=n, body=texts[i], sender=data.keys[i], link=data.links[i],
                     ts=messages[n].timestamp_ms) for i, n in enumerate(positions)}
+        assert hits[positions[-1]][-1]['span'] == (0, 4)
+        assert result._source_documents[positions[-1]]['message'] == positions[-1]
+        with pytest.raises(KeyError):
+            hits[0]
+        with pytest.raises(KeyError):
+            result._source_documents[0]
         assert rows.scans == 1
     finally:
         if token is not None:
@@ -66,3 +74,33 @@ def test_short_source_checks_cancellation_before_mining(monkeypatch):
                            messages=[SimpleNamespace(text='合成', timestamp_ms=0)])
     with pytest.raises(InterruptedError):
         Preprocessing.short_memes(owner, {'baseline_tokens': data}, {})
+
+
+def test_short_seal_filters_owners_and_preserves_both_index_orders(tmp_path):
+    store = ArtifactStore(tmp_path)
+    token = CURRENT_BUILD.set((store, 'short-retained'))
+    try:
+        with working_database() as db:
+            workspace = Workspace(db)
+            docs = ShortDocuments(workspace, (), (), (), ())
+            hits = ShortEvidence(workspace)
+            source_indices = (30, 5, 13)
+            for doc, source in enumerate(source_indices):
+                docs.append(doc, 'sender', doc == 1, '哈哈哈哈', 10 + doc, source)
+            first = [('哈哈', 0, 2, '', '哈哈'), ('哈哈', 1, 3, '哈', '哈')]
+            hits.add('甲', 0, first)
+            hits.add('甲', 1, first)
+            hits.add('乙', 1, first[:1])
+            hits.add('丙', 2, first[:1])
+            positions, documents = hits.seal({'甲', '乙', '无命中'}, docs, source_indices.__getitem__)
+        assert set(positions) == {'甲', '乙'}
+        assert list(positions['甲']) == [5, 30]
+        assert list(positions['乙']) == [5]
+        assert list(documents) == [30, 5]
+        assert documents[5]['link'] is True
+        assert documents[30]['link'] is False
+        assert [row['span'] for row in positions['甲'][30]] == [(0, 2), (1, 3)]
+        assert len(list(tmp_path.glob('*.documents.sqlite3'))) == 1
+    finally:
+        CURRENT_BUILD.reset(token)
+        close_readers()
