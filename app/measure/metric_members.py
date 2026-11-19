@@ -54,44 +54,60 @@ def member_twins(dataset, *, minimum, top, start, end):
         for pid, row in vectors.items()
     }
 
-    def tree(keys, depth=0):
-        if not keys:
+    # Identical vectors have distance zero. Keep the lowest two IDs so a
+    # member can exclude itself while preserving the original tie rule.
+    groups = {}
+    for pid in sorted(normal):
+        same = groups.setdefault(normal[pid], [])
+        same.append(pid)
+
+    def tree(nodes):
+        if not nodes:
             return None
-        axis = depth % 9
-        keys = sorted(keys, key=lambda pid: (normal[pid][axis], pid))
-        mid = len(keys) // 2
-        return (keys[mid], axis, tree(keys[:mid], depth + 1), tree(keys[mid + 1 :], depth + 1))
+        # Avoid splitting on constant features such as reply rates when nobody
+        # replies. A wider split separates the remaining points sooner.
+        axis = max(range(9), key=lambda i: max(point[i] for point, _ in nodes)
+                   - min(point[i] for point, _ in nodes))
+        nodes.sort(key=lambda node: (node[0][axis], node[1]))
+        mid = len(nodes) // 2
+        point, pid = nodes[mid]
+        return point, pid, axis, tree(nodes[:mid]), tree(nodes[mid + 1:])
 
-    root = tree(list(normal))
-    nearest = {}
-    partners = {}
+    root = tree([(point, pids[0]) for point, pids in groups.items()])
+    nearest, partners = {}, {}
 
-    def distance(a, b):
-        return sum(((x - y) ** 2 for x, y in zip(normal[a], normal[b])))
+    def squared_distance(left, right):
+        return sum((x - y) ** 2 for x, y in zip(left, right))
 
-    for pid in normal:
-        best = [float("inf"), ""]
+    for point, pids in groups.items():
+        if len(pids) > 1:
+            for pid in pids:
+                nearest[pid] = 0.0
+                partners[pid] = pids[1] if pid == pids[0] else pids[0]
+            continue
+        pid = pids[0]
+        best_distance, best_partner = float('inf'), ''
 
         def visit(node):
-            if node is None:
-                return
-            other, axis, left, right = node
-            delta = normal[pid][axis] - normal[other][axis]
+            nonlocal best_distance, best_partner
+            other_point, other, axis, left, right = node
+            delta = point[axis] - other_point[axis]
             if other != pid:
-                value = distance(pid, other)
-                if (value, other) < tuple(best):
-                    best[:] = (value, other)
+                value = squared_distance(point, other_point)
+                if value < best_distance or (value == best_distance and other < best_partner):
+                    best_distance, best_partner = value, other
             near, far = (left, right) if delta < 0 else (right, left)
-            visit(near)
-            if delta * delta <= best[0]:
+            if near is not None:
+                visit(near)
+            if far is not None and delta ** 2 <= best_distance:
                 visit(far)
 
         visit(root)
-        nearest[pid] = round(best[0] ** 0.5, 3)
-        partners[pid] = best[1]
+        nearest[pid] = round(best_distance ** 0.5, 3)
+        partners[pid] = best_partner
     ordered = sorted(reference)
     pairs = {
-        (a, b): round(distance(a, b) ** 0.5, 3)
+        (a, b): round(squared_distance(normal[a], normal[b]) ** 0.5, 3)
         for i, a in enumerate(ordered)
         for b in ordered[i + 1 :]
     }
@@ -101,8 +117,8 @@ def member_twins(dataset, *, minimum, top, start, end):
             vectors=vectors,
             means=means,
             deviations=deviations,
-            nearest=nearest,
-            partners=partners,
+            nearest={pid: nearest[pid] for pid in normal},
+            partners={pid: partners[pid] for pid in normal},
             pairs=pairs,
         )
     )
