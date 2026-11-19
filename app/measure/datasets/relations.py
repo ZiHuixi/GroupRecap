@@ -34,7 +34,6 @@ class RelationDataset:
     reply_chain: object
     self_reply: object
     ignored_gaps: object
-    adjacent: tuple
     qa: object
     necro: object
     personal_necro: object
@@ -52,7 +51,6 @@ class RelationDataset:
     def build(cls, messages, identity, events):
         interned = {key:key for key in identity.senders}
         keys, stamps, questions = [], array('q'), bytearray()
-        adjacent = row_buffer("relation-adjacent")
         question_count, count = Counter(), Counter()
         question_examples = defaultdict(list)
         recognize = lru_cache(maxsize=16384)(is_question)
@@ -64,8 +62,6 @@ class RelationDataset:
             stamp = message.timestamp_ms
             if key:
                 count[key] += 1
-                if keys and keys[-1] and keys[-1] != key:
-                    adjacent.append((keys[-1], key, stamp - stamps[-1]))
             keys.append(interned.setdefault(key, key))
             stamps.append(stamp)
             text = message.text
@@ -256,7 +252,6 @@ class RelationDataset:
                     reply_chain,
                     self_reply,
                     ignored_gaps,
-                    adjacent.finish(),
                     qa,
                     evidence(necro),
                     {pid: evidence(row) for pid, row in personal_necro.items()},

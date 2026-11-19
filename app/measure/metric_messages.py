@@ -267,7 +267,11 @@ def message_records(dataset):
     # unique message or allowing one giant body to exhaust the budget.
     glyph_cache, glyph_bytes = OrderedDict(), 0
     glyph_budget = 2 * 1024 * 1024
-    for index, row in enumerate(dataset.rows):
+    from .datasets.message_rows import MessageFactRows
+    native = isinstance(dataset.rows, MessageFactRows)
+    source = dataset.rows.with_glyph_counts() if native else dataset.rows
+    for index, record in enumerate(source):
+        row = record[:5] if native else record
         pid, ts, length, text, images = row
         second, this_minute = ts // 1000, ts // 60000
         size = second_sizes.get(second, 0)
@@ -286,8 +290,8 @@ def message_records(dataset):
             heappush(longest, entry)
         elif length > longest[0][0]:
             heapreplace(longest, entry)
-        glyphs = 0
-        if text:
+        glyphs = record[5] if native else 0
+        if text and not native:
             cached = glyph_cache.get(text)
             if cached is not None:
                 glyph_cache.move_to_end(text)

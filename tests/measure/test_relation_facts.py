@@ -37,7 +37,6 @@ def test_neighbours_questions_and_mentions_need_no_random_message_pages(tmp_path
 
     actual = RelationDataset.build(SequentialOnly(), build_identity_index(messages), ())
     assert tuple(actual.answer_delays) == (30.0,)
-    assert tuple(actual.adjacent) == (('10001', '10002', 30000), ('10002', '10001', 90000))
     assert tuple(actual.ignored_gaps['10002']) == (30.0, -1.0)
     assert tuple(actual.ignored_gaps['10001']) == (90.0,)
 

@@ -182,6 +182,7 @@ def test_native_long_stage_preserves_eligibility_weights_and_positions(tmp_path,
 
 def test_native_message_aggregates_keep_original_rows_and_timestamps(tmp_path):
     from app.measure.datasets.messages import MessageDataset
+    from app.measure.metric_messages import message_records
 
     with Corpus(corpus_path(tmp_path, corpus_id('123', '456')), account='123', group='456') as corpus:
         records = [dict(raw(n, ('', '原文\x00长一点？', ' 你好呢  ', '原文😀')[n % 4]),
@@ -199,6 +200,10 @@ def test_native_message_aggregates_keep_original_rows_and_timestamps(tmp_path):
         try:
             actual = MessageDataset.build(messages, key_of)
             assert plain(actual) == plain(expected)
+            store.save('message-parity', actual)
+            close_readers()
+            restored, _ = store.load('message-parity')
+            assert plain(message_records(restored)) == plain(message_records(expected))
         finally:
             CURRENT_BUILD.reset(build)
             close_readers()
