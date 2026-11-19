@@ -76,14 +76,18 @@ def build(messages,key_of):
             db.create_function('month_label', 1, lru_cache(maxsize=4096)(lambda day: date_label(day)[:7]),
                                deterministic=True)
             db.create_function('weekday_number', 1, weekday_of, deterministic=True)
-            db.execute('''CREATE TABLE facts AS
-                SELECT person,day,hour,kind,count(*) AS n,sum(chars) AS chars,sum(images) AS images,
+            db.execute('''CREATE TABLE day_facts AS
+                SELECT person,day,count(*) AS n,sum(chars) AS chars,
                        month_label(day) AS month,weekday_number(day) AS weekday
-                FROM raw_calendar GROUP BY person,day,hour,kind''')
+                FROM raw_calendar GROUP BY person,day''')
+            db.execute('''CREATE TABLE hour_facts AS
+                SELECT person,hour,kind,count(*) AS n,sum(images) AS images
+                FROM raw_calendar GROUP BY person,hour,kind''')
+            db.execute('DROP TABLE raw_calendar')
             db.commit()
             store.check_space()
 
-        def aggregate(dimension,value='sum(n)',*,personal=False,convert=lambda x:x,source='facts'):
+        def aggregate(dimension,value='sum(n)',*,personal=False,convert=lambda x:x,source='day_facts'):
             columns = ('person,' if personal else '')+dimension
             where = ' WHERE person IS NOT NULL' if personal else ''
             rows = db.execute(f'SELECT {columns},{value} FROM {source}{where} GROUP BY {columns} ORDER BY {columns}')
@@ -93,7 +97,8 @@ def build(messages,key_of):
                                 for key,group in groupby(rows,lambda row:row[0]))
 
         def vector(dimension,size,*,personal=False):
-            mapping = aggregate(dimension,personal=personal)
+            mapping = aggregate(dimension, personal=personal,
+                                source='hour_facts' if dimension == 'hour' else 'day_facts')
             if personal:
                 return freeze_pairs((key,tuple(counts.get(index,0) for index in range(size)))
                                     for key,counts in mapping.items())
@@ -102,7 +107,7 @@ def build(messages,key_of):
         def details(personal=False):
             dims = ('person,' if personal else '')+'hour,kind'
             where = ' WHERE person IS NOT NULL' if personal else ''
-            rows = db.execute(f'SELECT {dims},sum(n),sum(images),json_group_array(DISTINCT person) FROM facts{where} GROUP BY {dims} ORDER BY {dims}')
+            rows = db.execute(f'SELECT {dims},sum(n),sum(images),json_group_array(DISTINCT person) FROM hour_facts{where} GROUP BY {dims} ORDER BY {dims}')
             def hours(items):
                 result = {}
                 for hour,group in groupby(items,lambda row:row[-5]):
@@ -120,12 +125,16 @@ def build(messages,key_of):
         group_hour,person_hour = vector('hour',24),vector('hour',24,personal=True)
         group_day,person_day = aggregate('day'),aggregate('day',personal=True)
         people = freeze_pairs((day,frozenset(json.loads(value))) for day,value in db.execute(
-            'SELECT day,json_group_array(DISTINCT person) FROM facts WHERE person IS NOT NULL GROUP BY day ORDER BY day'))
+            'SELECT day,json_group_array(DISTINCT person) FROM day_facts WHERE person IS NOT NULL GROUP BY day ORDER BY day'))
         group_month,person_month = aggregate('month'),aggregate('month',personal=True)
         group_weekday,person_weekday = vector('weekday',7),vector('weekday',7,personal=True)
         from .minute_counts import seal_minutes
         minute = seal_minutes(db, store, CURRENT_BUILD.get()[1])
-        person_minute = aggregate('minute',personal=True,source='minute_facts')
+        # The GROUP BY that created minute_facts already established uniqueness.
+        person_minutes = db.execute('''SELECT person,minute,n FROM minute_facts
+            WHERE person IS NOT NULL ORDER BY person,minute''')
+        person_minute = freeze_pairs((person, {minute: n for _, minute, n in rows})
+                                     for person, rows in groupby(person_minutes, lambda row: row[0]))
         day_chars = aggregate('day','sum(chars)')
         hour_details,person_hour_details = details(),details(True)
         return TemporalDataset(group_hour,person_hour,group_day,person_day,people,group_month,person_month,
