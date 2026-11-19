@@ -12,6 +12,7 @@ from ..context import punct_count,_PARTICLES
 from ..toolkit.meme_storage import working_database
 from .frozen import freeze_pairs,freeze
 from .message_buckets import seal_people
+from .message_rows import seal_rows
 
 
 def _native_projection(db, messages, key_of, store):
@@ -58,8 +59,7 @@ def _native_projection(db, messages, key_of, store):
         db.executemany('UPDATE facts SET reply_ref=? WHERE ordinal=?', replies())
     db.execute("""CREATE VIEW message_texts AS SELECT f.person,b.trimmed AS body FROM facts f
         CROSS JOIN observed_bodies b ON b.id=f.body_id""")
-    return db.execute("""SELECT f.ord_person,f.ts,f.n,b.original,f.images FROM facts f
-        CROSS JOIN observed_bodies b ON b.id=f.body_id ORDER BY f.ordinal""")
+
 
 
 def build(messages,key_of,*,rows_factory=tuple):
@@ -80,6 +80,7 @@ def build(messages,key_of,*,rows_factory=tuple):
             links INTEGER,reply_person TEXT,reply_seconds REAL,reply_ref INTEGER,
             body_id INTEGER,images INTEGER,ord_person TEXT)''')
         longest, longest_by_person, end_ts, last_person, cached_bytes = None, {}, 0, None, 0
+        native = isinstance(messages, MessageSequence)
 
         def track(rows):
             nonlocal longest, end_ts, last_person, cached_bytes
@@ -137,13 +138,23 @@ def build(messages,key_of,*,rows_factory=tuple):
                 flush()
 
         with span('message', 'observations'):
-            if isinstance(messages, MessageSequence):
+            if native:
                 with span('message', 'native_projection'):
-                    source = _native_projection(db, messages, key_of, store)
-                try:
-                    rows = rows_factory(track(source))
-                finally:
-                    source.close()
+                    _native_projection(db, messages, key_of, store)
+                with span('message', 'seal_native_rows'):
+                    rows = seal_rows(db, store, signature, len(messages))
+                if rows:
+                    last_person, end_ts, *_ = rows[-1]
+                    best_ordinal, best_length = 0, -1
+                    for ordinal, person, length in db.execute('SELECT ordinal,person,n FROM facts ORDER BY ordinal'):
+                        if ordinal % 4096 == 0 and store.should_stop():
+                            raise InterruptedError()
+                        if length > best_length:
+                            best_ordinal, best_length = ordinal, length
+                        previous = longest_by_person.get(person)
+                        if person and (previous is None or length > previous[0]):
+                            longest_by_person[person] = length, ordinal, None, 0
+                    longest = rows[best_ordinal]
             else:
                 ids = messages.id_positions()
                 try:

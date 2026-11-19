@@ -129,12 +129,7 @@ def build(messages,key_of):
         group_month,person_month = aggregate('month'),aggregate('month',personal=True)
         group_weekday,person_weekday = vector('weekday',7),vector('weekday',7,personal=True)
         from .minute_counts import seal_minutes
-        minute = seal_minutes(db, store, CURRENT_BUILD.get()[1])
-        # The GROUP BY that created minute_facts already established uniqueness.
-        person_minutes = db.execute('''SELECT person,minute,n FROM minute_facts
-            WHERE person IS NOT NULL ORDER BY person,minute''')
-        person_minute = freeze_pairs((person, {minute: n for _, minute, n in rows})
-                                     for person, rows in groupby(person_minutes, lambda row: row[0]))
+        minute, person_minute = seal_minutes(db, store, CURRENT_BUILD.get()[1])
         day_chars = aggregate('day','sum(chars)')
         hour_details,person_hour_details = details(),details(True)
         return TemporalDataset(group_hour,person_hour,group_day,person_day,people,group_month,person_month,

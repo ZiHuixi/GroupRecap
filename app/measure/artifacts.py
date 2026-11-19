@@ -310,12 +310,17 @@ class ArtifactPickler(pickle.Pickler):
         from ..corpus.snapshot import MessageSequence,ScopedMessageSequence
         from .datasets.lexical_rows import LexicalRows
         from .datasets.message_buckets import BucketPeople
-        from .datasets.minute_counts import MinuteCounts
+        from .datasets.message_rows import MessageFactRows
+        from .datasets.minute_counts import MinuteCounts, PersonalMinutes
         from .datasets.pair_storage import PairPeople
         from .datasets.source_documents import SourceDocuments
         if isinstance(value, LexicalRows):
             return ('lexical', os.path.relpath(value.path, self.root),
                     os.path.relpath(value.token_path, self.root) if value.token_path else None)
+        if isinstance(value, MessageFactRows):
+            return ('message_fact_rows', os.path.relpath(value.path, self.root))
+        if isinstance(value, PersonalMinutes):
+            return ('personal_minutes', os.path.relpath(value.path, self.root))
         if isinstance(value, MinuteCounts):
             return ('minute_counts', os.path.relpath(value.path, self.root))
         if isinstance(value,BucketPeople):
@@ -357,6 +362,12 @@ class ArtifactUnpickler(pickle.Unpickler):
         if kind == 'bucket_people':
             from .datasets.message_buckets import BucketPeople
             return BucketPeople(path,args[0])
+        if kind == 'message_fact_rows':
+            from .datasets.message_rows import MessageFactRows
+            return MessageFactRows(path)
+        if kind == 'personal_minutes':
+            from .datasets.minute_counts import PersonalMinutes
+            return PersonalMinutes(path)
         if kind == 'minute_counts':
             from .datasets.minute_counts import MinuteCounts
             return MinuteCounts(path)

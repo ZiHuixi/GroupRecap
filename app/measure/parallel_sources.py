@@ -28,8 +28,8 @@ from .engine import Context, Engine
 # source, metric and recipe still runs in full with its exact semantic key.
 _COST = {'memes': 125, 'short_memes': 130, 'word_freq': 75,
          'baseline_tokens': 31, 'language_facts': 90, 'message_facts': 84,
-         'relation_facts': 42, 'meme_facts': 21, 'word_pairs': 32,
-         'language.cooccurrence': 79, 'message.records': 7,
+         'relation_facts': 65, 'member_facts': 50, 'temporal': 70, 'meme_facts': 21, 'word_pairs': 32,
+         'language.cooccurrence': 79, 'message.records': 30,
          'message.contentRepetition': 7, 'language.preferences': 8,
          'word.cloud': 10}
 
