@@ -16,6 +16,7 @@ from app.measure.datasets.messages import MessageDataset
 from app.measure.datasets.relations import RelationDataset
 from app.measure.datasets.report import ReportDataset
 from app.measure.datasets.resources import ResourceDataset
+from app.measure.metric_activity import silence
 from tests._helpers import leaderboard_fixture, write_export
 from tests.test_corpus_projections import plain
 
@@ -46,7 +47,14 @@ def test_every_normalized_attribute_and_basic_dataset_matches_memory(tmp_path, m
         lambda rows: EmoteDataset.build(rows, identity.key_of),
         report,
     )
-    references = [plain(build(expected)) for build in builders]
+    def observable(dataset):
+        if isinstance(dataset, GapDataset):
+            # Native gap facts store only a corpus reference plus the summaries.
+            # Compare ordered observations and exact retained evidence instead of private storage.
+            return (list(dataset.adjacent()), plain(dataset.personal), plain(silence(dataset, seconds=0)))
+        return plain(dataset)
+
+    references = [observable(build(expected)) for build in builders]
     # Evidence may perform a small number of indexed full-message reads. Only
     # sequential full decoding is prohibited: each builder must select its facts.
     def forbidden(*args, **kwargs):
@@ -59,11 +67,11 @@ def test_every_normalized_attribute_and_basic_dataset_matches_memory(tmp_path, m
             token = CURRENT_BUILD.set((store, signature))
             try:
                 actual = build(source)
-                assert plain(actual) == references[index], index
+                assert observable(actual) == references[index], index
                 store.save(signature, actual)
                 close_readers()
                 restored, _ = ArtifactStore(store.root).load(signature)
-                assert plain(restored) == references[index], index
+                assert observable(restored) == references[index], index
             finally:
                 CURRENT_BUILD.reset(token)
         token = CURRENT_BUILD.set((store, 'cancelled'))
