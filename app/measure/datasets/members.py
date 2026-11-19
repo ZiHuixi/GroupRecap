@@ -1,6 +1,11 @@
 """Member observations and seven-period cross tables, collected once."""
 
-from ...corpus.projections import fact_rows
+import json
+
+from ...corpus import Corpus
+from ...corpus.projections import TIMESTAMP_SQL, fact_rows
+from ...corpus.snapshot import MessageSequence
+from ...ingest.models import SenderRef
 from dataclasses import dataclass
 from collections import Counter, defaultdict
 from .frozen import freeze
@@ -17,8 +22,7 @@ HOUR_BUCKETS = (
 )
 
 
-def hour_bucket(hour):
-    return next(label for label, left, right in HOUR_BUCKETS if left <= hour < right)
+_LABELS = tuple(label for label, start, stop in HOUR_BUCKETS for _ in range(start, stop))
 
 
 def cube():
@@ -64,43 +68,66 @@ class MemberDataset:
         days = set()
         def observations():
             previous = None
-            for m in fact_rows(messages, ('sender', 'timestamp_ms', 'hour', 'kind', 'char_count', 'image_count', 'face_count', 'market_face_count', 'sticker_count', 'reply_to', 'mentions', 'has_link')):
-                pid = identity.key_of(m.sender)
-                day = local_day(m.timestamp_ms)
+            for (pid, stamp, hour, kind, chars, images, faces, market, stickers,
+                 reply, mentions, link) in _observations(messages, identity.key_of):
+                day = local_day(stamp)
                 days.add(day)
-                label = hour_bucket(m.hour)
+                label = _LABELS[hour]
+                emotes = faces + market + stickers
                 for row in (periods[label], personal[pid][label]) if pid else (periods[label],):
                     row["count"] += 1
-                    row["images"] += m.image_count
-                    row["emotes"] += m.face_count + m.market_face_count + m.sticker_count
-                    row["kinds"][str(getattr(m.kind, "value", m.kind))] += 1
+                    row["images"] += images
+                    row["emotes"] += emotes
+                    row["kinds"][kind] += 1
                     if pid:
                         row["people"].add(pid)
                 if pid in people:
                     row = people[pid]
-                    for k, n in (
-                        ("count", 1),
-                        ("chars", m.char_count),
-                        ("images", m.image_count),
-                        ("stickers", m.sticker_count),
-                        ("faces", m.face_count),
-                        ("market", m.market_face_count),
-                        ("replies", m.reply_to is not None),
-                        ("mentions", sum(x.at_type != 1 for x in m.mentions)),
-                        ("links", bool(m.has_link)),
-                    ):
-                        row[k] += n
-                    row["hours"][m.hour] += 1
+                    row['count'] += 1
+                    row['chars'] += chars
+                    row['images'] += images
+                    row['stickers'] += stickers
+                    row['faces'] += faces
+                    row['market'] += market
+                    row['replies'] += reply
+                    row['mentions'] += mentions
+                    row['links'] += link
+                    row["hours"][hour] += 1
                     row["days"].add(day)
-                    row["lengths"][m.char_count] += 1
+                    row["lengths"][chars] += 1
                     if not row["first_ts"]:
-                        row["first_ts"] = m.timestamp_ms
+                        row["first_ts"] = stamp
                 if previous is not None and previous[0]:
-                    yield previous[0], (m.timestamp_ms - previous[1]) / 1000
-                previous = pid, m.timestamp_ms
+                    yield previous[0], (stamp - previous[1]) / 1000
+                previous = pid, stamp
 
         from ..artifacts import CURRENT_BUILD
         build = CURRENT_BUILD.get()
         adjacent = (build[0].rows(build[1], 'member-adjacent', observations())
                     if build else tuple(observations()))
         return cls(freeze(people), freeze(periods), freeze(personal), adjacent, len(days))
+
+
+def _observations(messages, key_of):
+    if isinstance(messages, MessageSequence):
+        with Corpus(messages.path, readonly=True) as corpus:
+            senders = {sender: key_of(SenderRef(**json.loads(value)))
+                       for sender, value in corpus.db.execute('SELECT sender_id,value FROM senders')}
+        for row in messages._projected_rows(f"""v.sender_id,{TIMESTAMP_SQL},v.hour,v.kind,
+            b.original_text,v.image_count,v.face_count,v.market_face_count,v.sticker_count,
+            json_type(v.detail,'$.reply_to')='object',
+            CASE WHEN json_array_length(v.detail,'$.mentions')>0 THEN (
+                SELECT count(*) FROM json_each(v.detail,'$.mentions')
+                WHERE json_extract(value,'$.at_type') IS NOT 1) ELSE 0 END,v.has_link""", senders=False):
+            _, sender, stamp, hour, kind, text, images, faces, market, stickers, reply, mentions, link = row
+            yield (senders[sender], stamp, hour, kind, len(text), images, faces, market, stickers,
+                   bool(reply), mentions, bool(link))
+        return
+    fields = ('sender', 'timestamp_ms', 'hour', 'kind', 'char_count', 'image_count', 'face_count',
+              'market_face_count', 'sticker_count', 'reply_to', 'mentions', 'has_link')
+    for message in fact_rows(messages, fields):
+        yield (key_of(message.sender), message.timestamp_ms, message.hour,
+               str(getattr(message.kind, 'value', message.kind)), message.char_count,
+               message.image_count, message.face_count, message.market_face_count, message.sticker_count,
+               message.reply_to is not None, sum(mention.at_type != 1 for mention in message.mentions),
+               bool(message.has_link))

@@ -202,3 +202,56 @@ def test_native_message_aggregates_keep_original_rows_and_timestamps(tmp_path):
         finally:
             CURRENT_BUILD.reset(build)
             close_readers()
+
+
+@pytest.mark.parametrize('empty', (False, True))
+def test_native_report_quality_matches_normalized_messages(tmp_path, empty):
+    from app.measure.datasets.report import ReportDataset
+
+    with Corpus(corpus_path(tmp_path, corpus_id('123', '456')), account='123', group='456') as corpus:
+        if not empty:
+            records = [dict(raw(n, ('', '原文\x00😀', '　 ', '正文')[n % 4]),
+                            msgSeq=str(n % 3 if n < 12 else -1),
+                            senderUin=str(123 + n % 4), senderUid='u_' + str(n % 4),
+                            sendNickName='' if n % 2 else '昵称') for n in range(1, 16)]
+            records[1]['elements'].append({'replyElement': {'replayMsgSeq': '1'}})
+            records[2]['elements'].append({'replyElement': {'replayMsgSeq': '223344'}})
+            records[3]['elements'].append({'videoElement': {'videoDuration': 42}})
+            records[4]['elements'].append({'pttElement': {'duration': 0}})
+            corpus.ingest(records)
+            corpus.project()
+        sequence = MessageSequence(corpus.path, corpus.freeze(0, 2**53, 'report quality parity'))
+        selected = sequence.select('quality-subset', lambda: (m for m in sequence if m.index % 3))
+        export = SimpleNamespace(messages=list(sequence))
+        identity = build_identity_index(export.messages)
+        resources = SimpleNamespace(kind_counts={}, kind_bytes={})
+        stats = SimpleNamespace(as_dict=lambda: {})
+        baseline = ReportDataset.build(export, identity, list(selected), stats, resources)
+        export.messages = sequence
+        store = ArtifactStore(tmp_path/'derived')
+        token = CURRENT_BUILD.set((store, 'report-parity'))
+        try:
+            actual = ReportDataset.build(export, identity, selected, stats, resources)
+            assert plain(actual) == plain(baseline)
+        finally:
+            CURRENT_BUILD.reset(token)
+            close_readers()
+
+
+def test_native_member_rows_keep_exact_counts_and_adjacency(tmp_path):
+    from app.measure.datasets.members import MemberDataset
+
+    with Corpus(corpus_path(tmp_path, corpus_id('123', '456')), account='123', group='456') as corpus:
+        records = [dict(raw(n, '原文\x00😀'), senderUin=str(123 + n % 3), senderUid='u_' + str(n % 3),
+                        msgTime=str(1700000000 + n * 3700)) for n in range(1, 16)]
+        records[0]['elements'].extend(({'textElement': {'content': '@群员', 'atType': 2, 'atNtUin': '124'}},
+                                      {'textElement': {'content': '@全体', 'atType': 1}}))
+        corpus.ingest(records)
+        corpus.project()
+        sequence = MessageSequence(corpus.path, corpus.freeze(0, 2**53, 'member parity'))
+        sequence = sequence.select('member-subset', lambda: (m for m in sequence if m.index % 5))
+        baseline = list(sequence)
+        identity = build_identity_index(baseline)
+        relation = SimpleNamespace(received={}, mentioned={})
+        assert plain(MemberDataset.build(sequence, identity, relation)) == plain(
+            MemberDataset.build(baseline, identity, relation))
