@@ -64,8 +64,10 @@ def test_exact_twin_search_matches_brute_force_and_keeps_wider_cohort():
         )
         for i in range(40)
     }
+    people["40"] = dict(people["1"], sort_key="00040")
+    people["41"] = dict(people["1"], sort_key="00041")
     metric = member_twins(SimpleNamespace(people=people), minimum=100, top=10, start=0, end=6)
-    assert len(metric["reference"]) == 10 and len(metric["nearest"]) == 40
+    assert len(metric["reference"]) == 10 and len(metric["nearest"]) == 42
     normal = {
         pid: [(v - metric["means"][i]) / metric["deviations"][i] for i, v in enumerate(vector)]
         for pid, vector in metric["vectors"].items()

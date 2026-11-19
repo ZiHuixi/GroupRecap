@@ -260,3 +260,28 @@ def test_native_member_rows_keep_exact_counts_and_adjacency(tmp_path):
         relation = SimpleNamespace(received={}, mentioned={})
         assert plain(MemberDataset.build(sequence, identity, relation)) == plain(
             MemberDataset.build(baseline, identity, relation))
+
+
+def test_native_gap_summary_restores_original_evidence(tmp_path):
+    from app.measure.datasets.gaps import GapDataset
+    from app.measure.metric_activity import silence
+
+    with Corpus(corpus_path(tmp_path, corpus_id('123', '456')), account='123', group='456') as corpus:
+        corpus.ingest([dict(raw(n, f'消息{n}'), senderUin=str(123 + n % 3), senderUid='u_' + str(n % 3),
+                            msgTime=str(1700000000 + n * 3700)) for n in range(1, 30)])
+        corpus.project()
+        sequence = MessageSequence(corpus.path, corpus.freeze(0, 2**53, 'gap parity'))
+        select = sequence.select('gap-subset', lambda: (m for m in sequence if m.index % 3))
+        def key_of(sender):
+            return '' if sender.uin == '124' else sender.uin
+        expected = GapDataset.build(list(select), key_of)
+        store = ArtifactStore(tmp_path/'derived')
+        token = CURRENT_BUILD.set((store, 'gap-parity'))
+        try:
+            store.save('gaps', GapDataset.build(select, key_of))
+            restored, _ = store.load('gaps')
+            for seconds in (0, 3600, 7200, 12000):
+                assert plain(silence(restored, seconds=seconds)) == plain(silence(expected, seconds=seconds))
+        finally:
+            CURRENT_BUILD.reset(token)
+            close_readers()

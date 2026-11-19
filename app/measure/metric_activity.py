@@ -75,28 +75,29 @@ class SilenceSummary:
 def silence(dataset, *, seconds):
     count, longest = 0, None
     revived, hours, longest_by_person = Counter(), Counter(), {}
-    from itertools import islice
     from heapq import nsmallest
+
     def observations():
         nonlocal count, longest
-        for index, (before, after) in enumerate(zip(dataset.timestamps, islice(dataset.timestamps, 1, None)), 1):
-            gap = after-before
-            if gap < seconds*1000:
+        for index, before, after, source, pid in dataset.adjacent():
+            gap = after - before
+            if gap < seconds * 1000:
                 continue
             count += 1
-            pid = dataset.people[index]
             if longest is None or gap > longest[0]:
-                longest = gap, pid, dataset.people[index-1], before, after
+                longest = gap, pid, source, before, after
             if pid:
                 revived[pid] += 1
-                hours[pid] += gap/3600000
-                longest_by_person[pid] = max(longest_by_person.get(pid, 0), gap/3600000)
-            yield dict(value=round(gap/3600000, 2), pid=dataset.people[index],
-                                sourcePid=dataset.people[index-1], ts=before, end_ts=after,
-                                text="收尾：" + dataset.texts[index-1][:600] + "\n再开口：" + dataset.texts[index][:600])
-    records = nsmallest(20, observations(), key=lambda row: (-row["value"], row["ts"]))
-    return SilenceSummary(count, longest, freeze(revived), freeze(hours), freeze(longest_by_person), dataset.personal,
-                          tuple(records))
+                hours[pid] += gap / 3600000
+                longest_by_person[pid] = max(longest_by_person.get(pid, 0), gap / 3600000)
+            yield round(gap / 3600000, 2), before, after, index, pid, source
+
+    top = nsmallest(20, observations(), key=lambda row: (-row[0], row[1]))
+    records = tuple(dict(value=value, pid=pid, sourcePid=source, ts=before, end_ts=after,
+                         text="收尾：" + dataset.text(index-1)[:600] + "\n再开口：" + dataset.text(index)[:600])
+                    for value, before, after, index, pid, source in top)
+    return SilenceSummary(count, longest, freeze(revived), freeze(hours), freeze(longest_by_person),
+                          dataset.personal, records)
 
 
 # Hand-authored reference curves, preserved from the experimental rhythm item.

@@ -59,6 +59,7 @@ METRICS = MappingProxyType(
                 "距离",
                 "参考队列标准化九维向量，精确最近邻和参考成员两两距离",
                 ("minimum", "top", "start", "end"),
+                computeRevision=2,
             ),
             MetricDecl(
                 "member.playfulTypes",
