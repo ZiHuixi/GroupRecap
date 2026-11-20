@@ -176,12 +176,8 @@ def build(messages,key_of,*,rows_factory=tuple):
                                     for key,group in groupby(records,lambda row:row[0]))
             return freeze_pairs(records)
 
-        def vectors(sql,nested=False):
+        def vectors(sql):
             records = db.execute(sql)
-            if nested:
-                return freeze_pairs((key,{hour:sequence(row[2] for row in values)
-                    for hour,values in groupby(group,lambda row:row[1])})
-                    for key,group in groupby(records,lambda row:row[0]))
             return freeze_pairs((key,sequence(row[1] for row in group))
                                 for key,group in groupby(records,lambda row:row[0]))
 
@@ -211,8 +207,22 @@ def build(messages,key_of,*,rows_factory=tuple):
                     yield pid, lengths
         personal_lengths = freeze_pairs(personal_length_rows())
         length_counts = freeze_pairs(sorted(length_counts.items()))
-        hour_lengths = vectors('SELECT hour,n FROM facts ORDER BY hour,ordinal')
-        personal_hour_lengths = vectors('SELECT person,hour,n FROM facts WHERE '+personal+' ORDER BY person,hour,ordinal',True)
+        with span('message', 'hour_length_totals'):
+            by_hour = {}
+            def personal_hour_rows():
+                records = db.execute('''SELECT person,hour,sum(n),count(*)
+                    FROM facts GROUP BY person,hour ORDER BY person,hour''')
+                for pid, group in groupby(records, lambda row: row[0]):
+                    hours = {}
+                    for _, hour, chars_in_hour, messages_in_hour in group:
+                        chars_so_far, messages_so_far = by_hour.get(hour, (0, 0))
+                        by_hour[hour] = (chars_so_far + chars_in_hour, messages_so_far + messages_in_hour)
+                        if pid is not None:
+                            hours[hour] = (chars_in_hour, messages_in_hour)
+                    if pid is not None:
+                        yield pid, hours
+            personal_hour_length_totals = freeze_pairs(personal_hour_rows())
+            hour_length_totals = freeze(by_hour)
         particles = mapping('particle',where='particle IS NOT NULL')
         typing_gaps = vectors('''SELECT person,(ts-prev)/1000.0 FROM
             (SELECT person,ordinal,ts,lag(ts) OVER(PARTITION BY person ORDER BY ordinal) prev
@@ -253,6 +263,6 @@ def build(messages,key_of,*,rows_factory=tuple):
             for pid, (_, index, row, _) in sorted(longest_by_person.items()))
         with span('message', 'participant_buckets'):
             second_people, minute_people = seal_people(db, store, signature)
-        return MessageDataset(rows,count,chars,length_counts,personal_lengths,hour_lengths,personal_hour_lengths,
+        return MessageDataset(rows,count,chars,length_counts,personal_lengths,hour_length_totals,personal_hour_length_totals,
             text_lengths,punctuation,particles,typing_gaps,reply_latency,other_gaps,chances,texts,personal_texts,
             longest,personal_longest,visual,second_people,minute_people,flags)

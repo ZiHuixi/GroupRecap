@@ -15,8 +15,8 @@ class MessageDataset:
     chars: object
     length_counts: object
     personal_lengths: object
-    hour_lengths: object
-    personal_hour_lengths: object
+    hour_length_totals: object
+    personal_hour_length_totals: object
     text_lengths: object
     punctuation: object
     particles: object
@@ -44,8 +44,9 @@ class MessageDataset:
             for m in fact_rows(messages, ('sender', 'timestamp_ms', 'char_count', 'text', 'image_count'))
         )
         count, chars, length_counts = Counter(), Counter(), Counter()
-        personal_lengths, hour_lengths = defaultdict(Counter), defaultdict(list)
-        personal_hour_lengths = defaultdict(lambda: defaultdict(list))
+        personal_lengths = defaultdict(Counter)
+        hour_length_totals = defaultdict(lambda: [0, 0])
+        personal_hour_length_totals = defaultdict(lambda: defaultdict(lambda: [0, 0]))
         text_lengths, punctuation, particles = Counter(), Counter(), Counter()
         typing_gaps, reply_latency, other_gaps = (
             defaultdict(list),
@@ -61,7 +62,9 @@ class MessageDataset:
         for index, (message, row) in enumerate(zip(messages, rows)):
             pid, ts, length, text, images = row
             length_counts[length] += 1
-            hour_lengths[message.hour].append(length)
+            bucket = hour_length_totals[message.hour]
+            bucket[0] += length
+            bucket[1] += 1
             if longest is None or length > longest[2]:
                 longest = row
             body = text.strip()
@@ -78,7 +81,9 @@ class MessageDataset:
                 count[pid] += 1
                 chars[pid] += length
                 personal_lengths[pid][length] += 1
-                personal_hour_lengths[pid][message.hour].append(length)
+                bucket = personal_hour_length_totals[pid][message.hour]
+                bucket[0] += length
+                bucket[1] += 1
                 text_lengths[pid] += len(text)
                 punctuation[pid] += punct_count(text)
                 visual[pid] += (
@@ -128,8 +133,8 @@ class MessageDataset:
                     chars,
                     length_counts,
                     personal_lengths,
-                    hour_lengths,
-                    personal_hour_lengths,
+                    hour_length_totals,
+                    personal_hour_length_totals,
                     text_lengths,
                     punctuation,
                     particles,

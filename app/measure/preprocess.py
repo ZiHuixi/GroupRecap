@@ -286,7 +286,6 @@ class Preprocessing:
             self.identity,
             parents["messages"].kept,
             parents["messages"].stats,
-            parents["resource_facts"],
         )
 
     def member_facts(self, parents, values):

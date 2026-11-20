@@ -229,14 +229,13 @@ def test_native_report_quality_matches_normalized_messages(tmp_path, empty):
         selected = sequence.select('quality-subset', lambda: (m for m in sequence if m.index % 3))
         export = SimpleNamespace(messages=list(sequence))
         identity = build_identity_index(export.messages)
-        resources = SimpleNamespace(kind_counts={}, kind_bytes={})
         stats = SimpleNamespace(as_dict=lambda: {})
-        baseline = ReportDataset.build(export, identity, list(selected), stats, resources)
+        baseline = ReportDataset.build(export, identity, list(selected), stats)
         export.messages = sequence
         store = ArtifactStore(tmp_path/'derived')
         token = CURRENT_BUILD.set((store, 'report-parity'))
         try:
-            actual = ReportDataset.build(export, identity, selected, stats, resources)
+            actual = ReportDataset.build(export, identity, selected, stats)
             assert plain(actual) == plain(baseline)
         finally:
             CURRENT_BUILD.reset(token)

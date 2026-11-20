@@ -117,7 +117,7 @@ ITEMS = (
         grade="一档",
         cost="<1ms",
         layer="stats",
-        sources=("messages", "report_facts"),
+        sources=("messages", "report_facts", "resource_facts"),
         params=(),
         outputs={
             "main": OutputDecl(

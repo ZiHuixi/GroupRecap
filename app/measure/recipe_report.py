@@ -129,16 +129,17 @@ def report_recipe(op, m, ctx, out):
             )
         note = "整份导出归并后 %d 人；%d 个身份曾被合并" % (i["senders"], i["merged"])
     elif op == "group.resources":
-        if not m["resources"]:
+        resources = ctx.resource_facts
+        if not resources.kind_counts:
             return
         total = 0
-        for kind, row in m["resources"].items():
-            mb = round(row["bytes"] / 1048576, 1)
+        for kind, count in resources.kind_counts.items():
+            mb = round(resources.kind_bytes.get(kind, 0) / 1048576, 1)
             total += mb
             add(
                 RESOURCE_LABELS.get(kind, kind),
-                row["count"],
-                "%.1f MB · %d 个" % (mb, row["count"]),
+                count,
+                "%.1f MB · %d 个" % (mb, count),
             )
         if m["source_bytes"]:
             add("导出文件", m["source_bytes"], human_bytes(m["source_bytes"]))
