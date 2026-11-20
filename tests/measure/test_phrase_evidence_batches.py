@@ -87,8 +87,19 @@ def test_owner_reads_are_batched_and_preserve_input_order(tmp_path):
             positions = {n: [(1, 2), (2, 3)] for n in range(599, -1, -1)}
             actual = list(owners.rows(positions))
             assert [row[0] for row in actual] == list(positions)
-            assert all(row[2] == [(1, 4, 'owner')] for row in actual)
+            assert all(row[2] == ((1, 4, 'owner'),) for row in actual)
             assert len([s for s in statements if s.startswith('SELECT')]) == 3
+            statements.clear()
+            assert list(owners.rows(positions)) == actual
+            assert not statements
+
+            owners.add(300, [(0, 5, 'new owner')])
+            statements.clear()
+            updated = list(owners.rows(positions))
+            assert len([s for s in statements if s.startswith('SELECT')]) == 1
+            assert updated[299] == (300, positions[300], ((1, 4, 'owner'), (0, 5, 'new owner')))
+            assert updated[:299] == actual[:299]
+            assert updated[300:] == actual[300:]
     finally:
         CURRENT_BUILD.reset(token)
 
@@ -174,7 +185,7 @@ def test_owner_batch_read_observes_cancellation_and_cleans_up(tmp_path):
         nonlocal cancelled
         owners = Owners(PHRASE_WORKSPACE.get())
         rows = owners.rows({n: [(0, 3)] for n in range(600)})
-        assert next(rows) == (0, [(0, 3)], [])
+        assert next(rows) == (0, [(0, 3)], ())
         cancelled = True
         list(rows)
     try:
