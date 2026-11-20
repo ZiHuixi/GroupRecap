@@ -179,6 +179,23 @@ def test_incremental_projection_tracks_reply_fallbacks_and_latest_names(store, m
     assert [asdict(message) for message in old] == initial
 
 
+def test_projection_retry_keeps_committed_batches_and_diagnostics(store):
+    records = [raw(index) for index in range(1, 258)]
+    for record in records:
+        record['elements'].append({'replyElement': {'sourceMsgSeq': '999'}})
+    store.ingest(records)
+    batches = []
+    with pytest.raises(InterruptedError):
+        store.project(progress=batches.append, should_stop=lambda: bool(batches))
+    assert batches == [256]
+    with pytest.raises(ValueError, match='归一化未完成'):
+        store.freeze(0, 2**53)
+    with Corpus(store.path) as resumed:
+        assert resumed.project() == (1, {'unresolvedReplies': 257})
+        dataset = resumed.freeze(0, 2**53)
+        assert len(MessageSequence(resumed.path, dataset)) == 257
+
+
 def test_backup_includes_uncheckpointed_wal_and_pins(store,tmp_path):
     store.ingest([raw()])
     store.project()
