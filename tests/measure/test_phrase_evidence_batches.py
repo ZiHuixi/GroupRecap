@@ -178,6 +178,55 @@ def test_dense_interval_index_deduplicates_owners_and_never_joins_partial_ranges
     assert not SpanEnvelope([(0, 8), (3, 12)]).covers(1, 10)
 
 
+def test_unrelated_literal_candidates_need_no_owner_reads_or_writes(tmp_path, monkeypatch):
+    texts = ('甲乙丙丁', '秋冬春夏', '日月星辰')
+    docs = [_Doc(text, str(index % 3), index, index)
+            for index, text in enumerate(texts * 50)]
+    expected, _ = _expression_ownership(
+        docs, _collect(docs, texts), MemeOptions(), [], {})
+    assert set(expected) == set(texts)
+
+    def cannot_cover(*args):
+        raise AssertionError('Unrelated literal candidates cannot own each other')
+
+    monkeypatch.setattr(Owners, 'weighted_rows', cannot_cover)
+    monkeypatch.setattr(Owners, 'add', cannot_cover)
+    token = CURRENT_BUILD.set((ArtifactStore(tmp_path), 'unrelated-ownership'))
+    try:
+        @phrase_working_set
+        def calculate():
+            retained, absorbed = _expression_ownership(
+                docs, _collect(docs, texts), MemeOptions(), [], {})
+            assert plain(retained) == plain(expected)
+            assert not absorbed
+        calculate()
+    finally:
+        CURRENT_BUILD.reset(token)
+
+
+def test_absorbed_body_summary_is_exact_with_cache_and_oversized_rows(tmp_path):
+    from app.measure.toolkit.meme_storage import EvidenceFacts
+
+    token = CURRENT_BUILD.set((ArtifactStore(tmp_path), 'absorption-facts'))
+    try:
+        with working_database() as db:
+            db.execute('CREATE TABLE body_senders(body,sender,weight,first_ts,last_ts)')
+            db.executemany('INSERT INTO body_senders VALUES(?,?,?,?,?)', [
+                (1, 'a', 2, -5, 6), (1, 'b', 3, 0, 12), (2, 'a', 4, 1, 20)])
+            facts = EvidenceFacts((), body_db=db)
+            facts.body_cache.limit = 450  # One author fits, two authors need streaming.
+            statements = []
+            db.set_trace_callback(statements.append)
+            expected = dict(text='表达', n=9, senders=2, occurrences=14, first_ts=-5, last_ts=20)
+            assert facts.summarize('表达', iter([(1, 2), (2, 1)])) == expected
+            statements.clear()
+            assert facts.summarize('表达', iter([(2, 1), (1, 2)])) == expected
+            assert any('WHERE body IN (1)' in sql for sql in statements)
+            assert all('WHERE body IN (2)' not in sql for sql in statements)
+    finally:
+        CURRENT_BUILD.reset(token)
+
+
 @pytest.mark.parametrize('stride', [1, 11])
 def test_working_positions_stream_in_one_query_and_remain_immutable(tmp_path, stride):
     docs = [_Doc('甲固定短语固定短语' if n % (stride * 2) == 0 else
