@@ -22,12 +22,11 @@ class ReportDataset:
     meta: object
     identity: object
     filters: object
-    resources: object
     source_bytes: int
 
     @classmethod
     @spooled
-    def build(cls, export, identity, messages, stats, resources):
+    def build(cls, export, identity, messages, stats):
         source = export.messages
         build = CURRENT_BUILD.get()
         if build and isinstance(source, MessageSequence):
@@ -74,12 +73,6 @@ class ReportDataset:
             freeze(meta_data),
             freeze(identity_data),
             freeze(stats.as_dict()),
-            freeze(
-                {
-                    kind: dict(count=n, bytes=resources.kind_bytes.get(kind, 0))
-                    for kind, n in resources.kind_counts.items()
-                }
-            ),
             int(getattr(export, "source_bytes", 0) or 0),
         )
 

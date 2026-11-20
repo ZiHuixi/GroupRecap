@@ -13,6 +13,22 @@ from tests.measure.test_lifecycle_facts import session_for, stamp
 from tests.measure.test_pack_facts import session_for as resource_session
 
 
+def test_group_quality_selection_skips_resource_inventory(tmp_path, monkeypatch):
+    items = ['group.volume', 'qa.missingField']
+    session = resource_session(tmp_path, [
+        msg(msg_id='a', seq=1, ts=stamp('2025-12-31T23:00:00'), sender=user('10001', '甲'),
+            elements=[file_element('example.pdf', 1000)]),
+    ])
+
+    def unexpected(*args):
+        pytest.fail('Quality items should not build the detailed resource inventory')
+
+    monkeypatch.setattr(ResourceDataset, 'build', classmethod(unexpected))
+    result = session.run('quality-only', item_ids=items)
+    assert all(result['results'][item]['status'] == 'ok' for item in items)
+    assert not session.engine.errors
+
+
 def test_media_and_sticker_families_share_metrics_but_not_display_thresholds(tmp_path, monkeypatch):
     built = []
     build = ResourceDataset.build.__func__

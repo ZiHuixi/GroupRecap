@@ -33,6 +33,15 @@ def test_external_message_statistics_preserve_all_fields_and_observation_orders(
         actual = MessageDataset.build(messages,lambda sender:sender)
         for field in fields(expected):
             assert plain(getattr(actual,field.name))==plain(getattr(expected,field.name)),field.name
+        from app.measure.metric_messages import length_by_hour
+
+        def reference(selected):
+            buckets = [[m.char_count for m in selected if m.hour == hour] for hour in range(24)]
+            return tuple((round(sum(rows) / len(rows), 1), len(rows)) if rows else None for rows in buckets)
+
+        group, personal = length_by_hour(actual)
+        assert group == reference(messages)
+        assert dict(personal) == {pid: reference([m for m in messages if m.sender == pid]) for pid in ('a', 'b', 'z')}
         store.save('message-statistics-parity', actual)
         close_readers()
         restored, _ = ArtifactStore(tmp_path).load('message-statistics-parity')
@@ -152,7 +161,7 @@ def test_all_remaining_observation_sources_match_memory_and_restart(tmp_path):
         lambda rows: ResourceDataset.build(rows, identity.key_of),
         lambda rows: RelationDataset.build(rows, identity, rows),
         lambda rows: ReportDataset.build(SimpleNamespace(messages=rows), identity, rows,
-            SimpleNamespace(as_dict=lambda: {}), SimpleNamespace(kind_counts={}, kind_bytes={})),
+            SimpleNamespace(as_dict=lambda: {})),
     )
     store = ArtifactStore(tmp_path / 'derived')
     for index, build in enumerate(builders):

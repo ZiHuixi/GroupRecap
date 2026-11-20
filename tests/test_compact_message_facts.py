@@ -36,7 +36,7 @@ def test_every_normalized_attribute_and_basic_dataset_matches_memory(tmp_path, m
     relations = RelationDataset.build(expected, identity, expected)
     def report(rows):
         return ReportDataset.build(SimpleNamespace(messages=rows), identity, rows,
-            SimpleNamespace(as_dict=lambda: {}), SimpleNamespace(kind_counts={}, kind_bytes={}))
+            SimpleNamespace(as_dict=lambda: {}))
     builders = (
         lambda rows: MessageDataset.build(rows, identity.key_of),
         lambda rows: GapDataset.build(rows, identity.key_of),

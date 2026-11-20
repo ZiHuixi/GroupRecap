@@ -173,29 +173,18 @@ def flood_runs(dataset, *, seconds, minimum):
     return FloodReading(freeze(segments), freeze(longest), best, freeze(totals), freeze(examples))
 
 
-LENGTH_EDGES = tuple(range(24))
-
-
 def length_by_hour(dataset):
-
     def summarize(hours):
-        buckets = [[] for _ in LENGTH_EDGES]
-        for hour, values in hours.items():
-            slot = max((pos for pos, edge in enumerate(LENGTH_EDGES) if hour >= edge))
-            buckets[slot].extend(values)
-        return tuple(
-            (
-                (round(sum(values) / len(values), 1), len(values)) if values else None
-                for values in buckets
-            )
-        )
+        def average(totals):
+            chars, count = totals
+            return (round(chars / count, 1), count) if count else None
 
-    return freeze(
-        (
-            summarize(dataset.hour_lengths),
-            {pid: summarize(hours) for pid, hours in dataset.personal_hour_lengths.items()},
-        )
-    )
+        return tuple(average(hours.get(hour, (0, 0))) for hour in range(24))
+
+    return freeze((
+        summarize(dataset.hour_length_totals),
+        {pid: summarize(hours) for pid, hours in dataset.personal_hour_length_totals.items()},
+    ))
 
 
 def content_repetition(dataset, *, min_chars, min_hits):

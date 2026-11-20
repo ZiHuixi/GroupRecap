@@ -24,7 +24,6 @@ def report_readings(dataset):
             meta=dataset.meta,
             identity=dataset.identity,
             filters=dataset.filters,
-            resources=dataset.resources,
             source_bytes=dataset.source_bytes,
             span=span,
             first=days[0] if days else None,
