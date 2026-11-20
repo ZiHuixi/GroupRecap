@@ -4,6 +4,14 @@ from .codec import SCALARS
 
 SCHEMA_VERSION = 1
 
+NAME_KEYS = ('senderUid', 'senderUin')
+NATIVE_NAME = "coalesce(nullif(json_extract(native_sender,'$.sendMemberName'),''),json_extract(native_sender,'$.sendNickName'),'')"
+
+
+def alias_field(key):
+    return f"CAST(json_extract(native_sender,'$.{key}') AS TEXT)"
+
+
 DDL = '''
 CREATE TABLE IF NOT EXISTS corpus_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS capture_tasks(id TEXT PRIMARY KEY, spec TEXT NOT NULL);
@@ -33,6 +41,13 @@ CREATE TABLE IF NOT EXISTS messages(
 CREATE INDEX IF NOT EXISTS times ON messages(ts,seq,length(id),id);
 CREATE INDEX IF NOT EXISTS seqs ON messages(seq);
 CREATE INDEX IF NOT EXISTS client_seqs ON messages(client_seq);
+CREATE TABLE IF NOT EXISTS projection_pending(mid INTEGER PRIMARY KEY REFERENCES messages);
+CREATE TABLE IF NOT EXISTS projection_dependencies(
+    kind TEXT NOT NULL, key TEXT NOT NULL, mid INTEGER NOT NULL REFERENCES messages,
+    PRIMARY KEY(kind,key,mid)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS projection_dependencies_by_message ON projection_dependencies(mid);
+CREATE TABLE IF NOT EXISTS projection_warnings(mid INTEGER PRIMARY KEY REFERENCES messages, counts TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS projection_totals(kind TEXT PRIMARY KEY, count INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS raw_observations(
     mid INTEGER PRIMARY KEY REFERENCES messages,raw_id INTEGER NOT NULL REFERENCES raw_records,
     raw_hash BLOB NOT NULL,media TEXT NOT NULL);
@@ -44,6 +59,8 @@ CREATE TABLE IF NOT EXISTS message_versions(
     forward_failures INTEGER NOT NULL DEFAULT -1,
     __SCALARS__);
 CREATE UNIQUE INDEX IF NOT EXISTS one_current_version ON message_versions(mid) WHERE valid_to IS NULL;
+CREATE INDEX IF NOT EXISTS pending_forward_versions ON message_versions(mid)
+    WHERE valid_to IS NULL AND forward_failures<>0;
 CREATE INDEX IF NOT EXISTS message_version_ids ON message_versions(mid,mvid);
 CREATE INDEX IF NOT EXISTS version_bodies ON message_versions(body_id,mid,valid_from,valid_to);
 CREATE INDEX IF NOT EXISTS version_senders ON message_versions(sender_id,mid,valid_from,valid_to);
@@ -74,3 +91,8 @@ CREATE TABLE IF NOT EXISTS scoped_messages(
     PRIMARY KEY(scope_id,ordinal)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS scoped_versions ON scoped_messages(scope_id,mvid);
 '''.replace('__SCALARS__', ',\n    '.join(key+' '+kind for key,kind in SCALARS.items()))
+
+DDL += ''.join(f"""
+    CREATE INDEX IF NOT EXISTS names_by_{key} ON messages({alias_field(key)},ts,seq,length(id),id)
+        WHERE {NATIVE_NAME}<>'';
+""" for key in NAME_KEYS)
