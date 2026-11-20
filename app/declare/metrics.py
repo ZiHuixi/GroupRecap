@@ -44,8 +44,11 @@ METRICS = MappingProxyType(
                 "report.readings",
                 "report_facts",
                 "条/比例/天",
-                "报告范围聚合与全导出质量观测的分母、比例和连续无记录日",
+                "报告范围聚合的分母、比例和连续无记录日",
                 (),
+            ),
+            MetricDecl(
+                "report.quality", "report_quality", "条/比例", "全导出质量观测的分母、缺号与比例"
             ),
             MetricDecl(
                 "member.summary", "member_facts", "个/条", "成员身份元信息与行为基础计数", ()

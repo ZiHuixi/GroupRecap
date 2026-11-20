@@ -269,6 +269,7 @@ class InsightContext:
         "numerics",
         "event_facts",
         "report_facts",
+        "report_quality",
         "member_facts",
         "meme_facts",
         "short_meme_facts",

@@ -29,6 +29,28 @@ def test_group_quality_selection_skips_resource_inventory(tmp_path, monkeypatch)
     assert not session.engine.errors
 
 
+def test_group_scope_and_original_quality_build_only_their_own_observations(tmp_path, monkeypatch):
+    from app.measure.datasets import report
+
+    session = resource_session(tmp_path, [
+        msg(msg_id='a', seq=1, ts=stamp('2025-12-31T23:00:00'), sender=user('10001', '甲'),
+            elements=[file_element('example.pdf', 1000)]),
+    ])
+
+    def unexpected(*args):
+        pytest.fail('Unrequested report observations were built')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(report, 'quality_observations', unexpected)
+        result = session.run('scope-only', item_ids=['group.volume'])
+        assert result['results']['group.volume']['status'] == 'ok'
+    with monkeypatch.context() as patch:
+        patch.setattr(report.ReportDataset, 'build', unexpected)
+        result = session.run('qa-only', item_ids=['qa.missingField'])
+        assert result['results']['qa.missingField']['status'] == 'ok'
+    assert not session.engine.errors
+
+
 def test_media_and_sticker_families_share_metrics_but_not_display_thresholds(tmp_path, monkeypatch):
     built = []
     build = ResourceDataset.build.__func__

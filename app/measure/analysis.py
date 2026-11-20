@@ -44,6 +44,10 @@ class AnalysisSession:
                      input_fingerprint, roster, should_stop=should_stop, progress=progress)
 
     def _source_input(self, name, base):
+        if name == "report_quality":
+            # The frozen export covers all observations, even if the report
+            # selects a smaller window, different members or another filter.
+            return self.input_fingerprint
         settings = self.preprocessing.input_settings
         return fingerprint({"base": base, "settings": {
             key: settings[key] for key in SOURCE_INPUT_SETTINGS.get(name, ()) if key in settings}})

@@ -6,8 +6,8 @@ from .toolkit.extra import RESOURCE_LABELS
 
 
 def report_recipe(op, m, ctx, out):
-    raw = m["raw"]
-    s = m["selected"]
+    raw = m.get("raw")
+    s = m.get("selected")
     checks = []
     note = ""
 

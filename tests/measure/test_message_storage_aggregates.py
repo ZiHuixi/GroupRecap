@@ -1,5 +1,5 @@
 from collections.abc import Mapping,Sequence
-from dataclasses import fields
+from dataclasses import fields, is_dataclass
 from types import SimpleNamespace
 
 from app.measure.artifacts import ArtifactStore,CURRENT_BUILD,close_readers
@@ -7,6 +7,7 @@ from app.measure.datasets.messages import MessageDataset
 
 
 def plain(value):
+    if is_dataclass(value): return {field.name: plain(getattr(value, field.name)) for field in fields(value)}
     if isinstance(value,Mapping): return {key:plain(item) for key,item in value.items()}
     if isinstance(value,Sequence) and not isinstance(value,(str,bytes)):
         return tuple(plain(item) for item in value)
@@ -127,7 +128,7 @@ def test_all_remaining_observation_sources_match_memory_and_restart(tmp_path):
     from app.measure.datasets.language import LanguageDataset
     from app.measure.datasets.resources import ResourceDataset
     from app.measure.datasets.relations import RelationDataset
-    from app.measure.datasets.report import ReportDataset
+    from app.measure.datasets.report import ReportDataset, quality_observations
     from tests._helpers import write_export, leaderboard_fixture
 
     original = load_export(str(write_export(tmp_path, leaderboard_fixture()))).messages
@@ -162,6 +163,7 @@ def test_all_remaining_observation_sources_match_memory_and_restart(tmp_path):
         lambda rows: RelationDataset.build(rows, identity, rows),
         lambda rows: ReportDataset.build(SimpleNamespace(messages=rows), identity, rows,
             SimpleNamespace(as_dict=lambda: {})),
+        quality_observations,
     )
     store = ArtifactStore(tmp_path / 'derived')
     for index, build in enumerate(builders):
@@ -169,14 +171,12 @@ def test_all_remaining_observation_sources_match_memory_and_restart(tmp_path):
         token = CURRENT_BUILD.set((store, 'observations-'+str(index)))
         try:
             actual = build(indexed)
-            for field in fields(expected):
-                assert plain(getattr(actual, field.name)) == plain(getattr(expected, field.name)), (index, field.name)
+            assert plain(actual) == plain(expected), index
             store.save('observations-'+str(index), actual)
         finally:
             CURRENT_BUILD.reset(token)
         restored, _ = ArtifactStore(store.root).load('observations-'+str(index))
-        for field in fields(expected):
-            assert plain(getattr(restored, field.name)) == plain(getattr(expected, field.name)), (index, field.name)
+        assert plain(restored) == plain(expected), index
     assert indexed.first_requested and indexed.positions.closed
 
 
