@@ -1,6 +1,7 @@
 """Bounded, exact text evidence; one scan matches all requested phrases."""
 from collections import Counter, defaultdict
 
+from .datasets.message_rows import MessageFactRows
 from .toolkit.matching import PhraseMatcher
 
 
@@ -37,21 +38,35 @@ def phrase_evidence(rows, phrases, *, maximum=150, fold_ascii_case=False):
 
 
 def window_samples(rows, windows):
-    """Attach up to three examples to disjoint windows in a single ordered pass."""
-    ordered = sorted(windows, key=lambda r:r["ts"])
-    cursor = 0
-    for row in ordered:
+    """Attach up to three examples from each window in observation order."""
+    def observations():
+        if isinstance(rows, MessageFactRows) and rows.chronological:
+            for window in windows:
+                yield window, rows.time_range(window["ts"], window["end_ts"])
+            return
+
+        cursor = 0
+        for window in sorted(windows, key=lambda row: row["ts"]):
+            while cursor < len(rows) and rows[cursor][1] < window["ts"]:
+                cursor += 1
+            yield window, interval(cursor, window["end_ts"])
+
+    def interval(index, end_ts):
+        while index < len(rows):
+            observation = rows[index]
+            if observation[1] >= end_ts:
+                break
+            yield observation
+            index += 1
+
+    for row, source in observations():
         excerpts = []
         people = set()
-        while cursor < len(rows) and rows[cursor][1] < row["ts"]:
-            cursor += 1
-        end = cursor
-        while end < len(rows) and rows[end][1] < row["end_ts"]:
-            if rows[end][0]:
-                people.add(rows[end][0])
-            if rows[end][3] and len(excerpts) < 3:
-                excerpts.append(rows[end][3][:300])
-            end += 1
+        for pid, _, _, text, _ in source:
+            if pid:
+                people.add(pid)
+            if text and len(excerpts) < 3:
+                excerpts.append(text[:300])
         row["text"] = "\n\n".join(excerpts)
         row["people"] = len(people)
         row["members"] = sorted(people)[:8]

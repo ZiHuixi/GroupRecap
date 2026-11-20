@@ -32,6 +32,7 @@ class MessageDataset:
     second_people: object
     minute_people: object
     flags: object
+    particle_people: object
 
     @classmethod
     def build(cls, messages, key_of, *, rows_factory=tuple):
@@ -48,6 +49,7 @@ class MessageDataset:
         hour_length_totals = defaultdict(lambda: [0, 0])
         personal_hour_length_totals = defaultdict(lambda: defaultdict(lambda: [0, 0]))
         text_lengths, punctuation, particles = Counter(), Counter(), Counter()
+        particle_people = defaultdict(Counter)
         typing_gaps, reply_latency, other_gaps = (
             defaultdict(list),
             defaultdict(list),
@@ -72,6 +74,8 @@ class MessageDataset:
                 texts[body] += 1
                 if body[-1] in _PARTICLES:
                     particles[body[-1]] += 1
+                    if pid:
+                        particle_people[body[-1]][pid] += 1
             if pid:
                 flags["forwards"][pid] += message.forward_count
                 flags["forward_messages"][pid] += int(message.forward_count > 0)
@@ -150,6 +154,7 @@ class MessageDataset:
                     second_people,
                     minute_people,
                     flags,
+                    particle_people,
                 )
             ),
         )
