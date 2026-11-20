@@ -141,19 +141,22 @@ def build(messages,key_of,*,rows_factory=tuple):
             if native:
                 with span('message', 'native_projection'):
                     _native_projection(db, messages, key_of, store)
-                with span('message', 'seal_native_rows'):
-                    rows = seal_rows(db, store, signature, len(messages))
-                if rows:
-                    last_person, end_ts, *_ = rows[-1]
-                    best_ordinal, best_length = 0, -1
-                    for ordinal, person, length in db.execute('SELECT ordinal,person,n FROM facts ORDER BY ordinal'):
+                best_ordinal, best_length, chronological = 0, -1, True
+                with span('message', 'longest_rows'):
+                    for ordinal, person, length, ts in db.execute('SELECT ordinal,ord_person,n,ts FROM facts ORDER BY ordinal'):
                         if ordinal % 4096 == 0 and store.should_stop():
                             raise InterruptedError()
+                        if ordinal and ts < end_ts:
+                            chronological = False
+                        last_person, end_ts = person, ts
                         if length > best_length:
                             best_ordinal, best_length = ordinal, length
-                        previous = longest_by_person.get(person)
+                        previous = longest_by_person.get(person) if person else None
                         if person and (previous is None or length > previous[0]):
                             longest_by_person[person] = length, ordinal, None, 0
+                with span('message', 'seal_native_rows'):
+                    rows = seal_rows(db, store, signature, len(messages), chronological)
+                if rows:
                     longest = rows[best_ordinal]
             else:
                 ids = messages.id_positions()
@@ -223,7 +226,23 @@ def build(messages,key_of,*,rows_factory=tuple):
                         yield pid, hours
             personal_hour_length_totals = freeze_pairs(personal_hour_rows())
             hour_length_totals = freeze(by_hour)
-        particles = mapping('particle',where='particle IS NOT NULL')
+        particles = {}
+        def particle_rows():
+            records = db.execute("""SELECT particle,person,count(*) FROM facts
+                WHERE particle IS NOT NULL GROUP BY particle,person ORDER BY particle,person""")
+            for particle, group in groupby(records, lambda row: row[0]):
+                people = {}
+                total = 0
+                for _, person, count in group:
+                    total += count
+                    if person is not None:
+                        people[person] = count
+                particles[particle] = total
+                if people:
+                    yield particle, people
+        with span('message', 'particles'):
+            particle_people = freeze_pairs(particle_rows())
+            particles = freeze(particles)
         typing_gaps = vectors('''SELECT person,(ts-prev)/1000.0 FROM
             (SELECT person,ordinal,ts,lag(ts) OVER(PARTITION BY person ORDER BY ordinal) prev
              FROM facts WHERE person IS NOT NULL)
@@ -265,4 +284,4 @@ def build(messages,key_of,*,rows_factory=tuple):
             second_people, minute_people = seal_people(db, store, signature)
         return MessageDataset(rows,count,chars,length_counts,personal_lengths,hour_length_totals,personal_hour_length_totals,
             text_lengths,punctuation,particles,typing_gaps,reply_latency,other_gaps,chances,texts,personal_texts,
-            longest,personal_longest,visual,second_people,minute_people,flags)
+            longest,personal_longest,visual,second_people,minute_people,flags,particle_people)

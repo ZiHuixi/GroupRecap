@@ -3,9 +3,10 @@
 from collections import Counter, defaultdict, OrderedDict
 from dataclasses import dataclass
 from heapq import heappush, heapreplace, nsmallest
-from itertools import islice
+from itertools import pairwise
 from .context import median
 from .datasets.frozen import freeze
+from .datasets.message_rows import MessageFactRows
 
 
 def message_flags(dataset):
@@ -15,19 +16,12 @@ def message_flags(dataset):
 def message_summary(dataset):
     count = dataset.count
     chars = dataset.chars
-    particle_people = defaultdict(Counter)
-    from .context import _PARTICLES
-
-    for pid, ts, length, text, images in dataset.rows:
-        body = text.strip()
-        if pid and body and (body[-1] in _PARTICLES):
-            particle_people[body[-1]][pid] += 1
     return freeze(
         {
             "count": count,
             "chars": chars,
             "total": len(dataset.rows),
-            "total_chars": sum((row[2] for row in dataset.rows)),
+            "total_chars": sum(length * n for length, n in dataset.length_counts.items()),
             "average": {pid: chars[pid] / n for pid, n in count.items()},
             "visual": {pid: dataset.visual.get(pid, 0) / n for pid, n in count.items()},
             "visual_group": sum(dataset.visual.values()) / len(dataset.rows)
@@ -44,7 +38,7 @@ def message_summary(dataset):
             if sum(dataset.text_lengths.values())
             else 0.0,
             "particles": dataset.particles,
-            "particle_people": particle_people,
+            "particle_people": dataset.particle_people,
             "lengthBins": length_bins(dataset.length_counts),
             "personalLengthBins": {pid: length_bins(rows) for pid, rows in dataset.personal_lengths.items()},
         }
@@ -114,7 +108,9 @@ def cold_share(dataset, *, seconds):
     }
     cold = {pid: sum((gap > seconds for gap in gaps)) for pid, gaps in observed.items() if gaps}
     quiet, segments = (Counter(), Counter())
-    for before, after in zip(dataset.rows, islice(dataset.rows, 1, None)):
+    rows = dataset.rows
+    activity = rows.activity() if isinstance(rows, MessageFactRows) else rows
+    for before, after in pairwise(activity):
         gap = (after[1] - before[1]) / 1000
         if before[0] and gap > seconds:
             quiet[before[0]] += gap / 3600
@@ -256,12 +252,31 @@ def message_records(dataset):
     # unique message or allowing one giant body to exhaust the budget.
     glyph_cache, glyph_bytes = OrderedDict(), 0
     glyph_budget = 2 * 1024 * 1024
-    from .datasets.message_rows import MessageFactRows
-    native = isinstance(dataset.rows, MessageFactRows)
-    source = dataset.rows.with_glyph_counts() if native else dataset.rows
+    rows = dataset.rows
+    native = isinstance(rows, MessageFactRows)
+    source = rows.record_counts() if native else rows
     for index, record in enumerate(source):
-        row = record[:5] if native else record
-        pid, ts, length, text, images = row
+        if native:
+            pid, ts, length, glyphs = record
+            evidence = index
+        else:
+            pid, ts, length, text, _ = record
+            evidence = record
+            glyphs = 0
+            if text:
+                cached = glyph_cache.get(text)
+                if cached is not None:
+                    glyph_cache.move_to_end(text)
+                    glyphs = cached[0]
+                else:
+                    glyphs = len(clusters(text))
+                    charge = getsizeof(text) + 256
+                    if charge <= glyph_budget:
+                        while glyph_cache and glyph_bytes + charge > glyph_budget:
+                            _, (_, removed) = glyph_cache.popitem(last=False)
+                            glyph_bytes -= removed
+                        glyph_cache[text] = glyphs, charge
+                        glyph_bytes += charge
         second, this_minute = ts // 1000, ts // 60000
         size = second_sizes.get(second, 0)
         if pid and (pid not in personal_seconds or size > personal_seconds[pid][0]):
@@ -274,37 +289,25 @@ def message_records(dataset):
             if pid:
                 equal[pid] += 1
         previous_stamp = ts
-        entry = (length, -index, row)
+        entry = (length, -index, evidence)
         if len(longest) < 20:
             heappush(longest, entry)
         elif length > longest[0][0]:
             heapreplace(longest, entry)
-        glyphs = record[5] if native else 0
-        if text and not native:
-            cached = glyph_cache.get(text)
-            if cached is not None:
-                glyph_cache.move_to_end(text)
-                glyphs = cached[0]
-            else:
-                glyphs = len(clusters(text))
-                charge = getsizeof(text) + 256
-                if charge <= glyph_budget:
-                    while glyph_cache and glyph_bytes + charge > glyph_budget:
-                        _, (_, removed) = glyph_cache.popitem(last=False)
-                        glyph_bytes -= removed
-                    glyph_cache[text] = glyphs, charge
-                    glyph_bytes += charge
         if glyphs > bomb[0]:
-            bomb = glyphs, row
+            bomb = glyphs, evidence
         if pid and glyphs > personal_bombs.get(pid, 0):
             personal_bombs[pid] = glyphs
+    longest_rows = [rows[evidence] if native else evidence
+                    for length, _, evidence in sorted(longest, reverse=True) if length]
+    if native and bomb[1] is not None:
+        bomb = bomb[0], rows[bomb[1]]
     peak_minute = max(minute, key=lambda key: (minute[key], -key)) if minute else 0
     return freeze(
         {
             "longest_records": [
                 dict(pid=pid, ts=ts, value=chars, text=text[:12000], truncated=len(text) > 12000)
-                for _, _, (pid, ts, chars, text, images) in sorted(longest, reverse=True)
-                if chars
+                for pid, ts, chars, text, images in longest_rows
             ],
             "minute_records": [
                 dict(
@@ -350,9 +353,11 @@ def message_records(dataset):
 
 def image_bursts(dataset, *, seconds, minimum):
     by_person = defaultdict(list)
-    for index, (pid, ts, chars, text, images) in enumerate(dataset.rows):
-        if pid and images > 0:
-            by_person[pid].append((index, ts, images))
+    rows = dataset.rows
+    activity = rows.image_activity() if isinstance(rows, MessageFactRows) else (
+        (index, pid, ts, images) for index, (pid, ts, _, _, images) in enumerate(rows) if pid and images > 0)
+    for index, pid, ts, images in activity:
+        by_person[pid].append((index, ts, images))
     bursts, maxima, best = (Counter(), Counter(), (0, "", len(dataset.rows)))
     for pid, rows in by_person.items():
         right, total = (0, 0)

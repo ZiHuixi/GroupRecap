@@ -84,6 +84,71 @@ def test_message_record_and_cold_metrics_stream_adjacent_rows():
             key=lambda row: (-len(row[1]), row[0]))[:20] if len(people) > 1)
 
 
+def test_native_records_and_late_windows_read_only_required_body_text(tmp_path, monkeypatch):
+    from copy import deepcopy
+    from dataclasses import replace
+    from app.measure.datasets.message_rows import seal_rows, MessageFactRows
+    from app.measure.evidence import window_samples
+    from app.measure.metric_messages import cold_share, image_bursts, message_records, message_summary
+    from app.measure.toolkit.meme_storage import working_database
+
+    texts = ('', '好啊', '真有意思！哈', '123\x00👨‍👩‍👦')
+    messages = []
+    for index in range(3000):
+        text = texts[index % len(texts)]
+        messages.append(SimpleNamespace(sender=(str(index % 5) if index % 7 else ''),
+            timestamp_ms=(index // 3 - 100) * 33000, hour=index % 24,
+            char_count=len(text), text=text, image_count=int(index % 3 == 0),
+            sticker_count=0, face_count=0, market_face_count=0, forward_count=0,
+            forward_message_count=0, forward_unknown_count=0, has_link=False,
+            message_id=str(index), reply_to=None))
+    reference = MessageDataset.build(messages, str)
+    windows = [
+        dict(ts=messages[-21].timestamp_ms, end_ts=messages[-3].timestamp_ms),
+        dict(ts=-3300000, end_ts=-3267000),
+        dict(ts=messages[-12].timestamp_ms, end_ts=messages[-3].timestamp_ms),
+        dict(ts=messages[-21].timestamp_ms, end_ts=messages[-21].timestamp_ms),
+    ]
+    store = ArtifactStore(tmp_path)
+    token = CURRENT_BUILD.set((store, 'window-parity'))
+    try:
+        with working_database() as db:
+            db.execute('CREATE TABLE facts(ordinal,ord_person,ts,body_id,images)')
+            db.executemany('INSERT INTO facts VALUES(?,?,?,?,?)',
+                ((index, pid, ts, index % len(texts), images)
+                 for index, (pid, ts, _, _, images) in enumerate(reference.rows)))
+            db.execute('CREATE TABLE observed_bodies(id,original,n)')
+            db.executemany('INSERT INTO observed_bodies VALUES(?,?,?)',
+                ((index, text, len(text)) for index, text in enumerate(texts)))
+            rows = seal_rows(db, store, 'window-parity', len(messages), True)
+
+        reads = []
+        get_row = MessageFactRows.__getitem__
+
+        def read(rows, index):
+            reads.append(index)
+            return get_row(rows, index)
+
+        monkeypatch.setattr(MessageFactRows, '__getitem__', read)
+
+        def no_full_scan(rows):
+            raise AssertionError('Must read only needed native columns or time ranges')
+
+        monkeypatch.setattr(MessageFactRows, '__iter__', no_full_scan)
+        actual = replace(reference, rows=rows)
+        assert window_samples(rows, deepcopy(windows)) == window_samples(reference.rows, deepcopy(windows))
+        assert plain(message_summary(actual)) == plain(message_summary(reference))
+        assert plain(cold_share(actual, seconds=10)) == plain(cold_share(reference, seconds=10))
+        assert plain(image_bursts(actual, seconds=67, minimum=2)) == plain(
+            image_bursts(reference, seconds=67, minimum=2))
+        assert not reads
+        assert plain(message_records(actual)) == plain(message_records(reference))
+        assert 0 < len(reads) <= 21
+    finally:
+        CURRENT_BUILD.reset(token)
+        close_readers()
+
+
 def test_member_adjacency_streams_to_paged_artifact_without_message_random_access(tmp_path):
     from app.measure.datasets.members import MemberDataset
     from app.measure.artifacts import PagedSequence
