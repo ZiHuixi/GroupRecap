@@ -670,7 +670,7 @@ def _weighted_a2(rows, opt, *, token_doc_freq=None):
 
 
 @timed('long', 'collect')
-def _collect(docs: Sequence[_Doc], candidates: Sequence[str]) -> Dict[str, Dict[str, object]]:
+def _collect(docs: Sequence[_Doc], candidates: Sequence[str], *, defer_senders=False) -> Dict[str, Dict[str, object]]:
     """二次扫描：为每个候选收集出现次数、发送者、时间戳与「覆盖率」。
 
     cover 记的是 (候选长度 / 消息长度, 候选是否收到句尾)：
@@ -680,7 +680,7 @@ def _collect(docs: Sequence[_Doc], candidates: Sequence[str]) -> Dict[str, Dict[
     from ..artifacts import CURRENT_BUILD
     if CURRENT_BUILD.get():
         from .meme_storage import collect
-        return collect(docs,candidates)
+        return collect(docs, candidates, defer_senders=defer_senders)
     by_length: Dict[int, set] = defaultdict(set)
     for candidate in candidates:
         by_length[len(candidate)].add(candidate)
@@ -816,7 +816,8 @@ def _expression_ownership_impl(docs, collected, opt, family_documents, family_ca
                 original.db.executemany('INSERT INTO hits VALUES(?,?,?,?)',
                     ((number, body, pickle.dumps(spans, protocol=5), len(spans))
                      for body, spans in positions.items()))
-                support = working_support(original.db, number, text, original.document_count)
+                support = working_support(original.db, number, text, original.document_count,
+                                          defer_senders='sender_counts' not in original_entry)
                 admitted = positions.items()
             else:
                 positions = freeze_positions(positions.items())
@@ -1259,13 +1260,22 @@ def _run_stage2(
         candidates[text] = count
 
     report('长梗：收集候选原文证据')
-    original = _collect(docs, list(candidates))
+    original = _collect(docs, list(candidates), defer_senders=True)
     report('长梗：判定表达归属')
     collected, absorbed = _expression_ownership(
         docs, original, opt, family_documents, family_candidates)
     report('长梗：整理共享表达与派生证据')
     shared_groups = _shared_expression_groups(
         docs, original, collected, absorbed, min_overlap=max(4, opt.min_len))
+    # Ownership and shared-trunk checks need positions and message counts.
+    # Build per-sender distributions only after absorbed fragments are gone.
+    from ..datasets.frozen import freeze
+    from .meme_storage import working_sender_support
+    with span('long', 'retained_sender_support') as measurement:
+        measurement['retained'] = len(collected)
+        for text, entry in collected.items():
+            if 'sender_counts' not in entry:
+                collected[text] = freeze({**entry, **working_sender_support(entry['positions'])})
     report('长梗：汇总评分与上下文')
     total_docs = len(docs)
     rows: List[MemeCandidate] = []

@@ -394,7 +394,7 @@ def weighted_tokens(tokenized):
         yield rows
 
 
-def collect(docs, candidates):
+def collect(docs, candidates, *, defer_senders=False):
     """Reuse exact body matches without collapsing message ordinals."""
     from collections import Counter
     from ..progress import report
@@ -503,7 +503,8 @@ def collect(docs, candidates):
                     report(f'长梗：汇总候选证据 {ordinal:,}/{len(names):,}')
                     if store.should_stop():
                         raise InterruptedError()
-                support = working_support(db, number, text, document_count)
+                support = working_support(db, number, text, document_count,
+                                          defer_senders=shared and defer_senders)
                 if not shared:
                     positions = support['positions']
                     support['ts'] = list(support['ts'])
@@ -513,20 +514,24 @@ def collect(docs, candidates):
         return entries
 
 
-def working_support(db, number, text, document_count):
-    from collections import Counter
+def working_support(db, number, text, document_count, *, defer_senders=False):
     count, occurrences = db.execute('''SELECT coalesce(sum(b.weight),0), coalesce(sum(b.weight*h.occurrences),0)
         FROM hits h JOIN bodies b ON b.id=h.body WHERE h.candidate=?''', (number,)).fetchone()
-    sender_counts = Counter()
-    for sender, weight in checked(db.execute('''
+    positions = WorkingPositions(db, number, text, count, document_count)
+    support = dict(n=count, occurrences=occurrences, ts=WorkingSupportColumn(positions), docHits=count,
+                   cover=WorkingSupportColumn(positions, coverage=True), positions=positions)
+    if not defer_senders:
+        support.update(working_sender_support(positions))
+    return support
+
+
+def working_sender_support(positions):
+    """Exact per-sender support, needed only for an expression that will be scored."""
+    sender_counts = dict(checked(positions.db.execute('''
         SELECT s.sender,sum(s.weight)
         FROM hits h CROSS JOIN body_senders s ON s.body=h.body WHERE h.candidate=?
-        GROUP BY s.sender ORDER BY min(s.first_doc)''', (number,))):
-        sender_counts[sender] = weight
-    positions = WorkingPositions(db, number, text, count, document_count)
-    return dict(n=count, occurrences=occurrences, senders=set(sender_counts), sender_counts=sender_counts,
-                ts=WorkingSupportColumn(positions), docHits=count,
-                cover=WorkingSupportColumn(positions, coverage=True), positions=positions)
+        GROUP BY s.sender ORDER BY min(s.first_doc)''', (positions.candidate,))))
+    return dict(senders=set(sender_counts), sender_counts=sender_counts)
 
 
 def body_summary(db, text, spans_by_body):
