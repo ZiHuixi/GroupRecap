@@ -211,7 +211,7 @@ def test_native_message_aggregates_keep_original_rows_and_timestamps(tmp_path):
 
 @pytest.mark.parametrize('empty', (False, True))
 def test_native_report_quality_matches_normalized_messages(tmp_path, empty):
-    from app.measure.datasets.report import ReportDataset
+    from app.measure.datasets.report import ReportDataset, quality_observations
 
     with Corpus(corpus_path(tmp_path, corpus_id('123', '456')), account='123', group='456') as corpus:
         if not empty:
@@ -231,12 +231,14 @@ def test_native_report_quality_matches_normalized_messages(tmp_path, empty):
         identity = build_identity_index(export.messages)
         stats = SimpleNamespace(as_dict=lambda: {})
         baseline = ReportDataset.build(export, identity, list(selected), stats)
+        raw_baseline = quality_observations(export.messages)
         export.messages = sequence
         store = ArtifactStore(tmp_path/'derived')
         token = CURRENT_BUILD.set((store, 'report-parity'))
         try:
             actual = ReportDataset.build(export, identity, selected, stats)
             assert plain(actual) == plain(baseline)
+            assert plain(quality_observations(sequence)) == plain(raw_baseline)
         finally:
             CURRENT_BUILD.reset(token)
             close_readers()

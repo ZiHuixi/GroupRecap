@@ -124,6 +124,7 @@ class Preprocessing:
                 "culture_messages": self.culture_messages,
                 "member_facts": self.member_facts,
                 "report_facts": self.report_facts,
+                "report_quality": self.report_quality,
                 "event_facts": self.event_facts,
                 "language_facts": self.language_facts,
                 "relation_facts": self.relation_facts,
@@ -287,6 +288,11 @@ class Preprocessing:
             parents["messages"].kept,
             parents["messages"].stats,
         )
+
+    def report_quality(self, parents, values):
+        from .datasets.report import quality_observations
+
+        return quality_observations(self.export.messages)
 
     def member_facts(self, parents, values):
         from .datasets.members import MemberDataset
@@ -723,6 +729,7 @@ class Preprocessing:
         }
         optional["event_facts"] = sources.get("event_facts")
         optional["report_facts"] = sources.get("report_facts")
+        optional["report_quality"] = sources.get("report_quality")
         optional["member_facts"] = sources.get("member_facts")
         optional["meme_facts"] = sources.get("meme_facts")
         optional["short_meme_facts"] = sources.get("short_meme_facts")

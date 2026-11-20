@@ -180,7 +180,7 @@ RECIPES = MappingProxyType(
             ),
             RecipeDecl(
                 "qa.systemShare",
-                "report.readings",
+                "report.quality",
                 "report:qa.systemShare",
                 (),
                 "原始消息is_system计数÷原始总消息数，列系统数/总数/比例；不受娱乐榜单过滤后分母替代。",
@@ -188,7 +188,7 @@ RECIPES = MappingProxyType(
             ),
             RecipeDecl(
                 "qa.videoDuration",
-                "report.readings",
+                "report.quality",
                 "report:qa.videoDuration",
                 (),
                 "逐个读取视频资源的duration字段，统计缺失、零时长与有效时长；不把视频subtype误作时长，不据此推断真实播放情况。",
@@ -196,7 +196,7 @@ RECIPES = MappingProxyType(
             ),
             RecipeDecl(
                 "qa.missingField",
-                "report.readings",
+                "report.quality",
                 "report:qa.missingField",
                 (),
                 "扫描原始消息的seq/正文/发送者/资源等字段，输出缺失或空值次数；不同字段的适用分母需要看详情标签。",
@@ -204,7 +204,7 @@ RECIPES = MappingProxyType(
             ),
             RecipeDecl(
                 "qa.cardParse",
-                "report.readings",
+                "report.quality",
                 "report:qa.cardParse",
                 (),
                 "原始标准类型为card的消息中，存在标题或URL视为可解析；解析率=有字段条数÷卡片条数，不校验全部卡片内容。",
@@ -212,7 +212,7 @@ RECIPES = MappingProxyType(
             ),
             RecipeDecl(
                 "qa.emptyRef",
-                "report.readings",
+                "report.quality",
                 "report:qa.emptyRef",
                 (),
                 "在整份导出的消息ID集合中检查引用是否存在；报告时间/成员筛选不制造假缺失。引用无ID和ID无法找到分别记录，只能提示导出内不可定位。",
@@ -220,7 +220,7 @@ RECIPES = MappingProxyType(
             ),
             RecipeDecl(
                 "qa.seqGap",
-                "report.readings",
+                "report.quality",
                 "report:qa.seqGap",
                 (),
                 "所有原始可用整数seq取[min,max]，缺号=区间长度−不同seq数；缺口占比=缺号÷区间长度，不等于真实丢消息数量。",
@@ -228,7 +228,7 @@ RECIPES = MappingProxyType(
             ),
             RecipeDecl(
                 "group.notices",
-                "report.readings",
+                "report.quality",
                 "report:group.notices",
                 (),
                 "整份导出扫描已知字段质量规则，再将缺失、解析失败、零时长等诊断投影到报告。未命中只能称未发现已知缺陷，不能证明数据完整。",

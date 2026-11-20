@@ -14,7 +14,7 @@ from app.measure.datasets.gaps import GapDataset
 from app.measure.datasets.members import MemberDataset
 from app.measure.datasets.messages import MessageDataset
 from app.measure.datasets.relations import RelationDataset
-from app.measure.datasets.report import ReportDataset
+from app.measure.datasets.report import ReportDataset, quality_observations
 from app.measure.datasets.resources import ResourceDataset
 from app.measure.metric_activity import silence
 from tests._helpers import leaderboard_fixture, write_export
@@ -46,6 +46,7 @@ def test_every_normalized_attribute_and_basic_dataset_matches_memory(tmp_path, m
         lambda rows: MemberDataset.build(rows, identity, relations),
         lambda rows: EmoteDataset.build(rows, identity.key_of),
         report,
+        quality_observations,
     )
     def observable(dataset):
         if isinstance(dataset, GapDataset):

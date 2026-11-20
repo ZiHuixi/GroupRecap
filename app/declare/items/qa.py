@@ -11,7 +11,7 @@ ITEMS = (
         grade="三档",
         cost="<1ms",
         layer="l1",
-        sources=("messages", "report_facts"),
+        sources=("messages", "report_quality"),
         params=(),
         outputs={
             "main": OutputDecl(
@@ -32,7 +32,7 @@ ITEMS = (
         grade="三档",
         cost="<1ms",
         layer="l1",
-        sources=("messages", "report_facts"),
+        sources=("messages", "report_quality"),
         params=(),
         outputs={
             "main": OutputDecl(
@@ -53,7 +53,7 @@ ITEMS = (
         grade="三档",
         cost="<1ms",
         layer="l1",
-        sources=("messages", "report_facts"),
+        sources=("messages", "report_quality"),
         params=(),
         outputs={
             "main": OutputDecl(
@@ -74,7 +74,7 @@ ITEMS = (
         grade="三档",
         cost="<1ms",
         layer="l1",
-        sources=("messages", "report_facts"),
+        sources=("messages", "report_quality"),
         params=(),
         outputs={
             "main": OutputDecl(
@@ -95,7 +95,7 @@ ITEMS = (
         grade="三档",
         cost="<1ms",
         layer="l1",
-        sources=("messages", "report_facts"),
+        sources=("messages", "report_quality"),
         params=(),
         outputs={
             "main": OutputDecl(
@@ -116,7 +116,7 @@ ITEMS = (
         grade="三档",
         cost="<1ms",
         layer="l1",
-        sources=("messages", "report_facts"),
+        sources=("messages", "report_quality"),
         params=(),
         outputs={
             "main": OutputDecl(

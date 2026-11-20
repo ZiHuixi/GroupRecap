@@ -45,7 +45,7 @@ from .metric_relations import (
     relation_events,
     relation_summary,
 )
-from .metric_report import report_readings
+from .metric_report import quality_readings, report_readings
 from .metric_resources import link_types, media, sticker_spread, stickers
 from .metric_structure import activity_structure
 from dataclasses import dataclass
@@ -160,6 +160,7 @@ METRIC_EVALUATORS = MappingProxyType(
         "member.returns": member_returns,
         "member.summary": member_summary,
         "report.readings": report_readings,
+        "report.quality": quality_readings,
         "relation.archaeology": archaeology,
         "event.summary": event_summary,
         "event.newcomers": newcomers,

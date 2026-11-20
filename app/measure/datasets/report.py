@@ -16,7 +16,6 @@ from .frozen import freeze
 
 @dataclass(frozen=True, slots=True)
 class ReportDataset:
-    raw: object
     selected: object
     chat: object
     meta: object
@@ -25,14 +24,8 @@ class ReportDataset:
     source_bytes: int
 
     @classmethod
-    @spooled
     def build(cls, export, identity, messages, stats):
-        source = export.messages
         build = CURRENT_BUILD.get()
-        if build and isinstance(source, MessageSequence):
-            observations = _native_observations(source, build[0])
-        else:
-            observations = _raw_observations(source)
         if build and isinstance(messages, MessageSequence):
             selected = _native_selected(messages, identity, build[0])
         else:
@@ -67,7 +60,6 @@ class ReportDataset:
             no_identity=int(identity.no_identity_messages or 0),
         )
         return cls(
-            freeze(observations),
             freeze(selected),
             freeze(chat_data),
             freeze(meta_data),
@@ -75,6 +67,15 @@ class ReportDataset:
             freeze(stats.as_dict()),
             int(getattr(export, "source_bytes", 0) or 0),
         )
+
+
+@spooled
+def quality_observations(messages):
+    """Inspect the whole frozen export, independent of report filters."""
+    build = CURRENT_BUILD.get()
+    if build and isinstance(messages, MessageSequence):
+        return freeze(_native_observations(messages, build[0]))
+    return freeze(_raw_observations(messages))
 
 
 _MISSING_FIELDS = ("无 QQ 号", "无群名片", "无昵称", "无消息 ID", "无文本")
