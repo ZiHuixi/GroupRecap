@@ -10,6 +10,7 @@ import uuid
 
 import zstandard
 
+from ...infra.performance import span
 from ..artifacts import BodyPositions, CURRENT_BUILD, IndexedMapping
 from ..datasets.frozen import freeze
 from .matching import PhraseMatcher
@@ -428,80 +429,87 @@ def collect(docs, candidates):
                  for phrase, spans in positions.items()))
             return body
 
-        from .long_stage import LongDocuments
-        if isinstance(docs, LongDocuments) and docs.db is db:
-            db.execute('CREATE TEMP TABLE staged_hits(staged_body INTEGER PRIMARY KEY, body_id INTEGER)')
-            for index, (ident, text) in enumerate(docs.bodies()):
-                if index % 256 == 0 and store.should_stop():
-                    raise InterruptedError()
-                match = body_id(text)
-                if match is not None:
-                    db.execute('INSERT INTO staged_hits VALUES(?,?)', (ident, match))
+        with span('long', 'collect.match_bodies') as measurement:
+            measurement['candidates'] = len(names)
+            from .long_stage import LongDocuments
+            if isinstance(docs, LongDocuments) and docs.db is db:
+                db.execute('CREATE TEMP TABLE staged_hits(staged_body INTEGER PRIMARY KEY, body_id INTEGER)')
+                for index, (ident, text) in enumerate(docs.bodies()):
+                    if index % 256 == 0 and store.should_stop():
+                        raise InterruptedError()
+                    match = body_id(text)
+                    if match is not None:
+                        db.execute('INSERT INTO staged_hits VALUES(?,?)', (ident, match))
+                db.set_progress_handler(lambda: int(store.should_stop()), 10000)
+                try:
+                    db.execute('''INSERT INTO documents
+                        SELECT d.doc,d.sender,d.ts,b.length,b.norm,d.source,h.body_id
+                        FROM stage_docs d CROSS JOIN stage_bodies b ON b.id=d.body
+                        LEFT JOIN staged_hits h ON h.staged_body=b.id ORDER BY d.doc''')
+                except sqlite3.OperationalError:
+                    if store.should_stop():
+                        raise InterruptedError() from None
+                    raise
+                finally:
+                    db.set_progress_handler(None, 0)
+                db.execute('DROP TABLE staged_hits')
+                document_count = len(docs)
+            else:
+                pending = []
+                document_count = 0
+                total_label = f'/{len(docs):,}' if hasattr(docs, '__len__') else ''
+                for index, doc in enumerate(docs):
+                    if index % 100000 == 0:
+                        report(f'长梗：匹配候选原文，已处理 {index:,}{total_label} 条')
+                    pending.append((index, doc.sender, doc.ts, len(doc.norm), doc.norm, doc.source_index, body_id(doc.norm)))
+                    if len(pending) >= 4096:
+                        db.executemany('INSERT INTO documents VALUES(?,?,?,?,?,?,?)', pending)
+                        pending.clear()
+                        db.commit()
+                        store.check_space()
+                        if store.should_stop():
+                            raise InterruptedError()
+                    document_count += 1
+                db.executemany('INSERT INTO documents VALUES(?,?,?,?,?,?,?)', pending)
+            body_id.cache_clear()
+            measurement.update(documents=document_count)
+        report('长梗：汇总重复正文的成员与时间')
+        with span('long', 'collect.index_support') as measurement:
+            measurement['documents'] = document_count
             db.set_progress_handler(lambda: int(store.should_stop()), 10000)
             try:
-                db.execute('''INSERT INTO documents
-                    SELECT d.doc,d.sender,d.ts,b.length,b.norm,d.source,h.body_id
-                    FROM stage_docs d CROSS JOIN stage_bodies b ON b.id=d.body
-                    LEFT JOIN staged_hits h ON h.staged_body=b.id ORDER BY d.doc''')
+                db.executescript('''
+                    CREATE INDEX document_body ON documents(body_id,doc,ts) WHERE body_id IS NOT NULL;
+                    UPDATE bodies SET weight=(SELECT count(*) FROM documents d WHERE d.body_id=bodies.id);
+                    CREATE TABLE body_senders(body INTEGER,sender TEXT,weight INTEGER,first_doc INTEGER,
+                                              first_ts INTEGER,last_ts INTEGER,PRIMARY KEY(body,sender)) WITHOUT ROWID;
+                    INSERT INTO body_senders SELECT body_id,sender,count(*),min(doc),min(ts),max(ts)
+                        FROM documents WHERE body_id IS NOT NULL GROUP BY body_id,sender;
+                ''')
             except sqlite3.OperationalError:
                 if store.should_stop():
                     raise InterruptedError() from None
                 raise
             finally:
                 db.set_progress_handler(None, 0)
-            db.execute('DROP TABLE staged_hits')
-            document_count = len(docs)
-        else:
-            pending = []
-            document_count = 0
-            total_label = f'/{len(docs):,}' if hasattr(docs, '__len__') else ''
-            for index, doc in enumerate(docs):
-                if index % 100000 == 0:
-                    report(f'长梗：匹配候选原文，已处理 {index:,}{total_label} 条')
-                pending.append((index, doc.sender, doc.ts, len(doc.norm), doc.norm, doc.source_index, body_id(doc.norm)))
-                if len(pending) >= 4096:
-                    db.executemany('INSERT INTO documents VALUES(?,?,?,?,?,?,?)', pending)
-                    pending.clear()
-                    db.commit()
-                    store.check_space()
-                    if store.should_stop():
-                        raise InterruptedError()
-                document_count += 1
-            db.executemany('INSERT INTO documents VALUES(?,?,?,?,?,?,?)', pending)
-        body_id.cache_clear()
-        report('长梗：汇总重复正文的成员与时间')
-        db.set_progress_handler(lambda: int(store.should_stop()), 10000)
-        try:
-            db.executescript('''
-                CREATE INDEX document_body ON documents(body_id,doc,ts) WHERE body_id IS NOT NULL;
-                UPDATE bodies SET weight=(SELECT count(*) FROM documents d WHERE d.body_id=bodies.id);
-                CREATE TABLE body_senders(body INTEGER,sender TEXT,weight INTEGER,first_doc INTEGER,
-                                          first_ts INTEGER,last_ts INTEGER,PRIMARY KEY(body,sender)) WITHOUT ROWID;
-                INSERT INTO body_senders SELECT body_id,sender,count(*),min(doc),min(ts),max(ts)
-                    FROM documents WHERE body_id IS NOT NULL GROUP BY body_id,sender;
-            ''')
-        except sqlite3.OperationalError:
-            if store.should_stop():
-                raise InterruptedError() from None
-            raise
-        finally:
-            db.set_progress_handler(None, 0)
-        db.commit()
-        store.check_space()
+            db.commit()
+            store.check_space()
 
         entries = {}
-        for ordinal, (text, number) in enumerate(names.items()):
-            if ordinal % 128 == 0:
-                report(f'长梗：汇总候选证据 {ordinal:,}/{len(names):,}')
-                if store.should_stop():
-                    raise InterruptedError()
-            support = working_support(db, number, text, document_count)
-            if not shared:
-                positions = support['positions']
-                support['ts'] = list(support['ts'])
-                support['cover'] = list(support['cover'])
-                support['positions'] = store.positions(signature, positions.items())
-            entries[text] = freeze(support)
+        with span('long', 'collect.summarize_candidates') as measurement:
+            measurement['candidates'] = len(names)
+            for ordinal, (text, number) in enumerate(names.items()):
+                if ordinal % 128 == 0:
+                    report(f'长梗：汇总候选证据 {ordinal:,}/{len(names):,}')
+                    if store.should_stop():
+                        raise InterruptedError()
+                support = working_support(db, number, text, document_count)
+                if not shared:
+                    positions = support['positions']
+                    support['ts'] = list(support['ts'])
+                    support['cover'] = list(support['cover'])
+                    support['positions'] = store.positions(signature, positions.items())
+                entries[text] = freeze(support)
         return entries
 
 
