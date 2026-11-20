@@ -1,5 +1,5 @@
 """Disposable disk working sets for exact, untruncated phrase evidence."""
-from collections import Counter, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
 from collections.abc import Mapping,Sequence
@@ -554,10 +554,13 @@ def body_summary(db, text, spans_by_body):
 
 
 class Owners:
-    """Mutable occurrence ownership with bounded SQLite pages instead of N dicts."""
-    def __init__(self,db):
+    """Disk-backed ownership with a bounded cache of unchanged interval rows."""
+    def __init__(self, db, *, cache_bytes=16 * 1024**2):
         self.db = db
         self.pending = 0
+        self.cache = OrderedDict()
+        self.cache_bytes = 0
+        self.cache_limit = cache_bytes
         db.execute('CREATE TABLE owners(doc INTEGER,start INTEGER,end INTEGER,owner TEXT)')
         db.execute('CREATE INDEX owner_doc ON owners(doc)')
 
@@ -571,17 +574,42 @@ class Owners:
         from itertools import islice
         rows = iter(positions)
         while batch := list(islice(rows, 256)):
-            owners = defaultdict(list)
-            for index, start, end, owner in self.db.execute(
-                'SELECT doc,start,end,owner FROM owners WHERE doc IN (' + ','.join('?' for _ in batch) + ')',
-                [index for index, _spans, _weight in batch]):
-                owners[index].append((start, end, owner))
             if CURRENT_BUILD.get()[0].should_stop():
                 raise InterruptedError()
+            owners = {}
+            missing = {}
+            for index, _, _ in batch:
+                cached = self.cache.get(index)
+                if cached is None:
+                    missing.setdefault(index, [])
+                else:
+                    owners[index] = cached[0]
+                    self.cache.move_to_end(index)
+            if missing:
+                marks = ','.join('?' for _ in missing)
+                for index, start, end, owner in self.db.execute(
+                    f'SELECT doc,start,end,owner FROM owners WHERE doc IN ({marks})', tuple(missing)
+                ):
+                    missing[index].append((start, end, owner))
+                for index, intervals in missing.items():
+                    owners[index] = intervals = tuple(intervals)
+                    self._remember(index, intervals)
             for index, spans, weight in batch:
                 yield index, spans, weight, owners[index]
 
+    def _remember(self, index, intervals):
+        charge = 256 + sum(192 + 4 * len(owner) for _, _, owner in intervals)
+        if charge <= self.cache_limit:
+            while self.cache_bytes + charge > self.cache_limit:
+                _, (_, removed) = self.cache.popitem(last=False)
+                self.cache_bytes -= removed
+            self.cache[index] = intervals, charge
+            self.cache_bytes += charge
+
     def add(self,index,spans):
+        previous = self.cache.pop(index, None)
+        if previous is not None:
+            self.cache_bytes -= previous[1]
         self.db.executemany('INSERT INTO owners VALUES(?,?,?,?)',((index,*span) for span in spans))
         self.pending += 1
         if self.pending>=4096:
