@@ -9,7 +9,7 @@ import pickle
 
 import zstandard
 
-from ..artifacts import ArtifactPickler, CURRENT_BUILD, IndexedMapping
+from ..artifacts import BodyPositions, CURRENT_BUILD, IndexedMapping, _restore_proxy
 from ..datasets.frozen import freeze_pairs
 from ..datasets.source_documents import SourceDocuments, document_target, seal_database
 from ...infra.performance import span
@@ -270,28 +270,12 @@ class ShortEvidence:
         if workspace:
             workspace.db.execute('''CREATE TABLE short_hits(
                 owner TEXT,doc INTEGER,value BLOB,PRIMARY KEY(owner,doc)) WITHOUT ROWID''')
-            root = CURRENT_BUILD.get()[0].root
-            compressor = zstandard.ZstdCompressor(level=3, write_checksum=True)
-
-            def encode(matches):
-                buffer = BytesIO()
-                ArtifactPickler(buffer, root).dump(tuple(MappingProxyType(match_record(row)) for row in matches))
-                return compressor.compress(buffer.getvalue())
-
-            self.encode = encode
-            self.reuse = lru_cache(maxsize=4096)(encode)
-
     def add(self, owner, index, matches):
         if self.workspace is None:
             self.memory.setdefault(owner, {})[index] = [match_record(row) for row in matches]
             return
-        # Reuse exact spellings, contexts and original offsets; cap both key
-        # size and entry count so an unusual message cannot inflate the cache.
-        if len(matches) <= 8 and sum(len(text) + len(left) + len(right)
-                                      for text, _, _, left, right in matches) <= 256:
-            value = self.reuse(tuple(matches))
-        else:
-            value = self.encode(matches)
+        # Only the retained owners need full immutable evidence encoding.
+        value = pickle.dumps(matches, protocol=5)
         self.pending.append((owner, index, value))
         self.pending_bytes += 128 + 4 * len(owner) + len(value)
         if len(self.pending) >= 4096 or self.pending_bytes >= 2 * 1024**2:
@@ -323,50 +307,80 @@ class ShortEvidence:
                                for source in (source_index(index),)}
             return positions, source_docs
 
-        self.reuse.cache_clear()
         db = self.workspace.db
         store, signature = CURRENT_BUILD.get()
         target = document_target(store, signature)
         db.execute('CREATE TEMP TABLE kept_owners(owner TEXT PRIMARY KEY) WITHOUT ROWID')
         db.executemany('INSERT INTO kept_owners VALUES(?)', ((name,) for name in sorted(kept)))
         namespaces = []
-        with seal_database(db, store, target):
-            with span('short', 'seal_positions'):
-                db.execute('''CREATE TABLE sealed.positions(namespace INTEGER,position INTEGER CHECK(position>=0),
-                    value BLOB,PRIMARY KEY(namespace,position)) WITHOUT ROWID''')
-                db.execute('CREATE TABLE sealed.namespaces(namespace INTEGER PRIMARY KEY,length INTEGER)')
-                owners = db.execute('''SELECT owner FROM kept_owners k
-                    WHERE EXISTS (SELECT 1 FROM short_hits h WHERE h.owner=k.owner) ORDER BY owner''')
-                for namespace, (owner,) in enumerate(owners, 1):
+        compressor = zstandard.ZstdCompressor(level=3, write_checksum=True)
+
+        def encode(payload):
+            buffer = BytesIO()
+            matches = tuple(MappingProxyType(match_record(row)) for row in pickle.loads(payload))
+            pickler = pickle.Pickler(buffer, protocol=5)
+            pickler.dispatch_table = {MappingProxyType: lambda row: (_restore_proxy, (dict(row),))}
+            pickler.dump(matches)
+            return compressor.compress(buffer.getvalue())
+
+        cached_encode = lru_cache(maxsize=4096)(encode)
+        db.create_function('encode_short_hits', 1,
+                           lambda payload: cached_encode(payload) if len(payload) <= 1024 else encode(payload))
+        try:
+            with seal_database(db, store, target):
+                with span('short', 'seal_positions'):
+                    db.execute('CREATE TABLE sealed.namespaces(namespace INTEGER PRIMARY KEY,length INTEGER)')
                     if self.grouped:
-                        sql = '''SELECT ?,d.position,h.value FROM short_hits h
-                            CROSS JOIN lexical.documents d ON d.body=h.doc WHERE h.owner=? ORDER BY d.position'''
+                        db.execute('CREATE TABLE sealed.evidence_docs(position INTEGER PRIMARY KEY,body INTEGER)')
+                        db.execute("""CREATE TABLE sealed.body_hits(namespace INTEGER,body INTEGER,value BLOB,
+                            PRIMARY KEY(namespace,body)) WITHOUT ROWID""")
                     else:
-                        sql = '''SELECT ?,d.source,h.value FROM short_hits h
-                            CROSS JOIN short_documents d ON d.doc=h.doc WHERE h.owner=?'''
-                    count = db.execute('INSERT INTO sealed.positions ' + sql, (namespace, owner)).rowcount
-                    db.execute('INSERT INTO sealed.namespaces VALUES(?,?)', (namespace, count))
-                    namespaces.append((owner, namespace, count))
-            with span('short', 'seal_documents'):
-                db.execute('''CREATE TABLE sealed.documents(doc INTEGER PRIMARY KEY,
-                    message INTEGER,body TEXT,sender TEXT,ts INTEGER,linked INTEGER)''')
-                db.execute('CREATE TABLE sealed.info(key TEXT PRIMARY KEY,value INTEGER) WITHOUT ROWID')
-                if self.grouped:
-                    sql = '''SELECT d.doc-1,d.position,b.text,d.person,d.ts,d.link FROM lexical.documents d
-                        CROSS JOIN lexical.bodies b ON b.id=d.body WHERE d.body IN (
-                            SELECT DISTINCT h.doc FROM kept_owners k CROSS JOIN short_hits h ON h.owner=k.owner
-                        ) ORDER BY d.doc'''
-                else:
-                    sql = '''SELECT d.doc,d.source,d.body,d.sender,d.ts,d.linked FROM (
-                            SELECT DISTINCT h.doc FROM kept_owners k
-                            CROSS JOIN short_hits h ON h.owner=k.owner ORDER BY h.doc
-                        ) AS hits CROSS JOIN short_documents d ON d.doc=hits.doc'''
-                count = db.execute('INSERT INTO sealed.documents ' + sql).rowcount
-                db.execute('CREATE UNIQUE INDEX sealed.document_message ON documents(message)')
-                db.execute("INSERT INTO sealed.info VALUES('linked',1),('length',?)", (count,))
+                        db.execute('''CREATE TABLE sealed.positions(namespace INTEGER,position INTEGER CHECK(position>=0),
+                            value BLOB,PRIMARY KEY(namespace,position)) WITHOUT ROWID''')
+                    owners = db.execute("""SELECT owner FROM kept_owners k
+                        WHERE EXISTS (SELECT 1 FROM short_hits h WHERE h.owner=k.owner) ORDER BY owner""")
+                    for namespace, (owner,) in enumerate(owners, 1):
+                        if self.grouped:
+                            db.execute("""INSERT INTO sealed.body_hits
+                                SELECT ?,doc,encode_short_hits(value) FROM short_hits WHERE owner=?""",
+                                (namespace, owner))
+                            count = db.execute("""SELECT sum(b.n) FROM short_hits h
+                                CROSS JOIN lexical.bodies b ON b.id=h.doc WHERE h.owner=?""", (owner,)).fetchone()[0]
+                        else:
+                            count = db.execute("""INSERT INTO sealed.positions
+                                SELECT ?,d.source,encode_short_hits(h.value) FROM short_hits h
+                                CROSS JOIN short_documents d ON d.doc=h.doc WHERE h.owner=?""",
+                                (namespace, owner)).rowcount
+                        db.execute('INSERT INTO sealed.namespaces VALUES(?,?)', (namespace, count))
+                        namespaces.append((owner, namespace, count))
+                with span('short', 'seal_documents'):
+                    db.execute("""CREATE TABLE sealed.documents(doc INTEGER PRIMARY KEY,
+                        message INTEGER,body TEXT,sender TEXT,ts INTEGER,linked INTEGER)""")
+                    db.execute('CREATE TABLE sealed.info(key TEXT PRIMARY KEY,value INTEGER) WITHOUT ROWID')
+                    if self.grouped:
+                        db.execute('CREATE TEMP TABLE kept_bodies(body INTEGER PRIMARY KEY)')
+                        db.execute("""INSERT OR IGNORE INTO kept_bodies SELECT h.doc
+                            FROM kept_owners k CROSS JOIN short_hits h ON h.owner=k.owner""")
+                        db.execute("""INSERT INTO sealed.evidence_docs SELECT d.position,d.body
+                            FROM kept_bodies k CROSS JOIN lexical.documents d ON d.body=k.body""")
+                        sql = """SELECT d.doc-1,d.position,b.text,d.person,d.ts,d.link FROM lexical.documents d
+                            CROSS JOIN lexical.bodies b ON b.id=d.body
+                            WHERE d.body IN (SELECT body FROM kept_bodies) ORDER BY d.doc"""
+                    else:
+                        sql = """SELECT d.doc,d.source,d.body,d.sender,d.ts,d.linked FROM (
+                                SELECT DISTINCT h.doc FROM kept_owners k
+                                CROSS JOIN short_hits h ON h.owner=k.owner ORDER BY h.doc
+                            ) AS hits CROSS JOIN short_documents d ON d.doc=hits.doc"""
+                    count = db.execute('INSERT INTO sealed.documents ' + sql).rowcount
+                    db.execute('CREATE UNIQUE INDEX sealed.document_message ON documents(message)')
+                    db.execute("INSERT INTO sealed.info VALUES('linked',1),('length',?)", (count,))
+        finally:
+            db.create_function('encode_short_hits', 1, None)
+            cached_encode.cache_clear()
         stat = target.stat()
         revision = str(target.resolve()), stat.st_mtime_ns, stat.st_size
-        positions = freeze_pairs((owner, IndexedMapping(target, namespace,
+        mapping = BodyPositions if self.grouped else IndexedMapping
+        positions = freeze_pairs((owner, mapping(target, namespace,
                                  _known=((*revision, namespace), count))) for owner, namespace, count in namespaces)
         return positions, SourceDocuments(target)
 

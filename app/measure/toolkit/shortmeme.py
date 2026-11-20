@@ -343,33 +343,43 @@ def _neighbor_patterns(limit):
     return re.compile(chars + '$'), re.compile(chars)
 
 
-def _neighbor_chars(tokens, start, end, limit=4, *, junk=is_junk_token):
-    """Bounded literal neighbors, without crossing punctuation or removed gaps."""
-    left, right = "", ""
-    for index in range(start - 1, -1, -1):
-        token = tokens[index]
-        if junk(token):
-            break
-        left = token + left
-        if len(left) >= limit:
-            break
-    for index in range(end, len(tokens)):
-        token = tokens[index]
-        if junk(token):
-            break
-        right += token
-        if len(right) >= limit:
-            break
+def _neighbor_reader(tokens, limit, junk):
+    """Read bounded literal context once per edge on this token row."""
     left_pattern, right_pattern = _neighbor_patterns(limit)
-    left_match = left_pattern.search(left)
-    right_match = right_pattern.match(right)
-    return (left_match.group() if left_match else "",
-            right_match.group() if right_match else "")
+    left_cache, right_cache = {}, {}
+
+    def neighbors(start, end):
+        if start not in left_cache:
+            left = ""
+            for index in range(start - 1, -1, -1):
+                token = tokens[index]
+                if junk(token):
+                    break
+                left = token + left
+                if len(left) >= limit:
+                    break
+            match = left_pattern.search(left)
+            left_cache[start] = match.group() if match else ""
+        if end not in right_cache:
+            right = ""
+            for index in range(end, len(tokens)):
+                token = tokens[index]
+                if junk(token):
+                    break
+                right += token
+                if len(right) >= limit:
+                    break
+            match = right_pattern.match(right)
+            right_cache[end] = match.group() if match else ""
+        return left_cache[start], right_cache[end]
+
+    return neighbors
 
 
 def _boundary_rows(tokens, matcher, variant_owner):
     contexts = defaultdict(list)
     accepted = defaultdict(list)
+    neighbors = _neighbor_reader(tokens, 5, matcher.junk)
     for variant, _l, _r, _width, start, end in sorted(
             matcher(tokens, positions=True), key=lambda row: -row[3]):
         phrase = variant_owner[variant]
@@ -377,7 +387,7 @@ def _boundary_rows(tokens, matcher, variant_owner):
             continue
         accepted[phrase].append((start, end))
         # One extra character distinguishes complete edges from truncation.
-        left, right = _neighbor_chars(tokens, start, end, limit=5, junk=matcher.junk)
+        left, right = neighbors(start, end)
         contexts[phrase].append((left[::-1], right))
     result = []
     for phrase, rows in contexts.items():
@@ -571,6 +581,7 @@ def _expression_frames(tokens, opts, owners, completions, wanted=None, matcher=N
     out = []
     matches = (matcher(tokens, positions=True) if matcher is not None else
                _candidate_frames(tokens, opts.max_span_tokens, wanted, positions=True))
+    neighbors = _neighbor_reader(tokens, 4, matcher.junk if matcher is not None else is_junk_token)
     for phrase, left, right, _width, start, end in matches:
         low, high = offsets[start], offsets[end]
         if phrase in owners:
@@ -583,8 +594,7 @@ def _expression_frames(tokens, opts, owners, completions, wanted=None, matcher=N
                 continue
             completed_low, completed_high = low, high
             completed_left, completed_right = left, right
-            before, after = _neighbor_chars(tokens, start, end,
-                                           junk=matcher.junk if matcher is not None else is_junk_token)
+            before, after = neighbors(start, end)
             if not before.endswith(prefix) or not after.startswith(suffix):
                 continue
             completed_low -= len(prefix)
