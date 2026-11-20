@@ -129,3 +129,23 @@ def test_unclassified_settings_fail_closed_into_common_scope(export):
     initial = current._calculation_input()
     current.preprocessing.input_settings['futureSelectionRule'] = 'changed'
     assert current._calculation_input() != initial
+
+
+def test_original_quality_cache_survives_a_different_report_range(export, tmp_path):
+    from app.api.analysis import _corpus_session
+    from app.corpus.import_qce import import_qce
+
+    root = tmp_path / 'corpus'
+    imported = import_qce(root, export.source_path, 'quality-scope-cache')
+    reference = imported.meta.raw['dataset']
+    items = ['group.volume', 'qa.missingField']
+    initial = _corpus_session(root, reference, {})
+    before = initial.run('whole', item_ids=items)
+    narrowed = _corpus_session(root, reference, {'endMs': TS_2026_10_27_0600Z + 10 * 60000})
+    calls = observe(narrowed)
+    after = narrowed.run('narrow', item_ids=items)
+    assert all(row['status'] == 'ok' for row in after['results'].values()), narrowed.engine.errors
+    assert before['measures']['qa.missingField'] == after['measures']['qa.missingField']
+    assert before['measures']['group.volume'] != after['measures']['group.volume']
+    assert calls['report_quality'] == 0
+    assert calls['report_facts'] == 1
