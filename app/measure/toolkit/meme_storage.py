@@ -7,7 +7,8 @@ from functools import lru_cache, wraps
 import pickle
 import sqlite3
 import uuid
-from itertools import islice
+from itertools import groupby, islice
+from operator import itemgetter
 
 import zstandard
 
@@ -137,16 +138,16 @@ def seal_long_positions(docs, collected):
                 db.execute("""INSERT INTO sealed.evidence_docs
                     SELECT source,body_id FROM documents WHERE source IS NOT NULL AND body_id IS NOT NULL
                     ORDER BY source""")
-                db.execute("""CREATE TEMP TABLE evidence_counts AS
-                    SELECT body,count(*) AS n FROM sealed.evidence_docs GROUP BY body""")
+                db.execute('CREATE TEMP TABLE evidence_counts(body INTEGER PRIMARY KEY,n INTEGER NOT NULL)')
+                db.execute('INSERT INTO evidence_counts SELECT body,count(*) FROM sealed.evidence_docs GROUP BY body')
             for namespace, (text, entry) in enumerate(collected.items(), 1):
                 positions = entry['positions']
                 if isinstance(positions, WorkingPositions):
                     db.execute("""INSERT INTO sealed.body_hits
                         SELECT ?,body,encode_long_spans(spans) FROM hits WHERE candidate=?""",
                         (namespace, positions.candidate))
-                    count = db.execute("""SELECT coalesce(sum(c.n),0) FROM evidence_counts c
-                        CROSS JOIN sealed.body_hits h ON h.body=c.body AND h.namespace=?""",
+                    count = db.execute("""SELECT coalesce(sum(c.n),0) FROM sealed.body_hits h
+                        CROSS JOIN evidence_counts c ON c.body=h.body WHERE h.namespace=?""",
                         (namespace,)).fetchone()[0]
                     mapping = BodyPositions
                 else:
@@ -214,29 +215,66 @@ class EvidenceFacts:
         self.docs = docs
         self.db = body_db if body_db is not None else PHRASE_WORKSPACE.get()
         self.by_body = body_db is not None
+        self.body_cache = _BoundedEvidenceCache(8 * 1024**2) if self.by_body else None
+
+    def _body_rows(self, batch):
+        missing = []
+        for body, count in batch.items():
+            facts = self.body_cache.get(body)
+            if facts is None:
+                missing.append(body)
+            else:
+                yield (*facts, count)
+        if not missing:
+            return
+        marks = ','.join('?' for _ in missing)
+        rows = checked(self.db.execute(f"""SELECT body,sender,weight,first_ts,last_ts
+            FROM body_senders WHERE body IN ({marks}) ORDER BY body""", missing))
+        # A body can contribute to many absorbed candidates. Keep its
+        # immutable summary and materialize only one uncached body at a time.
+        for body, group in groupby(rows, itemgetter(0)):
+            people, size, first, last = set(), 0, None, None
+            charge, cacheable = 256, True
+            count = batch[body]
+            for _, sender, weight, low, high in group:
+                people.add(sender)
+                charge += 144 + (4 * len(sender) if sender is not None else 0)
+                size += weight
+                if first is None or low < first:
+                    first = low
+                if last is None or high > last:
+                    last = high
+                if charge > self.body_cache.limit:
+                    yield people, size, first, last, count
+                    people, size, first, last = set(), 0, None, None
+                    charge, cacheable = 256, False
+            if size:
+                facts = (people, size, first, last)
+                if cacheable:
+                    self.body_cache.put(body, facts, charge)
+                yield (*facts, count)
 
     def accumulate(self, summary, entries):
         def rows():
             if self.db is None:
                 for index, occurrences in entries:
                     doc = self.docs[index]
-                    yield doc.sender, 1, doc.ts, doc.ts, occurrences
+                    yield (doc.sender,), 1, doc.ts, doc.ts, occurrences
                 return
             source = iter(entries)
             while batch := dict(islice(source, 256)):
-                marks = ','.join('?' for _ in batch)
                 if self.by_body:
-                    sql = f"""SELECT body,sender,weight,first_ts,last_ts
-                        FROM body_senders WHERE body IN ({marks})"""
+                    yield from self._body_rows(batch)
                 else:
+                    marks = ','.join('?' for _ in batch)
                     sql = f'SELECT doc,sender,1,ts,ts FROM documents WHERE doc IN ({marks})'
-                for index, sender, weight, first, last in checked(self.db.execute(sql, tuple(batch))):
-                    yield sender, weight, first, last, batch[index]
+                    for index, sender, weight, first, last in checked(self.db.execute(sql, tuple(batch))):
+                        yield (sender,), weight, first, last, batch[index]
 
         senders = summary.senders
         total, occurrences, first, last = summary.count, summary.occurrences, summary.first, summary.last
-        for sender, weight, low, high, count in rows():
-            senders.add(sender)
+        for people, weight, low, high, count in rows():
+            senders.update(people)
             total += weight
             occurrences += weight * count
             if first is None or low < first:
@@ -487,8 +525,10 @@ def collect(docs, candidates, *, defer_senders=False):
                               PRIMARY KEY(candidate,body)) WITHOUT ROWID;
         ''')
 
-        @lru_cache(maxsize=32768)
-        def body_id(text, /):
+        matched_bodies = body_candidate_pairs = 0
+
+        def match_body(text, *, unique=False):
+            nonlocal matched_bodies, body_candidate_pairs
             positions = defaultdict(list)
             for phrase, start, end in matcher.spans(text):
                 positions[phrase].append((start, end))
@@ -496,13 +536,16 @@ def collect(docs, candidates, *, defer_senders=False):
             # in documents, but need no candidate index or support rows.
             if not positions:
                 return None
-            row = db.execute('SELECT id FROM bodies WHERE body=?', (text,)).fetchone()
-            if row is not None:
-                return row[0]
+            if not unique:
+                row = db.execute('SELECT id FROM bodies WHERE body=?', (text,)).fetchone()
+                if row is not None:
+                    return row[0]
             body = db.execute('INSERT INTO bodies(body) VALUES(?)', (text,)).lastrowid
             db.executemany('INSERT INTO hits VALUES(?,?,?,?)',
                 ((names[phrase], body, pickle.dumps(spans, protocol=5), len(spans))
                  for phrase, spans in positions.items()))
+            matched_bodies += 1
+            body_candidate_pairs += len(positions)
             return body
 
         with span('long', 'collect.match_bodies') as measurement:
@@ -513,7 +556,9 @@ def collect(docs, candidates, *, defer_senders=False):
                 for index, (ident, text) in enumerate(docs.bodies()):
                     if index % 256 == 0 and store.should_stop():
                         raise InterruptedError()
-                    match = body_id(text)
+                    if index % 4096 == 0:
+                        store.check_space()
+                    match = match_body(text, unique=True)
                     if match is not None:
                         db.execute('INSERT INTO staged_hits VALUES(?,?)', (ident, match))
                 db.set_progress_handler(lambda: int(store.should_stop()), 10000)
@@ -531,13 +576,18 @@ def collect(docs, candidates, *, defer_senders=False):
                 db.execute('DROP TABLE staged_hits')
                 document_count = len(docs)
             else:
+                cache = _BoundedEvidenceCache(12 * 1024**2)
                 pending = []
                 document_count = 0
                 total_label = f'/{len(docs):,}' if hasattr(docs, '__len__') else ''
                 for index, doc in enumerate(docs):
                     if index % 100000 == 0:
                         report(f'长梗：匹配候选原文，已处理 {index:,}{total_label} 条')
-                    pending.append((index, doc.sender, doc.ts, len(doc.norm), doc.norm, doc.source_index, body_id(doc.norm)))
+                    ident = cache.get(doc.norm)
+                    if ident is None:
+                        ident = match_body(doc.norm) or 0
+                        cache.put(doc.norm, ident, 256 + 4 * len(doc.norm))
+                    pending.append((index, doc.sender, doc.ts, len(doc.norm), doc.norm, doc.source_index, ident or None))
                     if len(pending) >= 4096:
                         db.executemany('INSERT INTO documents VALUES(?,?,?,?,?,?,?)', pending)
                         pending.clear()
@@ -547,8 +597,8 @@ def collect(docs, candidates, *, defer_senders=False):
                             raise InterruptedError()
                     document_count += 1
                 db.executemany('INSERT INTO documents VALUES(?,?,?,?,?,?,?)', pending)
-            body_id.cache_clear()
-            measurement.update(documents=document_count)
+            measurement.update(documents=document_count, matchedBodies=matched_bodies,
+                               bodyCandidatePairs=body_candidate_pairs)
         report('长梗：汇总重复正文的成员与时间')
         with span('long', 'collect.index_support') as measurement:
             measurement['documents'] = document_count

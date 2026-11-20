@@ -730,14 +730,16 @@ def _support_from_positions(docs, text, positions):
         sender_counts=sender_counts,ts=stamps,docHits=len(positions),cover=covers,positions=positions)
 
 
-@timed('long', 'ownership')
 def _expression_ownership(docs, collected, opt, family_documents, family_candidates):
     from ..artifacts import CURRENT_BUILD
-    if CURRENT_BUILD.get():
-        from .meme_storage import Owners,collection_database
-        with collection_database() as db:
-            return _expression_ownership_impl(docs,collected,opt,family_documents,family_candidates,Owners(db))
-    return _expression_ownership_impl(docs,collected,opt,family_documents,family_candidates,defaultdict(list))
+    with span('long', 'ownership') as timing:
+        if CURRENT_BUILD.get():
+            from .meme_storage import Owners,collection_database
+            with collection_database() as db:
+                return _expression_ownership_impl(
+                    docs, collected, opt, family_documents, family_candidates, Owners(db), timing)
+        return _expression_ownership_impl(
+            docs, collected, opt, family_documents, family_candidates, defaultdict(list), timing)
 
 
 _MAX_PENDING_ABSORBED_PAIRS = 16_384
@@ -771,7 +773,7 @@ class _ResidualSpans:
                     yield index, remaining
 
 
-def _expression_ownership_impl(docs, collected, opt, family_documents, family_candidates, owners):
+def _expression_ownership_impl(docs, collected, opt, family_documents, family_candidates, owners, timing):
     """Let complete expressions own only the occurrences they actually cover.
 
     Longest supported expressions are admitted first. One containing owner
@@ -793,6 +795,12 @@ def _expression_ownership_impl(docs, collected, opt, family_documents, family_ca
     # use message ordinals; retain the per-message path whenever they seed us.
     grouped = not family_candidates and bool(collected) and isinstance(
         next(iter(collected.values()))['positions'], WorkingPositions)
+    timing.update(candidates=len(collected), familyCandidates=len(family_candidates), groupedByBody=grouped,
+                  positionGroupsScanned=0, candidatesBypassed=0)
+    # A retained literal can only cover another literal it contains. A
+    # family owner has per-document spans, so it needs the general path.
+    owner_matcher = PhraseMatcher(collected) if grouped else None
+    possibly_covered = set()
     facts = EvidenceFacts(docs, body_db=next(iter(collected.values()))['positions'].db if grouped else None)
     def own(index, spans):
         if hasattr(owners,'add'):
@@ -832,34 +840,42 @@ def _expression_ownership_impl(docs, collected, opt, family_documents, family_ca
                 facts.accumulate(covered[owner], counts.items())
             pending.clear()
 
-        for checked, (index, spans, weight, existing) in enumerate(ownership_rows(), 1):
-            if checked % 100000 == 0:
-                report(f'长梗：归属候选 {ordinal+1:,}/{len(collected):,}，已检查 {checked:,} 条证据')
-            if not existing:
-                independent_count += weight
-                continue
-            independent = []
-            for start, end in spans:
-                covering = existing.matching(start, end)
-                if covering:
-                    for owner in covering:
-                        counts = pending[owner]
-                        prior = counts.get(index, 0)
-                        if not prior:
-                            pending_pairs += 1
-                        counts[index] = prior + 1
-                else:
-                    independent.append((start, end))
-            if independent:
-                independent_count += weight
-            if len(independent) != len(spans):
-                residual.record(index, independent)
-            # Flush between documents so each owner counts a document once,
-            # even when multiple occurrences are covered by that owner.
-            if pending_pairs >= _MAX_PENDING_ABSORBED_PAIRS:
-                flush()
-                pending_pairs = 0
-        flush()
+        if owner_matcher is not None and text not in possibly_covered:
+            independent_count = len(original)
+            timing['candidatesBypassed'] += 1
+        else:
+            possibly_covered.discard(text)
+            checked = 0
+            for checked, (index, spans, weight, existing) in enumerate(ownership_rows(), 1):
+                if checked % 100000 == 0:
+                    timing['positionGroupsScanned'] += 100000
+                    report(f'长梗：归属候选 {ordinal+1:,}/{len(collected):,}，已检查 {checked:,} 条证据')
+                if not existing:
+                    independent_count += weight
+                    continue
+                independent = []
+                for start, end in spans:
+                    covering = existing.matching(start, end)
+                    if covering:
+                        for owner in covering:
+                            counts = pending[owner]
+                            prior = counts.get(index, 0)
+                            if not prior:
+                                pending_pairs += 1
+                            counts[index] = prior + 1
+                    else:
+                        independent.append((start, end))
+                if independent:
+                    independent_count += weight
+                if len(independent) != len(spans):
+                    residual.record(index, independent)
+                # Flush between documents so each owner counts a document once,
+                # even when multiple occurrences are covered by that owner.
+                if pending_pairs >= _MAX_PENDING_ABSORBED_PAIRS:
+                    flush()
+                    pending_pairs = 0
+            timing['positionGroupsScanned'] += checked % 100000
+            flush()
         dominant = max((row.count for row in covered.values()), default=0)
         shared_trunk = len(covered) > 1 and dominant < .9 * len(original)
         if (len(original) if shared_trunk else independent_count) >= opt.min_count:
@@ -882,8 +898,12 @@ def _expression_ownership_impl(docs, collected, opt, family_documents, family_ca
             support["shared_trunk"] = shared_trunk
             from ..artifacts import CURRENT_BUILD
             retained[text] = freeze(support) if CURRENT_BUILD.get() else support
-            for index, spans in admitted:
-                own(index,((start, end, text) for start, end in spans))
+            children = owner_matcher.matches(text) - {text} if owner_matcher is not None else None
+            if children is None or children:
+                for index, spans in admitted:
+                    own(index,((start, end, text) for start, end in spans))
+            if children:
+                possibly_covered.update(children)
         for owner, summary in covered.items():
             absorbed[owner].append(summary.as_dict(text))
     return retained, absorbed
