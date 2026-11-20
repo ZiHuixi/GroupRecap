@@ -74,36 +74,20 @@ def test_full_private_phrase_evidence_matches_memory_and_restart(tmp_path, minim
     close_readers()
 
 
-def test_owner_reads_are_batched_and_preserve_input_order(tmp_path):
-    store = ArtifactStore(tmp_path)
-    token = CURRENT_BUILD.set((store, 'owner-batches'))
+def test_indexed_ownership_keeps_overlapping_intervals_distinct(tmp_path):
+    token = CURRENT_BUILD.set((ArtifactStore(tmp_path), 'indexed-owners'))
     try:
         with working_database() as db:
             owners = Owners(db)
-            for n in range(600):
-                owners.add(n, [(1, 4, 'owner')])
-            statements = []
-            db.set_trace_callback(statements.append)
-            positions = {n: [(1, 2), (2, 3)] for n in range(599, -1, -1)}
-            def read():
-                return [(index, spans, coverage.intervals) for index, spans, _, coverage in
-                        owners.weighted_rows((index, spans, 1) for index, spans in positions.items())]
-
-            actual = read()
-            assert [row[0] for row in actual] == list(positions)
-            assert all(row[2] == ((1, 4, 'owner'),) for row in actual)
-            assert len([s for s in statements if s.startswith('SELECT')]) == 3
-            statements.clear()
-            assert read() == actual
-            assert not statements
-
-            owners.add(300, [(0, 5, 'new owner')])
-            statements.clear()
-            updated = read()
-            assert len([s for s in statements if s.startswith('SELECT')]) == 1
-            assert updated[299] == (300, positions[300], ((1, 4, 'owner'), (0, 5, 'new owner')))
-            assert updated[:299] == actual[:299]
-            assert updated[300:] == actual[300:]
+            owners.add(1, [(0, 4, 'a'), (3, 7, 'b'), (0, 5, 'a'), (0, 5, 'a')])
+            owners.add(2, [(0, 8, 'elsewhere')])
+            _, _, _, coverage = next(owners.weighted_rows([(1, [(0, 5)], 1)]))
+            assert set(coverage.matching(3, 4)) == {'a', 'b'}
+            assert coverage.matching(0, 5) == ('a',)
+            assert not coverage.covers(0, 6)
+            assert not coverage.matching(0, 6)
+            owners.add(1, [(0, 6, 'new')])
+            assert coverage.matching(0, 6) == ('new',)
     finally:
         CURRENT_BUILD.reset(token)
 
@@ -124,7 +108,7 @@ def test_phrase_workspace_is_closed_and_reset_on_failure(tmp_path):
         CURRENT_BUILD.reset(token)
 
 
-@pytest.mark.parametrize('seed_family', [False, True])
+@pytest.mark.parametrize('seed_family', ['none', 'partial', 'whole_body'])
 @pytest.mark.parametrize('replay', [False, True])
 def test_body_ownership_matches_independent_message_evidence(tmp_path, monkeypatch, seed_family, replay):
     core, partial = '星光格外明亮', '星光格外明'
@@ -133,14 +117,17 @@ def test_body_ownership_matches_independent_message_evidence(tmp_path, monkeypat
     texts = [left, right, mixed, left, right, mixed, right, left] * 30
     docs = [_Doc(text, str(index % 17), (index * 37) % 89, index * 3)
             for index, text in enumerate(texts)]
-    families = [dict(id='family', _memberEvidence={left: [dict(message=0, spans=[(0, len(left))])]})] if seed_family else []
+    seeded = [0] if seed_family == 'partial' else (
+        [index for index, text in enumerate(texts) if text == left] if seed_family == 'whole_body' else [])
+    families = [dict(id='family', _memberEvidence={left: [dict(message=index, spans=[(0, len(left))])
+                                                        for index in seeded]})] if seeded else []
     candidates = [core, partial, left, right, mixed[:2], '旁白' + core]
 
     def calculate():
         original = _collect(docs, candidates)
         retained, absorbed = _expression_ownership(
-            docs, original, MemeOptions(), families, {'family': True} if seed_family else {})
-        assert len(retained[left]['positions']) == texts.count(left) + texts.count(mixed) - int(seed_family)
+            docs, original, MemeOptions(), families, {'family': True} if seeded else {})
+        assert len(retained[left]['positions']) == texts.count(left) + texts.count(mixed) - len(seeded)
         groups = _shared_expression_groups(docs, original, retained, absorbed)
         sender_order = {text: tuple(entry['sender_counts']) for text, entry in retained.items()}
         return plain(retained), plain(absorbed), groups, sender_order
@@ -265,7 +252,7 @@ def test_owner_batch_read_observes_cancellation_and_cleans_up(tmp_path):
         rows = owners.weighted_rows((n, [(0, 3)], 1) for n in range(600))
         index, spans, weight, coverage = next(rows)
         assert (index, spans, weight) == (0, [(0, 3)], 1)
-        assert not coverage
+        assert not coverage.covers(0, 3)
         cancelled = True
         list(rows)
     try:

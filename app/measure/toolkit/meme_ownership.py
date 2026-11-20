@@ -3,6 +3,22 @@
 from bisect import bisect_right
 
 
+class LiteralCoverage:
+    """Containment by the sorted, equal-length occurrences of one literal."""
+    __slots__ = ('owner', 'spans')
+
+    def __init__(self, owner, spans):
+        self.owner = (owner,)
+        self.spans = spans
+
+    def matching(self, start, end):
+        return self.owner if self.covers(start, end) else ()
+
+    def covers(self, start, end):
+        index = bisect_right(self.spans, (start, float('inf'))) - 1
+        return index >= 0 and end <= self.spans[index][1]
+
+
 class SpanEnvelope:
     """Answer boolean containment using only the undominated intervals."""
     __slots__ = ('starts', 'ends')

@@ -789,41 +789,63 @@ def _expression_ownership_impl(docs, collected, opt, family_documents, family_ca
     from .meme_ownership import EMPTY_COVERAGE, OwnerCoverage
     from .meme_storage import EvidenceFacts, EvidenceSummary, WorkingPositions, working_support
 
-    # Without family owners, the initial state is identical for every message
-    # of a body. Each candidate makes one global admission decision, so equal
-    # states remain equal through all subsequent candidates. Family records
-    # use message ordinals; retain the per-message path whenever they seed us.
-    grouped = not family_candidates and bool(collected) and isinstance(
-        next(iter(collected.values()))['positions'], WorkingPositions)
-    timing.update(candidates=len(collected), familyCandidates=len(family_candidates), groupedByBody=grouped,
-                  positionGroupsScanned=0, candidatesBypassed=0)
-    # A retained literal can only cover another literal it contains. A
-    # family owner has per-document spans, so it needs the general path.
+    # A global admission decision preserves equal ownership states. Verify
+    # that family seeds do not distinguish messages of the same body first.
+    grouped = bool(collected) and isinstance(next(iter(collected.values()))['positions'], WorkingPositions)
     owner_matcher = PhraseMatcher(collected) if grouped else None
-    possibly_covered = set()
+    possible_owners = {}
+
+    def seeds():
+        for family in family_documents:
+            if family['id'] not in family_candidates:
+                continue
+            for records in family['_memberEvidence'].values():
+                for record in records:
+                    for start, end in record['spans']:
+                        yield record['message'], start, end, family['id']
+
+    with span('long', 'ownership.initialize') as initialization:
+        if grouped and family_candidates:
+            grouped = owners.group_family_seeds(seeds(), owner_matcher, possible_owners)
+            if not grouped:
+                owner_matcher = None
+        initialization.update(familyCandidates=len(family_candidates), groupedByBody=grouped)
+    timing.update(candidates=len(collected), familyCandidates=len(family_candidates), groupedByBody=grouped,
+                  positionGroupsScanned=0, candidatesBypassed=0, singleOwnerCandidates=0,
+                  ownerBodyPairs=0, retainedCandidates=0)
     facts = EvidenceFacts(docs, body_db=next(iter(collected.values()))['positions'].db if grouped else None)
+
     def own(index, spans):
-        if hasattr(owners,'add'):
-            owners.add(index,spans)
+        if hasattr(owners, 'add'):
+            owners.add(index, spans)
         else:
             owners[index].extend(spans)
-    for family in family_documents:
-        if family["id"] not in family_candidates:
-            continue
-        for records in family["_memberEvidence"].values():
-            for record in records:
-                for start, end in record["spans"]:
-                    own(record["message"],[(start, end, family["id"])])
+
+    if not grouped:
+        for message, start, end, owner in seeds():
+            own(message, [(start, end, owner)])
     retained, absorbed = {}, defaultdict(list)
     for ordinal, text in enumerate(sorted(collected, key=lambda value: (-len(value), value))):
         if ordinal % 128 == 0:
             report(f'长梗：判定表达归属 {ordinal:,}/{len(collected):,}')
+            if hasattr(owners, 'db'):
+                from ..artifacts import CURRENT_BUILD
+                if CURRENT_BUILD.get()[0].should_stop():
+                    raise InterruptedError()
+            if ordinal and ordinal % 1024 == 0:
+                with span('long', 'ownership.progress') as progress:
+                    progress.update(timing, processedCandidates=ordinal)
         original_entry = collected[text]
         original = original_entry['positions']
         def items():
             return ((index, spans) for index, spans, _ in original.bodies()) if grouped else original.items()
 
+        may_have_owners = owner_matcher is None or text in possible_owners
+        single_owner = possible_owners.pop(text, None)
+
         def ownership_rows():
+            if single_owner is not None:
+                return original.bodies_shared_with(single_owner)
             if grouped:
                 return owners.weighted_rows(original.bodies())
             if hasattr(owners, 'weighted_rows'):
@@ -833,25 +855,25 @@ def _expression_ownership_impl(docs, collected, opt, family_documents, family_ca
 
         residual = _ResidualSpans()
         covered, pending = defaultdict(EvidenceSummary), defaultdict(dict)
-        independent_count = pending_pairs = 0
+        independent_count, pending_pairs = len(original), 0
 
         def flush():
+            timing['ownerBodyPairs'] += pending_pairs
             for owner, counts in pending.items():
                 facts.accumulate(covered[owner], counts.items())
             pending.clear()
 
-        if owner_matcher is not None and text not in possibly_covered:
-            independent_count = len(original)
+        if not may_have_owners:
             timing['candidatesBypassed'] += 1
         else:
-            possibly_covered.discard(text)
+            if single_owner is not None:
+                timing['singleOwnerCandidates'] += 1
             checked = 0
             for checked, (index, spans, weight, existing) in enumerate(ownership_rows(), 1):
                 if checked % 100000 == 0:
                     timing['positionGroupsScanned'] += 100000
                     report(f'长梗：归属候选 {ordinal+1:,}/{len(collected):,}，已检查 {checked:,} 条证据')
                 if not existing:
-                    independent_count += weight
                     continue
                 independent = []
                 for start, end in spans:
@@ -865,8 +887,8 @@ def _expression_ownership_impl(docs, collected, opt, family_documents, family_ca
                             counts[index] = prior + 1
                     else:
                         independent.append((start, end))
-                if independent:
-                    independent_count += weight
+                if not independent:
+                    independent_count -= weight
                 if len(independent) != len(spans):
                     residual.record(index, independent)
                 # Flush between documents so each owner counts a document once,
@@ -898,12 +920,14 @@ def _expression_ownership_impl(docs, collected, opt, family_documents, family_ca
             support["shared_trunk"] = shared_trunk
             from ..artifacts import CURRENT_BUILD
             retained[text] = freeze(support) if CURRENT_BUILD.get() else support
+            timing['retainedCandidates'] += 1
             children = owner_matcher.matches(text) - {text} if owner_matcher is not None else None
             if children is None or children:
                 for index, spans in admitted:
                     own(index,((start, end, text) for start, end in spans))
             if children:
-                possibly_covered.update(children)
+                for child in children:
+                    possible_owners[child] = None if child in possible_owners else support['positions']
         for owner, summary in covered.items():
             absorbed[owner].append(summary.as_dict(text))
     return retained, absorbed

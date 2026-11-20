@@ -16,7 +16,7 @@ from ...infra.performance import span
 from ..artifacts import BodyPositions, CURRENT_BUILD, IndexedMapping
 from ..datasets.frozen import freeze
 from .matching import PhraseMatcher
-from .meme_ownership import EMPTY_COVERAGE, OwnerCoverage
+from .meme_ownership import LiteralCoverage
 
 SHORT_WORKSPACE = ContextVar('short_mining_workspace',default=None)
 PHRASE_WORKSPACE = ContextVar('phrase_working_facts', default=None)
@@ -348,7 +348,8 @@ class WorkingPositions(Mapping):
     Final source evidence is explicitly sealed by freeze_positions before the
     working database closes; intermediate support need not be recompressed.
     """
-    def __init__(self, db, candidate, text, length, document_count):
+    def __init__(self, db, candidate, text, length, document_count, body_count):
+        self.body_count = body_count
         self.db, self.candidate, self.text = db, candidate, text
         self.length, self.document_count = length, document_count
 
@@ -389,6 +390,16 @@ class WorkingPositions(Mapping):
             'SELECT h.body,h.spans,b.weight FROM hits h CROSS JOIN bodies b ON b.id=h.body'
             ' WHERE h.candidate=? ORDER BY h.body',
             (self.candidate,))))
+
+    def bodies_shared_with(self, owner):
+        first, second = (owner, self) if owner.body_count <= self.body_count else (self, owner)
+        candidate_spans, owner_spans = ('y.spans', 'x.spans') if first is owner else ('x.spans', 'y.spans')
+        rows = self.db.execute(f'''SELECT x.body,{candidate_spans},b.weight,{owner_spans} FROM hits x
+            CROSS JOIN hits y ON y.candidate=? AND y.body=x.body
+            CROSS JOIN bodies b ON b.id=x.body WHERE x.candidate=? ORDER BY x.body''',
+            (second.candidate, first.candidate))
+        return ((body, decode_spans(payload), weight, LiteralCoverage(owner.text, decode_spans(covers)))
+                for body, payload, weight, covers in checked(rows))
 
     def __len__(self):
         return self.length
@@ -517,6 +528,8 @@ def collect(docs, candidates, *, defer_senders=False):
     matcher = PhraseMatcher(candidates)
     shared = PHRASE_WORKSPACE.get() is not None
     with collection_database() as db:
+        from .long_stage import LongDocuments
+        staged = isinstance(docs, LongDocuments) and docs.db is db
         db.executescript('''
             CREATE TABLE bodies(id INTEGER PRIMARY KEY, body TEXT UNIQUE, weight INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE documents(doc INTEGER PRIMARY KEY,sender TEXT,ts INTEGER,length INTEGER,
@@ -526,9 +539,19 @@ def collect(docs, candidates, *, defer_senders=False):
         ''')
 
         matched_bodies = body_candidate_pairs = 0
+        support_counts = [[0, 0, 0] for _ in names] if staged else None
+        pending_hits, pending_bytes = [], 0
 
-        def match_body(text, *, unique=False):
-            nonlocal matched_bodies, body_candidate_pairs
+        def flush_hits():
+            nonlocal pending_bytes
+            pending_hits.sort(key=itemgetter(0))
+            db.executemany('INSERT INTO hits VALUES(?,?,?,?)', pending_hits)
+            pending_hits.clear()
+            pending_bytes = 0
+            store.check_space()
+
+        def match_body(text, weight=None):
+            nonlocal matched_bodies, body_candidate_pairs, pending_bytes
             positions = defaultdict(list)
             for phrase, start, end in matcher.spans(text):
                 positions[phrase].append((start, end))
@@ -536,31 +559,45 @@ def collect(docs, candidates, *, defer_senders=False):
             # in documents, but need no candidate index or support rows.
             if not positions:
                 return None
-            if not unique:
+            if weight is None:
                 row = db.execute('SELECT id FROM bodies WHERE body=?', (text,)).fetchone()
                 if row is not None:
                     return row[0]
-            body = db.execute('INSERT INTO bodies(body) VALUES(?)', (text,)).lastrowid
-            db.executemany('INSERT INTO hits VALUES(?,?,?,?)',
-                ((names[phrase], body, pickle.dumps(spans, protocol=5), len(spans))
-                 for phrase, spans in positions.items()))
+            body = db.execute('INSERT INTO bodies(body,weight) VALUES(?,?)', (text, weight or 0)).lastrowid
+            if weight is None:
+                db.executemany('INSERT INTO hits VALUES(?,?,?,?)',
+                    ((names[phrase], body, pickle.dumps(spans, protocol=5), len(spans))
+                     for phrase, spans in positions.items()))
+            else:
+                for phrase, spans in positions.items():
+                    candidate = names[phrase]
+                    count = len(spans)
+                    support_counts[candidate][0] += weight
+                    support_counts[candidate][1] += count * weight
+                    support_counts[candidate][2] += 1
+                    payload = pickle.dumps(spans, protocol=5)
+                    pending_hits.append((candidate, body, payload, count))
+                    pending_bytes += 224 + len(payload)
+                if pending_bytes >= 12 * 1024**2:
+                    flush_hits()
             matched_bodies += 1
             body_candidate_pairs += len(positions)
             return body
 
         with span('long', 'collect.match_bodies') as measurement:
             measurement['candidates'] = len(names)
-            from .long_stage import LongDocuments
-            if isinstance(docs, LongDocuments) and docs.db is db:
+            if staged:
                 db.execute('CREATE TEMP TABLE staged_hits(staged_body INTEGER PRIMARY KEY, body_id INTEGER)')
-                for index, (ident, text) in enumerate(docs.bodies()):
+                for index, (ident, text, weight) in enumerate(docs.weighted_bodies()):
                     if index % 256 == 0 and store.should_stop():
                         raise InterruptedError()
                     if index % 4096 == 0:
                         store.check_space()
-                    match = match_body(text, unique=True)
+                    match = match_body(text, weight)
                     if match is not None:
                         db.execute('INSERT INTO staged_hits VALUES(?,?)', (ident, match))
+                if pending_hits:
+                    flush_hits()
                 db.set_progress_handler(lambda: int(store.should_stop()), 10000)
                 try:
                     db.execute('''INSERT INTO documents
@@ -606,12 +643,13 @@ def collect(docs, candidates, *, defer_senders=False):
             try:
                 db.executescript('''
                     CREATE INDEX document_body ON documents(body_id,doc,ts) WHERE body_id IS NOT NULL;
-                    UPDATE bodies SET weight=(SELECT count(*) FROM documents d WHERE d.body_id=bodies.id);
                     CREATE TABLE body_senders(body INTEGER,sender TEXT,weight INTEGER,first_doc INTEGER,
                                               first_ts INTEGER,last_ts INTEGER,PRIMARY KEY(body,sender)) WITHOUT ROWID;
                     INSERT INTO body_senders SELECT body_id,sender,count(*),min(doc),min(ts),max(ts)
                         FROM documents WHERE body_id IS NOT NULL GROUP BY body_id,sender;
                 ''')
+                if not staged:
+                    db.execute('UPDATE bodies SET weight=(SELECT count(*) FROM documents d WHERE d.body_id=bodies.id)')
             except sqlite3.OperationalError:
                 if store.should_stop():
                     raise InterruptedError() from None
@@ -630,7 +668,8 @@ def collect(docs, candidates, *, defer_senders=False):
                     if store.should_stop():
                         raise InterruptedError()
                 support = working_support(db, number, text, document_count,
-                                          defer_senders=shared and defer_senders)
+                                          defer_senders=shared and defer_senders,
+                                          counts=support_counts[number] if staged else None)
                 if not shared:
                     positions = support['positions']
                     support['ts'] = list(support['ts'])
@@ -640,10 +679,12 @@ def collect(docs, candidates, *, defer_senders=False):
         return entries
 
 
-def working_support(db, number, text, document_count, *, defer_senders=False):
-    count, occurrences = db.execute('''SELECT coalesce(sum(b.weight),0), coalesce(sum(b.weight*h.occurrences),0)
-        FROM hits h JOIN bodies b ON b.id=h.body WHERE h.candidate=?''', (number,)).fetchone()
-    positions = WorkingPositions(db, number, text, count, document_count)
+def working_support(db, number, text, document_count, *, defer_senders=False, counts=None):
+    if counts is None:
+        counts = db.execute('''SELECT coalesce(sum(b.weight),0), coalesce(sum(b.weight*h.occurrences),0),count(*)
+            FROM hits h JOIN bodies b ON b.id=h.body WHERE h.candidate=?''', (number,)).fetchone()
+    count, occurrences, body_count = counts
+    positions = WorkingPositions(db, number, text, count, document_count, body_count)
     support = dict(n=count, occurrences=occurrences, ts=WorkingSupportColumn(positions), docHits=count,
                    cover=WorkingSupportColumn(positions, coverage=True), positions=positions)
     if not defer_senders:
@@ -660,44 +701,65 @@ def working_sender_support(positions):
     return dict(senders=set(sender_counts), sender_counts=sender_counts)
 
 
+class _IndexedOwnerCoverage:
+    __slots__ = ('db', 'body')
+
+    def __init__(self, db, body):
+        self.db, self.body = db, body
+
+    def matching(self, start, end):
+        rows = self.db.execute('SELECT DISTINCT owner FROM owners WHERE doc=? AND end>=? AND start<=?',
+                               (self.body, end, start))
+        return tuple(owner for owner, in rows)
+
+    def covers(self, start, end):
+        return self.db.execute('SELECT 1 FROM owners WHERE doc=? AND end>=? AND start<=? LIMIT 1',
+                               (self.body, end, start)).fetchone() is not None
+
+
 class Owners:
-    """Disk-backed ownership with a bounded cache of unchanged interval rows."""
-    def __init__(self, db, *, cache_bytes=16 * 1024**2):
+    """Seek containing intervals by document and end without loading whole rows."""
+    def __init__(self, db):
         self.db = db
         self.pending = 0
-        self.cache = _BoundedEvidenceCache(cache_bytes)
-        db.execute('CREATE TABLE owners(doc INTEGER,start INTEGER,end INTEGER,owner TEXT)')
-        db.execute('CREATE INDEX owner_doc ON owners(doc)')
+        db.execute('''CREATE TABLE owners(doc INTEGER,end INTEGER,start INTEGER,owner TEXT,
+                      PRIMARY KEY(doc,end,start,owner)) WITHOUT ROWID''')
+
+    def group_family_seeds(self, seeds, matcher, possible_owners):
+        """Group only if every matching message of a body has identical seeds."""
+        self.db.execute('''CREATE TEMP TABLE family_seeds(doc INTEGER,start INTEGER,end INTEGER,owner TEXT,
+            PRIMARY KEY(doc,start,end,owner)) WITHOUT ROWID''')
+        try:
+            self.db.executemany('INSERT OR IGNORE INTO family_seeds VALUES(?,?,?,?)', checked(seeds))
+            self.db.execute('''CREATE TEMP TABLE family_body_seeds AS SELECT d.body_id AS body,
+                s.start,s.end,s.owner,count(*) AS n FROM family_seeds s
+                CROSS JOIN documents d ON d.doc=s.doc WHERE d.body_id IS NOT NULL
+                GROUP BY d.body_id,s.start,s.end,s.owner''')
+            invalid = self.db.execute('''SELECT 1 FROM family_body_seeds s
+                CROSS JOIN bodies b ON b.id=s.body WHERE s.n<>b.weight LIMIT 1''').fetchone()
+            if invalid:
+                return False
+            rows = self.db.execute('''SELECT s.start,s.end,b.body FROM family_body_seeds s
+                CROSS JOIN bodies b ON b.id=s.body''')
+            for start, end, text in checked(rows):
+                for candidate in matcher.matches(text[start:end]):
+                    possible_owners[candidate] = None
+            self.db.execute('INSERT INTO owners SELECT body,end,start,owner FROM family_body_seeds')
+            return True
+        finally:
+            self.db.execute('DROP TABLE IF EXISTS family_body_seeds')
+            self.db.execute('DROP TABLE family_seeds')
 
     def weighted_rows(self, positions):
-        rows = iter(positions)
-        while batch := list(islice(rows, 256)):
-            if CURRENT_BUILD.get()[0].should_stop():
+        store, _ = CURRENT_BUILD.get()
+        for ordinal, (index, spans, weight) in enumerate(positions):
+            if ordinal % 256 == 0 and store.should_stop():
                 raise InterruptedError()
-            owners = {}
-            missing = {}
-            for index, _, _ in batch:
-                cached = self.cache.get(index)
-                if cached is None:
-                    missing.setdefault(index, [])
-                else:
-                    owners[index] = cached
-            if missing:
-                marks = ','.join('?' for _ in missing)
-                for index, start, end, owner in self.db.execute(
-                    f'SELECT doc,start,end,owner FROM owners WHERE doc IN ({marks})', tuple(missing)
-                ):
-                    missing[index].append((start, end, owner))
-                for index, intervals in missing.items():
-                    owners[index] = coverage = OwnerCoverage(tuple(intervals)) if intervals else EMPTY_COVERAGE
-                    charge = 256 + sum(288 + 4 * len(owner) for _, _, owner in intervals)
-                    self.cache.put(index, coverage, charge)
-            for index, spans, weight in batch:
-                yield index, spans, weight, owners[index]
+            yield index, spans, weight, _IndexedOwnerCoverage(self.db, index)
 
-    def add(self,index,spans):
-        self.cache.remove(index)
-        self.db.executemany('INSERT INTO owners VALUES(?,?,?,?)',((index,*span) for span in spans))
+    def add(self, index, spans):
+        self.db.executemany('INSERT OR IGNORE INTO owners VALUES(?,?,?,?)',
+                            ((index, end, start, owner) for start, end, owner in spans))
         self.pending += 1
         if self.pending>=4096:
             self.db.commit()

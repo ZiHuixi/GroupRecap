@@ -44,6 +44,9 @@ class LongDocuments(Sequence):
     def bodies(self):
         return self.db.execute('SELECT id,norm FROM stage_bodies ORDER BY id')
 
+    def weighted_bodies(self):
+        return self.db.execute('SELECT id,norm,weight FROM stage_bodies ORDER BY id')
+
     def frequencies(self):
         return self.db.execute('SELECT norm,weight FROM stage_bodies ORDER BY id')
 
