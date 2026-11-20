@@ -7,7 +7,6 @@ from functools import lru_cache, wraps
 import pickle
 import sqlite3
 import uuid
-from dataclasses import dataclass
 from itertools import islice
 
 import zstandard
@@ -195,14 +194,6 @@ class _BoundedEvidenceCache:
         self.used += charge
 
 
-@dataclass(frozen=True, slots=True)
-class _EvidenceFact:
-    senders: tuple
-    count: int
-    first: int
-    last: int
-
-
 class EvidenceSummary:
     """The only fields an absorbed expression publishes; no span lists."""
     __slots__ = ('senders', 'count', 'occurrences', 'first', 'last')
@@ -212,77 +203,51 @@ class EvidenceSummary:
         self.count = self.occurrences = 0
         self.first = self.last = None
 
-    def add(self, fact, occurrences):
-        self.senders.update(fact.senders)
-        self.count += fact.count
-        self.occurrences += fact.count * occurrences
-        if self.first is None or fact.first < self.first:
-            self.first = fact.first
-        if self.last is None or fact.last > self.last:
-            self.last = fact.last
-
     def as_dict(self, text):
         return dict(text=text, n=self.count, senders=len(self.senders), occurrences=self.occurrences,
                     first_ts=self.first, last_ts=self.last)
 
 
 class EvidenceFacts:
-    """Immutable support metadata, read only for matched rows in bounded batches."""
+    """Aggregate distinct senders, weighted hits and endpoints in bounded batches."""
     def __init__(self, docs, *, body_db=None):
         self.docs = docs
         self.db = body_db if body_db is not None else PHRASE_WORKSPACE.get()
         self.by_body = body_db is not None
-        self.cache = _BoundedEvidenceCache(8 * 1024**2)
 
-    def rows(self, entries):
-        entries = iter(entries)
-        while batch := list(islice(entries, 256)):
+    def accumulate(self, summary, entries):
+        def rows():
             if self.db is None:
-                for index, value in batch:
+                for index, occurrences in entries:
                     doc = self.docs[index]
-                    yield value, _EvidenceFact((doc.sender,), 1, doc.ts, doc.ts)
-                continue
-            if CURRENT_BUILD.get()[0].should_stop():
-                raise InterruptedError()
-            facts = {}
-            missing = {}
-            for index, _ in batch:
-                cached = self.cache.get(index)
-                if cached is None:
-                    missing[index] = None
-                else:
-                    facts[index] = cached
-            if missing:
-                marks = ','.join('?' for _ in missing)
+                    yield doc.sender, 1, doc.ts, doc.ts, occurrences
+                return
+            source = iter(entries)
+            while batch := dict(islice(source, 256)):
+                marks = ','.join('?' for _ in batch)
                 if self.by_body:
-                    from itertools import groupby
-                    source = self.db.execute(f'''SELECT body,sender,weight,first_ts,last_ts
-                        FROM body_senders WHERE body IN ({marks}) ORDER BY body''', tuple(missing))
-                    for index, group in groupby(checked(source), lambda row: row[0]):
-                        senders, total = [], 0
-                        first = last = None
-                        for _, sender, count, low, high in group:
-                            senders.append(sender)
-                            total += count
-                            first = low if first is None else min(first, low)
-                            last = high if last is None else max(last, high)
-                        facts[index] = _EvidenceFact(tuple(senders), total, first, last)
+                    sql = f"""SELECT body,sender,weight,first_ts,last_ts
+                        FROM body_senders WHERE body IN ({marks})"""
                 else:
-                    for index, sender, ts in checked(self.db.execute(f'''SELECT doc,sender,ts
-                            FROM documents WHERE doc IN ({marks})''', tuple(missing))):
-                        facts[index] = _EvidenceFact((sender,), 1, ts, ts)
-                for index in missing:
-                    fact = facts[index]
-                    charge = 256 + sum(64 + (4 * len(sender) if isinstance(sender, str) else 0)
-                                       for sender in fact.senders)
-                    self.cache.put(index, fact, charge)
-            for index, value in batch:
-                yield value, facts[index]
+                    sql = f'SELECT doc,sender,1,ts,ts FROM documents WHERE doc IN ({marks})'
+                for index, sender, weight, first, last in checked(self.db.execute(sql, tuple(batch))):
+                    yield sender, weight, first, last, batch[index]
+
+        senders = summary.senders
+        total, occurrences, first, last = summary.count, summary.occurrences, summary.first, summary.last
+        for sender, weight, low, high, count in rows():
+            senders.add(sender)
+            total += weight
+            occurrences += weight * count
+            if first is None or low < first:
+                first = low
+            if last is None or high > last:
+                last = high
+        summary.count, summary.occurrences, summary.first, summary.last = total, occurrences, first, last
 
     def summarize(self, text, occurrence_counts):
         summary = EvidenceSummary()
-        for count, fact in self.rows(occurrence_counts):
-            summary.add(fact, count)
+        self.accumulate(summary, occurrence_counts)
         return summary.as_dict(text)
 
 
