@@ -27,7 +27,9 @@ def plain(value):
 
 
 @pytest.mark.parametrize('minimum', [2, 6])
-def test_full_private_phrase_evidence_matches_memory_and_restart(tmp_path, minimum):
+def test_full_private_phrase_evidence_matches_memory_and_restart(tmp_path, minimum, monkeypatch):
+    from app.measure.toolkit import meme_storage
+
     texts = ['今天又是美好的一天', '美好的一天美好的一天', '独立使用美好的一天',
              '红队的参赛者今天三点开始正式排队', '蓝队的参赛者今天四点开始正式排队',
              '白队的参赛者今天五点开始正式排队', '开始正式排队',
@@ -41,6 +43,14 @@ def test_full_private_phrase_evidence_matches_memory_and_restart(tmp_path, minim
     expected = mine_memes_cached(build_stage1(messages, key_of=str, cut=segmenter.cut),
                                  cut=segmenter.cut, options=options, retain_all=True)
     assert expected.family_documents
+    sender_queries = []
+    read_sender_support = meme_storage.working_sender_support
+
+    def counted(positions):
+        sender_queries.append(positions.text)
+        return read_sender_support(positions)
+
+    monkeypatch.setattr(meme_storage, 'working_sender_support', counted)
     store = ArtifactStore(tmp_path)
     token = CURRENT_BUILD.set((store, 'private-parity'))
     def pairs(label, values):
@@ -50,6 +60,9 @@ def test_full_private_phrase_evidence_matches_memory_and_restart(tmp_path, minim
         stage = build_stage1(messages, key_of=str, cut=segmenter.cut, pair_factory=pairs)
         actual = mine_memes_cached(stage, cut=segmenter.cut, options=options, retain_all=True)
         assert plain(actual) == plain(expected)
+        assert sender_queries
+        assert set(sender_queries) <= {row.text for row in actual.candidates}
+        assert len(sender_queries) < actual.stats['candidates']
         assert PHRASE_WORKSPACE.get() is None
         assert not list(tmp_path.glob('*.tmp'))
         store.save('result', actual)
