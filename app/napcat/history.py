@@ -361,8 +361,10 @@ class History:
             return raw, failures
         after = 0
         while True:
-            rows = self.db.execute('''SELECT m.mid,m.id,v.raw_id FROM messages m JOIN message_versions v ON v.mvid=m.current_mvid
-                WHERE m.mid>? AND m.ts BETWEEN ? AND ? AND v.forward_failures!=0 ORDER BY m.mid LIMIT 128''',
+            rows = self.db.execute('''SELECT v.mid,m.id,v.raw_id FROM message_versions v
+                CROSS JOIN messages m ON m.mid=v.mid
+                WHERE v.mid>? AND v.valid_to IS NULL AND v.forward_failures<>0
+                AND m.ts BETWEEN ? AND ? ORDER BY v.mid LIMIT 128''',
                 (after,self.spec['start'],self.spec['end'])).fetchall()
             if not rows:
                 break

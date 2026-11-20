@@ -62,7 +62,7 @@ def test_checkpoint_blocks_and_messages_rollback_together(store):
         store.db.execute('INSERT INTO segments(task_id,start,end) VALUES(?,?,?)', ('task',0,2000000000))
     with pytest.raises(ValueError,match='断点'):
         store.ingest([raw()],checkpoint=('wrong',1,1))
-    for table in ('raw_records','raw_blocks','messages','message_versions'):
+    for table in ('raw_records','raw_blocks','messages','message_versions','projection_pending'):
         assert store.db.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0] == 0
     assert store.revision == 0
     store.ingest([raw()],checkpoint=('task',1,1))
@@ -104,6 +104,79 @@ def test_ties_numeric_order_and_ambiguous_reply(store):
     assert [m.message_id for m in messages] == ['9','11','100']
     from app.corpus.resolver import parser_for
     assert parser_for(store).seqs.get('5') is None
+
+
+def test_incremental_projection_tracks_reply_fallbacks_and_latest_names(store, monkeypatch):
+    parent = raw(1, '父消息')
+    parent.update(senderUid='u_parent', senderUin='808', sendNickName='旧名', clientSeq='old')
+    fallback = raw(2, '第二个父消息')
+    fallback.update(clientSeq='fallback')
+    child = raw(3, '回复')
+    child['elements'].append({'replyElement': {'sourceMsgIdInRecords': raw(6)['msgId'],
+                                               'sourceMsgSeq': '1', 'sourceMsgClientSeq': 'fallback'}})
+    unresolved = raw(4, '未解析')
+    unresolved['elements'].append({'replyElement': {'sourceMsgClientSeq': 'old'}})
+    system = raw(5)
+    system['elements'] = [{'grayTipElement': {'jsonGrayTipElement': {'jsonStr':
+        json.dumps({'items': [{'type': 'qq', 'uid': 'u_parent'}]})}}}]
+    unrelated = raw(20, '无需重算')
+    records = [fallback, child, unresolved, system, unrelated]
+    visited = []
+    read_raw = store.raw
+
+    def tracked(raw_id):
+        record = read_raw(raw_id)
+        visited.append(record['msgId'])
+        return record
+
+    monkeypatch.setattr(store, 'raw', tracked)
+
+    def check(expected_reads):
+        visited.clear()
+        _, diagnostics = store.project()
+        assert set(visited) == {record['msgId'] for record in expected_reads}
+        frozen = store.freeze(0, 2**53, diagnostics=diagnostics)
+        messages = MessageSequence(store.path, frozen)
+        ordered = sorted(records, key=lambda row: (int(row['msgTime']), int(row['msgSeq']),
+                                                    len(row['msgId']), row['msgId']))
+        parser = NativeParser(ordered)
+        assert [asdict(message) for message in messages] == [
+            asdict(parser.normalize(record, index)) for index, record in enumerate(ordered)]
+        assert diagnostics == parser.warnings
+        visited.clear()
+        assert store.project() == (0, diagnostics)
+        assert visited == []
+        return messages
+
+    store.ingest(records)
+    old = check(records)
+    initial = [asdict(message) for message in old]
+    records.append(parent)
+    store.ingest([parent])
+    with pytest.raises(ValueError, match='归一化未完成'):
+        store.freeze(int(child['msgTime']) * 1000, int(child['msgTime']) * 1000)
+    check([parent, child, unresolved, system])
+
+    same_name = raw(21, '同一个昵称')
+    same_name.update(senderUid=parent['senderUid'], senderUin=parent['senderUin'], sendNickName=parent['sendNickName'])
+    records.append(same_name)
+    store.ingest([same_name])
+    check([same_name])
+
+    duplicate = raw(7, '重号')
+    duplicate.update(msgSeq='1')
+    records.append(duplicate)
+    store.ingest([duplicate])
+    check([duplicate, child])
+
+    latest = raw(6, '优先匹配')
+    latest.update(senderUid='u_parent', senderUin='808', sendNickName='新名', msgTime=str(1700000030))
+    updated_parent = dict(parent, clientSeq='new')
+    records[records.index(parent)] = updated_parent
+    records.append(latest)
+    store.ingest([updated_parent, latest])
+    check([updated_parent, latest, child, unresolved, system])
+    assert [asdict(message) for message in old] == initial
 
 
 def test_backup_includes_uncheckpointed_wal_and_pins(store,tmp_path):

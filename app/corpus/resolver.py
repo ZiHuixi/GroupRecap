@@ -2,26 +2,50 @@
 import json
 from collections.abc import Mapping
 
+from .schema import NAME_KEYS, NATIVE_NAME, alias_field
+
+
+def alias_name(db, key):
+    """Find the latest named observation in either alias index."""
+    matches = []
+    for field in NAME_KEYS:
+        row = db.execute(f"""SELECT ts,seq,length(id),id,{NATIVE_NAME} FROM messages
+            WHERE {alias_field(field)}=? AND {NATIVE_NAME}<>''
+            ORDER BY ts DESC,seq DESC,length(id) DESC,id DESC LIMIT 1""", (key,)).fetchone()
+        if row is not None:
+            matches.append(tuple(row))
+    return max(matches)[-1] if matches else ''
+
 
 class Lookup(Mapping):
-    def __init__(self, corpus, mode):
-        self.corpus, self.mode = corpus, mode
+    def __init__(self, corpus, mode, dependencies):
+        self.corpus, self.mode, self.dependencies = corpus, mode, dependencies
 
     def __getitem__(self, key):
         db = self.corpus.db
-        if self.mode == 'ids':
-            row = db.execute('SELECT native_sender FROM messages WHERE id=?', (str(key),)).fetchone()
-            if row is None:
-                raise KeyError(key)
-            return json.loads(row[0])
-        column = 'seq' if self.mode == 'seqs' else 'client_seq'
         if self.mode == 'seqs':
             try:
                 key = int(key)
-            except (ValueError,TypeError):
+            except (ValueError, TypeError):
                 raise KeyError(key) from None
             if not 0 < key < 2**63:
                 raise KeyError(key)
+        else:
+            key = str(key)
+        if not key:
+            raise KeyError(key)
+        self.dependencies.add((self.mode, str(key)))
+        if self.mode == 'ids':
+            row = db.execute('SELECT native_sender FROM messages WHERE id=?', (key,)).fetchone()
+            if row is None:
+                raise KeyError(key)
+            return json.loads(row[0])
+        if self.mode == 'names':
+            name = alias_name(db, key)
+            if not name:
+                raise KeyError(key)
+            return name
+        column = 'seq' if self.mode == 'seqs' else 'client_seq'
         rows = db.execute(f'SELECT id FROM messages WHERE {column}=? LIMIT 2', (key,)).fetchall()
         if not rows:
             raise KeyError(key)
@@ -34,17 +58,10 @@ class Lookup(Mapping):
         return self.corpus.db.execute('SELECT COUNT(*) FROM messages').fetchone()[0]
 
 
-def parser_for(corpus):
+def parser_for(corpus, dependencies=None):
     from ..ingest.napcat import NativeParser
     parser = NativeParser(())
-    parser.ids = Lookup(corpus, 'ids')
-    parser.seqs = Lookup(corpus, 'seqs')
-    parser.clients = Lookup(corpus, 'clients')
-    # Names are bounded by members, not messages. Preserve latest observed name.
-    for row in corpus.db.execute('SELECT native_sender FROM messages ORDER BY ts,seq,length(id),id'):
-        raw = json.loads(row[0])
-        name = raw.get('sendMemberName') or raw.get('sendNickName') or ''
-        for key in ('senderUid','senderUin'):
-            if raw.get(key) and name:
-                parser.names[str(raw[key])] = name
+    dependencies = set() if dependencies is None else dependencies
+    for mode in ('ids', 'seqs', 'clients', 'names'):
+        setattr(parser, mode, Lookup(corpus, mode, dependencies))
     return parser

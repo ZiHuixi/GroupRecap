@@ -5,7 +5,7 @@ dataset is a durable revision predicate, not a long-lived SQLite read transactio
 """
 from __future__ import annotations
 
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -18,7 +18,8 @@ import uuid
 import zstandard
 
 from .codec import dumps, split_message, SCALARS
-from .schema import DDL, SCHEMA_VERSION
+from .schema import DDL, NAME_KEYS, SCHEMA_VERSION
+from .resolver import alias_name
 
 BLOCK_BYTES = 1024 * 1024
 MAX_RECORD_BYTES = 32 * 1024 * 1024
@@ -121,6 +122,32 @@ class Corpus:
             offset += len(value)
         return output
 
+    def _queue_projection(self, mid, raw, previous, names_before):
+        self.db.execute('INSERT OR IGNORE INTO projection_pending VALUES(?)', (mid,))
+        changed = []
+        old_sender = json.loads(previous['native_sender']) if previous else {}
+        if previous is None:
+            changed.extend((('ids', str(raw['msgId'])), ('seqs', str(int(raw['msgSeq'])))))
+        elif any(old_sender.get(key) != (raw.get(key) or '') for key in
+                 ('senderUin', 'sendMemberName', 'sendNickName')):
+            changed.append(('ids', str(raw['msgId'])))
+        client = str(raw.get('clientSeq') or '')
+        old_client = previous['client_seq'] if previous else ''
+        if client != old_client:
+            changed.extend(('clients', key) for key in {client, old_client} if key)
+        current_name = raw.get('sendMemberName') or raw.get('sendNickName') or ''
+        old_name = old_sender.get('sendMemberName') or old_sender.get('sendNickName') or ''
+        aliases = {str(raw[key]) for key in NAME_KEYS if raw.get(key)} if current_name else set()
+        old_aliases = {str(old_sender[key]) for key in NAME_KEYS if old_sender.get(key)} if old_name else set()
+        aliases = aliases | old_aliases if current_name != old_name else aliases ^ old_aliases
+        for alias in aliases:
+            if alias not in names_before:
+                has_dependents = self.db.execute("SELECT 1 FROM projection_dependencies WHERE kind='names' AND key=? LIMIT 1",
+                                                 (alias,)).fetchone()
+                names_before[alias] = alias_name(self.db, alias) if has_dependents else None
+        self.db.executemany('''INSERT OR IGNORE INTO projection_pending SELECT mid
+            FROM projection_dependencies WHERE kind=? AND key=?''', changed)
+
     def ingest(self, raws, *, checkpoint=None, forward_failures=-1):
         """Insert one bounded page and optional (task_id,segment_id,cursor).
 
@@ -135,6 +162,8 @@ class Corpus:
             self.db.execute('BEGIN IMMEDIATE')
             entries, size, seen = [], 0, {}
             revision = None
+            names_before = {}
+
             def flush():
                 nonlocal entries, size, count, revision
                 if not entries:
@@ -145,16 +174,25 @@ class Corpus:
                     ident, seq, stamp = str(raw['msgId']), int(raw['msgSeq']), int(raw['msgTime'])
                     sender = dumps({key: raw.get(key) or '' for key in (
                         'senderUid','senderUin','sendMemberName','sendNickName','sendRemarkName')})
-                    self.db.execute('INSERT OR IGNORE INTO messages(id,seq,ts,client_seq,native_sender) VALUES(?,?,?,?,?)',
-                        (ident, seq, stamp, str(raw.get('clientSeq') or ''), sender))
-                    message = self.db.execute('SELECT mid,current_mvid FROM messages WHERE id=?', (ident,)).fetchone()
-                    self.db.execute('DELETE FROM raw_observations WHERE mid=?',(message['mid'],))
-                    if message['current_mvid'] is not None:
-                        self.db.execute('UPDATE message_versions SET valid_to=? WHERE mvid=?', (revision, message['current_mvid']))
+                    previous = self.db.execute('SELECT mid,current_mvid,native_sender,client_seq FROM messages WHERE id=?',
+                                               (ident,)).fetchone()
+                    if previous is None:
+                        mid = self.db.execute('INSERT INTO messages(id,seq,ts,client_seq,native_sender) VALUES(?,?,?,?,?)',
+                            (ident, seq, stamp, '', '{}')).lastrowid
+                    else:
+                        mid = previous['mid']
+                        self.db.execute('DELETE FROM raw_observations WHERE mid=?', (mid,))
+                        self.db.execute('UPDATE message_versions SET valid_to=? WHERE mvid=?',
+                                        (revision, previous['current_mvid']))
+                    self._queue_projection(mid, raw, previous, names_before)
+                    failures = forward_failures
+                    if failures < 0 and not any(element.get('multiForwardMsgElement') or element.get('arkElement')
+                                                for element in raw.get('elements') or ()):
+                        failures = 0
                     mvid = self.db.execute('INSERT INTO message_versions(mid,valid_from,raw_id,raw_hash,forward_failures) VALUES(?,?,?,?,?)',
-                        (message['mid'], revision, raw_id, digest, forward_failures)).lastrowid
+                        (mid, revision, raw_id, digest, failures)).lastrowid
                     self.db.execute('UPDATE messages SET current_mvid=?,native_sender=?,client_seq=? WHERE mid=?',
-                        (mvid,sender,str(raw.get('clientSeq') or ''),message['mid']))
+                        (mvid,sender,str(raw.get('clientSeq') or ''),mid))
                     for no, element in enumerate(raw.get('elements') or ()):
                         for field, kind in (('picElement','image'),('videoElement','video'),('fileElement','file'),('pttElement','audio')):
                             value = element.get(field)
@@ -206,6 +244,10 @@ class Corpus:
                 entries.append((raw,value))
                 size += len(value)
             flush()
+            self.db.executemany("""INSERT OR IGNORE INTO projection_pending SELECT mid
+                FROM projection_dependencies WHERE kind='names' AND key=?""",
+                ((alias,) for alias, old in names_before.items()
+                 if old is not None and alias_name(self.db, alias) != old))
             if checkpoint is not None:
                 task, segment, cursor = checkpoint
                 result = self.db.execute('UPDATE segments SET cursor=?,pages=pages+1,status=\'running\',error=\'\' WHERE id=? AND task_id=?',
@@ -246,25 +288,40 @@ class Corpus:
                 yield self.raw(row['raw_id'])
 
     def project(self, *, should_stop=lambda: False, progress=None):
-        """Resolve native references against complete indexed history, bounded batches.
+        """Normalize pending messages and references in restartable batches.
 
-        Re-running creates versions only for changed facts; published revisions
-        retain their original facts, including formerly unresolved references.
+        Keep lookup dependencies and diagnostics in the same transaction as
+        normalized versions. Published snapshots retain their prior versions.
         """
         from .resolver import parser_for
-        parser = parser_for(self)
-        after, count = 0, 0
+        dependencies = set()
+        parser = parser_for(self, dependencies)
+        count = processed = 0
+        with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            initialized = self.db.execute("SELECT 1 FROM corpus_meta WHERE key='projection_initialized'").fetchone()
+            if not initialized:
+                self.db.execute('INSERT OR IGNORE INTO projection_pending SELECT mid FROM messages')
+                self.db.execute("INSERT INTO corpus_meta VALUES('projection_initialized','1')")
         while True:
-            rows = self.db.execute('SELECT m.*,v.raw_id,v.forward_failures,v.semantic_hash FROM messages m JOIN message_versions v ON v.mvid=m.current_mvid WHERE m.mid>? ORDER BY m.mid LIMIT 256', (after,)).fetchall()
-            if not rows:
-                break
+            if should_stop():
+                raise InterruptedError()
             with self.db:
                 self.db.execute('BEGIN IMMEDIATE')
+                rows = self.db.execute('''SELECT m.mid,m.current_mvid,v.raw_id,v.semantic_hash,w.counts
+                    FROM projection_pending p CROSS JOIN messages m ON m.mid=p.mid
+                    CROSS JOIN message_versions v ON v.mvid=m.current_mvid
+                    LEFT JOIN projection_warnings w ON w.mid=m.mid ORDER BY p.mid LIMIT 256''').fetchall()
+                if not rows:
+                    diagnostics = dict(self.db.execute('SELECT kind,count FROM projection_totals WHERE count<>0'))
+                    break
                 revision = None
+                warning_delta = Counter()
                 for row in rows:
                     if should_stop():
                         raise InterruptedError()
-                    after = row['mid']
+                    dependencies.clear()
+                    parser.warnings.clear()
                     raw = self.raw(row['raw_id'])
                     if '_qce' in raw:
                         from ..ingest.qce import normalize_message
@@ -275,6 +332,19 @@ class Corpus:
                     if '_qce' in raw:
                         detail = dumps(dict(json.loads(detail),_timestamp_ms=message.timestamp_ms,
                             _seq=message.seq,_message_id=message.message_id))
+                    mid = row['mid']
+                    self.db.execute('DELETE FROM projection_dependencies WHERE mid=?', (mid,))
+                    self.db.executemany('INSERT INTO projection_dependencies VALUES(?,?,?)',
+                                        ((kind, key, mid) for kind, key in sorted(dependencies)))
+                    old_warnings = json.loads(row['counts']) if row['counts'] else {}
+                    if old_warnings != parser.warnings:
+                        warning_delta.subtract(old_warnings)
+                        warning_delta.update(parser.warnings)
+                        if parser.warnings:
+                            self.db.execute('INSERT OR REPLACE INTO projection_warnings VALUES(?,?)',
+                                            (mid, dumps(parser.warnings)))
+                        else:
+                            self.db.execute('DELETE FROM projection_warnings WHERE mid=?', (mid,))
                     semantic = sha256(dumps([message.text,sender,message.kind.value,scalars,detail]).encode()).digest()
                     if semantic == row['semantic_hash']:
                         continue
@@ -294,9 +364,14 @@ class Corpus:
                     self.db.execute('UPDATE messages SET current_mvid=? WHERE mid=?', (mvid,row['mid']))
                     self.db.execute('INSERT INTO media_occurrences SELECT ?,element_no,resource_key,kind,native FROM media_occurrences WHERE mvid=?', (mvid,row['current_mvid']))
                     count += 1
+                self.db.executemany('DELETE FROM projection_pending WHERE mid=?', ((row['mid'],) for row in rows))
+                self.db.executemany('''INSERT INTO projection_totals VALUES(?,?)
+                    ON CONFLICT(kind) DO UPDATE SET count=count+excluded.count''',
+                    ((kind, value) for kind, value in warning_delta.items() if value))
+            processed += len(rows)
             if progress:
-                progress(after)
-        return count, dict(parser.warnings)
+                progress(processed)
+        return count, diagnostics
 
     def freeze(self, start_ms, end_ms, name='', *, diagnostics=None):
         if start_ms > end_ms:
@@ -304,8 +379,13 @@ class Corpus:
         ident = uuid.uuid4().hex
         with self.db:
             self.db.execute('BEGIN IMMEDIATE')
-            pending = self.db.execute('''SELECT 1 FROM messages m JOIN message_versions v ON v.mvid=m.current_mvid
-                WHERE m.ts BETWEEN ? AND ? AND v.body_id IS NULL LIMIT 1''', (start_ms//1000,end_ms//1000)).fetchone()
+            bounds = (start_ms // 1000, end_ms // 1000)
+            pending = self.db.execute('''SELECT 1 FROM projection_pending p
+                CROSS JOIN messages m ON m.mid=p.mid WHERE m.ts BETWEEN ? AND ? LIMIT 1''', bounds).fetchone()
+            if not pending and not self.db.execute(
+                    "SELECT 1 FROM corpus_meta WHERE key='projection_initialized'").fetchone():
+                pending = self.db.execute('''SELECT 1 FROM messages m JOIN message_versions v ON v.mvid=m.current_mvid
+                    WHERE m.ts BETWEEN ? AND ? AND v.body_id IS NULL LIMIT 1''', bounds).fetchone()
             if pending:
                 raise ValueError('消息归一化未完成，不能发布数据集')
             revision = self.revision
