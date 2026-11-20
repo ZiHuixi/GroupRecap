@@ -740,6 +740,9 @@ def _expression_ownership(docs, collected, opt, family_documents, family_candida
     return _expression_ownership_impl(docs,collected,opt,family_documents,family_candidates,defaultdict(list))
 
 
+_MAX_PENDING_ABSORBED_PAIRS = 16_384
+
+
 class _ResidualSpans:
     """Keep only changed rows; replay a large residual instead of retaining it."""
     limit = 8 * 1024**2
@@ -820,34 +823,43 @@ def _expression_ownership_impl(docs, collected, opt, family_documents, family_ca
             return ((index, spans, 1, OwnerCoverage(existing) if (existing := owners.get(index)) else EMPTY_COVERAGE)
                     for index, spans in original.items())
 
-        residual, covered = _ResidualSpans(), defaultdict(EvidenceSummary)
-        independent_count = 0
+        residual = _ResidualSpans()
+        covered, pending = defaultdict(EvidenceSummary), defaultdict(dict)
+        independent_count = pending_pairs = 0
 
-        def covered_rows():
-            nonlocal independent_count
-            for checked, (index, spans, weight, existing) in enumerate(ownership_rows(), 1):
-                if checked % 100000 == 0:
-                    report(f'长梗：归属候选 {ordinal+1:,}/{len(collected):,}，已检查 {checked:,} 条证据')
-                if not existing:
-                    independent_count += weight
-                    continue
-                independent, counts = [], {}
-                for start, end in spans:
-                    covering = existing.matching(start, end)
-                    if covering:
-                        for owner in covering:
-                            counts[owner] = counts.get(owner, 0) + 1
-                    else:
-                        independent.append((start, end))
-                if independent:
-                    independent_count += weight
-                if counts:
-                    residual.record(index, independent)
-                    yield index, counts
+        def flush():
+            for owner, counts in pending.items():
+                facts.accumulate(covered[owner], counts.items())
+            pending.clear()
 
-        for counts, fact in facts.rows(covered_rows()):
-            for owner, count in counts.items():
-                covered[owner].add(fact, count)
+        for checked, (index, spans, weight, existing) in enumerate(ownership_rows(), 1):
+            if checked % 100000 == 0:
+                report(f'长梗：归属候选 {ordinal+1:,}/{len(collected):,}，已检查 {checked:,} 条证据')
+            if not existing:
+                independent_count += weight
+                continue
+            independent = []
+            for start, end in spans:
+                covering = existing.matching(start, end)
+                if covering:
+                    for owner in covering:
+                        counts = pending[owner]
+                        prior = counts.get(index, 0)
+                        if not prior:
+                            pending_pairs += 1
+                        counts[index] = prior + 1
+                else:
+                    independent.append((start, end))
+            if independent:
+                independent_count += weight
+            if len(independent) != len(spans):
+                residual.record(index, independent)
+            # Flush between documents so each owner counts a document once,
+            # even when multiple occurrences are covered by that owner.
+            if pending_pairs >= _MAX_PENDING_ABSORBED_PAIRS:
+                flush()
+                pending_pairs = 0
+        flush()
         dominant = max((row.count for row in covered.values()), default=0)
         shared_trunk = len(covered) > 1 and dominant < .9 * len(original)
         if (len(original) if shared_trunk else independent_count) >= opt.min_count:
@@ -935,6 +947,8 @@ def _shared_expression_groups(docs, original, retained, absorbed, *, min_overlap
             if entry["n"] != original[core]["n"]:
                 continue
             offsets = offsets_of(core, text)
+            # Original evidence streams in document or body order. Compare
+            # one pair of matching keys instead of materializing the projection.
             expansion = iter(items(entry))
             current = next(expansion, None)
             for index, spans in items(original[core]):

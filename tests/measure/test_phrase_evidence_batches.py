@@ -148,8 +148,9 @@ def test_body_ownership_matches_independent_message_evidence(tmp_path, monkeypat
     expected = calculate()
     assert expected[2]  # Exercise folding, not only the ownership pass.
     if replay:
-        from app.measure.toolkit.memes import _ResidualSpans
-        monkeypatch.setattr(_ResidualSpans, 'limit', 0)
+        from app.measure.toolkit import memes
+        monkeypatch.setattr(memes._ResidualSpans, 'limit', 0)
+        monkeypatch.setattr(memes, '_MAX_PENDING_ABSORBED_PAIRS', 1)
     token = CURRENT_BUILD.set((ArtifactStore(tmp_path), 'body-ownership-parity'))
     try:
         assert phrase_working_set(calculate)() == expected
