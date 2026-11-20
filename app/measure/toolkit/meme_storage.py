@@ -7,6 +7,8 @@ from functools import lru_cache, wraps
 import pickle
 import sqlite3
 import uuid
+from dataclasses import dataclass
+from itertools import islice
 
 import zstandard
 
@@ -14,6 +16,7 @@ from ...infra.performance import span
 from ..artifacts import BodyPositions, CURRENT_BUILD, IndexedMapping
 from ..datasets.frozen import freeze
 from .matching import PhraseMatcher
+from .meme_ownership import EMPTY_COVERAGE, OwnerCoverage
 
 SHORT_WORKSPACE = ContextVar('short_mining_workspace',default=None)
 PHRASE_WORKSPACE = ContextVar('phrase_working_facts', default=None)
@@ -163,17 +166,124 @@ def seal_long_positions(docs, collected):
                         for text, namespace, count, mapping in namespaces)
 
 
-def support_summary(docs, text, positions):
-    senders, occurrences, count = set(), 0, 0
-    first = last = None
-    for _index, spans, sender, ts, _length in support_rows(docs, positions):
-        senders.add(sender)
-        occurrences += len(spans)
-        count += 1
-        first = ts if first is None else min(first, ts)
-        last = ts if last is None else max(last, ts)
-    return dict(text=text, n=count, senders=len(senders), occurrences=occurrences,
-                first_ts=first, last_ts=last)
+class _BoundedEvidenceCache:
+    def __init__(self, limit):
+        self.limit = limit
+        self.used = 0
+        self.rows = OrderedDict()
+
+    def get(self, key):
+        row = self.rows.get(key)
+        if row is not None:
+            self.rows.move_to_end(key)
+            return row[0]
+        return None
+
+    def remove(self, key):
+        row = self.rows.pop(key, None)
+        if row is not None:
+            self.used -= row[1]
+
+    def put(self, key, value, charge):
+        if charge > self.limit:
+            return
+        self.remove(key)
+        while self.used + charge > self.limit:
+            _, (_, removed) = self.rows.popitem(last=False)
+            self.used -= removed
+        self.rows[key] = value, charge
+        self.used += charge
+
+
+@dataclass(frozen=True, slots=True)
+class _EvidenceFact:
+    senders: tuple
+    count: int
+    first: int
+    last: int
+
+
+class EvidenceSummary:
+    """The only fields an absorbed expression publishes; no span lists."""
+    __slots__ = ('senders', 'count', 'occurrences', 'first', 'last')
+
+    def __init__(self):
+        self.senders = set()
+        self.count = self.occurrences = 0
+        self.first = self.last = None
+
+    def add(self, fact, occurrences):
+        self.senders.update(fact.senders)
+        self.count += fact.count
+        self.occurrences += fact.count * occurrences
+        if self.first is None or fact.first < self.first:
+            self.first = fact.first
+        if self.last is None or fact.last > self.last:
+            self.last = fact.last
+
+    def as_dict(self, text):
+        return dict(text=text, n=self.count, senders=len(self.senders), occurrences=self.occurrences,
+                    first_ts=self.first, last_ts=self.last)
+
+
+class EvidenceFacts:
+    """Immutable support metadata, read only for matched rows in bounded batches."""
+    def __init__(self, docs, *, body_db=None):
+        self.docs = docs
+        self.db = body_db if body_db is not None else PHRASE_WORKSPACE.get()
+        self.by_body = body_db is not None
+        self.cache = _BoundedEvidenceCache(8 * 1024**2)
+
+    def rows(self, entries):
+        entries = iter(entries)
+        while batch := list(islice(entries, 256)):
+            if self.db is None:
+                for index, value in batch:
+                    doc = self.docs[index]
+                    yield value, _EvidenceFact((doc.sender,), 1, doc.ts, doc.ts)
+                continue
+            if CURRENT_BUILD.get()[0].should_stop():
+                raise InterruptedError()
+            facts = {}
+            missing = {}
+            for index, _ in batch:
+                cached = self.cache.get(index)
+                if cached is None:
+                    missing[index] = None
+                else:
+                    facts[index] = cached
+            if missing:
+                marks = ','.join('?' for _ in missing)
+                if self.by_body:
+                    from itertools import groupby
+                    source = self.db.execute(f'''SELECT body,sender,weight,first_ts,last_ts
+                        FROM body_senders WHERE body IN ({marks}) ORDER BY body''', tuple(missing))
+                    for index, group in groupby(checked(source), lambda row: row[0]):
+                        senders, total = [], 0
+                        first = last = None
+                        for _, sender, count, low, high in group:
+                            senders.append(sender)
+                            total += count
+                            first = low if first is None else min(first, low)
+                            last = high if last is None else max(last, high)
+                        facts[index] = _EvidenceFact(tuple(senders), total, first, last)
+                else:
+                    for index, sender, ts in checked(self.db.execute(f'''SELECT doc,sender,ts
+                            FROM documents WHERE doc IN ({marks})''', tuple(missing))):
+                        facts[index] = _EvidenceFact((sender,), 1, ts, ts)
+                for index in missing:
+                    fact = facts[index]
+                    charge = 256 + sum(64 + (4 * len(sender) if isinstance(sender, str) else 0)
+                                       for sender in fact.senders)
+                    self.cache.put(index, fact, charge)
+            for index, value in batch:
+                yield value, facts[index]
+
+    def summarize(self, text, occurrence_counts):
+        summary = EvidenceSummary()
+        for count, fact in self.rows(occurrence_counts):
+            summary.add(fact, count)
+        return summary.as_dict(text)
 
 
 class WorkingSupportColumn(Sequence):
@@ -273,7 +383,8 @@ class WorkingPositions(Mapping):
 
     def bodies(self):
         return ((body, decode_spans(payload), weight) for body, payload, weight in checked(self.db.execute(
-            'SELECT h.body,h.spans,b.weight FROM hits h JOIN bodies b ON b.id=h.body WHERE h.candidate=?',
+            'SELECT h.body,h.spans,b.weight FROM hits h CROSS JOIN bodies b ON b.id=h.body'
+            ' WHERE h.candidate=? ORDER BY h.body',
             (self.candidate,))))
 
     def __len__(self):
@@ -534,44 +645,16 @@ def working_sender_support(positions):
     return dict(senders=set(sender_counts), sender_counts=sender_counts)
 
 
-def body_summary(db, text, spans_by_body):
-    from itertools import islice
-    senders, count, occurrences = set(), 0, 0
-    first = last = None
-    bodies = iter(spans_by_body)
-    while batch := list(islice(bodies, 256)):
-        keys = ','.join('?' for _ in batch)
-        for body, sender, weight, low, high in checked(db.execute(
-            f'SELECT body,sender,weight,first_ts,last_ts FROM body_senders WHERE body IN ({keys})', batch
-        )):
-            senders.add(sender)
-            count += weight
-            occurrences += weight * len(spans_by_body[body])
-            first = low if first is None else min(first, low)
-            last = high if last is None else max(last, high)
-    return dict(text=text, n=count, senders=len(senders), occurrences=occurrences,
-                first_ts=first, last_ts=last)
-
-
 class Owners:
     """Disk-backed ownership with a bounded cache of unchanged interval rows."""
     def __init__(self, db, *, cache_bytes=16 * 1024**2):
         self.db = db
         self.pending = 0
-        self.cache = OrderedDict()
-        self.cache_bytes = 0
-        self.cache_limit = cache_bytes
+        self.cache = _BoundedEvidenceCache(cache_bytes)
         db.execute('CREATE TABLE owners(doc INTEGER,start INTEGER,end INTEGER,owner TEXT)')
         db.execute('CREATE INDEX owner_doc ON owners(doc)')
 
-    def rows(self, positions):
-        for index, spans, _weight, existing in self.weighted_rows(
-            (index, spans, 1) for index, spans in positions.items()
-        ):
-            yield index, spans, existing
-
     def weighted_rows(self, positions):
-        from itertools import islice
         rows = iter(positions)
         while batch := list(islice(rows, 256)):
             if CURRENT_BUILD.get()[0].should_stop():
@@ -583,8 +666,7 @@ class Owners:
                 if cached is None:
                     missing.setdefault(index, [])
                 else:
-                    owners[index] = cached[0]
-                    self.cache.move_to_end(index)
+                    owners[index] = cached
             if missing:
                 marks = ','.join('?' for _ in missing)
                 for index, start, end, owner in self.db.execute(
@@ -592,24 +674,14 @@ class Owners:
                 ):
                     missing[index].append((start, end, owner))
                 for index, intervals in missing.items():
-                    owners[index] = intervals = tuple(intervals)
-                    self._remember(index, intervals)
+                    owners[index] = coverage = OwnerCoverage(tuple(intervals)) if intervals else EMPTY_COVERAGE
+                    charge = 256 + sum(288 + 4 * len(owner) for _, _, owner in intervals)
+                    self.cache.put(index, coverage, charge)
             for index, spans, weight in batch:
                 yield index, spans, weight, owners[index]
 
-    def _remember(self, index, intervals):
-        charge = 256 + sum(192 + 4 * len(owner) for _, _, owner in intervals)
-        if charge <= self.cache_limit:
-            while self.cache_bytes + charge > self.cache_limit:
-                _, (_, removed) = self.cache.popitem(last=False)
-                self.cache_bytes -= removed
-            self.cache[index] = intervals, charge
-            self.cache_bytes += charge
-
     def add(self,index,spans):
-        previous = self.cache.pop(index, None)
-        if previous is not None:
-            self.cache_bytes -= previous[1]
+        self.cache.remove(index)
         self.db.executemany('INSERT INTO owners VALUES(?,?,?,?)',((index,*span) for span in spans))
         self.pending += 1
         if self.pending>=4096:

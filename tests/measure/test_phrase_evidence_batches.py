@@ -85,17 +85,21 @@ def test_owner_reads_are_batched_and_preserve_input_order(tmp_path):
             statements = []
             db.set_trace_callback(statements.append)
             positions = {n: [(1, 2), (2, 3)] for n in range(599, -1, -1)}
-            actual = list(owners.rows(positions))
+            def read():
+                return [(index, spans, coverage.intervals) for index, spans, _, coverage in
+                        owners.weighted_rows((index, spans, 1) for index, spans in positions.items())]
+
+            actual = read()
             assert [row[0] for row in actual] == list(positions)
             assert all(row[2] == ((1, 4, 'owner'),) for row in actual)
             assert len([s for s in statements if s.startswith('SELECT')]) == 3
             statements.clear()
-            assert list(owners.rows(positions)) == actual
+            assert read() == actual
             assert not statements
 
             owners.add(300, [(0, 5, 'new owner')])
             statements.clear()
-            updated = list(owners.rows(positions))
+            updated = read()
             assert len([s for s in statements if s.startswith('SELECT')]) == 1
             assert updated[299] == (300, positions[300], ((1, 4, 'owner'), (0, 5, 'new owner')))
             assert updated[:299] == actual[:299]
@@ -121,7 +125,8 @@ def test_phrase_workspace_is_closed_and_reset_on_failure(tmp_path):
 
 
 @pytest.mark.parametrize('seed_family', [False, True])
-def test_body_ownership_matches_independent_message_evidence(tmp_path, seed_family):
+@pytest.mark.parametrize('replay', [False, True])
+def test_body_ownership_matches_independent_message_evidence(tmp_path, monkeypatch, seed_family, replay):
     core, partial = '星光格外明亮', '星光格外明'
     left, right = '今晚' + core + '照着山谷', '此刻' + core + '映着小河'
     mixed = left + '旁白' + core + core
@@ -142,11 +147,34 @@ def test_body_ownership_matches_independent_message_evidence(tmp_path, seed_fami
 
     expected = calculate()
     assert expected[2]  # Exercise folding, not only the ownership pass.
+    if replay:
+        from app.measure.toolkit.memes import _ResidualSpans
+        monkeypatch.setattr(_ResidualSpans, 'limit', 0)
     token = CURRENT_BUILD.set((ArtifactStore(tmp_path), 'body-ownership-parity'))
     try:
         assert phrase_working_set(calculate)() == expected
     finally:
         CURRENT_BUILD.reset(token)
+
+
+def test_dense_interval_index_deduplicates_owners_and_never_joins_partial_ranges():
+    from random import Random
+    from app.measure.toolkit.meme_ownership import OwnerCoverage, SpanEnvelope
+
+    rng = Random(23)
+    intervals = [(start := rng.randrange(150), start + rng.randrange(1, 50), str(i % 11))
+                 for i in range(180)]
+    intervals += [(12, 16, 'same'), (12, 16, 'same'), (12, 19, 'other')]
+    coverage = OwnerCoverage(intervals)
+    envelope = SpanEnvelope((left, right) for left, right, _ in intervals)
+    for left in range(-1, 170):
+        for right in (left + 1, left + 15, left + 51):
+            expected = {owner for start, end, owner in intervals if start <= left and right <= end}
+            assert coverage.matching(left, right) == expected
+            assert coverage.covers(left, right) == envelope.covers(left, right) == bool(expected)
+
+    # Overlapping ranges don't establish containment by an individual interval.
+    assert not SpanEnvelope([(0, 8), (3, 12)]).covers(1, 10)
 
 
 @pytest.mark.parametrize('stride', [1, 11])
@@ -184,8 +212,10 @@ def test_owner_batch_read_observes_cancellation_and_cleans_up(tmp_path):
     def read():
         nonlocal cancelled
         owners = Owners(PHRASE_WORKSPACE.get())
-        rows = owners.rows({n: [(0, 3)] for n in range(600)})
-        assert next(rows) == (0, [(0, 3)], ())
+        rows = owners.weighted_rows((n, [(0, 3)], 1) for n in range(600))
+        index, spans, weight, coverage = next(rows)
+        assert (index, spans, weight) == (0, [(0, 3)], 1)
+        assert not coverage
         cancelled = True
         list(rows)
     try:

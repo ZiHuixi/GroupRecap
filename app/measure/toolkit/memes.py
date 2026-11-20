@@ -36,7 +36,7 @@ from ..context import local_day
 from .text_clean import strip_urls
 from .meme_families import MAX_BODY_LEN, build_families, union_records, family_occurrences
 from .matching import PhraseMatcher
-from .meme_storage import (phrase_working_set, support_rows, support_summary, document_rows,
+from .meme_storage import (phrase_working_set, support_rows, document_rows,
                            seal_long_positions, source_documents, WorkingPositions)
 
 # ------------------------------------------------------------------ 正则与常量
@@ -740,6 +740,34 @@ def _expression_ownership(docs, collected, opt, family_documents, family_candida
     return _expression_ownership_impl(docs,collected,opt,family_documents,family_candidates,defaultdict(list))
 
 
+class _ResidualSpans:
+    """Keep only changed rows; replay a large residual instead of retaining it."""
+    limit = 8 * 1024**2
+
+    def __init__(self):
+        self.changed = {}
+        self.charge = 0
+
+    def record(self, index, spans):
+        if self.changed is not None:
+            self.charge += 128 + 128 * len(spans)
+            if self.charge > self.limit:
+                self.changed = None
+            else:
+                self.changed[index] = spans
+
+    def remaining(self, items, ownership_rows):
+        if self.changed is None:
+            for index, spans, _, owners in ownership_rows():
+                independent = [span for span in spans if not owners.covers(*span)] if owners else spans
+                if independent:
+                    yield index, independent
+        else:
+            for index, spans in items():
+                if remaining := self.changed.get(index, spans):
+                    yield index, remaining
+
+
 def _expression_ownership_impl(docs, collected, opt, family_documents, family_candidates, owners):
     """Let complete expressions own only the occurrences they actually cover.
 
@@ -753,7 +781,8 @@ def _expression_ownership_impl(docs, collected, opt, family_documents, family_ca
     """
     from ..datasets.frozen import freeze, freeze_positions
     from ..progress import report
-    from .meme_storage import WorkingPositions, body_summary, working_support
+    from .meme_ownership import EMPTY_COVERAGE, OwnerCoverage
+    from .meme_storage import EvidenceFacts, EvidenceSummary, WorkingPositions, working_support
 
     # Without family owners, the initial state is identical for every message
     # of a body. Each candidate makes one global admission decision, so equal
@@ -761,6 +790,7 @@ def _expression_ownership_impl(docs, collected, opt, family_documents, family_ca
     # use message ordinals; retain the per-message path whenever they seed us.
     grouped = not family_candidates and bool(collected) and isinstance(
         next(iter(collected.values()))['positions'], WorkingPositions)
+    facts = EvidenceFacts(docs, body_db=next(iter(collected.values()))['positions'].db if grouped else None)
     def own(index, spans):
         if hasattr(owners,'add'):
             owners.add(index,spans)
@@ -777,50 +807,64 @@ def _expression_ownership_impl(docs, collected, opt, family_documents, family_ca
     for ordinal, text in enumerate(sorted(collected, key=lambda value: (-len(value), value))):
         if ordinal % 128 == 0:
             report(f'长梗：判定表达归属 {ordinal:,}/{len(collected):,}')
-        positions, covered = {}, defaultdict(dict)
         original_entry = collected[text]
         original = original_entry['positions']
-        rows = (owners.weighted_rows(original.bodies()) if grouped else
-                ((index, spans, 1, existing) for index, spans, existing in owners.rows(original))
-                if hasattr(owners, 'rows') else
-                ((index, spans, 1, owners.get(index, ())) for index, spans in original.items()))
-        independent_count, covered_counts = 0, Counter()
-        for checked, (index, spans, weight, existing) in enumerate(rows, 1):
-            if checked % 100000 == 0:
-                report(f'长梗：归属候选 {ordinal+1:,}/{len(collected):,}，已检查 {checked:,} 条证据')
-            independent = []
-            for start, end in spans:
-                covering = {owner for left, right, owner in existing
-                            if left <= start and end <= right}
-                if covering:
-                    for owner in covering:
-                        evidence = covered[owner]
-                        if index not in evidence:
-                            evidence[index] = []
-                            covered_counts[owner] += weight
-                        evidence[index].append((start, end))
-                else:
-                    independent.append((start, end))
-            if independent:
-                positions[index] = independent
-                independent_count += weight
-        dominant = max(covered_counts.values(), default=0)
+        def items():
+            return ((index, spans) for index, spans, _ in original.bodies()) if grouped else original.items()
+
+        def ownership_rows():
+            if grouped:
+                return owners.weighted_rows(original.bodies())
+            if hasattr(owners, 'weighted_rows'):
+                return owners.weighted_rows((index, spans, 1) for index, spans in original.items())
+            return ((index, spans, 1, OwnerCoverage(existing) if (existing := owners.get(index)) else EMPTY_COVERAGE)
+                    for index, spans in original.items())
+
+        residual, covered = _ResidualSpans(), defaultdict(EvidenceSummary)
+        independent_count = 0
+
+        def covered_rows():
+            nonlocal independent_count
+            for checked, (index, spans, weight, existing) in enumerate(ownership_rows(), 1):
+                if checked % 100000 == 0:
+                    report(f'长梗：归属候选 {ordinal+1:,}/{len(collected):,}，已检查 {checked:,} 条证据')
+                if not existing:
+                    independent_count += weight
+                    continue
+                independent, counts = [], {}
+                for start, end in spans:
+                    covering = existing.matching(start, end)
+                    if covering:
+                        for owner in covering:
+                            counts[owner] = counts.get(owner, 0) + 1
+                    else:
+                        independent.append((start, end))
+                if independent:
+                    independent_count += weight
+                if counts:
+                    residual.record(index, independent)
+                    yield index, counts
+
+        for counts, fact in facts.rows(covered_rows()):
+            for owner, count in counts.items():
+                covered[owner].add(fact, count)
+        dominant = max((row.count for row in covered.values()), default=0)
         shared_trunk = len(covered) > 1 and dominant < .9 * len(original)
         if (len(original) if shared_trunk else independent_count) >= opt.min_count:
             if shared_trunk or not covered:
                 support = dict(original_entry)
-                admitted = ((index, spans) for index, spans, _weight in original.bodies()) if grouped else original.items()
+                admitted = items()
             elif grouped:
                 import pickle
                 number = -1 - original.candidate  # A separate view of residual body positions.
                 original.db.executemany('INSERT INTO hits VALUES(?,?,?,?)',
                     ((number, body, pickle.dumps(spans, protocol=5), len(spans))
-                     for body, spans in positions.items()))
+                     for body, spans in residual.remaining(items, ownership_rows)))
                 support = working_support(original.db, number, text, original.document_count,
                                           defer_senders='sender_counts' not in original_entry)
-                admitted = positions.items()
+                admitted = ((index, spans) for index, spans, _ in support['positions'].bodies())
             else:
-                positions = freeze_positions(positions.items())
+                positions = freeze_positions(residual.remaining(items, ownership_rows))
                 support = _support_from_positions(docs, text, positions)
                 admitted = positions.items()
             support["shared_trunk"] = shared_trunk
@@ -828,9 +872,8 @@ def _expression_ownership_impl(docs, collected, opt, family_documents, family_ca
             retained[text] = freeze(support) if CURRENT_BUILD.get() else support
             for index, spans in admitted:
                 own(index,((start, end, text) for start, end in spans))
-        for owner, evidence in covered.items():
-            summary = body_summary(original.db, text, evidence) if grouped else support_summary(docs, text, evidence)
-            absorbed[owner].append(summary)
+        for owner, summary in covered.items():
+            absorbed[owner].append(summary.as_dict(text))
     return retained, absorbed
 
 
@@ -845,7 +888,8 @@ def _shared_expression_groups(docs, original, retained, absorbed, *, min_overlap
     existing message union; complete observed bodies are bounded examples,
     never additional support or an alternative search that broadens it.
     """
-    from .meme_storage import WorkingPositions, body_summary
+    from .meme_ownership import SpanEnvelope
+    from .meme_storage import EvidenceFacts, WorkingPositions
 
     seeds = [text for text, entry in retained.items() if entry.get("shared_trunk")]
     if not seeds:
@@ -855,6 +899,7 @@ def _shared_expression_groups(docs, original, retained, absorbed, *, min_overlap
     grouped = (isinstance(original[seeds[0]]["positions"], WorkingPositions)
                and all(isinstance(entry["positions"], WorkingPositions) for entry in retained.values()))
     db = original[seeds[0]]["positions"].db if grouped else None
+    facts = EvidenceFacts(docs, body_db=db)
 
     def items(entry):
         positions = entry['positions']
@@ -887,15 +932,21 @@ def _shared_expression_groups(docs, original, retained, absorbed, *, min_overlap
         # here, so independent shorter uses cannot be erased by partial owners.
         for text in expansions[core]:
             entry = original[text]
-            if entry["n"] == original[core]["n"]:
-                offsets = offsets_of(core, text)
-                projected = defaultdict(set)
-                for index, spans in items(entry):
-                    for left, _right in spans:
-                        projected[index].update((left + offset, left + offset + len(core)) for offset in offsets)
-                if all(set(spans) <= projected.get(index, set())
-                       for index, spans in items(original[core])):
-                    return False
+            if entry["n"] != original[core]["n"]:
+                continue
+            offsets = offsets_of(core, text)
+            expansion = iter(items(entry))
+            current = next(expansion, None)
+            for index, spans in items(original[core]):
+                while current is not None and current[0] < index:
+                    current = next(expansion, None)
+                if current is None or current[0] != index:
+                    break
+                projected = {left + offset for left, _ in current[1] for offset in offsets}
+                if any(start not in projected or end - start != len(core) for start, end in spans):
+                    break
+            else:
+                return False
         return True
 
     groups = {}
@@ -914,7 +965,8 @@ def _shared_expression_groups(docs, original, retained, absorbed, *, min_overlap
         core_positions = {index: set(spans) for index, spans in items(retained[core])}
         merged = []
         for text in expansions[core]:
-            if text not in retained:
+            # An expansion cannot be explained by fewer documents than it hits.
+            if text not in retained or original[text]['n'] > retained[core]['n']:
                 continue
             if not explains(core, core_positions, text):
                 continue
@@ -926,11 +978,16 @@ def _shared_expression_groups(docs, original, retained, absorbed, *, min_overlap
         # mere message co-occurrence or a short shared word elsewhere.
         verified_spans = defaultdict(list)
         for text in merged:
+            offsets = offsets_of(core, text)
+            core_length = len(core)
             for index, spans in items(original[text]):
+                cores = core_positions.get(index, ())
                 for left, right in spans:
-                    verified_spans[index].extend((left, right, start, end)
-                        for start, end in core_positions.get(index, ())
-                        if left <= start and end <= right)
+                    for offset in offsets:
+                        start = left + offset
+                        end = start + core_length
+                        if end <= right and (start, end) in cores:
+                            verified_spans[index].append((left, right, start, end))
         possible = set().union(*(truncations.matches(text) for text in merged))
         for text in sorted(possible,key=retained_order.__getitem__):
             if text not in retained:
@@ -956,18 +1013,22 @@ def _shared_expression_groups(docs, original, retained, absorbed, *, min_overlap
         for text in merged:
             for index, spans in items(original[text]):
                 contexts[index].update(spans)
+        for index, intervals in contexts.items():
+            contexts[index] = SpanEnvelope(intervals)
         flat = []
         for text in sorted(evidence_names, key=lambda value: (-len(value), value)):
             if text not in original:
                 continue
-            positions = {index: [span for span in spans
-                                 if any(low <= span[0] and span[1] <= high
-                                        for low, high in contexts.get(index, ()))]
-                         for index, spans in items(original[text]) if index in contexts}
-            positions = {index: spans for index, spans in positions.items() if spans}
-            if not positions:
-                continue
-            flat.append(body_summary(db, text, positions) if grouped else support_summary(docs, text, positions))
+            def occurrence_counts():
+                for index, spans in items(original[text]):
+                    if intervals := contexts.get(index):
+                        count = sum(intervals.covers(start, end) for start, end in spans)
+                        if count:
+                            yield index, count
+
+            summary = facts.summarize(text, occurrence_counts())
+            if summary['n']:
+                flat.append(summary)
         absorbed[core] = flat
         for text in merged:
             del retained[text]
