@@ -265,6 +265,10 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
         raise HTTPException(400, str(error)) from None
     snapshot["provenance"]["uploadId"] = upload_id or analysis_id
     if session.engine.errors:
+        from ..measure.datasets.culture_review import ExpressionReviewError
+        for error in session.engine.errors.values():
+            if isinstance(error, ExpressionReviewError):
+                raise HTTPException(400, str(error))
         raise RuntimeError('Analysis contains failed computations: '+','.join(session.engine.errors))
     reference = session.export.meta.raw.get('dataset')
     report_progress = getattr(progress, 'publish', None)
@@ -275,7 +279,8 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
             report_progress('review')
         with span('pipeline', 'review.build'):
             build_review(snapshot,session.export,session.identity,should_stop=should_stop,
-                         progress=(lambda event: report_progress(**event)) if report_progress else None)
+                         progress=(lambda event: report_progress(**event)) if report_progress else None,
+                         expression_evidence=session.expression_review_evidence(snapshot))
     if report_progress:
         report_progress('privacy')
     policy = policy or PrivacyPolicy.from_mode("private")
@@ -939,14 +944,15 @@ def _require_text_review(request, analysis_id):
 
 @router.get("/{analysis_id}/text-review")
 def text_review(request: Request, analysis_id: str, offset: int = 0, limit: int = 200,
-                domain: str = '', q: str = ''):
+                domain: str = '', q: str = '', admitted: bool = False, kind: str = ''):
     from ..corpus.report_evidence import projection
     from ..corpus.store import corpus_path
     snapshot = _review_load(request, analysis_id)
     token = snapshot['_reviewToken']
     saved = plan_store.read(request.app.state.paths.root / "text-reviews", analysis_id) or {}
     settings = snapshot["provenance"]["inputSettings"]
-    if not 0 <= offset or not 1 <= limit <= 1000 or domain not in ('','word','meme') or len(q)>1000:
+    if (offset < 0 or not 1 <= limit <= 1000 or domain not in ('','word','meme') or len(q)>1000
+            or kind not in ('', 'expression', 'numeric') or (kind and domain != 'meme')):
         raise HTTPException(400,'审核分页参数无效')
     reference = _dataset_reference(request, snapshot)
     if not reference:
@@ -954,6 +960,7 @@ def text_review(request: Request, analysis_id: str, offset: int = 0, limit: int 
     evidence_path = corpus_path(request.app.state.paths.root / 'napcat', reference['corpusId']).parent / 'evidence.sqlite3'
     try:
         projected = projection(evidence_path, analysis_id, offset=offset, limit=limit, domain=domain, query=q,
+                               admitted=admitted, kind=kind,
                                load_snapshot=lambda: deepcopy(_load(request, analysis_id)))
     except (OSError, ValueError, sqlite3.Error):
         raise HTTPException(409, '找不到这份报告的文字审计数据，请重新分析') from None
@@ -962,14 +969,16 @@ def text_review(request: Request, analysis_id: str, offset: int = 0, limit: int 
             "excludedWords": settings.get("excludedWords", []),
             "excludedMemes": settings.get("excludedMemes", []),
             "mergedWords": settings.get("mergedWords", {}), "joinedWords": settings.get("joinedWords", []),
-            "splitWords": settings.get("splitWords", {})}
+            "splitWords": settings.get("splitWords", {}), "mergedMemes": settings.get("mergedMemes", {}),
+            "splitMemes": settings.get("splitMemes", {}), "addedMemes": settings.get("addedMemes", [])}
 
 
 @router.get("/{analysis_id}/text-review/context")
 def text_review_context(request: Request, analysis_id: str, word: str = Query(..., min_length=1, max_length=1000),
                         domain: str = Query("word", pattern="^(word|meme)$"),
                         limit: int = Query(5, ge=1, le=20), offset: int = Query(0, ge=0),
-                        stream: bool = Query(False), variant_only: bool = Query(False, alias="variantOnly")):
+                        stream: bool = Query(False), variant_only: bool = Query(False, alias="variantOnly"),
+                        owner: str | None = Query(None, min_length=1, max_length=1000)):
     # Complete repeated bodies can exceed a lexical query's limit. Keep the
     # word-domain bound while allowing saved expression representatives.
     if domain == "word" and len(word) > 120:
@@ -979,7 +988,7 @@ def text_review_context(request: Request, analysis_id: str, word: str = Query(..
         raise HTTPException(400, "请选择需要查看的词语")
     if not stream:
         return _text_review_context(request, snapshot, word.strip(), domain=domain, limit=limit, offset=offset,
-                                    variant_only=variant_only)
+                                    variant_only=variant_only, owner=owner)
 
     async def events():
         from ..view.text_review_context import ContextCancelled
@@ -996,7 +1005,7 @@ def text_review_context(request: Request, analysis_id: str, word: str = Query(..
         def work():
             try:
                 result = _text_review_context(request, snapshot, word.strip(), domain=domain, limit=limit,
-                    offset=offset, variant_only=variant_only,
+                    offset=offset, variant_only=variant_only, owner=owner,
                     progress=lambda value: push(dict(type="progress", **value)), should_stop=cancelled.is_set)
                 push({"type": "result", "result": result})
             except ContextCancelled:
@@ -1021,7 +1030,7 @@ def text_review_context(request: Request, analysis_id: str, word: str = Query(..
         headers={"Cache-Control": "no-store", "Content-Encoding": "identity", "X-Accel-Buffering": "no"})
 
 
-def _text_review_context(request, snapshot, word, *, domain, limit, offset, variant_only=False, progress=None, should_stop=None):
+def _text_review_context(request, snapshot, word, *, domain, limit, offset, variant_only=False, owner=None, progress=None, should_stop=None):
     from ..view.text_review_context import context, settings_json
     analysis_id = snapshot['analysisId']
     empty = {"analysisId": analysis_id, "word": word, "domain": domain, "available": False, "totalMatches": 0,
@@ -1044,7 +1053,8 @@ def _text_review_context(request, snapshot, word, *, domain, limit, offset, vari
         return dict(empty, reason=reason)
     return context(dict(snapshot, params=operational['params']), evidence_source, word,
                    domain=domain, limit=limit, offset=offset, variant_only=variant_only,
-                   progress=progress, should_stop=should_stop)
+                   progress=progress, should_stop=should_stop, owner=owner,
+                   load_snapshot=lambda: deepcopy(_load(request, analysis_id)))
 
 
 @router.post("/{analysis_id}/text-review/preview")
@@ -1081,7 +1091,7 @@ def confirm_text_review(request: Request, analysis_id: str, body: dict = Body(..
 @router.post("/{analysis_id}/text-review")
 async def apply_text_review(request: Request, analysis_id: str, body: dict = Body(...)):
     snapshot = _review_load(request, analysis_id)
-    fields = {"excludedWords", "mergedWords", "joinedWords", "splitWords", "excludedMemes"}
+    fields = {"excludedWords", "mergedWords", "joinedWords", "splitWords", "excludedMemes", "mergedMemes", "splitMemes", "addedMemes"}
     if set(body) - {"token", *fields}:
         raise HTTPException(400, "未知文字审计设置")
     if body.get("token") != snapshot['_reviewToken']:

@@ -34,7 +34,7 @@ python -m pytest -ra
 npm --prefix web run build
 npm --prefix web test
 python tools/check_theme.py
-python tools/preview.py --analysis templates/_toolkit/dataset/analysis.json
+python tools/theme.py render standard
 python tools/check_editor_workspace.py --url http://127.0.0.1:8765
 ```
 

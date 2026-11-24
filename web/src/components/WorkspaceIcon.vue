@@ -21,6 +21,9 @@ const paths: Record<string, string> = {
   undo: 'M9 14 4 9l5-5M4 9h10a5 5 0 0 1 0 10h-3',
   redo: 'm15 14 5-5-5-5m5 5H10a5 5 0 0 0 0 10h3',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7',
+  split: 'M5 12h6m0 0 5-6m-5 6 5 6m-3-12h5v5m-5 7h5v-5',
+  'merge-out': 'M3 8h4v8H3zM9 12h11m-4-4 4 4-4 4',
+  'merge-in': 'M17 8h4v8h-4zM3 6h3l6 6m-9 6h3l6-6m-3-3 3 3-3 3',
 }
 defineProps<{ name: string; size?: number }>()
 </script>

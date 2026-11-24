@@ -11,7 +11,8 @@ from tests.compose.test_named_outputs import analysis, manifest
 def personal_manifest():
     theme = manifest()
     theme['modules']['story'] = {'scope': 'person', 'tier': 'full', 'renderer': 'story',
-        'inputs': {'count': 'msg.count::main'}, 'options': {'title': {'default': 'Your story'}}}
+        'inputs': {'count': 'msg.count::main'},
+        'options': {'title': {'type': 'text', 'label': 'Title', 'default': 'Your story'}}}
     theme['modules']['card'] = {'scope': 'person', 'tier': 'half', 'renderer': 'card', 'accepts': ['msg.count::main']}
     theme['slotModules'] = {'pair': {'tier': 'half', 'slots': ['a', 'b']}}
     theme['personalPlan'] = [{'id': 'first', 'module': 'story'}, {'id': 'last', 'module': 'story'}]

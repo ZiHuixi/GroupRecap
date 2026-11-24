@@ -23,12 +23,8 @@ def _report() -> Dict[str, object]:
         return json.load(handle)
 
 
-def test_standard_is_the_only_installed_theme() -> None:
-    theme_dirs = sorted(
-        path.name for path in (ROOT / "templates").iterdir()
-        if path.is_dir() and not path.name.startswith(("_", "."))
-    )
-    assert theme_dirs == ["standard"]
+def test_standard_is_the_default_installed_theme() -> None:
+    assert [row["id"] for row in templates_module.list_templates() if row["default"]] == ["standard"]
     assert templates_module.default_template() == "standard"
 
 

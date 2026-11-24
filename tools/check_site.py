@@ -11,6 +11,7 @@ import sys
 import tempfile
 from threading import Thread
 import time
+from urllib.parse import quote
 import zipfile
 import io
 
@@ -51,6 +52,42 @@ class QuietHandler(SimpleHTTPRequestHandler):
         pass
 
 
+def check_poster(page, trigger, address):
+    trigger.evaluate('button => button.click()')
+    dialog = page.locator('.rc-poster-dialog[open]')
+    save = dialog.get_by_role('link', name='保存 PNG 海报')
+    dialog.locator('.rc-poster-save[href^="blob:"]').wait_for()
+    link = dialog.locator('.rc-poster-address')
+    if address:
+        assert link.inner_text() == address
+    else:
+        assert link.count() == 0
+    # Compare the PNG pixels with the expected QR matrix, or with a blank local corner.
+    assert dialog.locator('img').evaluate('''async (image, url) => {
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+        const ctx = canvas.getContext('2d'); ctx.drawImage(image, 0, 0);
+        if (!url) {
+            return ctx.getImageData(738, 1318, 270, 270).data.every(value => value === 255);
+        }
+        const code = qrcode(0, 'M');
+        qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+        code.addData(url, 'Byte'); code.make();
+        const count = code.getModuleCount(), cell = Math.floor(270 / (count + 8));
+        const offset = Math.round((270 - (count + 8) * cell) / 2) + 4 * cell;
+        for (let y = 0; y < count; y++) for (let x = 0; x < count; x++) {
+            const pixel = ctx.getImageData(738 + offset + x * cell, 1318 + offset + y * cell, 1, 1).data;
+            if (code.isDark(y, x) !== (pixel[0] < 128)) return false;
+        }
+        return true;
+    }''', address)
+    with page.expect_download() as pending:
+        save.click()
+    assert pending.value.path().read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
+    dialog.get_by_role('button', name='关闭', exact=True).click()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--analysis', default='')
@@ -85,19 +122,38 @@ def main():
                 browser = browser_open(pw, args.browser)
                 try:
                     http_url = f'http://127.0.0.1:{server.server_port}/nested/report/index.html'
-                    for url in [(site / 'index.html').as_uri(), http_url]:
-                        for width, height in [(390, 844), (1440, 1000)]:
+                    local_origin = f'http://127.0.0.1:{server.server_port}'
+                    public_origin = 'https://recap.example.test'
+                    hosted_url = http_url.replace(local_origin, public_origin) + '?ref=%E5%8F%91%E5%B8%83'
+                    for transport, url in [('file', (site / 'index.html').as_uri()), ('http-subdirectory', http_url), ('hosted', hosted_url)]:
+                        viewports = [(390, 844)] if transport == 'hosted' else [(390, 844), (1440, 1000)]
+                        for width, height in viewports:
                             page = browser.new_page(viewport={'width': width, 'height': height}, reduced_motion='reduce')
+                            page.route(public_origin + '/**', lambda route: route.fulfill(
+                                response=route.fetch(url=route.request.url.replace(public_origin, local_origin))))
                             errors, external = [], []
                             page.on('pageerror', lambda error: errors.append(str(error)))
                             page.on('request', lambda request: external.append(request.url)
-                                    if request.url.startswith(('http:', 'https:')) and not REMOTE_AVATAR.fullmatch(request.url) and not request.url.startswith(f'http://127.0.0.1:{server.server_port}/') else None)
+                                    if request.url.startswith(('http:', 'https:')) and not REMOTE_AVATAR.fullmatch(request.url) and not request.url.startswith((local_origin + '/', public_origin + '/')) else None)
                             opened = time.perf_counter()
                             page.goto(url)
                             page.wait_for_selector('#deck [data-scene]')
                             page.wait_for_function('document.getElementById("report-loading").hidden')
                             assert page.locator('#deck [data-scene]').count() == len(layout['scenes'])
-                            page.evaluate('QQ_STAGE.goTo(document.querySelectorAll("#deck [data-scene]").length - 1)')
+                            first = page.locator('#deck [data-scene]').first
+                            first.get_by_role('button', name='下一页 ↓', exact=True).click()
+                            page.wait_for_function('QQ_STAGE.current() === 1')
+                            second = page.locator('#deck [data-scene]').nth(1)
+                            second.get_by_role('button', name='↑ 上一页', exact=True).click()
+                            page.wait_for_function('QQ_STAGE.current() === 0')
+                            first.locator('.rc-index-open').click()
+                            directory = page.get_by_role('dialog', name='回顾目录')
+                            assert directory.locator('.rc-index-row').count() == len(layout['scenes'])
+                            directory.locator('.rc-index-row').last.click()
+                            page.wait_for_function('end => QQ_STAGE.current() === end', arg=len(layout['scenes']) - 1)
+                            test_posters = width == 1440 or transport == 'hosted'
+                            if test_posters:
+                                check_poster(page, page.locator('.rc-share-poster'), url if transport == 'hosted' else '')
                             page.get_by_role('button', name='看看我的', exact=True).click()
                             who = snapshot['roster'][-1]
                             finder = page.get_by_role('dialog', name='找到自己')
@@ -113,14 +169,13 @@ def main():
                             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+2')
                             bad = personal.evaluate("el=>Array.from(el.querySelectorAll('[data-scene]')).filter(p=>p.scrollHeight>p.clientHeight+2||p.scrollWidth>p.clientWidth+2).map(p=>p.dataset.scene)")
                             assert not bad, bad
-                            if url.startswith('file:') and width == 1440:
-                                personal.locator('.pr-poster-open').first.evaluate('(button) => button.click()')
-                                page.locator('.rc-poster-save[href^="blob:"]').wait_for(timeout=30000)
-                                with page.expect_download() as pending:
-                                    page.get_by_role('link', name='保存 PNG 海报').click()
-                                assert pending.value.path().read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
-                                page.get_by_role('button', name='关闭', exact=True).click()
-                                result['personalPosterDownloaded'] = True
+                            if test_posters:
+                                address = url + '#personal/' + quote(who['pid'], safe="!~*'()") if transport == 'hosted' else ''
+                                check_poster(page, personal.locator('.pr-poster-open').first, address)
+                                result.setdefault('posterChecks', []).append(transport)
+                                if address:
+                                    page.goto(address)
+                                    page.wait_for_function('pid => STANDARD_PERSONAL.viewing() === pid', arg=who['pid'])
                             if args.avatars:
                                 if page.evaluate('Object.keys(__REPORT_DATA__.avatars).length'):
                                     personal.get_by_role('button', name='浏览成员', exact=True).click()
@@ -134,9 +189,18 @@ def main():
                             personal.get_by_role('button', name='返回群聊 Recap').click()
                             page.wait_for_function('!document.body.classList.contains("personal-route")')
                             assert not external and not errors, (external, errors)
-                            result['checks'].append({'transport': 'file' if url.startswith('file:') else 'http-subdirectory',
+                            result['checks'].append({'transport': transport,
                                                      'width': width, 'readSeconds': round(time.perf_counter() - opened, 3)})
                             page.close()
+                    private = {**snapshot, 'privacy': {**snapshot.get('privacy', {}), 'hide': ['personal_entry']}}
+                    private_report = root / 'private.html'
+                    private_report.write_text(render_analysis(private, expand(manifest, private)), encoding='utf-8')
+                    page = browser.new_page(reduced_motion='reduce')
+                    page.goto(private_report.as_uri() + '#personal/' + quote(snapshot['roster'][0]['pid']))
+                    page.wait_for_selector('#deck [data-scene]')
+                    assert not page.locator('.rc-self-open,.personal-entry,.pr-poster-open,main.personal-page').count()
+                    assert page.evaluate('!__REPORT_DATA__.reader && !__REPORT_DATA__.personalLayout')
+                    page.close()
                     # A missing first chunk must be diagnosed even if later chunks loaded.
                     (site / 'report-001.js').unlink()
                     page = browser.new_page()

@@ -27,8 +27,8 @@ router.beforeEach(async (to, from) => {
       if (!review.confirmed) return { name: 'candidates', params: { id } }
     }
     if (to.meta.planned && (from.params.id !== id || !from.meta.planned)) {
-      const { plan } = await fetchAnalysisPlan(id)
-      if (!plan?.theme) return { name: 'theme', params: { id } }
+      const { templateAvailable } = await fetchAnalysisPlan(id)
+      if (!templateAvailable) return { name: 'theme', params: { id } }
     }
   } catch (error) {
     return { name: 'unavailable', params: { id }, query: { target: String(to.name), reason: error instanceof Error ? error.message : String(error) } }

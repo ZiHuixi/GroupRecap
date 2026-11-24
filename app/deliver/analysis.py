@@ -6,6 +6,10 @@ from ..compose.expand import expand
 from .html import read_manifest, template_dir
 
 
+PROJECT_NAME = "GroupRecap"
+PROJECT_URL = "https://github.com/ZiHuixi/GroupRecap"
+
+
 def _without_copy_drafts(value):
     """Publish resolved copy only; editable plans may retain stale or hidden drafts."""
     if isinstance(value, dict):
@@ -27,6 +31,13 @@ def render_analysis(analysis, layout, *, root=None, avatars=None, preview=False,
     if preview:
         data["readerUrl"] = "/api/analysis/" + analysis["analysisId"] + "/preview-reader/"
     manifest = read_manifest(template_dir(layout["theme"], root))
+    attribution = {
+        "project": {"name": PROJECT_NAME, "url": PROJECT_URL},
+        "template": manifest.get("name") or manifest["id"],
+    }
+    if "author" in manifest:
+        attribution["author"] = manifest["author"]
+    data["attribution"] = attribution
     if manifest.get('rasterAvatars'):
         if preview:
             from urllib.parse import quote

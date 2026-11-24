@@ -2,6 +2,7 @@
 from copy import deepcopy
 from math import isfinite
 import re
+from urllib.parse import urlsplit
 from ..declare.registry import ITEMS_BY_ID
 from ..view.ops import OPS, RENAME_FIELDS, ROW_SLOTS
 
@@ -21,11 +22,41 @@ def source_ref(raw):
     return {"itemId": item_id, "outputId": output_id}
 
 def normalize_manifest(raw):
-    if not isinstance(raw, dict) or set(raw) - {"id", "name", "description", "tagline", "default", "theme", "entry", "page", "assets", "rasterAvatars", "aiStyle", "modules", "slotModules", "groups", "defaultPlan", "personalPlan", "motions", "defaultMotion", "aiSlots"}:
+    if not isinstance(raw, dict) or set(raw) - {"id", "name", "description", "tagline", "author", "default", "theme", "entry", "page", "assets", "rasterAvatars", "aiStyle", "modules", "slotModules", "groups", "defaultPlan", "personalPlan", "motions", "defaultMotion", "aiSlots"}:
         raise LayoutError("模板清单包含无效字段")
     if not isinstance(raw.get("modules"), dict):
         raise LayoutError("模板缺少模块表")
+    for key in ("groups", "slotModules", "motions"):
+        if not isinstance(raw.get(key, {}), dict):
+            raise LayoutError(f"{key} 必须是对象")
+    for slot_id, slot in raw.get("slotModules", {}).items():
+        if not isinstance(slot, dict) or not isinstance(slot.get("slots"), list) or any(
+            not isinstance(name, str) for name in slot["slots"]
+        ):
+            raise LayoutError(f"{slot_id}: slots 必须是槽位名称数组")
+    assets = raw.get("assets", [])
+    if not isinstance(assets, list) or any(
+        not isinstance(asset, dict) or not isinstance(asset.get("path"), str) or not asset["path"].strip()
+        for asset in assets
+    ):
+        raise LayoutError("assets 必须列出包内资源路径")
     manifest = deepcopy(raw)
+    if "author" in manifest:
+        author = manifest["author"]
+        if (not isinstance(author, dict) or set(author) - {"name", "url"}
+                or not isinstance(author.get("name"), str) or not author["name"].strip()):
+            raise LayoutError("author 需要填写公开署名 name，可选填写 url")
+        author["name"] = " ".join(author["name"].split())
+        if "url" in author:
+            url = author["url"]
+            try:
+                link = urlsplit(url) if isinstance(url, str) else None
+                valid = (link and link.scheme in {"http", "https"} and link.hostname
+                         and link.username is None and not re.search(r"[\s\x00-\x1f\x7f\\]", url))
+            except ValueError:
+                valid = False
+            if not valid:
+                raise LayoutError("author.url 必须是公开的 HTTP(S) 链接")
     raster = manifest.get('rasterAvatars', [])
     if not isinstance(raster, list) or len(raster) > 4:
         raise LayoutError('rasterAvatars 最多声明四组头像用途')
@@ -51,6 +82,10 @@ def normalize_manifest(raw):
             raise LayoutError("模块 scope 必须是 group 或 person")
         if module.get("review", "primary") not in ("primary", "reference"):
             raise LayoutError("模块 review 必须是 primary 或 reference")
+        if not isinstance(module.get("inputs", {}), dict):
+            raise LayoutError(f"{module_id}: inputs 必须是对象")
+        if not isinstance(module.get("renderer", ""), str):
+            raise LayoutError(f"{module_id}: renderer 必须是名称")
         module.setdefault("name", module.get("label", module_id))
         selectors = module.get("accepts", [])
         if not isinstance(selectors, list) or any(not isinstance(entry, str) for entry in selectors):
@@ -60,7 +95,7 @@ def normalize_manifest(raw):
         if not isinstance(checks, list) or len(checks) > 12 or checks and module.get('scope') != 'person':
             raise LayoutError('personalWhen 仅用于个人模块，最多十二个条件')
         for check in checks:
-            if not isinstance(check, dict) or set(check) != {'input', 'field', 'test'} or check['input'] not in module.get('inputs', {}) or not isinstance(check['field'], str) or not check['field'].isidentifier() or check['test'] not in ('valid', 'positive', 'nonempty'):
+            if not isinstance(check, dict) or set(check) != {'input', 'field', 'test'} or not isinstance(check['input'], str) or check['input'] not in module.get('inputs', {}) or not isinstance(check['field'], str) or not check['field'].isidentifier() or check['test'] not in ('valid', 'positive', 'nonempty'):
                 raise LayoutError('personalWhen 必须引用声明输入与一个有效字段、测试')
             from ..declare.schemas import SCHEMAS
             from ..view.reader_contract import EXTENSIONS

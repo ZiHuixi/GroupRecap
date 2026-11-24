@@ -52,6 +52,12 @@ python -m app.main --data-dir grouprecap-data --port 8765 --no-browser
 
 默认优先使用程序目录下的 `data/`；不可写时使用系统本地应用数据目录。实际目录在启动日志及 `/api/health` 中显示。退出程序后备份整个实际数据目录，可保留报告、消息、审核证据、设置和素材。运行中备份单库应使用 SQLite Backup API，见维护说明。
 
+## 让 Agent 带你做报告模板
+
+把当前仓库作为编码 Agent 的项目打开，然后说一句「我想做一个报告模板」即可。也可以直接描述想讲的故事，比如「做一份像深夜电台的群聊回顾，重点讲夜间聊天和今年的名场面」。Agent 会给出可选方向，做出可以打开的预览，按反馈调整并交付本地主题。没有真实群聊数据时可以用仓库自带的合成样例开始。
+
+支持 `AGENTS.md` 的 Agent 会从 [仓库指引](AGENTS.md) 进入流程。其他 Agent 可以使用这份 [开场指令](templates/_toolkit/PROMPT.md)。[主题开发套件](templates/_toolkit/README.md) 提供当前契约和工具说明。
+
 ## 开发验证与打包
 
 ```powershell

@@ -6,9 +6,51 @@ FILTER_SPECS = {spec.field: PARAMS.get(spec.derived_from, spec) if spec.derived 
                 for spec in PARAMS.values() if spec.group == "filters"}
 
 
+def _expression_rules(raw):
+    def name(value):
+        if (not isinstance(value, str) or not value.strip() or len(value) > 1000
+                or value.strip().isdecimal()):
+            raise ValueError('表达规则需要 1 到 1000 个字符的非纯数字条目')
+        return value.strip()
+
+    merges = raw.get('mergedMemes', {})
+    splits = raw.get('splitMemes', {})
+    additions = raw.get('addedMemes', [])
+    if any(not isinstance(rules, dict) or len(rules) > 10000 for rules in (merges, splits)):
+        raise ValueError('表达合并和拆分规则每种最多 10000 条')
+    if not isinstance(additions, list) or len(additions) > 10000:
+        raise ValueError('自定义表达最多 10000 条')
+    added = list(dict.fromkeys(name(value) for value in additions))
+    merged = {}
+    for source, target in merges.items():
+        source, target = name(source), name(target)
+        if source in merged and merged[source] != target:
+            raise ValueError('一项表达只能合并到一个目标')
+        merged[source] = target
+    if merged.keys() & set(merged.values()):
+        raise ValueError('表达合并规则应直接指向最终名称，不能循环或嵌套')
+    detached = {}
+    split = {}
+    for owner, variants in splits.items():
+        owner = name(owner)
+        if not isinstance(variants, list) or not 1 <= len(variants) <= 1000:
+            raise ValueError('请选择需要独立统计的写法')
+        for variant in variants:
+            variant = name(variant)
+            if (variant == owner or variant in merged.values() or (variant in merged and merged[variant] != owner)
+                    or (variant in detached and detached[variant] != owner)):
+                raise ValueError('该写法已有其他归属，请先撤销冲突的表达规则')
+            if variant not in detached:
+                split.setdefault(owner, []).append(variant)
+            detached[variant] = owner
+    if detached.keys() & split.keys():
+        raise ValueError('拆出的表达不能同时作为另一条拆分规则的来源')
+    return {key: value for key, value in (('mergedMemes', merged), ('splitMemes', split), ('addedMemes', added)) if value}
+
+
 def input_settings(raw=None):
     raw = {} if raw is None else raw
-    if not isinstance(raw, dict) or set(raw) - {"startMs", "endMs", "filters", "excludedWords", "excludedMemes", "mergedWords", "joinedWords", "splitWords"}:
+    if not isinstance(raw, dict) or set(raw) - {"startMs", "endMs", "filters", "excludedWords", "excludedMemes", "mergedWords", "joinedWords", "splitWords", "mergedMemes", "splitMemes", "addedMemes"}:
         raise ValueError("Unknown report input settings")
     filters = raw.get("filters", {})
     if not isinstance(filters, dict) or set(filters) - set(FILTER_SPECS):
@@ -24,6 +66,7 @@ def input_settings(raw=None):
         raise ValueError("excludedMemes must contain at most 10000 nonempty expressions, each at most 1000 characters")
     if memes:
         result["excludedMemes"] = list(dict.fromkeys(text.strip() for text in memes))
+    result.update(_expression_rules(raw))
     merged = raw.get("mergedWords", {})
     if not isinstance(merged, dict) or len(merged) > 10000:
         raise ValueError("mergedWords must be a map of at most 10000 aliases")

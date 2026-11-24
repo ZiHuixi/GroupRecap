@@ -19,6 +19,7 @@ const error = ref('')
 const saveError = ref('')
 const failedImages = ref<string[]>([])
 const template = computed(() => templates.value.find(row => row.id === selected.value))
+const missingTheme = computed(() => saved.value && !templates.value.some(row => row.id === saved.value?.theme) ? saved.value.theme : '')
 
 async function load() {
   loading.value = true
@@ -57,6 +58,10 @@ onMounted(load)
 <template>
   <section class="desk-page">
     <header class="desk-heading"><div class="desk-title"><span class="desk-glyph"><WorkspaceIcon name="theme" :size="22" /></span><h1>选模板</h1></div></header>
+    <div v-if="!loading && !error && missingTheme" class="desk-alert row" role="status">
+      原模板「{{ missingTheme }}」当前不可用。恢复模板后可重新读取，或选择其他模板。
+      <button class="btn btn-sm" @click="load">重新读取</button>
+    </div>
     <p v-if="loading" class="desk-state" role="status">正在读取模板…</p>
     <div v-else-if="error" class="desk-alert row" role="alert">{{ error }} <button class="btn btn-sm" @click="load">重试</button></div>
     <div v-else-if="!templates.length" class="empty" role="status">没有可用模板 <button class="btn btn-sm" @click="load">重新读取</button></div>

@@ -192,8 +192,16 @@ class Preprocessing:
         return replace(dataset, rows=self.rows('word-message-rows',((pid, ts, length, self.lexical_text(text), images)
                                           for pid, ts, length, text, images in dataset.rows)))
 
-    def filter_candidates(self, mining):
+    def mining_expression_exclusions(self):
         excluded = set(self.input_settings.get("excludedMemes", ()))
+        if excluded and (self.input_settings.get('mergedMemes') or self.input_settings.get('splitMemes')):
+            from .datasets.culture_review import expression_rule_names
+            excluded -= expression_rule_names(self.input_settings)
+        return excluded
+
+    def filter_candidates(self, mining):
+        excluded = (self.mining_expression_exclusions() if hasattr(mining, '_excluded_texts')
+                    else set(self.input_settings.get("excludedMemes", ())))
         if hasattr(mining, '_excluded_texts'):
             mining._excluded_texts = tuple(sorted(excluded))
         if excluded:
@@ -303,12 +311,16 @@ class Preprocessing:
     def meme_facts(self, parents, values):
         from .datasets.culture import CultureDataset
 
+        from ..corpus.projections import fact_rows
         from .datasets.lexical_rows import LexicalRows
-        texts = parents['clean_corpus'].texts
+        corpus = parents['clean_corpus']
+        texts = corpus.texts
         lexical = getattr(texts, 'rows', None)
         return CultureDataset.build(parents['memes'], parents['culture_messages'], 'meme',
                                     parents['short_meme_facts'],
-                                    body_weights=lexical.body_weights if isinstance(lexical, LexicalRows) else None)
+                                    body_weights=lexical.body_weights if isinstance(lexical, LexicalRows) else None,
+                                    review_settings=self.input_settings,
+                                    original_texts=lambda: (row.text for row in fact_rows(corpus.messages, ('text',))))
 
     def short_meme_facts(self, parents, values):
         from .datasets.culture import CultureDataset

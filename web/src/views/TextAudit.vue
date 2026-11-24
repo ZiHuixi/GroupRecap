@@ -5,10 +5,9 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import {API_BASE,readError,requestJSON} from '../api/http'
 import {contextProgressLabel,readContextStream,type ContextProgress} from '../lib/context-stream'
 import {expressionView,orderExpressions,type ExpressionView,type ExpressionOrder} from '../lib/expression-review'
-import {highlighted,parseRule,ruleNames,ruleRows,ruleDomain,rulesFromRows,rulesKey,type AuditDomain,type RuleKind,type RuleRow,type Rules} from '../lib/text-audit'
+import {expressionForms,highlighted,parseRule,ruleNames,ruleRows,ruleDomain,ruleValueLabel,rulesFromRows,rulesKey,type AuditDomain,type RuleKind,type RuleRow,type Rules} from '../lib/text-audit'
 type Evidence={source:string;kind:string;label:string;value:number|string;unit?:string;numerator?:number;denominator?:number}
-type Suggestion={action:'join'|'split';word:string;parts:string[];support:'heuristic';priority:'high'|'medium'|'low';reasons:string[];evidence:Evidence[]}
-type Candidate={supportScope?:string;domain:AuditDomain;word:string;count:number;counts?:Record<string,number>;wordFrequency?:number|null;deduplicatedWordFrequency?:number|null;sources:string[];reasons?:string[];warnings?:string[];evidence?:Evidence[];suggestions?:Suggestion[];variants?:{text:string;count:number}[];expressionFamilies?:FamilyGroup[]}
+type Candidate={supportScope?:string;domain:AuditDomain;word:string;count:number;counts?:Record<string,number>;wordFrequency?:number|null;deduplicatedWordFrequency?:number|null;sources:string[];reasons?:string[];warnings?:string[];evidence?:Evidence[];variants?:{text:string;count:number}[];expressionFamilies?:FamilyGroup[]}
 type FamilyGroup={id:string;template:string;members:{text:string;count:number}[];count:number;senders:number;days:number;bursts:number;scope?:'group'|'subset';reviewStatus:string;evidence:Record<string,unknown>}
 type Review=Rules&{total?:number;hasMore?:boolean;analysisId:string;token:string;confirmed:boolean;candidates:Candidate[];familyGroups?:FamilyGroup[]}
 type Context={analysisId:string;word:string;available:boolean;reason:string|null;totalMatches:number;matchedMessages:number;independentMatches?:number;independentMessages?:number;embeddedMatches?:number;embeddedMessages?:number;exampleScope?:'independent-numeric'|'variant';relatedExpressions?:{word:string;count:number;embeddedMatches:number;embeddedMessages:number}[];examples:{id:string;name:string;time:string;text:string;highlights:{start:number;end:number}[];tokens:string[];analysisText:string;truncated:boolean}[];hasMore:boolean}
@@ -16,13 +15,17 @@ type Preview={original:string;before:{text:string;tokens:string[]};after:{text:s
 const catalogBusy=ref(false)
 let catalogRequest=0,catalogTimer:ReturnType<typeof setTimeout>|undefined,catalogAbort:AbortController|undefined
 const props=defineProps<{id:string}>(),router=useRouter()
-const review=ref<Review|null>(null),error=ref(''),message=ref(''),busy=ref(false),operation=ref(''),query=ref(''),source=ref('all'),onlySuggestions=ref(false),page=ref(0)
-const rules=ref<RuleRow[]>([]),selected=ref<string[]>([]),checked=ref(false),ignored=ref<string[]>([]),active=ref(''),context=ref<Context|null>(null),contextBusy=ref(false),contextError=ref(''),preview=ref<Preview|null>(null),previewBusy=ref(false),previewError=ref('')
+const review=ref<Review|null>(null),error=ref(''),message=ref(''),busy=ref(false),operation=ref(''),query=ref(''),source=ref('all'),page=ref(0)
+const rules=ref<RuleRow[]>([]),selected=ref<string[]>([]),active=ref(''),context=ref<Context|null>(null),contextBusy=ref(false),contextError=ref(''),preview=ref<Preview|null>(null),previewBusy=ref(false),previewError=ref('')
 const editor=ref<RuleRow>({kind:'join',word:'',value:''}),processing=ref<RuleKind|'keep'>('keep'),ruleError=ref(''),sample=ref(''),contextVariantOnly=ref(false)
 const locked=computed(()=>busy.value||previewBusy.value)
 const candidateList=ref<HTMLElement|null>(null),detailBody=ref<HTMLElement|null>(null),exampleList=ref<HTMLElement|null>(null)
 const rulePanel=ref<HTMLDetailsElement|null>(null),previewPanel=ref<HTMLDetailsElement|null>(null),ruleValue=ref<HTMLInputElement|null>(null)
 const ruleFormOpen=ref(false),showTokens=ref(false),newExamplesFrom=ref(-1),exampleNotice=ref('')
+const customOpen=ref(false),customWord=ref(''),customInput=ref<HTMLInputElement|null>(null)
+const mergeIntoHere=ref(false),mergeQuery=ref(''),mergeSelections=ref<string[]>([]),mergeResults=ref<Candidate[]>([])
+const mergeBusy=ref(false),mergeError=ref(''),splitSelections=ref<string[]>([])
+const rememberedCandidate=ref<Candidate>()
 const contextOffset=ref(0),evidenceWord=ref('')
 const contextCount=computed(()=>context.value?.examples.length||0)
 const pageSize=40,examplePageSize=5,maxExamples=20
@@ -31,27 +34,45 @@ const memeView=ref<ExpressionView>('expression'),memeOrder=ref<ExpressionOrder>(
 const contextProgress=ref<ContextProgress>({stage:'source'}),contextElapsed=ref(0),contextStatus=ref('')
 let generation=0,contextRequest=0,previewRequest=0,loadAbort:AbortController|undefined,contextAbort:AbortController|undefined,previewAbort:AbortController|undefined
 const sourceNames:Record<string,string>={'word.cloud':'常用词','word.abbrev':'缩写','word.kaomoji':'颜文字','word.pairs':'相邻词组','meme.hot':'热门表达候选','meme.numeric':'数字串','meme.stats':'表达候选'}
-const priorityNames={high:'优先查看',medium:'值得查看',low:'谨慎判断'}
 const allDomainCandidates=computed(()=>review.value?.candidates.filter(row=>row.domain===domain.value)||[])
 const domainCandidates=computed(()=>allDomainCandidates.value.filter(row=>domain.value==='word'||expressionView(row.word)===memeView.value))
 function matchesQuery(row:Candidate){const q=query.value.trim().toLocaleLowerCase();return [row.word,...(row.variants||[]).map(v=>v.text),...(row.expressionFamilies||[]).flatMap(f=>[f.template,...f.members.map(m=>m.text)])].some(text=>text.toLocaleLowerCase().includes(q))}
 function wordKey(word:string){return word.replace(/[A-Z]/g,char=>char.toLowerCase())}
 function sameWord(left:string,right:string,scope:AuditDomain=domain.value){return scope==='word'?wordKey(left)===wordKey(right):left===right}
 function rulesForWord(word:string,scope:AuditDomain=domain.value){return rules.value.filter(row=>ruleDomain(row)===scope&&sameWord(row.word,word,scope))}
-const currentCandidate=computed(()=>allDomainCandidates.value.find(row=>sameWord(row.word,active.value)))
 const independentNumeric=computed(()=>domain.value==='meme'&&context.value?.exampleScope==='independent-numeric')
 const emptyContextMessage=computed(()=>independentNumeric.value&&context.value?.totalMatches?context.value.independentMatches===0?'这个数字的用法均已计入相关表达，在此不重复列例句。请点击相关表达查阅原文。':'当前没有可展示的独立数字例句，可以继续查阅相关表达。':'没有找到可展示的原文。可以换一个写法查询。')
-const activeRules=computed(()=>rulesForWord(active.value))
-const activeRuleText=computed(()=>activeRules.value.map(row=>ruleNames[row.kind]+(row.value?' → '+row.value:'')).join('；'))
-const evidenceCandidate=computed(()=>allDomainCandidates.value.find(row=>sameWord(row.word,evidenceWord.value)))
-function suggestionKey(s:Suggestion){return s.action+'\0'+wordKey(s.word)+'\0'+s.parts.map(wordKey).join('\0')}
-function hasRule(s:Suggestion){return rules.value.some(row=>row.kind===s.action&&sameWord(row.word,s.word,'word'))}
-const filtered=computed(()=>{const rows=domainCandidates.value.filter(row=>matchesQuery(row)&&(source.value==='all'||row.sources.includes(source.value)||source.value in (row.counts||{}))&&(!onlySuggestions.value||(row.suggestions||[]).some(s=>!ignored.value.includes(suggestionKey(s))&&!hasRule(s))));return orderExpressions(rows,domain.value==='meme'&&memeView.value==='expression'?memeOrder.value:'count',countFor)})
+const activeRules=computed(()=>rulesForWord(evidenceWord.value))
+const activeRuleText=computed(()=>activeRules.value.map(row=>ruleNames[row.kind]+(row.value?' → '+ruleValueLabel(row):'')).join('、'))
+const evidenceCandidate=computed(()=>allDomainCandidates.value.find(row=>sameWord(row.word,evidenceWord.value))
+  ?? (rememberedCandidate.value?.domain===domain.value&&sameWord(rememberedCandidate.value.word,evidenceWord.value)?rememberedCandidate.value:undefined))
+const availableForms=computed(()=>[...new Map((evidenceCandidate.value?.variants||[])
+  .filter(form=>!sameWord(form.text,evidenceWord.value)&&expressionView(form.text)==='expression')
+  .map(form=>[form.text,form])).values()])
+const isMerge=computed(()=>processing.value==='merge'||processing.value==='mergeMeme')
+const excludedRule=computed(()=>activeRules.value.find(row=>row.kind==='exclude'||row.kind==='excludeMeme'))
+const typeLabel=computed(()=>domain.value==='word'?'词语':memeView.value==='numeric'?'数字':'表达')
+const customAllowed=computed(()=>domain.value==='word'||memeView.value==='expression')
+const customLabel=computed(()=>domain.value==='word'?'添加自定义词':'添加自定义表达')
+const canSplit=computed(()=>domain.value==='word'||availableForms.value.length>0)
+const customUnmatched=computed(()=>domain.value==='meme'&&context.value?.available&&context.value.matchedMessages===0
+  &&activeRules.value.some(row=>row.kind==='addMeme'))
+const filtered=computed(()=>{const rows=domainCandidates.value.filter(row=>matchesQuery(row)&&(source.value==='all'||row.sources.includes(source.value)||source.value in (row.counts||{})));return orderExpressions(rows,domain.value==='meme'&&memeView.value==='expression'?memeOrder.value:'count',countFor)})
 const pageCount=computed(()=>Math.max(1,Math.ceil(filtered.value.length/pageSize)))
 const visible=computed(()=>filtered.value.slice(page.value*pageSize,(page.value+1)*pageSize))
 const sourceOptions=computed(()=>[...new Set(domainCandidates.value.flatMap(row=>[...row.sources,...Object.keys(row.counts||{})]))])
 const draft=computed(()=>{try{return {value:rulesFromRows(rules.value),error:''}}catch(e){return {value:null,error:err(e)}}})
 const changed=computed(()=>!!review.value&&(!draft.value.value||rulesKey(draft.value.value)!==rulesKey(review.value)))
+const savedRules=computed(()=>review.value?ruleRows(review.value):[])
+function ruleId(row:RuleRow){return JSON.stringify([row.kind,row.word,ruleValueLabel(row)])}
+function ruleKey(row:RuleRow){return row.kind+'\0'+(ruleDomain(row)==='word'?wordKey(row.word):row.word)}
+const pendingRemovals=computed(()=>savedRules.value.filter(saved=>!rules.value.some(row=>ruleKey(row)===ruleKey(saved))))
+const pendingCount=computed(()=>{
+  const saved=new Map(savedRules.value.map(row=>[ruleKey(row),ruleId(row)]))
+  const next=new Map(rules.value.map(row=>[ruleKey(row),ruleId(row)]))
+  return [...new Set([...saved.keys(),...next.keys()])].filter(key=>saved.get(key)!==next.get(key)).length
+})
+let resumeReview: {domain:AuditDomain;kind:ExpressionView;word:string}|undefined
 let committedNavigation = false
 function canLeave() {
   if (committedNavigation) return true
@@ -62,30 +83,42 @@ onBeforeRouteLeave(canLeave)
 onBeforeRouteUpdate((to, from) => to.path === from.path || canLeave())
 function err(e:unknown){return e instanceof Error?e.message:String(e)}
 function countLabel(ref:string){if(ref.includes('::family::'))return '句式家族命中';if(ref.startsWith('meme.stats::')&&ref.endsWith('::allCandidates'))return '全部表达候选池命中';if(ref.startsWith('meme.stats::')&&ref.endsWith('::suppressedCandidates'))return '被抑制候选池命中';if(ref==='word.cloud::main')return '最终词频';if(ref==='word.cloud::dedup')return '去复读词频';if(ref.startsWith('word.pairs::'))return '相邻候选';if(ref.startsWith('meme.hot::'))return '热门表达候选命中';if(ref.startsWith('meme.'))return (sourceNames[ref.split('::')[0]!]||ref)+'命中';return (sourceNames[ref.split('::')[0]!]||ref)+'命中'}
-function countSource(row?:Candidate){if(source.value!=='all')return source.value;if(domain.value==='word')return 'word.cloud::main';return ['meme.stats::main::allCandidates','meme.hot::main','meme.numeric::main',...Object.keys(row?.counts||{})].find(ref=>row?row.counts?.[ref]!=null:sourceOptions.value.includes(ref))||'meme.hot::main'}
+function countSource(row?:Candidate){
+ if(source.value!=='all')return source.value
+ if(domain.value==='word')return ['word.cloud::main','word.cloud::dedup','word.abbrev::main','word.kaomoji::main'].find(ref=>row?.counts?.[ref]!=null)||'word.cloud::main'
+ const hot='meme.hot::main',stats='meme.stats::main::allCandidates'
+ const refs=row?.supportScope==='review_positions'?[hot,stats]:[stats,hot]
+ return [...refs,'meme.numeric::main',...Object.keys(row?.counts||{})].find(ref=>row?row.counts?.[ref]!=null:sourceOptions.value.includes(ref))||hot
+}
 function countFor(row:Candidate,ref=countSource(row)){const value=row.counts?.[ref]??(ref==='word.cloud::main'?row.wordFrequency:ref==='word.cloud::dedup'?row.deduplicatedWordFrequency:null);return typeof value==='number'&&Number.isFinite(value)?value:null}
 function countRows(row:Candidate){const keys=[...new Set([...(domain.value==='word'?['word.cloud::main']:[]),...row.sources,...Object.keys(row.counts||{})])];return keys.map(ref=>({ref,label:countLabel(ref),value:countFor(row,ref)}))}
 function usageSummary(row:Candidate){const ref=countSource(row),observed=(row.evidence||[]).filter(item=>item.source===ref);return ['senders','days','reuse_episodes'].flatMap(kind=>{const item=observed.find(value=>value.kind===kind);return item?[String(item.value)+({senders:' 人使用',days:' 天出现',reuse_episodes:' 个复用时段'}[kind]||'')]:[]}).join(' · ')}
 function evidenceValue(item:Evidence){return String(item.value)+(item.unit||'')+(item.denominator!=null?'（'+item.numerator+' / '+item.denominator+'）':'')}
 function abortRead(){contextAbort?.abort();previewAbort?.abort();contextRequest++;previewRequest++;contextBusy.value=false;previewBusy.value=false}
-function invalidate(){checked.value=false;preview.value=null;previewError.value='';previewAbort?.abort();previewRequest++;previewBusy.value=false}
+function invalidate(){preview.value=null;previewError.value='';previewAbort?.abort();previewRequest++;previewBusy.value=false}
 async function load(id:string){
  const version=++generation
+ const resume=resumeReview
+ resumeReview=undefined
  clearTimeout(catalogTimer);catalogAbort?.abort();catalogRequest++;catalogBusy.value=false
- loadAbort?.abort();abortRead();loadAbort=new AbortController();review.value=null;domain.value='word';memeView.value='expression';memeOrder.value='recap';busy.value=true;operation.value='正在读取文字审核';error.value='';active.value='';context.value=null;contextError.value='';exampleNotice.value='';evidenceWord.value='';ruleFormOpen.value=false;showTokens.value=false;contextVariantOnly.value=false;previewError.value='';ruleError.value='';message.value='';sample.value='';rules.value=[];selected.value=[];query.value='';source.value='all';onlySuggestions.value=false;ignored.value=[];checked.value=false;preview.value=null;processing.value='keep';editor.value={kind:'join',word:'',value:''}
- try{const next=await requestJSON<Review>('/analysis/'+encodeURIComponent(id)+'/text-review?domain=word&limit=200',{signal:loadAbort.signal});if(version!==generation)return;review.value={...next,joinedWords:next.joinedWords||[],splitWords:next.splitWords||{},excludedMemes:next.excludedMemes||[]};rules.value=ruleRows(review.value);page.value=0}
+ loadAbort?.abort();abortRead();loadAbort=new AbortController();review.value=null;domain.value=resume?.domain??'word';memeView.value=resume?.kind??'expression';memeOrder.value='recap';busy.value=true;operation.value='正在读取文字审核';error.value='';active.value='';context.value=null;contextError.value='';exampleNotice.value='';evidenceWord.value='';ruleFormOpen.value=false;showTokens.value=false;contextVariantOnly.value=false;previewError.value='';ruleError.value='';message.value='';sample.value='';rules.value=[];selected.value=[];query.value='';source.value='all';rememberedCandidate.value=undefined;customOpen.value=false;preview.value=null;processing.value='keep';editor.value={kind:'join',word:'',value:''}
+ const params=new URLSearchParams({domain:domain.value,limit:'200',admitted:'true'})
+ if(domain.value==='meme')params.set('kind',memeView.value)
+ try{const next=await requestJSON<Review>('/analysis/'+encodeURIComponent(id)+'/text-review?'+params,{signal:loadAbort.signal});if(version!==generation)return;review.value={...next,joinedWords:next.joinedWords||[],splitWords:next.splitWords||{},excludedMemes:next.excludedMemes||[]};rules.value=ruleRows(review.value);page.value=0}
  catch(e){if(version===generation&&!(e instanceof DOMException&&e.name==='AbortError'))error.value=err(e)}finally{committedNavigation=false;if(version===generation){busy.value=false;operation.value=''}}
+ if(version===generation&&resume?.word&&domainCandidates.value.some(row=>sameWord(row.word,resume.word)))void inspect(resume.word)
 }
 async function loadCatalog(more=false){
  if(!review.value)return
  const version=generation,request=++catalogRequest
  catalogAbort?.abort();catalogAbort=new AbortController();catalogBusy.value=true
- const queryParams=new URLSearchParams({domain:domain.value,q:query.value.trim(),limit:'200',offset:String(more?review.value.candidates.length:0)})
+ const queryParams=new URLSearchParams({domain:domain.value,q:query.value.trim(),admitted:'true',limit:'200',offset:String(more?review.value.candidates.length:0)})
+ if(domain.value==='meme')queryParams.set('kind',memeView.value)
  try{const next=await requestJSON<Review>('/analysis/'+encodeURIComponent(props.id)+'/text-review?'+queryParams,{signal:catalogAbort.signal});if(version!==generation||request!==catalogRequest)return
  review.value={...review.value,candidates:more?[...review.value.candidates,...next.candidates]:next.candidates,total:next.total,hasMore:next.hasMore,familyGroups:next.familyGroups};if(!more)page.value=0
  }catch(e){if(request===catalogRequest&&!(e instanceof DOMException&&e.name==='AbortError'))error.value=err(e)}finally{if(request===catalogRequest)catalogBusy.value=false}
 }
-watch([query,domain],()=>{
+watch([query,domain,memeView],()=>{
  clearTimeout(catalogTimer);catalogAbort?.abort();catalogRequest++
  if(!review.value)return
  catalogBusy.value=true
@@ -94,14 +127,31 @@ watch([query,domain],()=>{
 watch(()=>props.id,id=>void load(id),{immediate:true})
 function resetListScroll(){if(candidateList.value)candidateList.value.scrollTop=0}
 watch(page,resetListScroll,{flush:'post'})
-watch([query,source,onlySuggestions,memeOrder],()=>{page.value=0;void nextTick(resetListScroll)})
+watch([query,source,memeOrder],()=>{page.value=0;void nextTick(resetListScroll)})
 watch(pageCount,count=>{if(page.value>=count)page.value=count-1})
 async function nextPage(){
  if(page.value+1>=pageCount.value&&review.value?.hasMore)await loadCatalog(true)
  if(page.value+1<pageCount.value)page.value++
 }
-watch(memeView,()=>{if(domain.value!=='meme')return;contextVariantOnly.value=false;abortRead();context.value=null;contextError.value='';contextStatus.value='';active.value='';source.value='all';query.value='';selected.value=[];page.value=0;preview.value=null;message.value='';syncEditor('')})
-watch(domain,()=>{contextVariantOnly.value=false;const word=domain.value==='word'||expressionView(active.value)===memeView.value?active.value:'';abortRead();context.value=null;contextError.value='';contextStatus.value='';source.value='all';query.value='';onlySuggestions.value=false;selected.value=[];page.value=0;preview.value=null;message.value='';active.value='';syncEditor(word);if(word&&!busy.value)void inspect(word)})
+watch([domain,memeView],()=>{
+ abortRead()
+ active.value=''
+ evidenceWord.value=''
+ rememberedCandidate.value=undefined
+ context.value=null
+ contextVariantOnly.value=false
+ contextError.value=''
+ contextStatus.value=''
+ exampleNotice.value=''
+ query.value=''
+ source.value='all'
+ selected.value=[]
+ page.value=0
+ preview.value=null
+ ruleError.value=''
+ message.value=''
+ syncEditor('')
+})
 watch(rules,invalidate,{deep:true})
 watch(sample,()=>{preview.value=null;previewError.value='';previewAbort?.abort();previewRequest++;previewBusy.value=false})
 onBeforeUnmount(()=>{clearTimeout(catalogTimer);catalogAbort?.abort();generation++;loadAbort?.abort();abortRead()})
@@ -109,7 +159,11 @@ async function inspect(word:string,limit=examplePageSize,variantOnly=false,offse
  const term=word.trim()
  if(busy.value||!term)return
  const append=offset>0
- if(active.value!==term){syncEditor(term);ruleError.value='';message.value=''}
+ if(!preserveEvidence&&!append){
+  rememberedCandidate.value=allDomainCandidates.value.find(row=>sameWord(row.word,term))
+    ?? (sameWord(evidenceWord.value,term)&&rememberedCandidate.value?.domain===domain.value?rememberedCandidate.value:undefined)
+  syncEditor(term);ruleError.value='';message.value=''
+ }
  active.value=term
  if(!preserveEvidence&&!append)evidenceWord.value=term
  if(!append){context.value=null;if(detailBody.value)detailBody.value.scrollTop=0}
@@ -123,7 +177,10 @@ async function inspect(word:string,limit=examplePageSize,variantOnly=false,offse
  const timer=setInterval(()=>{if(current())contextElapsed.value=Math.floor((Date.now()-started)/1000)},1000)
  const params=new URLSearchParams({stream:'true',word:term,limit:String(limit),domain:requestedDomain})
  if(append)params.set('offset',String(offset))
- if(contextVariantOnly.value)params.set('variantOnly','true')
+ if(contextVariantOnly.value){
+  params.set('variantOnly','true')
+  if(evidenceCandidate.value?.supportScope==='review_positions')params.set('owner',evidenceWord.value)
+ }
  try{
   const response=await fetch(API_BASE+'/analysis/'+encodeURIComponent(id)+'/text-review/context?'+params,{signal})
   if(!response.ok)throw new Error(await readError(response))
@@ -140,7 +197,7 @@ async function inspect(word:string,limit=examplePageSize,variantOnly=false,offse
  }catch(e){if(current()&&!(e instanceof DOMException&&e.name==='AbortError'))contextError.value=err(e)}
  finally{clearInterval(timer);if(current())contextBusy.value=false}
 }
-function inspectVariant(word:string,row:Candidate){return inspect(word,examplePageSize,row.supportScope==='validated_bodies',0,true)}
+function inspectVariant(word:string,row:Candidate){return inspect(word,examplePageSize,row.supportScope==='validated_bodies'||row.supportScope==='review_positions',0,true)}
 function loadMoreExamples(){
  if(!context.value?.hasMore||contextBusy.value)return
  const offset=context.value.examples.length
@@ -152,46 +209,168 @@ function retryExamples(){
 }
 function cancelContext(){contextAbort?.abort();contextRequest++;contextBusy.value=false;contextStatus.value='已取消查询。'}
 async function inspectRelatedExpression(word:string){if(locked.value)return;const version=generation;abortRead();domain.value='meme';memeView.value='expression';await nextTick();if(version!==generation||domain.value!=='meme'||memeView.value!=='expression')return;await inspect(word)}
-function chooseProcessing(){if(processing.value!=='keep'){if(editor.value.kind!==processing.value)editor.value.value='';editor.value.kind=processing.value}editor.value.word=active.value;ruleError.value=''}
 function syncEditor(word:string){
  ruleFormOpen.value=false
- const matching=rulesForWord(word)
- const row=matching.find(rule=>rule.kind!=='exclude')||matching[0]
- processing.value=row?.kind||'keep'
- editor.value=row?{...row}:{kind:'join',word,value:''}
+ customOpen.value=false
+ processing.value='keep'
+ editor.value={kind:'join',word,value:''}
 }
-function resetRules(){if(busy.value||!review.value)return;rules.value=ruleRows(review.value);syncEditor(active.value);ruleError.value='';message.value='已撤销全部未应用修改。'}
-function prepare(kind:RuleKind,word=active.value,value=''){if(busy.value)return;processing.value=kind;editor.value={kind,word,value};ruleError.value=''}
+function resetRules(){if(busy.value||!review.value)return;rules.value=ruleRows(review.value);syncEditor(evidenceWord.value);ruleError.value='';message.value='已撤销全部未应用修改。'}
+
+function stageRules(updates:RuleRow[]){
+ let next=[...rules.value]
+ for(const update of updates){
+  const row=parseRule(update)
+  const scope=ruleDomain(row)
+  const exclusion=row.kind==='exclude'||row.kind==='excludeMeme'
+  next=next.filter(existing=>!(ruleDomain(existing)===scope&&sameWord(existing.word,row.word,scope)
+    && (existing.kind===row.kind||(!exclusion&&scope==='word'&&['join','split','merge'].includes(existing.kind)))))
+  next.push(row)
+  if(row.kind==='merge'||row.kind==='mergeMeme'){
+   for(let i=0;i<next.length;i++){
+    const alias=next[i]!
+    if(alias.kind===row.kind&&sameWord(alias.value,row.word,scope)){
+     if(sameWord(alias.word,row.value,scope))throw new Error('请选择另一项作为最终名称。')
+     next[i]={...alias,value:row.value}
+    }
+   }
+   if(row.kind==='mergeMeme'){
+    next=next.flatMap(existing=>{
+     if(existing.kind!=='splitMeme'||existing.word!==row.value)return [existing]
+     const forms=expressionForms(existing.value).filter(form=>form!==row.word)
+     return forms.length?[{...existing,value:JSON.stringify(forms)}]:[]
+    })
+   }
+  }
+ }
+ rulesFromRows(next)
+ rules.value=next
+}
+function openCustom(){
+ if(locked.value)return
+ syncEditor(evidenceWord.value)
+ customOpen.value=true
+ customWord.value=query.value.trim()
+ ruleError.value=''
+ void nextTick(()=>customInput.value?.focus())
+}
+function saveCustom(){
+ if(locked.value||!customAllowed.value)return
+ const word=customWord.value.trim()
+ try{
+  const kind=domain.value==='word'?'join':'addMeme'
+  stageRules([{kind,word,value:''}])
+  query.value=''
+  void inspect(word)
+  message.value=kind==='join'?'已加入待应用修改。重新统计时按一个词计数。':'已加入待应用修改。应用后按命中的消息统计。'
+ }catch(e){ruleError.value=err(e)}
+}
+function chooseRule(kind:RuleKind,intoHere=false){
+ const word=evidenceWord.value
+ processing.value=kind
+ editor.value={kind,word,value:rulesForWord(word).find(row=>row.kind===kind)?.value||''}
+ ruleError.value=''
+ if(kind==='exclude'||kind==='excludeMeme'){
+  if(excludedRule.value){
+   rules.value=rules.value.filter(row=>row!==excludedRule.value)
+   syncEditor(word)
+   message.value='已撤销移出统计。'
+  }else saveRule()
+  return
+ }
+ mergeIntoHere.value=intoHere
+ mergeQuery.value=''
+ mergeSelections.value=intoHere?selected.value.filter(value=>!sameWord(value,word)):[]
+ if(!intoHere&&editor.value.value&&isMerge.value)mergeSelections.value=[editor.value.value]
+ splitSelections.value=kind==='splitMeme'&&editor.value.value?expressionForms(editor.value.value):[]
+ ruleFormOpen.value=true
+ void nextTick(()=>ruleValue.value?.focus())
+}
+const splitForms=computed(()=>[...new Set([...availableForms.value.map(form=>form.text),...splitSelections.value])])
+const mergeOptions=computed(()=>mergeResults.value.filter(row=>row.domain===domain.value
+ && (domain.value==='word'||expressionView(row.word)==='expression')&&!sameWord(row.word,editor.value.word)
+ && !rulesForWord(row.word).some(rule=>rule.kind==='exclude'||rule.kind==='excludeMeme'
+   || ((rule.kind==='merge'||rule.kind==='mergeMeme')&&(!mergeIntoHere.value||rule.value!==editor.value.word)))))
+watch([mergeQuery,ruleFormOpen,isMerge,domain,()=>props.id],(_values,_old,onCleanup)=>{
+ mergeResults.value=[];mergeError.value='';mergeBusy.value=false
+ if(!ruleFormOpen.value||!isMerge.value)return
+ const controller=new AbortController()
+ const params=new URLSearchParams({domain:domain.value,q:mergeQuery.value.trim(),admitted:'true',limit:'40'})
+ if(domain.value==='meme')params.set('kind','expression')
+ mergeBusy.value=true
+ const timer=setTimeout(async()=>{
+  try{
+   const result=await requestJSON<Review>('/analysis/'+encodeURIComponent(props.id)+'/text-review?'+params,{signal:controller.signal})
+   if(!controller.signal.aborted)mergeResults.value=result.candidates
+  }catch(e){if(!controller.signal.aborted)mergeError.value=err(e)}
+  finally{if(!controller.signal.aborted)mergeBusy.value=false}
+ },mergeQuery.value?200:0)
+ onCleanup(()=>{clearTimeout(timer);controller.abort()})
+})
+function selectMerge(word:string){
+ if(mergeIntoHere.value){
+  mergeSelections.value=mergeSelections.value.includes(word)?mergeSelections.value.filter(value=>value!==word):[...mergeSelections.value,word]
+ }else mergeSelections.value=[word]
+}
+const mergeTarget=computed(()=>mergeIntoHere.value?editor.value.word:mergeSelections.value[0])
+const mergeSources=computed(()=>mergeIntoHere.value?mergeSelections.value:[editor.value.word])
 function saveRule(){
- if(busy.value)return;ruleError.value=''
- if(processing.value==='keep'){rules.value=rules.value.filter(row=>!sameWord(row.word,active.value)||ruleDomain(row)!==domain.value);syncEditor(active.value);message.value='已撤销此项的规则。';return}
- try{if(domain.value==='meme'&&processing.value!=='excludeMeme')throw new Error('梗候选仅支持保留或排除，不调整分词。');const row=parseRule(editor.value);const next=rules.value.filter(existing=>!sameWord(existing.word,row.word)||ruleDomain(existing)!==domain.value||(row.kind==='exclude'?existing.kind!=='exclude':row.kind==='excludeMeme'?existing.kind!=='excludeMeme':existing.kind==='exclude'));if(!next.some(existing=>existing.kind===row.kind&&sameWord(existing.word,row.word)))next.push(row);rulesFromRows(next);rules.value=next;syncEditor(row.word);if(active.value!==row.word)void inspect(row.word);message.value='已保存到规则草稿。'}catch(e){ruleError.value=err(e)}
-}
-function chooseRule(kind:RuleKind|'keep'){
- processing.value=kind;chooseProcessing()
- ruleFormOpen.value=kind==='join'||kind==='split'||kind==='merge'
- if(kind==='split'||kind==='merge')void nextTick(()=>ruleValue.value?.focus())
- else if(kind!=='join')saveRule()
+ if(busy.value)return
+ ruleError.value=''
+ const row={...editor.value}
+ try{
+  if(isMerge.value){
+   const target=mergeTarget.value
+   if(!target||!mergeSources.value.length)throw new Error('请选择要合并的条目。')
+   stageRules(mergeSources.value.map(word=>({kind:row.kind,word,value:target})))
+   selected.value=[]
+  }else{
+   if(row.kind==='splitMeme')row.value=JSON.stringify(splitSelections.value)
+   stageRules([row])
+  }
+  syncEditor(evidenceWord.value)
+  message.value='已加入待应用修改。'
+ }catch(e){ruleError.value=err(e)}
 }
 async function editRule(index:number){
- if(busy.value||!rules.value[index])return
- const version=generation,original=rules.value[index],row={...original}
- domain.value=ruleDomain(row)
- if(domain.value==='meme')memeView.value=expressionView(row.word)
+ const rule=rules.value[index]
+ if(busy.value||!rule)return
+ const version=generation
+ domain.value=ruleDomain(rule)
+ if(domain.value==='meme')memeView.value=expressionView(rule.word)
  await nextTick()
- if(active.value!==row.word)void inspect(row.word)
- if(version!==generation||active.value!==row.word||rules.value[index]!==original)return
- processing.value=row.kind;editor.value=row;ruleError.value=''
- ruleFormOpen.value=row.kind==='join'||row.kind==='split'||row.kind==='merge'
+ if(version!==generation)return
+ void inspect(rule.word)
+ if(['split','merge','splitMeme','mergeMeme'].includes(rule.kind))chooseRule(rule.kind)
  if(rulePanel.value)rulePanel.value.open=false
  await nextTick()
  document.getElementById('audit-rule-editor')?.scrollIntoView({behavior:'smooth',block:'nearest'})
- if(ruleFormOpen.value)ruleValue.value?.focus({preventScroll:true})
 }
-function removeRule(index:number){if(busy.value)return;rules.value=rules.value.filter((_,i)=>i!==index);syncEditor(active.value)}
-function excludeSelected(){if(busy.value)return;const kind=domain.value==='meme'?'excludeMeme':'exclude',next=[...rules.value];selected.value.forEach(word=>{if(!next.some(r=>r.kind===kind&&sameWord(r.word,word)))next.push({kind,word,value:''})});rules.value=next;selected.value=[];syncEditor(active.value)}
-function useSuggestion(s:Suggestion){if(busy.value)return;prepare(s.action,s.word,s.action==='split'?s.parts.join(' / '):'');saveRule()}
-function ignoreSuggestion(s:Suggestion){if(!busy.value)ignored.value=[...ignored.value,suggestionKey(s)]}
+function removeRule(index:number){
+ const row=rules.value[index]
+ if(busy.value||!row)return
+ const saved=savedRules.value.find(item=>ruleKey(item)===ruleKey(row))
+ rules.value=rules.value.flatMap((item,i)=>i!==index?[item]:saved&&ruleId(saved)!==ruleId(row)?[saved]:[])
+ syncEditor(evidenceWord.value)
+}
+function restoreRule(row:RuleRow){
+ try{
+  const next=[...rules.value,row]
+  rulesFromRows(next)
+  rules.value=next
+  ruleError.value=''
+ }catch(e){ruleError.value=err(e)}
+}
+function excludeSelected(){
+ if(busy.value)return
+ const kind=domain.value==='meme'?'excludeMeme':'exclude'
+ try{
+  stageRules(selected.value.map(word=>({kind,word,value:''})))
+  selected.value=[]
+  syncEditor(evidenceWord.value)
+  message.value='已将所选项加入待应用修改。'
+ }catch(e){ruleError.value=err(e)}
+}
 async function rememberWord() {
   const joined = activeRules.value.find(row => row.kind === 'join')
   if (locked.value || !joined) return
@@ -229,11 +408,12 @@ async function previewDraft(){
 }
 async function apply(){
  if(busy.value||!review.value||!draft.value.value||!changed.value)return;busy.value=true;operation.value='正在应用规则并重新分析';abortRead();error.value='';const version=generation,id=props.id
- try{const next=await requestJSON<{analysisId:string}>('/analysis/'+encodeURIComponent(id)+'/text-review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:review.value.token,...draft.value.value})});if(version!==generation)return;if(next.analysisId===id)await load(id);else { committedNavigation = true; await router.replace({ name: 'candidates', params: { id: next.analysisId } }) }}
+ const merged=activeRules.value.find(row=>row.kind==='merge'||row.kind==='mergeMeme')
+ try{const next=await requestJSON<{analysisId:string}>('/analysis/'+encodeURIComponent(id)+'/text-review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:review.value.token,mergedMemes:{},splitMemes:{},addedMemes:[],...draft.value.value})});if(version!==generation)return;resumeReview={domain:domain.value,kind:memeView.value,word:merged?.value??evidenceWord.value};if(next.analysisId===id)await load(id);else { committedNavigation = true; await router.replace({ name: 'candidates', params: { id: next.analysisId } }) }}
  catch(e){if(version===generation)error.value=err(e)}finally{committedNavigation=false;if(version===generation){busy.value=false;operation.value=''}}
 }
 async function confirm(){
- if(busy.value||!review.value||changed.value||!checked.value)return;busy.value=true;operation.value='正在确认审核';abortRead();error.value='';const version=generation,id=props.id
+ if(busy.value||!review.value||changed.value)return;busy.value=true;operation.value='正在确认审核';abortRead();error.value='';const version=generation,id=props.id
  try{await requestJSON('/analysis/'+encodeURIComponent(id)+'/text-review/confirm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:review.value.token})});if(version===generation) { review.value.confirmed = true; committedNavigation = true; await router.push({ name: 'editor', params: { id } }) }}catch(e){if(version===generation)error.value=err(e)}finally{committedNavigation=false;if(version===generation){busy.value=false;operation.value=''}}
 }
 </script>
@@ -250,20 +430,24 @@ async function confirm(){
     </div>
     <div v-if="!review" class="desk-state" role="status">{{ busy ? '正在读取文字审核…' : '读取失败，请重试。' }}</div>
     <template v-else>
-      <div class="desk-segments" role="group" aria-label="审核类型">
+      <div class="audit-toolbar"><div class="desk-segments" role="group" aria-label="审核类型">
         <button :aria-pressed="domain==='word'" :disabled="locked" @click="domain='word'">词语</button>
         <button :aria-pressed="domain==='meme'&&memeView==='expression'" :disabled="locked" @click="domain='meme';memeView='expression'">表达</button>
         <button :aria-pressed="domain==='meme'&&memeView==='numeric'" :disabled="locked" @click="domain='meme';memeView='numeric'">数字</button>
+      </div>
+        <button v-if="customAllowed" type="button" class="btn btn-sm audit-add" :disabled="locked" @click="openCustom">
+          <WorkspaceIcon name="new" :size="16" />{{ customLabel }}
+        </button>
       </div>
 
       <fieldset :disabled="locked" class="audit-workspace">
         <section class="audit-panel audit-main" aria-label="审核列表">
           <form class="audit-search" @submit.prevent="inspect(query)">
-            <input v-model="query" type="search" class="input" aria-label="搜索词语、表达或数字" placeholder="搜索词语、表达或数字"/>
+            <input v-model="query" type="search" class="input" :aria-label="'搜索'+typeLabel+'结果'" :placeholder="'搜索'+typeLabel+'结果'"/>
             <button class="btn btn-sm" :disabled="!query.trim()" type="submit">查原文</button>
           </form>
           <details class="audit-filters">
-            <summary>筛选与排序 <span v-if="source!=='all'||onlySuggestions||memeOrder!=='recap'" class="rule-tag">已设置</span></summary>
+            <summary>筛选与排序 <span v-if="source!=='all'||memeOrder!=='recap'" class="rule-tag">已设置</span></summary>
             <div class="audit-filter-options">
               <select v-model="source" class="input" aria-label="筛选来源">
                 <option value="all">全部来源</option>
@@ -272,12 +456,11 @@ async function confirm(){
               <select v-if="domain==='meme'&&memeView==='expression'" v-model="memeOrder" class="input" aria-label="表达排序">
                 <option value="recap">优先回顾</option><option value="count">消息数</option>
               </select>
-              <label v-if="domain==='word'" class="check-label"><input v-model="onlySuggestions" type="checkbox"/> 仅列出有待看建议的词</label>
             </div>
           </details>
           <div v-if="selected.length" class="selection-bar">
             <span>已选 {{ selected.length }} 项</span>
-            <button class="text-button" @click="excludeSelected">排除所选</button>
+            <button class="text-button" @click="excludeSelected">移出所选</button>
             <button class="text-button" @click="selected=[]">清空选择</button>
           </div>
           <div ref="candidateList" class="candidate-list">
@@ -287,21 +470,21 @@ async function confirm(){
               <span>{{ domain==='word'&&source==='all' ? '最终词频' : source==='all' ? '命中消息数' : countLabel(source) }}</span>
             </div>
             <article v-for="(row,index) in visible" :key="row.domain+'-'+row.word" :data-domain="row.domain"
-                     class="candidate-row" :class="{'is-active':sameWord(active,row.word)}">
+                     class="candidate-row" :class="{'is-active':sameWord(evidenceWord,row.word)}">
               <span class="candidate-index">{{ page*pageSize+index+1 }}</span>
               <label class="row-checkbox"><input v-model="selected" type="checkbox" :value="row.word" :aria-label="'选择 '+row.word"/></label>
               <div class="candidate-word">
-                <button class="word-button" :title="row.word" :aria-current="sameWord(active,row.word) ? 'true' : undefined" @click="inspect(row.word)">{{ row.word }}</button>
+                <button class="word-button" :title="row.word" :aria-current="sameWord(evidenceWord,row.word) ? 'true' : undefined" @click="inspect(row.word)">{{ row.word }}</button>
                 <div class="row-badges">
-                  <span v-if="row.suggestions?.some(s=>!ignored.includes(suggestionKey(s))&&!hasRule(s))" class="suggestion-tag">有审核建议</span>
-                  <span v-for="rule in rulesForWord(row.word)" :key="rule.kind" class="rule-tag">{{ ruleNames[rule.kind] }}</span>
+                  <span v-if="(countFor(row)??5)<5" class="rule-tag">样本较少</span>
+                  <span v-for="rule in rulesForWord(row.word)" :key="rule.kind" class="rule-tag">{{ savedRules.some(saved=>ruleId(saved)===ruleId(rule)) ? '' : '待应用 · ' }}{{ ruleNames[rule.kind] }}</span>
                 </div>
               </div>
               <span class="candidate-count" :data-count-source="countSource(row)">
                 {{ countFor(row)?.toLocaleString() ?? '—' }}
               </span>
             </article>
-            <p v-if="!visible.length" class="empty-state">{{ catalogBusy ? '正在搜索…' : '没有符合条件的结果' }}</p>
+            <p v-if="!visible.length" class="empty-state">{{ catalogBusy ? '正在搜索…' : query.trim() ? '结果里没有匹配项，可以查原文。' : '没有符合条件的结果' }}</p>
           </div>
           <div class="audit-pagination">
             <button class="btn btn-sm" :disabled="page===0||catalogBusy" @click="page--">上一页</button>
@@ -311,44 +494,97 @@ async function confirm(){
         </section>
 
         <section ref="detailBody" class="audit-panel audit-detail" aria-label="原文与处理">
-          <div v-if="!active" class="audit-empty">
+          <section v-if="customOpen" class="word-treatment" :aria-label="customLabel">
+            <header class="audit-detail-heading">
+              <span class="desk-glyph"><WorkspaceIcon name="new" :size="18" /></span>
+              <h2>{{ customLabel }}</h2>
+            </header>
+            <form class="rule-fields" @submit.prevent="saveCustom">
+              <label>{{ domain==='word' ? '按一个词统计的文字' : '要统计的表达原文' }}
+                <input ref="customInput" v-model="customWord" class="input" :maxlength="domain==='word'?120:1000"
+                  :placeholder="domain==='word'?'例如：原神启动':'例如：今天也要准点下线'" required />
+              </label>
+              <p class="muted rule-hint">{{ domain==='word' ? '重新统计时，原文中匹配的文字会按一个词计数。' : '按这段连续文字查找本报告的消息。同一条消息里出现多次，只计一条。' }}</p>
+              <p v-if="ruleError" class="inline-error" role="alert">{{ ruleError }}</p>
+              <button type="submit" class="btn btn-primary btn-sm" :disabled="!customWord.trim()">加入待应用修改</button>
+              <button type="button" class="text-button" @click="syncEditor(evidenceWord)">取消</button>
+            </form>
+          </section>
+          <div v-else-if="!active" class="audit-empty">
             <strong>选择一项查看原文</strong>
             <p>也可以在左侧输入内容后点击「查原文」。</p>
           </div>
           <template v-else>
             <header class="audit-detail-heading"><span class="desk-glyph"><WorkspaceIcon name="search" :size="18" /></span><h2>{{ active }}</h2></header>
             <section id="audit-rule-editor" class="word-treatment" aria-label="文字处理">
-              <div class="rule-actions">
-                <template v-if="domain==='word'">
-                  <button class="btn btn-sm" :aria-expanded="ruleFormOpen && processing==='join'" @click="chooseRule('join')">整段算一个词</button>
-                  <button class="btn btn-sm" :aria-expanded="ruleFormOpen && processing==='split'" @click="chooseRule('split')">拆为多个词</button>
-                  <button class="btn btn-sm" :aria-expanded="ruleFormOpen && processing==='merge'" @click="chooseRule('merge')">和另一个词合计</button>
-                  <button class="btn btn-sm" @click="chooseRule('exclude')">排除词语</button>
-                </template>
-                <button v-else class="btn btn-sm" @click="chooseRule('excludeMeme')">{{ memeView==='numeric' ? '排除数字' : '排除表达' }}</button>
-                <button v-if="activeRules.length" class="text-button" @click="chooseRule('keep')">恢复自动</button>
+              <div v-if="evidenceCandidate||excludedRule||(customAllowed&&!activeRules.length)" class="audit-item-actions">
+                <button v-if="evidenceCandidate&&customAllowed" type="button" class="audit-item-action"
+                  :aria-expanded="ruleFormOpen&&isMerge&&!mergeIntoHere" @click="chooseRule(domain==='word'?'merge':'mergeMeme')">
+                  <span class="audit-action-glyph"><WorkspaceIcon name="merge-out" :size="18" /></span>
+                  <span>合并到其他项</span>
+                </button>
+                <button v-if="evidenceCandidate&&customAllowed" type="button" class="audit-item-action"
+                  :aria-expanded="ruleFormOpen&&isMerge&&mergeIntoHere" @click="chooseRule(domain==='word'?'merge':'mergeMeme',true)">
+                  <span class="audit-action-glyph"><WorkspaceIcon name="merge-in" :size="18" /></span>
+                  <span>将其他项合并到这里</span>
+                </button>
+                <button v-if="evidenceCandidate&&customAllowed&&canSplit" type="button" class="audit-item-action"
+                  :aria-expanded="ruleFormOpen&&!isMerge" @click="chooseRule(domain==='word'?'split':'splitMeme')">
+                  <span class="audit-action-glyph audit-split-glyph"><WorkspaceIcon name="split" :size="18" /></span>
+                  <span>拆分</span>
+                </button>
+                <button v-if="excludedRule" type="button" class="audit-item-action" @click="chooseRule(excludedRule.kind)">
+                  <span class="audit-action-glyph audit-split-glyph"><WorkspaceIcon name="undo" :size="18" /></span>
+                  <span>撤销移出</span>
+                </button>
+                <button v-else-if="evidenceCandidate" type="button" class="audit-item-action" @click="chooseRule(domain==='word'?'exclude':'excludeMeme')">
+                  <span class="audit-action-glyph audit-remove-glyph"><WorkspaceIcon name="trash" :size="18" /></span>
+                  <span>移出统计</span>
+                </button>
+                <button v-else-if="customAllowed&&!activeRules.length" type="button" class="audit-item-action" @click="openCustom();customWord=active">
+                  <span class="audit-action-glyph"><WorkspaceIcon name="new" :size="18" /></span>
+                  <span>{{ domain==='word' ? '按一个词统计' : '按表达统计' }}</span>
+                </button>
               </div>
               <form v-if="ruleFormOpen" class="rule-fields" @submit.prevent="saveRule">
-                <label v-if="processing==='split' || processing==='merge'">
-                  <span>{{ processing==='split' ? '拆分结果' : '合计到哪个词' }}</span>
-                  <input ref="ruleValue" v-model="editor.value" class="input" :placeholder="processing==='split' ? '例如：原神 / 启动' : '输入希望在词频里显示的写法'" />
-                </label>
-                <p v-if="processing==='join'" class="rule-effect">
-                  原文出现 <strong>{{ active }}</strong><span aria-hidden="true">→</span><span>整段记为一个词</span>
-                </p>
-                <p v-else-if="processing==='merge'" class="rule-effect" aria-live="polite">
-                  <strong>{{ active }}</strong><span aria-hidden="true">→</span><span>词频计入 <strong>{{ editor.value.trim() || '你填写的词' }}</strong></span>
-                </p>
-                <small v-else class="muted rule-hint">用空格、逗号或 / 分隔，拼接后须等于原词。</small>
-                <button type="submit" class="btn btn-primary btn-sm" :disabled="processing!=='join' && !editor.value.trim()">保存规则</button>
-                <button type="button" class="text-button" @click="syncEditor(active);ruleError=''">取消</button>
+                <template v-if="processing==='split'">
+                  <label>拆分「{{ editor.word }}」
+                    <input ref="ruleValue" v-model="editor.value" class="input" placeholder="例如：原神 / 启动" />
+                  </label>
+                  <p class="muted rule-hint">用 / 分隔，拆开的词拼起来要等于原词。</p>
+                </template>
+                <template v-else-if="processing==='splitMeme'">
+                  <p class="rule-hint">选择要从「{{ editor.word }}」拆出去单独统计的写法。</p>
+                  <div class="audit-choice-list">
+                    <label v-for="form in splitForms" :key="form" class="check-label">
+                      <input v-model="splitSelections" type="checkbox" :value="form" />{{ form }}
+                    </label>
+                  </div>
+                </template>
+                <template v-else-if="isMerge">
+                  <label>{{ mergeIntoHere ? '搜索要并入的'+typeLabel : '搜索合并目标' }}
+                    <input ref="ruleValue" v-model="mergeQuery" type="search" class="input" :maxlength="domain==='word'?120:1000" :placeholder="'搜索'+typeLabel+'结果'" />
+                  </label>
+                  <div v-if="mergeOptions.length" class="audit-choice-list" :aria-label="mergeIntoHere?'可并入的条目':'可用合并目标'">
+                    <button v-for="row in mergeOptions" :key="row.word" type="button" class="btn btn-sm" :aria-pressed="mergeSelections.includes(row.word)" @click="selectMerge(row.word)">{{ row.word }}</button>
+                  </div>
+                  <p v-else class="muted rule-hint" role="status">{{ mergeError || (mergeBusy ? '正在搜索…' : '没有符合条件的条目') }}</p>
+                  <p v-if="mergeTarget&&mergeSources.length" class="rule-effect" aria-live="polite">
+                    <span>将「{{ mergeSources.join('」、「') }}」合并到</span><strong>「{{ mergeTarget }}」</strong>
+                  </p>
+                  <p class="muted rule-hint">{{ domain==='word' ? '按合并后的名称重新统计词频。' : '使用目标名称，同一条命中消息只计一次。可展开查看原始写法。' }}</p>
+                </template>
+                <button type="submit" class="btn btn-primary btn-sm"
+                  :disabled="isMerge ? !mergeSelections.length : processing==='splitMeme' ? !splitSelections.length : !editor.value.trim()">加入待应用修改</button>
+                <button type="button" class="text-button" @click="syncEditor(evidenceWord);ruleError=''">取消</button>
               </form>
               <div v-if="activeRules.length" class="current-word-rules">
-                <span>当前规则 {{ activeRuleText }}</span>
-                <button v-if="activeRules.some(row=>row.kind==='join')" class="text-button" :disabled="locked" @click="rememberWord">加入本群词库</button>
+                <span>{{ activeRuleText }}</span>
+                <button v-if="activeRules.some(row=>row.kind==='join')" class="text-button" :disabled="locked" @click="rememberWord">下次分析本群也使用</button>
               </div>
               <p v-if="ruleError" class="inline-error" role="alert">{{ ruleError }}</p>
               <p v-if="message" class="rule-feedback" role="status">{{ message }}</p>
+              <p v-if="customUnmatched" class="muted rule-hint">当前报告里没有找到这段原文。</p>
             </section>
 
             <section class="context-section" aria-label="原文例句">
@@ -357,7 +593,9 @@ async function confirm(){
                 <small v-if="context&&!independentNumeric">命中 {{ context.totalMatches.toLocaleString() }} 处 · {{ context.matchedMessages.toLocaleString() }} 条消息</small>
                 <small v-else-if="context">独立出现 {{ context.independentMatches?.toLocaleString() }} 处 · {{ context.independentMessages?.toLocaleString() }} 条消息</small>
               </header>
-              <p v-if="context?.exampleScope==='variant'" class="context-count-note">仅展示当前写法的例句。</p>
+              <p v-if="active!==evidenceWord||context?.exampleScope==='variant'" class="context-count-note">查看「{{ evidenceWord }}」的写法
+                <button type="button" class="text-button" @click="inspect(evidenceWord)">查看整项</button>
+              </p>
               <div v-if="context?.examples.length&&domain==='word'" class="example-tools">
                 <label class="check-label"><input v-model="showTokens" type="checkbox"/> 显示基础分词</label>
               </div>
@@ -401,19 +639,6 @@ async function confirm(){
               </section>
             </section>
 
-            <details v-if="domain==='word'&&currentCandidate?.suggestions?.length" :key="'suggestions-'+active" class="audit-disclosure">
-              <summary>审核建议 <span class="muted">{{ currentCandidate.suggestions.length }} 条</span></summary>
-              <section v-for="suggestion in currentCandidate.suggestions" :key="suggestionKey(suggestion)" class="suggestion-box">
-                <div class="suggestion-heading"><strong>建议{{ ruleNames[suggestion.action] }}</strong><span class="priority" :data-priority="suggestion.priority">{{ priorityNames[suggestion.priority] }}</span></div>
-                <p class="suggestion-expression">{{ suggestion.action==='join' ? suggestion.parts.join(' + ')+' → '+suggestion.word : suggestion.word+' → '+suggestion.parts.join(' / ') }}</p>
-                <p v-for="reason in suggestion.reasons" :key="reason" class="evidence-reason">{{ reason }}</p>
-                <ul v-if="suggestion.evidence.length" class="evidence-list"><li v-for="(item,i) in suggestion.evidence" :key="i">{{ item.label }} <strong>{{ evidenceValue(item) }}</strong></li></ul>
-                <div class="audit-actions">
-                  <button class="btn btn-sm" :disabled="hasRule(suggestion)" @click="useSuggestion(suggestion)">{{ hasRule(suggestion) ? '已采用' : '采用建议' }}</button>
-                  <button class="text-button" :disabled="ignored.includes(suggestionKey(suggestion))" @click="ignoreSuggestion(suggestion)">{{ ignored.includes(suggestionKey(suggestion)) ? '已略过' : '略过' }}</button>
-                </div>
-              </section>
-            </details>
             <details v-if="evidenceCandidate||context" :key="'evidence-'+evidenceWord" class="audit-disclosure">
               <summary>统计依据与写法</summary>
               <template v-if="evidenceCandidate">
@@ -421,7 +646,7 @@ async function confirm(){
                   <div v-for="metric in countRows(evidenceCandidate)" :key="metric.ref" :data-source="metric.ref"><span>{{ metric.label }}</span><strong>{{ metric.value?.toLocaleString() ?? '未列出' }}</strong></div>
                 </section>
                 <p v-if="domain==='meme'&&usageSummary(evidenceCandidate)" class="small-copy muted">{{ usageSummary(evidenceCandidate) }}</p>
-                <div v-if="evidenceCandidate.variants&&evidenceCandidate.variants.length>1" class="candidate-variants">
+                <div v-if="evidenceCandidate.variants?.length&&domain==='meme'" class="candidate-variants">
                   <h3>{{ evidenceCandidate.variants.length }} 种写法</h3>
                   <button v-for="variant in evidenceCandidate.variants" :key="variant.text" class="family-member" @click="inspectVariant(variant.text,evidenceCandidate)">{{ variant.text }} <small>{{ variant.count }} 条消息</small></button>
                 </div>
@@ -453,17 +678,21 @@ async function confirm(){
         </section>
 
         <details ref="rulePanel" class="audit-panel audit-drawer">
-          <summary>已设规则 <span class="muted">{{ rules.length }} 条{{ changed ? ' · 有待应用修改' : '' }}</span></summary>
+          <summary>查看修改 <span class="muted">{{ pendingCount ? pendingCount + ' 项待应用' : rules.length + ' 项已应用' }}</span></summary>
           <button v-if="changed" class="text-button" @click="resetRules">撤销全部未应用修改</button>
-          <div v-if="rules.length" class="saved-rules">
+          <div v-if="rules.length||pendingRemovals.length" class="saved-rules">
             <article v-for="(rule,index) in rules" :key="rule.kind+'-'+rule.word+'-'+index" class="saved-rule">
               <span class="rule-type"><small>{{ ruleDomain(rule)==='word' ? '词语规则' : '表达候选规则' }}</small>{{ ruleNames[rule.kind] }}</span>
-              <strong>{{ rule.word }}</strong><span v-if="rule.value" class="rule-destination">→ {{ rule.value }}</span>
+              <strong>{{ rule.word }}</strong><span v-if="rule.value" class="rule-destination">→ {{ ruleValueLabel(rule) }}</span>
               <div>
-                <button v-if="rule.kind==='split'||rule.kind==='merge'" class="text-button" @click="editRule(index)">编辑</button>
-                <button v-else class="text-button" @click="editRule(index)">查看</button>
+                <button class="text-button" @click="editRule(index)">{{ ['split','merge','splitMeme','mergeMeme'].includes(rule.kind) ? '编辑' : '查看' }}</button>
                 <button class="text-button" @click="removeRule(index)">撤销</button>
               </div>
+            </article>
+            <article v-for="rule in pendingRemovals" :key="'removed-'+ruleKey(rule)" class="saved-rule">
+              <span class="rule-type"><small>待应用</small>撤销{{ ruleNames[rule.kind] }}</span>
+              <strong>{{ rule.word }}</strong>
+              <button class="text-button" @click="restoreRule(rule)">恢复规则</button>
             </article>
           </div>
           <p v-else class="empty-hint">还没有添加规则。</p>
@@ -486,12 +715,11 @@ async function confirm(){
       </fieldset>
       <footer class="audit-confirm">
         <div>
-          <label class="check-label"><input v-model="checked" type="checkbox" :disabled="locked||changed"/>已检查词语、表达和数字</label>
-          <p v-if="busy||changed" class="muted">{{ busy ? operation : '修改已暂存。应用规则后需要重新检查结果。' }}</p>
+          <p class="muted" role="status">{{ busy ? operation : changed ? pendingCount + ' 项修改待应用' : '没有待应用的修改' }}</p>
         </div>
         <div class="audit-actions">
-          <button v-if="changed" class="btn" :disabled="locked||!draft.value" @click="apply">应用规则并重新分析</button>
-          <button class="btn btn-primary" :disabled="locked||changed||!checked" @click="confirm">确认审核，去选模板</button>
+          <button v-if="changed" class="btn btn-primary" :disabled="locked||!draft.value" @click="apply">应用 {{ pendingCount }} 项修改并重新统计</button>
+          <button v-else class="btn btn-primary" :disabled="locked" @click="confirm">确认文字结果，继续</button>
         </div>
       </footer>
     </template>

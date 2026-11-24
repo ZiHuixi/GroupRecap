@@ -82,3 +82,69 @@ def test_complete_bulk_catalog_matches_independent_scans_across_batches(tmp_path
     build_review(snapshot,export,identity)
     with persisted.evidence.connect() as db:
         assert db.execute('SELECT count(*) FROM review_queries').fetchone()[0] == len(expected)
+
+
+@pytest.mark.parametrize('source', ['shared', 'family'])
+def test_legacy_normalized_context_distinguishes_whole_message_samples_from_variants(tmp_path, source):
+    import json
+    from copy import deepcopy
+
+    from app.corpus.report_evidence import publish_projection, save_pattern
+    from app.corpus.review_plan import ReviewPlan
+    from app.view.text_review_context import context
+
+    core = '荒野大镖客'
+    sentence = '讨论荒野大镖客然后再玩荒野大镖客'
+    lines = [sentence, sentence, core + '２很好玩', '今天聊别的']
+    with Corpus(corpus_path(tmp_path, corpus_id('123', '456')), account='123', group='456') as corpus:
+        corpus.ingest([dict(msgId=str(i), msgSeq=str(i), msgTime=str(1700000000+i),
+            peerUid='456', chatType=2, senderUin='123', elements=[dict(textElement=dict(content=text))])
+            for i, text in enumerate(lines, 1)])
+        corpus.project()
+        reference = corpus.freeze(0, 2**53).as_dict()
+    export = open_export(tmp_path, reference)
+    evidence = ReviewSource(export, {}, identity=identity_index(export))
+    row = dict(text=core, source=source, count=3,
+               variants=[dict(text=core, count=1), dict(text=sentence, count=2)])
+    snapshot = dict(analysisId='legacy-highlight', roster=[], privacy={'hide': []}, params={},
+        provenance={'inputSettings': {}}, measures={'meme.stats': {'main': {'facts': {'allCandidates': [row]}}}})
+    old = _NormalizedPattern({core, sentence}, {})
+    assert _search(evidence, old)[:3] == (3, 3, 2)
+    with evidence.evidence.connect() as db:
+        save_pattern(db, snapshot['analysisId'], 'meme', core, False, old, {}, snapshot)
+        spec = json.loads(db.execute('SELECT spec FROM review_patterns').fetchone()[0])
+        del spec['expressionVariants']
+        db.execute('UPDATE review_patterns SET spec=?', (json.dumps(spec),))
+    published = deepcopy(snapshot)
+    publish_projection(evidence.evidence, snapshot, published)
+    header = {key: value for key, value in published.items() if key != 'measures'}
+
+    # A corrected lookup must reuse the old matching positions, not run a
+    # new full-corpus scan. Duplicated messages still contribute separately.
+    class IndexedOnly:
+        def __len__(self):
+            return len(evidence.evidence.messages)
+
+        def __getitem__(self, index):
+            assert index < 3
+            return evidence.evidence.messages[index]
+
+        def __iter__(self):
+            pytest.fail('existing message membership should be reused')
+
+    evidence.private_roster()
+    evidence.messages = IndexedOnly()
+    result = context(header, evidence, core, domain='meme', load_snapshot=lambda: deepcopy(published))
+    assert result['matchedMessages'] == 3
+    assert [example['text'] for example in result['examples']] == [lines[0], lines[2]]
+    first = result['examples'][0]
+    marked = [first['text'][span['start']:span['end']] for span in first['highlights']]
+    if source == 'shared':
+        assert marked == [core, core]
+        assert result['totalMatches'] == 5
+    else:
+        assert marked == [sentence]
+        assert result['totalMatches'] == 3
+    for prepared in (None, ReviewPlan(snapshot)):
+        pattern, _ = _review_pattern(snapshot, evidence, core, 'meme', prepared=prepared)
+        assert pattern.terms == ({core} if source == 'shared' else {core, sentence})

@@ -2,6 +2,8 @@
 
 从仓库根目录运行下面的命令。主题 id 为 1–32 位小写字母、数字、连字符或下划线，首位为字母或数字。
 
+只做主题时，可以直接运行 `theme.py` 使用仓库的合成数据。全新检出缺少 Python 依赖时，在工作环境中运行 `python -m pip install -e .`。浏览器验收另需 Playwright 和 Chromium 或本机 Chrome，安装命令见 [套件说明](README.md)。
+
 ## 选择起点
 
 ```powershell
@@ -28,18 +30,21 @@ python tools/theme.py catalog --analysis tools/out/private-analysis.json --item 
 ## 检查和预览
 
 ```powershell
-python tools/theme.py check example
-python tools/theme.py coverage example
-python tools/theme.py render example
+python tools/theme.py check example --draft
+python tools/theme.py coverage example --draft
+python tools/theme.py render example --draft --out tools/out/example-group.html
+python tools/theme.py render example --draft --scope person --out tools/out/example-person.html
 python tools/theme.py render standard --all-modules --out tools/out/reference.html
-python tools/theme.py verify example --editor --all-modules
-python tools/theme.py shoot example --pages 1,3 --out tools/out/example-shots
+python tools/theme.py verify example --draft --editor --all-modules --out tools/out/example-group-verification.json
+python tools/theme.py verify example --draft --scope person --editor --all-modules --out tools/out/example-person-verification.json
+python tools/theme.py shoot example --draft --pages 1,3 --out tools/out/example-group-shots
+python tools/theme.py shoot example --draft --scope person --pages 1 --out tools/out/example-person-shots
 ```
 
 - `check` 使用运行时的清单、拼装、HTML 交付，额外验证所有组、数据源、选项和行槽。
 - `coverage` 列出每个具名输出有哪些模块能绑定。普通主题可只覆盖所需内容；样板主题用 `--require-all` 将漏项视为失败。
 - `render` 生成可以直接打开的单文件 HTML；`--all-modules` 选择每个输出的一个专用整屏模块，供数据查阅，不枚举紧凑变体。
-- `verify --all-modules` 逐批检查每个声明模块，包括紧凑变体；分别使用 390×844 和 1440×1000 视口，滚动触发延迟加载，检查 JS 错误、屏数、舞台失败、整屏越界与遮挡。JSON 同时保留拼装诊断。它不代替人工看图和真实交互测试。
+- `verify --all-modules` 逐批检查每个声明模块，包括紧凑变体；默认版式使用 360×780、390×844、393×852、430×932 和 1440×1000 视口，全部模块的逐批检查使用 390×844 和 1440×1000，滚动触发延迟加载。检查 JS 错误、屏数、舞台失败、整屏越界与遮挡，并按屏和行槽核对模块是否可见；`--editor` 另查编辑后的文案是否可见。JSON 列出实际渲染的模块数量、跳过的模块及各自原因。它不代替人工看图和真实交互测试。
 - `shoot` 截取默认版式中指定的屏，两种宽度各一套。屏号从 1 开始，缺数据被拼装器省略后，屏号可能变化。
 
 `render / verify / shoot` 都可加 `--analysis <当前快照路径>`，以及 `--avatars <本机头像zip路径>` 一起验证真实头像；头像匹配要求快照保留账号且允许头像；`verify / shoot` 可加 `--browser <浏览器程序路径>`。输出默认在忽略的 `tools/out/`，截图也可存本机 `.devlog/shots`。不要提交真实数据和截图。
@@ -59,7 +64,9 @@ python tools/theme.py publish example
 python tools/theme.py publish example --force
 ```
 
-发布前检查工作区与准备复制的主题，正式主题已存在时必须显式 `--force`。只复制 `entry` 与 `assets` 声明的文件；开发记录、参考、测试数据不会进入正式目录。发布后应用的主题列表可选到它；新开发主题若要作为默认，明确设置 `default`，并保证正式主题中只有一个默认项。
+预览和检查默认读取已发布版，`--draft` 明确读取同名草稿。`publish` 始终读取工作区草稿，先运行静态检查，再对待安装的文件按已提供的默认版式重跑 `verify --editor --all-modules`。需要 Playwright，以及 Chromium 或本机 Chrome（可用 `--browser` 指定）。默认使用合成 Analysis；如果默认版式需要其他数据，可用 `--analysis` 指向当前快照。浏览器未通过时不会安装或替换现有主题，`--force` 只允许覆盖，不跳过验收。
+
+发布只携带运行资源（清单、`entry`、`assets` 和可选封面 `preview.webp`）；开发记录、参考、测试数据不会进入正式目录。发布后应用的主题列表可选到它；新开发主题若要作为默认，明确设置 `default`，并保证正式主题中只有一个默认项。
 
 个人入口还应检查：未上榜成员、并列、有效零、样本不足、隐藏号码、重名选择与其他成员浏览。关系网用超过默认样本规模的数据验证绘制上限和搜索，不只检查小群截图。
 

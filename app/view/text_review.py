@@ -180,8 +180,11 @@ def candidates(snapshot):
         if source not in row['sources']:
             row['sources'].append(source)
         if domain == 'meme':
-            if extra.get('supportScope') == 'validated_bodies':
-                row['supportScope'] = 'validated_bodies'
+            if extra.get('supportScope') in {'validated_bodies', 'review_positions'}:
+                row['supportScope'] = extra['supportScope']
+            if extra.get('source') == 'short_template':
+                template = extra['template']
+                _append_unique(row['reasons'], f'按「{template}」归并。同一位置只计较完整的写法，组内每条消息计一次，以命中消息最多的写法为代表。')
             completion = extra.get('boundary_completion', extra.get('boundaryCompletion'))
             if isinstance(completion, dict) and _number(completion.get('share')):
                 _append_unique(row['reasons'], '原片段几乎总伴随固定延伸，按连续上下文补全；仍需结合原文核对。')

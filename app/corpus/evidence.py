@@ -64,6 +64,10 @@ CREATE TABLE IF NOT EXISTS review_examples(
     query_id INTEGER NOT NULL REFERENCES review_queries ON DELETE CASCADE,
     ordinal INTEGER NOT NULL, position INTEGER NOT NULL, body_id INTEGER NOT NULL,
     PRIMARY KEY(query_id,ordinal), UNIQUE(query_id,body_id)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS review_exact_spans(
+    query_id INTEGER NOT NULL REFERENCES review_queries ON DELETE CASCADE,
+    position INTEGER NOT NULL, spans TEXT NOT NULL,
+    PRIMARY KEY(query_id,position)) WITHOUT ROWID;
 '''
 
 
@@ -142,6 +146,13 @@ class EvidenceIndices:
         self.path,self.query_id,self.length = path,query_id,length
     def __len__(self):
         return self.length
+    def positions(self):
+        # Unlike the index sequence, include repeated message bodies too.
+        from contextlib import closing
+        with closing(sqlite3.connect(self.path)) as db:
+            for position, _, _ in match_rows(db, self.query_id):
+                yield position
+
     def __getitem__(self,key):
         if not isinstance(key,slice):
             index = key if key >= 0 else self.length+key
@@ -165,8 +176,8 @@ class EvidenceWriter:
         self.distinct = 0
         self.recent_examples = set()
 
-    def append(self,position,occurrences):
-        self.batch.append((position,occurrences))
+    def append(self,position,occurrences,*,spans=None):
+        self.batch.append((position,occurrences,spans))
         if len(self.batch) >= 256:
             self.flush()
 
@@ -189,7 +200,7 @@ class EvidenceWriter:
             db.execute('ATTACH DATABASE ? AS corpus', (str(self.store.messages.path),))
         db.execute('CREATE TEMP TABLE IF NOT EXISTS incoming(position INTEGER PRIMARY KEY,occurrences INTEGER)')
         db.execute('DELETE FROM incoming')
-        db.executemany('INSERT INTO incoming VALUES(?,?)', self.batch)
+        db.executemany('INSERT INTO incoming VALUES(?,?)', ((position, count) for position,count,_ in self.batch))
         db.execute('''CREATE TEMP TABLE IF NOT EXISTS resolved(
             position INTEGER PRIMARY KEY,occurrences INTEGER,mvid INTEGER,body_id INTEGER)''')
         db.execute('DELETE FROM resolved')
@@ -200,6 +211,8 @@ class EvidenceWriter:
         if count != len(self.batch):
             raise ValueError('审核证据消息范围不一致')
         db.execute('INSERT INTO review_matches SELECT ?,position,mvid,occurrences FROM resolved', (self.query_id,))
+        db.executemany('INSERT INTO review_exact_spans VALUES(?,?,?)',
+                       ((self.query_id, position, dumps(spans)) for position, _, spans in self.batch if spans is not None))
         self._write_examples(db, 'SELECT body_id,min(position) AS position FROM resolved WHERE occurrences>0 GROUP BY body_id')
 
     def _write_examples(self, db, examples_sql):

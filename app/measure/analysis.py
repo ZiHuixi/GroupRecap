@@ -19,6 +19,7 @@ SOURCE_INPUT_SETTINGS = {
     "memes": ("excludedMemes",),
     "short_memes": ("excludedMemes",),
     "numerics": ("excludedMemes",),
+    "meme_facts": ("mergedMemes", "splitMemes", "addedMemes", "excludedMemes"),
 }
 CORRECTION_SETTINGS = frozenset(key for keys in SOURCE_INPUT_SETTINGS.values() for key in keys)
 INPUT_SEMANTICS_REVISION = 2
@@ -49,8 +50,14 @@ class AnalysisSession:
             # selects a smaller window, different members or another filter.
             return self.input_fingerprint
         settings = self.preprocessing.input_settings
-        return fingerprint({"base": base, "settings": {
-            key: settings[key] for key in SOURCE_INPUT_SETTINGS.get(name, ()) if key in settings}})
+        projected = {key: settings[key] for key in SOURCE_INPUT_SETTINGS.get(name, ()) if key in settings}
+        if name in {'memes', 'short_memes'} and 'excludedMemes' in projected:
+            excluded = self.preprocessing.mining_expression_exclusions()
+            if excluded:
+                projected['excludedMemes'] = sorted(excluded)
+            else:
+                projected.pop('excludedMemes')
+        return fingerprint({"base": base, "settings": projected})
 
     def _calculation_input(self):
         chat = self.export.chat_info
@@ -60,6 +67,25 @@ class AnalysisSession:
                                       "name": getattr(chat, "name", "")},
                             "scope": {key: value for key, value in self.preprocessing.input_settings.items()
                                       if key not in CORRECTION_SETTINGS}})
+
+    def expression_review_evidence(self, snapshot):
+        evidence = {}
+        for item in ('meme.hot', 'meme.stats'):
+            output = snapshot['measures'].get(item, {}).get('main', {})
+            if item == 'meme.hot':
+                rows = (cell.get('x', {}) for cell in output.get('rows', {}).values())
+            else:
+                rows = output.get('facts', {}).get('allCandidates', ())
+            names = {row['text'] for row in rows if row.get('supportScope') == 'review_positions'}
+            if names <= evidence.keys():
+                continue
+            sources, _ = self.preprocessing.graph.resolve(
+                ('meme_facts',), snapshot['params'][item], self._calculation_input())
+            available = sources['meme_facts'].review_evidence
+            for name in sorted(names - evidence.keys()):
+                if name in available:
+                    evidence[name] = available[name]
+        return evidence
 
     @timed('pipeline', 'roster')
     def roster(self):

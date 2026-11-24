@@ -30,18 +30,24 @@ def initialize(store):
         db.executescript(DDL)
 
 
+def exact_variant_key(owner, word):
+    return '\0' + dumps([owner, word])
+
+
 def save_pattern(db,analysis_id,domain,word,variant,pattern,scope,snapshot):
-    from ..view.text_review_context import _NumericPattern,_ValidatedBodyPattern,_NormalizedPattern
+    from ..view.text_review_context import _ExactExpressionPattern,_NumericPattern,_ValidatedBodyPattern,_NormalizedPattern
     if isinstance(pattern,_NumericPattern):
         spec = dict(kind='numeric',word=word,signature=pattern.pattern[2])
         if db.execute('SELECT 1 FROM numeric_context WHERE analysis_id=?',(analysis_id,)).fetchone() is None:
             payload = dict(expressions=list(pattern.expressions.values()),
                 params={item:snapshot['params'].get(item,{}) for item in ('meme.hot','meme.stats')})
             db.execute('INSERT INTO numeric_context VALUES(?,?)',(analysis_id,dumps(payload)))
+    elif isinstance(pattern,_ExactExpressionPattern):
+        spec = dict(kind='positions',key=pattern.pattern)
     elif isinstance(pattern,_ValidatedBodyPattern):
         spec = dict(kind='bodies',terms=sorted(pattern.terms))
     elif isinstance(pattern,_NormalizedPattern):
-        spec = dict(kind='normalized',terms=sorted(pattern.terms),options=asdict(pattern.options))
+        spec = dict(kind='normalized',terms=sorted(pattern.terms),options=asdict(pattern.options), expressionVariants=True)
     else:
         spec = dict(kind='regex',pattern=pattern.pattern,flags=pattern.flags)
     db.execute('INSERT OR REPLACE INTO review_patterns VALUES(?,?,?,?,?,?)',
@@ -72,8 +78,8 @@ def numeric_pattern(store,analysis_id,word,signature=None):
     return _NumericPattern(word,payload['expressions'],coverage,signature or payload['signature'])
 
 
-def load_pattern(store,analysis_id,domain,word,variant):
-    from ..view.text_review_context import _ValidatedBodyPattern,_NormalizedPattern
+def load_pattern(store,analysis_id,domain,word,variant,*,resolve_variants=None):
+    from ..view.text_review_context import _ExactExpressionPattern,_ValidatedBodyPattern,_NormalizedPattern
     from ..measure.toolkit.memes import MemeOptions
     with store.connect() as db:
         row = db.execute('SELECT spec,scope FROM review_patterns WHERE analysis_id=? AND domain=? AND word=? AND variant=?',
@@ -83,12 +89,23 @@ def load_pattern(store,analysis_id,domain,word,variant):
         spec,scope = json.loads(row[0]),json.loads(row[1])
     if spec['kind'] == 'regex':
         pattern = re.compile(spec['pattern'],spec['flags'])
+    elif spec['kind'] == 'positions':
+        pattern = _ExactExpressionPattern(spec['key'])
     elif spec['kind'] == 'bodies':
         pattern = _ValidatedBodyPattern(spec['terms'])
     elif spec['kind'] == 'normalized':
-        pattern = _NormalizedPattern(spec['terms'],{})
-        pattern.options = MemeOptions(**spec['options'])
-        pattern.pattern = ('normalized-long',pattern.regex.pattern,pattern.options.pure_text_only,pattern.options.min_len,pattern.options.doc_cap)
+        pattern = _NormalizedPattern(spec['terms'],{},options=MemeOptions(**spec['options']))
+        # Older indexes may have compiled contextual whole messages into
+        # the literal regex. Verify against the report before removing any
+        # nested terms, since real variants can also contain their owner.
+        if domain == 'meme' and not spec.get('expressionVariants') and resolve_variants is not None:
+            nested = {term for term in pattern.terms if term != word and word in term}
+            if nested and word in pattern.terms:
+                legitimate = resolve_variants()
+                if legitimate is not None and (obsolete := nested - legitimate):
+                    previous = pattern.pattern
+                    pattern = _NormalizedPattern(pattern.terms - obsolete,{},options=pattern.options)
+                    pattern.previous_pattern = previous
     else:
         pattern = numeric_pattern(store,analysis_id,word,spec['signature'])
     return pattern,scope
@@ -162,7 +179,7 @@ def _refresh_legacy_variants(path, ident, load_snapshot):
         return families
 
 
-def projection(path,ident,*,offset=0,limit=200,domain='',query='',load_snapshot=None):
+def projection(path,ident,*,offset=0,limit=200,domain='',query='',load_snapshot=None,admitted=False,kind=''):
     with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
         meta = db.execute('SELECT families FROM review_meta WHERE analysis_id=?',(ident,)).fetchone()
         if meta is None:
@@ -178,6 +195,15 @@ def projection(path,ident,*,offset=0,limit=200,domain='',query='',load_snapshot=
         if domain:
             where += ' AND domain=?'
             args.append(domain)
+        if kind:
+            db.create_function('is_decimal',1,str.isdecimal,deterministic=True)
+            where += ' AND is_decimal(word)=?'
+            args.append(kind == 'numeric')
+        if admitted:
+            where += """ AND EXISTS (SELECT 1 FROM json_each(json_extract(summary,'$.sources')) source
+                WHERE source.value NOT LIKE 'word.pairs::%'
+                AND source.value NOT LIKE '%::suppressedCandidates'
+                AND source.value NOT LIKE '%::family::%')"""
         if query:
             where += ''' AND (instr(lower(word),lower(?))>0 OR EXISTS(
                 SELECT 1 FROM json_each(json_extract(summary,'$.variants')) term

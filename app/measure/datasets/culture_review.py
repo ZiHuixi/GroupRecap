@@ -1,0 +1,352 @@
+"""Group and edit expressions using admitted message positions."""
+import re
+from collections import Counter, defaultdict
+from itertools import groupby
+
+from .culture_support import check_work, observation_db
+from .frozen import freeze_positions
+from ..toolkit.matching import PhraseMatcher
+from ..toolkit.memes import clean_text, normalization_map, normalize_text
+from ..toolkit.text_clean import URL_RE
+
+
+class ExpressionReviewError(ValueError):
+    """A correction cannot be certified from the admitted expression evidence."""
+
+
+def expression_rule_names(settings):
+    merges = settings.get('mergedMemes', {})
+    splits = settings.get('splitMemes', {})
+    return {*merges, *merges.values(), *splits, *settings.get('addedMemes', ()),
+            *(form for forms in splits.values() for form in forms)}
+
+
+def _whole_forms(row):
+    if row.get('supportScope') == 'validated_bodies':
+        return {variant['text'] for variant in row['variants']}
+    return set(row.get('_shared_body_group', ()))
+
+
+def _admitted_spans(row, rows, mining, short, family, body_memberships):
+    """Yield spelling and offsets in the URL-cleaned source body."""
+    name = row['text']
+    source = row.get('source')
+    forms = _whole_forms(row)
+    if forms:
+        pure = getattr(getattr(mining, 'family_options', None), 'pure_text_only', False)
+        for position, form in body_memberships(forms):
+            sender, _, _, body, images = rows[position]
+            if row.get('supportScope') != 'validated_bodies' and (not sender or (pure and images)):
+                continue
+            _, offsets = normalization_map(body)
+            if offsets:
+                yield position, form, offsets[0][0], offsets[-1][1]
+        return
+    if source == 'short':
+        for position, hits in short._candidate_evidence.get(name, {}).items():
+            for match in hits:
+                yield position, match['text'], *match['span']
+        return
+    if source == 'family' and family is not None:
+        records = ((mining._source_documents[hit['message']]['message'], form, hit['spans'])
+                   for form, hits in family['_memberEvidence'].items() for hit in hits)
+    else:
+        records = ((position, name, spans)
+                   for position, spans in mining._candidate_evidence.get(name, {}).items())
+    for ordinal, (position, form, spans) in enumerate(records):
+        check_work(ordinal)
+        if not 0 <= position < len(rows):
+            raise ExpressionReviewError('表达的命中位置与原文不一致，修改未应用。')
+        body, offsets = normalization_map(rows[position][3])
+        for start, end in spans:
+            if not 0 <= start < end <= len(body) or body[start:end] != form:
+                raise ExpressionReviewError('表达的命中位置与原文不一致，修改未应用。')
+            yield position, form, offsets[start][0], offsets[end - 1][1]
+
+
+def _outer(spans):
+    """Keep distinct occurrences, preferring the complete spelling at a position."""
+    right = -1
+    for start, end, form in sorted(set(spans), key=lambda hit: (hit[0], -hit[1], hit[2])):
+        if end > right:
+            yield start, end, form
+            right = end
+
+
+def _custom_spans(body, matcher):
+    """Match continuous text outside URLs, returning offsets in the cleaned body."""
+    def ascii_word(char):
+        return char.isascii() and (char.isalnum() or char == '_')
+
+    def scan(start, end, removed):
+        text = body[start:end]
+        for form, left, right in matcher.spans(text):
+            if ((left and ascii_word(form[0]) and ascii_word(text[left-1]))
+                    or (right < len(text) and ascii_word(form[-1]) and ascii_word(text[right]))):
+                continue
+            yield form, left+start-removed, right+start-removed
+
+    start = removed = 0
+    if ':' in body or '.' in body:
+        for url in URL_RE.finditer(body):
+            yield from scan(start, url.start(), removed)
+            start = url.end()
+            removed += url.end()-url.start()-1
+    yield from scan(start, len(body), removed)
+
+
+_HIT_TABLES = """CREATE TABLE hits(owner TEXT, position INTEGER, start INTEGER, end INTEGER,
+    form TEXT, PRIMARY KEY(owner,position,start,end,form)) WITHOUT ROWID;
+    CREATE TABLE messages(position INTEGER PRIMARY KEY,sender TEXT,ts INTEGER);
+    CREATE TEMP TABLE owner_seen(position INTEGER PRIMARY KEY);"""
+
+
+def _record_hit(db, rows, owner, position, start, end, form):
+    if db.execute('INSERT OR IGNORE INTO hits VALUES(?,?,?,?,?)',
+                  (owner, position, start, end, form)).rowcount:
+        if db.execute('SELECT 1 FROM messages WHERE position=?', (position,)).fetchone() is None:
+            sender, ts, *_ = rows[position]
+            db.execute('INSERT INTO messages VALUES(?,?,?)', (position, sender, ts))
+
+
+def _project_hits(db, mining, excluded=(), *, source='review'):
+    projected, evidence = {}, {}
+    projected_usage = {}
+    gap = getattr(getattr(mining, 'family_options', None), 'burst_gap_h', 6) * 3_600_000
+    for name, in db.execute('SELECT DISTINCT owner FROM hits ORDER BY owner'):
+        if name in excluded:
+            continue
+        variants = Counter()
+        for form, count in db.execute('SELECT form,count(DISTINCT position) FROM hits WHERE owner=? GROUP BY form', (name,)):
+            variants[form] = count
+        people, days, last, first = Counter(), set(), None, None
+        bursts = size = max_burst = count = 0
+        for sender, ts in db.execute('''SELECT sender,ts FROM messages WHERE position IN
+                (SELECT position FROM hits WHERE owner=?) ORDER BY ts,position''', (name,)):
+            check_work(count)
+            if first is None:
+                first = ts
+            if last is None or ts - last > gap:
+                size = 0
+                bursts += 1
+            last = ts
+            size += 1
+            max_burst = max(max_burst, size)
+            count += 1
+            people[sender] += 1
+            days.add((ts + 8 * 3_600_000) // 86_400_000)
+
+        def positions():
+            query = db.execute('SELECT position,start,end,form FROM hits WHERE owner=? ORDER BY position', (name,))
+            for position, matches in groupby(query, key=lambda row: row[0]):
+                yield position, tuple((start, end, form) for _, start, end, form in matches)
+
+        evidence[name] = freeze_positions(positions())
+        occurrences = sum(sum(1 for _ in _outer(spans)) for _, spans in evidence[name].items())
+        projected[name] = dict(text=name, count=count, occurrences=occurrences,
+            source=source, supportScope='review_positions', senders=len(people),
+            first_ts=first, last_ts=last, span_hours=(last-first)/3_600_000,
+            days=len(days), reuse_episodes=bursts, bursts=bursts, top_share=max(people.values())/count,
+            burst_share=max_burst/count, variants=[dict(text=form,count=n) for form,n in
+                sorted(variants.items(), key=lambda pair: (-pair[1], pair[0]))],
+            left_slots=[], right_slots=[], contains=[])
+        projected_usage[name] = dict(people)
+    return projected, projected_usage, evidence
+
+
+_ARRIVAL_FORM = re.compile(r'([㐀-鿿]+的)(要)?来([了啦])?')
+
+
+def _arrival_forms(row):
+    name = row['text']
+    forms = {name, *(variant['text'] for variant in row.get('variants', ()))}
+    match = _ARRIVAL_FORM.fullmatch(name)
+    if match is None:
+        return None, {}
+    stem = match[1]
+    matches = {form: _ARRIVAL_FORM.fullmatch(form) for form in forms}
+    if any(match is None or match[1] != stem for match in matches.values()):
+        return None, {}
+    return stem, matches
+
+
+def _parallel_arrival_forms(matches):
+    return any({(None, ending), ('要', ending)} <= matches for ending in ('了', '啦'))
+
+
+def _import_template_hits(db, stem, sources, rows, mining, short):
+    for row, forms in sources:
+        db.execute('DELETE FROM owner_seen')
+        try:
+            spans = _admitted_spans(row, rows, mining, short, None, None)
+            for index, (position, form, start, end) in enumerate(spans):
+                check_work(index)
+                if form not in forms or not 0 <= position < len(rows):
+                    return False
+                body = rows[position][3]
+                if not 0 <= start < end <= len(body) or (row['source'] == 'short' and body[start:end] != form):
+                    return False
+                _record_hit(db, rows, stem, position, start, end, form)
+                db.execute('INSERT OR IGNORE INTO owner_seen VALUES(?)', (position,))
+        except ExpressionReviewError:
+            return False
+        if db.execute('SELECT count(*) FROM owner_seen').fetchone()[0] != row['count']:
+            return False
+    return True
+
+
+def group_short_templates(candidates, usage, rows, mining, short, settings):
+    """Reconcile short spellings of the same arrival construction across miners."""
+    if short is None:
+        return candidates, usage, {}
+    # A correction to the representative can use the grouped evidence. Keep
+    # input rows if a rule explicitly addresses a would-be absorbed candidate.
+    merges = settings.get('mergedMemes', {})
+    corrected = {*merges, *merges.values(), *settings.get('splitMemes', {})}
+    excluded = {*getattr(mining, '_excluded_texts', ()), *getattr(short, '_excluded_texts', ()),
+                *settings.get('addedMemes', ()), *settings.get('excludedMemes', ())}
+    by_name = {row['text']: row for row in candidates}
+    groups = defaultdict(list)
+    for row in candidates:
+        if (row.get('source') not in {'short', 'A1', 'A2', 'shared'}
+                or row.get('supportScope') or _whole_forms(row)):
+            continue
+        stem, forms = _arrival_forms(row)
+        if forms:
+            groups[stem].append((row, forms))
+    # Exact text duplicates are normally shown once. The short miner's own
+    # spans can still contribute distinct messages to that visible candidate.
+    for row in short.candidates:
+        visible = by_name.get(row['text'])
+        if visible is None or visible.get('source') == 'short':
+            continue
+        stem, forms = _arrival_forms(row)
+        if forms and any(parent is visible for parent, _ in groups.get(stem, ())):
+            groups[stem].append((dict(row, source='short'), forms))
+
+    replacements, removed, grouped_usage, evidence = {}, set(), {}, {}
+    for stem, sources in groups.items():
+        names = {row['text'] for row, _ in sources}
+        forms = {form: match for _, spellings in sources for form, match in spellings.items()}
+        if (not any(row['source'] == 'short' for row, _ in sources)
+                or not _parallel_arrival_forms({match.groups()[1:] for match in forms.values()})
+                or excluded.intersection(forms)
+                or any(form in by_name and form not in names for form in forms)):
+            continue
+        with observation_db() as db:
+            db.executescript(_HIT_TABLES)
+            if not _import_template_hits(db, stem, sources, rows, mining, short):
+                continue
+            # All forms share the same beginning. Only hits starting at the
+            # same character compete, even when a message contains both forms.
+            db.execute('''DELETE FROM hits AS shorter WHERE EXISTS (
+                SELECT 1 FROM hits AS longer WHERE longer.owner=shorter.owner
+                AND longer.position=shorter.position AND longer.start=shorter.start
+                AND longer.end>shorter.end)''')
+            observed = db.execute('''SELECT form, count(DISTINCT position) AS n FROM hits
+                GROUP BY form ORDER BY n DESC, form''').fetchall()
+            slots = {forms[form].groups()[1:] for form, _ in observed}
+            if not _parallel_arrival_forms(slots):
+                continue
+            representative = observed[0][0]
+            if (names - {representative}).intersection(corrected):
+                continue
+            db.execute('UPDATE hits SET owner=?', (representative,))
+            projected, people, positions = _project_hits(db, mining, source='short_template')
+        endings = '／'.join(ending for ending in ('了', '啦') if any(slot[1] == ending for slot in slots))
+        projected[representative]['template'] = f'{stem}［要］来［{endings}］'
+        replacements.update(projected)
+        grouped_usage.update(people)
+        evidence.update(positions)
+        removed.update(names)
+
+    if not replacements:
+        return candidates, usage, {}
+    result = [replacements.get(row['text'], row) for row in candidates
+              if row['text'] not in removed or row['text'] in replacements]
+    result.extend(row for name, row in replacements.items() if name not in by_name)
+    return result, {**{name: people for name, people in usage.items() if name not in removed},
+                    **grouped_usage}, evidence
+
+
+def apply_expression_rules(candidates, usage, families, rows, mining, short, settings, *, original_texts=None, admitted_evidence=None):
+    admitted_evidence = admitted_evidence or {}
+    merges = settings.get('mergedMemes', {})
+    splits = settings.get('splitMemes', {})
+    excluded = set(settings.get('excludedMemes', ()))
+    added = set(settings.get('addedMemes', ())) - excluded
+    names = expression_rule_names(settings)
+    by_name = {row['text']: row for row in candidates}
+    source_families = {family.get('candidateText'): family for family in getattr(mining, 'family_records', ())}
+    affected = [row for row in candidates if row['text'] in names]
+    if not affected and not added:
+        return candidates, usage, families, admitted_evidence
+
+    with observation_db() as db:
+        db.executescript(_HIT_TABLES + """CREATE TABLE bodies(position INTEGER PRIMARY KEY,body TEXT);
+            CREATE INDEX bodies_form ON bodies(body);""")
+        whole_bodies = set().union(*map(_whole_forms, affected))
+        if whole_bodies:
+            for position, (_, _, _, body, _) in enumerate(rows):
+                check_work(position)
+                form = normalize_text(clean_text(body))
+                if form in whole_bodies:
+                    db.execute('INSERT INTO bodies VALUES(?,?)', (position, form))
+
+        def body_memberships(forms):
+            for form in forms:
+                yield from db.execute('SELECT position,body FROM bodies WHERE body=?', (form,))
+
+        changed = set()
+        for row in affected:
+            name = row['text']
+            if name in excluded and name in merges:
+                changed.add(name)
+                continue
+            if name in admitted_evidence:
+                matches = ((position, form, start, end) for position, spans in admitted_evidence[name].items()
+                           for start, end, form in spans)
+            else:
+                matches = _admitted_spans(row, rows, mining, short, source_families.get(name), body_memberships)
+            destination = merges.get(name, name)
+            detached = set(splits.get(destination, ())) | set(splits.get(name, ()))
+            # A per-owner import prevents a missing or stale evidence mapping
+            # from silently replacing an existing row with a partial count.
+            db.execute('DELETE FROM owner_seen')
+            for index, (position, form, start, end) in enumerate(matches):
+                check_work(index)
+                owner = form if form in detached else destination
+                _record_hit(db, rows, owner, position, start, end, form)
+                db.execute('INSERT OR IGNORE INTO owner_seen VALUES(?)', (position,))
+            if db.execute('SELECT count(*) FROM owner_seen').fetchone()[0] != row['count']:
+                raise ExpressionReviewError('这项表达的命中证据不完整，修改未应用。')
+            changed.add(name)
+
+        if added:
+            matcher = PhraseMatcher(added)
+            texts = original_texts() if original_texts is not None else (row[3] for row in rows)
+            for position, body in enumerate(texts):
+                check_work(position)
+                for form, start, end in _custom_spans(body or '', matcher):
+                    destination = merges.get(form, form)
+                    owner = form if form in splits.get(destination, ()) else destination
+                    _record_hit(db, rows, owner, position, start, end, form)
+
+        # Nested short spellings may refer to the same occurrence. When the
+        # full spelling is detached, do not leave its shorter token behind.
+        for owner, forms in splits.items():
+            for form in forms:
+                db.execute('''DELETE FROM hits AS residual WHERE residual.owner=?
+                    AND EXISTS (SELECT 1 FROM hits moved WHERE moved.owner=? AND moved.form=?
+                    AND moved.position=residual.position AND moved.start<=residual.start
+                    AND moved.end>=residual.end)''', (merges.get(owner, owner), form, form))
+
+        projected, projected_usage, evidence = _project_hits(db, mining, excluded)
+        projected_usage = {**{name: counts for name, counts in usage.items() if name not in changed},
+                           **projected_usage}
+        result = [projected[row['text']] if row['text'] in projected else row for row in candidates
+                  if row['text'] in projected or row['text'] not in changed]
+        result.extend(row for name, row in projected.items() if name not in by_name)
+        families = [family for family in families if family.get('candidateText') not in changed]
+        evidence = {**{name: hits for name, hits in admitted_evidence.items() if name not in changed}, **evidence}
+        return result, projected_usage, families, evidence

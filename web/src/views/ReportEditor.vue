@@ -301,7 +301,7 @@ function customItems(): PlanNode[] {
       const identity = section.id ?? `${section.group || 'section'}-${position}`
       const groupItems = section.items ?? (section.group ? groups.get(section.group) as PlanNode[] | undefined : undefined)
       if (!groupItems?.length) return []
-      const items = expand(groupItems, `${prefix}${identity}/`)
+      const items = expand(groupItems, identity ? `${prefix}${identity}/` : prefix)
       return items.length ? [{ ...section, id: identity, items }] : []
     }
     const screen = node as PlanScreen
@@ -689,7 +689,7 @@ async function load() {
     candidates.value = data
     void loadBlocks()
 
-    if (!saved?.theme) {
+    if (!saved?.theme || !savedResult.templateAvailable) {
       await router.replace({ name: 'theme', params: { id } })
       return
     }
@@ -815,16 +815,6 @@ function resetAll() {
   closeGear()
   scheduleSave()
 }
-
-/**
- * 「预览里没有」这一类提示：屏树解出来了、但用户拖进来的模块没有数据。
- * 后端的 issues 里已经有原话，这里只把它收成一句给人看的。
- */
-const issueHint = computed(() => {
-  const first = issues.value[0]
-  if (!first) return ''
-  return issueCount.value > 1 ? first.message + '（还有 ' + (issueCount.value - 1) + ' 条）' : first.message
-})
 
 const dirtyParams = ref<string[]>([])
 const reanalyzeRef = ref<{ expand: () => void } | null>(null)
@@ -1106,9 +1096,15 @@ async function applyCopies(rows:CopyResult[]) {
         <PageEditor v-if="catalog && currentLayout" :key="mediaRevision" :layout="currentLayout" :report-id="reportId" :template="templateId" :plan="reportPlan" :context="previewContext" :catalog="catalog" :blocks="blocks" :drag-payload="dragPayload" :selected-scene="gear?.sceneId" :selected-slot="gear?.slot" :interactive="interactive" @history="$event==='undo'?undo():redo()" @gear="openGear" @remove="onRemove" @insert="requestInsert" @assign="requestAssign" @swap="requestAssign"/>
         <div v-if="!interactive" class="canvas-footer">
 <button class="btn btn-primary screen-nav" :disabled="selectedIndex<=0" @click="selectAdjacent(-1)">← 上一屏</button>
-<span role="status">{{(layoutBusy || (layout && !currentLayout)) ? '正在更新…' : issueHint || (sceneCount ? `${selectedIndex + 1} / ${sceneCount}` : '')}}</span>
+<span role="status">{{(layoutBusy || (layout && !currentLayout)) ? '正在更新…' : (sceneCount ? `${selectedIndex + 1} / ${sceneCount}` : '')}}</span>
 <button class="btn btn-primary screen-nav" :disabled="selectedIndex>=sceneCount-1" @click="selectAdjacent(1)">下一屏 →</button>
 </div>
+        <details v-if="!interactive && issueCount" class="canvas-issues">
+          <summary>查看编排提示（{{ issueCount }}）</summary>
+          <ul>
+            <li v-for="(issue, index) in issues" :key="index">{{ issue.where }} · {{ issue.message }}</li>
+          </ul>
+        </details>
       </section>
       <aside v-show="!interactive" class="workspace-inspector" aria-label="模块设置">
 <div class="inspector-title">
@@ -1233,6 +1229,9 @@ async function applyCopies(rows:CopyResult[]) {
 .workspace-canvas :deep(.pe-stage){flex:1;min-height:0}
 .canvas-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:8px}
 .canvas-footer span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+.canvas-issues{padding:6px 0;font-size:var(--text-xs);color:var(--muted);overflow-wrap:anywhere}
+.canvas-issues summary{cursor:pointer}
+.canvas-issues ul{max-height:140px;overflow:auto;margin:6px 0 0;padding-left:22px}
 .screen-nav { min-height: 36px; min-width: 92px; justify-content: center; font-weight: 650; }
 .screen-nav:disabled { opacity: .36; }
 .workspace-inspector :deep(.gear-panel){flex:1;min-height:0}

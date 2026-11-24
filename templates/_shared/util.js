@@ -106,8 +106,30 @@
     return "rgba(" + r + "," + g + "," + b + "," + a + ")";
   }
 
+  function reportCredit(attribution) {
+    if (!attribution) return null;
+    function link(label, url) {
+      if (!url) return el("span", "", label);
+      var anchor = el("a", "", label);
+      anchor.href = url;
+      anchor.target = "_blank";
+      anchor.rel = "noopener noreferrer";
+      return anchor;
+    }
+    var credit = el("small", "report-credit");
+    add(credit, link("由 " + attribution.project.name + " 生成 ↗", attribution.project.url));
+    if (attribution.author) {
+      var label = attribution.template + " / " + attribution.author.name;
+      var author = link(label, attribution.author.url);
+      author.className = "report-credit-author";
+      author.title = label;
+      add(credit, " · ", author);
+    }
+    return credit;
+  }
+
   window.QQ_UTIL = {
     s: s, num: num, mb: mb, dur: dur, max: max, argmax: argmax, sum: sum,
-    el: el, add: add, clear: clear, clamp: clamp, alpha: alpha
+    el: el, add: add, clear: clear, clamp: clamp, alpha: alpha, reportCredit: reportCredit
   };
 })();

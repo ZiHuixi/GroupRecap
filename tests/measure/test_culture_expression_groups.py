@@ -92,6 +92,37 @@ def test_shared_family_and_approved_media_use_one_message_union_without_short_dr
     assert args[0] == original and 'groupId' not in args[-1][0]
 
 
+def test_manual_expression_union_and_split_use_admitted_spans():
+    from app.measure.datasets.culture_review import apply_expression_rules
+
+    title, alias, form = '大的要来了', '大的来', '大的来了'
+    bodies = (title + '，' + form, form, alias, '确实' + form)
+    rows = tuple((str(index % 2), 1_800_000_000_000 + index, len(body), body, 0)
+                 for index, body in enumerate(bodies))
+    candidates = [
+        dict(text=title, source='A1', count=1),
+        dict(text=alias, source='short', count=3, variants=[dict(text=form,count=2)]),
+    ]
+    mining = SimpleNamespace(_candidate_evidence={title:{0:((0,5),)}})
+    short = SimpleNamespace(_candidate_evidence={alias:{
+        0: (dict(text=form,span=(6,10)), dict(text=alias,span=(6,9))),
+        1: (dict(text=form,span=(0,4)), dict(text=alias,span=(0,3))),
+        2: (dict(text=alias,span=(0,3)),),
+    }})
+    settings = {'mergedMemes':{alias:title}}
+    result, usage, _, evidence = apply_expression_rules(candidates, {}, [], rows, mining, short, settings)
+    assert [(row['text'],row['count'],row['occurrences']) for row in result] == [(title,3,4)]
+    assert usage[title] == {'0':2,'1':1}
+    assert set(evidence[title]) == {0,1,2}
+    assert {variant['text'] for variant in result[0]['variants']} == {title,alias,form}
+
+    settings['splitMemes'] = {title:[form]}
+    result, _, _, evidence = apply_expression_rules(candidates, {}, [], rows, mining, short, settings)
+    assert {row['text']:row['count'] for row in result} == {title:2,form:2}
+    assert evidence[title][0] == ((0,5,title),)
+    assert set(evidence[form]) == {0,1}
+
+
 def test_independent_short_position_in_the_same_message_remains_independent():
     args = _fixture(independent=True)
     original = deepcopy(args[0])

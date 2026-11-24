@@ -74,7 +74,7 @@ def template_dir(template_id: object, root: Optional[Path] = None) -> Path:
     """把主题 id 变成一个目录，并确认它仍在主题根目录之内。"""
 
     name = str(template_id or "")
-    if not TEMPLATE_ID_RE.match(name):
+    if not TEMPLATE_ID_RE.fullmatch(name):
         raise TemplateError("没有这个主题: %s" % name)
     base = Path(root or template_root())
     target = base / name
@@ -134,9 +134,11 @@ def _safe_member(base: Path, path: object, what: str) -> Path:
 def read_manifest(base: Path) -> Dict[str, Any]:
     """读 manifest.json。坏 JSON 与缺文件都算主题损坏，不吞。"""
 
-    path = base / MANIFEST_NAME
+    path = _safe_member(base, MANIFEST_NAME, "模板清单")
     try:
         raw = path.read_text(encoding="utf-8")
+    except UnicodeError as exc:
+        raise TemplateError("模板清单必须使用 UTF-8：" + base.name) from exc
     except OSError as exc:
         raise TemplateError("主题缺 %s：%s" % (MANIFEST_NAME, path)) from exc
     try:
@@ -145,11 +147,24 @@ def read_manifest(base: Path) -> Dict[str, Any]:
         raise TemplateError("%s 不是合法 JSON：%s" % (MANIFEST_NAME, exc)) from exc
     if not isinstance(manifest, dict):
         raise TemplateError("%s 必须是一个 JSON 对象" % MANIFEST_NAME)
+    if manifest.get("id") != base.name:
+        raise TemplateError("模板标识必须与目录名一致：" + base.name)
     from ..compose.manifest import LayoutError, normalize_manifest
     try:
         return normalize_manifest(manifest)
     except LayoutError as error:
         raise TemplateError(str(error)) from None
+
+
+def installed_manifest(base: Path) -> Dict[str, Any]:
+    """Read a theme package whose declared runtime files are present."""
+    manifest = read_manifest(base)
+    document, styles, scripts = resolve_entry(base, manifest)
+    assets = [_safe_member(base, asset["path"], "assets") for asset in manifest.get("assets", [])]
+    for path in (document, *styles, *scripts, *assets):
+        if not path.is_file():
+            raise TemplateError("模板缺少文件：" + path.relative_to(base).as_posix())
+    return manifest
 
 
 def _theme_colors(manifest: Mapping[str, Any]) -> Dict[str, str]:
@@ -316,14 +331,9 @@ def list_templates(root: Optional[Path] = None) -> List[Dict[str, Any]]:
         try:
             if not entry.is_dir() or entry.name.startswith(("_", ".")):
                 continue
-            if not TEMPLATE_ID_RE.match(entry.name):
+            if not TEMPLATE_ID_RE.fullmatch(entry.name):
                 continue
-            manifest = read_manifest(entry)
-            #: 清单写得再全，入口文件不在也是画不出来的。这里顺手验一遍，
-            #: 免得下拉里列一个点进去必然白屏的主题。
-            html_path, styles, scripts = resolve_entry(entry, manifest)
-            if not all(path.is_file() for path in [html_path, *styles, *scripts]):
-                continue
+            manifest = installed_manifest(template_dir(entry.name, base))
         except (TemplateError, OSError):
             continue
         rows.append(_facade(entry, manifest))
@@ -342,7 +352,7 @@ def template_detail(template_id: object, root: Optional[Path] = None) -> Dict[st
     """
 
     base = template_dir(template_id, root)
-    manifest = read_manifest(base)
+    manifest = installed_manifest(base)
     row = _facade(base, manifest)
 
     modules = manifest.get("modules")

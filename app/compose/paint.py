@@ -10,6 +10,10 @@ from ..view.availability import has_payload
 from .manifest import LayoutError, accepts, source_ref
 
 
+class NoDisplayData(LayoutError):
+    pass
+
+
 def available(analysis, ref, cache=None):
     result = analysis.get("results", {}).get(ref["itemId"], {})
     measure = analysis.get("measures", {}).get(ref["itemId"], {}).get(ref["outputId"])
@@ -73,13 +77,8 @@ def paint(manifest, analysis, node, *, scope="group", member=None, cache=None, b
                 raise LayoutError("个人模块使用个人投影；请通过模块选项调整展示")
             return {"personalSource": ref["itemId"] + "::" + ref["outputId"], "prim": output.prim}
         if not available(analysis, ref, cache):
-            raise LayoutError(ITEMS_BY_ID[ref["itemId"]].name + "没有符合条件的展示结果，已略过")
-        output = ITEMS_BY_ID[ref["itemId"]].outputs.get(ref["outputId"])
-        state = analysis["results"][ref["itemId"]]
-        if not supports(output, state.get("outputRevisions", {}).get(ref["outputId"])):
-            raise LayoutError("分析输出结构不兼容，需要重新分析")
-        rendered = _present(analysis, ref, ops, cache)
-        return rendered
+            raise NoDisplayData(ITEMS_BY_ID[ref["itemId"]].name + "没有符合条件的展示结果，已略过")
+        return _present(analysis, ref, ops, cache)
     if module.get("inputs"):
         instance["inputs"] = {}
         optional = set(module.get("optionalInputs", []))
@@ -89,7 +88,7 @@ def paint(manifest, analysis, node, *, scope="group", member=None, cache=None, b
                 continue
             instance["inputs"][alias] = payload(ref)
         if module.get("requiresAnyInput") and not instance["inputs"]:
-            raise LayoutError("组合模块没有符合条件的展示结果，已略过")
+            raise NoDisplayData("组合模块没有符合条件的展示结果，已略过")
     if module.get("accepts"):
         ref = node.get("source")
         if ref:
@@ -100,7 +99,7 @@ def paint(manifest, analysis, node, *, scope="group", member=None, cache=None, b
             candidates = _compatible_refs(module, scope)
             ref = next((ref for ref in candidates if scope == "person" or available(analysis, ref, cache)), None)
             if ref is None:
-                raise LayoutError("模块没有可用的兼容输出")
+                raise NoDisplayData("模块没有可用的兼容输出")
         instance["source"] = ref["itemId"] + "::" + ref["outputId"]
         instance["prim"] = ITEMS_BY_ID[ref["itemId"]].outputs[ref["outputId"]].prim
         instance["name"] = ITEMS_BY_ID[ref["itemId"]].name
