@@ -41,6 +41,8 @@ def _execute_worker(descriptor,events,cancel):
         from .log import setup
         from ..api.analysis import (_corpus_session,_session,_compute_publish,
             _operational_snapshot,_policy)
+        from ..measure.progress import AnalysisEstimate, StepEstimate, partial_work
+        from .analysis_execution import counting_workers
         paths = init(override=descriptor['dataRoot'])
         setup(paths.logs)
         database = Database(paths.db)
@@ -51,7 +53,8 @@ def _execute_worker(descriptor,events,cancel):
                 events.put(dict(kind=kind,**details),timeout=.2)
             except queue.Full:
                 pass
-        notify('progress',stage='load',message='正在打开已保存的数据集',progress=.01)
+        loading = '正在读取导入的聊天记录' if descriptor['operation'] == 'import' else '正在读取保存的聊天记录'
+        notify('progress',stage='load',message=loading,progress=.01)
         def trim(reference):
             from ..corpus.store import corpus_path
             from ..measure.artifacts import trim_cache
@@ -86,24 +89,62 @@ def _execute_worker(descriptor,events,cancel):
             session = _session(request,previous,descriptor.get('settingsChanges'))
         if cancel.is_set():
             raise InterruptedError()
-        preparing_progress = 0.
+        estimate = AnalysisEstimate(len(session.preprocessing.scoped),
+            workers=counting_workers() if len(session.export.messages) >= 20000 else 1,
+            reanalyzing=previous is not None)
+        parallel = False
+
+        def report(phase, message, fraction=0., *, measurement=None, **details):
+            position, forecast = estimate.observe(phase, fraction, measurement)
+            if measurement:
+                details.update({key: measurement[key] for key in
+                    ('completedUnits', 'totalUnits', 'stepLabel', 'unitLabel') if key in measurement})
+            notify('progress', stage='measure' if phase == 'measure' else 'publish',
+                   message=message, progress=position, detail=dict(details, **forecast))
+
+        def item_fraction(index, total):
+            start = .9 if parallel else 0.
+            return start + (1 - start) * index / max(total, 1)
+
         def progress(item,index,total):
             if cancel.is_set():
                 raise InterruptedError()
             from ..declare.registry import ITEMS_BY_ID
-            notify('progress',stage='measure' if item else 'publish',
-                message='正在分析：'+ITEMS_BY_ID[item].name if item else '正在保存分析',
-                progress=(.7+.25*index/max(total,1)) if preparing_progress else (.05+.9*index/max(total,1)))
-        def detail(item,index,total,message):
-            notify('progress',stage='measure',message=message,
-                progress=(.7+.25*index/max(total,1)) if preparing_progress else (.05+.9*index/max(total,1)))
-        def preparing(completed,total):
-            nonlocal preparing_progress
-            preparing_progress = max(preparing_progress, .05+.65*completed/max(total,1))
-            notify('progress',stage='measure',message=f'正在准备完整分析：已完成 {completed}/{total} 个阶段',
-                   progress=preparing_progress)
+            if item:
+                report('measure', '正在分析：'+ITEMS_BY_ID[item].name, item_fraction(index, total))
+
+        def detail(item,index,total,message,measurement=None):
+            report('measure', message, item_fraction(index + partial_work(measurement), total), measurement=measurement)
+
+        def preparing(completed,total,steps,measurement):
+            nonlocal parallel
+            parallel = True
+            report('measure', '正在并行统计' if steps else '正在整理统计结果',
+                   .9 * completed / max(total, 1), measurement=measurement, activeSteps=steps)
+
+        scan = StepEstimate()
+
+        def publish(stage, **counts):
+            if stage == 'review':
+                report('review', '正在准备文字审核材料')
+                return
+            if stage != 'evidence':
+                message, fraction = {'privacy': ('正在处理头像和隐私设置', 0.),
+                    'review_index': ('正在保存文字审核索引', .35),
+                    'save': ('正在保存报告', .8)}[stage]
+                report('save', message, fraction)
+                return
+            scanned, total = counts['scanned'], counts['total']
+            if scanned >= total:
+                report('review', '正在整理原文例句', .9)
+                return
+            measurement = scan.observe(scanned, total, '原文扫描', '条消息')
+            if measurement:
+                report('review', '正在扫描原文以备审核', .1 + .8 * scanned / total, measurement=measurement)
         progress.detail = detail
         progress.preparing = preparing
+        progress.publish = publish
+        report('measure', '正在准备分词与统计任务')
         result = _compute_publish(request,session,descriptor['analysisId'],previous=previous,
             changes=descriptor.get('changes'),upload_id=descriptor.get('uploadId'),
             policy=_policy(descriptor['privacy']),progress=progress,should_stop=cancel.is_set,
@@ -153,6 +194,7 @@ class AnalysisSupervisor:
                         if field in value:
                             setattr(job,field,value[field])
                     job.cleanup_pending = bool(value.get('cleanupPending'))
+                    self.restore_progress(job,value)
                     dead = not self.owner_alive(job.analysis_id)
                     if not job.done and dead:
                         if analysis_store.analysis_path(paths.analyses,job.analysis_id).exists():
@@ -173,6 +215,13 @@ class AnalysisSupervisor:
 
     def persist(self,job):
         atomic_json(self.root / (job.analysis_id+'.state.json'),job.snapshot())
+
+    @staticmethod
+    def restore_progress(job,value):
+        job.started_at = value.get('startedAt',job.started_at)
+        job.revision = value.get('revision',0)
+        job.progress_detail = {key:value[key] for key in
+            ('activeSteps','completedUnits','totalUnits','remainingSeconds','remainingRange','estimateAt','stepLabel','unitLabel') if key in value}
 
     def owner_alive(self,ident):
         try:
@@ -199,6 +248,7 @@ class AnalysisSupervisor:
                     if field in value:
                         setattr(job,field,value[field])
                 job.cleanup_pending = bool(value.get('cleanupPending'))
+                self.restore_progress(job,value)
                 self.registry.put(job)
                 if not job.done and not self.owner_alive(ident):
                     if analysis_store.analysis_path(self.paths.analyses,ident).exists():
@@ -210,6 +260,25 @@ class AnalysisSupervisor:
             except FileNotFoundError:
                 pass
         return job
+
+    def active_jobs(self):
+        active = []
+        for path in self.root.glob('*.request.json'):
+            try:
+                ident = path.name.removesuffix('.request.json')
+                # Completed jobs are immutable. Skip their descriptors and snapshots.
+                job = self.registry.get(ident)
+                if job and job.done:
+                    continue
+                job = self.refresh(ident)
+                if job is None or job.done:
+                    continue
+                descriptor = json.loads(path.read_text(encoding='utf-8'))
+                source = {'native':'history','import':'import','reanalyze':'reanalyze'}[descriptor['operation']]
+                active.append(dict(job.snapshot(),source=source,task=descriptor.get('historyTaskId'),parent=descriptor.get('previousId')))
+            except FileNotFoundError:
+                continue
+        return sorted(active,key=lambda row:row['analysisId'],reverse=True)
 
     def cancel(self,ident):
         analysis_store.analysis_path(self.root,ident)
@@ -365,6 +434,7 @@ class AnalysisSupervisor:
                     continue
                 if value['kind'] == 'progress':
                     job.stage,job.message,job.progress = value['stage'],value['message'],value['progress']
+                    job.progress_detail = value.get('detail',{})
                     job.push('progress',job.snapshot())
                 else:
                     terminal = value['kind']

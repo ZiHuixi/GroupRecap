@@ -18,11 +18,12 @@ import uvicorn
 from app.compose.expand import expand
 from app.deliver.analysis import render_analysis
 from app.deliver.html import read_manifest
-from app.infra import analysis_store, asset_store, plan_store
+from app.infra import asset_store, plan_store
 from app.media import store
 from app.media.images import prepare
 from app.server import create_app
 from tools.theme import browser_open
+from tests._helpers import publish_review_fixture
 
 
 def main():
@@ -36,7 +37,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='groupreport-media-') as directory:
         app = create_app(directory)
-        analysis_store.publish(app.state.paths.analyses, snapshot)
+        snapshot = publish_review_fixture(app.state.paths, snapshot)
         plan_store.write(app.state.paths.plans, snapshot['analysisId'], plan)
         selected = store.selection(app.state.paths, snapshot, group, personal)
         assert selected['selected']
@@ -67,12 +68,15 @@ def main():
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 page.route('**/*qlogo.cn/**', lambda route: route.abort())
-                page.goto(f'http://127.0.0.1:{port}/#/select/' + snapshot['analysisId'])
+                report_url = f'http://127.0.0.1:{port}/api/analysis/{snapshot["analysisId"]}'
+                review = page.request.get(report_url + '/text-review?limit=1').json()
+                assert page.request.post(report_url + '/text-review/confirm', data={'token': review['token']}).ok
+                page.goto(f'http://127.0.0.1:{port}/#/reports/{snapshot["analysisId"]}/edit')
                 page.get_by_role('button', name='报告素材', exact=True).click()
                 page.locator('.media-grid img').first.wait_for()
                 page.screenshot(path=str(out / 'desktop-media.png'))
                 assert page.locator('.media-grid img').count() == len(selected['selected'])
-                page.get_by_role('button', name='关闭', exact=True).click()
+                page.get_by_role('button', name='返回版式编辑', exact=True).click()
                 page.goto(f'http://127.0.0.1:{port}/#/settings')
                 page.get_by_role('heading', name='QCE 表情包获取').wait_for()
                 page.route('**/api/settings/qce/discover', lambda route: route.fulfill(json=dict(

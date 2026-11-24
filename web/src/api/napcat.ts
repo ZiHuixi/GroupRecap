@@ -1,0 +1,79 @@
+import { requestJSON } from './http'
+import type { Privacy } from '../types/analysis'
+
+export interface QQConnection {
+  prepared: boolean
+  running: boolean
+  connected: boolean
+  account: { uin: string; nick: string; online?: boolean } | null
+  message: string
+  frameworkSource?: string
+  qqPath?: string
+  runtimeHome?: string
+  integrationVersion?: string
+}
+
+export interface QQGroup {
+  id: string
+  name: string
+  avatar: string
+  members: number
+}
+
+export interface HistoryAnalysis {
+  analysisId: string
+  stage: string
+  done?: boolean
+  message?: string
+  privacy?: Privacy['mode']
+  created?: number
+  dataset?: { corpusId: string; datasetId: string }
+}
+
+export interface HistoryTask {
+  id: string
+  status: string
+  message: string
+  messages: number
+  dataset?: HistoryAnalysis['dataset']
+  analyses?: HistoryAnalysis[]
+  completedSegments?: number
+  totalSegments?: number
+  captureProgress?: {
+    startedAt: number
+    overallFraction: number
+    activeRange: { start: number; end: number } | null
+    remainingSeconds: number | null
+    remainingRange?: { minSeconds: number; maxSeconds: number } | null
+    estimateAt?: number | null
+  }
+  diagnostics?: Record<string, number>
+  coverage?: {
+    reusedSegments: number
+    unconfirmedEdges: number
+    suspectedGaps: number
+    gapCountCapped: boolean
+    samples: { start: number; end: number; span: number }[]
+  }
+  forwardFailures?: number
+  segments?: { id: number; start: number; end: number; error: string }[]
+  spec: { name: string; group: string; start: number; end: number }
+}
+
+export const historyBusy = (status: string) => ['queued', 'running', 'waiting', 'verifying'].includes(status)
+export const historyReady = (status: string) => ['complete', 'complete_with_warnings'].includes(status)
+export const historyDate = (seconds: number) => new Date(seconds * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' })
+export const qqGroupAvatar = (id: string) => `https://p.qlogo.cn/gh/${id}/${id}/100`
+
+export const fetchQQConnection = () => requestJSON<QQConnection>('/napcat/status')
+export const fetchQQGroups = (cached = false) => requestJSON<QQGroup[]>(`/napcat/groups${cached ? '?cached=true' : ''}`)
+export const fetchHistory = () => requestJSON<HistoryTask[]>('/napcat/tasks')
+export const historyTaskPath = (id: string) => `/tasks/${encodeURIComponent(id)}`
+
+export function napcatAction<T = unknown>(path: string, body: unknown = {}) {
+  return requestJSON<T>(`/napcat${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}

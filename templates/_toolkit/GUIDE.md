@@ -32,7 +32,7 @@ python tools/theme.py check example
 python tools/theme.py coverage example
 python tools/theme.py render example
 python tools/theme.py render standard --all-modules --out tools/out/reference.html
-python tools/theme.py verify example --all-modules
+python tools/theme.py verify example --editor --all-modules
 python tools/theme.py shoot example --pages 1,3 --out tools/out/example-shots
 ```
 

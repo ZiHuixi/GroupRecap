@@ -69,10 +69,13 @@
 - `source`：只写 `itemId::outputId` 字符串。`main / personal / dedup` 等输出各有独立声明，不推断默认输出。
 - `tier`：`full` 整屏，`half` 上下两个全宽行，`third` 上下三个全宽行。不是左右列；空槽保留位置。
 - `renderer` 是主题内分派名称，不是内置模块类型。装饰模块无需读取数据。
-- `data` 是展示操作：`drop / rename / limit / caption`。允许范围由 catalog 的 capabilities 给出；不改变 Analysis 的事实。节点及实例设置相互独立。不能在模板中改变消息筛选或算法参数。
+- `data` 声明默认展示操作。模块用 `dataControls` 显式开放右栏操作，可选值为 `unit / note / limit / drop / rename`。省略时右栏不生成这些控件。清单加载会校验每项操作与所有兼容输出的原语相符。
+- `dataControls` 适用于绑定单个主输出的群报告模块。组合输入及个人模块用 `options` 声明控件，渲染器负责把选项关联到指定输入或画面。`data` 与历史实例覆盖仍参与拼装，控制右栏的声明独立生效。
 - `drop` 保留统计名次，由 presenter 从完整候选中补位后再截取展示数量；不要在主题中按数组位置重新编号。`limit` 可以超过默认展示条数，仍受平台能力范围限制。真正排除账号或词语由编辑器的数据校对触发重新分析，主题只消费新结果。
 - 模块可声明 `review:"primary"`（默认）或 `review:"reference"`。正文保持 primary；聚合全部结果的附录、按需参考明细使用 reference，避免把所有输入挤进编辑器的重点校对列表。reference 只影响校对优先级，不改变输入绑定、计算、展示和覆盖检查。
-- `options` 支持 `text / longtext / number / range / bool / select / color`；每项声明 `label / default`；选择项为 `choices:[{value,label}]`，数字范围可声明 `min / max / step`。可声明 `section:"content"` 放入“展示内容”，省略或 `appearance` 放入“外观”。标准主题 `capabilities` 模块演示全部类型。标准主题榜单的 `visibleCount` 控制首屏条数（最多 30），`data.limit` 控制展开后条数，不得把两者合为一个写死的截断。
+- `options` 支持 `text / longtext / number / range / bool / select / color`；每项声明 `label / default`；选择项为 `choices:[{value,label}]`，数字范围可声明 `min / max / step`。可声明 `section:"content"` 放入“展示内容”，省略或 `appearance` 放入“外观”。标准主题 `capabilities` 模块演示全部类型。标准主题榜单的 `visibleCount` 控制首屏条数（最多 30），`data.limit` 控制展示记录总数，包括可展开的部分。
+
+每个右栏控件都应在预览或读者可打开的内容中有明确作用。把画面里的默认文案放入 `options.default`，渲染时读 `instance.options`。文本允许清空的控件应在清空时移除对应文案。发布前用 `python tools/theme.py verify <id> --editor --all-modules` 检查文案控件，并实际操作依赖数据量、图形或交互详情的设置。个人模板可加 `--scope person`。
 
 ## Plan 与拼装
 

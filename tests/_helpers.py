@@ -35,6 +35,34 @@ def confirm_text_review(client, analysis_id):
     assert response.status_code == 200, response.text
 
 
+def publish_review_fixture(paths, snapshot):
+    """Give synthetic view fixtures the same review projection as a real report."""
+    from contextlib import closing, contextmanager
+    from copy import deepcopy
+    import sqlite3
+    from types import SimpleNamespace
+
+    from app.corpus.report_evidence import publish_projection
+    from app.corpus.store import Corpus, corpus_id, corpus_path
+    from app.infra import analysis_store
+
+    account, group = 'review-fixture', snapshot['group']['id']
+    corpus = corpus_path(paths.root / 'napcat', corpus_id(account, group))
+    with Corpus(corpus, account=account, group=group) as store:
+        reference = store.freeze(0, 0, snapshot['group']['name']).as_dict()
+
+    @contextmanager
+    def connect():
+        with closing(sqlite3.connect(corpus.parent / 'evidence.sqlite3')) as db, db:
+            yield db
+
+    published = deepcopy(snapshot)
+    published['provenance']['dataset'] = reference
+    publish_projection(SimpleNamespace(connect=connect), snapshot, published)
+    analysis_store.publish(paths.analyses, published)
+    return published
+
+
 # --------------------------------------------------------------- 元素构造器
 
 def text_element(text: str) -> Dict[str, Any]:

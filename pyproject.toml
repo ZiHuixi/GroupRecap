@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "groupreport"
 version = "2.0.0"
-description = "QQ 群年度报告生成器：NapCat 本地归档、版本化消息库、离线分析与原文审核、单文件 HTML 报告"
+description = "QQ 群年度报告生成器：NapCat 本地归档、版本化消息库、离线分析与原文审核、站点 ZIP 报告"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "AGPL-3.0-only" }

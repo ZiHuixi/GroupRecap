@@ -20,7 +20,7 @@
     app/deliver/html.py 的 template_root() 就在 program_dir()/templates 找模板。
     而 PyInstaller 6.x 的 onedir 默认把数据文件塞进 _internal/ 子目录，
     所以这两份都必须在构建完成后额外拷一份到 exe 同级，
-    否则打包出来的程序打开是空白的 404 页、导出单文件 HTML 直接 503。
+    否则打包出来的程序打开是空白的 404 页、导出站点 ZIP 直接 503。
 """
 
 from __future__ import annotations
@@ -86,7 +86,7 @@ HIDDEN = [
     "ijson.backends", "ijson.backends.python", "ijson.backends.yajl2_c",
     "PIL.Image", "PIL.ImageOps", "orjson",
     "app.main", "app.server", "app.api", "app.api.analysis",
-    "app.api.plans", "app.api.members", "app.api.system",
+    "app.api.plans", "app.api.system",
 ]
 
 
@@ -189,7 +189,7 @@ def copy_templates() -> None:
 
     与 copy_web_dist() 同一个原因：PyInstaller 的 onedir 把 --add-data 的内容
     塞进 _internal/，而 program_dir() 打包后返回 exe 所在目录。
-    少了这一步，打包版一调「导出单文件 HTML」就会 503「模板渲染不出来」。
+    少了这一步，打包版一调「导出站点 ZIP」就会 503「模板渲染不出来」。
     """
 
     src = ROOT / "templates"

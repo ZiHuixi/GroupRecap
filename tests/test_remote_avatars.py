@@ -7,7 +7,6 @@ from fastapi.testclient import TestClient
 
 from app.declare.avatars import remote_avatar
 from app.declare.analysis import validate_analysis
-from app.view.addressing import addressed
 from app.server import create_app
 from tests._helpers import leaderboard_fixture, write_export, site_scripts, confirm_text_review
 
@@ -61,11 +60,6 @@ def test_remote_avatars_stay_remote_except_explicit_poster_assets(tmp_path, monk
             assert not delivered['avatars'] and all('avatarUrl' not in row for row in delivered['roster'])
             assert not delivered['media'].get('rasterAvatars')
             assert len(prepared) == requested
-        # Both anonymous member views must strip URLs which disclose the account.
-        for address in ['key', 'hmac']:
-            anonymous = addressed(snapshot, address=address, hmac_key='local-secret')
-            assert all('avatarUrl' not in row for row in anonymous['roster'])
-            validate_analysis(anonymous)
 
 
 def test_remote_addresses_are_constrained_and_not_capped_at_300():

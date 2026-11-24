@@ -29,3 +29,10 @@ console.log('Plan checks passed: stable identities, slot positions, options and 
 const dual = plan.normalizePlan({theme:'standard',personal:{theme:'standard',mode:'custom',items:[{id:'story',module:'personal.opening'}]}})
 assert.equal(dual.personal.items[0].module,'personal.opening')
 assert.deepEqual(plan.setOverride(dual,'group/page',{options:{title:'Changed'}}).personal,dual.personal)
+
+assert.deepEqual(plan.normalizePlan({mode:'custom',items:[{group:'chapter'}, {group:'chapter',items:[]}]}).items,
+  [{group:'chapter'}, {group:'chapter',items:[]}])
+
+const scopedEdits = plan.setOverride(dual, 'group/page', {options:{subtitle:''}})
+assert.deepEqual(plan.normalizePlan(scopedEdits).overrides['group/page'].options, {subtitle:''})
+assert.deepEqual(plan.setOverride(scopedEdits, 'group/page', {options:{subtitle:undefined}}).overrides, {})

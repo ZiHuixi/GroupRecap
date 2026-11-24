@@ -18,14 +18,6 @@ from .models import NormalizedMessage, SenderRef, hour_from_ms
 FACE_NAMES = json.loads((Path(__file__).parent / 'data' / 'qq_faces.json').read_text(encoding='utf-8'))['faces']
 
 
-def is_native(path):
-    if not Path(path).is_file():
-        return False
-    with open(path, 'rb') as file:
-        prefix = file.read(512)
-    return re.search(rb'"source"\s*:\s*"napcat"', prefix) is not None
-
-
 def parsed(value):
     try:
         return json.loads(value) if isinstance(value, str) else value or {}
@@ -193,21 +185,3 @@ class NativeParser:
             nickname=raw.get('sendNickName') or '', group_card=raw.get('sendMemberName') or '', remark=raw.get('sendRemarkName') or '')
         return NormalizedMessage(index=index, message_id=str(raw['msgId']), seq=str(raw['msgSeq']), timestamp_ms=timestamp,
             hour=hour_from_ms(timestamp), sender=sender, is_system=system, is_recalled=str(raw.get('recallTime') or '0') != '0', **values)
-
-
-def load_native(path, limit=None):
-    from .qce import QceExport, ChatInfo, ExportMeta, iter_raw_messages, _read_header
-    # Native raw messages are larger than parsed exports; always stream.
-    header = _read_header(path, keys=('chatInfo', 'metadata'))
-    parser = NativeParser(iter_raw_messages(path, force_stream=True))
-    messages = []
-    for i, raw in enumerate(iter_raw_messages(path, force_stream=True)):
-        messages.append(parser.normalize(raw, i))
-        if limit is not None and len(messages) >= limit:
-            break
-    messages.sort(key=lambda m: m.timestamp_ms)
-    meta = dict(header['metadata'], diagnostics=dict(parser.warnings))
-    chat = header['chatInfo']
-    return QceExport(chat_info=ChatInfo(name=chat.get('name', ''), group_id=chat['peerUid'], raw=chat),
-                     meta=ExportMeta(exporter='GroupReport / NapCat', raw=meta), statistics={}, messages=messages,
-                     source_path=str(path), source_bytes=Path(path).stat().st_size, streamed=True)

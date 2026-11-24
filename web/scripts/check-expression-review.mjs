@@ -52,29 +52,30 @@ globalThis.document={getElementById:()=>null}
 globalThis.fetch=(url,{signal})=>new Promise(resolve=>pending.push({url,signal,resolve}))
 globalThis.__auditFixture=fixture
 const httpURL=moduleURL(`export const API_BASE='/api';export async function requestJSON(){return globalThis.__auditFixture};export async function readError(){return 'error'}`)
-const routerURL=moduleURL(`export function useRouter(){return {replace:async()=>{},push:async()=>{}}}`)
+const routerURL=moduleURL(`export function onBeforeRouteLeave(){};export function onBeforeRouteUpdate(){};export function useRouter(){return {replace:async()=>{},push:async()=>{}}}`)
 const streamURL=moduleURL(transpile(readFileSync(new URL('../src/lib/context-stream.ts',import.meta.url),'utf8')))
 const rulesURL=moduleURL(transpile(readFileSync(new URL('../src/lib/text-audit.ts',import.meta.url),'utf8')))
 const {ruleNames}=await import(rulesURL)
-let source=readFileSync(new URL('../src/views/TextAudit.vue',import.meta.url),'utf8').replace('</script>',`defineExpose({domain,memeView,memeOrder,source,page,selected,filtered,visible,sourceOptions,currentCandidate,active,context,contextBusy,contextError,contextCount,contextVariantOnly,rules,inspect,excludeSelected,editRule,countSource,countFor,query,processing,chooseProcessing,saveRule,draft,inspectRelatedExpression,independentNumeric,emptyContextMessage,sameWord,rulesForWord,syncEditor,activeRules,editor,hasRule,suggestionKey})\n</script>`)
+let source=readFileSync(new URL('../src/views/TextAudit.vue',import.meta.url),'utf8').replace('</script>',`defineExpose({domain,memeView,memeOrder,source,page,selected,filtered,visible,sourceOptions,currentCandidate,active,context,contextBusy,contextError,contextCount,contextVariantOnly,exampleNotice,maxExamples,rules,inspect,inspectVariant,loadMoreExamples,retryExamples,excludeSelected,editRule,countSource,countFor,query,processing,chooseProcessing,saveRule,draft,inspectRelatedExpression,independentNumeric,emptyContextMessage,sameWord,rulesForWord,syncEditor,activeRules,editor,hasRule,suggestionKey})\n</script>`)
 const {descriptor}=parse(source)
 const require=createRequire(import.meta.url),vueURL=pathToFileURL(require.resolve('vue/dist/vue.runtime.esm-bundler.js')).href
 let compiled=transpile(compileScript(descriptor,{id:'audit-test'}).content)
 for(const [from,to] of [['vue',vueURL],['vue-router',routerURL],['../api/http',httpURL],['../lib/context-stream',streamURL],['../lib/text-audit',rulesURL],['../lib/expression-review',helperURL]])compiled=compiled.replaceAll(`from '${from}'`,`from '${to}'`).replaceAll(`from "${from}"`,`from '${to}'`)
 const component=(await import(moduleURL(compiled+'\n//# sourceURL=text-audit-check.js'))).default
-const numericTemplate=descriptor.template.content.slice(descriptor.template.content.indexOf(' <section v-if="independentNumeric&&context"'),descriptor.template.content.indexOf(' <p v-if="context" class="context-count-note"'))
-const numericRenderCode=compileTemplate({source:'<div>'+numericTemplate+'</div>',id:'numeric-context-check'}).code.replaceAll('from "vue"',`from '${vueURL}'`)
-const {render:renderNumericContext}=await import(moduleURL(numericRenderCode))
-async function templateRenderer(template){const code=compileTemplate({source:template,id:'audit-variant-check'}).code.replaceAll('from "vue"',`from '${vueURL}'`);return (await import(moduleURL(code))).render}
-const variantsTemplate=descriptor.template.content.match(/<details v-if="row.domain==='meme'&&row.variants[\s\S]*?<\/details>/)[0]
+async function templateRenderer(template){const compiled=compileTemplate({source:template,id:'audit-variant-check'});assert.deepEqual(compiled.errors,[]);return (await import(moduleURL(compiled.code.replaceAll('from "vue"', "from '"+vueURL+"'")))).render}
+const numericTemplate=descriptor.template.content.match(/<section v-if="independentNumeric&&context"[\s\S]*?<\/section>/)[0]
+const relatedTemplate=descriptor.template.content.match(/<section v-if="independentNumeric&&context\?\.relatedExpressions\?\.length"[\s\S]*?<\/section>/)[0]
+const renderNumericContext=await templateRenderer('<div>'+numericTemplate+relatedTemplate+'</div>')
+const variantsTemplate=descriptor.template.content.match(/<div v-if="evidenceCandidate.variants[\s\S]*?<\/div>/)[0]
 const renderVariants=await templateRenderer(variantsTemplate)
 const renderMainButton=await templateRenderer(descriptor.template.content.match(/<button class="word-button"[\s\S]*?<\/button>/)[0])
-const renderMore=await templateRenderer(descriptor.template.content.match(/<button v-if="context&&context.hasMore[\s\S]*?<\/button>/)[0])
+const renderMore=await templateRenderer(descriptor.template.content.match(/<button v-if="context.hasMore[\s\S]*?<\/button>/)[0])
 const renderRetry=await templateRenderer(descriptor.template.content.match(/<p v-if="contextError"[\s\S]*?<\/p>/)[0])
 const renderVariantNote=await templateRenderer(descriptor.template.content.match(/<p v-if="context\?\.exampleScope==='variant'"[\s\S]*?<\/p>/)[0])
 const renderRuleBadge=await templateRenderer(descriptor.template.content.match(/<span v-for="rule in rulesForWord\(row.word\)"[\s\S]*?<\/span>/)[0])
 assert.doesNotMatch(descriptor.template.content,/class="family-review-list"/,'Family evidence must not create a second list above the ordered candidates')
-const renderFamilies=await templateRenderer(descriptor.template.content.match(/<details v-if="row.domain==='meme'&&row.expressionFamilies[\s\S]*?<\/details>/)[0])
+const familiesTemplate=descriptor.template.content.match(/<div v-if="evidenceCandidate.expressionFamilies[\s\S]*?<\/section>\s*<\/div>/)[0]
+const renderFamilies=await templateRenderer(familiesTemplate)
 const vnodeText=node=>node==null?'':Array.isArray(node)?node.map(vnodeText).join(''):typeof node==='object'?vnodeText(node.children):String(node)
 const vnodeButtons=node=>node==null||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(vnodeButtons):[...(node.type==='button'?[node]:[]),...vnodeButtons(node.children)]
 component.render=()=>null
@@ -126,10 +127,10 @@ assert.deepEqual(vm.context.examples[0].highlights,[{start:0,end:3}],'Only indep
 assert.equal(vm.context.relatedExpressions[0].count,26,'Expression support remains distinct from its numeric observations')
 const numericMarkup=renderNumericContext(vm,[]),numericText=vnodeText(numericMarkup)
 assert.match(numericText,/数字总命中44 处 · 40 条消息/)
-assert.match(numericText,/相关表达内部使用32 处 · 31 条消息/)
-assert.match(numericText,/其余语境（独立出现）12 处 · 11 条消息/)
-assert.match(numericText,/两类消息数可能交叉/);assert.match(numericText,/独立数字例句/)
-assert.match(numericText,/表达 26 条消息 · 其中数字 32 处 \/ 31 条消息/)
+assert.match(numericText,/表达内出现32 处 · 31 条消息/)
+assert.match(numericText,/独立出现12 处 · 11 条消息/)
+assert.match(numericText,/同一条消息可能计入两类/);assert.match(numericText,/展示独立出现的例句/)
+assert.match(numericText,/表达 26 条消息 · 数字 32 处 \/ 31 条消息/)
 const numericMore=vm.inspect('742',10);await nextTick()
 assert.equal(new URL('http://test'+pending.at(-1).url).searchParams.get('limit'),'10')
 pending.at(-1).resolve(contextResponse({...numericContext,examples:[],independentMatches:0,independentMessages:0,embeddedMatches:44,embeddedMessages:40,hasMore:false}));await numericMore
@@ -151,22 +152,30 @@ assert.deepEqual(vm.draft.value,rulesBeforeRelated,'Opening a related expression
 assert.equal(new URL('http://test'+relatedRequest.url).searchParams.has('variantOnly'),false,'Related-expression navigation always opens the complete group')
 const group=fixture.candidates.find(row=>row.word==='742研习社')
 const groupContext={word:group.word,available:true,reason:null,totalMatches:26,matchedMessages:26,examples:[],hasMore:false}
-const variantContext={...groupContext,totalMatches:4,matchedMessages:4,exampleScope:'variant',hasMore:true}
-const variantInspection=vnodeButtons(renderVariants({row:group,inspect:vm.inspect},[]))[0].props.onClick();await nextTick()
+const variantExample={id:'first',name:'群友',time:'',text:'742研习社',highlights:[],tokens:[],analysisText:'',truncated:false}
+const variantContext={...groupContext,totalMatches:4,matchedMessages:4,exampleScope:'variant',examples:[variantExample],hasMore:true}
+const variantInspection=vnodeButtons(renderVariants({evidenceCandidate:group,inspectVariant:vm.inspectVariant},[]))[0].props.onClick();await nextTick()
 assert.equal(vm.contextVariantOnly,true)
 assert.equal(new URL('http://test'+pending.at(-1).url).searchParams.get('variantOnly'),'true','The representative spelling button must request its four-message body rather than its 26-message group')
 pending.at(-1).resolve(contextResponse(variantContext));await variantInspection
 assert.equal(vm.context.totalMatches,4);assert.equal(vm.currentCandidate.count,26)
-assert.match(vnodeText(renderVariantNote(vm,[])),/当前仅查看这一种完整写法；该表达各口径统计为整组/)
+assert.match(vnodeText(renderVariantNote(vm,[])),/仅展示当前写法的例句/)
 const variantMore=vnodeButtons(renderMore(vm,[]))[0].props.onClick();await nextTick()
 assert.equal(new URL('http://test'+pending.at(-1).url).searchParams.get('variantOnly'),'true')
-assert.equal(new URL('http://test'+pending.at(-1).url).searchParams.get('limit'),'10')
+assert.equal(new URL('http://test'+pending.at(-1).url).searchParams.get('limit'),'5')
+assert.equal(new URL('http://test'+pending.at(-1).url).searchParams.get('offset'),'1','More examples skip the messages already shown')
 pending.at(-1).resolve(new Response('',{status:500}));await variantMore
-assert.equal(vm.context,null);assert.equal(vm.contextVariantOnly,true)
+assert.deepEqual(vm.context.examples,[variantExample]);assert.equal(vm.contextVariantOnly,true)
+const successfulRetry=vnodeButtons(renderRetry(vm,[]))[0].props.onClick();await nextTick()
+const newExample={...variantExample,id:'second',text:'又见742研习社'}
+pending.at(-1).resolve(contextResponse({...variantContext,examples:[newExample]}));await successfulRetry
+assert.deepEqual(vm.context.examples,[variantExample,newExample]);assert.equal(vm.exampleNotice,'新增 1 条例句')
+const laterMore=vnodeButtons(renderMore(vm,[]))[0].props.onClick();await nextTick()
+pending.at(-1).resolve(new Response('',{status:500}));await laterMore
 const variantRetry=vnodeButtons(renderRetry(vm,[]))[0].props.onClick();await nextTick()
-assert.equal(new URL('http://test'+pending.at(-1).url).searchParams.get('variantOnly'),'true','Retry preserves variant scope even while no context result is available')
+assert.equal(new URL('http://test'+pending.at(-1).url).searchParams.get('variantOnly'),'true','Retry preserves the spelling scope when the next page fails')
 const staleVariantRequest=pending.at(-1)
-const mainInspection=vnodeButtons(renderMainButton({row:group,inspect:vm.inspect},[]))[0].props.onClick();await nextTick()
+const mainInspection=vnodeButtons(renderMainButton({row:group,inspect:vm.inspect,active:vm.active,sameWord:vm.sameWord},[]))[0].props.onClick();await nextTick()
 assert.equal(staleVariantRequest.signal.aborted,true)
 assert.equal(vm.contextVariantOnly,false)
 assert.equal(new URL('http://test'+pending.at(-1).url).searchParams.has('variantOnly'),false,'The main representative button returns to group scope')
@@ -175,9 +184,9 @@ assert.equal(vm.context,null,'A late variant result cannot replace the group vie
 pending.at(-1).resolve(contextResponse(groupContext));await mainInspection
 assert.equal(vm.context.totalMatches,26);assert.equal(vm.context.exampleScope,undefined)
 assert.deepEqual(vm.draft.value,rulesBeforeRelated,'Switching between same-text variant and group contexts never alters rules')
-const familyMarkup=renderFamilies({row:{...group,expressionFamilies:[{id:'subset',template:'今天【槽位】正式开课',scope:'subset',count:6,senders:5,days:3,bursts:3,members:[{text:'今天742研习社正式开课',count:6}]}]},inspect:vm.inspect},[])
+const familyMarkup=renderFamilies({evidenceCandidate:{...group,expressionFamilies:[{id:'subset',template:'今天【槽位】正式开课',scope:'subset',count:6,senders:5,days:3,bursts:3,members:[{text:'今天742研习社正式开课',count:6}]}]},inspectVariant:vm.inspectVariant},[])
 assert.match(vnodeText(familyMarkup),/6 条消息/)
-assert.match(vnodeText(familyMarkup),/只覆盖本行部分写法/)
+assert.match(vnodeText(familyMarkup),/只覆盖部分写法/)
 assert.doesNotMatch(vnodeText(familyMarkup),/26 条消息/,'Subset template support must not borrow its full owner count')
 vm.query='今天742';await nextTick()
 assert.ok(vm.filtered.some(row=>row.word===group.word),'Searching saved spellings finds their unified expression row')
@@ -219,18 +228,18 @@ assert.equal(vm.rulesForWord('AI').length,1);assert.equal(vm.rulesForWord('ai').
 vm.active='AI';vm.syncEditor('AI');assert.equal(vm.processing,'excludeMeme')
 vm.processing='keep';vm.saveRule();await nextTick()
 assert.equal(vm.rulesForWord('AI').length,0);assert.equal(vm.rulesForWord('ai').length,1,'Expression keep removes only its exact spelling')
-const legacy={domain:'meme',word:'状态第一版',count:6,counts:{'meme.stats::main::family::legacy':6},sources:['meme.stats::main::family::legacy'],supportScope:'legacy_family',exclusionTargets:['状态第一版','状态第二版'],variants:[{text:'状态第一版',count:4},{text:'状态第二版',count:2}]}
-fixture.candidates.push(legacy)
+const groupedCandidate={domain:'meme',word:'状态第一版',count:6,counts:{'meme.stats::main::allCandidates':6},sources:['meme.stats::main::allCandidates'],supportScope:'validated_bodies',variants:[{text:'状态第一版',count:4},{text:'状态第二版',count:2}]}
+fixture.candidates.push(groupedCandidate)
 vm.active='';vm.domain='word';await nextTick();vm.domain='meme';await nextTick()
-vm.selected=[legacy.word];vm.excludeSelected();await nextTick()
-assert.ok(vm.draft.value.excludedMemes.includes('状态第一版')&&vm.draft.value.excludedMemes.includes('状态第二版'),'Bulk excluding a family-only row writes exact rules for all saved members')
-vm.active=legacy.word;vm.processing='keep';vm.saveRule();await nextTick()
-assert.ok(!vm.draft.value.excludedMemes.includes('状态第一版')&&!vm.draft.value.excludedMemes.includes('状态第二版'))
+vm.selected=[groupedCandidate.word];vm.excludeSelected();await nextTick()
+assert.ok(vm.draft.value.excludedMemes.includes(groupedCandidate.word)&&!vm.draft.value.excludedMemes.includes('状态第二版'),'A grouped candidate writes one rule for its representative')
+vm.active=groupedCandidate.word;vm.processing='keep';vm.saveRule();await nextTick()
+assert.ok(!vm.draft.value.excludedMemes.includes(groupedCandidate.word))
 vm.processing='excludeMeme';vm.chooseProcessing();vm.saveRule();await nextTick()
-assert.ok(vm.draft.value.excludedMemes.includes('状态第一版')&&vm.draft.value.excludedMemes.includes('状态第二版'),'The row editor uses the same family exclusion scope as bulk selection')
-const legacyInspection=vnodeButtons(renderVariants({row:legacy,inspect:vm.inspect},[]))[0].props.onClick();await nextTick()
+assert.ok(vm.draft.value.excludedMemes.includes(groupedCandidate.word)&&!vm.draft.value.excludedMemes.includes('状态第二版'))
+const groupVariantInspection=vnodeButtons(renderVariants({evidenceCandidate:groupedCandidate,inspectVariant:vm.inspectVariant},[]))[0].props.onClick();await nextTick()
 assert.equal(new URL('http://test'+pending.at(-1).url).searchParams.get('variantOnly'),'true')
-pending.at(-1).resolve(contextResponse({word:legacy.word,available:true,totalMatches:4,matchedMessages:4,exampleScope:'variant',examples:[],hasMore:false}));await legacyInspection
+pending.at(-1).resolve(contextResponse({word:groupedCandidate.word,available:true,totalMatches:4,matchedMessages:4,exampleScope:'variant',examples:[],hasMore:false}));await groupVariantInspection
 app.unmount()
 delete globalThis.__auditFixture
 Object.assign(globalThis,previousGlobals)

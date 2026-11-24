@@ -86,6 +86,7 @@ def _manifest(**overrides):
     manifest = {
                 "id": "mini",
         "name": "小主题",
+        "entry": {"document": "index.html", "styles": ["style.css"], "scripts": ["renderers.js"]},
         "tagline": "一句话说清这个主题",
                 "motions": {"cut": "none", "fade": "fade-in"},
         "defaultMotion": "cut",
@@ -314,7 +315,7 @@ def test_template_dir_only_requires_the_manifest(theme_root: Path) -> None:
 def test_render_rejects_a_missing_entry_document(theme_root: Path, board) -> None:
     """声明了不存在的入口文件，必须报错并点名是哪个文件 —— 不该白屏。"""
 
-    _write_theme(theme_root, "shifted", manifest={"id": "shifted", "entry": {"document": "main.html"}})
+    _write_theme(theme_root, "shifted", manifest=_manifest(id="shifted", entry={"document": "main.html", "styles": ["style.css"], "scripts": ["renderers.js"]}))
     (theme_root / "shifted" / "index.html").unlink()
     with pytest.raises(TemplateError):
         render("shifted", {"meta": {}}, board, root=theme_root)
@@ -430,6 +431,7 @@ FACADE_FIELDS = {
     "groups",
     "accent",
     "accent2",
+    "hasPreview",
 }
 
 
@@ -437,6 +439,19 @@ def test_list_templates_gives_the_facade_fields(theme_root: Path) -> None:
     rows = list_templates(theme_root)
     assert [row["id"] for row in rows] == ["mini"]
     assert set(rows[0]) == FACADE_FIELDS
+    assert rows[0]["hasPreview"] is False
+
+
+def test_bundled_template_serves_static_preview() -> None:
+    with TestClient(create_app()) as client:
+        templates = client.get('/api/templates').json()['templates']
+        standard = next(row for row in templates if row['id'] == 'standard')
+        assert standard['hasPreview'] is True
+        response = client.get('/api/templates/standard/preview')
+        assert response.status_code == 200
+        assert response.headers['content-type'] == 'image/webp'
+        assert response.content[:4] == b'RIFF' and response.content[8:12] == b'WEBP'
+        assert client.get('/api/templates/missing/preview').status_code == 404
 
 
 

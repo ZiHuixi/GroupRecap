@@ -274,9 +274,6 @@ def _load_export(
     force_stream: bool = False,
     limit: Optional[int] = None,
 ) -> QceExport:
-    from .napcat import is_native, load_native
-    if is_native(path):
-        return load_native(path, limit=limit)
     size = os.path.getsize(path)
     streamed = force_stream or size >= STREAM_THRESHOLD_BYTES
 

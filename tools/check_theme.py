@@ -39,11 +39,6 @@ def check(folder):
                         raise LayoutError("未声明的领域选择器：" + ref)
                 else:
                     source_ref(ref)
-            for option in module.get("options", {}).values():
-                if option.get("type") not in ("text", "longtext", "number", "range", "bool", "select", "color") or not option.get("label") or "default" not in option:
-                    raise LayoutError("选项必须声明有效 type、label 和 default")
-                if option["type"] == "select" and option["default"] not in [c.get("value") for c in option.get("choices", [])]:
-                    raise LayoutError("select 默认值必须位于 choices 中")
             if module.get("tier") not in ("full", "half", "third") or not module.get("renderer"):
                 raise LayoutError("模块必须声明 tier 与 renderer")
         for module in manifest.get("slotModules", {}).values():

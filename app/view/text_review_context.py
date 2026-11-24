@@ -13,7 +13,6 @@ from ..ingest.privacy import build_alias_map
 from ..measure.preprocess import Preprocessing
 from ..measure.toolkit.text_clean import URL_RE, strip_urls
 from ..measure.toolkit.word_keys import word_key
-from .expression_families import legacy_family_owners
 
 
 class ContextCancelled(Exception):
@@ -295,11 +294,10 @@ def _redaction(snapshot, evidence_source):
 def _variants(snapshot, word):
     """Only union spellings saved in this report; never rerun candidate mining."""
     terms = set()
-    legacy_owners = legacy_family_owners(snapshot)
     for item_id, outputs in snapshot.get('measures', {}).items():
         if not item_id.startswith('meme.'):
             continue
-        for output_id, measure in outputs.items():
+        for measure in outputs.values():
             for key, row in measure.get('rows', {}).items():
                 extra = row.get('x') or {}
                 if (extra.get('text') or extra.get('word') or key) == word:
@@ -310,8 +308,7 @@ def _variants(snapshot, word):
                     if candidate.get('text') == word:
                         terms.update(v['text'] for v in candidate.get('variants', ()) if isinstance(v, dict) and isinstance(v.get('text'), str))
             for family in facts.get('families', ()):
-                if (family.get('candidateText') == word or
-                        legacy_owners.get((item_id, output_id, family.get('id', ''))) == word):
+                if family.get('candidateText') == word:
                     terms.update(v['text'] for v in family.get('members', ()) if isinstance(v.get('text'), str))
     return terms
 
@@ -616,19 +613,6 @@ def _review_pattern(snapshot, evidence_source, word, domain, variant_only=False,
     numeric = domain == 'meme' and re.fullmatch(r'[0-9]{2,}', word) is not None
     variants = ((prepared.variants.get(word, ()) if prepared is not None else _variants(snapshot, word))
                 if domain == 'meme' and not numeric else ())
-    if variant_only and domain == 'meme' and not numeric:
-        # Family-only legacy rows have a presentation owner but no mined
-        # candidateText. Its representative button must still mean one spelling.
-        owners = legacy_family_owners(snapshot) if prepared is None else None
-        legacy_member = word in prepared.legacy_members if prepared is not None else owners and any(
-                (item, output, family.get('id', '')) in owners
-                and any(member.get('text') == word for member in family.get('members', ()))
-                for item, outputs in snapshot.get('measures', {}).items()
-                for output, measure in outputs.items()
-                for family in measure.get('facts', {}).get('families', ()))
-        if legacy_member:
-            variants = ()
-            result['exampleScope'] = 'variant'
     long_source = ((prepared.long_sources.get(word) if prepared is not None else _long_candidate_source(snapshot, word))
                    if domain == 'meme' and not numeric else None)
     if numeric:

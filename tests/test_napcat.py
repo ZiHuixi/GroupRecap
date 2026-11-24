@@ -58,7 +58,8 @@ class Fake:
 
 
 def task(tmp_path, fake, **kwargs):
-    ident = History.create(tmp_path, '123', '456', '测试群', '2026-01-01', '2026-01-07')
+    ident = History.create(tmp_path, '123', '456', '测试群', '2026-01-01', '2026-01-07',
+                           refresh=kwargs.pop('refresh', False))
     return History(tmp_path, ident, fake, wait=lambda _: None, **kwargs)
 
 
@@ -129,7 +130,7 @@ def test_two_captures_share_records_and_freeze_independent_scope(tmp_path):
     first = task(tmp_path,Fake([message(1)]))
     initial = first.run()['dataset']
     first.close()
-    second = task(tmp_path,Fake([message(1),message(2)]))
+    second = task(tmp_path,Fake([message(1),message(2)]),refresh=True)
     try:
         updated = second.run()['dataset']
         assert second.db.execute('SELECT COUNT(*) FROM messages').fetchone()[0] == 2
@@ -141,6 +142,226 @@ def test_two_captures_share_records_and_freeze_independent_scope(tmp_path):
         assert not list(tmp_path.rglob('messages.json'))
     finally:
         second.close()
+
+
+def test_overlap_reuses_verified_coverage_and_keeps_uncovered_tail(tmp_path):
+    next_day = dict(message(2), msgTime=str(BASE+86400+1))
+    first = task(tmp_path, Fake([message(1),next_day]))
+    assert first.run()['status'] == 'complete'
+    assert first.db.execute('SELECT COUNT(*) FROM capture_checks WHERE reusable=1').fetchone()[0] == 1
+    first.close()
+    later = dict(message(3), msgTime=str(BASE+7*86400+1))
+    fake = Fake([message(1),next_day,later])
+    ident = History.create(tmp_path, '123', '456', '测试', '2026-01-02', '2026-01-08')
+    history = History(tmp_path, ident, fake, wait=lambda _: None)
+    try:
+        state = history.run()
+        assert state['status'] == 'complete' and state['messages'] == 2
+        assert state['coverage']['reusedSegments'] == 1
+        assert state['metrics']['queries'] == len(fake.calls)
+        assert all(p['start'] == BASE+7*86400 for op,p in fake.calls if op == 'history')
+        assert len(open_export(tmp_path,state['dataset']).messages) == 2
+    finally:
+        history.close()
+
+
+def test_recent_or_empty_verified_dates_are_not_reused(tmp_path, monkeypatch):
+    import app.napcat.history as history_module
+    monkeypatch.setattr(history_module.time, 'time', lambda: BASE+7*86400+1)
+    recent = dict(message(1), msgTime=str(BASE+6*86400+12))
+    for day, messages, expected in [(7, [recent], 'complete'), (2, [], 'complete_with_warnings')]:
+        date = f'2026-01-{day:02d}'
+        for _ in range(2):
+            fake = Fake(messages)
+            ident = History.create(tmp_path, '123', '456', '测试', date, date)
+            h = History(tmp_path, ident, fake, wait=lambda _: None)
+            try:
+                state = h.run()
+                assert state['status'] == expected
+                assert state['coverage']['reusedSegments'] == 0
+                assert fake.calls
+            finally:
+                h.close()
+
+
+@pytest.mark.parametrize('recover', [True, False])
+def test_middle_gap_is_probed_and_exposed_if_unresolved(tmp_path, recover):
+    all_messages = [message(i) for i in range(1, 251)]
+    fake = Fake([m for m in all_messages if not 80 <= int(m['msgSeq']) <= 145])
+    def probe(op, p):
+        if recover and op == 'history' and p['count'] == 100:
+            return dict(result=0, msgList=list(reversed(all_messages[78:146])))
+    fake.hook = probe
+    h = task(tmp_path, fake)
+    try:
+        state = h.run()
+        assert state['messages'] == (250 if recover else 184)
+        assert state['coverage']['suspectedGaps'] == (0 if recover else 1)
+        assert state['status'] == ('complete' if recover else 'complete_with_warnings')
+        assert sum(p['count'] == 100 for _,p in fake.calls) == 1
+        assert h.db.execute('SELECT reusable FROM capture_checks').fetchone()[0] == recover
+        if not recover:
+            assert state['coverage']['samples'][0]['span'] == 66
+            h.run()
+            assert sum(p['count'] == 100 for _,p in fake.calls) == 1
+    finally:
+        h.close()
+
+
+def test_partial_gap_repair_keeps_small_residual_visible(tmp_path):
+    messages = [message(i) for i in range(1,251)]
+    fake = Fake(messages[:79] + messages[189:])
+    def probe(op, params):
+        if op == 'history' and params['count'] == 100 and params['cursor'] == '190':
+            edge = int(params['cursor'])
+            return dict(result=0,msgList=messages[max(0,edge-100):edge][::-1])
+    fake.hook = probe
+    h = task(tmp_path, fake)
+    try:
+        state = h.run()
+        assert state['messages'] == 239
+        assert state['status'] == 'complete_with_warnings'
+        assert state['coverage']['samples'][0]['span'] == 11
+    finally:
+        h.close()
+
+
+@pytest.mark.parametrize('cap, expected_calls', [(100, 1), (40, 2)])
+def test_nearby_gaps_share_a_query_only_if_both_anchors_are_seen(tmp_path, cap, expected_calls):
+    fake = Fake([message(i) for i in range(1, 101)], cap=cap)
+    h = task(tmp_path, fake)
+    try:
+        known = [m for m in fake.messages if int(m['msgSeq']) in {1, 36} or int(m['msgSeq']) >= 71]
+        h.save({}, h.validate(known))
+        result = h.check_coverage()
+        assert result['suspectedGaps'] == 0
+        assert h.message_count == 100
+        assert len(fake.calls) == expected_calls
+        assert h.db.execute('SELECT COUNT(*) FROM capture_probes').fetchone()[0] == 2
+        assert h.db.execute('SELECT COUNT(*) FROM capture_shared_probes').fetchone()[0] == 2 - expected_calls
+    finally:
+        h.close()
+
+
+def test_shared_gap_probe_survives_restart_without_resetting_query_budget(tmp_path):
+    fake = Fake([message(i) for i in range(1, 221)])
+    h = task(tmp_path, fake)
+    try:
+        known = [m for m in fake.messages if int(m['msgSeq']) in {1, 36, 71, 220}]
+        h.save({}, h.validate(known))
+        with h.db:
+            h.db.executemany('INSERT INTO capture_probes VALUES(?,?,?)',
+                             [(h.job_id, 300+n, 400+n) for n in range(3)])
+        assert h.check_coverage()['suspectedGaps'] == 1
+        assert len(fake.calls) == 1
+        assert h.db.execute('SELECT COUNT(*) FROM capture_shared_probes').fetchone()[0] == 1
+        ident = h.job_id
+    finally:
+        h.close()
+    resumed = History(tmp_path, ident, fake, wait=lambda _: None)
+    try:
+        assert resumed.check_coverage()['suspectedGaps'] == 1
+        assert len(fake.calls) == 1
+    finally:
+        resumed.close()
+
+
+@pytest.mark.parametrize('cap', [1000, 2000])
+def test_dense_pages_grow_only_on_full_pages_and_fall_back_at_engine_cap(tmp_path, cap):
+    fake = Fake([message(i) for i in range(1, 9001)], cap=cap)
+    h = task(tmp_path, fake)
+    try:
+        result = h.run()
+        counts = [p['count'] for op,p in fake.calls if op == 'history' and p['count'] != 10]
+        assert result['status'] == 'complete' and result['messages'] == 9000
+        assert counts[:5] == [1000]*5
+        assert max(counts) == 2000
+        assert (counts.count(2000) == 1) == (cap == 1000)
+    finally:
+        h.close()
+
+
+@pytest.mark.parametrize('latencies, expected', [([10, 17, 11], 2000), ([17, 16.5, 15], 1000), ([19], 1000)])
+def test_dense_page_size_follows_effective_native_throughput(tmp_path, latencies, expected):
+    h = task(tmp_path, Fake())
+    try:
+        for latency in (8, 8, 9, 7, 8):
+            h.adapt_page_size(1000, 1000, latency, False)
+        assert h.page_size == 2000
+        for latency in latencies:
+            h.adapt_page_size(2000, 2000, latency, False)
+        assert h.page_size == expected
+        if expected == 1000:
+            for _ in range(10):
+                h.adapt_page_size(1000, 1000, 8, False)
+            assert h.page_size == 1000
+    finally:
+        h.close()
+
+
+def test_busy_status_waits_locally_and_offline_status_pauses(tmp_path):
+    fake = Fake([message(1)])
+    states = iter([dict(busy=True),dict(busy=True),{},dict(account=dict(uin='123',online=False))])
+    def status():
+        return dict(dict(account=dict(uin='123',online=True)), **next(states, {}))
+    fake.status = status
+    h = task(tmp_path, fake)
+    try:
+        waits = []
+        h.wait = waits.append
+        result = h.run()
+        assert result['status'] == 'paused'
+        assert '在 QQ 窗口登录' in result['message']
+        assert len(fake.calls) == 1
+        assert waits[:2] == [2,2]
+        assert h.db.execute('SELECT cursor FROM segments').fetchone()[0] == 1
+    finally:
+        h.close()
+
+
+def test_transport_recovery_gets_fresh_window_after_long_segment(tmp_path, monkeypatch):
+    import app.napcat.history as history_module
+    now = [10.0]
+    monkeypatch.setattr(history_module.time, 'monotonic', lambda: now[0])
+    fake = Fake([message(1),message(2)], cap=1)
+    def interrupt(op, params):
+        if len(fake.calls) == 1:
+            now[0] += 601
+        if len(fake.calls) == 2:
+            raise ConnectionError('局部连接故障')
+    fake.hook = interrupt
+    h = task(tmp_path, fake)
+    try:
+        state = h.run()
+        assert state['status'] == 'complete' and state['messages'] == 2
+        assert fake.calls[1][1]['cursor'] == fake.calls[2][1]['cursor']
+    finally:
+        h.close()
+
+
+def test_forward_budget_keeps_outer_messages_and_resumes_untouched_first(tmp_path, monkeypatch):
+    import app.napcat.history as history_module
+    monkeypatch.setattr(history_module, 'FORWARD_QUERY_LIMIT', 1)
+    outers = [dict(message(i), elements=[dict(multiForwardMsgElement=dict(resId=f'root-{i}'))]) for i in (1,2,3)]
+    fake = Fake(outers)
+    attempts = []
+    def forwards(op, params):
+        if op != 'forwards':
+            return None
+        attempts.append(params['root'])
+        return dict(result=0,msgList=[] if len(attempts) == 1 else [message(10)])
+    fake.hook = forwards
+    h = task(tmp_path, fake)
+    try:
+        for failures in (3,2,1):
+            state = h.run()
+            assert state['status'] == 'complete_with_warnings' and state['messages'] == 3
+            assert state['forwardFailures'] == failures
+        assert set(attempts) == {item['msgId'] for item in outers}
+        assert h.run()['status'] == 'complete'
+        assert attempts[-1] == attempts[0]
+    finally:
+        h.close()
 
 
 def test_changed_account_stops_before_query(tmp_path):
@@ -173,12 +394,146 @@ def test_native_failure_never_becomes_empty_success(code):
     assert page(dict(result=2004000, msgList=[message(1)])) == ([message(1)], True)
 
 
-def test_transient_empty_retries_before_completing(tmp_path):
+@pytest.mark.parametrize('code', [0, 2004000])
+def test_transient_empty_retries_before_completing(tmp_path, code):
     fake = Fake([message(1)])
-    fake.hook = lambda op, p: dict(result=0, msgList=[]) if len(fake.calls) == 1 else None
+    fake.hook = lambda op, p: dict(result=code, msgList=[]) if len(fake.calls) == 1 else None
     h = task(tmp_path, fake)
     try:
         assert h.run()['messages'] == 1
+    finally:
+        h.close()
+
+
+def test_confirmed_empty_tail_skips_retry_but_checks_edges(tmp_path):
+    fake = Fake([message(1)])
+    fake.hook = lambda op, p: dict(result=2004000, msgList=[]) if p.get('cursor') == '1' else None
+    h = task(tmp_path, fake)
+    try:
+        waits = []
+        h.wait = waits.append
+        result = h.run()
+        assert result['status'] == 'complete' and result['messages'] == 1
+        assert [p['cursor'] for _, p in fake.calls] == ['0', '1', '0', '0']
+        assert [p['ascending'] for _, p in fake.calls[-2:]] == [True, False]
+        assert 2 not in waits
+    finally:
+        h.close()
+
+
+@pytest.mark.parametrize('older_message', [False, True])
+def test_ascending_edge_corroborates_empty_page_after_boundary_walk(tmp_path, older_message):
+    newest = message(3)
+    fake = Fake([message(1), newest] if older_message else [newest])
+
+    def hook(op, params):
+        if op == 'history' and not params.get('ascending'):
+            cursor = params['cursor']
+            if cursor in ('0', '3') and params['count'] != 10:
+                return dict(result=0, msgList=[newest])
+            if cursor == '2' and sum(p.get('cursor') == '2' for _, p in fake.calls) == 1:
+                return dict(result=0, msgList=[])
+
+    fake.hook = hook
+    h = task(tmp_path, fake)
+    try:
+        result = h.run()
+        assert result['status'] == 'complete'
+        assert result['messages'] == (2 if older_message else 1)
+        older_queries = [p for _, p in fake.calls if p.get('cursor') == '2']
+        assert len(older_queries) == (2 if older_message else 1)
+        if not older_message:
+            assert [p['ascending'] for _, p in fake.calls if 'ascending' in p] == [True, False]
+    finally:
+        h.close()
+
+
+def test_out_of_range_boundary_and_ascending_edge_skip_older_page(tmp_path):
+    outside = message(1)
+    outside['msgTime'] = str(BASE - 1)
+    fake = Fake([outside, message(3), message(4)])
+    h = task(tmp_path, fake)
+    try:
+        result = h.run()
+        assert result['status'] == 'complete' and result['messages'] == 2
+        assert [(op, p.get('cursor'), p.get('ascending')) for op, p in fake.calls] == [
+            ('history', '0', None), ('history', '3', None), ('historyById', None, None),
+            ('history', '0', True), ('history', '0', False),
+        ]
+        assert fake.calls[2][1]['count'] == 64
+    finally:
+        h.close()
+
+
+def test_small_boundary_probe_expands_when_equal_sequences_fill_page(tmp_path):
+    messages = [message(n, seq=200) for n in range(2, 132)]
+    outside = message(1)
+    outside['msgTime'] = str(BASE - 1)
+    fake = Fake([outside, *messages], cap=1000)
+    fake.hook = lambda op, p: dict(result=0, msgList=messages[-1:]) if op == 'history' and p['count'] > 10 else None
+    h = task(tmp_path, fake)
+    try:
+        result = h.run()
+        assert result['status'] == 'complete' and result['messages'] == len(messages)
+        assert [p['count'] for op, p in fake.calls if op == 'historyById'] == [64, 1000]
+    finally:
+        h.close()
+
+
+@pytest.mark.parametrize('hidden_older', [False, True])
+def test_short_first_page_checks_both_directions_before_another_page(tmp_path, hidden_older):
+    outside = message(1)
+    outside['msgTime'] = str(BASE - 1)
+    newest = message(4)
+    newest['msgTime'] = str(BASE + 6 * 86400)
+    fake = Fake([outside, message(2), message(3), newest] if hidden_older else [outside, message(3), newest])
+    if hidden_older:
+        def hide_first_page(op, params):
+            if len(fake.calls) == 1:
+                return dict(result=0, msgList=[newest, message(3)])
+        fake.hook = hide_first_page
+    h = task(tmp_path, fake)
+    try:
+        result = h.run()
+        assert result['status'] == 'complete'
+        assert result['messages'] == (3 if hidden_older else 2)
+        assert fake.calls[1][1]['ascending'] is True
+        if hidden_older:
+            assert any(p.get('cursor') == '3' for _, p in fake.calls)
+        else:
+            assert len(fake.calls) == 4
+            assert fake.calls[2][0] == 'historyById'
+            assert fake.calls[3][1]['ascending'] is False
+    finally:
+        h.close()
+
+
+@pytest.mark.parametrize('hidden_older', [False, True])
+def test_short_tail_after_full_pages_can_skip_repeated_cursor(tmp_path, hidden_older):
+    outside = message(1)
+    outside['msgTime'] = str(BASE - 1)
+    messages = [message(n) for n in range(2, 141)]
+    for raw in messages:
+        if int(raw['msgSeq']) >= 30:
+            raw['msgTime'] = str(int(raw['msgTime']) + 6 * 86400)
+    fake = Fake([outside, *messages], cap=100)
+    if hidden_older:
+        def hide_second_page(op, params):
+            if op == 'history' and params['cursor'] == '41':
+                return dict(result=0, msgList=messages[1:40][::-1])
+        fake.hook = hide_second_page
+    h = task(tmp_path, fake)
+    try:
+        h.page_size = 100
+        result = h.run()
+        assert result['status'] == 'complete'
+        assert result['messages'] == len(messages)
+        assert (any(p.get('cursor') == '3' for _, p in fake.calls)) == hidden_older
+        if not hidden_older:
+            assert [(op, p.get('cursor'), p.get('ascending')) for op, p in fake.calls] == [
+                ('history', '0', None), ('history', '41', None), ('history', '0', True),
+                ('historyById', None, None), ('history', '0', False),
+            ]
     finally:
         h.close()
 
@@ -239,6 +594,123 @@ def test_api_rejects_foreign_origins_and_download_without_completed_task(tmp_pat
         assert client.get('/api/napcat/tasks').json()[0]['id'] == ident
 
 
+def test_download_preserves_native_json_and_snapshot_order(tmp_path):
+    import zstandard
+    from app.corpus.codec import dumps
+    from app.server import create_app
+
+    app = create_app(str(tmp_path))
+    messages = [message(n) for n in range(1, 270)]
+    for raw in messages:
+        raw['elements'][0]['textElement']['content'] *= 80
+    messages[0]['elements'][0]['textElement']['content'] = '含有\n换行'
+    h = task(app.state.napcat.root, Fake(reversed(messages)))
+    try:
+        result = h.run()
+    finally:
+        h.close()
+    with TestClient(app) as client:
+        response = client.get(f'/api/napcat/tasks/{h.job_id}/download')
+    assert response.status_code == 200
+    assert response.headers['content-type'] == 'application/zstd'
+    with zstandard.ZstdDecompressor().stream_reader(response.content) as reader:
+        header, *records = reader.read().splitlines()
+    assert json.loads(header)['dataset'] == result['dataset']
+    assert records == [dumps(raw).encode() for raw in messages]
+
+
+def test_capture_estimate_uses_observed_work_not_reused_coverage(tmp_path):
+    h = task(tmp_path, Fake())
+    try:
+        h.capture_started = BASE
+        three_days = BASE + 3 * 86400
+        rows = [dict(status='complete', start=BASE, end=three_days-1),
+                dict(status='pending', start=three_days, end=h.spec['end'])]
+        h.active_range = dict(start=three_days, end=h.spec['end'])
+        progress = h.capture_progress(rows, 'running')
+        assert progress['coveredSeconds'] == 3 * 86400
+        assert progress['remainingSeconds'] is None
+        assert progress['remainingRange'] is None
+        h.estimate_samples = [(15, 86400)]
+        progress = h.capture_progress(rows, 'running')
+        estimate = progress['remainingSeconds']
+        assert estimate > 60
+        assert progress['remainingRange']['minSeconds'] < 60 < estimate < progress['remainingRange']['maxSeconds']
+        saved = h.state('running', '估算样本已保存')
+        assert saved['estimateSamples'] == [[15, 86400]]
+        job_id = h.job_id
+        h.close()
+        resumed = History(tmp_path, job_id, Fake(), wait=lambda _: None)
+        try:
+            assert resumed.estimate_samples == [(15, 86400)]
+            assert resumed.capture_started == BASE
+            assert resumed.capture_progress(rows, 'running')['remainingSeconds'] == estimate
+            progress = resumed.capture_progress(rows, 'waiting')
+            assert progress['remainingSeconds'] is None and progress['activeRange'] is None
+        finally:
+            resumed.close()
+    finally:
+        h.close()
+
+
+def test_capture_estimate_switches_to_early_page_sample(tmp_path, monkeypatch):
+    h = task(tmp_path, Fake())
+    try:
+        split = BASE + 3 * 86400
+        rows = [dict(status='pending', start=BASE, end=split-1),
+                dict(status='pending', start=split, end=h.spec['end'])]
+        h.active_range = dict(start=BASE, end=split-1)
+        assert h.capture_progress(rows, 'running')['remainingSeconds'] is None
+
+        monkeypatch.setattr('app.napcat.history.time.monotonic', lambda: 105)
+        h.page_time_bounds = BASE + 2 * 86400, BASE + 86400, 100
+        progress = h.capture_progress(rows, 'running')
+        assert progress['remainingSeconds'] > 30
+        assert progress['coveredSeconds'] == 0 < progress['overallFraction']
+        assert progress['estimateSamples'] == 1
+    finally:
+        h.close()
+
+
+def test_estimate_range_uses_a_robust_band_for_uneven_capture_rates():
+    middle, spread = History._estimate_range(3, [(60, 1), (120, 1), (10000, 1)])
+    assert middle == 120 * 3
+    assert spread[0] < middle < spread[1]
+    assert History._estimate_range(3, [(10, 1)]) == (30, (20, 48))
+    assert History._estimate_range(3, []) == (None, None)
+
+
+def test_capture_progress_and_eta_include_the_rest_of_the_task(tmp_path, monkeypatch):
+    outer = message(1)
+    outer['elements'] = [dict(multiForwardMsgElement=dict(resId='forward'))]
+    fake = Fake([outer])
+    fake.hook = lambda op, _: dict(result=0, msgList=[message(2)]) if op == 'forwards' else None
+    h = task(tmp_path, fake)
+    updates = []
+    state = h.state
+
+    def record_state(status, message='', *, phase='fetch', **extra):
+        value = state(status, message, phase=phase, **extra)
+        if status == 'verifying':
+            updates.append((phase, value['captureProgress']))
+        return value
+
+    monkeypatch.setattr(h, 'state', record_state)
+    try:
+        result = h.run()
+        assert result['status'] == 'complete'
+        assert 'captureProgress' not in result
+        phases, updates = zip(*updates)
+        assert list(dict.fromkeys(phases)) == ['coverage', 'forwards', 'index', 'snapshot']
+        fractions = [progress['overallFraction'] for progress in updates]
+        assert 0 < fractions[0] < fractions[-1] < 1
+        assert fractions == sorted(fractions)
+        assert all(progress['remainingSeconds'] > 0 for progress in updates)
+        assert updates[0]['remainingRange']['maxSeconds'] > updates[-1]['remainingRange']['maxSeconds']
+    finally:
+        h.close()
+
+
 def test_restart_marks_interrupted_tasks_resumable(tmp_path):
     from types import SimpleNamespace
     fake = Fake([message(1)])
@@ -247,12 +719,6 @@ def test_restart_marks_interrupted_tasks_resumable(tmp_path):
     h.close()
     tasks = Tasks(SimpleNamespace(root=tmp_path))
     assert tasks.get(h.job_id)['status'] == 'paused'
-
-
-def test_source_probe_accepts_existing_media_directory(tmp_path):
-    from app.ingest.napcat import is_native
-    assert not is_native(tmp_path)
-    assert not is_native(tmp_path / 'absent.json')
 
 
 def test_continuous_native_errors_pause_with_bounded_queries(tmp_path):
@@ -743,13 +1209,31 @@ def test_sparse_coalesce_does_not_rewrite_started_or_failed_segments(tmp_path):
         rows = h.db.execute('SELECT * FROM segments ORDER BY start').fetchall()
         with h.db:
             h.db.execute('UPDATE segments SET cursor=123,pages=1,status="running" WHERE id=?', (rows[2]['id'],))
-        h.coalesce_sparse(rows[0])
+        h.coalesce_pending(rows[0])
         assert h.db.execute('SELECT COUNT(*) FROM segments').fetchone()[0] == len(rows)
         assert h.db.execute('SELECT cursor FROM segments WHERE id=?', (rows[2]['id'],)).fetchone()[0] == 123
         with h.db:
             h.db.execute('UPDATE segments SET cursor=0,pages=0,status="failed",error="retry" WHERE id=?', (rows[2]['id'],))
-        h.coalesce_sparse(rows[0])
+        h.coalesce_pending(rows[0])
         assert h.db.execute('SELECT COUNT(*) FROM segments').fetchone()[0] == len(rows)
+    finally:
+        h.close()
+
+
+@pytest.mark.parametrize('native_seconds, allowance, expected_weeks', [(30, True, 3), (80, True, 1), (30, False, 1)])
+def test_dense_ranges_coalesce_only_within_measured_budget(tmp_path, native_seconds, allowance, expected_weeks):
+    ident = History.create(tmp_path, '123', '456', '测试', '2026-01-01', '2026-03-31')
+    h = History(tmp_path, ident, Fake(), wait=lambda _: None)
+    try:
+        with h.db:
+            h.db.execute('UPDATE segments SET status="complete",pages=8 WHERE start=?', (BASE,))
+        first = h.db.execute('SELECT * FROM segments WHERE start=?', (BASE,)).fetchone()
+        h.allow_dense_merge = allowance
+        h.coalesce_pending(first, history_seconds=native_seconds)
+        next_range = h.db.execute('SELECT * FROM segments WHERE status="pending" ORDER BY start LIMIT 1').fetchone()
+        assert next_range['start'] == first['end'] + 1
+        assert next_range['end'] - next_range['start'] + 1 == expected_weeks * 7 * 86400
+        assert h.metrics.get('denseSegmentsCombined', 0) == expected_weeks - 1
     finally:
         h.close()
 

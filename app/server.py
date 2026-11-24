@@ -30,7 +30,6 @@ from . import __version__
 from .api.system import RESERVED_PREFIXES, router as api_router
 from .api.analysis import router as analysis_router
 from .api.plans import router as plans_router
-from .api.members import router as members_router
 from .api.ai_cost import router as ai_cost_router
 from .api.ai_batch import router as ai_batch_router
 from .api.ai_jobs import router as ai_jobs_router
@@ -112,7 +111,6 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
     app.include_router(api_router)
     app.include_router(analysis_router)
     app.include_router(plans_router)
-    app.include_router(members_router)
     app.include_router(ai_cost_router)
     app.include_router(ai_batch_router)
     app.include_router(ai_jobs_router)

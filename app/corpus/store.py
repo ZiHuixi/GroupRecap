@@ -60,14 +60,14 @@ class Dataset:
 
 
 class Corpus:
-    def __init__(self, path, *, account=None, group=None, name='', readonly=False):
+    def __init__(self, path, *, account=None, group=None, name='', readonly=False, check_same_thread=True):
         self.path = Path(path)
         self.ident = self.path.parent.name
         self.readonly = readonly
         if not readonly:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         uri = self.path.resolve().as_uri() + ('?mode=ro' if readonly else '?mode=rwc')
-        self.db = sqlite3.connect(uri, uri=True, timeout=300)
+        self.db = sqlite3.connect(uri, uri=True, timeout=300, check_same_thread=check_same_thread)
         self.db.row_factory = sqlite3.Row
         self.db.execute('PRAGMA foreign_keys=ON')
         self.db.execute('PRAGMA busy_timeout=300000')
@@ -148,7 +148,7 @@ class Corpus:
         self.db.executemany('''INSERT OR IGNORE INTO projection_pending SELECT mid
             FROM projection_dependencies WHERE kind=? AND key=?''', changed)
 
-    def ingest(self, raws, *, checkpoint=None, forward_failures=-1):
+    def ingest(self, raws, *, checkpoint=None, forward_failures=-1, count_inserted=False):
         """Insert one bounded page and optional (task_id,segment_id,cursor).
 
         A conflicting source ID or any failure rolls back blocks, facts and cursor.
@@ -156,7 +156,7 @@ class Corpus:
         """
         if shutil.disk_usage(self.path.parent).free < DISK_RESERVE_BYTES:
             raise OSError('消息库磁盘可用空间不足 256 MiB，请释放空间后续传')
-        count = 0
+        count = inserted = 0
         with self.db:
             # Acquire the writer before comparing current versions.
             self.db.execute('BEGIN IMMEDIATE')
@@ -165,7 +165,7 @@ class Corpus:
             names_before = {}
 
             def flush():
-                nonlocal entries, size, count, revision
+                nonlocal entries, size, count, inserted, revision
                 if not entries:
                     return
                 if revision is None:
@@ -179,6 +179,7 @@ class Corpus:
                     if previous is None:
                         mid = self.db.execute('INSERT INTO messages(id,seq,ts,client_seq,native_sender) VALUES(?,?,?,?,?)',
                             (ident, seq, stamp, '', '{}')).lastrowid
+                        inserted += 1
                     else:
                         mid = previous['mid']
                         self.db.execute('DELETE FROM raw_observations WHERE mid=?', (mid,))
@@ -254,12 +255,15 @@ class Corpus:
                     (cursor,segment,task))
                 if result.rowcount != 1:
                     raise ValueError('采集断点不属于当前任务')
-        return count
+        return inserted if count_inserted else count
 
     def raw(self, raw_id):
         row = self.db.execute('SELECT * FROM raw_records WHERE raw_id=?', (raw_id,)).fetchone()
         if row is None:
             raise KeyError(raw_id)
+        return json.loads(self._raw_bytes(row))
+
+    def _raw_bytes(self, row):
         block_id = row['block_id']
         payload = self._blocks.pop(block_id, None)
         if payload is None:
@@ -274,7 +278,24 @@ class Corpus:
         value = payload[row['byte_offset']:row['byte_offset']+row['byte_length']]
         if sha256(value).digest() != row['sha256']:
             raise ValueError('原生消息记录校验失败')
-        return json.loads(value)
+        return value
+
+    def snapshot_raw_bytes(self, dataset_id, *, batch_size=256):
+        """Read the validated, original JSON in an immutable dataset's message order."""
+        snapshot = self.db.execute('SELECT snapshot_id FROM datasets WHERE dataset_id=?', (dataset_id,)).fetchone()[0]
+        after = -1
+        while True:
+            rows = self.db.execute('''SELECT d.ordinal,v.raw_id,r.block_id,r.byte_offset,r.byte_length,r.sha256
+                FROM dataset_messages d JOIN message_versions v ON v.mvid=d.mvid
+                LEFT JOIN raw_records r ON r.raw_id=v.raw_id WHERE d.snapshot_id=? AND d.ordinal>?
+                ORDER BY d.ordinal LIMIT ?''', (snapshot, after, batch_size)).fetchall()
+            if not rows:
+                return
+            for row in rows:
+                if row['block_id'] is None:
+                    raise KeyError(row['raw_id'])
+                yield self._raw_bytes(row)
+            after = rows[-1]['ordinal']
 
     def current_raws(self, start=0, end=2**63-1, *, batch_size=256):
         after = 0
@@ -287,13 +308,18 @@ class Corpus:
                 after = row['mid']
                 yield self.raw(row['raw_id'])
 
-    def project(self, *, should_stop=lambda: False, progress=None):
+    def project(self, *, should_stop=lambda: False, progress=None, batch_size=256):
         """Normalize pending messages and references in restartable batches.
 
         Keep lookup dependencies and diagnostics in the same transaction as
         normalized versions. Published snapshots retain their prior versions.
         """
+        if should_stop():
+            raise InterruptedError()
         from .resolver import parser_for
+        columns = ','.join(SCALARS)
+        assignments = ','.join(f'{key}=?' for key in SCALARS)
+        placeholders = ','.join('?' for _ in SCALARS)
         dependencies = set()
         parser = parser_for(self, dependencies)
         count = processed = 0
@@ -308,10 +334,10 @@ class Corpus:
                 raise InterruptedError()
             with self.db:
                 self.db.execute('BEGIN IMMEDIATE')
-                rows = self.db.execute('''SELECT m.mid,m.current_mvid,v.raw_id,v.semantic_hash,w.counts
+                rows = self.db.execute('''SELECT m.mid,m.current_mvid,v.body_id,v.raw_id,v.semantic_hash,w.counts
                     FROM projection_pending p CROSS JOIN messages m ON m.mid=p.mid
                     CROSS JOIN message_versions v ON v.mvid=m.current_mvid
-                    LEFT JOIN projection_warnings w ON w.mid=m.mid ORDER BY p.mid LIMIT 256''').fetchall()
+                    LEFT JOIN projection_warnings w ON w.mid=m.mid ORDER BY p.mid LIMIT ?''', (batch_size,)).fetchall()
                 if not rows:
                     diagnostics = dict(self.db.execute('SELECT kind,count FROM projection_totals WHERE count<>0'))
                     break
@@ -355,14 +381,20 @@ class Corpus:
                     body_id = body[0] if body else self.db.execute('INSERT INTO message_bodies(body_hash,original_text) VALUES(?,?)', (body_hash,message.text)).lastrowid
                     self.db.execute('INSERT OR IGNORE INTO senders(value) VALUES(?)', (sender,))
                     sender_id = self.db.execute('SELECT sender_id FROM senders WHERE value=?', (sender,)).fetchone()[0]
-                    self.db.execute('UPDATE message_versions SET valid_to=? WHERE mvid=?', (revision,row['current_mvid']))
-                    columns = ','.join(SCALARS)
-                    placeholders = ','.join('?' for _ in SCALARS)
-                    mvid = self.db.execute(f'''INSERT INTO message_versions(mid,valid_from,raw_id,raw_hash,body_id,sender_id,kind,detail,semantic_hash,forward_failures,{columns})
-                        SELECT mid,?,raw_id,raw_hash,?,?,?,?,?,forward_failures,{placeholders} FROM message_versions WHERE mvid=?''',
-                        (revision,body_id,sender_id,message.kind.value,detail,semantic,*scalars.values(),row['current_mvid'])).lastrowid
-                    self.db.execute('UPDATE messages SET current_mvid=? WHERE mid=?', (mvid,row['mid']))
-                    self.db.execute('INSERT INTO media_occurrences SELECT ?,element_no,resource_key,kind,native FROM media_occurrences WHERE mvid=?', (mvid,row['current_mvid']))
+                    facts = (body_id, sender_id, message.kind.value, detail, semantic, *scalars.values())
+                    if row['body_id'] is None:
+                        # Pending versions cannot be in a frozen dataset. Fill the existing
+                        # version so its raw data and media rows keep their original links.
+                        self.db.execute(f'''UPDATE message_versions SET valid_from=?,body_id=?,sender_id=?,
+                            kind=?,detail=?,semantic_hash=?,{assignments} WHERE mvid=?''',
+                            (revision, *facts, row['current_mvid']))
+                    else:
+                        self.db.execute('UPDATE message_versions SET valid_to=? WHERE mvid=?', (revision,row['current_mvid']))
+                        mvid = self.db.execute(f'''INSERT INTO message_versions(mid,valid_from,raw_id,raw_hash,body_id,sender_id,kind,detail,semantic_hash,forward_failures,{columns})
+                            SELECT mid,?,raw_id,raw_hash,?,?,?,?,?,forward_failures,{placeholders} FROM message_versions WHERE mvid=?''',
+                            (revision, *facts, row['current_mvid'])).lastrowid
+                        self.db.execute('UPDATE messages SET current_mvid=? WHERE mid=?', (mvid,row['mid']))
+                        self.db.execute('INSERT INTO media_occurrences SELECT ?,element_no,resource_key,kind,native FROM media_occurrences WHERE mvid=?', (mvid,row['current_mvid']))
                     count += 1
                 self.db.executemany('DELETE FROM projection_pending WHERE mid=?', ((row['mid'],) for row in rows))
                 self.db.executemany('''INSERT INTO projection_totals VALUES(?,?)

@@ -53,20 +53,20 @@ def main():
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 page.add_init_script("localStorage.setItem('groupreport.settings',JSON.stringify({avatarSource:'none'}))")
-                page.goto(f'http://127.0.0.1:{port}/#/upload')
+                page.goto(f'http://127.0.0.1:{port}/#/new/import')
                 with page.expect_file_chooser() as chooser:
                     page.get_by_role('button', name='选择导出目录', exact=True).click()
                 chooser.value.set_files(str(source))
                 page.get_by_role('button', name='开始分析', exact=True).wait_for()
                 page.screenshot(path=str(out / 'folder-selected.png'))
                 page.get_by_role('button', name='开始分析', exact=True).click()
-                page.wait_for_url('**/#/select/**', timeout=240000)
-                page.get_by_role('button', name='AI 文案', exact=True).wait_for(timeout=60000)
+                page.wait_for_url('**/#/reports/*/candidates', timeout=240000)
+                page.get_by_role('button', name='确认候选，去选模板', exact=True).wait_for(timeout=60000)
                 page.screenshot(path=str(out / 'import-complete.png'))
                 assert not errors, errors
                 snapshots = list(app.state.paths.analyses.glob('*.json'))
                 assert len(snapshots) == 1
-                print('Folder selection, merged analysis and editor navigation passed', flush=True)
+                print('Folder selection, merged analysis and candidate navigation passed', flush=True)
                 browser.close()
         finally:
             server.should_exit = True

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="284" height="76" viewBox="0 0 284 76" role="img" aria-labelledby="title">
+  <title id="title">GroupRecap</title>
+  <g transform="translate(6 6)">
+    <rect width="64" height="64" rx="15" fill="#4255ed"/>
+    <path d="M32 14h9a9 9 0 0 1 9 9v5" fill="none" stroke="#c0c8ff" stroke-width="4" stroke-linecap="round"/>
+    <path d="M39 23H26a9 9 0 0 0-9 9v4a9 9 0 0 0 9 9h1v6l8-6h4a8 8 0 0 0 8-8v-4H35" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="86" y="49" fill="#19191d" font-family="Segoe UI, Arial, sans-serif" font-size="34" font-weight="700" letter-spacing="-1.3">Group<tspan fill="#4255ed">Recap</tspan></text>
+</svg>

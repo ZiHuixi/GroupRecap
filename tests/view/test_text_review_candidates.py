@@ -11,7 +11,7 @@ def measure(rows=None, facts=None, subject='group'):
 
 def test_family_members_are_reviewable_without_counting_template_as_a_real_phrase():
     snapshot = {'measures': {'meme.stats': {'main': measure(facts={'families': [{
-        'id': 'family-one', 'template': '今天的快乐由【槽位】提供', 'count': 7,
+        'id': 'family-one', 'candidateText': '今天的快乐由狗狗提供', 'template': '今天的快乐由【槽位】提供', 'count': 7,
         'members': [{'text': '今天的快乐由猫猫提供', 'count': 3},
                     {'text': '今天的快乐由狗狗提供', 'count': 4}],
     }]})}}}
@@ -19,14 +19,12 @@ def test_family_members_are_reviewable_without_counting_template_as_a_real_phras
     row, = candidates(snapshot)
     assert row['word'] == '今天的快乐由狗狗提供' and row['count'] == 7
     assert row['domain'] == 'meme' and not row['classifications']
-    assert row['supportScope'] == 'legacy_family'
-    assert row['expressionFamilies'][0]['scope'] == 'legacy'
-    assert set(row['exclusionTargets']) == {'今天的快乐由猫猫提供', '今天的快乐由狗狗提供'}
+    assert row['expressionFamilies'][0]['scope'] == 'group'
     assert sorted(member['count'] for member in row['variants']) == [3, 4]
     assert snapshot == before
 
 
-def test_legacy_family_does_not_absorb_independent_member_sources():
+def test_family_without_a_candidate_keeps_independent_member_sources():
     snapshot = {'measures': {'meme.stats': {'main': measure(facts={'families': [{
         'id': 'relation', 'template': '一起去【槽位】', 'count': 7,
         'members': [{'text': '一起去看海', 'count': 3}, {'text': '一起去看山', 'count': 4}],
@@ -281,3 +279,39 @@ def test_casefolded_split_matches_observed_components_and_preserves_exact_rule_s
                      {'splitWords': {'AI游戏': ['AI', '游戏']}}):
         snapshot['provenance'] = {'inputSettings': settings}
         assert not next(row for row in candidates(snapshot) if row['word'] == 'ai游戏')['suggestions']
+
+
+def test_legacy_review_projection_removes_whole_messages_before_search(tmp_path):
+    import json
+    import sqlite3
+    from types import SimpleNamespace
+
+    from app.corpus.report_evidence import projection, publish_projection
+
+    word = '荒野大镖客'
+    sentence = '朋友说荒野大镖客玩了几十个小时才发现一个之前没见过的支线任务'
+    samples = [{'text': word, 'count': 2}, {'text': sentence, 'count': 1}]
+    group = {'text': word, 'source': 'shared', 'count': 3, 'variants': samples}
+    short = {'text': '大的要来了', 'source': 'short', 'count': 5,
+             'variants': [{'text': '大的要来了', 'count': 3}, {'text': '大的要来了啊', 'count': 2}]}
+    original = {'analysisId': 'old-report', 'provenance': {}, 'measures': {'meme.stats': {
+        'main': measure(facts={'allCandidates': [group, short]})}}}
+    rows = {row['word']: row for row in candidates(original)}
+    assert rows[word]['variants'] == []
+    assert rows[short['text']]['variants'] == short['variants']
+
+    path = tmp_path / 'evidence.sqlite3'
+    store = SimpleNamespace(connect=lambda: sqlite3.connect(path))
+    published = deepcopy(original)
+    publish_projection(store, original, published)
+    # Simulate an existing installation's catalog, which had no source metadata.
+    with store.connect() as db:
+        db.execute("UPDATE review_meta SET families='[]'")
+        db.execute('UPDATE review_catalog SET summary=? WHERE word=?', (json.dumps(
+            dict(rows[word], variants=samples)), word))
+    load = lambda: deepcopy(published)
+    assert projection(path, 'old-report', query=sentence, load_snapshot=load)['total'] == 0
+    result = projection(path, 'old-report', query=word, load_snapshot=load)
+    assert result['candidates'] == [rows[word]]
+    assert result['candidates'][0]['count'] == 3
+    assert projection(path, 'old-report', query='来了啊')['candidates'] == [rows[short['text']]]

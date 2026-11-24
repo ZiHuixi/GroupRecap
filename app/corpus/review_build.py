@@ -178,8 +178,9 @@ def build_review(snapshot,export,identity,*,should_stop=None,progress=None):
             def score(message):
                 return _score_message(message, plans, raw, raw_matcher, normalized, normalized_matcher, bodies)
 
-            def notify(scanned):
-                _notify(progress, should_stop, 'evidence', scanned=scanned, total=len(source.messages))
+            def notify(scanned, total=None):
+                _notify(progress, should_stop, 'evidence', scanned=scanned,
+                        total=len(source.messages) if total is None else total)
 
             if isinstance(source.messages, MessageSequence):
                 batch = ReviewBatch(store, plans, _count_scores, should_stop)
@@ -198,6 +199,7 @@ def build_review(snapshot,export,identity,*,should_stop=None,progress=None):
                     _count_scores(plans, scores)
                     for key, count, _, _ in scores:
                         plans[key]['writer'].append(position, count)
+                notify(len(source.messages))
             for plan in plans.values():
                 summary = dict(plan['counts'],exampleScope='independent-numeric',
                     relatedExpressions=sorted(plan['related'].values(),key=lambda row:(-row['embeddedMessages'],row['word']))) if isinstance(plan['pattern'],_NumericPattern) else {}

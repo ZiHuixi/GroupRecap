@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Privacy } from '../types/analysis'
-const props=defineProps<{modelValue:Privacy;disabled?:boolean}>()
+const props=defineProps<{modelValue:Privacy;disabled?:boolean;context?:'analysis'}>()
 const emit=defineEmits<{(e:'update:modelValue',value:Privacy):void}>()
 const fields=[
  ['group_name','群名称','标题、页脚和群资料中的名称'],['group_id','群号','可用于搜索群聊的号码'],
@@ -14,11 +14,13 @@ function toggle(key:string,hidden:boolean){const hide=new Set(props.modelValue.h
 </script>
 <template>
  <div class="privacy-settings">
-  <div class="privacy-presets"><button type="button" class="btn btn-sm" :disabled="disabled" @click="preset('share')">群内分享：全部保留</button><button type="button" class="btn btn-sm" :disabled="disabled" @click="preset('public')">公开传播：全部隐藏</button></div>
-  <p class="muted">勾选要隐藏的内容。默认保留群内辨识信息和号码；可按传播范围调整。导出时会移除对应数据。</p>
+  <div class="privacy-presets"><button type="button" class="btn btn-sm" :disabled="disabled" @click="preset('share')" :aria-pressed="modelValue.mode === 'share' && !modelValue.hide?.length">{{ context === 'analysis' ? '保留字段' : '群内分享：全部保留' }}</button><button type="button" class="btn btn-sm" :disabled="disabled" @click="preset('public')" :aria-pressed="modelValue.mode === 'public' && modelValue.hide?.length === fields.length">{{ context === 'analysis' ? '隐藏全部可选字段' : '公开传播：全部隐藏' }}</button></div>
+  <p v-if="context !== 'analysis'" class="muted">勾选要隐藏的内容。默认保留群内辨识信息和号码；可按传播范围调整。导出时会移除对应数据。</p>
+  <div class="privacy-checks" :class="{ 'privacy-checks-grid': context === 'analysis' }">
   <label v-for="field in fields" :key="field[0]" class="privacy-field"><input type="checkbox" :disabled="disabled" :checked="modelValue.hide?.includes(field[0]!)" @change="toggle(field[0]!,($event.target as HTMLInputElement).checked)"/><span>隐藏{{field[1]}}<small>{{field[2]}}</small></span></label>
+  </div>
  </div>
 </template>
 <style scoped>
-.privacy-settings{display:grid;gap:12px}.privacy-presets{display:flex;gap:8px;flex-wrap:wrap}.privacy-field{display:flex;align-items:start;gap:10px;font-size:13px;line-height:1.6}.privacy-field input{margin-top:4px}.privacy-field small{display:block;color:var(--muted)}.privacy-settings>p{font-size:12px;margin:0;line-height:1.7}
+.privacy-settings{display:grid;gap:12px}.privacy-presets{display:flex;gap:8px;flex-wrap:wrap}.privacy-checks{display:grid;gap:10px}.privacy-checks-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.privacy-presets .btn[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}.privacy-field{display:flex;align-items:start;gap:10px;font-size:13px;line-height:1.6}.privacy-field input{margin-top:4px}.privacy-field small{display:block;color:var(--muted)}.privacy-settings>p{font-size:12px;margin:0;line-height:1.7}
 </style>

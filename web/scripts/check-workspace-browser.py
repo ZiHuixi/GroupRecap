@@ -1,0 +1,420 @@
+"""Exercise the desktop workflow against Vite with isolated API fixtures."""
+import base64
+import sys
+import time
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5185/'
+REPORT = '#/reports/demo/'
+GROUP = {'name': '深夜电台', 'id': '100001', 'analyzedMessages': 24, 'totalMessages': 26}
+MEMBER = {'pid': 'p1', 'name': '群友甲'}
+MODULE = {'id': 'intro', 'label': '开场', 'tier': 'full', 'scope': 'group'}
+TEMPLATES = [{'id': 'standard', 'name': '默认 Recap', 'modules': 1, 'scenes': 1, 'accent': '#4255ed', 'hasPreview': True},
+             {'id': 'other', 'name': '备用模板', 'modules': 1, 'scenes': 1}]
+PREVIEW = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lEQVR4nGP8+vUrAwMDEwMYAAAingLjSdjiVQAAAABJRU5ErkJggg==')
+
+
+def main():
+    plan = None
+    confirmed = False
+    list_state = 'empty'
+    job_state = 'running'
+    job_source = None
+    job_step = 'measure'
+    napcat_ready = False
+    capture_phase = None
+    history_queries_fail = False
+    fail_execution_save = False
+    execution_settings = {'maxWorkers': 2, 'maxMemoryGiB': 3}
+    qce_settings = {'cacheRoots': [], 'searchRoots': [], 'autoLocate': True}
+    previews = []
+    exports = []
+    calls = []
+    errors = []
+    fail_save = False
+    fail_preview = False
+    prepared = False
+    fail_export = False
+    no_templates = False
+    privacy = {'mode': 'share', 'hide': []}
+
+    def handler(route):
+        nonlocal plan, confirmed, privacy, execution_settings, qce_settings, job_state, job_source
+        request = route.request
+        path = urlsplit(request.url).path.removeprefix('/api')
+        method = request.method
+        calls.append((method, path))
+
+        def reply(value, status=200):
+            route.fulfill(json=value, status=status)
+
+        def job():
+            step = ({'message': '正在扫描原文以备审核', 'completedUnits': 1200, 'totalUnits': 1800,
+                     'progress': .91, 'remainingSeconds': 45, 'estimateAt': time.time(),
+                     'remainingRange': {'minSeconds': 30, 'maxSeconds': 75}} if job_step == 'publish'
+                    else {'message': '正在并行统计', 'activeSteps': ['统计高频词', '消息量统计'],
+                          'progress': .42, 'remainingSeconds': 135, 'estimateAt': time.time()})
+            return {'analysisId': 'demo', 'stage': job_step if job_state == 'running' else job_state,
+                    'elapsedSeconds': 25, **step,
+                    'done': job_state != 'running', 'cancelled': job_state == 'cancelled',
+                    **({'error': '数据读取失败'} if job_state == 'error' else {})}
+
+        if path == '/analysis' and method == 'GET':
+            if list_state == 'error':
+                return reply({'detail': '列表读取失败'}, 503)
+            rows = [] if list_state == 'empty' else [{'analysisId': 'demo', 'group': GROUP,
+                                                       'createdAt': '2026-11-18T12:30:00+08:00', 'exists': True}]
+            return reply({'analyses': rows})
+        if path == '/analysis' and method == 'POST':
+            assert 'fixture.json' in request.post_data
+            job_state, job_source = 'running', 'import'
+            return reply({'analysisId': 'demo', 'stage': 'queued'})
+        if path == '/analysis/jobs':
+            return reply({'jobs': [dict(job(), source=job_source, task='job' if job_source == 'history' else None)]
+                          if job_source and job_state == 'running' else []})
+        if path == '/napcat/status':
+            return reply({'prepared': True, 'connected': napcat_ready, 'running': napcat_ready,
+                          'message': 'QQ 已连接' if napcat_ready else 'QQ 未连接'})
+        if path == '/napcat/groups':
+            return reply([dict(GROUP, members=8, avatar='')] if napcat_ready else [])
+        if path == '/napcat/tasks':
+            if history_queries_fail:
+                return reply({'detail': '记录读取失败'}, 503)
+            if method == 'POST':
+                assert request.post_data_json['group'] == GROUP['id']
+                return reply({'id': 'job'})
+            if capture_phase:
+                message, fraction, seconds = {
+                    'startup': ('正在从 QQ 读取并保存聊天记录', 0, None),
+                    'fetch': ('正在从 QQ 读取并保存聊天记录', .42, 90),
+                    'forwards': ('正在补充合并转发 · 2 / 5', .946, 55),
+                    'index': ('正在建立消息索引', .982, 20),
+                }[capture_phase]
+                return reply([{'id': 'job', 'status': 'running' if capture_phase in ('startup', 'fetch') else 'verifying',
+                               'messages': 26, 'message': message,
+                               'spec': {'group': GROUP['id'], 'name': GROUP['name'], 'start': 1700000000, 'end': 1700200000},
+                               'captureProgress': {'startedAt': int(time.time()) - 10, 'overallFraction': fraction,
+                                                   'activeRange': None, 'remainingSeconds': seconds,
+                                                   'estimateAt': int(time.time())}}])
+            return reply([{'id': 'job', 'status': 'complete', 'messages': 26, 'message': '获取完成',
+                           'spec': {'group': GROUP['id'], 'name': GROUP['name'], 'start': 1700000000, 'end': 1700200000},
+                           'analyses': [{'analysisId': 'earlier', 'stage': 'done', 'done': True, 'privacy': 'share'}]}]
+                         if napcat_ready else [])
+        if path == '/napcat/tasks/job/analyze':
+            assert request.post_data_json == {'privacy': {'mode': 'share', 'hide': ['group_id']},
+                                              'inputSettings': {'startMs': 0, 'endMs': 0}}
+            job_state, job_source = 'running', 'history'
+            return reply({'analysisId': 'demo', 'stage': 'queued'})
+        if path == '/analysis/catalog':
+            return reply({'items': [], 'params': {}, 'filters': [], 'inputSettings': {'filters': {}}})
+        if path == '/analysis/demo/status':
+            return reply(job())
+        if path == '/analysis/demo/events':
+            return route.fulfill(body=': ready\n\n', content_type='text/event-stream')
+        if path == '/analysis/demo/cancel':
+            job_state = 'cancelled'
+            return reply(job())
+        if path == '/analysis/demo/text-review/confirm':
+            assert request.post_data_json == {'token': 'fixture'}
+            confirmed = True
+            return reply({'confirmed': True})
+        if path.endswith('/text-review'):
+            return reply({'analysisId': 'demo', 'confirmed': confirmed, 'token': 'fixture', 'candidates': [],
+                          'excludedWords': [], 'excludedMemes': [], 'mergedWords': {}, 'joinedWords': [], 'splitWords': {}})
+        if path == '/templates':
+            return reply({'default': 'standard', 'templates': [] if no_templates else TEMPLATES})
+        if path == '/templates/standard/preview':
+            return route.fulfill(body=PREVIEW, content_type='image/png')
+        if path.startswith('/templates/'):
+            return reply({**TEMPLATES[0], 'catalog': {'modules': [MODULE]}})
+        if path == '/plans/demo':
+            if method == 'PUT':
+                if fail_save:
+                    return reply({'detail': '磁盘暂不可写'}, 503)
+                plan = request.post_data_json['plan']
+            return reply({'analysisId': 'demo', 'plan': plan})
+        if path == '/analysis/demo/editor':
+            assert confirmed
+            return reply({'group': GROUP, 'roster': [MEMBER], 'availableItems': []})
+        if path == '/analysis/demo/scene':
+            body = request.post_data_json
+            current = body.get('plan') or {}
+            items = current.get('items') if current.get('mode') == 'custom' else [{'tier': 'full', 'modules': [{'module': 'intro'}]}]
+            scenes = [dict(item, id=f'scene-{i}', no=str(i+1), index=i, groupBoundary='cut') for i, item in enumerate(items)]
+            return reply({'scenes': scenes, 'plan': current, 'issues': [], 'capabilities': {},
+                          'scope': body['scope'], 'member': body.get('member')})
+        if path == '/analysis/demo/export-privacy':
+            if method == 'PUT':
+                privacy = request.post_data_json
+            return reply(privacy)
+        if path == '/analysis/demo/html':
+            body = request.post_data_json
+            if not body.get('editor'):
+                previews.append(body)
+                if fail_preview:
+                    return reply({'detail': '预览暂时不可用'}, 503)
+            heading = '本群' if 'group_name' in (body.get('privacy') or {}).get('hide', []) else GROUP['name']
+            html = f'<!doctype html><head></head><body><h1>{heading}</h1><script>window.__REPORT_DATA__ = {{}};</script><script>window.__REPORT_LAYOUT__ = {{}};</script></body>'
+            usage = {'X-Report-Copy': str(int(prepared)), 'X-Report-Media': str(int(prepared)), 'X-Report-Media-Selected': '1'}
+            return route.fulfill(body=html, content_type='text/html; charset=utf-8', headers=usage)
+        if path == '/analysis/demo/exports':
+            if method == 'GET':
+                return reply({'analysisId': 'demo', 'exports': exports})
+            body = request.post_data_json
+            assert 'format' not in body
+            assert body['privacy'] == previews[-1]['privacy']
+            assert body['plan'] == previews[-1]['plan'] == plan
+            if fail_export:
+                return reply({'detail': '导出目录不可写'}, 503)
+            row = {'exportId': 'test', 'format': 'site', 'name': '报告.zip',
+                   'bytes': 123, 'path': 'exports/报告.zip', 'createdAt': '2026-11-18T12:30:00+08:00'}
+            exports.append(row)
+            return reply(row)
+        if path == '/export/reveal':
+            assert request.post_data_json['path'] == exports[-1]['path']
+        if path == '/settings/qce':
+            if method == 'PUT':
+                qce_settings = request.post_data_json
+            return reply(qce_settings)
+        if path == '/settings/analysis-execution':
+            if method == 'PUT':
+                if fail_execution_save:
+                    return reply({'detail': '设置写入失败'}, 503)
+                execution_settings = request.post_data_json
+            return reply(execution_settings)
+        if path == '/ai/prices':
+            return reply({'models': [], 'updatedAt': None, 'source': ''})
+        if path == '/ai/usage':
+            return reply({'records': [], 'totalRequests': 0, 'totals': {}})
+        if path == '/ai/slots':
+            return reply({'tasks': [], 'batchSize': 8})
+        if path == '/ai/members':
+            return reply({'members': []})
+        if path == '/ai/jobs/latest':
+            return reply({'job': None})
+        return reply({})
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(viewport={'width': 1366, 'height': 860})
+        page.on('pageerror', lambda error: errors.append(error.stack or str(error)))
+        page.route('https://p.qlogo.cn/**', lambda route: route.abort())
+        page.route(BASE + 'api/**', handler)
+        page.goto(BASE)
+        expect(page.get_by_text('还没有报告', exact=True)).to_be_visible()
+        list_state = 'error'
+        page.get_by_role('button', name='刷新', exact=True).click()
+        expect(page.get_by_role('alert')).to_contain_text('列表读取失败')
+        list_state = 'full'
+        page.get_by_role('button', name='刷新', exact=True).click()
+        expect(page.get_by_role('row', name='深夜电台', exact=False)).to_contain_text('24')
+        page.get_by_role('searchbox', name='搜索报告').fill('没有这个群')
+        expect(page.get_by_text('没有匹配的报告')).to_be_visible()
+        page.get_by_role('link', name='从聊天记录中新建报告', exact=True).click()
+        expect(page.get_by_text('还没有聊天记录')).to_be_visible()
+        page.get_by_role('link', name='从 QQ 获取', exact=True).first.click()
+        expect(page.get_by_text('QQ 未连接')).to_be_visible()
+        assert ('POST', '/napcat/start') not in calls
+        page.get_by_role('link', name='查看已获取的记录').click()
+        expect(page.get_by_text('还没有聊天记录')).to_be_visible()
+        history_queries_fail = True
+        page.reload()
+        expect(page.get_by_role('alert')).to_contain_text('记录读取失败')
+        history_queries_fail = False
+        napcat_ready = True
+        page.get_by_role('link', name='从 QQ 获取', exact=True).first.click()
+        expect(page.get_by_text('QQ 已连接')).to_be_visible()
+        page.get_by_role('searchbox', name='搜索群名或群号').fill('不存在的群')
+        expect(page.get_by_text('没有匹配的群聊')).to_be_visible()
+        page.get_by_role('searchbox', name='搜索群名或群号').clear()
+        page.get_by_role('button', name='深夜电台').click()
+        capture_phase = 'startup'
+        page.get_by_role('button', name='获取聊天记录').click()
+        expect(page).to_have_url(BASE + '#/history?task=job')
+        card = page.get_by_role('region', name='获取进度')
+        bar = card.get_by_role('progressbar', name='获取任务总体进度')
+        expect(card.get_by_text('正在测算', exact=True)).to_be_visible()
+        expect(card.get_by_text('理论参考', exact=True)).to_have_count(0)
+        for phase, fraction in (('fetch', '0.42'), ('forwards', '0.946'), ('index', '0.982')):
+            capture_phase = phase
+            expect(bar).to_have_attribute('value', fraction)
+            expect(bar).to_have_attribute('max', '1')
+            expect(card.get_by_role('progressbar')).to_have_count(1)
+            expect(card.get_by_text('预计总剩余', exact=True)).to_be_visible()
+            expect(card.get_by_text('正在测算', exact=True)).to_have_count(0)
+        expect(page.locator('.history-identity img')).to_have_attribute('src', f"https://p.qlogo.cn/gh/{GROUP['id']}/{GROUP['id']}/100")
+        capture_phase = None
+        expect(page.get_by_text('获取完成')).to_be_visible()
+        expect(page.get_by_role('link', name='打开报告')).to_have_attribute('href', '#/reports/earlier/edit')
+        page.get_by_role('button', name='开始分析', exact=True).click()
+        expect(page.get_by_role('group', name='分析快照隐私')).to_be_visible()
+        expect(page.get_by_text('统计范围')).to_contain_text('2023-11-15')
+        expect(page.get_by_label('统计起始日期')).to_be_hidden()
+        page.get_by_label('隐藏群号').check()
+        page.get_by_role('button', name='开始分析此记录', exact=True).click()
+        expect(page).to_have_url(BASE + '#/?analysis=demo&source=history&task=job')
+        expect(page.get_by_role('heading', name='报告列表')).to_be_visible()
+        expect(page.get_by_text('统计高频词')).to_be_visible()
+        expect(page.get_by_role('button', name='留在报告列表')).to_have_count(0)
+        bar = page.get_by_role('progressbar', name='分析总体进度')
+        expect(bar).to_have_attribute('value', '0.42')
+        expect(page.get_by_text('约 2 分 30 秒')).to_be_visible()
+        job_step = 'publish'
+        expect(bar).to_have_attribute('value', '0.91')
+        expect(bar).to_have_attribute('max', '1')
+        expect(page.get_by_text('约 30 秒–1 分 30 秒')).to_be_visible()
+        page.reload()
+        expect(page.get_by_role('heading', name='分析任务')).to_be_visible()
+        expect(bar).to_have_attribute('value', '0.91')
+        page.get_by_role('button', name='取消分析').click()
+        page.get_by_role('link', name='返回数据来源').click()
+        expect(page).to_have_url(BASE + '#/history?task=job')
+        page.get_by_role('link', name='导入文件', exact=True).click()
+        job_step = 'measure'
+        chooser = page.expect_file_chooser()
+        with chooser as file_info:
+            page.get_by_role('button', name='选择导出文件', exact=True).click()
+        file_info.value.set_files({'name': 'fixture.json', 'mimeType': 'application/json', 'buffer': b'{}'})
+        page.get_by_role('button', name='开始分析', exact=True).click()
+        expect(page.get_by_role('heading', name='分析任务')).to_be_visible()
+        expect(page.get_by_text('统计高频词')).to_be_visible()
+        page.get_by_role('button', name='取消分析').click()
+        expect(page.get_by_text('分析已取消')).to_be_visible()
+        job_state = 'error'
+        page.reload()
+        expect(page.get_by_role('alert')).to_contain_text('数据读取失败')
+        job_state = 'done'
+        page.reload()
+        expect(page).to_have_url(BASE + '#/?analysis=demo&source=import')
+        page.get_by_role('link', name='开始文字审核', exact=True).click()
+        expect(page).to_have_url(BASE + REPORT + 'candidates')
+        expect(page.get_by_role('button', name='确认审核，去选模板')).to_be_disabled()
+        page.get_by_label('已检查词语、表达和数字').check()
+        no_templates = True
+        page.get_by_role('button', name='确认审核，去选模板').click()
+        expect(page.get_by_text('没有可用模板')).to_be_visible()
+        no_templates = False
+        page.get_by_role('button', name='重新读取').click()
+        expect(page.get_by_role('radio', name='默认 Recap', exact=False)).to_be_checked()
+        page.wait_for_function("Array.from(document.images).some(img => img.src.endsWith('/templates/standard/preview') && img.complete && img.naturalWidth > 0)")
+        expect(page.locator('iframe')).to_have_count(0)
+        assert ('POST', '/analysis/demo/html') not in calls
+        page.get_by_role('button', name='使用此模板，进入编辑').click()
+        expect(page).to_have_url(BASE + REPORT + 'edit')
+        assert plan['theme'] == 'standard' and plan['mode'] == 'default'
+        expect(page.get_by_role('heading', name=GROUP['name'])).to_be_visible()
+        expect(page.get_by_role('button', name='内容库', exact=False).first).to_be_visible()
+        editor_tip = page.get_by_role('complementary', name='报告编辑提示')
+        expect(editor_tip).to_contain_text('AI 文案')
+        expect(editor_tip).to_contain_text('报告素材')
+        editor_tip.get_by_role('button', name='关闭编辑提示').click()
+        expect(editor_tip).to_have_count(0)
+        page.get_by_role('button', name='个人报告', exact=True).click()
+        expect(page.get_by_label('预览成员', exact=True)).to_have_value('p1')
+        page.get_by_role('button', name='群聊报告', exact=True).click()
+        expect(page.get_by_role('button', name='报告素材')).to_be_visible()
+        expect(page.get_by_role('button', name='统计规则')).to_be_visible()
+        expect(page.get_by_role('button', name='数据校对')).to_be_visible()
+        page.get_by_role('button', name='AI 文案', exact=True).click()
+        copy = page.get_by_role('region', name='AI 文案')
+        expect(copy.get_by_role('button', name='批量生成', exact=True)).to_be_visible()
+        copy.get_by_role('button', name='群聊 · 逐屏编辑', exact=True).click()
+        copy.get_by_role('button', name='手动生成（免 API）', exact=True).click()
+        copy.get_by_role('button', name='返回版式编辑', exact=True).click()
+        page.get_by_role('button', name='试读报告', exact=True).click()
+        expect(page.get_by_role('button', name='返回编辑', exact=True)).to_be_visible()
+        expect(page.get_by_role('button', name='连续总览', exact=True)).to_have_count(0)
+        page.get_by_role('button', name='返回编辑', exact=True).click()
+        fail_save = True
+        page.locator('.outline-screen').first.click()
+        page.locator('.outline-entry.selected summary').click()
+        page.get_by_role('button', name='删除屏', exact=True).click()
+        page.get_by_role('button', name='导出报告', exact=True).click()
+        expect(page.get_by_role('alert')).to_contain_text('磁盘暂不可写')
+        expect(page).to_have_url(BASE + REPORT + 'edit')
+        fail_save = False
+        page.get_by_role('button', name='重试保存').click()
+        expect(page.get_by_text('已保存', exact=False).first).to_be_visible()
+        assert plan['mode'] == 'custom' and plan['items'] == []
+        page.get_by_role('button', name='撤销', exact=True).click()
+        fail_preview = True
+        page.get_by_role('button', name='导出报告', exact=True).click()
+        expect(page.get_by_role('alert')).to_contain_text('预览暂时不可用')
+        assert plan['theme'] == 'standard' and plan['mode'] == 'default'
+        expect(page.get_by_role('button', name='导出站点 ZIP')).to_be_disabled()
+        fail_preview = False
+        page.get_by_role('button', name='重试预览').click()
+        expect(page.get_by_role('button', name='手机', exact=True)).to_have_count(0)
+        expect(page.get_by_role('button', name='宽屏', exact=True)).to_have_count(0)
+        tips = page.get_by_role('region', name='导出前提醒')
+        expect(tips).to_contain_text('未采用 AI 文案')
+        expect(tips).to_contain_text('报告素材尚未获取')
+        expect(page.get_by_role('button', name='导出站点 ZIP')).to_be_enabled()
+        tips.get_by_role('button', name='去文案').click()
+        expect(copy).to_be_visible()
+        copy.get_by_role('button', name='返回版式编辑', exact=True).click()
+        expect(editor_tip).to_have_count(0)
+        prepared = True
+        page.get_by_role('button', name='导出报告', exact=True).click()
+        expect(page.get_by_role('button', name='导出站点 ZIP')).to_be_enabled()
+        expect(tips).to_have_count(0)
+        page.get_by_text('导出记录', exact=True).click()
+        expect(page.get_by_text('这份报告还没有导出文件。')).to_be_visible()
+        page.get_by_text('导出时额外隐藏字段', exact=True).click()
+        page.get_by_role('button', name='公开传播：全部隐藏').click()
+        expect(page.frame_locator('iframe[title="分享预览"]').get_by_role('heading')).to_have_text('本群')
+        fail_export = True
+        page.get_by_role('button', name='导出站点 ZIP').click()
+        expect(page.get_by_role('alert')).to_contain_text('导出目录不可写')
+        fail_export = False
+        page.get_by_role('button', name='导出站点 ZIP').click()
+        expect(page.get_by_text('已导出 报告.zip', exact=False)).to_be_visible()
+        page.get_by_role('button', name='显示文件 报告.zip').click()
+        expect(page.get_by_role('table', name='导出记录')).to_contain_text('报告.zip')
+        page.get_by_role('button', name='保存为下次发布的默认值').click()
+        expect(page.get_by_text('已保存隐私设置')).to_be_visible()
+        page.get_by_role('dialog', name='导出报告').get_by_role('button', name='关闭', exact=True).click()
+        page.get_by_role('link', name='选模板', exact=True).click()
+        page.get_by_role('radio', name='备用模板').check()
+        page.once('dialog', lambda dialog: dialog.dismiss())
+        page.get_by_role('button', name='使用此模板，进入编辑').click()
+        expect(page).to_have_url(BASE + REPORT + 'template')
+        assert plan['theme'] == 'standard'
+        page.get_by_role('link', name='设置', exact=True).click()
+        save = page.get_by_role('button', name='保存更改', exact=True)
+        expect(save).to_be_disabled()
+        page.get_by_label('额外查找位置').fill('D:/QQ')
+        save.click()
+        expect(save).to_be_disabled()
+        assert qce_settings['searchRoots'] == ['D:/QQ']
+        page.get_by_role('button', name='分析性能', exact=True).click()
+        expect(page.get_by_label('计算进程上限')).to_have_value('2')
+        page.get_by_label('计算进程上限').select_option('4')
+        fail_execution_save = True
+        save.click()
+        expect(page.get_by_role('alert')).to_contain_text('设置写入失败')
+        fail_execution_save = False
+        save.click()
+        expect(page.get_by_text('已保存，下次分析时生效')).to_be_visible()
+        assert execution_settings['maxWorkers'] == 4
+        page.get_by_role('button', name='AI 文案', exact=True).click()
+        expect(page.get_by_role('heading', name='API Key')).to_be_visible()
+        page.get_by_label('模型名称').fill('fixture-model')
+        assert not page.evaluate("localStorage.getItem('groupreport.settings')?.includes('fixture-model')")
+        save.click()
+        expect(save).to_be_disabled()
+        assert page.evaluate("JSON.parse(localStorage.getItem('groupreport.settings')).aiModel") == 'fixture-model'
+        page.get_by_role('link', name='报告列表', exact=True).click()
+        page.get_by_role('link', name='打开', exact=True).click()
+        expect(page).to_have_url(BASE + REPORT + 'edit')
+        expect(page.get_by_role('heading', name=GROUP['name'])).to_be_visible()
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        assert not errors, errors
+        browser.close()
+    print('Workspace browser checks passed: acquisition, history and new analyses, import/progress, review gate, templates, autosave/retry, privacy/export, settings, report resume')
+
+
+if __name__ == '__main__':
+    main()

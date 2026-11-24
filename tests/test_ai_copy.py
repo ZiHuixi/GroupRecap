@@ -156,8 +156,12 @@ def test_api_generates_only_requested_slots_and_saved_export_is_static(api, data
     result = response.json()['copies'][0]
     plan = saved_plan(picked, result['text'])
     assert api.client.put('/api/plans/' + data['analysisId'], json={'plan': plan}).status_code == 200
-    page = api.client.get('/api/analysis/' + data['analysisId'] + '/html')
+    page = api.client.post('/api/analysis/' + data['analysisId'] + '/html', json={})
     assert page.status_code == 200 and result['text'] in page.text
+    assert page.headers['X-Report-Copy'] == '1'
+    empty = api.client.post('/api/analysis/' + data['analysisId'] + '/html', json={'plan': None})
+    assert empty.status_code == 200
+    assert empty.headers['X-Report-Copy'] == '0'
     assert 'secret' not in page.text and '/ai/modules' not in page.text
     bad = api.client.post('/api/ai/modules', json={**body, 'tasks': ['missing']}, headers={'X-API-Key': 'secret'})
     assert bad.status_code == 400

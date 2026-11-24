@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspaceIcon from '../WorkspaceIcon.vue'
 import { onMounted, onBeforeUnmount, ref } from 'vue'
 import { requestJSON } from '../../api/http'
 import type { Plan } from '../../types'
@@ -49,43 +50,61 @@ function downloadList() {
   const a=document.createElement('a');a.href=url;a.download='report-media-manifest.json';a.click();URL.revokeObjectURL(url)
 }
 onMounted(refresh)
+defineExpose({ running: fetching })
 onBeforeUnmount(()=>{disposed=true;if(timer)clearTimeout(timer)})
 const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
 </script>
 <template>
-  <Teleport to="body"><div class="media-overlay" @click.self="!fetching&&emit('close')">
-    <section class="media-panel" role="dialog" aria-modal="true" aria-label="报告素材">
-      <header><div><small>当前群聊与个人版式 · 共用一份素材</small><h2>报告素材</h2></div><button class="btn" @click="emit('close')">关闭</button></header>
+  <section class="media-panel" aria-labelledby="media-title">
+      <header><div class="desk-title"><span class="desk-glyph"><WorkspaceIcon name="media" :size="22" /></span><h1 id="media-title">报告素材</h1></div><button class="btn btn-sm" :disabled="fetching" @click="emit('close')">返回版式编辑</button></header>
       <div class="media-body">
-        <p>只获取版式会展示的图片。全群榜单与所有个人页先按资源身份去重，共享同一张图片；动图保留动画。</p>
-        <p v-if="manifest?.acquisitionSource==='napcat'" class="muted">图片通过本项目管理的 QQ 连接获取。请保持原账号登录；缺失项会保留统计和原因，支持重试。</p>
-        <p v-else class="muted">在设置页配置本机 QCE 桥接后，点击下方获取。历史原消息或资源已失效时可能仍无法获取；缺失项会保留统计和原因，支持重试。</p>
         <div v-if="error" class="warn" role="alert">{{error}}</div><p v-if="busy" role="status">正在计算需求…</p>
         <template v-if="manifest">
-          <div class="media-summary"><span><b>{{manifest.requestedDistinct}}</b> 张去重需求</span><span><b>{{manifest.selected.length}} / {{manifest.options.limit}}</b> 张纳入</span><span><b>{{manifest.ready}}</b> 张已获取 · {{mb(manifest.bytes)}}</span></div>
-          <p>群聊版式涉及 {{manifest.groupDistinct}} 张；个人版式涉及 {{manifest.personalMembers}} 人。按当前数据，推荐每人最多 <b>{{manifest.recommendedPersonalTop}}</b> 张。</p>
-          <p v-if="!manifest.recommendationComplete" class="warn">即使每人只取 1 张，也无法在上限内覆盖所有人。推荐先取每人的第 1 名，并优先纳入多人共用的图片；下面会列出省略数量和受影响人数。也可设为 0，仅展示个人统计。</p>
+          <dl class="desk-overview">
+            <div><dt>去重后需要</dt><dd>{{ manifest.requestedDistinct }} <small>张</small></dd></div>
+            <div><dt>纳入本次清单</dt><dd>{{ manifest.selected.length }} <small>/ {{ manifest.options.limit }} 张</small></dd></div>
+            <div><dt>已经获取</dt><dd>{{ manifest.ready }} <small>张 · {{ mb(manifest.bytes) }}</small></dd></div>
+            <div><dt>个人页推荐</dt><dd>{{ manifest.recommendedPersonalTop }} <small>张 / 人</small></dd></div>
+          </dl>
           <div class="media-options">
             <label>报告图片上限<input v-model.number="options.limit" class="input" type="number" min="1" max="100" :disabled="fetching" /></label>
             <label>每人最多几张<input v-model.number="options.personalTop" class="input" type="number" min="0" max="10" :disabled="fetching" /></label>
             <label>压缩长边<select v-model.number="options.edge" class="select" :disabled="fetching"><option :value="128">128 px</option><option :value="192">192 px</option><option :value="256">256 px</option><option :value="384">384 px</option><option :value="512">512 px</option></select></label>
             <button class="btn" :disabled="busy||fetching" @click="apply()">应用并重算</button><button class="btn" :disabled="busy||fetching" @click="apply(true)">采用推荐数量</button>
           </div>
-          <p class="tiny muted">0 表示个人页仅展示统计。即使人数很多，只要去重后不超过上限，就可以保持每人 10 张。超过上限时优先群聊所用图片，再按个人名次逐层分配，优先覆盖更多人。</p>
-          <details><summary>查看每人 0–10 张的实际去重结果</summary><div class="media-choices"><span v-for="choice in manifest.choices" :key="choice.personalTop">每人 {{choice.personalTop}} 张 → {{choice.distinct}} 张{{choice.fits?' ✓':' · 超预算'}}</span></div></details>
+          <details class="desk-details">
+            <summary>图片分配与容量</summary>
+            <p class="muted tiny">群聊 {{ manifest.groupDistinct }} 张，个人页涉及 {{ manifest.personalMembers }} 人。超过上限时优先保留群聊图片，再按个人榜单名次分配。每人 0 张时，个人页仅展示统计。</p>
+            <p v-if="!manifest.recommendationComplete" class="muted tiny">目前的上限不足以为每人保留一张，推荐优先获取多人共用的图片。</p>
+            <div class="media-choices"><span v-for="choice in manifest.choices" :key="choice.personalTop">每人 {{ choice.personalTop }} 张 → {{ choice.distinct }} 张{{ choice.fits ? ' ✓' : ' · 超预算' }}</span></div>
+            <p class="muted tiny">素材最多 60 MB。导出时检查单文件 25 MB、总计 100 MB。共用图片只打包一份。</p>
+          </details>
           <p v-if="manifest.omitted" class="warn">当前上限省略了 {{manifest.omitted}} 张图片，{{manifest.affectedMembers}} 位成员的图片列表会减少。统计数值不受影响。</p>
           <div class="media-actions"><button class="btn btn-primary" :disabled="busy||fetching||!manifest.selected.length" @click="fetchImages()">{{fetching?'正在获取…':'按此清单获取 / 重试缺失图片'}}</button><button v-if="fetching" class="btn" @click="cancel()">停止</button><button class="btn" @click="downloadList()">下载需求清单</button><button class="btn" :disabled="busy||fetching" @click="refresh()">刷新清单</button><span role="status">{{status}}</span></div>
-          <p class="tiny muted">素材预算最多 60 MB，为主题和数据预留空间。导出站点包仍会检查单文件 25 MB、总计 100 MB；图片只存一份，不会随个人页数量重复打包。</p>
+          <p v-if="manifest.selected.length" class="desk-note"><WorkspaceIcon name="connection" :size="17" />{{ manifest.acquisitionSource === 'napcat' ? '获取时请保持原 QQ 账号在线。' : '获取前请在设置中连接本机 QCE。' }}</p>
           <div class="media-grid"><article v-for="row in manifest.resources" :key="row.key">
             <img v-if="row.status==='ready'" :src="'/api/analysis/'+reportId+'/media/image/'+encodeURIComponent(row.key)" alt="已获取的报告素材" loading="lazy" /><div v-else class="media-missing">待获取</div>
             <code :title="row.key">{{row.key.slice(0,12)}}</code><small>{{row.status==='ready'?(row.animated?'动图':'静态图')+' · '+mb(row.bytes):row.reason||'未获取'}}</small>
           </article></div>
-          <p v-if="!manifest.selected.length">当前版式未使用表情包图片，无需获取。可以插入“最热表情包”或个人表情章节。</p>
+          <p v-if="!manifest.selected.length" class="desk-state">这个版式无需获取表情包图片。</p>
         </template>
       </div>
     </section>
-  </div></Teleport>
 </template>
 <style scoped>
-.media-overlay{position:fixed;inset:0;z-index:400;background:#17203380;display:grid;place-items:center;padding:30px}.media-panel{width:min(1100px,96vw);max-height:90vh;border-radius:18px;background:var(--panel,#fff);box-shadow:0 24px 90px #0003;display:flex;flex-direction:column;color:var(--ink,#172033)}header{display:flex;justify-content:space-between;align-items:center;padding:22px 28px;border-bottom:1px solid var(--line,#e5e7eb)}h2{margin:5px 0 0}.media-body{padding:8px 28px 28px;overflow:auto}.media-summary{display:flex;gap:36px;padding:20px;background:var(--bg-soft,#f5f6f8);border-radius:12px}.media-summary b{font-size:24px}.media-options,.media-actions{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:18px 0}.media-options label{display:grid;gap:6px}.media-options input{width:100px}.media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:14px}.media-grid article{display:grid;gap:6px;padding:12px;background:var(--bg-soft,#f5f6f8);border-radius:12px}.media-grid img,.media-missing{height:115px;width:100%;object-fit:contain}.media-missing{display:grid;place-items:center;color:var(--muted)}small{color:var(--muted);line-height:1.6}.media-grid code{overflow:hidden}.media-choices{display:flex;flex-wrap:wrap;gap:14px;padding:16px 0}
+.media-panel { width: min(100%, 1120px); min-height: 0; margin-inline: auto; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
+header { display: flex; justify-content: space-between; align-items: center; padding: 18px 24px; border-bottom: 1px solid var(--border); }
+header h1 { font-size: var(--text-section); }
+.media-body { display: grid; gap: 14px; padding: 20px 24px 24px; overflow: auto; }
+.media-options, .media-actions { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
+.media-options label { display: grid; gap: 6px; }
+.media-options input { width: 100px; }
+.media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 12px; }
+.media-grid:empty { display: none; }
+.media-grid article { display: grid; gap: 6px; padding: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius); }
+.media-grid img, .media-missing { height: 115px; width: 100%; object-fit: contain; }
+.media-missing { display: grid; place-items: center; color: var(--muted); }
+.media-grid small { color: var(--muted); }
+.media-grid code { overflow: hidden; }
+.media-choices { display: flex; flex-wrap: wrap; gap: 8px 14px; padding: 12px 0; }
 </style>

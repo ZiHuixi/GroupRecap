@@ -60,6 +60,7 @@
       "accepts": [
         "msg.count::main"
       ],
+      "dataControls": ["note", "limit", "drop", "rename"],
       "data": {
         "limit": 10
       },
@@ -72,6 +73,7 @@
       "accepts": [
         "msg.count::main"
       ],
+      "dataControls": ["note", "limit", "drop", "rename"],
       "data": {
         "limit": 5
       },
@@ -84,6 +86,7 @@
       "accepts": [
         "msg.count::main"
       ],
+      "dataControls": ["note", "limit", "drop", "rename"],
       "data": {
         "limit": 3
       },

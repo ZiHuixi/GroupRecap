@@ -1,5 +1,5 @@
 // Local preferences and the current analysis identity.
-import {reactive,ref,watch} from 'vue'
+import { reactive } from 'vue'
 import type { CostOptions } from './api/ai'
 
 /* ------------------------------------------------------------------ 设置 */
@@ -44,16 +44,8 @@ function loadSettings(): Settings {
 
 export const settings = reactive<Settings>(loadSettings())
 
-watch(
-  settings,
-  (val) => {
-    try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(val))
-    } catch {
-      /* 隐私模式 / 配额满：忽略，不影响使用 */
-    }
-  },
-  { deep: true }
-)
-
-export const reportId=ref('')
+export function saveLocalSettings(patch: Partial<Settings>) {
+  const updated = { ...settings, ...patch }
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(updated))
+  Object.assign(settings, updated)
+}

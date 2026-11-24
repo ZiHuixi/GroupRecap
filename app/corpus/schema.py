@@ -20,6 +20,18 @@ CREATE TABLE IF NOT EXISTS segments(
     start INTEGER NOT NULL, end INTEGER NOT NULL, cursor INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'pending', error TEXT NOT NULL DEFAULT '', pages INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS capture_segments ON segments(task_id,status,start);
+CREATE TABLE IF NOT EXISTS capture_checks(
+    segment_id INTEGER PRIMARY KEY REFERENCES segments(id) ON DELETE CASCADE,
+    edges INTEGER NOT NULL DEFAULT 0, reusable INTEGER NOT NULL DEFAULT 0,
+    reused INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS capture_probes(
+    task_id TEXT NOT NULL REFERENCES capture_tasks(id) ON DELETE CASCADE,
+    before_seq INTEGER NOT NULL, after_seq INTEGER NOT NULL,
+    PRIMARY KEY(task_id,before_seq,after_seq));
+CREATE TABLE IF NOT EXISTS capture_shared_probes(
+    task_id TEXT NOT NULL, before_seq INTEGER NOT NULL, after_seq INTEGER NOT NULL,
+    PRIMARY KEY(task_id,before_seq,after_seq),
+    FOREIGN KEY(task_id,before_seq,after_seq) REFERENCES capture_probes(task_id,before_seq,after_seq) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS raw_blocks(
     block_id INTEGER PRIMARY KEY, payload BLOB NOT NULL, raw_bytes INTEGER NOT NULL, sha256 BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS raw_records(

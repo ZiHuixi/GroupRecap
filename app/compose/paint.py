@@ -35,7 +35,17 @@ def _present(analysis, ref, ops, cache):
     return value
 
 
-def paint(manifest, analysis, node, *, scope="group", member=None, cache=None):
+def _compatible_refs(module, scope):
+    for item in ITEMS_BY_ID.values():
+        for output_id, output in item.outputs.items():
+            if scope == "person" and output.subject != "person":
+                continue
+            ref = {"itemId": item.id, "outputId": output_id}
+            if accepts(module, ref):
+                yield ref
+
+
+def paint(manifest, analysis, node, *, scope="group", member=None, cache=None, base_node=None):
     module_id = node.get("module")
     module = manifest["modules"].get(module_id)
     if module is None:
@@ -44,8 +54,14 @@ def paint(manifest, analysis, node, *, scope="group", member=None, cache=None):
         raise LayoutError("模块与报告视角不匹配")
     ops = merge_ops(module.get("data"), node.get("data"))
     options = {key: deepcopy(spec.get("default")) for key, spec in module.get("options", {}).items()}
+    base_node = node if base_node is None else base_node
+    # Only declared options belong in the inspector baseline (e.g. not stored AI copy).
+    option_defaults = dict(options)
+    option_defaults.update({key: deepcopy(value) for key, value in base_node.get("options", {}).items()
+                            if key in option_defaults})
     options.update(deepcopy(node.get("options", {})))
-    instance = {"module": module_id, "tier": module.get("tier", "full"), "ops": ops, "options": options}
+    instance = {"module": module_id, "tier": module.get("tier", "full"), "ops": ops, "options": options,
+                "optionDefaults": option_defaults, "dataDefaults": merge_ops(module.get("data"), base_node.get("data"))}
     if scope == 'person' and module.get('personalWhen'):
         instance['personalWhen'] = deepcopy(module['personalWhen'])
     def payload(ref):
@@ -81,10 +97,7 @@ def paint(manifest, analysis, node, *, scope="group", member=None, cache=None):
             if not accepts(module, ref):
                 raise LayoutError("模块不支持这个分析输出")
         else:
-            candidates = ({"itemId": item.id, "outputId": output_id}
-                          for item in ITEMS_BY_ID.values() for output_id, output in item.outputs.items()
-                          if (scope == "group" or output.subject == "person")
-                          and accepts(module, {"itemId": item.id, "outputId": output_id}))
+            candidates = _compatible_refs(module, scope)
             ref = next((ref for ref in candidates if scope == "person" or available(analysis, ref, cache)), None)
             if ref is None:
                 raise LayoutError("模块没有可用的兼容输出")
@@ -93,6 +106,11 @@ def paint(manifest, analysis, node, *, scope="group", member=None, cache=None):
         instance["name"] = ITEMS_BY_ID[ref["itemId"]].name
         instance["payload"] = payload(ref)
         instance["outline"] = outline(instance["payload"], instance["prim"])
+        selectors = module["accepts"]
+        if len(selectors) > 1 or selectors[0].startswith(("prim:", "domain:")):
+            instance["sourceChoices"] = [candidate["itemId"] + "::" + candidate["outputId"]
+                for candidate in _compatible_refs(module, scope)
+                if scope == "person" or available(analysis, candidate, cache)]
     from .copy import attach_copy
     attach_copy(manifest, analysis, module, instance, scope=scope, member=member)
     return instance

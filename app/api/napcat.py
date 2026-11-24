@@ -131,21 +131,24 @@ def create_task(request: Request, body: dict = Body(...)):
     runtime = local(request)
     manager = request.app.state.napcat_tasks
     try:
-        account = runtime.client.status()['account']['uin']
-        if not account or account == '0':
-            raise ValueError('请先登录 QQ')
+        login = runtime.client.status()['account']
+        account = login['uin']
+        if not account or account == '0' or login.get('online') is False:
+            raise ValueError('请先在 QQ 窗口登录或完成验证')
         start, end = date_range(body.get('start', ''), body.get('end', ''))
+        refresh = body.get('refresh') is True
         with manager.lock:
-            for saved in manager.list():
-                spec = saved['spec']
-                same_end_day = datetime.fromtimestamp(spec['end'], TZ).date() == datetime.fromtimestamp(end, TZ).date()
-                if spec['account'] == str(account) and spec['group'] == str(body.get('group', '')) and spec['start'] == start and same_end_day:
-                    # A repeated click reopens saved work. Updating through now is explicit.
-                    return _analysis_states(request, dict(saved, reused=True))
+            if not refresh:
+                for saved in manager.list():
+                    spec = saved['spec']
+                    same_end_day = datetime.fromtimestamp(spec['end'], TZ).date() == datetime.fromtimestamp(end, TZ).date()
+                    if spec['account'] == str(account) and spec['group'] == str(body.get('group', '')) and spec['start'] == start and same_end_day:
+                        # A repeated click reopens saved work. Updating through now is explicit.
+                        return _analysis_states(request, dict(saved, reused=True))
             if manager.thread and manager.thread.is_alive():
                 raise ValueError('当前已有获取任务，请先暂停或等待完成')
             job_id = History.create(runtime.root, account, body.get('group', ''), body.get('name', ''),
-                                    body.get('start', ''), body.get('end', ''))
+                                    body.get('start', ''), body.get('end', ''), refresh=refresh)
             return manager.start(job_id)
     except (ValueError, KeyError) as error:
         raise HTTPException(400, str(error) if isinstance(error, ValueError) else '请先登录 QQ') from None
@@ -189,34 +192,39 @@ def extend(request: Request, job_id: str, body: dict = Body(...)):
 
 @router.get('/tasks/{job_id}/download')
 def download(request: Request, job_id: str):
-    state = task(request, job_id)
+    root = local(request).root
+    try:
+        state = request.app.state.napcat_tasks.get(job_id)
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from None
     if state['status'] not in ('complete', 'complete_with_warnings'):
         raise HTTPException(409, '任务尚未完成，请先续传')
     reference = state['dataset']
-    root = request.app.state.napcat.root
     def stream():
         import zstandard
         from ..corpus.codec import dumps
         compressor = zstandard.ZstdCompressor(level=3).compressobj()
-        with Corpus(corpus_path(root,reference['corpusId']),readonly=True) as corpus:
+        # StreamingResponse can resume each sequential chunk on a different worker thread.
+        with Corpus(corpus_path(root,reference['corpusId']),readonly=True,check_same_thread=False) as corpus:
+            corpus.db.execute('BEGIN')
             dataset = corpus.dataset(reference['datasetId'])
             if dataset.as_dict() != reference:
                 raise ValueError('数据集版本不匹配')
-            snapshot = corpus.db.execute('SELECT snapshot_id FROM datasets WHERE dataset_id=?',(dataset.dataset_id,)).fetchone()[0]
             header = dict(format='groupreport-raw-ndjson',version=1,dataset=reference,
                 account=corpus.meta['account'],group=corpus.meta['group'],name=state['spec']['name'])
-            yield compressor.compress((dumps(header)+'\n').encode())
-            after = -1
-            while True:
-                rows = corpus.db.execute('''SELECT d.ordinal,v.raw_id FROM dataset_messages d JOIN message_versions v ON v.mvid=d.mvid
-                    WHERE d.snapshot_id=? AND d.ordinal>? ORDER BY d.ordinal LIMIT 128''',(snapshot,after)).fetchall()
-                if not rows:
-                    break
-                for row in rows:
-                    after = row['ordinal']
-                    block = compressor.compress((dumps(corpus.raw(row['raw_id']))+'\n').encode())
+            pending = bytearray((dumps(header)+'\n').encode())
+            for message in corpus.snapshot_raw_bytes(dataset.dataset_id):
+                if len(pending) + len(message) >= 128 * 1024:
+                    block = compressor.compress(pending)
                     if block:
                         yield block
+                    pending.clear()
+                pending.extend(message)
+                pending.append(10)
+            if pending:
+                block = compressor.compress(pending)
+                if block:
+                    yield block
             yield compressor.flush()
     return StreamingResponse(stream(),media_type='application/zstd',
         headers={'Content-Disposition':'attachment; filename="napcat-history.jsonl.zst"'})
@@ -253,7 +261,7 @@ def analyze(request: Request, job_id: str, body: dict = Body(default={})):
         try:
             atomic_json(folder / 'analyses.json', rows)
             request.app.state.analysis_supervisor.submit(dict(operation='native',analysisId=analysis_id,
-                dataset=reference,settings=settings,privacy=dict(mode=policy.mode,hide=sorted(policy.hide))))
+                historyTaskId=job_id,dataset=reference,settings=settings,privacy=dict(mode=policy.mode,hide=sorted(policy.hide))))
         except Exception:
             with Corpus(corpus_path(request.app.state.napcat.root,reference['corpusId'])) as corpus:
                 corpus.unpin(analysis_id)

@@ -102,21 +102,7 @@ def find_qq():
 class Runtime:
     def __init__(self, paths):
         self.root = paths.root / 'napcat'
-        # Use the already writable application data directory for new installs.
-        # Preserve a previously prepared location, without changing its ACLs.
-        local = os.environ.get('LOCALAPPDATA') if sys.platform == 'win32' else None
-        identity = hashlib.sha256(str(paths.root.resolve()).encode()).hexdigest()[:16]
         self.home = self.root / 'runtime'
-        try:
-            manifest = json.loads((self.root / 'runtime-manifest.json').read_text(encoding='utf-8'))
-            if manifest.get('runtimeHome'):
-                self.home = self.root / 'runtime' if manifest['runtimeHome'] == 'runtime' else Path(manifest['runtimeHome'])
-            elif local:
-                legacy = Path(local) / 'GroupReport' / 'napcat-runtimes' / identity
-                if all((legacy / name).is_file() for name in CORE_FILES):
-                    self.home = legacy
-        except (OSError, ValueError):
-            pass
         self.bundled = program_dir() / 'napcat-runtime'
         self.process = None
         self.owner = None
@@ -189,7 +175,7 @@ class Runtime:
             manifest = { 'source': str(source), 'upstream': 'https://github.com/ZiHuixi/NapCatQQ',
                          'files': {p.relative_to(stage).as_posix(): sha256(p) for p in stage.rglob('*') if p.is_file()},
                          'license': 'Limited Redistribution License for NapCat', 'qq': str(qq_path),
-                         'runtimeHome': 'runtime' if self.home.resolve() == (self.root / 'runtime').resolve() else str(self.home.resolve()) }
+                         'runtimeHome': 'runtime' }
             license_file = source / 'LICENSE'
             if license_file.is_file():
                 shutil.copy2(license_file, stage / 'NAPCAT-LICENSE')

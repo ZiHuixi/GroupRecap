@@ -1,40 +1,4 @@
-# -*- coding: utf-8 -*-
-"""模板渲染：把「报告 JSON + 解析好的版式 + 主题目录」拼成一份可离线打开的单文件 HTML。
-
-为什么由后端拼，而不是让浏览器拼
---------------------------------
-主题是纯静态的（index.html + style.css + 若干 js + manifest.json）。用户点导出
-时如果让前端去 fetch 五六个脚本再拼字符串，任何一次 fetch 失败都会变成一个
-「只有半份内容」的 HTML —— 而半份 HTML 打开是白屏，用户根本不知道断在哪。
-后端拼是一次确定性的字符串替换：读不到主题就直接报错，绝不会写出一个看起来
-正常其实是空壳的文件。而且 data/exports 本来就是后端写的（见 exports.py 的
-模块注释：浏览器落盘在受限环境里会被拒）。
-
-版式为什么也在后端解析
-----------------------
-屏树（哪一屏、什么档位、背景模块开几个槽、每个槽放哪个模块、这个模块画哪一项、
-过渡动画用哪个）由 layout.py 解析完再内联进页面。前端不再写第二份解析器 ——
-两份解析器一定会漂，以前 specs / spans / plan_pages 三份镜像就是这么坏的。
-
-为什么用「锚点替换」而不是模板引擎
----------------------------------
-主题里的锚点是固定的六类：样式槽 link、共享层 script、数据 script、
-版式 script、脚本槽 script、以及一个设置 __REPORT_BOOT_MANUAL__ 的 script 块。
-
-样式槽与脚本槽是**槽位**，不是文件名：写什么路径不重要，平台一律把清单
-`entry.styles` / `entry.scripts` 里列出的全部文件按顺序拼接后填进去。这样
-主题想把样式拆成三份、脚本拆成四份都只需要改清单，不用动 HTML。
-
-这里按「锚点存在且唯一」做字符串替换（indexOf + 切片），不用 replace()：
-payload 是 JSON，里面会出现替换模式字符，正则替换会吃它们 —— 仓库里已经因为
-这件事踩过一次坑。所以这里一律切片拼接。
-
-单文件版与网页版的唯一差别
--------------------------
-网页版 manifest.json 走 XHR；单文件版内联成 window.__REPORT_TEMPLATE__，并把
-__REPORT_BOOT_MANUAL__ 设为 true。舞台自身没有自动 boot 逻辑，开演由主题自己的
-app.js 检查该标志后调 QQ_STAGE.start() 完成 —— 单文件版与网页版走的都是这一步。
-"""
+"""Assemble the HTML document used by report previews and site packaging."""
 
 from __future__ import annotations
 
@@ -56,11 +20,6 @@ TEMPLATES_DIRNAME = "templates"
 #: 样式/脚本文件名由清单的 entry 声明，见 resolve_entry()。
 MANIFEST_NAME = "manifest.json"
 SHARED_DIRNAME = "_shared"
-
-#: 清单里 entry 没写时用的缺省值。老主题照着这三个名字放文件就能跑。
-DEFAULT_DOCUMENT = "index.html"
-DEFAULT_STYLES = ("style.css",)
-DEFAULT_SCRIPTS = ("renderers.js",)
 
 #: HTML 里必须原样出现的四个锚点。前三个是位置标记（填什么由平台决定），
 #: 后两个里 STYLE_ANCHOR / APP_ANCHOR 是**槽位**：主题写哪个文件都行，
@@ -132,36 +91,21 @@ def template_dir(template_id: object, root: Optional[Path] = None) -> Path:
 
 
 def resolve_entry(base: Path, manifest: Mapping[str, Any]) -> Tuple[Path, List[Path], List[Path]]:
-    """按清单的 entry 解析出（入口 HTML, 样式文件们, 脚本文件们）。
-
-    entry 缺省时退回 index.html / style.css / renderers.js —— 老主题照那三个
-    名字放文件就能直接跑，不用为了新契约改清单。
-
-    **声明即生效**：写进 entry.styles 的每一份都会按顺序拼接后填进样式槽，
-    entry.scripts 同理填进脚本槽。不读某个字段却让校验器强制它存在，是这份
-    契约之前最大的谎（作者照标准拆文件，成品里却只有第一个文件生效）。
-    """
-
+    """Resolve the declared document and its ordered styles and scripts."""
     entry = manifest.get("entry")
-    entry = entry if isinstance(entry, Mapping) else {}
-
+    if not isinstance(entry, Mapping):
+        raise TemplateError("主题必须声明 entry")
     document = entry.get("document")
-    document = document.strip() if isinstance(document, str) else ""
-    html_path = _safe_member(base, document or DEFAULT_DOCUMENT, "entry.document")
+    if not isinstance(document, str) or not document.strip():
+        raise TemplateError("entry.document 必须是包内文档路径")
 
-    def files(key: str, defaults: Tuple[str, ...]) -> List[Path]:
+    def files(key: str) -> List[Path]:
         raw = entry.get(key)
-        if raw is None:
-            names = list(defaults)
-        elif isinstance(raw, list):
-            names = [str(item).strip() for item in raw if str(item).strip()]
-        elif isinstance(raw, str):
-            raise TemplateError("entry.%s 必须是数组（写 [\"%s\"]），现在是字符串" % (key, raw))
-        else:
-            raise TemplateError("entry.%s 必须是数组，现在是 %s" % (key, type(raw).__name__))
-        return [_safe_member(base, name, "entry.%s" % key) for name in names]
+        if not isinstance(raw, list) or any(not isinstance(item, str) or not item.strip() for item in raw):
+            raise TemplateError("entry.%s 必须是文件路径数组" % key)
+        return [_safe_member(base, item.strip(), "entry.%s" % key) for item in raw]
 
-    return html_path, files("styles", DEFAULT_STYLES), files("scripts", DEFAULT_SCRIPTS)
+    return _safe_member(base, document.strip(), "entry.document"), files("styles"), files("scripts")
 
 
 def _safe_member(base: Path, path: object, what: str) -> Path:
@@ -282,6 +226,7 @@ def _module_row(module_id: str, spec: Any) -> Dict[str, Any]:
             if isinstance(value, Mapping)
         },
         "data": {str(key): value for key, value in data.items()},
+        "dataControls": list(spec.get("dataControls", [])),
     }
 
 
@@ -311,7 +256,17 @@ def _group_row(group_id: str, spec: Any) -> Dict[str, Any]:
     }
 
 
-def _facade(template_id: str, manifest: Mapping[str, Any]) -> Dict[str, Any]:
+def template_preview(base: Path) -> Path | None:
+    """Resolve the template picker's local cover image."""
+
+    try:
+        path = _safe_member(base, "preview.webp", "模板预览")
+        return path if path.is_file() else None
+    except (TemplateError, OSError):
+        return None
+
+
+def _facade(base: Path, manifest: Mapping[str, Any]) -> Dict[str, Any]:
     """一份主题的门面字段。列表与详情共用，免得两处漂。"""
 
     modules = manifest.get("modules")
@@ -321,8 +276,8 @@ def _facade(template_id: str, manifest: Mapping[str, Any]) -> Dict[str, Any]:
     groups = manifest.get("groups")
     groups = groups if isinstance(groups, Mapping) else {}
     row: Dict[str, Any] = {
-        "id": template_id,
-        "name": str(manifest.get("name") or template_id),
+        "id": base.name,
+        "name": str(manifest.get("name") or base.name),
         #: 是不是默认主题。前端拿它把「内置」那一个标出来，缺省 False。
         "default": bool(manifest.get("default")),
         "tagline": str(manifest.get("tagline") or ""),
@@ -330,6 +285,7 @@ def _facade(template_id: str, manifest: Mapping[str, Any]) -> Dict[str, Any]:
         "modules": len(modules),
         "slotModules": len(slot_modules),
         "groups": len(groups),
+        "hasPreview": template_preview(base) is not None,
     }
     row.update(_theme_colors(manifest))
     return row
@@ -370,7 +326,7 @@ def list_templates(root: Optional[Path] = None) -> List[Dict[str, Any]]:
                 continue
         except (TemplateError, OSError):
             continue
-        rows.append(_facade(entry.name, manifest))
+        rows.append(_facade(entry, manifest))
     #: 默认主题排第一，其余按目录名。reverse=True 是为了让 True 排在 False 前面：
     #: 这里用同一趟排序，不先分桶再拼 —— 两趟拼会丢掉同档内的名字序。
     rows.sort(key=lambda row: (not row.get("default"), str(row.get("id") or "")))
@@ -387,7 +343,7 @@ def template_detail(template_id: object, root: Optional[Path] = None) -> Dict[st
 
     base = template_dir(template_id, root)
     manifest = read_manifest(base)
-    row = _facade(str(template_id), manifest)
+    row = _facade(base, manifest)
 
     modules = manifest.get("modules")
     modules = modules if isinstance(modules, Mapping) else {}

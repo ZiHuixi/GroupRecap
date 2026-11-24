@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from app.infra import analysis_store
 from app.server import create_app
 from app.measure.analysis import AnalysisSession
-from app.declare.registry import ITEMS_BY_ID, PERSON_OUTPUTS
+from app.declare.registry import ITEMS_BY_ID
 from tests._helpers import site_scripts, leaderboard_fixture, write_export, confirm_text_review
 
 
@@ -52,19 +52,6 @@ def test_upload_reanalysis_and_read_views(tmp_path):
         assert "main" in view.json()["blocks"]["msg.count"]
         assert "personal" in view.json()["blocks"]["meme.hot"]
         pid = first["roster"][0]["pid"]
-        person = client.get(f"/api/analysis/{first_id}/members/{pid}")
-        assert person.status_code == 200
-        person_view = person.json()
-        assert "main" in person_view["cells"]["msg.count"]
-        assert len(person_view["items"]) == len(PERSON_OUTPUTS)
-        assert person_view["items"][0]["itemId"] == "time.rhythm"
-        assert all({"itemId", "outputId", "domainName", "sort", "minN"} <= set(row)
-                   for row in person_view["items"])
-        assert len(person_view["shape"]["hour"]) == 24
-        assert len(person_view["shape"]["week"]) == 7
-        assert person_view["groupItems"]
-        assert person_view["group"]["people"] == len(first["roster"])
-        assert person_view["rankings"]["msg.count"]["main"]["rank"] >= 1
         roster = client.get(f"/api/analysis/{first_id}/roster").json()
         assert roster["addressing"] == first["addressing"]
         assert roster["group"]["analyzedMessages"] == first["group"]["analyzedMessages"]
@@ -76,7 +63,7 @@ def test_upload_reanalysis_and_read_views(tmp_path):
         scenes = client.get(f"/api/analysis/{first_id}/scene").json()
         assert scenes["scenes"] and "version" not in scenes
         assert all("modules" in scene and "sectionIndex" in scene for scene in scenes["scenes"])
-        html = client.get(f"/api/analysis/{first_id}/html")
+        html = client.post(f"/api/analysis/{first_id}/html", json={})
         assert html.status_code == 200
         assert "__REPORT_DATA__" in html.text and "__REPORT_LAYOUT__" in html.text
         preview = client.post(f"/api/analysis/{first_id}/html", json={
@@ -101,7 +88,7 @@ def test_upload_reanalysis_and_read_views(tmp_path):
         scoped = selected.json()
         assert scoped["group"]["analyzedMessages"] < first["group"]["analyzedMessages"]
         assert pid not in {member["pid"] for member in scoped["roster"]}
-        assert client.get(f'/api/analysis/{scoped["analysisId"]}/members/{pid}').status_code == 404
+        assert client.get(f'/api/analysis/{scoped["analysisId"]}/preview-reader/{pid}').status_code == 404
         assert client.get(f"/api/analysis/{first_id}").json() == before
         assert pid not in scoped["measures"]["msg.count"]["main"]["rows"]
         assert scoped["params"] == first["params"]
@@ -188,7 +175,7 @@ def test_privacy_is_published_before_return_and_survives_reanalysis(tmp_path, mo
         assert again.json()["roster"] == filtered.json()["roster"]
         assert again.json()["group"] == filtered.json()["group"]
         assert client.get(f"/api/analysis/{first_id}").json() == first
-        html = client.get(f"/api/analysis/{first_id}/html")
+        html = client.post(f"/api/analysis/{first_id}/html", json={})
         assert html.status_code == 200
         assert '"key":"10003"' not in html.text
         # A copied shareable artifact cannot silently replace the omitted
@@ -256,7 +243,7 @@ def test_editor_preview_finalize_and_exports_do_not_write_derived_facts(tmp_path
         confirm_text_review(client, analysis_id)
         response = client.post(f"/api/analysis/{analysis_id}/exports", json={})
         assert response.status_code == 200, response.text
-        html = client.get(f"/api/analysis/{analysis_id}/html")
+        html = client.post(f"/api/analysis/{analysis_id}/html", json={})
         assert html.status_code == 200 and "__REPORT_LAYOUT__" in html.text
         embedded_layout = json.loads(re.search(r"window\.__REPORT_LAYOUT__ = (.*?);\n", html.text).group(1))
         assert len(embedded_layout["scenes"]) == 1
@@ -266,11 +253,6 @@ def test_editor_preview_finalize_and_exports_do_not_write_derived_facts(tmp_path
         assert all(row["exists"] and row["format"] == "site" for row in exports)
         assert all(row["contentHash"] == "sha256:" + hashlib.sha256(Path(row["path"]).read_bytes()).hexdigest()
                    for row in exports)
-        png = client.post(f"/api/analysis/{analysis_id}/exports/png", content=b"\x89PNG\r\n\x1a\nfixture",
-                          headers={"Content-Type": "image/png"})
-        assert png.status_code == 200, png.text
-        assert png.json()["format"] == "png" and png.json()["origin"] == "client"
-        assert len(client.get(f"/api/analysis/{analysis_id}/exports").json()["exports"]) == 2
         assert (root / "analyses" / (analysis_id + ".json")).read_bytes() == original
         assert not list((root / "reports").glob("*.json"))
         assert not list((root / "candidates").rglob("*.json"))
@@ -300,7 +282,7 @@ def test_avatar_resources_follow_privacy_reanalysis_export_and_retention(tmp_pat
         snapshot = response.json()
         analysis_id = snapshot["analysisId"]
         resources = {row.get("avatarRef") for row in snapshot["roster"]} - {None}
-        html = client.get(f"/api/analysis/{analysis_id}/html")
+        html = client.post(f"/api/analysis/{analysis_id}/html", json={})
         assert html.status_code == 200
         if mode == "public":
             assert not resources and "data:image/webp;base64," not in html.text
@@ -361,6 +343,15 @@ def test_background_upload_progress_history_and_restart(tmp_path):
         stream = client.get(f"/api/analysis/{analysis_id}/events")
         assert stream.status_code == 200 and stream.text.count("event: done\n") == 1
         assert "event: progress" in stream.text and "traceback" not in stream.text
+        assert "正在准备文字审核材料" in stream.text and "正在保存报告" in stream.text
+        events = [json.loads(data) for data in re.findall(r"event: progress\ndata: (.+)", stream.text)]
+        positions = [event['progress'] for event in events]
+        assert positions == sorted(positions) and positions[-1] < 1
+        assert any(event['stage'] == 'measure' and 'remainingRange' in event for event in events)
+        for event in (row for row in events if row['stage'] == 'publish'):
+            interval = event['remainingRange']
+            assert 0 < interval['minSeconds'] <= event['remainingSeconds'] <= interval['maxSeconds']
+        assert client.get('/api/analysis/jobs').json() == {'jobs': []}
         assert client.post(f"/api/analysis/{analysis_id}/cancel").json()["done"]
         # Existing readers project the same facts in memory. No sidecars are
         assert client.get(f"/api/report/{analysis_id}").status_code == 404
@@ -384,6 +375,9 @@ def test_cancelling_job_publishes_no_partial_snapshot(tmp_path, monkeypatch):
         assert response.status_code == 200
         analysis_id = response.json()["analysisId"]
         try:
+            [queued] = client.get('/api/analysis/jobs').json()['jobs']
+            assert queued['analysisId'] == analysis_id and queued['source'] == 'import'
+            assert queued['stage'] == 'queued' and queued['elapsedSeconds'] == 0
             assert client.post(f"/api/analysis/{analysis_id}/cancel").json()["cancelling"]
         finally:
             app.state.analysis_supervisor.semaphore.release()
@@ -459,32 +453,15 @@ def test_deleting_parent_during_reanalysis_is_blocked_until_worker_finishes(tmp_
         assert client.delete(f'/api/analysis/{child}').json()['removed']
 
 
-def test_member_addressing_uses_one_personal_contract_and_local_dictionary_seeds_new_analysis(tmp_path):
+def test_local_dictionary_seeds_new_analysis(tmp_path):
     source = tmp_path / "source"
     source.mkdir()
     raw = write_export(source, leaderboard_fixture()).read_bytes()
     with TestClient(create_app(str(tmp_path / "data"))) as client:
         first = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)}).json()
         analysis_id = first["analysisId"]
-        member = first["roster"][0]
-        for mode in ("uin", "key", "hmac"):
-            assert client.post("/api/settings/member-addressing", json={"addressing": mode}).status_code == 200
-            listing = client.get(f"/api/analysis/{analysis_id}/members").json()
-            assert listing["addressing"] == mode
-            assert len(listing["members"]) == len(first["roster"])
-            target = next(row for row in listing["members"] if row["name"] == member["name"])
-            card = client.get(f'/api/analysis/{analysis_id}/members/{target["address"]}')
-            assert card.status_code == 200, card.text
-            view = card.json()
-            assert view["person"]["pid"] == target["pid"] and len(view["items"]) == len(PERSON_OUTPUTS)
-            assert view["cells"]["msg.count"]["main"]["v"] == member["messages"]
-            lookup = client.post(f"/api/analysis/{analysis_id}/members/lookup", json={"uin": member["address"]})
-            assert lookup.status_code == (400 if mode == "key" else 200)
-            if mode == "hmac":
-                assert view["cells"]["person.avatar"]["main"]["state"] == "not_applicable"
-                assert lookup.json()["person"]["pid"] == target["pid"]
         word = "测试词典专用短语"
-        assert client.post(f"/api/analysis/{analysis_id}/words/merge", json={"word": word}).status_code == 200
+        assert client.post(f"/api/analysis/{analysis_id}/text-review/remember-word", json={"word": word}).status_code == 200
         second = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)}).json()
         assert word in second["params"]["word.cloud"]["analyze.extra_words"]
         assert client.get(f"/api/analysis/{analysis_id}").json() == first

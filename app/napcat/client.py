@@ -11,6 +11,14 @@ class ConnectionError(ValueError):
     pass
 
 
+class BridgeBusy(ConnectionError):
+    pass
+
+
+class LoginRequired(ConnectionError):
+    pass
+
+
 class AccountChanged(ValueError):
     pass
 
@@ -44,13 +52,19 @@ class Client:
                 result = json.loads(data)
                 if result.get('error') == 'account_changed':
                     raise AccountChanged('登录账号已更换，停止任务以保护原账号缓存')
-                if response.status_code == 409 or result.get('error') == 'offline':
-                    raise ConnectionError('QQ 未登录或上一次查询仍在处理，稍后续传')
+                if response.status_code == 409:
+                    raise BridgeBusy('上一次 NapCat 查询仍在处理')
+                if result.get('error') == 'offline':
+                    raise LoginRequired('QQ 已断线，请在 QQ 窗口登录或完成验证后续传')
+                if response.status_code == 403:
+                    raise AccountChanged('NapCat 本机连接凭证未通过校验，请检查连接后续传')
                 if response.status_code == 413:
                     raise NativeError('消息页过大，请缩小页面后重试')
                 if response.status_code != 200:
                     raise NativeError('NapCat 查询未成功，已保留断点')
                 return result
+        except httpx.TimeoutException:
+            raise ConnectionError('NapCat 本机连接超时，正在检查旧查询状态') from None
         except (OSError, KeyError, json.JSONDecodeError, httpx.HTTPError):
             raise ConnectionError('NapCat 尚未连接，请检查运行状态并登录 QQ') from None
 

@@ -2,7 +2,6 @@
 from collections import defaultdict
 import hashlib
 
-from ..view.expression_families import legacy_family_owners
 from ..view.text_review_context import _accepted_expressions, _ExpressionCoverage, settings_json
 
 
@@ -11,10 +10,8 @@ class ReviewPlan:
         self.variants = defaultdict(set)
         self.long_sources = {}
         self.bodies = {}
-        self.legacy_members = set()
         self.numeric = None
         self.snapshot = snapshot
-        owners = legacy_family_owners(snapshot)
         sources = {'A1', 'A2', 'shared', 'family'}
 
         def spellings(row):
@@ -24,7 +21,7 @@ class ReviewPlan:
         for item, outputs in snapshot.get('measures', {}).items():
             if not item.startswith('meme.'):
                 continue
-            for output, measure in outputs.items():
+            for measure in outputs.values():
                 rows = [dict(cell.get('x') or {}, _key=key) for key, cell in measure.get('rows', {}).items()]
                 facts = measure.get('facts', {})
                 pools = [*facts.get('allCandidates', ()), *facts.get('suppressedCandidates', ())]
@@ -33,12 +30,8 @@ class ReviewPlan:
                     self.variants[name].update(spellings(row))
                 for family in facts.get('families', ()):
                     terms = {v['text'] for v in family.get('members', ()) if isinstance(v.get('text'), str)}
-                    owner = owners.get((item, output, family.get('id', '')))
-                    for name in (family.get('candidateText'), owner):
-                        if name is not None:
-                            self.variants[name].update(terms)
-                    if owner is not None:
-                        self.legacy_members.update(terms)
+                    if owner := family.get('candidateText'):
+                        self.variants[owner].update(terms)
 
         # Scope priority is hot before stats, rows before candidate pools.
         for item in ('meme.hot', 'meme.stats'):

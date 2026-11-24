@@ -12,6 +12,7 @@ import shutil
 import tempfile
 import zipfile
 import threading
+import sqlite3
 from functools import lru_cache
 from copy import deepcopy
 from datetime import datetime
@@ -42,7 +43,7 @@ from ..compose.expand import expand
 from ..compose.manifest import LayoutError
 from ..deliver import html as template_files
 from ..deliver.analysis import render_analysis
-from ..deliver.site import site_archive, budget
+from ..deliver.site import site_archive
 from ..deliver.assets import load_avatars
 from ..declare.avatars import remote_avatar
 from ..deliver.exports import write_export
@@ -151,27 +152,22 @@ def _review_load(request, analysis_id):
     try:
         _,revision = _revision(request,analysis_id)
         header = request.app.state.db.get_review_header(analysis_id,revision)
-        if header is not None:
+        if header is not None and header['provenance'].get('localEvidence'):
             return header
     except (FileNotFoundError,ValueError):
         pass
     snapshot = _load(request,analysis_id)
-    if snapshot['provenance'].get('localEvidence'):
-        header = _review_header(snapshot)
-        request.app.state.db.save_review_header(analysis_id,_revision(request,analysis_id)[1],header)
-        return header
-    return snapshot
+    if not snapshot['provenance'].get('localEvidence'):
+        raise HTTPException(409, '这份报告缺少当前版本的文字审计数据，请重新分析')
+    header = _review_header(snapshot)
+    request.app.state.db.save_review_header(analysis_id,_revision(request,analysis_id)[1],header)
+    return header
 
 
 def _review_header(snapshot):
     from ..view.text_review import review_token
     header = {key:snapshot[key] for key in ('analysisId','provenance','params','group','roster','privacy')}
     return dict(header,_reviewToken=review_token(snapshot))
-
-
-def _review_token(snapshot):
-    from ..view.text_review import review_token
-    return snapshot['_reviewToken'] if '_reviewToken' in snapshot else review_token(snapshot)
 
 
 def _session(request, snapshot, settings_changes=None):
@@ -271,11 +267,17 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
     if session.engine.errors:
         raise RuntimeError('Analysis contains failed computations: '+','.join(session.engine.errors))
     reference = session.export.meta.raw.get('dataset')
+    report_progress = getattr(progress, 'publish', None)
     if reference:
         snapshot['provenance']['dataset'] = reference
         from ..corpus.review_build import build_review
+        if report_progress:
+            report_progress('review')
         with span('pipeline', 'review.build'):
-            build_review(snapshot,session.export,session.identity,should_stop=should_stop)
+            build_review(snapshot,session.export,session.identity,should_stop=should_stop,
+                         progress=(lambda event: report_progress(**event)) if report_progress else None)
+    if report_progress:
+        report_progress('privacy')
     policy = policy or PrivacyPolicy.from_mode("private")
     if not policy.hides("avatar") and "avatar" not in (previous or {}).get("privacy", {}).get("hide", []):
         if previous is not None:
@@ -306,6 +308,8 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
     if reference:
         from ..corpus.evidence import EvidenceStore
         from ..corpus.report_evidence import publish_projection
+        if report_progress:
+            report_progress('review_index')
         with span('pipeline', 'review.project'):
             publish_projection(EvidenceStore(session.preprocessing.messages({},{}).kept,session.preprocessing.input_settings),snapshot,published)
     with span('pipeline', 'report.validate'):
@@ -322,6 +326,8 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
     if config:
         request.app.state.db.save_analysis_config(analysis_id, config)
     target = None
+    if report_progress:
+        report_progress('save')
     try:
         if should_stop and should_stop():
             raise InterruptedError("Analysis cancelled")
@@ -497,6 +503,11 @@ def list_analyses(request: Request, limit: int = Query(50, ge=1, le=500)):
         except (OSError, ValueError):
             continue
     return {"analyses": sorted(rows, key=lambda row: row["createdAt"], reverse=True)[:limit]}
+
+
+@router.get('/jobs')
+def active_analysis_jobs(request: Request):
+    return {'jobs':request.app.state.analysis_supervisor.active_jobs()}
 
 
 @router.get("/{analysis_id}/status")
@@ -678,12 +689,6 @@ def preview_scene(request: Request, analysis_id: str, body: dict = Body(...)):
                   scope=body.get("scope", "group"), member=body.get("member"))[2])
 
 
-@router.get("/{analysis_id}/html")
-def get_html(request: Request, analysis_id: str, template: str | None = None, privacy_mode: str | None = None):
-    snapshot, manifest, layout = _scene(request, analysis_id, template, privacy={"mode": privacy_mode} if privacy_mode else None)
-    return _html_with_assets(request, snapshot, manifest, layout)
-
-
 @router.post("/{analysis_id}/html")
 def preview_html(request: Request, analysis_id: str, body: dict = Body(...)):
     snapshot, manifest, layout = _scene(request, analysis_id, body.get("template"), body.get("plan", _UNSET_PLAN), body.get("privacy"),
@@ -756,8 +761,15 @@ def preview_raster_avatars(request: Request, analysis_id: str, template: str):
 def _html_with_assets(request, snapshot, manifest, layout, *, full_plan=_UNSET_PLAN):
     from .media import render_bundle
     try:
-        return HTMLResponse(render_analysis(snapshot, layout, avatars=inline_avatars(request, snapshot),
-                                            media=render_bundle(request, snapshot, manifest, layout, full_plan=full_plan)))
+        usage = {}
+        document = render_analysis(snapshot, layout, avatars=inline_avatars(request, snapshot),
+                                   media=render_bundle(request, snapshot, manifest, layout, full_plan=full_plan),
+                                   preview_usage=usage)
+        return HTMLResponse(document, headers={
+            "X-Report-Copy": "1" if usage["copy"] else "0",
+            "X-Report-Media": str(usage["media"]),
+            "X-Report-Media-Selected": str(usage["media_selected"]),
+        })
     except (template_files.TemplateError, LayoutError) as error:
         raise HTTPException(400, str(error)) from None
 
@@ -771,11 +783,8 @@ def get_asset(request: Request, analysis_id: str, resource_id: str):
 @router.post("/{analysis_id}/exports")
 def export_report(request: Request, analysis_id: str, body: dict = Body(...)):
     _require_text_review(request, analysis_id)
-    if set(body) - {"template", "plan", "name", "privacy", "format"}:
+    if set(body) - {"template", "plan", "name", "privacy"}:
         raise HTTPException(400, "导出包含未知选项")
-    export_format = body.get("format", "site")
-    if export_format not in ("site", "html"):
-        raise HTTPException(400, "导出格式必须是 site 或 html")
     privacy = body.get("privacy")
     if privacy is None:
         privacy = export_privacy(request, analysis_id)
@@ -785,21 +794,17 @@ def export_report(request: Request, analysis_id: str, body: dict = Body(...)):
         from .media import render_bundle
         document = render_analysis(snapshot, layout, avatars=inline_avatars(request, snapshot),
                                    media=render_bundle(request, snapshot, manifest, layout))
-        if export_format == "site":
-            data, size_info = site_archive(document)
-        else:
-            data = document.encode("utf-8")
-            size_info = budget({"index.html": data})
+        data, size_info = site_archive(document)
         content_hash = "sha256:" + hashlib.sha256(data).hexdigest()
         render_signature = fingerprint({"analysis": fingerprint(snapshot), "manifest": manifest,
                                         "layout": layout, "contentHash": content_hash})
         export_id = _identity()
         target = write_export(request.app.state.paths.exports, export_id,
-                              body.get("name") or "年度报告", ".zip" if export_format == "site" else ".html", data)
+                              body.get("name") or "年度报告", data)
     except (ValueError, template_files.TemplateError) as error:
         raise HTTPException(400, str(error)) from None
     record = {"exportId": export_id, "analysisId": analysis_id, "template": layout["theme"],
-              "format": export_format, "path": str(target), "name": target.name, "bytes": len(data), "site": size_info,
+              "format": "site", "path": str(target), "name": target.name, "bytes": len(data), "site": size_info,
               "createdAt": datetime.now(timezone(timedelta(hours=8))).isoformat(),
               "privacy": snapshot["privacy"], "contentHash": content_hash, "renderSignature": render_signature}
     try:
@@ -814,27 +819,7 @@ def export_report(request: Request, analysis_id: str, body: dict = Body(...)):
 def list_exports(request: Request, analysis_id: str):
     _load(request, analysis_id)
     return {"analysisId": analysis_id, "exports": [dict(record, exists=Path(record["path"]).is_file())
-             for record in request.app.state.db.list_analysis_exports(analysis_id)]}
-
-
-def save_client_export(request, analysis_id, suffix, data, name):
-    """Record a browser-rendered artifact against its immutable source snapshot."""
-    _require_text_review(request, analysis_id)
-    snapshot = _load(request, analysis_id)
-    export_id = _identity()
-    content_hash = "sha256:" + hashlib.sha256(data).hexdigest()
-    target = write_export(request.app.state.paths.exports, export_id, name, suffix, data)
-    record = {"exportId": export_id, "analysisId": analysis_id, "template": "", "format": suffix.lstrip("."),
-              "path": str(target), "name": target.name, "bytes": len(data), "origin": "client",
-              "createdAt": datetime.now(timezone(timedelta(hours=8))).isoformat(), "privacy": snapshot["privacy"],
-              "contentHash": content_hash, "renderSignature": fingerprint({"analysis": fingerprint(snapshot),
-                                                                            "origin": "client", "contentHash": content_hash})}
-    try:
-        request.app.state.db.save_analysis_export(record)
-    except Exception:
-        target.unlink(missing_ok=True)
-        raise
-    return record
+             for record in request.app.state.db.list_analysis_exports(analysis_id) if record["format"] == "site"]}
 
 
 @router.post("/{analysis_id}/reanalyze")
@@ -925,27 +910,26 @@ async def apply_review_corrections(request: Request, analysis_id: str, body: dic
         raise HTTPException(400, "没有待应用的修正")
     return await reanalyze(request, analysis_id, {"changes": {}, "inputSettings": changes})
 
-@router.post("/{analysis_id}/exports/png")
-async def export_png(request: Request, analysis_id: str, name: str = ""):
-    if request.headers.get("content-type", "").split(";")[0] != "image/png":
-        raise HTTPException(400, "请上传 PNG 图片")
-    data = await request.body()
-    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
-        raise HTTPException(400, "不是有效的 PNG 图片")
-    record = save_client_export(request, analysis_id, ".png", data, name or "年度报告")
-    return dict(record, dir=str(Path(record["path"]).parent), suffix=".png")
-
-@router.post("/{analysis_id}/words/merge")
-def merge_words(request: Request, analysis_id: str, body: dict = Body(...)):
+@router.post("/{analysis_id}/text-review/remember-word")
+def remember_word(request: Request, analysis_id: str, body: dict = Body(...)):
     snapshot = _load(request, analysis_id)
-    word = str(body.get("word") or "").strip()
-    if not word:
-        raise HTTPException(400, "word 不能为空")
-    weight = body.get("weight", 1000)
-    if type(weight) is not int:
-        raise HTTPException(400, "weight 必须是整数")
-    entry_id = request.app.state.db.add_lexicon(word, group_id=snapshot["group"]["id"], kind="word", weight=weight)
-    return {"ok": True, "id": entry_id, "word": word}
+    word = body.get('word')
+    if set(body) != {'word'} or not isinstance(word, str) or not 0 < len(word.strip()) <= 120:
+        raise HTTPException(400, '词语不能为空且最多 120 字')
+    word = word.strip()
+    reference = _dataset_reference(request, snapshot)
+    if not reference:
+        raise HTTPException(409, '找不到这份报告的消息库，请重新分析')
+    from ..corpus.snapshot import open_export
+    try:
+        export = open_export(request.app.state.paths.root / 'napcat', reference)
+    except (OSError, ValueError, sqlite3.Error):
+        raise HTTPException(409, '找不到这份报告的消息库，请重新分析') from None
+    group = export.chat_info.group_id
+    if not group:
+        raise HTTPException(409, '这份报告缺少群号，无法记入群词库')
+    request.app.state.db.add_lexicon(word, group_id=str(group), kind='word')
+    return {'word': word}
 
 
 def _require_text_review(request, analysis_id):
@@ -956,22 +940,23 @@ def _require_text_review(request, analysis_id):
 @router.get("/{analysis_id}/text-review")
 def text_review(request: Request, analysis_id: str, offset: int = 0, limit: int = 200,
                 domain: str = '', q: str = ''):
-    from ..view.text_review import candidates, family_groups
+    from ..corpus.report_evidence import projection
+    from ..corpus.store import corpus_path
     snapshot = _review_load(request, analysis_id)
-    token = _review_token(snapshot)
+    token = snapshot['_reviewToken']
     saved = plan_store.read(request.app.state.paths.root / "text-reviews", analysis_id) or {}
     settings = snapshot["provenance"]["inputSettings"]
     if not 0 <= offset or not 1 <= limit <= 1000 or domain not in ('','word','meme') or len(q)>1000:
         raise HTTPException(400,'审核分页参数无效')
-    if snapshot['provenance'].get('localEvidence'):
-        from ..corpus.report_evidence import projection
-        from ..corpus.store import corpus_path
-        reference = _dataset_reference(request,snapshot)
-        projected = projection(corpus_path(request.app.state.paths.root/'napcat',reference['corpusId']).parent/'evidence.sqlite3',
-            analysis_id,offset=offset,limit=limit,domain=domain,query=q)
-    else:
-        rows = candidates(snapshot)
-        projected = dict(candidates=rows[offset:offset+limit],familyGroups=family_groups(snapshot),total=len(rows),hasMore=offset+limit<len(rows))
+    reference = _dataset_reference(request, snapshot)
+    if not reference:
+        raise HTTPException(409, '找不到这份报告的消息库，请重新分析')
+    evidence_path = corpus_path(request.app.state.paths.root / 'napcat', reference['corpusId']).parent / 'evidence.sqlite3'
+    try:
+        projected = projection(evidence_path, analysis_id, offset=offset, limit=limit, domain=domain, query=q,
+                               load_snapshot=lambda: deepcopy(_load(request, analysis_id)))
+    except (OSError, ValueError, sqlite3.Error):
+        raise HTTPException(409, '找不到这份报告的文字审计数据，请重新分析') from None
     return {"analysisId": analysis_id, "token": token, "confirmed": saved.get("token") == token,
             **projected,
             "excludedWords": settings.get("excludedWords", []),
@@ -1069,7 +1054,7 @@ def preview_text_review(request: Request, analysis_id: str, body: dict = Body(..
     keys = {"excludedWords", "mergedWords", "joinedWords", "splitWords"}
     if set(body) - keys - {"token", "text"}:
         raise HTTPException(400, "未知文字预览设置")
-    if body.get("token") != _review_token(snapshot):
+    if body.get("token") != snapshot['_reviewToken']:
         raise HTTPException(409, "分析结果已变化，请重新检查文字审计")
     text = body.get("text")
     if not isinstance(text, str) or not text.strip() or len(text) > 2000:
@@ -1085,7 +1070,7 @@ def preview_text_review(request: Request, analysis_id: str, body: dict = Body(..
 
 @router.post("/{analysis_id}/text-review/confirm")
 def confirm_text_review(request: Request, analysis_id: str, body: dict = Body(...)):
-    token = _review_token(_review_load(request, analysis_id))
+    token = _review_load(request, analysis_id)['_reviewToken']
     if body.get("token") != token:
         raise HTTPException(409, "分析结果已变化，请重新检查文字审计")
     plan_store.write(request.app.state.paths.root / "text-reviews", analysis_id,
@@ -1095,12 +1080,11 @@ def confirm_text_review(request: Request, analysis_id: str, body: dict = Body(..
 
 @router.post("/{analysis_id}/text-review")
 async def apply_text_review(request: Request, analysis_id: str, body: dict = Body(...)):
-    from ..view.text_review import review_token
-    snapshot = _load(request, analysis_id)
+    snapshot = _review_load(request, analysis_id)
     fields = {"excludedWords", "mergedWords", "joinedWords", "splitWords", "excludedMemes"}
     if set(body) - {"token", *fields}:
         raise HTTPException(400, "未知文字审计设置")
-    if body.get("token") != review_token(snapshot):
+    if body.get("token") != snapshot['_reviewToken']:
         raise HTTPException(409, "分析结果已变化，请重新检查文字审计")
     # A submission from either domain must preserve rules in the other domain.
     settings = {key: body[key] for key in fields if key in body}

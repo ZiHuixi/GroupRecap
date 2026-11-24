@@ -196,7 +196,7 @@ class Engine:
                 else:
                     from .progress import DETAIL
                     detail = getattr(progress, 'detail', None)
-                    token = DETAIL.set((lambda message: detail(key, index, len(wanted), message)) if detail else None)
+                    token = DETAIL.set((lambda message, measurement: detail(key, index, len(wanted), message, measurement)) if detail else None)
                     try:
                         sources = self.graph.materialize(item.sources, params[key], signatures)
                     finally:

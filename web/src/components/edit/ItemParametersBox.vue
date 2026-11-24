@@ -157,7 +157,7 @@ defineExpose({ expand })
         <ParamPanel :groups="filterGroups" :values="filters" :defaults="settings.inputSettings.filters" :disabled="busy || disabled" reset-label="撤销筛选改动" baseline-label="当前分析" @update:values="updateFilters" @reset-group="undoFilters" />
       </details>
       <p v-if="error" class="item-error" role="alert">{{ error }}</p>
-      <p v-if="created" class="tiny"><a :href="'#/select/' + encodeURIComponent(created)">新分析已生成，点击打开</a></p>
+      <p v-if="created" class="tiny"><RouterLink :to="{ name: 'candidates', params: { id: created } }">打开新分析的候选</RouterLink></p>
       <div class="actions"><button class="btn btn-sm btn-ghost" :disabled="busy || disabled" @click="undoAll">撤销全部改动</button><button v-if="!createMode" class="btn btn-sm btn-primary" :disabled="busy || disabled || !dirty.length" @click="run">{{ busy ? '正在重新分析…' : '应用改动并生成新分析' }}</button></div>
     </div>
   </details>
@@ -168,7 +168,7 @@ defineExpose({ expand })
 summary { cursor: pointer; padding: 14px; display: flex; gap: 16px; align-items: center; }
 .item-body { display: grid; gap: 14px; padding: 0 14px 14px; }
 .item-select { display: flex; align-items: center; gap: 12px; }
-select, input { border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: inherit; padding: 7px; }
+select, input { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); color: inherit; padding: 7px; }
 select { min-width: 180px; max-width: 100%; }
 .report-scope { border-top: 1px solid var(--border); }
 .date-fields, .actions { display: flex; gap: 12px; flex-wrap: wrap; }

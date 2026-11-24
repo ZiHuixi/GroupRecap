@@ -1,10 +1,11 @@
 // templates: HTTP resource functions and their response readers.
 import type { LayoutInstance, LayoutResult, LayoutScene, MotionSpec, Plan, PlanOps, PrimCapability, ThemeCatalog, ThemeGroup, ThemeModule, ThemeOption, ThemeSlotModule } from '../types'
+import type { Privacy } from '../types/analysis'
 import { API_BASE, ApiError, asList, asMap, readError } from './http'
 
-/* ------------------------------------------------------- 主题（单文件 HTML 报告） */
+/* ------------------------------------------------------- 模板与报告预览 */
 // 一个主题就是 templates/<id>/ 下的四件文件（manifest.json / index.html / style.css /
-// app.js），由后端拼成单文件 HTML（app/deliver/html.py）：样式、共享层、数据、
+// app.js），由后端生成预览文档（app/deliver/html.py）：样式、共享层、数据、
 // 解析好的版式全部内联，可以拷走后 file:// 直开。
 //
 // 「主题说了算」的落点是 app/compose/expand.py：它把 manifest 的默认版式与用户的 plan
@@ -25,6 +26,7 @@ export interface TemplateInfo {
   groups?: number
   accent?: string
   accent2?: string
+  previewUrl?: string
 }
 
 export interface TemplateListResult {
@@ -45,8 +47,9 @@ function readStrings(raw: unknown): string[] {
 }
 
 function readFacade(x: Record<string, unknown>): TemplateInfo {
+  const id = String(x.id ?? '')
   return {
-    id: String(x.id ?? ''),
+    id,
     name: String(x.name ?? x.id ?? '未命名主题'),
     tagline: String(x.tagline ?? ''),
     scenes: Number(x.scenes) || 0,
@@ -54,7 +57,8 @@ function readFacade(x: Record<string, unknown>): TemplateInfo {
     slotModules: Number(x.slotModules) || 0,
     groups: Number(x.groups) || 0,
     accent: String(x.accent ?? ''),
-    accent2: String(x.accent2 ?? '')
+    accent2: String(x.accent2 ?? ''),
+    previewUrl: x.hasPreview === true ? `${API_BASE}/templates/${encodeURIComponent(id)}/preview` : undefined
   }
 }
 
@@ -136,6 +140,8 @@ function readCatalog(raw: unknown): ThemeCatalog {
           Object.entries(m.inputs as Record<string, unknown>).map(([key, value]) => [key, String(value)])
         ) : {},
         accepts: readStrings(m.accepts),
+        dataControls: readStrings(m.dataControls).filter((key): key is NonNullable<ThemeModule['dataControls']>[number] =>
+          ['unit', 'note', 'limit', 'drop', 'rename'].includes(key)),
         options: readOptions(m.options),
         data: (m.data && typeof m.data === 'object' ? m.data : undefined) as ThemeModule['data']
       })
@@ -199,6 +205,32 @@ export async function fetchTemplateDetail(id: string): Promise<TemplateDetail> {
     data.template && typeof data.template === 'object' ? data.template : data
   ) as Record<string, unknown>
   return { ...readFacade(row), catalog: readCatalog(row.catalog) }
+}
+
+export interface ReportPreviewUsage {
+  copy: boolean
+  media: number
+  mediaSelected: number
+}
+
+/** Render the share preview and read the usage counts for this version. */
+export async function renderReportHtml(id: string, template: string, plan: Plan, privacy?: Privacy, signal?: AbortSignal) {
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE}/analysis/${encodeURIComponent(id)}/html`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+      body: JSON.stringify({ template, plan, privacy }),
+    })
+  } catch {
+    throw new ApiError('连不上后端服务')
+  }
+  if (!response.ok) throw new ApiError(await readError(response), response.status)
+  const copy = response.headers.get('X-Report-Copy')
+  const media = response.headers.get('X-Report-Media')
+  const mediaSelected = response.headers.get('X-Report-Media-Selected')
+  const usage: ReportPreviewUsage | null = copy === null || media === null || mediaSelected === null
+    ? null : { copy: copy === '1', media: Number(media), mediaSelected: Number(mediaSelected) }
+  return { html: await response.text(), usage }
 }
 
 // A theme document is loaded once per report/member, independently of its Plan.
@@ -342,6 +374,9 @@ function readInstance(raw: any): LayoutInstance {
     prim: String(m.prim ?? ''),
     ops: asMap(m.ops) as PlanOps,
     options: asMap(m.options),
+    optionDefaults: asMap(m.optionDefaults),
+    dataDefaults: asMap(m.dataDefaults) as PlanOps,
+    sourceChoices: readStrings(m.sourceChoices),
     outline: {
       slot: String(ol.slot ?? ''),
       count: Number(ol.count) || 0,

@@ -15,7 +15,7 @@ def _without_copy_drafts(value):
     return value
 
 
-def render_analysis(analysis, layout, *, root=None, avatars=None, preview=False, media=None):
+def render_analysis(analysis, layout, *, root=None, avatars=None, preview=False, media=None, preview_usage=None):
     data = {key: deepcopy(analysis[key]) for key in
             ("analysisId", "group", "roster", "addressing", "privacy") if key in analysis}
     hide = set(analysis.get("privacy", {}).get("hide", []))
@@ -47,6 +47,18 @@ def render_analysis(analysis, layout, *, root=None, avatars=None, preview=False,
         data.pop("personalSceneIds", None)
         data.pop("personalLayout", None)
         data["media"]["personal"] = {}
+    if preview_usage is not None:
+        has_group_copy = any(instance.get("copy", {}).get("texts")
+                             for scene in layout["scenes"] for instance in scene["modules"])
+        personal_ids = {pid: set(ids) for pid, ids in data.get("personalSceneIds", {}).items()}
+        has_personal_copy = any(
+            pid not in personal_ids or scene["id"] in personal_ids[pid]
+            for scene in data.get("personalLayout", {}).get("scenes", [])
+            for instance in scene["modules"] for pid in instance.get("copy", {}).get("texts", {})
+        )
+        preview_usage.update(copy=has_group_copy or has_personal_copy,
+                             media=len(data["media"]["images"]),
+                             media_selected=data["media"]["summary"].get("selected", 0))
     if "personalLayout" in data:
         data["personalLayout"] = _without_copy_drafts(data["personalLayout"])
     published_layout = _without_copy_drafts(layout)

@@ -257,7 +257,7 @@
   }
   function body(instance,kind,parent) {
     var p=instance.payload || {},input=instance.inputs || {},list=rows(p),group=data.group || {};
-    if(kind==='cover') {A(parent,E('p','rc-cover-edition','GROUP CHAT / RECAP'),E('h1','rc-group-name',group.name || '群聊'),E('p','rc-cover-recap','Recap'),E('p','rc-cover-range',(group.selectedRange || group.range || []).join(' — ')));coverFlow(parent);note(parent,'看看这段时间，群里都聊了些什么。');}
+    if(kind==='cover') {A(parent,E('p','rc-cover-edition','GROUP CHAT / RECAP'),E('h1','rc-group-name',group.name || '群聊'),E('p','rc-cover-recap',instance.options.title),E('p','rc-cover-range',(group.selectedRange || group.range || []).join(' — ')));coverFlow(parent);if(instance.options.subtitle)note(parent,instance.options.subtitle);}
     else if(kind==='volume') {var total=rows(p).find(function(r){return r.label==='消息条数';}),members=rows(p).find(function(r){return r.label==='参与人数';});A(parent,E('div','rc-volume',fmt(total?total.value:group.analyzedMessages)),E('p','rc-volume-unit','条消息'));var fact=E('div','rc-volume-facts');[['发言人数',members?members.value:data.roster.filter(function(r){return r.messages>0;}).length],['记录天数',group.selectedDays || group.days]].forEach(function(r){var it=E('div');A(it,E('strong','',fmt(r[1])),E('span','',r[0]));A(fact,it);});A(parent,fact);var faces=E('div','rc-volume-people');data.roster.slice(0,8).forEach(function(r){A(faces,avatar(r.pid,r.name));});A(parent,faces);A(parent,button('更多基础数据 ↗',function(){var d=dialog('基础数据');facts(d,p,8);d.showModal();},'rc-text-button'));}
     else if(kind==='voices')voices(parent,p);
     else if(kind==='stickers')stickerGallery(parent,p,instance.options || {});
@@ -288,23 +288,43 @@
     else if(kind==='faces'){A(parent,E('h3','','QQ 表情'));faceWall(parent,input.faces || (instance.source==='face.top::main'?p:null),3);A(parent,E('h3','','Emoji'));faceWall(parent,input.emoji || (instance.source==='emoji.top::main'?p:null),5);}
     else if(kind==='longreads' || kind==='oldreplies')records(parent,p,kind);
     else if(denseDefinitions[kind])dense(parent,input,kind);
-    else if(kind==='ending'){A(parent,E('p','rc-cover-edition','GROUP CHAT / RECAP'),E('h1','rc-group-name',group.name || '群聊'),E('p','rc-ending-range',(group.selectedRange || group.range || []).join(' — ')),E('strong','rc-ending-total',fmt(group.analyzedMessages)+' 条消息'));var wall=E('div','rc-ending-words');rows(input.cloud).slice(0,6).forEach(function(r){A(wall,E('span','',name(r)));});A(parent,wall);var pics=E('div','rc-ending-pics');rows(input.stickers).filter(function(r){return r.imageUrl || (data.media.images || {})[r.md5 || r.key];}).slice(0,3).forEach(function(r){image(pics,r,'常用表情包');});A(parent,pics);note(parent,'看完了，回群聊两句？');var controls=E('div','rc-tools');A(controls,personalEnabled()?button('看看我的',function(){if(window.STANDARD_PERSONAL)window.STANDARD_PERSONAL.openSelf();}):null,button('回看',function(){stage.goTo(0);}));A(parent,controls);A(parent,button('生成分享海报 ↗',function(){window.QQ_RECAP_POSTER.open(data,stage);},'rc-share-poster'));}
+    else if(kind==='ending'){A(parent,E('p','rc-cover-edition','GROUP CHAT / RECAP'),E('h1','rc-group-name',group.name || '群聊'),E('p','rc-ending-range',(group.selectedRange || group.range || []).join(' — ')),E('strong','rc-ending-total',fmt(group.analyzedMessages)+' 条消息'));var wall=E('div','rc-ending-words');rows(input.cloud).slice(0,6).forEach(function(r){A(wall,E('span','',name(r)));});A(parent,wall);var pics=E('div','rc-ending-pics');rows(input.stickers).filter(function(r){return r.imageUrl || (data.media.images || {})[r.md5 || r.key];}).slice(0,3).forEach(function(r){image(pics,r,'常用表情包');});A(parent,pics);if(instance.options.subtitle)note(parent,instance.options.subtitle);var controls=E('div','rc-tools');A(controls,personalEnabled()?button('看看我的',function(){if(window.STANDARD_PERSONAL)window.STANDARD_PERSONAL.openSelf();}):null,button('回看',function(){stage.goTo(0);}));A(parent,controls);A(parent,button('生成分享海报 ↗',function(){window.QQ_RECAP_POSTER.open(data,stage);},'rc-share-poster'));}
   }
   function render(instance) {
     var kind=instance.module.replace(/^recap-/,''),box=E('article','rc-story rc-page-'+kind),opt=instance.options || {},input=instance.inputs || {};
     box.dataset.mod=instance.module;box.dataset.kind=kind;
-    if(kind!=='cover' && kind!=='ending'){var head=E('header','rc-heading');A(head,E('p','rc-eyebrow',kind.indexOf('details-')===0?'更多数据 / DETAILS':'群聊 / RECAP'),E('h2','',opt.title || '群聊回顾'));if(opt.subtitle && kind!=='voices')A(head,E('p','rc-subtitle',opt.subtitle));if(kind==='voices'){head.querySelector('h2').textContent=opt.title && opt.title!=='群里谁比较能聊'?opt.title:'群里谁\n比较能聊';A(head,E('span','rc-voice-kicker','TOP / 06'));}A(box,head);}
-    var lineTitles={newcomers:'这段时间，\n新来的群友',forward:'聊天记录\n搬运工',inventory:'谁的表情包\n比较多',stickers:'这些图\n都见过吧',cloud:'群里都在\n说什么',repeat:'又说了\n一遍',names:'这些名字\n都见过吗',habits:'不看名字\n认得出来吗',rhythm:'什么时候\n群里最热闹',memes:'群里\n常见的梗',actions:'群里的\n小动作',calendar:'聊天记录里的\n热闹日子',partners:'谁和谁\n聊得比较多',surge:'那天都在\n说这个',numeric:'数字也有\n自己的语境',replies:'你一句\n我一句',lengths:'一句话\n有多长',shared:'这张图\n你也有',links:'聊着聊着\n打开了这些',faces:'一个表情\n就懂了',longreads:'这几条\n有点长',oldreplies:'这句话\n又回来了'};
-    if(lineTitles[kind] && opt.title===((stage.manifest.modules[instance.module].options.title || {}).default))box.querySelector('h2').textContent=lineTitles[kind];
+    var head;
+    if(kind!=='cover' && kind!=='ending'){
+      head=E('header','rc-heading');
+      var eyebrow=kind.indexOf('details-')===0?'更多数据 / DETAILS':'群聊 / RECAP';
+      A(head,E('p','rc-eyebrow',eyebrow),E('h2','',opt.title));
+      if(kind==='voices')A(head,E('span','rc-voice-kicker','TOP / 06'));
+      A(box,head);
+    }
     var content=E('div','rc-content');A(box,content);body(instance,kind,content);
     if(kind==='cover'){var ribbon=E('div','rc-cover-index');A(ribbon,E('span','','MESSAGES / PEOPLE / MEMES'),E('span','',String((data.group.selectedRange || [''])[0]).slice(0,4)));A(box,ribbon);}
     var copy=instance.copy,copyTexts=copy && (copy.texts || {})[''] || {};
-    if(kind==='voices'){var para=E('p','rc-observation rc-voice-copy',copyTexts.observation || opt.subtitle || '消息一条接一条，话筒基本没闲着。');para.dataset.copySlot='observation';box.querySelector('.rc-heading').appendChild(para);}
-    else if(copy){Object.keys(copy.slots || {}).forEach(function(k){if(copyTexts[k]){var para=E('p','rc-observation',copyTexts[k]);para.dataset.copySlot=k;A(box,para);}});}
-    var captions={newcomers:'新的名字，开始出现在这段群聊里。',forward:'把别处的热闹，搬进这个聊天框。',cover:'',stickers:'群聊里的表情，基本靠它们。',cloud:'常见的词，点开还能看见出现次数。',volume:'看看这些消息，是怎么攒出来的。',inventory:'有些人的表情包，是真的换着发。',repeat:'同一句话，怎么就轮到每个人都说了。',names:'头像没换，名字已经见过好几个版本。',habits:'先看用词，再看看是不是你想的那个人。',rhythm:'白天和深夜，各有各的在线名单。',memes:'有些话，打出来就知道在说什么。',actions:'戳一下、拍一下，群里也没闲着。',calendar:'把聊天记录摊开，看见几次突然热闹。',mbti:'把群友放进图里，看看都在哪一边。',partners:'聊着聊着，有几组名字总是一起出现。',surge:'有些词，平时不见，那天刷屏。',numeric:'离开聊天上下文，它就只是个数字。',replies:'一句话发出去，又从谁那里接回来。',lengths:'有人一句到位，有人展开说说。',shared:'同一张图，出现在不同人的消息里。',links:'聊天聊到一半，又打开了别的页面。',faces:'有时候，一个表情就够了。',longreads:'聊天框偶尔也会变成阅读理解。',oldreplies:'消息翻了好几页，这句话又回来了。'};
-    if(kind!=='voices' && kind!=='cover' && kind!=='ending' && kind.indexOf('details-')!==0){
-      box.classList.add('rc-designed');var head=box.querySelector('.rc-heading'),caption=E('p','rc-story-copy',copyTexts.observation || opt.subtitle || captions[kind] || '');caption.dataset.copySlot='observation';A(head,caption);
-      box.querySelectorAll(':scope > .rc-observation').forEach(function(n){n.remove();});
+    var designed=!!head && kind!=='voices' && kind.indexOf('details-')!==0;
+    // A manual page description takes precedence. The theme default can be replaced by generated copy.
+    var subtitleSpec=stage.manifest.modules[instance.module].options?.subtitle;
+    var useCopy=opt.subtitle===subtitleSpec?.default && !!copyTexts.observation;
+    var subtitle=useCopy?copyTexts.observation:opt.subtitle;
+    if(head && subtitle){
+      var cls=kind==='voices'?'rc-observation rc-voice-copy':designed?'rc-story-copy':'rc-subtitle';
+      var para=E('p',cls,subtitle);
+      if(useCopy)para.dataset.copySlot='observation';
+      A(head,para);
+    }
+    if(copy)Object.keys(copy.slots || {}).forEach(function(key){
+      if((designed || kind==='voices') && key==='observation')return;
+      if(copyTexts[key]){
+        var para=E('p','rc-observation',copyTexts[key]);
+        para.dataset.copySlot=key;
+        A(box,para);
+      }
+    });
+    if(designed){
+      box.classList.add('rc-designed');
       var aliases={newcomers:'life.newcomers::people',forward:'social.forward::main',inventory:instance.source,names:instance.source,habits:instance.source,rhythm:input.night?'time.night::main':'',memes:'meme.hot::personal',actions:'social.interactSent::main',calendar:'cmp.stability::main',numeric:'meme.numeric::personal',replies:instance.source,lengths:instance.source,longreads:'msg.flood::main'};
       var personalSource=aliases[kind];if(personalEnabled() && personalSource && ((data.reader||{}).outputs || {})[personalSource]){var band=E('section','rc-reader-band');window.STANDARD_PERSONAL.attach(band,personalSource,{label:kind==='rhythm'?'我的夜间发言':'我的这一项',showName:true,prompt:'找到我，看看我的这一项 ↗',find:findSelf});A(band,button('换个人',findSelf,'rc-self-change'));A(box,band);}
     }

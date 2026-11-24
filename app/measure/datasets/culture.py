@@ -49,6 +49,19 @@ def candidate_data(candidate):
     return data
 
 
+def expression_variants(row, *, text=None):
+    variants = [variant for variant in row.get('variants', ())
+                if isinstance(variant, dict) and isinstance(variant.get('text'), str)]
+    text = text or row.get('text')
+    # The shared-literal miner passes whole-message samples to the reconcilers
+    # as variants. They are only context when the literal covers every body.
+    # Reconciled unions may have members outside the representative's scope.
+    if (row.get('source') == 'shared' and row.get('supportScope') != 'validated_bodies'
+            and text and all(text in variant['text'] for variant in variants)):
+        return []
+    return variants
+
+
 @timed('culture', 'shared_short_aliases')
 def _shared_short_aliases(candidates, short, rows, body_weights=None):
     """Absorb only short forms explained by the same observed shared core.
@@ -384,6 +397,10 @@ class CultureDataset:
             stats['families'] = [{key: value for key, value in family.items() if not key.startswith('_')}
                                  for family in families]
             verdicts = dict(Counter(row.get('verdict', '') for row in candidates))
+            # Reconciliation has already consumed whole-message samples.
+            for row in (*candidates, *suppressed):
+                if row.get('source') == 'shared' and not expression_variants(row):
+                    row.pop('variants', None)
         private = private_short_data(mining) if mode == 'short' else ({}, {}, None, ())
         return cls(
             mode,

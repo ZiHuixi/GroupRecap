@@ -72,7 +72,7 @@ export interface MotionSpec {
 export interface PlanGroup {
   id?: string;
   group?: string;
-  items: PlanNode[];
+  items?: PlanNode[];
   motion?: MotionSpec;
 }
 
@@ -95,6 +95,8 @@ export interface Plan {
 // 前端不自己发明这套集合。
 
 /** 主题声明的一个内容模块。 */
+export type DataControl = 'unit' | 'note' | 'limit' | 'drop' | 'rename'
+
 export interface ThemeModule {
   review?: 'primary' | 'reference';
   scope?: 'group' | 'person';
@@ -108,6 +110,8 @@ export interface ThemeModule {
   accepts: string[];
   /** 自定义选项的声明（七种类型，由主题声明 default + label） */
   options?: Record<string, ThemeOption>;
+  /** 此模块在右栏开放的展示操作 */
+  dataControls?: DataControl[];
   /** 主题给的默认值级操作 */
   data?: PlanOps;
 }
@@ -186,7 +190,10 @@ export interface LayoutInstance {
   /** 已合并的默认值与用户改动 */
   ops: PlanOps;
   options: Record<string, unknown>;
+  optionDefaults?: Record<string, unknown>;
+  dataDefaults?: PlanOps;
   outline: InstanceOutline;
+  sourceChoices?: string[];
   copy?: {
     slots: Record<string, CopySlot>;
     texts: Record<string, Record<string, string>>;

@@ -11,6 +11,16 @@ export interface ProgressEvent {
   cancelled?: boolean
   cancelling?: boolean
   analysisId?: string
+  activeSteps?: string[]
+  elapsedSeconds?: number
+  completedUnits?: number
+  totalUnits?: number
+  stepLabel?: string
+  unitLabel?: string
+  remainingSeconds?: number
+  remainingRange?: { minSeconds: number; maxSeconds: number }
+  estimateAt?: number
+  revision?: number
 }
 
 /** 隐私档：private = 不脱敏（默认）／share／public。生成时生效，不是渲染时打码。 */
@@ -33,26 +43,50 @@ export function streamProgress(
   let lastBeat = Date.now()
   let pollTimer: number | undefined
   let checking = false
+  let firstMissingAt: number | undefined
+  let revision = 0
+
+  const accept = (data: ProgressEvent) => {
+    if (data.revision !== undefined) {
+      if (data.revision < revision) return
+      revision = data.revision
+    }
+    onEvent(data)
+    if (data.done || data.error || data.cancelled) finish()
+  }
+
+  const disconnected = (message: string) => {
+    if (closed) return
+    finish()
+    onError(new Error(message))
+  }
 
   // A delayed or missed SSE terminal frame must not hide a saved result.
   const checkStatus = async () => {
     if (closed || checking) return
     checking = true
     try {
-      const res = await fetch(base + '/status')
+      const res = await fetch(base + '/status', { signal: AbortSignal.timeout(8000) })
       if (closed) return
       if (!res.ok) {
-        if (res.status === 404 && Date.now() - lastBeat > 20000) {
-          finish()
-          onError(new Error('这次分析未保存或已被移除，请从已保存的聊天任务重新分析'))
+        if (res.status === 404) {
+          firstMissingAt ??= Date.now()
+          if (Date.now() - firstMissingAt > 3000 && Date.now() - lastBeat > 3000) {
+            disconnected('未找到本次分析。可返回数据来源重试。')
+          }
+        } else if (Date.now() - lastBeat > 20000) {
+          disconnected('暂时无法读取分析任务。可重新连接查看进度。')
         }
         return
       }
       const data = (await res.json()) as ProgressEvent
       if (closed) return
-      onEvent(data)
-      if (data.done || data.error) finish()
-    } catch { /* Keep the stream and the next status check alive. */ }
+      firstMissingAt = undefined
+      lastBeat = Date.now()
+      accept(data)
+    } catch {
+      if (Date.now() - lastBeat > 20000) disconnected('暂时无法连接本地服务。可重新连接查看进度。')
+    }
     finally { checking = false }
   }
 
@@ -69,8 +103,7 @@ export function streamProgress(
     if (!raw) return
     try {
       const data = JSON.parse(raw) as ProgressEvent
-      onEvent(data)
-      if (data.done || data.error) finish()
+      accept(data)
     } catch {
       onEvent({ message: raw })
     }
@@ -81,6 +114,7 @@ export function streamProgress(
     source.onmessage = (ev) => handle(ev.data)
     source.addEventListener('progress', (ev) => handle((ev as MessageEvent).data))
     source.addEventListener('stage', (ev) => handle((ev as MessageEvent).data))
+    source.addEventListener('interrupted', (ev) => handle((ev as MessageEvent).data))
     source.addEventListener('done', (ev) => {
       if (closed) return
       let payload: ProgressEvent = { done: true, progress: 1 }
@@ -103,7 +137,9 @@ export function streamProgress(
       if (closed) return
       const payload = (ev as MessageEvent).data
       if (payload) {
-        onEvent({ error: String(payload) })
+        let error = String(payload)
+        try { error = JSON.parse(payload).error || error } catch { /* The event may be plain text. */ }
+        onEvent({ error })
         finish()
         return
       }

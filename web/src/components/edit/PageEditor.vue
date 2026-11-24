@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 主题真实预览：默认只显示当前屏，也可连续总览与交互试读。
+// 主题预览：编辑时显示当前屏，试读时可连续翻阅并操作图表。
 // 使用 data-scene / data-mod / data-slot 读取主题几何，点击选中由父级
 // 持久设置面板处理。拖放共用一个接收面，先确定目标，再交父级预览确认。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -18,7 +18,6 @@ const props = defineProps<{
   layout: LayoutResult | null
   selectedScene?: string
   selectedSlot?: number
-  overview?: boolean
   interactive?: boolean
   /** 报告 id —— 预览接口按它找候选包 */
   context?: { scope?: 'group' | 'person'; member?: string }
@@ -35,7 +34,6 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'enlarge'): void
   (e: 'history', direction: 'undo' | 'redo'): void
   /** 打开齿轮面板。slot = -1 表示这一屏的背景模块 */
   (e: 'gear', sceneId: string, slot: number, anchor: { x: number; y: number }): void
@@ -249,14 +247,10 @@ const phoneH = computed(() => {
 const boxW = ref(0)
 const boxH = ref(0)
 
-const phoneScale = computed(() => {
+const displayScale = computed(() => {
   if (!boxW.value || !boxH.value) return 1
-  const byW = (boxW.value - 40) / phoneW.value
-  return Math.max(0.2, Math.min(1, byW))
+  return Math.max(0.35, Math.min(1, boxW.value / phoneW.value, boxH.value / phoneH.value))
 })
-const zoomPercent = ref(100)
-const displayScale = computed(() => phoneScale.value * zoomPercent.value / 100)
-const displayPercent = computed(() => Math.round(displayScale.value * 100))
 
 const canvas = ref<HTMLElement | null>(null)
 
@@ -417,8 +411,7 @@ function resolveHit(doc: Document, x: number, y: number): DropHit | null {
     //: ① 模块上 —— 替换它
     const mod = node?.closest('[data-mod]') as HTMLElement | null
     if (isEl(mod) && scene.contains(mod)) {
-      const slotNode = mod.closest('[data-slot]') as HTMLElement | null
-      const slot = isEl(slotNode) ? Number(slotNode.getAttribute('data-slot')) || 0 : slotOf(scene, mod)
+      const slot = slotOf(scene, mod)
       const rect = mod.getBoundingClientRect()
       return {
         kind: 'slot', index, sceneId, slot, tier,
@@ -431,7 +424,7 @@ function resolveHit(doc: Document, x: number, y: number): DropHit | null {
     //: ② 空槽上 —— 填进去
     const slotEl = node?.closest('[data-slot]') as HTMLElement | null
     if (isEl(slotEl) && scene.contains(slotEl)) {
-      const slot = Number(slotEl.getAttribute('data-slot')) || 0
+      const slot = slotOf(scene, slotEl)
       const rect = slotEl.getBoundingClientRect()
       const child = slotEl.querySelector('[data-mod]')
       return {
@@ -474,13 +467,12 @@ function resolveHit(doc: Document, x: number, y: number): DropHit | null {
 /** 这个元素属于第几槽。-1 = 背景模块。整屏没有槽，屏里那个模块按第 0 个实例算。 */
 function slotOf(scene: HTMLElement, node: HTMLElement): number {
   if (node.hasAttribute('data-bg')) return -1
-  const slotNode = node.closest('[data-slot]')
-  if (isEl(slotNode) && scene.contains(slotNode)) return Number(slotNode.getAttribute('data-slot')) || 0
-  const mods = scene.querySelectorAll('[data-mod]')
-  for (let i = 0; i < mods.length; i += 1) {
-    if (mods[i] === node) return i
+  const slotNode = node.closest<HTMLElement>('[data-slot]')
+  if (slotNode && scene.contains(slotNode)) {
+    const slot = slotNode.dataset.slot
+    return slot && /^\d+$/.test(slot) ? Number(slot) : -1
   }
-  return -1
+  return tierOf(scene) === 'full' && node.hasAttribute('data-mod') ? 0 : -1
 }
 
 /**
@@ -667,7 +659,7 @@ let pendingMove: { x: number; y: number } | null = null
 
 function onFrameMove(event: MouseEvent) {
   //: 拖动时指针事件被接收面接管，这里不参与
-  if (props.dragPayload) return
+  if (props.interactive || props.dragPayload) return
   if (leaveTimer) {
     window.clearTimeout(leaveTimer)
     leaveTimer = 0
@@ -776,28 +768,32 @@ function applySelection(doc: Document) {
   for (const scene of doc.querySelectorAll<HTMLElement>('[data-scene]')) {
     const active = !props.selectedScene || scene.dataset.scene === props.selectedScene
     const wrapper = scene.parentElement?.classList.contains('pe-bleed') ? scene.parentElement : scene
-    wrapper.style.display = props.overview || active ? '' : 'none'
-    scene.querySelectorAll('[data-mod]').forEach((node,index) => node.classList.toggle('pe-selected',active && index === (props.selectedSlot ?? 0) && !props.interactive))
+    wrapper.style.display = props.interactive || active ? '' : 'none'
+    for (const node of scene.querySelectorAll<HTMLElement>('[data-slot], [data-mod]')) {
+      const hollowSlot = node.hasAttribute('data-slot') && !node.querySelector('[data-mod]')
+      const outerModule = node.hasAttribute('data-mod') && !node.parentElement?.closest('[data-mod]')
+      node.classList.toggle('pe-selected', !!(props.selectedSlot !== undefined && active && !props.interactive &&
+        (outerModule || hollowSlot) && slotOf(scene, node) === props.selectedSlot))
+    }
   }
   doc.documentElement.classList.toggle('pe-interactive',!!props.interactive)
-  doc.documentElement.classList.toggle('pe-single',!props.overview)
   invalidateScenes()
-  if (!props.overview) doc.scrollingElement?.scrollTo({top:0,behavior:'instant'})
+  if (!props.interactive) doc.scrollingElement?.scrollTo({top:0,behavior:'instant'})
   doc.defaultView?.dispatchEvent(new Event('resize'))
 }
 function onFrameClick(event: MouseEvent) {
   if (props.interactive) return
   event.preventDefault(); event.stopPropagation()
-  const node = event.target as HTMLElement | null
+  const node = event.target as Element | null
   const scene = node?.closest<HTMLElement>('[data-scene]')
   if (!scene) return
-  const module = node?.closest('[data-mod]')
-  const modules = [...scene.querySelectorAll('[data-mod]')]
-  const slotNode = node?.closest<HTMLElement>('[data-slot]')
-  const slot = slotNode ? Number(slotNode.dataset.slot) : Math.max(0,modules.indexOf(module!))
-  emit('gear',scene.dataset.scene || '',slot,{x:0,y:0})
+  const owner = node?.closest<HTMLElement>('[data-slot], [data-mod]')
+  if (!owner || !scene.contains(owner)) return
+  const slot = slotOf(scene, owner)
+  if (slot >= 0 && scene.dataset.scene) emit('gear',scene.dataset.scene,slot,{x:0,y:0})
 }
 function onFrameKey(event: KeyboardEvent) {
+  if (props.interactive) return
   const target=event.target as HTMLElement|null
   if(target?.closest('input,textarea,select,[contenteditable=true]'))return
   if((event.ctrlKey || event.metaKey) && ['z','y'].includes(event.key.toLowerCase())){
@@ -860,8 +856,8 @@ function onFrameLoad(side: Side) {
     html.pe-dragging [data-mod] { cursor: grabbing; }
     .pe-selected { outline: 2px solid #6c8ac0 !important; outline-offset: -2px; }
     html:not(.pe-interactive) [data-mod] { cursor: pointer; }
-    html.pe-single .pe-bleed { padding: 0; }
-    html.pe-single .pe-bleed::before, html.pe-single .pe-bleed::after { display:none; }
+    html:not(.pe-dragging) .pe-bleed { padding: 0; }
+    html:not(.pe-dragging) .pe-bleed::before, html:not(.pe-dragging) .pe-bleed::after { display:none; }
   `
   doc.head?.append(bleedStyle)
   Array.from(doc.querySelectorAll<HTMLElement>('[data-scene]')).forEach((scene) => {
@@ -875,8 +871,8 @@ function onFrameLoad(side: Side) {
   invalidateScenes()
   const rows = doc.querySelectorAll('[data-scene]')
   if (rows.length) rendered.value = true
-  restorePreviewPosition(doc)
   applySelection(doc)
+  if (props.interactive) restorePreviewPosition(doc)
 
   loadedText[side] = sourceText[side]
   switchFront(side)
@@ -902,12 +898,6 @@ function removeHot(event: MouseEvent) {
   if (!at) return
   event.stopPropagation()
   emit('remove', at.sceneId, at.remove)
-}
-
-function insertAtEnd() {
-  const doc = docOf()
-  const n = doc ? scenesOf(doc).length : 0
-  emit('insert', n, null)
 }
 
 /** 鼠标离开整个区块才收起浮标 —— 移到按钮上时不能收起，否则点不到。 */
@@ -996,11 +986,10 @@ onMounted(() => {
   void renderPreview()
   const el = canvas.value?.parentElement
   if (el) {
-    boxW.value = el.clientWidth
-    boxH.value = el.clientHeight
-    boxWatch = new ResizeObserver(() => {
-      boxW.value = el.clientWidth
-      boxH.value = el.clientHeight
+    boxWatch = new ResizeObserver(([entry]) => {
+      if (!entry) return
+      boxW.value = entry.contentRect.width
+      boxH.value = entry.contentRect.height
       placeHot()
     })
     boxWatch.observe(el)
@@ -1043,10 +1032,12 @@ watch(() => props.dragPayload, (payload) => {
 })
 
 defineExpose({ reload: renderPreview })
-watch(() => [props.selectedScene,props.selectedSlot,props.overview,props.interactive], () => {
+watch(() => [props.selectedScene,props.selectedSlot], () => {
   const doc = docOf(); if (doc) applySelection(doc)
 })
 watch(()=>props.interactive,()=>{
+  hot.value = null
+  seam.value = null
   // Motion/paging listeners are installed at theme boot. Rebuild in either
   // direction so trial reading animates and editing always shows settled pages.
   void renderPreview(true)
@@ -1056,18 +1047,8 @@ watch(()=>props.interactive,()=>{
 <template>
   <section class="pe-stage" @mouseleave="onStageLeave">
     <div class="pe-bar">
-      <span class="pe-bar-title">实时预览</span>
-      <span class="pe-bar-hint">把左边的模块拖到画面上，落点会亮起来并标出位置</span>
-      <span v-if="busy" class="pe-bar-busy">正在画…</span>
-      <label class="pe-zoom">
-        <span>缩放</span>
-        <input v-model.number="zoomPercent" type="range" min="50" max="250" step="5" aria-label="画布缩放" />
-        <output>{{ displayPercent }}%</output>
-      </label>
-      <button class="pe-fit" type="button" title="适应宽度" @click="zoomPercent = 100">适应宽度</button>
-      <button class="pe-fit" type="button" title="按报告原始像素查看，可滚动阅读" @click="zoomPercent = Math.round(100 / phoneScale)">1:1</button>
-      <button class="pe-fit" type="button" @click="emit('enlarge')">放大预览</button>
-      <button class="pe-bar-add" type="button" @click="insertAtEnd">＋ 末尾加一屏</button>
+      <span class="pe-bar-title">{{ interactive ? '报告试读' : '实时预览' }}</span>
+      <span v-if="busy" class="pe-bar-busy" role="status">正在更新…</span>
     </div>
 
     <div class="pe-canvas">
@@ -1099,7 +1080,7 @@ watch(()=>props.interactive,()=>{
         ></iframe>
 
       <!-- 浮标层：默认不吃鼠标事件，只有按钮本体可点，所以预览里的滚动不受影响 -->
-      <div class="pe-veil" :class="{ 'is-dragging': !!dragPayload }">
+      <div v-if="!interactive" class="pe-veil" :class="{ 'is-dragging': !!dragPayload }">
         <!-- 唯一的投放接收面：整块手机框。落点由 resolveHit 算，不再是一屏一个容器。 -->
         <VueDraggable
           v-model="dropEntries"
@@ -1145,7 +1126,7 @@ watch(()=>props.interactive,()=>{
           :style="{ top: hot.top + 'px', left: hot.left + 'px' }"
           @mouseenter="onChipEnter"
         >
-          <button v-if="hotFilled" class="pe-chip" type="button" title="这一处的数据与外观" @click="openGear">⚙</button>
+          <button v-if="hotFilled && hot.slot >= 0" class="pe-chip" type="button" title="模块设置" @click="openGear">⚙</button>
           <button v-if="hot.remove < 0 || hotFilled" class="pe-chip pe-chip-del" type="button" :title="hot.remove < 0 ? '移除这一页' : '移出这个槽内的模块'" @click="removeHot">✕</button>
         </div>
 
@@ -1191,54 +1172,14 @@ watch(()=>props.interactive,()=>{
   gap: 10px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .pe-bar-title {
   font-weight: 600;
   color: var(--fg);
 }
-.pe-bar-hint {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .pe-bar-busy {
-  color: var(--accent);
-}
-.pe-zoom {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-  color: var(--muted);
-  font-size: 11px;
-}
-.pe-zoom input { width: 92px; }
-.pe-zoom output { width: 36px; color: var(--fg); font-variant-numeric: tabular-nums; }
-.pe-fit {
-  flex: none;
-  padding: 3px 7px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 11px;
-  cursor: pointer;
-}
-.pe-bar-add {
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--muted);
-  border-radius: 6px;
-  padding: 3px 8px;
-  font-size: 12px;
-  cursor: pointer;
-}
-.pe-bar-add:hover {
-  border-color: var(--accent);
   color: var(--accent);
 }
 
@@ -1334,7 +1275,7 @@ watch(()=>props.interactive,()=>{
   border-radius: 6px;
   background: var(--accent);
   color: #fff;
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.35;
   pointer-events: none;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
@@ -1388,7 +1329,7 @@ watch(()=>props.interactive,()=>{
   border-radius: 9px;
   background: var(--accent);
   color: #fff;
-  font-size: 11px;
+  font-size: var(--text-xs);
   white-space: nowrap;
 }
 .pe-mask {
