@@ -64,12 +64,13 @@ jobs:
         run: |
           python -m pip install playwright
           python -m playwright install --with-deps chromium
+          GROUPREPORT_TEST_BROWSER=1 python -m pytest tests/test_toolkit_browser.py -q
           for manifest in templates/[!_.]*/manifest.json; do
             for layout in defaultPlan personalPlan; do
               if python -c 'import json,sys; sys.exit(not json.load(open(sys.argv[1], encoding="utf-8")).get(sys.argv[2]))' "$manifest" "$layout"; then
                 scope=group
                 if [ "$layout" = personalPlan ]; then scope=person; fi
-                python tools/theme.py verify "${manifest%/manifest.json}" --editor --scope "$scope"
+                python tools/theme.py verify "$(basename "${manifest%/manifest.json}")" --editor --scope "$scope" --out "tools/out/$(basename "${manifest%/manifest.json}")-$scope-verification.json"
               fi
             done
           done
@@ -104,3 +105,19 @@ jobs:
       - name: 前端构建与版面检查
         working-directory: web
         run: npm run build && npm test
+
+      - name: 安装报告浏览器测试依赖
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: 运行编辑器、报告交互与站点导出检查
+        run: |
+          python -m pip install -e '.[dev]' playwright
+          python -m playwright install --with-deps chromium
+          python tools/check_preview_motion.py
+          python tools/check_standard_interactions.py
+          python tools/check_recap_polish.py
+          python tools/check_site.py

@@ -33,7 +33,7 @@ from ...infra.performance import timed, span
 from ..artifacts import _row_charge
 from ..context import local_day
 
-from .text_clean import strip_urls
+from .text_clean import URL_RE, strip_urls
 from .meme_families import MAX_BODY_LEN, build_families, union_records, family_occurrences
 from .matching import PhraseMatcher
 from .meme_storage import (phrase_working_set, support_rows, document_rows,
@@ -85,6 +85,37 @@ def normalize_text(text: str) -> str:
     while len(s) > 5 and s[-1] in TAIL_PARTICLES:
         s = s[:-1]
     return s
+
+
+def normalization_map(text):
+    """Mirror long-expression normalization while retaining original offsets.
+
+    Canonical combining sequences are normalized together. Compatibility
+    expansions (e.g. full-width letters or ligatures) retain their source span;
+    punctuation removed between matched characters stays inside the highlight.
+    """
+    removed = [False] * len(text)
+    for regex in (URL_RE, ASCII_RUN_RE):
+        # clean_text strips URLs before looking for long ASCII sequences.
+        cleaned = ''.join(' ' if removed[i] else char for i, char in enumerate(text))
+        for match in regex.finditer(cleaned):
+            removed[match.start():match.end()] = [True] * (match.end() - match.start())
+    chars, spans = [], []
+    start = 0
+    while start < len(text):
+        end = start + 1
+        while end < len(text) and unicodedata.combining(text[end]):
+            end += 1
+        chunk = ''.join(' ' if removed[i] else text[i] for i in range(start, end))
+        normalized = KEEP_RE.sub('', EMOJI_RE.sub('', unicodedata.normalize('NFKC', chunk))).lower()
+        chars.extend(normalized)
+        spans.extend([(start, end)] * len(normalized))
+        start = end
+    while len(chars) > 5 and chars[-1] in TAIL_PARTICLES:
+        chars.pop()
+        spans.pop()
+    return ''.join(chars), spans
+
 
 
 def cjk_count(text: str) -> int:

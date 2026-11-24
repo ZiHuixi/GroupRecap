@@ -289,6 +289,7 @@ def _observed_shared_groups(candidates, rows, usage, options, shared, variants, 
                        span_hours=(last_ts - first_ts) / 3_600_000, days=days,
                        top_share=max(people.values()) / count,
                        burst_share=max_burst / count,
+                       _shared_body_group=tuple(bodies),
                        variants=[dict(text=body, count=n) for body, n in sorted(
                            bodies.items(), key=lambda item: (-item[1], item[0]))])
             for key in ('self_ratio', 'end_ratio', 'cohesion', 'fixedness', 'burst_duration_h'):
@@ -320,15 +321,17 @@ class CultureDataset:
     _source_documents: object = None
     _source_options: object = None
     _excluded_texts: tuple = ()
+    review_evidence: object = None
 
     @classmethod
-    def build(cls, mining, rows, mode, short=None, *, body_weights=None):
+    def build(cls, mining, rows, mode, short=None, *, body_weights=None, review_settings=None, original_texts=None):
         from .culture_groups import private_short_data, reconcile_expression_groups
         families = list(getattr(mining, 'family_records', ()))
         stats = dict(mining.stats or {})
         short_candidates = list(short.candidates) if short is not None else (list(mining.items) if mode == "short" else [])
         short_evidence = (getattr(short, "temporal_evidence", {}) or {}) if short is not None else \
                          (getattr(mining, "temporal_evidence", {}) or {})
+        review_evidence = {}
         if mode == "meme":
             candidates = [candidate_data(c) for c in mining.candidates]
             candidates, grouped_usage = _overlapping_shared_groups(
@@ -394,13 +397,26 @@ class CultureDataset:
             candidates, usage, families, diagnostics = reconcile_expression_groups(
                 candidates, mining, short, rows, usage, families)
             stats.update(diagnostics)
-            stats['families'] = [{key: value for key, value in family.items() if not key.startswith('_')}
-                                 for family in families]
-            verdicts = dict(Counter(row.get('verdict', '') for row in candidates))
             # Reconciliation has already consumed whole-message samples.
             for row in (*candidates, *suppressed):
                 if row.get('source') == 'shared' and not expression_variants(row):
                     row.pop('variants', None)
+            from .culture_review import apply_expression_rules, group_short_templates
+            settings = review_settings or {}
+            candidates, usage, review_evidence = group_short_templates(
+                candidates, usage, rows, mining, short, settings)
+            manual = any(settings.get(key) for key in ('mergedMemes', 'splitMemes', 'addedMemes'))
+            if manual:
+                candidates, usage, families, review_evidence = apply_expression_rules(
+                    candidates, usage, families, rows, mining, short, settings,
+                    original_texts=original_texts, admitted_evidence=review_evidence)
+            if manual or review_evidence:
+                stats['kept'] = len(candidates)
+            stats['families'] = [{key: value for key, value in family.items() if not key.startswith('_')}
+                                 for family in families]
+            verdicts = dict(Counter(row.get('verdict', '') for row in candidates))
+            for row in candidates:
+                row.pop('_shared_body_group', None)
         private = private_short_data(mining) if mode == 'short' else ({}, {}, None, ())
         return cls(
             mode,
@@ -414,6 +430,7 @@ class CultureDataset:
                     for row in families]),
             freeze(short_evidence),
             *private,
+            freeze(review_evidence),
         )
 
 

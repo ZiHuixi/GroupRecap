@@ -6,16 +6,11 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from playwright.sync_api import sync_playwright, expect
-from tools.theme import browser_open, folder_for
+from tools.theme import browser_open
 
 
 def main():
     theme = ROOT / 'templates/standard'
-    # Theme IDs resolve to the published template even when a draft shares its name.
-    assert folder_for('standard') == theme.resolve()
-    draft = ROOT / 'templates/_workshop/standard'
-    if (draft / 'manifest.json').is_file():
-        assert folder_for(str(draft)) == draft.resolve()
     output = ROOT / 'tools/out/recap-polish'
     output.mkdir(parents=True, exist_ok=True)
     styles = '\n'.join((theme / f).read_text(encoding='utf8') for f in
@@ -102,7 +97,7 @@ def main():
           };
           fixture.media.personal.a=[{md5:'wide'}];
           const inst={module:'personal-recap.closing',inputs:{a:{personalSource:'play.mbti::main'},b:{personalSource:'pack.top::personal'}},options:{}};
-          stage.manifest.modules[inst.module]={renderer:'personal-recap.closing'};
+          stage.manifest.modules[inst.module]={renderer:'personal-recap.closing',options:{intro:{default:''}}};
           QQ_PERSONAL_RECAP.init(fixture,{manifest:stage.manifest,avatar:({key,name})=>{let n=document.createElement('span');n.className='avatar';n.textContent=name[0];return n;}});
           document.getElementById('deck').replaceChildren(QQ_PERSONAL_RECAP.scene({id:'closing',no:'10',tier:'full',modules:[inst]},()=>QQ_PERSONAL_RECAP.render(inst,'a')));
           document.querySelector('[data-scene]').dataset.entrance='ready';

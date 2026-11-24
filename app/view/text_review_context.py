@@ -5,12 +5,13 @@ import hashlib
 import json
 import re
 import threading
-import unicodedata
 from datetime import datetime, timezone, timedelta
 
 from ..ingest.identity import build_identity_index
 from ..ingest.privacy import build_alias_map
 from ..measure.preprocess import Preprocessing
+from ..measure.datasets.culture import expression_variants
+from ..measure.toolkit.memes import normalization_map as _normalization_map
 from ..measure.toolkit.text_clean import URL_RE, strip_urls
 from ..measure.toolkit.word_keys import word_key
 
@@ -151,43 +152,36 @@ class _Span:
         return self.right
 
 
-def _normalization_map(text):
-    """Mirror long-expression normalization while retaining original offsets.
+class _ExactExpressionPattern:
+    def __init__(self, key):
+        self.pattern = tuple(key)
 
-    Canonical combining sequences are normalized together. Compatibility
-    expansions (e.g. full-width letters or ligatures) retain their source span;
-    punctuation removed between matched characters stays inside the highlight.
-    """
-    from ..measure.toolkit.memes import ASCII_RUN_RE, EMOJI_RE, KEEP_RE, TAIL_PARTICLES
-    removed = [False] * len(text)
-    for regex in (URL_RE, ASCII_RUN_RE):
-        # clean_text strips URLs before looking for long ASCII sequences.
-        cleaned = ''.join(' ' if removed[i] else char for i, char in enumerate(text))
-        for match in regex.finditer(cleaned):
-            removed[match.start():match.end()] = [True] * (match.end() - match.start())
-    chars, spans = [], []
-    start = 0
-    while start < len(text):
-        end = start + 1
-        while end < len(text) and unicodedata.combining(text[end]):
-            end += 1
-        chunk = ''.join(' ' if removed[i] else text[i] for i in range(start, end))
-        normalized = KEEP_RE.sub('', EMOJI_RE.sub('', unicodedata.normalize('NFKC', chunk))).lower()
-        chars.extend(normalized)
-        spans.extend([(start, end)] * len(normalized))
-        start = end
-    while len(chars) > 5 and chars[-1] in TAIL_PARTICLES:
-        chars.pop()
-        spans.pop()
-    return ''.join(chars), spans
+    def hits(self, store, position, text):
+        with store.connect() as db:
+            row = db.execute('''SELECT e.spans FROM review_exact_spans e JOIN review_queries q
+                ON e.query_id=q.query_id WHERE q.signature=? AND e.position=?''',
+                (store.key(self.pattern), position)).fetchone()
+        if row is None:
+            raise ValueError('缺少表达审核的原文位置')
+        urls = list(URL_RE.finditer(text))
+
+        def original_offset(offset):
+            removed = 0
+            for url in urls:
+                if offset <= url.start() - removed:
+                    break
+                removed += url.end() - url.start() - 1
+            return offset + removed
+
+        return [_Span(original_offset(start), original_offset(end)) for start, end in json.loads(row[0])]
 
 
 class _NormalizedPattern:
     """Saved long-expression evidence uses mining's normalized document scope."""
-    def __init__(self, terms, values):
+    def __init__(self, terms, values, *, options=None):
         from ..measure.toolkit.memes import MemeOptions
         from ..measure.options import options_for
-        self.options = options_for('memes', MemeOptions, values)
+        self.options = options if options is not None else options_for('memes', MemeOptions, values)
         # These are already normalized mining keys. Applying tail-particle
         # removal a second time could alter a candidate mined inside a sentence.
         normalized = set(terms)
@@ -301,12 +295,12 @@ def _variants(snapshot, word):
             for key, row in measure.get('rows', {}).items():
                 extra = row.get('x') or {}
                 if (extra.get('text') or extra.get('word') or key) == word:
-                    terms.update(v['text'] for v in extra.get('variants', ()) if isinstance(v, dict) and isinstance(v.get('text'), str))
+                    terms.update(v['text'] for v in expression_variants(extra, text=word))
             facts = measure.get('facts', {})
             for pool in ('allCandidates', 'suppressedCandidates'):
                 for candidate in facts.get(pool, ()):
                     if candidate.get('text') == word:
-                        terms.update(v['text'] for v in candidate.get('variants', ()) if isinstance(v, dict) and isinstance(v.get('text'), str))
+                        terms.update(v['text'] for v in expression_variants(candidate))
             for family in facts.get('families', ()):
                 if family.get('candidateText') == word:
                     terms.update(v['text'] for v in family.get('members', ()) if isinstance(v.get('text'), str))
@@ -315,9 +309,9 @@ def _variants(snapshot, word):
 
 def _long_candidate_source(snapshot, word):
     sources = {'A1', 'A2', 'shared', 'family'}
-    def observed(row):
-        return row.get('text') == word or any(variant.get('text') == word for variant in row.get('variants', ())
-                                              if isinstance(variant, dict))
+    def observed(row, name=None):
+        return (name or row.get('text')) == word or any(
+            variant['text'] == word for variant in expression_variants(row, text=name))
     def long(row):
         return row.get('source') in sources or row.get('supportScope') == 'validated_bodies'
     # A candidate can be present in both outputs; prefer its published hot
@@ -327,7 +321,8 @@ def _long_candidate_source(snapshot, word):
         for measure in outputs.values():
             for key, row in measure.get('rows', {}).items():
                 extra = row.get('x') or {}
-                if long(extra) and (observed(extra) or (extra.get('word') or key) == word):
+                if long(extra) and (observed(extra, extra.get('text') or extra.get('word') or key)
+                                    or (extra.get('word') or key) == word):
                     return item_id
             facts = measure.get('facts', {})
             for pool in ('allCandidates', 'suppressedCandidates'):
@@ -380,8 +375,7 @@ def _accepted_expressions(snapshot):
                     continue
                 if word.isascii() and word.isdigit():
                     continue
-                variants = {row['text'] for row in candidate.get('variants', ())
-                            if isinstance(row, dict) and isinstance(row.get('text'), str) and row['text']}
+                variants = {row['text'] for row in expression_variants(candidate) if row['text']}
                 validated = candidate.get('supportScope') == 'validated_bodies'
                 if candidate.get('source') == 'group' and not validated:
                     continue  # Reconciled rows need explicit source-qualified bodies.
@@ -529,12 +523,22 @@ def _search(evidence_source, pattern, *, progress=None, should_stop=None):
         if stored is not None:
             _notify(progress,should_stop,'scan',scanned=total,total=total,cached=True)
             return stored
+    if isinstance(pattern, _ExactExpressionPattern):
+        raise ValueError('缺少表达审核的统计证据')
     if key in evidence_source._searches:
         evidence_source._searches.move_to_end(key)
         _notify(progress, should_stop, 'scan', scanned=total, total=total, cached=True)
         return evidence_source._searches[key]
     writer = evidence.begin(key) if evidence else None
     try:
+        previous = evidence.get(pattern.previous_pattern) if evidence and getattr(pattern, 'previous_pattern', None) else None
+        if previous is not None:
+            # Every removed term contains the retained core. The old index
+            # still lists exactly the matching messages; recount the spans.
+            from contextlib import closing
+            with closing(previous[3].positions()) as positions:
+                return _scan_search(evidence_source,pattern,writer,progress,should_stop,
+                                    positions=positions,total=previous[1])
         return _scan_search(evidence_source,pattern,writer,progress,should_stop)
     except BaseException:
         if writer:
@@ -542,17 +546,20 @@ def _search(evidence_source, pattern, *, progress=None, should_stop=None):
         raise
 
 
-def _scan_search(evidence_source,pattern,writer,progress,should_stop):
-    key,total = pattern.pattern,len(evidence_source.messages)
+def _scan_search(evidence_source,pattern,writer,progress,should_stop,*,positions=None,total=None):
+    key = pattern.pattern
+    messages = evidence_source.messages
+    selected = enumerate(messages) if positions is None else ((index, messages[index]) for index in positions)
+    total = len(messages) if total is None else total
     seen, indices = set(), []
     total_matches = matched_messages = 0
     numeric = isinstance(pattern, _NumericPattern)
     counts = dict(independentMatches=0, independentMessages=0, embeddedMatches=0, embeddedMessages=0)
     related = {}
     _notify(progress, should_stop, 'scan', scanned=0, total=total)
-    for index, message in enumerate(evidence_source.messages):
-        if index and index % 512 == 0:
-            _notify(progress, should_stop, 'scan', scanned=index, total=total)
+    for ordinal, (index, message) in enumerate(selected):
+        if ordinal and ordinal % 512 == 0:
+            _notify(progress, should_stop, 'scan', scanned=ordinal, total=total)
         text = message.text or ''
         if isinstance(pattern, _NormalizedPattern) and not pattern.accepts(message):
             continue
@@ -595,14 +602,15 @@ def _scan_search(evidence_source,pattern,writer,progress,should_stop):
 
 
 def context(snapshot, evidence_source, word, *, limit=5, offset=0, domain='word', progress=None, should_stop=None,
-            variant_only=False):
+            variant_only=False, owner=None, load_snapshot=None):
     if not evidence_source._lock.acquire(blocking=False):
         _notify(progress, should_stop, 'waiting')
         while not evidence_source._lock.acquire(timeout=.1):
             _notify(None, should_stop, 'waiting')
     try:
         return _context(snapshot, evidence_source, word, limit=limit, offset=offset, domain=domain,
-                        progress=progress, should_stop=should_stop, variant_only=variant_only)
+                        progress=progress, should_stop=should_stop, variant_only=variant_only, owner=owner,
+                        load_snapshot=load_snapshot)
     finally:
         evidence_source._lock.release()
 
@@ -635,7 +643,8 @@ def _review_pattern(snapshot, evidence_source, word, domain, variant_only=False,
     return pattern,result
 
 
-def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress, should_stop, variant_only):
+def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress, should_stop,
+             variant_only, owner=None, load_snapshot=None):
     if domain not in ('word', 'meme'):
         raise ValueError('未知文字审核领域')
     hide = set(snapshot.get('privacy', {}).get('hide', ()))
@@ -645,8 +654,22 @@ def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress
         return dict(result, available=False, reason='本报告在分析时已隐藏聊天原文，无法展示原文例句。请使用保留原文的本地分析进行审核。')
     saved_pattern = None
     if evidence_source.evidence:
-        from ..corpus.report_evidence import load_pattern,numeric_pattern
-        saved_pattern = load_pattern(evidence_source.evidence,snapshot['analysisId'],domain,word,variant_only)
+        from ..corpus.report_evidence import exact_variant_key,load_pattern,numeric_pattern,restore_pools
+
+        def resolve_variants():
+            if 'measures' in snapshot:
+                return _variants(snapshot, word)
+            if load_snapshot is not None:
+                report = load_snapshot()
+                restore_pools(evidence_source.evidence.path, report)
+                return _variants(report, word)
+            return None
+
+        if owner and variant_only and domain == 'meme':
+            saved_pattern = load_pattern(evidence_source.evidence,snapshot['analysisId'],domain,
+                                         exact_variant_key(owner, word),True)
+        saved_pattern = saved_pattern or load_pattern(evidence_source.evidence,snapshot['analysisId'],
+            domain,word,variant_only,resolve_variants=resolve_variants)
         if saved_pattern is None and domain=='meme' and re.fullmatch(r'[0-9]{2,}',word):
             numeric = numeric_pattern(evidence_source.evidence,snapshot['analysisId'],word)
             if numeric is not None:
@@ -655,6 +678,7 @@ def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress
     result.update(scope)
     prep = evidence_source.preprocessing
     numeric = isinstance(pattern,_NumericPattern)
+    exact = isinstance(pattern,_ExactExpressionPattern)
     total_matches, matched_messages, distinct, indices, summary = _search(evidence_source, pattern, progress=progress, should_stop=should_stop)
     result.update(totalMatches=total_matches, matchedMessages=matched_messages,
                   hasMore=distinct > offset + limit)
@@ -679,12 +703,13 @@ def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress
         _notify(None, should_stop, 'examples')
         message = evidence_source.messages[index]
         text = message.text or ''
-        matches = pattern.classify(message)[0] if numeric else _hits(text, pattern)
+        matches = (pattern.hits(evidence_source.evidence,index,text) if exact else
+                   pattern.classify(message)[0] if numeric else _hits(text, pattern))
         start = max(0, matches[0].start() - 240)
         end = min(len(text), max(start + 1000, matches[0].end() + 240))
         excerpt = ('…' if start else '') + text[start:end] + ('…' if end < len(text) else '')
         redacted = redact(excerpt)
-        if numeric:
+        if numeric or exact:
             spans = [(match.start() - start + bool(start), match.end() - start + bool(start))
                      for match in matches if start <= match.start() and match.end() <= end]
             if excerpt != redacted:

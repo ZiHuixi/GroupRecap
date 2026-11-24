@@ -42,6 +42,10 @@ def test_saved_plan_drives_scene_and_export_and_invalid_writes_are_atomic(tmp_pa
         before = path.read_bytes()
         invalid = {**plan, "items": [{"module": "msg-count", "source": "msg.count::missing"}]}
         assert client.put(f"/api/plans/{analysis_id}", json={"plan": invalid}).status_code == 400
+        duplicate = {**plan, "items": plan["items"] * 2}
+        for invalid in (duplicate, {**plan, "personal": duplicate}):
+            response = client.put(f"/api/plans/{analysis_id}", json={"plan": invalid})
+            assert response.status_code == 400 and "only-count" in response.text
         assert path.read_bytes() == before
         assert client.get(f"/api/analysis/{analysis_id}").json() == snapshot
         path.write_text("{broken", encoding="utf-8")
@@ -87,8 +91,8 @@ def test_personal_plan_round_trips_preview_context_and_export(tmp_path):
         identity = snapshot['analysisId']
         plan = {'theme': 'standard', 'mode': 'custom', 'items': [{'id': 'group', 'module': 'cover'}],
                 'personal': {'theme': 'standard', 'mode': 'custom', 'items': [
-                    {'id': 'my-clock', 'module': 'personal.rhythm', 'options': {'title': 'Edited personal clock', 'showRanks': False}},
-                    {'id': 'my-cover', 'module': 'personal.opening'}]}}
+                    {'id': 'my-clock', 'module': 'personal-recap.rhythm', 'options': {'title': 'Edited personal clock', 'showRanks': False}},
+                    {'id': 'my-cover', 'module': 'personal-recap.identity'}]}}
         saved = client.put(f'/api/plans/{identity}', json={'plan': plan})
         assert saved.status_code == 200, saved.text
         stored = saved.json()['plan']

@@ -2,6 +2,7 @@
 from collections import defaultdict
 import hashlib
 
+from ..measure.datasets.culture import expression_variants
 from ..view.text_review_context import _accepted_expressions, _ExpressionCoverage, settings_json
 
 
@@ -15,8 +16,8 @@ class ReviewPlan:
         sources = {'A1', 'A2', 'shared', 'family'}
 
         def spellings(row):
-            return {v['text'] for v in row.get('variants', ())
-                    if isinstance(v, dict) and isinstance(v.get('text'), str)}
+            text = row.get('text') or row.get('word') or row.get('_key')
+            return {v['text'] for v in expression_variants(row, text=text)}
 
         for item, outputs in snapshot.get('measures', {}).items():
             if not item.startswith('meme.'):

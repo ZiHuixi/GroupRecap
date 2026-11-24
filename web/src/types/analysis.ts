@@ -9,6 +9,9 @@ export interface InputSettings {
   excludedMemes?: string[]
   mergedWords?: Record<string,string>
   joinedWords?: string[]
+  mergedMemes?: Record<string, string>
+  splitMemes?: Record<string, string[]>
+  addedMemes?: string[]
   splitWords?: Record<string,string[]>
   startMs?: number
   endMs?: number

@@ -1,6 +1,6 @@
 import type { Plan } from '../types'
 import { requestJSON } from './http'
-export function fetchAnalysisPlan(id: string): Promise<{ analysisId: string; plan: Plan | null }> {
+export function fetchAnalysisPlan(id: string): Promise<{ analysisId: string; plan: Plan | null; templateAvailable: boolean }> {
   return requestJSON('/plans/' + encodeURIComponent(id))
 }
 export function saveAnalysisPlan(id: string, plan: Plan | null): Promise<{ analysisId: string; plan: Plan | null }> {

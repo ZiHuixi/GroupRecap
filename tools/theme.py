@@ -33,17 +33,13 @@ def require_id(value):
     return value
 
 
-def folder_for(value):
-    # A published ID always means the shipped theme. A workshop checkout may
-    # share that ID, so require an explicit local path when testing that draft.
-    explicit = Path(value)
-    if (explicit.is_absolute() or '/' in value or '\\' in value) and (explicit / 'manifest.json').is_file():
-        return explicit.resolve()
+def folder_for(value, *, draft=False):
     name = require_id(value)
-    for folder in (THEMES / name, WORKSHOP / name):
-        if (folder / 'manifest.json').is_file():
-            return folder
-    raise ValueError('找不到主题：' + name)
+    root = WORKSHOP if draft else THEMES
+    folder = root / name
+    if not (folder / 'manifest.json').is_file() or folder.resolve().parent != root.resolve():
+        raise ValueError(f'找不到{"工作区草稿" if draft else "已发布主题"}：{name}')
+    return folder
 
 
 def load_analysis(raw=''):
@@ -138,12 +134,51 @@ def write_json(path, value):
 
 
 def browser_open(playwright, executable=''):
-    if executable:
-        return playwright.chromium.launch(executable_path=executable, headless=True)
     try:
-        return playwright.chromium.launch(headless=True)
-    except Exception:
-        return playwright.chromium.launch(channel='chrome', headless=True)
+        if executable:
+            return playwright.chromium.launch(executable_path=executable, headless=True)
+        try:
+            return playwright.chromium.launch(headless=True)
+        except Exception:
+            return playwright.chromium.launch(channel='chrome', headless=True)
+    except Exception as error:
+        raise ValueError('无法启动浏览器；请安装 Chromium 或用 --browser 指定浏览器。\n' + str(error)) from error
+
+
+# Match each instance at its Scene/slot address, rather than counting a hidden
+# or duplicated node elsewhere in the deck as rendered.
+BROWSER_INSTANCE_VISIBILITY = r'''
+    function candidates(probe) {
+        const scene = document.querySelector(`[data-scene="${CSS.escape(probe.scene)}"]`);
+        const owner = probe.slot === null ? scene : scene?.querySelector(`[data-slot="${probe.slot}"]`);
+        return owner ? Array.from(owner.querySelectorAll(`[data-mod="${CSS.escape(probe.module)}"]`)) : [];
+    }
+    function visible(element) {
+        return element.checkVisibility({opacityProperty: true, visibilityProperty: true})
+            && Array.from(element.getClientRects()).some(rect => rect.width > 0 && rect.height > 0);
+    }
+    function visibleText(element, marker) {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+            const node = walker.currentNode;
+            if (!node.data.includes(marker) || !visible(node.parentElement)) continue;
+            const style = getComputedStyle(node.parentElement);
+            if (parseFloat(style.fontSize) === 0 || style.color === 'rgba(0, 0, 0, 0)') continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            if (Array.from(range.getClientRects()).some(rect => rect.width > 0 && rect.height > 0)) return true;
+        }
+        return false;
+    }
+'''
+
+
+def layout_instances(layout):
+    for scene in layout['scenes']:
+        for slot, instance in enumerate(scene['modules']):
+            if instance['module']:
+                yield {'scene': scene['id'], 'slot': slot if scene.get('background') else None,
+                       'module': instance['module']}
 
 
 def editor_probes(manifest, layout, plan, scope):
@@ -170,22 +205,23 @@ def editor_probes(manifest, layout, plan, scope):
 
 def verify_editor_browser(page, target, probes):
     page.goto(target.as_uri())
-    page.wait_for_selector('[data-scene]', state='attached')
-    missing = page.evaluate('''probes => probes.filter(probe => {
-        const scene = document.querySelector(`[data-scene="${CSS.escape(probe.scene)}"]`);
-        const owner = probe.slot === null ? scene : scene?.querySelector(`[data-slot="${probe.slot}"]`);
-        const module = owner?.querySelector(`[data-mod="${CSS.escape(probe.module)}"]`);
-        return !module?.textContent.includes(probe.marker);
-    })''', probes)
-    return [f'{row["scene"]} · {row["module"]}.{row["key"]} 没有在模块中渲染修改后的文案'
+    missing = page.evaluate('probes => {' + BROWSER_INSTANCE_VISIBILITY + '''
+        return probes.filter(probe => !candidates(probe).some(
+            module => visible(module) && visibleText(module, probe.marker)));
+    }''', probes)
+    return [f'{row["scene"]} · {row["module"]}.{row["key"]} 没有显示修改后的文案'
             for row in missing]
 
 
 def verify_browser(folder, snapshot, *, all_modules=False, executable='', shots=None, pages=None,
                    avatars=None, scope="group", member=None, editor=False):
-    from playwright.sync_api import sync_playwright
+    try:
+        from playwright.sync_api import TimeoutError as BrowserTimeout, sync_playwright
+    except ImportError as error:
+        raise ValueError('浏览器验收需要 Playwright；请运行 python -m pip install playwright。') from error
     manifest = html.read_manifest(folder)
     plans = [None]
+    keys = []
     if all_modules:
         keys = [key for key, spec in manifest['modules'].items() if spec.get('scope', 'group') == scope]
         # Every declared module, including compact variants, uses the real composer.
@@ -194,20 +230,48 @@ def verify_browser(folder, snapshot, *, all_modules=False, executable='', shots=
                   for start in range(0, len(keys), 50)]
     if scope == 'person':
         plans = [{'theme': manifest['id'], 'personal': plan} if plan else None for plan in plans]
-    report = {'theme': manifest['id'], 'modules': len(manifest['modules']), 'checks': [], 'errors': []}
+    report = {'theme': manifest['id'], 'scope': scope, 'checks': [], 'errors': []}
+    rendered, skipped = set(), {}
     with tempfile.TemporaryDirectory(prefix='theme-verify-') as tmp, sync_playwright() as pw:
         browser = browser_open(pw, executable)
         try:
             for batch, plan in enumerate(plans):
+                previous_errors = len(report['errors'])
                 layout = expand(manifest, snapshot, plan, scope=scope, member=member)
+                instances = list(layout_instances(layout))
+                if not batch and not instances:
+                    report['errors'].append('默认版式没有可显示的模块，请检查编排或使用覆盖所需数据的 Analysis')
+                for issue in layout['issues']:
+                    if issue['code'] != 'no_display_data':
+                        report['errors'].append(f'{issue["where"]} · {issue["message"]}')
+                if batch:
+                    batch_keys = keys[(batch - 1) * 50:batch * 50]
+                    reasons = {issue['where'].split('.')[0]: issue['message'] for issue in layout['issues']}
+                    assembled = {instance['module'] for scene in layout['scenes'] for instance in scene['modules'] if instance['module']}
+                    for i, key in enumerate(batch_keys):
+                        if key not in assembled:
+                            reason = reasons.get(f'module-{i}')
+                            if reason is None and member is not None and manifest['modules'][key].get('personalWhen'):
+                                reason = '该成员未达到模块显示条件'
+                            if reason is None:
+                                report['errors'].append(f'{key} 未编排且缺少原因')
+                                reason = '未编排且缺少原因'
+                            skipped[key] = reason
                 target = Path(tmp) / ('batch-' + str(batch) + '.html')
                 target.write_text(render_analysis(snapshot, layout, root=folder.parent, avatars=avatars), encoding='utf-8')
-                for width, height in [(390, 844), (1440, 1000)]:
+                viewports = [(390, 844), (1440, 1000)]
+                if not batch and shots is None:
+                    viewports[1:1] = [(360, 780), (393, 852), (430, 932)]
+                for width, height in viewports:
                     page = browser.new_page(viewport={'width': width, 'height': height}, reduced_motion='reduce')
                     errors = []
                     page.on('pageerror', lambda error: errors.append(str(error)))
                     page.goto(target.as_uri())
-                    page.wait_for_selector('[data-scene]')
+                    if layout['scenes']:
+                        try:
+                            page.wait_for_selector('[data-scene]', state='attached', timeout=3000)
+                        except BrowserTimeout:
+                            errors.append('浏览器未生成报告页面')
                     page.wait_for_timeout(100)
                     count = page.locator('[data-scene]').count()
                     if count != len(layout['scenes']):
@@ -215,18 +279,25 @@ def verify_browser(folder, snapshot, *, all_modules=False, executable='', shots=
                     overflow = page.evaluate('''() => Array.from(document.querySelectorAll('[data-scene]')).filter(p=>p.scrollWidth>p.clientWidth+2 || p.scrollHeight>p.clientHeight+2).map(p=>p.dataset.scene)''')
                     if overflow:
                         errors.append('页面越界：' + ','.join(overflow))
-                    if all_modules:
+                    if batch:
                         for scene_node in page.locator('[data-scene]').all():
                             scene_node.scroll_into_view_if_needed()
                             page.wait_for_timeout(20)
                         page.wait_for_timeout(80)
+                    if count:
+                        missing = page.evaluate('instances => {' + BROWSER_INSTANCE_VISIBILITY + '''
+                            return instances.filter(instance => !candidates(instance).some(visible));
+                        }''', instances)
+                        errors.extend(f'{row["scene"]} · {row["module"]} 已编排但不可见或未渲染' for row in missing)
+                        if batch and width == 390:
+                            rendered.update(assembled - {row['module'] for row in missing})
                     covered = page.evaluate('''() => {const p=document.querySelector('[data-scene]');if(!p)return false;const r=p.getBoundingClientRect();const cx=Math.max(1,Math.min(innerWidth-1,r.x+r.width/2));const cy=Math.max(1,Math.min(innerHeight-1,r.y+r.height/2));const hit=document.elementFromPoint(cx,cy);return !!hit && !!hit.closest('.stage-overlay');}''')
                     if covered:
                         errors.append('舞台覆盖层遮挡了报告')
                     bad = page.locator('.stage-fail').count()
                     if bad:
                         errors.append('主题启动失败')
-                    report['checks'].append({'batch': batch, 'width': width, 'scenes': count, 'issues': layout['issues']})
+                    report['checks'].append({'batch': batch, 'width': width, 'height': height, 'scenes': count, 'issues': layout['issues']})
                     report['errors'].extend(errors)
                     if batch == 0 and shots:
                         shots.mkdir(parents=True, exist_ok=True)
@@ -239,7 +310,7 @@ def verify_browser(folder, snapshot, *, all_modules=False, executable='', shots=
                             page.wait_for_timeout(120)
                             node.screenshot(path=str(shots / f'{width}-{number:03d}.png'))
                     page.close()
-                if editor:
+                if editor and len(report['errors']) == previous_errors:
                     edited, probes = editor_probes(manifest, layout, plan, scope)
                     if not probes:
                         continue
@@ -256,7 +327,26 @@ def verify_browser(folder, snapshot, *, all_modules=False, executable='', shots=
                         page.close()
         finally:
             browser.close()
+    if all_modules:
+        report['modules'] = {'declared': len(keys), 'rendered': len(rendered), 'skipped': skipped}
     return report
+
+
+def verify_for_publish(folder, snapshot, executable):
+    manifest = html.read_manifest(folder)
+    scopes = [scope for scope, field in (('group', 'defaultPlan'), ('person', 'personalPlan'))
+              if manifest.get(field)]
+    if not scopes:
+        raise ValueError('发布前至少需要一份非空的群聊或个人默认版式')
+    for scope in scopes:
+        report = verify_browser(folder, snapshot, all_modules=True, editor=True,
+                                executable=executable, scope=scope)
+        if report['errors']:
+            first = '\n'.join(dict.fromkeys(report['errors'][:12]))
+            raise ValueError(f'发布前浏览器验收失败（{scope}，{len(report["errors"])} 条）：\n{first}')
+        modules = report['modules']
+        print(f'发布验收 {scope}：{len(report["checks"])} 组检查；'
+              f'{modules["rendered"]}/{modules["declared"]} 个模块可见，跳过 {len(modules["skipped"])} 个')
 
 
 def main(argv=None):
@@ -268,6 +358,8 @@ def main(argv=None):
     cat = subs.add_parser('catalog');cat.add_argument('--analysis', default='');cat.add_argument('--out', default=str(ROOT / 'tools/out/catalog.json'));cat.add_argument('--item',default='',help='只导出指定分析项，逗号分隔')
     for name in ('check', 'coverage', 'render', 'export', 'shoot', 'verify', 'publish'):
         sub = subs.add_parser(name);sub.add_argument('id')
+        if name != 'publish':
+            sub.add_argument('--draft', action='store_true', help='使用工作区草稿')
         if name in ('render','export','shoot','verify'):
             sub.add_argument('--scope', choices=['group','person'], default='group');sub.add_argument('--member', default=None)
             sub.add_argument('--analysis', default='');sub.add_argument('--out', default='')
@@ -282,6 +374,8 @@ def main(argv=None):
             sub.add_argument('--require-all', action='store_true');sub.add_argument('--out', default='')
         if name == 'publish':
             sub.add_argument('--force', action='store_true')
+            sub.add_argument('--browser', default='', help='浏览器可执行文件路径')
+            sub.add_argument('--analysis', default='', help='发布验收使用的当前 Analysis；默认使用合成数据')
     args=parser.parse_args(argv)
     if args.command == 'list':
         for base in (THEMES,WORKSHOP):
@@ -314,9 +408,9 @@ def main(argv=None):
         write_json(target/'manifest.json',manifest)
         (target/'.devlog').mkdir()
         (target/'.devlog/DECISIONS.md').write_text('# 设计决定\n\n记录目标、数据选择、默认版式与验证结果。\n',encoding='utf-8')
-        print('下一步：python tools/theme.py check '+name)
+        print('下一步：python tools/theme.py check '+name+' --draft')
         return 0
-    folder=folder_for(name);manifest=html.read_manifest(folder)
+    folder=folder_for(name, draft=args.command == 'publish' or args.draft);manifest=html.read_manifest(folder)
     if args.command == 'check':
         errors=check_theme.check(folder)
         for error in errors:print(error)
@@ -328,19 +422,33 @@ def main(argv=None):
         for ref in result['missing']:print('  缺少 '+ref)
         return int(args.require_all and bool(result['missing']))
     if args.command == 'publish':
-        if folder.parent.resolve()!=WORKSHOP.resolve():raise ValueError('只能从工作区发布')
         errors=check_theme.check(folder)
         if errors:raise ValueError('\n'.join(errors))
         target=THEMES/name
+        if target.is_symlink() or target.resolve().parent != THEMES.resolve():
+            raise ValueError('发布目标越界')
         if target.exists() and not args.force:raise ValueError('正式主题已存在，覆盖需 --force')
         with tempfile.TemporaryDirectory(prefix='.theme-publish-',dir=THEMES) as tmp:
             prepared=Path(tmp)/name;prepared.mkdir();copy_payload(folder,prepared,manifest)
             errors=check_theme.check(prepared)
             if errors:raise ValueError('\n'.join(errors))
-            # Validate all targets before replacing the explicitly named theme.
-            if target.resolve().parent!=THEMES.resolve():raise ValueError('发布目标越界')
-            if target.exists():shutil.rmtree(target)
-            shutil.move(str(prepared),str(target))
+            verify_for_publish(prepared, load_analysis(args.analysis), args.browser)
+            backup = THEMES / (Path(tmp).name + '-previous')
+            if target.exists():
+                if not args.force:
+                    raise ValueError('正式主题已存在，覆盖需 --force')
+                target.rename(backup)
+            try:
+                prepared.rename(target)
+            except OSError:
+                if backup.exists():
+                    try:
+                        backup.rename(target)
+                    except OSError as error:
+                        raise ValueError(f'恢复原主题失败，原主题保存在 {backup}') from error
+                raise
+            if backup.exists():
+                backup.rename(Path(tmp) / '.previous')
         print('已发布 '+str(target));return 0
     snapshot=load_analysis(args.analysis)
     avatars=preview_avatars(snapshot,args.avatars)
@@ -363,6 +471,11 @@ def main(argv=None):
     target=Path(args.out).resolve() if args.command=='verify' and args.out else ROOT/'tools/out'/f'{name}-verification.json'
     write_json(target,result)
     print(f"{len(result['checks'])} 组浏览器检查，{len(result['errors'])} 个错误")
+    if 'modules' in result:
+        modules = result['modules']
+        print(f"渲染 {modules['rendered']} / {modules['declared']} 个模块，跳过 {len(modules['skipped'])} 个")
+        for key, reason in modules['skipped'].items():
+            print(f'  {key}：{reason}')
     return int(bool(result['errors']))
 
 if __name__=='__main__':

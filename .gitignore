@@ -82,6 +82,7 @@ config.local.py
 # templates/<id>/ 才算正式产物 —— 那一步之后的内容才入库。
 # 这条规则必须排在 !templates/**/*.json 后面：git 是「后写的规则赢」。
 templates/_workshop/
+templates/.theme-publish-*/
 
 # ---- 图片：主题资源与文档配图入库，其余忽略 ----
 *.png

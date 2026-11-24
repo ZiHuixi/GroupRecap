@@ -145,8 +145,7 @@ def _write_theme(
     )
     (folder / "style.css").write_text(style, encoding="utf-8")
     (folder / "renderers.js").write_text(app, encoding="utf-8")
-    payload = _manifest() if manifest is None else manifest
-    payload.setdefault("id", template_id)
+    payload = {**(_manifest() if manifest is None else manifest), "id": template_id}
     (folder / "manifest.json").write_text(
         json.dumps(payload, ensure_ascii=False), encoding="utf-8"
     )
@@ -509,6 +508,20 @@ def test_list_templates_skips_broken_manifests(theme_root: Path) -> None:
     assert [row["id"] for row in list_templates(theme_root)] == ["mini"]
 
 
+@pytest.mark.parametrize("change", [
+    {"id": "renamed-directory"},
+    {"groups": []},
+    {"assets": [{"path": "missing.webp"}]},
+    {"entry": {"document": "missing.html", "styles": [], "scripts": []}},
+])
+def test_invalid_bundle_is_omitted_from_list_and_detail(theme_root, change):
+    folder = _write_theme(theme_root, "broken")
+    (folder / "manifest.json").write_text(json.dumps(_manifest(id="broken") | change), encoding="utf-8")
+    assert [row["id"] for row in list_templates(theme_root)] == ["mini"]
+    with pytest.raises(TemplateError):
+        template_detail("broken", theme_root)
+
+
 def test_list_templates_returns_empty_for_a_missing_root(tmp_path: Path) -> None:
     assert list_templates(tmp_path / "nowhere") == []
 
@@ -607,7 +620,7 @@ def test_template_detail_rejects_unknown_id(theme_root: Path) -> None:
 
 
 def test_template_detail_tolerates_missing_sections(theme_root: Path) -> None:
-    _write_theme(theme_root, "thin", manifest={"modules": {}})
+    _write_theme(theme_root, "thin", manifest={"modules": {}, "entry": _manifest()["entry"]})
     catalog = template_detail("thin", theme_root)["catalog"]
     assert catalog["modules"] == []
     assert catalog["slotModules"] == []

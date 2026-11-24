@@ -1,4 +1,4 @@
-"""Verify animated recap content stays visible in editing, thumbnails and trial reading."""
+"""Verify animated recap content stays visible in editing and trial reading."""
 import json
 from pathlib import Path
 import socket
@@ -59,17 +59,7 @@ def main():
                     print(f'{label}: {count} scenes visible')
 
                 check_scenes('group editing')
-                page.get_by_role('button', name='连续总览', exact=True).click()
-                for story in frame.locator('.rc-story').all():
-                    expect(story).to_have_css('opacity', '1')
-                page.get_by_role('button', name='返回当前屏', exact=True).click()
-                page.get_by_role('button', name='放大预览', exact=True).click()
-                large = page.get_by_role('dialog', name='放大预览', exact=True)
-                thumbnail = large.frame_locator('iframe')
-                expect(thumbnail.locator('html')).to_have_attribute('data-editor-motion', 'static')
-                expect(thumbnail.locator('[data-scene]:visible > .rc-story')).to_have_css('opacity', '1')
-                large.get_by_role('button', name='关闭', exact=True).click()
-                page.get_by_role('button', name='交互试读', exact=True).click()
+                page.get_by_role('button', name='试读报告', exact=True).click()
                 expect(frame.locator('html')).to_have_attribute('data-editor-motion', 'interactive', timeout=30000)
                 assert frame.locator('body').evaluate('''() => {
                     const scene=document.querySelector('.recap-sc');

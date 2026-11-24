@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import defaultdict,namedtuple,OrderedDict
 
 from ..view.text_review import candidates
-from ..view.text_review_context import (ReviewSource,_review_pattern,_NumericPattern,
+from ..view.text_review_context import (ReviewSource,_review_pattern,_NumericPattern,_ExactExpressionPattern,
     _NormalizedPattern,_ValidatedBodyPattern,_notify)
 from ..measure.toolkit.matching import PhraseMatcher
 from ..measure.toolkit.word_keys import word_key
@@ -130,8 +130,48 @@ def _count_scores(plans, scores, weight=1):
         plan['messages'] += weight
 
 
+def _write_exact_expressions(store, analysis_id, evidence, should_stop):
+    from .report_evidence import exact_variant_key
+    from ..measure.datasets.culture_review import _outer
+
+    patterns = []
+    for owner, hits in evidence.items():
+        writers = {}
+
+        def append(word, position, spans):
+            if word not in writers:
+                pattern = _ExactExpressionPattern(('review-positions-v1', analysis_id, word))
+                writers[word] = (pattern, store.begin(pattern.pattern), [0, 0])
+            _, writer, counts = writers[word]
+            accepted = [(start, end) for start, end, _ in _outer(spans)]
+            writer.append(position, len(accepted), spans=accepted)
+            counts[0] += len(accepted)
+            counts[1] += 1
+
+        try:
+            for ordinal, (position, spans) in enumerate(hits.items()):
+                if ordinal % 256 == 0:
+                    _notify(None, should_stop, 'evidence')
+                append(owner, position, spans)
+                by_form = defaultdict(list)
+                for span in spans:
+                    by_form[span[2]].append(span)
+                for form, matches in by_form.items():
+                    append(exact_variant_key(owner, form), position, matches)
+            for word, (pattern, writer, (total, count)) in writers.items():
+                variant = word != owner
+                summary = dict(exampleScope='variant') if variant else {}
+                writer.finish(total, count, summary)
+                patterns.append(('meme', word, variant, pattern, summary))
+        except BaseException:
+            for _, writer, _ in writers.values():
+                writer.abort()
+            raise
+    return patterns
+
+
 @bulk_review
-def build_review(snapshot,export,identity,*,should_stop=None,progress=None):
+def build_review(snapshot,export,identity,*,should_stop=None,progress=None,expression_evidence=None):
     source = ReviewSource(export,snapshot['provenance']['inputSettings'],identity=identity,
         should_stop=should_stop)
     store = source.evidence
@@ -142,12 +182,15 @@ def build_review(snapshot,export,identity,*,should_stop=None,progress=None):
     prepared = ReviewPlan(snapshot)
     from .report_evidence import save_pattern
     plans,raw,normalized,bodies = {},defaultdict(set),defaultdict(set),defaultdict(set)
-    patterns = []
+    expression_evidence = expression_evidence or {}
+    patterns = _write_exact_expressions(store, snapshot['analysisId'], expression_evidence, should_stop)
     targets = {(row['domain'],row['word']) for row in catalog}
     targets.update(('meme',variant['text']) for row in catalog if row['domain']=='meme'
         for variant in row.get('variants',()) if isinstance(variant,dict) and isinstance(variant.get('text'),str))
     for domain,word in sorted(targets):
         for variant_only in (False,True) if domain == 'meme' else (False,):
+            if domain == 'meme' and word in expression_evidence and not variant_only:
+                continue
             pattern,scope = _review_pattern(snapshot,source,word,domain,variant_only,prepared=prepared)
             patterns.append((domain,word,variant_only,pattern,scope))
             key = store.key(pattern.pattern)

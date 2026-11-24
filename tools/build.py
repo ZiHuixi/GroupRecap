@@ -212,7 +212,7 @@ def copy_templates() -> None:
     # 投放的参考图），同样一行都不读 —— 但它**随时可能装着别人做了一半的主题**，
     # 漏进包里就是既多几十 MB 又把草稿发出去。_shared 必须留，主题靠它渲染。
     shutil.copytree(
-        src, dst, ignore=shutil.ignore_patterns("_toolkit", "_workshop", "__pycache__")
+        src, dst, ignore=shutil.ignore_patterns("_toolkit", "_workshop", ".theme-publish-*", "__pycache__")
     )
     total = sum(f.stat().st_size for f in dst.rglob("*") if f.is_file())
     print(f"[build] 已复制 templates -> {dst}（{total / 1024:.1f} KiB），主题：{names}")

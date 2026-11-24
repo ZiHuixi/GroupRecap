@@ -14,11 +14,8 @@ def check(folder):
     folder = Path(folder).resolve()
     errors = []
     try:
-        manifest = html.read_manifest(folder)
-        if manifest.get("id") != folder.name:
-            raise LayoutError("模板标识必须与目录名一致")
+        manifest = html.installed_manifest(folder)
         html.template_dir(manifest["id"], root=folder.parent)
-        html.resolve_entry(folder, manifest)
         page = manifest.get("page", {})
         if set(page) != {"width", "height"} or any(type(v) not in (int, float) or v <= 0 for v in page.values()):
             raise LayoutError("页面尺寸必须是正数 width / height")
@@ -49,7 +46,7 @@ def check(folder):
         # retired rendered-report fixture.
         snapshot = json.loads((ROOT / "templates/_toolkit/dataset/analysis.json").read_text(encoding="utf-8"))
         layout = expand(manifest, snapshot)
-        errors.extend(issue["message"] for issue in layout["issues"] if issue["code"] != "instance")
+        errors.extend(issue["message"] for issue in layout["issues"] if issue["code"] != "no_display_data")
         html.render(manifest["id"], snapshot, layout, root=folder.parent)
         def visit(nodes, stack=()):
             for node in nodes:

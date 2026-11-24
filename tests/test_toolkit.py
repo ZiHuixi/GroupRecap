@@ -54,6 +54,7 @@ def test_publish_copies_multiple_declared_asset_folders_and_excludes_private_not
         shutil.copy2(ROOT / "templates/_shared" / name, shared / name)
     monkeypatch.setattr(theme, "THEMES", themes)
     monkeypatch.setattr(theme, "WORKSHOP", workshop)
+    monkeypatch.setattr(theme, "verify_for_publish", lambda *_: None)
     assert theme.main(["new", "example"]) == 0
     source = workshop / "example"
     manifest = json.loads((source / "manifest.json").read_text(encoding="utf8"))

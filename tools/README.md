@@ -4,23 +4,23 @@
 
 ```powershell
 python tools/check_theme.py
-python tools/preview.py --analysis templates/_toolkit/dataset/analysis.json
+python tools/theme.py render standard
 python templates/_toolkit/dataset/make_corpus.py --analysis
 ```
 
-`check_theme.py` 使用与运行时相同的清单、引用、拼装和 HTML 交付逻辑。`preview.py` 生成可直接打开的 HTML，可用 `--theme standard`、`--page 7` 和 `--open`。
+`check_theme.py` 使用与运行时相同的清单、引用、拼装和 HTML 交付逻辑。`theme.py render` 使用同一交付流程生成可直接打开的 HTML。
 
 模板工作区与发布工具：
 
 ```powershell
 python tools/theme.py new example
-python tools/theme.py check example
-python tools/theme.py render example
-python tools/theme.py shoot example --pages 1,3
+python tools/theme.py check example --draft
+python tools/theme.py render example --draft
+python tools/theme.py shoot example --draft --pages 1,3
 python tools/theme.py publish example
 ```
 
-更多工具：`catalog` 导出当前字段与示例，`coverage --require-all` 检查全部输出绑定，`verify --all-modules` 在手机和电脑尺寸检查全部变体，`shoot --pages 1,3` 生成截图。`render / verify / shoot` 可用 `--analysis` 指定当前 Analysis。标准主题的点按回归可运行 `python tools/check_standard_interactions.py`（同样支持 `--browser`）。完整作者说明见 [主题开发套件](../templates/_toolkit/README.md)。
+更多工具：`catalog` 导出当前字段与示例，`coverage --require-all` 检查全部输出绑定，`verify --all-modules` 在手机和电脑尺寸检查全部变体，`shoot --pages 1,3` 生成截图。`publish` 在安装前对待安装文件重跑浏览器验收，需要 Playwright 和 Chromium 或本机 Chrome。`render / verify / shoot / publish` 可用 `--analysis` 指定当前 Analysis。标准主题的点按回归可运行 `python tools/check_standard_interactions.py`（同样支持 `--browser`）。完整作者说明见 [主题开发套件](../templates/_toolkit/README.md)。
 
 交互图表包通过 `npm --prefix web run build:theme-charts` 重建，生成包和许可证随仓库发行，运行时无需 npm 或 CDN。
 

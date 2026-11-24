@@ -31,7 +31,7 @@ def test_empty_summary_is_removed_by_composer_not_theme():
         result["status"] = "failed"
     result = expand(template(), snapshot)
     assert not result["scenes"]
-    assert result["issues"][0]["code"] == "instance"
+    assert result["issues"][0]["code"] == "no_display_data"
 
 
 def test_required_input_still_blocks_summary_and_invalid_alias_fails():

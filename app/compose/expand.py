@@ -4,23 +4,24 @@ from copy import deepcopy
 from .manifest import LayoutError, normalize_manifest
 from .motion import motion_spec, assign
 from .normalize import normalize_plan
-from .paint import paint
+from .paint import NoDisplayData, paint
 from .section import annotate
 from ..view.ops import capabilities
 
 
-def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", member=None, view_cache=None):
-    if scope not in ("group", "person"):
-        raise LayoutError("报告 scope 必须是 group 或 person")
-    if member is not None and not any(row["pid"] == member for row in analysis.get("roster", [])):
-        raise LayoutError("预览成员不在这份报告中")
-    manifest = normalize_manifest(manifest)
-    plan = normalize_plan(plan, manifest["id"])
-    if scope == "person":
-        plan = normalize_plan(plan.get("personal"), manifest["id"])
+def plan_entries(manifest, plan, scope):
+    """Resolve node and slot addresses before any data-dependent filtering."""
     groups = manifest.get("groups", {})
     entries, issues = [], []
+    addresses = set()
     token = 0
+
+    def reserve(address):
+        if not address:
+            raise LayoutError("版面节点标识不能为空")
+        if address in addresses:
+            raise LayoutError("版面节点标识重复：" + address)
+        addresses.add(address)
 
     def walk(nodes, *, section="", section_token=0, motion=None, prefix="", stack=()):
         nonlocal token
@@ -44,13 +45,22 @@ def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", mem
                 if not own["name"] and not own["sequence"]:
                     own = motion
                 identity = node["id"] if "id" in node else f"{group_id or 'section'}-{position}"
+                address = (prefix + "/" + identity).strip("/")
+                if identity:
+                    reserve(address)
                 walk(children, section=group_id or "", section_token=token, motion=own,
-                     prefix=(prefix + "/" + identity).strip("/"), stack=stack + (group_id or identity,))
+                     prefix=address, stack=stack + (group_id or identity,))
                 continue
             node_id = str(node.get("id") or f"node-{position}")
             if not node_id or len(node_id) > 128:
                 raise LayoutError("版面节点标识长度不合法")
-            entries.append({"id": (prefix + "/" + node_id).strip("/"),
+            address = (prefix + "/" + node_id).strip("/")
+            reserve(address)
+            module = manifest["modules"].get(node.get("module"), {})
+            slots = manifest.get("slotModules", {}).get(node["background"], {}) if node.get("background") else module
+            for index, _ in enumerate(slots.get("slots", [])):
+                reserve(f"{address}.{index}")
+            entries.append({"id": address,
                 "node": node, "section": section, "token": section_token,
                 "motion": motion or motion_spec(None)})
             if len(entries) > 500:
@@ -58,22 +68,32 @@ def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", mem
 
     nodes = plan["items"] if plan["mode"] == "custom" else manifest.get("personalPlan" if scope == "person" else "defaultPlan", [])
     walk(nodes, motion=motion_spec(None))
+    return entries, issues
+
+
+def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", member=None, view_cache=None):
+    if scope not in ("group", "person"):
+        raise LayoutError("报告 scope 必须是 group 或 person")
+    if member is not None and not any(row["pid"] == member for row in analysis.get("roster", [])):
+        raise LayoutError("预览成员不在这份报告中")
+    manifest = normalize_manifest(manifest)
+    plan = normalize_plan(plan, manifest["id"])
+    if scope == "person":
+        plan = normalize_plan(plan.get("personal"), manifest["id"])
+    entries, issues = plan_entries(manifest, plan, scope)
     overrides, used = plan["overrides"], set()
 
     def patch(node, qualified):
-        for key in (qualified,):
-            if key not in overrides:
-                continue
-            used.add(key)
-            override = overrides[key]
-            if not isinstance(override, dict):
-                raise LayoutError("版面覆盖必须是对象")
-            for field in ("source", "hidden"):
-                if field in override:
-                    node[field] = deepcopy(override[field])
-            for field in ("options", "data"):
-                if field in override:
-                    node[field] = dict(node.get(field, {}), **deepcopy(override[field]))
+        if qualified not in overrides:
+            return node
+        used.add(qualified)
+        override = overrides[qualified]
+        for field in ("source", "hidden"):
+            if field in override:
+                node[field] = deepcopy(override[field])
+        for field in ("options", "data"):
+            if field in override:
+                node[field] = dict(node.get(field, {}), **deepcopy(override[field]))
         return node
 
     scenes = []
@@ -111,7 +131,7 @@ def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", mem
                                              base_node=base_child)
                         except LayoutError as error:
                             unavailable_slots += 1
-                            issues.append({"where": entry["id"] + "." + str(index), "code": "instance", "message": str(error)})
+                            issues.append({"where": entry["id"] + "." + str(index), "code": "no_display_data" if isinstance(error, NoDisplayData) else "instance", "message": str(error)})
                             continue
                         instance["slot"] = slot
                         instance["slotIndex"] = index
@@ -127,10 +147,10 @@ def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", mem
             if scene["modules"] or scene.get("background"):
                 scenes.append(scene)
         except LayoutError as error:
-            issues.append({"where": entry["id"], "code": "instance", "message": str(error)})
+            issues.append({"where": entry["id"], "code": "no_display_data" if isinstance(error, NoDisplayData) else "instance", "message": str(error)})
     for key in overrides:
         if key not in used:
-            issues.append({"where": key, "code": "unused_override", "message": "没有找到唯一的节点；重复模块组请使用完整节点标识"})
+            issues.append({"where": key, "code": "unused_override", "message": "版面覆盖找不到对应的节点"})
     if scope == 'person' and member is not None and any(it.get('personalWhen') for sc in scenes for it in sc['modules']):
         from .visibility import scene_ids
         from ..view.reader import reader

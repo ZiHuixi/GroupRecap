@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse, Response
 from ..infra import heartbeat, lifecycle
 from ..infra import log as log_module
 from ..infra import paths as paths_module
@@ -15,9 +16,8 @@ router = APIRouter(prefix="/api")
 
 
 @router.get("/templates/{template_id}/assets/{asset_path:path}")
-async def theme_asset(template_id: str, asset_path: str):
+async def theme_asset(request: Request, template_id: str, asset_path: str):
     """Serve declared local theme assets without bloating every editor preview."""
-    from fastapi.responses import FileResponse
     try:
         base = templates_module.template_dir(template_id)
         manifest = templates_module.read_manifest(base)
@@ -25,9 +25,24 @@ async def theme_asset(template_id: str, asset_path: str):
         if asset_path not in declared:
             raise HTTPException(404, "主题未声明此资源")
         path = templates_module._safe_member(base, asset_path, "assets")
+        if not path.is_file():
+            raise HTTPException(404, "主题资源不存在")
     except templates_module.TemplateError as exc:
         raise HTTPException(404, str(exc)) from exc
-    return FileResponse(path, headers={"Cache-Control": "public, max-age=3600"})
+    return _theme_file(request, path)
+
+
+def _theme_file(request, path, *, media_type=None):
+    try:
+        stat = path.stat()
+    except OSError as error:
+        raise HTTPException(404, "主题文件不存在") from error
+    response = FileResponse(path, stat_result=stat, media_type=media_type, headers={"Cache-Control": "no-cache"})
+    etag = response.headers["ETag"]
+    validators = request.headers.get("If-None-Match", "").split(",")
+    if any(tag.strip().removeprefix("W/") in ("*", etag) for tag in validators):
+        return Response(status_code=304, headers={"Cache-Control": "no-cache", "ETag": etag})
+    return response
 
 RESERVED_PREFIXES = frozenset({"api", "docs", "redoc", "openapi.json"})
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]", "::1", "testserver"})
@@ -180,8 +195,7 @@ async def template_detail(template_id: str) -> Dict[str, Any]:
 
 
 @router.get("/templates/{template_id}/preview")
-def theme_preview(template_id: str):
-    from fastapi.responses import FileResponse
+def theme_preview(request: Request, template_id: str):
 
     try:
         base = templates_module.template_dir(template_id)
@@ -190,7 +204,7 @@ def theme_preview(template_id: str):
     path = templates_module.template_preview(base)
     if path is None:
         raise HTTPException(404, "此模板没有预览图")
-    return FileResponse(path, media_type="image/webp", headers={"Cache-Control": "public, max-age=3600"})
+    return _theme_file(request, path, media_type="image/webp")
 
 
 @router.get("/health")

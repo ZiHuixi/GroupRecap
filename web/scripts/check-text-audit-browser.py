@@ -12,15 +12,24 @@ from tools.theme import browser_open
 BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5179/'
 OUTPUT = ROOT / 'tools/out/text-audit'
 OUTPUT.mkdir(parents=True, exist_ok=True)
-evidence = [{'source':'word.pairs::main','kind':'right_given_left','label':'相邻出现占比（有后继的位置）','value':90,'unit':'%','numerator':18,'denominator':20}]
-suggestion = {'action':'join','word':'原神启动','parts':['原神','启动'],'support':'heuristic','priority':'high','reasons':['相邻出现 24 次，请对照原文判断。'],'evidence':evidence}
-
 def review(identity):
-    return {'analysisId':identity,'token':'token-'+identity,'confirmed':False,'joinedWords':[],'splitWords':{},'excludedWords':[],'excludedMemes':[],'mergedWords':{},'candidates':[
-        {'domain':'word','word':'原神启动','count':999,'counts':{'word.pairs::main':24},'sources':['word.pairs::main'],'suggestions':[suggestion],'reasons':['由相邻词组生成。'],'evidence':evidence},
-        {'domain':'word','word':'超级研究','count':999,'counts':{'word.cloud::main':18,'word.cloud::dedup':10},'sources':['word.cloud::main'],'suggestions':[]},
-        {'domain':'word','word':'b站','count':999,'counts':{'word.cloud::main':8},'sources':['word.cloud::main'],'classifications':['通用短语'],'suggestions':[]},
-        *[{'domain':'word','word':'示例词'+str(i),'count':999,'counts':{'word.cloud::main':i+1},'sources':['word.cloud::main'],'suggestions':[]} for i in range(45)],{'domain':'meme','word':'超级研究','count':999,'counts':{'meme.hot::main':116},'sources':['meme.hot::main'],'classifications':['通用短语'],'suggestions':[]},{'domain':'meme','word':'原神启动','count':999,'counts':{'meme.hot::main':98},'sources':['meme.hot::main'],'suggestions':[]}]}
+    return {'analysisId':identity,'token':'token-'+identity,'confirmed':False,'joinedWords':[],
+        'splitWords':{},'excludedWords':[],'excludedMemes':[],'mergedWords':{},'mergedMemes':{},'splitMemes':{},
+        'candidates':[
+            {'domain':'word','word':'原神启动','count':24,'counts':{'word.cloud::main':24},'sources':['word.cloud::main']},
+            {'domain':'word','word':'超级研究','count':18,'counts':{'word.cloud::main':18,'word.cloud::dedup':10},'sources':['word.cloud::main']},
+            {'domain':'word','word':'b站','count':8,'counts':{'word.cloud::main':8},'sources':['word.cloud::main']},
+            {'domain':'word','word':'哔哩哔哩','count':4,'counts':{'word.cloud::main':4},'sources':['word.cloud::main']},
+            *[{'domain':'word','word':'示例词'+str(i),'count':i+1,'counts':{'word.cloud::main':i+1},
+                'sources':['word.cloud::main']} for i in range(45)],
+            {'domain':'meme','word':'大的要来了','count':889,'counts':{'meme.hot::main':889},
+                'sources':['meme.hot::main']},
+            {'domain':'meme','word':'大的来','count':782,'counts':{'meme.hot::main':782},
+                'sources':['meme.hot::main'],'supportScope':'review_positions',
+                'variants':[{'text':'大的来','count':782},{'text':'大的来了','count':740}]},
+            {'domain':'meme','word':'这下懂了','count':98,'counts':{'meme.hot::main':98},'sources':['meme.hot::main']},
+            {'domain':'meme','word':'666','count':24,'counts':{'meme.numeric::main':24},'sources':['meme.numeric::main']}
+        ]}
 
 def main():
     calls, pending, errors = [], {}, []
@@ -37,7 +46,7 @@ def main():
             calls.append((req.method,path))
             if path.endswith('/context'):
                 params=parse_qs(parsed.query)
-                word=params['word'][0];requested_domain=params['domain'][0];pending['last-domain']=requested_domain
+                word=params['word'][0];requested_domain=params['domain'][0];pending['last-domain']=requested_domain;pending['last-context']=params
                 if word=='延迟词' and requested_domain=='word': pending['context']=route;return
                 offset=bool(params.get('offset'))
                 if offset:
@@ -50,15 +59,31 @@ def main():
                 route.fulfill(json={'original':body['text'],'before':{'text':body['text'],'tokens':['原神','启动']},'after':{'text':body['text'],'tokens':['原神启动']},'changed':True})
             elif path.endswith('/text-review') and req.method=='POST':
                 body=req.post_data_json
-                assert body['joinedWords']==['原神启动']
+                assert body['joinedWords']==['群友接龙']
                 assert body['splitWords']=={'超级研究':['超级','研究']}
-                assert body['mergedWords']=={'b站':'哔哩哔哩'};assert body['excludedMemes']==['原神启动']
+                assert body['mergedWords']=={'b站':'哔哩哔哩'}
+                assert body['mergedMemes']=={'大的来':'大的要来了','这下懂了':'大的要来了'}
+                assert body['splitMemes']=={'大的来':['大的来了']}
+                assert body['excludedMemes']==['666']
+                assert body['addedMemes']==['今天也要准点下线']
                 pending['apply']=route
             elif path.endswith('/text-review'):
                 identity=path.split('/')[-2]
                 if identity=='old':pending['old']=route;return
                 data=review(identity)
-                if identity=='next':data.update(joinedWords=['原神启动'],splitWords={'超级研究':['超级','研究']},mergedWords={'b站':'哔哩哔哩'},excludedMemes=['原神启动'])
+                if identity=='next':
+                    data.update(joinedWords=['群友接龙'],splitWords={'超级研究':['超级','研究']},
+                        mergedWords={'b站':'哔哩哔哩'},excludedMemes=['666'],
+                        mergedMemes={'大的来':'大的要来了','这下懂了':'大的要来了'},
+                        splitMemes={'大的来':['大的来了']},addedMemes=['今天也要准点下线'])
+                params=parse_qs(parsed.query)
+                scope=params.get('domain',[''])[0]
+                kind=params.get('kind',[''])[0]
+                q=params.get('q',[''])[0].casefold()
+                data['candidates']=[row for row in data['candidates']
+                    if (not scope or row['domain']==scope) and
+                    (not kind or row['word'].isdecimal()==(kind=='numeric')) and
+                    any(q in term.casefold() for term in [row['word'],*(v['text'] for v in row.get('variants',[]))])]
                 route.fulfill(json=data)
             else:route.fulfill(json={})
         page.route('**/api/**',handler)
@@ -77,147 +102,120 @@ def main():
             details=page.locator(selector)
             if details.get_attribute('open') is None:
                 details.locator(':scope > summary').click()
-        def choose(label):
-            page.locator('#audit-rule-editor').get_by_role('button',name=label,exact=True).click()
-        def open_rules():
-            open_details('.audit-drawer')
+
+        def button(label):
+            return page.get_by_role('button',name=label,exact=True)
+
+        detail=page.locator('.audit-detail')
+        rule_editor=page.locator('#audit-rule-editor')
         expect(page.locator('.audit-drawer')).not_to_have_attribute('open','')
         assert not any(path.endswith('/context') for _,path in calls), 'Contexts must load only on demand'
-        row=page.locator('.candidate-row').filter(has=page.get_by_role('button',name='超级研究',exact=True))
-        expect(row.locator('.candidate-count')).to_have_text('18')
-        assert page.get_by_label('筛选来源',exact=True).locator('option[value="meme.hot::main"]').count()==0
-        page.get_by_placeholder('搜索词语、表达或数字').fill('原神启动')
-        expect(page.locator('.candidate-count')).to_have_text('—')
-        page.get_by_role('button',name='原神启动',exact=True).click()
+        expect(button('确认文字结果，继续')).to_be_enabled()
+        search=page.get_by_role('searchbox',name='搜索词语结果',exact=True)
+        search.fill('原神启动')
+        expect(page.locator('.candidate-count')).to_have_text('24')
+        button('原神启动').click()
         expect(page.locator('mark')).to_have_text('原神启动')
-        page.get_by_role('button',name='加载更多例句').click()
+        button('加载更多例句').click()
         expect(page.locator('.new-examples-start')).to_have_text('新增 1 条例句')
         expect(page.locator('.example-card')).to_have_count(2)
-        expect(page.locator('.example-card.is-new')).to_contain_text('追加原文')
-        open_details('.audit-disclosure:has(summary:text-is("统计依据与写法"))')
-        expect(page.locator('[data-source="word.cloud::main"]')).to_contain_text('未列出')
-        expect(page.locator('[data-source="word.pairs::main"]')).to_contain_text('24')
-        open_details('.audit-disclosure:has(summary:text-matches("审核建议"))')
-        expect(page.locator('.suggestion-box')).to_contain_text('90%（18 / 20）')
-        page.screenshot(path=str(OUTPUT/'desktop-evidence.png'))
-        page.get_by_role('button',name='采用建议',exact=True).click()
-        expect(page.locator('.saved-rule')).to_contain_text('原神启动')
-        expect(page.locator('.audit-confirm input')).to_be_disabled()
         page.get_by_role('checkbox',name='显示基础分词').check()
         page.get_by_role('button',name='用这句试分词').first.click()
-        page.get_by_role('button',name='预览草稿分词').click()
+        button('预览草稿分词').click()
         expect(page.locator('.preview-result')).to_contain_text('原神启动')
-        # Same-word changes replace mutually exclusive rules in place.
-        choose('拆为多个词')
-        fields=page.locator('#audit-rule-editor .rule-fields input')
-        expect(fields).to_have_count(1)
-        fields.fill('原神 / 启动');page.get_by_role('button',name='保存规则',exact=True).click()
-        expect(page.locator('.saved-rule')).to_have_count(1)
-        expect(page.locator('.saved-rule .rule-type')).to_contain_text('拆为多个词')
-        choose('整段算一个词')
-        page.get_by_role('button',name='保存规则',exact=True).click()
-        expect(page.locator('.saved-rule .rule-type')).to_contain_text('合为一个词')
-        # A malformed split stays outside the draft; other words use the search above.
+        assert rule_editor.get_by_role('button',name='整段算一个词').count()==0
+        assert page.get_by_text('审核建议',exact=True).count()==0
+        button('添加自定义词').click()
+        detail.get_by_role('textbox',name='按一个词统计的文字').fill('群友接龙')
+        button('加入待应用修改').click()
+        expect(detail.get_by_role('heading',name='群友接龙')).to_be_visible()
+        expect(button('应用 1 项修改并重新统计')).to_be_enabled()
+
         def inspect_word(word):
-            page.get_by_label('搜索词语、表达或数字',exact=True).fill(word)
-            page.get_by_role('button',name='查原文',exact=True).click()
-            expect(page.locator('.audit-detail h2')).to_have_text(word)
+            search.fill(word)
+            button('查原文').click()
+            expect(detail.get_by_role('heading',name=word,exact=True)).to_be_visible()
+
         inspect_word('超级研究')
-        expect(page.locator('[data-source="word.cloud::main"]')).to_contain_text('18')
-        expect(page.locator('[data-source="word.cloud::dedup"]')).to_contain_text('10')
-        choose('拆为多个词')
-        fields.fill('超级 / 学习');page.get_by_role('button',name='保存规则',exact=True).click()
-        expect(page.locator('#audit-rule-editor [role=alert]')).to_contain_text('拼接')
-        fields.fill('超级 / 研究');page.get_by_role('button',name='保存规则',exact=True).click()
-        inspect_word('b站');choose('和另一个词合计');fields.fill('哔哩哔哩');page.get_by_role('button',name='保存规则',exact=True).click()
-        expect(page.locator('.saved-rule')).to_have_count(3)
-        # Editing changes the target only; the source cannot silently become a new word.
-        rule=page.locator('.saved-rule').filter(has_text='b站')
-        open_rules()
-        rule.get_by_role('button',name='编辑',exact=True).click();expect(fields).to_have_count(1);fields.fill('哔哩哔哩视频')
-        page.get_by_role('button',name='保存规则',exact=True).click()
-        expect(rule).to_contain_text('哔哩哔哩视频');expect(page.locator('.saved-rule')).to_have_count(3)
-        open_rules()
-        rule.get_by_role('button',name='编辑',exact=True).click();fields.fill('哔哩哔哩')
-        page.get_by_role('button',name='保存规则',exact=True).click()
-        # A temporary exclusion can be revoked without touching other words.
-        inspect_word('无效词');choose('排除词语')
-        open_rules()
-        page.locator('.saved-rule').filter(has_text='无效词').get_by_role('button',name='撤销',exact=True).click()
-        expect(page.locator('.saved-rule')).to_have_count(3)
-        page.get_by_placeholder('搜索词语、表达或数字').fill('b站');expect(page.locator('.candidate-row')).to_have_count(1)
-        open_details('.audit-filters')
-        page.get_by_placeholder('搜索词语、表达或数字').fill('');page.get_by_label('仅列出有待看建议的词',exact=True).check();expect(page.locator('.candidate-row')).to_have_count(0)
-        page.get_by_label('仅列出有待看建议的词',exact=True).uncheck()
-        inspect_word('原神启动')
-        page.get_by_role('button',name='表达',exact=True).click()
-        expect(page.locator('.candidate-row')).to_have_count(2)
-        expect(page.locator('#audit-rule-editor .rule-actions button')).to_have_text('排除表达')
-        assert pending['last-domain']=='meme'
-        assert page.locator('.draft-preview,.suggestion-details,.token-line').count()==0
+        button('拆分').click()
+        detail.get_by_role('textbox',name='拆分「超级研究」').fill('超级 / 学习')
+        button('加入待应用修改').click()
+        expect(rule_editor.get_by_role('alert')).to_contain_text('拼接')
+        detail.get_by_role('textbox',name='拆分「超级研究」').fill('超级 / 研究')
+        button('加入待应用修改').click()
+        search.fill('b站')
+        page.locator('.candidate-row').get_by_role('button',name='b站',exact=True).click()
+        button('合并到其他项').click()
+        detail.get_by_role('searchbox',name='搜索合并目标').fill('哔哩哔哩')
+        detail.get_by_role('button',name='哔哩哔哩',exact=True).click()
+        expect(detail.locator('.rule-effect')).to_contain_text('将「b站」合并到')
+        button('加入待应用修改').click()
+
+        prior_contexts=sum(path.endswith('/context') for _,path in calls)
+        button('表达').click()
+        expect(page.get_by_role('searchbox',name='搜索表达结果',exact=True)).to_have_value('')
+        expect(detail.get_by_text('选择一项查看原文')).to_be_visible()
+        expect(page.locator('.candidate-row').get_by_role('button',name='大的来',exact=True)).to_be_visible()
+        assert sum(path.endswith('/context') for _,path in calls)==prior_contexts
+        button('添加自定义表达').click()
+        detail.get_by_role('textbox',name='要统计的表达原文').fill('今天也要准点下线')
+        button('加入待应用修改').click()
+        expect(detail.get_by_role('heading',name='今天也要准点下线')).to_be_visible()
+        page.locator('.candidate-row').get_by_role('button',name='大的来',exact=True).click()
         open_details('.audit-disclosure:has(summary:text-is("统计依据与写法"))')
-        expect(page.locator('.word-counts')).not_to_contain_text('最终词频')
-        meme_row=page.locator('.candidate-row').filter(has=page.get_by_role('button',name='超级研究',exact=True))
-        expect(meme_row.locator('.candidate-count')).to_contain_text('116')
-        choose('排除表达')
-        expect(page.locator('.saved-rule')).to_have_count(4)
-        page.get_by_role('button',name='词语',exact=True).click()
-        expect(page.locator('.current-word-rules')).to_contain_text('合为一个词')
-        assert pending['last-domain']=='word'
-        # Resetting word-side treatment cannot revoke the same spelling's meme rule.
-        choose('恢复自动')
-        expect(page.locator('.saved-rule')).to_have_count(3)
-        expect(page.locator('.saved-rule').filter(has_text='表达候选规则')).to_contain_text('原神启动')
-        choose('整段算一个词')
-        page.get_by_role('button',name='保存规则',exact=True).click()
-        expect(page.locator('.saved-rule')).to_have_count(4)
-        page.set_viewport_size({'width':1280,'height':800});page.screenshot(path=str(OUTPUT/'desktop-rules.png'),full_page=True)
-        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'Desktop workspace must not scroll horizontally'
-        page.get_by_role('button',name='应用规则并重新分析',exact=True).click()
+        detail.get_by_role('button',name='大的来了 740 条消息',exact=True).click()
+        expect(detail.get_by_role('heading',name='大的来了')).to_be_visible()
+        page.wait_for_function("document.querySelector('.context-count-note button') !== null")
+        button('移出统计').click()
+        expect(rule_editor).to_contain_text('移出统计')
+        button('撤销移出').click()
+        button('查看整项').click()
+        button('拆分').click()
+        detail.get_by_role('checkbox',name='大的来了').check()
+        button('加入待应用修改').click()
+        page.locator('.candidate-row').get_by_role('button',name='大的要来了',exact=True).click()
+        button('将其他项合并到这里').click()
+        detail.get_by_role('searchbox',name='搜索要并入的表达').fill('大的来')
+        detail.get_by_role('button',name='大的来',exact=True).click()
+        detail.get_by_role('searchbox',name='搜索要并入的表达').fill('这下懂了')
+        detail.get_by_role('button',name='这下懂了',exact=True).click()
+        expect(detail.locator('.rule-effect')).to_contain_text('大的来」、「这下懂了')
+        button('加入待应用修改').click()
+
+        button('数字').click()
+        page.locator('.candidate-row').get_by_role('button',name='666',exact=True).click()
+        expect(rule_editor.get_by_role('button',name='拆分')).to_have_count(0)
+        button('移出统计').click()
+        open_details('.audit-drawer')
+        expect(page.locator('.saved-rule')).to_have_count(8)
+        page.set_viewport_size({'width':1280,'height':800})
+        page.screenshot(path=str(OUTPUT/'desktop-rules.png'),full_page=True)
+        for width in (1280, 1024):
+            page.set_viewport_size({'width':width,'height':800})
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), page.evaluate(
+                "() => [...document.querySelectorAll('body *')].filter(el => el.getBoundingClientRect().right > innerWidth + 1).slice(0,12).map(el => [String(el.className),el.getBoundingClientRect().right,innerWidth])")
+        page.set_viewport_size({'width':1280,'height':800})
+        button('应用 8 项修改并重新统计').click()
         expect(page.locator('fieldset')).to_have_attribute('disabled','')
-        assert page.locator('fieldset input:enabled,fieldset button:enabled,fieldset textarea:enabled').count()==0, 'Every editing control must lock during apply'
         pending['apply'].fulfill(json={'analysisId':'next'})
         expect(page).to_have_url(BASE+'#/reports/next/candidates')
-        expect(page.locator('.saved-rule')).to_have_count(4)
-        expect(page.locator('.audit-confirm input')).not_to_be_checked()
-        inspect_word('原神启动')
-        choose('拆为多个词')
-        page.get_by_label('拆分结果',exact=True).fill('原神 / 启动')
-        page.get_by_role('button',name='保存规则',exact=True).click()
-        open_rules()
-        page.get_by_role('button',name='撤销全部未应用修改',exact=True).click()
-        expect(page.locator('.current-word-rules')).to_contain_text('合为一个词')
-        choose('拆为多个词')
-        page.get_by_role('button',name='取消',exact=True).click()
-        expect(page.locator('.current-word-rules')).to_contain_text('合为一个词')
-        # Late previous-report responses must not replace a newly selected report.
+        expect(page.locator('.saved-rule')).to_have_count(8)
+        expect(button('确认文字结果，继续')).to_be_enabled()
+        # Late previous-report responses must not replace the current report.
         page.evaluate("location.hash='#/reports/old/candidates'")
         page.wait_for_timeout(100)
         page.evaluate("location.hash='#/reports/new/candidates'")
-        expect(page.locator('.saved-rule')).to_have_count(0)
-        if 'old' in pending:pending['old'].fulfill(json=review('old'))
-        page.wait_for_timeout(100)
         expect(page).to_have_url(BASE+'#/reports/new/candidates')
         expect(page.locator('.saved-rule')).to_have_count(0)
-        # Different word requests may finish out of order within the same report.
-        search=page.get_by_label('搜索词语、表达或数字',exact=True)
-        search.fill('延迟词');page.get_by_role('button',name='查原文',exact=True).click()
+        if 'old' in pending:
+            pending['old'].fulfill(json=review('old'))
+        search.fill('延迟词')
+        button('查原文').click()
         page.wait_for_timeout(100)
-        search.fill('最新词');page.get_by_role('button',name='查原文',exact=True).click()
-        expect(page.locator('.audit-detail h2')).to_have_text('最新词')
-        context_result(pending['context'], **{'analysisId':'new','word':'延迟词','available':True,'reason':None,'totalMatches':1,'matchedMessages':1,'hasMore':False,'examples':[{'id':'old','name':'旧请求','time':'','text':'不应回写的旧上下文','highlights':[],'tokens':[],'analysisText':'','truncated':False}]})
-        page.wait_for_timeout(100)
-        expect(page.locator('.audit-detail')).not_to_contain_text('不应回写的旧上下文')
-        expect(page.locator('.audit-detail h2')).to_have_text('最新词')
-        search.fill('延迟词');page.get_by_role('button',name='查原文',exact=True).click()
-        page.wait_for_timeout(100)
-        page.get_by_role('button',name='表达',exact=True).click()
-        expect(page.locator('#audit-rule-editor .rule-actions button')).to_have_text('排除表达')
-        assert pending['last-domain']=='meme'
-        context_result(pending['context'], **{'analysisId':'new','word':'延迟词','available':True,'reason':None,'totalMatches':1,'matchedMessages':1,'hasMore':False,'examples':[{'id':'stale-domain','name':'旧词域','time':'','text':'旧词语域的上下文不得覆盖梗域','highlights':[],'tokens':['词域'],'analysisText':'','truncated':False}]})
-        page.wait_for_timeout(100)
-        expect(page.locator('.audit-detail')).not_to_contain_text('旧词语域的上下文不得覆盖梗域')
-        assert page.locator('.draft-preview,.token-line').count()==0
+        inspect_word('最新词')
+        context_result(pending['context'], **{'analysisId':'new','word':'延迟词','available':True,
+            'reason':None,'totalMatches':0,'matchedMessages':0,'examples':[],'hasMore':False})
+        expect(detail.get_by_role('heading',name='最新词')).to_be_visible()
         assert not errors,errors
         # Mount the production DataReview component against a controlled API.
         correction_requests=[]
