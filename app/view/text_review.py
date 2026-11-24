@@ -5,7 +5,6 @@ from ..declare.analysis import fingerprint
 from ..measure.toolkit.segment import load_stopwords
 from ..measure.toolkit.wordpair import FUNC_MULTI
 from ..measure.toolkit.word_keys import word_key, word_labels
-from .expression_families import legacy_family_owners
 
 SOURCES = {'word.cloud', 'word.abbrev', 'word.kaomoji', 'meme.hot', 'meme.numeric', 'word.pairs'}
 REVIEW_WORKFLOW = 'separate-word-and-meme-review-v2'
@@ -115,7 +114,6 @@ def family_groups(snapshot, *, limit=20):
     groups = []
     for family in families:
         # Its complete spellings are already expandable on the unified owner.
-        # Retain orphaned/legacy families instead of trusting a dangling link.
         if family.get('groupId') and family.get('candidateText') in grouped_owners:
             continue
         members = family.get('members', ())
@@ -140,8 +138,9 @@ def candidates(snapshot):
     present. Never treat a candidate hit as a final token count or subtract
     overlapping observations across sources.
     """
+    from ..measure.datasets.culture import expression_variants
+
     found, source_spellings = {}, {}
-    legacy_owners = legacy_family_owners(snapshot)
     settings = snapshot.get('provenance', {}).get('inputSettings', {})
     main_forms = {}
     main = snapshot.get('measures', {}).get('word.cloud', {}).get('main', {})
@@ -170,9 +169,8 @@ def candidates(snapshot):
                                      'classifications': [], 'reasons': [], 'warnings': [],
                                      'evidence': [], 'suggestions': [], 'variants': []})
         if domain == 'word':
-            # Legacy reports can contain ai=69 and AI=60 in one source. Those
-            # exact spellings are disjoint token counts; repeated observations
-            # of the same spelling remain max, never another contribution.
+            # Exact observed spellings can have disjoint token counts. Repeated
+            # observations of the same spelling keep only the largest count.
             spellings = source_spellings.setdefault((identity, source), {})
             spellings[word] = max(spellings.get(word, 0), count)
             row['counts'][source] = sum(spellings.values())
@@ -191,8 +189,6 @@ def candidates(snapshot):
                     '固定延伸的命中比例', round(completion['share'] * 100, 2), '%',
                     sourceText=completion.get('source', ''), left=completion.get('left', ''),
                     right=completion.get('right', '')))
-            # Legacy classifier output is not a content type. Present observed
-            # support instead, including when opening a snapshot from older code.
             for key, label, unit in (('senders', '使用人数', '人'),
                                      ('days', '出现日期数', '天'),
                                      ('reuse_episodes', '复用时段数', '个')):
@@ -201,9 +197,8 @@ def candidates(snapshot):
             if _number(extra.get('top_share')) and 0 <= extra['top_share'] <= 1:
                 _append_unique(row['evidence'], _evidence(source, 'top_share',
                     '最高使用者的消息占比', round(extra['top_share'] * 100, 2), '%'))
-            for variant in extra.get('variants', ()):
-                if isinstance(variant, dict) and isinstance(variant.get('text'), str):
-                    _append_unique(row['variants'], variant)
+            for variant in expression_variants(extra, text=word):
+                _append_unique(row['variants'], variant)
         if source.startswith('word.cloud::'):
             reason, label = '分词词频候选；请核对是否为完整词、无效词或群内专有写法。', '分词观察次数'
         elif source.startswith('word.pairs::'):
@@ -244,13 +239,13 @@ def candidates(snapshot):
                         add(candidate.get('text'), candidate.get('count', 0), source + '::' + pool, candidate)
                 for family in measure.get('facts', {}).get('families', []):
                     family_source = source + '::family::' + family.get('id', '')
-                    legacy_owner = legacy_owners.get((item_id, output_id, family.get('id', '')))
-                    owner = family.get('candidateText') or legacy_owner
+                    owner = family.get('candidateText')
                     metadata = {key: family[key] for key in
                                 ('id', 'template', 'count', 'senders', 'days', 'bursts') if key in family}
                     metadata['members'] = [{'text': m['text'], 'count': m.get('count', 0)}
                                            for m in family.get('members', ()) if isinstance(m.get('text'), str)]
-                    metadata['scope'] = 'subset' if family.get('groupId') else 'legacy' if not family.get('candidateText') else 'group'
+                    if owner:
+                        metadata['scope'] = 'subset' if family.get('groupId') else 'group'
                     if owner:
                         # This family already owns one actual candidate with
                         # union support; members are spellings, not extra items.
@@ -260,9 +255,6 @@ def candidates(snapshot):
                         row = found.get(('meme', owner))
                         if row is not None:
                             _append_unique(row.setdefault('expressionFamilies', []), metadata)
-                            if legacy_owner:
-                                row['supportScope'] = 'legacy_family'
-                                row['exclusionTargets'] = [m['text'] for m in metadata['members']]
                             if family.get('groupId'):
                                 reason = '本组内有 %s 条消息符合子句式「%s」；已包含在统一表达的消息并集中，不另加计。' % (family.get('count', 0), family.get('template', ''))
                             else:

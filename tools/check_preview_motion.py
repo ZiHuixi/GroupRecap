@@ -12,16 +12,16 @@ sys.path.insert(0, str(ROOT))
 
 import uvicorn
 from playwright.sync_api import sync_playwright, expect
-from app.infra import analysis_store
 from app.server import create_app
 from tools.theme import browser_open
+from tests._helpers import publish_review_fixture
 
 
 def main():
     snapshot = json.loads((ROOT / 'templates/_toolkit/dataset/analysis.json').read_text(encoding='utf8'))
     with tempfile.TemporaryDirectory(prefix='groupreport-preview-') as directory:
         app = create_app(directory)
-        analysis_store.publish(app.state.paths.analyses, snapshot)
+        snapshot = publish_review_fixture(app.state.paths, snapshot)
         listener = socket.socket()
         listener.bind(('127.0.0.1', 0))
         port = listener.getsockname()[1]
@@ -41,7 +41,9 @@ def main():
                 page.route('**/*qlogo.cn/**', lambda route: route.abort())
                 review=page.request.get(f'http://127.0.0.1:{port}/api/analysis/'+snapshot['analysisId']+'/text-review').json()
                 page.request.post(f'http://127.0.0.1:{port}/api/analysis/'+snapshot['analysisId']+'/text-review/confirm',data={'token':review['token']})
-                page.goto(f'http://127.0.0.1:{port}/#/select/' + snapshot['analysisId'])
+                plan = {'theme': 'standard', 'mode': 'default', 'overrides': {}}
+                assert page.request.put(f'http://127.0.0.1:{port}/api/plans/{snapshot["analysisId"]}', data={'plan': plan}).ok
+                page.goto(f'http://127.0.0.1:{port}/#/reports/{snapshot["analysisId"]}/edit')
                 frame = page.frame_locator('iframe.pe-frame.is-front')
 
                 def check_scenes(label):

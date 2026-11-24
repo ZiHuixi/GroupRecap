@@ -201,7 +201,7 @@ defineExpose({ changedTotal })
     <div class="pp-bar">
       <div class="pp-bar-left">
         <span class="pill">{{ groups.length }} 组</span>
-        <span v-if="changedTotal" class="pill pill-accent2">{{ changedTotal }} 项不同于{{ baselineLabel }}</span>
+        <span v-if="changedTotal" class="pill pill-accent">{{ changedTotal }} 项不同于{{ baselineLabel }}</span>
         <span v-else class="pill">与{{ baselineLabel }}一致</span>
       </div>
       <div class="pp-bar-right">

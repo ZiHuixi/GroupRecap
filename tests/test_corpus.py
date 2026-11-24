@@ -39,6 +39,30 @@ def test_roundtrip_native_fields_and_huge_id(store):
     assert not (store.path.parent / 'messages.json').exists()
 
 
+
+def test_first_projection_reuses_pending_version_and_media_after_interruption(store):
+    first, second = raw(1), raw(2)
+    second['elements'].append(dict(picElement=dict(md5HexStr='b'*32,picWidth=40,picHeight=60)))
+    store.ingest([first, second])
+    versions = dict(store.db.execute('SELECT mid,current_mvid FROM messages'))
+    cancelled = False
+
+    def interrupt_after_batch(_):
+        nonlocal cancelled
+        cancelled = True
+
+    with pytest.raises(InterruptedError):
+        store.project(should_stop=lambda: cancelled, progress=interrupt_after_batch, batch_size=1)
+    with pytest.raises(ValueError, match='归一化未完成'):
+        store.freeze(0,2**53)
+    assert store.project(batch_size=1)[0] == 1
+    assert dict(store.db.execute('SELECT mid,current_mvid FROM messages')) == versions
+    assert store.db.execute('SELECT mvid FROM media_occurrences').fetchone()[0] == versions[2]
+    messages = MessageSequence(store.path,store.freeze(0,2**53))
+    assert [message.message_id for message in messages] == [first['msgId'], second['msgId']]
+    assert messages.media(['b'*32])['b'*32][0][0] == second['msgId']
+
+
 def test_duplicate_page_body_dedup_and_fts_exact_counts(store):
     records = [raw(n, '重复正文😀') for n in range(1,5)] + [raw(5,'其他正文')]
     assert store.ingest(records) == 5

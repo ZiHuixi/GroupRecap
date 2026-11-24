@@ -401,18 +401,6 @@ def test_long_expression_context_uses_normalized_variants_and_original_highlight
             'candidateText': representative, 'members': [{'text': representative}, {'text': variant}]}]}
         assert context(family_only, evidence, representative, domain='meme')['matchedMessages'] == 4
         assert context(family_only, evidence, variant, domain='meme')['matchedMessages'] == 1
-        legacy = deepcopy(family_only)
-        measure = legacy['measures']['meme.stats']['main']
-        measure['subject'] = 'group'
-        family = measure['facts']['families'][0]
-        del family['candidateText']
-        family.update(id='legacy', count=4)
-        family['members'][0]['count'] = 3
-        family['members'][1]['count'] = 1
-        assert context(legacy, evidence, representative, domain='meme')['matchedMessages'] == 4
-        single = context(legacy, evidence, representative, domain='meme', variant_only=True)
-        assert single['matchedMessages'] == 3 and single['exampleScope'] == 'variant'
-        assert context(legacy, evidence, variant, domain='meme', variant_only=True)['matchedMessages'] == 1
 
 
 @pytest.mark.parametrize('text', [

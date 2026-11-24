@@ -396,7 +396,7 @@ class MemeStage1:
             return self.docs, self.tokens
         from ..artifacts import ColumnSequence, SelectedRows, aligned_columns
         from ..progress import report
-        report('长梗：筛选文档范围（按分析项计数的总进度暂不变化）')
+        report('长梗：筛选文档范围')
         if (isinstance(self.docs, ColumnSequence) and isinstance(self.tokens, ColumnSequence)
                 and self.docs.rows is self.tokens.rows):
             from array import array

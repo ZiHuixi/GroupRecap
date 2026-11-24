@@ -1,53 +1,42 @@
-// 工作台采用 hash 路由，页面刷新无需服务器配置路由回退。
 import { createRouter, createWebHashHistory } from 'vue-router'
-import Upload from './views/Upload.vue'
 import { requestJSON } from './api/http'
+import { fetchAnalysisPlan } from './api/plans'
 
 export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    {path:'/audit/:id',name:'audit',component:()=>import('./views/TextAudit.vue'),props:true,meta:{title:'文字审计'}},
-    { path: '/acquire', name: 'acquire', component: () => import('./views/Acquire.vue'), meta: { title: '获取聊天记录' } },
-    {
-      path: '/',
-      name: 'upload',
-      component: Upload,
-      meta: { title: '上传导出文件' }
-    },
-    {
-      // 桌面工作区：编排、真实主题预览与上下文数据校对。
-      path: '/select/:id',
-      name: 'select',
-      component: () => import('./views/Select.vue'),
-      props: true,
-      meta: { title: '报告编辑器' }
-    },
-    {
-      path: '/settings',
-      name: 'settings',
-      component: () => import('./views/Settings.vue'),
-      meta: { title: '设置' }
-    },
-    { path: '/:pathMatch(.*)*', redirect: '/' }
+    { path: '/', name: 'reports', component: () => import('./views/Reports.vue'), meta: { title: '报告列表' } },
+    { path: '/new', name: 'new', component: () => import('./views/Acquire.vue'), meta: { title: '获取聊天记录', source: true } },
+    { path: '/history', name: 'history', component: () => import('./views/History.vue'), meta: { title: '聊天记录' } },
+    { path: '/new/import', name: 'import', component: () => import('./views/Upload.vue'), meta: { title: '导入文件', source: true } },
+    { path: '/reports/:id/candidates', name: 'candidates', component: () => import('./views/TextAudit.vue'), props: true, meta: { title: '文字审核' } },
+    { path: '/reports/:id/template', name: 'theme', component: () => import('./views/ChooseTemplate.vue'), props: true, meta: { title: '选模板', reviewed: true } },
+    { path: '/reports/:id/edit', name: 'editor', component: () => import('./views/ReportEditor.vue'), props: true, meta: { title: '编辑报告', reviewed: true, planned: true } },
+    { path: '/reports/:id/unavailable', name: 'unavailable', component: () => import('./views/ReportUnavailable.vue'), meta: { title: '无法打开报告' } },
+    { path: '/settings', name: 'settings', component: () => import('./views/Settings.vue'), meta: { title: '设置' } },
+    { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
-  scrollBehavior(to, _from, saved) {
-    if (saved) return saved
-    if (to.hash) return { el: to.hash, behavior: 'smooth' }
-    return { top: 0 }
+})
+
+router.beforeEach(async (to, from) => {
+  if (!to.meta.reviewed) return
+  const id = String(to.params.id)
+  try {
+    if (from.params.id !== id || !from.meta.reviewed) {
+      const review = await requestJSON<{ confirmed: boolean }>(`/analysis/${encodeURIComponent(id)}/text-review?limit=1`)
+      if (!review.confirmed) return { name: 'candidates', params: { id } }
+    }
+    if (to.meta.planned && (from.params.id !== id || !from.meta.planned)) {
+      const { plan } = await fetchAnalysisPlan(id)
+      if (!plan?.theme) return { name: 'theme', params: { id } }
+    }
+  } catch (error) {
+    return { name: 'unavailable', params: { id }, query: { target: String(to.name), reason: error instanceof Error ? error.message : String(error) } }
   }
 })
 
-router.beforeEach(async to=>{
-  if(to.name!=='select')return
-  const id=String(to.params.id)
-  const review=await requestJSON<{confirmed:boolean}>('/analysis/'+encodeURIComponent(id)+'/text-review')
-  if(!review.confirmed)return {name:'audit',params:{id}}
-})
-
-// Report themes render exclusively inside the editor frame and exported site.
-document.documentElement.dataset.surface='workspace'
-
-router.afterEach((to) => {
-  const title = (to.meta.title as string) || '年度报告'
-  document.title = title + ' · QQ 群聊年度报告'
+router.afterEach((to, from, failure) => {
+  if (failure) return
+  document.title = `${to.meta.title || '报告列表'} · GroupRecap`
+  if (to.path !== from.path) document.querySelector('.app-main')?.scrollTo(0, 0)
 })

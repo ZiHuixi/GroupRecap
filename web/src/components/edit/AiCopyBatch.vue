@@ -169,11 +169,11 @@ onBeforeUnmount(()=>{alive=false;clearTimeout(pollTimer);reviewRevision++;estima
   <div class="batch-body">
     <div class="batch-scroll">
       <div class="batch-scope">
-        <label><input v-model="includeGroup" type="checkbox" :disabled="busy||applying"> 一并生成群聊 Recap 文案</label>
+        <label><input v-model="includeGroup" type="checkbox" :disabled="busy||applying"> 一并生成群聊文案</label>
         <label><input v-model="onlyMissing" type="checkbox" :disabled="busy||applying"> 只补齐缺失或过期文案</label>
       </div>
       <div class="batch-selection">
-        <div><strong>个人 Recap · 已选 {{selected.length}} / {{members.length}} 人</strong><p>活跃度按本次分析中纳入统计的消息条数排序。可以选前几位，也可以逐个勾选。</p></div>
+        <div><strong>个人报告</strong> <span class="pill pill-accent num">已选 {{selected.length}} / {{members.length}} 人</span></div>
         <div class="batch-presets">
           <button v-for="n in [10,20,50]" :key="n" class="btn btn-sm" :disabled="loading||busy||applying" @click="topN=n;chooseTop()">前 {{n}} 人</button>
           <label>前 <input v-model="topN" aria-label="最活跃人数" type="number" min="0" :max="members.length" :disabled="busy||applying"> 人</label>
@@ -189,12 +189,17 @@ onBeforeUnmount(()=>{alive=false;clearTimeout(pollTimer);reviewRevision++;estima
         </div>
       </div>
       <section class="batch-selection batch-options" aria-label="生成内容与速度">
-        <strong>内容与生成方式</strong>
+        <h2>发送内容</h2>
         <label><input v-model="contentMode" type="checkbox" :disabled="busy||applying"> 联动具体内容（词语、梗、复读原句节选）</label>
         <label><input v-model="analyzeImages" type="checkbox" :disabled="busy||applying||!contentMode"> {{manualOnly?'附带已获取的图片、表情包，供外部 AI 查看':'识别已获取的图片、表情包，再复用画面描述'}}</label>
         <div class="batch-presets"><label>{{manualOnly?'新增附件最多':'新增识图最多'}} <input v-model="imageLimit" aria-label="新增识图上限" type="number" min="0" max="100" :disabled="busy||applying||!contentMode||!analyzeImages"> 张</label><label>每批 <select v-model="batchMembers" aria-label="每批成员数" :disabled="busy||applying"><option v-for="n in [1,2,3,4]" :key="n" :value="n">{{n}} 人</option></select></label><label v-if="!manualOnly">并发 <select v-model="concurrency" aria-label="生成并发数" :disabled="busy||applying"><option v-for="n in [1,2,3,4,5,6]" :key="n" :value="n">{{n}}</option></select></label></div>
-        <p>词语最多 8 项，梗最多 4 条，起头／跟读各 3 段，每段最多 120 字符；仅取当前页面的已发布分析结果。过滤可识别的昵称、账号、链接和提及，仍可能保留其他可识别内容。图片只发送已获取的缩略图，不发送头像；关闭内容联动即仅发送统计。</p>
-        <p v-if="manualOnly">默认每批三位成员，群聊单独成批，较大的任务会拆分。Agent 可按 ZIP 清单逐批处理，网页 AI 可逐批粘贴。要重写已有文案，请关闭“只补齐”并清空本次草稿。</p><p v-else>默认三人完整合批、三路并发，群聊单独成批，较大的自定义模板会拆分。切换内容模式不会自动重写已有文案；要重写请关闭“只补齐”并清空本次草稿。</p>
+        <p v-if="contentMode" class="desk-note">包含聊天原文节选，过滤后仍可能含有可识别的信息。</p>
+        <p v-else class="desk-note">仅发送统计数据。</p>
+        <details class="desk-details">
+          <summary>发送范围和重写说明</summary>
+          <p>至多发送 8 项词语、4 条梗，起头和跟读各 3 段。每段至多 120 字符。会过滤可识别的昵称、账号、链接和提及。图片使用缩略图，不发送头像。</p>
+          <p>群聊单独成批，较大任务会拆分。要重写已有文案，请关闭「只补齐」并清空本次草稿。</p>
+        </details>
         <div v-if="!manualOnly" class="batch-presets"><button class="btn btn-sm" :disabled="loading||busy||previewLoading||!owners.length" @click="showPreview">{{previewLoading?'正在准备预览…':'预览将发送的内容'}}</button><label>批次索引 <input v-model="previewIndex" aria-label="预览批次索引" type="number" min="0" :max="Math.max(0,(preview?.batchCount||1)-1)"></label></div>
         <details v-if="preview" open><summary>第 {{preview.batchIndex+1}} / {{preview.batchCount}} 批 · 请求内容与图片</summary><p>{{preview.note}}</p><div v-if="preview.thumbnails.length" class="batch-thumbnails"><figure v-for="(pic,i) in preview.thumbnails" :key="pic.url"><img :src="pic.url" :alt="'待识别图片 '+(i+1)"><figcaption>{{pic.cached?'复用缓存':'单独识别一次'}}</figcaption></figure></div><div class="batch-evidence"><article v-for="(entry,i) in preview.entries.filter(e=>e.contentEvidence.length)" :key="i"><strong>{{name(entry.member)}} · {{entry.label}}</strong><pre>{{JSON.stringify(entry.contentEvidence,null,2)}}</pre></article><p>另有 {{preview.entries.filter(e=>!e.contentEvidence.length).length}} 处仅使用统计事实；没有内容证据时不编造梗或画面。</p></div><details><summary>展开完整请求（统计、内容及写作要求）</summary><pre class="batch-payload">{{JSON.stringify(preview.messages,null,2)}}</pre></details></details>
       </section>
@@ -206,11 +211,14 @@ onBeforeUnmount(()=>{alive=false;clearTimeout(pollTimer);reviewRevision++;estima
         <template v-if="estimate">
           <p>{{includeGroup?'群聊 + ':''}}{{estimate.members}} 位成员 · 待生成 {{estimate.slots}} 处文案 · {{estimate.requests}} 次请求 · 跳过 {{estimate.skipped}} 处</p>
           <div class="batch-cost-total"><strong>{{estimate.range.low==null&&estimate.textRange?.low!=null?'文案预计':'预计费用'}} {{moneyRange(estimate.range.low==null?estimate.textRange:estimate.range,estimate.currency)}}</strong></div>
-          <small>输入 {{estimate.lowerTokens.input?.toLocaleString()}}–{{estimate.conservativeTokens.input?.toLocaleString()}} tokens · 输出（含推理）{{estimate.lowerTokens.output?.toLocaleString()}}–{{estimate.conservativeTokens.output?.toLocaleString()}} tokens</small>
-          <small>近期相似请求 {{estimate.historySamples}} 次 · 缓存读取字段覆盖 {{(estimate.cacheCoverage*100).toFixed(0)}}%。样本不足时范围较宽，开始后随实际用量更新。</small>
-          <small v-if="estimate.imageRange?.requests">新增识图预计 {{moneyRange(estimate.imageRange,estimate.currency)}}（{{estimate.imageRange.samples}} 次识图样本）<span v-if="estimate.imageRange.low==null">，当前文案区间未包含识图费用</span>。</small>
-          <p v-if="estimate.cost==null">当前模型缺少价格，请配置后比较成本；仍可主动开始生成。</p>
-          <small>预估已跳过{{onlyMissing?'有效文案、':''}}事实不足和已完成草稿。区间不是扣费上限，实际费用以服务商账单为准。</small>
+          <details class="desk-details">
+            <summary>用量和估算依据</summary>
+            <small>输入 {{estimate.lowerTokens.input?.toLocaleString()}}–{{estimate.conservativeTokens.input?.toLocaleString()}} tokens · 输出（含推理）{{estimate.lowerTokens.output?.toLocaleString()}}–{{estimate.conservativeTokens.output?.toLocaleString()}} tokens</small>
+            <small>近期相似请求 {{estimate.historySamples}} 次 · 缓存读取字段覆盖 {{(estimate.cacheCoverage*100).toFixed(0)}}%。样本不足时范围较宽，开始后随实际用量更新。</small>
+            <small v-if="estimate.imageRange?.requests">新增识图预计 {{moneyRange(estimate.imageRange,estimate.currency)}}（{{estimate.imageRange.samples}} 次识图样本）<span v-if="estimate.imageRange.low==null">，当前文案区间未包含识图费用</span>。</small>
+          </details>
+          <p v-if="estimate.cost==null">当前模型缺少价格，可在设置填写后估算。</p>
+          <small>实际费用以服务商账单为准。</small>
         </template>
         <p v-if="estimate?.images&&contentMode&&analyzeImages">图片：缓存 {{estimate.images.cached}} 张 · 新增识别 {{estimate.images.new}} 张 · 素材未获取 {{estimate.images.missing}} 张 · 超出上限 {{estimate.images.omitted}} 张。</p>
         <p v-for="note in estimate?.notesExtra||[]" :key="note" class="batch-quality">{{note}}</p>
@@ -233,5 +241,9 @@ onBeforeUnmount(()=>{alive=false;clearTimeout(pollTimer);reviewRevision++;estima
 </template>
 
 <style scoped>
+.batch-selection > div:first-child { margin-bottom: 10px; }
+.batch-options > .desk-details { margin-bottom: 10px; }
+.batch-cost .desk-details { margin-block: 8px; }
+.batch-cost .desk-details small { display: block; }
 .batch-options>label{display:block;margin:8px 0}.batch-options select{padding:4px 8px;background:var(--panel,var(--bg));color:var(--fg);border:1px solid var(--border);border-radius:6px}.batch-evidence{max-height:300px;overflow:auto}.batch-evidence article{padding:8px 0;border-top:1px solid var(--border)}.batch-evidence pre{font:inherit;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}.batch-payload{max-height:350px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}.batch-thumbnails{display:flex;gap:8px;max-height:160px;overflow:auto}.batch-thumbnails figure{margin:0;flex:none;font-size:10px}.batch-thumbnails img{width:90px;height:90px;object-fit:contain}.batch-body{display:flex;flex-direction:column;flex:1;min-height:0}.batch-scroll{flex:1;overflow:auto;padding:18px 24px;font-size:13px;line-height:1.7}.batch-scope,.batch-presets,.batch-section-head,.batch-cost-total,.batch-footer,.batch-actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px}.batch-scope{padding-bottom:16px}.batch-selection,.batch-cost,.batch-review{border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:16px}.batch-selection p{margin:4px 0 12px;color:var(--muted);font-size:12px}.batch-presets{gap:8px;margin-bottom:12px}.batch-presets input{width:64px;border:1px solid var(--border);border-radius:6px;padding:4px;background:var(--panel,var(--bg));color:var(--fg)}.batch-roster{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-height:180px;overflow:auto;margin-top:8px}.batch-roster>label{display:flex;align-items:center;gap:8px;padding:7px 8px;border-bottom:1px solid var(--border)}.batch-roster small{margin-left:auto;color:var(--muted);white-space:nowrap}.batch-member-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:65%}.batch-rank{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums;min-width:20px}.batch-section-head{justify-content:space-between}.batch-cost{background:var(--bg-soft,var(--bg))}.batch-cost-total strong{font-size:19px}.batch-cost-total span,.batch-cost small{color:var(--muted);font-size:12px}.batch-cost>small{display:block}.batch-error{color:#c84444;white-space:pre-line;overflow-wrap:anywhere}.batch-progress{padding:12px 16px;background:var(--bg-soft,var(--bg));border-radius:8px;margin-bottom:12px}.batch-progress p{margin:4px 0}.batch-progress progress{width:100%;accent-color:var(--accent,#4255ed)}.batch-owner-list{display:flex;gap:8px;max-height:150px;overflow:auto;flex-wrap:wrap;margin:12px 0}.batch-owner{padding:7px 12px;background:var(--panel,var(--bg));color:var(--fg);border:1px solid var(--border);border-radius:6px;display:flex;flex-direction:column;align-items:flex-start;cursor:pointer;max-width:220px}.batch-owner span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.batch-owner.on{border-color:var(--accent,#4255ed);background:var(--bg-soft)}.batch-owner small{color:var(--muted);font-size:11px}.batch-draft{padding:12px 0;border-top:1px solid var(--border)}.batch-draft textarea{display:block;width:100%;margin:8px 0;font:inherit;resize:vertical}.batch-quality{color:#8a6828;font-size:12px}.batch-footer{flex:none;justify-content:space-between;border-top:1px solid var(--border);padding:14px 24px;background:var(--panel,var(--bg))}.batch-footer small{display:block;color:var(--muted);font-size:11px}.batch-actions{gap:8px}@media(max-width:650px){.batch-scroll{padding:12px}.batch-roster{grid-template-columns:1fr}.batch-footer{padding:12px}.batch-presets{gap:6px}.batch-footer>div{width:100%}.batch-actions{justify-content:flex-end}}
 </style>

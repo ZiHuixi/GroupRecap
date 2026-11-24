@@ -59,6 +59,21 @@ jobs:
       - name: 校验主题
         run: python tools/check_theme.py
 
+      - name: Verify template editor copy in Chromium
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.11'
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+          for manifest in templates/[!_.]*/manifest.json; do
+            for layout in defaultPlan personalPlan; do
+              if python -c 'import json,sys; sys.exit(not json.load(open(sys.argv[1], encoding="utf-8")).get(sys.argv[2]))' "$manifest" "$layout"; then
+                scope=group
+                if [ "$layout" = personalPlan ]; then scope=person; fi
+                python tools/theme.py verify "${manifest%/manifest.json}" --editor --scope "$scope"
+              fi
+            done
+          done
+
       - name: Ruff 致命规则检查（可选，失败不阻塞）
         # 只跑 E9/F63/F7/F82 这四条「一定是 Bug」的规则，见 pyproject.toml 注释。
         # 本机装不上 ruff 无法实测基线，因此这里不作为门禁。

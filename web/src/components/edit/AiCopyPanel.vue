@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspaceIcon from '../WorkspaceIcon.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { fetchCopySlots, generateModuleCopies, estimateCopies, moneyRange, type CostEstimate, type CopyContext, type CopyTask, type CopyResult } from '../../api/ai'
 import { settings } from '../../store'
@@ -20,6 +21,7 @@ const selected = ref<string[]>([])
 const drafts = ref<Record<string, string>>({})
 const loading = ref(true)
 const busy = ref(false)
+defineExpose({ running: computed(() => busy.value || batchBusy.value) })
 const stopped = ref(false)
 const error = ref('')
 const message = ref('')
@@ -120,21 +122,23 @@ onBeforeUnmount(() => { stopped.value = true; estimateRevision++; clearTimeout(e
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="copy-backdrop" @click.self="!busy && !batchBusy && !applying && emit('close')">
-      <section class="copy-dialog" role="dialog" aria-modal="true" aria-labelledby="copy-title">
+  <section class="copy-workspace" aria-labelledby="copy-title">
         <header class="copy-heading">
-          <div><small>主题提供位置、长度和写作要求</small><h2 id="copy-title">AI 文案工作台</h2></div>
-          <button class="btn btn-sm" :disabled="busy||batchBusy||applying" @click="emit('close')">关闭</button>
+          <div class="desk-title"><span class="desk-glyph"><WorkspaceIcon name="copy" :size="22" /></span><h1 id="copy-title">AI 文案</h1></div>
+          <button class="btn btn-sm" :disabled="busy||batchBusy||applying" @click="emit('close')">返回版式编辑</button>
         </header>
         <nav class="copy-mode" aria-label="文案生成方式"><button :class="{on:mode==='batch'}" :disabled="busy||batchBusy||applying" @click="mode='batch'">批量生成</button><button :class="{on:mode==='single'}" :disabled="busy||batchBusy||applying" @click="mode='single'">{{context.scope==='person'?'当前成员 · 逐屏编辑':'群聊 · 逐屏编辑'}}</button><button :class="{on:mode==='manual'}" :disabled="busy||batchBusy||applying" @click="mode='manual'">手动生成（免 API）</button></nav>
         <AiCopyBatch v-if="mode!=='single'" :context="context" :manual-only="mode==='manual'" :apply-copies="applyCopies" @busy="batchBusy=$event" @close="emit('close')"/>
         <template v-else>
         <div class="copy-intro">
-          <p>{{context.scope==='person' ? '为「'+(memberLabel || '当前成员')+'」的已放置模块生成，文案只用于该成员。' : '为群聊报告中已放置、且主题声明了文案槽位的模块生成。'}}</p>
-          <p>可联动本屏词语、梗、复读原句节选和已缓存的图片描述；下方可以逐屏查看。首次识图请使用批量入口。过滤可识别的昵称、账号、链接和提及，不发送头像。</p>
+          <p><strong>{{ context.scope === 'person' ? (memberLabel || '当前成员') + '的个人报告' : '群聊报告' }}</strong></p>
           <label><input v-model="contentMode" type="checkbox" :disabled="busy||loading"> 联动具体内容（关闭后仅发送统计）</label>
-          <p v-if="!ready">先到 <RouterLink to="/settings">设置</RouterLink> 启用 AI 并填写接口、模型和密钥。手动编辑文案不需要 API Key。</p>
+          <p v-if="contentMode" class="desk-note">包含聊天原文节选，过滤后仍可能含有可识别的信息。</p>
+          <details class="desk-details">
+            <summary>发送范围</summary>
+            <p>可附带本屏词语、梗、复读节选和缓存的图片描述。会过滤可识别的昵称、账号、链接和提及，不发送头像。首次识图请使用批量生成。</p>
+          </details>
+          <p v-if="!ready">到 <RouterLink to="/settings">设置</RouterLink> 配置 AI 服务。手动编辑可直接使用。</p>
         </div>
         <div class="cost-preview">
           <div class="cost-preview-heading"><strong>生成前成本预估</strong><RouterLink to="/settings">配置模型价格</RouterLink></div>
@@ -160,7 +164,7 @@ onBeforeUnmount(() => { stopped.value = true; estimateRevision++; clearTimeout(e
         <p v-if="message" class="copy-notice" role="status">{{message}}</p>
         <div class="copy-list">
           <AiCopyManual :context="context" :selection="manualSelection" :disabled="busy||applying||loading" @imported="importManual"/>
-          <p v-if="!loading && !tasks.length">当前版式没有可生成的文案槽位。可由主题作者在模块清单中声明。</p>
+          <p v-if="!loading && !tasks.length">当前版式没有可生成文案的位置。</p>
           <article v-for="task in tasks" :key="task.id" class="copy-card">
             <label class="copy-select"><input v-model="selected" type="checkbox" :value="task.id" :disabled="busy||!task.eligible"><strong>{{task.label}} · {{task.slot.label}}</strong><small>{{!task.eligible?'事实不足，保留主题文案':task.fresh?'已有有效文案':task.existing?'数据已变化，原文案暂不展示':'使用主题默认文案'}}</small></label>
             <p class="copy-requirement">{{task.slot.purpose}}<span v-if="task.slot.targetChars"> · 建议 {{task.slot.targetChars}} 字符内</span> · 版面 {{task.slot.minChars || 1}}–{{task.slot.maxChars}} 字符 · {{positionLabel(task.slot.position)}}</p>
@@ -173,13 +177,11 @@ onBeforeUnmount(() => { stopped.value = true; estimateRevision++; clearTimeout(e
         </div>
         <footer class="copy-footer"><span>生成仅在点击时请求；采用可通过编辑器撤销。</span><button class="btn btn-primary" :disabled="busy || applying || !applicable.length" @click="apply">{{applying?'正在采用…':'采用 '+applicable.length+' 处修改'}}</button></footer>
         </template>
-      </section>
-    </div>
-  </Teleport>
+  </section>
 </template>
 
 <style scoped>
 .copy-mode{display:flex;flex-wrap:wrap;gap:6px;padding:10px 24px;border-bottom:1px solid var(--border);flex:none}.copy-mode button{font:inherit;font-size:13px;background:transparent;border:0;padding:8px 14px;color:var(--muted);cursor:pointer;border-radius:6px}.copy-mode button.on{color:var(--fg);background:var(--bg-soft,var(--bg));font-weight:600}
 .cost-preview{padding:12px 24px;font-size:12px;line-height:1.7;max-height:270px;overflow:auto;flex-shrink:0;background:var(--bg-soft,var(--bg))}.cost-preview-heading{display:flex;justify-content:space-between;gap:12px}.cost-preview p{margin:5px 0}.cost-preview small{display:block;color:var(--muted)}.cost-numbers{display:flex;flex-wrap:wrap;gap:8px 20px}.cost-numbers b{font-variant-numeric:tabular-nums}.cost-preview .usage-box{margin-top:10px}
-.copy-backdrop{position:fixed;inset:0;z-index:1000;background:#17203366;display:flex;align-items:center;justify-content:center;padding:24px}.copy-dialog{width:min(960px,94vw);height:min(900px,92vh);display:flex;flex-direction:column;background:var(--panel,var(--bg));color:var(--fg);border:1px solid var(--border);border-radius:var(--radius,14px);box-shadow:0 22px 80px #0003;overflow:hidden}.copy-heading,.copy-footer{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 24px;border-bottom:1px solid var(--border)}.copy-heading h2{margin:5px 0 0;font-size:21px}.copy-heading small,.copy-footer span{color:var(--muted);font-size:12px}.copy-intro{padding:8px 24px;font-size:13px;line-height:1.7;color:var(--muted)}.copy-intro p{margin:6px 0}.copy-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 24px;border-block:1px solid var(--border)}.copy-tools span{font-size:12px}.copy-list>:deep(.manual-copy){flex:none}.copy-list{flex:1;min-height:0;overflow:auto;padding:16px 24px;display:flex;flex-direction:column;gap:14px}.copy-card{border:1px solid var(--border);border-radius:10px;padding:16px;background:var(--bg-soft,var(--bg))}.copy-select{display:flex;align-items:center;gap:10px}.copy-select strong{font-size:14px;flex:1}.copy-select small{font-size:11px;color:var(--muted)}.copy-requirement{font-size:12px;line-height:1.65;color:var(--muted);margin:10px 0}.copy-card textarea{width:100%;resize:vertical;min-height:80px;font:inherit;font-size:14px;line-height:1.8}.copy-meta{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted)}details{font-size:12px;color:var(--muted)}summary{cursor:pointer}pre{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:var(--panel-2);border-radius:6px}.copy-notice{padding:5px 24px;margin:5px 0;font-size:13px}.copy-quality{font-size:12px;color:#8a6828;line-height:1.7;margin:8px 0}.copy-error{color:#df5b58;white-space:pre-line;overflow-wrap:anywhere}.copy-footer{border-top:1px solid var(--border);border-bottom:0}
+.copy-workspace{width:min(100%,1120px);min-height:0;margin-inline:auto;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius)}.copy-heading,.copy-footer{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 24px;border-bottom:1px solid var(--border)}.copy-heading h1{margin:0;font-size:var(--text-section)}.copy-heading small,.copy-footer span{color:var(--muted);font-size:12px}.copy-intro{padding:8px 24px;font-size:13px;line-height:1.7;color:var(--muted)}.copy-intro p{margin:6px 0}.copy-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 24px;border-block:1px solid var(--border)}.copy-tools span{font-size:12px}.copy-list>:deep(.manual-copy){flex:none}.copy-list{flex:1;min-height:0;overflow:auto;padding:16px 24px;display:flex;flex-direction:column;gap:14px}.copy-card{border:1px solid var(--border);border-radius:10px;padding:16px;background:var(--bg-soft,var(--bg))}.copy-select{display:flex;align-items:center;gap:10px}.copy-select strong{font-size:14px;flex:1}.copy-select small{font-size:11px;color:var(--muted)}.copy-requirement{font-size:12px;line-height:1.65;color:var(--muted);margin:10px 0}.copy-card textarea{width:100%;resize:vertical;min-height:80px;font:inherit;font-size:14px;line-height:1.8}.copy-meta{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted)}details{font-size:12px;color:var(--muted)}summary{cursor:pointer}pre{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:var(--panel-2);border-radius:6px}.copy-notice{padding:5px 24px;margin:5px 0;font-size:13px}.copy-quality{font-size:12px;color:#8a6828;line-height:1.7;margin:8px 0}.copy-error{color:#df5b58;white-space:pre-line;overflow-wrap:anywhere}.copy-footer{border-top:1px solid var(--border);border-bottom:0}
 </style>

@@ -32,14 +32,16 @@ def test_cached_paint_matches_fresh_after_drop_source_and_limit_changes():
 
 def test_editor_input_preview_and_private_reader_are_small_and_separate(tmp_path, monkeypatch):
     snapshot=sample(); analysis_id=snapshot['analysisId']
-    root=tmp_path/'data';(root/'analyses').mkdir(parents=True)
-    path=root/'analyses'/(analysis_id+'.json');path.write_text(json.dumps(snapshot),encoding='utf8')
+    from tests._helpers import publish_review_fixture
+    app = create_app(str(tmp_path / 'data'))
+    snapshot = publish_review_fixture(app.state.paths, snapshot)
+    path = app.state.paths.analyses / (analysis_id + '.json')
     prepared=[]
     def raster_assets(*args):
         prepared.append(True)
         return {'test-member': {'mime': 'image/webp', 'base64': 'YXZhdGFy'}}
     monkeypatch.setattr('app.deliver.raster_avatars.prepare', raster_assets)
-    with TestClient(create_app(str(root))) as client:
+    with TestClient(app) as client:
         base='/api/analysis/'+analysis_id
         review=client.get(base+'/text-review').json()
         assert client.get(base+'/editor').status_code==409

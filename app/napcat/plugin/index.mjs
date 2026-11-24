@@ -3,6 +3,7 @@ import http from 'node:http';
 import { readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { timingSafeEqual, randomUUID } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 
 let server;
 const MAX_RESPONSE = 48 * 1024 * 1024;
@@ -87,11 +88,11 @@ export function makeHandler(core, token) {
       if (!Number.isInteger(count) || count < 1 || count > 2000) fail('invalid_count');
       // One pacing budget covers history, groups and media from every backend
       // client. Hold the gate while waiting; a client timeout never adds work.
-      const delay = nextQueryAt - Date.now();
+      const delay = nextQueryAt - performance.now();
       if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
       if (account(core).uin !== before) fail('account_changed');
       if (!account(core).online) fail('offline');
-      nextQueryAt = Date.now() + 500;
+      nextQueryAt = performance.now() + 500;
       let result;
       if (p.op === 'groups') {
         result = await core.apis.GroupApi.getGroups(false);

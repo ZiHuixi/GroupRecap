@@ -11,7 +11,7 @@ from app.declare.analysis import validate_analysis
 from app.declare.privacy import schemas_for_analysis
 from app.ingest.privacy import PrivacyPolicy
 from app.ingest.analysis_privacy import apply_analysis_privacy
-from app.infra import analysis_store
+from tests._helpers import publish_review_fixture
 from app.deliver.analysis import render_analysis
 from app.deliver.html import read_manifest, template_dir
 from app.compose.expand import expand
@@ -30,7 +30,7 @@ def test_merge_rules_reject_ambiguous_or_invalid_mapping(value):
 def test_review_confirmation_is_bound_to_report_and_not_inherited(tmp_path):
     app=create_app(str(tmp_path))
     snapshot=fixture()
-    analysis_store.publish(app.state.paths.analyses,snapshot)
+    publish_review_fixture(app.state.paths,snapshot)
     with TestClient(app) as client:
         base='/api/analysis/'+snapshot['analysisId']
         review=client.get(base+'/text-review').json()
@@ -39,7 +39,7 @@ def test_review_confirmation_is_bound_to_report_and_not_inherited(tmp_path):
         assert client.post(base+'/text-review/confirm',json={'token':review['token']}).status_code==200
         assert client.get(base+'/text-review').json()['confirmed']
         other=deepcopy(snapshot);other['analysisId']='another-report'
-        analysis_store.publish(app.state.paths.analyses,other)
+        publish_review_fixture(app.state.paths,other)
         assert not client.get('/api/analysis/another-report/text-review').json()['confirmed']
         assert client.get(base+'/export-privacy').json()=={'mode':'share','hide':[]}
         value={'mode':'share','hide':['uin','excerpts']}

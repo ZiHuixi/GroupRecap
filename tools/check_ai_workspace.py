@@ -16,9 +16,10 @@ from playwright.sync_api import sync_playwright
 from app.compose.expand import expand
 from app.deliver import ai
 from app.deliver.html import read_manifest
-from app.infra import analysis_store, plan_store
+from app.infra import plan_store
 from app.server import create_app
 from tools.theme import browser_open
+from tests._helpers import publish_review_fixture
 
 
 def main():
@@ -43,7 +44,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='groupreport-ai-') as directory:
         app = create_app(directory)
-        analysis_store.publish(app.state.paths.analyses, snapshot)
+        snapshot = publish_review_fixture(app.state.paths, snapshot)
         plan_store.write(app.state.paths.plans, snapshot['analysisId'], plan)
         listener = socket.socket()
         listener.bind(('127.0.0.1', 0))
@@ -64,18 +65,23 @@ def main():
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 page.route('**/*qlogo.cn/**', lambda route: route.abort())
                 page.add_init_script("localStorage.setItem('groupreport.settings',JSON.stringify({aiEnabled:true,apiKey:'test-only-key',aiModel:'fake-model',aiBaseUrl:'',avatarSource:'none'}))")
-                page.goto(f'http://127.0.0.1:{port}/#/select/' + snapshot['analysisId'])
+                report_url = f'http://127.0.0.1:{port}/api/analysis/{snapshot["analysisId"]}'
+                review = page.request.get(report_url + '/text-review?limit=1').json()
+                assert page.request.post(report_url + '/text-review/confirm', data={'token': review['token']}).ok
+                page.goto(f'http://127.0.0.1:{port}/#/reports/{snapshot["analysisId"]}/edit')
                 page.get_by_role('button', name='AI 文案', exact=True).click()
+                page.get_by_role('button', name='群聊 · 逐屏编辑', exact=True).click()
                 page.locator('.copy-card').nth(3).wait_for()
                 page.get_by_role('button', name='一键生成所选 4 处', exact=True).click()
                 page.get_by_role('button', name='采用 4 处修改', exact=True).wait_for(state='visible')
                 page.screenshot(path=str(out / 'desktop-copy-panel.png'))
                 page.get_by_role('button', name='采用 4 处修改', exact=True).click()
                 page.get_by_text('已采用 4 处文案', exact=False).wait_for()
+                page.get_by_role('button', name='关闭', exact=True).click()
                 page.wait_for_function("Array.from(document.querySelectorAll('iframe')).some(f=>f.contentDocument?.querySelector('.ai-copy'))")
-                page.get_by_role('button', name='↶ 撤销', exact=True).click()
+                page.get_by_role('button', name='撤销', exact=True).click()
                 page.wait_for_function("Array.from(document.querySelectorAll('iframe.is-front')).some(f=>f.contentDocument?.querySelector('.module')) && !Array.from(document.querySelectorAll('iframe.is-front')).some(f=>f.contentDocument?.querySelector('.ai-copy'))")
-                page.get_by_role('button', name='↷ 重做', exact=True).click()
+                page.get_by_role('button', name='重做', exact=True).click()
                 page.wait_for_function("Array.from(document.querySelectorAll('iframe.is-front')).some(f=>f.contentDocument?.querySelector('.ai-copy'))")
                 page.screenshot(path=str(out / 'desktop-editor.png'))
                 assert len(calls) == 1
@@ -83,6 +89,7 @@ def main():
                 assert len(calls) == 1, 'Preview must never trigger model calls'
                 page.reload()
                 page.get_by_role('button', name='AI 文案', exact=True).click()
+                page.get_by_role('button', name='群聊 · 逐屏编辑', exact=True).click()
                 page.get_by_role('button', name='只选缺失或已过期', exact=True).wait_for()
                 assert page.locator('.copy-card input:checked').count() == 0
                 page.get_by_role('button', name='关闭', exact=True).click()
@@ -106,7 +113,7 @@ def main():
                 assert page.locator('.copy-card textarea').first.input_value() == ''
                 page.get_by_role('button', name='关闭', exact=True).click()
                 response = page.request.post(f'http://127.0.0.1:{port}/api/analysis/{snapshot["analysisId"]}/exports',
-                    data={'format': 'site', 'plan': saved, 'template': 'standard', 'name': 'AI copy check'})
+                    data={'plan': saved, 'template': 'standard', 'name': 'AI copy check'})
                 assert response.ok, response.text()
                 result = response.json()
                 archive = Path(result['path'])

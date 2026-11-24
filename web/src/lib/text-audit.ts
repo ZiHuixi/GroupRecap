@@ -20,10 +20,10 @@ export function parseRule(row:RuleRow):RuleRow{
   if(row.kind==='split'){
     const parts=splitParts(value.replaceAll('/', ' '))
     if(parts.length<2)throw new Error('请用空格、逗号或 / 分隔至少两个词。')
-    if(parts.join('')!==word)throw new Error('拆分后的词拼接起来必须与原词完全一致；修改写法请使用“不同写法归一”。')
+    if(parts.join('')!==word)throw new Error('拆分后的词拼接起来必须与原词完全一致；要把次数计到另一种写法，请选择“和另一个词合计”。')
     return {kind:row.kind,word,value:parts.join(' / ')}
   }
-  if(row.kind==='merge'&&(!value||word===value))throw new Error('请填写与原写法不同的统一写法。')
+  if(row.kind==='merge'&&(!value||word===value))throw new Error('请填写要计入的另一个词。')
   return {kind:row.kind,word,value:row.kind==='merge'?value:''}
 }
 export function rulesFromRows(rows:RuleRow[]):Rules{

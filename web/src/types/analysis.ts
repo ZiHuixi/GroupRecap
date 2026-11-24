@@ -78,54 +78,6 @@ export interface AnalysisCatalog {
   items: { id: string; name: string; desc: string; domain: string; grade: string; keys: string[];
     outputs: Record<string, { subject: 'person' | 'group'; prim: Primitive; schemaRevision: number }> }[]
 }
-export interface AnalysisBlocks {
-  analysisId: string
-  blocks: Record<string, Record<string, Record<string, JsonValue>>>
-  diagnostics: { itemId: string; outputId?: string; code: string }[]
-}
-export interface AnalysisPersonItem {
-  itemId: string
-  outputId: string
-  name: string
-  unit: string
-  prim: Primitive
-  domain: string
-  domainName: string
-  tier: string
-  sort: 'asc' | 'desc' | 'absdesc' | 'none'
-  minN: number
-  desc: string
-  note: string
-}
-export interface AnalysisRank {
-  rank: number | null
-  of: number
-  avg: number
-}
-export interface AnalysisPersonGroup {
-  name: string
-  id: string
-  range: string[]
-  selectedRange: string[]
-  days: number
-  selectedDays: number
-  totalMessages: number
-  scopeMessages: number
-  analyzedMessages: number
-  people: number
-}
-export interface AnalysisPerson {
-  analysisId: string
-  addressing: 'uin' | 'key' | 'hmac'
-  person: Member
-  cells: Record<string, Record<string, Cell | { state: 'not_computed' | 'skipped' | 'failed' | 'no_result'; reasonCode?: string }>>
-  items: AnalysisPersonItem[]
-  rankings: Record<string, Record<string, AnalysisRank>>
-  shape: { hour?: number[]; week?: number[] }
-  group: AnalysisPersonGroup
-  groupItems: Record<string, Record<string, JsonValue>>
-  diagnostics: { itemId: string; outputId: string; code: string; message?: string }[]
-}
 export interface ParameterSpec {
   key: string
   label: string
@@ -160,7 +112,7 @@ export interface AnalysisExport {
   exportId: string
   analysisId: string
   template: string
-  format: 'site' | 'html' | 'png'
+  format: 'site'
   site?: { deployedBytes: number; fileCount: number; largestFileBytes: number; fileLimit: number; totalLimit: number }
   path: string
   name: string
@@ -174,10 +126,8 @@ export interface AnalysisExport {
 
 export interface AnalysisSummary {
   analysisId: string
-  name: string
+  group: Analysis['group']
   createdAt: string
-  totalMessages: number
-  analyzedMessages: number
   bytes: number
   exists: boolean
 }

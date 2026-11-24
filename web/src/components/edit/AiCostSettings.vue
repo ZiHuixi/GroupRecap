@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { settings } from '../../store'
+import type { Settings } from '../../store'
+const { draft } = defineProps<{ draft: Settings }>()
 import { costProfileKey, defaultCostOptions, fetchPrices, refreshPrices, fetchProviderModels, type PriceCatalog } from '../../api/ai'
 import AiUsage from './AiUsage.vue'
-const key = computed(()=>costProfileKey(settings))
-watch(key,()=>{if(!settings.aiCostProfiles[key.value]) settings.aiCostProfiles[key.value]=defaultCostOptions()},{immediate:true})
-const cfg = computed(()=>settings.aiCostProfiles[key.value]!)
+const key = computed(()=>costProfileKey(draft))
+watch(key,()=>{if(!draft.aiCostProfiles[key.value]) draft.aiCostProfiles[key.value]=defaultCostOptions()},{immediate:true})
+const cfg = computed(()=>draft.aiCostProfiles[key.value]!)
 const catalog = ref<PriceCatalog>({models:[],updatedAt:null,source:''})
 const priceModel = ref('')
 const models = ref<string[]>([])
@@ -14,7 +15,7 @@ const message = ref('')
 const fields = [{key:'input',label:'普通输入'},{key:'output',label:'输出（含推理）'},{key:'cacheRead',label:'缓存读取'},{key:'cacheWrite',label:'缓存写入'}] as const
 onMounted(async()=>{try{catalog.value=await fetchPrices()}catch(e){message.value=String(e)}})
 async function update() {busy.value=true;try{catalog.value=await refreshPrices();message.value='模型价格表已更新，自定义价格保持原值。'}catch(e){message.value=String(e)}finally{busy.value=false}}
-async function discover(){busy.value=true;try{models.value=(await fetchProviderModels(settings)).models;message.value=`读取到 ${models.value.length} 个模型，可在模型名称输入框选择。`}catch(e){message.value=String(e)}finally{busy.value=false}}
+async function discover(){busy.value=true;try{models.value=(await fetchProviderModels(draft)).models;message.value=`读取到 ${models.value.length} 个模型，可在模型名称输入框选择。`}catch(e){message.value=String(e)}finally{busy.value=false}}
 function applyPrice(){const row=catalog.value.models.find(m=>m.id===priceModel.value);if(!row){message.value='请先选择价格表中的模型';return}
   Object.assign(cfg.value,{priceModel:row.id,rates:{...row.rates},currency:row.currency,source:'LiteLLM: '+row.id});message.value='已使用所选公开价格。第三方转发服务请核对自己的实际费率。'}
 function custom(){cfg.value.priceModel='';cfg.value.source='custom'}

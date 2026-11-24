@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import PrivacySettings from '../components/PrivacySettings.vue'
-import type { Privacy } from '../types/analysis'
-import { requestJSON } from '../api/http'
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
+import PublishPanel from '../components/edit/PublishPanel.vue'
 
 // 编辑器直接维护当前 Plan，素材能力由模板清单声明。
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import GearPanel from '../components/edit/GearPanel.vue'
 import type { GearPatch, GearSource } from '../components/edit/GearPanel.vue'
 import LibraryPane from '../components/edit/LibraryPane.vue'
@@ -17,15 +16,12 @@ import MediaPanel from '../components/edit/MediaPanel.vue'
 import DataReview from '../components/edit/DataReview.vue'
 import AiCopyPanel from '../components/edit/AiCopyPanel.vue'
 import { applyCopyResults, type CopyContext, type CopyResult } from '../api/ai'
-import { reportId as activeReportId } from '../store'
 import { DocumentHistory } from '../lib/history'
 import { fetchAnalysisPlan, saveAnalysisPlan } from '../api/plans'
-import { fetchLayout, fetchTemplateDetail, fetchTemplates } from '../api/templates'
-import { exportAnalysisReport } from '../api/export'
+import { fetchLayout, fetchTemplateDetail } from '../api/templates'
 import { fetchEditorData, fetchBlocks } from '../api/analysis'
 import type { EditorData } from '../api/analysis'
-import type { TemplateInfo } from '../api/templates'
-import { emptyPlan, normalizePlan, setOverride, toCustom } from '../lib/plan'
+import { emptyPlan, normalizePlan, screenFromScene, setOverride, toCustom } from '../lib/plan'
 import { sourceKey, sourceRef, } from '../lib/output-ref'
 import type { DragPayload } from '../components/edit/PageEditor.vue'
 import type {
@@ -35,9 +31,34 @@ import type {
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
+const route = useRoute()
+const copyWorkspace = ref<InstanceType<typeof AiCopyPanel>>()
+const mediaWorkspace = ref<InstanceType<typeof MediaPanel>>()
+const workspaceBusy = computed(() => copyWorkspace.value?.running || mediaWorkspace.value?.running || false)
+const workspace = computed(() => route.query.work === 'copy' || route.query.work === 'media' ? route.query.work : 'layout')
+async function showWorkspace(work: 'layout' | 'copy' | 'media') {
+  await nextTick()
+  if (workspaceBusy.value) return
+  return router.push({ name: 'editor', params: { id: props.id }, query: work === 'layout' ? {} : { work } })
+}
 
 const reportId = computed(() => String(props.id || ''))
-const mediaOpen = ref(false), mediaRevision = ref(0)
+const mediaRevision = ref(0)
+const publishOpen = ref(false)
+const preparationKey = computed(() => `groupreport.preparation-seen.${props.id}`)
+const preparationVisible = ref(true)
+watch(preparationKey, (key) => {
+  try { preparationVisible.value = sessionStorage.getItem(key) !== 'yes' }
+  catch { preparationVisible.value = true }
+}, { immediate: true })
+function dismissPreparation() {
+  preparationVisible.value = false
+  try { sessionStorage.setItem(preparationKey.value, 'yes') } catch { /* The button still works within this view. */ }
+}
+function closePublish(work?: 'copy' | 'media') {
+  publishOpen.value = false
+  if (work) void showWorkspace(work)
+}
 function mediaUpdated() { clearPreviewCache(); mediaRevision.value++ }
 
 const loading = ref(true)
@@ -48,9 +69,7 @@ const candidates = ref<EditorData | null>(null)
 /* ---------------------------------------------------------------- 主题与素材库 */
 
 /** 主题清单（GET /api/templates）。只有一个时也要照常列 —— 用户看得见「用的是哪个」。 */
-const templates = ref<TemplateInfo[]>([])
 const templateId = ref('')
-const templateError = ref('')
 /** 主题素材库（GET /api/templates/{id} 的 catalog）：模块库的唯一来源。 */
 const rawCatalog = ref<ThemeCatalog | null>(null)
 const scope = ref<'group' | 'person'>('group')
@@ -61,11 +80,6 @@ const catalog = computed(() => rawCatalog.value ? { ...rawCatalog.value,
   defaultPlan: scope.value === 'person' ? (rawCatalog.value.personalPlan || []) : rawCatalog.value.defaultPlan
 } : null)
 const catalogError = ref('')
-const busyTemplate = ref(false)
-const templateOk = ref('')
-const templateReady = computed(() => templates.value.length > 0)
-/** 当前主题名（底部条只报一句用哪个）。 */
-
 /** 分析项目录（GET /api/blocks）。左栏「分析项库」与齿轮面板都用它。 */
 const blocks = ref<BlockCatalog | null>(null)
 const blocksError = ref('')
@@ -84,6 +98,10 @@ watch(scope, () => { closeGear(); scheduleLayout(); })
 watch(previewMember, () => { if(scope.value==='person') scheduleLayout() })
 /** 后端解出来的屏树（POST /api/layout）。null = 还没解出来 / 解不出来。 */
 const layout = ref<LayoutResult | null>(null)
+const currentLayout = computed(() => {
+  const resolved = layout.value
+  return resolved?.scope === scope.value && resolved.member === (previewMember.value || null) ? resolved : null
+})
 const layoutError = ref('')
 const layoutBusy = ref(false)
 
@@ -141,15 +159,15 @@ async function loadLayoutNow() {
 const touched = computed(() => [reportPlan.value, reportPlan.value.personal].some(p => p && (p.mode === 'custom' || Object.keys(p.overrides || {}).length > 0)))
 
 /** 屏数 / 模块数：底部条与顶栏的一句话统计。 */
-const sceneCount = computed(() => layout.value?.scenes.length ?? 0)
+const sceneCount = computed(() => currentLayout.value?.scenes.length ?? 0)
 const moduleCount = computed(
-  () => (layout.value?.scenes ?? []).reduce((sum, scene) => sum + scene.modules.length, 0)
+  () => (currentLayout.value?.scenes ?? []).reduce((sum, scene) => sum + scene.modules.length, 0)
 )
 /** 解版式时后端记下的问题（模块引用不到、override 合不上…）。只在有内容时露一行。 */
-const issues = computed(() => layout.value?.issues ?? [])
+const issues = computed(() => currentLayout.value?.issues ?? [])
 const issueCount = computed(() => issues.value.length)
 /** 能力表：几何原语 → 开放了哪些操作。齿轮面板按它渲染「数据」页。 */
-const capabilities = computed(() => scope.value === 'person' ? {} : (layout.value?.capabilities ?? {}))
+const capabilities = computed(() => scope.value === 'person' ? {} : (currentLayout.value?.capabilities ?? {}))
 
 /* ---------------------------------------------------------------- 改一个实例 */
 
@@ -170,7 +188,7 @@ const gear = ref<{ sceneId: string; slot: number; anchor: { x: number; y: number
 const gearScene = computed<LayoutScene | null>(() => {
   const hit = gear.value
   if (!hit) return null
-  return (layout.value?.scenes ?? []).find((scene) => scene.id === hit.sceneId) ?? null
+  return (currentLayout.value?.scenes ?? []).find((scene) => scene.id === hit.sceneId) ?? null
 })
 /** slot = -1 是背景模块，它不是 LayoutInstance（没有 source / outline），面板不认它。 */
 const gearInstance = computed<LayoutInstance | null>(() => {
@@ -182,7 +200,7 @@ const gearInstance = computed<LayoutInstance | null>(() => {
 const memberLabels = computed(()=>Object.fromEntries((candidates.value?.roster || []).map(m=>[m.pid,m.name])))
 const gearCapability = computed<PrimCapability | null>(() => {
   const instance = gearInstance.value
-  if (!instance) return null
+  if (!instance?.source || scope.value === 'person') return null
   return capabilities.value[instance.prim] ?? null
 })
 const gearModule = computed<ThemeModule | null>(() => {
@@ -190,49 +208,34 @@ const gearModule = computed<ThemeModule | null>(() => {
   if (!instance || !catalog.value) return null
   return catalog.value.modules.find((module) => module.id === instance.module) ?? null
 })
+const gearOverride = computed(() => gearScene.value && gear.value
+  ? plan.value.overrides?.[instanceIdOf(gearScene.value, gear.value.slot)]
+  : undefined)
+const gearCanReset = computed(() => {
+  const value = gearOverride.value
+  return !!(value?.source || value?.data || Object.keys(value?.options || {}).some(key => key !== '_aiCopy'))
+})
+const gearReviewSources = computed(() => {
+  const instance = gearInstance.value
+  if (!instance || gearModule.value?.review === 'reference') return []
+  const inputs = gearModule.value?.inputs || {}
+  return [...new Set([...(instance.source ? [instance.source] : []),
+    ...Object.keys(instance.inputs || {}).map(alias => inputs[alias]).filter((source): source is string => !!source)])]
+})
 
-/**
- * 「用哪一项」的候选池：把模块 accepts 摊平成一个个具体分析项（§5.4.3）。
- *
- * accepts 里可以直接写分析项 id，也可以写 `prim:rank` 这种「任何该原语的项目」。
- * 摊平的活在这里做，齿轮面板只负责画下拉 —— 面板不认识原语，也不认识分析项。
- */
+/** 可用输出由布局解析接口确认。前端只补显示名称。 */
 const gearSources = computed<GearSource[]>(() => {
-  const module = gearModule.value
-  const known = blocks.value
-  if (!module || !known || !module.accepts.length) return []
-  const out: GearSource[] = []
-  const seen = new Set<string>()
-  const push = (id: string, label: string) => {
-    if (!id || seen.has(id)) return
-    seen.add(id)
-    out.push({ id, label })
-  }
-  {
-    for (const want of module.accepts ?? []) {
-      if (want.startsWith('prim:') || want.startsWith('domain:')) {
-        const prim = want.startsWith('prim:') ? want.slice('prim:'.length) : ''
-        const domain = want.startsWith('domain:') ? want.slice('domain:'.length) : ''
-        for (const item of known.items) {
-          if ((prim && item.prim !== prim) || (domain && item.domain !== domain)) continue
-          if (!(item.outputs?.main)) continue
-          push(sourceKey({ itemId: item.key, outputId: 'main' }), item.name || item.key)
-        }
-        continue
-      }
-      const ref = sourceRef(want)
-      const item = known.items.find((row) => row.key === ref.itemId)
-      const output = item?.outputs?.[ref.outputId]
-      if (!item || (!output && item.outputs)) continue
-      const suffix = ref.outputId === 'main' ? '' : ' · ' + (output?.subject === 'person' ? '个人' : ref.outputId)
-      push(sourceKey(ref), (item.name || item.key) + suffix)
-    }
-    return out
-  }
-
+  return (gearInstance.value?.sourceChoices ?? []).map((id) => {
+    const ref = sourceRef(id)
+    const item = blocks.value?.items.find(row => row.key === ref.itemId)
+    const suffix = ref.outputId === 'main' ? '' : ' · ' + (item?.outputs?.[ref.outputId]?.subject === 'person' ? '个人' : ref.outputId)
+    return { id, label: (item?.name || ref.itemId) + suffix }
+  })
 })
 
 function openGear(sceneId: string, slot: number, anchor: { x: number; y: number }) {
+  if (interactive.value || !currentLayout.value) return
+  if (slot < 0 || !currentLayout.value.scenes.find(scene => scene.id === sceneId)?.modules[slot]) return
   gear.value = { sceneId, slot, anchor }
 }
 
@@ -252,9 +255,15 @@ function onGearPatch(patch: GearPatch) {
   if (!scene || !hit || hit.slot < 0) return
   const { source, data, options } = patch
   historyGroup = instanceIdOf(scene,hit.slot)
-  const savedCopy = gearInstance.value?.options._aiCopy
-  plan.value = setOverride(plan.value, instanceIdOf(scene, hit.slot), { source, data,
-    options: options ? { ...options, ...(savedCopy ? { _aiCopy: savedCopy } : {}) } : undefined })
+  const current = gearOverride.value
+  const nextData = data ? { ...current?.data, ...data } : undefined
+  if (nextData) {
+    for (const key of Object.keys(nextData) as (keyof typeof nextData)[]) {
+      if (nextData[key] === undefined) delete nextData[key]
+    }
+  }
+  plan.value = setOverride(plan.value, instanceIdOf(scene, hit.slot), { source, data: nextData,
+    options: options ? { ...current?.options, ...options } : undefined })
   historyGroup = ''
   scheduleSave()
 }
@@ -264,7 +273,8 @@ function onGearReset() {
   const scene = gearScene.value
   const hit = gear.value
   if (!scene || !hit || hit.slot < 0) return
-  plan.value = setOverride(plan.value, instanceIdOf(scene, hit.slot), { source: '', data: {}, options: {} })
+  const savedCopy = gearOverride.value?.options?._aiCopy
+  plan.value = setOverride(plan.value, instanceIdOf(scene, hit.slot), { source: '', data: {}, options: savedCopy ? { _aiCopy: savedCopy } : {} })
   scheduleSave()
 }
 
@@ -277,10 +287,32 @@ function onGearReset() {
  * 已经在 custom 上就原样返回 —— 用户排过的分组比反推出来的更可信。
  */
 function customItems(): PlanNode[] {
-  const current = layout.value
+  const current = currentLayout.value
   if (!current) return []
   const next = toCustom(plan.value, current.scenes)
-  return next.items ?? []
+  if (plan.value.mode !== 'custom') return next.items ?? []
+
+  const scenes = new Map(current.scenes.map(scene => [scene.id, scene]))
+  const groups = new Map(catalog.value?.groups.map(group => [group.id, group.items]))
+  const overrides = plan.value.overrides ?? {}
+  const expand = (nodes: PlanNode[], prefix = ''): PlanNode[] => nodes.flatMap((node, position): PlanNode[] => {
+    const section = node as PlanGroup
+    if (section.group || Array.isArray(section.items)) {
+      const identity = section.id ?? `${section.group || 'section'}-${position}`
+      const groupItems = section.items ?? (section.group ? groups.get(section.group) as PlanNode[] | undefined : undefined)
+      if (!groupItems?.length) return []
+      const items = expand(groupItems, `${prefix}${identity}/`)
+      return items.length ? [{ ...section, id: identity, items }] : []
+    }
+    const screen = node as PlanScreen
+    const id = screen.id || `node-${position}`
+    const qualified = prefix + id
+    const scene = scenes.get(qualified)
+    if (!scene) return []
+    const patched = overrides[qualified] || scene.modules.some((_, slot) => overrides[instanceIdOf(scene, slot)])
+    return [{ ...(patched ? screenFromScene(scene) : screen), id }]
+  })
+  return expand(next.items ?? [])
 }
 
 function setCustom(items: PlanNode[]) {
@@ -618,19 +650,6 @@ function onLibraryPick(payload: DragPayload) {
 }
 
 /** 主题清单：读不出来就只禁用「导出站点包」，取舍页本身照常工作。 */
-async function loadTemplates() {
-  try {
-    const result = await fetchTemplates()
-    templates.value = result.templates
-    templateError.value = ''
-    return result.fallback || result.templates[0]?.id || ''
-  } catch (err) {
-    templates.value = []
-    templateError.value = '报告主题不可用：' + (err instanceof Error ? err.message : String(err))
-    return ''
-  }
-}
-
 /** 主题素材库（模块库 / 背景库 / 过场）：读不出来左栏就只有分析项库。 */
 async function loadCatalog(id: string) {
   rawCatalog.value = null
@@ -663,25 +682,23 @@ async function load() {
   error.value = ''
   savedAt.value = '';saveError.value='';rulesMounted.value=false
   loading.value = true
-  const templatesTask = loadTemplates()
   try {
     if (!id) throw new Error('地址里没有报告 id')
     const [data, savedResult] = await Promise.all([fetchEditorData(id), fetchAnalysisPlan(id)])
     const saved = savedResult.plan
     candidates.value = data
-    activeReportId.value=id
     void loadBlocks()
 
-    //: 主题：存档 plan 里记着的那一份优先；没有就沿用清单给的默认主题。
-    const fallback = await templatesTask
-
-    const wanted = (saved?.theme ?? '') || fallback
-    templateId.value = wanted || ''
-    if (wanted) await loadCatalog(wanted)
+    if (!saved?.theme) {
+      await router.replace({ name: 'theme', params: { id } })
+      return
+    }
+    templateId.value = saved.theme
+    await loadCatalog(saved.theme)
 
     //: 版式：存档 plan 归一化后直接用。空 plan（什么都没改）也照常解析 ——
     //: 那正好是「照主题原本的样子」，右栏必须有东西可看。
-    reportPlan.value = saved ? normalizePlan(saved, templateId.value) : emptyPlan(templateId.value)
+    reportPlan.value = normalizePlan(saved, templateId.value)
     if (!data.roster.some(s => s.pid === previewMember.value)) previewMember.value = data.roster[0]?.pid || ''
     await loadLayoutNow()
     history.reset(reportPlan.value); historyTick.value++
@@ -693,47 +710,21 @@ async function load() {
 }
 
 onMounted(load)
-watch(() => props.id, load)
-
-async function onTemplateChange(event: Event) {
-  const wanted = (event.target as HTMLSelectElement | null)?.value ?? ''
-  if (!wanted || wanted === templateId.value) return
-  templateId.value = wanted
-  reportPlan.value = emptyPlan(wanted)
-  addHint.value = ''
-  closeGear()
-  history.reset(reportPlan.value); historyTick.value++
-  busyTemplate.value = true
-  try {
-    await loadCatalog(wanted)
-    await loadLayoutNow()
-    scheduleSave()
-  } finally {
-    busyTemplate.value = false
-  }
-}
-
-/**
- * 重新分析跑完：候选包整个换了（屏数、能画出来的项都可能变）。
- *
- * 顺序很要紧 —— 先把手上这份取舍存下去（防抖窗口里可能还没落盘），
- * 再重新拉候选包与版式；旧 plan 里指到已消失实例的 override 会在
- * 后端 _apply_overrides 里被丢掉并记 issue，不会把界面卡住。
- */
+// Recalculation and data recovery create a new analysis. Keep the chosen theme
+// and the full layout, then review the new candidate snapshot.
 async function onAnalysisCreated(id: string) {
-  cancelSaveTimer()
+  await flushSave()
+  if (saveError.value) return
   try {
-    const copiedPlan = touched.value ? normalizePlan(reportPlan.value, templateId.value) : null
-    await saveAnalysisPlan(id, copiedPlan)
+    await saveAnalysisPlan(id, normalizePlan(reportPlan.value, templateId.value))
     dirtyParams.value = []
     reviewOpen.value = false
     showRules.value = false
-    await router.push('/select/' + encodeURIComponent(id))
+    await router.push({ name: 'candidates', params: { id } })
   } catch (cause) {
     error.value = '新分析已生成，版式未能保存：' + (cause instanceof Error ? cause.message : String(cause))
   }
 }
-
 /* ---------------------------------------------------------------- 存 plan */
 
 const saving = ref(false)
@@ -742,44 +733,68 @@ const saveError = ref('')
 const saveLabel = computed(() => {
   if (saving.value) return '正在存…'
   if (saveError.value) return saveError.value
-  if (savedAt.value) return '已存 ' + savedAt.value
-  return touched.value ? '' : '还没改过'
+  if (revision.value !== savedRevision) return '待保存'
+  if (savedAt.value) return '已保存 ' + savedAt.value
+  return touched.value ? '' : '版式已保存'
 })
 
+const revision = ref(0)
+let savedRevision = 0
 let saveTimer: ReturnType<typeof setTimeout> | null = null
+let inFlight: Promise<void> | null = null
 
 function cancelSaveTimer() {
-  if (saveTimer !== null) {
-    clearTimeout(saveTimer)
-    saveTimer = null
-  }
+  if (saveTimer !== null) clearTimeout(saveTimer)
+  saveTimer = null
 }
 
 async function flushSave() {
   cancelSaveTimer()
-  if (!candidates.value) return
+  if (inFlight) { await inFlight.catch(() => {}); return }
+  if (!candidates.value || savedRevision === revision.value) return
   saving.value = true
   saveError.value = ''
-  try {
-    //: 什么都没改就存 null：后端会把旧 plan 删掉，报告回到主题原本的样子。
-    const payload = touched.value ? normalizePlan(reportPlan.value, templateId.value) : null
-    await saveAnalysisPlan(reportId.value, payload)
-    savedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
-  } catch (err) {
-    saveError.value = '取舍没存上：' + (err instanceof Error ? err.message : String(err))
-  } finally {
-    saving.value = false
-  }
+  inFlight = (async () => {
+    while (savedRevision !== revision.value) {
+      const currentRevision = revision.value
+      // Persist a default-mode plan too, so reset and undo retain the selected theme.
+      const payload = normalizePlan(reportPlan.value, templateId.value)
+      await saveAnalysisPlan(reportId.value, payload)
+      savedRevision = currentRevision
+      savedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+    }
+  })()
+  try { await inFlight }
+  catch (err) { saveError.value = '版式保存失败：' + (err instanceof Error ? err.message : String(err)) }
+  finally { saving.value = false; inFlight = null }
 }
 
 function scheduleSave() {
+  revision.value++
   cancelSaveTimer()
-  saveTimer = setTimeout(() => {
-    saveTimer = null
-    void flushSave()
-  }, 500)
+  saveTimer = setTimeout(() => void flushSave(), 500)
 }
 
+async function openPublish() {
+  await flushSave()
+  if (!saveError.value && templateId.value) publishOpen.value = true
+}
+
+async function canLeave() {
+  if (applyingCopy.value || workspaceBusy.value) return false
+  if (dirtyParams.value.length && !window.confirm('统计规则有未应用的改动。离开会丢弃这些改动，报告继续使用已计算的数据。确定离开？')) return false
+  await flushSave()
+  return !saveError.value
+}
+
+onBeforeRouteLeave(canLeave)
+onBeforeRouteUpdate((to, from) => to.path === from.path ? !applyingCopy.value && !workspaceBusy.value : canLeave())
+function beforeUnload(event: BeforeUnloadEvent) {
+  if (revision.value === savedRevision && !dirtyParams.value.length && !applyingCopy.value) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+onMounted(() => window.addEventListener('beforeunload', beforeUnload))
 /**
  * 版式重解。
  *
@@ -811,58 +826,8 @@ const issueHint = computed(() => {
   return issueCount.value > 1 ? first.message + '（还有 ' + (issueCount.value - 1) + ' 条）' : first.message
 })
 
-/* ---------------------------------------------------------------- 导出 */
-
-const exportError = ref('')
-const privacyOpen=ref(false), exportPrivacy=ref<Privacy>({mode:'share',hide:[]})
-watch(reportId,async id=>{try{exportPrivacy.value=await requestJSON<Privacy>('/analysis/'+encodeURIComponent(id)+'/export-privacy')}catch(e){exportError.value=String(e)}},{immediate:true})
-async function savePrivacy(){try{await requestJSON('/analysis/'+encodeURIComponent(reportId.value)+'/export-privacy',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(exportPrivacy.value)});privacyOpen.value=false}catch(e){exportError.value=String(e)}}
-
-//: 参数改动还没重跑就去导出 —— 这时导出的仍是上一次分析的结果。
-//: 不直接拦死：用旧结果导出也是一个真实需求（只是必须先讲清楚）。
 const dirtyParams = ref<string[]>([])
-const askDirty = ref(false)
 const reanalyzeRef = ref<{ expand: () => void } | null>(null)
-
-/** 「先重跑」：把参数盒子展开，让用户自己点那一下（代价写在按钮上）。 */
-function goReanalyze() {
-  showRules.value = true
-  askDirty.value = false
-  setTimeout(()=>reanalyzeRef.value?.expand(),0)
-}
-
-async function exportAnyway() {
-  askDirty.value=false
-  await doExportTemplate(true)
-}
-
-/** 导出当前版面和主题为可上传静态托管的站点 ZIP，留在编辑器显示保存位置。 */
-async function doExportTemplate(force = false) {
-  if (busyTemplate.value || loading.value) return
-  if (!force && dirtyParams.value.length) {
-    askDirty.value = true
-    return
-  }
-  askDirty.value = false
-  busyTemplate.value = true
-  templateOk.value = ''
-  exportError.value = ''
-  try {
-    await flushSave()
-    if (saveError.value) throw new Error(saveError.value)
-    const result = await exportAnalysisReport(reportId.value, { template: templateId.value, privacy: exportPrivacy.value })
-    const size = result.bytes >= 1024 * 1024
-      ? (result.bytes / 1024 / 1024).toFixed(1) + ' MB'
-      : Math.round(result.bytes / 1024) + ' KB'
-    templateOk.value = '已导出 ' + result.name + '（ZIP ' + size + '，展开 ' + ((result.site?.deployedBytes || result.bytes) / 1000000).toFixed(2) + ' MB）到 ' + result.path + '；完整解压后上传全部文件，入口 index.html'
-    setTimeout(() => (templateOk.value = ''), 10000)
-  } catch (err) {
-    exportError.value = err instanceof Error ? err.message : String(err)
-  } finally {
-    busyTemplate.value = false
-  }
-}
-
 onBeforeUnmount(() => {
   cancelSaveTimer()
   //: 在飞的解版式请求与拖宽遮罩都必须收掉，否则离开页面后回调还会写 ref。
@@ -873,27 +838,27 @@ onBeforeUnmount(() => {
     layoutTimer = 0
   }
   window.removeEventListener('keydown',onHistoryKey)
+  window.removeEventListener('beforeunload', beforeUnload)
 })
 
 /* Desktop workspace selection, insertion and document history. */
 const leftTab = ref<'outline'|'library'>('outline')
 const outlineSearch = ref('')
-const overview = ref(false)
 const interactive = ref(false)
 const memberSearch = ref('')
 const previewMembers = computed(() => (candidates.value?.roster || []).filter(m => m.pid===previewMember.value || (m.name+' '+m.pid).toLowerCase().includes(memberSearch.value.toLowerCase())))
-const selectedIndex = computed(() => Math.max(0,(layout.value?.scenes || []).findIndex(s=>s.id===gear.value?.sceneId)))
+const selectedIndex = computed(() => Math.max(0,(currentLayout.value?.scenes || []).findIndex(s=>s.id===gear.value?.sceneId)))
 function moduleLabel(id:string) { return catalog.value?.modules.find(m=>m.id===id)?.label || catalog.value?.groups.find(g=>g.id===id)?.name || catalog.value?.slotModules.find(m=>m.id===id)?.label || id }
 function sceneLabel(scene:LayoutScene) { return scene.modules.map(m=>m.module ? moduleLabel(m.module) : '空槽').join(' / ') || '空屏' }
-const outlineScenes = computed(() => (layout.value?.scenes || []).map((scene,index)=>({scene,index})).filter(e=>sceneLabel(e.scene).toLowerCase().includes(outlineSearch.value.toLowerCase())))
+const outlineScenes = computed(() => (currentLayout.value?.scenes || []).map((scene,index)=>({scene,index})).filter(e=>sceneLabel(e.scene).toLowerCase().includes(outlineSearch.value.toLowerCase())))
 let selectAfterLayout:number|null = null
-watch(layout,next=>{
+watch(currentLayout,next=>{
   const scenes = next?.scenes || []
   if (!scenes.length) { closeGear(); return }
   if (selectAfterLayout!==null) { const s=scenes[Math.min(selectAfterLayout,scenes.length-1)]!;selectAfterLayout=null;openGear(s.id,0,{x:0,y:0});return }
   if (!scenes.some(s=>s.id===gear.value?.sceneId)) openGear(scenes[0]!.id,0,{x:0,y:0})
 })
-function selectAdjacent(delta:number) { const scene=layout.value?.scenes[selectedIndex.value+delta];if(scene) openGear(scene.id,0,{x:0,y:0}) }
+function selectAdjacent(delta:number) { const scene=currentLayout.value?.scenes[selectedIndex.value+delta];if(scene) openGear(scene.id,0,{x:0,y:0}) }
 function moveScene(delta:number) { moveSceneTo(selectedIndex.value+delta) }
 function moveSceneTo(target:number) {
   const index=selectedIndex.value
@@ -918,7 +883,7 @@ function undo(){restoreHistory(history.undo())}
 function redo(){restoreHistory(history.redo())}
 function onHistoryKey(e:KeyboardEvent){
   const target=e.target as HTMLElement|null
-  if(target?.closest('input,textarea,select,[contenteditable=true]') || pendingInsert.value || reviewOpen.value || showRules.value)return
+  if(interactive.value || publishOpen.value || workspace.value !== 'layout' || target?.closest('input,textarea,select,[contenteditable=true]') || pendingInsert.value || reviewOpen.value || showRules.value)return
   if((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo()}
   if((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==='y'){e.preventDefault();redo()}
 }
@@ -995,20 +960,28 @@ watch(showRules,value=>{if(value)rulesMounted.value=true})
 const rulesItem=ref('')
 function openRules(itemId:string){rulesItem.value=itemId;reviewOpen.value=false;showRules.value=true;setTimeout(()=>reanalyzeRef.value?.expand(),0)}
 
-const readingPreview=ref(false)
-const readingWidth=ref(390)
 const groupLabel = computed(() => String(candidates.value?.group.name || '本群'))
 const copyPanel = ref<{context:CopyContext;nodeId?:string;memberLabel?:string}|null>(null)
 const copyMessage = ref('')
-function openCopy(nodeId?:string) {
+const applyingCopy = ref(false)
+function prepareCopy(nodeId?: string) {
   copyPanel.value = { context: { report_id:reportId.value, template:templateId.value,
     plan:JSON.parse(JSON.stringify(reportPlan.value)), scope:scope.value,
     ...(scope.value==='person'?{member:previewMember.value}:{}) }, nodeId,
     memberLabel:candidates.value?.roster.find(m=>m.pid===previewMember.value)?.name }
 }
+function openCopy(nodeId?: string) {
+  prepareCopy(nodeId)
+  void showWorkspace('copy')
+}
+watch([workspace, loading], ([work, isLoading]) => {
+  if (work !== 'copy') copyPanel.value = null
+  else if (!isLoading && !copyPanel.value) prepareCopy()
+}, { immediate: true })
 async function applyCopies(rows:CopyResult[]) {
   const opened = copyPanel.value
   if(!opened)return
+  applyingCopy.value = true
   copyMessage.value = '正在核对文案与当前版面…'
   try {
     const revision = JSON.stringify(reportPlan.value)
@@ -1018,44 +991,54 @@ async function applyCopies(rows:CopyResult[]) {
     scheduleSave()
     copyMessage.value='已采用 '+result.applied+' 处文案'+(result.skipped?'；已跳过 '+result.skipped+' 处数据发生变化的模块':'，可撤销')
   } catch(cause){copyMessage.value=cause instanceof Error?cause.message:String(cause);throw cause}
+  finally { applyingCopy.value = false }
 }
 </script>
 
 <template>
   <div class="editor-workspace">
-    <header class="workspace-header">
-      <div class="workspace-brand">
-<strong>{{ groupLabel }}</strong>
-<span>{{ sceneCount }} 屏 · {{ moduleCount }} 个模块 · {{ saveLabel }}</span>
-</div>
-      <div class="workspace-scope" role="group" aria-label="报告版式">
-<button :class="{on:scope==='group'}" @click="scope='group'">群聊报告</button>
-<button :class="{on:scope==='person'}" @click="scope='person'">个人报告</button>
-</div>
-      <label v-if="scope==='person'" class="member-preview">
-<input v-model="memberSearch" class="input" placeholder="搜索预览成员" aria-label="搜索预览成员">
-<select v-model="previewMember" class="select" aria-label="预览成员">
-<option v-for="m in previewMembers" :key="m.pid" :value="m.pid">{{m.name}}</option>
-</select>
-</label>
-      <div class="workspace-actions">
-<button class="btn btn-sm btn-ghost" :disabled="!canUndo" title="撤销 Ctrl+Z" @click="undo">↶ 撤销</button>
-<button class="btn btn-sm btn-ghost" :disabled="!canRedo" title="重做 Ctrl+Shift+Z" @click="redo">↷ 重做</button>
-<button class="btn btn-sm" :disabled="reviewLoading" @click="openReview()">{{reviewLoading?'正在打开…':'数据校对'}}</button>
-<button class="btn btn-sm" @click="showRules=!showRules; reanalyzeRef?.expand()">统计规则</button>
-<button class="btn btn-sm" :disabled="loading || layoutBusy" @click="openCopy()">AI 文案</button>
-<button class="btn btn-sm" :disabled="loading || layoutBusy" @click="mediaOpen=true">报告素材</button>
-<button class="btn btn-sm btn-primary" :disabled="busyTemplate || loading" @click="doExportTemplate()">{{busyTemplate?'正在生成…':'导出站点包'}}</button>
-
-</div>
-    </header>
-    <p v-if="error || layoutError || exportError" class="workspace-message warn" role="alert">{{error || layoutError || exportError}}</p>
-    <p v-if="templateOk" class="workspace-message" role="status">{{templateOk}}</p>
+    <div v-if="error || layoutError || saveError" class="desk-alert row" role="alert">
+      {{ error || layoutError || saveError }}
+      <button v-if="saveError" class="btn btn-sm" @click="flushSave">重试保存</button>
+      <button v-else-if="layoutError" class="btn btn-sm" @click="loadLayoutNow">重试版式</button>
+      <button v-else-if="!candidates" class="btn btn-sm" @click="load">重新读取</button>
+    </div>
     <p v-if="copyMessage" class="workspace-message" role="status">{{copyMessage}}</p>
-    <p v-if="loading" class="workspace-message">正在读取报告与版式…</p>
-    <div v-if="!loading && candidates" class="workspace-columns">
-      <aside class="workspace-left">
-        <nav class="workspace-tabs">
+    <p v-if="loading" class="desk-state" role="status">正在读取报告与版式…</p>
+    <header v-if="!loading && candidates && !interactive" class="workspace-preparation">
+      <nav aria-label="当前报告工作区">
+        <button :disabled="workspaceBusy" :aria-pressed="workspace==='layout'" @click="showWorkspace('layout')"><WorkspaceIcon name="editor" :size="17" /> 版式编辑</button>
+        <button :disabled="workspaceBusy" :aria-pressed="workspace==='copy'" @click="showWorkspace('copy')"><WorkspaceIcon name="copy" :size="17" /> AI 文案</button>
+        <button :disabled="workspaceBusy" :aria-pressed="workspace==='media'" @click="showWorkspace('media')"><WorkspaceIcon name="media" :size="17" /> 报告素材</button>
+      </nav>
+      <button v-if="workspace==='layout'" class="btn btn-primary publish-link" :disabled="layoutBusy || !templateId" @click="openPublish"><WorkspaceIcon name="publish" :size="18" /> 导出报告</button>
+    </header>
+    <aside v-if="!loading && candidates && !interactive && workspace==='layout' && preparationVisible" class="editor-preparation" aria-label="报告编辑提示">
+      <span class="desk-glyph"><WorkspaceIcon name="info" :size="17" /></span>
+      <p><strong>编辑完成后，可补上旁白和图片</strong><span>用「AI 文案」写旁白，用「报告素材」获取版式中的图片。</span></p>
+      <button class="btn btn-sm btn-ghost btn-icon" aria-label="关闭编辑提示" title="关闭编辑提示" @click="dismissPreparation"><WorkspaceIcon name="close" :size="17" /></button>
+    </aside>
+    <div v-if="!loading && candidates && workspace!=='layout'" class="report-work-page">
+      <AiCopyPanel ref="copyWorkspace" v-if="workspace==='copy' && copyPanel" v-bind="copyPanel" @close="showWorkspace('layout')" :apply-copies="applyCopies" />
+      <MediaPanel ref="mediaWorkspace" v-else-if="workspace==='media'" :report-id="reportId" :template="templateId" :plan="reportPlan" @close="showWorkspace('layout')" @updated="mediaUpdated" />
+    </div>
+    <div v-if="!loading && candidates" v-show="workspace==='layout'" class="workspace-columns" :class="{ 'is-reading': interactive }">
+      <aside v-show="!interactive" class="workspace-left">
+        <div class="workspace-brand">
+          <h1>{{ groupLabel }}</h1>
+          <span>{{ sceneCount }} 屏 · {{ moduleCount }} 个模块 · {{ saveLabel }}</span>
+          <div class="desk-segments" role="group" aria-label="报告版式">
+            <button :aria-pressed="scope==='group'" @click="scope='group'">群聊报告</button>
+            <button :aria-pressed="scope==='person'" @click="scope='person'">个人报告</button>
+          </div>
+          <label v-if="scope==='person'" class="member-preview">
+            <input v-model="memberSearch" class="input" placeholder="搜索预览成员" aria-label="搜索预览成员">
+            <select v-model="previewMember" class="select" aria-label="预览成员">
+              <option v-for="m in previewMembers" :key="m.pid" :value="m.pid">{{m.name}}</option>
+            </select>
+          </label>
+        </div>
+        <nav class="workspace-tabs" aria-label="编辑器导航">
 <button :class="{on:leftTab==='outline'}" @click="leftTab='outline'">报告大纲 <small>{{sceneCount}}</small>
 </button>
 <button :class="{on:leftTab==='library'}" @click="leftTab='library'">＋ 内容库</button>
@@ -1073,16 +1056,18 @@ async function applyCopies(rows:CopyResult[]) {
 </button>
 <div v-if="gear?.sceneId===entry.scene.id" class="outline-modules">
 <button v-for="(m,i) in entry.scene.modules" :key="i" :class="{on:gear?.slot===i}" @click="openGear(entry.scene.id,i,{x:0,y:0})">{{m.module ? moduleLabel(m.module) : '＋ 空槽 '+(i+1)}}</button>
-<div class="outline-controls">
-<button :disabled="!entry.index || layoutBusy" title="上移一屏" @click="moveScene(-1)">↑</button>
-<button :disabled="entry.index===sceneCount-1 || layoutBusy" title="下移一屏" @click="moveScene(1)">↓</button>
-<button title="在此屏后插入" @click="leftTab='library'">＋ 插入</button>
-<button title="删除当前屏（可撤销）" @click="onRemove(entry.scene.id,-1)">删除屏</button>
-</div>
-<label class="outline-move">移动到 <select class="select select-sm" aria-label="移动当前屏到" :value="entry.index" :disabled="layoutBusy" @change="moveSceneTo(Number(($event.target as HTMLSelectElement).value))">
-<option v-for="n in sceneCount" :key="n" :value="n-1">第 {{n}} 屏</option>
-</select>
-</label>
+<details class="outline-menu">
+  <summary><WorkspaceIcon name="more" :size="16" /> 屏幕操作</summary>
+  <div class="outline-controls">
+    <button :disabled="!entry.index || layoutBusy" title="上移一屏" @click="moveScene(-1)">↑ 上移</button>
+    <button :disabled="entry.index===sceneCount-1 || layoutBusy" title="下移一屏" @click="moveScene(1)">↓ 下移</button>
+    <button title="在此屏后插入" @click="leftTab='library'">＋ 插入</button>
+    <button title="删除当前屏（可撤销）" @click="onRemove(entry.scene.id,-1)">删除屏</button>
+  </div>
+  <label class="outline-move">移动到 <select class="select select-sm" aria-label="移动当前屏到" :value="entry.index" :disabled="layoutBusy" @change="moveSceneTo(Number(($event.target as HTMLSelectElement).value))">
+    <option v-for="n in sceneCount" :key="n" :value="n-1">第 {{n}} 屏</option>
+  </select></label>
+</details>
 </div>
 </div>
 </div>
@@ -1092,45 +1077,54 @@ async function applyCopies(rows:CopyResult[]) {
 </div>
 </div>
         <LibraryPane v-else-if="catalog" :catalog="catalog" :report-id="reportId" :context="previewContext" :template="templateId" :blocks="blocks" :available-items="candidates.availableItems" :dragging="dragging" @dragstart="onLibraryDragstart" @dragend="onLibraryDragend" @pick="onLibraryPick"/>
-        <p v-if="catalogError || blocksError || addHint" class="workspace-message warn">{{catalogError || blocksError || addHint}}</p>
+        <div v-if="catalogError || blocksError || addHint" class="workspace-message row" role="status">
+          {{ catalogError || blocksError || addHint }}
+          <button v-if="catalogError" class="btn btn-sm" @click="loadCatalog(templateId)">重试内容库</button>
+          <button v-else-if="blocksError" class="btn btn-sm" @click="loadBlocks">重试分析项</button>
+        </div>
       </aside>
       <section class="workspace-canvas">
+        <div v-if="!interactive" class="canvas-toolbar" role="group" aria-label="报告工具">
+          <div class="canvas-tools canvas-history">
+            <button class="btn btn-sm btn-icon" :disabled="!canUndo" title="撤销 Ctrl+Z" aria-label="撤销" @click="undo"><WorkspaceIcon name="undo" :size="16" /></button>
+            <button class="btn btn-sm btn-icon" :disabled="!canRedo" title="重做 Ctrl+Shift+Z" aria-label="重做" @click="redo"><WorkspaceIcon name="redo" :size="16" /></button>
+          </div>
+          <div class="canvas-tools canvas-actions">
+            <button class="btn btn-sm" :disabled="reviewLoading" @click="openReview()">{{reviewLoading?'正在打开…':'数据校对'}}</button>
+            <button class="btn btn-sm" @click="showRules=true; reanalyzeRef?.expand()">统计规则</button>
+          </div>
+        </div>
         <div class="canvas-heading">
 <div>
-<strong>{{gearScene ? (selectedIndex+1)+' / '+sceneCount+' · '+sceneLabel(gearScene) : '当前屏幕'}}</strong>
-<span>{{interactive?'试读模式：可以操作图表':'编辑模式：点击画面中的模块进行设置'}}</span>
+<strong>{{ interactive ? '试读报告' : gearScene ? (selectedIndex+1)+' / '+sceneCount+' · '+sceneLabel(gearScene) : '当前屏幕' }}</strong>
 </div>
 <div class="canvas-controls">
-<button class="btn btn-sm" @click="router.push('/audit/'+encodeURIComponent(reportId))">文字审计</button><button class="btn btn-sm" @click="privacyOpen=true">分享隐私</button>
-<button class="btn btn-sm" :class="{on:overview}" @click="overview=!overview">{{overview?'返回当前屏':'连续总览'}}</button>
-<button class="btn btn-sm" :class="{on:interactive}" @click="interactive=!interactive">{{interactive?'返回编辑':'交互试读'}}</button>
+
+<button class="btn btn-sm" :disabled="!sceneCount" @click="interactive=!interactive">{{interactive?'返回编辑':'试读报告'}}</button>
 </div>
 </div>
-        <PageEditor v-if="catalog && layout" :key="mediaRevision" :layout="layout" :report-id="reportId" :template="templateId" :plan="reportPlan" :context="previewContext" :catalog="catalog" :blocks="blocks" :drag-payload="dragPayload" :selected-scene="gear?.sceneId" :selected-slot="gear?.slot" :overview="overview" :interactive="interactive" @enlarge="readingPreview=true" @history="$event==='undo'?undo():redo()" @gear="openGear" @remove="onRemove" @insert="requestInsert" @assign="requestAssign" @swap="requestAssign"/>
-        <div class="canvas-footer">
-<button class="btn btn-sm btn-ghost" :disabled="selectedIndex<=0" @click="selectAdjacent(-1)">← 上一屏</button>
-<span>{{layoutBusy?'正在更新…':issueHint || '群聊与个人版式分别编排，统计数据共用'}}</span>
-<button class="btn btn-sm btn-ghost" :disabled="selectedIndex>=sceneCount-1" @click="selectAdjacent(1)">下一屏 →</button>
+        <PageEditor v-if="catalog && currentLayout" :key="mediaRevision" :layout="currentLayout" :report-id="reportId" :template="templateId" :plan="reportPlan" :context="previewContext" :catalog="catalog" :blocks="blocks" :drag-payload="dragPayload" :selected-scene="gear?.sceneId" :selected-slot="gear?.slot" :interactive="interactive" @history="$event==='undo'?undo():redo()" @gear="openGear" @remove="onRemove" @insert="requestInsert" @assign="requestAssign" @swap="requestAssign"/>
+        <div v-if="!interactive" class="canvas-footer">
+<button class="btn btn-primary screen-nav" :disabled="selectedIndex<=0" @click="selectAdjacent(-1)">← 上一屏</button>
+<span role="status">{{(layoutBusy || (layout && !currentLayout)) ? '正在更新…' : issueHint || (sceneCount ? `${selectedIndex + 1} / ${sceneCount}` : '')}}</span>
+<button class="btn btn-primary screen-nav" :disabled="selectedIndex>=sceneCount-1" @click="selectAdjacent(1)">下一屏 →</button>
 </div>
       </section>
-      <aside class="workspace-inspector">
+      <aside v-show="!interactive" class="workspace-inspector" aria-label="模块设置">
 <div class="inspector-title">
-<strong>模块设置</strong>
+<div><strong>模块设置</strong><small v-if="gearScene && gear">第 {{ selectedIndex + 1 }} 屏<span v-if="gearScene.background"> · 第 {{ gear.slot + 1 }} 槽</span></small></div>
 <button v-if="gearInstance?.copy" class="btn btn-sm" @click="openCopy(instanceIdOf(gearScene!,gear!.slot))">生成 / 编辑旁白</button>
-<select class="select select-sm" :value="templateId" aria-label="报告主题" :disabled="!templateReady || busyTemplate" @change="onTemplateChange">
-<option v-for="t in templates" :key="t.id" :value="t.id">{{t.name}}</option>
-</select>
 </div>
-<GearPanel v-if="gearInstance?.module" :key="gear!.sceneId+'.'+gear!.slot" embedded :open="true" :instance="gearInstance" :row-labels="memberLabels" :capability="gearCapability" :module="gearModule" :sources="gearSources" :anchor="{x:0,y:0}" @update:open="closeGear" @patch="onGearPatch" @reset="onGearReset" @review="openReview(gearInstance?.source || Object.values(gearModule?.inputs || {})[0])"/>
+<GearPanel v-if="gearInstance?.module" :key="gear!.sceneId+'.'+gear!.slot" embedded :open="true" :instance="gearInstance" :row-labels="memberLabels" :capability="gearCapability" :module="gearModule" :sources="gearSources" :can-reset="gearCanReset" :review-source-count="gearReviewSources.length" :anchor="{x:0,y:0}" @update:open="closeGear" @patch="onGearPatch" @reset="onGearReset" @review="openReview(gearReviewSources.length === 1 ? gearReviewSources[0] : undefined)"/>
 <div v-else class="inspector-empty">
 <h3>{{gearInstance ? '这里是一个空槽' : '选择要编辑的模块'}}</h3>
-<p>从左侧大纲或中间画面选中模块。标题、展示数量和外观会在这里设置。</p>
-<button class="btn btn-sm" @click="leftTab='library'">打开内容库</button>
+<p>{{ gearInstance ? '从内容库添加一个模块。' : '从大纲或预览中选中模块。' }}</p>
+<button v-if="gearInstance" class="btn btn-sm" @click="leftTab='library'">打开内容库</button>
 </div>
 </aside>
     </div>
     <Teleport to="body">
-<AiCopyPanel v-if="copyPanel" v-bind="copyPanel" @close="copyPanel=null" :apply-copies="applyCopies"/>
+<PublishPanel v-if="publishOpen" :id="reportId" :plan="reportPlan" :template="templateId" @close="closePublish" />
 <div v-if="pendingInsert" class="insert-backdrop" @click.self="pendingInsert=null">
 <section class="insert-dialog" role="dialog" aria-modal="true" aria-label="插入前预览">
 <header>
@@ -1170,16 +1164,6 @@ async function applyCopies(rows:CopyResult[]) {
 </section>
 </div>
 </Teleport>
-    <Teleport to="body"><div v-if="readingPreview" class="insert-backdrop" @click.self="readingPreview=false">
-      <section class="insert-dialog reading-dialog" role="dialog" aria-modal="true" aria-label="放大预览">
-        <header><div><small>当前屏幕 · 实际主题排版</small><h2>{{gearScene ? sceneLabel(gearScene) : '报告预览'}}</h2></div>
-          <div class="canvas-controls"><button class="btn btn-sm" :class="{on:readingWidth===390}" @click="readingWidth=390">手机宽度</button><button class="btn btn-sm" :class="{on:readingWidth===720}" @click="readingWidth=720">宽屏阅读</button><button class="btn btn-sm" @click="readingPreview=false">关闭</button></div>
-        </header>
-        <div class="reading-preview-body"><TemplatePreview :key="mediaRevision" :report-id="reportId" :template="templateId" :plan="reportPlan" :context="previewContext" :width="readingWidth" :height="catalog?.page?.height || 844" full :scene-index="selectedIndex" :style="{width:readingWidth+'px',maxWidth:'100%'}"/></div>
-      </section>
-    </div></Teleport>
-    <MediaPanel v-if="mediaOpen" :report-id="reportId" :template="templateId" :plan="reportPlan" @close="mediaOpen=false" @updated="mediaUpdated"/>
-    <div v-if="privacyOpen" class="privacy-modal" role="dialog" aria-label="分享隐私"><div class="card"><h2>分享与导出隐私</h2><p class="muted">这些设置仅影响最终导出，本机编辑内容保留。分析阶段已移除的信息无法恢复。</p><PrivacySettings v-model="exportPrivacy"/><div class="privacy-modal-actions"><button class="btn" @click="privacyOpen=false">关闭</button><button class="btn btn-primary" @click="savePrivacy">保存设置</button></div></div></div>
     <DataReview v-if="reviewOpen" :key="reportId" :report-id="reportId" :used="usedSources" :source="reviewSource" @close="reviewOpen=false" @created="onAnalysisCreated" @restore="onAnalysisCreated" @rules="openRules"/>
     <Teleport to="body">
 <div v-show="showRules" class="insert-backdrop" @click.self="showRules=false">
@@ -1188,64 +1172,77 @@ async function applyCopies(rows:CopyResult[]) {
 <strong>统计规则与整份报告的消息范围</strong>
 <button class="btn btn-sm" @click="showRules=false">关闭</button>
 </header>
-<ReanalyzeBox v-if="candidates && rulesMounted" ref="reanalyzeRef" :report-id="reportId" :initial-item="rulesItem" :disabled="busyTemplate" @created="onAnalysisCreated" @dirty="dirtyParams=$event"/>
+<ReanalyzeBox v-if="candidates && rulesMounted" ref="reanalyzeRef" :report-id="reportId" :initial-item="rulesItem" @created="onAnalysisCreated" @dirty="dirtyParams=$event"/>
 </section>
 </div>
 </Teleport>
-    <div v-if="askDirty" class="workspace-message">统计参数尚未应用。<button class="btn btn-sm" @click="goReanalyze">先重算</button>
-<button class="btn btn-sm" @click="exportAnyway">使用已有结果导出</button>
-</div>
   </div>
 </template>
 
 <style scoped>
-.editor-workspace{display:flex;flex-direction:column;height:calc(100dvh - var(--topbar-h,62px));min-width:1120px;overflow:hidden;background:var(--bg);padding:0 20px 16px;gap:12px;box-sizing:border-box}
-.workspace-header{display:flex;align-items:center;gap:16px;min-height:60px;flex-wrap:wrap;padding:8px 0}
-.workspace-brand{min-width:140px;max-width:230px;display:flex;flex-direction:column;gap:4px}
-.workspace-brand strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
-.workspace-brand span{font-size:11px;color:var(--muted)}
-.workspace-scope,.workspace-tabs{display:flex;gap:4px;background:var(--panel);padding:4px;border-radius:8px}
-.workspace-scope button,.workspace-tabs button{border:0;background:transparent;color:var(--muted);padding:9px 12px;border-radius:5px;cursor:pointer;white-space:nowrap}
-.workspace-scope .on,.workspace-tabs .on,.outline-modules .on{background:var(--accent-soft,#e7eee9);color:var(--accent)}
-.workspace-actions{margin-left:auto;display:flex;gap:6px;align-items:center}
-.member-preview{display:flex;gap:4px;max-width:280px}
-.member-preview input{width:105px}
-.member-preview select{max-width:160px}
-.workspace-columns{display:grid;grid-template-columns:312px minmax(390px,1fr) 352px;gap:14px;flex:1;min-height:0}
-.workspace-left,.workspace-inspector{background:var(--panel);border:1px solid var(--border);border-radius:10px;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.editor-workspace { display: flex; flex-direction: column; height: 100%; min-height: 540px; background: var(--bg-soft); }
+.workspace-preparation { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel); }
+.workspace-preparation nav { display: flex; flex-wrap: wrap; gap: 4px; }
+.workspace-preparation nav button { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 6px 12px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font-size: var(--text-sm); font-weight: 650; }
+.workspace-preparation nav button:hover { color: var(--accent); }
+.workspace-preparation nav button[aria-pressed=true] { background: var(--accent-soft); border-color: var(--border); color: var(--accent); }
+.editor-preparation { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--panel-2); }
+.editor-preparation p { display: flex; flex-wrap: wrap; column-gap: 10px; align-items: baseline; }
+.editor-preparation p span { color: var(--muted); font-size: var(--text-sm); }
+.report-work-page { flex: 1; min-height: 0; display: flex; padding: 18px; overflow: auto; }
+.publish-link { margin-left: auto; justify-content: center; }
+.workspace-brand { display: grid; gap: 8px; padding: 16px; border-bottom: 1px solid var(--border); }
+.workspace-brand h1 { font-size: var(--text-section); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.workspace-brand > span { font-size: var(--text-xs); color: var(--muted); }
+.member-preview { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 5px; }
+.workspace-tabs { display: flex; gap: 4px; background: var(--panel-2); padding: 4px; }
+.workspace-tabs button { border: 0; background: transparent; color: var(--muted); min-height: var(--control-compact); padding: 5px 10px; border-radius: var(--radius-sm); white-space: nowrap; font-size: var(--text-sm); }
+.workspace-tabs .on, .outline-modules .on { background: var(--accent-soft); color: var(--accent); }
+.canvas-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.canvas-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.workspace-columns { display: grid; grid-template-columns: clamp(244px, 19.1vw, 300px) minmax(0, 1fr) clamp(280px, 23vw, 360px); flex: 1; min-height: 0; }
+.workspace-columns.is-reading { grid-template-columns: minmax(0, 1fr); }
+.is-reading .workspace-canvas { width: min(100%, 840px); margin-inline: auto; }
+.workspace-left,.workspace-inspector { background: var(--panel); min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.workspace-left { border-right: 1px solid var(--border); } .workspace-inspector { border-left: 1px solid var(--border); }
 .workspace-tabs{border-bottom:1px solid var(--border);border-radius:0;justify-content:space-around;flex:none}
 .workspace-tabs small{opacity:.65}
 .outline-panel{display:flex;flex-direction:column;min-height:0;flex:1;padding:12px 8px;gap:12px}
 .outline-list{flex:1;min-height:0;overflow:auto;padding:0 3px}
 .outline-entry{border:1px solid transparent;border-radius:8px;margin-bottom:6px}
 .outline-entry.selected{border-color:var(--accent);background:var(--bg)}
-.outline-screen{width:100%;display:flex;gap:10px;align-items:center;background:none;border:0;color:inherit;text-align:left;padding:11px 8px;cursor:pointer}
-.outline-screen strong{font-size:12px;line-height:1.5;display:block}
-.outline-screen small{display:block;font-size:10px;color:var(--muted);margin-top:3px}
-.outline-number{font-size:11px;color:var(--muted);width:22px;flex:none}
-.outline-modules{padding:0 6px 6px 34px;display:flex;flex-direction:column;gap:5px}
-.outline-modules button{border:0;background:transparent;color:inherit;font-size:11px;text-align:left;padding:7px;cursor:pointer;border-radius:4px}
-.outline-controls{display:flex;justify-content:space-between;border-top:1px solid var(--border);padding-top:5px}
-.outline-move{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted)}
+.outline-screen{width:100%;display:flex;gap:10px;align-items:center;background:none;border:0;color:inherit;text-align:left;padding:12px 10px;cursor:pointer}
+.outline-screen strong{font-size:var(--text-sm);line-height:1.5;display:block}
+.outline-screen small{display:block;font-size:var(--text-xs);color:var(--muted);margin-top:3px}
+.outline-number{font-size:var(--text-xs);font-variant-numeric:tabular-nums;color:var(--muted);width:22px;flex:none}
+.outline-modules{padding:0 6px 6px 10px;display:flex;flex-direction:column;gap:5px}
+.outline-modules button{border:0;background:transparent;color:inherit;font-size:var(--text-sm);text-align:left;padding:8px;cursor:pointer;border-radius:4px}
+.outline-menu { border-top: 1px solid var(--border); padding-top: 4px; }
+.outline-menu summary { display: flex; align-items: center; gap: 5px; width: max-content; max-width: 100%; padding: 5px 8px; color: var(--muted); font-size: var(--text-xs); cursor: pointer; border-radius: 4px; }
+.outline-menu summary:hover { background: var(--accent-soft); color: var(--accent); }
+.outline-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
+.outline-move{display:flex;align-items:center;gap:8px;font-size:var(--text-sm);color:var(--muted)}
 .outline-move select{flex:1}
 .outline-bottom{display:flex;justify-content:space-between;padding-top:8px;border-top:1px solid var(--border)}
-.workspace-canvas{display:flex;flex-direction:column;min-height:0;min-width:0}
-.canvas-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px 10px}
+.workspace-canvas{display:flex;flex-direction:column;min-height:0;min-width:0;padding:10px 12px}
+.canvas-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0}
 .canvas-heading>div:first-child{display:flex;flex-direction:column;gap:5px;min-width:0}
-.canvas-heading strong{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.canvas-heading span,.canvas-footer span{font-size:11px;color:var(--muted)}
+.canvas-heading strong{font-size:var(--text-label);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.canvas-heading span,.canvas-footer span{font-size:var(--text-xs);color:var(--muted)}
 .canvas-controls{display:flex;gap:5px;flex:none}
 .workspace-canvas :deep(.pe-stage){flex:1;min-height:0}
-.workspace-canvas :deep(.pe-bar-hint),.workspace-canvas :deep(.pe-bar-add){display:none}
 .canvas-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:8px}
-.canvas-footer span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.canvas-footer span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+.screen-nav { min-height: 36px; min-width: 92px; justify-content: center; font-weight: 650; }
+.screen-nav:disabled { opacity: .36; }
 .workspace-inspector :deep(.gear-panel){flex:1;min-height:0}
-.inspector-title{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px;border-bottom:1px solid var(--border);font-size:13px}
-.inspector-title select{max-width:140px}
-.inspector-empty{padding:20px;font-size:13px;line-height:1.8;color:var(--muted)}
+.inspector-title{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 16px;border-bottom:1px solid var(--border);font-size:var(--text-label)}
+.inspector-title > div { display: grid; gap: 3px; }
+.inspector-title small { color: var(--muted); font-size: var(--text-xs); }
+.inspector-empty{padding:20px;line-height:1.8;color:var(--muted)}
 .workspace-message{margin:0;padding:10px 15px;background:var(--panel);font-size:12px;overflow-wrap:anywhere}
-.insert-backdrop{position:fixed;inset:0;z-index:950;background:#15233377;display:grid;place-items:center;padding:20px}
-.insert-dialog,.rules-dialog{background:var(--panel);color:var(--fg);border-radius:14px;box-shadow:0 20px 80px #15233344;width:min(1040px,96vw);height:min(940px,94vh);overflow:hidden;display:flex;flex-direction:column}
+.insert-backdrop{position:fixed;inset:0;z-index:950;background:var(--veil);display:grid;place-items:center;padding:20px}
+.insert-dialog,.rules-dialog{background:var(--panel);color:var(--fg);border-radius:var(--radius);box-shadow:var(--shadow);width:min(1040px,96vw);height:min(940px,94vh);overflow:hidden;display:flex;flex-direction:column}
 .insert-dialog header,.rules-dialog header{padding:16px 24px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
 .insert-dialog h2{font-size:19px;margin:4px 0 0}
 .insert-dialog small{color:var(--muted)}
@@ -1256,16 +1253,9 @@ async function applyCopies(rows:CopyResult[]) {
 .insert-options h3{margin:0;font-size:18px}
 .insert-options label{display:flex;flex-direction:column;gap:8px;font-size:13px}
 .insert-options p{color:var(--muted);font-size:12px;line-height:1.8}
-.reading-preview-body{flex:1;min-height:0;overflow:auto;display:flex;justify-content:center;padding:24px;background:var(--bg-soft)}
-.reading-preview-body :deep(.theme-preview){flex:none}
 .rules-dialog{padding-bottom:20px;height:auto;max-height:94vh;overflow:auto}
 .rules-dialog :deep(.item-parameters){padding:20px}
 .rules-dialog header{position:sticky;top:0;background:var(--panel);z-index:2}
-@media(min-width:1700px){.workspace-columns{grid-template-columns:352px minmax(390px,1fr) 400px}
-}
 
-</style>
 
-<style scoped>
-.privacy-modal{position:fixed;inset:0;background:#0006;z-index:200;display:grid;place-items:center;padding:24px}.privacy-modal>.card{width:min(560px,100%);max-height:85vh;overflow:auto;padding:28px;background:var(--bg,#fff);display:grid;gap:16px}.privacy-modal-actions{display:flex;gap:12px;justify-content:end}
 </style>

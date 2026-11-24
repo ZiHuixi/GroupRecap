@@ -8,7 +8,7 @@ from app.api import analysis as api
 from app.declare.analysis import validate_analysis
 from app.declare.input_settings import input_settings
 from app.declare.registry import ITEMS_BY_ID
-from app.infra import analysis_store
+from tests._helpers import publish_review_fixture
 from app.measure.emit import Emit
 from app.server import create_app
 
@@ -32,7 +32,7 @@ def report(tmp_path, monkeypatch):
         snapshot['results'][item_id] = {'status': 'ok', 'computeRevision': item.computeRevision,
                                       'outputRevisions': {key: output.schemaRevision for key, output in item.outputs.items()}}
     validate_analysis(snapshot)
-    analysis_store.publish(app.state.paths.analyses, snapshot)
+    publish_review_fixture(app.state.paths, snapshot)
     calls = []
 
     async def capture_reanalyze(request, analysis_id, body):
@@ -43,7 +43,7 @@ def report(tmp_path, monkeypatch):
         child['analysisId'] = 'domain-child-' + str(len(calls))
         child['provenance']['inputSettings'] = input_settings({
             **previous['provenance']['inputSettings'], **body['inputSettings']})
-        analysis_store.publish(app.state.paths.analyses, child)
+        publish_review_fixture(app.state.paths, child)
         return child
 
     monkeypatch.setattr(api, 'reanalyze', capture_reanalyze)

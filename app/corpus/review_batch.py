@@ -52,12 +52,12 @@ class ReviewBatch:
                 query_id INTEGER,body INTEGER,position INTEGER,PRIMARY KEY(query_id,body)) WITHOUT ROWID''')
             try:
                 with _interruptible(db, self.should_stop):
-                    db.execute(f'''INSERT INTO review_native_documents
+                    documents = db.execute(f'''INSERT INTO review_native_documents
                         SELECT d.ordinal,d.mvid,v.body_id,{PURE_TEXT_SQL} FROM corpus.{table} d
                         CROSS JOIN corpus.message_versions v ON v.mvid=d.mvid
                         WHERE d.{column}=? AND v.body_id IS NOT NULL ORDER BY d.ordinal''',
-                        (messages.scope_id,))
-                    self._score_groups(db, score, notify)
+                        (messages.scope_id,)).rowcount
+                    self._score_groups(db, score, lambda scanned: notify(scanned, documents))
                     self._check_space()
                     db.execute('''INSERT INTO review_group_messages
                         SELECT g.group_id,d.position,d.mvid FROM review_native_documents d

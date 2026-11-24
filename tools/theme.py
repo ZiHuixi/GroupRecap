@@ -1,6 +1,7 @@
 """Agent-facing theme workspace, catalog, verification and publishing commands."""
 from __future__ import annotations
 import argparse
+from copy import deepcopy
 import json
 from pathlib import Path
 import shutil
@@ -66,6 +67,9 @@ def preview_avatars(snapshot, path=''):
 def payload_files(folder, manifest):
     document, styles, scripts = html.resolve_entry(folder, manifest)
     files = [folder / 'manifest.json', document, *styles, *scripts]
+    preview = html.template_preview(folder)
+    if preview is not None:
+        files.append(preview)
     for asset in manifest.get('assets', []):
         path = (folder / asset['path']).resolve()
         if not path.is_relative_to(folder.resolve()) or not path.is_file():
@@ -142,7 +146,43 @@ def browser_open(playwright, executable=''):
         return playwright.chromium.launch(channel='chrome', headless=True)
 
 
-def verify_browser(folder, snapshot, *, all_modules=False, executable='', shots=None, pages=None, avatars=None, scope="group", member=None):
+def editor_probes(manifest, layout, plan, scope):
+    """Apply unique text edits through the same Plan overrides the inspector uses."""
+    edited = deepcopy(plan) if plan is not None else {"theme": manifest["id"]}
+    scoped = edited.setdefault("personal", {"theme": manifest["id"]}) if scope == "person" else edited
+    overrides = scoped.setdefault("overrides", {})
+    probes = []
+    for scene in layout["scenes"]:
+        for slot, instance in enumerate(scene["modules"]):
+            module = manifest["modules"].get(instance["module"], {})
+            address = f'{scene["id"]}.{slot}' if scene.get("background") else scene["id"]
+            fields = [("options", key) for key, spec in module.get("options", {}).items()
+                      if spec["type"] in ("text", "longtext")]
+            if "note" in module.get("dataControls", []):
+                fields.append(("data", "note"))
+            for field, key in fields:
+                marker = f"编辑校验 {len(probes) + 1:04d}·"
+                overrides.setdefault(address, {}).setdefault(field, {})[key] = marker
+                probes.append({"scene": scene["id"], "slot": slot if scene.get("background") else None,
+                               "module": instance["module"], "key": key, "marker": marker})
+    return edited, probes
+
+
+def verify_editor_browser(page, target, probes):
+    page.goto(target.as_uri())
+    page.wait_for_selector('[data-scene]', state='attached')
+    missing = page.evaluate('''probes => probes.filter(probe => {
+        const scene = document.querySelector(`[data-scene="${CSS.escape(probe.scene)}"]`);
+        const owner = probe.slot === null ? scene : scene?.querySelector(`[data-slot="${probe.slot}"]`);
+        const module = owner?.querySelector(`[data-mod="${CSS.escape(probe.module)}"]`);
+        return !module?.textContent.includes(probe.marker);
+    })''', probes)
+    return [f'{row["scene"]} · {row["module"]}.{row["key"]} 没有在模块中渲染修改后的文案'
+            for row in missing]
+
+
+def verify_browser(folder, snapshot, *, all_modules=False, executable='', shots=None, pages=None,
+                   avatars=None, scope="group", member=None, editor=False):
     from playwright.sync_api import sync_playwright
     manifest = html.read_manifest(folder)
     plans = [None]
@@ -199,6 +239,21 @@ def verify_browser(folder, snapshot, *, all_modules=False, executable='', shots=
                             page.wait_for_timeout(120)
                             node.screenshot(path=str(shots / f'{width}-{number:03d}.png'))
                     page.close()
+                if editor:
+                    edited, probes = editor_probes(manifest, layout, plan, scope)
+                    if not probes:
+                        continue
+                    edited_layout = expand(manifest, snapshot, edited, scope=scope, member=member)
+                    target = Path(tmp) / f'editor-{batch}.html'
+                    target.write_text(render_analysis(snapshot, edited_layout, root=folder.parent, avatars=avatars),
+                                      encoding='utf-8')
+                    page = browser.new_page(viewport={'width': 390, 'height': 844}, reduced_motion='reduce')
+                    try:
+                        page.on('pageerror', lambda error: report['errors'].append(str(error)))
+                        report['errors'].extend(verify_editor_browser(page, target, probes))
+                        report['checks'].append({'batch': batch, 'editorProbes': len(probes)})
+                    finally:
+                        page.close()
         finally:
             browser.close()
     return report
@@ -221,6 +276,8 @@ def main(argv=None):
             sub.add_argument('--browser', default='', help='可选浏览器可执行文件路径');sub.add_argument('--pages', default='')
         if name in ('render','verify'):
             sub.add_argument('--all-modules', action='store_true')
+        if name == 'verify':
+            sub.add_argument('--editor', action='store_true', help='验证模板声明的文案控件是否实际渲染修改')
         if name == 'coverage':
             sub.add_argument('--require-all', action='store_true');sub.add_argument('--out', default='')
         if name == 'publish':
@@ -300,7 +357,9 @@ def main(argv=None):
         return 0
     shots=Path(args.out).resolve() if args.command=='shoot' and args.out else folder/'.devlog/shots' if args.command=='shoot' else None
     pages=[int(v) for v in args.pages.split(',') if v.strip()] or None
-    result=verify_browser(folder,snapshot,all_modules=getattr(args,'all_modules',False),executable=args.browser,shots=shots,pages=pages,avatars=avatars,scope=args.scope,member=args.member)
+    result=verify_browser(folder, snapshot, all_modules=getattr(args, 'all_modules', False),
+                          executable=args.browser, shots=shots, pages=pages, avatars=avatars,
+                          scope=args.scope, member=args.member, editor=getattr(args, 'editor', False))
     target=Path(args.out).resolve() if args.command=='verify' and args.out else ROOT/'tools/out'/f'{name}-verification.json'
     write_json(target,result)
     print(f"{len(result['checks'])} 组浏览器检查，{len(result['errors'])} 个错误")

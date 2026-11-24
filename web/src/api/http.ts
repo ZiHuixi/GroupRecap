@@ -20,7 +20,8 @@ export async function readError(res: Response): Promise<string> {
   try {
     const data = await res.json()
     if (data && typeof data === 'object') {
-      return String((data as Record<string, unknown>).error ?? (data as Record<string, unknown>).message ?? JSON.stringify(data))
+      const body = data as Record<string, unknown>
+      return String(body.error ?? body.message ?? (typeof body.detail === 'string' ? body.detail : JSON.stringify(body)))
     }
     return String(data)
   } catch {
@@ -59,15 +60,4 @@ export async function requestJSON<T>(path: string, options?: RequestInit): Promi
   } catch {
     throw new ApiError('服务返回的数据无法读取', response.status)
   }
-}
-
-export async function requestText(path: string, options?: RequestInit): Promise<string> {
-  let response: Response
-  try {
-    response = await fetch(API_BASE + path, options)
-  } catch {
-    throw new ApiError('连不上后端服务')
-  }
-  if (!response.ok) throw new ApiError(await readError(response), response.status)
-  return response.text()
 }

@@ -97,6 +97,7 @@ templates/_workshop/
 # 单文件成品，缺一个主题就少一块皮。`templates/_workshop/` 已在上面整棵忽略，
 # 所以这条只对已发布主题声明的资源生效。
 !templates/*/assets/**
+!templates/*/preview.webp
 
 # ---- jieba 的词典缓存（运行时生成，9 MB 二进制）----
 jieba.cache

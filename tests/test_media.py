@@ -254,6 +254,10 @@ def test_media_api_recovers_assets_and_exports_one_animated_file(tmp_path, monke
             and manifest["recommendedPersonalTop"] == 10
         )
         assert client.post(base + "/media/fetch", json={**context, "keys": []}).status_code == 409
+        preview = client.post(base + "/html", json=context)
+        assert preview.status_code == 200
+        assert preview.headers["X-Report-Media"] == "0"
+        assert preview.headers["X-Report-Media-Selected"] == "1"
 
         def fetch():
             response = client.post(base + "/media/fetch", json={**context, "keys": [key]})
@@ -271,6 +275,16 @@ def test_media_api_recovers_assets_and_exports_one_animated_file(tmp_path, monke
         fetch()
         manifest = client.post(base + "/media/manifest", json=context).json()
         assert manifest["ready"] == 1 and manifest["resources"][0]["animated"]
+        preview = client.post(base + "/html", json=context)
+        assert preview.status_code == 200
+        assert preview.headers["X-Report-Media"] == "1"
+        assert preview.headers["X-Report-Media-Selected"] == "1"
+        personal_only = {**plan, "items": []}
+        preview = client.post(base + "/html", json={**context, "plan": personal_only,
+                              "privacy": {"hide": ["personal_entry"]}})
+        assert preview.status_code == 200
+        assert preview.headers["X-Report-Media"] == "0"
+        assert preview.headers["X-Report-Media-Selected"] == "0"
         saved = store.state(client.app.state.paths, snapshot["analysisId"])
         asset = saved["assets"][key]
         target = asset_store.resource_path(
@@ -281,7 +295,7 @@ def test_media_api_recovers_assets_and_exports_one_animated_file(tmp_path, monke
         fetch()
         assert client.get(base + "/media/image/" + key).status_code == 200
         confirm_text_review(client, snapshot["analysisId"])
-        response = client.post(base + "/exports", json={**context, "format": "site"})
+        response = client.post(base + "/exports", json=context)
         assert response.status_code == 200, response.text
         output = Path(response.json()["path"])
         with zipfile.ZipFile(output) as archive:

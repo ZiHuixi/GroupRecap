@@ -1,6 +1,12 @@
 """Template contract and explicit named-output references."""
 from copy import deepcopy
+from math import isfinite
+import re
 from ..declare.registry import ITEMS_BY_ID
+from ..view.ops import OPS, RENAME_FIELDS, ROW_SLOTS
+
+DATA_CONTROLS = {"unit", "note", "limit", "drop", "rename"}
+OPTION_TYPES = {"text", "longtext", "number", "range", "bool", "select", "color"}
 
 class LayoutError(ValueError):
     pass
@@ -39,13 +45,17 @@ def normalize_manifest(raw):
     for slots in manifest.get("aiSlots", {}).values():
         validate_slots(slots)
     for module_id, module in manifest["modules"].items():
-        if not isinstance(module, dict) or set(module) - {"name", "label", "description", "scope", "review", "tier", "renderer", "inputs", "optionalInputs", "requiresAnyInput", "personalWhen", "accepts", "data", "options", "slots", "aiSlots"}:
+        if not isinstance(module, dict) or set(module) - {"name", "label", "description", "scope", "review", "tier", "renderer", "inputs", "optionalInputs", "requiresAnyInput", "personalWhen", "accepts", "data", "dataControls", "options", "slots", "aiSlots"}:
             raise LayoutError("模块定义包含无效字段")
         if module.get("scope", "group") not in ("group", "person"):
             raise LayoutError("模块 scope 必须是 group 或 person")
         if module.get("review", "primary") not in ("primary", "reference"):
             raise LayoutError("模块 review 必须是 primary 或 reference")
         module.setdefault("name", module.get("label", module_id))
+        selectors = module.get("accepts", [])
+        if not isinstance(selectors, list) or any(not isinstance(entry, str) for entry in selectors):
+            raise LayoutError(f"{module_id}: accepts 必须列出兼容的数据源")
+        validate_editor(module_id, module)
         checks = module.get('personalWhen', [])
         if not isinstance(checks, list) or len(checks) > 12 or checks and module.get('scope') != 'person':
             raise LayoutError('personalWhen 仅用于个人模块，最多十二个条件')
@@ -93,6 +103,64 @@ def normalize_manifest(raw):
     normalize_plan({"theme": manifest.get("id"), "mode": "custom", "items": manifest.get("defaultPlan", [])}, manifest.get("id"))
     normalize_plan({"theme": manifest.get("id"), "mode": "custom", "items": manifest.get("personalPlan", [])}, manifest.get("id"))
     return manifest
+
+def validate_editor(module_id, module):
+    controls = module.get("dataControls", [])
+    if (not isinstance(controls, list)
+            or any(not isinstance(key, str) or key not in DATA_CONTROLS for key in controls)
+            or len(controls) != len(set(controls))):
+        raise LayoutError(f"{module_id}: dataControls 必须列出有效且不重复的展示操作")
+    if controls:
+        if module.get("scope", "group") != "group" or not module.get("accepts") or module.get("inputs"):
+            raise LayoutError(f"{module_id}: dataControls 需要一个独立的群报告数据源；组合模块请使用 options")
+        selectors = module["accepts"]
+        if any(entry.startswith(("prim:", "domain:")) for entry in selectors):
+            prims = {output.prim for item in ITEMS_BY_ID.values() for output_id, output in item.outputs.items()
+                     if accepts(module, {"itemId": item.id, "outputId": output_id})}
+        else:
+            refs = [source_ref(entry) for entry in selectors]
+            prims = {ITEMS_BY_ID[ref["itemId"]].outputs[ref["outputId"]].prim for ref in refs}
+        for key in controls:
+            op = "caption" if key in ("unit", "note") else key
+            if not prims or any(op not in OPS.get(prim, ()) or
+                                key == "rename" and (prim not in RENAME_FIELDS or prim not in ROW_SLOTS) for prim in prims):
+                raise LayoutError(f"{module_id}: 数据源不支持 {key} 展示操作")
+    options = module.get("options", {})
+    if not isinstance(options, dict):
+        raise LayoutError(f"{module_id}: options 必须是对象")
+    for key, option in options.items():
+        if (not isinstance(option, dict) or not isinstance(option.get("type"), str)
+                or option["type"] not in OPTION_TYPES or not isinstance(option.get("label"), str)
+                or not option["label"].strip() or "default" not in option
+                or option.get("section", "appearance") not in ("content", "appearance")):
+            raise LayoutError(f"{module_id}.{key}: 选项需要有效的 type、label、default 和 section")
+        default, kind = option["default"], option["type"]
+        valid = (type(default) is bool if kind == "bool" else
+                 type(default) in (int, float) if kind in ("number", "range") else isinstance(default, str))
+        if not valid:
+            raise LayoutError(f"{module_id}.{key}: 选项默认值与控件类型不匹配")
+        if kind == "select":
+            choices = option.get("choices")
+            if not isinstance(choices, list) or any(
+                not isinstance(choice, dict) or not isinstance(choice.get("value"), str)
+                or not choice["value"] or not isinstance(choice.get("label"), str)
+                for choice in choices
+            ):
+                raise LayoutError(f"{module_id}.{key}: choices 需要可显示的值与标签")
+            values = [choice["value"] for choice in choices]
+            if len(values) != len(set(values)) or default not in values:
+                raise LayoutError(f"{module_id}.{key}: choices 必须互异且包含默认值")
+        if kind == "color" and not re.fullmatch(r"#[0-9a-fA-F]{6}", default):
+            raise LayoutError(f"{module_id}.{key}: 颜色默认值需要使用 #RRGGBB")
+        if kind in ("number", "range"):
+            for bound in ("min", "max", "step"):
+                if bound in option and (type(option[bound]) not in (int, float) or not isfinite(option[bound])):
+                    raise LayoutError(f"{module_id}.{key}: {bound} 必须是有限数字")
+            low = option.get("min", 0 if kind == "range" else float("-inf"))
+            high = option.get("max", 100 if kind == "range" else float("inf"))
+            if not isfinite(default) or option.get("step", 1) <= 0 or not low <= default <= high:
+                raise LayoutError(f"{module_id}.{key}: 默认值或步长超出了选项约束")
+
 
 def accepts(module, ref):
     item = ITEMS_BY_ID[ref["itemId"]]

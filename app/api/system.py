@@ -179,6 +179,20 @@ async def template_detail(template_id: str) -> Dict[str, Any]:
     return {"template": row}
 
 
+@router.get("/templates/{template_id}/preview")
+def theme_preview(template_id: str):
+    from fastapi.responses import FileResponse
+
+    try:
+        base = templates_module.template_dir(template_id)
+    except templates_module.TemplateError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    path = templates_module.template_preview(base)
+    if path is None:
+        raise HTTPException(404, "此模板没有预览图")
+    return FileResponse(path, media_type="image/webp", headers={"Cache-Control": "public, max-age=3600"})
+
+
 @router.get("/health")
 def health(request: Request):
     from .. import __version__

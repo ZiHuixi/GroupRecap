@@ -1,7 +1,7 @@
 """Lossless normalized facts and independently decodable Zstandard blocks."""
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, fields
 import json
 
 from ..ingest.models import (
@@ -25,12 +25,17 @@ def dumps(value):
     return json.dumps(value, ensure_ascii=False, separators=(',', ':'), sort_keys=True)
 
 
+DETAIL_FIELDS = tuple(field.name for field in fields(NormalizedMessage)
+                      if field.name not in SCALARS and field.name not in {
+                          'index', 'message_id', 'seq', 'timestamp_ms', 'text', 'sender', 'kind',
+                      })
+
+
 def split_message(message):
-    values = asdict(message)
-    for key in ('index', 'message_id', 'seq', 'timestamp_ms', 'text', 'sender', 'kind'):
-        values.pop(key)
-    scalars = {key: values.pop(key) for key in SCALARS}
-    return dumps(asdict(message.sender)), scalars, dumps(values)
+    scalars = {key: getattr(message, key) for key in SCALARS}
+    detail = {key: getattr(message, key) for key in DETAIL_FIELDS}
+    return dumps(asdict(message.sender)), scalars, json.dumps(
+        detail, ensure_ascii=False, separators=(',', ':'), sort_keys=True, default=asdict)
 
 
 def decode_message(row, index):

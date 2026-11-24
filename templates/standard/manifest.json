@@ -1231,6 +1231,7 @@
     "group-profile": {
       "name": "群身份",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.profile::main"
@@ -1270,6 +1271,7 @@
       },
       "name": "群身份 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.profile::main"
@@ -1309,6 +1311,7 @@
       },
       "name": "群身份 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.profile::main"
@@ -1334,6 +1337,7 @@
     "group-span": {
       "name": "时间跨度",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.span::main"
@@ -1373,6 +1377,7 @@
       },
       "name": "时间跨度 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.span::main"
@@ -1412,6 +1417,7 @@
       },
       "name": "时间跨度 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.span::main"
@@ -1437,6 +1443,7 @@
     "group-volume": {
       "name": "体量",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.volume::main"
@@ -1476,6 +1483,7 @@
       },
       "name": "体量 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.volume::main"
@@ -1515,6 +1523,7 @@
       },
       "name": "体量 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.volume::main"
@@ -1540,6 +1549,7 @@
     "group-filter": {
       "name": "剔除明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.filter::main"
@@ -1584,6 +1594,7 @@
       },
       "name": "剔除明细 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.filter::main"
@@ -1623,6 +1634,7 @@
       },
       "name": "剔除明细 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.filter::main"
@@ -1648,6 +1660,7 @@
     "group-identity": {
       "name": "身份合并",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.identity::main"
@@ -1687,6 +1700,7 @@
       },
       "name": "身份合并 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.identity::main"
@@ -1726,6 +1740,7 @@
       },
       "name": "身份合并 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.identity::main"
@@ -1751,6 +1766,7 @@
     "group-resources": {
       "name": "资源体积",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.resources::main"
@@ -1790,6 +1806,7 @@
       },
       "name": "资源体积 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.resources::main"
@@ -1829,6 +1846,7 @@
       },
       "name": "资源体积 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.resources::main"
@@ -1854,6 +1872,7 @@
     "group-notices": {
       "name": "分析提示",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.notices::main"
@@ -1893,6 +1912,7 @@
       },
       "name": "分析提示 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.notices::main"
@@ -1932,6 +1952,7 @@
       },
       "name": "分析提示 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "group.notices::main"
@@ -1957,6 +1978,7 @@
     "time-rhythm": {
       "name": "昼夜节律指纹",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.rhythm::main"
@@ -2024,6 +2046,7 @@
       },
       "name": "昼夜节律指纹 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.rhythm::main"
@@ -2091,6 +2114,7 @@
       },
       "name": "昼夜节律指纹 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.rhythm::main"
@@ -2144,6 +2168,7 @@
     "time-night": {
       "name": "深夜份额",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.night::main"
@@ -2211,6 +2236,7 @@
       },
       "name": "深夜份额 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.night::main"
@@ -2278,6 +2304,7 @@
       },
       "name": "深夜份额 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.night::main"
@@ -2331,6 +2358,7 @@
     "time-weekend": {
       "name": "周末偏移",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.weekend::main"
@@ -2398,6 +2426,7 @@
       },
       "name": "周末偏移 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.weekend::main"
@@ -2465,6 +2494,7 @@
       },
       "name": "周末偏移 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.weekend::main"
@@ -2518,6 +2548,7 @@
     "time-golden": {
       "name": "黄金 15 分钟",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.golden::main"
@@ -2543,6 +2574,7 @@
     "time-golden-personal": {
       "name": "黄金 15 分钟 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.golden::personal"
@@ -2596,6 +2628,7 @@
     "time-lunch": {
       "name": "午休塌陷",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.lunch::main"
@@ -2635,6 +2668,7 @@
       },
       "name": "午休塌陷 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.lunch::main"
@@ -2674,6 +2708,7 @@
       },
       "name": "午休塌陷 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.lunch::main"
@@ -2699,6 +2734,7 @@
     "time-hour": {
       "name": "24 小时分布",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.hour::main"
@@ -2743,6 +2779,7 @@
       },
       "name": "24 小时分布 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.hour::main"
@@ -2782,6 +2819,7 @@
       },
       "name": "24 小时分布 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.hour::main"
@@ -2807,6 +2845,7 @@
     "time-hour-personal": {
       "name": "24 小时分布 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.hour::personal"
@@ -2860,6 +2899,7 @@
     "time-weekday": {
       "name": "7 星期分布",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.weekday::main"
@@ -2899,6 +2939,7 @@
       },
       "name": "7 星期分布 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.weekday::main"
@@ -2938,6 +2979,7 @@
       },
       "name": "7 星期分布 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.weekday::main"
@@ -2963,6 +3005,7 @@
     "time-weekday-personal": {
       "name": "7 星期分布 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.weekday::personal"
@@ -3016,6 +3059,7 @@
     "time-month": {
       "name": "月度分布",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.month::main"
@@ -3055,6 +3099,7 @@
       },
       "name": "月度分布 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.month::main"
@@ -3094,6 +3139,7 @@
       },
       "name": "月度分布 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.month::main"
@@ -3119,6 +3165,7 @@
     "time-month-personal": {
       "name": "月度分布 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.month::personal"
@@ -3172,6 +3219,7 @@
     "time-early": {
       "name": "清晨份额",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.early::main"
@@ -3239,6 +3287,7 @@
       },
       "name": "清晨份额 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.early::main"
@@ -3306,6 +3355,7 @@
       },
       "name": "清晨份额 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "time.early::main"
@@ -3359,6 +3409,7 @@
     "msg-latency": {
       "name": "个人回复时延",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.latency::main"
@@ -3426,6 +3477,7 @@
       },
       "name": "个人回复时延 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.latency::main"
@@ -3493,6 +3545,7 @@
       },
       "name": "个人回复时延 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.latency::main"
@@ -3546,6 +3599,7 @@
     "msg-deadAir": {
       "name": "冷场制造者",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.deadAir::main"
@@ -3613,6 +3667,7 @@
       },
       "name": "冷场制造者 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.deadAir::main"
@@ -3680,6 +3735,7 @@
       },
       "name": "冷场制造者 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.deadAir::main"
@@ -3733,6 +3789,7 @@
     "msg-flood": {
       "name": "刷屏段",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.flood::main"
@@ -3800,6 +3857,7 @@
       },
       "name": "刷屏段 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.flood::main"
@@ -3867,6 +3925,7 @@
       },
       "name": "刷屏段 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.flood::main"
@@ -3920,6 +3979,7 @@
     "msg-longPost": {
       "name": "长文轰炸",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.longPost::main"
@@ -3987,6 +4047,7 @@
       },
       "name": "长文轰炸 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.longPost::main"
@@ -4054,6 +4115,7 @@
       },
       "name": "长文轰炸 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.longPost::main"
@@ -4107,6 +4169,7 @@
     "msg-short": {
       "name": "极短回复率",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.short::main"
@@ -4174,6 +4237,7 @@
       },
       "name": "极短回复率 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.short::main"
@@ -4241,6 +4305,7 @@
       },
       "name": "极短回复率 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.short::main"
@@ -4294,6 +4359,7 @@
     "msg-punct": {
       "name": "标点密度",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.punct::main"
@@ -4361,6 +4427,7 @@
       },
       "name": "标点密度 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.punct::main"
@@ -4428,6 +4495,7 @@
       },
       "name": "标点密度 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.punct::main"
@@ -4481,6 +4549,7 @@
     "msg-typing": {
       "name": "打字节奏",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.typing::main"
@@ -4548,6 +4617,7 @@
       },
       "name": "打字节奏 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.typing::main"
@@ -4615,6 +4685,7 @@
       },
       "name": "打字节奏 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.typing::main"
@@ -4668,6 +4739,7 @@
     "msg-particle": {
       "name": "句尾语气词",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.particle::main"
@@ -4725,6 +4797,7 @@
       },
       "name": "句尾语气词 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.particle::main"
@@ -4782,6 +4855,7 @@
       },
       "name": "句尾语气词 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.particle::main"
@@ -4825,6 +4899,7 @@
     "msg-count": {
       "name": "按消息条数",
       "tier": "full",
+      "dataControls": ["note", "limit", "drop", "rename"],
       "renderer": "analysis",
       "accepts": [
         "msg.count::main"
@@ -4833,7 +4908,8 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": ""
+          "default": "",
+          "section": "content"
         },
         "showDescription": {
           "type": "bool",
@@ -4863,7 +4939,8 @@
         "story": {
           "type": "longtext",
           "label": "默认版式引导文案",
-          "default": ""
+          "default": "",
+          "section": "content"
         },
         "visibleCount": {
           "type": "number",
@@ -4897,6 +4974,7 @@
       },
       "name": "按消息条数 · 半屏",
       "tier": "half",
+      "dataControls": ["note", "limit", "drop", "rename"],
       "renderer": "analysis",
       "accepts": [
         "msg.count::main"
@@ -4905,7 +4983,8 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": ""
+          "default": "",
+          "section": "content"
         },
         "showDescription": {
           "type": "bool",
@@ -4964,6 +5043,7 @@
       },
       "name": "按消息条数 · 三分屏",
       "tier": "third",
+      "dataControls": ["note", "limit", "drop", "rename"],
       "renderer": "analysis",
       "accepts": [
         "msg.count::main"
@@ -4972,7 +5052,8 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": ""
+          "default": "",
+          "section": "content"
         },
         "showDescription": {
           "type": "bool",
@@ -5017,6 +5098,7 @@
     "msg-chars": {
       "name": "按文本字数",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.chars::main"
@@ -5084,6 +5166,7 @@
       },
       "name": "按文本字数 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.chars::main"
@@ -5151,6 +5234,7 @@
       },
       "name": "按文本字数 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.chars::main"
@@ -5204,6 +5288,7 @@
     "msg-avgChars": {
       "name": "按平均每条字数",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.avgChars::main"
@@ -5271,6 +5356,7 @@
       },
       "name": "按平均每条字数 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.avgChars::main"
@@ -5338,6 +5424,7 @@
       },
       "name": "按平均每条字数 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.avgChars::main"
@@ -5391,6 +5478,7 @@
     "msg-recall": {
       "name": "按撤回次数",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.recall::main"
@@ -5458,6 +5546,7 @@
       },
       "name": "按撤回次数 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.recall::main"
@@ -5525,6 +5614,7 @@
       },
       "name": "按撤回次数 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.recall::main"
@@ -5578,6 +5668,7 @@
     "msg-lengthHour": {
       "name": "长度×时段",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.lengthHour::main"
@@ -5617,6 +5708,7 @@
       },
       "name": "长度×时段 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.lengthHour::main"
@@ -5656,6 +5748,7 @@
       },
       "name": "长度×时段 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.lengthHour::main"
@@ -5681,6 +5774,7 @@
     "msg-lengthHour-personal": {
       "name": "长度×时段 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "msg.lengthHour::personal"
@@ -5734,6 +5828,7 @@
     "social-pagerank": {
       "name": "影响力 PageRank",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.pagerank::main"
@@ -5801,6 +5896,7 @@
       },
       "name": "影响力 PageRank · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.pagerank::main"
@@ -5868,6 +5964,7 @@
       },
       "name": "影响力 PageRank · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.pagerank::main"
@@ -5921,6 +6018,7 @@
     "social-focus": {
       "name": "专注度",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.focus::main"
@@ -5988,6 +6086,7 @@
       },
       "name": "专注度 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.focus::main"
@@ -6055,6 +6154,7 @@
       },
       "name": "专注度 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.focus::main"
@@ -6108,6 +6208,7 @@
     "social-cited": {
       "name": "被引用率",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.cited::main"
@@ -6175,6 +6276,7 @@
       },
       "name": "被引用率 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.cited::main"
@@ -6242,6 +6344,7 @@
       },
       "name": "被引用率 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.cited::main"
@@ -6295,6 +6398,7 @@
     "social-triad": {
       "name": "三元环",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.triad::main"
@@ -6334,6 +6438,7 @@
       },
       "name": "三元环 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.triad::main"
@@ -6373,6 +6478,7 @@
       },
       "name": "三元环 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.triad::main"
@@ -6398,6 +6504,7 @@
     "social-forward": {
       "name": "搬运工",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.forward::main"
@@ -6465,6 +6572,7 @@
       },
       "name": "搬运工 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.forward::main"
@@ -6532,6 +6640,7 @@
       },
       "name": "搬运工 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.forward::main"
@@ -6585,6 +6694,7 @@
     "social-replySent": {
       "name": "按回复条数",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.replySent::main"
@@ -6652,6 +6762,7 @@
       },
       "name": "按回复条数 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.replySent::main"
@@ -6719,6 +6830,7 @@
       },
       "name": "按回复条数 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.replySent::main"
@@ -6772,6 +6884,7 @@
     "social-replyRecv": {
       "name": "按被回复次数",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.replyRecv::main"
@@ -6839,6 +6952,7 @@
       },
       "name": "按被回复次数 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.replyRecv::main"
@@ -6906,6 +7020,7 @@
       },
       "name": "按被回复次数 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.replyRecv::main"
@@ -6959,6 +7074,7 @@
     "social-atSent": {
       "name": "按发出 @ 次数",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.atSent::main"
@@ -7026,6 +7142,7 @@
       },
       "name": "按发出 @ 次数 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.atSent::main"
@@ -7093,6 +7210,7 @@
       },
       "name": "按发出 @ 次数 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.atSent::main"
@@ -7146,6 +7264,7 @@
     "social-atRecv": {
       "name": "按被 @ 次数",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.atRecv::main"
@@ -7213,6 +7332,7 @@
       },
       "name": "按被 @ 次数 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.atRecv::main"
@@ -7280,6 +7400,7 @@
       },
       "name": "按被 @ 次数 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.atRecv::main"
@@ -7333,6 +7454,7 @@
     "social-linkCount": {
       "name": "按带链接消息数",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.linkCount::main"
@@ -7400,6 +7522,7 @@
       },
       "name": "按带链接消息数 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.linkCount::main"
@@ -7467,6 +7590,7 @@
       },
       "name": "按带链接消息数 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.linkCount::main"
@@ -7520,6 +7644,7 @@
     "social-interactSent": {
       "name": "按发出互动次数",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.interactSent::main"
@@ -7587,6 +7712,7 @@
       },
       "name": "按发出互动次数 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.interactSent::main"
@@ -7654,6 +7780,7 @@
       },
       "name": "按发出互动次数 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.interactSent::main"
@@ -7707,6 +7834,7 @@
     "social-interactRecv": {
       "name": "按被互动次数",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.interactRecv::main"
@@ -7774,6 +7902,7 @@
       },
       "name": "按被互动次数 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.interactRecv::main"
@@ -7841,6 +7970,7 @@
       },
       "name": "按被互动次数 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.interactRecv::main"
@@ -7894,6 +8024,7 @@
     "social-balance": {
       "name": "双向对等度",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.balance::main"
@@ -7942,6 +8073,7 @@
     "social-balance-personal": {
       "name": "双向对等度 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.balance::personal"
@@ -7995,6 +8127,7 @@
     "social-repeatFaction": {
       "name": "复读派系",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.repeatFaction::main"
@@ -8038,6 +8171,7 @@
     "social-repeatFaction-personal": {
       "name": "复读派系 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.repeatFaction::personal"
@@ -8091,6 +8225,7 @@
     "social-at": {
       "name": "@ 有向图",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.at::main"
@@ -8135,6 +8270,7 @@
     "social-reply": {
       "name": "回复网络",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.reply::main"
@@ -8184,6 +8320,7 @@
     "social-interactVerbs": {
       "name": "互动动词分布",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.interactVerbs::main"
@@ -8223,6 +8360,7 @@
       },
       "name": "互动动词分布 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.interactVerbs::main"
@@ -8262,6 +8400,7 @@
       },
       "name": "互动动词分布 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.interactVerbs::main"
@@ -8287,6 +8426,7 @@
     "social-interactVerbs-personal": {
       "name": "互动动词分布 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.interactVerbs::personal"
@@ -8340,6 +8480,7 @@
     "social-isolated": {
       "name": "孤立者",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.isolated::main"
@@ -8407,6 +8548,7 @@
       },
       "name": "孤立者 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.isolated::main"
@@ -8474,6 +8616,7 @@
       },
       "name": "孤立者 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "social.isolated::main"
@@ -8527,6 +8670,7 @@
     "rel-ignored": {
       "name": "谁总被无视",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.ignored::main"
@@ -8594,6 +8738,7 @@
       },
       "name": "谁总被无视 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.ignored::main"
@@ -8661,6 +8806,7 @@
       },
       "name": "谁总被无视 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.ignored::main"
@@ -8714,6 +8860,7 @@
     "rel-chain": {
       "name": "追着回复",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.chain::main"
@@ -8781,6 +8928,7 @@
       },
       "name": "追着回复 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.chain::main"
@@ -8848,6 +8996,7 @@
       },
       "name": "追着回复 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.chain::main"
@@ -8901,6 +9050,7 @@
     "rel-selfReply": {
       "name": "自回复",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.selfReply::main"
@@ -8968,6 +9118,7 @@
       },
       "name": "自回复 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.selfReply::main"
@@ -9035,6 +9186,7 @@
       },
       "name": "自回复 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.selfReply::main"
@@ -9088,6 +9240,7 @@
     "rel-pet": {
       "name": "群宠/群欺",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.pet::main"
@@ -9155,6 +9308,7 @@
       },
       "name": "群宠/群欺 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.pet::main"
@@ -9222,6 +9376,7 @@
       },
       "name": "群宠/群欺 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.pet::main"
@@ -9275,6 +9430,7 @@
     "rel-replyTendency": {
       "name": "回复倾向",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.replyTendency::main"
@@ -9342,6 +9498,7 @@
       },
       "name": "回复倾向 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.replyTendency::main"
@@ -9409,6 +9566,7 @@
       },
       "name": "回复倾向 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.replyTendency::main"
@@ -9462,6 +9620,7 @@
     "rel-closest": {
       "name": "最黏的一对",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.closest::main"
@@ -9505,6 +9664,7 @@
     "rel-closest-personal": {
       "name": "最黏的一对 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.closest::personal"
@@ -9558,6 +9718,7 @@
     "rel-oneArrow": {
       "name": "单箭头榜",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.oneArrow::main"
@@ -9601,6 +9762,7 @@
     "rel-oneArrow-personal": {
       "name": "单箭头榜 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.oneArrow::personal"
@@ -9654,6 +9816,7 @@
     "rel-interact": {
       "name": "拍一拍冤家",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.interact::main"
@@ -9697,6 +9860,7 @@
     "rel-interact-personal": {
       "name": "拍一拍冤家 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rel.interact::personal"
@@ -9750,6 +9914,7 @@
     "word-density": {
       "name": "信息密度",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.density::main"
@@ -9817,6 +9982,7 @@
       },
       "name": "信息密度 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.density::main"
@@ -9884,6 +10050,7 @@
       },
       "name": "信息密度 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.density::main"
@@ -9937,6 +10104,7 @@
     "word-repeatInMsg": {
       "name": "单条内词重复",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.repeatInMsg::main"
@@ -10004,6 +10172,7 @@
       },
       "name": "单条内词重复 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.repeatInMsg::main"
@@ -10071,6 +10240,7 @@
       },
       "name": "单条内词重复 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.repeatInMsg::main"
@@ -10124,6 +10294,7 @@
     "word-punctOnly": {
       "name": "纯标点消息",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.punctOnly::main"
@@ -10191,6 +10362,7 @@
       },
       "name": "纯标点消息 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.punctOnly::main"
@@ -10258,6 +10430,7 @@
       },
       "name": "纯标点消息 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.punctOnly::main"
@@ -10311,6 +10484,7 @@
     "word-cloud": {
       "name": "关键词云",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.cloud::main"
@@ -10373,6 +10547,7 @@
       },
       "name": "关键词云 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.cloud::main"
@@ -10430,6 +10605,7 @@
       },
       "name": "关键词云 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.cloud::main"
@@ -10473,6 +10649,7 @@
     "word-cloud-dedup": {
       "name": "关键词云 · 去复读",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.cloud::dedup"
@@ -10516,6 +10693,7 @@
     "word-abbrev": {
       "name": "缩写与字母词",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.abbrev::main"
@@ -10573,6 +10751,7 @@
       },
       "name": "缩写与字母词 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.abbrev::main"
@@ -10630,6 +10809,7 @@
       },
       "name": "缩写与字母词 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.abbrev::main"
@@ -10673,6 +10853,7 @@
     "word-habit": {
       "name": "口头禅",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.habit::main"
@@ -10726,6 +10907,7 @@
     "word-punctPersona": {
       "name": "标点人格",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.punctPersona::main"
@@ -10779,6 +10961,7 @@
     "word-pairs": {
       "name": "拼词建议",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.pairs::main"
@@ -10822,6 +11005,7 @@
     "word-pairs-personal": {
       "name": "拼词建议 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.pairs::personal"
@@ -10875,6 +11059,7 @@
     "word-kaomoji": {
       "name": "颜文字",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.kaomoji::main"
@@ -10932,6 +11117,7 @@
       },
       "name": "颜文字 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.kaomoji::main"
@@ -10989,6 +11175,7 @@
       },
       "name": "颜文字 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "word.kaomoji::main"
@@ -11032,6 +11219,7 @@
     "topic-surge": {
       "name": "话题突增",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.surge::main"
@@ -11057,6 +11245,7 @@
     "topic-surge-personal": {
       "name": "话题突增 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.surge::personal"
@@ -11110,6 +11299,7 @@
     "topic-question": {
       "name": "提问密度",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.question::main"
@@ -11177,6 +11367,7 @@
       },
       "name": "提问密度 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.question::main"
@@ -11244,6 +11435,7 @@
       },
       "name": "提问密度 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.question::main"
@@ -11297,6 +11489,7 @@
     "topic-answerRate": {
       "name": "问句回答率",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.answerRate::main"
@@ -11336,6 +11529,7 @@
       },
       "name": "问句回答率 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.answerRate::main"
@@ -11375,6 +11569,7 @@
       },
       "name": "问句回答率 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.answerRate::main"
@@ -11400,6 +11595,7 @@
     "topic-proper": {
       "name": "高频未登录词",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.proper::main"
@@ -11457,6 +11653,7 @@
       },
       "name": "高频未登录词 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.proper::main"
@@ -11514,6 +11711,7 @@
       },
       "name": "高频未登录词 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.proper::main"
@@ -11557,6 +11755,7 @@
     "topic-cooccur": {
       "name": "词共现绑定",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.cooccur::main"
@@ -11600,6 +11799,7 @@
     "topic-cooccur-personal": {
       "name": "词共现绑定 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.cooccur::personal"
@@ -11653,6 +11853,7 @@
     "topic-migration": {
       "name": "话题迁移",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.migration::main"
@@ -11692,6 +11893,7 @@
       },
       "name": "话题迁移 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.migration::main"
@@ -11731,6 +11933,7 @@
       },
       "name": "话题迁移 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.migration::main"
@@ -11756,6 +11959,7 @@
     "topic-migration-personal": {
       "name": "话题迁移 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.migration::personal"
@@ -11809,6 +12013,7 @@
     "topic-linkType": {
       "name": "链接内容类型",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.linkType::main"
@@ -11848,6 +12053,7 @@
       },
       "name": "链接内容类型 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.linkType::main"
@@ -11887,6 +12093,7 @@
       },
       "name": "链接内容类型 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.linkType::main"
@@ -11912,6 +12119,7 @@
     "topic-linkType-personal": {
       "name": "链接内容类型 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "topic.linkType::personal"
@@ -11965,6 +12173,7 @@
     "media-hotImage": {
       "name": "全群最热图片",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.hotImage::main"
@@ -12032,6 +12241,7 @@
       },
       "name": "全群最热图片 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.hotImage::main"
@@ -12099,6 +12309,7 @@
       },
       "name": "全群最热图片 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.hotImage::main"
@@ -12152,6 +12363,7 @@
     "media-hotImage-personal": {
       "name": "全群最热图片 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.hotImage::personal"
@@ -12205,6 +12417,7 @@
     "media-space": {
       "name": "空间账单",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.space::main"
@@ -12272,6 +12485,7 @@
       },
       "name": "空间账单 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.space::main"
@@ -12339,6 +12553,7 @@
       },
       "name": "空间账单 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.space::main"
@@ -12392,6 +12607,7 @@
     "media-cards": {
       "name": "卡片来源榜",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.cards::main"
@@ -12459,6 +12675,7 @@
       },
       "name": "卡片来源榜 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.cards::main"
@@ -12526,6 +12743,7 @@
       },
       "name": "卡片来源榜 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.cards::main"
@@ -12579,6 +12797,7 @@
     "media-cards-personal": {
       "name": "卡片来源榜 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.cards::personal"
@@ -12632,6 +12851,7 @@
     "media-links": {
       "name": "链接域名谱",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.links::main"
@@ -12699,6 +12919,7 @@
       },
       "name": "链接域名谱 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.links::main"
@@ -12766,6 +12987,7 @@
       },
       "name": "链接域名谱 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.links::main"
@@ -12819,6 +13041,7 @@
     "media-links-personal": {
       "name": "链接域名谱 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.links::personal"
@@ -12872,6 +13095,7 @@
     "media-dedup": {
       "name": "图片去重账本",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.dedup::main"
@@ -12911,6 +13135,7 @@
       },
       "name": "图片去重账本 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.dedup::main"
@@ -12950,6 +13175,7 @@
       },
       "name": "图片去重账本 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.dedup::main"
@@ -12975,6 +13201,7 @@
     "media-imageCount": {
       "name": "按图片张数",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.imageCount::main"
@@ -13042,6 +13269,7 @@
       },
       "name": "按图片张数 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.imageCount::main"
@@ -13109,6 +13337,7 @@
       },
       "name": "按图片张数 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.imageCount::main"
@@ -13162,6 +13391,7 @@
     "media-fileSize": {
       "name": "按单文件体积",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.fileSize::main"
@@ -13229,6 +13459,7 @@
       },
       "name": "按单文件体积 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.fileSize::main"
@@ -13296,6 +13527,7 @@
       },
       "name": "按单文件体积 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.fileSize::main"
@@ -13349,6 +13581,7 @@
     "media-spaceTrend": {
       "name": "每月上传体积",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.spaceTrend::main"
@@ -13374,6 +13607,7 @@
     "media-spaceTrend-personal": {
       "name": "每月上传体积 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.spaceTrend::personal"
@@ -13427,6 +13661,7 @@
     "media-fileTypes": {
       "name": "文件类型谱",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.fileTypes::main"
@@ -13471,6 +13706,7 @@
       },
       "name": "文件类型谱 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.fileTypes::main"
@@ -13510,6 +13746,7 @@
       },
       "name": "文件类型谱 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.fileTypes::main"
@@ -13535,6 +13772,7 @@
     "media-fileTypes-personal": {
       "name": "文件类型谱 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "media.fileTypes::personal"
@@ -13588,6 +13826,7 @@
     "emote-overview": {
       "name": "表情四类账本",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.overview::main"
@@ -13627,6 +13866,7 @@
       },
       "name": "表情四类账本 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.overview::main"
@@ -13666,6 +13906,7 @@
       },
       "name": "表情四类账本 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.overview::main"
@@ -13691,6 +13932,7 @@
     "emote-count": {
       "name": "按表情总数",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.count::main"
@@ -13758,6 +14000,7 @@
       },
       "name": "按表情总数 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.count::main"
@@ -13825,6 +14068,7 @@
       },
       "name": "按表情总数 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.count::main"
@@ -13878,6 +14122,7 @@
     "emote-byHour": {
       "name": "表情分时",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.byHour::main"
@@ -13917,6 +14162,7 @@
       },
       "name": "表情分时 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.byHour::main"
@@ -13956,6 +14202,7 @@
       },
       "name": "表情分时 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.byHour::main"
@@ -13981,6 +14228,7 @@
     "emote-byHour-personal": {
       "name": "表情分时 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.byHour::personal"
@@ -14034,6 +14282,7 @@
     "emote-byMonth": {
       "name": "表情分月",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.byMonth::main"
@@ -14073,6 +14322,7 @@
       },
       "name": "表情分月 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.byMonth::main"
@@ -14112,6 +14362,7 @@
       },
       "name": "表情分月 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.byMonth::main"
@@ -14137,6 +14388,7 @@
     "emote-byMonth-personal": {
       "name": "表情分月 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.byMonth::personal"
@@ -14190,6 +14442,7 @@
     "emote-byWeek": {
       "name": "表情分星期",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.byWeek::main"
@@ -14229,6 +14482,7 @@
       },
       "name": "表情分星期 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.byWeek::main"
@@ -14268,6 +14522,7 @@
       },
       "name": "表情分星期 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.byWeek::main"
@@ -14293,6 +14548,7 @@
     "emote-byWeek-personal": {
       "name": "表情分星期 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.byWeek::personal"
@@ -14346,6 +14602,7 @@
     "emote-heat": {
       "name": "表情热力",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.heat::main"
@@ -14376,6 +14633,7 @@
     "emote-heat-personal": {
       "name": "表情热力 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.heat::personal"
@@ -14429,6 +14687,7 @@
     "emote-ribbon": {
       "name": "表情逐日丝带",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.ribbon::main"
@@ -14454,6 +14713,7 @@
     "emote-ribbon-personal": {
       "name": "表情逐日丝带 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emote.ribbon::personal"
@@ -14507,6 +14767,7 @@
     "face-count": {
       "name": "按自带表情次数",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "face.count::main"
@@ -14574,6 +14835,7 @@
       },
       "name": "按自带表情次数 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "face.count::main"
@@ -14641,6 +14903,7 @@
       },
       "name": "按自带表情次数 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "face.count::main"
@@ -14699,6 +14962,7 @@
     "face-top": {
       "name": "最常用自带表情",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "face.top::main"
@@ -14766,6 +15030,7 @@
       },
       "name": "最常用自带表情 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "face.top::main"
@@ -14833,6 +15098,7 @@
       },
       "name": "最常用自带表情 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "face.top::main"
@@ -14886,6 +15152,7 @@
     "face-top-personal": {
       "name": "最常用自带表情 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "face.top::personal"
@@ -14939,6 +15206,7 @@
     "market-count": {
       "name": "按商城表情次数",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "market.count::main"
@@ -15006,6 +15274,7 @@
       },
       "name": "按商城表情次数 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "market.count::main"
@@ -15073,6 +15342,7 @@
       },
       "name": "按商城表情次数 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "market.count::main"
@@ -15131,6 +15401,7 @@
     "pack-count": {
       "name": "按表情包发送次数",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.count::main"
@@ -15198,6 +15469,7 @@
       },
       "name": "按表情包发送次数 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.count::main"
@@ -15265,6 +15537,7 @@
       },
       "name": "按表情包发送次数 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.count::main"
@@ -15318,6 +15591,7 @@
     "pack-inventory": {
       "name": "全群表情包库存",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.inventory::main"
@@ -15357,6 +15631,7 @@
       },
       "name": "全群表情包库存 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.inventory::main"
@@ -15396,6 +15671,7 @@
       },
       "name": "全群表情包库存 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.inventory::main"
@@ -15421,6 +15697,7 @@
     "pack-people": {
       "name": "每人库存",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.people::main"
@@ -15488,6 +15765,7 @@
       },
       "name": "每人库存 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.people::main"
@@ -15555,6 +15833,7 @@
       },
       "name": "每人库存 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.people::main"
@@ -15608,6 +15887,7 @@
     "pack-top": {
       "name": "最热表情包",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.top::main"
@@ -15675,6 +15955,7 @@
       },
       "name": "最热表情包 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.top::main"
@@ -15742,6 +16023,7 @@
       },
       "name": "最热表情包 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.top::main"
@@ -15795,6 +16077,7 @@
     "pack-top-personal": {
       "name": "最热表情包 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.top::personal"
@@ -15848,6 +16131,7 @@
     "pack-solo": {
       "name": "独占表情包",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.solo::main"
@@ -15915,6 +16199,7 @@
       },
       "name": "独占表情包 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.solo::main"
@@ -15982,6 +16267,7 @@
       },
       "name": "独占表情包 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.solo::main"
@@ -16035,6 +16321,7 @@
     "pack-spread": {
       "name": "表情包先后使用",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.spread::main"
@@ -16078,6 +16365,7 @@
     "pack-spread-personal": {
       "name": "表情包先后使用 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.spread::personal"
@@ -16131,6 +16419,7 @@
     "pack-density": {
       "name": "表情包密度",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.density::main"
@@ -16198,6 +16487,7 @@
       },
       "name": "表情包密度 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.density::main"
@@ -16265,6 +16555,7 @@
       },
       "name": "表情包密度 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.density::main"
@@ -16318,6 +16609,7 @@
     "pack-favorite": {
       "name": "个人最爱一张",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.favorite::main"
@@ -16371,6 +16663,7 @@
     "pack-timeline": {
       "name": "表情包月趋势",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.timeline::main"
@@ -16396,6 +16689,7 @@
     "pack-timeline-personal": {
       "name": "表情包月趋势 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.timeline::personal"
@@ -16449,6 +16743,7 @@
     "pack-space": {
       "name": "表情包体积",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.space::main"
@@ -16488,6 +16783,7 @@
       },
       "name": "表情包体积 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.space::main"
@@ -16527,6 +16823,7 @@
       },
       "name": "表情包体积 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "pack.space::main"
@@ -16552,6 +16849,7 @@
     "emoji-count": {
       "name": "按 emoji 个数",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emoji.count::main"
@@ -16619,6 +16917,7 @@
       },
       "name": "按 emoji 个数 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emoji.count::main"
@@ -16686,6 +16985,7 @@
       },
       "name": "按 emoji 个数 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emoji.count::main"
@@ -16744,6 +17044,7 @@
     "emoji-top": {
       "name": "最常用 emoji",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emoji.top::main"
@@ -16811,6 +17112,7 @@
       },
       "name": "最常用 emoji · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emoji.top::main"
@@ -16878,6 +17180,7 @@
       },
       "name": "最常用 emoji · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emoji.top::main"
@@ -16931,6 +17234,7 @@
     "emoji-top-personal": {
       "name": "最常用 emoji · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emoji.top::personal"
@@ -16984,6 +17288,7 @@
     "emoji-mood": {
       "name": "emoji 情绪分类",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emoji.mood::main"
@@ -17023,6 +17328,7 @@
       },
       "name": "emoji 情绪分类 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emoji.mood::main"
@@ -17062,6 +17368,7 @@
       },
       "name": "emoji 情绪分类 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emoji.mood::main"
@@ -17087,6 +17394,7 @@
     "emoji-mood-personal": {
       "name": "emoji 情绪分类 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "emoji.mood::personal"
@@ -17140,6 +17448,7 @@
     "meme-hot": {
       "name": "梗榜",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.hot::main"
@@ -17212,6 +17521,7 @@
       },
       "name": "梗榜 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.hot::main"
@@ -17279,6 +17589,7 @@
       },
       "name": "梗榜 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.hot::main"
@@ -17332,6 +17643,7 @@
     "meme-hot-personal": {
       "name": "梗榜 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.hot::personal"
@@ -17385,6 +17697,7 @@
     "meme-repeat": {
       "name": "复读榜",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.repeat::main"
@@ -17452,6 +17765,7 @@
       },
       "name": "复读榜 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.repeat::main"
@@ -17519,6 +17833,7 @@
       },
       "name": "复读榜 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.repeat::main"
@@ -17572,6 +17887,7 @@
     "meme-repeat-personal": {
       "name": "复读榜 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.repeat::personal"
@@ -17625,6 +17941,7 @@
     "meme-numeric": {
       "name": "纯数字串",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.numeric::main"
@@ -17692,6 +18009,7 @@
       },
       "name": "纯数字串 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.numeric::main"
@@ -17759,6 +18077,7 @@
       },
       "name": "纯数字串 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.numeric::main"
@@ -17812,6 +18131,7 @@
     "meme-numeric-personal": {
       "name": "纯数字串 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.numeric::personal"
@@ -17865,6 +18185,7 @@
     "meme-verdicts": {
       "name": "五类判定",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.verdicts::main"
@@ -17904,6 +18225,7 @@
       },
       "name": "五类判定 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.verdicts::main"
@@ -17943,6 +18265,7 @@
       },
       "name": "五类判定 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.verdicts::main"
@@ -17968,6 +18291,7 @@
     "meme-verdicts-personal": {
       "name": "五类判定 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.verdicts::personal"
@@ -18021,6 +18345,7 @@
     "meme-stats": {
       "name": "梗统计",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.stats::main"
@@ -18060,6 +18385,7 @@
       },
       "name": "梗统计 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.stats::main"
@@ -18099,6 +18425,7 @@
       },
       "name": "梗统计 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.stats::main"
@@ -18124,6 +18451,7 @@
     "meme-repeatFollowers": {
       "name": "按被复读次数",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.repeatFollowers::main"
@@ -18191,6 +18519,7 @@
       },
       "name": "按被复读次数 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.repeatFollowers::main"
@@ -18258,6 +18587,7 @@
       },
       "name": "按被复读次数 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.repeatFollowers::main"
@@ -18311,6 +18641,7 @@
     "meme-repeatInitiators": {
       "name": "按首发次数",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.repeatInitiators::main"
@@ -18378,6 +18709,7 @@
       },
       "name": "按首发次数 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.repeatInitiators::main"
@@ -18445,6 +18777,7 @@
       },
       "name": "按首发次数 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.repeatInitiators::main"
@@ -18498,6 +18831,7 @@
     "meme-shortStats": {
       "name": "短梗统计",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.shortStats::main"
@@ -18537,6 +18871,7 @@
       },
       "name": "短梗统计 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.shortStats::main"
@@ -18576,6 +18911,7 @@
       },
       "name": "短梗统计 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.shortStats::main"
@@ -18601,6 +18937,7 @@
     "meme-numericStats": {
       "name": "数字串统计",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.numericStats::main"
@@ -18640,6 +18977,7 @@
       },
       "name": "数字串统计 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.numericStats::main"
@@ -18679,6 +19017,7 @@
       },
       "name": "数字串统计 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "meme.numericStats::main"
@@ -18704,6 +19043,7 @@
     "person-roster": {
       "name": "成员名册",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "person.roster::main"
@@ -18757,6 +19097,7 @@
     "person-twin": {
       "name": "相似度双子",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "person.twin::main"
@@ -18800,6 +19141,7 @@
     "person-twin-personal": {
       "name": "相似度双子 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "person.twin::personal"
@@ -18853,6 +19195,7 @@
     "person-rename": {
       "name": "改名史",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "person.rename::main"
@@ -18906,6 +19249,7 @@
     "person-avatar": {
       "name": "头像映射",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "person.avatar::main"
@@ -18959,6 +19303,7 @@
     "life-silence": {
       "name": "沉默期",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.silence::main"
@@ -18984,6 +19329,7 @@
     "life-silence-personal": {
       "name": "沉默期 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.silence::personal"
@@ -19037,6 +19383,7 @@
     "life-revival": {
       "name": "复活事件",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.revival::main"
@@ -19080,6 +19427,7 @@
     "life-revival-personal": {
       "name": "复活事件 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.revival::personal"
@@ -19133,6 +19481,7 @@
     "life-curve": {
       "name": "活跃度曲线",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.curve::main"
@@ -19158,6 +19507,7 @@
     "life-curve-personal": {
       "name": "活跃度曲线 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.curve::personal"
@@ -19211,6 +19561,7 @@
     "life-activePeople": {
       "name": "每日活跃人数",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.activePeople::main"
@@ -19236,6 +19587,7 @@
     "life-activePeople-personal": {
       "name": "每日活跃人数 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.activePeople::personal"
@@ -19289,6 +19641,7 @@
     "life-concentration": {
       "name": "参与集中度",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.concentration::main"
@@ -19314,6 +19667,7 @@
     "life-concentration-personal": {
       "name": "参与集中度 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.concentration::personal"
@@ -19367,6 +19721,7 @@
     "life-span": {
       "name": "存活率曲线",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.span::main"
@@ -19411,6 +19766,7 @@
       },
       "name": "存活率曲线 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.span::main"
@@ -19450,6 +19806,7 @@
       },
       "name": "存活率曲线 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.span::main"
@@ -19475,6 +19832,7 @@
     "life-span-personal": {
       "name": "存活率曲线 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.span::personal"
@@ -19528,6 +19886,7 @@
     "life-halfLife": {
       "name": "半衰期",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.halfLife::main"
@@ -19567,6 +19926,7 @@
       },
       "name": "半衰期 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.halfLife::main"
@@ -19606,6 +19966,7 @@
       },
       "name": "半衰期 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.halfLife::main"
@@ -19631,6 +19992,7 @@
     "life-halfLife-personal": {
       "name": "半衰期 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.halfLife::personal"
@@ -19684,6 +20046,7 @@
     "life-monthlyPeople": {
       "name": "月度活跃人数",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.monthlyPeople::main"
@@ -19714,6 +20077,7 @@
     "life-monthlyPeople-personal": {
       "name": "月度活跃人数 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.monthlyPeople::personal"
@@ -19767,6 +20131,7 @@
     "rec-longest": {
       "name": "最长一条",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.longest::main"
@@ -19797,6 +20162,7 @@
     "rec-longest-personal": {
       "name": "最长一条 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.longest::personal"
@@ -19850,6 +20216,7 @@
     "rec-busiestMinute": {
       "name": "最热闹一分钟",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.busiestMinute::main"
@@ -19880,6 +20247,7 @@
     "rec-busiestMinute-personal": {
       "name": "最热闹一分钟 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.busiestMinute::personal"
@@ -19933,6 +20301,7 @@
     "rec-sameSecond": {
       "name": "一秒多人",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.sameSecond::main"
@@ -19958,6 +20327,7 @@
     "rec-sameSecond-personal": {
       "name": "一秒多人 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.sameSecond::personal"
@@ -20011,6 +20381,7 @@
     "rec-copyPaste": {
       "name": "复制粘贴怪",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.copyPaste::main"
@@ -20078,6 +20449,7 @@
       },
       "name": "复制粘贴怪 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.copyPaste::main"
@@ -20145,6 +20517,7 @@
       },
       "name": "复制粘贴怪 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.copyPaste::main"
@@ -20198,6 +20571,7 @@
     "rec-repetitive": {
       "name": "最重复的人",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.repetitive::main"
@@ -20265,6 +20639,7 @@
       },
       "name": "最重复的人 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.repetitive::main"
@@ -20332,6 +20707,7 @@
       },
       "name": "最重复的人 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.repetitive::main"
@@ -20385,6 +20761,7 @@
     "rec-topText": {
       "name": "最高频文本",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.topText::main"
@@ -20452,6 +20829,7 @@
       },
       "name": "最高频文本 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.topText::main"
@@ -20519,6 +20897,7 @@
       },
       "name": "最高频文本 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.topText::main"
@@ -20572,6 +20951,7 @@
     "rec-topText-personal": {
       "name": "最高频文本 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.topText::personal"
@@ -20625,6 +21005,7 @@
     "rec-imageBurst": {
       "name": "图片连发",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.imageBurst::main"
@@ -20692,6 +21073,7 @@
       },
       "name": "图片连发 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.imageBurst::main"
@@ -20759,6 +21141,7 @@
       },
       "name": "图片连发 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.imageBurst::main"
@@ -20812,6 +21195,7 @@
     "rec-sameMillisecond": {
       "name": "同一毫秒连发",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.sameMillisecond::main"
@@ -20879,6 +21263,7 @@
       },
       "name": "同一毫秒连发 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.sameMillisecond::main"
@@ -20946,6 +21331,7 @@
       },
       "name": "同一毫秒连发 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "rec.sameMillisecond::main"
@@ -20999,6 +21385,7 @@
     "cmp-stability": {
       "name": "榜单稳定度",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cmp.stability::main"
@@ -21066,6 +21453,7 @@
       },
       "name": "榜单稳定度 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cmp.stability::main"
@@ -21133,6 +21521,7 @@
       },
       "name": "榜单稳定度 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cmp.stability::main"
@@ -21186,6 +21575,7 @@
     "cmp-oneDayKing": {
       "name": "一日之王",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cmp.oneDayKing::main"
@@ -21211,6 +21601,7 @@
     "cmp-oneDayKing-personal": {
       "name": "一日之王 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cmp.oneDayKing::personal"
@@ -21264,6 +21655,7 @@
     "cmp-imageTextRatio": {
       "name": "图文比",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cmp.imageTextRatio::main"
@@ -21331,6 +21723,7 @@
       },
       "name": "图文比 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cmp.imageTextRatio::main"
@@ -21398,6 +21791,7 @@
       },
       "name": "图文比 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cmp.imageTextRatio::main"
@@ -21451,6 +21845,7 @@
     "cmp-monthlyChampion": {
       "name": "月度冠军",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cmp.monthlyChampion::main"
@@ -21476,6 +21871,7 @@
     "cmp-monthlyChampion-personal": {
       "name": "月度冠军 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cmp.monthlyChampion::personal"
@@ -21529,6 +21925,7 @@
     "cmp-halfYear": {
       "name": "前半段 vs 后半段",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cmp.halfYear::main"
@@ -21577,6 +21974,7 @@
     "cmp-halfYear-personal": {
       "name": "前半段 vs 后半段 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cmp.halfYear::personal"
@@ -21630,6 +22028,7 @@
     "play-undercover": {
       "name": "谁是卧底",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "play.undercover::main"
@@ -21697,6 +22096,7 @@
       },
       "name": "谁是卧底 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "play.undercover::main"
@@ -21764,6 +22164,7 @@
       },
       "name": "谁是卧底 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "play.undercover::main"
@@ -21817,6 +22218,7 @@
     "play-mbti": {
       "name": "群内 MBTI",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "play.mbti::main"
@@ -21870,6 +22272,7 @@
     "struct-pareto": {
       "name": "二八分布",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "struct.pareto::main"
@@ -21909,6 +22312,7 @@
       },
       "name": "二八分布 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "struct.pareto::main"
@@ -21948,6 +22352,7 @@
       },
       "name": "二八分布 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "struct.pareto::main"
@@ -21973,6 +22378,7 @@
     "hist-necro": {
       "name": "化石级消息",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "hist.necro::main"
@@ -21998,6 +22404,7 @@
     "hist-necro-personal": {
       "name": "化石级消息 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "hist.necro::personal"
@@ -22051,6 +22458,7 @@
     "hist-types": {
       "name": "消息类型演化",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "hist.types::main"
@@ -22076,6 +22484,7 @@
     "hist-types-personal": {
       "name": "消息类型演化 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "hist.types::personal"
@@ -22129,6 +22538,7 @@
     "hist-system": {
       "name": "系统消息史",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "hist.system::main"
@@ -22169,6 +22579,7 @@
       },
       "name": "系统消息史 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "hist.system::main"
@@ -22209,6 +22620,7 @@
       },
       "name": "系统消息史 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "hist.system::main"
@@ -22235,6 +22647,7 @@
     "hist-system-personal": {
       "name": "系统消息史 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "hist.system::personal"
@@ -22289,6 +22702,7 @@
     "cross-cardCrowd": {
       "name": "卡片×人群",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cross.cardCrowd::main"
@@ -22332,6 +22746,7 @@
     "cross-cardCrowd-personal": {
       "name": "卡片×人群 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cross.cardCrowd::personal"
@@ -22385,6 +22800,7 @@
     "cross-lengthCrowd": {
       "name": "长度×人群",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cross.lengthCrowd::main"
@@ -22424,6 +22840,7 @@
       },
       "name": "长度×人群 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cross.lengthCrowd::main"
@@ -22463,6 +22880,7 @@
       },
       "name": "长度×人群 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cross.lengthCrowd::main"
@@ -22488,6 +22906,7 @@
     "cross-lengthCrowd-personal": {
       "name": "长度×人群 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cross.lengthCrowd::personal"
@@ -22541,6 +22960,7 @@
     "cross-botHuman": {
       "name": "机器人×人类",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cross.botHuman::main"
@@ -22581,6 +23001,7 @@
       },
       "name": "机器人×人类 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cross.botHuman::main"
@@ -22621,6 +23042,7 @@
       },
       "name": "机器人×人类 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cross.botHuman::main"
@@ -22647,6 +23069,7 @@
     "cross-botHuman-personal": {
       "name": "机器人×人类 · 个人明细",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cross.botHuman::personal"
@@ -22701,6 +23124,7 @@
     "cross-repeatNet": {
       "name": "复读×人群",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "cross.repeatNet::main"
@@ -22745,6 +23169,7 @@
     "qa-seqGap": {
       "name": "seq 缺口",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "qa.seqGap::main"
@@ -22789,6 +23214,7 @@
       },
       "name": "seq 缺口 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "qa.seqGap::main"
@@ -22828,6 +23254,7 @@
       },
       "name": "seq 缺口 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "qa.seqGap::main"
@@ -22853,6 +23280,7 @@
     "qa-emptyRef": {
       "name": "空引用",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "qa.emptyRef::main"
@@ -22892,6 +23320,7 @@
       },
       "name": "空引用 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "qa.emptyRef::main"
@@ -22931,6 +23360,7 @@
       },
       "name": "空引用 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "qa.emptyRef::main"
@@ -22956,6 +23386,7 @@
     "qa-cardParse": {
       "name": "卡片解析失败",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "qa.cardParse::main"
@@ -22995,6 +23426,7 @@
       },
       "name": "卡片解析失败 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "qa.cardParse::main"
@@ -23034,6 +23466,7 @@
       },
       "name": "卡片解析失败 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "qa.cardParse::main"
@@ -23059,6 +23492,7 @@
     "qa-missingField": {
       "name": "字段缺失",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "qa.missingField::main"
@@ -23098,6 +23532,7 @@
       },
       "name": "字段缺失 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "qa.missingField::main"
@@ -23137,6 +23572,7 @@
       },
       "name": "字段缺失 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "qa.missingField::main"
@@ -23162,6 +23598,7 @@
     "qa-videoDuration": {
       "name": "视频时长全 0",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "qa.videoDuration::main"
@@ -23201,6 +23638,7 @@
       },
       "name": "视频时长全 0 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "qa.videoDuration::main"
@@ -23240,6 +23678,7 @@
       },
       "name": "视频时长全 0 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "qa.videoDuration::main"
@@ -23265,6 +23704,7 @@
     "qa-systemShare": {
       "name": "系统消息占比",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "qa.systemShare::main"
@@ -23304,6 +23744,7 @@
       },
       "name": "系统消息占比 · 半屏",
       "tier": "half",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "qa.systemShare::main"
@@ -23343,6 +23784,7 @@
       },
       "name": "系统消息占比 · 三分屏",
       "tier": "third",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "qa.systemShare::main"
@@ -36606,24 +37048,26 @@
         "profile": "group.profile::main",
         "span": "group.span::main"
       },
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": "〔群名〕 / Recap"
-        },
-        "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
-        }
-      },
       "aiSlots": {},
       "optionalInputs": [
         "profile",
         "span"
       ],
-      "requiresAnyInput": true
+      "requiresAnyInput": true,
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "封面标题",
+          "section": "content",
+          "default": "Recap"
+        },
+        "subtitle": {
+          "type": "longtext",
+          "label": "开场文案",
+          "section": "content",
+          "default": "看看这段时间，群里都聊了些什么。"
+        }
+      }
     },
     "recap-volume": {
       "name": "这段时间，聊了这么多",
@@ -36634,12 +37078,15 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "这段时间，聊了这么多"
+          "default": "这段时间，聊了这么多",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "默认页面说明",
+          "section": "content",
+          "default": "看看这些消息，是怎么攒出来的。",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
       },
       "aiSlots": {
@@ -36673,14 +37120,17 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "群里谁比较能聊"
+          "default": "群里谁\n比较能聊",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "默认页面说明",
+          "section": "content",
+          "default": "消息一条接一条，话筒基本没闲着。",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
       },
       "aiSlots": {
@@ -36717,14 +37167,17 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "常用的表情包"
+          "default": "这些图\n都见过吧",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "默认页面说明",
+          "section": "content",
+          "default": "群聊里的表情，基本靠它们。",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         },
         "visibleCount": {
           "type": "number",
@@ -36732,7 +37185,8 @@
           "default": 24,
           "min": 8,
           "max": 30,
-          "step": 1
+          "step": 1,
+          "section": "content"
         }
       },
       "aiSlots": {
@@ -36769,14 +37223,17 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "群里都在说什么"
+          "default": "群里都在\n说什么",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "默认页面说明",
+          "section": "content",
+          "default": "常见的词，点开还能看见出现次数。",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
       },
       "aiSlots": {
@@ -36814,14 +37271,17 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "谁用过的表情包比较多"
+          "default": "谁的表情包\n比较多",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "默认页面说明",
+          "section": "content",
+          "default": "有些人的表情包，是真的换着发。",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
       },
       "aiSlots": {
@@ -36860,14 +37320,17 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "又说了一遍"
+          "default": "又说了\n一遍",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "默认页面说明",
+          "section": "content",
+          "default": "同一句话，怎么就轮到每个人都说了。",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
       },
       "aiSlots": {
@@ -36903,14 +37366,16 @@
       "inputs": {},
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "这些名字，都见过吗？"
+          "default": "这些名字\n都见过吗",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "页面说明",
+          "section": "content",
+          "default": "头像没换，名字已经见过好几个版本。"
         }
       },
       "aiSlots": {},
@@ -36930,14 +37395,16 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "不看名字，认得出来吗？"
+          "default": "不看名字\n认得出来吗",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "页面说明",
+          "section": "content",
+          "default": "先看用词，再看看是不是你想的那个人。"
         }
       },
       "aiSlots": {},
@@ -36963,14 +37430,17 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "一般什么时候聊"
+          "default": "什么时候\n群里最热闹",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "默认页面说明",
+          "section": "content",
+          "default": "白天和深夜，各有各的在线名单。",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
       },
       "aiSlots": {
@@ -37011,14 +37481,17 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "群里常见的梗"
+          "default": "群里\n常见的梗",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "默认页面说明",
+          "section": "content",
+          "default": "有些话，打出来就知道在说什么。",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
       },
       "aiSlots": {
@@ -37058,14 +37531,16 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "群里的小动作"
+          "default": "群里的\n小动作",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "页面说明",
+          "section": "content",
+          "default": "戳一下、拍一下，群里也没闲着。"
         }
       },
       "aiSlots": {},
@@ -37094,14 +37569,17 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "这段时间，哪天比较热闹"
+          "default": "聊天记录里的\n热闹日子",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "默认页面说明",
+          "section": "content",
+          "default": "把聊天记录摊开，看见几次突然热闹。",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
       },
       "aiSlots": {
@@ -37142,12 +37620,14 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "群聊 MBTI"
+          "default": "群聊 MBTI",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "页面说明",
+          "section": "content",
+          "default": "把群友放进图里，看看都在哪一边。"
         }
       },
       "aiSlots": {},
@@ -37168,14 +37648,17 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "谁和谁聊得比较多"
+          "default": "谁和谁\n聊得比较多",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "默认页面说明",
+          "section": "content",
+          "default": "聊着聊着，有几组名字总是一起出现。",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
       },
       "aiSlots": {
@@ -37211,14 +37694,17 @@
       "inputs": {},
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "那天，大家在说这个"
+          "default": "那天都在\n说这个",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "默认页面说明",
+          "section": "content",
+          "default": "有些词，平时不见，那天刷屏。",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
       },
       "aiSlots": {
@@ -37253,14 +37739,16 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "这些数字，也经常出现"
+          "default": "数字也有\n自己的语境",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "页面说明",
+          "section": "content",
+          "default": "离开聊天上下文，它就只是个数字。"
         }
       },
       "aiSlots": {},
@@ -37286,14 +37774,17 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "群里的对话"
+          "default": "你一句\n我一句",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "默认页面说明",
+          "section": "content",
+          "default": "一句话发出去，又从谁那里接回来。",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
       },
       "aiSlots": {
@@ -37335,14 +37826,17 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "一句话有多长"
+          "default": "一句话\n有多长",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "默认页面说明",
+          "section": "content",
+          "default": "有人一句到位，有人展开说说。",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
       },
       "aiSlots": {
@@ -37378,14 +37872,16 @@
       "inputs": {},
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "用过同样表情包的人"
+          "default": "这张图\n你也有",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "页面说明",
+          "section": "content",
+          "default": "同一张图，出现在不同人的消息里。"
         }
       },
       "aiSlots": {},
@@ -37406,14 +37902,16 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "群里分享了些什么"
+          "default": "聊着聊着\n打开了这些",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "页面说明",
+          "section": "content",
+          "default": "聊天聊到一半，又打开了别的页面。"
         }
       },
       "aiSlots": {},
@@ -37440,14 +37938,16 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "常用的表情"
+          "default": "一个表情\n就懂了",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "页面说明",
+          "section": "content",
+          "default": "有时候，一个表情就够了。"
         }
       },
       "aiSlots": {},
@@ -37473,14 +37973,16 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "几条长消息"
+          "default": "这几条\n有点长",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "页面说明",
+          "section": "content",
+          "default": "聊天框偶尔也会变成阅读理解。"
         }
       },
       "aiSlots": {},
@@ -37501,14 +38003,16 @@
       "inputs": {},
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "隔了很久，又被回复"
+          "default": "这句话\n又回来了",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "页面说明",
+          "section": "content",
+          "default": "消息翻了好几页，这句话又回来了。"
         }
       },
       "aiSlots": {},
@@ -37536,12 +38040,14 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "还有这些聊天习惯"
+          "default": "还有这些聊天习惯",
+          "section": "content"
         },
         "subtitle": {
           "type": "text",
           "label": "副文案",
-          "default": ""
+          "default": "",
+          "section": "content"
         }
       },
       "aiSlots": {},
@@ -37575,12 +38081,14 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "互动的其他数据"
+          "default": "互动的其他数据",
+          "section": "content"
         },
         "subtitle": {
           "type": "text",
           "label": "副文案",
-          "default": ""
+          "default": "",
+          "section": "content"
         }
       },
       "aiSlots": {},
@@ -37614,12 +38122,14 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "表情包和分享的其他数据"
+          "default": "表情包和分享的其他数据",
+          "section": "content"
         },
         "subtitle": {
           "type": "text",
           "label": "副文案",
-          "default": ""
+          "default": "",
+          "section": "content"
         }
       },
       "aiSlots": {},
@@ -37645,18 +38155,6 @@
         "stickers": "pack.top::main",
         "memes": "meme.hot::main"
       },
-      "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": "〔群名〕 / Recap"
-        },
-        "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
-        }
-      },
       "aiSlots": {},
       "optionalInputs": [
         "volume",
@@ -37664,7 +38162,15 @@
         "stickers",
         "memes"
       ],
-      "requiresAnyInput": true
+      "requiresAnyInput": true,
+      "options": {
+        "subtitle": {
+          "type": "longtext",
+          "label": "结尾文案",
+          "section": "content",
+          "default": "看完了，回群聊两句？"
+        }
+      }
     },
     "personal-recap.identity": {
       "name": "你的群聊行为名片",
@@ -37679,15 +38185,12 @@
         "person.rename::main": "person.rename::main"
       },
       "options": {
-        "title": {
-          "type": "text",
-          "label": "标题",
-          "default": ""
-        },
         "intro": {
           "type": "longtext",
           "label": "短旁白",
-          "default": ""
+          "default": "头像是同一个，聊天记录各有各的。",
+          "section": "content",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         },
         "showRanks": {
           "type": "bool",
@@ -37728,14 +38231,17 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": ""
+          "default": "这些图，\n你常用。",
+          "section": "content"
         },
         "intro": {
           "type": "longtext",
           "label": "短旁白",
-          "default": ""
+          "default": "有些话，图里已经说了。",
+          "section": "content",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         },
         "showRanks": {
           "type": "bool",
@@ -37792,14 +38298,17 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": ""
+          "default": "聊着聊着，\n又碰上这几位。",
+          "section": "content"
         },
         "intro": {
           "type": "longtext",
           "label": "短旁白",
-          "default": ""
+          "default": "群聊里，话总是接来接去。",
+          "section": "content",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
       },
       "aiSlots": {
@@ -37855,14 +38364,17 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": ""
+          "default": "这几个词，\n有点眼熟。",
+          "section": "content"
         },
         "intro": {
           "type": "longtext",
           "label": "短旁白",
-          "default": ""
+          "default": "有些词，看见就知道聊到哪了。",
+          "section": "content",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
       },
       "aiSlots": {
@@ -37914,14 +38426,17 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": ""
+          "default": "一般这时候，\n你在群里。",
+          "section": "content"
         },
         "intro": {
           "type": "longtext",
           "label": "短旁白",
-          "default": ""
+          "default": "这里只看发言时间，不替你判断作息。",
+          "section": "content",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
       },
       "aiSlots": {
@@ -37960,14 +38475,17 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": ""
+          "default": "一句话，\n通常这么长。",
+          "section": "content"
         },
         "intro": {
           "type": "longtext",
           "label": "短旁白",
-          "default": ""
+          "default": "字少的那条，也可能带着一张很大的图。",
+          "section": "content",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         },
         "showRanks": {
           "type": "bool",
@@ -38012,14 +38530,17 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": ""
+          "default": "这几句，\n你也有份。",
+          "section": "content"
         },
         "intro": {
           "type": "longtext",
           "label": "短旁白",
-          "default": ""
+          "default": "接得上话，有时只需要复制上一句。",
+          "section": "content",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         },
         "showRanks": {
           "type": "bool",
@@ -38064,14 +38585,17 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": ""
+          "default": "这段聊天，\n展开看看。",
+          "section": "content"
         },
         "intro": {
           "type": "longtext",
           "label": "短旁白",
-          "default": ""
+          "default": "大数字背后，留一段当时的原话。",
+          "section": "content",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         },
         "showRanks": {
           "type": "bool",
@@ -38245,14 +38769,17 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": ""
+          "default": "还有这些，\n顺手记下了。",
+          "section": "content"
         },
         "intro": {
           "type": "longtext",
           "label": "短旁白",
-          "default": ""
+          "default": "没展开的那些，也都收在这里。",
+          "section": "content",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         },
         "showRanks": {
           "type": "bool",
@@ -38282,12 +38809,14 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": ""
+          "default": "我的群聊切片。",
+          "section": "content"
         },
         "intro": {
           "type": "longtext",
           "label": "短旁白",
-          "default": ""
+          "default": "",
+          "section": "content"
         },
         "showRanks": {
           "type": "bool",
@@ -38328,14 +38857,16 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "这段时间，新来的群友"
+          "default": "这段时间，\n新来的群友",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "页面说明",
+          "section": "content",
+          "default": "新的名字，开始出现在这段群聊里。"
         }
       },
       "optionalInputs": [
@@ -38358,14 +38889,16 @@
       },
       "options": {
         "title": {
-          "type": "text",
+          "type": "longtext",
           "label": "标题",
-          "default": "聊天记录搬运工"
+          "default": "聊天记录\n搬运工",
+          "section": "content"
         },
         "subtitle": {
-          "type": "text",
-          "label": "副文案",
-          "default": ""
+          "type": "longtext",
+          "label": "页面说明",
+          "section": "content",
+          "default": "把别处的热闹，搬进这个聊天框。"
         }
       },
       "optionalInputs": [
@@ -38379,6 +38912,7 @@
     "life-newcomers-people": {
       "name": "新群友入群后活跃排行",
       "tier": "full",
+      "dataControls": ["note"],
       "renderer": "analysis",
       "accepts": [
         "life.newcomers::people"

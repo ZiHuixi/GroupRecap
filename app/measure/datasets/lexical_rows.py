@@ -8,6 +8,7 @@ import sqlite3
 import uuid
 
 from ..artifacts import CURRENT_BUILD, _artifact_db, _query_one
+from ..progress import DETAIL, StepEstimate, report
 from .source_documents import seal_database
 
 
@@ -204,13 +205,20 @@ def project_tokens(rows, tokenize):
     store, signature = CURRENT_BUILD.get()
     target = _target(store, signature, 'tokens')
     with working_database() as db, _artifact_db(rows.path) as text_db:
+        estimate = StepEstimate() if DETAIL.get() else None
+        total = text_db.execute('SELECT count(*) FROM bodies').fetchone()[0] if estimate else 0
         with seal_database(db, store, target):
             db.execute('CREATE TABLE sealed.tokens(body INTEGER PRIMARY KEY,filtered BLOB,bounded BLOB)')
             def values():
                 for index, (ident, text) in enumerate(text_db.execute('SELECT id,text FROM bodies ORDER BY id')):
-                    if index % 256 == 0 and store.should_stop():
-                        raise InterruptedError()
+                    if index % 256 == 0:
+                        if store.should_stop():
+                            raise InterruptedError()
+                        if estimate and (measurement := estimate.observe(index, total, '消息分词', '种文本')):
+                            report('消息分词', measurement)
                     filtered, bounded = tokenize(text)
                     yield ident, pickle.dumps(filtered, protocol=5), pickle.dumps(bounded, protocol=5)
             db.executemany('INSERT INTO sealed.tokens VALUES(?,?,?)', values())
+            if estimate:
+                report('正在保存分词结果')
     return LexicalRows(rows.path, target)

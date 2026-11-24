@@ -133,6 +133,9 @@ def test_independent_phrase_remains_a_peer_after_score_ordering():
 
 
 def test_shared_expression_collects_complete_bodies_without_adding_support():
+    from app.measure.datasets.culture import CultureDataset
+    from app.measure.metric_culture import candidate_use
+
     core = '星光格外明亮'
     texts = ['今晚' + core + '照着北方的山谷'] * 6 + ['此刻' + core + '映着南方的小河'] * 8
     messages = [SimpleNamespace(text=doc.norm, sender=doc.sender, timestamp_ms=doc.ts)
@@ -152,6 +155,13 @@ def test_shared_expression_collects_complete_bodies_without_adding_support():
     assert all(set(row) == {'text', 'count'} for row in candidate.variants)
     assert all(set(row) == {'text', 'n', 'senders', 'occurrences', 'first_ts', 'last_ts'}
                for row in candidate.contains)
+    culture_rows = tuple((doc.sender, doc.ts, len(doc.norm), doc.norm, 0) for doc in _docs(texts))
+    dataset = CultureDataset.build(result, culture_rows, 'meme')
+    published, = (row for row in dataset.candidates if row['text'] == core)
+    assert published['count'] == 14
+    assert sum(dataset.usage[core].values()) == 14
+    assert 'variants' not in published
+    assert candidate_use(dataset)['evidence']['有字面变体'] == 0
     assert len({row['text'] for row in candidate.contains}) == len(candidate.contains)
 
 

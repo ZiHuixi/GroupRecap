@@ -66,13 +66,21 @@ def test_complete_parallel_item_heads_match_all_serial_outputs(tmp_path, monkeyp
                'topic.cooccur': {'threshold.topic.cooccur_top': 5}}
     expected = expected_session.run('before', changes=changes)
     states = []
-    progress = type('Progress', (), {'preparing': lambda self, completed, total:
-                                   states.append((completed, total))})()
+    active_steps = set()
+    measurements = []
+    class Progress:
+        def preparing(self, completed, total, steps, measurement):
+            states.append((completed, total))
+            active_steps.update(steps)
+            if measurement:
+                measurements.append(measurement)
     _build(actual_session, monkeypatch, changes=changes, wanted=tuple(actual_session.engine.catalog),
-           progress=progress)
+           progress=Progress())
     assert states and len({total for completed, total in states}) == 1
     assert states == sorted(states)
     assert states[-1][0] == states[-1][1]
+    assert '消息分词' in active_steps
+    assert any(row['stepLabel'] == '消息分词' and row['totalUnits'] > 0 for row in measurements)
     def forbidden(*args, **kwargs):
         raise AssertionError('Sealed recipe output was recomputed')
     actual_session.engine.computations = {key: forbidden for key in actual_session.engine.catalog}

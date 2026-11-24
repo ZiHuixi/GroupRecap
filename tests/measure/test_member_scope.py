@@ -3,7 +3,7 @@ from app.ingest.identity import build_identity_index
 from app.ingest.qce import load_export
 from app.measure.analysis import AnalysisSession
 from app.declare.registry import ITEMS_BY_ID
-from app.view.addressing import addressed, members
+from app.view.reader import reader
 from tests._helpers import msg, user, text_element, at_element, reply_element, interact_element, write_export
 from tests.measure.test_lifecycle_facts import stamp
 
@@ -48,8 +48,8 @@ def test_dates_members_and_read_surfaces_share_selected_scope(tmp_path):
     checks = {row["cell"]["x"]["label"]: row["cell"].get("v") for row in snapshot["measures"]["group.profile"]["main"]["detail"]}
     assert checks["发言人数"] == 2
     assert len(session.preprocessing.identity.senders) == 4  # Raw identity diagnostics remain independent.
-    personal = members(snapshot)
-    assert {row["pid"] for row in personal["members"]} == {"10001", "10002"}
+    personal = reader(snapshot)
+    assert set(personal["outputs"]["msg.count::main"]["rows"]) == {"10001", "10002"}
 
 
 def test_event_only_participants_have_zero_speech_and_complete_personal_states(tmp_path):
@@ -78,4 +78,4 @@ def test_empty_selected_window_cannot_reintroduce_outside_members(tmp_path):
     assert snapshot["roster"] == []
     assert snapshot["group"]["scopeMessages"] == snapshot["group"]["analyzedMessages"] == 0
     assert snapshot["group"]["selectedDays"] == 3
-    assert not members(snapshot)["members"]
+    assert not reader(snapshot)["outputs"]["msg.count::main"]["rows"]

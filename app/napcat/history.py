@@ -10,11 +10,12 @@ import json
 import logging
 from pathlib import Path
 import random
+from statistics import median
 import threading
 import time
 import uuid
 
-from .client import AccountChanged, Client, ConnectionError, NativeError, page
+from .client import AccountChanged, BridgeBusy, Client, ConnectionError, LoginRequired, NativeError, page
 from .runtime import atomic_json
 from .locking import Lease
 from ..corpus import Corpus
@@ -22,6 +23,29 @@ from ..corpus.store import corpus_id, corpus_path
 
 TZ = timezone(timedelta(hours=8))
 ACTIVE = ('queued', 'running', 'waiting', 'verifying')
+BASE_PAGE = 1000
+MAX_PAGE = 2000
+BOUNDARY_PROBE_PAGE = 64
+QUERY_INTERVAL = 0.5
+PAGE_GROWTH_SAMPLES = 5
+LARGE_PAGE_SAMPLES = 3
+PAGE_PROBE_BASE_SECONDS = 12
+PAGE_PROBE_MAX_SECONDS = 18
+WEEK = 7 * 86400
+MAX_SEGMENT_SPAN = 4 * WEEK
+MERGED_PAGE_BUDGET = 24
+MERGED_QUERY_BUDGET_SECONDS = 150
+EDGE_CHECK_DIRECTIONS = (True, False)
+REUSE_AGE = 2 * 86400
+GAP_MIN = 32
+GAP_LIMIT = 128
+PROBE_LIMIT = 4
+GAP_PROBE_PAGE = 100
+GAP_MERGE_SECONDS = 15 * 60
+FORWARD_QUERY_LIMIT = 120
+FORWARD_TIME_LIMIT = 90
+GAP_QUERY_TIMEOUT = 20
+CAPTURE_MILESTONES = dict(fetch=0.0, coverage=0.90, forwards=0.93, index=0.97, snapshot=0.995)
 
 
 def date_range(start, end, now=None):
@@ -50,13 +74,33 @@ class History:
         self.db = self.corpus.db
         self.spec = json.loads(self.db.execute('SELECT spec FROM capture_tasks WHERE id=?',(job_id,)).fetchone()[0])
         self.message_count = self.count()
-        self.page_size = 1000
-        self.successes = 0
+        self.page_size = BASE_PAGE
+        self.page_limit = MAX_PAGE
+        self.full_page_seconds = []
+        self.large_page_seconds = []
+        self.base_page_seconds = None
+        self.allow_dense_merge = True
         self.last_query = 0.0
+        self.last_native_success = 0.0
         self.consecutive_failures = 0
+        self.last_progress = float('-inf')
+        self.metrics = dict(queries=0, nativeSeconds=0.0, saveSeconds=0.0)
+        self.capture_started = None
+        self.active_range = None
+        self.estimate_samples = []
+        try:
+            prior_state = json.loads((self.root / 'state.json').read_text(encoding='utf-8'))
+            self.estimate_samples = [
+                (float(row[0]), int(row[1])) for row in prior_state.get('estimateSamples', [])
+                if isinstance(row, list) and len(row) == 2 and row[0] > 0 and row[1] > 0
+            ][-12:]
+            self.capture_started = prior_state.get('captureStartedAt') or prior_state.get('captureProgress', {}).get('startedAt')
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+        self.page_time_bounds = None
 
     @classmethod
-    def create(cls, root, account, group, name, start, end):
+    def create(cls, root, account, group, name, start, end, *, refresh=False):
         if not str(group).isascii() or not str(group).isdigit() or int(group) <= 0:
             raise ValueError('无效的群号')
         start, end = date_range(start, end)
@@ -68,9 +112,11 @@ class History:
         with Corpus(corpus_path(root,ident),account=account,group=group,name=name) as corpus, corpus.db as db:
             spec = dict(account=str(account), group=str(group), name=str(name)[:200], start=start, end=end,
                         created=int(time.time()), corpusId=ident)
+            if refresh:
+                spec['refresh'] = True
             db.execute('INSERT INTO capture_tasks VALUES(?,?)', (job_id,json.dumps(spec, ensure_ascii=False)))
-            for first in range(start, end + 1, 7 * 86400):
-                db.execute('INSERT INTO segments(task_id,start,end) VALUES(?,?,?)', (job_id,first, min(first + 7 * 86400 - 1, end)))
+            for first in range(start, end + 1, WEEK):
+                db.execute('INSERT INTO segments(task_id,start,end) VALUES(?,?,?)', (job_id,first, min(first + WEEK - 1, end)))
         atomic_json(folder / 'state.json', dict(id=job_id, status='paused', messages=0, spec=spec,
                                              message='任务已保存，可以开始获取'))
         return job_id
@@ -86,58 +132,211 @@ class History:
         if self.cancel.wait(seconds):
             raise InterruptedError()
 
-    def check(self):
+    def check(self, *, idle=False):
         if self.cancel.is_set():
             raise InterruptedError()
-        account = self.client.status().get('account') or {}
+        status = self.client.status()
+        account = status.get('account') or {}
         if account.get('online') is False:
-            raise ConnectionError('QQ 已断线，等待重新登录后续传')
+            raise LoginRequired('QQ 已断线，请在 QQ 窗口登录或完成验证后续传')
         if str(account.get('uin') or '') != self.spec['account']:
             if account.get('uin') and account['uin'] != '0':
                 raise AccountChanged('登录账号已更换，此任务只能由原账号续传')
-            raise ConnectionError('QQ 已断线，等待重新登录后续传')
+            raise LoginRequired('QQ 尚未登录，请在 QQ 窗口登录后续传')
+        if idle and status.get('busy'):
+            raise BridgeBusy('上一条 NapCat 查询仍在执行，等待结束后续传')
 
-    def state(self, status, message='', **extra):
+    def state(self, status, message='', *, phase='fetch', phase_work=None, **extra):
         rows = [dict(r) for r in self.db.execute('SELECT * FROM segments WHERE task_id=? AND status!="split" ORDER BY start',(self.job_id,))]
         value = dict(id=self.job_id, spec=self.spec, status=status, message=message,
                      messages=self.message_count,
                      completedSegments=sum(r['status'] == 'complete' for r in rows), totalSegments=len(rows),
-                     segments=rows, updated=int(time.time()), **extra)
+                     segments=rows, updated=int(time.time()),
+                     estimateSamples=[list(sample) for sample in self.estimate_samples],
+                     captureStartedAt=self.capture_started,
+                     metrics={name: round(value, 3) for name, value in self.metrics.items()}, **extra)
+        if self.capture_started is not None and status in ('running', 'waiting', 'verifying'):
+            value['captureProgress'] = self.capture_progress(rows, status, phase=phase, phase_work=phase_work)
         atomic_json(self.root / 'state.json', value)
         now = time.monotonic()
         previous = getattr(self, '_logged_state', None)
         if previous != status or now - getattr(self, '_logged_at', 0) >= 10:
             from ..infra.log import get
             labels = {'running': '正在获取', 'waiting': '等待QQ连接或查询恢复', 'verifying': '补充并核验消息',
-                      'complete': '获取完成', 'complete_with_warnings': '获取完成（存在未展开内容）',
+                      'complete': '获取完成', 'complete_with_warnings': '获取完成（存在采集提示）',
                       'incomplete': '部分区间未完成，可继续', 'paused': '已暂停并保存断点', 'error': '获取失败，断点已保留'}
             get('history').info('聊天获取 %s · %s · %d 条 · 区间 %d/%d', self.job_id[:8],
                 labels.get(status, '处理中'), self.message_count, value['completedSegments'], len(rows))
             self._logged_state, self._logged_at = status, now
         return value
 
-    def request(self, op, **params):
+    @staticmethod
+    def _estimate_range(remaining_units, samples):
+        usable = sorted(seconds / units for seconds, units in samples if seconds > 0 and units > 0)
+        if not usable or remaining_units <= 0:
+            return None, None
+        middle = (usable[(len(usable) - 1) // 2] + usable[len(usable) // 2]) / 2
+        lower = usable[round((len(usable) - 1) * 0.25)]
+        upper = usable[round((len(usable) - 1) * 0.75)]
+        # A single observation needs a wider band because it cannot show variance.
+        if len(usable) == 1:
+            lower, upper = middle * 0.65, middle * 1.6
+        else:
+            lower, upper = min(lower, middle * 0.8), max(upper, middle * 1.25)
+        return round(remaining_units * middle), (round(remaining_units * lower), round(remaining_units * upper))
+
+    def capture_progress(self, rows, status, *, phase='fetch', phase_work=None):
+        total = self.spec['end'] - self.spec['start'] + 1
+        covered = sum(row['end'] - row['start'] + 1 for row in rows if row['status'] == 'complete')
+        progress = dict(startedAt=self.capture_started, coveredSeconds=covered, totalSeconds=total,
+                        activeRange=self.active_range if status == 'running' else None, remainingSeconds=None,
+                        remainingRange=None, estimateAt=None)
+        samples = list(self.estimate_samples)
+        partial = 0
+        observed = 0
+        if phase == 'fetch' and self.page_time_bounds and self.active_range:
+            newest, oldest, started = self.page_time_bounds
+            elapsed = time.monotonic() - started
+            observed = newest - oldest
+            minimum_span = min(12 * 3600, (self.active_range['end'] - self.active_range['start'] + 1) / 8)
+            if elapsed > 0 and observed >= minimum_span:
+                partial = observed
+                samples.append((elapsed, observed))
+        stages = tuple(CAPTURE_MILESTONES)
+        current = stages.index(phase)
+        fraction = CAPTURE_MILESTONES[phase]
+        if current + 1 < len(stages):
+            if phase == 'fetch':
+                work_fraction = (covered + observed) / total
+            elif phase_work and phase_work[1]:
+                work_fraction = phase_work[0] / phase_work[1]
+            else:
+                work_fraction = 0
+            fraction += (CAPTURE_MILESTONES[stages[current + 1]] - fraction) * min(1, work_fraction)
+        progress['overallFraction'] = fraction
+        progress['estimateSamples'] = len(samples)
+        if status == 'waiting':
+            return progress
+        remaining_dates = max(0, total - covered - partial) if phase == 'fetch' else 0
+        fetch_seconds, fetch_spread = (0, (0, 0))
+        if remaining_dates:
+            fetch_seconds, fetch_spread = self._estimate_range(remaining_dates, samples)
+            if fetch_spread is None:
+                return progress
+        messages = self.message_count
+        if remaining_dates and covered + partial:
+            messages = max(messages, round(messages * total / (covered + partial)))
+        middle, lower, upper = self._finishing_estimate(phase, messages, phase_work)
+        progress.update(remainingSeconds=max(1, round(fetch_seconds + middle)), estimateAt=int(time.time()),
+                        remainingRange=dict(minSeconds=max(1, round(fetch_spread[0] + lower)),
+                                            maxSeconds=max(1, round(fetch_spread[1] + upper))))
+        return progress
+
+    def _finishing_estimate(self, phase, messages, work):
+        # Local costs are in seconds per message. Start with broad ranges
+        # around the capacity replay and replace the index rate as batches finish.
+        coverage = (messages * .000004, messages * .000002, messages * .000020)
+        gap_budget = PROBE_LIMIT * GAP_QUERY_TIMEOUT
+        if phase == 'coverage' and work:
+            completed, total, _ = work
+            gap_budget = max(0, total - completed) * GAP_QUERY_TIMEOUT
+            coverage = (0, 0, 0)  # The initial scan is complete.
+        coverage = (coverage[0] + gap_budget * .25, coverage[1], coverage[2] + gap_budget)
+
+        forwards = (FORWARD_TIME_LIMIT * .5, 0, FORWARD_TIME_LIMIT)
+        if phase == 'forwards' and work:
+            completed, total, elapsed = work
+            budget = max(0, FORWARD_TIME_LIMIT - elapsed)
+            if completed >= total:
+                forwards = (0, 0, 0)
+            elif elapsed > 0 and (completed >= 3 or (completed and elapsed >= 10)):
+                middle, (lower, upper) = self._estimate_range(total - completed, [(elapsed, completed)])
+                forwards = min(middle, budget), min(lower, budget), min(upper, budget)
+            else:
+                forwards = (budget * .5, 0, budget)
+
+        index = (messages * .00030, messages * .00015, messages * .00120)
+        if phase == 'index' and work:
+            completed, total, elapsed = work
+            remaining = max(0, total - completed)
+            if completed and remaining and elapsed > 0:
+                middle, (lower, upper) = self._estimate_range(remaining, [(elapsed, completed)])
+                index = middle, lower, upper
+            else:
+                index = (remaining * .00030, remaining * .00015, remaining * .00120)
+        snapshot = (1 + messages * .000020, messages * .000010, 3 + messages * .000080)
+        stages = dict(fetch=(0, 0, 0), coverage=coverage, forwards=forwards, index=index, snapshot=snapshot)
+        remaining = list(stages.values())[list(stages).index(phase):]
+        return tuple(sum(times) for times in zip(*remaining))
+
+    def adapt_page_size(self, count, received, elapsed, exhausted):
+        if count > BASE_PAGE:
+            too_slow = elapsed > PAGE_PROBE_MAX_SECONDS
+            capped = not exhausted and received == BASE_PAGE
+            if too_slow or capped:
+                self.page_size = self.page_limit = BASE_PAGE
+                return
+            if received >= count and self.base_page_seconds is not None:
+                self.large_page_seconds.append(max(QUERY_INTERVAL, elapsed))
+                self.large_page_seconds = self.large_page_seconds[-LARGE_PAGE_SAMPLES:]
+                if (len(self.large_page_seconds) == LARGE_PAGE_SAMPLES
+                        and median(self.large_page_seconds) / count > self.base_page_seconds / BASE_PAGE):
+                    self.page_size = self.page_limit = BASE_PAGE
+            return
+        ceiling = PAGE_PROBE_BASE_SECONDS if count == BASE_PAGE else 2
+        if received < count or elapsed > ceiling or count >= self.page_limit:
+            self.full_page_seconds.clear()
+            return
+        self.full_page_seconds.append(max(QUERY_INTERVAL, elapsed))
+        if len(self.full_page_seconds) < PAGE_GROWTH_SAMPLES:
+            return
+        if count == BASE_PAGE:
+            typical = median(self.full_page_seconds)
+            if max(self.full_page_seconds) > 2 * typical:
+                self.full_page_seconds.pop(0)
+                return
+            self.base_page_seconds = typical
+            self.large_page_seconds.clear()
+            self.metrics['largePageProbes'] = self.metrics.get('largePageProbes', 0) + 1
+        target = BASE_PAGE if count < BASE_PAGE else self.page_limit
+        self.page_size = min(target, count * 2)
+        self.full_page_seconds.clear()
+
+    def request(self, op, *, attempts=5, phase=None, **params):
         fixed_count = params.pop('count', None)
-        for attempt in range(5):
-            self.check()
-            self.wait(max(0.0, 0.5 - (time.monotonic() - self.last_query)))
+        phase = phase or op
+        queries_key, seconds_key = phase + 'Queries', phase + 'NativeSeconds'
+        for attempt in range(attempts):
+            self.check(idle=True)
+            self.wait(max(0.0, QUERY_INTERVAL - (time.monotonic() - self.last_query)))
             try:
                 self.last_query = time.monotonic()
-                messages, exhausted = page(self.client.query(op, self.spec['account'], group=self.spec['group'],
-                                                           count=fixed_count or self.page_size, **params))
+                count = fixed_count or self.page_size
+                self.metrics['queries'] += 1
+                self.metrics[queries_key] = self.metrics.get(queries_key, 0) + 1
+                try:
+                    messages, exhausted = page(self.client.query(op, self.spec['account'], group=self.spec['group'],
+                                                                 count=count, **params))
+                finally:
+                    elapsed = time.monotonic() - self.last_query
+                    self.metrics['nativeSeconds'] += elapsed
+                    self.metrics[seconds_key] = self.metrics.get(seconds_key, 0.0) + elapsed
+                self.last_native_success = time.monotonic()
                 self.consecutive_failures = 0
-                self.successes += 1
-                if self.successes >= 5:
-                    self.page_size = min(1000, self.page_size * 2)
-                    self.successes = 0
+                if op == 'history' and fixed_count is None:
+                    self.adapt_page_size(count, len(messages), elapsed, exhausted)
                 return messages, exhausted
             except NativeError:
+                self.metrics['nativeFailures'] = self.metrics.get('nativeFailures', 0) + 1
                 self.consecutive_failures += 1
                 if self.consecutive_failures >= 10:
                     raise AccountChanged('QQ 持续查询失败，已暂停并保留断点；请等待服务恢复后续传') from None
-                self.successes = 0
-                self.page_size = max(100, self.page_size // 2)
-                if attempt == 4:
+                self.full_page_seconds.clear()
+                if fixed_count is None:
+                    if self.page_size > BASE_PAGE:
+                        self.page_limit = BASE_PAGE
+                    self.page_size = max(100, self.page_size // 2)
+                if attempt + 1 == attempts:
                     raise
                 self.state('waiting', '查询未完成，缩小页面并冷却重试')
                 self.wait(min(60, 3 * 2 ** attempt) * random.uniform(0.9, 1.1))
@@ -161,72 +360,154 @@ class History:
                 raise AccountChanged('消息会话、标识、时间或游标不符合任务，已停止且保留原断点') from None
         return result
 
-    def save(self, row, records, cursor):
+    def save(self, row, records, cursor=None):
+        started = time.monotonic()
         try:
-            self.corpus.ingest((r[3] for r in records), checkpoint=(self.job_id,row['id'],cursor))
+            checkpoint = (self.job_id, row['id'], cursor) if cursor is not None else None
+            self.message_count += self.corpus.ingest(
+                (r[3] for r in records), checkpoint=checkpoint, count_inserted=True)
         except ValueError as error:
             raise AccountChanged(str(error)) from None
-        self.message_count = self.count()
-        self.state('running', '已保存本批消息与断点')
+        finally:
+            self.metrics['saveSeconds'] += time.monotonic() - started
+        if cursor is not None and started - self.last_progress >= 2:
+            self.state('running', '正在从 QQ 读取并保存聊天记录')
+            self.last_progress = started
 
     def boundary(self, row, cursor):
         seen = {r[0] for r in self.db.execute('SELECT id FROM messages WHERE seq=?', (cursor,))}
-        for _ in range(100):
+        for probe in range(100):
             oldest = self.db.execute('SELECT id FROM messages WHERE seq=? ORDER BY ts,LENGTH(id),id LIMIT 1', (cursor,)).fetchone()
             if not oldest:
                 raise NativeError('分页边界缺少消息 ID')
-            messages, exhausted = self.request('historyById', message=oldest[0])
+            page_limit = {'count': BOUNDARY_PROBE_PAGE} if probe == 0 and self.page_size > BOUNDARY_PROBE_PAGE else {}
+            messages, exhausted = self.request('historyById', message=oldest[0], **page_limit)
             records = self.validate(messages, cursor=cursor)
             same = [r for r in records if r[1] == cursor and row['start'] <= r[2] <= row['end']]
+            older = [r for r in records if r[1] < cursor]
             added = {r[0] for r in same} - seen
-            self.save(row, same, cursor)
+            if same:
+                self.save(row, same, cursor)
             seen.update(added)
-            if exhausted or not messages or any(r[1] < cursor for r in records):
-                return
+            if older:
+                # The unfiltered ID lookup can establish that the next older
+                # records are already outside the requested dates. An ascending
+                # filtered check still needs to corroborate the boundary.
+                return any(r[0] == oldest[0] for r in same) and all(r[2] < row['start'] for r in older)
+            if exhausted or not messages:
+                return False
             if not added:
+                if page_limit and len(messages) >= BOUNDARY_PROBE_PAGE:
+                    continue
                 if len(messages) == 1 and str(messages[0]['msgId']) == oldest[0]:
-                    return
+                    return False
                 raise NativeError('同序号消息游标没有前进，保留断点而不跳过边界')
         raise NativeError('同序号消息超过补读页数预算')
 
-    def verify_edges(self, row):
-        for ascending in (True, False):
-            messages, _ = self.request('history', start=row['start'], end=row['end'], cursor='0', ascending=ascending, count=10)
-            for ident, seq, stamp, _ in self.validate(messages, row):
-                saved = self.db.execute('SELECT seq,ts FROM messages WHERE id=?', (ident,)).fetchone()
-                if not saved or tuple(saved) != (seq, stamp):
-                    raise NativeError('分段首尾回查发现缺失，将保留已取消息并重试')
+    def read_edge(self, row, ascending):
+        messages, _ = self.request('history', phase='edgeCheck', start=row['start'], end=row['end'],
+                                   cursor='0', ascending=ascending, count=10)
+        return self.validate(messages, row)
+
+    def edge_matches(self, records):
+        for ident, seq, stamp, _ in records:
+            saved = self.db.execute('SELECT seq,ts FROM messages WHERE id=?', (ident,)).fetchone()
+            if not saved or tuple(saved) != (seq, stamp):
+                return False
+        return True
+
+    def confirm_oldest_edge(self, row, boundary):
+        records = self.read_edge(row, ascending=True)
+        if records and min(record[1] for record in records) == boundary and self.edge_matches(records):
+            return records
+        return None
+
+    def verify_edges(self, row, *, oldest_edge=None):
+        matched = 0
+        for ascending in EDGE_CHECK_DIRECTIONS:
+            records = oldest_edge if ascending and oldest_edge is not None else self.read_edge(row, ascending)
+            if not self.edge_matches(records):
+                raise NativeError('分段首尾回查发现缺失，将保留已取消息并重试')
+            matched += bool(records)
+        return matched
 
     def fetch_segment(self, row):
+        started = time.monotonic()
         cursor = row['cursor']
         empty = 0
+        checked_boundary = None
+        tried_oldest_edge = False
+        checked_short_page = False
+        saw_full_page = False
+        oldest_edge = None
         for _ in range(100000):
+            page_capacity = self.page_size
             messages, exhausted = self.request('history', start=row['start'], end=row['end'], cursor=str(cursor))
             records = self.validate(messages, row, cursor)
             if not records:
+                if exhausted and cursor:
+                    # A terminal result can close a range after a saved page.
+                    # A range with no saved page still needs the empty retry.
+                    break
                 empty += 1
                 if empty < 2:
+                    if checked_boundary is not None and not tried_oldest_edge:
+                        # After walking the inclusive cursor by ID, an independent
+                        # ascending sample can confirm the empty older page.
+                        oldest_edge = self.confirm_oldest_edge(row, checked_boundary)
+                        if oldest_edge is not None:
+                            break
                     self.wait(2)
                     continue
                 break
             empty = 0
+            checked_boundary = None
+            tried_oldest_edge = False
             next_cursor = min(r[1] for r in records)
+            oldest = min(r[2] for r in records)
+            newest = max(r[2] for r in records)
+            if not exhausted and not row['pages'] and self.active_range is not None:
+                if self.page_time_bounds is None:
+                    self.page_time_bounds = newest, oldest, started
+                else:
+                    previous_newest, previous_oldest, started = self.page_time_bounds
+                    self.page_time_bounds = previous_newest, min(oldest, previous_oldest), started
             self.save(row, records, next_cursor)
             if exhausted:
                 break
+            window = row['end'] - row['start'] + 1
+            page_capacity = min(page_capacity, self.page_size)
+            short_first = not cursor and len(records) * 2 < page_capacity and newest - oldest >= window // 2
+            short_tail = saw_full_page and 0 < next_cursor < cursor and len(records) < page_capacity
+            saw_full_page = saw_full_page or len(records) >= page_capacity
+            if (not checked_short_page and next_cursor > 1 and (short_first or short_tail)
+                    and oldest - row['start'] <= min(3600, window // 8)):
+                # Verify a likely final page before querying its inclusive cursor again.
+                checked_short_page = True
+                edge = self.confirm_oldest_edge(row, next_cursor)
+                if edge is not None and self.boundary(row, next_cursor):
+                    oldest_edge = edge
+                    break
             if cursor and next_cursor == cursor:
-                self.boundary(row, cursor)
+                older_before_start = self.boundary(row, cursor)
+                checked_boundary = cursor
                 next_cursor = cursor - 1
                 with self.db:
                     self.db.execute('UPDATE segments SET cursor=? WHERE id=?', (next_cursor, row['id']))
                 if next_cursor <= 0:
                     break
+                if older_before_start:
+                    tried_oldest_edge = True
+                    oldest_edge = self.confirm_oldest_edge(row, checked_boundary)
+                    if oldest_edge is not None:
+                        break
             cursor = next_cursor
         else:
             raise NativeError('分页达到预算，保留断点')
-        self.verify_edges(row)
+        edges = self.verify_edges(row, oldest_edge=oldest_edge)
         with self.db:
             self.db.execute('UPDATE segments SET status="complete",error="" WHERE id=?', (row['id'],))
+            self.db.execute('INSERT INTO capture_checks(segment_id,edges) VALUES(?,?)', (row['id'], edges))
 
     def split(self, row):
         if row['end'] - row['start'] + 1 < 7200 or self.db.execute('SELECT COUNT(*) FROM segments WHERE task_id=?',(self.job_id,)).fetchone()[0] >= 8191:
@@ -237,19 +518,26 @@ class History:
             self.db.executemany('INSERT INTO segments(task_id,start,end) VALUES(?,?,?)', [(self.job_id,row['start'], middle), (self.job_id,middle + 1, row['end'])])
         return True
 
-    def coalesce_sparse(self, completed):
-        """Amortize empty-range verification, without changing page limits/rate.
+    def coalesce_pending(self, completed, *, history_seconds=None):
+        """Share edge checks across adjoining, untouched ranges.
 
-        Only untouched adjacent future segments qualify. A failed combined
-        segment follows the existing split/retry path; committed cursors and
-        completed segments are never rewritten.
+        Dense ranges use a page and time budget learned from an uninterrupted
+        capture; sparse ranges keep the existing 28-day limit. A failed merged
+        range still follows the normal split/retry path.
         """
-        if completed['pages'] > 4 or self.page_size < 1000:
+        if self.page_size < BASE_PAGE:
             return
-        count = self.db.execute('SELECT COUNT(*) FROM messages WHERE ts BETWEEN ? AND ?',
-                                (completed['start'], completed['end'])).fetchone()[0]
-        if count > 250:
-            return
+        sparse = completed['pages'] <= 4 and not self.db.execute(
+            'SELECT 1 FROM messages WHERE ts BETWEEN ? AND ? LIMIT 1 OFFSET 250',
+            (completed['start'], completed['end'])).fetchone()
+        max_span = MAX_SEGMENT_SPAN
+        if not sparse:
+            span = completed['end'] - completed['start'] + 1
+            if not self.allow_dense_merge or history_seconds is None or span < WEEK or not completed['pages']:
+                return
+            page_cost = max(completed['pages'] * QUERY_INTERVAL, history_seconds)
+            max_span = min(max_span, span * min(MERGED_PAGE_BUDGET / completed['pages'],
+                                                 MERGED_QUERY_BUDGET_SECONDS / page_cost))
         rows = self.db.execute('SELECT * FROM segments WHERE task_id=? AND status!="split" AND start>? ORDER BY start LIMIT 4',
                                (self.job_id,completed['end'])).fetchall()
         if len(rows) < 2 or rows[0]['start'] != completed['end'] + 1:
@@ -257,7 +545,7 @@ class History:
         selected = []
         for row in rows:
             if (row['status'] != 'pending' or row['cursor'] or row['pages'] or row['error']
-                    or row['end'] - rows[0]['start'] + 1 > 28 * 86400
+                    or row['end'] - rows[0]['start'] + 1 > max_span
                     or selected and selected[-1]['end'] + 1 != row['start']):
                 break
             selected.append(row)
@@ -266,10 +554,181 @@ class History:
         with self.db:
             self.db.executemany('UPDATE segments SET status="split" WHERE id=?', [(r['id'],) for r in selected])
             self.db.execute('INSERT INTO segments(task_id,start,end) VALUES(?,?,?)', (self.job_id,selected[0]['start'], selected[-1]['end']))
+        if not sparse:
+            self.metrics['denseSegmentsCombined'] = self.metrics.get('denseSegmentsCombined', 0) + len(selected) - 1
+
+    def reuse_coverage(self):
+        """Reuse archived intervals from another task for this account and group."""
+        oldest_fresh_second = int(time.time()) - REUSE_AGE
+        coverage = []
+        for start, end in self.db.execute('''SELECT s.start,s.end FROM segments s
+            JOIN capture_checks c ON c.segment_id=s.id WHERE c.reusable=1 AND s.task_id!=?
+            AND s.start<=? AND s.end>=? ORDER BY s.start,s.end''',
+            (self.job_id, min(self.spec['end'], oldest_fresh_second-1), self.spec['start'])):
+            end = min(end, oldest_fresh_second-1)
+            if coverage and start <= coverage[-1][1]+1:
+                coverage[-1] = coverage[-1][0], max(end, coverage[-1][1])
+            else:
+                coverage.append((start,end))
+        if not coverage:
+            return
+        pending = self.db.execute('''SELECT id,start,end FROM segments WHERE task_id=? AND
+            status='pending' AND cursor=0 AND pages=0 AND error='' ORDER BY start''', (self.job_id,)).fetchall()
+        index = 0
+        with self.db:
+            for segment_id, start, end in pending:
+                while index < len(coverage) and coverage[index][1] < start:
+                    index += 1
+                if index == len(coverage):
+                    break
+                if coverage[index][0] > end:
+                    continue
+                reused = False
+                for left, right in coverage[index:]:
+                    if left > end:
+                        break
+                    covered_start, covered_end = max(left,start), min(right,end)
+                    if not self.db.execute('SELECT 1 FROM messages WHERE ts BETWEEN ? AND ? LIMIT 1',
+                                           (covered_start,covered_end)).fetchone():
+                        continue
+                    if not reused:
+                        self.db.execute('UPDATE segments SET status="split" WHERE id=?', (segment_id,))
+                        reused = True
+                    if start < covered_start:
+                        self.db.execute('INSERT INTO segments(task_id,start,end) VALUES(?,?,?)',
+                                        (self.job_id,start,covered_start-1))
+                    covered = self.db.execute('INSERT INTO segments(task_id,start,end,status) VALUES(?,?,?,"complete")',
+                                              (self.job_id,covered_start,covered_end)).lastrowid
+                    self.db.execute('INSERT INTO capture_checks(segment_id,reused) VALUES(?,1)', (covered,))
+                    start = covered_end+1
+                    if start > end:
+                        break
+                if reused and start <= end:
+                    self.db.execute('INSERT INTO segments(task_id,start,end) VALUES(?,?,?)', (self.job_id,start,end))
+
+    def gaps(self, *, sequence_bounds=None):
+        source = 'messages'
+        scope = ''
+        parameters = [self.spec['start'], self.spec['end']]
+        if sequence_bounds is not None:
+            source = 'messages INDEXED BY seqs'
+            scope = 'AND seq BETWEEN ? AND ?'
+            parameters.extend(sequence_bounds)
+        return self.db.execute(f'''WITH ordered AS (
+            SELECT seq,ts,LAG(seq) OVER sequence AS prev_seq,LAG(ts) OVER sequence AS prev_ts
+            FROM {source} WHERE ts BETWEEN ? AND ? {scope}
+            WINDOW sequence AS (ORDER BY seq,ts))
+            SELECT prev_seq,seq,MIN(prev_ts,ts) AS start,MAX(prev_ts,ts) AS end
+            FROM ordered WHERE seq-prev_seq>? OR (seq-prev_seq>1 AND EXISTS(
+                SELECT 1 FROM capture_probes p WHERE p.task_id=? AND p.before_seq<=ordered.prev_seq
+                AND p.after_seq>=ordered.seq)) LIMIT ?''',
+            (*parameters,GAP_MIN,self.job_id,GAP_LIMIT+1)).fetchall()
+
+    def refresh_repaired_gaps(self, gaps, checked):
+        if len(gaps) > GAP_LIMIT:
+            return self.gaps()
+        low, high = min(left for left, _ in checked), max(right for _, right in checked)
+        unchanged = [g for g in gaps if g['prev_seq'] < low or g['seq'] > high]
+        repaired = self.gaps(sequence_bounds=(low, high))
+        return sorted([*unchanged, *repaired], key=lambda g: g['prev_seq'])[:GAP_LIMIT+1]
+
+    @staticmethod
+    def gap_probe_batch(gaps, attempted):
+        candidates = [g for g in gaps if (g['prev_seq'], g['seq']) not in attempted
+                      and g['end'] - g['start'] <= 86400]
+        if not candidates:
+            return [], None
+        candidates.sort(key=lambda g: g['prev_seq'])
+        first = candidates[0]
+        selected = [first]
+        window = dict(start=first['start'], end=first['end'])
+        max_span = max(GAP_MERGE_SECONDS, window['end'] - window['start'])
+        for gap in candidates[1:]:
+            if gap['seq'] - first['prev_seq'] + 1 > GAP_PROBE_PAGE:
+                break
+            start, end = min(window['start'], gap['start']), max(window['end'], gap['end'])
+            if end - start <= max_span:
+                selected.append(gap)
+                window.update(start=start, end=end)
+        return selected, window
+
+    def check_coverage(self):
+        self.state('verifying', '正在核验采集覆盖范围', phase='coverage')
+        gaps = self.gaps()
+        probes = self.db.execute('''SELECT p.before_seq,p.after_seq,s.task_id IS NULL AS charged
+            FROM capture_probes p LEFT JOIN capture_shared_probes s USING(task_id,before_seq,after_seq)
+            WHERE p.task_id=?''', (self.job_id,)).fetchall()
+        attempted = {(row['before_seq'], row['after_seq']) for row in probes}
+        spent = sum(row['charged'] for row in probes)
+        # Probe only short time windows and keep the budget across restarts.
+        while spent < PROBE_LIMIT:
+            batch, window = self.gap_probe_batch(gaps, attempted)
+            if not batch:
+                break
+            self.state('verifying', '正在补查疑似消息缺口', phase='coverage', phase_work=(spent, PROBE_LIMIT, 0))
+            before, after, _, _ = batch[-1]
+            try:
+                self.check(idle=True)
+            except LoginRequired:
+                raise
+            except ConnectionError:
+                break
+            with self.db:
+                self.db.execute('INSERT INTO capture_probes VALUES(?,?,?)', (self.job_id,before,after))
+            attempted.add((before,after))
+            spent += 1
+            try:
+                messages, _ = self.request('history', attempts=1, phase='gapCheck', **window,
+                                           cursor=str(after), count=GAP_PROBE_PAGE, request_timeout=GAP_QUERY_TIMEOUT)
+            except LoginRequired:
+                raise
+            except ConnectionError:
+                break
+            except NativeError:
+                continue
+            facts = self.validate(messages, window, after)
+            sequences = {r[1] for r in facts}
+            # A short or capped page may not reach the older gaps. Leave those
+            # eligible for a separate query unless both anchors were returned.
+            shared = [(g['prev_seq'], g['seq']) for g in batch[:-1]
+                      if g['prev_seq'] in sequences and g['seq'] in sequences]
+            checked = [*shared, (before, after)]
+            if shared:
+                with self.db:
+                    additions = [(self.job_id, left, right) for left, right in shared]
+                    self.db.executemany('INSERT INTO capture_probes VALUES(?,?,?)', additions)
+                    self.db.executemany('INSERT INTO capture_shared_probes VALUES(?,?,?)', additions)
+                attempted.update(shared)
+            records = [r for r in facts if any(left < r[1] < right for left, right in checked)]
+            if records:
+                self.save(window, records)
+                gaps = self.refresh_repaired_gaps(gaps, checked)
+        with self.db:
+            self.db.execute('''UPDATE capture_checks SET reusable=1 WHERE edges=2 AND segment_id IN
+                (SELECT id FROM segments WHERE task_id=? AND status='complete' AND pages>0)''', (self.job_id,))
+            # A gap between two segments can invalidate both. If the diagnostic
+            # limit is exceeded, keep the whole requested interval out of reuse.
+            windows = [(g['start'], g['end']) for g in gaps]
+            if len(gaps) > GAP_LIMIT:
+                windows = [(self.spec['start'],self.spec['end'])]
+            self.db.executemany('''UPDATE capture_checks SET reusable=0 WHERE reusable=1 AND segment_id IN
+                (SELECT id FROM segments WHERE end>=? AND start<=?)''', windows)
+        counts = self.db.execute('''SELECT COALESCE(SUM(c.reused),0),
+            COALESCE(SUM(c.edges<2 AND c.reused=0),0) FROM segments s
+            JOIN capture_checks c ON c.segment_id=s.id WHERE s.task_id=? AND s.status='complete' ''',
+            (self.job_id,)).fetchone()
+        return dict(reusedSegments=counts[0], unconfirmedEdges=counts[1], suspectedGaps=len(gaps),
+                    gapCountCapped=len(gaps)>GAP_LIMIT,
+                    samples=[dict(start=g['start'],end=g['end'],span=g['seq']-g['prev_seq']-1) for g in gaps[:10]])
 
     def run(self):
-        self.state('running', '正在读取历史记录')
         try:
+            started = time.monotonic()
+            if self.capture_started is None:
+                self.capture_started = int(time.time())
+            self.state('running', '正在核对本机保存的聊天记录')
+            if not self.spec.get('refresh'):
+                self.reuse_coverage()
             for pass_index in range(3):
                 attempted = set()
                 while True:
@@ -278,29 +737,65 @@ class History:
                     if row is None:
                         break
                     attempted.add(row['id'])
-                    recovery_deadline = time.monotonic() + 600
+                    recovery_started = None
+                    segment_started = time.monotonic()
+                    prior_history = self.metrics.get('historyNativeSeconds', 0)
+                    prior_failures = self.metrics.get('nativeFailures', 0)
                     while True:
                         try:
+                            self.active_range = dict(start=row['start'], end=row['end'])
+                            self.page_time_bounds = None
+                            self.state('running', '正在从 QQ 读取并保存聊天记录')
                             self.fetch_segment(row)
+                            self.page_time_bounds = None
+                            history_seconds = None
+                            failures = self.metrics.get('nativeFailures', 0) - prior_failures
+                            if failures and row['end'] - row['start'] + 1 > WEEK:
+                                self.allow_dense_merge = False
+                            if not row['cursor'] and not row['pages'] and recovery_started is None:
+                                sample = (time.monotonic() - segment_started, row['end'] - row['start'] + 1)
+                                if sample[0] > 0:
+                                    self.estimate_samples = (self.estimate_samples + [sample])[-12:]
+                                    self.state('running', '已更新采集速度估算')
+                                if not failures:
+                                    history_seconds = self.metrics.get('historyNativeSeconds', 0) - prior_history
                             completed = self.db.execute('SELECT * FROM segments WHERE id=?', (row['id'],)).fetchone()
-                            self.coalesce_sparse(completed)
+                            self.coalesce_pending(completed, history_seconds=history_seconds)
                             break
-                        except ConnectionError:
-                            if time.monotonic() >= recovery_deadline:
+                        except LoginRequired:
+                            raise
+                        except ConnectionError as error:
+                            self.full_page_seconds.clear()
+                            if self.page_size > BASE_PAGE:
+                                self.page_size = self.page_limit = BASE_PAGE
+                            if row['end'] - row['start'] + 1 > WEEK:
+                                self.allow_dense_merge = False
+                            now = time.monotonic()
+                            if recovery_started is None or self.last_native_success > recovery_started:
+                                recovery_started = now
+                            if now >= recovery_started + 600:
                                 raise
-                            self.state('waiting', 'QQ 断线或旧查询未结束，等待恢复；可随时暂停')
-                            self.wait(5)
+                            self.state('waiting', str(error))
+                            self.wait(2 if isinstance(error, BridgeBusy) else 5)
                             # Read the most recently committed cursor, not the initial row.
                             row = self.db.execute('SELECT * FROM segments WHERE id=?', (row['id'],)).fetchone()
                         except NativeError as error:
+                            if row['end'] - row['start'] + 1 > WEEK:
+                                self.allow_dense_merge = False
                             with self.db:
                                 self.db.execute('UPDATE segments SET status="failed",error=? WHERE id=?', (str(error), row['id']))
                             self.split(row)
                             break
                 remaining = self.db.execute('SELECT COUNT(*) FROM segments WHERE task_id=? AND status NOT IN ("complete","split")',(self.job_id,)).fetchone()[0]
                 if not remaining:
+                    self.metrics['fetchSeconds'] = time.monotonic() - started
+                    started = time.monotonic()
+                    coverage = self.check_coverage()
+                    self.metrics['checksSeconds'] = time.monotonic() - started
+                    started = time.monotonic()
                     self.enrich()
-                    return self.publish()
+                    self.metrics['enrichSeconds'] = time.monotonic() - started
+                    return self.publish(coverage)
                 if pass_index < 2:
                     self.state('waiting', '部分区间未完成，冷却后继续')
                     self.wait(30)
@@ -315,9 +810,14 @@ class History:
 
     def enrich(self):
         """Expand forwards without flattening them into the group's message count."""
-        self.state('verifying', '正在补充合并转发；原消息和抓取断点已保存')
+        queries = 0
+        deadline = time.monotonic() + FORWARD_TIME_LIMIT
         cache = {}
+        def has_budget():
+            return queries < FORWARD_QUERY_LIMIT and time.monotonic() < deadline
+
         def expand(raw, depth, seen, budget, outer):
+            nonlocal queries
             additions = {}
             failures = 0
             for element in raw.get('elements') or []:
@@ -341,9 +841,14 @@ class History:
                     if key not in cache:
                         inner = raw.get('records')
                         if not isinstance(inner, list) or not inner:
+                            if not has_budget():
+                                failures += 1
+                                continue
                             # Native API addresses the outermost *message ID*,
                             # not the card's resId; nested cards retain this root.
-                            inner, _ = self.request('forwards', root=outer, message=str(raw['msgId']))
+                            queries += 1
+                            inner, _ = self.request('forwards', attempts=1, root=outer, message=str(raw['msgId']),
+                                                    request_timeout=min(20, max(1, deadline-time.monotonic())))
                         if not inner or len(inner) > budget[0]:
                             raise NativeError('合并转发为空或超过展开预算')
                         cache[key] = inner
@@ -359,18 +864,52 @@ class History:
             if additions:
                 raw = dict(raw, _groupreportForwards=additions)
             return raw, failures
+        # Read untouched forwards before retrying previously failed ones.
+        # Each pass has a separate cursor so an unavailable early card cannot
+        # block later messages across multiple resumptions.
+        bounds = self.spec['start'], self.spec['end']
+        candidates = """FROM message_versions v CROSS JOIN messages m ON m.mid=v.mid
+            WHERE v.valid_to IS NULL AND v.forward_failures<>0 AND m.ts BETWEEN ? AND ?"""
+        unopened, retryable = self.db.execute(f"""SELECT COUNT(CASE WHEN v.forward_failures<0 THEN 1 END),
+            COUNT(CASE WHEN v.forward_failures>0 THEN 1 END) {candidates}""", bounds).fetchone()
+        pending = unopened > 0
+        total = unopened if pending else retryable
+        completed = 0
+        last_update = 0.0
+        started = time.monotonic()
+
+        def report():
+            elapsed = time.monotonic() - started
+            self.state('verifying', f'正在补充合并转发 · {completed:,} / {total:,}',
+                       phase='forwards', phase_work=(completed, total, elapsed))
+
+        if total:
+            report()
+            last_update = time.monotonic()
         after = 0
-        while True:
-            rows = self.db.execute('''SELECT v.mid,m.id,v.raw_id FROM message_versions v
-                CROSS JOIN messages m ON m.mid=v.mid
-                WHERE v.mid>? AND v.valid_to IS NULL AND v.forward_failures<>0
-                AND m.ts BETWEEN ? AND ? ORDER BY v.mid LIMIT 128''',
-                (after,self.spec['start'],self.spec['end'])).fetchall()
+        while has_budget():
+            rows = self.db.execute(f"""SELECT v.mid,m.id,v.raw_id {candidates}
+                AND v.mid>? AND (v.forward_failures<0)=? ORDER BY v.mid LIMIT 128""",
+                (*bounds, after, pending)).fetchall()
             if not rows:
                 break
             for entry in rows:
+                if not has_budget():
+                    break
                 after = entry['mid']
-                self.enrich_one(entry,cache,expand)
+                try:
+                    self.enrich_one(entry,cache,expand)
+                except LoginRequired:
+                    raise
+                except ConnectionError:
+                    self.metrics['forwardQueries'] = queries
+                    return
+                completed += 1
+                self.metrics['forwardQueries'] = queries
+                if time.monotonic() - last_update >= 2 or completed == total:
+                    report()
+                    last_update = time.monotonic()
+        self.metrics['forwardQueries'] = queries
 
     def enrich_one(self, entry, cache, expand):
         if self.cancel.is_set():
@@ -386,25 +925,57 @@ class History:
         enriched, failures = expand(raw, 0, set(), [10000], str(raw['msgId']))
         self.corpus.ingest([enriched],forward_failures=failures)
 
-    def publish(self):
+    def publish(self, coverage):
         self.check()
-        self.state('verifying','正在建立可查询的消息版本与引用索引')
-        _, diagnostics = self.corpus.project(should_stop=self.cancel.is_set)
+        started = time.monotonic()
+        last_progress = started
+        initialized = self.db.execute("SELECT 1 FROM corpus_meta WHERE key='projection_initialized'").fetchone()
+        total_projection = (self.db.execute('SELECT COUNT(*) FROM projection_pending').fetchone()[0]
+                            if initialized else self.db.execute('SELECT COUNT(*) FROM messages').fetchone()[0])
+        self.state('verifying', '正在建立消息索引', phase='index', phase_work=(0, total_projection, 0))
+
+        def projection_progress(completed):
+            nonlocal last_progress
+            now = time.monotonic()
+            if now - last_progress >= 3 or completed >= total_projection:
+                elapsed = now - started
+                self.metrics['projectionSeconds'] = elapsed
+                self.state('verifying', f'正在建立消息索引 · {completed:,} / {total_projection:,}',
+                           phase='index', phase_work=(completed, total_projection, elapsed))
+                last_progress = now
+
+        _, diagnostics = self.corpus.project(should_stop=self.cancel.is_set, progress=projection_progress,
+                                              batch_size=2048)
+        self.metrics['projectionSeconds'] = time.monotonic() - started
         self.check()
+        self.state('verifying', '正在保存聊天记录快照', phase='snapshot')
+        started = time.monotonic()
         dataset = self.corpus.freeze(self.spec['start']*1000,self.spec['end']*1000+999,
             self.spec['name'],diagnostics=diagnostics)
         with self.corpus.db:
             self.corpus.db.execute('INSERT OR REPLACE INTO dataset_pins VALUES(?,?)',
                 ('capture:'+self.job_id,dataset.dataset_id))
-        failures = self.db.execute('''SELECT COALESCE(SUM(v.forward_failures),0) FROM messages m
+        failures = self.db.execute('''SELECT COALESCE(SUM(CASE WHEN v.forward_failures<0 THEN 1 ELSE v.forward_failures END),0)
+            FROM messages m
             JOIN message_versions v ON v.mvid=m.current_mvid WHERE m.ts BETWEEN ? AND ?''',
             (self.spec['start'],self.spec['end'])).fetchone()[0]
+        self.metrics['snapshotSeconds'] = time.monotonic() - started
         atomic_json(self.root / 'diagnostics.json',diagnostics)
-        atomic_json(self.root / 'verification.json',dict(messages=self.count(),dataset=dataset.as_dict(),forwardFailures=failures,
-            scope='已保存消息、归一化版本及分段首尾样本；不保证 QQ 服务端历史完整'))
-        return self.state('complete_with_warnings' if failures else 'complete',
-            f'消息已核验；{failures} 处合并转发未展开，保留外层卡片，可重试或分析' if failures else '消息已获取并通过核验，可以开始分析',
-            dataset=dataset.as_dict(),forwardFailures=failures)
+        self.message_count = self.count()
+        atomic_json(self.root / 'verification.json',dict(messages=self.message_count,dataset=dataset.as_dict(),
+            forwardFailures=failures, coverage=coverage,
+            scope='已保存消息、分段首尾样本及序号异常。QQ 可返回的历史范围会影响覆盖情况。'))
+        warnings = []
+        if coverage['suspectedGaps']:
+            number = f"至少 {GAP_LIMIT+1}" if coverage['gapCountCapped'] else str(coverage['suspectedGaps'])
+            warnings.append(f'发现 {number} 处疑似序号缺口')
+        if coverage['unconfirmedEdges']:
+            warnings.append(f"{coverage['unconfirmedEdges']} 个区间缺少首尾样本")
+        if failures:
+            warnings.append(f'{failures} 处合并转发未展开')
+        message = '已保存可用消息。' + '，'.join(warnings) if warnings else '消息已获取并通过采集核验，可以开始分析'
+        return self.state('complete_with_warnings' if warnings else 'complete', message,
+                          dataset=dataset.as_dict(), forwardFailures=failures, coverage=coverage)
 
 
 class Tasks:
@@ -449,7 +1020,6 @@ class Tasks:
             manifest = json.loads((folder / 'corpus.json').read_text(encoding='utf-8'))
             with Corpus(corpus_path(self.root,manifest['corpusId']),readonly=True) as corpus:
                 db = corpus.db
-                db = corpus.db
                 spec = json.loads(db.execute('SELECT spec FROM capture_tasks WHERE id=?',(job_id,)).fetchone()[0])
                 if value['spec'] != spec:
                     rows = [dict(r) for r in db.execute('SELECT * FROM segments WHERE task_id=? AND status!="split" ORDER BY start',(job_id,))]
@@ -457,6 +1027,7 @@ class Tasks:
                                  totalSegments=len(rows), segments=rows,
                                  message='日期范围已保存，可以继续获取新增区间；旧报告仍可打开')
                     value.pop('dataset',None)
+                    value.pop('coverage',None)
                     atomic_json(folder / 'state.json', value)
             if (folder / 'diagnostics.json').is_file():
                 value['diagnostics'] = json.loads((folder / 'diagnostics.json').read_text(encoding='utf-8'))
@@ -491,9 +1062,9 @@ class Tasks:
                     spec.update(start=min(first, spec['start']), end=max(last, spec['end']))
                     with history.db:
                         for left, right in additions:
-                            for segment in range(left, right + 1, 7 * 86400):
+                            for segment in range(left, right + 1, WEEK):
                                 history.db.execute('INSERT INTO segments(task_id,start,end) VALUES(?,?,?)',
-                                                   (job_id,segment, min(segment + 7 * 86400 - 1, right)))
+                                                   (job_id,segment, min(segment + WEEK - 1, right)))
                         history.db.execute('UPDATE capture_tasks SET spec=? WHERE id=?',
                                            (json.dumps(spec, ensure_ascii=False),job_id))
                     history.spec = spec
@@ -538,6 +1109,7 @@ class Tasks:
                             self.active = None
                             self.lease.release()
             try:
+                state.pop('captureProgress', None)
                 state.update(status='queued', message='准备继续获取')
                 atomic_json(self.root / 'tasks' / job_id / 'state.json', state)
                 self.thread = threading.Thread(target=work, daemon=True, name='napcat-history')

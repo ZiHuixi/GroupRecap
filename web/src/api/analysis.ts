@@ -3,7 +3,8 @@ import type { BlockCatalog, BlockSpec } from '../types'
 import { API_BASE, ApiError, readError, requestJSON } from './http'
 import { streamProgress } from './progress'
 import type { ProgressEvent } from './progress'
-import type { Analysis, AnalysisBlocks, AnalysisCatalog, AnalysisSummary, AnalysisTask, InputSettings, ItemParams, Member, Privacy } from '../types/analysis'
+import type { AnalysisSource } from '../lib/report-workflow'
+import type { Analysis, AnalysisCatalog, AnalysisSummary, AnalysisTask, InputSettings, ItemParams, Member, Privacy } from '../types/analysis'
 
 type AnalysisOptions = { params?: ItemParams; inputSettings?: InputSettings; privacy?: Privacy; avatarZip?: File | null; avatarSource?: string }
 
@@ -22,10 +23,6 @@ export function startAnalysis(file: File | File[], options: AnalysisOptions = {}
   return requestJSON('/analysis', { method: 'POST', body: analysisForm(file, options) })
 }
 
-export function fetchAnalysisStatus(id: string): Promise<AnalysisTask> {
-  return requestJSON('/analysis/' + encodeURIComponent(id) + '/status')
-}
-
 export function cancelAnalysis(id: string): Promise<AnalysisTask> {
   return requestJSON('/analysis/' + encodeURIComponent(id) + '/cancel', { method: 'POST' })
 }
@@ -38,35 +35,23 @@ export function fetchAnalyses(limit = 50): Promise<{ analyses: AnalysisSummary[]
   return requestJSON('/analysis?limit=' + encodeURIComponent(String(limit)))
 }
 
+export interface ActiveAnalysis extends ProgressEvent {
+  analysisId: string
+  source: AnalysisSource
+  task?: string | null
+  parent?: string | null
+}
+
+export function fetchActiveAnalyses(): Promise<{ jobs: ActiveAnalysis[] }> {
+  return requestJSON('/analysis/jobs')
+}
+
 export function deleteAnalysis(id: string): Promise<{ analysisId: string; removed: boolean; inputRetained: boolean }> {
   return requestJSON('/analysis/' + encodeURIComponent(id), { method: 'DELETE' })
 }
 
-function readAnalysis(value: Analysis, expectedId?: string): Analysis {
-  if (!value || !value.analysisId || expectedId && value.analysisId !== expectedId || !Array.isArray(value.roster) || !value.measures || !value.results) {
-    throw new ApiError('分析数据版本或标识不匹配')
-  }
-  return value
-}
-
 export function fetchAnalysisCatalog(): Promise<AnalysisCatalog> {
   return requestJSON('/analysis/catalog')
-}
-
-export async function fetchAnalysis(id: string): Promise<Analysis> {
-  return readAnalysis(await requestJSON<Analysis>('/analysis/' + encodeURIComponent(id)), id)
-}
-
-export async function uploadAnalysis(file: File, options: AnalysisOptions = {}): Promise<Analysis> {
-  return readAnalysis(await requestJSON<Analysis>('/analysis/sync', { method: 'POST', body: analysisForm(file, options) }))
-}
-
-export function fetchAnalysisBlocks(id: string, options: { items?: string[]; output?: string; top?: number } = {}): Promise<AnalysisBlocks> {
-  const query = new URLSearchParams()
-  if (options.items) query.set('items', options.items.join(','))
-  if (options.output) query.set('output', options.output)
-  if (options.top !== undefined) query.set('top', String(options.top))
-  return requestJSON('/analysis/' + encodeURIComponent(id) + '/blocks?' + query)
 }
 
 /* --------------------------------------------------------------- 取舍（plan） */

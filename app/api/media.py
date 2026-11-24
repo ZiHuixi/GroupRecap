@@ -1,5 +1,6 @@
 """Report demand manifests, local QCE linkage and explicit selective downloads."""
 
+import sqlite3
 import uuid
 
 from fastapi import APIRouter, Body, HTTPException, Request
@@ -8,7 +9,7 @@ from fastapi.responses import Response
 from .analysis import _load, _scene, _UNSET_PLAN, _saved_plan, _dataset_reference
 from .system import _require_local_origin
 from ..compose.expand import expand
-from ..infra import analysis_store, asset_store, plan_store
+from ..infra import asset_store, plan_store
 from ..infra.jobs import start_task
 from ..media import plan, qce, store, discovery
 
@@ -72,7 +73,10 @@ def render_bundle(request, snapshot, manifest, layout, *, preview=False, full_pl
         )
         personal = layout
     else:
-        group, personal = layout, expand(manifest, snapshot, layout.get("plan"), scope="person")
+        group = layout
+        personal = {"scenes": []}
+        if "personal_entry" not in snapshot.get("privacy", {}).get("hide", []):
+            personal = expand(manifest, snapshot, layout.get("plan"), scope="person")
     return store.bundle(request.app.state.paths, snapshot, group, personal, preview=preview)
 
 
@@ -80,17 +84,22 @@ def render_bundle(request, snapshot, manifest, layout, *, preview=False, full_pl
 def manifest(request: Request, analysis_id: str, body: dict = Body(...)):
     snapshot, group, personal = layouts(request, analysis_id, body)
     result = store.selection(request.app.state.paths, snapshot, group, personal)
-    from ..ingest.napcat import is_native
-    source = analysis_store.analysis_path(request.app.state.paths.uploads, snapshot['provenance'].get('uploadId', analysis_id))
-    reference = _dataset_reference(request,snapshot)
-    if reference:
-        from ..corpus.snapshot import open_export
-        result['acquisitionSource'] = 'qce' if open_export(request.app.state.paths.root/'napcat',reference).meta.raw.get('importFormat') == 'qce' else 'napcat'
-    else:
-        result['acquisitionSource'] = 'napcat' if is_native(source) else 'qce'
+    export = _source_export(request, snapshot)
+    result['acquisitionSource'] = 'qce' if export.meta.raw.get('importFormat') == 'qce' else 'napcat'
     active = active_job(request, analysis_id)
     result["activeJob"] = active.analysis_id if active else None
     return result
+
+
+def _source_export(request, snapshot):
+    from ..corpus.snapshot import open_export
+    reference = _dataset_reference(request, snapshot)
+    if not reference:
+        raise HTTPException(424, '缺少消息库引用，请重新获取或导入聊天记录')
+    try:
+        return open_export(request.app.state.paths.root / 'napcat', reference)
+    except (OSError, ValueError, sqlite3.Error):
+        raise HTTPException(424, '无法打开消息库，请重新获取或导入聊天记录') from None
 
 
 def active_job(request, analysis_id):
@@ -128,20 +137,12 @@ def fetch(request: Request, analysis_id: str, body: dict = Body(...)):
     selected = store.selection(request.app.state.paths, snapshot, group, personal)
     if body.get("keys") != selected["selected"]:
         raise HTTPException(409, "素材需求已变化，请刷新清单后重新获取")
-    input_path = analysis_store.analysis_path(
-        request.app.state.paths.uploads, snapshot["provenance"].get("uploadId", analysis_id)
-    )
-    reference = _dataset_reference(request,snapshot)
-    if reference:
-        from ..corpus.snapshot import open_export
-        input_path = open_export(request.app.state.paths.root / 'napcat',reference)
-    elif not input_path.is_file():
-        raise HTTPException(424, "缺少原始聊天文件，无法定位消息；请重新获取或上传")
+    export = _source_export(request, snapshot)
     job_id = "media-" + uuid.uuid4().hex
 
     def work(job):
         job.json_path = analysis_id
-        return store.fetch(request.app.state.paths, snapshot, selected, input_path, job)
+        return store.fetch(request.app.state.paths, snapshot, selected, export, job)
 
     with request.app.state.analysis_input_lock, store.LOCK:
         _load(request, analysis_id)

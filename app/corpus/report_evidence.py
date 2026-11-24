@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from collections import OrderedDict
+from contextlib import closing
 import json
 import re
 import sqlite3
@@ -107,7 +108,8 @@ def publish_projection(store,private,published):
         db.execute('DELETE FROM review_catalog WHERE analysis_id=?',(ident,))
         for rank,row in enumerate(candidates(published)):
             db.execute('INSERT INTO review_catalog VALUES(?,?,?,?,?)',(ident,row['domain'],row['word'],rank,dumps(row)))
-        db.execute('INSERT OR REPLACE INTO review_meta VALUES(?,?)',(ident,dumps(family_groups(published))))
+        db.execute('INSERT OR REPLACE INTO review_meta VALUES(?,?)',
+                   (ident, dumps(dict(families=family_groups(published)))))
     for outputs in published['measures'].values():
         for measure in outputs.values():
             for key in POOLS:
@@ -128,8 +130,50 @@ def restore_pools(path,snapshot):
             facts[key] = value
 
 
-def projection(path,ident,*,offset=0,limit=200,domain='',query=''):
-    with sqlite3.connect(path) as db:
+def _refresh_legacy_variants(path, ident, load_snapshot):
+    """Correct catalog variants using the source metadata of a saved report."""
+    from ..view.text_review import candidates
+
+    snapshot = load_snapshot()
+    restore_pools(path, snapshot)
+    variants = {row['word']: row['variants'] for row in candidates(snapshot) if row['domain'] == 'meme'}
+    with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=rw', uri=True)) as db, db:
+        db.execute('BEGIN IMMEDIATE')
+        saved = db.execute('SELECT families FROM review_meta WHERE analysis_id=?', (ident,)).fetchone()
+        if saved is None:
+            raise ValueError('报告缺少文字审计数据')
+        families = json.loads(saved[0])
+        if isinstance(families, dict):
+            return families['families']
+        updates = []
+        for word, summary in db.execute("""SELECT word,summary FROM review_catalog
+                WHERE analysis_id=? AND domain='meme' AND json_array_length(summary,'$.variants')>0""", (ident,)):
+            if word not in variants:
+                continue
+            row = json.loads(summary)
+            # Remove obsolete samples from the already published catalog. The
+            # restored private pools cannot add text or other fields to it.
+            kept = [variant for variant in row['variants'] if variant in variants[word]]
+            if kept != row['variants']:
+                row['variants'] = kept
+                updates.append((dumps(row), ident, word))
+        db.executemany("UPDATE review_catalog SET summary=? WHERE analysis_id=? AND domain='meme' AND word=?", updates)
+        db.execute('UPDATE review_meta SET families=? WHERE analysis_id=?', (dumps(dict(families=families)), ident))
+        return families
+
+
+def projection(path,ident,*,offset=0,limit=200,domain='',query='',load_snapshot=None):
+    with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        meta = db.execute('SELECT families FROM review_meta WHERE analysis_id=?',(ident,)).fetchone()
+        if meta is None:
+            raise ValueError('报告缺少文字审计数据')
+        saved = json.loads(meta[0])
+        if isinstance(saved, dict):
+            families = saved['families']
+        elif load_snapshot is not None:
+            families = _refresh_legacy_variants(path, ident, load_snapshot)
+        else:
+            families = saved
         where,args = 'analysis_id=?',[ident]
         if domain:
             where += ' AND domain=?'
@@ -143,6 +187,5 @@ def projection(path,ident,*,offset=0,limit=200,domain='',query=''):
             args.extend([query]*3)
         total = db.execute('SELECT COUNT(*) FROM review_catalog WHERE '+where,args).fetchone()[0]
         rows = db.execute('SELECT summary FROM review_catalog WHERE '+where+' ORDER BY rank LIMIT ? OFFSET ?',[*args,limit,offset]).fetchall()
-        families = db.execute('SELECT families FROM review_meta WHERE analysis_id=?',(ident,)).fetchone()
-    return dict(candidates=[json.loads(row[0]) for row in rows],familyGroups=json.loads(families[0]) if families else [],
+    return dict(candidates=[json.loads(row[0]) for row in rows],familyGroups=families,
         total=total,hasMore=offset+limit<total)

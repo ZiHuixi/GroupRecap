@@ -1,21 +1,8 @@
 <script setup lang="ts">
-// 齿轮面板（REPORT-TEMPLATE-EDITOR-STANDARD §5.4.3）：「数据」页 + 「外观」页。
-//
-// 一条铁律：**编辑器不认识任何具体字段。**
-//   · 「数据」页只按 capability.ops 里列出的操作渲染。谁能开哪几种操作由数据层
-//     决定（app/view/ops.py 的 OPS / LIMIT_RANGE / RENAME_FIELDS），
-//     这里不判断原语，也不认识任何一个分析项 id。
-//   · 「外观」页只按 module.options 声明的七个类型渲染。选项键、标签、默认值都由
-//     主题清单决定（app/compose/expand.py 的 options_schema / default_options）。
-// 主题加一个选项、数据层开一种操作，本文件一行都不用改。
-//
-// 本组件是纯展示 + 收集：不发请求、不碰 plan。改动一律 emit('patch', patch)，
-// 交回父组件，由它写进 plan.overrides 后重新解一遍屏树。
-//
-// 空值不写进 plan：空串 / 空数组 / 空对象 / 恰好等于主题默认值的选项都省掉。
-// plan 里留一条空覆写等于把「没改过」记成「改过」，会让「改回主题默认」一直亮着。
+// 模块设置由模板声明。原语能力只用于限制值级操作，不决定控件是否开放。
+// 面板交出被操作的字段，由父组件合并进实例覆盖并更新预览。
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import type { LayoutInstance, PlanOps, PrimCapability, ThemeModule, ThemeOption } from '../../types'
+import type { DataControl, LayoutInstance, PlanOps, PrimCapability, ThemeModule, ThemeOption } from '../../types'
 
 /** 一处实例的改动。三支都能单独出现：undefined = 这一支不动。 */
 export interface GearPatch {
@@ -45,11 +32,11 @@ const props = defineProps<{
   /** 齿轮图标的视口坐标，面板贴着它摆 */
   anchor: { x: number; y: number }
   /**
-   * 「用哪一项」的候选池：父组件按模块 accepts 展开成具体的分析项。
-   * prim:xxx 在 accepts 里是「任何该原语的项目」，由父组件摊平成一个个 id 传进来 ——
-   * 面板不认识原语，也不认识分析项。
+   * 当前报告中有结果、且模板接受的输出。
    */
   sources?: GearSource[]
+  canReset: boolean
+  reviewSourceCount: number
 }>()
 
 const emit = defineEmits<{
@@ -69,22 +56,23 @@ const TEXT_MAX = 120
 const UNIT_MAX = 24
 
 /** 数据页的固定顺序：不看后端数组顺序，四个操作永远按这个次序排。 */
-const OP_ORDER = ['caption', 'limit', 'drop', 'rename'] as const
-type OpKey = (typeof OP_ORDER)[number]
+const OP_ORDER: DataControl[] = ['unit', 'note', 'limit', 'drop', 'rename']
 
 /* ---------------------------------------------------------------- 能力（数据页） */
 
 /** 这一处开了哪几种操作 —— 只认 capability 里列出来的，一个都不自己发明。 */
-const dataOps = computed<OpKey[]>(() => {
-  const listed = props.capability?.ops ?? []
-  return OP_ORDER.filter((key) => listed.includes(key))
+const dataOps = computed(() => {
+  const supported = props.capability?.ops ?? []
+  return OP_ORDER.filter(key => props.module?.dataControls?.includes(key) &&
+    supported.includes(key === 'unit' || key === 'note' ? 'caption' : key))
 })
 
-const hasCaption = computed(() => dataOps.value.includes('caption'))
-const canDrop = computed(() => dataOps.value.includes('drop'))
+const hasUnit = computed(() => dataOps.value.includes('unit'))
+const hasNote = computed(() => dataOps.value.includes('note'))
+const canDrop = computed(() => dataOps.value.includes('drop') && outlineRows.value.length > 0)
 /** 只取第一个可改写字段名：改哪一列由数据层说，不由这里猜。 */
 const renameField = computed<string>(() => (dataOps.value.includes('rename') ? props.capability?.rename?.[0] ?? '' : ''))
-const canRename = computed(() => !!renameField.value)
+const canRename = computed(() => !!renameField.value && outlineRows.value.length > 0)
 
 /** limit 的合法区间；能力表说没有就是不许 limit，控件整块不出现。 */
 const limitSpan = computed(() => (dataOps.value.includes('limit') ? props.capability?.limit ?? null : null))
@@ -97,7 +85,7 @@ const outlineRows = computed(() => {
 })
 const outlineCount = computed(() => props.instance?.outline?.count ?? 0)
 /** 后端按上限截断了行清单时要如实说一声「还有多少没列出来」。 */
-const rowsHidden = computed(() => Math.max(0, outlineCount.value - outlineRows.value.length))
+const rowsHidden = computed(() => Math.max(0, outlineCount.value - (props.instance?.outline?.rows.length ?? 0)))
 
 /* ------------------------------------------------ 数据页：用哪一项（source） */
 
@@ -118,7 +106,7 @@ function onSource(event: Event) {
 
 const canData = computed(
   () =>
-    canSource.value || hasCaption.value || !!limitSpan.value || canDrop.value || canRename.value || contentOptions.value.length>0
+    canSource.value || hasUnit.value || hasNote.value || !!limitSpan.value || canDrop.value || canRename.value || contentOptions.value.length>0
 )
 
 /* ---------------------------------------------------------------- 外观（选项） */
@@ -155,13 +143,7 @@ let syncedKey = ''
 const unitDraft = ref('')
 const noteDraft = ref('')
 const limitDraft = ref(0)
-/**
- * 进面板时 ops.limit 的**原值**（合并了主题默认与用户覆写，分不清谁给的）。
- * undefined = 这一处从来没有过 limit。
- * 收改动时靠它决定要不要交 limit —— 见 buildOps 里的注释。
- */
-let limitBaseline: number | undefined
-/** 进面板时滑块的落点；用户拖回原处就当没动过。 */
+/** 恢复默认时删掉实例覆盖，继续跟随模板或版面节点的值。 */
 let limitStart = 0
 /** 数字输入格的原样文本：边打边收数字会把「1.」这类中间态规整掉。 */
 const limitText = ref('')
@@ -235,12 +217,11 @@ function syncFromProps() {
 
   const span = limitSpan.value
   const stored = typeof ops.limit === 'number' && Number.isFinite(ops.limit) ? ops.limit : undefined
-  const limit = stored ?? (span ? span.max : 0)
+  const limit = span ? clampLimit(stored ?? span.max) : 0
   //: 基准只在「换了一处实例」时记一次。每轮回灌都重记的话，用户拖过之后基准就跟着变了，
   //: 后面就分不清「本来就有值」和「这次刚拖出来的」。
   if (switched) {
-    limitBaseline = stored
-    limitStart = limit
+    limitStart = props.instance?.dataDefaults?.limit ?? span?.max ?? 0
   }
   limitDraft.value = limit
   if (focusKey.value !== 'limit') limitText.value = String(limit)
@@ -284,56 +265,10 @@ function clampLimit(value: number): number {
   return Math.min(span.max, Math.max(span.min, raw))
 }
 
-/**
- * 把当前控件拼成**整份** PlanOps。
- *
- * 空值一律省掉：unit / note 空串不传（后端 _text 也是这个语义 —— 空串等于没改），
- * drop 空数组不传，rename 空对象不传。limit 例外：滑块恒有一个具体数字，照实带上，
- * 后端会再按区间与行数收一遍。
- */
-function buildOps(): PlanOps {
-  const ops: PlanOps = {}
-
-  if (hasCaption.value) {
-    const unit = unitDraft.value.trim().slice(0, UNIT_MAX)
-    if (unit) ops.unit = unit
-    const note = noteDraft.value.trim().slice(0, TEXT_MAX)
-    if (note) ops.note = note
-  }
-
-  //: limit 只在两种情况下交出去：
-  //:   · 这一处原本就有 limit —— 不带上会把用户既有的覆写抹掉；
-  //:   · 用户真的动过滑块 —— 原本没有 limit 时无条件带上，等于凭空造一条
-  //:     「只显示 max 条」的覆写，行数超过上限的（词云上限 200）会被悄悄截断。
-  if (limitSpan.value) {
-    const value = clampLimit(limitDraft.value)
-    if (limitBaseline !== undefined || value !== limitStart) ops.limit = value
-  }
-
-  //: drop 只按面板上出现过的行来勾，但**保留**清单里没有的那几行的旧 key ——
-  //: 后端只回前 N 条，把没列出来的划掉记录一并抹掉等于偷偷恢复它们。
-  if (canDrop.value && dropDraft.value.length) ops.drop = [...dropDraft.value]
-
-  if (canRename.value) {
-    const table: Record<string, Record<string, string>> = {}
-    for (const key of Object.keys(renameDraft.value)) {
-      const patch = renameDraft.value[key]
-      if (!patch) continue
-      const fields: Record<string, string> = {}
-      for (const field of Object.keys(patch)) {
-        const text = (patch[field] ?? '').trim().slice(0, TEXT_MAX)
-        if (text) fields[field] = text
-      }
-      if (Object.keys(fields).length) table[key] = fields
-    }
-    if (Object.keys(table).length) ops.rename = table
-  }
-
-  return ops
-}
-
-function pushData() {
-  emit('patch', { data: buildOps() })
+function pushData<K extends DataControl>(key: K, value: PlanOps[K]) {
+  const baseline = props.instance?.dataDefaults?.[key]
+  const same = JSON.stringify(value) === JSON.stringify(baseline)
+  emit('patch', { data: { [key]: same ? undefined : value } })
 }
 
 /*: 焦点进出。回灌时靠它判断「这一格正在敲，先别覆盖」；
@@ -376,7 +311,7 @@ function onUnit(event: Event) {
   const next = el ? el.value.slice(0, UNIT_MAX) : ''
   if (next === unitDraft.value) return
   unitDraft.value = next
-  pushData()
+  pushData('unit', next.trim() || undefined)
 }
 
 function onNote(event: Event) {
@@ -384,7 +319,7 @@ function onNote(event: Event) {
   const next = el ? el.value.slice(0, TEXT_MAX) : ''
   if (next === noteDraft.value) return
   noteDraft.value = next
-  pushData()
+  pushData('note', next.trim() || undefined)
 }
 
 function applyLimit(next: number) {
@@ -392,7 +327,7 @@ function applyLimit(next: number) {
   if (clamped === limitDraft.value) return
   limitDraft.value = clamped
   limitText.value = String(clamped)
-  pushData()
+  pushData('limit', clamped === limitStart ? undefined : clamped)
 }
 
 /** 滑块：值恒在区间内，直接收。 */
@@ -432,7 +367,7 @@ function toggleDrop(key: string) {
   if (set.has(key)) set.delete(key)
   else set.add(key)
   dropDraft.value = [...set]
-  pushData()
+  pushData('drop', dropDraft.value.length ? dropDraft.value : undefined)
 }
 
 function renameValue(key: string): string {
@@ -455,28 +390,17 @@ function onRename(key: string, event: Event) {
   if (Object.keys(patch).length) table[key] = patch
   else delete table[key]
   renameDraft.value = table
-  pushData()
+  pushData('rename', Object.keys(table).length ? table : undefined)
 }
 
 /* ---------------------------------------------------------------- 外观页：收改动 */
 
-function sameValue(a: unknown, b: unknown): boolean {
-  return a === b
-}
-
-/** 只把**跟主题默认值不一样**的键交出去；全都一样就交一个空对象（= 没有覆写）。 */
-function changedOptions(draft: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  for (const row of optionRows.value) {
-    if (!sameValue(draft[row.key], optionDefault(row.spec))) out[row.key] = draft[row.key]
-  }
-  return out
-}
-
 function setOption(key: string, value: unknown) {
-  const next = { ...optionsDraft.value, [key]: value }
-  optionsDraft.value = next
-  emit('patch', { options: changedOptions(next) })
+  const spec = props.module?.options?.[key]
+  if (!spec) return
+  optionsDraft.value = { ...optionsDraft.value, [key]: value }
+  const baseline = props.instance?.optionDefaults?.[key] ?? optionDefault(spec)
+  emit('patch', { options: { [key]: value === baseline ? undefined : value } })
 }
 
 function textValue(key: string): string {
@@ -514,8 +438,9 @@ function onOptionText(key: string, event: Event) {
 function onOptionNumber(key: string, event: Event) {
   const el = event.target as HTMLInputElement | null
   if (!el) return
-  const raw = Number(el.value)
-  if (!Number.isFinite(raw)) return
+  const spec = props.module?.options?.[key]
+  const raw = el.valueAsNumber
+  if (!spec || !Number.isFinite(raw) || raw < (spec.min ?? -Infinity) || raw > (spec.max ?? Infinity)) return
   setOption(key, raw)
 }
 
@@ -661,10 +586,10 @@ const sourceLabel = computed(() => {
           <b class="gp-name">{{ title }}</b>
           <span v-if="sourceLabel" class="pill gp-source" :title="sourceLabel">{{ sourceLabel }}</span>
         </div>
-        <button class="gp-close" type="button" title="关闭（Esc）" @click="emit('update:open', false)">✕</button>
+        <button v-if="!embedded" class="gp-close" type="button" title="关闭（Esc）" @click="emit('update:open', false)">✕</button>
       </header>
 
-      <div v-if="canData || canLook" class="gp-tabs" role="tablist">
+      <div v-if="canData && canLook" class="gp-tabs" role="tablist">
         <button
           v-if="canData"
           type="button"
@@ -686,8 +611,8 @@ const sourceLabel = computed(() => {
       </div>
 
       <div class="gp-body">
-        <button v-if="instance?.source || Object.keys(module?.inputs || {}).length" class="btn btn-sm" type="button" @click="emit('review')">校对本项统计数据</button>
-        <p v-if="canDrop" class="gp-hint">这里仅调整展示。隐藏的记录保留原统计名次，后续记录自动补位；识别错了的账号或词语请进入数据校对。</p>
+        <button v-if="reviewSourceCount" class="btn btn-sm" type="button" @click="emit('review')">{{ reviewSourceCount === 1 ? '校对本项统计数据' : '打开数据校对' }}</button>
+        <p v-if="canDrop && activeTab === 'data'" class="gp-hint">隐藏仅影响报告展示，原名次保留。</p>
         <template v-if="activeOptions.length">
           <div
             v-for="row in activeOptions"
@@ -727,7 +652,7 @@ const sourceLabel = computed(() => {
               :max="row.spec.max"
               :step="row.spec.step"
               :aria-label="row.spec.label || row.key"
-                :value="numberValue(row.key)"
+              :value="numberValue(row.key)"
               @input="onOptionNumber(row.key, $event)"
               @focus="onFocus('opt:' + row.key)"
               @blur="onBlur('opt:' + row.key, $event)"
@@ -799,28 +724,28 @@ const sourceLabel = computed(() => {
             </select>
           </label>
 
-          <label v-if="hasCaption" class="gp-field">
+          <label v-if="hasUnit" class="gp-field">
             <span class="gp-label">单位</span>
             <input
               class="input"
               type="text"
               :value="unitDraft"
               :maxlength="UNIT_MAX"
-              placeholder="留空则不改"
+              :placeholder="String(instance?.payload?.unit || '使用数据原单位')"
               @input="onUnit"
               @focus="onFocus('unit')"
               @blur="onBlur('unit', $event)"
             />
           </label>
 
-          <label v-if="hasCaption" class="gp-field">
+          <label v-if="hasNote" class="gp-field">
             <span class="gp-label">小字注</span>
             <textarea
               class="input gp-area"
               rows="2"
               :value="noteDraft"
               :maxlength="TEXT_MAX"
-              placeholder="留空则不改"
+              :placeholder="String(instance?.payload?.note || '使用数据原附注')"
               @input="onNote"
               @focus="onFocus('note')"
               @blur="onBlur('note', $event)"
@@ -828,7 +753,7 @@ const sourceLabel = computed(() => {
           </label>
 
           <div v-if="limitSpan" class="gp-field">
-            <span class="gp-label">展开后最多显示</span>
+            <span class="gp-label">最多展示记录数</span>
             <div class="gp-limit">
               <input
                 type="range"
@@ -845,7 +770,7 @@ const sourceLabel = computed(() => {
                 :min="limitSpan.min"
                 :max="limitSpan.max"
                 step="1"
-                aria-label="展开后最多显示"
+                aria-label="最多展示记录数"
                 :value="limitText"
                 @input="onLimitTyped"
                 @focus="onFocus('limit')"
@@ -893,10 +818,10 @@ const sourceLabel = computed(() => {
         </template>
 
         <!-- 外观页：只画主题声明过的选项，类型七选一 -->
-        <p v-if="!canData && !canLook" class="gp-empty">这一处没有可调的值。</p>
+        <p v-if="!canData && !canLook" class="gp-empty">这个模块没有单独的展示设置。</p>
       </div>
 
-      <footer class="gp-foot">
+      <footer v-if="canReset" class="gp-foot">
         <button class="btn btn-sm btn-ghost" type="button" @click="emit('reset')">这一处改回主题默认</button>
       </footer>
     </div>
@@ -922,7 +847,7 @@ const sourceLabel = computed(() => {
   color: var(--fg);
   box-shadow: var(--shadow);
   font-family: var(--font);
-  font-size: 13px;
+  font-size: var(--text-sm);
   /* 量完尺寸才显形，避免先在 (0,0) 闪一下 */
   visibility: hidden;
 }
@@ -962,14 +887,14 @@ const sourceLabel = computed(() => {
 
 .gp-close {
   flex: none;
-  width: 24px;
-  height: 24px;
+  width: var(--control-compact);
+  height: var(--control-compact);
   padding: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm, 8px);
   background: var(--panel-2);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 1;
   cursor: pointer;
 }
@@ -995,7 +920,7 @@ const sourceLabel = computed(() => {
   border-radius: calc(var(--radius-sm, 8px) - 2px);
   background: transparent;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -1030,12 +955,12 @@ const sourceLabel = computed(() => {
 
 .gp-label {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .gp-field .input {
   width: 100%;
-  font-size: 13px;
+  font-size: var(--text-sm);
   padding: 7px 9px;
 }
 
@@ -1116,12 +1041,12 @@ const sourceLabel = computed(() => {
 
 .gp-rename .gp-row-label {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .gp-rename .input {
   padding: 5px 8px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .gp-check {
@@ -1151,7 +1076,7 @@ const sourceLabel = computed(() => {
 .gp-hint {
   margin: 0;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 
@@ -1159,7 +1084,7 @@ const sourceLabel = computed(() => {
   margin: 0;
   padding: 10px 0;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   text-align: center;
 }
 

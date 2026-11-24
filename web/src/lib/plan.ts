@@ -61,7 +61,7 @@ export function isBlankSpec(spec: unknown): boolean {
   const hasCase = typeof raw.source === 'string' && !!raw.source
   const hasData = !isBlankOps(data)
   const hasOptions = !!options && Object.keys(options).length > 0
-  return !hasCase && !hasData && !hasOptions
+  return !hasCase && !hasData && !hasOptions && raw.hidden !== true
 }
 
 /* ------------------------------------------------------------ plan 归一 */
@@ -108,12 +108,13 @@ function cleanNode(raw: unknown): PlanNode | null {
   //: 判定只看形状：有 items 的就是分段（可以是匿名分段，group 留空）。
   if (group || Array.isArray(o.items)) {
     const items = rawItems.map(cleanNode).filter((x: any): x is PlanNode => !!x)
-    const node: any = { items }
+    const node: PlanGroup = {}
     if (typeof o.id === 'string') node.id = o.id
     if (group) node.group = group
+    if (Array.isArray(o.items)) node.items = items
     const motion = cleanMotion(o.motion)
     if (motion) node.motion = motion
-    return node as PlanNode
+    return node
   }
   return cleanScreen(o)
 }
@@ -216,14 +217,13 @@ export function setOverride(plan: Plan, instanceId: string, patch: {
   return next
 }
 
-/** 只留真的改过样的选项（undefined / null / 空串都算没改）。 */
+/** 空字符串可用来清除有默认文案的模板选项。 */
 export function sanitizeOptions(raw: Record<string, unknown> | undefined): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   if (!raw || typeof raw !== 'object') return out
   for (const key of Object.keys(raw)) {
     const value = raw[key]
     if (value === undefined || value === null) continue
-    if (typeof value === 'string' && !value) continue
     out[key] = value
   }
   return out

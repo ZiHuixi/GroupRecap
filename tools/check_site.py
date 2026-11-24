@@ -97,28 +97,41 @@ def main():
                             page.wait_for_selector('#deck [data-scene]')
                             page.wait_for_function('document.getElementById("report-loading").hidden')
                             assert page.locator('#deck [data-scene]').count() == len(layout['scenes'])
-                            page.locator('.personal-entry').click()
+                            page.evaluate('QQ_STAGE.goTo(document.querySelectorAll("#deck [data-scene]").length - 1)')
+                            page.get_by_role('button', name='看看我的', exact=True).click()
                             who = snapshot['roster'][-1]
+                            finder = page.get_by_role('dialog', name='找到自己')
+                            finder.get_by_role('searchbox').fill(who['address'] if snapshot['addressing'] == 'uin' else who['name'])
+                            finder.get_by_role('button', name='查找', exact=True).click()
+                            page.wait_for_function('pid => STANDARD_PERSONAL.viewing() === pid', arg=who['pid'])
                             personal = page.get_by_role('main', name='个人群聊报告')
-                            personal.locator('input').fill(who['address'] if snapshot['addressing'] == 'uin' else who['name'])
-                            personal.get_by_role('button', name='找找我', exact=True).click()
-                            if not personal.locator('.personal-hero h1').count():
-                                personal.locator('.personal-matches button').first.click()
-                            assert personal.locator('.personal-hero h1').inner_text() == who['name']
-                            assert personal.locator('[data-scene]').count() == len(manifest['personalPlan'])
+                            assert personal.locator('.pr-name-button').inner_text().removesuffix(' ↗') == who['name']
+                            actual = personal.locator('[data-scene]').evaluate_all('nodes => nodes.map(node => node.dataset.scene)')
+                            expected = page.evaluate('pid => QQ_STAGE.personalScenes(pid).map(scene => scene.id)', who['pid'])
+                            assert actual == expected and actual
                             assert not personal.locator('dialog').count()
                             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+2')
                             bad = personal.evaluate("el=>Array.from(el.querySelectorAll('[data-scene]')).filter(p=>p.scrollHeight>p.clientHeight+2||p.scrollWidth>p.clientWidth+2).map(p=>p.dataset.scene)")
                             assert not bad, bad
+                            if url.startswith('file:') and width == 1440:
+                                personal.locator('.pr-poster-open').first.evaluate('(button) => button.click()')
+                                page.locator('.rc-poster-save[href^="blob:"]').wait_for(timeout=30000)
+                                with page.expect_download() as pending:
+                                    page.get_by_role('link', name='保存 PNG 海报').click()
+                                assert pending.value.path().read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
+                                page.get_by_role('button', name='关闭', exact=True).click()
+                                result['personalPosterDownloaded'] = True
                             if args.avatars:
                                 if page.evaluate('Object.keys(__REPORT_DATA__.avatars).length'):
-                                    personal.locator('input').fill(snapshot['roster'][0]['address'])
-                                    personal.get_by_role('button', name='找找我', exact=True).click()
-                                    img = personal.locator('.personal-hero img').first
+                                    personal.get_by_role('button', name='浏览成员', exact=True).click()
+                                    personal.get_by_role('searchbox').fill(snapshot['roster'][0]['address'])
+                                    personal.get_by_role('button', name='查找', exact=True).click()
+                                    page.wait_for_function('pid => STANDARD_PERSONAL.viewing() === pid', arg=snapshot['roster'][0]['pid'])
+                                    img = personal.locator('.pr-ident img').first
                                     assert img.count(), 'Provided avatars must render an actual image'
                                     img.scroll_into_view_if_needed()
-                                    page.wait_for_function('document.querySelector(".personal-hero img").naturalWidth>0')
-                            personal.get_by_role('button', name='返回群聊报告').click()
+                                    page.wait_for_function('document.querySelector(".pr-ident img").naturalWidth>0')
+                            personal.get_by_role('button', name='返回群聊 Recap').click()
                             page.wait_for_function('!document.body.classList.contains("personal-route")')
                             assert not external and not errors, (external, errors)
                             result['checks'].append({'transport': 'file' if url.startswith('file:') else 'http-subdirectory',

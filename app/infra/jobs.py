@@ -30,6 +30,8 @@ class Job:
     started_at: float = field(default_factory=time.time)
     finished_at: float = 0.0
     seconds: float = 0.0
+    progress_detail: Dict[str, Any] = field(default_factory=dict)
+    revision: int = 0
     json_path: str = ""
     json_bytes: int = 0
     #: Cancellation is checked between computations.
@@ -53,7 +55,8 @@ class Job:
     _logged_percent: int = field(default=-1, repr=False)
 
     def push(self, event: str, payload: Dict[str, Any]) -> None:
-        self.events.append((event, payload))
+        self.revision += 1
+        self.events.append((event, dict(payload, revision=self.revision)))
         if len(self.events)>256:
             removed = len(self.events)-256
             del self.events[:removed]
@@ -83,8 +86,14 @@ class Job:
             "progress": round(self.progress, 4),
             "done": self.done,
             "seconds": round(self.seconds, 2),
+            "startedAt": self.started_at,
+            "revision": self.revision,
+            "elapsedSeconds": round(self.seconds if self.done else
+                max(0, time.time() - self.started_at) if self.stage != 'queued' else 0, 2),
             "json_bytes": self.json_bytes,
         }
+        if not self.done:
+            data.update(self.progress_detail)
         if self.error:
             data["error"] = self.error
         if self.cleanup_pending:
