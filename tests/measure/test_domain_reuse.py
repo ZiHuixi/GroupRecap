@@ -86,15 +86,17 @@ def test_baseline_is_shared_within_a_session_for_identical_parameters(export):
     assert calls['clean_corpus'] == calls['baseline_segmenter'] == calls['baseline_tokens'] == 1
 
 
-def test_item_specific_segment_parameters_keep_other_domain_signatures(export):
+def test_word_segmentation_parameters_are_shared_and_keep_other_domain_signatures(export):
     first = session(export).run('first', item_ids=ITEMS)
     current = session(export)
     changed = current.run('second', previous=first, item_ids=ITEMS,
                           changes={'word.cloud': {'segment.max_token_length': 10}})
     assert all(row['status'] == 'ok' for row in changed['results'].values()), current.engine.errors
-    assert changed['results']['word.cloud']['signature'] != first['results']['word.cloud']['signature']
-    assert all(changed['results'][item]['signature'] == first['results'][item]['signature']
-               for item in ITEMS if item != 'word.cloud')
+    for item in ('word.cloud', 'word.abbrev'):
+        assert changed['params'][item]['segment.max_token_length'] == 10
+        assert changed['results'][item]['signature'] != first['results'][item]['signature']
+    for item in MEMES + ['group.volume']:
+        assert changed['results'][item]['signature'] == first['results'][item]['signature']
 
 
 def test_caches_are_session_local_and_do_not_skip_unrequested_previous_items(export):

@@ -199,24 +199,29 @@ def project_text(messages, key_of):
     return LexicalRows(target)
 
 
-def project_tokens(rows, tokenize):
+def project_tokens(rows, tokenize, *, transform=False):
     from ..toolkit.meme_storage import working_database
 
     store, signature = CURRENT_BUILD.get()
     target = _target(store, signature, 'tokens')
     with working_database() as db, _artifact_db(rows.path) as text_db:
+        source = 'SELECT id,text FROM bodies ORDER BY id'
+        if transform:
+            rows._attach_tokens(text_db)
+            source = '''SELECT b.id,b.text,t.filtered,t.bounded FROM bodies b
+                CROSS JOIN token_data.tokens t ON t.body=b.id ORDER BY b.id'''
         estimate = StepEstimate() if DETAIL.get() else None
         total = text_db.execute('SELECT count(*) FROM bodies').fetchone()[0] if estimate else 0
         with seal_database(db, store, target):
             db.execute('CREATE TABLE sealed.tokens(body INTEGER PRIMARY KEY,filtered BLOB,bounded BLOB)')
             def values():
-                for index, (ident, text) in enumerate(text_db.execute('SELECT id,text FROM bodies ORDER BY id')):
+                for index, (ident, text, *payloads) in enumerate(text_db.execute(source)):
                     if index % 256 == 0:
                         if store.should_stop():
                             raise InterruptedError()
                         if estimate and (measurement := estimate.observe(index, total, '消息分词', '种文本')):
                             report('消息分词', measurement)
-                    filtered, bounded = tokenize(text)
+                    filtered, bounded = tokenize(text, *map(pickle.loads, payloads))
                     yield ident, pickle.dumps(filtered, protocol=5), pickle.dumps(bounded, protocol=5)
             db.executemany('INSERT INTO sealed.tokens VALUES(?,?,?)', values())
             if estimate:

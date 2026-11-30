@@ -12,7 +12,7 @@ ITEMS = (
         grade="一档",
         cost="实测 0.0636s",
         layer="mining",
-        sources=("messages", "tokens", "language_facts", "message_facts"),
+        sources=("messages", "language_facts"),
         params=(
             "threshold.topic.surge_z",
             "threshold.topic.surge_min_total",

@@ -39,7 +39,7 @@ from .toolkit.shortmeme import (
     mine_numeric_strings,
 )
 from .toolkit.wordpair import WordPairOptions, mine_word_pairs
-from .toolkit.words import WordMiner, WordMiningOptions
+from .toolkit.words import WordMiner, WordMiningOptions, final_word_assigner
 from .toolkit.word_keys import word_key
 
 
@@ -254,18 +254,21 @@ class Preprocessing:
         """Protect only split parts in messages that contain their source word."""
         if not self._split_words:
             return None
-        spans = []
-        for text, tokens in zip(texts, token_lists):
-            protected = set()
-            for source, parts in self._split_words.items():
-                if word_key(source) not in word_key(text):
-                    continue
-                width = len(parts)
-                for start in range(len(tokens) - width + 1):
-                    if tuple(map(word_key, tokens[start:start + width])) == tuple(map(word_key, parts)):
-                        protected.update(range(start, start + width))
-            spans.append(protected)
-        return spans
+        from .artifacts import aligned_columns
+        return [self._protected_split_indices(text, tokens) for text, tokens in aligned_columns(texts, token_lists)]
+
+    def _protected_split_indices(self, text, tokens):
+        protected = set()
+        text_key = word_key(text)
+        for source, parts in self._split_words.items():
+            if word_key(source) not in text_key:
+                continue
+            part_keys = tuple(map(word_key, parts))
+            width = len(part_keys)
+            for start in range(len(tokens) - width + 1):
+                if tuple(map(word_key, tokens[start:start + width])) == part_keys:
+                    protected.update(range(start, start + width))
+        return protected
 
     @timed('pipeline', 'messages.select')
     def messages(self, parents, values):
@@ -350,7 +353,29 @@ class Preprocessing:
         return CultureDataset.build(parents["numerics"], parents["culture_messages"], "numeric")
 
     def language_facts(self, parents, values):
-        return LanguageDataset.build(parents["tokens"].messages, self.identity, parents["tokens"])
+        from .artifacts import ColumnSequence, aligned_columns
+        from .datasets.lexical_rows import LexicalRows, project_tokens
+
+        base = parents["tokens"]
+        mining = parents["word_freq"].raw
+        excluded = frozenset(map(word_key, (*base.segmenter.excluded_words, *self._forced_split_words)))
+        if mining.replay_priorities or excluded:
+            assign = final_word_assigner(mining.replay_priorities, self._forced_split_words, self._joined_words)
+
+            def final_tokens(text, words):
+                protected = self._protected_split_indices(text, words) if self._split_words else ()
+                _, final = assign(text, words, protected)
+                return tuple(word for raw in final if (word := raw.strip()) and word_key(word) not in excluded)
+
+            lexical = getattr(base.tokens, 'rows', None)
+            if isinstance(lexical, LexicalRows) and CURRENT_BUILD.get():
+                rows = project_tokens(lexical, lambda text, words, bounded: (final_tokens(text, words), bounded),
+                                      transform=True)
+                base = replace(base, texts=ColumnSequence(rows, 0), tokens=ColumnSequence(rows, 5))
+            else:
+                rows = (final_tokens(text, words) for text, words in aligned_columns(base.texts, base.tokens))
+                base = replace(base, tokens=self.rows('final-word-tokens', rows, plain=True))
+        return LanguageDataset.build(base.messages, self.identity, base, word_labels_override=mining.word_labels)
 
     def relation_facts(self, parents, values):
         identity, events, excluded = self.member_scope()
