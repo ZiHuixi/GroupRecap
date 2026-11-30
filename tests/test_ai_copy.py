@@ -56,13 +56,13 @@ def test_context_excludes_identities_quotes_and_untrusted_display(data, theme):
     member['name'] = 'SECRET_NICKNAME'
     data['group']['name'] = 'SECRET_GROUP'
     cloud = data['measures']['word.cloud']['main']['rows']
-    first = next(iter(cloud))
-    cloud[first]['d'] = 'SECRET_QUOTE'
+    word = 'SECRET_CLOUD_WORD'
+    cloud[word] = {**cloud.pop(next(iter(cloud))), 'd': 'SECRET_QUOTE'}
     plan = {'theme': 'standard', 'mode': 'custom', 'items': [
         {'id': 'cloud', 'module': 'word-cloud', 'source': 'word.cloud::main'},
         {'id': 'rank', 'module': 'msg-count', 'source': 'msg.count::main'}]}
     context = json.dumps([t['facts'] for t in tasks(data, theme, plan)], ensure_ascii=False)
-    assert all(secret not in context for secret in ('SECRET_NICKNAME', 'SECRET_GROUP', 'SECRET_QUOTE', member['pid'], first))
+    assert all(secret not in context for secret in ('SECRET_NICKNAME', 'SECRET_GROUP', 'SECRET_QUOTE', member['pid'], word))
     assert 'rank' in context and 'value' in context
 
 

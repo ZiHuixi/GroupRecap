@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from collections import Counter, defaultdict
 from .frozen import freeze
 from ..context import local_day
+from ..toolkit.emoji import clusters
 
 HOUR_BUCKETS = (
     ("凌晨 0–5", 0, 6),
@@ -47,6 +48,7 @@ class MemberDataset:
                 stickers=0,
                 faces=0,
                 market=0,
+                emoji_glyphs=0,
                 replies=0,
                 mentions=0,
                 links=0,
@@ -68,7 +70,7 @@ class MemberDataset:
         days = set()
         def observations():
             previous = None
-            for (pid, stamp, hour, kind, chars, images, faces, market, stickers,
+            for (pid, stamp, hour, kind, text, images, faces, market, stickers,
                  reply, mentions, link) in _observations(messages, identity.key_of):
                 day = local_day(stamp)
                 days.add(day)
@@ -84,11 +86,13 @@ class MemberDataset:
                 if pid in people:
                     row = people[pid]
                     row['count'] += 1
+                    chars = len(text)
                     row['chars'] += chars
                     row['images'] += images
                     row['stickers'] += stickers
                     row['faces'] += faces
                     row['market'] += market
+                    row['emoji_glyphs'] += len(clusters(text))
                     row['replies'] += reply
                     row['mentions'] += mentions
                     row['links'] += link
@@ -120,14 +124,14 @@ def _observations(messages, key_of):
                 SELECT count(*) FROM json_each(v.detail,'$.mentions')
                 WHERE json_extract(value,'$.at_type') IS NOT 1) ELSE 0 END,v.has_link""", senders=False):
             _, sender, stamp, hour, kind, text, images, faces, market, stickers, reply, mentions, link = row
-            yield (senders[sender], stamp, hour, kind, len(text), images, faces, market, stickers,
+            yield (senders[sender], stamp, hour, kind, text, images, faces, market, stickers,
                    bool(reply), mentions, bool(link))
         return
-    fields = ('sender', 'timestamp_ms', 'hour', 'kind', 'char_count', 'image_count', 'face_count',
+    fields = ('sender', 'timestamp_ms', 'hour', 'kind', 'text', 'image_count', 'face_count',
               'market_face_count', 'sticker_count', 'reply_to', 'mentions', 'has_link')
     for message in fact_rows(messages, fields):
         yield (key_of(message.sender), message.timestamp_ms, message.hour,
-               str(getattr(message.kind, 'value', message.kind)), message.char_count,
+               str(getattr(message.kind, 'value', message.kind)), message.text,
                message.image_count, message.face_count, message.market_face_count, message.sticker_count,
                message.reply_to is not None, sum(mention.at_type != 1 for mention in message.mentions),
                bool(message.has_link))

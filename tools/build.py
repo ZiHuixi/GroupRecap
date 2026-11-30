@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""GroupReport 打包脚本（PyInstaller onedir）。
+"""GroupRecap 打包脚本（PyInstaller onedir）。
 
 用法（在本文件所在目录的上一级，也就是 repo/ 下执行）：
 
@@ -9,10 +9,10 @@
     python tools/build.py --keep         # 不清 dist/build，增量重打
 
 产物：
-    dist/GroupReport/GroupReport.exe           可双击的主程序
-    dist/GroupReport/web/dist/              前端静态资源（必须在 exe 同级，见下方说明）
-    dist/GroupReport/templates/             报告模板（同上，必须在 exe 同级）
-    dist/GroupReport-v<version>-win64.zip   整个 GroupReport 目录的压缩包
+    dist/GroupRecap/GroupRecap.exe           可双击的主程序
+    dist/GroupRecap/web/dist/              前端静态资源（必须在 exe 同级，见下方说明）
+    dist/GroupRecap/templates/             报告模板（同上，必须在 exe 同级）
+    dist/GroupRecap-v<version>-win64.zip   整个 GroupRecap 目录的压缩包
 
 为什么 web/dist 与 templates 要单独摆到 exe 同级：
     app/infra/paths.py 的 program_dir() 打包后返回 **exe 所在目录**，
@@ -37,8 +37,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]          # repo/
 DIST = ROOT / "dist"
 BUILD = ROOT / "build"
-NAME = "GroupReport"
+NAME = "GroupRecap"
 ENTRY = ROOT / "tools" / "entry.py"
+REPO_ONLY_DOCS = {"NAPCAT_USAGE.md", "CORPUS-OPERATIONS.md"}
 
 #: 本机装了但这份程序一行都没用到的重依赖。
 #: 不排的话光 paddle+cv2 就能把产物撑到 190 MiB 以上。
@@ -115,6 +116,7 @@ def pyinstaller_args(*, windowed: bool) -> list[str]:
         "--clean",
         "--onedir",                     # 不用 onefile：实测每次启动多解压 4–6 秒
         "--name", NAME,
+        "--icon", str(ROOT / "app" / "branding" / "grouprecap.ico"),
         "--distpath", str(DIST),
         "--workpath", str(BUILD),
         "--specpath", str(BUILD),
@@ -157,6 +159,10 @@ def pyinstaller_args(*, windowed: bool) -> list[str]:
 
 
 def run_pyinstaller(args: list[str]) -> int:
+    # The generated spec evaluates collect_submodules() before Analysis applies
+    # --paths, so the project package must already be importable here.
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
     from PyInstaller.__main__ import run as pyi_run  # noqa: PLC0415
 
     started = time.time()
@@ -233,22 +239,25 @@ def make_zip(ver: str) -> Path:
         for file in sorted(src.rglob("*")):
             if not file.is_file():
                 continue
+            relative = file.relative_to(src)
             # --keep may preserve a deployment that has already been used.
             # Runtime tasks, connection secrets and reports never belong in a release.
-            if file.relative_to(src).parts[0] == 'data':
+            if relative.parts[0] == 'data':
+                continue
+            if len(relative.parts) == 1 and relative.name in REPO_ONLY_DOCS:
                 continue
             # 运行期产物不进包：jieba 第一次分词会在**当前工作目录**写一个
             # 9 MB 的 jieba.cache（.gitignore 已忽略同名文件）。只要构建前
             # 从这个目录启动过一次程序，它就会躺在这里被压进 zip 里。
             if file.suffix == ".cache":
                 continue
-            zf.write(file, arcname=str(Path(NAME) / file.relative_to(src)))
+            zf.write(file, arcname=str(Path(NAME) / relative))
     print(f"[build] zip 用时 {time.time() - started:.1f}s")
     return target
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="GroupReport 打包脚本")
+    parser = argparse.ArgumentParser(description="GroupRecap 打包脚本")
     parser.add_argument("--windowed", action="store_true", help="无控制台构建（默认带控制台窗口）")
     parser.add_argument("--no-zip", action="store_true", help="不生成 zip")
     parser.add_argument("--keep", action="store_true", help="不清 dist/build，增量构建")
@@ -279,9 +288,7 @@ def main(argv: list[str] | None = None) -> int:
     copy_web_dist()
     copy_templates()
     delivery = DIST / NAME
-    shutil.copy2(ROOT / 'LICENSE', delivery / 'GROUPREPORT-LICENSE.txt')
-    for name in ('NAPCAT_USAGE.md', 'NAPCAT_INTEGRATION.md', 'CORPUS-OPERATIONS.md'):
-        shutil.copy2(ROOT / 'docs' / name, delivery / name)
+    shutil.copy2(ROOT / 'LICENSE', delivery / 'GROUPRECAP-LICENSE.txt')
     if ns.napcat_runtime:
         from tools.package_napcat import package
         package(ns.napcat_runtime, DIST / NAME)

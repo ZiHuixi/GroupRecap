@@ -133,30 +133,16 @@ def playful_types(dataset, *, floor, long_chars, edge_ratio):
         raw[pid] = dict(
             EI=(row["mentions"] + row["replies"]) / n,
             SN=sum((n for length, n in row["lengths"].items() if length >= long_chars)) / n,
-            TF=(row["images"] + row["stickers"] + row["faces"] + row["market"]) / n,
+            TF=(row["images"] + row["stickers"] + row["faces"] + row["market"] + row["emoji_glyphs"]) / n,
             JP=len(row["days"]) / (dataset.active_days or 1),
         )
     if len(raw) < 4:
         return freeze(dict(raw=raw, cutoffs={}, details={}, edge_people=0))
-    cutoffs = {
-        axis: median([row[axis] for row in raw.values()]) for axis in ("EI", "SN", "TF", "JP")
-    }
+    axes = (("EI", "E", "I"), ("SN", "N", "S"), ("TF", "F", "T"), ("JP", "J", "P"))
+    cutoffs = {axis: median([row[axis] for row in raw.values()]) for axis, _, _ in axes}
     detail = {}
     for pid, row in raw.items():
-        letters = "".join(
-            (
-                (
-                    ("E", "I")
-                    if axis == "EI"
-                    else ("S", "N")
-                    if axis == "SN"
-                    else ("T", "F")
-                    if axis == "TF"
-                    else ("J", "P")
-                )[0 if row[axis] >= cutoffs[axis] else 1]
-                for axis in cutoffs
-            )
-        )
+        letters = "".join(high if row[axis] >= cutoffs[axis] else low for axis, high, low in axes)
         detail[pid] = dict(
             type=letters,
             edge=any(

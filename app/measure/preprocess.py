@@ -12,6 +12,7 @@ from .options import options_for
 from ..declare.analysis import fingerprint
 from ..declare.input_settings import input_settings as normalize_input_settings
 from ..ingest.filters import apply_filters, FilterRules
+from ..ingest.identity import UNKNOWN_KEY
 from .context import InsightContext
 from .datasets.temporal import TemporalDataset
 from .datasets.resources import ResourceDataset
@@ -178,6 +179,22 @@ class Preprocessing:
             cleaned = self._merge_pattern.sub(lambda match: self._lexical_merges[word_key(match.group())], cleaned)
         return cleaned
 
+    def lexical_source_offsets(self, raw):
+        """Map lexical characters to the source, including manually merged spellings."""
+        from .toolkit.text_clean import URL_RE
+
+        cleaned = strip_urls(raw)
+        offsets = [(index, index + 1) for index in range(len(raw))]
+        if raw != cleaned:
+            for match in reversed(list(URL_RE.finditer(raw))):
+                offsets[match.start():match.end()] = [(match.start(), match.end())]
+        if self._merge_pattern:
+            for match in reversed(list(self._merge_pattern.finditer(cleaned))):
+                target = self._lexical_merges[word_key(match.group())]
+                original = offsets[match.start():match.end()]
+                offsets[match.start():match.end()] = [(original[0][0], original[-1][1])] * len(target)
+        return offsets
+
     def culture_messages(self, parents, values):
         # Meme attribution shares URL cleaning, never word-specific corrections.
         from ..corpus.projections import fact_rows
@@ -228,7 +245,7 @@ class Preprocessing:
     def externalize_mining(self,mining):
         if self.artifacts:
             from .datasets.frozen import freeze
-            for field in ('word_freq','word_contributors','word_samples','word_forms','word_labels','merged','discovery_evidence','applied_terms','candidate_usage','temporal_evidence','_candidate_evidence','_source_documents'):
+            for field in ('word_freq','word_contributors','word_samples','word_forms','word_labels','replay_priorities','merged','discovery_evidence','applied_terms','candidate_usage','temporal_evidence','_candidate_evidence','_source_documents'):
                 if hasattr(mining,field):
                     setattr(mining,field,freeze(getattr(mining,field)))
         return mining
@@ -263,7 +280,7 @@ class Preprocessing:
             from ..corpus import Corpus
             from ..corpus.snapshot import ScopedMessageSequence
             from ..ingest.filters import FilterStats,BotCandidate
-            signature = fingerprint(['filtered-v1',self.export.meta.raw['dataset'],self.input_settings['startMs'],self.input_settings['endMs'],self.input_settings['filters']])
+            signature = fingerprint(['filtered-v4',self.export.meta.raw['dataset'],self.input_settings['startMs'],self.input_settings['endMs'],self.input_settings['filters']])
             with Corpus(self.scoped.path,readonly=True) as store:
                 cached = store.db.execute('SELECT scope_id,metadata FROM message_scopes WHERE signature=?',(signature,)).fetchone()
             if cached and cached['metadata'] != '{}':
@@ -479,10 +496,11 @@ class Preprocessing:
             corpus.messages if corpus else parents["messages"].kept,
         )
 
-    def words(self, parents, values):
+    def words(self, parents, values, *, allow_latin_fragments=False):
         data = parents["tokens"]
         options = options_for("words", WordMiningOptions, values)
-        raw = WordMiner(options, data.segmenter).discover(
+        miner = WordMiner(options, data.segmenter, allow_latin_fragments=allow_latin_fragments)
+        raw = miner.discover(
             data.texts,
             data.tokens,
             freq_dict=data.segmenter.known_words,
@@ -507,7 +525,7 @@ class Preprocessing:
                         yield text, self.identity.key_of(message.sender), tuple(data.segmenter.cut_filtered(text))
             rows = self.rows('collapsed-word-rows', collapsed_rows())
             texts, keys, tokens = (ColumnSequence(rows, column) for column in range(3))
-            dedup = WordMiner(options, data.segmenter).discover(
+            dedup = miner.discover(
                 texts, tokens, freq_dict=data.segmenter.known_words, senders_per_text=keys,
                 blocked_words=self._forced_split_words, protected_words=self._joined_words,
                 protected_token_spans=self.protected_split_token_spans(texts, tokens),
@@ -657,14 +675,14 @@ class Preprocessing:
         if hasattr(events, 'participant_keys'):
             participants = events.participant_keys(self.identity)
         for message in (() if hasattr(events, 'participant_keys') else fact_rows(events, fields)):
-            participants.update(self.identity.key_of(target) for target in message.joined_members)
+            participants.update(self.identity.participant_key(target) for target in message.joined_members)
             if message.interact is not None:
                 participants.update(
                     self.identity.uid_to_key.get(uid)
                     for uid in (message.interact.from_uid, message.interact.to_uid)
                 )
             else:
-                participants.add(self.identity.key_of(message.sender))
+                participants.add(self.identity.participant_key(message.sender))
             participants.update(
                 self.identity.key_of_mention(mention)
                 for mention in message.mentions
@@ -673,6 +691,7 @@ class Preprocessing:
             if message.reply_to and message.reply_to.sender_uin:
                 participants.add(self.identity.key_of_uin(message.reply_to.sender_uin))
         participants.intersection_update(self.identity.senders)
+        participants.discard(UNKNOWN_KEY)
         participants.difference_update(excluded)
         scoped_identity = replace(
             self.identity,

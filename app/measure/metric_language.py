@@ -6,6 +6,7 @@ import math
 from .context import kaomoji_of, date_label, entropy, is_punct_only
 from .datasets.frozen import freeze
 from .datasets.language import LanguageRows, PUNCT_FEATURES
+from .toolkit.segment import is_junk_token
 from .toolkit.words import WordMiningOptions, finalize_word_frequency
 from .options import options_for
 from .toolkit.word_keys import word_key, fold_counts
@@ -129,13 +130,21 @@ def cloud(dataset, *, settings, keep):
     for output, mining in (("main", dataset.raw), ("dedup", dataset.dedup)):
         if mining is not None:
             entries = finalize_word_frequency(mining, options)
-            evidence = [
-                {"text": word, **mining.discovery_evidence[word],
-                 "appliedCount": mining.applied_count(word)}
-                for word in sorted(mining.discovery_evidence,
-                                   key=lambda word: (-mining.discovery_evidence[word]["freq"], -len(word), word))
-                if word in mining.discovered
-            ]
+            evidence = []
+            for word in sorted(mining.discovery_evidence,
+                               key=lambda word: (-mining.discovery_evidence[word]["freq"], -len(word), word)):
+                if word not in mining.discovered:
+                    continue
+                entry = {"text": word, **mining.discovery_evidence[word],
+                         "appliedCount": mining.applied_count(word)}
+                key = word_key(word)
+                frequency = mining.word_freq.get(key, 0)
+                # Discovered terms have at least two characters. Apply the
+                # cloud's other quality filters before making them searchable.
+                if (frequency >= max(1, options.min_freq) and options.min_word_len <= len(key) <= options.max_word_len
+                        and not is_junk_token(key)):
+                    entry.update(finalFrequency=frequency, displayText=mining.word_labels.get(key, word))
+                evidence.append(entry)
             applied = sum(mining.applied_count(word) > 0 for word in mining.discovered)
             rows[output] = {
                 "truncated": len(entries) > keep,

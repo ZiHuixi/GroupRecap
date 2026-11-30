@@ -4,6 +4,7 @@ from math import isfinite
 import re
 from urllib.parse import urlsplit
 from ..declare.registry import ITEMS_BY_ID
+from ..versioning import parse_release_version
 from ..view.ops import OPS, RENAME_FIELDS, ROW_SLOTS
 
 DATA_CONTROLS = {"unit", "note", "limit", "drop", "rename"}
@@ -22,8 +23,12 @@ def source_ref(raw):
     return {"itemId": item_id, "outputId": output_id}
 
 def normalize_manifest(raw):
-    if not isinstance(raw, dict) or set(raw) - {"id", "name", "description", "tagline", "author", "default", "theme", "entry", "page", "assets", "rasterAvatars", "aiStyle", "modules", "slotModules", "groups", "defaultPlan", "personalPlan", "motions", "defaultMotion", "aiSlots"}:
+    if not isinstance(raw, dict) or set(raw) - {"id", "name", "version", "description", "tagline", "author", "default", "theme", "entry", "page", "assets", "rasterAvatars", "posterScopes", "reviewExpressions", "aiStyle", "modules", "slotModules", "groups", "defaultPlan", "personalPlan", "motions", "defaultMotion", "aiSlots"}:
         raise LayoutError("模板清单包含无效字段")
+    if "reviewExpressions" in raw and not isinstance(raw["reviewExpressions"], bool):
+        raise LayoutError("reviewExpressions 必须为布尔值")
+    if "version" in raw and parse_release_version(raw["version"]) is None:
+        raise LayoutError("模板 version 必须使用 1.0.0 或 1.0.0-rc.1 格式")
     if not isinstance(raw.get("modules"), dict):
         raise LayoutError("模板缺少模块表")
     for key in ("groups", "slotModules", "motions"):
@@ -41,6 +46,15 @@ def normalize_manifest(raw):
     ):
         raise LayoutError("assets 必须列出包内资源路径")
     manifest = deepcopy(raw)
+    if "posterScopes" in manifest:
+        plans = {"group": "defaultPlan", "person": "personalPlan"}
+        scopes = manifest["posterScopes"]
+        if (not isinstance(scopes, list)
+                or any(not isinstance(scope, str) or scope not in plans for scope in scopes)
+                or len(scopes) != len(set(scopes))):
+            raise LayoutError("posterScopes 必须列出不重复的 group / person")
+        if any(not manifest.get(plans[scope]) for scope in scopes):
+            raise LayoutError("posterScopes 只能声明具有非空默认版式的视角")
     if "author" in manifest:
         author = manifest["author"]
         if (not isinstance(author, dict) or set(author) - {"name", "url"}
@@ -76,7 +90,7 @@ def normalize_manifest(raw):
     for slots in manifest.get("aiSlots", {}).values():
         validate_slots(slots)
     for module_id, module in manifest["modules"].items():
-        if not isinstance(module, dict) or set(module) - {"name", "label", "description", "scope", "review", "tier", "renderer", "inputs", "optionalInputs", "requiresAnyInput", "personalWhen", "accepts", "data", "dataControls", "options", "slots", "aiSlots"}:
+        if not isinstance(module, dict) or set(module) - {"name", "label", "description", "scope", "review", "tier", "renderer", "inputs", "optionalInputs", "requiresAnyInput", "personalWhen", "accepts", "data", "dataControls", "editableInputRows", "options", "slots", "aiSlots"}:
             raise LayoutError("模块定义包含无效字段")
         if module.get("scope", "group") not in ("group", "person"):
             raise LayoutError("模块 scope 必须是 group 或 person")
@@ -112,6 +126,12 @@ def normalize_manifest(raw):
             raise LayoutError("requiresAnyInput 必须是布尔值")
         if module.get("requiresAnyInput") and not module.get("inputs"):
             raise LayoutError("requiresAnyInput 需要声明 inputs")
+        editable = module.get("editableInputRows")
+        if editable is not None and (module.get("scope", "group") != "group"
+                or not isinstance(editable, dict) or set(editable) - set(module.get("inputs", {}))
+                or any(not isinstance(labels, list) or any(not isinstance(label, str) for label in labels)
+                       for labels in editable.values())):
+            raise LayoutError("editableInputRows 必须按群报告输入列出可隐藏的记录标签")
         if "aiSlots" in module:
             validate_slots(module["aiSlots"])
         resolved_slots = slots_for(manifest, module)

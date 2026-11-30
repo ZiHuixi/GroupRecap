@@ -1,0 +1,475 @@
+/* 06 · The megaphone fans out into the type. The selected quote below is a chat bubble. */
+.sc.scene-cloud:has(.electric-poster) {
+  --electric-blue: #09604d;
+  --electric-dark: #06322b;
+  --electric-fg: #fffef4;
+  --electric-lime: #e1ff48;
+  --spread-angle: #18836a;
+}
+.scene-cloud .electric-poster::before {
+  clip-path: polygon(0 45%, 100% 23%, 72% 43%, 100% 47%, 100% 63%, 0 53%);
+}
+.scene-cloud .electric-poster .electric-heading h2 {
+  padding: 1.15cqw 2.4cqw;
+  background: var(--electric-dark);
+  font-size: 8.6cqw;
+}
+.scene-cloud .electric-poster .word-sheet .word-blackboard { min-height: 87cqw; }
+.scene-cloud .full-story-body:has(.story-tabs) .word-sheet .word-blackboard { min-height: 76cqw; }
+.scene-cloud .word-blackboard::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: #7bffc2;
+  opacity: .32;
+  clip-path: polygon(22% 45%, 41% 3%, 38% 35%, 77% 14%, 55% 43%, 100% 33%, 100% 40%, 55% 49%, 92% 55%, 100% 70%, 53% 57%, 67% 81%, 40% 61%, 33% 91%, 27% 60%);
+}
+.scene-cloud .word-board-art { width: 47cqw; left: -18cqw; top: 13cqw; }
+.scene-cloud .word-token[data-tier="lead"] { --word-size: 17cqw; }
+.scene-cloud .word-token[data-tier="high"] { --word-size: 8.5cqw; --word-weight: 850; }
+.scene-cloud .word-token[data-tier="middle"] { --word-size: 5.65cqw; --word-weight: 700; }
+.scene-cloud .electric-poster .word-sheet .word-token { color: #fff; border: 1.5px solid transparent; }
+.scene-cloud .electric-poster .word-sheet .word-token[aria-pressed="true"] { border-color: #0b2e24; }
+.scene-cloud .electric-poster .word-sheet .word-evidence {
+  border: 1.5px solid #102b23;
+  background: #f6f9df;
+  box-shadow: -1.4cqw 1.4cqw var(--electric-lime);
+  padding: 3.3cqw;
+}
+.scene-cloud .word-evidence-head { display: flex; justify-content: space-between; align-items: center; gap: 2cqw; }
+.scene-cloud .word-evidence-head > strong { min-width: 0; font-size: 6cqw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scene-cloud .word-frequency { flex-shrink: 0; border-radius: 8cqw; padding: .75cqw 2.5cqw; background: #093b30; color: #e1ff48; font-weight: 850; font-size: 4.2cqw; }
+.scene-cloud .electric-poster .word-sheet .word-sample {
+  min-height: 12.5cqw;
+  border: 1.5px solid #102b23;
+  border-radius: 2cqw;
+  padding: 1.6cqw 2.2cqw;
+  background: #bdf4df;
+}
+.scene-cloud .word-evidence-copy { position: relative; }
+.scene-cloud .word-evidence-copy:has(.gallery-cast > *)::after {
+  content: '';
+  position: absolute;
+  left: 3cqw;
+  bottom: 5.95cqw;
+  width: 1.8cqw;
+  height: 1.8cqw;
+  transform: rotate(45deg);
+  border-right: 1.5px solid #102b23;
+  border-bottom: 1.5px solid #102b23;
+  background: #bdf4df;
+  pointer-events: none;
+}
+.scene-cloud .electric-poster .word-sheet .gallery-cast { margin-top: 2.2cqw; }
+
+/* 07 · The quote gets the large bubble. The punctuation cards use actual style labels. */
+.sc.scene-habits:has(.electric-poster) {
+  --electric-blue: #392084;
+  --electric-dark: #210e54;
+  --electric-fg: #fcf6ff;
+  --electric-lime: #e6ff49;
+  --electric-ice: #d8ccff;
+  --electric-rule: #bfa7f2;
+}
+.scene-habits .electric-poster .habit-bubble { border: 1.5px solid #210e54; }
+.scene-habits .habit-bubble:nth-child(4n+1) { background: #e6ff49; }
+.scene-habits .habit-bubble:nth-child(4n+2) { background: #d8ccff; }
+.scene-habits .habit-bubble:nth-child(4n+3) { background: #fff7ec; }
+.scene-habits .habit-bubble:nth-child(4n+4) { background: #ffbb64; }
+.scene-habits .habit-board .story-wall:has(> :only-child) { padding-block: 5cqw 3.5cqw; }
+.scene-habits .electric-poster .habit-board .habit-bubble:only-child {
+  position: relative;
+  isolation: isolate;
+  overflow: visible;
+  min-height: 51cqw;
+  padding: 4cqw 33cqw 4cqw 4cqw;
+  background: #e6ff49;
+  border-radius: 2cqw;
+  box-shadow: 1cqw 1cqw #210e54;
+}
+.scene-habits .habit-bubble:only-child::before {
+  content: '';
+  position: absolute;
+  bottom: -2cqw;
+  left: 9cqw;
+  width: 4cqw;
+  height: 4cqw;
+  background: #e6ff49;
+  border-right: 1.5px solid #210e54;
+  border-bottom: 1.5px solid #210e54;
+  transform: rotate(45deg);
+}
+.scene-habits .habit-board > .story-wall .habit-bubble:only-child .habit-quote strong { font-size: 12cqw; }
+.scene-habits .habit-board > .story-wall .habit-bubble:only-child .habit-quote > .emoji {
+  right: 0;
+  top: -7.4cqw;
+  width: 44cqw;
+  transform: rotate(-11deg);
+}
+.scene-habits .habit-frequency { justify-self: start; font-weight: 850; font-size: 3.4cqw; }
+.scene-habits .habit-bubble:only-child .habit-frequency {
+  position: absolute;
+  bottom: 4cqw;
+  right: 3cqw;
+  background: #210e54;
+  color: #fff9df;
+  border: 1.5px solid #210e54;
+  border-radius: 8cqw;
+  padding: 1.2cqw 3.2cqw;
+  font-size: 6.5cqw;
+  line-height: 1;
+}
+.scene-habits .punctuation-cast { flex: 0 0 auto; padding: 0; background: transparent; }
+.scene-habits .punctuation-cast > header { color: #e6ff49; }
+.scene-habits .punctuation-roster { gap: 1.8cqw; }
+.scene-habits .punctuation-cast .punctuation-member {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 17cqw;
+  align-content: center;
+  justify-items: start;
+  background: #fff6dc;
+  color: #210e54;
+  border: 1.5px solid #210e54;
+}
+.scene-habits .punctuation-cast .punctuation-member:nth-child(even) { background: #e5dbff; }
+.scene-habits .punctuation-motif {
+  position: absolute;
+  z-index: -1;
+  right: -3cqw;
+  bottom: 1.5cqw;
+  color: #3d207144;
+  font: 900 26cqw/.74 var(--pop-sans);
+}
+.scene-habits .punctuation-member > strong { border: 1px solid #210e54; border-radius: 5cqw; background: #e6ff49; padding: .3cqw 1.5cqw; font-size: 3.1cqw; }
+
+/* 10 · One calendar sheet with a dedicated all-period peak marker. */
+.sc.scene-calendar:has(.electric-poster) {
+  --electric-blue: #fff1d7;
+  --electric-dark: #33174b;
+  --electric-fg: #33174b;
+  --electric-lime: #dfff4e;
+  --electric-rule: #a37c79;
+  --ink: #33174b;
+  --paper: #fff1d7;
+}
+.scene-calendar .electric-poster::before { content: none; }
+.scene-calendar .editorial-note { width: 100%; }
+.scene-calendar .electric-poster .electric-heading h2 {
+  padding: 1.15cqw 2.4cqw;
+  background: #33174b;
+  color: #fff6e1;
+  font-size: 8.6cqw;
+}
+.scene-calendar .calendar-sheet { border: 1.5px solid #33174b; background: #fff9e9; }
+.scene-calendar .calendar-focus { min-height: 15.5cqw; padding-inline: 2.4cqw; background: #33174b; color: #fff; border: 0; }
+.scene-calendar .calendar-reading > strong { color: #dfff4e; font-size: 9.4cqw; }
+.scene-calendar .calendar-reading-date { color: #f9e8ff; }
+.scene-calendar .electric-poster .calendar-bar button { background: #dfff4e; color: #33174b; }
+.scene-calendar .calendar-weekdays { padding-inline: 1.45cqw; margin-block: 1.35cqw 1cqw; }
+.scene-calendar .electric-poster .calendar-grid { grid-template-rows: repeat(6, 8.45cqw); padding: 0 1.45cqw 1.45cqw; }
+.scene-calendar .electric-poster .calendar-cell {
+  background: color-mix(in srgb, #ffba32 calc(8% + var(--heat, 0) * 62%), #fffdf6);
+  color: #33174b;
+}
+.scene-calendar .electric-poster .calendar-cell[aria-pressed="true"] { background: #33174b; color: white; }
+.scene-calendar .electric-poster .calendar-cell.calendar-peak { position: relative; box-shadow: inset 0 0 0 2px #dfff4e, inset 0 0 0 3px #33174b; font-weight: 850; }
+.scene-calendar .calendar-peak::after { content: '✦'; position: absolute; top: .2cqw; right: .55cqw; color: #33174b; font-size: 2.6cqw; line-height: 1; }
+.scene-calendar .calendar-peak[aria-pressed="true"]::after { color: #dfff4e; }
+.scene-calendar .calendar-month-info { min-height: 0; margin-top: 3.25cqw; }
+.scene-calendar .electric-poster .calendar-leaders { grid-template-columns: minmax(0,1fr); min-height: 0; gap: 0; border-top: 1px solid #9b789c; }
+.scene-calendar .electric-poster .calendar-leader {
+  display: grid;
+  grid-template-columns: 7.8cqw minmax(0,1fr) auto;
+  align-items: center;
+  gap: 2cqw;
+  padding: .65cqw 2cqw .65cqw .8cqw;
+  background: transparent;
+  border-bottom: 1px solid #cdb8ad;
+}
+.scene-calendar .calendar-leader .member-label { display: flex; flex-direction: row; justify-content: flex-start; text-align: start; }
+.scene-calendar .electric-poster .calendar-leader strong { font-size: 3.65cqw; }
+.scene-calendar .electric-poster .calendar-leader .member-portrait { --portrait: 5cqw; --portrait-text: 3cqw; }
+.scene-calendar .calendar-rank { padding: .2cqw 1cqw; text-align: center; font-weight: 850; color: #33174b; background: #e6d6fc; }
+.scene-calendar .calendar-leader:first-child .calendar-rank { background: #dfff4e; }
+
+/* 11 · Three expressions on a banner, one consistent index underneath. */
+.sc.scene-memes:has(.electric-poster) {
+  --electric-blue: #a72446;
+  --electric-dark: #451334;
+  --electric-fg: #fff7ed;
+  --electric-lime: #e0ff55;
+  --electric-ice: #ffdfde;
+  --electric-rule: #f6bac0;
+}
+.scene-memes .expression-banner {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 28cqw;
+  overflow: hidden;
+  background: #6e1940;
+}
+.scene-memes .expression-banner::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: #f26161;
+  clip-path: polygon(21% 0, 88% 0, 65% 100%, 0 100%);
+}
+.scene-memes .expression-banner > .emoji { width: 29cqw; transform: rotate(-13deg); }
+.scene-memes .expression-banner > .emoji:nth-child(2) { width: 34cqw; margin: -4.5cqw -3cqw; transform: rotate(8deg); }
+.scene-memes .expression-banner > .emoji:last-child { transform: rotate(14deg) translateY(2cqw); }
+.scene-memes .electric-poster .expression-board > .story-wall { gap: 0; }
+.scene-memes .electric-poster .expression-board .expression-entry {
+  grid-template-columns: 10cqw minmax(0,1fr);
+  min-height: 15.75cqw;
+  padding: 1.45cqw 2.7cqw;
+  border: 0;
+  border-bottom: 1px solid #a87580;
+  background: #fff2e5;
+  color: #451334;
+}
+.scene-memes .electric-poster .expression-board .expression-entry.expression-lead { background: #e0ff55; border: 1.5px solid #451334; }
+.scene-memes .electric-poster .expression-entry .expression-text { font-size: 5.35cqw; }
+.scene-memes .expression-order { font: 850 4.6cqw/1 var(--pop-sans); }
+.scene-memes .electric-poster .expression-entry:hover { outline: 0; box-shadow: inset 0 -2px #8e4f71; }
+.scene-memes .electric-poster .expression-entry:focus-visible { outline: 2px solid #451334; outline-offset: -4px; }
+
+/* Compact single-quote evidence and move the punctuation marks into the open right edge. */
+.scene-cloud .electric-poster .word-sheet .word-evidence { height: auto; min-height: 34cqw; flex: 0 0 auto; }
+.scene-habits .punctuation-cast .punctuation-member { padding-right: 11cqw; min-height: 16cqw; }
+.scene-habits .punctuation-motif { top: 50%; right: .9cqw; bottom: auto; transform: translateY(-72%); font-size: 25cqw; }
+
+/* 10 · A short three-place podium completes the calendar sheet. */
+.scene-calendar .electric-poster .calendar-leaders {
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  align-items: end;
+  gap: 1.55cqw;
+  border: 0;
+}
+.scene-calendar .electric-poster .calendar-leader {
+  grid-template-columns: minmax(0,1fr);
+  justify-items: center;
+  gap: .9cqw;
+  padding: 1.3cqw 1.1cqw;
+  min-height: 18.5cqw;
+  background: #f3e1cf;
+  border: 1px solid #81577f;
+  border-bottom: 1.1cqw solid #81577f;
+}
+.scene-calendar .electric-poster .calendar-leader:first-child { order: 1; min-height: 22.5cqw; background: #f7ffa2; border-color: #33174b; }
+.scene-calendar .electric-poster .calendar-leader:nth-child(3) { order: 2; min-height: 17cqw; }
+.scene-calendar .calendar-leaders:has(.calendar-leader:only-child) { grid-template-columns: minmax(0,1fr); }
+.scene-calendar .calendar-leaders:has(.calendar-leader:nth-child(2):last-child) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.scene-calendar .calendar-leaders:has(.calendar-leader:nth-child(2):last-child) .calendar-leader { order: 0; }
+.scene-calendar .calendar-no-leaders { grid-column: 1 / -1; }
+.scene-calendar .calendar-leader .member-label { flex-direction: column; align-items: center; text-align: center; }
+.scene-calendar .calendar-rank { min-width: 6cqw; line-height: 1.15; }
+
+/* 11 · Paired word cards replace the ranking rows. */
+.scene-memes .expression-banner { min-height: 20cqw; background: #7e1941; }
+.scene-memes .expression-banner > .emoji { width: 23cqw; margin-block: -1.6cqw; }
+.scene-memes .expression-banner > .emoji:nth-child(2) { width: 28cqw; margin-block: -5cqw; }
+.scene-memes .electric-poster .expression-board > .story-wall { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 2.15cqw; }
+.scene-memes .electric-poster .expression-board .expression-entry {
+  grid-template-columns: minmax(0,1fr);
+  align-content: space-between;
+  gap: 2cqw;
+  min-height: 28cqw;
+  padding: 2.35cqw 2.8cqw;
+  border: 1.5px solid #5d1a40;
+  border-radius: 2cqw;
+  box-shadow: .75cqw .85cqw #581433;
+}
+.scene-memes .electric-poster .expression-board .expression-entry:nth-child(2n) { background: #ffddda; }
+.scene-memes .electric-poster .expression-board .expression-entry.expression-lead { background: #e0ff55; }
+.scene-memes .electric-poster .expression-board .expression-entry:only-child { grid-column: 1 / -1; }
+.scene-memes .expression-order { color: #70274d; font-size: 3.5cqw; }
+
+/* Place the last content block at the shared result band, even with sparse data. */
+.sc.has-item-result:is(.scene-cloud,.scene-calendar,.scene-shared) .electric-poster .full-story-body { flex: 1 0 auto; }
+.scene-cloud.has-item-result .electric-poster .word-blackboard { flex: 1 0 auto; }
+.scene-cloud.has-item-result .electric-poster .word-evidence { margin-bottom: 1.4cqw; }
+.scene-calendar.has-item-result .calendar-sheet { display: flex; flex: 1 0 auto; flex-direction: column; }
+.scene-calendar.has-item-result .electric-poster .calendar-grid { flex: 1 0 auto; grid-template-rows: repeat(6,minmax(8.45cqw,1fr)); }
+.scene-calendar.has-item-result .calendar-month-info { margin-top: 4cqw; }
+.scene-calendar.has-item-result .electric-poster .calendar-leader:first-child { min-height: 25cqw; }
+.scene-calendar.has-item-result .electric-poster .calendar-leader:nth-child(2) { min-height: 21cqw; }
+.scene-calendar.has-item-result .electric-poster .calendar-leader:nth-child(3) { min-height: 19cqw; }
+.scene-memes.has-item-result .electric-poster .expression-board {
+  flex: 1 0 auto;
+  grid-template-rows: minmax(min-content,1fr) auto;
+}
+.scene-memes.has-item-result .electric-poster .expression-board > .story-wall { grid-auto-rows: minmax(min-content,1fr); }
+.scene-memes.has-item-result .expression-board .expression-entry .expression-text { font-size: 6cqw; }
+.scene-memes.has-item-result .expression-board .expression-entry { align-content: space-around; }
+
+/* The two collections page independently. */
+.scene-habits .habit-board > .story-wall:not(:has(> :only-child)) .habit-bubble {
+  min-height: 35cqw;
+  padding: 2.2cqw;
+}
+.scene-habits .habit-board > .story-wall:not(:has(> :only-child)) .habit-quote {
+  grid-template-columns: 12cqw minmax(0,1fr);
+}
+.scene-habits .habit-board .habit-quote strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.scene-habits .punctuation-cast .story-batch { margin-top: 0; }
+.scene-pairs .poster-core .pair-candidates {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.scene-pairs .poster-core .pair-candidates > .story-batch { margin: 0 0 1.4cqw; }
+.scene-pairs .poster-core .pair-candidates > .story-batch .story-action {
+  background: #ffe152;
+  color: #231c4b;
+  border: 1px solid #231c4b;
+}
+.scene-pairs .pair-candidates:has(> .story-batch) .pair-list:has(> :nth-child(2):last-child) {
+  grid-template-columns: 1fr;
+}
+
+/* Four compact rows leave space for eight expressions and a batch control. */
+.scene-memes .electric-poster .expression-board .expression-entry {
+  grid-template-columns: auto minmax(0,1fr);
+  align-content: center;
+  align-items: start;
+  gap: 1.6cqw;
+  min-height: 14cqw;
+  padding: 2cqw 2.2cqw;
+}
+.scene-memes.has-item-result .expression-board .expression-entry .expression-text { font-size: 4.9cqw; }
+.scene-memes .expression-order { padding-top: .5cqw; }
+.scene-memes .expression-entry small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scene-pairs.has-item-result .poster-core:has(.pair-candidates > .story-batch) .pair-headline { min-height: 56cqw; }
+.scene-pairs .poster-core:has(.pair-candidates > .story-batch) .pair-person { top: 25cqw; }
+.scene-pairs .poster-core:has(.pair-candidates > .story-batch) .pair-person .member-portrait { --portrait: 14cqw; }
+.scene-pairs.has-item-result .poster-core .pair-candidates:has(> .story-batch) .pair-choice { min-height: 12.1cqw; }
+.scene-pairs .poster-core .pair-candidates > .story-batch { margin-inline: 2.8cqw; }
+.scene-pairs .poster-core .pair-candidates > .story-batch .story-batch-number { color: #231c4b; }
+
+/* Larger lettering fills the word stage without stretching its empty edges. */
+.scene-cloud.scene-cloud .electric-poster .word-sheet .word-blackboard {
+  flex: 0 0 auto;
+  min-height: 0;
+  padding-block: 2.4cqw;
+}
+.scene-cloud .electric-poster .word-sheet .word-token {
+  font-size: var(--word-size,4.35cqw);
+}
+.scene-cloud .word-token[data-tier="lead"] { --word-size: 18cqw; }
+.scene-cloud .word-token[data-tier="high"] { --word-size: 9.25cqw; }
+.scene-cloud .word-token[data-tier="middle"] { --word-size: 6.35cqw; }
+
+.scene-habits .habit-board > .story-wall:not(:has(> :only-child)) .habit-bubble { min-height: 25.5cqw; }
+
+.scene-memes .expression-favorites { display: grid; gap: 2cqw; }
+.scene-memes .expression-favorites > .story-wall { gap: 1.5cqw; }
+.scene-memes .expression-favorite {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(0,.85fr) auto;
+  align-items: center;
+  gap: 2.2cqw;
+  padding: 1.75cqw 2.4cqw;
+  min-height: 11cqw;
+  border: 1.5px solid #5d1a40;
+  border-radius: 1.45cqw;
+  color: #451334;
+  background: #fff1e6;
+  text-align: left;
+  cursor: pointer;
+}
+.scene-memes .expression-favorite:nth-child(even) { background: #ffddda; }
+.scene-memes .expression-favorite:hover, .scene-memes .expression-favorite:focus-visible { background: #e0ff55; }
+.scene-memes .expression-favorite .member-label { font-size: 3.45cqw; min-width: 0; }
+.scene-memes .expression-favorite :is(.member-label-text, strong) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scene-memes .expression-favorite .member-portrait { --portrait: 6.5cqw; --portrait-text: 3.05cqw; }
+.scene-memes .expression-favorite > strong { font-size: 4.45cqw; }
+.scene-memes .expression-count { font-size: 3.25cqw; font-weight: 700; white-space: nowrap; }
+
+.scene-cloud .electric-poster .word-sheet .word-evidence { min-height: 0; }
+.scene-cloud .electric-poster .word-sheet .word-sample {
+  min-height: 0;
+  margin-top: 1.55cqw;
+  width: fit-content;
+  max-width: 94%;
+  padding-block: 1.75cqw;
+  line-height: 1.42;
+}
+.scene-cloud .electric-poster .word-sheet .word-sample:nth-child(even) {
+  margin-inline-start: auto;
+  background: #e5ffaf;
+}
+.scene-cloud .word-evidence-copy:has(.gallery-cast > *)::after { content: none; }
+.scene-cloud .word-no-sample { margin-top: 2cqw; font-size: 3.6cqw; }
+.scene-habits .punctuation-member .member-label { min-width: 0; max-width: 100%; }
+.scene-habits .punctuation-member .member-label-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.scene-habits .habit-board > .story-wall:not(:has(> :only-child)) .habit-bubble { min-height: 24cqw; }
+.scene-memes .expression-favorites:has(.story-batch) .expression-favorite { min-height: 12.15cqw; }
+
+/* Fit the opening stages without letting art create an extra scroll range. */
+.scene-ranking .poster-core .ranking-row { padding-block: 1cqw; }
+.scene-ranking .poster-core .ranking-row .member-label { min-width: 0; }
+.scene-ranking .poster-core .ranking-row .member-label-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scene-ranking .poster-core .podium-stage { gap: 1.3cqw; padding-block: 1.9cqw; }
+.scene-ranking .poster-core .rank-edge-emoji { bottom: 2.3cqw; }
+.scene-pairs .poster-core .pairs-edge-clapper { bottom: 2cqw; }
+
+.scene-stickers .sticker-wall > .story-batch { margin-top: 0; }
+
+.scene-cloud .electric-poster .word-sheet .word-sample {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding-block: 1.65cqw;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.scene-cloud .word-sample:hover { border-color: #1b7351; }
+.scene-habits .habit-bubble .member-label-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scene-habits .habit-board > .story-wall:not(:has(> :only-child)) .habit-bubble { gap: 1cqw; }
+
+/* Keep podium counts intact and leave the avatar labels room to shrink. */
+.scene-ranking .podium-lead-value {
+  display: flex;
+  align-items: baseline;
+  gap: 1.35cqw;
+  white-space: nowrap;
+  font-size: min(9.5cqw,calc(55cqw / var(--lead-number-width,6)));
+  font-variant-numeric: tabular-nums;
+}
+.scene-ranking .podium-lead-value > small { font-size: 4.15cqw; }
+.scene-ranking .podium-card .member-label-text,
+.scene-pairs .pair-choice .member-label-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.scene-cloud .electric-poster .word-sheet .word-token {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scene-ranking .poster-core .podium-card .member-label-text { font-size: 3.6cqw; }

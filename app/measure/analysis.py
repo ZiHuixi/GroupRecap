@@ -22,7 +22,7 @@ SOURCE_INPUT_SETTINGS = {
     "meme_facts": ("mergedMemes", "splitMemes", "addedMemes", "excludedMemes"),
 }
 CORRECTION_SETTINGS = frozenset(key for keys in SOURCE_INPUT_SETTINGS.values() for key in keys)
-INPUT_SEMANTICS_REVISION = 2
+INPUT_SEMANTICS_REVISION = 4
 
 
 class AnalysisSession:

@@ -41,7 +41,7 @@ def test_connection(request: Request):
     except Exception:
         return dict(
             connected=False,
-            message="未连通；请在本机启动 QQ 和 QCE/NapCat，并核对桥接端口（与 QCE 普通 API 端口不同）",
+            message="补图桥接未连通。请启动本机 QQ 和导出工具的 NapCat 桥接，并核对桥接端口",
         )
     finally:
         bridge.close()
@@ -102,6 +102,30 @@ def _source_export(request, snapshot):
         raise HTTPException(424, '无法打开消息库，请重新获取或导入聊天记录') from None
 
 
+@router.get("/analysis/{analysis_id}/media/connection")
+def media_connection(request: Request, analysis_id: str):
+    _require_local_origin(request)
+    export = _source_export(request, _load(request, analysis_id))
+    if export.meta.raw.get('importFormat') == 'qce':
+        raise HTTPException(404, '此报告来自文件导入，请使用「导入记录补图」设置')
+    status = request.app.state.napcat.status()
+    if not status['connected']:
+        if status['running']:
+            return dict(state='starting', message=status['message'])
+        if not status['prepared']:
+            return dict(state='unprepared', message='请先准备 NapCat 运行环境')
+        return dict(state='stopped', message='NapCat 未连接')
+    account = status.get('account') or {}
+    uin = str(account.get('uin') or '')
+    if uin in {'', '0'} or account.get('online') is False:
+        return dict(state='login', message='请在 QQ 窗口登录或完成账号验证')
+    if uin != str(export.meta.raw['account']):
+        return dict(state='wrongAccount', message='请切换到此报告的原 QQ 账号')
+    if status.get('busy'):
+        return dict(state='busy', message='QQ 正在处理其他查询')
+    return dict(state='ready', message='NapCat 已连接，原 QQ 账号在线')
+
+
 def active_job(request, analysis_id):
     return next(
         (
@@ -142,7 +166,7 @@ def fetch(request: Request, analysis_id: str, body: dict = Body(...)):
 
     def work(job):
         job.json_path = analysis_id
-        return store.fetch(request.app.state.paths, snapshot, selected, export, job)
+        return store.fetch_to_target(request.app.state.paths, snapshot, group, personal, selected["options"], export, job)
 
     with request.app.state.analysis_input_lock, store.LOCK:
         _load(request, analysis_id)
@@ -152,7 +176,7 @@ def fetch(request: Request, analysis_id: str, body: dict = Body(...)):
         current = store.selection(request.app.state.paths, snapshot, group, personal)
         if current["selected"] != selected["selected"] or current["options"] != selected["options"]:
             raise HTTPException(409, "素材需求已变化，请刷新清单")
-        job = start_task(request.app.state.media_jobs, job_id, work)
+        job = start_task(request.app.state.media_jobs, job_id, work, label="报告素材获取")
         job.json_path = analysis_id
     return {"jobId": job_id}
 
@@ -162,7 +186,17 @@ def status(request: Request, job_id: str):
     job = request.app.state.media_jobs.get(job_id)
     if job is None:
         raise HTTPException(404, "没有这次素材任务")
-    return {**job.snapshot(), "result": job.result}
+    status = job.snapshot()
+    result = job.result
+    if status['stage'] == 'done' and result is not None:
+        ready = result['ready']
+        total = result.get('total', result.get('requested', 0))
+        status['message'] = f'已获取 {ready} / {total} 张'
+        if ready < total:
+            status['message'] += f'，缺失 {total - ready} 张'
+        if skipped := result.get('onlineSkipped'):
+            status['message'] += f'，其中 {skipped} 张未执行 NapCat 在线获取'
+    return {**status, 'result': result}
 
 
 @router.post("/media/jobs/{job_id}/cancel")

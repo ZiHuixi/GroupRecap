@@ -68,7 +68,8 @@
   function el(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
-    if (text !== undefined && text !== null) n.appendChild(document.createTextNode(s(text)));
+    if (typeof DocumentFragment === "function" && text instanceof DocumentFragment) n.appendChild(text);
+    else if (text !== undefined && text !== null) n.appendChild(document.createTextNode(s(text)));
     return n;
   }
 
@@ -106,6 +107,44 @@
     return "rgba(" + r + "," + g + "," + b + "," + a + ")";
   }
 
+  var iconPaths = {
+    left: "M20 12H4m7-7-7 7 7 7",
+    right: "M4 12h16m-7-7 7 7-7 7",
+    up: "M12 20V4m-7 7 7-7 7 7",
+    down: "M12 4v16m-7-7 7 7 7-7",
+    "up-right": "M5 19 19 5M5 5h14v14",
+    "left-right": "M4 12h16m-12-4-4 4 4 4m8-8 4 4-4 4",
+    reply: "M10 5 4 11l6 6m-6-6h10a6 6 0 0 1 6 6v2",
+    close: "m5 5 14 14M19 5 5 19"
+  };
+
+  function icon(name) {
+    if (!Object.prototype.hasOwnProperty.call(iconPaths, name)) throw new Error("未知报告图标：" + name);
+    var namespace = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(namespace, "svg");
+    svg.setAttribute("class", "report-icon");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", "16");
+    svg.setAttribute("height", "16");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.8");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    var path = document.createElementNS(namespace, "path");
+    path.setAttribute("d", iconPaths[name]);
+    svg.appendChild(path);
+    return svg;
+  }
+
+  function iconText(label, name, leading) {
+    var fragment = document.createDocumentFragment();
+    if (leading) return add(fragment, icon(name), label ? " " + label : "");
+    return add(fragment, label ? label + " " : "", icon(name));
+  }
+
   function reportCredit(attribution) {
     if (!attribution) return null;
     function link(label, url) {
@@ -117,11 +156,18 @@
       return anchor;
     }
     var credit = el("small", "report-credit");
-    add(credit, link("由 " + attribution.project.name + " 生成 ↗", attribution.project.url));
+    credit.dataset.reportCredit = "";
+    var projectLabel = "由 " + attribution.project.name + " 生成";
+    var sharedReader = document.documentElement.hasAttribute("data-report-reader");
+    var project = link(sharedReader ? projectLabel : projectLabel + " ↗", attribution.project.url);
+    project.dataset.reportCreditProject = "";
+    if (sharedReader && attribution.project.url) add(project, " ", icon("up-right"));
+    add(credit, project);
     if (attribution.author) {
       var label = attribution.template + " / " + attribution.author.name;
       var author = link(label, attribution.author.url);
       author.className = "report-credit-author";
+      author.dataset.reportCreditAuthor = "";
       author.title = label;
       add(credit, " · ", author);
     }
@@ -130,6 +176,7 @@
 
   window.QQ_UTIL = {
     s: s, num: num, mb: mb, dur: dur, max: max, argmax: argmax, sum: sum,
-    el: el, add: add, clear: clear, clamp: clamp, alpha: alpha, reportCredit: reportCredit
+    el: el, add: add, clear: clear, clamp: clamp, alpha: alpha,
+    icon: icon, iconText: iconText, reportCredit: reportCredit
   };
 })();

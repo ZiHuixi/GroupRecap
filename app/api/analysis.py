@@ -8,11 +8,9 @@ import uuid
 import asyncio
 import logging
 import time
-import shutil
-import tempfile
-import zipfile
 import threading
 import sqlite3
+from stat import S_ISREG
 from functools import lru_cache
 from copy import deepcopy
 from datetime import datetime
@@ -23,6 +21,8 @@ from fastapi import APIRouter, Body, File, Form, HTTPException, Query, Request, 
 from fastapi.responses import HTMLResponse, StreamingResponse, Response, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from .system import _require_local_origin
+
 from ..declare.analysis import validate_analysis, fingerprint
 from ..declare.params import PARAMS, effective_values
 from ..declare.input_settings import FILTER_SPECS, input_settings as normalize_settings
@@ -30,8 +30,9 @@ from ..declare.privacy import schemas_for_analysis
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.sources import effective_keys
 from ..infra import analysis_store, asset_store, plan_store
+from ..infra.storage import bytes_at, corpus_storage
 from ..infra.performance import timed, span
-from ..ingest.bundle import MAX_INPUT_BYTES, safe_relative, export_source, merge_exports
+from ..ingest.bundle import MAX_INPUT_BYTES
 from ..ingest.privacy import PrivacyPolicy, build_alias_map
 from ..ingest.analysis_privacy import apply_analysis_privacy
 from ..measure.analysis import AnalysisSession
@@ -43,8 +44,8 @@ from ..compose.expand import expand
 from ..compose.manifest import LayoutError
 from ..deliver import html as template_files
 from ..deliver.analysis import render_analysis
+from ..deliver.raster_avatars import AvatarCache
 from ..deliver.site import site_archive
-from ..deliver.assets import load_avatars
 from ..declare.avatars import remote_avatar
 from ..deliver.exports import write_export
 
@@ -207,13 +208,6 @@ def _session(request, snapshot, settings_changes=None):
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
     session.preprocessing.graph.resource_resolver = _dictionary_fingerprints
-    resource_roster = AnalysisSession(export, identity, raw_fingerprint,
-                         input_settings=snapshot["provenance"].get("inputSettings", {})).roster()
-    aliases = build_alias_map([{"key": row["pid"], "uin": row["address"], "message_count": row["messages"]}
-                               for row in resource_roster]) if "uin" in snapshot.get("privacy", {}).get("hide", []) else {}
-    resources = {row["pid"]: row["avatarRef"] for row in snapshot["roster"] if row.get("avatarRef")}
-    session.avatar_refs = {row["pid"]: resources[aliases.get(row["pid"], row["pid"])] for row in resource_roster
-                           if aliases.get(row["pid"], row["pid"]) in resources}
     return session
 
 
@@ -247,7 +241,7 @@ def _compute_publish(request, session, analysis_id, **kwargs):
 
 
 @timed('pipeline', 'compute_publish')
-def _calculate_publish(request, session, analysis_id, *, previous=None, changes=None, item_ids=None, upload_id=None, policy=None, progress=None, should_stop=None, avatar_source="none"):
+def _calculate_publish(request, session, analysis_id, *, previous=None, changes=None, item_ids=None, upload_id=None, policy=None, progress=None, should_stop=None):
     if previous is None:
         # Local vocabulary seeds each new analysis. It becomes an explicit
         # per-item parameter, so later edits and signatures remain isolated.
@@ -284,30 +278,11 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
     if report_progress:
         report_progress('privacy')
     policy = policy or PrivacyPolicy.from_mode("private")
-    if not policy.hides("avatar") and "avatar" not in (previous or {}).get("privacy", {}).get("hide", []):
-        if previous is not None:
-            resources = getattr(session, "avatar_refs", {})
-            remote = {row["pid"]: row["avatarUrl"] for row in previous["roster"] if row.get("avatarUrl")}
-            for row in snapshot["roster"]:
-                resource = resources.get(row["pid"])
-                if resource:
-                    row["avatarRef"] = resource
-                elif row["pid"] in remote:
-                    row["avatarUrl"] = remote[row["pid"]]
-        else:
-            wanted = [row["address"] for row in snapshot["roster"]]
-            archive = request.app.state.paths.uploads / (analysis_id + "-avatars.zip")
-            bundle = load_avatars(str(archive), wanted) if avatar_source in ("zip", "auto") and archive.exists() else None
-            if bundle is None and avatar_source in ("api", "auto"):
-                for row in snapshot["roster"]:
-                    url = remote_avatar(row["address"])
-                    if url:
-                        row["avatarUrl"] = url
-            if bundle is not None:
-                for row in snapshot["roster"]:
-                    asset = bundle.assets.get(row["address"])
-                    if asset:
-                        row["avatarRef"] = asset_store.publish(request.app.state.paths.assets, analysis_id, asset.payload)
+    if not (policy.hides("avatar") or policy.hides("uin")):
+        for row in snapshot["roster"]:
+            url = remote_avatar(row["address"])
+            if url:
+                row["avatarUrl"] = url
     with span('pipeline', 'privacy.project'):
         published = apply_analysis_privacy(snapshot, policy, schemas_for_analysis(snapshot))
     if reference:
@@ -331,19 +306,27 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
     if config:
         request.app.state.db.save_analysis_config(analysis_id, config)
     target = None
+    summary_saved = False
+    db = request.app.state.db
     if report_progress:
         report_progress('save')
     try:
         if should_stop and should_stop():
             raise InterruptedError("Analysis cancelled")
         with span('pipeline', 'report.publish'):
+            # Make the index durable before the atomic snapshot rename. The
+            # list only exposes it once the immutable file actually exists.
+            db.save_analysis_summary(published)
+            summary_saved = True
             target = analysis_store.publish(request.app.state.paths.analyses, published)
             stat = target.stat()
-            request.app.state.db.save_review_header(analysis_id,(stat.st_mtime_ns,stat.st_ctime_ns,stat.st_size),_review_header(published))
+            db.save_review_header(analysis_id,(stat.st_mtime_ns,stat.st_ctime_ns,stat.st_size),_review_header(published))
     except Exception:
         if target is not None:
             target.unlink(missing_ok=True)
-        request.app.state.db.delete_analysis_config(analysis_id)
+        if summary_saved:
+            db.delete_analysis_summary(analysis_id)
+        db.delete_analysis_config(analysis_id)
         raise
     return published
 
@@ -382,93 +365,36 @@ async def _prepare_upload(request, file, params, input_settings, privacy):
     analysis_id = _identity()
     path = analysis_store.analysis_path(request.app.state.paths.uploads, analysis_id)
     try:
-        with tempfile.TemporaryDirectory(prefix="upload-", dir=request.app.state.paths.cache) as directory:
-            root = Path(directory)
-            staged, total = [], 0
-            for upload in file:
-                relative = safe_relative(upload.filename or "")
-                if relative.suffix.lower() not in (".json", ".jsonl", ".zip"):
-                    raise ValueError("请选择 QCE JSON、完整分片目录或导出 ZIP")
-                target = root / relative
-                if target.exists():
-                    raise ValueError("上传文件路径重复")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                size = 0
-                with target.open("xb") as stream:
-                    while block := await upload.read(1024 * 1024):
-                        total += len(block)
-                        size += len(block)
-                        if total > MAX_INPUT_BYTES:
-                            raise HTTPException(413, "选中的导出文件总量超过 512 MiB")
-                        stream.write(block)
-                if not size:
-                    raise ValueError("导出文件是空的")
-                staged.append(target)
-            await run_in_threadpool(_materialize_input, root, staged, path)
-        raw_fingerprint = await run_in_threadpool(_input_fingerprint, path)
-    except (ValueError, OSError, zipfile.BadZipFile) as error:
+        name = (file[0].filename or "") if len(file) == 1 else ""
+        if not name.lower().endswith(".json") or "/" in name or "\\" in name:
+            raise ValueError("请选择一个 .json 聊天记录文件")
+        size, digest = 0, hashlib.sha256()
+        with path.open("xb") as stream:
+            while block := await file[0].read(1024 * 1024):
+                size += len(block)
+                if size > MAX_INPUT_BYTES:
+                    raise HTTPException(413, "导出文件超过 512 MiB")
+                stream.write(block)
+                digest.update(block)
+        if not size:
+            raise ValueError("导出文件是空的")
+        from ..corpus.import_qce import validate_standard_export
+        await run_in_threadpool(validate_standard_export, path)
+        raw_fingerprint = "sha256:" + digest.hexdigest()
+    except (ValueError, OSError) as error:
         path.unlink(missing_ok=True)
-        raise HTTPException(400, str(error) if isinstance(error, ValueError) else "导出包损坏或文件无法读取") from None
+        raise HTTPException(400, str(error) if isinstance(error, ValueError) else "导出文件无法读取") from None
     except Exception:
         path.unlink(missing_ok=True)
         raise
     return analysis_id, path, raw_fingerprint, changes, settings, policy
 
 
-def _input_fingerprint(path):
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return "sha256:" + digest.hexdigest()
-
-
-def _materialize_input(root, staged, target):
-    if not staged:
-        raise ValueError("请选择导出文件")
-    if any(p.suffix.lower() == ".zip" for p in staged):
-        if len(staged) != 1:
-            raise ValueError("请一次选择一个完整导出 ZIP，或选择同群的完整分片目录")
-        with export_source(staged[0]) as source:
-            shutil.copyfile(source, target)
-    elif len(staged) == 1 and staged[0].suffix.lower() == ".json" and staged[0].name != "manifest.json":
-        with export_source(staged[0]) as source:
-            shutil.copyfile(source, target)
-    elif any(p.name == "manifest.json" for p in staged):
-        merge_exports([p for p in staged if p.suffix.lower() == ".json"], target)
-    else:
-        if any(p.suffix.lower() != ".json" for p in staged):
-            raise ValueError("JSONL 必须与 manifest.json 及完整分片一起选择")
-        merge_exports(staged, target)
-
-
-async def _prepare_avatars(request, analysis_id, avatars, avatar_source):
-    if avatar_source not in ("none", "zip", "api", "auto"):
-        raise HTTPException(400, "无效的头像来源")
-    if avatars is None or not avatars.filename:
-        return
-    if not avatars.filename.lower().endswith(".zip"):
-        raise HTTPException(400, "头像包必须是 ZIP 文件")
-    raw = await avatars.read(128 * 1024 * 1024 + 1)
-    if len(raw) > 128 * 1024 * 1024:
-        raise HTTPException(413, "头像包超过 128 MiB")
-    import io
-    import zipfile
-    try:
-        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-            if len(archive.infolist()) > 10000 or sum(item.file_size for item in archive.infolist()) > 512 * 1024 * 1024:
-                raise HTTPException(413, "头像包解压后过大")
-    except zipfile.BadZipFile:
-        raise HTTPException(400, "头像包已损坏") from None
-    (request.app.state.paths.uploads / (analysis_id + "-avatars.zip")).write_bytes(raw)
-
-
-async def _queue_import(request, file, params, input_settings, privacy, avatars, avatar_source, *, wait):
+async def _queue_import(request, file, params, input_settings, privacy, *, wait):
     ident,path,digest,changes,settings,policy = await _prepare_upload(request,file,params,input_settings,privacy)
     try:
-        await _prepare_avatars(request,ident,avatars,avatar_source)
         job = request.app.state.analysis_supervisor.submit(dict(operation='import',analysisId=ident,
-            inputFingerprint=digest,settings=settings,changes=changes,avatarSource=avatar_source,
+            inputFingerprint=digest,settings=settings,changes=changes,
             privacy=dict(mode=policy.mode,hide=sorted(policy.hide))))
     except Exception:
         path.unlink(missing_ok=True)
@@ -484,35 +410,88 @@ async def _queue_import(request, file, params, input_settings, privacy, avatars,
 
 @router.post('/sync')
 async def analyze(request: Request, file: list[UploadFile] = File(...), params: str = Form('{}'),
-                  input_settings: str = Form('{}'), privacy: str = Form('{}'),
-                  avatars: UploadFile | None = File(None), avatar_source: str = Form('none')):
-    return await _queue_import(request,file,params,input_settings,privacy,avatars,avatar_source,wait=True)
+                  input_settings: str = Form('{}'), privacy: str = Form('{}')):
+    return await _queue_import(request,file,params,input_settings,privacy,wait=True)
 
 
 @router.post('')
 async def start_analysis(request: Request, file: list[UploadFile] = File(...), params: str = Form('{}'),
-                         input_settings: str = Form('{}'), privacy: str = Form('{}'),
-                         avatars: UploadFile | None = File(None), avatar_source: str = Form('none')):
-    return await _queue_import(request,file,params,input_settings,privacy,avatars,avatar_source,wait=False)
+                         input_settings: str = Form('{}'), privacy: str = Form('{}')):
+    return await _queue_import(request,file,params,input_settings,privacy,wait=False)
 
 
 @router.get("")
-def list_analyses(request: Request, limit: int = Query(50, ge=1, le=500)):
+def list_analyses(request: Request, limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0)):
     rows = []
-    for path in request.app.state.paths.analyses.glob("*.json"):
-        try:
-            snapshot = analysis_store.read(request.app.state.paths.analyses, path.stem)
-            validate_analysis(snapshot)
-            rows.append({"analysisId": snapshot["analysisId"], "createdAt": snapshot["createdAt"], "group": snapshot["group"],
-                         "privacy": snapshot["privacy"], "addressing": snapshot["addressing"], "bytes": path.stat().st_size, "exists": True})
-        except (OSError, ValueError):
-            continue
-    return {"analyses": sorted(rows, key=lambda row: row["createdAt"], reverse=True)[:limit]}
+    state = request.app.state
+    with state.db.analysis_summaries() as summaries:
+        for entry in summaries:
+            try:
+                path = analysis_store.analysis_path(state.paths.analyses, entry['analysis_id'])
+                stat = path.stat()
+                if not S_ISREG(stat.st_mode):
+                    continue
+                summary = json.loads(entry['value'])
+            except (OSError, ValueError):
+                continue
+            if offset:
+                offset -= 1
+                continue
+            rows.append(dict(summary, analysisId=entry['analysis_id'], createdAt=entry['created_at'],
+                             bytes=stat.st_size, exists=True))
+            if len(rows) == limit:
+                break
+    return {"analyses": rows}
 
 
 @router.get('/jobs')
 def active_analysis_jobs(request: Request):
     return {'jobs':request.app.state.analysis_supervisor.active_jobs()}
+
+
+@router.get('/{analysis_id}/storage')
+def analysis_storage(request: Request, analysis_id: str):
+    from ..corpus.store import corpus_path
+
+    _require_local_origin(request)
+    snapshot = _load(request, analysis_id)
+    paths = request.app.state.paths
+    db = request.app.state.db
+    root = paths.root.resolve()
+    provenance = snapshot['provenance']
+    input_id = provenance.get('uploadId', analysis_id)
+    rows = []
+
+    def add(key, label, files, *, shared=False):
+        size = sum(bytes_at(root, path) for path in files)
+        if size:
+            rows.append(dict(key=key, label=label, bytes=size, shared=shared))
+
+    try:
+        add('result', '分析结果', [analysis_store.analysis_path(paths.analyses, analysis_id)])
+        add('plan', '报告版式', [analysis_store.analysis_path(paths.plans, analysis_id)])
+        add('review', '文本审核记录', [analysis_store.analysis_path(root / 'text-reviews', analysis_id)])
+        add('media', '素材配置与记录', [analysis_store.analysis_path(root / 'media' / 'reports', analysis_id)])
+        shared_input = db.analysis_input_references(input_id) > 1
+        add('assets', '报告素材', [analysis_store.analysis_path(paths.assets, input_id).with_suffix('')],
+            shared=shared_input)
+        add('uploads', '导入文件', [analysis_store.analysis_path(paths.uploads, input_id),
+                                  paths.uploads / (input_id + '-avatars.zip')], shared=shared_input)
+        export_root = paths.exports.resolve()
+        exports = {Path(record['path']) for record in db.list_analysis_exports(analysis_id)}
+        add('exports', '报告导出文件', [path for path in exports if path.is_relative_to(export_root)])
+        try:
+            reference = _dataset_reference(request, snapshot)
+        except HTTPException as error:
+            if error.status_code != 424:
+                raise
+            reference = None
+        if reference:
+            archive = corpus_path(root / 'napcat', reference['corpusId']).parent
+            rows.extend(corpus_storage(root, archive))
+    except (OSError, ValueError):
+        raise HTTPException(500, '无法读取分析任务的磁盘占用') from None
+    return dict(rows=rows)
 
 
 @router.get("/{analysis_id}/status")
@@ -568,50 +547,72 @@ def get_analysis(request: Request, analysis_id: str):
 
 @router.delete("/{analysis_id}")
 def delete_analysis(request: Request, analysis_id: str):
-    paths, db = request.app.state.paths, request.app.state.db
-    with request.app.state.analysis_input_lock:
+    from .media import active_job
+    from ..corpus.maintenance import remove_report_evidence
+    from ..corpus.store import Corpus, corpus_path
+
+    _require_local_origin(request)
+    state = request.app.state
+    paths, db = state.paths, state.db
+    supervisor = state.analysis_supervisor
+    ai_jobs = state.ai_copy_jobs
+    with state.analysis_input_lock, ai_jobs.lock:
         snapshot = _load(request, analysis_id)
-        job = request.app.state.analysis_jobs.get(analysis_id)
-        if job and not job.done:
-            raise HTTPException(409, "请先取消正在运行的分析")
-        if request.app.state.analysis_supervisor.references_parent(analysis_id):
+        job = supervisor.refresh(analysis_id)
+        if (job and not job.done) or supervisor.cleanup_pending(analysis_id):
+            raise HTTPException(409, '请先取消正在运行的分析并等待退出')
+        if supervisor.references_parent(analysis_id):
             raise HTTPException(409, '有任务正在使用这份分析，请先完成或取消任务')
-        from .media import active_job
         if active_job(request, analysis_id):
-            raise HTTPException(409, "请先停止正在获取的素材")
-        upload_id = snapshot["provenance"].get("uploadId", analysis_id)
-        reference = _dataset_reference(request,snapshot)
+            raise HTTPException(409, '请先停止正在获取的素材')
+        if any(row['report_id'] == analysis_id and row['status'] in ('running', 'pausing')
+               for row in db.list_ai_jobs()):
+            raise HTTPException(409, '请先暂停这份报告正在运行的 AI 文案任务')
+
+        upload_id = snapshot['provenance'].get('uploadId', analysis_id)
+        reference = _dataset_reference(request, snapshot)
         target = analysis_store.analysis_path(paths.analyses, analysis_id)
+        retained = bool(db.analysis_input_references(upload_id, excluding=analysis_id))
+        archive = corpus_path(paths.root / 'napcat', reference['corpusId']) if reference else None
+        archive_result = None
         try:
+            for record in db.list_analysis_exports(analysis_id):
+                exported = Path(record['path']).resolve()
+                if exported.is_relative_to(paths.exports.resolve()):
+                    exported.unlink(missing_ok=True)
+            for folder in (paths.plans, paths.root / 'reviews', paths.root / 'text-reviews',
+                           paths.root / 'media' / 'reports'):
+                analysis_store.analysis_path(folder, analysis_id).unlink(missing_ok=True)
+            if not retained:
+                asset_store.delete_input(paths.assets, upload_id)
+                analysis_store.analysis_path(paths.uploads, upload_id).unlink(missing_ok=True)
+                avatar_zip = paths.uploads / (upload_id + '-avatars.zip')
+                if avatar_zip.resolve().parent == paths.uploads.resolve():
+                    avatar_zip.unlink(missing_ok=True)
+            if archive and archive.is_file():
+                remove_report_evidence(archive.parent / 'evidence.sqlite3', analysis_id)
+                with Corpus(archive) as corpus:
+                    corpus.unpin(analysis_id)
+            supervisor.forget(analysis_id)
             target.unlink()
-        except OSError:
-            raise HTTPException(500, "分析文件无法删除，可能正在被其他程序使用") from None
-        exports = db.list_analysis_exports(analysis_id)
-        for record in exports:
-            exported = Path(record["path"]).resolve()
-            if exported.is_relative_to(paths.exports.resolve()):
-                exported.unlink(missing_ok=True)
-        analysis_store.analysis_path(paths.plans, analysis_id).unlink(missing_ok=True)
-        analysis_store.analysis_path(paths.root / "reviews", analysis_id).unlink(missing_ok=True)
-        analysis_store.analysis_path(paths.root / "media" / "reports", analysis_id).unlink(missing_ok=True)
-        db.delete_analysis_config(analysis_id)
-        db.delete_analysis_exports(analysis_id)
-        db.release_analysis_input(analysis_id)
-        if reference:
-            from ..corpus.store import Corpus,corpus_path
-            with Corpus(corpus_path(paths.root/'napcat',reference['corpusId'])) as corpus:
-                corpus.unpin(analysis_id)
-        retained = bool(db.analysis_input_references(upload_id))
-        if not retained:
-            asset_store.delete_input(paths.assets, upload_id)
-        if not retained:
-            analysis_store.analysis_path(paths.uploads, upload_id).unlink(missing_ok=True)
-            avatar_zip = paths.uploads / (upload_id + "-avatars.zip")
-            if avatar_zip.resolve().parent == paths.uploads.resolve():
-                avatar_zip.unlink(missing_ok=True)
-        request.app.state.analysis_jobs.discard(analysis_id)
-        request.app.state.analysis_supervisor.forget(analysis_id)
-    return {"analysisId": analysis_id, "removed": True, "inputRetained": retained}
+        except (OSError, sqlite3.Error):
+            raise HTTPException(500, '无法清理分析文件，请关闭正在使用文件的程序后重试') from None
+        db.delete_report_metadata(analysis_id)
+        state.analysis_jobs.discard(analysis_id)
+        if archive and archive.is_file():
+            manager = state.napcat_tasks
+            with manager.lock:
+                if not manager.thread or not manager.thread.is_alive():
+                    from ..corpus.archive_cleanup import delete_unreferenced
+                    try:
+                        archive_result = delete_unreferenced(
+                            paths.root, reference['corpusId'], capture_lease=manager.lease
+                        )
+                    except (RuntimeError, OSError):
+                        pass
+    return {'analysisId': analysis_id, 'removed': True, 'inputRetained': retained,
+            'archiveRemoved': bool(archive_result),
+            'reclaimedBytes': archive_result['reclaimedBytes'] if archive_result else 0}
 
 
 @router.get("/{analysis_id}/blocks")
@@ -705,7 +706,8 @@ def preview_html(request: Request, analysis_id: str, body: dict = Body(...)):
         try:
             avatars = {row["pid"]: row.get("avatarUrl") or f"/api/analysis/{analysis_id}/assets/{row['avatarRef']}"
                        for row in snapshot["roster"] if row.get("avatarUrl") or row.get("avatarRef")}
-            return HTMLResponse(render_analysis(snapshot, layout, avatars=avatars, preview=True, media=media))
+            return HTMLResponse(render_analysis(snapshot, layout, avatars=avatars, preview=True, media=media,
+                                                review_expressions=_report_expressions(request, snapshot, manifest, layout)))
         except (template_files.TemplateError, LayoutError) as error:
             raise HTTPException(400, str(error)) from None
     return _html_with_assets(request, snapshot, manifest, layout, full_plan=body.get("plan", _UNSET_PLAN))
@@ -714,7 +716,7 @@ def preview_html(request: Request, analysis_id: str, body: dict = Body(...)):
 @router.get("/{analysis_id}/editor")
 def editor_data(request: Request, analysis_id: str):
     snapshot = _load(request, analysis_id)
-    if not text_review(request, analysis_id)["confirmed"]:
+    if not text_review_status(request, analysis_id)["confirmed"]:
         raise HTTPException(409, "请先完成文字审计，再进入报告编辑器")
     return {"group": snapshot["group"], "roster": snapshot["roster"],
             "availableItems": [key for key, state in snapshot["results"].items() if state.get("status") == "ok"]}
@@ -760,7 +762,8 @@ def preview_raster_avatars(request: Request, analysis_id: str, template: str):
     snapshot, manifest, layout = _scene(request, analysis_id, template)
     if not manifest.get('rasterAvatars'):
         return {}
-    return prepare(snapshot, layout, manifest, inline_avatars(request, snapshot))
+    return prepare(snapshot, layout, manifest, inline_avatars(request, snapshot),
+                   cache=AvatarCache(request.app.state.paths.root))
 
 
 def _html_with_assets(request, snapshot, manifest, layout, *, full_plan=_UNSET_PLAN):
@@ -769,7 +772,8 @@ def _html_with_assets(request, snapshot, manifest, layout, *, full_plan=_UNSET_P
         usage = {}
         document = render_analysis(snapshot, layout, avatars=inline_avatars(request, snapshot),
                                    media=render_bundle(request, snapshot, manifest, layout, full_plan=full_plan),
-                                   preview_usage=usage)
+                                   review_expressions=_report_expressions(request, snapshot, manifest, layout),
+                                   preview_usage=usage, avatar_cache=AvatarCache(request.app.state.paths.root))
         return HTMLResponse(document, headers={
             "X-Report-Copy": "1" if usage["copy"] else "0",
             "X-Report-Media": str(usage["media"]),
@@ -795,19 +799,28 @@ def export_report(request: Request, analysis_id: str, body: dict = Body(...)):
         privacy = export_privacy(request, analysis_id)
     snapshot, manifest, layout = _scene(request, analysis_id, body.get("template"),
                                         body.get("plan", _UNSET_PLAN), privacy)
+    from ..infra.log import get
+    log = get("exports")
+    export_id = _identity()
+    log.info("报告导出 %s · 开始 · 主题 %s", export_id[-8:], layout["theme"])
     try:
         from .media import render_bundle
         document = render_analysis(snapshot, layout, avatars=inline_avatars(request, snapshot),
-                                   media=render_bundle(request, snapshot, manifest, layout))
+                                   media=render_bundle(request, snapshot, manifest, layout),
+                                   review_expressions=_report_expressions(request, snapshot, manifest, layout),
+                                   avatar_cache=AvatarCache(request.app.state.paths.root))
         data, size_info = site_archive(document)
         content_hash = "sha256:" + hashlib.sha256(data).hexdigest()
         render_signature = fingerprint({"analysis": fingerprint(snapshot), "manifest": manifest,
                                         "layout": layout, "contentHash": content_hash})
-        export_id = _identity()
         target = write_export(request.app.state.paths.exports, export_id,
                               body.get("name") or "年度报告", data)
     except (ValueError, template_files.TemplateError) as error:
+        log.warning("报告导出 %s · 未完成", export_id[-8:])
         raise HTTPException(400, str(error)) from None
+    except Exception:
+        log.exception("报告导出 %s · 失败", export_id[-8:])
+        raise
     record = {"exportId": export_id, "analysisId": analysis_id, "template": layout["theme"],
               "format": "site", "path": str(target), "name": target.name, "bytes": len(data), "site": size_info,
               "createdAt": datetime.now(timezone(timedelta(hours=8))).isoformat(),
@@ -816,7 +829,9 @@ def export_report(request: Request, analysis_id: str, body: dict = Body(...)):
         request.app.state.db.save_analysis_export(record)
     except Exception:
         target.unlink(missing_ok=True)
+        log.exception("报告导出 %s · 未能保存导出记录", export_id[-8:])
         raise
+    log.info("报告导出 %s · ZIP 已保存 · %.1f MiB", export_id[-8:], len(data) / 1048576)
     return record
 
 
@@ -938,15 +953,52 @@ def remember_word(request: Request, analysis_id: str, body: dict = Body(...)):
 
 
 def _require_text_review(request, analysis_id):
-    if not text_review(request, analysis_id)["confirmed"]:
+    if not text_review_status(request, analysis_id)["confirmed"]:
         raise HTTPException(409, "请先完成文字审计，再导出报告")
+
+
+def _review_evidence_path(request, snapshot):
+    from ..corpus.store import corpus_path
+
+    reference = _dataset_reference(request, snapshot)
+    if not reference:
+        raise HTTPException(409, '找不到这份报告的消息库，请重新分析')
+    return corpus_path(request.app.state.paths.root / 'napcat', reference['corpusId']).parent / 'evidence.sqlite3'
+
+
+def _report_expressions(request, snapshot, manifest, layout):
+    from ..deliver.analysis import allow_review_expressions
+    from ..corpus.report_evidence import report_expressions
+
+    if not allow_review_expressions(snapshot, manifest, layout.get('scope', 'group')):
+        return None
+    try:
+        path = _review_evidence_path(request, snapshot)
+        rows = report_expressions(path, snapshot['analysisId'])
+    except (HTTPException, OSError, sqlite3.Error):
+        return None
+    return rows
+
+
+@router.get("/{analysis_id}/text-review/status")
+def text_review_status(request: Request, analysis_id: str):
+    from ..corpus.report_evidence import require_projection
+
+    snapshot = _review_load(request, analysis_id)
+    evidence_path = _review_evidence_path(request, snapshot)
+    try:
+        require_projection(evidence_path, analysis_id)
+    except (OSError, ValueError, sqlite3.Error):
+        raise HTTPException(409, '找不到这份报告的文字审计数据，请重新分析') from None
+    token = snapshot['_reviewToken']
+    saved = plan_store.read(request.app.state.paths.root / 'text-reviews', analysis_id) or {}
+    return {"analysisId": analysis_id, "token": token, "confirmed": saved.get("token") == token}
 
 
 @router.get("/{analysis_id}/text-review")
 def text_review(request: Request, analysis_id: str, offset: int = 0, limit: int = 200,
                 domain: str = '', q: str = '', admitted: bool = False, kind: str = ''):
     from ..corpus.report_evidence import projection
-    from ..corpus.store import corpus_path
     snapshot = _review_load(request, analysis_id)
     token = snapshot['_reviewToken']
     saved = plan_store.read(request.app.state.paths.root / "text-reviews", analysis_id) or {}
@@ -954,10 +1006,7 @@ def text_review(request: Request, analysis_id: str, offset: int = 0, limit: int 
     if (offset < 0 or not 1 <= limit <= 1000 or domain not in ('','word','meme') or len(q)>1000
             or kind not in ('', 'expression', 'numeric') or (kind and domain != 'meme')):
         raise HTTPException(400,'审核分页参数无效')
-    reference = _dataset_reference(request, snapshot)
-    if not reference:
-        raise HTTPException(409, '找不到这份报告的消息库，请重新分析')
-    evidence_path = corpus_path(request.app.state.paths.root / 'napcat', reference['corpusId']).parent / 'evidence.sqlite3'
+    evidence_path = _review_evidence_path(request, snapshot)
     try:
         projected = projection(evidence_path, analysis_id, offset=offset, limit=limit, domain=domain, query=q,
                                admitted=admitted, kind=kind,
@@ -978,7 +1027,8 @@ def text_review_context(request: Request, analysis_id: str, word: str = Query(..
                         domain: str = Query("word", pattern="^(word|meme)$"),
                         limit: int = Query(5, ge=1, le=20), offset: int = Query(0, ge=0),
                         stream: bool = Query(False), variant_only: bool = Query(False, alias="variantOnly"),
-                        owner: str | None = Query(None, min_length=1, max_length=1000)):
+                        owner: str | None = Query(None, min_length=1, max_length=1000),
+                        counted: bool = Query(False)):
     # Complete repeated bodies can exceed a lexical query's limit. Keep the
     # word-domain bound while allowing saved expression representatives.
     if domain == "word" and len(word) > 120:
@@ -988,7 +1038,7 @@ def text_review_context(request: Request, analysis_id: str, word: str = Query(..
         raise HTTPException(400, "请选择需要查看的词语")
     if not stream:
         return _text_review_context(request, snapshot, word.strip(), domain=domain, limit=limit, offset=offset,
-                                    variant_only=variant_only, owner=owner)
+                                    variant_only=variant_only, owner=owner, counted=counted)
 
     async def events():
         from ..view.text_review_context import ContextCancelled
@@ -1005,7 +1055,7 @@ def text_review_context(request: Request, analysis_id: str, word: str = Query(..
         def work():
             try:
                 result = _text_review_context(request, snapshot, word.strip(), domain=domain, limit=limit,
-                    offset=offset, variant_only=variant_only, owner=owner,
+                    offset=offset, variant_only=variant_only, owner=owner, counted=counted,
                     progress=lambda value: push(dict(type="progress", **value)), should_stop=cancelled.is_set)
                 push({"type": "result", "result": result})
             except ContextCancelled:
@@ -1030,8 +1080,8 @@ def text_review_context(request: Request, analysis_id: str, word: str = Query(..
         headers={"Cache-Control": "no-store", "Content-Encoding": "identity", "X-Accel-Buffering": "no"})
 
 
-def _text_review_context(request, snapshot, word, *, domain, limit, offset, variant_only=False, owner=None, progress=None, should_stop=None):
-    from ..view.text_review_context import context, settings_json
+def _text_review_context(request, snapshot, word, *, domain, limit, offset, variant_only=False, owner=None, progress=None, should_stop=None, counted=False):
+    from ..view.text_review_context import ContextCancelled, context, settings_json
     analysis_id = snapshot['analysisId']
     empty = {"analysisId": analysis_id, "word": word, "domain": domain, "available": False, "totalMatches": 0,
              "matchedMessages": 0, "examples": [], "hasMore": False}
@@ -1051,10 +1101,45 @@ def _text_review_context(request, snapshot, word, *, domain, limit, offset, vari
     except (OSError, ValueError) as error:
         reason = "找不到消息数据集，请重新采集或导入以查看例句" if isinstance(error, OSError) else str(error)
         return dict(empty, reason=reason)
+    counted_word = None
+    if counted and domain == 'word':
+        from ..corpus.report_evidence import review_word_frequency
+        from ..declare.items.word import WORD_CLOUD_LATIN_BOUNDARIES_REVISION
+        from ..measure.toolkit.words import counted_word_resolver
+
+        store = evidence_source.evidence
+        expected = review_word_frequency(store, analysis_id, word) if store else None
+
+        def resolver():
+            # The fallback can rebuild or read the shared on-disk analysis cache.
+            with request.app.state.review_artifacts_lock:
+                session = _corpus_session(request.app.state.paths.root / 'napcat', reference,
+                                          operational['provenance']['inputSettings'])
+                prep = session.preprocessing
+                prep.graph.should_stop = should_stop
+                values = operational['params']['word.cloud']
+                # The review header omits result payloads. Read the published
+                # computation revision when this fallback actually runs.
+                revision = _load(request, analysis_id)['results']['word.cloud']['computeRevision']
+                allow_latin_fragments = revision < WORD_CLOUD_LATIN_BOUNDARIES_REVISION
+                try:
+                    if allow_latin_fragments:
+                        sources, _ = prep.graph.resolve(('tokens',), values, session._calculation_input())
+                        mining = prep.words(sources, {**values, 'analyze.collapse_repeats': False},
+                                            allow_latin_fragments=True)
+                    else:
+                        sources, _ = prep.graph.resolve(('word_freq',), values, session._calculation_input())
+                        mining = sources['word_freq']
+                except InterruptedError as error:
+                    raise ContextCancelled() from error
+                return counted_word_resolver(mining.raw, prep._forced_split_words, prep._joined_words,
+                                             allow_latin_fragments=allow_latin_fragments)
+
+        counted_word = expected, resolver
     return context(dict(snapshot, params=operational['params']), evidence_source, word,
                    domain=domain, limit=limit, offset=offset, variant_only=variant_only,
                    progress=progress, should_stop=should_stop, owner=owner,
-                   load_snapshot=lambda: deepcopy(_load(request, analysis_id)))
+                   load_snapshot=lambda: deepcopy(_load(request, analysis_id)), counted_word=counted_word)
 
 
 @router.post("/{analysis_id}/text-review/preview")

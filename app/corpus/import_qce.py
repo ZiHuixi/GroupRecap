@@ -8,6 +8,21 @@ from ..ingest.qce import _read_header,iter_raw_messages,normalize_message
 from decimal import Decimal
 
 
+def validate_standard_export(path):
+    import ijson
+
+    required = {('chatInfo', 'start_map'), ('messages', 'start_array')}
+    try:
+        with path.open('rb') as stream:
+            for prefix, event, _ in ijson.parse(stream):
+                required.discard((prefix, event))
+                if not required:
+                    return
+    except (ijson.JSONError, UnicodeError) as error:
+        raise ValueError("所选文件不是有效的 JSON") from error
+    raise ValueError("文件格式不兼容。请选择 QQ Chat Exporter 导出的群聊标准 JSON，文件须包含有效的 chatInfo 和 messages")
+
+
 def _numbers(value):
     if isinstance(value,Decimal):
         return int(value) if value == value.to_integral_value() else float(value)

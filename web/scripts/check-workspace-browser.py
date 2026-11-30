@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5185/'
+BASE = next((arg for arg in sys.argv[1:] if not arg.startswith('--')), 'http://127.0.0.1:5185/')
 REPORT = '#/reports/demo/'
 GROUP = {'name': '深夜电台', 'id': '100001', 'analyzedMessages': 24, 'totalMessages': 26}
 MEMBER = {'pid': 'p1', 'name': '群友甲'}
@@ -17,6 +17,7 @@ PREVIEW = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lE
 
 
 def main():
+    profiles_only = '--ai-profiles' in sys.argv
     plan = None
     confirmed = False
     list_state = 'empty'
@@ -120,6 +121,8 @@ def main():
             assert request.post_data_json == {'token': 'fixture'}
             confirmed = True
             return reply({'confirmed': True})
+        if path == '/analysis/demo/text-review/status':
+            return reply({'confirmed': confirmed})
         if path.endswith('/text-review'):
             return reply({'analysisId': 'demo', 'confirmed': confirmed, 'token': 'fixture', 'candidates': [],
                           'excludedWords': [], 'excludedMemes': [], 'mergedWords': {}, 'joinedWords': [], 'splitWords': {}})
@@ -134,7 +137,7 @@ def main():
                 if fail_save:
                     return reply({'detail': '磁盘暂不可写'}, 503)
                 plan = request.post_data_json['plan']
-            return reply({'analysisId': 'demo', 'plan': plan})
+            return reply({'analysisId': 'demo', 'plan': plan, 'templateAvailable': bool(plan)})
         if path == '/analysis/demo/editor':
             assert confirmed
             return reply({'group': GROUP, 'roster': [MEMBER], 'availableItems': []})
@@ -189,11 +192,26 @@ def main():
         if path == '/ai/usage':
             return reply({'records': [], 'totalRequests': 0, 'totals': {}})
         if path == '/ai/slots':
-            return reply({'tasks': [], 'batchSize': 8})
+            task = {'id': 'intro:main', 'nodeId': 'intro', 'slotId': 'main', 'member': '',
+                    'fingerprint': 'a' * 64, 'existing': '', 'fresh': False, 'eligible': True,
+                    'label': '开场', 'slot': {'label': '旁白', 'purpose': '概括群聊', 'maxChars': 30},
+                    'facts': {}, 'templateContext': {}, 'writingStyle': {}, 'recapOutline': []}
+            return reply({'tasks': [task] if profiles_only else [], 'batchSize': 8})
         if path == '/ai/members':
             return reply({'members': []})
         if path == '/ai/jobs/latest':
             return reply({'job': None})
+        if path == '/ai/estimate':
+            body = request.post_data_json
+            assert not request.header_value('x-api-key')
+            cost = body['cost_options']
+            price = cost['rates']['input']
+            return reply({'range': {'low': price, 'high': price}, 'currency': cost['currency'],
+                          'cost': price, 'slots': 1, 'requests': 1, 'members': 0, 'skipped': 0,
+                          'lowerTokens': {'input': 100, 'output': 20}, 'conservativeTokens': {'input': 200, 'output': 50},
+                          'historySamples': 0, 'cacheCoverage': 0, 'batches': []})
+        if path in ('/ai/jobs', '/ai/modules'):
+            return reply({'detail': 'fixture finished'}, 400)
         return reply({})
 
     with sync_playwright() as pw:
@@ -202,6 +220,79 @@ def main():
         page.on('pageerror', lambda error: errors.append(error.stack or str(error)))
         page.route('https://p.qlogo.cn/**', lambda route: route.abort())
         page.route(BASE + 'api/**', handler)
+        if profiles_only:
+            confirmed = True
+            plan = {'theme': 'standard', 'mode': 'default', 'items': []}
+            page.goto(BASE + '#/settings?section=copy')
+            page.evaluate("""localStorage.setItem('groupreport.settings', JSON.stringify({
+              aiEnabled: true, apiKey: 'legacy-key', aiBaseUrl: '', aiModel: 'legacy-model',
+              aiCostProfiles: { [JSON.stringify(['https://api.openai.com/v1', 'legacy-model'])]: {rates: {input: 3.5}},
+                [JSON.stringify(['https://other.example/v1', 'other-model'])]: {rates: {input: 2}} }
+            }))""")
+            page.reload()
+            expect(page.get_by_label('模型名称')).to_have_value('legacy-model')
+            expect(page.get_by_label('API Key', exact=True)).to_have_value('legacy-key')
+            expect(page.get_by_label('普通输入 / 百万 tokens')).to_have_value('3.5')
+            assert page.get_by_label('编辑配置').locator('option').count() == 2
+            page.get_by_role('button', name='删除此配置').click()
+            expect(page.get_by_label('模型名称')).to_have_value('other-model')
+            expect(page.get_by_label('API Key', exact=True)).to_have_value('')
+            page.get_by_role('button', name='删除此配置').click()
+            save = page.get_by_role('button', name='保存更改', exact=True)
+            page.get_by_role('checkbox', name='启用 AI 文案').check()
+            page.get_by_role('button', name='新增配置').click()
+            page.get_by_label('配置名称').fill('测试账号甲')
+            page.get_by_label('模型名称').fill('fixture-model')
+            page.get_by_label('API Key', exact=True).fill('test-key-a')
+            page.get_by_label('普通输入 / 百万 tokens').fill('1.25')
+            page.get_by_role('button', name='新增配置').click()
+            page.get_by_label('配置名称').fill('测试账号乙')
+            page.get_by_label('模型名称').fill('fixture-model')
+            page.get_by_label('API Key', exact=True).fill('test-key-b')
+            page.get_by_label('普通输入 / 百万 tokens').fill('9.5')
+            page.get_by_label('计价币种').select_option('CNY')
+            page.get_by_role('button', name='设为生成默认').click()
+            assert not page.evaluate("localStorage.getItem('groupreport.settings')?.includes('fixture-model')")
+            save.click()
+            expect(save).to_be_disabled()
+            profiles = page.evaluate("JSON.parse(localStorage.getItem('groupreport.settings'))")
+            first, second = profiles['aiProfiles']
+            assert profiles['defaultAiProfileId'] == second['id']
+            assert first['costOptions']['rates']['input'] == 1.25
+            assert second['costOptions']['rates']['input'] == 9.5
+            expect(page.get_by_label('编辑配置')).to_have_value(second['id'])
+            page.get_by_label('编辑配置').select_option(first['id'])
+            expect(page.get_by_label('普通输入 / 百万 tokens')).to_have_value('1.25')
+            page.goto(BASE + REPORT + 'edit')
+            expect(page).to_have_url(BASE + REPORT + 'edit')
+            expect(page.get_by_role('heading', name=GROUP['name'])).to_be_visible()
+            page.get_by_role('button', name='AI 文案', exact=True).click()
+            copy = page.get_by_role('region', name='AI 文案')
+            profile = copy.get_by_label('生成配置')
+            expect(profile).to_have_value(second['id'])
+            profile.select_option(first['id'])
+            expect(copy.get_by_text('预计费用 USD 1.25', exact=True)).to_be_visible()
+            profile.select_option(second['id'])
+            expect(copy.get_by_text('预计费用 CNY 9.50', exact=True)).to_be_visible()
+            with page.expect_request(lambda request: request.url.endswith('/api/ai/jobs')) as generated:
+                copy.get_by_role('button', name='开始批量生成', exact=True).click()
+            assert generated.value.header_value('x-api-key') == 'test-key-b'
+            assert generated.value.post_data_json['profile_id'] == second['id']
+            assert generated.value.post_data_json['model'] == 'fixture-model'
+            assert 'test-key-b' not in generated.value.post_data
+            expect(copy.get_by_role('alert')).to_contain_text('fixture finished')
+            copy.get_by_role('button', name='逐屏编辑', exact=True).click()
+            profile.select_option(first['id'])
+            expect(copy.get_by_text('费用预估 · USD 1.25', exact=True)).to_be_visible()
+            with page.expect_request(lambda request: request.url.endswith('/api/ai/modules')) as generated:
+                copy.get_by_role('button', name='一键生成所选 1 处', exact=True).click()
+            assert generated.value.header_value('x-api-key') == 'test-key-a'
+            assert generated.value.post_data_json['cost_options']['rates']['input'] == 1.25
+            expect(copy.get_by_role('alert')).to_contain_text('fixture finished')
+            assert not errors, errors
+            browser.close()
+            print('AI profile browser checks passed')
+            return
         page.goto(BASE)
         expect(page.get_by_text('还没有报告', exact=True)).to_be_visible()
         list_state = 'error'
@@ -319,8 +410,8 @@ def main():
         expect(page.get_by_role('button', name='数据校对')).to_be_visible()
         page.get_by_role('button', name='AI 文案', exact=True).click()
         copy = page.get_by_role('region', name='AI 文案')
-        expect(copy.get_by_role('button', name='批量生成', exact=True)).to_be_visible()
-        copy.get_by_role('button', name='群聊 · 逐屏编辑', exact=True).click()
+        expect(copy.get_by_role('button', name='生成与检查', exact=True)).to_be_visible()
+        copy.get_by_role('button', name='逐屏编辑', exact=True).click()
         copy.get_by_role('button', name='手动生成（免 API）', exact=True).click()
         copy.get_by_role('button', name='返回版式编辑', exact=True).click()
         page.get_by_role('button', name='试读报告', exact=True).click()
@@ -400,16 +491,16 @@ def main():
         expect(page.get_by_text('已保存，下次分析时生效')).to_be_visible()
         assert execution_settings['maxWorkers'] == 4
         page.get_by_role('button', name='AI 文案', exact=True).click()
-        expect(page.get_by_role('heading', name='API Key')).to_be_visible()
-        page.get_by_label('模型名称').fill('fixture-model')
-        assert not page.evaluate("localStorage.getItem('groupreport.settings')?.includes('fixture-model')")
-        save.click()
-        expect(save).to_be_disabled()
-        assert page.evaluate("JSON.parse(localStorage.getItem('groupreport.settings')).aiModel") == 'fixture-model'
-        page.get_by_role('link', name='报告列表', exact=True).click()
-        page.get_by_role('link', name='打开', exact=True).click()
-        expect(page).to_have_url(BASE + REPORT + 'edit')
-        expect(page.get_by_role('heading', name=GROUP['name'])).to_be_visible()
+        if not profiles_only:
+            page.get_by_role('button', name='新增配置').click()
+            page.get_by_label('模型名称').fill('fixture-model')
+            save.click()
+            expect(save).to_be_disabled()
+            assert page.evaluate("JSON.parse(localStorage.getItem('groupreport.settings')).aiProfiles[0].aiModel") == 'fixture-model'
+            page.get_by_role('link', name='报告列表', exact=True).click()
+            page.get_by_role('link', name='打开', exact=True).click()
+            expect(page).to_have_url(BASE + REPORT + 'edit')
+            expect(page.get_by_role('heading', name=GROUP['name'])).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert not errors, errors
         browser.close()

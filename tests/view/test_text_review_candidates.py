@@ -64,6 +64,18 @@ def test_word_discovery_evidence_does_not_replace_observed_word_frequency():
     assert any(entry['kind'] == 'documentFreq' and entry['value'] == 18 for entry in row['evidence'])
 
 
+def test_review_lists_applied_words_below_the_cloud_cutoff():
+    snapshot = {'measures': {'word.cloud': {'main': measure({}, {
+        'discoveryEvidence': [
+            {'text': '霜谷新城', 'displayText': '霜谷新城', 'appliedCount': 12, 'finalFrequency': 12},
+            {'text': '霜谷新', 'appliedCount': 0, 'freq': 20},
+        ],
+    })}}}
+    row, = candidates(snapshot)
+    assert row['word'] == '霜谷新城'
+    assert row['wordFrequency'] == 12
+
+
 def test_reconciled_child_family_is_evidence_on_its_owner_not_a_second_review_card():
     family = {'id': 'child', 'groupId': 'expression:研习社', 'candidateText': '研习社',
               'template': '已完成【槽位】研习社', 'count': 3,

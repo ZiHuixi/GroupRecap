@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from collections import OrderedDict
 import json
+import sqlite3
 
 from .codec import decode_message, SCALARS
 from .store import Corpus, Dataset, corpus_path
@@ -15,6 +16,13 @@ SELECT_MESSAGE = '''SELECT d.ordinal,m.id,m.seq,m.ts,v.mvid,v.kind,v.detail,v.ra
     JOIN message_versions v ON v.mvid=d.mvid JOIN messages m ON m.mid=v.mid
     JOIN message_bodies b ON b.body_id=v.body_id JOIN senders s ON s.sender_id=v.sender_id'''
 SELECT_MESSAGE = SELECT_MESSAGE.replace('v.mvid,v.kind',','.join('v.'+key for key in SCALARS)+',v.mvid,v.kind')
+
+SELECT_MEDIA = '''SELECT m.id,m.seq,COALESCE(json_extract(a.media,'$."'||o.element_no||'"'),o.native) native
+    FROM media_occurrences o
+    CROSS JOIN dataset_messages d INDEXED BY snapshot_versions ON d.mvid=o.mvid AND d.snapshot_id=?
+    JOIN message_versions v ON v.mvid=o.mvid JOIN messages m ON m.mid=v.mid
+    LEFT JOIN raw_observations a ON a.mid=m.mid
+    WHERE o.resource_key=? AND o.kind=?'''
 
 
 class MessageSequence(Sequence):
@@ -227,12 +235,12 @@ class MessageSequence(Sequence):
                     if index % 256 == 0:
                         self._check_selection()
                     sender, joined, interact, source_uid, target_uid, mentions, reply = row
-                    participants.update(identity.key_of(SenderRef(**target))
+                    participants.update(identity.participant_key(SenderRef(**target))
                                         for target in json.loads(joined or '[]'))
                     if interact == 'object':
                         participants.update(identity.uid_to_key.get(uid) for uid in (source_uid, target_uid))
                     else:
-                        participants.add(identity.key_of(SenderRef(**json.loads(sender))))
+                        participants.add(identity.participant_key(SenderRef(**json.loads(sender))))
                     for value in json.loads(mentions or '[]'):
                         mention = Mention(**value)
                         if mention.at_type != 1:
@@ -460,6 +468,7 @@ class MessageSequence(Sequence):
         from .codec import dumps
         from dataclasses import asdict
         from ..ingest.filters import detect_bots, FilterStats
+        from ..ingest.identity import is_system_sender
         from ..ingest.models import SenderRef
         import json
         import sqlite3
@@ -469,10 +478,8 @@ class MessageSequence(Sequence):
         stats = FilterStats(bots=list(bots))
         table = 'scoped_messages' if self.scope_column == 'scope_id' else 'dataset_messages'
         original = 'd.source_ordinal' if self.scope_column == 'scope_id' else 'd.ordinal'
-        system = "(COALESCE(v.is_system,0) OR v.kind='system')"
         recalled = 'COALESCE(v.is_recalled,0)'
         bot = 'v.sender_id IN (SELECT id FROM filter_bots)' if bots else '0'
-        kept = f'NOT ({system} OR {recalled} OR {bot})'
         source = f'FROM {table} d CROSS JOIN message_versions v ON v.mvid=d.mvid'
         scope_filter = f'WHERE d.{self.scope_column}=?'
         self._check_selection()
@@ -481,11 +488,24 @@ class MessageSequence(Sequence):
             db.set_progress_handler(lambda: int(self._selection_stopped()), 4096)
             try:
                 with db:
+                    refs = [(sid, SenderRef(**json.loads(raw)))
+                            for sid, raw in db.execute('SELECT sender_id,value FROM senders')]
+                    system_senders = [(sid,) for sid, ref in refs if is_system_sender(ref)]
+                    unknown_senders = [(sid,) for sid, ref in refs
+                                       if not (str(ref.uin or '').strip() or str(ref.uid or '').strip())]
+                    if system_senders or unknown_senders:
+                        db.execute('CREATE TEMP TABLE filter_system_senders(id INTEGER PRIMARY KEY)')
+                        db.executemany('INSERT INTO filter_system_senders VALUES(?)',
+                                       [(sid,) for sid in {sid for sid, in system_senders + unknown_senders}])
+                    system = "(COALESCE(v.is_system,0) OR v.kind='system'" + (
+                        " OR v.sender_id IN (SELECT id FROM filter_system_senders)"
+                        if system_senders or unknown_senders else ""
+                    ) + ")"
+                    kept = f'NOT ({system} OR {recalled} OR {bot})'
                     if bots:
                         db.execute('CREATE TEMP TABLE filter_bots(id INTEGER PRIMARY KEY)')
                         db.executemany('INSERT INTO filter_bots VALUES(?)',
-                            ((sid,) for sid, raw in db.execute('SELECT sender_id,value FROM senders')
-                             if identity.key_of(SenderRef(**json.loads(raw))) in bot_keys))
+                            ((sid,) for sid, ref in refs if identity.key_of(ref) in bot_keys))
                     stats.total_input, stats.dropped_system, stats.dropped_recalled, stats.dropped_bot, stats.text_messages = db.execute(f'''
                         SELECT count(*),count(*) FILTER(WHERE {system}),
                         count(*) FILTER(WHERE NOT {system} AND {recalled}),
@@ -581,14 +601,9 @@ class MessageSequence(Sequence):
         result = {}
         with Corpus(self.path, readonly=True) as store:
             for key in keys:
-                sql = '''SELECT m.id,m.seq,COALESCE(json_extract(a.media,'$."'||o.element_no||'"'),o.native) native FROM media_occurrences o
-                    JOIN dataset_messages d ON d.mvid=o.mvid AND d.snapshot_id=?
-                    JOIN message_versions v ON v.mvid=o.mvid JOIN messages m ON m.mid=v.mid
-                    LEFT JOIN raw_observations a ON a.mid=m.mid
-                    WHERE o.resource_key=? AND o.kind=? ORDER BY d.ordinal {direction} LIMIT ?'''
                 args = (self.snapshot_id,key,kind,max(1,limit//2))
-                rows = store.db.execute(sql.format(direction='ASC'),args).fetchall()
-                tail = store.db.execute(sql.format(direction='DESC'),args).fetchall()
+                rows = store.db.execute(SELECT_MEDIA + ' ORDER BY d.ordinal ASC LIMIT ?',args).fetchall()
+                tail = store.db.execute(SELECT_MEDIA + ' ORDER BY d.ordinal DESC LIMIT ?',args).fetchall()
                 rows = list({(row['id'],row['native']):row for row in [*rows,*reversed(tail)]}.values())
                 if kind == 'qce-image':
                     result[key] = [dict(messageId=row['id'],seq=str(row['seq']),peerUid=store.meta['group'],chatType=2,
@@ -596,6 +611,28 @@ class MessageSequence(Sequence):
                 else:
                     result[key] = [(row['id'],json.loads(row['native'])) for row in rows]
         return result
+
+    def media_candidates(self, limit, should_stop):
+        """Find popular native picture originals in this frozen capture."""
+        with Corpus(self.path, readonly=True) as store:
+            store.db.set_progress_handler(lambda: int(should_stop()), 4096)
+            try:
+                return [row[0] for row in store.db.execute('''
+                    SELECT o.resource_key FROM dataset_messages d
+                    JOIN media_occurrences o ON o.mvid=d.mvid
+                    WHERE d.snapshot_id=? AND o.kind='image' AND length(o.resource_key)=32
+                    GROUP BY o.resource_key ORDER BY count(*) DESC, o.resource_key LIMIT ?
+                ''', (self.snapshot_id, limit))]
+            except sqlite3.OperationalError:
+                if should_stop():
+                    return []
+                raise
+
+    def media_occurrences(self, key):
+        """Stream every referenced native image for a local cache lookup."""
+        with Corpus(self.path, readonly=True) as store:
+            for row in store.db.execute(SELECT_MEDIA, (self.snapshot_id, key, 'image')):
+                yield json.loads(row['native'])
 
     def search(self, query, *, after=-1, limit=50, should_stop=lambda: False):
         """Original-text substring query; FTS is only a coarse filter.
@@ -722,7 +759,7 @@ def open_export(root, reference):
         statistics = header.get('statistics') or {}
         return CorpusExport(ChatInfo(name=row['name'],group_id=store.meta['group'],raw=chat,
             member_count=int(chat.get('memberCount') or len(statistics.get('senders') or ()))),
-            ExportMeta(exporter=str(original.get('exporter') or original.get('name') or original.get('app') or 'GroupReport / NapCat'),
+            ExportMeta(exporter=str(original.get('exporter') or original.get('name') or original.get('app') or 'GroupRecap / NapCat'),
                 exported_at=str(original.get('exportedAt') or original.get('exportTime') or original.get('time') or ''),
                 qce_version=str(original.get('version') or options.get('version') or options.get('qceVersion') or ''),raw=meta),
             statistics,MessageSequence(path,dataset),str(path),path.stat().st_size)

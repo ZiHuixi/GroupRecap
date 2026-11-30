@@ -1,0 +1,255 @@
+/* 12 · The plot is the main surface. The glasses and axis key share its header. */
+.sc.scene-map:has(.electric-poster) {
+  --electric-blue: #112b76;
+  --electric-dark: #081b54;
+  --electric-lime: #d0ff48;
+  --electric-ice: #b8e5ff;
+  --electric-fg: #f5faff;
+  --electric-rule: #a6c6f0;
+}
+.scene-map .map-readout { background: #4761f1; isolation: isolate; }
+.scene-map .map-readout::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: #b8e5ff;
+  clip-path: polygon(0 0, 36% 0, 27% 100%, 0 100%);
+}
+.scene-map .map-readout > .map-mark { width: 41cqw; left: -9cqw; }
+.scene-map .map-readout .poster-counter { background: #d0ff48; }
+.scene-map .map-readout .poster-counter:last-child { background: #d8eeff; }
+.scene-map .electric-poster .behavior-map {
+  border-color: #8ca6ff;
+  background:
+    linear-gradient(to right, transparent calc(var(--split-x) - .5px), #8ca6ff calc(var(--split-x) - .5px) calc(var(--split-x) + .5px), transparent calc(var(--split-x) + .5px)),
+    linear-gradient(to bottom, transparent calc(var(--split-y) - .5px), #8ca6ff calc(var(--split-y) - .5px) calc(var(--split-y) + .5px), transparent calc(var(--split-y) + .5px)),
+    #202e91;
+}
+
+/* 13 · Lead story above a ruled newswire. */
+.sc.scene-surge:has(.electric-poster) {
+  --electric-blue: #ffb524;
+  --electric-dark: #5b173d;
+  --electric-lime: #ffec76;
+  --electric-fg: #431732;
+  --electric-rule: #5b173d;
+}
+.scene-surge .electric-poster .surge-bulletin > .story-wall { gap: 0; }
+.scene-surge .electric-poster .surge-wire:first-child {
+  isolation: isolate;
+  align-content: center;
+  min-height: 44cqw;
+  background: #5b173d;
+  border: 0;
+}
+.scene-surge .surge-wire:first-child::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: #e54734;
+  clip-path: polygon(0 0, 39% 0, 20% 100%, 0 100%);
+}
+.scene-surge .surge-wire:first-child > .emoji { width: 40cqw; left: -9cqw; bottom: -3cqw; }
+.scene-surge .surge-wire:first-child .surge-wire-value > strong { font-size: 11cqw; }
+.scene-surge .electric-poster .surge-wire:not(:first-child) {
+  min-height: 20cqw;
+  background: #fff0bd;
+  border: 0;
+  border-top: 1px solid #9d614e;
+}
+.scene-surge .surge-wire:not(:first-child) .surge-wire-value > strong { color: #851940; }
+
+/* 15 · Typographic measurement strip with a punch of lime. */
+.sc.scene-lengths:has(.electric-poster) {
+  --electric-blue: #f7efdf;
+  --electric-dark: #891c4f;
+  --electric-lime: #d9fa53;
+  --electric-ice: #f0dcf0;
+  --electric-fg: #64163e;
+  --electric-rule: #996681;
+}
+.scene-lengths .electric-poster .story-pane > .poster-counter {
+  min-height: 30cqw;
+  background: #d9fa53;
+  color: #3b142c;
+}
+.scene-lengths .story-pane > .poster-counter .poster-counter-copy > strong { font-size: 9.5cqw; }
+.scene-lengths .electric-poster .length-distribution { background: #891c4f; color: #fff4e7; }
+.scene-lengths .electric-poster .length-fill { background: #a52061; border-radius: 0; }
+.scene-lengths .electric-poster .length-track { background: #e7cadc; border-radius: 0; }
+.scene-lengths .electric-poster .length-ribbons .length-row { border-bottom: 1px solid #ad8b9e; }
+
+/* 16 · Two exposures joined by rails and the flash at their edge. */
+.sc.scene-shared:has(.electric-poster) {
+  --electric-blue: #271269;
+  --electric-dark: #160b42;
+  --electric-fg: #fff5ff;
+  --electric-lime: #f0ff52;
+  --electric-ice: #a8edff;
+  --spread-angle: #5432a9;
+}
+.scene-shared .electric-poster::before { clip-path: polygon(0 63%, 100% 20%, 100% 42%, 0 88%); }
+.scene-shared .electric-poster .electric-heading h2 {
+  padding: 1.15cqw 2.4cqw;
+  background: var(--electric-dark);
+  font-size: 8.8cqw;
+}
+.scene-shared .electric-poster .shared-board > .story-wall { gap: 5cqw; }
+.scene-shared .electric-poster .shared-ticket {
+  width: 78cqw;
+  min-height: 46cqw;
+  padding: 3cqw 5.5cqw 3cqw 4cqw;
+  background: #160b42;
+  border-block: 1px solid #765ac7;
+}
+.scene-shared .electric-poster .shared-ticket:nth-child(even) { justify-self: end; }
+.scene-shared .shared-camera { z-index: 2; top: 15cqw; right: -24cqw; width: 48cqw; }
+.scene-shared .electric-poster .shared-detail { border-radius: 0; }
+.scene-shared .electric-poster .shared-detail:focus-visible { outline-offset: 2px; }
+
+
+/* 12 · Log-stretched axes and dashed reading guides. */
+.scene-map .electric-poster .behavior-map.behavior-map-stretched { background: #26359c; }
+.scene-map .map-quadrants { position: absolute; inset: 0; display: grid; grid-template: repeat(2,1fr) / repeat(2,1fr); pointer-events: none; }
+.scene-map .map-quadrant { display: grid; place-content: center; text-align: center; gap: .25cqw; color: #b9ceff80; }
+.scene-map .map-quadrant:nth-child(odd) { border-right: 1px dashed #b9ceff9e; }
+.scene-map .map-quadrant:nth-child(-n+2) { border-bottom: 1px dashed #b9ceff9e; }
+.scene-map .map-quadrant strong { font: 850 8.2cqw/.94 var(--pop-sans); }
+.scene-map .map-quadrant small { font-size: 3.6cqw; font-weight: 650; }
+.scene-map .map-scale { margin: 0; color: #cae4ff; font-size: 2.85cqw; }
+.scene-map .electric-poster .behavior-dot { z-index: 1; }
+.scene-map .electric-poster .behavior-dot:is(:hover, :focus-visible, [aria-pressed="true"]) { z-index: 5; }
+
+/* 16 · The count sits on a film-shaped label that reads as a diagram. */
+.scene-shared .electric-poster .shared-board > .story-wall { gap: 3.25cqw; }
+.scene-shared .electric-poster .shared-ticket {
+  width: 85cqw;
+  min-height: 43cqw;
+  grid-template-columns: minmax(0,1fr) 21cqw;
+  grid-template-rows: auto auto;
+  gap: 1.7cqw 2cqw;
+  padding: 2.7cqw 3cqw;
+}
+.scene-shared .shared-members { grid-area: 1 / 1; }
+.scene-shared .shared-results { grid-area: 2 / 1; display: flex; flex-wrap: wrap; align-items: center; gap: 1.2cqw; }
+.scene-shared .shared-figure { flex-wrap: wrap; gap: .6cqw; }
+.scene-shared .shared-figure > strong { font-size: 10.4cqw; }
+.scene-shared .shared-frame {
+  grid-area: 1 / 2 / span 2;
+  align-self: stretch;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 2cqw;
+  border: 1px solid #957bd4;
+  background: #2f1c62;
+  transform: rotate(3deg);
+}
+.scene-shared .shared-frame-art {
+  width: 12cqw;
+  height: 9cqw;
+  border: 1px solid #b9a7e9;
+  background: #5a42a5;
+  position: relative;
+}
+.scene-shared .shared-frame-art::before { content: ''; position: absolute; inset: 18% 8% 0; background: #c2b3f5; clip-path: polygon(0 100%, 28% 39%, 48% 69%, 70% 22%, 100% 100%); }
+.scene-shared .electric-poster .shared-detail { min-height: 7.8cqw; }
+.scene-shared .shared-camera { top: 12cqw; right: -26cqw; width: 47cqw; }
+
+/* 13 · Short items read as separate newspaper clippings. */
+.scene-surge .electric-poster .surge-bulletin > .story-wall { gap: 2.2cqw; }
+.scene-surge .electric-poster .surge-wire:not(:first-child) {
+  min-height: 17cqw;
+  width: 95%;
+  border: 0;
+  border-left: .7cqw solid #71405e;
+  box-shadow: .75cqw .8cqw #a65535;
+  transform: rotate(-1.25deg);
+}
+.scene-surge .electric-poster .surge-wire:nth-child(odd):not(:first-child) { justify-self: end; background: #fff7dc; transform: rotate(1.25deg); }
+.scene-surge .electric-poster .surge-wire:hover { outline: 0; box-shadow: .75cqw .8cqw #6e2852; }
+.scene-surge .electric-poster .surge-wire:focus-visible { outline: 2px solid #5b173d; outline-offset: 1px; }
+
+.scene-surge.has-item-result .electric-poster .surge-bulletin,
+.scene-shared.has-item-result .electric-poster .shared-board {
+  flex: 1 0 auto;
+  grid-template-rows: minmax(min-content,1fr) auto;
+}
+.scene-surge.has-item-result .surge-bulletin > .story-wall,
+.scene-shared.has-item-result .shared-board > .story-wall { align-content: space-evenly; }
+:is(.scene-surge,.scene-shared).has-item-result .story-batch { margin-bottom: 0; }
+
+.scene-surge .electric-poster .surge-wire:not(:first-child) {
+  min-height: 12.6cqw;
+  padding-block: 1.45cqw;
+  color: #451334;
+}
+.scene-surge .electric-poster .surge-wire:not(:first-child) > .emoji { width: 9.5cqw; }
+.scene-surge .surge-wire:not(:first-child) strong { font-size: 5.4cqw; }
+.scene-surge .electric-poster .surge-wire:first-child { min-height: 39cqw; }
+.scene-surge .electric-poster .surge-bulletin > .story-wall { gap: 1.85cqw; }
+.scene-replies .electric-poster .talk-channel .talk-voice { min-height: 8.6cqw; padding-block: 1.05cqw; }
+.scene-replies .electric-poster .talk-voice .member-label { min-width: 0; }
+.scene-replies .talk-voice .member-label-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.scene-replies .electric-poster .relay-example { min-height: 11.8cqw; padding-block: 1.1cqw; }
+.scene-replies .relay-example .member-label-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.scene-shared .electric-poster .shared-board > .story-wall { grid-auto-rows: auto; }
+.scene-shared .electric-poster .shared-ticket { min-height: 36cqw; padding-block: 1.85cqw; }
+.scene-shared .shared-ticket:nth-child(even) { justify-self: end; }
+.scene-shared .shared-member .member-label { min-width: 0; }
+.scene-shared .shared-member .member-label-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.scene-shared .shared-camera { top: 13cqw; right: -21cqw; width: 38cqw; }
+.scene-shared .shared-reaction { position: absolute; top: 24cqw; right: 14cqw; width: 22cqw; transform: rotate(10deg); }
+.scene-shared .shared-board > .story-wall:has(> :only-child) > .shared-ticket { min-height: 49cqw; }
+
+/* Plot marks and median guides share the same coordinates. */
+.scene-map .electric-poster .behavior-map.behavior-map-aligned { background: #26359c; }
+.scene-map .map-quadrants {
+  grid-template-columns: var(--split-x) minmax(0,1fr);
+  grid-template-rows: var(--split-y) minmax(0,1fr);
+}
+.scene-map .map-quadrant { min-width: 0; min-height: 0; overflow: hidden; }
+.scene-map .map-scale { font-size: 3.2cqw; }
+.scene-map .behavior-dot .map-cluster-count {
+  position: absolute;
+  bottom: -.9cqw;
+  right: -1.25cqw;
+  min-width: 4.7cqw;
+  padding-inline: .65cqw;
+  border-radius: 3cqw;
+  background: #d0ff48;
+  color: #081b54;
+  font-weight: 850;
+  font-size: 2.6cqw;
+}
+.map-cluster-choices { display: grid; gap: 7px; }
+
+.scene-lengths .electric-poster .length-ribbons .length-row { min-height: 9.35cqw; }
+.scene-lengths .length-row .member-label { min-width: 0; }
+.scene-lengths .length-row .member-label-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.scene-map .map-reader-name {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-bottom: .45cqw;
+}
+.scene-map .map-reader-name[hidden] { display: none; }
+.scene-map .map-cluster-choices .story-action { overflow-wrap: anywhere; }
+.scene-lengths .poster-counter-copy > small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.scene-shared .electric-poster .shared-ticket { width: 89cqw; grid-template-columns: minmax(0,1fr) 17.5cqw; }
+.scene-shared .shared-ticket .shared-member .member-portrait { --portrait: 6.5cqw; --portrait-text: 3.1cqw; }
+.scene-shared .shared-members .member-label { gap: 1cqw; }
+
+.scene-shared .electric-poster > .editorial-note { max-width: 58cqw; }
+.scene-lengths .electric-poster .length-ribbons .length-row {
+  grid-template-columns: minmax(0,27cqw) minmax(0,1fr) auto;
+}

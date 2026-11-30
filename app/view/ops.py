@@ -1,23 +1,21 @@
 # -*- coding: utf-8 -*-
 """值级操作：一个已选定的分析项，它内部的数据怎么调。
 
-这是**数据层**的职责，不是主题的职责。分工见
-docs/REPORT-TEMPLATE-EDITOR-STANDARD.md §3.2 与 §3.6：
+值级操作由展示投影处理，主题契约见 templates/_toolkit/CONTRACT.md。
 
     选哪一项      → 主题（模块的 accepts / inputs、实例的 source）
     这一项怎么画  → 主题（模块的 CSS/JS）
     这一项内部的数据怎么调 → 本文件
 
-四种操作，各有严格的适用面。宁可禁止，也不让用户做出一张「看起来正常但事实
-错误」的图 —— 折线少一个点就不是那条折线，所以 series 只许截断长度，不许删点。
+连续图表的 series 和 calendar 保持完整。
 
     操作      含义                        适用面
-    drop      按 key 隐藏一行，保留名次      有行可寻址的原语（rank/person/pairs/cloud）
+    drop      按 key 隐藏一行，保留名次      有独立展示记录的原语
     rename    改这一行的显示文字，不动数值  同上，但只能改白名单里的文本字段
     limit     只取前 N 条                  有序列的原语（另有连续型的区间限制）
     caption   改 unit 与 note              全部原语
 
-三条铁律（§2.4.3）：
+值级操作约束
 
     R4 保留统计名次 —— drop 仅隐藏展示记录，完整候选的补位由 presenter 执行
     R5 只影响这一处 —— 同一个分析项的两个实例各有各的操作集
@@ -30,8 +28,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-#: 各原语里「承载序列」的键。没有条目的原语（stat / record / compare / meta）
-#: 没有可寻址的单条，只能改标题与附注。
+#: 各原语里「承载序列」的键。没有条目的原语只支持修改附注等展示文字。
 ROW_SLOTS: Dict[str, str] = {
     "rank": "rows",
     "person": "rows",
@@ -41,6 +38,8 @@ ROW_SLOTS: Dict[str, str] = {
     "series": "points",
     "calendar": "cells",
     "graph": "nodes",
+    "record": "candidates",
+    "meta": "checks",
 }
 
 #: 一行的「地址」字段，按优先级从高到低。前四个是人物行（私密档用 uin、
@@ -73,14 +72,14 @@ OPS: Dict[str, Tuple[str, ...]] = {
     "person": ("drop", "rename", "limit", "caption"),
     "pairs": ("drop", "rename", "limit", "caption"),
     "cloud": ("drop", "rename", "limit", "caption"),
-    "record": ("rename", "caption"),
+    "record": ("drop", "rename", "caption"),
     "stat": ("caption",),
     "compare": ("caption",),
-    "meta": ("caption",),
-    "dist": ("limit", "caption"),
+    "meta": ("drop", "caption"),
+    "dist": ("drop", "limit", "caption"),
     "series": ("limit", "caption"),
     "calendar": ("caption",),
-    "graph": ("limit", "caption"),
+    "graph": ("drop", "limit", "caption"),
 }
 
 #: 用户手打进来的文字上限。
@@ -302,6 +301,8 @@ def outline(payload: Any, prim: str, limit: int = 60) -> Dict[str, Any]:
     slot = ROW_SLOTS.get(prim, "")
     if not slot or not isinstance(payload, dict):
         return {"slot": "", "count": 0, "rows": []}
+    if prim == "record" and slot not in payload:
+        slot = "records"
     rows = payload.get(slot)
     if not isinstance(rows, list):
         return {"slot": slot, "count": 0, "rows": []}
@@ -313,10 +314,10 @@ def outline(payload: Any, prim: str, limit: int = 60) -> Dict[str, Any]:
         if not key:
             continue
         label = ""
-        for field in ("label", "name", "word", "text", "title"):
+        for field in ("label", "name", "word", "text", "title", "x"):
             text = row.get(field)
             if isinstance(text, str) and text:
-                label = text
+                label = text[:100]
                 break
         shown.append({"key": key, "label": label})
     return {"slot": slot, "count": len(rows), "rows": shown}

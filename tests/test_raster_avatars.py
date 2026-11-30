@@ -21,7 +21,7 @@ def fixture():
 
 def test_only_explicit_published_top_members_are_prepared(monkeypatch):
     a, l, m = fixture(); called = []
-    def download(url):
+    def download(url, client):
         called.append(url)
         return 'data:image/webp;base64,YXZhdGFy'
     monkeypatch.setattr('app.deliver.raster_avatars.fetch_avatar', download)
@@ -44,7 +44,7 @@ def test_hidden_or_anonymous_identity_never_downloads(monkeypatch, hidden, addre
 
 def test_existing_inline_images_and_failed_downloads(monkeypatch):
     a, l, m = fixture(); calls = []
-    def fail(url): calls.append(url); return None
+    def fail(url, client): calls.append(url); return None
     monkeypatch.setattr('app.deliver.raster_avatars.fetch_avatar', fail)
     result = prepare(a, l, m, {'0': 'data:image/png;base64,YXZhdGFy'})
     assert result == {'0': {'mime': 'image/png', 'base64': 'YXZhdGFy'}}
@@ -54,7 +54,7 @@ def test_existing_inline_images_and_failed_downloads(monkeypatch):
 def test_personal_poster_prepares_published_roster_and_deduplicates(monkeypatch):
     a, l, m = fixture(); m['rasterAvatars'].append({'scope': 'person'}); m['personalPlan'] = [{}]
     calls = []
-    def download(url): calls.append(url); return 'data:image/webp;base64,YXZhdGFy'
+    def download(url, client): calls.append(url); return 'data:image/webp;base64,YXZhdGFy'
     monkeypatch.setattr('app.deliver.raster_avatars.fetch_avatar', download)
     assert set(prepare(a, l, m, {})) == {r['pid'] for r in a['roster']}
     assert len(calls) == len(a['roster'])

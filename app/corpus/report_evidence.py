@@ -179,6 +179,35 @@ def _refresh_legacy_variants(path, ident, load_snapshot):
         return families
 
 
+def require_projection(path, ident):
+    with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        if db.execute('SELECT 1 FROM review_meta WHERE analysis_id=?', (ident,)).fetchone() is None:
+            raise ValueError('报告缺少文字审计数据')
+
+
+def report_expressions(path, ident):
+    """Read only the text and frequency from the audit's expression category."""
+    with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        db.create_function('is_decimal', 1, str.isdecimal, deterministic=True)
+        rows = db.execute("""SELECT word, json_extract(summary,'$.count') FROM review_catalog
+            WHERE analysis_id=? AND domain='meme' AND NOT is_decimal(word) ORDER BY rank""", (ident,))
+        return [dict(text=text, value=count) for text, count in rows]
+
+
+def review_word_frequency(store, analysis_id, word):
+    from ..measure.toolkit.word_keys import word_key
+
+    with store.connect() as db:
+        row = db.execute("SELECT summary FROM review_catalog WHERE analysis_id=? AND domain='word' AND word=?",
+                         (analysis_id, word)).fetchone()
+        if row is None:
+            # The review key folds ASCII case only.
+            rows = db.execute("SELECT word,summary FROM review_catalog WHERE analysis_id=? AND domain='word' "
+                              "AND lower(word)=lower(?)", (analysis_id, word))
+            row = next(((payload,) for spelling, payload in rows if word_key(spelling) == word_key(word)), None)
+    return json.loads(row[0]).get('wordFrequency') if row is not None else None
+
+
 def projection(path,ident,*,offset=0,limit=200,domain='',query='',load_snapshot=None,admitted=False,kind=''):
     with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
         meta = db.execute('SELECT families FROM review_meta WHERE analysis_id=?',(ident,)).fetchone()

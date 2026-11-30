@@ -38,7 +38,7 @@ def test_cache_and_reasoning_are_not_double_charged():
 @pytest.mark.parametrize('name', ['o200k_base', 'cl100k_base'])
 def test_bundled_tokenizer_counts_offline_without_optional_blobfile(name, monkeypatch):
     def fail(*a, **k):raise AssertionError('offline tokenizer requested network')
-    monkeypatch.setattr(cost, 'urlopen', fail)
+    monkeypatch.setattr('tiktoken.get_encoding', fail)
     encoder = cost._encoding(name)
     assert len(encoder.encode('hello world')) == 2
     value, method, encoding = cost.token_count([{'role':'user','content':'你好，群聊报告。'}], 'unknown-model', name)
@@ -67,19 +67,15 @@ def test_invalid_prices_rejected(value):
     with pytest.raises(ValueError):cost.options(value)
 
 
-def test_price_tiers_and_refresh_failure_preserve_custom_settings(api, monkeypatch):
-    data = cost._normalize_prices({"m": {"mode": "chat", "input_cost_per_token": .000001,
-        "output_cost_per_token": .000002, "input_cost_per_token_above_128k_tokens": .000003}})
-    api.client.app.state.db.set_setting("ai_price_catalog", data)
-    cfg = cost.resolved_options(api.client.app.state.db, {"priceModel": "m"})
-    assert cost.charge({"input": 200000, "output": 0, "cacheRead": 0, "cacheWrite": 0}, cfg)["total"] == pytest.approx(.6)
-    custom = cost.resolved_options(api.client.app.state.db, {"rates": {"input": .01}, "currency": "CNY"})
+def test_only_user_rates_are_used_for_new_requests(api):
+    db = api.client.app.state.db
+    db.set_setting("ai_price_catalog", {"models": [{"id": "m", "rates": {"input": 1}}]})
+    cfg = cost.resolved_options(db, {"priceModel": "m", "rates": {"input": 1}})
+    assert all(value is None for value in cfg["rates"].values())
+    custom = cost.resolved_options(db, {"rates": {"input": .01}, "currency": "CNY"})
     assert custom["rates"]["input"] == .01 and custom["currency"] == "CNY"
-    def fail(*a, **k):raise OSError('secret URL')
-    monkeypatch.setattr(cost, 'urlopen', fail)
-    response = api.client.post('/api/ai/prices/refresh')
-    assert response.status_code == 502 and 'secret' not in response.text
-    assert api.client.get('/api/ai/prices').json() == data
+    assert api.client.get('/api/ai/prices').status_code == 404
+    assert api.client.post('/api/ai/prices/refresh').status_code == 404
 
 
 def fixture_context(api):
@@ -130,6 +126,9 @@ def test_billed_invalid_output_is_recorded_before_validation(api, monkeypatch, v
     assert row['status']==('success' if valid else 'invalid_output')
     assert row['usage']['cacheRead']==800 and row['cost']['total']>0
     assert row['pricing']['rates']['input']==2
+    assert row['results'][0]['label'] == task['label']
+    assert row['results'][0]['status'] == row['status']
+    assert bool(row['results'][0].get('text')) is valid
     assert 'SECRET_KEY' not in json.dumps(history) and 'messages' not in row
 
 
@@ -167,4 +166,7 @@ def test_partial_output_keeps_good_copy_and_records_single_paid_request(api, mon
     history = api.client.get('/api/ai/usage').json()
     assert history['totalRequests'] == 1 and history['records'][0]['status'] == 'partial_output'
     assert history['records'][0]['usage']['output'] == 100
-    assert '这几位' not in json.dumps(history, ensure_ascii=False)
+    ledger = {row['id']: row for row in history['records'][0]['results']}
+    assert ledger[found[0]['id']]['text'] == '这几位，谁也没少说。'
+    assert ledger[found[1]['id']]['status'] == 'fallback'
+    assert '长'*(found[1]['slot']['maxChars']+1) not in json.dumps(history, ensure_ascii=False)

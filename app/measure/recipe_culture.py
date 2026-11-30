@@ -58,7 +58,11 @@ def culture_recipe(op, m, ctx, out):
                         **{k: v for k, v in thaw(row).items() if k not in ("text", "count")},
                     }
                     if op != "hot"
-                    else {"label": row["text"], **thaw(row)},
+                    else {
+                        "label": row["text"],
+                        **thaw(row),
+                        "senderSamples": [dict(sender) for sender in m["sender_samples"].get(row["text"], ())],
+                    },
                 )
         if m["shown"]:
             if op == "hot":

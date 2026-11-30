@@ -141,10 +141,10 @@ def main():
                             page.wait_for_function('document.getElementById("report-loading").hidden')
                             assert page.locator('#deck [data-scene]').count() == len(layout['scenes'])
                             first = page.locator('#deck [data-scene]').first
-                            first.get_by_role('button', name='下一页 ↓', exact=True).click()
+                            first.get_by_role('button', name='下一页', exact=True).click()
                             page.wait_for_function('QQ_STAGE.current() === 1')
                             second = page.locator('#deck [data-scene]').nth(1)
-                            second.get_by_role('button', name='↑ 上一页', exact=True).click()
+                            second.get_by_role('button', name='上一页', exact=True).click()
                             page.wait_for_function('QQ_STAGE.current() === 0')
                             first.locator('.rc-index-open').click()
                             directory = page.get_by_role('dialog', name='回顾目录')
@@ -161,7 +161,7 @@ def main():
                             finder.get_by_role('button', name='查找', exact=True).click()
                             page.wait_for_function('pid => STANDARD_PERSONAL.viewing() === pid', arg=who['pid'])
                             personal = page.get_by_role('main', name='个人群聊报告')
-                            assert personal.locator('.pr-name-button').inner_text().removesuffix(' ↗') == who['name']
+                            assert personal.locator('.pr-name-button').inner_text().strip() == who['name']
                             actual = personal.locator('[data-scene]').evaluate_all('nodes => nodes.map(node => node.dataset.scene)')
                             expected = page.evaluate('pid => QQ_STAGE.personalScenes(pid).map(scene => scene.id)', who['pid'])
                             assert actual == expected and actual
@@ -179,8 +179,9 @@ def main():
                             if args.avatars:
                                 if page.evaluate('Object.keys(__REPORT_DATA__.avatars).length'):
                                     personal.get_by_role('button', name='浏览成员', exact=True).click()
-                                    personal.get_by_role('searchbox').fill(snapshot['roster'][0]['address'])
-                                    personal.get_by_role('button', name='查找', exact=True).click()
+                                    switcher = page.get_by_role('dialog', name='换位群友')
+                                    switcher.get_by_role('searchbox').fill(snapshot['roster'][0]['address'])
+                                    switcher.get_by_role('button', name='查找', exact=True).click()
                                     page.wait_for_function('pid => STANDARD_PERSONAL.viewing() === pid', arg=snapshot['roster'][0]['pid'])
                                     img = personal.locator('.pr-ident img').first
                                     assert img.count(), 'Provided avatars must render an actual image'

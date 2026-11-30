@@ -142,27 +142,31 @@ class JobRegistry:
 
 
 
-def start_task(registry: JobRegistry, job_id: str, work: Callable[[Job], Any]) -> Job:
+def start_task(registry: JobRegistry, job_id: str, work: Callable[[Job], Any], *, label: str) -> Job:
     """Run caller-supplied work; only the caller knows its input/output schema."""
     job = registry.create(job_id)
-    _LOG.info("任务 %s · 已开始", job_id[-8:])
+    _LOG.info("%s %s · 开始", label, job_id[-8:])
 
     def worker():
         try:
             job.result = work(job)
-            job.stage, job.message, job.progress = "done", "分析已完成", 1.0
+            job.stage, job.message, job.progress = "done", label + "完成", 1.0
         except InterruptedError:
             job.cancelled = True
             job.stage, job.message = "cancelled", "已取消"
         except Exception:
-            logging.getLogger(__name__).exception("Analysis task failed")
+            logging.getLogger(__name__).exception("%s %s · 失败", label, job_id[-8:])
             job.stage = "error"
-            job.error = job.message = "分析未完成，请检查导出文件与参数"
+            job.error = job.message = label + "未完成，请查看程序日志"
         finally:
             job.finished_at = time.time()
             job.seconds = job.finished_at - job.started_at
             job.done = True
             job.push(job.stage, job.snapshot())
+            message = job.message
+            if isinstance(job.result, dict) and "ready" in job.result:
+                message += " · %d / %d 张" % (job.result["ready"], job.result["requested"])
+            _LOG.info("%s %s · %s · %.1f 秒", label, job_id[-8:], message, job.seconds)
 
     threading.Thread(target=worker, name="analysis-" + job_id, daemon=True).start()
     return job

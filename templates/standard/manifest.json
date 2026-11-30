@@ -1,8 +1,10 @@
 {
   "id": "standard",
+  "version": "1.0.0",
   "name": "群聊 Recap",
   "description": "简约的群聊回顾：多人叙事、头像地图与三屏数据总览。",
   "default": true,
+  "posterScopes": ["group", "person"],
   "theme": {
     "accent": "#4255ed",
     "accent2": "#202026",
@@ -36451,6 +36453,10 @@
         "profile": "group.profile::main",
         "span": "group.span::main"
       },
+      "editableInputRows": {
+        "profile": ["群名"],
+        "span": ["第一天", "最后一天"]
+      },
       "aiSlots": {},
       "optionalInputs": [
         "profile",
@@ -36461,13 +36467,11 @@
         "title": {
           "type": "text",
           "label": "封面标题",
-          "section": "content",
           "default": "Recap"
         },
         "subtitle": {
           "type": "longtext",
           "label": "开场文案",
-          "section": "content",
           "default": "看看这段时间，群里都聊了些什么。"
         }
       }
@@ -36481,13 +36485,11 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "这段时间，聊了这么多",
-          "section": "content"
+          "default": "这段时间，聊了这么多"
         },
         "subtitle": {
           "type": "longtext",
           "label": "默认页面说明",
-          "section": "content",
           "default": "看看这些消息，是怎么攒出来的。",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
@@ -36525,15 +36527,22 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "群里谁\n比较能聊",
-          "section": "content"
+          "default": "群里谁\n比较能聊"
         },
         "subtitle": {
           "type": "longtext",
           "label": "默认页面说明",
-          "section": "content",
           "default": "消息一条接一条，话筒基本没闲着。",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
+        },
+        "shownPeople": {
+          "type": "number",
+          "label": "本屏展示人数",
+          "default": 6,
+          "min": 3,
+          "max": 6,
+          "step": 1,
+          "section": "content"
         }
       },
       "aiSlots": {
@@ -36572,13 +36581,11 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "这些图\n都见过吧",
-          "section": "content"
+          "default": "这些图\n都见过吧"
         },
         "subtitle": {
           "type": "longtext",
           "label": "默认页面说明",
-          "section": "content",
           "default": "群聊里的表情，基本靠它们。",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         },
@@ -36628,15 +36635,22 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "群里都在\n说什么",
-          "section": "content"
+          "default": "群里都在\n说什么"
         },
         "subtitle": {
           "type": "longtext",
           "label": "默认页面说明",
-          "section": "content",
           "default": "常见的词，点开还能看见出现次数。",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
+        },
+        "wordCount": {
+          "type": "number",
+          "label": "词云显示词数",
+          "default": 26,
+          "min": 5,
+          "max": 26,
+          "step": 1,
+          "section": "content"
         }
       },
       "aiSlots": {
@@ -36673,16 +36687,29 @@
         "density": "pack.density::main"
       },
       "options": {
+        "showKinds": {
+          "type": "bool",
+          "label": "显示不同种数",
+          "default": true
+        },
+        "showSent": {
+          "type": "bool",
+          "label": "显示发送次数",
+          "default": true
+        },
+        "showDensity": {
+          "type": "bool",
+          "label": "显示使用密度",
+          "default": true
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "谁的表情包\n比较多",
-          "section": "content"
+          "default": "谁的表情包\n比较多"
         },
         "subtitle": {
           "type": "longtext",
           "label": "默认页面说明",
-          "section": "content",
           "default": "有些人的表情包，是真的换着发。",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
@@ -36725,15 +36752,22 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "又说了\n一遍",
-          "section": "content"
+          "default": "又说了\n一遍"
         },
         "subtitle": {
           "type": "longtext",
           "label": "默认页面说明",
-          "section": "content",
           "default": "同一句话，怎么就轮到每个人都说了。",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
+        },
+        "exampleCount": {
+          "type": "number",
+          "label": "本屏复读片段数",
+          "default": 6,
+          "min": 1,
+          "max": 6,
+          "step": 1,
+          "section": "content"
         }
       },
       "aiSlots": {
@@ -36771,13 +36805,11 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "这些名字\n都见过吗",
-          "section": "content"
+          "default": "这些名字\n都见过吗"
         },
         "subtitle": {
           "type": "longtext",
           "label": "页面说明",
-          "section": "content",
           "default": "头像没换，名字已经见过好几个版本。"
         }
       },
@@ -36787,7 +36819,10 @@
       ],
       "data": {
         "limit": 5000
-      }
+      },
+      "dataControls": [
+        "drop"
+      ]
     },
     "recap-habits": {
       "name": "不看名字，认得出来吗？",
@@ -36800,13 +36835,11 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "不看名字\n认得出来吗",
-          "section": "content"
+          "default": "不看名字\n认得出来吗"
         },
         "subtitle": {
           "type": "longtext",
           "label": "页面说明",
-          "section": "content",
           "default": "先看用词，再看看是不是你想的那个人。"
         }
       },
@@ -36835,13 +36868,11 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "什么时候\n群里最热闹",
-          "section": "content"
+          "default": "什么时候\n群里最热闹"
         },
         "subtitle": {
           "type": "longtext",
           "label": "默认页面说明",
-          "section": "content",
           "default": "白天和深夜，各有各的在线名单。",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
@@ -36886,13 +36917,11 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "群里\n常见的梗",
-          "section": "content"
+          "default": "群里\n常见的梗"
         },
         "subtitle": {
           "type": "longtext",
           "label": "默认页面说明",
-          "section": "content",
           "default": "有些话，打出来就知道在说什么。",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
@@ -36936,13 +36965,11 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "群里的\n小动作",
-          "section": "content"
+          "default": "群里的\n小动作"
         },
         "subtitle": {
           "type": "longtext",
           "label": "页面说明",
-          "section": "content",
           "default": "戳一下、拍一下，群里也没闲着。"
         }
       },
@@ -36974,13 +37001,11 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "聊天记录里的\n热闹日子",
-          "section": "content"
+          "default": "聊天记录里的\n热闹日子"
         },
         "subtitle": {
           "type": "longtext",
           "label": "默认页面说明",
-          "section": "content",
           "default": "把聊天记录摊开，看见几次突然热闹。",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
@@ -37023,13 +37048,11 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "群聊 MBTI",
-          "section": "content"
+          "default": "群聊 MBTI"
         },
         "subtitle": {
           "type": "longtext",
           "label": "页面说明",
-          "section": "content",
           "default": "把群友放进图里，看看都在哪一边。"
         }
       },
@@ -37050,16 +37073,24 @@
         "direction": "rel.oneArrow::main"
       },
       "options": {
+        "showVolume": {
+          "type": "bool",
+          "label": "显示聊得比较多",
+          "default": true
+        },
+        "showBalance": {
+          "type": "bool",
+          "label": "显示有来有往",
+          "default": true
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "谁和谁\n聊得比较多",
-          "section": "content"
+          "default": "谁和谁\n聊得比较多"
         },
         "subtitle": {
           "type": "longtext",
           "label": "默认页面说明",
-          "section": "content",
           "default": "聊着聊着，有几组名字总是一起出现。",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
@@ -37099,13 +37130,11 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "那天都在\n说这个",
-          "section": "content"
+          "default": "那天都在\n说这个"
         },
         "subtitle": {
           "type": "longtext",
           "label": "默认页面说明",
-          "section": "content",
           "default": "有些词，平时不见，那天刷屏。",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
@@ -37144,14 +37173,21 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "数字也有\n自己的语境",
-          "section": "content"
+          "default": "数字也有\n自己的语境"
         },
         "subtitle": {
           "type": "longtext",
           "label": "页面说明",
-          "section": "content",
           "default": "离开聊天上下文，它就只是个数字。"
+        },
+        "exampleCount": {
+          "type": "number",
+          "label": "本屏数字表达条数",
+          "default": 4,
+          "min": 1,
+          "max": 4,
+          "step": 1,
+          "section": "content"
         }
       },
       "aiSlots": {},
@@ -37176,16 +37212,29 @@
         "latency": "msg.latency::main"
       },
       "options": {
+        "showCounts": {
+          "type": "bool",
+          "label": "显示引用次数",
+          "default": true
+        },
+        "showReplyGraph": {
+          "type": "bool",
+          "label": "显示引用关系图",
+          "default": true
+        },
+        "showMentionGraph": {
+          "type": "bool",
+          "label": "显示 @ 关系图",
+          "default": true
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "你一句\n我一句",
-          "section": "content"
+          "default": "你一句\n我一句"
         },
         "subtitle": {
           "type": "longtext",
           "label": "默认页面说明",
-          "section": "content",
           "default": "一句话发出去，又从谁那里接回来。",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
@@ -37228,16 +37277,29 @@
         "long": "msg.longPost::main"
       },
       "options": {
+        "showAverage": {
+          "type": "bool",
+          "label": "显示平均字数",
+          "default": true
+        },
+        "showShort": {
+          "type": "bool",
+          "label": "显示极短消息",
+          "default": true
+        },
+        "showLong": {
+          "type": "bool",
+          "label": "显示长消息",
+          "default": true
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "一句话\n有多长",
-          "section": "content"
+          "default": "一句话\n有多长"
         },
         "subtitle": {
           "type": "longtext",
           "label": "默认页面说明",
-          "section": "content",
           "default": "有人一句到位，有人展开说说。",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
@@ -37277,13 +37339,11 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "这张图\n你也有",
-          "section": "content"
+          "default": "这张图\n你也有"
         },
         "subtitle": {
           "type": "longtext",
           "label": "页面说明",
-          "section": "content",
           "default": "同一张图，出现在不同人的消息里。"
         }
       },
@@ -37307,13 +37367,11 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "聊着聊着\n打开了这些",
-          "section": "content"
+          "default": "聊着聊着\n打开了这些"
         },
         "subtitle": {
           "type": "longtext",
           "label": "页面说明",
-          "section": "content",
           "default": "聊天聊到一半，又打开了别的页面。"
         }
       },
@@ -37340,17 +37398,43 @@
         "overview": "emote.overview::main"
       },
       "options": {
+        "showFaces": {
+          "type": "bool",
+          "label": "显示 QQ 表情",
+          "default": true
+        },
+        "showEmoji": {
+          "type": "bool",
+          "label": "显示 Emoji",
+          "default": true
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "一个表情\n就懂了",
-          "section": "content"
+          "default": "一个表情\n就懂了"
         },
         "subtitle": {
           "type": "longtext",
           "label": "页面说明",
-          "section": "content",
           "default": "有时候，一个表情就够了。"
+        },
+        "faceCount": {
+          "type": "number",
+          "label": "QQ 表情显示数量",
+          "default": 3,
+          "min": 1,
+          "max": 3,
+          "step": 1,
+          "section": "content"
+        },
+        "emojiCount": {
+          "type": "number",
+          "label": "Emoji 显示数量",
+          "default": 5,
+          "min": 1,
+          "max": 5,
+          "step": 1,
+          "section": "content"
         }
       },
       "aiSlots": {},
@@ -37378,13 +37462,11 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "这几条\n有点长",
-          "section": "content"
+          "default": "这几条\n有点长"
         },
         "subtitle": {
           "type": "longtext",
           "label": "页面说明",
-          "section": "content",
           "default": "聊天框偶尔也会变成阅读理解。"
         }
       },
@@ -37408,13 +37490,11 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "这句话\n又回来了",
-          "section": "content"
+          "default": "这句话\n又回来了"
         },
         "subtitle": {
           "type": "longtext",
           "label": "页面说明",
-          "section": "content",
           "default": "消息翻了好几页，这句话又回来了。"
         }
       },
@@ -37443,14 +37523,12 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "还有这些聊天习惯",
-          "section": "content"
+          "default": "还有这些聊天习惯"
         },
         "subtitle": {
           "type": "text",
           "label": "副文案",
-          "default": "",
-          "section": "content"
+          "default": ""
         }
       },
       "aiSlots": {},
@@ -37484,14 +37562,12 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "互动的其他数据",
-          "section": "content"
+          "default": "互动的其他数据"
         },
         "subtitle": {
           "type": "text",
           "label": "副文案",
-          "default": "",
-          "section": "content"
+          "default": ""
         }
       },
       "aiSlots": {},
@@ -37525,14 +37601,12 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "表情包和分享的其他数据",
-          "section": "content"
+          "default": "表情包和分享的其他数据"
         },
         "subtitle": {
           "type": "text",
           "label": "副文案",
-          "default": "",
-          "section": "content"
+          "default": ""
         }
       },
       "aiSlots": {},
@@ -37570,7 +37644,6 @@
         "subtitle": {
           "type": "longtext",
           "label": "结尾文案",
-          "section": "content",
           "default": "看完了，回群聊两句？"
         }
       }
@@ -37592,13 +37665,13 @@
           "type": "longtext",
           "label": "短旁白",
           "default": "头像是同一个，聊天记录各有各的。",
-          "section": "content",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         },
         "showRanks": {
           "type": "bool",
           "label": "显示全群名次",
-          "default": true
+          "default": true,
+          "section": "content"
         }
       },
       "aiSlots": {
@@ -37636,20 +37709,19 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "这些图，\n你常用。",
-          "section": "content"
+          "default": "这些图，\n你常用。"
         },
         "intro": {
           "type": "longtext",
           "label": "短旁白",
           "default": "有些话，图里已经说了。",
-          "section": "content",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         },
         "showRanks": {
           "type": "bool",
           "label": "显示全群名次",
-          "default": true
+          "default": true,
+          "section": "content"
         }
       },
       "aiSlots": {
@@ -37700,18 +37772,45 @@
         "social.replyRecv::main": "social.replyRecv::main"
       },
       "options": {
+        "showPartners": {
+          "type": "bool",
+          "label": "显示来回接话",
+          "default": true
+        },
+        "showReplySent": {
+          "type": "bool",
+          "label": "显示你回复谁",
+          "default": true
+        },
+        "showReplyReceived": {
+          "type": "bool",
+          "label": "显示谁回复你",
+          "default": true
+        },
+        "showActions": {
+          "type": "bool",
+          "label": "显示小动作",
+          "default": true
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "聊着聊着，\n又碰上这几位。",
-          "section": "content"
+          "default": "聊着聊着，\n又碰上这几位。"
         },
         "intro": {
           "type": "longtext",
           "label": "短旁白",
           "default": "群聊里，话总是接来接去。",
-          "section": "content",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
+        },
+        "contactsPerBatch": {
+          "type": "number",
+          "label": "每组显示互动对象数",
+          "default": 6,
+          "min": 1,
+          "max": 6,
+          "step": 1,
+          "section": "content"
         }
       },
       "aiSlots": {
@@ -37769,15 +37868,28 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "这几个词，\n有点眼熟。",
-          "section": "content"
+          "default": "这几个词，\n有点眼熟。"
         },
         "intro": {
           "type": "longtext",
           "label": "短旁白",
           "default": "有些词，看见就知道聊到哪了。",
-          "section": "content",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
+        },
+        "wordCount": {
+          "type": "number",
+          "label": "每组显示词数",
+          "default": 5,
+          "min": 1,
+          "max": 5,
+          "step": 1,
+          "section": "content"
+        },
+        "showRepeatedText": {
+          "type": "bool",
+          "label": "显示重复出现的完整文本",
+          "default": true,
+          "section": "content"
         }
       },
       "aiSlots": {
@@ -37831,14 +37943,12 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "一般这时候，\n你在群里。",
-          "section": "content"
+          "default": "一般这时候，\n你在群里。"
         },
         "intro": {
           "type": "longtext",
           "label": "短旁白",
           "default": "这里只看发言时间，不替你判断作息。",
-          "section": "content",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
       },
@@ -37877,23 +37987,37 @@
         "msg.longPost::main": "msg.longPost::main"
       },
       "options": {
+        "showAverage": {
+          "type": "bool",
+          "label": "显示平均字数",
+          "default": true
+        },
+        "showShort": {
+          "type": "bool",
+          "label": "显示极短消息",
+          "default": true
+        },
+        "showLong": {
+          "type": "bool",
+          "label": "显示长消息",
+          "default": true
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "一句话，\n通常这么长。",
-          "section": "content"
+          "default": "一句话，\n通常这么长。"
         },
         "intro": {
           "type": "longtext",
           "label": "短旁白",
           "default": "字少的那条，也可能带着一张很大的图。",
-          "section": "content",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         },
         "showRanks": {
           "type": "bool",
           "label": "显示全群名次",
-          "default": true
+          "default": true,
+          "section": "content"
         }
       },
       "aiSlots": {
@@ -37932,23 +38056,41 @@
         "meme.repeatFollowers::main": "meme.repeatFollowers::main"
       },
       "options": {
+        "showStarted": {
+          "type": "bool",
+          "label": "显示自己起头",
+          "default": true
+        },
+        "showFollowed": {
+          "type": "bool",
+          "label": "显示接着复读",
+          "default": true
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "这几句，\n你也有份。",
-          "section": "content"
+          "default": "这几句，\n你也有份。"
         },
         "intro": {
           "type": "longtext",
           "label": "短旁白",
           "default": "接得上话，有时只需要复制上一句。",
-          "section": "content",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         },
         "showRanks": {
           "type": "bool",
           "label": "显示全群名次",
-          "default": true
+          "default": true,
+          "section": "content"
+        },
+        "examplesPerBatch": {
+          "type": "number",
+          "label": "每组显示复读片段数",
+          "default": 4,
+          "min": 1,
+          "max": 4,
+          "step": 1,
+          "section": "content"
         }
       },
       "aiSlots": {
@@ -37987,23 +38129,37 @@
         "topic.surge::personal": "topic.surge::personal"
       },
       "options": {
+        "showLongest": {
+          "type": "bool",
+          "label": "显示最长一条",
+          "default": true
+        },
+        "showFlood": {
+          "type": "bool",
+          "label": "显示最长连发",
+          "default": true
+        },
+        "showSurge": {
+          "type": "bool",
+          "label": "显示那天高频词",
+          "default": true
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "这段聊天，\n展开看看。",
-          "section": "content"
+          "default": "这段聊天，\n展开看看。"
         },
         "intro": {
           "type": "longtext",
           "label": "短旁白",
           "default": "大数字背后，留一段当时的原话。",
-          "section": "content",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         },
         "showRanks": {
           "type": "bool",
           "label": "显示全群名次",
-          "default": true
+          "default": true,
+          "section": "content"
         }
       },
       "aiSlots": {
@@ -38174,20 +38330,19 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "还有这些，\n顺手记下了。",
-          "section": "content"
+          "default": "还有这些，\n顺手记下了。"
         },
         "intro": {
           "type": "longtext",
           "label": "短旁白",
           "default": "没展开的那些，也都收在这里。",
-          "section": "content",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         },
         "showRanks": {
           "type": "bool",
           "label": "显示全群名次",
-          "default": true
+          "default": true,
+          "section": "content"
         }
       },
       "aiSlots": {},
@@ -38212,19 +38367,18 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "我的群聊切片。",
-          "section": "content"
+          "default": "我的群聊切片。"
         },
         "intro": {
           "type": "longtext",
           "label": "短旁白",
-          "default": "",
-          "section": "content"
+          "default": ""
         },
         "showRanks": {
           "type": "bool",
           "label": "显示全群名次",
-          "default": true
+          "default": true,
+          "section": "content"
         }
       },
       "aiSlots": {
@@ -38262,13 +38416,11 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "这段时间，\n新来的群友",
-          "section": "content"
+          "default": "这段时间，\n新来的群友"
         },
         "subtitle": {
           "type": "longtext",
           "label": "页面说明",
-          "section": "content",
           "default": "新的名字，开始出现在这段群聊里。"
         }
       },
@@ -38294,13 +38446,11 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "聊天记录\n搬运工",
-          "section": "content"
+          "default": "聊天记录\n搬运工"
         },
         "subtitle": {
           "type": "longtext",
           "label": "页面说明",
-          "section": "content",
           "default": "把别处的热闹，搬进这个聊天框。"
         }
       },

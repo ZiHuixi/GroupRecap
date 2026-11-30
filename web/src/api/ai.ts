@@ -1,6 +1,18 @@
 import type { CopySlot, Plan } from '../types'
 import { requestJSON, withKey, readError } from './http'
 
+export interface AiConnection {
+  aiBaseUrl: string
+  aiModel: string
+}
+
+export interface AiProfile extends AiConnection {
+  id: string
+  name: string
+  apiKey: string
+  costOptions: CostOptions
+}
+
 export interface CopyContext {
   report_id: string
   template: string
@@ -43,22 +55,20 @@ export const fetchCopyMembers = (context: CopyContext) => requestJSON<{members: 
 export const applyCopyResults = (context: CopyContext, copies: CopyResult[]) => requestJSON<{plan: Plan; applied:number; skipped:number}>('/ai/apply-copies', {
   method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...context,copies})
 })
-export function estimateBatchCopies(context: CopyContext, config: {aiBaseUrl:string;aiModel:string;aiCostProfiles?:Record<string,CostOptions>}, selection: BatchCopySelection) {
+export function estimateBatchCopies(context: CopyContext, config: Pick<AiProfile, 'aiBaseUrl' | 'aiModel' | 'costOptions'>, selection: BatchCopySelection) {
   return requestJSON<CostEstimate>('/ai/estimate', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-    ...context,...selection,base_url:config.aiBaseUrl,model:config.aiModel,cost_options:activeCostOptions(config)
+    ...context,...selection,base_url:config.aiBaseUrl,model:config.aiModel,cost_options:config.costOptions
   })})
 }
-export function fetchCopySlots(context: CopyContext, config?:{aiBaseUrl:string;aiModel:string}) {
+export function fetchCopySlots(context: CopyContext, config?: AiConnection) {
   return requestJSON<{ tasks: CopyTask[]; batchSize: number }>('/ai/slots', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({...context,...(config?{base_url:config.aiBaseUrl,model:config.aiModel}:{})})
   })
 }
-export function generateModuleCopies(context: CopyContext, tasks: string[], config: {
-  apiKey: string; aiBaseUrl: string; aiModel: string; aiCostProfiles?: Record<string, CostOptions>
-}, coveredTasks: string[] = []) {
+export function generateModuleCopies(context: CopyContext, tasks: string[], config: AiProfile, coveredTasks: string[] = [], runId?: string) {
   return requestJSON<{ copies: CopyResult[]; request: UsageRecord; notices?:CopyNotice[] }>('/ai/modules', {
     method: 'POST', headers: withKey({ 'Content-Type': 'application/json' }, config.apiKey),
-    body: JSON.stringify({ ...context, tasks, covered_tasks: coveredTasks, base_url: config.aiBaseUrl, model: config.aiModel, cost_options: activeCostOptions(config) })
+    body: JSON.stringify({ ...context, tasks, covered_tasks: coveredTasks, run_id: runId, base_url: config.aiBaseUrl, model: config.aiModel, cost_options: config.costOptions })
   })
 }
 
@@ -70,18 +80,24 @@ export interface BudgetSpent {reference:number;reportedRequests:number;pricedReq
 export interface JobBudget {currency:string;spent:BudgetSpent;otherCurrencies:Record<string,BudgetSpent>;remaining:BudgetPrediction;projected:CostRange;projectedText:CostRange;attempts:number;retries:number;comparison:{referenceWithinRange:boolean;referenceOnly:boolean;scope:'text'|'all'}|null}
 export interface CopyJob {id:string;status:'running'|'pausing'|'paused'|'completed';revision:number;members:string[];include_group:boolean;only_missing:boolean;error:string;copies:BatchDraft[];config:Record<string,unknown>;images:ImageSummary;totalRequests:number;completedRequests:number;totalSlots:number;completedSlots:number;activeRequests:number;failedRequests:number;imageCompleted:number;uncertain:boolean;failedImages:number;warnings:string[];initialBudget?:BudgetPrediction|null;budget?:JobBudget|null}
 export interface BatchPreview {batchCount:number;batchIndex:number;messages:unknown[];entries:{member:string;label:string;contentEvidence:unknown[]}[];images:ImageSummary;thumbnails:{url:string;cached:boolean}[];note:string}
-function batchBody(context:CopyContext,config:{aiBaseUrl:string;aiModel:string;aiCostProfiles?:Record<string,CostOptions>},selection:BatchCopySelection){return {...context,...selection,base_url:config.aiBaseUrl,model:config.aiModel,cost_options:activeCostOptions(config)}}
+function batchBody(context:CopyContext,config: Pick<AiProfile, 'aiBaseUrl' | 'aiModel' | 'costOptions'> | undefined,selection:BatchCopySelection){return {...context,...selection,base_url:config?.aiBaseUrl,model:config?.aiModel,cost_options:config?.costOptions}}
 export const previewBatchCopies=(context:CopyContext,config:Parameters<typeof batchBody>[1],selection:BatchCopySelection,index=0)=>requestJSON<BatchPreview>('/ai/batch-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...batchBody(context,config,selection),batch_index:index})})
-export const startCopyJob=(context:CopyContext,config:Parameters<typeof batchBody>[1]&{apiKey:string},selection:BatchCopySelection)=>requestJSON<CopyJob>('/ai/jobs',{method:'POST',headers:withKey({'Content-Type':'application/json'},config.apiKey),body:JSON.stringify(batchBody(context,config,selection))})
+export const startCopyJob=(context:CopyContext,config:AiProfile,selection:BatchCopySelection)=>requestJSON<CopyJob>('/ai/jobs',{method:'POST',headers:withKey({'Content-Type':'application/json'},config.apiKey),body:JSON.stringify({...batchBody(context,config,selection),profile_id:config.id})})
 export const latestCopyJob=(context:CopyContext)=>requestJSON<{job:CopyJob|null}>('/ai/jobs/latest?report_id='+encodeURIComponent(context.report_id)+'&template='+encodeURIComponent(context.template))
 export const fetchCopyJob=(id:string,after=0)=>requestJSON<CopyJob>('/ai/jobs/'+encodeURIComponent(id)+'?after='+after)
 export const pauseCopyJob=(id:string)=>requestJSON<CopyJob>('/ai/jobs/'+encodeURIComponent(id)+'/pause',{method:'POST'})
-export const resumeCopyJob=(id:string,key:string,skipImages=false,concurrency?:number,costOptions?:CostOptions)=>requestJSON<CopyJob>('/ai/jobs/'+encodeURIComponent(id)+'/resume',{method:'POST',headers:withKey({'Content-Type':'application/json'},key),body:JSON.stringify({skip_images:skipImages,concurrency,cost_options:costOptions})})
+export function resumeCopyJob(id: string, config: AiProfile, skipImages: boolean, concurrency: number) {
+  return requestJSON<CopyJob>('/ai/jobs/'+encodeURIComponent(id)+'/resume', {
+    method: 'POST', headers: withKey({'Content-Type':'application/json'}, config.apiKey),
+    body: JSON.stringify({skip_images:skipImages, concurrency, cost_options:config.costOptions,
+      profile_id:config.id, base_url:config.aiBaseUrl, model:config.aiModel})
+  })
+}
 
 export interface ManualPackage {id:string;batchCount:number;batchIndex:number;slots:number;imageCount:number;prompt:string;createdAt:string;mode:'batch'|'single';scope:'group'|'person';member:string}
 export interface ManualImport {copies:BatchDraft[];imported:number;skipped:number;missing:number;notices:{id:string;message:string}[]}
 export type ManualSelection=BatchCopySelection|{tasks:string[];content_mode:boolean;analyze_images?:boolean;image_limit?:number}
-export const createManualPackage=(context:CopyContext,config:{aiBaseUrl:string;aiModel:string},selection:ManualSelection)=>requestJSON<ManualPackage>('/ai/manual/packages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...context,...selection,base_url:config.aiBaseUrl,model:config.aiModel})})
+export const createManualPackage=(context:CopyContext,config:AiConnection|undefined,selection:ManualSelection)=>requestJSON<ManualPackage>('/ai/manual/packages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...context,...selection,base_url:config?.aiBaseUrl,model:config?.aiModel})})
 export const fetchManualPackage=(id:string,batch=0)=>requestJSON<ManualPackage>('/ai/manual/packages/'+encodeURIComponent(id)+'?batch='+batch)
 export const latestManualPackage=(context:CopyContext,mode:'batch'|'single')=>requestJSON<{package:ManualPackage|null}>('/ai/manual/packages/latest?'+new URLSearchParams({report_id:context.report_id,template:context.template,mode,scope:context.scope,member:context.member||''}))
 export const importManualCopies=(context:CopyContext,packageId:string,contents:string[])=>requestJSON<ManualImport>('/ai/manual/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...context,package_id:packageId,contents})})
@@ -105,11 +121,12 @@ export interface CostOptions {
   source: string
   priceModel?: string
 }
-export interface PriceModel {id: string; provider: string; rates: CostOptions['rates']; currency: string}
-export interface PriceCatalog {models: PriceModel[]; updatedAt: string | null; source: string}
 export interface TokenUsage {input: number | null; output: number | null; cacheRead: number | null; cacheWrite: number | null; reasoning?: number | null; reported?: boolean}
 export interface UsageRecord {
   id: string; analysisId: string; model: string; slots: number; createdAt: string; status: string
+  scope?: string; template?: string; jobId?: string; runId?: string; unitId?: number; finishedAt?: string
+  resourceId?: string; description?: string
+  results?: {id: string; label: string; member: string; status: string; text?: string; message?: string}[]
   error?: string
   usage?: TokenUsage; pricing: CostOptions; durationSeconds?: number
   cost?: {total: number | null; baseline: number | null; currency: string}
@@ -128,24 +145,30 @@ export interface UsageHistory {
   totals: Record<string, {requests: number; cost: number; baseline: number; incomplete: number; input: number; output: number; cacheRead: number; cacheWrite: number; missingUsage: number; missingCacheRead: number; missingCacheWrite: number}>
 }
 export const defaultCostOptions = (): CostOptions => ({rates: {input: null, output: null, cacheRead: null, cacheWrite: null}, currency:'USD', tokenizer:'auto', cacheMode:'history', cacheReadRatio:0, cacheWriteRatio:0, outputTokenRatio:1.5, outputFillRatio:.75, reasoningTokens:0, source:'custom'})
-export function costProfileKey(config: {aiBaseUrl: string; aiModel: string}) {
-  return JSON.stringify([(config.aiBaseUrl || 'https://api.openai.com/v1').replace(/\/+$/, ''), config.aiModel])
+export const defaultBaseUrl = 'https://api.openai.com/v1'
+export const defaultAiModel = 'gpt-4o-mini'
+
+export function costProfileKey(config: AiConnection) {
+  return JSON.stringify([(config.aiBaseUrl.trim() || defaultBaseUrl).replace(/\/+$/, ''), config.aiModel.trim() || defaultAiModel])
 }
-export function activeCostOptions(config: {aiBaseUrl: string; aiModel: string; aiCostProfiles?: Record<string, CostOptions>}): CostOptions {
-  return config.aiCostProfiles?.[costProfileKey(config)] || defaultCostOptions()
+
+export function matchesCopyJobProfile(config: Record<string, unknown>, profile: AiProfile) {
+  if (config.profile_id && config.profile_id !== profile.id) return false
+  if (typeof config.base_url !== 'string' || typeof config.model !== 'string') return false
+  return costProfileKey({aiBaseUrl: config.base_url, aiModel: config.model}) === costProfileKey(profile)
 }
-export function estimateCopies(context: CopyContext, config: {aiBaseUrl: string; aiModel: string; aiCostProfiles?: Record<string, CostOptions>}, tasks: string[], allMembers = false) {
+
+export function estimateCopies(context: CopyContext, config: Pick<AiProfile, 'aiBaseUrl' | 'aiModel' | 'costOptions'>, tasks: string[], allMembers = false) {
   return requestJSON<CostEstimate>('/ai/estimate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({
     ...context, tasks: allMembers ? undefined : tasks, all_members:allMembers, only_missing:allMembers,
-    base_url:config.aiBaseUrl, model:config.aiModel, cost_options:activeCostOptions(config)
+    base_url:config.aiBaseUrl, model:config.aiModel, cost_options:config.costOptions
   })})
 }
-export const fetchPrices = () => requestJSON<PriceCatalog>('/ai/prices')
-export const refreshPrices = () => requestJSON<PriceCatalog>('/ai/prices/refresh', {method:'POST'})
-export const fetchUsage = (reportId?: string) => requestJSON<UsageHistory>('/ai/usage' + (reportId ? '?report_id='+encodeURIComponent(reportId) : ''))
-export const fetchProviderModels = (config: {apiKey:string; aiBaseUrl:string; aiModel:string}) => requestJSON<{models:string[]}>('/ai/models', {
-  method:'POST', headers:withKey({'Content-Type':'application/json'},config.apiKey), body:JSON.stringify({base_url:config.aiBaseUrl,model:config.aiModel})
-})
+export function fetchUsage(reportId?: string, offset = 0) {
+  const query = new URLSearchParams({offset: String(offset)})
+  if (reportId) query.set('report_id', reportId)
+  return requestJSON<UsageHistory>('/ai/usage?' + query)
+}
 export function money(value: number | null | undefined, currency = 'USD') {
   return value == null ? '未确定' : `${currency} ${value.toLocaleString('en-US', {minimumFractionDigits:6, maximumFractionDigits:8})}`
 }

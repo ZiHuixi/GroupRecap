@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Iterator, List, Optional, Sequence
 
 from .elements import summarize_elements
+from .identity import is_system_sender
 from .models import NormalizedMessage, SenderRef, hour_from_ms
 
 #: 超过这个大小就走流式（实测 80 MB 以下 json.load 更快）。
@@ -128,8 +129,9 @@ def normalize_message(raw: Dict[str, Any], index: int) -> NormalizedMessage:
 
     content = raw.get("content") or {}
     elements = content.get("elements") or ()
-    is_system = bool(raw.get("system"))
+    sender = _sender_ref(raw.get("sender"))
     declared_type = str(raw.get("type") or "")
+    is_system = bool(raw.get("system")) or declared_type == "system" or is_system_sender(sender)
     summary = summarize_elements(elements, is_system=is_system, declared_type=declared_type)
     timestamp_ms = _as_int(raw.get("timestamp"))
 
@@ -141,7 +143,7 @@ def normalize_message(raw: Dict[str, Any], index: int) -> NormalizedMessage:
         hour=hour_from_ms(timestamp_ms),
         kind=summary.kind,
         text=summary.text,
-        sender=_sender_ref(raw.get("sender")),
+        sender=sender,
         mentions=summary.mentions,
         reply_to=summary.reply_to,
         resources=summary.resources,

@@ -31,6 +31,6 @@ def redact_plan(plan, original, hidden):
                 return replacements.get(value,value)
             return value
         if isinstance(value,list):return [walk(v,field) for v in value]
-        if isinstance(value,dict):return {replacements.get(k,k) if field=='_aiCopy' else k:walk(v,k) for k,v in value.items()}
+        if isinstance(value,dict):return {replacements.get(k,k) if field=='_aiCopy' else k:walk(v, 'drop' if field == 'inputDrops' else k) for k,v in value.items()}
         return value
     return walk(deepcopy(plan))

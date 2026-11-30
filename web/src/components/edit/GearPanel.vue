@@ -36,11 +36,11 @@ const props = defineProps<{
    */
   sources?: GearSource[]
   canReset: boolean
-  reviewSourceCount: number
+  inputLabels?: Record<string, string>
+  primaryLabel?: string
 }>()
 
 const emit = defineEmits<{
-  (e: 'review'): void
   (e: 'update:open', open: boolean): void
   /** 一处实例的改动，三支各自独立 */
   (e: 'patch', patch: GearPatch): void
@@ -69,7 +69,7 @@ const dataOps = computed(() => {
 
 const hasUnit = computed(() => dataOps.value.includes('unit'))
 const hasNote = computed(() => dataOps.value.includes('note'))
-const canDrop = computed(() => dataOps.value.includes('drop') && outlineRows.value.length > 0)
+const canDrop = computed(() => !!props.instance?.source && (props.instance.outline.rows.length > 0 || dropDraft.value.length > 0) && !!props.capability?.ops.includes('drop'))
 /** 只取第一个可改写字段名：改哪一列由数据层说，不由这里猜。 */
 const renameField = computed<string>(() => (dataOps.value.includes('rename') ? props.capability?.rename?.[0] ?? '' : ''))
 const canRename = computed(() => !!renameField.value && outlineRows.value.length > 0)
@@ -83,6 +83,14 @@ const outlineRows = computed(() => {
   for (const key of dropDraft.value) if (!rows.some(row => row.key === key)) rows.push({key,label:props.rowLabels?.[key] || key})
   return rows
 })
+const inputDropDraft = ref<Record<string, string[]>>({})
+const inputGroups = computed(() => Object.entries(props.instance?.inputOutlines ?? {}).map(([alias, outline]) => {
+  const rows = [...outline.rows]
+  for (const key of inputDropDraft.value[alias] ?? []) {
+    if (!rows.some(row => row.key === key)) rows.push({ key, label: props.rowLabels?.[key] || key })
+  }
+  return { alias, label: props.inputLabels?.[alias], rows }
+}))
 const outlineCount = computed(() => props.instance?.outline?.count ?? 0)
 /** 后端按上限截断了行清单时要如实说一声「还有多少没列出来」。 */
 const rowsHidden = computed(() => Math.max(0, outlineCount.value - (props.instance?.outline?.rows.length ?? 0)))
@@ -104,13 +112,6 @@ function onSource(event: Event) {
   emit('patch', { source: el.value })
 }
 
-const canData = computed(
-  () =>
-    canSource.value || hasUnit.value || hasNote.value || !!limitSpan.value || canDrop.value || canRename.value || contentOptions.value.length>0
-)
-
-/* ---------------------------------------------------------------- 外观（选项） */
-
 interface OptionRow {
   key: string
   spec: ThemeOption
@@ -123,10 +124,8 @@ const optionRows = computed<OptionRow[]>(() => {
   return Object.keys(schema).map((key) => ({ key, spec: schema[key] }))
 })
 
-const contentOptions = computed(()=>optionRows.value.filter(row=>row.spec.section==='content'))
-const appearanceOptions = computed(()=>optionRows.value.filter(row=>row.spec.section!=='content'))
-const activeOptions = computed(()=>activeTab.value==='data'?contentOptions.value:appearanceOptions.value)
-const canLook = computed(() => appearanceOptions.value.length > 0)
+const hasSettings = computed(() => optionRows.value.length || canSource.value ||
+  hasUnit.value || hasNote.value || limitSpan.value || canDrop.value || inputGroups.value.length || canRename.value)
 
 /* ---------------------------------------------------------------- 本地草稿 */
 // 真值是 props（父组件重新解屏树后会回灌），这里只存「正在编辑的态」，
@@ -150,14 +149,6 @@ const limitText = ref('')
 const dropDraft = ref<string[]>([])
 const renameDraft = ref<Record<string, Record<string, string>>>({})
 const optionsDraft = ref<Record<string, unknown>>({})
-const tab = ref<'data' | 'look'>('data')
-
-const activeTab = computed<'data' | 'look'>(() => {
-  if (tab.value === 'look' && canLook.value) return 'look'
-  if (canData.value) return 'data'
-  return canLook.value ? 'look' : 'data'
-})
-
 /** 选项没写默认值时的兜底：让每种控件都有一个可显示的初始值。 */
 function optionDefault(spec: ThemeOption): unknown {
   if (spec.default !== undefined && spec.default !== null) return spec.default
@@ -230,6 +221,7 @@ function syncFromProps() {
   if (focusKey.value !== 'source') sourceDraft.value = props.instance?.source || ''
 
   dropDraft.value = Array.isArray(ops.drop) ? [...ops.drop] : []
+  inputDropDraft.value = { ...ops.inputDrops }
   //: 正在改某一行名字时别整表重来 —— 那会把同一次输入里刚 trim 掉的部分又抹一次。
   if (!focusKey.value.startsWith('rename:')) renameDraft.value = cloneRename(ops.rename)
 
@@ -246,12 +238,7 @@ function syncFromProps() {
   }
   optionsDraft.value = draft
 
-  //: 只有换了实例才重置页签。父组件每次重新解屏树都会回灌一份新对象，
-  //: 无条件重置会把用户刚点的「外观」又弹回「数据」。
-  if (switched) {
-    tab.value = canData.value ? 'data' : 'look'
-    if (props.open) void nextTick(place)
-  }
+  if (switched && props.open) void nextTick(place)
 }
 
 watch(() => [props.instance, props.module, props.capability] as const, () => syncFromProps(), { immediate: true })
@@ -265,7 +252,7 @@ function clampLimit(value: number): number {
   return Math.min(span.max, Math.max(span.min, raw))
 }
 
-function pushData<K extends DataControl>(key: K, value: PlanOps[K]) {
+function pushData<K extends keyof PlanOps>(key: K, value: PlanOps[K]) {
   const baseline = props.instance?.dataDefaults?.[key]
   const same = JSON.stringify(value) === JSON.stringify(baseline)
   emit('patch', { data: { [key]: same ? undefined : value } })
@@ -360,6 +347,15 @@ function onLimitBlur() {
 
 function isDropped(key: string): boolean {
   return dropDraft.value.includes(key)
+}
+
+function toggleInputDrop(alias: string, key: string) {
+  const groups = { ...inputDropDraft.value }
+  const keys = groups[alias] ?? []
+  groups[alias] = keys.includes(key) ? keys.filter(value => value !== key) : [...keys, key]
+  if (!groups[alias].length) delete groups[alias]
+  inputDropDraft.value = groups
+  pushData('inputDrops', Object.keys(groups).length ? groups : undefined)
 }
 
 function toggleDrop(key: string) {
@@ -551,23 +547,16 @@ watch(
   { immediate: true }
 )
 
-//: 换锚点 / 换页签都会改尺寸与落点，重新量一次。
+// 换锚点后重新定位浮动面板。
 watch(() => [props.anchor.x, props.anchor.y] as const, () => {
   if (props.open) place()
-})
-watch(activeTab, () => {
-  if (props.open) void nextTick(place)
 })
 
 onBeforeUnmount(unbind)
 
 /* ---------------------------------------------------------------- 标题 */
 
-const title = computed(() => props.module?.label || props.instance?.module || '这一处')
-const sourceLabel = computed(() => {
-  const source = props.instance?.source ?? ''
-  return sourceChoices.value.find((row) => row.id === source)?.label || source
-})
+const title = computed(() => props.module?.label || props.instance?.name || '这一处')
 </script>
 
 <template>
@@ -584,41 +573,17 @@ const sourceLabel = computed(() => {
       <header class="gp-head">
         <div class="gp-title">
           <b class="gp-name">{{ title }}</b>
-          <span v-if="sourceLabel" class="pill gp-source" :title="sourceLabel">{{ sourceLabel }}</span>
         </div>
         <button v-if="!embedded" class="gp-close" type="button" title="关闭（Esc）" @click="emit('update:open', false)">✕</button>
       </header>
 
-      <div v-if="canData && canLook" class="gp-tabs" role="tablist">
-        <button
-          v-if="canData"
-          type="button"
-          class="gp-tab"
-          :class="{ on: activeTab === 'data' }"
-          role="tab"
-          :aria-selected="activeTab === 'data'"
-          @click="tab = 'data'"
-        >展示内容</button>
-        <button
-          v-if="canLook"
-          type="button"
-          class="gp-tab"
-          :class="{ on: activeTab === 'look' }"
-          role="tab"
-          :aria-selected="activeTab === 'look'"
-          @click="tab = 'look'"
-        >外观</button>
-      </div>
-
       <div class="gp-body">
-        <button v-if="reviewSourceCount" class="btn btn-sm" type="button" @click="emit('review')">{{ reviewSourceCount === 1 ? '校对本项统计数据' : '打开数据校对' }}</button>
-        <p v-if="canDrop && activeTab === 'data'" class="gp-hint">隐藏仅影响报告展示，原名次保留。</p>
-        <template v-if="activeOptions.length">
+        <template v-if="optionRows.length">
           <div
-            v-for="row in activeOptions"
+            v-for="row in optionRows"
             :key="row.key"
             class="gp-field"
-            :class="{ 'gp-bool': row.spec.type === 'bool' }"
+            :class="{ 'gp-list': row.spec.type === 'longtext' }"
           >
             <span class="gp-label">{{ row.spec.label || row.key }}</span>
 
@@ -673,13 +638,14 @@ const sourceLabel = computed(() => {
             </div>
 
             <label v-else-if="row.spec.type === 'bool'" class="gp-check">
-              <input type="checkbox" :checked="boolValue(row.key)" @change="onOptionBool(row.key, $event)" />
+              <input type="checkbox" :aria-label="row.spec.label || row.key" :checked="boolValue(row.key)" @change="onOptionBool(row.key, $event)" />
               <span>{{ boolValue(row.key) ? '开' : '关' }}</span>
             </label>
 
             <select
               v-else-if="row.spec.type === 'select'"
               class="input"
+              :aria-label="row.spec.label || row.key"
               :value="selectValue(row.key)"
               @change="onOptionSelect(row.key, $event)"
             >
@@ -708,13 +674,10 @@ const sourceLabel = computed(() => {
               />
             </div>
 
-            <p v-if="row.spec.hint" class="gp-hint">{{ row.spec.hint }}</p>
           </div>
         </template>
 
-
-        <!-- 数据页：只画 capability 开出来的操作，顺序固定 caption / limit / drop / rename -->
-        <template v-if="activeTab === 'data' && canData">
+        <template v-if="hasSettings">
           <label v-if="canSource" class="gp-field">
             <span class="gp-label">用哪一项</span>
             <select class="select" :value="sourceValue" @change="onSource">
@@ -738,7 +701,7 @@ const sourceLabel = computed(() => {
             />
           </label>
 
-          <label v-if="hasNote" class="gp-field">
+          <label v-if="hasNote" class="gp-field gp-list">
             <span class="gp-label">小字注</span>
             <textarea
               class="input gp-area"
@@ -758,6 +721,7 @@ const sourceLabel = computed(() => {
               <input
                 type="range"
                 class="gp-range"
+                aria-label="调整最多展示记录数"
                 :min="limitSpan.min"
                 :max="limitSpan.max"
                 step="1"
@@ -779,8 +743,9 @@ const sourceLabel = computed(() => {
             </div>
           </div>
 
-          <div v-if="canDrop" class="gp-field">
-            <span class="gp-label">不展示的记录</span>
+          <h3 v-if="canDrop || inputGroups.length" class="gp-record-heading">不展示的记录</h3>
+          <div v-if="canDrop" class="gp-field gp-list">
+            <span v-if="inputGroups.length" class="gp-label">{{ primaryLabel }}</span>
             <div v-if="outlineRows.length" class="gp-rows">
               <label
                 v-for="(row, index) in outlineRows"
@@ -792,11 +757,23 @@ const sourceLabel = computed(() => {
                 <span class="gp-row-label">{{ row.label || row.key }}</span>
               </label>
             </div>
-            <p v-else class="gp-hint">这一处没有可以逐行处理的行。</p>
             <p v-if="rowsHidden" class="gp-hint">只列前 {{ outlineRows.length }} 条，共 {{ outlineCount }} 条</p>
           </div>
 
-          <div v-if="canRename" class="gp-field">
+          <div v-if="inputGroups.length" class="gp-field gp-list">
+            <div v-for="group in inputGroups" :key="group.alias" class="gp-input-records">
+              <span v-if="(inputGroups.length > 1 || canDrop) && group.label" class="gp-label">{{ group.label }}</span>
+              <div class="gp-rows">
+                <label v-for="row in group.rows" :key="row.key" class="gp-row"
+                  :class="{ off: inputDropDraft[group.alias]?.includes(row.key) }">
+                  <input type="checkbox" :checked="inputDropDraft[group.alias]?.includes(row.key)" @change="toggleInputDrop(group.alias, row.key)" />
+                  <span class="gp-row-label">{{ row.label || row.key }}</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="canRename" class="gp-field gp-list">
             <span class="gp-label">改这一行的写法</span>
             <div v-if="outlineRows.length" class="gp-rows">
               <div v-for="(row, index) in outlineRows" :key="row.key + '#' + index" class="gp-rename">
@@ -813,12 +790,10 @@ const sourceLabel = computed(() => {
                 />
               </div>
             </div>
-            <p v-else class="gp-hint">这一处没有可以逐行改写的文字。</p>
           </div>
         </template>
 
-        <!-- 外观页：只画主题声明过的选项，类型七选一 -->
-        <p v-if="!canData && !canLook" class="gp-empty">这个模块没有单独的展示设置。</p>
+        <p v-if="!hasSettings" class="gp-empty">这个模块没有单独的展示设置。</p>
       </div>
 
       <footer v-if="canReset" class="gp-foot">
@@ -855,7 +830,7 @@ const sourceLabel = computed(() => {
 .gear-panel.placed {
   visibility: visible;
 }
-.gear-panel.embedded { position:static; width:100%; height:100%; max-height:none; border:0; border-radius:0; box-shadow:none; box-sizing:border-box; z-index:auto; }
+.gear-panel.embedded { position:static; width:100%; max-height:none; padding:12px var(--inspector-inset, 16px); border:0; border-radius:0; box-shadow:none; box-sizing:border-box; z-index:auto; }
 
 .gp-head {
   display: flex;
@@ -877,14 +852,6 @@ const sourceLabel = computed(() => {
   white-space: nowrap;
 }
 
-.gp-source {
-  max-width: 140px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
-}
-
 .gp-close {
   flex: none;
   width: var(--control-compact);
@@ -904,64 +871,32 @@ const sourceLabel = computed(() => {
   color: var(--fg);
 }
 
-.gp-tabs {
-  display: flex;
-  gap: 4px;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm, 8px);
-  background: var(--panel-2);
-}
-
-.gp-tab {
-  flex: 1;
-  padding: 5px 0;
-  border: 0;
-  border-radius: calc(var(--radius-sm, 8px) - 2px);
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-
-.gp-tab.on {
-  background: var(--panel);
-  color: var(--fg);
-  font-weight: 600;
-  box-shadow: var(--shadow-soft, none);
-}
-
 .gp-body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   min-height: 0;
   overflow-y: auto;
-  padding-right: 2px;
+  scrollbar-width: thin;
 }
 
 .gp-field {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-/* bool 只有一格：标签与勾选框同一行，不该占两行高度 */
-.gp-field.gp-bool {
-  flex-direction: row;
+  display: grid;
+  grid-template-columns: minmax(82px, 2fr) minmax(0, 3fr);
   align-items: center;
-  justify-content: space-between;
+  column-gap: 10px;
+  row-gap: 5px;
 }
 
-.gp-label {
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
+.gp-field.gp-list > * { grid-column: 1 / -1; }
+.gp-input-records { display: grid; gap: 5px; }
+.gp-label { color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+.gp-record-heading { margin: 0; font-size: 13px; font-weight: 700; color: var(--fg); }
 
-.gp-field .input {
+.gp-field :is(.input, .select) {
   width: 100%;
+  min-width: 0;
   font-size: var(--text-sm);
-  padding: 7px 9px;
 }
 
 .gp-area {
@@ -977,12 +912,13 @@ const sourceLabel = computed(() => {
 
 .gp-range {
   flex: 1;
+  margin: 0;
   min-width: 0;
   accent-color: var(--accent);
 }
 
-.gp-num {
-  width: 64px;
+.gp-field .gp-num {
+  width: 56px;
   flex: none;
   text-align: right;
 }
@@ -1052,9 +988,12 @@ const sourceLabel = computed(() => {
 .gp-check {
   display: inline-flex;
   align-items: center;
+  justify-self: start;
   gap: 6px;
   cursor: pointer;
 }
+
+.gp-check input, .gp-row input { margin: 0; accent-color: var(--accent); }
 
 .gp-color {
   display: flex;

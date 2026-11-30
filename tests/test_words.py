@@ -43,6 +43,7 @@ from app.measure.toolkit.words import (
     _ngram_frequencies,
     analyze_single_chars,
     calculate_entropy,
+    counted_word_resolver,
     finalize_word_frequency,
     is_plausible_word,
 )
@@ -182,7 +183,7 @@ def test_discover_finds_word_with_diverse_neighbours(segmenter: Segmenter) -> No
 def test_discover_rejects_fixed_right_neighbour(segmenter: Segmenter) -> None:
     """「笑死我了」型语料：右邻接恒为「我」，熵恒为 0，捞不出来。
 
-    这不是缺陷，是邻接熵方法的固有边界（见 _archive/docs/audit/core-analysis.md §9.4）。
+    固定上下文会限制邻接熵；这里检查算法保留这一边界。
     """
 
     texts = ["今天笑死我了"] * 300
@@ -216,6 +217,96 @@ def test_discover_uses_segmenter_dictionary_as_freq_dict(segmenter: Segmenter) -
     assert candidate not in miner.discover(texts, tokens).discovered
     # 显式传空表 = 主动关掉子串剪枝，候选才过
     assert candidate in miner.discover(texts, tokens, freq_dict={}).discovered
+
+
+@pytest.mark.parametrize("candidate", ["卡西米尔", "影之刃"])
+def test_discovery_uses_actual_candidate_segmentation_for_dictionary_pruning(
+    candidate: str, segmenter: Segmenter
+) -> None:
+    texts = _corpus(candidate)
+    tokens = [segmenter.cut(text) for text in texts]
+    miner = WordMiner(WordMiningOptions(new_word_min_freq=5, enable_merge=False), segmenter)
+
+    result = miner.discover(texts, tokens)
+
+    assert candidate in result.discovered
+    assert result.word_freq[candidate] == len(texts)
+
+
+def test_reprocess_prefers_supported_word_inside_overlapping_token_and_candidate(segmenter):
+    text = "玩影之刃吗"
+    tokens = segmenter.cut_filtered(text)
+    miner = WordMiner(segmenter=segmenter)
+
+    result = miner._reprocess([text], [tokens], {"影之刃", "玩影之刃"}, {},
+                              term_support={"影之刃": 120, "玩影之刃": 36})
+
+    assert result.word_freq["影之刃"] == 1
+    assert result.word_freq.get("玩影之刃", 0) == 0
+
+
+def test_reprocess_assigns_each_independent_span_and_keeps_standalone_forms(segmenter):
+    terms = {"雪原城", "雪原", "雪原城的", "冰刃"}
+    texts = ["冰刃，雪原城的入口，冰刃，雪原城，雪原"]
+    tokens = [["冰刃", "雪原", "城", "的", "入口", "冰刃", "雪原", "城", "雪原"]]
+    result = WordMiner(segmenter=segmenter)._reprocess(
+        texts, tokens, terms, {}, term_support={"雪原城": 42, "雪原": 47, "雪原城的": 22, "冰刃": 20},
+    )
+    assert result.word_freq == {"雪原城": 2, "雪原": 1, "冰刃": 2, "的": 1, "入口": 1}
+
+
+def test_latin_discovery_counts_only_whole_occurrences_and_replays_their_offsets(segmenter):
+    text = "Claude，Black，2laX，前la，LA"
+    texts = [text] * 4
+    tokens = segmenter.cut_filtered(text)
+    options = WordMiningOptions(max_ngram=2, new_word_min_freq=4, pmi_threshold=0,
+                                entropy_threshold=0, enable_merge=False)
+    result = WordMiner(options, segmenter).discover(texts, [tokens] * len(texts))
+
+    assert result.discovery_evidence["la"]["freq"] == 4
+    assert result.word_freq == {"claude": 4, "black": 4, "2lax": 4, "前": 4, "la": 8, "，": 16}
+    resolve = counted_word_resolver(result, (), ())
+    positions = [start for start, word in resolve(text, tokens, (), segmenter.cut(text)) if word.lower() == "la"]
+    assert positions == [text.index("前la") + 1, text.index("LA")]
+
+
+def test_discovery_recovers_lower_frequency_name_from_shared_fragment():
+    class NameSegmenter:
+        known_words = {"珀芮": 1}
+
+        def cut(self, word):
+            return ["珀芮", "泽恩"] if word == "珀芮泽恩" else [word]
+
+    common = _corpus("芮泽塔", times=40)
+    rare = _corpus("珀芮泽恩", times=12)
+    texts = common + rare
+    tokens = [["芮", "泽塔"] for _ in common] + [["珀芮", "泽恩"] for _ in rare]
+    miner = WordMiner(WordMiningOptions(enable_merge=False), NameSegmenter())
+    result = miner.discover(texts, tokens)
+
+    assert result.word_freq["芮泽塔"] == len(common)
+    assert result.word_freq["珀芮泽恩"] == len(rare)
+    assert result.word_freq["芮泽"] == 0
+
+
+@pytest.mark.parametrize("text,word", [
+    ("预约终末地吧", "终末地"),
+    ("玩影之刃吗", "影之刃"),
+    ("协议卡西米尔大c", "卡西米尔"),
+])
+def test_reprocess_keeps_discovered_words_across_filtered_token_gaps(text, word):
+    from app.measure.toolkit.segment import load_stopwords
+
+    segmenter = Segmenter(stopwords=set(load_stopwords()))
+    tokens = segmenter.cut_filtered(text)
+    result = WordMiner(segmenter=segmenter)._reprocess(
+        [text], [tokens], {word}, {}, term_support={word: 10}
+    )
+
+    assert result.word_freq[word] == 1
+    assert result.word_freq.get("终末", 0) == 0
+    assert result.word_freq.get("之刃", 0) == 0
+    assert result.word_freq.get("西米尔", 0) == 0
 
 
 def test_discover_on_empty_input_returns_empty(segmenter: Segmenter) -> None:

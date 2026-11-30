@@ -1,14 +1,35 @@
-/* Recap: a portrait story, with an invariant 390:844 artboard. */
+/* Recap uses a 390:844 composition within the available reading viewport. */
 @font-face{font-family:Recap Inter;src:url("assets/fonts/inter-latin.woff2");font-weight:400 600;font-display:swap}
 @font-face{font-family:Recap Sans;src:url("assets/fonts/noto-sans-sc.woff2") format("woff2");font-weight:400 600;font-display:swap}
-:root{--rc-paper:#fff;--rc-ink:#19191d;--rc-muted:#77777f;--rc-line:#e7e7ec;--rc-accent:#4255ed;--rc-soft:#f3f3f7;--rc-width:min(100vw,calc(100svh * 390 / 844),520px)}
-html:has(.recap-sc){background:#e9e9ee;scroll-behavior:smooth;scroll-snap-type:y mandatory}
+:root{
+  --rc-paper:#fff;--rc-ink:#19191d;--rc-muted:#77777f;--rc-line:#e7e7ec;--rc-accent:#4255ed;--rc-soft:#f3f3f7;
+  --recap-safe-top:var(--report-safe-top);
+  --recap-safe-bottom:var(--report-safe-bottom);
+  --recap-viewport:var(--report-viewport-height);
+}
+#deck,.personal-recap-page{
+  --recap-top:var(--recap-safe-top);
+  --recap-width:var(--report-page-width);
+}
+html:has(.recap-sc,.pr-sc){background:#e9e9ee;scroll-behavior:auto;scroll-snap-type:none;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html:has(dialog[open]){overflow:hidden}
+body:has(.recap-sc,.pr-sc){scroll-snap-type:none}
 body:has(.recap-sc){background:#e9e9ee;color:var(--rc-ink);font-family:'Recap Inter','Recap Sans','Microsoft YaHei UI',sans-serif;font-weight:400}
-.deck:has(.recap-sc){padding:0;gap:0}
-.sc.recap-sc{width:var(--rc-width);height:calc(var(--rc-width) * 844 / 390);min-height:0;max-height:100svh;overflow:hidden;box-shadow:none;padding:6.2% 6.2%;padding:5.4cqw;container-type:inline-size;background:var(--rc-paper);color:var(--rc-ink);border:0;scroll-snap-align:start;scroll-snap-stop:always}
-/* Padding uses the artboard width, never the surrounding browser width. */
-.sc.recap-sc{padding:calc(var(--rc-width) * .064)}
+.deck{padding:0;gap:0}
+#deck>.sc:not(.recap-sc,.pr-sc),.personal-reading>.sc:not(.pr-sc){padding:max(16px,var(--report-safe-top)) max(16px,var(--report-safe-inline)) max(16px,var(--report-safe-bottom))}
+.sc.recap-sc,.sc.pr-sc,.personal-reading .sc.pr-sc{
+  min-height:0;
+  margin:0 auto;
+  --recap-gutter:calc(var(--recap-width) * .064);
+  padding:calc(var(--recap-gutter) + var(--recap-top)) max(var(--recap-gutter),var(--report-safe-inline)) calc(var(--recap-gutter) + var(--recap-safe-bottom));
+  border:0;
+  border-radius:0;
+  box-shadow:none;
+  overflow:hidden;
+  scroll-snap-align:none;
+}
+.sc.recap-sc,.sc.pr-sc{color:var(--rc-ink);background:var(--rc-paper)}
+.sc:is(.recap-sc,.pr-sc)>.report-credit{bottom:calc(4px + var(--recap-safe-bottom))}
 .rc-page-top,.rc-page-foot{display:flex;align-items:center;justify-content:space-between;gap:3cqw;flex:none;font-size:2.6cqw;line-height:1.6;color:var(--rc-muted)}
 .rc-page-top{height:7cqw;border-bottom:1px solid var(--rc-line);padding-bottom:3.5cqw}
 .rc-page-top span:first-child{max-width:84%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -21,8 +42,8 @@ body:has(.recap-sc){background:#e9e9ee;color:var(--rc-ink);font-family:'Recap In
 .rc-heading{flex:none}
 .rc-eyebrow{margin:0 0 3cqw;color:var(--rc-accent);font-size:2.6cqw;font-weight:500;letter-spacing:.1em}
 .rc-heading h2{font-family:'Recap Sans',sans-serif;font-size:8.2cqw;font-weight:500;line-height:1.32;letter-spacing:-.045em;margin:0;overflow-wrap:anywhere}
-.rc-subtitle,.rc-note{font-size:2.85cqw;line-height:1.75;color:var(--rc-muted);margin:0;overflow-wrap:anywhere}
-.rc-subtitle{margin-top:3cqw;font-size:3.3cqw}
+.rc-subtitle,.rc-note{font-size:max(12px,2.85cqw);line-height:1.65;color:var(--rc-muted);margin:0;overflow-wrap:anywhere}
+.rc-subtitle{margin-top:3cqw;font-size:max(12px,3.3cqw)}
 .rc-content{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;gap:4cqw}
 .rc-content h3{font-size:3.5cqw;font-weight:500;line-height:1.5;margin:0}
 .rc-content>p{max-width:100%}
@@ -253,7 +274,6 @@ body:has(.recap-sc) .contents summary{padding:10px 14px;border-radius:99px}
 body:has(.recap-sc) .contents-list{background:#fff;color:#19191d;border:1px solid #e7e7ec}
 body:has(.recap-sc) .contents-list button{color:#19191d;font-size:13px}
 body:has(.recap-sc) .personal-entry{bottom:14px;right:14px;left:auto;width:auto;max-width:160px;border-radius:99px;padding:10px 16px;min-height:40px;line-height:1.5;font-size:12px}
-@media(max-width:600px){body:has(.recap-sc) .contents{top:auto;bottom:0;right:calc(50% - var(--rc-width) / 2 + var(--rc-width) * .064);height:calc(var(--rc-width) * .14)}body:has(.recap-sc) .contents summary{font-size:2.6cqw;border:0;background:transparent;padding:8px 0;border-radius:0}body:has(.recap-sc) .contents-list{position:absolute;bottom:100%;top:auto;right:0;max-height:70svh;width:280px}body:has(.recap-sc) .personal-entry{display:none}.rc-page-foot>.rc-text-button:last-child{margin-right:10cqw}}
 @media(prefers-reduced-motion:reduce){html:has(.recap-sc){scroll-behavior:auto}.rc-dot,.rc-button{transition:none}}
 @media print{body:has(.rc-print-page)>*:not(#deck),#deck>.sc:not(.rc-print-page){display:none!important}#deck{display:block!important;padding:0!important}.rc-print-page{width:390px!important;height:844px!important;max-height:none!important;break-inside:avoid}.rc-page-foot button{display:none!important}.rc-print-page{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
 
@@ -270,9 +290,6 @@ body:has(.recap-sc) .personal-entry{bottom:14px;right:14px;left:auto;width:auto;
 body{font-family:"Recap Inter","Recap Sans","Microsoft YaHei UI",sans-serif}
 .rc-dialog>.rc-button{margin:4px}
 
-/* Keep navigation on the footer baseline on phones, outside the poster on desktop. */
-@media(max-width:959px){body:has(.recap-sc) #navigation{right:calc(50% - var(--rc-width) / 2 + var(--rc-width) * .064);bottom:calc(100svh - var(--rc-width) * 844 / 390 + var(--rc-width) * .087)}body:has(.recap-sc) .contents{position:relative;inset:auto;height:auto}body:has(.recap-sc) .contents summary{font-size:10px;border:0;background:transparent;padding:0;border-radius:0}body:has(.recap-sc) .contents-list{bottom:32px;top:auto;right:0;max-height:70svh;width:260px}body:has(.recap-sc) .personal-entry{display:none}.rc-page-foot>.rc-text-button:last-child{margin-right:10cqw}}
-@media(min-width:960px){body:has(.recap-sc) #navigation{right:calc(50% - var(--rc-width) / 2 - 100px);bottom:24px}body:has(.recap-sc) .contents{inset:auto}body:has(.recap-sc) .personal-entry{right:calc(50% - var(--rc-width) / 2 - 120px);bottom:82px}}
 
 html:has(body.personal-route){scroll-snap-type:none}body.personal-route:has(.recap-sc){background:#fff}
 

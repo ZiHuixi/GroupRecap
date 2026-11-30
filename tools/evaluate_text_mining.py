@@ -84,7 +84,7 @@ def environment():
             return b''
 
     versions = {}
-    for name in ('groupreport', 'jieba-fast', 'jieba', 'orjson', 'ijson'):
+    for name in ('grouprecap', 'jieba-fast', 'jieba', 'orjson', 'ijson'):
         try:
             versions[name] = metadata.version(name)
         except metadata.PackageNotFoundError:

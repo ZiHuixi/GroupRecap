@@ -51,6 +51,10 @@ def test_review_candidates_marks_corrections_and_original_snapshot(tmp_path):
         assert search["rows"][0]["key"] == pid
         words = list(first["measures"]["word.cloud"]["main"]["rows"])
         assert words
+        cloud = client.get(base + "/review/rows", params={"source": "word.cloud::main", "limit": 2})
+        assert cloud.status_code == 200, cloud.text
+        assert cloud.json()["total"] == len(words)
+        assert len(cloud.json()["rows"]) == min(2, len(words))
         response = client.post(base + "/reanalyze", json={"changes": {}, "inputSettings": {
             "filters": {"exclude_uins": [pid]}, "excludedWords": words[:2]}})
         assert response.status_code == 200, response.text
@@ -67,6 +71,31 @@ def test_review_candidates_marks_corrections_and_original_snapshot(tmp_path):
         restored = client.post("/api/analysis/" + second["analysisId"] + "/reanalyze", json={
             "changes": {}, "inputSettings": {"excludedWords": [], "filters": {"exclude_uins": []}}}).json()
         assert restored["measures"]["word.cloud"] == first["measures"]["word.cloud"]
+
+
+def test_review_longest_uses_the_record_and_respects_excerpt_privacy():
+    from app.view.review import review_rows
+
+    teaser = "这是一条很长的消息" * 20
+    text = teaser + "\n这里是超出预览的结尾。"
+    roster = [{"pid": "42", "name": "小林"}]
+    snapshot = {"analysisId": "sample", "roster": roster, "privacy": {"hide": []},
+                "results": {"rec.longest": {"status": "ok", "outputRevisions": {"main": 3}}},
+                "measures": {"rec.longest": {"main": {"subject": "group",
+                    "rows": {".": {"v": len(text), "x": {"pid": "42", "ts": 1000, "text": teaser}}},
+                    "facts": {"records": [
+                        {"pid": "42", "ts": 999, "value": len(text), "text": "另一条"},
+                        {"pid": "42", "ts": 1000, "value": len(text), "text": text},
+                    ]}}}}}
+    result = review_rows(snapshot, "rec.longest::main", query="小林")
+    assert result["total"] == 1
+    row = result["rows"][0]
+    assert (row["label"], row["timestamp"], row["rank"]) == ("小林", 1000, None)
+    assert row["examples"] == [{"text": text, "excerpt": False}]
+    assert review_rows(snapshot, "rec.longest::main", query="不存在")["rows"] == []
+    snapshot["privacy"]["hide"] = ["excerpts", "precise_time"]
+    row = review_rows(snapshot, "rec.longest::main")["rows"][0]
+    assert "examples" not in row and row["dateOnly"]
 
 
 def test_anonymous_additive_corrections_preserve_previous_private_exclusions(tmp_path):
@@ -87,3 +116,27 @@ def test_anonymous_additive_corrections_preserve_previous_private_exclusions(tmp
         base = '/api/analysis/' + first['analysisId'] + '/review/corrections'
         assert client.post(base,json={"excludeMembers": ["not-a-member"]}).status_code == 400
         assert client.post(base,json={"excludeWords": [""]}).status_code == 400
+
+
+
+def test_surge_review_lists_all_candidates_and_respects_example_privacy():
+    from app.view.review import review_catalog, review_rows
+
+    candidates = [{"word": f"词语{i}", "day": "2026-06-29", "count": 30, "z": i,
+                   "mean": 0.2, "deviation": 1.5, "total": 32, "samples": [f"示例里有词语{i}"]}
+                  for i in range(1, 16)]
+    snapshot = {"analysisId": "sample", "roster": [], "privacy": {"hide": []},
+                "results": {"topic.surge": {"status": "ok", "outputRevisions": {"main": 2}}},
+                "measures": {"topic.surge": {"main": {"subject": "group", "rows": {".": {"v": 30}},
+                    "facts": {"candidates": candidates}}}}}
+    source = "topic.surge::main"
+    assert next(row for row in review_catalog(snapshot) if row["source"] == source)["count"] == 15
+    result = review_rows(snapshot, source, offset=12, limit=2)
+    assert result["total"] == 15
+    assert [row["label"] for row in result["rows"]] == ["词语3", "词语2"]
+    row = result["rows"][0]
+    assert "2026-06-29" in row["display"] and "全期 32 次" in row["display"]
+    assert row["examples"] == [{"text": "示例里有词语3", "excerpt": True}]
+    snapshot["privacy"]["hide"] = ["excerpts"]
+    result = review_rows(snapshot, source, query="词语15")
+    assert result["total"] == 1 and "examples" not in result["rows"][0]

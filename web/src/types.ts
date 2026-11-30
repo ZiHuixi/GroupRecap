@@ -18,6 +18,8 @@ export interface PlanOps {
   limit?: number;
   /** 要划掉的行，按 key 寻址；名次由数据层重排 */
   drop?: string[];
+  /** 组合模块按输入分别隐藏记录。 */
+  inputDrops?: Record<string, string[]>;
   /** 改某几行的显示文字：{ 行key: { name?/label?/who?/text? } } */
   rename?: Record<string, Record<string, string>>
 }
@@ -193,6 +195,7 @@ export interface LayoutInstance {
   optionDefaults?: Record<string, unknown>;
   dataDefaults?: PlanOps;
   outline: InstanceOutline;
+  inputOutlines?: Record<string, InstanceOutline>;
   sourceChoices?: string[];
   copy?: {
     slots: Record<string, CopySlot>;
@@ -279,7 +282,7 @@ export interface LayoutResult {
 
 
 /* ----------------------------------------------------- 分析项目录（GET /api/blocks） */
-// 契约在 app/view/blocks.py：207 项 / 23 域，前端不硬编码任何一项。
+// 具名输出由后端 catalog 提供，展示投影见 app/view/blocks.py。
 
 /** 一个分析项的规格行。 */
 export interface BlockSpec {

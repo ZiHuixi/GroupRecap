@@ -5,12 +5,16 @@ jobs and marks interrupted calls uncertain; retries always require user action.
 """
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from copy import deepcopy
+import re
 import threading
 import uuid
 
 from . import ai_images, ai_run, ai_cost, ai_budget
 from .ai_cost import now
-from .ai import DEFAULT_MODEL
+from .ai import DEFAULT_BASE_URL, DEFAULT_MODEL, validate_config
+from ..infra.log import get
+
+_LOG = get('ai')
 
 
 class Jobs:
@@ -36,6 +40,9 @@ class Jobs:
                 db.save_ai_job(job)
 
     def create(self, body, batches, owners, resources, image_summary, roster, key):
+        profile_id = body.get('profile_id')
+        if profile_id is not None and (not isinstance(profile_id, str) or not re.fullmatch(r'[A-Za-z0-9-]{1,64}', profile_id)):
+            raise ValueError('模型配置标识无效')
         snapshot, bases = ai_budget.initial(self.db, batches, body, image_summary['new'])
         with self.lock:
             if any(j['report_id'] == body['report_id'] and j['template'] == body['template'] and j['status'] in ('running', 'pausing') for j in self.db.list_ai_jobs()):
@@ -46,6 +53,8 @@ class Jobs:
                    'only_missing': body.get('only_missing', True), 'owners': owners, 'images': image_summary,
                    'resources': resources, 'error': '', 'warnings': [], 'revision': 0,
                    'initialBudget': snapshot}
+            if profile_id is not None:
+                job['config']['profile_id'] = profile_id
             units = []
             for resource in {r['cacheId']: r for r in resources}.values():
                 if not self.db.get_ai_image(resource['cacheId']):
@@ -54,10 +63,10 @@ class Jobs:
             for i, unit in enumerate(units):
                 unit.update(id=i, status='queued')
             self.db.create_ai_job(job, units)
-            self.resume(job['id'], key)
+            self.resume(job['id'], key, connection=job['config'])
             return job['id']
 
-    def resume(self, job_id, key, *, skip_images=False, concurrency=None, cost_options=None):
+    def resume(self, job_id, key, *, skip_images=False, concurrency=None, cost_options=None, connection=None):
         with self.lock:
             job = self.db.get_ai_job(job_id)
             if not job:
@@ -70,6 +79,18 @@ class Jobs:
                 raise ValueError('这份 Recap 已有进行中的任务')
             if not key:
                 raise ValueError('请填写 API Key 后继续，任务不会保存密钥')
+            config = job['config']
+            connection = connection or {}
+            mismatch = '请使用创建任务时的模型配置继续生成'
+            if config.get('profile_id') and config['profile_id'] != connection.get('profile_id'):
+                raise ValueError(mismatch)
+            if config.get('profile_id') or 'base_url' in connection or 'model' in connection:
+                base_url, model = connection.get('base_url'), connection.get('model')
+                validate_config(base_url, model)
+                expected_url = (config.get('base_url') or DEFAULT_BASE_URL).rstrip('/')
+                expected_model = config.get('model') or DEFAULT_MODEL
+                if (base_url or DEFAULT_BASE_URL).rstrip('/') != expected_url or (model or DEFAULT_MODEL) != expected_model:
+                    raise ValueError(mismatch)
             if concurrency is not None:
                 if type(concurrency) is not int or not 1 <= concurrency <= 6:
                     raise ValueError('并发数须为 1–6')
@@ -118,10 +139,14 @@ class Jobs:
         job = self.db.get_ai_job(job_id)
         units = self.db.ai_units(job_id)
         limit = job['config'].get('concurrency', 3)
+        remaining = sum(u['status'] == 'queued' for u in units)
+        _LOG.info('AI 批量文案 %s · 开始 · 待处理 %d 批 · 并发 %d', job_id[-8:], remaining, limit)
         try:
             with ThreadPoolExecutor(max_workers=limit, thread_name_prefix='ai-copy') as pool:
                 for kind in ('image', 'copy'):
                     pending = [u for u in units if u['kind'] == kind and u['status'] == 'queued']
+                    if pending:
+                        _LOG.info('AI 批量文案 %s · %s %d 批', job_id[-8:], '识图' if kind == 'image' else '生成文案', len(pending))
                     if kind == 'copy' and job.get('initialBudget') and job['images']['new']:
                         # Captions are now available. Recount once per phase,
                         # then reuse bases for all later progress predictions.
@@ -177,6 +202,11 @@ class Jobs:
                 ai_budget.update(self.db, job, units)
                 self.db.save_ai_job(job)
                 self.active.pop(job_id, None)
+                counts = {status: sum(u['status'] == status for u in units)
+                          for status in ('success', 'failed', 'skipped')}
+                _LOG.info('AI 批量文案 %s · %s · 成功 %d，失败 %d，跳过 %d 批', job_id[-8:],
+                          '已完成' if job['status'] == 'completed' else '已暂停，可继续',
+                          counts['success'], counts['failed'], counts['skipped'])
 
     def view(self, job_id, after=0):
         with self.lock:

@@ -1,8 +1,4 @@
-"""Local estimates, updatable public prices and provider-reported usage.
-
-Only prices are downloaded. Prompts and credentials never enter the price feed
-or ledger. Cached tokens are partitions of total input, reasoning of output.
-"""
+"""Local estimates from configured rates and provider-reported usage."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -13,11 +9,7 @@ import base64
 import json
 import math
 from pathlib import Path
-import re
 from statistics import median
-from urllib.request import Request, urlopen
-
-PRICE_URL = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
 DATA = Path(__file__).with_name("ai_data")
 RATE_KEYS = ("input", "output", "cacheRead", "cacheWrite")
 
@@ -69,65 +61,11 @@ def options(value=None):
             "source": source}
 
 
-def _normalize_prices(raw):
-    fields = {"input": "input_cost_per_token", "output": "output_cost_per_token",
-              "cacheRead": "cache_read_input_token_cost", "cacheWrite": "cache_creation_input_token_cost"}
-    models = []
-    for name, entry in raw.items():
-        if not isinstance(entry, dict) or entry.get("mode") not in ("chat", "completion"):
-            continue
-        def rates(suffix=""):
-            return {key: float(Decimal(str(number(entry[field + suffix], high=1000))) * 1000000)
-                    if entry.get(field + suffix) is not None else None for key, field in fields.items()}
-        try:
-            base = rates()
-            if base["input"] is None or base["output"] is None:
-                continue
-            thresholds = sorted({int(m.group(1)) * 1000 for key in entry
-                                 if (m := re.fullmatch(r"(?:input|output)_cost_per_token_above_(\d+)k_tokens", key))})
-            tiers = [{"above": threshold, "rates": rates("_above_%dk_tokens" % (threshold // 1000))}
-                     for threshold in thresholds]
-        except ValueError:
-            continue
-        models.append({"id": name, "provider": entry.get("litellm_provider", ""), "rates": base,
-                       "tiers": tiers, "currency": "USD"})
-    if not models:
-        raise ValueError("价格数据没有可用的文本模型")
-    return {"updatedAt": now(), "source": PRICE_URL, "models": sorted(models, key=lambda row: row["id"])}
-
-
-def catalog(db):
-    saved = db.get_setting("ai_price_catalog")
-    if saved:
-        return saved
-    path = DATA / "prices.json"
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"models": [], "updatedAt": None, "source": PRICE_URL}
-
-
-def refresh_catalog(db):
-    try:
-        with urlopen(Request(PRICE_URL, headers={"User-Agent": "GroupReport-prices"}), timeout=25) as response:
-            raw = response.read(16 * 1024 * 1024 + 1)
-        if len(raw) > 16 * 1024 * 1024:
-            raise ValueError
-        data = _normalize_prices(json.loads(raw))
-    except Exception:
-        raise ValueError("价格更新失败，原有本地价格已保留") from None
-    db.set_setting("ai_price_catalog", data)
-    return data
-
-
 def resolved_options(db, value):
     cfg = options(value)
-    price_model = (value or {}).get("priceModel")
-    if price_model:
-        if not isinstance(price_model, str):
-            raise ValueError("价格模型无效")
-        entry = next((row for row in catalog(db)["models"] if row["id"] == price_model), None)
-        if entry is None:
-            raise ValueError("价格模型不存在，请更新价格表或填写自定义价格")
-        cfg.update(rates=entry["rates"], tiers=entry.get("tiers", []), currency="USD",
-                   source="LiteLLM: " + price_model, priceModel=price_model)
+    if (value or {}).get("priceModel") or cfg["source"].startswith("LiteLLM:"):
+        cfg["rates"] = dict.fromkeys(RATE_KEYS)
+    cfg["source"] = "custom"
     return cfg
 
 

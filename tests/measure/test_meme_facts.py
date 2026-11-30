@@ -25,6 +25,29 @@ def session_for(tmp_path, messages):
     export = load_export(str(write_export(tmp_path, messages)))
     return AnalysisSession(export, build_identity_index(export.messages), 'meme-facts-fixture')
 
+def test_numeric_report_uses_complete_runs_for_counts_and_examples(tmp_path):
+    late_match = '甲' * 450 + '20人'
+    texts = [('10002', '25300'), ('10002', '2019'), ('10002', 'https://example.com/30/20'),
+             ('10001', '30'), ('10001', '约30个，30元'), ('10001', '再过30秒'),
+             ('10001', 'A30B'), ('10001', '20'), ('10001', '20点，20人'), ('10001', late_match)]
+    messages = [msg(msg_id=str(index), seq=index + 1, ts=1793080800000 + index * 1000,
+                    sender=user(pid, '成员'), elements=[text_element(text)])
+                for index, (pid, text) in enumerate(texts)]
+    snapshot = session_for(tmp_path, messages).run(
+        'numeric-boundaries', item_ids=['meme.numeric'],
+        changes={'meme.numeric': {'numeric.min_occ': 3}},
+    )
+    outputs = snapshot['measures']['meme.numeric']
+    group = outputs['main']['rows']
+    assert {number: row['v'] for number, row in group.items()} == {'30': 4, '20': 3}
+    assert group['30']['x']['samples'] == ['30', '约30个，30元', '再过30秒']
+    assert group['20']['x']['samples'] == ['20', '20点，20人', late_match[-401:-1]]
+    people = outputs['personal']['rows']
+    assert people['10001']['x']['text'] == '30'
+    assert people['10001']['v'] == 4
+    assert people['10002']['v'] == 0
+
+
 def test_numeric_source_retains_more_than_two_hundred_candidates(tmp_path):
     messages = [msg(msg_id=str(index * 3 + copy), seq=index * 3 + copy + 1, ts=1793080800000 + (index * 3 + copy) * 1000, sender=user('10002' if index == 210 else '10001', '同名'), elements=[text_element(str(8000 + index))]) for index in range(211) for copy in range(3)]
     session = session_for(tmp_path, messages)

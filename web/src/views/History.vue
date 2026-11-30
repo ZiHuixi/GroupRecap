@@ -1,20 +1,27 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { fetchHistory, historyBusy, historyDate, historyReady, historyTaskPath, napcatAction, qqGroupAvatar, type HistoryTask } from '../api/napcat'
+import { deleteHistoryTask, deleteUnreferencedArchive, fetchHistory, fetchUnreferencedArchives, historyBusy, historyDate, historyReady, historyTaskPath, napcatAction, qqGroupAvatar, type HistoryTask, type UnreferencedArchive } from '../api/napcat'
+import { deleteAnalysis } from '../api/analysis'
 import AnalysisPrivacy from '../components/AnalysisPrivacy.vue'
+import DeleteListAction from '../components/DeleteListAction.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
-import { duration } from '../lib/format'
-import { analysisDateRange, analysisProgressLocation, progressRoute } from '../lib/report-workflow'
+import { bytes, duration } from '../lib/format'
+import { analysisDateRange, analysisProgressLocation, forgetAnalysis, progressRoute } from '../lib/report-workflow'
+import type { HistoryAnalysis } from '../api/napcat'
 import type { Privacy } from '../types/analysis'
 
 const route = useRoute(), router = useRouter()
 const tasks = ref<HistoryTask[]>([])
+const archives = ref<UnreferencedArchive[]>([])
 const activeId = ref(String(route.query.task || ''))
 const selected = computed(() => tasks.value.find(task => task.id === activeId.value) ?? tasks.value[0])
 const loaded = ref(false)
 const loadError = ref('')
 const actionError = ref('')
+const storageError = ref('')
+const storageNotice = ref('')
+const archivesLoaded = ref(false)
 const busy = ref(false)
 const panel = ref<'analysis' | 'range' | ''>('')
 const privacy = ref<Privacy>({ mode: 'share', hide: [] })
@@ -33,6 +40,7 @@ const analysisSettings = computed(() => analysisDateRange(
   analysisEnd.value === latest.value ? '' : analysisEnd.value,
 ))
 const capture = computed(() => selected.value?.captureProgress)
+const corpusSize = computed(() => selected.value?.corpusDbBytes == null ? '暂不可用' : bytes(selected.value.corpusDbBytes))
 const overall = computed(() => capture.value?.overallFraction)
 const elapsed = computed(() => capture.value ? duration(now.value - capture.value.startedAt) : '')
 function formatEstimate(seconds: number) {
@@ -69,16 +77,30 @@ const diagnostics: Record<string, string> = {
 }
 let timer: ReturnType<typeof setTimeout> | undefined
 let closed = false
+let refreshId = 0
 
 async function refresh() {
+  const requestId = ++refreshId
   try {
     const result = await fetchHistory()
-    if (closed) return
+    if (closed || requestId !== refreshId) return
     now.value = Date.now() / 1000
     tasks.value = result
     loaded.value = true
     loadError.value = ''
-  } catch (error) { loadError.value = (error as Error).message }
+  } catch (error) {
+    if (!closed && requestId === refreshId) loadError.value = (error as Error).message
+  }
+}
+
+async function refreshArchives() {
+  try {
+    archives.value = await fetchUnreferencedArchives()
+    storageError.value = ''
+    archivesLoaded.value = true
+  } catch (error) {
+    storageError.value = (error as Error).message
+  }
 }
 
 async function poll() {
@@ -92,6 +114,61 @@ watch(() => selected.value?.id, () => { panel.value = ''; actionError.value = ''
 function select(task: HistoryTask) {
   activeId.value = task.id
   void router.replace({ name: 'history', query: { task: task.id } })
+}
+
+async function removeTask(task: HistoryTask) {
+  busy.value = true
+  actionError.value = ''
+  try {
+    const result = await deleteHistoryTask(task.id)
+    storageNotice.value = result.archiveRemoved
+      ? `已移除消息归档，释放约 ${bytes(result.reclaimedBytes)}。`
+      : '聊天记录已删除。剩余消息归档可在本页查看。'
+    ++refreshId
+    const wasSelected = selected.value?.id === task.id
+    tasks.value = tasks.value.filter(row => row.id !== task.id)
+    if (wasSelected) {
+      const next = tasks.value[0]
+      if (next) select(next)
+      else {
+        activeId.value = ''
+        await router.replace({ name: 'history' })
+      }
+    }
+    await refresh()
+    await refreshArchives()
+  } finally { busy.value = false }
+}
+
+async function removeAnalysis(id: string) {
+  busy.value = true
+  actionError.value = ''
+  try {
+    const result = await deleteAnalysis(id)
+    storageNotice.value = result.archiveRemoved
+      ? `分析已删除，消息归档同时释放约 ${bytes(result.reclaimedBytes)}。`
+      : '分析及其专属文件已删除。'
+    ++refreshId
+    forgetAnalysis(id)
+    tasks.value = tasks.value.map(task => ({ ...task, analyses: task.analyses?.filter(analysis => analysis.analysisId !== id) }))
+    await refresh()
+    await refreshArchives()
+  } finally { busy.value = false }
+}
+
+async function removeArchive(archive: UnreferencedArchive) {
+  busy.value = true
+  storageError.value = ''
+  storageNotice.value = ''
+  try {
+    const result = await deleteUnreferencedArchive(archive.corpusId)
+    archives.value = archives.value.filter(row => row.corpusId !== archive.corpusId)
+    storageNotice.value = `已清理孤立消息归档，释放约 ${bytes(result.reclaimedBytes)}。`
+  } finally { busy.value = false }
+}
+
+function analysisDateLabel(analysis: HistoryAnalysis) {
+  return analysis.created ? new Date(analysis.created * 1000).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : analysis.analysisId
 }
 
 function openRange(task: HistoryTask) {
@@ -136,7 +213,7 @@ function privacyLabel(mode?: Privacy['mode']) {
   return mode === 'public' ? '公开' : mode === 'share' ? '群内分享' : '仅自己'
 }
 
-onMounted(poll)
+onMounted(() => { void refreshArchives(); void poll() })
 onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
 </script>
 
@@ -157,10 +234,15 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
 
     <div v-if="selected" class="history-layout">
       <div class="history-list" role="group" aria-label="已获取的聊天记录">
-        <button v-for="task in tasks" :key="task.id" class="history-entry" :aria-pressed="task.id === selected.id" :disabled="busy" @click="select(task)">
-          <span class="history-avatar" aria-hidden="true">{{ (task.spec.name || task.spec.group).slice(0, 1) }}<img :src="qqGroupAvatar(task.spec.group)" :key="task.spec.group" alt="" loading="lazy" referrerpolicy="no-referrer" @error="($event.target as HTMLImageElement).hidden = true" /></span>
-          <span><strong>{{ task.spec.name || task.spec.group }}</strong><small class="muted num">{{ historyDate(task.spec.start) }} — {{ historyDate(task.spec.end) }}</small></span>
-        </button>
+        <div v-for="task in tasks" :key="task.id" class="history-list-row" :class="{ selected: task.id === selected.id }">
+          <button class="history-entry" :aria-pressed="task.id === selected.id" :disabled="busy" @click="select(task)">
+            <span class="history-avatar" aria-hidden="true">{{ (task.spec.name || task.spec.group).slice(0, 1) }}<img :src="qqGroupAvatar(task.spec.group)" :key="task.spec.group" alt="" loading="lazy" referrerpolicy="no-referrer" @error="($event.target as HTMLImageElement).hidden = true" /></span>
+            <span><strong>{{ task.spec.name || task.spec.group }}</strong><small class="muted num">{{ historyDate(task.spec.start) }} — {{ historyDate(task.spec.end) }}</small></span>
+          </button>
+          <DeleteListAction :item="`${task.spec.name || task.spec.group} · ${historyDate(task.spec.start)} 至 ${historyDate(task.spec.end)}`"
+            label="删除聊天记录" description="将删除这条记录和续传断点。最后一条引用删除后，消息归档也会清理。"
+            :remove="() => removeTask(task)" :disabled="busy || hasActiveFetch" disabled-reason="请先暂停聊天获取" />
+        </div>
       </div>
       <section class="card history-detail">
         <div class="history-content">
@@ -184,12 +266,23 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
               <div><dt>总体进度</dt><dd>{{ overall == null ? '准备中' : `${Math.floor(overall * 100)}%` }}</dd></div>
               <div><dt>预计总剩余</dt><dd>{{ remaining }}</dd></div>
             </dl>
+            <small class="muted num">群消息库大小 {{ corpusSize }}</small>
             <progress :value="overall ?? undefined" :max="1" aria-label="获取任务总体进度" />
           </section>
           <template v-else>
-            <dl class="desk-overview"><div><dt>已保存消息</dt><dd>{{ selected.messages.toLocaleString('zh-CN') }} <small>条</small></dd></div></dl>
+            <dl class="desk-overview">
+              <div><dt>已保存消息</dt><dd>{{ selected.messages.toLocaleString('zh-CN') }} <small>条</small></dd></div>
+              <div><dt>群消息库大小</dt><dd>{{ corpusSize }}</dd></div>
+            </dl>
             <p v-if="selected.message" class="desk-note" role="status"><WorkspaceIcon name="info" :size="16" />{{ selected.message }}</p>
           </template>
+          <small v-if="selected.corpusDbBytes != null" class="muted">同一账号下同一群的记录共用此消息库。</small>
+          <small v-if="selected.avatars?.total" class="muted num">
+            成员头像 {{ selected.avatars.ready.toLocaleString('zh-CN') }} / {{ selected.avatars.total.toLocaleString('zh-CN') }} 张
+            <template v-if="selected.avatars.failed"> · {{ selected.avatars.failed.toLocaleString('zh-CN') }} 张暂未获取</template>
+            <template v-if="!historyBusy(selected.status) && selected.avatars.pending"> · {{ selected.avatars.pending.toLocaleString('zh-CN') }} 张待补取</template>
+          </small>
+          <small v-if="selected.mediaPrefetch?.target" class="muted num">已预取 {{ selected.mediaPrefetch.ready }} 张报告素材，可在编辑器补取。</small>
           <small v-if="selected.coverage?.reusedSegments" class="muted num">复用 {{ selected.coverage.reusedSegments }} 个已核验区间</small>
           <details class="desk-details" v-if="selected.coverage?.samples.length">
             <summary>查看疑似缺口</summary>
@@ -209,9 +302,14 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
             <div v-for="analysis in selected.analyses" :key="analysis.analysisId" class="history-analysis">
               <div>
                 <strong>{{ analysis.stage === 'done' ? `分析 · ${privacyLabel(analysis.privacy)}` : analysis.message || '正在分析…' }}</strong>
-                <small class="muted num">{{ analysis.created ? new Date(analysis.created * 1000).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : analysis.analysisId }}<template v-if="analysis.dataset && selected.dataset && analysis.dataset.datasetId !== selected.dataset.datasetId"> · 更新记录前的版本</template></small>
+                <small class="muted num">{{ analysisDateLabel(analysis) }}<template v-if="analysis.dataset && selected.dataset && analysis.dataset.datasetId !== selected.dataset.datasetId"> · 更新记录前的版本</template><template v-if="analysis.bytes != null"> · 分析文件 {{ bytes(analysis.bytes) }}</template></small>
               </div>
-              <RouterLink v-if="analysis.stage === 'done'" class="btn btn-sm" :to="{ name: 'editor', params: { id: analysis.analysisId } }">打开报告</RouterLink>
+              <div v-if="analysis.stage === 'done'" class="desk-actions history-analysis-actions">
+                <RouterLink class="btn btn-sm" :to="{ name: 'editor', params: { id: analysis.analysisId } }">打开报告</RouterLink>
+                <DeleteListAction :item="`${selected.spec.name || selected.spec.group} · ${analysisDateLabel(analysis)}`"
+                  label="删除分析" description="将删除这份分析和专属文件。其他任务使用的消息归档会保留。"
+                  :remove="() => removeAnalysis(analysis.analysisId)" :disabled="busy" />
+              </div>
               <RouterLink v-else-if="!analysis.done" class="btn btn-sm" :to="analysisProgressLocation(analysis.analysisId, 'history', selected.id)">查看进度</RouterLink>
             </div>
           </section>
@@ -255,15 +353,34 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
         </footer>
       </section>
     </div>
+    <section v-if="archivesLoaded || storageNotice || storageError" class="archive-cleanup" aria-label="本机消息归档">
+      <header class="archive-heading">
+        <div><h2>本机消息归档</h2><p class="muted">只有不再被聊天记录或报告引用的归档可以清理。</p></div>
+        <button class="btn btn-sm" :disabled="busy" @click="refreshArchives">刷新</button>
+      </header>
+      <p v-if="storageNotice" class="desk-note" role="status">{{ storageNotice }}</p>
+      <p v-if="storageError" class="desk-alert" role="alert">{{ storageError }}</p>
+      <div v-if="archives.length" class="archive-list">
+        <div v-for="archive in archives" :key="archive.corpusId" class="archive-row">
+          <div><strong>{{ archive.name || `群 ${archive.group}` }}</strong>
+            <small class="muted num">{{ archive.messages.toLocaleString('zh-CN') }} 条消息 · 可回收 {{ bytes(archive.bytes) }}</small></div>
+          <DeleteListAction :item="`${archive.name || `群 ${archive.group}`} · ${archive.messages.toLocaleString('zh-CN')} 条消息 · ${bytes(archive.bytes)}`"
+            label="清理消息归档" :description="`此归档已没有聊天记录或报告引用。删除后将永久移除约 ${bytes(archive.bytes)} 本机文件。`"
+            :remove="() => removeArchive(archive)" :disabled="busy" />
+        </div>
+      </div>
+      <p v-else-if="!storageError" class="muted tiny">当前没有可清理的孤立归档。</p>
+    </section>
   </section>
 </template>
 
 <style scoped>
 .history-layout { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2.6fr); gap: 18px; align-items: start; }
 .history-list { display: grid; gap: 7px; max-height: 68vh; overflow: auto; padding: 3px; }
-.history-entry { display: flex; gap: 10px; align-items: center; min-width: 0; padding: 9px 11px; text-align: left; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); }
-.history-entry:hover { background: var(--panel-2); }
-.history-entry[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); }
+.history-list-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-right: 5px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); }
+.history-list-row:hover { background: var(--panel-2); }
+.history-list-row.selected { border-color: var(--accent); background: var(--accent-soft); }
+.history-entry { display: flex; gap: 10px; align-items: center; min-width: 0; padding: 9px 8px 9px 11px; text-align: left; border: 0; border-radius: var(--radius-sm); background: transparent; }
 .history-avatar { width: 38px; height: 38px; flex: none; position: relative; display: grid; place-items: center; border-radius: 12px; overflow: hidden; font-weight: 700; background: var(--accent-soft); color: var(--accent); }
 .history-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .history-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -283,8 +400,16 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
 .capture-metrics > div { background: var(--panel); }
 .capture-card progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .analysis-list { display: grid; gap: 9px; padding-top: 12px; border-top: 1px solid var(--border); }
-.history-analysis { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
-.history-analysis small { display: block; }
+.history-analysis { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.history-analysis > div > small { display: block; }
+.history-analysis-actions { flex: none; gap: 4px; justify-content: flex-end; }
+.archive-cleanup { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--border); }
+.archive-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.archive-heading p { margin-top: 3px; font-size: var(--text-sm); }
+.archive-list { display: grid; }
+.archive-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border-top: 1px solid var(--border); }
+.archive-row > div { min-width: 0; }
+.archive-row small { display: block; }
 .analysis-config { display: grid; gap: 10px; }
 .analysis-dates { padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .analysis-dates .history-range { margin-top: 10px; }

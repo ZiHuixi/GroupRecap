@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""SQLite stores local settings, lexicon, private configuration and export/input references.
+"""SQLite stores local settings, private configuration and report metadata.
 
-Analysis facts and editable plans have their own files. The database never
-duplicates a report index or migrates obsolete schemas. Connections are scoped
-to one operation and use WAL for concurrent local requests.
+Analysis facts and editable plans have their own files. The report list uses a
+small index written at publication, without reading older snapshots. Connections
+are scoped to one operation and use WAL for concurrent local requests.
 """
 
 from __future__ import annotations
@@ -47,6 +47,10 @@ CREATE TABLE IF NOT EXISTS analysis_configs (
     analysis_id TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS analysis_summaries (
+    analysis_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, value TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_analysis_summaries_order ON analysis_summaries(created_at DESC, analysis_id DESC);
 CREATE TABLE IF NOT EXISTS analysis_review_headers (
     analysis_id TEXT PRIMARY KEY, revision TEXT NOT NULL, value TEXT NOT NULL
 );
@@ -294,6 +298,31 @@ class Database:
                                 "ORDER BY rowid DESC LIMIT ?", ((analysis_id, limit) if analysis_id else (limit,))).fetchall()
         return [json.loads(row["value"]) for row in rows]
 
+    def ai_usage_page(self, analysis_id, limit, offset):
+        where = " WHERE analysis_id=?" if analysis_id else ""
+        params = (analysis_id,) if analysis_id else ()
+        with self.connect() as conn:
+            conn.execute("BEGIN")
+            totals = conn.execute("""
+                SELECT COALESCE(json_extract(value, '$.pricing.currency'), 'USD') AS currency,
+                       count(*) AS requests, count(*) - count(charge) AS incomplete,
+                       COALESCE(sum(charge), 0) AS cost, COALESCE(sum(baseline), 0) AS baseline,
+                       COALESCE(sum(input), 0) AS input, COALESCE(sum(output), 0) AS output,
+                       COALESCE(sum(cacheRead), 0) AS cacheRead, COALESCE(sum(cacheWrite), 0) AS cacheWrite,
+                       count(*) - count(input) AS missingUsage,
+                       count(*) - count(cacheRead) AS missingCacheRead,
+                       count(*) - count(cacheWrite) AS missingCacheWrite
+                FROM (
+                    SELECT value, json_extract(value, '$.cost.total') AS charge,
+                           json_extract(value, '$.cost.baseline') AS baseline,
+                           json_extract(value, '$.usage.input') AS input,
+                           json_extract(value, '$.usage.output') AS output,
+                           json_extract(value, '$.usage.cacheRead') AS cacheRead,
+                           json_extract(value, '$.usage.cacheWrite') AS cacheWrite
+                    FROM ai_requests""" + where + ") GROUP BY currency", params).fetchall()
+            rows = conn.execute("SELECT value FROM ai_requests" + where +
+                                " ORDER BY rowid DESC LIMIT ? OFFSET ?", (*params, limit, offset)).fetchall()
+        return [json.loads(row["value"]) for row in rows], [dict(row) for row in totals]
     def list_ai_job_requests(self, job_id):
         with self.connect() as conn:
             rows = conn.execute("SELECT value FROM ai_requests WHERE json_extract(value,'$.jobId')=? ORDER BY rowid", (job_id,)).fetchall()
@@ -313,6 +342,23 @@ class Database:
         with self.connect() as conn:
             conn.execute("DELETE FROM analysis_configs WHERE analysis_id=?", (analysis_id,))
             conn.execute("DELETE FROM analysis_review_headers WHERE analysis_id=?", (analysis_id,))
+
+    def save_analysis_summary(self, analysis):
+        value = {key: analysis[key] for key in ('group', 'privacy', 'addressing')}
+        with self.connect() as conn:
+            conn.execute('INSERT INTO analysis_summaries (analysis_id, created_at, value) VALUES (?, ?, ?)',
+                         (analysis['analysisId'], analysis['createdAt'],
+                          json.dumps(value, ensure_ascii=False, allow_nan=False)))
+
+    @contextmanager
+    def analysis_summaries(self):
+        with self.connect() as conn:
+            yield conn.execute('SELECT analysis_id, created_at, value FROM analysis_summaries '
+                               'ORDER BY created_at DESC, analysis_id DESC')
+
+    def delete_analysis_summary(self, analysis_id):
+        with self.connect() as conn:
+            conn.execute('DELETE FROM analysis_summaries WHERE analysis_id=?', (analysis_id,))
 
     def save_review_header(self, analysis_id, revision, value):
         with self.connect() as conn:
@@ -343,9 +389,26 @@ class Database:
         with self.connect() as conn:
             conn.execute("DELETE FROM analysis_inputs WHERE analysis_id=?", (analysis_id,))
 
-    def analysis_input_references(self, upload_id: str) -> int:
+    def analysis_input_references(self, upload_id: str, *, excluding: str = '') -> int:
         with self.connect() as conn:
-            return conn.execute("SELECT COUNT(*) FROM analysis_inputs WHERE upload_id=?", (upload_id,)).fetchone()[0]
+            return conn.execute('SELECT COUNT(*) FROM analysis_inputs WHERE upload_id=? AND analysis_id<>?',
+                                (upload_id, excluding)).fetchone()[0]
+
+    def delete_report_metadata(self, analysis_id):
+        with self.connect() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            try:
+                conn.execute('DELETE FROM ai_job_units WHERE job_id IN (SELECT id FROM ai_jobs WHERE report_id=?)',
+                             (analysis_id,))
+                for table in ('ai_jobs', 'ai_manual_packages'):
+                    conn.execute(f'DELETE FROM {table} WHERE report_id=?', (analysis_id,))
+                for table in ('analysis_review_headers', 'analysis_configs', 'analysis_exports',
+                              'analysis_summaries', 'analysis_inputs'):
+                    conn.execute(f'DELETE FROM {table} WHERE analysis_id=?', (analysis_id,))
+                conn.execute('COMMIT')
+            except Exception:
+                conn.execute('ROLLBACK')
+                raise
 
     def delete_analysis_exports(self, analysis_id: str) -> None:
         with self.connect() as conn:

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 import re
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -48,6 +49,7 @@ WORD_LEAD_STOP_MERGE = WORD_LEAD_STOP | frozenset("中下里前后时内外的�
 WORD_BAD_CHARS = re.compile(r"[\s\W_]")
 #: 句末语气词：唯一允许作为合并右半边的单字。
 SENTENCE_FINAL_PARTICLES = frozenset("了吧吗呢啊呀哦哈嘛呗啦哇咯噢")
+GRAMMATICAL_SUFFIXES = SENTENCE_FINAL_PARTICLES | frozenset("的得着过")
 #: 纯数字/符号（只在合并阶段用来跳过 token，判词用 is_junk_token）
 DIGIT_SYMBOL_PATTERN = re.compile(r"^[\d\W]+$")
 
@@ -147,6 +149,7 @@ class WordMiningResult:
     unapplied_discovered: Set[str] = field(default_factory=set)
     word_forms: Dict[str, CounterType[str]] = field(default_factory=dict)
     word_labels: Dict[str, str] = field(default_factory=dict)
+    replay_priorities: Dict[str, float] = field(default_factory=dict)
 
     def applied_count(self, original: str) -> int:
         """Count the observed candidate spelling, retaining legacy result support."""
@@ -202,15 +205,25 @@ def _ngram_frequencies(
     return ngram_freq, char_freq
 
 
+def _cuts_latin_word(text: str, offset: int) -> bool:
+    """Chinese characters and punctuation can border an ASCII word or identifier."""
+    if not 0 < offset < len(text):
+        return False
+    left, right = text[offset - 1], text[offset]
+    return left.isascii() and right.isascii() and left.isalnum() and right.isalnum()
+
+
 class WordMiner:
     """一次新词发现流程。所有状态都在实例上，可并发跑多份。"""
 
-    __slots__ = ("options", "_segmenter", "_discovery_evidence")
+    __slots__ = ("options", "_segmenter", "_discovery_evidence", "_allow_latin_fragments")
 
-    def __init__(self, options: Optional[WordMiningOptions] = None, segmenter: Optional[Segmenter] = None) -> None:
+    def __init__(self, options: Optional[WordMiningOptions] = None, segmenter: Optional[Segmenter] = None,
+                 *, allow_latin_fragments: bool = False) -> None:
         self.options = options or WordMiningOptions()
         self._segmenter = segmenter
         self._discovery_evidence = {}
+        self._allow_latin_fragments = allow_latin_fragments
 
     def discover(
         self,
@@ -272,7 +285,12 @@ class WordMiner:
         merged = {word: evidence for word, evidence in merged.items() if word_key(word) not in blocked_keys}
         result = self._reprocess(texts, tokens_per_text, discovered, merged, senders_per_text,
                                  blocked_words=blocked_words, protected_words=protected_words,
-                                 protected_token_spans=protected_token_spans)
+                                 protected_token_spans=protected_token_spans,
+                                 term_support={
+                                     **{word: evidence["freq"]
+                                        for word, evidence in self._discovery_evidence.items()},
+                                     **{word: evidence[2] for word, evidence in merged.items()},
+                                 })
         result.single_char_stats = analyze_single_chars(texts)
         result.discovery_evidence = {word: self._discovery_evidence[word]
                                      for word in sorted(discovered) if word in self._discovery_evidence}
@@ -305,8 +323,7 @@ class WordMiner:
                 sentences[sentence] += weight
         ngram_freq, char_freq = _ngram_frequencies(sentences, self.options.max_ngram)
         min_freq = self.options.new_word_min_freq
-        if not any(freq >= min_freq for freq in ngram_freq.values()):
-            return set()
+        recovery_min_freq = max(3, (min_freq + 1) // 2)
 
         # PMI 的 1-gram 概率必须来自「字符级频次」，不能用分词结果：
         # jieba 认识「蚌埠」「绝绝」这类词时会整体切成一个 token，导致单字
@@ -319,10 +336,26 @@ class WordMiner:
         candidate_pmi: Dict[str, float] = {}
 
         for word, freq in ngram_freq.items():
-            if freq < min_freq:
+            recovering = freq < min_freq
+            if recovering and (freq < recovery_min_freq or len(word) < 4 or not freq_dict
+                               or self._segmenter is None):
                 continue
-            if not is_plausible_word(word, freq_dict, max_length=self.options.max_ngram):
+            if not is_plausible_word(word, max_length=self.options.max_ngram):
                 continue
+            if freq_dict and self._segmenter is not None:
+                parts = self._segmenter.cut(word)
+                if (len(parts) > 1 and all(len(part) >= 2 and freq_dict.get(part)
+                                           for part in parts)):
+                    continue
+                if recovering and not (
+                    all('\u4e00' <= char <= '\u9fff' for char in word)
+                    and len(parts) > 1
+                    and any(len(part) >= 2 and not freq_dict.get(part)
+                            and 5 * freq >= 4 * ngram_freq[part] for part in parts)
+                    and any(ngram_freq[word[start:start + 2]] >= min_freq
+                            for start in range(len(word) - 1))
+                ):
+                    continue
             min_pmi = float("inf")
             for i in range(1, len(word)):
                 left, right = word[:i], word[i:]
@@ -347,10 +380,12 @@ class WordMiner:
         for sentence, weight in sentences.items():
             length = len(sentence)
             seen: Set[str] = set()
+            interior = (set() if self._allow_latin_fragments else
+                        {offset for offset in range(1, length) if _cuts_latin_word(sentence, offset)})
             for n in range(2, min(self.options.max_ngram, length) + 1):
                 for i in range(length - n + 1):
                     gram = sentence[i : i + n]
-                    if gram not in candidates:
+                    if gram not in candidates or i in interior or i + n in interior:
                         continue
                     seen.add(gram)
                     left_neighbors[gram][sentence[i - 1] if i else "<BOS>"] += weight
@@ -370,20 +405,45 @@ class WordMiner:
         # freq=1 是调用方明确允许的一次性候选；更高词频至少需要两条消息支持。
         min_documents = min(2, max(1, min_freq))
         for word in candidates:
+            # Raw substrings provide the PMI denominators. Only occurrences
+            # at valid word boundaries contribute to the candidate itself.
+            frequency = sum(left_neighbors[word].values())
+            if not frequency:
+                continue
+            min_pmi = candidate_pmi[word] + math.log2(frequency / ngram_freq[word])
+            if min_pmi < pmi_threshold:
+                continue
             left_entropy = calculate_entropy(left_neighbors[word])
             right_entropy = calculate_entropy(right_neighbors[word])
             if document_freq[word] < min_documents or min(left_entropy, right_entropy) < entropy_threshold:
                 continue
+            if frequency < min_freq and (
+                frequency != ngram_freq[word]
+                or document_freq[word] < recovery_min_freq
+                or min(left_entropy, right_entropy) < max(1, entropy_threshold)
+            ):
+                continue
             discovered.add(word)
             self._discovery_evidence[word] = {
-                "freq": ngram_freq[word], "documentFreq": document_freq[word],
-                "minPMI": candidate_pmi[word], "leftEntropy": left_entropy,
+                "freq": frequency, "documentFreq": document_freq[word],
+                "minPMI": min_pmi, "leftEntropy": left_entropy,
                 "rightEntropy": right_entropy,
                 # 边界标记参与熵，但 accessor variety 只统计真实相邻字符种类。
                 "leftAccessorVariety": len(left_neighbors[word].keys() - {"<BOS>"}),
                 "rightAccessorVariety": len(right_neighbors[word].keys() - {"<EOS>"}),
             }
 
+        # A lower-frequency name must explain a recurring interior fragment.
+        # Admitting it requires strong cohesion and diverse contexts above.
+        for word in tuple(discovered):
+            if ngram_freq[word] >= min_freq:
+                continue
+            if word[-1] in GRAMMATICAL_SUFFIXES or not any(
+                fragment in discovered and ngram_freq[fragment] >= min_freq
+                for fragment in (word[start:start + 2] for start in range(len(word) - 1))
+            ):
+                discovered.remove(word)
+                del self._discovery_evidence[word]
         return discovered
 
     # ------------------------------------------------------------------ merge
@@ -456,14 +516,14 @@ class WordMiner:
         blocked_words: Iterable[str] = (),
         protected_words: Iterable[str] = (),
         protected_token_spans: Optional[Sequence[Iterable[int]]] = None,
+        term_support: Optional[Mapping[str, int]] = None,
     ) -> WordMiningResult:
         """把新词合并回词频表。
 
         原实现是 jieba.add_word() 之后整篇重新 cut。两个问题：
         1. add_word 写的是进程级全局词典，A 用户发现的词会污染 B 用户的分词；
         2. 整篇重切等于把 pass1 的分词成本再付一次。
-        这里在已缓存的 token 上做后处理合并：只在命中新词的句子里做贪心最长匹配，
-        并要求 token 在原文连续。不会拆开既有 token；不能应用的发现词另有诊断。
+        在原文上选择互不重叠的词，再把这些词替换进基础分词。
         """
 
         word_freq: CounterType[str] = Counter()
@@ -473,21 +533,37 @@ class WordMiner:
 
         new_terms = set(discovered) | set(merged)
         max_len = max((len(w) for w in new_terms), default=0)
-        matches_term = PhraseMatcher(new_terms).contains if new_terms else None
+        term_matcher = PhraseMatcher(new_terms) if new_terms else None
+        support = term_support or {}
+        priorities = _term_priorities(new_terms, support, self._discovery_evidence)
+        matches_term = term_matcher.contains if term_matcher else None
         term_prefixes = frozenset(word[:end] for word in new_terms for end in range(1, len(word) + 1))
+        dominated_terms = {
+            term for term in new_terms
+            if any(term[start:end] in new_terms
+                   and support.get(term[start:end], 0) > support.get(term, 0)
+                   for start in range(len(term)) for end in range(start + 1, len(term) + 1)
+                   if end - start < len(term))
+        }
         blocked_pattern = re.compile(_alternation(blocked_words).pattern, re.IGNORECASE | re.ASCII) if blocked_words else None
-        protected_words = frozenset(protected_words)
+        protected_words = frozenset(word_key(word) for word in protected_words)
         hits = 0
 
         def reprocess(text, words, protected):
             if not matches_term(text):
                 return False, words
+            if self._segmenter is not None:
+                return True, _apply_discovered_spans(text, words, term_matcher, blocked_pattern,
+                                                     protected_words, protected, priorities,
+                                                     allow_latin_fragments=self._allow_latin_fragments)
             return True, _greedy_merge(words, new_terms, max_len,
                                        blocked_pattern=blocked_pattern,
                                        protected_words=protected_words,
                                        protected_token_indices=protected,
                                        token_spans=_align_token_spans(text, words),
-                                       term_prefixes=term_prefixes)
+                                       term_prefixes=term_prefixes,
+                                       term_support=support,
+                                       dominated_terms=dominated_terms)
 
         cached = lru_cache(maxsize=16384)(reprocess)
         senders = senders_per_text if senders_per_text is not None else repeat("")
@@ -550,9 +626,101 @@ class WordMiner:
             word_samples=word_samples,
             regex_hits=hits,
             scanned_messages=len(texts),
+            replay_priorities=priorities,
             word_forms=dict(word_forms),
             word_labels=word_labels(word_forms, getattr(self._segmenter, 'preferred_words', ())),
         )
+
+
+def _term_priorities(new_terms, support, evidence):
+    # Length and cohesion keep frequent fragments from eclipsing better
+    # supported full forms. Frequency still regularizes weak extensions.
+    priorities = {
+        word: math.log2(max(1, support.get(word, 0))) + len(word)
+              + evidence.get(word, {}).get('minPMI', 0) / 2
+        for word in new_terms
+    }
+    for word in sorted(new_terms, key=len):
+        if word[-1] in GRAMMATICAL_SUFFIXES and word[:-1] in new_terms:
+            priorities[word] = min(priorities[word], priorities[word[:-1]] - 1)
+    return priorities
+
+
+def counted_word_resolver(mining, blocked_words, protected_words, *, allow_latin_fragments=False):
+    """Replay final word assignments using the same corpus vocabulary as counting."""
+    priorities = dict(mining.replay_priorities)
+    matcher = PhraseMatcher(priorities)
+    blocked = re.compile(_alternation(blocked_words).pattern, re.IGNORECASE | re.ASCII) if blocked_words else None
+    protected = frozenset(map(word_key, protected_words))
+
+    def resolve(text, words, protected_indices, base_words):
+        if matcher.contains(text):
+            positions = _discovered_positions(text, words, matcher, blocked, protected, protected_indices, priorities,
+                                              allow_latin_fragments=allow_latin_fragments)
+            if positions is not None:
+                return sorted(positions.items())
+        # Anchor retained tokens against the full base sequence so a stopword
+        # that contains the queried spelling cannot steal its highlight.
+        retained = set(words)
+        return [(span[0], word) for word, span in zip(base_words, _align_token_spans(text, base_words))
+                if span is not None and word in retained]
+
+    return resolve
+
+
+def _apply_discovered_spans(text, words, matcher, blocked_pattern, protected_words,
+                            protected_indices, priorities, *, allow_latin_fragments=False):
+    replacements = _discovered_positions(text, words, matcher, blocked_pattern, protected_words,
+                                         protected_indices, priorities, allow_latin_fragments=allow_latin_fragments)
+    return words if replacements is None else [replacements[start] for start in sorted(replacements)]
+
+
+def _discovered_positions(text, words, matcher, blocked_pattern, protected_words,
+                          protected_indices, priorities, *, allow_latin_fragments=False):
+    """Apply discovered terms even when the base tokenizer cuts through a token."""
+
+    token_spans = _align_token_spans(text, words)
+    if any(span is None for span in token_spans):
+        return None
+
+    starts = [span[0] for span in token_spans]
+    ends = [span[1] for span in token_spans]
+    protected = set(protected_indices)
+    if protected_words:
+        protected.update(index for index, word in enumerate(words) if word_key(word) in protected_words)
+    candidates = sorted(matcher.spans(text),
+                        key=lambda hit: (-priorities[hit[0]], -(hit[2] - hit[1]), hit[1], hit[0]))
+    occupied = bytearray(len(text))
+    replacements = {}
+    for word, start, end in candidates:
+        if not allow_latin_fragments and (_cuts_latin_word(text, start) or _cuts_latin_word(text, end)):
+            continue
+        if any(occupied[start:end]):
+            continue
+        if blocked_pattern and blocked_pattern.search(word):
+            continue
+        first, stop = bisect_right(ends, start), bisect_left(starts, end)
+        if first >= stop or any(index in protected for index in range(first, stop)):
+            continue
+        # Priority order is independent of text order. Either side of an
+        # accepted span can still contain another independent occurrence.
+        occupied[start:end] = b'\x01' * (end - start)
+        replacements[start] = word
+
+    if not replacements:
+        return None
+
+    for start, end in token_spans:
+        while start < end:
+            if occupied[start]:
+                start += 1
+                continue
+            stop = occupied.find(b'\x01', start, end)
+            if stop == -1:
+                stop = end
+            replacements[start] = text[start:stop]
+            start = stop
+    return replacements
 
 
 def _alternation(terms: Iterable[str]) -> re.Pattern:
@@ -600,7 +768,9 @@ def _bounded_tokens(text: str, words: Sequence[str]) -> List[str]:
 def _greedy_merge(words: Sequence[str], new_terms: Set[str], max_len: int, *,
                   blocked_pattern=None, protected_words=frozenset(), protected_token_indices=(),
                   token_spans: Optional[Sequence[Optional[Tuple[int, int]]]] = None,
-                  term_prefixes: Optional[Set[str]] = None) -> List[str]:
+                  term_prefixes: Optional[Set[str]] = None,
+                  term_support: Optional[Mapping[str, int]] = None,
+                  dominated_terms: Optional[Set[str]] = None) -> List[str]:
     """在 token 序列上做贪心最长匹配合并。"""
 
     merged: List[str] = []
@@ -608,6 +778,9 @@ def _greedy_merge(words: Sequence[str], new_terms: Set[str], max_len: int, *,
     total = len(words)
     protected_token_indices = frozenset(protected_token_indices)
     protected_words = frozenset(word_key(word) for word in protected_words)
+    term_support = term_support or {}
+    if dominated_terms is None:
+        dominated_terms = set()
     if term_prefixes is None:
         term_prefixes = frozenset(word[:end] for word in new_terms for end in range(1, len(word) + 1))
     # 每个起点能连续使用多少个 token，只算一次。逐候选切片检查会把热路径变成 O(n*k²)。
@@ -637,9 +810,12 @@ def _greedy_merge(words: Sequence[str], new_terms: Set[str], max_len: int, *,
             candidate += words[index]
             if len(candidate) > max_len or candidate not in term_prefixes:
                 break
-            if candidate in new_terms:
+            if candidate in new_terms and candidate not in dominated_terms:
                 if blocked_pattern is None or blocked_pattern.search(candidate) is None:
-                    best, best_size = candidate, offset + 1
+                    current_support = term_support.get(candidate, 0)
+                    best_support = term_support.get(best, 0) if best is not None else -1
+                    if current_support > best_support or current_support == best_support and offset + 1 > best_size:
+                        best, best_size = candidate, offset + 1
         if best is not None:
             merged.append(best)
             i += best_size

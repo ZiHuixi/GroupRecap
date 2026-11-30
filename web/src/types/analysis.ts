@@ -130,6 +130,7 @@ export interface AnalysisExport {
 export interface AnalysisSummary {
   analysisId: string
   group: Analysis['group']
+  privacy?: Privacy
   createdAt: string
   bytes: number
   exists: boolean

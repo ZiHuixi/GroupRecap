@@ -79,3 +79,17 @@ def test_empty_selected_window_cannot_reintroduce_outside_members(tmp_path):
     assert snapshot["group"]["scopeMessages"] == snapshot["group"]["analyzedMessages"] == 0
     assert snapshot["group"]["selectedDays"] == 3
     assert not reader(snapshot)["outputs"]["msg.count::main"]["rows"]
+
+
+def test_system_sender_is_not_a_zero_message_member(tmp_path):
+    notice = message(2, "0", "2026-02-01T13:00:00", system=True)
+    notice["sender"] = {"uin": "0", "name": "系统信息"}
+    anonymous = message(3, "0", "2026-02-01T14:00:00")
+    anonymous["sender"] = {"uin": None, "uid": None}
+    anonymous["content"]["elements"] = []
+    session = session_for(tmp_path, [message(1, "10001", "2026-02-01T12:00:00"), notice, anonymous],
+                          {"filters": {"drop_system": False}})
+    assert {row["pid"] for row in session.roster()} == {"10001"}
+    filtered = session.preprocessing.messages({}, {})
+    assert filtered.stats.dropped_system == 2
+    assert all(session.preprocessing.identity.key_of(row.sender) != "unknown" for row in filtered.kept)

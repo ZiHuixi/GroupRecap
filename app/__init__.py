@@ -1,4 +1,4 @@
 # -*- coding: utf-8 -*-
-"""GroupReport 的应用包。"""
+"""GroupRecap 的应用包。"""
 
-__version__ = "2.0.0"
+__version__ = "1.0.0-rc.1"

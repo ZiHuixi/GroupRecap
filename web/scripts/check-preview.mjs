@@ -11,10 +11,10 @@ const scene={theme:'standard',scope:'person',member:'a',mode:'default',viewport:
  id:'story',index:0,no:'01',tier:'full',motion:{name:'cut',css:'none',params:{}},sectionIndex:0,group:'',groupBoundary:'cut',background:null,
  modules:[{module:'rank',name:'真实数据',source:'msg.count::main',prim:'rank',tier:'full',payload,inputs:{other:payload},slot:'body',slotIndex:0,
  options:{title:'</script><script>unsafe()</script>'},ops:{},outline:{slot:'rows',count:1,rows:[{key:'a',label:'A'}]}}]}]}
-let documents=0
+const documents=[]
 const originalFetch=globalThis.fetch
-globalThis.fetch=async(path)=>{
- if(path.endsWith('/html')){documents++;return new Response('<html><body><script>window.__REPORT_DATA__ = {};</script><script>\nwindow.__REPORT_LAYOUT__ = {};\n</script></body></html>')}
+globalThis.fetch=async(path,options)=>{
+ if(path.endsWith('/html')){documents.push(JSON.parse(options.body));return new Response('<html><body><script>window.__REPORT_DATA__ = {};</script><script>\nwindow.__REPORT_LAYOUT__ = {};\n</script></body></html>')}
  return Response.json(scene)
 }
 try{
@@ -31,8 +31,15 @@ try{
   assert.deepEqual(JSON.parse(JSON.stringify(window.__REPORT_LAYOUT__)),layout)
   assert.deepEqual(JSON.parse(JSON.stringify(window.__REPORT_DATA__.personalLayout)),layout)
  }
- assert.equal(documents,1,'Plan changes must reuse the theme document')
- console.log('Preview checks passed: facts/inputs/scope survive transport, safe inline data, reused documents')
+ assert.equal(documents.length,1,'Repeated previews of the same plan must reuse the document')
+ const plan={theme:'standard',mode:'custom',items:[]}
+ await api.previewHtml('report',plan,'standard',undefined,context,layout)
+ assert.equal(documents.length,2,'A different plan needs its own media selection')
+ assert.deepEqual(documents[1].plan,plan)
+ api.clearPreviewDocuments()
+ await api.previewHtml('report',plan,'standard',undefined,context,layout)
+ assert.equal(documents.length,3,'Updating media must fetch a fresh document for the same plan')
+ console.log('Preview checks passed: safe inline data, plan-based media and document invalidation')
 }finally{globalThis.fetch=originalFetch}
 
 const {previewDocument}=await import(url(compile('../src/lib/preview-frame.ts')))

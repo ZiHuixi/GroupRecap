@@ -61,6 +61,8 @@ def _behavior_context(analysis, outputs, members):
         'people': [{'key': row['key'], 'name': members[row['key']]['name'], 'type': row.get('type', '')}
                    for row in cohort],
     }
+    if 'longMessageChars' in measure['facts']:
+        spec['context']['longMessageChars'] = measure['facts']['longMessageChars']
 
 
 def _repeat_examples(analysis, outputs, members):

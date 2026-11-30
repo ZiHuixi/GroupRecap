@@ -159,7 +159,7 @@ def test_member_adjacency_streams_to_paged_artifact_without_message_random_acces
     relations = SimpleNamespace(received={}, mentioned={})
     messages = [SimpleNamespace(sender='p' if index % 3 else None,
         timestamp_ms=1700000000000 + index * 1300, hour=index % 24,
-        char_count=3, image_count=0, sticker_count=0, face_count=0,
+        text="abc", char_count=3, image_count=0, sticker_count=0, face_count=0,
         market_face_count=0, reply_to=None, mentions=(), has_link=False,
         kind='text') for index in range(8000)]
     expected = MemberDataset.build(messages, identity, relations)

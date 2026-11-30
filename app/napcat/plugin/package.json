@@ -1,6 +1,6 @@
 {
   "name": "napcat-plugin-groupreport",
-  "plugin": "GroupReport 历史记录连接",
+  "plugin": "GroupRecap 历史记录连接",
   "version": "1.0.0",
   "main": "index.mjs",
   "type": "module",

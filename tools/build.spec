@@ -10,7 +10,7 @@ a = Analysis(
     ['{{REPO_ROOT}}/tools/entry.py'],
     pathex=['{{REPO_ROOT}}'],
     binaries=[],
-    datas=[('{{REPO_ROOT}}/app/measure/toolkit/resources/baidu_stopwords.txt', 'app/measure/toolkit/resources'), ('{{JIEBA_FAST_DIR}}/dict.txt', 'jieba_fast'), ('{{REPO_ROOT}}/app/deliver/ai_data', 'app/deliver/ai_data')],
+    datas=[('{{REPO_ROOT}}/app/deliver/ai_data', 'app/deliver/ai_data'), ('{{REPO_ROOT}}/app/napcat/plugin', 'app/napcat/plugin'), ('{{REPO_ROOT}}/app/napcat/NAPCAT-LICENSE', 'app/napcat'), ('{{REPO_ROOT}}/app/ingest/data', 'app/ingest/data'), ('{{REPO_ROOT}}/app/measure/toolkit/resources/baidu_stopwords.txt', 'app/measure/toolkit/resources'), ('{{JIEBA_FAST_DIR}}/dict.txt', 'jieba_fast')],
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
@@ -26,7 +26,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name='GroupReport',
+    name='GroupRecap',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -37,6 +37,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon=['{{REPO_ROOT}}/app/branding/grouprecap.ico'],
 )
 coll = COLLECT(
     exe,
@@ -45,5 +46,5 @@ coll = COLLECT(
     strip=False,
     upx=False,
     upx_exclude=[],
-    name='GroupReport',
+    name='GroupRecap',
 )

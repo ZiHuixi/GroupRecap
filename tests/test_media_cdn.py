@@ -2,6 +2,7 @@
 from hashlib import md5
 from io import BytesIO
 import threading
+from types import SimpleNamespace
 
 import httpx
 from PIL import Image
@@ -37,7 +38,8 @@ def test_group_cdn_recovers_exact_animated_original_after_native_failure(tmp_pat
     remote = cdn.Client(transport=httpx.MockTransport(handle))
     monkeypatch.setattr(cdn, "Client", lambda: remote)
     monkeypatch.setattr(store, "connection", lambda paths: qce.settings(dict(autoLocate=False)))
-    monkeypatch.setattr(qce, "references", lambda *args: {key: [REF]})
+    export = SimpleNamespace(meta=SimpleNamespace(raw={"importFormat": "qce"}),
+                             messages=SimpleNamespace(media=lambda keys, *, kind: {key: [REF]}))
     class Offline:
         available = False
         def __init__(self, url):
@@ -49,7 +51,7 @@ def test_group_cdn_recovers_exact_animated_original_after_native_failure(tmp_pat
     monkeypatch.setattr(qce, "Bridge", Offline)
     paths = _build(tmp_path, True).ensure()
     snapshot = dict(analysisId="cdn-test", provenance={})
-    result = store.fetch(paths, snapshot, dict(options={}, selected=[key]), tmp_path, Job("cdn"))
+    result = store.fetch(paths, snapshot, dict(options={}, selected=[key]), export, Job("cdn"))
     assert result == dict(ready=1, requested=1)
     asset = store.state(paths, "cdn-test")["assets"][key]
     assert asset["evidence"] == "qq-cdn-md5" and asset["animated"]

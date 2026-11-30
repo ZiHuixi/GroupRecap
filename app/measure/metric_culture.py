@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from collections.abc import Mapping
 from .datasets.frozen import freeze
 from .toolkit.matching import PhraseMatcher
+from .toolkit.shortmeme import NUMERIC_RE
 
 
 def _report_evidence(value):
@@ -28,15 +29,34 @@ def _usage_dimensions(row):
     }
 
 
+def _numeric_matches(text, allowed, examples):
+    found = set()
+    for match in NUMERIC_RE.finditer(text):
+        number = match.group()
+        if number not in allowed or number in found:
+            continue
+        found.add(number)
+        samples = examples[number]
+        if len(samples) < 3:
+            # Keep the complete match visible even beyond the usual prefix.
+            end = max(400, match.end())
+            start = min(end - 400, match.start())
+            sample = text[start:end]
+            if sample not in samples:
+                samples.append(sample)
+    return found
+
+
 def candidate_use(dataset):
     # The miners have already applied support and ownership gates. A diagnostic
     # classification must not silently remove otherwise qualified expressions.
     rows = [_report_evidence(row) for row in dataset.candidates]
     shown = rows
     authoritative = getattr(dataset, "usage", {}) or {}
-    fallback_phrases = [row["text"] for row in rows
-                        if dataset.mode == "numeric" or row["text"] not in authoritative]
-    matcher = PhraseMatcher(fallback_phrases)
+    allowed = {row["text"] for row in rows}
+    numeric = dataset.mode == "numeric"
+    fallback_phrases = allowed if numeric else allowed.difference(authoritative)
+    matcher = None if numeric else PhraseMatcher(fallback_phrases)
     hits = defaultdict(Counter)
     distinct = defaultdict(set)
     examples = defaultdict(list)
@@ -45,22 +65,21 @@ def candidate_use(dataset):
             if pid and count:
                 hits[pid][phrase] = count
                 distinct[pid].add(phrase)
-    for pid, ts, length, text, images in (dataset.rows if fallback_phrases else ()):
+    for pid, _ts, _length, text, _images in (dataset.rows if fallback_phrases else ()):
         if pid and text:
-            found = matcher.matches(text)
+            found = _numeric_matches(text, allowed, examples) if numeric else matcher.matches(text)
             # dict_keys is not a set: set subtraction may walk every known
             # phrase for every message. Probe only the actual matches.
             unmatched = {phrase for phrase in found if phrase not in authoritative}
             hits[pid].update(unmatched)
             distinct[pid].update(unmatched)
-            if dataset.mode == "numeric":
-                for phrase in found:
-                    if len(examples[phrase]) < 3 and text[:400] not in examples[phrase]:
-                        examples[phrase].append(text[:400])
-    allowed = {row["text"] for row in shown}
     best, personal_top = {}, {}
+    senders_by_phrase = defaultdict(list)
     for pid, counts in hits.items():
         valid = [(text, n) for text, n in counts.items() if text in allowed]
+        if dataset.mode == "meme":
+            for text, count in valid:
+                senders_by_phrase[text].append(dict(pid=pid, count=count))
         if valid:
             best[pid] = min(valid, key=lambda row: (-row[1], row[0]))
             personal_top[pid] = [dict(text=text, count=n) for text, n in sorted(valid, key=lambda row: (-row[1], row[0]))[:8]]
@@ -79,6 +98,10 @@ def candidate_use(dataset):
             best=best,
             personal_top=personal_top,
             personal_totals=personal_totals,
+            sender_samples={
+                text: sorted(senders, key=lambda sender: (-sender["count"], sender["pid"]))[:6]
+                for text, senders in senders_by_phrase.items()
+            },
             examples=examples,
         )
     )

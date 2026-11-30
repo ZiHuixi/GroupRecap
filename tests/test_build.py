@@ -31,6 +31,13 @@ def test_default_build_has_a_console():
     assert "--windowed" not in args
 
 
+def test_build_embeds_grouprecap_icon():
+    args = _flags(windowed=False)
+    icon_index = args.index("--icon")
+    assert Path(args[icon_index + 1]).name == "grouprecap.ico"
+    assert Path(args[icon_index + 1]).is_file()
+
+
 def test_windowed_build_is_opt_in():
     """--windowed 只在显式要求时出现。"""
 
@@ -62,10 +69,10 @@ def test_build_cli_defaults_to_console(tmp_path, monkeypatch):
     (tmp_path / "LICENSE").touch()
     docs = tmp_path / "docs"
     docs.mkdir()
-    for name in ("NAPCAT_USAGE.md", "NAPCAT_INTEGRATION.md", "CORPUS-OPERATIONS.md"):
+    for name in ("NAPCAT_USAGE.md", "CORPUS-OPERATIONS.md"):
         (docs / name).touch()
     dist = tmp_path / "dist"
-    binary = dist / "GroupReport" / "GroupReport.exe"
+    binary = dist / "GroupRecap" / "GroupRecap.exe"
     binary.parent.mkdir(parents=True)
     binary.touch()
     monkeypatch.setattr(build, "ROOT", tmp_path)
@@ -85,9 +92,9 @@ def test_zip_excludes_used_deployment_data(tmp_path, monkeypatch):
     (root / 'data' / 'napcat').mkdir(parents=True)
     (root / 'data' / 'napcat' / 'connection.json').write_text('synthetic secret')
     (root / 'data' / 'history.json').write_text('synthetic private messages')
-    (root / 'GroupReport.exe').write_bytes(b'synthetic executable')
+    (root / 'GroupRecap.exe').write_bytes(b'synthetic executable')
     (root / 'napcat-runtime').mkdir()
     (root / 'napcat-runtime' / 'distribution.json').write_text('{}')
     with zipfile.ZipFile(build.make_zip('test')) as archive:
         names = archive.namelist()
-        assert names == ['GroupReport/GroupReport.exe', 'GroupReport/napcat-runtime/distribution.json']
+        assert names == ['GroupRecap/GroupRecap.exe', 'GroupRecap/napcat-runtime/distribution.json']

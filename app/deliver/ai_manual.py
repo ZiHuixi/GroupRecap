@@ -19,7 +19,7 @@ def prompt(package, index):
             task['contentEvidence'] = [*task.get('contentEvidence', []), {'attachedImages': files,
                 'boundary': 'file 是附件路径，position 是本槽位原图表序号，count 是该图次数。缺图保留序号缺口，不可根据文件排列猜最常用。请实际打开或查看上传图片后再使用画面；文件名不证明画面，画面不证明发送意图。'}]
     messages = request_messages(tasks)
-    return (f"# GroupReport 手动文案任务 · 第 {index+1}/{len(package['batches'])} 批\n\n"
+    return (f"# GroupRecap 手动文案任务 · 第 {index+1}/{len(package['batches'])} 批\n\n"
             "请完成下面的文案任务。若你是可读取文件的 Agent，可直接读取本文件及引用的 images 附件，"
             "把结果写到 manifest.json 对应的 results 文件；若使用网页 AI，粘贴本提示词，必要时随同上传引用图片。"
             "没有看到实际附件就只用统计、文本素材或已有画面描述。\n\n"
@@ -48,7 +48,7 @@ def archive(package, paths):
                     'batches': [{'index': i+1, 'prompt': f'prompts/{i+1:04}.md', 'result': f'results/{i+1:04}.json', 'slots': len(batch)}
                                 for i, batch in enumerate(package['batches'])]}
         output.writestr('manifest.json', json.dumps(manifest, ensure_ascii=False, indent=2))
-        output.writestr('README.md', '# GroupReport 手动生成包\n\n打开 manifest.json，按批次读取 prompts。图片相对压缩包根目录定位。\n'
+        output.writestr('README.md', '# GroupRecap 手动生成包\n\n打开 manifest.json，按批次读取 prompts。图片相对压缩包根目录定位。\n'
                         '每批独立生成，按提示词原样保留 packageId 和 id，把结果写到对应 results 文件；不要把一批的成员事实挪到另一批。\n'
                         '网页 AI 用户可逐批粘贴提示词，另上传该批引用的 images 文件。复制文字本身不会附带图片。\n'
                         '回到同一份 Recap 的 AI 文案工作台，粘贴 JSON 或多选导入结果文件，再检查并采用。\n'

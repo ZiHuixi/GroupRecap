@@ -2,6 +2,8 @@
 
 from ..item import ItemDecl, OutputDecl
 
+WORD_CLOUD_LATIN_BOUNDARIES_REVISION = 5
+
 ITEMS = (
     ItemDecl(
         id="word.density",
@@ -73,7 +75,7 @@ ITEMS = (
         id="word.cloud",
         name="关键词云",
         desc="全群最常出现的词",
-        computeRevision=3,
+        computeRevision=WORD_CLOUD_LATIN_BOUNDARIES_REVISION,
         domain="word",
         grade="一档",
         cost="分词前置 8.4s",

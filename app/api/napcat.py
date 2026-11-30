@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import json
+import sqlite3
 import time
 from datetime import datetime
 
@@ -10,15 +11,19 @@ from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from .system import _require_local_origin
-from ..napcat.history import History, date_range, TZ
+from ..napcat.history import History, HistoryNotFound, date_range, TZ
 from ..napcat.client import ConnectionError
 from ..infra import analysis_store
+from ..infra.storage import bytes_at, corpus_storage
 from ..napcat.runtime import atomic_json, error_message
 from ..corpus import Corpus
-from ..corpus.store import corpus_path
+from ..corpus.archive_cleanup import delete_unreferenced, unreferenced
+from ..corpus.store import corpus_db_bytes, corpus_path
 from ..corpus.snapshot import open_export,SELECT_MESSAGE
+from ..infra.log import get
 
 router = APIRouter(prefix='/api/napcat')
+_LOG = get('napcat')
 
 
 def local(request):
@@ -36,6 +41,7 @@ def prepare(request: Request, body: dict = Body(...)):
     try:
         runtime = local(request)
         runtime.prepare(body.get('source', ''), body.get('qq', ''))
+        _LOG.info('QQ 连接 · 运行环境已准备')
         return runtime.status()
     except (ValueError, OSError) as error:
         logging.getLogger(__name__).exception('NapCat runtime preparation failed')
@@ -97,7 +103,46 @@ def groups(request: Request, cached: bool = False):
 @router.get('/tasks')
 def tasks(request: Request):
     local(request)
-    return [_analysis_states(request, row) for row in request.app.state.napcat_tasks.list()]
+    manager = request.app.state.napcat_tasks
+    with manager.lock:
+        rows = [_analysis_states(request, row) for row in manager.list()]
+    sizes = {ident: corpus_db_bytes(manager.root, ident)
+             for ident in dict.fromkeys(row['spec']['corpusId'] for row in rows)}
+    for row in rows:
+        row['corpusDbBytes'] = sizes[row['spec']['corpusId']]
+    return rows
+
+
+@router.get('/corpora/unreferenced')
+def unreferenced_corpora(request: Request):
+    runtime = local(request)
+    return unreferenced(runtime.root.parent)
+
+
+@router.delete('/corpora/{corpus_id}')
+def delete_unreferenced_corpus(request: Request, corpus_id: str):
+    local(request)
+    manager = request.app.state.napcat_tasks
+    with manager.lock:
+        if manager.thread and manager.thread.is_alive():
+            raise HTTPException(409, '请先暂停聊天获取，再清理本机归档')
+        if not manager.lease.acquire():
+            raise HTTPException(409, '另一个程序正在使用聊天归档')
+        try:
+            try:
+                result = delete_unreferenced(manager.root.parent, corpus_id,
+                                             capture_lease=manager.lease)
+            except ValueError as error:
+                raise HTTPException(400, str(error)) from None
+            except RuntimeError as error:
+                raise HTTPException(409, str(error)) from None
+            except OSError:
+                raise HTTPException(500, '无法移除聊天归档文件，请关闭其他程序后重试') from None
+        finally:
+            manager.lease.release()
+    if result is None:
+        raise HTTPException(404, '找不到可清理的孤立归档')
+    return result
 
 
 def _analysis_states(request, state):
@@ -115,14 +160,24 @@ def _analysis_states(request, state):
                 continue
         state['analyses'] = list(reversed(recovered))
         atomic_json(folder / 'analyses.json', state['analyses'])
+    analyses = []
     for row in state.get('analyses', []):
         job = request.app.state.analysis_supervisor.refresh(row['analysisId'])
+        path = analysis_store.analysis_path(request.app.state.paths.analyses, row['analysisId'])
         if job:
             row.update(job.snapshot())
-        elif analysis_store.analysis_path(request.app.state.paths.analyses, row['analysisId']).is_file():
+        elif path.is_file():
             row.update(done=True, stage='done', progress=1.0, message='分析已完成')
-        elif row.get('stage') not in ('error', 'cancelled'):
-            row.update(done=True, stage='interrupted', message='上次分析未完成，可使用已保存记录重新分析')
+        else:
+            continue
+        if row['stage'] == 'done':
+            try:
+                row['bytes'] = path.stat().st_size
+            except FileNotFoundError:
+                continue
+        analyses.append(row)
+    if 'analyses' in state:
+        state['analyses'] = analyses
     return state
 
 
@@ -137,6 +192,9 @@ def create_task(request: Request, body: dict = Body(...)):
             raise ValueError('请先在 QQ 窗口登录或完成验证')
         start, end = date_range(body.get('start', ''), body.get('end', ''))
         refresh = body.get('refresh') is True
+        prefetch_media = body.get('prefetchMedia', True)
+        if type(prefetch_media) is not bool:
+            raise ValueError('报告素材预取选项无效')
         with manager.lock:
             if not refresh:
                 for saved in manager.list():
@@ -148,7 +206,8 @@ def create_task(request: Request, body: dict = Body(...)):
             if manager.thread and manager.thread.is_alive():
                 raise ValueError('当前已有获取任务，请先暂停或等待完成')
             job_id = History.create(runtime.root, account, body.get('group', ''), body.get('name', ''),
-                                    body.get('start', ''), body.get('end', ''), refresh=refresh)
+                                    body.get('start', ''), body.get('end', ''), refresh=refresh,
+                                    prefetch_media=prefetch_media)
             return manager.start(job_id)
     except (ValueError, KeyError) as error:
         raise HTTPException(400, str(error) if isinstance(error, ValueError) else '请先登录 QQ') from None
@@ -157,10 +216,48 @@ def create_task(request: Request, body: dict = Body(...)):
 @router.get('/tasks/{job_id}')
 def task(request: Request, job_id: str):
     local(request)
+    manager = request.app.state.napcat_tasks
     try:
-        return _analysis_states(request, request.app.state.napcat_tasks.get(job_id))
+        with manager.lock:
+            state = _analysis_states(request, manager.get(job_id))
     except ValueError as error:
         raise HTTPException(404, str(error)) from None
+    state['corpusDbBytes'] = corpus_db_bytes(manager.root, state['spec']['corpusId'])
+    return state
+
+
+@router.get('/tasks/{job_id}/storage')
+def task_storage(request: Request, job_id: str):
+    local(request)
+    manager = request.app.state.napcat_tasks
+    try:
+        with manager.lock:
+            saved = manager.get(job_id)
+        root = request.app.state.paths.root.resolve()
+        archive = corpus_path(manager.root, saved['spec']['corpusId']).parent
+        rows = corpus_storage(root, archive)
+        size = bytes_at(root, manager.root / 'tasks' / job_id)
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from None
+    except OSError:
+        raise HTTPException(500, '无法读取聊天任务的磁盘占用') from None
+    if size:
+        rows.append(dict(key='task', label='获取任务文件', bytes=size, shared=False))
+    return dict(rows=rows)
+
+
+@router.delete('/tasks/{job_id}')
+def delete_task(request: Request, job_id: str):
+    local(request)
+    try:
+        result = request.app.state.napcat_tasks.delete(job_id)
+    except HistoryNotFound as error:
+        raise HTTPException(404, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from None
+    except (OSError, sqlite3.Error):
+        raise HTTPException(500, '无法删除聊天记录，请检查数据目录后重试') from None
+    return result
 
 
 @router.post('/tasks/{job_id}/resume')
@@ -204,6 +301,7 @@ def download(request: Request, job_id: str):
         import zstandard
         from ..corpus.codec import dumps
         compressor = zstandard.ZstdCompressor(level=3).compressobj()
+        _LOG.info('聊天记录下载 %s · 开始 · %d 条', job_id[:8], state['messages'])
         # StreamingResponse can resume each sequential chunk on a different worker thread.
         with Corpus(corpus_path(root,reference['corpusId']),readonly=True,check_same_thread=False) as corpus:
             corpus.db.execute('BEGIN')
@@ -226,6 +324,7 @@ def download(request: Request, job_id: str):
                 if block:
                     yield block
             yield compressor.flush()
+        _LOG.info('聊天记录下载 %s · 已完成', job_id[:8])
     return StreamingResponse(stream(),media_type='application/zstd',
         headers={'Content-Disposition':'attachment; filename="napcat-history.jsonl.zst"'})
 

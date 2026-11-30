@@ -14,13 +14,14 @@ def main():
     output = ROOT / 'tools/out/recap-polish'
     output.mkdir(parents=True, exist_ok=True)
     styles = '\n'.join((theme / f).read_text(encoding='utf8') for f in
-                       ['style.css', 'personal.css', 'recap.css', 'recap-scenes.css', 'personal-recap.css'])
+                       ['../_shared/reader.css', 'style.css', 'personal.css', 'recap.css',
+                        'recap-scenes.css', 'personal-recap.css'])
     scripts = '\n'.join((ROOT / f).read_text(encoding='utf8') for f in
                         ['templates/_shared/util.js', 'templates/standard/personal-recap.js',
                          'templates/standard/personal.js', 'templates/standard/recap.js'])
     with tempfile.TemporaryDirectory(prefix='recap-polish-') as directory, sync_playwright() as pw:
         target = Path(directory) / 'test.html'
-        target.write_text('<html><head><meta charset="utf-8"><style>' + styles +
+        target.write_text('<html data-report-reader><head><meta charset="utf-8"><style>' + styles +
                           '</style></head><body><main id="deck"></main><script>' + scripts + '</script></body></html>', encoding='utf8')
         browser = browser_open(pw, '')
         page = browser.new_page(viewport={'width': 390, 'height': 844}, reduced_motion='reduce')
@@ -64,9 +65,9 @@ def main():
         assert page.locator('.rc-month-nav').evaluate("el=>getComputedStyle(el).borderTopWidth") == '0px'
         page.screenshot(path=str(output / 'calendar.png'))
         page.evaluate('''() => {
-          const d=document.createElement('dialog');d.append(QQ_RECAP.mbtiLegend('INFJ'));document.body.append(d);d.showModal();
+          const d=document.createElement('dialog');d.append(QQ_RECAP.mbtiLegend('INFJ', 32));document.body.append(d);d.showModal();
         }''')
-        for phrase in ['外向 Extraversion', '直觉 Intuition', '情感 Feeling', '判断 Judging', '较高为 S', '不测量真实人格']:
+        for phrase in ['E Engages', 'N Narrative', 'F Faces', 'J Joins', '正文至少 32 字', '只描述这段群聊']:
             expect(page.locator('dialog[open]')).to_contain_text(phrase)
         page.locator('dialog[open]').evaluate('el=>el.remove()')
         page.evaluate('''() => {
@@ -92,7 +93,7 @@ def main():
         page.evaluate('''() => {
           fixture.privacy.hide=[];fixture.reader={};
           fixture.reader.outputs={
-            'play.mbti::main':{rows:{a:{type:'INFJ'}}},
+            'play.mbti::main':{rows:{a:{type:'INFJ'}},context:{longMessageChars:32}},
             'pack.top::personal':{rows:{a:{top:[{md5:'wide'}]}}}
           };
           fixture.media.personal.a=[{md5:'wide'}];
@@ -108,8 +109,8 @@ def main():
         bounds = sticker.bounding_box()
         # Rotation changes the bounding box; CSS intrinsic sizing remains 4:1.
         assert sticker.evaluate('el=>Math.abs(parseFloat(getComputedStyle(el).width)/parseFloat(getComputedStyle(el).height)-4)<.05')
-        page.get_by_role('button', name='读懂 INFJ ↗', exact=True).click()
-        expect(page.locator('dialog[open]')).to_contain_text('INFJ 是上述四个位置各取一个字母')
+        page.get_by_role('button', name='读懂 INFJ', exact=True).click()
+        expect(page.locator('dialog[open]')).to_contain_text('类型 INFJ 由四个维度各取一个字母组成')
         page.locator('dialog[open] button').click()
         page.screenshot(path=str(output / 'personal-closing.png'))
         for kind,payload in [('newcomers',{'value':3,'activePeople':2,'silentPeople':1,'messages':45,'unresolvedPeople':2}),('forward',{'value':18,'people':2,'containedMessages':200,'unexpanded':3})]:

@@ -70,6 +70,7 @@ METRICS = MappingProxyType(
                 "类型",
                 "群内中位数切分四轴；不足四位样本充分成员不分类",
                 ("floor", "long_chars", "edge_ratio"),
+                computeRevision=2,
             ),
             MetricDecl(
                 "cross.cohorts",
@@ -98,13 +99,14 @@ METRICS = MappingProxyType(
                 "次/段",
                 "所有合格表达候选的个人逐消息命中次数、最常用候选、本人使用种数及群级非互斥使用证据种数",
                 (),
-                computeRevision=4,
+                computeRevision=5,
             ),
             MetricDecl(
                 "culture.short", "short_meme_facts", "次/段", "短梗候选的个人逐消息命中次数", ()
             ),
             MetricDecl(
-                "culture.numeric", "numeric_facts", "次/段", "数字串候选的个人逐消息命中次数", ()
+                "culture.numeric", "numeric_facts", "次/段", "数字串候选的个人逐消息命中次数", (),
+                computeRevision=2,
             ),
             MetricDecl(
                 "repeat.summary", "repeat_facts", "次/段", "完整复读事件、首发段数与被跟随次数", ()
@@ -299,6 +301,7 @@ METRICS = MappingProxyType(
                 "次/比例",
                 "质量筛选后的挖掘词频，保留原始与去复读两种词表",
                 ("settings", "keep"),
+                computeRevision=2,
             ),
             MetricDecl(
                 "language.summary",

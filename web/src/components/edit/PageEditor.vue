@@ -249,10 +249,11 @@ const boxH = ref(0)
 
 const displayScale = computed(() => {
   if (!boxW.value || !boxH.value) return 1
-  return Math.max(0.35, Math.min(1, boxW.value / phoneW.value, boxH.value / phoneH.value))
+  return Math.min(1, boxW.value / phoneW.value, Math.max(0.35, boxH.value / phoneH.value))
 })
 
 const canvas = ref<HTMLElement | null>(null)
+const canvasArea = ref<HTMLElement | null>(null)
 
 function toFramePoint(clientX: number, clientY: number): { x: number; y: number } | null {
   const el = canvas.value
@@ -283,7 +284,7 @@ const LEAVE_GRACE_MS = 260
 const SEAM_PAD = 26
 /**
  * 拖动时，指针落在两屏之间的空隙里、离最近的缝多远以内才算「要插屏」。
- * 空隙本身约 48px（.pe-bleed 上下各 24px），取 48 刚好覆盖整段空隙。
+ * 拖动时两屏之间留出 48px，命中范围覆盖整段空隙。
  */
 const SEAM_REACH = 48
 /** 指针贴到画布上下边缘多近开始自动滚动。 */
@@ -767,8 +768,7 @@ let attachedDoc: Document | null = null
 function applySelection(doc: Document) {
   for (const scene of doc.querySelectorAll<HTMLElement>('[data-scene]')) {
     const active = !props.selectedScene || scene.dataset.scene === props.selectedScene
-    const wrapper = scene.parentElement?.classList.contains('pe-bleed') ? scene.parentElement : scene
-    wrapper.style.display = props.interactive || active ? '' : 'none'
+    scene.classList.toggle('pe-hidden', !props.interactive && !active)
     for (const node of scene.querySelectorAll<HTMLElement>('[data-slot], [data-mod]')) {
       const hollowSlot = node.hasAttribute('data-slot') && !node.querySelector('[data-mod]')
       const outerModule = node.hasAttribute('data-mod') && !node.parentElement?.closest('[data-mod]')
@@ -836,38 +836,30 @@ function onFrameLoad(side: Side) {
   runtimeKey=runtimeKeys[side]
   personalPlanKey=personalPlanKeys[side]
 
-  //: 屏与屏之间留出可见的空隙：拖放到缝里时才有个明确的目标
+  // Keep scenes in their original containers so the theme's sizing and navigation still apply.
   doc.getElementById('editor-preview-style')?.remove()
   const bleedStyle = doc.createElement('style')
   bleedStyle.id='editor-preview-style'
   bleedStyle.textContent = `
+    html.pe-interactive, html.pe-interactive body { overflow-x: clip !important; }
+    html:not(.pe-interactive, .pe-dragging) { overflow: hidden !important; }
     html, body { background: #e8eaed !important; }
-    .pe-bleed { position: relative; padding: 24px 0; }
-    .pe-bleed::before, .pe-bleed::after {
-      content: ""; position: absolute; left: 0; right: 0;
-      border-top: 1px dashed rgba(75, 85, 99, .65); pointer-events: none;
-    }
-    .pe-bleed::before { top: 0; }
-    .pe-bleed::after { bottom: 0; }
+    [data-scene].pe-hidden { display: none !important; }
     /* 拖动时把「能放的地方」铺出来：屏有描边、槽有底色，一眼看得见边界。
        用 CSS 做而不是逐个算坐标，代价是零。 */
-    html.pe-dragging [data-scene] { outline: 2px dashed rgba(37, 99, 235, .55); outline-offset: -2px; }
+    html.pe-dragging [data-scene]:not(.pe-hidden) {
+      margin-block: 24px 0;
+      outline: 2px dashed rgba(37, 99, 235, .55);
+      outline-offset: -2px;
+    }
+    html.pe-dragging [data-scene]:not(.pe-hidden) ~ [data-scene]:not(.pe-hidden) { margin-block-start: 48px; }
+    html.pe-dragging [data-scene]:not(.pe-hidden):not(:has(~ [data-scene]:not(.pe-hidden))) { margin-block-end: 24px; }
     html.pe-dragging [data-slot] { background: rgba(37, 99, 235, .10); }
     html.pe-dragging [data-mod] { cursor: grabbing; }
     .pe-selected { outline: 2px solid #6c8ac0 !important; outline-offset: -2px; }
     html:not(.pe-interactive) [data-mod] { cursor: pointer; }
-    html:not(.pe-dragging) .pe-bleed { padding: 0; }
-    html:not(.pe-dragging) .pe-bleed::before, html:not(.pe-dragging) .pe-bleed::after { display:none; }
   `
   doc.head?.append(bleedStyle)
-  Array.from(doc.querySelectorAll<HTMLElement>('[data-scene]')).forEach((scene) => {
-    if (scene.parentElement?.classList.contains('pe-bleed')) return
-    const wrapper = doc.createElement('div')
-    wrapper.className = 'pe-bleed'
-    scene.before(wrapper)
-    wrapper.append(scene)
-  })
-
   invalidateScenes()
   const rows = doc.querySelectorAll('[data-scene]')
   if (rows.length) rendered.value = true
@@ -984,7 +976,7 @@ let boxWatch: ResizeObserver | null = null
 
 onMounted(() => {
   void renderPreview()
-  const el = canvas.value?.parentElement
+  const el = canvasArea.value
   if (el) {
     boxWatch = new ResizeObserver(([entry]) => {
       if (!entry) return
@@ -1046,12 +1038,12 @@ watch(()=>props.interactive,()=>{
 
 <template>
   <section class="pe-stage" @mouseleave="onStageLeave">
-    <div class="pe-bar">
-      <span class="pe-bar-title">{{ interactive ? '报告试读' : '实时预览' }}</span>
+    <div v-if="!interactive || busy" class="pe-bar">
+      <span v-if="!interactive" class="pe-bar-title">实时预览</span>
       <span v-if="busy" class="pe-bar-busy" role="status">正在更新…</span>
     </div>
 
-    <div class="pe-canvas">
+    <div ref="canvasArea" class="pe-canvas">
       <!-- 手机框：iframe 与浮标层共处其中，于是两套坐标天然一致。
            整体等比缩到能放下为止（zoom 见样式），但内部永远按清单声明的页宽排版。
            两层 iframe 叠着：新内容先在背面画好，load 完再淡入，消掉重建那一下的白闪。 -->
@@ -1187,7 +1179,7 @@ watch(()=>props.interactive,()=>{
   position: relative;
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden auto;
   /* 手机框在量不下时居中；缩放下用 zoom 而不是 transform，
      因为 zoom 会连布局一起缩，浮标的 top/left 不必再换算一遍。 */
   display: flex;

@@ -1,21 +1,25 @@
-"""Explicit template requests for a few canvas-safe avatars, never general avatar mirroring."""
+"""Thumbnail downloads, local cache and canvas-safe report delivery."""
 from concurrent.futures import ThreadPoolExecutor
 import base64
 import io
+import os
 from collections import OrderedDict
+from pathlib import Path
 from threading import Lock
+import time
+import uuid
 
 import httpx
 from PIL import Image
 
 from ..declare.avatars import REMOTE_AVATAR
-from .assets import _encode_image
+from .assets import AVATAR_MAX_BYTES, _encode_image
 
 _cache = OrderedDict()
 _lock = Lock()
 
 
-def fetch_avatar(url):
+def fetch_avatar(url, client=None):
     """Read only the published QQ endpoint; redirects and oversized images are rejected."""
     if not REMOTE_AVATAR.fullmatch(url):
         return None
@@ -23,19 +27,21 @@ def fetch_avatar(url):
         if url in _cache:
             return _cache[url]
     try:
-        with httpx.stream('GET', url, timeout=4, follow_redirects=False) as response:
+        stream = client.stream if client is not None else httpx.stream
+        deadline = time.monotonic() + 8
+        with stream('GET', url, timeout=4, follow_redirects=False) as response:
             if response.status_code != 200:
                 return None
             raw = bytearray()
             for chunk in response.iter_bytes():
                 raw.extend(chunk)
-                if len(raw) > 1_000_000:
+                if len(raw) > 1_000_000 or time.monotonic() > deadline:
                     return None
         with Image.open(io.BytesIO(raw)) as image:
             if image.width * image.height > 4_000_000:
                 return None
         encoded = _encode_image(bytes(raw))
-        if encoded and len(encoded[0]) <= 16_384:
+        if encoded and len(encoded[0]) <= AVATAR_MAX_BYTES:
             result = 'data:image/webp;base64,' + base64.b64encode(encoded[0]).decode('ascii')
             with _lock:
                 _cache[url] = result
@@ -47,7 +53,52 @@ def fetch_avatar(url):
     return None
 
 
-def prepare(analysis, layout, manifest, avatars):
+class AvatarCache:
+    """The same account thumbnail serves captures, reports and later exports."""
+
+    def __init__(self, data_root):
+        self.root = Path(data_root) / 'cache' / 'avatars'
+
+    def _path(self, url):
+        if not REMOTE_AVATAR.fullmatch(url):
+            raise ValueError('Invalid avatar URL')
+        uin = url.split('nk=', 1)[1].split('&', 1)[0]
+        return self.root / (uin + '.webp')
+
+    def read(self, url):
+        try:
+            with self._path(url).open('rb') as file:
+                image = file.read(AVATAR_MAX_BYTES + 1)
+            if 12 < len(image) <= AVATAR_MAX_BYTES and image[:4] == b'RIFF' and image[8:12] == b'WEBP':
+                return 'data:image/webp;base64,' + base64.b64encode(image).decode('ascii')
+        except (OSError, ValueError):
+            pass
+        return None
+
+    def fetch(self, url, client):
+        return self.read(url) or self.download(url, client)
+
+    def download(self, url, client):
+        image = fetch_avatar(url, client)
+        if not image:
+            return None
+        target = self._path(url)
+        temp = target.with_suffix('.' + uuid.uuid4().hex + '.tmp')
+        try:
+            self.root.mkdir(parents=True, exist_ok=True)
+            temp.write_bytes(base64.b64decode(image.split(',', 1)[1]))
+            os.replace(temp, target)
+        except OSError:
+            pass  # A cache failure does not prevent exporting the available image.
+        finally:
+            try:
+                temp.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return image
+
+
+def prepare(analysis, layout, manifest, avatars, *, cache=None):
     """Select already-published ranked identities; privacy is checked before any request."""
     if {'avatar', 'uin'}.intersection(analysis.get('privacy', {}).get('hide', [])):
         return {}
@@ -65,7 +116,9 @@ def prepare(analysis, layout, manifest, avatars):
                 selected[pid] = url
     for request in manifest.get('rasterAvatars', []):
         if request.get('scope') == 'person':
-            if manifest.get('personalPlan') or layout.get('scope') == 'person':
+            if 'personal_entry' not in analysis.get('privacy', {}).get('hide', []) and (
+                manifest.get('personalPlan') or layout.get('scope') == 'person'
+            ):
                 for pid in roster:
                     select(pid)
             continue
@@ -88,8 +141,11 @@ def prepare(analysis, layout, manifest, avatars):
             select(row.get('key'))
     remote = [(pid, url) for pid, url in selected.items() if url.startswith('https:')]
     if remote:
-        with ThreadPoolExecutor(max_workers=min(12, len(remote))) as pool:
-            for (pid, _), value in zip(remote, pool.map(fetch_avatar, [url for _, url in remote])):
+        with httpx.Client() as client, ThreadPoolExecutor(max_workers=min(8, len(remote))) as pool:
+            def download(url):
+                return cache.fetch(url, client) if cache is not None else fetch_avatar(url, client)
+
+            for (pid, _), value in zip(remote, pool.map(download, [url for _, url in remote])):
                 if value:
                     selected[pid] = value
                 else:

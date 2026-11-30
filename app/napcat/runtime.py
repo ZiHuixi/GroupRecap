@@ -242,7 +242,7 @@ class Runtime:
                 module.write_bytes(source)
             manifest.setdefault('originalFiles', dict(manifest['files']))
             manifest['files']['napcat.mjs'] = sha256(module)
-            manifest['localExtension'] = 'Allow only the GroupReport adapter in this private runtime'
+            manifest['localExtension'] = 'Allow only the GroupRecap adapter in this private runtime'
             if persist:
                 atomic_json(manifest_path, manifest)
 

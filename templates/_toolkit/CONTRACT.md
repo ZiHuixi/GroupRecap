@@ -6,13 +6,19 @@
 
 ## 清单与入口
 
-`manifest.json` 的字段为 `id / name / description / tagline / author / default / theme / page / entry / assets / modules / slotModules / groups / defaultPlan / personalPlan / motions / defaultMotion / aiSlots / aiStyle / rasterAvatars`。模块可声明命名 AI 文案槽位与主题语气，见 [AI.md](AI.md)。`page` 为正数 `{width,height}`，通常 390×844。entry 为 `{document,styles:[...],scripts:[...]}`，都使用主题内相对路径。
+`manifest.json` 的字段为 `id / name / version / description / tagline / author / default / theme / page / entry / assets / modules / slotModules / groups / defaultPlan / personalPlan / motions / defaultMotion / aiSlots / aiStyle / rasterAvatars / posterScopes`。模块可声明命名 AI 文案槽位与主题语气，见 [AI.md](AI.md)。`page` 为正数 `{width,height}`，通常 390×844。entry 为 `{document,styles:[...],scripts:[...]}`，都使用主题内相对路径。
 
-模板作者可在清单写 `"author": {"name": "公开署名", "url": "https://example.com"}`，其中 `url` 可省略。不填写 `author` 时只显示项目署名。交付层提供 `data.attribution`，其中 `project` 含 `name / url`，`template` 为模板名称，`author` 为可选的公开署名。末屏可用 `QQ_UTIL.reportCredit(data.attribution)` 生成项目链接及可选的模板作者链接。样式由模板决定，建议放在实际渲染的最后一屏并保持单行。有 PNG 海报的模板可在底部绘制去掉协议的项目网址，并在同一行附上模板名称与作者。
+`version` 记录模板自身的版本，例如 `1.0.0`。内置模板随应用包交付。没有声明版本的旧模板仍可加载。
+
+草稿验收和发布要求明确声明 `posterScopes`。该字段是一个数组，元素为实际具有默认版式的 `group` 或 `person`，没有海报时使用空数组。选人流程、海报规格和验收标记见 [群员选择与 PNG 海报](READER-UI.md)。
+
+模板作者可在清单写 `"author": {"name": "公开署名", "url": "https://example.com"}`，其中 `url` 可省略。不填写 `author` 时显示项目署名。交付层提供 `data.attribution`，其中 `project` 含 `name / url`，`template` 为模板名称，`author` 为可选的公开署名。页面和海报的呈现方式见 [项目与主题署名](READER-UI.md#项目与主题署名)。
 
 入口保留以下锚点各一次，交付层按清单拼入样式和脚本，不需要自己拼 HTML：
 
 ```html
+<html lang="zh-CN" data-report-reader>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="stylesheet" href="./style.css">
 <main id="deck"></main>
 <script src="../_shared/util.js"></script>
@@ -28,6 +34,16 @@
 交付层在模板渲染前准备 `window.__REPORT_ASSETS__`（包内路径到资源 URL）。大型字体等同时被 CSS 和脚本引用时，共享该表中的单份资源，并同步安装样式；轻量预览复用资源 URL 前缀。作者仍使用普通相对路径声明 CSS 和资源，不需要自行加载字体、解压或内联。单文件与站点导出维持同一运行时资源表；站点打包进一步把相同二进制内容保存为同一个文件。
 
 大型清单中的重复字符串可在传输时共享，渲染前恢复完整 `window.__REPORT_TEMPLATE__`。作者读取普通对象，不依赖导出 HTML 中该赋值的源码形状，也无需实现解码。
+
+## 阅读容器与操作图标
+
+套件发布入口要求根元素声明 `data-report-reader`。交付层内联共享阅读样式，舞台用清单的 `page.width / height` 初始化设计宽度和比例。每个 `data-scene` 是 `#deck` 的直接子元素。个人阅读可另设 `.personal-reading`，保留同样的直接子元素结构。使用 `viewport-fit=cover` 让主题背景延伸到屏幕边缘。
+
+- 手机竖屏（不超过 600 CSS px）占满可用宽度。画面高度至少覆盖当前可用视口，较矮视口下保留设计所需高度，读者可纵向滚完整屏。标题、主要内容、页尾应各有稳定的区域。中间弹性空间、明细滚动和文字换行由主题安排，图片和图形保持原比例。
+- 横屏、平板和桌面居中。共享容器用视口高度给出合适的页面宽度，常规竖版主题在空间允许时保留至少 320 CSS px 的阅读宽度。内容超过当前视口时可以滚动。编辑器的 `flat` 模式按设计尺寸显示页面。
+- 主题使用 `--report-page-width`、`--report-page-height` 和 `cqw`。通过 `--report-safe-top`、`--report-safe-bottom`、`--report-safe-inline` 给标题、正文和可点击控件留出安全区。带独立工具栏的主题在个人阅读容器内扣除工具栏占用的空间。正文、图表标注与操作控件要在小屏上可读可操作。
+- 使用 `QQ_UTIL.icon(name)` 生成统一矢量图标。带文字的控件可用 `QQ_UTIL.iconText(label, name, leading)`，比如 `QQ_UTIL.iconText('返回', 'left', true)`。常用名称有 `left / right / up / down / up-right / left-right / reply / close`。纯图标按钮提供 `aria-label`。图标沿用当前文字颜色，聊天正文、昵称及数据中的字符按原文渲染。
+- 把 `QQ_UTIL.reportCredit(data.attribution)` 放在实际渲染的最后一屏底部。共享组件输出项目链接与可选的公开主题作者，并提供浏览器验收标记。主题负责署名能看见、能点到，以及与页尾其他内容的排版。
 
 ## 模块与行槽
 
@@ -73,9 +89,10 @@
 - `renderer` 是主题内分派名称，不是内置模块类型。装饰模块无需读取数据。
 - `data` 声明默认展示操作。模块用 `dataControls` 显式开放右栏操作，可选值为 `unit / note / limit / drop / rename`。省略时右栏不生成这些控件。清单加载会校验每项操作与所有兼容输出的原语相符。
 - `dataControls` 适用于绑定单个主输出的群报告模块。组合输入及个人模块用 `options` 声明控件，渲染器负责把选项关联到指定输入或画面。`data` 与历史实例覆盖仍参与拼装，控制右栏的声明独立生效。
+- 群报告组合输入可通过 `editableInputRows` 为输入别名声明可隐藏的记录标签。只填写渲染器实际使用的标签，渲染时读取筛选后的输入记录。
 - `drop` 保留统计名次，由 presenter 从完整候选中补位后再截取展示数量；不要在主题中按数组位置重新编号。`limit` 可以超过默认展示条数，仍受平台能力范围限制。真正排除账号或词语由编辑器的数据校对触发重新分析，主题只消费新结果。
 - 模块可声明 `review:"primary"`（默认）或 `review:"reference"`。正文保持 primary；聚合全部结果的附录、按需参考明细使用 reference，避免把所有输入挤进编辑器的重点校对列表。reference 只影响校对优先级，不改变输入绑定、计算、展示和覆盖检查。
-- `options` 支持 `text / longtext / number / range / bool / select / color`；每项声明 `label / default`；选择项为 `choices:[{value,label}]`，数字范围可声明 `min / max / step`。可声明 `section:"content"` 放入“展示内容”，省略或 `appearance` 放入“外观”。标准主题 `capabilities` 模块演示全部类型。标准主题榜单的 `visibleCount` 控制首屏条数（最多 30），`data.limit` 控制展示记录总数，包括可展开的部分。
+- `options` 支持 `text / longtext / number / range / bool / select / color`；每项声明 `label / default`；选择项为 `choices:[{value,label}]`，数字范围可声明 `min / max / step`。现有的 `section:"content"` 和 `section:"appearance"` 声明继续可读，编辑器按清单顺序在同一面板显示选项。独立展示的数据组可通过 `bool` 选项控制，并由渲染器据此显示。标准主题 `capabilities` 模块演示全部类型。标准主题榜单的 `visibleCount` 控制首屏条数（最多 30），`data.limit` 控制展示记录总数，包括可展开的部分。
 
 每个右栏控件都应在预览或读者可打开的内容中有明确作用。把画面里的默认文案放入 `options.default`，渲染时读 `instance.options`。文本允许清空的控件应在清空时移除对应文案。发布前用 `python tools/theme.py verify <id> --editor --all-modules` 检查文案控件，并实际操作依赖数据量、图形或交互详情的设置。个人模板可加 `--scope person`。
 
@@ -198,11 +215,19 @@ POST scene/html 接口额外接受 `{scope:"person",member:"发布后的 pid"}` 
 
 ## 按需报告素材
 
+群页图片榜模块须在清单的 `modules.<id>.options` 中声明数值选项 `visibleCount`，用整数表示各批次合计的展示条数。渲染器从 `instance.options.visibleCount` 读取该值。例如声明 `"visibleCount": {"type":"number","label":"榜单图片数","default":50,"min":1,"max":50}`，渲染器用该选项截取榜单，再分批展示。渲染器和素材规划共用这个值。依赖渲染器内写死的条数会让它和素材清单脱节，规划器在缺少该选项时回退到 6。
+
+素材规划读取当前版式展开后的 Scene。编辑器把「榜单图片数」改为 40 后，新生成的清单按该榜前 40 条规划。群页先安排各榜单前 6 张和每组同图记录的一张代表图，再安排各榜单剩余需求，最后用余量安排个人页。各模块按图片身份去重，共用报告的张数上限和字节预算，同一张图可以服务多个位置。已经启动的任务沿用启动时的版式和素材设置。
+
+某张图获取失败时，程序可从后续候选中补足整份报告的素材数量。榜单按原始排名展示，在对应位置用缺图占位。比如前 40 名中的第 12 名缺图时，第 41 名可以进入素材清单补位，第 12 名仍显示原排名和占位。素材面板的「已获取 100 / 100 张」统计整份报告，榜单覆盖率须单独核对。
+
+群聊主题可用清单的 `reviewExpressions: true` 读取 `data.reviewExpressions`。它沿用文本审计「表达」分类和报告的排除规则，只提供表达文字与观察次数。开启文本或身份脱敏时，主题回退到版式已交付的表达统计。
+
 `data.media.images` 是资源身份到可用图片地址的映射，`data.media.personal[pid]` 是该成员实际入选的 `{md5,count}` 列表，`summary` 给出入选、成功、字节数及省略数量。预览为本机素材路由，离线导出为打包后的地址。只使用映射内的图片；不要自行下载QQ缓存或从MD5拼地址。个人页共用同一份图片映射，不为每人重复复制图片。
 
 图像需求由当前Scene绑定和`visibleCount`计算。标准主题的图片输入是`pack.top::main`、`pack.favorite::main`、`media.hotImage::main`，个人图片输入为`pack.top::personal`（直接source或声明inputs）。图像只在这些语义来源中取；自定义个人模块需要在inputs明确声明`pack.top::personal`，不能偷偷从reader获取未声明素材。新类型需要同步引擎的素材需求解析与覆盖测试，不能在主题旁建立下载链路。
 
-默认最多100张不同图片，个人0–10张按所有成员去重并集推荐。每人1张仍超限时推荐1并明确提示部分覆盖，用户可设0仅保留统计。动画必须以原始动画或保留全部动画时序的压缩格式展示，禁止静态首帧代替动画；缺图保留占位。`pack.top`还包含范围内首次/末次观测、最早使用者和人数，可在图片详情中解释，不能称原创者或真实首发。设置、缓存路径及QCE原消息定位不进入交付数据。
+默认最多100张不同图片，个人0–10张按所有成员去重并集推荐。每人1张仍超限时推荐1并明确提示部分覆盖，用户可设0仅保留统计。动画必须以原始动画或保留全部动画时序的压缩格式展示，禁止静态首帧代替动画；缺图保留占位。`pack.top`还包含范围内首次/末次观测、最早使用者和人数，可在图片详情中解释，不能称原创者或真实首发。补图设置、缓存路径及原消息定位信息不进入交付数据。
 
 
 ## 可导出图片中的头像

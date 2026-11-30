@@ -10,7 +10,7 @@ from collections import Counter
 from typing import Dict
 from .people import write_people, write_projection
 from .context import InsightContext, ratio
-from .metric_emotes import Inventory
+from .metric_emotes import Inventory, ranked_emote_choices
 from .projection import best_of
 
 
@@ -25,7 +25,7 @@ def _own_top(metric: Inventory, key: str):
         return None
     glyph, count = best_of(counts)
     total = int(sum(counts.values()))
-    return (count, glyph, {"glyph": glyph, "distinct": len(counts), "total": total})
+    return (count, glyph, {"glyph": glyph, "distinct": len(counts), "total": total, "top": ranked_emote_choices(counts)})
 
 
 def _own_mood(metric: Inventory, key: str):

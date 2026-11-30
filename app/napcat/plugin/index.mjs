@@ -1,4 +1,4 @@
-// GroupReport's original adapter. No QCE runtime or arbitrary-method RPC.
+// GroupRecap's original adapter. No QCE runtime or arbitrary-method RPC.
 import http from 'node:http';
 import { readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
@@ -135,7 +135,9 @@ export function makeHandler(core, token) {
             try { url = await imageUrl(element.picElement, before); } catch {}
           }
           if (p.download === true) {
-            try { path = await core.apis.FileApi.downloadMedia(p.message, 2, p.group, String(element.elementId), '', '', 60000); } catch {}
+            const timeout = Number.isInteger(p.downloadTimeoutMs)
+              ? Math.max(1000, Math.min(60000, p.downloadTimeoutMs)) : 60000;
+            try { path = await core.apis.FileApi.downloadMedia(p.message, 2, p.group, String(element.elementId), '', '', timeout); } catch {}
           }
           const pic = element.picElement;
           result = { url, path,
@@ -171,7 +173,7 @@ export async function plugin_init(ctx) {
   writeFileSync(cfg.endpoint + '.tmp', JSON.stringify(endpoint), { mode: 0o600 });
   renameSync(cfg.endpoint + '.tmp', cfg.endpoint);
   server.on('close', () => { try { unlinkSync(cfg.endpoint); } catch {} });
-  ctx.logger?.info('GroupReport connection ready');
+  ctx.logger?.info('GroupRecap connection ready');
 }
 export async function plugin_cleanup() {
   server?.closeAllConnections();

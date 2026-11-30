@@ -88,7 +88,7 @@
       var caption=E('div','rank-caption');A(caption,E('strong','rank-name',name(row)));
       var state=stateLabel(row);if(state)A(caption,small(state,'state'));A(head,caption,E('b','rank-value',value(row)));A(item,head);
       if(numeric(row.value) && ['ranking','glyphs','media','memes'].includes(cfg.view)) {var track=E('div','rank-track'),fill=E('i');fill.style.width=Math.abs(row.value)/max*100+'%';fill.classList.toggle('negative',row.value<0);A(track,fill);A(item,track);}
-      if(cfg.view==='history' && row.names)A(item,small(row.names.join(' → '),'history-line'));
+      if(cfg.view==='history' && row.names)A(item,small(row.names.join(' →︎ '),'history-line'));
       if(cfg.view==='types' && row.type)A(item,pill(row.type));
       if(cfg.view==='favorite')A(item,small(row.label || row.glyph || '无可识别图像；展示已有统计记录'));
       if(cfg.view==='vector' && opt.showDetails!==false)vector(item,row,cfg.itemId);
@@ -123,23 +123,23 @@
     var cells=p.cells || [];if(!cells.length){empty(parent);return;}
     if(!cells.some(function(r){return r.y!==undefined;})){var list=E('div','champions');cells.forEach(function(r){var card=E('div','champion');A(card,small(S(r.x || r.date)),E('strong','',S(r.label || r.name)),E('b','',value(r)));A(list,card);});A(parent,list);return;}
     var xs=Array.from(new Set(cells.map(function(r){return S(r.x);}))),ys=Array.from(new Set(cells.map(function(r){return S(r.y);}))),max=Math.max.apply(null,[1].concat(cells.map(function(r){return r.value || 0;}))),grid=E('div','heatmap');grid.style.setProperty('--cols',xs.length);
-    A(grid,E('span'));xs.forEach(function(x){A(grid,E('span','heat-axis',x));});ys.forEach(function(y){A(grid,E('span','heat-axis',y));xs.forEach(function(x){var r=cells.find(function(c){return S(c.x)===x && S(c.y)===y;}),cell=E('div','heat-cell');if(r && numeric(r.value)){cell.style.setProperty('--heat',r.value/max);cell.title=x+' '+y+'：'+value(r);cell.setAttribute('aria-label',cell.title);}else{cell.classList.add('missing');cell.title='无记录';}A(grid,cell);});});A(parent,grid,small('浅 → 深：数值由低到高；灰纹表示没有记录','axis-note'));
+    A(grid,E('span'));xs.forEach(function(x){A(grid,E('span','heat-axis',x));});ys.forEach(function(y){A(grid,E('span','heat-axis',y));xs.forEach(function(x){var r=cells.find(function(c){return S(c.x)===x && S(c.y)===y;}),cell=E('div','heat-cell');if(r && numeric(r.value)){cell.style.setProperty('--heat',r.value/max);cell.title=x+' '+y+'：'+value(r);cell.setAttribute('aria-label',cell.title);}else{cell.classList.add('missing');cell.title='无记录';}A(grid,cell);});});A(parent,grid,small('浅 →︎ 深：数值由低到高；灰纹表示没有记录','axis-note'));
   }
   function graph(p,parent,opt){
     var nodes=p.nodes || [],edges=p.edges || [];if(!nodes.length){empty(parent);return;}
     if(opt.layout==='matrix'){
-      var grid=E('div','matrix');grid.style.setProperty('--cols',nodes.length+1);A(grid,E('span'));nodes.forEach(function(n){A(grid,E('span','matrix-name',name(n)));});nodes.forEach(function(n){A(grid,E('span','matrix-name',name(n)));nodes.forEach(function(to){var edge=edges.find(function(e){return e.source===n.key && e.target===to.key;}),cell=E('div','matrix-cell',edge?text(edge.value == null ? 1 : edge.value):'·');cell.title=name(n)+' → '+name(to)+(edge?'：'+text(edge.value == null ? 1 : edge.value):'：无边');if(edge)cell.classList.add('linked');A(grid,cell);});});A(parent,grid);
+      var grid=E('div','matrix');grid.style.setProperty('--cols',nodes.length+1);A(grid,E('span'));nodes.forEach(function(n){A(grid,E('span','matrix-name',name(n)));});nodes.forEach(function(n){A(grid,E('span','matrix-name',name(n)));nodes.forEach(function(to){var edge=edges.find(function(e){return e.source===n.key && e.target===to.key;}),cell=E('div','matrix-cell',edge?text(edge.value == null ? 1 : edge.value):'·');cell.title=name(n)+' →︎ '+name(to)+(edge?'：'+text(edge.value == null ? 1 : edge.value):'：无边');if(edge)cell.classList.add('linked');A(grid,cell);});});A(parent,grid);
     }else{
       var plot=svg('svg',{viewBox:'0 0 340 340',role:'img','aria-label':'有向互动网络；位置不代表距离或关系强弱'}),positions={};
       nodes.forEach(function(n,i){var angle=(i/nodes.length)*Math.PI*2-Math.PI/2;positions[n.key]={x:170+122*Math.cos(angle),y:170+122*Math.sin(angle)};});
-      edges.forEach(function(edge){var a=positions[edge.source],b=positions[edge.target];if(!a || !b)return;var line=svg('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,'class':'edge','stroke-width':Math.min(4,1+Math.log1p(edge.value || 0)/2)}),tip=svg('title');tip.textContent=(edge.source_name || edge.source)+' → '+(edge.target_name || edge.target)+'：'+text(edge.value == null ? 1 : edge.value);A(line,tip);A(plot,line);var theta=Math.atan2(b.y-a.y,b.x-a.x),x=b.x-12*Math.cos(theta),y=b.y-12*Math.sin(theta);A(plot,svg('path',{d:'M '+(x-5*Math.cos(theta-.5))+' '+(y-5*Math.sin(theta-.5))+' L '+x+' '+y+' L '+(x-5*Math.cos(theta+.5))+' '+(y-5*Math.sin(theta+.5)),'class':'arrow'}));});
+      edges.forEach(function(edge){var a=positions[edge.source],b=positions[edge.target];if(!a || !b)return;var line=svg('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,'class':'edge','stroke-width':Math.min(4,1+Math.log1p(edge.value || 0)/2)}),tip=svg('title');tip.textContent=(edge.source_name || edge.source)+' →︎ '+(edge.target_name || edge.target)+'：'+text(edge.value == null ? 1 : edge.value);A(line,tip);A(plot,line);var theta=Math.atan2(b.y-a.y,b.x-a.x),x=b.x-12*Math.cos(theta),y=b.y-12*Math.sin(theta);A(plot,svg('path',{d:'M '+(x-5*Math.cos(theta-.5))+' '+(y-5*Math.sin(theta-.5))+' L '+x+' '+y+' L '+(x-5*Math.cos(theta+.5))+' '+(y-5*Math.sin(theta+.5)),'class':'arrow'}));});
       nodes.forEach(function(n){var at=positions[n.key],circle=svg('circle',{cx:at.x,cy:at.y,r:8,'class':'network-node'}),tip=svg('title');tip.textContent=name(n)+' · '+value(n);A(circle,tip);A(plot,circle);var label=svg('text',{x:at.x,y:at.y+(at.y<170?-15:23),'text-anchor':'middle','class':'node-name'});label.textContent=Array.from(name(n)).slice(0,6).join('');A(plot,label);});A(parent,plot);
     }
     A(parent,small(nodes.length+' 个节点 · '+edges.length+' 条边。位置用于排版，边宽随权重变化。','axis-note'));
-    var table=E('details','data-table');A(table,E('summary','','查看关系明细'));edges.forEach(function(e){A(table,small((e.source_name || text(e.source))+' → '+(e.target_name || text(e.target))+' · '+text(e.value == null ? 1 : e.value),'table-row'));});A(parent,table);
+    var table=E('details','data-table');A(table,E('summary','','查看关系明细'));edges.forEach(function(e){A(table,small((e.source_name || text(e.source))+' →︎ '+(e.target_name || text(e.target))+' · '+text(e.value == null ? 1 : e.value),'table-row'));});A(parent,table);
   }
   function cloud(p,parent){var words=p.words || [];if(!words.length){empty(parent);return;}var max=Math.max.apply(null,[1].concat(words.map(function(w){return Math.max(0,w.value || 0);}))),box=E('div','word-cloud');words.forEach(function(w){var item=E('span','word',S(w.word || w.label || w.key));item.style.setProperty('--weight',Math.sqrt(Math.max(0,w.value || 0)/max));item.title=value(w);A(item,E('small','',value(w)));A(box,item);});A(parent,box,small('字号表示词频；词语次序沿用分析结果。','axis-note'));}
-  function pairs(p,parent,cfg,opt){var values=p.pairs || p.transitions || [];if(!values.length){empty(parent);return;}var list=E('div','pair-list');values.forEach(function(r){var card=E('article','pair-card');if(r.before!==undefined && r.after!==undefined){A(card,small(r.metric || name(r)),E('div','pair-names',text(r.before)+' → '+text(r.after)),E('b',r.value<0?'negative':'',value(r)));}else{A(card,E('div','pair-names',S(r.fromName || r.a_name || text(r.from || r.a,'from') || name(r))+' → '+S(r.toName || r.b_name || text(r.to || r.b,'to') || '')),E('b','',value(r)));}if(opt.showDetails!==false)detail(card,r,cfg.fields || ['shared','fresh','removed']);A(list,card);});A(parent,list);}
+  function pairs(p,parent,cfg,opt){var values=p.pairs || p.transitions || [];if(!values.length){empty(parent);return;}var list=E('div','pair-list');values.forEach(function(r){var card=E('article','pair-card');if(r.before!==undefined && r.after!==undefined){A(card,small(r.metric || name(r)),E('div','pair-names',text(r.before)+' →︎ '+text(r.after)),E('b',r.value<0?'negative':'',value(r)));}else{A(card,E('div','pair-names',S(r.fromName || r.a_name || text(r.from || r.a,'from') || name(r))+' →︎ '+S(r.toName || r.b_name || text(r.to || r.b,'to') || '')),E('b','',value(r)));}if(opt.showDetails!==false)detail(card,r,cfg.fields || ['shared','fresh','removed']);A(list,card);});A(parent,list);}
   function checks(p,parent){var box=E('dl','check-list');(p.checks || p.detail || []).forEach(function(r){A(box,E('dt','',S(r.label || r.key)),E('dd',r.ok===false?'check-warning':'',value(r)));if(r.hint)A(box,E('p','check-hint',r.hint));});if(!box.children.length)empty(parent);else A(parent,box);}
   function scalar(p,parent,cfg,opt){
     if(p.state){empty(parent,stateLabel(p)+' · '+value(p));return;}
@@ -147,7 +147,7 @@
     if(p.detail)checks({checks:p.detail},parent);if(opt.showDetails!==false)detail(parent,p,cfg.fields || []);
   }
   function comparison(p,parent,cfg,opt){
-    if(!p.left || !p.right){empty(parent);return;}var grid=E('div','compare-grid');['left','right'].forEach(function(side){var row=p[side],card=E('div','compare-side '+side);A(card,small(row.label || row.name || (side==='left'?'前侧':'后侧')),E('strong','',value(row)));if(row.state)A(card,small(stateLabel(row),'state'));if(opt.showDetails!==false)detail(card,row,cfg.fields);if(row.rows)row.rows.forEach(function(pair){A(card,small((pair.fromName || '')+' → '+(pair.toName || '')+' '+value(pair)));});A(grid,card);});A(parent,grid);if(p.delta)A(parent,small(p.delta,'compare-delta'));if(p.transitions)pairs({transitions:p.transitions},parent,cfg,opt);
+    if(!p.left || !p.right){empty(parent);return;}var grid=E('div','compare-grid');['left','right'].forEach(function(side){var row=p[side],card=E('div','compare-side '+side);A(card,small(row.label || row.name || (side==='left'?'前侧':'后侧')),E('strong','',value(row)));if(row.state)A(card,small(stateLabel(row),'state'));if(opt.showDetails!==false)detail(card,row,cfg.fields);if(row.rows)row.rows.forEach(function(pair){A(card,small((pair.fromName || '')+' →︎ '+(pair.toName || '')+' '+value(pair)));});A(grid,card);});A(parent,grid);if(p.delta)A(parent,small(p.delta,'compare-delta'));if(p.transitions)pairs({transitions:p.transitions},parent,cfg,opt);
   }
   function renderData(p,parent,cfg,opt){
     var env={sticker:function(key){return ((data.media||{}).images||{})[key]||'';},avatar:avatar,avatarUrl:function(key){return stage.avatarUrl(key);},detail:function(node,row,keys){if(opt.showDetails!==false)detail(node,row,keys);},name:function(pid){var member=data.roster.find(function(m){return m.pid===pid;});return member?member.name:S(pid);}};
@@ -227,11 +227,17 @@
     if(stage.onPageChange)stage.onPageChange(pageTransition);
     if(stage.onBeforePageChange)stage.onBeforePageChange(beforeTransition);
   }
-  function beforeTransition(event){if(stage.layout.viewport==='flat'||document.body.classList.contains('personal-route'))return;if(Math.abs(event.to-event.from)===1)window.QQ_RECAP_MOTION.prepare(event.fromEl,event.toEl);else window.QQ_RECAP_MOTION.reset();}
+  function beforeTransition(event){
+    if(stage.layout.viewport==='flat'||document.body.classList.contains('personal-route'))return;
+    if(Math.abs(event.to-event.from)===1)window.QQ_RECAP_MOTION.prepare(event.fromEl,event.toEl);
+    else window.QQ_RECAP_MOTION.reset();
+  }
   function pageTransition(event){
     if(document.body.classList.contains('personal-route'))return;
-    if(event.toEl&&event.toEl.classList.contains('pr-sc')){window.QQ_PERSONAL_RECAP.enter(event.toEl);return;}
-    if(event.toEl&&event.toEl.classList.contains('recap-sc')){window.QQ_RECAP_MOTION.transition(event,window.QQ_RECAP.enter);return;}
+    if(event.toEl&&event.toEl.matches('.recap-sc,.pr-sc')){
+      if(event.toEl.dataset.entrance!=='ready')window.QQ_RECAP_MOTION.enter(event.toEl);
+      return;
+    }
     sharedTransition(event);if(!event.toEl||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
     var node=event.toEl.querySelector('.scene-body,.rc-story');if(node&&node.animate){var previous=node.getAnimations();previous.forEach(function(a){a.cancel();});node.animate([{opacity:.15,transform:'translateY('+(event.direction==='prev'?-22:22)+'px)'},{opacity:1,transform:'translateY(0)'}],{duration:420,easing:'cubic-bezier(.2,.7,.2,1)'});}
   }

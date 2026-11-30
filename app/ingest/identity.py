@@ -59,6 +59,11 @@ def public_names(ref: SenderRef) -> Tuple[str, ...]:
     return _dedupe((card, nick, name if name != remark or name in (card, nick) else ""))
 
 
+def is_system_sender(ref: SenderRef) -> bool:
+    return (_norm(ref.uin) in {"", "unknown"} and _norm(ref.uid) in {"", "unknown", "u_sys", "system"}
+            and any(name in {"系统信息", "系统消息"} for name in public_names(ref)))
+
+
 def _key_for(uin: str, uid: str) -> str:
     if uin:
         return uin
@@ -114,6 +119,15 @@ class IdentityIndex:
                         uin = resolved
                         break
         return _key_for(uin, uid)
+
+    def participant_key(self, ref: SenderRef) -> Optional[str]:
+        # System/event messages often have no identity fields at all. They
+        # can still contribute their parsed endpoints, but their sender must
+        # never become the report's synthetic `unknown` member.
+        if is_system_sender(ref) or not (_norm(ref.uin) or _norm(ref.uid)):
+            return None
+        key = self.key_of(ref)
+        return None if key == UNKNOWN_KEY else key
 
     def key_of_uin(self, uin: Optional[str]) -> Optional[str]:
         """uin -> 归并主键；未登记返回 None（例如 @ 了一个已退群的人）。"""

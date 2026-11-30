@@ -30,21 +30,36 @@ def resource_key(row, source):
     return str(row.get("md5") or (row.get("key") if source != "pack.favorite::main" else "") or "")
 
 
-def demand(analysis, group_layout, personal_layout, options=None):
+def demand(analysis, group_layout, personal_layout, options=None, *, unavailable=()):
     options = settings(options)
+    unavailable = set(unavailable)
     group = []
+    additional_group = []
+    shared = []
     references = Counter()
     for module in modules(group_layout):
-        source = module.get("source", "")
-        if source not in IMAGE_SOURCES:
-            continue
-        payload = module.get("payload") or {}
-        rows = payload.get("rows") or payload.get("bins") or []
-        count = max(1, min(30, int(module.get("options", {}).get("visibleCount", 6))))
-        for row in rows[:count]:
-            key = resource_key(row, source)
-            if key:
-                group.append(key)
+        count = max(1, min(100, int(module.get("options", {}).get("visibleCount", 6))))
+        sources = [(module.get("source"), module.get("payload"))]
+        sources.extend((source, module.get("inputs", {}).get(alias))
+                       for alias, source in module.get("inputSources", {}).items())
+        for source, payload in sources:
+            if not payload:
+                continue
+            if source == "pack.spread::main":
+                for row in payload.get("pairs", []):
+                    keys = (key for key in row.get("stickerIds", []) if key not in unavailable)
+                    if key := next(keys, None):
+                        shared.append(key)
+                        references[key] += 1
+                continue
+            if source not in IMAGE_SOURCES:
+                continue
+            rows = payload.get("rows") or payload.get("bins") or []
+            keys = [resource_key(row, source) for row in rows if not row.get("state")]
+            keys = [key for key in dict.fromkeys(keys) if key and key not in unavailable]
+            group.extend(keys[:min(count, 6)])
+            additional_group.extend(keys[6:count])
+            for key in keys[:count]:
                 references[key] += 1
     personal_enabled = any(
         module.get("source") == "pack.top::personal"
@@ -56,11 +71,12 @@ def demand(analysis, group_layout, personal_layout, options=None):
     )
     people = analysis.get("measures", {}).get("pack.top", {}).get("personal", {}).get("rows", {})
     lists = (
-        {pid: list(cell.get("x", {}).get("top", ())) for pid, cell in people.items()}
+        {pid: [row for row in cell.get("x", {}).get("top", ()) if row["md5"] not in unavailable]
+         for pid, cell in people.items()}
         if personal_enabled
         else {}
     )
-    group_keys = list(dict.fromkeys(group))
+    group_keys = list(dict.fromkeys(group + shared + additional_group))
     candidates = []
     unions = {}
     for top in range(11):

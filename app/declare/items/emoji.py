@@ -35,7 +35,7 @@ ITEMS = (
         layer="stats",
         sources=("emote_facts",),
         params=(),
-        computeRevision=2,
+        computeRevision=3,
         outputs={
             "main": OutputDecl(
                 subject="group",

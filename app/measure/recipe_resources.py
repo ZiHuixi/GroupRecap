@@ -222,7 +222,8 @@ def spread_recipe(metric, ctx, out):
         )
 
     write_projection(ctx, out, own, unit="张")
-    for (first, second), hours in metric.pairs.items():
+    for (first, second), observations in metric.pairs.items():
+        hours = [delay for delay, _ in observations]
         out.group(
             "main",
             fingerprint([first, second]),
@@ -232,10 +233,11 @@ def spread_recipe(metric, ctx, out):
                 "b": second,
                 "hours": round(median(hours), 2),
                 "samplesHours": list(hours),
+                "stickerIds": [key for _, key in sorted(observations)[:3]],
             },
         )
     if metric.pairs:
-        delays = [hours for values in metric.pairs.values() for hours in values]
+        delays = [delay for observations in metric.pairs.values() for delay, _ in observations]
         out.facts(
             "main",
             note="口径：同一张表情包，报告内最早观测使用者之后 30 天内第二人使用（不证明传播）；%d 张出现先后使用，中位 %s"

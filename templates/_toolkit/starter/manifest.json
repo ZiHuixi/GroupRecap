@@ -1,5 +1,6 @@
 {
   "id": "starter",
+  "version": "1.0.0",
   "name": "主题起点",
   "description": "最小可运行主题：组合输入、可替换数据源与行槽。",
   "default": false,
@@ -9,6 +10,7 @@
       "style.css"
     ],
     "scripts": [
+      "reader-ui.js",
       "renderers.js"
     ]
   },
@@ -17,6 +19,7 @@
     "height": 844
   },
   "assets": [],
+  "posterScopes": ["group", "person"],
   "theme": {
     "accent": "#2563eb"
   },

@@ -38,6 +38,7 @@ class ReviewSource:
             from ..corpus.evidence import EvidenceStore
             self.evidence = EvidenceStore(self.messages,settings)
         self._segmenters = {}
+        self._word_resolvers = OrderedDict()
         self._searches = OrderedDict()
         self._redactions = OrderedDict()
         self._numeric_patterns = OrderedDict()
@@ -156,13 +157,16 @@ class _ExactExpressionPattern:
     def __init__(self, key):
         self.pattern = tuple(key)
 
-    def hits(self, store, position, text):
+    def spans(self, store, position):
         with store.connect() as db:
             row = db.execute('''SELECT e.spans FROM review_exact_spans e JOIN review_queries q
                 ON e.query_id=q.query_id WHERE q.signature=? AND e.position=?''',
                 (store.key(self.pattern), position)).fetchone()
         if row is None:
-            raise ValueError('缺少表达审核的原文位置')
+            raise ValueError('缺少审核命中的原文位置')
+        return json.loads(row[0])
+
+    def hits(self, store, position, text):
         urls = list(URL_RE.finditer(text))
 
         def original_offset(offset):
@@ -173,7 +177,67 @@ class _ExactExpressionPattern:
                 removed += url.end() - url.start() - 1
             return offset + removed
 
-        return [_Span(original_offset(start), original_offset(end)) for start, end in json.loads(row[0])]
+        return [_Span(original_offset(start), original_offset(end)) for start, end in self.spans(store, position)]
+
+
+class _CountedWordPattern(_ExactExpressionPattern):
+    def hits(self, store, position, text):
+        return [_Span(start, end) for start, end in self.spans(store, position)]
+
+
+def _counted_word_search(source, pattern, word, expected, resolver, values, progress, should_stop):
+    store = source.evidence
+    cached = store.get(pattern.pattern)
+    if cached is not None:
+        return cached
+    key = pattern.pattern[1]
+    if key not in source._word_resolvers:
+        _notify(progress, should_stop, 'segment')
+        source._word_resolvers[key] = resolver()
+        while len(source._word_resolvers) > 2:
+            source._word_resolvers.popitem(last=False)
+    resolve = source._word_resolvers[key]
+    source._word_resolvers.move_to_end(key)
+    segmenter = source.segmenter(settings_json(values))
+    prep = source.preprocessing
+    target = word_key(word)
+    total = len(source.messages)
+    total_matches = matched_messages = 0
+    writer = store.begin(pattern.pattern)
+    try:
+        for position, row in enumerate(source.messages.fact_rows(('text',))):
+            if position % 512 == 0:
+                _notify(progress, should_stop, 'scan', scanned=position, total=total)
+            raw = row.text
+            if not raw:
+                continue
+            text = prep.lexical_text(raw) if prep._merge_pattern else raw
+            if target not in word_key(text):
+                continue
+            if not prep._merge_pattern:
+                text = strip_urls(raw)
+            base_tokens = segmenter.cut(text)
+            tokens = segmenter.filter_stopwords(base_tokens)
+            protected = prep.protected_split_token_spans([text], [tokens])
+            assignments = resolve(text, tokens, protected[0] if protected else (), base_tokens)
+            hits = [(start + len(token) - len(token.lstrip()), start + len(token.rstrip()))
+                    for start, token in assignments if word_key(token.strip()) == target]
+            if not hits:
+                continue
+            if text != raw:
+                offsets = prep.lexical_source_offsets(raw)
+                hits = [(offsets[start][0], offsets[end - 1][1]) for start, end in hits]
+            writer.append(position, len(hits), spans=hits)
+            total_matches += len(hits)
+            matched_messages += 1
+        _notify(progress, should_stop, 'scan', scanned=total, total=total)
+        if total_matches != expected:
+            writer.abort()
+            return None
+        return writer.finish(total_matches, matched_messages, {})
+    except BaseException:
+        writer.abort()
+        raise
 
 
 class _NormalizedPattern:
@@ -602,7 +666,7 @@ def _scan_search(evidence_source,pattern,writer,progress,should_stop,*,positions
 
 
 def context(snapshot, evidence_source, word, *, limit=5, offset=0, domain='word', progress=None, should_stop=None,
-            variant_only=False, owner=None, load_snapshot=None):
+            variant_only=False, owner=None, load_snapshot=None, counted_word=None):
     if not evidence_source._lock.acquire(blocking=False):
         _notify(progress, should_stop, 'waiting')
         while not evidence_source._lock.acquire(timeout=.1):
@@ -610,7 +674,7 @@ def context(snapshot, evidence_source, word, *, limit=5, offset=0, domain='word'
     try:
         return _context(snapshot, evidence_source, word, limit=limit, offset=offset, domain=domain,
                         progress=progress, should_stop=should_stop, variant_only=variant_only, owner=owner,
-                        load_snapshot=load_snapshot)
+                        load_snapshot=load_snapshot, counted_word=counted_word)
     finally:
         evidence_source._lock.release()
 
@@ -644,7 +708,7 @@ def _review_pattern(snapshot, evidence_source, word, domain, variant_only=False,
 
 
 def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress, should_stop,
-             variant_only, owner=None, load_snapshot=None):
+             variant_only, owner=None, load_snapshot=None, counted_word=None):
     if domain not in ('word', 'meme'):
         raise ValueError('未知文字审核领域')
     hide = set(snapshot.get('privacy', {}).get('hide', ()))
@@ -653,7 +717,14 @@ def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress
     if 'excerpts' in hide:
         return dict(result, available=False, reason='本报告在分析时已隐藏聊天原文，无法展示原文例句。请使用保留原文的本地分析进行审核。')
     saved_pattern = None
-    if evidence_source.evidence:
+    if counted_word is not None:
+        expected, resolver = counted_word
+        result['exampleScope'] = 'counted-word'
+        if expected is None or evidence_source.evidence is None:
+            return dict(result, available=False, reason='此词条没有可核对的最终词频。可以使用「查原文」查看写法。')
+        pattern = _CountedWordPattern(('counted-word-v1', snapshot['analysisId'], word_key(word), expected))
+        saved_pattern = pattern, {}
+    if evidence_source.evidence and saved_pattern is None:
         from ..corpus.report_evidence import exact_variant_key,load_pattern,numeric_pattern,restore_pools
 
         def resolve_variants():
@@ -679,7 +750,14 @@ def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress
     prep = evidence_source.preprocessing
     numeric = isinstance(pattern,_NumericPattern)
     exact = isinstance(pattern,_ExactExpressionPattern)
-    total_matches, matched_messages, distinct, indices, summary = _search(evidence_source, pattern, progress=progress, should_stop=should_stop)
+    if counted_word is None:
+        found = _search(evidence_source, pattern, progress=progress, should_stop=should_stop)
+    else:
+        values = snapshot['params']['word.cloud']
+        found = _counted_word_search(evidence_source, pattern, word, expected, resolver, values, progress, should_stop)
+        if found is None:
+            return dict(result, available=False, reason='无法复现这份报告中的词频出处。重新分析可生成可核对的结果。')
+    total_matches, matched_messages, distinct, indices, summary = found
     result.update(totalMatches=total_matches, matchedMessages=matched_messages,
                   hasMore=distinct > offset + limit)
     result.update(summary)

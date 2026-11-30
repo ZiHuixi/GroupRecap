@@ -1,0 +1,34 @@
+/* One ruled rail for every poster. Titles keep their scene-specific artwork. */
+.story .poster-header {
+  display: grid;
+  flex: 0 0 auto;
+  gap: 2.1cqw;
+  align-content: start;
+}
+.story .poster-header.pop-masthead {
+  margin-inline: 0;
+  padding-inline: 0;
+  border: 0;
+}
+.story .poster-header .pop-masthead-title { padding: 0; }
+.sc:is(.scene-cloud,.scene-calendar,.scene-shared,.scene-ending) .story .poster-header {
+  margin-inline: -.73cqw;
+}
+.poster-header-rail {
+  min-height: 5.15cqw;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2cqw;
+  border-bottom: 1px solid color-mix(in srgb,var(--electric-fg) 58%,transparent);
+  color: var(--electric-fg);
+}
+.story .poster-header-rail > .section-label {
+  margin: 0;
+  color: inherit;
+  font: 800 3.15cqw/1.2 var(--pop-sans);
+  letter-spacing: .045em;
+}
+.poster-header-rail > .member-label { min-width: 0; max-width: 45%; font-size: 3.1cqw; }
+.poster-header-rail .member-label-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.poster-header-rail .member-portrait { --portrait: 4cqw; --portrait-text: 2.7cqw; }

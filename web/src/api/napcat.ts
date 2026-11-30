@@ -1,4 +1,5 @@
 import { requestJSON } from './http'
+import type { StorageRow } from './settings'
 import type { Privacy } from '../types/analysis'
 
 export interface QQConnection {
@@ -22,6 +23,7 @@ export interface QQGroup {
 
 export interface HistoryAnalysis {
   analysisId: string
+  bytes?: number
   stage: string
   done?: boolean
   message?: string
@@ -35,10 +37,13 @@ export interface HistoryTask {
   status: string
   message: string
   messages: number
+  corpusDbBytes?: number | null
   dataset?: HistoryAnalysis['dataset']
   analyses?: HistoryAnalysis[]
   completedSegments?: number
   totalSegments?: number
+  avatars?: { total: number; ready: number; failed: number; pending: number }
+  mediaPrefetch?: { ready: number; attempted: number; target: number }
   captureProgress?: {
     startedAt: number
     overallFraction: number
@@ -60,6 +65,14 @@ export interface HistoryTask {
   spec: { name: string; group: string; start: number; end: number }
 }
 
+export interface UnreferencedArchive {
+  corpusId: string
+  name: string
+  group: string
+  messages: number
+  bytes: number
+}
+
 export const historyBusy = (status: string) => ['queued', 'running', 'waiting', 'verifying'].includes(status)
 export const historyReady = (status: string) => ['complete', 'complete_with_warnings'].includes(status)
 export const historyDate = (seconds: number) => new Date(seconds * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' })
@@ -69,6 +82,16 @@ export const fetchQQConnection = () => requestJSON<QQConnection>('/napcat/status
 export const fetchQQGroups = (cached = false) => requestJSON<QQGroup[]>(`/napcat/groups${cached ? '?cached=true' : ''}`)
 export const fetchHistory = () => requestJSON<HistoryTask[]>('/napcat/tasks')
 export const historyTaskPath = (id: string) => `/tasks/${encodeURIComponent(id)}`
+export const fetchHistoryStorage = (id: string) => requestJSON<{ rows: StorageRow[] }>(
+  `/napcat${historyTaskPath(id)}/storage`, { cache: 'no-store' },
+)
+export const deleteHistoryTask = (id: string) => requestJSON<{id: string; removed: boolean; archiveRemoved: boolean; reclaimedBytes: number}>(
+  `/napcat${historyTaskPath(id)}`, { method: 'DELETE' },
+)
+export const fetchUnreferencedArchives = () => requestJSON<UnreferencedArchive[]>('/napcat/corpora/unreferenced')
+export const deleteUnreferencedArchive = (id: string) => requestJSON<{corpusId: string; messages: number; reclaimedBytes: number}>(
+  `/napcat/corpora/${encodeURIComponent(id)}`, { method: 'DELETE' },
+)
 
 export function napcatAction<T = unknown>(path: string, body: unknown = {}) {
   return requestJSON<T>(`/napcat${path}`, {

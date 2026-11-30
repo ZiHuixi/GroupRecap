@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
-import { settings, saveLocalSettings, type Settings, type AvatarSource } from '../store'
-import { defaultCostOptions } from '../api/ai'
+import { aiProfileLabel, newAiProfile, settings, saveLocalSettings, type Settings } from '../store'
+import { fetchStorage } from '../api/settings'
+import { fetchAnalyses, fetchAnalysisStorage } from '../api/analysis'
+import { fetchHistory, fetchHistoryStorage, historyDate } from '../api/napcat'
+import TaskStorage from '../components/TaskStorage.vue'
+import StorageCleanup from '../components/StorageCleanup.vue'
+import { bytes } from '../lib/format'
 import AiCostSettings from '../components/edit/AiCostSettings.vue'
+import AiUsage from '../components/edit/AiUsage.vue'
 import QceSettings from '../components/edit/QceSettings.vue'
 import AnalysisExecution from '../components/edit/AnalysisExecution.vue'
+import VersionSettings from '../components/edit/VersionSettings.vue'
 
 const draft = ref<Settings>(JSON.parse(JSON.stringify(settings)))
 const qce = ref<InstanceType<typeof QceSettings>>()
@@ -14,38 +22,75 @@ const saving = ref(false)
 const saveError = ref('')
 const savedSection = ref('')
 const reveal = ref(false)
+const editedProfileId = ref(draft.value.defaultAiProfileId)
+const editedProfile = computed(() => draft.value.aiProfiles.find(profile => profile.id === editedProfileId.value))
+watch(editedProfileId, () => { reveal.value = false })
+
+function addProfile() {
+  const profile = newAiProfile(crypto.randomUUID())
+  draft.value.aiProfiles.push(profile)
+  if (!draft.value.defaultAiProfileId) draft.value.defaultAiProfileId = profile.id
+  editedProfileId.value = profile.id
+}
+
+function removeProfile() {
+  const profiles = draft.value.aiProfiles.filter(profile => profile.id !== editedProfileId.value)
+  draft.value.aiProfiles = profiles
+  if (draft.value.defaultAiProfileId === editedProfileId.value) draft.value.defaultAiProfileId = profiles[0]?.id ?? ''
+  editedProfileId.value = draft.value.defaultAiProfileId
+}
+const storage = ref<Awaited<ReturnType<typeof fetchStorage>>>()
+const storageLoading = ref(false)
+const storageCleaning = ref(false)
+const storageError = ref('')
+const taskStorageError = ref('')
+const captureTasks = ref<Awaited<ReturnType<typeof fetchHistory>>>([])
+const analysisTasks = ref<Awaited<ReturnType<typeof fetchAnalyses>>['analyses']>([])
 const sections = [
-  { id: 'sources', name: '数据与头像', icon: 'media' },
+  { id: 'sources', name: '数据来源', icon: 'media' },
+  { id: 'storage', name: '本机存储', icon: 'history' },
   { id: 'analysis', name: '分析性能', icon: 'progress' },
   { id: 'copy', name: 'AI 文案', icon: 'copy' },
+  { id: 'about', name: '关于与更新', icon: 'info' },
 ] as const
-const current = ref<(typeof sections)[number]['id']>('sources')
-
-//: 头像来源三档。这里不放进参数面板：它是「这台机器上的用户偏好」，
-//: 不是这份报告的统计口径；放参数里会跟着报告一起被保存、被重新分析继承。
-const avatarSources: { id: AvatarSource; name: string; desc: string }[] = [
-  { id: "api", name: "接口现取", desc: "默认。报告直接引用 QQ 头像，生成和导出时不下载；查看需联网，地址包含 QQ 号，隐藏号码时不使用" },
-  { id: "zip", name: "头像包", desc: "用 QCE 导出的 avatars.zip，可离线、可分享" },
-  { id: "auto", name: "自动", desc: "有头像包就用包，没有就走接口" },
-  { id: "none", name: "不取头像", desc: "一律显示昵称首字，不发任何请求" }
-]
-function copyPreferences(options: Settings) {
-  const { aiEnabled, apiKey, aiBaseUrl, aiModel, aiCostProfiles } = options
-  const defaultCost = JSON.stringify(defaultCostOptions())
-  const profiles = Object.fromEntries(Object.entries(aiCostProfiles).filter(([, value]) => JSON.stringify(value) !== defaultCost))
-  return { aiEnabled, apiKey, aiBaseUrl, aiModel, aiCostProfiles: profiles }
-}
+const current = ref<(typeof sections)[number]['id']>(useRoute().query.section === 'copy' ? 'copy' : 'sources')
 
 const dirty = computed(() => {
   if (current.value === 'analysis') return !!execution.value?.dirty
-  if (current.value === 'sources') return !!qce.value?.dirty || draft.value.avatarSource !== settings.avatarSource
-  return JSON.stringify(copyPreferences(draft.value)) !== JSON.stringify(copyPreferences(settings))
+  if (current.value === 'sources') return !!qce.value?.dirty
+  if (current.value === 'storage' || current.value === 'about') return false
+  return JSON.stringify(draft.value) !== JSON.stringify(settings)
 })
 
 function selectSection(section: typeof current.value) {
   current.value = section
   saveError.value = ''
   savedSection.value = ''
+  if (section === 'storage') void loadStorage()
+}
+
+async function loadAnalysisTasks() {
+  const tasks: typeof analysisTasks.value = []
+  const limit = 500
+  while (true) {
+    const { analyses } = await fetchAnalyses(limit, tasks.length)
+    tasks.push(...analyses)
+    if (analyses.length < limit) return tasks
+  }
+}
+
+async function loadStorage() {
+  if (storageLoading.value) return
+  storageLoading.value = true
+  storageError.value = ''
+  taskStorageError.value = ''
+  const [data, captures, analyses] = await Promise.allSettled([fetchStorage(), fetchHistory(), loadAnalysisTasks()])
+  if (data.status === 'fulfilled') storage.value = data.value
+  else storageError.value = (data.reason as Error).message
+  captureTasks.value = captures.status === 'fulfilled' ? captures.value : []
+  analysisTasks.value = analyses.status === 'fulfilled' ? analyses.value : []
+  if (captures.status === 'rejected' || analyses.status === 'rejected') taskStorageError.value = '部分任务明细暂不可用。'
+  storageLoading.value = false
 }
 
 async function save() {
@@ -56,21 +101,13 @@ async function save() {
   const section = current.value
   try {
     if (section === 'analysis') await execution.value?.save()
-    else if (section === 'sources') {
-      await qce.value?.save()
-      if (draft.value.avatarSource !== settings.avatarSource) saveLocalSettings({ avatarSource: draft.value.avatarSource })
-    } else saveLocalSettings(JSON.parse(JSON.stringify(copyPreferences(draft.value))))
+    else if (section === 'sources') await qce.value?.save()
+    else saveLocalSettings(JSON.parse(JSON.stringify(draft.value)))
     savedSection.value = section
   } catch (error) { saveError.value = (error as Error).message }
   finally { saving.value = false }
 }
 
-const masked = computed(() => {
-  const k = draft.value.apiKey
-  if (!k) return ''
-  if (reveal.value) return k
-  return k.slice(0, 4) + '•'.repeat(Math.max(4, Math.min(24, k.length - 8))) + k.slice(-4)
-})
 </script>
 
 <template>
@@ -98,70 +135,97 @@ const masked = computed(() => {
             </article>
 
             <article class="desk-section block">
-              <div class="section-title">
-                <h2>API Key</h2>
-              </div>
-              <div class="field">
-                <label for="api-key">密钥</label>
-                <div class="key-row">
-                  <input
-                    id="api-key"
-                    v-model="draft.apiKey"
-                    class="input"
-                    :type="reveal ? 'text' : 'password'"
-                    autocomplete="off"
-                    spellcheck="false"
-                    placeholder="sk-...（留空表示不携带）"
-                  />
-                  <button class="btn btn-sm" type="button" @click="reveal = !reveal">{{ reveal ? '隐藏' : '显示' }}</button>
-                  <button class="btn btn-sm btn-ghost" type="button" :disabled="!draft.apiKey" @click="draft.apiKey = ''">清除</button>
+              <div class="section-title"><h2>模型配置</h2></div>
+              <div class="profile-actions">
+                <div v-if="draft.aiProfiles.length" class="field profile-picker">
+                  <label for="edit-ai-profile">编辑配置</label>
+                  <select id="edit-ai-profile" v-model="editedProfileId" class="input">
+                    <option v-for="profile in draft.aiProfiles" :key="profile.id" :value="profile.id">
+                      {{ aiProfileLabel(profile) }}{{ profile.id === draft.defaultAiProfileId ? '（默认）' : '' }}
+                    </option>
+                  </select>
                 </div>
-                <p v-if="draft.apiKey" class="tiny muted mono">{{ masked }}</p>
-                <p class="desk-note"><WorkspaceIcon name="info" :size="16" />密钥以明文保存在本机浏览器，不写入报告。请勿在公用电脑填写。</p>
+                <button class="btn btn-sm" type="button" @click="addProfile">新增配置</button>
               </div>
-              <div class="field">
-                <label for="ai-base-url">OpenAI 兼容接口地址</label>
-                <input id="ai-base-url" v-model.trim="draft.aiBaseUrl" class="input" placeholder="https://api.openai.com/v1（留空使用此地址）" />
-              </div>
-              <div class="field">
-                <label for="ai-model">模型名称</label>
-                <input id="ai-model" v-model.trim="draft.aiModel" list="ai-provider-models" class="input" placeholder="填写服务商支持的模型名称" />
-              </div>
-              <details class="desk-details">
-                <summary>接口和模型填写说明</summary>
-                <p class="tiny muted">使用服务商提供的接口根地址，按要求填写 /v1。本机服务可填写 localhost。模型需支持聊天接口和 JSON 返回。</p>
-              </details>
+              <p v-if="!editedProfile" class="muted">添加模型配置后，即可在报告中选择它来生成文案。</p>
+              <template v-else>
+                <div class="field">
+                  <label for="ai-profile-name">配置名称</label>
+                  <input id="ai-profile-name" v-model.trim="editedProfile.name" class="input" maxlength="80" placeholder="例如：工作账号 · 日常文案" />
+                </div>
+                <div class="field">
+                  <label for="ai-base-url">OpenAI 兼容接口地址</label>
+                  <input id="ai-base-url" v-model.trim="editedProfile.aiBaseUrl" class="input" maxlength="500" placeholder="https://api.openai.com/v1（留空使用此地址）" />
+                </div>
+                <div class="field">
+                  <label for="ai-model">模型名称</label>
+                  <input id="ai-model" v-model.trim="editedProfile.aiModel" class="input" maxlength="120" placeholder="填写服务商支持的模型名称" />
+                </div>
+                <div class="field">
+                  <label for="api-key">API Key</label>
+                  <div class="key-row">
+                    <input id="api-key" v-model.trim="editedProfile.apiKey" class="input" :type="reveal ? 'text' : 'password'" autocomplete="off" spellcheck="false" />
+                    <button class="btn btn-sm" type="button" @click="reveal = !reveal">{{ reveal ? '隐藏' : '显示' }}</button>
+                    <button class="btn btn-sm btn-ghost" type="button" :disabled="!editedProfile.apiKey" @click="editedProfile.apiKey = ''">清除</button>
+                  </div>
+                  <p class="desk-note"><WorkspaceIcon name="info" :size="16" />密钥以明文保存在当前浏览器。请勿在公用电脑填写。</p>
+                </div>
+                <div class="profile-actions">
+                  <button class="btn btn-sm" type="button" :disabled="editedProfile.id === draft.defaultAiProfileId" @click="draft.defaultAiProfileId = editedProfile.id">设为生成默认</button>
+                  <button class="btn btn-sm btn-ghost" type="button" @click="removeProfile">删除此配置</button>
+                </div>
+              </template>
             </article>
 
-            <AiCostSettings :draft="draft" />
+            <AiCostSettings v-if="editedProfile" :cost-options="editedProfile.costOptions" />
+            <AiUsage />
           </div>
           <div class="settings-body" v-show="current === 'analysis'"><AnalysisExecution ref="execution" /></div>
           <div class="settings-body" v-show="current === 'sources'">
             <QceSettings ref="qce" />
-            <article class="desk-section block">
-              <div class="section-title">
-                <h2>头像来源</h2>
-              </div>
-              <p class="desk-note"><WorkspaceIcon name="info" :size="16" />使用腾讯头像接口时，QQ 号会发送给腾讯。</p>
-              <div class="avatar-src">
-                <button
-                  v-for="item in avatarSources"
-                  :key="item.id"
-                  class="avatar-src-card"
-                  :class="{ active: draft.avatarSource === item.id }"
-                  :aria-pressed="draft.avatarSource === item.id"
-                  type="button"
-                  @click="draft.avatarSource = item.id"
-                >
-                  <span class="avatar-src-name">{{ item.name }}</span>
-                  <span class="avatar-src-desc tiny muted">{{ item.desc }}</span>
-                </button>
-              </div>
-            </article>
-
           </div>
+          <section v-if="current === 'storage'" class="settings-body desk-section" aria-labelledby="storage-heading">
+            <div class="row storage-heading">
+              <h2 id="storage-heading">本机存储</h2>
+              <button class="btn btn-sm" type="button" :disabled="storageLoading || storageCleaning" @click="loadStorage">刷新</button>
+            </div>
+            <p v-if="storageLoading" class="muted" role="status">正在统计数据目录…</p>
+            <p v-if="storageError" class="desk-alert" role="alert">{{ storageError }}<template v-if="storage">，当前显示上次统计。</template></p>
+            <template v-if="storage">
+              <dl class="desk-overview"><div><dt>数据目录总大小</dt><dd>{{ bytes(storage.bytes) }}</dd></div></dl>
+              <div class="field">数据目录 <code class="storage-path muted">{{ storage.root }}</code></div>
+              <StorageCleanup :items="storage.cleanup" :loading="storageLoading || !!storageError"
+                @busy="storageCleaning = $event" @cleaned="loadStorage" />
+              <table v-if="storage.rows.length" class="desk-table storage-table" aria-label="磁盘占用明细">
+                <thead><tr><th scope="col">类别</th><th scope="col">大小</th></tr></thead>
+                <tbody>
+                  <tr v-for="row in storage.rows" :key="row.key">
+                    <th scope="row">{{ row.label }}</th><td class="num">{{ bytes(row.bytes) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <section aria-labelledby="task-storage-heading" class="storage-tasks">
+                <h3 id="task-storage-heading">按任务查看</h3>
+                <p v-if="taskStorageError" class="muted" role="status">{{ taskStorageError }}</p>
+                <p v-if="!captureTasks.length && !analysisTasks.length && !taskStorageError" class="muted">暂无聊天获取或分析任务。</p>
+                <template v-if="captureTasks.length">
+                  <h4>聊天获取</h4>
+                  <TaskStorage v-for="task in captureTasks" :key="task.id"
+                    :label="`${task.spec.name || task.spec.group} · ${historyDate(task.spec.start)} 至 ${historyDate(task.spec.end)}`"
+                    :load="() => fetchHistoryStorage(task.id)" />
+                </template>
+                <template v-if="analysisTasks.length">
+                  <h4>分析</h4>
+                  <TaskStorage v-for="task in analysisTasks" :key="task.analysisId"
+                    :label="`${task.group.name || '群聊报告'} · ${task.createdAt.replace('T', ' ').slice(0, 19)} · ${task.analysisId.slice(-6)}`"
+                    :load="() => fetchAnalysisStorage(task.analysisId)" />
+                </template>
+              </section>
+            </template>
+          </section>
+          <VersionSettings v-if="current === 'about'" class="settings-body" />
         </fieldset>
-        <footer class="panel-actions settings-actions">
+        <footer v-if="current !== 'storage' && current !== 'about'" class="panel-actions settings-actions">
           <p v-if="saveError" class="settings-save-error" role="alert">{{ saveError }}</p>
           <p v-else class="muted" role="status">{{ dirty ? '有未保存的更改' : savedSection === 'analysis' ? '已保存，下次分析时生效' : savedSection ? '已保存' : '' }}</p>
           <button class="btn btn-primary" :disabled="!dirty || saving || (current === 'sources' && qce?.busy)" @click="save">{{ saving ? '正在保存…' : '保存更改' }}</button>
@@ -249,47 +313,21 @@ const masked = computed(() => {
   letter-spacing: 0.02em;
 }
 
-.mono {
-  font-family: ui-monospace, monospace;
-}
-
-.avatar-src {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.avatar-src-card {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--bg-soft);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.16s var(--ease);
-}
-
-.avatar-src-card[aria-pressed=true] {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--ring);
-}
-
-.avatar-src-name {
-  font-size: var(--text-body);
-  font-weight: 700;
-}
-
-.avatar-src-desc {
-  line-height: 1.4;
-}
+.profile-actions { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.profile-picker { flex: 1 1 260px; min-width: 0; margin: 0; }
+.profile-picker .input { width: 100%; }
 
 .settings-panel { min-width: 0; }
 .settings-fields { min-width: 0; margin: 0; padding: 18px 20px; border: 0; }
 .settings-actions { position: sticky; bottom: 0; z-index: 1; }
 .settings-actions .btn { flex: none; }
 .settings-save-error { color: var(--danger); overflow-wrap: anywhere; }
+.storage-heading { justify-content: space-between; }
+.storage-path { overflow-wrap: anywhere; }
+.storage-table { margin-top: 12px; }
+.storage-tasks { display: grid; gap: 8px; }
+.storage-tasks h3, .storage-tasks h4 { margin: 8px 0 0; }
+.storage-tasks :deep(.task-storage) { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.storage-table tbody th { font-weight: normal; }
+.storage-table tr > :last-child { text-align: right; white-space: nowrap; }
 </style>

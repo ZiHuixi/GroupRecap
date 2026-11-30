@@ -2,9 +2,12 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { deleteAnalysis, fetchActiveAnalyses, fetchAnalyses } from '../api/analysis'
+import { qqGroupAvatar } from '../api/napcat'
 import type { ActiveAnalysis } from '../api/analysis'
 import AnalysisProgressCard from '../components/AnalysisProgressCard.vue'
+import DeleteListAction from '../components/DeleteListAction.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
+import { bytes, dateRange } from '../lib/format'
 import { forgetAnalysis, pendingAnalyses } from '../lib/report-workflow'
 import type { AnalysisSummary } from '../types/analysis'
 
@@ -12,7 +15,7 @@ const route = useRoute(), router = useRouter()
 const reports = ref<AnalysisSummary[]>([])
 const loading = ref(true)
 const error = ref('')
-const deleteError = ref('')
+const deleteNotice = ref('')
 const deleting = ref('')
 const query = ref('')
 const jobs = ref<ActiveAnalysis[]>(pendingAnalyses())
@@ -24,6 +27,20 @@ const filtered = computed(() => {
   const needle = query.value.trim().toLowerCase()
   return reports.value.filter(row => [row.group.name, row.group.id, row.analysisId].some(value => String(value ?? '').toLowerCase().includes(needle)))
 })
+
+const failedAvatars = ref(new Set<string>())
+
+function groupAvatar(row: AnalysisSummary) {
+  const id = row.group.id
+  const hide = row.privacy?.hide ?? (row.privacy?.mode === 'public' ? ['avatar', 'group_id'] : [])
+  return /^[0-9]{5,12}$/.test(id) && !hide.includes('avatar') && !hide.includes('group_id') && !failedAvatars.value.has(id)
+    ? qqGroupAvatar(id) : undefined
+}
+
+function reportPeriod(row: AnalysisSummary) {
+  const [start, end] = row.group.selectedRange ?? row.group.range ?? []
+  return dateRange(start, start === end ? undefined : end)
+}
 
 function mergeJob(job: ActiveAnalysis) {
   const existing = jobs.value.findIndex(row => row.analysisId === job.analysisId)
@@ -68,14 +85,16 @@ async function load() {
 }
 
 async function remove(row: AnalysisSummary) {
-  if (!window.confirm(`删除「${row.group.name || row.analysisId}」？分析快照、版式和导出文件将一并删除，无法撤销。`)) return
   deleting.value = row.analysisId
-  deleteError.value = ''
+  deleteNotice.value = ''
   try {
-    await deleteAnalysis(row.analysisId)
+    const result = await deleteAnalysis(row.analysisId)
+    deleteNotice.value = result.archiveRemoved
+      ? `分析已删除，消息归档同时释放约 ${bytes(result.reclaimedBytes)}。`
+      : '分析及其专属文件已删除。'
     reports.value = reports.value.filter(item => item.analysisId !== row.analysisId)
-  } catch (err) { deleteError.value = err instanceof Error ? err.message : String(err) }
-  finally { deleting.value = '' }
+    dismissJob(row.analysisId)
+  } finally { deleting.value = '' }
 }
 
 onMounted(() => {
@@ -118,7 +137,8 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <p v-if="error || deleteError" class="desk-alert" role="alert">{{ error || deleteError }}</p>
+      <p v-if="error" class="desk-alert" role="alert">{{ error }}</p>
+      <p v-if="deleteNotice" class="desk-note" role="status">{{ deleteNotice }}</p>
       <p v-if="loading" class="library-state muted" role="status">正在读取报告…</p>
       <div v-else-if="!error && !filtered.length" class="library-state" role="status">
         <span class="empty-symbol"><WorkspaceIcon :name="query.trim() ? 'search' : 'reports'" :size="25" /></span>
@@ -126,19 +146,32 @@ onBeforeUnmount(() => {
         <button v-if="query.trim()" class="btn" @click="query = ''">清除搜索</button>
       </div>
       <table v-else-if="filtered.length" class="desk-table report-table" aria-label="本机报告">
-        <thead><tr><th scope="col">报告</th><th scope="col">已分析消息</th><th scope="col">创建时间</th><th scope="col">操作</th></tr></thead>
+        <thead><tr><th scope="col">报告</th><th scope="col">统计时段</th><th scope="col">已分析消息</th><th scope="col">创建时间</th><th scope="col">操作</th></tr></thead>
         <tbody>
           <tr v-for="row in filtered" :key="row.analysisId">
             <td><div class="report-identity">
-              <span class="desk-glyph"><WorkspaceIcon name="reports" :size="18" /></span>
-              <div><strong>{{ row.group.name || '群聊报告' }}</strong><small class="muted num">{{ row.group.id ? `群 ${row.group.id}` : row.analysisId }}</small></div>
+              <span class="report-avatar" aria-hidden="true">
+                {{ row.group.name?.trim().match(/^./u)?.[0] || '群' }}
+                <img v-if="groupAvatar(row)" :src="groupAvatar(row)" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" @error="failedAvatars.add(row.group.id)" />
+              </span>
+              <div class="report-name">
+                <strong>{{ row.group.name || '群聊报告' }}</strong>
+                <small class="muted num">
+                  <span v-if="row.group.id">群 {{ row.group.id }}</span>
+                  <span :title="row.analysisId">编号 {{ row.analysisId.slice(-6) }}</span>
+                  <span v-if="row.exists && row.bytes != null">分析文件 {{ bytes(row.bytes) }}</span>
+                </small>
+              </div>
             </div></td>
+            <td class="num">{{ reportPeriod(row) }}</td>
             <td class="num">{{ row.group.analyzedMessages?.toLocaleString('zh-CN') ?? '—' }}</td>
-            <td class="num muted"><time :datetime="row.createdAt">{{ row.createdAt.replace('T', ' ').slice(0, 16) }}</time></td>
+            <td class="num muted"><time :datetime="row.createdAt">{{ row.createdAt.replace('T', ' ').slice(0, 19) }}</time></td>
             <td><div class="desk-actions">
               <RouterLink v-if="row.exists" class="btn btn-sm" :to="{ name: 'editor', params: { id: row.analysisId } }">打开</RouterLink>
               <span v-else class="muted">文件已移除</span>
-              <button class="btn btn-sm btn-icon btn-ghost" :disabled="!!deleting" :aria-label="`删除 ${row.group.name || row.analysisId}`" title="删除报告" @click="remove(row)"><WorkspaceIcon name="trash" :size="17" /></button>
+              <DeleteListAction :item="`${row.group.name || '群聊报告'} · ${row.createdAt.replace('T', ' ').slice(0, 19)}`"
+                label="删除分析" description="将删除这份分析和专属文件。其他任务使用的消息归档会保留。"
+                :remove="() => remove(row)" :disabled="!!deleting" />
             </div></td>
           </tr>
         </tbody>
@@ -167,8 +200,12 @@ onBeforeUnmount(() => {
 .report-table tbody tr:last-child td { border-bottom: 0; }
 .report-library > .desk-alert { margin: 12px 16px; }
 .report-identity { display: flex; align-items: center; gap: 11px; }
-.report-identity .desk-glyph { background: var(--panel-2); }
-.report-table td small { display: block; }
-.report-table td:last-child { width: 165px; }
+.report-avatar { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; overflow: hidden; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+.report-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.report-name { min-width: 0; overflow-wrap: anywhere; }
+.report-name small { display: flex; flex-wrap: wrap; gap: 2px 9px; margin-top: 3px; }
+.report-table td:nth-child(2), .report-table td:nth-child(4) { white-space: nowrap; }
+.report-table td:last-child { width: 128px; }
+.report-table td:last-child .desk-actions { gap: 4px; flex-wrap: nowrap; }
 @media (max-width: 560px) { .reports-controls, .library-tools { flex-wrap: wrap; } .report-search { max-width: 100%; } }
 </style>

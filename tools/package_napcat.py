@@ -1,7 +1,7 @@
-"""Add a clean, pinned NapCat runtime to a GroupReport deployment folder.
+"""Add a clean, pinned NapCat runtime to a GroupRecap deployment folder.
 
 Usage: python tools/package_napcat.py --source <Framework directory> --app-dir <deployment>
-Copies no login state, QCE plugin, QCE server, or user chat data.
+Excludes login state, third-party plugins, and user chat data.
 """
 from __future__ import annotations
 
@@ -50,4 +50,4 @@ if __name__ == '__main__':
     parser.add_argument('--app-dir', required=True)
     args = parser.parse_args()
     result = package(args.source, args.app_dir)
-    print('已准备无账号数据、无 QCE 的离线运行环境：', result)
+    print('已准备离线采集运行环境：', result)

@@ -3,10 +3,10 @@ from copy import deepcopy
 import json
 import hashlib
 import re
+import sqlite3
+from contextlib import closing
 import time
 import threading
-import io
-import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -33,7 +33,13 @@ def test_upload_reanalysis_and_read_views(tmp_path):
         assert "version" not in first
         assert len(first["results"]) == len(ITEMS_BY_ID)
         assert all(value["status"] == "ok" for value in first["results"].values())
-        assert (root / "analyses" / (first_id + ".json")).exists()
+        report_file = root / "analyses" / (first_id + ".json")
+        storage_url = f"/api/analysis/{first_id}/storage"
+        storage = {row['key']: row for row in client.get(storage_url).json()['rows']}
+        assert storage['result']['bytes'] == report_file.stat().st_size
+        assert not storage['result']['shared']
+        assert storage['messages']['bytes'] > 0 and storage['messages']['shared']
+        assert storage['derived']['bytes'] > 0 and storage['derived']['shared']
         assert not list((root / "reports").glob("*.json"))
         assert not list((root / "candidates").rglob("*.json"))
         before = deepcopy(first)
@@ -47,6 +53,8 @@ def test_upload_reanalysis_and_read_views(tmp_path):
                 assert second["measures"][key] == first["measures"][key], key
                 assert second["params"][key] == first["params"][key], key
         assert client.get(f"/api/analysis/{first_id}").json() == before
+        indexed = client.get("/api/analysis?limit=1").json()["analyses"]
+        assert [row["analysisId"] for row in indexed] == [second["analysisId"]]
         view = client.get(f"/api/analysis/{first_id}/blocks", params={"items": "msg.count,meme.hot", "output": "*", "top": 200})
         assert view.status_code == 200
         assert "main" in view.json()["blocks"]["msg.count"]
@@ -260,55 +268,54 @@ def test_editor_preview_finalize_and_exports_do_not_write_derived_facts(tmp_path
 
 
 @pytest.mark.parametrize("mode", ["private", "share", "public"])
-def test_avatar_resources_follow_privacy_reanalysis_export_and_retention(tmp_path, mode, monkeypatch):
-    from PIL import Image
+def test_api_avatars_follow_privacy_reanalysis_and_export(tmp_path, mode, monkeypatch):
     monkeypatch.setattr("urllib.request.urlopen", lambda *args, **kwargs: pytest.fail("Analysis must never download remote avatars"))
+    monkeypatch.setattr("app.deliver.raster_avatars.fetch_avatar", lambda *_: None)
     source = tmp_path / "source"
     source.mkdir()
     raw = write_export(source, leaderboard_fixture()).read_bytes()
-    image = io.BytesIO()
-    Image.new("RGB", (32, 24), "red").save(image, format="PNG")
-    archive = io.BytesIO()
-    # A reference run supplies the real fixture identities without assuming their layout.
     root = tmp_path / "data"
     with TestClient(create_app(str(root))) as client:
-        baseline = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)}).json()
-        with zipfile.ZipFile(archive, "w") as bundle:
-            for row in baseline["roster"]:
-                bundle.writestr("private_name_" + row["address"] + ".png", image.getvalue())
-        response = client.post("/api/analysis/sync", files={"file": ("qce.json", raw), "avatars": ("avatars.zip", archive.getvalue())},
-                               data={"avatar_source": "zip", "privacy": json.dumps({"mode": mode})})
+        response = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)},
+                               data={"privacy": json.dumps({"mode": mode})})
         assert response.status_code == 200, response.text
         snapshot = response.json()
         analysis_id = snapshot["analysisId"]
-        resources = {row.get("avatarRef") for row in snapshot["roster"]} - {None}
+        urls = {row.get("avatarUrl") for row in snapshot["roster"]} - {None}
+        assert not any("avatarRef" in row for row in snapshot["roster"])
         html = client.post(f"/api/analysis/{analysis_id}/html", json={})
         assert html.status_code == 200
         if mode == "public":
-            assert not resources and "data:image/webp;base64," not in html.text
-            assert not (root / "assets" / analysis_id).exists()
+            assert not urls and "q1.qlogo.cn" not in html.text
         else:
-            assert len(resources) == 1  # identical image bytes deduplicate
-            resource = next(iter(resources))
-            asset = client.get(f"/api/analysis/{analysis_id}/assets/{resource}")
-            assert asset.status_code == 200 and asset.content[:4] == b"RIFF"
-            assert "data:image/webp;base64," in html.text
-            assert client.get(f"/api/analysis/{analysis_id}/assets/{resource}").content == asset.content
-        assert client.get(f"/api/avatar/{analysis_id}/123456789").status_code == 404
+            assert urls and all(url.startswith("https://q1.qlogo.cn/") for url in urls)
+            assert "q1.qlogo.cn" in html.text
+        assert not (root / "assets" / analysis_id).exists()
         child = client.post(f"/api/analysis/{analysis_id}/reanalyze", json={"changes": {"time.night": {"night.start_hour": 1}}})
         assert child.status_code == 200, child.text
-        assert [row.get("avatarRef") for row in child.json()["roster"]] == [row.get("avatarRef") for row in snapshot["roster"]]
+        assert {row.get("avatarUrl") for row in child.json()["roster"]} - {None} == urls
         child_id = child.json()["analysisId"]
+        db = client.app.state.db
+        package = dict(id='delete-fixture', report_id=analysis_id, template='standard')
+        db.save_ai_manual(package)
+        db.create_ai_job({**package, 'status': 'paused'}, [dict(id=1, status='queued', kind='copy')])
+        db.save_review_header(analysis_id, [1], {'fixture': True})
         assert client.delete(f"/api/analysis/{analysis_id}").json()["inputRetained"]
-        if resources:
-            assert client.get(f"/api/analysis/{child_id}/assets/{next(iter(resources))}").status_code == 200
+        assert db.get_ai_manual(package['id']) is None
+        assert db.get_ai_job(package['id']) is None and not db.ai_units(package['id'])
+        assert db.get_review_header(analysis_id, [1]) is None
+        evidence, = (root / 'napcat' / 'corpora').glob('*/evidence.sqlite3')
+        with closing(sqlite3.connect(evidence)) as conn:
+            assert conn.execute('SELECT 1 FROM review_meta WHERE analysis_id=?', (analysis_id,)).fetchone() is None
+            assert conn.execute('SELECT 1 FROM review_meta WHERE analysis_id=?', (child_id,)).fetchone()
+        review_url = f"/api/analysis/{child_id}/text-review/status"
+        assert client.get(review_url).json()["confirmed"] is False
         confirm_text_review(client, child_id)
+        assert client.get(review_url).json()["confirmed"] is True
         exported = client.post(f"/api/analysis/{child_id}/exports", json={"privacy": {"mode": "public"}})
         assert exported.status_code == 200, exported.text
-        assert "data:image/webp;base64," not in site_scripts(exported.json()["path"])
+        assert "q1.qlogo.cn" not in site_scripts(exported.json()["path"])
         assert client.delete(f"/api/analysis/{child_id}").json()["inputRetained"] is False
-        assert not (root / "assets" / analysis_id).exists()
-        assert not (root / "uploads" / (analysis_id + "-avatars.zip")).exists()
 
 
 def _wait_job(client, analysis_id):
@@ -320,6 +327,44 @@ def _wait_job(client, analysis_id):
             return response.json()
         time.sleep(.02)
     raise AssertionError("Analysis job did not finish")
+
+
+def test_report_list_only_reads_the_index_and_skips_unpublished_or_unindexed_files(tmp_path, monkeypatch):
+    root = tmp_path / "data"
+    app = create_app(str(root))
+    paths = app.state.paths
+    db = app.state.db
+    with TestClient(app) as client:
+        for day, ident in enumerate(("older", "newer", "pending", "stale", "old-data"), 1):
+            if ident != "old-data":
+                db.save_analysis_summary({
+                    "analysisId": ident, "createdAt": f"2026-11-{day:02d}T00:00:00+08:00",
+                    "group": {"name": "合成群", "analyzedMessages": 12},
+                    "privacy": {"mode": "private"}, "addressing": "uin",
+                    "measures": {"secret-facts": {}},
+                })
+            if ident not in ("pending", "stale"):
+                with (paths.analyses / f"{ident}.json").open("wb") as snapshot:
+                    snapshot.truncate(44_000_000)
+        (paths.analyses / "stale.json").mkdir()  # not a published file
+
+        open_path = Path.open
+
+        def reject_snapshot_open(path, *args, **kwargs):
+            assert path.parent != paths.analyses, f"Opened analysis snapshot from the report list: {path}"
+            return open_path(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "open", reject_snapshot_open)
+        assert client.get("/api/analysis?limit=1").json() == {"analyses": [{
+            "analysisId": "newer", "createdAt": "2026-11-02T00:00:00+08:00",
+            "group": {"name": "合成群", "analyzedMessages": 12},
+            "privacy": {"mode": "private"}, "addressing": "uin",
+            "bytes": 44_000_000, "exists": True,
+        }]}
+        assert [row["analysisId"] for row in client.get("/api/analysis").json()["analyses"]] == ["newer", "older"]
+        (paths.analyses / "newer.json").unlink()
+        assert [row["analysisId"] for row in client.get("/api/analysis?limit=1").json()["analyses"]] == ["older"]
+        assert (paths.analyses / "old-data.json").stat().st_size == 44_000_000
 
 
 def test_background_upload_progress_history_and_restart(tmp_path):
@@ -361,6 +406,7 @@ def test_background_upload_progress_history_and_restart(tmp_path):
     with TestClient(create_app(str(root))) as restarted:
         assert restarted.get(f"/api/analysis/{analysis_id}/status").json()["done"]
         assert "event: done" in restarted.get(f"/api/analysis/{analysis_id}/events").text
+        assert [row["analysisId"] for row in restarted.get("/api/analysis").json()["analyses"]] == [analysis_id]
 
 
 def test_cancelling_job_publishes_no_partial_snapshot(tmp_path, monkeypatch):
@@ -422,6 +468,7 @@ def test_deletion_preserves_shared_input_until_the_last_snapshot_is_removed(tmp_
         assert not Path(exported["path"]).exists()
         assert app.state.db.get_analysis_config(first_id) is None
         assert not app.state.db.list_analysis_exports(first_id)
+        assert [row["analysisId"] for row in client.get("/api/analysis").json()["analyses"]] == [second_id]
         third = client.post(f"/api/analysis/{second_id}/reanalyze", json={"changes": {}})
         assert third.status_code == 200, third.text
         third_id = third.json()["analysisId"]
