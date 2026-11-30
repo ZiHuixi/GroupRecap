@@ -9,7 +9,7 @@ from typing import Callable, Mapping
 from ..declare.analysis import fingerprint, validate_cell
 from ..declare.params import effective_values
 from ..declare.registry import ITEMS_BY_ID
-from ..declare.sources import SOURCES, effective_keys, source_order
+from ..declare.sources import SOURCES, WORD_ASSIGNMENT_PARAMS, effective_keys, shares_word_assignment, source_order
 from ..declare.schemas import validate_measure
 from ..declare.recipes import RECIPES
 from ..declare.metrics import METRICS
@@ -124,6 +124,25 @@ class Engine:
         self.catalog = ITEMS_BY_ID if catalog is None else catalog
         self.errors = {}
 
+    def _share_word_assignment_params(self, params, previous, changes):
+        # Word-report metrics use one segmentation configuration. Expression
+        # mining still owns its baseline dictionary and independent settings.
+        consumers = [item for item in params if shares_word_assignment(self.catalog[item])]
+        if not consumers:
+            return
+        inherited = previous.get('word.cloud') or next((previous[item] for item in consumers if item in previous), {})
+        shared = effective_values(WORD_ASSIGNMENT_PARAMS, inherited)
+        explicit = {}
+        for item in consumers:
+            for key in changes.get(item, {}).keys() & shared.keys():
+                value = params[item][key]
+                if key in explicit and explicit[key] != value:
+                    raise ValueError(f'词语统计共用分词参数，同一份报告不能为 {key} 设置不同的值')
+                explicit[key] = value
+        shared.update(explicit)
+        for item in consumers:
+            params[item].update(shared)
+
     @timed('pipeline', 'engine.run')
     def run(self, *, input_fingerprint, roster, previous=None, changes=None, item_ids=None, progress=None, should_stop=None):
         previous, changes = previous or {}, changes or {}
@@ -142,6 +161,7 @@ class Engine:
         # Validate the whole request before building any source or publishing anything.
         params = {key: effective_values(effective_keys(self.catalog[key]),
                   previous.get("params", {}).get(key), changes.get(key)) for key in wanted}
+        self._share_word_assignment_params(params, previous.get('params', {}), changes)
         reusable = {}
         if self.graph.prebuild:
             # A complete prior item needs no sources at all. In particular,

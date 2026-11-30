@@ -28,7 +28,7 @@ from ..declare.params import PARAMS, effective_values
 from ..declare.input_settings import FILTER_SPECS, input_settings as normalize_settings
 from ..declare.privacy import schemas_for_analysis
 from ..declare.registry import ITEMS_BY_ID
-from ..declare.sources import effective_keys
+from ..declare.sources import effective_keys, shares_word_assignment
 from ..infra import analysis_store, asset_store, plan_store
 from ..infra.storage import bytes_at, corpus_storage
 from ..infra.performance import timed, span
@@ -243,15 +243,20 @@ def _compute_publish(request, session, analysis_id, **kwargs):
 @timed('pipeline', 'compute_publish')
 def _calculate_publish(request, session, analysis_id, *, previous=None, changes=None, item_ids=None, upload_id=None, policy=None, progress=None, should_stop=None):
     if previous is None:
-        # Local vocabulary seeds each new analysis. It becomes an explicit
-        # per-item parameter, so later edits and signatures remain isolated.
+        # Local vocabulary seeds the shared word settings and the independent
+        # expression settings for each new analysis.
         words = request.app.state.db.words_of() + request.app.state.db.words_of(str(session.export.chat_info.group_id))
         if words:
             changes = deepcopy(changes or {})
-            for item in ITEMS_BY_ID.values():
-                if "analyze.extra_words" in effective_keys(item):
+            key = 'analyze.extra_words'
+            selected = [ITEMS_BY_ID[name] for name in (ITEMS_BY_ID if item_ids is None else item_ids)]
+            shared = [item for item in selected if shares_word_assignment(item)]
+            explicit = {item.id for item in shared if key in changes.get(item.id, {})}
+            seeded = explicit or ({shared[0].id} if shared else set())
+            for item in selected:
+                if item.id in seeded or (item not in shared and key in effective_keys(item)):
                     values = changes.setdefault(item.id, {})
-                    values["analyze.extra_words"] = list(dict.fromkeys([*words, *values.get("analyze.extra_words", [])]))
+                    values[key] = list(dict.fromkeys([*words, *values.get(key, [])]))
     try:
         snapshot = session.run(analysis_id, previous=previous, changes=changes, item_ids=item_ids,
                                progress=progress, should_stop=should_stop)

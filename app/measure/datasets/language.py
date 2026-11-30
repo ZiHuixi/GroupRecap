@@ -122,7 +122,7 @@ class LanguageDataset:
     word_labels: object = None
 
     @classmethod
-    def build(cls, messages, identity, tokens=None):
+    def build(cls, messages, identity, tokens=None, *, word_labels_override=None):
         from ..artifacts import aligned_columns
         from .lexical_rows import LexicalRows
         lexical_rows = getattr(tokens.tokens, 'rows', None) if tokens else None
@@ -310,5 +310,8 @@ class LanguageDataset:
                 )
             ),
             excluded_words=tuple(tokens.segmenter.excluded_words) if tokens else (),
-            word_labels=freeze(word_labels(forms, getattr(tokens.segmenter, 'preferred_words', ()) if tokens else ())),
+            word_labels=freeze({
+                **word_labels(forms, getattr(tokens.segmenter, 'preferred_words', ()) if tokens else ()),
+                **(word_labels_override or {}),
+            }),
         )

@@ -533,7 +533,7 @@ class WordMiner:
 
         new_terms = set(discovered) | set(merged)
         max_len = max((len(w) for w in new_terms), default=0)
-        term_matcher = PhraseMatcher(new_terms) if new_terms else None
+        term_matcher = PhraseMatcher(new_terms) if new_terms and self._segmenter is None else None
         support = term_support or {}
         priorities = _term_priorities(new_terms, support, self._discovery_evidence)
         matches_term = term_matcher.contains if term_matcher else None
@@ -549,13 +549,9 @@ class WordMiner:
         protected_words = frozenset(word_key(word) for word in protected_words)
         hits = 0
 
-        def reprocess(text, words, protected):
+        def merge_token_pairs(text, words, protected):
             if not matches_term(text):
                 return False, words
-            if self._segmenter is not None:
-                return True, _apply_discovered_spans(text, words, term_matcher, blocked_pattern,
-                                                     protected_words, protected, priorities,
-                                                     allow_latin_fragments=self._allow_latin_fragments)
             return True, _greedy_merge(words, new_terms, max_len,
                                        blocked_pattern=blocked_pattern,
                                        protected_words=protected_words,
@@ -565,6 +561,9 @@ class WordMiner:
                                        term_support=support,
                                        dominated_terms=dominated_terms)
 
+        reprocess = (final_word_assigner(priorities, blocked_words, protected_words,
+                                         allow_latin_fragments=self._allow_latin_fragments)
+                     if self._segmenter is not None else merge_token_pairs)
         cached = lru_cache(maxsize=16384)(reprocess)
         senders = senders_per_text if senders_per_text is not None else repeat("")
         from ..artifacts import aligned_columns
@@ -576,7 +575,7 @@ class WordMiner:
 
         def finalized(text, words, protected=()):
             matched, final_words = False, words
-            if matches_term is not None:
+            if new_terms:
                 if not protected and len(text) <= 128 and len(words) <= 24:
                     matched, final_words = cached(text, tuple(words), ())
                 else:
@@ -646,19 +645,41 @@ def _term_priorities(new_terms, support, evidence):
     return priorities
 
 
-def counted_word_resolver(mining, blocked_words, protected_words, *, allow_latin_fragments=False):
-    """Replay final word assignments using the same corpus vocabulary as counting."""
-    priorities = dict(mining.replay_priorities)
+def _final_word_spans(priorities, blocked_words, protected_words, *, allow_latin_fragments=False):
+    priorities = dict(priorities)
     matcher = PhraseMatcher(priorities)
     blocked = re.compile(_alternation(blocked_words).pattern, re.IGNORECASE | re.ASCII) if blocked_words else None
     protected = frozenset(map(word_key, protected_words))
 
+    def resolve(text, words, protected_indices):
+        if priorities and matcher.contains(text):
+            return True, _discovered_positions(text, words, matcher, blocked, protected, protected_indices, priorities,
+                                               allow_latin_fragments=allow_latin_fragments)
+        return False, None
+
+    return resolve
+
+
+def final_word_assigner(priorities, blocked_words, protected_words, *, allow_latin_fragments=False):
+    """Produce the final token sequence using the same spans as the audit."""
+    spans = _final_word_spans(priorities, blocked_words, protected_words, allow_latin_fragments=allow_latin_fragments)
+
+    def assign(text, words, protected_indices):
+        matched, positions = spans(text, words, protected_indices)
+        return matched, words if positions is None else tuple(positions[start] for start in sorted(positions))
+
+    return assign
+
+
+def counted_word_resolver(mining, blocked_words, protected_words, *, allow_latin_fragments=False):
+    """Replay final word assignments using the same corpus vocabulary as counting."""
+    spans = _final_word_spans(mining.replay_priorities, blocked_words, protected_words,
+                             allow_latin_fragments=allow_latin_fragments)
+
     def resolve(text, words, protected_indices, base_words):
-        if matcher.contains(text):
-            positions = _discovered_positions(text, words, matcher, blocked, protected, protected_indices, priorities,
-                                              allow_latin_fragments=allow_latin_fragments)
-            if positions is not None:
-                return sorted(positions.items())
+        _, positions = spans(text, words, protected_indices)
+        if positions is not None:
+            return sorted(positions.items())
         # Anchor retained tokens against the full base sequence so a stopword
         # that contains the queried spelling cannot steal its highlight.
         retained = set(words)
@@ -666,13 +687,6 @@ def counted_word_resolver(mining, blocked_words, protected_words, *, allow_latin
                 if span is not None and word in retained]
 
     return resolve
-
-
-def _apply_discovered_spans(text, words, matcher, blocked_pattern, protected_words,
-                            protected_indices, priorities, *, allow_latin_fragments=False):
-    replacements = _discovered_positions(text, words, matcher, blocked_pattern, protected_words,
-                                         protected_indices, priorities, allow_latin_fragments=allow_latin_fragments)
-    return words if replacements is None else [replacements[start] for start in sorted(replacements)]
 
 
 def _discovered_positions(text, words, matcher, blocked_pattern, protected_words,

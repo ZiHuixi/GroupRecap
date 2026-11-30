@@ -28,9 +28,9 @@ def assert_word_source_alignment(snapshot, session):
             for pid, message in zip(identities, (message for message in messages if message.text)):
                 counts[pid] += int(is_punct_only(message.text))
         else:
-            data = sources["tokens"]
-            assert identities == data.keys
-            for pid, text, tokens in zip(data.keys, data.texts, data.tokens):
+            data = [row for row in sources['language_facts'].rows if row[2]]
+            assert identities == [row[0] for row in data]
+            for pid, _, text, tokens in data:
                 eligible = [token for token in tokens if token and not is_punct_only(token)]
                 if item_id == "word.density":
                     counts[pid] += len(eligible)
@@ -53,12 +53,13 @@ def assert_undercover_source_alignment(snapshot, session):
     item = ITEMS_BY_ID[item_id]
     params = snapshot["params"][item_id]
     sources, _ = session.preprocessing.graph.resolve(item.sources, params, "independent-undercover")
-    data = sources["word_freq"].raw.word_freq
-    token_source, _ = session.preprocessing.graph.resolve(("tokens",), params, "independent-undercover")
-    tokens = token_source["tokens"]
+    mining = sources['word_freq'].raw
+    data = mining.word_freq
     profiles = defaultdict(Counter)
-    for pid, words in zip(tokens.keys, tokens.tokens):
-        profiles[pid].update(word for word in words if len(word) >= 2)
+    for word, senders in mining.word_contributors.items():
+        if len(word) >= 2:
+            for pid, count in senders.items():
+                profiles[pid][word] = count
     speech = Counter(session.identity.key_of(message.sender) for message in sources["messages"].kept)
     for pid, cell in snapshot["measures"][item_id]["main"]["rows"].items():
         profile = profiles[pid]

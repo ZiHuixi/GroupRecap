@@ -811,7 +811,7 @@ RECIPES = MappingProxyType(
                 "language.preferences",
                 "language:habit",
                 (("frequencies", "@frequencies"),),
-                "质量合格的2–16字词、本人至少3次且跨2天；评分=sqrt(次数)×log1p(上限30的平滑个人/全群频率比)。",
+                "按与群词云一致的最终分词计数。质量合格的2–16字词在本人消息中至少出现3次且跨2天。评分=sqrt(次数)×log1p(上限30的平滑个人/全群频率比)。",
                 "实验性语言风格不能推断人格、智力或真实情绪。",
             ),
             RecipeDecl(
@@ -841,7 +841,7 @@ RECIPES = MappingProxyType(
                     ("z_limit", "$threshold.topic.surge_z"),
                     ("personal_minimum", "$threshold.topic.surge_person_min"),
                 ),
-                "话题读数保留群级证据及个人对应观察。",
+                "按与群词云一致的最终分词统计每日词频，保留群级和个人证据。",
                 "词表与先后回应只是规则读数，不代表真实情绪、语义回答或因果。",
             ),
             RecipeDecl(
