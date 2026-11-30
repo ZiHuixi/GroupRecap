@@ -1,0 +1,2712 @@
+{
+  "id": "emoji-pop",
+  "version": "1.0.1",
+  "name": "表情现场",
+  "description": "群聊与个人回顾，用立体 Emoji、海报、对话和图表讲述群聊故事。",
+  "default": false,
+  "posterScopes": ["group", "person"],
+  "reviewExpressions": true,
+  "entry": {
+    "document": "index.html",
+    "styles": [
+      "style.css",
+      "stories.css",
+      "composition.css",
+      "pop-pilot.css",
+      "poster.css",
+      "batch-a.css",
+      "batch-b.css",
+      "batch-c.css",
+      "batch-d.css",
+      "masthead.css",
+      "personal-pilot.css",
+      "group-density.css"
+    ],
+    "scripts": [
+      "vendor/qrcode.js",
+      "faces.js",
+      "motion.js",
+      "stories.js",
+      "renderers.js"
+    ]
+  },
+  "page": {
+    "width": 390,
+    "height": 844
+  },
+  "assets": [
+    {
+      "path": "assets/emoji/balloon.png"
+    },
+    {
+      "path": "assets/emoji/bolt.png"
+    },
+    {
+      "path": "assets/emoji/clapper.png"
+    },
+    {
+      "path": "assets/emoji/clown.png"
+    },
+    {
+      "path": "assets/emoji/confetti.png"
+    },
+    {
+      "path": "assets/emoji/cool.png"
+    },
+    {
+      "path": "assets/emoji/exploding-head.png"
+    },
+    {
+      "path": "assets/emoji/eyes.png"
+    },
+    {
+      "path": "assets/emoji/handshake.png"
+    },
+    {
+      "path": "assets/emoji/heart.png"
+    },
+    {
+      "path": "assets/emoji/laugh.png"
+    },
+    {
+      "path": "assets/emoji/melt.png"
+    },
+    {
+      "path": "assets/emoji/microphone.png"
+    },
+    {
+      "path": "assets/emoji/moon.png"
+    },
+    {
+      "path": "assets/emoji/owl.png"
+    },
+    {
+      "path": "assets/emoji/party.png"
+    },
+    {
+      "path": "assets/emoji/popcorn.png"
+    },
+    {
+      "path": "assets/emoji/rofl.png"
+    },
+    {
+      "path": "assets/emoji/scream.png"
+    },
+    {
+      "path": "assets/emoji/shock.png"
+    },
+    {
+      "path": "assets/emoji/shush.png"
+    },
+    {
+      "path": "assets/emoji/sparkles.png"
+    },
+    {
+      "path": "assets/emoji/speech.png"
+    },
+    {
+      "path": "assets/emoji/trophy.png"
+    },
+    {
+      "path": "assets/emoji/upside.png"
+    },
+    {
+      "path": "assets/emoji/waving-hand.png"
+    },
+    {
+      "path": "assets/emoji/megaphone.png"
+    },
+    {
+      "path": "assets/emoji/camera.png"
+    },
+    {
+      "path": "assets/emoji/camera-with-flash.png"
+    },
+    {
+      "path": "assets/emoji/calendar.png"
+    },
+    {
+      "path": "assets/emoji/disk.png"
+    },
+    {
+      "path": "assets/FLUENT-EMOJI-LICENSE.txt"
+    },
+    {
+      "path": "vendor/qrcode-LICENSE.txt"
+    },
+    {
+      "path": "assets/faces/0.png"
+    },
+    {
+      "path": "assets/faces/450.png"
+    },
+    {
+      "path": "assets/faces/451.png"
+    },
+    {
+      "path": "assets/faces/453.png"
+    },
+    {
+      "path": "assets/faces/454.png"
+    },
+    {
+      "path": "assets/faces/5.png"
+    },
+    {
+      "path": "assets/faces/455.png"
+    },
+    {
+      "path": "assets/faces/456.png"
+    },
+    {
+      "path": "assets/faces/457.png"
+    },
+    {
+      "path": "assets/faces/9.png"
+    },
+    {
+      "path": "assets/faces/10.png"
+    },
+    {
+      "path": "assets/faces/11.png"
+    },
+    {
+      "path": "assets/faces/12.png"
+    },
+    {
+      "path": "assets/faces/13.png"
+    },
+    {
+      "path": "assets/faces/452.png"
+    },
+    {
+      "path": "assets/faces/15.png"
+    },
+    {
+      "path": "assets/faces/16.png"
+    },
+    {
+      "path": "assets/faces/18.png"
+    },
+    {
+      "path": "assets/faces/19.png"
+    },
+    {
+      "path": "assets/faces/20.png"
+    },
+    {
+      "path": "assets/faces/21.png"
+    },
+    {
+      "path": "assets/faces/22.png"
+    },
+    {
+      "path": "assets/faces/23.png"
+    },
+    {
+      "path": "assets/faces/24.png"
+    },
+    {
+      "path": "assets/faces/25.png"
+    },
+    {
+      "path": "assets/faces/26.png"
+    },
+    {
+      "path": "assets/faces/27.png"
+    },
+    {
+      "path": "assets/faces/28.png"
+    },
+    {
+      "path": "assets/faces/29.png"
+    },
+    {
+      "path": "assets/faces/30.png"
+    },
+    {
+      "path": "assets/faces/31.png"
+    },
+    {
+      "path": "assets/faces/32.png"
+    },
+    {
+      "path": "assets/faces/33.png"
+    },
+    {
+      "path": "assets/faces/34.png"
+    },
+    {
+      "path": "assets/faces/35.png"
+    },
+    {
+      "path": "assets/faces/36.png"
+    },
+    {
+      "path": "assets/faces/37.png"
+    },
+    {
+      "path": "assets/faces/38.png"
+    },
+    {
+      "path": "assets/faces/39.png"
+    },
+    {
+      "path": "assets/faces/41.png"
+    },
+    {
+      "path": "assets/faces/42.png"
+    },
+    {
+      "path": "assets/faces/43.png"
+    },
+    {
+      "path": "assets/faces/46.png"
+    },
+    {
+      "path": "assets/faces/49.png"
+    },
+    {
+      "path": "assets/faces/53.png"
+    },
+    {
+      "path": "assets/faces/55.png"
+    },
+    {
+      "path": "assets/faces/56.png"
+    },
+    {
+      "path": "assets/faces/59.png"
+    },
+    {
+      "path": "assets/faces/60.png"
+    },
+    {
+      "path": "assets/faces/63.png"
+    },
+    {
+      "path": "assets/faces/64.png"
+    },
+    {
+      "path": "assets/faces/66.png"
+    },
+    {
+      "path": "assets/faces/67.png"
+    },
+    {
+      "path": "assets/faces/74.png"
+    },
+    {
+      "path": "assets/faces/75.png"
+    },
+    {
+      "path": "assets/faces/76.png"
+    },
+    {
+      "path": "assets/faces/77.png"
+    },
+    {
+      "path": "assets/faces/78.png"
+    },
+    {
+      "path": "assets/faces/79.png"
+    },
+    {
+      "path": "assets/faces/85.png"
+    },
+    {
+      "path": "assets/faces/86.png"
+    },
+    {
+      "path": "assets/faces/89.png"
+    },
+    {
+      "path": "assets/faces/96.png"
+    },
+    {
+      "path": "assets/faces/97.png"
+    },
+    {
+      "path": "assets/faces/98.png"
+    },
+    {
+      "path": "assets/faces/99.png"
+    },
+    {
+      "path": "assets/faces/100.png"
+    },
+    {
+      "path": "assets/faces/101.png"
+    },
+    {
+      "path": "assets/faces/102.png"
+    },
+    {
+      "path": "assets/faces/103.png"
+    },
+    {
+      "path": "assets/faces/104.png"
+    },
+    {
+      "path": "assets/faces/105.png"
+    },
+    {
+      "path": "assets/faces/106.png"
+    },
+    {
+      "path": "assets/faces/107.png"
+    },
+    {
+      "path": "assets/faces/108.png"
+    },
+    {
+      "path": "assets/faces/109.png"
+    },
+    {
+      "path": "assets/faces/110.png"
+    },
+    {
+      "path": "assets/faces/111.png"
+    },
+    {
+      "path": "assets/faces/112.png"
+    },
+    {
+      "path": "assets/faces/114.png"
+    },
+    {
+      "path": "assets/faces/116.png"
+    },
+    {
+      "path": "assets/faces/118.png"
+    },
+    {
+      "path": "assets/faces/119.png"
+    },
+    {
+      "path": "assets/faces/120.png"
+    },
+    {
+      "path": "assets/faces/121.png"
+    },
+    {
+      "path": "assets/faces/123.png"
+    },
+    {
+      "path": "assets/faces/124.png"
+    },
+    {
+      "path": "assets/faces/125.png"
+    },
+    {
+      "path": "assets/faces/129.png"
+    },
+    {
+      "path": "assets/faces/137.png"
+    },
+    {
+      "path": "assets/faces/144.png"
+    },
+    {
+      "path": "assets/faces/146.png"
+    },
+    {
+      "path": "assets/faces/147.png"
+    },
+    {
+      "path": "assets/faces/148.png"
+    },
+    {
+      "path": "assets/faces/169.png"
+    },
+    {
+      "path": "assets/faces/171.png"
+    },
+    {
+      "path": "assets/faces/172.png"
+    },
+    {
+      "path": "assets/faces/173.png"
+    },
+    {
+      "path": "assets/faces/174.png"
+    },
+    {
+      "path": "assets/faces/175.png"
+    },
+    {
+      "path": "assets/faces/176.png"
+    },
+    {
+      "path": "assets/faces/177.png"
+    },
+    {
+      "path": "assets/faces/178.png"
+    },
+    {
+      "path": "assets/faces/179.png"
+    },
+    {
+      "path": "assets/faces/181.png"
+    },
+    {
+      "path": "assets/faces/182.png"
+    },
+    {
+      "path": "assets/faces/183.png"
+    },
+    {
+      "path": "assets/faces/185.png"
+    },
+    {
+      "path": "assets/faces/187.png"
+    },
+    {
+      "path": "assets/faces/201.png"
+    },
+    {
+      "path": "assets/faces/212.png"
+    },
+    {
+      "path": "assets/faces/262.png"
+    },
+    {
+      "path": "assets/faces/263.png"
+    },
+    {
+      "path": "assets/faces/264.png"
+    },
+    {
+      "path": "assets/faces/265.png"
+    },
+    {
+      "path": "assets/faces/266.png"
+    },
+    {
+      "path": "assets/faces/267.png"
+    },
+    {
+      "path": "assets/faces/268.png"
+    },
+    {
+      "path": "assets/faces/269.png"
+    },
+    {
+      "path": "assets/faces/270.png"
+    },
+    {
+      "path": "assets/faces/271.png"
+    },
+    {
+      "path": "assets/faces/272.png"
+    },
+    {
+      "path": "assets/faces/273.png"
+    },
+    {
+      "path": "assets/faces/277.png"
+    },
+    {
+      "path": "assets/faces/281.png"
+    },
+    {
+      "path": "assets/faces/282.png"
+    },
+    {
+      "path": "assets/faces/283.png"
+    },
+    {
+      "path": "assets/faces/284.png"
+    },
+    {
+      "path": "assets/faces/285.png"
+    },
+    {
+      "path": "assets/faces/286.png"
+    },
+    {
+      "path": "assets/faces/287.png"
+    },
+    {
+      "path": "assets/faces/289.png"
+    },
+    {
+      "path": "assets/faces/293.png"
+    },
+    {
+      "path": "assets/faces/294.png"
+    },
+    {
+      "path": "assets/faces/295.png"
+    },
+    {
+      "path": "assets/faces/297.png"
+    },
+    {
+      "path": "assets/faces/298.png"
+    },
+    {
+      "path": "assets/faces/299.png"
+    },
+    {
+      "path": "assets/faces/300.png"
+    },
+    {
+      "path": "assets/faces/302.png"
+    },
+    {
+      "path": "assets/faces/303.png"
+    },
+    {
+      "path": "assets/faces/305.png"
+    },
+    {
+      "path": "assets/faces/306.png"
+    },
+    {
+      "path": "assets/faces/307.png"
+    },
+    {
+      "path": "assets/faces/311.png"
+    },
+    {
+      "path": "assets/faces/312.png"
+    },
+    {
+      "path": "assets/faces/314.png"
+    },
+    {
+      "path": "assets/faces/317.png"
+    },
+    {
+      "path": "assets/faces/318.png"
+    },
+    {
+      "path": "assets/faces/319.png"
+    },
+    {
+      "path": "assets/faces/320.png"
+    },
+    {
+      "path": "assets/faces/323.png"
+    },
+    {
+      "path": "assets/faces/324.png"
+    },
+    {
+      "path": "assets/faces/325.png"
+    },
+    {
+      "path": "assets/faces/326.png"
+    },
+    {
+      "path": "assets/faces/332.png"
+    },
+    {
+      "path": "assets/faces/333.png"
+    },
+    {
+      "path": "assets/faces/334.png"
+    },
+    {
+      "path": "assets/faces/336.png"
+    },
+    {
+      "path": "assets/faces/337.png"
+    },
+    {
+      "path": "assets/faces/338.png"
+    },
+    {
+      "path": "assets/faces/339.png"
+    },
+    {
+      "path": "assets/faces/341.png"
+    },
+    {
+      "path": "assets/faces/342.png"
+    },
+    {
+      "path": "assets/faces/343.png"
+    },
+    {
+      "path": "assets/faces/344.png"
+    },
+    {
+      "path": "assets/faces/345.png"
+    },
+    {
+      "path": "assets/faces/346.png"
+    },
+    {
+      "path": "assets/faces/347.png"
+    },
+    {
+      "path": "assets/faces/349.png"
+    },
+    {
+      "path": "assets/faces/350.png"
+    },
+    {
+      "path": "assets/faces/351.png"
+    },
+    {
+      "path": "assets/faces/352.png"
+    },
+    {
+      "path": "assets/faces/353.png"
+    },
+    {
+      "path": "assets/faces/354.png"
+    },
+    {
+      "path": "assets/faces/355.png"
+    },
+    {
+      "path": "assets/faces/356.png"
+    },
+    {
+      "path": "assets/faces/357.png"
+    },
+    {
+      "path": "assets/faces/358.png"
+    },
+    {
+      "path": "assets/faces/359.png"
+    },
+    {
+      "path": "assets/faces/360.png"
+    },
+    {
+      "path": "assets/faces/361.png"
+    },
+    {
+      "path": "assets/faces/362.png"
+    },
+    {
+      "path": "assets/faces/363.png"
+    },
+    {
+      "path": "assets/faces/364.png"
+    },
+    {
+      "path": "assets/faces/365.png"
+    },
+    {
+      "path": "assets/faces/366.png"
+    },
+    {
+      "path": "assets/faces/367.png"
+    },
+    {
+      "path": "assets/faces/368.png"
+    },
+    {
+      "path": "assets/faces/369.png"
+    },
+    {
+      "path": "assets/faces/370.png"
+    },
+    {
+      "path": "assets/faces/371.png"
+    },
+    {
+      "path": "assets/faces/372.png"
+    },
+    {
+      "path": "assets/faces/373.png"
+    },
+    {
+      "path": "assets/faces/374.png"
+    },
+    {
+      "path": "assets/faces/375.png"
+    },
+    {
+      "path": "assets/faces/376.png"
+    },
+    {
+      "path": "assets/faces/377.png"
+    },
+    {
+      "path": "assets/faces/378.png"
+    },
+    {
+      "path": "assets/faces/379.png"
+    },
+    {
+      "path": "assets/faces/380.png"
+    },
+    {
+      "path": "assets/faces/381.png"
+    },
+    {
+      "path": "assets/faces/382.png"
+    },
+    {
+      "path": "assets/faces/383.png"
+    },
+    {
+      "path": "assets/faces/384.png"
+    },
+    {
+      "path": "assets/faces/385.png"
+    },
+    {
+      "path": "assets/faces/386.png"
+    },
+    {
+      "path": "assets/faces/387.png"
+    },
+    {
+      "path": "assets/faces/388.png"
+    },
+    {
+      "path": "assets/faces/447.png"
+    },
+    {
+      "path": "assets/faces/390.png"
+    },
+    {
+      "path": "assets/faces/391.png"
+    },
+    {
+      "path": "assets/faces/392.png"
+    },
+    {
+      "path": "assets/faces/393.png"
+    },
+    {
+      "path": "assets/faces/394.png"
+    },
+    {
+      "path": "assets/faces/395.png"
+    },
+    {
+      "path": "assets/faces/396.png"
+    },
+    {
+      "path": "assets/faces/397.png"
+    },
+    {
+      "path": "assets/faces/398.png"
+    },
+    {
+      "path": "assets/faces/399.png"
+    },
+    {
+      "path": "assets/faces/400.png"
+    },
+    {
+      "path": "assets/faces/401.png"
+    },
+    {
+      "path": "assets/faces/402.png"
+    },
+    {
+      "path": "assets/faces/403.png"
+    },
+    {
+      "path": "assets/faces/404.png"
+    },
+    {
+      "path": "assets/faces/405.png"
+    },
+    {
+      "path": "assets/faces/406.png"
+    },
+    {
+      "path": "assets/faces/407.png"
+    },
+    {
+      "path": "assets/faces/408.png"
+    },
+    {
+      "path": "assets/faces/409.png"
+    },
+    {
+      "path": "assets/faces/410.png"
+    },
+    {
+      "path": "assets/faces/411.png"
+    },
+    {
+      "path": "assets/faces/412.png"
+    },
+    {
+      "path": "assets/faces/413.png"
+    },
+    {
+      "path": "assets/faces/415.png"
+    },
+    {
+      "path": "assets/faces/416.png"
+    },
+    {
+      "path": "assets/faces/417.png"
+    },
+    {
+      "path": "assets/faces/418.png"
+    },
+    {
+      "path": "assets/faces/419.png"
+    },
+    {
+      "path": "assets/faces/420.png"
+    },
+    {
+      "path": "assets/faces/421.png"
+    },
+    {
+      "path": "assets/faces/422.png"
+    },
+    {
+      "path": "assets/faces/423.png"
+    },
+    {
+      "path": "assets/faces/424.png"
+    },
+    {
+      "path": "assets/faces/425.png"
+    },
+    {
+      "path": "assets/faces/426.png"
+    },
+    {
+      "path": "assets/faces/427.png"
+    },
+    {
+      "path": "assets/faces/428.png"
+    },
+    {
+      "path": "assets/faces/429.png"
+    },
+    {
+      "path": "assets/faces/430.png"
+    },
+    {
+      "path": "assets/faces/431.png"
+    },
+    {
+      "path": "assets/faces/432.png"
+    },
+    {
+      "path": "assets/faces/433.png"
+    },
+    {
+      "path": "assets/faces/434.png"
+    },
+    {
+      "path": "assets/faces/435.png"
+    },
+    {
+      "path": "assets/faces/436.png"
+    },
+    {
+      "path": "assets/faces/437.png"
+    },
+    {
+      "path": "assets/faces/438.png"
+    },
+    {
+      "path": "assets/faces/439.png"
+    },
+    {
+      "path": "assets/faces/440.png"
+    },
+    {
+      "path": "assets/faces/441.png"
+    },
+    {
+      "path": "assets/faces/442.png"
+    },
+    {
+      "path": "assets/faces/443.png"
+    },
+    {
+      "path": "assets/faces/444.png"
+    },
+    {
+      "path": "assets/faces/445.png"
+    },
+    {
+      "path": "assets/faces/446.png"
+    },
+    {
+      "path": "assets/faces/448.png"
+    },
+    {
+      "path": "assets/faces/449.png"
+    },
+    {
+      "path": "assets/faces/458.png"
+    },
+    {
+      "path": "assets/faces/459.png"
+    },
+    {
+      "path": "assets/faces/460.png"
+    },
+    {
+      "path": "assets/faces/461.png"
+    },
+    {
+      "path": "assets/faces/462.png"
+    },
+    {
+      "path": "assets/faces/463.png"
+    },
+    {
+      "path": "assets/faces/464.png"
+    },
+    {
+      "path": "assets/faces/465.png"
+    },
+    {
+      "path": "assets/faces/466.png"
+    },
+    {
+      "path": "assets/faces/467.png"
+    },
+    {
+      "path": "assets/faces/468.png"
+    },
+    {
+      "path": "assets/faces/469.png"
+    },
+    {
+      "path": "assets/faces/470.png"
+    },
+    {
+      "path": "assets/faces/471.png"
+    },
+    {
+      "path": "assets/faces/472.png"
+    },
+    {
+      "path": "assets/faces/473.png"
+    },
+    {
+      "path": "assets/faces/474.png"
+    },
+    {
+      "path": "assets/faces/475.png"
+    },
+    {
+      "path": "assets/faces/476.png"
+    },
+    {
+      "path": "assets/faces/477.png"
+    },
+    {
+      "path": "assets/faces/478.png"
+    },
+    {
+      "path": "assets/faces/479.png"
+    },
+    {
+      "path": "assets/faces/480.png"
+    },
+    {
+      "path": "assets/faces/481.png"
+    },
+    {
+      "path": "assets/faces/482.png"
+    },
+    {
+      "path": "assets/faces/483.png"
+    },
+    {
+      "path": "assets/faces/484.png"
+    },
+    {
+      "path": "assets/faces/485.png"
+    },
+    {
+      "path": "assets/faces/486.png"
+    },
+    {
+      "path": "assets/faces/487.png"
+    },
+    {
+      "path": "assets/faces/488.png"
+    },
+    {
+      "path": "assets/faces/489.png"
+    },
+    {
+      "path": "assets/faces/490.png"
+    },
+    {
+      "path": "assets/faces/491.png"
+    },
+    {
+      "path": "assets/faces/492.png"
+    },
+    {
+      "path": "assets/faces/493.png"
+    },
+    {
+      "path": "assets/faces/494.png"
+    },
+    {
+      "path": "assets/faces/495.png"
+    },
+    {
+      "path": "assets/faces/496.png"
+    },
+    {
+      "path": "assets/faces/497.png"
+    },
+    {
+      "path": "assets/faces/498.png"
+    },
+    {
+      "path": "assets/faces/499.png"
+    },
+    {
+      "path": "assets/faces/500.png"
+    },
+    {
+      "path": "assets/faces/501.png"
+    },
+    {
+      "path": "assets/faces/502.png"
+    },
+    {
+      "path": "assets/faces/503.png"
+    },
+    {
+      "path": "assets/faces/504.png"
+    },
+    {
+      "path": "assets/faces/505.png"
+    },
+    {
+      "path": "assets/faces/506.png"
+    },
+    {
+      "path": "assets/faces/507.png"
+    },
+    {
+      "path": "assets/faces/508.png"
+    },
+    {
+      "path": "assets/faces/509.png"
+    },
+    {
+      "path": "assets/faces/510.png"
+    },
+    {
+      "path": "assets/faces/524.png"
+    },
+    {
+      "path": "assets/faces/512.png"
+    },
+    {
+      "path": "assets/faces/513.png"
+    },
+    {
+      "path": "assets/faces/514.png"
+    },
+    {
+      "path": "assets/faces/515.png"
+    }
+  ],
+  "theme": {
+    "accent": "#d81f3a"
+  },
+  "motions": {
+    "cut": "none"
+  },
+  "defaultMotion": "cut",
+  "aiStyle": {
+    "tone": "像群友在海报边写一句简短旁白。抓住一个有数据依据的聊天动作或反差，轻松、具体，可以有一点打趣。",
+    "avoid": ["逐项复述数字和榜单", "从统计推断人格、好友关系或动机", "凭空描述原话、图片和现场"]
+  },
+  "modules": {
+    "cover": {
+      "name": "封面",
+      "tier": "full",
+      "renderer": "cover",
+      "inputs": {},
+      "aiSlots": {
+        "intro": {
+          "label": "开场旁白",
+          "position": "before-actions",
+          "purpose": "用一处消息量、报告范围或参与规模的观察开场，邀请读者翻页，别把三个指标抄成一句。",
+          "reportFields": ["analyzedMessages", "selectedDays", "participantCount"],
+          "minChars": 8,
+          "targetChars": 32,
+          "maxChars": 44,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "群聊开麦"
+        }
+      }
+    },
+    "volume": {
+      "name": "消息概览",
+      "tier": "full",
+      "renderer": "volume",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "抓住群聊消息量、活跃日或文本量之间的一处反差。别把活跃日写成连续发言。",
+          "inputs": ["volume", "span"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "inputs": {
+        "volume": "group.volume::main",
+        "span": "group.span::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "消息批发部"
+        }
+      }
+    },
+    "hours": {
+      "name": "分时活跃",
+      "tier": "full",
+      "renderer": "hours",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "根据完整小时分布挑出峰值或冷清时段。日内汇总不代表每天的规律。",
+          "inputs": ["hours"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "inputs": {
+        "hours": "time.hour::main",
+        "weekday": "time.weekday::main",
+        "early": "time.early::main",
+        "night": "time.night::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "几点刷屏？"
+        }
+      },
+      "optionalInputs": [
+        "weekday",
+        "early",
+        "night"
+      ]
+    },
+    "ranking": {
+      "name": "发言排行",
+      "tier": "full",
+      "renderer": "ranking",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "从发言条数的排序、并列或字数与条数的差异里挑一处来点评。别从名次猜性格。",
+          "inputs": ["source", "chars"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "accepts": [
+        "msg.count::main"
+      ],
+      "dataControls": [],
+      "data": {
+        "limit": 7
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "话筒没电榜"
+        }
+      },
+      "inputs": {
+        "chars": "msg.chars::main"
+      },
+      "optionalInputs": [
+        "chars"
+      ]
+    },
+    "pairs": {
+      "name": "群友互动",
+      "tier": "full",
+      "renderer": "pairs",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "从回复和提及的双边合计点评一处互动事实，不推断私交或真实关系。",
+          "inputs": ["source"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "accepts": [
+        "rel.closest::main"
+      ],
+      "dataControls": [],
+      "data": {
+        "limit": 18
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "这俩又聊上了"
+        }
+      }
+    },
+    "stickers": {
+      "name": "请用图说话",
+      "tier": "full",
+      "renderer": "stickers",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "谈表情包使用次数和人数的一个反差。只有看到内容证据时才描述图。",
+          "inputs": ["source"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "visibleCount": {"type": "number", "label": "榜单图片数", "default": 50, "min": 1, "max": 50},
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "请用图说话"
+        }
+      },
+      "accepts": [
+        "pack.top::main"
+      ],
+      "inputs": {
+        "inventory": "pack.inventory::main"
+      },
+      "optionalInputs": [
+        "inventory"
+      ]
+    },
+    "cloud": {
+      "name": "群聊关键词黑板",
+      "tier": "full",
+      "renderer": "cloud",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "说一个词的出现频率或范围特点。有词语证据时可引用一个词，不能推断群聊的全部话题。",
+          "inputs": ["source"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "群聊关键词黑板"
+        }
+      },
+      "accepts": [
+        "word.cloud::main"
+      ],
+      "inputs": {
+        "dedup": "word.cloud::dedup"
+      },
+      "optionalInputs": [
+        "dedup"
+      ]
+    },
+    "long-memes": {
+      "name": "这句我熟",
+      "tier": "full",
+      "renderer": "long-memes",
+      "accepts": ["meme.hot::main", "meme.stats::main"],
+      "data": {
+        "limit": 100
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "这句我熟"
+        }
+      }
+    },
+    "repeat": {
+      "name": "群聊复印机",
+      "tier": "full",
+      "renderer": "repeat",
+      "aiSlots": {
+        "commentary": {
+          "label": "复读现场旁白",
+          "position": "after-heading",
+          "purpose": "从复读条数和参与人数挑一个值得打趣的反差。只有一个人参与的重复与多人接过的复读要分清。没有内容证据时不解释原话。",
+          "inputs": ["source"],
+          "maxRows": 6,
+          "minChars": 8,
+          "targetChars": 32,
+          "maxChars": 44,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "群聊复印机"
+        }
+      },
+      "accepts": [
+        "meme.repeat::main"
+      ],
+      "inputs": {
+        "start": "meme.repeatInitiators::main",
+        "follow": "meme.repeatFollowers::main"
+      },
+      "optionalInputs": [
+        "start",
+        "follow"
+      ]
+    },
+    "names": {
+      "name": "你还有几个名字？",
+      "tier": "full",
+      "renderer": "names",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "从实际出现的群内名字数量挑一个对比，不猜更名动机或旧名字内容。",
+          "inputs": ["source"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "你还有几个名字？"
+        }
+      },
+      "accepts": [
+        "person.rename::main"
+      ]
+    },
+    "habits": {
+      "name": "这是谁说的？",
+      "tier": "full",
+      "renderer": "habits",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "点出个人词语出现方式的一个细节，缺词语证据时只谈样本与分布。",
+          "inputs": ["source"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "这是谁说的？"
+        }
+      },
+      "accepts": [
+        "word.habit::main"
+      ],
+      "inputs": {
+        "punct": "word.punctPersona::main"
+      },
+      "optionalInputs": [
+        "punct"
+      ]
+    },
+    "inventory": {
+      "name": "表情包仓库盘点",
+      "tier": "full",
+      "renderer": "inventory",
+      "aiSlots": {
+        "commentary": {
+          "label": "表情包排行旁白",
+          "position": "after-heading",
+          "purpose": "从使用过的不同种类、发送数量、使用密度或并列里挑一个观察。发送得多、种类多和密度高是不同口径。",
+          "inputs": ["source", "sent", "density"],
+          "maxRows": 6,
+          "minChars": 8,
+          "targetChars": 32,
+          "maxChars": 44,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "表情包仓库盘点"
+        }
+      },
+      "accepts": [
+        "pack.people::main"
+      ],
+      "inputs": {
+        "sent": "pack.count::main",
+        "density": "pack.density::main"
+      },
+      "optionalInputs": [
+        "sent",
+        "density"
+      ]
+    },
+    "actions": {
+      "name": "群里的小动作",
+      "tier": "full",
+      "renderer": "actions",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "点评平台动作的类别或次数，有证据再点名某种动作。不要当作普通消息。",
+          "inputs": ["source", "verbs"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "群里的小动作"
+        }
+      },
+      "accepts": [
+        "rel.interact::main"
+      ],
+      "inputs": {
+        "verbs": "social.interactVerbs::main",
+        "sent": "social.interactSent::main",
+        "received": "social.interactRecv::main"
+      },
+      "optionalInputs": [
+        "verbs",
+        "sent",
+        "received"
+      ]
+    },
+    "calendar": {
+      "name": "哪天动静最大？",
+      "tier": "full",
+      "renderer": "calendar",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "谈某天的消息峰值或参与规模，与日常差异有证据才提。",
+          "inputs": ["source", "people"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "哪天动静最大？"
+        }
+      },
+      "accepts": [
+        "life.curve::main"
+      ],
+      "inputs": {
+        "people": "life.activePeople::main",
+        "champions": "cmp.monthlyChampion::main",
+        "silence": "life.silence::main",
+        "revival": "life.revival::main"
+      },
+      "optionalInputs": [
+        "people",
+        "champions",
+        "silence",
+        "revival"
+      ]
+    },
+    "memes": {
+      "name": "本群黑话词典",
+      "tier": "full",
+      "renderer": "memes",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "有表达证据时可借一处原话开头。缺内容时只点评使用次数或人数。",
+          "inputs": ["source"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "本群黑话词典"
+        }
+      },
+      "accepts": [
+        "meme.hot::main",
+        "rec.topText::main"
+      ],
+      "inputs": {
+        "personal": "meme.hot::personal"
+      },
+      "optionalInputs": [
+        "personal"
+      ]
+    },
+    "newcomers": {
+      "name": "欢迎进群",
+      "tier": "full",
+      "renderer": "newcomers",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "只点评已观测到的入群事件和入群后发言，别猜为何入群或为何沉默。",
+          "inputs": ["source", "people"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "欢迎进群"
+        }
+      },
+      "accepts": [
+        "life.newcomers::main"
+      ],
+      "inputs": {
+        "people": "life.newcomers::people"
+      }
+    },
+    "map": {
+      "name": "群聊MBTI",
+      "tier": "full",
+      "renderer": "map",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "以聊天行为两个维度为线索，不写真实人格或能力判断。",
+          "inputs": ["source"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "群聊MBTI"
+        }
+      },
+      "accepts": [
+        "play.mbti::main"
+      ]
+    },
+    "surge": {
+      "name": "群聊号外",
+      "tier": "full",
+      "renderer": "surge",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "区分单日突增与词语共现，依实际指标点评出现次数和范围。",
+          "inputs": ["source"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "群聊号外"
+        }
+      },
+      "accepts": [
+        "topic.surge::main",
+        "topic.cooccur::main"
+      ]
+    },
+    "numeric": {
+      "name": "数字字幕组",
+      "tier": "full",
+      "renderer": "numeric",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "点评重复出现的数字记录，有证据才引用具体数字，别猜数字代表什么。",
+          "inputs": ["source"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "数字字幕组"
+        }
+      },
+      "accepts": [
+        "meme.numeric::main"
+      ]
+    },
+    "replies": {
+      "name": "谁接了谁的话",
+      "tier": "full",
+      "renderer": "replies",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "谈发出和收到引用里的一个不同点，不能据此判断亲疏。",
+          "inputs": ["source", "received"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "谁接了谁的话"
+        }
+      },
+      "accepts": [
+        "social.replySent::main"
+      ],
+      "inputs": {
+        "received": "social.replyRecv::main",
+        "graph": "social.reply::main",
+        "mentions": "social.at::main"
+      },
+      "optionalInputs": [
+        "received",
+        "graph",
+        "mentions"
+      ]
+    },
+    "lengths": {
+      "name": "两字派与小作文派",
+      "tier": "full",
+      "renderer": "lengths",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "比较平均长度、短消息或长消息的一处差异，别把比例当条数。",
+          "inputs": ["source", "short", "long"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "两字派与小作文派"
+        }
+      },
+      "accepts": [
+        "msg.avgChars::main"
+      ],
+      "inputs": {
+        "short": "msg.short::main",
+        "long": "msg.longPost::main"
+      },
+      "optionalInputs": [
+        "short",
+        "long"
+      ]
+    },
+    "shared": {
+      "name": "这张图你也用过",
+      "tier": "full",
+      "renderer": "shared",
+      "inputs": {
+        "inventory": "pack.people::main",
+        "sent": "pack.count::main"
+      },
+      "optionalInputs": ["inventory", "sent"],
+      "aiSlots": {
+        "commentary": {
+          "label": "同图记录旁白",
+          "position": "after-heading",
+          "purpose": "轻松点评同图的时间间隔或重复出现次数。只谈观察到的先后使用，不推断谁教谁用、图片内容或两人关系。",
+          "inputs": ["source"],
+          "maxRows": 4,
+          "minChars": 8,
+          "targetChars": 32,
+          "maxChars": 44,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "这张图你也用过"
+        }
+      },
+      "accepts": [
+        "pack.spread::main"
+      ]
+    },
+    "links": {
+      "name": "群友安利柜",
+      "tier": "full",
+      "renderer": "links",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "从链接来源分布或类别中找一个观察，不猜点击了什么，也不评价链接安全性。",
+          "inputs": ["source", "types"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "群友安利柜"
+        }
+      },
+      "accepts": [
+        "media.links::main",
+        "media.cards::main"
+      ],
+      "inputs": {
+        "cards": "media.cards::main",
+        "types": "topic.linkType::main"
+      },
+      "optionalInputs": [
+        "cards",
+        "types"
+      ]
+    },
+    "faces": {
+      "name": "小表情，也很忙",
+      "tier": "full",
+      "renderer": "faces",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "用已有计数谈一种常见表情或两类表情使用的不同口径，不推断表情含义。",
+          "inputs": ["faces", "emoji"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "小表情，也很忙"
+        }
+      },
+      "accepts": [
+        "face.top::main",
+        "emoji.top::main"
+      ],
+      "inputs": {
+        "faces": "face.top::main",
+        "emoji": "emoji.top::main"
+      },
+      "optionalInputs": [
+        "faces",
+        "emoji"
+      ]
+    },
+    "longreads": {
+      "name": "小作文请展开",
+      "tier": "full",
+      "renderer": "longreads",
+      "aiSlots": {
+        "commentary": {
+          "label": "长消息阅读旁白",
+          "position": "after-heading",
+          "purpose": "从单条长消息的长度或与连续发言的不同形式引入阅读。没有原文证据时不总结消息的主题。",
+          "inputs": ["source", "flood"],
+          "maxRows": 4,
+          "minChars": 8,
+          "targetChars": 32,
+          "maxChars": 44,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "小作文请展开"
+        }
+      },
+      "accepts": [
+        "rec.longest::main"
+      ],
+      "inputs": {
+        "flood": "msg.flood::main"
+      },
+      "optionalInputs": [
+        "flood"
+      ]
+    },
+    "oldreplies": {
+      "name": "这条消息怎么又活了？",
+      "tier": "full",
+      "renderer": "oldreplies",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "用原消息与引用之间的实际间隔写一句观察，不猜回应动机。",
+          "inputs": ["source"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "这条消息怎么又活了？"
+        }
+      },
+      "accepts": [
+        "hist.necro::main"
+      ]
+    },
+    "forward": {
+      "name": "聊天记录搬运工",
+      "tier": "full",
+      "renderer": "forward",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "用转发份数、参与人数或主要发送者的份额写一处观察。区分转发份数和带转发的消息条数。",
+          "inputs": ["source", "people"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "聊天记录搬运工"
+        }
+      },
+      "accepts": [
+        "social.forward::summary"
+      ],
+      "inputs": {
+        "people": "social.forward::main"
+      },
+      "optionalInputs": [
+        "people"
+      ]
+    },
+    "details-language": {
+      "name": "语言说明书",
+      "tier": "full",
+      "renderer": "details-language",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "挑一项语言或操作习惯简短点评，保持各项单位。",
+          "inputs": ["撤回", "纯标点", "语气词", "单条消息内重复"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "语言说明书"
+        }
+      },
+      "inputs": {
+        "撤回": "msg.recall::main",
+        "纯标点": "word.punctOnly::main",
+        "颜文字": "word.kaomoji::main",
+        "语气词": "msg.particle::main",
+        "单条消息内重复": "word.repeatInMsg::main",
+        "周末节奏": "time.weekend::main"
+      },
+      "optionalInputs": [
+        "撤回",
+        "纯标点",
+        "颜文字",
+        "语气词",
+        "单条消息内重复",
+        "周末节奏"
+      ],
+      "requiresAnyInput": true
+    },
+    "details-social": {
+      "name": "互动账本",
+      "tier": "full",
+      "renderer": "details-social",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "挑一个回复和提及的数据点观察，别把项目相加。",
+          "inputs": ["回复自己", "连续引用", "发出提及", "收到提及", "被引用率"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "互动账本"
+        }
+      },
+      "inputs": {
+        "回复自己": "rel.selfReply::main",
+        "连续引用": "rel.chain::main",
+        "发出提及": "social.atSent::main",
+        "收到提及": "social.atRecv::main",
+        "复读搭档": "social.repeatFaction::main",
+        "被引用率": "social.cited::main",
+        "引用回复占比": "rel.replyTendency::main"
+      },
+      "optionalInputs": [
+        "回复自己",
+        "连续引用",
+        "发出提及",
+        "收到提及",
+        "复读搭档",
+        "被引用率",
+        "引用回复占比"
+      ],
+      "requiresAnyInput": true
+    },
+    "details-media": {
+      "name": "媒体仓库",
+      "tier": "full",
+      "renderer": "details-media",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "选择一处素材分类或大小事实写旁白，避免把不同口径当总体。",
+          "inputs": ["常用图", "个人独用图", "文件类型", "资源大小"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "媒体仓库"
+        }
+      },
+      "inputs": {
+        "常用图": "pack.favorite::main",
+        "个人独用图": "pack.solo::main",
+        "图片与消息": "cmp.imageTextRatio::main",
+        "文件类型": "media.fileTypes::main",
+        "最大文件": "media.fileSize::main",
+        "表情包月趋势": "pack.timeline::main",
+        "资源大小": "media.space::main"
+      },
+      "optionalInputs": [
+        "常用图",
+        "个人独用图",
+        "图片与消息",
+        "文件类型",
+        "最大文件",
+        "表情包月趋势",
+        "资源大小"
+      ],
+      "requiresAnyInput": true
+    },
+    "ending": {
+      "name": "散会。等会儿群里见。",
+      "tier": "full",
+      "renderer": "ending",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "用一个已知事实为群聊回顾收尾，别重复开场介绍。",
+          "inputs": ["volume"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "散会。等会儿群里见。"
+        }
+      },
+      "inputs": {
+        "volume": "group.volume::main",
+        "cloud": "word.cloud::main",
+        "stickers": "pack.top::main",
+        "memes": "meme.hot::main",
+        "days": "life.curve::main",
+        "replies": "social.replySent::main",
+        "mentions": "social.atSent::main"
+      },
+      "optionalInputs": [
+        "volume",
+        "cloud",
+        "stickers",
+        "memes",
+        "days",
+        "replies",
+        "mentions"
+      ]
+    },
+    "my-identity": {
+      "name": "群友名片",
+      "scope": "person",
+      "tier": "full",
+      "renderer": "my-identity",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "用当前成员的活跃或文字统计开场，不贴性格标签。",
+          "inputs": ["count", "days", "chars"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "inputs": {
+        "count": "msg.count::main",
+        "chars": "msg.chars::main",
+        "days": "life.activePeople::personal",
+        "profile": "play.mbti::main",
+        "names": "person.rename::main",
+        "average": "msg.avgChars::main",
+        "stickerUses": "pack.count::main",
+        "quotesSent": "social.replySent::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "群友名片"
+        }
+      }
+    },
+    "my-gallery": {
+      "name": "你的常用贴纸",
+      "scope": "person",
+      "tier": "full",
+      "renderer": "my-gallery",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "挑当前成员一项实际表情使用习惯写一句。没有图片证据时不描绘图片。",
+          "inputs": ["count", "pictures", "emoji", "face"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "inputs": {
+        "pictures": "pack.top::personal",
+        "count": "pack.count::main",
+        "emoji": "emoji.top::personal",
+        "face": "face.top::personal",
+        "emojiCount": "emoji.count::main",
+        "faceCount": "face.count::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "你的常用贴纸"
+        }
+      }
+    },
+    "my-expressions": {
+      "name": "这几句，有点像你。",
+      "scope": "person",
+      "tier": "full",
+      "renderer": "my-expressions",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "有原词证据时挑一个作点评，只用当前成员已发布的片段。",
+          "inputs": ["words", "meme", "quotes"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "inputs": {
+        "words": "word.habit::main",
+        "meme": "meme.hot::personal",
+        "quotes": "rec.topText::personal"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "这几句，有点像你。"
+        }
+      }
+    },
+    "my-rhythm": {
+      "name": "几点能碰见你？",
+      "scope": "person",
+      "tier": "full",
+      "renderer": "my-rhythm",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "挑一条时间分布的个人特点。分开谈小时、星期或月份，别把它们拼成同一事件。",
+          "inputs": ["clock", "week", "months"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "inputs": {
+        "clock": "time.hour::personal",
+        "months": "time.month::personal",
+        "week": "time.weekday::personal"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "几点能碰见你？"
+        }
+      }
+    },
+    "my-connections": {
+      "name": "碰见这几位",
+      "scope": "person",
+      "tier": "full",
+      "renderer": "my-connections",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "用此人与群友的互动记录写一个观察，区分回复、提及和平台动作。",
+          "inputs": ["pairs", "actions", "sent", "received"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "inputs": {
+        "pairs": "rel.closest::personal",
+        "actions": "rel.interact::personal",
+        "sent": "social.replySent::main",
+        "received": "social.replyRecv::main",
+        "atSent": "social.atSent::main",
+        "atReceived": "social.atRecv::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "碰见这几位"
+        }
+      }
+    },
+    "my-lengths": {
+      "name": "你的一句话有多长",
+      "scope": "person",
+      "tier": "full",
+      "renderer": "my-lengths",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "从当前成员的平均消息字数与长短消息挑一处特点，别据此判断个性。",
+          "inputs": ["average", "short", "long"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "inputs": {
+        "average": "msg.avgChars::main",
+        "short": "msg.short::main",
+        "long": "msg.longPost::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "你的一句话有多长"
+        }
+      }
+    },
+    "my-repetition": {
+      "name": "这句你也接过",
+      "scope": "person",
+      "tier": "full",
+      "renderer": "my-repetition",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "区别本人起头的段数和接别人的次数，有原话证据才引用。",
+          "inputs": ["repeat", "start", "follow"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "inputs": {
+        "repeat": "meme.repeat::personal",
+        "start": "meme.repeatInitiators::main",
+        "follow": "meme.repeatFollowers::main",
+        "scopeCount": "msg.count::main",
+        "scopeDays": "life.activePeople::personal"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "这句你也接过"
+        }
+      }
+    },
+    "my-records": {
+      "name": "这条，值得展开",
+      "scope": "person",
+      "tier": "full",
+      "renderer": "my-records",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "选最长一条、连发或单日高频词的一种记录来引入细节。",
+          "inputs": ["longest", "flood", "surge"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "inputs": {
+        "longest": "rec.longest::personal",
+        "flood": "msg.flood::main",
+        "surge": "topic.surge::personal",
+        "average": "msg.avgChars::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "这条，值得展开"
+        }
+      }
+    },
+    "my-extras": {
+      "name": "你的群聊小账本",
+      "scope": "person",
+      "tier": "full",
+      "renderer": "my-extras",
+      "inputs": {
+        "活跃日": "life.activePeople::personal",
+        "发出提及": "social.atSent::main",
+        "收到提及": "social.atRecv::main",
+        "撤回": "msg.recall::main",
+        "合并转发": "social.forward::main",
+        "领用表情包": "pack.people::main",
+        "分享链接": "social.linkCount::main",
+        "发言": "msg.count::main",
+        "字数": "msg.chars::main",
+        "作息": "time.hour::personal",
+        "常用词": "word.habit::main"
+      },
+      "aiSlots": {
+        "commentary": {
+          "label": "个人账本旁白",
+          "position": "after-heading",
+          "purpose": "写给当前成员，挑一个发言节律、提及或转发习惯的反差。样本不足时留空，不用数字给人贴性格标签。",
+          "inputs": ["发言", "活跃日", "发出提及", "收到提及", "合并转发", "作息"],
+          "minChars": 8,
+          "targetChars": 32,
+          "maxChars": 44,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "你的群聊小账本"
+        }
+      }
+    },
+    "my-closing": {
+      "name": "这一份，是你的。",
+      "scope": "person",
+      "tier": "full",
+      "renderer": "my-closing",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "写给当前成员的一句收尾，只取一个有辨识度的观察。",
+          "inputs": ["count", "days", "words", "pairs"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "inputs": {
+        "count": "msg.count::main",
+        "days": "life.activePeople::personal",
+        "words": "word.habit::main",
+        "pictures": "pack.top::personal",
+        "pairs": "rel.closest::personal",
+        "clock": "time.hour::personal",
+        "longest": "rec.longest::personal",
+        "chars": "msg.chars::main",
+        "stickerUses": "pack.count::main",
+        "quotesSent": "social.replySent::main"
+      },
+      "options": {
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "这一份，是你的。"
+        }
+      }
+    }
+  },
+  "defaultPlan": [
+    {
+      "id": "cover",
+      "module": "cover"
+    },
+    {
+      "id": "volume",
+      "module": "volume"
+    },
+    {
+      "id": "ranking",
+      "module": "ranking",
+      "source": "msg.count::main"
+    },
+    {
+      "id": "stickers",
+      "module": "stickers",
+      "source": "pack.top::main"
+    },
+    {
+      "id": "hours",
+      "module": "hours"
+    },
+    {
+      "id": "cloud",
+      "module": "cloud",
+      "source": "word.cloud::main"
+    },
+    {
+      "id": "long-memes",
+      "module": "long-memes"
+    },
+    {
+      "id": "repeat",
+      "module": "repeat",
+      "source": "meme.repeat::main"
+    },
+    {
+      "id": "names",
+      "module": "names",
+      "source": "person.rename::main"
+    },
+    {
+      "id": "habits",
+      "module": "habits",
+      "source": "word.habit::main"
+    },
+    {
+      "id": "pairs",
+      "module": "pairs",
+      "source": "rel.closest::main"
+    },
+    {
+      "id": "inventory",
+      "module": "inventory",
+      "source": "pack.people::main"
+    },
+    {
+      "id": "actions",
+      "module": "actions",
+      "source": "rel.interact::main"
+    },
+    {
+      "id": "calendar",
+      "module": "calendar",
+      "source": "life.curve::main"
+    },
+    {
+      "id": "memes",
+      "module": "memes"
+    },
+    {
+      "id": "newcomers",
+      "module": "newcomers",
+      "source": "life.newcomers::main"
+    },
+    {
+      "id": "map",
+      "module": "map",
+      "source": "play.mbti::main"
+    },
+    {
+      "id": "surge",
+      "module": "surge"
+    },
+    {
+      "id": "numeric",
+      "module": "numeric",
+      "source": "meme.numeric::main"
+    },
+    {
+      "id": "replies",
+      "module": "replies",
+      "source": "social.replySent::main"
+    },
+    {
+      "id": "lengths",
+      "module": "lengths",
+      "source": "msg.avgChars::main"
+    },
+    {
+      "id": "shared",
+      "module": "shared",
+      "source": "pack.spread::main"
+    },
+    {
+      "id": "links",
+      "module": "links"
+    },
+    {
+      "id": "faces",
+      "module": "faces"
+    },
+    {
+      "id": "longreads",
+      "module": "longreads",
+      "source": "rec.longest::main"
+    },
+    {
+      "id": "oldreplies",
+      "module": "oldreplies",
+      "source": "hist.necro::main"
+    },
+    {
+      "id": "forward",
+      "module": "forward",
+      "source": "social.forward::summary"
+    },
+    {
+      "id": "details-language",
+      "module": "details-language"
+    },
+    {
+      "id": "details-social",
+      "module": "details-social"
+    },
+    {
+      "id": "details-media",
+      "module": "details-media"
+    },
+    {
+      "id": "ending",
+      "module": "ending"
+    }
+  ],
+  "personalPlan": [
+    {
+      "id": "my-identity",
+      "module": "my-identity"
+    },
+    {
+      "id": "my-gallery",
+      "module": "my-gallery"
+    },
+    {
+      "id": "my-expressions",
+      "module": "my-expressions"
+    },
+    {
+      "id": "my-rhythm",
+      "module": "my-rhythm"
+    },
+    {
+      "id": "my-connections",
+      "module": "my-connections"
+    },
+    {
+      "id": "my-lengths",
+      "module": "my-lengths"
+    },
+    {
+      "id": "my-repetition",
+      "module": "my-repetition"
+    },
+    {
+      "id": "my-records",
+      "module": "my-records"
+    },
+    {
+      "id": "my-extras",
+      "module": "my-extras"
+    },
+    {
+      "id": "my-closing",
+      "module": "my-closing"
+    }
+  ]
+}

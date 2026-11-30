@@ -5,7 +5,7 @@ import json
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.schemas import supports
 from ..view.present import present
-from ..view.ops import merge_ops, outline
+from ..view.ops import OPS, merge_ops, outline
 from ..view.availability import has_payload
 from .manifest import LayoutError, accepts, source_ref
 
@@ -68,7 +68,9 @@ def paint(manifest, analysis, node, *, scope="group", member=None, cache=None, b
                 "optionDefaults": option_defaults, "dataDefaults": merge_ops(module.get("data"), base_node.get("data"))}
     if scope == 'person' and module.get('personalWhen'):
         instance['personalWhen'] = deepcopy(module['personalWhen'])
-    def payload(ref):
+    input_drops = ops.get("inputDrops", {})
+
+    def payload(ref, alias=None):
         if scope == "person":
             output = ITEMS_BY_ID[ref["itemId"]].outputs[ref["outputId"]]
             if output.subject != "person":
@@ -78,15 +80,39 @@ def paint(manifest, analysis, node, *, scope="group", member=None, cache=None, b
             return {"personalSource": ref["itemId"] + "::" + ref["outputId"], "prim": output.prim}
         if not available(analysis, ref, cache):
             raise NoDisplayData(ITEMS_BY_ID[ref["itemId"]].name + "没有符合条件的展示结果，已略过")
-        return _present(analysis, ref, ops, cache)
+        source_ops = {key: value for key, value in ops.items() if key != "inputDrops" and (alias is None or key != "drop")}
+        if alias is not None and isinstance(input_drops, dict) and alias in input_drops:
+            source_ops["drop"] = input_drops[alias]
+        rendered = _present(analysis, ref, source_ops, cache)
+        output = ITEMS_BY_ID[ref["itemId"]].outputs[ref["outputId"]]
+        if "drop" in OPS[output.prim]:
+            drop = source_ops.get("drop")
+            rows = outline(rendered, output.prim, limit=200)
+            if isinstance(drop, list) and drop:
+                base_ops = {key: value for key, value in source_ops.items() if key != "drop"}
+                base = outline(_present(analysis, ref, base_ops, cache), output.prim, limit=200)
+                merged = {row["key"]: row for row in rows["rows"]}
+                merged.update({row["key"]: row for row in base["rows"] if row["key"] in drop})
+                rows = {**rows, "rows": list(merged.values()), "count": max(base["count"], len(merged))}
+            if alias is None:
+                instance["outline"] = rows
+            else:
+                labels = module.get("editableInputRows", {}).get(alias)
+                if labels is not None:
+                    visible = [row for row in rows["rows"] if row["label"] in labels]
+                    rows = {"rows": visible, "count": len(visible)}
+                if rows["rows"]:
+                    instance.setdefault("inputOutlines", {})[alias] = rows
+        return rendered
     if module.get("inputs"):
         instance["inputs"] = {}
+        instance["inputSources"] = dict(module["inputs"])
         optional = set(module.get("optionalInputs", []))
         for alias, raw_ref in module["inputs"].items():
             ref = source_ref(raw_ref)
             if scope == "group" and alias in optional and not available(analysis, ref, cache):
                 continue
-            instance["inputs"][alias] = payload(ref)
+            instance["inputs"][alias] = payload(ref, alias)
         if module.get("requiresAnyInput") and not instance["inputs"]:
             raise NoDisplayData("组合模块没有符合条件的展示结果，已略过")
     if module.get("accepts"):
@@ -104,7 +130,8 @@ def paint(manifest, analysis, node, *, scope="group", member=None, cache=None, b
         instance["prim"] = ITEMS_BY_ID[ref["itemId"]].outputs[ref["outputId"]].prim
         instance["name"] = ITEMS_BY_ID[ref["itemId"]].name
         instance["payload"] = payload(ref)
-        instance["outline"] = outline(instance["payload"], instance["prim"])
+        if "outline" not in instance:
+            instance["outline"] = outline(instance["payload"], instance["prim"])
         selectors = module["accepts"]
         if len(selectors) > 1 or selectors[0].startswith(("prim:", "domain:")):
             instance["sourceChoices"] = [candidate["itemId"] + "::" + candidate["outputId"]

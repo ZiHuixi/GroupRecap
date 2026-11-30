@@ -29,13 +29,14 @@ test('authentication, origin, allowlist, busy gate and original ID preservation'
 
 test('image download binds exact account, peer, message and element without URL lookup', async () => {
   let urlCalls=0, downloads=0;
+  const downloadTimeouts=[];
   const digest='a'.repeat(32);
   let row={msgId:'789',peerUid:'456',chatType:2,elements:[{elementId:'9007199254740993',picElement:{
     md5HexStr:digest,picType:1000,picWidth:80,picHeight:60}}]};
   const core={selfInfo:{uin:'123'},context:{session:{getMsgService:()=>({
     getMsgsByMsgId:async()=>({result:0,msgList:[row]})})}},apis:{FileApi:{
     getImageUrl:async()=>{urlCalls++;return 'https://example.invalid/private'},
-    downloadMedia:async(...args)=>{downloads++;assert.equal(args[3],'9007199254740993');return 'local-source'}
+    downloadMedia:async(...args)=>{downloads++;downloadTimeouts.push(args[6]);assert.equal(args[3],'9007199254740993');return 'local-source'}
   }}};
   const server=http.createServer(makeHandler(core,'test-token'));
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -58,6 +59,8 @@ test('image download binds exact account, peer, message and element without URL 
     }
     assert.equal((await query({md5:'b'.repeat(32)})).status,502);
     assert.equal(downloads,1);
+    assert.equal((await query({downloadTimeoutMs:7000})).status,200);
+    assert.deepEqual(downloadTimeouts,[60000,7000]);
     response=await query({download:false,url:true});
     assert.equal(response.status,200);
     assert.equal(urlCalls,0); // No engine fallback to third-party rkey services.

@@ -135,7 +135,8 @@ def candidates(snapshot):
 
     `count` is a priority/sort hint only. `counts` preserves distinct source
     units; `wordFrequency` is the final non-overlapping cloud/main count when
-    present. Never treat a candidate hit as a final token count or subtract
+    present, including discovered words beyond the cloud cutoff. Never treat a
+    candidate hit as a final token count or subtract
     overlapping observations across sources.
     """
     from ..measure.datasets.culture import expression_variants
@@ -278,7 +279,14 @@ def candidates(snapshot):
                                 family_source, 'family_support', '表达家族命中消息数',
                                 family.get('count', 0), '条'))
             if item_id == 'word.cloud':
-                for evidence in measure.get('facts', {}).get('discoveryEvidence', []):
+                word_evidence = measure.get('facts', {}).get('discoveryEvidence', ())
+                for evidence in word_evidence:
+                    display = evidence.get('displayText')
+                    if isinstance(display, str):
+                        row = found.get(('word', word_key(display)))
+                        if row is None or source not in row['counts']:
+                            add(display, evidence.get('finalFrequency'), source)
+                for evidence in word_evidence:
                     text = evidence.get('text')
                     row = found.get(('word', word_key(text))) if isinstance(text, str) else None
                     if row is None:

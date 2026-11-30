@@ -11,7 +11,7 @@ from collections import Counter
 from typing import Dict
 from .people import write_people, write_projection
 from .context import InsightContext
-from .metric_emotes import Inventory
+from .metric_emotes import Inventory, ranked_emote_choices
 from .projection import best_of
 
 
@@ -33,7 +33,7 @@ def _own_top(metric: Inventory, key: str):
     if not counts:
         return None
     label, count = best_of(counts)
-    return (count, "/" + label, {"label": label, "distinct": len(counts)})
+    return (count, "/" + label, {"label": label, "distinct": len(counts), "top": ranked_emote_choices(counts)})
 
 
 def _count(metric, ctx: InsightContext, out) -> None:

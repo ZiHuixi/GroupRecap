@@ -59,6 +59,8 @@ def test_live_queued_owner_survives_second_app_and_remote_cancel_releases_pin(tm
 
 def test_dead_owner_request_without_state_is_recovered_and_unpinned(tmp_path):
     paths,db,dataset = setup_store(tmp_path)
+    db.save_analysis_summary(dict(analysisId='interrupted',createdAt='2026-11-24T00:00:00+08:00',
+                                  group={},privacy={},addressing='uin'))
     with Corpus(corpus_path(paths.root/'napcat',dataset.corpus_id)) as corpus:
         corpus.pin('interrupted',dataset)
     atomic_json(paths.root/'jobs/interrupted.request.json',dict(analysisId='interrupted',dataset=dataset.as_dict(),ownerToken='a'*32))
@@ -69,6 +71,8 @@ def test_dead_owner_request_without_state_is_recovered_and_unpinned(tmp_path):
         with Corpus(corpus_path(paths.root/'napcat',dataset.corpus_id),readonly=True) as corpus:
             assert corpus.db.execute('SELECT count(*) FROM dataset_pins').fetchone()[0] == 0
         assert json.loads((paths.root/'jobs/interrupted.state.json').read_text(encoding='utf-8'))['done']
+        with db.analysis_summaries() as summaries:
+            assert not list(summaries)
     finally:
         supervisor.close()
 

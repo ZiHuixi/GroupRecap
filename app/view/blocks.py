@@ -37,6 +37,8 @@ def blocks(analysis, *, items=None, output="main", rule=None):
             if item_id == "word.cloud":
                 stored = len(measure["rows"])
                 requested = (rule or {}).get("top", decl.rule.get("top", 50))
-                payload.update(storedCount=stored, requestedTop=requested, truncated=requested > stored and measure.get("facts", {}).get("truncated", False))
+                payload.update(storedCount=stored, requestedTop=requested,
+                               truncated=(requested is None or requested > stored)
+                               and measure.get("facts", {}).get("truncated", False))
             result.setdefault(item_id, {})[output_id] = payload
     return {"analysisId": analysis["analysisId"], "blocks": result, "diagnostics": diagnostics}

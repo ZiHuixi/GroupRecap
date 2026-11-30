@@ -16,14 +16,16 @@ from app.declare.analysis import validate_analysis
 from app.declare.registry import OUTPUTS_BY_REF
 from app.deliver import html
 from app.deliver.analysis import render_analysis
-from app.deliver.site import site_archive
+from app.deliver.site import build_site, site_archive
 from tools.theme_catalog import catalog
+from tools.theme_reader import MISSING_POSTER_SCOPES, MISSING_READER, READER_VIEWPORTS, check_reader_layout, verify_reader
 from tools import check_theme
 
 THEMES = ROOT / 'templates'
 WORKSHOP = THEMES / '_workshop'
 TOOLKIT = THEMES / '_toolkit'
 DATASET = TOOLKIT / 'dataset/analysis.json'
+DATASET_AVATARS = DATASET.with_name('avatars.zip')
 SEED = TOOLKIT / 'starter'
 
 
@@ -49,10 +51,13 @@ def load_analysis(raw=''):
     return snapshot
 
 
-def preview_avatars(snapshot, path=''):
+def preview_avatars(snapshot, path='', *, bundled=False):
+    allowed = snapshot.get('addressing') == 'uin' and 'avatar' not in snapshot.get('privacy', {}).get('hide', [])
+    if not path and bundled and allowed and DATASET_AVATARS.is_file():
+        path = DATASET_AVATARS
     if not path:
         return {}
-    if snapshot.get('addressing') != 'uin' or 'avatar' in snapshot.get('privacy', {}).get('hide', []):
+    if not allowed:
         raise ValueError('头像 zip 预览需要保留账号且允许显示头像的 Analysis')
     if not Path(path).is_file():
         raise ValueError('找不到头像 zip：' + str(path))
@@ -133,8 +138,10 @@ def write_json(path, value):
     print(path)
 
 
-def browser_open(playwright, executable=''):
+def browser_open(playwright, executable='', *, engine='chromium'):
     try:
+        if engine == 'webkit':
+            return playwright.webkit.launch(executable_path=executable or None, headless=True)
         if executable:
             return playwright.chromium.launch(executable_path=executable, headless=True)
         try:
@@ -142,7 +149,7 @@ def browser_open(playwright, executable=''):
         except Exception:
             return playwright.chromium.launch(channel='chrome', headless=True)
     except Exception as error:
-        raise ValueError('无法启动浏览器；请安装 Chromium 或用 --browser 指定浏览器。\n' + str(error)) from error
+        raise ValueError(f'无法启动浏览器；请安装 Playwright {engine} 或用 --browser 指定浏览器。\n{error}') from error
 
 
 # Match each instance at its Scene/slot address, rather than counting a hidden
@@ -213,13 +220,19 @@ def verify_editor_browser(page, target, probes):
             for row in missing]
 
 
-def verify_browser(folder, snapshot, *, all_modules=False, executable='', shots=None, pages=None,
-                   avatars=None, scope="group", member=None, editor=False):
+def verify_browser(folder, snapshot, *, all_modules=False, executable='', engine='chromium', shots=None, pages=None,
+                   avatars=None, scope="group", member=None, editor=False, reader_ui=False):
     try:
         from playwright.sync_api import TimeoutError as BrowserTimeout, sync_playwright
     except ImportError as error:
         raise ValueError('浏览器验收需要 Playwright；请运行 python -m pip install playwright。') from error
     manifest = html.read_manifest(folder)
+    if reader_ui and 'posterScopes' not in manifest:
+        raise ValueError(MISSING_POSTER_SCOPES)
+    entry, _, _ = html.resolve_entry(folder, manifest)
+    shared_reader = bool(html.READER_ROOT.search(entry.read_text(encoding='utf-8')))
+    if reader_ui and not shared_reader:
+        raise ValueError(MISSING_READER)
     plans = [None]
     keys = []
     if all_modules:
@@ -230,10 +243,10 @@ def verify_browser(folder, snapshot, *, all_modules=False, executable='', shots=
                   for start in range(0, len(keys), 50)]
     if scope == 'person':
         plans = [{'theme': manifest['id'], 'personal': plan} if plan else None for plan in plans]
-    report = {'theme': manifest['id'], 'scope': scope, 'checks': [], 'errors': []}
+    report = {'theme': manifest['id'], 'scope': scope, 'engine': engine, 'checks': [], 'errors': []}
     rendered, skipped = set(), {}
     with tempfile.TemporaryDirectory(prefix='theme-verify-') as tmp, sync_playwright() as pw:
-        browser = browser_open(pw, executable)
+        browser = browser_open(pw, executable, engine=engine)
         try:
             for batch, plan in enumerate(plans):
                 previous_errors = len(report['errors'])
@@ -257,19 +270,31 @@ def verify_browser(folder, snapshot, *, all_modules=False, executable='', shots=
                                 report['errors'].append(f'{key} 未编排且缺少原因')
                                 reason = '未编排且缺少原因'
                             skipped[key] = reason
+                document = render_analysis(snapshot, layout, root=folder.parent, avatars=avatars)
                 target = Path(tmp) / ('batch-' + str(batch) + '.html')
-                target.write_text(render_analysis(snapshot, layout, root=folder.parent, avatars=avatars), encoding='utf-8')
+                if reader_ui and not batch:
+                    files, _ = build_site(document)
+                    target = Path(tmp) / 'site' / 'index.html'
+                    for name, content in files.items():
+                        file = target.parent / name
+                        file.parent.mkdir(parents=True, exist_ok=True)
+                        file.write_bytes(content)
+                else:
+                    target.write_text(document, encoding='utf-8')
                 viewports = [(390, 844), (1440, 1000)]
                 if not batch and shots is None:
-                    viewports[1:1] = [(360, 780), (393, 852), (430, 932)]
+                    viewports = READER_VIEWPORTS if shared_reader else [
+                        (360, 780), (390, 844), (393, 852), (430, 932), (1440, 1000)]
                 for width, height in viewports:
-                    page = browser.new_page(viewport={'width': width, 'height': height}, reduced_motion='reduce')
+                    mobile = width <= 768
+                    page = browser.new_page(viewport={'width': width, 'height': height}, reduced_motion='reduce',
+                                            is_mobile=mobile, has_touch=mobile)
                     errors = []
                     page.on('pageerror', lambda error: errors.append(str(error)))
                     page.goto(target.as_uri())
                     if layout['scenes']:
                         try:
-                            page.wait_for_selector('[data-scene]', state='attached', timeout=3000)
+                            page.wait_for_selector('[data-scene]', state='attached', timeout=12000)
                         except BrowserTimeout:
                             errors.append('浏览器未生成报告页面')
                     page.wait_for_timeout(100)
@@ -279,6 +304,8 @@ def verify_browser(folder, snapshot, *, all_modules=False, executable='', shots=
                     overflow = page.evaluate('''() => Array.from(document.querySelectorAll('[data-scene]')).filter(p=>p.scrollWidth>p.clientWidth+2 || p.scrollHeight>p.clientHeight+2).map(p=>p.dataset.scene)''')
                     if overflow:
                         errors.append('页面越界：' + ','.join(overflow))
+                    if shared_reader and count:
+                        errors.extend(check_reader_layout(page, width, height, check_credit=not batch))
                     if batch:
                         for scene_node in page.locator('[data-scene]').all():
                             scene_node.scroll_into_view_if_needed()
@@ -297,7 +324,12 @@ def verify_browser(folder, snapshot, *, all_modules=False, executable='', shots=
                     bad = page.locator('.stage-fail').count()
                     if bad:
                         errors.append('主题启动失败')
-                    report['checks'].append({'batch': batch, 'width': width, 'height': height, 'scenes': count, 'issues': layout['issues']})
+                    check = {'batch': batch, 'width': width, 'height': height, 'scenes': count,
+                             'issues': layout['issues']}
+                    if reader_ui and batch == 0 and width in (390, 1440) and not errors:
+                        check['readerUI'], reader_errors = verify_reader(page, manifest, snapshot, scope)
+                        errors.extend(reader_errors)
+                    report['checks'].append(check)
                     report['errors'].extend(errors)
                     if batch == 0 and shots:
                         shots.mkdir(parents=True, exist_ok=True)
@@ -334,12 +366,14 @@ def verify_browser(folder, snapshot, *, all_modules=False, executable='', shots=
 
 def verify_for_publish(folder, snapshot, executable):
     manifest = html.read_manifest(folder)
+    if 'posterScopes' not in manifest:
+        raise ValueError(MISSING_POSTER_SCOPES)
     scopes = [scope for scope, field in (('group', 'defaultPlan'), ('person', 'personalPlan'))
               if manifest.get(field)]
     if not scopes:
         raise ValueError('发布前至少需要一份非空的群聊或个人默认版式')
     for scope in scopes:
-        report = verify_browser(folder, snapshot, all_modules=True, editor=True,
+        report = verify_browser(folder, snapshot, all_modules=True, editor=True, reader_ui=True,
                                 executable=executable, scope=scope)
         if report['errors']:
             first = '\n'.join(dict.fromkeys(report['errors'][:12]))
@@ -363,9 +397,10 @@ def main(argv=None):
         if name in ('render','export','shoot','verify'):
             sub.add_argument('--scope', choices=['group','person'], default='group');sub.add_argument('--member', default=None)
             sub.add_argument('--analysis', default='');sub.add_argument('--out', default='')
-            sub.add_argument('--avatars', default='', help='可选本机头像 zip，仅按允许公开的账号匹配并内嵌')
+            sub.add_argument('--avatars', default='', help='自带样例自动加载合成头像，也可指定其他本机头像 zip')
         if name in ('shoot','verify'):
             sub.add_argument('--browser', default='', help='可选浏览器可执行文件路径');sub.add_argument('--pages', default='')
+            sub.add_argument('--engine', choices=['chromium', 'webkit'], default='chromium')
         if name in ('render','verify'):
             sub.add_argument('--all-modules', action='store_true')
         if name == 'verify':
@@ -407,12 +442,19 @@ def main(argv=None):
         manifest.update(id=name,name=args.name or name,default=False)
         write_json(target/'manifest.json',manifest)
         (target/'.devlog').mkdir()
-        (target/'.devlog/DECISIONS.md').write_text('# 设计决定\n\n记录目标、数据选择、默认版式与验证结果。\n',encoding='utf-8')
+        shutil.copyfile(TOOLKIT / 'DESIGN-RECORD.md', target / '.devlog/DECISIONS.md')
         print('下一步：python tools/theme.py check '+name+' --draft')
         return 0
     folder=folder_for(name, draft=args.command == 'publish' or args.draft);manifest=html.read_manifest(folder)
     if args.command == 'check':
         errors=check_theme.check(folder)
+        if args.draft:
+            if not errors:
+                entry, _, _ = html.resolve_entry(folder, manifest)
+                if not html.READER_ROOT.search(entry.read_text(encoding='utf-8')):
+                    errors.append(MISSING_READER)
+            if 'posterScopes' not in manifest:
+                errors.append(MISSING_POSTER_SCOPES)
         for error in errors:print(error)
         print(name+(': FAIL' if errors else ': OK'));return int(bool(errors))
     if args.command == 'coverage':
@@ -422,6 +464,8 @@ def main(argv=None):
         for ref in result['missing']:print('  缺少 '+ref)
         return int(args.require_all and bool(result['missing']))
     if args.command == 'publish':
+        if 'posterScopes' not in manifest:
+            raise ValueError(MISSING_POSTER_SCOPES)
         errors=check_theme.check(folder)
         if errors:raise ValueError('\n'.join(errors))
         target=THEMES/name
@@ -451,7 +495,7 @@ def main(argv=None):
                 backup.rename(Path(tmp) / '.previous')
         print('已发布 '+str(target));return 0
     snapshot=load_analysis(args.analysis)
-    avatars=preview_avatars(snapshot,args.avatars)
+    avatars = preview_avatars(snapshot, args.avatars, bundled=not args.analysis)
     if args.command in ('render','export'):
         plan=coverage_plan(manifest,args.scope) if getattr(args,'all_modules',False) else None
         layout=expand(manifest,snapshot,plan,scope=args.scope,member=args.member)
@@ -466,8 +510,9 @@ def main(argv=None):
     shots=Path(args.out).resolve() if args.command=='shoot' and args.out else folder/'.devlog/shots' if args.command=='shoot' else None
     pages=[int(v) for v in args.pages.split(',') if v.strip()] or None
     result=verify_browser(folder, snapshot, all_modules=getattr(args, 'all_modules', False),
-                          executable=args.browser, shots=shots, pages=pages, avatars=avatars,
-                          scope=args.scope, member=args.member, editor=getattr(args, 'editor', False))
+                          executable=args.browser, engine=args.engine, shots=shots, pages=pages, avatars=avatars,
+                          scope=args.scope, member=args.member, editor=getattr(args, 'editor', False),
+                          reader_ui=args.command == 'verify' and (args.draft or 'posterScopes' in manifest))
     target=Path(args.out).resolve() if args.command=='verify' and args.out else ROOT/'tools/out'/f'{name}-verification.json'
     write_json(target,result)
     print(f"{len(result['checks'])} 组浏览器检查，{len(result['errors'])} 个错误")

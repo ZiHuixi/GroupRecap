@@ -347,4 +347,8 @@ def test_initialize_is_idempotent_and_only_creates_active_tables(tmp_path):
     assert database.get_setting("theme") == "standard"
     with database.connect() as conn:
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    assert tables - {"sqlite_sequence"} == {"meta", "lexicon", "analysis_configs", "analysis_review_headers", "analysis_exports", "analysis_inputs", "ai_requests", "ai_jobs", "ai_job_units", "ai_image_cache", "ai_manual_packages"}
+    assert tables - {"sqlite_sequence"} == {
+        "meta", "lexicon", "analysis_configs", "analysis_summaries", "analysis_review_headers",
+        "analysis_exports", "analysis_inputs", "ai_requests", "ai_jobs", "ai_job_units",
+        "ai_image_cache", "ai_manual_packages",
+    }

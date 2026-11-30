@@ -161,7 +161,7 @@ def locate(config, *, home=None, documents=None, drives=None, process_dirs=None,
             raw[str(path.resolve())] = dict(path=str(path.resolve()), reason="已配置")
             add(path.parent, "已配置原始消息缓存附近")
         else:
-            issues.append(dict(path=str(path), message="原始消息缓存不可用或不含QCE消息结构"))
+            issues.append(dict(path=str(path), message="原消息缓存不可用或格式不兼容"))
     for root in config.get("searchRoots", []):
         path = Path(root).expanduser()
         if path.is_dir():
@@ -185,7 +185,7 @@ def locate(config, *, home=None, documents=None, drives=None, process_dirs=None,
     for directory in process_dirs:
         path = Path(directory)
         for root in (path, path.parent, path.parent.parent):
-            add(root, "正在运行的QQ/QCE所在位置")
+            add(root, "正在运行的相关程序所在位置")
 
     visited = 0
     while queue and visited < 1500 and time.monotonic() < deadline:
@@ -195,12 +195,12 @@ def locate(config, *, home=None, documents=None, drives=None, process_dirs=None,
         visited += 1
         lower = path.name.casefold()
         if lower in {"nt_data", "emoji", "pic", "emoji-recv", "image", "images", "original", "ori"}:
-            found(path, reason, "QQ/QCE图片目录")
+            found(path, reason, "本机图片目录")
             # The selected-key index handles contents later; don't enumerate pictures now.
             continue
         if lower == "resources":
             for name in ("image", "images"):
-                found(path / name, reason, "QCE已下载图片")
+                found(path / name, reason, "导出记录附带的图片")
         for name in ("config.json", "user-config.json"):
             candidate = path / name
             # Only interpret QCE configuration, never arbitrary app JSON.
@@ -209,7 +209,7 @@ def locate(config, *, home=None, documents=None, drives=None, process_dirs=None,
                     value = json.loads(_read(candidate))
                     for field in ("outputRootDir", "customOutputDir"):
                         if isinstance(value.get(field), str) and value[field]:
-                            add(value[field], "QCE配置的导出目录")
+                            add(value[field], "导出工具配置的目录")
                 except (ValueError, AttributeError):
                     pass
         for candidate in (path / "GlobalPath.ini", path / "UserDataSavePath.ini"):

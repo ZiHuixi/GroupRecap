@@ -221,7 +221,8 @@ def test_duplicate_partner_names_follow_typed_reference_and_derived_views(snapsh
         row["name"], row["aliases"] = "同名", ["同名"]
     raw["measures"]["rel.oneArrow"]["personal"]["rows"][owner] = {
         "v": 12, "n": 12, "d": "12 分", "x": {"to": target, "back": 0, "forward": 12}}
-    raw["measures"]["social.focus"]["main"]["rows"][owner] = {"v": .9, "n": 12, "x": {"target": target}}
+    raw["measures"]["social.focus"]["main"]["rows"] = {
+        owner: {"v": .9, "n": 12, "x": {"target": target}}}
     result = apply_analysis_privacy(raw, PrivacyPolicy.custom(["group_id", "uin", "nickname", "filename"], mode="share"), SCHEMAS)
     validate_analysis(result)
     aliases = {before["pid"]: after["pid"] for before, after in zip(raw["roster"], result["roster"])}

@@ -68,7 +68,7 @@ def startup_issue(executable):
     process_level, image_level = integrity_levels(executable)
     if any(level is not None and level < 8192 for level in (process_level, image_level)):
         return ('当前程序或 NapCat 位于 Windows 低完整性环境，QQ 无法创建隔离窗口。'
-                '请关闭程序，将完整 ZIP 解压到桌面或下载目录的新文件夹，再打开其中的 GroupReport.exe；'
+                '请关闭程序，将完整 ZIP 解压到桌面或下载目录的新文件夹，再打开其中的 GroupRecap.exe；'
                 '请勿直接复制旧 EXE 或继续使用原构建目录')
     return ''
 

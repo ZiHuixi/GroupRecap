@@ -64,7 +64,8 @@ def describe(paths, db, resource, config, key, roster):
     cfg = cost.resolved_options(db, config.get('cost_options'))
     record = {'id': uuid.uuid4().hex, 'analysisId': config['report_id'], 'model': config.get('model') or DEFAULT_MODEL,
               'serviceId': cost.service_id(config.get('base_url', '')), 'scope': 'image', 'slots': 0,
-              'createdAt': cost.now(), 'pricing': cfg, 'status': 'pending'}
+              'createdAt': cost.now(), 'pricing': cfg, 'status': 'pending',
+              'template': config.get('template', ''), 'resourceId': resource['resourceId']}
     if config.get('job_id'):
         record.update(jobId=config['job_id'], unitId=config['unit_id'])
     db.save_ai_request(record)
@@ -86,6 +87,7 @@ def describe(paths, db, resource, config, key, roster):
         result = {'description': caption, 'createdAt': cost.now(), 'version': VERSION}
         db.save_ai_image(resource['cacheId'], result)
         record['status'] = 'success'
+        record['description'] = caption
         return result
     except Exception as error:
         record['status'] = 'invalid_output' if record.get('usage') else 'failed'

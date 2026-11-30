@@ -2,11 +2,13 @@
 from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import FileResponse, Response
-from ..infra import heartbeat, lifecycle
+from .. import __version__
+from ..infra import heartbeat, lifecycle, updates
 from ..infra import log as log_module
 from ..infra import paths as paths_module
+from ..infra.storage import CLEANUP_TARGETS, cleanup_storage, data_storage
 from ..deliver import exports as exports_module
 from ..deliver import html as templates_module
 from ..declare.params import PARAMS
@@ -83,10 +85,10 @@ def _require_local_origin(request: Request) -> None:
 
     origin = request.headers.get("origin") or ""
     if origin and _host_of(origin) not in _LOCAL_HOSTS:
-        raise _bad("只接受本机页面的退出请求", 403)
+        raise _bad("只接受本机页面的请求", 403)
     host = _host_of(request.headers.get("host") or "")
     if host and host not in _LOCAL_HOSTS:
-        raise _bad("只接受本机页面的退出请求", 403)
+        raise _bad("只接受本机页面的请求", 403)
 
 
 async def _json_body(request: Request) -> Dict[str, Any]:
@@ -166,7 +168,7 @@ async def shutdown(request: Request) -> Dict[str, Any]:
 
 
 @router.get("/templates")
-async def list_templates(request: Request) -> Dict[str, Any]:
+def list_templates(request: Request) -> Dict[str, Any]:
     """可用的报告模板（前端「选模板」下拉用）。
 
     读不出 manifest 的模板目录会被跳过 —— 一个坏模板不该让整个列表 500，也不该
@@ -179,7 +181,7 @@ async def list_templates(request: Request) -> Dict[str, Any]:
 
 
 @router.get("/templates/{template_id}")
-async def template_detail(template_id: str) -> Dict[str, Any]:
+def template_detail(template_id: str) -> Dict[str, Any]:
     """单个主题的素材库（编辑器左栏用）。
 
     与 GET /api/templates 的区别：列表那边只给下拉框要的十几个字段，这边多给
@@ -209,7 +211,6 @@ def theme_preview(request: Request, template_id: str):
 
 @router.get("/health")
 def health(request: Request):
-    from .. import __version__
     paths = _paths(request)
     return {"ok": True, "version": __version__, "data_root": str(paths.root), "portable": paths.portable,
             "analyses": len(list(paths.analyses.glob("*.json"))), "analyses_dir": str(paths.analyses)}
@@ -224,6 +225,54 @@ def get_param_schema(request: Request):
     return {"groups": groups, "saved": saved, "defaults": {spec.key: spec.as_dict()["default"] for spec in specs},
             "values": {spec.key: saved.get(spec.key, spec.as_dict()["default"]) for spec in specs},
             "total": len(specs)}
+
+
+@router.get('/settings/version')
+def get_version():
+    return {
+        'version': __version__,
+        'releasesPage': updates.RELEASES_PAGE,
+        'templates': [
+            {'id': row['id'], 'name': row['name'], 'version': row.get('version')}
+            for row in templates_module.list_templates()
+        ],
+    }
+
+
+@router.post('/settings/check-update')
+def check_update(request: Request):
+    _require_local_origin(request)
+    try:
+        return updates.check_for_update()
+    except updates.UpdateCheckError as error:
+        raise _bad(str(error), 502) from error
+
+
+@router.get('/settings/storage')
+def get_storage(request: Request):
+    _require_local_origin(request)
+    try:
+        return data_storage(_paths(request).root)
+    except OSError as error:
+        raise _bad('无法读取本机数据大小，请检查数据目录后重试', 500) from error
+
+
+@router.post('/settings/storage/cleanup')
+def clean_storage(request: Request, body: dict = Body(...)):
+    _require_local_origin(request)
+    keys = body.get('keys')
+    if (not isinstance(keys, list) or not keys or len(keys) > len(CLEANUP_TARGETS)
+            or any(not isinstance(key, str) or key not in CLEANUP_TARGETS for key in keys)
+            or len(keys) != len(set(keys))):
+        raise _bad('请选择有效的清理项目')
+    if body.get('confirmed') is not True:
+        raise _bad('请先确认清理范围')
+    state = request.app.state
+    # Serialize cleanup requests and guard against a new media job starting
+    # between checking its registry and deleting cached files.
+    with state.analysis_input_lock:
+        return cleanup_storage(_paths(request).root, keys,
+                               media_busy=lambda: any(not job.done for job in state.media_jobs.all()))
 
 
 @router.get('/settings/analysis-execution')
@@ -313,6 +362,11 @@ def ai_modules(request: Request, body: dict):
         raise _bad("请指定本批要生成的文案槽位")
     try:
         validate_config(body.get("base_url", ""), body.get("model", ""))
+        if 'run_id' in body:
+            from uuid import UUID
+            if not isinstance(body['run_id'], str) or len(body['run_id']) != 36:
+                raise ValueError("文案任务标识无效")
+            body['run_id'] = str(UUID(body['run_id']))
     except ValueError as error:
         raise _bad(str(error)) from None
     available = {task["id"]: task for task in _copy_context(request, body)}

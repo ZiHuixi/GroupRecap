@@ -3,7 +3,7 @@ import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import PublishPanel from '../components/edit/PublishPanel.vue'
 
 // 编辑器直接维护当前 Plan，素材能力由模板清单声明。
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import GearPanel from '../components/edit/GearPanel.vue'
 import type { GearPatch, GearSource } from '../components/edit/GearPanel.vue'
@@ -12,17 +12,15 @@ import PageEditor from '../components/edit/PageEditor.vue'
 import ReanalyzeBox from '../components/edit/ReanalyzeBox.vue'
 import TemplatePreview from '../components/edit/TemplatePreview.vue'
 import { clearPreviewCache } from '../components/edit/TemplatePreview.vue'
-import MediaPanel from '../components/edit/MediaPanel.vue'
 import DataReview from '../components/edit/DataReview.vue'
-import AiCopyPanel from '../components/edit/AiCopyPanel.vue'
 import { applyCopyResults, type CopyContext, type CopyResult } from '../api/ai'
 import { DocumentHistory } from '../lib/history'
 import { fetchAnalysisPlan, saveAnalysisPlan } from '../api/plans'
-import { fetchLayout, fetchTemplateDetail } from '../api/templates'
+import { clearPreviewDocuments, fetchLayout, fetchTemplateDetail } from '../api/templates'
 import { fetchEditorData, fetchBlocks } from '../api/analysis'
 import type { EditorData } from '../api/analysis'
-import { emptyPlan, normalizePlan, screenFromScene, setOverride, toCustom } from '../lib/plan'
-import { sourceKey, sourceRef, } from '../lib/output-ref'
+import { emptyPlan, isGroupNode, normalizePlan, screenFromScene, setOverride, splitNodesAtScene, toCustom } from '../lib/plan'
+import { outputLabel, sourceKey, sourceRef } from '../lib/output-ref'
 import type { DragPayload } from '../components/edit/PageEditor.vue'
 import type {
   BlockCatalog, LayoutInstance, LayoutResult, LayoutScene, MotionSpec, Plan, PlanGroup, PlanNode, PlanScreen, PlanSlot,
@@ -32,6 +30,8 @@ import type {
 const props = defineProps<{ id: string }>()
 const router = useRouter()
 const route = useRoute()
+const AiCopyPanel = defineAsyncComponent(() => import('../components/edit/AiCopyPanel.vue'))
+const MediaPanel = defineAsyncComponent(() => import('../components/edit/MediaPanel.vue'))
 const copyWorkspace = ref<InstanceType<typeof AiCopyPanel>>()
 const mediaWorkspace = ref<InstanceType<typeof MediaPanel>>()
 const workspaceBusy = computed(() => copyWorkspace.value?.running || mediaWorkspace.value?.running || false)
@@ -59,7 +59,11 @@ function closePublish(work?: 'copy' | 'media') {
   publishOpen.value = false
   if (work) void showWorkspace(work)
 }
-function mediaUpdated() { clearPreviewCache(); mediaRevision.value++ }
+function mediaUpdated() {
+  clearPreviewDocuments()
+  clearPreviewCache()
+  mediaRevision.value++
+}
 
 const loading = ref(true)
 const error = ref('')
@@ -166,7 +170,7 @@ const moduleCount = computed(
 /** 解版式时后端记下的问题（模块引用不到、override 合不上…）。只在有内容时露一行。 */
 const issues = computed(() => currentLayout.value?.issues ?? [])
 const issueCount = computed(() => issues.value.length)
-/** 能力表：几何原语 → 开放了哪些操作。齿轮面板按它渲染「数据」页。 */
+/** 能力表：几何原语 → 开放了哪些操作。模块设置面板据此显示数据操作。 */
 const capabilities = computed(() => scope.value === 'person' ? {} : (currentLayout.value?.capabilities ?? {}))
 
 /* ---------------------------------------------------------------- 改一个实例 */
@@ -215,22 +219,26 @@ const gearCanReset = computed(() => {
   const value = gearOverride.value
   return !!(value?.source || value?.data || Object.keys(value?.options || {}).some(key => key !== '_aiCopy'))
 })
-const gearReviewSources = computed(() => {
-  const instance = gearInstance.value
-  if (!instance || gearModule.value?.review === 'reference') return []
-  const inputs = gearModule.value?.inputs || {}
-  return [...new Set([...(instance.source ? [instance.source] : []),
-    ...Object.keys(instance.inputs || {}).map(alias => inputs[alias]).filter((source): source is string => !!source)])]
-})
+function sourceLabel(source: string) {
+  const { itemId, outputId } = sourceRef(source)
+  const name = blocks.value?.items.find(item => item.key === itemId)?.name || '分析结果'
+  return name + (outputId !== 'main' ? ' · ' + outputLabel(outputId) : '')
+}
+
+const gearInputLabels = computed(() => Object.fromEntries(Object.entries(gearModule.value?.inputs || {})
+  .map(([alias, source]) => [alias, sourceLabel(source)])))
+
+function moduleReviewSources(instance: LayoutInstance) {
+  const definition = rawCatalog.value?.modules.find(module => module.id === instance.module)
+  if (definition?.review === 'reference') return []
+  const inputs = definition?.inputs || {}
+  return [...(instance.source ? [instance.source] : []),
+    ...Object.keys(instance.inputs || {}).map(alias => inputs[alias]).filter((source): source is string => !!source)]
+}
 
 /** 可用输出由布局解析接口确认。前端只补显示名称。 */
 const gearSources = computed<GearSource[]>(() => {
-  return (gearInstance.value?.sourceChoices ?? []).map((id) => {
-    const ref = sourceRef(id)
-    const item = blocks.value?.items.find(row => row.key === ref.itemId)
-    const suffix = ref.outputId === 'main' ? '' : ' · ' + (item?.outputs?.[ref.outputId]?.subject === 'person' ? '个人' : ref.outputId)
-    return { id, label: (item?.name || ref.itemId) + suffix }
-  })
+  return (gearInstance.value?.sourceChoices ?? []).map(id => ({ id, label: sourceLabel(id) }))
 })
 
 function openGear(sceneId: string, slot: number, anchor: { x: number; y: number }) {
@@ -447,18 +455,6 @@ function onRemove(sceneId: string, slot: number) {
   if (gear.value?.sceneId === sceneId && gear.value.slot === slot) closeGear()
 }
 
-/**
- * 这个节点是不是分段。
- *
- * 判定只看形状（有 items 就是分段），不看段名：分段可以没有名字
- * （匿名分段 = 「这几屏是一伙的，但不引用清单里的组」）。旧代码用
- * `'group' in node && node.group` 判，匿名分段会被当成一屏 —— 于是场景计数只算
- * 1、删屏时整段被当成一屏摘掉、插屏切分点全错。
- */
-function isGroupNode(node: PlanNode): node is PlanGroup {
-  return Array.isArray((node as PlanGroup).items)
-}
-
 /** 按线性序号取那一屏（同时拿到它所在的数组，改得动）。 */
 function screenAt(nodes: PlanNode[], index: number): PlanScreen | null {
   const walk = (list: PlanNode[]): PlanScreen | null => {
@@ -499,47 +495,6 @@ function dropScene(nodes: PlanNode[], index: number): boolean {
     return false
   }
   return walk(nodes)
-}
-
-function sceneCountInNodes(nodes: PlanNode[]): number {
-  return nodes.reduce((count, node) => count + (
-    isGroupNode(node) ? sceneCountInNodes(node.items ?? []) : 1
-  ), 0)
-}
-
-/** Split around a flattened screen index while keeping each surviving group fragment intact. */
-function splitNodesAtScene(nodes: PlanNode[], index: number): [PlanNode[], PlanNode[]] {
-  const before: PlanNode[] = []
-  const after: PlanNode[] = []
-  let remaining = Math.max(0, index)
-
-  for (let at = 0; at < nodes.length; at += 1) {
-    const node = nodes[at]
-    if (remaining === 0) {
-      after.push(...nodes.slice(at))
-      return [before, after]
-    }
-    if (!isGroupNode(node)) {
-      before.push(node)
-      remaining -= 1
-      continue
-    }
-
-    const count = sceneCountInNodes(node.items ?? [])
-    if (remaining >= count) {
-      before.push(node)
-      remaining -= count
-      continue
-    }
-
-    const [leftItems, rightItems] = splitNodesAtScene(node.items ?? [], remaining)
-    if (leftItems.length) before.push({ ...node, items: leftItems })
-    if (rightItems.length) after.push({ ...node, items: rightItems })
-    after.push(...nodes.slice(at + 1))
-    return [before, after]
-  }
-
-  return [before, after]
 }
 
 /**
@@ -694,13 +649,12 @@ async function load() {
       return
     }
     templateId.value = saved.theme
-    await loadCatalog(saved.theme)
 
     //: 版式：存档 plan 归一化后直接用。空 plan（什么都没改）也照常解析 ——
     //: 那正好是「照主题原本的样子」，右栏必须有东西可看。
     reportPlan.value = normalizePlan(saved, templateId.value)
     if (!data.roster.some(s => s.pid === previewMember.value)) previewMember.value = data.roster[0]?.pid || ''
-    await loadLayoutNow()
+    await Promise.all([loadCatalog(saved.theme), loadLayoutNow()])
     history.reset(reportPlan.value); historyTick.value++
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
@@ -927,19 +881,20 @@ function requestAssign(sceneId:string,slot:number,payload:DragPayload){
 }
 const reviewOpen = ref(false)
 const reviewLoading = ref(false)
-const reviewSource = ref('')
+const pageReviewSources = ref<string[]>([])
 const usedSources = ref<string[]>([])
-async function openReview(source?:string){
+async function openReview(){
   if(reviewLoading.value)return
   reviewLoading.value=true
-  reviewSource.value=source || ''
+  const scene = gearScene.value ?? currentLayout.value?.scenes[selectedIndex.value]
+  pageReviewSources.value = [...new Set([
+    ...(gearInstance.value ? moduleReviewSources(gearInstance.value) : []),
+    ...(scene?.modules.flatMap(moduleReviewSources) || [])
+  ])]
   try {
     const layouts=await Promise.all((['group','person'] as const).map(s=>fetchLayout(reportId.value,reportPlan.value,templateId.value,undefined,{scope:s,member:previewMember.value})))
-    usedSources.value=[...new Set(layouts.flatMap(l=>l.scenes.flatMap(s=>s.modules.flatMap(m=>{
-      const definition=rawCatalog.value?.modules.find(d=>d.id===m.module)
-      if (definition?.review==='reference')return []
-      return [...(m.source?[m.source]:[]),...Object.values(definition?.inputs || {})]
-    }))))]
+    usedSources.value=[...new Set([...pageReviewSources.value,
+      ...layouts.flatMap(layout => layout.scenes.flatMap(scene => scene.modules.flatMap(moduleReviewSources)))])]
     reviewOpen.value=true
   } catch(cause){error.value='无法打开数据校对：'+String(cause)}
   finally {reviewLoading.value=false}
@@ -951,14 +906,13 @@ const rulesItem=ref('')
 function openRules(itemId:string){rulesItem.value=itemId;reviewOpen.value=false;showRules.value=true;setTimeout(()=>reanalyzeRef.value?.expand(),0)}
 
 const groupLabel = computed(() => String(candidates.value?.group.name || '本群'))
-const copyPanel = ref<{context:CopyContext;nodeId?:string;memberLabel?:string}|null>(null)
+const copyPanel = ref<{context:CopyContext;nodeId?:string}|null>(null)
 const copyMessage = ref('')
 const applyingCopy = ref(false)
 function prepareCopy(nodeId?: string) {
   copyPanel.value = { context: { report_id:reportId.value, template:templateId.value,
     plan:JSON.parse(JSON.stringify(reportPlan.value)), scope:scope.value,
-    ...(scope.value==='person'?{member:previewMember.value}:{}) }, nodeId,
-    memberLabel:candidates.value?.roster.find(m=>m.pid===previewMember.value)?.name }
+    ...(scope.value==='person'?{member:previewMember.value}:{}) }, nodeId }
 }
 function openCopy(nodeId?: string) {
   prepareCopy(nodeId)
@@ -1009,7 +963,7 @@ async function applyCopies(rows:CopyResult[]) {
       <button class="btn btn-sm btn-ghost btn-icon" aria-label="关闭编辑提示" title="关闭编辑提示" @click="dismissPreparation"><WorkspaceIcon name="close" :size="17" /></button>
     </aside>
     <div v-if="!loading && candidates && workspace!=='layout'" class="report-work-page">
-      <AiCopyPanel ref="copyWorkspace" v-if="workspace==='copy' && copyPanel" v-bind="copyPanel" @close="showWorkspace('layout')" :apply-copies="applyCopies" />
+      <AiCopyPanel ref="copyWorkspace" v-if="workspace==='copy' && copyPanel" v-bind="copyPanel" :members="candidates.roster" @close="showWorkspace('layout')" :apply-copies="applyCopies" />
       <MediaPanel ref="mediaWorkspace" v-else-if="workspace==='media'" :report-id="reportId" :template="templateId" :plan="reportPlan" @close="showWorkspace('layout')" @updated="mediaUpdated" />
     </div>
     <div v-if="!loading && candidates" v-show="workspace==='layout'" class="workspace-columns" :class="{ 'is-reading': interactive }">
@@ -1037,27 +991,26 @@ async function applyCopies(rows:CopyResult[]) {
 <input v-model="outlineSearch" class="input" type="search" placeholder="查找屏幕或模块" aria-label="查找报告屏幕">
 <div class="outline-list">
 <div v-for="entry in outlineScenes" :key="entry.scene.id" class="outline-entry" :class="{selected:gear?.sceneId===entry.scene.id}">
-<button class="outline-screen" @click="openGear(entry.scene.id,0,{x:0,y:0})">
+<button class="outline-screen" :aria-current="gear?.sceneId===entry.scene.id ? 'true' : undefined" @click="openGear(entry.scene.id, gear?.sceneId===entry.scene.id ? gear.slot : 0, {x:0,y:0})">
 <span class="outline-number">{{entry.index+1}}</span>
 <span>
 <strong>{{sceneLabel(entry.scene)}}</strong>
 <small>{{tierName(entry.scene.tier)}} · {{entry.scene.modules.length}} 个模块</small>
 </span>
 </button>
-<div v-if="gear?.sceneId===entry.scene.id" class="outline-modules">
-<button v-for="(m,i) in entry.scene.modules" :key="i" :class="{on:gear?.slot===i}" @click="openGear(entry.scene.id,i,{x:0,y:0})">{{m.module ? moduleLabel(m.module) : '＋ 空槽 '+(i+1)}}</button>
-<details class="outline-menu">
-  <summary><WorkspaceIcon name="more" :size="16" /> 屏幕操作</summary>
-  <div class="outline-controls">
-    <button :disabled="!entry.index || layoutBusy" title="上移一屏" @click="moveScene(-1)">↑ 上移</button>
-    <button :disabled="entry.index===sceneCount-1 || layoutBusy" title="下移一屏" @click="moveScene(1)">↓ 下移</button>
-    <button title="在此屏后插入" @click="leftTab='library'">＋ 插入</button>
-    <button title="删除当前屏（可撤销）" @click="onRemove(entry.scene.id,-1)">删除屏</button>
+<div v-if="gear?.sceneId===entry.scene.id" class="outline-actions">
+  <div v-if="entry.scene.modules.length > 1" class="outline-modules" aria-label="屏内模块" role="group">
+    <button v-for="(m,i) in entry.scene.modules" :key="i" type="button" :class="{on:gear?.slot===i}" :aria-pressed="gear?.slot===i" @click="openGear(entry.scene.id,i,{x:0,y:0})">{{ i+1 }} · {{ m.module ? moduleLabel(m.module) : '空槽' }}</button>
   </div>
-  <label class="outline-move">移动到 <select class="select select-sm" aria-label="移动当前屏到" :value="entry.index" :disabled="layoutBusy" @change="moveSceneTo(Number(($event.target as HTMLSelectElement).value))">
-    <option v-for="n in sceneCount" :key="n" :value="n-1">第 {{n}} 屏</option>
-  </select></label>
-</details>
+  <div class="outline-controls" role="group" aria-label="屏幕操作">
+    <button type="button" :disabled="!entry.index || layoutBusy" title="上移一屏" aria-label="上移" @click="moveScene(-1)"><WorkspaceIcon name="up" :size="17" /></button>
+    <button type="button" :disabled="entry.index===sceneCount-1 || layoutBusy" title="下移一屏" aria-label="下移" @click="moveScene(1)"><WorkspaceIcon name="down" :size="17" /></button>
+    <button type="button" :disabled="layoutBusy" title="在此屏后插入" aria-label="插入" @click="requestInsert(entry.index + 1, null)"><WorkspaceIcon name="new" :size="17" /></button>
+    <button type="button" :disabled="layoutBusy" title="删除当前屏（可撤销）" aria-label="删除" @click="onRemove(entry.scene.id,-1)"><WorkspaceIcon name="trash" :size="17" /></button>
+    <select class="select select-sm" aria-label="移动当前屏到" :value="entry.index" :disabled="layoutBusy" @change="moveSceneTo(Number(($event.target as HTMLSelectElement).value))">
+      <option v-for="n in sceneCount" :key="n" :value="n-1">第 {{n}} 屏</option>
+    </select>
+  </div>
 </div>
 </div>
 </div>
@@ -1084,9 +1037,9 @@ async function applyCopies(rows:CopyResult[]) {
             <button class="btn btn-sm" @click="showRules=true; reanalyzeRef?.expand()">统计规则</button>
           </div>
         </div>
-        <div class="canvas-heading">
-<div>
-<strong>{{ interactive ? '试读报告' : gearScene ? (selectedIndex+1)+' / '+sceneCount+' · '+sceneLabel(gearScene) : '当前屏幕' }}</strong>
+        <div class="canvas-heading" :class="{ reading: interactive }">
+<div v-if="!interactive">
+<strong>{{ gearScene ? (selectedIndex+1)+' / '+sceneCount+' · '+sceneLabel(gearScene) : '当前屏幕' }}</strong>
 </div>
 <div class="canvas-controls">
 
@@ -1111,7 +1064,7 @@ async function applyCopies(rows:CopyResult[]) {
 <div><strong>模块设置</strong><small v-if="gearScene && gear">第 {{ selectedIndex + 1 }} 屏<span v-if="gearScene.background"> · 第 {{ gear.slot + 1 }} 槽</span></small></div>
 <button v-if="gearInstance?.copy" class="btn btn-sm" @click="openCopy(instanceIdOf(gearScene!,gear!.slot))">生成 / 编辑旁白</button>
 </div>
-<GearPanel v-if="gearInstance?.module" :key="gear!.sceneId+'.'+gear!.slot" embedded :open="true" :instance="gearInstance" :row-labels="memberLabels" :capability="gearCapability" :module="gearModule" :sources="gearSources" :can-reset="gearCanReset" :review-source-count="gearReviewSources.length" :anchor="{x:0,y:0}" @update:open="closeGear" @patch="onGearPatch" @reset="onGearReset" @review="openReview(gearReviewSources.length === 1 ? gearReviewSources[0] : undefined)"/>
+<GearPanel v-if="gearInstance?.module" :key="gear!.sceneId+'.'+gear!.slot" embedded :open="true" :instance="gearInstance" :row-labels="memberLabels" :capability="gearCapability" :module="gearModule" :sources="gearSources" :can-reset="gearCanReset" :input-labels="gearInputLabels" :primary-label="gearInstance.source ? sourceLabel(gearInstance.source) : undefined" :anchor="{x:0,y:0}" @update:open="closeGear" @patch="onGearPatch" @reset="onGearReset"/>
 <div v-else class="inspector-empty">
 <h3>{{gearInstance ? '这里是一个空槽' : '选择要编辑的模块'}}</h3>
 <p>{{ gearInstance ? '从内容库添加一个模块。' : '从大纲或预览中选中模块。' }}</p>
@@ -1160,7 +1113,7 @@ async function applyCopies(rows:CopyResult[]) {
 </section>
 </div>
 </Teleport>
-    <DataReview v-if="reviewOpen" :key="reportId" :report-id="reportId" :used="usedSources" :source="reviewSource" @close="reviewOpen=false" @created="onAnalysisCreated" @restore="onAnalysisCreated" @rules="openRules"/>
+    <DataReview v-if="reviewOpen" :key="reportId" :report-id="reportId" :used="usedSources" :page-sources="pageReviewSources" @close="reviewOpen=false" @created="onAnalysisCreated" @restore="onAnalysisCreated" @rules="openRules"/>
     <Teleport to="body">
 <div v-show="showRules" class="insert-backdrop" @click.self="showRules=false">
 <section class="rules-dialog" role="dialog" aria-modal="true" aria-label="统计规则">
@@ -1211,17 +1164,22 @@ async function applyCopies(rows:CopyResult[]) {
 .outline-screen strong{font-size:var(--text-sm);line-height:1.5;display:block}
 .outline-screen small{display:block;font-size:var(--text-xs);color:var(--muted);margin-top:3px}
 .outline-number{font-size:var(--text-xs);font-variant-numeric:tabular-nums;color:var(--muted);width:22px;flex:none}
-.outline-modules{padding:0 6px 6px 10px;display:flex;flex-direction:column;gap:5px}
-.outline-modules button{border:0;background:transparent;color:inherit;font-size:var(--text-sm);text-align:left;padding:8px;cursor:pointer;border-radius:4px}
-.outline-menu { border-top: 1px solid var(--border); padding-top: 4px; }
-.outline-menu summary { display: flex; align-items: center; gap: 5px; width: max-content; max-width: 100%; padding: 5px 8px; color: var(--muted); font-size: var(--text-xs); cursor: pointer; border-radius: 4px; }
-.outline-menu summary:hover { background: var(--accent-soft); color: var(--accent); }
-.outline-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
-.outline-move{display:flex;align-items:center;gap:8px;font-size:var(--text-sm);color:var(--muted)}
-.outline-move select{flex:1}
+.outline-actions { padding: 0 8px 8px; }
+.outline-modules { display: grid; gap: 3px; margin-bottom: 6px; }
+.outline-modules button, .outline-controls button {
+  border: 0; background: transparent; color: inherit; cursor: pointer; border-radius: 4px; font-size: var(--text-xs);
+}
+.outline-modules button { text-align: left; padding: 5px 8px; overflow-wrap: anywhere; }
+.outline-controls { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(66px, 1.65fr); align-items: center; gap: 3px; }
+.outline-controls :is(button, select) { min-height: var(--control-compact); }
+.outline-controls button { display: grid; place-items: center; padding: 4px 0; }
+.outline-controls button:not(:disabled):hover, .outline-modules button:hover { background: var(--accent-soft); color: var(--accent); }
+.outline-controls button:disabled { opacity: .45; cursor: default; }
+.outline-controls select { width: 100%; min-width: 0; padding: 4px; font-size: var(--text-xs); }
 .outline-bottom{display:flex;justify-content:space-between;padding-top:8px;border-top:1px solid var(--border)}
 .workspace-canvas{display:flex;flex-direction:column;min-height:0;min-width:0;padding:10px 12px}
 .canvas-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0}
+.canvas-heading.reading{justify-content:flex-end}
 .canvas-heading>div:first-child{display:flex;flex-direction:column;gap:5px;min-width:0}
 .canvas-heading strong{font-size:var(--text-label);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .canvas-heading span,.canvas-footer span{font-size:var(--text-xs);color:var(--muted)}
@@ -1234,8 +1192,9 @@ async function applyCopies(rows:CopyResult[]) {
 .canvas-issues ul{max-height:140px;overflow:auto;margin:6px 0 0;padding-left:22px}
 .screen-nav { min-height: 36px; min-width: 92px; justify-content: center; font-weight: 650; }
 .screen-nav:disabled { opacity: .36; }
+.workspace-inspector { --inspector-inset: 16px; }
 .workspace-inspector :deep(.gear-panel){flex:1;min-height:0}
-.inspector-title{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 16px;border-bottom:1px solid var(--border);font-size:var(--text-label)}
+.inspector-title{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px var(--inspector-inset);border-bottom:1px solid var(--border);font-size:var(--text-label)}
 .inspector-title > div { display: grid; gap: 3px; }
 .inspector-title small { color: var(--muted); font-size: var(--text-xs); }
 .inspector-empty{padding:20px;line-height:1.8;color:var(--muted)}

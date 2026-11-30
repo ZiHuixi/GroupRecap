@@ -15,6 +15,7 @@ from app.napcat.history import History, Tasks, TZ, date_range
 from app.ingest.napcat import NativeParser
 from app.ingest.qce import load_export
 from app.corpus.snapshot import open_export
+from app.corpus.store import corpus_path
 
 
 BASE = int(datetime(2026, 1, 1, tzinfo=TZ).timestamp())
@@ -594,6 +595,110 @@ def test_api_rejects_foreign_origins_and_download_without_completed_task(tmp_pat
         assert client.get('/api/napcat/tasks').json()[0]['id'] == ident
 
 
+def test_delete_capture_releases_only_its_snapshot_pin_and_removes_record(tmp_path):
+    from app.corpus import Corpus
+    from app.corpus.store import corpus_path
+    from app.napcat.locking import Lease
+    from app.server import create_app
+
+    app = create_app(str(tmp_path))
+    root = app.state.napcat.root
+    capture = task(root, Fake([message(1), message(2)]))
+    try:
+        reference = capture.run()['dataset']
+        path = corpus_path(root, reference['corpusId'])
+        capture.corpus.pin('existing-analysis', capture.corpus.dataset(reference['datasetId']))
+    finally:
+        capture.close()
+    sibling = History.create(root, '123', '456', '同群的其他记录', '2026-01-01', '2026-01-03')
+    uri = f'/api/napcat/tasks/{capture.job_id}'
+    with TestClient(app) as client:
+        rows = client.get('/api/napcat/tasks').json()
+        expected = sum(file.stat().st_size for file in path.parent.glob('corpus.sqlite3*') if file.is_file())
+        assert {row['id']: row['corpusDbBytes'] for row in rows} == {capture.job_id: expected, sibling: expected}
+        assert client.get(uri).json()['corpusDbBytes'] == expected
+        derived = path.parent / 'derived'
+        derived.mkdir(exist_ok=True)
+        (derived / 'fixture.bin').write_bytes(b'x' * 2048)
+        storage = {row['key']: row for row in client.get(uri + '/storage').json()['rows']}
+        assert storage['messages']['bytes'] == expected and storage['messages']['shared']
+        assert storage['derived']['bytes'] == 2048 and storage['derived']['shared']
+        assert not storage['task']['shared']
+        assert client.delete(uri, headers={'Origin': 'https://example.com'}).status_code == 403
+        lease = Lease(root / 'tasks.lock')
+        assert lease.acquire()
+        try:
+            assert client.delete(uri).status_code == 409
+        finally:
+            lease.release()
+        assert client.get('/api/napcat/corpora/unreferenced').json() == []
+        response = client.delete(uri).json()
+        assert response == {'id': capture.job_id, 'removed': True,
+                            'archiveRemoved': False, 'reclaimedBytes': 0}
+        assert client.get(uri).status_code == client.delete(uri).status_code == 404
+        assert [row['id'] for row in client.get('/api/napcat/tasks').json()] == [sibling]
+    assert not capture.root.exists()
+    with Corpus(path, readonly=True) as corpus:
+        assert corpus.db.execute('SELECT 1 FROM segments WHERE task_id=?', (capture.job_id,)).fetchone() is None
+        assert [tuple(row) for row in corpus.db.execute('SELECT * FROM dataset_pins')] == [
+            ('existing-analysis', reference['datasetId'])
+        ]
+    assert len(open_export(root, reference).messages) == 2
+
+
+def test_deleting_last_unpinned_capture_removes_its_message_archive(tmp_path):
+    from app.server import create_app
+
+    app = create_app(str(tmp_path))
+    root = app.state.napcat.root
+    capture = task(root, Fake([message(1), message(2)]))
+    try:
+        reference = capture.run()['dataset']
+        path = corpus_path(root, reference['corpusId']).parent
+    finally:
+        capture.close()
+    assert path.is_dir()
+    with TestClient(app) as client:
+        assert client.get('/api/napcat/corpora/unreferenced').json() == []
+        response = client.delete(f'/api/napcat/tasks/{capture.job_id}').json()
+        assert response['removed'] and response['archiveRemoved']
+        assert response['reclaimedBytes'] > 0
+        assert client.get('/api/napcat/tasks').json() == []
+        assert client.get('/api/napcat/corpora/unreferenced').json() == []
+    assert not path.exists()
+
+
+def test_orphan_archive_can_be_cleaned_later_with_reclaimed_size(tmp_path):
+    from app.napcat.locking import Lease
+    from app.server import create_app
+
+    app = create_app(str(tmp_path))
+    root = app.state.napcat.root
+    capture = task(root, Fake([message(1), message(2)]))
+    try:
+        reference = capture.run()['dataset']
+    finally:
+        capture.close()
+    corpus_folder = corpus_path(root, reference['corpusId']).parent
+    worker_lease = Lease(root.parent / 'jobs' / 'worker.lock')
+    assert worker_lease.acquire()
+    try:
+        with TestClient(app) as client:
+            response = client.delete(f'/api/napcat/tasks/{capture.job_id}').json()
+            assert response['removed'] and not response['archiveRemoved']
+            candidates = client.get('/api/napcat/corpora/unreferenced').json()
+            assert len(candidates) == 1 and candidates[0]['corpusId'] == reference['corpusId']
+            assert candidates[0]['bytes'] > 0
+            assert client.delete(f"/api/napcat/corpora/{reference['corpusId']}").status_code == 409
+    finally:
+        worker_lease.release()
+    with TestClient(app) as client:
+        response = client.delete(f"/api/napcat/corpora/{reference['corpusId']}")
+        assert response.status_code == 200
+        assert response.json()['reclaimedBytes'] > 0
+    assert not corpus_folder.exists()
+
+
 def test_download_preserves_native_json_and_snapshot_order(tmp_path):
     import zstandard
     from app.corpus.codec import dumps
@@ -708,6 +813,83 @@ def test_capture_progress_and_eta_include_the_rest_of_the_task(tmp_path, monkeyp
         assert all(progress['remainingSeconds'] > 0 for progress in updates)
         assert updates[0]['remainingRange']['maxSeconds'] > updates[-1]['remainingRange']['maxSeconds']
     finally:
+        h.close()
+
+
+def test_capture_prefetches_avatars_and_reuses_them_after_reopen(tmp_path, monkeypatch):
+    import base64
+    import io
+
+    from PIL import Image
+
+    from app.declare.avatars import remote_avatar
+    from app.deliver.raster_avatars import AvatarCache
+
+    image = io.BytesIO()
+    Image.new('RGB', (96, 96), 'blue').save(image, 'WEBP')
+    uri = 'data:image/webp;base64,' + base64.b64encode(image.getvalue()).decode('ascii')
+    received, clients, tail = [], [], []
+    started, release = threading.Event(), threading.Event()
+
+    def download(url, http):
+        received.append(url)
+        clients.append(http)
+        started.set()
+        assert release.wait(6)
+        return uri
+
+    monkeypatch.setattr('app.deliver.raster_avatars.fetch_avatar', download)
+    messages = [dict(message(i), senderUin=str(10000 + i % 2)) for i in range(1, 5)]
+    h = task(tmp_path / 'napcat', Fake(messages))
+    state = h.state
+
+    def record_state(status, text='', *, phase='fetch', **kwargs):
+        result = state(status, text, phase=phase, **kwargs)
+        if phase == 'index':
+            assert started.wait(2)  # Download has started before message indexing ends.
+        if phase == 'avatars':
+            tail.append(result['captureProgress'])
+            release.set()
+        return result
+
+    monkeypatch.setattr(h, 'state', record_state)
+    try:
+        completed = h.run()
+        assert completed['status'] == 'complete'
+        assert completed['messages'] == 4
+        assert completed['avatars'] == {'total': 2, 'ready': 2, 'failed': 0, 'pending': 0}
+        assert tail and .9 <= tail[0]['overallFraction'] < 1
+        assert 1 <= tail[0]['remainingSeconds'] <= h.avatars.finish_budget
+        assert set(received) == {remote_avatar(10000), remote_avatar(10001)}
+        assert len(received) == 2 and clients[0] is clients[1]
+    finally:
+        release.set()
+        h.close()
+
+    cache = AvatarCache(tmp_path)
+    assert cache.read(remote_avatar(10000)) == uri
+    resumed = History(tmp_path / 'napcat', h.job_id, Fake(messages), wait=lambda _: None)
+    try:
+        assert resumed.run()['avatars']['ready'] == 2
+        assert len(received) == 2
+    finally:
+        resumed.close()
+
+
+def test_capture_releases_messages_when_avatar_tail_reaches_budget(tmp_path, monkeypatch):
+    from app.napcat.avatars import CaptureAvatars
+
+    release = threading.Event()
+    monkeypatch.setattr('app.deliver.raster_avatars.fetch_avatar', lambda *_: release.wait(5) and None)
+    monkeypatch.setattr(CaptureAvatars, 'finish_budget', .05)
+    h = task(tmp_path / 'napcat', Fake([dict(message(1), senderUin='10100')]))
+    try:
+        completed = h.run()
+        assert completed['status'] == 'complete'
+        assert completed['dataset']
+        assert completed['avatars'] == {'total': 1, 'ready': 0, 'failed': 0, 'pending': 1}
+    finally:
+        release.set()
         h.close()
 
 
@@ -889,6 +1071,14 @@ def test_native_analysis_privacy_reanalysis_and_image_md5(tmp_path, monkeypatch)
         response = client.post(f'/api/analysis/{aid}/reanalyze',json={'changes':{}})
         assert response.status_code == 200 and response.json()['analysisId'] != aid
         assert client.post(f'/api/analysis/{aid}/media/manifest',json={}).json()['acquisitionSource']=='napcat'
+        connection = {'prepared': True, 'running': False, 'connected': False}
+        monkeypatch.setattr(client.app.state.napcat, 'status', lambda: connection)
+        connection_path = f'/api/analysis/{aid}/media/connection'
+        assert client.get(connection_path).json()['state'] == 'stopped'
+        connection.update(running=True, connected=True, account={'uin': '456', 'online': True})
+        assert client.get(connection_path).json()['state'] == 'wrongAccount'
+        connection['account']['uin'] = '123'
+        assert client.get(connection_path).json()['state'] == 'ready'
         saved = client.get(f'/api/napcat/tasks/{ident}').json()['analyses']
         assert saved[0]['analysisId'] == aid and saved[0]['stage'] == 'done'
         from tests._helpers import confirm_text_review
@@ -914,6 +1104,7 @@ def test_native_analysis_privacy_reanalysis_and_image_md5(tmp_path, monkeypatch)
         def status(self): return {'account':{'uin':'123'}}
         def query(self, *a, **kw): return {'url':'', 'path':str(pic)}
     monkeypatch.setattr(media, 'Client', ImageClient)
+    monkeypatch.setattr(media.cdn.Client, 'acquire', missing_public_original)
     assert media.fetch(paths,snapshot,chosen,source,Job('image'))['ready']==1
     asset = store.state(paths,'synthetic')['assets'][key]
     assert asset['animated'] and asset['frames']==2
@@ -922,6 +1113,180 @@ def test_native_analysis_privacy_reanalysis_and_image_md5(tmp_path, monkeypatch)
     snapshot['analysisId']='wrong-md5'
     assert media.fetch(paths,snapshot,chosen,source,Job('image'))['ready']==0
     assert store.state(paths,'wrong-md5')['assets'][key]['status']=='missing'
+
+
+def missing_public_original(*args, **kwargs):
+    raise ValueError('missing')
+
+
+def test_media_skips_offline_napcat_and_continues_with_local_and_public_images(tmp_path, monkeypatch):
+    from hashlib import md5
+    from types import SimpleNamespace
+
+    from PIL import Image
+    from app.infra.jobs import Job
+    from app.infra.paths import init
+    from app.media import store
+    from app.napcat import media
+
+    source = tmp_path / 'local.png'
+    Image.new('RGB', (8, 8), 'red').save(source)
+    local_key = md5(source.read_bytes()).hexdigest()
+    public = tmp_path / 'public.png'
+    Image.new('RGB', (8, 8), 'blue').save(public)
+    public_data = public.read_bytes()
+    public_key = md5(public_data).hexdigest()
+    missing_keys = ['a' * 32, 'b' * 32]
+    wanted = [*missing_keys, local_key, public_key]
+    refs = {key: [('1', {})] for key in missing_keys}
+    refs[local_key] = [('2', {'sourcePath': str(source)})]
+    refs[public_key] = [('3', {})]
+    export = SimpleNamespace(meta=SimpleNamespace(raw={'account': '123'}),
+                             chat_info=SimpleNamespace(group_id='456'),
+                             messages=SimpleNamespace(media=lambda keys: refs, media_occurrences=lambda key: ()))
+    status_calls = []
+
+    class OfflineClient:
+        def __init__(self, root): pass
+        def close(self): pass
+
+        def status(self):
+            status_calls.append(True)
+            raise media.ConnectionError('unreachable')
+
+        def query(self, *args, **kwargs):
+            pytest.fail('An offline bridge should receive no image queries')
+
+    def wait(seconds):
+        assert seconds == 0, 'An offline bridge should not trigger a retry delay'
+        return False
+
+    monkeypatch.setattr(media, 'Client', OfflineClient)
+    def public_original(client, key, refs, cancel, **kwargs):
+        if key != public_key:
+            return missing_public_original()
+        return public_data, 'qq-cdn-md5'
+
+    monkeypatch.setattr(media.cdn.Client, 'acquire', public_original)
+    paths = init(override=str(tmp_path / 'data'))
+    job = Job('media')
+    monkeypatch.setattr(job.cancel_flag, 'wait', wait)
+    snapshot = {'analysisId': 'offline-report', 'provenance': {}}
+    result = media.fetch(paths, snapshot, {'selected': wanted, 'options': {}}, export, job)
+    assert result == {'ready': 2, 'total': 4, 'onlineSkipped': 2}
+    assert len(status_calls) == 1
+    saved = store.state(paths, snapshot['analysisId'])['assets']
+    assert saved[local_key]['status'] == 'ready'
+    assert saved[public_key]['evidence'] == 'qq-cdn-md5'
+    assert all('已跳过在线获取' in saved[key]['reason'] for key in missing_keys)
+
+
+def test_media_checks_unsampled_local_refs_and_recovers_after_one_native_timeout(tmp_path, monkeypatch):
+    from hashlib import md5
+    from types import SimpleNamespace
+
+    from PIL import Image
+    from app.infra.jobs import Job
+    from app.infra.paths import init
+    from app.media import store
+    from app.napcat import media
+
+    local_file, native_file = tmp_path / 'local.png', tmp_path / 'native.png'
+    Image.new('RGB', (8, 8), 'red').save(local_file)
+    Image.new('RGB', (8, 8), 'blue').save(native_file)
+    local_key = md5(local_file.read_bytes()).hexdigest()
+    native_key = md5(native_file.read_bytes()).hexdigest()
+    timed_out_key = 'a' * 32
+    wanted = [local_key, timed_out_key, native_key]
+    refs = {key: [('1', {})] for key in wanted}
+    full = {local_key: [{'sourcePath': str(local_file)}]}
+    export = SimpleNamespace(meta=SimpleNamespace(raw={'account': '123'}),
+                             chat_info=SimpleNamespace(group_id='456'),
+                             messages=SimpleNamespace(media=lambda keys: refs,
+                                                      media_occurrences=lambda key: iter(full.get(key, ()))))
+    queried = []
+
+    class ImageClient:
+        busy = False
+
+        def __init__(self, root): pass
+        def close(self): pass
+
+        def status(self):
+            busy, self.busy = self.busy, False
+            return {'account': {'uin': '123'}, 'busy': busy}
+
+        def query(self, op, account, *, md5, **params):
+            queried.append(md5)
+            if md5 == timed_out_key:
+                self.busy = True
+                raise media.BridgeTimeout('timed out')
+            assert params['downloadTimeoutMs'] == 7000
+            return {'path': str(native_file)}
+
+    monkeypatch.setattr(media, 'Client', ImageClient)
+    monkeypatch.setattr(media.cdn.Client, 'acquire', missing_public_original)
+    paths = init(override=str(tmp_path / 'data'))
+    snapshot = {'analysisId': 'timeout-report', 'provenance': {}}
+    result = media.fetch(paths, snapshot, {'selected': wanted, 'options': {}}, export, Job('media'))
+    assert result == {'ready': 2, 'total': 3, 'onlineSkipped': 0}
+    assert queried == [timed_out_key, native_key]
+    saved = store.state(paths, snapshot['analysisId'])['assets']
+    assert saved[local_key]['evidence'] == 'napcat-local-md5'
+    assert saved[native_key]['evidence'] == 'napcat-download-md5'
+    assert '超时' in saved[timed_out_key]['reason']
+
+
+def test_parallel_media_lookup_keeps_advancing_when_first_request_is_blocked(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from hashlib import md5
+    from io import BytesIO
+    from threading import Event
+    from types import SimpleNamespace
+
+    from PIL import Image
+    from app.infra.jobs import Job
+    from app.infra.paths import init
+    from app.media import store
+    from app.napcat import media
+
+    images = {}
+    for red in range(5):
+        stream = BytesIO()
+        Image.new('RGB', (8, 8), (red, 20, 40)).save(stream, format='PNG')
+        images[md5(stream.getvalue()).hexdigest()] = stream.getvalue()
+    wanted = list(images)
+    release, fifth_started = Event(), Event()
+
+    def download(client, key, refs, cancel, **kwargs):
+        if key == wanted[0]:
+            assert release.wait(10)
+            raise ValueError('腾讯图片地址未返回可校验的原图（HTTP 404）')
+        if key == wanted[-1]:
+            fifth_started.set()
+        return images[key], 'qq-cdn-md5'
+
+    monkeypatch.setattr(media.cdn.Client, 'acquire', download)
+    paths = init(override=str(tmp_path / 'data'))
+    export = SimpleNamespace(meta=SimpleNamespace(raw={'account': '123'}),
+                             chat_info=SimpleNamespace(group_id='456'),
+                             messages=SimpleNamespace(media=lambda keys: dict.fromkeys(keys, []),
+                                                      media_occurrences=lambda key: ()))
+    snapshot = {'analysisId': 'parallel-media', 'provenance': {}}
+    job = Job('media')
+    with ThreadPoolExecutor(max_workers=1) as runner:
+        task = runner.submit(media.fetch, paths, snapshot, {'selected': wanted, 'options': {}}, export, job)
+        try:
+            assert fifth_started.wait(8)
+            current = job.snapshot()['mediaProgress']
+            assert 1 <= current['processed'] < current['total'] == 5
+            assert current['phaseRemainingSeconds'] is not None
+        finally:
+            release.set()
+        assert task.result(timeout=10) == {'ready': 4, 'total': 5, 'onlineSkipped': 0}
+    assert job.snapshot()['mediaProgress']['failed'] == 1
+    assert job.snapshot()['mediaProgress']['processed'] == 5
+    assert 'HTTP 404' in store.state(paths, 'parallel-media')['assets'][wanted[0]]['reason']
 
 
 def test_external_process_does_not_inherit_packaged_dll_search_path(tmp_path):

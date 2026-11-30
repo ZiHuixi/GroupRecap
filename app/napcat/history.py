@@ -10,15 +10,19 @@ import json
 import logging
 from pathlib import Path
 import random
+import shutil
+import sqlite3
 from statistics import median
 import threading
 import time
 import uuid
 
 from .client import AccountChanged, BridgeBusy, Client, ConnectionError, LoginRequired, NativeError, page
+from .avatars import CaptureAvatars
 from .runtime import atomic_json
 from .locking import Lease
 from ..corpus import Corpus
+from ..corpus.schema import alias_field
 from ..corpus.store import corpus_id, corpus_path
 
 TZ = timezone(timedelta(hours=8))
@@ -48,6 +52,10 @@ GAP_QUERY_TIMEOUT = 20
 CAPTURE_MILESTONES = dict(fetch=0.0, coverage=0.90, forwards=0.93, index=0.97, snapshot=0.995)
 
 
+class HistoryNotFound(ValueError):
+    pass
+
+
 def date_range(start, end, now=None):
     try:
         start = datetime.combine(date.fromisoformat(start), daytime(), TZ)
@@ -74,6 +82,7 @@ class History:
         self.db = self.corpus.db
         self.spec = json.loads(self.db.execute('SELECT spec FROM capture_tasks WHERE id=?',(job_id,)).fetchone()[0])
         self.message_count = self.count()
+        self.avatars = None
         self.page_size = BASE_PAGE
         self.page_limit = MAX_PAGE
         self.full_page_seconds = []
@@ -86,6 +95,7 @@ class History:
         self.last_progress = float('-inf')
         self.metrics = dict(queries=0, nativeSeconds=0.0, saveSeconds=0.0)
         self.capture_started = None
+        self.overall_fraction = 0.0
         self.active_range = None
         self.estimate_samples = []
         try:
@@ -100,7 +110,7 @@ class History:
         self.page_time_bounds = None
 
     @classmethod
-    def create(cls, root, account, group, name, start, end, *, refresh=False):
+    def create(cls, root, account, group, name, start, end, *, refresh=False, prefetch_media=False):
         if not str(group).isascii() or not str(group).isdigit() or int(group) <= 0:
             raise ValueError('无效的群号')
         start, end = date_range(start, end)
@@ -114,6 +124,8 @@ class History:
                         created=int(time.time()), corpusId=ident)
             if refresh:
                 spec['refresh'] = True
+            if prefetch_media:
+                spec['prefetchMedia'] = True
             db.execute('INSERT INTO capture_tasks VALUES(?,?)', (job_id,json.dumps(spec, ensure_ascii=False)))
             for first in range(start, end + 1, WEEK):
                 db.execute('INSERT INTO segments(task_id,start,end) VALUES(?,?,?)', (job_id,first, min(first + WEEK - 1, end)))
@@ -122,6 +134,9 @@ class History:
         return job_id
 
     def close(self):
+        if self.avatars is not None:
+            self.avatars.close()
+            self.avatars = None
         self.corpus.close()
 
     def count(self):
@@ -156,7 +171,15 @@ class History:
                      captureStartedAt=self.capture_started,
                      metrics={name: round(value, 3) for name, value in self.metrics.items()}, **extra)
         if self.capture_started is not None and status in ('running', 'waiting', 'verifying'):
-            value['captureProgress'] = self.capture_progress(rows, status, phase=phase, phase_work=phase_work)
+            progress = self.capture_progress(rows, status, phase=phase, phase_work=phase_work)
+            self.overall_fraction = max(self.overall_fraction, progress['overallFraction'])
+            progress['overallFraction'] = self.overall_fraction
+            value['captureProgress'] = progress
+        if self.avatars is not None:
+            if 'captureProgress' in value:
+                value['avatars'] = value['captureProgress']['avatars']
+            else:
+                value['avatars'], _ = self.avatars.progress()
         atomic_json(self.root / 'state.json', value)
         now = time.monotonic()
         previous = getattr(self, '_logged_state', None)
@@ -203,8 +226,9 @@ class History:
                 partial = observed
                 samples.append((elapsed, observed))
         stages = tuple(CAPTURE_MILESTONES)
-        current = stages.index(phase)
-        fraction = CAPTURE_MILESTONES[phase]
+        avatar_tail = phase == 'avatars'
+        current = len(stages) if avatar_tail else stages.index(phase)
+        fraction = 1.0 if avatar_tail else CAPTURE_MILESTONES[phase]
         if current + 1 < len(stages):
             if phase == 'fetch':
                 work_fraction = (covered + observed) / total
@@ -213,7 +237,13 @@ class History:
             else:
                 work_fraction = 0
             fraction += (CAPTURE_MILESTONES[stages[current + 1]] - fraction) * min(1, work_fraction)
-        progress['overallFraction'] = fraction
+        avatars, avatar_eta = self.avatars.progress() if self.avatars is not None else (
+            dict(total=0, ready=0, failed=0, pending=0), 0
+        )
+        progress['avatars'] = avatars
+        if avatars['total']:
+            fraction = fraction * .92 + .08 * (1 - avatars['pending'] / avatars['total'])
+        progress['overallFraction'] = min(.999, fraction)
         progress['estimateSamples'] = len(samples)
         if status == 'waiting':
             return progress
@@ -226,10 +256,20 @@ class History:
         messages = self.message_count
         if remaining_dates and covered + partial:
             messages = max(messages, round(messages * total / (covered + partial)))
-        middle, lower, upper = self._finishing_estimate(phase, messages, phase_work)
-        progress.update(remainingSeconds=max(1, round(fetch_seconds + middle)), estimateAt=int(time.time()),
-                        remainingRange=dict(minSeconds=max(1, round(fetch_spread[0] + lower)),
-                                            maxSeconds=max(1, round(fetch_spread[1] + upper))))
+        if avatar_tail:
+            message_eta = (0, 0, 0)
+            budget = phase_work[2]
+        else:
+            middle, lower, upper = self._finishing_estimate(phase, messages, phase_work)
+            message_eta = (fetch_seconds + middle, fetch_spread[0] + lower, fetch_spread[1] + upper)
+            budget = self.avatars.finish_budget if self.avatars is not None else 0
+        # Both branches are running. Only work left after the message branch
+        # adds to the overall estimate, up to the time reserved for its tail.
+        middle, lower, upper = (max(1, round(max(messages_left, min(avatars_left, messages_left + budget))))
+                                for messages_left, avatars_left in zip(
+                                    message_eta, (avatar_eta, avatar_eta * .65, avatar_eta * 1.6)))
+        progress.update(remainingSeconds=middle, estimateAt=int(time.time()),
+                        remainingRange=dict(minSeconds=lower, maxSeconds=upper))
         return progress
 
     def _finishing_estimate(self, phase, messages, work):
@@ -370,6 +410,8 @@ class History:
             raise AccountChanged(str(error)) from None
         finally:
             self.metrics['saveSeconds'] += time.monotonic() - started
+        if self.avatars is not None:
+            self.avatars.add(record[3].get('senderUin') for record in records)
         if cursor is not None and started - self.last_progress >= 2:
             self.state('running', '正在从 QQ 读取并保存聊天记录')
             self.last_progress = started
@@ -724,6 +766,14 @@ class History:
     def run(self):
         try:
             started = time.monotonic()
+            self.overall_fraction = 0.0
+            self.avatars = CaptureAvatars(self.root.parents[2], self.cancel)
+            if self.message_count:
+                self.check()
+                sender = alias_field('senderUin')
+                rows = self.db.execute(f'''SELECT DISTINCT {sender} FROM messages
+                    WHERE {sender} IS NOT NULL AND ts BETWEEN ? AND ?''', (self.spec['start'], self.spec['end']))
+                self.avatars.add(row[0] for row in rows)
             if self.capture_started is None:
                 self.capture_started = int(time.time())
             self.state('running', '正在核对本机保存的聊天记录')
@@ -973,9 +1023,30 @@ class History:
             warnings.append(f"{coverage['unconfirmedEdges']} 个区间缺少首尾样本")
         if failures:
             warnings.append(f'{failures} 处合并转发未展开')
+        media = None
+        if self.spec.get('prefetchMedia') and not self.cancel.is_set():
+            from ..corpus.snapshot import open_export
+            from .media import prefetch_originals
+            from ..infra.log import get
+            logger = get('history')
+            self.state('verifying', '聊天记录已保存，正在预取报告素材', phase='snapshot')
+            logger.info('素材预取 %s · 开始', self.job_id[:8])
+            try:
+                export = open_export(self.root.parents[1], dataset.as_dict())
+                cache = self.root.parents[2] / 'cache' / 'napcat-media'
+                media = prefetch_originals(export, cache, self.cancel, limit=100, seconds=30)
+                logger.info('素材预取 %s · 缓存就绪 %d 张 · 尝试 %d 张',
+                            self.job_id[:8], media['ready'], media['attempted'])
+            except (OSError, ValueError, sqlite3.Error):
+                logger.warning('素材预取 %s · 未完成，可在报告编辑器补取', self.job_id[:8])
+        if self.avatars is not None and not self.cancel.is_set():
+            self.avatars.finish(lambda remaining: self.state(
+                'verifying', '聊天记录已保存，正在收尾头像下载',
+                phase='avatars', phase_work=(0, 0, remaining)))
         message = '已保存可用消息。' + '，'.join(warnings) if warnings else '消息已获取并通过采集核验，可以开始分析'
         return self.state('complete_with_warnings' if warnings else 'complete', message,
-                          dataset=dataset.as_dict(), forwardFailures=failures, coverage=coverage)
+                          dataset=dataset.as_dict(), forwardFailures=failures, coverage=coverage,
+                          **({'mediaPrefetch': media} if media is not None else {}))
 
 
 class Tasks:
@@ -1004,8 +1075,10 @@ class Tasks:
         for path in (self.root / 'tasks').glob('*/state.json'):
             if not (path.parent / 'corpus.json').is_file():
                 continue
-            value = self.get(path.parent.name)
-            result.append(value)
+            try:
+                result.append(self.get(path.parent.name))
+            except HistoryNotFound:
+                continue
         return sorted(result, key=lambda v: v['spec']['created'], reverse=True)
 
     def get(self, job_id):
@@ -1020,7 +1093,10 @@ class Tasks:
             manifest = json.loads((folder / 'corpus.json').read_text(encoding='utf-8'))
             with Corpus(corpus_path(self.root,manifest['corpusId']),readonly=True) as corpus:
                 db = corpus.db
-                spec = json.loads(db.execute('SELECT spec FROM capture_tasks WHERE id=?',(job_id,)).fetchone()[0])
+                row = db.execute('SELECT spec FROM capture_tasks WHERE id=?', (job_id,)).fetchone()
+                if row is None:
+                    raise HistoryNotFound('找不到该获取任务')
+                spec = json.loads(row[0])
                 if value['spec'] != spec:
                     rows = [dict(r) for r in db.execute('SELECT * FROM segments WHERE task_id=? AND status!="split" ORDER BY start',(job_id,))]
                     value.update(spec=spec, status='paused', completedSegments=sum(r['status'] == 'complete' for r in rows),
@@ -1035,7 +1111,40 @@ class Tasks:
                 value['analyses'] = json.loads((folder / 'analyses.json').read_text(encoding='utf-8'))
             return value
         except OSError:
-            raise ValueError('找不到该获取任务') from None
+            raise HistoryNotFound('找不到该获取任务') from None
+
+    def delete(self, job_id):
+        with self.lock:
+            if self.thread and self.thread.is_alive():
+                raise ValueError('请先暂停正在运行的获取任务，等任务停稳后再删除')
+            if not self.lease.acquire():
+                raise ValueError('另一个项目实例正在获取聊天记录，请在原窗口暂停后再删除')
+            try:
+                state = self.get(job_id)
+                folder = self.root / 'tasks' / job_id
+                if folder.resolve() != (self.root / 'tasks').resolve() / job_id or folder.is_symlink():
+                    raise ValueError('获取任务目录无效')
+                with Corpus(corpus_path(self.root, state['spec']['corpusId'])) as corpus, corpus.db as db:
+                    db.execute('DELETE FROM dataset_pins WHERE owner=?', ('capture:' + job_id,))
+                    db.execute('DELETE FROM segments WHERE task_id=?', (job_id,))
+                    db.execute('DELETE FROM capture_tasks WHERE id=?', (job_id,))
+                try:
+                    shutil.rmtree(folder)
+                except OSError:
+                    # The database is authoritative; list() excludes the removed record.
+                    logging.getLogger(__name__).warning('Could not clean up deleted history task %s', job_id)
+                from ..corpus.archive_cleanup import delete_unreferenced
+                archive = None
+                try:
+                    archive = delete_unreferenced(self.root.parent, state['spec']['corpusId'],
+                                                  capture_lease=self.lease)
+                except (RuntimeError, OSError):
+                    # Keep the orphan visible for manual cleanup if it is still in use.
+                    pass
+                return dict(id=job_id, removed=True, archiveRemoved=bool(archive),
+                            reclaimedBytes=archive['reclaimedBytes'] if archive else 0)
+            finally:
+                self.lease.release()
 
     def extend(self, job_id, start, end):
         """Keep saved history and append only the newly requested time ranges."""

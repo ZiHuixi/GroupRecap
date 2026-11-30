@@ -41,7 +41,7 @@ web/node_modules/
 # 本地要跑桌面版请先 cd web && npm install && npm run build
 web/dist/
 # 前端自检留下的截图/文本（web/scripts/_smoke/）
-web/scripts/_smoke/
+/web/scripts/_smoke*/
 
 # ---- 运行时数据（绝不上传任何群聊数据）----
 data/
@@ -55,17 +55,17 @@ runtime_outputs/
 *.groupreport
 *.bundle
 *.zip
+!templates/_toolkit/dataset/avatars.zip
 
 # ---- 配置与密钥 ----
 .env
 .env.*
 !.env.example
+/api.txt
 config.py
 config.local.py
 # 主题等需要入库的 JSON 放开，别被通用 json 规则误伤
 *.json
-!docs/review/feedback.json
-!docs/audit/message-storage-design/evidence.json
 !package.json
 !package-lock.json
 !tsconfig*.json
@@ -93,7 +93,6 @@ templates/.theme-publish-*/
 !app/themes/**/*.jpg
 !docs/**/*.png
 !docs/**/*.jpg
-!web/scripts/_smoke/**/*.png
 # 主题包内声明的静态资源（清单 assets 里的 path）**必须入库**：它们会被内联进
 # 单文件成品，缺一个主题就少一块皮。`templates/_workshop/` 已在上面整棵忽略，
 # 所以这条只对已发布主题声明的资源生效。
@@ -106,6 +105,10 @@ jieba.cache
 
 # ---- 本地探针/基准脚本（不属于包，也不入库）----
 scratch_t/
+/_names.txt
+/_names.json
+/_dn.json
+/_items.json
 # 视觉验收时起的无头 Chrome profile（一个就几十 MB）与截图、离线预览产物。
 # 这些目录都在仓库根下临时建，收尾应当删掉；留在盘上时由这几条兜住，
 # 避免 git add -A 把浏览器缓存一起提交（踩过一次，500 MB）。
@@ -136,8 +139,11 @@ desktop.ini
 _srv.err
 _srv.log
 
-# NapCat native adapter data (no account/runtime configuration)
-!app/ingest/data/qq_faces.json
+# NapCat adapter reference data and its license.
+!/app/ingest/data/
+/app/ingest/data/*
+!/app/ingest/data/qq_faces.json
+!/app/ingest/data/COPYING-QCE
 
 # Temporary runtime directories from local development probes
 /tmp*/

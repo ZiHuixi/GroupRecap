@@ -50,7 +50,7 @@ def main():
             ]}
             assert api.put(args.url + '/api/plans/' + original_id, data={'plan': slot_plan}).ok
             page.goto(f'{args.url}/#/reports/{original_id}/template')
-            cover = page.locator('.template-cover img')
+            cover = page.locator('.template-cover img[src$="/standard/preview"]')
             expect(cover).to_be_visible()
             assert cover.evaluate('image => image.decode().then(() => image.naturalWidth)') > 0
             expect(page.locator('iframe')).to_have_count(0)
@@ -70,7 +70,6 @@ def main():
             assert api.put(args.url + '/api/plans/' + original_id, data={'plan': editor_plan}).ok
             scenes = api.get(report_url + '/scene').json()['scenes']
             group_count = len(scenes)
-            personal_count = len(api.post(report_url + '/scene', data={'scope': 'person', 'plan': editor_plan}).json()['scenes'])
             page.reload()
             page.wait_for_selector('.outline-entry', timeout=60000)
             expect(page.locator('.outline-entry')).to_have_count(group_count)
@@ -96,8 +95,6 @@ def main():
             page.get_by_role('button', name='撤销', exact=True).click()
             expect(caption).to_have_value(baseline_caption)
             title = inspector.get_by_label('标题', exact=True)
-            if inspector.get_by_role('tab', name='外观').count():
-                inspector.get_by_role('tab', name='外观').click()
             baseline_title = title.input_value()
             title.fill('Editor smoke title')
             title.blur()
@@ -116,6 +113,69 @@ def main():
             expect(page.frame_locator('iframe.pe-frame.is-front').locator('[data-scene]:visible')).to_contain_text('Runtime reuse check')
             assert len(html_requests)==initial_requests
             title.fill(baseline_title);title.blur()
+
+            voices_index = next(i for i, scene in enumerate(scenes) if scene['modules'][0]['module'] == 'recap-voices')
+            page.locator('.outline-screen').nth(voices_index).click()
+            voices = frame.locator('[data-mod="recap-voices"]:visible')
+            ranks = voices.locator('.rc-voice-lane, .rc-voice-runner')
+            count = inspector.get_by_label('本屏展示人数', exact=True)
+            expect(inspector.get_by_role('tablist')).to_have_count(0)
+            expect(inspector.get_by_label('标题', exact=True)).to_be_visible()
+            assert inspector.evaluate("""panel => {
+                const x = selector => panel.querySelector(selector).getBoundingClientRect().left;
+                return x('.inspector-title strong') === x('.gp-name');
+            }""")
+            expect(inspector.locator('.gp-source, .gp-review')).to_have_count(0)
+            assert inspector.get_by_label('标题', exact=True).evaluate("""input => {
+                const label = input.previousElementSibling.getBoundingClientRect();
+                const box = input.getBoundingClientRect();
+                return label.left === box.left && label.bottom <= box.top;
+            }""")
+            page.get_by_role('button', name='数据校对', exact=True).click()
+            voice_review = page.get_by_role('dialog', name='数据校对')
+            expect(voice_review.locator('.review-sources button.on')).to_be_visible()
+            expect(voice_review.locator('.review-sources button.on')).to_have_text(re.compile('消息|发言|字数'))
+            voice_review.get_by_role('button', name='关闭').click()
+            selected = page.locator('.outline-entry.selected')
+            expect(selected.locator('.outline-modules button')).to_have_count(0)
+            controls = selected.get_by_role('group', name='屏幕操作')
+            expect(controls.locator('button, select')).to_have_count(5)
+            expect(controls.locator('button svg')).to_have_count(4)
+            assert controls.locator('button, select').evaluate_all(
+                'items => new Set(items.map(item => Math.round(item.getBoundingClientRect().top + item.offsetHeight / 2))).size'
+            ) == 1
+            expect(ranks).to_have_count(6)
+            count.fill('3'); count.blur()
+            expect(ranks).to_have_count(3)
+            expect(voices.locator('.rc-voice-kicker')).to_have_text('TOP / 03')
+            page.get_by_role('button', name='撤销', exact=True).click()
+            expect(ranks).to_have_count(6)
+
+            lengths_index = next(i for i, scene in enumerate(scenes) if scene['modules'][0]['module'] == 'recap-lengths')
+            page.locator('.outline-screen').nth(lengths_index).click()
+            lengths = frame.locator('[data-mod="recap-lengths"]:visible')
+            average = inspector.get_by_role('checkbox', name='显示平均字数', exact=True)
+            expect(average).to_be_checked()
+            expect(lengths.get_by_role('button', name='平均字数', exact=True)).to_be_visible()
+            average.uncheck()
+            expect(lengths.get_by_role('button', name='平均字数', exact=True)).to_have_count(0)
+            expect(lengths.get_by_role('button', name='极短消息', exact=True)).to_have_attribute('aria-pressed', 'true')
+            page.get_by_role('button', name='撤销', exact=True).click()
+            expect(average).to_be_checked()
+            expect(lengths.get_by_role('button', name='平均字数', exact=True)).to_be_visible()
+
+            page.get_by_role('button', name='个人报告', exact=True).click()
+            page.locator('.outline-screen').first.click()
+            identity = frame.locator('[data-mod="personal-recap.identity"]:visible')
+            show_ranks = inspector.get_by_role('checkbox', name='显示全群名次')
+            expect(show_ranks).to_be_checked()
+            expect(identity.locator('.pr-rank').first).to_be_visible()
+            show_ranks.uncheck()
+            expect(identity.locator('.pr-rank')).to_have_count(0)
+            show_ranks.check()
+            expect(identity.locator('.pr-rank').first).to_be_visible()
+            page.get_by_role('button', name='群聊报告', exact=True).click()
+
             rank_index=next(i for i,scene in enumerate(scenes) if scene['id'] == 'rank-check')
             page.locator('.outline-screen').nth(rank_index).click()
             initial=inspector.get_by_label('首屏显示条数',exact=True)
@@ -153,14 +213,12 @@ def main():
             first_title = page.locator('.outline-screen strong').first.inner_text()
             moved_title = page.locator('.outline-screen strong').nth(3).inner_text()
             page.locator('.outline-screen').nth(3).click()
-            page.locator('.outline-entry.selected summary').click()
             page.get_by_label('移动当前屏到').select_option('0')
             expect(page.locator('.outline-screen').first).to_contain_text(moved_title)
             page.get_by_role('button', name='撤销', exact=True).click()
             expect(page.locator('.outline-screen').first).to_contain_text(first_title)
             page.locator('.outline-screen').first.click()
-            page.locator('.outline-entry.selected summary').click()
-            page.get_by_role('button', name='删除屏', exact=True).click()
+            page.locator('.outline-controls').get_by_role('button', name='删除', exact=True).click()
             expect(page.locator('.outline-entry')).to_have_count(group_count - 1)
             page.get_by_role('button', name='撤销', exact=True).click()
             expect(page.locator('.outline-entry')).to_have_count(group_count)
@@ -203,22 +261,20 @@ def main():
             expect(page.locator('.outline-entry')).to_have_count(group_count)
 
             page.get_by_role('button', name='个人报告', exact=True).click()
+            member = page.get_by_label('预览成员', exact=True).input_value()
+            personal_count = len(api.post(report_url + '/scene', data={'scope': 'person', 'member': member, 'plan': editor_plan}).json()['scenes'])
             expect(page.locator('.outline-entry')).to_have_count(personal_count)
             page.locator('.outline-screen').first.click()
             expect(page.frame_locator('iframe.pe-frame.is-front').locator('[data-scene]:visible .pr-name-button').filter(
                 has_text=first['roster'][0]['name']).first).to_be_visible(timeout=15000)
             page.locator('.outline-screen').nth(1).click()
             person_title = inspector.get_by_label('标题', exact=True)
-            if inspector.get_by_role('tab', name='外观').count():
-                inspector.get_by_role('tab', name='外观').click()
             person_title.fill('Personal layout survives')
             person_title.blur()
             page.get_by_role('button', name='群聊报告', exact=True).click()
             expect(page.locator('.outline-entry')).to_have_count(group_count)
             page.get_by_role('button', name='个人报告', exact=True).click()
             page.locator('.outline-screen').nth(1).click()
-            if inspector.get_by_role('tab', name='外观').count():
-                inspector.get_by_role('tab', name='外观').click()
             expect(person_title).to_have_value('Personal layout survives')
             page.get_by_role('button', name='群聊报告', exact=True).click()
             expect(page.locator('.outline-entry')).to_have_count(group_count)
@@ -228,6 +284,15 @@ def main():
             review.wait_for(timeout=30000)
             expect(review.locator('.review-sources button')).not_to_have_count(0)
             assert review.locator('.review-sources button').count() < 100
+            review.get_by_label('查找校对分析项').fill('rec.longest::main')
+            review.locator('.review-sources button').first.click()
+            result = review.locator('tbody tr').first
+            longest_row = first['measures']['rec.longest']['main']['rows']['.']
+            who = next(person['name'] for person in first['roster'] if person['pid'] == longest_row['x']['pid'])
+            expect(result).to_contain_text(who)
+            expect(review.get_by_role('columnheader', name='原名次')).to_have_count(0)
+            result.locator('summary').click()
+            expect(result.locator('blockquote')).to_be_visible()
             review.get_by_label('查找校对分析项').fill('msg.count')
             review.locator('.review-sources button').first.click()
             review.locator('tbody tr').first.wait_for()
@@ -244,8 +309,7 @@ def main():
             child_id = page.url.rsplit('/', 2)[-2]
             assert child_id != original_id
             created.append(child_id)
-            page.get_by_label('已检查词语、表达和数字').check()
-            page.get_by_role('button', name='确认审核，去选模板', exact=True).click()
+            page.get_by_role('button', name='确认文字结果，继续', exact=True).click()
             page.wait_for_selector('.outline-entry', timeout=60000)
             child = api.get(args.url + '/api/analysis/' + child_id).json()
             assert child['group']['analyzedMessages'] < first['group']['analyzedMessages']

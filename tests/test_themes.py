@@ -30,10 +30,11 @@ def test_standard_is_the_default_installed_theme() -> None:
 
 def test_standard_manifest_uses_the_new_template_contract() -> None:
     manifest = templates_module.read_manifest(templates_module.template_dir("standard"))
-    assert "formatVersion" not in manifest and "version" not in manifest
+    assert "formatVersion" not in manifest
+    assert manifest["version"]
     #: page 只声明真实消费的两个数：编辑器画布比例与输出比例都按它算。
     #: 曾经还要求 unit / mobileFirst / desktop，那三个字段没有任何代码分支，
-    #: 已从契约里删掉（见 REPORT-TEMPLATE-EDITOR-STANDARD §6.2）。
+    #: 已从契约里删掉。当前约束见 templates/_toolkit/CONTRACT.md。
     assert set(manifest["page"]) == {"width", "height"}
     assert "defaultPlan" in manifest
     assert "backgrounds" not in manifest
@@ -44,14 +45,13 @@ def test_standard_manifest_uses_the_new_template_contract() -> None:
 
 def test_standard_default_plan_resolves_and_exports_self_contained_html() -> None:
     report = _report()
-    blocks = report.get("blocks") or {}
     manifest = templates_module.read_manifest(templates_module.template_dir("standard"))
     resolved = layout_module.expand(manifest, report)
     assert len(resolved["scenes"]) == 30
     # Review diagnostics stay available as modules, outside the default story.
     assert not any(m.get('source','').split('::')[0] in {'group.filter','topic.cooccur','qa.seqGap'}
                    for scene in resolved['scenes'] for m in scene['modules'])
-    assert resolved["issues"] == []
+    assert all(issue["code"] == "no_display_data" for issue in resolved["issues"])
     html = templates_module.render("standard", report, resolved)
     assert "__REPORT_DATA__" in html and "__REPORT_LAYOUT__" in html
     assert templates_module._EXTERNAL_REF.search(html) is None

@@ -9,6 +9,12 @@ from .html import read_manifest, template_dir
 PROJECT_NAME = "GroupRecap"
 PROJECT_URL = "https://github.com/ZiHuixi/GroupRecap"
 
+def allow_review_expressions(analysis, manifest, scope):
+    hide = analysis.get('privacy', {}).get('hide', [])
+    return scope == 'group' and manifest.get('reviewExpressions', False) and not set(hide).intersection(
+        {'excerpts', 'nickname', 'uin', 'group_name', 'group_id', 'filename', 'precise_time'}
+    )
+
 
 def _without_copy_drafts(value):
     """Publish resolved copy only; editable plans may retain stale or hidden drafts."""
@@ -19,18 +25,28 @@ def _without_copy_drafts(value):
     return value
 
 
-def render_analysis(analysis, layout, *, root=None, avatars=None, preview=False, media=None, preview_usage=None):
+def render_analysis(analysis, layout, *, root=None, avatars=None, preview=False, media=None, preview_usage=None,
+                    avatar_cache=None, review_expressions=None):
     data = {key: deepcopy(analysis[key]) for key in
             ("analysisId", "group", "roster", "addressing", "privacy") if key in analysis}
     hide = set(analysis.get("privacy", {}).get("hide", []))
     data["avatars"] = {} if "avatar" in hide else deepcopy(avatars or {})
     data["media"] = deepcopy(media or {"images": {}, "personal": {}, "summary": {}})
     if analysis.get("addressing") == "uin" and not {"uin", "avatar"}.intersection(analysis.get("privacy", {}).get("hide", [])):
-        data["avatars"].update({row["pid"]: row["avatarUrl"] for row in analysis.get("roster", []) if row.get("avatarUrl")})
+        for row in analysis.get("roster", []):
+            if row.get("avatarUrl"):
+                data["avatars"].setdefault(row["pid"], row["avatarUrl"])
     data["reader"] = reader(analysis, member=layout.get("member") or "") if preview else reader(analysis)
     if preview:
         data["readerUrl"] = "/api/analysis/" + analysis["analysisId"] + "/preview-reader/"
     manifest = read_manifest(template_dir(layout["theme"], root))
+    if allow_review_expressions(analysis, manifest, layout.get('scope', 'group')):
+        if review_expressions is None:
+            from ..view.text_review import candidates
+            review_expressions = [dict(text=row['word'], value=row['count']) for row in candidates(analysis)
+                                  if row['domain'] == 'meme' and not row['word'].isdecimal()]
+        excluded = set(analysis.get('provenance', {}).get('inputSettings', {}).get('excludedMemes', []))
+        data['reviewExpressions'] = [row for row in review_expressions if row['text'] not in excluded]
     attribution = {
         "project": {"name": PROJECT_NAME, "url": PROJECT_URL},
         "template": manifest.get("name") or manifest["id"],
@@ -44,7 +60,17 @@ def render_analysis(analysis, layout, *, root=None, avatars=None, preview=False,
             data['rasterAvatarsUrl'] = '/api/analysis/' + analysis['analysisId'] + '/preview-raster-avatars?template=' + quote(layout['theme'], safe='')
         else:
             from .raster_avatars import prepare
-            data['media']['rasterAvatars'] = prepare(analysis, layout, manifest, data['avatars'])
+            raster = prepare(analysis, layout, manifest, data['avatars'], cache=avatar_cache)
+            data['media']['rasterAvatars'] = raster
+            for pid in raster:
+                data['avatars'].pop(pid, None)
+            for row in data['roster']:
+                if row['pid'] in raster:
+                    row.pop('avatarUrl', None)
+    elif not preview and avatar_cache is not None:
+        for pid, url in data['avatars'].items():
+            if url.startswith('https:'):
+                data['avatars'][pid] = avatar_cache.read(url) or url
     if "personalPlan" in manifest and "personal_entry" not in hide:
         plan = {'theme': manifest['id'], 'personal': layout.get('plan')} if layout.get('scope') == 'person' else layout.get('plan')
         data["personalLayout"] = expand(manifest, analysis, plan, scope="person")

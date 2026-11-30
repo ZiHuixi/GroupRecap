@@ -1,8 +1,12 @@
 """Topic recipes expose evidence without rescanning text or tokens."""
 
-from .context import sample_min, median
+from datetime import date
+
+from .context import local_day, sample_min, median
 from .people import write_people, write_projection
 from .projection import best_of
+from .toolkit.matching import PhraseMatcher
+from .toolkit.word_keys import word_key
 
 
 def thaw(value):
@@ -18,6 +22,7 @@ def thaw(value):
 def topic_recipe(operation, metric, ctx, out):
     if operation == "surge":
         candidates, personal = metric
+        candidates = thaw(candidates)
 
         def own(pid):
             row = personal.get(pid)
@@ -33,6 +38,7 @@ def topic_recipe(operation, metric, ctx, out):
 
         write_projection(ctx, out, own, unit="条")
         if candidates:
+            _attach_surge_samples(ctx.message_facts.rows, candidates)
             best = max(candidates, key=lambda row: row["z"])
             out.group(
                 "main",
@@ -48,7 +54,7 @@ def topic_recipe(operation, metric, ctx, out):
                     ctx.param("threshold.topic.surge_z"),
                     len(candidates),
                 ),
-                candidates=thaw(candidates),
+                candidates=candidates,
             )
     elif operation == "question":
         asked = {pid: n for pid, n in metric.question_count.items() if pid}
@@ -226,3 +232,29 @@ def topic_recipe(operation, metric, ctx, out):
             out.group("main", kind, v=n)
         if group:
             out.facts("main", note="按域名归类链接内容：共 %d 条链接" % sum(group.values()))
+
+
+def _attach_surge_samples(rows, candidates):
+    """Find message excerpts containing each candidate on its peak day."""
+    by_day = {}
+    epoch = date(1970, 1, 1)
+    for row in candidates:
+        day = (date.fromisoformat(row["day"]) - epoch).days
+        by_day.setdefault(day, {})[word_key(row["word"])] = row
+    matchers = {day: PhraseMatcher(words) for day, words in by_day.items()}
+    for _, ts, _, text, _ in rows:
+        if not text:
+            continue
+        day = local_day(ts)
+        matcher = matchers.get(day)
+        if matcher is None:
+            continue
+        visited = set()
+        for key, start, _ in matcher.spans(word_key(text)):
+            if key in visited:
+                continue
+            visited.add(key)
+            samples = by_day[day][key].setdefault("samples", [])
+            excerpt = text[max(0, start - 80):max(0, start - 80) + 400]
+            if len(samples) < 3 and excerpt not in samples:
+                samples.append(excerpt)

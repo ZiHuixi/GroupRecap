@@ -1,0 +1,161 @@
+/* 17 · The leading shared source uses one large printed label. */
+.sc.scene-links:has(.electric-poster) {
+  --electric-blue: #115044;
+  --electric-dark: #072f29;
+  --electric-ice: #e0faee;
+  --electric-lime: #d9ff52;
+  --electric-fg: #fbfff0;
+  --electric-rule: #9fceb9;
+}
+.scene-links .electric-poster .link-shelf-single .link-ticket {
+  isolation: isolate;
+  min-height: 66cqw;
+  padding-inline: 4cqw;
+  background: #d9ff52;
+  color: #093c31;
+  border: 0;
+}
+.scene-links .link-shelf-single .link-ticket::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: #6bdcc1;
+  clip-path: polygon(41% 0, 100% 0, 100% 79%, 73% 54%, 62% 59%);
+}
+.scene-links .electric-poster .link-shelf-single .link-ticket > .emoji {
+  width: 64cqw;
+  right: -11cqw;
+  top: -17cqw;
+  transform: rotate(16deg);
+}
+.scene-links .link-shelf-single .link-ticket-value { justify-self: start; border-bottom: 1px solid currentColor; }
+.scene-links .link-categories { background: #072f29; border-left: 1cqw solid #6bdcc1; }
+
+/* 18 · A highlighted key anchors the expression keyboard. */
+.sc.scene-faces:has(.electric-poster) {
+  --electric-blue: #ffcb3d;
+  --electric-dark: #2d185f;
+  --electric-lime: #e7ff50;
+  --electric-ice: #cfc5ff;
+  --electric-fg: #2d185f;
+  --electric-rule: #63498b;
+}
+.scene-faces .electric-poster .full-story-body > .poster-counter {
+  background: #2d185f;
+  color: #e7ff50;
+  padding: 2cqw 3cqw;
+}
+.scene-faces .electric-poster .full-story-body > .poster-counter > .emoji { width: 17cqw; }
+.scene-faces .electric-poster .face-keys { padding: 1px; gap: 1px; background: #2d185f; }
+.scene-faces .electric-poster .face-key { background: #fff6dd; }
+.scene-faces .electric-poster .face-key:first-child { background: #e7ff50; }
+.scene-faces .electric-poster .face-key > img { width: min(24cqw, 100%); height: 21cqw; }
+.scene-faces .electric-poster .face-key small { color: #2d185f; font-weight: 650; }
+
+/* 19 · Ivory text excerpts sit on one printed column. */
+.sc.scene-longreads:has(.electric-poster) {
+  --electric-blue: #12254d;
+  --electric-dark: #0a1734;
+  --electric-lime: #ffca63;
+  --electric-ice: #bee6fd;
+  --electric-fg: #fff7e1;
+  --electric-rule: #a2c9ea;
+}
+.scene-longreads .letter-stack { gap: 0; }
+.scene-longreads .electric-poster .letter-cutout {
+  background: #fff4d9;
+  border: 0;
+  color: #152848;
+}
+.scene-longreads .electric-poster .letter-cutout + .letter-cutout { border-top: 1px solid #9a9fb3; }
+.scene-longreads .electric-poster .letter-cutout:first-child {
+  min-height: 34cqw;
+  padding-left: 32cqw;
+  background: #bee6fd;
+}
+.scene-longreads .letter-cutout:first-child .letter-cutout-head > .emoji { width: 35cqw; left: -7cqw; }
+.scene-longreads .electric-poster .letter-cutout-head strong { color: #253f8d; }
+.scene-longreads .letter-cutout blockquote { line-height: 1.4; }
+
+/* 20 · The interval provides the visual break in an otherwise continuous conversation. */
+.sc.scene-oldreplies:has(.electric-poster) {
+  --electric-blue: #5435ac;
+  --electric-dark: #270e62;
+  --electric-lime: #ffc857;
+  --electric-ice: #e0d6ff;
+  --electric-fg: #fff9ff;
+  --electric-rule: #d0bdf0;
+}
+.scene-oldreplies .electric-poster .electric-heading h2 { font-size: 7.65cqw; }
+.scene-oldreplies .old-route > .poster-counter {
+  min-height: 24cqw;
+  background: #ffc857;
+  color: #270e62;
+}
+.scene-oldreplies .old-route > .poster-counter > .emoji { width: 43cqw; right: -5cqw; bottom: -12cqw; }
+.scene-oldreplies .old-route .poster-counter-copy > strong { font-size: 10cqw; }
+.scene-oldreplies .electric-poster .old-messages { gap: 1px; border-left-color: #ffc857; }
+.scene-oldreplies .electric-poster .old-messages .old-ticket { padding-block: 2.1cqw; background: #fff6e8; color: #24144c; }
+.scene-oldreplies .electric-poster .old-messages .old-ticket:nth-child(2) { background: #e0d6ff; }
+
+/* 17 · A source ticket grows only with its text. */
+.scene-links .electric-poster .link-shelf-single { flex: 0 0 auto; }
+.scene-links .electric-poster .link-shelf-single .story-wall { flex: 0 0 auto; }
+.scene-links .electric-poster .link-shelf-single .link-ticket {
+  min-height: 33cqw;
+  padding: 4cqw 32cqw 4cqw 4cqw;
+  align-content: center;
+}
+.scene-links .electric-poster .link-shelf-single .link-ticket > .emoji { width: 43cqw; top: 50%; right: -8cqw; transform: translateY(-50%) rotate(15deg); }
+.scene-links .link-shelf-single .link-ticket::before { clip-path: polygon(75% 0, 100% 0, 100% 100%, 64% 100%); }
+.scene-links .link-categories { display: flex; flex-direction: column; align-items: stretch; gap: 2cqw; padding: 3.4cqw; }
+.scene-links .link-category-meter { position: relative; isolation: isolate; display: flex; justify-content: space-between; gap: 1.5cqw; padding: 2.8cqw 3cqw; background: #315a49; color: #fff9ef; }
+.scene-links .link-category-fill { position: absolute; z-index: -1; inset: 0 auto 0 0; width: var(--share); background: #246d52; border-right: 2px solid #d9ff52; }
+
+/* 18–20 · Give the last two keys more face, fold the lead sheet, and keep dates intact. */
+.scene-faces .electric-poster .face-keys:has(> :nth-child(5)) .face-key:nth-child(n+4) > img { width: min(28cqw,100%); height: 25cqw; }
+.scene-longreads .electric-poster .letter-cutout:first-child { clip-path: polygon(0 0, 93% 0, 100% 17%, 100% 100%, 0 100%); }
+.scene-longreads .letter-cutout:first-child::after { content: ''; position: absolute; inset: 0 0 auto auto; width: 6.3cqw; height: 6.3cqw; background: #547dc5; clip-path: polygon(0 0, 100% 100%, 0 100%); }
+.scene-oldreplies .electric-poster .old-choices .story-tab { display: grid; place-content: center; gap: .25cqw; padding: .75cqw .6cqw; }
+.scene-oldreplies .old-choices time { white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 2.65cqw; }
+.scene-oldreplies .old-choices strong { font-size: 3.15cqw; line-height: 1; }
+.scene-oldreplies .old-route > .poster-counter { overflow: visible; isolation: isolate; }
+.scene-oldreplies .old-route > .poster-counter > .emoji { width: 38cqw; right: 1cqw; bottom: -8cqw; z-index: -1; transform: rotate(9deg); }
+.scene-oldreplies .old-messages { position: relative; }
+
+.scene-links.has-item-result :is(.full-story-body,.story-pane):has(> .link-shelf-single + .link-categories) { justify-content: space-between; }
+.scene-links.has-item-result .link-shelf-single:has(+ .link-categories) { margin-block: auto; }
+.scene-faces.has-item-result .face-keys:last-child { margin-bottom: 0; }
+.scene-oldreplies.has-item-result .electric-poster .old-route { flex: 1 0 auto; grid-template-rows: auto minmax(min-content,1fr) auto; }
+.scene-oldreplies.has-item-result .electric-poster .old-messages { align-content: space-between; }
+
+.scene-links .link-shelf > .poster-counter > .link-reaction {
+  position: absolute;
+  inset: auto 1.5cqw -2cqw auto;
+  width: 23cqw;
+  transform: rotate(13deg);
+}
+.scene-links .link-shelf:not(.link-shelf-single) > .poster-counter > .link-reaction { width: 23cqw; }
+.scene-links .link-shelf > .poster-counter { position: relative; padding-right: 23cqw; }
+.scene-oldreplies.has-item-result .electric-poster .old-messages {
+  align-content: stretch;
+  grid-template-rows: repeat(2,minmax(min-content,1fr));
+  gap: 3.5cqw;
+}
+.scene-oldreplies .electric-poster .old-messages .old-ticket { padding: 2.8cqw 3.6cqw; }
+.scene-oldreplies .electric-poster .old-ticket blockquote { margin-block: 2.3cqw 0; font-size: 4.5cqw; font-weight: 700; }
+.scene-oldreplies .old-route > .poster-counter > .emoji { width: 32cqw; right: 1.5cqw; bottom: -4.5cqw; }
+
+.scene-links .link-ticket-label > strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scene-longreads .letter-cutout-head .member-label-text,
+.scene-oldreplies .old-ticket .member-label-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scene-longreads .letter-cutout-head time { white-space: nowrap; }

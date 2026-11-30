@@ -83,13 +83,14 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
             await run_in_threadpool(history_tasks.close)
             await run_in_threadpool(runtime.close)
 
-    app = FastAPI(title="GroupReport", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
+    app = FastAPI(title="GroupRecap", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
     #: 本 app 自己的数据目录与数据库；接口层优先用它（见 api/system.py 的 _paths）
     app.state.paths = data_paths
     app.state.db = database
     app.state.ai_copy_jobs = ai_copy_jobs
     app.state.analysis_jobs = JobRegistry()
     app.state.analysis_input_lock = InputLock(data_paths.root/'jobs/inputs.lock')
+    app.state.review_artifacts_lock = InputLock(data_paths.root/'jobs/review-artifacts.lock')
     app.state.analysis_supervisor = AnalysisSupervisor(data_paths,database,app.state.analysis_jobs,app.state.analysis_input_lock)
     app.state.media_jobs = JobRegistry()
     app.state.napcat = runtime

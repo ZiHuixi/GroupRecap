@@ -1,9 +1,12 @@
+import base64
+import io
 import json
 import re
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app.declare.avatars import remote_avatar
 from app.declare.analysis import validate_analysis
@@ -11,20 +14,22 @@ from app.server import create_app
 from tests._helpers import leaderboard_fixture, write_export, site_scripts, confirm_text_review
 
 
-@pytest.mark.parametrize('source', ['api', 'auto'])
-def test_remote_avatars_stay_remote_except_explicit_poster_assets(tmp_path, monkeypatch, source):
+def test_report_and_poster_reuse_cached_avatars(tmp_path, monkeypatch):
     monkeypatch.setattr('urllib.request.urlopen', lambda *a, **k: pytest.fail('Server must not download API avatars'))
     prepared = []
-    def poster_avatar(url):
+    image = io.BytesIO()
+    Image.new('RGB', (96, 96), 'red').save(image, 'WEBP')
+    uri = 'data:image/webp;base64,' + base64.b64encode(image.getvalue()).decode('ascii')
+    def poster_avatar(url, http):
         prepared.append(url)
-        return 'data:image/webp;base64,YXZhdGFy'
+        return uri
     monkeypatch.setattr('app.deliver.raster_avatars.fetch_avatar', poster_avatar)
     folder = tmp_path / 'source'
     folder.mkdir()
     raw = write_export(folder, leaderboard_fixture()).read_bytes()
     root = tmp_path / 'data'
     with TestClient(create_app(str(root))) as client:
-        response = client.post('/api/analysis/sync', files={'file': ('qce.json', raw)}, data={'avatar_source': source})
+        response = client.post('/api/analysis/sync', files={'file': ('qce.json', raw)})
         assert response.status_code == 200, response.text
         snapshot = response.json()
         for row in snapshot['roster']:
@@ -41,18 +46,20 @@ def test_remote_avatars_stay_remote_except_explicit_poster_assets(tmp_path, monk
         assert result.status_code == 200, result.text
         code = site_scripts(result.json()['path'])
         data = json.loads(re.search(r'window\.__REPORT_DATA__ = (.*?);\n', code).group(1))
-        assert data['avatars'] == {row['pid']: row['avatarUrl'] for row in snapshot['roster']}
-        assert 0 < len(data['media']['rasterAvatars']) <= len(snapshot['roster'])
+        assert data['avatars'] == {}
+        assert set(data['media']['rasterAvatars']) == {row['pid'] for row in snapshot['roster']}
+        assert 'q1.qlogo.cn' not in json.dumps(data)
         import zipfile
         with zipfile.ZipFile(result.json()['path']) as archive:
-            # Theme illustrations may be bundled; remote user avatars never are.
+            # Both consumers share the thumbnails in the report payload.
             assert not any(name.endswith('.webp') for name in archive.namelist())
+        requested = len(prepared)
         shared = client.post(f'/api/analysis/{identity}/exports', json={'privacy': {'mode': 'share'}})
         assert shared.status_code == 200, shared.text
         shared_data = json.loads(re.search(r'window\.__REPORT_DATA__ = (.*?);\n', site_scripts(shared.json()['path'])).group(1))
         assert shared_data['avatars'] == data['avatars']
         assert shared_data['media']['rasterAvatars']
-        requested = len(prepared)
+        assert len(prepared) == requested
         for privacy in [{'mode': 'share', 'hide': ['uin', 'avatar']}, {'mode': 'public'}]:
             hidden = client.post(f'/api/analysis/{identity}/exports', json={'privacy': privacy})
             assert hidden.status_code == 200, hidden.text

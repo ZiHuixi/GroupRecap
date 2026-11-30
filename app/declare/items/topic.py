@@ -5,14 +5,14 @@ from ..item import ItemDecl, OutputDecl
 ITEMS = (
     ItemDecl(
         id="topic.surge",
-        computeRevision=2,
+        computeRevision=3,
         name="话题突增",
         desc="哪个词某天突然被刷起来",
         domain="topic",
         grade="一档",
         cost="实测 0.0636s",
         layer="mining",
-        sources=("messages", "tokens", "language_facts"),
+        sources=("messages", "tokens", "language_facts", "message_facts"),
         params=(
             "threshold.topic.surge_z",
             "threshold.topic.surge_min_total",
@@ -27,6 +27,7 @@ ITEMS = (
                 format={
                     "unit": "次",
                     "candidateLimit": 12,
+                    "reviewCandidates": True,
                     "details": (("day", {}), ("z", {"prefix": "z=", "digits": 1})),
                 },
                 rule={"rank": "none", "filter": "all"},

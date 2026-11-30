@@ -13,9 +13,7 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "skipLibCheck": true,
     "noEmit": true,
-    //: 打开这两个开关，死代码从「靠人看」变成「编译期就红」。
-    //: 之前 fetchReportStatus / parseReportFile / themeVarSnapshot 三个导出
-    //: 与两处未使用 import 就是这样躺了很久（见 docs/audit/frontend-api-check.md 4.14）。
+    // 在类型检查时报告未使用的局部变量和参数。
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "types": ["vite/client"]

@@ -2,6 +2,7 @@
 from fastapi import APIRouter, HTTPException, Request, Query
 
 from .ai_batch import contexts, task_groups, excluded
+from .analysis import _load
 from ..deliver import ai_images, ai_cost
 from ..deliver.ai import validate_config, request_messages
 from ..deliver.ai_packing import prepare
@@ -57,8 +58,11 @@ def create(request: Request, body: dict):
     try:
         ai_cost.resolved_options(request.app.state.db, body.get('cost_options'))
         snapshot, batches, owners, resources, summary = prepared(request, body)
-        job_id = request.app.state.ai_copy_jobs.create(body, batches, owners, resources, summary, snapshot.get('roster', []), key)
-        return request.app.state.ai_copy_jobs.view(job_id)
+        state = request.app.state
+        with state.analysis_input_lock:
+            _load(request, snapshot['analysisId'])
+            job_id = state.ai_copy_jobs.create(body, batches, owners, resources, summary, snapshot.get('roster', []), key)
+            return state.ai_copy_jobs.view(job_id)
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
 
@@ -92,8 +96,11 @@ def resume(request: Request, job_id: str, body: dict | None = None):
         body = body or {}
         if 'cost_options' in body:
             ai_cost.resolved_options(request.app.state.db, body['cost_options'])
-        request.app.state.ai_copy_jobs.resume(job_id, request.headers.get('X-API-Key', '').strip(),
-            skip_images=body.get('skip_images') is True, concurrency=body.get('concurrency'), cost_options=body.get('cost_options'))
-        return request.app.state.ai_copy_jobs.view(job_id)
+        state = request.app.state
+        with state.analysis_input_lock:
+            state.ai_copy_jobs.resume(job_id, request.headers.get('X-API-Key', '').strip(),
+                skip_images=body.get('skip_images') is True, concurrency=body.get('concurrency'),
+                cost_options=body.get('cost_options'), connection=body)
+            return state.ai_copy_jobs.view(job_id)
     except ValueError as error:
         raise HTTPException(400, str(error)) from None

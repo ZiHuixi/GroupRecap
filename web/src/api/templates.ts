@@ -15,6 +15,7 @@ import { API_BASE, ApiError, asList, asMap, readError } from './http'
 export interface TemplateInfo {
   id: string
   name: string
+  version?: string
   tagline?: string
   /** 默认版式一共几屏（只看结构，不看数据） */
   scenes?: number
@@ -51,6 +52,7 @@ function readFacade(x: Record<string, unknown>): TemplateInfo {
   return {
     id,
     name: String(x.name ?? x.id ?? '未命名主题'),
+    version: typeof x.version === 'string' ? x.version : undefined,
     tagline: String(x.tagline ?? ''),
     scenes: Number(x.scenes) || 0,
     modules: Number(x.modules) || 0,
@@ -233,20 +235,20 @@ export async function renderReportHtml(id: string, template: string, plan: Plan,
   return { html: await response.text(), usage }
 }
 
-// A theme document is loaded once per report/member, independently of its Plan.
-// Following edits only resolve a Scene and reuse the existing theme runtime.
+// The theme document includes the media selected by this plan.
+// Ordinary layout edits can still reuse the live theme runtime in PageEditor.
 const previewDocuments = new Map<string, Promise<string>>()
+export function clearPreviewDocuments() { previewDocuments.clear() }
 export async function previewHtml(
   id: string, plan: Plan | null | undefined, template = '', signal?: AbortSignal,
   context: { scope?: 'group' | 'person'; member?: string } = {}, resolved?: LayoutResult
 ): Promise<string> {
-  const key = JSON.stringify([id, template, context.member || ''])
+  const key = JSON.stringify([id, template, context.member || '', plan === undefined ? 'saved' : plan])
   let document = previewDocuments.get(key)
   if (!document) {
     document = fetch(API_BASE + '/analysis/' + encodeURIComponent(id) + '/html', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({editor:true, template, member:context.member,
-        plan:{theme:template,mode:'custom',items:[]}})
+      body: JSON.stringify({ editor: true, template, member: context.member, plan })
     }).then(async res => { if (!res.ok) throw new ApiError(await readError(res),res.status); return res.text() })
     previewDocuments.set(key, document)
     document.catch(()=>{if(previewDocuments.get(key)===document)previewDocuments.delete(key)})

@@ -36,3 +36,15 @@ assert.deepEqual(plan.normalizePlan({mode:'custom',items:[{group:'chapter'}, {gr
 const scopedEdits = plan.setOverride(dual, 'group/page', {options:{subtitle:''}})
 assert.deepEqual(plan.normalizePlan(scopedEdits).overrides['group/page'].options, {subtitle:''})
 assert.deepEqual(plan.setOverride(scopedEdits, 'group/page', {options:{subtitle:undefined}}).overrides, {})
+
+const cover = {id:'cover',module:'recap-cover',tier:'full'}
+const volume = {id:'volume',module:'recap-volume',tier:'full',options:{title:'已编辑'}}
+const opening = {id:'recap-opening',group:'recap-opening',motion:{name:'fade'},items:[cover,volume]}
+const [before,after] = plan.splitNodesAtScene([opening],1)
+assert.equal(before[0].id,'recap-opening')
+assert.notEqual(after[0].id,before[0].id)
+assert.equal(after[0].group,opening.group)
+assert.deepEqual(after[0].motion,opening.motion)
+assert.deepEqual(before[0].items,[cover])
+assert.deepEqual(after[0].items,[volume])
+assert.deepEqual(plan.splitNodesAtScene([opening],2),[[opening],[]])

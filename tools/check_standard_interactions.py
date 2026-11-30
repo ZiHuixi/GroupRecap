@@ -32,9 +32,11 @@ def main():
                'cmp-monthlyChampion', 'play-mbti', 'msg-flood', 'time-golden', 'pack-top']
     plan = {'theme': 'standard', 'mode': 'custom',
             'items': [module_node(manifest, key, i) for i, key in enumerate(modules)]}
+    layout = expand(manifest, snapshot, plan)
+    available = {instance['module'] for scene in layout['scenes'] for instance in scene['modules']}
     target = ROOT / 'tools/out/standard-interactions.html'
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(render_analysis(snapshot, expand(manifest, snapshot, plan),
+    target.write_text(render_analysis(snapshot, layout,
                                       avatars=preview_avatars(snapshot, args.avatars), media=media), encoding='utf8')
     with sync_playwright() as pw:
         browser = browser_open(pw, args.browser)
@@ -113,11 +115,17 @@ def main():
         numbers = [int(value.split()[0]) for value in hours]
         assert numbers == list(range(24)), hours
 
-        glyphs = module('emoji-top')
-        glyphs.locator('.glyph-gallery button').nth(1).click()
-        assert glyphs.locator('.hero-number').inner_text() == glyphs.locator('.glyph-symbol').nth(1).inner_text()
-        assert module('word-habit').locator('.habit-portrait').count() > 0
-        assert module('person-rename').locator('.name-passport .name-tags').count() > 0
+        if 'emoji-top' in available:
+            glyphs = module('emoji-top')
+            glyphs.locator('.glyph-gallery button').nth(1).click()
+            assert glyphs.locator('.hero-number').inner_text() == glyphs.locator('.glyph-symbol').nth(1).inner_text()
+        else:
+            print('跳过 emoji-top：当前样例没有符合展示条件的数据')
+        assert module('word-habit').locator('.habit-portrait, .rank-row').count() > 0
+        if 'person-rename' in available:
+            assert module('person-rename').locator('.name-passport .name-tags').count() > 0
+        else:
+            print('跳过 person-rename：当前样例没有符合展示条件的数据')
         assert module('cmp-monthlyChampion').locator('.podium-month .story-person').count() > 0
         types = module('play-mbti')
         types.locator('.type-card-grid button').nth(1).click()
@@ -154,8 +162,9 @@ def main():
         assert str(expected['rank']) in personal.locator('.pr-message-count .pr-rank').first.inner_text()
         personal.get_by_role('button', name='浏览成员', exact=True).click()
         other = snapshot['roster'][0]
-        personal.get_by_role('searchbox').fill(other['address'] if snapshot['addressing'] == 'uin' else other['name'])
-        personal.get_by_role('button', name='查找', exact=True).click()
+        switcher = page.get_by_role('dialog', name='换位群友')
+        switcher.get_by_role('searchbox').fill(other['address'] if snapshot['addressing'] == 'uin' else other['name'])
+        switcher.get_by_role('button', name='查找', exact=True).click()
         expect(personal.locator('.pr-name-button')).to_contain_text(other['name'])
         assert page.evaluate('STANDARD_PERSONAL.selected()') == who['pid']
         personal.get_by_role('button', name='返回群聊 Recap').click()

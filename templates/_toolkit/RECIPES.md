@@ -8,7 +8,7 @@
 python tools/theme.py catalog --item time.hour,time.night,time.early,time.month,social.repeatFaction,cross.repeatNet,pack.top --out tools/out/recipe-catalog.json
 ```
 
-目录里的 `metrics` 给出可复用指标的公式、数据集和参数。每个项目的 `recipe` 给出指标引用、操作、参数绑定、解读案例和解释边界；`outputs` 给出具名输出、字段和真实的合成预览。当前全部 153 项都有配方，旧专门计算器已删除；相同指标也可能绑定不同参数，须按实际绑定理解口径。
+目录里的 `metrics` 给出可复用指标的公式、数据集和参数。每个项目的 `recipe` 给出指标引用、操作、参数绑定、解读案例和解释边界；`outputs` 给出具名输出、字段和真实的合成预览。相同指标也可能绑定不同参数，须按实际绑定理解口径。
 
 | 共享事实 | 指标 | 当前配方 | 可参考的呈现 |
 |---|---|---|---|
@@ -30,7 +30,7 @@ python tools/theme.py catalog --item time.hour,time.night,time.early,time.month,
 
 `pack.top` 的 `imageUrl` 来自导出中的 HTTP(S) 图片地址。使用 `<img loading="lazy" referrerpolicy="no-referrer">`，不下载图片或将远程图转为 base64。缺失或失效时提供可读的占位，并保留次数；可点按放大。隐私发布会删除可能包含身份、文件或时间信息的远程媒体链接，主题不得根据 MD5 或账号自行重建。
 
-这些接口已经用于标准主题。图表、文案、个人入口与交互写在主题中；公式和成员/时间范围写在引擎中。当前全部 153 个配方使用 66 个共享指标；标准主题覆盖全部 212 个具名输出。全量 catalog 的 `migration` 给出实时总数和各域进度；不要根据文档里的固定数字推测未来状态。
+这些接口已经用于标准主题。图表、文案、个人入口与交互写在主题中；公式和成员／时间范围写在引擎中。分析项目、共享指标与具名输出的总数以当前注册表和 catalog 为准。全量 catalog 的 `migration` 给出实时总数和各域进度。
 
 配方参数中的 `$参数名` 引用本项设置，`@start_day`、`@end_day` 绑定报告统一日期范围。样本门槛仍按项独立；例如只调整表情包最爱展示门槛，不重建库存指标。不要在主题中解释或执行这些绑定语法，主题继续读取 `outputs` 中的已计算值。
 
@@ -39,7 +39,7 @@ python tools/theme.py catalog --item time.hour,time.night,time.early,time.month,
 
 ## 全目录的解读案例
 
-[逐项公式与合成输出](../../docs/ANALYSIS_METHODS.md) 给出全部 153 项的计算方法、源代码、实参、单位、参数和群/个人样例。当前实现以指标、配方及输出状态为准。
+先在分析项目录中按域查阅统计方法与输出。逐项公式、源码和合成示例可运行 `python tools/build_analysis_methods.py` 生成。输出目录为 `tools/out/analysis-architecture/`。[分析项目录](../../docs/ANALYSIS_CATALOG.md)
 
 | 数据家族 | 可选叙事与图形 | 必须保留的边界 |
 |---|---|---|
@@ -58,8 +58,8 @@ python tools/theme.py catalog --item time.hour,time.night,time.early,time.month,
 
 1. 新增或修改数据源时声明依赖与参数；新增指标在 `METRICS` 与求值器注册表同时注册。
 2. 配方声明唯一指标、实参和解释边界；登记具名输出、schema 和隐私字段。
-3. 更新合成数据，运行 `python templates/_toolkit/dataset/make_corpus.py --analysis`。
-4. 更新人工方法说明 `tools/analysis_methods.tsv`，运行 `python tools/build_analysis_methods.py`。
+3. 根据当前合成语料重新计算 Analysis，运行 `python templates/_toolkit/dataset/make_corpus.py --analysis`。
+4. 更新人工方法说明 `tools/analysis_methods.tsv`，运行 `python tools/build_analysis_methods.py --catalog` 同步仓库里的分析项目录。需要完整公式时，再运行方法生成器。
 5. 运行 catalog、主题覆盖率与群/个人 all-modules 验证；检查真实数据、参数隔离和上传站点预算。
 
 样本不足、未计算、不适用和有效0必须在图形中可区别。最先读取 `state`，随后解释 `v / n / minN / x`；不可把所有空值用0补齐。合成样例用于字段和视觉验证，不能据它评价现实统计效果。

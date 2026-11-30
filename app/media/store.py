@@ -10,6 +10,7 @@ import httpx
 from ..infra import plan_store, asset_store
 from .plan import demand, settings
 from .images import prepare
+from .progress import MediaProgress
 from . import qce, discovery, cdn
 
 LOCK = threading.RLock()
@@ -44,14 +45,27 @@ def usable(paths, snapshot, asset, options):
         return False
 
 
-def selection(paths, snapshot, group, personal):
-    saved = state(paths, snapshot["analysisId"])
-    result = demand(snapshot, group, personal, saved["options"])
-    if saved["options"] is None:
+def planned(snapshot, group, personal, options):
+    result = demand(snapshot, group, personal, options)
+    if options is None:
         result = demand(
             snapshot, group, personal, {"personalTop": result["recommendedPersonalTop"]}
         )
+    return result
+
+
+def selection(paths, snapshot, group, personal):
+    saved = state(paths, snapshot["analysisId"])
+    primary = planned(snapshot, group, personal, saved["options"])
     assets = saved["assets"]
+    unavailable = {key for key, asset in assets.items() if asset.get("status") == "missing"}
+    result = demand(snapshot, group, personal, primary["options"], unavailable=unavailable) if unavailable else primary
+    if unavailable:
+        for key in ("recommendedPersonalTop", "recommendationComplete", "choices", "requestedDistinct", "groupDistinct"):
+            result[key] = primary[key]
+        selected = set(result["selected"])
+        result["resources"].extend(row for row in primary["resources"]
+                                   if row["key"] not in selected and row["key"] in unavailable)
     used = 0
     for row in result["resources"]:
         asset = assets.get(row["key"], {})
@@ -60,10 +74,11 @@ def selection(paths, snapshot, group, personal):
                 row.update(asset)
                 used += asset["bytes"]
             else:
-                row.update(status="missing", reason="超出当前素材字节预算；请降低数量或压缩尺寸")
+                row.update(status="missing", failed=True, reason="超出当前素材字节预算；请降低数量或压缩尺寸")
         else:
             row.update(
-                status="missing", reason=asset.get("reason", "尚未获取，或文件/压缩配置已变化")
+                status="missing", failed=asset.get("status") == "missing",
+                reason=asset.get("reason", "尚未获取，或文件/压缩配置已变化")
             )
         row.pop("resourceId", None)  # Keep storage identities behind the asset route.
     result["ready"] = sum(row["status"] == "ready" for row in result["resources"])
@@ -71,6 +86,28 @@ def selection(paths, snapshot, group, personal):
         row.get("bytes", 0) for row in result["resources"] if row["status"] == "ready"
     )
     return result
+
+
+def fetch_to_target(paths, snapshot, group, personal, options, export, job):
+    selected = demand(snapshot, group, personal, options)
+    target = len(selected["selected"])
+    failed = set()
+    result = {"ready": 0}
+    while selected["selected"]:
+        if job.cancel_flag.is_set():
+            raise InterruptedError()
+        result = fetch(paths, snapshot, selected, export, job)
+        assets = state(paths, snapshot["analysisId"])["assets"]
+        missed = {key for key in selected["selected"] if assets.get(key, {}).get("status") == "missing"}
+        if not missed - failed:
+            break
+        failed.update(missed)
+        next_selection = demand(snapshot, group, personal, options, unavailable=failed)
+        if set(next_selection["selected"]) <= set(selected["selected"]):
+            break
+        selected = next_selection
+    final = selection(paths, snapshot, group, personal)
+    return {**result, "ready": final["ready"], "total": target, "requested": target, "failed": len(failed)}
 
 
 def fetch(paths, snapshot, selected, export, job):
@@ -86,9 +123,10 @@ def fetch(paths, snapshot, selected, export, job):
         save(paths, analysis_id, saved)
     assets = saved["assets"]
     wanted = selected["selected"]
+    progress = MediaProgress(job, len(wanted))
     detected = None
     if config["autoLocate"]:
-        job.stage, job.message = "indexing", "正在查找本机 QQ/QCE 目录与桥接"
+        job.stage, job.message = "indexing", "正在查找本机图片、原消息缓存和补图桥接"
         detected = discovery.locate(config)
         config["cacheRoots"] = list(dict.fromkeys(config["cacheRoots"] + [r["path"] for r in detected["cacheRoots"]]))
         config["rawCaches"] = list(dict.fromkeys([config["rawCache"]] + [r["path"] for r in detected["rawCaches"]]))
@@ -120,13 +158,14 @@ def fetch(paths, snapshot, selected, export, job):
             bridge.health()
         except (ValueError, httpx.HTTPError):
             bridge.available = False
+    progress.start('正在获取素材', len(wanted))
     try:
-        for index, key in enumerate(wanted):
+        for key in wanted:
             if job.cancel_flag.is_set():
                 raise InterruptedError()
-            job.stage, job.message = "fetching", "正在获取素材 %d / %d" % (index + 1, len(wanted))
-            job.progress = (index + 1) / max(1, len(wanted))
             if assets.get(key, {}).get("status") == "ready":
+                progress.settle('ready')
+                progress.advance()
                 continue
             try:
                 token = hashlib.sha256(key.encode()).hexdigest()
@@ -148,7 +187,7 @@ def fetch(paths, snapshot, selected, export, job):
                         source, evidence = remote.acquire(key, refs.get(key, []), job.cancel_flag)
                     except ValueError:
                         # Keep the actionable native failure; signed URLs stay private.
-                        raise ValueError((str(error) if isinstance(error, ValueError) else "本地及QCE取图失败")
+                        raise ValueError((str(error) if isinstance(error, ValueError) else "未能通过本地缓存或桥接取图")
                                          + "；腾讯图片地址也未取到可校验原图") from None
                 data, info = prepare(source, options["edge"])
                 if used + len(data) > options["mediaBytes"]:
@@ -174,13 +213,15 @@ def fetch(paths, snapshot, selected, export, job):
                 reason = (
                     str(error)
                     if isinstance(error, ValueError)
-                    else "获取失败，请检查 QCE 连接、缓存及原消息后重试"
+                    else "获取失败，请检查补图连接、本机缓存及原消息后重试"
                 )
                 assets[key] = dict(status="missing", reason=reason)
             with LOCK:
                 current = state(paths, analysis_id)
                 current["assets"][key] = assets[key]
                 save(paths, analysis_id, current)
+            progress.settle(assets[key]['status'])
+            progress.advance()
             (
                 paths.cache
                 / "qce-media"

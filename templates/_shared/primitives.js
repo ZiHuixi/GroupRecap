@@ -1,7 +1,6 @@
 /* 12 个原语的一版默认画法 —— 主题的**可选工具**，不是引擎的一部分。
  *
- * 契约见 docs/REPORT-TEMPLATE-EDITOR-STANDARD.md §6.4：原语库降级为可选工具，主题可以完全不用它，
- * 自己 createElement 画成任何样子。用它的唯一理由是「这项数据长什么样我懒得再想」。
+ * 契约见 templates/_toolkit/CONTRACT.md。主题可选用这些渲染函数，也可自行绘制。
  *
  * 签名：(payload, ctx) -> Element | null
  *   payload = 一个分析项的 payload（{prim, rows|pairs|bins|points|checks|words|nodes|cells, unit, note}）

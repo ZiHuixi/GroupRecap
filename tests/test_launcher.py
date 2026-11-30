@@ -84,8 +84,8 @@ def test_announce_prints_the_address_and_the_close_hint(monkeypatch):
     text = launcher.announce("http://127.0.0.1:8765", logs)
     assert printed == [text]
     assert "http://127.0.0.1:8765" in text
-    assert "关掉这个窗口就退出程序" in text
-    assert "GroupReport 已经启动" in text
+    assert "退出程序：在工作台选择退出，或关闭此窗口。" in text
+    assert "GroupRecap 已经启动" in text
     assert "http://127.0.0.1:8765" in logs.text
 
 

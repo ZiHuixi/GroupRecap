@@ -7,7 +7,6 @@ import { fetchParamSchema } from '../api/params'
 import AnalysisPrivacy from '../components/AnalysisPrivacy.vue'
 import SourceHeading from '../components/SourceHeading.vue'
 import ItemParametersBox from '../components/edit/ItemParametersBox.vue'
-import { settings } from '../store'
 import { bytes } from '../lib/format'
 import { analysisDateRange, progressRoute } from '../lib/report-workflow'
 import type { AnalysisParameters, InputSettings, ItemParams, JsonValue, ParameterSpec, Privacy } from '../types/analysis'
@@ -15,8 +14,7 @@ import type { AnalysisParameters, InputSettings, ItemParams, JsonValue, Paramete
 const router = useRouter()
 let closed = false
 
-const jsonFiles = ref<File[]>([])
-const zipFile = ref<File | null>(null)
+const jsonFile = ref<File>()
 const dragging = ref(false)
 const busy = ref(false)
 const errorMsg = ref('')
@@ -39,69 +37,26 @@ const dateRangeInvalid = computed(
 //: 所以这个是「一次性选择」，改它必须重新分析，不存在「切个开关看效果」。
 const privacy = ref<Privacy>({mode:'share',hide:[]})
 
-const jsonSize = computed(() => bytes(jsonFiles.value.reduce((total,file)=>total+file.size,0)))
-const inputLabel = computed(() => jsonFiles.value.length===1 ? jsonFiles.value[0]?.name : `已选择 ${jsonFiles.value.length} 个文件`)
-const zipSize = computed(() => (zipFile.value ? bytes(zipFile.value.size) : ''))
+const canStart = computed(() => !!jsonFile.value && !busy.value && !dateRangeInvalid.value && !!initialSettings.value)
 
-const canStart = computed(() => !!jsonFiles.value.length && !busy.value && !dateRangeInvalid.value && !!initialSettings.value)
-
-//: 头像包这一行只在设置里选了「头像包」或「自动」时才出现 —— 接口档下它没有意义，
-//: 「不取头像」档下更不该诱导用户上传一个不会被用的文件。
-const showZipRow = computed(() => settings.avatarSource === 'zip' || settings.avatarSource === 'auto')
-
-//: 上传时真正告诉后端的口径：手里有 zip 就按 zip 走（用户刚选了文件，意图最明确），
-//: 否则照设置来。这一步必须显式传，不能靠后端默认 auto —— 用户在设置里选了「不取头像」
-//: 时后端默认 auto 会照样去取接口，等于设置没生效。
-function avatarSourceForUpload(): string {
-  if (zipFile.value) return 'zip'
-  return settings.avatarSource
-}
-function pickJson(directory=false) {
+function pickJson() {
   const input = document.createElement('input')
   input.type = 'file'
-  input.accept = '.json,.jsonl,.zip'
-  input.multiple = true
-  if(directory)input.setAttribute('webkitdirectory','')
+  input.accept = '.json,application/json'
   input.onchange = () => {
-    if(input.files?.length)acceptJson(Array.from(input.files),directory)
+    if (input.files?.length) acceptJson(Array.from(input.files))
   }
   input.click()
 }
 
-function pickZip() {
-  const input = document.createElement('input')
-  input.type = 'file'
-  input.accept = '.zip,application/zip'
-  input.onchange = () => {
-    const f = input.files?.[0]
-    if (f) acceptZip(f)
-  }
-  input.click()
-}
-
-function acceptJson(files: File[],directory=false) {
+function acceptJson(files: File[]) {
   errorMsg.value = ''
-  const selected=files.filter(file=> {
-    const path=file.webkitRelativePath || file.name
-    return !path.split('/').some(part=>part.startsWith('.')) && /\.(json|jsonl|zip)$/i.test(file.name)
-  })
-  // Folder imports carry only declared export manifests and their message chunks.
-  const manifests=selected.filter(file=>file.name==='manifest.json')
-  const inputs=directory && manifests.length ? selected.filter(file=>file.name==='manifest.json' || /\.jsonl$/i.test(file.name)) : selected
-  if (!inputs.length) {
-    errorMsg.value = '请选择 QCE JSON 文件，或包含 manifest.json 和 chunks 的完整导出目录'
+  const file = files[0]
+  if (!file || files.length !== 1 || !/\.json$/i.test(file.name)) {
+    errorMsg.value = '请选择一个 .json 聊天记录文件'
     return
   }
-  jsonFiles.value = inputs
-}
-
-function acceptZip(file: File) {
-  errorMsg.value = ''
-  if (!/\.zip$/i.test(file.name)) {
-    errorMsg.value = '头像包需要是 .zip 文件'
-    return
-  }
-  zipFile.value = file
+  jsonFile.value = file
 }
 
 function onDrop(e: DragEvent) {
@@ -145,13 +100,11 @@ function configure(params: ItemParams, input: InputSettings) {
 }
 
 async function start() {
-  if (!canStart.value) return
+  if (!canStart.value || !jsonFile.value) return
   busy.value = true
   errorMsg.value = ''
   try {
-    const handle = await startAnalysis(jsonFiles.value, {
-      avatarZip: zipFile.value,
-      avatarSource: avatarSourceForUpload(),
+    const handle = await startAnalysis(jsonFile.value, {
       privacy: privacy.value,
       params: itemParams.value,
       inputSettings: { ...inputSettings.value, ...analysisDateRange(startDate.value, endDate.value) },
@@ -171,29 +124,15 @@ onBeforeUnmount(() => { closed = true })
   <div class="desk-page">
     <SourceHeading />
     <section class="desk-section">
-      <h2>导入 QCE 导出</h2>
+      <h2>选择聊天记录文件</h2>
       <button class="dropzone" :class="{ dragging }" type="button" :disabled="busy" aria-label="选择导出文件" @click="pickJson()" @dragover.prevent="dragging = !busy" @dragleave.prevent="dragging = false" @drop.prevent="onDrop">
         <span class="desk-glyph"><WorkspaceIcon name="publish" :size="23" /></span>
-        <span class="dz-title">{{ jsonFiles.length ? inputLabel : '选择或拖入导出文件' }}</span>
-        <span class="dz-sub">{{ jsonFiles.length ? jsonSize : 'JSON、JSONL 或分片导出 ZIP' }}</span>
+        <span class="dz-title">{{ jsonFile?.name || '选择或拖入 JSON 文件' }}</span>
+        <span class="dz-sub">{{ jsonFile ? bytes(jsonFile.size) : 'QQ Chat Exporter 群聊标准 JSON · 最大 512 MiB' }}</span>
       </button>
       <div class="row">
-        <button class="btn btn-sm" :disabled="busy" @click="pickJson(true)">选择导出目录</button>
-        <button v-if="jsonFiles.length" class="btn btn-sm btn-ghost" :disabled="busy" @click="jsonFiles=[]">清除选择</button>
-        <span class="tiny muted">可合并同群的多段记录，总量上限 512 MiB。</span>
+        <button v-if="jsonFile" class="btn btn-sm btn-ghost" :disabled="busy" @click="jsonFile=undefined">清除选择</button>
       </div>
-      <!-- 头像包：只在设置里选了「头像包」或「自动」时出现（见 showZipRow） -->
-      <div v-if="showZipRow" class="zip-row">
-        <div class="zip-info">
-          <span class="zip-label">头像包（可选）</span>
-          <span class="zip-value">{{ zipFile ? zipFile.name + ' · ' + zipSize : '缺少头像时使用昵称首字' }}</span>
-        </div>
-        <div class="row">
-          <button class="btn btn-sm" type="button" :disabled="busy" @click="pickZip">选择 zip</button>
-          <button v-if="zipFile" class="btn btn-sm btn-ghost" type="button" :disabled="busy" @click="zipFile = null">移除</button>
-        </div>
-      </div>
-
       <!-- 时间窗：只统计这段时间内的消息（后端第二道闸门） -->
       <details class="desk-details">
         <summary>{{ startDate || endDate ? '导入日期 · 已设范围' : '导入日期 · 全部' }}</summary>
@@ -220,7 +159,7 @@ onBeforeUnmount(() => { closed = true })
         <p v-if="dateRangeInvalid" class="desk-alert" role="alert">起始日期晚于结束日期。</p>
       </details>
 
-      <AnalysisPrivacy v-if="jsonFiles.length" v-model="privacy" :disabled="busy" />
+      <AnalysisPrivacy v-if="jsonFile" v-model="privacy" :disabled="busy" />
 
       <!-- 参数（§1.6）：分析之前就能摆旋钮，不用先跑一遍再改 -->
       <p v-if="paramsLoading" class="tiny muted">正在读取分析参数…</p>
@@ -242,9 +181,6 @@ onBeforeUnmount(() => { closed = true })
 .dropzone:is(.dragging, :hover:not(:disabled)) { background: var(--accent-soft); border-color: var(--accent); }
 .dz-title { font-weight: 650; }
 .dz-sub { color: var(--muted); font-size: 12px; }
-.zip-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; border-block: 1px solid var(--border); padding: 10px 0; }
-.zip-info { display: grid; gap: 2px; }
-.zip-value { color: var(--muted); font-size: 12px; }
 .date-row { display: flex; align-items: end; gap: 10px; }
 .date-field { display: grid; gap: 4px; }
 .date-row + .desk-alert { margin-top: 10px; }

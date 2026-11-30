@@ -10,7 +10,7 @@ type Evidence={source:string;kind:string;label:string;value:number|string;unit?:
 type Candidate={supportScope?:string;domain:AuditDomain;word:string;count:number;counts?:Record<string,number>;wordFrequency?:number|null;deduplicatedWordFrequency?:number|null;sources:string[];reasons?:string[];warnings?:string[];evidence?:Evidence[];variants?:{text:string;count:number}[];expressionFamilies?:FamilyGroup[]}
 type FamilyGroup={id:string;template:string;members:{text:string;count:number}[];count:number;senders:number;days:number;bursts:number;scope?:'group'|'subset';reviewStatus:string;evidence:Record<string,unknown>}
 type Review=Rules&{total?:number;hasMore?:boolean;analysisId:string;token:string;confirmed:boolean;candidates:Candidate[];familyGroups?:FamilyGroup[]}
-type Context={analysisId:string;word:string;available:boolean;reason:string|null;totalMatches:number;matchedMessages:number;independentMatches?:number;independentMessages?:number;embeddedMatches?:number;embeddedMessages?:number;exampleScope?:'independent-numeric'|'variant';relatedExpressions?:{word:string;count:number;embeddedMatches:number;embeddedMessages:number}[];examples:{id:string;name:string;time:string;text:string;highlights:{start:number;end:number}[];tokens:string[];analysisText:string;truncated:boolean}[];hasMore:boolean}
+type Context={analysisId:string;word:string;available:boolean;reason:string|null;totalMatches:number;matchedMessages:number;independentMatches?:number;independentMessages?:number;embeddedMatches?:number;embeddedMessages?:number;exampleScope?:'independent-numeric'|'variant'|'counted-word';relatedExpressions?:{word:string;count:number;embeddedMatches:number;embeddedMessages:number}[];examples:{id:string;name:string;time:string;text:string;highlights:{start:number;end:number}[];tokens:string[];analysisText:string;truncated:boolean}[];hasMore:boolean}
 type Preview={original:string;before:{text:string;tokens:string[]};after:{text:string;tokens:string[]};changed:boolean}
 const catalogBusy=ref(false)
 let catalogRequest=0,catalogTimer:ReturnType<typeof setTimeout>|undefined,catalogAbort:AbortController|undefined
@@ -27,6 +27,8 @@ const mergeIntoHere=ref(false),mergeQuery=ref(''),mergeSelections=ref<string[]>(
 const mergeBusy=ref(false),mergeError=ref(''),splitSelections=ref<string[]>([])
 const rememberedCandidate=ref<Candidate>()
 const contextOffset=ref(0),evidenceWord=ref('')
+const rawWordContext=ref(false)
+const countedWordContext=computed(()=>domain.value==='word'&&!rawWordContext.value)
 const contextCount=computed(()=>context.value?.examples.length||0)
 const pageSize=40,examplePageSize=5,maxExamples=20
 const domain=ref<AuditDomain>('word')
@@ -155,10 +157,11 @@ watch([domain,memeView],()=>{
 watch(rules,invalidate,{deep:true})
 watch(sample,()=>{preview.value=null;previewError.value='';previewAbort?.abort();previewRequest++;previewBusy.value=false})
 onBeforeUnmount(()=>{clearTimeout(catalogTimer);catalogAbort?.abort();generation++;loadAbort?.abort();abortRead()})
-async function inspect(word:string,limit=examplePageSize,variantOnly=false,offset=0,preserveEvidence=false){
+async function inspect(word:string,limit=examplePageSize,variantOnly=false,offset=0,preserveEvidence=false,rawWordSearch=false){
  const term=word.trim()
  if(busy.value||!term)return
  const append=offset>0
+ if(!preserveEvidence&&!append)rawWordContext.value=rawWordSearch
  if(!preserveEvidence&&!append){
   rememberedCandidate.value=allDomainCandidates.value.find(row=>sameWord(row.word,term))
     ?? (sameWord(evidenceWord.value,term)&&rememberedCandidate.value?.domain===domain.value?rememberedCandidate.value:undefined)
@@ -176,6 +179,7 @@ async function inspect(word:string,limit=examplePageSize,variantOnly=false,offse
  const current=()=>version===generation&&request===contextRequest&&requestedDomain===domain.value
  const timer=setInterval(()=>{if(current())contextElapsed.value=Math.floor((Date.now()-started)/1000)},1000)
  const params=new URLSearchParams({stream:'true',word:term,limit:String(limit),domain:requestedDomain})
+ if(countedWordContext.value)params.set('counted','true')
  if(append)params.set('offset',String(offset))
  if(contextVariantOnly.value){
   params.set('variantOnly','true')
@@ -442,7 +446,7 @@ async function confirm(){
 
       <fieldset :disabled="locked" class="audit-workspace">
         <section class="audit-panel audit-main" aria-label="审核列表">
-          <form class="audit-search" @submit.prevent="inspect(query)">
+          <form class="audit-search" @submit.prevent="inspect(query,examplePageSize,false,0,false,true)">
             <input v-model="query" type="search" class="input" :aria-label="'搜索'+typeLabel+'结果'" :placeholder="'搜索'+typeLabel+'结果'"/>
             <button class="btn btn-sm" :disabled="!query.trim()" type="submit">查原文</button>
           </form>
@@ -589,13 +593,14 @@ async function confirm(){
 
             <section class="context-section" aria-label="原文例句">
               <header class="examples-title">
-                <h3>{{ independentNumeric ? '独立数字例句' : '原文例句' }}</h3>
-                <small v-if="context&&!independentNumeric">命中 {{ context.totalMatches.toLocaleString() }} 处 · {{ context.matchedMessages.toLocaleString() }} 条消息</small>
+                <h3>{{ independentNumeric ? '独立数字例句' : countedWordContext ? '计入词频的例句' : domain==='word' ? '原文包含此写法' : '原文例句' }}</h3>
+                <small v-if="context&&!independentNumeric">{{ countedWordContext ? '计入词频' : domain==='word' ? '原文匹配' : '命中' }} {{ context.totalMatches.toLocaleString() }} 处 · {{ context.matchedMessages.toLocaleString() }} 条消息</small>
                 <small v-else-if="context">独立出现 {{ context.independentMatches?.toLocaleString() }} 处 · {{ context.independentMessages?.toLocaleString() }} 条消息</small>
               </header>
               <p v-if="active!==evidenceWord||context?.exampleScope==='variant'" class="context-count-note">查看「{{ evidenceWord }}」的写法
                 <button type="button" class="text-button" @click="inspect(evidenceWord)">查看整项</button>
               </p>
+              <p v-if="context?.available&&domain==='word'&&rawWordContext" class="context-count-note">原文匹配包含出现在更长词语中的片段。点击列表中的词条可以核对词频出处。</p>
               <div v-if="context?.examples.length&&domain==='word'" class="example-tools">
                 <label class="check-label"><input v-model="showTokens" type="checkbox"/> 显示基础分词</label>
               </div>
@@ -671,7 +676,7 @@ async function confirm(){
               </section>
               <details class="desk-details context-count-note">
                 <summary>原文命中如何计数</summary>
-                <p>{{ domain==='word' ? '命中包含长词中的连续文本。最终词频以分析结果为准。未列出表示该项未上词频榜。' : '各类命中数单独统计。同一条消息可能包含多种写法或多个表达。' }}</p>
+                <p>{{ domain==='word' ? '词条例句的高亮位置计入最终词频。已识别的新词可在此查询，即使未进入词云。' : '各类命中数单独统计。同一条消息可能包含多种写法或多个表达。' }}</p>
               </details>
             </details>
           </template>

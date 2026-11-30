@@ -78,6 +78,18 @@ def test_a_single_personal_favorite_can_exceed_budget_without_lying_about_covera
     assert result["affectedMembers"] == result["omitted"] == 100
 
 
+def test_missing_pictures_draw_from_deeper_group_and_personal_candidates():
+    group = {"scenes": [{"modules": [{
+        "inputSources": {"pictures": "pack.top::main"},
+        "inputs": {"pictures": {"rows": [{"key": key} for key in ("g1", "g2", "g3")]}},
+        "options": {"visibleCount": 2},
+    }]}]}
+    expanded = demand(analysis([["p1", "p2", "p3"]]), group, PERSONAL,
+                      {"personalTop": 2}, unavailable={"g1", "p1"})
+    assert expanded["selected"] == ["g2", "g3", "p2", "p3"]
+    assert [row["md5"] for row in expanded["personal"]["0"]] == ["p2", "p3"]
+
+
 def test_animated_source_keeps_motion_and_frame_timing():
     out = BytesIO()
     frames = [Image.new("RGBA", (512, 512), color) for color in ("red", "green", "blue")]
@@ -268,6 +280,7 @@ def test_media_api_recovers_assets_and_exports_one_animated_file(tmp_path, monke
                 if job["done"]:
                     assert not job.get("error"), job
                     assert job["result"]["ready"] == 1
+                    assert job["message"] == "已获取 1 / 1 张"
                     return
                 time.sleep(0.01)
             raise AssertionError("media job did not finish")

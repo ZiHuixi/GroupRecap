@@ -1,5 +1,6 @@
 """Reachability collection for private run evidence, under idle worker leases."""
 from pathlib import Path
+from contextlib import closing
 import json
 import sqlite3
 
@@ -31,3 +32,26 @@ def prune_evidence(path, data_root):
         prune_match_groups(db)
         db.execute('DELETE FROM review_rosters WHERE signature NOT IN (SELECT signature FROM review_scope_pins)')
     return removed
+
+
+def remove_report_evidence(path, analysis_id):
+    """Remove this report's evidence and release signatures with no owners left."""
+    if not path.is_file():
+        return
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute('PRAGMA foreign_keys=ON')
+        db.execute('BEGIN IMMEDIATE')
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        for table in ('report_pools', 'review_catalog', 'review_patterns', 'numeric_context', 'review_meta'):
+            if table in tables:
+                db.execute(f'DELETE FROM {table} WHERE analysis_id=?', (analysis_id,))
+        for pins, data in (('review_query_pins', 'review_queries'), ('review_scope_pins', 'review_rosters')):
+            if pins not in tables:
+                continue
+            signatures = db.execute(f'DELETE FROM {pins} WHERE analysis_id=? RETURNING signature',
+                                    (analysis_id,)).fetchall()
+            if data in tables:
+                db.executemany(f'DELETE FROM {data} WHERE signature=? AND NOT EXISTS ('
+                               f'SELECT 1 FROM {pins} WHERE signature=?)',
+                               ((signature, signature) for signature, in signatures))
+        prune_match_groups(db)

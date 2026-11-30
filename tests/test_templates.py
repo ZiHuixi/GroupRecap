@@ -889,7 +889,8 @@ def test_the_shipped_theme_is_listed() -> None:
     rows = list_templates()
     assert rows, "至少要装一个主题"
     for row in rows:
-        assert set(row) == FACADE_FIELDS
+        assert set(row) == FACADE_FIELDS | {"version"}
+        assert row["version"]
         assert row["id"] and "standard" not in row
         assert row["scenes"] > 0
 

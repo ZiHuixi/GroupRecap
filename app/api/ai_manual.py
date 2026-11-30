@@ -9,15 +9,17 @@ from fastapi.responses import Response
 
 from .ai_batch import contexts, selection
 from .ai_jobs import prepared
-from .analysis import _scene
+from .analysis import _load, _scene
 from ..deliver import ai_manual
 from ..deliver.ai import copy_tasks
 from ..deliver.ai_cost import now
 from ..deliver.ai_output import validated_copies
 from ..deliver.ai_packing import prepare
 from ..view.reader import reader
+from ..infra.log import get
 
 router = APIRouter(prefix='/api/ai/manual')
+_LOG = get('ai')
 
 
 def load(request, package_id):
@@ -67,7 +69,10 @@ def create(request: Request, body: dict):
                    'createdAt': now(), 'batches': batches, 'resources': resources,
                    'mode': 'batch' if 'members' in body else 'single', 'scope': body.get('scope', 'group'),
                    'member': (body.get('member') or '') if body.get('scope') == 'person' else ''}
-        request.app.state.db.save_ai_manual(package)
+        with request.app.state.analysis_input_lock:
+            _load(request, package['report_id'])
+            request.app.state.db.save_ai_manual(package)
+        _LOG.info('外部 AI %s · 已创建提示词包 · %d 批', package['id'][-8:], len(batches))
         return ai_manual.package_view(package)
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
@@ -92,6 +97,7 @@ def download(request: Request, package_id: str):
     try:
         package = load(request, package_id)
         data = ai_manual.archive(package, request.app.state.paths)
+        _LOG.info('外部 AI %s · 提示词 ZIP 已生成', package_id[-8:])
         return Response(data, media_type='application/zip', headers={'Content-Disposition': f'attachment; filename="recap-prompts-{package_id[:8]}.zip"'})
     except (ValueError, OSError):
         raise HTTPException(400, '无法导出提示词包，可能有素材已删除或损坏，请重新获取素材并创建提示词包') from None
@@ -152,6 +158,7 @@ def import_answers(request: Request, body: dict):
                 copies.append({**{k: task[k] for k in ('id', 'nodeId', 'slotId', 'member', 'fingerprint')},
                                'text': result[key], 'label': task['label'], 'minChars': task['slot'].get('minChars', 1),
                                'maxChars': task['slot']['maxChars'], 'targetChars': task['slot'].get('targetChars'), 'notice': notice})
+        _LOG.info('外部 AI %s · 已导入 %d 处文案 · 跳过 %d 处', package['id'][-8:], len(copies), skipped)
         return {'copies': copies, 'imported': len(copies), 'skipped': skipped, 'notices': notices[:100],
                 'missing': len(set(exported)-set(counts))}
     except ValueError as error:

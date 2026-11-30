@@ -13,6 +13,7 @@ const search = ref('')
 const start = ref('')
 const end = ref('')
 const refresh = ref(false)
+const prefetchMedia = ref(true)
 const framework = ref('')
 const qq = ref('')
 const busy = ref('')
@@ -77,7 +78,8 @@ async function create() {
   actionError.value = ''
   try {
     const task = await napcatAction<HistoryTask>('/tasks', {
-      group: selected.value, name: selectedGroup.value.name, start: start.value, end: end.value, refresh: refresh.value,
+      group: selected.value, name: selectedGroup.value.name, start: start.value, end: end.value,
+      refresh: refresh.value, prefetchMedia: prefetchMedia.value,
     })
     if (!closed) await router.push({ name: 'history', query: { task: task.id } })
   } catch (err) { actionError.value = (err as Error).message }
@@ -152,6 +154,7 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
             <p class="desk-note"><WorkspaceIcon name="progress" :size="18" /><span>大量消息可能需要数分钟或更久，可在「聊天记录」查看进度、暂停和继续。</span></p>
           </aside>
           <label class="muted tiny"><input v-model="refresh" type="checkbox" :disabled="!selectedGroup || busy === 'create'" /> 重新向 QQ 查询已获取的日期</label>
+          <label class="muted tiny"><input v-model="prefetchMedia" type="checkbox" :disabled="!selectedGroup || busy === 'create'" /> 同时预取报告素材</label>
           <p v-if="start > end" class="desk-alert" role="alert">开始日期应早于或等于结束日期。</p>
         </div>
         <footer class="panel-actions">

@@ -1,25 +1,24 @@
 // analysis: HTTP resource functions and their response readers.
 import type { BlockCatalog, BlockSpec } from '../types'
 import { API_BASE, ApiError, readError, requestJSON } from './http'
+import type { StorageRow } from './settings'
 import { streamProgress } from './progress'
 import type { ProgressEvent } from './progress'
 import type { AnalysisSource } from '../lib/report-workflow'
 import type { Analysis, AnalysisCatalog, AnalysisSummary, AnalysisTask, InputSettings, ItemParams, Member, Privacy } from '../types/analysis'
 
-type AnalysisOptions = { params?: ItemParams; inputSettings?: InputSettings; privacy?: Privacy; avatarZip?: File | null; avatarSource?: string }
+type AnalysisOptions = { params?: ItemParams; inputSettings?: InputSettings; privacy?: Privacy }
 
-function analysisForm(file: File | File[], options: AnalysisOptions): FormData {
+function analysisForm(file: File, options: AnalysisOptions): FormData {
   const form = new FormData()
-  for (const part of Array.isArray(file) ? file : [file]) form.append('file', part, part.webkitRelativePath || part.name)
+  form.append('file', file)
   if (options.params) form.append('params', JSON.stringify(options.params))
   if (options.inputSettings) form.append('input_settings', JSON.stringify(options.inputSettings))
   if (options.privacy) form.append('privacy', JSON.stringify(options.privacy))
-  if (options.avatarZip) form.append('avatars', options.avatarZip, options.avatarZip.name)
-  if (options.avatarSource) form.append('avatar_source', options.avatarSource)
   return form
 }
 
-export function startAnalysis(file: File | File[], options: AnalysisOptions = {}): Promise<{ analysisId: string; stage: string }> {
+export function startAnalysis(file: File, options: AnalysisOptions = {}): Promise<{ analysisId: string; stage: string }> {
   return requestJSON('/analysis', { method: 'POST', body: analysisForm(file, options) })
 }
 
@@ -31,9 +30,13 @@ export function streamAnalysisProgress(id: string, onEvent: (event: ProgressEven
   return streamProgress(id, onEvent, onError)
 }
 
-export function fetchAnalyses(limit = 50): Promise<{ analyses: AnalysisSummary[] }> {
-  return requestJSON('/analysis?limit=' + encodeURIComponent(String(limit)))
+export function fetchAnalyses(limit = 50, offset = 0): Promise<{ analyses: AnalysisSummary[] }> {
+  return requestJSON(`/analysis?${new URLSearchParams({ limit: String(limit), offset: String(offset) })}`)
 }
+
+export const fetchAnalysisStorage = (id: string) => requestJSON<{ rows: StorageRow[] }>(
+  `/analysis/${encodeURIComponent(id)}/storage`, { cache: 'no-store' },
+)
 
 export interface ActiveAnalysis extends ProgressEvent {
   analysisId: string
@@ -46,7 +49,7 @@ export function fetchActiveAnalyses(): Promise<{ jobs: ActiveAnalysis[] }> {
   return requestJSON('/analysis/jobs')
 }
 
-export function deleteAnalysis(id: string): Promise<{ analysisId: string; removed: boolean; inputRetained: boolean }> {
+export function deleteAnalysis(id: string): Promise<{ analysisId: string; removed: boolean; inputRetained: boolean; archiveRemoved?: boolean; reclaimedBytes?: number }> {
   return requestJSON('/analysis/' + encodeURIComponent(id), { method: 'DELETE' })
 }
 

@@ -46,6 +46,21 @@ def corpus_path(root, ident):
     return Path(root) / 'corpora' / ident / 'corpus.sqlite3'
 
 
+def corpus_db_bytes(root, ident):
+    """File lengths for the shared message database and its SQLite sidecars."""
+    try:
+        path = corpus_path(root, ident)
+        size = path.stat().st_size
+        for suffix in ('-wal', '-shm'):
+            try:
+                size += path.with_name(path.name + suffix).stat().st_size
+            except FileNotFoundError:
+                continue  # Optional files may appear and disappear during checkpoints.
+        return size
+    except (OSError, ValueError):
+        return None
+
+
 @dataclass(frozen=True)
 class Dataset:
     corpus_id: str

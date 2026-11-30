@@ -1,4 +1,4 @@
-"""NapCat raw records to the existing analysis model, without a QCE export.
+"""Normalize records collected directly through NapCat.
 
 Field semantics were checked against QQ Chat Exporter's GPL-3.0 parser and
 NapCat's native service types. Raw records remain in the local snapshot.
@@ -13,6 +13,7 @@ import re
 from xml.etree import ElementTree
 
 from .elements import summarize_elements
+from .identity import is_system_sender
 from .models import NormalizedMessage, SenderRef, hour_from_ms
 
 FACE_NAMES = json.loads((Path(__file__).parent / 'data' / 'qq_faces.json').read_text(encoding='utf-8'))['faces']
@@ -174,14 +175,15 @@ class NativeParser:
 
     def normalize(self, raw, index):
         elements = self.elements(raw)
-        system = int(raw.get('msgType') or 0) == 5 or any(e['type'] == 'system' for e in elements)
-        summary = summarize_elements(elements, is_system=system)
-        values = {field.name: getattr(summary, field.name) for field in fields(summary)}
         timestamp = int(raw['msgTime']) * 1000
         uin = str(raw.get('senderUin') or '')
         uid = str(raw.get('senderUid') or '')
         sender = SenderRef(uin=uin if uin not in ('', '0') else None, uid=uid or None,
             name=raw.get('sendMemberName') or raw.get('sendNickName') or '',
             nickname=raw.get('sendNickName') or '', group_card=raw.get('sendMemberName') or '', remark=raw.get('sendRemarkName') or '')
+        system = (int(raw.get('msgType') or 0) == 5 or is_system_sender(sender)
+                  or any(e['type'] == 'system' for e in elements))
+        summary = summarize_elements(elements, is_system=system)
+        values = {field.name: getattr(summary, field.name) for field in fields(summary)}
         return NormalizedMessage(index=index, message_id=str(raw['msgId']), seq=str(raw['msgSeq']), timestamp_ms=timestamp,
             hour=hour_from_ms(timestamp), sender=sender, is_system=system, is_recalled=str(raw.get('recallTime') or '0') != '0', **values)

@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Dict, FrozenSet, List, Optional, Sequence, Tuple
 
-from .identity import IdentityIndex
+from .identity import IdentityIndex, UNKNOWN_KEY, is_system_sender
 from .models import MessageKind, NormalizedMessage, Sender
 
 #: 硬名字词：出现即可疑，但**还要模板证据**才定罪。
@@ -268,7 +268,13 @@ def _drop_reason(
     """返回丢弃原因；None 表示保留。顺序即优先级（统计只记第一个原因）。"""
 
     # ---- 层 1：消息级 ----
-    if rules.drop_system and (message.is_system or message.kind is MessageKind.SYSTEM):
+    if sender_key == UNKNOWN_KEY:
+        # A message without both uin and uid cannot belong to a report member.
+        # Keep it out of all person-scoped facts, including empty messages.
+        return "system"
+    if ((sender_key == UNKNOWN_KEY or sender_key.startswith("uid:")) and is_system_sender(message.sender)) or (
+        (rules.drop_system or sender_key == UNKNOWN_KEY) and (message.is_system or message.kind is MessageKind.SYSTEM)
+    ):
         return "system"
     if rules.drop_recalled and message.is_recalled:
         return "recalled"

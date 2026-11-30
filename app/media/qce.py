@@ -30,14 +30,14 @@ DEFAULTS = dict(bridgeUrl="http://127.0.0.1:40654", cacheRoots=[], rawCache="",
 def settings(value=None):
     result = {**DEFAULTS, **(value or {})}
     if set(result) != set(DEFAULTS):
-        raise ValueError("未知 QCE 设置")
+        raise ValueError("包含不支持的补图设置项")
     if not isinstance(result["bridgeUrl"], str):
-        raise ValueError("QCE 桥接地址须为字符串")
+        raise ValueError("补图桥接地址须为字符串")
     parsed = urlparse(result["bridgeUrl"])
     try:
         parsed.port
     except ValueError:
-        raise ValueError("QCE 桥接端口无效") from None
+        raise ValueError("补图桥接端口无效") from None
     if (
         parsed.scheme != "http"
         or parsed.hostname not in {"localhost", "127.0.0.1", "::1"}
@@ -47,7 +47,7 @@ def settings(value=None):
         or parsed.fragment
         or parsed.path not in {"", "/"}
     ):
-        raise ValueError("QCE 桥接地址须为本机 HTTP 地址，如 http://127.0.0.1:40654")
+        raise ValueError("补图桥接地址须为本机 HTTP 地址，如 http://127.0.0.1:40654")
     for field in ("cacheRoots", "searchRoots"):
         if (not isinstance(result[field], list) or len(result[field]) > 20
                 or any(not isinstance(p, str) for p in result[field])):
@@ -87,7 +87,7 @@ class Bridge:
         response.raise_for_status()
         body = response.json()
         if body.get("ok") is not True:
-            raise ValueError("QCE 桥接调用未成功：" + method)
+            raise ValueError("补图桥接调用未成功：" + method)
         return body.get("result")
 
     def health(self):
@@ -125,7 +125,7 @@ class Bridge:
 
     def download(self, ref, element_id, destination):
         if not self.available:
-            raise ValueError("QCE 桥接未连接")
+            raise ValueError("补图桥接未连接")
         destination = Path(destination).resolve()
         destination.parent.mkdir(parents=True, exist_ok=True)
         result = self.rpc(
@@ -408,7 +408,7 @@ def acquire(key, refs, config, bridge, destination, candidates=(), cancel=None, 
     if not getattr(bridge, "available", True):
         if linked_fallback:
             return linked_fallback
-        raise ValueError("缓存未命中且 QCE 桥接未连接；请自动查找目录或启动同账号 QQ/QCE 后重试")
+        raise ValueError("未找到本地图片且补图桥接未连接。请自动查找目录，或登录原 QQ 账号并启动导出工具的桥接后重试")
     deadline = time.monotonic() + 90
     bridge.deadline = deadline
     bridge.cancel = cancel
@@ -459,4 +459,4 @@ def acquire(key, refs, config, bridge, destination, candidates=(), cancel=None, 
         bridge.deadline = None
     if linked_fallback:
         return linked_fallback
-    raise ValueError("未取到原图：请确认同账号 QQ 与 QCE 在线、原消息仍可访问；可增加实例尝试数或补充目录后重试")
+    raise ValueError("未取到原图。请确认使用原 QQ 账号、补图桥接在线且原消息仍可访问。也可增加原消息实例尝试数或补充目录后重试")

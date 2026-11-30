@@ -25,13 +25,13 @@ def test_source_stage_details_are_optional_and_context_is_reset():
         return []
     def progress(key, index, total):
         pass
-    progress.detail = lambda key, index, total, message: calls.append((key, index, total, message))
+    progress.detail = lambda key, index, total, message, eta: calls.append((key, index, total, message, eta))
     def calculate(ctx, out):
         out.person('main', 'p1', v=1)
     engine = Engine(SourceGraph({'messages': builder}), {'test.a': calculate}, catalog={'test.a': item('test.a')})
     result = engine.run(input_fingerprint='detail', roster=['p1'], progress=progress)
     assert result['results']['test.a']['status'] == 'ok'
-    assert calls == [('test.a', 0, 1, 'test phase')]
+    assert calls == [('test.a', 0, 1, 'test phase', None)]
     assert DETAIL.get() is None
 
 

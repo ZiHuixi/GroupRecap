@@ -27,7 +27,7 @@ def _json(path):
     with path.open(encoding="utf-8-sig") as handle:
         value = json.load(handle)
     if not isinstance(value, dict):
-        raise ValueError("QCE 导出必须是 JSON 对象")
+        raise ValueError("导出文件的根节点必须是 JSON 对象")
     return value
 
 
@@ -92,7 +92,7 @@ def _sources(paths):
                 raise ValueError("目前仅支持群聊导出")
             parts.append((path, header, None))
     if not parts:
-        raise ValueError("没有找到 QCE 导出；分份导出需要 manifest.json 和它声明的 chunks/*.jsonl")
+        raise ValueError("没有找到可读取的聊天记录。分份导出需要 manifest.json 及其声明的 chunks/*.jsonl")
     groups = {str(h["chatInfo"].get("peerUid") or h["chatInfo"].get("groupId") or h["chatInfo"].get("uin") or "") for _, h, _ in parts}
     if len(groups) != 1 or len(parts) > 1 and "" in groups:
         raise ValueError("只能合并同一个群的导出，请按群分别导入")
@@ -117,7 +117,7 @@ def _messages(path, chunks):
                 except ValueError:
                     raise ValueError(f"JSONL 分片第 {line_no} 行不是完整 JSON") from None
                 if not isinstance(raw, dict) or not isinstance(raw.get("content"), dict):
-                    raise ValueError(f"JSONL 分片第 {line_no} 行不是有效 QCE 消息")
+                    raise ValueError(f"JSONL 分片第 {line_no} 行缺少有效的消息内容")
                 count += 1
                 yield raw
         if count != expected:

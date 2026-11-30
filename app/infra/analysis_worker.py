@@ -13,11 +13,15 @@ from types import SimpleNamespace
 
 from . import analysis_store
 from .jobs import Job
+from .log import get
 from .input_lock import InputLock
 from .analysis_job import WindowsJob
 from .analysis_execution import SETTING_KEY, execution_scope, normalize_execution, memory_limit_bytes
 from ..napcat.locking import Lease
 from ..napcat.runtime import atomic_json
+
+_LOG = get('analysis')
+_OPERATIONS = {'import': '文件导入与分析', 'native': '聊天记录分析', 'reanalyze': '重新分析'}
 
 
 def _worker(descriptor,events,cancel,gate):
@@ -147,10 +151,7 @@ def _execute_worker(descriptor,events,cancel):
         report('measure', '正在准备分词与统计任务')
         result = _compute_publish(request,session,descriptor['analysisId'],previous=previous,
             changes=descriptor.get('changes'),upload_id=descriptor.get('uploadId'),
-            policy=_policy(descriptor['privacy']),progress=progress,should_stop=cancel.is_set,
-            avatar_source=descriptor.get('avatarSource','api' if previous is None else 'none'))
-        if descriptor['operation']=='import':
-            (paths.uploads/(descriptor['analysisId']+'-avatars.zip')).unlink(missing_ok=True)
+            policy=_policy(descriptor['privacy']),progress=progress,should_stop=cancel.is_set)
         notify('done',analysisId=result['analysisId'])
         return 'done'
     except InterruptedError:
@@ -332,6 +333,7 @@ class AnalysisSupervisor:
     def _release_failed(self,ident):
         if analysis_store.analysis_path(self.paths.analyses,ident).exists():
             return
+        self.database.delete_analysis_summary(ident)
         try:
             descriptor = json.loads((self.root/(ident+'.request.json')).read_text(encoding='utf-8'))
         except FileNotFoundError:
@@ -386,6 +388,7 @@ class AnalysisSupervisor:
         job = self.registry.create(ident)
         job.persist = self.persist
         self.persist(job)
+        _LOG.info('%s %s · 已排队', _OPERATIONS[descriptor['operation']], ident[-8:])
         thread = threading.Thread(target=self.run,args=(descriptor,job),daemon=True,name='supervisor-'+ident)
         self.threads = [old for old in self.threads if old.is_alive()]
         self.threads.append(thread)
@@ -396,6 +399,9 @@ class AnalysisSupervisor:
         process,owner,events,cancel = None,None,None,None
         lease = Lease(self.root / 'worker.lock')
         acquired = False
+        label = _OPERATIONS[descriptor['operation']]
+        last_logged = time.monotonic()
+        last_stage = None
         def cancelled():
             return job.cancel_flag.is_set() or self.closing.is_set() or (self.root/(job.analysis_id+'.cancel')).exists()
         try:
@@ -418,6 +424,7 @@ class AnalysisSupervisor:
             job.stage,job.message = 'load','正在打开已保存的数据集'
             job.started_at = time.time()
             job.push('progress',job.snapshot())
+            _LOG.info('%s %s · 开始', label, job.analysis_id[-8:])
             cancel_at = None
             terminal = None
             while process.is_alive() or not events.empty():
@@ -436,6 +443,11 @@ class AnalysisSupervisor:
                     job.stage,job.message,job.progress = value['stage'],value['message'],value['progress']
                     job.progress_detail = value.get('detail',{})
                     job.push('progress',job.snapshot())
+                    now = time.monotonic()
+                    if now - last_logged >= (3 if job.stage != last_stage else 15):
+                        _LOG.info('%s %s · %d%% · %s', label, job.analysis_id[-8:],
+                                  round(job.progress * 100), job.message)
+                        last_logged, last_stage = now, job.stage
                 else:
                     terminal = value['kind']
             process.join(timeout=1)
@@ -494,6 +506,7 @@ class AnalysisSupervisor:
                     logging.getLogger(__name__).exception('Cannot release failed analysis resources')
             job.done = True
             job.push(job.stage,job.snapshot())
+            _LOG.info('%s %s · %s · %.1f 秒', label, job.analysis_id[-8:], job.message, job.seconds)
 
     def close(self):
         self.closing.set()

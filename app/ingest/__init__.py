@@ -1,4 +1,4 @@
-"""导入层：QCE v6 导出 -> NormalizedMessage -> 过滤 -> Sender 身份归并。"""
+"""归一化聊天记录，提供消息过滤和发送者身份归并。"""
 
 from .filters import BotCandidate, FilterRules, FilterStats, apply_filters, detect_bots
 from .identity import IdentityIndex, build_identity_index

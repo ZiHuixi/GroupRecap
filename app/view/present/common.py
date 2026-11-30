@@ -5,6 +5,7 @@ import re
 
 from ...declare.rules import merge_rules
 from ..names import extra_names, extra_display
+from ..ops import OPS
 
 
 def numeric(value):
@@ -90,8 +91,9 @@ def select(measure, output, roster, override=None, ops=None):
     limit = ops.get("limit")
     if limit is not None and (type(limit) is not int or not 1 <= limit <= 5000):
         raise ValueError("Invalid instance limit")
-    if ops.get("drop") and output.prim in ("rank", "person", "pairs", "cloud"):
-        rows = [row for row in rows if row["key"] not in ops["drop"]]
+    if "drop" in OPS[output.prim] and isinstance(ops.get("drop"), list):
+        omitted = {key for key in ops["drop"] if isinstance(key, str)}
+        rows = [row for row in rows if row["key"] not in omitted]
     # Presentation omissions fill from the complete candidate pool. They do
     # not change statistical ranks (shared with personal reports).
     top = limit if limit is not None else rule.get("top")

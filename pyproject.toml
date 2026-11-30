@@ -3,8 +3,8 @@ requires = ["setuptools>=65", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "groupreport"
-version = "2.0.0"
+name = "grouprecap"
+dynamic = ["version"]
 description = "QQ 群年度报告生成器：NapCat 本地归档、版本化消息库、离线分析与原文审核、站点 ZIP 报告"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -13,7 +13,7 @@ authors = [
     { name = "ZiHuixi" },
     { name = "yujingkun1" },
 ]
-keywords = ["qq", "annual-report", "chat-analysis", "qce", "offline", "privacy"]
+keywords = ["qq", "annual-report", "chat-analysis", "offline", "privacy"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Web Environment",
@@ -35,6 +35,7 @@ dependencies = [
     "python-multipart>=0.0.9",
     "openai>=1.55.3",
     "httpx>=0.27",
+    "packaging>=23",
     "pillow>=10.0",
     "tiktoken>=0.9",
     "jieba-fast>=0.53",
@@ -56,15 +57,19 @@ dev = [
 lint = ["ruff>=0.5"]
 
 [project.scripts]
+grouprecap = "app.main:main"
 groupreport = "app.main:main"
 
 [project.urls]
-Homepage = "https://github.com/ZiHuixi/QQgroup-annual-report-analyzer"
-Source = "https://github.com/ZiHuixi/QQgroup-annual-report-analyzer"
-Issues = "https://github.com/ZiHuixi/QQgroup-annual-report-analyzer/issues"
+Homepage = "https://github.com/ZiHuixi/GroupRecap"
+Source = "https://github.com/ZiHuixi/GroupRecap"
+Issues = "https://github.com/ZiHuixi/GroupRecap/issues"
 
 [tool.setuptools]
 include-package-data = true
+
+[tool.setuptools.dynamic]
+version = { attr = "app.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["."]

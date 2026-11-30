@@ -131,7 +131,7 @@ def main():
             # Windows cannot remove the temporary data directory while the
             # rotating application log still holds its file handle.
             import logging
-            for name in ('app','groupreport'):
+            for name in ('app','grouprecap'):
                 logger=logging.getLogger(name)
                 for handler in logger.handlers[:]:
                     logger.removeHandler(handler)

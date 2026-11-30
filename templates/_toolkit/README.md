@@ -1,16 +1,16 @@
 # 主题开发套件
 
-在编码 Agent 中打开仓库后，说「我想做一个报告模板」即可开始。Agent 会从 [仓库指引](../../AGENTS.md) 进入创作流程，根据你的想法给方向、做预览，再完成验证和交付。也可以在下面查看当前格式和命令，直接动手。
+在编码 Agent 中打开仓库后，说「我想做一个报告模板」即可开始。Agent 会从 [仓库指引](../../AGENTS.md) 进入创作流程，先和你挖掘想法与参考，再做可交互样张、逐屏规划、完成默认报告并验收发布。
 
 - [AGENT.md](AGENT.md)：从构思、样张和反馈到验收交付的工作流程。
+- [DESIGN-RECORD.md](DESIGN-RECORD.md)：新草稿自动带上的设计记录与默认版式逐屏表。
 - [RECIPES.md](RECIPES.md)：共享指标、全部配方、图形案例和解释边界。
 - [GUIDE.md](GUIDE.md)：创建、预览、验证、发布的操作指南。
 - [CONTRACT.md](CONTRACT.md)：清单、Plan、Scene、数据与舞台接口。
-- [PROMPT.md](PROMPT.md)：给需要手动指定仓库指引的 Agent 使用的开场指令。
-- [QUESTIONING.md](QUESTIONING.md)：何时需要澄清，以及如何避免反复询问。
-- [DESIGN-NOTES.example.md](DESIGN-NOTES.example.md)：设计与验收记录样例。
-- `starter/`：最小可运行主题，演示群聊/个人版式、固定组合、具名绑定与上下行槽。
-- `dataset/`：合成的原始导出和 Analysis；不含真实群聊。
+- [AI.md](AI.md)：AI 槽位、文案和外部生成契约。
+- [READER-UI.md](READER-UI.md) 规定群员选择、PNG 海报规格与发布验收。
+- `starter/` 接入共享阅读容器，并演示群聊/个人版式、具名绑定、上下行槽、群员选择及海报预览和保存。
+- `dataset/`：参考两个群的汇总统计生成的合成语料、Analysis 和合成头像。
 - [../standard/README.md](../standard/README.md)：完整样板主题的适配与交互说明。
 
 快速开始（在仓库根运行）：
@@ -29,4 +29,4 @@ python tools/theme.py publish example
 
 `verify / shoot / publish` 需要 Python Playwright 和 Chromium 或本机 Chrome；未安装时可运行 `python -m pip install playwright`、`python -m playwright install chromium`。也可用 `--browser "C:/Program Files/Google/Chrome/Application/chrome.exe"` 指定已安装浏览器。发布会重验待安装文件，失败时保留草稿与既有主题。渲染和静态检查不需要浏览器。
 
-合成样例由 `python templates/_toolkit/dataset/make_corpus.py --analysis` 重建。它用于验证结构和显示，不用于判断现实群聊的行为规律。真实数据只放在忽略的本机输出目录；不提交报告、截图或带真实内容的目录导出。
+「拾零会客厅」是套件统一使用的开发样例。需要补充样例时，编辑 `dataset/corpus.json` 中的合成对话和对应的 QCE 消息元素，再运行 `python templates/_toolkit/dataset/make_corpus.py --analysis` 重新计算 Analysis。适合在原有上下文中补足素材，保留真实群聊也会出现的空项和样本不足。主题工具使用默认样例时会自动加载合成头像。它用于验证结构和显示，不用于判断现实群聊的行为规律。真实数据只放在忽略的本机输出目录；不提交报告、截图或带真实内容的目录导出。

@@ -2,35 +2,9 @@
 from fastapi import APIRouter, HTTPException, Request, Query
 
 from ..deliver import ai_cost as cost
-from ..deliver.ai import BATCH_SIZE, DEFAULT_MODEL, DEFAULT_BASE_URL, validate_config, copy_tasks, generation_tasks
+from ..deliver.ai import BATCH_SIZE, DEFAULT_MODEL, validate_config, copy_tasks, generation_tasks
 
 router = APIRouter(prefix="/api/ai")
-
-
-@router.get("/prices")
-def prices(request: Request):
-    return cost.catalog(request.app.state.db)
-
-
-@router.post("/prices/refresh")
-def refresh_prices(request: Request):
-    try:
-        return cost.refresh_catalog(request.app.state.db)
-    except ValueError as error:
-        raise HTTPException(502, str(error)) from None
-
-
-@router.post("/models")
-def models(request: Request, body: dict):
-    try:
-        validate_config(body.get("base_url", ""), body.get("model", ""))
-        from openai import OpenAI
-        client = OpenAI(api_key=request.headers.get("X-API-Key") or "not-required",
-                        base_url=body.get("base_url") or DEFAULT_BASE_URL, timeout=20, max_retries=0)
-        found = sorted({row.id for row in client.models.list() if isinstance(row.id, str) and len(row.id) <= 120})
-        return {"models": found}
-    except Exception:
-        raise HTTPException(502, "无法读取服务商模型列表；仍可手动填写任意模型名称") from None
 
 
 @router.post("/estimate")
@@ -38,7 +12,6 @@ def estimate(request: Request, body: dict):
     from .system import _copy_context
     from .analysis import _scene
     from ..view.reader import reader
-    from ..deliver.ai import DEFAULT_MODEL
     db = request.app.state.db
     try:
         validate_config(body.get("base_url", ""), body.get("model", ""))
@@ -102,25 +75,8 @@ def estimate(request: Request, body: dict):
 
 
 @router.get("/usage")
-def usage(request: Request, report_id: str | None = None, limit: int = Query(100, ge=1, le=500)):
-    rows = request.app.state.db.list_ai_requests(report_id, limit=-1)
-    totals = {}
-    for row in rows:
-        cfg = row.get("pricing", {})
-        currency = cfg.get("currency", "USD")
-        total = totals.setdefault(currency, {"requests": 0, "cost": 0, "baseline": 0, "incomplete": 0,
-                                             "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0,
-                                             "missingUsage": 0, "missingCacheRead": 0, "missingCacheWrite": 0})
-        total["requests"] += 1
-        reported = row.get("usage") or {}
-        for key in cost.RATE_KEYS:
-            total[key] += reported.get(key) or 0
-        for key, field in (("missingUsage", "input"), ("missingCacheRead", "cacheRead"), ("missingCacheWrite", "cacheWrite")):
-            total[key] += reported.get(field) is None
-        charged = row.get("cost") or {}
-        if charged.get("total") is None:
-            total["incomplete"] += 1
-        else:
-            total["cost"] += charged["total"]
-        total["baseline"] += charged.get("baseline") or 0
-    return {"records": rows[:limit], "totals": totals, "totalRequests": len(rows)}
+def usage(request: Request, report_id: str | None = None, limit: int = Query(100, ge=1, le=500),
+          offset: int = Query(0, ge=0)):
+    records, summary = request.app.state.db.ai_usage_page(report_id, limit, offset)
+    totals = {row.pop("currency"): row for row in summary}
+    return {"records": records, "totals": totals, "totalRequests": sum(row["requests"] for row in summary)}

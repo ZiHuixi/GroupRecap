@@ -2,15 +2,7 @@
 .editor-main .outline-panel { padding: 10px; }
 .editor-main .outline-entry.selected { background: var(--accent-soft); }
 .editor-main .outline-entry.selected .outline-number { color: var(--accent); font-weight: 650; }
-.editor-main .outline-controls { gap: 4px; justify-content: flex-start; flex-wrap: wrap; }
-.editor-main .outline-controls button { min-height: var(--control-compact); padding: 4px 7px; font-size: var(--text-xs); border: 1px solid var(--border); background: var(--panel); border-radius: var(--radius-sm); }
-.editor-main .outline-controls button:hover:not(:disabled) { background: var(--bg-soft); }
-.editor-main .outline-controls button:disabled { opacity: .55; }
 .editor-main .outline-bottom { gap: 5px; flex-wrap: wrap; }
-.editor-main .gp-tab { min-height: var(--control-compact); font-size: var(--text-sm); }
-.editor-main .gp-head, .editor-main .gp-body { padding: 12px; }
-.editor-main .gp-foot { padding: 10px 12px; }
-.editor-main .gp-source { background: var(--bg-soft); border-radius: var(--radius-sm); }
 .editor-main .pe-stage, .editor-main .pe-canvas { background: var(--canvas); }
 .editor-main .pe-stage { border-radius: var(--radius-sm); }
 .editor-main .pe-bar { min-height: 38px; background: var(--panel); padding: 6px 12px; gap: 8px; }

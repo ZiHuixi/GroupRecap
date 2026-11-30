@@ -40,5 +40,13 @@ def inventory(dataset, *, kind):
     )
 
 
+def ranked_emote_choices(counts, limit=4):
+    """Small, deterministic per-member shelf; tie-break matches best_of."""
+    return [
+        {"label": str(label), "count": int(count)}
+        for label, count in sorted(counts.items(), key=lambda item: (-item[1], str(item[0])))[:limit]
+    ]
+
+
 def expression_summary(dataset):
     return dataset

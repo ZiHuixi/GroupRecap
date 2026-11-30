@@ -45,6 +45,7 @@ export function isBlankOps(ops: PlanOps | undefined | null): boolean {
   if (typeof ops.note === 'string' && ops.note) return false
   if (typeof ops.limit === 'number' && Number.isFinite(ops.limit)) return false
   if (Array.isArray(ops.drop) && ops.drop.length) return false
+  if (ops.inputDrops && Object.keys(ops.inputDrops).length) return false
   if (ops.rename && Object.keys(ops.rename).length) return false
   return true
 }
@@ -344,6 +345,55 @@ export function toCustom(plan: Plan, scenes: LayoutScene[]): Plan {
     mode: 'custom',
     items: materialize(scenes)
   }
+}
+
+/** Materialized sections have an explicit items list, including anonymous sections. */
+export function isGroupNode(node: PlanNode): node is PlanGroup {
+  return Array.isArray((node as PlanGroup).items)
+}
+
+function sceneCountInNodes(nodes: PlanNode[]): number {
+  return nodes.reduce((count, node) => count + (
+    isGroupNode(node) ? sceneCountInNodes(node.items ?? []) : 1
+  ), 0)
+}
+
+/** Split around a flattened screen index while keeping each surviving group fragment intact. */
+export function splitNodesAtScene(nodes: PlanNode[], index: number): [PlanNode[], PlanNode[]] {
+  const before: PlanNode[] = []
+  const after: PlanNode[] = []
+  let remaining = Math.max(0, index)
+
+  for (let at = 0; at < nodes.length; at += 1) {
+    const node = nodes[at]
+    if (remaining === 0) {
+      after.push(...nodes.slice(at))
+      return [before, after]
+    }
+    if (!isGroupNode(node)) {
+      before.push(node)
+      remaining -= 1
+      continue
+    }
+
+    const count = sceneCountInNodes(node.items ?? [])
+    if (remaining >= count) {
+      before.push(node)
+      remaining -= count
+      continue
+    }
+
+    const [leftItems, rightItems] = splitNodesAtScene(node.items ?? [], remaining)
+    if (leftItems.length) before.push({ ...node, items: leftItems })
+    if (rightItems.length) {
+      // Both fragments are siblings. Keep the first address and give the second its own.
+      after.push({ ...node, id: 'section-' + crypto.randomUUID(), items: rightItems })
+    }
+    after.push(...nodes.slice(at + 1))
+    return [before, after]
+  }
+
+  return [before, after]
 }
 
 /** 深拷一个节点（plan 是纯数据，JSON 往返足够）。 */

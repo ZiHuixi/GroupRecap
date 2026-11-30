@@ -1,4 +1,4 @@
-"""Private, loopback-only client for the GroupReport NapCat plugin."""
+"""Private, loopback-only client for the GroupRecap NapCat plugin."""
 from __future__ import annotations
 
 import json
@@ -12,6 +12,10 @@ class ConnectionError(ValueError):
 
 
 class BridgeBusy(ConnectionError):
+    pass
+
+
+class BridgeTimeout(ConnectionError):
     pass
 
 
@@ -64,7 +68,7 @@ class Client:
                     raise NativeError('NapCat 查询未成功，已保留断点')
                 return result
         except httpx.TimeoutException:
-            raise ConnectionError('NapCat 本机连接超时，正在检查旧查询状态') from None
+            raise BridgeTimeout('NapCat 本机连接超时') from None
         except (OSError, KeyError, json.JSONDecodeError, httpx.HTTPError):
             raise ConnectionError('NapCat 尚未连接，请检查运行状态并登录 QQ') from None
 

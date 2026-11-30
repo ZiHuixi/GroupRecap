@@ -1,19 +1,17 @@
 <script setup lang="ts">
-import {computed,nextTick,onBeforeUnmount,onMounted,ref,watch} from 'vue'
+import {computed,onBeforeUnmount,ref,watch} from 'vue'
 import {createManualPackage,fetchManualPackage,latestManualPackage,downloadManualPackage,importManualCopies,
-  type CopyContext,type ManualSelection,type ManualPackage,type BatchDraft} from '../../api/ai'
-import {settings} from '../../store'
+  type AiConnection,type CopyContext,type ManualSelection,type ManualPackage,type BatchDraft} from '../../api/ai'
 
-const props=defineProps<{context:CopyContext;selection:ManualSelection;disabled?:boolean;autoOpen?:boolean}>()
+const props=defineProps<{context:CopyContext;connection?:AiConnection;selection:ManualSelection;disabled?:boolean}>()
 const emit=defineEmits<{(event:'imported',rows:BatchDraft[]):void}>()
-const root=ref<HTMLElement|null>(null)
 const open=ref(false),working=ref(false),pkg=ref<ManualPackage|null>(null),packageId=ref(''),result=ref('')
 const message=ref(''),error=ref(''),issues=ref<string[]>([]),changed=ref(false),promptArea=ref<HTMLTextAreaElement|null>(null)
 const batchInput=ref(1)
 const mode=computed(()=>'members' in props.selection?'batch':'single')
 let loaded=false,alive=true
 function checkScope(value:ManualPackage){
-  if(mode.value==='single'&&(value.mode!=='single'||value.scope!==props.context.scope||value.member!==(props.context.member||'')))throw new Error('这个包包含其他范围的结果，请在批量生成入口导入，或回到导出它的成员／群聊页面。')
+  if(mode.value==='single'&&(value.mode!=='single'||value.scope!==props.context.scope||value.member!==(props.context.member||'')))throw new Error('请在「生成与检查」导入整份结果，或在逐屏编辑中切回对应的群聊或成员。')
   return value
 }
 function usePackage(value:ManualPackage){pkg.value=checkScope(value);packageId.value=value.id;batchInput.value=value.batchIndex+1;changed.value=false}
@@ -21,8 +19,8 @@ async function action(fn:()=>Promise<void>){if(working.value||props.disabled)ret
 async function toggle(){if(props.disabled||working.value)return;open.value=!open.value;if(!open.value||loaded)return;loaded=true
   await action(async()=>{const value=(await latestManualPackage(props.context,mode.value)).package;if(alive&&value)usePackage(value)})
 }
-async function prepare(){await action(async()=>{const value=await createManualPackage(props.context,settings,props.selection);if(alive){usePackage(value);message.value='提示词已准备好，不会调用模型。可以逐批复制，或导出全部提示词和图片附件。'}})}
-async function ensure(){if(!pkg.value){const value=await createManualPackage(props.context,settings,props.selection);if(alive)usePackage(value)}return pkg.value}
+async function prepare(){await action(async()=>{const value=await createManualPackage(props.context,props.connection,props.selection);if(alive){usePackage(value);message.value='提示词已准备好，不会调用模型。可以逐批复制，或导出全部提示词和图片附件。'}})}
+async function ensure(){if(!pkg.value){const value=await createManualPackage(props.context,props.connection,props.selection);if(alive)usePackage(value)}return pkg.value}
 async function copy(){await action(async()=>{const value=await ensure();if(!value||!alive)return
   try{if(!navigator.clipboard)throw new Error();await navigator.clipboard.writeText(value.prompt);message.value='已复制第 '+(value.batchIndex+1)+' 批提示词。网页 AI 可直接粘贴；图片需另行上传。'}
   catch{promptArea.value?.focus();promptArea.value?.select();message.value='浏览器未允许自动复制，已选中提示词，请按 Ctrl+C。'}
@@ -40,16 +38,13 @@ async function readFiles(event:Event){const input=event.target as HTMLInputEleme
   if(files.length>1000||files.reduce((n,f)=>n+f.size,0)>40_000_000){error.value='最多选择 1000 个文件、合计 40 MB，请分批导入。';return}
   try{await importTexts(await Promise.all(files.map(f=>f.text())))}catch(e){error.value=e instanceof Error?e.message:String(e)}
 }
-async function reveal(){if(!open.value)await toggle();await nextTick();root.value?.scrollIntoView({block:'start'})}
-onMounted(()=>{if(props.autoOpen&&!props.disabled)reveal()})
-watch(()=>[props.autoOpen,props.disabled],([auto,disabled])=>{if(auto&&!disabled&&!open.value)reveal()})
-watch(()=>{const {completed,...rest}=props.selection as ManualSelection&{completed?:unknown};return JSON.stringify(rest)},()=>{if(pkg.value)changed.value=true})
+watch(()=>{const {completed,...rest}=props.selection as ManualSelection&{completed?:unknown};return JSON.stringify([rest, props.connection?.aiBaseUrl, props.connection?.aiModel])},()=>{if(pkg.value)changed.value=true})
 onBeforeUnmount(()=>{alive=false})
 </script>
 
 <template>
-  <section ref="root" class="manual-copy" aria-label="手动生成文案">
-    <div class="manual-head"><div><strong>不用 API 也能生成</strong><p>复制提示词给网页 AI 或 Agent，再把结果导入这里。</p></div><button class="btn btn-sm" :disabled="disabled||working" :aria-expanded="open" @click="toggle">{{open?'收起手动生成':'复制提示词／导入结果'}}</button></div>
+  <section class="manual-copy" aria-label="使用外部 AI">
+    <div class="manual-head"><div><strong>使用外部 AI</strong><p>复制提示词给网页 AI 或 Agent，再把结果导入这里。</p></div><button class="btn btn-sm" :disabled="disabled||working" :aria-expanded="open" @click="toggle">{{open?'收起':'提示词与结果'}}</button></div>
     <div v-if="open" class="manual-content">
       <p>使用上方选择的{{mode==='batch'?'成员、页面及内容模式':'槽位和内容模式'}}。不需要启用 AI、填写密钥或配置价格。结果先进入草稿，采用后才写入版面。</p>
       <div class="manual-actions"><button class="btn btn-sm" :disabled="disabled||working" @click="prepare">{{pkg?'按当前选择重新准备':'准备提示词'}}</button><button class="btn btn-sm" :disabled="disabled||working" @click="copy">复制本批提示词</button><button class="btn btn-sm" :disabled="disabled||working" @click="download">导出全部提示词 ZIP</button></div>

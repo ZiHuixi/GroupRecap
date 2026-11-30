@@ -41,6 +41,9 @@ def test_complete_propagation_counts_and_favorite_thresholds(tmp_path, monkeypat
     assert len(blocks(snapshot, items=["pack.spread"])["blocks"]["pack.spread"]["main"]["pairs"]) == 20
     assert len(blocks(snapshot, items=["pack.spread"], rule={"top": 50})["blocks"]["pack.spread"]["main"]["pairs"]) == 21
     assert all(row["x"]["samplesHours"] == [1] for row in measures["pack.spread"]["main"]["rows"].values())
+    assert {row["x"]["stickerIds"][0] for row in measures["pack.spread"]["main"]["rows"].values()} == {
+        "%032x" % index for index in range(21)
+    }
     assert measures["pack.space"]["main"]["rows"]["."]["v"] == 21*(1234+2234)
     details = {row["key"]: row["cell"] for row in measures["pack.space"]["main"]["detail"]}
     assert details["unique"]["v"] == 21*2234

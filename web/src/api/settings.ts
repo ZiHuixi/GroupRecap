@@ -1,5 +1,52 @@
 // settings: HTTP resource functions and their response readers.
-import { API_BASE, ApiError, readError } from './http'
+import { API_BASE, ApiError, readError, requestJSON } from './http'
+
+export interface VersionInfo {
+  version: string
+  releasesPage: string
+  templates: { id: string; name: string; version: string | null }[]
+}
+
+export interface UpdateCheck {
+  available: boolean
+  latest: { version: string; url: string; prerelease: boolean } | null
+}
+
+export const fetchVersionInfo = () => requestJSON<VersionInfo>('/settings/version', { cache: 'no-store' })
+
+export const checkForUpdate = () => requestJSON<UpdateCheck>('/settings/check-update', { method: 'POST' })
+
+export interface StorageRow {
+  key: string
+  label: string
+  bytes: number
+  shared: boolean
+}
+
+export type CleanupKey = 'avatars' | 'jieba' | 'workerTemp' | 'derived' | 'chatMedia' | 'rotatedLogs'
+
+export interface CleanupItem {
+  key: CleanupKey
+  bytes: number
+  files: number
+  recommended: boolean
+}
+
+export interface CleanupResult {
+  reclaimedBytes: number
+  removedFiles: number
+  rows: { key: CleanupKey; reclaimedBytes: number; removedFiles: number; errors: number; busy: boolean }[]
+}
+
+export const fetchStorage = () => requestJSON<{ root: string; bytes: number; rows: StorageRow[]; cleanup: CleanupItem[] }>(
+  '/settings/storage', { cache: 'no-store' },
+)
+
+export const cleanStorage = (keys: CleanupKey[]) => requestJSON<CleanupResult>('/settings/storage/cleanup', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ keys, confirmed: true }),
+})
 
 export type AnalysisExecution = { maxWorkers: 1 | 2 | 4 | 8; maxMemoryGiB: 3 | 4 | 6; memoryLimitBytes: number }
 

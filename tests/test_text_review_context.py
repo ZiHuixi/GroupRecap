@@ -29,6 +29,31 @@ def report(tmp_path):
         yield client, app, snapshot
 
 
+def test_counted_word_evidence_distinguishes_nested_hit_in_the_same_message(tmp_path):
+    lines = ['😀星环城新消息，星环再见', '星环城活动']
+    raw = write_export(tmp_path, [msg(msg_id=str(i), seq=i, ts=1793080800000+i*1000,
+        sender=user('10001', '测试成员'), elements=[text_element(line)]) for i, line in enumerate(lines)]).read_bytes()
+    app = create_app(str(tmp_path / 'data'))
+    with TestClient(app) as client:
+        original = client.post('/api/analysis/sync', files={'file': ('chat.json', raw)}).json()
+        base = '/api/analysis/' + original['analysisId']
+        review = client.get(base + '/text-review').json()
+        changed = client.post(base + '/text-review', json={'token': review['token'],
+                              'joinedWords': ['星环城', '星环']})
+        assert changed.status_code == 200, changed.text
+        path = '/api/analysis/' + changed.json()['analysisId'] + '/text-review/context'
+        assert client.get(path, params={'word': '星环'}).json()['totalMatches'] == 3
+        cleanup = client.post('/api/settings/storage/cleanup', json={'keys': ['derived'], 'confirmed': True})
+        assert cleanup.status_code == 200 and cleanup.json()['removedFiles'] > 0
+        evidence = client.get(path, params={'word': '星环', 'counted': 'true'}).json()
+        assert evidence['available'] and evidence['exampleScope'] == 'counted-word'
+        assert evidence['totalMatches'] == evidence['matchedMessages'] == 1
+        example, = evidence['examples']
+        start = lines[0].rindex('星环')
+        assert example['highlights'] == [{'start': start, 'end': start + 2}]
+        assert client.get(path, params={'word': '星环', 'counted': 'true'}).json() == evidence
+
+
 def test_original_evidence_highlights_unicode_and_distinct_lines(report):
     client, app, snapshot = report
     base = '/api/analysis/' + snapshot['analysisId']

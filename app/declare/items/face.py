@@ -26,6 +26,7 @@ ITEMS = (
     ),
     ItemDecl(
         id="face.top",
+        computeRevision=2,
         name="最常用自带表情",
         desc="哪个小黄脸用得最多",
         domain="face",

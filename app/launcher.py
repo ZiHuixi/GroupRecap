@@ -6,9 +6,7 @@
   resolve Python.Runtime.Loader.Initialize），且要多背 31.6 MiB；
 * Electron 直接 100 MiB 起步。
 
-**为什么不再用 Chromium 的 --app 无边框窗口**（2026-11-02 撤掉，依据见
-docs/UX-UPGRADE-PLAN.md §1.11 第 7 条）：--app 那套曾经为了「看起来像个桌面
-应用」付出了四笔代价，每一笔都是真实事故换来的 ——
+使用系统默认浏览器的普通标签页。Chromium 的 --app 独立窗口曾遇到以下问题。
 
 1. 打包成 exe 后 Chrome 会以 0x80000003（STATUS_BREAKPOINT）在进 main 之前
    死掉，唯一解是加 --no-sandbox（真实的安全降级）；
@@ -139,9 +137,8 @@ def announce(url: str, logger=None) -> str:
     text = "\n".join(
         [
             "",
-            "  GroupReport 已经启动 · %s" % url,
-            "  关掉这个窗口就退出程序；下方显示任务进度与结果。",
-            "  QQ 连接需在页面手动启动。",
+            "  GroupRecap 已经启动 · %s" % url,
+            "  退出程序：在工作台选择退出，或关闭此窗口。",
             "",
         ]
     )

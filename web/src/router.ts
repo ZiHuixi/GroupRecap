@@ -1,6 +1,5 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { requestJSON } from './api/http'
-import { fetchAnalysisPlan } from './api/plans'
 
 export const router = createRouter({
   history: createWebHashHistory(),
@@ -11,7 +10,7 @@ export const router = createRouter({
     { path: '/new/import', name: 'import', component: () => import('./views/Upload.vue'), meta: { title: '导入文件', source: true } },
     { path: '/reports/:id/candidates', name: 'candidates', component: () => import('./views/TextAudit.vue'), props: true, meta: { title: '文字审核' } },
     { path: '/reports/:id/template', name: 'theme', component: () => import('./views/ChooseTemplate.vue'), props: true, meta: { title: '选模板', reviewed: true } },
-    { path: '/reports/:id/edit', name: 'editor', component: () => import('./views/ReportEditor.vue'), props: true, meta: { title: '编辑报告', reviewed: true, planned: true } },
+    { path: '/reports/:id/edit', name: 'editor', component: () => import('./views/ReportEditor.vue'), props: true, meta: { title: '编辑报告', reviewed: true } },
     { path: '/reports/:id/unavailable', name: 'unavailable', component: () => import('./views/ReportUnavailable.vue'), meta: { title: '无法打开报告' } },
     { path: '/settings', name: 'settings', component: () => import('./views/Settings.vue'), meta: { title: '设置' } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
@@ -23,12 +22,8 @@ router.beforeEach(async (to, from) => {
   const id = String(to.params.id)
   try {
     if (from.params.id !== id || !from.meta.reviewed) {
-      const review = await requestJSON<{ confirmed: boolean }>(`/analysis/${encodeURIComponent(id)}/text-review?limit=1`)
+      const review = await requestJSON<{ confirmed: boolean }>(`/analysis/${encodeURIComponent(id)}/text-review/status`)
       if (!review.confirmed) return { name: 'candidates', params: { id } }
-    }
-    if (to.meta.planned && (from.params.id !== id || !from.meta.planned)) {
-      const { templateAvailable } = await fetchAnalysisPlan(id)
-      if (!templateAvailable) return { name: 'theme', params: { id } }
     }
   } catch (error) {
     return { name: 'unavailable', params: { id }, query: { target: String(to.name), reason: error instanceof Error ? error.message : String(error) } }

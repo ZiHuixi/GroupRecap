@@ -111,14 +111,14 @@ def sticker_spread(dataset, *, max_hours):
         if pid:
             uses[md5].append((ts, pid))
     pairs, personal = (defaultdict(list), defaultdict(list))
-    for events in uses.values():
+    for md5, events in uses.items():
         events.sort()
         first_ts, first = events[0]
         for ts, second in events[1:]:
             if second != first:
                 hours = (ts - first_ts) / 3600000
                 if hours <= max_hours:
-                    pairs[first, second].append(hours)
+                    pairs[first, second].append((hours, md5))
                     personal[first].append((second, hours))
                 break
     return StickerSpread(freeze(pairs), freeze(personal))

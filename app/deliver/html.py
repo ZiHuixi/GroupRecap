@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 from collections import Counter
 import json
+from copy import deepcopy
+from functools import lru_cache
 import mimetypes
 import re
 from pathlib import Path
@@ -33,6 +35,7 @@ APP_ANCHOR = '<script src="./renderers.js"></script>'
 #: 共享层的引用形状。主题只能引 ../_shared/ 下的文件 —— 引外部 URL 会在最后
 #: 的外链兜底检查里被拒（单文件拷出去就散架）。
 _SHARED_REF = re.compile(r'<script src="\.\./_shared/([A-Za-z0-9_.-]+\.js)"></script>')
+READER_ROOT = re.compile(r'<html\b[^>]*\sdata-report-reader(?=\s|=|>)', re.IGNORECASE)
 
 #: 组装完之后还残留这些，说明有一处锚点没换掉 —— 单文件打开会是半截页面。
 _EXTERNAL_REF = re.compile(r'<script\s[^>]*\bsrc=|<link\b[^>]*\bhref=')
@@ -136,9 +139,19 @@ def read_manifest(base: Path) -> Dict[str, Any]:
 
     path = _safe_member(base, MANIFEST_NAME, "模板清单")
     try:
+        stat = path.stat()
+    except OSError as exc:
+        raise TemplateError("主题缺 %s：%s" % (MANIFEST_NAME, path)) from exc
+    revision = stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size
+    return deepcopy(_read_manifest_revision(path, base.name, revision))
+
+
+@lru_cache(maxsize=4)
+def _read_manifest_revision(path: Path, template_id: str, _revision: tuple[int, int, int]) -> Dict[str, Any]:
+    try:
         raw = path.read_text(encoding="utf-8")
     except UnicodeError as exc:
-        raise TemplateError("模板清单必须使用 UTF-8：" + base.name) from exc
+        raise TemplateError("模板清单必须使用 UTF-8：" + template_id) from exc
     except OSError as exc:
         raise TemplateError("主题缺 %s：%s" % (MANIFEST_NAME, path)) from exc
     try:
@@ -147,8 +160,8 @@ def read_manifest(base: Path) -> Dict[str, Any]:
         raise TemplateError("%s 不是合法 JSON：%s" % (MANIFEST_NAME, exc)) from exc
     if not isinstance(manifest, dict):
         raise TemplateError("%s 必须是一个 JSON 对象" % MANIFEST_NAME)
-    if manifest.get("id") != base.name:
-        raise TemplateError("模板标识必须与目录名一致：" + base.name)
+    if manifest.get("id") != template_id:
+        raise TemplateError("模板标识必须与目录名一致：" + template_id)
     from ..compose.manifest import LayoutError, normalize_manifest
     try:
         return normalize_manifest(manifest)
@@ -181,7 +194,7 @@ def _theme_colors(manifest: Mapping[str, Any]) -> Dict[str, str]:
 def count_scenes(manifest: Mapping[str, Any]) -> int:
     """默认版式一共几屏。只数结构，不解析数据 —— 主题没有任何数据时也是这个数。
 
-    屏的定义（REPORT-TEMPLATE-EDITOR-STANDARD 第 1 节）：一个 full 内容模块就是一屏；一个背景模块
+    屏的定义见 templates/_toolkit/CONTRACT.md：一个 full 内容模块就是一屏；一个背景模块
     （half 开两槽 / third 开三槽）也是一屏。子组原地展开，不额外占屏。
 
     只读结构不读数据，所以这里不需要 items —— 主题列表页要显示的「屏数」
@@ -302,6 +315,8 @@ def _facade(base: Path, manifest: Mapping[str, Any]) -> Dict[str, Any]:
         "groups": len(groups),
         "hasPreview": template_preview(base) is not None,
     }
+    if "version" in manifest:
+        row["version"] = manifest["version"]
     row.update(_theme_colors(manifest))
     return row
 
@@ -743,6 +758,9 @@ def render(
     html = _read_text(html_path, "entry.document")
     html = html.replace("</head>", '<meta name="referrer" content="no-referrer"></head>', 1)
     styles = [(path.name, _read_text(path, "entry.styles")) for path in style_paths]
+    if READER_ROOT.search(html):
+        shared_reader = _find_shared(base, "reader.css")
+        styles.insert(0, (shared_reader.name, _read_text(shared_reader, "shared reader")))
     scripts = [(path.name, _read_text(path, "entry.scripts")) for path in script_paths]
 
     assets = _asset_table(base, manifest, asset_url_prefix)

@@ -1,5 +1,5 @@
 /* 舞台：把后端算好的版式树、数据、头像地址交给主题，别的什么都不做。
- * 契约见 docs/REPORT-TEMPLATE-EDITOR-STANDARD.md §6.8（设计依据 docs/ARCHITECTURE.md §2）。这里不许出现任何「长什么样」的决定 ——
+ * 运行契约见 templates/_toolkit/CONTRACT.md。舞台把视觉决策交给主题。
  * 没有版头、没有标题、没有屏号、没有排序、没有空屏过滤、没有原语调用，也不往页面里
  * 写任何样式规则（连 overlay 也只给一个类名，长什么样由主题的样式表决定）。
  *
@@ -46,6 +46,9 @@
 
   var ticking = false;
   var active = -1;
+  var readingAnchor = null;
+  var readingWidth = 0;
+  var resizeFrame = 0;
 
   var driver = "scroll";
   var reduced = false;
@@ -74,6 +77,10 @@
   function avatarUrl(who) {
     var key = U.s(who);
     if (!key) return "";
+    var raster = (data.media && data.media.rasterAvatars || {})[key];
+    if (raster && /^(image\/webp|image\/png|image\/jpeg|image\/gif)$/.test(raster.mime) && raster.base64) {
+      return "data:" + raster.mime + ";base64," + raster.base64;
+    }
     var value = U.s((data.avatars || {})[key]);
     if (DATA_URL.test(value)) return value;
     if (/^\.\/assets\/[a-f0-9]{24}\.(webp|png|jpg|gif|svg)$/.test(value)) return value;
@@ -184,12 +191,44 @@
       if (!el || !el.isConnected) continue;
       if (el.getBoundingClientRect().top + window.scrollY <= line) best = i;
     }
-    if (best === active || best < 0) return;
-    activate(best);
+    if (best < 0) return;
+    if (best !== active) activate(best);
+    rememberReadingAnchor();
+  }
+
+  function readingDeck() {
+    return deck && document.documentElement.dataset.reportViewport === "deck" && deck.getClientRects().length;
+  }
+
+  function rememberReadingAnchor() {
+    if (!resizeFrame && readingDeck() && seen[active]) {
+      var page = seen[active];
+      readingAnchor = {page: page, offset: Math.max(0, -page.getBoundingClientRect().top)};
+    }
+  }
+
+  function onResize() {
+    if (readingDeck() && manifest.motion?.driver === "theme") applyDriver();
+    var width = document.documentElement.clientWidth;
+    if (!readingDeck() || width === readingWidth || window.visualViewport?.scale > 1) {
+      onScroll();
+      return;
+    }
+    readingWidth = width;
+    var anchor = readingAnchor || (seen[active] ? {page: seen[active], offset: 0} : null);
+    if (resizeFrame || !anchor || !deck.contains(anchor.page)) return;
+    resizeFrame = window.requestAnimationFrame(function () {
+      resizeFrame = 0;
+      if (!readingDeck() || !deck.contains(anchor.page)) return;
+      var rect = anchor.page.getBoundingClientRect();
+      var offset = Math.min(anchor.offset, Math.max(0, rect.height - window.innerHeight));
+      window.scrollTo({top: window.scrollY + rect.top + offset, behavior: "instant"});
+      track();
+    });
   }
 
   function onScroll() {
-    if (ticking) return;
+    if (ticking || resizeFrame) return;
     ticking = true;
     window.requestAnimationFrame(track);
   }
@@ -210,6 +249,7 @@
     if (want !== "theme") want = "scroll";
     if (reduced) want = "scroll";                                     // 减弱动效：一律回落到滚动
     if (U.s(layout && layout.viewport) === "flat") want = "scroll";    // 编辑器预览：不接管推进
+    if (want === "theme" && readingDeck() && seen[0]?.offsetHeight > window.innerHeight + 2) want = "scroll";
     return want;
   }
 
@@ -464,10 +504,13 @@
   // 主题画完之后调一次：屏按 DOM 里的 data-scene 现取，舞台不记账。
   function settle() {
     seen = deck ? Array.prototype.slice.call(deck.querySelectorAll("[data-scene]")) : [];
+    readingWidth = document.documentElement.clientWidth;
+    readingAnchor = null;
     active = -1;
     indexShares();
     indexSegments();
     paintStates(-1);
+    if (readingDeck() && manifest.motion?.driver === "theme") applyDriver();
     if (driver === "theme") {
       if (seen.length) activate(0);
     } else {
@@ -497,13 +540,23 @@
     stage.layout = layout;
     stage.plan = plan;
 
+    var root = document.documentElement;
+    if (root.hasAttribute("data-report-reader")) {
+      var page = manifest.page || {};
+      root.dataset.reportViewport = layout.viewport === "flat" ? "flat" : "deck";
+      if (page.width > 0 && page.height > 0) {
+        root.style.setProperty("--report-design-width", page.width + "px");
+        root.style.setProperty("--report-design-ratio", String(page.height / page.width));
+      }
+    }
+
     applyDriver();
     mountOverlay();
 
     if (!wired) {
       wired = true;
       window.addEventListener("scroll", onScroll, { passive: true });
-      window.addEventListener("resize", onScroll, { passive: true });
+      window.addEventListener("resize", onResize, { passive: true });
       try {
         if (window.matchMedia) {
           var mq = window.matchMedia("(prefers-reduced-motion: reduce)");

@@ -25,6 +25,7 @@ EXTENSIONS = {
         'followedExamples': {**REPEAT_EXAMPLES, 'selection': 'This person joined a segment initiated by another published person.'}},
         'projection': 'Each list is selected independently before its eight-text limit; examples cover qualifying published segments, not every follow counted (which also includes two-message and self repeats).'},
     'play.mbti::main': {'context': {
+        'longMessageChars': {'type': 'int', 'optional': True, 'meaning': 'Long-message threshold for the current classification.'},
         'behaviorMaps': {'type': 'array', 'length': 2,
                          'fields': ['xAxis', 'yAxis', 'xLabel', 'yLabel', 'xMax', 'yMax', 'xCutoff', 'yCutoff', 'xSplit', 'ySplit', 'points'],
                          'points': {'key': 'published person', 'x': 'number 0..1', 'y': 'number 0..1'}},

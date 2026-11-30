@@ -70,6 +70,36 @@ def test_preview_and_estimate_use_same_multi_owner_packing_without_calling_model
     assert api.client.get('/api/ai/usage').json()['totalRequests'] == 0
 
 
+def test_profile_bound_resume_rejects_other_credentials_and_endpoints(api, context, monkeypatch):
+    snapshot, ctx = context
+    client = api.client
+    headers = {'X-API-Key': 'MOCK'}
+    connection = {'profile_id': 'primary', 'base_url': 'https://provider.example/v1', 'model': 'mock'}
+
+    def fail(tasks, **kwargs):
+        raise ValueError('模拟失败')
+
+    monkeypatch.setattr('app.deliver.ai.compose_module_copies', fail)
+    response = client.post('/api/ai/jobs', json={**options(ctx, snapshot, 1), **connection}, headers=headers)
+    assert response.status_code == 200, response.text
+    job_id = response.json()['id']
+    paused = until(client, job_id, 'paused')
+    assert paused['config']['profile_id'] == 'primary'
+    assert 'MOCK' not in json.dumps(paused)
+
+    resume_url = '/api/ai/jobs/' + job_id + '/resume'
+    for wrong in ({}, {**connection, 'profile_id': 'secondary'},
+                  {**connection, 'base_url': 'https://other.example/v1'}, {**connection, 'model': 'other'}):
+        rejected = client.post(resume_url, json=wrong, headers=headers)
+        assert rejected.status_code == 400
+        assert '模型配置' in rejected.json()['detail']
+    assert client.get('/api/ai/jobs/' + job_id).json()['status'] == 'paused'
+
+    monkeypatch.setattr('app.deliver.ai.compose_module_copies', fake)
+    assert client.post(resume_url, json={**connection, 'base_url': connection['base_url'] + '/'}, headers=headers).status_code == 200
+    until(client, job_id)
+
+
 def test_concurrent_whole_member_batches_pause_resume_and_checkpoint(api, context, monkeypatch):
     snapshot, ctx = context
     started, release = threading.Event(), threading.Event()

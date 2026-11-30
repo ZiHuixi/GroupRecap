@@ -119,6 +119,7 @@ WORD_DISCOVERY = obj(
     text=TEXT, freq=INTEGER, documentFreq=INTEGER, minPMI=NUMBER,
     leftEntropy=NUMBER, rightEntropy=NUMBER,
     leftAccessorVariety=INTEGER, rightAccessorVariety=INTEGER, appliedCount=INTEGER,
+    finalFrequency=INTEGER, displayText=TEXT,
 )
 WORD_DISCOVERY_SUMMARY = obj(discovered=INTEGER, applied=INTEGER, unapplied=INTEGER)
 
@@ -187,6 +188,7 @@ _SCHEMAS.update(
                         mean=NUMBER,
                         deviation=NUMBER,
                         total=INTEGER,
+                        samples=seq(TEXT),
                     )
                 ),
             ),
@@ -270,6 +272,7 @@ _SCHEMAS.update(
             facts=obj(
                 note=TEXT,
                 cohortPeople=INTEGER,
+                longMessageChars=INTEGER,
                 cutoffs=obj(EI=NUMBER, SN=NUMBER, TF=NUMBER, JP=NUMBER),
             ),
         ),
@@ -335,7 +338,7 @@ _SCHEMAS.update(
             obj(md5=TEXT, distinct=INTEGER, total=INTEGER, imageUrl=TEXT), facts=EMPTY
         ),
         "pack.spread/main": OutputSchema(
-            obj(a=PERSON, b=PERSON, hours=NUMBER, samplesHours=seq(NUMBER)), facts=obj(note=TEXT)
+            obj(a=PERSON, b=PERSON, hours=NUMBER, samplesHours=seq(NUMBER), stickerIds=seq(TEXT)), facts=obj(note=TEXT)
         ),
         "pack.spread/personal": OutputSchema(
             obj(spread=INTEGER, median=NUMBER, partner=PERSON, partnerTimes=INTEGER), facts=EMPTY
@@ -349,7 +352,7 @@ _SCHEMAS.update(
         ),
         "pack.space/main": OutputSchema(facts=obj(note=TEXT), detail=obj(label=TEXT, ok=BOOLEAN)),
         "meme.hot/main": OutputSchema(
-            obj(label=TEXT, **dict(MEME_CANDIDATE.fields)),
+            obj(label=TEXT, senderSamples=seq(obj(pid=PERSON, count=INTEGER)), **dict(MEME_CANDIDATE.fields)),
             facts=obj(note=TEXT, total=INTEGER),
         ),
         "meme.hot/personal": OutputSchema(obj(text=TEXT, candidates=INTEGER), facts=EMPTY),
@@ -774,6 +777,8 @@ HOUR_DETAILS = dict(images=INTEGER, expressions=INTEGER, people=INTEGER, members
 _extend_schema("time.hour/main", extra=HOUR_DETAILS)
 _extend_schema("time.hour/personal", extra=dict(hours=seq(obj(**HOUR_DETAILS), 24)))
 _extend_schema("meme.hot/personal", extra=dict(top=seq(obj(text=TEXT, count=INTEGER))))
+for _output in ("emoji.top/personal", "face.top/personal"):
+    _extend_schema(_output, extra=dict(top=seq(obj(label=TEXT, count=INTEGER))))
 _extend_schema("rec.longest/personal", extra=dict(text=TEXT, truncated=BOOLEAN))
 _SCHEMAS["life.newcomers/main"] = OutputSchema(obj(events=INTEGER, activePeople=INTEGER,
     silentPeople=INTEGER, messages=INTEGER, activeShare=NUMBER, knownPeople=INTEGER,
