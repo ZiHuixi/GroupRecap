@@ -18,7 +18,7 @@ import threading
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -27,7 +27,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import __version__
-from .api.system import RESERVED_PREFIXES, router as api_router
+from .api.system import RESERVED_PREFIXES, require_local_api, router as api_router
 from .api.analysis import router as analysis_router
 from .api.plans import router as plans_router
 from .api.ai_cost import router as ai_cost_router
@@ -83,7 +83,8 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
             await run_in_threadpool(history_tasks.close)
             await run_in_threadpool(runtime.close)
 
-    app = FastAPI(title="GroupRecap", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
+    app = FastAPI(title="GroupRecap", version=__version__, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan,
+                  dependencies=[Depends(require_local_api)])
     #: 本 app 自己的数据目录与数据库；接口层优先用它（见 api/system.py 的 _paths）
     app.state.paths = data_paths
     app.state.db = database

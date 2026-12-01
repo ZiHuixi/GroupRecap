@@ -1,46 +1,5 @@
 # -*- coding: utf-8 -*-
-"""桌面壳：起本地服务 -> 开一个**可见的控制台窗口** -> 在窗口里打印地址 -> 等窗口被关掉。
-
-为什么不是 pywebview / Electron：
-* pywebview 打包后 pythonnet 加载 .NET 运行时失败（RuntimeError: Failed to
-  resolve Python.Runtime.Loader.Initialize），且要多背 31.6 MiB；
-* Electron 直接 100 MiB 起步。
-
-使用系统默认浏览器的普通标签页。Chromium 的 --app 独立窗口曾遇到以下问题。
-
-1. 打包成 exe 后 Chrome 会以 0x80000003（STATUS_BREAKPOINT）在进 main 之前
-   死掉，唯一解是加 --no-sandbox（真实的安全降级）；
-2. 加了 --no-sandbox 之后 Chrome 会在窗口顶上挂一条「您使用的是不受支持的
-   命令行标记」黄色警告条，还得再补一个 --test-type 把它压掉；
-3. 不能复用用户默认 profile（会和已开着的浏览器抢单实例锁，--app 参数被
-   忽略），于是每个浏览器都得维护一份独立 profile，还要预置 Preferences
-   挡掉 Edge 的同步确认页（它会顶掉 --app 窗口，用户看到纯白空窗）；
-4. 系统默认浏览器不是 Chromium 系（Firefox 等）时整套逻辑直接失效。
-
-所以浏览器这一侧退回到「系统默认浏览器的普通标签页」，不认浏览器、不要
-profile、不要 --no-sandbox、不会有警告条。
-
-**生命周期改由控制台窗口负责**（2026-11-05，用户反馈「双击之后没反应」）：
-
-之前打包是 --windowed（没有控制台），退出只能靠页面心跳：页面每 10 秒敲一次
-/api/alive，连着 _SILENCE_SECONDS 秒没人敲门就认定页面已关。可真实机器上
-双击后浏览器确实被拉起来了，页面却一个心跳都没发，于是 180 秒后进程悄悄自杀
-—— 用户看到的现象就是「双击没反应」（服务起来了、窗口没出来、三分钟后连进程
-都没了）。
-
-现在的规矩简单到用户能一眼看懂：
-
-* 打包用 --console，双击会出一个黑色的控制台窗口；
-* 窗口里大字打印访问地址（浏览器没自动起来也能手敲）；
-* **关掉这个控制台窗口 = 退出程序**。Windows 关控制台会给进程发
-  CTRL_CLOSE_EVENT，这里用 SetConsoleCtrlHandler 接住它、置退出信号；回调
-  本身不立刻返回，而是最多等 _CLOSE_GRACE_SECONDS 秒让主循环把 uvicorn 收完
-  （不等的话系统在回调返回后几秒就强杀进程，实测退出码 0xC000013A，收尾没跑）。
-* 页面上的「退出程序」按钮（POST /api/shutdown）照旧有效，Ctrl+C 也照旧有效。
-
-心跳（/api/alive）从此只作诊断读数，不再参与退出判定 —— 这也是「180 秒自动
-退出」被删掉的原因。
-"""
+"""启动本地服务，在系统浏览器打开工作台。服务随退出指令、控制台关闭或服务线程结束而停止。"""
 
 from __future__ import annotations
 

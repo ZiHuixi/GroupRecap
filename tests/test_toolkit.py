@@ -36,7 +36,7 @@ def test_checker_reports_invalid_files(tmp_path):
 
 def test_scaffold_has_only_current_sources_and_fields():
     manifest = json.loads((theme.SEED / "manifest.json").read_text(encoding="utf8"))
-    assert "version" not in manifest and "formatVersion" not in manifest
+    assert manifest["version"] == "1.0.0" and "formatVersion" not in manifest
     assert all("::" in value for mod in manifest["modules"].values() for value in mod.get("inputs", {}).values())
 
 def test_theme_tool_rejects_bad_id():
@@ -50,7 +50,7 @@ def test_publish_copies_multiple_declared_asset_folders_and_excludes_private_not
     workshop = themes / "_workshop"
     shared = themes / "_shared"
     shared.mkdir(parents=True)
-    for name in ("util.js", "stage.js"):
+    for name in ("util.js", "stage.js", "reader.css"):
         shutil.copy2(ROOT / "templates/_shared" / name, shared / name)
     monkeypatch.setattr(theme, "THEMES", themes)
     monkeypatch.setattr(theme, "WORKSHOP", workshop)

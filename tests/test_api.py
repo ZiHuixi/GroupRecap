@@ -37,8 +37,7 @@ def test_old_routes_and_stores_are_absent(api):
     assert not (paths.root / "reports").exists()
     assert not (paths.root / "candidates").exists()
 
-def test_local_shutdown_origin_and_heartbeat(api):
-    assert api.client.get("/api/alive").json()["ok"]
+def test_local_shutdown_origin(api):
     lifecycle.reset()
     assert api.client.post("/api/shutdown", headers={"Origin":"https://example.com"}).status_code == 403
     assert not lifecycle.shutdown_requested()

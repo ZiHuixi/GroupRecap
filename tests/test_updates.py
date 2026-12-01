@@ -4,6 +4,9 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+import json
+from pathlib import Path
+
 from app import __version__
 from app.compose.manifest import LayoutError, normalize_manifest
 from app.infra import updates
@@ -70,10 +73,11 @@ def test_version_settings_uses_local_manifests_and_only_checks_on_request(tmp_pa
         info = client.get("/api/settings/version").json()
         assert info["version"] == __version__
         assert info["releasesPage"] == updates.RELEASES_PAGE
-        assert {row["id"]: row["version"] for row in info["templates"]} == {
-            "standard": "1.0.0", "emoji-pop": "1.0.0",
-        }
-        assert client.get("/api/templates/standard").json()["template"]["version"] == "1.0.0"
+        templates = Path(__file__).resolve().parents[1] / 'templates'
+        expected = {name: json.loads((templates / name / 'manifest.json').read_text('utf-8'))['version']
+                    for name in ('standard', 'emoji-pop')}
+        assert {row['id']: row['version'] for row in info['templates']} == expected
+        assert client.get('/api/templates/standard').json()['template']['version'] == expected['standard']
         assert client.post("/api/settings/check-update", headers={"Origin": "https://example.invalid"}).status_code == 403
         assert calls == []
         response = client.post("/api/settings/check-update")
@@ -81,9 +85,17 @@ def test_version_settings_uses_local_manifests_and_only_checks_on_request(tmp_pa
         assert calls == [True]
 
 
-def test_legacy_theme_can_omit_version_but_explicit_version_must_be_valid():
+def test_theme_version_is_required_and_must_be_valid():
     manifest = {"id": "old", "modules": {}}
-    assert "version" not in normalize_manifest(manifest)
+    with pytest.raises(LayoutError, match="version"):
+        normalize_manifest(manifest)
     assert normalize_manifest({**manifest, "version": "1.0.0-beta.1"})["version"] == "1.0.0-beta.1"
     with pytest.raises(LayoutError, match="version"):
         normalize_manifest({**manifest, "version": "1.0"})
+
+
+def test_report_api_requires_a_local_origin(tmp_path):
+    with TestClient(create_app(str(tmp_path))) as client:
+        assert client.get('/api/health', headers={'Origin':'https://example.invalid'}).status_code == 403
+        assert client.get('/api/health', headers={'Host':'example.invalid'}).status_code == 403
+        assert client.get('/api/health').status_code == 200

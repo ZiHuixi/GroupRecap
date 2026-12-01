@@ -60,12 +60,15 @@ def date_range(start, end, now=None):
     try:
         start = datetime.combine(date.fromisoformat(start), daytime(), TZ)
         end = datetime.combine(date.fromisoformat(end) + timedelta(days=1), daytime(), TZ)
-    except (ValueError, TypeError):
-        raise ValueError('请选择有效的起止日期') from None
-    cutoff = min(int(end.timestamp()) - 1, int(time.time() if now is None else now))
-    if start.timestamp() > cutoff or (end - start).days > 3660:
+        if (end - start).days > 3660:
+            raise ValueError
+        first = int(start.timestamp())
+        cutoff = min(int(end.timestamp()) - 1, int(time.time() if now is None else now))
+    except (OSError, OverflowError, ValueError, TypeError):
+        raise ValueError('请选择有效的起止日期，范围不能超过十年') from None
+    if first > cutoff:
         raise ValueError('日期范围无效或超过十年，请缩小范围')
-    return int(start.timestamp()), cutoff
+    return first, cutoff
 
 
 class History:

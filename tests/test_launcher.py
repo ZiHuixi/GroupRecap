@@ -1,18 +1,5 @@
 # -*- coding: utf-8 -*-
-"""桌面壳的行为约束：控制台窗口是开关键，页面里点退出是快车道。
-
-2026-11-05 用户实测「双击 exe 没反应」之后，生命周期从「页面心跳 + 180 秒宽限」
-改成了「可见控制台窗口」：打包带 --console，窗口里打印访问地址，关掉窗口即退出。
-
-这里钉住四件事：
-
-1. 地址会打印到控制台（浏览器没起来也能手敲）；
-2. 关控制台（CTRL_CLOSE_EVENT）-> 置退出信号 -> 主循环收工；
-3. 心跳**不再**参与退出判定（那条 180 秒自杀必须真的没了）；
-4. 服务线程死掉仍然要退出，Ctrl+C 仍然交给 KeyboardInterrupt。
-
-每一条都对应一次真实场景，所以用假时钟/假信号把判据钉死，不依赖真控制台。
-"""
+"""验证浏览器启动、控制台退出与后台服务收尾。"""
 
 from __future__ import annotations
 
@@ -21,16 +8,13 @@ import sys
 import pytest
 
 from app import launcher
-from app.infra import heartbeat
 from app.infra import lifecycle
 
 
 @pytest.fixture(autouse=True)
 def _clean_signals():
-    heartbeat.reset()
     lifecycle.reset()
     yield
-    heartbeat.reset()
     lifecycle.reset()
 
 
@@ -154,17 +138,10 @@ def test_wait_for_exit_returns_when_service_thread_dies(monkeypatch):
     assert "服务线程已结束" in logs.text
 
 
-def test_wait_for_exit_ignores_stale_heartbeat(monkeypatch):
-    """心跳停了**不再**导致退出 —— 180 秒自杀必须真的没了。
-
-    真实事故：浏览器被拉起来了、页面一个心跳都没发，旧逻辑 180 秒后把还活着
-    的服务悄悄杀掉，用户看到的就是「双击没反应」。
-    """
-
+def test_wait_for_exit_keeps_running_without_browser_activity(monkeypatch):
     calls = {"n": 0}
     now = [1000.0]
     monkeypatch.setattr(launcher.time, "monotonic", lambda: now[0])
-    monkeypatch.setattr(heartbeat, "last", lambda: 0.0)
     logs = _capture_logs()
 
     def _tick(_seconds):

@@ -15,7 +15,7 @@ import { API_BASE, ApiError, asList, asMap, readError } from './http'
 export interface TemplateInfo {
   id: string
   name: string
-  version?: string
+  version: string
   tagline?: string
   /** 默认版式一共几屏（只看结构，不看数据） */
   scenes?: number
@@ -47,12 +47,17 @@ function readStrings(raw: unknown): string[] {
   return out
 }
 
+export function requireTemplateVersion(id: string, version: unknown): string {
+  if (typeof version !== 'string' || !version.trim()) throw new ApiError(`模板 ${id} 缺少版本号`)
+  return version
+}
+
 function readFacade(x: Record<string, unknown>): TemplateInfo {
   const id = String(x.id ?? '')
   return {
     id,
     name: String(x.name ?? x.id ?? '未命名主题'),
-    version: typeof x.version === 'string' ? x.version : undefined,
+    version: requireTemplateVersion(id, x.version),
     tagline: String(x.tagline ?? ''),
     scenes: Number(x.scenes) || 0,
     modules: Number(x.modules) || 0,
