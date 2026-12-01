@@ -38,7 +38,10 @@ def demand(analysis, group_layout, personal_layout, options=None, *, unavailable
     shared = []
     references = Counter()
     for module in modules(group_layout):
-        count = max(1, min(100, int(module.get("options", {}).get("visibleCount", 6))))
+        display = module.get("options", {})
+        limit = int(display.get("visibleCount", 6))
+        minimum = display.get("minimumValue", 0)
+        primary_count = {"recap-stickers": 8, "stickers": 9}.get(module.get("module"), 6)
         sources = [(module.get("source"), module.get("payload"))]
         sources.extend((source, module.get("inputs", {}).get(alias))
                        for alias, source in module.get("inputSources", {}).items())
@@ -55,11 +58,13 @@ def demand(analysis, group_layout, personal_layout, options=None, *, unavailable
             if source not in IMAGE_SOURCES:
                 continue
             rows = payload.get("rows") or payload.get("bins") or []
-            keys = [resource_key(row, source) for row in rows if not row.get("state")]
+            keys = [resource_key(row, source) for row in rows if not row.get("state")
+                    and (not minimum or isinstance(row.get("value"), (int, float)) and row["value"] >= minimum)]
             keys = [key for key in dict.fromkeys(keys) if key and key not in unavailable]
-            group.extend(keys[:min(count, 6)])
-            additional_group.extend(keys[6:count])
-            for key in keys[:count]:
+            shown = keys[:limit] if limit > 0 else keys
+            group.extend(shown[:primary_count])
+            additional_group.extend(shown[primary_count:])
+            for key in shown:
                 references[key] += 1
     personal_enabled = any(
         module.get("source") == "pack.top::personal"

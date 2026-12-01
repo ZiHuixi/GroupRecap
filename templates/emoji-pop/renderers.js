@@ -1385,41 +1385,41 @@
     add(plot, chartHead, chart);
 
     const footRow = el('div', 'hours-foot-row');
-    storyAppendStats(footRow, inputs, ['weekday', 'early', 'night']);
+    storyAppendStats(footRow, inputs, ['weekday', 'early', 'night'], instance.options);
     add(footRow, el('span', 'hours-foot-tip', '全天峰值 ' + number.format(peak) + ' 条'));
 
     add(panel, topGrid, periodGrid, plot, footRow);
     add(box, masthead, panel);
   }
 
-  function storyAppendStats(parent, inputs, keys) {
+  function storyAppendStats(parent, inputs, keys, options) {
     const labels = { weekday: '星期分布', early: '清晨活跃', night: '深夜活跃' };
     const choices = keys.filter(key => stories.rows(inputs[key]).length);
     if (!choices.length) return;
     add(parent, button('看星期与早晚发言', () => {
       const view = el('div');
-      stories.tabs(view, choices.map(key => [labels[key], target => stories.list(target, stories.rows(inputs[key]), inputs[key])]));
+      stories.tabs(view, choices.map(key => [labels[key], target => stories.list(target, stories.rows(key === 'weekday' ? inputs[key] : stories.limitList(inputs[key], options)), inputs[key], 7, true)]));
       stories.detail('群聊作息', view);
     }, 'story-footnote'));
   }
 
   function ranking(box, instance) {
     const input = instance.payload;
-    const people = stories.rows(input).slice(0, 7);
+    const pool = stories.rows(stories.limitList(input, instance.options));
 
     const masthead = el('header', 'poster-header pop-masthead ranking-masthead');
     const topbar = stories.headerRail('发言排行');
     const titleRow = el('div', 'pop-masthead-title');
     add(titleRow, el('h2', '', instance.options.title));
     add(masthead, topbar, titleRow);
-    if (!people.length) {
+    if (!pool.length) {
       add(box, masthead);
       return stories.empty(box);
     }
 
     const podium = el('ol', 'podium');
     podium.setAttribute('aria-label', '发言排行前三条');
-    const leaders = people.slice(0, 3);
+    const leaders = pool.slice(0, 3);
     if (leaders.map(row => row.rank).join(',') === '1,2,3') podium.classList.add('podium-classic');
     leaders.forEach(row => {
       const card = el('li', 'podium-card');
@@ -1443,22 +1443,82 @@
     add(stageTop, emoji('trophy', 'podium-trophy'), cue);
     add(stageArt, stageTop, podium);
 
-    const more = el('ol', 'ranking-list');
-    more.setAttribute('aria-label', '领奖台后的发言排行');
-    people.slice(3).forEach(row => {
-      const line = el('li', 'ranking-row');
-      add(line, el('span', 'ranking-number', String(row.rank).padStart(2, '0')),
+    function rankingRow(row) {
+      return add(el('li', 'ranking-row'), el('span', 'ranking-number', String(row.rank).padStart(2, '0')),
         stories.named(row.key, row.name || '群友'), el('strong', '', stories.display(row, input.unit)));
-      add(more, line);
+    }
+
+    const list = el('ol', 'ranking-list');
+    list.setAttribute('aria-label', '领奖台后的发言排行');
+    const body = el('div', 'ranking-body');
+    const footer = el('div', 'rank-ending rank-ending-paged');
+    const readingLine = el('p', 'rank-total-line');
+    const controls = el('div', 'story-batch');
+    const status = el('span', 'story-batch-number');
+    status.setAttribute('aria-live', 'polite');
+    const isFlat = window.QQ_STAGE.layout?.viewport === 'flat';
+    let firstCount = isFlat ? pool.length : leaders.length;
+    let laterCount = 1;
+    let index = 0;
+    let pages;
+    add(controls, status, button('换一批', () => {
+      index = (index + 1) % pages;
+      paint();
+      fitRows();
+    }));
+    add(footer, readingLine, controls);
+
+    const probe = el('ol', 'ranking-list ranking-probe');
+    probe.setAttribute('aria-hidden', 'true');
+    probe.inert = true;
+    add(probe, rankingRow(pool[3] || pool[0]));
+    add(body, stageArt, list, probe);
+    add(box, masthead, body, footer);
+    paint();
+    if (isFlat) return;
+
+    function paint() {
+      pages = 1 + Math.ceil((pool.length - firstCount) / laterCount);
+      const start = index ? firstCount + (index - 1) * laterCount : 0;
+      const end = Math.min(start + (index ? laterCount : firstCount), pool.length);
+      const shown = pool.slice(start, end);
+      stageArt.hidden = index > 0;
+      const entries = index ? shown : shown.slice(leaders.length);
+      clear(list);
+      entries.forEach(row => add(list, rankingRow(row)));
+      list.hidden = !entries.length;
+      controls.hidden = pages <= 1;
+      status.textContent = `${index + 1} / ${pages}`;
+      if (index) readingLine.textContent = `第 ${start + 1}–${end} 位 · 按发言量排序`;
+      else if (shown.every(row => Number.isFinite(row.value))) {
+        const combined = shown.reduce((sum, row) => sum + row.value, 0);
+        readingLine.textContent = `前 ${shown.length} 位合计发言 ${number.format(combined)} 条`;
+      } else readingLine.textContent = '按报告期发言量排序';
+    }
+
+    function fitRows() {
+      if (!body.clientHeight) return;
+      const rowHeight = probe.firstElementChild.getBoundingClientRect().height;
+      if (!rowHeight) return;
+      const insets = probe.offsetHeight - probe.firstElementChild.offsetHeight;
+      const gap = parseFloat(getComputedStyle(body).rowGap) || 0;
+      const capacity = Math.max(1, Math.floor((body.clientHeight - insets) / (rowHeight + 1)));
+      const first = stageArt.hidden ? firstCount : Math.min(pool.length, leaders.length +
+        Math.max(0, Math.floor((body.clientHeight - stageArt.offsetHeight - gap - insets) / (rowHeight + 1))));
+      if (capacity === laterCount && first === firstCount) return;
+      const anchor = index ? firstCount + (index - 1) * laterCount : 0;
+      firstCount = first;
+      laterCount = capacity;
+      if (index) index = 1 + Math.floor((anchor - firstCount) / laterCount);
+      paint();
+    }
+
+    const observer = new ResizeObserver(() => {
+      if (!body.isConnected) observer.disconnect();
+      else fitRows();
     });
-
-    const footer = el('div', 'rank-ending');
-    const allCounts = people.every(row => Number.isFinite(row.value));
-    const combined = people.reduce((sum, row) => sum + (Number(row.value) || 0), 0);
-    const tally = allCounts ? '前 ' + people.length + ' 位合计发言 ' + number.format(combined) + ' 条' : '按报告期发言量排序';
-    add(footer, el('p', 'rank-total-line', tally), emoji('exploding-head', 'rank-edge-emoji'));
-
-    add(box, masthead, stageArt, more.children.length ? more : null, footer);
+    observer.observe(body);
+    observer.observe(probe);
   }
 
   function quip(text) {
@@ -1466,7 +1526,7 @@
   }
 
   function pairs(box, instance) {
-    const rows = stories.rows(instance.payload);
+    const rows = stories.rows(stories.limitList(instance.payload, instance.options));
     const masthead = el('header', 'poster-header pop-masthead pairs-masthead');
     const topbar = stories.headerRail('@ 与回复 · 双向合计');
     const titleRow = el('div', 'pop-masthead-title');
@@ -1574,7 +1634,8 @@
     const story = slot.firstElementChild;
     const fits = () => story.offsetTop + story.offsetHeight <= slot.clientHeight + 1;
     scene.toggleAttribute('data-short-reading', scene.clientHeight <= 730);
-    scene.toggleAttribute('data-low-reading', scene.clientHeight < scene.clientWidth * 1.48);
+    // Spacing is measured in container widths, so a wider phone needs more height.
+    scene.toggleAttribute('data-low-reading', scene.clientHeight < scene.clientWidth * 1.6);
     if (reset) delete scene.dataset.storyDensity;
     if (!fits()) scene.dataset.storyDensity = 'compact';
     stories.fitBatches(slot, fits, reset);

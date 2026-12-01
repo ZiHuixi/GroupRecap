@@ -231,6 +231,16 @@
         "night": "time.night::main"
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 15,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -265,9 +275,19 @@
       ],
       "dataControls": [],
       "data": {
-        "limit": 7
+        "limit": 5000
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 21,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -303,9 +323,19 @@
       ],
       "dataControls": [],
       "data": {
-        "limit": 18
+        "limit": 5000
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 18,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -331,7 +361,17 @@
         }
       },
       "options": {
-        "visibleCount": {"type": "number", "label": "榜单图片数", "default": 50, "min": 1, "max": 50},
+        "minimumValue": {
+          "type": "number",
+          "label": "入选至少出现或发生几次",
+          "default": 1,
+          "min": 0,
+          "max": 1000000,
+          "step": 1,
+          "section": "content",
+          "hint": "按每条结果的统计次数筛选；0 表示不限。"
+        },
+        "visibleCount": {"type": "number", "label": "贴纸展示数量（0 为全部）", "default": 27, "min": 0, "max": 5000},
         "title": {
           "type": "text",
           "label": "标题",
@@ -366,6 +406,16 @@
         }
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 72,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -388,9 +438,19 @@
       "renderer": "long-memes",
       "accepts": ["meme.hot::main", "meme.stats::main"],
       "data": {
-        "limit": 100
+        "limit": 5000
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -416,6 +476,26 @@
         }
       },
       "options": {
+        "minimumValue": {
+          "type": "number",
+          "label": "入选至少出现或发生几次",
+          "default": 1,
+          "min": 0,
+          "max": 1000000,
+          "step": 1,
+          "section": "content",
+          "hint": "按每条结果的统计次数筛选；0 表示不限。"
+        },
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -452,6 +532,26 @@
         }
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
+        "minimumNames": {
+          "type": "number",
+          "label": "入选至少几个名字",
+          "default": 3,
+          "min": 1,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "只展示记录中的名字数量达到该值的成员。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -480,6 +580,16 @@
         }
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -514,6 +624,16 @@
         }
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 18,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -550,6 +670,26 @@
         }
       },
       "options": {
+        "minimumValue": {
+          "type": "number",
+          "label": "入选至少出现或发生几次",
+          "default": 1,
+          "min": 0,
+          "max": 1000000,
+          "step": 1,
+          "section": "content",
+          "hint": "按每条结果的统计次数筛选；0 表示不限。"
+        },
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -628,6 +768,25 @@
         }
       },
       "options": {
+        "minimumPersonalValue": {
+          "type": "number",
+          "label": "群友常用最少使用次数",
+          "default": 5,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content"
+        },
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 27,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -663,6 +822,16 @@
         }
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 9,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -694,6 +863,16 @@
         }
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 36,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -722,6 +901,16 @@
         }
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 18,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -751,6 +940,26 @@
         }
       },
       "options": {
+        "minimumValue": {
+          "type": "number",
+          "label": "入选至少出现或发生几次",
+          "default": 1,
+          "min": 0,
+          "max": 1000000,
+          "step": 1,
+          "section": "content",
+          "hint": "按每条结果的统计次数筛选；0 表示不限。"
+        },
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 18,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -779,6 +988,26 @@
         }
       },
       "options": {
+        "minimumValue": {
+          "type": "number",
+          "label": "入选至少出现或发生几次",
+          "default": 1,
+          "min": 0,
+          "max": 1000000,
+          "step": 1,
+          "section": "content",
+          "hint": "按每条结果的统计次数筛选；0 表示不限。"
+        },
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 24,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -817,6 +1046,16 @@
         }
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 18,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -858,6 +1097,16 @@
         }
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -886,6 +1135,16 @@
         }
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -911,8 +1170,7 @@
           "collection": "qq-faces",
           "idField": "faceId",
           "source": "face.top::main",
-          "input": "faces",
-          "limit": 5
+          "input": "faces"
         }
       ],
       "name": "小表情，也很忙",
@@ -932,6 +1190,26 @@
         }
       },
       "options": {
+        "minimumValue": {
+          "type": "number",
+          "label": "入选至少出现或发生几次",
+          "default": 1,
+          "min": 0,
+          "max": 1000000,
+          "step": 1,
+          "section": "content",
+          "hint": "按每条结果的统计次数筛选；0 表示不限。"
+        },
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 18,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -969,6 +1247,16 @@
         }
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 9,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -1003,6 +1291,16 @@
         }
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 9,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -1031,6 +1329,25 @@
         }
       },
       "options": {
+        "minimumForwardValue": {
+          "type": "number",
+          "label": "上榜最少转发份数",
+          "default": 5,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content"
+        },
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 15,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",

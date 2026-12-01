@@ -97,7 +97,7 @@
     wrapped(ctx,who.name,72,579,936,43,55,2);rule(ctx,674);
     var size=170;while(size>65){font(ctx,size,500);if(ctx.measureText(value(count)).width<=780)break;size-=5;}single(ctx,value(count),62,850,850,size,ink,500);single(ctx,'条消息',76,900,700,25,muted);rank(count,735,900,273);rule(ctx,939);
     [[days,'天发言'],[chars,'字正文'],[repeat,'次接着复读']].forEach(function(r,i){var x=72+i*324;single(ctx,value(r[0]),x,1013,286,50,ink,500);single(ctx,r[1],x,1056,286,20,muted);rank(r[0],x,1093,286);});rule(ctx,1127);
-    var word=habit&&habit.wordDetails&&habit.wordDetails[0];if(word){single(ctx,'常挂在嘴边',72,1186,240,19,muted);single(ctx,word.word,335,1190,pictures.length?350:673,38,blue,500);}else single(ctx,'这一段群聊，留下了这些记录。',72,1190,pictures.length?610:936,27,muted);
+    var words=habit&&habit.wordDetails||[];if(words.length){var width=pictures.length?350:673;single(ctx,'常挂在嘴边',72,1186,240,19,muted);font(ctx,38,500);var phrase=U.fitPhrases(words.map(function(w){return w.word;}).filter(Boolean),width,function(value){return ctx.measureText(value).width;});single(ctx,phrase,335,1190,width,38,blue,500);}else single(ctx,'这一段群聊，留下了这些记录。',72,1190,pictures.length?610:936,27,muted);
     single(ctx,'常接上话的几位',72,1281,612,19,muted);others.forEach(function(p,i){var x=111+(i%3)*202,y=1347+Math.floor(i/3)*104;face(ctx,all[1][i],p.name,x,y,28);single(ctx,p.name,x-39,y+58,180,16,ink);});
     if(!others.length)single(ctx,'这段时间暂无可展示的互动记录。',72,1374,612,26,ink);
     if(all[2][0])contain(ctx,all[2][0],740,1174,112,112);if(all[2][1])contain(ctx,all[2][1],886,1174,112,112);
@@ -113,13 +113,22 @@
   }
   function open(data,stage,pid,opener){
     if(pid&&((data.privacy||{}).hide||[]).includes('personal_entry'))return;
-    destroy();var token=serial,url=U.groupReportUrl(),d=E('dialog','rc-dialog rc-poster-dialog'),head=E('div','rc-dialog-head'),close=E('button','rc-button','关闭'),main=E('div','rc-poster-body'),frame=E('div','rc-poster-frame'),img=E('img','rc-poster-preview'),controls=E('div','rc-poster-controls'),status=E('p','rc-poster-status','正在生成海报…'),save=E('a','rc-poster-save','保存 PNG 海报');
+    destroy();var token=serial,url=U.groupReportUrl(),d=E('dialog','rc-dialog rc-poster-dialog'),head=E('div','rc-dialog-head'),close=E('button','rc-button','关闭'),main=E('div','rc-poster-body'),frame=E('div','rc-poster-frame'),zoom=E('button','rc-poster-zoom'),img=E('img','rc-poster-preview'),controls=E('div','rc-poster-controls'),status=E('p','rc-poster-status','正在生成海报…'),save=E('a','rc-poster-save','保存 PNG 海报');
     d.dataset.poster='dialog';img.dataset.poster='preview';save.dataset.poster='save';
     d.setAttribute('aria-label',pid?'分享个人海报':'分享数据海报');close.type='button';close.onclick=function(){d.close();};A(head,E('h2','',pid?'分享个人海报':'分享数据海报'),close);
-    img.alt=pid?'个人群聊海报':'群聊数据总览海报';img.hidden=true;status.setAttribute('role','status');save.setAttribute('aria-disabled','true');A(frame,img);A(controls,status);
-    if(url){var address=E('p','rc-poster-address',url);address.setAttribute('aria-label','二维码链接');A(controls,E('p','rc-poster-link-label','二维码指向群聊报告'),address);}
-    A(controls,save,E('p','rc-poster-hint','1080 × 1620 · PNG\n也可以长按海报保存图片。'));A(main,frame,controls);A(d,head,main);document.body.appendChild(d);active={dialog:d,url:null};d.addEventListener('close',function(){if(active&&active.dialog===d){destroy();if(opener?.isConnected)opener.focus({preventScroll:true});}});d.addEventListener('click',function(e){if(e.target===d)d.close();});d.showModal();
-    prepareAvatars(data).then(function(){return pid?paintPerson(data,stage,url,pid):paint(data,stage,url);}).then(function(canvas){return new Promise(function(resolve,reject){canvas.toBlob(function(blob){if(blob)resolve(blob);else reject(new Error('图片生成失败，请重试。'));},'image/png');});}).then(function(blob){if(token!==serial||!active)return;var objectUrl=URL.createObjectURL(blob);active.url=objectUrl;img.src=objectUrl;img.hidden=false;save.href=objectUrl;var who=pid&&(data.roster||[]).find(function(p){return p.pid===pid;});save.download=(text(who?who.name:(data.group||{}).name)||'群聊').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,80)+'-Recap.png';save.removeAttribute('aria-disabled');status.textContent='海报已生成。';}).catch(function(error){if(token!==serial||!active)return;status.textContent=error.message||'海报生成失败，请关闭后重试。';});
+    img.alt=pid?'个人群聊海报':'群聊数据总览海报';
+    zoom.type='button';zoom.hidden=true;zoom.setAttribute('aria-label','放大海报');
+    function setExpanded(expanded){
+      d.toggleAttribute('data-poster-expanded',expanded);
+      zoom.setAttribute('aria-label',expanded?'恢复海报预览':'放大海报');
+      d.scrollTop=0;
+    }
+    zoom.onclick=function(){setExpanded(!d.hasAttribute('data-poster-expanded'));};
+    d.addEventListener('cancel',function(event){if(d.hasAttribute('data-poster-expanded')){event.preventDefault();setExpanded(false);}});
+    status.setAttribute('role','status');save.setAttribute('aria-disabled','true');A(zoom,img);A(frame,zoom);
+    var actions=E('div');actions.hidden=true;
+    A(actions,save,E('p','rc-poster-hint','海报可点击放大'));A(controls,status,actions);A(main,frame,controls);A(d,head,main);document.body.appendChild(d);active={dialog:d,url:null};d.addEventListener('close',function(){if(active&&active.dialog===d){destroy();if(opener?.isConnected)opener.focus({preventScroll:true});}});d.addEventListener('click',function(e){if(e.target===d)d.close();});d.showModal();
+    prepareAvatars(data).then(function(){return pid?paintPerson(data,stage,url,pid):paint(data,stage,url);}).then(function(canvas){return new Promise(function(resolve,reject){canvas.toBlob(function(blob){if(blob)resolve(blob);else reject(new Error('图片生成失败，请重试。'));},'image/png');});}).then(function(blob){if(token!==serial||!active)return;var objectUrl=URL.createObjectURL(blob);active.url=objectUrl;img.src=objectUrl;zoom.hidden=false;save.href=objectUrl;var who=pid&&(data.roster||[]).find(function(p){return p.pid===pid;});save.download=(text(who?who.name:(data.group||{}).name)||'群聊').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,80)+'-Recap.png';save.removeAttribute('aria-disabled');status.remove();actions.hidden=false;}).catch(function(error){if(token!==serial||!active)return;status.textContent=error.message||'海报生成失败，请关闭后重试。';});
   }
   window.QQ_RECAP_POSTER={open:open,destroy:destroy};
 })();

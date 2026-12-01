@@ -235,7 +235,7 @@
   }
 
   function batch(box, items, size, paint, {
-    balanceLast = false, wall = el('div', 'story-wall'), onPage, minSize = Math.min(size, 2), minLastSize = 1, controlsHost = box
+    balanceLast = false, wall = el('div', 'story-wall'), onPage, minSize = Math.min(size, 2), minLastSize = 1, controlsHost = box, paintPage, fitsWithin
   } = {}) {
     if (!items.length) return empty(box);
     let pages;
@@ -248,9 +248,11 @@
       clear(wall);
       const [start, end] = pages[page];
       const visible = items.slice(start, end);
-      visible.forEach((row, i) => add(wall, paint(row, start + i, i)));
+      if (paintPage) paintPage(wall, visible, {index: page, size: pageSize});
+      else visible.forEach((row, i) => add(wall, paint(row, start + i, i)));
       count.textContent = (page + 1) + ' / ' + pages.length;
       control.hidden = pages.length === 1;
+      if (control.firstChild) count.setAttribute('aria-live', 'polite');
       onPage?.(visible);
     }
     function paginate(perPage) {
@@ -296,11 +298,12 @@
           delete wall.dataset.batchDensity;
           paginate(size);
         }
-        if (fits()) return;
+        const fitsBatch = fitsWithin ? () => fitsWithin(wall) : fits;
+        if (fitsBatch()) return;
         wall.dataset.batchDensity = 'compact';
         for (let perPage = Math.min(pageSize, items.length); perPage >= minSize; perPage--) {
           paginate(perPage);
-          if (fits()) break;
+          if (fitsBatch()) break;
         }
       });
     }
@@ -363,7 +366,7 @@
   }
 
   function stickers(box, p, input, data, kind, source, context) {
-    const items = rows(p).slice(0, context?.visibleCount ?? 50);
+    const items = window.QQ_UTIL.limitItems(window.QQ_UTIL.qualifiedItems(rows(p), context?.minimumValue), context?.visibleCount ?? 27);
     if (!items.length) return empty(box);
     const wall = el('div', 'sticker-wall');
     const top = items[0];
@@ -404,7 +407,7 @@
   function cloud(box, p, input, data) {
     box.dataset.verifyRequired = 'word-blackboard word-evidence';
     function words(target, payload) {
-      const values = rows(payload).slice(0, 24);
+      const values = rows(payload);
       if (!values.length) return empty(target);
       const cloud = el('div', 'word-blackboard');
       const tokens = el('div', 'word-tokens');
@@ -958,6 +961,7 @@
 
   function map(box, p, input, data) {
     const values = rows(p);
+    let pageIndex = 0;
     const maps = p.behaviorMaps || [];
     if (!maps.length) return list(box, values, p);
     const axisNames = {EI: '互动', SN: '长文', TF: '图与表情', JP: '活跃日'};
@@ -983,42 +987,55 @@
       }
       add(field, guides);
 
-      const clusters = [];
-      for (const point of item.points || []) {
-        const r = values.find(row => String(row.key) === String(point.key));
-        if (!r) continue;
-        const person = { row: r, key: point.key, name: r.name || contextName(data, point.key) };
-        const nearby = clusters.find(({ x, y }) => Math.hypot(point.x - x, point.y - y) < .13);
-        if (nearby) nearby.people.push(person);
-        else clusters.push({ x: point.x, y: point.y, people: [person] });
+      const members = new Map(values.map(row => [String(row.key), row]));
+      const points = (item.points || []).filter(point => members.has(String(point.key)));
+      const size = 12;
+      const pages = Math.max(1, Math.ceil(points.length / size));
+      const status = el('span', 'story-batch-number');
+      status.setAttribute('aria-live', 'polite');
+      function paint() {
+        field.querySelectorAll('.behavior-dot').forEach(dot => dot.remove());
+        readerName.hidden = true;
+        reading.textContent = '点头像看这位群友的读数';
+        const index = pageIndex % pages;
+        status.textContent = (index + 1) + ' / ' + pages;
+        const clusters = [];
+        for (const point of points.slice(index * size, (index + 1) * size)) {
+          const r = members.get(String(point.key));
+          const person = { row: r, key: point.key, name: r.name || contextName(data, point.key) };
+          const nearby = clusters.find(({ x, y }) => Math.hypot(point.x - x, point.y - y) < .13);
+          if (nearby) nearby.people.push(person);
+          else clusters.push({ x: point.x, y: point.y, people: [person] });
+        }
+        clusters.forEach(({ x, y, people }) => {
+          const select = person => {
+            field.querySelectorAll('.behavior-dot').forEach(button => button.setAttribute('aria-pressed', String(button === dot)));
+            readerName.hidden = false;
+            readerName.textContent = person.name;
+            readerName.title = person.name;
+            reading.textContent = item.xLabel + ' ' + percent(person.row.axes?.[item.xAxis])
+              + ' · ' + item.yLabel + ' ' + percent(person.row.axes?.[item.yAxis]);
+            window.QQ_POP_MOTION.refresh(readout);
+          };
+          const dot = button('', () => {
+            if (people.length === 1) return select(people[0]);
+            const choices = el('div', 'map-cluster-choices');
+            people.forEach(person => add(choices, button(person.name, () => {
+              select(person);
+              choices.closest('dialog')?.close();
+            })));
+            detail('这一带的群友', choices);
+          }, 'behavior-dot');
+          dot.setAttribute('aria-label', people.map(person => person.name).join('、'));
+          dot.setAttribute('aria-pressed', 'false');
+          add(dot, portrait(people[0].key, people[0].name),
+            people.length > 1 ? el('small', 'map-cluster-count', '+' + (people.length - 1)) : null);
+          dot.style.left = xPosition(x) + '%';
+          dot.style.top = yPosition(y) + '%';
+          add(field, dot);
+        });
       }
-      clusters.forEach(({ x, y, people }) => {
-        const select = person => {
-          field.querySelectorAll('.behavior-dot').forEach(button => button.setAttribute('aria-pressed', String(button === dot)));
-          readerName.hidden = false;
-          readerName.textContent = person.name;
-          readerName.title = person.name;
-          reading.textContent = item.xLabel + ' ' + percent(person.row.axes?.[item.xAxis])
-            + ' · ' + item.yLabel + ' ' + percent(person.row.axes?.[item.yAxis]);
-          window.QQ_POP_MOTION.refresh(readout);
-        };
-        const dot = button('', () => {
-          if (people.length === 1) return select(people[0]);
-          const choices = el('div', 'map-cluster-choices');
-          people.forEach(person => add(choices, button(person.name, () => {
-            select(person);
-            choices.closest('dialog')?.close();
-          })));
-          detail('这一带的群友', choices);
-        }, 'behavior-dot');
-        dot.setAttribute('aria-label', people.map(person => person.name).join('、'));
-        dot.setAttribute('aria-pressed', 'false');
-        add(dot, portrait(people[0].key, people[0].name),
-          people.length > 1 ? el('small', 'map-cluster-count', '+' + (people.length - 1)) : null);
-        dot.style.left = xPosition(x) + '%';
-        dot.style.top = yPosition(y) + '%';
-        add(field, dot);
-      });
+      paint();
       const controls = el('div', 'map-readout');
       add(readout, readerName, reading);
       const horizontal = posterCounter('speech', '横轴', item.xLabel);
@@ -1033,7 +1050,16 @@
         detail('地图图例', behaviorLegend(p.longMessageChars), { opener: event.currentTarget });
       }, 'map-type-help');
       legend.setAttribute('aria-haspopup', 'dialog');
-      add(target, controls, field, readout, legend);
+      if (pages > 1) {
+        const nav = el('div', 'map-navigation');
+        const next = button('换一批', () => {
+          pageIndex = (pageIndex + 1) % pages;
+          paint();
+          window.QQ_POP_MOTION.refresh(field);
+        }, 'map-type-help');
+        add(nav, legend, status, next);
+        add(target, controls, field, readout, nav);
+      } else add(target, controls, field, readout, legend);
     }]));
   }
 
@@ -1087,8 +1113,8 @@
       context?.personalResult?.select([source, '常用 ' + title, '使用次数']);
       labels.forEach(label => label.setAttribute('aria-pressed', String(label === control)));
     }
-    for (const [title, payload, metric] of panels) {
-      const grid = el('div', 'face-keys');
+    const groups = panels.map(([title, payload, metric]) => {
+      const entries = rows(payload);
       const head = el('h3', 'story-subhead');
       const control = context?.personalResult && button(title, () => focusMetric(metric, title, control), 'face-metric');
       if (control) {
@@ -1096,23 +1122,34 @@
         labels.push(control);
       }
       add(head, control || title);
-      add(box, head);
-      rows(payload).slice(0, 5).forEach(r => {
-        const key = el('div', 'face-key');
-        const value = label(r);
-        const url = title === 'QQ 表情' && window.REPORT_SHARED_ASSETS.image('qq-faces', r.faceId || value);
-        if (url) {
-          const image = el('img');
-          image.src = url;
-          image.alt = value;
-          add(key, image);
-        } else if (title === 'Unicode Emoji' && unicodeArt[value]) add(key, icon(unicodeArt[value], 'unicode-picture'));
-        else add(key, el('span', '', value));
-        add(key, el('small', '', display(r, payload.unit)));
-        add(grid, key);
-      });
-      add(box, grid);
-    }
+      return {entries, title, head, unit: payload.unit};
+    });
+    const makeKey = (r, title, unit) => {
+      const key = el('div', 'face-key');
+      const value = label(r);
+      const url = title === 'QQ 表情' && window.REPORT_SHARED_ASSETS.image('qq-faces', r.faceId || value);
+      if (url) {
+        const image = el('img');
+        image.src = url;
+        image.alt = value;
+        add(key, image);
+      } else if (title === 'Unicode Emoji' && unicodeArt[value]) add(key, icon(unicodeArt[value], 'unicode-picture'));
+      else add(key, el('span', '', value));
+      add(key, el('small', '', display(r, unit)));
+      return key;
+    };
+    const total = Math.max(0, ...groups.map(group => group.entries.length));
+    batch(box, Array.from({length: total}, (_, i) => i), 5, null, {
+      wall: el('div', 'face-batches'), minSize: 2,
+      paintPage: (wall, _visible, {index, size}) => {
+        for (const {entries, title, head, unit} of groups) {
+          const start = Math.min(index, Math.ceil(entries.length / size) - 1) * size;
+          const grid = el('div', 'face-keys');
+          entries.slice(start, start + size).forEach(row => add(grid, makeKey(row, title, unit)));
+          add(wall, head, grid);
+        }
+      }
+    });
     if (panels.length && labels.length) focusMetric(panels[0][2], panels[0][0], labels[0]);
   }
 
@@ -1136,18 +1173,20 @@
       const board = el('div', 'talk-desk');
       const sides = [['发出引用', p], ['收到引用', input.received]];
       for (const [name, payload] of sides) {
-        if (!rows(payload).length) continue;
+        const entries = rows(payload);
+        if (!entries.length) continue;
         const side = el('section', 'talk-channel');
+        side.classList.toggle('talk-channel-sparse', entries.length < 3);
         const strip = el('div', 'talk-channel-head');
         add(strip, el('h3', '', name), icon(name === '发出引用' ? 'microphone' : 'eyes'));
         add(side, strip);
-        const top = rows(payload)[0];
+        const top = entries[0];
         add(side, posterCounter(name === '发出引用' ? 'speech' : 'handshake', '最高记录', display(top, payload.unit)));
-        batch(side, rows(payload).slice(0, 6), 6, item => {
+        batch(side, entries, 6, item => {
           const line = el('div', 'talk-voice');
           add(line, named(item.key, label(item)), el('span', '', display(item, payload.unit)));
           return line;
-        }, {wall: el('div', 'talk-roster'), minSize: 1});
+        }, {wall: el('div', 'talk-roster'), minSize: 2, fitsWithin: wall => wall.scrollHeight <= wall.clientHeight + 1});
         add(board, side);
       }
       add(target, board);
@@ -2260,8 +2299,12 @@
   }
 
   function longreads(box, p, input, data, kind, source, context) {
-    const entries = rows(p);
-    const distinct = entries.filter((r, i) => entries.findIndex(item => item.pid === r.pid) === i).slice(0, 3);
+    const seen = new Set();
+    const distinct = window.QQ_UTIL.limitItems(rows(p).filter(row => {
+      if (seen.has(row.pid)) return false;
+      seen.add(row.pid);
+      return true;
+    }), context.displayLimit);
     tabs(box, [['长消息选集', target => {
       if (!distinct.length) return empty(target);
       const stack = el('div', 'letter-stack');
@@ -2311,7 +2354,7 @@
       add(head, icon('disk'), el('h3', '', '转发次数排行'));
       add(details, head);
       const vouchers = el('div', 'story-list dispatch-vouchers');
-      senders.slice(0, 8).forEach(row => {
+      batch(details, senders, 8, row => {
         const slip = button('', () => {
           const detailBody = el('div');
           facts(detailBody, [['合并转发', display(row, input.people?.unit)],
@@ -2329,9 +2372,8 @@
           add(track, fill);
           add(slip, track, el('small', 'dispatch-voucher-share', share.toFixed(1) + '%'));
         }
-        add(vouchers, slip);
-      });
-      add(details, vouchers);
+        return slip;
+      }, {wall: vouchers, minSize: 2});
       add(box, details);
     }
   }
@@ -2382,17 +2424,46 @@
     'details-language': summaries, 'details-social': summaries, 'details-media': summaries, ending
   };
 
+  // Limit only the lists being browsed. Keep aggregate counts, calendars and axis scales intact.
+  const limitedInputs = {
+    cloud: ['dedup'], repeat: ['start', 'follow'], inventory: ['sent', 'density'],
+    actions: ['sent', 'received'], habits: ['punct'], memes: ['personal'], newcomers: ['people'],
+    replies: ['received', 'graph', 'mentions'], lengths: ['short', 'long'],
+    shared: ['inventory', 'sent'], links: ['cards', 'types'], faces: ['faces', 'emoji'], forward: ['people'], longreads: ['flood']
+  };
+  function limitList(payload, options, kind) {
+    if (!payload) return payload;
+    const next = { ...payload };
+    for (const field of ['rows', 'words', 'pairs', 'edges', 'records', 'candidates']) {
+      if (!Array.isArray(payload[field])) continue;
+      let items = payload[field].filter(valid);
+      if (kind === 'names') items = items.filter(row => row.names?.length >= (options.minimumNames ?? 3));
+      const eligible = window.QQ_UTIL.qualifiedItems(items, options.minimumValue);
+      // The long-message selection counts distinct authors, not individual messages.
+      next[field] = window.QQ_UTIL.limitItems(eligible, kind === 'longreads' ? undefined : options.displayLimit);
+    }
+    return next;
+  }
+
   function draw(box, instance, kind, data, context) {
     box.classList.add('pop-spread', 'electric-poster');
-    const payload = instance.payload || {};
+    const options = instance.options || {};
+    const payload = options.displayLimit != null ? limitList(instance.payload, options, kind) || {} : instance.payload || {};
+    const inputs = { ...instance.inputs };
+    for (const key of limitedInputs[kind] || []) {
+      let inputOptions = options;
+      if (kind === 'memes' && key === 'personal') inputOptions = { ...options, minimumValue: options.minimumPersonalValue ?? 5 };
+      if (kind === 'forward' && key === 'people') inputOptions = { ...options, minimumValue: options.minimumForwardValue ?? 5 };
+      inputs[key] = limitList(inputs[key], inputOptions);
+    }
     heading(box, instance.options.title || instance.name, kind);
     add(box, editorial(instance, kind));
     const body = el('div', 'full-story-body');
-    renderers[kind](body, payload, instance.inputs || {}, data, kind, instance.source,
-      { ...context, visibleCount: instance.options.visibleCount });
+    renderers[kind](body, payload, inputs, data, kind, instance.source,
+      { ...context, ...options, phrases: context?.phrases && window.QQ_UTIL.limitItems(context.phrases, options.displayLimit) });
     add(box, body);
   }
 
-  window.EMOJI_STORIES = { has: kind => Object.hasOwn(renderers, kind), draw, icon, portrait, named, rows, display, heading, headerRail,
+  window.EMOJI_STORIES = { has: kind => Object.hasOwn(renderers, kind), draw, icon, portrait, named, rows, display, heading, headerRail, limitList,
     label, asterisk, detail, behaviorLegend, empty, note, posterAvatar, commentary, editorial, textBlock, facts, button, tabs, batch, fitBatches, list, media, contextName, fmt, date, keepsakeButton, reportExpressions };
 })();

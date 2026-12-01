@@ -15,16 +15,17 @@
   function memberPicker(self,onPick){
     var root=E('section','personal-finder'),heading=E('div','personal-finder-heading'),form=E('form','personal-search'),input=E('input'),list=E('div','personal-matches'),status=E('p','personal-search-note'),more=button('再显示一些',function(){limit+=12;paint();},'personal-finder-more'),limit=12,busy=false;
     A(heading,E('p','personal-finder-eyebrow',self?'FIND YOURSELF':'MEMBERS / PERSONAL RECAP'),E('h1','',self?'找到你，\n数据就对上了。':'看看谁的\n群聊 Recap？'),E('p','personal-finder-intro',self?'选中自己后，每一屏都会带上你的数据。':'点一位成员，打开 TA 的个人回顾。'));
-    input.type='search';input.autocomplete='off';input.spellcheck=false;input.placeholder=data.addressing==='uin'?'搜名字 / QQ 号':'搜报告里的名字';input.setAttribute('aria-label',self?'输入昵称查找自己':input.placeholder);
+    var canSearchQQ=data.addressing==='uin'&&!((data.privacy||{}).hide||[]).includes('uin');
+    input.type='search';input.autocomplete='off';input.spellcheck=false;input.placeholder=canSearchQQ?'搜名字 / QQ 号':'搜报告里的名字';input.setAttribute('aria-label',input.placeholder);
     var submit=E('button','','查找'),icon=E('span','personal-search-icon','⌕');icon.setAttribute('aria-hidden','true');submit.type='submit';A(form,icon,input,submit);status.setAttribute('role','status');status.setAttribute('aria-live','polite');list.setAttribute('aria-label',self?'选择自己':'选择要查看的成员');
-    function found(){var q=input.value.trim().toLocaleLowerCase();return data.roster.filter(function(m){return !q||m.name.toLocaleLowerCase().includes(q)||data.addressing==='uin'&&(m.address===q||m.pid===q);});}
+    function found(){var q=input.value.trim().toLocaleLowerCase();return data.roster.filter(function(m){return !q||m.name.toLocaleLowerCase().includes(q)||canSearchQQ&&/^\d+$/.test(q)&&String(m.address||m.pid||'').includes(q);});}
     async function pick(m,b){if(busy)return;busy=true;root.setAttribute('aria-busy','true');b.disabled=true;status.textContent='正在读取 '+m.name+' 的数据…';try{await onPick(m.pid); }catch(error){status.textContent=error.message||'暂时没能读取，请再试一次。';}finally{busy=false;root.removeAttribute('aria-busy');b.disabled=false;}}
     function paint(){U.clear(list);var all=found(),q=input.value.trim();status.textContent=q?'找到 '+all.length+' 位成员':'共 '+data.roster.length+' 位成员 · 可以直接点选，也可以搜索';all.slice(0,limit).forEach(function(m){var row=button('',function(){pick(m,row);},'personal-member rc-member-choice'),face=E('span','personal-member-face'),url=window.QQ_STAGE.avatarUrl(m.pid);row.dataset.memberPicker='option';row.dataset.pid=m.pid;face.textContent=(m.name||'群').slice(0,1);if(url){var img=E('img');img.src=url;img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';img.onerror=function(){img.remove();};A(face,img);}var label=E('span','personal-member-label');A(label,E('span','personal-member-name',m.name));if(m.pid===selected)A(label,E('small','','已标记为我'));else if(!self&&m.pid===viewing)A(label,E('small','','当前查看'));A(row,face,label,E('span','personal-member-action',self?(m.pid===selected?'已选中':'这是我'):U.iconText('查看','up-right')));row.setAttribute('aria-label',m.name+'，'+(self?'标记为我':'查看 Recap'));A(list,row);});more.hidden=all.length<=limit;more.textContent='再显示 '+Math.min(12,Math.max(0,all.length-limit))+' 位';if(!all.length){var empty=E('div','personal-finder-empty');A(empty,E('strong','','没有找到这个名字'),E('p','','试试名字中的几个字，或检查输入。'));A(list,empty);}}
     input.oninput=function(){limit=12;paint();};form.onsubmit=function(e){e.preventDefault();if(busy)return;var all=found(),q=input.value.trim().toLocaleLowerCase(),exact=all.filter(function(m){return m.name.toLocaleLowerCase()===q||data.addressing==='uin'&&(m.address===q||m.pid===q);});if(q&&(exact.length===1||all.length===1)){var m=exact.length===1?exact[0]:all[0],index=all.indexOf(m);if(index>=limit){limit=index+1;paint();}pick(m,list.children[index]);}else{paint();var first=list.querySelector('button');if(first&&q)first.focus();}};
     A(root,heading,form,status,list,more);paint();return {node:root,input:input,status:status,refresh:paint,reset:function(){input.value='';limit=12;paint();}};
   }
-  function browse(force){var open=force===undefined?!page.classList.contains('pr-searching'):force;if(!viewing)open=true;if(open){if(!page.classList.contains('pr-searching'))searchY=scrollY;picker.reset();page.classList.add('pr-searching');browseButton.textContent=viewing?'继续阅读':'浏览成员';browseButton.setAttribute('aria-expanded','true');window.scrollTo({top:0,behavior:'instant'});searchBox.focus({preventScroll:true});}else{page.classList.remove('pr-searching');browseButton.textContent='浏览成员';browseButton.setAttribute('aria-expanded','false');window.scrollTo({top:searchY,behavior:'instant'});browseButton.focus({preventScroll:true});}}
-  function findSelf(afterSelect){if(!personalEnabled())return;if(findDialog&&findDialog.open)return;var d=E('dialog','personal-find-dialog'),close=button('关闭',function(){d.close();},'personal-finder-close'),p=memberPicker(true,async function(pid){await selectSelf(pid);d.close();if(typeof afterSelect==='function')requestAnimationFrame(function(){afterSelect(pid);});});d.setAttribute('aria-label','找到自己');A(d,close,p.node);document.body.appendChild(d);findDialog=d;d.addEventListener('close',function(){d.remove();if(findDialog===d)findDialog=null;});d.addEventListener('click',function(e){if(e.target===d)d.close();});d.showModal();p.input.focus({preventScroll:true});}
+  function browse(force){var open=force===undefined?!page.classList.contains('pr-searching'):force;if(!viewing)open=true;if(open){if(!page.classList.contains('pr-searching'))searchY=scrollY;picker.reset();page.classList.add('pr-searching');browseButton.textContent=viewing?'继续阅读':'浏览成员';browseButton.setAttribute('aria-expanded','true');window.scrollTo({top:0,behavior:'instant'});browseButton.focus({preventScroll:true});}else{page.classList.remove('pr-searching');browseButton.textContent='浏览成员';browseButton.setAttribute('aria-expanded','false');window.scrollTo({top:searchY,behavior:'instant'});browseButton.focus({preventScroll:true});}}
+  function findSelf(afterSelect){if(!personalEnabled())return;if(findDialog&&findDialog.open)return;var d=E('dialog','personal-find-dialog'),close=button('关闭',function(){d.close();},'personal-finder-close'),p=memberPicker(true,async function(pid){await selectSelf(pid);d.close();if(typeof afterSelect==='function')requestAnimationFrame(function(){afterSelect(pid);});});d.setAttribute('aria-label','找到自己');A(d,close,p.node);document.body.appendChild(d);findDialog=d;d.addEventListener('close',function(){d.remove();if(findDialog===d)findDialog=null;});d.addEventListener('click',function(e){if(e.target===d)d.close();});d.showModal();}
   function openMembers(event){
     if(!personalEnabled()||!data.personalLayout?.scenes.length||findDialog?.open)return;
     var opener=event.currentTarget;
@@ -48,6 +49,7 @@
       }
     });
     var closeButton=button('关闭',function(){d.close();},'personal-finder-close');
+    closeButton.autofocus=true;
     A(d,closeButton,p.node);
     document.body.appendChild(d);
     findDialog=d;
@@ -59,7 +61,6 @@
       if(opener.isConnected&&opener.getClientRects().length)opener.focus({preventScroll:true});
     },{once:true});
     d.showModal();
-    p.input.focus({preventScroll:true});
   }
   function memberEntry(){
     if(!personalEnabled()||!data.personalLayout?.scenes.length||!data.roster.length)return null;
