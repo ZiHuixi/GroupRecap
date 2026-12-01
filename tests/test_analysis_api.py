@@ -271,7 +271,7 @@ def test_editor_preview_finalize_and_exports_do_not_write_derived_facts(tmp_path
 @pytest.mark.parametrize("mode", ["private", "share", "public"])
 def test_api_avatars_follow_privacy_reanalysis_and_export(tmp_path, mode, monkeypatch):
     monkeypatch.setattr("urllib.request.urlopen", lambda *args, **kwargs: pytest.fail("Analysis must never download remote avatars"))
-    monkeypatch.setattr("app.deliver.raster_avatars.fetch_avatar", lambda *_: None)
+    monkeypatch.setattr("app.deliver.raster_avatars._fetch_thumbnail", lambda *args, **kwargs: None)
     source = tmp_path / "source"
     source.mkdir()
     raw = write_export(source, leaderboard_fixture()).read_bytes()

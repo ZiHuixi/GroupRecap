@@ -110,7 +110,8 @@ def normalize_manifest(raw):
         if not isinstance(shared, list):
             raise LayoutError('模块 sharedAssets 必须为数组')
         for rule in shared:
-            fields = {'collection', 'source', 'input', 'field', 'idField', 'limit', 'limitOption', 'enabledOption', 'personalChoices'}
+            fields = {'collection', 'source', 'input', 'field', 'idField', 'limit',
+                      'limitOption', 'minimumOption', 'enabledOption', 'personalChoices'}
             if (not isinstance(rule, dict) or set(rule) - fields
                     or not isinstance(rule.get('collection'), str)
                     or not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,31}', rule['collection'])):
@@ -121,10 +122,9 @@ def normalize_manifest(raw):
                 raise LayoutError('模块 sharedAssets 引用了未声明的输入')
             if 'limit' in rule and (type(rule['limit']) is not int or rule['limit'] < 1):
                 raise LayoutError('模块 sharedAssets.limit 必须为正整数')
-            if any(rule.get(option) not in module.get('options', {}) for option in ('limitOption', 'enabledOption') if option in rule):
+            if any(rule[option] not in module.get('options', {})
+                   for option in ('limitOption', 'minimumOption', 'enabledOption') if option in rule):
                 raise LayoutError('模块 sharedAssets 引用了未声明的选项')
-            if 'limitOption' in rule and 'limit' not in rule:
-                raise LayoutError('模块 sharedAssets.limitOption 需要 limit')
             if rule.get('personalChoices') and (module.get('scope') != 'person' or 'source' not in rule or 'limit' not in rule):
                 raise LayoutError('个人共享资源需要指定个人输出和数量')
         checks = module.get('personalWhen', [])

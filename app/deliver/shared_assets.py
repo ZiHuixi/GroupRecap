@@ -48,7 +48,10 @@ def _keys(data, layout, key, rule):
             limit = rule.get('limit')
             option_value = options.get(rule.get('limitOption'))
             if isinstance(option_value, (int, float)) and math.isfinite(option_value):
-                limit = max(1, min(limit, math.floor(option_value + 0.5)))
+                if limit is not None:
+                    limit = max(1, min(limit, math.floor(option_value + 0.5)))
+                elif option_value > 0:
+                    limit = math.floor(option_value)
             if rule.get('personalChoices'):
                 people = data.get('reader', {}).get('outputs', {}).get(source, {}).get('rows', {})
                 allowed = data.get('personalSceneIds')
@@ -69,6 +72,10 @@ def _keys(data, layout, key, rule):
             if not payload and (not source or module.get('source') == source):
                 payload = module.get('payload')
             rows = [row for row in _rows(payload) if not row.get('state')]
+            minimum = options.get(rule.get('minimumOption'))
+            if isinstance(minimum, (int, float)) and minimum > 0:
+                rows = [row for row in rows
+                        if type(row.get('value')) in (int, float) and row['value'] >= minimum]
             for row in rows[:limit]:
                 yield _row_key(row, rule)
 

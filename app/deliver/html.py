@@ -469,11 +469,23 @@ def _manifest_expression(manifest: Mapping[str, Any]) -> str:
 
     visit(manifest)
     plain = _embed(dict(manifest))
-    # Reserve the marker only when it cannot collide with any authored string.
-    if any(value.startswith('\0') for value in counts):
+    # Prefer a one-byte marker, reserving it only if no authored string uses it.
+    marker = next((prefix for prefix in ('~', '\0')
+                   if not any(value.startswith(prefix) for value in counts)), None)
+    if marker is None:
         return plain
-    strings = [value for value, count in counts.items() if count >= 3 and len(value) >= 24]
-    indexes = {value: '\0' + str(index) for index, value in enumerate(strings)}
+    strings = []
+    indexes = {}
+    for value in sorted(counts, key=counts.get, reverse=True):
+        count = counts[value]
+        if count < 2:
+            break
+        reference = marker + str(len(strings))
+        value_size = len(_embed(value).encode('utf8'))
+        reference_size = len(_embed(reference).encode('utf8'))
+        if (value_size - reference_size) * count > value_size + 1:
+            indexes[value] = reference
+            strings.append(value)
 
     def packed(value):
         if isinstance(value, str):
@@ -485,11 +497,11 @@ def _manifest_expression(manifest: Mapping[str, Any]) -> str:
         return value
 
     expression = ("(function(){var strings=%s;function restore(value){"
-                  "if(typeof value==='string'&&value.charAt(0)==='\\0')return strings[Number(value.slice(1))];"
+                  "if(typeof value==='string'&&value.charAt(0)===%s)return strings[Number(value.slice(1))];"
                   "if(Array.isArray(value))return value.map(restore);"
                   "if(value&&typeof value==='object')Object.keys(value).forEach(function(key){value[key]=restore(value[key]);});"
                   "return value;}return restore(%s);})()"
-                  % (_embed(strings), _embed(packed(manifest))))
+                  % (_embed(strings), _embed(marker), _embed(packed(manifest))))
     return expression if len(plain.encode('utf8')) - len(expression.encode('utf8')) >= 2048 else plain
 
 
