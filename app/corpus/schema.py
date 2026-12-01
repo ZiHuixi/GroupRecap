@@ -76,8 +76,6 @@ CREATE INDEX IF NOT EXISTS pending_forward_versions ON message_versions(mid)
 CREATE INDEX IF NOT EXISTS message_version_ids ON message_versions(mid,mvid);
 CREATE INDEX IF NOT EXISTS version_bodies ON message_versions(body_id,mid,valid_from,valid_to);
 CREATE INDEX IF NOT EXISTS version_senders ON message_versions(sender_id,mid,valid_from,valid_to);
-CREATE INDEX IF NOT EXISTS imported_message_ids ON message_versions(json_extract(detail,'$._message_id'),mvid)
-    WHERE json_extract(detail,'$._message_id') IS NOT NULL;
 CREATE TABLE IF NOT EXISTS media_occurrences(
     mvid INTEGER NOT NULL REFERENCES message_versions, element_no INTEGER NOT NULL,
     resource_key TEXT NOT NULL, kind TEXT NOT NULL, native TEXT NOT NULL,

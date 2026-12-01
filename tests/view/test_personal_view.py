@@ -2,7 +2,7 @@ from copy import deepcopy
 from app.declare.registry import PERSON_OUTPUTS
 from app.view.personal import personal, _rank_values
 from app.ingest.identity import build_identity_index
-from app.ingest.qce import load_export
+from tests.fixture_messages import load_export
 from app.measure.analysis import AnalysisSession
 from tests._helpers import leaderboard_fixture, write_export
 

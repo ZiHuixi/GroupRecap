@@ -469,7 +469,7 @@
       const { stage, mount, label, reading, meta } = galleryStage(qq ? 'shush' : 'laugh');
       const fallback = record?.glyph || record?.label || stories.display(record);
       const ranked = (record?.top || []).filter(item => item.label && Number.isFinite(item.count) && item.count > 0).slice(0, 4);
-      const choices = ranked.length ? ranked : record?.value > 0 ? [{ label: fallback, count: record.value }] : [];
+      const choices = ranked.length ? ranked : record?.value > 0 ? [{ label: fallback, faceId: record.faceId, count: record.value }] : [];
       const track = el('span', 'personal-glyph-usage-track');
       const fill = el('i');
       track.setAttribute('aria-hidden', 'true');
@@ -483,10 +483,10 @@
       const glyphView = item => {
         const art = el('div', 'story-image personal-glyph-mat');
         const key = item ? String(item.label).replace(/^\//, '') : '';
-        const path = qq ? window.STANDARD_FACE_ASSETS?.[key] : null;
-        if (path && window.__REPORT_ASSETS__?.[path]) {
+        const url = qq && window.REPORT_SHARED_ASSETS.image('qq-faces', item?.faceId || key);
+        if (url) {
           const symbol = el('img', 'personal-expression-symbol');
-          symbol.src = window.__REPORT_ASSETS__[path];
+          symbol.src = url;
           symbol.alt = key;
           add(art, symbol);
         } else {

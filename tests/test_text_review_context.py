@@ -9,6 +9,7 @@ from app.infra import analysis_store
 from app.ingest.analysis_privacy import apply_analysis_privacy
 from app.ingest.privacy import PrivacyPolicy
 from app.declare.privacy import schemas_for_analysis
+from tests.fixture_messages import analyze_fixture
 from tests._helpers import msg, user, text_element, write_export
 from app.view.text_review_context import context, settings_json
 
@@ -23,7 +24,7 @@ def report(tmp_path):
         elements=[text_element(line)]) for i, line in enumerate(lines)]).read_bytes()
     app = create_app(str(tmp_path / 'data'))
     with TestClient(app) as client:
-        response = client.post('/api/analysis/sync', files={'file': ('chat.json', raw)})
+        response = analyze_fixture(client, raw)
         assert response.status_code == 200, response.text
         snapshot = response.json()
         yield client, app, snapshot
@@ -35,7 +36,7 @@ def test_counted_word_evidence_distinguishes_nested_hit_in_the_same_message(tmp_
         sender=user('10001', '测试成员'), elements=[text_element(line)]) for i, line in enumerate(lines)]).read_bytes()
     app = create_app(str(tmp_path / 'data'))
     with TestClient(app) as client:
-        original = client.post('/api/analysis/sync', files={'file': ('chat.json', raw)}).json()
+        original = analyze_fixture(client, raw).json()
         base = '/api/analysis/' + original['analysisId']
         review = client.get(base + '/text-review').json()
         changed = client.post(base + '/text-review', json={'token': review['token'],
@@ -124,10 +125,7 @@ def test_evidence_respects_analysis_privacy_and_source_integrity(report):
     analysis_store.publish(app.state.paths.analyses, hidden)
     unavailable = client.get('/api/analysis/no-excerpts/text-review/context', params={'word': '赛博功德'}).json()
     assert not unavailable['available'] and not unavailable['examples']
-    source = app.state.paths.uploads / (snapshot['analysisId'] + '.json')
-    source.write_text('{}', encoding='utf8')
-    replaced = client.get('/api/analysis/' + snapshot['analysisId'] + '/text-review/context', params={'word': '赛博功德'}).json()
-    assert replaced['available'] and replaced['examples']  # Immutable corpus no longer depends on the upload.
+
 
 
 def test_evidence_uses_the_reports_selected_date_and_member_scope(report):
@@ -369,7 +367,7 @@ def test_cancelled_corpus_scope_does_not_poison_next_request(report):
 def test_long_expression_context_uses_normalized_variants_and_original_highlight_spans(candidate_source):
     from dataclasses import replace
     from types import SimpleNamespace
-    from app.ingest.qce import ChatInfo, normalize_message
+    from tests.fixture_messages import ChatInfo, normalize_message
     from app.view.text_review_context import ReviewSource
     from app.measure.toolkit.memes import normalize_text, clean_text
     first = '😀小甲发布《星河》\n第１期 ＡＢＣ！'
@@ -448,7 +446,7 @@ def test_long_normalization_projection_matches_mining_and_maps_only_original_spa
 def numeric_context_fixture():
     from dataclasses import replace
     from types import SimpleNamespace
-    from app.ingest.qce import ChatInfo, normalize_message
+    from tests.fixture_messages import ChatInfo, normalize_message
     from app.view.text_review_context import ReviewSource
     texts = ['456研讨会今天开始', '独立456然后456研讨会今天开始', '456', '1456', 'abc456',
              'https://example.com/456', '456研讨会今天开始', '456研讨会今天开始' + '文' * 301,
@@ -639,7 +637,7 @@ def test_explicit_validated_variant_disambiguates_representative_body_and_group_
 
 def english_context_fixture(lines, settings=None):
     from types import SimpleNamespace
-    from app.ingest.qce import ChatInfo, normalize_message
+    from tests.fixture_messages import ChatInfo, normalize_message
     from app.view.text_review_context import ReviewSource
     messages = [normalize_message(msg(msg_id=str(i), seq=i, ts=1793080800000 + i * 1000,
         sender=user('10001', '成员'), elements=[text_element(text)]), i) for i, text in enumerate(lines)]

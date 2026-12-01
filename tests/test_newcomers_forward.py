@@ -1,6 +1,6 @@
 """Evidence-based newcomer and forward-message reports."""
 from app.ingest.identity import build_identity_index
-from app.ingest.qce import load_export
+from tests.fixture_messages import load_export
 from app.measure.analysis import AnalysisSession
 from tests._helpers import TS_2026_10_27_0600Z, msg, text_element, user, write_export
 

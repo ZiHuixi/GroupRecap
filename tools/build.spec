@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_submodules
 
-hiddenimports = ['uvicorn.logging', 'uvicorn.loops', 'uvicorn.loops.auto', 'uvicorn.loops.asyncio', 'uvicorn.protocols', 'uvicorn.protocols.http', 'uvicorn.protocols.http.auto', 'uvicorn.protocols.http.h11_impl', 'uvicorn.protocols.websockets', 'uvicorn.protocols.websockets.auto', 'uvicorn.lifespan', 'uvicorn.lifespan.on', 'uvicorn.lifespan.off', 'email.mime.text', 'email.mime.multipart', 'pydantic', 'pydantic.deprecated.decorator', 'ijson.backends', 'ijson.backends.python', 'ijson.backends.yajl2_c', 'PIL.Image', 'PIL.ImageOps', 'orjson', 'app.main', 'app.server', 'app.api', 'app.api.analysis', 'app.api.plans', 'app.api.system']
+hiddenimports = ['uvicorn.logging', 'uvicorn.loops', 'uvicorn.loops.auto', 'uvicorn.loops.asyncio', 'uvicorn.protocols', 'uvicorn.protocols.http', 'uvicorn.protocols.http.auto', 'uvicorn.protocols.http.h11_impl', 'uvicorn.protocols.websockets', 'uvicorn.protocols.websockets.auto', 'uvicorn.lifespan', 'uvicorn.lifespan.on', 'uvicorn.lifespan.off', 'email.mime.text', 'email.mime.multipart', 'pydantic', 'pydantic.deprecated.decorator', 'PIL.Image', 'PIL.ImageOps', 'orjson', 'app.main', 'app.server', 'app.api', 'app.api.analysis', 'app.api.plans', 'app.api.system']
 hiddenimports += collect_submodules('app')
 hiddenimports += collect_submodules('tiktoken_ext')
 
@@ -10,7 +10,7 @@ a = Analysis(
     ['{{REPO_ROOT}}/tools/entry.py'],
     pathex=['{{REPO_ROOT}}'],
     binaries=[],
-    datas=[('{{REPO_ROOT}}/app/deliver/ai_data', 'app/deliver/ai_data'), ('{{REPO_ROOT}}/app/napcat/plugin', 'app/napcat/plugin'), ('{{REPO_ROOT}}/app/napcat/NAPCAT-LICENSE', 'app/napcat'), ('{{REPO_ROOT}}/app/ingest/data', 'app/ingest/data'), ('{{REPO_ROOT}}/app/measure/toolkit/resources/baidu_stopwords.txt', 'app/measure/toolkit/resources'), ('{{JIEBA_FAST_DIR}}/dict.txt', 'jieba_fast')],
+    datas=[('{{REPO_ROOT}}/app/deliver/ai_data', 'app/deliver/ai_data'), ('{{REPO_ROOT}}/app/napcat/plugin', 'app/napcat/plugin'), ('{{REPO_ROOT}}/app/napcat/NAPCAT-LICENSE', 'app/napcat'), ('{{REPO_ROOT}}/app/measure/toolkit/resources/baidu_stopwords.txt', 'app/measure/toolkit/resources'), ('{{JIEBA_FAST_DIR}}/dict.txt', 'jieba_fast')],
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},

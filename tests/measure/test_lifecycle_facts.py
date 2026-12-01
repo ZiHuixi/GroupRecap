@@ -5,7 +5,7 @@ from app.declare.registry import ITEMS_BY_ID
 from app.ingest.analysis_privacy import apply_analysis_privacy
 from app.ingest.identity import build_identity_index
 from app.ingest.privacy import PrivacyPolicy
-from app.ingest.qce import load_export
+from tests.fixture_messages import load_export
 from app.measure.analysis import AnalysisSession
 from app.view.blocks import blocks
 from tests._helpers import msg, user, text_element, write_export

@@ -10,7 +10,6 @@ import pytest
 
 from app.media.images import prepare
 from app.media.plan import demand, settings
-from app.media.qce import Bridge, acquire, matching_elements
 
 
 def analysis(lists):
@@ -108,66 +107,6 @@ def test_animated_source_keeps_motion_and_frame_timing():
         assert durations == [80, 120, 160]
 
 
-def test_native_query_falls_back_and_downloads_only_requested_element(tmp_path):
-    calls = []
-    png = BytesIO()
-    Image.new("RGB", (16, 16), "red").save(png, format="PNG")
-    key = md5(png.getvalue()).hexdigest()
-    ref = dict(messageId="123", seq="51", peerUid="456", chatType=2)
-
-    def handle(request):
-        body = json.loads(request.content)
-        calls.append(body)
-        if body["method"] == "MsgService.getMsgsBySeqRange":
-            return httpx.Response(200, json={"ok": False})
-        if body["method"] == "MsgApi.getMsgsBySeqRange":
-            return httpx.Response(
-                200,
-                json={
-                    "ok": True,
-                    "result": {
-                        "msgList": [
-                            dict(
-                                msgId="123",
-                                peerUid="456",
-                                elements=[
-                                    dict(elementId="wrong", picElement=dict(md5HexStr="other")),
-                                    dict(elementId="image", picElement=dict(md5HexStr=key)),
-                                ],
-                            )
-                        ]
-                    },
-                },
-            )
-        assert body["method"] == "FileApi.downloadMedia"
-        assert body["params"][:4] == ["123", 2, "456", "image"]
-        target = __import__("pathlib").Path(body["params"][5])
-        target.write_bytes(png.getvalue())
-        return httpx.Response(200, json={"ok": True, "result": str(target)})
-
-    bridge = Bridge("http://127.0.0.1:40654", transport=httpx.MockTransport(handle))
-    try:
-        data, evidence = acquire(key, [ref], {"rawCache": ""}, bridge, tmp_path / "download.bin")
-    finally:
-        bridge.close()
-    assert data == png.getvalue() and evidence == "qce-native"
-    assert len(calls) == 3
-    assert not list(matching_elements(dict(msgId="wrong", peerUid="456", elements=[]), key, ref))
-
-
-def test_misleading_cache_filename_is_never_accepted(tmp_path):
-    key = "a" * 32
-    path = tmp_path / (key + ".gif")
-    path.write_bytes(b"not-the-requested-file")
-
-    class Offline:
-        def messages(self, ref):
-            raise ValueError("offline")
-
-    with pytest.raises(ValueError, match="未取到原图"):
-        acquire(key, [], {"rawCache": ""}, Offline(), tmp_path / "unused", candidates=[path])
-
-
 def test_media_api_recovers_assets_and_exports_one_animated_file(tmp_path, monkeypatch):
     import time
     import zipfile
@@ -175,7 +114,8 @@ def test_media_api_recovers_assets_and_exports_one_animated_file(tmp_path, monke
     from app.server import create_app
     from app.deliver.html import read_manifest, template_dir
     from app.infra import asset_store
-    from app.media import qce, store, discovery
+    from app.media import store
+    from tests.fixture_messages import analyze_fixture
     from tests._helpers import msg, user, image_element, write_export, site_scripts, confirm_text_review
     from pathlib import Path
 
@@ -191,9 +131,10 @@ def test_media_api_recovers_assets_and_exports_one_animated_file(tmp_path, monke
     )
     data = stream.getvalue()
     key = md5(data).hexdigest()
-    cache = tmp_path / "qq-images"
-    cache.mkdir()
-    (cache / (key + ".gif")).write_bytes(data)
+    original = tmp_path / "original.gif"
+    original.write_bytes(data)
+    element = image_element("sticker", md5=key)
+    element["data"]["sourcePath"] = str(original)
     source = tmp_path / "input"
     source.mkdir()
     raw = write_export(
@@ -204,32 +145,12 @@ def test_media_api_recovers_assets_and_exports_one_animated_file(tmp_path, monke
                 seq=i + 1,
                 ts=1793080800000 + i * 1000,
                 sender=user(str(10001 + i % 2), "甲" if i % 2 == 0 else "乙"),
-                elements=[image_element("sticker", md5=key)],
+                elements=[element],
             )
             for i in range(12)
         ],
     ).read_bytes()
 
-    class Offline:
-        available = False
-
-        def __init__(self, url):
-            pass
-
-        def health(self):
-            raise ValueError("offline")
-
-        def close(self):
-            pass
-
-        def messages(self, ref):
-            return []
-
-        def download(self, *args):
-            raise ValueError("offline")
-
-    monkeypatch.setattr(qce, "Bridge", Offline)
-    monkeypatch.setattr(discovery, "locate", lambda config: dict(cacheRoots=[], rawCaches=[], bridges=[]))
     theme = read_manifest(template_dir("standard"))
 
     def node(source, scope):
@@ -251,13 +172,8 @@ def test_media_api_recovers_assets_and_exports_one_animated_file(tmp_path, monke
         ),
     )
     with TestClient(create_app(str(tmp_path / "app-data"))) as client:
-        snapshot = client.post("/api/analysis/sync", files={"file": ("chat.json", raw)}).json()
+        snapshot = analyze_fixture(client, raw).json()
         base = "/api/analysis/" + snapshot["analysisId"]
-        settings_response = client.put(
-            "/api/settings/qce",
-            json=dict(bridgeUrl="http://127.0.0.1:40654", cacheRoots=[str(cache)], rawCache=""),
-        )
-        assert settings_response.status_code == 200
         context = dict(template="standard", plan=plan)
         manifest = client.post(base + "/media/manifest", json=context).json()
         assert (
@@ -325,7 +241,7 @@ def test_media_api_recovers_assets_and_exports_one_animated_file(tmp_path, monke
             assert max(row.file_size for row in archive.infolist()) <= 25_000_000
             assert sum(row.file_size for row in archive.infolist()) <= 100_000_000
         scripts = site_scripts(output)
-        assert str(cache).replace("\\", "\\\\") not in scripts
+        assert str(original.parent).replace("\\", "\\\\") not in scripts
         assert "download-cache.sqlite3" not in scripts
         assert (
             client.put(
@@ -334,42 +250,6 @@ def test_media_api_recovers_assets_and_exports_one_animated_file(tmp_path, monke
             == 200
         )
         assert client.post(base + "/media/manifest", json=context).json()["ready"] == 0
-
-
-def test_raw_cache_checks_middle_occurrences_before_online_calls(tmp_path):
-    import sqlite3
-    import zlib
-    from app.media.qce import acquire
-
-    image = BytesIO()
-    Image.new("RGB", (8, 8), "blue").save(image, format="PNG")
-    data = image.getvalue()
-    key = "a" * 32  # QQ may re-encode sourcePath bytes.
-    source = tmp_path / "actual.png"
-    source.write_bytes(data)
-    cache = tmp_path / "download-cache.sqlite3"
-    refs = [dict(messageId=str(i), seq=str(i), peerUid="group", chatType=2) for i in range(10)]
-    with sqlite3.connect(cache) as db:
-        db.execute("CREATE TABLE messages(id TEXT PRIMARY KEY, raw BLOB)")
-        raw = dict(
-            msgId="5",
-            peerUid="group",
-            elements=[
-                dict(elementId="pic", picElement=dict(md5HexStr=key, sourcePath=str(source)))
-            ],
-        )
-        db.execute(
-            "INSERT INTO messages VALUES(?,?)", ("5", zlib.compress(json.dumps(raw).encode()))
-        )
-
-    class NoNetwork:
-        def messages(self, ref):
-            raise AssertionError("All local occurrences must be checked first")
-
-    result, evidence = acquire(
-        key, refs, {"rawCache": str(cache)}, NoNetwork(), tmp_path / "unused"
-    )
-    assert result == data and evidence == "raw-message-cache"
 
 
 def test_single_play_gif_is_not_changed_to_infinite_loop():

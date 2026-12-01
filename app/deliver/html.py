@@ -575,7 +575,7 @@ def _replace_boot_block(
 _SHARED_MAX_DEPTH = 4
 
 
-def _find_shared(base: Path, name: str) -> Path:
+def _find_shared(base: Path, name: str, *, directory=False) -> Path:
     """从主题目录往上找 `_shared/<name>`。
 
     共享层不在主题目录里面，而在它的**祖先**目录里：正式主题是
@@ -589,7 +589,7 @@ def _find_shared(base: Path, name: str) -> Path:
     current = base.parent
     for _ in range(_SHARED_MAX_DEPTH):
         candidate = current / SHARED_DIRNAME / name
-        if candidate.is_file():
+        if (candidate.is_dir() if directory else candidate.is_file()):
             return candidate
         if current.parent == current:  #: 到盘符根了，再往上没意义
             break
@@ -646,6 +646,12 @@ def _join_files(chunks: List[Tuple[str, str]], kind: str) -> str:
     return "\n\n".join("/* %s */\n%s" % (name, body) for name, body in chunks)
 
 
+def asset_media_type(path: Path) -> str:
+    # Older Windows MIME tables do not know WebP or WOFF2.
+    explicit = {'.webp': 'image/webp', '.woff2': 'font/woff2'}
+    return explicit.get(path.suffix.lower()) or mimetypes.guess_type(path.name)[0] or 'application/octet-stream'
+
+
 def _asset_table(base: Path, manifest: Mapping[str, Any], url_prefix=None) -> Dict[str, str]:
     """把清单声明的 assets 读成 data: URI，返回「包内路径 → data URI」。
 
@@ -679,8 +685,7 @@ def _asset_table(base: Path, manifest: Mapping[str, Any], url_prefix=None) -> Di
                 "资源 %s 有 %d 字节，超过内联上限 %d —— 单文件成品不能带这么大的资源"
                 % (declared, len(payload), ASSET_MAX_BYTES)
             )
-        mime, _ = mimetypes.guess_type(path.name)
-        mime = mime or "application/octet-stream"
+        mime = asset_media_type(path)
         encoded = base64.b64encode(payload).decode("ascii")
         table[declared.lstrip("./")] = "data:%s;base64,%s" % (mime, encoded)
     return table
@@ -763,6 +768,14 @@ def render(
         styles.insert(0, (shared_reader.name, _read_text(shared_reader, "shared reader")))
     scripts = [(path.name, _read_text(path, "entry.scripts")) for path in script_paths]
 
+    from .shared_assets import prepare as prepare_shared
+
+    shared = prepare_shared(_find_shared(base, 'assets', directory=True).parent.parent, manifest, data, layout,
+                            preview=asset_url_prefix is not None) if (
+        manifest.get('sharedAssets') or any(m.get('sharedAssets') for m in manifest.get('modules', {}).values())
+    ) else {}
+    if shared:
+        data = {**data, 'sharedAssets': shared}
     assets = _asset_table(base, manifest, asset_url_prefix)
     html = _inline_assets_in_html(html, assets)
     style = _inline_assets_in_css(_join_files(styles, "css"), assets)

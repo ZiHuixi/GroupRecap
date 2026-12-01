@@ -11,12 +11,10 @@ import StorageCleanup from '../components/StorageCleanup.vue'
 import { bytes } from '../lib/format'
 import AiCostSettings from '../components/edit/AiCostSettings.vue'
 import AiUsage from '../components/edit/AiUsage.vue'
-import QceSettings from '../components/edit/QceSettings.vue'
 import AnalysisExecution from '../components/edit/AnalysisExecution.vue'
 import VersionSettings from '../components/edit/VersionSettings.vue'
 
 const draft = ref<Settings>(JSON.parse(JSON.stringify(settings)))
-const qce = ref<InstanceType<typeof QceSettings>>()
 const execution = ref<InstanceType<typeof AnalysisExecution>>()
 const saving = ref(false)
 const saveError = ref('')
@@ -47,17 +45,15 @@ const taskStorageError = ref('')
 const captureTasks = ref<Awaited<ReturnType<typeof fetchHistory>>>([])
 const analysisTasks = ref<Awaited<ReturnType<typeof fetchAnalyses>>['analyses']>([])
 const sections = [
-  { id: 'sources', name: '数据来源', icon: 'media' },
   { id: 'storage', name: '本机存储', icon: 'history' },
   { id: 'analysis', name: '分析性能', icon: 'progress' },
   { id: 'copy', name: 'AI 文案', icon: 'copy' },
   { id: 'about', name: '关于与更新', icon: 'info' },
 ] as const
-const current = ref<(typeof sections)[number]['id']>(useRoute().query.section === 'copy' ? 'copy' : 'sources')
+const current = ref<(typeof sections)[number]['id']>(useRoute().query.section === 'copy' ? 'copy' : 'analysis')
 
 const dirty = computed(() => {
   if (current.value === 'analysis') return !!execution.value?.dirty
-  if (current.value === 'sources') return !!qce.value?.dirty
   if (current.value === 'storage' || current.value === 'about') return false
   return JSON.stringify(draft.value) !== JSON.stringify(settings)
 })
@@ -101,7 +97,6 @@ async function save() {
   const section = current.value
   try {
     if (section === 'analysis') await execution.value?.save()
-    else if (section === 'sources') await qce.value?.save()
     else saveLocalSettings(JSON.parse(JSON.stringify(draft.value)))
     savedSection.value = section
   } catch (error) { saveError.value = (error as Error).message }
@@ -181,9 +176,6 @@ async function save() {
             <AiUsage />
           </div>
           <div class="settings-body" v-show="current === 'analysis'"><AnalysisExecution ref="execution" /></div>
-          <div class="settings-body" v-show="current === 'sources'">
-            <QceSettings ref="qce" />
-          </div>
           <section v-if="current === 'storage'" class="settings-body desk-section" aria-labelledby="storage-heading">
             <div class="row storage-heading">
               <h2 id="storage-heading">本机存储</h2>
@@ -228,7 +220,7 @@ async function save() {
         <footer v-if="current !== 'storage' && current !== 'about'" class="panel-actions settings-actions">
           <p v-if="saveError" class="settings-save-error" role="alert">{{ saveError }}</p>
           <p v-else class="muted" role="status">{{ dirty ? '有未保存的更改' : savedSection === 'analysis' ? '已保存，下次分析时生效' : savedSection ? '已保存' : '' }}</p>
-          <button class="btn btn-primary" :disabled="!dirty || saving || (current === 'sources' && qce?.busy)" @click="save">{{ saving ? '正在保存…' : '保存更改' }}</button>
+          <button class="btn btn-primary" :disabled="!dirty || saving" @click="save">{{ saving ? '正在保存…' : '保存更改' }}</button>
         </footer>
       </div>
     </div>

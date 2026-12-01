@@ -5,22 +5,7 @@ import type { StorageRow } from './settings'
 import { streamProgress } from './progress'
 import type { ProgressEvent } from './progress'
 import type { AnalysisSource } from '../lib/report-workflow'
-import type { Analysis, AnalysisCatalog, AnalysisSummary, AnalysisTask, InputSettings, ItemParams, Member, Privacy } from '../types/analysis'
-
-type AnalysisOptions = { params?: ItemParams; inputSettings?: InputSettings; privacy?: Privacy }
-
-function analysisForm(file: File, options: AnalysisOptions): FormData {
-  const form = new FormData()
-  form.append('file', file)
-  if (options.params) form.append('params', JSON.stringify(options.params))
-  if (options.inputSettings) form.append('input_settings', JSON.stringify(options.inputSettings))
-  if (options.privacy) form.append('privacy', JSON.stringify(options.privacy))
-  return form
-}
-
-export function startAnalysis(file: File, options: AnalysisOptions = {}): Promise<{ analysisId: string; stage: string }> {
-  return requestJSON('/analysis', { method: 'POST', body: analysisForm(file, options) })
-}
+import type { Analysis, AnalysisCatalog, AnalysisSummary, AnalysisTask, Member } from '../types/analysis'
 
 export function cancelAnalysis(id: string): Promise<AnalysisTask> {
   return requestJSON('/analysis/' + encodeURIComponent(id) + '/cancel', { method: 'POST' })

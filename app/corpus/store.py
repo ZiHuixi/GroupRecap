@@ -216,15 +216,6 @@ class Corpus:
                                 key = str(value.get('md5HexStr') or value.get('fileMd5') or '').lower()
                                 self.db.execute('INSERT INTO media_occurrences VALUES(?,?,?,?,?)', (mvid,no,key,kind,dumps(value)))
                                 break
-                    if '_qce' in raw:
-                        for no,element in enumerate((raw['_qce'].get('content') or {}).get('elements') or ()):
-                            if element.get('type') == 'image':
-                                value = element.get('data') or {}
-                                key = str(value.get('md5') or '').lower()
-                                if not key and str(value.get('url','')).startswith(('http://','https://')):
-                                    key = 'url:'+sha256(value['url'].encode()).hexdigest()
-                                self.db.execute('INSERT INTO media_occurrences VALUES(?,?,?,?,?)',
-                                    (mvid,no,key,'qce-image',dumps(value)))
                     count += 1
                 entries, size = [], 0
             for raw in raws:
@@ -248,7 +239,7 @@ class Corpus:
                     if forward_failures >= 0:
                         self.db.execute('UPDATE message_versions SET forward_failures=? WHERE mvid=(SELECT current_mvid FROM messages WHERE id=?)', (forward_failures,ident))
                     continue
-                if existing and '_qce' not in raw and native_business(raw)==native_business(self.raw(existing['raw_id'])):
+                if existing and native_business(raw)==native_business(self.raw(existing['raw_id'])):
                     for observed,raw_id,raw_hash in self._raw_block([(raw,value)]):
                         media = {str(no):element['picElement'] for no,element in enumerate(observed.get('elements') or ())
                                  if element.get('picElement') is not None}
@@ -364,15 +355,8 @@ class Corpus:
                     dependencies.clear()
                     parser.warnings.clear()
                     raw = self.raw(row['raw_id'])
-                    if '_qce' in raw:
-                        from ..ingest.qce import normalize_message
-                        message = normalize_message(raw['_qce'],row['mid'])
-                    else:
-                        message = parser.normalize(raw, row['mid'])
+                    message = parser.normalize(raw, row['mid'])
                     sender, scalars, detail = split_message(message)
-                    if '_qce' in raw:
-                        detail = dumps(dict(json.loads(detail),_timestamp_ms=message.timestamp_ms,
-                            _seq=message.seq,_message_id=message.message_id))
                     mid = row['mid']
                     self.db.execute('DELETE FROM projection_dependencies WHERE mid=?', (mid,))
                     self.db.executemany('INSERT INTO projection_dependencies VALUES(?,?,?)',
@@ -442,8 +426,8 @@ class Corpus:
                 return self.dataset(existing[0])
             snapshot_id = self.db.execute('INSERT INTO datasets(dataset_id,revision,start_ms,end_ms,created,name,diagnostics) VALUES(?,?,?,?,?,?,?)',
                 (ident,revision,start_ms,end_ms,int(time.time()),name,dumps(diagnostics or {}))).lastrowid
-            timestamp = "COALESCE(json_extract(v.detail,'$._timestamp_ms'),m.ts*1000)" if self.meta.get('qce_header') else 'm.ts*1000'
-            order = timestamp+',m.seq,length(m.id),m.id' if self.meta.get('qce_header') else 'm.ts,m.seq,length(m.id),m.id'
+            timestamp = 'm.ts*1000'
+            order = 'm.ts,m.seq,length(m.id),m.id'
             self.db.execute(f'''INSERT INTO dataset_messages
                 SELECT ?,ROW_NUMBER() OVER(ORDER BY {order})-1,v.mvid
                 FROM messages m JOIN message_versions v ON v.mvid=m.current_mvid

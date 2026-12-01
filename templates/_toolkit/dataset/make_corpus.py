@@ -54,7 +54,7 @@ def _market(name: str, pack: str) -> Dict[str, Any]:
 
 
 def _uid(uin: str) -> str:
-    """QCE 里的 uid 是 `u_` 加一串十六进制；这里按 uin 派生，稳定且不重复。"""
+    """样例里的 uid 是 `u_` 加一串十六进制；这里按 uin 派生，稳定且不重复。"""
 
     return "u_" + uin
 
@@ -102,7 +102,7 @@ def _wallet() -> Dict[str, Any]:
 
 
 def build_analysis(corpus_path, target, privacy):
-    from app.ingest.qce import load_export
+    from tests.fixture_messages import load_export
     from app.ingest.identity import build_identity_index
     from app.ingest.privacy import PrivacyPolicy
     from app.ingest.analysis_privacy import apply_analysis_privacy

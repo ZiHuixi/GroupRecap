@@ -16,7 +16,7 @@ _SENDER_CACHE_BYTES = 8 * 1024**2
 _NESTED = {'mentions': Mention, 'resources': Resource, 'faces': Face,
            'market_faces': MarketFace, 'joined_members': SenderRef}
 _OPTIONAL = {'reply_to': ReplyRef, 'interact': Interact}
-TIMESTAMP_SQL = "COALESCE(json_extract(v.detail,'$._timestamp_ms'),m.ts*1000)"
+TIMESTAMP_SQL = "m.ts*1000"
 # Face and mention counts do not affect pure-text eligibility.
 PURE_TEXT_SQL = '''NOT (COALESCE(v.image_count,0) OR COALESCE(v.sticker_count,0)
     OR COALESCE(v.forward_count,0) OR COALESCE(v.card_title,'')<>''
@@ -25,8 +25,8 @@ PURE_TEXT_SQL = '''NOT (COALESCE(v.image_count,0) OR COALESCE(v.sticker_count,0)
 _DIRECT = {'scope_position': 'd.ordinal', 'sender': 's.value', 'text': 'b.original_text',
            'char_count': 'b.original_text', 'kind': 'v.kind',
            'timestamp_ms': TIMESTAMP_SQL,
-           'message_id': "COALESCE(json_extract(v.detail,'$._message_id'),m.id)",
-           'seq': "COALESCE(json_extract(v.detail,'$._seq'),CAST(m.seq AS TEXT))"}
+           'message_id': "m.id",
+           'seq': "CAST(m.seq AS TEXT)"}
 
 
 @lru_cache(maxsize=64)

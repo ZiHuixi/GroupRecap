@@ -94,24 +94,6 @@ def main():
                         .querySelector('.sticker-card img')?.naturalWidth > 0""")
                 document = render_analysis(snapshot, group, media=store.bundle(app.state.paths, snapshot, group, personal))
                 (out / 'synthetic-gallery.html').write_text(document, encoding='utf8')
-                page.goto(f'http://127.0.0.1:{port}/#/settings')
-                page.get_by_role('heading', name='导入记录补图').wait_for()
-                page.route('**/api/settings/qce/discover', lambda route: route.fulfill(json=dict(
-                    cacheRoots=[dict(path='D:/example/123456/nt_qq/nt_data', label='QQ图片目录', account='123456', reason='系统位置')],
-                    rawCaches=[dict(path='D:/example/exports/download-cache.sqlite3', reason='自选位置')],
-                    bridges=[dict(url='http://127.0.0.1:49999', connected=True, account='123456')],
-                    issues=[], limited=False, message='')))
-                page.get_by_role('button', name='自动查找目录与连接', exact=True).click()
-                page.locator('.qce-found').wait_for()
-                assert page.locator('.qce-choice').count() == 3
-                page.get_by_role('button', name='填入所选位置', exact=True).click()
-                page.get_by_text('手动设置与补图强度', exact=True).click()
-                assert page.get_by_label('NapCat 补图桥接地址', exact=True).input_value() == 'http://127.0.0.1:49999'
-                assert page.get_by_label('原消息缓存 SQLite 路径', exact=True).input_value() == 'D:/example/exports/download-cache.sqlite3'
-                page.get_by_role('button', name='保存更改', exact=True).click()
-                page.get_by_text('已保存', exact=True).wait_for()
-                assert page.locator('.qce-settings').evaluate('(e) => e.scrollWidth <= e.clientWidth')
-                page.locator('.qce-settings').screenshot(path=str(out / 'qce-settings.png'))
                 offline = browser.new_page(viewport=dict(width=390, height=844), reduced_motion='reduce')
                 offline.on('pageerror', lambda error: errors.append(str(error)))
                 offline.route('**/*qlogo.cn/**', lambda route: route.abort())

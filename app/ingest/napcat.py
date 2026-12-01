@@ -1,14 +1,13 @@
 """Normalize records collected directly through NapCat.
 
-Field semantics were checked against QQ Chat Exporter's GPL-3.0 parser and
-NapCat's native service types. Raw records remain in the local snapshot.
+Field semantics follow NapCat's native service types. Raw records remain in the local snapshot.
 """
 from __future__ import annotations
 
 from collections import Counter
 from dataclasses import fields
+from functools import lru_cache
 import json
-from pathlib import Path
 import re
 from xml.etree import ElementTree
 
@@ -16,7 +15,13 @@ from .elements import summarize_elements
 from .identity import is_system_sender
 from .models import NormalizedMessage, SenderRef, hour_from_ms
 
-FACE_NAMES = json.loads((Path(__file__).parent / 'data' / 'qq_faces.json').read_text(encoding='utf-8'))['faces']
+
+@lru_cache(maxsize=1)
+def face_names():
+    from ..deliver.html import template_root
+    from ..deliver.shared_assets import catalog
+
+    return {key: row['label'] for key, row in catalog(template_root(), 'qq-faces').items()}
 
 
 def parsed(value):
@@ -114,7 +119,8 @@ class NativeParser:
                     subType='sticker' if p.get('picSubType') == 1 else 'photo', url=p.get('originImageUrl') or '')
             elif isinstance(e.get('faceElement'), dict):
                 p = e['faceElement']
-                kind, data = 'face', dict(id=str(p.get('faceIndex') or ''), name=p.get('faceText') or FACE_NAMES.get(str(p.get('faceIndex'))) or '表情' + str(p.get('faceIndex', '')),
+                face_id = str(p['faceIndex']) if p.get('faceIndex') is not None else ''
+                kind, data = 'face', dict(id=face_id, name=p.get('faceText') or face_names().get(face_id) or ('表情 #' + face_id if face_id else '表情'),
                                           faceType=p.get('faceType') or 0, packId=p.get('packId') or 0)
             elif isinstance(e.get('marketFaceElement'), dict):
                 p = e['marketFaceElement']

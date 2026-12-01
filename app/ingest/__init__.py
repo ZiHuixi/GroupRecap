@@ -3,6 +3,8 @@
 from .filters import BotCandidate, FilterRules, FilterStats, apply_filters, detect_bots
 from .identity import IdentityIndex, build_identity_index
 from .models import (
+    ChatInfo,
+    ExportMeta,
     MessageKind,
     Mention,
     NormalizedMessage,
@@ -12,15 +14,6 @@ from .models import (
     SenderRef,
     hour_from_ms,
 )
-from .qce import (
-    ChatInfo,
-    ExportMeta,
-    QceExport,
-    kind_histogram,
-    load_export,
-    normalize_message,
-)
-
 __all__ = [
     "BotCandidate",
     "ChatInfo",
@@ -31,7 +24,6 @@ __all__ = [
     "MessageKind",
     "Mention",
     "NormalizedMessage",
-    "QceExport",
     "ReplyRef",
     "Resource",
     "Sender",
@@ -40,7 +32,4 @@ __all__ = [
     "build_identity_index",
     "detect_bots",
     "hour_from_ms",
-    "kind_histogram",
-    "load_export",
-    "normalize_message",
 ]

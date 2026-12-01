@@ -1,6 +1,6 @@
 """Linguistic corrections never mutate source records or unrelated message facts."""
 from app.ingest.identity import build_identity_index
-from app.ingest.qce import load_export
+from tests.fixture_messages import load_export
 from app.measure.analysis import AnalysisSession
 from app.declare.input_settings import input_settings
 from tests._helpers import msg, user, text_element, write_export

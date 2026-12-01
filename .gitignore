@@ -143,7 +143,6 @@ _srv.log
 !/app/ingest/data/
 /app/ingest/data/*
 !/app/ingest/data/qq_faces.json
-!/app/ingest/data/COPYING-QCE
 
 # Temporary runtime directories from local development probes
 /tmp*/

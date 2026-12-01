@@ -84,7 +84,7 @@ def test_incremental_reader_handles_live_partial_lines_and_new_attempt(tmp_path)
 
 def test_roster_records_each_call_once(tmp_path):
     from app.ingest.identity import build_identity_index
-    from app.ingest.qce import load_export
+    from tests.fixture_messages import load_export
     from app.measure.analysis import AnalysisSession
     from tests._helpers import msg, user, text_element, write_export
     export = load_export(str(write_export(tmp_path, [msg(msg_id='1', seq=1,

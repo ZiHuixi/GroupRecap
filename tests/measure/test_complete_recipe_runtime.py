@@ -12,7 +12,7 @@ from app.declare.registry import ITEMS_BY_ID
 from app.measure.runtime import validate_runtime
 from app.measure.metric_members import member_twins
 from app.measure.toolkit.matching import PhraseMatcher
-from app.ingest.qce import load_export
+from tests.fixture_messages import load_export
 from tests._helpers import msg, user, text_element, write_export
 
 

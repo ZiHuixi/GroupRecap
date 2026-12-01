@@ -8,6 +8,7 @@ from app.declare.item import OutputDecl
 from app.declare.registry import OUTPUTS_BY_REF
 from app.server import create_app
 from app.view.present import present
+from tests.fixture_messages import analyze_fixture
 from tests._helpers import write_export, leaderboard_fixture
 
 
@@ -35,7 +36,7 @@ def test_review_candidates_marks_corrections_and_original_snapshot(tmp_path):
     source.mkdir()
     raw = write_export(source, leaderboard_fixture()).read_bytes()
     with TestClient(create_app(str(tmp_path / "data"))) as client:
-        first = client.post("/api/analysis/sync", files={"file": ("chat.json", raw)}).json()
+        first = analyze_fixture(client, raw).json()
         base = "/api/analysis/" + first["analysisId"]
         review = client.get(base + "/review").json()
         assert len(review["outputs"]) == len(OUTPUTS_BY_REF)
@@ -103,7 +104,7 @@ def test_anonymous_additive_corrections_preserve_previous_private_exclusions(tmp
     source.mkdir()
     raw = write_export(source, leaderboard_fixture()).read_bytes()
     with TestClient(create_app(str(tmp_path / "data"))) as client:
-        first = client.post("/api/analysis/sync", files={"file": ("chat.json", raw)}, data={
+        first = analyze_fixture(client, raw, data={
             "privacy": '{"mode":"share","hide":["uin","nickname"]}', "input_settings": '{"filters":{"exclude_uins":["10003"]}}'}).json()
         pid = next(member["pid"] for member in first["roster"] if member["messages"] > 0)
         removed = next(member["messages"] for member in first["roster"] if member["pid"] == pid)

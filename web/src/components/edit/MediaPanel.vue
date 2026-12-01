@@ -12,7 +12,7 @@ type MediaConnection = {state:'unprepared'|'stopped'|'starting'|'login'|'wrongAc
 type MediaProgress = {total:number; processed:number; ready:number; failed:number;
   phaseTotal:number; phaseCompleted:number; phaseRemainingSeconds:number|null}
 type MediaJob = {message:string; done:boolean; error?:string; cancelling?:boolean; elapsedSeconds?:number; mediaProgress?:MediaProgress}
-type Manifest = {activeJob:string|null; acquisitionSource?:string; options:Options; recommendedPersonalTop:number; recommendationComplete:boolean; requestedDistinct:number; selected:string[];
+type Manifest = {activeJob:string|null; options:Options; recommendedPersonalTop:number; recommendationComplete:boolean; requestedDistinct:number; selected:string[];
   groupDistinct:number; personalMembers:number; affectedMembers:number; omitted:number; ready:number; bytes:number;
   choices:{personalTop:number;distinct:number;fits:boolean}[];
   resources:{key:string;status:string;bytes?:number;animated?:boolean;evidence?:string;reason?:string;failed?:boolean}[]}
@@ -29,7 +29,7 @@ let timer: ReturnType<typeof setTimeout>|undefined, disposed = false
 let connectionTimer: ReturnType<typeof setTimeout>|undefined
 let connectionCheck = 0
 const mediaPath = () => '/analysis/'+props.reportId+'/media'
-const usesNapCat = computed(() => manifest.value?.acquisitionSource === 'napcat' && !!manifest.value.resources.length)
+const usesNapCat = computed(() => !!manifest.value?.resources.length)
 const localOnly = computed(() => qq.value && qq.value.state !== 'ready' && qq.value.state !== 'busy')
 const progress = computed(() => active.value?.mediaProgress)
 const failures = computed(() => {
@@ -152,7 +152,6 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
             <RouterLink v-else-if="qq?.state === 'unprepared'" class="btn btn-sm" :to="{name:'new'}">前往 QQ 连接设置</RouterLink>
           </div>
           <p v-if="qqError" class="warn" role="alert">{{qqError}}</p>
-          <p v-if="manifest.selected.length && manifest.acquisitionSource === 'qce'" class="desk-note"><WorkspaceIcon name="connection" :size="17" />需要指定图片目录或连接时，可在「设置 → 数据来源 → 导入记录补图」配置。</p>
           <div class="media-actions"><button class="btn btn-primary" :disabled="busy||fetching||!manifest.resources.length" @click="fetchImages()">{{fetching?'正在获取…':manifest.ready || failedCount ? '获取缺失图片' : '获取素材'}}</button><button v-if="fetching" class="btn" :disabled="cancelling||active?.cancelling||!jobId" @click="cancel()">停止</button><button class="btn" @click="downloadList()">下载需求清单</button><button class="btn" :disabled="busy||fetching" @click="refresh()">刷新清单</button></div>
           <section v-if="fetching" class="media-progress" aria-label="素材获取进度">
             <div class="media-progress-line" role="status">

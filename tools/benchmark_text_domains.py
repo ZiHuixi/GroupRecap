@@ -13,7 +13,7 @@ import sys
 from time import perf_counter
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app.ingest.qce import load_export
+from tools.native_dataset import load_capture
 from app.ingest.identity import build_identity_index
 from app.measure.analysis import AnalysisSession
 
@@ -24,17 +24,17 @@ ITEMS = ['word.cloud', 'word.pairs', 'word.abbrev', 'word.kaomoji',
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('export', type=Path)
+    parser.add_argument('capture', type=Path, help='Completed NapCat task state.json')
     parser.add_argument('--before', type=Path)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     started = perf_counter()
     digest = hashlib.sha256()
-    with args.export.open('rb') as stream:
+    with args.capture.open('rb') as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b''):
             digest.update(chunk)
     fingerprint = 'sha256:' + digest.hexdigest()
-    export = load_export(str(args.export))
+    export = load_capture(str(args.capture))
     identity = build_identity_index(export.messages)
     load_seconds = perf_counter() - started
 

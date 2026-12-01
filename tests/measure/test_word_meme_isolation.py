@@ -5,7 +5,7 @@ from app.declare.registry import ITEMS_BY_ID
 from app.declare.params import effective_values
 from app.declare.sources import effective_keys
 from app.ingest.identity import build_identity_index
-from app.ingest.qce import load_export
+from tests.fixture_messages import load_export
 from app.measure.analysis import AnalysisSession
 from app.measure.toolkit.words import WordMiner
 from app.measure.toolkit.shortmeme import ShortMemeOptions, mine_short_memes

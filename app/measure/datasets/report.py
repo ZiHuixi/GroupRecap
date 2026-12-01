@@ -48,7 +48,7 @@ class ReportDataset:
         meta_data = (
             {}
             if meta is None
-            else {k: getattr(meta, k, "") for k in ("exporter", "qce_version", "exported_at")}
+            else {k: getattr(meta, k, "") for k in ("exporter", "exported_at")}
         )
         identity_data = dict(
             senders=len(identity.senders),
@@ -94,9 +94,6 @@ def _corpus_reader(messages, store):
 
 def _native_observations(messages, store):
     with _corpus_reader(messages, store) as db:
-        if db.execute("SELECT 1 FROM corpus_meta WHERE key='qce_header'").fetchone():
-            # Imported sequence numbers and message IDs retain their original strings.
-            return _raw_observations(messages)
         db.create_function('is_blank', 1, lambda text: not text.strip(), deterministic=True)
         table = _scope_table(messages)
         sums = db.execute(f"""SELECT

@@ -3,7 +3,7 @@ from collections import Counter
 from types import SimpleNamespace
 
 from app.ingest.identity import build_identity_index
-from app.ingest.qce import load_export
+from tests.fixture_messages import load_export
 from app.measure.analysis import AnalysisSession
 from app.measure.datasets.language import LanguageDataset
 from app.measure.metric_language import word_preferences, cooccurrence, topic_migration, cloud

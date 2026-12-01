@@ -1,6 +1,6 @@
 import type { RouteLocationRaw } from 'vue-router'
 
-export type AnalysisSource = 'import' | 'history' | 'reanalyze'
+export type AnalysisSource = 'history' | 'reanalyze'
 type PendingAnalysis = { analysisId: string; source: AnalysisSource; task?: string }
 const pendingKey = 'groupreport.pending-analyses'
 
@@ -18,7 +18,7 @@ export function pendingAnalyses(): PendingAnalysis[] {
   try {
     const jobs = JSON.parse(localStorage.getItem(pendingKey) || '[]')
     return Array.isArray(jobs) ? jobs.filter(job => typeof job?.analysisId === 'string'
-      && ['history', 'import', 'reanalyze'].includes(job.source)) : []
+      && ['history', 'reanalyze'].includes(job.source)) : []
   } catch { return [] }
 }
 

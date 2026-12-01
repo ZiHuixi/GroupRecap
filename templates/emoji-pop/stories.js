@@ -992,10 +992,10 @@
       rows(payload).slice(0, 5).forEach(r => {
         const key = el('div', 'face-key');
         const value = label(r);
-        const path = window.STANDARD_FACE_ASSETS?.[value.replace(/^\//, '')];
-        if (title === 'QQ 表情' && path && window.__REPORT_ASSETS__?.[path]) {
+        const url = title === 'QQ 表情' && window.REPORT_SHARED_ASSETS.image('qq-faces', r.faceId || value);
+        if (url) {
           const image = el('img');
-          image.src = window.__REPORT_ASSETS__[path];
+          image.src = url;
           image.alt = value;
           add(key, image);
         } else if (title === 'Unicode Emoji' && unicodeArt[value]) add(key, icon(unicodeArt[value], 'unicode-picture'));

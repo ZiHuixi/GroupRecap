@@ -40,7 +40,6 @@ def report_recipe(op, m, ctx, out):
             )
         for key, label in (
             ("exporter", "导出工具"),
-            ("qce_version", "导出器版本"),
             ("exported_at", "导出时间"),
         ):
             if m["meta"].get(key):

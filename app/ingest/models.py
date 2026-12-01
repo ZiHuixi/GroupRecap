@@ -11,9 +11,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
-from typing import Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 #: 东八区相对 UTC 的固定偏移（秒）。中国大陆 1991 年后无夏令时。
 SHANGHAI_OFFSET_SECONDS = 8 * 3600
@@ -103,16 +103,8 @@ class Mention:
 class Interact:
     """一次「互动动作」（戳一戳 / 拍一拍那一类）。
 
-    QCE 把这类消息存成 `type=system, subType=17` 的灰条，正文形如
-    「B服 琴柳我老婆踢了踢好女孩的尸体，噫，恶心」——**发起者与受者只在
-    `items` 数组的 qq 元素里带 uid**，在正文里只能靠字符串切，而群名片本身
-    就可能含空格/标点（实测 sender.name 与正文前缀只有 186/586 一致，
-    其余被截断），所以归属必须走 items，不能 grep 正文。
-
-    verb 是动作本身（「踢了踢」/「拍了拍」/…）。真实导出里出现 6 种，
-    名字用最多的那个由调用方按计数决定，这里不写死白名单——
-    判「是不是互动」靠的是**结构**（有 nudge 图标 + 前后各一个 qq），
-    不是动词表。
+    NapCat 灰条的结构化条目提供双方的身份和动作。正文里的昵称可能包含
+    空格或标点，也可能被截断，无法可靠地用来识别成员。
     """
 
     verb: str
@@ -236,3 +228,22 @@ def hour_from_ms(timestamp_ms: int) -> int:
     """毫秒时间戳 → 东八区小时（0-23），整数运算，不构造 datetime。"""
 
     return ((timestamp_ms // _MS_PER_HOUR) + 8) % 24
+
+
+@dataclass(frozen=True, slots=True)
+class ChatInfo:
+    """Conversation metadata."""
+
+    name: str = ""
+    group_id: str = ""
+    member_count: int = 0
+    raw: Dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class ExportMeta:
+    """Capture metadata."""
+
+    exported_at: str = ""
+    exporter: str = ""
+    raw: Dict[str, Any] = field(default_factory=dict)

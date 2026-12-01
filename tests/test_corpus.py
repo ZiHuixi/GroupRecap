@@ -256,23 +256,6 @@ def test_gc_retains_shared_frozen_versions_until_the_last_pin_is_released(store)
     assert store.db.execute('SELECT count(*) FROM body_fts WHERE body_fts MATCH ?',('旧正文',)).fetchone()[0] == 0
 
 
-def test_streaming_qce_adapter_keeps_fields_millisecond_order_and_group_metadata(tmp_path):
-    from dataclasses import replace
-    from app.corpus.import_qce import import_qce
-    from app.ingest.qce import load_export
-    from tests._helpers import msg,user,text_element,image_element,reply_element,write_export
-    records = [msg(msg_id='second',seq=9,ts=1793080800900,sender=user('123','昵称'),
-        elements=[text_element('文字😀'),image_element(),reply_element('first','123','昵称')]),
-        msg(msg_id='first',seq=8,ts=1793080800123,sender=user('123','昵称'),elements=[text_element('更早')])]
-    path = write_export(tmp_path,records)
-    expected = load_export(str(path))
-    actual = import_qce(tmp_path/'napcat',path,'sha256:synthetic-qce')
-    assert [asdict(row) for row in actual.messages] == [asdict(replace(row,index=n)) for n,row in enumerate(expected.messages)]
-    assert actual.chat_info == expected.chat_info
-    assert actual.meta.exported_at == expected.meta.exported_at
-    with Corpus(actual.messages.path) as corpus:
-        point = corpus.freeze(1793080800123,1793080800123)
-        assert len(MessageSequence(corpus.path,point))==1
 def test_frozen_diagnostics_are_part_of_dataset_identity(tmp_path):
     from app.corpus.snapshot import open_export
     root = tmp_path/'napcat'
@@ -286,31 +269,6 @@ def test_frozen_diagnostics_are_part_of_dataset_identity(tmp_path):
         assert corpus.freeze(0,2**53,diagnostics={'unresolved':1})==first
     assert open_export(root,first.as_dict()).meta.raw['diagnostics']=={'unresolved':1}
     assert open_export(root,second.as_dict()).meta.raw['diagnostics']=={'unresolved':2}
-
-
-def test_qce_duplicate_original_ids_preserve_messages_and_reply_lookup(tmp_path):
-    from app.corpus.import_qce import import_qce
-    from tests._helpers import msg,user,text_element,reply_element,write_export
-    records = [msg(msg_id='same',seq=n,ts=1793080800000+n*1000,sender=user('123','成员'),
-        elements=[text_element('第'+str(n)+'条')]) for n in range(2)]
-    records.append(msg(msg_id='reply',seq=2,ts=1793080802000,sender=user('456','另一位'),
-        elements=[reply_element('same','123','成员'),text_element('回复')]))
-    actual = import_qce(tmp_path/'napcat',write_export(tmp_path,records),'synthetic-duplicate-ids')
-    assert len(actual.messages)==3
-    assert [row.message_id for row in actual.messages]==['same','same','reply']
-    positions = actual.messages.id_positions()
-    try:
-        assert positions.get('same')==1
-        assert positions.get('reply')==2
-    finally:
-        positions.close()
-
-    first = actual.messages.id_positions(first=True)
-    try:
-        assert first.get('same') == 0
-        assert first.get('reply') == 2
-    finally:
-        first.close()
 
 
 def test_media_location_refresh_preserves_dataset_and_analysis_signatures(store):
@@ -365,7 +323,7 @@ def test_native_reply_lookup_uses_message_version_and_scope_indexes(store):
 
 
 def test_identity_projection_preserves_every_reference_and_three_pass_order(tmp_path, monkeypatch):
-    from app.corpus.import_qce import import_qce
+    from tests.fixture_messages import fixture_capture
     from app.ingest.identity import build_identity_index
     from tests._helpers import msg, user, text_element, image_element, write_export
     rows = []
@@ -386,7 +344,7 @@ def test_identity_projection_preserves_every_reference_and_three_pass_order(tmp_
                 {'type': 'nor', 'text': '加入了本群'}]}})
         rows.append(msg(msg_id=str(i), seq=i, ts=1793080800000+i,
             sender=sender, elements=elements))
-    export = import_qce(tmp_path/'napcat', write_export(tmp_path, rows), 'identity-projection')
+    export = fixture_capture(tmp_path/'napcat', write_export(tmp_path, rows), 'identity-projection')
     sequence = export.messages
     selected = sequence.select('identity-subset', lambda: (m for m in sequence if m.index%3))
     cases = []
@@ -402,7 +360,7 @@ def test_identity_projection_preserves_every_reference_and_three_pass_order(tmp_
     for messages, refs, expected in cases:
         assert list(messages.identity_references()) == refs
         assert build_identity_index(messages, references=messages.identity_references) == expected
-        assert expected.senders['20000'].message_count == 0
+        assert expected.senders['uid:u_event'].message_count == 0
     sequence.should_stop = lambda: True
     with pytest.raises(InterruptedError):
         next(sequence.identity_references())

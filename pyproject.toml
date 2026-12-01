@@ -32,7 +32,6 @@ classifiers = [
 dependencies = [
     "fastapi>=0.110",
     "uvicorn[standard]>=0.27",
-    "python-multipart>=0.0.9",
     "openai>=1.55.3",
     "httpx>=0.27",
     "packaging>=23",
@@ -40,13 +39,12 @@ dependencies = [
     "tiktoken>=0.9",
     "jieba-fast>=0.53",
     "pydantic>=2.5",
-    "ijson>=3.2",
     "zstandard>=0.22",
 ]
 
 [project.optional-dependencies]
-# 大文件（>80MB）流式解析与更快的 JSON 后端。
-fastjson = ["ijson>=3.2", "orjson>=3.9"]
+# 可选的 JSON 后端。
+fastjson = ["orjson>=3.9"]
 # 开发/测试与打包。
 dev = [
     "pytest>=8",
@@ -78,7 +76,7 @@ include = ["app", "app.*"]
 [tool.setuptools.package-data]
 # app/measure/toolkit/segment.py 用 Path(__file__).parent / "resources" / "baidu_stopwords.txt"
 # 读停用词表，必须随包分发，否则安装后分词会退化成不过滤停用词。
-app = ["ingest/data/*", "napcat/plugin/*.mjs", "napcat/plugin/*.json", "napcat/NAPCAT-LICENSE", "measure/toolkit/resources/*.txt", "deliver/ai_data/*.json", "deliver/ai_data/*.tiktoken", "deliver/ai_data/*.txt"]
+app = ["napcat/plugin/*.mjs", "napcat/plugin/*.json", "napcat/NAPCAT-LICENSE", "measure/toolkit/resources/*.txt", "deliver/ai_data/*.json", "deliver/ai_data/*.tiktoken", "deliver/ai_data/*.txt"]
 
 [tool.pytest.ini_options]
 minversion = "8.0"

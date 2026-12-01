@@ -3,7 +3,7 @@ from copy import deepcopy
 from pathlib import Path
 from app.declare.registry import ITEMS_BY_ID
 from app.ingest.identity import build_identity_index
-from app.ingest.qce import load_export
+from tests.fixture_messages import load_export
 from app.measure.analysis import AnalysisSession
 from app.measure.context import InsightContext
 from app.measure import runtime

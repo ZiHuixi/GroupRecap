@@ -17,14 +17,14 @@ from datetime import datetime
 from datetime import timezone, timedelta
 from pathlib import Path
 
-from fastapi import APIRouter, Body, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Body, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, StreamingResponse, Response, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from .system import _require_local_origin
 
 from ..declare.analysis import validate_analysis, fingerprint
-from ..declare.params import PARAMS, effective_values
+from ..declare.params import PARAMS
 from ..declare.input_settings import FILTER_SPECS, input_settings as normalize_settings
 from ..declare.privacy import schemas_for_analysis
 from ..declare.registry import ITEMS_BY_ID
@@ -32,7 +32,6 @@ from ..declare.sources import effective_keys, shares_word_assignment
 from ..infra import analysis_store, asset_store, plan_store
 from ..infra.storage import bytes_at, corpus_storage
 from ..infra.performance import timed, span
-from ..ingest.bundle import MAX_INPUT_BYTES
 from ..ingest.privacy import PrivacyPolicy, build_alias_map
 from ..ingest.analysis_privacy import apply_analysis_privacy
 from ..measure.analysis import AnalysisSession
@@ -235,8 +234,6 @@ def _compute_publish(request, session, analysis_id, **kwargs):
             request.app.state.db.release_analysis_input(analysis_id)
             if not kwargs.get("upload_id") and not analysis_store.analysis_path(request.app.state.paths.analyses, analysis_id).exists():
                 asset_store.delete_input(request.app.state.paths.assets, analysis_id)
-                analysis_store.analysis_path(request.app.state.paths.uploads, analysis_id).unlink(missing_ok=True)
-                (request.app.state.paths.uploads / (analysis_id + "-avatars.zip")).unlink(missing_ok=True)
         raise
 
 
@@ -349,82 +346,6 @@ def catalog():
              for item in ITEMS_BY_ID.values()]}
 
 
-async def _prepare_upload(request, file, params, input_settings, privacy):
-    try:
-        changes = json.loads(params)
-        settings = json.loads(input_settings)
-        policy_value = json.loads(privacy)
-        if not isinstance(changes, dict) or any(not isinstance(v, dict) for v in changes.values()):
-            raise ValueError("参数必须按分析项分组")
-    except (ValueError, TypeError):
-        raise HTTPException(400, "参数必须是 {itemId: {key: value}}") from None
-    policy = _policy(policy_value)
-    try:
-        settings = normalize_settings(settings)
-        for item_id, values in changes.items():
-            if item_id not in ITEMS_BY_ID:
-                raise ValueError("没有这个分析项：" + item_id)
-            effective_values(effective_keys(ITEMS_BY_ID[item_id]), changes=values)
-    except ValueError as error:
-        raise HTTPException(400, str(error)) from None
-    analysis_id = _identity()
-    path = analysis_store.analysis_path(request.app.state.paths.uploads, analysis_id)
-    try:
-        name = (file[0].filename or "") if len(file) == 1 else ""
-        if not name.lower().endswith(".json") or "/" in name or "\\" in name:
-            raise ValueError("请选择一个 .json 聊天记录文件")
-        size, digest = 0, hashlib.sha256()
-        with path.open("xb") as stream:
-            while block := await file[0].read(1024 * 1024):
-                size += len(block)
-                if size > MAX_INPUT_BYTES:
-                    raise HTTPException(413, "导出文件超过 512 MiB")
-                stream.write(block)
-                digest.update(block)
-        if not size:
-            raise ValueError("导出文件是空的")
-        from ..corpus.import_qce import validate_standard_export
-        await run_in_threadpool(validate_standard_export, path)
-        raw_fingerprint = "sha256:" + digest.hexdigest()
-    except (ValueError, OSError) as error:
-        path.unlink(missing_ok=True)
-        raise HTTPException(400, str(error) if isinstance(error, ValueError) else "导出文件无法读取") from None
-    except Exception:
-        path.unlink(missing_ok=True)
-        raise
-    return analysis_id, path, raw_fingerprint, changes, settings, policy
-
-
-async def _queue_import(request, file, params, input_settings, privacy, *, wait):
-    ident,path,digest,changes,settings,policy = await _prepare_upload(request,file,params,input_settings,privacy)
-    try:
-        job = request.app.state.analysis_supervisor.submit(dict(operation='import',analysisId=ident,
-            inputFingerprint=digest,settings=settings,changes=changes,
-            privacy=dict(mode=policy.mode,hide=sorted(policy.hide))))
-    except Exception:
-        path.unlink(missing_ok=True)
-        raise
-    if not wait:
-        return dict(analysisId=ident,stage=job.stage)
-    while not job.done:
-        await asyncio.sleep(.05)
-    if job.error or job.cancelled:
-        raise HTTPException(400,job.error or job.message)
-    return _load(request,ident)
-
-
-@router.post('/sync')
-async def analyze(request: Request, file: list[UploadFile] = File(...), params: str = Form('{}'),
-                  input_settings: str = Form('{}'), privacy: str = Form('{}')):
-    return await _queue_import(request,file,params,input_settings,privacy,wait=True)
-
-
-@router.post('')
-async def start_analysis(request: Request, file: list[UploadFile] = File(...), params: str = Form('{}'),
-                         input_settings: str = Form('{}'), privacy: str = Form('{}')):
-    return await _queue_import(request,file,params,input_settings,privacy,wait=False)
-
-
 @router.get("")
 def list_analyses(request: Request, limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0)):
     rows = []
@@ -480,8 +401,6 @@ def analysis_storage(request: Request, analysis_id: str):
         shared_input = db.analysis_input_references(input_id) > 1
         add('assets', '报告素材', [analysis_store.analysis_path(paths.assets, input_id).with_suffix('')],
             shared=shared_input)
-        add('uploads', '导入文件', [analysis_store.analysis_path(paths.uploads, input_id),
-                                  paths.uploads / (input_id + '-avatars.zip')], shared=shared_input)
         export_root = paths.exports.resolve()
         exports = {Path(record['path']) for record in db.list_analysis_exports(analysis_id)}
         add('exports', '报告导出文件', [path for path in exports if path.is_relative_to(export_root)])
@@ -590,10 +509,6 @@ def delete_analysis(request: Request, analysis_id: str):
                 analysis_store.analysis_path(folder, analysis_id).unlink(missing_ok=True)
             if not retained:
                 asset_store.delete_input(paths.assets, upload_id)
-                analysis_store.analysis_path(paths.uploads, upload_id).unlink(missing_ok=True)
-                avatar_zip = paths.uploads / (upload_id + '-avatars.zip')
-                if avatar_zip.resolve().parent == paths.uploads.resolve():
-                    avatar_zip.unlink(missing_ok=True)
             if archive and archive.is_file():
                 remove_report_evidence(archive.parent / 'evidence.sqlite3', analysis_id)
                 with Corpus(archive) as corpus:

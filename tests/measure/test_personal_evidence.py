@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 from app.measure.metric_culture import candidate_use
 from app.measure.analysis import AnalysisSession
-from app.ingest.qce import load_export
+from tests.fixture_messages import load_export
 from app.ingest.identity import build_identity_index
 from app.ingest.analysis_privacy import apply_analysis_privacy
 from app.ingest.privacy import PrivacyPolicy
