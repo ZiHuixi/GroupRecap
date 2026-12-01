@@ -595,14 +595,6 @@ def _search(evidence_source, pattern, *, progress=None, should_stop=None):
         return evidence_source._searches[key]
     writer = evidence.begin(key) if evidence else None
     try:
-        previous = evidence.get(pattern.previous_pattern) if evidence and getattr(pattern, 'previous_pattern', None) else None
-        if previous is not None:
-            # Every removed term contains the retained core. The old index
-            # still lists exactly the matching messages; recount the spans.
-            from contextlib import closing
-            with closing(previous[3].positions()) as positions:
-                return _scan_search(evidence_source,pattern,writer,progress,should_stop,
-                                    positions=positions,total=previous[1])
         return _scan_search(evidence_source,pattern,writer,progress,should_stop)
     except BaseException:
         if writer:
@@ -610,11 +602,11 @@ def _search(evidence_source, pattern, *, progress=None, should_stop=None):
         raise
 
 
-def _scan_search(evidence_source,pattern,writer,progress,should_stop,*,positions=None,total=None):
+def _scan_search(evidence_source,pattern,writer,progress,should_stop):
     key = pattern.pattern
     messages = evidence_source.messages
-    selected = enumerate(messages) if positions is None else ((index, messages[index]) for index in positions)
-    total = len(messages) if total is None else total
+    selected = enumerate(messages)
+    total = len(messages)
     seen, indices = set(), []
     total_matches = matched_messages = 0
     numeric = isinstance(pattern, _NumericPattern)
@@ -666,7 +658,7 @@ def _scan_search(evidence_source,pattern,writer,progress,should_stop,*,positions
 
 
 def context(snapshot, evidence_source, word, *, limit=5, offset=0, domain='word', progress=None, should_stop=None,
-            variant_only=False, owner=None, load_snapshot=None, counted_word=None):
+            variant_only=False, owner=None, counted_word=None):
     if not evidence_source._lock.acquire(blocking=False):
         _notify(progress, should_stop, 'waiting')
         while not evidence_source._lock.acquire(timeout=.1):
@@ -674,7 +666,7 @@ def context(snapshot, evidence_source, word, *, limit=5, offset=0, domain='word'
     try:
         return _context(snapshot, evidence_source, word, limit=limit, offset=offset, domain=domain,
                         progress=progress, should_stop=should_stop, variant_only=variant_only, owner=owner,
-                        load_snapshot=load_snapshot, counted_word=counted_word)
+                        counted_word=counted_word)
     finally:
         evidence_source._lock.release()
 
@@ -708,7 +700,7 @@ def _review_pattern(snapshot, evidence_source, word, domain, variant_only=False,
 
 
 def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress, should_stop,
-             variant_only, owner=None, load_snapshot=None, counted_word=None):
+             variant_only, owner=None, counted_word=None):
     if domain not in ('word', 'meme'):
         raise ValueError('未知文字审核领域')
     hide = set(snapshot.get('privacy', {}).get('hide', ()))
@@ -725,22 +717,13 @@ def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress
         pattern = _CountedWordPattern(('counted-word-v1', snapshot['analysisId'], word_key(word), expected))
         saved_pattern = pattern, {}
     if evidence_source.evidence and saved_pattern is None:
-        from ..corpus.report_evidence import exact_variant_key,load_pattern,numeric_pattern,restore_pools
-
-        def resolve_variants():
-            if 'measures' in snapshot:
-                return _variants(snapshot, word)
-            if load_snapshot is not None:
-                report = load_snapshot()
-                restore_pools(evidence_source.evidence.path, report)
-                return _variants(report, word)
-            return None
+        from ..corpus.report_evidence import exact_variant_key,load_pattern,numeric_pattern
 
         if owner and variant_only and domain == 'meme':
             saved_pattern = load_pattern(evidence_source.evidence,snapshot['analysisId'],domain,
                                          exact_variant_key(owner, word),True)
         saved_pattern = saved_pattern or load_pattern(evidence_source.evidence,snapshot['analysisId'],
-            domain,word,variant_only,resolve_variants=resolve_variants)
+            domain,word,variant_only)
         if saved_pattern is None and domain=='meme' and re.fullmatch(r'[0-9]{2,}',word):
             numeric = numeric_pattern(evidence_source.evidence,snapshot['analysisId'],word)
             if numeric is not None:

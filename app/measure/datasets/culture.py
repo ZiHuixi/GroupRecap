@@ -392,7 +392,7 @@ class CultureDataset:
             ]
             suppressed = []
             verdicts = {}
-        usage = {**_candidate_usage(mining, candidates, short, mode, rows), **grouped_usage}
+        usage = {**_candidate_usage(mining, candidates, short, mode), **grouped_usage}
         if mode == 'meme':
             candidates, usage, families, diagnostics = reconcile_expression_groups(
                 candidates, mining, short, rows, usage, families)
@@ -434,23 +434,8 @@ class CultureDataset:
         )
 
 
-def _usage_from_rows(candidates, rows):
-    """Fallback attribution for non-long-meme candidate sets."""
-    from ..toolkit.matching import PhraseMatcher
-
-    matcher = PhraseMatcher(row["text"] for row in candidates)
-    usage = {}
-    for pid, _ts, _length, text, _images in rows:
-        if not pid or not text:
-            continue
-        for phrase in matcher.matches(text):
-            senders = usage.setdefault(phrase, {})
-            senders[pid] = senders.get(pid, 0) + 1
-    return usage
-
-
-def _candidate_usage(mining, candidates, short, mode, rows):
-    """Use miner-scoped support when available, with legacy fallback for mocks."""
+def _candidate_usage(mining, candidates, short, mode):
+    """Use only the messages attributed by each miner."""
     accepted = {row["text"] for row in candidates}
     usage = {text: dict(counts) for text, counts in
              (getattr(mining, "candidate_usage", {}) or {}).items() if text in accepted}
@@ -458,8 +443,6 @@ def _candidate_usage(mining, candidates, short, mode, rows):
         for text, counts in (getattr(short, "usage", {}) or {}).items():
             if text in accepted and text not in usage:
                 usage[text] = dict(counts)
-    if not usage and mode != "numeric":
-        return _usage_from_rows(candidates, rows)
     return usage
 
 

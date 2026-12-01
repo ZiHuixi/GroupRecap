@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 """新词发现（PMI + 邻接熵）与词组二次合并。
 
-从 _archive/old-trees/work/new/analyzer.py 的 _discover_new_words / _merge_word_pairs /
-_reprocess_word_frequency 移植，保留全部质量闸门：
+质量约束：
 
 * _is_plausible_word 的语言学先验（首尾虚词、重复片段、已知词拼接）
 * PMI 的 1-gram 概率必须来自**字符级频次**（不能用分词结果）
@@ -152,10 +151,8 @@ class WordMiningResult:
     replay_priorities: Dict[str, float] = field(default_factory=dict)
 
     def applied_count(self, original: str) -> int:
-        """Count the observed candidate spelling, retaining legacy result support."""
-        key = word_key(original)
-        forms = self.word_forms.get(key)
-        return forms.get(original, 0) if forms is not None else self.word_freq.get(key, 0)
+        """Count only occurrences of this exact candidate spelling."""
+        return self.word_forms.get(word_key(original), {}).get(original, 0)
 
 
 def _text_weights(texts):

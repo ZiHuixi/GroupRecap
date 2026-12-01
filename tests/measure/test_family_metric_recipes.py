@@ -217,7 +217,7 @@ def test_recipe_contract_rejects_missing_sources_and_unbound_parameters(monkeypa
             declarations.validate_recipes()
 
 
-def test_migration_catalog_reflects_live_recipe_status():
+def test_catalog_reflects_live_recipe_status():
     from tools.theme_catalog import catalog
 
     migration = catalog()["migration"]
