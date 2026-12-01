@@ -36676,6 +36676,8 @@
           "idField": "faceId",
           "source": "face.top::main",
           "input": "faces",
+          "limitOption": "displayLimit",
+          "minimumOption": "minimumValue",
           "enabledOption": "showFaces"
         }
       ],

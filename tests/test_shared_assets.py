@@ -55,19 +55,26 @@ def filenames(ids):
 def test_standard_packages_only_visible_face_artwork(face_report):
     snapshot, _ = face_report
     items = [
-        {'id': 'recap', 'module': 'recap-faces', 'source': 'face.top::main', 'options': {'faceCount': 1}},
+        {'id': 'recap', 'module': 'recap-faces', 'source': 'face.top::main',
+         'options': {'faceCount': 1, 'displayLimit': 4, 'minimumValue': 23}},
         {'id': 'ranking', 'module': 'face-top', 'source': 'face.top::main', 'options': {'visibleCount': 2}},
         {'id': 'hidden', 'module': 'face-top', 'source': 'face.top::main', 'hidden': True},
         {'id': 'disabled', 'module': 'recap-faces', 'source': 'face.top::main', 'options': {'showFaces': False}},
     ]
     document = render_report(snapshot, 'standard', items)
-    assert set(embedded(document)['files']) == filenames(['0', '1'])
+    # Include faces reachable on later batches, with both the pool cap and threshold applied.
+    assert set(embedded(document)['files']) == filenames(['0', '1', '2'])
+    limits = items[0]['options']
+    limits.update(displayLimit=2)
+    assert set(embedded(render_report(snapshot, 'standard', items[:1]))['files']) == filenames(['0', '1'])
+    limits.update(displayLimit=0, minimumValue=0)
+    assert set(embedded(render_report(snapshot, 'standard', items[:1]))['files']) == filenames([str(i) for i in range(6)])
     archive, _ = site_archive(document)
     with ZipFile(BytesIO(archive)) as bundle:
         actual = [bundle.read(name) for name in bundle.namelist() if name.endswith('.webp')]
-    for name in filenames(['0', '1']):
+    for name in filenames(['0', '1', '2']):
         assert actual.count((THEMES / '_shared/assets' / name).read_bytes()) == 1
-    assert (THEMES / '_shared/assets/qq-faces/2.webp').read_bytes() not in actual
+    assert (THEMES / '_shared/assets/qq-faces/3.webp').read_bytes() not in actual
     assert not embedded(render_report(snapshot, 'standard', items[2:]))
 
 
@@ -78,12 +85,14 @@ def test_emoji_pop_includes_reachable_personal_faces(face_report):
     group = [{'id': 'group-faces', 'module': 'faces', 'source': 'face.top::main'}]
     personal = [{'id': 'my-faces', 'module': 'my-gallery'}]
     render = embedded(render_report(snapshot, 'emoji-pop', group, personal=personal))
-    assert set(render['files']) == filenames(['0', '1', '2', '3', '4', '7', '8', '9', '11'])
+    assert set(render['files']) == filenames(['0', '1', '2', '3', '4', '5', '7', '8', '9', '11'])
     own = embedded(render_report(snapshot, 'emoji-pop', group, personal=personal, member=people[0]))
     assert set(own['files']) == filenames(['0', '7', '8', '9'])
     hidden = deepcopy(snapshot)
     hidden['privacy']['hide'].append('personal_entry')
-    assert set(embedded(render_report(hidden, 'emoji-pop', group, personal=personal))['files']) == filenames(['0', '1', '2', '3', '4'])
+    assert set(embedded(render_report(hidden, 'emoji-pop', group, personal=personal))['files']) == filenames(['0', '1', '2', '3', '4', '5'])
+    group[0]['options'] = {'displayLimit': 2, 'minimumValue': 24}
+    assert set(embedded(render_report(hidden, 'emoji-pop', group, personal=personal))['files']) == filenames(['0', '1'])
 
 @pytest.mark.parametrize('theme,module,options,selector,count', [
     ('standard', 'recap-faces', {'faceCount': 2}, '.rc-qq-face', 2),

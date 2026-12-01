@@ -215,13 +215,15 @@ def test_repeated_manifest_metadata_restores_exact_values_without_executing_text
         pytest.skip('Node is required to execute the offline metadata decoder')
     text = '中文 metadata </script> \\ \\0 " ${literal} \u2028 ' * 6
     manifest = {'modules': {str(i): {'description': text, 'options': [text, i]} for i in range(80)}}
-    expression = templates_module._manifest_expression(manifest)
-    assert len(expression) < len(templates_module._embed(manifest))
-    assert '</script>' not in expression
-    result = subprocess.run([node, '-e', 'process.stdout.write(JSON.stringify(' + expression + '))'],
-                            check=True, capture_output=True, encoding='utf8')
-    assert json.loads(result.stdout) == manifest
-    manifest['literal'] = '\0this string is authored'
+    for literal in ['regular text', '~0']:
+        manifest['literal'] = literal
+        expression = templates_module._manifest_expression(manifest)
+        assert len(expression) < len(templates_module._embed(manifest))
+        assert '</script>' not in expression
+        result = subprocess.run([node, '-e', 'process.stdout.write(JSON.stringify(' + expression + '))'],
+                                check=True, capture_output=True, encoding='utf8')
+        assert json.loads(result.stdout) == manifest
+    manifest['secondLiteral'] = '\0this string is authored'
     assert templates_module._manifest_expression(manifest) == templates_module._embed(manifest)
 
 

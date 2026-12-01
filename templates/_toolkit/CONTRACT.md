@@ -35,7 +35,7 @@
 
 公共素材统一放在 `templates/_shared/assets/`。主题清单顶层的 `sharedAssets` 列出始终需要的文件，例如 `['brand/mark.svg']`。在入口引入 `../_shared/assets.js` 后，用 `REPORT_SHARED_ASSETS.url('brand/mark.svg')` 取得交付地址。需要按版式选取的素材应在模块规则声明。
 
-模块的 `sharedAssets` 每条规则指定 `collection`，其 `index.json` 将编号映射到可选的 `label` 和素材变体。`source` 约束主绑定，`input` 指向模块的固定输入别名。`idField` 用编号选取，`field` 用行字段选取，默认字段为 `label`。`limit` 指定最多取多少行，`limitOption` 从模块选项读取实际数量，`enabledOption` 在对应选项为 `false` 时跳过该规则。个人模块可声明 `personalChoices: true`，从 `source` 对应的个人投影选择可见成员的 `top` 条目。这里的筛选和数量要与渲染器一致。
+模块的 `sharedAssets` 每条规则指定 `collection`，其 `index.json` 将编号映射到可选的 `label` 和素材变体。`source` 约束主绑定，`input` 指向模块的固定输入别名。`idField` 用编号选取，`field` 用行字段选取，默认字段为 `label`。`limit` 指定最多取多少行，`limitOption` 从模块选项读取实际数量。省略 `limit` 时，`limitOption` 的 0 表示全部。`minimumOption` 从模块选项读取行的最低 `value`，`enabledOption` 在对应选项为 `false` 时跳过该规则。个人模块可声明 `personalChoices: true`，从 `source` 对应的个人投影选择可见成员的 `top` 条目。这里的筛选和数量要与渲染器一致。
 
 图片集合可以提供 `still` 和 `motion`。例如 `REPORT_SHARED_ASSETS.image('qq-faces', row.faceId || row.label)` 会按读者的减少动态效果偏好选择变体。缺图时返回空字符串，主题可显示原名称。单文件 HTML 内联选中的资源，站点 ZIP 将它们按内容去重写入 `assets/`。主题预览使用本地资源 URL。
 

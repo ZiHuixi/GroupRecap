@@ -1170,7 +1170,9 @@
           "collection": "qq-faces",
           "idField": "faceId",
           "source": "face.top::main",
-          "input": "faces"
+          "input": "faces",
+          "limitOption": "displayLimit",
+          "minimumOption": "minimumValue"
         }
       ],
       "name": "小表情，也很忙",
