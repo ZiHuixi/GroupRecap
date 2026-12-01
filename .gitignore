@@ -31,8 +31,6 @@ release/
 *.egg
 .eggs/
 *.spec
-# PyInstaller 的 spec 是仓库里要维护的源文件，不能被上面那条通配吃掉
-!tools/build.spec
 
 # ---- 前端 ----
 node_modules/
@@ -111,7 +109,7 @@ scratch_t/
 /_items.json
 # 视觉验收时起的无头 Chrome profile（一个就几十 MB）与截图、离线预览产物。
 # 这些目录都在仓库根下临时建，收尾应当删掉；留在盘上时由这几条兜住，
-# 避免 git add -A 把浏览器缓存一起提交（踩过一次，500 MB）。
+# 避免 git add -A 把浏览器缓存一起提交。
 _cdp_*/
 _shots/
 tools/out/

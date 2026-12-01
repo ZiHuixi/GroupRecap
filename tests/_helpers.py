@@ -245,7 +245,7 @@ def write_export(tmp_path: Path, messages: List[Dict[str, Any]], name: str = "æµ
 
     payload = {
         "metadata": {"name": "QQChatExporter", "version": "0.1.0", "exportedAt": "2026-10-27T06:00:00Z"},
-        "chatInfo": {"name": name, "peerUid": "926399373", "type": "group"},
+        "chatInfo": {"name": name, "peerUid": "10090", "type": "group"},
         "statistics": {"senders": [], "messageCount": len(messages)},
         "messages": messages,
         "exportOptions": {"version": "6", "preferGroupMemberName": True},

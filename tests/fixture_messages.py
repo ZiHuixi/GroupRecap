@@ -229,7 +229,7 @@ def fixture_capture(root, source, name):
 
     payload = json.loads(source if isinstance(source, bytes) else Path(source).read_bytes())
     chat = payload['chatInfo']
-    group = str(chat.get('peerUid', '926399373'))
+    group = str(chat.get('peerUid', '10090'))
     raws = list(native_messages(payload['messages']))
     target = corpus_path(root, corpus_id(name, group))
     with Corpus(target, account=name, group=group, name=chat.get('name', '')) as corpus:

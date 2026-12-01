@@ -186,14 +186,14 @@ def test_null_uin_zero_is_not_a_real_person() -> None:
             msg_id="m1",
             seq=1,
             ts=TS_2026_10_27_0600Z,
-            sender=user("3131352968", "晦夕", uid="u_A"),
+            sender=user("10031", "合成成员", uid="u_A"),
             elements=[text_element("撤回前")],
         ),
         msg(
             msg_id="m2",
             seq=2,
             ts=TS_2026_10_27_0600Z + 1000,
-            sender={"uin": "0", "uid": "u_A", "name": "晦夕"},
+            sender={"uin": "0", "uid": "u_A", "name": "合成成员"},
             elements=[system_element(1, "你撤回了一条消息")],
             declared_type="system",
             system=True,
@@ -202,7 +202,7 @@ def test_null_uin_zero_is_not_a_real_person() -> None:
     ]
     normalized, identity = build(messages)
     keys = {identity.key_of(m.sender) for m in normalized}
-    assert keys == {"3131352968"}, "uin=0 的消息必须靠 uid 回填到真实 uin"
+    assert keys == {"10031"}, "uin=0 的消息必须靠 uid 回填到真实 uin"
     assert identity.null_uin_messages == 1
 
 
@@ -210,22 +210,15 @@ def test_null_uin_zero_is_not_a_real_person() -> None:
 
 
 def test_multiple_group_cards_merge_into_one_sender() -> None:
-    """uin 3131352968 有 6 种群名片 -> 1 个人、6 个别名。"""
+    """uin 10031 有 6 种群名片 -> 1 个人、6 个别名。"""
 
-    cards = [
-        "晦夕（He/Him/他）",
-        "凶狠晦夕",
-        "永雏晦夕",
-        "晦夕（亡师李文亚）",
-        "晦夕（尽孝黑豹中）",
-        "21岁无孩宝爸自学西医中",
-    ]
+    cards = [f"测试名片 {index}" for index in range(6)]
     messages = [
         msg(
             msg_id="m%d" % i,
             seq=i,
             ts=TS_2026_10_27_0600Z + i * 1000,
-            sender=user("3131352968", card, nickname="晦夕", group_card=card),
+            sender=user("10031", card, nickname="合成成员", group_card=card),
             elements=[text_element("第 %d 条" % i)],
         )
         for i, card in enumerate(cards, start=1)
@@ -233,17 +226,17 @@ def test_multiple_group_cards_merge_into_one_sender() -> None:
     normalized, identity = build(messages)
 
     assert len(identity.senders) == 1
-    sender = identity.senders["3131352968"]
-    assert sender.uin == "3131352968"
+    sender = identity.senders["10031"]
+    assert sender.uin == "10031"
     assert len(sender.group_cards) == 6
     assert set(sender.group_cards) == set(cards)
     # Public aliases include the six group cards and QQ nickname, never personal remarks.
-    assert "晦夕" in sender.aliases
+    assert "合成成员" in sender.aliases
     for card in cards:
         assert card in sender.aliases
     assert sender.display_name in cards  # 展示名必须是某张真实群名片
-    assert identity.merged_keys == ("3131352968",)
-    assert identity.raw_multi_card_uins == ("3131352968",)
+    assert identity.merged_keys == ("10031",)
+    assert identity.raw_multi_card_uins == ("10031",)
 
 
 def test_exporter_private_remark_is_not_a_public_alias_or_display_name():
@@ -271,20 +264,20 @@ def test_same_uin_different_uid_still_one_person() -> None:
             msg_id="m1",
             seq=1,
             ts=TS_2026_10_27_0600Z,
-            sender=user("2761493391", "NuanFuBot_9178", uid="u_old"),
+            sender=user("10032", "TestBotReader", uid="u_old"),
             elements=[text_element("旧 uid")],
         ),
         msg(
             msg_id="m2",
             seq=2,
             ts=TS_2026_10_27_0600Z + 1000,
-            sender=user("2761493391", "NuanFuBot_9178", uid="u_new"),
+            sender=user("10032", "TestBotReader", uid="u_new"),
             elements=[text_element("新 uid")],
         ),
     ]
     _, identity = build(messages)
     assert len(identity.senders) == 1
-    assert identity.senders["2761493391"].message_count == 2
+    assert identity.senders["10032"].message_count == 2
 
 
 def test_display_name_falls_back_to_nickname_then_key() -> None:
@@ -318,7 +311,7 @@ def test_bot_detected_by_name_signal() -> None:
             msg_id="m1",
             seq=1,
             ts=TS_2026_10_27_0600Z,
-            sender=user("2854196310", "Q群管家"),
+            sender=user("10033", "Q群管家"),
             elements=[text_element("欢迎大佬加入群聊！欢迎新人积极水群～")],
         ),
         msg(
@@ -331,13 +324,13 @@ def test_bot_detected_by_name_signal() -> None:
     ]
     normalized, identity = build(messages)
     bots = detect_bots(normalized, identity)
-    assert [b.uin for b in bots] == ["2854196310"]
+    assert [b.uin for b in bots] == ["10033"]
     # 改名之后 reason 带硬/软分层，不再是笼统的 name:
     assert "name-hard:管家" in bots[0].reasons
 
 
 def test_bot_detected_by_template_ratio() -> None:
-    """名字看不出来（示例甲），但 B 站推送模板占 28% -> 判 bot。"""
+    """名字看不出来（合成星云猫），但 B 站推送模板占 28% -> 判 bot。"""
 
     messages = []
     for i in range(20):
@@ -350,13 +343,13 @@ def test_bot_detected_by_template_ratio() -> None:
                 msg_id="m%d" % i,
                 seq=i,
                 ts=TS_2026_10_27_0600Z + i * 1000,
-                sender=user("91001", "示例甲"),
+                sender=user("10034", "合成星云猫"),
                 elements=[text_element(body)],
             )
         )
     normalized, identity = build(messages)
     bots = detect_bots(normalized, identity)
-    assert [b.uin for b in bots] == ["91001"]
+    assert [b.uin for b in bots] == ["10034"]
     assert bots[0].template_hits == 8
     assert bots[0].hit_ratio == pytest.approx(0.4)
 
@@ -369,7 +362,7 @@ def test_real_user_repeater_is_not_a_bot() -> None:
             msg_id="m%d" % i,
             seq=i,
             ts=TS_2026_10_27_0600Z + i * 1000,
-            sender=user("91002", "示例乙"),
+            sender=user("10035", "合成猫"),
             elements=[text_element("哈哈哈哈")],
         )
         for i in range(30)
@@ -398,15 +391,15 @@ def test_low_ratio_template_hits_do_not_flag_bot() -> None:
 
 
 def test_昵称里带_bot_的真人不会被误判成机器人() -> None:
-    """回归：NuanFuBot_9178 是真人（模板命中 0），旧规则靠一条正则剔掉了他 7,577 条。"""
+    """昵称包含 bot 且没有模板证据时，保留此成员。"""
 
     messages = [
         msg(
             msg_id="m%d" % i,
             seq=i,
             ts=TS_2026_10_27_0600Z + i * 1000,
-            sender=user("2761493391", "NuanFuBot_9178"),
-            elements=[text_element("能吃苦就一直吃 %d" % i)],
+            sender=user("10032", "TestBotReader"),
+            elements=[text_element("测试正文编号 %d" % i)],
         )
         for i in range(40)
     ]
@@ -461,7 +454,7 @@ def test_filters_drop_system_and_bots_with_stats() -> None:
             msg_id="m1",
             seq=1,
             ts=TS_2026_10_27_0600Z,
-            sender=user("2854196310", "Q群管家"),
+            sender=user("10033", "Q群管家"),
             elements=[text_element("欢迎加入本群")],
         ),
         msg(
@@ -491,7 +484,7 @@ def test_filters_drop_system_and_bots_with_stats() -> None:
     assert stats.dropped_system == 1
     assert stats.dropped_total == 2
     assert stats.text_messages == 1
-    assert [b.uin for b in stats.bots] == ["2854196310"]
+    assert [b.uin for b in stats.bots] == ["10033"]
 
 
 def test_filter_rules_are_independent_switches() -> None:
@@ -578,7 +571,7 @@ def test_load_export_reads_header_and_messages(tmp_path: Path) -> None:
     export = load_export(str(path))
 
     assert export.chat_info.name == "测试群"
-    assert export.chat_info.group_id == "926399373", "groupId 在 peerUid 上"
+    assert export.chat_info.group_id == "10090", "groupId 在 peerUid 上"
     assert export.meta.exporter == "QQChatExporter", "导出器名在 metadata.name 上"
     assert export.streamed is False
     assert len(export.messages) == 1
