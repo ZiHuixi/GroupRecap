@@ -13,7 +13,10 @@ import httpx
 from PIL import Image
 
 from ..declare.avatars import REMOTE_AVATAR
-from .assets import AVATAR_MAX_BYTES, _encode_image
+from .assets import AVATAR_MAX_BYTES, AVATAR_SIZE, _encode_image
+
+POSTER_AVATAR_SIZE = 256
+POSTER_AVATAR_MAX_BYTES = 64 * 1024
 
 _cache = OrderedDict()
 _lock = Lock()
@@ -26,13 +29,21 @@ def fetch_avatar(url, client=None):
     return _fetch_thumbnail(url, client)
 
 
+def fetch_poster_avatar(url, client=None):
+    """Fetch a larger version of an approved avatar for the personal poster."""
+    if not REMOTE_AVATAR.fullmatch(url):
+        return None
+    larger_url = url.removesuffix('140') + '640'
+    return _fetch_thumbnail(larger_url, client, size=POSTER_AVATAR_SIZE, max_bytes=POSTER_AVATAR_MAX_BYTES)
+
+
 def group_avatar(group_id):
     if not isinstance(group_id, str) or not group_id.isascii() or not group_id.isdecimal() or len(group_id) > 20:
         return None
     return _fetch_thumbnail(f'https://p.qlogo.cn/gh/{group_id}/{group_id}/100')
 
 
-def _fetch_thumbnail(url, client=None):
+def _fetch_thumbnail(url, client=None, *, size=AVATAR_SIZE, max_bytes=AVATAR_MAX_BYTES):
     with _lock:
         if url in _cache:
             return _cache[url]
@@ -50,8 +61,10 @@ def _fetch_thumbnail(url, client=None):
         with Image.open(io.BytesIO(raw)) as image:
             if image.width * image.height > 4_000_000:
                 return None
-        encoded = _encode_image(bytes(raw))
-        if encoded and len(encoded[0]) <= AVATAR_MAX_BYTES:
+            if size > AVATAR_SIZE:
+                size = min(size, image.width, image.height)
+        encoded = _encode_image(bytes(raw), size=size)
+        if encoded and len(encoded[0]) <= max_bytes:
             result = 'data:image/webp;base64,' + base64.b64encode(encoded[0]).decode('ascii')
             with _lock:
                 _cache[url] = result
@@ -64,7 +77,7 @@ def _fetch_thumbnail(url, client=None):
 
 
 class AvatarCache:
-    """The same account thumbnail serves captures, reports and later exports."""
+    """Cache capture thumbnails and higher resolution poster assets separately."""
 
     def __init__(self, data_root):
         self.root = Path(data_root) / 'cache' / 'avatars'
@@ -77,9 +90,25 @@ class AvatarCache:
 
     def read(self, url):
         try:
-            with self._path(url).open('rb') as file:
-                image = file.read(AVATAR_MAX_BYTES + 1)
-            if 12 < len(image) <= AVATAR_MAX_BYTES and image[:4] == b'RIFF' and image[8:12] == b'WEBP':
+            return self._read(self._path(url), AVATAR_MAX_BYTES)
+        except ValueError:
+            return None
+
+    def fetch_poster(self, url, client):
+        target = self._path(url).with_suffix(f'.{POSTER_AVATAR_SIZE}.webp')
+        image = self._read(target, POSTER_AVATAR_MAX_BYTES)
+        if image is None:
+            image = fetch_poster_avatar(url, client)
+            if image:
+                self._store(target, image)
+        return image or self.fetch(url, client)
+
+    @staticmethod
+    def _read(target, max_bytes):
+        try:
+            with target.open('rb') as file:
+                image = file.read(max_bytes + 1)
+            if 12 < len(image) <= max_bytes and image[:4] == b'RIFF' and image[8:12] == b'WEBP':
                 return 'data:image/webp;base64,' + base64.b64encode(image).decode('ascii')
         except (OSError, ValueError):
             pass
@@ -92,7 +121,10 @@ class AvatarCache:
         image = fetch_avatar(url, client)
         if not image:
             return None
-        target = self._path(url)
+        self._store(self._path(url), image)
+        return image
+
+    def _store(self, target, image):
         temp = target.with_suffix('.' + uuid.uuid4().hex + '.tmp')
         try:
             self.root.mkdir(parents=True, exist_ok=True)
@@ -105,7 +137,6 @@ class AvatarCache:
                 temp.unlink(missing_ok=True)
             except OSError:
                 pass
-        return image
 
 
 def prepare(analysis, layout, manifest, avatars, *, cache=None):
@@ -114,7 +145,9 @@ def prepare(analysis, layout, manifest, avatars, *, cache=None):
         return {}
     roster = {r['pid']: r for r in analysis.get('roster', [])}
     selected = {}
-    def select(pid):
+    poster_urls = set()
+
+    def select(pid, *, poster=False):
         if pid not in roster:
             return
         existing = avatars.get(pid, '')
@@ -124,13 +157,16 @@ def prepare(analysis, layout, manifest, avatars, *, cache=None):
             url = roster[pid].get('avatarUrl', '')
             if isinstance(url, str) and REMOTE_AVATAR.fullmatch(url):
                 selected[pid] = url
+                if poster:
+                    poster_urls.add(url)
+
     for request in manifest.get('rasterAvatars', []):
         if request.get('scope') == 'person':
             if 'personal_entry' not in analysis.get('privacy', {}).get('hide', []) and (
                 manifest.get('personalPlan') or layout.get('scope') == 'person'
             ):
                 for pid in roster:
-                    select(pid)
+                    select(pid, poster=True)
             continue
         source = request['source']
         payload = None
@@ -153,6 +189,10 @@ def prepare(analysis, layout, manifest, avatars, *, cache=None):
     if remote:
         with httpx.Client() as client, ThreadPoolExecutor(max_workers=min(8, len(remote))) as pool:
             def download(url):
+                if url in poster_urls:
+                    if cache is not None:
+                        return cache.fetch_poster(url, client)
+                    return fetch_poster_avatar(url, client) or fetch_avatar(url, client)
                 return cache.fetch(url, client) if cache is not None else fetch_avatar(url, client)
 
             for (pid, _), value in zip(remote, pool.map(download, [url for _, url in remote])):

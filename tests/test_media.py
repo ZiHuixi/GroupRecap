@@ -70,6 +70,21 @@ def test_distinct_budget_and_placed_module_counts_are_enforced():
         settings({"limit": 101})
 
 
+def test_sticker_display_limit_and_minimum_are_independent_of_media_budget():
+    module = {
+        "module": "recap-stickers", "source": "pack.top::main",
+        "options": {"visibleCount": 9, "minimumValue": 2},
+        "payload": {"rows": [dict(key=f"kept{i}", value=3) for i in range(15)] + [dict(key="below", value=1)]},
+    }
+    group = {"scenes": [{"modules": [module]}]}
+    assert demand({}, group, {})["selected"] == [f"kept{i}" for i in range(9)]
+    module["options"]["visibleCount"] = 0
+    result = demand({}, group, {}, {"limit": 12})
+    assert result["groupDistinct"] == 15
+    assert result["selected"] == [f"kept{i}" for i in range(12)]
+    assert result["omitted"] == 3
+
+
 def test_a_single_personal_favorite_can_exceed_budget_without_lying_about_coverage():
     result = demand(analysis([[str(i)] for i in range(200)]), {}, PERSONAL)
     assert result["recommendedPersonalTop"] == 1

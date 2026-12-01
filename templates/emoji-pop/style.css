@@ -477,3 +477,17 @@ html[data-report-viewport="deck"] #deck > .sc .guess-lead {
     min-width: 44px;
   }
 }
+
+/* Keep the smaller footer and the rows inside the same reading area. */
+.ranking-body { position: relative; display: flex; flex: 1 1 0; min-height: 0; flex-direction: column; gap: 1.2cqw; }
+.scene-ranking .poster-core .ranking-body .ranking-list { flex: 1 1 0; min-height: 0; grid-auto-rows: minmax(min-content, 1fr); }
+.scene-ranking .ranking-body > [hidden], .rank-ending-paged > [hidden] { display: none !important; }
+.scene-ranking .poster-core .ranking-body .ranking-probe {
+  position: absolute; inset: 0 0 auto; visibility: hidden; pointer-events: none; grid-auto-rows: auto;
+}
+.scene-ranking .poster-core .rank-ending.rank-ending-paged {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: 2cqw;
+}
+.scene-ranking .rank-ending-paged .rank-total-line { display: flex; align-items: center; margin: 0; padding: 1.25cqw 2cqw; line-height: 1.2; }
+.scene-ranking .rank-ending-paged .story-batch { align-self: stretch; margin: 0; gap: 1cqw; }
+.scene-ranking .rank-ending-paged .story-batch button { align-self: stretch; min-height: 26px; padding: 1.25cqw 2cqw; white-space: nowrap; }

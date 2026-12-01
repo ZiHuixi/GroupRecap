@@ -19,7 +19,8 @@
       "recap.css",
       "recap-scenes.css",
       "personal-recap.css",
-      "recap-poster.css"
+      "recap-poster.css",
+      "reader-height.css"
     ],
     "scripts": [
       "adaptations.js",
@@ -32,6 +33,7 @@
       "recap-poster.js",
       "recap.js",
       "recap-motion.js",
+      "reader-height.js",
       "renderers.js"
     ]
   },
@@ -35573,6 +35575,16 @@
         "chars": "msg.chars::main"
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 18,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
@@ -35627,6 +35639,16 @@
         "inventory": "pack.inventory::main"
       },
       "options": {
+        "minimumValue": {
+          "type": "number",
+          "label": "入选至少出现或发生几次",
+          "default": 1,
+          "min": 0,
+          "max": 1000000,
+          "step": 1,
+          "section": "content",
+          "hint": "按每条结果的统计次数筛选；0 表示不限。"
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
@@ -35640,10 +35662,10 @@
         },
         "visibleCount": {
           "type": "number",
-          "label": "图片候选数量",
+          "label": "贴纸展示数量（0 为全部）",
           "default": 24,
-          "min": 8,
-          "max": 30,
+          "min": 0,
+          "max": 5000,
           "step": 1,
           "section": "content"
         }
@@ -35670,7 +35692,7 @@
         "pack.top::main"
       ],
       "data": {
-        "limit": 60
+        "limit": 5000
       }
     },
     "recap-cloud": {
@@ -35681,6 +35703,16 @@
         "dedup": "word.cloud::dedup"
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 78,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
@@ -35724,7 +35756,7 @@
         "word.cloud::main"
       ],
       "data": {
-        "limit": 60
+        "limit": 5000
       }
     },
     "recap-inventory": {
@@ -35736,6 +35768,16 @@
         "density": "pack.density::main"
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 18,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "showKinds": {
           "type": "bool",
           "label": "显示不同种数",
@@ -35798,6 +35840,26 @@
         "followers": "meme.repeatFollowers::main"
       },
       "options": {
+        "minimumValue": {
+          "type": "number",
+          "label": "入选至少出现或发生几次",
+          "default": 1,
+          "min": 0,
+          "max": 1000000,
+          "step": 1,
+          "section": "content",
+          "hint": "按每条结果的统计次数筛选；0 表示不限。"
+        },
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 18,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
@@ -35842,7 +35904,7 @@
         "meme.repeat::main"
       ],
       "data": {
-        "limit": 60
+        "limit": 5000
       }
     },
     "recap-names": {
@@ -35851,6 +35913,26 @@
       "renderer": "recap",
       "inputs": {},
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 18,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
+        "minimumNames": {
+          "type": "number",
+          "label": "入选至少几个名字",
+          "default": 3,
+          "min": 1,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "只展示记录中的名字数量达到该值的成员。"
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
@@ -35881,6 +35963,16 @@
         "punctuation": "word.punctPersona::main"
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 18,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
@@ -35914,6 +36006,16 @@
         "rhythm": "time.rhythm::main"
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 9,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
@@ -35952,7 +36054,7 @@
         "time.hour::main"
       ],
       "data": {
-        "limit": 60
+        "limit": 5000
       }
     },
     "recap-memes": {
@@ -35963,6 +36065,16 @@
         "personal": "meme.hot::personal"
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
@@ -35998,7 +36110,7 @@
         "rec.topText::main"
       ],
       "data": {
-        "limit": 60
+        "limit": 5000
       }
     },
     "recap-actions": {
@@ -36011,6 +36123,26 @@
         "received": "social.interactRecv::main"
       },
       "options": {
+        "minimumValue": {
+          "type": "number",
+          "label": "入选至少出现或发生几次",
+          "default": 1,
+          "min": 0,
+          "max": 1000000,
+          "step": 1,
+          "section": "content",
+          "hint": "按每条结果的统计次数筛选；0 表示不限。"
+        },
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
@@ -36032,7 +36164,7 @@
         "rel.interact::main"
       ],
       "data": {
-        "limit": 60
+        "limit": 5000
       }
     },
     "recap-calendar": {
@@ -36094,6 +36226,16 @@
       "renderer": "recap",
       "inputs": {},
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 36,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "text",
           "label": "标题",
@@ -36122,6 +36264,16 @@
         "direction": "rel.oneArrow::main"
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "showVolume": {
           "type": "bool",
           "label": "显示聊得比较多",
@@ -36167,7 +36319,7 @@
         "rel.closest::main"
       ],
       "data": {
-        "limit": 60
+        "limit": 5000
       }
     },
     "recap-surge": {
@@ -36176,6 +36328,16 @@
       "renderer": "recap",
       "inputs": {},
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 18,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
@@ -36208,7 +36370,7 @@
         "topic.cooccur::main"
       ],
       "data": {
-        "limit": 60
+        "limit": 5000
       }
     },
     "recap-numeric": {
@@ -36219,6 +36381,26 @@
         "personal": "meme.numeric::personal"
       },
       "options": {
+        "minimumValue": {
+          "type": "number",
+          "label": "入选至少出现或发生几次",
+          "default": 1,
+          "min": 0,
+          "max": 1000000,
+          "step": 1,
+          "section": "content",
+          "hint": "按每条结果的统计次数筛选；0 表示不限。"
+        },
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
@@ -36247,7 +36429,7 @@
         "meme.numeric::main"
       ],
       "data": {
-        "limit": 60
+        "limit": 5000
       }
     },
     "recap-replies": {
@@ -36261,6 +36443,26 @@
         "latency": "msg.latency::main"
       },
       "options": {
+        "minimumValue": {
+          "type": "number",
+          "label": "入选至少出现或发生几次",
+          "default": 1,
+          "min": 0,
+          "max": 1000000,
+          "step": 1,
+          "section": "content",
+          "hint": "按每条结果的统计次数筛选；0 表示不限。"
+        },
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 15,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "showCounts": {
           "type": "bool",
           "label": "显示引用次数",
@@ -36326,6 +36528,16 @@
         "long": "msg.longPost::main"
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 18,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "showAverage": {
           "type": "bool",
           "label": "显示平均字数",
@@ -36385,6 +36597,16 @@
       "renderer": "recap",
       "inputs": {},
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
@@ -36401,7 +36623,7 @@
         "pack.spread::main"
       ],
       "data": {
-        "limit": 60
+        "limit": 5000
       }
     },
     "recap-links": {
@@ -36413,6 +36635,16 @@
         "types": "topic.linkType::main"
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 15,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
@@ -36434,7 +36666,7 @@
         "media.cards::main"
       ],
       "data": {
-        "limit": 60
+        "limit": 5000
       }
     },
     "recap-faces": {
@@ -36444,8 +36676,6 @@
           "idField": "faceId",
           "source": "face.top::main",
           "input": "faces",
-          "limit": 3,
-          "limitOption": "faceCount",
           "enabledOption": "showFaces"
         }
       ],
@@ -36458,6 +36688,26 @@
         "overview": "emote.overview::main"
       },
       "options": {
+        "minimumValue": {
+          "type": "number",
+          "label": "入选至少出现或发生几次",
+          "default": 1,
+          "min": 0,
+          "max": 1000000,
+          "step": 1,
+          "section": "content",
+          "hint": "按每条结果的统计次数筛选；0 表示不限。"
+        },
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 15,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "showFaces": {
           "type": "bool",
           "label": "显示 QQ 表情",
@@ -36508,7 +36758,7 @@
         "emoji.top::main"
       ],
       "data": {
-        "limit": 60
+        "limit": 5000
       }
     },
     "recap-longreads": {
@@ -36519,6 +36769,16 @@
         "flood": "msg.flood::main"
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 9,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
@@ -36538,7 +36798,7 @@
         "rec.longest::main"
       ],
       "data": {
-        "limit": 60
+        "limit": 5000
       }
     },
     "recap-oldreplies": {
@@ -36547,6 +36807,16 @@
       "renderer": "recap",
       "inputs": {},
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 9,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
@@ -36563,7 +36833,7 @@
         "hist.necro::main"
       ],
       "data": {
-        "limit": 60
+        "limit": 5000
       }
     },
     "recap-details-language": {
@@ -37473,6 +37743,16 @@
         "people": "life.newcomers::people"
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
@@ -37489,7 +37769,7 @@
       ],
       "aiSlots": {},
       "data": {
-        "limit": 60
+        "limit": 5000
       }
     },
     "recap-forward": {
@@ -37503,6 +37783,16 @@
         "people": "social.forward::main"
       },
       "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
         "title": {
           "type": "longtext",
           "label": "标题",
@@ -37519,7 +37809,7 @@
       ],
       "aiSlots": {},
       "data": {
-        "limit": 60
+        "limit": 5000
       }
     },
     "life-newcomers-people": {

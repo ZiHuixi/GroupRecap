@@ -212,7 +212,7 @@
   }
   function sceneNode(scene, last){
     var page=drawScene(scene);
-    if(last)A(page,U.reportCredit(data.attribution));
+    if(last)A(page.querySelector('.pr-page-foot')||page,U.reportCredit(data.attribution));
     return page;
   }
   function drawScene(scene){if(scene.modules.length===1&&String((manifest.modules[scene.modules[0].module]||{}).renderer||'').indexOf('personal-recap.')===0)return window.QQ_PERSONAL_RECAP.scene(scene,draw);if(scene.modules.length===1&&(manifest.modules[scene.modules[0].module]||{}).renderer==='recap')return window.QQ_RECAP.scene(scene,draw);var page=E('section','sc');page.dataset.scene=scene.id;page.dataset.tier=scene.tier;page.dataset.m=scene.motion.css;page.dataset.gb=scene.groupBoundary;page.dataset.group=scene.group;

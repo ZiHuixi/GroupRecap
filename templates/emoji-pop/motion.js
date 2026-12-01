@@ -36,7 +36,7 @@
     ranking: [
       ['.podium-trophy', 'pop', 20], ['.podium-card[data-rank="3"]', 'step', 50],
       ['.podium-card[data-rank="2"]', 'step', 108], ['.podium-card[data-rank="1"]', 'step', 170],
-      ['.ranking-row', 'lift', 165, 27]
+      ['.ranking-list:not(.ranking-probe) .ranking-row', 'lift', 165, 27]
     ],
     stickers: [
       ['.sticker-wall > .poster-counter', 'left', 0], ['.sticker-print', 'drop', 40, 27]

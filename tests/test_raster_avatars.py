@@ -7,7 +7,7 @@ from PIL import Image
 import httpx
 
 from app.compose.manifest import normalize_manifest, LayoutError
-from app.deliver.raster_avatars import prepare, fetch_avatar
+from app.deliver.raster_avatars import AvatarCache, prepare, fetch_avatar
 
 
 def fixture():
@@ -55,7 +55,7 @@ def test_personal_poster_prepares_published_roster_and_deduplicates(monkeypatch)
     a, l, m = fixture(); m['rasterAvatars'].append({'scope': 'person'}); m['personalPlan'] = [{}]
     calls = []
     def download(url, client): calls.append(url); return 'data:image/webp;base64,YXZhdGFy'
-    monkeypatch.setattr('app.deliver.raster_avatars.fetch_avatar', download)
+    monkeypatch.setattr('app.deliver.raster_avatars.fetch_poster_avatar', download)
     assert set(prepare(a, l, m, {})) == {r['pid'] for r in a['roster']}
     assert len(calls) == len(a['roster'])
 
@@ -78,6 +78,33 @@ def test_fetch_converts_image_to_small_webp(monkeypatch):
     assert uri.startswith('data:image/webp;base64,')
     image = Image.open(io.BytesIO(base64.b64decode(uri.split(',', 1)[1])))
     assert image.size == (96, 96)
+
+
+def test_personal_poster_cache_keeps_larger_image_and_falls_back(tmp_path):
+    url = 'https://q1.qlogo.cn/g?b=qq&nk=54321&s=140'
+    second_url = 'https://q1.qlogo.cn/g?b=qq&nk=54322&s=140'
+    requests = []
+
+    def download(request):
+        size = int(request.url.params['s'])
+        requests.append(size)
+        raw = io.BytesIO()
+        Image.new('RGB', (size, size), 'red').save(raw, 'PNG')
+        return httpx.Response(200, content=raw.getvalue())
+
+    def dimensions(uri):
+        with Image.open(io.BytesIO(base64.b64decode(uri.split(',', 1)[1]))) as image:
+            return image.size
+
+    cache = AvatarCache(tmp_path)
+    with httpx.Client(transport=httpx.MockTransport(download)) as client:
+        assert dimensions(cache.fetch(url, client)) == (96, 96)
+        assert dimensions(cache.fetch_poster(url, client)) == (256, 256)
+        assert dimensions(cache.fetch(second_url, client)) == (96, 96)
+    assert requests == [140, 640, 140]
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(503))) as client:
+        assert dimensions(AvatarCache(tmp_path).fetch_poster(url, client)) == (256, 256)
+        assert dimensions(cache.fetch_poster(second_url, client)) == (96, 96)
 
 
 def test_manifest_restricts_raster_avatar_requests():

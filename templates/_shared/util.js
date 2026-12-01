@@ -183,9 +183,28 @@
     return url.href;
   }
 
+  // A zero limit deliberately means all published, eligible rows.
+  function limitItems(items, maximum) {
+    return maximum > 0 ? items.slice(0, Math.floor(maximum)) : items;
+  }
+
+  function qualifiedItems(items, minimum) {
+    return minimum > 0 ? items.filter(function(row){ return Number.isFinite(row.value) && row.value >= minimum; }) : items;
+  }
+
+  function fitPhrases(phrases, width, measure) {
+    var selected = [];
+    for (var i = 0; i < phrases.length && selected.length < 4; i++) {
+      var next = selected.concat(phrases[i]);
+      if (selected.length && measure(next.join(' · ')) > width) break;
+      selected = next;
+    }
+    return selected.join(' · ');
+  }
+
   window.QQ_UTIL = {
     s: s, num: num, mb: mb, dur: dur, max: max, argmax: argmax, sum: sum,
     el: el, add: add, clear: clear, clamp: clamp, alpha: alpha,
-    icon: icon, iconText: iconText, reportCredit: reportCredit, groupReportUrl: groupReportUrl
+    icon: icon, iconText: iconText, reportCredit: reportCredit, groupReportUrl: groupReportUrl, limitItems: limitItems, qualifiedItems: qualifiedItems, fitPhrases: fitPhrases
   };
 })();

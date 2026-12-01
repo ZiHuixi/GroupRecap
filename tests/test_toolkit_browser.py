@@ -164,6 +164,8 @@ def test_standard_export_applies_module_data_settings(tmp_path):
     members = [row['pid'] for row in snapshot['roster'][:3]]
     snapshot['measures']['person.rename']['main']['rows'] = {
         name_key: {'v': 2, 'x': {'names': ['试验昵称', '试验昵称二'], 'eligible': True}},
+        **{person['pid']: {'v': 3, 'x': {'names': ['甲名', '乙名', '丙名'], 'eligible': True}}
+           for person in snapshot['roster'][1:9]},
     }
     snapshot['measures']['meme.repeat']['main']['rows'] = {
         label: {'v': 3, 'x': {'label': label, 'senders': 3, 'members': members}}
@@ -180,7 +182,10 @@ def test_standard_export_applies_module_data_settings(tmp_path):
         {'id': 'repeat', 'module': 'recap-repeat', 'options': {'exampleCount': 2}},
         {'id': 'faces', 'module': 'recap-faces', 'options': {'faceCount': 1, 'emojiCount': 2}},
         {'id': 'hidden-faces', 'module': 'recap-faces', 'options': {'showFaces': False, 'emojiCount': 2}},
-        {'id': 'names', 'module': 'recap-names', 'data': {'drop': [name_key]}},
+        {'id': 'names', 'module': 'recap-names', 'options': {'displayLimit': 0}},
+        {'id': 'names-one', 'module': 'recap-names', 'options': {'displayLimit': 1}},
+        {'id': 'names-empty', 'module': 'recap-names', 'options': {'minimumNames': 4}},
+        {'id': 'names-relaxed', 'module': 'recap-names', 'options': {'minimumNames': 2, 'displayLimit': 0}},
     ], 'personal': {'theme': 'standard', 'mode': 'custom', 'items': [
         {'id': 'connections', 'module': 'personal-recap.connections', 'options': {'contactsPerBatch': 1}},
     ]}}
@@ -199,14 +204,30 @@ def test_standard_export_applies_module_data_settings(tmp_path):
             page.goto(address)
             deck = page.locator('#deck')
             expect(deck.locator('.rc-voice-lane, .rc-voice-runner')).to_have_count(3)
+            voices = deck.locator('[data-scene="voices"]')
+            expect(voices.get_by_role('button', name='换一批')).to_have_count(0)
+            voices.get_by_role('button', name='查看发言榜').click()
+            assert page.locator('dialog[open] .rc-rank-row').count() > 3
+            page.locator('dialog[open]').get_by_role('button', name='关闭').click()
             expect(deck.locator('.rc-word')).to_have_count(8)
             expect(deck.locator('.rc-repeat')).to_have_count(2)
             expect(deck.locator('[data-scene="faces"] .rc-face-item')).to_have_count(3)
             hidden_faces = deck.locator('[data-scene="hidden-faces"]')
             expect(hidden_faces.locator('.rc-face-item')).to_have_count(2)
             expect(hidden_faces.get_by_role('heading', name='QQ 表情')).to_have_count(0)
-            expect(deck.locator('[data-mod="recap-names"]')).to_be_attached()
-            expect(deck.locator('[data-mod="recap-names"] .rc-language-item')).to_have_count(0)
+            names = deck.locator('[data-scene="names"]')
+            expect(names.locator('.rc-language-item')).to_have_count(6)
+            page.evaluate('QQ_STAGE.goTo(5, {instant:true})')
+            names.get_by_role('button', name='换一批').click()
+            expect(names.locator('.rc-language-item')).to_have_count(2)
+            single = deck.locator('[data-scene="names-one"]')
+            expect(single.locator('.rc-language-item')).to_have_count(1)
+            expect(single.get_by_role('button', name='换一批')).to_have_count(0)
+            expect(deck.locator('[data-scene="names-empty"] .rc-language-item')).to_have_count(0)
+            relaxed = deck.locator('[data-scene="names-relaxed"]')
+            page.evaluate('QQ_STAGE.goTo(8, {instant:true})')
+            relaxed.get_by_role('button', name='换一批').click()
+            expect(relaxed.locator('.rc-language-item')).to_have_count(3)
             page.goto(address + '#personal/' + quote(member))
             expect(page.get_by_role('main', name='个人群聊报告').locator('.pr-contact')).to_have_count(1)
             assert not errors, errors
@@ -513,6 +534,20 @@ def test_standard_mobile_paging_tracks_viewport_and_personal_route(tmp_path):
             page.goto(preview.as_uri())
             scenes = page.locator('#deck > .sc')
             expect(scenes.first).to_have_attribute('data-entrance', 'ready')
+            page.evaluate("""() => {
+                Object.defineProperty(visualViewport, 'height', {configurable: true, get: () => 658});
+                visualViewport.dispatchEvent(new Event('resize'));
+            }""")
+            page.wait_for_function("""() => Math.abs(
+                document.querySelector('#deck > .recap-sc').getBoundingClientRect().height - 658
+            ) < 2""")
+            page.evaluate("""() => {
+                delete visualViewport.height;
+                visualViewport.dispatchEvent(new Event('resize'));
+            }""")
+            page.wait_for_function("""() => Math.abs(
+                document.querySelector('#deck > .recap-sc').getBoundingClientRect().height - 960
+            ) < 2""")
 
             touch = page.context.new_cdp_session(page)
             touch.send('Input.dispatchTouchEvent', {
@@ -554,15 +589,85 @@ def test_standard_mobile_paging_tracks_viewport_and_personal_route(tmp_path):
                 return scene.getClientRects().length && Math.abs(scene.getBoundingClientRect().top) < 2;
             }""")
 
-            page.set_viewport_size({'width': 320, 'height': 568})
+            page.set_viewport_size({'width': 390, 'height': 658})
+            page.evaluate('QQ_STAGE.goTo(0, {instant:true})')
+            page.wait_for_function("""() => Math.abs(
+                document.querySelector('#deck > .recap-sc').getBoundingClientRect().height - 658
+            ) < 2""")
+            assert scenes.first.bounding_box()['width'] >= 389
+
+            page.evaluate('STANDARD_PERSONAL.open(QQ_STAGE.data.roster[0].pid)')
+            personal = page.locator('.personal-reading > .pr-sc')
+            page.wait_for_function("""() => Math.abs(
+                document.querySelector('.personal-reading > .pr-sc').getBoundingClientRect().height - 622
+            ) < 2""")
+            personal.first.locator('.pr-type').click()
+            expect(personal.first.locator('.pr-identity-back')).to_be_visible()
+            assert personal.first.locator('.pr-identity-back').bounding_box()['height'] > 300
+            personal.first.get_by_role('button', name='回到名片').click()
+
+            page.set_viewport_size({'width': 390, 'height': 844})
+            page.wait_for_function("""() => Math.abs(
+                document.querySelector('.personal-reading > .pr-sc').getBoundingClientRect().height - 844
+            ) < 2""")
+            assert abs(personal.first.bounding_box()['width'] - 390) < 2
+            toolbar.get_by_role('button', name='返回群聊 Recap').click()
+
+            page.set_viewport_size({'width': 320, 'height': 567})
             page.emulate_media(reduced_motion='reduce')
             page.evaluate('QQ_STAGE.goTo(0, {instant:true})')
             first = scenes.first.bounding_box()
-            assert first['width'] >= 319 and first['height'] > 568
+            assert first['width'] >= 319 and first['height'] > 567
             page.mouse.move(160, 300)
             page.mouse.wheel(0, 70)
             page.wait_for_function('scrollY >= 60')
             assert page.evaluate('QQ_STAGE.current()') == 0
             assert not errors, errors
+        finally:
+            browser.close()
+
+
+def test_standard_qq_swipe_commits_one_page_on_release(tmp_path):
+    from playwright.sync_api import sync_playwright
+
+    preview = tmp_path / 'standard-qq.html'
+    assert theme.main(['render', 'standard', '--out', str(preview)]) == 0
+    with sync_playwright() as pw:
+        browser = theme.browser_open(pw, '' if BROWSER == '1' else BROWSER)
+        try:
+            page = browser.new_page(
+                viewport={'width': 390, 'height': 658}, is_mobile=True, has_touch=True,
+                user_agent='Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/126.0 '
+                           'Mobile Safari/537.36 MQQBrowser/6.2 TBS/046454 QQ/9.1.0',
+            )
+            page.goto(preview.as_uri())
+            page.wait_for_function('window.QQ_STAGE?.layout?.scenes?.length > 1')
+            cdp = page.context.new_cdp_session(page)
+
+            def swipe(start, finish, cancel=False):
+                initial = page.evaluate('scrollY')
+                cdp.send('Input.dispatchTouchEvent', {
+                    'type': 'touchStart', 'touchPoints': [{'x': 190, 'y': start}],
+                })
+                for fraction in (0.04, 0.13, 0.3, 0.62, 1):
+                    cdp.send('Input.dispatchTouchEvent', {
+                        'type': 'touchMove',
+                        'touchPoints': [{'x': 190, 'y': start + (finish - start) * fraction}],
+                    })
+                assert abs(page.evaluate('scrollY') - initial) < 2
+                cdp.send('Input.dispatchTouchEvent', {
+                    'type': 'touchCancel' if cancel else 'touchEnd', 'touchPoints': [],
+                })
+
+            swipe(430, 330)
+            page.wait_for_function('''() => QQ_STAGE.current() === 1 &&
+                Math.abs(document.querySelectorAll('#deck > .sc')[1].getBoundingClientRect().top) < 2''')
+            page.wait_for_timeout(350)
+            swipe(220, 320, cancel=True)
+            page.wait_for_timeout(450)
+            assert page.evaluate('QQ_STAGE.current()') == 1
+            swipe(220, 320)
+            page.wait_for_function('() => QQ_STAGE.current() === 0 && scrollY < 2')
+            assert not page.locator('.rc-flight-layer').count()
         finally:
             browser.close()

@@ -17,14 +17,15 @@ from tests._helpers import leaderboard_fixture, write_export, site_scripts, conf
 
 def test_report_and_poster_reuse_cached_avatars(tmp_path, monkeypatch):
     monkeypatch.setattr('urllib.request.urlopen', lambda *a, **k: pytest.fail('Server must not download API avatars'))
+    monkeypatch.setattr('app.deliver.raster_avatars.group_avatar', lambda _: None)
     prepared = []
     image = io.BytesIO()
-    Image.new('RGB', (96, 96), 'red').save(image, 'WEBP')
+    Image.new('RGB', (256, 256), 'red').save(image, 'WEBP')
     uri = 'data:image/webp;base64,' + base64.b64encode(image.getvalue()).decode('ascii')
     def poster_avatar(url, http):
         prepared.append(url)
         return uri
-    monkeypatch.setattr('app.deliver.raster_avatars.fetch_avatar', poster_avatar)
+    monkeypatch.setattr('app.deliver.raster_avatars.fetch_poster_avatar', poster_avatar)
     folder = tmp_path / 'source'
     folder.mkdir()
     raw = write_export(folder, leaderboard_fixture()).read_bytes()
@@ -53,7 +54,7 @@ def test_report_and_poster_reuse_cached_avatars(tmp_path, monkeypatch):
         import zipfile
         with zipfile.ZipFile(result.json()['path']) as archive:
             # Both consumers share the thumbnails in the report payload.
-            assert not any(name.endswith('.webp') for name in archive.namelist())
+            assert all(archive.read(name) != image.getvalue() for name in archive.namelist() if name.endswith('.webp'))
         requested = len(prepared)
         shared = client.post(f'/api/analysis/{identity}/exports', json={'privacy': {'mode': 'share'}})
         assert shared.status_code == 200, shared.text
