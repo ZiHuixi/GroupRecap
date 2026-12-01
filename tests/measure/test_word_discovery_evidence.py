@@ -23,6 +23,7 @@ def result(applied):
     return WordMiningResult(
         discovered={"星际鲸落"}, merged={},
         word_freq=Counter({"聊天": 30, **({"星际鲸落": applied} if applied else {})}),
+        word_forms={"星际鲸落": Counter({"星际鲸落": applied})},
         word_contributors={}, word_samples={}, discovery_evidence={"星际鲸落": evidence})
 
 

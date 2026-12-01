@@ -293,7 +293,7 @@ def test_casefolded_split_matches_observed_components_and_preserves_exact_rule_s
         assert not next(row for row in candidates(snapshot) if row['word'] == 'ai游戏')['suggestions']
 
 
-def test_legacy_review_projection_removes_whole_messages_before_search(tmp_path):
+def test_obsolete_review_projection_requires_reanalysis(tmp_path):
     import json
     import sqlite3
     from types import SimpleNamespace
@@ -321,9 +321,6 @@ def test_legacy_review_projection_removes_whole_messages_before_search(tmp_path)
         db.execute("UPDATE review_meta SET families='[]'")
         db.execute('UPDATE review_catalog SET summary=? WHERE word=?', (json.dumps(
             dict(rows[word], variants=samples)), word))
-    load = lambda: deepcopy(published)
-    assert projection(path, 'old-report', query=sentence, load_snapshot=load)['total'] == 0
-    result = projection(path, 'old-report', query=word, load_snapshot=load)
-    assert result['candidates'] == [rows[word]]
-    assert result['candidates'][0]['count'] == 3
-    assert projection(path, 'old-report', query='来了啊')['candidates'] == [rows[short['text']]]
+    import pytest
+    with pytest.raises(ValueError, match='请重新分析'):
+        projection(path, 'old-report', query=word)

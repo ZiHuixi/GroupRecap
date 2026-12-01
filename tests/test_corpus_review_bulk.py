@@ -85,7 +85,7 @@ def test_complete_bulk_catalog_matches_independent_scans_across_batches(tmp_path
 
 
 @pytest.mark.parametrize('source', ['shared', 'family'])
-def test_legacy_normalized_context_distinguishes_whole_message_samples_from_variants(tmp_path, source):
+def test_obsolete_normalized_pattern_requires_reanalysis(tmp_path, source):
     import json
     from copy import deepcopy
 
@@ -119,32 +119,5 @@ def test_legacy_normalized_context_distinguishes_whole_message_samples_from_vari
     publish_projection(evidence.evidence, snapshot, published)
     header = {key: value for key, value in published.items() if key != 'measures'}
 
-    # A corrected lookup must reuse the old matching positions, not run a
-    # new full-corpus scan. Duplicated messages still contribute separately.
-    class IndexedOnly:
-        def __len__(self):
-            return len(evidence.evidence.messages)
-
-        def __getitem__(self, index):
-            assert index < 3
-            return evidence.evidence.messages[index]
-
-        def __iter__(self):
-            pytest.fail('existing message membership should be reused')
-
-    evidence.private_roster()
-    evidence.messages = IndexedOnly()
-    result = context(header, evidence, core, domain='meme', load_snapshot=lambda: deepcopy(published))
-    assert result['matchedMessages'] == 3
-    assert [example['text'] for example in result['examples']] == [lines[0], lines[2]]
-    first = result['examples'][0]
-    marked = [first['text'][span['start']:span['end']] for span in first['highlights']]
-    if source == 'shared':
-        assert marked == [core, core]
-        assert result['totalMatches'] == 5
-    else:
-        assert marked == [sentence]
-        assert result['totalMatches'] == 3
-    for prepared in (None, ReviewPlan(snapshot)):
-        pattern, _ = _review_pattern(snapshot, evidence, core, 'meme', prepared=prepared)
-        assert pattern.terms == ({core} if source == 'shared' else {core, sentence})
+    with pytest.raises(ValueError, match='请重新分析'):
+        context(header, evidence, core, domain='meme')

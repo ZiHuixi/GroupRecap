@@ -39,7 +39,7 @@ def save_pattern(db,analysis_id,domain,word,variant,pattern,scope,snapshot):
     if isinstance(pattern,_NumericPattern):
         spec = dict(kind='numeric',word=word,signature=pattern.pattern[2])
         if db.execute('SELECT 1 FROM numeric_context WHERE analysis_id=?',(analysis_id,)).fetchone() is None:
-            payload = dict(expressions=list(pattern.expressions.values()),
+            payload = dict(expressions=list(pattern.expressions.values()),signature=pattern.pattern[2],
                 params={item:snapshot['params'].get(item,{}) for item in ('meme.hot','meme.stats')})
             db.execute('INSERT INTO numeric_context VALUES(?,?)',(analysis_id,dumps(payload)))
     elif isinstance(pattern,_ExactExpressionPattern):
@@ -78,7 +78,7 @@ def numeric_pattern(store,analysis_id,word,signature=None):
     return _NumericPattern(word,payload['expressions'],coverage,signature or payload['signature'])
 
 
-def load_pattern(store,analysis_id,domain,word,variant,*,resolve_variants=None):
+def load_pattern(store,analysis_id,domain,word,variant):
     from ..view.text_review_context import _ExactExpressionPattern,_ValidatedBodyPattern,_NormalizedPattern
     from ..measure.toolkit.memes import MemeOptions
     with store.connect() as db:
@@ -95,17 +95,8 @@ def load_pattern(store,analysis_id,domain,word,variant,*,resolve_variants=None):
         pattern = _ValidatedBodyPattern(spec['terms'])
     elif spec['kind'] == 'normalized':
         pattern = _NormalizedPattern(spec['terms'],{},options=MemeOptions(**spec['options']))
-        # Older indexes may have compiled contextual whole messages into
-        # the literal regex. Verify against the report before removing any
-        # nested terms, since real variants can also contain their owner.
-        if domain == 'meme' and not spec.get('expressionVariants') and resolve_variants is not None:
-            nested = {term for term in pattern.terms if term != word and word in term}
-            if nested and word in pattern.terms:
-                legitimate = resolve_variants()
-                if legitimate is not None and (obsolete := nested - legitimate):
-                    previous = pattern.pattern
-                    pattern = _NormalizedPattern(pattern.terms - obsolete,{},options=pattern.options)
-                    pattern.previous_pattern = previous
+        if not spec.get('expressionVariants'):
+            raise ValueError('文字审计索引格式无效，请重新分析')
     else:
         pattern = numeric_pattern(store,analysis_id,word,spec['signature'])
     return pattern,scope
@@ -147,38 +138,6 @@ def restore_pools(path,snapshot):
             facts[key] = value
 
 
-def _refresh_legacy_variants(path, ident, load_snapshot):
-    """Correct catalog variants using the source metadata of a saved report."""
-    from ..view.text_review import candidates
-
-    snapshot = load_snapshot()
-    restore_pools(path, snapshot)
-    variants = {row['word']: row['variants'] for row in candidates(snapshot) if row['domain'] == 'meme'}
-    with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=rw', uri=True)) as db, db:
-        db.execute('BEGIN IMMEDIATE')
-        saved = db.execute('SELECT families FROM review_meta WHERE analysis_id=?', (ident,)).fetchone()
-        if saved is None:
-            raise ValueError('报告缺少文字审计数据')
-        families = json.loads(saved[0])
-        if isinstance(families, dict):
-            return families['families']
-        updates = []
-        for word, summary in db.execute("""SELECT word,summary FROM review_catalog
-                WHERE analysis_id=? AND domain='meme' AND json_array_length(summary,'$.variants')>0""", (ident,)):
-            if word not in variants:
-                continue
-            row = json.loads(summary)
-            # Remove obsolete samples from the already published catalog. The
-            # restored private pools cannot add text or other fields to it.
-            kept = [variant for variant in row['variants'] if variant in variants[word]]
-            if kept != row['variants']:
-                row['variants'] = kept
-                updates.append((dumps(row), ident, word))
-        db.executemany("UPDATE review_catalog SET summary=? WHERE analysis_id=? AND domain='meme' AND word=?", updates)
-        db.execute('UPDATE review_meta SET families=? WHERE analysis_id=?', (dumps(dict(families=families)), ident))
-        return families
-
-
 def require_projection(path, ident):
     with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
         if db.execute('SELECT 1 FROM review_meta WHERE analysis_id=?', (ident,)).fetchone() is None:
@@ -208,18 +167,15 @@ def review_word_frequency(store, analysis_id, word):
     return json.loads(row[0]).get('wordFrequency') if row is not None else None
 
 
-def projection(path,ident,*,offset=0,limit=200,domain='',query='',load_snapshot=None,admitted=False,kind=''):
+def projection(path,ident,*,offset=0,limit=200,domain='',query='',admitted=False,kind=''):
     with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
         meta = db.execute('SELECT families FROM review_meta WHERE analysis_id=?',(ident,)).fetchone()
         if meta is None:
             raise ValueError('报告缺少文字审计数据')
         saved = json.loads(meta[0])
-        if isinstance(saved, dict):
-            families = saved['families']
-        elif load_snapshot is not None:
-            families = _refresh_legacy_variants(path, ident, load_snapshot)
-        else:
-            families = saved
+        if not isinstance(saved, dict) or not isinstance(saved.get('families'), list):
+            raise ValueError('文字审计索引格式无效，请重新分析')
+        families = saved['families']
         where,args = 'analysis_id=?',[ident]
         if domain:
             where += ' AND domain=?'

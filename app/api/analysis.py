@@ -929,8 +929,7 @@ def text_review(request: Request, analysis_id: str, offset: int = 0, limit: int 
     evidence_path = _review_evidence_path(request, snapshot)
     try:
         projected = projection(evidence_path, analysis_id, offset=offset, limit=limit, domain=domain, query=q,
-                               admitted=admitted, kind=kind,
-                               load_snapshot=lambda: deepcopy(_load(request, analysis_id)))
+                               admitted=admitted, kind=kind)
     except (OSError, ValueError, sqlite3.Error):
         raise HTTPException(409, '找不到这份报告的文字审计数据，请重新分析') from None
     return {"analysisId": analysis_id, "token": token, "confirmed": saved.get("token") == token,
@@ -1059,7 +1058,7 @@ def _text_review_context(request, snapshot, word, *, domain, limit, offset, vari
     return context(dict(snapshot, params=operational['params']), evidence_source, word,
                    domain=domain, limit=limit, offset=offset, variant_only=variant_only,
                    progress=progress, should_stop=should_stop, owner=owner,
-                   load_snapshot=lambda: deepcopy(_load(request, analysis_id)), counted_word=counted_word)
+                   counted_word=counted_word)
 
 
 @router.post("/{analysis_id}/text-review/preview")
