@@ -143,9 +143,6 @@ def pyinstaller_args(*, windowed: bool) -> list[str]:
         args += ["--hidden-import", mod]
     args += ["--noupx"]
     if windowed:
-        # 无控制台：没有窗口可关，退出只剩「页面点退出」与 Ctrl+C。
-        # 2026-11-05 用户实测「双击没反应」就是这条路径 —— 页面没发心跳、
-        # 180 秒后进程悄悄自杀。默认不再走它，只留给特殊场合。
         args += ["--windowed"]
     else:
         # 默认：带控制台。那个黑色窗口就是程序的开关键 —— 窗口里打印访问地址，
@@ -295,23 +292,6 @@ def main(argv: list[str] | None = None) -> int:
     ver = version()
     size, count = dir_size(DIST / NAME)
     print(f"[build] 目录：{DIST / NAME}  {size} B = {size / 1048576:.2f} MiB / {count} 个文件")
-
-    # 把 PyInstaller 生成的 spec 收进 tools/ 留档（便于复现，但不作为唯一构建路径）。
-    # 生成的 spec 里全是本机绝对路径，直接抄进去会让这个受版本控制的文件随
-    # 仓库位置漂移。留档时把仓库根与 jieba_fast 安装目录换成占位符，存档就与
-    # 机器无关，重复构建也不再产生 diff。
-    generated_spec = BUILD / f"{NAME}.spec"
-    if generated_spec.exists():
-        text = generated_spec.read_text(encoding="utf-8")
-        for real, token in (
-            (str(ROOT), "{{REPO_ROOT}}"),
-            (str(ROOT).replace("\\", "/"), "{{REPO_ROOT}}"),
-            (str(jieba_fast_dir()), "{{JIEBA_FAST_DIR}}"),
-            (str(jieba_fast_dir()).replace("\\", "/"), "{{JIEBA_FAST_DIR}}"),
-        ):
-            text = text.replace(real, token)
-        (ROOT / "tools" / "build.spec").write_text(text, encoding="utf-8")
-        print("[build] 已留档 tools/build.spec（路径已占位符化）")
 
     if not ns.no_zip:
         target = make_zip(ver)

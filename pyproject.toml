@@ -56,7 +56,6 @@ lint = ["ruff>=0.5"]
 
 [project.scripts]
 grouprecap = "app.main:main"
-groupreport = "app.main:main"
 
 [project.urls]
 Homepage = "https://github.com/ZiHuixi/GroupRecap"
@@ -95,11 +94,7 @@ line-length = 100
 target-version = "py310"
 exclude = [".git", "build", "dist", "web", "frontend", "backend", "node_modules", "data"]
 
-# 说明：这里只开「一定是 Bug」的致命规则（未定义名、语法错误、重复定义、
-# 明显写坏的比较），不开风格类规则。原因见 docs/ 里的工程化说明：
-# 全量 E/F/W 在现有 app/ 上会报约 90 条风格问题（E501 长行 24 条、
-# F401 未用 import 约 41 条、F541 空 f-string 27 条），本机装不上 ruff
-# 无法逐条实测基线，因此不在 CI 里强推风格门禁，避免「红着上线」。
+# CI 检查语法、未定义名称和无效比较。
 [tool.ruff.lint]
 select = ["E9", "F63", "F7", "F82"]
 ignore = []

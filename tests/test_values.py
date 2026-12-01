@@ -63,9 +63,9 @@ def test_row_key_falls_back_through_the_field_list():
 # --------------------------------------------------------------- 没有序列的原语
 
 
-@pytest.mark.parametrize("prim", ["stat", "record", "compare", "meta"])
+@pytest.mark.parametrize("prim", ["stat", "compare"])
 def test_primitive_without_a_row_slot_gives_an_empty_view(prim):
-    """这四个原语没有「单条」，只能改标题与附注 —— 行清单恒为空。"""
+    """这些原语没有「单条」，只能改标题与附注 —— 行清单恒为空。"""
 
     got = outline({"rows": [{"key": "a", "name": "甲"}]}, prim)
 

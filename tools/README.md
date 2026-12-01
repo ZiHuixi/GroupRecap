@@ -14,8 +14,4 @@ python tools/theme.py coverage standard --require-all
 
 修改注册表、配方口径或方法表后，运行 `python tools/build_analysis_methods.py --catalog` 同步仓库里的逐项目录。可用 `--check-catalog` 检查生成内容是否与当前声明一致。[分析项目录](../docs/ANALYSIS_CATALOG.md)
 
-完整公式 Markdown 按需生成在 `tools/out/analysis-architecture/`。
-
-```powershell
-python tools/build_analysis_methods.py
-```
+运行 `python tools/build_analysis_methods.py` 可在 `tools/out/analysis-architecture/` 生成完整公式参考。

@@ -75,10 +75,7 @@ jobs:
             done
           done
 
-      - name: Ruff 致命规则检查（可选，失败不阻塞）
-        # 只跑 E9/F63/F7/F82 这四条「一定是 Bug」的规则，见 pyproject.toml 注释。
-        # 本机装不上 ruff 无法实测基线，因此这里不作为门禁。
-        continue-on-error: true
+      - name: Ruff 致命规则检查
         run: python -m ruff check app/ --output-format=concise
 
   # 前端独立验证类型、正式构建与版面操作。

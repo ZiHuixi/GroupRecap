@@ -51,10 +51,7 @@ class DataPaths:
     logs: Path
     #: Editable plans, separate from immutable analysis facts.
     plans: Path
-    #: 导出产物目录：exports/<report_id>-<名字>.html / .png。
-    #: 存在的唯一理由：**由服务端写盘**，不依赖浏览器把 blob 存到哪个目录 ——
-    #: 受限环境下浏览器落盘会被拒（用户报的「没有权限在此位置保存文件」），
-    #: 而后端进程本来就有这个目录的写权限。
+    #: 由服务端生成、可在本机定位的导出文件。
     exports: Path
     db: Path
     portable: bool

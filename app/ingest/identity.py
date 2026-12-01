@@ -1,15 +1,6 @@
 # -*- coding: utf-8 -*-
 """身份归并：把 13 种 sender key 组合收敛成「一个人」。
 
-实测结论（真实 63.7 MiB 导出）：
-
-* sender 的 key 组合共 13 种，uin 缺失的 3870 条**全部**是系统消息。
-* name == groupCard 的 54177 条完全一致、0 条不等，26839 条无 groupCard
-  —— 开了 preferGroupMemberName 后 name 就是群名片。
-* uin 10031 有 6 种群名片。
-* uin 会退化成字符串 "0"（16 条，全是撤回系统消息），同一个 uid 的真实 uin
-  不变 —— 所以必须先建 uid -> 真实 uin 的映射，否则同一个人的消息会被拆开。
-
 归并分三遍：
 
 1. uid -> uin 回填：同一 uid 取出现最多的真实 uin。

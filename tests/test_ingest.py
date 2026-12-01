@@ -212,14 +212,7 @@ def test_null_uin_zero_is_not_a_real_person() -> None:
 def test_multiple_group_cards_merge_into_one_sender() -> None:
     """uin 10031 有 6 种群名片 -> 1 个人、6 个别名。"""
 
-    cards = [
-        "测试名片 0",
-        "测试名片 1",
-        "测试名片 2",
-        "测试名片 3",
-        "测试名片 4",
-        "测试名片 5",
-    ]
+    cards = [f"测试名片 {index}" for index in range(6)]
     messages = [
         msg(
             msg_id="m%d" % i,
@@ -337,7 +330,7 @@ def test_bot_detected_by_name_signal() -> None:
 
 
 def test_bot_detected_by_template_ratio() -> None:
-    """名字看不出来（示例甲），但 B 站推送模板占 28% -> 判 bot。"""
+    """名字看不出来（合成星云猫），但 B 站推送模板占 28% -> 判 bot。"""
 
     messages = []
     for i in range(20):
@@ -350,13 +343,13 @@ def test_bot_detected_by_template_ratio() -> None:
                 msg_id="m%d" % i,
                 seq=i,
                 ts=TS_2026_10_27_0600Z + i * 1000,
-                sender=user("91001", "示例甲"),
+                sender=user("10034", "合成星云猫"),
                 elements=[text_element(body)],
             )
         )
     normalized, identity = build(messages)
     bots = detect_bots(normalized, identity)
-    assert [b.uin for b in bots] == ["91001"]
+    assert [b.uin for b in bots] == ["10034"]
     assert bots[0].template_hits == 8
     assert bots[0].hit_ratio == pytest.approx(0.4)
 
@@ -369,7 +362,7 @@ def test_real_user_repeater_is_not_a_bot() -> None:
             msg_id="m%d" % i,
             seq=i,
             ts=TS_2026_10_27_0600Z + i * 1000,
-            sender=user("91002", "示例乙"),
+            sender=user("10035", "合成猫"),
             elements=[text_element("哈哈哈哈")],
         )
         for i in range(30)
@@ -398,7 +391,7 @@ def test_low_ratio_template_hits_do_not_flag_bot() -> None:
 
 
 def test_昵称里带_bot_的真人不会被误判成机器人() -> None:
-    """回归：TestBotReader 是真人（模板命中 0），旧规则靠一条正则剔掉了他 7,577 条。"""
+    """昵称包含 bot 且没有模板证据时，保留此成员。"""
 
     messages = [
         msg(
@@ -406,7 +399,7 @@ def test_昵称里带_bot_的真人不会被误判成机器人() -> None:
             seq=i,
             ts=TS_2026_10_27_0600Z + i * 1000,
             sender=user("10032", "TestBotReader"),
-            elements=[text_element("测试正文例句 %d" % i)],
+            elements=[text_element("测试正文编号 %d" % i)],
         )
         for i in range(40)
     ]
