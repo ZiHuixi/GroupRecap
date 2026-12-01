@@ -10,6 +10,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -120,12 +121,8 @@ class Runtime:
                 raise ValueError('请先停止由本项目启动的 NapCat，再准备运行环境')
             if not self.lease.acquire():
                 raise ValueError('另一个项目实例正在使用此运行环境，请先在原窗口停止连接')
-            original_home = self.home
             try:
                 return self._prepare(source or self.bundled, qq)
-            except Exception:
-                self.home = original_home
-                raise
             finally:
                 self.lease.release()
 
@@ -150,65 +147,60 @@ class Runtime:
             if qq_path is None:
                 raise ValueError('未找到有效的 QQ.exe。可留空自动查找，或填写 QQ.exe 完整路径（也支持其所在文件夹）')
             self.root.mkdir(parents=True, exist_ok=True)
-            try:
-                self.home.parent.mkdir(parents=True, exist_ok=True)
-                stage = self.home.parent / ('prepare-' + secrets.token_hex(6))
+            with tempfile.TemporaryDirectory(dir=self.root, prefix='prepare-') as tmp:
+                stage = Path(tmp) / 'runtime'
                 stage.mkdir()
-            except PermissionError:
-                fallback = self.root / 'runtime'
-                if self.home == fallback:
-                    raise
-                if source == fallback.resolve() or fallback.resolve() in source.parents or source in fallback.resolve().parents:
-                    raise ValueError('来源目录必须独立于托管运行目录') from None
-                stage = self.root / ('prepare-' + secrets.token_hex(6))
-                stage.mkdir()
-                self.home = fallback
-            # Never copy QCE, user plugins, credentials, login configs, or cached messages.
-            for name in COPY_FILES:
-                if (source / name).is_file():
-                    shutil.copy2(source / name, stage / name)
-            for name in COPY_DIRS:
-                if (source / name).is_dir():
-                    shutil.copytree(source / name, stage / name, symlinks=False)
-            for p in source.glob('conout-*.js'):
-                shutil.copy2(p, stage / p.name)
-            manifest = { 'source': str(source), 'upstream': 'https://github.com/ZiHuixi/NapCatQQ',
-                         'files': {p.relative_to(stage).as_posix(): sha256(p) for p in stage.rglob('*') if p.is_file()},
-                         'license': 'Limited Redistribution License for NapCat', 'qq': str(qq_path),
-                         'runtimeHome': 'runtime' }
-            license_file = source / 'LICENSE'
-            if license_file.is_file():
-                shutil.copy2(license_file, stage / 'NAPCAT-LICENSE')
-            else:
-                notice = Path(__file__).parent / 'NAPCAT-LICENSE'
-                shutil.copy2(notice, stage / 'NAPCAT-LICENSE')
-            for name in ('config', 'cache', 'logs'):
-                (stage / name).mkdir(exist_ok=True)
-            atomic_json(stage / 'config' / 'napcat.json', dict(fileLog=True, consoleLog=False,
-                fileLogLevel='error', consoleLogLevel='error', packetBackend='auto', packetServer='', o3HookMode=1))
-            self._install_plugin(home=stage, manifest=manifest)
-            # Prepare everything before replacing the old runtime. Restore it if
-            # either directory replacement or manifest publication fails.
-            backup = self.home.parent / ('previous-' + secrets.token_hex(6))
-            previous_manifest = self.root / 'runtime-manifest.json'
-            old_manifest = previous_manifest.read_bytes() if previous_manifest.is_file() else None
+                return self._install_runtime(source, qq_path, stage)
+
+    def _install_runtime(self, source, qq_path, stage):
+        # Never copy QCE, user plugins, credentials, login configs, or cached messages.
+        for name in COPY_FILES:
+            if (source / name).is_file():
+                shutil.copy2(source / name, stage / name)
+        for name in COPY_DIRS:
+            if (source / name).is_dir():
+                shutil.copytree(source / name, stage / name, symlinks=False)
+        for p in source.glob('conout-*.js'):
+            shutil.copy2(p, stage / p.name)
+        manifest = { 'source': str(source), 'upstream': 'https://github.com/ZiHuixi/NapCatQQ',
+                     'files': {p.relative_to(stage).as_posix(): sha256(p) for p in stage.rglob('*') if p.is_file()},
+                     'license': 'Limited Redistribution License for NapCat', 'qq': str(qq_path),
+                     'runtimeHome': 'runtime' }
+        license_file = source / 'LICENSE'
+        if license_file.is_file():
+            shutil.copy2(license_file, stage / 'NAPCAT-LICENSE')
+        else:
+            notice = Path(__file__).parent / 'NAPCAT-LICENSE'
+            shutil.copy2(notice, stage / 'NAPCAT-LICENSE')
+        for name in ('config', 'cache', 'logs'):
+            (stage / name).mkdir(exist_ok=True)
+        atomic_json(stage / 'config' / 'napcat.json', dict(fileLog=True, consoleLog=False,
+            fileLogLevel='error', consoleLogLevel='error', packetBackend='auto', packetServer='', o3HookMode=1))
+        self._install_plugin(home=stage, manifest=manifest)
+        # Prepare everything before replacing the old runtime. Restore it if
+        # either directory replacement or manifest publication fails.
+        backup = self.home.parent / ('previous-' + secrets.token_hex(6))
+        previous_manifest = self.root / 'runtime-manifest.json'
+        old_manifest = previous_manifest.read_bytes() if previous_manifest.is_file() else None
+        if self.home.exists():
+            self.home.rename(backup)
+        try:
+            stage.rename(self.home)
+            atomic_json(previous_manifest, manifest)
+        except Exception:
             if self.home.exists():
-                self.home.rename(backup)
-            try:
-                stage.rename(self.home)
-                atomic_json(previous_manifest, manifest)
-            except Exception:
-                if self.home.exists():
-                    self.home.rename(stage)
-                if backup.exists():
-                    backup.rename(self.home)
-                if old_manifest is not None:
-                    previous_manifest.write_bytes(old_manifest)
-                else:
-                    previous_manifest.unlink(missing_ok=True)
-                raise
-            self.error = ''
-            return self.status()
+                self.home.rename(stage)
+            if backup.exists():
+                backup.rename(self.home)
+            if old_manifest is not None:
+                previous_manifest.write_bytes(old_manifest)
+            else:
+                previous_manifest.unlink(missing_ok=True)
+            raise
+        if backup.exists():
+            shutil.rmtree(backup)
+        self.error = ''
+        return self.status()
 
     def _install_plugin(self, home=None, manifest=None):
         home = home or self.home

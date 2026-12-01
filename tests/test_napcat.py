@@ -64,6 +64,11 @@ def task(tmp_path, fake, **kwargs):
     return History(tmp_path, ident, fake, wait=lambda _: None, **kwargs)
 
 
+def test_end_date_cannot_overflow():
+    with pytest.raises(ValueError, match='起止日期'):
+        date_range('2026-01-01', '9999-12-31')
+
+
 def test_short_pages_continue_and_native_snapshot_can_be_analyzed(tmp_path):
     fake = Fake([message(n) for n in range(1, 3100)], cap=90)
     h = task(tmp_path, fake)
@@ -1404,28 +1409,18 @@ def test_fresh_runtime_uses_data_directory_and_portable_manifest(tmp_path, monke
         runtime.close()
 
 
-def test_legacy_stage_permission_denied_falls_back_without_acl_changes(tmp_path, monkeypatch):
+def test_repeat_preparation_releases_owned_stage_and_previous_runtime(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from app.napcat.runtime import Runtime
     source, qq = synthetic_framework(tmp_path)
     runtime = Runtime(SimpleNamespace(root=tmp_path / 'data'))
-    legacy = tmp_path / 'legacy-restricted'
-    runtime.home = legacy / 'runtime'
     monkeypatch.setattr(runtime, 'status', lambda: {})
-    original_mkdir = Path.mkdir
-    def mkdir(path, *args, **kwargs):
-        if path.parent == legacy and path.name.startswith('prepare-'):
-            raise PermissionError(13, 'synthetic denied', str(path))
-        return original_mkdir(path, *args, **kwargs)
-    monkeypatch.setattr(Path, 'mkdir', mkdir)
     try:
         runtime.prepare(source, str(qq))
-        assert runtime.home == runtime.root / 'runtime' and runtime.configured()
-        restored = Runtime(SimpleNamespace(root=tmp_path / 'data'))
-        try:
-            assert restored.home == runtime.home and restored.configured()
-        finally:
-            restored.close()
+        runtime.prepare(source, str(qq))
+        assert runtime.configured()
+        assert not list(runtime.root.glob('previous-*'))
+        assert not list(runtime.root.glob('prepare-*'))
     finally:
         runtime.close()
 

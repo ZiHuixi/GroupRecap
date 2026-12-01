@@ -27,8 +27,6 @@ def normalize_manifest(raw):
         raise LayoutError("模板清单包含无效字段")
     if "reviewExpressions" in raw and not isinstance(raw["reviewExpressions"], bool):
         raise LayoutError("reviewExpressions 必须为布尔值")
-    if "version" in raw and parse_release_version(raw["version"]) is None:
-        raise LayoutError("模板 version 必须使用 1.0.0 或 1.0.0-rc.1 格式")
     if not isinstance(raw.get("modules"), dict):
         raise LayoutError("模板缺少模块表")
     for key in ("groups", "slotModules", "motions"):
@@ -181,6 +179,8 @@ def normalize_manifest(raw):
         normalize_plan({"theme": manifest.get("id"), "mode": "custom", "items": group.get("items", [])}, manifest.get("id"))
     normalize_plan({"theme": manifest.get("id"), "mode": "custom", "items": manifest.get("defaultPlan", [])}, manifest.get("id"))
     normalize_plan({"theme": manifest.get("id"), "mode": "custom", "items": manifest.get("personalPlan", [])}, manifest.get("id"))
+    if parse_release_version(raw.get("version")) is None:
+        raise LayoutError("模板 version 必须使用 1.0.0 或 1.0.0-rc.1 格式")
     return manifest
 
 def validate_editor(module_id, module):

@@ -11,8 +11,8 @@ REPORT = '#/reports/demo/'
 GROUP = {'name': '深夜电台', 'id': '100001', 'analyzedMessages': 24, 'totalMessages': 26}
 MEMBER = {'pid': 'p1', 'name': '群友甲'}
 MODULE = {'id': 'intro', 'label': '开场', 'tier': 'full', 'scope': 'group'}
-TEMPLATES = [{'id': 'standard', 'name': '默认 Recap', 'modules': 1, 'scenes': 1, 'accent': '#4255ed', 'hasPreview': True},
-             {'id': 'other', 'name': '备用模板', 'modules': 1, 'scenes': 1}]
+TEMPLATES = [{'id': 'standard', 'name': '默认 Recap', 'version': '1.0.0', 'modules': 1, 'scenes': 1, 'accent': '#4255ed', 'hasPreview': True},
+             {'id': 'other', 'name': '备用模板', 'version': '1.0.1', 'modules': 1, 'scenes': 1}]
 PREVIEW = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lEQVR4nGP8+vUrAwMDEwMYAAAingLjSdjiVQAAAABJRU5ErkJggg==')
 
 
@@ -221,16 +221,11 @@ def main():
                 [JSON.stringify(['https://other.example/v1', 'other-model'])]: {rates: {input: 2}} }
             }))""")
             page.reload()
-            expect(page.get_by_label('模型名称')).to_have_value('legacy-model')
-            expect(page.get_by_label('API Key', exact=True)).to_have_value('legacy-key')
-            expect(page.get_by_label('普通输入 / 百万 tokens')).to_have_value('3.5')
-            assert page.get_by_label('编辑配置').locator('option').count() == 2
-            page.get_by_role('button', name='删除此配置').click()
-            expect(page.get_by_label('模型名称')).to_have_value('other-model')
-            expect(page.get_by_label('API Key', exact=True)).to_have_value('')
-            page.get_by_role('button', name='删除此配置').click()
+            expect(page.get_by_text('添加模型配置后，即可在报告中选择它来生成文案。')).to_be_visible()
+            expect(page.get_by_role('checkbox', name='启用 AI 文案')).not_to_be_checked()
+            expect(page.get_by_label('编辑配置')).to_have_count(0)
             save = page.get_by_role('button', name='保存更改', exact=True)
-            page.get_by_role('checkbox', name='启用 AI 文案').check()
+            page.get_by_text('启用 AI 文案', exact=True).click()
             page.get_by_role('button', name='新增配置').click()
             page.get_by_label('配置名称').fill('测试账号甲')
             page.get_by_label('模型名称').fill('fixture-model')

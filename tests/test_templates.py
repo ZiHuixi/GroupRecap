@@ -84,7 +84,8 @@ def _manifest(**overrides):
     """一份最小主题清单：两屏（一个 full、一个 half 槽位页），一层子组。"""
 
     manifest = {
-                "id": "mini",
+        "id": "mini",
+        "version": "1.0.0",
         "name": "小主题",
         "entry": {"document": "index.html", "styles": ["style.css"], "scripts": ["renderers.js"]},
         "tagline": "一句话说清这个主题",
@@ -145,7 +146,7 @@ def _write_theme(
     )
     (folder / "style.css").write_text(style, encoding="utf-8")
     (folder / "renderers.js").write_text(app, encoding="utf-8")
-    payload = {**(_manifest() if manifest is None else manifest), "id": template_id}
+    payload = {"version": "1.0.0", **(_manifest() if manifest is None else manifest), "id": template_id}
     (folder / "manifest.json").write_text(
         json.dumps(payload, ensure_ascii=False), encoding="utf-8"
     )
@@ -430,7 +431,7 @@ FACADE_FIELDS = {
     "groups",
     "accent",
     "accent2",
-    "hasPreview",
+    "hasPreview", "version",
 }
 
 
@@ -866,8 +867,8 @@ def test_render_escapes_the_line_separators(theme_root: Path, board) -> None:
 def test_render_keeps_chinese_readable(theme_root: Path, board) -> None:
     """ensure_ascii=False：一份中文报告不该为了转义凭空胖三分之一。"""
 
-    html = render("mini", {"meta": {"group": "青大骡德岛"}}, board, root=theme_root)
-    assert "青大骡德岛" in html
+    html = render("mini", {"meta": {"group": "绛云鲸栖港"}}, board, root=theme_root)
+    assert "绛云鲸栖港" in html
     assert "\\u9752" not in html
 
 

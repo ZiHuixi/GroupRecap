@@ -17,9 +17,6 @@
 强杀进程，所以关窗回调置位 `request_shutdown()` 之后要**等主循环真的收完**
 （`wait_done()`）再返回，否则 uvicorn 的 orderly 收尾根本来不及跑。
 
-为什么单独一个模块而不是塞进 heartbeat：两者语义完全不同。心跳是「页面还活着」
-的**读数**，退出是「别干了」的**指令**；把指令混进读数里，测试与日志都会含糊。
-和 heartbeat 一样，这里只有一个进程内的 Event，不持久化、不写文件、不引依赖。
 """
 
 from __future__ import annotations

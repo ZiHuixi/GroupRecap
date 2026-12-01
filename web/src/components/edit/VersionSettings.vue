@@ -56,7 +56,7 @@ async function check() {
         <tbody>
           <tr v-for="template in info.templates" :key="template.id">
             <th scope="row">{{ template.name }}</th>
-            <td><code v-if="template.version">{{ template.version }}</code><span v-else class="muted">未标注</span></td>
+            <td><code>{{ template.version }}</code></td>
           </tr>
         </tbody>
       </table>

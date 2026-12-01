@@ -1,10 +1,11 @@
 // settings: HTTP resource functions and their response readers.
 import { API_BASE, ApiError, readError, requestJSON } from './http'
+import { requireTemplateVersion } from './templates'
 
 export interface VersionInfo {
   version: string
   releasesPage: string
-  templates: { id: string; name: string; version: string | null }[]
+  templates: { id: string; name: string; version: string }[]
 }
 
 export interface UpdateCheck {
@@ -12,7 +13,11 @@ export interface UpdateCheck {
   latest: { version: string; url: string; prerelease: boolean } | null
 }
 
-export const fetchVersionInfo = () => requestJSON<VersionInfo>('/settings/version', { cache: 'no-store' })
+export async function fetchVersionInfo(): Promise<VersionInfo> {
+  const info = await requestJSON<VersionInfo>('/settings/version', { cache: 'no-store' })
+  for (const template of info.templates) requireTemplateVersion(template.id, template.version)
+  return info
+}
 
 export const checkForUpdate = () => requestJSON<UpdateCheck>('/settings/check-update', { method: 'POST' })
 

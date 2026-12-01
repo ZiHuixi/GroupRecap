@@ -8,7 +8,7 @@ from tests.compose.test_named_outputs import analysis
 
 
 def template():
-    return {"id": "test", "motions": {"fade": "fade"}, "defaultMotion": "fade",
+    return {"version": "1.0.0", "id": "test", "motions": {"fade": "fade"}, "defaultMotion": "fade",
             "modules": {"summary": {"tier": "full", "renderer": "summary",
                 "inputs": {"messages": "msg.count::main", "memes": "meme.hot::main"},
                 "optionalInputs": ["messages", "memes"], "requiresAnyInput": True}},

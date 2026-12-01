@@ -8,7 +8,7 @@
 
 `manifest.json` 的字段为 `id / name / version / description / tagline / author / default / theme / page / entry / assets / sharedAssets / modules / slotModules / groups / defaultPlan / personalPlan / motions / defaultMotion / aiSlots / aiStyle / rasterAvatars / posterScopes`。模块可声明命名 AI 文案槽位与主题语气，见 [AI.md](AI.md)。`page` 为正数 `{width,height}`，通常 390×844。entry 为 `{document,styles:[...],scripts:[...]}`，都使用主题内相对路径。
 
-`version` 记录模板自身的版本，例如 `1.0.0`。内置模板随应用包交付。没有声明版本的旧模板仍可加载。
+`version` 记录模板自身的版本，例如 `1.0.0`。内置模板随应用包交付。每个清单都必须声明版本。
 
 草稿验收和发布要求明确声明 `posterScopes`。该字段是一个数组，元素为实际具有默认版式的 `group` 或 `person`，没有海报时使用空数组。选人流程、海报规格和验收标记见 [群员选择与 PNG 海报](READER-UI.md)。
 

@@ -18,7 +18,7 @@ def analysis():
 
 
 def manifest():
-    return {"id": "test",
+    return {"version": "1.0.0", "id": "test",
         "motions": {"rise": "fade-up"},
         "modules": {"rank": {"tier": "full", "accepts": ["prim:rank", "meme.hot::personal"]}},
         "groups": {"chapter": {"items": [

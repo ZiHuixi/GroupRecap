@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.mark.parametrize('module_changes', [
     {'dataControls': ['caption']},
     {'dataControls': ['note', 'note']},
-    {'dataControls': ['drop'], 'accepts': ['group.volume::main']},
+    {'dataControls': ['drop'], 'accepts': ['time.lunch::main']},
     {'dataControls': ['note'], 'inputs': {'extra': 'group.volume::main'}},
     {'dataControls': ['note'], 'scope': 'person'},
     {'options': {'show': {'type': 'bool', 'label': '显示', 'default': 'true'}}},
@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_manifest_rejects_invalid_editor_settings(module_changes):
     module = {'renderer': 'board', 'tier': 'full', 'accepts': ['msg.count::main'], **module_changes}
     with pytest.raises(LayoutError, match='board'):
-        normalize_manifest({'id': 'fixture', 'modules': {'board': module}})
+        normalize_manifest({'id': 'fixture', 'version': '1.0.0', 'modules': {'board': module}})
 
 
 def test_editor_baseline_and_probe_use_the_slot_address():

@@ -315,8 +315,7 @@ def _facade(base: Path, manifest: Mapping[str, Any]) -> Dict[str, Any]:
         "groups": len(groups),
         "hasPreview": template_preview(base) is not None,
     }
-    if "version" in manifest:
-        row["version"] = manifest["version"]
+    row["version"] = manifest["version"]
     row.update(_theme_colors(manifest))
     return row
 
