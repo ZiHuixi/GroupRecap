@@ -23,6 +23,16 @@ def fetch_avatar(url, client=None):
     """Read only the published QQ endpoint; redirects and oversized images are rejected."""
     if not REMOTE_AVATAR.fullmatch(url):
         return None
+    return _fetch_thumbnail(url, client)
+
+
+def group_avatar(group_id):
+    if not isinstance(group_id, str) or not group_id.isascii() or not group_id.isdecimal() or len(group_id) > 20:
+        return None
+    return _fetch_thumbnail(f'https://p.qlogo.cn/gh/{group_id}/{group_id}/100')
+
+
+def _fetch_thumbnail(url, client=None):
     with _lock:
         if url in _cache:
             return _cache[url]

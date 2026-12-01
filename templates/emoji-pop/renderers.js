@@ -112,7 +112,7 @@
       const topic = el('span', 'item-result-topic', topicLabel);
       topic.title = topicLabel;
       if (!who) {
-        add(node, topic, button(iconText('找到我', 'up-right'), () => pickMember(true), 'item-result-action'));
+        add(node, topic, button(iconText('找到我', 'up-right'), event => pickMember(true, event.currentTarget), 'item-result-action'));
         return;
       }
       const personal = projection.rows?.[who.pid];
@@ -134,7 +134,7 @@
       const member = stories.named(who.pid, who.name);
       member.title = who.name;
       add(identity, topic, member);
-      add(node, identity, result, button('换个人', () => pickMember(true), 'item-result-action'));
+      add(node, identity, result, button('换个人', event => pickMember(true, event.currentTarget), 'item-result-action'));
     }
     resultBands.push(paint);
     paint();
@@ -616,9 +616,16 @@
         excerpt = el('div', 'personal-phrase-voice');
         add(excerpt, stories.portrait(pid, name), quote);
       }
-      add(card, byline, excerpt,
-        phraseCard ? null : button('展开原话', () => stories.detail(label, stories.textBlock(text))),
-        phraseCard ? null : emoji('clapper', 'personal-record-sticker'));
+      if (phraseCard) {
+        add(card, byline, excerpt);
+      } else {
+        const preview = el('div', 'personal-record-preview');
+        const footer = el('div', 'personal-record-footer');
+        add(preview, quote);
+        add(footer, button('展开原话', () => stories.detail(label, stories.textBlock(text))),
+          emoji('clapper', 'personal-record-sticker'));
+        add(card, byline, preview, footer);
+      }
       add(target, card);
     };
 
@@ -642,7 +649,18 @@
         const rank = rankText(count);
         const profile = row('profile')?.type;
         const marks = el('div', 'personal-identity-marks');
-        add(marks, rank ? el('span', '', rank) : null, profile ? el('span', '', '聊天行为 · ' + profile) : null);
+        if (rank) add(marks, el('span', '', rank));
+        if (profile) {
+          const threshold = data.reader?.outputs?.[output('profile')]?.context?.longMessageChars;
+          const help = button('聊天行为 · ' + profile, event => {
+            stories.detail(profile + ' · 群聊行为字母说明', stories.behaviorLegend(threshold), { opener: event.currentTarget });
+          }, 'personal-behavior-help');
+          const mark = el('span', 'personal-behavior-help-mark', '?');
+          mark.setAttribute('aria-hidden', 'true');
+          help.setAttribute('aria-label', '查看聊天行为 ' + profile + ' 的字母说明');
+          help.setAttribute('aria-haspopup', 'dialog');
+          add(marks, add(help, mark));
+        }
         add(heroBubble, idTop, countLine, marks.children.length ? marks : null);
 
         const bubbles = el('div', 'pop-person-bubbles');
@@ -744,7 +762,7 @@
         }
         add(box, stories.keepsakeButton('预览个人纪念卡', {
           name, groupName: data.group?.name, messageCount, range: range.join(' — '), words,
-          avatar: window.QQ_STAGE.avatarUrl(pid),
+          avatar: () => stories.posterAvatar(data, pid),
           rank: !row('count')?.state ? row('count')?.rank : null,
           activeDays: !row('days')?.state ? row('days')?.days : null,
           stickerUses: !row('stickerUses')?.state ? row('stickerUses')?.value : null,
@@ -788,9 +806,20 @@
           noPersonalData('这段时间暂无可展示的贴纸或表情。', 'popcorn');
           break;
         }
-        stories.tabs(content, types.map(([key, label]) => key === 'pictures'
+        const pictureCount = row('count');
+        const showPictures = types.some(([key]) => key === 'pictures');
+        const visibleTypes = showPictures ? types : [families[0], ...types];
+        if (!showPictures && !counts.querySelector('[data-family="pictures"]')) {
+          const cell = el('div');
+          cell.dataset.family = 'pictures';
+          const known = !pictureCount?.state && Number.isFinite(pictureCount?.value);
+          add(cell, emoji('camera-with-flash'), el('dt', '', '表情包'), el('dd', '', known ? stories.fmt(pictureCount.value) + ' 次' : '暂无数据'));
+          counts.prepend(cell);
+        }
+        stories.tabs(content, visibleTypes.map(([key, label]) => key === 'pictures'
           ? ['常用表情包', galleryView(key, target => pictures(target, row(key)))]
-          : [label, galleryView(key, target => expressionFeature(target, row(key), label, row(key + 'Count')))]));
+          : [label, galleryView(key, target => expressionFeature(target, row(key), label, row(key + 'Count')))]),
+          null, showPictures ? 0 : 1);
         if (counts.children.length) add(content, counts);
         galleryUsage(content, [['表情包', row('count')], ['Emoji', row('emojiCount')], ['QQ 表情', row('faceCount')]]);
         break;
@@ -1108,7 +1137,7 @@
             add(credits, expand);
           }
           return entry;
-        }, { wall: transcript });
+        }, { wall: transcript, minSize: 1 });
         break;
       }
       case 'records': {
@@ -1227,7 +1256,7 @@
       add(actions, opener);
     }
     add(details, range.length ? el('p', 'cover-date', range.join(' — ')) : null, faces);
-    add(info, details, stories.commentary(instance, 'intro', '从开麦的人到被接过的话，翻翻这段群聊留下了什么。'),
+    add(info, details, stories.commentary(instance, 'intro', '群聊没喊杀青，先给这段聊天剪支预告片。'),
       actions.children.length ? actions : null);
     add(box, masthead, hero, info);
   }
@@ -1298,7 +1327,7 @@
     const topGrid = el('div', 'hours-top-grid');
     const point = el('output', 'pop-bubble clock-point');
     const pointHead = el('div', 'clock-point-head');
-    add(pointHead, el('span', 'pop-star', '✳'), el('span', 'clock-point-tag', '当前时段'));
+    add(pointHead, stories.asterisk(), el('span', 'clock-point-tag', '当前时段'));
     const readoutLine = el('div', 'clock-readout-line');
     const time = el('span', 'clock-time');
     const count = el('strong', 'clock-count');
@@ -1335,7 +1364,7 @@
 
     const plot = el('div', 'mountain-card clock-chart');
     const chartHead = el('div', 'mountain-card-head');
-    add(chartHead, el('span', '', '✳ 24H 群聊活跃山峰'), el('small', '', '点曲线任意处切换'));
+    add(chartHead, add(el('span', 'asterisk-label'), stories.asterisk(), '24H 群聊活跃山峰'), el('small', '', '点曲线任意处切换'));
 
     const peakIndex = Math.max(0, values.indexOf(peak));
     const chart = buildMountainChart(values, labels, {
@@ -1461,8 +1490,8 @@
       count
     );
     const more = el('ul', 'pair-list');
-    const pairPageSize = 6;
-    function pairChoice(row, index) {
+    let selectedPair;
+    function pairChoice(row) {
       const control = button('', () => showPair(row, control), 'pair-choice');
       add(control, stories.named(row.a, row.a_name, 'pair-choice-left'),
         el('strong', 'pair-choice-count', stories.display(row, instance.payload?.unit)),
@@ -1470,10 +1499,10 @@
       const item = el('li');
       add(item, control);
       control.setAttribute('aria-pressed', 'false');
-      if (index % pairPageSize === 0) showPair(row, control);
       return item;
     }
     function showPair(row, control) {
+      selectedPair = row;
       more.querySelectorAll('.pair-choice').forEach(choice => choice.setAttribute('aria-pressed', 'false'));
       control.setAttribute('aria-pressed', 'true');
       clear(leftFace);
@@ -1488,17 +1517,15 @@
     }
     const body = el('div', 'comic-board');
     const choices = el('div', 'pair-candidates');
-    stories.batch(choices, rows, pairPageSize, pairChoice, { wall: more });
-    add(body, panel, el('p', 'pair-help', '✳ 点一对群友，换他们上场'), choices);
-
-    const beatRow = el('div', 'pairs-bottom-row');
-    const beatBubble = el('div', 'pop-bubble pairs-quip-bubble');
-    add(beatBubble, emoji('eyes', 'pairs-quip-eyes'), quip('「正在输入」从来不参加散会。'));
-    const leftBottom = el('div', 'pairs-bottom-left');
-    add(leftBottom, beatBubble);
-    add(beatRow, leftBottom, emoji('clapper', 'pairs-edge-clapper'));
-
-    add(box, masthead, body, beatRow);
+    stories.batch(choices, rows, 6, pairChoice, {
+      wall: more, minSize: 4, minLastSize: 4,
+      onPage: visible => {
+        const index = Math.max(0, visible.indexOf(selectedPair));
+        showPair(visible[index], more.children[index].firstElementChild);
+      }
+    });
+    add(body, panel, add(el('p', 'pair-help asterisk-label'), stories.asterisk(), '点一对群友，换他们上场'), choices);
+    add(box, masthead, body);
   }
 
   function navigation(index, scenes, scope) {
@@ -1525,12 +1552,61 @@
     add(nav, previous, position, next);
     if (scope === 'person' && groupLayout && privacy(data)) {
       const back = button('返回群聊', closePerson, 'personal-return');
-      const change = button('换位群友', () => pickMember(false), 'personal-return');
+      const change = button('换位群友', event => pickMember(false, event.currentTarget), 'personal-return');
       back.dataset.memberPicker = 'return';
       change.dataset.memberPicker = 'open';
       add(nav, back, change);
     }
     return nav;
+  }
+
+  let storyObserver;
+  let storyFitFrame = 0;
+  const changedStories = new Set();
+
+  document.addEventListener('storycontentchange', event => {
+    const slot = event.target.closest('.story-slot');
+    if (slot) fitStory(slot);
+  });
+
+  function fitStory(slot, reset = false) {
+    const scene = slot.parentElement;
+    const story = slot.firstElementChild;
+    const fits = () => story.offsetTop + story.offsetHeight <= slot.clientHeight + 1;
+    scene.toggleAttribute('data-short-reading', scene.clientHeight <= 730);
+    scene.toggleAttribute('data-low-reading', scene.clientHeight < scene.clientWidth * 1.48);
+    if (reset) delete scene.dataset.storyDensity;
+    if (!fits()) scene.dataset.storyDensity = 'compact';
+    stories.fitBatches(slot, fits, reset);
+    // Use the height left after the byline, footer and statistics to show whole lines.
+    const preview = slot.querySelector('.personal-record-preview');
+    if (preview?.clientHeight) {
+      const quote = preview.firstElementChild;
+      const lineHeight = parseFloat(getComputedStyle(quote).lineHeight);
+      quote.style.setProperty('--record-lines', Math.max(1, Math.floor(preview.clientHeight / lineHeight)));
+    }
+  }
+
+  window.addEventListener('reportreadingresize', () => {
+    document.querySelectorAll('#deck > .sc > .story-slot').forEach(slot => fitStory(slot, true));
+  });
+
+  function watchStory(story, slot) {
+    if (!window.ResizeObserver) return;
+    storyObserver ||= new ResizeObserver(entries => {
+      for (const { target } of entries) {
+        const slot = target.closest('.story-slot');
+        if (slot) changedStories.add(slot);
+      }
+      if (storyFitFrame) return;
+      storyFitFrame = requestAnimationFrame(() => {
+        storyFitFrame = 0;
+        for (const slot of changedStories) if (slot.isConnected) fitStory(slot);
+        changedStories.clear();
+      });
+    });
+    storyObserver.observe(story);
+    storyObserver.observe(slot);
   }
 
   function render(snapshot, theme, layout) {
@@ -1544,6 +1620,7 @@
     resultBands = [];
     if (layout.scope !== 'person') groupLayout = layout;
     const deck = document.getElementById('deck');
+    storyObserver?.disconnect();
     clear(deck);
     deck.dataset.viewport = layout.viewport || '';
     if (layout.scope === 'person' && layout.member && privacy(data)) deck.dataset.readerMember = layout.member;
@@ -1565,7 +1642,14 @@
         if (spec.scope === 'person') page.classList.add('personal-sc');
         const { box, result } = moduleNode(instance, layout);
         story = box;
-        add(page, story);
+        if (layout.viewport === 'flat') add(page, story);
+        else {
+          const slot = el('div', 'story-slot');
+          story.dataset.verifyWidth = 'story';
+          add(slot, story);
+          add(page, slot);
+          watchStory(story, slot);
+        }
         if (result) {
           page.classList.add('has-item-result');
           add(footer, result);
@@ -1574,11 +1658,7 @@
       if (layout.viewport !== 'flat') add(footer, navigation(index, scenes, layout.scope));
       if (index === scenes.length - 1) {
         const credits = el('div', 'credits');
-        const path = 'assets/FLUENT-EMOJI-LICENSE.txt';
-        const license = el('a', 'emoji-license', 'Emoji 素材许可');
-        license.href = window.__REPORT_ASSETS__?.[path] || './' + path;
-        license.download = 'Fluent-Emoji-LICENSE.txt';
-        add(credits, reportCredit(data.attribution), license);
+        add(credits, reportCredit(data.attribution));
         add(footer, credits);
       }
       add(page, footer);
@@ -1594,10 +1674,10 @@
     location.hash = 'personal/' + encodeURIComponent(pid);
   }
 
-  function openSelf() {
+  function openSelf(event) {
     if (!privacy(data) || !data.personalLayout || !data.roster?.length) return;
     if (selectedMember) openMember(selectedMember);
-    else pickMember(false);
+    else pickMember(false, event.currentTarget);
   }
 
   function loadReader(pid) {
@@ -1622,7 +1702,7 @@
     return readerRequests.get(pid);
   }
 
-  function pickMember(asSelf) {
+  function pickMember(asSelf, opener) {
     if (!privacy(data) || !data.roster?.length || (!asSelf && !data.personalLayout)) return;
     const list = el('div', 'person-picker');
     const search = el('input', 'person-picker-search');
@@ -1637,8 +1717,20 @@
     let limit = 12;
     let busy = false;
     const more = button('显示更多', () => { limit += 12; draw(); });
-    const dialog = stories.detail(asSelf ? '找到自己' : '选一位群友', list);
+    const dialog = stories.detail(asSelf ? '找到自己' : '选一位群友', list, { opener });
     dialog.dataset.memberPicker = 'dialog';
+    const viewport = window.visualViewport;
+    const syncViewport = () => {
+      dialog.style.setProperty('--picker-height', (viewport?.height || window.innerHeight) + 'px');
+      dialog.style.setProperty('--picker-offset', (viewport?.offsetTop || 0) + 'px');
+    };
+    syncViewport();
+    viewport?.addEventListener('resize', syncViewport);
+    viewport?.addEventListener('scroll', syncViewport);
+    dialog.addEventListener('close', () => {
+      viewport?.removeEventListener('resize', syncViewport);
+      viewport?.removeEventListener('scroll', syncViewport);
+    }, {once: true});
     const snapshot = data;
     async function choose(person) {
       if (busy) return;
@@ -1668,8 +1760,11 @@
       clear(results);
       const query = search.value.trim().toLowerCase();
       const matchNumber = data.addressing === 'uin' && !(data.privacy?.hide || []).includes('uin');
+      const numberOf = person => String(person.address || person.pid || '');
+      const numericQuery = matchNumber && /^\d+$/.test(query);
       matches = data.roster.filter(person => String(person.name || '').toLowerCase().includes(query)
-        || (matchNumber && (person.address === query || person.pid === query)));
+        || (numericQuery && numberOf(person).includes(query)));
+      if (numericQuery) matches.sort((a, b) => Number(numberOf(b) === query) - Number(numberOf(a) === query));
       for (const person of matches.slice(0, limit)) {
         const choice = button('', () => choose(person), 'person-picker-choice');
         choice.dataset.memberPicker = 'option';
@@ -1681,6 +1776,11 @@
         choice.setAttribute('aria-label', (person.name || '群友') + '，' + action);
         add(choice, stories.named(person.pid, person.name), el('span', 'person-picker-action',
           !states.length && !asSelf ? iconText(action, 'up-right') : action));
+        if (numericQuery && numberOf(person).includes(query)) {
+          const number = el('small', 'person-picker-number', numberOf(person));
+          const identity = choice.querySelector('.member-label');
+          if (identity) add(identity, number);
+        }
         add(results, choice);
       }
       more.hidden = matches.length <= limit;
@@ -1693,9 +1793,8 @@
         choose(matches[0]);
       }
     };
-    add(list, search, status, results, more);
+    add(list, search, status, add(el('div', 'person-picker-scroll'), results, more));
     draw();
-    search.focus();
   }
 
   function closePerson() {
@@ -1742,6 +1841,7 @@
   window.QQ_THEME = {
     render,
     destroy() {
+      storyObserver?.disconnect();
       window.QQ_POP_MOTION.clear();
       clear(document.getElementById('deck'));
       document.querySelectorAll('.story-dialog').forEach(node => node.remove());

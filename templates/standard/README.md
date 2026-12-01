@@ -9,7 +9,7 @@
 | `recap.js`、`recap.css`、`recap-scenes.css` | 群聊叙事、数据总览、交互与详情 |
 | `personal.js`、`personal-recap.js` 及样式 | 个人阅读入口、成员切换与个人构图 |
 | `recap-motion.js` | 相邻页面的共享元素过渡，遵循减少动画偏好 |
-| `recap-poster.js` 及样式 | 群聊和个人 PNG 海报，正式站点可带当前页面二维码 |
+| `recap-poster.js` 及样式 | 群聊和个人 PNG 海报，正式站点可带群聊报告入口二维码 |
 | `renderers.js`、`adaptations.js`、`stories.js`、`charts.js` | Scene、整屏／半屏／三分屏与离线图表适配 |
 | `faces.js`、`assets/faces/` | QQ 自带表情与资源声明 |
 

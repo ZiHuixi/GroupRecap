@@ -174,9 +174,18 @@
     return credit;
   }
 
+  function groupReportUrl(href) {
+    var url = new URL(href || location.href);
+    var host = url.hostname;
+    if (!['http:', 'https:'].includes(url.protocol) || host === 'localhost' ||
+        host.endsWith('.localhost') || host === '[::1]' || host === '0.0.0.0' || /^127\./.test(host)) return '';
+    url.hash = '';
+    return url.href;
+  }
+
   window.QQ_UTIL = {
     s: s, num: num, mb: mb, dur: dur, max: max, argmax: argmax, sum: sum,
     el: el, add: add, clear: clear, clamp: clamp, alpha: alpha,
-    icon: icon, iconText: iconText, reportCredit: reportCredit
+    icon: icon, iconText: iconText, reportCredit: reportCredit, groupReportUrl: groupReportUrl
   };
 })();

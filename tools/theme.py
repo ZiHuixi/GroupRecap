@@ -18,7 +18,10 @@ from app.deliver import html
 from app.deliver.analysis import render_analysis
 from app.deliver.site import build_site, site_archive
 from tools.theme_catalog import catalog
-from tools.theme_reader import MISSING_POSTER_SCOPES, MISSING_READER, READER_VIEWPORTS, check_reader_layout, verify_reader
+from tools.theme_paged import check_paged_layout, paged_viewports
+from tools.theme_reader import (
+    MISSING_POSTER_SCOPES, MISSING_READER, READER_VIEWPORTS, check_reader_layout, show_paged_scene, verify_reader,
+)
 from tools import check_theme
 
 THEMES = ROOT / 'templates'
@@ -221,7 +224,7 @@ def verify_editor_browser(page, target, probes):
 
 
 def verify_browser(folder, snapshot, *, all_modules=False, executable='', engine='chromium', shots=None, pages=None,
-                   avatars=None, scope="group", member=None, editor=False, reader_ui=False):
+                   avatars=None, scope="group", member=None, editor=False, reader_ui=False, failure_shots=None):
     try:
         from playwright.sync_api import TimeoutError as BrowserTimeout, sync_playwright
     except ImportError as error:
@@ -230,7 +233,9 @@ def verify_browser(folder, snapshot, *, all_modules=False, executable='', engine
     if reader_ui and 'posterScopes' not in manifest:
         raise ValueError(MISSING_POSTER_SCOPES)
     entry, _, _ = html.resolve_entry(folder, manifest)
-    shared_reader = bool(html.READER_ROOT.search(entry.read_text(encoding='utf-8')))
+    entry_text = entry.read_text(encoding='utf-8')
+    shared_reader = bool(html.READER_ROOT.search(entry_text))
+    paged_sizes = paged_viewports(entry_text) if shots is None else ()
     if reader_ui and not shared_reader:
         raise ValueError(MISSING_READER)
     plans = [None]
@@ -285,7 +290,11 @@ def verify_browser(folder, snapshot, *, all_modules=False, executable='', engine
                 if not batch and shots is None:
                     viewports = READER_VIEWPORTS if shared_reader else [
                         (360, 780), (390, 844), (393, 852), (430, 932), (1440, 1000)]
+                if paged_sizes:
+                    viewports = list(dict.fromkeys((*paged_sizes, *viewports))) if not batch else list(paged_sizes)
+                width_reference = {}
                 for width, height in viewports:
+                    paged_check = (width, height) in paged_sizes
                     mobile = width <= 768
                     page = browser.new_page(viewport={'width': width, 'height': height}, reduced_motion='reduce',
                                             is_mobile=mobile, has_touch=mobile)
@@ -302,12 +311,13 @@ def verify_browser(folder, snapshot, *, all_modules=False, executable='', engine
                     if count != len(layout['scenes']):
                         errors.append('DOM 屏数与 Scene 不一致')
                     overflow = page.evaluate('''() => Array.from(document.querySelectorAll('[data-scene]')).filter(p=>p.scrollWidth>p.clientWidth+2 || p.scrollHeight>p.clientHeight+2).map(p=>p.dataset.scene)''')
-                    if overflow:
+                    if overflow and not paged_check:
                         errors.append('页面越界：' + ','.join(overflow))
                     if shared_reader and count:
                         errors.extend(check_reader_layout(page, width, height, check_credit=not batch))
-                    if batch:
+                    if batch and not paged_check:
                         for scene_node in page.locator('[data-scene]').all():
+                            show_paged_scene(scene_node)
                             scene_node.scroll_into_view_if_needed()
                             page.wait_for_timeout(20)
                         page.wait_for_timeout(80)
@@ -326,7 +336,18 @@ def verify_browser(folder, snapshot, *, all_modules=False, executable='', engine
                         errors.append('主题启动失败')
                     check = {'batch': batch, 'width': width, 'height': height, 'scenes': count,
                              'issues': layout['issues']}
-                    if reader_ui and batch == 0 and width in (390, 1440) and not errors:
+                    if paged_check and count:
+                        screenshots = failure_shots / f'batch-{batch}' if failure_shots else None
+                        same_width = [h for w, h in paged_sizes if w == width]
+                        taller = max(same_width) if len(same_width) > 1 and height == min(same_width) else None
+                        paging = check_paged_layout(page, width, height, instances, width_reference,
+                                                    screenshots=screenshots, taller=taller)
+                        check['paging'] = paging
+                        errors.extend(f'{width}x{issue.get("height", height)} · {issue["scene"] or "deck"} · {issue["state"]} · '
+                                      f'{issue["element"]} · {issue["message"]}' for issue in paging['issues'])
+                    reader_ui_size = ((width, height) in ((390, 844), (1440, 900)) if paged_sizes
+                                      else width in (390, 1440))
+                    if reader_ui and batch == 0 and reader_ui_size and not errors:
                         check['readerUI'], reader_errors = verify_reader(page, manifest, snapshot, scope)
                         errors.extend(reader_errors)
                     report['checks'].append(check)
@@ -338,6 +359,7 @@ def verify_browser(folder, snapshot, *, all_modules=False, executable='', engine
                             if not 1 <= number <= count:
                                 raise ValueError('截图屏号超出范围：' + str(number))
                             node = page.locator('[data-scene]').nth(number-1)
+                            show_paged_scene(node)
                             node.scroll_into_view_if_needed()
                             page.wait_for_timeout(120)
                             node.screenshot(path=str(shots / f'{width}-{number:03d}.png'))
@@ -374,9 +396,14 @@ def verify_for_publish(folder, snapshot, executable):
         raise ValueError('发布前至少需要一份非空的群聊或个人默认版式')
     for scope in scopes:
         report = verify_browser(folder, snapshot, all_modules=True, editor=True, reader_ui=True,
-                                executable=executable, scope=scope)
+                                executable=executable, scope=scope,
+                                failure_shots=ROOT / 'tools/out' / f'{manifest["id"]}-publish-failures' / scope)
         if report['errors']:
             first = '\n'.join(dict.fromkeys(report['errors'][:12]))
+            screenshot = next((check.get('paging', {}).get('screenshot') for check in report['checks']
+                               if check.get('paging', {}).get('screenshot')), None)
+            if screenshot:
+                first += f'\n失败截图 {screenshot}'
             raise ValueError(f'发布前浏览器验收失败（{scope}，{len(report["errors"])} 条）：\n{first}')
         modules = report['modules']
         print(f'发布验收 {scope}：{len(report["checks"])} 组检查；'
@@ -512,7 +539,9 @@ def main(argv=None):
     result=verify_browser(folder, snapshot, all_modules=getattr(args, 'all_modules', False),
                           executable=args.browser, engine=args.engine, shots=shots, pages=pages, avatars=avatars,
                           scope=args.scope, member=args.member, editor=getattr(args, 'editor', False),
-                          reader_ui=args.command == 'verify' and (args.draft or 'posterScopes' in manifest))
+                          reader_ui=args.command == 'verify' and (args.draft or 'posterScopes' in manifest),
+                          failure_shots=(ROOT / 'tools/out' / f'{name}-{args.scope}-{args.engine}-verify-failures')
+                          if args.command == 'verify' else None)
     target=Path(args.out).resolve() if args.command=='verify' and args.out else ROOT/'tools/out'/f'{name}-verification.json'
     write_json(target,result)
     print(f"{len(result['checks'])} 组浏览器检查，{len(result['errors'])} 个错误")

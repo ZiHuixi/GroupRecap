@@ -46,3 +46,29 @@ def test_budgets_apply_to_deployed_bytes_with_inclusive_limits():
         budget({'a': b'12345'}, file_limit=4, total_limit=6)
     with pytest.raises(ValueError, match='Drop'):
         budget({'a': b'1234', 'b': b'567'}, file_limit=4, total_limit=6)
+
+
+def test_share_head_escapes_titles_and_omits_hidden_group_avatar(monkeypatch):
+    from app.deliver.html import _report_head
+    from app.deliver import raster_avatars
+
+    requests = []
+    avatar = 'data:image/webp;base64,UklGRg=='
+    fallback = 'data:image/png;base64,dHJvcGh5'
+    notice = 'data:text/plain;base64,TUlU'
+    monkeypatch.setattr(raster_avatars, 'group_avatar', lambda group_id: requests.append(group_id) or avatar)
+    template = ('<head><!-- report-share-identity --><!-- report-license LICENSE.txt -->'
+                '<title>表情现场 · 群聊回顾</title><meta property="og:title" content="表情现场 · 群聊回顾"></head>')
+    group = {'id': '1234567', 'name': '朋友 <"&">'}
+    assets = {'assets/emoji/trophy.png': fallback, 'LICENSE.txt': notice}
+    public = _report_head(template, {'group': group}, assets, preview=False)
+    assert public.count('朋友 &lt;&quot;&amp;&quot;&gt; · 群聊回顾') == 2
+    assert avatar in public and requests == ['1234567']
+    files, _ = build_site(public + '<body><script>window.test=true;</script></body>')
+    assert any(path.endswith('.txt') and data == b'MIT' for path, data in files.items())
+    for field in ('group_name', 'group_id', 'avatar'):
+        hidden = _report_head(template, {'group': group, 'privacy': {'hide': [field]}}, assets, preview=False)
+        assert fallback in hidden and avatar not in hidden
+        if field == 'group_name':
+            assert '朋友' not in hidden
+    assert requests == ['1234567']

@@ -235,6 +235,15 @@
 }
 .scene-details-media .summary-card-with-image .story-image img { width: 100%; height: 100%; object-fit: contain; }
 .scene-details-media .summary-card-with-image .story-image span { font-size: 2.55cqw; }
+.scene-details-media .summary-card-with-image .story-image:has(.photo-placeholder) {
+  align-content: center;
+  gap: .6cqw;
+}
+.scene-details-media .summary-card-with-image .photo-placeholder {
+  width: 12cqw;
+  height: 9cqw;
+  margin: 0;
+}
 .scene-details-media .summary-card-with-image .member-label { margin-top: .7cqw; font-size: 3.2cqw; }
 .scene-details-media .summary-card-with-image .member-portrait { --portrait: 5cqw; --portrait-text: 2.6cqw; }
 .scene-details-media .summary-card-with-image .member-label-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -60,7 +60,7 @@
 }
 .scene-my-identity .pop-person-count span { flex: 0 0 auto; }
 .personal-identity-marks { display: flex; flex-wrap: wrap; gap: 1.6cqw; }
-.personal-identity-marks > span {
+.personal-identity-marks > :is(span, .personal-behavior-help) {
   padding: 1.05cqw 2.15cqw;
   border: 1px solid #f9eac47a;
   border-radius: 10cqw;
@@ -68,6 +68,26 @@
   color: #fff4d8;
   font-size: 3.15cqw;
   font-weight: 800;
+}
+.personal-identity-marks .personal-behavior-help {
+  display: inline-flex;
+  align-items: center;
+  gap: .9cqw;
+  min-height: 26px;
+  padding-block: 0;
+  font-family: inherit;
+  line-height: 1.15;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.personal-behavior-help-mark {
+  display: grid;
+  place-items: center;
+  width: 1.3em;
+  height: 1.3em;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: #e0ff55;
 }
 .scene-my-identity .electric-poster .pop-person-bubbles {
   display: grid;

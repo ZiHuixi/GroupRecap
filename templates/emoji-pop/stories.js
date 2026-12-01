@@ -24,46 +24,46 @@
   };
   const valid = row => row && !unavailable.has(row.state) && row.ok !== false;
   const editorialNotes = {
-    volume: '消息条数、开口天数和文字量，记的是这段时间的不同侧面。',
-    ranking: '按发言数排开。同一名次可以站不止一个人。',
-    hours: '点一下曲线，就能看见这一小时有多少条消息。',
-    stickers: '翻翻常出场的表情包，也看看每张图有多少人用过。',
-    cloud: '点一个词，查看它的次数和已有的原话。',
-    'long-memes': '点一句，展开原话和出现记录。',
-    repeat: '看一句话怎么起头，又有多少群友接了下去。',
-    names: '这里收集的是报告期间实际出现过的群内名字。',
-    habits: '点开一张口头禅，看看是谁常用这个词。',
-    pairs: '把私下的默契留给本人。这页只记群里的回复和提及。',
-    inventory: '用过的种类、发送数量和使用密度，各有各的榜首。',
-    actions: '拍一拍、戳一戳，跟普通文字发言分开看。',
-    calendar: '从最热闹的一天翻起，再看看当月几位发言最多的群友。',
-    memes: '有些句子经常出场，往回翻还能看见原话。',
-    newcomers: '从有记录的入群事件开始，看看后来有没有开口。',
-    map: '切换两组坐标，点头像查看群友的聊天数据。',
-    surge: '比较某个词那天的次数和自己的平时水平。',
-    numeric: '这些数字来自原消息。点开记录看看它们有多常出现。',
-    replies: '发出引用和收到引用分开排，也能顺着头像看回复去向。',
-    lengths: '每条消息有多长，和一共发了多少条，是两种读法。',
-    shared: '这里记下同一张图在两位群友手里先后出现的间隔。',
-    links: '从实际分享过的链接、卡片和来源里翻一翻。',
-    faces: 'QQ 自带表情和 Unicode Emoji 分开统计。',
-    longreads: '挑一位作者，把被聊天窗口折起来的话展开。',
-    oldreplies: '沿着原消息和引用的两个日期，看一句话隔多久又被带回来。',
-    forward: '看看转发在全群消息里占多少，以及这些转发都由谁发出。',
-    'details-language': '点开一张卡，看看群友怎么用标点、颜文字和语气词。',
-    'details-social': '按项目分开看回复、提及和复读，不把不同口径相加。',
-    'details-media': '这里分别记素材种类、发送记录与大小。点开可以看各自口径。',
-    ending: '这段时间留下的消息、词语和表情，收在这一页。',
-    'my-identity': '从你发了多少话、开口多少天开始翻。',
-    'my-gallery': '翻翻你发过的图和表情，每一类都有自己的计数。',
-    'my-expressions': '这些词和句子来自你在这段时间的发言。',
-    'my-rhythm': '先看最常开口的时段，也能切到星期和月份。',
-    'my-connections': '这几位常和你出现在同一条回复或提及记录里。',
-    'my-lengths': '沿着字数分布看看，你通常是一句说完，还是慢慢展开。',
-    'my-repetition': '从自己起头和接别人话的片段里各翻几条。',
-    'my-records': '挑一条长消息、一次连发，或者某天明显变多的词来读。',
-    'my-extras': '从常出现的时段，到发言、提及和分享留下的记录。',
-    'my-closing': '把这段时间你的几项记录留在这张纪念卡上。'
+    'volume': '手指敲的是键盘，群聊听着像打击乐。',
+    'ranking': '本群麦克风没有开关，只有接力棒。',
+    'hours': '时钟负责走，群友负责给它配音。',
+    'stickers': '键盘休息的时候，表情包接班。',
+    'cloud': '有些词在群里住久了，差点该交房租。',
+    'long-memes': '有些句子发完就走，有些顺便在群里办了张年卡。',
+    'repeat': '第一个人开口，剩下的人负责把回声做成立体声。',
+    'names': '聊天窗偶尔也像片尾字幕，名字一行接一行。',
+    'habits': '有些话自带签名，发出去都省了落款。',
+    'pairs': '你一句我一句，聊天窗差点装不下两支麦。',
+    'inventory': '表情包出门遛弯，回来顺手带了个排行榜。',
+    'actions': '有时候一个字都没打，动静倒是不小。',
+    'calendar': '日历原本只管报日期，现在还兼职记热闹。',
+    'memes': '说完会走的叫句子，隔几天回来的叫群梗。',
+    'newcomers': '门铃负责响一声，欢迎词归群友即兴发挥。',
+    'map': '群聊没有固定座位，坐标图先替大家贴张座位表。',
+    'surge': '有些词临时加了个班，忙完连请假条都没留。',
+    'numeric': '这些数字不是来考数学的，是聊天时顺路上镜。',
+    'replies': '一条消息发出去，有时还能坐着引用回来。',
+    'lengths': '有人标点就收工，有人顺手写了个加长版。',
+    'shared': '一张图在群里走亲戚，顺手留下了时间戳。',
+    'links': '群里传递的除了话筒，还有一串串门牌号。',
+    'faces': '同一张键盘，两班表情轮着上工。',
+    'longreads': '聊天窗说收起，作者说还没讲完。',
+    'oldreplies': '引用有时候像个时光机，还省了找遥控器。',
+    'forward': '有人负责搬运，聊天窗负责腾地方。',
+    'details-language': '字句负责说话，标点在旁边负责表情管理。',
+    'details-social': '聊天窗是个接力场，下一棒可能是引用，也可能是复读。',
+    'details-media': '聊天窗看着不大，图和附件住进去倒挺挤。',
+    'ending': '这期群聊先合上，麦克风暂时寄存在纪念卡里。',
+    'my-identity': '群聊工牌已制作，岗位名称由你本人现场发挥。',
+    'my-gallery': '键盘今天可以轮休，表情也有自己的值班表。',
+    'my-expressions': '常用的词说顺了，连输入法都快学会抢答。',
+    'my-rhythm': '聊天窗没有打卡机，时钟倒记得你何时来过。',
+    'my-connections': '聊天不是独角戏，这几位在你的记录里有对手戏。',
+    'my-lengths': '字数不负责评判气势，偶尔负责撑开聊天框。',
+    'my-repetition': '一句话有了队形，复制键就有了用武之地。',
+    'my-records': '聊天记录平时往上滚，今天翻出来当个片花。',
+    'my-extras': '群聊工牌背面还有地方，顺手贴几枚数据章。',
+    'my-closing': '群聊可以继续，这张卡先替你按一下暂停。'
   };
   const rows = payload => (payload?.rows || payload?.pairs || payload?.words || payload?.records ||
     payload?.bins || payload?.points || payload?.checks || payload?.edges || payload?.cells || []).filter(valid);
@@ -117,14 +117,29 @@
     return b;
   }
 
-  function detail(title, content) {
+  function asterisk() {
+    const mark = el('span', 'pop-star');
+    mark.setAttribute('aria-hidden', 'true');
+    for (const angle of [0, 45, 90, 135]) {
+      const ray = el('i');
+      ray.style.rotate = angle + 'deg';
+      add(mark, ray);
+    }
+    return mark;
+  }
+
+  function detail(title, content, { opener = document.activeElement } = {}) {
     const dialog = el('dialog', 'story-dialog');
     dialog.setAttribute('aria-label', title);
     const close = button('关闭', () => dialog.close());
+    close.autofocus = true;
     const head = el('header', 'story-dialog-head');
     add(head, el('h3', '', title), close);
     add(dialog, head, content);
-    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    }, { once: true });
     dialog.addEventListener('cancel', event => {
       event.preventDefault();
       dialog.close();
@@ -182,7 +197,7 @@
     add(box, head);
   }
 
-  function tabs(box, options, personalResult) {
+  function tabs(box, options, personalResult, initial = 0) {
     const views = options.filter(option => option[1]);
     if (!views.length) return empty(box);
     function draw([, render, metric], target) {
@@ -199,52 +214,111 @@
       [...controls.children].forEach((b, j) => b.setAttribute('aria-pressed', String(index === j)));
       clear(pane);
       draw(views[index], pane);
+      pane.dispatchEvent(new Event('storycontentchange', {bubbles: true}));
       window.QQ_POP_MOTION.refresh(pane);
     };
-    views.forEach(([name], i) => add(controls, button(name, () => select(i), 'story-tab')));
+    views.forEach(([name], i) => {
+      const tab = button(name, () => select(i), 'story-tab');
+      tab.dataset.verifyState = 'tab-' + (i + 1);
+      add(controls, tab);
+    });
     add(box, controls, pane);
-    select(0);
+    select(Math.min(initial, views.length - 1));
   }
 
-  function batch(box, items, size, paint, { balanceLast = false, wall = el('div', 'story-wall'), onPage } = {}) {
+  const adaptiveBatches = new WeakMap();
+
+  function fitBatches(slot, fits, reset) {
+    for (const wall of slot.querySelectorAll('[data-adaptive-batch]')) {
+      adaptiveBatches.get(wall)?.(fits, reset);
+    }
+  }
+
+  function batch(box, items, size, paint, {
+    balanceLast = false, wall = el('div', 'story-wall'), onPage, minSize = Math.min(size, 2), minLastSize = 1, controlsHost = box
+  } = {}) {
     if (!items.length) return empty(box);
-    const starts = Array.from({ length: Math.ceil(items.length / size) }, (_, index) => index * size);
-    if (balanceLast && starts.length > 1 && items.length - starts.at(-1) === 1) starts[starts.length - 1]--;
+    let pages;
     let page = 0;
+    let anchor = 0;
+    let pageSize = 0;
     const count = el('span', 'story-batch-number');
+    const control = el('div', 'story-batch');
     function draw() {
       clear(wall);
-      const start = starts[page];
-      const visible = items.slice(start, starts[page + 1]);
+      const [start, end] = pages[page];
+      const visible = items.slice(start, end);
       visible.forEach((row, i) => add(wall, paint(row, start + i, i)));
-      count.textContent = (page + 1) + ' / ' + starts.length;
+      count.textContent = (page + 1) + ' / ' + pages.length;
+      control.hidden = pages.length === 1;
       onPage?.(visible);
     }
-    add(box, wall);
-    if (items.length > size) {
-      const control = el('div', 'story-batch');
-      add(control, count, button('换一批', () => {
-        page = (page + 1) % starts.length;
-        draw();
-        wall.scrollTop = 0;
-        window.QQ_POP_MOTION.refresh(wall);
-      }));
-      add(box, control);
+    function paginate(perPage) {
+      if (perPage === pageSize) return;
+      pageSize = perPage;
+      pages = Array.from({ length: Math.ceil(items.length / perPage) }, (_, index) => {
+        const start = index * perPage;
+        return [start, Math.min(start + perPage, items.length)];
+      });
+      if (pages.length > 1) {
+        const last = pages.at(-1);
+        const previous = pages.at(-2);
+        const tail = last[1] - last[0];
+        if (tail < minLastSize) {
+          // Keep the previous batch full and repeat just enough entries in the final batch.
+          last[0] = last[1] - Math.min(perPage, minLastSize);
+        } else if (balanceLast && perPage > 1 && tail === 1) {
+          last[0]--;
+          previous[1]--;
+        }
+      }
+      page = pages.findLastIndex(([start]) => start <= anchor);
+      draw();
     }
-    draw();
+    add(box, wall);
+    if (items.length > Math.min(size, minSize)) {
+      const next = button('换一批', () => {
+        page = (page + 1) % pages.length;
+        anchor = pages[page][0];
+        draw();
+        window.QQ_POP_MOTION.refresh(wall);
+      });
+      if (wall.classList.contains('word-tokens')) next.dataset.verifyState = 'next-words';
+      add(control, count, next);
+      add(controlsHost, control);
+    }
+    paginate(size);
+    if (minSize < size && items.length > minSize && window.QQ_STAGE.layout?.viewport !== 'flat') {
+      wall.dataset.adaptiveBatch = '';
+      adaptiveBatches.set(wall, (fits, reset) => {
+        if (wall.contains(document.activeElement)) return;
+        if (reset) {
+          delete wall.dataset.batchDensity;
+          paginate(size);
+        }
+        if (fits()) return;
+        wall.dataset.batchDensity = 'compact';
+        for (let perPage = Math.min(pageSize, items.length); perPage >= minSize; perPage--) {
+          paginate(perPage);
+          if (fits()) break;
+        }
+      });
+    }
   }
 
-  function list(box, items, payload, limit = 6) {
+  function list(box, items, payload, limit = 6, adaptive = false) {
     if (!items.length) return empty(box);
     const group = el('ul', 'story-list');
-    items.slice(0, limit).forEach(row => {
+    const rowNode = row => {
       const line = el('li', 'story-list-row');
       const text = row.a_name ? row.a_name + ' ＋ ' + (row.b_name || '群友') : label(row);
       const pid = row.pid ?? row.key;
       const person = row.name && window.QQ_STAGE.data?.roster?.some(member => String(member.pid) === String(pid));
       add(line, person ? named(pid, text) : el('span', '', text), el('strong', '', display(row, payload?.unit)));
-      add(group, line);
-    });
+      return line;
+    };
+    if (adaptive) return batch(box, items, limit, rowNode, {wall: group, minSize: 1});
+    items.slice(0, limit).forEach(row => add(group, rowNode(row)));
     add(box, group);
     if (items.length > limit) add(box, button('查看完整记录', () => {
       const content = el('div');
@@ -315,7 +389,7 @@
       const image = data.media?.images?.[row.md5 || row.key] || row.imageUrl;
       add(tile, image ? media(row, data, '群聊表情包') : el('span', 'sticker-print-unavailable', '原图未收录'), stats);
       return tile;
-    }, {balanceLast: true});
+    }, {balanceLast: true, minSize: 3});
     add(box, wall);
   }
 
@@ -328,12 +402,15 @@
   }
 
   function cloud(box, p, input, data) {
+    box.dataset.verifyRequired = 'word-blackboard word-evidence';
     function words(target, payload) {
       const values = rows(payload).slice(0, 24);
       if (!values.length) return empty(target);
       const cloud = el('div', 'word-blackboard');
       const tokens = el('div', 'word-tokens');
       const evidence = el('div', 'word-evidence');
+      cloud.dataset.verifyRegion = 'word-blackboard';
+      evidence.dataset.verifyRegion = 'word-evidence';
       const title = el('strong');
       const count = el('span', 'word-frequency');
       const quotes = el('div', 'word-quotes');
@@ -360,23 +437,31 @@
           add(cast, portrait(pid, contextName(data, pid)));
         });
       }
-      const buttons = values.map((r, index) => {
+      let selectedWord = values[0];
+      const sheet = el('div', 'word-sheet');
+      const board = el('div', 'word-board');
+      add(cloud, icon('megaphone', 'word-board-art'), tokens);
+      add(board, cloud);
+      add(sheet, board, evidence);
+      add(target, sheet);
+      function selectWord(row) {
+        selectedWord = row;
+        [...tokens.children].forEach(button => button.setAttribute('aria-pressed', String(button.wordRow === row)));
+        paint(row);
+      }
+      batch(cloud, values, 24, (r, index) => {
         const word = button(r.word || label(r), () => {
-          buttons.forEach(b => b.setAttribute('aria-pressed', String(b === word)));
-          paint(r);
+          selectWord(r);
           window.QQ_POP_MOTION.refresh(evidence);
         }, 'word-token');
+        word.wordRow = r;
         word.dataset.tier = index === 0 ? 'lead' : index < 4 ? 'high' : index < 9 ? 'middle' : 'tail';
         word.setAttribute('aria-label', (r.word || label(r)) + '，' + display(r));
         word.title = r.word || label(r);
-        add(tokens, word);
         return word;
-      });
-      add(cloud, icon('megaphone', 'word-board-art'), tokens);
-      const sheet = el('div', 'word-sheet');
-      add(sheet, cloud, evidence);
-      add(target, sheet);
-      buttons[0].click();
+      }, {wall: tokens, minSize: 12, controlsHost: board, onPage: visible => {
+        selectWord(visible.includes(selectedWord) ? selectedWord : visible[0]);
+      }});
     }
     tabs(box, [['原始词频', target => words(target, p)],
       ['连续复读计一次', rows(input.dedup).length && (target => words(target, input.dedup))]]);
@@ -440,9 +525,9 @@
       return entry;
     };
     tabs(box, [
-      ['复读现场', target => batch(target, values, 3, snippet, { balanceLast: true }), ['meme.repeat::personal', '复读', '起头段数排名']],
-      ['起头的人', rows(input.start).length && (target => list(target, rows(input.start), input.start)), ['meme.repeatInitiators::main', '起头段数']],
-      ['接过的人', rows(input.follow).length && (target => list(target, rows(input.follow), input.follow)), ['meme.repeatFollowers::main', '接着复读的次数']]
+      ['复读现场', target => batch(target, values, 3, snippet, { balanceLast: true, minSize: 1 }), ['meme.repeat::personal', '复读', '起头段数排名']],
+      ['起头的人', rows(input.start).length && (target => list(target, rows(input.start), input.start, 6, true)), ['meme.repeatInitiators::main', '起头段数']],
+      ['接过的人', rows(input.follow).length && (target => list(target, rows(input.follow), input.follow, 6, true)), ['meme.repeatFollowers::main', '接着复读的次数']]
     ], context?.personalResult);
   }
 
@@ -532,8 +617,8 @@
       add(moment, track);
       return moment;
     }), ['rel.interact::personal', '平台动作搭档']],
-    ['发出动作', rows(input.sent).length && (target => list(target, rows(input.sent), input.sent)), ['social.interactSent::main', '发出的平台动作']],
-    ['收到动作', rows(input.received).length && (target => list(target, rows(input.received), input.received)), ['social.interactRecv::main', '收到的平台动作']]
+    ['发出动作', rows(input.sent).length && (target => list(target, rows(input.sent), input.sent, 6, true)), ['social.interactSent::main', '发出的平台动作']],
+    ['收到动作', rows(input.received).length && (target => list(target, rows(input.received), input.received, 6, true)), ['social.interactRecv::main', '收到的平台动作']]
     ], context?.personalResult);
   }
 
@@ -542,6 +627,9 @@
     const punctuation = rows(input.punct).filter(row => typeof row.label === 'string');
     if (!values.length && !punctuation.length) return empty(box);
     const board = el('div', 'habit-board guessing');
+    box.dataset.verifyRequired = [values.length && 'habit-board', punctuation.length && 'punctuation-cast']
+      .filter(Boolean).join(' ');
+    board.dataset.verifyRegion = 'habit-board';
     const badges = ['shush', 'speech', 'melt', 'sparkles', 'upside', 'shush'];
     if (values.length) {
       const guess = button('显示昵称', () => {
@@ -571,10 +659,11 @@
       const frequency = el('span', 'habit-frequency', word ? fmt(word.count) + ' 次' : '');
       add(tile, quote, identity, frequency, el('small', '', r.words.slice(1, 3).join(' · ')));
       return tile;
-    }, {balanceLast: true});
+    }, {balanceLast: true, minSize: 2, minLastSize: 2});
     if (values.length) add(box, board);
     if (punctuation.length) {
       const style = el('section', 'punctuation-cast');
+      style.dataset.verifyRegion = 'punctuation-cast';
       const head = el('header');
       add(head, icon('speech'), el('h3', '', '群友的标点风格'));
       const represented = new Set();
@@ -594,7 +683,7 @@
         motif.setAttribute('aria-hidden', 'true');
         add(cell, motif, named(row.key, row.name), el('strong', '', type));
         return cell;
-      }, { wall: grid, balanceLast: true });
+      }, { wall: grid, balanceLast: true, minLastSize: 2 });
       add(box, style);
     }
   }
@@ -835,35 +924,43 @@
         add(card, art);
       }
       return card;
-    }, { wall, balanceLast: true });
+    }, { wall, balanceLast: true, minSize: 3 });
+  }
+
+  function behaviorLegend(threshold) {
+    const view = el('div', 'map-letter-guide');
+    const midpoint = '每项以发言样本达标成员的中位数分界。';
+    if (!Number.isInteger(threshold)) {
+      note(view, '这份报告沿用旧版群聊行为分型。' + midpoint);
+      note(view, '达到或超过中位数时，主动 @ 与引用回复记 E，长消息占比记 S，图片和表情相对消息量记 T，活跃日覆盖记 J。低于中位数分别记 I、N、F、P。');
+      return view;
+    }
+    note(view, '群聊 MBTI（Member Behavior Type Indicator）按聊天记录划分行为类型。' + midpoint + '达到或超过取左侧字母，低于取右侧。');
+    const axes = [
+      ['主动 @（排除 @ 全体）与引用回复数之和，除以个人消息数。', ['E', 'Engages', '主动社交'], ['I', 'Individual', '独来独往']],
+      [`至少 ${threshold} 字的消息占个人消息的比例。`, ['N', 'Narrative', '长篇抽象'], ['S', 'Short', '短句具体']],
+      ['图片、贴纸、QQ 表情、商城表情和正文 emoji 的总次数，除以个人消息数。', ['F', 'Faces', '视觉表达'], ['T', 'Textual', '文字理性']],
+      ['个人发言天数占全群有发言天数的比例。', ['J', 'Joins', '规律常驻'], ['P', 'Pop-in', '随缘闪现']]
+    ];
+    axes.forEach(([description, ...letters]) => {
+      const axis = el('section', 'map-letter-axis');
+      const pair = el('div', 'map-letter-pair');
+      for (const [letter, word, meaning] of letters) {
+        const entry = el('div');
+        add(entry, el('strong', '', letter), el('span', '', word), el('small', '', meaning));
+        add(pair, entry);
+      }
+      add(axis, pair, el('p', '', description));
+      add(view, axis);
+    });
+    return view;
   }
 
   function map(box, p, input, data) {
     const values = rows(p);
     const maps = p.behaviorMaps || [];
     if (!maps.length) return list(box, values, p);
-    const axes = {
-      EI: ['互动', '每条消息平均主动 @ 或引用回复的次数', ['E', 'Extraversion', '外向'], ['I', 'Introversion', '内向']],
-      SN: ['长文', '长消息占全部消息的比例', ['S', 'Sensing', '实感'], ['N', 'Intuition', '直觉']],
-      TF: ['图与表情', '每条消息平均包含的图片和表情资源数', ['T', 'Thinking', '思考'], ['F', 'Feeling', '情感']],
-      JP: ['活跃日', '个人发言天数占全群有发言天数的比例', ['J', 'Judging', '判断'], ['P', 'Perceiving', '感知']]
-    };
-    function explainType() {
-      const view = el('div', 'map-letter-guide');
-      note(view, '下面是 MBTI 的常见词义。群聊标签按四项聊天数据划分，达到或超过群内中位数取左侧字母，低于中位数取右侧字母。');
-      Object.values(axes).forEach(([, description, ...letters]) => {
-        const axis = el('section', 'map-letter-axis');
-        const pair = el('div', 'map-letter-pair');
-        for (const [letter, word, meaning] of letters) {
-          const entry = el('div');
-          add(entry, el('strong', '', letter), el('span', '', word), el('small', '', meaning));
-          add(pair, entry);
-        }
-        add(axis, pair, el('p', '', description));
-        add(view, axis);
-      });
-      detail('群聊MBTI 字母表', view);
-    }
+    const axisNames = {EI: '互动', SN: '长文', TF: '图与表情', JP: '活跃日'};
     tabs(box, maps.map(item => [item.xLabel + ' × ' + item.yLabel, target => {
       const field = el('div', 'behavior-map');
       const readout = el('output', 'story-readout');
@@ -881,7 +978,7 @@
       guides.setAttribute('aria-hidden', 'true');
       for (const [x, y] of [['少', '多'], ['多', '多'], ['少', '少'], ['多', '少']]) {
         const quadrant = el('span', 'map-quadrant');
-        add(quadrant, el('strong', '', axes[item.xAxis][0] + x), el('small', '', axes[item.yAxis][0] + y));
+        add(quadrant, el('strong', '', axisNames[item.xAxis] + x), el('small', '', axisNames[item.yAxis] + y));
         add(guides, quadrant);
       }
       add(field, guides);
@@ -924,8 +1021,19 @@
       });
       const controls = el('div', 'map-readout');
       add(readout, readerName, reading);
-      add(controls, icon('cool', 'map-mark'), posterCounter('speech', '横轴', item.xLabel), posterCounter('sparkles', '纵轴', item.yLabel));
-      add(target, controls, field, readout, button('查看字母含义', explainType, 'map-type-help'));
+      const horizontal = posterCounter('speech', '横轴', item.xLabel);
+      if (item.xLabel === '图片表情 / 消息') {
+        const label = horizontal.querySelector('strong');
+        label.title = item.xLabel;
+        clear(label);
+        add(label, el('span', 'map-axis-full', item.xLabel), el('span', 'map-axis-short', '图与表情频率'));
+      }
+      add(controls, icon('cool', 'map-mark'), horizontal, posterCounter('sparkles', '纵轴', item.yLabel));
+      const legend = button('地图图例', event => {
+        detail('地图图例', behaviorLegend(p.longMessageChars), { opener: event.currentTarget });
+      }, 'map-type-help');
+      legend.setAttribute('aria-haspopup', 'dialog');
+      add(target, controls, field, readout, legend);
     }]));
   }
 
@@ -958,7 +1066,7 @@
       add(track, fill);
       add(feature, icon(glyphs[index % glyphs.length]), copy, value, track);
       return feature;
-    }, {balanceLast: true});
+    }, {balanceLast: true, minSize: 1});
     add(box, front);
   }
 
@@ -1035,11 +1143,11 @@
         add(side, strip);
         const top = rows(payload)[0];
         add(side, posterCounter(name === '发出引用' ? 'speech' : 'handshake', '最高记录', display(top, payload.unit)));
-        for (const item of rows(payload).slice(0, 6)) {
+        batch(side, rows(payload).slice(0, 6), 6, item => {
           const line = el('div', 'talk-voice');
           add(line, named(item.key, label(item)), el('span', '', display(item, payload.unit)));
-          add(side, line);
-        }
+          return line;
+        }, {wall: el('div', 'talk-roster'), minSize: 1});
         add(board, side);
       }
       add(target, board);
@@ -1064,7 +1172,7 @@
     const isLanguage = kind === 'details-language';
     const languageOrder = ['语气词', '颜文字', '纯标点', '撤回', '单条消息内重复', '周末节奏'];
     const entries = isLanguage ? languageOrder.filter(name => input[name]).map(name => [name, input[name]]) : Object.entries(input);
-    entries.forEach(([name, payload]) => {
+    batch(box, entries, entries.length, ([name, payload]) => {
       const values = rows(payload);
       const value = values[0] || payload;
       const featuredImage = kind === 'details-media' && name === '常用图' && values[0]?.md5
@@ -1158,9 +1266,8 @@
         });
         add(card, sample);
       }
-      add(grid, card);
-    });
-    add(box, grid);
+      return card;
+    }, {wall: grid, minSize: Math.min(3, entries.length), minLastSize: 2});
   }
 
   function ending(box, p, input, data, kind, source, context) {
@@ -1168,7 +1275,9 @@
     const check = rows(input.volume).find(row => row.label === '消息条数');
     const datesBadge = dates ? el('p', 'ending-dates', dates) : null;
 
+    box.dataset.verifyRequired = 'ending-meters ending-actions';
     const meters = el('div', 'ending-meters');
+    meters.dataset.verifyRegion = 'ending-meters';
     const totals = el('dl', 'ending-totals');
     const notes = el('dl', 'ending-notes');
     function metric(label, value) {
@@ -1204,6 +1313,7 @@
     add(box, art, datesBadge, meters);
 
     const controls = el('div', 'ending-actions');
+    controls.dataset.verifyRegion = 'ending-actions';
     const stickers = rows(input.stickers).map(row => ({
       url: data.media?.images?.[row.md5 || row.key] || row.imageUrl, count: row.value
     })).filter(sticker => sticker.url).slice(0, 3);
@@ -1221,8 +1331,7 @@
       ],
       days: rows(input.days).filter(row => typeof row.x === 'string' && Number.isFinite(row.value))
         .map(row => ({ date: row.x, count: row.value })),
-      groupQuote: (longMemeRows(input.memes)[0] || catchphrase)?.text || topWord?.word,
-      quoteKind: longMemeRows(input.memes).length ? '全群高频长梗' : '群内高频表达',
+      groupExpressions: rows(input.memes).map(row => row.text).filter(text => typeof text === 'string' && text.trim()),
       interactions: [sum(input.replies), sum(input.mentions)],
       stickers
     }, 'story-action ending-save');
@@ -1231,25 +1340,58 @@
     add(box, controls);
   }
 
+  const avatarRequests = new WeakMap();
+  async function posterAvatar(data, pid) {
+    if (data.rasterAvatarsUrl && !data.media?.rasterAvatars) {
+      if (!avatarRequests.has(data)) {
+        const request = fetch(data.rasterAvatarsUrl).then(async response => {
+          if (!response.ok) throw new Error('头像准备失败');
+          data.media ||= {};
+          data.media.rasterAvatars = await response.json();
+        }).catch(() => avatarRequests.delete(data));
+        avatarRequests.set(data, request);
+      }
+      await avatarRequests.get(data);
+    }
+    return window.QQ_STAGE.avatarUrl(pid);
+  }
+
   function keepsakeButton(title, options, className) {
-    const open = button(title, () => {
+    const open = button(title, event => {
       const content = el('div', 'keepsake-preview');
       const status = el('p', '', '正在生成纪念卡…');
       status.setAttribute('role', 'status');
       const image = el('img');
       image.alt = options.group ? '群聊纪念卡海报' : '个人纪念卡海报';
       image.dataset.poster = 'preview';
-      image.hidden = true;
+      const zoom = button('', toggleZoom, 'keepsake-zoom');
+      zoom.hidden = true;
+      zoom.setAttribute('aria-label', '全屏查看海报');
+      add(zoom, image);
+      const hint = el('p', 'keepsake-hint', '点海报放大，可直接截图');
+      hint.hidden = true;
       const save = el('a', 'story-action', '保存 PNG 海报');
       save.dataset.poster = 'save';
       save.hidden = true;
       const retry = button('重新生成', build);
       retry.hidden = true;
-      add(content, status, image, save, retry);
-      const dialog = detail('预览纪念卡', content);
+      add(content, status, zoom, hint, save, retry);
+      const dialog = detail('预览纪念卡', content, { opener: event.currentTarget });
+      function toggleZoom() {
+        const expanded = dialog.toggleAttribute('data-poster-expanded');
+        zoom.setAttribute('aria-label', expanded ? '退出海报全屏' : '全屏查看海报');
+        zoom.setAttribute('aria-pressed', String(expanded));
+      }
+      dialog.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && dialog.hasAttribute('data-poster-expanded')) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          toggleZoom();
+        }
+      }, true);
       dialog.dataset.poster = 'dialog';
       let url;
-      const target = location.href;
+      const target = window.QQ_UTIL.groupReportUrl();
       dialog.addEventListener('close', () => {
         if (url) URL.revokeObjectURL(url);
       }, { once: true });
@@ -1257,12 +1399,13 @@
         retry.hidden = true;
         status.textContent = '正在生成纪念卡…';
         try {
-          const { blob, filename } = await drawKeepsake(options, target);
+          const avatar = typeof options.avatar === 'function' ? await options.avatar() : options.avatar;
+          const { blob, filename } = await drawKeepsake({ ...options, avatar }, target);
           if (!dialog.open) return;
           url = URL.createObjectURL(blob);
           image.src = save.href = url;
           save.download = filename;
-          image.hidden = save.hidden = false;
+          zoom.hidden = hint.hidden = save.hidden = false;
           status.hidden = true;
         } catch {
           status.textContent = '纪念卡未能生成，请重试。';
@@ -1276,11 +1419,12 @@
   }
 
 
-  async function drawKeepsake({ group = false, name, groupName, messageCount, range, words = [], avatar, stickers = [], lineUp = [], days = [], groupQuote, quoteKind, interactions = [], rank, activeDays, hours, longest, stickerUses, badges = [] }, target) {
-    const code = window.qrcode(0, 'M');
-    code.addData(target, 'Byte');
-    code.make();
-    const modules = code.getModuleCount();
+  async function drawKeepsake({ group = false, name, groupName, messageCount, range, words = [], avatar, stickers = [], lineUp = [], days = [], groupExpressions = [], interactions = [], rank, activeDays, hours, longest, stickerUses, badges = [] }, target) {
+    const code = target ? window.qrcode(0, 'M') : null;
+    if (code) {
+      code.addData(target, 'Byte');
+      code.make();
+    }
 
     async function loadImage(url) {
       if (!url) return null;
@@ -1529,7 +1673,7 @@
       rect(edge,1248,inner,1,'#ffffff48');
       const publishedGroup=clean(groupName);
       if (publishedGroup) type(publishedGroup,edge,1297,710,35,white,{min:24});
-      type(group?'扫码回顾完整群聊数据':'扫码回顾完整个人数据',edge,publishedGroup?1335:1312,672,24,white,{weight:700});
+      if (code) type('扫码回顾群聊报告',edge,publishedGroup?1335:1312,672,24,white,{weight:700});
       if (coveredDays > 0) type(fmt(coveredDays)+' DAYS RECAP',edge,publishedGroup?1366:1347,661,18,white,
         {family:mono,weight:550});
       // Draw a small Git branch mark without loading an external asset.
@@ -1549,6 +1693,8 @@
       ctx.stroke();
       ctx.restore();
       type('GROUPRECAP',edge+29,1404,620,25,lime,{family:numeric,tracking:-.4});
+      if (!code) return;
+      const modules = code.getModuleCount();
       // Pack the code tightly within a full four-module quiet zone (at
       // least 20 px). All modules remain identical, integer-sized squares.
       const cell=Math.max(2,Math.min(4,Math.floor(159/modules)));
@@ -1789,12 +1935,30 @@
       }
     }
     function groupNotes() {
-      if (groupQuote) {
-        type(quoteKind||'群内高频表达',edge,952,480,23,white,{weight:690});
-        type('“'+groupQuote+'”',edge-2,1022,530,59,white,{tracking:-1,min:32});
+      const expressions = [...new Set(groupExpressions.map(clean).filter(Boolean))];
+      if (expressions.length) {
+        type('常见表达', edge, 952, 480, 23, white, {weight: 690});
+        const quote = expression => '“' + expression + '”';
+        const line = items => items.map(quote).join('  ');
+        const visible = expressions.slice(0, 3);
+        const quoteWidth = 530;
+        const quoteSize = 38;
+        font(quoteSize);
+        while (visible.length > 1 && ctx.measureText(line(visible)).width > quoteWidth) visible.pop();
+        const first = line(visible);
+        if (ctx.measureText(first).width <= quoteWidth) {
+          type(first, edge, 1016, quoteWidth, quoteSize, white);
+        } else {
+          // A long leading expression gets both lines before we truncate its tail.
+          const letters = glyphs(first);
+          let prefix = '';
+          while (letters.length && ctx.measureText(prefix + letters[0]).width <= quoteWidth) prefix += letters.shift();
+          type(prefix, edge, 994, quoteWidth, quoteSize, white);
+          type(letters.join('').trimStart(), edge, 1038, quoteWidth, quoteSize, white);
+        }
       }
       const [replies,mentions]=interactions;
-      const y=groupQuote?1075:958;
+      const y=expressions.length?1075:958;
       const facts=[
         Number.isFinite(replies)?[replies,'次引用']:null,
         Number.isFinite(mentions)?[mentions,'次 @ 提及']:null
@@ -1911,7 +2075,7 @@
       add(stats, interval, open);
       add(tile, pair, stats, frame);
       return tile;
-    }, {balanceLast: true});
+    }, {balanceLast: true, minSize: 2, minLastSize: 2});
     const art = el('div', 'shared-artwork');
     add(art, icon('camera-with-flash', 'shared-camera'), icon('scream', 'shared-reaction'));
     add(board, art);
@@ -1950,21 +2114,15 @@
       }
       const strip = el('ol', 'length-ribbons');
       const peak = Math.max(1, ...items.slice(0, 6).map(r => Number(r.value) || 0));
-      items.slice(0, 6).forEach(r => {
+      batch(target, items, 6, r => {
         const line = el('li', 'length-row');
         const track = el('div', 'length-track');
         const fill = el('div', 'length-fill');
-        fill.style.setProperty('--length', Math.max(0, Number(r.value) || 0) / peak * 100 + '%');
+        fill.style.setProperty('--length', Math.min(100, Math.max(0, Number(r.value) || 0) / peak * 100) + '%');
         add(track, fill);
         add(line, named(r.key, label(r)), track, el('strong', '', display(r, payload.unit)));
-        add(strip, line);
-      });
-      add(target, strip);
-      if (items.length > 6) add(target, button('更多群友', () => {
-        const view = el('div');
-        list(view, items, payload, items.length);
-        detail('完整成员记录', view);
-      }));
+        return line;
+      }, {wall: strip, minSize: 1});
     }
     tabs(box, [['平均字数', target => render(target, p), [source, '平均消息字数']],
       ['短消息', rows(input.short).length && (target => render(target, input.short)), ['msg.short::main', '短消息']],
@@ -1986,14 +2144,18 @@
   }
 
   function links(box, p, input, data, kind, source, context) {
-    function drawer(target, payload, glyph, title) {
-      const items = rows(payload);
+    const mostFirst = (a, b) => Number(b.value) - Number(a.value);
+    function drawer(target, payload, glyph, title, {categories = false} = {}) {
+      const items = rows(payload).sort(mostFirst);
       if (!items.length) return empty(target);
       const total = payload.total ?? items.reduce((sum, row) => sum + (Number(row.value) || 0), 0);
       const shelf = el('div', 'link-shelf');
       const only = items.length === 1 ? items[0] : null;
-      add(shelf, posterCounter(only ? 'speech' : glyph, title, fmt(total) + ' 条'));
-      if (title !== '已分类的分享') add(shelf.firstElementChild, icon('cool', 'link-reaction'));
+      const counter = posterCounter(only ? 'speech' : glyph, title, fmt(total) + ' 条');
+      if (categories) shelf.classList.add('link-shelf-types');
+      if (!only && glyph === 'popcorn') counter.querySelector('.emoji')?.classList.add('link-popcorn');
+      add(shelf, counter);
+      if (!categories) add(shelf.firstElementChild, icon('cool', 'link-reaction'));
       if (only) shelf.classList.add('link-shelf-single');
       function details(row) {
         const info = el('div');
@@ -2008,7 +2170,7 @@
       const leadName = el('strong', '', label(lead));
       leadName.title = leadName.textContent;
       add(readout, leadName, el('span', '', display(lead, payload.unit)));
-      add(feature, el('small', '', title === '已分类的分享' ? '最多的类别' : '最常见来源'), readout);
+      add(feature, el('small', '', categories ? '最多的类别' : '最常见来源'), readout);
       if (total > 0 && lead.value >= 0 && lead.value <= total) {
         const value = lead.value / total * 100;
         const bar = el('span', 'link-featured-track');
@@ -2028,11 +2190,11 @@
         const value = el('span', 'link-ticket-value', display(row, payload.unit));
         add(entry, icon(index % 2 ? 'sparkles' : 'speech'), caption, value);
         return entry;
-      }, {balanceLast: true});
+      }, {balanceLast: true, minSize: 1});
       add(target, shelf);
     }
     const cards = source === 'media.cards::main';
-    const types = rows(input.types);
+    const types = rows(input.types).sort(mostFirst);
     tabs(box, [
       [cards ? '卡片来源' : '链接来源', target => {
         drawer(target, p, 'popcorn', cards ? '群里分享的卡片' : '群里分享的链接');
@@ -2052,7 +2214,7 @@
         }
       }, [cards ? 'media.cards::personal' : 'social.linkCount::main', cards ? '卡片来源' : '带链接的消息']],
       ['卡片来源', !cards && rows(input.cards).length && (target => drawer(target, input.cards, 'popcorn', '群里分享的卡片')), ['media.cards::personal', '卡片来源']],
-      ['内容类别', types.length && (target => drawer(target, input.types, 'clapper', '已分类的分享')), ['topic.linkType::personal', '链接类别']]
+      ['内容类别', types.length && (target => drawer(target, input.types, 'clapper', '已分类的分享', {categories: true})), ['topic.linkType::personal', '链接类别']]
     ], context?.personalResult);
   }
 
@@ -2104,7 +2266,7 @@
       if (!distinct.length) return empty(target);
       const stack = el('div', 'letter-stack');
       const glyphs = ['shock', 'speech', 'sparkles'];
-      distinct.forEach((row, i) => {
+      batch(target, distinct, 3, (row, i) => {
         const name = contextName(data, row.pid);
         const full = row.text || '';
         const letter = button('', () => detail(name, textBlock(full)), 'letter-cutout');
@@ -2113,11 +2275,10 @@
         add(meta, el('strong', '', fmt(row.value) + ' 字'), el('time', '', date(row.ts)));
         add(title, icon(glyphs[i]), named(row.pid, name), meta);
         add(letter, title, textBlock(full));
-        add(stack, letter);
-      });
-      add(target, stack);
+        return letter;
+      }, {wall: stack, minSize: 1});
     }, ['rec.longest::personal', '单条最长消息']],
-    ['连续发言', rows(input.flood).length && (target => list(target, rows(input.flood), input.flood)), ['msg.flood::main', '最长连续发言']]
+    ['连续发言', rows(input.flood).length && (target => list(target, rows(input.flood), input.flood, 6, true)), ['msg.flood::main', '最长连续发言']]
     ], context?.personalResult);
   }
 
@@ -2233,5 +2394,5 @@
   }
 
   window.EMOJI_STORIES = { has: kind => Object.hasOwn(renderers, kind), draw, icon, portrait, named, rows, display, heading, headerRail,
-    label, detail, empty, note, commentary, editorial, textBlock, facts, button, tabs, batch, list, media, contextName, fmt, date, keepsakeButton, reportExpressions };
+    label, asterisk, detail, behaviorLegend, empty, note, posterAvatar, commentary, editorial, textBlock, facts, button, tabs, batch, fitBatches, list, media, contextName, fmt, date, keepsakeButton, reportExpressions };
 })();

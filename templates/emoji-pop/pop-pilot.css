@@ -11,7 +11,6 @@
   --pop-paper: #fffaf0;
   --pop-sky-mist: #e5f3ff;
   --pop-butter: #fff3c8;
-  --pop-sans: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
   --pop-border: .52cqw solid var(--pop-black);
   --pop-soft-shadow: 0 1.2cqw 2.4cqw rgba(17, 17, 17, .1);
 }
@@ -1714,13 +1713,10 @@
 .electric-cover-members .member-label { gap: .8cqw; max-width: 22cqw; }
 .electric-cover-members .member-label-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .electric-cover-members .member-portrait { --portrait: 4.6cqw; --portrait-text: 2.65cqw; }
-/* Let the cover grow if its artwork and information cannot fit together. */
+/* Keep the illustration compact when the browser's controls are expanded. */
 @media (max-width: 600px) and (orientation: portrait) {
-  html[data-report-reader][data-report-viewport="deck"] #deck > .sc.scene-cover[data-scene] {
+  html[data-report-viewport="deck"] .scene-cover {
     --cover-art-width: clamp(64cqw, calc(var(--report-stable-height) - 120cqw), 96cqw);
-    height: auto;
-    min-height: var(--report-stable-height);
-    grid-template-rows: 1fr auto;
   }
   html[data-report-viewport="deck"] .scene-cover .cover-hero {
     min-height: auto;

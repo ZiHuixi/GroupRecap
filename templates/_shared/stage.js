@@ -49,6 +49,19 @@
   var readingAnchor = null;
   var readingWidth = 0;
   var resizeFrame = 0;
+  var visualViewport = window.visualViewport;
+  var viewportFrame = 0;
+  var visualHeight = 0;
+  var visualWidth = 0;
+  var readingTail = 0;
+  var readingTouch = null;
+  var readingWheel = 0;
+  var readingWheelUsed = false;
+  var readingWheelTimer = 0;
+  var readingAnimations = null;
+  var readingArrival = null;
+  var READING_SLIDE_MS = 340;
+  var READING_WHEEL_GAP = 180;
 
   var driver = "scroll";
   var reduced = false;
@@ -128,6 +141,7 @@
       var before = next >= 0 && i < next;
       var here = i === next;
       var after = next < 0 || i > next;
+      if (driver === "paged") el.inert = !here;
       if (el.classList.contains("is-before") !== before) el.classList.toggle("is-before", before);
       if (el.classList.contains("is-active") !== here) el.classList.toggle("is-active", here);
       if (el.classList.contains("is-after") !== after) el.classList.toggle("is-after", after);
@@ -150,20 +164,24 @@
 
   // 当前屏落到 next：先同步状态类，再广播。既有 onSceneEnter 与新增 onPageChange 同源，
   // 主题只实现旧 API 时行为与改造前一致。
-  function activate(next) {
+  function activate(next, waitForSlide) {
     var prev = active;
     active = next;
     paintStates(next);
     var el = seen[next] || null;
-    emitEnter(el, next);
-    emitPage({
-      from: prev,
-      to: next,
-      fromEl: prev >= 0 ? seen[prev] || null : null,
-      toEl: el,
-      direction: prev >= 0 && next < prev ? "prev" : "next",
-      done: finish
-    });
+    function announce() {
+      emitEnter(el, next);
+      emitPage({
+        from: prev,
+        to: next,
+        fromEl: prev >= 0 ? seen[prev] || null : null,
+        toEl: el,
+        direction: prev >= 0 && next < prev ? "prev" : "next",
+        done: finish
+      });
+    }
+    if (waitForSlide) readingArrival = announce;
+    else announce();
   }
 
   function onSceneEnter(fn) {
@@ -207,7 +225,151 @@
     }
   }
 
+  function pagedReading() {
+    return document.documentElement.dataset.reportReading === "paged" &&
+      document.documentElement.dataset.reportViewport === "deck";
+  }
+
+  function syncReadingViewport(force) {
+    viewportFrame = 0;
+    if (!pagedReading() || !readingDeck()) return;
+    // The keyboard and pinch zoom can resize the visual viewport independently of browser chrome.
+    if (readingZoomed() || document.activeElement?.matches("input, textarea, [contenteditable='true']")) return;
+    var root = document.documentElement;
+    var height = Math.floor(visualViewport?.height || window.innerHeight);
+    var width = root.clientWidth;
+    var tail = Math.max(0, root.clientHeight - height);
+    if (!height || (!force && height === visualHeight && width === visualWidth && tail === readingTail)) return;
+    visualHeight = height;
+    visualWidth = width;
+    readingTail = tail;
+    root.style.setProperty("--report-reading-height", height + "px");
+    // Make the last page reachable when the layout viewport is taller than the visual viewport.
+    root.style.setProperty("--report-reading-tail", tail + "px");
+    window.dispatchEvent(new CustomEvent("reportreadingresize", {detail: {height: height}}));
+    if (seen[active]) slideReadingTo(seen[active], true);
+  }
+
+  function queueReadingViewport() {
+    if (viewportFrame) return;
+    viewportFrame = window.requestAnimationFrame(function () { syncReadingViewport(false); });
+  }
+
+  function readingZoomed() {
+    return Math.abs((visualViewport?.scale || 1) - 1) > .01;
+  }
+
+  function acceptsReadingInput(event) {
+    return pagedReading() && readingDeck() && active >= 0 && !readingZoomed() &&
+      !event.target.closest?.("dialog, input, textarea, select, [contenteditable='true']") &&
+      !document.querySelector("dialog[open]");
+  }
+
+  function onReadingTouchStart(event) {
+    readingTouch = null;
+    if (!acceptsReadingInput(event) || event.touches.length !== 1) return;
+    var touch = event.touches[0];
+    readingTouch = {x: touch.clientX, y: touch.clientY, used: false};
+  }
+
+  function tryReadingSwipe(touch) {
+    if (!readingTouch || readingTouch.used || !touch) return;
+    var dy = readingTouch.y - touch.clientY;
+    if (Math.abs(dy) < TOUCH_STEP || Math.abs(dy) <= Math.abs(readingTouch.x - touch.clientX)) return;
+    readingTouch.used = true;
+    if (!readingAnimations) goTo(active + Math.sign(dy));
+  }
+
+  function onReadingTouchMove(event) {
+    if (event.touches.length !== 1 || !acceptsReadingInput(event)) {
+      readingTouch = null;
+      return;
+    }
+    if (!readingTouch) return;
+    var touch = event.touches[0];
+    var dy = readingTouch.y - touch.clientY;
+    if (Math.abs(dy) > 6 && Math.abs(dy) > Math.abs(readingTouch.x - touch.clientX) && event.cancelable) {
+      event.preventDefault();
+    }
+    tryReadingSwipe(touch);
+  }
+
+  function onReadingTouchStop(event) {
+    if (event.type === "touchend" && !event.touches.length && acceptsReadingInput(event)) {
+      tryReadingSwipe(event.changedTouches[0]);
+    }
+    readingTouch = null;
+  }
+
+  function resetReadingWheel() {
+    readingWheel = 0;
+    readingWheelUsed = false;
+  }
+
+  function onReadingWheel(event) {
+    if (!acceptsReadingInput(event) || event.ctrlKey || event.metaKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+    if (event.cancelable) event.preventDefault();
+    window.clearTimeout(readingWheelTimer);
+    readingWheelTimer = window.setTimeout(resetReadingWheel, READING_WHEEL_GAP);
+    if (readingWheelUsed) return;
+    var delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? visualHeight : 1);
+    if (Math.sign(readingWheel) !== Math.sign(delta)) readingWheel = 0;
+    readingWheel += delta;
+    if (Math.abs(readingWheel) < WHEEL_STEP) return;
+    readingWheelUsed = true;
+    if (!readingAnimations) goTo(active + Math.sign(readingWheel));
+  }
+
+  function onReadingKey(event) {
+    if (!acceptsReadingInput(event) || !NAV_KEYS[event.key] || event.ctrlKey || event.metaKey || event.altKey ||
+        ((event.key === " " || event.key === "Spacebar") && event.target.closest?.("button, a, [role='button']"))) return;
+    event.preventDefault();
+    if (event.repeat || readingAnimations) return;
+    if (event.key === "Home") goTo(0);
+    else if (event.key === "End") goTo(seen.length - 1);
+    else goTo(active + (event.key === "ArrowUp" || event.key === "PageUp" ||
+      (event.shiftKey && (event.key === " " || event.key === "Spacebar")) ? -1 : 1));
+  }
+
+  function readingPageTop(page) {
+    return page.getBoundingClientRect().top + window.scrollY;
+  }
+
+  function finishReadingSlide() {
+    var arrive = readingArrival;
+    readingArrival = null;
+    if (arrive) arrive();
+  }
+
+  function cancelReadingSlide() {
+    if (!readingAnimations) return;
+    var animations = readingAnimations;
+    readingAnimations = null;
+    animations.forEach(function (animation) { animation.cancel(); });
+  }
+
+  function slideReadingTo(page, instant, outgoing) {
+    cancelReadingSlide();
+    var top = readingPageTop(page);
+    var offset = top - window.scrollY;
+    window.scrollTo({top: top, behavior: "instant"});
+    if (instant || !outgoing || typeof page.animate !== "function" || Math.abs(offset) < 1) {
+      finishReadingSlide();
+      return;
+    }
+    // Commit the real scroll position once. Only these two pages move during the transition.
+    var frames = [{transform: "translateY(" + offset + "px)"}, {transform: "translateY(0)"}];
+    var timing = {duration: READING_SLIDE_MS, easing: "cubic-bezier(.42,0,.58,1)", fill: "both"};
+    var incoming = page.animate(frames, timing);
+    readingAnimations = [outgoing.animate(frames, timing), incoming];
+    incoming.onfinish = function () {
+      cancelReadingSlide();
+      finishReadingSlide();
+    };
+  }
+
   function onResize() {
+    if (pagedReading()) return;
     if (readingDeck() && manifest.motion?.driver === "theme") applyDriver();
     var width = document.documentElement.clientWidth;
     if (!readingDeck() || width === readingWidth || window.visualViewport?.scale > 1) {
@@ -228,6 +390,11 @@
   }
 
   function onScroll() {
+    if (pagedReading()) {
+      if (!readingAnimations && !readingZoomed() && seen[active] &&
+          Math.abs(seen[active].getBoundingClientRect().top) > 1) slideReadingTo(seen[active], true);
+      return;
+    }
     if (ticking || resizeFrame) return;
     ticking = true;
     window.requestAnimationFrame(track);
@@ -248,6 +415,7 @@
     var want = U.s(spec && spec.driver) || "scroll";
     if (want !== "theme") want = "scroll";
     if (reduced) want = "scroll";                                     // 减弱动效：一律回落到滚动
+    if (pagedReading()) return "paged";
     if (U.s(layout && layout.viewport) === "flat") want = "scroll";    // 编辑器预览：不接管推进
     if (want === "theme" && readingDeck() && seen[0]?.offsetHeight > window.innerHeight + 2) want = "scroll";
     return want;
@@ -382,10 +550,25 @@
     if (!el) return active;
 
     var instant = options.instant === undefined ? driver === "theme" || reduced : !!options.instant;
-    var top = el.getBoundingClientRect().top + window.scrollY;
-    if (target !== active || Math.abs(window.scrollY - top) > 1) beforeListeners.forEach(function(fn) {
-      try { fn({from: active, to: target, fromEl: seen[active] || null, toEl: el}); } catch (err) { /* Theme failure must not block navigation. */ }
+    var paged = driver === "paged";
+    if (paged && target === active && readingAnimations) return target;
+    if (paged) cancelReadingSlide();
+    var outgoing = seen[active] || null;
+    var top = readingPageTop(el);
+    var distance = Math.abs(window.scrollY - top);
+    // Only adjacent pages animate. Report the duration before any content becomes visible.
+    var willSlide = paged && !instant && outgoing && Math.abs(target - active) === 1 &&
+      distance >= 1 && typeof el.animate === "function";
+    if (target !== active || distance > 1) beforeListeners.forEach(function(fn) {
+      try {
+        fn({from: active, to: target, fromEl: outgoing, toEl: el, slideDuration: willSlide ? READING_SLIDE_MS : 0});
+      } catch (err) { /* Theme failure must not block navigation. */ }
     });
+    if (paged) {
+      if (target !== active) activate(target, true);
+      slideReadingTo(el, !willSlide, outgoing);
+      return target;
+    }
     if (instant) window.scrollTo(0, top);
     else window.scrollTo({ top: top, behavior: "smooth" });
 
@@ -504,14 +687,22 @@
   // 主题画完之后调一次：屏按 DOM 里的 data-scene 现取，舞台不记账。
   function settle() {
     seen = deck ? Array.prototype.slice.call(deck.querySelectorAll("[data-scene]")) : [];
+    cancelReadingSlide();
+    readingArrival = null;
+    readingTouch = null;
+    window.clearTimeout(readingWheelTimer);
+    resetReadingWheel();
     readingWidth = document.documentElement.clientWidth;
     readingAnchor = null;
     active = -1;
     indexShares();
     indexSegments();
     paintStates(-1);
+    syncReadingViewport(true);
     if (readingDeck() && manifest.motion?.driver === "theme") applyDriver();
-    if (driver === "theme") {
+    if (driver === "paged") {
+      if (seen.length) goTo(0, {instant: true});
+    } else if (driver === "theme") {
       if (seen.length) activate(0);
     } else {
       track();
@@ -557,6 +748,17 @@
       wired = true;
       window.addEventListener("scroll", onScroll, { passive: true });
       window.addEventListener("resize", onResize, { passive: true });
+      if (root.dataset.reportReading === "paged") {
+        window.addEventListener("resize", queueReadingViewport, {passive: true});
+        visualViewport?.addEventListener("resize", queueReadingViewport, {passive: true});
+        document.addEventListener("focusout", queueReadingViewport);
+        window.addEventListener("touchstart", onReadingTouchStart, {passive: true});
+        window.addEventListener("touchmove", onReadingTouchMove, {passive: false});
+        window.addEventListener("touchend", onReadingTouchStop, {passive: true});
+        window.addEventListener("touchcancel", onReadingTouchStop, {passive: true});
+        window.addEventListener("wheel", onReadingWheel, {passive: false});
+        window.addEventListener("keydown", onReadingKey);
+      }
       try {
         if (window.matchMedia) {
           var mq = window.matchMedia("(prefers-reduced-motion: reduce)");
