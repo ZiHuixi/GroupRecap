@@ -1,10 +1,18 @@
+@font-face {
+  font-family: "Pop Report Sans";
+  src: url("assets/fonts/noto-sans-sc.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light;
   --ink: #171711;
   --paper: #fffbf4;
   --red: #ce1734;
   --mono: var(--pop-sans);
-  font-family: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  font-family: var(--pop-sans);
+  --pop-sans: "Pop Report Sans", "Noto Sans SC", "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
 }
 
 * { box-sizing: border-box; }
@@ -69,7 +77,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid currentColor; outline
 .nav-arrow:disabled { opacity: .28; cursor: default; }
 .page-position { font: 700 3cqw/1.2 var(--mono); letter-spacing: .11em; }
 .report-credit { display: flex; justify-content: center; gap: .4em; }
-.credits { display: flex; justify-content: center; gap: 3cqw; font-size: 2.6cqw; }
+.credits { display: flex; align-items: baseline; justify-content: center; gap: 3cqw; font-size: 2.6cqw; }
 .credits a { color: inherit; text-underline-offset: .2em; }
 .story-heading { display: flex; align-items: center; justify-content: space-between; gap: 3cqw; }
 .story-heading h2 {
@@ -438,15 +446,32 @@ button:focus-visible, a:focus-visible { outline: 2px solid currentColor; outline
 
 @media (min-width: 740px) { .sc { box-shadow: 0 4px 30px #1f180f21; } }
 
-/* Keep the page height stable as mobile toolbars expand and collapse. Dense
-   panels scroll inside their page while the result band and navigation stay visible. */
-@media (max-width: 600px) and (orientation: portrait) {
-  html[data-report-reader][data-report-viewport="deck"] #deck > .sc[data-scene] {
-    height: max(420px, var(--report-stable-height));
-  }
-  html[data-report-viewport="deck"] #deck > .sc:not(.scene-cover) > .story {
-    overflow: hidden auto;
-  }
+html[data-report-viewport="deck"] #deck > .sc {
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+}
+html[data-report-viewport="deck"] #deck > .sc > .story-slot {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: clip;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+html[data-report-viewport="deck"] #deck > .sc > .story-slot > .story {
+  flex: 1 0 auto;
+  overflow: clip;
+
+}
+html[data-report-viewport="deck"] #deck > .sc > .page-footer { flex: none; }
+html[data-report-viewport="deck"] #deck > .sc .guess-lead {
+  max-height: none;
+  overflow: visible;
+}
+
+@media (max-width: 767px), (max-height: 600px) and (pointer: coarse) {
   html[data-report-viewport="deck"] #deck > .sc .nav-arrow {
     min-height: 44px;
     min-width: 44px;

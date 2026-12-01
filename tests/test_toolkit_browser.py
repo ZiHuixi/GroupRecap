@@ -96,6 +96,60 @@ def test_verify_rejects_invisible_modules_or_editor_text(draft, css, expected):
     assert any(expected in error for error in result['errors']), result
 
 
+def test_paged_verify_checks_short_screens_and_blocks_publication(draft, tmp_path, monkeypatch):
+    entry = draft / 'index.html'
+    entry.write_text(entry.read_text(encoding='utf-8').replace(
+        'data-report-reader', 'data-report-reader data-report-reading="paged" '
+        'data-report-paged-viewports="390x844 390x658"', 1), encoding='utf-8')
+    script = draft / 'renderers.js'
+    script.write_text(script.read_text(encoding='utf-8').replace('var footer=E(', """
+      if (index === 1) {
+        page.dataset.verifyRequired = 'example-region';
+        const region = E('div', 'verify-fixture', '同屏区域');
+        region.dataset.verifyRegion = 'example-region';
+        const column = E('div', 'verify-column');
+        column.dataset.verifyWidth = 'body';
+        const cropped = E('div', 'verify-cropped', '这行正文应完整显示');
+        const nested = E('div', 'verify-nested');
+        A(nested, E('div', 'verify-tall', '这块不能滚动'));
+        const button = E('button', 'verify-button', '切换');
+        button.dataset.verifyState = 'alternate';
+        button.onclick = () => region.remove();
+        A(page, region); A(page, column); A(page, cropped); A(page, nested); A(page, button);
+      }
+      var footer=E(""", 1), encoding='utf-8')
+    with (draft / 'style.css').open('a', encoding='utf-8') as stylesheet:
+        stylesheet.write('''
+.verify-column { width: 90%; height: 1px; }
+@media (max-height: 700px) {
+  .verify-column { width: 60%; }
+  .verify-cropped { height: 4px; flex: none; overflow: hidden; }
+  .verify-nested { height: 26px; flex: none; overflow: auto; }
+  .verify-tall { height: 100px; }
+}
+''')
+    browser = '' if BROWSER == '1' else BROWSER
+    report = theme.verify_browser(draft, theme.load_analysis(), executable=browser,
+                                  failure_shots=tmp_path / 'screenshots')
+    profiles = {check['height']: check['paging'] for check in report['checks'] if 'paging' in check}
+    assert set(profiles) == {658, 844}
+    assert profiles[658]['scenes'] >= 2
+    issues = profiles[658]['issues']
+    assert any(issue['code'] == 'text-clipped' and issue['element'] == 'div.verify-cropped' for issue in issues)
+    assert any(issue['code'] == 'nested-scroll' and issue['element'] == 'div.verify-nested' for issue in issues)
+    assert any(issue['code'] == 'width-changed' and issue['element'] == 'column:body' for issue in issues)
+    assert any(issue['code'] == 'required-region' and issue['state'] == 'alternate' for issue in issues)
+    assert all(issue['scene'] for issue in issues)
+    assert not any(issue['code'] in {'wheel-paging', 'touch-paging'}
+                   for profile in profiles.values() for issue in profile['issues'])
+    assert list((tmp_path / 'screenshots' / 'batch-0').glob('390x658-*.png'))
+
+    monkeypatch.setattr(theme, 'ROOT', tmp_path)
+    with pytest.raises(ValueError, match='同屏必留区缺失'):
+        theme.main(['publish', 'example', *(['--browser', browser] if browser else [])])
+    assert not (theme.THEMES / 'example').exists()
+
+
 def test_standard_export_applies_module_data_settings(tmp_path):
     from playwright.sync_api import expect, sync_playwright
     from app.compose.expand import expand
@@ -160,7 +214,10 @@ def test_standard_export_applies_module_data_settings(tmp_path):
             browser.close()
 
 
-def test_emoji_pop_reading_controls_clear_mobile_browser_toolbar(tmp_path):
+@pytest.mark.parametrize('engine', ['chromium', pytest.param('webkit', marks=pytest.mark.skipif(
+    not os.environ.get('GROUPREPORT_TEST_WEBKIT'), reason='set GROUPREPORT_TEST_WEBKIT=1 to also test WebKit',
+))])
+def test_emoji_pop_reading_paginates_by_input_and_fits_visual_viewport(tmp_path, engine):
     from playwright.sync_api import expect, sync_playwright
     from app.compose.expand import expand
     from app.deliver.analysis import render_analysis
@@ -173,99 +230,270 @@ def test_emoji_pop_reading_controls_clear_mobile_browser_toolbar(tmp_path):
         site.extractall(tmp_path)
 
     with sync_playwright() as pw:
-        browser = theme.browser_open(pw, '' if BROWSER == '1' else BROWSER)
+        browser = theme.browser_open(pw, BROWSER if engine == 'chromium' and BROWSER != '1' else '', engine=engine)
         try:
-            page = browser.new_page(viewport={'width': 390, 'height': 658}, is_mobile=True,
+            page = browser.new_page(viewport={'width': 390, 'height': 800}, is_mobile=True,
                                     has_touch=True, reduced_motion='reduce')
+            # Browser chrome isn't present in Playwright. Vary the reported visual
+            # height independently of the layout viewport to simulate its resize events.
+            page.add_init_script("""(() => {
+                window.testVisualHeight = 658;
+                Object.defineProperty(visualViewport, 'height', {get: () => window.testVisualHeight});
+                document.addEventListener('DOMContentLoaded', () => {
+                    document.documentElement.style.setProperty('--report-stable-height', '422px');
+                }, {once: true});
+            })();""")
             page.goto((tmp_path / 'index.html').as_uri())
             cover = page.locator('#deck > .scene-cover')
             opener = cover.locator('[data-member-picker="open"]')
-            next_page = cover.get_by_role('button', name='下一页')
             expect(opener).to_be_visible()
             page.evaluate('document.fonts.ready')
 
-            def check_footers(clear_height):
-                issues = page.evaluate("""(clearHeight) => {
-                    const scenes = [...document.querySelectorAll('#deck > .sc')];
-                    return scenes.flatMap(scene => {
-                        const top = scene.getBoundingClientRect().top;
-                        const controls = [...scene.querySelectorAll('.page-footer :is(button, a), .cover-personal-btn')];
-                        return controls.filter(control => {
-                            const rect = control.getBoundingClientRect();
-                            return rect.height && (rect.bottom - top > clearHeight - 4 ||
-                                rect.left < 0 || rect.right > document.documentElement.clientWidth + 1);
-                        }).map(control => [scene.dataset.scene, control.textContent]);
+            def set_visual_height(height):
+                page.evaluate("""height => {
+                    window.testVisualHeight = height;
+                    visualViewport.dispatchEvent(new Event('resize'));
+                }""", height)
+                page.wait_for_function("""height => document.documentElement.style
+                    .getPropertyValue('--report-reading-height') === `${height}px`""", arg=height)
+
+            def check_scenes(height, count=31):
+                expect(page.locator('#deck > [data-scene]')).to_have_count(count)
+                issues = page.evaluate("""height => {
+                    return [...document.querySelectorAll('#deck > .sc')].flatMap(scene => {
+                        const story = scene.querySelector('.story');
+                        const footer = scene.querySelector('.page-footer');
+                        const bounds = scene.getBoundingClientRect();
+                        const footerBounds = footer.getBoundingClientRect();
+                        const mode = getComputedStyle(story).overflowY;
+                        const storyBounds = story.getBoundingClientRect();
+                        return Math.abs(bounds.height - height) > 1 || ['auto', 'scroll', 'hidden'].includes(mode) ||
+                            Math.abs(storyBounds.width - story.offsetWidth) > 1 ||
+                            footerBounds.top < storyBounds.bottom - 2 ||
+                            footerBounds.bottom > bounds.bottom + 1 ? [scene.dataset.scene] : [];
                     });
-                }""", clear_height)
+                }""", height)
                 assert not issues, issues
+                assert page.evaluate('document.documentElement.scrollWidth === document.documentElement.clientWidth')
 
-            for width, height, clear_height in ((390, 658, 658), (390, 798, 718), (320, 510, 510)):
-                page.set_viewport_size({'width': width, 'height': height})
-                # Headless browsers have no floating toolbar. Simulate a dynamic
-                # viewport that includes the toolbar area and a smaller safe height.
-                page.evaluate("""([height, clearHeight]) => {
-                    const style = document.documentElement.style;
-                    if (height !== clearHeight) style.setProperty('--report-stable-height', clearHeight + 'px');
-                    else style.removeProperty('--report-stable-height');
-                }""", [height, clear_height])
-                check_footers(clear_height)
-            for control in (opener, next_page):
-                rect = control.bounding_box()
-                assert rect['width'] >= 44 and rect['height'] >= 44
-            assert page.evaluate('scrollY') == 0
-
-            page.set_viewport_size({'width': 390, 'height': 658})
-            opener.tap()
-            dialog = page.locator('dialog[data-member-picker="dialog"][open]')
-            expect(dialog).to_be_visible()
-            page.keyboard.press('Escape')
-
-            # A viewport shorter than the content should scroll the whole cover.
-            page.set_viewport_size({'width': 390, 'height': 460})
-            assert cover.bounding_box()['height'] > 460
-            next_page.scroll_into_view_if_needed()
-            expect(next_page).to_be_in_viewport(ratio=1)
-            assert page.evaluate('scrollY') > 0
-            next_page.tap()
-            page.wait_for_function('QQ_STAGE.current() === 1')
-
-            page.set_viewport_size({'width': 390, 'height': 658})
+            set_visual_height(658)
+            check_scenes(658)
+            assert page.evaluate('QQ_STAGE.driver') == 'paged'
+            assert page.evaluate('getComputedStyle(document.documentElement).scrollSnapType') == 'none'
             page.evaluate("""() => {
-                const stickers = document.querySelector('.scene-stickers');
-                QQ_STAGE.goTo([...stickers.parentElement.children].indexOf(stickers), {instant:true});
+                window.testTouch = (type, y) => {
+                    const event = new Event(type, {bubbles: true, cancelable: true});
+                    const fingers = y === undefined ? [] : [{clientX: 170, clientY: y}];
+                    Object.defineProperties(event, {
+                        touches: {value: ['touchstart', 'touchmove'].includes(type) ? fingers : []},
+                        changedTouches: {value: fingers},
+                    });
+                    document.querySelector('#deck .is-active').dispatchEvent(event);
+                    return event.defaultPrevented;
+                };
+                testTouch('touchstart', 450);
             }""")
-            stickers = page.locator('.scene-stickers')
-            batch = stickers.get_by_role('button', name='换一批')
-            expect(batch).to_be_in_viewport(ratio=1)
-            result = stickers.get_by_role('button', name='找到我')
-            expect(result).to_be_in_viewport(ratio=1)
+            assert page.evaluate("testTouch('touchmove', 360)")
+            assert page.evaluate('QQ_STAGE.current()') == 1  # Dispatch does not wait for touchend.
+            page.evaluate("""() => {
+                testTouch('touchmove', 215);
+                testTouch('touchcancel');
+                window.scrollBy(0, 90);  // Native or layout scrolling is never a page command.
+            }""")
+            page.wait_for_function("Math.abs(document.querySelector('.scene-volume').getBoundingClientRect().top) < 2")
+            assert page.evaluate('QQ_STAGE.current()') == 1
+            reading_widths = page.locator('.story-slot > .story').evaluate_all(
+                '(stories) => stories.map(story => story.offsetWidth)')
+            for height in (710, 744, 760, 800, 658):
+                set_visual_height(height)
+                check_scenes(height)
+                assert page.evaluate('QQ_STAGE.current()') == 1
+                assert page.locator('.story-slot > .story').evaluate_all(
+                    '(stories) => stories.map(story => story.offsetWidth)') == reading_widths
+                assert abs(page.locator('.scene-volume').bounding_box()['y']) < 2
 
-            gallery = stickers.locator('.sticker-wall > .story-wall')
-            tiles = gallery.locator('.sticker-print')
-            tiles.last.scroll_into_view_if_needed()
-            assert gallery.evaluate('(wall) => wall.scrollTop') > 0
+            page.evaluate("""async () => {
+                const pulse = dy => document.querySelector('#deck .is-active').dispatchEvent(
+                    new WheelEvent('wheel', {deltaY: dy, bubbles: true, cancelable: true}));
+                const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+                for (let i = 0; i < 8; i++) {
+                    pulse(80);
+                    await delay(42);
+                }
+                await delay(200);
+                if (QQ_STAGE.current() !== 2) throw Error('Wheel inertia advanced the page');
+                pulse(-80);
+            }""")
+            assert page.evaluate('QQ_STAGE.current()') == 1
+            page.evaluate("""() => {
+                testTouch('touchstart', 240);
+                testTouch('touchend', 420);
+            }""")
+            assert page.evaluate('QQ_STAGE.current()') == 0
+            assert opener.bounding_box()['y'] + opener.bounding_box()['height'] < 658
+
+            phrases = page.locator('.scene-long-memes')
+            cards = phrases.locator('.long-meme-card')
+            set_visual_height(930)
+            expect(cards).to_have_count(9)
+            set_visual_height(658)
+            assert cards.count() < 9
+            assert abs(phrases.bounding_box()['height'] - 658) < 2
+
+            def go_to(selector):
+                page.evaluate("""selector => {
+                    const scenes = [...document.querySelectorAll('#deck > .sc')];
+                    QQ_STAGE.goTo(scenes.findIndex(scene => scene.matches(selector)), {instant:true});
+                }""", selector)
+
+            for selector, areas in {
+                '.scene-faces': ('.face-keys',),
+                '.scene-cloud': ('.word-blackboard', '.word-evidence'),
+                '.scene-habits': ('.habit-board', '.punctuation-roster'),
+                '.scene-pairs': ('.pair-headline', '.pair-candidates'),
+                '.scene-map': ('.story-tabs', '.map-readout'),
+                '.scene-ending': ('.ending-dates', '.ending-totals', '.ending-actions'),
+            }.items():
+                go_to(selector)
+                for area in areas:
+                    for block in page.locator(f'{selector} {area}').all():
+                        expect(block).to_be_in_viewport(ratio=.98)
+                    assert page.locator(f'{selector} {area}').count(), (selector, area)
+            expect(page.locator('.scene-faces .face-key:visible')).to_have_count(10)
+            assert not page.locator('.inline-story-tabs').count()
+            assert not page.get_by_role('button', name='查看本屏完整内容').count()
+            assert page.locator('.scene-map .story-tab').evaluate_all(
+                'tabs => new Set(tabs.map(tab => tab.offsetTop)).size') == 1
+            assert page.locator('.scene-ending .ending-actions > button').evaluate_all(
+                'buttons => new Set(buttons.map(button => button.offsetTop)).size') == 2
+
+            ending = page.locator('.scene-ending')
+            for height in (658, 700):
+                set_visual_height(height)
+                assert ending.evaluate("""scene => {
+                    const footer = scene.querySelector('.page-footer').getBoundingClientRect();
+                    const buttons = scene.querySelector('.ending-actions').getBoundingClientRect();
+                    const gap = footer.top - buttons.bottom;
+                    return gap >= -1 && gap < 30;
+                }""")
+            set_visual_height(658)
+            go_to('.scene-map')
+            map_tabs = page.locator('.scene-map .story-tab')
+            for tab in map_tabs.all():
+                tab.tap()
+                assert page.locator('.scene-map .map-readout').evaluate("""readout => {
+                    const art = readout.querySelector('.map-mark');
+                    const labels = [...readout.querySelectorAll('strong')];
+                    return art.offsetHeight > readout.offsetHeight && labels.every(label =>
+                        label.scrollWidth <= label.clientWidth + 1 && getComputedStyle(label).whiteSpace === 'nowrap');
+                }""")
+
+            go_to('.scene-stickers')
+            stickers = page.locator('.scene-stickers')
+            tiles = stickers.locator('.sticker-print')
+            batch = stickers.get_by_role('button', name='换一批')
+            result = stickers.get_by_role('button', name='找到我')
+            expect(batch).to_be_in_viewport(ratio=1)
+            expect(result).to_be_in_viewport(ratio=1)
+            ranks = []
+            pages = int(stickers.locator('.story-batch-number').inner_text().split('/')[-1])
+            for _ in range(pages):
+                ranks.extend(tiles.locator('.sticker-print-stats span').all_text_contents())
+                batch.tap()
+            assert ranks == [f'{rank:02d}' for rank in range(1, 17)]
             tiles.last.tap()
             expect(page.get_by_role('dialog')).to_be_visible()
             page.keyboard.press('Escape')
-            batch.tap()
-            expect(stickers.locator('.story-batch-number')).to_have_text('2 / 2')
-            assert gallery.evaluate('(wall) => wall.scrollTop') == 0
-            tiles.first.tap()
-            expect(page.get_by_role('dialog')).to_be_visible()
-            page.keyboard.press('Escape')
-
-            # Select a member through the same controls a phone reader uses.
             result.tap()
+            dialog = page.locator('dialog[data-member-picker="dialog"][open]')
             dialog.locator('[data-member-picker="option"]').first.tap()
-            expect(stickers.get_by_role('button', name='换个人')).to_be_in_viewport(ratio=1)
             page.evaluate('QQ_STAGE.goTo(0, {instant:true})')
             opener.tap()
             expect(page.locator('#deck[data-reader-member] > [data-scene]').first).to_be_visible()
-            check_footers(658)
-            page.set_viewport_size({'width': 320, 'height': 510})
-            check_footers(510)
+            check_scenes(658, count=10)
+            page.evaluate("QQ_STAGE.goTo(9, {instant:true})")
+            assert abs(page.locator('#deck > [data-scene]').last.bounding_box()['y']) < 2
+            for height in (744, 658):
+                set_visual_height(height)
+                check_scenes(height, count=10)
+            for selector, areas in {
+                '.scene-my-gallery': ('.personal-gallery-hero', '.personal-expression-counts', '.personal-gallery-usage'),
+                '.scene-my-lengths': ('.personal-length-head', '.personal-length-ruler'),
+            }.items():
+                go_to(selector)
+                for area in areas:
+                    expect(page.locator(f'{selector} {area}')).to_be_in_viewport(ratio=.98)
+            go_to('.scene-my-gallery')
+            for tab in page.locator('.scene-my-gallery .story-tab').all():
+                tab.tap()
+                assert page.locator('.scene-my-gallery .personal-gallery-caption').evaluate("""caption => {
+                    const copy = caption.querySelector('.personal-gallery-caption-copy').getBoundingClientRect();
+                    const art = caption.querySelector('.gallery-edge-reaction').getBoundingClientRect();
+                    return art.top >= copy.bottom - 1;
+                }""")
+            page.evaluate("QQ_STAGE.goTo(9, {instant:true})")
+            assert page.evaluate('QQ_STAGE.current()') == 9
+            page.evaluate("QQ_STAGE.goTo(0, {instant:true})")
             page.locator('#deck > [data-scene]').first.get_by_role('button', name='下一页').tap()
             page.wait_for_function('QQ_STAGE.current() === 1')
+
+            page.emulate_media(reduced_motion='no-preference')
+            page.wait_for_function('!QQ_STAGE.reducedMotion')
+            page.evaluate("""() => {
+                // Observe actual authored keyframes. Animation IDs alone would also pass with the old shared fade.
+                const animate = Element.prototype.animate;
+                window.testAnimations = [];
+                Element.prototype.animate = function(frames, timing) {
+                    const scene = this.closest('#deck .sc');
+                    if (scene && scene !== this) testAnimations.push({renderer: scene.dataset.renderer, frames, timing});
+                    return animate.call(this, frames, timing);
+                };
+            }""")
+            assert page.evaluate("""() => {
+                QQ_STAGE.goTo(0, {instant:true});
+                window.testArrival = [];
+                testAnimations.length = 0;
+                QQ_STAGE.onSceneEnter((scene, index) => testArrival.push({
+                    index, top: scene.getBoundingClientRect().top
+                }));
+                testTouch('touchstart', 450);
+                testTouch('touchmove', 360);
+                testTouch('touchend', 360);
+                const incoming = QQ_STAGE.deck.children[1];
+                window.preparedCues = incoming.getAnimations({subtree: true})
+                    .filter(animation => animation.id.startsWith('emoji-pop-'));
+                return testArrival.length === 0 && preparedCues.length > 0 &&
+                    preparedCues.every(animation => animation.playState === 'running');
+            }""")
+            assert page.evaluate("""() => new Promise(resolve => {
+                const incoming = QQ_STAGE.deck.children[1];
+                function frame() {
+                    if (testArrival.length) return resolve(false);
+                    if (preparedCues.some(animation => animation.effect.getComputedTiming().progress > 0)) {
+                        const remaining = incoming.getBoundingClientRect().top / incoming.clientHeight;
+                        return resolve(remaining > 0 && remaining <= .25);
+                    }
+                    requestAnimationFrame(frame);
+                }
+                requestAnimationFrame(frame);
+            })""")
+            page.wait_for_function('testArrival.length === 1')
+            assert page.evaluate("testAnimations.length === preparedCues.length")
+            assert page.evaluate('testArrival[0].index === 1 && Math.abs(testArrival[0].top) <= 1')
+            assert page.evaluate("testAnimations.some(a => a.renderer === 'my-gallery' && a.frames[0].rotate)")
+            assert page.evaluate("""() => {
+                QQ_STAGE.goTo(0, {instant: true});
+                testAnimations.length = 0;
+                QQ_STAGE.goTo(1, {instant: true});
+                return testAnimations.length === 0;
+            }""")
+            assert page.evaluate("""() => {
+                QQ_STAGE.goTo(0, {instant: true});
+                testAnimations.length = 0;
+                QQ_STAGE.goTo(3, {instant: true});
+                return testAnimations.some(a => a.renderer === 'my-rhythm' && a.frames[0].scale === '.96 1');
+            }""")
+
         finally:
             browser.close()
 

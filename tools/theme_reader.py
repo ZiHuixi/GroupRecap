@@ -70,12 +70,25 @@ def check_reader_layout(page, width, height, *, check_credit):
     }''', {'width': width, 'height': height, 'checkCredit': check_credit})
 
 
+def show_paged_scene(locator):
+    locator.evaluate("""element => {
+        const stage = window.QQ_STAGE;
+        if (stage?.driver !== 'paged') return;
+        const scene = element.closest('[data-scene]');
+        const scenes = [...stage.deck.querySelectorAll(':scope > [data-scene]')];
+        const index = scenes.indexOf(scene);
+        if (index >= 0) stage.goTo(index, {instant: true});
+    }""")
+
+
 def check_picker(page, roster, expect):
     opener = page.locator('[data-member-picker="open"]:visible').first
     dialog = page.locator('dialog[data-member-picker="dialog"][open]')
+    show_paged_scene(opener)
     opener.click()
     search = dialog.locator('input[type="search"][data-member-picker="search"]')
-    expect(search).to_be_focused()
+    focus = dialog.locator('[autofocus]').first if dialog.locator('[autofocus]').count() else search
+    expect(focus).to_be_focused()
     rows = dialog.locator('button[data-member-picker="option"]')
     expect(rows.first).to_be_visible()
     pid = rows.first.get_attribute('data-pid')
@@ -97,7 +110,7 @@ def check_picker(page, roster, expect):
     second = next((other for other in names if other != pid), None)
     for member in (pid, second) if second is not None else (pid,):
         opener.click()
-        expect(search).to_be_focused()
+        expect(focus).to_be_focused()
         search.fill(names[member])
         rows.and_(dialog.locator(f'[data-pid={json.dumps(member, ensure_ascii=False)}]')).click()
         expect(dialog).to_have_count(0)
@@ -118,6 +131,7 @@ def check_poster(page, expect):
 
     page.on('download', record_download)
     try:
+        show_paged_scene(opener)
         opener.click()
         preview = dialog.locator('img[data-poster="preview"]')
         save = dialog.locator('a[data-poster="save"][download]')

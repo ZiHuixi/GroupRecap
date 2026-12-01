@@ -799,4 +799,31 @@ def render(
     leftover = _EXTERNAL_REF.search(html)
     if leftover:
         raise TemplateError("单文件版里还有外部引用没内联掉：%s" % leftover.group(0))
-    return html
+    return _report_head(html, data, assets, preview=asset_url_prefix is not None)
+
+
+def _report_head(document, data, assets, *, preview):
+    """Resolve opt-in metadata in the HTML itself for readers without JavaScript."""
+    from html import escape
+
+    marker = '<!-- report-share-identity -->'
+    if marker in document:
+        group = data.get('group', {})
+        hidden = set(data.get('privacy', {}).get('hide', []))
+        name = ' '.join(str(group.get('name') or '').split())
+        if name and 'group_name' not in hidden:
+            title = escape(f'{name} · 群聊回顾', quote=True)
+            document = re.sub(r'<title>[^<]*</title>', lambda _: f'<title>{title}</title>', document, count=1)
+            document = re.sub(r'(<meta property="og:title" content=")[^"]*',
+                              lambda match: match[1] + title, document, count=1)
+        icon = assets.get('assets/emoji/trophy.png')
+        if not preview and not hidden.intersection({'group_name', 'group_id', 'avatar'}):
+            from .raster_avatars import group_avatar
+            icon = group_avatar(str(group.get('id') or '')) or icon
+        document = document.replace(marker, f'<link rel="icon" href="{escape(icon)}">' if icon else '', 1)
+
+    def license_link(match):
+        asset = assets.get(match[1])
+        return f'<link rel="license" href="{escape(asset)}">' if asset else ''
+
+    return re.sub(r'<!-- report-license ([^ ]+) -->', license_link, document)

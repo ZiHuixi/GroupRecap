@@ -24,6 +24,7 @@ _STYLE = re.compile(r"<style>([\s\S]*?)</style>")
 
 LOADER = r"""(async function(){
   var status=document.getElementById('report-loading');
+  status.textContent='正在打开群聊报告…';
   function fail(message){status.hidden=false;status.textContent=message;}
   try{
     var chunks=window.__REPORT_CHUNKS__||[];
@@ -66,7 +67,8 @@ def build_site(document):
         mime, encoded = match.groups()
         content = base64.b64decode(encoded, validate=True)
         ext = {"image/webp": "webp", "image/png": "png", "image/jpeg": "jpg",
-               "image/svg+xml": "svg", "image/gif": "gif", "font/woff2": "woff2"}.get(mime, "bin")
+               "image/svg+xml": "svg", "image/gif": "gif", "font/woff2": "woff2",
+               "text/plain": "txt"}.get(mime, "bin")
         name = "assets/" + hashlib.sha256(content).hexdigest()[:24] + "." + ext
         files[name] = content
         return "./" + name
@@ -88,7 +90,7 @@ def build_site(document):
         tags.append(f'<script src="./{name}"></script>')
     files["open-report.js"] = LOADER.encode("utf-8")
     tags.append('<script src="./open-report.js"></script>')
-    message = '<p id="report-loading" role="status" style="padding:24px;font:16px/1.8 sans-serif">正在打开群聊报告…</p><noscript>请启用 JavaScript 阅读报告。</noscript>'
+    message = '<p id="report-loading" role="status" style="padding:24px;font:16px/1.8 sans-serif"></p><noscript>请启用 JavaScript 阅读报告。</noscript>'
     document = re.sub(r"<body\b[^>]*>", lambda match: match.group(0) + message, document, count=1)
     document = document.replace("</body>", "".join(tags) + "</body>")
     files["index.html"] = document.encode("utf-8")

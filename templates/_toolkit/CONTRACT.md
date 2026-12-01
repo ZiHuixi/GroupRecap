@@ -48,9 +48,11 @@
 
 套件发布入口要求根元素声明 `data-report-reader`。交付层内联共享阅读样式，舞台用清单的 `page.width / height` 初始化设计宽度和比例。每个 `data-scene` 是 `#deck` 的直接子元素。个人阅读可另设 `.personal-reading`，保留同样的直接子元素结构。使用 `viewport-fit=cover` 让主题背景延伸到屏幕边缘。
 
-- 手机竖屏（不超过 600 CSS px）占满可用宽度。画面高度至少覆盖当前可用视口，较矮视口下保留设计所需高度，读者可纵向滚完整屏。标题、主要内容、页尾应各有稳定的区域。中间弹性空间、明细滚动和文字换行由主题安排，图片和图形保持原比例。
-- 横屏、平板和桌面居中。共享容器用视口高度给出合适的页面宽度，常规竖版主题在空间允许时保留至少 320 CSS px 的阅读宽度。内容超过当前视口时可以滚动。编辑器的 `flat` 模式按设计尺寸显示页面。
+- 手机竖屏（不超过 600 CSS px）占满可用宽度。画面高度至少覆盖当前可用视口，较矮视口下保留设计所需高度，读者可纵向滚完整屏。标题、主要内容、页尾应各有稳定的区域。中间弹性空间和文字换行由主题安排，滚动阅读模式可按需安排明细滚动，图片和图形保持原比例。
+- 横屏、平板和桌面居中。共享容器用视口高度给出合适的页面宽度，常规竖版主题在空间允许时保留至少 320 CSS px 的阅读宽度。滚动阅读模式下，内容超过当前视口时可以滚动。编辑器的 `flat` 模式按设计尺寸显示页面。
 - 主题使用 `--report-page-width`、`--report-page-height` 和 `cqw`。通过 `--report-safe-top`、`--report-safe-bottom`、`--report-safe-inline` 给标题、正文和可点击控件留出安全区。带独立工具栏的主题在个人阅读容器内扣除工具栏占用的空间。正文、图表标注与操作控件要在小屏上可读可操作。
+- 主题可在根元素声明 `data-report-reading="paged"`，启用共享阅读层的触摸、滚轮和键盘翻页。`--report-reading-height` 是当前可见高度，作为每屏的固定高度。主题可调整纵向留白、装饰高度和内容条数，保持正文宽度与页脚操作入口。整屏滑动落位后才会触发 `onSceneEnter`。编辑器 `flat` 预览使用清单尺寸。
+- 主题可监听 `window` 的 `reportreadingresize` 事件获取 `event.detail.height`。在支持的可见高度内保持同屏必留模块、正文列宽、风格锚点和操作入口。优先收紧间距和非核心装饰，再按需减少当批条目，完整记录仍可继续翻批查看。正文在单屏内直接可读。可伸缩内容区按实际余量分配高度，短屏调整应可恢复到长屏基线。见 [主题风格锚点与屏高适配](RESPONSIVE.md)。
 - 使用 `QQ_UTIL.icon(name)` 生成统一矢量图标。带文字的控件可用 `QQ_UTIL.iconText(label, name, leading)`，比如 `QQ_UTIL.iconText('返回', 'left', true)`。常用名称有 `left / right / up / down / up-right / left-right / reply / close`。纯图标按钮提供 `aria-label`。图标沿用当前文字颜色，聊天正文、昵称及数据中的字符按原文渲染。
 - 把 `QQ_UTIL.reportCredit(data.attribution)` 放在实际渲染的最后一屏底部。共享组件输出项目链接与可选的公开主题作者，并提供浏览器验收标记。主题负责署名能看见、能点到，以及与页尾其他内容的排版。
 
@@ -147,7 +149,7 @@ Compose 产物为 `{theme,mode,scenes,issues,...}`。Scene 重要字段：`id / 
 | avatarUrl(pid) | 返回平台提供的内联 data URI、受限接口 URL 或空串；空时使用名字首字等占位 |
 | goTo(index)、current() | 跳转、读取当前屏；索引从 0 开始 |
 | onSceneEnter(fn) | `fn(element,index)` |
-| onBeforePageChange(fn) | `fn({from,to,fromEl,toEl})`；`goTo` 改变滚动位置前同步触发，用于记录离开屏的实际可见坐标；原生滚动不触发 |
+| onBeforePageChange(fn) | `fn({from,to,fromEl,toEl,slideDuration})` 在 `goTo` 改变滚动位置前同步触发，可用于记录离开屏的可见坐标或安排入场动效。`slideDuration` 是分页过场的毫秒数，即时跳转及其他驱动返回 `0`。原生滚动不触发 |
 | onPageChange(fn) | `fn({from,to,fromEl,toEl,direction,done})` |
 | personalScenes(pid) | 返回已发布的该成员个人 Scene 集合，顺序来自同一编排器，并重新编号 |
 | measureShared(key,{from,to}) | 测量同分段两屏中 data-share=key 的元素，返回 fromRect/toRect/fromEl/toEl 或 null |

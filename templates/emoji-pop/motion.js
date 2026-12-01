@@ -14,8 +14,8 @@
     pop: { duration: 340, easing: spring, frames: [{ opacity: .25, scale: '.76', rotate: '9deg' }, { opacity: 1, scale: '1', rotate: '0deg' }] },
     stamp: { duration: 330, easing: spring, frames: [{ opacity: .25, scale: '1.27', rotate: '-8deg' }, { opacity: 1, scale: '1', rotate: '0deg' }] },
     drop: { duration: 370, easing: spring, frames: [{ opacity: .25, translate: '0 -18px', rotate: '-6deg' }, { opacity: 1, translate: '0 0', rotate: '0deg' }] },
-    print: { duration: 420, frames: [{ opacity: .32, translate: '0 -7px', clipPath: 'inset(0 -4% 100% -4%)' }, { opacity: 1, translate: '0 0', clipPath: 'inset(-4%)' }] },
-    plot: { duration: 460, frames: [{ clipPath: 'inset(-4% 100% -4% -4%)' }, { clipPath: 'inset(-4%)' }] },
+    print: { duration: 420, frames: [{ opacity: .32, translate: '0 -9px', scale: '1 .86', transformOrigin: 'top center' }, { opacity: 1, translate: '0 0', scale: '1 1', transformOrigin: 'top center' }] },
+    plot: { duration: 460, frames: [{ opacity: .24, translate: '-12px 0', scale: '.96 1' }, { opacity: 1, translate: '0 0', scale: '1 1' }] },
     meter: { duration: 440, frames: [{ transformOrigin: 'left center', scale: '0 1' }, { transformOrigin: 'left center', scale: '1 1' }] },
     rise: { duration: 330, frames: [{ opacity: .27, transformOrigin: 'center bottom', scale: '1 .65' }, { opacity: 1, transformOrigin: 'center bottom', scale: '1 1' }] },
     step: { duration: 390, easing: spring, frames: [{ opacity: .22, translate: '0 27px', scale: '1 .91' }, { opacity: 1, translate: '0 0', scale: '1 1' }] },
@@ -187,11 +187,19 @@
   };
 
   const playing = new Map();
+  const entered = new Set();
+
+  function sceneKey(scene) {
+    const layout = stage.layout;
+    return JSON.stringify([layout.scope, layout.member || '', scene.dataset.scene]);
+  }
   let activeScene = null;
+  let preparedScene = null;
 
   function clear() {
     for (const animation of playing.values()) animation.cancel();
     playing.clear();
+    preparedScene = null;
   }
 
   function animate(target, name, delay, refresh) {
@@ -212,10 +220,10 @@
     animation.oncancel = release;
   }
 
-  function play(root, refresh = false) {
-    if (!activeScene || !root?.isConnected || window.QQ_STAGE.layout?.viewport === 'flat' ||
+  function play(root, scene, refresh = false, entranceDelay = 0) {
+    if (!scene || !root?.isConnected || window.QQ_STAGE.layout?.viewport === 'flat' ||
         reducedMotion.matches || typeof Element.prototype.animate !== 'function') return;
-    const cues = scenes[activeScene.dataset.renderer] || [];
+    const cues = scenes[scene.dataset.renderer] || [];
     const animated = new Set();
     for (const [selector, effect, start, interval = 0] of cues) {
       const targets = [...root.querySelectorAll(selector)];
@@ -224,32 +232,49 @@
         if (animated.has(target) || target.closest('[hidden]')) return;
         const delay = refresh
           ? Math.min(start * .35 + index * interval, 108)
-          : Math.min(start + index * interval, Math.max(start, 275));
-        animate(target, effect, delay, refresh);
+          : Math.round(Math.min(start + index * interval, Math.max(start, 275)) * .52);
+        animate(target, effect, entranceDelay + delay, refresh);
         animated.add(target);
       });
     }
     if (!animated.size) {
       const fallback = refresh ? root.matches('.story-pane') && root : root.querySelector('.story :is(h1,h2)');
-      if (fallback) animate(fallback, 'lift', 0, refresh);
+      if (fallback) animate(fallback, 'lift', entranceDelay, refresh);
     }
   }
 
-  stage.onSceneEnter(scene => {
+  stage.onBeforePageChange(({ toEl, slideDuration = 0 }) => {
+    if (stage.driver !== 'paged' || !toEl || entered.has(sceneKey(toEl)) || reducedMotion.matches) return;
+    // Hold the first frame until the slide eases into its last fifth of travel.
+    // Both animations share the document timeline, including on slower devices.
     clear();
+    preparedScene = toEl;
+    play(toEl, toEl, false, Math.round(slideDuration * .72));
+  });
+  stage.onSceneEnter(scene => {
     activeScene = scene;
-    play(scene);
+    if (!scene) return;
+    const key = sceneKey(scene);
+    if (preparedScene === scene) {
+      preparedScene = null;
+      if (!reducedMotion.matches) entered.add(key);
+      return;
+    }
+    clear();
+    if (entered.has(key) || reducedMotion.matches) return;
+    entered.add(key);
+    play(scene, scene);
   });
   reducedMotion.addEventListener?.('change', () => { if (reducedMotion.matches) clear(); });
   window.addEventListener('beforeprint', clear);
 
   window.QQ_POP_MOTION = {
     refresh(root) {
-      if (root.closest('.sc') !== activeScene || !activeScene) return;
+      if (preparedScene || root.closest('.sc') !== activeScene || !activeScene) return;
       for (const [target, animation] of playing) {
         if (!target.isConnected) animation.cancel();
       }
-      play(root, true);
+      play(root, activeScene, true);
     },
     clear
   };

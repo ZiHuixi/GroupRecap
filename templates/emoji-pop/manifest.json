@@ -2,6 +2,7 @@
   "id": "emoji-pop",
   "version": "1.0.1",
   "name": "表情现场",
+  "rasterAvatars": [{"scope": "person"}],
   "description": "群聊与个人回顾，用立体 Emoji、海报、对话和图表讲述群聊故事。",
   "default": false,
   "posterScopes": ["group", "person"],
@@ -131,6 +132,12 @@
       "path": "assets/FLUENT-EMOJI-LICENSE.txt"
     },
     {
+      "path": "assets/fonts/noto-sans-sc.woff2"
+    },
+    {
+      "path": "assets/fonts/NotoSansSC-OFL.txt"
+    },
+    {
       "path": "vendor/qrcode-LICENSE.txt"
     }
   ],
@@ -142,7 +149,7 @@
   },
   "defaultMotion": "cut",
   "aiStyle": {
-    "tone": "像群友在海报边写一句简短旁白。抓住一个有数据依据的聊天动作或反差，轻松、具体，可以有一点打趣。",
+    "tone": "像熟悉群聊的场边解说，只写一句有梗的评语。从给定数据挑一个具体反差或动作，给它一个轻松的比喻或包袱。不要复述标题、教读者操作、解释统计方法或评价群友的人格。",
     "avoid": ["逐项复述数字和榜单", "从统计推断人格、好友关系或动机", "凭空描述原话、图片和现场"]
   },
   "modules": {

@@ -56,3 +56,20 @@ html[data-report-reader] :is(#deck, .personal-reading) > [data-scene] {
   vertical-align: -.125em;
   pointer-events: none;
 }
+
+/* Paged reports keep the natural DOM order for programmatic slide and focus. */
+html[data-report-reading="paged"][data-report-viewport="deck"] {
+  --report-reading-height: var(--report-viewport-height);
+  overflow: hidden;
+  overscroll-behavior: none;
+  overflow-anchor: none;
+  scroll-behavior: auto;
+}
+html[data-report-reading="paged"][data-report-viewport="deck"] #deck {
+  padding-bottom: var(--report-reading-tail, 0px);
+  touch-action: pan-x pinch-zoom;
+}
+html[data-report-reading="paged"][data-report-viewport="deck"] #deck > [data-scene] {
+  height: var(--report-reading-height);
+  min-height: 0;
+}
