@@ -349,27 +349,6 @@ def test_new_owner_recovers_pending_cleanup_after_previous_service_exits(make_ha
         recovered.close()
 
 
-def test_quarantine_preserves_dataset_persisted_by_import_worker(make_harness):
-    harness = make_harness('wait-failure')
-    persisted = dict(harness.descriptor, operation='import')
-    atomic_json(harness.request_path, persisted)
-    # The parent originally submitted an import without a corpus reference.
-    # The fake worker has already persisted its imported dataset and pinned it.
-    harness.descriptor = dict(persisted)
-    harness.descriptor.pop('dataset')
-    harness.run()
-    assert harness.request()['cleanupPending'] is True
-    assert harness.request()['dataset'] == harness.dataset.as_dict()
-    assert harness.pins() == 1 and harness.input_references() == 1
-    harness.simulate_owner_exit()
-    recovered = worker.AnalysisSupervisor(harness.paths, harness.database, JobRegistry())
-    try:
-        assert not harness.request().get('cleanupPending', False)
-        assert harness.pins() == 0 and harness.input_references() == 0
-    finally:
-        recovered.close()
-
-
 def test_state_pending_flag_protects_and_recovers_when_request_write_fails(make_harness, monkeypatch):
     harness = make_harness('wait-failure')
     original = worker.atomic_json

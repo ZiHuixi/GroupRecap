@@ -1,6 +1,6 @@
 """A forced split allocates each occurrence to its component tokens once."""
 from app.ingest.identity import build_identity_index
-from app.ingest.qce import load_export
+from tests.fixture_messages import load_export
 from app.measure.analysis import AnalysisSession
 from tests._helpers import msg, user, text_element, write_export
 

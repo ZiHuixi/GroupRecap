@@ -1,6 +1,7 @@
 """Saved output references drive preview/export without mutating facts or old files."""
 from fastapi.testclient import TestClient
 from app.server import create_app
+from tests.fixture_messages import analyze_fixture
 from tests._helpers import site_scripts, leaderboard_fixture, write_export, confirm_text_review
 
 
@@ -10,7 +11,7 @@ def test_saved_plan_drives_scene_and_export_and_invalid_writes_are_atomic(tmp_pa
     raw = write_export(source, leaderboard_fixture()).read_bytes()
     root = tmp_path / "data"
     with TestClient(create_app(str(root))) as client:
-        uploaded = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)})
+        uploaded = analyze_fixture(client, raw)
         assert uploaded.status_code == 200, uploaded.text
         snapshot = uploaded.json()
         analysis_id = snapshot["analysisId"]
@@ -64,7 +65,7 @@ def test_editor_plan_input_is_normalized_to_and_keeps_output_identity(tmp_path):
     source.mkdir()
     raw = write_export(source, leaderboard_fixture()).read_bytes()
     with TestClient(create_app(str(tmp_path / "data"))) as client:
-        uploaded = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)})
+        uploaded = analyze_fixture(client, raw)
         assert uploaded.status_code == 200, uploaded.text
         analysis_id = uploaded.json()["analysisId"]
         editor_plan = {"theme": "standard", "mode": "custom", "items": [
@@ -87,7 +88,7 @@ def test_personal_plan_round_trips_preview_context_and_export(tmp_path):
     source.mkdir()
     raw = write_export(source, leaderboard_fixture()).read_bytes()
     with TestClient(create_app(str(tmp_path / 'data'))) as client:
-        snapshot = client.post('/api/analysis/sync', files={'file': ('qce.json', raw)}).json()
+        snapshot = analyze_fixture(client, raw).json()
         identity = snapshot['analysisId']
         plan = {'theme': 'standard', 'mode': 'custom', 'items': [{'id': 'group', 'module': 'cover'}],
                 'personal': {'theme': 'standard', 'mode': 'custom', 'items': [

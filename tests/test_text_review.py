@@ -11,6 +11,7 @@ from app.declare.analysis import validate_analysis
 from app.declare.privacy import schemas_for_analysis
 from app.ingest.privacy import PrivacyPolicy
 from app.ingest.analysis_privacy import apply_analysis_privacy
+from tests.fixture_messages import analyze_fixture
 from tests._helpers import msg, publish_review_fixture, text_element, user, write_export
 from app.deliver.analysis import render_analysis
 from app.deliver.html import read_manifest, template_dir
@@ -59,7 +60,7 @@ def test_expression_merge_split_and_restore_through_report_reanalysis(tmp_path):
     ]
     raw = write_export(tmp_path, messages).read_bytes()
     with TestClient(create_app(str(tmp_path/'data'))) as client:
-        response = client.post('/api/analysis/sync', files={'file':('qce.json',raw,'application/json')})
+        response = analyze_fixture(client, raw)
         assert response.status_code == 200, response.text
 
         def path(report_id):
@@ -128,7 +129,7 @@ def test_disabling_personal_reports_removes_embedded_reader_and_layout(monkeypat
     snapshot=apply_analysis_privacy(snapshot,PrivacyPolicy.custom(['personal_entry']),schemas_for_analysis(snapshot))
     manifest=read_manifest(template_dir('standard'))
     layout=expand(manifest,snapshot,None)
-    monkeypatch.setattr('app.deliver.raster_avatars.prepare',lambda *args:{})
+    monkeypatch.setattr('app.deliver.raster_avatars.prepare',lambda *args, **kwargs:{})
     captured={}
     def capture(theme,data,layout,**kwargs):
         captured.update(data)
@@ -160,7 +161,7 @@ def test_private_plan_text_is_redacted_and_editor_plan_not_published(monkeypatch
         captured['data']=data
         return 'document'
     monkeypatch.setattr('app.deliver.analysis.render',capture)
-    monkeypatch.setattr('app.deliver.raster_avatars.prepare',lambda *args:{})
+    monkeypatch.setattr('app.deliver.raster_avatars.prepare',lambda *args, **kwargs:{})
     render_analysis(hidden,layout)
     assert 'plan' not in captured['layout']
     assert 'plan' not in captured['data']['personalLayout']
@@ -178,7 +179,7 @@ def test_optional_arrival_forms_use_exact_positions_and_keep_neighboring_express
     ]
     raw = write_export(tmp_path, messages).read_bytes()
     with TestClient(create_app(str(tmp_path/'data'))) as client:
-        response = client.post('/api/analysis/sync', files={'file':('qce.json',raw,'application/json')})
+        response = analyze_fixture(client, raw)
         assert response.status_code == 200, response.text
         base = '/api/analysis/'+response.json()['analysisId']+'/text-review'
         review = client.get(base, params={'domain':'meme','admitted':True}).json()

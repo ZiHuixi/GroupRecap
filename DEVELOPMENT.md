@@ -22,12 +22,12 @@ npm --prefix web run build
 python tools/check_theme.py
 ```
 
-需要浏览器验收时先安装 Playwright 和 Chromium，再运行编辑器或站点检查。工作台检查需要本地应用已启动，站点检查自行生成样例。更多浏览器命令见 [CI](.github/workflows/ci.yml)。
+需要浏览器验收时先安装 Playwright 和 Chromium，再运行编辑器或站点检查。工作台检查需要本地应用已启动，并提供已完成的 NapCat 测试任务 ID。站点检查自行生成样例。更多浏览器命令见 [CI](.github/workflows/ci.yml)。
 
 ```powershell
 python -m pip install playwright
 python -m playwright install chromium
-python tools/check_editor_workspace.py --url http://127.0.0.1:8765
+python tools/check_editor_workspace.py --url http://127.0.0.1:8765 --task-id <任务ID>
 python tools/check_site.py
 ```
 
@@ -46,7 +46,7 @@ python tools/build.py --napcat-runtime "path-to-napcat-runtime"
 
 | 范围 | 入口 |
 | --- | --- |
-| 获取、导入、消息库 | `app/napcat`、`app/ingest`、`app/corpus` |
+| 获取、消息库 | `app/napcat`、`app/ingest`、`app/corpus` |
 | 分析定义、算法、任务 | `app/declare`、`app/measure`、`app/infra` |
 | API、事实投影、拼装与交付 | `app/api`、`app/view`、`app/compose`、`app/deliver` |
 | 工作台和模板 | `web/src`、`templates` |

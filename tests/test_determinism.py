@@ -32,7 +32,7 @@ def _payload(result, item_id):
 
 def _same_second_people(messages):
     from tests._helpers import write_export
-    from app.ingest.qce import load_export
+    from tests.fixture_messages import load_export
     from app.ingest.identity import build_identity_index
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:

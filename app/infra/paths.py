@@ -47,7 +47,6 @@ def _writable(path: Path) -> bool:
 @dataclass(frozen=True, slots=True)
 class DataPaths:
     root: Path
-    uploads: Path
     cache: Path
     logs: Path
     #: Editable plans, separate from immutable analysis facts.
@@ -72,7 +71,6 @@ class DataPaths:
     def ensure(self) -> "DataPaths":
         for folder in (
             self.root,
-            self.uploads,
             self.analyses,
             self.assets,
             self.plans,
@@ -86,7 +84,6 @@ class DataPaths:
     def as_dict(self) -> dict:
         return {
             "root": str(self.root),
-            "uploads": str(self.uploads),
             "analyses": str(self.analyses),
             "assets": str(self.assets),
             "plans": str(self.plans),
@@ -101,7 +98,6 @@ class DataPaths:
 def _build(root: Path, portable: bool) -> DataPaths:
     return DataPaths(
         root=root,
-        uploads=root / "uploads",
         cache=root / "cache",
         logs=root / "logs",
         plans=root / "plans",

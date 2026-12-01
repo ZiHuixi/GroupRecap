@@ -22,45 +22,6 @@ def gif():
 REF = dict(peerUid="1234567890", chatType=2)
 
 
-def test_group_cdn_recovers_exact_animated_original_after_native_failure(tmp_path, monkeypatch):
-    from app.media import store, qce
-    from app.infra import asset_store
-    from app.infra.paths import _build
-    from app.infra.jobs import Job
-    data = gif()
-    key = md5(data).hexdigest()
-    calls = []
-    def handle(request):
-        calls.append(str(request.url))
-        assert request.url.host == "gchat.qpic.cn"
-        assert key.upper() in request.url.path
-        return httpx.Response(200, content=data)
-    remote = cdn.Client(transport=httpx.MockTransport(handle))
-    monkeypatch.setattr(cdn, "Client", lambda: remote)
-    monkeypatch.setattr(store, "connection", lambda paths: qce.settings(dict(autoLocate=False)))
-    export = SimpleNamespace(meta=SimpleNamespace(raw={"importFormat": "qce"}),
-                             messages=SimpleNamespace(media=lambda keys, *, kind: {key: [REF]}))
-    class Offline:
-        available = False
-        def __init__(self, url):
-            pass
-        def health(self):
-            raise ValueError("offline")
-        def close(self):
-            pass
-    monkeypatch.setattr(qce, "Bridge", Offline)
-    paths = _build(tmp_path, True).ensure()
-    snapshot = dict(analysisId="cdn-test", provenance={})
-    result = store.fetch(paths, snapshot, dict(options={}, selected=[key]), export, Job("cdn"))
-    assert result == dict(ready=1, requested=1)
-    asset = store.state(paths, "cdn-test")["assets"][key]
-    assert asset["evidence"] == "qq-cdn-md5" and asset["animated"]
-    saved = asset_store.read(paths.assets, "cdn-test", asset["resourceId"])
-    with Image.open(BytesIO(saved)) as image:
-        assert image.n_frames == 2 and image.info["loop"] == 2
-    assert len(calls) == 1
-
-
 def test_wrong_image_and_flattened_preview_are_rejected():
     data = gif()
     key = md5(data).hexdigest()
@@ -122,33 +83,3 @@ def test_nonimage_with_matching_digest_cannot_be_accepted():
             client.acquire(md5(data).hexdigest(), [REF])
     finally:
         client.close()
-
-
-def test_native_signed_url_is_preferred_to_reencoded_local_and_native_copy(tmp_path):
-    import json
-    import sqlite3
-    from app.media import qce
-    data = gif()
-    key = md5(data).hexdigest()
-    preview = tmp_path / "preview.jpg"
-    Image.new("RGB", (12, 12), "red").save(preview, format="JPEG")
-    raw = dict(msgId="1", peerUid="1234567890", elements=[dict(elementId="pic", picElement=dict(
-        md5HexStr=key, sourcePath=str(preview)))])
-    cache = tmp_path / "raw.sqlite3"
-    with sqlite3.connect(cache) as db:
-        db.execute("CREATE TABLE messages(id TEXT PRIMARY KEY,raw TEXT)")
-        db.execute("INSERT INTO messages VALUES(?,?)", ("1", json.dumps(raw)))
-    class Bridge:
-        available = True
-        def original_url(self, pic):
-            assert pic["md5HexStr"] == key
-            return "https://multimedia.nt.qq.com.cn/download?appid=1407&fileid=sample&rkey=private"
-        def download(self, *args):
-            raise AssertionError("Exact original is available")
-    remote = cdn.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200,content=data)))
-    try:
-        result,evidence = qce.acquire(key, [dict(REF,messageId="1")], dict(rawCache=str(cache)),
-                                      Bridge(), tmp_path / "unused", remote=remote)
-    finally:
-        remote.close()
-    assert result == data and evidence == "qce-url-md5"

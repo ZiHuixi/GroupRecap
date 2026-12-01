@@ -29,4 +29,4 @@ python tools/theme.py publish example
 
 `verify / shoot / publish` 需要 Python Playwright 和 Chromium 或本机 Chrome；未安装时可运行 `python -m pip install playwright`、`python -m playwright install chromium`。也可用 `--browser "C:/Program Files/Google/Chrome/Application/chrome.exe"` 指定已安装浏览器。发布会重验待安装文件，失败时保留草稿与既有主题。渲染和静态检查不需要浏览器。
 
-「拾零会客厅」是套件统一使用的开发样例。需要补充样例时，编辑 `dataset/corpus.json` 中的合成对话和对应的 QCE 消息元素，再运行 `python templates/_toolkit/dataset/make_corpus.py --analysis` 重新计算 Analysis。适合在原有上下文中补足素材，保留真实群聊也会出现的空项和样本不足。主题工具使用默认样例时会自动加载合成头像。它用于验证结构和显示，不用于判断现实群聊的行为规律。真实数据只放在忽略的本机输出目录；不提交报告、截图或带真实内容的目录导出。
+「拾零会客厅」是套件统一使用的开发样例。需要补充样例时，编辑 `dataset/corpus.json` 中的合成对话和对应的合成消息元素，再运行 `python templates/_toolkit/dataset/make_corpus.py --analysis` 重新计算 Analysis。适合在原有上下文中补足素材，保留真实群聊也会出现的空项和样本不足。主题工具使用默认样例时会自动加载合成头像。它用于验证结构和显示，不用于判断现实群聊的行为规律。真实数据只放在忽略的本机输出目录；不提交报告、截图或带真实内容的目录导出。

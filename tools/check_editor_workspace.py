@@ -1,6 +1,7 @@
 """Exercise the desktop workspace against a running local development server.
 
-Run after building web/dist. Creates and removes its own synthetic analyses.
+Run after building web/dist with a completed NapCat capture of synthetic QA data.
+The check creates a fresh analysis and removes it when finished.
 Optional --real-id only reads the existing real report for visual checks.
 """
 from pathlib import Path
@@ -19,7 +20,7 @@ def main():
     parser.add_argument('--url', default='http://127.0.0.1:8765')
     parser.add_argument('--browser', default='C:/Program Files/Google/Chrome/Application/chrome.exe')
     parser.add_argument('--real-id', default='')
-    parser.add_argument('--settings-only', action='store_true')
+    parser.add_argument('--task-id', required=True, help='已完成的 NapCat 测试获取任务 ID')
     args = parser.parse_args()
     output = ROOT / 'tools/out'
     output.mkdir(exist_ok=True)
@@ -27,12 +28,24 @@ def main():
         browser = pw.chromium.launch(executable_path=args.browser, headless=True)
         context = browser.new_context(viewport={'width': 1440, 'height': 1000})
         api = context.request
-        response = api.post(args.url + '/api/analysis/sync', multipart={
-            'file': {'name': 'editor-check.json', 'mimeType': 'application/json',
-                     'buffer': (ROOT / 'templates/_toolkit/dataset/corpus.json').read_bytes()}})
+        task_url = f'{args.url}/api/napcat/tasks/{args.task_id}'
+        task = api.get(task_url)
+        assert task.ok, task.text()
+        assert task.json()['status'] in ('complete', 'complete_with_warnings'), task.text()
+        assert all(row['done'] for row in task.json().get('analyses', [])), '本任务有分析正在运行'
+        response = api.post(task_url + '/analyze', data={})
+        assert response.ok, response.text()
+        original_id = response.json()['analysisId']
+        report_url = f'{args.url}/api/analysis/{original_id}'
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            status = api.get(report_url + '/status').json()
+            if status['done']:
+                break
+            time.sleep(.2)
+        response = api.get(report_url)
         assert response.ok, response.text()
         first = response.json()
-        original_id = first['analysisId']
         created = [original_id]
         held_avatars = []
         page = context.new_page()

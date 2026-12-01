@@ -95,7 +95,7 @@ def worker(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path)
+    parser.add_argument("--source", type=Path, help="Completed NapCat task state.json")
     parser.add_argument("--out", type=Path, default=ROOT / "tools/out/scale-probe")
     parser.add_argument("--cache", type=Path)
     parser.add_argument("--worker", action="store_true")
@@ -113,10 +113,10 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     cache = args.cache or args.out / "normalized.pickle"
     if not cache.exists():
-        from app.ingest.qce import load_export
+        from tools.native_dataset import load_capture
 
         start = time.perf_counter()
-        export = load_export(str(args.source))
+        export = load_capture(str(args.source))
         print(
             f"Normalized {len(export.messages)} messages in {time.perf_counter() - start:.2f}s",
             flush=True,

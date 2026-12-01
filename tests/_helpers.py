@@ -259,7 +259,7 @@ def build(messages: List[Dict[str, Any]]):
     """原始消息字典 -> (归一化消息, 身份索引)。"""
 
     from app.ingest.identity import build_identity_index
-    from app.ingest.qce import normalize_message
+    from tests.fixture_messages import normalize_message
 
     normalized = [normalize_message(raw, i) for i, raw in enumerate(messages)]
     return normalized, build_identity_index(normalized)

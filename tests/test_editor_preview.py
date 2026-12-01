@@ -37,7 +37,7 @@ def test_editor_input_preview_and_private_reader_are_small_and_separate(tmp_path
     snapshot = publish_review_fixture(app.state.paths, snapshot)
     path = app.state.paths.analyses / (analysis_id + '.json')
     prepared=[]
-    def raster_assets(*args):
+    def raster_assets(*args, **kwargs):
         prepared.append(True)
         return {'test-member': {'mime': 'image/webp', 'base64': 'YXZhdGFy'}}
     monkeypatch.setattr('app.deliver.raster_avatars.prepare', raster_assets)
@@ -67,11 +67,9 @@ def test_editor_input_preview_and_private_reader_are_small_and_separate(tmp_path
         assert len(prepared)==1
         # Paths must be declared in the current manifest; arbitrary files stay private.
         assert client.get('/api/templates/standard/assets/manifest.json').status_code==404
-        manifest=read_manifest(template_dir('standard'))
-        face=next(r['path'] for r in manifest['assets'] if r['path'].endswith('.png'))
-        asset=client.get('/api/templates/standard/assets/'+face)
-        assert asset.status_code==200 and asset.headers['content-type']=='image/png'
-        assert '/api/templates/standard/assets/' in document.text
+        asset = client.get('/api/templates/shared-assets/qq-faces/0.webp')
+        assert asset.status_code == 200 and asset.headers['content-type'] == 'image/webp'
+        assert client.get('/api/templates/shared-assets/qq-faces/index.json').status_code == 404
         # Normal delivery must keep all personal rows and must not depend on the local API.
         normal=client.post(base+'/html',json={'template':'standard','plan':None})
         assert normal.status_code==200 and 'preview-reader/' not in normal.text

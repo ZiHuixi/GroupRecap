@@ -11,6 +11,7 @@ from PIL import Image
 from app.declare.avatars import remote_avatar
 from app.declare.analysis import validate_analysis
 from app.server import create_app
+from tests.fixture_messages import analyze_fixture
 from tests._helpers import leaderboard_fixture, write_export, site_scripts, confirm_text_review
 
 
@@ -29,7 +30,7 @@ def test_report_and_poster_reuse_cached_avatars(tmp_path, monkeypatch):
     raw = write_export(folder, leaderboard_fixture()).read_bytes()
     root = tmp_path / 'data'
     with TestClient(create_app(str(root))) as client:
-        response = client.post('/api/analysis/sync', files={'file': ('qce.json', raw)})
+        response = analyze_fixture(client, raw)
         assert response.status_code == 200, response.text
         snapshot = response.json()
         for row in snapshot['roster']:

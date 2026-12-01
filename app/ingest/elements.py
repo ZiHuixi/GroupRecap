@@ -87,13 +87,7 @@ def _clean(text: str) -> str:
 
 
 def _media_resource(kind: str, data: Dict[str, Any]) -> Resource:
-    """video / audio / file 元素里的附件信息。
-
-    这三种元素在 QCE 导出里的 data 只有 @@filename@@ / @@size@@ / 可选 @@md5@@ 与
-    @@duration@@（视频没有 url，下载链接要去 content.resources 里找）。
-    不去 content.resources 抓 —— 那条路需要把每条消息的顶层数组也传进来，
-    而文件名与体积这两件「做榜必需」的信息元素里本来就全有。
-    """
+    """读取附件的名称、体积、摘要与时长。"""
 
     return Resource(
         kind=kind,

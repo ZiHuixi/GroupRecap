@@ -154,10 +154,10 @@
   function memeCards(p,parent,cfg,env){
     var list=rows(p);if(!list.length)return false;var wall=E('div','quote-wall');list.forEach(function(row,i){var card=E('article','quote-tile quote-'+i%3);A(card,E('span','quote-number',String(row.rank || i+1).padStart(2,'0')),E('blockquote','meme-quote',title(row)),E('strong','meme-value',fmt(row.value)+' 次被提起'));var facts=E('p','quote-facts');if(number(row.senders))facts.textContent=row.senders+' 人用过'+(number(row.days)?' · '+row.days+' 天出现':'');A(card,facts);if(row.samples&&window.STANDARD_STORIES)window.STANDARD_STORIES.excerpt(card,row.samples.join('\n\n'));env.detail(card,row,(cfg.fields || []).filter(function(k){return !['text','count','senders','days'].includes(k);}));A(wall,card);});A(parent,wall);return true;
   }
-  function glyphGallery(p,parent,env){
+  function glyphGallery(p,parent,env,qqFace){
     var list=rows(p);if(!list.length)return false;var hero=selectedHero(parent),wall=E('div','glyph-gallery');
     function pick(row){hero('这个表情，大家发过',title(row),metric(row));}pick(list[0]);
-    list.forEach(function(row){var b=button('',function(){pick(row);});var glyph=E('span','glyph-symbol',title(row)),path=(window.STANDARD_FACE_ASSETS||{})[title(row).replace(/^\//,'')],url=path&&(window.__REPORT_ASSETS__||{})[path];if(url){glyph.textContent='';var img=E('img','qq-face-illustration');img.src=url;img.alt=title(row);A(glyph,img);}A(b,glyph,E('strong','',fmt(row.value)+' 次'));if(row.members&&env)A(b,E('small','',row.members.slice(0,3).map(env.name).join('、')));if(number(row.users))A(b,E('small','',row.users+' 人用过'));A(wall,b);});A(parent,wall);hint(parent,'点一个表情，把它的使用记录放大看看');return true;
+    list.forEach(function(row){var b=button('',function(){pick(row);});var glyph=E('span','glyph-symbol',title(row)),url=qqFace&&window.REPORT_SHARED_ASSETS.image('qq-faces',row.faceId || title(row));if(url){glyph.textContent='';var img=E('img','qq-face-illustration');img.src=url;img.alt=title(row);A(glyph,img);}A(b,glyph,E('strong','',fmt(row.value)+' 次'));if(row.members&&env)A(b,E('small','',row.members.slice(0,3).map(env.name).join('、')));if(number(row.users))A(b,E('small','',row.users+' 人用过'));A(wall,b);});A(parent,wall);hint(parent,'点一个表情，把它的使用记录放大看看');return true;
   }
   function nameHistory(p,parent,env){
     var list=rows(p).filter(function(r){return !r.state&&r.names&&r.names.length;});if(!list.length)return false;var board=E('div','name-passports');
@@ -209,7 +209,7 @@
     if(cfg.itemId==='emote.overview'&&p.detail)return composition({bins:p.detail.filter(function(r){return r.key!=='total';})},parent,cfg);
     if(p.prim==='rank' || p.prim==='person'){var count=Math.min(30,Math.max(1,Math.round(Number(opt.visibleCount)||(parent.closest('.slot')?3:6))));cfg=Object.assign({},cfg,{visibleCount:count});if(cfg.itemId!=='play.mbti')p=Object.assign({},p,{rows:rows(p).filter(function(r){return !r.state;}).slice(0,count)});}
     if(opt && opt.density==='compact')parent.classList.add('compact-charts');
-    if(['emoji.top','face.top'].includes(cfg.itemId)&&p.prim==='rank')return glyphGallery(p,parent,env);
+    if(['emoji.top','face.top'].includes(cfg.itemId)&&p.prim==='rank')return glyphGallery(p,parent,env,cfg.itemId==='face.top');
     if(cfg.itemId==='person.rename')return nameHistory(p,parent,env);
     if(cfg.itemId==='word.habit')return habitPortraits(p,parent,env);
     if(cfg.itemId==='play.mbti')return typeCards(p,parent,env);

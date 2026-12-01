@@ -17,16 +17,17 @@ from app.infra import analysis_store
 from app.server import create_app
 from app.measure.analysis import AnalysisSession
 from app.declare.registry import ITEMS_BY_ID
+from tests.fixture_messages import analyze_fixture
 from tests._helpers import site_scripts, leaderboard_fixture, write_export, confirm_text_review
 
 
-def test_upload_reanalysis_and_read_views(tmp_path):
+def test_capture_reanalysis_and_read_views(tmp_path):
     source = tmp_path / "source"
     source.mkdir()
     raw = write_export(source, leaderboard_fixture()).read_bytes()
     root = tmp_path / "data"
     with TestClient(create_app(str(root))) as client:
-        response = client.post("/api/analysis/sync", files={"file": ("qce.json", raw, "application/json")})
+        response = analyze_fixture(client, raw)
         assert response.status_code == 200, response.text
         first = response.json()
         first_id = first["analysisId"]
@@ -108,13 +109,13 @@ def test_invalid_parameter_change_does_not_publish_snapshot(tmp_path):
     raw = write_export(source, leaderboard_fixture()).read_bytes()
     root = tmp_path / "data"
     with TestClient(create_app(str(root))) as client:
-        response = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)},
+        response = analyze_fixture(client, raw,
                                data={"params": json.dumps({"time.night": {"top": 200}})})
         assert response.status_code == 400
         assert not list((root / "analyses").glob("*.json"))
 
 
-def test_upload_configuration_catalog_seeds_each_item_independently(tmp_path):
+def test_analysis_configuration_catalog_seeds_each_item_independently(tmp_path):
     source = tmp_path / "source"
     source.mkdir()
     raw = write_export(source, leaderboard_fixture()).read_bytes()
@@ -123,7 +124,7 @@ def test_upload_configuration_catalog_seeds_each_item_independently(tmp_path):
         changes = {item["id"]: {key: configuration["params"][key]["default"] for key in item["keys"]}
                    for item in configuration["items"]}
         changes["time.night"]["night.start_hour"] = 1
-        response = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)}, data={
+        response = analyze_fixture(client, raw, data={
             "params": json.dumps(changes), "input_settings": json.dumps(configuration["inputSettings"])})
         assert response.status_code == 200, response.text
         snapshot = response.json()
@@ -152,7 +153,7 @@ def test_privacy_is_published_before_return_and_survives_reanalysis(tmp_path, mo
     root = tmp_path / "data"
     app = create_app(str(root))
     with TestClient(app) as client:
-        first_response = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)}, data={
+        first_response = analyze_fixture(client, raw, data={
             "privacy": json.dumps({"mode": mode, "hide": ["uin", "nickname"]}),
             "input_settings": json.dumps({"filters": {"exclude_uins": ["10003"]}})})
         assert first_response.status_code == 200, first_response.text
@@ -200,7 +201,7 @@ def test_exports_are_tracked_and_privacy_is_part_of_their_identity(tmp_path):
     raw = write_export(source, leaderboard_fixture(), name="不要公开的群名").read_bytes()
     root = tmp_path / "data"
     with TestClient(create_app(str(root))) as client:
-        response = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)})
+        response = analyze_fixture(client, raw)
         assert response.status_code == 200, response.text
         snapshot = response.json()
         analysis_id = snapshot["analysisId"]
@@ -234,7 +235,7 @@ def test_editor_preview_finalize_and_exports_do_not_write_derived_facts(tmp_path
     raw = write_export(source, leaderboard_fixture()).read_bytes()
     root = tmp_path / "data"
     with TestClient(create_app(str(root))) as client:
-        snapshot = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)}).json()
+        snapshot = analyze_fixture(client, raw).json()
         analysis_id = snapshot["analysisId"]
         original = (root / "analyses" / (analysis_id + ".json")).read_bytes()
         plan = {"theme": "standard", "mode": "custom", "items": [
@@ -276,7 +277,7 @@ def test_api_avatars_follow_privacy_reanalysis_and_export(tmp_path, mode, monkey
     raw = write_export(source, leaderboard_fixture()).read_bytes()
     root = tmp_path / "data"
     with TestClient(create_app(str(root))) as client:
-        response = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)},
+        response = analyze_fixture(client, raw,
                                data={"privacy": json.dumps({"mode": mode})})
         assert response.status_code == 200, response.text
         snapshot = response.json()
@@ -367,13 +368,13 @@ def test_report_list_only_reads_the_index_and_skips_unpublished_or_unindexed_fil
         assert (paths.analyses / "old-data.json").stat().st_size == 44_000_000
 
 
-def test_background_upload_progress_history_and_restart(tmp_path):
+def test_background_capture_analysis_progress_history_and_restart(tmp_path):
     source = tmp_path / "source"
     source.mkdir()
     raw = write_export(source, leaderboard_fixture()).read_bytes()
     root = tmp_path / "data"
     with TestClient(create_app(str(root))) as client:
-        response = client.post("/api/analysis", files={"file": ("qce.json", raw)}, data={"privacy": '{"mode":"share"}'})
+        response = analyze_fixture(client, raw, wait=False, data={"privacy": '{"mode":"share"}'})
         assert response.status_code == 200, response.text
         analysis_id = response.json()["analysisId"]
         state = _wait_job(client, analysis_id)
@@ -417,12 +418,12 @@ def test_cancelling_job_publishes_no_partial_snapshot(tmp_path, monkeypatch):
     app = create_app(str(root))
     with TestClient(app) as client:
         app.state.analysis_supervisor.semaphore.acquire()
-        response = client.post("/api/analysis", files={"file": ("qce.json", raw)})
+        response = analyze_fixture(client, raw, wait=False)
         assert response.status_code == 200
         analysis_id = response.json()["analysisId"]
         try:
             [queued] = client.get('/api/analysis/jobs').json()['jobs']
-            assert queued['analysisId'] == analysis_id and queued['source'] == 'import'
+            assert queued['analysisId'] == analysis_id and queued['source'] == 'history'
             assert queued['stage'] == 'queued' and queued['elapsedSeconds'] == 0
             assert client.post(f"/api/analysis/{analysis_id}/cancel").json()["cancelling"]
         finally:
@@ -434,16 +435,13 @@ def test_cancelling_job_publishes_no_partial_snapshot(tmp_path, monkeypatch):
         assert "event: cancelled" in stream.text and '"done": true' in stream.text
 
 
-def test_background_parse_errors_expose_no_input_details(tmp_path):
-    with TestClient(create_app(str(tmp_path / "data"))) as client:
-        response = client.post("/api/analysis", files={"file": ("secret-name.json", b'raw-secret-input')})
-        assert response.status_code == 200
-        analysis_id = response.json()["analysisId"]
-        state = _wait_job(client, analysis_id)
-        assert state["stage"] == "error" and state["error"]
-        stream = client.get(f"/api/analysis/{analysis_id}/events").text
-        assert "raw-secret-input" not in stream and "secret-name" not in stream and "traceback" not in stream
-        assert client.get(f"/api/analysis/{analysis_id}").status_code == 404
+def test_chat_file_upload_is_unavailable(tmp_path):
+    with TestClient(create_app(str(tmp_path / 'data'))) as client:
+        for path in ('/api/analysis', '/api/analysis/sync'):
+            response = client.post(path, files={'file': ('chat.json', b'{}')})
+            assert response.status_code in (404, 405)
+        assert client.get('/api/settings/qce').status_code == 404
+        assert not client.get('/api/analysis').json()['analyses']
 
 
 def test_deletion_preserves_shared_input_until_the_last_snapshot_is_removed(tmp_path):
@@ -453,7 +451,7 @@ def test_deletion_preserves_shared_input_until_the_last_snapshot_is_removed(tmp_
     root = tmp_path / "data"
     app = create_app(str(root))
     with TestClient(app) as client:
-        first = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)}, data={
+        first = analyze_fixture(client, raw, data={
             "privacy": '{"mode":"share"}', "input_settings": '{"filters":{"exclude_uins":["10001"]}}'}).json()
         first_id = first["analysisId"]
         second = client.post(f"/api/analysis/{first_id}/reanalyze", json={"changes": {}}).json()
@@ -485,7 +483,7 @@ def test_deleting_parent_during_reanalysis_is_blocked_until_worker_finishes(tmp_
     raw = write_export(source,leaderboard_fixture()).read_bytes()
     app = create_app(str(tmp_path/'data'))
     with TestClient(app) as client:
-        parent = client.post('/api/analysis/sync',files={'file':('qce.json',raw)}).json()['analysisId']
+        parent = analyze_fixture(client, raw).json()['analysisId']
         app.state.analysis_supervisor.semaphore.acquire()
         try:
             response = client.post(f'/api/analysis/{parent}/reanalyze?wait=false',json={'changes':{}})
@@ -505,11 +503,11 @@ def test_local_dictionary_seeds_new_analysis(tmp_path):
     source.mkdir()
     raw = write_export(source, leaderboard_fixture()).read_bytes()
     with TestClient(create_app(str(tmp_path / "data"))) as client:
-        first = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)}).json()
+        first = analyze_fixture(client, raw).json()
         analysis_id = first["analysisId"]
         word = "测试词典专用短语"
         assert client.post(f"/api/analysis/{analysis_id}/text-review/remember-word", json={"word": word}).status_code == 200
-        second = client.post("/api/analysis/sync", files={"file": ("qce.json", raw)}).json()
+        second = analyze_fixture(client, raw).json()
         assert word in second["params"]["word.cloud"]["analyze.extra_words"]
         assert client.get(f"/api/analysis/{analysis_id}").json() == first
         child = client.post(f"/api/analysis/{analysis_id}/reanalyze", json={"changes": {}}).json()

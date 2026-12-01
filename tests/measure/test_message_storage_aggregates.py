@@ -186,7 +186,7 @@ def test_member_adjacency_streams_to_paged_artifact_without_message_random_acces
 
 def test_all_remaining_observation_sources_match_memory_and_restart(tmp_path):
     from dataclasses import replace
-    from app.ingest.qce import load_export
+    from tests.fixture_messages import load_export
     from app.ingest.identity import build_identity_index
     from app.measure.datasets.gaps import GapDataset
     from app.measure.datasets.events import EventDataset
@@ -303,20 +303,18 @@ def test_row_spools_close_after_failure_and_observe_cancellation(tmp_path):
 
 def test_complete_corpus_outputs_match_memory_with_repeat_collapse_enabled(tmp_path):
     from dataclasses import replace
-    from app.ingest.qce import load_export
     from app.ingest.identity import build_identity_index
-    from app.corpus.import_qce import import_qce
+    from tests.fixture_messages import fixture_capture
     from app.measure.analysis import AnalysisSession
     from app.api.analysis import _corpus_session
     from tests._helpers import write_export, leaderboard_fixture
 
     path = write_export(tmp_path, leaderboard_fixture())
-    export = load_export(str(path))
     changes = {'word.cloud': {'analyze.collapse_repeats': True}}
-    native = import_qce(tmp_path/'napcat', path, 'spool-parity')
+    native = fixture_capture(tmp_path/'napcat', path, 'spool-parity')
     corpus = _corpus_session(tmp_path/'napcat', native.meta.raw['dataset'], {})
-    # Physical storage size intentionally changes from JSON bytes to corpus bytes.
-    export = replace(export, source_bytes=corpus.export.source_bytes)
+    # Compare the same frozen NapCat dataset with eager and lazy message access.
+    export = replace(native, messages=list(native.messages))
     memory = AnalysisSession(export, build_identity_index(export.messages), 'memory-parity')
     expected = memory.run('memory', changes=changes)
     assert all(row['status'] == 'ok' for row in expected['results'].values()), memory.engine.errors

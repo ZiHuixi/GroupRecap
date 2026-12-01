@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from app.napcat.client import AccountChanged, ConnectionError, NativeError, page
 from app.napcat.history import History, Tasks, TZ, date_range
 from app.ingest.napcat import NativeParser
-from app.ingest.qce import load_export
+from tests.fixture_messages import load_export
 from app.corpus.snapshot import open_export
 from app.corpus.store import corpus_path
 
@@ -1070,7 +1070,7 @@ def test_native_analysis_privacy_reanalysis_and_image_md5(tmp_path, monkeypatch)
         assert snapshot['roster'][0]['pid'] != '123'
         response = client.post(f'/api/analysis/{aid}/reanalyze',json={'changes':{}})
         assert response.status_code == 200 and response.json()['analysisId'] != aid
-        assert client.post(f'/api/analysis/{aid}/media/manifest',json={}).json()['acquisitionSource']=='napcat'
+        assert client.post(f'/api/analysis/{aid}/media/manifest',json={}).status_code==200
         connection = {'prepared': True, 'running': False, 'connected': False}
         monkeypatch.setattr(client.app.state.napcat, 'status', lambda: connection)
         connection_path = f'/api/analysis/{aid}/media/connection'

@@ -29,7 +29,6 @@ def main():
     history_queries_fail = False
     fail_execution_save = False
     execution_settings = {'maxWorkers': 2, 'maxMemoryGiB': 3}
-    qce_settings = {'cacheRoots': [], 'searchRoots': [], 'autoLocate': True}
     previews = []
     exports = []
     calls = []
@@ -42,7 +41,7 @@ def main():
     privacy = {'mode': 'share', 'hide': []}
 
     def handler(route):
-        nonlocal plan, confirmed, privacy, execution_settings, qce_settings, job_state, job_source
+        nonlocal plan, confirmed, privacy, execution_settings, job_state, job_source
         request = route.request
         path = urlsplit(request.url).path.removeprefix('/api')
         method = request.method
@@ -68,10 +67,6 @@ def main():
             rows = [] if list_state == 'empty' else [{'analysisId': 'demo', 'group': GROUP,
                                                        'createdAt': '2026-11-18T12:30:00+08:00', 'exists': True}]
             return reply({'analyses': rows})
-        if path == '/analysis' and method == 'POST':
-            assert 'fixture.json' in request.post_data
-            job_state, job_source = 'running', 'import'
-            return reply({'analysisId': 'demo', 'stage': 'queued'})
         if path == '/analysis/jobs':
             return reply({'jobs': [dict(job(), source=job_source, task='job' if job_source == 'history' else None)]
                           if job_source and job_state == 'running' else []})
@@ -177,10 +172,6 @@ def main():
             return reply(row)
         if path == '/export/reveal':
             assert request.post_data_json['path'] == exports[-1]['path']
-        if path == '/settings/qce':
-            if method == 'PUT':
-                qce_settings = request.post_data_json
-            return reply(qce_settings)
         if path == '/settings/analysis-execution':
             if method == 'PUT':
                 if fail_execution_save:
@@ -362,13 +353,11 @@ def main():
         page.get_by_role('button', name='取消分析').click()
         page.get_by_role('link', name='返回数据来源').click()
         expect(page).to_have_url(BASE + '#/history?task=job')
-        page.get_by_role('link', name='导入文件', exact=True).click()
+        expect(page.get_by_role('link', name='导入文件', exact=True)).to_have_count(0)
         job_step = 'measure'
-        chooser = page.expect_file_chooser()
-        with chooser as file_info:
-            page.get_by_role('button', name='选择导出文件', exact=True).click()
-        file_info.value.set_files({'name': 'fixture.json', 'mimeType': 'application/json', 'buffer': b'{}'})
         page.get_by_role('button', name='开始分析', exact=True).click()
+        page.get_by_label('隐藏群号').check()
+        page.get_by_role('button', name='开始分析此记录', exact=True).click()
         expect(page.get_by_role('heading', name='分析任务')).to_be_visible()
         expect(page.get_by_text('统计高频词')).to_be_visible()
         page.get_by_role('button', name='取消分析').click()
@@ -378,13 +367,11 @@ def main():
         expect(page.get_by_role('alert')).to_contain_text('数据读取失败')
         job_state = 'done'
         page.reload()
-        expect(page).to_have_url(BASE + '#/?analysis=demo&source=import')
+        expect(page).to_have_url(BASE + '#/?analysis=demo&source=history&task=job')
         page.get_by_role('link', name='开始文字审核', exact=True).click()
         expect(page).to_have_url(BASE + REPORT + 'candidates')
-        expect(page.get_by_role('button', name='确认审核，去选模板')).to_be_disabled()
-        page.get_by_label('已检查词语、表达和数字').check()
         no_templates = True
-        page.get_by_role('button', name='确认审核，去选模板').click()
+        page.get_by_role('button', name='确认文字结果，继续').click()
         expect(page.get_by_text('没有可用模板')).to_be_visible()
         no_templates = False
         page.get_by_role('button', name='重新读取').click()
@@ -412,7 +399,6 @@ def main():
         copy = page.get_by_role('region', name='AI 文案')
         expect(copy.get_by_role('button', name='生成与检查', exact=True)).to_be_visible()
         copy.get_by_role('button', name='逐屏编辑', exact=True).click()
-        copy.get_by_role('button', name='手动生成（免 API）', exact=True).click()
         copy.get_by_role('button', name='返回版式编辑', exact=True).click()
         page.get_by_role('button', name='试读报告', exact=True).click()
         expect(page.get_by_role('button', name='返回编辑', exact=True)).to_be_visible()
@@ -420,8 +406,7 @@ def main():
         page.get_by_role('button', name='返回编辑', exact=True).click()
         fail_save = True
         page.locator('.outline-screen').first.click()
-        page.locator('.outline-entry.selected summary').click()
-        page.get_by_role('button', name='删除屏', exact=True).click()
+        page.get_by_role('group', name='屏幕操作').get_by_role('button', name='删除', exact=True).click()
         page.get_by_role('button', name='导出报告', exact=True).click()
         expect(page.get_by_role('alert')).to_contain_text('磁盘暂不可写')
         expect(page).to_have_url(BASE + REPORT + 'edit')
@@ -476,10 +461,6 @@ def main():
         page.get_by_role('link', name='设置', exact=True).click()
         save = page.get_by_role('button', name='保存更改', exact=True)
         expect(save).to_be_disabled()
-        page.get_by_label('额外查找位置').fill('D:/QQ')
-        save.click()
-        expect(save).to_be_disabled()
-        assert qce_settings['searchRoots'] == ['D:/QQ']
         page.get_by_role('button', name='分析性能', exact=True).click()
         expect(page.get_by_label('计算进程上限')).to_have_value('2')
         page.get_by_label('计算进程上限').select_option('4')
@@ -504,7 +485,7 @@ def main():
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert not errors, errors
         browser.close()
-    print('Workspace browser checks passed: acquisition, history and new analyses, import/progress, review gate, templates, autosave/retry, privacy/export, settings, report resume')
+    print('Workspace browser checks passed: acquisition, history and new analyses, progress, review gate, templates, autosave/retry, privacy/export, settings, report resume')
 
 
 if __name__ == '__main__':

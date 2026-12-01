@@ -23,7 +23,7 @@ def source_ref(raw):
     return {"itemId": item_id, "outputId": output_id}
 
 def normalize_manifest(raw):
-    if not isinstance(raw, dict) or set(raw) - {"id", "name", "version", "description", "tagline", "author", "default", "theme", "entry", "page", "assets", "rasterAvatars", "posterScopes", "reviewExpressions", "aiStyle", "modules", "slotModules", "groups", "defaultPlan", "personalPlan", "motions", "defaultMotion", "aiSlots"}:
+    if not isinstance(raw, dict) or set(raw) - {"id", "name", "version", "description", "tagline", "author", "default", "theme", "entry", "page", "assets", "sharedAssets", "rasterAvatars", "posterScopes", "reviewExpressions", "aiStyle", "modules", "slotModules", "groups", "defaultPlan", "personalPlan", "motions", "defaultMotion", "aiSlots"}:
         raise LayoutError("模板清单包含无效字段")
     if "reviewExpressions" in raw and not isinstance(raw["reviewExpressions"], bool):
         raise LayoutError("reviewExpressions 必须为布尔值")
@@ -45,6 +45,9 @@ def normalize_manifest(raw):
         for asset in assets
     ):
         raise LayoutError("assets 必须列出包内资源路径")
+    shared = raw.get('sharedAssets', [])
+    if not isinstance(shared, list) or any(not isinstance(path, str) or not path.strip() for path in shared):
+        raise LayoutError('sharedAssets 必须列出共享资源路径')
     manifest = deepcopy(raw)
     if "posterScopes" in manifest:
         plans = {"group": "defaultPlan", "person": "personalPlan"}
@@ -90,7 +93,7 @@ def normalize_manifest(raw):
     for slots in manifest.get("aiSlots", {}).values():
         validate_slots(slots)
     for module_id, module in manifest["modules"].items():
-        if not isinstance(module, dict) or set(module) - {"name", "label", "description", "scope", "review", "tier", "renderer", "inputs", "optionalInputs", "requiresAnyInput", "personalWhen", "accepts", "data", "dataControls", "editableInputRows", "options", "slots", "aiSlots"}:
+        if not isinstance(module, dict) or set(module) - {"name", "label", "description", "scope", "review", "tier", "renderer", "inputs", "optionalInputs", "requiresAnyInput", "personalWhen", "accepts", "data", "dataControls", "editableInputRows", "options", "slots", "aiSlots", "sharedAssets"}:
             raise LayoutError("模块定义包含无效字段")
         if module.get("scope", "group") not in ("group", "person"):
             raise LayoutError("模块 scope 必须是 group 或 person")
@@ -105,6 +108,27 @@ def normalize_manifest(raw):
         if not isinstance(selectors, list) or any(not isinstance(entry, str) for entry in selectors):
             raise LayoutError(f"{module_id}: accepts 必须列出兼容的数据源")
         validate_editor(module_id, module)
+        shared = module.get('sharedAssets', [])
+        if not isinstance(shared, list):
+            raise LayoutError('模块 sharedAssets 必须为数组')
+        for rule in shared:
+            fields = {'collection', 'source', 'input', 'field', 'idField', 'limit', 'limitOption', 'enabledOption', 'personalChoices'}
+            if (not isinstance(rule, dict) or set(rule) - fields
+                    or not isinstance(rule.get('collection'), str)
+                    or not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,31}', rule['collection'])):
+                raise LayoutError('模块 sharedAssets 需要有效的共享集合')
+            if 'source' in rule:
+                source_ref(rule['source'])
+            if 'input' in rule and rule['input'] not in module.get('inputs', {}):
+                raise LayoutError('模块 sharedAssets 引用了未声明的输入')
+            if 'limit' in rule and (type(rule['limit']) is not int or rule['limit'] < 1):
+                raise LayoutError('模块 sharedAssets.limit 必须为正整数')
+            if any(rule.get(option) not in module.get('options', {}) for option in ('limitOption', 'enabledOption') if option in rule):
+                raise LayoutError('模块 sharedAssets 引用了未声明的选项')
+            if 'limitOption' in rule and 'limit' not in rule:
+                raise LayoutError('模块 sharedAssets.limitOption 需要 limit')
+            if rule.get('personalChoices') and (module.get('scope') != 'person' or 'source' not in rule or 'limit' not in rule):
+                raise LayoutError('个人共享资源需要指定个人输出和数量')
         checks = module.get('personalWhen', [])
         if not isinstance(checks, list) or len(checks) > 12 or checks and module.get('scope') != 'person':
             raise LayoutError('personalWhen 仅用于个人模块，最多十二个条件')

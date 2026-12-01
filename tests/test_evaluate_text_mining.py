@@ -5,22 +5,13 @@ from tests._helpers import msg, text_element, user, write_export
 from tools.evaluate_text_mining import compare_measures, evaluate, review_diagnostics, review_selection
 
 
-def test_sparse_bundle_profile_observes_meme_only_reuse_without_word_mining(tmp_path):
+def test_sparse_capture_profile_observes_meme_only_reuse_without_word_mining(tmp_path):
     messages = [msg(msg_id=str(i), seq=i + 1, ts=1793080800000 + i * 3600000,
                     sender=user(str(10001 + i % 3), 'Synthetic member'),
                     elements=[text_element('synthetic topic')]) for i in range(6)]
-    original = write_export(tmp_path, messages)
-    header = json.loads(original.read_text(encoding='utf8'))
-    bundle = tmp_path / 'bundle'
-    bundle.mkdir()
-    chunk = bundle / 'messages.jsonl'
-    chunk.write_text('\n'.join(json.dumps(message) for message in header.pop('messages')), encoding='utf8')
-    header['chunked'] = {'format': 'jsonl', 'chunks': [
-        {'relativePath': chunk.name, 'count': len(messages), 'bytes': chunk.stat().st_size}]}
-    (bundle / 'manifest.json').write_text(json.dumps(header), encoding='utf8')
-    # Production imports must ignore unrelated files, even when not valid JSON.
-    (bundle / 'log.json').write_text('not a conversation', encoding='utf8')
-    result = evaluate(bundle, domain='meme')
+    from tests.fixture_messages import fixture_capture
+    capture = fixture_capture(tmp_path / 'napcat', write_export(tmp_path, messages), 'synthetic')
+    result = evaluate(capture, domain='meme')
     assert result['messages'] == 6
     assert result['duplicateMessageIds'] == 0
     assert result['domain'] == 'meme'

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.corpus.import_qce import import_qce
+from tests.fixture_messages import fixture_capture
 from app.ingest.identity import build_identity_index
 from app.ingest.models import NormalizedMessage
 from app.measure.artifacts import ArtifactStore, CURRENT_BUILD, close_readers
@@ -23,7 +23,7 @@ from tests.test_corpus_projections import plain
 
 @pytest.mark.parametrize('scoped', (False, True))
 def test_every_normalized_attribute_and_basic_dataset_matches_memory(tmp_path, monkeypatch, scoped):
-    export = import_qce(tmp_path / 'corpus', write_export(tmp_path, leaderboard_fixture()),
+    export = fixture_capture(tmp_path / 'corpus', write_export(tmp_path, leaderboard_fixture()),
                         'synthetic-compact-facts')
     source = export.messages
     if scoped:
@@ -87,7 +87,7 @@ def test_every_normalized_attribute_and_basic_dataset_matches_memory(tmp_path, m
 
 
 def test_projection_rejects_unknown_fields(tmp_path):
-    export = import_qce(tmp_path / 'corpus', write_export(tmp_path, leaderboard_fixture()),
+    export = fixture_capture(tmp_path / 'corpus', write_export(tmp_path, leaderboard_fixture()),
                         'synthetic-compact-facts')
     with pytest.raises(ValueError, match='Unknown normalized projection field'):
         next(export.messages.fact_rows(('untrusted_sql',)))

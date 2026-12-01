@@ -22,6 +22,8 @@ class EmoteDataset:
     names: object
     personal_names: object
     users: object
+    face_ids: object
+    personal_face_ids: object
     packages: object
     personal_packages: object
     varieties: object
@@ -38,6 +40,8 @@ class EmoteDataset:
         names = {kind: Counter() for kind in ("emoji", "face", "market")}
         personal = {kind: defaultdict(Counter) for kind in names}
         users = {kind: defaultdict(set) for kind in names}
+        face_ids = defaultdict(Counter)
+        personal_face_ids = defaultdict(lambda: defaultdict(Counter))
         packages, personal_packages, varieties = Counter(), defaultdict(Counter), defaultdict(set)
         kinds, personal_kinds = Counter(), defaultdict(Counter)
         axes = ("hour", "week", "month", "day", "heat")
@@ -77,6 +81,12 @@ class EmoteDataset:
                         if pid:
                             personal[kind][pid][label] += 1
                             users[kind][label].add(pid)
+            for face in message.faces:
+                label = _bare(face.name)
+                if label and face.face_id and face.face_id.isascii() and face.face_id.isdecimal():
+                    face_ids[label][face.face_id] += 1
+                    if pid:
+                        personal_face_ids[pid][label][face.face_id] += 1
             for face in message.market_faces:
                 if face.package_id:
                     package = int(face.package_id)
@@ -119,6 +129,8 @@ class EmoteDataset:
                     names,
                     personal,
                     users,
+                    face_ids,
+                    personal_face_ids,
                     packages,
                     personal_packages,
                     varieties,

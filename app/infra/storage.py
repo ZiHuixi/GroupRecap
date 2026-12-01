@@ -22,7 +22,6 @@ STORAGE_LABELS = {
     'assets': '报告素材',
     'plans': '报告版式',
     'exports': '报告导出文件',
-    'uploads': '导入文件',
     'text-reviews': '文本审核记录',
     'media': '素材配置与记录',
     'napcatRuntime': 'NapCat 运行环境',

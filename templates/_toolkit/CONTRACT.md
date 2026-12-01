@@ -6,7 +6,7 @@
 
 ## 清单与入口
 
-`manifest.json` 的字段为 `id / name / version / description / tagline / author / default / theme / page / entry / assets / modules / slotModules / groups / defaultPlan / personalPlan / motions / defaultMotion / aiSlots / aiStyle / rasterAvatars / posterScopes`。模块可声明命名 AI 文案槽位与主题语气，见 [AI.md](AI.md)。`page` 为正数 `{width,height}`，通常 390×844。entry 为 `{document,styles:[...],scripts:[...]}`，都使用主题内相对路径。
+`manifest.json` 的字段为 `id / name / version / description / tagline / author / default / theme / page / entry / assets / sharedAssets / modules / slotModules / groups / defaultPlan / personalPlan / motions / defaultMotion / aiSlots / aiStyle / rasterAvatars / posterScopes`。模块可声明命名 AI 文案槽位与主题语气，见 [AI.md](AI.md)。`page` 为正数 `{width,height}`，通常 390×844。entry 为 `{document,styles:[...],scripts:[...]}`，都使用主题内相对路径。
 
 `version` 记录模板自身的版本，例如 `1.0.0`。内置模板随应用包交付。没有声明版本的旧模板仍可加载。
 
@@ -30,6 +30,15 @@
 ```
 
 需要基础原语时在 stage 前加 `_shared/primitives.js`，需要交互图表时加 `_shared/echarts.js`。共享脚本按入口出现顺序内联。资源用 `assets:[{path:"assets/example.svg"}]` 声明并在 HTML/CSS 用相对路径引用；入口及资源不能逃出主题目录。禁止导出时残留外部脚本、样式和未声明的图片依赖；用户选择接口头像时，允许平台提供的 QQ 头像图片地址。字体采用系统字体或声明的本地资源。
+
+### 跨主题资源
+
+公共素材统一放在 `templates/_shared/assets/`。主题清单顶层的 `sharedAssets` 列出始终需要的文件，例如 `['brand/mark.svg']`。在入口引入 `../_shared/assets.js` 后，用 `REPORT_SHARED_ASSETS.url('brand/mark.svg')` 取得交付地址。需要按版式选取的素材应在模块规则声明。
+
+模块的 `sharedAssets` 每条规则指定 `collection`，其 `index.json` 将编号映射到可选的 `label` 和素材变体。`source` 约束主绑定，`input` 指向模块的固定输入别名。`idField` 用编号选取，`field` 用行字段选取，默认字段为 `label`。`limit` 指定最多取多少行，`limitOption` 从模块选项读取实际数量，`enabledOption` 在对应选项为 `false` 时跳过该规则。个人模块可声明 `personalChoices: true`，从 `source` 对应的个人投影选择可见成员的 `top` 条目。这里的筛选和数量要与渲染器一致。
+
+图片集合可以提供 `still` 和 `motion`。例如 `REPORT_SHARED_ASSETS.image('qq-faces', row.faceId || row.label)` 会按读者的减少动态效果偏好选择变体。缺图时返回空字符串，主题可显示原名称。单文件 HTML 内联选中的资源，站点 ZIP 将它们按内容去重写入 `assets/`。主题预览使用本地资源 URL。
+
 
 交付层在模板渲染前准备 `window.__REPORT_ASSETS__`（包内路径到资源 URL）。大型字体等同时被 CSS 和脚本引用时，共享该表中的单份资源，并同步安装样式；轻量预览复用资源 URL 前缀。作者仍使用普通相对路径声明 CSS 和资源，不需要自行加载字体、解压或内联。单文件与站点导出维持同一运行时资源表；站点打包进一步把相同二进制内容保存为同一个文件。
 

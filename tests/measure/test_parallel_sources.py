@@ -5,7 +5,7 @@ import os
 import pytest
 
 from app.api.analysis import _corpus_session
-from app.corpus.import_qce import import_qce
+from tests.fixture_messages import fixture_capture
 from app.measure.parallel_sources import prebuild
 from app.measure.artifacts import close_readers
 from tests._helpers import write_export, leaderboard_fixture
@@ -14,7 +14,7 @@ from tests._helpers import write_export, leaderboard_fixture
 def _session(tmp_path):
     tmp_path.mkdir(parents=True, exist_ok=True)
     path = write_export(tmp_path, leaderboard_fixture())
-    export = import_qce(tmp_path/'napcat', path, 'dag-parity')
+    export = fixture_capture(tmp_path/'napcat', path, 'dag-parity')
     return _corpus_session(tmp_path/'napcat', export.meta.raw['dataset'], {})
 
 

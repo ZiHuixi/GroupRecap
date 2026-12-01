@@ -509,8 +509,8 @@ _SCHEMAS.update(
         ),
         "emoji.mood/main": OutputSchema(obj(x=TEXT), facts=obj(note=TEXT)),
         "emoji.mood/personal": OutputSchema(obj(cat=TEXT, total=INTEGER), facts=EMPTY),
-        "face.top/main": OutputSchema(obj(label=TEXT, users=INTEGER)),
-        "face.top/personal": OutputSchema(obj(label=TEXT, distinct=INTEGER), facts=EMPTY),
+        "face.top/main": OutputSchema(obj(label=TEXT, users=INTEGER, faceId=TEXT)),
+        "face.top/personal": OutputSchema(obj(label=TEXT, distinct=INTEGER, faceId=TEXT), facts=EMPTY),
         "media.cards/main": OutputSchema(obj(label=TEXT)),
         "media.cards/personal": OutputSchema(obj(app=TEXT, total=INTEGER), facts=EMPTY),
         "media.links/main": OutputSchema(obj(label=TEXT)),
@@ -777,8 +777,8 @@ HOUR_DETAILS = dict(images=INTEGER, expressions=INTEGER, people=INTEGER, members
 _extend_schema("time.hour/main", extra=HOUR_DETAILS)
 _extend_schema("time.hour/personal", extra=dict(hours=seq(obj(**HOUR_DETAILS), 24)))
 _extend_schema("meme.hot/personal", extra=dict(top=seq(obj(text=TEXT, count=INTEGER))))
-for _output in ("emoji.top/personal", "face.top/personal"):
-    _extend_schema(_output, extra=dict(top=seq(obj(label=TEXT, count=INTEGER))))
+_extend_schema("emoji.top/personal", extra=dict(top=seq(obj(label=TEXT, count=INTEGER))))
+_extend_schema("face.top/personal", extra=dict(top=seq(obj(label=TEXT, count=INTEGER, faceId=TEXT))))
 _extend_schema("rec.longest/personal", extra=dict(text=TEXT, truncated=BOOLEAN))
 _SCHEMAS["life.newcomers/main"] = OutputSchema(obj(events=INTEGER, activePeople=INTEGER,
     silentPeople=INTEGER, messages=INTEGER, activeShare=NUMBER, knownPeople=INTEGER,

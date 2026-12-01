@@ -21,7 +21,7 @@ from ..napcat.locking import Lease
 from ..napcat.runtime import atomic_json
 
 _LOG = get('analysis')
-_OPERATIONS = {'import': '文件导入与分析', 'native': '聊天记录分析', 'reanalyze': '重新分析'}
+_OPERATIONS = {'native': '聊天记录分析', 'reanalyze': '重新分析'}
 
 
 def _worker(descriptor,events,cancel,gate):
@@ -57,8 +57,7 @@ def _execute_worker(descriptor,events,cancel):
                 events.put(dict(kind=kind,**details),timeout=.2)
             except queue.Full:
                 pass
-        loading = '正在读取导入的聊天记录' if descriptor['operation'] == 'import' else '正在读取保存的聊天记录'
-        notify('progress',stage='load',message=loading,progress=.01)
+        notify('progress',stage='load',message='正在读取已获取的聊天记录',progress=.01)
         def trim(reference):
             from ..corpus.store import corpus_path
             from ..measure.artifacts import trim_cache
@@ -68,25 +67,6 @@ def _execute_worker(descriptor,events,cancel):
         previous = None
         if descriptor['operation'] == 'native':
             session = _corpus_session(paths.root / 'napcat',descriptor['dataset'],descriptor['settings'])
-        elif descriptor['operation'] == 'import':
-            from ..corpus.import_qce import import_qce
-            export = import_qce(paths.root/'napcat',paths.uploads/(descriptor['analysisId']+'.json'),
-                descriptor['inputFingerprint'],should_stop=cancel.is_set)
-            descriptor['dataset'] = export.meta.raw['dataset']
-            # Persist the location before pinning. If either step is interrupted,
-            # recovery can release this owner; GC holds the worker lease.
-            from ..corpus.store import Corpus
-            request_path = paths.root/'jobs'/(descriptor['analysisId']+'.request.json')
-            with request.app.state.analysis_input_lock:
-                current = json.loads(request_path.read_text(encoding='utf-8'))
-                if current.get('cleanupPending'):
-                    descriptor['cleanupPending'] = True
-                atomic_json(request_path,descriptor)
-                with Corpus(export.messages.path) as corpus:
-                    corpus.pin(descriptor['analysisId'],export.messages.dataset)
-            trim(descriptor['dataset'])
-            (paths.uploads/(descriptor['analysisId']+'.json')).unlink(missing_ok=True)
-            session = _corpus_session(paths.root/'napcat',descriptor['dataset'],descriptor['settings'])
         else:
             previous = analysis_store.read(paths.analyses,descriptor['previousId'])
             previous = _operational_snapshot(request,previous)
@@ -275,7 +255,7 @@ class AnalysisSupervisor:
                 if job is None or job.done:
                     continue
                 descriptor = json.loads(path.read_text(encoding='utf-8'))
-                source = {'native':'history','import':'import','reanalyze':'reanalyze'}[descriptor['operation']]
+                source = {'native':'history','reanalyze':'reanalyze'}[descriptor['operation']]
                 active.append(dict(job.snapshot(),source=source,task=descriptor.get('historyTaskId'),parent=descriptor.get('previousId')))
             except FileNotFoundError:
                 continue
@@ -349,8 +329,6 @@ class AnalysisSupervisor:
         if not self.database.analysis_input_references(upload_id):
             from . import asset_store
             asset_store.delete_input(self.paths.assets,upload_id)
-            (self.paths.uploads/(upload_id+'.json')).unlink(missing_ok=True)
-            (self.paths.uploads/(upload_id+'-avatars.zip')).unlink(missing_ok=True)
 
     def submit(self,descriptor):
         with self.input_lock:

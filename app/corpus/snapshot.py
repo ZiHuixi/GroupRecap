@@ -367,7 +367,7 @@ class MessageSequence(Sequence):
         from ..ingest.models import SenderRef, SHANGHAI_OFFSET_SECONDS
         table = 'scoped_messages' if self.scope_column == 'scope_id' else 'dataset_messages'
         offset = SHANGHAI_OFFSET_SECONDS * 1000
-        adjusted = f"(COALESCE(json_extract(v.detail,'$._timestamp_ms'),m.ts*1000)+{offset})"
+        adjusted = f"(m.ts*1000+{offset})"
         # SQLite divides negative integers toward zero; local_day floors them.
         day = f'({adjusted}/86400000-({adjusted}%86400000<0))'
         self._check_selection()
@@ -557,7 +557,7 @@ class MessageSequence(Sequence):
                     (self.dataset.dataset_id,)).lastrowid
             table = 'scoped_messages' if self.scope_column == 'scope_id' else 'dataset_messages'
             original = 'd.source_ordinal' if self.scope_column == 'scope_id' else 'd.ordinal'
-            stamp = "COALESCE(json_extract(v.detail,'$._timestamp_ms'),m.ts*1000)"
+            stamp = "m.ts*1000"
             where, arguments = [f'd.{self.scope_column}=?'], [self.scope_id]
             if start_ms:
                 where.append(stamp + '>=?')
@@ -605,11 +605,7 @@ class MessageSequence(Sequence):
                 rows = store.db.execute(SELECT_MEDIA + ' ORDER BY d.ordinal ASC LIMIT ?',args).fetchall()
                 tail = store.db.execute(SELECT_MEDIA + ' ORDER BY d.ordinal DESC LIMIT ?',args).fetchall()
                 rows = list({(row['id'],row['native']):row for row in [*rows,*reversed(tail)]}.values())
-                if kind == 'qce-image':
-                    result[key] = [dict(messageId=row['id'],seq=str(row['seq']),peerUid=store.meta['group'],chatType=2,
-                        **json.loads(row['native'])) for row in rows]
-                else:
-                    result[key] = [(row['id'],json.loads(row['native'])) for row in rows]
+                result[key] = [(row['id'], json.loads(row['native'])) for row in rows]
         return result
 
     def media_candidates(self, limit, should_stop):
@@ -708,15 +704,8 @@ class IdPositions:
         self.messages = messages
         self.first = first
         self.db = sqlite3.connect(messages.path.resolve().as_uri()+'?mode=ro',uri=True)
-        self.imported = self.db.execute("SELECT 1 FROM corpus_meta WHERE key='qce_header'").fetchone() is not None
     def get(self,message_id,default=None):
         source = 'scoped_messages' if self.messages.scope_column == 'scope_id' else 'dataset_messages'
-        if self.imported:
-            row = self.db.execute(f'''SELECT d.ordinal FROM message_versions v
-                JOIN {source} d ON d.mvid=v.mvid
-                WHERE json_extract(v.detail,'$._message_id')=? AND d.{self.messages.scope_column}=?
-                ORDER BY d.ordinal {"ASC" if self.first else "DESC"} LIMIT 1''',(message_id,self.messages.scope_id)).fetchone()
-            return row[0] if row else default
         row = self.db.execute(f'''SELECT d.ordinal FROM messages m
             CROSS JOIN message_versions v INDEXED BY message_version_ids ON v.mid=m.mid
             CROSS JOIN {source} d ON d.mvid=v.mvid WHERE m.id=? AND d.{self.messages.scope_column}=?''',
@@ -740,7 +729,7 @@ class CorpusExport:
 
 
 def open_export(root, reference):
-    from ..ingest.qce import ChatInfo, ExportMeta
+    from ..ingest.models import ChatInfo, ExportMeta
     path = corpus_path(root,reference['corpusId'])
     with Corpus(path, readonly=True) as store:
         dataset = store.dataset(reference['datasetId'])
@@ -748,18 +737,6 @@ def open_export(root, reference):
             raise ValueError('数据集引用不匹配')
         row = store.db.execute('SELECT name,diagnostics FROM datasets WHERE dataset_id=?', (dataset.dataset_id,)).fetchone()
         meta = dict(source='corpus', account=store.meta['account'], dataset=reference,diagnostics=json.loads(row['diagnostics']))
-        header = json.loads(store.meta.get('qce_header','{}'))
-        if header:
-            meta['importFormat'] = 'qce'
-            if (header.get('metadata') or {}).get('groupReportImport'):
-                meta['groupReportImport'] = header['metadata']['groupReportImport']
-        chat = header.get('chatInfo') or {}
-        original = header.get('metadata') or {}
-        options = header.get('exportOptions') or {}
-        statistics = header.get('statistics') or {}
-        return CorpusExport(ChatInfo(name=row['name'],group_id=store.meta['group'],raw=chat,
-            member_count=int(chat.get('memberCount') or len(statistics.get('senders') or ()))),
-            ExportMeta(exporter=str(original.get('exporter') or original.get('name') or original.get('app') or 'GroupRecap / NapCat'),
-                exported_at=str(original.get('exportedAt') or original.get('exportTime') or original.get('time') or ''),
-                qce_version=str(original.get('version') or options.get('version') or options.get('qceVersion') or ''),raw=meta),
-            statistics,MessageSequence(path,dataset),str(path),path.stat().st_size)
+        return CorpusExport(ChatInfo(name=row['name'], group_id=store.meta['group']),
+                            ExportMeta(exporter='GroupRecap / NapCat', raw=meta),
+                            {}, MessageSequence(path, dataset), str(path), path.stat().st_size)

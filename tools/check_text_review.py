@@ -11,6 +11,8 @@ sys.path.insert(0,str(ROOT))
 import uvicorn
 from playwright.sync_api import sync_playwright,expect
 from app.server import create_app
+from fastapi.testclient import TestClient
+from tests.fixture_messages import analyze_fixture
 from tools.theme import browser_open
 
 
@@ -30,11 +32,10 @@ def main():
                 errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                 page.route('**/*qlogo.cn/**',lambda route:route.abort())
                 base = f'http://127.0.0.1:{port}'
-                uploaded = page.request.post(base + '/api/analysis/sync', multipart={
-                    'file': {'name': source.name, 'mimeType': 'application/json', 'buffer': source.read_bytes()},
-                }, timeout=120_000)
-                assert uploaded.ok, uploaded.text()
-                ident = uploaded.json()['analysisId']
+                response = analyze_fixture(TestClient(app), source.read_bytes())
+                assert response.is_success, response.text
+                snapshot = response.json()
+                ident = snapshot['analysisId']
                 audit = page.request.get(f'{base}/api/analysis/{ident}/text-review?domain=word&limit=1000')
                 assert audit.ok, audit.text()
                 joined = next(row['word'] for row in audit.json()['candidates']
@@ -55,7 +56,7 @@ def main():
                 editor=page.locator('#audit-rule-editor')
                 editor.get_by_role('button', name='加入本群词库').click()
                 expect(editor.get_by_role('status')).to_contain_text('已加入本群词库')
-                assert joined in app.state.db.words_of(uploaded.json()['group']['id'])
+                assert joined in app.state.db.words_of(snapshot['group']['id'])
                 def add_rule(kind, word, value=''):
                     page.get_by_label('搜索词语、表达或数字',exact=True).fill(word)
                     page.get_by_role('button',name='查原文',exact=True).click()

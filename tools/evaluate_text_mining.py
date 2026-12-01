@@ -29,9 +29,9 @@ from time import perf_counter
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app.ingest.bundle import export_source
 from app.ingest.identity import build_identity_index
-from app.ingest.qce import load_export
+from tools.native_dataset import load_capture
+from app.declare.analysis import fingerprint
 from app.measure.analysis import AnalysisSession
 
 ITEMS = ('word.cloud', 'word.pairs', 'word.abbrev', 'word.kaomoji',
@@ -84,7 +84,7 @@ def environment():
             return b''
 
     versions = {}
-    for name in ('grouprecap', 'jieba-fast', 'jieba', 'orjson', 'ijson'):
+    for name in ('grouprecap', 'jieba-fast', 'jieba', 'orjson'):
         try:
             versions[name] = metadata.version(name)
         except metadata.PackageNotFoundError:
@@ -245,19 +245,15 @@ def review_selection(measures, *, limit=8):
             'expressionFamilies': family_rows}
 
 
-def evaluate(path, domain='all', settings=None):
+def evaluate(export, domain='all', settings=None):
     started = perf_counter()
     env = environment()
-    # Hash the canonical conversation for files AND bundles. Cache/log sidecars
-    # are excluded by the same production reader used to load the export.
     ingest_started = perf_counter()
-    with export_source(path) as source:
-        fingerprint = file_digest(source)
-        export = load_export(str(source))
+    dataset_fingerprint = fingerprint(export.meta.raw['dataset'])
     identity = build_identity_index(export.messages)
     load_seconds = perf_counter() - ingest_started
     items = [item for item in ITEMS if domain == 'all' or item.startswith(domain + '.')]
-    session = AnalysisSession(export, identity, fingerprint, input_settings=settings)
+    session = AnalysisSession(export, identity, dataset_fingerprint, input_settings=settings)
     cache = CacheProbe()
     session.preprocessing.graph.cache = cache
     calls, seconds, diagnostics = Counter(), Counter(), {}
@@ -292,7 +288,7 @@ def evaluate(path, domain='all', settings=None):
     ids = [message.message_id for message in export.messages if message.message_id]
     summary = {'schemaVersion': 1, 'createdAt': datetime.now(timezone.utc).isoformat(),
                'environment': env, 'domain': domain, 'items': items,
-               'fingerprint': fingerprint, 'sourceBytes': export.source_bytes,
+               'fingerprint': dataset_fingerprint, 'sourceBytes': export.source_bytes,
                'messages': len(export.messages), 'kept': result['group']['analyzedMessages'],
                'textMessages': sum(bool(message.text) for message in export.messages),
                'uniqueSenders': len(identity.senders), 'range': result['group']['range'],
@@ -310,7 +306,7 @@ def evaluate(path, domain='all', settings=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('export', type=Path)
+    parser.add_argument('capture', type=Path, help='Completed NapCat task state.json')
     parser.add_argument('--domain', choices=('all', 'word', 'meme'), default='all')
     parser.add_argument('--settings', type=Path, help='Local input-settings JSON file')
     parser.add_argument('--before', type=Path, help='Compare candidate drift, not accuracy')
@@ -319,7 +315,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     settings = json.loads(args.settings.read_text(encoding='utf8')) if args.settings else None
-    result = evaluate(args.export, args.domain, settings)
+    result = evaluate(load_capture(args.capture), args.domain, settings)
     if args.before:
         result['comparison'] = compare_measures(json.loads(args.before.read_text(encoding='utf8')), result)
     args.output.parent.mkdir(parents=True, exist_ok=True)

@@ -53,7 +53,7 @@ def _dedupe(values: Iterable[str]) -> Tuple[str, ...]:
 
 
 def public_names(ref: SenderRef) -> Tuple[str, ...]:
-    """QCE name may be the exporter's private remark; never publish that alias."""
+    """Return display names with private account remarks excluded."""
     card, nick, name, remark = ((value or "").strip() for value in
                                 (ref.group_card, ref.nickname, ref.name, ref.remark))
     return _dedupe((card, nick, name if name != remark or name in (card, nick) else ""))

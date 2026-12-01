@@ -1,4 +1,4 @@
-"""Report demand manifests, local QCE linkage and explicit selective downloads."""
+"""Report demand manifests and explicit selective downloads."""
 
 import sqlite3
 import uuid
@@ -11,49 +11,9 @@ from .system import _require_local_origin
 from ..compose.expand import expand
 from ..infra import asset_store, plan_store
 from ..infra.jobs import start_task
-from ..media import plan, qce, store, discovery
+from ..media import plan, store
 
 router = APIRouter(prefix="/api")
-
-
-@router.get("/settings/qce")
-def get_settings(request: Request):
-    return store.connection(request.app.state.paths)
-
-
-@router.put("/settings/qce")
-def put_settings(request: Request, body: dict = Body(...)):
-    _require_local_origin(request)
-    try:
-        value = qce.settings(body)
-        plan_store.write(request.app.state.paths.root / "media", "qce", value)
-        return value
-    except ValueError as error:
-        raise HTTPException(400, str(error)) from None
-
-
-@router.post("/settings/qce/test")
-def test_connection(request: Request):
-    _require_local_origin(request)
-    bridge = qce.Bridge(store.connection(request.app.state.paths)["bridgeUrl"])
-    try:
-        return bridge.health()
-    except Exception:
-        return dict(
-            connected=False,
-            message="补图桥接未连通。请启动本机 QQ 和导出工具的 NapCat 桥接，并核对桥接端口",
-        )
-    finally:
-        bridge.close()
-
-
-@router.post("/settings/qce/discover")
-def discover(request: Request, body: dict = Body(...)):
-    _require_local_origin(request)
-    try:
-        return discovery.locate(qce.settings(body))
-    except ValueError as error:
-        raise HTTPException(400, str(error)) from None
 
 
 def layouts(request, analysis_id, body):
@@ -84,8 +44,6 @@ def render_bundle(request, snapshot, manifest, layout, *, preview=False, full_pl
 def manifest(request: Request, analysis_id: str, body: dict = Body(...)):
     snapshot, group, personal = layouts(request, analysis_id, body)
     result = store.selection(request.app.state.paths, snapshot, group, personal)
-    export = _source_export(request, snapshot)
-    result['acquisitionSource'] = 'qce' if export.meta.raw.get('importFormat') == 'qce' else 'napcat'
     active = active_job(request, analysis_id)
     result["activeJob"] = active.analysis_id if active else None
     return result
@@ -95,19 +53,17 @@ def _source_export(request, snapshot):
     from ..corpus.snapshot import open_export
     reference = _dataset_reference(request, snapshot)
     if not reference:
-        raise HTTPException(424, '缺少消息库引用，请重新获取或导入聊天记录')
+        raise HTTPException(424, '缺少消息库引用，请重新获取聊天记录')
     try:
         return open_export(request.app.state.paths.root / 'napcat', reference)
     except (OSError, ValueError, sqlite3.Error):
-        raise HTTPException(424, '无法打开消息库，请重新获取或导入聊天记录') from None
+        raise HTTPException(424, '无法打开消息库，请重新获取聊天记录') from None
 
 
 @router.get("/analysis/{analysis_id}/media/connection")
 def media_connection(request: Request, analysis_id: str):
     _require_local_origin(request)
     export = _source_export(request, _load(request, analysis_id))
-    if export.meta.raw.get('importFormat') == 'qce':
-        raise HTTPException(404, '此报告来自文件导入，请使用「导入记录补图」设置')
     status = request.app.state.napcat.status()
     if not status['connected']:
         if status['running']:

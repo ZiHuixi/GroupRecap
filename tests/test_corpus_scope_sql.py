@@ -14,9 +14,6 @@ def messages(tmp_path):
     with Corpus(corpus_path(tmp_path, corpus_id('123', '456')), account='123', group='456') as corpus:
         corpus.ingest([raw(index + 1) for index in range(900)])
         corpus.project()
-        # Imported timestamp overrides need not lie on a whole second.
-        corpus.db.execute("UPDATE message_versions SET detail=json_set(detail,'$._timestamp_ms',1700000000123+mid*1001) WHERE body_id IS NOT NULL")
-        corpus.db.commit()
         return MessageSequence(corpus.path, corpus.freeze(0, 2**53))
 
 
@@ -54,11 +51,11 @@ def test_generic_selection_writes_one_statement_per_batch_and_preserves_duplicat
     assert_no_unpublished_scope(messages)
 
 
-@pytest.mark.parametrize('start,end', ((0, 0), (0, 27), (20, 0), (20, 27), (27, 20)))
-def test_native_date_range_matches_inclusive_exact_milliseconds(messages, start, end):
+@pytest.mark.parametrize('start,end,offset', ((0, 0, 0), (0, 27, 0), (20, 0, 0), (20, 27, 0), (27, 20, 0), (20, 27, 123)))
+def test_native_date_range_matches_inclusive_exact_milliseconds(messages, start, end, offset):
     source = list(messages)
-    low = source[start].timestamp_ms if start else 0
-    high = source[end].timestamp_ms if end else 0
+    low = source[start].timestamp_ms + offset if start else 0
+    high = source[end].timestamp_ms - offset if end else 0
     selected = messages.select_range('range-' + str((start, end)), low, high)
     expected = [message for message in source if (not low or message.timestamp_ms >= low)
                 and (not high or message.timestamp_ms <= high)]

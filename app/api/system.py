@@ -17,6 +17,21 @@ from ..declare.registry import ITEMS_BY_ID, DOMAIN_NAMES
 router = APIRouter(prefix="/api")
 
 
+@router.get("/templates/shared-assets/{asset_path:path}")
+def shared_template_asset(asset_path: str):
+    templates = templates_module
+    from ..deliver.shared_assets import shared_asset_path
+
+    try:
+        path = shared_asset_path(templates.template_root(), asset_path)
+        if not path.is_file() or path.suffix.lower() not in {'.webp', '.png', '.jpg', '.gif', '.svg', '.woff2'}:
+            raise templates.TemplateError('unknown shared asset')
+    except templates.TemplateError:
+        raise HTTPException(404, '共享资源不存在') from None
+    return FileResponse(path, media_type=templates.asset_media_type(path),
+                        headers={"Cache-Control": "no-cache"})
+
+
 @router.get("/templates/{template_id}/assets/{asset_path:path}")
 async def theme_asset(request: Request, template_id: str, asset_path: str):
     """Serve declared local theme assets without bloating every editor preview."""

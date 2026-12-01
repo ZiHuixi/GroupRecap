@@ -7,7 +7,7 @@ import pytest
 
 from app.declare.sources import source_order
 from app.ingest.identity import build_identity_index
-from app.ingest.qce import load_export
+from tests.fixture_messages import load_export
 from app.measure.analysis import AnalysisSession
 from tests._helpers import TS_2026_10_27_0600Z, msg, text_element, user, write_export
 
@@ -135,10 +135,10 @@ def test_unclassified_settings_fail_closed_into_common_scope(export):
 
 def test_original_quality_cache_survives_a_different_report_range(export, tmp_path):
     from app.api.analysis import _corpus_session
-    from app.corpus.import_qce import import_qce
+    from tests.fixture_messages import fixture_capture
 
     root = tmp_path / 'corpus'
-    imported = import_qce(root, export.source_path, 'quality-scope-cache')
+    imported = fixture_capture(root, export.source_path, 'quality-scope-cache')
     reference = imported.meta.raw['dataset']
     items = ['group.volume', 'qa.missingField']
     initial = _corpus_session(root, reference, {})

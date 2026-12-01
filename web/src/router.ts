@@ -7,7 +7,6 @@ export const router = createRouter({
     { path: '/', name: 'reports', component: () => import('./views/Reports.vue'), meta: { title: '报告列表' } },
     { path: '/new', name: 'new', component: () => import('./views/Acquire.vue'), meta: { title: '获取聊天记录', source: true } },
     { path: '/history', name: 'history', component: () => import('./views/History.vue'), meta: { title: '聊天记录' } },
-    { path: '/new/import', name: 'import', component: () => import('./views/Upload.vue'), meta: { title: '导入文件', source: true } },
     { path: '/reports/:id/candidates', name: 'candidates', component: () => import('./views/TextAudit.vue'), props: true, meta: { title: '文字审核' } },
     { path: '/reports/:id/template', name: 'theme', component: () => import('./views/ChooseTemplate.vue'), props: true, meta: { title: '选模板', reviewed: true } },
     { path: '/reports/:id/edit', name: 'editor', component: () => import('./views/ReportEditor.vue'), props: true, meta: { title: '编辑报告', reviewed: true } },

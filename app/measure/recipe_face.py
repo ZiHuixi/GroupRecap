@@ -23,6 +23,11 @@ def _face_people(metric: Inventory) -> Dict[str, int]:
     return metric.users
 
 
+def _artwork(ids, label):
+    matches = ids.get(label)
+    return {'faceId': best_of(matches)[0]} if matches else {}
+
+
 def _by_key(metric: Inventory) -> Dict[str, Counter]:
     return metric.personal
 
@@ -33,7 +38,9 @@ def _own_top(metric: Inventory, key: str):
     if not counts:
         return None
     label, count = best_of(counts)
-    return (count, "/" + label, {"label": label, "distinct": len(counts), "top": ranked_emote_choices(counts)})
+    ids = metric.dataset.personal_face_ids.get(key, {})
+    top = [dict(choice, **_artwork(ids, choice['label'])) for choice in ranked_emote_choices(counts)]
+    return count, '/' + label, dict(label=label, distinct=len(counts), top=top, **_artwork(ids, label))
 
 
 def _count(metric, ctx: InsightContext, out) -> None:
@@ -58,7 +65,7 @@ def _top(metric, ctx: InsightContext, out) -> None:
     write_projection(ctx, out, lambda pid: _own_top(metric, pid), unit="次")
     counts, people = (_face_counts(metric), _face_people(metric))
     for label, count in counts.items():
-        out.group("main", label, v=count, x={"label": "/" + label, "users": people.get(label, 0)})
+        out.group("main", label, v=count, x={"label": "/" + label, "users": people.get(label, 0), **_artwork(metric.dataset.face_ids, label)})
     if counts:
         out.facts(
             "main",

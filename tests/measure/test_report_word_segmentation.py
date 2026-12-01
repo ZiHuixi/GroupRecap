@@ -1,9 +1,9 @@
 import pytest
 
 from app.api.analysis import _corpus_session
-from app.corpus.import_qce import import_qce
+from tests.fixture_messages import fixture_capture
 from app.ingest.identity import build_identity_index
-from app.ingest.qce import load_export
+from tests.fixture_messages import load_export
 from app.measure.analysis import AnalysisSession
 from app.view.text_review import candidates
 from tests._helpers import TS_2026_10_27_0600Z, msg, text_element, user, write_export
@@ -21,7 +21,7 @@ def test_report_word_counts_follow_audited_segmentation(tmp_path, storage):
                         sender=user('10001', '测试成员'), elements=[text_element(left + term + right)]))
     path = write_export(tmp_path, rows)
     if storage == 'corpus':
-        export = import_qce(tmp_path / 'napcat', path, 'final-report-words')
+        export = fixture_capture(tmp_path / 'napcat', path, 'final-report-words')
         open_session = lambda settings: _corpus_session(tmp_path / 'napcat', export.meta.raw['dataset'], settings)
     else:
         export = load_export(str(path))

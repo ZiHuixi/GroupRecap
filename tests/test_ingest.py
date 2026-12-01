@@ -26,7 +26,7 @@ from app.ingest.elements import summarize_elements
 from app.ingest.filters import FilterRules, apply_filters, detect_bots
 from app.ingest.identity import build_identity_index
 from app.ingest.models import MessageKind, hour_from_ms
-from app.ingest.qce import load_export, normalize_message
+from tests.fixture_messages import load_export, normalize_message
 from tests._helpers import (
     TS_2026_10_27_0600Z,
     at_element,
@@ -583,32 +583,6 @@ def test_load_export_reads_header_and_messages(tmp_path: Path) -> None:
     assert export.streamed is False
     assert len(export.messages) == 1
     assert export.messages[0].text == "你好"
-
-
-def test_load_export_streaming_matches_in_memory(tmp_path: Path) -> None:
-    """ijson 流式与 json.load 必须给出完全一致的结果。"""
-
-    messages = [
-        msg(
-            msg_id="m%d" % i,
-            seq=i,
-            ts=TS_2026_10_27_0600Z + i * 1000,
-            sender=user("1000%d" % (i % 3), "用户%d" % (i % 3)),
-            elements=[text_element("第 %d 条消息" % i), image_element()],
-        )
-        for i in range(50)
-    ]
-    path = write_export(tmp_path, messages)
-
-    memory = load_export(str(path))
-    streamed = load_export(str(path), force_stream=True)
-
-    assert streamed.streamed is True
-    assert streamed.chat_info == memory.chat_info
-    assert [m.text for m in streamed.messages] == [m.text for m in memory.messages]
-    assert [m.kind for m in streamed.messages] == [m.kind for m in memory.messages]
-    assert [m.hour for m in streamed.messages] == [m.hour for m in memory.messages]
-    assert len(streamed.messages) == 50
 
 
 def test_limit_truncates_messages(tmp_path: Path) -> None:
