@@ -1,6 +1,5 @@
 // templates: HTTP resource functions and their response readers.
 import type { LayoutInstance, LayoutResult, LayoutScene, MotionSpec, Plan, PlanOps, PrimCapability, ThemeCatalog, ThemeGroup, ThemeModule, ThemeOption, ThemeSlotModule } from '../types'
-import type { Privacy } from '../types/analysis'
 import { API_BASE, ApiError, asList, asMap, readError } from './http'
 
 /* ------------------------------------------------------- 模板与报告预览 */
@@ -229,32 +228,6 @@ export async function fetchTemplateDetail(id: string): Promise<TemplateDetail> {
     data.template && typeof data.template === 'object' ? data.template : data
   ) as Record<string, unknown>
   return { ...readFacade(row), catalog: readCatalog(row.catalog) }
-}
-
-export interface ReportPreviewUsage {
-  copy: boolean
-  media: number
-  mediaSelected: number
-}
-
-/** Render the share preview and read the usage counts for this version. */
-export async function renderReportHtml(id: string, template: string, plan: Plan, privacy?: Privacy, signal?: AbortSignal) {
-  let response: Response
-  try {
-    response = await fetch(`${API_BASE}/analysis/${encodeURIComponent(id)}/html`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
-      body: JSON.stringify({ template, plan, privacy }),
-    })
-  } catch {
-    throw new ApiError('连不上后端服务')
-  }
-  if (!response.ok) throw new ApiError(await readError(response), response.status)
-  const copy = response.headers.get('X-Report-Copy')
-  const media = response.headers.get('X-Report-Media')
-  const mediaSelected = response.headers.get('X-Report-Media-Selected')
-  const usage: ReportPreviewUsage | null = copy === null || media === null || mediaSelected === null
-    ? null : { copy: copy === '1', media: Number(media), mediaSelected: Number(mediaSelected) }
-  return { html: await response.text(), usage }
 }
 
 // The theme document includes the media selected by this plan.

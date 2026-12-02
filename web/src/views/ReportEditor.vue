@@ -55,9 +55,8 @@ function dismissPreparation() {
   preparationVisible.value = false
   try { sessionStorage.setItem(preparationKey.value, 'yes') } catch { /* The button still works within this view. */ }
 }
-function closePublish(work?: 'copy' | 'media') {
+function closePublish() {
   publishOpen.value = false
-  if (work) void showWorkspace(work)
 }
 function mediaUpdated() {
   clearPreviewDocuments()

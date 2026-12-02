@@ -2,7 +2,6 @@
 import { computed } from 'vue'
 import type { ExportJob } from '../api/export'
 import { duration } from '../lib/format'
-import { exportActive } from '../lib/export-jobs'
 import ExportBudgetUsage from './ExportBudgetUsage.vue'
 
 const props = defineProps<{ job: ExportJob }>()
@@ -26,19 +25,23 @@ const label = computed(() => {
       <small v-if="job.status === 'queued' && job.queuePosition" class="muted">排队第 {{ job.queuePosition }} 位</small>
       <small v-else-if="job.status === 'running'" class="muted num">{{ job.progress }}%</small>
     </div>
-    <progress v-if="exportActive(job)" :value="job.progress" max="100" aria-label="导出进度" />
+    <progress v-if="job.status === 'running'" :value="job.progress" max="100" aria-label="导出进度" />
     <small v-if="job.status === 'running' && !job.cancelRequested" class="muted">
       {{ job.etaSeconds === null ? '正在估算剩余时间…' : `预计还需 ${duration(job.etaSeconds)}` }}
     </small>
+    <p v-if="job.error" class="desk-alert failure-detail" role="alert">{{ job.error }}</p>
     <ExportBudgetUsage v-if="job.budget" :budget="job.budget" />
-    <p v-if="job.error" class="failure-detail" role="alert">{{ job.error }}</p>
   </div>
 </template>
 
 <style scoped>
-.job-progress { display: grid; gap: 5px; text-align: left; }
-.progress-label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-progress { width: 100%; height: 9px; accent-color: var(--accent); }
+.job-progress { display: grid; min-width: 0; gap: 6px; text-align: left; }
+.progress-label { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 8px; }
+progress { display: block; width: 100%; height: 8px; appearance: none; border: 0; border-radius: 999px; overflow: hidden; background: var(--bg-soft); accent-color: var(--accent); }
+progress::-webkit-progress-bar { background: var(--bg-soft); }
+progress::-webkit-progress-value { background: var(--accent); border-radius: 999px; }
+progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
+@media (forced-colors: active) { progress { appearance: auto; } }
 .failed { color: var(--danger); }
 .failure-detail { margin: 0; overflow-wrap: anywhere; }
 </style>
