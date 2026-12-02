@@ -214,7 +214,7 @@
   }
   function graph(parent,p,opt) {
     if(!p || !p.nodes || !p.nodes.length){empty(parent);return;}
-    var search=E('select','rc-select'),nodes=new Set(p.nodes.map(function(r){return r.id||r.key;}));search.setAttribute('aria-label','选择成员查看局部互动图');p.nodes.forEach(function(r){var o=E('option','',r.name || r.label);o.value=r.id || r.key;A(search,o);});var plot=E('div','rc-network-plot'),host=E('div','rc-network'),read=E('p','rc-note');A(plot,host);A(parent,search,plot,read);
+    var search=E('select','rc-select'),nodes=new Set(p.nodes.map(function(r){return r.id||r.key;}));search.setAttribute('aria-label','选择成员查看局部互动图');p.nodes.forEach(function(r){var o=E('option','',r.name || r.label);o.value=r.id || r.key;A(search,o);});if(nodes.has(p.focus))search.value=p.focus;var plot=E('div','rc-network-plot'),host=E('div','rc-network'),read=E('p','rc-note');A(plot,host);A(parent,search,plot,read);
     function subset(id){return U.limitItems(U.qualifiedItems(p.edges||[],opt.minimumValue).filter(function(e){return nodes.has(e.source)&&nodes.has(e.target)&&(e.source===id||e.target===id);}).sort(function(a,b){return b.value-a.value;}),opt.displayLimit);}
     function draw(){U.clear(host);var id=search.value,edges=subset(id).slice(0,12),ids=Array.from(new Set([id].concat(edges.map(function(e){return e.source===id?e.target:e.source;})))),ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 400 400');svg.setAttribute('preserveAspectRatio','none');svg.setAttribute('aria-hidden','true');
       var coords=new Map();ids.forEach(function(pid,i){var theta=((i-1)/Math.max(1,ids.length-1))*Math.PI*2-Math.PI/2;coords.set(pid,i===0?{x:200,y:200}:{x:200+Math.cos(theta)*145,y:200+Math.sin(theta)*145});});
@@ -375,8 +375,8 @@
     if(hasDedup)switchContent(parent,['全部消息','连续复读计一次'],paint);else paint(0,parent);
   }
   function repeatWall(parent,p,limit){
-    var wall=E('div','rc-repeat-wall');rows(p).slice(0,limit).forEach(function(r,i){var q=E('article','rc-repeat'),original=text(r.label || r.text || r.key),quote=E('blockquote','',original);quote.dataset.recapKey='word:'+original;
-      A(q,quote,E('p','rc-quote-meta',fmt(r.value)+' 条 · '+fmt(r.senders || (r.members || []).length)+' 人'));var faces=E('div','rc-repeat-people');(r.members || []).slice(0,i?4:8).forEach(function(pid){A(faces,avatar(pid));});A(q,faces);
+    var wall=E('div','rc-repeat-wall');rows(p).slice(0,limit).forEach(function(r,i){var q=E('article','rc-repeat'),original=text(r.label || r.text || r.key),quote=E('blockquote','',original),quoteArea=E('div','rc-repeat-text');quote.dataset.recapKey='word:'+original;
+      A(quoteArea,quote);A(q,quoteArea,E('p','rc-quote-meta',fmt(r.value)+' 条 · '+fmt(r.senders || (r.members || []).length)+' 人'));var faces=E('div','rc-repeat-people');(r.members || []).slice(0,i?4:8).forEach(function(pid){A(faces,avatar(pid));});A(q,faces);
       if(original.length>22){q.setAttribute('role','button');q.tabIndex=0;q.setAttribute('aria-label','展开复读原话');q.onclick=function(){var d=dialog('复读原话');A(d,E('blockquote','',original));d.showModal();};q.onkeydown=function(e){if(e.target===q && (e.key==='Enter'||e.key===' ')){e.preventDefault();q.onclick();}};}
       A(wall,q);});A(parent,wall);note(parent,'同一句话，最多凑了这些人。');
   }

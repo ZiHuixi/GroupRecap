@@ -33,4 +33,6 @@ def present(measure, output, roster=(), rule=None, ops=None):
         edges.append(row)
     payload = payload_base(output, ops, measure)
     payload.update(nodes=nodes, edges=edges)
+    if keys and output.format.get("focus") == "message_volume":
+        payload["focus"] = min(keys, key=lambda key: (-people.get(key, {}).get("messages", 0), key))
     return payload

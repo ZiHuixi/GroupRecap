@@ -90,7 +90,7 @@
     var nodes=p.nodes || [],edges=p.edges || [];if(!nodes.length)return false;
     var byId=new Map(nodes.map(function(n){return [n.key,n];})),neighbors=new Map(),weight=new Map();
     edges.forEach(function(e){if(!byId.has(e.source)||!byId.has(e.target))return;[e.source,e.target].forEach(function(key){if(!neighbors.has(key))neighbors.set(key,[]);neighbors.get(key).push(e);weight.set(key,(weight.get(key)||0)+Math.abs(e.value || 0));});});
-    var order=nodes.slice().sort(function(a,b){return (weight.get(b.key)||0)-(weight.get(a.key)||0);}),focus=order[0].key,mode=opt.layout || 'ego',ctl;
+    var order=nodes.slice().sort(function(a,b){return (weight.get(b.key)||0)-(weight.get(a.key)||0);}),focus=byId.has(p.focus)?p.focus:order[0].key,mode=opt.layout || 'ego',ctl;
     var search=E('input','network-search');search.type='search';search.placeholder='找一个成员，看看 TA 的关系';search.setAttribute('aria-label','查找关系成员');var matches=E('div','network-matches'),status=E('p','network-selection');A(parent,search,matches);
     function choose(key){focus=key;search.value=title(byId.get(key));U.clear(matches);ctl.set(option());}
     search.oninput=function(){U.clear(matches);var query=search.value.trim().toLocaleLowerCase();if(!query)return;order.filter(function(n){return title(n).toLocaleLowerCase().includes(query);}).slice(0,8).forEach(function(n){A(matches,button(title(n),function(){choose(n.key);}));});};
