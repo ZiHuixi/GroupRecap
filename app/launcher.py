@@ -203,7 +203,7 @@ def run(
     bind_port = port or _free_port()
     url = "http://%s:%d" % (host, bind_port)
     _start_warm_up(logger)
-    app = create_app()
+    app = create_app(auto_check_updates=True)
     config = uvicorn.Config(app, host=host, port=bind_port, log_level="warning", access_log=False)
     server = uvicorn.Server(config)
 

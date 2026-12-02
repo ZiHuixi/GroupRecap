@@ -11,6 +11,12 @@ export interface VersionInfo {
 export interface UpdateCheck {
   available: boolean
   latest: { version: string; url: string; prerelease: boolean } | null
+  templates: Record<string, { version: string; url: string }>
+  templateIndexAvailable: boolean
+  attemptedAt: number | null
+  checkedAt: number | null
+  error: string
+  checking: boolean
 }
 
 export async function fetchVersionInfo(): Promise<VersionInfo> {
@@ -18,6 +24,8 @@ export async function fetchVersionInfo(): Promise<VersionInfo> {
   for (const template of info.templates) requireTemplateVersion(template.id, template.version)
   return info
 }
+
+export const fetchUpdateStatus = () => requestJSON<UpdateCheck>('/settings/update-status', { cache: 'no-store' })
 
 export const checkForUpdate = () => requestJSON<UpdateCheck>('/settings/check-update', { method: 'POST' })
 

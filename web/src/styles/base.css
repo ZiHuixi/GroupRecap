@@ -99,6 +99,7 @@ a:hover { text-decoration: underline; }
 .rail-group { display: grid; justify-items: center; gap: 6px; padding: 12px 0; }
 .rail-steps { border-top: 1px solid #ffffff21; }
 .rail-system { margin-top: auto; border-top: 1px solid #ffffff21; }
+.rail-update-dot { position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: #a6b0ff; }
 .rail-item { width: 42px; height: 42px; border: 0; border-radius: var(--radius-sm); color: inherit; background: transparent; position: relative; display: grid; place-items: center; }
 .rail-item:hover, .rail-item:focus-visible { color: var(--panel); background: #ffffff14; }
 .rail-item:is(.router-link-exact-active, .rail-current) { color: var(--panel); background: #ffffff1e; }

@@ -2,7 +2,6 @@
   "id": "standard",
   "version": "1.0.0",
   "updatedAt": "2026-12-02",
-  "releaseNotes": "完善短屏翻阅和个人页布局，优化群聊图片的预览与导出。",
   "name": "群聊 Recap",
   "description": "简约的群聊回顾：多人叙事、头像地图与三屏数据总览。",
   "default": true,

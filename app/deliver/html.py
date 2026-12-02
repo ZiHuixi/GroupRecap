@@ -362,7 +362,6 @@ def _facade(base: Path, manifest: Mapping[str, Any]) -> Dict[str, Any]:
         "description": str(manifest.get("description") or ""),
         "author": manifest.get("author", {}).get("name", PROJECT_NAME),
         "updatedAt": manifest.get("updatedAt", ""),
-        "releaseNotes": manifest.get("releaseNotes", ""),
         "coverage": gallery_coverage(manifest),
         "scenes": count_scenes(manifest),
         "personalScenes": count_scenes(manifest, "personalPlan"),

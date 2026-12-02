@@ -45,13 +45,14 @@ from .infra import db as db_module
 from .infra import log as log_module
 from .infra import paths as paths_module
 from .infra.jobs import JobRegistry
+from .infra.updates import UpdateStatus
 from .deliver.export_jobs import ExportJobs
 from .infra.analysis_worker import AnalysisSupervisor
 from .infra.input_lock import InputLock
 from .view.text_review_context import ReviewSourceCache
 
 
-def create_app(data_dir: Optional[str] = None) -> FastAPI:
+def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = False) -> FastAPI:
     """构造应用。测试里可以传 data_dir 把数据写进临时目录。"""
 
     #: 显式传了就用它；没传就沿用进程级单例 —— main.py 的 --data-dir 已经在启动时
@@ -61,6 +62,7 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
     log_module.setup(data_paths.logs)
     database = db_module.init(data_paths.db)
     database.initialize()
+    update_status = UpdateStatus(database)
 
     runtime = Runtime(data_paths)
     history_tasks = Tasks(runtime)
@@ -77,9 +79,12 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
                 runtime.error = napcat_error_message(error)
         # Preparing bundled files must not launch QQ. Only /api/napcat/start
         # starts the managed runtime after the user clicks Start connection.
+        if auto_check_updates:
+            update_status.schedule()
         try:
             yield
         finally:
+            update_status.close()
             await run_in_threadpool(export_jobs.close)
             await run_in_threadpool(app.state.analysis_supervisor.close)
             await run_in_threadpool(ai_copy_jobs.close)
@@ -91,6 +96,7 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
     #: 本 app 自己的数据目录与数据库；接口层优先用它（见 api/system.py 的 _paths）
     app.state.paths = data_paths
     app.state.db = database
+    app.state.update_status = update_status
     app.state.ai_copy_jobs = ai_copy_jobs
     app.state.export_jobs = export_jobs
     app.state.analysis_jobs = JobRegistry()

@@ -5,6 +5,7 @@ import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { fetchPlanTemplate, saveAnalysisPlan } from '../api/plans'
 import { fetchTemplates, type TemplateInfo } from '../api/templates'
 import { emptyPlan } from '../lib/plan'
+import { updateStatus } from '../lib/updates'
 
 const { id } = defineProps<{ id: string }>()
 const router = useRouter()
@@ -34,6 +35,8 @@ const template = computed(() => templates.value.find(row => row.id === selected.
 const missingTheme = computed(() => !loadingTemplates.value && !listError.value && !loadingPlan.value
   && currentTheme.value && !templates.value.some(row => row.id === currentTheme.value))
 const canContinue = computed(() => !!template.value && !loadingPlan.value && !planError.value && !saving.value)
+const templateUpdates = computed(() => updateStatus.value?.templates ?? {})
+const hasTemplateUpdates = computed(() => templates.value.some(item => templateUpdates.value[item.id]))
 
 async function loadTemplates() {
   loadingTemplates.value = true
@@ -92,6 +95,7 @@ onMounted(() => {
   <section class="desk-page template-page">
     <header class="desk-heading">
       <div class="desk-title"><span class="desk-glyph"><WorkspaceIcon name="theme" :size="22" /></span><h1>选模板</h1></div>
+      <RouterLink v-if="hasTemplateUpdates" class="btn btn-sm" :to="{ name: 'settings', query: { section: 'about' } }">查看可用更新</RouterLink>
     </header>
     <div v-if="missingTheme" class="desk-alert row" role="status">
       原模板「{{ currentTheme }}」当前不可用，可恢复后重新读取，或选择其他模板。
@@ -117,10 +121,6 @@ onMounted(() => {
               <img v-if="item.previewUrl && !failedImages.includes(item.id)" :src="item.previewUrl" alt="" :loading="index < 2 ? 'eager' : 'lazy'" decoding="async" @error="failedImages.push(item.id)" />
               <span v-else class="template-no-cover"><WorkspaceIcon name="theme" :size="28" />暂无预览图</span>
             </span>
-            <span v-if="item.releaseNotes" class="template-release">
-              <strong>本次更新</strong>
-              <span>{{ item.releaseNotes }}</span>
-            </span>
           </span>
           <span class="template-indicator" aria-hidden="true"></span>
           <span class="template-details">
@@ -128,6 +128,7 @@ onMounted(() => {
               <strong class="template-name">{{ item.name }}</strong>
               <span v-if="item.id === currentTheme" class="pill pill-accent">当前使用</span>
               <span v-else-if="item.id === fallback" class="pill">默认</span>
+              <span v-if="templateUpdates[item.id]" class="pill pill-accent template-update">有更新 · {{ templateUpdates[item.id]?.version }}</span>
             </span>
             <span class="template-meta">
               <span><span class="muted">作者</span><strong>{{ item.author }}</strong></span>
@@ -194,8 +195,7 @@ onMounted(() => {
   width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit;
 }
 .template-preview { min-width: 0; display: grid; align-content: start; gap: 12px; }
-.template-release { display: grid; gap: 4px; padding: 2px 2px 4px; color: var(--muted); font-size: var(--text-xs); line-height: 1.55; overflow-wrap: anywhere; }
-.template-release strong { color: var(--fg); }
+.template-update { font-weight: 650; }
 .template-cover {
   position: relative; display: grid; place-items: center; overflow: hidden;
   width: 100%; aspect-ratio: 390 / 844; border-radius: 10px;

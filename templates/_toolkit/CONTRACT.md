@@ -12,7 +12,7 @@
 
 草稿验收和发布要求明确声明 `posterScopes`。该字段是一个数组，元素为实际具有默认版式的 `group` 或 `person`，没有海报时使用空数组。选人流程、海报规格和验收标记见 [群员选择与 PNG 海报](READER-UI.md)。
 
-可选的 `updatedAt` 使用 `YYYY-MM-DD`，`releaseNotes` 填写 1–500 字的本次更新说明。应用在模板选择页展示这两个字段。
+可选的 `updatedAt` 使用 `YYYY-MM-DD`，用于选模板页显示所安装版本的日期。`releaseNotes` 是兼容字段，可填写 1–500 字。用户可从更新提示前往发行页查看新版改动。
 
 模板作者可在清单写 `"author": {"name": "公开署名", "url": "https://example.com"}`，其中 `url` 可省略。不填写 `author` 时显示项目署名。交付层提供 `data.attribution`，其中 `project` 含 `name / url`，`template` 为模板名称，`author` 为可选的公开署名。页面和海报的呈现方式见 [项目与主题署名](READER-UI.md#项目与主题署名)。
 

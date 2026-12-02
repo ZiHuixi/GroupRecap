@@ -434,7 +434,7 @@ FACADE_FIELDS = {
     "accent",
     "accent2",
     "hasPreview", "version", "description", "personalScenes", "contentExamples", "posterScopes",
-    "author", "updatedAt", "releaseNotes", "coverage",
+    "author", "updatedAt", "coverage",
 }
 
 
@@ -444,7 +444,7 @@ def test_list_templates_gives_the_facade_fields(theme_root: Path) -> None:
     assert set(rows[0]) == FACADE_FIELDS
     assert rows[0]["hasPreview"] is False
     assert rows[0]["author"] == "GroupRecap"
-    assert not rows[0]["updatedAt"] and not rows[0]["releaseNotes"]
+    assert not rows[0]["updatedAt"]
 
 
 def test_cached_catalogue_reflects_changes_to_the_template_package(theme_root: Path) -> None:
@@ -477,7 +477,7 @@ def test_bundled_template_serves_static_preview() -> None:
         emoji = next(row for row in templates if row['id'] == 'emoji-pop')
         assert standard['contentExamples'][:2] == ['开场与表达', '名字与习惯']
         assert emoji['contentExamples'][:2] == ['消息概览', '发言排行']
-        assert all(row['updatedAt'] and row['releaseNotes'] for row in (standard, emoji))
+        assert all(row['updatedAt'] for row in (standard, emoji))
         assert standard['coverage']['covered'] == standard['coverage']['total']
         assert standard['coverage']['extra'] > 0
         assert 0 < emoji['coverage']['covered'] < emoji['coverage']['total']
@@ -500,7 +500,7 @@ def test_template_gallery_uses_declared_author_and_update(theme_root: Path) -> N
     manifest.update(author={"name": "Example author"}, updatedAt="2026-12-02", releaseNotes="Updates")
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     row = list_templates(theme_root)[0]
-    assert (row["author"], row["updatedAt"], row["releaseNotes"]) == ("Example author", "2026-12-02", "Updates")
+    assert (row["author"], row["updatedAt"]) == ("Example author", "2026-12-02")
     manifest["updatedAt"] = "2026-02-30"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     assert list_templates(theme_root) == []

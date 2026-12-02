@@ -20,7 +20,6 @@ export interface TemplateInfo {
   description?: string
   author: string
   updatedAt?: string
-  releaseNotes?: string
   coverage?: { total: number; covered: number; extra: number | null }
   /** 默认版式一共几屏（只看结构，不看数据） */
   scenes?: number
@@ -71,7 +70,6 @@ function readFacade(x: Record<string, unknown>): TemplateInfo {
     description: String(x.description ?? ''),
     author: String(x.author ?? 'GroupRecap'),
     updatedAt: String(x.updatedAt ?? ''),
-    releaseNotes: String(x.releaseNotes ?? ''),
     coverage: coverage.total > 0 ? { total: coverage.total, covered: coverage.covered, extra: coverage.extra ?? null } : undefined,
     scenes: Number(x.scenes) || 0,
     personalScenes: Number(x.personalScenes) || 0,
