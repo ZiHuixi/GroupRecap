@@ -1,8 +1,12 @@
 {
   "id": "emoji-pop",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "updatedAt": "2026-12-02",
   "name": "表情现场",
+  "author": {
+    "name": "GroupRecap",
+    "url": "https://github.com/ZiHuixi/GroupRecap"
+  },
   "rasterAvatars": [{"scope": "person"}],
   "description": "群聊与个人回顾，用立体 Emoji、海报、对话和图表讲述群聊故事。",
   "default": false,

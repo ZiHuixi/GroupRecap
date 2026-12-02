@@ -19,6 +19,7 @@ export interface TemplateInfo {
   tagline?: string
   description?: string
   author: string
+  authorUrl?: string
   updatedAt?: string
   coverage?: { total: number; covered: number; extra: number | null }
   /** 默认版式一共几屏（只看结构，不看数据） */
@@ -69,6 +70,7 @@ function readFacade(x: Record<string, unknown>): TemplateInfo {
     tagline: String(x.tagline ?? ''),
     description: String(x.description ?? ''),
     author: String(x.author ?? 'GroupRecap'),
+    authorUrl: typeof x.authorUrl === 'string' ? x.authorUrl : undefined,
     updatedAt: String(x.updatedAt ?? ''),
     coverage: coverage.total > 0 ? { total: coverage.total, covered: coverage.covered, extra: coverage.extra ?? null } : undefined,
     scenes: Number(x.scenes) || 0,

@@ -353,14 +353,14 @@ def _facade(base: Path, manifest: Mapping[str, Any]) -> Dict[str, Any]:
     slot_modules = slot_modules if isinstance(slot_modules, Mapping) else {}
     groups = manifest.get("groups")
     groups = groups if isinstance(groups, Mapping) else {}
+    author = manifest.get("author", {})
     row: Dict[str, Any] = {
         "id": base.name,
         "name": str(manifest.get("name") or base.name),
-        #: 是不是默认主题。前端拿它把「内置」那一个标出来，缺省 False。
         "default": bool(manifest.get("default")),
         "tagline": str(manifest.get("tagline") or ""),
         "description": str(manifest.get("description") or ""),
-        "author": manifest.get("author", {}).get("name", PROJECT_NAME),
+        "author": author.get("name", PROJECT_NAME),
         "updatedAt": manifest.get("updatedAt", ""),
         "coverage": gallery_coverage(manifest),
         "scenes": count_scenes(manifest),
@@ -371,6 +371,8 @@ def _facade(base: Path, manifest: Mapping[str, Any]) -> Dict[str, Any]:
         "slotModules": len(slot_modules),
         "groups": len(groups),
     }
+    if "url" in author:
+        row["authorUrl"] = author["url"]
     row["version"] = manifest["version"]
     row.update(_theme_colors(manifest))
     return row
