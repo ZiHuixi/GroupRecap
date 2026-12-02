@@ -14,10 +14,10 @@ import json
 import re
 import zipfile
 
-from .export_limits import DEFAULT_LIMITS, MB
+from .export_limits import DEFAULT_LIMITS, MIB
 
-FILE_LIMIT = DEFAULT_LIMITS["fileLimitMb"] * MB
-TOTAL_LIMIT = DEFAULT_LIMITS["totalLimitMb"] * MB
+FILE_LIMIT = DEFAULT_LIMITS["fileLimitMb"] * MIB
+TOTAL_LIMIT = DEFAULT_LIMITS["totalLimitMb"] * MIB
 CHUNK_BYTES = 2_000_000
 
 _MEDIA = re.compile(r"data:([\w.+-]+/[\w.+-]+);base64,([A-Za-z0-9+/=]+)")
@@ -51,12 +51,12 @@ def budget(files, *, file_limit=FILE_LIMIT, total_limit=TOTAL_LIMIT):
     sizes = {name: len(content) for name, content in files.items()}
     total = sum(sizes.values())
     largest = max(sizes, key=sizes.get)
-    oversized = [name for name, size in sizes.items() if size > file_limit]
-    if oversized or total > total_limit:
+    oversized = [name for name, size in sizes.items() if size >= file_limit]
+    if oversized or total >= total_limit:
         top = sorted(sizes.items(), key=lambda row: row[1], reverse=True)[:3]
-        detail = "、".join(f"{name} {size / 1_000_000:.2f} MB" for name, size in top)
-        raise ValueError(f"静态站点超出导出大小限制：单文件上限 {file_limit / 1_000_000:g} MB，"
-                         f"总大小上限 {total_limit / 1_000_000:g} MB；实际合计 {total / 1_000_000:.2f} MB。"
+        detail = "、".join(f"{name} {size / MIB:.2f} MiB" for name, size in top)
+        raise ValueError(f"静态站点达到或超出导出大小限制：单文件上限 {file_limit / MIB:g} MiB，"
+                         f"总大小上限 {total_limit / MIB:g} MiB；实际合计 {total / MIB:.2f} MiB。"
                          f"最大资源：{detail}。请缩小报告范围、减少素材，或在设置中调整导出大小限制。")
     return {"deployedBytes": total, "fileCount": len(files), "largestFile": largest,
             "largestFileBytes": sizes[largest], "fileLimit": file_limit, "totalLimit": total_limit}
@@ -100,7 +100,7 @@ def build_site(document, *, file_limit=FILE_LIMIT, total_limit=TOTAL_LIMIT):
     files["上传说明.txt"] = ("将本压缩包完整解压，将文件夹内所有文件及 assets 子目录一起上传到花生壳 Drop。\n"
                            "入口为 index.html，保留相对目录结构；不要只上传 index.html，也不要把压缩包作为网页入口。\n"
                            "本地可双击 index.html 阅读，无需启动本项目服务。浏览器需支持 DecompressionStream(gzip)。\n"
-                           f"报告按单文件 {file_limit:,} 字节、全站 {total_limit:,} 字节校验。\n"
+                           f"报告的单文件须小于 {file_limit:,} 字节，全站须小于 {total_limit:,} 字节。\n"
                            "报告内容可离线阅读；选择接口头像时，头像需要联网请求 QQ 接口，地址包含 QQ 号。\n").encode("utf-8")
     return files, budget(files, file_limit=file_limit, total_limit=total_limit)
 
