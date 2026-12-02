@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { revealExport } from '../api/export'
 import { bytes, dateTime } from '../lib/format'
+import ExportBudgetUsage from './ExportBudgetUsage.vue'
 import type { AnalysisExport } from '../types/analysis'
 
 defineProps<{ items: AnalysisExport[]; showReport?: boolean }>()
@@ -30,7 +31,10 @@ async function reveal(item: AnalysisExport) {
         </td>
         <td class="num">
           <span class="size-label">ZIP {{ bytes(item.bytes) }}</span>
-          <small v-if="item.site" class="muted size-label">解压后 {{ bytes(item.site.deployedBytes) }} · {{ item.site.fileCount }} 个文件</small>
+          <details v-if="item.site" class="budget-details">
+            <summary class="muted size-label">解压后 {{ bytes(item.site.deployedBytes) }} · {{ item.site.fileCount }} 个文件</summary>
+            <ExportBudgetUsage :budget="item.site" :zip-bytes="item.bytes" />
+          </details>
         </td>
         <td class="num date">{{ dateTime(item.createdAt) }}</td>
         <td><span v-if="item.exists === false" class="muted">文件已移除</span><button v-else class="btn btn-sm" :aria-label="`显示文件 ${item.name}`" :disabled="!!revealing" @click="reveal(item)">在文件夹中显示</button></td>
@@ -45,4 +49,5 @@ async function reveal(item: AnalysisExport) {
 .export-path, .export-report, .size-label { display: block; margin-top: 3px; }
 .export-report { font-size: var(--text-sm); }
 .size-label, .date { white-space: nowrap; }
+.budget-details summary { display: list-item; cursor: pointer; }
 </style>

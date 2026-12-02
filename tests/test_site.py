@@ -89,3 +89,113 @@ def test_share_head_escapes_titles_and_omits_hidden_group_avatar(monkeypatch):
         if field == 'group_name':
             assert '朋友' not in hidden
     assert requests == ['1234567']
+
+
+def _media_uri(mime, data):
+    return f'data:{mime};base64,' + base64.b64encode(data).decode('ascii')
+
+
+def test_site_actively_folds_resources_to_fit_default_count(tmp_path):
+    import re
+    from io import BytesIO
+
+    images = [f'image-{i}'.encode() for i in range(2010)]
+    direct = _media_uri('image/png', images[0])
+    sources = [_media_uri('image/png', image) for image in images]
+    document = ('<html><head><link rel="icon" href="' + direct + '"></head><body><script>window.images='
+                + json.dumps(sources) + ';</script></body></html>')
+    data, info = site_archive(document)
+    assert (data, info) == site_archive(document)
+    assert info['fileCount'] == 1999
+    assert info['optimization']['before']['fileCount'] == 2014
+    assert info['optimization']['mergedAssets'] == 16
+    assert info['optimization']['compressedImages'] == 0
+    assert info['zipBytes'] == len(data)
+    with zipfile.ZipFile(BytesIO(data)) as bundle:
+        names = bundle.namelist()
+        assert len(names) == 1999
+        remaining = {bundle.read(name) for name in names if name.startswith('assets/')}
+        packed = b''.join(bundle.read(name) for name in names if name.startswith('media-'))
+        merged = {base64.b64decode(encoded) for encoded in re.findall(rb',"([a-zA-Z0-9+/=]+)"\);', packed)}
+        assert images[0] in remaining and images[0] not in merged
+        assert set(images) == remaining | merged
+        assert not remaining & merged
+        assert sum(row.file_size for row in bundle.infolist()) == info['deployedBytes']
+    target = tmp_path / 'report.zip'
+    target.write_bytes(data)
+    assert site_scripts(target).count('./assets/') == len(images)
+
+
+def test_bundles_respect_single_file_threshold_and_optimization_can_be_cancelled():
+    from io import BytesIO
+    from app.deliver.export_jobs import ExportCancelled
+
+    sources = [_media_uri('image/png', bytes([i]) * 1200) for i in range(15)]
+    document = '<body><script>window.images=' + json.dumps(sources) + ';</script></body>'
+    archive, info = site_archive(document, file_limit=5100, file_count_limit=12)
+    with zipfile.ZipFile(BytesIO(archive)) as bundle:
+        packs = [row for row in bundle.infolist() if row.filename.startswith('media-')]
+        assert len(packs) > 1 and all(row.file_size < 5100 for row in packs)
+        assert info['fileCount'] < 12
+
+    def cancel(stage, progress):
+        if stage == 'optimize':
+            raise ExportCancelled
+
+    with pytest.raises(ExportCancelled):
+        site_archive(document, file_count_limit=12, update=cancel)
+
+
+@pytest.mark.parametrize(('cap', 'metric'), [('file_limit', 'largestFileBytes'),
+                                             ('total_limit', 'deployedBytes'), ('zip_limit', 'zipBytes')])
+def test_site_compresses_images_only_when_needed_to_pass_measured_budgets(cap, metric):
+    from io import BytesIO
+    from random import Random
+    from PIL import Image
+    from app.deliver.site import SiteBudgetError
+
+    size = (192, 128)
+    image = Image.frombytes('RGBA', size, Random(87).randbytes(size[0] * size[1] * 4))
+    original = BytesIO()
+    image.save(original, format='PNG')
+    document = '<body><script>window.image="' + _media_uri('image/png', original.getvalue()) + '";</script></body>'
+    _, baseline = site_archive(document)
+    assert 'optimization' not in baseline
+    limit = baseline[metric] - (128 if cap == "total_limit" else 0)
+    with pytest.raises(SiteBudgetError) as rejected:
+        site_archive(document, compress_images=False, **{cap: limit})
+    assert rejected.value.info[metric] >= limit
+    data, info = site_archive(document, **{cap: limit})
+    assert info[metric] < limit
+    assert info['optimization']['compressedImages'] == 1
+    with zipfile.ZipFile(BytesIO(data)) as bundle:
+        assets = [name for name in bundle.namelist() if name.startswith('assets/')]
+        assert len(assets) == 1 and assets[0].endswith('.webp')
+        with Image.open(BytesIO(bundle.read(assets[0]))) as deployed:
+            assert deployed.size == image.size
+            assert deployed.getchannel('A').tobytes() == image.getchannel('A').tobytes()
+
+
+def test_site_compresses_animated_images_without_dropping_frames():
+    from io import BytesIO
+    from random import Random
+    from PIL import Image, ImageSequence
+
+    size = (192, 128)
+    rng = Random(248)
+    frames = [Image.frombytes('RGB', size, rng.randbytes(size[0] * size[1] * 3)) for _ in range(3)]
+    original = BytesIO()
+    durations = [70, 120, 190]
+    frames[0].save(original, format='GIF', save_all=True, append_images=frames[1:], duration=durations, loop=0)
+    document = '<body><script>window.image="' + _media_uri('image/gif', original.getvalue()) + '";</script></body>'
+    data, info = site_archive(document, file_limit=len(original.getvalue()))
+    assert info['optimization']['compressedImages'] == 1
+    with zipfile.ZipFile(BytesIO(data)) as bundle:
+        name = next(name for name in bundle.namelist() if name.startswith('assets/'))
+        with Image.open(BytesIO(bundle.read(name))) as deployed:
+            assert deployed.n_frames == 3 and deployed.info['loop'] == 0
+            actual = []
+            for frame in ImageSequence.Iterator(deployed):
+                frame.load()
+                actual.append(frame.info['duration'])
+            assert actual == durations

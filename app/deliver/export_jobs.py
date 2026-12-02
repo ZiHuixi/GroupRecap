@@ -17,9 +17,10 @@ class ExportCancelled(Exception):
 
 
 class ExportFailure(Exception):
-    def __init__(self, status: int, message: str):
+    def __init__(self, status: int, message: str, *, budget=None):
         super().__init__(message)
         self.status = status
+        self.budget = budget
 
 
 @dataclass
@@ -32,6 +33,7 @@ class ExportJob:
     stage: str = "queued"
     progress: int = 0
     error: str | None = None
+    budget: dict | None = None
     cancel_requested: bool = False
     started: float = 0
     observed: float = 0
@@ -51,7 +53,7 @@ class ExportJob:
         return {"id": self.id, "analysisId": self.analysis_id, "name": self.name,
                 "createdAt": self.created_at, "status": self.status, "stage": self.stage,
                 "progress": self.progress, "etaSeconds": eta, "queuePosition": position,
-                "error": self.error, "cancelRequested": self.cancel_requested, "canCancel": self.can_cancel}
+                "error": self.error, "budget": self.budget, "cancelRequested": self.cancel_requested, "canCancel": self.can_cancel}
 
 
 class ExportJobs:
@@ -142,6 +144,7 @@ class ExportJobs:
             raise
         except ExportFailure as error:
             with self._lock:
+                job.budget = error.budget
                 self._finish(job, "failed", str(error))
             get("exports").warning("报告导出 %s · 未完成 · %s", job.id[-8:], error)
             raise
@@ -152,6 +155,7 @@ class ExportJobs:
             raise
         with self._lock:
             job.progress = 100
+            job.budget = record.get("site")
             self._finish(job, "done")
         return record
 

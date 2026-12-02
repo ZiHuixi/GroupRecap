@@ -1,6 +1,6 @@
 // export: HTTP resource functions and their response readers.
 import { API_BASE, ApiError, readError, requestJSON } from './http'
-import type { AnalysisExport, Privacy } from '../types/analysis'
+import type { AnalysisExport, Privacy, SiteBudget } from '../types/analysis'
 import type { Plan } from '../types'
 
 export interface ExportJob {
@@ -9,16 +9,17 @@ export interface ExportJob {
   name: string
   createdAt: string
   status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
-  stage: 'queued' | 'prepare' | 'assets' | 'render' | 'package' | 'compress' | 'saving'
+  stage: 'queued' | 'prepare' | 'assets' | 'render' | 'package' | 'compress' | 'optimize' | 'saving'
   progress: number
   etaSeconds: number | null
   queuePosition: number | null
   error: string | null
+  budget?: SiteBudget | null
   cancelRequested: boolean
   canCancel: boolean
 }
 
-export function queueAnalysisExport(id: string, options: { template?: string; plan?: Plan; name?: string; privacy?: Privacy } = {}): Promise<ExportJob> {
+export function queueAnalysisExport(id: string, options: { template?: string; plan?: Plan; name?: string; privacy?: Privacy; compressImages?: boolean } = {}): Promise<ExportJob> {
   return requestJSON('/analysis/' + encodeURIComponent(id) + '/exports/jobs', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(options)
   })

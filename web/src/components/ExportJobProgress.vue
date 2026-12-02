@@ -3,11 +3,12 @@ import { computed } from 'vue'
 import type { ExportJob } from '../api/export'
 import { duration } from '../lib/format'
 import { exportActive } from '../lib/export-jobs'
+import ExportBudgetUsage from './ExportBudgetUsage.vue'
 
 const props = defineProps<{ job: ExportJob }>()
 const stages: Record<ExportJob['stage'], string> = {
   queued: '等待导出', prepare: '准备报告', assets: '加载素材', render: '渲染报告',
-  package: '整理站点文件', compress: '压缩站点', saving: '保存 ZIP',
+  package: '整理站点文件', compress: '打包并测量 ZIP', optimize: '优化资源并复核上限', saving: '保存 ZIP',
 }
 const label = computed(() => {
   const job = props.job
@@ -29,6 +30,7 @@ const label = computed(() => {
     <small v-if="job.status === 'running' && !job.cancelRequested" class="muted">
       {{ job.etaSeconds === null ? '正在估算剩余时间…' : `预计还需 ${duration(job.etaSeconds)}` }}
     </small>
+    <ExportBudgetUsage v-if="job.budget" :budget="job.budget" />
     <p v-if="job.error" class="failure-detail" role="alert">{{ job.error }}</p>
   </div>
 </template>

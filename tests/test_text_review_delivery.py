@@ -29,6 +29,7 @@ def test_editor_and_exports_require_review_before_any_artifact_is_written(tmp_pa
         confirm_text_review(client, snapshot["analysisId"])
         assert client.get(base + "/editor").status_code == 200
         assert client.post(base + "/exports", json={"format": "html"}).status_code == 400
+        assert client.post(base + "/exports/jobs", json={"compressImages": "false"}).status_code == 400
         assert client.post(base + "/exports/png").status_code == 404
         assert client.get(base + "/html").status_code in (404, 405)
         assert client.get(base + "/members").status_code == 404
@@ -63,6 +64,7 @@ def test_editor_and_exports_require_review_before_any_artifact_is_written(tmp_pa
         rejected = client.post(base + "/exports", json={})
         assert rejected.status_code == 400 and "单文件上限 1 MiB" in rejected.json()["detail"]
         assert len(client.get(base + "/exports").json()["exports"]) == 1
+        assert len(list(app.state.paths.exports.iterdir())) == 1
 
 
 def test_export_queue_progress_cancellation_and_persistent_history(tmp_path, monkeypatch):
@@ -129,8 +131,11 @@ def test_export_queue_progress_cancellation_and_persistent_history(tmp_path, mon
         finally:
             continue_assets.set()
             continue_render.set()
-        assert wait_job(client, first_id, "done")["progress"] == 100
-        assert "单文件上限 1 MiB" in wait_job(client, third_id, "failed")["error"]
+        completed = wait_job(client, first_id, "done")
+        assert completed["progress"] == 100 and completed["budget"]["zipBytes"] > 0
+        failed = wait_job(client, third_id, "failed")
+        assert "单文件上限 1 MiB" in failed["error"]
+        assert failed["budget"]["largestFileBytes"] == failed["budget"]["fileLimit"] == 1_048_576
         render_entered.clear()
         continue_render.clear()
         try:

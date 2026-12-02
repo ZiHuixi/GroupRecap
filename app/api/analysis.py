@@ -44,7 +44,7 @@ from ..compose.manifest import LayoutError
 from ..deliver import html as template_files
 from ..deliver.analysis import render_analysis
 from ..deliver.raster_avatars import AvatarCache
-from ..deliver.site import site_archive
+from ..deliver.site import SiteBudgetError, site_archive
 from ..declare.avatars import remote_avatar
 from ..deliver.exports import safe_name, write_export
 from ..deliver.export_jobs import ExportCancelled, ExportFailure
@@ -716,7 +716,7 @@ def get_asset(request: Request, analysis_id: str, resource_id: str):
                     headers={"Cache-Control": "private, max-age=86400"})
 
 
-def _run_export(request, analysis_id, export_id, name, report_name, template, plan, privacy, limits, advance):
+def _run_export(request, analysis_id, export_id, name, report_name, template, plan, privacy, limits, compress_images, advance):
     from .media import render_bundle
     from ..infra.log import get
 
@@ -734,13 +734,15 @@ def _run_export(request, analysis_id, export_id, name, report_name, template, pl
         data, size_info = site_archive(document, file_limit=limits["fileLimitMb"] * MIB,
                                        total_limit=limits["totalLimitMb"] * MIB,
                                        file_count_limit=limits["fileCountLimit"],
-                                       progress=lambda completed, total: advance("compress", 72 + 23 * completed // total))
-        size_info["zipLimit"] = limits["zipLimitMb"] * MIB
+                                       zip_limit=limits["zipLimitMb"] * MIB, compress_images=compress_images,
+                                       update=advance)
         content_hash = "sha256:" + hashlib.sha256(data).hexdigest()
         render_signature = fingerprint({"analysis": fingerprint(snapshot), "manifest": manifest,
                                         "layout": layout, "contentHash": content_hash})
         advance("saving", 97)
         target = write_export(request.app.state.paths.exports, export_id, name, data, max_bytes=size_info["zipLimit"])
+    except SiteBudgetError as error:
+        raise ExportFailure(400, str(error), budget=error.info) from None
     except (ValueError, template_files.TemplateError, LayoutError) as error:
         raise ExportFailure(400, str(error)) from None
     except HTTPException as error:
@@ -765,8 +767,11 @@ def _submit_export(request, analysis_id, body):
     state = request.app.state
     with state.analysis_input_lock:
         _require_text_review(request, analysis_id)
-        if set(body) - {"template", "plan", "name", "privacy"}:
+        if set(body) - {"template", "plan", "name", "privacy", "compressImages"}:
             raise HTTPException(400, "导出包含未知选项")
+        compress_images = body.get("compressImages", True)
+        if type(compress_images) is not bool:
+            raise HTTPException(400, "是否允许压缩图片必须是布尔值")
         privacy = body.get("privacy")
         if privacy is None:
             privacy = export_privacy(request, analysis_id)
@@ -778,7 +783,7 @@ def _submit_export(request, analysis_id, body):
         export_id = _identity()
         try:
             return state.export_jobs.submit(export_id, analysis_id, report_name, lambda advance: _run_export(
-                request, analysis_id, export_id, name, report_name, body.get("template"), plan, privacy, limits, advance))
+                request, analysis_id, export_id, name, report_name, body.get("template"), plan, privacy, limits, compress_images, advance))
         except ExportFailure as error:
             raise HTTPException(error.status, str(error)) from None
 

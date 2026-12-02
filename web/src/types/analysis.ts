@@ -111,13 +111,29 @@ export interface AnalysisParameters {
   redactedParams: { itemId: string; key: string }[]
   filters: ParameterSpec[]
 }
+export interface SiteBudget {
+  deployedBytes: number
+  fileCount: number
+  largestFile?: string
+  largestFileBytes: number
+  fileLimit: number
+  totalLimit: number
+  fileCountLimit?: number
+  zipLimit?: number
+  zipBytes?: number
+  optimization?: {
+    before: { fileCount: number; deployedBytes: number; largestFileBytes: number; zipBytes?: number }
+    mergedAssets: number
+    compressedImages: number
+  }
+}
 export interface AnalysisExport {
   exportId: string
   analysisId: string
   reportName?: string
   template: string
   format: 'site'
-  site?: { deployedBytes: number; fileCount: number; fileCountLimit?: number; largestFileBytes: number; fileLimit: number; totalLimit: number; zipLimit?: number }
+  site?: SiteBudget
   path: string
   name: string
   bytes: number
