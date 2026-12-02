@@ -195,22 +195,35 @@ def writing_budget(slot):
             'suggestedMax': aim_high, 'targetChars': target, 'hardMaxChars': high}
 
 
+def _chat_completion(messages, *, api_key, base_url, model, timeout, connection_test=False):
+    try:
+        from openai import OpenAI
+        client = OpenAI(api_key=api_key, base_url=base_url or DEFAULT_BASE_URL, timeout=timeout, max_retries=0)
+        return client.chat.completions.create(model=model or DEFAULT_MODEL, messages=messages)
+    except Exception as error:
+        from .ai_errors import provider_error
+        raise provider_error(error, api_key=api_key, timeout=timeout, connection_test=connection_test) from None
+
+
+def check_connection(*, api_key, base_url, model):
+    response = _chat_completion([{"role": "user", "content": "Reply with OK only."}],
+                                api_key=api_key, base_url=base_url, model=model,
+                                timeout=30.0, connection_test=True)
+    try:
+        content = response.choices[0].message.content
+    except (AttributeError, IndexError, KeyError, TypeError):
+        raise ValueError("测试连接失败：接口没有返回可读取的 Chat Completions 响应，请检查兼容接口地址。") from None
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("测试连接失败：接口已响应，但模型没有返回文本，请检查所选模型。")
+
+
 def compose_module_copies(tasks, *, api_key, base_url="", model="", timeout=90.0, usage_callback=None):
     if not api_key:
         raise ValueError("没有 API Key")
     validate_config(base_url, model)
     if not tasks or len(tasks) > MAX_BATCH_SLOTS:
         raise ValueError("每批最多生成 %d 个文案槽位" % MAX_BATCH_SLOTS)
-    try:
-        from openai import OpenAI
-        client = OpenAI(api_key=api_key, base_url=base_url or DEFAULT_BASE_URL, timeout=timeout, max_retries=0)
-        response = client.chat.completions.create(
-            model=model or DEFAULT_MODEL,
-            messages=request_messages(tasks),
-        )
-    except Exception as error:
-        from .ai_errors import provider_error
-        raise provider_error(error, api_key=api_key, timeout=timeout) from None
+    response = _chat_completion(request_messages(tasks), api_key=api_key, base_url=base_url, model=model, timeout=timeout)
     # Usage is captured before parsing: an invalid completion can still be billed.
     if usage_callback:
         usage_callback(response)

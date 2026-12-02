@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { aiProfileLabel, newAiProfile, settings, saveLocalSettings, type Settings } from '../store'
 import { fetchStorage } from '../api/settings'
+import { testAiConnection } from '../api/ai'
 import { fetchAnalyses, fetchAnalysisStorage } from '../api/analysis'
 import { fetchHistory, fetchHistoryStorage, historyDate } from '../api/napcat'
 import TaskStorage from '../components/TaskStorage.vue'
@@ -25,6 +26,23 @@ const reveal = ref(false)
 const editedProfileId = ref(draft.value.defaultAiProfileId)
 const editedProfile = computed(() => draft.value.aiProfiles.find(profile => profile.id === editedProfileId.value))
 watch(editedProfileId, () => { reveal.value = false })
+
+const connectionTest = shallowRef<{ state: 'pending' | 'success' } | { state: 'error'; message: string }>()
+watch([editedProfileId, () => editedProfile.value?.aiBaseUrl, () => editedProfile.value?.aiModel,
+  () => editedProfile.value?.apiKey], () => { connectionTest.value = undefined }, { flush: 'sync' })
+
+async function testConnection() {
+  const profile = editedProfile.value
+  if (!profile?.apiKey.trim() || connectionTest.value?.state === 'pending') return
+  const pending = { state: 'pending' } as const
+  connectionTest.value = pending
+  try {
+    await testAiConnection(profile)
+    if (connectionTest.value === pending) connectionTest.value = { state: 'success' }
+  } catch (error) {
+    if (connectionTest.value === pending) connectionTest.value = { state: 'error', message: (error as Error).message }
+  }
+}
 
 function addProfile() {
   const profile = newAiProfile(crypto.randomUUID())
@@ -157,6 +175,7 @@ async function save() {
                 <div class="field">
                   <label for="ai-base-url">OpenAI 兼容接口地址</label>
                   <input id="ai-base-url" v-model.trim="editedProfile.aiBaseUrl" class="input" maxlength="500" placeholder="https://api.openai.com/v1（留空使用此地址）" />
+                  <p class="tiny muted ai-endpoint-help">Gemini 官方兼容地址为 <code>https://generativelanguage.googleapis.com/v1beta/openai/</code>。使用中转站时，填写它提供的 Base URL。</p>
                 </div>
                 <div class="field">
                   <label for="ai-model">模型名称</label>
@@ -170,6 +189,7 @@ async function save() {
                     <button class="btn btn-sm btn-ghost" type="button" :disabled="!editedProfile.apiKey" @click="editedProfile.apiKey = ''">清除</button>
                   </div>
                   <p class="desk-note"><WorkspaceIcon name="info" :size="16" />密钥以明文保存在当前浏览器。请勿在公用电脑填写。</p>
+                  <p class="tiny muted">测试使用当前表单发送一条简短请求，可能消耗服务额度。</p>
                 </div>
                 <div class="profile-actions">
                   <button class="btn btn-sm" type="button" :disabled="editedProfile.id === draft.defaultAiProfileId" @click="draft.defaultAiProfileId = editedProfile.id">设为生成默认</button>
@@ -225,9 +245,21 @@ async function save() {
           <VersionSettings v-if="current === 'about'" class="settings-body" />
         </fieldset>
         <footer v-if="current !== 'storage' && current !== 'about'" class="panel-actions settings-actions">
-          <p v-if="saveError" class="settings-save-error" role="alert">{{ saveError }}</p>
-          <p v-else class="muted" role="status">{{ dirty ? '有未保存的更改' : savedSection === 'analysis' ? '已保存，下次分析时生效' : savedSection ? '已保存' : '' }}</p>
-          <button class="btn btn-primary" :disabled="!dirty || saving" @click="save">{{ saving ? '正在保存…' : '保存更改' }}</button>
+          <template v-if="current === 'copy'">
+            <p v-if="connectionTest?.state === 'error'" class="desk-alert connection-result" role="alert">{{ connectionTest.message }}</p>
+            <p v-else-if="connectionTest?.state === 'success'" class="connection-result" role="status">连接成功，模型已返回文本。</p>
+          </template>
+          <div class="settings-action-row">
+            <p v-if="saveError" class="settings-save-error" role="alert">{{ saveError }}</p>
+            <p v-else class="muted" role="status">{{ dirty ? '有未保存的更改' : savedSection === 'analysis' ? '已保存，下次分析时生效' : savedSection ? '已保存' : '' }}</p>
+            <div class="desk-actions">
+              <button v-if="current === 'copy' && editedProfile" class="btn" type="button"
+                :disabled="!editedProfile.apiKey.trim() || connectionTest?.state === 'pending' || saving" @click="testConnection">
+                {{ connectionTest?.state === 'pending' ? '正在测试…' : '测试连接' }}
+              </button>
+              <button class="btn btn-primary" :disabled="!dirty || saving" @click="save">{{ saving ? '正在保存…' : '保存更改' }}</button>
+            </div>
+          </div>
         </footer>
       </div>
     </div>
@@ -318,9 +350,14 @@ async function save() {
 
 .settings-panel { min-width: 0; }
 .settings-fields { min-width: 0; margin: 0; padding: 18px 20px; border: 0; }
-.settings-actions { position: sticky; bottom: 0; z-index: 1; }
+.settings-actions { position: sticky; bottom: 0; z-index: 1; display: grid; gap: 8px; }
+.settings-action-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.settings-action-row .desk-actions { margin-inline-start: auto; }
 .settings-actions .btn { flex: none; }
 .settings-save-error { color: var(--danger); overflow-wrap: anywhere; }
+.connection-result { margin: 0; white-space: pre-wrap; }
+.connection-result.desk-alert { max-height: 30vh; overflow: auto; }
+.ai-endpoint-help { overflow-wrap: anywhere; }
 .storage-heading { justify-content: space-between; }
 .storage-path { overflow-wrap: anywhere; }
 .storage-table { margin-top: 12px; }
