@@ -30,7 +30,7 @@ async function reveal(item: AnalysisExport) {
         </td>
         <td class="num">
           <span class="size-label">ZIP {{ bytes(item.bytes) }}</span>
-          <small v-if="item.site" class="muted size-label">解压后 {{ bytes(item.site.deployedBytes) }}</small>
+          <small v-if="item.site" class="muted size-label">解压后 {{ bytes(item.site.deployedBytes) }} · {{ item.site.fileCount }} 个文件</small>
         </td>
         <td class="num date">{{ dateTime(item.createdAt) }}</td>
         <td><span v-if="item.exists === false" class="muted">文件已移除</span><button v-else class="btn btn-sm" :aria-label="`显示文件 ${item.name}`" :disabled="!!revealing" @click="reveal(item)">在文件夹中显示</button></td>

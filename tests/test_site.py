@@ -25,6 +25,9 @@ def test_site_preserves_scripts_and_deduplicates_binary_media(tmp_path):
         assert len(assets) == 1
         assert bundle.read(assets[0]) == b'RIFFtest'
         assert sum(row.file_size for row in bundle.infolist()) == info['deployedBytes']
+        assert len(bundle.infolist()) == info['fileCount']
+        assert info['fileCountLimit'] == 2000
+        assert '文件总数须小于 2,000' in bundle.read('上传说明.txt').decode()
         assert max(row.file_size for row in bundle.infolist()) == info['largestFileBytes']
         assert 'id="report-loading"' in bundle.read('index.html').decode()
         assert '单文件须小于 209,715,200 字节，全站须小于 524,288,000 字节' in bundle.read('上传说明.txt').decode()
@@ -51,6 +54,15 @@ def test_budgets_apply_to_deployed_bytes_with_strict_limits():
         budget({'a': b'1234'}, file_limit=4, total_limit=6)
     with pytest.raises(ValueError, match='导出大小限制'):
         budget({'a': b'1234', 'b': b'56'}, file_limit=5, total_limit=6)
+
+
+def test_site_requires_fewer_than_2000_files_by_default():
+    files = {f"assets/{index}.png": b"png" for index in range(1999)}
+    assert budget(files)["fileCount"] == 1999
+    files["index.html"] = b"index"
+    with pytest.raises(ValueError, match="实际有 2000 个文件，文件总数必须小于 2000"):
+        budget(files)
+    assert budget(files, file_count_limit=2001)["fileCount"] == 2000
 
 
 def test_share_head_escapes_titles_and_omits_hidden_group_avatar(monkeypatch):

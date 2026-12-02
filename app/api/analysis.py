@@ -733,6 +733,7 @@ def _run_export(request, analysis_id, export_id, name, report_name, template, pl
         advance("package", 60)
         data, size_info = site_archive(document, file_limit=limits["fileLimitMb"] * MIB,
                                        total_limit=limits["totalLimitMb"] * MIB,
+                                       file_count_limit=limits["fileCountLimit"],
                                        progress=lambda completed, total: advance("compress", 72 + 23 * completed // total))
         size_info["zipLimit"] = limits["zipLimitMb"] * MIB
         content_hash = "sha256:" + hashlib.sha256(data).hexdigest()
