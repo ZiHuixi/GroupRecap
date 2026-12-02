@@ -60,10 +60,11 @@ def test_unknown_file_size_does_not_mask_the_real_maximum(tmp_path):
                     elements=[file_element('known.zip', 3 * 1024**3)])]
     export = load_export(str(write_export(tmp_path, messages)))
     session = AnalysisSession(export, build_identity_index(export.messages), 'unknown-file-size')
-    items = ('media.fileSize', 'media.spaceTrend', 'media.fileTypes')
+    items = ('media.fileSize', 'media.space', 'media.spaceTrend', 'media.fileTypes')
     snapshot = session.run('unknown-file-size', item_ids=items)
     view = blocks(snapshot, items=items)['blocks']
     assert view['media.fileSize']['main']['rows'][0]['display'] == '3.0 GB'
+    assert view['media.space']['main']['rows'][0]['display'] == '3.0 GB'
     assert view['media.spaceTrend']['main']['points'][0]['bytes'] == 3 * 1024**3
     assert sum(row['value'] for row in view['media.fileTypes']['main']['bins']) == 2
 
@@ -72,6 +73,25 @@ def test_unknown_file_size_does_not_mask_the_real_maximum(tmp_path):
     ranked = blocks(snapshot, items=['media.fileSize'])['blocks']['media.fileSize']['main']
     assert not ranked['rows']
     assert '重新分析' in ranked['note']
+
+
+def test_resource_space_reformats_saved_totals_and_excludes_unknown_sizes():
+    from app.view.present.rank import present
+
+    output = ITEMS_BY_ID['media.space'].outputs['main']
+    measure = {'rows': {
+        '1': {'v': 3 * UNKNOWN_FILE_SIZE + 512, 'd': '26388279281759.9 MB'},
+        '2': {'v': 2 * 1024**4, 'd': '2097152.0 MB'},
+        '3': {'v': 3 * 1024**3, 'd': '3072.0 MB'},
+        '4': {'v': 512, 'd': '0.0 MB'},
+    }, 'facts': {'total': 4, 'note': '旧分析的受影响合计'}}
+    ranked = present(measure, output)
+    assert ranked['unit'] == 'B'
+    assert [row['display'] for row in ranked['rows']] == ['2.0 TB', '3.0 GB', '512 B']
+    assert ranked['rows'][0]['value'] == 2 * 1024**4
+    assert ranked['total'] == 3
+    assert '重新分析' in ranked['note']
+    assert measure['facts']['total'] == 4
 
 
 def test_migrated_media_record_and_face_domains_do_not_construct_payloads(monkeypatch):

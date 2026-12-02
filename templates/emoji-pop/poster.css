@@ -394,9 +394,20 @@
 .sticker-print:first-child .sticker-print-stats { background: var(--electric-lime); }
 
 /* 05 · the four time blocks carry their own reading cues. */
-.scene-hours .poster-core .hours-period-cell { position: relative; padding-right: 6.6cqw; }
-.period-glyph { position: absolute; width: 6.8cqw; right: .7cqw; top: 1.3cqw; }
-.scene-hours .poster-core .period-name { font-weight: 550; }
+.scene-hours .poster-core .hours-period-cell {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-content: center;
+  align-items: center;
+  gap: .6cqw;
+  padding-block: 1.2cqw;
+}
+.period-glyph { grid-area: 1 / 2; width: 4.5cqw; }
+.scene-hours .poster-core .period-name { grid-area: 1 / 1; font-weight: 550; }
+.scene-hours .poster-core .period-val { grid-column: 1 / -1; }
+.scene-hours .clock-chart .mountain-tag {
+  font-size: min(3cqw, calc(25cqw / var(--reading-ems)));
+}
 .scene-hours .poster-core .clock-reaction { font-weight: 500; }
 
 /* 06 · a fixed example area under the word field. */

@@ -73,6 +73,14 @@
     return row.display ?? (typeof row.value === 'number' ? number.format(row.value) + unit : row.value ?? '—');
   };
   const fmt = value => Number.isFinite(value) ? number.format(value) : '—';
+  // Budget each single-line reading in ems so only the digits shrink, not the surrounding layout.
+  function reading(node, text) {
+    node.textContent = text;
+    const width = Array.from(node.textContent).reduce((sum, char) => sum +
+      (/\d/.test(char) ? .65 : /[,.\s]/.test(char) ? .36 : 1.05), 0);
+    node.style.setProperty('--reading-ems', Math.max(1, width));
+    return node;
+  }
   const date = ts => Number.isFinite(ts) && ts > 0 ? day.format(ts) : '—';
   const contextName = (data, pid) => data.roster?.find(person => String(person.pid) === String(pid))?.name || '群友';
 
@@ -104,7 +112,8 @@
 
   function icon(name, className = '') {
     const img = el('img', 'emoji ' + className);
-    img.src = window.__REPORT_ASSETS__?.['assets/emoji/' + name + '.png'] || './assets/emoji/' + name + '.png';
+    const path = 'assets/emoji/' + (name || 'sparkles') + '.png';
+    img.src = window.__REPORT_ASSETS__?.[path] || './' + path;
     img.alt = '';
     img.draggable = false;
     return img;
@@ -729,9 +738,10 @@
       const row = indexed.get(key);
       const active = peopleByDate.get(key);
       clear(readout);
-      const summary = el('span', 'calendar-reading-date', key);
-      if (active) add(summary, el('span', '', display(active) + '发言'));
-      add(readout, el('strong', '', row ? display(row) : '—'), summary);
+      const summary = el('span', 'calendar-reading-date');
+      add(summary, el('time', '', key));
+      if (active) add(summary, reading(el('span', 'calendar-reading-people'), display(active) + '发言'));
+      add(readout, reading(el('strong'), row ? display(row) : '—'), summary);
       grid.querySelectorAll('button').forEach(cell => cell.setAttribute('aria-pressed', String(cell.dataset.date === key)));
       window.QQ_POP_MOTION.refresh(readout);
     }
@@ -780,7 +790,7 @@
           const member = el('div', 'calendar-leader');
           add(member, el('span', 'calendar-rank', String(index + 1).padStart(2, '0')),
             named(row.pid, row.name || contextName(data, row.pid)),
-            el('strong', '', fmt(row.count ?? row.value) + ' 条'));
+            reading(el('strong'), fmt(row.count ?? row.value) + ' 条'));
           add(members, member);
         });
       } else add(members, el('p', 'calendar-no-leaders', '这个月没有发布发言排行。'));
@@ -2310,14 +2320,14 @@
       if (!distinct.length) return empty(target);
       const stack = el('div', 'letter-stack');
       const glyphs = ['shock', 'speech', 'sparkles'];
-      batch(target, distinct, 3, (row, i) => {
+      batch(target, distinct, 3, (row, _index, slot) => {
         const name = contextName(data, row.pid);
         const full = row.text || '';
         const letter = button('', () => detail(name, textBlock(full)), 'letter-cutout');
         const title = el('div', 'letter-cutout-head');
         const meta = el('div');
         add(meta, el('strong', '', fmt(row.value) + ' 字'), el('time', '', date(row.ts)));
-        add(title, icon(glyphs[i]), named(row.pid, name), meta);
+        add(title, icon(glyphs[slot]), named(row.pid, name), meta);
         add(letter, title, textBlock(full));
         return letter;
       }, {wall: stack, minSize: 1});
@@ -2466,5 +2476,5 @@
   }
 
   window.EMOJI_STORIES = { has: kind => Object.hasOwn(renderers, kind), draw, icon, portrait, named, rows, display, heading, headerRail, limitList,
-    label, asterisk, detail, behaviorLegend, empty, note, posterAvatar, commentary, editorial, textBlock, facts, button, tabs, batch, fitBatches, list, media, contextName, fmt, date, keepsakeButton, reportExpressions };
+    label, asterisk, detail, behaviorLegend, empty, note, posterAvatar, commentary, editorial, textBlock, facts, button, tabs, batch, fitBatches, list, media, contextName, fmt, reading, date, keepsakeButton, reportExpressions };
 })();

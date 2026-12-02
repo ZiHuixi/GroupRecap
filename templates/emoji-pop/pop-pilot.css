@@ -471,14 +471,14 @@
   letter-spacing: .04em;
 }
 .pop-main-count {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
+  display: grid;
+  justify-items: center;
   gap: 2cqw;
 }
 .pop-main-count strong {
   color: var(--pop-red);
-  font: 950 18cqw/.92 Arial, sans-serif;
+  font: 950 min(18cqw, calc(64cqw / var(--reading-ems)))/.92 Arial, sans-serif;
+  white-space: nowrap;
   letter-spacing: -.06em;
   font-variant-numeric: tabular-nums;
 }
@@ -846,7 +846,8 @@
 }
 .scene-hours .clock-count {
   color: var(--pop-red);
-  font: 950 6.2cqw/1 var(--pop-sans);
+  font: 950 min(6.2cqw, calc(29cqw / var(--reading-ems)))/1 var(--pop-sans);
+  white-space: nowrap;
 }
 .scene-hours .clock-reaction {
   color: var(--pop-black);
@@ -902,7 +903,8 @@
   color: var(--pop-black);
 }
 .period-val {
-  font: 950 4.8cqw/1 Arial, var(--pop-sans), sans-serif;
+  font: 950 min(4.8cqw, calc(18.5cqw / var(--reading-ems)))/1 Arial, var(--pop-sans), sans-serif;
+  white-space: nowrap;
   color: var(--pop-black);
 }
 
@@ -1655,9 +1657,10 @@
 .scene-cover .electric-poster .cover-stage-copy { z-index: 4; max-width: 70cqw; }
 .scene-cover .electric-poster .cover-stage-copy strong {
   color: var(--electric-lime);
-  font: 950 39cqw/.85 Arial, var(--pop-sans), sans-serif;
+  --cover-count-size: 39cqw;
+  font: 950 min(var(--cover-count-size), calc(69cqw / var(--reading-ems)))/.85 Arial, var(--pop-sans), sans-serif;
   letter-spacing: -.1em;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 .scene-cover .electric-poster .cover-stage-copy span {
   border: 0;
@@ -1726,7 +1729,7 @@
     min-height: calc(var(--cover-art-width) * .51);
   }
   html[data-report-viewport="deck"] .scene-cover .electric-poster .cover-stage-copy strong {
-    font-size: calc(var(--cover-art-width) * .40625);
+    --cover-count-size: calc(var(--cover-art-width) * .40625);
   }
   html[data-report-viewport="deck"] .scene-cover .electric-poster .cover-face {
     width: var(--cover-art-width);

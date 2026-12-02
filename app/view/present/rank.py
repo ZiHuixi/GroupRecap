@@ -20,8 +20,29 @@ def _file_size_measure(measure):
     return {**measure, 'rows': rows, 'facts': facts}
 
 
+def _resource_space_measure(measure):
+    # Resource totals are stored in bytes, but legacy analyses may have an MB
+    # display string and may include the file-size sentinel in a member's sum.
+    # The valid portion of a contaminated sum cannot be recovered from the total.
+    rows = {}
+    for key, row in measure['rows'].items():
+        size = row.get('v')
+        if numeric(size):
+            if size >= UNKNOWN_FILE_SIZE:
+                continue
+            row = {field: value for field, value in row.items() if field != 'd'}
+        rows[key] = row
+    facts = dict(measure.get('facts', {}))
+    if len(rows) != len(measure['rows']):
+        facts.update(total=sum(numeric(row.get('v')) and row['v'] > 0 for row in rows.values()),
+                     note='旧分析中部分资源体积未知，已隐藏受影响的统计；重新分析可恢复已知体积。')
+    return {**measure, 'rows': rows, 'facts': facts}
+
+
 def present(measure, output, roster=(), rule=None, ops=None):
-    if output.schema == 'media.fileSize/main':
+    if output.schema == 'media.space/main':
+        measure = _resource_space_measure(measure)
+    elif output.schema == 'media.fileSize/main':
         measure = _file_size_measure(measure)
     selected, _ = select(measure, output, roster, rule, ops)
     rows = [row_payload(row, output) for row in selected]
