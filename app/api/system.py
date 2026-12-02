@@ -414,6 +414,24 @@ def ai_slots(request: Request, body: dict):
     return {"tasks": tasks, "batchSize": BATCH_SIZE}
 
 
+@router.post("/ai/test-connection")
+def ai_test_connection(request: Request, body: dict):
+    from ..deliver.ai import check_connection, validate_config
+    key = request.headers.get("X-API-Key", "").strip()
+    if not key:
+        raise _bad("请先填写 API Key")
+    base_url, model = body.get("base_url", ""), body.get("model", "")
+    try:
+        validate_config(base_url, model)
+    except ValueError as error:
+        raise _bad(str(error)) from None
+    try:
+        check_connection(api_key=key, base_url=base_url, model=model)
+    except ValueError as error:
+        raise _bad(str(error), 502) from None
+    return {"ok": True}
+
+
 @router.post("/ai/modules")
 def ai_modules(request: Request, body: dict):
     """Blocking provider work runs in FastAPI's thread pool, never its event loop."""

@@ -32,7 +32,7 @@ def _clean(value, api_key, limit=500):
     return text[:limit] + ('…' if len(text) > limit else '')
 
 
-def provider_error(error, *, api_key, timeout):
+def provider_error(error, *, api_key, timeout, connection_test=False):
     """Extract allowlisted SDK fields; never serialize exceptions or raw responses."""
     status = getattr(error, 'status_code', None)
     status = status if type(status) is int else None
@@ -43,26 +43,27 @@ def provider_error(error, *, api_key, timeout):
     kinds = {c.__name__ for e in chain for c in type(e).__mro__}
     timeout_failure = bool(kinds & {'APITimeoutError', 'TimeoutException', 'ReadTimeout', 'ConnectTimeout', 'TimeoutError'})
     connection_failure = bool(kinds & {'APIConnectionError', 'ConnectError', 'ConnectionError', 'ProxyError'})
+    action = '测试连接失败' if connection_test else 'AI 生成失败'
     if status:
         hint = {400: '服务商拒绝请求参数', 401: '密钥无效或已失效', 402: '服务商账户余额或额度不足',
                 403: '服务商拒绝访问', 404: '模型或接口地址不存在', 408: '服务商等待请求超时',
                 413: '请求内容超过服务商大小限制', 422: '服务商不接受当前请求参数',
                 429: '服务商限流或额度不足', 500: '服务商内部错误', 502: '服务商网关错误',
                 503: '服务商暂时不可用', 504: '服务商网关等待上游超时', 522: '服务商网关连接上游失败或超时'}.get(status, '服务商返回请求错误')
-        headline = f'AI 生成失败：{hint}（HTTP {status}）'
+        headline = f'{action}：{hint}（HTTP {status}）'
         advice = ('检查模型名、接口地址和该模型支持的参数。' if status in (400, 404, 413, 422) else
                   '检查密钥及该模型的访问权限。' if status in (401, 403) else
                   '检查余额、配额和并发限制，稍后再继续。' if status in (402, 429) else
                   '可稍后继续，或检查服务商的服务状态。')
     elif timeout_failure:
         phase = '建立连接' if 'ConnectTimeout' in kinds else '等待模型响应' if 'ReadTimeout' in kinds else '请求'
-        headline = f'AI 生成失败：{phase}超时（配置超时 {timeout:g} 秒）'
+        headline = f'{action}：{phase}超时（配置超时 {timeout:g} 秒）'
         advice = '服务商未在超时限制内完成响应，可稍后继续或换用响应更快的模型。'
     elif connection_failure:
-        headline = 'AI 生成失败：无法连接到模型服务'
+        headline = f'{action}：无法连接到模型服务'
         advice = '检查接口地址、网络和代理设置。'
     else:
-        headline = 'AI 生成失败：模型请求发生异常'
+        headline = f'{action}：模型请求发生异常'
         advice = '检查接口配置或服务商状态后继续。'
 
     body = getattr(error, 'body', None)
@@ -97,7 +98,9 @@ def provider_error(error, *, api_key, timeout):
     display = [headline, '失败阶段：向模型服务发送请求 / 等待响应']
     display.append('服务商说明：' + (message or '服务商未返回可读的错误说明。'))
     display.extend(details)
-    display.extend([advice, '原有文案已保留。'])
+    display.append(advice)
+    if not connection_test:
+        display.append('原有文案已保留。')
     # Only headline and exception class are persisted; even cause text can echo
     # proxy credentials or request content that should stay out of the ledger.
     return GenerationError('\n'.join(display), summary=headline + '\n异常类型：' + exception_type)
