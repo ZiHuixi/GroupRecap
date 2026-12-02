@@ -229,6 +229,31 @@ class Jobs:
                           '已完成' if job['status'] == 'completed' else '已暂停，可继续',
                           counts['success'], counts['failed'], counts['skipped'])
 
+    def image_results(self, job_id):
+        with self.lock:
+            job = self.db.get_ai_job(job_id)
+            if not job:
+                raise ValueError('任务不存在')
+            resources = {}
+            for index, resource in enumerate(job.get('resources', [])):
+                resources.setdefault(resource['cacheId'], index)
+            units = {u['resource']['cacheId']: u for u in self.db.ai_units(job_id, kind='image')}
+            cached = self.db.get_ai_images(resources)
+            rows = []
+            for cache_id, index in resources.items():
+                unit = units.get(cache_id)
+                description = cached.get(cache_id, {}).get('description', '')
+                status = unit['status'] if unit else 'cached'
+                if status in ('success', 'cached') and not description:
+                    status = 'unavailable'
+                row = {'index': index, 'status': status}
+                if status in ('success', 'cached'):
+                    row['description'] = description
+                elif status in ('failed', 'uncertain'):
+                    row['error'] = unit.get('error', '').partition('\n')[0]
+                rows.append(row)
+            return rows
+
     def view(self, job_id, after=0):
         with self.lock:
             job = self.db.get_ai_job(job_id)

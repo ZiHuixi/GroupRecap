@@ -88,6 +88,12 @@ export function generateModuleCopies(context: CopyContext, tasks: string[], conf
 
 export interface BatchDraft extends CopyResult {label:string;minChars:number;maxChars:number;targetChars?:number;notice?:string}
 export interface ImageSummary {referenced:number;missing:number;cached:number;new:number;omitted:number;limit:number}
+export interface ImageResult {
+  index: number
+  status: 'cached' | 'success' | 'queued' | 'running' | 'failed' | 'skipped' | 'uncertain' | 'unavailable'
+  description?: string
+  error?: string
+}
 export interface CostRange {low:number|null;high:number|null}
 export interface BudgetPrediction {range:CostRange;textRange?:CostRange;imageRange?:CostRange&{requests:number;samples:number};currency:string;historySamples:number;cacheCoverage:number;createdAt?:string;pricing?:CostOptions}
 export interface BudgetSpent {reference:number;reportedRequests:number;pricedRequests:number;unknownUsage:number;incompleteCache:number;image:number;copy:number;retry:number}
@@ -100,6 +106,8 @@ export const previewBatchCopies=(context:CopyContext,config:Parameters<typeof ba
 export const startCopyJob=(context:CopyContext,config:AiProfile,selection:BatchCopySelection)=>requestJSON<CopyJob>('/ai/jobs',{method:'POST',headers:withKey({'Content-Type':'application/json'},config.apiKey),body:JSON.stringify({...batchBody(context,config,selection),profile_id:config.id})})
 export const latestCopyJob=(context:CopyContext)=>requestJSON<{job:CopyJob|null}>('/ai/jobs/latest?report_id='+encodeURIComponent(context.report_id)+'&template='+encodeURIComponent(context.template))
 export const fetchCopyJob=(id:string,after=0)=>requestJSON<CopyJob>('/ai/jobs/'+encodeURIComponent(id)+'?after='+after)
+export const fetchCopyJobImages = (id: string, signal: AbortSignal) =>
+  requestJSON<{ images: ImageResult[] }>('/ai/jobs/'+encodeURIComponent(id)+'/images', { signal })
 export const pauseCopyJob=(id:string)=>requestJSON<CopyJob>('/ai/jobs/'+encodeURIComponent(id)+'/pause',{method:'POST'})
 export function resumeCopyJob(id: string, config: AiProfile, skipImages: boolean, concurrency: number) {
   return requestJSON<CopyJob>('/ai/jobs/'+encodeURIComponent(id)+'/resume', {
