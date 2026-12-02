@@ -37,8 +37,11 @@ APP_ANCHOR = '<script src="./renderers.js"></script>'
 _SHARED_REF = re.compile(r'<script src="\.\./_shared/([A-Za-z0-9_.-]+\.js)"></script>')
 READER_ROOT = re.compile(r'<html\b[^>]*\sdata-report-reader(?=\s|=|>)', re.IGNORECASE)
 
-#: 组装完之后还残留这些，说明有一处锚点没换掉 —— 单文件打开会是半截页面。
-_EXTERNAL_REF = re.compile(r'<script\s[^>]*\bsrc=|<link\b[^>]*\bhref=')
+#: 脚本应直接内联。链接允许使用 data: URI，例如报告图标和许可证。
+_EXTERNAL_REF = re.compile(
+    r"""<script\b[^<>]*?\ssrc\s*=|<link\b[^<>]*?\shref\s*=(?!\s*['"]?data:)""",
+    re.IGNORECASE,
+)
 
 #: 启动块的标记名。按它定位整块 script 并替换。
 _BOOT_MARK = "__REPORT_BOOT_MANUAL__"
@@ -807,10 +810,13 @@ def render(
     html = _replace_boot_block(html, manifest, assets, assets_ready=assets_ready,
                                asset_url_prefix=asset_url_prefix)
 
-    leftover = _EXTERNAL_REF.search(html)
+    preview = asset_url_prefix is not None
+    document = _report_head(html, data, assets, preview=preview)
+    # Preview metadata can link to assets served by the local app.
+    leftover = _EXTERNAL_REF.search(html if preview else document)
     if leftover:
         raise TemplateError("单文件版里还有外部引用没内联掉：%s" % leftover.group(0))
-    return _report_head(html, data, assets, preview=asset_url_prefix is not None)
+    return document
 
 
 def _report_head(document, data, assets, *, preview):
