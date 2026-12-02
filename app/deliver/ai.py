@@ -12,6 +12,7 @@ from ..view.reader import reader
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_MODEL = "gpt-4o-mini"
+MAX_MODEL_LENGTH = 120
 BATCH_SIZE = 8
 MAX_BATCH_SLOTS = 48
 
@@ -104,7 +105,7 @@ def generation_tasks(available, ids, covered=None):
 
 
 def validate_config(base_url, model):
-    if not isinstance(base_url, str) or not isinstance(model, str) or len(base_url) > 500 or len(model) > 120:
+    if not isinstance(base_url, str) or not isinstance(model, str) or len(base_url) > 500 or len(model) > MAX_MODEL_LENGTH:
         raise ValueError("AI 服务配置无效")
     parsed = urlsplit(base_url or DEFAULT_BASE_URL)
     if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
@@ -202,7 +203,32 @@ def _chat_completion(messages, *, api_key, base_url, model, timeout, connection_
         return client.chat.completions.create(model=model or DEFAULT_MODEL, messages=messages)
     except Exception as error:
         from .ai_errors import provider_error
-        raise provider_error(error, api_key=api_key, timeout=timeout, connection_test=connection_test) from None
+        operation = 'connection_test' if connection_test else 'generation'
+        raise provider_error(error, api_key=api_key, timeout=timeout, operation=operation) from None
+
+
+def list_model_ids(*, api_key, base_url):
+    timeout = 15.0
+    try:
+        from openai import OpenAI
+        with OpenAI(api_key=api_key, base_url=base_url or DEFAULT_BASE_URL, timeout=timeout, max_retries=0) as client:
+            models = getattr(client.models.list(), 'data', None)
+    except Exception as error:
+        from .ai_errors import provider_error
+        raise provider_error(error, api_key=api_key, timeout=timeout, operation='model_list') from None
+    if not isinstance(models, list):
+        raise ValueError('获取模型失败：接口没有返回可读取的模型列表。')
+    ids = set()
+    for entry in models:
+        model_id = getattr(entry, 'id', None)
+        if not isinstance(model_id, str):
+            continue
+        model_id = model_id.strip()
+        if 0 < len(model_id) <= MAX_MODEL_LENGTH:
+            ids.add(model_id)
+    if models and not ids:
+        raise ValueError('获取模型失败：列表里没有可填写的模型名称。')
+    return sorted(ids)
 
 
 def check_connection(*, api_key, base_url, model):

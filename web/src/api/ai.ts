@@ -13,6 +13,13 @@ export interface AiProfile extends AiConnection {
   costOptions: CostOptions
 }
 
+export function fetchAiModels(config: Pick<AiProfile, 'aiBaseUrl' | 'apiKey'>) {
+  return requestJSON<{ models: string[] }>('/ai/models', {
+    method: 'POST', headers: withKey({ 'Content-Type': 'application/json' }, config.apiKey),
+    body: JSON.stringify({ base_url: config.aiBaseUrl }),
+  })
+}
+
 export function testAiConnection(config: AiConnection & Pick<AiProfile, 'apiKey'>) {
   return requestJSON<{ ok: boolean }>('/ai/test-connection', {
     method: 'POST', headers: withKey({ 'Content-Type': 'application/json' }, config.apiKey),

@@ -414,17 +414,34 @@ def ai_slots(request: Request, body: dict):
     return {"tasks": tasks, "batchSize": BATCH_SIZE}
 
 
-@router.post("/ai/test-connection")
-def ai_test_connection(request: Request, body: dict):
-    from ..deliver.ai import check_connection, validate_config
+def _ai_settings_connection(request: Request, body: dict, *, model=""):
+    from ..deliver.ai import validate_config
     key = request.headers.get("X-API-Key", "").strip()
     if not key:
         raise _bad("请先填写 API Key")
-    base_url, model = body.get("base_url", ""), body.get("model", "")
+    base_url = body.get("base_url", "")
     try:
         validate_config(base_url, model)
     except ValueError as error:
         raise _bad(str(error)) from None
+    return key, base_url
+
+
+@router.post("/ai/models")
+def ai_models(request: Request, body: dict):
+    from ..deliver.ai import list_model_ids
+    key, base_url = _ai_settings_connection(request, body)
+    try:
+        return {"models": list_model_ids(api_key=key, base_url=base_url)}
+    except ValueError as error:
+        raise _bad(str(error), 502) from None
+
+
+@router.post("/ai/test-connection")
+def ai_test_connection(request: Request, body: dict):
+    from ..deliver.ai import check_connection
+    model = body.get("model", "")
+    key, base_url = _ai_settings_connection(request, body, model=model)
     try:
         check_connection(api_key=key, base_url=base_url, model=model)
     except ValueError as error:
