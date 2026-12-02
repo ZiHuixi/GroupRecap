@@ -11101,6 +11101,7 @@
       }
     },
     "media-hotImage": {
+      "reportImages": [{"limitOption": "visibleCount", "primary": true}],
       "name": "全群最热图片",
       "tier": "full",
       "dataControls": ["note"],
@@ -11155,6 +11156,7 @@
       }
     },
     "media-hotImage-half": {
+      "reportImages": [{"limitOption": "visibleCount", "primary": true}],
       "aiSlots": {
         "commentary": {
           "label": "旁白",
@@ -11223,6 +11225,7 @@
       }
     },
     "media-hotImage-third": {
+      "reportImages": [{"limitOption": "visibleCount", "primary": true}],
       "aiSlots": {
         "commentary": {
           "label": "旁白",
@@ -14842,6 +14845,7 @@
       }
     },
     "pack-top": {
+      "reportImages": [{"limitOption": "visibleCount", "primary": true}],
       "name": "最热表情包",
       "tier": "full",
       "dataControls": ["note"],
@@ -14896,6 +14900,7 @@
       }
     },
     "pack-top-half": {
+      "reportImages": [{"limitOption": "visibleCount", "primary": true}],
       "aiSlots": {
         "commentary": {
           "label": "旁白",
@@ -14964,6 +14969,7 @@
       }
     },
     "pack-top-third": {
+      "reportImages": [{"limitOption": "visibleCount", "primary": true}],
       "aiSlots": {
         "commentary": {
           "label": "旁白",
@@ -15276,6 +15282,7 @@
       }
     },
     "pack-spread": {
+      "reportImages": [],
       "name": "表情包先后使用",
       "tier": "full",
       "dataControls": ["note"],
@@ -15564,6 +15571,7 @@
       }
     },
     "pack-favorite": {
+      "reportImages": [{"limitOption": "visibleCount", "primary": true}],
       "name": "个人最爱一张",
       "tier": "full",
       "dataControls": ["note"],
@@ -35632,6 +35640,7 @@
       }
     },
     "recap-stickers": {
+      "reportImages": [{"limitOption": "visibleCount", "minimumOption": "minimumValue", "primary": true}],
       "name": "常用的表情包",
       "tier": "full",
       "renderer": "recap",
@@ -36592,6 +36601,7 @@
       }
     },
     "recap-shared": {
+      "reportImages": [],
       "name": "用过同样表情包的人",
       "tier": "full",
       "renderer": "recap",
@@ -36917,6 +36927,7 @@
       "review": "reference"
     },
     "recap-details-media": {
+      "reportImages": [{"input": "favorite", "limit": 3, "eligibleOnly": true}],
       "name": "表情包和分享的其他数据",
       "tier": "full",
       "renderer": "recap",
@@ -36955,6 +36966,7 @@
       "review": "reference"
     },
     "recap-ending": {
+      "reportImages": [{"input": "stickers", "limit": 3}],
       "name": "〔群名〕 / Recap",
       "tier": "full",
       "renderer": "recap",

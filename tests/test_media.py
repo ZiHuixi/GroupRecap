@@ -92,7 +92,7 @@ def test_a_single_personal_favorite_can_exceed_budget_without_lying_about_covera
     assert result["affectedMembers"] == result["omitted"] == 100
 
 
-def test_missing_pictures_draw_from_deeper_group_and_personal_candidates():
+def test_missing_pictures_do_not_promote_lower_ranked_pictures():
     group = {"scenes": [{"modules": [{
         "inputSources": {"pictures": "pack.top::main"},
         "inputs": {"pictures": {"rows": [{"key": key} for key in ("g1", "g2", "g3")]}},
@@ -100,8 +100,25 @@ def test_missing_pictures_draw_from_deeper_group_and_personal_candidates():
     }]}]}
     expanded = demand(analysis([["p1", "p2", "p3"]]), group, PERSONAL,
                       {"personalTop": 2}, unavailable={"g1", "p1"})
-    assert expanded["selected"] == ["g2", "g3", "p2", "p3"]
-    assert [row["md5"] for row in expanded["personal"]["0"]] == ["p2", "p3"]
+    assert expanded["selected"] == ["g2", "p2"]
+    assert [row["md5"] for row in expanded["personal"]["0"]] == ["p2"]
+
+
+def test_actual_module_placements_win_over_statistics_and_personal_cache_breaks_ties():
+    pairs = {"pairs": [{"stickerIds": [f"shared{i}"]} for i in range(820)]}
+    statistics = {"source": "pack.spread::main", "payload": pairs}
+    pictured = {**statistics, "options": {"displayLimit": 2},
+                "reportImages": [{"limitOption": "displayLimit", "representative": True}]}
+    related = {"inputSources": {"favorite": "pack.favorite::main"},
+               "inputs": {"favorite": {"rows": [{"md5": "ignored", "eligible": False}, {"md5": "g2"}]}},
+               "reportImages": [{"input": "favorite", "limit": 1, "eligibleOnly": True}]}
+    ranking = {"source": "pack.top::main", "payload": {"rows": [{"key": f"g{i}"} for i in range(5)]},
+               "options": {"visibleCount": 3}, "reportImages": [{"limitOption": "visibleCount", "primary": True}]}
+    group = {"scenes": [{"modules": [statistics, pictured, related, ranking]}]}
+    result = demand(analysis([["a"], ["b"], ["c"], ["c"]]), group, PERSONAL,
+                    {"limit": 7, "personalTop": 1}, preferred={"b"})
+    assert result["selected"] == ["g0", "g1", "g2", "shared0", "shared1", "c", "b"]
+    assert result["groupDistinct"] == 5
 
 
 def test_animated_source_keeps_motion_and_frame_timing():

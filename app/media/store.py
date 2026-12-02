@@ -34,22 +34,30 @@ def usable(paths, snapshot, asset, options):
         return False
 
 
-def planned(snapshot, group, personal, options):
-    result = demand(snapshot, group, personal, options)
+def preferred_keys(assets, options):
+    return {key for key, asset in assets.items()
+            if asset.get("status") == "ready" and asset.get("edge") == options["edge"]}
+
+
+def planned(snapshot, group, personal, options, assets):
+    preferred = preferred_keys(assets, options or settings())
+    result = demand(snapshot, group, personal, options, preferred=preferred)
     if options is None:
         result = demand(
-            snapshot, group, personal, {"personalTop": result["recommendedPersonalTop"]}
+            snapshot, group, personal, {"personalTop": result["recommendedPersonalTop"]}, preferred=preferred
         )
     return result
 
 
 def selection(paths, snapshot, group, personal):
     saved = state(paths, snapshot["analysisId"])
-    primary = planned(snapshot, group, personal, saved["options"])
     assets = saved["assets"]
+    primary = planned(snapshot, group, personal, saved["options"], assets)
     unavailable = {key for key, asset in assets.items() if asset.get("status") == "missing"}
-    result = demand(snapshot, group, personal, primary["options"], unavailable=unavailable) if unavailable else primary
+    result = primary
     if unavailable:
+        result = demand(snapshot, group, personal, primary["options"], unavailable=unavailable,
+                        preferred=preferred_keys(assets, primary["options"]))
         for key in ("recommendedPersonalTop", "recommendationComplete", "choices", "requestedDistinct", "groupDistinct"):
             result[key] = primary[key]
         selected = set(result["selected"])
@@ -80,7 +88,9 @@ def selection(paths, snapshot, group, personal):
 def fetch_to_target(paths, snapshot, group, personal, options, export, job):
     from ..napcat.media import fetch
 
-    selected = demand(snapshot, group, personal, options)
+    assets = state(paths, snapshot["analysisId"])["assets"]
+    preferred = preferred_keys(assets, options)
+    selected = demand(snapshot, group, personal, options, preferred=preferred)
     target = len(selected["selected"])
     failed = set()
     result = {"ready": 0}
@@ -93,7 +103,7 @@ def fetch_to_target(paths, snapshot, group, personal, options, export, job):
         if not missed - failed:
             break
         failed.update(missed)
-        next_selection = demand(snapshot, group, personal, options, unavailable=failed)
+        next_selection = demand(snapshot, group, personal, options, unavailable=failed, preferred=preferred)
         if set(next_selection["selected"]) <= set(selected["selected"]):
             break
         selected = next_selection
