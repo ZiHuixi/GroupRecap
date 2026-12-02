@@ -117,7 +117,7 @@ export interface AnalysisExport {
   reportName?: string
   template: string
   format: 'site'
-  site?: { deployedBytes: number; fileCount: number; largestFileBytes: number; fileLimit: number; totalLimit: number; zipLimit?: number }
+  site?: { deployedBytes: number; fileCount: number; fileCountLimit?: number; largestFileBytes: number; fileLimit: number; totalLimit: number; zipLimit?: number }
   path: string
   name: string
   bytes: number

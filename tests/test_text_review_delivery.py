@@ -35,17 +35,28 @@ def test_editor_and_exports_require_review_before_any_artifact_is_written(tmp_pa
         assert client.post(base + "/members/lookup", json={"uin": "10001"}).status_code == 404
         assert client.get("/api/settings/member-addressing").status_code == 404
         settings_url = "/api/settings/export-limits"
-        defaults = {"fileLimitMb": 200, "totalLimitMb": 500, "zipLimitMb": 200}
+        defaults = {"fileLimitMb": 200, "totalLimitMb": 500, "zipLimitMb": 200, "fileCountLimit": 2000}
         assert client.get(settings_url).json() == {"limits": defaults, "defaults": defaults}
-        limits = {"fileLimitMb": 1, "totalLimitMb": 2, "zipLimitMb": 3}
+        previous = {"fileLimitMb": 19, "totalLimitMb": 20, "zipLimitMb": 18}
+        app.state.db.set_setting("export_limits", previous)
+        assert client.get(settings_url).json()["limits"] == {**previous, "fileCountLimit": 2000}
+        limits = {"fileLimitMb": 1, "totalLimitMb": 2, "zipLimitMb": 3, "fileCountLimit": 20}
         assert client.put(settings_url, json=limits).json() == {"limits": limits, "defaults": defaults}
         assert client.put(settings_url, json={**limits, "zipLimitMb": True}).status_code == 400
+        for invalid_count in (1, 2.5, True):
+            assert client.put(settings_url, json={**limits, "fileCountLimit": invalid_count}).status_code == 400
         assert client.get(settings_url).json()["limits"] == limits
         exported = client.post(base + "/exports", json={})
         assert exported.status_code == 200, exported.text
         assert Path(exported.json()["path"]).suffix == ".zip"
         site = exported.json()["site"]
         assert (site["fileLimit"], site["totalLimit"], site["zipLimit"]) == (1_048_576, 2_097_152, 3_145_728)
+        assert site["fileCountLimit"] == 20
+        assert client.put(settings_url, json={**limits, "fileCountLimit": site["fileCount"]}).status_code == 200
+        count_rejected = client.post(base + "/exports", json={})
+        assert count_rejected.status_code == 400
+        assert f"文件总数必须小于 {site['fileCount']}" in count_rejected.json()["detail"]
+        assert client.put(settings_url, json=limits).status_code == 200
         monkeypatch.setattr("app.api.analysis.render_analysis", lambda *a, **kw:
                             "<head><style>" + "a" * 1_048_576 + "</style></head>"
                             "<body><script>window.report = true;</script></body>")
@@ -105,7 +116,7 @@ def test_export_queue_progress_cancellation_and_persistent_history(tmp_path, mon
             assert client.delete(base).status_code == 409
             assert client.post(f"{jobs_url}/{second_id}/cancel").json()["status"] == "cancelled"
 
-            assert client.put(settings_url, json={"fileLimitMb": 1, "totalLimitMb": 2, "zipLimitMb": 3}).status_code == 200
+            assert client.put(settings_url, json={"fileLimitMb": 1, "totalLimitMb": 2, "zipLimitMb": 3, "fileCountLimit": 20}).status_code == 200
             third = client.post(base + "/exports/jobs", json={})
             assert third.status_code == 202
             third_id = third.json()["id"]

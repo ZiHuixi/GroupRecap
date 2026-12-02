@@ -53,7 +53,7 @@ export const cleanStorage = (keys: CleanupKey[]) => requestJSON<CleanupResult>('
   body: JSON.stringify({ keys, confirmed: true }),
 })
 
-export type ExportLimits = { fileLimitMb: number; totalLimitMb: number; zipLimitMb: number }
+export type ExportLimits = { fileLimitMb: number; totalLimitMb: number; zipLimitMb: number; fileCountLimit: number }
 type ExportLimitSettings = { limits: ExportLimits; defaults: ExportLimits }
 
 export const fetchExportLimits = () => requestJSON<ExportLimitSettings>('/settings/export-limits', { cache: 'no-store' })
