@@ -344,6 +344,9 @@ def _content_examples(nodes, groups, modules) -> list[str]:
 def _facade(base: Path, manifest: Mapping[str, Any]) -> Dict[str, Any]:
     """一份主题的门面字段。列表与详情共用，免得两处漂。"""
 
+    from ..compose.coverage import gallery_coverage
+    from .analysis import PROJECT_NAME
+
     modules = manifest.get("modules")
     modules = modules if isinstance(modules, Mapping) else {}
     slot_modules = manifest.get("slotModules")
@@ -357,6 +360,10 @@ def _facade(base: Path, manifest: Mapping[str, Any]) -> Dict[str, Any]:
         "default": bool(manifest.get("default")),
         "tagline": str(manifest.get("tagline") or ""),
         "description": str(manifest.get("description") or ""),
+        "author": manifest.get("author", {}).get("name", PROJECT_NAME),
+        "updatedAt": manifest.get("updatedAt", ""),
+        "releaseNotes": manifest.get("releaseNotes", ""),
+        "coverage": gallery_coverage(manifest),
         "scenes": count_scenes(manifest),
         "personalScenes": count_scenes(manifest, "personalPlan"),
         "contentExamples": _content_examples(manifest.get("defaultPlan", []), groups, modules),
@@ -402,6 +409,7 @@ def template_summary(template_id: object, root: Optional[Path] = None) -> Dict[s
         row = _facade(base, installed_manifest(base))
     return {
         **row, "contentExamples": row["contentExamples"].copy(), "posterScopes": row["posterScopes"].copy(),
+        "coverage": row["coverage"].copy(),
         "hasPreview": template_preview(base) is not None,
     }
 

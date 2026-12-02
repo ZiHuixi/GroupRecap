@@ -10,6 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from app.compose.coverage import coverage
 from app.compose.expand import expand
 from app.compose.manifest import accepts
 from app.declare.analysis import validate_analysis
@@ -108,17 +109,6 @@ def module_node(manifest, module_id, serial=0, source=None):
     slots = manifest['slotModules'][background]['slots']
     return {'id': 'module-' + str(serial), 'background': background,
             'modules': [node] + [{'module': ''} for _ in slots[1:]]}
-
-
-def coverage(manifest):
-    refs = []
-    for item_id, output_id in OUTPUTS_BY_REF:
-        ref = {'itemId': item_id, 'outputId': output_id}
-        matches = [key for key, spec in manifest['modules'].items()
-                   if accepts(spec, ref) or item_id + '::' + output_id in spec.get('inputs', {}).values()]
-        refs.append({'ref': item_id + '::' + output_id, 'modules': matches})
-    return {'total': len(refs), 'covered': sum(bool(row['modules']) for row in refs),
-            'missing': [row['ref'] for row in refs if not row['modules']], 'outputs': refs}
 
 
 def coverage_plan(manifest, scope="group"):

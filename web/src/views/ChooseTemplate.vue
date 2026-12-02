@@ -112,9 +112,15 @@ onMounted(() => {
       <section class="template-grid" role="radiogroup" aria-label="可用模板">
         <label v-for="(item, index) in templates" :key="item.id" class="template-card" :class="{ selected: item.id === selected }">
           <input v-model="selected" class="template-radio" type="radio" name="template" :value="item.id" :aria-label="item.name" :disabled="saving" />
-          <span class="template-cover">
-            <img v-if="item.previewUrl && !failedImages.includes(item.id)" :src="item.previewUrl" alt="" :loading="index < 2 ? 'eager' : 'lazy'" decoding="async" @error="failedImages.push(item.id)" />
-            <span v-else class="template-no-cover"><WorkspaceIcon name="theme" :size="28" />暂无预览图</span>
+          <span class="template-preview">
+            <span class="template-cover">
+              <img v-if="item.previewUrl && !failedImages.includes(item.id)" :src="item.previewUrl" alt="" :loading="index < 2 ? 'eager' : 'lazy'" decoding="async" @error="failedImages.push(item.id)" />
+              <span v-else class="template-no-cover"><WorkspaceIcon name="theme" :size="28" />暂无预览图</span>
+            </span>
+            <span v-if="item.releaseNotes" class="template-release">
+              <strong>本次更新</strong>
+              <span>{{ item.releaseNotes }}</span>
+            </span>
           </span>
           <span class="template-indicator" aria-hidden="true"></span>
           <span class="template-details">
@@ -123,10 +129,24 @@ onMounted(() => {
               <span v-if="item.id === currentTheme" class="pill pill-accent">当前使用</span>
               <span v-else-if="item.id === fallback" class="pill">默认</span>
             </span>
+            <span class="template-meta">
+              <span><span class="muted">作者</span><strong>{{ item.author }}</strong></span>
+              <span><span class="muted">版本</span><strong class="num">{{ item.version }}</strong></span>
+              <span><span class="muted">更新日期</span><time v-if="item.updatedAt" class="num" :datetime="item.updatedAt">{{ item.updatedAt }}</time><span v-else>未提供</span></span>
+            </span>
             <span v-if="item.description || item.tagline" class="template-description">{{ item.description || item.tagline }}</span>
-            <span v-if="item.scenes || item.personalScenes" class="template-metrics">
+            <span v-if="item.scenes || item.personalScenes || item.modules" class="template-metrics">
               <span v-if="item.scenes" class="template-metric"><span class="muted">群聊默认</span><strong class="num">{{ item.scenes }}<small> 屏</small></strong></span>
               <span v-if="item.personalScenes" class="template-metric"><span class="muted">个人默认</span><strong class="num">{{ item.personalScenes }}<small> 屏</small></strong></span>
+              <span v-if="item.modules" class="template-metric"><span class="muted">模块库</span><strong class="num">{{ item.modules }}<small> 个</small></strong></span>
+            </span>
+            <span v-if="item.coverage" class="template-coverage">
+              <span class="template-coverage-heading">
+                <strong>分析输出覆盖</strong>
+                <span class="num"><strong>{{ Math.round(100 * item.coverage.covered / item.coverage.total) }}%</strong><span class="muted">{{ item.coverage.covered }} / {{ item.coverage.total }}</span></span>
+              </span>
+              <meter :value="item.coverage.covered" :max="item.coverage.total" aria-label="分析输出覆盖"></meter>
+              <span v-if="item.coverage.extra !== null" class="template-caption num">默认版式覆盖 {{ item.coverage.covered - item.coverage.extra }} 项 · 模块库额外覆盖 {{ item.coverage.extra }} 项</span>
             </span>
             <span v-if="item.contentExamples.length" class="template-examples">
               <span class="template-caption">内容举例</span>
@@ -154,15 +174,15 @@ onMounted(() => {
 
 <style scoped>
 .template-page {
-  --page-width: 1080px;
-  --page-gutter: clamp(12px, 3.8vw, 52px);
+  --page-width: 1260px;
+  --page-gutter: clamp(24px, 3.6vw, 52px);
   --page-spacing: 22px;
   padding-block: clamp(24px, 4vw, 44px) 34px;
 }
 .template-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
 .template-card {
   position: relative; min-width: 0;
-  display: grid; align-items: start; grid-template-columns: minmax(0, 43%) minmax(0, 1fr); gap: clamp(10px, 1.5vw, 18px);
+  display: grid; align-items: start; grid-template-columns: minmax(0, 35%) minmax(0, 1fr); gap: clamp(14px, 1.65vw, 24px);
   padding: clamp(9px, 1.1vw, 14px);
   border: 1px solid var(--border); border-radius: 16px; background: var(--panel); cursor: pointer;
 }
@@ -173,6 +193,9 @@ onMounted(() => {
   position: absolute; inset: 0; z-index: 1;
   width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit;
 }
+.template-preview { min-width: 0; display: grid; align-content: start; gap: 12px; }
+.template-release { display: grid; gap: 4px; padding: 2px 2px 4px; color: var(--muted); font-size: var(--text-xs); line-height: 1.55; overflow-wrap: anywhere; }
+.template-release strong { color: var(--fg); }
 .template-cover {
   position: relative; display: grid; place-items: center; overflow: hidden;
   width: 100%; aspect-ratio: 390 / 844; border-radius: 10px;
@@ -193,10 +216,13 @@ onMounted(() => {
   content: ''; width: 10px; height: 6px;
   border-left: 2px solid; border-bottom: 2px solid; transform: translateY(-1px) rotate(-45deg);
 }
-.template-details { min-width: 0; display: grid; align-content: start; gap: 16px; padding: 6px 2px 9px 0; }
+.template-details { min-width: 0; display: grid; align-content: start; gap: 14px; padding: 6px 2px 9px 0; }
 .template-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; padding-right: 24px; }
 .template-name { font-size: clamp(17px, 2vw, 24px); line-height: 1.2; overflow-wrap: anywhere; }
-.template-description { color: var(--muted); line-height: 1.55; overflow-wrap: anywhere; }
+.template-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(84px, 1.15fr); gap: 7px; }
+.template-meta > span { display: grid; align-content: start; gap: 2px; overflow-wrap: anywhere; font-size: var(--text-xs); }
+.template-meta :is(strong, time) { font-weight: 600; font-size: var(--text-sm); }
+.template-description { min-height: 3.1em; color: var(--muted); line-height: 1.55; overflow-wrap: anywhere; }
 .template-metrics {
   display: flex; flex-wrap: wrap; gap: 9px 13px; padding-block: 12px;
   border-block: 1px solid var(--border);
@@ -204,6 +230,14 @@ onMounted(() => {
 .template-metric { flex: 1 0 auto; display: grid; gap: 1px; font-size: var(--text-xs); }
 .template-metric strong { font-size: 24px; line-height: 1.2; }
 .template-metric small { color: var(--muted); font-size: var(--text-xs); font-weight: 500; }
+.template-coverage { display: grid; gap: 7px; padding-bottom: 13px; border-bottom: 1px solid var(--border); }
+.template-coverage-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 9px; }
+.template-coverage-heading > span { display: flex; align-items: baseline; gap: 7px; font-size: var(--text-xs); }
+.template-coverage-heading > span strong { font-size: var(--text-label); color: var(--accent); }
+.template-coverage meter { appearance: none; display: block; width: 100%; height: 6px; }
+.template-coverage meter::-webkit-meter-bar { height: 6px; border: 0; border-radius: 4px; background: var(--border); }
+.template-coverage meter::-webkit-meter-optimum-value { border-radius: 4px; background: var(--accent); }
+.template-coverage meter::-moz-meter-bar { border-radius: 4px; background: var(--accent); }
 .template-examples { display: grid; gap: 6px; }
 .template-caption { color: var(--muted); font-size: var(--text-xs); }
 .template-topics { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 5px; }
@@ -224,16 +258,4 @@ onMounted(() => {
   background: var(--panel); box-shadow: 0 4px 18px #19191d0c;
 }
 .template-actions strong { margin-right: auto; padding-left: 5px; overflow-wrap: anywhere; }
-@media (max-width: 820px) {
-  .template-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  .template-card { grid-template-columns: minmax(0, min(43%, 192px)) minmax(0, 1fr); }
-}
-@media (max-width: 480px) {
-  .template-details { gap: 10px; }
-  .template-indicator { top: 12px; right: 12px; }
-  .template-description { font-size: var(--text-sm); }
-  .template-metrics { gap: 6px 9px; padding-block: 8px; }
-  .template-metric strong { font-size: 20px; }
-  .template-actions .btn { flex: 1 0 100%; }
-}
 </style>
