@@ -352,3 +352,14 @@ def test_initialize_is_idempotent_and_only_creates_active_tables(tmp_path):
         "analysis_exports", "analysis_inputs", "ai_requests", "ai_jobs", "ai_job_units",
         "ai_image_cache", "ai_manual_packages",
     }
+
+
+def test_database_does_not_open_a_newer_format(tmp_path):
+    path = tmp_path / 'newer.db'
+    with sqlite3.connect(path) as conn:
+        conn.execute('PRAGMA user_version=999')
+    with pytest.raises(ValueError, match='999'):
+        Database(path).initialize()
+    with sqlite3.connect(path) as conn:
+        assert conn.execute('PRAGMA user_version').fetchone()[0] == 999
+        assert conn.execute('SELECT count(*) FROM sqlite_master').fetchone()[0] == 0

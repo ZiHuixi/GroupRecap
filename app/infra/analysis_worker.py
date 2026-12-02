@@ -11,7 +11,9 @@ import time
 import uuid
 from types import SimpleNamespace
 
+from .. import __version__
 from . import analysis_store
+from .report_versions import ANALYSIS_FORMAT
 from .jobs import Job
 from .log import get
 from .input_lock import InputLock
@@ -21,7 +23,7 @@ from ..napcat.locking import Lease
 from ..napcat.runtime import atomic_json
 
 _LOG = get('analysis')
-_OPERATIONS = {'native': '聊天记录分析', 'reanalyze': '重新分析'}
+_OPERATIONS = {'native': '聊天记录分析', 'reanalyze': '重新分析', 'recover': '重新分析并创建副本'}
 
 
 def _worker(descriptor,events,cancel,gate):
@@ -44,7 +46,7 @@ def _execute_worker(descriptor,events,cancel):
         from .db import Database
         from .log import setup
         from ..api.analysis import (_corpus_session,_session,_compute_publish,
-            _operational_snapshot,_policy)
+            _operational_snapshot,_policy,_copy_recovered_plan)
         from ..measure.progress import AnalysisEstimate, StepEstimate, partial_work
         from .analysis_execution import counting_workers
         paths = init(override=descriptor['dataRoot'])
@@ -65,7 +67,7 @@ def _execute_worker(descriptor,events,cancel):
         if descriptor.get('dataset'):
             trim(descriptor['dataset'])
         previous = None
-        if descriptor['operation'] == 'native':
+        if descriptor['operation'] in ('native', 'recover'):
             session = _corpus_session(paths.root / 'napcat',descriptor['dataset'],descriptor['settings'])
         else:
             previous = analysis_store.read(paths.analyses,descriptor['previousId'])
@@ -132,6 +134,8 @@ def _execute_worker(descriptor,events,cancel):
         result = _compute_publish(request,session,descriptor['analysisId'],previous=previous,
             changes=descriptor.get('changes'),upload_id=descriptor.get('uploadId'),
             policy=_policy(descriptor['privacy']),progress=progress,should_stop=cancel.is_set)
+        if descriptor['operation'] == 'recover':
+            _copy_recovered_plan(request, descriptor['previousId'], result['analysisId'])
         notify('done',analysisId=result['analysisId'])
         return 'done'
     except InterruptedError:
@@ -255,7 +259,7 @@ class AnalysisSupervisor:
                 if job is None or job.done:
                     continue
                 descriptor = json.loads(path.read_text(encoding='utf-8'))
-                source = {'native':'history','reanalyze':'reanalyze'}[descriptor['operation']]
+                source = {'native':'history','reanalyze':'reanalyze','recover':'reanalyze'}[descriptor['operation']]
                 active.append(dict(job.snapshot(),source=source,task=descriptor.get('historyTaskId'),parent=descriptor.get('previousId')))
             except FileNotFoundError:
                 continue
@@ -350,6 +354,7 @@ class AnalysisSupervisor:
         if len(active)>=8:
             raise ValueError('分析队列已满，请先完成或取消已有任务')
         descriptor = dict(descriptor,dataRoot=str(self.paths.root),ownerToken=self.owner_token,
+            appVersion=__version__,analysisFormat=ANALYSIS_FORMAT,
             execution=normalize_execution(self.database.get_setting(SETTING_KEY)))
         ident = descriptor['analysisId']
         # Validate the filename and persist the full request before starting.

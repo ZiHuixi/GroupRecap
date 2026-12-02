@@ -16,6 +16,9 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence
 
 
+DATABASE_FORMAT = 1
+
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS ai_manual_packages (id TEXT PRIMARY KEY, report_id TEXT NOT NULL, template TEXT NOT NULL, value TEXT NOT NULL);
 
@@ -85,20 +88,40 @@ class Database:
 
     # ------------------------------------------------------------ 连接
     @contextmanager
-    def connect(self) -> Iterator[sqlite3.Connection]:
+    def connect(self, *, configure=True) -> Iterator[sqlite3.Connection]:
         conn = sqlite3.connect(self.path, timeout=15.0, isolation_level=None)
         try:
             conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute("PRAGMA synchronous=NORMAL")
-            conn.execute("PRAGMA foreign_keys=ON")
+            if configure:
+                self._configure(conn)
             yield conn
         finally:
             conn.close()
 
+    @staticmethod
+    def _configure(conn):
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+
+    @staticmethod
+    def _check_format(conn):
+        version = conn.execute('PRAGMA user_version').fetchone()[0]
+        if not 0 <= version <= DATABASE_FORMAT:
+            raise ValueError(f'本地设置和报告索引需要更新版本的 GroupRecap（格式 {version}）')
+
     def initialize(self) -> None:
-        with self.connect() as conn:
-            conn.executescript(_SCHEMA)
+        with self.connect(configure=False) as conn:
+            self._check_format(conn)
+            self._configure(conn)
+            conn.execute('BEGIN IMMEDIATE')
+            self._check_format(conn)
+            statement = ''
+            for line in _SCHEMA.splitlines(keepends=True):
+                statement += line
+                if sqlite3.complete_statement(statement):
+                    conn.execute(statement)
+                    statement = ''
             # Extend the operational queue created by early development builds.
             columns = {r['name'] for r in conn.execute('PRAGMA table_info(ai_job_units)')}
             for name, declaration in (('status', "TEXT NOT NULL DEFAULT 'queued'"), ('kind', "TEXT NOT NULL DEFAULT 'copy'"),
@@ -109,6 +132,8 @@ class Database:
                 conn.execute("UPDATE ai_job_units SET status=json_extract(value,'$.status'), kind=json_extract(value,'$.kind'), "
                              "revision=COALESCE(json_extract(value,'$.revision'),0), slots=COALESCE(json_array_length(value,'$.tasks'),0)")
             conn.execute('CREATE INDEX IF NOT EXISTS idx_ai_units_progress ON ai_job_units(job_id,kind,status,revision)')
+            conn.execute(f'PRAGMA user_version={DATABASE_FORMAT}')
+            conn.commit()
 
     def save_ai_manual(self, value):
         with self.connect() as conn:
@@ -344,11 +369,26 @@ class Database:
             conn.execute("DELETE FROM analysis_review_headers WHERE analysis_id=?", (analysis_id,))
 
     def save_analysis_summary(self, analysis):
+        from .report_versions import analysis_versions
+
         value = {key: analysis[key] for key in ('group', 'privacy', 'addressing')}
+        value["versions"] = analysis_versions(analysis)
         with self.connect() as conn:
             conn.execute('INSERT INTO analysis_summaries (analysis_id, created_at, value) VALUES (?, ?, ?)',
                          (analysis['analysisId'], analysis['createdAt'],
                           json.dumps(value, ensure_ascii=False, allow_nan=False)))
+
+    def get_report_versions(self, analysis_id):
+        with self.connect() as conn:
+            row = conn.execute("SELECT json_extract(value, '$.versions') FROM analysis_summaries WHERE analysis_id=?",
+                               (analysis_id,)).fetchone()
+        return json.loads(row[0]) if row and row[0] else {}
+
+    def save_plan_versions(self, analysis_id, versions):
+        with self.connect() as conn:
+            conn.execute("""UPDATE analysis_summaries SET value=json_set(
+                value, '$.versions', json_patch(COALESCE(json_extract(value, '$.versions'), '{}'), json(?)))
+                WHERE analysis_id=?""", (json.dumps({"plan": versions}), analysis_id))
 
     @contextmanager
     def analysis_summaries(self):

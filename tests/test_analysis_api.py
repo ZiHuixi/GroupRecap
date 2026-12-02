@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from app import __version__
 from app.infra import analysis_store
 from app.server import create_app
 from app.measure.analysis import AnalysisSession
@@ -361,6 +362,8 @@ def test_report_list_only_reads_the_index_and_skips_unpublished_or_unindexed_fil
             "group": {"name": "合成群", "analyzedMessages": 12},
             "privacy": {"mode": "private"}, "addressing": "uin",
             "bytes": 44_000_000, "exists": True,
+            "compatibility": "compatible",
+            "versions": {"appVersion": __version__, "analysisFormat": 1},
         }]}
         assert [row["analysisId"] for row in client.get("/api/analysis").json()["analyses"]] == ["newer", "older"]
         (paths.analyses / "newer.json").unlink()
@@ -512,3 +515,39 @@ def test_local_dictionary_seeds_new_analysis(tmp_path):
         assert client.get(f"/api/analysis/{analysis_id}").json() == first
         child = client.post(f"/api/analysis/{analysis_id}/reanalyze", json={"changes": {}}).json()
         assert child["params"]["word.cloud"] == first["params"]["word.cloud"]
+
+
+def test_incompatible_report_can_recover_without_overwriting_original(tmp_path):
+    source = tmp_path / 'source'
+    source.mkdir()
+    root = tmp_path / 'data'
+    app = create_app(str(root))
+    with TestClient(app) as client:
+        report = analyze_fixture(client, write_export(source, leaderboard_fixture()).read_bytes()).json()
+        ident = report['analysisId']
+        plan = {'theme': 'standard', 'mode': 'default'}
+        assert client.put(f'/api/plans/{ident}', json={'plan': plan}).status_code == 200
+        row = client.get('/api/analysis').json()['analyses'][0]
+        assert row['versions']['appVersion'] == __version__
+        assert row['versions']['plan']['templateId'] == 'standard'
+        assert client.get(f'/api/analysis/{ident}/compatibility').json()['status'] == 'compatible'
+
+        with app.state.db.connect() as conn:
+            conn.execute("UPDATE analysis_summaries SET value=json_set(value,'$.versions.analysisFormat',2)")
+        assert client.get(f'/api/analysis/{ident}/compatibility').json()['status'] == 'newer'
+        assert client.put(f'/api/plans/{ident}', json={'plan': None}).status_code == 409
+        with app.state.db.connect() as conn:
+            conn.execute("UPDATE analysis_summaries SET value=json_remove(value,'$.versions')")
+        report['version'] = 'legacy'
+        original = json.dumps(report, ensure_ascii=False)
+        path = root / 'analyses' / f'{ident}.json'
+        path.write_text(original, encoding='utf-8')
+        assert client.get('/api/analysis').json()['analyses'][0]['compatibility'] == 'unchecked'
+        assert client.get(f'/api/analysis/{ident}/compatibility').json()['canRecover']
+        response = client.post(f'/api/analysis/{ident}/recover')
+        assert response.status_code == 200, response.text
+        recovered = response.json()['analysisId']
+        assert recovered != ident
+        assert _wait_job(client, recovered)['stage'] == 'done'
+        assert client.get(f'/api/plans/{recovered}').json()['plan']['theme'] == 'standard'
+        assert path.read_text(encoding='utf-8') == original

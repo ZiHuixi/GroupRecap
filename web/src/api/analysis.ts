@@ -15,6 +15,14 @@ export function streamAnalysisProgress(id: string, onEvent: (event: ProgressEven
   return streamProgress(id, onEvent, onError)
 }
 
+export async function fetchReportCompatibility(id: string) {
+  return requestJSON<import('../types/analysis').ReportCompatibility>(`/analysis/${encodeURIComponent(id)}/compatibility`)
+}
+
+export async function recoverReport(id: string) {
+  return requestJSON<{ analysisId: string; stage: string }>(`/analysis/${encodeURIComponent(id)}/recover`, { method: 'POST' })
+}
+
 export function fetchAnalyses(limit = 50, offset = 0): Promise<{ analyses: AnalysisSummary[] }> {
   return requestJSON(`/analysis?${new URLSearchParams({ limit: String(limit), offset: String(offset) })}`)
 }

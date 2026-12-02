@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { deleteAnalysis, fetchActiveAnalyses, fetchAnalyses } from '../api/analysis'
+import { deleteAnalysis, fetchActiveAnalyses, fetchAnalyses, fetchReportCompatibility, recoverReport } from '../api/analysis'
 import { qqGroupAvatar } from '../api/napcat'
 import type { ActiveAnalysis } from '../api/analysis'
 import AnalysisProgressCard from '../components/AnalysisProgressCard.vue'
@@ -9,7 +9,7 @@ import DeleteListAction from '../components/DeleteListAction.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { bytes, dateRange } from '../lib/format'
 import { forgetAnalysis, pendingAnalyses } from '../lib/report-workflow'
-import type { AnalysisSummary } from '../types/analysis'
+import type { AnalysisSummary, ReportCompatibility } from '../types/analysis'
 
 const route = useRoute(), router = useRouter()
 const reports = ref<AnalysisSummary[]>([])
@@ -17,6 +17,9 @@ const loading = ref(true)
 const error = ref('')
 const deleteNotice = ref('')
 const deleting = ref('')
+const checking = ref('')
+const recovering = ref('')
+const compatibility = ref<Record<string, ReportCompatibility>>({})
 const query = ref('')
 const jobs = ref<ActiveAnalysis[]>(pendingAnalyses())
 let taskPoll: number | undefined
@@ -82,6 +85,26 @@ async function load() {
   try { reports.value = (await fetchAnalyses(100)).analyses }
   catch (err) { error.value = err instanceof Error ? err.message : String(err) }
   finally { loading.value = false }
+}
+
+async function inspect(row: AnalysisSummary) {
+  checking.value = row.analysisId
+  try {
+    const result = await fetchReportCompatibility(row.analysisId)
+    if (result.status === 'compatible') await router.push({ name: 'editor', params: { id: row.analysisId } })
+    else compatibility.value[row.analysisId] = result
+  } catch (err) { deleteNotice.value = (err as Error).message }
+  finally { checking.value = '' }
+}
+
+async function recover(row: AnalysisSummary) {
+  recovering.value = row.analysisId
+  try {
+    const job = await recoverReport(row.analysisId)
+    mergeJob({ ...job, source: 'reanalyze' })
+    await router.replace({ name: 'reports', query: { analysis: job.analysisId, source: 'reanalyze' } })
+  } catch (err) { deleteNotice.value = (err as Error).message }
+  finally { recovering.value = '' }
 }
 
 async function remove(row: AnalysisSummary) {
@@ -159,15 +182,23 @@ onBeforeUnmount(() => {
                 <small class="muted num">
                   <span v-if="row.group.id">群 {{ row.group.id }}</span>
                   <span :title="row.analysisId">编号 {{ row.analysisId.slice(-6) }}</span>
+                  <span v-if="row.versions?.appVersion">创建于 v{{ row.versions.appVersion }}</span>
+                  <span v-if="row.versions?.plan">模板 v{{ row.versions.plan.templateVersion }}</span>
                   <span v-if="row.exists && row.bytes != null">分析文件 {{ bytes(row.bytes) }}</span>
                 </small>
+                <small v-if="compatibility[row.analysisId]" role="status">{{ compatibility[row.analysisId]?.message }}</small>
+                <small v-else-if="row.compatibility === 'newer'">需升级后打开</small>
+                <small v-else-if="row.compatibility === 'reanalyze'">分析格式需要检查</small>
               </div>
             </div></td>
             <td class="num">{{ reportPeriod(row) }}</td>
             <td class="num">{{ row.group.analyzedMessages?.toLocaleString('zh-CN') ?? '—' }}</td>
             <td class="num muted"><time :datetime="row.createdAt">{{ row.createdAt.replace('T', ' ').slice(0, 19) }}</time></td>
             <td><div class="desk-actions">
-              <RouterLink v-if="row.exists" class="btn btn-sm" :to="{ name: 'editor', params: { id: row.analysisId } }">打开</RouterLink>
+              <button v-if="compatibility[row.analysisId]?.canRecover" class="btn btn-sm" :disabled="!!recovering" @click="recover(row)">重算副本</button>
+              <RouterLink v-else-if="row.compatibility === 'newer' || compatibility[row.analysisId]?.status === 'newer'" class="btn btn-sm" :to="{ name: 'settings', query: { section: 'about' } }">查看更新</RouterLink>
+              <RouterLink v-else-if="compatibility[row.analysisId]" class="btn btn-sm" :to="{ name: 'exports' }">已有导出</RouterLink>
+              <button v-else-if="row.exists" class="btn btn-sm" :disabled="!!checking" @click="inspect(row)">{{ checking === row.analysisId ? '检查中…' : '打开' }}</button>
               <span v-else class="muted">文件已移除</span>
               <DeleteListAction :item="`${row.group.name || '群聊报告'} · ${row.createdAt.replace('T', ' ').slice(0, 19)}`"
                 label="删除分析" description="将删除这份分析和专属文件。其他任务使用的消息归档会保留。"
