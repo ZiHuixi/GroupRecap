@@ -1,12 +1,30 @@
 """rank presenter."""
-from .common import select, row_payload, payload_base
+from ...infra.formatting import human_bytes
+from ...ingest.models import UNKNOWN_FILE_SIZE
+from .common import numeric, select, row_payload, payload_base
+
+
+def _file_size_measure(measure):
+    # A saved analysis has only the maximum for each member. Omit unknown
+    # sizes here and recover each affected person's actual maximum on rerun.
+    sizes = {key: row['v'] for key, row in measure['rows'].items()
+             if numeric(row.get('v')) and row['v'] > 0}
+    unknown = {key for key, size in sizes.items() if size >= UNKNOWN_FILE_SIZE}
+    facts = dict(measure.get('facts', {}))
+    if unknown:
+        facts.update(total=len(sizes) - len(unknown), note='旧分析含未知体积的文件，重新分析可恢复完整排名。')
+    elif sizes and 'note' in facts:
+        facts['note'] = f"每人取自己发过的最大一个文件（全群最大 {human_bytes(max(sizes.values()))}）"
+    rows = {key: {field: value for field, value in row.items() if field != 'd' or key not in sizes}
+            for key, row in measure['rows'].items() if key not in unknown}
+    return {**measure, 'rows': rows, 'facts': facts}
 
 
 def present(measure, output, roster=(), rule=None, ops=None):
-    selected, effective = select(measure, output, roster, rule, ops)
+    if output.schema == 'media.fileSize/main':
+        measure = _file_size_measure(measure)
+    selected, _ = select(measure, output, roster, rule, ops)
     rows = [row_payload(row, output) for row in selected]
-    for row in rows:
-        pass
     payload = payload_base(output, ops, measure)
     members = {row["pid"]: row for row in roster}
     for field, reference, name_field in output.format.get("factReferences", ()):

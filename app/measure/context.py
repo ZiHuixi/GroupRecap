@@ -32,16 +32,6 @@ def fmt_num(value: Any, unit: str = "", digits: int = 1) -> str:
     return "%s%s" % (value, unit)
 
 
-def human_bytes(value: float) -> str:
-    """字节 -> 人读文本（MB / KB / B），按 1024 进位。"""
-
-    if value >= 1024.0 * 1024.0:
-        return "%.1f MB" % (value / (1024.0 * 1024.0))
-    if value >= 1024.0:
-        return "%.1f KB" % (value / 1024.0)
-    return "%d B" % int(value)
-
-
 def pct(value: float, digits: int = 1) -> str:
     """0.123 -> "12.3%"。"""
 

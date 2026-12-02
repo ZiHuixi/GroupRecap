@@ -4,6 +4,7 @@ from math import floor
 import re
 
 from ...declare.rules import merge_rules
+from ...infra.formatting import human_bytes
 from ..names import extra_names, extra_display
 from ..ops import OPS
 
@@ -24,11 +25,7 @@ def display(value, fmt):
     if fmt.get("style") == "hours":
         return "%.0f 分钟" % (value*60) if value < 1 else "%.1f 小时" % value if value < 24 else "%.1f 天" % (value/24)
     if fmt.get("style") == "bytes":
-        size = float(value)
-        for unit in ("B", "KB", "MB", "GB", "TB"):
-            if abs(size) < 1024 or unit == "TB":
-                return ("%d B" % size) if unit == "B" else ("%.*f %s" % (fmt.get("digits", 1), size, unit))
-            size /= 1024
+        return human_bytes(value, fmt.get("digits", 1))
     if fmt.get("style") == "percent":
         return f'{value * 100:.{fmt.get("digits", 1)}f}%'
     digits = fmt.get("digits", 1)

@@ -6,6 +6,7 @@ from app.declare.privacy import schemas_for_analysis
 from app.declare.registry import ITEMS_BY_ID
 from app.ingest.analysis_privacy import apply_analysis_privacy
 from app.ingest.identity import build_identity_index
+from app.ingest.models import UNKNOWN_FILE_SIZE
 from app.ingest.privacy import PrivacyPolicy
 from tests.fixture_messages import load_export
 from app.measure import runtime
@@ -49,6 +50,29 @@ def test_media_and_records_retain_observations_and_derive_private_labels(tmp_pat
     assert '同名' not in public_view['rec.sameSecond']['main']['who']
     assert '私密文件.pdf' not in str(public['measures'])
     assert snapshot == before
+
+def test_unknown_file_size_does_not_mask_the_real_maximum(tmp_path):
+    now = stamp('2026-01-01T12:00:00')
+    sender = user('10001', '甲')
+    messages = [msg(msg_id='unknown', seq=1, ts=now, sender=sender,
+                    elements=[file_element('unknown', UNKNOWN_FILE_SIZE)]),
+                msg(msg_id='known', seq=2, ts=now + 1000, sender=sender,
+                    elements=[file_element('known.zip', 3 * 1024**3)])]
+    export = load_export(str(write_export(tmp_path, messages)))
+    session = AnalysisSession(export, build_identity_index(export.messages), 'unknown-file-size')
+    items = ('media.fileSize', 'media.spaceTrend', 'media.fileTypes')
+    snapshot = session.run('unknown-file-size', item_ids=items)
+    view = blocks(snapshot, items=items)['blocks']
+    assert view['media.fileSize']['main']['rows'][0]['display'] == '3.0 GB'
+    assert view['media.spaceTrend']['main']['points'][0]['bytes'] == 3 * 1024**3
+    assert sum(row['value'] for row in view['media.fileTypes']['main']['bins']) == 2
+
+    legacy = snapshot['measures']['media.fileSize']['main']
+    legacy['rows']['10001'].update(v=UNKNOWN_FILE_SIZE, d='8796093022208.0 MB')
+    ranked = blocks(snapshot, items=['media.fileSize'])['blocks']['media.fileSize']['main']
+    assert not ranked['rows']
+    assert '重新分析' in ranked['note']
+
 
 def test_migrated_media_record_and_face_domains_do_not_construct_payloads(monkeypatch):
     import importlib
