@@ -2,12 +2,12 @@
 from collections import defaultdict
 from ..artifacts import spooled, row_buffer
 from ...corpus.projections import fact_rows
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 from typing import Mapping
 from .frozen import freeze, freeze_pairs
 
-from ...ingest.models import Resource
+from ...ingest.models import UNKNOWN_FILE_SIZE, Resource
 
 
 def sticker_key(resource):
@@ -61,6 +61,8 @@ class ResourceDataset:
             if message.card_title or message.card_url:
                 cards.append((person, message.card_title, message.card_url))
             for resource in message.resources:
+                if resource.kind == "file" and resource.size >= UNKNOWN_FILE_SIZE:
+                    resource = replace(resource, size=0)
                 total += 1
                 occurrences.append((index, resource))
                 resource_events.append((person, message.timestamp_ms, resource))

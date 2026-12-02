@@ -19,6 +19,9 @@ from typing import Any, Dict, Optional, Tuple
 SHANGHAI_OFFSET_SECONDS = 8 * 3600
 _MS_PER_HOUR = 3_600_000
 
+# Native QQ can report INT64_MAX when the file size is unavailable.
+UNKNOWN_FILE_SIZE = (1 << 63) - 1
+
 
 class MessageKind(str, Enum):
     """消息主类型（按优先级从高到低判定，见 ingest.elements）。"""

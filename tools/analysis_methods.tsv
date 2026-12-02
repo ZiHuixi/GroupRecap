@@ -76,7 +76,7 @@ media.cards	有卡片标题或地址的消息进入卡片统计。已识别的�
 media.links	从card_url及所有资源url解析域名并累加；未遍历普通正文的每个URL，所以不能泛称全部外链；个人取最多域名。
 media.dedup	image总发送次数−非空MD5种数=重复量，重复率=重复量÷总发送数；缺MD5也会进入总量但不进种数，因此可能高估重复。
 media.imageCount	按个人bucket.images累计普通图片数（贴纸另计）；附注的资源图片总数可能包含其他image子类型，需区分。
-media.fileSize	遍历kind=file且size>0，每人取最大的单文件字节数和名字；不是总文件占用。
+media.fileSize	遍历有有效体积的文件，每人取最大的单文件字节数和名字。排除 QQ 未知体积占位值。
 media.spaceTrend	按消息所属YYYY-MM累计正size资源字节，v=字节÷1024²并保留bytes；个人取自己的最大上传月份。
 media.fileTypes	从每个资源filename取扩展名并映射图片/视频/音频/文档/压缩包/代码/其他/无扩展名，按发送次数计数；个人取最高类型。
 emote.overview	逐消息统计QQ face、market_face、sticker次数，加正文Unicode有效emoji簇个数，累加四类总量/各类使用人数/份额。一条消息可以贡献多类多次。 各类另保留使用人数与参与人数分母；使用次数、成员渗透率为不同读数。

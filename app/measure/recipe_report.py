@@ -1,7 +1,8 @@
 """Human-readable diagnostics projected from shared report readings."""
 
 from .checks import write_checks
-from .context import fmt_num, date_label, pct, human_bytes
+from ..infra.formatting import human_bytes
+from .context import fmt_num, date_label, pct
 from .toolkit.extra import RESOURCE_LABELS
 
 

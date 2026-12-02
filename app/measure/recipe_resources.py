@@ -3,7 +3,8 @@
 from collections import Counter
 
 from ..declare.analysis import fingerprint
-from .context import human_bytes, median, ratio, sample_min
+from ..infra.formatting import human_bytes
+from .context import median, ratio, sample_min
 from .people import write_people, write_projection, write_unavailable
 from .projection import best_of
 
