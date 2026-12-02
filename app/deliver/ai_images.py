@@ -7,6 +7,7 @@ import time
 import uuid
 from collections import Counter
 
+from .assets import image_color_mode
 from . import ai_cost as cost
 from .ai import DEFAULT_MODEL, DEFAULT_BASE_URL
 from .ai_content import cleaner
@@ -57,7 +58,7 @@ def describe(paths, db, resource, config, key, roster):
     from PIL import Image, ImageOps
     data = asset_store.read(paths.assets, resource['inputId'], resource['resourceId'])
     with Image.open(io.BytesIO(data)) as source:
-        image = ImageOps.exif_transpose(source).convert('RGB')
+        image = image_color_mode(ImageOps.exif_transpose(source))
         image.thumbnail((256, 256))
         buf = io.BytesIO()
         image.save(buf, 'WEBP', quality=80)

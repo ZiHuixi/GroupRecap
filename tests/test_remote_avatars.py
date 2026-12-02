@@ -2,6 +2,7 @@ import base64
 import io
 import json
 import re
+import warnings
 from pathlib import Path
 
 import pytest
@@ -10,9 +11,28 @@ from PIL import Image
 
 from app.declare.avatars import remote_avatar
 from app.declare.analysis import validate_analysis
+from app.deliver.assets import _encode_image, image_color_mode
 from app.server import create_app
 from tests.fixture_messages import analyze_fixture
 from tests._helpers import leaderboard_fixture, write_export, site_scripts, confirm_text_review
+
+
+def test_palette_alpha_is_preserved_before_preparing_avatars():
+    palette = Image.new('P', (16, 16), color=0)
+    palette.putpalette([255, 0, 0, 0, 0, 255] + [0] * (256 * 3 - 6))
+    palette.paste(1, (8, 0, 16, 16))
+    source = io.BytesIO()
+    palette.save(source, 'PNG', transparency=bytes([0, 255]))
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', UserWarning)
+        with Image.open(source) as original:
+            converted = image_color_mode(original)
+            assert converted.getpixel((0, 0))[3] == 0
+            assert converted.getpixel((15, 0))[3] == 255
+        encoded = _encode_image(source.getvalue())
+        assert encoded is not None
+    with Image.open(io.BytesIO(encoded[0])) as avatar:
+        assert min(avatar.getpixel((0, 0))) >= 245
 
 
 def test_report_and_poster_reuse_cached_avatars(tmp_path, monkeypatch):

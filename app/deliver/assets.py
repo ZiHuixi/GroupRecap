@@ -73,6 +73,13 @@ def uin_from_filename(filename: str) -> Optional[str]:
     return candidate if candidate.isdigit() else None
 
 
+def image_color_mode(image):
+    """Convert palette transparency to an alpha channel before resizing."""
+    if "A" in image.mode or "transparency" in image.info:
+        return image.convert("RGBA")
+    return image if image.mode == "RGB" else image.convert("RGB")
+
+
 def _encode_image(data: bytes, *, size: int = AVATAR_SIZE) -> Optional[Tuple[bytes, int, int]]:
     """把头像裁成指定尺寸的正方形 WebP。"""
 
@@ -83,9 +90,7 @@ def _encode_image(data: bytes, *, size: int = AVATAR_SIZE) -> Optional[Tuple[byt
             # 解码期就降到目标尺寸附近：408 张原图可能有 1000x1000，
             # 全尺寸解码再缩放是纯浪费（实测 2.36s -> 1.23s）。
             image.draft("RGB", (size * 2, size * 2))
-            image = ImageOps.exif_transpose(image)
-            if image.mode not in ("RGB", "RGBA"):
-                image = image.convert("RGBA" if "A" in image.mode else "RGB")
+            image = image_color_mode(ImageOps.exif_transpose(image))
             square = ImageOps.fit(image, (size, size), method=Image.LANCZOS)
             if square.mode == "RGBA":
                 # 透明底在深浅主题下都不好看，统一铺白

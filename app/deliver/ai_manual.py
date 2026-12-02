@@ -5,6 +5,7 @@ import json
 import re
 import zipfile
 
+from .assets import image_color_mode
 from .ai import request_messages
 from ..infra import asset_store
 
@@ -62,7 +63,7 @@ def archive(package, paths):
                 continue
             data = asset_store.read(paths.assets, resource['inputId'], resource['resourceId'])
             with Image.open(io.BytesIO(data)) as source:
-                image = ImageOps.exif_transpose(source).convert('RGB')
+                image = image_color_mode(ImageOps.exif_transpose(source))
                 image.thumbnail((256, 256))
                 target = io.BytesIO();image.save(target, 'WEBP', quality=80)
             output.writestr(resource['attachment'], target.getvalue())
