@@ -151,6 +151,13 @@ export interface AnalysisSummary {
   createdAt: string
   bytes: number
   exists: boolean
+  compatibility?: 'unchecked' | 'compatible' | 'reanalyze' | 'newer'
+  versions?: { appVersion?: string; analysisFormat?: number; plan?: { format: number; templateId: string; templateVersion: string } }
+}
+export interface ReportCompatibility {
+  status: 'compatible' | 'reanalyze' | 'newer'
+  message?: string
+  canRecover?: boolean
 }
 export interface AnalysisTask {
   analysisId: string

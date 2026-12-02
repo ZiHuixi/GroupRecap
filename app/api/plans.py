@@ -6,7 +6,7 @@ from ..compose.expand import plan_entries
 from ..compose.normalize import normalize_plan
 from ..compose.manifest import LayoutError
 from ..deliver import html as templates
-from ..infra import plan_store
+from ..infra import plan_store, report_versions
 
 router = APIRouter(prefix="/api/plans")
 
@@ -71,8 +71,11 @@ def save_plan(request: Request, analysis_id: str, body: dict = Body(...)):
     _load(request, analysis_id)
     if set(body) != {"plan"}:
         raise HTTPException(400, "请求必须只包含 plan")
+    _saved_plan(request, analysis_id)  # Protect files saved in a newer format.
+    database = request.app.state.db
     if body["plan"] is None:
         plan_store.remove(request.app.state.paths.plans, analysis_id)
+        database.save_plan_versions(analysis_id, None)
         return {"analysisId": analysis_id, "plan": None}
     plan = _normalize(body["plan"])
     try:
@@ -80,6 +83,7 @@ def save_plan(request: Request, analysis_id: str, body: dict = Body(...)):
         plan_entries(manifest, plan, "group")
         plan_entries(manifest, normalize_plan(plan.get("personal"), plan["theme"]), "person")
         plan_store.write(request.app.state.paths.plans, analysis_id, plan)
+        database.save_plan_versions(analysis_id, report_versions.plan_versions(manifest))
     except (LayoutError, templates.TemplateError) as error:
         raise HTTPException(400, str(error)) from None
     except ValueError:

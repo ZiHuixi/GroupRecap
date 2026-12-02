@@ -29,7 +29,7 @@ from ..declare.input_settings import FILTER_SPECS, input_settings as normalize_s
 from ..declare.privacy import schemas_for_analysis
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.sources import effective_keys, shares_word_assignment
-from ..infra import analysis_store, asset_store, plan_store
+from ..infra import analysis_store, asset_store, plan_store, report_versions
 from ..infra.storage import bytes_at, corpus_storage
 from ..infra.performance import timed, span
 from ..ingest.privacy import PrivacyPolicy, build_alias_map
@@ -143,6 +143,9 @@ def _revision(request, analysis_id):
 
 
 def _load(request, analysis_id):
+    versions = request.app.state.db.get_report_versions(analysis_id)
+    if report_versions.snapshot_status(versions) == "newer":
+        raise HTTPException(409, "这份报告由更新版本创建，请升级 GroupRecap 后打开")
     try:
         return _validated_snapshot(*_revision(request, analysis_id))
     except FileNotFoundError:
@@ -366,7 +369,13 @@ def list_analyses(request: Request, limit: int = Query(50, ge=1, le=500), offset
             if offset:
                 offset -= 1
                 continue
+            versions = summary.pop('versions', {})
+            compatibility = report_versions.snapshot_status(versions)
+            if report_versions.newer_plan(versions):
+                compatibility = 'newer'
+            versions.pop('outputs', None)
             rows.append(dict(summary, analysisId=entry['analysis_id'], createdAt=entry['created_at'],
+                             versions=versions, compatibility=compatibility,
                              bytes=stat.st_size, exists=True))
             if len(rows) == limit:
                 break
@@ -584,6 +593,8 @@ _UNSET_PLAN = object()
 
 
 def _saved_plan(request, analysis_id):
+    if report_versions.newer_plan(request.app.state.db.get_report_versions(analysis_id)):
+        raise HTTPException(409, "保存的版面需要更新版本的 GroupRecap，原文件已保留")
     try:
         return plan_store.read(request.app.state.paths.plans, analysis_id)
     except (OSError, ValueError):
@@ -837,6 +848,91 @@ def export_history(request: Request):
 def list_exports(request: Request, analysis_id: str):
     _load(request, analysis_id)
     return {"analysisId": analysis_id, "exports": _export_records(request, analysis_id)}
+
+
+def _recovery_source(request, analysis_id):
+    from ..corpus.snapshot import open_export
+
+    state = request.app.state
+    try:
+        snapshot = analysis_store.read(state.paths.analyses, analysis_id)
+        provenance = snapshot['provenance']
+        reference = _dataset_reference(request, snapshot)
+        if not reference:
+            raise ValueError('No archive reference')
+        open_export(state.paths.root / 'napcat', reference)
+        settings = provenance.get('inputSettings', {})
+        if provenance.get('inputSettingsRedacted'):
+            settings = state.db.get_analysis_config(analysis_id)['inputSettings']
+        policy = _policy(snapshot['privacy'])
+        return reference, normalize_settings(settings), policy, provenance.get('uploadId', analysis_id)
+    except (AttributeError, TypeError, KeyError, ValueError, OSError, sqlite3.Error, HTTPException):
+        return None
+
+
+@router.get("/{analysis_id}/compatibility")
+def report_compatibility(request: Request, analysis_id: str):
+    versions = request.app.state.db.get_report_versions(analysis_id)
+    status = report_versions.snapshot_status(versions)
+    if status == 'newer' or report_versions.newer_plan(versions):
+        return dict(status='newer', message='此报告或保存的版面需要更新版本的 GroupRecap。')
+    try:
+        _load(request, analysis_id)
+    except HTTPException as error:
+        if error.status_code not in (400, 409):
+            raise
+        available = _recovery_source(request, analysis_id) is not None
+        message = ('原消息仍可读取，可以重新分析并保留旧报告。' if available else
+                   '无法读取报告或用于重算的消息快照。可以重新导入消息，或在导出中心打开已有导出。')
+        return dict(status='reanalyze', message=message, canRecover=available)
+    return dict(status='compatible')
+
+
+@router.post("/{analysis_id}/recover")
+def recover_report(request: Request, analysis_id: str):
+    _require_local_origin(request)
+    state = request.app.state
+    with state.analysis_input_lock:
+        compatibility = report_compatibility(request, analysis_id)
+        if not compatibility.get('canRecover'):
+            raise HTTPException(409, compatibility.get('message', '报告可以直接打开'))
+        source = _recovery_source(request, analysis_id)
+        if source is None:
+            raise HTTPException(409, '无法读取用于重算的消息快照')
+        reference, settings, policy, upload_id = source
+        next_id = _identity()
+        state.db.reserve_analysis_input(next_id, upload_id)
+        try:
+            job = state.analysis_supervisor.submit(dict(operation='recover', analysisId=next_id,
+                previousId=analysis_id, dataset=reference, uploadId=upload_id, settings=settings,
+                privacy=dict(mode=policy.mode, hide=sorted(policy.hide))))
+        except Exception:
+            state.db.release_analysis_input(next_id)
+            raise
+    return dict(analysisId=next_id, stage=job.stage)
+
+
+def _copy_recovered_plan(request, previous_id, analysis_id):
+    from ..compose.normalize import normalize_plan
+    from ..compose.expand import plan_entries
+
+    state = request.app.state
+    with state.analysis_input_lock:
+        try:
+            plan = _saved_plan(request, previous_id)
+            if plan:
+                theme = plan['theme']
+                plan = normalize_plan(plan, theme)
+                manifest = template_files.installed_manifest(template_files.template_dir(theme))
+                person_plan = normalize_plan(plan.get('personal'), theme, personal=True)
+                if not plan_entries(manifest, plan, 'group')[1] and not plan_entries(manifest, person_plan, 'person')[1]:
+                    plan_store.write(state.paths.plans, analysis_id, plan)
+                    state.db.save_plan_versions(analysis_id, report_versions.plan_versions(manifest))
+            privacy = plan_store.read(state.paths.root / 'export-privacy', previous_id)
+            if privacy:
+                plan_store.write(state.paths.root / 'export-privacy', analysis_id, privacy)
+        except (HTTPException, LayoutError, template_files.TemplateError, KeyError, ValueError, OSError):
+            logging.getLogger(__name__).warning('Saved plan remains with the original report', exc_info=True)
 
 
 @router.post("/{analysis_id}/reanalyze")
@@ -1188,6 +1284,9 @@ async def apply_text_review(request: Request, analysis_id: str, body: dict = Bod
     plan = _saved_plan(request, analysis_id)
     if plan:
         plan_store.write(request.app.state.paths.plans, next_id, plan)
+        versions = request.app.state.db.get_report_versions(analysis_id)
+        if versions.get("plan"):
+            request.app.state.db.save_plan_versions(next_id, versions["plan"])
     privacy = plan_store.read(request.app.state.paths.root / "export-privacy", analysis_id)
     if privacy:
         plan_store.write(request.app.state.paths.root / "export-privacy", next_id, privacy)
