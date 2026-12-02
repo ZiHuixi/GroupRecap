@@ -47,6 +47,7 @@ from ..deliver.raster_avatars import AvatarCache
 from ..deliver.site import site_archive
 from ..declare.avatars import remote_avatar
 from ..deliver.exports import write_export
+from ..deliver.export_limits import MB, export_limits
 
 router = APIRouter(prefix="/api/analysis")
 
@@ -729,12 +730,15 @@ def export_report(request: Request, analysis_id: str, body: dict = Body(...)):
                                    media=render_bundle(request, snapshot, manifest, layout),
                                    review_expressions=_report_expressions(request, snapshot, manifest, layout),
                                    avatar_cache=AvatarCache(request.app.state.paths.root))
-        data, size_info = site_archive(document)
+        limits = export_limits(request.app.state.db)
+        data, size_info = site_archive(document, file_limit=limits["fileLimitMb"] * MB,
+                                       total_limit=limits["totalLimitMb"] * MB)
+        size_info["zipLimit"] = limits["zipLimitMb"] * MB
         content_hash = "sha256:" + hashlib.sha256(data).hexdigest()
         render_signature = fingerprint({"analysis": fingerprint(snapshot), "manifest": manifest,
                                         "layout": layout, "contentHash": content_hash})
         target = write_export(request.app.state.paths.exports, export_id,
-                              body.get("name") or "年度报告", data)
+                              body.get("name") or "年度报告", data, max_bytes=size_info["zipLimit"])
     except (ValueError, template_files.TemplateError) as error:
         log.warning("报告导出 %s · 未完成", export_id[-8:])
         raise HTTPException(400, str(error)) from None

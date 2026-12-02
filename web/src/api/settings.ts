@@ -53,6 +53,15 @@ export const cleanStorage = (keys: CleanupKey[]) => requestJSON<CleanupResult>('
   body: JSON.stringify({ keys, confirmed: true }),
 })
 
+export type ExportLimits = { fileLimitMb: number; totalLimitMb: number; zipLimitMb: number }
+type ExportLimitSettings = { limits: ExportLimits; defaults: ExportLimits }
+
+export const fetchExportLimits = () => requestJSON<ExportLimitSettings>('/settings/export-limits', { cache: 'no-store' })
+
+export const saveExportLimits = (limits: ExportLimits) => requestJSON<ExportLimitSettings>('/settings/export-limits', {
+  method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(limits),
+})
+
 export type AnalysisExecution = { maxWorkers: 1 | 2 | 4 | 8; maxMemoryGiB: 3 | 4 | 6; memoryLimitBytes: number }
 
 export async function fetchAnalysisExecution(): Promise<AnalysisExecution> {

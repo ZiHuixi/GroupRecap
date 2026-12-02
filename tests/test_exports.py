@@ -5,7 +5,6 @@ from pathlib import Path
 import pytest
 
 from app.deliver.exports import (
-    MAX_EXPORT_BYTES,
     export_path,
     safe_name,
     write_export,
@@ -71,7 +70,8 @@ def test_写导出拒绝空内容(tmp_path: Path) -> None:
 
 def test_写导出拒绝超限内容(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
-        write_export(tmp_path, "rid", "群名", b"x" * (MAX_EXPORT_BYTES + 1))
+        write_export(tmp_path, "rid", "群名", b"1234", max_bytes=3)
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_同名导出覆盖而不是堆积(tmp_path: Path) -> None:

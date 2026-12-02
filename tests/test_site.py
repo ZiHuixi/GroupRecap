@@ -23,6 +23,7 @@ def test_site_preserves_scripts_and_deduplicates_binary_media(tmp_path):
         assert sum(row.file_size for row in bundle.infolist()) == info['deployedBytes']
         assert max(row.file_size for row in bundle.infolist()) == info['largestFileBytes']
         assert 'id="report-loading"' in bundle.read('index.html').decode()
+        assert '单文件 200,000,000 字节、全站 500,000,000 字节' in bundle.read('上传说明.txt').decode()
         assert all(not name.startswith(('/', '..')) for name in bundle.namelist())
     decoded = site_scripts(path)
     assert avatar not in decoded
@@ -42,9 +43,9 @@ def test_transport_chunks_round_trip_beyond_one_part(monkeypatch):
 
 def test_budgets_apply_to_deployed_bytes_with_inclusive_limits():
     assert budget({'a': b'1234', 'b': b'56'}, file_limit=4, total_limit=6)['deployedBytes'] == 6
-    with pytest.raises(ValueError, match='Drop'):
+    with pytest.raises(ValueError, match='导出大小限制'):
         budget({'a': b'12345'}, file_limit=4, total_limit=6)
-    with pytest.raises(ValueError, match='Drop'):
+    with pytest.raises(ValueError, match='导出大小限制'):
         budget({'a': b'1234', 'b': b'567'}, file_limit=4, total_limit=6)
 
 

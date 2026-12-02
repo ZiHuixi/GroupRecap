@@ -185,7 +185,7 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
             <p class="muted tiny">群聊 {{ manifest.groupDistinct }} 张，个人页涉及 {{ manifest.personalMembers }} 人。超过上限时优先保留群聊图片，再按个人榜单名次分配。每人 0 张时，个人页仅展示统计。</p>
             <p v-if="!manifest.recommendationComplete" class="muted tiny">目前的上限不足以为每人保留一张，推荐优先获取多人共用的图片。</p>
             <div class="media-choices"><span v-for="choice in manifest.choices" :key="choice.personalTop">每人 {{ choice.personalTop }} 张 → {{ choice.distinct }} 张{{ choice.fits ? ' ✓' : ' · 超预算' }}</span></div>
-            <p class="muted tiny">素材最多 60 MB。导出时检查单文件 25 MB、总计 100 MB。共用图片只打包一份。</p>
+            <p class="muted tiny">素材最多 60 MB。站点大小按导出设置校验，共用图片只打包一份。</p>
           </details>
           <p v-if="manifest.omitted" class="warn">当前上限省略了 {{manifest.omitted}} 张图片，{{manifest.affectedMembers}} 位成员的图片列表会减少。统计数值不受影响。</p>
           </details>

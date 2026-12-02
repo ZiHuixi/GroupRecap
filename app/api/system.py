@@ -10,6 +10,7 @@ from ..infra import log as log_module
 from ..infra import paths as paths_module
 from ..infra.storage import CLEANUP_TARGETS, cleanup_storage, data_storage
 from ..deliver import exports as exports_module
+from ..deliver.export_limits import DEFAULT_LIMITS, LIMITS_KEY, export_limits, validate_limits
 from ..deliver import html as templates_module
 from ..declare.params import PARAMS
 from ..declare.registry import ITEMS_BY_ID, DOMAIN_NAMES
@@ -275,6 +276,22 @@ def clean_storage(request: Request, body: dict = Body(...)):
     with state.analysis_input_lock:
         return cleanup_storage(_paths(request).root, keys,
                                media_busy=lambda: any(not job.done for job in state.media_jobs.all()))
+
+
+@router.get('/settings/export-limits')
+def get_export_limits(request: Request):
+    return {"limits": export_limits(_database(request)), "defaults": DEFAULT_LIMITS}
+
+
+@router.put('/settings/export-limits')
+def put_export_limits(request: Request, body: Dict[str, Any] = Body(...)):
+    _require_local_origin(request)
+    try:
+        limits = validate_limits(body)
+    except ValueError as error:
+        raise _bad(str(error)) from None
+    _database(request).set_setting(LIMITS_KEY, limits)
+    return get_export_limits(request)
 
 
 @router.get('/settings/analysis-execution')
