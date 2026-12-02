@@ -357,7 +357,7 @@ ITEMS = (
                 prim="graph",
                 schema="social.reply/main",
                 schemaRevision=2,
-                format={"unit": "", "nodes": "person"},
+                format={"unit": "", "nodes": "person", "focus": "message_volume"},
                 rule={"rank": "none", "filter": "all"},
             )
         },
