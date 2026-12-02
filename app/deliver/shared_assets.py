@@ -80,7 +80,7 @@ def _keys(data, layout, key, rule):
                 yield _row_key(row, rule)
 
 
-def prepare(root, manifest, data, layout, *, preview=False):
+def prepare(root, manifest, data, layout, *, preview=False, deferred_scenes=False):
     from .html import ASSET_MAX_BYTES, TemplateError, asset_media_type
 
     groups = {}
@@ -89,6 +89,10 @@ def prepare(root, manifest, data, layout, *, preview=False):
         for rule in module.get('sharedAssets', []):
             collection = rule['collection']
             selected = groups.setdefault(collection, set())
+            if preview and deferred_scenes:
+                # The editor sends scenes after boot and can change bindings without a reload.
+                dynamic.add(collection)
+                continue
             current = layout
             if rule.get('personalChoices') and layout.get('scope') != 'person':
                 current = data.get('personalLayout', {})

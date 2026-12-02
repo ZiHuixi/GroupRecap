@@ -26,7 +26,7 @@ def _without_copy_drafts(value):
 
 
 def render_analysis(analysis, layout, *, root=None, avatars=None, preview=False, media=None, preview_usage=None,
-                    avatar_cache=None, review_expressions=None):
+                    avatar_cache=None, review_expressions=None, deferred_scenes=False):
     data = {key: deepcopy(analysis[key]) for key in
             ("analysisId", "group", "roster", "addressing", "privacy") if key in analysis}
     hide = set(analysis.get("privacy", {}).get("hide", []))
@@ -106,4 +106,4 @@ def render_analysis(analysis, layout, *, root=None, avatars=None, preview=False,
         if "personalLayout" in data:
             data["personalLayout"].pop("plan", None)
     return render(layout["theme"], data, published_layout, root=root,
-                  asset_url_prefix=("/api/templates/" + layout["theme"] + "/assets/") if preview else None)
+                  deferred_scenes=deferred_scenes, asset_url_prefix=("/api/templates/" + layout["theme"] + "/assets/") if preview else None)

@@ -754,7 +754,7 @@ def render(
     data: Mapping[str, Any],
     layout: Mapping[str, Any],
     root: Optional[Path] = None,
-    *, asset_url_prefix=None,
+    *, asset_url_prefix=None, deferred_scenes=False,
 ) -> str:
     """把一份报告 + 一棵解析好的版式树，渲染成一个自包含的 HTML 字符串。
 
@@ -782,7 +782,7 @@ def render(
     from .shared_assets import prepare as prepare_shared
 
     shared = prepare_shared(_find_shared(base, 'assets', directory=True).parent.parent, manifest, data, layout,
-                            preview=asset_url_prefix is not None) if (
+                            preview=asset_url_prefix is not None, deferred_scenes=deferred_scenes) if (
         manifest.get('sharedAssets') or any(m.get('sharedAssets') for m in manifest.get('modules', {}).values())
     ) else {}
     if shared:
