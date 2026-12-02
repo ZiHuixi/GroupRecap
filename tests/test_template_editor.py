@@ -124,13 +124,16 @@ def test_installed_second_theme_can_export_and_a_removed_theme_can_be_reselected
     report = publish_review_fixture(app.state.paths, theme.load_analysis())
     analysis_id = report['analysisId']
     plan_url = f'/api/plans/{analysis_id}'
+    template_url = f'{plan_url}/template'
     analysis_url = f'/api/analysis/{analysis_id}'
     with TestClient(app) as client:
         assert [row['id'] for row in client.get('/api/templates').json()['templates']] == ['standard', 'second']
+        assert client.get(template_url).json() == {'analysisId': analysis_id, 'theme': None, 'templateAvailable': False}
         response = client.put(plan_url, json={'plan': {'theme': 'second'}})
         assert response.is_success, response.text
         saved = response.json()['plan']
         assert client.get(plan_url).json() == {'analysisId': analysis_id, 'plan': saved, 'templateAvailable': True}
+        assert client.get(template_url).json() == {'analysisId': analysis_id, 'theme': 'second', 'templateAvailable': True}
         assert client.get(analysis_url + '/scene').json()['theme'] == 'second'
         assert client.post(analysis_url + '/scene', json={'scope': 'person'}).json()['scenes'][0]['id'] == 'my-story'
         assert client.post(analysis_url + '/html', json={'editor': True}).is_success
@@ -153,6 +156,7 @@ def test_installed_second_theme_can_export_and_a_removed_theme_can_be_reselected
         unavailable = tmp_path / 'second-uninstalled'
         (themes / 'second').rename(unavailable)
         assert client.get(plan_url).json() == {'analysisId': analysis_id, 'plan': saved, 'templateAvailable': False}
+        assert client.get(template_url).json() == {'analysisId': analysis_id, 'theme': 'second', 'templateAvailable': False}
         assert client.put(plan_url, json={'plan': saved}).status_code == 400
         assert client.get(plan_url).json()['plan'] == saved
         assert client.put(plan_url, json={'plan': {'theme': 'standard'}}).is_success

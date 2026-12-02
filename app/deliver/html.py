@@ -9,6 +9,7 @@ from copy import deepcopy
 from functools import lru_cache
 import mimetypes
 import re
+import stat
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
@@ -141,12 +142,15 @@ def read_manifest(base: Path) -> Dict[str, Any]:
     """读 manifest.json。坏 JSON 与缺文件都算主题损坏，不吞。"""
 
     path = _safe_member(base, MANIFEST_NAME, "模板清单")
+    return deepcopy(_read_manifest_revision(path, base.name, _manifest_stamp(path)))
+
+
+def _manifest_stamp(path: Path) -> tuple[int, int, int]:
     try:
-        stat = path.stat()
+        info = path.stat()
     except OSError as exc:
         raise TemplateError("主题缺 %s：%s" % (MANIFEST_NAME, path)) from exc
-    revision = stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size
-    return deepcopy(_read_manifest_revision(path, base.name, revision))
+    return info.st_mtime_ns, info.st_ctime_ns, info.st_size
 
 
 @lru_cache(maxsize=4)
@@ -172,14 +176,22 @@ def _read_manifest_revision(path: Path, template_id: str, _revision: tuple[int, 
         raise TemplateError(str(error)) from None
 
 
+def _runtime_files(base: Path, manifest: Mapping[str, Any]) -> tuple[Path, ...]:
+    document, styles, scripts = resolve_entry(base, manifest)
+    assets = [_safe_member(base, asset["path"], "assets") for asset in manifest.get("assets", [])]
+    return document, *styles, *scripts, *assets
+
+
+def _require_runtime_files(base: Path, files: tuple[Path, ...]) -> None:
+    for path in files:
+        if not path.is_file():
+            raise TemplateError("模板缺少文件：" + path.relative_to(base).as_posix())
+
+
 def installed_manifest(base: Path) -> Dict[str, Any]:
     """Read a theme package whose declared runtime files are present."""
     manifest = read_manifest(base)
-    document, styles, scripts = resolve_entry(base, manifest)
-    assets = [_safe_member(base, asset["path"], "assets") for asset in manifest.get("assets", [])]
-    for path in (document, *styles, *scripts, *assets):
-        if not path.is_file():
-            raise TemplateError("模板缺少文件：" + path.relative_to(base).as_posix())
+    _require_runtime_files(base, _runtime_files(base, manifest))
     return manifest
 
 
@@ -316,11 +328,43 @@ def _facade(base: Path, manifest: Mapping[str, Any]) -> Dict[str, Any]:
         "modules": len(modules),
         "slotModules": len(slot_modules),
         "groups": len(groups),
-        "hasPreview": template_preview(base) is not None,
     }
     row["version"] = manifest["version"]
     row.update(_theme_colors(manifest))
     return row
+
+
+@lru_cache(maxsize=32)
+def _catalogue_revision(base: Path, path: Path, revision: tuple[int, int, int]):
+    # The catalogue borrows the normalized manifest read-only.
+    manifest = _read_manifest_revision(path, base.name, revision)
+    files = (*_runtime_files(base, manifest), path)
+    directories = {base}
+    for member in files:
+        directories.update(parent for parent in member.parents if parent.is_relative_to(base))
+    return _facade(base, manifest), files, tuple(directories)
+
+
+def _plain_member(path: Path, predicate) -> bool:
+    try:
+        info = path.lstat()
+    except OSError:
+        return False
+    # Linked paths need full containment checks on every lookup.
+    reparse = getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    return predicate(info.st_mode) and not reparse
+
+
+def template_summary(template_id: object, root: Optional[Path] = None) -> Dict[str, Any]:
+    """Read card metadata and check that the declared files still exist."""
+    base = template_dir(template_id, root)
+    path = _safe_member(base, MANIFEST_NAME, "模板清单")
+    row, files, directories = _catalogue_revision(base, path, _manifest_stamp(path))
+    if not all(_plain_member(directory, stat.S_ISDIR) for directory in directories) or not all(
+        _plain_member(member, stat.S_ISREG) for member in files
+    ):
+        row = _facade(base, installed_manifest(base))
+    return {**row, "hasPreview": template_preview(base) is not None}
 
 
 def list_templates(root: Optional[Path] = None) -> List[Dict[str, Any]]:
@@ -350,10 +394,9 @@ def list_templates(root: Optional[Path] = None) -> List[Dict[str, Any]]:
                 continue
             if not TEMPLATE_ID_RE.fullmatch(entry.name):
                 continue
-            manifest = installed_manifest(template_dir(entry.name, base))
+            rows.append(template_summary(entry.name, base))
         except (TemplateError, OSError):
             continue
-        rows.append(_facade(entry, manifest))
     #: 默认主题排第一，其余按目录名。reverse=True 是为了让 True 排在 False 前面：
     #: 这里用同一趟排序，不先分桶再拼 —— 两趟拼会丢掉同档内的名字序。
     rows.sort(key=lambda row: (not row.get("default"), str(row.get("id") or "")))
@@ -371,6 +414,7 @@ def template_detail(template_id: object, root: Optional[Path] = None) -> Dict[st
     base = template_dir(template_id, root)
     manifest = installed_manifest(base)
     row = _facade(base, manifest)
+    row["hasPreview"] = template_preview(base) is not None
 
     modules = manifest.get("modules")
     modules = modules if isinstance(modules, Mapping) else {}

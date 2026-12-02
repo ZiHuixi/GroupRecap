@@ -444,6 +444,28 @@ def test_list_templates_gives_the_facade_fields(theme_root: Path) -> None:
     assert rows[0]["hasPreview"] is False
 
 
+def test_cached_catalogue_reflects_changes_to_the_template_package(theme_root: Path) -> None:
+    folder = theme_root / "mini"
+    assert list_templates(theme_root)[0]["hasPreview"] is False
+    preview = folder / "preview.webp"
+    preview.touch()
+    assert list_templates(theme_root)[0]["hasPreview"] is True
+
+    entry = folder / "index.html"
+    document = entry.read_bytes()
+    entry.unlink()
+    assert list_templates(theme_root) == []
+    entry.write_bytes(document)
+    assert list_templates(theme_root)[0]["id"] == "mini"
+
+    manifest_path = folder / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest_path.write_text(json.dumps(manifest | {"name": "Updated name"}), encoding="utf-8")
+    assert list_templates(theme_root)[0]["name"] == "Updated name"
+    preview.unlink()
+    assert list_templates(theme_root)[0]["hasPreview"] is False
+
+
 def test_bundled_template_serves_static_preview() -> None:
     with TestClient(create_app()) as client:
         templates = client.get('/api/templates').json()['templates']
