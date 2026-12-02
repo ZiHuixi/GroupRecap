@@ -1,5 +1,6 @@
 """Explicit content preview and durable, bounded AI generation jobs."""
-from fastapi import APIRouter, HTTPException, Request, Query
+from fastapi import APIRouter, HTTPException, Request, Query, Response
+from PIL import Image
 
 from .ai_batch import contexts, task_groups, excluded
 from .analysis import _load
@@ -79,6 +80,30 @@ def status(request: Request, job_id: str, after: int = Query(0, ge=0)):
         return request.app.state.ai_copy_jobs.view(job_id, after)
     except ValueError as error:
         raise HTTPException(404, str(error)) from None
+
+
+@router.get('/jobs/{job_id}/images')
+def image_results(request: Request, job_id: str, response: Response):
+    try:
+        rows = request.app.state.ai_copy_jobs.image_results(job_id)
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from None
+    response.headers['Cache-Control'] = 'no-store'
+    return {'images': rows}
+
+
+@router.get('/jobs/{job_id}/images/{index}/thumbnail')
+def image_thumbnail(request: Request, job_id: str, index: int):
+    state = request.app.state
+    job = state.db.get_ai_job(job_id)
+    resources = job.get('resources', []) if job else []
+    if not 0 <= index < len(resources):
+        raise HTTPException(404, '本次任务没有这张图片')
+    try:
+        data = ai_images.thumbnail(state.paths, resources[index])
+    except (OSError, ValueError, OverflowError, Image.DecompressionBombError):
+        raise HTTPException(404, '缩略图已无法读取') from None
+    return Response(data, media_type='image/webp', headers={'Cache-Control': 'private, max-age=3600'})
 
 
 @router.post('/jobs/{job_id}/pause')

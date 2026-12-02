@@ -6,6 +6,7 @@ import {aiProfileLabel,savedCopyJobProfile,settings} from '../../store'
 import AiUsage from './AiUsage.vue'
 import AiCopyManual from './AiCopyManual.vue'
 import AiJobBudget from './AiJobBudget.vue'
+import AiImageResults from './AiImageResults.vue'
 import WorkspaceIcon from '../WorkspaceIcon.vue'
 import {copyRepetition} from '../../api/aiCopyQuality'
 import {duration} from '../../lib/format'
@@ -26,6 +27,7 @@ const loading=ref(true),submitting=ref(false),pausing=ref(false),applying=ref(fa
 const contentMode=ref(true),analyzeImages=ref(true),imageLimit=ref(20),batchMembers=ref(3),concurrency=ref(3)
 const preview=ref<BatchPreview|null>(null),previewLoading=ref(false)
 const previewError = ref('')
+const imageResultsOpen = ref(false)
 const busy=computed(()=>submitting.value||job.value?.status==='running'||job.value?.status==='pausing')
 watch(busy, locked => emit('profile-lock', locked))
 const progressTitle=computed(()=>{
@@ -134,6 +136,7 @@ const canGenerate = computed(() => !loading.value && !busy.value && !applying.va
 function showStage(next: Stage) {
   if (stage.value === next) return
   stage.value = next
+  if (next !== 'run') imageResultsOpen.value = false
   if (scrollArea.value) scrollArea.value.scrollTop = 0
   if (next === 'review') {
     const owner = reviewOwners.value.includes(reviewOwner.value) ? reviewOwner.value : reviewOwners.value[0]
@@ -236,7 +239,10 @@ function scheduleEstimate(){
   },400)
 }
 function receive(result:CopyJob,initial=false){
-  if (result.id !== savedJobId) adoptedDrafts.value = {}
+  if (result.id !== savedJobId) {
+    adoptedDrafts.value = {}
+    imageResultsOpen.value = false
+  }
   for (const row of result.copies) {
     if (adoptedDrafts.value[row.id] === row.fingerprint || (initial && result.id === savedJobId && drafts.value[row.id])) continue
     drafts.value[row.id] = row
@@ -245,7 +251,7 @@ function receive(result:CopyJob,initial=false){
   if(result.status==='paused')concurrency.value=Number(result.config.concurrency??3)
   job.value=result;cursor=result.revision;savedJobId=result.id;error.value='';persist()
   if(previous!==result.status){usageRevision.value++;scheduleEstimate()}
-  if (result.status === 'completed' && completeDrafts.value.length && (initial || stage.value === 'run')) showStage('review')
+  if (result.status === 'completed' && completeDrafts.value.length && (initial || (stage.value === 'run' && !imageResultsOpen.value))) showStage('review')
   else if (initial) showStage('run')
 }
 function pollSoon() {
@@ -520,16 +526,27 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
           </div>
           <template v-if="job && !submitting">
             <div class="progress-phases">
-              <div v-if="job.images.new" class="progress-phase" :class="{ 'phase-current': identifyingImages }">
-                <div class="batch-section-head"><strong>识图</strong><span class="num">{{ job.imageCompleted }} / {{ job.images.new }} 张</span></div>
-                <progress :value="job.imageCompleted" :max="Math.max(1,job.images.new)" aria-label="识图进度"></progress>
+              <div v-if="job.images.referenced" class="progress-phase" :class="{ 'phase-current': identifyingImages }">
+                <div class="batch-section-head">
+                  <strong>识图</strong>
+                  <span v-if="job.images.new" class="num">{{ job.imageCompleted }} / {{ job.images.new }} 张</span>
+                  <span v-else-if="job.images.cached" class="num">{{ job.images.cached }} 张已缓存</span>
+                </div>
+                <progress v-if="job.images.new" :value="job.imageCompleted" :max="job.images.new" aria-label="识图进度"></progress>
                 <small v-if="job.failedImages" class="batch-quality">{{ job.failedImages }} 张识图失败</small>
+                <button type="button" class="btn btn-sm btn-ghost image-results-toggle" :aria-expanded="imageResultsOpen"
+                  aria-controls="batch-image-results" @click="imageResultsOpen = !imageResultsOpen">
+                  {{ imageResultsOpen ? '收起识图结果' : '查看识图结果' }}
+                </button>
               </div>
               <div class="progress-phase" :class="{ 'phase-current': job.eta?.phase === 'copy' }">
                 <div class="batch-section-head"><strong>生成文案</strong><span class="num">{{ job.completedSlots }} / {{ job.totalSlots }} 处</span></div>
                 <progress :value="job.completedSlots" :max="Math.max(1,job.totalSlots)" aria-label="文案进度"></progress>
                 <small class="muted num">{{ job.completedRequests }} / {{ job.totalRequests }} 批<span v-if="job.failedRequests"> · {{ job.failedRequests }} 批失败</span></small>
               </div>
+            </div>
+            <div v-if="job.images.referenced" id="batch-image-results" :hidden="!imageResultsOpen">
+              <AiImageResults v-if="imageResultsOpen" :key="job.id" :job="job" />
             </div>
             <div class="batch-section-head progress-info">
               <p>{{ progressHint }}</p>
@@ -788,6 +805,7 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
 .progress-eta { margin-inline-start: auto; color: var(--accent-hover); font-size: var(--text-sm); font-weight: 650; }
 .progress-phases { display: grid; grid-template-columns: repeat(auto-fit,minmax(178px,1fr)); gap: 9px; }
 .progress-phase { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.image-results-toggle { justify-self: start; }
 .phase-current { background: var(--panel-2); border-color: color-mix(in srgb, var(--accent) 28%, var(--border)); }
 .progress-phase progress { display: block; width: 100%; height: 7px; appearance: none; border: 0; border-radius: 999px; overflow: hidden; accent-color: var(--accent); }
 .progress-phase progress::-webkit-progress-bar { background: var(--border); }

@@ -178,6 +178,7 @@ def test_restart_marks_inflight_uncertain_and_never_automatically_retries(api, c
 
 
 def test_image_description_uses_thumbnail_caches_and_records_usage(api, context, monkeypatch):
+    import base64
     from PIL import Image
     import io
     from app.deliver import ai_images
@@ -190,22 +191,79 @@ def test_image_description_uses_thumbnail_caches_and_records_usage(api, context,
     store.save(paths, snapshot['analysisId'], {'options': None, 'assets': {key: {'status': 'ready', 'resourceId': resource_id}}})
     tasks = [[{'_imageKeys': [key], 'contentEvidence': []}]*3]
     config = {**ctx, 'model': 'vision-mock', 'image_limit': 20}
+    with monkeypatch.context() as legacy:
+        legacy.setattr(ai_images, 'VERSION', ai_images.LEGACY_VERSION)
+        old_resources, _ = ai_images.plan(paths, snapshot, tasks, config, db)
+    old_resource = old_resources[0]
+    old_resource.pop('version')
+    old_caption = {'description': '旧版的画面描述', 'version': ai_images.LEGACY_VERSION}
+    db.save_ai_image(old_resource['cacheId'], old_caption)
     resources, summary = ai_images.plan(paths, snapshot, tasks, config, db)
     assert summary['new'] == 1 and len(resources) == 1
     calls = []
     def create(**kwargs):
         calls.append(kwargs)
-        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"description":"一只捂脸的小猫，旁边写着累了。"}'))], usage=SimpleNamespace(prompt_tokens=250, completion_tokens=30))
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"description":"加菲猫捂脸，配字累了，适合吐槽太累。"}'))], usage=SimpleNamespace(prompt_tokens=250, completion_tokens=30))
     monkeypatch.setattr('openai.OpenAI', lambda **kwargs: SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))))
     ai_images.describe(paths, db, resources[0], config, 'NOT_STORED', snapshot['roster'])
     ai_images.describe(paths, db, resources[0], config, 'NOT_STORED', snapshot['roster'])
+    assert ai_images.describe(paths, db, old_resource, config, 'NOT_STORED', snapshot['roster']) == old_caption
     assert len(calls) == 1 and calls[0]['messages'][1]['content'][0]['image_url']['detail'] == 'low'
+    uploaded = calls[0]['messages'][1]['content'][0]['image_url']['url'].split(',', 1)[1]
+    assert base64.b64decode(uploaded) == ai_images.thumbnail(paths, resources[0])
+    assert '虚构角色' in calls[0]['messages'][0]['content'] and '常见用法' in calls[0]['messages'][0]['content']
     _, summary = ai_images.plan(paths, snapshot, tasks, config, db)
     assert summary['cached'] == 1 and summary['new'] == 0
     ai_images.hydrate(tasks[0], resources, db)
-    assert '小猫' in tasks[0][0]['contentEvidence'][0]['images'][0]['description']
+    assert '加菲猫' in tasks[0][0]['contentEvidence'][0]['images'][0]['description']
     usage = api.client.get('/api/ai/usage').json()
     assert usage['totalRequests'] == 1 and usage['records'][0]['scope'] == 'image'
+
+
+def test_job_image_results_read_saved_captions_and_serve_only_the_first_frame(api, monkeypatch):
+    import io
+    from PIL import Image
+
+    client = api.client
+    paths, db = client.app.state.paths, client.app.state.db
+    animation = io.BytesIO()
+    Image.new('RGB', (640, 480), 'red').save(animation, 'WEBP', save_all=True,
+        append_images=[Image.new('RGB', (640, 480), 'blue')], duration=100)
+    rid = asset_store.publish(paths.assets, 'images', animation.getvalue())
+    cached, ready, failed, waiting = [
+        {'cacheId': name, 'inputId': 'images', 'resourceId': rid}
+        for name in ('cached', 'ready', 'failed', 'waiting')
+    ]
+    job = {'id': 'image-review', 'report_id': 'images', 'template': 'standard', 'status': 'paused',
+           'resources': [cached, ready, failed, waiting, ready]}
+    db.create_ai_job(job, [
+        {'id': 0, 'kind': 'image', 'status': 'success', 'resource': ready},
+        {'id': 1, 'kind': 'image', 'status': 'failed', 'resource': failed, 'error': '模拟识图失败\n详情'},
+        {'id': 2, 'kind': 'image', 'status': 'queued', 'resource': waiting},
+    ])
+    db.save_ai_image('cached', {'description': '缓存里的识图结果'})
+    db.save_ai_image('ready', {'description': '已生成的表情包描述'})
+    monkeypatch.setattr('openai.OpenAI', lambda **kwargs: pytest.fail('Image review never calls a provider'))
+
+    url = '/api/ai/jobs/image-review/images'
+    response = client.get(url)
+    assert response.status_code == 200 and response.headers['Cache-Control'] == 'no-store'
+    assert response.json()['images'] == [
+        {'index': 0, 'status': 'cached', 'description': '缓存里的识图结果'},
+        {'index': 1, 'status': 'success', 'description': '已生成的表情包描述'},
+        {'index': 2, 'status': 'failed', 'error': '模拟识图失败'},
+        {'index': 3, 'status': 'queued'},
+    ]
+    thumb = client.get(url+'/0/thumbnail')
+    assert thumb.status_code == 200 and thumb.headers['Content-Type'] == 'image/webp'
+    with Image.open(io.BytesIO(thumb.content)) as image:
+        assert image.size == (256, 192) and image.n_frames == 1
+        red, green, blue = image.getpixel((20, 20))
+        assert red > 240 and green < 20 and blue < 20
+    assert client.get(url+'/-1/thumbnail').status_code == 404
+    assert client.get(url+'/5/thumbnail').status_code == 404
+    assert client.get('/api/ai/jobs/unknown/images').status_code == 404
+    assert db.list_ai_job_requests(job['id']) == []
 
 
 def test_optional_failed_images_can_be_skipped_without_inventing_captions(api, context, monkeypatch):

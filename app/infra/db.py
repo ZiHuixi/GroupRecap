@@ -190,9 +190,12 @@ class Database:
                          "ON CONFLICT(job_id,id) DO UPDATE SET value=excluded.value,status=excluded.status,kind=excluded.kind,revision=excluded.revision,slots=excluded.slots",
                          self._ai_unit_values(job_id, unit))
 
-    def ai_units(self, job_id):
+    def ai_units(self, job_id, *, kind=None):
+        query = 'SELECT value FROM ai_job_units WHERE job_id=?'
+        if kind is not None:
+            query += ' AND kind=?'
         with self.connect() as conn:
-            rows = conn.execute("SELECT value FROM ai_job_units WHERE job_id=? ORDER BY id", (job_id,)).fetchall()
+            rows = conn.execute(query + ' ORDER BY id', (job_id,) if kind is None else (job_id, kind)).fetchall()
         return [json.loads(r['value']) for r in rows]
 
     def ai_unit_summaries(self, job_id):
@@ -210,6 +213,12 @@ class Database:
         with self.connect() as conn:
             row = conn.execute("SELECT value FROM ai_image_cache WHERE id=?", (cache_id,)).fetchone()
         return json.loads(row['value']) if row else None
+
+    def get_ai_images(self, cache_ids):
+        with self.connect() as conn:
+            rows = conn.execute('SELECT id,value FROM ai_image_cache WHERE id IN (SELECT value FROM json_each(?))',
+                                (json.dumps(list(cache_ids)),)).fetchall()
+        return {r['id']: json.loads(r['value']) for r in rows}
 
     def save_ai_image(self, cache_id, value):
         with self.connect() as conn:
