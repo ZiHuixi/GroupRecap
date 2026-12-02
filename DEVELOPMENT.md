@@ -46,7 +46,24 @@ python tools/build.py --napcat-runtime "path-to-napcat-runtime"
 
 打包 ZIP 时会从实际打包的模板生成 `dist/grouprecap-versions.json`。创建 GitHub Release 时，用 `v` 加当前应用版本作为 tag，把 ZIP 和该 JSON 一起上传为同一 Release 的附件。版本清单里的 `appVersion` 必须与 tag 对应。模板有改动要更新各自的 `manifest.json` 版本号，才能给已安装该模板的用户提示。应用使用稳定版及预发布版的现有频道规则。
 
-版本清单使用 `schema: 1`，包含 `appVersion` 和 `templates`（模板 ID 到版本字符串的映射）。可以用 `python -m tools.release_index dist/GroupRecap/templates dist` 从已有的打包目录重新生成。较早的 Release 缺少清单时仍可比较应用版本。
+版本清单使用 `schema: 1`，包含 `appVersion` 和 `templates`（模板 ID 到版本字符串的映射）。较早的 Release 缺少清单时仍可比较应用版本。
+
+### 签署 Windows 一键更新包
+
+维护者首次发布前用 `python -m tools.create_update_key D:\private\grouprecap-release.pem` 生成加密的 Ed25519 发布密钥。私钥保存在仓库和发行目录外，并纳入维护者的密钥备份。后续构建使用同一把密钥，口令由发布环境注入 `GROUPRECAP_SIGNING_PASSWORD`。
+
+```powershell
+npm --prefix web run build
+python tools/build.py --update-signing-key D:\private\grouprecap-release.pem
+```
+
+签名构建先把公开验证密钥写入程序目录，再打 ZIP。`grouprecap-versions.json` 额外包含 `windows`，记录 ZIP 文件名、字节数、SHA-256、报告索引与消息库格式版本，以及绑定应用版本的 Ed25519 签名。上传同一次构建产生的 ZIP 与 JSON。已经按同一把密钥打好的 ZIP 可以用 `python -m tools.release_index dist/GroupRecap/templates dist --zip <发行ZIP> --signing-key <私钥>` 重新生成签名清单。更新签名密钥时需要发布用户手动安装的过渡版本，以此分发新的公钥。
+
+用户手动安装第一个带验证公钥的 Windows 发行包后，即可在「关于与更新」下载后续签名版本。更新等待活动任务结束，用原始 `GroupRecap.exe` 作为入口，在同级 `.grouprecap-update` 中启动新版本，继续使用原 `data` 或 `--data-dir` 指定的路径。报告索引在试启动前备份。新程序通过健康检查后才切换启动入口，试启动失败则恢复索引并启动上一个可用版本。消息库格式变化的发行包继续提供手动下载，等该格式有单独的迁移方案后再开放一键切换。
+
+### 数据兼容
+
+报告摘要保留创建版本、分析格式和输出修订号，保存版式时记录版式格式和模板版本。无标记的历史记录在打开时校验。能够读取的报告照常编辑，无法读取但仍有原消息快照的报告可重算为独立副本。旧报告、原始版式和已导出的文件保留。主 SQLite 索引用 `PRAGMA user_version` 管理，新增迁移应在单事务中完成，并覆盖上一格式的升级和失败路径。
 
 程序启动后延迟 3 秒检查。每个本地数据目录和发布频道保存上次尝试时间及最近成功结果，24 小时内重新启动沿用缓存。「关于与更新」的手动检查可以立即刷新。工作台和模板页只展示缓存结果。发现更新时，发布页提供对应的安装包。
 

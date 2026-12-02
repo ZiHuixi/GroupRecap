@@ -1053,7 +1053,7 @@ class History:
 
 
 class Tasks:
-    def __init__(self, runtime):
+    def __init__(self, runtime, *, recover=True):
         self.runtime = runtime
         self.root = runtime.root
         self.lock = threading.RLock()
@@ -1061,6 +1061,10 @@ class Tasks:
         self.cancel = threading.Event()
         self.active = None
         self.lease = Lease(self.root / 'tasks.lock')
+        if recover:
+            self.recover()
+
+    def recover(self):
         if self.lease.acquire():
             try:
                 for path in (self.root / 'tasks').glob('*/state.json'):

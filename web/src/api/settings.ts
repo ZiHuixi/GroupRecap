@@ -29,6 +29,21 @@ export const fetchUpdateStatus = () => requestJSON<UpdateCheck>('/settings/updat
 
 export const checkForUpdate = () => requestJSON<UpdateCheck>('/settings/check-update', { method: 'POST' })
 
+export interface DesktopUpdate {
+  phase: 'idle' | 'downloading' | 'ready' | 'installing' | 'error'
+  available: boolean
+  targetVersion?: string
+  version?: string
+  bytes?: number
+  total?: number
+  message?: string
+  outcome?: string
+}
+
+export const fetchDesktopUpdate = () => requestJSON<DesktopUpdate>('/settings/desktop-update', { cache: 'no-store' })
+export const downloadDesktopUpdate = () => requestJSON<DesktopUpdate>('/settings/desktop-update/download', { method: 'POST' })
+export const installDesktopUpdate = () => requestJSON<DesktopUpdate>('/settings/desktop-update/install', { method: 'POST' })
+
 export interface StorageRow {
   key: string
   label: string

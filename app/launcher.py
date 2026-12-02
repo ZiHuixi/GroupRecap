@@ -186,6 +186,9 @@ def run(
     host: str = "127.0.0.1",
     port: int = 0,
     open_browser: bool = True,
+    update_home=None,
+    restart_args=(),
+    update_trial=None,
 ) -> int:
     """起服务并进入主循环。返回值是进程退出码。"""
 
@@ -203,7 +206,9 @@ def run(
     bind_port = port or _free_port()
     url = "http://%s:%d" % (host, bind_port)
     _start_warm_up(logger)
-    app = create_app(auto_check_updates=True)
+    trial_event, confirm_update = update_trial or (None, None)
+    app = create_app(auto_check_updates=True, update_home=update_home, restart_args=restart_args,
+                     trial_event=trial_event)
     config = uvicorn.Config(app, host=host, port=bind_port, log_level="warning", access_log=False)
     server = uvicorn.Server(config)
 
@@ -212,6 +217,14 @@ def run(
     if not _wait_ready(url + "/api/health"):
         logger.error("服务没能在 20 秒内起来，端口 %d", bind_port)
         return 1
+    if not server.started or not thread.is_alive():
+        return 1
+    if confirm_update:
+        if not confirm_update():
+            server.should_exit = True
+            thread.join(timeout=5.0)
+            return 1
+        trial_event.set()
     logger.debug("服务已就绪：%s", url)
 
     # 先打印地址再开浏览器：浏览器慢/失败时，用户至少立刻知道该敲什么。
@@ -219,7 +232,8 @@ def run(
     _install_console_close_handler(logger)
 
     if open_browser:
-        open_page(url, logger)
+        page = url + '/#/settings?section=about' if update_trial else url
+        open_page(page, logger)
 
     try:
         # 三条判据，谁先成立谁赢：页面点退出 / 服务线程死了 / 控制台窗口关了。

@@ -26,6 +26,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -53,7 +54,7 @@ EXCLUDES = [
     "torch", "transformers", "sklearn", "numba", "llvmlite", "sympy",
     "tensorflow", "chromadb", "onnxruntime", "modelscope",
     "numpy", "pandas", "imageio", "imageio_ffmpeg", "nltk", "babel",
-    "Crypto", "cryptography", "lxml", "grpc", "kubernetes", "sqlalchemy",
+    "Crypto", "lxml", "grpc", "kubernetes", "sqlalchemy",
     # ---- 第二轮瘦身：以下都是「被别的库顺带拖进来、本程序从不走那一步」的 ----
     # segment.py 只在 jieba_fast 缺失时才回退到纯 Python 的 jieba，
     # 而 jieba_fast 一定在包里，所以纯 Python jieba 那 29.6 MiB 可以整包排掉。
@@ -237,7 +238,7 @@ def make_zip(ver: str) -> Path:
             relative = file.relative_to(src)
             # --keep may preserve a deployment that has already been used.
             # Runtime tasks, connection secrets and reports never belong in a release.
-            if relative.parts[0] == 'data':
+            if relative.parts[0].casefold() in ('data', '.grouprecap-update'):
                 continue
             if len(relative.parts) == 1 and relative.name in REPO_ONLY_DOCS:
                 continue
@@ -255,6 +256,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="GroupRecap 打包脚本")
     parser.add_argument("--windowed", action="store_true", help="无控制台构建（默认带控制台窗口）")
     parser.add_argument("--no-zip", action="store_true", help="不生成 zip")
+    parser.add_argument("--update-signing-key", type=Path, help="Ed25519 私钥，用于签署 Windows 更新包清单")
     parser.add_argument("--keep", action="store_true", help="不清 dist/build，增量构建")
     parser.add_argument("--napcat-runtime", type=Path, help="将未经修改的 NapCat Framework 一起放入离线部署包")
     ns = parser.parse_args(argv)
@@ -284,6 +286,19 @@ def main(argv: list[str] | None = None) -> int:
     copy_templates()
     delivery = DIST / NAME
     shutil.copy2(ROOT / 'LICENSE', delivery / 'GROUPRECAP-LICENSE.txt')
+    from app.deliver.html import list_templates
+    from app.infra.desktop_update import BUNDLED_TEMPLATES
+    from app.infra.update_package import UPDATE_KEY_NAME
+    from tools.release_index import load_signing_key, public_key_text, write_release_index
+
+    bundled = [row['id'] for row in list_templates(delivery / 'templates')]
+    (delivery / BUNDLED_TEMPLATES).write_text(json.dumps(bundled) + '\n', encoding='utf-8')
+    signing_key = load_signing_key(ns.update_signing_key) if ns.update_signing_key else None
+    trust_file = delivery / UPDATE_KEY_NAME
+    if signing_key is not None:
+        trust_file.write_bytes(public_key_text(signing_key))
+    else:
+        trust_file.unlink(missing_ok=True)
     if ns.napcat_runtime:
         from tools.package_napcat import package
         package(ns.napcat_runtime, DIST / NAME)
@@ -297,8 +312,8 @@ def main(argv: list[str] | None = None) -> int:
         target = make_zip(ver)
         zsize = target.stat().st_size
         print(f"[build] zip：{target}  {zsize} B = {zsize / 1048576:.2f} MiB")
-        from tools.release_index import write_release_index
-        print(f"[build] 发行版本清单：{write_release_index(delivery / 'templates', DIST, ver)}")
+        index = write_release_index(delivery / 'templates', DIST, ver, archive=target, signing_key=signing_key)
+        print(f"[build] 发行版本清单：{index}")
 
     print("[build] OK")
     return 0

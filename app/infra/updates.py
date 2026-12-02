@@ -34,7 +34,7 @@ def check_for_update(current: str = __version__, *, transport: httpx.BaseTranspo
     latest = None
     release = None
     index_tag = None
-    template_versions = None
+    release_index = None
     try:
         with httpx.Client(headers=_HEADERS, timeout=5, transport=transport) as client:
             page = 1
@@ -72,7 +72,7 @@ def check_for_update(current: str = __version__, *, transport: httpx.BaseTranspo
                     break
                 page += 1
             if index_tag and release:
-                template_versions = _read_index(client, index_tag, release["version"])
+                release_index = _read_index(client, index_tag, release["version"])
     except httpx.HTTPStatusError as error:
         if error.response.status_code == 429 or error.response.headers.get("x-ratelimit-remaining") == "0":
             raise UpdateCheckError("GitHub 更新查询已达频率上限，请稍后重试") from error
@@ -85,8 +85,11 @@ def check_for_update(current: str = __version__, *, transport: httpx.BaseTranspo
         raise UpdateCheckError("无法读取 GitHub 发布列表，请稍后重试") from error
 
     result = {"available": latest is not None and latest > installed, "latest": release}
-    if template_versions is not None:
-        result["templateVersions"] = template_versions
+    if release_index is not None:
+        result["templateVersions"] = release_index['templates']
+        package = release_index.get('windows')
+        if package is not None:
+            result['windows'] = package
     return result
 
 
@@ -110,7 +113,7 @@ def _read_index(client, tag, version):
             raise ValueError
     except (ValueError, UnicodeError):
         raise UpdateCheckError("无法读取发布版本清单") from None
-    return templates
+    return doc
 
 
 class UpdateStatus:
@@ -159,6 +162,15 @@ class UpdateStatus:
                 raise
             now = time.time()
             self.database.set_setting(self.cache_key, {"attemptedAt": now, "checkedAt": now, "result": result})
+
+    def available_package(self):
+        result = self._cached().get('result', {})
+        latest = result.get('latest')
+        if latest and parse_release_version(latest['version']) > self.current:
+            package = result.get('windows')
+            if package is not None:
+                return latest, package
+        return None
 
     def snapshot(self, installed_templates):
         checking = self._lock.locked() or bool(self._timer and self._timer.is_alive())

@@ -247,6 +247,45 @@ def get_update_status(request: Request):
     return request.app.state.update_status.snapshot(templates_module.list_templates)
 
 
+@router.get('/settings/desktop-update')
+def desktop_update_status(request: Request):
+    installer = request.app.state.desktop_update
+    return installer.view() if installer else {'phase': 'idle', 'available': False}
+
+
+@router.post('/settings/desktop-update/download')
+def download_desktop_update(request: Request):
+    _require_local_origin(request)
+    installer = request.app.state.desktop_update
+    if not installer:
+        raise _bad('请从发布页手动下载安装', 409)
+    try:
+        return installer.prepare()
+    except (ValueError, OSError) as error:
+        raise _bad(str(error), 409) from error
+
+
+@router.post('/settings/desktop-update/install')
+def install_desktop_update(request: Request):
+    _require_local_origin(request)
+    state = request.app.state
+    installer = state.desktop_update
+    if not installer:
+        raise _bad('请从发布页手动下载安装', 409)
+
+    def busy():
+        with state.ai_copy_jobs.lock:
+            return bool(state.ai_copy_jobs.active or state.napcat_tasks.active
+                        or state.analysis_supervisor.active_jobs()
+                        or any(not job.done for job in state.media_jobs.all())
+                        or any(row['status'] in ('queued', 'running', 'cancelling') for row in state.export_jobs.list()))
+
+    try:
+        return installer.install(busy)
+    except (ValueError, OSError) as error:
+        raise _bad(str(error), 409) from error
+
+
 @router.post('/settings/check-update')
 def check_update(request: Request):
     _require_local_origin(request)

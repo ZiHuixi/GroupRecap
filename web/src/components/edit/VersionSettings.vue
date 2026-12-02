@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { fetchVersionInfo, type VersionInfo } from '../../api/settings'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { downloadDesktopUpdate, fetchDesktopUpdate, fetchVersionInfo, installDesktopUpdate, type DesktopUpdate, type VersionInfo } from '../../api/settings'
 import { checkUpdates, updateStatus } from '../../lib/updates'
 
 const info = ref<VersionInfo>()
@@ -8,12 +8,49 @@ const infoError = ref('')
 const checking = ref(false)
 const checkError = ref('')
 const result = updateStatus
+const installer = ref<DesktopUpdate>()
+const installError = ref('')
+const busy = ref(false)
+let poll: number | undefined
+let disposed = false
+let statusRevision = 0
+const progress = computed(() => installer.value?.total
+  ? Math.floor(100 * (installer.value.bytes ?? 0) / installer.value.total) : 0)
+
+function schedule() {
+  window.clearTimeout(poll)
+  if (!disposed && installer.value?.phase === 'downloading') poll = window.setTimeout(refreshInstaller, 1000)
+}
+
+async function refreshInstaller() {
+  if (busy.value) return
+  const revision = ++statusRevision
+  try {
+    const status = await fetchDesktopUpdate()
+    if (revision === statusRevision) installer.value = status
+  } catch { /* Unavailable while the service restarts. */ }
+  finally { schedule() }
+}
+
+async function update(action: 'download' | 'install') {
+  if (busy.value || (action === 'install' && !window.confirm('现在重启 GroupRecap 并安装更新？'))) return
+  busy.value = true
+  statusRevision += 1
+  installError.value = ''
+  try { installer.value = await (action === 'download' ? downloadDesktopUpdate() : installDesktopUpdate()) }
+  catch (error) { installError.value = (error as Error).message }
+  finally { busy.value = false; schedule() }
+}
+
+watch(() => result.value?.attemptedAt, refreshInstaller)
+onUnmounted(() => { disposed = true; window.clearTimeout(poll) })
 const lastChecked = computed(() => {
   const seconds = result.value?.checkedAt
   return seconds ? new Date(seconds * 1000) : undefined
 })
 
 onMounted(async () => {
+  void refreshInstaller()
   try { info.value = await fetchVersionInfo() }
   catch (error) { infoError.value = (error as Error).message }
 })
@@ -48,9 +85,17 @@ async function check() {
       </div>
       <div v-if="result?.available && result.latest" role="status">
         <p>发现{{ result.latest.prerelease ? '预发布版本' : '新版本' }} <code>{{ result.latest.version }}</code></p>
-        <a :href="result.latest.url" target="_blank" rel="noopener noreferrer">查看新版与下载</a>
+        <div class="row">
+          <button v-if="installer?.phase === 'ready' && installer.version === installer.targetVersion" class="btn btn-primary" :disabled="busy" @click="update('install')">重启并更新</button>
+          <button v-else-if="installer?.available && ['idle', 'error', 'ready'].includes(installer.phase)" class="btn btn-primary" :disabled="busy" @click="update('download')">下载更新</button>
+          <a :href="result.latest.url" target="_blank" rel="noopener noreferrer">查看发行说明与手动下载</a>
+        </div>
+        <p v-if="installer?.phase === 'downloading'" role="status">{{ progress === 100 ? '正在校验并解压更新包…' : `正在下载 ${progress}%` }}</p>
+        <p v-else-if="installer?.phase === 'installing'" role="status">正在安装更新。请等待程序重新启动。</p>
+        <p v-if="installError || installer?.message" class="desk-alert" role="alert">{{ installError || installer?.message }}</p>
       </div>
       <p v-else-if="lastChecked && !result?.checking && !checking && !result?.error" class="muted" role="status">{{ result?.latest ? '当前已是最新版本' : '暂未找到可用的发布版本' }}</p>
+      <p v-if="installer?.outcome" class="desk-alert" role="status">{{ installer.outcome }}</p>
     </section>
     <section v-if="info" class="desk-section" aria-labelledby="template-versions-heading">
       <h2 id="template-versions-heading">已安装模板</h2>

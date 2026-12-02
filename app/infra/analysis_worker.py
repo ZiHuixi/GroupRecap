@@ -150,7 +150,7 @@ def _execute_worker(descriptor,events,cancel):
 
 
 class AnalysisSupervisor:
-    def __init__(self,paths,database,registry,input_lock=None):
+    def __init__(self,paths,database,registry,input_lock=None, *, recover=True):
         self.paths,self.database,self.registry = paths,database,registry
         self.root = paths.root / 'jobs'
         self.root.mkdir(parents=True,exist_ok=True)
@@ -163,8 +163,12 @@ class AnalysisSupervisor:
         self.owner_lease = Lease(self.root/'owners'/(self.owner_token+'.lock'))
         if not self.owner_lease.acquire():
             raise RuntimeError('Cannot acquire analysis supervisor ownership')
+        if recover:
+            self.recover()
+
+    def recover(self):
         lease = Lease(self.root / 'worker.lock')
-        recover = lease.acquire()
+        acquired = lease.acquire()
         try:
             for request_path in self.root.glob('*.request.json'):
                 ident = request_path.name.removesuffix('.request.json')
@@ -182,7 +186,7 @@ class AnalysisSupervisor:
                     self.restore_progress(job,value)
                     dead = not self.owner_alive(job.analysis_id)
                     if not job.done and dead:
-                        if analysis_store.analysis_path(paths.analyses,job.analysis_id).exists():
+                        if analysis_store.analysis_path(self.paths.analyses,job.analysis_id).exists():
                             job.stage,job.message,job.done,job.progress = 'done','分析已完成',True,1.0
                         else:
                             job.stage,job.message,job.done = 'interrupted','上次分析被中断；数据集和已完成源保留，可重新分析',True
@@ -195,7 +199,7 @@ class AnalysisSupervisor:
                 except (OSError,ValueError,KeyError,TypeError):
                     logging.getLogger(__name__).exception('Cannot recover an analysis job')
         finally:
-            if recover:
+            if acquired:
                 lease.release()
 
     def persist(self,job):
