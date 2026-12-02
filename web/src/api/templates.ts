@@ -17,8 +17,12 @@ export interface TemplateInfo {
   name: string
   version: string
   tagline?: string
+  description?: string
   /** 默认版式一共几屏（只看结构，不看数据） */
   scenes?: number
+  personalScenes?: number
+  contentExamples: string[]
+  posterScopes: string[]
   /** 声明了几个内容模块 */
   modules?: number
   /** 声明了几个整页槽位模块 */
@@ -59,7 +63,11 @@ function readFacade(x: Record<string, unknown>): TemplateInfo {
     name: String(x.name ?? x.id ?? '未命名主题'),
     version: requireTemplateVersion(id, x.version),
     tagline: String(x.tagline ?? ''),
+    description: String(x.description ?? ''),
     scenes: Number(x.scenes) || 0,
+    personalScenes: Number(x.personalScenes) || 0,
+    contentExamples: readStrings(x.contentExamples),
+    posterScopes: readStrings(x.posterScopes),
     modules: Number(x.modules) || 0,
     slotModules: Number(x.slotModules) || 0,
     groups: Number(x.groups) || 0,
