@@ -46,6 +46,9 @@ async function quit() {
         <RouterLink class="rail-item" :class="{ 'rail-current': route.meta.source }" :to="{ name: 'history' }" aria-label="聊天记录" data-label="聊天记录">
           <WorkspaceIcon name="history" />
         </RouterLink>
+        <RouterLink class="rail-item" :to="{ name: 'exports' }" aria-label="导出中心" data-label="导出中心">
+          <WorkspaceIcon name="publish" />
+        </RouterLink>
       </div>
       <div v-if="id && route.name !== 'unavailable'" class="rail-group rail-steps" aria-label="当前报告">
         <RouterLink v-for="step in steps" :key="step.name" class="rail-item" :to="{ name: step.name, params: { id } }" :aria-label="step.label" :data-label="step.label">

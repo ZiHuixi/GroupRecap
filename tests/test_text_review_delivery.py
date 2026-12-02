@@ -1,6 +1,8 @@
 """Publication requires explicit review of the current report's text candidates."""
 import json
 from pathlib import Path
+from threading import Event
+from time import monotonic, sleep
 
 from fastapi.testclient import TestClient
 
@@ -21,6 +23,7 @@ def test_editor_and_exports_require_review_before_any_artifact_is_written(tmp_pa
         assert client.get("/api/analysis/old-report/text-review").status_code == 409
         assert client.get(base + "/editor").status_code == 409
         assert client.post(base + "/exports", json={}).status_code == 409
+        assert client.post(base + "/exports/jobs", json={}).status_code == 409
         assert not list(app.state.paths.exports.glob("*"))
         assert client.get(base + "/exports").json()["exports"] == []
         confirm_text_review(client, snapshot["analysisId"])
@@ -49,3 +52,89 @@ def test_editor_and_exports_require_review_before_any_artifact_is_written(tmp_pa
         rejected = client.post(base + "/exports", json={})
         assert rejected.status_code == 400 and "单文件上限 1 MB" in rejected.json()["detail"]
         assert len(client.get(base + "/exports").json()["exports"]) == 1
+
+
+def test_export_queue_progress_cancellation_and_persistent_history(tmp_path, monkeypatch):
+    app = create_app(str(tmp_path))
+    snapshot = json.loads(Path("templates/_toolkit/dataset/analysis.json").read_text(encoding="utf8"))
+    publish_review_fixture(app.state.paths, snapshot)
+    analysis_id = snapshot["analysisId"]
+    base = f"/api/analysis/{analysis_id}"
+    settings_url = "/api/settings/export-limits"
+    jobs_url = "/api/export/jobs"
+    asset_entered, render_entered, continue_assets, continue_render = (Event() for _ in range(4))
+    clock = [1.0]
+    document = "<head><style>" + "a" * 1_000_001 + "</style></head><body><script>window.report = true;</script></body>"
+
+    def assets(*args, **kwargs):
+        asset_entered.set()
+        assert continue_assets.wait(10)
+        return {}
+
+    def render(*args, **kwargs):
+        render_entered.set()
+        assert continue_render.wait(10)
+        return document
+
+    def jobs(client):
+        return {row["id"]: row for row in client.get(jobs_url).json()["jobs"]}
+
+    def wait_job(client, job_id, status):
+        deadline = monotonic() + 10
+        while monotonic() < deadline:
+            job = jobs(client)[job_id]
+            if job["status"] == status:
+                return job
+            sleep(0.025)
+        raise AssertionError(job)
+
+    monkeypatch.setattr("app.deliver.export_jobs.monotonic", lambda: clock[0])
+    monkeypatch.setattr("app.api.media.render_bundle", assets)
+    monkeypatch.setattr("app.api.analysis.render_analysis", render)
+    with TestClient(app) as client:
+        confirm_text_review(client, analysis_id)
+        try:
+            first = client.post(base + "/exports/jobs", json={})
+            assert first.status_code == 202, first.text
+            first_id = first.json()["id"]
+            assert asset_entered.wait(5)
+            assert jobs(client)[first_id]["stage"] == "assets"
+            second = client.post(base + "/exports/jobs", json={})
+            second_id = second.json()["id"]
+            assert jobs(client)[second_id]["queuePosition"] == 1
+            assert client.delete(base).status_code == 409
+            assert client.post(f"{jobs_url}/{second_id}/cancel").json()["status"] == "cancelled"
+
+            assert client.put(settings_url, json={"fileLimitMb": 1, "totalLimitMb": 2, "zipLimitMb": 3}).status_code == 200
+            third = client.post(base + "/exports/jobs", json={})
+            assert third.status_code == 202
+            third_id = third.json()["id"]
+            clock[0] = 6.0
+            continue_assets.set()
+            assert render_entered.wait(5)
+            active = jobs(client)[first_id]
+            assert (active["stage"], active["progress"], active["etaSeconds"]) == ("render", 35, 10)
+            assert client.get(jobs_url, params={"analysisId": "missing"}).json()["jobs"] == []
+        finally:
+            continue_assets.set()
+            continue_render.set()
+        assert wait_job(client, first_id, "done")["progress"] == 100
+        assert "单文件上限 1 MB" in wait_job(client, third_id, "failed")["error"]
+        render_entered.clear()
+        continue_render.clear()
+        try:
+            fourth_id = client.post(base + "/exports/jobs", json={}).json()["id"]
+            assert render_entered.wait(5)
+            cancelled = client.post(f"{jobs_url}/{fourth_id}/cancel").json()
+            assert cancelled["cancelRequested"] and not cancelled["canCancel"]
+        finally:
+            continue_render.set()
+        wait_job(client, fourth_id, "cancelled")
+        records = client.get("/api/export/history").json()["exports"]
+        assert [(row["exportId"], row["analysisId"], row["exists"]) for row in records] == [(first_id, analysis_id, True)]
+        assert records[0]["site"]["fileLimit"] == 200_000_000
+        assert list(app.state.paths.exports.iterdir()) == [Path(records[0]["path"])]
+
+    with TestClient(create_app(str(tmp_path))) as client:
+        assert client.get("/api/export/history").json()["exports"] == records
+        assert client.get(settings_url).json()["limits"]["fileLimitMb"] == 1

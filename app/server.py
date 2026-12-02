@@ -28,7 +28,7 @@ from starlette.middleware.gzip import GZipMiddleware
 
 from . import __version__
 from .api.system import RESERVED_PREFIXES, require_local_api, router as api_router
-from .api.analysis import router as analysis_router
+from .api.analysis import export_router, router as analysis_router
 from .api.plans import router as plans_router
 from .api.ai_cost import router as ai_cost_router
 from .api.ai_batch import router as ai_batch_router
@@ -45,6 +45,7 @@ from .infra import db as db_module
 from .infra import log as log_module
 from .infra import paths as paths_module
 from .infra.jobs import JobRegistry
+from .deliver.export_jobs import ExportJobs
 from .infra.analysis_worker import AnalysisSupervisor
 from .infra.input_lock import InputLock
 from .view.text_review_context import ReviewSourceCache
@@ -64,6 +65,7 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
     runtime = Runtime(data_paths)
     history_tasks = Tasks(runtime)
     ai_copy_jobs = AiCopyJobs(database, data_paths)
+    export_jobs = ExportJobs()
     @asynccontextmanager
     async def lifespan(app):
         bundled = paths_module.program_dir() / 'napcat-runtime'
@@ -78,6 +80,7 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
         try:
             yield
         finally:
+            await run_in_threadpool(export_jobs.close)
             await run_in_threadpool(app.state.analysis_supervisor.close)
             await run_in_threadpool(ai_copy_jobs.close)
             await run_in_threadpool(history_tasks.close)
@@ -89,6 +92,7 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
     app.state.paths = data_paths
     app.state.db = database
     app.state.ai_copy_jobs = ai_copy_jobs
+    app.state.export_jobs = export_jobs
     app.state.analysis_jobs = JobRegistry()
     app.state.analysis_input_lock = InputLock(data_paths.root/'jobs/inputs.lock')
     app.state.review_artifacts_lock = InputLock(data_paths.root/'jobs/review-artifacts.lock')
@@ -112,6 +116,7 @@ def create_app(data_dir: Optional[str] = None) -> FastAPI:
     _install_error_handlers(app)
     app.include_router(api_router)
     app.include_router(analysis_router)
+    app.include_router(export_router)
     app.include_router(plans_router)
     app.include_router(ai_cost_router)
     app.include_router(ai_batch_router)

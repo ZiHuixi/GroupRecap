@@ -114,6 +114,7 @@ export interface AnalysisParameters {
 export interface AnalysisExport {
   exportId: string
   analysisId: string
+  reportName?: string
   template: string
   format: 'site'
   site?: { deployedBytes: number; fileCount: number; largestFileBytes: number; fileLimit: number; totalLimit: number; zipLimit?: number }

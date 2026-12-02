@@ -11,6 +11,7 @@ export const router = createRouter({
     { path: '/reports/:id/template', name: 'theme', component: () => import('./views/ChooseTemplate.vue'), props: true, meta: { title: '选模板', reviewed: true } },
     { path: '/reports/:id/edit', name: 'editor', component: () => import('./views/ReportEditor.vue'), props: true, meta: { title: '编辑报告', reviewed: true } },
     { path: '/reports/:id/unavailable', name: 'unavailable', component: () => import('./views/ReportUnavailable.vue'), meta: { title: '无法打开报告' } },
+    { path: '/exports', name: 'exports', component: () => import('./views/Exports.vue'), meta: { title: '导出中心' } },
     { path: '/settings', name: 'settings', component: () => import('./views/Settings.vue'), meta: { title: '设置' } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
