@@ -950,14 +950,14 @@ async function applyCopies(rows:CopyResult[]) {
     <header v-if="!loading && candidates && !interactive" class="workspace-preparation">
       <nav aria-label="当前报告工作区">
         <button :disabled="workspaceBusy" :aria-pressed="workspace==='layout'" @click="showWorkspace('layout')"><WorkspaceIcon name="editor" :size="17" /> 版式编辑</button>
-        <button :disabled="workspaceBusy" :aria-pressed="workspace==='copy'" @click="showWorkspace('copy')"><WorkspaceIcon name="copy" :size="17" /> AI 文案</button>
         <button :disabled="workspaceBusy" :aria-pressed="workspace==='media'" @click="showWorkspace('media')"><WorkspaceIcon name="media" :size="17" /> 报告素材</button>
+        <button :disabled="workspaceBusy" :aria-pressed="workspace==='copy'" @click="showWorkspace('copy')"><WorkspaceIcon name="copy" :size="17" /> AI 文案</button>
       </nav>
       <button v-if="workspace==='layout'" class="btn btn-primary publish-link" :disabled="layoutBusy || !templateId" @click="openPublish"><WorkspaceIcon name="publish" :size="18" /> 导出报告</button>
     </header>
     <aside v-if="!loading && candidates && !interactive && workspace==='layout' && preparationVisible" class="editor-preparation" aria-label="报告编辑提示">
       <span class="desk-glyph"><WorkspaceIcon name="info" :size="17" /></span>
-      <p><strong>编辑完成后，可补上旁白和图片</strong><span>用「AI 文案」写旁白，用「报告素材」获取版式中的图片。</span></p>
+      <p><strong>准备素材后，可生成旁白</strong><span>在「报告素材」获取图片，再到「AI 文案」选择要发送的内容并生成。</span></p>
       <button class="btn btn-sm btn-ghost btn-icon" aria-label="关闭编辑提示" title="关闭编辑提示" @click="dismissPreparation"><WorkspaceIcon name="close" :size="17" /></button>
     </aside>
     <div v-if="!loading && candidates && workspace!=='layout'" class="report-work-page">

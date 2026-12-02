@@ -353,6 +353,16 @@ class Database:
             rows = conn.execute("SELECT value FROM ai_requests WHERE json_extract(value,'$.jobId')=? ORDER BY rowid", (job_id,)).fetchall()
         return [json.loads(row['value']) for row in rows]
 
+    def ai_job_request_durations(self, job_id):
+        with self.connect() as conn:
+            rows = conn.execute("""
+                SELECT json_extract(value,'$.unitId'), json_extract(value,'$.durationSeconds')
+                FROM ai_requests WHERE json_extract(value,'$.jobId')=?
+                AND json_extract(value,'$.status') IN ('success','partial_output')
+                ORDER BY rowid
+            """, (job_id,)).fetchall()
+        return {unit_id: seconds for unit_id, seconds in rows}
+
     def save_analysis_config(self, analysis_id: str, value: Dict[str, Any]) -> None:
         with self.connect() as conn:
             conn.execute("INSERT INTO analysis_configs(analysis_id, value) VALUES(?, ?)",

@@ -7,6 +7,7 @@ import AiUsage from './AiUsage.vue'
 import AiCopyManual from './AiCopyManual.vue'
 import AiJobBudget from './AiJobBudget.vue'
 import {copyRepetition} from '../../api/aiCopyQuality'
+import {duration} from '../../lib/format'
 
 const props=defineProps<{context:CopyContext;profile?:AiProfile;applyCopies:(rows:CopyResult[])=>Promise<void>}>()
 const emit=defineEmits<{(event:'busy',value:boolean):void;(event:'close'):void;(event:'job-profile',config:Record<string,unknown>):void;(event:'profile-lock',locked:boolean):void}>()
@@ -20,6 +21,15 @@ watch(busy, locked => emit('profile-lock', locked))
 const progressTitle=computed(()=>{
   const j=job.value
   return j?.status==='completed'?'任务已完成':j?.status==='paused'?'任务已暂停':j?.status==='pausing'?(j.error?'生成失败，正在等待在途请求结束':'正在暂停，等待在途请求结束'):'服务端正在生成'
+})
+const identifyingImages = computed(() => job.value?.eta?.phase === 'image')
+const remainingTime = computed(() => {
+  const eta = job.value?.eta
+  if (job.value?.status !== 'running' || !eta) return ''
+  const phase = identifyingImages.value ? '正在识图' : '正在生成文案'
+  if (eta.remainingSeconds != null) return `${phase} · 预计还需 ${duration(eta.remainingSeconds)}`
+  if (eta.phaseRemainingSeconds != null) return `${phase} · 本阶段预计还需 ${duration(eta.phaseRemainingSeconds)}`
+  return `${phase} · 正在估算剩余时间…`
 })
 const originalProfile = computed(() => job.value ? savedCopyJobProfile(job.value.config) : undefined)
 const usingOriginalProfile = computed(() => !!props.profile && originalProfile.value?.id === props.profile.id)
@@ -197,6 +207,14 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
 <template>
   <div class="batch-body">
     <div class="batch-scroll">
+      <div v-if="job" class="batch-progress" role="status">
+        <div class="batch-section-head"><strong>{{progressTitle}}</strong><span v-if="remainingTime" class="num">{{remainingTime}}</span></div>
+        <p v-if="jobProfileLabel">任务配置 · {{jobProfileLabel}}</p>
+        <p>文案请求 {{job.completedRequests}} / {{job.totalRequests}} 批 · 文案 {{job.completedSlots}} / {{job.totalSlots}} 处 · 并发 {{job.config.concurrency??3}} · 在途 {{job.activeRequests}} · 失败 {{job.failedRequests}} 批</p>
+        <p v-if="job.images.new">新增识图 {{job.imageCompleted}} / {{job.images.new}} 张</p>
+        <progress :value="identifyingImages ? job.imageCompleted : job.completedSlots" :max="Math.max(1, identifyingImages ? job.images.new : job.totalSlots)" :aria-label="identifyingImages ? '识图进度' : '文案进度'"></progress>
+        <small>{{progressHint}}</small>
+      </div>
       <div class="batch-setup">
       <section class="batch-selection batch-audience" aria-label="生成范围">
         <h2>生成范围</h2>
@@ -256,7 +274,6 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
         <p v-for="note in estimate?.notesExtra||[]" :key="note" class="batch-quality">{{note}}</p>
         <AiUsage :report-id="context.report_id" :revision="usageRevision"/>
       </section>
-      <div v-if="job" class="batch-progress" role="status"><strong>{{progressTitle}}</strong><p v-if="jobProfileLabel">任务配置 · {{jobProfileLabel}}</p><p>文案请求 {{job.completedRequests}} / {{job.totalRequests}} 批 · 文案 {{job.completedSlots}} / {{job.totalSlots}} 处 · 并发 {{job.config.concurrency??3}} · 在途 {{job.activeRequests}} · 失败 {{job.failedRequests}} 批</p><p v-if="job.images.new">新增识图 {{job.imageCompleted}} / {{job.images.new}} 张</p><progress :value="job.completedSlots" :max="Math.max(1,job.totalSlots)"></progress><small>{{progressHint}}</small></div>
       <AiJobBudget v-if="job" :job="job"/>
       <p v-for="(warning,i) in job?.warnings||[]" :key="i" class="batch-quality">{{warning}}</p>
       <p v-if="error" class="batch-error" role="alert">{{error}}</p><p v-if="message" role="status">{{message}}</p><p v-if="storageError" class="batch-error" role="alert">{{storageError}}</p>

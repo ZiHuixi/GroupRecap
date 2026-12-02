@@ -263,6 +263,42 @@ def test_job_creation_is_atomic_and_progress_matches_stored_units(api):
     assert db.ai_unit_summaries('atomic') == [{'id': 0, 'kind': 'copy', 'status': 'queued', 'revision': 0, 'slots': 0}]
 
 
+def test_job_eta_uses_successful_timings_for_the_current_phase(api):
+    db = api.client.app.state.db
+    job = {'id': 'timed', 'report_id': 'report', 'template': 'standard', 'status': 'running',
+           'createdAt': '', 'revision': 0, 'members': [], 'include_group': True, 'only_missing': True,
+           'error': '', 'images': {'new': 3}, 'config': {'concurrency': 2}}
+    units = [{'id': i, 'kind': 'image' if i < 3 else 'copy', 'status': 'queued'} for i in range(8)]
+    db.create_ai_job(job, units)
+    endpoint = '/api/ai/jobs/timed'
+
+    def success(unit, seconds):
+        if seconds is not None:
+            db.save_ai_request({'id': 'request-' + str(unit['id']), 'analysisId': 'report', 'jobId': 'timed',
+                                'unitId': unit['id'], 'status': 'success', 'durationSeconds': seconds})
+        unit['status'] = 'success'
+        db.save_ai_unit('timed', unit)
+
+    assert api.client.get(endpoint).json()['eta'] == {'phase': 'image', 'phaseRemainingSeconds': None, 'remainingSeconds': None}
+    success(units[0], 6)
+    db.save_ai_request({'id': 'timeout', 'analysisId': 'report', 'jobId': 'timed',
+                        'unitId': 0, 'status': 'failed', 'durationSeconds': 90})
+    assert api.client.get(endpoint).json()['eta'] == {'phase': 'image', 'phaseRemainingSeconds': 6, 'remainingSeconds': None}
+
+    success(units[1], 8)
+    success(units[2], None)  # Captions served from cache have no provider timing.
+    success(units[3], 10)
+    success(units[4], 14)
+    units[5]['status'] = 'running'
+    db.save_ai_unit('timed', units[5])
+    assert api.client.get(endpoint).json()['eta'] == {'phase': 'copy', 'phaseRemainingSeconds': 24, 'remainingSeconds': 24}
+
+    for state in ('pausing', 'paused', 'completed'):
+        job['status'] = state
+        db.save_ai_job(job)
+        assert api.client.get(endpoint).json()['eta'] is None
+
+
 def test_cached_image_requests_do_not_distort_text_cost_calibration(api):
     from app.deliver.ai_cost import matching_history, service_id
     db = api.client.app.state.db
