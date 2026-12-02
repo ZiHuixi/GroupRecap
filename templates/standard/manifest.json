@@ -1,8 +1,12 @@
 {
   "id": "standard",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "updatedAt": "2026-12-02",
-  "name": "群聊 Recap",
+  "name": "群聊纪事",
+  "author": {
+    "name": "GroupRecap",
+    "url": "https://github.com/ZiHuixi/GroupRecap"
+  },
   "description": "简约的群聊回顾：多人叙事、头像地图与三屏数据总览。",
   "default": true,
   "posterScopes": ["group", "person"],

@@ -114,7 +114,7 @@ onMounted(() => {
     <div v-else-if="!templates.length" class="empty" role="status">没有可用模板 <button class="btn btn-sm" @click="loadTemplates">重新读取</button></div>
     <template v-else>
       <section class="template-grid" role="radiogroup" aria-label="可用模板">
-        <label v-for="(item, index) in templates" :key="item.id" class="template-card" :class="{ selected: item.id === selected }">
+        <div v-for="(item, index) in templates" :key="item.id" class="template-card" :class="{ selected: item.id === selected }">
           <input v-model="selected" class="template-radio" type="radio" name="template" :value="item.id" :aria-label="item.name" :disabled="saving" />
           <span class="template-preview">
             <span class="template-cover">
@@ -127,11 +127,14 @@ onMounted(() => {
             <span class="template-heading">
               <strong class="template-name">{{ item.name }}</strong>
               <span v-if="item.id === currentTheme" class="pill pill-accent">当前使用</span>
-              <span v-else-if="item.id === fallback" class="pill">默认</span>
               <span v-if="templateUpdates[item.id]" class="pill pill-accent template-update">有更新 · {{ templateUpdates[item.id]?.version }}</span>
             </span>
             <span class="template-meta">
-              <span><span class="muted">作者</span><strong>{{ item.author }}</strong></span>
+              <span>
+                <span class="muted">作者</span>
+                <a v-if="item.authorUrl" class="template-author" :href="item.authorUrl" target="_blank" rel="noopener noreferrer">{{ item.author }}</a>
+                <strong v-else>{{ item.author }}</strong>
+              </span>
               <span><span class="muted">版本</span><strong class="num">{{ item.version }}</strong></span>
               <span><span class="muted">更新日期</span><time v-if="item.updatedAt" class="num" :datetime="item.updatedAt">{{ item.updatedAt }}</time><span v-else>未提供</span></span>
             </span>
@@ -158,7 +161,7 @@ onMounted(() => {
               {{ item.posterScopes.length > 1 ? '群聊及个人海报' : item.posterScopes.includes('group') ? '群聊海报' : '个人海报' }}
             </span>
           </span>
-        </label>
+        </div>
       </section>
       <div v-if="planError" class="desk-alert row" role="alert">当前模板读取失败。{{ planError }} <button class="btn btn-sm" @click="loadPlan">重试</button></div>
       <p v-if="saveError" class="desk-alert" role="alert">{{ saveError }}</p>
@@ -221,7 +224,8 @@ onMounted(() => {
 .template-name { font-size: clamp(17px, 2vw, 24px); line-height: 1.2; overflow-wrap: anywhere; }
 .template-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(84px, 1.15fr); gap: 7px; }
 .template-meta > span { display: grid; align-content: start; gap: 2px; overflow-wrap: anywhere; font-size: var(--text-xs); }
-.template-meta :is(strong, time) { font-weight: 600; font-size: var(--text-sm); }
+.template-meta :is(strong, time, a) { font-weight: 600; font-size: var(--text-sm); }
+.template-author { position: relative; z-index: 2; justify-self: start; text-decoration: underline; }
 .template-description { min-height: 3.1em; color: var(--muted); line-height: 1.55; overflow-wrap: anywhere; }
 .template-metrics {
   display: flex; flex-wrap: wrap; gap: 9px 13px; padding-block: 12px;

@@ -475,6 +475,10 @@ def test_bundled_template_serves_static_preview() -> None:
         standard = next(row for row in templates if row['id'] == 'standard')
         assert standard['hasPreview'] is True
         emoji = next(row for row in templates if row['id'] == 'emoji-pop')
+        assert standard['name'] == '群聊纪事'
+        for row in (standard, emoji):
+            assert row['author'] == 'GroupRecap'
+            assert row['authorUrl'] == 'https://github.com/ZiHuixi/GroupRecap'
         assert standard['contentExamples'][:2] == ['开场与表达', '名字与习惯']
         assert emoji['contentExamples'][:2] == ['消息概览', '发言排行']
         assert all(row['updatedAt'] for row in (standard, emoji))
@@ -943,7 +947,7 @@ def test_the_shipped_theme_is_listed() -> None:
     rows = list_templates()
     assert rows, "至少要装一个主题"
     for row in rows:
-        assert set(row) == FACADE_FIELDS | {"version"}
+        assert set(row) - {"authorUrl"} == FACADE_FIELDS | {"version"}
         assert row["version"]
         assert row["id"] and "standard" not in row
         assert row["scenes"] > 0
