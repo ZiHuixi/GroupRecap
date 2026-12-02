@@ -11,6 +11,7 @@ import pytest
 
 from app.compose import expand as layout_module
 from app.deliver import html as templates_module
+from app.deliver import raster_avatars
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -43,7 +44,11 @@ def test_standard_manifest_uses_the_new_template_contract() -> None:
     assert any(module.get("accepts") for module in manifest["modules"].values())
 
 
-def test_standard_default_plan_resolves_and_exports_self_contained_html() -> None:
+@pytest.mark.parametrize("with_avatar", [True, False])
+def test_standard_default_plan_resolves_and_exports_self_contained_html(monkeypatch, with_avatar) -> None:
+    avatar = ("data:image/webp;base64,"
+              "UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoBAAEAAUAmJaACdLoB+AADsAD+8ut//NgVzXPv9//S4P0uD9Lg/9KQAAA=")
+    monkeypatch.setattr(raster_avatars, "group_avatar", lambda group_id: avatar if with_avatar else None)
     report = _report()
     manifest = templates_module.read_manifest(templates_module.template_dir("standard"))
     resolved = layout_module.expand(manifest, report)
@@ -54,6 +59,7 @@ def test_standard_default_plan_resolves_and_exports_self_contained_html() -> Non
     assert all(issue["code"] == "no_display_data" for issue in resolved["issues"])
     html = templates_module.render("standard", report, resolved)
     assert "__REPORT_DATA__" in html and "__REPORT_LAYOUT__" in html
+    assert (f'href="{avatar}"' in html) == with_avatar
     assert templates_module._EXTERNAL_REF.search(html) is None
 
 

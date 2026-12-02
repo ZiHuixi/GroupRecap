@@ -833,10 +833,13 @@ def test_render_rejects_a_leftover_external_script(theme_root: Path, board) -> N
     assert "外部引用" in str(err.value)
 
 
-def test_render_rejects_a_leftover_external_style(theme_root: Path, board) -> None:
-    index = MINI_INDEX.replace(
-        STYLE_ANCHOR, '<link rel="preconnect" href="https://cdn.example">' + STYLE_ANCHOR
-    )
+@pytest.mark.parametrize("link", [
+    '<link rel="preconnect" href="https://cdn.example">',
+    '<LINK rel="ICON" HREF = "https://cdn.example/icon.webp">',
+    '<link rel="icon" href="./missing.webp">',
+])
+def test_render_rejects_a_leftover_external_link(theme_root: Path, board, link) -> None:
+    index = MINI_INDEX.replace(STYLE_ANCHOR, link + STYLE_ANCHOR)
     _write_theme(theme_root, "remotecss", index=index)
     with pytest.raises(TemplateError) as err:
         render("remotecss", {"meta": {}}, board, root=theme_root)
