@@ -105,12 +105,22 @@ def build_site(document, *, file_limit=FILE_LIMIT, total_limit=TOTAL_LIMIT):
     return files, budget(files, file_limit=file_limit, total_limit=total_limit)
 
 
-def site_archive(document, *, file_limit=FILE_LIMIT, total_limit=TOTAL_LIMIT):
+def site_archive(document, *, file_limit=FILE_LIMIT, total_limit=TOTAL_LIMIT, progress=None):
     files, info = build_site(document, file_limit=file_limit, total_limit=total_limit)
+    total, completed = info["deployedBytes"], 0
+    if progress is not None:
+        progress(completed, total)
     stream = io.BytesIO()
+    chunk_size = 1024 * 1024
     with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name, content in sorted(files.items()):
             entry = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
             entry.compress_type = zipfile.ZIP_DEFLATED
-            archive.writestr(entry, content)
+            entry.file_size = len(content)
+            with archive.open(entry, "w") as target:
+                view = memoryview(content)
+                for offset in range(0, len(view), chunk_size):
+                    completed += target.write(view[offset:offset + chunk_size])
+                    if progress is not None:
+                        progress(completed, total)
     return stream.getvalue(), info

@@ -46,10 +46,12 @@ from ..deliver.analysis import render_analysis
 from ..deliver.raster_avatars import AvatarCache
 from ..deliver.site import site_archive
 from ..declare.avatars import remote_avatar
-from ..deliver.exports import write_export
+from ..deliver.exports import safe_name, write_export
+from ..deliver.export_jobs import ExportCancelled, ExportFailure
 from ..deliver.export_limits import MB, export_limits
 
 router = APIRouter(prefix="/api/analysis")
+export_router = APIRouter(prefix="/api/export")
 
 
 def _policy(value):
@@ -490,6 +492,8 @@ def delete_analysis(request: Request, analysis_id: str):
             raise HTTPException(409, '有任务正在使用这份分析，请先完成或取消任务')
         if active_job(request, analysis_id):
             raise HTTPException(409, '请先停止正在获取的素材')
+        if state.export_jobs.active(analysis_id):
+            raise HTTPException(409, '请先完成或取消这份报告的导出')
         if any(row['report_id'] == analysis_id and row['status'] in ('running', 'pausing')
                for row in db.list_ai_jobs()):
             raise HTTPException(409, '请先暂停这份报告正在运行的 AI 文案任务')
@@ -519,6 +523,7 @@ def delete_analysis(request: Request, analysis_id: str):
         except (OSError, sqlite3.Error):
             raise HTTPException(500, '无法清理分析文件，请关闭正在使用文件的程序后重试') from None
         db.delete_report_metadata(analysis_id)
+        state.export_jobs.forget_report(analysis_id)
         state.analysis_jobs.discard(analysis_id)
         if archive and archive.is_file():
             manager = state.napcat_tasks
@@ -710,60 +715,121 @@ def get_asset(request: Request, analysis_id: str, resource_id: str):
                     headers={"Cache-Control": "private, max-age=86400"})
 
 
-@router.post("/{analysis_id}/exports")
-def export_report(request: Request, analysis_id: str, body: dict = Body(...)):
-    _require_text_review(request, analysis_id)
-    if set(body) - {"template", "plan", "name", "privacy"}:
-        raise HTTPException(400, "导出包含未知选项")
-    privacy = body.get("privacy")
-    if privacy is None:
-        privacy = export_privacy(request, analysis_id)
-    snapshot, manifest, layout = _scene(request, analysis_id, body.get("template"),
-                                        body.get("plan", _UNSET_PLAN), privacy)
+def _run_export(request, analysis_id, export_id, name, report_name, template, plan, privacy, limits, advance):
+    from .media import render_bundle
     from ..infra.log import get
-    log = get("exports")
-    export_id = _identity()
-    log.info("报告导出 %s · 开始 · 主题 %s", export_id[-8:], layout["theme"])
+
     try:
-        from .media import render_bundle
-        document = render_analysis(snapshot, layout, avatars=inline_avatars(request, snapshot),
-                                   media=render_bundle(request, snapshot, manifest, layout),
-                                   review_expressions=_report_expressions(request, snapshot, manifest, layout),
-                                   avatar_cache=AvatarCache(request.app.state.paths.root))
-        limits = export_limits(request.app.state.db)
+        _require_text_review(request, analysis_id)
+        snapshot, manifest, layout = _scene(request, analysis_id, template, plan, privacy)
+        advance("assets", 15)
+        avatars = inline_avatars(request, snapshot)
+        media = render_bundle(request, snapshot, manifest, layout)
+        expressions = _report_expressions(request, snapshot, manifest, layout)
+        advance("render", 35)
+        document = render_analysis(snapshot, layout, avatars=avatars, media=media,
+                                   review_expressions=expressions, avatar_cache=AvatarCache(request.app.state.paths.root))
+        advance("package", 60)
         data, size_info = site_archive(document, file_limit=limits["fileLimitMb"] * MB,
-                                       total_limit=limits["totalLimitMb"] * MB)
+                                       total_limit=limits["totalLimitMb"] * MB,
+                                       progress=lambda completed, total: advance("compress", 72 + 23 * completed // total))
         size_info["zipLimit"] = limits["zipLimitMb"] * MB
         content_hash = "sha256:" + hashlib.sha256(data).hexdigest()
         render_signature = fingerprint({"analysis": fingerprint(snapshot), "manifest": manifest,
                                         "layout": layout, "contentHash": content_hash})
-        target = write_export(request.app.state.paths.exports, export_id,
-                              body.get("name") or "年度报告", data, max_bytes=size_info["zipLimit"])
-    except (ValueError, template_files.TemplateError) as error:
-        log.warning("报告导出 %s · 未完成", export_id[-8:])
-        raise HTTPException(400, str(error)) from None
-    except Exception:
-        log.exception("报告导出 %s · 失败", export_id[-8:])
+        advance("saving", 97)
+        target = write_export(request.app.state.paths.exports, export_id, name, data, max_bytes=size_info["zipLimit"])
+    except (ValueError, template_files.TemplateError, LayoutError) as error:
+        raise ExportFailure(400, str(error)) from None
+    except HTTPException as error:
+        if error.status_code < 500:
+            raise ExportFailure(error.status_code, str(error.detail)) from None
         raise
-    record = {"exportId": export_id, "analysisId": analysis_id, "template": layout["theme"],
-              "format": "site", "path": str(target), "name": target.name, "bytes": len(data), "site": size_info,
-              "createdAt": datetime.now(timezone(timedelta(hours=8))).isoformat(),
+    record = {"exportId": export_id, "analysisId": analysis_id, "reportName": report_name,
+              "template": layout["theme"], "format": "site", "path": str(target), "name": target.name,
+              "bytes": len(data), "site": size_info, "createdAt": datetime.now(timezone(timedelta(hours=8))).isoformat(),
               "privacy": snapshot["privacy"], "contentHash": content_hash, "renderSignature": render_signature}
     try:
         request.app.state.db.save_analysis_export(record)
     except Exception:
         target.unlink(missing_ok=True)
-        log.exception("报告导出 %s · 未能保存导出记录", export_id[-8:])
         raise
-    log.info("报告导出 %s · ZIP 已保存 · %.1f MiB", export_id[-8:], len(data) / 1048576)
+    get("exports").info("报告导出 %s · ZIP 已保存 · %.1f MiB", export_id[-8:], len(data) / 1048576)
     return record
+
+
+def _submit_export(request, analysis_id, body):
+    _require_local_origin(request)
+    state = request.app.state
+    with state.analysis_input_lock:
+        _require_text_review(request, analysis_id)
+        if set(body) - {"template", "plan", "name", "privacy"}:
+            raise HTTPException(400, "导出包含未知选项")
+        privacy = body.get("privacy")
+        if privacy is None:
+            privacy = export_privacy(request, analysis_id)
+        _policy(privacy)
+        plan = body["plan"] if "plan" in body else _saved_plan(request, analysis_id)
+        name = safe_name(body.get("name") or "年度报告")
+        report_name = safe_name(_load(request, analysis_id)["group"].get("name"), fallback="年度报告")
+        limits = export_limits(state.db)
+        export_id = _identity()
+        try:
+            return state.export_jobs.submit(export_id, analysis_id, report_name, lambda advance: _run_export(
+                request, analysis_id, export_id, name, report_name, body.get("template"), plan, privacy, limits, advance))
+        except ExportFailure as error:
+            raise HTTPException(error.status, str(error)) from None
+
+
+@router.post("/{analysis_id}/exports/jobs", status_code=202)
+def start_export(request: Request, analysis_id: str, body: dict = Body(...)):
+    job, _ = _submit_export(request, analysis_id, body)
+    return job
+
+
+@router.post("/{analysis_id}/exports")
+async def export_report(request: Request, analysis_id: str, body: dict = Body(...)):
+    _, future = await run_in_threadpool(_submit_export, request, analysis_id, body)
+    try:
+        return await asyncio.shield(asyncio.wrap_future(future))
+    except asyncio.CancelledError:
+        if not future.cancelled():
+            raise
+        raise HTTPException(409, "导出已取消") from None
+    except ExportCancelled:
+        raise HTTPException(409, "导出已取消") from None
+    except ExportFailure as error:
+        raise HTTPException(error.status, str(error)) from None
+
+
+@export_router.get("/jobs")
+def list_export_jobs(request: Request, analysisId: str | None = None):
+    return {"jobs": request.app.state.export_jobs.list(analysisId)}
+
+
+@export_router.post("/jobs/{export_id}/cancel")
+def cancel_export(request: Request, export_id: str):
+    _require_local_origin(request)
+    try:
+        return request.app.state.export_jobs.cancel(export_id)
+    except ExportFailure as error:
+        raise HTTPException(error.status, str(error)) from None
+
+
+def _export_records(request, analysis_id=None):
+    return [dict(record, exists=Path(record["path"]).is_file())
+            for record in request.app.state.db.list_analysis_exports(analysis_id) if record["format"] == "site"]
+
+
+@export_router.get("/history")
+def export_history(request: Request):
+    return {"exports": _export_records(request)}
 
 
 @router.get("/{analysis_id}/exports")
 def list_exports(request: Request, analysis_id: str):
     _load(request, analysis_id)
-    return {"analysisId": analysis_id, "exports": [dict(record, exists=Path(record["path"]).is_file())
-             for record in request.app.state.db.list_analysis_exports(analysis_id) if record["format"] == "site"]}
+    return {"analysisId": analysis_id, "exports": _export_records(request, analysis_id)}
 
 
 @router.post("/{analysis_id}/reanalyze")

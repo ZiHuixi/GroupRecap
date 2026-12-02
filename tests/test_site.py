@@ -13,7 +13,11 @@ def test_site_preserves_scripts_and_deduplicates_binary_media(tmp_path):
     avatar = 'data:image/webp;base64,' + base64.b64encode(b'RIFFtest').decode()
     code = 'window.test=' + json.dumps({'text': '你好 </script> \u2028', 'a': avatar, 'b': avatar}).replace('</', '<\\/') + ';'
     html = '<html><head><style>body{color:red}</style></head><body class="report"><script>' + code + '</script></body></html>'
-    archive, info = site_archive(html)
+    progress = []
+    archive, info = site_archive(html, progress=lambda done, total: progress.append((done, total)))
+    assert progress[0] == (0, info["deployedBytes"])
+    assert progress[-1] == (info["deployedBytes"], info["deployedBytes"])
+    assert [done for done, _ in progress] == sorted(done for done, _ in progress)
     path = tmp_path / 'site.zip'
     path.write_bytes(archive)
     with zipfile.ZipFile(path) as bundle:

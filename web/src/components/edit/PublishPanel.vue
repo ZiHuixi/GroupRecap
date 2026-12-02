@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { exportAnalysisReport, fetchAnalysisExports, fetchExportPrivacy, revealExport, saveExportPrivacy } from '../../api/export'
+import { computed, onMounted, ref, watch } from 'vue'
+import { fetchAnalysisExports, fetchExportPrivacy, queueAnalysisExport, saveExportPrivacy } from '../../api/export'
+import { useExportJobs } from '../../lib/export-jobs'
+import ExportHistoryTable from '../ExportHistoryTable.vue'
+import ExportJobProgress from '../ExportJobProgress.vue'
 import PrivacySettings from '../PrivacySettings.vue'
 import ReportDocument from '../ReportDocument.vue'
 import WorkspaceIcon from '../WorkspaceIcon.vue'
 import type { ReportPreviewUsage } from '../../api/templates'
-import { bytes } from '../../lib/format'
 import type { Plan } from '../../types'
 import type { AnalysisExport, Privacy } from '../../types/analysis'
 
@@ -32,7 +34,9 @@ const exporting = ref(false)
 const historyLoading = ref(true)
 const historyError = ref('')
 const history = ref<AnalysisExport[]>([])
-const revealing = ref('')
+const { jobs, error: jobsError, completed, follow } = useExportJobs(id)
+const submittedId = ref('')
+const latestJob = computed(() => jobs.value.find(job => job.id === submittedId.value) ?? jobs.value[0])
 const privacyDirty = computed(() => !!privacy.value && JSON.stringify(privacy.value) !== savedPrivacy.value)
 const busy = computed(() => saving.value || exporting.value)
 
@@ -48,7 +52,6 @@ async function load() {
 }
 
 async function loadHistory() {
-  historyLoading.value = true
   historyError.value = ''
   try { history.value = (await fetchAnalysisExports(id)).exports }
   catch (err) { historyError.value = err instanceof Error ? err.message : String(err) }
@@ -75,22 +78,17 @@ async function publish() {
   actionError.value = ''
   status.value = ''
   try {
-    const item = await exportAnalysisReport(id, { template, plan, privacy: privacy.value })
-    showHistory.value = true
-    status.value = `已导出 ${item.name}（${bytes(item.bytes)}）`
-    await loadHistory()
-    if (!history.value.some(row => row.exportId === item.exportId)) history.value = [item, ...history.value]
+    const job = await queueAnalysisExport(id, { template, plan, privacy: privacy.value })
+    submittedId.value = job.id
+    follow(job)
   } catch (err) { actionError.value = err instanceof Error ? err.message : String(err) }
   finally { exporting.value = false }
 }
 
-async function reveal(item: AnalysisExport) {
-  revealing.value = item.exportId
-  actionError.value = ''
-  try { await revealExport(item.path) }
-  catch (err) { actionError.value = err instanceof Error ? err.message : String(err) }
-  finally { revealing.value = '' }
-}
+watch(completed, () => { void loadHistory() })
+watch(() => latestJob.value?.status, state => {
+  if (state === 'done' && latestJob.value?.id === submittedId.value) showHistory.value = true
+})
 
 function close(work?: 'copy' | 'media') {
   if (busy.value) return
@@ -139,8 +137,11 @@ onMounted(() => {
           </div>
         </details>
         <div class="export-action">
-          <button class="btn btn-primary" :disabled="busy || previewed !== privacy" @click="publish"><WorkspaceIcon name="publish" :size="18" />{{ exporting ? '正在导出…' : '导出站点 ZIP' }}</button>
+          <button class="btn btn-primary" :disabled="busy || previewed !== privacy" @click="publish"><WorkspaceIcon name="publish" :size="18" />{{ exporting ? '正在提交…' : '导出站点 ZIP' }}</button>
           <small class="muted">解压后打开 index.html</small>
+          <ExportJobProgress v-if="latestJob" :job="latestJob" />
+          <small v-if="jobsError" class="muted">{{ jobsError }}</small>
+          <RouterLink :to="{ name: 'exports' }" aria-label="前往导出中心">查看导出中心</RouterLink>
         </div>
       </div>
     </div>
@@ -152,14 +153,7 @@ onMounted(() => {
       <p v-if="historyError" class="desk-alert" role="alert">{{ historyError }}</p>
       <p v-if="historyLoading" class="desk-state" role="status">正在读取导出记录…</p>
       <p v-else-if="!history.length && !historyError" class="desk-state">这份报告还没有导出文件。</p>
-      <table v-else-if="history.length" class="desk-table" aria-label="导出记录">
-        <thead><tr><th scope="col">文件</th><th scope="col">大小</th><th scope="col">导出时间</th><th scope="col">操作</th></tr></thead>
-        <tbody><tr v-for="item in history" :key="item.exportId">
-          <td><strong>{{ item.name }}</strong> <span class="pill">站点 ZIP</span><small class="export-path muted">{{ item.path }}</small></td>
-          <td class="num">{{ bytes(item.bytes) }}</td><td class="num">{{ item.createdAt.replace('T', ' ').slice(0, 16) }}</td>
-          <td><span v-if="item.exists === false" class="muted">文件已移除</span><button v-else class="btn btn-sm" :aria-label="`显示文件 ${item.name}`" :disabled="!!revealing" @click="reveal(item)">在文件夹中显示</button></td>
-        </tr></tbody>
-      </table>
+      <ExportHistoryTable v-else-if="history.length" :items="history" />
     </details>
     </div>
   </dialog>
@@ -180,10 +174,9 @@ onMounted(() => {
 .publish-reminders > div + div { border-top: 1px solid var(--border); }
 .publish-reminders strong, .publish-reminders small { display: block; }
 .publish-reminders small { color: var(--muted); }
-.export-action { display: grid; gap: 4px; text-align: center; }
+.export-action { display: grid; gap: 8px; text-align: center; }
 .export-history { border-top: 1px solid var(--border); padding-top: 10px; }
 .export-history summary { font-weight: 650; }
 .export-history summary span { margin-left: 5px; font-size: var(--text-sm); }
-.export-path { display: block; margin-top: 3px; }
-@media (max-width: 680px) { .publish-columns { grid-template-columns: minmax(0, 1fr); } .export-path { overflow-wrap: anywhere; } }
+@media (max-width: 680px) { .publish-columns { grid-template-columns: minmax(0, 1fr); } }
 </style>

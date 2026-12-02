@@ -375,9 +375,12 @@ class Database:
             conn.execute("INSERT INTO analysis_exports(export_id, analysis_id, value) VALUES(?, ?, ?)",
                          (record["exportId"], record["analysisId"], json.dumps(record, ensure_ascii=False, allow_nan=False)))
 
-    def list_analysis_exports(self, analysis_id: str) -> List[Dict[str, Any]]:
+    def list_analysis_exports(self, analysis_id: str | None = None) -> List[Dict[str, Any]]:
         with self.connect() as conn:
-            rows = conn.execute("SELECT value FROM analysis_exports WHERE analysis_id=? ORDER BY rowid DESC", (analysis_id,)).fetchall()
+            if analysis_id is None:
+                rows = conn.execute("SELECT value FROM analysis_exports ORDER BY rowid DESC").fetchall()
+            else:
+                rows = conn.execute("SELECT value FROM analysis_exports WHERE analysis_id=? ORDER BY rowid DESC", (analysis_id,)).fetchall()
         return [json.loads(row["value"]) for row in rows]
 
     def reserve_analysis_input(self, analysis_id: str, upload_id: str) -> None:

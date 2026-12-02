@@ -3,14 +3,37 @@ import { API_BASE, ApiError, readError, requestJSON } from './http'
 import type { AnalysisExport, Privacy } from '../types/analysis'
 import type { Plan } from '../types'
 
-export function exportAnalysisReport(id: string, options: { template?: string; plan?: Plan; name?: string; privacy?: Privacy } = {}): Promise<AnalysisExport> {
-  return requestJSON('/analysis/' + encodeURIComponent(id) + '/exports', {
+export interface ExportJob {
+  id: string
+  analysisId: string
+  name: string
+  createdAt: string
+  status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
+  stage: 'queued' | 'prepare' | 'assets' | 'render' | 'package' | 'compress' | 'saving'
+  progress: number
+  etaSeconds: number | null
+  queuePosition: number | null
+  error: string | null
+  cancelRequested: boolean
+  canCancel: boolean
+}
+
+export function queueAnalysisExport(id: string, options: { template?: string; plan?: Plan; name?: string; privacy?: Privacy } = {}): Promise<ExportJob> {
+  return requestJSON('/analysis/' + encodeURIComponent(id) + '/exports/jobs', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(options)
   })
 }
 
+export const fetchExportJobs = (analysisId?: string) => requestJSON<{ jobs: ExportJob[] }>(
+  '/export/jobs' + (analysisId ? `?analysisId=${encodeURIComponent(analysisId)}` : ''), { cache: 'no-store' },
+)
+
+export const cancelExportJob = (id: string) => requestJSON<ExportJob>(`/export/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' })
+
+export const fetchExportHistory = () => requestJSON<{ exports: AnalysisExport[] }>('/export/history', { cache: 'no-store' })
+
 export function fetchAnalysisExports(id: string): Promise<{ analysisId: string; exports: AnalysisExport[] }> {
-  return requestJSON('/analysis/' + encodeURIComponent(id) + '/exports')
+  return requestJSON('/analysis/' + encodeURIComponent(id) + '/exports', { cache: 'no-store' })
 }
 
 export function fetchExportPrivacy(id: string): Promise<Privacy> {
