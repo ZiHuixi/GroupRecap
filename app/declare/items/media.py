@@ -42,13 +42,14 @@ ITEMS = (
         layer="stats",
         sources=("messages", "resource_facts"),
         params=(),
+        computeRevision=3,
         outputs={
             "main": OutputDecl(
                 subject="person",
                 prim="rank",
                 schema="media.space/main",
                 schemaRevision=2,
-                format={"unit": "MB"},
+                format={"unit": "B", "style": "bytes"},
                 rule={"rank": "desc", "filter": "nonzero"},
             )
         },

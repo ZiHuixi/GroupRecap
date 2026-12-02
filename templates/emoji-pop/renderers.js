@@ -342,7 +342,9 @@
       dot.style.top = py / H * 100 + '%';
       const raw = String(labels[safe] ?? safe);
       const m = /^([0-9]{1,2})\s*点$/.exec(raw);
-      tag.textContent = (m ? m[1].padStart(2, '0') + 'h' : raw.slice(0, 7)) + ' · ' + number.format(values[safe]);
+      const caption = (m ? m[1].padStart(2, '0') + 'h' : raw.slice(0, 7)) + ' · ' + number.format(values[safe]);
+      if (showBands) stories.reading(tag, caption);
+      else tag.textContent = caption;
       tag.style.left = Math.min(82, Math.max(18, px / W * 100)) + '%';
       controls.forEach((control, j) => {
         control.setAttribute('aria-pressed', String(j === safe));
@@ -1233,7 +1235,7 @@
     const stageCard = el('div', 'cover-stage-card');
     const stageCopy = el('div', 'cover-stage-copy');
     const memberCount = (data.roster || []).length;
-    if (memberCount) add(stageCopy, el('strong', '', number.format(memberCount)), el('span', '', '位群友'));
+    if (memberCount) add(stageCopy, stories.reading(el('strong'), number.format(memberCount)), el('span', '', '位群友'));
     add(stageCard, stageCopy, emoji('rofl', 'cover-face'), emoji('bolt', 'electric-cover-bolt'));
 
     const exchange = el('div', 'cover-exchange');
@@ -1277,7 +1279,7 @@
     const mainBubble = el('div', 'pop-bubble pop-bubble-main');
     const mainBody = el('div', 'pop-bubble-main-body');
     const countRow = el('div', 'pop-main-count');
-    add(countRow, el('strong', '', Number.isFinite(total?.value) ? number.format(total.value) : '—'),
+    add(countRow, stories.reading(el('strong'), stories.fmt(total?.value)),
       el('span', '', '条消息'));
     add(mainBody, countRow);
     add(mainBubble, mainBody);
@@ -1291,7 +1293,7 @@
       const value = payload?.checks?.find(row => row.label === text);
       const card = el('div', 'pop-bubble pop-bubble-stat ' + tone);
       const copy = el('div', 'pop-stat-copy');
-      add(copy, el('span', 'pop-stat-label', text), el('strong', 'pop-stat-value', value?.display || '—'));
+      add(copy, el('span', 'pop-stat-label', text), stories.reading(el('strong', 'pop-stat-value'), value?.display || '—'));
       add(card, emoji(art, 'pop-stat-emoji'), copy);
       return card;
     });
@@ -1358,7 +1360,7 @@
     periodSums.forEach(item => {
       const cell = el('div', 'hours-period-cell ' + item.cls + (item.sum === maxPeriod ? ' is-top' : ''));
       add(cell, emoji(item.glyph, 'period-glyph'), el('span', 'period-name', item.name),
-        el('strong', 'period-val', number.format(item.sum)));
+        stories.reading(el('strong', 'period-val'), number.format(item.sum)));
       add(periodGrid, cell);
     });
 
@@ -1375,7 +1377,7 @@
         const match = /^([0-9]{1,2})/.exec(row.x || '');
         const h = match ? Number(match[1]) : i;
         time.textContent = match ? match[1].padStart(2, '0') + ':00' : row.x || '—';
-        count.textContent = stories.display(row, payload?.unit);
+        stories.reading(count, stories.display(row, payload?.unit));
         reaction.textContent = row.value === peak ? '未读红点：这活儿我接不了。'
           : row.value === 0 ? '聊天框终于歇了口气。' : '该小时发言总量';
         moodTag.textContent = h >= 0 && h <= 5 ? '深夜修仙' : h >= 6 && h <= 11 ? '早八开工' : h >= 12 && h <= 17 ? '午后摸鱼' : '黄金刷屏';

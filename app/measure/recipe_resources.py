@@ -325,7 +325,7 @@ def media_recipe(operation, metric, ctx, out):
         if not total:
             write_unavailable(ctx, out)
             return
-        write_people(ctx, out, metric.person_bytes, unit="MB", fmt=human_bytes)
+        write_people(ctx, out, metric.person_bytes, fmt=human_bytes)
         positive = sum(value > 0 for value in metric.person_bytes.values())
         if positive:
             breakdown = "、".join(

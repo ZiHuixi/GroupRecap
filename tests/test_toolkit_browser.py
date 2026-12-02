@@ -519,6 +519,134 @@ def test_emoji_pop_reading_paginates_by_input_and_fits_visual_viewport(tmp_path,
             browser.close()
 
 
+@pytest.mark.parametrize('engine', ['chromium', pytest.param('webkit', marks=pytest.mark.skipif(
+    not os.environ.get('GROUPREPORT_TEST_WEBKIT'), reason='set GROUPREPORT_TEST_WEBKIT=1 to also test WebKit',
+))])
+def test_emoji_pop_large_report_readings_and_letter_batches(tmp_path, engine):
+    from playwright.sync_api import expect, sync_playwright
+    from app.compose.expand import expand
+    from app.deliver.analysis import render_analysis
+    from app.deliver.site import site_archive
+
+    snapshot = theme.load_analysis()
+    roster = snapshot['roster']
+    roster.extend({'pid': str(1800000000 + i), 'address': str(1800000000 + i),
+                   'name': f'测试群友{i}', 'aliases': [], 'messages': 1}
+                  for i in range(1780 - len(roster)))
+    measures = snapshot['measures']
+    for check in measures['group.volume']['main']['detail']:
+        cell = check['cell']
+        reading = {'消息条数': (518027, '条'), '文本字数': (14476118924, '字'),
+                   '参与人数': (1473, '人')}.get(cell['x']['label'])
+        if reading:
+            value, unit = reading
+            cell.update(v=value, d=f'{value:,} {unit}')
+    hours = measures['time.hour']['main']['rows']
+    for hour, row in hours.items():
+        row['v'] = 100000 * (int(hour) + 1)
+    measures['life.curve']['main']['rows']['2026-08-24']['v'] = 123456789
+    measures['life.activePeople']['main']['rows']['2026-08-24']['v'] = 1473
+    podium = next(row for row in measures['cmp.monthlyChampion']['main']['facts']['podium']
+                  if row['month'] == '2026-08')
+    podium['members'][0]['count'] = 123456789
+    space = measures['media.space']['main']['rows']
+    space[roster[0]['pid']].update(v=2 * 1024**4, d='2097152.0 MB')
+    space[roster[1]['pid']].update(v=3 * (2**63 - 1), d='26388279281759.9 MB')
+    manifest = theme.html.read_manifest(theme.THEMES / 'emoji-pop')
+    archive, _ = site_archive(render_analysis(snapshot, expand(manifest, snapshot)))
+    with ZipFile(BytesIO(archive)) as site:
+        site.extractall(tmp_path)
+
+    with sync_playwright() as pw:
+        browser = theme.browser_open(pw, BROWSER if engine == 'chromium' and BROWSER != '1' else '', engine=engine)
+        try:
+            page = browser.new_page(viewport={'width': 390, 'height': 844}, is_mobile=True,
+                                    has_touch=True, reduced_motion='reduce')
+            page.goto((tmp_path / 'index.html').as_uri())
+            page.evaluate('document.fonts.ready')
+
+            def go_to(name):
+                scene = page.locator('#deck > .scene-' + name)
+                page.evaluate("""name => {
+                    const scenes = [...QQ_STAGE.deck.children];
+                    QQ_STAGE.goTo(scenes.findIndex(scene => scene.dataset.scene === name), {instant: true});
+                }""", name)
+                expect(scene).to_have_class(re.compile(r'\bis-active\b'))
+                return scene
+
+            def single_line(scene, selector, parent):
+                readings = scene.locator(selector)
+                assert readings.count(), selector
+                for node in readings.all():
+                    expect(node).to_be_in_viewport()
+                    metrics = node.evaluate("""(node, parent) => {
+                        const range = document.createRange();
+                        range.selectNodeContents(node);
+                        const text = range.getBoundingClientRect();
+                        const box = node.closest(parent).getBoundingClientRect();
+                        const style = getComputedStyle(node.closest(parent));
+                        return {text: node.textContent, wraps: range.getClientRects().length !== 1,
+                            overflows: text.left < box.left + parseFloat(style.paddingLeft) - 2 ||
+                                text.right > box.right - parseFloat(style.paddingRight) + 2};
+                    }""", parent)
+                    assert not metrics['wraps'] and not metrics['overflows'], (selector, metrics, page.viewport_size)
+
+            for width, height in [(390, 844), (390, 620), (360, 640), (430, 932)]:
+                page.set_viewport_size({'width': width, 'height': height})
+                page.wait_for_function("""height => Number.parseFloat(document.documentElement.style
+                    .getPropertyValue('--report-reading-height')) === height""", arg=height)
+                cover = go_to('cover')
+                expect(cover.locator('.cover-stage-copy strong')).to_have_text('1,780')
+                single_line(cover, '.cover-stage-copy strong', '.cover-stage-copy')
+                volume = go_to('volume')
+                expect(volume.locator('.pop-main-count strong')).to_have_text('518,027')
+                expect(volume.locator('.pop-bubble-green .pop-stat-value')).to_have_text('14,476,118,924 字')
+                single_line(volume, '.pop-main-count strong', '.pop-bubble-main')
+                single_line(volume, '.pop-stat-value', '.pop-bubble-stat')
+                hours_scene = go_to('hours')
+                expect(hours_scene.locator('.period-evening .period-val')).to_have_text('12,900,000')
+                single_line(hours_scene, '.period-val', '.hours-period-cell')
+                single_line(hours_scene, '.clock-count', '.clock-readout-line')
+                single_line(hours_scene, '.mountain-tag', '.mountain-stage')
+                calendar = go_to('calendar')
+                expect(calendar.locator('.calendar-reading strong')).to_have_text('123,456,789条')
+                expect(calendar.locator('.calendar-reading time')).to_have_text('2026-08-24')
+                for selector, parent in [('.calendar-reading strong', '.calendar-reading'),
+                                         ('.calendar-reading-date time', '.calendar-reading-date'),
+                                         ('.calendar-reading-people', '.calendar-reading-date'),
+                                         ('.calendar-month', '.calendar-bar'),
+                                         ('.calendar-leader strong', '.calendar-leader')]:
+                    single_line(calendar, selector, parent)
+                expect(calendar.locator('.calendar-grid > .calendar-cell')).to_have_count(42)
+                assert calendar.locator('.calendar-grid').evaluate("""grid => {
+                    const bottom = grid.getBoundingClientRect().bottom - parseFloat(getComputedStyle(grid).paddingBottom);
+                    return Math.abs(bottom - grid.lastElementChild.getBoundingClientRect().bottom) < 2;
+                }""")
+                previous = calendar.get_by_role('button', name='上一月')
+                previous.click()
+                expect(calendar.locator('.calendar-month')).to_have_text('2026-07')
+                calendar.get_by_role('button', name='下一月').click()
+                expect(calendar.locator('.calendar-month')).to_have_text('2026-08')
+                calendar.locator('[data-date="2026-08-24"]').click()
+
+            letters = go_to('longreads')
+            first_batch = letters.locator('.letter-cutout').all_text_contents()
+            letters.get_by_role('button', name='换一批').click()
+            assert letters.locator('.letter-cutout').all_text_contents() != first_batch
+            images = letters.locator('.letter-cutout-head > img.emoji')
+            assert images.count()
+            for image in images.all():
+                expect(image).not_to_have_attribute('src', re.compile(r'undefined'))
+                assert image.evaluate('image => image.decode().then(() => image.naturalWidth > 0)')
+            media = go_to('details-media')
+            resource = media.locator('.summary-card').filter(has_text='资源大小')
+            expect(resource.locator('strong')).to_have_text('2.0 TB')
+            resource.click()
+            expect(page.get_by_text('旧分析中部分资源体积未知', exact=False)).to_be_visible()
+        finally:
+            browser.close()
+
+
 def test_standard_mobile_paging_tracks_viewport_and_personal_route(tmp_path):
     from playwright.sync_api import expect, sync_playwright
 
