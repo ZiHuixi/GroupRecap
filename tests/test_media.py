@@ -6,8 +6,9 @@ import json
 
 import httpx
 from PIL import Image
-import pytest
 
+from app.deliver.export_limits import DEFAULT_LIMITS
+from app.media.budget import MediaBudget
 from app.media.images import prepare
 from app.media.plan import demand, settings
 
@@ -32,6 +33,30 @@ def analysis(lists):
 
 
 PERSONAL = {"scenes": [{"modules": [{"source": "pack.top::personal"}]}]}
+
+
+def test_recommendation_varies_with_group_scale_and_keeps_available_space():
+    group = {"scenes": [{"modules": [{"source": "pack.top::main", "options": {"visibleCount": 24},
+                                     "payload": {"rows": [{"key": f"g{i}"} for i in range(24)]}}]}]}
+    budget = MediaBudget.from_site(dict(deployedBytes=50_000_000, totalLimit=100_000_000,
+                                        zipBytes=20_000_000, zipLimit=50_000_000,
+                                        largestFileBytes=5_000_000, fileLimit=6_000_000,
+                                        fileCount=100, fileCountLimit=400))
+
+    def report(members):
+        return demand(analysis([[f"{p}-{i}" for i in range(10)] for p in range(members)]),
+                      group, PERSONAL, budget=budget)
+
+    small, large = report(20), report(2000)
+    small_choice = small["choices"][small["recommendedPersonalTop"]]
+    large_choice = large["choices"][large["recommendedPersonalTop"]]
+    assert small["groupDistinct"] == large["groupDistinct"] == 24
+    assert 1 < small["recommendedPersonalTop"] < 10
+    assert small_choice["coveredMembers"] == 20
+    assert large["recommendedPersonalTop"] == 1
+    assert large_choice["coveredMembers"] < 2000
+    assert large_choice["selectedCount"] > small_choice["selectedCount"]
+    assert large_choice["selectedCount"] > 100
 
 
 def test_two_thousand_people_share_fifty_pictures_and_still_get_ten_each():
@@ -59,15 +84,14 @@ def test_distinct_budget_and_placed_module_counts_are_enforced():
             }
         ]
     }
-    result = demand(snapshot, group, PERSONAL)
+    result = demand(snapshot, group, PERSONAL, budget=MediaBudget(100_000_000, 100, 1_000_000))
     assert result["recommendedPersonalTop"] == 2
     assert result["groupDistinct"] == 10
     assert len(result["selected"]) == 100
     assert result["omitted"] == 310
     assert result["selected"][:10] == ["group" + str(i) for i in range(10)]
     assert demand(snapshot, {}, {})["selected"] == []
-    with pytest.raises(ValueError):
-        settings({"limit": 101})
+    assert settings({"limit": 100, "mediaBytes": 60_000_000}) == settings()
 
 
 def test_sticker_display_limit_and_minimum_are_independent_of_media_budget():
@@ -79,14 +103,15 @@ def test_sticker_display_limit_and_minimum_are_independent_of_media_budget():
     group = {"scenes": [{"modules": [module]}]}
     assert demand({}, group, {})["selected"] == [f"kept{i}" for i in range(9)]
     module["options"]["visibleCount"] = 0
-    result = demand({}, group, {}, {"limit": 12})
+    result = demand({}, group, {}, budget=MediaBudget(100_000_000, 12, 1_000_000))
     assert result["groupDistinct"] == 15
     assert result["selected"] == [f"kept{i}" for i in range(12)]
     assert result["omitted"] == 3
 
 
 def test_a_single_personal_favorite_can_exceed_budget_without_lying_about_coverage():
-    result = demand(analysis([[str(i)] for i in range(200)]), {}, PERSONAL)
+    result = demand(analysis([[str(i)] for i in range(200)]), {}, PERSONAL,
+                    budget=MediaBudget(100_000_000, 100, 1_000_000))
     assert result["recommendedPersonalTop"] == 1
     assert not result["recommendationComplete"]
     assert result["affectedMembers"] == result["omitted"] == 100
@@ -116,7 +141,8 @@ def test_actual_module_placements_win_over_statistics_and_personal_cache_breaks_
                "options": {"visibleCount": 3}, "reportImages": [{"limitOption": "visibleCount", "primary": True}]}
     group = {"scenes": [{"modules": [statistics, pictured, related, ranking]}]}
     result = demand(analysis([["a"], ["b"], ["c"], ["c"]]), group, PERSONAL,
-                    {"limit": 7, "personalTop": 1}, preferred={"b"})
+                    {"personalTop": 1}, budget=MediaBudget(100_000_000, 7, 1_000_000),
+                    sizes={"b": 10_000})
     assert result["selected"] == ["g0", "g1", "g2", "shared0", "shared1", "c", "b"]
     assert result["groupDistinct"] == 5
 
@@ -211,8 +237,17 @@ def test_media_api_recovers_assets_and_exports_one_animated_file(tmp_path, monke
         assert (
             manifest["selected"] == [key]
             and manifest["ready"] == 0
-            and manifest["recommendedPersonalTop"] == 10
+            and manifest["recommendedPersonalTop"] == 1
         )
+        assert manifest["capacity"]["baseline"]["zipBytes"] > 0
+        limit_url = "/api/settings/export-limits"
+        tight = {**DEFAULT_LIMITS, "fileCountLimit": manifest["capacity"]["baseline"]["fileCount"] + 1}
+        assert client.put(limit_url, json=tight).status_code == 200
+        blocked = client.post(base + "/media/manifest", json=context).json()
+        assert blocked["capacity"]["files"] == blocked["capacity"]["bytes"] == 0
+        assert blocked["selected"] == [] and blocked["omitted"] == 1
+        assert client.post(base + "/media/fetch", json={**context, "keys": [key]}).status_code == 409
+        assert client.put(limit_url, json=DEFAULT_LIMITS).status_code == 200
         assert client.post(base + "/media/fetch", json={**context, "keys": []}).status_code == 409
         preview = client.post(base + "/html", json=context)
         assert preview.status_code == 200
@@ -322,8 +357,10 @@ def test_lowered_byte_budget_agrees_between_manifest_and_export(tmp_path):
             }
         ]
     }
-    manifest = store.selection(paths, snapshot, layout, {})
-    bundle = store.bundle(paths, snapshot, layout, {})
+    budget = MediaBudget(1_000_000, 20, 1_000_000)
+    manifest = store.selection(paths, snapshot, layout, {}, budget=budget)
+    bundle = store.bundle(paths, snapshot, layout, {}, budget=budget)
     assert manifest["ready"] == bundle["summary"]["ready"] == 1
     assert manifest["bytes"] == bundle["summary"]["bytes"] == 600_000
     assert list(bundle["images"]) == ["first"]
+    assert store.bundle(paths, snapshot, layout, {})["summary"]["ready"] == 2

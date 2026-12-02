@@ -79,8 +79,9 @@ def _fetch_thumbnail(url, client=None, *, size=AVATAR_SIZE, max_bytes=AVATAR_MAX
 class AvatarCache:
     """Cache capture thumbnails and higher resolution poster assets separately."""
 
-    def __init__(self, data_root):
+    def __init__(self, data_root, *, offline=False):
         self.root = Path(data_root) / 'cache' / 'avatars'
+        self.offline = offline
 
     def _path(self, url):
         if not REMOTE_AVATAR.fullmatch(url):
@@ -97,7 +98,7 @@ class AvatarCache:
     def fetch_poster(self, url, client):
         target = self._path(url).with_suffix(f'.{POSTER_AVATAR_SIZE}.webp')
         image = self._read(target, POSTER_AVATAR_MAX_BYTES)
-        if image is None:
+        if image is None and not self.offline:
             image = fetch_poster_avatar(url, client)
             if image:
                 self._store(target, image)
@@ -115,7 +116,8 @@ class AvatarCache:
         return None
 
     def fetch(self, url, client):
-        return self.read(url) or self.download(url, client)
+        cached = self.read(url)
+        return cached if cached or self.offline else self.download(url, client)
 
     def download(self, url, client):
         image = fetch_avatar(url, client)

@@ -243,8 +243,6 @@ def fetch(paths, snapshot, selected, export, job):
     with store.LOCK:
         saved = store.state(paths, snapshot['analysisId'])
     options = settings(selected['options'])
-    saved['options'] = options
-    used = 0
     client, remote = Client(paths.root / 'napcat'), cdn.Client()
     last_query = 0.0
     online_skip_reason = ''
@@ -369,24 +367,18 @@ def fetch(paths, snapshot, selected, export, job):
         saved['assets'][key] = asset
         with store.LOCK:
             current = store.state(paths, snapshot['analysisId'])
-            current['options'] = options
             current['assets'][key] = asset
             store.save(paths, snapshot['analysisId'], current)
         progress.settle(asset['status'])
 
     def save_image(key, image):
-        nonlocal used
         source, evidence, payload, info = image
-        if used + len(payload) > options['mediaBytes']:
-            persist(key, dict(status='missing', reason='图片超过报告素材预算，请减少图片数量或尺寸'))
-            return
         try:
             save_cache(paths.cache / 'napcat-media' / (key + '.bin'), source, account, evidence)
             rid = asset_store.publish(paths.assets, snapshot['provenance'].get('uploadId', snapshot['analysisId']), payload)
         except (OSError, ValueError):
             persist(key, dict(status='missing', reason='无法写入报告素材，请检查数据目录是否可写'))
             return
-        used += len(payload)
         persist(key, dict(status='ready', resourceId=rid, bytes=len(payload), sourceBytes=len(source),
                           evidence=evidence, edge=options['edge'], **info))
 
@@ -431,9 +423,7 @@ def fetch(paths, snapshot, selected, export, job):
             if cancel.is_set():
                 raise InterruptedError()
             asset = saved['assets'].get(key, {})
-            if (store.usable(paths, snapshot, asset, options) and not needs_animation_refresh(asset)
-                    and used + asset['bytes'] <= options['mediaBytes']):
-                used += asset['bytes']
+            if store.usable(paths, snapshot, asset, options) and not needs_animation_refresh(asset):
                 progress.settle('ready')
             else:
                 pending.append(key)

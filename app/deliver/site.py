@@ -298,6 +298,17 @@ def _zip(files, total, progress):
     return stream.getvalue()
 
 
+def measure_baseline(document, *, file_limit, total_limit, file_count_limit, zip_limit):
+    """Measure the site before adding chat images, including its ZIP cost."""
+    limits = SiteLimits(file_limit, total_limit, file_count_limit, zip_limit)
+    site = Site.parse(document, _noop)
+    files = site.pack(limits, _noop)
+    files, _ = _compact_files(site, limits, _noop, files)
+    info = _measure(files, limits)
+    info["zipBytes"] = len(_zip(files, info["deployedBytes"], _noop))
+    return info
+
+
 def _size_pressure(info):
     return max(info["deployedBytes"] - info["totalLimit"] + 1,
                info.get("zipBytes", 0) - info["zipLimit"] + 1, 0)

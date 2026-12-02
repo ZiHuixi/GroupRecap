@@ -728,19 +728,27 @@ def get_asset(request: Request, analysis_id: str, resource_id: str):
 
 
 def _run_export(request, analysis_id, export_id, name, report_name, template, plan, privacy, limits, compress_images, advance):
-    from .media import render_bundle
+    from .media import media_baseline, render_bundle
     from ..infra.log import get
+    from ..media.budget import MediaBudget
+    from ..media.store import state as media_state
 
     try:
         _require_text_review(request, analysis_id)
         snapshot, manifest, layout = _scene(request, analysis_id, template, plan, privacy)
         advance("assets", 15)
         avatars = inline_avatars(request, snapshot)
-        media = render_bundle(request, snapshot, manifest, layout)
         expressions = _report_expressions(request, snapshot, manifest, layout)
+        avatar_cache = AvatarCache(request.app.state.paths.root)
+        media_budget = None
+        if any(asset["status"] == "ready" for asset in media_state(request.app.state.paths, analysis_id)["assets"].values()):
+            baseline = media_baseline(snapshot, layout, avatars, expressions, avatar_cache, limits)
+            media_budget = MediaBudget.from_site(baseline)
+            avatar_cache = AvatarCache(request.app.state.paths.root, offline=True)
+        media = render_bundle(request, snapshot, manifest, layout, budget=media_budget)
         advance("render", 35)
         document = render_analysis(snapshot, layout, avatars=avatars, media=media,
-                                   review_expressions=expressions, avatar_cache=AvatarCache(request.app.state.paths.root))
+                                   review_expressions=expressions, avatar_cache=avatar_cache)
         advance("package", 60)
         data, size_info = site_archive(document, file_limit=limits["fileLimitMb"] * MIB,
                                        total_limit=limits["totalLimitMb"] * MIB,

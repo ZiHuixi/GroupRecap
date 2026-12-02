@@ -6,22 +6,43 @@ import uuid
 from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import Response
 
-from .analysis import _load, _scene, _UNSET_PLAN, _saved_plan, _dataset_reference
+from .analysis import (
+    _load, _scene, _UNSET_PLAN, _saved_plan, _dataset_reference, _report_expressions,
+    export_privacy, inline_avatars,
+)
 from .system import _require_local_origin
 from ..compose.expand import expand
+from ..deliver.analysis import render_analysis
+from ..deliver.export_limits import MIB, export_limits
+from ..deliver.raster_avatars import AvatarCache
+from ..deliver.site import measure_baseline
 from ..infra import asset_store, plan_store
 from ..infra.jobs import start_task
 from ..media import plan, store
+from ..media.budget import MediaBudget
 
 router = APIRouter(prefix="/api")
 
 
-def layouts(request, analysis_id, body):
+def layouts(request, analysis_id, body, privacy, limits):
     snapshot, manifest, group = _scene(
-        request, analysis_id, body.get("template"), body.get("plan", _UNSET_PLAN)
+        request, analysis_id, body.get("template"), body.get("plan", _UNSET_PLAN),
+        privacy,
     )
     personal = personal_layout(manifest, snapshot, group)
-    return snapshot, group, personal
+    baseline = media_baseline(
+        snapshot, group, inline_avatars(request, snapshot), _report_expressions(request, snapshot, manifest, group),
+        AvatarCache(request.app.state.paths.root, offline=True), limits,
+    )
+    return snapshot, group, personal, baseline
+
+
+def media_baseline(snapshot, layout, avatars, expressions, avatar_cache, limits):
+    document = render_analysis(snapshot, layout, avatars=avatars, review_expressions=expressions,
+                               avatar_cache=avatar_cache)
+    return measure_baseline(document, file_limit=limits["fileLimitMb"] * MIB,
+                            total_limit=limits["totalLimitMb"] * MIB, zip_limit=limits["zipLimitMb"] * MIB,
+                            file_count_limit=limits["fileCountLimit"])
 
 
 def personal_layout(manifest, snapshot, group):
@@ -30,7 +51,7 @@ def personal_layout(manifest, snapshot, group):
     return expand(manifest, snapshot, group.get("plan"), scope="person")
 
 
-def render_bundle(request, snapshot, manifest, layout, *, preview=False, full_plan=_UNSET_PLAN):
+def render_bundle(request, snapshot, manifest, layout, *, preview=False, full_plan=_UNSET_PLAN, budget=None):
     if layout.get("scope") == "person":
         group = expand(
             manifest,
@@ -40,13 +61,18 @@ def render_bundle(request, snapshot, manifest, layout, *, preview=False, full_pl
     else:
         group = layout
     personal = personal_layout(manifest, snapshot, group)
-    return store.bundle(request.app.state.paths, snapshot, group, personal, preview=preview)
+    return store.bundle(request.app.state.paths, snapshot, group, personal, preview=preview, budget=budget)
 
 
 @router.post("/analysis/{analysis_id}/media/manifest")
 def manifest(request: Request, analysis_id: str, body: dict = Body(...)):
-    snapshot, group, personal = layouts(request, analysis_id, body)
-    result = store.selection(request.app.state.paths, snapshot, group, personal)
+    snapshot, group, personal, baseline = layouts(
+        request, analysis_id, body, export_privacy(request, analysis_id), export_limits(request.app.state.db),
+    )
+    budget = MediaBudget.from_site(baseline)
+    result = store.selection(request.app.state.paths, snapshot, group, personal, budget=budget)
+    result["capacity"] = dict(bytes=budget.bytes, files=budget.files, fileBytes=budget.file_bytes,
+                              baseline=baseline)
     active = active_job(request, analysis_id)
     result["activeJob"] = active.analysis_id if active else None
     return result
@@ -116,25 +142,38 @@ def options(request: Request, analysis_id: str, body: dict = Body(...)):
 @router.post("/analysis/{analysis_id}/media/fetch")
 def fetch(request: Request, analysis_id: str, body: dict = Body(...)):
     _require_local_origin(request)
-    snapshot, group, personal = layouts(request, analysis_id, body)
-    selected = store.selection(request.app.state.paths, snapshot, group, personal)
+    privacy, limits = export_privacy(request, analysis_id), export_limits(request.app.state.db)
+    snapshot, group, personal, baseline = layouts(request, analysis_id, body, privacy, limits)
+    budget = MediaBudget.from_site(baseline)
+    selected = store.selection(request.app.state.paths, snapshot, group, personal, budget=budget)
     if body.get("keys") != selected["selected"]:
         raise HTTPException(409, "素材需求已变化，请刷新清单后重新获取")
+    if not selected["selected"] and not selected["resources"]:
+        raise HTTPException(400, "当前没有可获取的报告素材")
     export = _source_export(request, snapshot)
     job_id = "media-" + uuid.uuid4().hex
 
     def work(job):
         job.json_path = analysis_id
-        return store.fetch_to_target(request.app.state.paths, snapshot, group, personal, selected["options"], export, job)
+        return store.fetch_to_target(request.app.state.paths, snapshot, group, personal, selected["options"],
+                                     export, job, budget=budget)
 
     with request.app.state.analysis_input_lock, store.LOCK:
         _load(request, analysis_id)
         active = active_job(request, analysis_id)
         if active:
             return {"jobId": active.analysis_id}
-        current = store.selection(request.app.state.paths, snapshot, group, personal)
+        if export_privacy(request, analysis_id) != privacy:
+            raise HTTPException(409, "导出隐私设置已变化，请刷新清单")
+        if export_limits(request.app.state.db) != limits:
+            raise HTTPException(409, "导出容量设置已变化，请刷新清单")
+        current = store.selection(request.app.state.paths, snapshot, group, personal, budget=budget)
         if current["selected"] != selected["selected"] or current["options"] != selected["options"]:
             raise HTTPException(409, "素材需求已变化，请刷新清单")
+        saved = store.state(request.app.state.paths, analysis_id)
+        if saved["options"] is None:
+            saved["options"] = selected["options"]
+            store.save(request.app.state.paths, analysis_id, saved)
         job = start_task(request.app.state.media_jobs, job_id, work, label="报告素材获取")
         job.json_path = analysis_id
     return {"jobId": job_id}
@@ -150,9 +189,12 @@ def status(request: Request, job_id: str):
     if status['stage'] == 'done' and result is not None:
         ready = result['ready']
         total = result.get('total', result.get('requested', 0))
+        excluded = result.get('capacityExcluded', 0)
         status['message'] = f'已获取 {ready} / {total} 张'
-        if ready < total:
-            status['message'] += f'，缺失 {total - ready} 张'
+        if excluded:
+            status['message'] += f'，{excluded} 张已处理但未分配到报告'
+        if ready + excluded < total:
+            status['message'] += f'，缺失 {total - ready - excluded} 张'
         if skipped := result.get('onlineSkipped'):
             status['message'] += f'，其中 {skipped} 张未执行 NapCat 在线获取'
     return {**status, 'result': result}
