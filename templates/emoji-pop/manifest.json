@@ -2,7 +2,6 @@
   "id": "emoji-pop",
   "version": "1.0.1",
   "updatedAt": "2026-12-02",
-  "releaseNotes": "调整群聊分页和内容密度，优化头图、表情素材与个人页。",
   "name": "表情现场",
   "rasterAvatars": [{"scope": "person"}],
   "description": "群聊与个人回顾，用立体 Emoji、海报、对话和图表讲述群聊故事。",

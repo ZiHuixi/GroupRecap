@@ -42,6 +42,14 @@ python tools/build.py --napcat-runtime "path-to-napcat-runtime"
 
 输出为 `dist/GroupRecap/GroupRecap.exe` 及发行 ZIP。部署时保留同级运行文件。可用 `--windowed` 隐藏控制台、`--no-zip` 跳过压缩。Framework 使用未做本机适配的原始目录，构建会排除账号状态、聊天和媒体缓存。已有部署目录可通过 `python tools/package_napcat.py --help` 查看补装参数。
 
+## 发布与更新
+
+打包 ZIP 时会从实际打包的模板生成 `dist/grouprecap-versions.json`。创建 GitHub Release 时，用 `v` 加当前应用版本作为 tag，把 ZIP 和该 JSON 一起上传为同一 Release 的附件。版本清单里的 `appVersion` 必须与 tag 对应。模板有改动要更新各自的 `manifest.json` 版本号，才能给已安装该模板的用户提示。应用使用稳定版及预发布版的现有频道规则。
+
+版本清单使用 `schema: 1`，包含 `appVersion` 和 `templates`（模板 ID 到版本字符串的映射）。可以用 `python -m tools.release_index dist/GroupRecap/templates dist` 从已有的打包目录重新生成。较早的 Release 缺少清单时仍可比较应用版本。
+
+程序启动后延迟 3 秒检查。每个本地数据目录和发布频道保存上次尝试时间及最近成功结果，24 小时内重新启动沿用缓存。「关于与更新」的手动检查可以立即刷新。工作台和模板页只展示缓存结果。发现更新时，发布页提供对应的安装包。
+
 ## 修改入口
 
 | 范围 | 入口 |

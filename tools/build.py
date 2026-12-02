@@ -297,6 +297,8 @@ def main(argv: list[str] | None = None) -> int:
         target = make_zip(ver)
         zsize = target.stat().st_size
         print(f"[build] zip：{target}  {zsize} B = {zsize / 1048576:.2f} MiB")
+        from tools.release_index import write_release_index
+        print(f"[build] 发行版本清单：{write_release_index(delivery / 'templates', DIST, ver)}")
 
     print("[build] OK")
     return 0

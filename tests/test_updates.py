@@ -6,11 +6,14 @@ from fastapi.testclient import TestClient
 
 import json
 from pathlib import Path
+from threading import Event
+from time import time
 
 from app import __version__
 from app.compose.manifest import LayoutError, normalize_manifest
 from app.infra import updates
 from app.server import create_app
+from tools.release_index import write_release_index
 
 
 def release(tag, *, prerelease=False, draft=False):
@@ -64,7 +67,7 @@ def test_empty_releases_and_rate_limits_report_distinct_results():
 def test_version_settings_uses_local_manifests_and_only_checks_on_request(tmp_path, monkeypatch):
     calls = []
 
-    def check():
+    def check(_current):
         calls.append(True)
         raise updates.UpdateCheckError("离线")
 
@@ -99,3 +102,95 @@ def test_report_api_requires_a_local_origin(tmp_path):
         assert client.get('/api/health', headers={'Origin':'https://example.invalid'}).status_code == 403
         assert client.get('/api/health', headers={'Host':'example.invalid'}).status_code == 403
         assert client.get('/api/health').status_code == 200
+
+
+def test_release_index_is_loaded_only_from_the_selected_release(tmp_path):
+    tag = "v2.0.0"
+    templates = Path(__file__).resolve().parents[1] / "templates"
+    index = write_release_index(templates, tmp_path, "2.0.0")
+    expected = {name: json.loads((templates / name / "manifest.json").read_text("utf-8"))["version"]
+                for name in ("standard", "emoji-pop")}
+    assert json.loads(index.read_bytes()) == {"schema": 1, "appVersion": "2.0.0", "templates": expected}
+    calls = []
+
+    def respond(request):
+        calls.append(request.url.path)
+        if request.url.host == "api.github.com":
+            return httpx.Response(200, json=[
+                release(tag) | {"assets": [{"name": index.name, "browser_download_url": "https://example.invalid"}]},
+                release("v1.1.0") | {"assets": [{"name": index.name}]},
+            ])
+        assert request.url.host == "github.com"
+        return httpx.Response(200, content=index.read_bytes())
+
+    result = updates.check_for_update("1.0.0", transport=httpx.MockTransport(respond))
+    assert result["templateVersions"] == expected
+    assert result["available"] is True
+    assert calls == ["/repos/ZiHuixi/GroupRecap/releases", f"/ZiHuixi/GroupRecap/releases/download/{tag}/{index.name}"]
+
+
+@pytest.mark.parametrize("index", [
+    {"schema": 2, "appVersion": "2.0.0", "templates": {}},
+    {"schema": 1, "appVersion": "3.0.0", "templates": {}},
+    {"schema": 1, "appVersion": "2.0.0", "templates": {"../standard": "1.0.1"}},
+    {"schema": 1, "appVersion": "2.0.0", "templates": {"standard": "2026"}},
+])
+def test_invalid_release_index_is_rejected(index):
+    row = release("v2.0.0") | {"assets": [{"name": updates.RELEASE_INDEX_NAME}]}
+    transport = httpx.MockTransport(lambda request: httpx.Response(
+        200, json=[row] if request.url.host == "api.github.com" else index))
+    with pytest.raises(updates.UpdateCheckError, match="版本清单"):
+        updates.check_for_update("1.0.0", transport=transport)
+
+
+def test_update_status_is_shared_across_restarts_and_offline_checks(tmp_path, monkeypatch):
+    events = []
+    started = Event()
+    finish = Event()
+    current_tag = "v" + __version__
+    latest = {"version": __version__, "url": f"{updates.RELEASES_PAGE}/tag/{current_tag}", "prerelease": True}
+
+    def check(_current):
+        events.append("check")
+        started.set()
+        assert finish.wait(3)
+        return {"available": False, "latest": latest,
+                "templateVersions": {"standard": "2.0.0", "emoji-pop": "1.0.0", "other": "2.0.0"}}
+
+    monkeypatch.setattr(updates, "check_for_update", check)
+    app = create_app(str(tmp_path), auto_check_updates=True)
+    status = app.state.update_status
+    monkeypatch.setattr(status, "schedule", lambda schedule=status.schedule: schedule(delay=0))
+    with TestClient(app) as client:
+        assert started.wait(3)
+        try:
+            assert client.get("/api/settings/update-status").json()["checking"] is True
+            assert client.get("/api/templates").is_success
+            assert events == ["check"]
+        finally:
+            finish.set()
+        status._timer.join(3)
+        found = client.get("/api/settings/update-status").json()
+        assert found["available"] is False
+        assert found["templates"] == {"standard": {"version": "2.0.0", "url": latest["url"]}}
+        assert found["checkedAt"] > time() - 30
+
+    restarted = create_app(str(tmp_path), auto_check_updates=True)
+    with TestClient(restarted) as client:
+        assert client.get("/api/settings/update-status").json() == found
+        assert restarted.state.update_status._timer is None
+        assert events == ["check"]
+
+        def offline(_current):
+            events.append("offline")
+            raise updates.UpdateCheckError("离线")
+
+        monkeypatch.setattr(updates, "check_for_update", offline)
+        response = client.post("/api/settings/check-update")
+        assert response.status_code == 502
+        cached = client.get("/api/settings/update-status").json()
+        assert cached["templates"] == found["templates"]
+        assert cached["checkedAt"] == found["checkedAt"]
+        assert cached["attemptedAt"] >= found["attemptedAt"]
+        assert cached["error"] == "离线"
+        assert events == ["check", "offline"]

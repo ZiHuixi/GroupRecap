@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { shutdownApp } from './api/settings'
+import { hasUpdates, loadUpdateStatus, updateStatus } from './lib/updates'
 import WorkspaceIcon from './components/WorkspaceIcon.vue'
 import groupRecapRailLogo from './assets/grouprecap-rail.svg?url'
 
@@ -16,6 +17,18 @@ const steps = [
 const exiting = ref(false)
 const exited = ref(false)
 const exitError = ref('')
+let updatePoll: number | undefined
+let active = true
+
+async function readUpdateStatus() {
+  try { await loadUpdateStatus() } catch { /* The settings page handles manual check errors. */ }
+  if (active && !exited.value && updateStatus.value?.checking) {
+    updatePoll = window.setTimeout(readUpdateStatus, 1500)
+  }
+}
+
+onMounted(readUpdateStatus)
+onUnmounted(() => { active = false; window.clearTimeout(updatePoll) })
 
 async function quit() {
   if (!window.confirm('退出后，本地服务将关闭。已保存的报告和导出文件会保留。')) return
@@ -56,8 +69,8 @@ async function quit() {
         </RouterLink>
       </div>
       <div class="rail-group rail-system">
-        <RouterLink class="rail-item" :to="{ name: 'settings' }" aria-label="设置" data-label="设置">
-          <WorkspaceIcon name="settings" />
+        <RouterLink class="rail-item" :to="hasUpdates ? { name: 'settings', query: { section: 'about' } } : { name: 'settings' }" :aria-label="hasUpdates ? '设置，有可用更新' : '设置'" :data-label="hasUpdates ? '有可用更新' : '设置'">
+          <WorkspaceIcon name="settings" /><span v-if="hasUpdates" class="rail-update-dot" aria-hidden="true"></span>
         </RouterLink>
         <button class="rail-item" :disabled="exiting" aria-label="退出程序" data-label="退出程序" @click="quit">
           <WorkspaceIcon name="exit" />

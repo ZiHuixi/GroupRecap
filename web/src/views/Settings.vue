@@ -54,7 +54,7 @@ const sections = [
   { id: 'about', name: '关于与更新', icon: 'info' },
 ] as const
 const sectionQuery = useRoute().query.section
-const current = ref<(typeof sections)[number]['id']>(sectionQuery === 'copy' || sectionQuery === 'exports' ? sectionQuery : 'analysis')
+const current = ref<(typeof sections)[number]['id']>(sectionQuery === 'copy' || sectionQuery === 'exports' || sectionQuery === 'about' ? sectionQuery : 'analysis')
 
 const dirty = computed(() => {
   if (current.value === 'analysis') return !!execution.value?.dirty

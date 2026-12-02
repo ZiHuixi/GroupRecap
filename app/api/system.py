@@ -242,11 +242,17 @@ def get_version():
     }
 
 
+@router.get('/settings/update-status')
+def get_update_status(request: Request):
+    return request.app.state.update_status.snapshot(templates_module.list_templates)
+
+
 @router.post('/settings/check-update')
 def check_update(request: Request):
     _require_local_origin(request)
     try:
-        return updates.check_for_update()
+        request.app.state.update_status.refresh()
+        return get_update_status(request)
     except updates.UpdateCheckError as error:
         raise _bad(str(error), 502) from error
 
