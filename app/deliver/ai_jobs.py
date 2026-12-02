@@ -5,7 +5,9 @@ jobs and marks interrupted calls uncertain; retries always require user action.
 """
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from copy import deepcopy
+from math import ceil, isfinite
 import re
+from statistics import median
 import threading
 import uuid
 
@@ -15,6 +17,25 @@ from .ai import DEFAULT_BASE_URL, DEFAULT_MODEL, validate_config
 from ..infra.log import get
 
 _LOG = get('ai')
+
+
+def remaining_time(units, durations, concurrency):
+    """Estimate each outstanding phase independently since images finish before copy starts."""
+    estimates = {}
+    for kind in ('image', 'copy'):
+        phase_units = [unit for unit in units if unit['kind'] == kind]
+        pending = sum(unit['status'] in ('queued', 'running') for unit in phase_units)
+        if not pending:
+            continue
+        samples = [durations.get(unit['id']) for unit in phase_units if unit['status'] == 'success']
+        samples = [seconds for seconds in samples if type(seconds) in (int, float) and isfinite(seconds) and seconds > 0]
+        estimates[kind] = ceil(ceil(pending / concurrency) * median(samples)) if samples else None
+    if not estimates:
+        return None
+    phase = next(iter(estimates))
+    seconds = list(estimates.values())
+    return {'phase': phase, 'phaseRemainingSeconds': estimates[phase],
+            'remainingSeconds': None if None in seconds else sum(seconds)}
 
 
 class Jobs:
@@ -214,6 +235,9 @@ class Jobs:
             if not job:
                 raise ValueError('任务不存在')
             units = self.db.ai_unit_summaries(job_id)
+            eta = None
+            if job['status'] == 'running':
+                eta = remaining_time(units, self.db.ai_job_request_durations(job_id), job['config'].get('concurrency', 3))
             copy_units = [u for u in units if u['kind'] == 'copy']
             completed = [u for u in copy_units if u['status'] == 'success']
             rows = []
@@ -232,7 +256,7 @@ class Jobs:
                 'imageCompleted': sum(u['kind'] == 'image' and u['status'] == 'success' for u in units),
                 'warnings': job.get('warnings', []), 'failedImages': sum(u['kind'] == 'image' and u['status'] in ('failed', 'uncertain') for u in units),
                 'copies': rows, 'uncertain': any(u['status'] == 'uncertain' for u in units),
-                'initialBudget': job.get('initialBudget'), 'budget': job.get('budget')}
+                'initialBudget': job.get('initialBudget'), 'budget': job.get('budget'), 'eta': eta}
 
     def close(self):
         with self.lock:
