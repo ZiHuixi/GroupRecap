@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { aiProfileLabel, newAiProfile, settings, saveLocalSettings, type Settings } from '../store'
 import { fetchStorage } from '../api/settings'
-import { testAiConnection } from '../api/ai'
+import { fetchAiModels, testAiConnection } from '../api/ai'
 import { fetchAnalyses, fetchAnalysisStorage } from '../api/analysis'
 import { fetchHistory, fetchHistoryStorage, historyDate } from '../api/napcat'
 import TaskStorage from '../components/TaskStorage.vue'
@@ -27,9 +27,30 @@ const editedProfileId = ref(draft.value.defaultAiProfileId)
 const editedProfile = computed(() => draft.value.aiProfiles.find(profile => profile.id === editedProfileId.value))
 watch(editedProfileId, () => { reveal.value = false })
 
+const providerFields = [editedProfileId, () => editedProfile.value?.aiBaseUrl, () => editedProfile.value?.apiKey] as const
+const modelList = shallowRef<{ state: 'pending' } | { state: 'ready'; models: string[] } | { state: 'error'; message: string }>()
+watch(providerFields, () => { modelList.value = undefined }, { flush: 'sync' })
+
+async function loadModels() {
+  const profile = editedProfile.value
+  if (!profile?.apiKey.trim() || modelList.value?.state === 'pending') return
+  const pending = { state: 'pending' } as const
+  modelList.value = pending
+  try {
+    const { models } = await fetchAiModels(profile)
+    if (modelList.value === pending) modelList.value = { state: 'ready', models }
+  } catch (error) {
+    if (modelList.value === pending) modelList.value = { state: 'error', message: (error as Error).message }
+  }
+}
+
+function selectModel(event: Event) {
+  const model = (event.target as HTMLSelectElement).value
+  if (model && editedProfile.value) editedProfile.value.aiModel = model
+}
+
 const connectionTest = shallowRef<{ state: 'pending' | 'success' } | { state: 'error'; message: string }>()
-watch([editedProfileId, () => editedProfile.value?.aiBaseUrl, () => editedProfile.value?.aiModel,
-  () => editedProfile.value?.apiKey], () => { connectionTest.value = undefined }, { flush: 'sync' })
+watch([...providerFields, () => editedProfile.value?.aiModel], () => { connectionTest.value = undefined }, { flush: 'sync' })
 
 async function testConnection() {
   const profile = editedProfile.value
@@ -178,10 +199,6 @@ async function save() {
                   <p class="tiny muted ai-endpoint-help">Gemini 官方兼容地址为 <code>https://generativelanguage.googleapis.com/v1beta/openai/</code>。使用中转站时，填写它提供的 Base URL。</p>
                 </div>
                 <div class="field">
-                  <label for="ai-model">模型名称</label>
-                  <input id="ai-model" v-model.trim="editedProfile.aiModel" class="input" maxlength="120" placeholder="填写服务商支持的模型名称" />
-                </div>
-                <div class="field">
                   <label for="api-key">API Key</label>
                   <div class="key-row">
                     <input id="api-key" v-model.trim="editedProfile.apiKey" class="input" :type="reveal ? 'text' : 'password'" autocomplete="off" spellcheck="false" />
@@ -190,6 +207,28 @@ async function save() {
                   </div>
                   <p class="desk-note"><WorkspaceIcon name="info" :size="16" />密钥以明文保存在当前浏览器。请勿在公用电脑填写。</p>
                   <p class="tiny muted">测试使用当前表单发送一条简短请求，可能消耗服务额度。</p>
+                </div>
+                <div class="field">
+                  <label for="ai-model">模型名称</label>
+                  <div class="model-row">
+                    <input id="ai-model" v-model.trim="editedProfile.aiModel" class="input" maxlength="120" placeholder="填写服务商支持的模型名称" />
+                    <button class="btn btn-sm" type="button" :disabled="!editedProfile.apiKey.trim() || modelList?.state === 'pending'" @click="loadModels">
+                      {{ modelList?.state === 'pending' ? '正在获取…' : '获取模型' }}
+                    </button>
+                  </div>
+                  <div v-if="modelList?.state === 'error'" class="desk-alert connection-result" role="alert">
+                    {{ modelList.message }}<br />也可以手动填写模型名称。
+                  </div>
+                  <template v-else-if="modelList?.state === 'ready'">
+                    <p v-if="!modelList.models.length" class="tiny muted" role="status">服务商返回了空列表，可以手动填写模型名称。</p>
+                    <template v-else>
+                      <label for="ai-model-choice">从列表选择模型（{{ modelList.models.length }} 个）</label>
+                      <select id="ai-model-choice" class="input" :value="modelList.models.includes(editedProfile.aiModel) ? editedProfile.aiModel : ''" @change="selectModel">
+                        <option value="" disabled>选择模型</option>
+                        <option v-for="model in modelList.models" :key="model" :value="model">{{ model }}</option>
+                      </select>
+                    </template>
+                  </template>
                 </div>
                 <div class="profile-actions">
                   <button class="btn btn-sm" type="button" :disabled="editedProfile.id === draft.defaultAiProfileId" @click="draft.defaultAiProfileId = editedProfile.id">设为生成默认</button>
@@ -332,11 +371,15 @@ async function save() {
   background: var(--bg);
 }
 
-.key-row {
+.key-row, .model-row {
   display: flex;
   gap: 8px;
   align-items: center;
 }
+
+.model-row .input { flex: 1; min-width: 0; }
+.model-row .btn { flex: none; }
+#ai-model-choice { width: 100%; min-width: 0; }
 
 .key-row .input {
   flex: 1;

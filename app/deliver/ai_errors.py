@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from typing import Literal
 from urllib.parse import quote
 
 
@@ -32,7 +33,7 @@ def _clean(value, api_key, limit=500):
     return text[:limit] + ('…' if len(text) > limit else '')
 
 
-def provider_error(error, *, api_key, timeout, connection_test=False):
+def provider_error(error, *, api_key, timeout, operation: Literal['generation', 'connection_test', 'model_list'] = 'generation'):
     """Extract allowlisted SDK fields; never serialize exceptions or raw responses."""
     status = getattr(error, 'status_code', None)
     status = status if type(status) is int else None
@@ -43,7 +44,7 @@ def provider_error(error, *, api_key, timeout, connection_test=False):
     kinds = {c.__name__ for e in chain for c in type(e).__mro__}
     timeout_failure = bool(kinds & {'APITimeoutError', 'TimeoutException', 'ReadTimeout', 'ConnectTimeout', 'TimeoutError'})
     connection_failure = bool(kinds & {'APIConnectionError', 'ConnectError', 'ConnectionError', 'ProxyError'})
-    action = '测试连接失败' if connection_test else 'AI 生成失败'
+    action = {'generation': 'AI 生成失败', 'connection_test': '测试连接失败', 'model_list': '获取模型失败'}[operation]
     if status:
         hint = {400: '服务商拒绝请求参数', 401: '密钥无效或已失效', 402: '服务商账户余额或额度不足',
                 403: '服务商拒绝访问', 404: '模型或接口地址不存在', 408: '服务商等待请求超时',
@@ -65,6 +66,8 @@ def provider_error(error, *, api_key, timeout, connection_test=False):
     else:
         headline = f'{action}：模型请求发生异常'
         advice = '检查接口配置或服务商状态后继续。'
+    if operation == 'model_list' and status == 404:
+        advice = '检查兼容接口地址，并确认服务商支持 GET /models。'
 
     body = getattr(error, 'body', None)
     if isinstance(body, str):
@@ -99,7 +102,7 @@ def provider_error(error, *, api_key, timeout, connection_test=False):
     display.append('服务商说明：' + (message or '服务商未返回可读的错误说明。'))
     display.extend(details)
     display.append(advice)
-    if not connection_test:
+    if operation == 'generation':
         display.append('原有文案已保留。')
     # Only headline and exception class are persisted; even cause text can echo
     # proxy credentials or request content that should stay out of the ledger.
