@@ -16,8 +16,8 @@ const profileId = ref(settings.defaultAiProfileId)
 const profile = computed(() => settings.aiProfiles.find(candidate => candidate.id === profileId.value))
 let profileChosen = false
 function chooseProfile() { profileChosen = true }
-function restoreJobProfile(config: Record<string, unknown>) {
-  if (profileChosen) return
+function restoreJobProfile(config: Record<string, unknown>, explicit = false) {
+  if (profileChosen && !explicit) return
   const saved = savedCopyJobProfile(config)
   if (saved) profileId.value = saved.id
 }
@@ -156,19 +156,20 @@ onBeforeUnmount(() => { stopped.value = true; loadRevision++; estimateRevision++
           <div class="desk-title"><span class="desk-glyph"><WorkspaceIcon name="copy" :size="22" /></span><h1 id="copy-title">AI 文案</h1></div>
           <button class="btn btn-sm" :disabled="busy||batchBusy||applying" @click="emit('close')">返回版式编辑</button>
         </header>
-        <nav class="copy-mode" aria-label="文案工作">
-          <button :class="{on:mode==='batch'}" :disabled="busy||batchBusy||applying" @click="mode='batch'">生成与检查</button>
-          <button :class="{on:mode==='single'}" :disabled="busy||batchBusy||applying" @click="mode='single'">逐屏编辑</button>
-        </nav>
-        <div class="copy-profile">
-          <label v-if="settings.aiProfiles.length">生成配置
-            <select v-model="profileId" class="select" :disabled="busy||batchBusy||batchProfileLocked||applying" @change="chooseProfile">
+        <div class="copy-toolbar">
+          <nav class="copy-mode desk-segments" aria-label="文案工作">
+            <button type="button" :aria-pressed="mode==='batch'" :disabled="busy||batchBusy||applying" @click="mode='batch'">生成与检查</button>
+            <button type="button" :aria-pressed="mode==='single'" :disabled="busy||batchBusy||applying" @click="mode='single'">逐屏编辑</button>
+          </nav>
+          <div class="copy-profile" v-if="settings.aiProfiles.length">
+            <label for="copy-profile">生成配置</label>
+            <select id="copy-profile" v-model="profileId" class="select" :disabled="busy||batchBusy||batchProfileLocked||applying" @change="chooseProfile">
               <option v-for="candidate in settings.aiProfiles" :key="candidate.id" :value="candidate.id">
                 {{ aiProfileLabel(candidate) }}{{ candidate.id === settings.defaultAiProfileId ? '（默认）' : '' }}{{ !candidate.apiKey ? ' · 缺少密钥' : '' }}
               </option>
             </select>
-          </label>
-          <RouterLink to="/settings?section=copy">管理模型配置</RouterLink>
+            <RouterLink to="/settings?section=copy">管理模型配置</RouterLink>
+          </div>
         </div>
         <AiCopyBatch v-if="mode==='batch'" :context="batchContext" :profile="profile" :apply-copies="applyCopies" @job-profile="restoreJobProfile" @profile-lock="batchProfileLocked=$event" @busy="batchBusy=$event" @close="emit('close')"/>
         <template v-else>
@@ -230,10 +231,11 @@ onBeforeUnmount(() => { stopped.value = true; loadRevision++; estimateRevision++
 </template>
 
 <style scoped>
-.copy-profile { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; flex: none; padding: 8px 24px; border-bottom: 1px solid var(--border); font-size: 13px; }
-.copy-profile label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
-.copy-profile select { min-width: 0; max-width: min(360px, 100%); }
-.copy-mode{display:flex;flex-wrap:wrap;gap:6px;padding:10px 24px;border-bottom:1px solid var(--border);flex:none}.copy-mode button{font:inherit;font-size:13px;background:transparent;border:0;padding:8px 14px;color:var(--muted);cursor:pointer;border-radius:6px}.copy-mode button.on{color:var(--fg);background:var(--bg-soft,var(--bg));font-weight:600}
+.copy-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; flex: none; gap: 8px 16px; padding: 9px 24px; border-bottom: 1px solid var(--border); }
+.copy-profile { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; min-width: 0; font-size: var(--text-sm); }
+.copy-profile label { color: var(--muted); }
+.copy-profile select { width: auto; min-height: var(--control-compact); max-width: min(320px, 100%); padding-block: 4px; }
+.copy-mode button { font-size: var(--text-sm); }
 .cost-preview{padding:12px 24px;font-size:12px;line-height:1.7;max-height:270px;overflow:auto;flex-shrink:0;background:var(--bg-soft,var(--bg))}.cost-preview-heading{display:flex;justify-content:space-between;gap:12px}.cost-preview p{margin:5px 0}.cost-preview small{display:block;color:var(--muted)}.cost-numbers{display:flex;flex-wrap:wrap;gap:8px 20px}.cost-numbers b{font-variant-numeric:tabular-nums}.cost-preview .usage-box{margin-top:10px}
 .copy-workspace{width:min(100%,1120px);min-height:0;margin-inline:auto;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius)}.copy-heading,.copy-footer{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 24px;border-bottom:1px solid var(--border)}.copy-heading h1{margin:0;font-size:var(--text-section)}.copy-heading small,.copy-footer span{color:var(--muted);font-size:12px}.copy-intro{padding:8px 24px;font-size:13px;line-height:1.7;color:var(--muted)}.copy-intro p{margin:6px 0}.copy-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 24px;border-block:1px solid var(--border)}.copy-tools span{font-size:12px}.copy-list>:deep(.manual-copy){flex:none}.copy-list{flex:1;min-height:0;overflow:auto;padding:16px 24px;display:flex;flex-direction:column;gap:14px}.copy-card{border:1px solid var(--border);border-radius:10px;padding:16px;background:var(--bg-soft,var(--bg))}.copy-select{display:flex;align-items:center;gap:10px}.copy-select strong{font-size:14px;flex:1}.copy-select small{font-size:11px;color:var(--muted)}.copy-requirement{font-size:12px;line-height:1.65;color:var(--muted);margin:10px 0}.copy-card textarea{width:100%;resize:vertical;min-height:80px;font:inherit;font-size:14px;line-height:1.8}.copy-meta{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted)}details{font-size:12px;color:var(--muted)}summary{cursor:pointer}pre{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:var(--panel-2);border-radius:6px}.copy-notice{padding:5px 24px;margin:5px 0;font-size:13px}.copy-quality{font-size:12px;color:#8a6828;line-height:1.7;margin:8px 0}.copy-error{color:#df5b58;white-space:pre-line;overflow-wrap:anywhere}.copy-footer{border-top:1px solid var(--border);border-bottom:0}
 .copy-options { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 12px; }
@@ -241,5 +243,9 @@ onBeforeUnmount(() => { stopped.value = true; loadRevision++; estimateRevision++
 .cost-preview summary { font-weight: 600; color: var(--fg); }
 .cost-preview-heading { margin-top: 10px; }
 .copy-list > :deep(.manual-copy) { margin: 0; }
+.copy-workspace { overflow: hidden; align-self: stretch; width: min(100%, 1220px); box-shadow: 0 10px 28px #23274511; }
+.copy-heading { padding-block: 13px; }
+.copy-list { background: var(--panel-2); }
+.copy-card, .copy-intro, .cost-preview { background: var(--panel); }
 @media (max-width: 720px) { .copy-options { grid-template-columns: 1fr; } }
 </style>
