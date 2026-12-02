@@ -78,6 +78,18 @@ def test_standard_packages_only_visible_face_artwork(face_report):
     assert not embedded(render_report(snapshot, 'standard', items[2:]))
 
 
+def test_editor_boot_serves_face_artwork_for_deferred_scenes(face_report):
+    snapshot, _ = face_report
+    manifest = read_manifest(THEMES / 'standard')
+    plan = {'theme': 'standard', 'mode': 'custom', 'items': []}
+    layout = expand(manifest, snapshot, plan)
+    boot = render_analysis(snapshot, {**layout, 'scenes': []}, root=THEMES, preview=True, deferred_scenes=True)
+    shared = embedded(boot)
+    for face_id in ('0', '5', '277'):
+        still = shared['art']['qq-faces'][face_id]['still']
+        assert shared['files'][still] == '/api/templates/shared-assets/' + still
+
+
 def test_emoji_pop_includes_reachable_personal_faces(face_report):
     from copy import deepcopy
 

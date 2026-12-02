@@ -633,7 +633,8 @@ def preview_html(request: Request, analysis_id: str, body: dict = Body(...)):
             avatars = {row["pid"]: row.get("avatarUrl") or f"/api/analysis/{analysis_id}/assets/{row['avatarRef']}"
                        for row in snapshot["roster"] if row.get("avatarUrl") or row.get("avatarRef")}
             return HTMLResponse(render_analysis(snapshot, layout, avatars=avatars, preview=True, media=media,
-                                                review_expressions=_report_expressions(request, snapshot, manifest, layout)))
+                                                review_expressions=_report_expressions(request, snapshot, manifest, layout),
+                                                deferred_scenes=True))
         except (template_files.TemplateError, LayoutError) as error:
             raise HTTPException(400, str(error)) from None
     return _html_with_assets(request, snapshot, manifest, layout, full_plan=body.get("plan", _UNSET_PLAN))
