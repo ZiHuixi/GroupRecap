@@ -17,7 +17,8 @@ PREVIEW = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lE
 
 
 def main():
-    profiles_only = '--ai-profiles' in sys.argv
+    ai_workflow = '--ai-workflow' in sys.argv
+    profiles_only = ai_workflow or '--ai-profiles' in sys.argv
     plan = None
     confirmed = False
     list_state = 'empty'
@@ -39,9 +40,15 @@ def main():
     fail_export = False
     no_templates = False
     privacy = {'mode': 'share', 'hide': []}
+    ai_job = None
+    adopted = []
+    drafts = [{'id': ident, 'nodeId': 'intro', 'slotId': ident, 'member': '', 'fingerprint': ident[0] * 64,
+               'label': label, 'text': text, 'minChars': 3, 'maxChars': 24}
+              for ident, label, text in [('a', '开场', '这份热闹从早到晚'), ('b', '收尾', '下一次相聚继续聊')]]
 
     def handler(route):
         nonlocal plan, confirmed, privacy, execution_settings, job_state, job_source
+        nonlocal ai_job, adopted
         request = route.request
         path = urlsplit(request.url).path.removeprefix('/api')
         method = request.method
@@ -133,6 +140,8 @@ def main():
                     return reply({'detail': '磁盘暂不可写'}, 503)
                 plan = request.post_data_json['plan']
             return reply({'analysisId': 'demo', 'plan': plan, 'templateAvailable': bool(plan)})
+        if path == '/plans/demo/template':
+            return reply({'analysisId': 'demo', 'theme': plan['theme'] if plan else None, 'templateAvailable': bool(plan)})
         if path == '/analysis/demo/editor':
             assert confirmed
             return reply({'group': GROUP, 'roster': [MEMBER], 'availableItems': []})
@@ -178,20 +187,28 @@ def main():
                     return reply({'detail': '设置写入失败'}, 503)
                 execution_settings = request.post_data_json
             return reply(execution_settings)
+        if path == '/settings/update-status':
+            return reply({'available': False, 'latest': None, 'templates': {}, 'templateIndexAvailable': False,
+                          'attemptedAt': None, 'checkedAt': None, 'error': '', 'checking': False})
+        if path == '/settings/export-limits':
+            limits = {'fileLimitMb': 20, 'totalLimitMb': 50, 'zipLimitMb': 50, 'fileCountLimit': 300}
+            return reply({'limits': limits, 'defaults': limits})
         if path == '/ai/prices':
             return reply({'models': [], 'updatedAt': None, 'source': ''})
         if path == '/ai/usage':
             return reply({'records': [], 'totalRequests': 0, 'totals': {}})
         if path == '/ai/slots':
+            if ai_workflow:
+                return reply({'tasks': drafts, 'batchSize': 8})
             task = {'id': 'intro:main', 'nodeId': 'intro', 'slotId': 'main', 'member': '',
                     'fingerprint': 'a' * 64, 'existing': '', 'fresh': False, 'eligible': True,
                     'label': '开场', 'slot': {'label': '旁白', 'purpose': '概括群聊', 'maxChars': 30},
                     'facts': {}, 'templateContext': {}, 'writingStyle': {}, 'recapOutline': []}
             return reply({'tasks': [task] if profiles_only else [], 'batchSize': 8})
         if path == '/ai/members':
-            return reply({'members': []})
+            return reply({'members': [dict(MEMBER, messages=24, activityRank=1)] if ai_workflow else []})
         if path == '/ai/jobs/latest':
-            return reply({'job': None})
+            return reply({'job': ai_job})
         if path == '/ai/estimate':
             body = request.post_data_json
             assert not request.header_value('x-api-key')
@@ -201,6 +218,39 @@ def main():
                           'cost': price, 'slots': 1, 'requests': 1, 'members': 0, 'skipped': 0,
                           'lowerTokens': {'input': 100, 'output': 20}, 'conservativeTokens': {'input': 200, 'output': 50},
                           'historySamples': 0, 'cacheCoverage': 0, 'batches': []})
+        if ai_workflow and path == '/ai/batch-preview':
+            index = request.post_data_json['batch_index']
+            return reply({'batchCount': 2, 'batchIndex': index, 'messages': [], 'entries': [], 'thumbnails': [], 'note': '发送预览样例'})
+        if ai_workflow and path == '/ai/jobs' and method == 'POST':
+            body = request.post_data_json
+            price_range = {'low': 1.2, 'high': 2.4}
+            prediction = {'range': price_range, 'currency': 'CNY', 'historySamples': 1}
+            budget = {'currency': 'CNY', 'remaining': prediction, 'projected': price_range, 'otherCurrencies': {},
+                      'spent': {'reference': .5, 'unknownUsage': 0, 'pricedRequests': 1, 'copy': 0,
+                                'image': .5, 'retry': 0, 'incompleteCache': 0}, 'retries': 0}
+            ai_job = {'id': 'flow', 'status': 'running', 'revision': 1, 'members': body['members'],
+                      'include_group': True, 'only_missing': True, 'error': '', 'images': {'new': 1},
+                      'config': {key: body[key] for key in ('profile_id', 'base_url', 'model', 'content_mode', 'analyze_images',
+                                                            'image_limit', 'batch_members', 'concurrency')},
+                      'totalRequests': 2, 'completedRequests': 0, 'totalSlots': 2, 'completedSlots': 0,
+                      'activeRequests': 1, 'failedRequests': 0, 'imageCompleted': 0, 'failedImages': 0,
+                      'eta': {'phase': 'image', 'phaseRemainingSeconds': 12, 'remainingSeconds': None},
+                      'budget': budget, 'initialBudget': prediction, 'copies': []}
+            return reply(ai_job)
+        if ai_workflow and path == '/ai/jobs/flow':
+            return reply({**ai_job, 'copies': []})
+        if ai_workflow and path == '/ai/jobs/flow/pause':
+            ai_job = {**ai_job, 'status': 'paused', 'activeRequests': 0, 'failedImages': 1, 'eta': None,
+                      'error': '模拟请求超时\n服务商详情'}
+            return reply(ai_job)
+        if ai_workflow and path == '/ai/jobs/flow/resume':
+            assert request.post_data_json['skip_images'] is True
+            ai_job = {**ai_job, 'status': 'completed', 'revision': 2, 'error': '', 'failedImages': 0,
+                      'completedRequests': 2, 'completedSlots': 2, 'copies': drafts}
+            return reply(ai_job)
+        if ai_workflow and path == '/ai/apply-copies':
+            adopted.extend(row['id'] for row in request.post_data_json['copies'])
+            return reply({'plan': plan, 'applied': len(adopted), 'skipped': 0})
         if path in ('/ai/jobs', '/ai/modules'):
             return reply({'detail': 'fixture finished'}, 400)
         return reply({})
@@ -260,6 +310,42 @@ def main():
             expect(copy.get_by_text('预计费用 USD 1.25', exact=True)).to_be_visible()
             profile.select_option(second['id'])
             expect(copy.get_by_text('预计费用 CNY 9.50', exact=True)).to_be_visible()
+            if ai_workflow:
+                copy.get_by_role('button', name='提示词与结果').click()
+                expect(copy.get_by_role('button', name='准备提示词')).to_be_visible()
+                copy.get_by_role('button', name='收起', exact=True).click()
+                copy.get_by_role('button', name='预览将发送的内容').click()
+                expect(copy.get_by_role('heading', name='请求预览 · 第 1 / 2 批')).to_be_visible()
+                copy.get_by_role('button', name='下一批', exact=True).click()
+                expect(copy.get_by_role('heading', name='请求预览 · 第 2 / 2 批')).to_be_visible()
+                copy.get_by_role('button', name='开始批量生成', exact=True).click()
+                expect(copy.get_by_text('本阶段预计还需 12 秒')).to_be_visible()
+                expect(copy.get_by_role('progressbar', name='识图进度')).to_be_visible()
+                expect(copy.get_by_role('region', name='本次任务预算')).to_contain_text('已记录参考费用')
+                copy.get_by_role('button', name='暂停后续生成').click()
+                expect(copy.get_by_role('heading', name='任务已暂停')).to_be_visible()
+                expect(copy.get_by_text('服务商详情')).to_be_hidden()
+                copy.get_by_text('查看失败详情').click()
+                expect(copy.get_by_text('服务商详情')).to_be_visible()
+                profile.select_option(first['id'])
+                copy.get_by_role('button', name='恢复原任务设置').click()
+                expect(profile).to_have_value(second['id'])
+                copy.get_by_role('button', name='跳过剩余识图，继续文案').click()
+                expect(copy.get_by_role('button', name='检查并采用', exact=True)).to_have_attribute('aria-current', 'step')
+                copy.get_by_role('checkbox', name='采用收尾').uncheck()
+                copy.get_by_role('button', name='采用 1 处文案').click()
+                expect(copy).to_have_count(0)
+                assert adopted == ['a']
+                page.get_by_role('button', name='AI 文案', exact=True).click()
+                expect(copy.get_by_role('checkbox', name='采用开场')).to_have_count(0)
+                expect(copy.get_by_role('checkbox', name='采用收尾')).not_to_be_checked()
+                copy.get_by_role('button', name='全选可用文案').click()
+                copy.get_by_role('button', name='采用 1 处文案').click()
+                expect(copy).to_have_count(0)
+                assert adopted == ['a', 'b']
+                assert not errors, errors
+                print('Batch AI workflow browser checks passed')
+                return
             with page.expect_request(lambda request: request.url.endswith('/api/ai/jobs')) as generated:
                 copy.get_by_role('button', name='开始批量生成', exact=True).click()
             assert generated.value.header_value('x-api-key') == 'test-key-b'
