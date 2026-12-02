@@ -6,11 +6,13 @@
 
 ## 清单与入口
 
-`manifest.json` 的字段为 `id / name / version / description / tagline / author / default / theme / page / entry / assets / sharedAssets / modules / slotModules / groups / defaultPlan / personalPlan / motions / defaultMotion / aiSlots / aiStyle / rasterAvatars / posterScopes`。模块可声明命名 AI 文案槽位与主题语气，见 [AI.md](AI.md)。`page` 为正数 `{width,height}`，通常 390×844。entry 为 `{document,styles:[...],scripts:[...]}`，都使用主题内相对路径。
+`manifest.json` 的字段为 `id / name / version / updatedAt / releaseNotes / description / tagline / author / default / theme / page / entry / assets / sharedAssets / modules / slotModules / groups / defaultPlan / personalPlan / motions / defaultMotion / aiSlots / aiStyle / rasterAvatars / posterScopes`。模块可声明命名 AI 文案槽位与主题语气，见 [AI.md](AI.md)。`page` 为正数 `{width,height}`，通常 390×844。entry 为 `{document,styles:[...],scripts:[...]}`，都使用主题内相对路径。
 
 `version` 记录模板自身的版本，例如 `1.0.0`。内置模板随应用包交付。每个清单都必须声明版本。
 
 草稿验收和发布要求明确声明 `posterScopes`。该字段是一个数组，元素为实际具有默认版式的 `group` 或 `person`，没有海报时使用空数组。选人流程、海报规格和验收标记见 [群员选择与 PNG 海报](READER-UI.md)。
+
+可选的 `updatedAt` 使用 `YYYY-MM-DD`，`releaseNotes` 填写 1–500 字的本次更新说明。应用在模板选择页展示这两个字段。
 
 模板作者可在清单写 `"author": {"name": "公开署名", "url": "https://example.com"}`，其中 `url` 可省略。不填写 `author` 时显示项目署名。交付层提供 `data.attribution`，其中 `project` 含 `name / url`，`template` 为模板名称，`author` 为可选的公开署名。页面和海报的呈现方式见 [项目与主题署名](READER-UI.md#项目与主题署名)。
 

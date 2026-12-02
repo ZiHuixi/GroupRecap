@@ -1,5 +1,6 @@
 """Template contract and explicit named-output references."""
 from copy import deepcopy
+from datetime import date
 from math import isfinite
 import re
 from urllib.parse import urlsplit
@@ -23,7 +24,7 @@ def source_ref(raw):
     return {"itemId": item_id, "outputId": output_id}
 
 def normalize_manifest(raw):
-    if not isinstance(raw, dict) or set(raw) - {"id", "name", "version", "description", "tagline", "author", "default", "theme", "entry", "page", "assets", "sharedAssets", "rasterAvatars", "posterScopes", "reviewExpressions", "aiStyle", "modules", "slotModules", "groups", "defaultPlan", "personalPlan", "motions", "defaultMotion", "aiSlots"}:
+    if not isinstance(raw, dict) or set(raw) - {"id", "name", "version", "description", "tagline", "author", "default", "theme", "entry", "page", "assets", "sharedAssets", "rasterAvatars", "posterScopes", "reviewExpressions", "aiStyle", "updatedAt", "releaseNotes", "modules", "slotModules", "groups", "defaultPlan", "personalPlan", "motions", "defaultMotion", "aiSlots"}:
         raise LayoutError("模板清单包含无效字段")
     if "reviewExpressions" in raw and not isinstance(raw["reviewExpressions"], bool):
         raise LayoutError("reviewExpressions 必须为布尔值")
@@ -56,6 +57,15 @@ def normalize_manifest(raw):
             raise LayoutError("posterScopes 必须列出不重复的 group / person")
         if any(not manifest.get(plans[scope]) for scope in scopes):
             raise LayoutError("posterScopes 只能声明具有非空默认版式的视角")
+    if "updatedAt" in manifest:
+        try:
+            if date.fromisoformat(manifest["updatedAt"]).isoformat() != manifest["updatedAt"]:
+                raise ValueError
+        except (TypeError, ValueError):
+            raise LayoutError("模板 updatedAt 必须是 YYYY-MM-DD 格式的日期") from None
+    if "releaseNotes" in manifest and (not isinstance(manifest["releaseNotes"], str)
+            or not manifest["releaseNotes"].strip() or len(manifest["releaseNotes"]) > 500):
+        raise LayoutError("模板 releaseNotes 必须是 1–500 字的更新说明")
     if "author" in manifest:
         author = manifest["author"]
         if (not isinstance(author, dict) or set(author) - {"name", "url"}
