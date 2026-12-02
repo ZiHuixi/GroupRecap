@@ -92,6 +92,7 @@ a:hover { text-decoration: underline; }
 .empty { display: grid; gap: 12px; justify-items: center; text-align: center; }
 
 .app-shell { display: grid; grid-template-columns: var(--rail-width) minmax(0, 1fr); min-width: 1024px; height: 100dvh; }
+.app-shell.template-shell { min-width: 0; }
 .app-main { min-width: 0; overflow: auto; }
 .app-rail { background: var(--fg); color: var(--rail-ink); display: flex; flex-direction: column; z-index: 40; }
 .rail-brand { height: 58px; flex: none; display: flex; justify-content: center; align-items: center; border-bottom: 1px solid #ffffff21; position: relative; }

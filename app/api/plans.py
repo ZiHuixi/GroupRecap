@@ -1,7 +1,7 @@
 """Plan resource; reads preserve saved configuration and named outputs."""
 from fastapi import APIRouter, Body, HTTPException, Request
 
-from .analysis import _load, _saved_plan
+from .analysis import _load, _revision, _saved_plan
 from ..compose.expand import plan_entries
 from ..compose.normalize import normalize_plan
 from ..compose.manifest import LayoutError
@@ -11,16 +11,43 @@ from ..infra import plan_store
 router = APIRouter(prefix="/api/plans")
 
 
-def _normalize(value):
+def _plan_theme(value):
     if not isinstance(value, dict):
         raise HTTPException(400, "版面必须是对象")
     template = value.get("theme")
     if not isinstance(template, str) or not templates.TEMPLATE_ID_RE.fullmatch(template):
         raise HTTPException(400, "版面必须指定有效的模板标识")
+    return template
+
+
+def _normalize(value):
+    template = _plan_theme(value)
     try:
         return normalize_plan(value, template)
     except LayoutError as error:
         raise HTTPException(400, str(error)) from None
+
+
+@router.get("/{analysis_id}/template")
+def get_plan_template(request: Request, analysis_id: str):
+    # Route selection only needs the snapshot to exist and the saved theme to be installed.
+    try:
+        _revision(request, analysis_id)
+    except FileNotFoundError:
+        raise HTTPException(404, "没有这份分析") from None
+    except ValueError:
+        raise HTTPException(400, "无效的分析标识或文件") from None
+    saved = _saved_plan(request, analysis_id)
+    theme = _plan_theme(saved) if saved is not None else None
+    available = False
+    if theme is not None:
+        try:
+            templates.template_summary(theme)
+        except (templates.TemplateError, OSError):
+            pass
+        else:
+            available = True
+    return {"analysisId": analysis_id, "theme": theme, "templateAvailable": available}
 
 
 @router.get("/{analysis_id}")

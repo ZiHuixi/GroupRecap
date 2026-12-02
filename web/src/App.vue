@@ -34,7 +34,7 @@ async function quit() {
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{ 'template-shell': route.name === 'theme' }">
     <nav class="app-rail" aria-label="工作台导航" :inert="exited">
       <RouterLink class="rail-brand" :to="{ name: 'reports' }" aria-label="GroupRecap 首页" data-label="GroupRecap">
         <img :src="groupRecapRailLogo" width="28" height="28" alt="" />

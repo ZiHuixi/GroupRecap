@@ -641,13 +641,12 @@ async function load() {
     if (!id) throw new Error('地址里没有报告 id')
     const [data, savedResult] = await Promise.all([fetchEditorData(id), fetchAnalysisPlan(id)])
     const saved = savedResult.plan
-    candidates.value = data
-    void loadBlocks()
-
     if (!saved?.theme || !savedResult.templateAvailable) {
       await router.replace({ name: 'theme', params: { id } })
       return
     }
+    candidates.value = data
+    void loadBlocks()
     templateId.value = saved.theme
 
     //: 版式：存档 plan 归一化后直接用。空 plan（什么都没改）也照常解析 ——

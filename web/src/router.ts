@@ -1,5 +1,6 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { requestJSON } from './api/http'
+import { fetchPlanTemplate } from './api/plans'
 
 export const router = createRouter({
   history: createWebHashHistory(),
@@ -24,6 +25,10 @@ router.beforeEach(async (to, from) => {
     if (from.params.id !== id || !from.meta.reviewed) {
       const review = await requestJSON<{ confirmed: boolean }>(`/analysis/${encodeURIComponent(id)}/text-review/status`)
       if (!review.confirmed) return { name: 'candidates', params: { id } }
+    }
+    if (to.name === 'editor') {
+      const plan = await fetchPlanTemplate(id)
+      if (!plan.templateAvailable) return { name: 'theme', params: { id } }
     }
   } catch (error) {
     return { name: 'unavailable', params: { id }, query: { target: String(to.name), reason: error instanceof Error ? error.message : String(error) } }
