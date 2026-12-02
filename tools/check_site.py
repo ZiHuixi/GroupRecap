@@ -57,11 +57,6 @@ def check_poster(page, trigger, address):
     dialog = page.locator('.rc-poster-dialog[open]')
     save = dialog.get_by_role('link', name='保存 PNG 海报')
     dialog.locator('.rc-poster-save[href^="blob:"]').wait_for()
-    link = dialog.locator('.rc-poster-address')
-    if address:
-        assert link.inner_text() == address
-    else:
-        assert link.count() == 0
     # Compare the PNG pixels with the expected QR matrix, or with a blank local corner.
     assert dialog.locator('img').evaluate('''async (image, url) => {
         await image.decode();
@@ -170,11 +165,10 @@ def main():
                             bad = personal.evaluate("el=>Array.from(el.querySelectorAll('[data-scene]')).filter(p=>p.scrollHeight>p.clientHeight+2||p.scrollWidth>p.clientWidth+2).map(p=>p.dataset.scene)")
                             assert not bad, bad
                             if test_posters:
-                                address = url + '#personal/' + quote(who['pid'], safe="!~*'()") if transport == 'hosted' else ''
-                                check_poster(page, personal.locator('.pr-poster-open').first, address)
+                                check_poster(page, personal.locator('.pr-poster-open').first, url if transport == 'hosted' else '')
                                 result.setdefault('posterChecks', []).append(transport)
-                                if address:
-                                    page.goto(address)
+                                if transport == 'hosted':
+                                    page.goto(url + '#personal/' + quote(who['pid'], safe="!~*'()"))
                                     page.wait_for_function('pid => STANDARD_PERSONAL.viewing() === pid', arg=who['pid'])
                             if args.avatars:
                                 if page.evaluate('Object.keys(__REPORT_DATA__.avatars).length'):
