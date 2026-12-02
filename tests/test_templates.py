@@ -433,7 +433,7 @@ FACADE_FIELDS = {
     "groups",
     "accent",
     "accent2",
-    "hasPreview", "version",
+    "hasPreview", "version", "description", "personalScenes", "contentExamples", "posterScopes",
 }
 
 
@@ -471,6 +471,11 @@ def test_bundled_template_serves_static_preview() -> None:
         templates = client.get('/api/templates').json()['templates']
         standard = next(row for row in templates if row['id'] == 'standard')
         assert standard['hasPreview'] is True
+        emoji = next(row for row in templates if row['id'] == 'emoji-pop')
+        assert standard['contentExamples'][:2] == ['开场与表达', '名字与习惯']
+        assert emoji['contentExamples'][:2] == ['消息概览', '发言排行']
+        assert all(row['description'] and row['personalScenes'] == 10
+                   and row['posterScopes'] == ['group', 'person'] for row in (standard, emoji))
         response = client.get('/api/templates/standard/preview')
         assert response.status_code == 200
         assert response.headers['content-type'] == 'image/webp'

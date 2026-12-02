@@ -206,7 +206,7 @@ def _theme_colors(manifest: Mapping[str, Any]) -> Dict[str, str]:
     }
 
 
-def count_scenes(manifest: Mapping[str, Any]) -> int:
+def count_scenes(manifest: Mapping[str, Any], plan: str = "defaultPlan") -> int:
     """默认版式一共几屏。只数结构，不解析数据 —— 主题没有任何数据时也是这个数。
 
     屏的定义见 templates/_toolkit/CONTRACT.md：一个 full 内容模块就是一屏；一个背景模块
@@ -218,7 +218,7 @@ def count_scenes(manifest: Mapping[str, Any]) -> int:
 
     groups = manifest.get("groups")
     groups = groups if isinstance(groups, Mapping) else {}
-    roots = manifest.get("defaultPlan")
+    roots = manifest.get(plan)
     if not isinstance(roots, list):
         return 0
     def count(nodes, stack=()):
@@ -309,6 +309,38 @@ def template_preview(base: Path) -> Path | None:
         return None
 
 
+def _content_examples(nodes, groups, modules) -> list[str]:
+    """Give the picker a few chapter or data page names from the default layout."""
+    examples: list[str] = []
+
+    def collect(items):
+        for node in items:
+            if len(examples) == 3:
+                return
+            if node.get("hidden"):
+                continue
+            if "items" in node:
+                collect(node["items"])
+            elif node.get("group"):
+                add_name(groups.get(node["group"], {}))
+            else:
+                for slot in node.get("modules", [node]):
+                    if not slot.get("hidden"):
+                        entry = modules.get(slot.get("module"), {})
+                        if entry.get("inputs") or entry.get("accepts"):
+                            add_name(entry)
+
+    def add_name(entry):
+        name = entry.get("name") or entry.get("label")
+        if len(examples) < 3 and isinstance(name, str):
+            name = name.strip()
+            if name and name not in examples:
+                examples.append(name)
+
+    collect(nodes)
+    return examples
+
+
 def _facade(base: Path, manifest: Mapping[str, Any]) -> Dict[str, Any]:
     """一份主题的门面字段。列表与详情共用，免得两处漂。"""
 
@@ -324,7 +356,11 @@ def _facade(base: Path, manifest: Mapping[str, Any]) -> Dict[str, Any]:
         #: 是不是默认主题。前端拿它把「内置」那一个标出来，缺省 False。
         "default": bool(manifest.get("default")),
         "tagline": str(manifest.get("tagline") or ""),
+        "description": str(manifest.get("description") or ""),
         "scenes": count_scenes(manifest),
+        "personalScenes": count_scenes(manifest, "personalPlan"),
+        "contentExamples": _content_examples(manifest.get("defaultPlan", []), groups, modules),
+        "posterScopes": list(manifest.get("posterScopes", [])),
         "modules": len(modules),
         "slotModules": len(slot_modules),
         "groups": len(groups),
@@ -364,7 +400,10 @@ def template_summary(template_id: object, root: Optional[Path] = None) -> Dict[s
         _plain_member(member, stat.S_ISREG) for member in files
     ):
         row = _facade(base, installed_manifest(base))
-    return {**row, "hasPreview": template_preview(base) is not None}
+    return {
+        **row, "contentExamples": row["contentExamples"].copy(), "posterScopes": row["posterScopes"].copy(),
+        "hasPreview": template_preview(base) is not None,
+    }
 
 
 def list_templates(root: Optional[Path] = None) -> List[Dict[str, Any]]:
