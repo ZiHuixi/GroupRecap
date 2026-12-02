@@ -1,7 +1,7 @@
 """Bound the size and decoding cost of report pictures and animations."""
 
 from io import BytesIO
-from PIL import Image, ImageSequence
+from PIL import Image, ImageOps, ImageSequence
 
 MAX_SOURCE_BYTES = 25_000_000
 MAX_PIXELS = 32_000_000
@@ -18,10 +18,10 @@ def needs_animation_refresh(asset):
     )
 
 
-def _webp(frames, quality, durations=(), loop=0):
+def _webp(frames, quality, durations=(), loop=0, **options):
     target = BytesIO()
     frames[0].save(target, format="WEBP", quality=quality, method=4, save_all=bool(durations),
-                   append_images=frames[1:], duration=list(durations) if durations else 0, loop=loop)
+                   append_images=frames[1:], duration=list(durations) if durations else 0, loop=loop, **options)
     return target.getvalue()
 
 
@@ -103,3 +103,45 @@ def prepare(data, edge=256):
         if len(output) >= len(data):
             return data, dict(mime=mime, animated=False, frames=1, compressed=False)
         return output, dict(mime="image/webp", animated=False, frames=1, compressed=True)
+
+
+def compact_for_export(data, edge, quality, check):
+    """Re-encode a deployed image when it saves bytes, retaining every animation frame."""
+    if len(data) > MAX_SOURCE_BYTES:
+        return None
+    try:
+        with Image.open(BytesIO(data)) as image:
+            width, height = image.size
+            count = getattr(image, "n_frames", 1)
+            if (width * height > MAX_PIXELS or count > MAX_ANIMATION_FRAMES
+                    or width * height * count > MAX_ANIMATION_PIXELS):
+                return None
+            if count > 1 and not (image.format == "WEBP" or image.format == "GIF" and image.info.get("loop") == 0):
+                return None
+            loop = image.info.get("loop", 0)
+            durations = []
+            frames = []
+            for frame in ImageSequence.Iterator(image):
+                check()
+                frame.load()
+                if count > 1:
+                    durations.append(frame.info.get("duration", 0))
+                resized = ImageOps.exif_transpose(frame).convert("RGBA")
+                resized.thumbnail((edge, edge), Image.Resampling.LANCZOS)
+                frames.append(resized)
+            check()
+            output = _webp(frames, quality, durations, loop, icc_profile=image.info.get("icc_profile"))
+        if len(output) >= len(data):
+            return None
+        if durations:
+            with Image.open(BytesIO(output)) as image:
+                if image.n_frames != count or image.info.get("loop") != loop:
+                    return None
+                for frame, duration in zip(ImageSequence.Iterator(image), durations):
+                    check()
+                    frame.load()
+                    if frame.info.get("duration") != duration:
+                        return None
+        return "image/webp", output
+    except (OSError, ValueError, OverflowError, Image.DecompressionBombError):
+        return None

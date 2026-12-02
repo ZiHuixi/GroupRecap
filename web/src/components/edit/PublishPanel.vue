@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { fetchAnalysisExports, fetchExportPrivacy, queueAnalysisExport, saveExportPrivacy } from '../../api/export'
+import { fetchExportLimits, type ExportLimits } from '../../api/settings'
 import { useExportJobs } from '../../lib/export-jobs'
 import ExportHistoryTable from '../ExportHistoryTable.vue'
 import ExportJobProgress from '../ExportJobProgress.vue'
@@ -31,6 +32,8 @@ const actionError = ref('')
 const status = ref('')
 const saving = ref(false)
 const exporting = ref(false)
+const compressImages = ref(true)
+const limits = ref<ExportLimits>()
 const historyLoading = ref(true)
 const historyError = ref('')
 const history = ref<AnalysisExport[]>([])
@@ -49,6 +52,11 @@ async function load() {
     savedPrivacy.value = JSON.stringify(policy)
   } catch (err) { error.value = err instanceof Error ? err.message : String(err) }
   finally { loading.value = false }
+}
+
+async function loadLimits() {
+  try { limits.value = (await fetchExportLimits()).limits }
+  catch { limits.value = undefined }
 }
 
 async function loadHistory() {
@@ -78,7 +86,7 @@ async function publish() {
   actionError.value = ''
   status.value = ''
   try {
-    const job = await queueAnalysisExport(id, { template, plan, privacy: privacy.value })
+    const job = await queueAnalysisExport(id, { template, plan, privacy: privacy.value, compressImages: compressImages.value })
     submittedId.value = job.id
     follow(job)
   } catch (err) { actionError.value = err instanceof Error ? err.message : String(err) }
@@ -99,6 +107,7 @@ onMounted(() => {
   dialog.value?.showModal()
   void load()
   void loadHistory()
+  void loadLimits()
 })
 </script>
 
@@ -136,6 +145,15 @@ onMounted(() => {
             <button class="btn" :disabled="busy || !privacyDirty" @click="savePrivacy">保存为下次发布的默认值</button>
           </div>
         </details>
+        <section class="resource-controls" aria-label="导出资源控制">
+          <strong>导出资源预算</strong>
+          <small v-if="limits" class="muted">
+            文件数 &lt; {{ limits.fileCountLimit }} · 单文件 &lt; {{ limits.fileLimitMb }} MiB<br />
+            解压后 &lt; {{ limits.totalLimitMb }} MiB · ZIP &lt; {{ limits.zipLimitMb }} MiB
+          </small>
+          <small class="muted">文件数超限时自动无损合并资源。</small>
+          <label><input v-model="compressImages" type="checkbox" :disabled="busy" /> 体积超限时允许压缩图片</label>
+        </section>
         <div class="export-action">
           <button class="btn btn-primary" :disabled="busy || previewed !== privacy" @click="publish"><WorkspaceIcon name="publish" :size="18" />{{ exporting ? '正在提交…' : '导出站点 ZIP' }}</button>
           <small class="muted">解压后打开 index.html</small>
@@ -174,6 +192,8 @@ onMounted(() => {
 .publish-reminders > div + div { border-top: 1px solid var(--border); }
 .publish-reminders strong, .publish-reminders small { display: block; }
 .publish-reminders small { color: var(--muted); }
+.resource-controls { display: grid; gap: 5px; }
+.resource-controls label { font-size: var(--text-sm); }
 .export-action { display: grid; gap: 8px; text-align: center; }
 .export-history { border-top: 1px solid var(--border); padding-top: 10px; }
 .export-history summary { font-weight: 650; }

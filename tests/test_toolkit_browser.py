@@ -671,3 +671,59 @@ def test_standard_qq_swipe_commits_one_page_on_release(tmp_path):
             assert not page.locator('.rc-flight-layer').count()
         finally:
             browser.close()
+
+
+def test_budgeted_media_packs_open_offline_and_under_http_subdirectory(tmp_path):
+    from base64 import b64encode
+    from functools import partial
+    from http.server import ThreadingHTTPServer
+    import json
+    from threading import Thread
+
+    from playwright.sync_api import sync_playwright
+
+    from app.deliver.site import site_archive
+    from tools.check_site import QuietHandler
+
+    def icon(width):
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="8">'
+               f'<rect width="{width}" height="8" fill="red"/></svg>')
+        return 'data:image/svg+xml;base64,' + b64encode(svg.encode()).decode()
+
+    document = '<html><head></head><body><img id="direct" src="' + icon(1) + '">'
+    document += '<script>window.icons=' + json.dumps([icon(width) for width in range(2, 18)]) + ';'
+    document += '''icons.forEach(src => {const img = new Image(); img.src = src; document.body.append(img);});
+                  </script></body></html>'''
+    data, info = site_archive(document, file_count_limit=8)
+    assert info['optimization']['mergedAssets'] == 15
+    site = tmp_path / 'nested' / 'report'
+    site.mkdir(parents=True)
+    with ZipFile(BytesIO(data)) as archive:
+        archive.extractall(site)
+    with ThreadingHTTPServer(('127.0.0.1', 0), partial(QuietHandler, directory=str(tmp_path))) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with sync_playwright() as pw:
+                browser = theme.browser_open(pw, '' if BROWSER == '1' else BROWSER)
+                page = browser.new_page()
+                file_url = (site / 'index.html').as_uri()
+                for url in (file_url, f'http://127.0.0.1:{server.server_port}/nested/report/index.html'):
+                    page.goto(url)
+                    page.wait_for_function('document.querySelectorAll("img").length === 17 && [...document.images].every(i => i.naturalWidth)')
+                    assert page.evaluate('[...document.images].map(i => i.naturalWidth)') == list(range(1, 18))
+                    assert page.locator('#direct').get_attribute('src').startswith('./assets/')
+                    assert page.evaluate('''() => {
+                      const image = [...document.images].find(i => i.src.startsWith('blob:'));
+                      const canvas = document.createElement('canvas');
+                      const context = canvas.getContext('2d');
+                      context.drawImage(image, 0, 0);
+                      return context.getImageData(0, 0, 1, 1).data[0];
+                    }''') == 255
+                (site / 'media-001.js').unlink()
+                page.goto(file_url)
+                page.wait_for_function('document.getElementById("report-loading").textContent.includes("报告资源缺失")')
+                assert not page.locator('#report-loading').is_hidden()
+        finally:
+            server.shutdown()
+            thread.join()
