@@ -4,7 +4,8 @@ import base64
 import threading
 
 from ..infra import plan_store, asset_store
-from .plan import demand
+from .images import needs_animation_refresh, prepare
+from .plan import demand, settings
 
 LOCK = threading.RLock()
 
@@ -111,6 +112,19 @@ def fetch_to_target(paths, snapshot, group, personal, options, export, job):
     return {**result, "ready": final["ready"], "total": target, "requested": target, "failed": len(failed)}
 
 
+def _refresh_animation(paths, snapshot, key, asset, data, edge):
+    payload, info = prepare(data, edge)
+    analysis_id = snapshot["analysisId"]
+    resource_id = asset_store.publish(paths.assets, snapshot["provenance"].get("uploadId", analysis_id), payload)
+    updated = {**asset, **info, "bytes": len(payload), "resourceId": resource_id}
+    with LOCK:
+        saved = state(paths, analysis_id)
+        if saved["assets"].get(key) == asset:
+            saved["assets"][key] = updated
+            save(paths, analysis_id, saved)
+    return updated, payload
+
+
 def bundle(paths, snapshot, group, personal, *, preview=False):
     selected = selection(paths, snapshot, group, personal)
     saved = state(paths, snapshot["analysisId"])
@@ -118,10 +132,7 @@ def bundle(paths, snapshot, group, personal, *, preview=False):
     used = 0
     for key in selected["selected"]:
         asset = saved["assets"].get(key, {})
-        if (
-            not usable(paths, snapshot, asset, selected["options"])
-            or used + asset.get("bytes", 0) > selected["options"]["mediaBytes"]
-        ):
+        if not usable(paths, snapshot, asset, selected["options"]):
             continue
         try:
             data = asset_store.read(
@@ -129,11 +140,15 @@ def bundle(paths, snapshot, group, personal, *, preview=False):
                 snapshot["provenance"].get("uploadId", snapshot["analysisId"]),
                 asset["resourceId"],
             )
+            if not preview and needs_animation_refresh(asset):
+                asset, data = _refresh_animation(paths, snapshot, key, asset, data, selected["options"]["edge"])
         except (OSError, ValueError):
+            continue
+        if used + len(data) > selected["options"]["mediaBytes"]:
             continue
         used += len(data)
         images[key] = (
-            f"/api/analysis/{snapshot['analysisId']}/media/image/{key}"
+            f"/api/analysis/{snapshot['analysisId']}/media/image/{key}?v={asset['resourceId']}"
             if preview
             else "data:" + asset["mime"] + ";base64," + base64.b64encode(data).decode("ascii")
         )

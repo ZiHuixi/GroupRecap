@@ -17,7 +17,7 @@ from .client import Client, AccountChanged, BridgeBusy, BridgeTimeout, Connectio
 from .runtime import atomic_json
 from ..media import cdn
 from ..media.local import read_image, occurrence_indices
-from ..media.images import prepare
+from ..media.images import needs_animation_refresh, prepare
 from ..media.progress import MediaProgress
 from ..infra import asset_store
 from ..infra.log import get
@@ -249,7 +249,7 @@ def fetch(paths, snapshot, selected, export, job):
     last_query = 0.0
     online_skip_reason = ''
     online_skipped = 0
-    decode_failures = set()
+    decode_failures = {}
     public_issues = {}
     roots, indexed_roots = set(), set()
     cached_originals = {}
@@ -258,15 +258,17 @@ def fetch(paths, snapshot, selected, export, job):
     def render(source, evidence):
         try:
             payload, info = prepare(source, options['edge'])
-        except (OSError, ValueError):
+        except ValueError as error:
+            raise ImageDecodeError(str(error)) from None
+        except OSError:
             raise ImageDecodeError('已找到原文件，但图片无法完整解码') from None
         return source, evidence, payload, info
 
     def render_local(key, source, evidence):
         try:
             return render(source, evidence)
-        except ImageDecodeError:
-            decode_failures.add(key)
+        except ImageDecodeError as error:
+            decode_failures[key] = str(error)
             raise
 
     def local(key, cached):
@@ -416,8 +418,9 @@ def fetch(paths, snapshot, selected, export, job):
             reason = '这张图片的 QQ 在线获取超时或中断，可重试'
         except (OSError, ValueError) as error:
             reason = str(error) if isinstance(error, ValueError) else '图片读取失败，请重试'
-        if key in decode_failures:
-            reason = '已找到原文件，但图片无法完整解码；' + reason
+        if detail := decode_failures.get(key):
+            if detail != reason:
+                reason = f'{detail}；{reason}'
         elif detail := public_issues.get(key):
             reason = f'{detail}；{reason}'
         persist(key, dict(status='missing', reason=reason))
@@ -428,7 +431,8 @@ def fetch(paths, snapshot, selected, export, job):
             if cancel.is_set():
                 raise InterruptedError()
             asset = saved['assets'].get(key, {})
-            if store.usable(paths, snapshot, asset, options) and used + asset['bytes'] <= options['mediaBytes']:
+            if (store.usable(paths, snapshot, asset, options) and not needs_animation_refresh(asset)
+                    and used + asset['bytes'] <= options['mediaBytes']):
                 used += asset['bytes']
                 progress.settle('ready')
             else:
@@ -467,7 +471,7 @@ def fetch(paths, snapshot, selected, export, job):
                         except (ValueError, OSError) as error:
                             native_pending.add(key)
                             if isinstance(error, ImageDecodeError):
-                                decode_failures.add(key)
+                                decode_failures[key] = str(error)
                             else:
                                 public_issues[key] = str(error) if isinstance(error, ValueError) else '腾讯原图读取失败'
                         else:
