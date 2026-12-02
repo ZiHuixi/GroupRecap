@@ -50,8 +50,8 @@ def main():
         data, info = prepare(raw.getvalue())
         asset = asset_store.publish(app.state.paths.assets, snapshot['provenance'].get('uploadId', snapshot['analysisId']), data)
 
-        def fetch_fixture(paths, snapshot, group, personal, options, export, job):
-            keys = store.selection(paths, snapshot, group, personal)['selected']
+        def fetch_fixture(paths, snapshot, group, personal, options, export, job, *, budget=None):
+            keys = store.selection(paths, snapshot, group, personal, budget=budget)['selected']
             store.save(paths, snapshot['analysisId'], dict(options=options, assets={
                 key: dict(status='ready', resourceId=asset, edge=options['edge'], bytes=len(data),
                           evidence='synthetic-test', **info)
@@ -82,7 +82,13 @@ def main():
                 preview = page.frame_locator('iframe.pe-frame.is-front')
                 expect(preview.locator('.sticker-card').first).to_be_visible()
                 expect(preview.locator('.sticker-card img')).to_have_count(0)
-                page.get_by_role('button', name='报告素材', exact=True).click()
+                with page.expect_response('**/media/manifest', timeout=30_000) as media_response:
+                    page.get_by_role('button', name='报告素材', exact=True).click()
+                assert media_response.value.ok, media_response.value.text()
+                expect(page.get_by_text('本报告素材容量上限', exact=True)).to_be_visible()
+                page.get_by_text('素材设置', exact=True).click()
+                page.get_by_text('图片分配与容量', exact=True).click()
+                expect(page.get_by_text('大小待确认', exact=False)).to_be_visible()
                 page.get_by_role('button', name='获取素材', exact=True).click()
                 page.locator('.media-grid img').first.wait_for()
                 page.screenshot(path=str(out / 'desktop-media.png'))

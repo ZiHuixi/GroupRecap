@@ -35,44 +35,40 @@ def usable(paths, snapshot, asset, options):
         return False
 
 
-def preferred_keys(assets, options):
-    return {key for key, asset in assets.items()
-            if asset.get("status") == "ready" and asset.get("edge") == options["edge"]}
+def usable_sizes(paths, snapshot, assets, options):
+    return {key: asset["bytes"] for key, asset in assets.items()
+            if usable(paths, snapshot, asset, options)}
 
 
-def planned(snapshot, group, personal, options, assets):
-    preferred = preferred_keys(assets, options or settings())
-    result = demand(snapshot, group, personal, options, preferred=preferred)
-    if options is None:
-        result = demand(
-            snapshot, group, personal, {"personalTop": result["recommendedPersonalTop"]}, preferred=preferred
-        )
-    return result
-
-
-def selection(paths, snapshot, group, personal):
+def selection(paths, snapshot, group, personal, *, budget=None):
     saved = state(paths, snapshot["analysisId"])
     assets = saved["assets"]
-    primary = planned(snapshot, group, personal, saved["options"], assets)
+    options = settings(saved["options"])
+    sizes = usable_sizes(paths, snapshot, assets, options)
+    primary = demand(snapshot, group, personal, options, budget=budget, sizes=sizes)
+    if saved["options"] is None:
+        options["personalTop"] = primary["recommendedPersonalTop"]
+        primary = demand(snapshot, group, personal, options, budget=budget, sizes=sizes)
     unavailable = {key for key, asset in assets.items() if asset.get("status") == "missing"}
     result = primary
     if unavailable:
-        result = demand(snapshot, group, personal, primary["options"], unavailable=unavailable,
-                        preferred=preferred_keys(assets, primary["options"]))
-        for key in ("recommendedPersonalTop", "recommendationComplete", "choices", "requestedDistinct", "groupDistinct"):
+        result = demand(snapshot, group, personal, options, unavailable=unavailable, budget=budget, sizes=sizes)
+        for key in ("recommendedPersonalTop", "recommendationComplete", "choices", "requestedDistinct",
+                    "groupDistinct", "omitted", "affectedMembers"):
             result[key] = primary[key]
         selected = set(result["selected"])
         result["resources"].extend(row for row in primary["resources"]
                                    if row["key"] not in selected and row["key"] in unavailable)
-    used = 0
+    ready = demand(snapshot, group, personal, options, budget=budget, sizes=sizes, available_only=True)
+    ready_keys = set(ready["selected"])
+    listed = {row["key"] for row in result["resources"]}
+    result["resources"].extend(row for row in ready["resources"] if row["key"] not in listed)
     for row in result["resources"]:
         asset = assets.get(row["key"], {})
-        if usable(paths, snapshot, asset, result["options"]):
-            if used + asset["bytes"] <= result["options"]["mediaBytes"]:
-                row.update(asset)
-                used += asset["bytes"]
-            else:
-                row.update(status="missing", failed=True, reason="超出当前素材字节预算；请降低数量或压缩尺寸")
+        if row["key"] in ready_keys:
+            row.update(asset)
+        elif row["key"] in sizes:
+            row.update(status="excluded", reason="已获取，当前报告容量不足")
         else:
             row.update(
                 status="missing", failed=asset.get("status") == "missing",
@@ -83,33 +79,30 @@ def selection(paths, snapshot, group, personal):
     result["bytes"] = sum(
         row.get("bytes", 0) for row in result["resources"] if row["status"] == "ready"
     )
+    result["readyKeys"] = ready["selected"]
+    result["readyMembers"] = ready["choices"][options["personalTop"]]["coveredMembers"]
+    result["capacityExcluded"] = ready["omitted"]
+    result["personal"] = ready["personal"]
     return result
 
 
-def fetch_to_target(paths, snapshot, group, personal, options, export, job):
+def fetch_to_target(paths, snapshot, group, personal, options, export, job, *, budget=None):
     from ..napcat.media import fetch
 
     assets = state(paths, snapshot["analysisId"])["assets"]
-    preferred = preferred_keys(assets, options)
-    selected = demand(snapshot, group, personal, options, preferred=preferred)
-    target = len(selected["selected"])
-    failed = set()
-    result = {"ready": 0}
-    while selected["selected"]:
-        if job.cancel_flag.is_set():
-            raise InterruptedError()
-        result = fetch(paths, snapshot, selected, export, job)
-        assets = state(paths, snapshot["analysisId"])["assets"]
-        missed = {key for key in selected["selected"] if assets.get(key, {}).get("status") == "missing"}
-        if not missed - failed:
-            break
-        failed.update(missed)
-        next_selection = demand(snapshot, group, personal, options, unavailable=failed, preferred=preferred)
-        if set(next_selection["selected"]) <= set(selected["selected"]):
-            break
-        selected = next_selection
-    final = selection(paths, snapshot, group, personal)
-    return {**result, "ready": final["ready"], "total": target, "requested": target, "failed": len(failed)}
+    sizes = usable_sizes(paths, snapshot, assets, options)
+    selected = demand(snapshot, group, personal, options, budget=budget, sizes=sizes)
+    keys = list(dict.fromkeys([*selected["selected"], *selection(
+        paths, snapshot, group, personal, budget=budget,
+    )["selected"]]))
+    selected["selected"] = keys
+    result = fetch(paths, snapshot, selected, export, job) if keys else {}
+    final = selection(paths, snapshot, group, personal, budget=budget)
+    assets = state(paths, snapshot["analysisId"])["assets"]
+    ready_keys = set(final["readyKeys"])
+    excluded = sum(assets.get(key, {}).get("status") == "ready" and key not in ready_keys for key in keys)
+    return dict(ready=len(ready_keys.intersection(keys)), total=len(keys), requested=len(keys),
+                onlineSkipped=result.get("onlineSkipped", 0), capacityExcluded=excluded)
 
 
 def _refresh_animation(paths, snapshot, key, asset, data, edge):
@@ -125,12 +118,12 @@ def _refresh_animation(paths, snapshot, key, asset, data, edge):
     return updated, payload
 
 
-def bundle(paths, snapshot, group, personal, *, preview=False):
-    selected = selection(paths, snapshot, group, personal)
+def bundle(paths, snapshot, group, personal, *, preview=False, budget=None):
+    selected = selection(paths, snapshot, group, personal, budget=budget)
     saved = state(paths, snapshot["analysisId"])
     images = {}
-    used = 0
-    for key in selected["selected"]:
+    used = charged = 0
+    for key in selected["readyKeys"]:
         asset = saved["assets"].get(key, {})
         if not usable(paths, snapshot, asset, selected["options"]):
             continue
@@ -144,9 +137,11 @@ def bundle(paths, snapshot, group, personal, *, preview=False):
                 asset, data = _refresh_animation(paths, snapshot, key, asset, data, selected["options"]["edge"])
         except (OSError, ValueError):
             continue
-        if used + len(data) > selected["options"]["mediaBytes"]:
+        if budget is not None and not budget.fits(len(data), charged, len(images)):
             continue
         used += len(data)
+        if budget is not None:
+            charged += budget.cost(len(data))
         images[key] = (
             f"/api/analysis/{snapshot['analysisId']}/media/image/{key}?v={asset['resourceId']}"
             if preview
@@ -154,7 +149,8 @@ def bundle(paths, snapshot, group, personal, *, preview=False):
         )
     return dict(
         images=images,
-        personal=selected["personal"],
+        personal={pid: [row for row in rows if row["md5"] in images]
+                  for pid, rows in selected["personal"].items()},
         summary=dict(
             selected=len(selected["selected"]),
             ready=len(images),

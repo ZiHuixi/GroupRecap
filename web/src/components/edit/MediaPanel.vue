@@ -7,21 +7,27 @@ import { duration } from '../../lib/format'
 import type { Plan } from '../../types'
 const props = defineProps<{reportId:string; template:string; plan:Plan}>()
 const emit = defineEmits<{(e:'close'):void; (e:'updated'):void}>()
-type Options = {limit:number; personalTop:number; edge:number; mediaBytes:number}
+type Options = {personalTop:number; edge:number}
+type Choice = {personalTop:number; distinct:number; selectedCount:number; knownBytes:number; estimatedBytes:number;
+  unknown:number; coveredMembers:number; fits:boolean}
 type MediaConnection = {state:'unprepared'|'stopped'|'starting'|'login'|'wrongAccount'|'busy'|'ready'; message:string}
 type MediaProgress = {total:number; processed:number; ready:number; failed:number;
   phaseTotal:number; phaseCompleted:number; phaseRemainingSeconds:number|null}
 type MediaJob = {message:string; done:boolean; error?:string; cancelling?:boolean; elapsedSeconds?:number; mediaProgress?:MediaProgress}
-type Manifest = {activeJob:string|null; options:Options; recommendedPersonalTop:number; recommendationComplete:boolean; requestedDistinct:number; selected:string[];
-  groupDistinct:number; personalMembers:number; affectedMembers:number; omitted:number; ready:number; bytes:number;
-  choices:{personalTop:number;distinct:number;fits:boolean}[];
+type Manifest = {activeJob:string|null; options:Options; recommendedPersonalTop:number; requestedDistinct:number; selected:string[];
+  groupDistinct:number; personalMembers:number; affectedMembers:number; omitted:number; ready:number; readyMembers:number; bytes:number; capacityExcluded:number;
+  capacity:{bytes:number; files:number; fileBytes:number; baseline:{deployedBytes:number; zipBytes:number; fileCount:number}};
+  choices:Choice[];
   resources:{key:string;status:string;bytes?:number;animated?:boolean;evidence?:string;reason?:string;failed?:boolean}[]}
-const manifest = ref<Manifest|null>(null), options = ref<Options>({limit:100, personalTop:10, edge:256, mediaBytes:60000000})
+const manifest = ref<Manifest|null>(null), options = ref<Options>({personalTop:10, edge:256})
 const error = ref(''), busy = ref(false), fetching = ref(false), status = ref(''), jobId = ref('')
 const resourceFilter = ref<'all'|'ready'|'missing'>('all')
+const resourcePageSize = 100
+const resourceLimit = ref(resourcePageSize)
 const visibleResources = computed(() => (manifest.value?.resources ?? []).filter(row =>
   resourceFilter.value === 'all' || (row.status === 'ready') === (resourceFilter.value === 'ready')
 ))
+const recommended = computed(() => manifest.value?.choices.find(choice => choice.personalTop === manifest.value?.recommendedPersonalTop))
 const active = ref<MediaJob>(), cancelling = ref(false)
 const qq = ref<MediaConnection>(), startingQQ = ref(false), qqError = ref('')
 const qqStatusError = ref(false)
@@ -50,7 +56,9 @@ async function refresh() {
   catch(e) { error.value = e instanceof Error ? e.message : String(e) } finally { busy.value = false }
 }
 async function apply(recommend = false) {
-  if(recommend && manifest.value) options.value.personalTop = manifest.value.recommendedPersonalTop
+  if(recommend && manifest.value) {
+    options.value = {...manifest.value.options, personalTop: manifest.value.recommendedPersonalTop}
+  }
   busy.value = true; error.value = ''
   try {
     await requestJSON('/analysis/'+props.reportId+'/media/options',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(options.value)})
@@ -124,6 +132,7 @@ watch(usesNapCat, (enabled) => {
   qqStatusError.value = false
   if (enabled) void pollConnection()
 })
+watch(resourceFilter, () => { resourceLimit.value = resourcePageSize })
 onMounted(refresh)
 defineExpose({ running: fetching })
 onBeforeUnmount(()=>{disposed=true;clearTimeout(timer);clearTimeout(connectionTimer)})
@@ -133,13 +142,14 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
   <section class="media-panel" aria-labelledby="media-title">
       <header><div class="desk-title"><span class="desk-glyph"><WorkspaceIcon name="media" :size="22" /></span><h1 id="media-title">报告素材</h1></div><button class="btn btn-sm" :disabled="fetching" @click="emit('close')">返回版式编辑</button></header>
       <div class="media-body">
-        <div v-if="error" class="warn" role="alert">{{error}}</div><p v-if="busy" role="status">正在计算需求…</p>
+        <div v-if="error" class="warn" role="alert">{{error}}</div><p v-if="busy" role="status">正在测量站点并计算素材需求…</p>
         <template v-if="manifest">
           <dl class="desk-overview">
             <div><dt>去重后需要</dt><dd>{{ manifest.requestedDistinct }} <small>张</small></dd></div>
-            <div><dt>纳入本次清单</dt><dd>{{ manifest.selected.length }} <small>/ {{ manifest.options.limit }} 张</small></dd></div>
+            <div><dt>纳入本次清单</dt><dd>{{ manifest.selected.length }} <small>张</small></dd></div>
             <div><dt>已经获取</dt><dd>{{ manifest.ready }} <small>张 · {{ mb(manifest.bytes) }}</small></dd></div>
             <div><dt>个人页推荐</dt><dd>{{ manifest.recommendedPersonalTop }} <small>张 / 人</small></dd></div>
+            <div><dt>本报告素材容量上限</dt><dd>{{ mb(manifest.capacity.bytes) }}</dd></div>
           </dl>
           <section class="media-acquire" aria-label="获取素材">
           <div v-if="usesNapCat" class="desk-note media-connection">
@@ -160,7 +170,7 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
             </div>
             <progress aria-label="已处理素材" :max="progress?.total || manifest.selected.length || 1" :value="progress?.processed" />
             <div class="media-progress-line muted">
-              <span v-if="progress">已处理 {{ progress.processed }} / {{ progress.total }} 张 · 可用 {{ progress.ready }} 张 · 失败 {{ progress.failed }} 张</span>
+              <span v-if="progress">已处理 {{ progress.processed }} / {{ progress.total }} 张 · 成功 {{ progress.ready }} 张 · 失败 {{ progress.failed }} 张</span>
               <span v-if="progress?.phaseRemainingSeconds != null">本阶段预计剩余 {{ duration(progress.phaseRemainingSeconds) }}</span>
               <span v-else-if="progress?.phaseTotal && progress.phaseCompleted < progress.phaseTotal">正在估算剩余时间</span>
               <span v-if="active?.elapsedSeconds != null">已用 {{ duration(active.elapsedSeconds) }}</span>
@@ -175,34 +185,35 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
           <details class="desk-details media-settings">
             <summary>素材设置</summary>
           <div class="media-options">
-            <label>报告图片上限<input v-model.number="options.limit" class="input" type="number" min="1" max="100" :disabled="fetching" /></label>
             <label>每人最多几张<input v-model.number="options.personalTop" class="input" type="number" min="0" max="10" :disabled="fetching" /></label>
             <label>压缩长边<select v-model.number="options.edge" class="select" :disabled="fetching"><option :value="128">128 px</option><option :value="192">192 px</option><option :value="256">256 px</option><option :value="384">384 px</option><option :value="512">512 px</option></select></label>
-            <button class="btn" :disabled="busy||fetching" @click="apply()">应用并重算</button><button class="btn" :disabled="busy||fetching" @click="apply(true)">采用推荐数量</button>
+            <button class="btn" :disabled="busy||fetching" @click="apply()">应用并重算</button><button class="btn" :disabled="busy||fetching||options.edge!==manifest.options.edge" @click="apply(true)">采用推荐数量</button>
           </div>
           <details class="desk-details">
             <summary>图片分配与容量</summary>
-            <p class="muted tiny">群聊 {{ manifest.groupDistinct }} 张，个人页涉及 {{ manifest.personalMembers }} 人。超过上限时优先保留群聊图片，再按个人榜单名次分配。每人 0 张时，个人页仅展示统计。</p>
-            <p v-if="!manifest.recommendationComplete" class="muted tiny">目前的上限不足以为每人保留一张，推荐优先获取多人共用的图片。</p>
-            <div class="media-choices"><span v-for="choice in manifest.choices" :key="choice.personalTop">每人 {{ choice.personalTop }} 张 → {{ choice.distinct }} 张{{ choice.fits ? ' ✓' : ' · 超预算' }}</span></div>
-            <p class="muted tiny">素材最多 60 MB。站点大小按导出设置校验，共用图片只打包一份。</p>
+            <p class="muted tiny">群聊需要 {{ manifest.groupDistinct }} 张，{{ manifest.personalMembers }} 人有个人页图片候选。优先分配群聊图片，再按个人榜单名次分配。共用图片只计一次。</p>
+            <p v-if="recommended" class="muted tiny">推荐共纳入 {{ recommended.selectedCount }} 张，覆盖 {{ recommended.coveredMembers }} / {{ manifest.personalMembers }} 人。已测 {{ mb(recommended.knownBytes) }}<template v-if="recommended.unknown">，{{ recommended.unknown }} 张大小待确认，预计合计 {{ mb(recommended.estimatedBytes) }}</template>。当前已获取并可纳入的图片覆盖 {{ manifest.readyMembers }} 人。</p>
+            <div class="media-choices"><span v-for="choice in manifest.choices" :key="choice.personalTop">每人 {{ choice.personalTop }} 张：可纳入 {{ choice.selectedCount }} / {{ choice.distinct }} 张 · 覆盖 {{ choice.coveredMembers }} 人 · {{ choice.unknown ? '约 ' : '' }}{{ mb(choice.estimatedBytes) }}</span></div>
+            <p class="muted tiny">其余站点文件实测 {{ mb(manifest.capacity.baseline.deployedBytes) }}，ZIP {{ mb(manifest.capacity.baseline.zipBytes) }}，共 {{ manifest.capacity.baseline.fileCount }} 个文件（头像使用本机缓存）。按导出设置还可增加最多 {{ manifest.capacity.files }} 个独立素材文件，单文件最多 {{ mb(manifest.capacity.fileBytes) }}。导出按最终文件重新校验。</p>
           </details>
-          <p v-if="manifest.omitted" class="warn">当前上限省略了 {{manifest.omitted}} 张图片，{{manifest.affectedMembers}} 位成员的图片列表会减少。统计数值不受影响。</p>
+          <p v-if="manifest.omitted" class="warn">按当前容量和估算，{{manifest.omitted}} 张图片暂未纳入，涉及 {{manifest.affectedMembers}} 位成员的个人页。</p>
+          <p v-if="manifest.capacityExcluded" class="warn">按已获取图片的实际体积，{{ manifest.capacityExcluded }} 张无法纳入当前报告。</p>
           </details>
           <section v-if="manifest.resources.length" class="media-library" aria-labelledby="media-library-title">
             <div class="media-library-head">
               <h2 id="media-library-title">素材清单 <small class="muted num">{{ visibleResources.length }} / {{ manifest.resources.length }}</small></h2>
               <select v-model="resourceFilter" class="select" aria-label="筛选素材状态">
-                <option value="all">全部状态</option><option value="ready">已获取</option><option value="missing">待获取或失败</option>
+                <option value="all">全部状态</option><option value="ready">已获取</option><option value="missing">待获取、失败或未纳入</option>
               </select>
             </div>
             <p v-if="!visibleResources.length" class="desk-state">该状态下暂无素材。</p>
-          <div class="media-grid"><article v-for="row in visibleResources" :key="row.key">
-            <img v-if="row.status==='ready'" :src="'/api/analysis/'+reportId+'/media/image/'+encodeURIComponent(row.key)" alt="已获取的报告素材" loading="lazy" /><div v-else class="media-missing">{{ row.failed ? '获取失败' : '待获取' }}</div>
+          <div class="media-grid"><article v-for="row in visibleResources.slice(0, resourceLimit)" :key="row.key">
+            <img v-if="row.status==='ready'" :src="'/api/analysis/'+reportId+'/media/image/'+encodeURIComponent(row.key)" alt="已获取的报告素材" loading="lazy" /><div v-else class="media-missing">{{ row.status==='excluded' ? '未纳入' : row.failed ? '获取失败' : '待获取' }}</div>
             <code :title="row.key">{{row.key.slice(0,12)}}</code><small>{{row.status==='ready'?(row.animated?'动图':'静态图')+' · '+mb(row.bytes):row.reason||'未获取'}}</small>
           </article></div>
+          <button v-if="visibleResources.length > resourceLimit" class="btn" @click="resourceLimit += resourcePageSize">显示更多素材</button>
           </section>
-          <p v-if="!manifest.resources.length" class="desk-state">这个版式无需获取表情包图片。</p>
+          <p v-if="!manifest.resources.length" class="desk-state">{{ manifest.requestedDistinct ? '当前容量不足以纳入候选素材。' : '这个版式无需获取表情包图片。' }}</p>
         </template>
       </div>
     </section>
