@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import threading
@@ -39,20 +40,22 @@ from .api.media import router as media_router
 from .api.napcat import router as napcat_router
 from .napcat.runtime import Runtime, error_message as napcat_error_message
 from .napcat.history import Tasks
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from starlette.concurrency import run_in_threadpool
 from .infra import db as db_module
 from .infra import log as log_module
 from .infra import paths as paths_module
 from .infra.jobs import JobRegistry
 from .infra.updates import UpdateStatus
+from .infra.desktop_update import DesktopUpdate
 from .deliver.export_jobs import ExportJobs
 from .infra.analysis_worker import AnalysisSupervisor
 from .infra.input_lock import InputLock
 from .view.text_review_context import ReviewSourceCache
 
 
-def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = False) -> FastAPI:
+def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = False, update_home=None,
+               restart_args=(), trial_event=None) -> FastAPI:
     """构造应用。测试里可以传 data_dir 把数据写进临时目录。"""
 
     #: 显式传了就用它；没传就沿用进程级单例 —— main.py 的 --data-dir 已经在启动时
@@ -63,13 +66,18 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
     database = db_module.init(data_paths.db)
     database.initialize()
     update_status = UpdateStatus(database)
+    desktop_update = DesktopUpdate(update_home, data_paths, update_status, restart_args=restart_args) if update_home else None
 
     runtime = Runtime(data_paths)
-    history_tasks = Tasks(runtime)
+    history_tasks = Tasks(runtime, recover=trial_event is None)
     ai_copy_jobs = AiCopyJobs(database, data_paths)
     export_jobs = ExportJobs()
-    @asynccontextmanager
-    async def lifespan(app):
+    trial_ready = threading.Event()
+
+    async def finish_startup():
+        if trial_event is not None:
+            await run_in_threadpool(history_tasks.recover)
+            await run_in_threadpool(app.state.analysis_supervisor.recover)
         bundled = paths_module.program_dir() / 'napcat-runtime'
         if not runtime.configured() and bundled.is_dir():
             try:
@@ -81,9 +89,30 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
         # starts the managed runtime after the user clicks Start connection.
         if auto_check_updates:
             update_status.schedule()
+
+    @asynccontextmanager
+    async def lifespan(app):
+        startup = None
+        if trial_event is None:
+            await finish_startup()
+        else:
+            async def finish_trial():
+                while not trial_event.is_set():
+                    await asyncio.sleep(.1)
+                try:
+                    await finish_startup()
+                except Exception:
+                    logging.getLogger(__name__).exception('Post-update task recovery failed')
+                finally:
+                    trial_ready.set()
+            startup = asyncio.create_task(finish_trial())
         try:
             yield
         finally:
+            if startup is not None:
+                startup.cancel()
+                with suppress(asyncio.CancelledError):
+                    await startup
             update_status.close()
             await run_in_threadpool(export_jobs.close)
             await run_in_threadpool(app.state.analysis_supervisor.close)
@@ -97,16 +126,38 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
     app.state.paths = data_paths
     app.state.db = database
     app.state.update_status = update_status
+    app.state.desktop_update = desktop_update
     app.state.ai_copy_jobs = ai_copy_jobs
     app.state.export_jobs = export_jobs
     app.state.analysis_jobs = JobRegistry()
     app.state.analysis_input_lock = InputLock(data_paths.root/'jobs/inputs.lock')
     app.state.review_artifacts_lock = InputLock(data_paths.root/'jobs/review-artifacts.lock')
-    app.state.analysis_supervisor = AnalysisSupervisor(data_paths,database,app.state.analysis_jobs,app.state.analysis_input_lock)
+    app.state.analysis_supervisor = AnalysisSupervisor(data_paths, database, app.state.analysis_jobs,
+                                                        app.state.analysis_input_lock, recover=trial_event is None)
     app.state.media_jobs = JobRegistry()
     app.state.napcat = runtime
     app.state.napcat_tasks = history_tasks
     app.state.text_review_sources = ReviewSourceCache()
+
+    if desktop_update or trial_event:
+        @app.middleware('http')
+        async def desktop_update_gate(request, call_next):
+            writes = request.method in ('POST', 'PUT', 'PATCH', 'DELETE')
+            if trial_event is not None and request.url.path != '/api/health':
+                if not trial_event.is_set() or (writes and not trial_ready.is_set()):
+                    return JSONResponse({'detail': '正在验证新版本'}, status_code=503)
+            if (not desktop_update or not writes
+                    or request.url.path == '/api/settings/desktop-update/install'):
+                return await call_next(request)
+            with desktop_update.lock:
+                if desktop_update.result['phase'] == 'installing':
+                    return JSONResponse({'detail': '正在安装更新'}, status_code=503)
+                desktop_update.pending_requests += 1
+            try:
+                return await call_next(request)
+            finally:
+                with desktop_update.lock:
+                    desktop_update.pending_requests -= 1
 
     #: 报告体与分析项都是几 MB 的 JSON，个人切片（2000 人）也有几百 KB。
     #: 本机回环也吃这一趟：序列化后压缩比常在 10 倍以上，而解压是浏览器的事。

@@ -87,12 +87,12 @@ class Corpus:
         self.db.execute('PRAGMA foreign_keys=ON')
         self.db.execute('PRAGMA busy_timeout=300000')
         self.db.execute('PRAGMA cache_size=-16384')
-        if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='corpus_meta'").fetchone():
-            row = self.db.execute("SELECT value FROM corpus_meta WHERE key='schema'").fetchone()
-            if row is None or row[0] != str(SCHEMA_VERSION):
-                self.close()
-                raise ValueError('消息库结构版本不支持')
         if not readonly:
+            if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='corpus_meta'").fetchone():
+                row = self.db.execute("SELECT value FROM corpus_meta WHERE key='schema'").fetchone()
+                if row is None or row[0] != str(SCHEMA_VERSION):
+                    self.close()
+                    raise ValueError('消息库结构版本不支持')
             self.db.execute('PRAGMA journal_mode=WAL')
             self.db.execute('PRAGMA synchronous=FULL')
             self.db.executescript(DDL)

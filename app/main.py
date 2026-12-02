@@ -13,6 +13,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import multiprocessing
+from pathlib import Path
+import threading
 import os
 import sys
 
@@ -52,13 +54,9 @@ def main(argv=None) -> int:
     parser.add_argument("--no-browser", action="store_true", help="只起服务，不开浏览器")
     parser.add_argument("--data-dir", default="", help="数据目录（默认：程序目录下的 data）")
     parser.add_argument("--version", action="store_true", help="打印版本号后退出")
+    parser.add_argument('--apply-desktop-update', help=argparse.SUPPRESS)
+    parser.add_argument('--desktop-update-trial', help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
-
-    if args.version:
-        from . import __version__
-
-        print(__version__)
-        return 0
 
     _fix_console_encoding()
 
@@ -69,14 +67,112 @@ def main(argv=None) -> int:
     if sys.platform == "win32" and hasattr(asyncio, "WindowsSelectorEventLoopPolicy"):
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
+    from .infra import paths
+
+    if args.version:
+        from . import __version__
+
+        version = __version__
+        if sys.platform == 'win32' and paths.is_frozen():
+            from .infra.update_install import active_installation, install_home
+            _, state = active_installation(install_home(paths.program_dir()))
+            if state:
+                from .versioning import parse_release_version
+                selected = state.get('version')
+                if selected and parse_release_version(selected) > parse_release_version(version):
+                    version = selected
+        print(version)
+        return 0
+
+    if sys.platform == 'win32' and paths.is_frozen():
+        return _run_desktop(args)
+    if args.apply_desktop_update or args.desktop_update_trial:
+        return 1
     if args.data_dir:
-        from .infra import paths
-
         paths.init(override=args.data_dir)
-
     from .launcher import run
-
     return run(port=args.port, open_browser=not args.no_browser)
+
+
+def _run_desktop(args):
+    from . import __version__
+    from .versioning import parse_release_version
+    from .infra import paths
+    from .infra.desktop_update import EXE, STATE_DIR, UPDATE_KEY_NAME
+    from .infra import update_install
+    from .launcher import run
+    from .napcat.locking import Lease
+
+    program = paths.program_dir()
+    home = update_install.install_home(program)
+    if args.apply_desktop_update:
+        if program != home:
+            return 1
+        return update_install.apply_update(home, args.apply_desktop_update)
+
+    options = (['--port', str(args.port)] if args.port else []) + (['--no-browser'] if args.no_browser else [])
+    gate = None
+    trial = None
+    if args.desktop_update_trial:
+        try:
+            home, folder = update_install.verify_trial(program, args.desktop_update_trial)
+        except (ValueError, OSError, KeyError) as error:
+            update_install.log_failure(home, error)
+            return 1
+        trial = (threading.Event(), lambda: update_install.confirm_trial(home, folder))
+    elif (home / STATE_DIR).exists():
+        gate = Lease(home / STATE_DIR / 'apply.lock')
+        if not update_install.wait_for_lease(gate, 3):
+            print('GroupRecap 正在应用更新，请稍后再试。', file=sys.stderr)
+            return 1
+
+    lease = None
+    installed = home if (home / UPDATE_KEY_NAME).is_file() else None
+    running = None
+    try:
+        override = args.data_dir
+        if trial is None:
+            update_install.recover_pending(home)
+            active, state = update_install.active_installation(home)
+            if state:
+                saved_data = str(home / 'data') if state.get('portable') else state['data']
+                override = override or os.environ.get('GROUPREPORT_DATA_DIR') or saved_data
+                if program == home and parse_release_version(__version__) >= parse_release_version(state['version']):
+                    # A newer package can still be installed by hand over the original launcher.
+                    (home / STATE_DIR / 'active.json').unlink()
+                    active = program
+            if active != program:
+                if override:
+                    options.extend(['--data-dir', str(Path(override).expanduser().resolve())])
+                update_install.spawn(active / EXE, options)
+                return 0
+        if installed:
+            running = Lease(home / STATE_DIR / 'run.lock')
+            if not running.acquire():
+                print('此安装的 GroupRecap 已在运行。', file=sys.stderr)
+                return 1
+        data = paths.init(override=override)
+        lease = update_install.data_lease(data.root)
+        if not lease.acquire():
+            print('已有 GroupRecap 正在使用这个数据目录。', file=sys.stderr)
+            return 1
+        if gate:
+            gate.release()
+            gate = None
+        return run(port=args.port, open_browser=not args.no_browser, update_home=installed,
+                   restart_args=options, update_trial=trial)
+    except Exception as error:
+        if trial is None:
+            raise
+        update_install.log_failure(home, error)
+        return 1
+    finally:
+        if gate:
+            gate.release()
+        if lease:
+            lease.release()
+        if running:
+            running.release()
 
 
 if __name__ == "__main__":
