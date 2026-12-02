@@ -59,9 +59,8 @@ EXCLUDES = [
     # segment.py 只在 jieba_fast 缺失时才回退到纯 Python 的 jieba，
     # 而 jieba_fast 一定在包里，所以纯 Python jieba 那 29.6 MiB 可以整包排掉。
     "jieba",
-    # openai._extras 是 openai 0.x 里给 pandas/numpy/sounddevice 打桩的兼容层，
-    # 本程序只用 chat.completions / responses，碰不到它（sounddevice 由它引入）。
-    "openai._extras", "sounddevice", "_sounddevice_data",
+    # OpenAI 初始化会导入自身的 _extras 代理，实际的音频和数组依赖仍可排除。
+    "sounddevice", "_sounddevice_data",
     # uvicorn 只在 --reload 时用 watchfiles，只在读 .yml 配置时用 yaml，本程序都不走。
     "watchfiles", "yaml",
     # pywin32.pth 会把 Pythonwin / win32com 挂进 site-packages，PyInstaller 的
