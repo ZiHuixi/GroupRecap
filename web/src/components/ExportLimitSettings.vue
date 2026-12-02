@@ -23,8 +23,8 @@ async function load() {
 async function save() {
   const limits = draft.value
   if (!limits || !dirty.value) return
-  if (fields.some(({ key }) => !Number.isInteger(limits[key]) || limits[key] < 1 || !Number.isSafeInteger(limits[key] * 1_000_000))) {
-    throw new Error('请为每项上限填写有效的正整数 MB。')
+  if (fields.some(({ key }) => !Number.isInteger(limits[key]) || limits[key] < 1 || !Number.isSafeInteger(limits[key] * (1024 * 1024)))) {
+    throw new Error('请为每项上限填写有效的正整数 MiB。')
   }
   saved.value = await saveExportLimits(limits)
   draft.value = { ...saved.value.limits }
@@ -41,7 +41,7 @@ defineExpose({ dirty, save })
 <template>
   <section class="desk-section limit-settings" aria-labelledby="export-limits-heading">
     <h2 id="export-limits-heading">导出大小上限</h2>
-    <p class="muted">花生壳 Drop 默认按站点单文件 200 MB、站点总大小 500 MB 校验。保存后，新提交的导出使用以下设置。</p>
+    <p class="muted">默认采用花生壳 Drop 的大小要求：文件和站点总大小必须小于对应上限。保存后，新提交的导出使用以下设置。</p>
     <div v-if="loadError" class="desk-alert row" role="alert">{{ loadError }} <button class="btn btn-sm" @click="load">重试</button></div>
     <p v-else-if="!draft" class="muted" role="status">正在读取导出设置…</p>
     <template v-else>
@@ -49,9 +49,9 @@ defineExpose({ dirty, save })
         <label :for="field.key">{{ field.label }}</label>
         <div class="row">
           <input :id="field.key" v-model.number="draft[field.key]" class="input" type="number" min="1" step="1" required :aria-describedby="`${field.key}-description`" />
-          <span>MB</span>
+          <span>MiB</span>
         </div>
-        <small :id="`${field.key}-description`" class="muted">{{ field.description }}</small>
+        <small :id="`${field.key}-description`" class="muted">{{ field.description }}默认 {{ saved?.defaults[field.key] }} MiB。</small>
       </div>
       <div><button class="btn btn-sm" @click="reset">恢复默认值</button></div>
     </template>

@@ -48,7 +48,7 @@ from ..deliver.site import site_archive
 from ..declare.avatars import remote_avatar
 from ..deliver.exports import safe_name, write_export
 from ..deliver.export_jobs import ExportCancelled, ExportFailure
-from ..deliver.export_limits import MB, export_limits
+from ..deliver.export_limits import MIB, export_limits
 
 router = APIRouter(prefix="/api/analysis")
 export_router = APIRouter(prefix="/api/export")
@@ -731,10 +731,10 @@ def _run_export(request, analysis_id, export_id, name, report_name, template, pl
         document = render_analysis(snapshot, layout, avatars=avatars, media=media,
                                    review_expressions=expressions, avatar_cache=AvatarCache(request.app.state.paths.root))
         advance("package", 60)
-        data, size_info = site_archive(document, file_limit=limits["fileLimitMb"] * MB,
-                                       total_limit=limits["totalLimitMb"] * MB,
+        data, size_info = site_archive(document, file_limit=limits["fileLimitMb"] * MIB,
+                                       total_limit=limits["totalLimitMb"] * MIB,
                                        progress=lambda completed, total: advance("compress", 72 + 23 * completed // total))
-        size_info["zipLimit"] = limits["zipLimitMb"] * MB
+        size_info["zipLimit"] = limits["zipLimitMb"] * MIB
         content_hash = "sha256:" + hashlib.sha256(data).hexdigest()
         render_signature = fingerprint({"analysis": fingerprint(snapshot), "manifest": manifest,
                                         "layout": layout, "contentHash": content_hash})

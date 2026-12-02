@@ -6,9 +6,9 @@ import os
 import re
 from pathlib import Path
 
-from .export_limits import DEFAULT_LIMITS, MB
+from .export_limits import DEFAULT_LIMITS, MIB
 
-MAX_EXPORT_BYTES = DEFAULT_LIMITS["zipLimitMb"] * MB
+MAX_EXPORT_BYTES = DEFAULT_LIMITS["zipLimitMb"] * MIB
 
 #: Windows 文件名里非法的字符。冒号与斜杠尤其要挡：前者会被当成 NTFS 数据流，
 #: 后者直接就是路径分隔符。
@@ -59,8 +59,8 @@ def write_export(root: Path, report_id: str, name: str, data: bytes, *, max_byte
     """Write the site archive before exposing its final filename."""
     if not data:
         raise ValueError("导出内容是空的")
-    if len(data) > max_bytes:
-        raise ValueError(f"站点 ZIP 大小为 {len(data) / MB:.2f} MB，超过 {max_bytes / MB:g} MB 上限。"
+    if len(data) >= max_bytes:
+        raise ValueError(f"站点 ZIP 大小为 {len(data) / MIB:.2f} MiB，达到或超过 {max_bytes / MIB:g} MiB 上限。"
                          "可在设置中调整导出大小限制。")
     root.mkdir(parents=True, exist_ok=True)
     target = export_path(root, report_id, name)

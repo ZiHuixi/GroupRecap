@@ -35,7 +35,7 @@ def test_editor_and_exports_require_review_before_any_artifact_is_written(tmp_pa
         assert client.post(base + "/members/lookup", json={"uin": "10001"}).status_code == 404
         assert client.get("/api/settings/member-addressing").status_code == 404
         settings_url = "/api/settings/export-limits"
-        defaults = {"fileLimitMb": 200, "totalLimitMb": 500, "zipLimitMb": 500}
+        defaults = {"fileLimitMb": 200, "totalLimitMb": 500, "zipLimitMb": 200}
         assert client.get(settings_url).json() == {"limits": defaults, "defaults": defaults}
         limits = {"fileLimitMb": 1, "totalLimitMb": 2, "zipLimitMb": 3}
         assert client.put(settings_url, json=limits).json() == {"limits": limits, "defaults": defaults}
@@ -45,12 +45,12 @@ def test_editor_and_exports_require_review_before_any_artifact_is_written(tmp_pa
         assert exported.status_code == 200, exported.text
         assert Path(exported.json()["path"]).suffix == ".zip"
         site = exported.json()["site"]
-        assert (site["fileLimit"], site["totalLimit"], site["zipLimit"]) == (1_000_000, 2_000_000, 3_000_000)
+        assert (site["fileLimit"], site["totalLimit"], site["zipLimit"]) == (1_048_576, 2_097_152, 3_145_728)
         monkeypatch.setattr("app.api.analysis.render_analysis", lambda *a, **kw:
-                            "<head><style>" + "a" * 1_000_001 + "</style></head>"
+                            "<head><style>" + "a" * 1_048_576 + "</style></head>"
                             "<body><script>window.report = true;</script></body>")
         rejected = client.post(base + "/exports", json={})
-        assert rejected.status_code == 400 and "单文件上限 1 MB" in rejected.json()["detail"]
+        assert rejected.status_code == 400 and "单文件上限 1 MiB" in rejected.json()["detail"]
         assert len(client.get(base + "/exports").json()["exports"]) == 1
 
 
@@ -64,7 +64,7 @@ def test_export_queue_progress_cancellation_and_persistent_history(tmp_path, mon
     jobs_url = "/api/export/jobs"
     asset_entered, render_entered, continue_assets, continue_render = (Event() for _ in range(4))
     clock = [1.0]
-    document = "<head><style>" + "a" * 1_000_001 + "</style></head><body><script>window.report = true;</script></body>"
+    document = "<head><style>" + "a" * 1_048_576 + "</style></head><body><script>window.report = true;</script></body>"
 
     def assets(*args, **kwargs):
         asset_entered.set()
@@ -119,7 +119,7 @@ def test_export_queue_progress_cancellation_and_persistent_history(tmp_path, mon
             continue_assets.set()
             continue_render.set()
         assert wait_job(client, first_id, "done")["progress"] == 100
-        assert "单文件上限 1 MB" in wait_job(client, third_id, "failed")["error"]
+        assert "单文件上限 1 MiB" in wait_job(client, third_id, "failed")["error"]
         render_entered.clear()
         continue_render.clear()
         try:
@@ -132,7 +132,7 @@ def test_export_queue_progress_cancellation_and_persistent_history(tmp_path, mon
         wait_job(client, fourth_id, "cancelled")
         records = client.get("/api/export/history").json()["exports"]
         assert [(row["exportId"], row["analysisId"], row["exists"]) for row in records] == [(first_id, analysis_id, True)]
-        assert records[0]["site"]["fileLimit"] == 200_000_000
+        assert records[0]["site"]["fileLimit"] == 209_715_200
         assert list(app.state.paths.exports.iterdir()) == [Path(records[0]["path"])]
 
     with TestClient(create_app(str(tmp_path))) as client:

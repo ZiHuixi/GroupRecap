@@ -70,7 +70,7 @@ def test_写导出拒绝空内容(tmp_path: Path) -> None:
 
 def test_写导出拒绝超限内容(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
-        write_export(tmp_path, "rid", "群名", b"1234", max_bytes=3)
+        write_export(tmp_path, "rid", "群名", b"123", max_bytes=3)
     assert list(tmp_path.iterdir()) == []
 
 
