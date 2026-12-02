@@ -12,10 +12,12 @@ import { bytes } from '../lib/format'
 import AiCostSettings from '../components/edit/AiCostSettings.vue'
 import AiUsage from '../components/edit/AiUsage.vue'
 import AnalysisExecution from '../components/edit/AnalysisExecution.vue'
+import ExportLimitSettings from '../components/ExportLimitSettings.vue'
 import VersionSettings from '../components/edit/VersionSettings.vue'
 
 const draft = ref<Settings>(JSON.parse(JSON.stringify(settings)))
 const execution = ref<InstanceType<typeof AnalysisExecution>>()
+const exportLimits = ref<InstanceType<typeof ExportLimitSettings>>()
 const saving = ref(false)
 const saveError = ref('')
 const savedSection = ref('')
@@ -47,13 +49,16 @@ const analysisTasks = ref<Awaited<ReturnType<typeof fetchAnalyses>>['analyses']>
 const sections = [
   { id: 'storage', name: '本机存储', icon: 'history' },
   { id: 'analysis', name: '分析性能', icon: 'progress' },
+  { id: 'exports', name: '导出', icon: 'publish' },
   { id: 'copy', name: 'AI 文案', icon: 'copy' },
   { id: 'about', name: '关于与更新', icon: 'info' },
 ] as const
-const current = ref<(typeof sections)[number]['id']>(useRoute().query.section === 'copy' ? 'copy' : 'analysis')
+const sectionQuery = useRoute().query.section
+const current = ref<(typeof sections)[number]['id']>(sections.find(section => section.id === sectionQuery)?.id ?? 'analysis')
 
 const dirty = computed(() => {
   if (current.value === 'analysis') return !!execution.value?.dirty
+  if (current.value === 'exports') return !!exportLimits.value?.dirty
   if (current.value === 'storage' || current.value === 'about') return false
   return JSON.stringify(draft.value) !== JSON.stringify(settings)
 })
@@ -97,6 +102,7 @@ async function save() {
   const section = current.value
   try {
     if (section === 'analysis') await execution.value?.save()
+    else if (section === 'exports') await exportLimits.value?.save()
     else saveLocalSettings(JSON.parse(JSON.stringify(draft.value)))
     savedSection.value = section
   } catch (error) { saveError.value = (error as Error).message }
@@ -176,6 +182,7 @@ async function save() {
             <AiUsage />
           </div>
           <div class="settings-body" v-show="current === 'analysis'"><AnalysisExecution ref="execution" /></div>
+          <div class="settings-body" v-show="current === 'exports'"><ExportLimitSettings ref="exportLimits" /></div>
           <section v-if="current === 'storage'" class="settings-body desk-section" aria-labelledby="storage-heading">
             <div class="row storage-heading">
               <h2 id="storage-heading">本机存储</h2>
