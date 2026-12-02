@@ -58,12 +58,16 @@ watch(completed, loadHistory)
       <p v-else-if="loaded && !tasks.length" class="desk-state">当前没有导出任务。可在报告编辑器中发起导出。</p>
       <ul v-else-if="tasks.length" class="task-list">
         <li v-for="job in tasks" :key="job.id" class="card export-task">
-          <div class="task-title">
-            <RouterLink :to="{ name: 'editor', params: { id: job.analysisId } }">{{ job.name }}</RouterLink>
-            <small class="muted num">{{ dateTime(job.createdAt) }}</small>
+          <div class="task-header">
+            <div class="task-title">
+              <RouterLink :to="{ name: 'editor', params: { id: job.analysisId } }">{{ job.name }}</RouterLink>
+              <small class="muted num">{{ dateTime(job.createdAt) }}</small>
+            </div>
+            <button v-if="job.canCancel" class="btn btn-sm cancel" :disabled="!!cancelling" @click="cancel(job)">
+              {{ cancelling === job.id ? '正在取消…' : '取消导出' }}
+            </button>
           </div>
           <ExportJobProgress :job="job" />
-          <button v-if="job.canCancel" class="btn btn-sm cancel" :disabled="!!cancelling" @click="cancel(job)">取消导出</button>
         </li>
       </ul>
     </section>
@@ -82,14 +86,13 @@ watch(completed, loadHistory)
 .section-heading { display: flex; align-items: center; gap: 10px; }
 .section-heading h2 { margin: 0; }
 .section-heading button { margin-inline-start: auto; }
-.task-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.export-task { display: grid; grid-template-columns: minmax(125px, 1fr) minmax(200px, 1.6fr) 85px; align-items: start; gap: 18px; }
-.task-title { min-width: 0; overflow-wrap: anywhere; }
+.task-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.export-task { display: grid; min-width: 0; gap: 12px; padding: 16px 20px; }
+.task-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.task-title { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.task-title a { color: var(--fg); font-weight: 650; }
+.task-title a:hover { color: var(--accent); }
 .task-title small { display: block; }
-.cancel { justify-self: end; }
-@media (max-width: 640px) {
-  .export-task { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-  .export-task .job-progress { grid-area: 2 / 1 / 3 / -1; }
-  .cancel { grid-area: 1 / 2; }
-}
+.cancel { flex: 0 0 auto; }
+@media (max-width: 640px) { .export-task { padding: 12px 14px; } }
 </style>
