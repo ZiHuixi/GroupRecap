@@ -198,12 +198,9 @@
   function render(p,parent,cfg,opt,env){
     if(window.STANDARD_STORIES&&window.STANDARD_STORIES.render(p,parent,cfg,opt,env))return true;
     if(['pack.top','pack.favorite','media.hotImage'].includes(cfg.itemId)){
-      var list=rows(p),limit=Math.min(30,Math.max(1,Number(opt.visibleCount)||6));
-      if(env&&env.sticker){
-        var ready=function(row){return !!env.sticker(row.md5||row.key);};
-        list=list.filter(ready).concat(list.filter(function(row){return !ready(row);}));
-      }
-      return stickerGallery(Object.assign({},p,{rows:list.slice(0,limit)}),parent,cfg,env);
+      var list=rows(p).filter(function(row){return !row.state || row.state==='ok';});
+      var limit=opt.visibleCount ?? 6;
+      return stickerGallery(Object.assign({},p,{rows:U.limitItems(list,limit)}),parent,cfg,env);
     }
     if(!lib)return false;
     if(cfg.itemId==='emote.overview'&&p.detail)return composition({bins:p.detail.filter(function(r){return r.key!=='total';})},parent,cfg);

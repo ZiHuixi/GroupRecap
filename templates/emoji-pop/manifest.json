@@ -344,6 +344,7 @@
       }
     },
     "stickers": {
+      "reportImages": [{"limitOption": "visibleCount", "minimumOption": "minimumValue", "primary": true}],
       "name": "请用图说话",
       "tier": "full",
       "renderer": "stickers",
@@ -1075,6 +1076,7 @@
       ]
     },
     "shared": {
+      "reportImages": [{"limitOption": "displayLimit", "representative": true}],
       "name": "这张图你也用过",
       "tier": "full",
       "renderer": "shared",
@@ -1453,6 +1455,7 @@
       "requiresAnyInput": true
     },
     "details-media": {
+      "reportImages": [{"input": "常用图", "limit": 1}],
       "name": "媒体仓库",
       "tier": "full",
       "renderer": "details-media",
@@ -1497,6 +1500,7 @@
       "requiresAnyInput": true
     },
     "ending": {
+      "reportImages": [{"input": "stickers", "limit": 3}],
       "name": "散会。等会儿群里见。",
       "tier": "full",
       "renderer": "ending",

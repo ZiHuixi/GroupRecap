@@ -91,7 +91,7 @@ def normalize_manifest(raw):
     for slots in manifest.get("aiSlots", {}).values():
         validate_slots(slots)
     for module_id, module in manifest["modules"].items():
-        if not isinstance(module, dict) or set(module) - {"name", "label", "description", "scope", "review", "tier", "renderer", "inputs", "optionalInputs", "requiresAnyInput", "personalWhen", "accepts", "data", "dataControls", "editableInputRows", "options", "slots", "aiSlots", "sharedAssets"}:
+        if not isinstance(module, dict) or set(module) - {"name", "label", "description", "scope", "review", "tier", "renderer", "inputs", "optionalInputs", "requiresAnyInput", "personalWhen", "accepts", "data", "dataControls", "editableInputRows", "options", "slots", "aiSlots", "sharedAssets", "reportImages"}:
             raise LayoutError("模块定义包含无效字段")
         if module.get("scope", "group") not in ("group", "person"):
             raise LayoutError("模块 scope 必须是 group 或 person")
@@ -106,6 +106,23 @@ def normalize_manifest(raw):
         if not isinstance(selectors, list) or any(not isinstance(entry, str) for entry in selectors):
             raise LayoutError(f"{module_id}: accepts 必须列出兼容的数据源")
         validate_editor(module_id, module)
+        images = module.get("reportImages", [])
+        if not isinstance(images, list) or len(images) > 12 or images and module.get("scope", "group") != "group":
+            raise LayoutError("reportImages 仅用于群聊模块，最多十二条规则")
+        for rule in images:
+            fields = {"input", "limit", "limitOption", "minimumOption", "eligibleOnly", "representative", "primary"}
+            if not isinstance(rule, dict) or set(rule) - fields:
+                raise LayoutError("reportImages 包含无效字段")
+            if "input" in rule and (not isinstance(rule["input"], str) or rule["input"] not in module.get("inputs", {})):
+                raise LayoutError("reportImages 引用了未声明的输入")
+            if "limit" in rule and (type(rule["limit"]) is not int or rule["limit"] < 0):
+                raise LayoutError("reportImages.limit 必须为非负整数")
+            for field in ("limitOption", "minimumOption"):
+                if field in rule and (not isinstance(rule[field], str) or
+                        module.get("options", {}).get(rule[field], {}).get("type") not in {"number", "range"}):
+                    raise LayoutError("reportImages 需要引用已声明的数值选项")
+            if any(type(rule[flag]) is not bool for flag in ("eligibleOnly", "representative", "primary") if flag in rule):
+                raise LayoutError("reportImages 的标志必须为布尔值")
         shared = module.get('sharedAssets', [])
         if not isinstance(shared, list):
             raise LayoutError('模块 sharedAssets 必须为数组')

@@ -334,9 +334,8 @@
     });A(parent,faces);
   }
   function stickerGallery(parent,p,options){
-    var list=U.qualifiedItems(rows(p),options.minimumValue),images=(data.media || {}).images || {};
-    var ready=list.filter(function(r){return images[r.md5 || r.key];});
-    var pool=U.limitItems(ready.concat(list.filter(function(r){return !images[r.md5 || r.key];})),options.visibleCount??24);
+    var list=U.qualifiedItems(rows(p),options.minimumValue);
+    var pool=U.limitItems(list,options.visibleCount??24);
     var size=8,wall=E('div','rc-stickers'),tools=E('div','rc-tools'),read=E('span','rc-note'),cursor=0;
     function paint(){
       U.clear(wall);
@@ -455,7 +454,7 @@
     }
     else if(kind==='longreads' || kind==='oldreplies')records(parent,p,kind,opt);
     else if(denseDefinitions[kind])dense(parent,input,kind);
-    else if(kind==='ending'){A(parent,E('p','rc-cover-edition','GROUP CHAT / RECAP'),E('h1','rc-group-name',group.name || '群聊'),E('p','rc-ending-range',(group.selectedRange || group.range || []).join(' — ')),E('strong','rc-ending-total',fmt(group.analyzedMessages)+' 条消息'));var wall=E('div','rc-ending-words');rows(input.cloud).slice(0,6).forEach(function(r){A(wall,E('span','',name(r)));});A(parent,wall);var pics=E('div','rc-ending-pics');rows(input.stickers).filter(function(r){return r.imageUrl || (data.media.images || {})[r.md5 || r.key];}).slice(0,3).forEach(function(r){image(pics,r,'常用表情包');});A(parent,pics);if(instance.options.subtitle)note(parent,instance.options.subtitle);var controls=E('div','rc-tools');A(controls,personalEnabled()?button('看看我的',function(){if(window.STANDARD_PERSONAL)window.STANDARD_PERSONAL.openSelf();}):null,button('回看',function(){stage.goTo(0);}));A(parent,controls);var poster=button(U.iconText('生成分享海报','up-right'),function(event){window.QQ_RECAP_POSTER.open(data,stage,null,event.currentTarget);},'rc-share-poster');poster.dataset.poster='open';A(parent,poster);}
+    else if(kind==='ending'){A(parent,E('p','rc-cover-edition','GROUP CHAT / RECAP'),E('h1','rc-group-name',group.name || '群聊'),E('p','rc-ending-range',(group.selectedRange || group.range || []).join(' — ')),E('strong','rc-ending-total',fmt(group.analyzedMessages)+' 条消息'));var wall=E('div','rc-ending-words');rows(input.cloud).slice(0,6).forEach(function(r){A(wall,E('span','',name(r)));});A(parent,wall);var pics=E('div','rc-ending-pics');rows(input.stickers).slice(0,3).filter(function(r){return r.imageUrl || (data.media.images || {})[r.md5 || r.key];}).forEach(function(r){image(pics,r,'常用表情包');});A(parent,pics);if(instance.options.subtitle)note(parent,instance.options.subtitle);var controls=E('div','rc-tools');A(controls,personalEnabled()?button('看看我的',function(){if(window.STANDARD_PERSONAL)window.STANDARD_PERSONAL.openSelf();}):null,button('回看',function(){stage.goTo(0);}));A(parent,controls);var poster=button(U.iconText('生成分享海报','up-right'),function(event){window.QQ_RECAP_POSTER.open(data,stage,null,event.currentTarget);},'rc-share-poster');poster.dataset.poster='open';A(parent,poster);}
   }
   function render(instance) {
     var kind=instance.module.replace(/^recap-/,''),box=E('article','rc-story rc-page-'+kind),opt=instance.options || {},input=instance.inputs || {};

@@ -385,9 +385,10 @@
         }
         detail('表情包使用记录', body);
       }, 'sticker-print');
-      tile.setAttribute('aria-label', '第 ' + (index + 1) + ' 张表情包，使用 ' + fmt(row.value) + ' 次');
+      const rank = row.rank ?? index + 1;
+      tile.setAttribute('aria-label', '第 ' + rank + ' 名表情包，使用 ' + fmt(row.value) + ' 次');
       const stats = el('div', 'sticker-print-stats');
-      add(stats, el('span', '', String(index + 1).padStart(2, '0')),
+      add(stats, el('span', '', String(rank).padStart(2, '0')),
         el('strong', '', fmt(row.value) + ' 次'));
       const image = data.media?.images?.[row.md5 || row.key] || row.imageUrl;
       add(tile, image ? media(row, data, '群聊表情包') : el('span', 'sticker-print-unavailable', '原图未收录'), stats);
@@ -1353,9 +1354,9 @@
 
     const controls = el('div', 'ending-actions');
     controls.dataset.verifyRegion = 'ending-actions';
-    const stickers = rows(input.stickers).map(row => ({
+    const stickers = rows(input.stickers).slice(0, 3).map(row => ({
       url: data.media?.images?.[row.md5 || row.key] || row.imageUrl, count: row.value
-    })).filter(sticker => sticker.url).slice(0, 3);
+    })).filter(sticker => sticker.url);
     const sum = payload => payload ? rows(payload).reduce((total, row) =>
       total + (Number.isFinite(row.value) ? row.value : 0), 0) : null;
     const save = keepsakeButton('预览群聊纪念卡', {

@@ -68,6 +68,8 @@ def paint(manifest, analysis, node, *, scope="group", member=None, cache=None, b
                 "optionDefaults": option_defaults, "dataDefaults": merge_ops(module.get("data"), base_node.get("data"))}
     if scope == 'person' and module.get('personalWhen'):
         instance['personalWhen'] = deepcopy(module['personalWhen'])
+    if "reportImages" in module:
+        instance["reportImages"] = deepcopy(module["reportImages"])
     input_drops = ops.get("inputDrops", {})
 
     def payload(ref, alias=None):

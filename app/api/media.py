@@ -20,8 +20,14 @@ def layouts(request, analysis_id, body):
     snapshot, manifest, group = _scene(
         request, analysis_id, body.get("template"), body.get("plan", _UNSET_PLAN)
     )
-    personal = expand(manifest, snapshot, group.get("plan"), scope="person")
+    personal = personal_layout(manifest, snapshot, group)
     return snapshot, group, personal
+
+
+def personal_layout(manifest, snapshot, group):
+    if "personal_entry" in snapshot.get("privacy", {}).get("hide", []):
+        return {"scenes": []}
+    return expand(manifest, snapshot, group.get("plan"), scope="person")
 
 
 def render_bundle(request, snapshot, manifest, layout, *, preview=False, full_plan=_UNSET_PLAN):
@@ -31,12 +37,9 @@ def render_bundle(request, snapshot, manifest, layout, *, preview=False, full_pl
             snapshot,
             _saved_plan(request, snapshot["analysisId"]) if full_plan is _UNSET_PLAN else full_plan,
         )
-        personal = layout
     else:
         group = layout
-        personal = {"scenes": []}
-        if "personal_entry" not in snapshot.get("privacy", {}).get("hide", []):
-            personal = expand(manifest, snapshot, layout.get("plan"), scope="person")
+    personal = personal_layout(manifest, snapshot, group)
     return store.bundle(request.app.state.paths, snapshot, group, personal, preview=preview)
 
 
