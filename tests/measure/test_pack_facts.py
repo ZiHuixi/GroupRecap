@@ -9,6 +9,7 @@ from app.measure import runtime
 from app.measure.analysis import AnalysisSession
 from app.measure.context import InsightContext
 from app.view.blocks import blocks
+from app.view.reader import reader
 from tests._helpers import msg, user, image_element, write_export
 from tests.measure.test_lifecycle_facts import stamp
 
@@ -36,6 +37,11 @@ def test_complete_propagation_counts_and_favorite_thresholds(tmp_path, monkeypat
     snapshot = session.run("stickers", item_ids=items)
     assert all(row["status"] == "ok" for row in snapshot["results"].values()), session.engine.errors
     measures = snapshot["measures"]
+    personal = measures["pack.top"]["personal"]["rows"]["10001"]["x"]["top"]
+    assert len(personal) == 21
+    public_top = reader(snapshot, member="10001", personal_image_limit=20)["outputs"]["pack.top::personal"]["rows"]["10001"]["top"]
+    assert public_top == personal[:20]
+    assert len(reader(snapshot, member="10001")["outputs"]["pack.top::personal"]["rows"]["10001"]["top"]) == 10
     assert measures["pack.inventory"]["main"]["rows"]["."]["v"] == 21
     assert len(measures["pack.spread"]["main"]["rows"]) == 21
     assert len(blocks(snapshot, items=["pack.spread"])["blocks"]["pack.spread"]["main"]["pairs"]) == 20

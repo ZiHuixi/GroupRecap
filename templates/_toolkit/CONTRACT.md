@@ -234,7 +234,7 @@ POST scene/html 接口额外接受 `{scope:"person",member:"发布后的 pid"}` 
 
 `data.media.images` 是资源身份到可用图片地址的映射，`data.media.personal[pid]` 是该成员实际入选的 `{md5,count}` 列表，`summary` 给出入选、成功、字节数及省略数量。预览为本机素材路由，离线导出为打包后的地址。只使用映射内的图片；不要自行下载QQ缓存或从MD5拼地址。个人页共用同一份图片映射，不为每人重复复制图片。
 
-主题可用 `personalImageLimit` 声明每位成员最多需要的图片数（0–10，省略时沿用 10）。个人模块可用 `personalImageSlots` 声明更少的槽位，纯统计模块可设为 0。规划取当前个人版式中使用个人图片的模块所需最大槽位，因为多个模块可以共用同一组图。个人页和个人海报按该成员的 `data.media.personal[pid]` 取图。
+主题可用 `personalImageLimit` 声明每位成员最多需要的图片数（非负整数，省略时沿用 10）。个人模块可用 `personalImageSlots` 声明更少的槽位，纯统计模块可设为 0。规划取当前个人版式中使用个人图片的模块所需最大槽位，因为多个模块可以共用同一组图。最终规划受保存的候选和导出容量约束，个人页和个人海报按该成员的 `data.media.personal[pid]` 取图。新分析保存完整候选，阅读数据按主题所需张数截取，默认保留原有前 10 张。
 
 群页图像规则支持 `pack.top::main`、`pack.favorite::main`、`media.hotImage::main`，以及显式使用代表图的 `pack.spread::main`。个人图片输入为 `pack.top::personal`（直接 source 或声明 inputs）。图像只在这些语义来源中取；自定义个人模块需要在inputs明确声明`pack.top::personal`，不能偷偷从reader获取未声明素材。新类型需要同步引擎的素材需求解析与覆盖测试，不能在主题旁建立下载链路。
 
