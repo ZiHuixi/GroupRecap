@@ -93,26 +93,35 @@ export interface ImageResult {
   status: 'cached' | 'success' | 'queued' | 'running' | 'failed' | 'skipped' | 'uncertain' | 'unavailable'
   description?: string
   error?: string
+  review?: 'edited' | 'redone'
+  redoError?: string
+  originalDescription?: string
 }
 export interface CostRange {low:number|null;high:number|null}
 export interface BudgetPrediction {range:CostRange;textRange?:CostRange;imageRange?:CostRange&{requests:number;samples:number};currency:string;historySamples:number;cacheCoverage:number;createdAt?:string;pricing?:CostOptions}
 export interface BudgetSpent {reference:number;reportedRequests:number;pricedRequests:number;unknownUsage:number;incompleteCache:number;image:number;copy:number;retry:number}
 export interface JobBudget {currency:string;spent:BudgetSpent;otherCurrencies:Record<string,BudgetSpent>;remaining:BudgetPrediction;projected:CostRange;projectedText:CostRange;attempts:number;retries:number;comparison:{referenceWithinRange:boolean;referenceOnly:boolean;scope:'text'|'all'}|null}
 export interface CopyJobEta {phase:'image'|'copy';phaseRemainingSeconds:number|null;remainingSeconds:number|null}
-export interface CopyJob {id:string;status:'running'|'pausing'|'paused'|'completed';revision:number;members:string[];include_group:boolean;only_missing:boolean;error:string;copies:BatchDraft[];config:Record<string,unknown>;images:ImageSummary;totalRequests:number;completedRequests:number;totalSlots:number;completedSlots:number;activeRequests:number;failedRequests:number;imageCompleted:number;uncertain:boolean;failedImages:number;warnings:string[];initialBudget?:BudgetPrediction|null;budget?:JobBudget|null;eta?:CopyJobEta|null}
+export interface CopyJob {id:string;status:'running'|'pausing'|'paused'|'completed';revision:number;members:string[];include_group:boolean;only_missing:boolean;error:string;copies:BatchDraft[];config:Record<string,unknown>;images:ImageSummary;totalRequests:number;completedRequests:number;totalSlots:number;completedSlots:number;activeRequests:number;failedRequests:number;imageCompleted:number;needsImageReview:boolean;uncertain:boolean;failedImages:number;warnings:string[];initialBudget?:BudgetPrediction|null;budget?:JobBudget|null;eta?:CopyJobEta|null}
 export interface BatchPreview {batchCount:number;batchIndex:number;messages:unknown[];entries:{member:string;label:string;contentEvidence:unknown[]}[];images:ImageSummary;thumbnails:{url:string;cached:boolean}[];note:string}
 function batchBody(context:CopyContext,config: Pick<AiProfile, 'aiBaseUrl' | 'aiModel' | 'costOptions'> | undefined,selection:BatchCopySelection){return {...context,...selection,base_url:config?.aiBaseUrl,model:config?.aiModel,cost_options:config?.costOptions}}
 export const previewBatchCopies=(context:CopyContext,config:Parameters<typeof batchBody>[1],selection:BatchCopySelection,index=0)=>requestJSON<BatchPreview>('/ai/batch-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...batchBody(context,config,selection),batch_index:index})})
-export const startCopyJob=(context:CopyContext,config:AiProfile,selection:BatchCopySelection)=>requestJSON<CopyJob>('/ai/jobs',{method:'POST',headers:withKey({'Content-Type':'application/json'},config.apiKey),body:JSON.stringify({...batchBody(context,config,selection),profile_id:config.id})})
+export const startCopyJob=(context:CopyContext,config:AiProfile,selection:BatchCopySelection)=>requestJSON<CopyJob>('/ai/jobs',{method:'POST',headers:withKey({'Content-Type':'application/json'},config.apiKey),body:JSON.stringify({...batchBody(context,config,selection),profile_id:config.id,review_images:selection.analyze_images})})
 export const latestCopyJob=(context:CopyContext)=>requestJSON<{job:CopyJob|null}>('/ai/jobs/latest?report_id='+encodeURIComponent(context.report_id)+'&template='+encodeURIComponent(context.template))
 export const fetchCopyJob=(id:string,after=0)=>requestJSON<CopyJob>('/ai/jobs/'+encodeURIComponent(id)+'?after='+after)
 export const fetchCopyJobImages = (id: string, signal: AbortSignal) =>
   requestJSON<{ images: ImageResult[] }>('/ai/jobs/'+encodeURIComponent(id)+'/images', { signal })
+export const saveCopyJobImage = (id: string, index: number, action: 'edit' | 'restore', description?: string) =>
+  requestJSON<{ ok: boolean }>(`/ai/jobs/${encodeURIComponent(id)}/images/${index}`, {
+    method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({action, description}),
+  })
 export const pauseCopyJob=(id:string)=>requestJSON<CopyJob>('/ai/jobs/'+encodeURIComponent(id)+'/pause',{method:'POST'})
-export function resumeCopyJob(id: string, config: AiProfile, skipImages: boolean, concurrency: number) {
+export function resumeCopyJob(id: string, config: AiProfile, concurrency: number, imageAction: {
+  skip_images?: boolean; approve_images?: boolean; redo_image?: { index: number; feedback?: string }
+} = {}) {
   return requestJSON<CopyJob>('/ai/jobs/'+encodeURIComponent(id)+'/resume', {
     method: 'POST', headers: withKey({'Content-Type':'application/json'}, config.apiKey),
-    body: JSON.stringify({skip_images:skipImages, concurrency, cost_options:config.costOptions,
+    body: JSON.stringify({...imageAction, concurrency, cost_options:config.costOptions,
       profile_id:config.id, base_url:config.aiBaseUrl, model:config.aiModel})
   })
 }

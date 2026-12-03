@@ -13,7 +13,7 @@ router = APIRouter(prefix='/api/ai')
 
 def prepared(request, body):
     validate_config(body.get('base_url', ''), body.get('model', ''))
-    for field in ('content_mode', 'analyze_images'):
+    for field in ('content_mode', 'analyze_images', 'review_images'):
         if type(body.get(field, False)) is not bool:
             raise ValueError('内容选项无效')
     if body.get('analyze_images') and not body.get('content_mode'):
@@ -106,6 +106,21 @@ def image_thumbnail(request: Request, job_id: str, index: int):
     return Response(data, media_type='image/webp', headers={'Cache-Control': 'private, max-age=3600'})
 
 
+@router.patch('/jobs/{job_id}/images/{index}')
+def review_image(request: Request, job_id: str, index: int, body: dict):
+    state = request.app.state
+    with state.analysis_input_lock:
+        job = state.db.get_ai_job(job_id)
+        if not job:
+            raise HTTPException(404, '任务不存在')
+        snapshot = _load(request, job['report_id'])
+        try:
+            state.ai_copy_jobs.review_image(job_id, index, body.get('action'), body.get('description'), snapshot.get('roster', []))
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+    return {'ok': True}
+
+
 @router.post('/jobs/{job_id}/pause')
 def pause(request: Request, job_id: str):
     try:
@@ -123,8 +138,18 @@ def resume(request: Request, job_id: str, body: dict | None = None):
             ai_cost.resolved_options(request.app.state.db, body['cost_options'])
         state = request.app.state
         with state.analysis_input_lock:
+            redo = body.get('redo_image')
+            roster = []
+            if redo is not None:
+                if not isinstance(redo, dict):
+                    raise ValueError('无效的重新识图选项')
+                job = state.db.get_ai_job(job_id)
+                if not job:
+                    raise ValueError('任务不存在')
+                roster = _load(request, job['report_id']).get('roster', [])
             state.ai_copy_jobs.resume(job_id, request.headers.get('X-API-Key', '').strip(),
                 skip_images=body.get('skip_images') is True, concurrency=body.get('concurrency'),
+                approve_images=body.get('approve_images') is True, redo=redo, roster=roster,
                 cost_options=body.get('cost_options'), connection=body)
             return state.ai_copy_jobs.view(job_id)
     except ValueError as error:
