@@ -2,7 +2,9 @@
 
 from collections import Counter
 
-DEFAULTS = dict(personalTop=10, edge=256)
+from .budget import Allocation
+
+DEFAULTS = dict(personalTop=10, edge=256, memberScope="all", memberValue=1)
 LEGACY_OPTIONS = {"limit", "mediaBytes"}
 IMAGE_SOURCES = {"pack.top::main", "pack.favorite::main", "media.hotImage::main"}
 
@@ -11,9 +13,12 @@ def settings(value=None):
     result = {**DEFAULTS, **{key: item for key, item in (value or {}).items() if key not in LEGACY_OPTIONS}}
     if set(result) != set(DEFAULTS):
         raise ValueError("未知素材选项")
+    if result["memberScope"] not in ("all", "top", "minMessages"):
+        raise ValueError("未知个人页成员范围")
     for key, low, high in (
         ("personalTop", 0, 10),
         ("edge", 128, 512),
+        ("memberValue", 1, 2**53 - 1),
     ):
         if type(result[key]) is not int or not low <= result[key] <= high:
             raise ValueError("素材选项超出范围：" + key)
@@ -23,6 +28,12 @@ def settings(value=None):
 def modules(layout):
     for scene in layout.get("scenes", []):
         yield from scene.get("modules", [])
+
+
+def uses_personal_images(module):
+    return module.get("source") == "pack.top::personal" or any(
+        value.get("personalSource") == "pack.top::personal" for value in module.get("inputs", {}).values()
+    )
 
 
 def resource_key(row, source):
@@ -62,7 +73,7 @@ def _group_placements(module):
 
 
 def demand(analysis, group_layout, personal_layout, options=None, *, budget=None, sizes=None,
-           unavailable=(), available_only=False):
+           unavailable=(), available_only=False, with_presets=True):
     options = settings(options)
     unavailable, sizes = set(unavailable), sizes or {}
 
@@ -83,14 +94,7 @@ def demand(analysis, group_layout, personal_layout, options=None, *, budget=None
             group.append(key)
             planned.add(key)
             references[key] += 1
-    personal_enabled = any(
-        module.get("source") == "pack.top::personal"
-        or any(
-            value.get("personalSource") == "pack.top::personal"
-            for value in module.get("inputs", {}).values()
-        )
-        for module in modules(personal_layout)
-    )
+    personal_enabled = any(uses_personal_images(module) for module in modules(personal_layout))
     people = analysis.get("measures", {}).get("pack.top", {}).get("personal", {}).get("rows", {})
     lists = (
         {pid: cell.get("x", {}).get("top", ()) for pid, cell in people.items()}
@@ -98,48 +102,64 @@ def demand(analysis, group_layout, personal_layout, options=None, *, budget=None
         else {}
     )
     group_keys = list(dict.fromkeys(group))
-    choices, scores = [], []
-    requested = options["personalTop"]
+    limit = personal_layout.get("personalImageLimit", DEFAULTS["personalTop"]) if personal_enabled else 0
+    requested = options["personalTop"] = min(options["personalTop"], limit)
     eligible = {pid: rows for pid, rows in lists.items() if rows}
-    selected, considered = {}, set()
-    known_bytes = unknown = used = 0
+    members = {row["pid"]: row.get("messages", 0) for row in analysis.get("roster", [])}
+    ranked = sorted(members.keys() | eligible.keys(), key=lambda pid: (-members.get(pid, 0), pid))
 
-    def add(keys):
-        nonlocal known_bytes, unknown, used
-        for key in keys:
-            if key in considered:
-                continue
-            considered.add(key)
-            size = sizes.get(key, estimated_size)
-            if budget is not None and not budget.fits(size, used, len(selected)):
-                continue
-            selected[key] = size
-            used += budget.cost(size) if budget is not None else size
-            if key in sizes:
-                known_bytes += size
-            else:
-                unknown += 1
+    def scoped(scope, value):
+        if scope == "top":
+            return {pid: eligible[pid] for pid in ranked[:value] if pid in eligible}
+        if scope == "minMessages":
+            return {pid: rows for pid, rows in eligible.items() if members.get(pid, 0) >= value}
+        return eligible
 
-    add(group_keys)
-    for top in range(DEFAULTS["personalTop"] + 1):
-        if top:
-            layer = Counter(rows[top - 1]["md5"] for rows in eligible.values()
-                            if len(rows) >= top and available(rows[top - 1]["md5"]))
-            if top <= requested:
-                references.update(layer)
-            add(sorted(layer, key=lambda key: (-layer[key], sizes.get(key, estimated_size), key not in sizes, key)))
-        visible = {pid: [row for row in rows[:top] if row["md5"] in selected]
-                   for pid, rows in eligible.items()} if top else {}
-        score = sum(1 / (rank * rank) for rows in eligible.values()
-                    for rank, row in enumerate(rows[:top], 1) if row["md5"] in selected)
-        scores.append(score)
-        choices.append(dict(personalTop=top, distinct=len(considered), selectedCount=len(selected),
-                            knownBytes=known_bytes, estimatedBytes=known_bytes + unknown * estimated_size,
-                            unknown=unknown, coveredMembers=sum(bool(rows) for rows in visible.values()),
-                            fits=len(considered) == len(selected)))
-        if top == requested:
-            requested_keys = list(selected)
-            requested_visible = visible
+    def evaluate(people, max_top, capture=None):
+        selected, considered = {}, set()
+        choices, scores = [], []
+        requested_keys, requested_visible = [], {}
+        allocation = Allocation(budget)
+        known_bytes = unknown = 0
+
+        def add(keys):
+            nonlocal known_bytes, unknown
+            for key in keys:
+                if key in considered:
+                    continue
+                considered.add(key)
+                size = sizes.get(key, estimated_size)
+                if not allocation.add(size):
+                    continue
+                selected[key] = size
+                if key in sizes:
+                    known_bytes += size
+                else:
+                    unknown += 1
+
+        add(group_keys)
+        for top in range(max_top + 1):
+            if top:
+                layer = Counter(rows[top - 1]["md5"] for rows in people.values()
+                                if len(rows) >= top and available(rows[top - 1]["md5"]))
+                if capture is not None and top <= capture:
+                    references.update(layer)
+                add(sorted(layer, key=lambda key: (-layer[key], sizes.get(key, estimated_size), key not in sizes, key)))
+            visible = {pid: [row for row in rows[:top] if row["md5"] in selected]
+                       for pid, rows in people.items()} if top else {}
+            scores.append(sum(1 / (rank * rank) for rows in people.values()
+                              for rank, row in enumerate(rows[:top], 1) if row["md5"] in selected))
+            choices.append(dict(personalTop=top, distinct=len(considered), selectedCount=len(selected),
+                                knownBytes=known_bytes, estimatedBytes=known_bytes + unknown * estimated_size,
+                                unknown=unknown, coveredMembers=sum(bool(rows) for rows in visible.values()),
+                                placements=sum(len(rows) for rows in visible.values()),
+                                fits=len(considered) == len(selected)))
+            if top == capture:
+                requested_keys, requested_visible = list(selected), visible
+        return choices, scores, requested_keys, requested_visible
+
+    selected_people = scoped(options["memberScope"], options["memberValue"])
+    choices, scores, requested_keys, requested_visible = evaluate(selected_people, limit, requested)
     # Keep the first rank as complete as capacity allows. Later ranks are optional
     # once they deliver 90% of the attainable rank-weighted personal coverage.
     recommended = next(top for top, score in enumerate(scores) if score >= scores[-1] * .9)
@@ -149,17 +169,57 @@ def demand(analysis, group_layout, personal_layout, options=None, *, budget=None
     ):
         recommended += 1
     current = choices[requested]
+    presets = []
+    if with_presets:
+        all_choices = choices if selected_people is eligible else evaluate(eligible, limit)[0]
+        presets.append({**all_choices[0], "tier": 1, "memberScope": "all", "memberValue": 1})
+        if eligible and limit and all_choices[1]["fits"]:
+            middle = max((top for top in range(2, min(limit, (limit + 2) // 2 + 1))
+                          if all_choices[top]["fits"]), default=1)
+            for tier, top in ((2, 1), (3, middle), (4, limit)):
+                choice = all_choices[top]
+                if choice["fits"] and choice["placements"] > presets[-1]["placements"]:
+                    presets.append({**choice, "tier": tier, "memberScope": "all", "memberValue": 1})
+        elif eligible and limit and all_choices[0]["fits"]:
+            # The longest prefix of the activity ranking that can receive its
+            # first image. Shared images and existing group images cost once.
+            allocation = Allocation(budget)
+            keys = set(group_keys)
+            for key in group_keys:
+                allocation.add(sizes.get(key, estimated_size))
+            cutoff = 0
+            for position, pid in enumerate(ranked, 1):
+                if pid not in eligible:
+                    continue
+                key = eligible[pid][0]["md5"]
+                if not available(key):
+                    continue
+                if key not in keys and not allocation.add(sizes.get(key, estimated_size)):
+                    break
+                keys.add(key)
+                cutoff = position
+            if cutoff:
+                choice = evaluate(scoped("top", cutoff), 1)[0][1]
+                presets.append({**choice, "tier": 2, "memberScope": "top", "memberValue": cutoff})
+    preferred = next((choice for choice in presets if choice["tier"] == 3),
+                     next((choice for choice in presets if choice["tier"] == 2), None))
+    if preferred is None and presets:
+        preferred = presets[0]
     return dict(
         options=options,
+        personalImageLimit=limit,
         recommendedPersonalTop=recommended,
-        recommendationComplete=choices[recommended]["coveredMembers"] == len(eligible),
+        recommendationComplete=choices[recommended]["coveredMembers"] == len(selected_people),
+        recommendedOptions=({key: preferred[key] for key in ("personalTop", "memberScope", "memberValue")}
+                            if preferred else {}),
+        presets=presets,
         choices=choices,
         requestedDistinct=current["distinct"],
         selected=requested_keys,
         groupDistinct=len(group_keys),
         personalMembers=len(eligible),
         affectedMembers=sum(len(requested_visible.get(pid, ())) < len(rows[:requested])
-                            for pid, rows in eligible.items()),
+                            for pid, rows in selected_people.items()),
         personal=requested_visible,
         resources=[dict(key=key, uses=references[key]) for key in requested_keys],
         omitted=current["distinct"] - len(requested_keys),

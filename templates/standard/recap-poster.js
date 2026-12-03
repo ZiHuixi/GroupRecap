@@ -85,7 +85,9 @@
     function value(r){return r?number(r.value):'—';}
     function rank(r,x,y,width){if(r&&Number.isFinite(r.rank))single(ctx,'全群第 '+number(r.rank)+' 名',x,y,width,18,muted);}
     function avatar(key){return localImage(((data.media||{}).rasterAvatars||{})[key]||stage.avatarUrl(key));}
-    var type=read('play.mbti::main'),count=read('msg.count::main'),days=read('life.activePeople::personal'),chars=read('msg.chars::main'),repeat=read('meme.repeatFollowers::main'),habit=read('word.habit::main'),top=read('pack.top::personal'),partners=read('rel.closest::personal'),others=partners&&(partners.partners||[]).slice(0,6)||[],pictures=top&&(top.top||[]).slice(0,2)||[];
+    var type=read('play.mbti::main'),count=read('msg.count::main'),days=read('life.activePeople::personal'),chars=read('msg.chars::main'),repeat=read('meme.repeatFollowers::main'),habit=read('word.habit::main'),partners=read('rel.closest::personal'),others=partners&&(partners.partners||[]).slice(0,6)||[];
+    var pictures=((data.media||{}).personal||{})[pid]||[];
+    pictures=pictures.slice(0,2);
     var all=await Promise.all([avatar(pid),Promise.all(others.map(function(p){return avatar(p.pid);})),Promise.all(pictures.map(function(p){return localImage(((data.media||{}).images||{})[p.md5]);}))]);
     var canvas=E('canvas');canvas.width=1080;canvas.height=1620;var ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,1080,1620);
     single(ctx,'MY GROUP CHAT / RECAP'+(data.group.name?' · '+data.group.name:''),72,70,936,19,blue,500);single(ctx,(data.group.selectedRange||data.group.range||[]).join(' — '),72,118,936,21,muted);

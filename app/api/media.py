@@ -48,7 +48,11 @@ def media_baseline(snapshot, layout, avatars, expressions, avatar_cache, limits)
 def personal_layout(manifest, snapshot, group):
     if "personal_entry" in snapshot.get("privacy", {}).get("hide", []):
         return {"scenes": []}
-    return expand(manifest, snapshot, group.get("plan"), scope="person")
+    layout = expand(manifest, snapshot, group.get("plan"), scope="person")
+    limit = manifest.get("personalImageLimit", plan.DEFAULTS["personalTop"])
+    slots = (manifest["modules"].get(module.get("module"), {}).get("personalImageSlots", limit)
+             for module in plan.modules(layout) if plan.uses_personal_images(module))
+    return {**layout, "personalImageLimit": min(limit, max(slots, default=0))}
 
 
 def render_bundle(request, snapshot, manifest, layout, *, preview=False, full_plan=_UNSET_PLAN, budget=None):

@@ -24,7 +24,7 @@ def source_ref(raw):
     return {"itemId": item_id, "outputId": output_id}
 
 def normalize_manifest(raw):
-    if not isinstance(raw, dict) or set(raw) - {"id", "name", "version", "description", "tagline", "author", "default", "theme", "entry", "page", "assets", "sharedAssets", "rasterAvatars", "posterScopes", "reviewExpressions", "aiStyle", "updatedAt", "releaseNotes", "modules", "slotModules", "groups", "defaultPlan", "personalPlan", "motions", "defaultMotion", "aiSlots"}:
+    if not isinstance(raw, dict) or set(raw) - {"id", "name", "version", "description", "tagline", "author", "default", "theme", "entry", "page", "assets", "sharedAssets", "rasterAvatars", "posterScopes", "reviewExpressions", "aiStyle", "updatedAt", "releaseNotes", "modules", "slotModules", "groups", "defaultPlan", "personalPlan", "personalImageLimit", "motions", "defaultMotion", "aiSlots"}:
         raise LayoutError("模板清单包含无效字段")
     if "reviewExpressions" in raw and not isinstance(raw["reviewExpressions"], bool):
         raise LayoutError("reviewExpressions 必须为布尔值")
@@ -82,6 +82,9 @@ def normalize_manifest(raw):
                 valid = False
             if not valid:
                 raise LayoutError("author.url 必须是公开的 HTTP(S) 链接")
+    image_limit = manifest.get("personalImageLimit", 10)
+    if type(image_limit) is not int or not 0 <= image_limit <= 10:
+        raise LayoutError("personalImageLimit 必须是 0–10 的整数")
     raster = manifest.get('rasterAvatars', [])
     if not isinstance(raster, list) or len(raster) > 4:
         raise LayoutError('rasterAvatars 最多声明四组头像用途')
@@ -101,7 +104,7 @@ def normalize_manifest(raw):
     for slots in manifest.get("aiSlots", {}).values():
         validate_slots(slots)
     for module_id, module in manifest["modules"].items():
-        if not isinstance(module, dict) or set(module) - {"name", "label", "description", "scope", "review", "tier", "renderer", "inputs", "optionalInputs", "requiresAnyInput", "personalWhen", "accepts", "data", "dataControls", "editableInputRows", "options", "slots", "aiSlots", "sharedAssets", "reportImages"}:
+        if not isinstance(module, dict) or set(module) - {"name", "label", "description", "scope", "review", "tier", "renderer", "inputs", "optionalInputs", "requiresAnyInput", "personalWhen", "accepts", "data", "dataControls", "editableInputRows", "options", "slots", "aiSlots", "sharedAssets", "reportImages", "personalImageSlots"}:
             raise LayoutError("模块定义包含无效字段")
         if module.get("scope", "group") not in ("group", "person"):
             raise LayoutError("模块 scope 必须是 group 或 person")
@@ -116,6 +119,11 @@ def normalize_manifest(raw):
         if not isinstance(selectors, list) or any(not isinstance(entry, str) for entry in selectors):
             raise LayoutError(f"{module_id}: accepts 必须列出兼容的数据源")
         validate_editor(module_id, module)
+        slots = module.get("personalImageSlots", image_limit)
+        if "personalImageSlots" in module and (
+            module.get("scope") != "person" or type(slots) is not int or not 0 <= slots <= image_limit
+        ):
+            raise LayoutError("personalImageSlots 仅用于个人模块，且不能超过模板的配图上限")
         images = module.get("reportImages", [])
         if not isinstance(images, list) or len(images) > 12 or images and module.get("scope", "group") != "group":
             raise LayoutError("reportImages 仅用于群聊模块，最多十二条规则")

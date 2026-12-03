@@ -82,13 +82,14 @@ def main():
                 assert page.request.post(report_url + '/text-review/confirm', data={'token': review['token']}).ok
                 page.goto(f'http://127.0.0.1:{port}/#/reports/{snapshot["analysisId"]}/edit')
                 preview = page.frame_locator('iframe.pe-frame.is-front')
-                expect(preview.locator('.sticker-card').first).to_be_visible()
+                expect(preview.locator('.sticker-card').first).to_be_visible(timeout=30_000)
                 expect(preview.locator('.sticker-card img')).to_have_count(0)
                 with page.expect_response('**/media/manifest', timeout=30_000) as media_response:
                     page.get_by_role('button', name='报告素材', exact=True).click()
                 assert media_response.value.ok, media_response.value.text()
                 expect(page.get_by_role('radio', name='均衡', exact=True)).to_be_checked()
-                expect(page.get_by_role('radio', name='精简', exact=True)).to_be_visible()
+                expect(page.get_by_role('radio', name='仅群聊', exact=True)).to_be_visible()
+                expect(page.get_by_role('radio', name='基础', exact=True)).to_be_visible()
                 expect(page.get_by_role('radio', name='丰富', exact=True)).to_be_visible()
                 expect(page.get_by_text('素材容量上限', exact=False)).to_be_visible()
                 page.screenshot(path=str(out / 'desktop-schemes.png'))
@@ -104,18 +105,25 @@ def main():
                 expect(page.get_by_role('button', name='获取素材', exact=True)).to_be_disabled()
                 with page.expect_response('**/media/manifest', timeout=30_000) as applied:
                     page.get_by_role('button', name='应用方案', exact=True).click()
-                assert applied.value.json()['options']['personalTop'] == 10
+                assert applied.value.json()['options']['personalTop'] == 4
                 page.get_by_role('radio', name='自定义', exact=True).check()
+                expect(page.get_by_role('spinbutton', name='每人最多几张')).to_have_attribute('max', '4')
+                page.get_by_label('个人页配图范围').select_option('top')
+                page.get_by_role('spinbutton', name='前几名').fill('10')
+                with page.expect_response('**/media/manifest', timeout=30_000) as scoped:
+                    page.get_by_role('button', name='应用方案', exact=True).click()
+                assert scoped.value.json()['options']['memberValue'] == 10
                 page.get_by_role('spinbutton', name='每人最多几张').fill('0')
                 page.get_by_label('图片最长边').select_option('192')
-                expect(page.get_by_text('应用后计算体积', exact=True)).to_be_visible()
+                expect(page.get_by_text('应用后计算张数和体积', exact=True)).to_be_visible()
                 with page.expect_response('**/media/manifest', timeout=30_000) as custom:
                     page.get_by_role('button', name='应用方案', exact=True).click()
                 custom_manifest = custom.value.json()
-                assert custom_manifest['options'] == {'personalTop':0, 'edge':192}
+                assert custom_manifest['options'] == {'personalTop':0, 'edge':192, 'memberScope':'all', 'memberValue':1}
                 expect(page.get_by_role('radio', name='自定义', exact=True)).to_be_checked()
                 page.get_by_role('button', name='获取素材', exact=True).click()
                 page.locator('.media-grid img').first.wait_for()
+                expect(page.locator('#media-scheme-1')).not_to_contain_text('约')
                 page.screenshot(path=str(out / 'desktop-media.png'))
                 assert page.locator('.media-grid img').count() == len(custom_manifest['selected'])
                 page.get_by_role('button', name='返回版式编辑', exact=True).click()
