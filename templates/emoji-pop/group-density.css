@@ -1452,6 +1452,21 @@
   min-height: 0;
   padding-block: .7cqw;
 }
+.sc[data-story-density="compact"].scene-habits .story-slot .habit-board > .story-wall:has(> :only-child) {
+  padding-block: 1cqw 2.5cqw;
+}
+.sc[data-story-density="compact"].scene-habits .story-slot .habit-board .habit-bubble:only-child {
+  grid-column: 1 / -1;
+  grid-template-rows: auto 6.7cqw 4cqw;
+  padding-inline: 2.3cqw 23cqw;
+}
+.sc[data-story-density="compact"].scene-habits .story-slot .habit-bubble:only-child .habit-quote strong {
+  font-size: 7.5cqw;
+}
+.sc[data-story-density="compact"].scene-habits .story-slot .habit-bubble:only-child .habit-frequency {
+  bottom: 2cqw;
+  font-size: 4.6cqw;
+}
 .sc[data-story-density="compact"].scene-habits .story-slot .habit-quote { min-height: 0; grid-template-columns: 9cqw minmax(0, 1fr); }
 .sc[data-story-density="compact"].scene-habits .story-slot .habit-quote > .emoji { width: 9cqw; max-height: 9cqw; }
 .sc[data-story-density="compact"].scene-habits .story-slot .punctuation-roster { min-height: 0; gap: .7cqw; }
